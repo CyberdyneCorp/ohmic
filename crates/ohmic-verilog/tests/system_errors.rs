@@ -200,6 +200,16 @@ const WRONG_ITEMS: &[(&str, &str)] = &[
 /// Whole files, and what is wrong with them.
 const WRONG_FILES: &[(&str, &str)] = &[
     (
+        "`define S(x) `\"x`\"\nmodule m; initial $display(`S(a)); endmodule",
+        "1: a text made from the arguments of a macro is not supported",
+    ),
+    ("module m; localparam int N; endmodule", "1: the parameter `N` needs a value here"),
+    (
+        "module m #(parameter int A [2] = '{1, 2}); endmodule",
+        "1: a parameter with an unpacked array is not supported",
+    ),
+    ("module m; localparam int A [2] = '{1, 2}; initial A[0] = 2; endmodule", "1: `A` is constant"),
+    (
         "interface i; logic a; modport s(input a); endinterface\n\
          module k(i.s b); assign b.a = 1; endmodule\n\
          module m; i x(); k y(x); endmodule",
@@ -355,6 +365,10 @@ const ITEMS: &[(&str, &str)] = &[
     ),
     ("initial e = e.next;", ""),
     ("nettype real r_t; r_t x;", ""),
+    ("`define LINE `__LINE__\ninitial $display(\"%0d %0d\", `__LINE__, `LINE);", "6 6;"),
+    ("initial $display(\"%s\", `__FILE__);", "test.sv;"),
+    ("`define LINE\n`undefineall\n`ifdef LINE\n nothing\n`endif", ""),
+    ("initial e = e.next().next();", ""),
 ];
 
 /// Whole files, and what they write.

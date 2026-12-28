@@ -355,7 +355,7 @@ export class Session {
 
   /** Opens a file of Verilog in a block. */
   setSource(id: string, file: string, text: string): void {
-    const name = file.replace(/[^\w.-]/g, "_").replace(/(\.\w+)?$/, ".v");
+    const name = file.replace(/[^\w.-]/g, "_").replace(/(\.\w+)?$/, (ending) => (/^\.sv$/i.test(ending) ? ".sv" : ".v"));
     const named = update(this.document, id, { values: { file: name } });
     this.edit(withValue(named, id, "source", text), `source ${id}`);
   }

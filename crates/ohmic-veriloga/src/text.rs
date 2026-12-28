@@ -124,7 +124,9 @@ fn token(lexeme: &Lexeme, names: &Names, sources: &Sources) -> Checked<Token> {
         Inner::LineEnd => Kind::LineEnd,
         Inner::Text(name) => Kind::Text(names.shared(name)),
         Inner::Sign(sign) => Kind::Sign(sign.text()),
-        Inner::Flawed(flaw @ (Flaw::Character | Flaw::OpenComment | Flaw::OpenString)) => {
+        Inner::Flawed(
+            flaw @ (Flaw::Character | Flaw::OpenComment | Flaw::OpenString | Flaw::Stringify),
+        ) => {
             let (message, help) = flaw.explain();
             let problem = Problem::error(code::BAD_TEXT, place, message);
             return Err(Box::new(match help {
@@ -132,6 +134,8 @@ fn token(lexeme: &Lexeme, names: &Names, sources: &Sources) -> Checked<Token> {
                 None => problem,
             }));
         }
+        // `__LINE__ stands for a number that is not in the text.
+        Inner::Integer(value) if written().starts_with('`') => Kind::Number(value.to_string()),
         Inner::Integer(_) | Inner::Real(_) | Inner::Flawed(_) => Kind::Number(written().to_owned()),
         Inner::End => Kind::End,
     };

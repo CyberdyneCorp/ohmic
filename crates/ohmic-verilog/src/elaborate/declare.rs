@@ -178,6 +178,10 @@ impl Elaborator<'_> {
                     Value::Bits(bits, data.signed())
                 }
                 (Some(value), _) => value,
+                (None, _) if matches!(expr.kind, crate::tree::ExprKind::Argument(None, None)) => {
+                    let message = format!("the parameter `{}` needs a value here", word.text);
+                    return Err(Problem::error(code::SYNTAX, word.place, message).into());
+                }
                 (None, Some(data)) => {
                     let id = self.for_data(scope, expr, data)?;
                     let bits = self.value_of(id, expr.place)?;

@@ -784,6 +784,8 @@ impl State {
                             }
                         }
                     };
+                    let is_hit =
+                        is_hit && (site.conditions.is_empty() || self.counts(design, site, term));
                     if is_hit && site.holds_values {
                         self.release_held(id);
                     } else if is_hit {
@@ -792,6 +794,12 @@ impl State {
                 }
             }
         }
+    }
+
+    /// Whether the condition behind `iff` is true, if this term has one.
+    fn counts(&mut self, design: &Design, site: &crate::design::Site, term: u32) -> bool {
+        let condition = site.conditions.iter().find(|(of, _)| *of == term);
+        condition.is_none_or(|(_, value)| self.eval(design, *value).is_true() == Some(true))
     }
 
     /// The signals that have a value before the processes start. For them this looks like a change

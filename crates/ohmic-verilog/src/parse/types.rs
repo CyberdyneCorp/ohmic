@@ -285,7 +285,7 @@ impl Parser {
         Ok(Declared { name, array, value })
     }
 
-    /// `[0:3]`, or `[4]` for the same.
+    /// The dimensions of an unpacked array.
     fn array_ranges(&mut self) -> Checked<Vec<Range>> {
         let mut ranges = Vec::new();
         while self.is_sign("[") {
@@ -295,26 +295,31 @@ impl Parser {
                     .with_help("give it a fixed number of elements, as in `[16]`")
                     .into());
             }
-            self.at += 1;
-            let place = self.place();
-            let first = self.expression()?;
-            if self.accept(":") {
-                ranges.push(Range { left: first, right: self.expression()? });
-            } else {
-                let number = |value| -> Checked<Expr> {
-                    let bits = crate::bits::Bits::number(32, value);
-                    let literal = Literal::Vector { bits, signed: true, sized: false };
-                    self.node(ExprKind::Number(literal), place, 0)
-                };
-                let (zero, one) = (number(0)?, number(1)?);
-                let below = first.height;
-                let kind = ExprKind::Binary(crate::tree::Binary::Subtract, Box::new([first, one]));
-                let right = self.node(kind, place, below)?;
-                ranges.push(Range { left: zero, right });
-            }
-            self.expect("]")?;
+            ranges.push(self.array_range_or_length()?);
         }
         Ok(ranges)
+    }
+
+    /// `[0:3]`, or `[4]` for the same.
+    pub(super) fn array_range_or_length(&mut self) -> Checked<Range> {
+        self.expect("[")?;
+        let place = self.place();
+        let first = self.expression()?;
+        let range = if self.accept(":") {
+            Range { left: first, right: self.expression()? }
+        } else {
+            let number = |value| -> Checked<Expr> {
+                let bits = crate::bits::Bits::number(32, value);
+                let literal = Literal::Vector { bits, signed: true, sized: false };
+                self.node(ExprKind::Number(literal), place, 0)
+            };
+            let (zero, one) = (number(0)?, number(1)?);
+            let below = first.height;
+            let kind = ExprKind::Binary(crate::tree::Binary::Subtract, Box::new([first, one]));
+            Range { left: zero, right: self.node(kind, place, below)? }
+        };
+        self.expect("]")?;
+        Ok(range)
     }
 
     /// A declaration of SystemVerilog, if there is one here. Those with nets are the same as before.
@@ -388,8 +393,20 @@ impl Parser {
             return Ok(Declaration::Types { is_local, values });
         }
         let kind = self.system_parameter_type()?;
-        let values = self.list(Self::system_parameter)?;
+        if is_local && self.is_sign_ahead(1, "[") {
+            return self.constant_arrays(kind);
+        }
+        let values = self.list(|parser| parser.system_parameter(is_local))?;
         Ok(Declaration::Parameters { is_local, kind, values })
+    }
+
+    /// `localparam int A [2] = '{1, 2};`, which is a variable that nothing can set.
+    fn constant_arrays(&mut self, mut kind: Type) -> Checked<Declaration> {
+        kind.kind = kind.kind.or(Some(Kind::Reg));
+        kind.is_constant = true;
+        let names = self.list(Self::variable)?;
+        let (direction, strengths, delays) = (None, Strengths::STRONG, Vec::new());
+        Ok(Declaration::Signals { direction, kind, names, strengths, delays })
     }
 
     fn type_parameter(&mut self) -> Checked<(Word, Option<Type>)> {
@@ -418,16 +435,28 @@ impl Parser {
         Ok(kind)
     }
 
-    fn system_parameter(&mut self) -> Checked<Preset> {
+    fn no_value(name: &Word) -> Box<Problem> {
+        let message = format!("the parameter `{}` needs a value here", name.text);
+        Problem::error(code::SYNTAX, name.place, message).into()
+    }
+
+    fn system_parameter(&mut self, is_local: bool) -> Checked<Preset> {
         let name = self.name()?;
         if self.is_sign("[") {
             return Err(Problem::unsupported(self.place(), "a parameter with an unpacked array")
-                .with_help("a packed one, as `logic [3:0][7:0]`, can be a parameter")
+                .with_help(
+                    "a packed one, as `logic [3:0][7:0]`, can be a parameter, and an unpacked one \
+                     a `localparam` with a statement of its own",
+                )
                 .into());
         }
         if !self.is_sign("=") {
-            let message = format!("the parameter `{}` needs a value here", name.text);
-            return Err(Problem::error(code::SYNTAX, name.place, message).into());
+            if is_local || !self.has_header_parameters {
+                return Err(Self::no_value(&name));
+            }
+            // Each instance has to give one.
+            let value = self.node(ExprKind::Argument(None, None), name.place, 0)?;
+            return Ok(Preset { name, value, allowed: Arc::new([]) });
         }
         self.at += 1;
         Ok(Preset { name, value: self.typical()?, allowed: Arc::new([]) })
@@ -453,7 +482,7 @@ impl Parser {
             let declaration = if is_type {
                 Declaration::Types { is_local, values: vec![self.type_parameter()?] }
             } else {
-                let values = vec![self.system_parameter()?];
+                let values = vec![self.system_parameter(is_local)?];
                 Declaration::Parameters { is_local, kind: kind.clone(), values }
             };
             items.push(Item::Declaration(declaration));

@@ -172,6 +172,6 @@ staircase becomes a wild pattern. There is no message, because any order is vali
 
 </details>
 
-The guide to [Verilog](../guide/verilog.md) lists what works. The language for analog equations is a relative of this
+The guide to [Verilog](../guide/verilog.md) lists what works. The [next lesson](systemverilog.md) shows SystemVerilog, where many mistakes give a message. The language for analog equations is a relative of this
 one: the course [Verilog-A and Verilog-AMS](README.md#verilog-a-and-verilog-ams) teaches it, and then
 [both together](verilog-ams/mixed-simulation.md) in one circuit and one module.

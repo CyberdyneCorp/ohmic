@@ -3,7 +3,7 @@
 import type { NetlistDocument } from "../contracts";
 import { engineering } from "../units";
 import { firstWord, readLines, type Statement, sourceOffset, type Word, words } from "./language/lines";
-import { isVerilog } from "./language/verilog";
+import { isVerilog, kindOf } from "./language/verilog";
 import { parseNumber } from "./language/number";
 import { documentSymbols } from "./language/symbols";
 import { type ReferencePage, referenceAddress } from "./reference/address";
@@ -11,6 +11,7 @@ import { type CommandReference, findCommand, OPTIONS } from "./reference/command
 import { findElement, SOURCE_WORDS, WAVEFORMS } from "./reference/elements";
 import { FUNCTIONS, RANDOM_FUNCTIONS } from "./reference/functions";
 import { CODE_MODELS, findModel, findParameter, type ModelReference } from "./reference/models";
+import { findSystemWord } from "./reference/systemverilog";
 
 export interface Explanation {
   title: string;
@@ -52,7 +53,7 @@ export function explainAt(
   file: string | null,
   position: number,
 ): HoverResult | null {
-  if (isVerilog(file)) return null;
+  if (isVerilog(file)) return kindOf(file) === "system" ? explainSystemWord(document.files[file ?? ""] ?? "", position) : null;
   const text = file === null ? document.text : (document.files[file] ?? "");
   const { statements, scripts, end } = readLines(text, file === null);
   const line = text.slice(text.lastIndexOf("\n", position - 1) + 1).split("\n", 1)[0] ?? "";
@@ -71,6 +72,18 @@ export function explainAt(
       ? explainStatement(statement.keyword)
       : explainWord(word, statement, document, file);
   return explanation && { ...explanation, from, to };
+}
+
+/** A word that SystemVerilog has beside Verilog. */
+function explainSystemWord(text: string, position: number): HoverResult | null {
+  const start = position - (/[$\w]*$/.exec(text.slice(0, position))?.[0].length ?? 0);
+  const name = /^\$?\w+/.exec(text.slice(start))?.[0] ?? "";
+  const lineStart = text.lastIndexOf("\n", start - 1) + 1;
+  const found = findSystemWord(name);
+  if (!found || /\/\/|`$/.test(text.slice(lineStart, start))) return null;
+  const { syntax, summary } = found;
+  const address = referenceAddress("systemverilog", found.words[0]);
+  return { title: name, syntax, text: summary, address, from: start, to: start + name.length };
 }
 
 const NAME = /[\p{L}\d_.#$@]+/gu;

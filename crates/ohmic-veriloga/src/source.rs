@@ -116,6 +116,15 @@ impl Sources {
         std::num::NonZeroU32::new(self.expansions.len() as u32).map(ExpansionId)
     }
 
+    /// Where the text of a macro is used, or the place itself.
+    pub(crate) fn outermost(&self, mut place: Place) -> Place {
+        while let Some(ExpansionId(number)) = place.expansion {
+            let Some(expansion) = self.expansions.get(number.get() as usize - 1) else { break };
+            place = expansion.used_at;
+        }
+        place
+    }
+
     /// How a place came into the model: first the macros, from the innermost
     /// one, then the includes. The place itself is not listed.
     #[must_use]

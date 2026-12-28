@@ -193,6 +193,8 @@ pub(crate) enum Edge {
 pub(crate) struct EventTerm {
     pub(crate) edge: Edge,
     pub(crate) value: Expr,
+    /// Behind `iff`: only events count while this is true.
+    pub(crate) condition: Option<Expr>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

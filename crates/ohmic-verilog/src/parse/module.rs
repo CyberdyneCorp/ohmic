@@ -344,7 +344,13 @@ impl Parser {
 
     /// The range of an array of instances, if it is there.
     fn array_range(&mut self) -> Checked<Option<Range>> {
-        if self.is_sign("[") { self.range().map(Some) } else { Ok(None) }
+        if !self.is_sign("[") {
+            Ok(None)
+        } else if self.is_system {
+            self.array_range_or_length().map(Some)
+        } else {
+            self.range().map(Some)
+        }
     }
 
     fn instances(&mut self, items: &mut Vec<Item>) -> Checked<()> {

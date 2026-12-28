@@ -287,6 +287,18 @@ impl<'a> Preprocessor<'a> {
         Ok(self.macros.contains_key(&name.0))
     }
 
+    /// `__FILE__ or `__LINE__. In a macro these are about the place that uses it.
+    fn position(&mut self, word: &str, place: Place) -> Token {
+        let place = self.sources.outermost(place);
+        let file = self.sources.file(place.span);
+        if word == "__FILE__" {
+            let name = file.map_or("", |file| &file.name);
+            return Token::Text(self.names.enter(name));
+        }
+        let line = file.map_or(0, |file| place.span.line_column(&file.text).0);
+        Token::Integer(i32::try_from(line).unwrap_or(i32::MAX))
+    }
+
     /// Reads the name that a directive needs.
     fn name_after(
         &self,
@@ -331,6 +343,16 @@ impl<'a> Preprocessor<'a> {
                 } else {
                     self.macros.remove(&name);
                 }
+                Ok(())
+            }
+            "undefineall" if self.language == Language::System => {
+                let own = self.language.predefined();
+                self.macros.retain(|name, _| own.contains(&self.names.text(*name)));
+                Ok(())
+            }
+            "__LINE__" | "__FILE__" if self.language == Language::System => {
+                let token = self.position(&word, at.place);
+                self.out.push(Lexeme { token, ..at });
                 Ok(())
             }
             "include" => self.include(at.place, reader),

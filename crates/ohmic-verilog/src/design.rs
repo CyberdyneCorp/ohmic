@@ -507,6 +507,8 @@ pub(crate) struct Site {
     /// Whether not the process waits, but values of [`Op::LaterAt`].
     pub(crate) holds_values: bool,
     pub(crate) terms: Vec<Term>,
+    /// Terms that count only while a value is true.
+    pub(crate) conditions: Vec<(u32, ExprId)>,
 }
 
 /// The input of a path through a module.

@@ -1,0 +1,163 @@
+# Digital modules in SystemVerilog
+
+A file that ends in `.sv` is read as SystemVerilog, the language of IEEE 1800-2017: the part of it in which designs are
+written. All that [Verilog](verilog.md) has works in it too. In a file that ends in `.v`, the new words stay plain names, so
+older designs that call a signal `logic` or `do` still work.
+
+The program needs no other one, and `.sv` files work on the command line, on the [server](server.md), in Python and in the
+[browser](browser.md). The [tutorial](../tutorial/systemverilog.md) has a lesson about them, and the
+[reference](https://cyberdynecorp.github.io/ohmic/docs/reference/systemverilog/) lists every word in short.
+
+## Use
+
+`traffic.sv` has a small state machine:
+
+```verilog
+`timescale 1ns / 1ps
+
+package lights;
+    typedef enum logic [1:0] {RED, GREEN, AMBER} light_t;
+endpackage
+
+module traffic import lights::*; #(parameter int LONG = 3) (
+    input  logic clk,
+    output light_t light = RED
+);
+    int count = 0;
+    always_ff @(posedge clk)
+        if (light != AMBER && count < LONG - 1) count <= count + 1;
+        else begin
+            count <= 0;
+            light <= light.next();
+            $display("%0d ns: %s", $time, light.name());
+        end
+    final $display("the end: %s", light.name());
+endmodule
+```
+
+The netlist places the module as one in Verilog, with `.hdl` and an `N` element:
+
+```spice
+Lights
+.hdl "traffic.sv"
+Vclk clk 0 pulse(0 5 5n 0.1n 0.1n 4.9n 10n)
+N1 clk [s1 s0] traffic LONG=2
+R1 s1 0 1k
+R0 s0 0 1k
+.tran 1n 60n
+.end
+```
+
+`ohmic run` prints:
+
+```text
+note: 15 ns: RED
+note: 35 ns: GREEN
+note: 45 ns: AMBER
+note: the end: RED
+Transient: 380 points, time from 0 s to 60 ns
+  value      minimum    maximum        last
+  v(clk)         0 V        5 V         0 V
+  v(s1)   238.095 nV   4.7619 V  238.095 nV
+  v(s0)   238.095 nV  4.76189 V  238.103 nV
+```
+
+`examples/dual_slope.cir` with `examples/dual_slope.sv` is a complete example: a voltmeter whose integrator, switches and
+comparator are SPICE elements, and whose counter, states and digits are SystemVerilog.
+
+## In a netlist
+
+What the guide to Verilog says about [bridges and levels](verilog.md#where-digital-meets-analog), [time](verilog.md#time),
+[files](verilog.md#files-that-a-module-reads-and-writes) and [bounds](verilog.md#bounds) holds here too. These points are new:
+
+- **Ports.** A port of any type with a fixed number of bits has one node for each bit, the highest first: packed arrays,
+  packed structures, enumerations and `int` with its 32 bits. The first member of a packed structure has the highest bits.
+- A port of type `real` has one node, whose voltage is the number, as a [`wreal`](verilog-ams.md#nets-with-real-numbers) port has.
+- An input with two states, such as `input bit a`, reads an unknown level as 0.
+- An unpacked array or an interface cannot be a port of the module that the netlist places, only of modules inside.
+- A parameter that is a type keeps its default, as the netlist can only give numbers.
+- `.hdl` files do not see each other. A package comes with `` `include `` into the file that needs it; such files often end in `.svh`, and
+  the page takes them as tabs too.
+- `final` runs when a transient analysis has ended, at its last time point or at `$finish`. It does not run after `.op`, `.dc` and the other analyses.
+- `unique`, `unique0` and `priority` give a warning with the time in the netlist, once a time step is accepted.
+
+Modules in `.sv`, `.v`, `.vams` and `.va` files can stand in one netlist and share its nodes. One file has one language: a `.vams` file does
+not have the new words, and a `.sv` file has no analog blocks.
+
+## What works
+
+| Subject | Supported |
+| --- | --- |
+| Types | `logic`, `reg`, `bit`, `byte`, `shortint`, `int`, `longint`, `integer`, `time`, `real`, `realtime`, `event`, `signed` and `unsigned`; `var`; nets of a type, `wire state_t s`; `nettype` of real numbers |
+| New types | `typedef`, `enum` with ranges such as `A[4]` and with `first`, `last`, `next`, `prev`, `num`, `name`; `struct` and `union`, packed and unpacked, nested; `type(expression)` |
+| Arrays | Several packed and unpacked dimensions, `[8]` for `[0:7]`; slices; assigning and comparing whole arrays and structures; `$bits`, `$size`, `$left`, `$right`, `$low`, `$high`, `$increment`, `$dimensions`, `$unpacked_dimensions` |
+| Values | `'0` `'1` `'x` `'z`; patterns `'{1, 2}`, `'{a: 1, default: 0}`, `'{4{0}}`; times, `10ns`; casts to a type, a size or a sign, `state_t'(2)`, `5'(x)`, `signed'(x)`; streams `{<<8{x}}` and `{>>{x}}` |
+| Processes | `always_ff`, `always_comb`, `always_latch`, `final`, `@(posedge clk iff ready)` |
+| Statements | `unique`, `unique0` and `priority` for `if` and `case`; `case ... inside`; `for` with variables of its own; `foreach`; `do while`; `break`, `continue`, `return`; variables in every block; names behind `end` |
+| Operators | `++`, `--`, `+=` and the others as statements; `==?` and `!=?`; `inside` with ranges; `->` and `<->` |
+| Functions | `void`, defaults, arguments by name, `input`, `output`, `inout`, `ref`, `automatic` and `static` variables; functions for constants; `$clog2`, `$countones`, `$onehot`, `$onehot0`, `$isunknown` |
+| Packages | `package`, `import p::x` and `import p::*`, also in the head of a module, `p::x`; declarations outside of modules, `$unit::x` |
+| Interfaces | With ports, parameters, functions, tasks and processes; `modport`; arrays of them; as ports of modules inside, one element of an array too |
+| Structure | `.name` and `.*` for ports; `parameter type`; parameters without the word `parameter`, and without a default; `localparam` arrays; arrays of instances, `k x [4]`; arrays as ports; `generate` without the word |
+| Preprocessor | Defaults of macro arguments, two accents grave that join words, `` `__FILE__ ``, `` `__LINE__ ``, `` `undefineall `` |
+
+## Checks that Verilog does not have
+
+These are errors:
+
+- Two processes that set one variable, if one of them is an `always_ff`, `always_comb` or `always_latch`. The declaration can give the first value.
+- A variable that `assign` or an output drives, and that something else sets too.
+- A delay, an event or a `fork` in `always_comb`, `always_latch`, `final` or a function.
+- A number for an enumeration without a cast, and a structure or array of another type.
+- Setting an input of a `modport`, or naming what it does not list.
+
+These are warnings:
+
+- An `always_comb` that lets a variable keep its value in some branch, which would be a latch, and an `always_latch` that never does.
+- A `unique` or `priority` statement whose branches do not fit as it says, while the simulation runs.
+- A variable in a block that gets its value once, before the simulation, although it looks as if each round set it: `int x = 5;` in a module's `initial` block, without `automatic`.
+- A result of a function that nobody uses, without `void'(...)`.
+
+## What does not
+
+These are errors that name the statement and its place:
+
+- What test benches need: classes, `string`, dynamic arrays, queues and associative arrays, `program`, `clocking`, `covergroup`, `property`, `sequence`, `assert` and its relatives,
+  `join_any`, `join_none`, `wait fork`, `disable fork`, `->>`, mailboxes, `rand`, `$urandom_range`, `$error` and its relatives, `$cast`, and functions of other languages by `import "DPI-C"`.
+- `chandle`, `shortreal`, `tagged` unions, `let`, `bind`, `export`, `alias`, `checker`, and `extern`.
+- `++` and `--` inside expressions, and assignments there: write them as statements.
+- A `typedef` before the type is known, `$` in a range of `inside`, and the format `%p`.
+- Real numbers as members of structures.
+- Patterns for unions, and patterns as the target of an assignment.
+- `virtual` interfaces, names for expressions in a `modport`, arrays of interfaces as one port, and unpacked arrays as ports of arrays of instances.
+- Modules inside modules.
+- Parameters that are unpacked arrays. A `localparam` can be one, but only the running simulation reads it, not a width or a `generate`.
+- Texts made from the arguments of a macro, `` `"x`" ``.
+- Functions with `output`, `inout` or `ref` arguments inside expressions, `ref` for an element whose number is not constant, and functions without a result that call themselves.
+- What [Verilog](verilog.md#what-does-not) does not have either.
+
+An `interface` or a package that is in none of the files is an error too, of course: Ohmic does not search folders.
+
+## Checked against Icarus Verilog and Verilator
+
+Icarus Verilog 12 and Verilator 5.020 served to compare, run as programs. Icarus Verilog knows only a part of the language, and Verilator
+only 0 and 1. So each comparison is with those that know what a module uses. `tools/compare_systemverilog.py` makes them:
+
+| Comparison | Result |
+| --- | --- |
+| 24 modules kept with the tests, each for a part of the language | 2 like both programs, 4 like Icarus Verilog, 15 like Verilator, 3 calculated by hand |
+| RANDOM_ROW |
+
+The first lines of each module say with which programs it agrees, and why not with the others. Where the programs differ, the text of the
+standard decided:
+
+| Subject | Ohmic and the standard | The other program |
+| --- | --- | --- |
+| A change of one member or element, `s.a = 1` or `m[2] = 1`, that `always_comb` or `assign` reads | Runs it again (9.2.2.2.1) | Verilator 5.020 misses some of these changes |
+| A stream that is shorter than its target, `x = {<<8{a}}` | Stands at the left end, with zeros at the right (11.4.14.3) | Verilator puts it at the right end |
+| `$time` between two ticks | Rounds (20.3.1) | Verilator cuts |
+| The delay in `y <= #2ns 1` | Counts (9.4.5) | Verilator ignores it |
+| A member with two states in a packed structure that also has four-state members | Reads as 0 where it was never set (7.2.1) | Icarus Verilog gives `x` |
+| `5 + 4'b10xz` in an `int` | All bits unknown, so 0 (11.4.3) | Icarus Verilog keeps the known upper bits |
+
+Things that only follow from the text of the standard, such as `x` and `z` in nets of a type of one's own, were calculated by hand.

@@ -170,10 +170,7 @@ impl Parser {
                 let field = self.part_name()?;
                 if self.is_sign("(") {
                     let base = self.node(ExprKind::Name(word, choices), place, below)?;
-                    let arguments = self.call_arguments()?;
-                    let below = highest(&arguments).max(base.height);
-                    let kind = ExprKind::Method(Box::new(base), field, arguments);
-                    return self.node(kind, place, below);
+                    return self.methods(base, field);
                 }
                 choices.push(Choice::Field(field));
             } else {
@@ -182,6 +179,19 @@ impl Parser {
         }
         let value = self.node(ExprKind::Name(word, choices), place, below)?;
         if self.is_sign("'{") { self.pattern(Some(value)) } else { Ok(value) }
+    }
+
+    /// `state.next().name()`, from the first name of a method on.
+    fn methods(&mut self, mut base: Expr, mut name: Word) -> Checked<Expr> {
+        loop {
+            let arguments = self.call_arguments()?;
+            let (place, below) = (base.place, highest(&arguments).max(base.height));
+            base = self.node(ExprKind::Method(Box::new(base), name, arguments), place, below)?;
+            if !self.accept(".") {
+                return Ok(base);
+            }
+            name = self.part_name()?;
+        }
     }
 
     /// The name behind a point. Some methods have the name of a keyword.

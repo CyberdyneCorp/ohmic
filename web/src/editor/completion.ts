@@ -6,7 +6,7 @@
 import { type Completion, type CompletionSource, snippetCompletion } from "@codemirror/autocomplete";
 import type { NetlistDocument } from "../contracts";
 import { commentStart, isCommentLine, readLines, type Word, words } from "./language/lines";
-import { isVerilog } from "./language/verilog";
+import { isVerilog, kindOf } from "./language/verilog";
 import {
   type DocumentSymbols,
   documentSymbols,
@@ -19,6 +19,7 @@ import { ANALYSIS_NAMES, COMMANDS, OPTIONS } from "./reference/commands";
 import { ELEMENTS, findElement, SOURCE_WORDS, WAVEFORMS } from "./reference/elements";
 import { CONSTANTS, FUNCTIONS, RANDOM_FUNCTIONS } from "./reference/functions";
 import { findModel, MODELS } from "./reference/models";
+import { SYSTEM_VERILOG } from "./reference/systemverilog";
 
 export interface Suggestions {
   /** Where the word starts that a suggestion replaces. */
@@ -35,6 +36,25 @@ export interface Place {
   signals: string[];
 }
 
+const LEVELS = { file: "Outside of modules", module: "In a module", statement: "Statement", expression: "In an expression" };
+
+/** What SystemVerilog has beside Verilog, except in comments and texts. */
+function systemWords(text: string, position: number): Suggestions | null {
+  const before = text.slice(0, position);
+  const isHidden = /\/\/[^\n]*$/.test(before) || before.lastIndexOf("/*") > before.lastIndexOf("*/");
+  const line = before.slice(before.lastIndexOf("\n") + 1);
+  if (isHidden || (line.match(/(?<!\\)"/g)?.length ?? 0) % 2 === 1) return null;
+  const typed = /\$?\w*$/.exec(before)?.[0] ?? "";
+  // A number, a macro and a member of something are not words of the language.
+  if (/^\d/.test(typed) || /[`.']$/.test(before.slice(0, position - typed.length))) return null;
+  const options = SYSTEM_VERILOG.map(({ words: [label = ""], level, syntax, summary, template }) =>
+    snippetCompletion(numberFields(template), {
+      ...{ label, type: level === "expression" ? "function" : "keyword", detail: LEVELS[level], info: `${syntax}\n${summary}` },
+    }),
+  );
+  return { from: position - typed.length, options };
+}
+
 /** The text of the open statement up to the cursor, with the word being typed. */
 interface Before {
   /** Without the word being typed. */
@@ -44,7 +64,7 @@ interface Before {
 }
 
 export function suggest({ document, file, position, signals }: Place): Suggestions | null {
-  if (isVerilog(file)) return null;
+  if (isVerilog(file)) return kindOf(file) === "system" ? systemWords(document.files[file ?? ""] ?? "", position) : null;
   const text = file === null ? document.text : (document.files[file] ?? "");
   const before = statementBefore(text, position, file === null);
   if (!before) return null;

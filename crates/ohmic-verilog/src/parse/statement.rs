@@ -271,7 +271,7 @@ impl Parser {
             self.note_use(&name);
             let (kind, place) = (ExprKind::Name(name.clone(), Vec::new()), name.place);
             let value = Expr { kind, place, height: 1 };
-            return Ok(Timing::Events(vec![EventTerm { edge: Edge::Any, value }]));
+            return Ok(Timing::Events(vec![EventTerm { edge: Edge::Any, value, condition: None }]));
         }
         let mut terms = Vec::new();
         loop {
@@ -286,7 +286,7 @@ impl Parser {
 
     pub(super) fn event_term(&mut self) -> Checked<EventTerm> {
         if let Some(value) = self.analog_event()? {
-            return Ok(EventTerm { edge: Edge::Any, value });
+            return Ok(EventTerm { edge: Edge::Any, value, condition: None });
         }
         let edge = if self.accept_word("posedge") {
             Edge::Rising
@@ -295,7 +295,10 @@ impl Parser {
         } else {
             Edge::Any
         };
-        Ok(EventTerm { edge, value: self.expression()? })
+        let value = self.expression()?;
+        let has_condition = self.is_system && self.accept_word("iff");
+        let condition = if has_condition { Some(self.expression()?) } else { None };
+        Ok(EventTerm { edge, value, condition })
     }
 
     /// One delay: a number, a name, or an expression in parentheses.

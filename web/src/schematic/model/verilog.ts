@@ -84,7 +84,7 @@ function bracketed(text: string, start: number): [inside: string, end: number] |
 
 function draftsOf(source: string): Draft[] {
   const text = plainText(source);
-  return [...text.matchAll(/\bmodule\s+([a-z_][\w$]*)\s*/gi)].map((found) => {
+  return [...text.matchAll(/\bmodule\s+(?:automatic\s+|static\s+)?([a-z_][\w$]*)\s*(?:import\b[^;]*;\s*)*/gi)].map((found) => {
     let at = found.index + found[0].length;
     const take = () => {
       while (/\s/.test(text[at] ?? "")) at++;
@@ -141,7 +141,7 @@ function parametersOf({ parameters, body }: Draft, given: Given): Map<string, nu
 }
 
 const DECLARATION =
-  /^(?:(input|output|inout)\b)?\s*((?:(?:wire|reg|logic|bit|signed|unsigned|integer|tri|electrical)\b\s*)*)(?:\[([^\]:]+):([^\]:]+)\])?\s*([a-z_][\w$]*)\s*(=[^]*)?$/i;
+  /^(?:(input|output|inout)\b)?\s*((?:(?:wire|reg|logic|bit|signed|unsigned|integer|int|byte|shortint|longint|var|tri|electrical)\b\s*)*)(?:\[([^\]:]+):([^\]:]+)\])?\s*([a-z_][\w$]*)\s*(=[^]*)?$/i;
 
 /** Reads declarations such as `output reg [3:0] q`, where names after a comma share what is before. */
 function declared(list: string, names: ReadonlyMap<string, number>, module: string): Port[] {
@@ -151,10 +151,16 @@ function declared(list: string, names: ReadonlyMap<string, number>, module: stri
     if (name === undefined) throw new PortError(`the port "${text}" of ${module} cannot be read here`);
     if (direction) isOutput = direction.toLowerCase() !== "input";
     if (from !== undefined && to !== undefined) width = widthOf(from, to, names, name);
-    else if (direction || type) width = /integer/.test(type) ? 32 : 1;
+    else if (direction || type) width = widthOfType(type);
     return { name, isOutput, width };
   });
 }
+
+const WHOLE_NUMBERS: Record<string, number> = { byte: 8, shortint: 16, int: 32, integer: 32, longint: 64 };
+
+/** The bits of a port without a range. */
+const widthOfType = (type: string): number =>
+  type.split(/\s+/).reduce((width, word) => WHOLE_NUMBERS[word] ?? width, 1);
 
 function widthOf(from: string, to: string, names: ReadonlyMap<string, number>, port: string): number {
   const [first, last] = [wholeNumber(from, names), wholeNumber(to, names)];

@@ -56,6 +56,16 @@ test("macros can use others, and functions have inputs of their own", () => {
   expect(ports(source)).toEqual(["in a 4", "out y 1"]);
 });
 
+test("ports of SystemVerilog", () => {
+  const source = `package p; localparam int W = 4; endpackage
+    module automatic m import p::*; #(parameter int bits = 8) (
+      input bit clk, input int a, byte b,
+      output var logic [bits-1:0] q = '0, output longint unsigned n
+    ); endmodule`;
+  expect(ports(source)).toEqual(["in clk 1", "in a 32", "in b 8", "out q 8", "out n 64"]);
+  expect(failure("module m(input state_t a); endmodule")).toContain("cannot be read here");
+});
+
 test("says why the pins are not known", () => {
   expect(failure("module a(input x); endmodule module b; endmodule")).toBe("the source has no module m, only a, b");
   expect(failure("")).toBe("the source has no module m");

@@ -119,6 +119,10 @@ impl<'a> Lexer<'a> {
                 self.at += 1;
                 Token::Directive(self.word(0))
             }
+            b'`' if self.is_system && self.peek(1) == b'"' => {
+                self.at += 2;
+                Token::Flawed(Flaw::Stringify)
+            }
             b'\\' if self.peek(1).is_ascii_graphic() => self.escaped_word(),
             b'"' => self.string(),
             b'0'..=b'9' => self.number(),

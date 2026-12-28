@@ -123,7 +123,7 @@ Digital strengths count between modules. Other digital devices know three of the
 | Data | `wire`, `tri`, `tri0`, `tri1`, `wand`, `wor`, `triand`, `trior`, `uwire`, `trireg` with three sizes of charge, `supply0`, `supply1`, `reg`, `integer`, `time`, `real`, `realtime`, `event`, [`wreal`](verilog-ams.md#nets-with-real-numbers); vectors, signed ones too; memories with several dimensions |
 | Constants | `parameter`, `localparam`, `specparam`, `` `define ``; overriding by name, by order and with `defparam` |
 | Expressions | All operators of the standard, with its rules for widths and signs; bit and part selects, also `[a +: 4]`; concatenation, `$signed`, `$unsigned`, `$time`, `$stime`, `$realtime`; `$clog2` of a constant; `$rtoi`, `$itor`, `$realtobits`, `$bitstoreal`, and the functions for real numbers from `$ln` to `$atanh`; `$port_connected` |
-| Random numbers | `$random`, `$urandom`, `$dist_uniform` and the other distributions, with the sequences that the standard prescribes |
+| Random numbers | `$random`, `$dist_uniform` and the other distributions, with the sequences that the standard prescribes |
 | Drivers | `assign` and gates with strengths and delays: `and` `nand` `or` `nor` `xor` `xnor` `buf` `not` `bufif0` `bufif1` `notif0` `notif1` `pullup` `pulldown`; delays of nets, `wire #2 a` |
 | Switches | `nmos` `pmos` `cmos` `rnmos` `rpmos` `rcmos`, and in both directions `tran` `tranif0` `tranif1` `rtran` `rtranif0` `rtranif1` |
 | Primitives | `primitive` with a table, for logic and with a state, also with edges |

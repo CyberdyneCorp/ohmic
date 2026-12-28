@@ -221,8 +221,8 @@ impl Elaborator<'_> {
         let Timing::Events(terms) = events else { return Err(Self::bad_reads(place)) };
         let site = self.site(place)?;
         self.design.sites[site.index()].holds_values = true;
-        for EventTerm { edge, value } in terms {
-            self.event_term(scope, site, *edge, value)?;
+        for term in terms {
+            self.event(scope, site, term)?;
         }
         self.push(Op::LaterAt(target, value, count, site), place).map(drop)
     }
@@ -388,8 +388,8 @@ impl Elaborator<'_> {
             }
             Timing::Events(terms) => {
                 let site = self.site(place)?;
-                for EventTerm { edge, value } in terms {
-                    self.event_term(scope, site, *edge, value)?;
+                for term in terms {
+                    self.event(scope, site, term)?;
                 }
                 self.push(Op::Await(site), place)?;
             }
@@ -397,6 +397,16 @@ impl Elaborator<'_> {
             Timing::Repeat(count, events) => {
                 self.repeat(scope, count, place, |this| this.wait(scope, events, place))?;
             }
+        }
+        Ok(())
+    }
+
+    fn event(&mut self, scope: ScopeId, site: SiteId, term: &EventTerm) -> Checked<()> {
+        self.event_term(scope, site, term.edge, &term.value)?;
+        if let Some(condition) = &term.condition {
+            let condition = self.condition(scope, condition)?;
+            let site = &mut self.design.sites[site.index()];
+            site.conditions.push((site.terms.len() as u32 - 1, condition));
         }
         Ok(())
     }

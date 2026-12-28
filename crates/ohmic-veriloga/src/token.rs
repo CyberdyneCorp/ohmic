@@ -149,6 +149,8 @@ pub(crate) enum Flaw {
     Digits,
     UnknownBits,
     IntegerRange,
+    /// `` `" ``, which makes a text of the arguments of a macro.
+    Stringify,
 }
 
 impl Flaw {
@@ -156,6 +158,7 @@ impl Flaw {
     pub(crate) const fn explain(self) -> (&'static str, Option<&'static str>) {
         match self {
             Self::Character => ("this character has no meaning here", None),
+            Self::Stringify => ("a text made from the arguments of a macro is not supported", None),
             Self::OpenComment => ("this comment is never closed", Some("close it with `*/`")),
             Self::OpenString => ("this text is not closed on its line", Some("close it with `\"`")),
             Self::NumberSuffix => (
