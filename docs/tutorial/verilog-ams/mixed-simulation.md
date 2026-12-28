@@ -103,7 +103,7 @@ does not.
 
 - Make `C1` 2 nF. The pulse becomes 13.9 us<!-- = circuit 1: width with C1 cap 0 2n --> long.
 - Load the capacitor with a resistor, `R2 cap 0 9k`. The voltage would only rise to 2.4 V. What happens to the pulse?
-- Press **Open in the simulator** for the second circuit. The oscilloscope draws the level `charge` below the voltages.
+- Press **Open in the simulator** for the second circuit. The oscilloscope draws the level `charge` above the voltages.
 
 ## Question
 
