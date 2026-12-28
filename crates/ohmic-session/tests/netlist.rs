@@ -324,3 +324,25 @@ R1 d 0 1k
     session.alter(&set("r", "r1", 2e3)).unwrap();
     assert!((current(&session) - 1e-3).abs() < 1e-9);
 }
+
+/// The diode loses its stored charge between two time steps. With the trapezoidal
+/// rule alone its current then jumps between two values up to the next corner.
+#[test]
+fn a_diode_without_charge_has_no_current() {
+    let points = run_all(
+        "a diode is switched off\nV1 in 0 pwl(0 2 1n 2 3n -2)\nD1 in out fast\nR1 out 0 5\n\
+         .model fast d(tt=0.5n rs=100)\n.tran 0.1n 5n\n.end\n",
+    );
+    let table = &points[0].analyses[0].tables[0];
+    let column = |name: &str| {
+        let at = table.info.variables.iter().position(|variable| variable.name == name).unwrap();
+        &table.columns[at]
+    };
+    let (time, out) = (column("time"), column("v(out)"));
+    let lowest = out.iter().copied().fold(0.0, f64::min);
+    assert!(lowest < -0.03, "the charge drives {lowest} V");
+    let late: Vec<f64> =
+        time.iter().zip(out).filter(|(time, _)| **time > 2.3e-9).map(|(_, out)| *out).collect();
+    assert!(late.len() > 10);
+    assert!(late.iter().all(|out| out.abs() < 1e-9), "{late:?}");
+}

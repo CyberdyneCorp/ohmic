@@ -54,6 +54,25 @@ fn the_equation_of_a_derivative_forgets_an_error_of_the_last_rate() {
     }
 }
 
+/// The rate that the next step of the trapezoidal rule starts from.
+fn rate_carried_on(rates: [f64; 3]) -> f64 {
+    let at = |time: f64| rates[(-time).round() as usize];
+    let history = history(&[0.0, -1.0, -2.0], |_| 0.0, at);
+    let mut formula = Formula::new(2, Vec::new());
+    formula.prepare(Integration::Trapezoidal, 2, 1.0, &history);
+    -formula.history[1]
+}
+
+#[test]
+fn only_a_rate_that_swings_undamped_is_no_rate() {
+    assert!(rate_carried_on([5.0, -5.0, 5.0]).abs() < 1e-12);
+    // A steady current under the swing stays.
+    assert!((rate_carried_on([5.1, -4.9, 5.1]) - 0.1).abs() < 1e-12);
+    for real in [[5.0, 5.0, 5.0], [5.0, -5.0, -5.0], [5.0, 5.0, -5.0], [1.0, -2.0, 4.0]] {
+        assert!((rate_carried_on(real) - real[0]).abs() < 1e-12, "{real:?}");
+    }
+}
+
 #[test]
 fn the_error_estimate_predicts_the_step_for_a_given_tolerance() {
     // The third divided difference of a t^3 is a, everywhere.

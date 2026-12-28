@@ -37,6 +37,8 @@ The defaults are those of ngspice, which has no `moscharge` and no `dialect`. Ot
   inside a transistor. Points and errors are then much the same as in ngspice.
 - The period of an oscillator depends on the time step more than on `reltol`. Half the `max_step` gives about a
   quarter of the error. See [the measurements](../performance.md#the-period-of-oscillators).
+- `method=trap` alone lets a current swing between two values from step to step where a charge has just vanished, for
+  example in a diode that has been switched off. Ohmic sees that and goes on from the mean, so the swing ends after three steps.
 - `gmin` leaks: 1 V across a junction adds 1 pA.
 - Such a leakage can be all that holds a node, for example the source of a cut-off transistor. Behind a resistance of
   1 mΩ it vanishes in the rounding errors of ordinary numbers. Ohmic then solves the equations with twice the digits, so

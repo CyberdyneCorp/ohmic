@@ -12,6 +12,9 @@ const DEPTH: usize = HIGHEST_ORDER + 1;
 /// Points through which the first guess of a step is continued.
 const PREDICTOR_POINTS: usize = 3;
 
+/// A rate that turns round in two steps and keeps this share of its size is none.
+const RINGING: f64 = 0.9;
+
 /// One accepted point.
 #[derive(Clone, Debug)]
 struct Point {
@@ -59,6 +62,24 @@ impl History {
         }
     }
 
+    /// By how much each of the latest rates is too large, because it only swings from
+    /// step to step around the mean slope of its charge.
+    ///
+    /// With the trapezoidal rule that slope is the mean of the rates at both ends. No
+    /// wave that the steps can follow turns round twice in three points while its
+    /// charge hardly moves.
+    fn ringing(&self) -> impl Iterator<Item = f64> {
+        let [latest, before, oldest] = std::array::from_fn(|index| self.points[index].rate.iter());
+        latest.zip(before).zip(oldest).map(|((latest, before), oldest)| {
+            let turns = |new: f64, old: f64| -new * old > RINGING * larger(new * new, old * old);
+            if turns(*latest, *before) && turns(*before, *oldest) {
+                (latest - before) / 2.0
+            } else {
+                0.0
+            }
+        })
+    }
+
     /// Continues every unknown to `time` along a parabola or a straight line,
     /// or not at all, as `smooth_points` since the last corner allow.
     pub(crate) fn extrapolate(&self, time: f64, smooth_points: u32, x: &mut [f64]) {
@@ -89,6 +110,10 @@ impl History {
 /// have backward differentiation of the same order, which has no such memory:
 /// `y + r q + h = 0`. To keep one factor `rate` for all charges it is multiplied by
 /// `rate / r`.
+///
+/// Other rates can alternate, too, once their charge stands still: at a diode that has
+/// just lost its charge the current would jump between two values. The charges say what
+/// the rate was, so the next step starts from that; see [`History::ringing`].
 #[derive(Clone, Debug)]
 pub(crate) struct Formula {
     /// Factor on the new charge.
@@ -129,6 +154,9 @@ impl Formula {
                 self.history.iter_mut().zip(latest.charge.iter().zip(&latest.rate))
             {
                 *term = -self.rate * charge - rate;
+            }
+            for (term, excess) in self.history.iter_mut().zip(history.ringing()) {
+                *term += excess;
             }
             self.differentiate(time, history);
             return;
