@@ -46,6 +46,7 @@ interface Step {
 export class Circuit {
   readonly figure: HTMLElement;
   readonly #queue: Queue;
+  readonly #notes: Promise<void> | undefined;
   readonly #sources: Source[];
   readonly #slides: Slide[] = [];
   readonly #deck: Editable;
@@ -61,7 +62,9 @@ export class Circuit {
   #written: SimulationResult | null = null;
   #step: { step: Step; before: string[] } | null = null;
 
-  constructor(figure: HTMLElement, sources: Source[], queue: Queue) {
+  /** `notes` ends when the page has added its sliders. */
+  constructor(figure: HTMLElement, sources: Source[], queue: Queue, notes?: Promise<void>) {
+    this.#notes = notes;
     this.figure = figure;
     this.#sources = sources;
     this.#queue = queue;
@@ -238,6 +241,7 @@ export class Circuit {
   async #prepare(): Promise<void> {
     if (this.#display) return;
     const { Display } = await loadTools().catch(() => ({ Display: null }));
+    await this.#notes;
     if (!Display || this.#display) return;
     this.#display = new Display(this.#place, this.#slides, this);
   }

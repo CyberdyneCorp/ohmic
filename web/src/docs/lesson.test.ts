@@ -50,10 +50,11 @@ const figure = (n: number, auto = "data-auto") =>
   `<figure class="circuit" id="circuit-${n}" data-circuit ${auto}><pre class="deck" aria-label="Netlist"><code>T${n}\nR2 out 0 1k\n.op\n.end\n</code></pre><div class="circuit-bar"><a class="button" href="#">Open in the simulator</a></div></figure>`;
 const note = (kind: string, on: number, text: string) => `<span hidden data-note="${kind}" data-on="${on}" data-text="${text}"></span>`;
 
-function mount(html: string): void {
+async function mount(html: string): Promise<void> {
   document.body.innerHTML = `<main>${html}</main>`;
   mountLesson(document);
   vi.runOnlyPendingTimers();
+  await settle();
 }
 
 const button = (name: string | RegExp, index = 0) =>
@@ -85,7 +86,7 @@ afterEach(() => {
 });
 
 test("a netlist runs once when it comes into view, after the one before it", async () => {
-  mount(figure(1) + figure(2));
+  await mount(figure(1) + figure(2));
   await settle();
   expect(calls).toHaveLength(0);
   seen(0);
@@ -103,7 +104,7 @@ test("a netlist runs once when it comes into view, after the one before it", asy
 });
 
 test("a netlist that left the view before its turn waits for the next time", async () => {
-  mount(figure(1) + figure(2));
+  await mount(figure(1) + figure(2));
   seen(0);
   seen(1);
   await settle();
@@ -116,11 +117,11 @@ test("a netlist that left the view before its turn waits for the next time", asy
 });
 
 test("nothing runs by itself outside lessons, or when the browser saves data", async () => {
-  mount(figure(1, ""));
+  await mount(figure(1, ""));
   expect(() => seen(0)).not.toThrow();
   await settle();
   vi.stubGlobal("navigator", { connection: { saveData: true } });
-  mount(figure(1));
+  await mount(figure(1));
   await settle();
   expect(calls).toHaveLength(0);
   button("Run").click();
@@ -129,7 +130,7 @@ test("nothing runs by itself outside lessons, or when the browser saves data", a
 });
 
 test("Run buttons pressed one after another wait in a queue, and none ends another", async () => {
-  mount(figure(1) + figure(2) + figure(3));
+  await mount(figure(1) + figure(2) + figure(3));
   for (const index of [0, 0, 0]) button("^Run$", index).click();
   await settle();
   expect(calls).toHaveLength(1);
@@ -141,7 +142,7 @@ test("Run buttons pressed one after another wait in a queue, and none ends anoth
 });
 
 test("Run while the page runs the netlist by itself keeps that simulation", async () => {
-  mount(figure(1));
+  await mount(figure(1));
   seen(0);
   await settle();
   expect(button("^Run$")).toBeDefined();
@@ -155,7 +156,7 @@ test("Run while the page runs the netlist by itself keeps that simulation", asyn
 });
 
 test("only the simulation counts for the limit, not the loading, and none that somebody asked for", async () => {
-  mount(figure(1));
+  await mount(figure(1));
   seen(0);
   await settle();
   vi.advanceTimersByTime(60_000);
@@ -173,7 +174,7 @@ test("only the simulation counts for the limit, not the loading, and none that s
 });
 
 test("a step changes the netlist, shows its lines and numbers, and is undone", async () => {
-  mount(`${figure(1)}<ul><li>Make it 2k. ${note("try", 1, "with R2 out 0 2k")}</li></ul>`);
+  await mount(`${figure(1)}<ul><li>Make it 2k. ${note("try", 1, "with R2 out 0 2k")}</li></ul>`);
   button(/^Try R2 out 0 2k/).click();
   await settle();
   expect(deck()).toContain("R2 out 0 2k");
@@ -194,7 +195,7 @@ test("a step changes the netlist, shows its lines and numbers, and is undone", a
 });
 
 test("a second step takes the first one back", async () => {
-  mount(`${figure(1)}<p>A ${note("try", 1, "with R2 out 0 2k")}</p><p>B ${note("try", 1, "adding R3 out 0 5k")}</p>`);
+  await mount(`${figure(1)}<p>A ${note("try", 1, "with R2 out 0 2k")}</p><p>B ${note("try", 1, "adding R3 out 0 5k")}</p>`);
   button(/^Try/).click();
   button(/^Add/).click();
   expect(deck()).toContain("R2 out 0 1k");
@@ -202,14 +203,14 @@ test("a second step takes the first one back", async () => {
   expect(button(/^Try R2/)).toBeDefined();
 });
 
-test("one change has one button, also behind two numbers", () => {
+test("one change has one button, also behind two numbers", async () => {
   const twice = note("try", 1, "without R2");
-  mount(`${figure(1)}<p>1 V ${twice} and 2 V ${twice}</p>`);
+  await mount(`${figure(1)}<p>1 V ${twice} and 2 V ${twice}</p>`);
   expect(document.querySelectorAll(".step")).toHaveLength(1);
 });
 
 test("an answer is compared with the changed circuit", async () => {
-  mount(figure(1) + note("ask", 1, "ask v(out) in V within 2 %: op v(out) with R2 out 0 2k"));
+  await mount(figure(1) + note("ask", 1, "ask v(out) in V within 2 %: op v(out) with R2 out 0 2k"));
   const field = document.querySelector<HTMLInputElement>(".ask-field")!;
   const verdict = document.querySelector<HTMLElement>(".ask-verdict")!;
   const answer = async (text: string, value: number | null) => {
@@ -228,7 +229,7 @@ test("an answer is compared with the changed circuit", async () => {
 });
 
 test("a slider moves the value in the netlist and keeps the first result", async () => {
-  mount(figure(1) + note("slide", 1, "slide: R2 out 0 [100 to 10k]"));
+  await mount(figure(1) + note("slide", 1, "slide: R2 out 0 [100 to 10k]"));
   seen(0);
   await settle();
   await calls[0]!.end();
@@ -243,9 +244,9 @@ test("a slider moves the value in the netlist and keeps the first result", async
   expect(calls[1]!.text).toContain("10k");
 });
 
-test("a changed file keeps the colours of its other lines", () => {
+test("a changed file keeps the colours of its other lines", async () => {
   const file = `<figure data-file="a.v"><pre class="code"><code><span class="code-keyword">module</span> a;\nx = 1;\n<span class="code-keyword">endmodule</span>\n</code></pre></figure>`;
-  mount(`${file}${figure(1).replace("data-circuit", 'data-circuit="a.v"')}<p>${note("try", 1, "in a.v: x = 1 -> x = 2")}</p>`);
+  await mount(`${file}${figure(1).replace("data-circuit", 'data-circuit="a.v"')}<p>${note("try", 1, "in a.v: x = 1 -> x = 2")}</p>`);
   button(/^Change a\.v/).click();
   const pre = document.querySelector("[data-file] pre")!;
   expect(pre.textContent?.trimEnd()).toBe("module a;\nx = 2;\nendmodule");

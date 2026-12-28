@@ -78,9 +78,8 @@ The text often asks the reader to change something. The comment can do the same:
 | `<!-- = after with R1 in out 2k -->` | The netlist with this line in place of the one that starts with the same word. ` ; ` separates several lines |
 | `<!-- = after without C2 -->` | The netlist without this line |
 | `<!-- = tenth adding .meas ac tenth when vdb(out)=-20 -->` | The netlist with one more line |
-| `<!-- = circuit 1: after -->` | The first netlist of the page, in place of the one above |
-
 | `<!-- = after in counter.v: q + 1 -> q + 2 -->` | The file `counter.v` with other text, where the old text stands exactly once |
+| `<!-- = circuit 1: after -->` | The first netlist of the page, in place of the one above |
 
 ` and ` joins several of these. `size of ` before a name leaves out the sign.
 

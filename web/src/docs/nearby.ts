@@ -12,7 +12,7 @@ function savesData(): boolean {
 }
 
 /** The page itself loads first. */
-function whenIdle(action: () => void): void {
+export function whenIdle(action: () => void): void {
   const wait = () => ("requestIdleCallback" in globalThis ? requestIdleCallback(action) : setTimeout(action, 200));
   if (document.readyState === "complete") wait();
   else addEventListener("load", wait, { once: true });
