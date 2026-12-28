@@ -130,6 +130,7 @@ These are errors that name the statement, unless noted.
 | MESFET of level 4, and of 2 and 3 with the drain below the source, in `.ac` | No conductances of the channel, or wrong ones | The derivatives |
 | `theta`, `alpha` and `zeta` of a MESFET | Level 3 ignores them, and its current below the threshold lacks the mobility: a factor of 5.6 with the defaults. Level 2 takes `theta` times the thermal voltage | As in the manual of the authors |
 | Capacitances of MESFET levels 2 and 3 with an open channel | Run away to infinity | Stay finite |
+| Gate charge of MESFETs of levels 2 to 4 and of HFETs in a transient | Each step counts with the capacitance at its end, so that gate currents come half a step late: 2.5 % of their peak with steps of 0.5 ps on edges of 40 ps | With the charge that belongs to the whole step |
 | `gatemod=1` of an HFET | Leaves out `ggr`, and `a1` in reverse | Has both |
 | `lambdahf` of a MESFET | Adds twice the change of the output conductance | Adds it once |
 | `trnoise`, `trrandom` | Other values in every run | The same values every time `ohmic` runs, other ones in every analysis of a script. At all `.step` points they are the same |

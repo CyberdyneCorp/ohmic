@@ -741,7 +741,7 @@ metres and per square or cubic metre.
 
 The equations are those of the book *Semiconductor Device Modeling for VLSI* (Prentice Hall 1993), as the AIM-Spice Reference Manual of
 its authors prints them. The manual does not say how the MESFETs store charge and has no level 4: both follow the other models of the
-manual and measurements of ngspice. The example `examples/hfet_logic.cir` has two logic stages with level 5.
+manual and measurements of ngspice. The example `examples/hfet_logic.cir` has two logic stages with level 6.
 
 ### GaAs transistors of PSpice
 

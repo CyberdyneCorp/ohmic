@@ -76,20 +76,21 @@ const DIVIDER: &str = "divider\n.param r=1k\nV1 in 0 10\nR1 in out {r}\nR2 out 0
 #[test]
 fn examples_of_foundry_and_compound_transistors_give_the_results_they_state() {
     examples_give(&[
-        // ngspice: 555.297 uA, 537.669 uA, 937.607 uA and 591.849 uA.
-        ("soi_kink", "floating_low", 555.297e-6, 1e-4),
-        ("soi_kink", "contacted_low", 537.669e-6, 1e-4),
-        ("soi_kink", "floating", 937.607e-6, 1e-4),
-        ("soi_kink", "contacted", 591.849e-6, 3e-4),
+        // ngspice: 555.297 uA, 537.669 uA, 937.606 uA and 591.756 uA.
+        ("soi_kink", "floating_low", 555.297e-6, 1e-5),
+        ("soi_kink", "contacted_low", 537.669e-6, 1e-5),
+        ("soi_kink", "floating", 937.606e-6, 1e-5),
+        ("soi_kink", "contacted", 591.756e-6, 1e-5),
         // ngspice: 1.916093, 26.19023 and 6.228638.
         ("hicum_speed", "gain_low", 1.916_09, 1e-4),
         ("hicum_speed", "gain_best", 26.1902, 1e-4),
         ("hicum_speed", "gain_high", 6.228_64, 1e-4),
-        // ngspice: 1.30743 V, 0.142420 V, 0.547684 V and 123.238 ps.
-        ("hfet_logic", "high", 1.307_43, 2e-3),
-        ("hfet_logic", "low", 0.142_42, 2e-3),
-        ("hfet_logic", "vm", 0.547_684, 1e-3),
-        ("hfet_logic", "fall", 123.238e-12, 2e-3),
+        // ngspice: 0.794506 V, 0.142566 V, 0.548711 V, 88.5659 ps and 19.3922 ps.
+        ("hfet_logic", "high", 0.794_506, 1e-5),
+        ("hfet_logic", "low", 0.142_566, 1e-5),
+        ("hfet_logic", "vm", 0.548_711, 2e-4),
+        ("hfet_logic", "fall", 88.5659e-12, 1e-3),
+        ("hfet_logic", "rise", 19.3922e-12, 1e-3),
         // ngspice: 2.32243 V, 253.562 ps and 259.507 ps.
         ("bsim2_inverter", "vm", 2.322_43, 1e-4),
         ("bsim2_inverter", "tphl", 253.562e-12, 1e-4),
