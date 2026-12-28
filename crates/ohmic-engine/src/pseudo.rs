@@ -114,12 +114,13 @@ fn confirm(
     if residual > 1.0 {
         return Ok(None);
     }
+    let rests = newton.is_at_rest(circuit, AT_REST);
     let (start, limit) = (Start::Warm(solution), circuit.options.itl1);
     match newton.solve(circuit, problem, start, limit, search.cancel) {
         Ok(converged) => Ok(Some(converged.solution)),
         // The static equations leave a floating node open, but the charges
         // have decided its voltage.
-        Err(SimError::Singular { .. }) if residual <= AT_REST => Ok(Some(solution.clone())),
+        Err(SimError::Singular { .. }) if rests => Ok(Some(solution.clone())),
         Err(error) if is_recoverable(&error) => Ok(None),
         Err(error) => Err(error),
     }

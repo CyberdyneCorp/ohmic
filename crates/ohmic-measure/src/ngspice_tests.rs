@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use ohmic_base::{Dialect, SourceId, Span};
 use ohmic_results::{Table, read_raw};
 
-use crate::{FourierOptions, evaluate, fourier};
+use crate::{FourierOptions, code, evaluate, fourier};
 
 const TRAN: &[u8] = include_bytes!("../testdata/tran.raw");
 const AC: &[u8] = include_bytes!("../testdata/ac.raw");
@@ -26,7 +26,9 @@ fn compare(raw: &[u8], cases: &[(&str, f64)], tolerance: f64) {
         let span = Span::new(SourceId(0), 0, 0);
         let (results, diagnostics) =
             evaluate(&[(text.clone(), span)], &table, &HashMap::new(), Dialect::Ngspice);
-        assert!(diagnostics.is_empty(), "{text}: {diagnostics:?}");
+        // ngspice takes the real part of `v(out)` without a word.
+        let is_expected = diagnostics.iter().all(|found| found.code == code::REAL_PART);
+        assert!(is_expected, "{text}: {diagnostics:?}");
         let value = *results[0].value.as_ref().unwrap_or_else(|error| panic!("{text}: {error}"));
         let error = (value - expected).abs() / expected.abs().max(f64::MIN_POSITIVE);
         let is_near = value == *expected || error <= tolerance;

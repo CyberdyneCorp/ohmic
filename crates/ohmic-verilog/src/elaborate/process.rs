@@ -18,6 +18,7 @@ impl Elaborator<'_> {
         self.design.codes.push(Code::default());
         let code = CodeId(self.design.codes.len() as u32 - 1);
         self.present = self.design.processes.len() as u32;
+        self.state.owner = self.present;
         self.design.processes.push(Process { code, start: 0, parent: None });
     }
 
@@ -58,7 +59,7 @@ impl Elaborator<'_> {
     }
 
     /// Runs `work` for the statements of a named block or a task, which `disable` can end.
-    pub(super) fn named(
+    pub(super) fn in_block(
         &mut self,
         home: ScopeId,
         name: &Arc<str>,

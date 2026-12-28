@@ -35,7 +35,7 @@ fn passive_elements() {
 #[test]
 fn coupled_inductors() {
     // The coupling comes first: order does not matter.
-    let deck = clean("K1 L1 L2 0.5\nL1 a 0 4m\nL2 b 0 1m\nL3 c 0 9m\nK2 l1 l2 l3 -1");
+    let deck = clean("K1 L1 L2 0.5\nL1 a 0 4m\nL2 b 0 1m\nL3 c 0 9m\nK2 l1 l2 l3 -0.1");
     let coupling = |name: &str| {
         let ElementKind::Coupling { branches, mutual } = deck.spec(name).kind else { panic!() };
         (branches, mutual)
@@ -43,8 +43,8 @@ fn coupled_inductors() {
     let (branches, mutual) = coupling("k1");
     assert_eq!(branches, [deck.branch("l1"), deck.branch("l2")]);
     assert!((mutual - 1e-3).abs() < 1e-18);
-    assert!((coupling("k2#l1#l3").1 + 6e-3).abs() < 1e-17);
-    assert!((coupling("k2#l2#l3").1 + 3e-3).abs() < 1e-17);
+    assert!((coupling("k2#l1#l3").1 + 6e-4).abs() < 1e-17);
+    assert!((coupling("k2#l2#l3").1 + 3e-4).abs() < 1e-17);
     // As ngspice takes them, with a message.
     for (values, mutual) in [("1m 1m 1.005", 1.005e-3), ("1m -4m 0.5", 1e-3)] {
         let [a, b, k] = [0, 1, 2].map(|index| values.split(' ').nth(index).unwrap());
@@ -55,6 +55,34 @@ fn coupled_inductors() {
         assert!(
             matches!(kind, ElementKind::Coupling { mutual: m, .. } if (m - mutual).abs() < 1e-15)
         );
+    }
+}
+
+#[test]
+fn couplings_that_are_not_possible_together() {
+    let coils = "L1 a 0 1m\nL2 b 0 4m\nL3 c 0 9m\nL4 d 0 1m\nL5 e 0 1m\nR1 a b 1\nR2 b c 1\nR3 c d 1\n\
+                 R4 d e 1\n";
+    // The third coefficient may reach k12 k23 + sqrt((1 - k12^2) (1 - k23^2)) = 0.98989886...
+    for (text, is_possible) in [
+        ("K1 L1 L2 0.96\nK2 L2 L3 0.99\nK3 L1 L3 0.9898988607", true),
+        ("K1 L1 L2 0.96\nK2 L2 L3 0.99\nK3 L1 L3 0.9898988608", false),
+        // A pair without a `K`, also when it joins two systems.
+        ("K1 L1 L2 0.9\nK2 L1 L3 0.9", false),
+        ("K1 L1 L2 0.7\nK2 L1 L3 0.7", true),
+        ("K1 L1 L2 0.9\nK2 L3 L4 0.9\nK3 L2 L3 0.9", false),
+        ("K1 L1 L2 1\nK2 L3 L4 1\nK3 L4 L5 0", true),
+        // On the limit, and all but one of the signs right.
+        ("K1 L1 L2 L3 L4 L5 1", true),
+        ("K1 L1 L2 1\nK2 L2 L3 1\nK3 L1 L3 -1", false),
+        ("K1 L1 L2 1\nK2 L2 L3 -1\nK3 L1 L3 -1", true),
+        ("K1 L1 L2 1\nK2 L2 L3 0.5\nK3 L1 L3 0.49", false),
+        // Two for one pair add.
+        ("K1 L1 L2 0.6\nK2 L2 L1 0.6", false),
+        ("K1 L1 L2 0.6\nK2 L2 L1 0.4", true),
+    ] {
+        let deck = compile(&format!("{coils}{text}"));
+        let codes: Vec<_> = deck.diagnostics.iter().map(|d| d.code).collect();
+        assert_eq!(codes, if is_possible { vec![] } else { vec!["W0606"] }, "{text}");
     }
 }
 

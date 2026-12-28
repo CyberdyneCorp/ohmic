@@ -1,4 +1,5 @@
-//! Reads the files of `.hdl`: Verilog-A, digital Verilog if the name ends in `.v`, and
+//! Reads the files of `.hdl`: Verilog-A, digital Verilog if the name ends in `.v`,
+//! SystemVerilog if it ends in `.sv`, and
 //! Verilog-AMS if it ends in `.vams`.
 
 use std::cell::Cell;
@@ -13,6 +14,7 @@ use ohmic_veriloga::{
 
 use crate::SourceFile;
 use crate::context::{LoadContext, NetlistFiles};
+use crate::modules::is_system;
 use crate::source::decode;
 
 /// How many compiled files a cache holds.
@@ -179,7 +181,8 @@ pub(crate) fn load_modules(
     let key = Key { path: path.to_owned(), text, defines, limits: context.limits.models };
     context.models.modules.load(key, context, |name, text, files, options| {
         // The messages wait for the texts, which the netlist shows in any case.
-        Library::parse(name, text, files, options).map(|library| (library, Messages::default()))
+        let parse = if is_system(name) { Library::parse_system } else { Library::parse };
+        parse(name, text, files, options).map(|library| (library, Messages::default()))
     })
 }
 

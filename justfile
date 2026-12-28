@@ -67,6 +67,12 @@ survey-ngspice *args:
     cargo build --locked --release -p ohmic
     python3 tools/survey_ngspice.py --ohmic "${CARGO_TARGET_DIR:-target}/release/ohmic" {{ args }}
 
+# Run and compare all netlists of the ngspice distribution, or write the page about them: see `tools/ngspice_examples.py`.
+[group('test')]
+ngspice-examples *args:
+    cargo build --locked --release -p ohmic
+    python3 tools/ngspice_examples.py {{ args }}
+
 # Compare the BSIM models with ngspice, e.g. `just compare-bsim ngspice-47/tests/bsim4 --filter nmos`.
 [group('test')]
 compare-bsim *args:

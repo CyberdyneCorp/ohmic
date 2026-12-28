@@ -7,6 +7,9 @@ mod module;
 mod primitive;
 mod specify;
 mod statement;
+mod system;
+mod types;
+mod value;
 mod words;
 
 use std::collections::HashSet;
@@ -20,20 +23,38 @@ use crate::problem::Checked;
 use crate::tree::{EventTerm, Expr, File, Timescale, Word};
 use mixed::Known;
 pub(crate) use mixed::{is_analog_event, is_mixed};
-use words::{is_reserved, scale};
+use words::{is_reserved, is_system_word, scale};
 
 /// What a file without `` `timescale `` counts in: 1 ns, with a precision of 1 ps. The standard leaves
 /// this open.
 const USUAL: Timescale = Timescale { unit: -9, precision: -12 };
 
-/// Reads all modules of a file. `tokens` ends with [`Kind::End`].
+/// The language of a file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Tongue {
+    /// IEEE 1364-2005
+    Verilog,
+    /// Verilog-AMS
+    Mixed,
+    /// IEEE 1800-2017
+    System,
+}
+
 /// Whether each discipline of a file is continuous.
 type Disciplines = std::collections::HashMap<Arc<str>, bool>;
 
-pub(crate) fn parse(tokens: Vec<Token>, is_mixed: bool) -> Checked<(File, Disciplines)> {
+/// Reads all modules of a file. `tokens` ends with [`Kind::End`].
+pub(crate) fn parse(tokens: Vec<Token>, tongue: Tongue) -> Checked<(File, Disciplines)> {
     let (tokens, settings) = without_directives(tokens)?;
+    let is_mixed = tongue == Tongue::Mixed;
     let known = is_mixed.then(Known::default);
     let mut parser = Parser::new(tokens, settings, known);
+    if tongue == Tongue::System {
+        parser.is_system = true;
+        let mut file = parser.system_file()?;
+        file.warnings = parser.warnings;
+        return Ok((file, Disciplines::new()));
+    }
     if is_mixed {
         let mut file = parser.mixed_file()?;
         file.warnings = parser.warnings;
@@ -102,6 +123,16 @@ struct Parser {
     /// The names that `nettype` gives to nets with real numbers.
     net_types: HashSet<Arc<str>>,
     warnings: Vec<Problem>,
+    /// Whether the file is written in SystemVerilog.
+    is_system: bool,
+    /// What `timeunit` says in the present module, or in the file.
+    units: Option<Timescale>,
+    /// Whether routines are automatic unless they say something else.
+    is_automatic: bool,
+    /// Whether the module has parameters in front of its ports, so that all others are local.
+    has_header_parameters: bool,
+    /// The arguments of the present routine that are other names for what is given.
+    references: Vec<Arc<str>>,
 }
 
 /// Takes the directives out of the text.
@@ -161,7 +192,26 @@ fn written(kind: &Kind) -> String {
 impl Parser {
     fn new(tokens: Vec<Token>, settings: Vec<Setting>, known: Option<Known>) -> Self {
         let (net_types, warnings) = (HashSet::new(), Vec::new());
-        Self { tokens, settings, at: 0, nesting: 0, known, net_types, warnings }
+        Self {
+            tokens,
+            settings,
+            at: 0,
+            nesting: 0,
+            known,
+            net_types,
+            warnings,
+            is_system: false,
+            units: None,
+            is_automatic: false,
+            has_header_parameters: false,
+            references: Vec::new(),
+        }
+    }
+
+    /// What the directives before this place say.
+    fn setting(&self) -> Setting {
+        let setting = self.settings.iter().rev().find(|setting| setting.from < self.at);
+        *setting.unwrap_or(&START)
     }
 
     fn kind(&self) -> &Kind {
@@ -247,7 +297,7 @@ impl Parser {
         };
         let word = Word { text, place: self.place() };
         self.at += 1;
-        if self.is_sign(".") && !matches!(self.ahead(1), Kind::Sign(_)) {
+        if !self.is_system && self.is_sign(".") && !matches!(self.ahead(1), Kind::Sign(_)) {
             let message = "a name with points means something elsewhere, and cannot be declared";
             return Err(Problem::error(code::SYNTAX, word.place, message).into());
         }
@@ -258,6 +308,9 @@ impl Parser {
     /// belong to it come before a point; all others are left.
     fn path(&mut self) -> Checked<Word> {
         let start = self.at;
+        if self.is_system && self.is_sign_ahead(1, "::") {
+            return self.scoped_name();
+        }
         let mut length = 1;
         loop {
             let mut ahead = length;
@@ -297,6 +350,9 @@ impl Parser {
     }
 
     fn is_reserved(&self, word: &str) -> bool {
+        if self.is_system {
+            return is_system_word(word);
+        }
         is_reserved(word) || self.known.is_some() && mixed::is_reserved(word)
     }
 

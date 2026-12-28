@@ -33,11 +33,7 @@ impl Elaborator<'_> {
     ) -> Checked<()> {
         self.implicit_net(scope, &assignment.target)?;
         let target = self.target(scope, &assignment.target, Role::Net)?;
-        let value = self.for_target(
-            scope,
-            &assignment.value,
-            self.goal_of(&target, assignment.target.place)?,
-        )?;
+        let value = self.value_for(scope, &assignment.target, &target, &assignment.value)?;
         self.drive(scope, drive, &target, value, assignment.target.place)
     }
 
@@ -273,6 +269,15 @@ impl Elaborator<'_> {
                 a.start + a.width > b.start && !is_same
             });
             if self.design.signal(net).net == Some(NetKind::Single) && is_shared {
+                if let Some(word) = self.state.driven.get(&net) {
+                    let message = format!(
+                        "the variable `{}` has a driver, and this is a second one",
+                        word.text
+                    );
+                    let help = "a net, such as `wire logic`, can have several";
+                    self.second_driver(&drivers, &message, help);
+                    continue;
+                }
                 let message = "a `uwire` has one driver, and this is a second one";
                 self.second_driver(&drivers, message, "declare it as `wire`");
                 continue;

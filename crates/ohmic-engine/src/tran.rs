@@ -14,6 +14,7 @@ use crate::newton::{ChargeTerm, Held, Newton, Problem, Start, charge_name, is_re
 use crate::op::{self, Search};
 use crate::output::RowWriter;
 use crate::remarks::Listener;
+use crate::rest::Rest;
 use crate::stepper::{Proposal, StepLimits, Stepper};
 
 /// Points an analysis takes at least when no step limit is given.
@@ -96,29 +97,7 @@ pub(crate) fn run_to_end(
 ) -> SimResult<Solution> {
     crate::toolkit::forbid_frequency(circuit, "an analysis in time")?;
     let mut newton = Newton::stoppable(circuit, run.cancel)?;
-    let (solution, charge, currents) = if uic {
-        let (solution, charge) = initial_state(circuit, &mut newton)?;
-        // The time steps leave open what an operating point would.
-        let conditions = Conditions::new(circuit, true);
-        if let Some(warning) = floating::find(circuit, &conditions, &solution) {
-            run.observer.warning(&warning);
-        }
-        let currents = Currents::new(circuit).and_then(|mut currents| {
-            currents.begin_from(&conditions, &solution, window.longest).ok().map(|()| currents)
-        });
-        (solution, charge, currents)
-    } else {
-        let search = Search::new(circuit, true, run.cancel);
-        let mut solution = search.solve(&mut newton, run.observer)?;
-        newton.evaluation.settle(circuit, &search.conditions, &mut solution)?;
-        let currents = Currents::new(circuit).and_then(|mut currents| {
-            currents.at_rest(&search.conditions, &solution).ok()?;
-            currents.begin(window.longest);
-            Some(currents)
-        });
-        (solution, newton.evaluation.q.clone(), currents)
-    };
-
+    let (solution, charge, currents) = starting_state(circuit, window, uic, &mut newton, run)?;
     newton.begin_steps(circuit, &Conditions::new(circuit, true));
     let work = &mut newton.work;
     work.start_iterations = std::mem::take(&mut work.iterations);
@@ -141,6 +120,7 @@ pub(crate) fn run_to_end(
             derivatives.iter().map(|(row, _)| row.index()).collect(),
             circuit.topology.fast.iter().map(|row| row.index()).collect(),
         ),
+        method: circuit.options.method,
         derivatives,
         rates: Vec::with_capacity(charge.len()),
         stepper: Stepper::new(limits),
@@ -154,6 +134,7 @@ pub(crate) fn run_to_end(
         listener,
     };
     let mut writer = RowWriter::of_unknowns(circuit);
+    let mut rest = Rest::new(&march.solution);
     let mut rows = EventRows::new(&circuit.topology, &march.solution.x);
     march.write_openings(run, &writer, window.start)?;
     // Under `uic` the nodes do not agree with the device charges until the first
@@ -167,6 +148,7 @@ pub(crate) fn run_to_end(
     while march.stepper.time() < window.stop && !has_ended {
         march.advance(&breakpoints, run)?;
         let time = march.stepper.time();
+        rest.watch(circuit, &march.solution);
         march.report_violations(run);
         march.write_openings(run, &writer, window.start)?;
         let changes = march.newton.events.as_ref().map_or(&[][..], |events| events.changes());
@@ -178,9 +160,53 @@ pub(crate) fn run_to_end(
         writer.progress(run, time / window.stop);
         has_ended = march.hear(run)?;
     }
+    march.hear_end(run)?;
+    if march.listener.is_on_its_own()
+        && rest.is_unstable(
+            circuit,
+            march.newton.map(),
+            &march.solution,
+            march.stepper.time(),
+            run.cancel,
+        )?
+    {
+        run.observer.warning(&SimWarning::UnstableRest);
+    }
     run.observer.progress(&Progress::Finished(march.newton.work));
     run.sink.end()?;
     Ok(march.solution)
+}
+
+/// The solution at time zero, its charges, and the currents in the elements if someone asks for them.
+fn starting_state<'a>(
+    circuit: &'a Circuit,
+    window: &Window,
+    uic: bool,
+    newton: &mut Newton,
+    run: &mut Run<'_>,
+) -> SimResult<(Solution, Vec<f64>, Option<Currents<'a>>)> {
+    if uic {
+        let (solution, charge) = initial_state(circuit, newton)?;
+        // The time steps leave open what an operating point would.
+        let conditions = Conditions::new(circuit, true);
+        if let Some(warning) = floating::find(circuit, &conditions, &solution) {
+            run.observer.warning(&warning);
+        }
+        let currents = Currents::new(circuit).and_then(|mut currents| {
+            currents.begin_from(&conditions, &solution, window.longest).ok().map(|()| currents)
+        });
+        Ok((solution, charge, currents))
+    } else {
+        let search = Search::new(circuit, true, run.cancel);
+        let mut solution = search.solve(newton, run.observer)?;
+        newton.evaluation.settle(circuit, &search.conditions, &mut solution)?;
+        let currents = Currents::new(circuit).and_then(|mut currents| {
+            currents.at_rest(&search.conditions, &solution).ok()?;
+            currents.begin(window.longest);
+            Some(currents)
+        });
+        Ok((solution, newton.evaluation.q.clone(), currents))
+    }
 }
 
 /// The unknowns with an equation of a derivative, for [`March`].
@@ -245,6 +271,8 @@ struct March<'a> {
     stepper: Stepper,
     history: History,
     formula: Formula,
+    /// The method of the present step.
+    method: Integration,
     /// The unknowns with an equation of a derivative, and the 0 from which the
     /// formula counts them.
     derivatives: Vec<(Unknown, f64)>,
@@ -260,6 +288,12 @@ struct March<'a> {
 }
 
 impl March<'_> {
+    /// Hears what the digital part has to say at the end.
+    fn hear_end(&mut self, run: &mut Run<'_>) -> SimResult<()> {
+        let Some(events) = &mut self.newton.events else { return Ok(()) };
+        self.listener.hear_end(events, run.observer)
+    }
+
     /// Lets the devices speak at the last accepted point. Returns whether one of them
     /// ends the analysis.
     fn hear(&mut self, run: &mut Run<'_>) -> SimResult<bool> {
@@ -343,7 +377,8 @@ impl March<'_> {
     /// Solves the equations at the proposed time.
     fn attempt(&mut self, proposal: &Proposal, run: &Run<'_>) -> SimResult<Solution> {
         let options = &self.circuit.options;
-        self.formula.prepare(options.method, proposal.order, proposal.time, &self.history);
+        self.method = self.history.method(options, proposal.order);
+        self.formula.prepare(self.method, proposal.order, proposal.time, &self.history);
         self.formula.settle(proposal.time, &self.history, self.stepper.smooth_points());
         let problem = Problem {
             charge: Some(ChargeTerm {
@@ -382,12 +417,12 @@ impl March<'_> {
         }
         let candidate =
             Candidate { time: proposal.time, charge: &self.newton.evaluation.q, rate: &self.rates };
+        let options = &self.circuit.options;
         // The step an order allows, then the step its error alone allows: of
         // two orders held back by other limits, the more accurate one wins.
         // Unless that matters, it is enough to know that the error is no limit.
         let allowed = |order: u32, exact: bool| {
-            let truncation =
-                Truncation::new(&self.circuit.options, order, candidate, &self.history);
+            let truncation = Truncation::new(options, self.method, order, candidate, &self.history);
             let growth = GROWTH[order as usize - 1] * proposal.step;
             let others = growth.min(self.longest.max(proposal.step));
             if !exact && truncation.allows(others.max(WORTHWHILE_GAIN * proposal.step)) {
@@ -398,8 +433,7 @@ impl March<'_> {
         };
         let order = proposal.order;
         // A formula of order k uses k earlier points, this one included.
-        let may_rise =
-            order < highest_order(&self.circuit.options) && order <= self.stepper.smooth_points();
+        let may_rise = order < highest_order(options) && order <= self.stepper.smooth_points();
         let exact = order > 2 || (order == 2 && may_rise);
         let (mut merit, row) = allowed(order, exact);
         if merit.0 <= ACCEPTED_SHARE * proposal.step {
@@ -446,7 +480,10 @@ impl March<'_> {
             let conditions =
                 Conditions { time: proposal.time, ..Conditions::new(self.circuit, true) };
             let accepted = &self.solution.state;
-            currents.step(proposal, &conditions, &solution, accepted).ok().map(|()| currents)
+            currents
+                .step(proposal, self.method, &conditions, &solution, accepted)
+                .ok()
+                .map(|()| currents)
         });
         self.spare = Some(std::mem::replace(&mut self.solution, solution));
         let (mut turns, mut step) = (false, step);

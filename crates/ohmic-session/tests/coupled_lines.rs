@@ -684,3 +684,37 @@ fn results_do_not_show_the_sections() {
         assert!(names.contains(&"v(e)"));
     }
 }
+
+/// Nothing is connected to one wire of a line between two transistors. Its voltage follows from its
+/// charge of zero, `c22 v + c12 u = 0`, however large the currents beside it are.
+#[test]
+fn an_open_wire_rests_without_charge() {
+    let circuit = "Vcc p 0 1.25\nVee n 0 -3\nV1 1 0 -0.4\n\
+                   Q1 p 1 e qn\nQ2 8 1 e qn\nRe e n 1k\nRl p 8 455\nP1 e a 0 b c 0 pl\nRb b 0 1k\n\
+                   .model pl cpl r=0.2 0 0.2 l=87n 78n 87n c=0.9p -0.6p 0.9p g=0 0 0 length=2\n\
+                   .model qn npn bf=150 vaf=20 is=4e-17 rb=300 rc=100\n";
+    let table = run(&format!("{circuit}.op\n"));
+    let value = |name: &str| column(&table, name)[0];
+    let driven = (value("v(e)") + value("v(b)")) / 2.0;
+    assert!(driven < -1.0, "{driven}");
+    assert_close(value("v(a)"), driven * 0.6 / 0.9, 1e-6);
+    assert_close(value("v(c)"), value("v(a)"), 1e-9);
+    // A transient analysis starts there and stays.
+    let table = run(&format!("{circuit}.tran 0.1n 5n\n"));
+    assert!(column(&table, "v(a)").iter().all(|v| (v - driven * 0.6 / 0.9).abs() < 1e-6));
+}
+
+/// A current that flows into an open wire has no place to go, so there is no operating point. Beside
+/// 100 A it is as small as a rounding error, and must not pass for one.
+#[test]
+fn a_small_current_into_an_open_wire_is_no_rounding_error() {
+    for current in ["1e-13", "1e-15"] {
+        let outcome = try_run(&format!(
+            "V1 p 0 10\nR1 p 0 0.1\nQ1 p b e qn\nVb b 0 5\nRe e 0 1\n\
+             .model qn npn(is=1e-15 rb=1 rc=0.01)\nP1 e a 0 b c 0 pl\n\
+             .model pl cpl r=0.2 0 0.2 l=87n 78n 87n c=0.9p -0.6p 0.9p g=0 0 0 length=2\n\
+             I1 0 a {current}\n.op"
+        ));
+        assert!(matches!(outcome, Err(SimError::Singular { .. })), "{current}: {outcome:?}");
+    }
+}

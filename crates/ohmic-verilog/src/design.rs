@@ -303,6 +303,8 @@ pub(crate) struct Signal {
     pub(crate) net: Option<NetKind>,
     /// Whether it holds real numbers.
     pub(crate) is_real: bool,
+    /// Whether all of its bits have two states.
+    pub(crate) settles: bool,
     pub(crate) watches: Vec<Watch>,
     /// For a net where several drivers compete for a bit: those that reach each limb.
     pub(crate) rivals: Vec<Vec<DriverId>>,
@@ -405,6 +407,8 @@ pub(crate) enum Op {
     Finish,
     Load(Arc<Contents>),
     Dump(DumpTask),
+    /// Says that no branch fits, or more than one, unless the process runs again at this time.
+    Report(Arc<str>),
     /// The end of a function, or of a process that runs once.
     End,
 }
@@ -416,6 +420,8 @@ pub(crate) struct Case {
     /// The labels, and where to go on.
     pub(crate) items: Vec<(ExprId, u32)>,
     pub(crate) other: u32,
+    /// Whether the labels are all values that there are.
+    pub(crate) is_full: bool,
 }
 
 /// A time to wait, in steps of the precision.
@@ -501,6 +507,8 @@ pub(crate) struct Site {
     /// Whether not the process waits, but values of [`Op::LaterAt`].
     pub(crate) holds_values: bool,
     pub(crate) terms: Vec<Term>,
+    /// Terms that count only while a value is true.
+    pub(crate) conditions: Vec<(u32, ExprId)>,
 }
 
 /// The input of a path through a module.
@@ -789,6 +797,8 @@ pub struct Design {
     pub(crate) codes: Vec<Code>,
     /// Every process, in the order of the text.
     pub(crate) processes: Vec<Process>,
+    /// What runs at the end of the simulation.
+    pub(crate) finals: Vec<CodeId>,
     /// What each [`Op::Disable`] ends.
     pub(crate) extents: Vec<Vec<Extent>>,
     pub(crate) holds: Vec<Hold>,
@@ -839,6 +849,7 @@ impl Design {
             fill,
             net,
             is_real: false,
+            settles: false,
             watches,
             rivals,
             graded: Vec::new(),
@@ -1042,7 +1053,7 @@ impl Op {
             Self::TimeFormat(_) => {}
             Self::Release(target, _) => target.for_each_index(&mut visit),
             Self::Hold(_) | Self::Fork(..) | Self::Disable(_) | Self::MonitorSwitch(_) => {}
-            Self::Finish | Self::Load(_) | Self::Dump(_) | Self::End => {}
+            Self::Finish | Self::Load(_) | Self::Dump(_) | Self::Report(_) | Self::End => {}
         }
     }
 }
@@ -1082,7 +1093,7 @@ impl Effect {
 }
 
 /// Goes through the operands of a node.
-fn for_each_operand(node: &Node, mut visit: impl FnMut(ExprId)) {
+pub(crate) fn for_each_operand(node: &Node, mut visit: impl FnMut(ExprId)) {
     match node {
         Node::Constant(_) | Node::Time(_) | Node::Signal(_) => {}
         Node::Read(location) => location.for_each_index(&mut visit),

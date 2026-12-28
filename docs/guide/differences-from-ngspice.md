@@ -1,6 +1,7 @@
 # Differences from ngspice
 
-Most netlists for the supported elements and analyses run unchanged. This page lists what does not.
+Most netlists for the supported elements and analyses run unchanged. This page lists what does not. Another one shows what becomes of
+each of the [example netlists of ngspice](../ngspice-examples.md).
 
 ## Not supported
 
@@ -58,6 +59,7 @@ These are errors that name the statement, unless noted.
 | Modules with analog and digital parts | None. OpenVAF compiles only the analog subset | `.hdl "file.vams"` reads [Verilog-AMS](verilog-ams.md), with nets that carry real numbers (`wreal`) |
 | Netlists for PSpice, LTspice and HSPICE | `set ngbehavior=...` rewrites their text, for one file with `ps`, for all with `psa` | One [dialect](dialects.md) for the netlist and all its files. `ngbehavior` in a script chooses that of netlists it loads |
 | `.meas` `avg`, `integ` and `rms` | `avg` joins `from` to the second sample inside the window and leaves out the first; `rms` and `integ` use other sums where samples are equally spaced. With few points per window that is some per cent | Exact for straight lines between the samples |
+| `.meas` with a complex signal | Takes the real part | The same with a warning; `mag(v(out))` or `vm(out)` is the magnitude |
 | `.meas` for an analysis that is not requested | Silent or an error | Warning |
 | A part of the circuit without a path to ground | An answer, at best with messages that a matrix is singular | An answer with a [warning](accuracy.md#parts-without-a-path-to-ground) that names a node, or an error |
 
@@ -72,8 +74,9 @@ These are errors that name the statement, unless noted.
 | `.param` in a branch of `.if` that is not taken | Still applies | Has no effect |
 | `.ends` with the name of another subcircuit | Accepted | Accepted, with a warning |
 | `dtemp`, `tc1` and `tc2` on a resistor, capacitor or inductor whose value is an expression | Have no effect | Applied |
+| `r = v(1) > 0.5 ? 1k : 2k`, an expression without braces or quotes | 1 Ω, without a message; in parentheses as a whole it works | Error. Write `r = {...}` |
 | `m` on a capacitor whose value is an expression | Makes the current far too small | That of `m` capacitors |
-| An oscillator that nothing starts, such as a ring of equal inverters | Swings up from what its tolerances leave at the operating point | Can rest at the unstable operating point. Start it with `.ic`; the periods then agree |
+| An oscillator that nothing starts, such as a ring of equal inverters | Swings up from what its tolerances leave at the operating point | Can rest at the unstable operating point, and a [warning](analyses.md) says so. Start it with `.ic`; the periods then agree |
 | `.ic` with `uic` at a capacitor given by an expression | The node starts at 0 V: the copy of its voltage that ngspice adds starts there | Starts from the given voltage |
 | `ddt(x)` in an expression | A difference that lags by about a step: that of a 1 V sine at 1 kHz was 59 V/s at the crest | The derivative at the time shown |
 | `ddt(x)` in `.ac` and the other small-signal analyses | 0 | `s x` |
@@ -84,7 +87,7 @@ These are errors that name the statement, unless noted.
 | `vc1 vc2` on the card of a capacitor, `il1 il2` on that of an inductor | Ignored, with a message | The coefficients of PSpice |
 | Model beside an expression that varies, as in `R1 a b mod r={1k*(1+v(a))} w=1u` | Has no effect | The same, with a warning |
 | `w` and `l` on a diode of level 1, or only one of them at level 3 | Have no effect | The same, with a warning |
-| Breakdown of a diode | At level 1 `ibv` is the current at `bv` whatever the area is; at level 3 it counts per area. It is missed when `is` is not small: a tenth for `is=1e-4` and `ibv=1m` | `ibv` flows at `bv` per area, at both levels |
+| Breakdown of a diode | At level 1 `ibv` is the current at `bv` whatever the area is; at level 3 it counts per area. It is missed when `is` is not small: a tenth for `is=1e-4` and `ibv=1m`. In its example `pintest.cir` the diode has 0.24 V too much | `ibv` flows at `bv` per area, at both levels |
 | `m` on a level 3 diode with `w` and `l` | Counts twice | Counts once |
 | `.option scale` on `sa sb sd sc` of a BSIM4 transistor | Applies with version 4.5, but not with 4.6 to 4.8 | Applies with every version, as to the other lengths |
 | `nf` of 3, 6 or 7 from an expression, as in `nf={n}`, beside `sa`, `sb` and `sd` | Rounding makes it a little more than the whole number, and the stress counts one finger too many: 1.2 % of the current for a transistor of SKY130 | The number given |
@@ -220,11 +223,13 @@ These are errors that name the statement, unless noted.
 | `cpmlin` with `model=0` | Impedances that do not fit the paper of Hammerstad and Jensen: for `w/h=1`, `s/h=0.3` and `er=9.8` 54.3 and 40.2 ohms, where its own `model=1` has 62.1 and 33.6. The permittivity of the odd wave is up to 4 % off for `s/h` above 0.5 | As published: 62.1 and 33.6 ohms. Both models agree within 0.4 % there |
 | `cpmlin` with `disp=0` | The even impedance grows up to three times as fast as published: by 33 % instead of 15 % up to 20 GHz for these sizes with `h` of 1 mm. The cause is not known | As published by Kirschning and Jansen |
 | Thickness `t` in the impedance of `cpmlin` | Left out with `model=0`, and counted in parts of the formula with `model=1`: 1 to 7 % too much | The wider strips of Jansen, throughout |
+| `adc_bridge` and code models that switch at a threshold | Switch at the end of the time step that passes it: the output of one clocked modulator varies between 3.5 and 4.5 ns after the clock, and 12 % of its bits differ from an exact calculation | At the threshold, by a shorter step: always 3.5 ns, and 0.15 % of the bits |
+| Short edges in front of an `adc_bridge` | A time step can pass over the edge, from 550.00 to 552.81 us in one example, so that the unknown level between the thresholds never shows | The bridge gives the level in between for the 40 ns that the edge takes |
 | `bidi_bridge` with slow `t_rise` or `t_fall` | The current moves in a line and can overshoot: 8.2 V behind a bridge of 3.3 V with 20 ns, 10 kΩ and 1 pF. A released node falls at once | The current that the bridge can give moves in a line, so the node stays within the levels. A released node holds until that is less than its load. With the usual 1 ns both agree within 0.8 ns |
 | `bidi_bridge` that leads to the analog side only, at a digital node that nothing drives | Pulls weakly to `out_low` | Lets go if `dir` says so. With `direction=0` it pulls weakly to both sides, and a warning names the node |
 | `mlin`, `cpmlin` and `msopen` with `disp=0` and an effective permittivity below 1.021 | Values up to some frequency, then none | Error |
 | `bidi_bridge` at an unknown level, with `drive_high` above `drive_low` | Pulls up like a strong 1 | Pulls to the middle, as with equal currents |
-| `memristor` at `rmin` and `rmax` | Goes slightly beyond | Stops there |
+| `memristor` at `rmin` and `rmax` | Goes slightly beyond. In its example the voltage is 0.11 V of 4.2 V off | Stops there: 1.6 mV off |
 | `ota` with `rin` or `rout` of zero | No operating point | Error |
 | `d_dff` and `d_dlatch` when set or reset becomes unknown while the other is active | Repeats its output without `rise_delay`, which can bring a change forward | Nothing changes |
 | `O` with `g` beside `c` | Error | Simulated |
@@ -233,6 +238,8 @@ These are errors that name the statement, unless noted.
 | `Y` and `P` in `.ac` | `Y` acts like its resistance at rest, and `P` has no answer | The exact line |
 | `P` in `.op` | ngspice 47 crashed on a simple deck | Works |
 | Noise of `Y` and `P` | None | The thermal noise of `r` and `g` |
+| Open wire of a `P` at the operating point | 0 V, which takes a charge | The voltage of a wire without charge between the others |
+| Waveforms of `O` | Time steps can be too long for what comes back through the line. In [its examples](../ngspice-examples.md) it was up to 0.85 V of 5 V off against chains of 48 exact sections, also with `reltol=1e-4`, and missed edges | Within 25 mV there, apart from steep edges up to 0.2 ns early or late, or 35 ps with `reltol=1e-4` |
 | Waveforms of `Y` and `P` | An approximation by a few exponentials; [off by up to 0.6 V in 1 V](accuracy.md#transmission-lines) with strong losses | The telegraph equations |
 | `rs`, `gd` and `fgd` of `txl` and `cpl` | Unknown | [Losses that grow with the frequency](netlist.md#losses-that-grow-with-the-frequency) |
 | Return nodes of `Y` and `P` | Ignored | Carry the current back, as in `T` and `O` |
@@ -261,7 +268,7 @@ These are errors that name the statement, unless noted.
 | Currents of VBIC | Uses the constants printed in its description, whose `k/q` is 1.9e-6 larger | The constants of 2019, as everywhere: up to 5e-5 less current |
 | `gmin` of VBIC, and of MOS levels 1, 3 and 9, with `m` | Once per element | Once per transistor |
 | VBIC of type `pnp` with a temperature node, or with `td` | Not the mirror image of the `npn` one: 617 K instead of 2.2 K at one point, and ten times the current with `td` | The mirror image |
-| Self-heating of VBIC in `.ac` and `.noise` | The heat has the wrong sign, against its own `.dc` | The slopes of the static current |
+| Self-heating of VBIC in `.ac` and `.noise` | The heat has the wrong sign, against its own `.dc`: `gm` is 1e-15 S or negative in its example `vbic_ac_par.sp` | The slopes of the static current |
 | Self-heating of VBIC with `rs`, `tnf`, `tnbbe`, `tvbbe1` or `tvbbe2` | Leaves out the heat of `rs`, and counts the other four twice | The power of all terminals, and each coefficient once |
 | Noise of VBIC | The noise of `rs` and of the current into the substrate is listed but missing in the total, and that of `rbp` acts at the emitter | All parts count where they belong |
 | `@q1[gm]` and `@q1[go]` of VBIC | Slopes by `vbe` with a constant `vbc`, and by `vbc`, so that `go` is negative | With a constant collector-emitter and base-emitter voltage, as for level 1 |
@@ -270,6 +277,7 @@ These are errors that name the statement, unless noted.
 | `.sens ... ac` | Keeps the operating point, so parameters that act through it are wrong or zero | Includes the shift of the operating point |
 | `.sens` columns | Every parameter of every device; names of parameters to select some | Parameters that are given, sizes and temperatures; select with `.print sens` |
 | A coupling beyond 1, or inductors with opposite signs | A message | A warning up to 1.1, an error beyond. In `.tran` such a circuit can grow without limit in both |
+| `.sens` by `area`, `bf`, `rb` and `temp` of a bipolar transistor | Contradicts its own operating points: for a differential pair 0.135, 0, -1.49e-3 and 0, where small changes give 4.685, 0.01852, -1.35e-3 and 0.2497 | What small changes give |
 | `.sens` by the coupling `K` | Wrong scale | Per unit of the coupling factor |
 | Noise of `.sp` | Without flicker noise | With it, so that the noise figure agrees with `.noise` |
 | Columns of `.sp` | Also node voltages of the last port | Port parameters only |

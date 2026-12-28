@@ -278,6 +278,10 @@ impl EventSide for Timed {
         self.digital.iter_mut().for_each(|digital| digital.heed(token));
     }
 
+    fn end(&mut self) {
+        self.digital.iter_mut().for_each(Digital::end);
+    }
+
     fn take_remarks(&mut self) -> Vec<Remark> {
         self.digital.as_mut().map(Digital::take_remarks).unwrap_or_default()
     }

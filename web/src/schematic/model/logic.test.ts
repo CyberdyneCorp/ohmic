@@ -116,10 +116,17 @@ describe("blocks with Verilog", () => {
     const bad = (values: Record<string, string>) => messages(drawing([source, ground(0, 4), counter("N1", 6, 0, values)], loop)).filter((one) => one.startsWith("error"));
     expect(bad({ module: "timer" })).toEqual(["error: N1: the source has no module timer, only counter"]);
     expect(bad({ source: " " })[0]).toBe("error: N1: source is missing");
-    expect(bad({ file: "a/b.v" })[0]).toContain("must be a name that ends in .v");
+    expect(bad({ file: "a/b.v" })[0]).toContain("must be a name that ends in .v or .sv");
     expect(bad({ more: "eight" })).toEqual(["error: N1: parameters are pairs such as bits=8"]);
     const two = drawing([source, ground(0, 4), counter(), counter("N2", 6, 4, { source: "module counter(input clk); endmodule" }), label("v1_plus", 6, 4)], loop);
     expect(messages(two)).toContain("error: N2: the file counter.v has another text at another part");
+  });
+
+  test("a file can be in SystemVerilog", () => {
+    const text = "module blink(input bit clk, output logic q = 0); always_ff @(posedge clk) q <= ~q; endmodule";
+    const document = drawing([source, ground(0, 4), counter("N1", 6, 0, { file: "blink.sv", source: text, module: "blink" }), label("q", 14, 0)], loop);
+    expect(messages(document).filter((one) => one.startsWith("error"))).toEqual([]);
+    expect(lines(document)).toContain('.hdl "blink.sv"');
   });
 
   test("parts with one file share its text", () => {

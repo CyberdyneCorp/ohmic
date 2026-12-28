@@ -26,7 +26,7 @@ impl Elaborator<'_> {
     ) -> Checked<()> {
         let op = match &*word.text {
             "$finish" | "$stop" => {
-                if self.routine == Some(Routine::Function) {
+                if self.routine.is_some_and(Routine::is_in_function) {
                     let message = format!("a function cannot have `{}`", word.text);
                     return Err(Problem::error(code::NOT_HERE, place, message).into());
                 }
@@ -169,10 +169,22 @@ impl Elaborator<'_> {
                 continue;
             }
             let shown = self.shown(scope, expr)?;
-            let style = if matches!(shown, Shown::Vector(_)) { base } else { Style::Real(' ') };
-            pieces.push(Piece::Value(shown, Format::plain(style)));
+            let style = match shown {
+                Shown::Vector(_) if self.is_name(scope, expr)? => Style::Text,
+                Shown::Vector(_) => base,
+                _ => Style::Real(' '),
+            };
+            let width = (style == Style::Text).then_some(0);
+            pieces.push(Piece::Value(shown, Format { width, ..Format::plain(style) }));
         }
         Ok(())
+    }
+
+    /// Whether an argument is the name of a member of an enumeration, which has no blanks in front.
+    fn is_name(&mut self, scope: ScopeId, expr: &Expr) -> Checked<bool> {
+        let other = self.named(scope, expr)?;
+        let kind = &other.as_ref().unwrap_or(expr).kind;
+        Ok(matches!(kind, ExprKind::Method(_, name, _) if &*name.text == "name"))
     }
 
     fn shown(&mut self, scope: ScopeId, expr: &Expr) -> Checked<Shown> {
@@ -256,7 +268,10 @@ impl Elaborator<'_> {
                 return Err(Problem::error(code::BAD_ARGUMENTS, place, message).into());
             };
             let shown = self.shown(scope, argument)?;
-            pieces.push(Piece::Value(shown, Format { style, ..format }));
+            let is_short =
+                style == Style::Text && format.width.is_none() && self.is_name(scope, argument)?;
+            let width = if is_short { Some(0) } else { format.width };
+            pieces.push(Piece::Value(shown, Format { style, width, ..format }));
             pieces.push(Piece::Text(rest.to_owned()));
         }
         Ok(())
@@ -313,6 +328,8 @@ impl Elaborator<'_> {
             match word {
                 Entry::Address(next) => address = next,
                 Entry::Word(bits) => {
+                    let settles = view.data.as_ref().is_some_and(|data| data.settles());
+                    let bits = if settles { bits.settled() } else { bits };
                     let (low, high) = (array.left.min(array.right), array.left.max(array.right));
                     if !(low..=high).contains(&address) || (address - ends[1]) * step > 0 {
                         let message = format!("the file `{name}` has a word for address {address}");
@@ -330,7 +347,7 @@ impl Elaborator<'_> {
 
     /// The file, the memory and the addresses of a task that copies between them.
     pub(super) fn memory_of<'e>(
-        &self,
+        &mut self,
         scope: ScopeId,
         task: &Word,
         arguments: &'e [Option<Expr>],
@@ -342,6 +359,8 @@ impl Elaborator<'_> {
                 return Err(wrong_arguments(task, message));
             }
         };
+        let other = self.named(scope, memory)?;
+        let memory = other.as_ref().unwrap_or(memory);
         let ExprKind::Name(word, choices) = &memory.kind else {
             return Err(wrong_arguments(task, "needs the name of a memory"));
         };

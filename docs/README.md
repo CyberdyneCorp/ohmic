@@ -8,7 +8,7 @@ Markdown and must read well on GitHub too. This file is for writers and is not o
 | [`tutorial`](tutorial/README.md) | Three courses: Learn SPICE, the SPICE language (`spice-language`), and Verilog-A and Verilog-AMS (`verilog-ams`) |
 | [`guide`](guide/README.md) | How Ohmic does things |
 | [`library`](library/README.md) | Ohmic inside other programs |
-| `performance.md`, `gpu.md`, `plan.md` | The project |
+| `performance.md`, `gpu.md`, `ngspice-examples.md`, `plan.md` | The project |
 | [`research`](research/README.md) | Notes of the developers, only on GitHub |
 
 The part "Reference" has no files here. `web/scripts/docs/reference.ts` makes it from `web/src/editor/reference`, which the

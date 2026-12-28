@@ -25,6 +25,11 @@ impl Parser {
     }
 
     fn statement_kind(&mut self) -> Checked<StatementKind> {
+        if self.is_system
+            && let Some(statement) = self.system_statement()?
+        {
+            return Ok(statement);
+        }
         match self.kind().clone() {
             Kind::Sign(";") => {
                 self.at += 1;
@@ -56,6 +61,9 @@ impl Parser {
                 "case" => self.case(CaseKind::Exact),
                 "casez" => self.case(CaseKind::Open),
                 "casex" => self.case(CaseKind::Unknown),
+                "wait" | "disable" if self.is_system && self.is_fork_ahead() => {
+                    Err(Problem::unsupported(self.place(), format!("`{word} fork`")).into())
+                }
                 "for" | "while" | "repeat" | "forever" | "wait" => self.repetition(&word),
                 "disable" => {
                     self.at += 1;
@@ -117,7 +125,7 @@ impl Parser {
         Ok(StatementKind::System(name, arguments))
     }
 
-    fn assignment_statement(&mut self) -> Checked<StatementKind> {
+    pub(super) fn assignment_statement(&mut self) -> Checked<StatementKind> {
         let target = self.target()?;
         let is_blocking = self.accept("=");
         if !is_blocking && !self.accept("<=") {
@@ -156,7 +164,7 @@ impl Parser {
         self.at += 1;
         let name = if self.accept(":") { Some(self.name()?) } else { None };
         let declarations = self.local_declarations()?;
-        if name.is_none() && !declarations.is_empty() {
+        if name.is_none() && !declarations.is_empty() && !self.is_system {
             let message = "a block with declarations needs a name, as in `begin : name`";
             return Err(Problem::error(code::SYNTAX, self.place(), message).into());
         }
@@ -168,6 +176,7 @@ impl Parser {
             }
             statements.push(self.statement()?);
         }
+        self.end_label(name.as_ref())?;
         Ok(match end {
             "end" => StatementKind::Block(name, declarations, statements),
             _ => StatementKind::Fork(name, declarations, statements),
@@ -200,6 +209,9 @@ impl Parser {
         self.expect("(")?;
         let subject = self.expression()?;
         self.expect(")")?;
+        if self.is_system && kind == CaseKind::Exact && self.accept_word("inside") {
+            return self.case_inside(subject);
+        }
         let mut items = Vec::new();
         let mut has_default = false;
         while !self.accept_word("endcase") {
@@ -259,11 +271,22 @@ impl Parser {
             self.note_use(&name);
             let (kind, place) = (ExprKind::Name(name.clone(), Vec::new()), name.place);
             let value = Expr { kind, place, height: 1 };
-            return Ok(Timing::Events(vec![EventTerm { edge: Edge::Any, value }]));
+            return Ok(Timing::Events(vec![EventTerm { edge: Edge::Any, value, condition: None }]));
         }
         let mut terms = Vec::new();
         loop {
-            terms.push(self.event_term()?);
+            let place = self.place();
+            if self.is_system && self.accept_word("edge") {
+                // Both edges, 9.4.2 of IEEE 1800.
+                let term = self.event_term()?;
+                if term.edge != Edge::Any {
+                    return Err(Problem::error(code::SYNTAX, place, "one edge is enough").into());
+                }
+                terms.push(EventTerm { edge: Edge::Rising, ..term.clone() });
+                terms.push(EventTerm { edge: Edge::Falling, ..term });
+            } else {
+                terms.push(self.event_term()?);
+            }
             if !self.accept(",") && !self.accept_word("or") {
                 break;
             }
@@ -274,7 +297,7 @@ impl Parser {
 
     pub(super) fn event_term(&mut self) -> Checked<EventTerm> {
         if let Some(value) = self.analog_event()? {
-            return Ok(EventTerm { edge: Edge::Any, value });
+            return Ok(EventTerm { edge: Edge::Any, value, condition: None });
         }
         let edge = if self.accept_word("posedge") {
             Edge::Rising
@@ -283,7 +306,10 @@ impl Parser {
         } else {
             Edge::Any
         };
-        Ok(EventTerm { edge, value: self.expression()? })
+        let value = self.expression()?;
+        let has_condition = self.is_system && self.accept_word("iff");
+        let condition = if has_condition { Some(self.expression()?) } else { None };
+        Ok(EventTerm { edge, value, condition })
     }
 
     /// One delay: a number, a name, or an expression in parentheses.

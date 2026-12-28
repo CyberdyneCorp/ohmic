@@ -77,6 +77,15 @@ impl Scale {
         None
     }
 
+    /// From the first to the last sample inside `range`, or `None` without one.
+    pub(crate) fn samples_within(
+        &self,
+        range: &RangeInclusive<f64>,
+    ) -> Option<RangeInclusive<f64>> {
+        let inside = || self.x.iter().copied().filter(|x| range.contains(x));
+        Some(inside().reduce(f64::min)?..=inside().reduce(f64::max)?)
+    }
+
     /// The value of `y` at a point.
     pub(crate) fn value(&self, y: &[f64], at: Position) -> f64 {
         if at.share == 1.0 {

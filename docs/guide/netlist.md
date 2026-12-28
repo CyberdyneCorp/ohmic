@@ -88,7 +88,7 @@ They work in every expression: `.model n nmos vto=agauss(0.7, 0.1, 3)`.
 | `.if (cond)` ... `.elseif (cond)` ... `.else` ... `.endif` | Conditional lines. A branch not taken has no effect at all. In a condition `=` means `==` |
 | `.include file` | Inserts a file. Relative paths start at the file that contains the line |
 | `.lib file section` | Inserts the part of a file from `.lib section` to `.endl` |
-| `.hdl file [define=NAME=value ...]` | Reads [models in Verilog-A](verilog-a.md), [digital modules](verilog.md) from a file that ends in `.v`, or [modules with both parts](verilog-ams.md) from one that ends in `.vams` |
+| `.hdl file [define=NAME=value ...]` | Reads [models in Verilog-A](verilog-a.md), [digital modules](verilog.md) from a file that ends in `.v`, or `.sv` for [SystemVerilog](systemverilog.md), or [modules with both parts](verilog-ams.md) from one that ends in `.vams` |
 | `.global node ...` | Nodes that are the same inside every subcircuit |
 
 A node or element inside a subcircuit is named by its path: node `out` of `X1` is `x1.out`.
@@ -118,7 +118,7 @@ lists the parameters of each.
 | Resistor | `R1 a b value [tc1= tc2= temp= m=]`. The value may be an expression of voltages, currents and `time`; then the resistor has no noise |
 | Capacitor | `C1 a b value [ic=]`. The value may be an expression of voltages, currents and `time`; then the current is that value times the slope of the voltage. `C1 a b q={expression}` gives the charge instead |
 | Inductor | `L1 a b value [ic=]`. The value may be an expression, too; then the voltage is that value times the slope of the current. `L1 a b flux={expression}` gives the flux instead. With `m=`, `i(L1)` in the expression of `L1` is the current of one of the copies. An inductor with an expression cannot be coupled |
-| Coupling | `K1 L1 L2 k`, with `k` from -1 to 1. Up to 1.1 there is only a warning, for measured values |
+| Coupling | `K1 L1 L2 k`, with `k` from -1 to 1. Up to 1.1 there is only a warning, for measured values. Another warning tells when the coefficients of three or more inductors are not possible together, as when two of them are close to a third one but a `K` between them is missing, or when several `K` of one pair, which add, are beyond 1 |
 | Voltage source | `V1 + - [dc] value [ac magnitude [phase]] [waveform] [portnum n [z0 ohms] [pwr watts] [freq hertz]]`. With `portnum` it is a [port](analyses.md#s-parameters). `distof1` and `distof2`, each with a magnitude and a phase, are the tones of [`.disto`](analyses.md#distortion) |
 | Current source | `I1 from to ...`, with the current flowing through the source from the first node to the second |
 | Voltage-controlled voltage, current | `E1 + - c+ c- gain`, `G1 from to c+ c- gain` |
@@ -141,7 +141,7 @@ lists the parameters of each.
 | Lossy transmission line, simple form | `Y1 a b c d model [len=]` |
 | RC line in sections | `U1 a b common model l= [n=]` |
 | Digital device, bridge or code model | `A1 ports model`; see [digital parts](mixed-signal.md) |
-| Model in Verilog-A, digital module in [Verilog](verilog.md), or module with [both parts](verilog-ams.md) | `N1 nodes model [name=value ...]` |
+| Model in Verilog-A, digital module in [Verilog](verilog.md) or [SystemVerilog](systemverilog.md), or module with [both parts](verilog-ams.md) | `N1 nodes model [name=value ...]` |
 | Subcircuit | `X1 nodes name [parameter=value]` |
 
 Expressions of sources can read `v(a)`, `v(a,b)`, `i(Vname)`, `time`, `temper` and [`hertz`](#sources-over-frequency).

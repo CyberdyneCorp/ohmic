@@ -55,6 +55,11 @@ impl Listener {
         Self { takes_files: true, ..Self::default() }
     }
 
+    /// Whether the analysis is one of its own and not a part of another.
+    pub(crate) const fn is_on_its_own(&self) -> bool {
+        !self.is_deaf
+    }
+
     /// Asks all devices and the digital part at a solution. An error of a device ends
     /// the analysis.
     pub(crate) fn hear(
@@ -71,6 +76,20 @@ impl Listener {
         }
         self.has_begun = true;
         remarks.extend(events.into_iter().flat_map(|events| events.take_remarks()));
+        self.pass_on(remarks, observer)
+    }
+
+    /// Hears what the digital part has to say at the end of a transient analysis.
+    pub(crate) fn hear_end(
+        &mut self,
+        events: &mut Events,
+        observer: &mut dyn Observer,
+    ) -> SimResult<()> {
+        events.end();
+        self.pass_on(events.take_remarks(), observer).map(drop)
+    }
+
+    fn pass_on(&mut self, remarks: Vec<Remark>, observer: &mut dyn Observer) -> SimResult<Wishes> {
         let mut wishes = Wishes { end: false, longest_step: f64::INFINITY, turns: false };
         let corners = std::mem::take(&mut self.corners);
         for Remark { instance, kind } in remarks {

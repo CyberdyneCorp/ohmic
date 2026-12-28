@@ -8,6 +8,7 @@ use ohmic_event::Connection;
 use ohmic_syntax::{Expr, Word};
 
 use crate::code;
+use crate::coupled::Pair;
 use crate::elaborate::{CodeDraft, Draft, Elaborator, ElementInfo};
 use crate::scope::ScopeId;
 
@@ -63,6 +64,7 @@ impl Elaborator {
         }
         self.code_drafts = drafts;
         self.couple_lines();
+        self.check_couplings();
     }
 
     /// Finds the voltage sources whose current a code model reads.
@@ -110,6 +112,9 @@ impl Elaborator {
                     self.scopes.warn(code::GIVES_ENERGY, message, names[1].span);
                 }
                 self.coupled.extend([Some(first), Some(second)]);
+                let path = &self.scopes[scope].path;
+                let full = [0, 1].map(|end| format!("{path}{}", names[end].text));
+                self.pairs.push(Pair { names: full, coefficient, span: names[1].span });
                 draft.spec.kind = ElementKind::Coupling {
                     branches: [first, second],
                     mutual: coefficient * (a * b).abs().sqrt(),

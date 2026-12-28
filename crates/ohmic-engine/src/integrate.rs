@@ -12,6 +12,9 @@ const DEPTH: usize = HIGHEST_ORDER + 1;
 /// Points through which the first guess of a step is continued.
 const PREDICTOR_POINTS: usize = 3;
 
+/// A rate that turns round in two steps and keeps this share of its size is none.
+const RINGING: f64 = 0.9;
+
 /// The part of order 3 in the formula for charges that settle fast.
 const THIRD_ORDER: f64 = 0.48;
 
@@ -62,6 +65,32 @@ impl History {
         }
     }
 
+    /// Whether the current of a node only swings from step to step around the mean slope of
+    /// the charge there, by more than the error that the control of the steps allows.
+    ///
+    /// No wave that the steps can follow turns round twice in three points while its charge
+    /// hardly moves. After the charges of the nodes come those that devices report one by
+    /// one. They can swing inside a transistor and cancel at its nodes, which harms nobody.
+    fn swings(&self, options: &Options) -> bool {
+        let [latest, before, oldest] = std::array::from_fn(|index| &self.points[index]);
+        let step = latest.time - before.time;
+        let turns = |new: f64, old: f64| -new * old > RINGING * larger(new * new, old * old);
+        let rates = latest.rate.iter().zip(&before.rate).zip(&oldest.rate);
+        let mut nodes = rates.zip(&latest.charge).take(latest.x.len());
+        nodes.any(|(((&new, &middle), &old), &charge)| {
+            turns(new, middle)
+                && turns(middle, old)
+                && new.abs() > options.trtol * current_tolerance(options, new, charge, step)
+        })
+    }
+
+    /// The method for the next step. A swing of the trapezoidal rule ends with one step of
+    /// backward differentiation, which does not look at earlier rates. All charges take it,
+    /// because what flows out of one node of a capacitor has to flow into the other.
+    pub(crate) fn method(&self, options: &Options, order: u32) -> Integration {
+        if order == 2 && self.swings(options) { Integration::Gear } else { options.method }
+    }
+
     /// Continues every unknown to `time` along a parabola or a straight line,
     /// or not at all, as `smooth_points` since the last corner allow.
     pub(crate) fn extrapolate(&self, time: f64, smooth_points: u32, x: &mut [f64]) {
@@ -98,6 +127,10 @@ impl History {
 /// energy from an oscillation, which that of order 3 gives to it. The formula for these charges
 /// lies between the two, as V. N. Vatsa, M. H. Carpenter and D. P. Lockard propose (AIAA
 /// 2010-0122). Its factor on the new charge is written as `share * rate`.
+///
+/// Other rates can alternate, too, once their charge stands still: at a diode that has
+/// just lost its charge the current would jump between two values. [`History::method`]
+/// ends that.
 #[derive(Clone, Debug)]
 pub(crate) struct Formula {
     /// Factor on the new charge.
@@ -294,11 +327,12 @@ pub(crate) struct Truncation<'a> {
 impl<'a> Truncation<'a> {
     pub(crate) fn new(
         options: &'a Options,
+        method: Integration,
         order: u32,
         candidate: Candidate<'a>,
         history: &'a History,
     ) -> Self {
-        let factor = error_factor(options.method, order);
+        let factor = error_factor(method, order);
         let times = || history.points.iter().take(order as usize + 1).map(|point| point.time);
         let mut weights = [0.0; DEPTH];
         for (j, (weight, time)) in weights.iter_mut().zip(times()).enumerate() {
@@ -357,7 +391,7 @@ impl<'a> Truncation<'a> {
 
     /// Finds the step for which the error would just be acceptable.
     pub(crate) fn limit(&self) -> ErrorLimit {
-        let Options { abstol, reltol, chgtol, trtol, .. } = *self.options;
+        let Options { abstol, trtol, .. } = *self.options;
         let latest = &self.history.points[0];
         // The largest step is a power of this ratio, which is the same for all rows.
         let (mut ratio, mut worst) = (f64::INFINITY, 1);
@@ -366,8 +400,8 @@ impl<'a> Truncation<'a> {
             let terms = points.zip(&self.weights);
             let error: f64 = terms.map(|(point, weight)| weight * (point.charge[row] - new)).sum();
             let current = self.candidate.rate[row].abs().max(latest.rate[row].abs());
-            let largest = new.abs().max(latest.charge[row].abs()).max(chgtol);
-            let tolerance = (abstol + reltol * current).max(reltol * largest / self.step);
+            let largest = new.abs().max(latest.charge[row].abs());
+            let tolerance = current_tolerance(self.options, current, largest, self.step);
             let allowed = trtol * tolerance / error.abs().max(abstol);
             if allowed < ratio {
                 (ratio, worst) = (allowed, row);
@@ -375,6 +409,12 @@ impl<'a> Truncation<'a> {
         }
         ErrorLimit { step: ratio.powf(1.0 / f64::from(self.order)), row: worst }
     }
+}
+
+/// The error that a current may have, which moves `charge` in steps of length `step`.
+fn current_tolerance(options: &Options, current: f64, charge: f64, step: f64) -> f64 {
+    let Options { abstol, reltol, chgtol, .. } = *options;
+    (abstol + reltol * current.abs()).max(reltol * charge.abs().max(chgtol) / step)
 }
 
 /// The larger of two numbers. Unlike [`f64::max`] it is a single instruction.

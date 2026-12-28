@@ -183,6 +183,9 @@ fn a_half_bridge_with_modules() {
     // 150 V on 150 uH and 8 ohm for half a period of 25 us.
     let expected = 150.0 / 8.0 * (25e-6 * 8.0 / 150e-6 / 2.0_f64).tanh();
     assert_close(highest, expected, 0.07);
+    // Between supplies of 300 V no node sees much more, however stiff the diodes are.
+    let inside = peak(&table, "v(xl.d1#internal)", [0.0, 400e-6]);
+    assert!(inside < 400.0, "{inside} V");
 }
 
 /// What flows into the gate over whole periods comes back: the charge is a

@@ -13,6 +13,7 @@ mod changes;
 pub mod code;
 mod command;
 pub mod context;
+mod coupled;
 mod declare;
 mod derived;
 mod detach;

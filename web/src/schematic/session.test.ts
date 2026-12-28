@@ -126,3 +126,15 @@ test("the history has a limit, and a new step ends redo", () => {
   history.push(-1);
   expect(history.canRedo).toBe(false);
 });
+
+test("an opened file keeps the ending of its language", () => {
+  session = new Session({
+    ...emptySchematic(),
+    components: [{ id: "a", kind: "module", name: "N1", at: { x: 0, y: 0 }, rotation: 0, mirrored: false, values: {} }],
+  });
+  const named = (file: string) => {
+    session.setSource("a", file, "module m(input a); endmodule");
+    return session.document.components[0]?.values["file"];
+  };
+  expect(["my gate.sv", "gate.SV", "gate.txt", "gate"].map(named)).toEqual(["my_gate.sv", "gate.sv", "gate.v", "gate.v"]);
+});

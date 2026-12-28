@@ -98,3 +98,25 @@ test("a file in Verilog-A is not read as a netlist", () => {
   expect(at("R1 |", files).labels).not.toContain("never");
   expect(suggest({ document: { text: HEAD, files }, file: "res.va", position: 3, signals: [] })).toBeNull();
 });
+
+describe("SystemVerilog", () => {
+  const labels = (text: string, file = "m.sv") => {
+    const position = text.indexOf("|");
+    const content = text.replace("|", "");
+    const found = suggest({ document: { text: "t", files: { [file]: content } }, file, position, signals: [] });
+    return found && { from: found.from, labels: found.options.map(({ label }) => label) };
+  };
+
+  test("offers what it has beside Verilog", () => {
+    const found = labels("module m;\n  alw|");
+    expect(found?.from).toBe(12);
+    expect(found?.labels).toEqual(expect.arrayContaining(["always_ff", "typedef", "package", "$clog2"]));
+    expect(labels("x = $cl|", "a.svh")?.from).toBe(4);
+  });
+
+  test("offers nothing in comments, texts, numbers and other languages", () => {
+    for (const text of ["// alw|", "/* a\n alw|", '$display("alw|', "8|", "4'b|", "`d|", "bus.v|"]) expect(labels(text)).toBeNull();
+    expect(labels("/* a */ al|")).not.toBeNull();
+    expect(labels("alw|", "m.v")).toBeNull();
+  });
+});

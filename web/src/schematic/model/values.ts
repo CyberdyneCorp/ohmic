@@ -57,7 +57,7 @@ export function mistakeIn(parameter: Parameter, text: string): string | null {
     case "pins":
       return mistakeInPins(value);
     case "file":
-      return /^[\w.-]+\.v$/i.test(value) ? null : "must be a name that ends in .v, without folders";
+      return /^[\w.-]+\.s?v$/i.test(value) ? null : "must be a name that ends in .v or .sv, without folders";
     case "text":
     case "waveform":
     case "source":

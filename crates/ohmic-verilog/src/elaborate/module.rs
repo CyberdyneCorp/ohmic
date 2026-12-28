@@ -9,6 +9,7 @@ use super::analog::assigned;
 use super::array::Element;
 use super::declare::{PortType, Shape};
 use super::drive::Drive;
+use super::package::open_parameters;
 use super::scope::{Extent, Role, Scope, ScopeId, Symbol, View};
 use super::specify::has_path;
 use super::{Elaborator, Value};
@@ -17,8 +18,8 @@ use crate::design::{Connection, Node, Op, Port};
 use crate::number::INTEGER;
 use crate::problem::Checked;
 use crate::tree::{
-    Block, Connections, Declaration, Declared, Direction, Expr, ExprKind, Instance, Item, Kind,
-    Module, NetKind, Statement, Strengths, Type, Word,
+    Block, Connections, Declaration, Declared, Direction, Expr, ExprKind, Form, Instance, Item,
+    Kind, Module, NetKind, Statement, Strengths, Type, Word,
 };
 
 /// The finest precision among a module and those inside it.
@@ -48,6 +49,11 @@ pub(super) struct Given {
 }
 
 impl Given {
+    /// No values.
+    pub(super) const fn nothing() -> Self {
+        Self { values: Vec::new(), is_exact: true }
+    }
+
     fn take(&mut self, word: &Word) -> Option<Value> {
         let is_same = |name: &str| {
             *name == *word.text || !self.is_exact && name.eq_ignore_ascii_case(&word.text)
@@ -72,6 +78,9 @@ impl<'a> Elaborator<'a> {
             module: 0,
             given: HashSet::new(),
             assigned: HashMap::new(),
+            imports: Vec::new(),
+            kinds: HashMap::new(),
+            views: HashMap::new(),
         });
         ScopeId(self.scopes.len() - 1)
     }
@@ -85,6 +94,7 @@ impl<'a> Elaborator<'a> {
     ) {
         let scope = self.module_scope(module, module.name.text.to_string());
         self.scopes[scope.0].module = number;
+        self.packages();
         let values =
             parameters.into_iter().map(|(name, value)| (name.into(), value, module.name.place));
         let mut given = Given { values: values.collect(), is_exact: false };
@@ -107,7 +117,7 @@ impl<'a> Elaborator<'a> {
             self.warn(unused.place, message);
         }
         let bodies = std::mem::take(&mut self.bodies);
-        for step in [Self::driven, Self::process] {
+        for step in [Self::driven, Self::process, Self::special] {
             for (scope, items) in &bodies {
                 self.each_item(*scope, items, step);
             }
@@ -148,8 +158,14 @@ impl<'a> Elaborator<'a> {
             self.design.connections.push(Connection::Nodes { name, first, count });
             return self.enter(scope, word, Symbol::Node(net));
         }
+        if port.socket.is_some() || !port.arrays.is_empty() {
+            let what = "an interface or an array as a port of a module that a netlist uses";
+            return Err(Problem::unsupported(word.place, what)
+                .with_help("a module around it can have a port for each signal")
+                .into());
+        }
         self.design.connections.push(Connection::Port(self.design.ports.len()));
-        let mut view = self.own_port(scope, word, port)?;
+        let mut view = self.outer_view(scope, word, port)?;
         let module = &self.around.modules[self.scope(scope).module];
         if port.direction == Direction::Output && has_path(&module.items, &word.text) {
             view = self.path_port(&view, word.place)?;
@@ -191,6 +207,28 @@ impl<'a> Elaborator<'a> {
         Ok(())
     }
 
+    /// The signal behind a port of the module in the netlist. If its type has two states, what
+    /// comes from outside passes to a second signal.
+    fn outer_view(&mut self, scope: ScopeId, word: &Word, port: &PortType) -> Checked<View> {
+        let settles = port.data.as_ref().is_some_and(|data| data.settles());
+        if !settles || port.direction != Direction::Input {
+            return self.own_port(scope, word, port);
+        }
+        let own = self.own_port(scope, word, port)?;
+        let shape = Shape {
+            kind: port.kind,
+            signed: port.signed,
+            vector: port.vector,
+            arrays: Vec::new(),
+            data: None,
+        };
+        let outside = self.shaped(&shape, word.place)?;
+        let value = self.node(Node::Signal(outside.signal), outside.width(), false, word.place)?;
+        let value = self.settled(value, word.place)?;
+        self.drive(scope, &Drive::PLAIN, &Self::whole_target(&own), value, word.place)?;
+        Ok(outside)
+    }
+
     pub(super) fn own_port(
         &mut self,
         scope: ScopeId,
@@ -200,8 +238,10 @@ impl<'a> Elaborator<'a> {
         if port.kind == Kind::Real && port.direction == Direction::Inout {
             return Err(Self::wrong_kind(word.place, &word.text, "a net, as an `inout` must be"));
         }
-        let arrays = port.elements.into_iter().collect();
-        let shape = Shape { kind: port.kind, signed: port.signed, vector: port.vector, arrays };
+        let arrays = port.elements.into_iter().chain(port.arrays.iter().copied()).collect();
+        let data = port.data.clone();
+        let shape =
+            Shape { kind: port.kind, signed: port.signed, vector: port.vector, arrays, data };
         let view = self.shaped(&shape, word.place)?;
         self.note_discipline(&view, port.discipline.as_ref());
         self.enter(scope, word, Symbol::Signal(view.clone()))?;
@@ -216,10 +256,12 @@ impl<'a> Elaborator<'a> {
         given: &mut Given,
     ) -> HashMap<Arc<str>, PortType> {
         self.routines_and_parameters(scope, &module.items, given);
-        for (name, _, place) in std::mem::take(&mut given.values) {
-            let message = format!("the module `{}` has no parameter `{name}`", module.name.text);
-            self.report(Problem::error(code::UNKNOWN_NAME, place, message));
+        if self.around.is_system {
+            // The rest comes with the other declarations, in the order of the text.
+            let rest = std::mem::replace(given, Given::nothing());
+            self.state.given_later.insert(scope, rest);
         }
+        self.no_parameters(module, given);
         let mut ports = self.port_types(scope, declarations(&module.items));
         for word in &module.ports {
             if let Some(port) = ports.get_mut(&word.text) {
@@ -239,6 +281,14 @@ impl<'a> Elaborator<'a> {
         ports
     }
 
+    /// Reports values for parameters that a module does not have.
+    fn no_parameters(&mut self, module: &Module, given: &mut Given) {
+        for (name, _, place) in std::mem::take(&mut given.values) {
+            let message = format!("the module `{}` has no parameter `{name}`", module.name.text);
+            self.report(Problem::error(code::UNKNOWN_NAME, place, message));
+        }
+    }
+
     fn routines_and_parameters(&mut self, scope: ScopeId, items: &'a [Item], given: &mut Given) {
         for item in items {
             let (word, symbol) = match item {
@@ -248,6 +298,13 @@ impl<'a> Elaborator<'a> {
             };
             let result = self.enter(scope, word, symbol);
             self.check(result);
+        }
+        if self.around.is_system {
+            for declaration in declarations(&items[..header_length(items)]) {
+                let result = self.named_declaration(scope, declaration, given).map(drop);
+                self.check(result);
+            }
+            return;
         }
         for declaration in declarations(items) {
             let Declaration::Parameters { is_local, kind, values } = declaration else { continue };
@@ -270,17 +327,84 @@ impl<'a> Elaborator<'a> {
             self.scopes[scope.0].assigned = assigned(items);
             self.analog_names(scope, items);
         }
-        for declaration in declarations(items) {
-            let result = self.declaration(scope, declaration);
-            self.check(result);
+        if self.around.is_system {
+            self.declare_in_order(scope, items);
+        } else {
+            for declaration in declarations(items) {
+                let result = self.declaration(scope, declaration);
+                self.check(result);
+            }
         }
         self.implicit_nets(scope, items);
-        for step in [Self::overriding, Self::analog, Self::generated, Self::instances] {
+        let steps =
+            [Self::overriding, Self::interfaces, Self::analog, Self::generated, Self::instances];
+        for step in steps {
             self.scopes[scope.0].generated = 0;
             self.each_item(scope, items, step);
         }
         // Icarus Verilog starts the processes inside before those outside.
         self.bodies.push((scope, items));
+    }
+
+    /// Declarations whose types and values can use all that stand before them.
+    fn declare_in_order(&mut self, scope: ScopeId, items: &'a [Item]) {
+        let mut given = self.state.given_later.remove(&scope).unwrap_or_else(Given::nothing);
+        let header = header_length(items);
+        let is_interface = self.around.modules[self.scope(scope).module].form == Form::Interface;
+        for (at, item) in items.iter().enumerate() {
+            if let Item::Modports(list) = item
+                && let Some(one) = list.first()
+                && !is_interface
+            {
+                let message = "a `modport` belongs into an interface";
+                self.report(Problem::error(code::NOT_HERE, one.name.place, message));
+            }
+            let Item::Declaration(declaration) = item else { continue };
+            if let Declaration::Signals {
+                kind: Type { is_automatic: Some(true), .. }, names, ..
+            } = declaration
+                && let Some(one) = names.first()
+            {
+                let message = "an `automatic` variable belongs into a block, function or task";
+                self.report(Problem::error(code::NOT_HERE, one.name.place, message));
+            }
+            let result = match declaration {
+                Declaration::Signals { .. } | Declaration::Genvar(_) => {
+                    self.declaration(scope, declaration)
+                }
+                _ if at < header => Ok(()),
+                _ => self.named_declaration(scope, declaration, &mut given),
+            };
+            self.check(result);
+        }
+        let module = &self.around.modules[self.scope(scope).module];
+        self.no_parameters(module, &mut given);
+    }
+
+    /// A declaration of a parameter or a type.
+    fn named_declaration(
+        &mut self,
+        scope: ScopeId,
+        declaration: &'a Declaration,
+        given: &mut Given,
+    ) -> Checked<()> {
+        match declaration {
+            Declaration::Parameters { is_local, kind, values } => {
+                self.parameters(scope, kind, values, |word| {
+                    if *is_local { None } else { given.take(word) }
+                })
+            }
+            Declaration::Types { is_local, values } => self.type_parameters(
+                scope,
+                values,
+                |word| {
+                    if *is_local { None } else { given.take(word) }
+                },
+            ),
+            Declaration::Named(kind, declared) => self.name_type(scope, kind, declared),
+            Declaration::Import(list) => self.import(scope, list),
+            Declaration::Signals { .. } | Declaration::Genvar(_) => Ok(()),
+        }
     }
 
     /// `defparam` counts for all instances that follow.
@@ -297,7 +421,10 @@ impl<'a> Elaborator<'a> {
 
     fn declaration(&mut self, scope: ScopeId, declaration: &'a Declaration) -> Checked<()> {
         match declaration {
-            Declaration::Parameters { .. } => Ok(()),
+            Declaration::Parameters { .. }
+            | Declaration::Types { .. }
+            | Declaration::Named(..)
+            | Declaration::Import(_) => Ok(()),
             Declaration::Genvar(words) => {
                 words.iter().try_for_each(|word| self.enter(scope, word, Symbol::Genvar))
             }
@@ -320,9 +447,13 @@ impl<'a> Elaborator<'a> {
                     };
                     self.note_discipline(&view, kind.discipline.as_ref());
                     let is_net = matches!(kind.kind, Some(Kind::Net(_)));
+                    // The value of an input is for instances that do not connect it.
+                    if *direction == Some(Direction::Input) && self.around.is_system {
+                        continue;
+                    }
                     match &declared.value {
                         // It can use names in any module, so it comes when all are known.
-                        Some(_) if is_net && view.arrays.is_empty() => {}
+                        Some(_) if is_net && (view.arrays.is_empty() || self.around.is_system) => {}
                         None if !delays.is_empty() => {
                             if view.start != 0
                                 || view.all_bits() != self.design.signal(view.signal).width
@@ -369,6 +500,13 @@ impl<'a> Elaborator<'a> {
     }
 
     fn implicit_nets(&mut self, scope: ScopeId, items: &'a [Item]) {
+        // The name of an interface is no net. Its instance comes later.
+        let mut placed: HashSet<&str> = HashSet::new();
+        for item in items.iter().filter(|_| self.around.is_system) {
+            if let Item::Instances { instances, .. } = item {
+                placed.extend(instances.iter().map(|instance| &*instance.name.text));
+            }
+        }
         for item in items {
             let mut expressions: Vec<&Expr> = Vec::new();
             match item {
@@ -376,7 +514,7 @@ impl<'a> Elaborator<'a> {
                     for instance in instances {
                         match &instance.connections {
                             Connections::Ordered(list) => expressions.extend(list.iter().flatten()),
-                            Connections::Named(list) => {
+                            Connections::Named(list) | Connections::Rest(list, _) => {
                                 expressions
                                     .extend(list.iter().filter_map(|(_, expr)| expr.as_ref()));
                             }
@@ -389,6 +527,9 @@ impl<'a> Elaborator<'a> {
                 _ => continue,
             }
             for expr in expressions {
+                if matches!(&expr.kind, ExprKind::Name(word, _) if placed.contains(&*word.text)) {
+                    continue;
+                }
                 let result = self.implicit_net(scope, expr);
                 self.check(result);
             }
@@ -397,6 +538,9 @@ impl<'a> Elaborator<'a> {
 
     /// Declares the names in a connection that nothing has declared.
     pub(super) fn implicit_net(&mut self, scope: ScopeId, expr: &Expr) -> Checked<()> {
+        if let Some(other) = self.named(scope, expr)? {
+            return self.implicit_net(scope, &other);
+        }
         match &expr.kind {
             ExprKind::Concat(parts) => {
                 parts.iter().try_for_each(|part| self.implicit_net(scope, part))
@@ -412,16 +556,11 @@ impl<'a> Elaborator<'a> {
                     let net = self.new_net(scope, word, None, discipline)?;
                     return self.enter(scope, word, Symbol::Node(net));
                 }
-                let wire = Type {
-                    kind: Some(Kind::Net(NetKind::Wire)),
-                    signed: false,
-                    range: None,
-                    discipline: None,
-                };
+                let wire = Type::of(Kind::Net(NetKind::Wire));
                 let wire = self.net_type(scope, &wire, word)?;
                 let (signed, vector) = self.vector_of(scope, &wire)?;
                 let kind = wire.kind.unwrap_or(Kind::Net(NetKind::Wire));
-                let shape = Shape { kind, signed, vector, arrays: Vec::new() };
+                let shape = Shape { kind, signed, vector, arrays: Vec::new(), data: None };
                 let view = self.shaped(&shape, word.place)?;
                 self.enter(scope, word, Symbol::Signal(view))
             }
@@ -431,10 +570,11 @@ impl<'a> Elaborator<'a> {
 
     /// The values that nets have in their declarations.
     fn driven_names(&mut self, scope: ScopeId, declaration: &'a Declaration) -> Checked<()> {
-        let Declaration::Signals { kind, names, strengths, delays, .. } = declaration else {
+        let Declaration::Signals { direction, kind, names, strengths, delays } = declaration else {
             return Ok(());
         };
-        if !matches!(kind.kind, Some(Kind::Net(_))) {
+        let is_usual = self.around.is_system && *direction == Some(Direction::Input);
+        if is_usual || !matches!(kind.kind, Some(Kind::Net(_))) {
             return Ok(());
         }
         let drive = Drive { strengths: *strengths, delays };
@@ -443,7 +583,10 @@ impl<'a> Elaborator<'a> {
             let known = self.scope(scope).names.get(&name.text);
             let (Some(value), Some(Symbol::Signal(view))) = (value, known) else { continue };
             let view = view.clone();
-            if view.arrays.is_empty() {
+            if self.around.is_system {
+                let value = self.for_data(scope, value, &self.data_of_view(&view))?;
+                self.drive(scope, &drive, &Self::whole_target(&view), value, name.place)?;
+            } else if view.arrays.is_empty() {
                 let target = Self::whole_target(&view);
                 let value = self.for_target(scope, value, self.goal(&view))?;
                 self.drive(scope, &drive, &target, value, name.place)?;
@@ -481,6 +624,7 @@ impl<'a> Elaborator<'a> {
             Item::Initial(statement) => (statement, false),
             _ => return Ok(()),
         };
+        self.state.present_scope = scope;
         self.begin_process();
         self.statement(scope, statement)?;
         let end = if repeats { Op::Jump(0) } else { Op::End };
@@ -490,17 +634,38 @@ impl<'a> Elaborator<'a> {
     }
 
     fn instances(&mut self, scope: ScopeId, item: &'a Item) -> Checked<()> {
+        self.placed(scope, item, Form::Module)
+    }
+
+    /// Interfaces come before the modules that they are connected to.
+    fn interfaces(&mut self, scope: ScopeId, item: &'a Item) -> Checked<()> {
+        if self.around.is_system { self.placed(scope, item, Form::Interface) } else { Ok(()) }
+    }
+
+    /// Instances of modules or of interfaces.
+    fn placed(&mut self, scope: ScopeId, item: &'a Item, form: Form) -> Checked<()> {
         let Item::Instances { module: word, strengths, parameters, instances } = item else {
             return Ok(());
         };
         let around = self.around;
         if let Some(primitive) = around.primitives.iter().find(|known| known.name.text == word.text)
         {
+            if form == Form::Interface {
+                return Ok(());
+            }
             return self.primitives(scope, primitive, (parameters, *strengths), instances);
         }
         let found = around.modules.iter().enumerate();
-        let mut found = found.filter(|(_, module)| module.name.text == word.text);
-        let Some((number, module)) = found.next() else {
+        let is_placed = |module: &Module| matches!(module.form, Form::Module | Form::Interface);
+        let mut found =
+            found.filter(|(_, module)| module.name.text == word.text && is_placed(module));
+        let found = found.next();
+        if found.is_some_and(|(_, module)| module.form != form)
+            || found.is_none() && form == Form::Interface
+        {
+            return Ok(());
+        }
+        let Some((number, module)) = found else {
             let message = format!("there is no module `{}` in this file", word.text);
             return Err(Problem::error(code::UNKNOWN_NAME, word.place, message)
                 .with_help("the file with it can be read with `include")
@@ -515,6 +680,7 @@ impl<'a> Elaborator<'a> {
             return Err(Problem::error(code::SYNTAX, word.place, message).into());
         }
         for instance in instances {
+            let instance = &*self.completed(scope, module, instance)?;
             for element in self.elements(scope, instance.range.as_ref())? {
                 let given = self.overrides(scope, module, parameters)?;
                 self.deeper(instance.name.place, |this| {
@@ -541,12 +707,8 @@ impl<'a> Elaborator<'a> {
                 }
             }
             Connections::Ordered(list) => {
-                let names =
-                    declarations(&module.items).filter_map(|declaration| match declaration {
-                        Declaration::Parameters { is_local: false, values, .. } => Some(values),
-                        _ => None,
-                    });
-                let mut names = names.flatten().map(|preset| preset.name.text.clone());
+                let names = open_parameters(&module.items);
+                let mut names = names.into_iter().map(|name| name.text.clone());
                 for expr in list.iter().flatten() {
                     let Some(name) = names.next() else {
                         let message = format!("`{}` has fewer parameters", module.name.text);
@@ -554,6 +716,10 @@ impl<'a> Elaborator<'a> {
                     };
                     values.push((name, self.value(scope, expr)?, expr.place));
                 }
+            }
+            Connections::Rest(_, place) => {
+                let message = "`.*` connects ports, and no parameters";
+                return Err(Problem::error(code::SYNTAX, *place, message).into());
             }
         }
         Ok(Given { values, is_exact: true })
@@ -563,7 +729,7 @@ impl<'a> Elaborator<'a> {
         &mut self,
         outer: ScopeId,
         (number, module): (usize, &'a Module),
-        (instance, element): (&'a Instance, Option<Element>),
+        (instance, element): (&Instance, Option<Element>),
         mut given: Given,
     ) -> Checked<()> {
         let mut word = instance.name.clone();
@@ -578,11 +744,18 @@ impl<'a> Elaborator<'a> {
         let scope = self.module_scope(module, path);
         (self.scopes[scope.0].module, self.scopes[scope.0].outer) = (number, Some(outer));
         self.enter(outer, &word, Symbol::Block(scope, place))?;
-        let ports = self.header(scope, module, &mut given);
+        let mut ports = self.header(scope, module, &mut given);
+        if let Connections::Named(list) = &instance.connections {
+            // `.port()` leaves the port open, and its first value is not used (23.3.2.2).
+            for (word, _) in list.iter().filter(|(_, expr)| expr.is_none()) {
+                ports.entry(word.text.clone()).and_modify(|port| port.usual = None);
+            }
+        }
         let connected = connected(module, instance)?;
         let parts = self.behind_faces(outer, module, &ports, (&connected, element))?;
         let is_whole = parts.is_empty();
         let element = element.filter(|_| is_whole);
+        let sources = (outer, scope);
         for (at, (word, expr)) in module.ports.iter().zip(connected).enumerate() {
             let expr = if is_whole { expr } else { parts[at].as_ref() };
             if expr.is_some() {
@@ -590,7 +763,12 @@ impl<'a> Elaborator<'a> {
             }
             let Some(port) = ports.get(&word.text) else { continue };
             self.scopes[scope.0].ports.insert(word.text.clone());
-            let result = self.connect_element((outer, scope), (word, port), expr, element);
+            if let Some(socket) = &port.socket {
+                let result = self.connect_interface(sources, word, socket, expr, element);
+                self.check(result);
+                continue;
+            }
+            let result = self.connect_element(sources, (word, port), expr, element);
             self.check(result);
             if expr.is_none() && module.idle_level.is_some() {
                 let result = self.idle_input(scope, word, port, module.idle_level);
@@ -604,16 +782,13 @@ impl<'a> Elaborator<'a> {
     /// The values of `defparam` win over those of the instance.
     fn override_given(&mut self, path: &str, module: &Module, given: &mut Given) {
         for one in &mut self.overrides {
-            let names = declarations(&module.items).filter_map(|declaration| match declaration {
-                Declaration::Parameters { is_local: false, values, .. } => Some(values),
-                _ => None,
-            });
             let is_meant = |name: &str| {
                 let mut paths = one.paths.iter().filter_map(|known| known.strip_prefix(path));
                 paths.any(|rest| rest.strip_prefix('.') == Some(name))
             };
-            for preset in names.flatten().filter(|preset| is_meant(&preset.name.text)) {
-                let name = &preset.name.text;
+            let names = open_parameters(&module.items);
+            for word in names.into_iter().filter(|word| is_meant(&word.text)) {
+                let name = &word.text;
                 given.values.retain(|(known, ..)| known != name);
                 given.values.push((name.clone(), one.value.clone(), one.place));
                 one.is_used = true;
@@ -668,6 +843,10 @@ impl<'a> Elaborator<'a> {
         let (Some(expr), Some(_)) = (expr, element) else {
             return self.connect(outer, inner, word, port, expr);
         };
+        if !port.arrays.is_empty() {
+            let what = "an unpacked array as a port of an array of instances";
+            return Err(Problem::unsupported(expr.place, what).into());
+        }
         let width = port.vector.unwrap_or(Extent::BIT).count() as u32;
         let own = self.share_of(outer, expr, width, element)?;
         self.connect(outer, inner, word, port, Some(&own))
@@ -706,12 +885,21 @@ impl<'a> Elaborator<'a> {
         if self.connect_analog((outer, inner), word, port, expr)? {
             return Ok(());
         }
-        let Some(expr) = expr else { return self.own_port(inner, word, port).map(drop) };
+        let Some(expr) = expr else { return self.unconnected(inner, word, port) };
         let port = &*self.port_at(outer, port, expr);
         if port.has_number() {
             return self.connect_number((outer, inner), word, port, expr);
         }
         self.no_level(outer, word, expr)?;
+        let is_typed = self.around.is_system
+            && (port.data.is_some()
+                || !port.arrays.is_empty()
+                || self.kind_of(outer, expr)?.is_some_and(|data| {
+                    !data.is_single() || data.settles() || Self::names_of(&data).is_some()
+                }));
+        if is_typed {
+            return self.connect_typed((outer, inner), word, port, expr);
+        }
         let module = &self.around.modules[self.scope(inner).module];
         let has_path = port.direction == Direction::Output && has_path(&module.items, &word.text);
         if !has_path && let Some(view) = self.shared(outer, port, expr)? {
@@ -762,6 +950,14 @@ impl<'a> Elaborator<'a> {
         Ok(())
     }
 
+    /// A port that nothing is connected to. Its declaration can say what it is then.
+    fn unconnected(&mut self, inner: ScopeId, word: &Word, port: &PortType) -> Checked<()> {
+        let own = self.own_port(inner, word, port)?;
+        let Some(usual) = &port.usual else { return Ok(()) };
+        let value = self.for_data(inner, usual, &port.whole())?;
+        self.drive(inner, &Drive::PLAIN, &Self::whole_target(&own), value, usual.place)
+    }
+
     /// The signal outside as the port sees it, if no assignment is needed in between.
     fn shared(&mut self, outer: ScopeId, port: &PortType, expr: &Expr) -> Checked<Option<View>> {
         let is_wire = port.kind == Kind::Net(NetKind::Wire);
@@ -769,6 +965,16 @@ impl<'a> Elaborator<'a> {
             ExprKind::Slice(expr, low, width) => (&**expr, Some((*low, *width))),
             _ => (expr, None),
         };
+        if let Some(other) = self.named(outer, expr)? {
+            let other = match slice {
+                None => other,
+                Some((low, width)) => {
+                    let (place, height) = (other.place, other.height + 1);
+                    Expr { kind: ExprKind::Slice(Box::new(other), low, width), place, height }
+                }
+            };
+            return self.shared(outer, port, &other);
+        }
         let ExprKind::Name(word, choices) = &expr.kind else { return Ok(None) };
         if !is_wire || matches!(self.find(outer, &word.text), Some((_, Symbol::Parameter(_)))) {
             return Ok(None);
@@ -788,6 +994,7 @@ impl<'a> Elaborator<'a> {
             arrays: Vec::new(),
             signed: port.signed,
             role: if view.role == Role::Net { Role::Net } else { Role::ReadOnly },
+            data: None,
         }))
     }
 
@@ -796,13 +1003,14 @@ impl<'a> Elaborator<'a> {
             self.scopes[scope.0].generated += 1;
         }
         match item {
-            Item::For { variable, first, condition, next, body } => {
+            Item::For { variable, first, is_new, condition, next, body } => {
                 let matches_name = |expr: &Expr| matches!(&expr.kind, ExprKind::Name(word, _) if word.text == variable.text);
                 if !matches_name(&next.target) {
                     let message = "a generated loop changes its own variable";
                     return Err(Problem::error(code::SYNTAX, next.target.place, message).into());
                 }
                 match self.find(scope, &variable.text) {
+                    _ if *is_new => {}
                     Some((_, Symbol::Genvar)) => {}
                     Some(_) => {
                         return Err(Self::wrong_kind(variable.place, &variable.text, "a `genvar`"));
@@ -887,6 +1095,14 @@ impl<'a> Elaborator<'a> {
     }
 }
 
+/// How many items there are up to the last port. Their types can use what stands before.
+fn header_length(items: &[Item]) -> usize {
+    let is_port = |item: &Item| {
+        matches!(item, Item::Declaration(Declaration::Signals { direction: Some(_), .. }))
+    };
+    items.iter().rposition(is_port).map_or(0, |at| at + 1)
+}
+
 pub(crate) fn declarations(items: &[Item]) -> impl Iterator<Item = &Declaration> {
     items.iter().filter_map(|item| match item {
         Item::Declaration(declaration) => Some(declaration),
@@ -955,7 +1171,7 @@ fn connected_to<'a>(
                 *slot = expr.as_ref();
             }
         }
-        Connections::Named(list) => {
+        Connections::Named(list) | Connections::Rest(list, _) => {
             let mut used = BTreeSet::new();
             for (word, expr) in list {
                 let Some(at) = find(&word.text) else {

@@ -152,7 +152,7 @@ HFETs of Shur (levels 2 to 6 of `Z`), BSIM1, BSIM2, BSIM3 from 3.0 on, BSIMSOI 4
 published Verilog-A source ([what was checked](guide/verilog-a.md#open-models-of-the-compact-model-coalition)). HiSIM2, HiSIM_HV and
 MVSG_CMC are open, because their source needs a registration.
 
-**Verilog-AMS (M8, done but for what each step names).** Digital logic, analog equations and SPICE elements in one simulation, read from `.v`, `.va` and `.vams` files.
+**Verilog-AMS (M8, done but for what each step names).** Digital logic, analog equations and SPICE elements in one simulation, read from `.v`, `.sv`, `.va` and `.vams` files.
 It builds on the Verilog-A compiler of M3, for the syntax and the analog blocks, and on `ohmic-event`, for the time queue and the
 meeting of events and time steps. The steps, each useful on its own:
 
@@ -162,8 +162,16 @@ meeting of events and time steps. The steps, each useful on its own:
    ([guide](guide/verilog.md), [design](../crates/ohmic-verilog/DESIGN.md)). Open, each an error that names it: `config` and libraries, `$fread`, `%u` and `%z`,
    the modes `a` and `r+` of `$fopen`, files to read whose name is not constant, the decay of charges, delays of `tranif0` and its relatives, delays of nets that such a switch or an
    `inout` pin touches, a part of a signal as a port, braces at an `inout` port, `force` for an input of a module, arrays of events, `tran` between two analog nodes, and names in other modules
-   in the first value of a variable. A circuit with many digital nodes is slower than in ngspice, as each of them is an unknown of the matrix. Checks of times in `specify` do nothing, with a warning. Next: the
-   design language of SystemVerilog, and then its test benches.
+   in the first value of a variable. A circuit with many digital nodes is slower than in ngspice, as each of them is an unknown of the matrix. Checks of times in `specify` do nothing, with a warning.
+   The design language of SystemVerilog, IEEE 1800-2017, is done too, for files that end in `.sv`: types, packages, interfaces, the three kinds of `always`,
+   `unique` and `priority`, and the statements of loops ([guide](guide/systemverilog.md), [design](../crates/ohmic-verilog/DESIGN.md#systemverilog)). References: Icarus Verilog 12 and Verilator 5.020.
+   Open in it, each an error that names it: `chandle`, `shortreal`, tagged unions, `let`, `bind`, `alias`, `export`, `checker`, functions of other languages,
+   texts from arguments of macros (`` `" ``), `++` and assignments inside expressions, a `typedef` before its type, `%p`, `$` in sets, real members of structures,
+   patterns for unions and as targets, virtual interfaces, expressions in a `modport`, arrays of interfaces as one port, interfaces and unpacked arrays as ports that the netlist connects,
+   unpacked arrays as ports of arrays of instances, modules inside modules, unpacked arrays as parameters that an instance can set, `ref` for an element whose number is not constant,
+   slices of unpacked arrays at places that are not constant, unpacked arrays in a stream that is assigned to, arguments of routines in a `modport`, and
+   functions with `output`, `inout` or `ref` arguments inside expressions. Next: its test benches, with `string`, classes, queues and dynamic and associative arrays,
+   `program`, `clocking`, assertions, coverage, `join_any` and `join_none`, `wait fork`, `->>`, `$error` and `$urandom_range`.
 2. Events and waveforms in analog blocks: `cross`, `above`, `timer`, `transition`, `slew`, `absdelay` and `last_crossing`. Done
    ([guide](guide/verilog-a.md#events-and-waveforms), [design](../crates/ohmic-veriloga/DESIGN.md#memory-and-events)). Open:
    `final_step`, `ac_stim`, the `zi_` filters, and models that keep values in `.pss`, `.hb`, `.pnoise` and `.sens`.
@@ -314,25 +322,29 @@ simulation checks, and voltages and charges on the drawings. Comments in the Mar
 ### Coverage of the ngspice examples
 
 A survey of all 602 files in the examples and regression tests of ngspice 47 that end in `.cir`, `.sp`, `.net` or `.spice` or hold a
-script, also those that are only parts of a netlist. "Runs" means that the program ends without an error message, within 12 s for Ohmic
-and 60 s for ngspice. The survey does not compare results.
+script, also those that are only parts of a netlist. [The examples of ngspice](ngspice-examples.md) lists each with the results of both
+programs and the cause of every difference. "Runs" means that the program ends without an error message, within 60 s now, and within 12 s for
+Ohmic at the first counts.
 
 | Outcome | First count | Second count | Third count | Fourth count | Now | ngspice |
 | --- | --- | --- | --- | --- | --- | --- |
-| Runs, of 602 | 109 | 119 | 235 | 284 | 327 | 355 |
-| Stopped after the time limit | 1 | 1 | 25 | 30 | 33 | 25 |
+| Runs, of 602 | 109 | 119 | 235 | 284 | 307 | 358 |
+| Stopped after the time limit | 1 | 1 | 25 | 30 | 11 | 22 |
 
-The machine was busy during the last two counts, so numbers near the time limit vary by about five. The last one added the transistor models below. At the fourth count, with 60 s
-for both programs, Ohmic ran 301. Then both
-ran 272 of the netlists, Ohmic alone 29, and ngspice alone 82. The 12 that Ohmic does not finish in 60 s are mostly large circuits of the ISCAS
-collection, and ngspice does not finish them either.
+Both run 279 of the netlists, Ohmic alone 28, and ngspice alone 79. The machine was busy, so numbers near the time limit vary by about five.
 
-`tools/compare_decks.py` compares the results of netlists that both programs run. Of 261, 161 agree within 1 % of the range of each signal, 74
-differ, and 26 have nothing to compare. 24 of the 74 have transmission lines. The causes are known for some of the 74 only; the
-[differences from ngspice](guide/differences-from-ngspice.md) list these. The next step is to explain each of the others, and to repair Ohmic where it is wrong.
+337 netlists give results that `tools/compare_decks.py` can compare, also some that end with an error message in one program.
+209 of them agree within 1 % of the range of each signal, and 128 differ. The causes of these, and of what cannot be compared:
 
-`tools/survey_ngspice.py --ngspice ngspice ngspice-47` repeats it with an unpacked source archive, in about six minutes. It copies the netlists to a
-temporary folder and starts no other program for them. A first survey, of 444 netlists with scripts, had found 65 that run.
+- Faults of Ohmic: 8, in 14 netlists. All are repaired; the page lists them.
+- ngspice, in 75 netlists: transmission lines, the time at which bridges and `d_osc` switch, delays of PSpice logic, totals of noise, `.sens` of bipolar transistors.
+- Both are right in 48: random numbers, the phase of oscillators, circuits with several operating points, and time steps, with
+  tighter tolerances as the proof.
+- Ohmic lacks something in 68, and says so. One of them, a transimpedance amplifier with `abstol=1e-11`, stops with "time step too small".
+
+`just ngspice-examples` repeats all of this with an unpacked source archive. It takes more than an hour, because ngspice needs up to 15 minutes for one of the
+large circuits, and copies the netlists to a temporary folder. `just survey-ngspice` only counts what runs, in about six minutes. A first survey, of
+444 netlists with scripts, had found 65 that run.
 
 The first error of the 342 netlists that failed in Ohmic at the third count, by its reason:
 

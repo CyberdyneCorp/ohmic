@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use ohmic_veriloga::text::Kind as Token;
-use ohmic_veriloga::{Problem, code};
+use ohmic_veriloga::{Place, Problem, code};
 
 use super::{Parser, written};
 use crate::elaborate::declarations;
@@ -25,6 +25,9 @@ fn first_value(items: &[Item], port: &Word) -> Option<Expr> {
 
 /// The most inputs of a primitive without a state, and of one with it.
 const MOST_INPUTS: [usize; 2] = [10, 9];
+
+/// The most rows that are compared with each other.
+const MOST_ROWS: usize = 5000;
 
 impl Parser {
     pub(super) fn primitive(&mut self) -> Checked<Primitive> {
@@ -69,10 +72,13 @@ impl Parser {
             }
         };
         self.expect_word("table")?;
-        let mut rows = Vec::new();
+        let (mut rows, mut places) = (Vec::new(), Vec::new());
         while !self.accept_word("endtable") {
+            let start = self.place();
             rows.push(self.row(ports.len() - 1, is_sequential)?);
+            places.push(start.to(self.last_place()));
         }
+        self.check_rows(&name, &rows, &places);
         self.expect_word("endprimitive")?;
         let table = Table { rows, is_sequential, first };
         Ok(Primitive { name, inputs: ports.len() - 1, table: Arc::new(table) })
@@ -113,6 +119,35 @@ impl Parser {
             return wrong("has more inputs than 10, or 9 with a state");
         }
         Ok(is_sequential)
+    }
+
+    /// Warns of rows for the same inputs with different outputs, which 8.1.4 of the standard forbids.
+    fn check_rows(&mut self, name: &Word, rows: &[Row], places: &[Place]) {
+        if rows.len() > MOST_ROWS {
+            let message = format!(
+                "the table of `{}` has more than {MOST_ROWS} rows, so nobody looks whether they \
+                 contradict each other",
+                name.text
+            );
+            self.warnings.push(Problem::warning(code::NO_EFFECT, name.place, message));
+            return;
+        }
+        for (at, row) in rows.iter().enumerate() {
+            let Some(before) = rows[..at].iter().position(|before| before.contradicts(row)) else {
+                continue;
+            };
+            // As `Table::next` takes them.
+            let winner = if row.has_edge() { "last" } else { "first" };
+            let message = format!(
+                "row {} of the table of `{}` gives another output than row {} for the same inputs",
+                at + 1,
+                name.text,
+                before + 1
+            );
+            let help = format!("the standard forbids this; the {winner} of them counts here");
+            let problem = Problem::warning(code::NO_EFFECT, places[at], message);
+            self.warnings.push(problem.with_help(help));
+        }
     }
 
     /// `0 1 : ? : 1;`

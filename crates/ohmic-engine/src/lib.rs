@@ -32,6 +32,7 @@ mod pseudo;
 mod pz;
 mod refined;
 mod remarks;
+mod rest;
 mod sens;
 mod solver;
 mod sp;

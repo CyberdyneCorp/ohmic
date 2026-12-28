@@ -183,6 +183,11 @@ impl Events {
         self.digital.as_ref().map_or(&[], |digital| digital.violations())
     }
 
+    /// See [`EventSide::end`].
+    pub(crate) fn end(&mut self) {
+        self.digital.iter_mut().for_each(|digital| digital.end());
+    }
+
     /// What was said since the last call.
     pub(crate) fn take_remarks(&mut self) -> Vec<Remark> {
         let digital = self.digital.iter_mut().flat_map(|digital| digital.take_remarks());

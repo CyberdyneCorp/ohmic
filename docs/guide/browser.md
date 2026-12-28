@@ -56,6 +56,7 @@ output with a circle is the opposite of `Q`.
 become the pins: inputs at the left, outputs at the right. They follow while you type. Values for its parameters, such as `bits=8`, go to
 the last field. A parameter that sets the
 width of a port needs a plain number there. What the simulator reads of Verilog is in the [guide to Verilog](verilog.md).
+A file that ends in `.sv` is read as [SystemVerilog](systemverilog.md). Ports of enumerations, vectors and packed structures that the source defines have a pin or bus of their size.
 
 - A vector such as `q[3:0]` has one pin at first, and its wire is thick: a bus. Give it a label, such as `q`, and take its bits with the labels
   `q3` to `q0`, where `q0` is always the lowest. Two buses connect if they have equally many bits. A voltage probe on a bus shows

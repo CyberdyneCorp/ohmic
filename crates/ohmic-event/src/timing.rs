@@ -25,7 +25,7 @@ impl Timing {
     pub(crate) const fn delay(&self, from: Level, to: Level) -> f64 {
         match (from, to) {
             (_, Level::Zero) => self.fall,
-            (_, Level::One) | (Level::Zero, Level::Unknown) => self.rise,
+            (_, Level::One) | (Level::Zero, Level::Unknown | Level::Rising) => self.rise,
             _ => self.fall,
         }
     }

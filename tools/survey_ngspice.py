@@ -62,6 +62,11 @@ def first_error(text):
     return ""
 
 
+def first_ngspice_error(text):
+    """The first message of ngspice that tells of an error, or an empty text."""
+    return next((line.strip() for line in text.splitlines() if NGSPICE_ERROR.search(line)), "")
+
+
 def survey(deck, options, home):
     path, has_script = deck
     ours, printed = run([options.ohmic, "run", path.name], path.parent, options.seconds, {"HOME": home})
@@ -71,6 +76,7 @@ def survey(deck, options, home):
         environment = {"HOME": home, "PATH": home, "SPICE_ASCIIRAWFILE": "0"}
         theirs, said = run([options.ngspice, "-b", path.name], path.parent, options.ngspice_seconds, environment)
         is_good = theirs == 0 and not NGSPICE_ERROR.search(said)
+        result["ngspice_error"] = first_ngspice_error(said)
         result["ngspice"] = "stopped" if theirs is None else "runs" if is_good else "fails"
     return result
 

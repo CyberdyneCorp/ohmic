@@ -29,7 +29,7 @@ impl Elaborator<'_> {
         word: &Word,
         arguments: &[Option<Expr>],
     ) -> Checked<DumpTask> {
-        if self.routine == Some(Routine::Function) {
+        if self.routine.is_some_and(Routine::is_in_function) {
             let message = format!("a function cannot have `{}`", word.text);
             return Err(Problem::error(code::NOT_HERE, word.place, message).into());
         }

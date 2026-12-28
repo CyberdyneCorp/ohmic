@@ -46,6 +46,10 @@ impl State {
 
     pub(super) fn resume(&mut self, design: &Design, index: u32, turn: u32) {
         if self.threads[index as usize].turn == turn {
+            if !self.reports.is_empty() {
+                // It looks at its conditions again.
+                self.forget_reports(index);
+            }
             self.run_process(design, index);
         }
     }

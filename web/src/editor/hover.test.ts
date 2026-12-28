@@ -39,3 +39,18 @@ test("the statement at the cursor, also from a continuation line", () => {
   expect(explainLine(text, text.indexOf("+ 1m") + 2, true)?.title).toBe(".tran");
   expect(explainLine(text, 0, true)).toBeNull();
 });
+
+test("words of SystemVerilog are explained in its files alone", () => {
+  const content = "module m; // int\n  always_ff @(posedge clk) q <= $bits(q);\n  int always_ffs;\nendmodule";
+  const files = { "m.sv": content, "m.v": content };
+  const about = (file: string, word: string, from = 0) =>
+    explainAt({ text, files }, file, content.indexOf(word, from) + 1);
+  expect(about("m.sv", "always_ff")).toMatchObject({ title: "always_ff", from: 19, to: 28 });
+  expect(about("m.sv", "always_ff")?.address).toMatch(/docs\/reference\/systemverilog\/#always_ff$/);
+  expect(about("m.sv", "$bits")?.title).toBe("$bits");
+  expect(about("m.sv", "int always")?.text).toContain("shortint 16");
+  // A name, a comment, and another language.
+  expect(about("m.sv", "always_ffs")).toBeNull();
+  expect(about("m.sv", "int")).toBeNull();
+  expect(about("m.v", "always_ff")).toBeNull();
+});
