@@ -43,7 +43,7 @@ netlist with a `.control` script has no buttons, as only the program runs script
 
 Two tests run every such block: `just test` with the program, where a warning is a failure too, and `just web-test` with the
 simulator of the page. A block that starts with ` ```text output ` below the netlist shows lines of what the program prints for it. Every line must be there, and
-every error and warning of the run must be among them. So a netlist may fail when the text says how. Use ` ```spice ` for lines that are not a whole netlist.
+every error and warning of the run must be among them. A line `= help:` that the program prints below a message belongs below it here, too. So a netlist may fail when the text says how. Use ` ```spice ` for lines that are not a whole netlist.
 
 ### Files that a netlist reads
 

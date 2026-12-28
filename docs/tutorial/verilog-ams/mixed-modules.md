@@ -114,6 +114,7 @@ R1 out 0 10k
 
 ```text output
 error[VA010]: `count` is set here in the digital half and elsewhere in the analog one
+= help: a variable belongs to one half; the other one can read it and set its own
 error[VA010]: `count` is set here in the analog half and elsewhere in the digital one
 ```
 

@@ -115,7 +115,7 @@ Why is the second pulse shorter, and what happens if a trigger comes every 12 us
 After a pulse the capacitor needs time to empty, and the next one begins with what is left. After 33 us this is still
 2.5 V · e^−3.3 = 0.09 V. With `Vstart start 0 pulse(0 5 5u 10n 10n 1u 12u)` only 5 us remain, and 1.52 V are left. Then
 the second pulse takes 10.05 us · ln((5 − 1.52) / 2.5) = 3.3 us, simulated
-3.33 us<!-- = circuit 1: second with Vstart start 0 pulse(0 5 5u 10n 10n 1u 12u) -->. In the logic alone, both pulses
+3.34 us<!-- = circuit 1: second with Vstart start 0 pulse(0 5 5u 10n 10n 1u 12u) -->. In the logic alone, both pulses
 look the same. This fault only shows when both halves run together. Real one-shots empty the capacitor with a
 transistor.
 
