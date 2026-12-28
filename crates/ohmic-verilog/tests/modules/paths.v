@@ -71,7 +71,7 @@ module top;
         #1 -> two.stage[1].later.c.ticked;
         #1 disable top.waits.inner;
         #1 $display("%h", two.stage[0].out);
-        #10 $finish;
+        #10 $finish(0);
     end
     always @(two.stage[1].later.c.ticked) $display("ticked %0t", $time);
     always @(posedge two.stage[0].first.c.clk) $display("edge %0t", $time);

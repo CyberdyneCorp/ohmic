@@ -17,7 +17,7 @@ module top; reg a=0,b=0,c=0,rst=0; wire y,q,z;
  initial begin
   #20 a=1; #20 b=1; #20 b=0; #20 b=1; #20 a=0; #20 a=1; b=0; #20 b=1; #1 b=0; #20 a=0; b=1; #20 a=1;
   #20 c=1; #20 rst=1; #20 rst=0; c=0; #20 c=1; #20 a=0; c=0; #20 c=1;
-  #20 $finish; end
+  #20 $finish(0); end
  always @(y) $display("y %b %0t",y,$time); always @(q) $display("q %b %0t",q,$time);
  always @(z) if ($time > 9) $display("z %b %0t",z,$time);
 endmodule

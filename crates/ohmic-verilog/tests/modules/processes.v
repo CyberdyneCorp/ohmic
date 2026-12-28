@@ -62,7 +62,7 @@ module top;
         b <= @(negedge clk) 4'd4;
         b <= repeat (0) @(negedge clk) 4'd5;
         $display("goes on %0t %0d", $time, b);
-        #60 $finish;
+        #60 $finish(0);
     end
     always @(b) if ($time > 0) $display("b %0d %0t", b, $time);
 

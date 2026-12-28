@@ -60,6 +60,9 @@ module top;
             s = bit3(i); a = bit3(i >> 2); b = bit3(i >> 4);
             #4 $display("%b%b%b %b %b %b %b", s, a, b, o, late, v[1], faint);
         end
+        // A clock, since what happens to the first values at time 0 depends on the order.
+        #1 clk = 1;
+        #1 clk = 0;
         for (i = 0; i < 200; i = i + 1) begin
             case ($random & 7)
                 0, 1, 2: clk = ~clk;

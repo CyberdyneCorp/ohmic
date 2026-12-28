@@ -47,6 +47,6 @@ module top;
         #100 d = 1;
         #12 reset = 1;
         #20 reset = 0;
-        #20 $finish;
+        #20 $finish(0);
     end
 endmodule
