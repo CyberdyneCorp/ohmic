@@ -96,9 +96,10 @@ fn forward(new: f64, old: f64) -> f64 {
     new.clamp(old.min(0.0) * 2.0 - 1.0, old.max(0.0) + BODY_STEP)
 }
 
-/// `value`, or the same value as `new` when both only differ by rounding.
-fn unless_rounded(value: f64, new: f64) -> f64 {
-    if (value - new).abs() <= 1e-12 * new.abs() { new } else { value }
+/// `value`, or `new` when both only differ by rounding. `value` is a sum with
+/// `part`, which can be far larger than `new`.
+fn unless_rounded(value: f64, new: f64, part: f64) -> f64 {
+    if (value - new).abs() <= 1e-12 * new.abs().max(part.abs()) { new } else { value }
 }
 
 /// Limits all voltages of the channel.
@@ -108,7 +109,7 @@ fn limited(new: [f64; 5], old: [f64; 5], threshold: f64) -> [f64; 5] {
         forward(new[BODY], old[BODY])
     } else {
         let to_drain = new[BODY] - drain;
-        unless_rounded(forward(to_drain, old[BODY] - old[DRAIN]) + drain, new[BODY])
+        unless_rounded(forward(to_drain, old[BODY] - old[DRAIN]) + drain, new[BODY], drain)
     };
     [
         gate,
