@@ -253,3 +253,42 @@ test("a changed file keeps the colours of its other lines", async () => {
   expect(pre.querySelectorAll(".code-keyword")).toHaveLength(2);
   expect(pre.querySelector(".deck-new")?.textContent).toBe("x = 2;\n");
 });
+
+test("a question that takes over what began by itself makes Run a Stop button", async () => {
+  await mount(figure(1) + note("ask", 1, "ask v(out) in V within 2 %: op v(out)"));
+  seen(0);
+  await settle();
+  expect(button("^Run$")).toBeDefined();
+  document.querySelector<HTMLInputElement>(".ask-field")!.value = "3";
+  button("Check").click();
+  await settle();
+  expect(calls).toHaveLength(1);
+  expect(button("^Run$")).toBeUndefined();
+  expect(button("^Stop$")).toBeDefined();
+  await calls[0]!.end(3);
+  expect(document.querySelector(".ask-verdict")?.textContent).toMatch(/^Right/);
+});
+
+const shared = (steps: string) =>
+  `<figure data-file="a.v"><pre class="code"><code>x = 1;\n</code></pre></figure>${figure(1)}${figure(2)}`.replaceAll("data-circuit", 'data-circuit="a.v"') + steps;
+
+test("Undo changes of a file takes back the step of any netlist that reads it", async () => {
+  await mount(shared(`<p>${note("try", 1, "in a.v: x = 1 -> x = 2")}</p>`));
+  button(/^Change a\.v/).click();
+  expect(button(/^Undo$/)).toBeDefined();
+  button(/^Undo changes$/).click();
+  expect(document.querySelector("[data-file] pre")?.textContent).toContain("x = 1;");
+  expect(button(/^Undo$/)).toBeUndefined();
+  expect(document.querySelector<HTMLElement>(".step-panel")?.hidden).toBe(true);
+});
+
+test("of the netlists that read a file, only one has a step at a time", async () => {
+  await mount(shared(`<p>${note("try", 1, "in a.v: x = 1 -> x = 2")}</p><p>${note("try", 2, "in a.v: x = 1 -> x = 3")}</p>`));
+  button(/^Change a\.v/).click();
+  button(/^Change a\.v/).click();
+  const file = () => document.querySelector("[data-file] pre")?.textContent;
+  expect(file()).toContain("x = 3;");
+  button(/^Undo$/).click();
+  expect(file()).toContain("x = 1;");
+  expect(button(/^Undo$/)).toBeUndefined();
+});

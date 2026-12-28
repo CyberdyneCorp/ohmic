@@ -31,6 +31,7 @@ export class Source {
   constructor(figure: HTMLElement) {
     this.name = figure.dataset["file"] ?? "";
     this.block = new Editable(figure.querySelector("pre") as HTMLElement);
+    this.block.onUndo = () => this.readers.forEach((reader) => reader.undone());
     const note = h("p", { class: "circuit-note" }, "Netlists on this page read this file.");
     figure.append(h("div", { class: "circuit-bar" }, this.block.change, this.block.undo, note));
     onRunKey(figure, () => void this.readers[0]?.run("reader"));
@@ -76,7 +77,7 @@ export class Circuit {
     figure.append(this.#place);
     this.#button.addEventListener("click", () => this.#runOrStop());
     this.#deck.onText = () => this.#display?.refresh();
-    for (const { block } of this.#blocks) block.onUndo = () => this.#undone();
+    this.#deck.onUndo = () => this.undone();
     onRunKey(figure, () => void this.run("reader"));
   }
 
@@ -113,9 +114,9 @@ export class Circuit {
     return changed({ text: this.#deck.original, files }, change);
   }
 
-  /** Makes a change of the text, until `withdraw` or another change. */
+  /** Makes a change of the text, until `withdraw` or another change, also of a netlist that reads the same file. */
   apply(change: string, step: Step): void {
-    this.withdraw();
+    for (const reader of [this, ...this.#sources.flatMap(({ readers }) => readers)]) reader.withdraw();
     const before = this.#blocks.map(({ block }) => block.text);
     const { text, files } = this.changed(change);
     this.#set([text, ...this.#sources.map(({ name }) => files[name] ?? "")]);
@@ -137,7 +138,8 @@ export class Circuit {
     this.#blocks.forEach(({ block }, index) => (block.text = texts[index] ?? ""));
   }
 
-  #undone(): void {
+  /** Somebody took the changes of the netlist or of a file back. */
+  undone(): void {
     const { step } = this.#step ?? {};
     this.#step = null;
     step?.left();
@@ -226,8 +228,10 @@ export class Circuit {
   /** The result of the netlist as the page was written, or `null` if it has none. */
   async reference(): Promise<SimulationResult | null> {
     if (!this.#written && this.#run && this.#ran === JSON.stringify(this.changed())) {
-      this.#run.adopt();
-      await this.#run.ended;
+      const run = this.#run;
+      run.adopt();
+      this.#showState();
+      await run.ended;
     }
     if (this.#written) return this.#written;
     const currents = "drawing" in this.figure.dataset;

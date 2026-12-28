@@ -154,6 +154,8 @@ export class SimulatorView {
       this.#bringsResult = false;
     });
     bench.on("change", (circuit) => {
+      // The next result is that of the edit, for which nobody asked.
+      stay();
       if (this.#timer) clearTimeout(this.#timer);
       this.#unsaved = circuit;
       this.#timer = setTimeout(this.#keepNow, SAVE_DELAY);

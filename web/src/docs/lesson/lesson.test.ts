@@ -95,7 +95,10 @@ describe("answers", () => {
     ["3300uF", "F", 3300e-6],
     ["5 ns", "s", 5e-9],
     ["75%", "%", 75],
-    ["1 Meg", "Ω", null],
+    ["1 Meg", "Ω", 1e6],
+    ["200 Ohm", "Ω", 200],
+    ["2 Volts", "V", 2],
+    ["1 Mega", "Ω", null],
     ["3 A", "V", null],
     ["", "V", null],
     ["two", "", null],
@@ -111,5 +114,7 @@ describe("answers", () => {
     expect(hintFor(3000, 3, 2)).toMatch(/power of ten/);
     expect(hintFor(4, 3, 2)).toMatch(/smaller/);
     expect(hintFor(2, 3, 2)).toMatch(/larger/);
+    expect([hintFor(-4, 3, 2), hintFor(0, 3, 2)]).toEqual(Array(2).fill("The right answer is larger."));
+    expect(hintFor(-3, -9, 2)).toMatch(/smaller/);
   });
 });

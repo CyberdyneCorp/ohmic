@@ -56,7 +56,7 @@ export const fits = (value: number, expected: number, tolerance: number): boolea
 
 const PREFIXES: Record<string, number> = {
   ...{ f: 1e-15, p: 1e-12, n: 1e-9, u: 1e-6, µ: 1e-6, μ: 1e-6, m: 1e-3 },
-  ...{ k: 1e3, K: 1e3, M: 1e6, meg: 1e6, MEG: 1e6, G: 1e9 },
+  ...{ k: 1e3, K: 1e3, M: 1e6, meg: 1e6, Meg: 1e6, MEG: 1e6, G: 1e9 },
 };
 const UNITS: Record<string, string> = { ohm: "Ω", ohms: "Ω", Ω: "Ω", volt: "V", volts: "V", sec: "s", hz: "Hz" };
 
@@ -65,7 +65,8 @@ export function readAnswer(text: string, unit: string): number | { mistake: stri
   const plain = text.trim().replace(/[−–]/g, "-").replace(/^([-+]?\d+),(\d+)/, "$1.$2");
   const [, digits = "", rest = ""] = /^([-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?)\s*(\S*)$/i.exec(plain) ?? [];
   if (digits === "") return { mistake: `Write a number${unit && ` in ${unit}, such as 1.5 ${unit} or 1500 m${unit}`}.` };
-  const own = [...Object.keys(UNITS), unit].find((one) => one !== "" && rest.endsWith(one)) ?? "";
+  const word = Object.keys(UNITS).find((one) => rest.toLowerCase().endsWith(one.toLowerCase()));
+  const own = word ?? (rest.endsWith(unit) ? unit : "");
   const prefix = rest.slice(0, rest.length - own.length);
   const scale = prefix === "" ? 1 : PREFIXES[prefix];
   if (scale === undefined || (own !== "" && (UNITS[own] ?? own) !== unit)) {
@@ -81,5 +82,5 @@ export function hintFor(value: number, expected: number, tolerance: number): str
   if (power !== 0 && fits(value / 10 ** power, expected, tolerance)) {
     return "The digits are right, but not the power of ten.";
   }
-  return Math.abs(value) > Math.abs(expected) ? "The right answer is smaller." : "The right answer is larger.";
+  return value > expected ? "The right answer is smaller." : "The right answer is larger.";
 }
