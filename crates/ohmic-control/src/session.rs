@@ -214,7 +214,8 @@ impl Circuit {
             ORDER.iter().position(|name| *name == analysis.name()).unwrap_or(ORDER.len())
         });
         if analyses.is_empty() {
-            return Outcome::failed("the netlist asks for no analysis");
+            self.news.push("the netlist asks for no analysis, so `run` has no effect".to_owned());
+            return Outcome::default();
         }
         let mut outcome = Outcome::default();
         let mut sweeps = Vec::new();
@@ -244,18 +245,23 @@ impl Circuit {
         outcome
     }
 
-    /// Changes an inductor before the netlist is compiled, so that the mutual
-    /// inductance of its couplings follows.
-    fn alter_inductance(&mut self, device: &str, value: f64) -> Result<(), String> {
+    /// Changes an inductor or a coupling before the netlist is compiled, so that the
+    /// mutual inductances follow.
+    fn alter_magnetics(
+        &mut self,
+        device: &str,
+        value: f64,
+        list: impl Fn(&mut Changes) -> &mut Vec<(String, f64)>,
+    ) -> Result<(), String> {
         if !value.is_finite() {
-            return Err(format!("the inductance of `{device}` cannot be {value}"));
+            return Err(format!("the value of `{device}` cannot be {value}"));
         }
-        let kept = self.changes.inductances.clone();
-        self.changes.inductances.retain(|(name, _)| name != device);
-        self.changes.inductances.push((device.to_owned(), value));
+        let kept = list(&mut self.changes).clone();
+        list(&mut self.changes).retain(|(name, _)| name != device);
+        list(&mut self.changes).push((device.to_owned(), value));
         let result = self.build(None).map(|_| ());
         if result.is_err() {
-            self.changes.inductances = kept;
+            *list(&mut self.changes) = kept;
         }
         self.changed();
         result
@@ -416,11 +422,14 @@ impl Circuit {
         };
         let own = device.rsplit('.').next().unwrap_or(device);
         if own.starts_with('l') && matches!(parameter, None | Some("l" | "inductance")) {
-            return self.alter_inductance(device, value);
+            return self.alter_magnetics(device, value, |changes| &mut changes.inductances);
         }
         // A `K` between lines makes them one.
-        if own.starts_with('k') && !self.compile(None)?.deck().lines.contains(device) {
-            return Err(format!("the coupling `{device}` cannot be changed yet"));
+        if own.starts_with('k')
+            && matches!(parameter, None | Some("k" | "coefficient"))
+            && !self.compile(None)?.deck().lines.contains(device)
+        {
+            return self.alter_magnetics(device, value, |changes| &mut changes.couplings);
         }
         let parameter = match parameter {
             Some("ac") => "acmag",
@@ -493,7 +502,12 @@ impl Circuit {
         result
     }
 
-    pub(crate) fn set_option(&mut self, name: &str, value: Option<&str>) -> Result<(), String> {
+    /// Changes an option for all analyses to come. Returns the warning about one without effect.
+    pub(crate) fn set_option(
+        &mut self,
+        name: &str,
+        value: Option<&str>,
+    ) -> Result<Option<String>, String> {
         let value = value.map(|value| format!("={value}")).unwrap_or_default();
         let statement = format!(".options {name}{value}");
         // Compiling the statement alone tells whether it means anything.
@@ -501,13 +515,15 @@ impl Circuit {
         let text = "option\nr1 a 0 1\n".to_owned();
         let (_, loaded) = Session::parse_changed(PathBuf::new(), text, &[], &check);
         if let Some(problem) = loaded.diagnostics.first() {
-            return Err(problem.message.clone());
+            let message = problem.message.clone();
+            let is_error = problem.severity == Severity::Error;
+            return if is_error { Err(message) } else { Ok(Some(message)) };
         }
         let prefix = format!(".options {name}=");
         self.options.retain(|known| *known != statement && !known.starts_with(&prefix));
         self.options.push(statement);
         self.changed();
-        Ok(())
+        Ok(None)
     }
 
     pub(crate) fn reset(&mut self, draw: Draw) -> Result<(), String> {

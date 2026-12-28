@@ -53,7 +53,7 @@ fn elements() {
         ("V2 a 0 trnoise(1 -1n)", "E0605", "trnoise"),
         ("V2 a 0 trrandom(7 1n)", "E0605", "trrandom"),
         ("V2 a 0 portnum 1 pwr -1", "E0605", "pwr"),
-        ("V2 a 0 pulse(0 1 0 1 1 1 1 5)", "E0613", "pulse"),
+        ("V2 a 0 pulse(0 1 0 1 1 1 1 5 0)", "E0605", "pulse"),
         ("V2 a 0 pulse(1)", "E0605", "pulse"),
         ("V2 a 0 pwl(1 2 3)", "E0605", "pwl"),
         ("V2 a 0 pwl(2 0 1 0)", "E0605", "pwl"),
@@ -119,7 +119,7 @@ fn commands() {
         (".options reltol=-1", "E0605", "-1"),
         (".options method=euler", "E0605", "method"),
         (".options moscharge=2", "E0605", "moscharge"),
-        (".temp 1 2", "E0703", ".temp"),
+        (".temp 1 2", "W0701", ".temp"),
         (".temp -300", "E0605", "-300"),
         (".ic v(zz)=1", "W0705", "zz"),
         (".ic a=1", "E0703", ".ic"),
@@ -143,7 +143,7 @@ fn commands() {
         (".step param p 0 1", "E0703", ".step"),
         (".step param p 0 1 1n", "E0605", "param p 0 1 1n"),
         (".param time=1", "E0504", "time"),
-        (".model dm d", "E0502", "dm"),
+        (".model dm d", "W0502", "dm"),
         (".func f(x) {x}\n.func f(x) {2*x}", "E0502", "f"),
         (".subckt sub a\n.ends", "E0502", "sub"),
         (".if zz\n.endif", "E0203", "zz"),
@@ -426,10 +426,11 @@ fn a_parameter_given_twice_is_reported_everywhere() {
 
 /// The places of the nodes in all copies are the same.
 #[test]
-fn nodes_that_are_digital_and_analog_are_reported_in_order() {
+fn nodes_with_numbers_that_are_analog_too_are_reported_in_order() {
     let copies: String = (0..12).map(|k| format!("X{k} a s\n")).collect();
     let text = format!(
-        "V1 a 0 1\n{copies}.subckt s a\nA1 [a a] [q r] ad\n.model ad adc_bridge\nR1 q 0 1\n\
+        "V1 a 0 1\nA0 [a] [d] ad\n.model ad adc_bridge\n.global d\n{copies}.subckt s a\n\
+         A1 d null q convert\nA2 d null r convert\n.model convert d_to_real\nR1 q 0 1\n\
          R2 r 0 1\n.ends"
     );
     let found: Vec<_> = compile(&text).diagnostics.into_iter().map(|one| one.message).collect();
@@ -439,4 +440,15 @@ fn nodes_that_are_digital_and_analog_are_reported_in_order() {
         .map(|name| format!("the node `{name}` is digital here but analog elsewhere"))
         .collect();
     assert_eq!(found, expected);
+}
+
+#[test]
+fn nodes_that_only_ports_name_are_held() {
+    let compiled = compile("V1 a 0 1\nX1 a b s\nX2 a c s\n.subckt s p q\nR1 p 0 1\n.ends");
+    let messages: Vec<_> = compiled.diagnostics.iter().map(|one| &one.message[..]).collect();
+    assert_eq!(messages, ["no element is connected to `b`, `c`, so they stay at 0 V"]);
+    // A name that only a source reads is still a mistake.
+    let found =
+        problems("V1 a 0 1\nX1 a b s\nE1 c 0 b 0 1\nR1 c 0 1\n.subckt s p q\nR1 p 0 1\n.ends");
+    assert_eq!(found, [("E0615", "b".to_owned())]);
 }

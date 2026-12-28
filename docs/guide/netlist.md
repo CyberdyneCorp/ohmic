@@ -41,6 +41,11 @@ Suffixes scale a number: `t` 1e12, `g` 1e9, `meg` 1e6, `k` 1e3, `m` 1e-3, `mil` 
 `p` 1e-12, `f` 1e-15, `a` 1e-18. **`m` and `M` are milli; mega is `meg`.** Letters after the suffix are units and
 have no effect: `10uF`, `5V`. A digit after the suffix, as in `4k7`, is an error.
 
+In the dialect of ngspice a parameter can also be text for a code model: `.param and="0001"`. Then
+`table_values=and` or `table_values={and}` has that text, a subcircuit can have it as a parameter
+(`X1 a b o gate table=and`), `both=and{or}` joins the texts of two parameters, and `delays="[1n 2n]"` stands
+for a list of numbers. Where a number is needed, `size="2k"` counts as that number.
+
 An expression stands in braces or single quotes and works wherever a number does: `{2*r}`, `'2*r'`. After an `=` it
 needs neither when it has no spaces: `r=rs*(l+dl)/w`, `r=max(a,b)*2`.
 
@@ -78,7 +83,7 @@ They work in every expression: `.model n nmos vto=agauss(0.7, 0.1, 3)`.
 | `.param r=1k c={2*r}` | Parameters, in any order |
 | `.csparam x={r*2}` | A parameter that [scripts](scripts.md) see as the vector `x` |
 | `.func f(x)={x*x}` | A function. An argument can also name a node or element, as in `.func gain(a,b)={v(b)/v(a)}` |
-| `.model name type (p=v ...)` | A device model |
+| `.model name type (p=v ...)` | A device model. Of two with one name the first counts, with a warning. The card of a MOSFET can also give `l`, `w`, `ad`, `as`, `pd`, `nrd` and `nrs` for the transistors that do not |
 | `.subckt name ports [p=default]` ... `.ends` | A subcircuit, used as `X1 nodes name p=value`. The word `params:` may stand before the values. `m=3` on the element puts three in parallel |
 | `.if (cond)` ... `.elseif (cond)` ... `.else` ... `.endif` | Conditional lines. A branch not taken has no effect at all. In a condition `=` means `==` |
 | `.include file` | Inserts a file. Relative paths start at the file that contains the line |
@@ -113,7 +118,7 @@ lists the parameters of each.
 | Resistor | `R1 a b value [tc1= tc2= temp= m=]`. The value may be an expression of voltages, currents and `time`; then the resistor has no noise |
 | Capacitor | `C1 a b value [ic=]`. The value may be an expression of voltages, currents and `time`; then the current is that value times the slope of the voltage. `C1 a b q={expression}` gives the charge instead |
 | Inductor | `L1 a b value [ic=]`. The value may be an expression, too; then the voltage is that value times the slope of the current. `L1 a b flux={expression}` gives the flux instead. With `m=`, `i(L1)` in the expression of `L1` is the current of one of the copies. An inductor with an expression cannot be coupled |
-| Coupling | `K1 L1 L2 k`, with `k` from -1 to 1 |
+| Coupling | `K1 L1 L2 k`, with `k` from -1 to 1. Up to 1.1 there is only a warning, for measured values |
 | Voltage source | `V1 + - [dc] value [ac magnitude [phase]] [waveform] [portnum n [z0 ohms] [pwr watts] [freq hertz]]`. With `portnum` it is a [port](analyses.md#s-parameters). `distof1` and `distof2`, each with a magnitude and a phase, are the tones of [`.disto`](analyses.md#distortion) |
 | Current source | `I1 from to ...`, with the current flowing through the source from the first node to the second |
 | Voltage-controlled voltage, current | `E1 + - c+ c- gain`, `G1 from to c+ c- gain` |
@@ -170,6 +175,7 @@ node, so a supply that delivers current shows a negative one.
 | `E1 + - laplace {expression} = {function}` | A [transfer function](#transfer-functions) times the expression |
 | `E1 + - freq {expression} = (f,dB,degrees) ...` | A [table over frequency](#sources-over-frequency) times the expression |
 | `E1 + - poly(n) a1 b1 ... p0 p1 p2 ...` | A polynomial of `n` voltages, each between two nodes |
+| `E1 + - and(n) a1 b1 ... (x1,y1) (x2,y2) ...` | A gate: a table of the smallest of `n` voltages, or with `or` of the largest. `nand` and `nor` read the `y` from the last to the first |
 
 `F` and `H` take `poly(n) V1 V2 ... p0 p1 ...` with currents of voltage sources. The coefficients of a polynomial of `x` and `y` belong to
 `1`, `x`, `y`, `x²`, `xy`, `y²`, `x³` and so on. A single coefficient of one voltage or current is the gain. The gain can also be written `gain=`.
@@ -330,7 +336,7 @@ response in time that begins after its cause. Use `laplace` with a function of `
 
 | Waveform | Arguments |
 | --- | --- |
-| `pulse(v1 v2 td tr tf pw per)` | Pulses |
+| `pulse(v1 v2 td tr tf pw per np)` | Pulses. After `np` periods the source stays at `v1`; without `np`, or with 0, they never end |
 | `sin(vo va freq td theta phase)` | Damped sine; phase in degrees |
 | `exp(v1 v2 td1 tau1 td2 tau2)` | Exponential edges |
 | `pwl(t1 v1 t2 v2 ...) [r=] [td=]` | Straight lines between points |
@@ -347,6 +353,7 @@ instead, and have an effect only in `.tran`. Their values belong to the name of 
 | Type | Model |
 | --- | --- |
 | `d` | Junction diode, level 1 or 3. Level 3 has no metal and polysilicon capacitances |
+| `numd` | [Diode from its doping](#diodes-from-their-doping), level 1 |
 | `npn`, `pnp` | Gummel-Poon, level 1, with [quasi-saturation](#quasi-saturation), and [VBIC](#vbic), level 4 or 9 |
 | `njf`, `pjf` | Shichman-Hodges, level 1, and [Parker-Skellern](#jfets-of-level-2), level 2 |
 | `nmf`, `pmf` | [MESFET](#mesfets) of Statz, level 1 |
@@ -370,6 +377,51 @@ The [reference](https://cyberdynecorp.github.io/ohmic/docs/reference/models/) li
 Of the diode parameters, `ibvl` and `nbvl` (1) add a second exponential to the breakdown, `ibvl` at `bv`, by which the
 current rises early. `tikf` changes `ikf` with the temperature, and `tbv2` changes `bv` with its square. All follow the PSpice
 Reference Guide. `tbv1` is `tcv` of ngspice, unless the netlist is written for [PSpice or LTspice](dialects.md#models).
+
+### Diodes from their doping
+
+A model of the type `numd` describes a diode by its geometry and its doping instead of by fitted parameters, in the format of
+CIDER, which ngspice can contain. Poisson's equation and the drift and diffusion of electrons and holes are solved on a row of nodes
+together with the circuit, in every analysis but `.noise`. The example `examples/doped_diode.cir` shows how such a diode turns off.
+
+```spice
+D1 a k rectifier area=1000
+.model rectifier numd level=1
++ options defa=1p
++ x.mesh loc=0 n=1
++ x.mesh loc=2 n=101
++ domain num=1 material=1
++ material num=1 silicon
++ doping gauss p.type conc=1e19 x.l=0 x.h=0 char.l=0.2
++ doping unif n.type conc=1e16
++ models srh auger bgn concmob fieldmob
+```
+
+Each line after the first is a card with parameters of its own. A second `+` continues the card above. Names can be shortened as long
+as they stay clear, and `^` before a flag turns it off. Lengths are in micrometres, concentrations in 1/cm³, and other values in centimetres,
+volts and seconds. The first terminal is at the lowest `x`.
+
+| Card | Parameters |
+| --- | --- |
+| `options` | `defa`, the cross section in m² that `area` of the element multiplies; `tnom` |
+| `x.mesh` | A line of the mesh: `location` or `width`, and its `number`, or `node`, which means the same. The lines between two are evenly spaced. After a `width` the number counts the steps to there |
+| `domain`, `region` | `number`, `material`, `x.low`, `x.high`. One material for the whole device |
+| `material` | `number`, then `silicon`, `polysilicon` or `gaas`, and constants such as `eg`, `permittivity` (in F/cm, or relative if above 0.1), `tn`, `tp`, `nc`, `nv`, `cn`, `cp` |
+| `doping` | `uniform`, `linear`, `gaussian` or `exponential`; `n.type` or `p.type`; `concentration`; `x.low`, `x.high`, `char.length`. All that covers a place adds up. The profile falls off outside of `x.low` to `x.high`; with one of them it has its peak there, and with none in the centre |
+| `models` | `bgn` narrows the gap with the doping; `srh` recombines by traps, with `conctau` by doping; `auger`; `avalanche`; `concmob` and `fieldmob` lower the mobility with doping and field. Without this card none of them acts |
+| `mobility` | `material`; `concmodel`, `fieldmodel`, and constants such as `mumax`, `mumin`, `vsat` for `electron` or `hole` and `majority` or `minority` carriers. Without these words a card is for majority electrons, and `vsat` holds for majority and minority carriers |
+| `method` | `itlim`, the iterations within the device, at least 20 |
+
+Cards for two dimensions, `output` files and whatever else is missing are errors that name the card, or warnings if they cannot change the
+result. The element accepts `area`, `m`, `temp`, `dtemp` and `off`; the last has no effect and gives a warning.
+
+At rest `@d1[id]`, `@d1[gd]` and `@d1[cd]` are the current, the conductance and the capacitance, also as `g11` to `g22` and `c11` to `c22`.
+During `.tran` they have no value, since they depend on the past: use the current of a source in series. `.noise`, `.pnoise` and the noise of `.sp` leave the diode out,
+with a warning.
+
+An avalanche breakdown needs a resistance in the circuit, as the real diode does: beyond a certain voltage no current belongs to it.
+`.hb` may not converge where the current changes by many decades within a period; `.pss` does.
+A few hundred nodes are plenty: they cost as much time as three times as many nodes of a circuit.
 
 ### Quasi-saturation
 
@@ -826,6 +878,6 @@ No bin for the size is an error. [Foundry models](pdk.md) shows how to use the l
 | --- | --- |
 | `.options name=value ...` | See [accuracy](accuracy.md) and the [list](https://cyberdynecorp.github.io/ohmic/docs/reference/options/) |
 | `.options scale=1u` | Factor on `l w pd ps sa sb sd sc` and, squared, `ad as` of MOSFETs, and on `l w` of resistors, capacitors and diodes. The last one in the netlist holds for all of it. Model cards, default sizes and `area` stay as they are; `alter` scales like the netlist |
-| `.temp 85` | Circuit temperature in degrees Celsius |
+| `.temp 85` | Circuit temperature in degrees Celsius. In the dialect of ngspice a list of several has no effect, with a warning |
 | `.nodeset v(a)=1` | First guess for the operating point |
 | `.ic v(a)=1` | Voltage held while a transient finds its starting point, or with `uic` the voltage at time zero |

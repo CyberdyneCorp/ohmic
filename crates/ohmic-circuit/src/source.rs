@@ -98,9 +98,21 @@ impl Sources {
         }
     }
 
-    /// Reads a file that is named relative to the folder of the main netlist.
-    pub(crate) fn read_beside(&self, name: &str, context: &LoadContext) -> Result<String, String> {
-        context.read_text(&self.folder().join(name)).map_err(|error| error.to_string())
+    /// Reads a file that is named relative to the folder of the main netlist. Also returns
+    /// a warning if its name has other letters in upper case.
+    pub(crate) fn read_beside(
+        &self,
+        name: &str,
+        context: &LoadContext,
+    ) -> Result<(String, Option<String>), String> {
+        let path = self.folder().join(name);
+        let error = match context.read_text(&path) {
+            Ok(text) => return Ok((text, None)),
+            Err(error) => error.to_string(),
+        };
+        let identity = context.files.locate_any_case(&path).ok_or(error)?;
+        let text = context.read_text(&identity).map_err(|error| error.to_string())?;
+        Ok((text, Some(other_case(name, &identity))))
     }
 
     /// The folder of the main netlist.
@@ -116,7 +128,7 @@ impl Sources {
         split.diagnostics.into_iter().for_each(|diagnostic| reports.push(diagnostic));
         let places = 0..split.cards.len();
         self.order.extend(places.map(|card| Place { file, card, library: None }));
-        self.contents.push(Contents { cards: split.cards, sections: Vec::new() });
+        self.contents.push(Contents { cards: split.cards, ..Contents::default() });
         self.files.push(SourceFile { path: PathBuf::from("<script>"), text });
     }
 
@@ -165,6 +177,8 @@ fn card<'a>(contents: &'a [Contents], place: &Place) -> &'a Card {
 struct Contents {
     cards: Vec<Card>,
     sections: Vec<Section>,
+    /// The lines of its scripts.
+    script: Vec<(String, Span)>,
 }
 
 /// `.lib name` to `.endl`, by card index. The range leaves out both.
@@ -192,7 +206,10 @@ pub(crate) fn read(
             order: Vec::new(),
             blocks: Vec::new(),
             context: context.clone(),
-            dialect: context.dialect.or_else(|| written_dialect(&text)).unwrap_or_default(),
+            dialect: context
+                .dialect
+                .or_else(|| written_dialect(&text))
+                .unwrap_or(context.usual_dialect),
         },
         known: HashMap::new(),
         open: Vec::new(),
@@ -239,9 +256,8 @@ impl Reader<'_> {
         if is_main {
             self.sources.title = split.title;
         }
-        self.sources.script.extend(split.script);
         let sections = self.find_sections(&split.cards);
-        self.sources.contents.push(Contents { cards: split.cards, sections });
+        self.sources.contents.push(Contents { cards: split.cards, sections, script: split.script });
         self.sources.files.push(SourceFile { path, text });
         self.known.insert(identity, index);
         index
@@ -304,34 +320,61 @@ impl Reader<'_> {
         self.open.push((file, section));
         let limit = self.sources.context.limits.statements;
         let is_hspice = self.sources.dialect == Dialect::Hspice;
-        for index in ranges.into_iter().flatten() {
-            let keyword = self.sources.contents[file].cards[index].keyword();
-            match keyword.as_str() {
-                ".include" | ".inc" | ".incl" => self.include(file, index, false),
-                ".lib" => self.include(file, index, true),
-                ".hdl" => self.models(file, index),
-                ".osdi" | ".pre_osdi" => self.compiled_models(file, index),
-                ".alter" if is_hspice => self.alteration(file, index),
-                ".del" if is_hspice => self.delete_library(file, index),
-                ".print" | ".plot" | ".save" if !self.sources.blocks.is_empty() => {
-                    let message = format!("`{keyword}` cannot change in `.alter`; move it above");
-                    let span = self.sources.contents[file].cards[index].whole();
-                    self.error(code::BAD_COMMAND, &message, span);
-                }
-                _ if self.statements == limit => {
-                    let span = self.sources.contents[file].cards[index].whole();
-                    let message = format!("includes give more than {limit} statements");
-                    self.error(code::INCLUDE_LIMIT, &message, span);
-                    break;
-                }
-                _ => {
-                    self.statements += 1;
-                    let place = Place { file, card: index, library: self.library };
-                    self.places().push(place);
+        'ranges: for range in ranges {
+            // A section begins behind its `.lib` and ends before its `.endl`.
+            let start_of = |index: usize| {
+                self.sources.contents[file].cards.get(index).map(|card| card.whole().start)
+            };
+            let mut done = range.start.checked_sub(1).and_then(start_of).unwrap_or(0);
+            let end = start_of(range.end).unwrap_or(u32::MAX);
+            for index in range {
+                let start = self.sources.contents[file].cards[index].whole().start;
+                self.scripts(file, done..start);
+                done = start;
+                let keyword = self.sources.contents[file].cards[index].keyword();
+                match keyword.as_str() {
+                    ".include" | ".inc" | ".incl" => self.include(file, index, false),
+                    ".lib" => self.include(file, index, true),
+                    ".hdl" => self.models(file, index),
+                    ".osdi" | ".pre_osdi" => self.compiled_models(file, index),
+                    ".alter" if is_hspice => self.alteration(file, index),
+                    ".del" if is_hspice => self.delete_library(file, index),
+                    ".print" | ".plot" | ".save" if !self.sources.blocks.is_empty() => {
+                        let message =
+                            format!("`{keyword}` cannot change in `.alter`; move it above");
+                        let span = self.sources.contents[file].cards[index].whole();
+                        self.error(code::BAD_COMMAND, &message, span);
+                    }
+                    _ if self.statements == limit => {
+                        let span = self.sources.contents[file].cards[index].whole();
+                        let message = format!("includes give more than {limit} statements");
+                        self.error(code::INCLUDE_LIMIT, &message, span);
+                        break 'ranges;
+                    }
+                    _ => {
+                        self.statements += 1;
+                        let place = Place { file, card: index, library: self.library };
+                        self.places().push(place);
+                    }
                 }
             }
+            self.scripts(file, done..end);
         }
         self.open.pop();
+    }
+
+    /// Adds the lines of scripts between two places of `file`, so that a script of an
+    /// included file or section runs at the place of the statement that reads it.
+    fn scripts(&mut self, file: usize, places: Range<u32>) {
+        let Sources { contents, script, context, .. } = &mut self.sources;
+        let lines = contents[file].script.iter().filter(|(_, span)| places.contains(&span.start));
+        let room = context.limits.statements.saturating_sub(script.len());
+        let count = lines.clone().count();
+        script.extend(lines.take(room).cloned());
+        if count > room {
+            let message = "the files give too many lines of scripts";
+            self.error(code::INCLUDE_LIMIT, message, Span::new(SourceId(file as u32), 0, 0));
+        }
     }
 
     /// Where the statements go: into the last `.alter` block if there is one.
@@ -671,17 +714,19 @@ impl Reader<'_> {
         };
         let path = self.folder(file).join(name);
         let files = self.sources.context.files.clone();
-        let any_case = || match self.sources.dialect {
-            Dialect::Ngspice => None,
-            _ => files.locate_any_case(&path),
+        let error = match files.locate(&path) {
+            Ok(identity) => return Some((path, identity)),
+            Err(error) => error,
         };
-        match files.locate(&path).or_else(|error| any_case().ok_or(error)) {
-            Ok(identity) => Some((path, identity)),
-            Err(error) => {
-                self.unreadable(&path, &error.to_string(), argument.span);
-                None
-            }
+        let Some(identity) = files.locate_any_case(&path) else {
+            self.unreadable(&path, &error.to_string(), argument.span);
+            return None;
+        };
+        if self.sources.dialect == Dialect::Ngspice {
+            let message = other_case(&argument.text, &identity);
+            self.reports.push(Diagnostic::warning(code::OTHER_CASE, message, argument.span));
         }
+        Some((path, identity))
     }
 
     /// Finds or reads the file that `argument` names inside `file`.
@@ -784,4 +829,10 @@ fn arguments(card: &Card) -> Vec<Argument> {
         found.push(Argument { text: text[inside.clone()].to_owned(), span: card.span(inside) });
         at = end;
     }
+}
+/// ngspice only finds the exact name where the file system tells the cases apart, but has
+/// the text of a parameter in lower case.
+fn other_case(name: &str, found: &Path) -> String {
+    let found = found.file_name().unwrap_or_default().display();
+    format!("there is no file `{name}`, but `{found}`, which is read instead")
 }

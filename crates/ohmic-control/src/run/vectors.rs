@@ -15,6 +15,7 @@ impl Interpreter<'_> {
             "let" if !text.is_empty() => self.assign_vector(text),
             "let" | "display" => self.display(text),
             "unlet" => self.unlet(text),
+            "remzerovec" => self.remove_empty(),
             "print" => self.print_vectors(text),
             "setplot" => self.set_plot(text),
             "destroy" => self.destroy(text),
@@ -34,7 +35,11 @@ impl Interpreter<'_> {
             _ => (target, ""),
         };
         let name = name.trim_end();
-        if name.is_empty() || name.contains(|c: char| !allowed_in_name(c)) {
+        // Between the parentheses stands the name of a node, which may hold any character.
+        let is_output = ["v(", "i("].iter().any(|start| name.starts_with(start))
+            && name.find(')') == Some(name.len() - 1);
+        let is_allowed = |c: char| allowed_in_name(c) || (is_output && !c.is_whitespace());
+        if name.is_empty() || !name.chars().all(is_allowed) {
             return Err(format!("`{name}` cannot be the name of a vector"));
         }
         if indices.is_empty() {
@@ -145,6 +150,16 @@ impl Interpreter<'_> {
             }
             plot.vectors.remove(at);
             plot.scale = plot.scale.map(|scale| if scale > at { scale - 1 } else { scale });
+        }
+        Ok(())
+    }
+
+    /// `remzerovec`: removes the vectors of the current plot that have no values.
+    fn remove_empty(&mut self) -> Done {
+        if let Some(plot) = self.plots.current_mut() {
+            let scale = plot.scale().map(|scale| scale.name.clone());
+            plot.vectors.retain(|vector| vector.len() > 0);
+            plot.scale = scale.and_then(|name| plot.position(&name));
         }
         Ok(())
     }

@@ -28,6 +28,17 @@ pub(super) fn call(name: &str, x: &Vector, cx: &mut Context<'_>) -> Option<Outco
         "deriv" => cx.scale(x).and_then(|scale| calculus::derivative(x, &scale)),
         "integ" => cx.scale(x).and_then(|scale| calculus::integral(x, &scale)),
         "interpolate" => interpolate(x, cx),
+        "mtimeavg" => cx.scale(x).and_then(|scale| {
+            let window = cx.average_window.clone()?.unwrap_or_else(|| {
+                let span = scale.last().unwrap_or(&0.0) - scale.first().unwrap_or(&0.0);
+                let window = span / 20.0;
+                cx.warnings.push(format!(
+                    "`mtimeavg` takes the mean over {window} s; `set mtimeavgwindow=` changes it"
+                ));
+                window
+            });
+            calculus::moving_mean(x, &scale, window)
+        }),
         "group_delay" => cx.scale(x).and_then(|scale| calculus::group_delay(x, &scale)),
         "fft" => cx.window.clone().map(|window| {
             // Without a scale of the same length the samples just count.

@@ -14,13 +14,11 @@ const NO_TRANSIENT: (f64, f64) = (1.0, 1.0);
 impl Elaborator {
     pub(super) fn waveform(&mut self, parts: &mut Parts<'_>, part: &Part) -> Option<Waveform> {
         let keyword = part.keyword.text.as_str();
-        // The last values of some waveforms exist in ngspice but not here.
         let is_hspice = self.scopes.dialect == Dialect::Hspice;
-        let (most, unsupported) = match keyword {
-            "am" if is_hspice => (5, 0),
-            "pulse" => (7, 1),
-            "sin" | "sine" | "exp" => (6, 0),
-            "sffm" | "am" => (8, 0),
+        let most = match keyword {
+            "am" if is_hspice => 5,
+            "pulse" | "sffm" | "am" => 8,
+            "sin" | "sine" | "exp" => 6,
             "trnoise" | "trrandom" => return self.random_waveform(parts, part),
             "pwl" => return self.piecewise(parts, part),
             _ => {
@@ -30,14 +28,9 @@ impl Elaborator {
             }
         };
         let numbers = &part.numbers[..];
-        if numbers.len() < 2 || numbers.len() > most + unsupported {
+        if numbers.len() < 2 || numbers.len() > most {
             let message = format!("`{keyword}` takes 2 to {most} values, not {}", numbers.len());
             self.scopes.error(code::BAD_VALUE, message, part.keyword.span);
-            return None;
-        }
-        if numbers.iter().skip(most).any(|value| *value != 0.0) {
-            let message = "a limited number of pulses is not supported";
-            self.scopes.error(code::UNSUPPORTED, message, part.keyword.span);
             return None;
         }
         let times = self.transient.unwrap_or(NO_TRANSIENT);
@@ -163,6 +156,7 @@ fn pulse(numbers: &[f64], (step, stop): (f64, f64)) -> Waveform {
         tf: positive(4, step),
         pw: value(5).filter(|width| *width >= 0.0).unwrap_or(default_width),
         per: positive(6, stop),
+        np: positive(7, f64::INFINITY),
     }
 }
 

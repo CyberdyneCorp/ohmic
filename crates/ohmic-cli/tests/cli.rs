@@ -190,6 +190,11 @@ fn examples_of_transistor_models_give_the_results_they_state() {
         ("power_law_inverter", "share", 0.435_275, 1e-5),
         ("power_law_inverter", "tphl", 609.731e-12, 1e-4),
         ("power_law_inverter", "tplh", 620.338e-12, 1e-4),
+        // ngspice with CIDER: 0.998805 V, 114.209 mA, 557.410 pC and 3.01878 ns.
+        ("doped_diode", "forward", 0.998_805, 1e-4),
+        ("doped_diode", "backward", 114.209e-3, 1e-4),
+        ("doped_diode", "stored", 557.410e-12, 1e-4),
+        ("doped_diode", "recovery", 3.018_78e-9, 5e-3),
         // ngspice with tight tolerances: 10.9628 K, 4.37528 mA and 3.29072 mA.
         ("hot_bipolar", "rise", 10.9628, 1e-4),
         ("hot_bipolar", "warm", 4.375_28e-3, 1e-4),
@@ -1033,6 +1038,24 @@ fn the_dialect_is_an_option_of_every_command() {
     let wrong = with_deck(&["check", "-", "-d", "spice3"], deck);
     assert_eq!(wrong.code, 2);
     assert!(wrong.stderr.contains("hspice, pspice or ltspice"), "{}", wrong.stderr);
+}
+
+#[test]
+fn the_start_file_of_ngspice_chooses_the_dialect() {
+    let folder = scratch("startup");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(format!("{folder}/.spiceinit"), "* mine\nset ngbehavior=ltpsa\n").unwrap();
+    let last = |text: &str, options: &[&str]| {
+        let deck = format!("{folder}/power.cir");
+        std::fs::write(&deck, text).unwrap();
+        let ran = with_deck(&[&["run", &deck, "-f", "csv"], options].concat(), "");
+        assert_eq!(ran.code, 0, "{}", ran.stderr);
+        (ran.stdout.lines().last().unwrap().parse(), ran.stderr.contains("`.spiceinit`"))
+    };
+    assert_eq!(last(POWER, &[]), (Ok(4.0), true));
+    // The command line and the netlist win.
+    assert_eq!(last(POWER, &["-d", "ngspice"]), (Ok(-4.0), false));
+    assert_eq!(last(&format!("{POWER}.options dialect=ngspice\n"), &[]).0, Ok(-4.0));
 }
 
 #[test]

@@ -114,7 +114,8 @@ pub(crate) struct Common {
 #[derive(Clone, Copy, Debug, Args)]
 pub(crate) struct Language {
     /// The program that the netlist was written for: `ngspice`, `hspice`, `pspice` or
-    /// `ltspice` [default: `.options dialect=...` of the netlist, else ngspice].
+    /// `ltspice` [default: `.options dialect=...` of the netlist, `set ngbehavior=...`
+    /// of a `.spiceinit` beside it, else ngspice].
     #[arg(short, long, value_name = "PROGRAM")]
     pub(crate) dialect: Option<Dialect>,
 }

@@ -183,6 +183,9 @@ fn sensitivities_of_a_divider_and_a_filter() {
     close(value(&sens, "r2"), [5.0 * 1e3 / 16e6, 0.0], 1e-9);
     close(value(&sens, "r2_temp"), [3.0 * 5.0 * 1e3 / 16e6, 0.0], 1e-8);
     close(value(&sens, "v1"), [0.75, 0.0], 1e-9);
+    // What holds a node that only a port names is not an element of the netlist.
+    let port = table(&format!("{divider}X1 a open s\n.subckt s p q\n.ends\n.sens v(a)\n"));
+    assert_eq!(names(&port), names(&sens));
     let sens = table(&format!("{divider}.sens i(v1)\n"));
     close(value(&sens, "r1"), [5.0 / 16e6, 0.0], 1e-9);
 

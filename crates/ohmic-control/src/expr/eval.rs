@@ -41,6 +41,8 @@ pub(crate) struct Context<'a> {
     pub(crate) degrees: bool,
     /// The window of `fft(x)`, or what is wrong with its name.
     pub(crate) window: Result<Window, String>,
+    /// The time over which `mtimeavg(x)` averages, or what is wrong with it.
+    pub(crate) average_window: Result<Option<f64>, String>,
     /// Remarks about the evaluation.
     pub(crate) warnings: Vec<String>,
     pub(crate) calls: usize,

@@ -13,6 +13,7 @@ mod digital;
 mod draws;
 mod elements;
 mod files;
+mod numerical;
 mod outlines;
 mod scale;
 mod scopes;
