@@ -85,21 +85,23 @@ fn translate(
             instance: spec.name.clone(),
             model: Some(card.name.clone()),
             parameter: name.to_owned(),
-            message: message.to_owned(),
+            message: format!("`{name}` {message}"),
         });
     };
     for (name, value) in card.params.iter() {
         match name {
             "level" | "type" => {}
             "version" if is_version(value) => {}
-            "version" => warn(name, "the equations are those of version 2.4.0"),
+            "version" => warn(name, "has no effect: the equations are those of version 2.4.0"),
             // Its temperature belongs to the element, as in ngspice.
             _ if name != "dt" && names.parameters.iter().any(|known| known == name) => {
                 params.set(name, value.clone());
             }
-            _ if name.ends_with("_max") => warn(name, "ratings are not checked"),
-            _ if is_informational(name) => warn(name, "it describes the part and not the model"),
-            _ => warn(name, "HICUM has no such parameter"),
+            _ if name.ends_with("_max") => warn(name, "has no effect: ratings are not checked"),
+            _ if is_informational(name) => {
+                warn(name, "has no effect: it describes the part and not the model")
+            }
+            _ => warn(name, "has no effect: the model has no such parameter"),
         }
     }
     ModelCard { name: card.name.clone(), kind: names.module.clone(), params, bin: card.bin }
@@ -123,18 +125,20 @@ pub(crate) fn element(spec: &ElementSpec, warnings: &mut Vec<BuildWarning>) -> P
             instance: spec.name.clone(),
             model: None,
             parameter: name.to_owned(),
-            message: message.to_owned(),
+            message: format!("`{name}` {message}"),
         });
     };
     for (name, value) in spec.params.iter() {
         match name {
-            "off" | "ic" | "icvbe" | "icvce" => warn(name, "HICUM does not use initial voltages"),
+            "off" | "ic" | "icvbe" | "icvce" => {
+                warn(name, "has no effect: HICUM does not use initial voltages")
+            }
             "area" => {}
             _ => params.set(name, value.clone()),
         }
     }
     if let Some(area) = spec.params.number("area").filter(|area| *area != 1.0) {
-        warn("area", "HICUM has no area, so it counts as a number of parallel transistors, `m`");
+        warn("area", "counts as a number of parallel transistors, like `m`: HICUM has no area");
         let copies = params.number("m").unwrap_or(1.0);
         params.set("m", ParamValue::Number(area * copies));
     }

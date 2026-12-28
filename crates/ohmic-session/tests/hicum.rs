@@ -185,4 +185,9 @@ fn parameters_without_an_effect_give_warnings() {
                 vc c 0 1\n.op\n.end\n";
     let (_, codes) = run(deck.to_owned());
     assert_eq!(codes, ["W0601"; 4]);
+    let (_, loaded) = Session::parse(PathBuf::from("deck.cir"), deck.to_owned(), &[]);
+    let messages: Vec<_> = loaded.diagnostics.iter().map(|one| one.message.as_str()).collect();
+    for name in ["off", "vbe_max", "xyz", "version"] {
+        assert!(messages.iter().any(|text| text.starts_with(&format!("`{name}` has no effect: "))));
+    }
 }
