@@ -205,11 +205,15 @@ impl Parser {
     }
 
     fn gates(&mut self, gate: Gate) -> Checked<Item> {
+        let place = self.place();
         let strengths = self.strengths()?;
-        let usual = if matches!(gate, Gate::Pull(_)) {
-            Strengths { zero: crate::tree::Strength::Pull, one: crate::tree::Strength::Pull }
-        } else {
-            Strengths::STRONG
+        let usual = match gate {
+            Gate::Pull(_) => Strengths::PULL,
+            Gate::Switch(..) | Gate::Tie(..) if strengths.is_some() => {
+                let message = "a switch passes the strength of its input, and has none itself";
+                return Err(Problem::error(code::SYNTAX, place, message).into());
+            }
+            _ => Strengths::STRONG,
         };
         let delays = self.delays()?;
         let instances = self.list(|parser| {

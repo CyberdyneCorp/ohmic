@@ -1,0 +1,615 @@
+00000 St0 St0 St0 We0 Pu0 PuX
+  St0 St0 St0 Pu1 St0 We0 Pu0 Pu0 Pu0 000
+  St1 St1 HiZ
+11000 St1 St1 Pu1 Pu1 Pu1 WeX
+  St1 St1 St0 Pu1 St1 We1 Pu1 Pu1 PuX 111
+  St0 St0 St0
+xx000 StX StX 65X 35X PuX PuX
+  StX StX St0 Pu1 StX WeX PuX PuX PuX xxx
+  StX StX StL
+zz000 HiZ HiZ Pu1 HiZ HiZ 35X
+  HiZ HiZ St0 Pu1 We0 HiZ HiZ HiZ Pu0 zzz
+  StX StX StL
+01100 StX StX St0 We1 St0 We1
+  St1 St1 St0 Pu1 St0 We1 Pu1 Pu1 PuX 111
+  St1 St1 St0
+1x100 651 StX Pu1 Pu1 St1 53X
+  StX StX St0 Pu1 St1 WeX PuX PuX Pu1 xxx
+  St0 StX StL
+xz100 65X 65X 65X PuH StX HiZ
+  HiZ HiZ St0 Pu1 StX HiZ HiZ HiZ PuX zzz
+  StX StX StL
+z0x00 We0 St0 Pu1 We0 StX PuX
+  St0 St0 St0 Pu1 WeX We0 Pu0 Pu0 PuX 000
+  StX St1 HiZ
+0xx00 StX StX St0 WeX 65X PuX
+  StX StX St0 Pu1 St0 WeX PuX PuX PuX xxx
+  St1 St1 StL
+1zx00 Pu1 Pu1 Pu1 Pu1 StH WeL
+  HiZ HiZ St0 Pu1 St1 HiZ HiZ HiZ PuX zzz
+  St0 StX StL
+x0z00 65X St0 65X 35X StX PuX
+  St0 St0 St0 Pu1 StX We0 Pu0 Pu0 PuX 000
+  StX St1 HiZ
+z1z00 St1 St1 Pu1 We1 StX 35X
+  St1 St1 St0 Pu1 HiZ We1 Pu1 Pu1 HiZ 111
+  StX StX St0
+0zz00 St0 St0 St0 HiZ StL PuH
+  HiZ HiZ St0 Pu1 St0 HiZ HiZ HiZ Pu0 zzz
+  St1 St1 StL
+10010 Pu1 St0 Pu1 Pu1 Pu0 Pu0
+  StX St0 St1 St0 St1 St1 PuX PuX Pu0 xxx
+  St0 St1 HiZ
+x1010 StX StX 65X 531 Pu1 35X
+  StX St1 St1 St0 StX StX PuX PuX Pu0 xxx
+  StX StX St0
+zx010 36X StX Pu1 WeX PuX PuX
+  StX StX St1 St0 WeX WeX PuX PuX Pu0 xxx
+  StX StX StL
+00110 St0 St0 St0 We0 St0 Pu0
+  St0 St0 St1 St0 St0 St0 Pu0 Pu0 Pu1 000
+  St1 St1 HiZ
+11110 St1 St1 Pu1 Pu1 St1 We1
+  St1 St1 St1 St0 St1 St1 Pu1 Pu1 Pu1 111
+  St0 St0 St0
+xx110 StX StX 65X 35X StX 53X
+  StX StX St1 St0 StX StX PuX PuX Pu1 xxx
+  StX StX StL
+zz110 HiZ HiZ Pu1 HiZ StX HiZ
+  HiZ HiZ St1 St0 HiZ HiZ HiZ HiZ Pu1 zzz
+  StX StX StL
+01x10 StX StX St0 We1 65X 531
+  StX St1 St1 St0 St0 St0 PuX PuX PuX xxx
+  St1 St1 St0
+1xx10 651 StX Pu1 Pu1 56X 53X
+  StX StX St1 St0 St1 St1 PuX PuX PuX xxx
+  St0 StX StL
+xzx10 65X 65X 65X PuH StX 35X
+  StX HiZ St1 St0 StX StX PuX PuX PuX xxx
+  StX StX StL
+z0z10 We0 St0 Pu1 We0 StX PuX
+  St0 St0 St1 St0 We0 We0 Pu0 Pu0 HiZ 000
+  StX St1 HiZ
+0xz10 StX StX St0 WeX 65X PuX
+  StX StX St1 St0 St0 St0 PuX PuX HiZ xxx
+  St1 St1 StL
+1zz10 Pu1 Pu1 Pu1 Pu1 StH WeL
+  St1 HiZ St1 St0 St1 St1 Pu1 Pu1 HiZ 111
+  St0 StX StL
+x00x0 65X St0 65X 35X Pu0 PuX
+  StX St0 StX 65X StX StX PuX PuX PuX xxx
+  StX St1 HiZ
+z10x0 St1 St1 Pu1 We1 Pu1 35X
+  St1 St1 StX 65X WeX WeX Pu1 Pu1 Pu0 111
+  StX StX St0
+0z0x0 St0 St0 St0 HiZ HiZ Pu1
+  StL HiZ StX 65X St0 StL PuL PuL Pu0 xxx
+  St1 St1 StL
+101x0 Pu1 St0 Pu1 Pu1 St1 Pu0
+  StX St0 StX 65X St1 36X PuX PuX Pu1 xxx
+  St0 St1 HiZ
+x11x0 StX StX 65X 531 StX We1
+  StX St1 StX 65X StX StX PuX PuX PuX xxx
+  StX StX St0
+zx1x0 36X StX Pu1 WeX StX 53X
+  StX StX StX 65X WeX WeX PuX PuX Pu1 xxx
+  StX StX StL
+00xx0 St0 St0 St0 We0 650 PuX
+  St0 St0 StX 65X St0 630 Pu0 Pu0 PuX 000
+  St1 St1 HiZ
+11xx0 St1 St1 Pu1 Pu1 651 WeX
+  St1 St1 StX 65X St1 631 Pu1 Pu1 PuX 111
+  St0 St0 St0
+xxxx0 StX StX 65X 35X StX PuX
+  StX StX StX 65X StX StX PuX PuX PuX xxx
+  StX StX StL
+zzxx0 HiZ HiZ Pu1 HiZ StX 35X
+  HiZ HiZ StX 65X WeX WeX MeX MeX PuX xxx
+  StX StX StL
+01zx0 StX StX St0 We1 65X 531
+  StX St1 StX 65X St0 63X PuX PuX PuL xxx
+  St1 St1 St0
+1xzx0 651 StX Pu1 Pu1 56X 53X
+  StX StX StX 65X St1 36X PuX PuX PuH xxx
+  St0 StX StL
+xzzx0 65X 65X 65X PuH StX 35X
+  StX HiZ StX 65X StX StX PuX PuX PuX xxx
+  StX StX StL
+z00z0 We0 St0 Pu1 We0 Pu0 PuX
+  St0 St0 StX 65X WeL We0 Pu0 Pu0 Pu0 000
+  StX St1 HiZ
+0x0z0 StX StX St0 WeX PuX PuX
+  StX StX StX 65X St0 63X PuX PuX Pu0 xxx
+  St1 St1 StL
+1z0z0 Pu1 Pu1 Pu1 Pu1 HiZ We0
+  StH HiZ StX 65X St1 StH PuH PuH PuX xxx
+  St0 StX StL
+x01z0 65X St0 65X 35X StX Pu0
+  StX St0 StX 65X StX StX PuX PuX PuX xxx
+  StX St1 HiZ
+z11z0 St1 St1 Pu1 We1 StX We1
+  St1 St1 StX 65X WeH We1 Pu1 Pu1 Pu1 111
+  StX StX St0
+0z1z0 St0 St0 St0 HiZ St0 HiZ
+  StL HiZ StX 65X St0 StL PuL PuL PuX xxx
+  St1 St1 StL
+10xz0 Pu1 St0 Pu1 Pu1 56X Pu0
+  StX St0 StX 65X St1 36X PuX PuX PuX xxx
+  St0 St1 HiZ
+x1xz0 StX StX 65X 531 StX 35X
+  StX St1 StX 65X StX StX PuX PuX PuX xxx
+  StX StX St0
+zxxz0 36X StX Pu1 WeX StX PuX
+  StX StX StX 65X WeX WeX PuX PuX PuX xxx
+  StX StX StL
+00zz0 St0 St0 St0 We0 650 PuX
+  St0 St0 StX 65X St0 630 Pu0 Pu0 PuL 000
+  St1 St1 HiZ
+11zz0 St1 St1 Pu1 Pu1 651 WeX
+  St1 St1 StX 65X St1 631 Pu1 Pu1 PuH 111
+  St0 St0 St0
+xxzz0 StX StX 65X 35X StX PuX
+  StX StX StX 65X StX StX PuX PuX PuX xxx
+  StX StX StL
+zzzz0 HiZ HiZ Pu1 HiZ StX 35X
+  HiZ HiZ StX 65X HiZ HiZ HiZ HiZ HiZ zzz
+  StX StX StL
+01001 StX StX St0 We1 Pu1 Pu1
+  HiZ HiZ St0 Pu1 St0 We1 Pu1 We0 Pu0 111
+  St1 St1 St0
+1x001 651 StX Pu1 Pu1 PuX 53X
+  HiZ HiZ St0 Pu1 St1 WeX PuX WeX PuX xxx
+  St0 StX StL
+xz001 65X 65X 65X PuH HiZ 35X
+  HiZ HiZ St0 Pu1 StX HiZ HiZ WeX PuX zzz
+  StX StX StL
+z0101 We0 St0 Pu1 We0 StX Pu0
+  HiZ HiZ St0 Pu1 We1 We0 Pu0 We1 Pu1 000
+  StX St1 HiZ
+0x101 StX StX St0 WeX St0 53X
+  HiZ HiZ St0 Pu1 St0 WeX PuX WeX PuX xxx
+  St1 St1 StL
+1z101 Pu1 Pu1 Pu1 Pu1 St1 HiZ
+  HiZ HiZ St0 Pu1 St1 HiZ HiZ We1 Pu1 zzz
+  St0 StX StL
+x0x01 65X St0 65X 35X StX PuX
+  HiZ HiZ St0 Pu1 StX We0 Pu0 WeX PuX 000
+  StX St1 HiZ
+z1x01 St1 St1 Pu1 We1 StX 35X
+  HiZ HiZ St0 Pu1 WeX We1 Pu1 WeX PuX 111
+  StX StX St0
+0zx01 St0 St0 St0 HiZ StL PuH
+  HiZ HiZ St0 Pu1 St0 HiZ HiZ WeX PuX zzz
+  St1 St1 StL
+10z01 Pu1 St0 Pu1 Pu1 56X Pu0
+  HiZ HiZ St0 Pu1 St1 We0 Pu0 We1 Pu1 000
+  St0 St1 HiZ
+x1z01 StX StX 65X 531 StX 35X
+  HiZ HiZ St0 Pu1 StX We1 Pu1 WeX PuX 111
+  StX StX St0
+zxz01 36X StX Pu1 WeX StX PuX
+  HiZ HiZ St0 Pu1 HiZ WeX PuX HiZ HiZ xxx
+  StX StX StL
+00011 St0 St0 St0 We0 Pu0 PuX
+  St0 St0 St1 St0 St0 St0 Pu0 We0 Pu0 000
+  St1 St1 HiZ
+11011 St1 St1 Pu1 Pu1 Pu1 WeX
+  St1 St1 St1 St0 St1 St1 Pu1 We0 Pu0 111
+  St0 St0 St0
+xx011 StX StX 65X 35X PuX PuX
+  StX StX St1 St0 StX StX PuX We0 Pu0 xxx
+  StX StX StL
+zz011 HiZ HiZ Pu1 HiZ HiZ 35X
+  HiZ HiZ St1 St0 HiZ HiZ HiZ We0 Pu0 zzz
+  StX StX StL
+01111 StX StX St0 We1 St0 We1
+  St0 St1 St1 St0 St0 St0 PuX We1 Pu1 xxx
+  St1 St1 St0
+1x111 651 StX Pu1 Pu1 St1 53X
+  St1 StX St1 St0 St1 St1 PuX We1 Pu1 xxx
+  St0 StX StL
+xz111 65X 65X 65X PuH StX HiZ
+  StX HiZ St1 St0 StX StX PuX We1 Pu1 xxx
+  StX StX StL
+z0x11 We0 St0 Pu1 We0 StX PuX
+  HiZ St0 St1 St0 We0 We0 Pu0 WeX PuX 000
+  StX St1 HiZ
+0xx11 StX StX St0 WeX 65X PuX
+  St0 StX St1 St0 St0 St0 PuX WeX PuX xxx
+  St1 St1 StL
+1zx11 Pu1 Pu1 Pu1 Pu1 StH WeL
+  St1 HiZ St1 St0 St1 St1 Pu1 WeX PuX 111
+  St0 StX StL
+x0z11 65X St0 65X 35X StX PuX
+  StX St0 St1 St0 StX StX PuX HiZ HiZ xxx
+  StX St1 HiZ
+z1z11 St1 St1 Pu1 We1 StX 35X
+  HiZ St1 St1 St0 We1 We1 Pu1 HiZ HiZ 111
+  StX StX St0
+0zz11 St0 St0 St0 HiZ StL PuH
+  St0 HiZ St1 St0 St0 St0 Pu0 HiZ HiZ 000
+  St1 St1 StL
+100x1 Pu1 St0 Pu1 Pu1 Pu0 Pu0
+  StH StL StX 65X St1 36X PuX WeX PuX xxx
+  St0 St1 HiZ
+x10x1 StX StX 65X 531 Pu1 35X
+  StX StH StX 65X StX StX PuX WeX PuX xxx
+  StX StX St0
+zx0x1 36X StX Pu1 WeX PuX PuX
+  HiZ StX StX 65X WeX WeX PuX We0 Pu0 xxx
+  StX StX StL
+001x1 St0 St0 St0 We0 St0 Pu0
+  StL StL StX 65X St0 630 Pu0 WeX PuX 000
+  St1 St1 HiZ
+111x1 St1 St1 Pu1 Pu1 St1 We1
+  StH StH StX 65X St1 631 Pu1 We1 Pu1 111
+  St0 St0 St0
+xx1x1 StX StX 65X 35X StX 53X
+  StX StX StX 65X StX StX PuX WeX PuX xxx
+  StX StX StL
+zz1x1 HiZ HiZ Pu1 HiZ StX HiZ
+  HiZ HiZ StX 65X WeH WeH MeH We1 Pu1 xxx
+  StX StX StL
+01xx1 StX StX St0 We1 65X 531
+  StL StH StX 65X St0 63X PuX WeX PuX xxx
+  St1 St1 St0
+1xxx1 651 StX Pu1 Pu1 56X 53X
+  StH StX StX 65X St1 36X PuX WeX PuX xxx
+  St0 StX StL
+xzxx1 65X 65X 65X PuH StX 35X
+  StX HiZ StX 65X StX StX PuX WeX PuX xxx
+  StX StX StL
+z0zx1 We0 St0 Pu1 We0 StX PuX
+  HiZ StL StX 65X WeL We0 Pu0 SmL MeL 000
+  StX St1 HiZ
+0xzx1 StX StX St0 WeX 65X PuX
+  StL StX StX 65X St0 63X PuX WeL PuL xxx
+  St1 St1 StL
+1zzx1 Pu1 Pu1 Pu1 Pu1 StH WeL
+  StH HiZ StX 65X St1 StH PuH WeH PuH xxx
+  St0 StX StL
+x00z1 65X St0 65X 35X Pu0 PuX
+  StX StL StX 65X StX StX PuX WeX PuX xxx
+  StX St1 HiZ
+z10z1 St1 St1 Pu1 We1 Pu1 35X
+  HiZ StH StX 65X WeX WeX Pu1 We0 Pu0 111
+  StX StX St0
+0z0z1 St0 St0 St0 HiZ HiZ Pu1
+  StL HiZ StX 65X St0 StL PuL We0 Pu0 xxx
+  St1 St1 StL
+101z1 Pu1 St0 Pu1 Pu1 St1 Pu0
+  StH StL StX 65X St1 36X PuX We1 Pu1 xxx
+  St0 St1 HiZ
+x11z1 StX StX 65X 531 StX We1
+  StX StH StX 65X StX StX PuX WeX PuX xxx
+  StX StX St0
+zx1z1 36X StX Pu1 WeX StX 53X
+  HiZ StX StX 65X WeX WeX PuX We1 Pu1 xxx
+  StX StX StL
+00xz1 St0 St0 St0 We0 650 PuX
+  StL StL StX 65X St0 630 Pu0 WeX PuX 000
+  St1 St1 HiZ
+11xz1 St1 St1 Pu1 Pu1 651 WeX
+  StH StH StX 65X St1 631 Pu1 WeX PuX 111
+  St0 St0 St0
+xxxz1 StX StX 65X 35X StX PuX
+  StX StX StX 65X StX StX PuX WeX PuX xxx
+  StX StX StL
+zzxz1 HiZ HiZ Pu1 HiZ StX 35X
+  HiZ HiZ StX 65X WeX WeX MeX WeX PuX xxx
+  StX StX StL
+01zz1 StX StX St0 We1 65X 531
+  StL StH StX 65X St0 63X PuX WeL PuL xxx
+  St1 St1 St0
+1xzz1 651 StX Pu1 Pu1 56X 53X
+  StH StX StX 65X St1 36X PuX WeH PuH xxx
+  St0 StX StL
+xzzz1 65X 65X 65X PuH StX 35X
+  StX HiZ StX 65X StX StX PuX WeX PuX xxx
+  StX StX StL
+z000x We0 St0 Pu1 We0 Pu0 PuX
+  StL StL St0 Pu1 We0 We0 Pu0 PuL Pu0 000
+  StX St1 HiZ
+0x00x StX StX St0 WeX PuX PuX
+  StX StX St0 Pu1 St0 WeX PuX PuX Pu0 xxx
+  St1 St1 StL
+1z00x Pu1 Pu1 Pu1 Pu1 HiZ We0
+  HiZ HiZ St0 Pu1 St1 MeX WeX WeX PuX xxx
+  St0 StX StL
+x010x 65X St0 65X 35X StX Pu0
+  StL StL St0 Pu1 StX We0 Pu0 53X PuX 000
+  StX St1 HiZ
+z110x St1 St1 Pu1 We1 StX We1
+  StH StH St0 Pu1 We1 We1 Pu1 PuH Pu1 111
+  StX StX St0
+0z10x St0 St0 St0 HiZ St0 HiZ
+  HiZ HiZ St0 Pu1 St0 MeX WeX WeX PuX xxx
+  St1 St1 StL
+10x0x Pu1 St0 Pu1 Pu1 56X Pu0
+  StL StL St0 Pu1 St1 We0 Pu0 53X PuX 000
+  St0 St1 HiZ
+x1x0x StX StX 65X 531 StX 35X
+  StH StH St0 Pu1 StX We1 Pu1 35X PuX 111
+  StX StX St0
+zxx0x 36X StX Pu1 WeX StX PuX
+  StX StX St0 Pu1 WeX WeX PuX PuX PuX xxx
+  StX StX StL
+00z0x St0 St0 St0 We0 650 PuX
+  StL StL St0 Pu1 St0 We0 Pu0 PuL Pu0 000
+  St1 St1 HiZ
+11z0x St1 St1 Pu1 Pu1 651 WeX
+  StH StH St0 Pu1 St1 We1 Pu1 PuH Pu1 111
+  St0 St0 St0
+xxz0x StX StX 65X 35X StX PuX
+  StX StX St0 Pu1 StX WeX PuX PuX PuX xxx
+  StX StX StL
+zzz0x HiZ HiZ Pu1 HiZ StX 35X
+  HiZ HiZ St0 Pu1 HiZ HiZ HiZ HiZ HiZ zzz
+  StX StX StL
+0101x StX StX St0 We1 Pu1 Pu1
+  StX St1 St1 St0 St0 St0 PuX PuX Pu0 xxx
+  St1 St1 St0
+1x01x 651 StX Pu1 Pu1 PuX 53X
+  StX StX St1 St0 St1 St1 PuX PuX Pu0 xxx
+  St0 StX StL
+xz01x 65X 65X 65X PuH HiZ 35X
+  StX HiZ St1 St0 StX StX PuX PuX Pu0 xxx
+  StX StX StL
+z011x We0 St0 Pu1 We0 StX Pu0
+  StL St0 St1 St0 We0 We0 Pu0 53X Pu1 000
+  StX St1 HiZ
+0x11x StX StX St0 WeX St0 53X
+  StX StX St1 St0 St0 St0 PuX PuX Pu1 xxx
+  St1 St1 StL
+1z11x Pu1 Pu1 Pu1 Pu1 St1 HiZ
+  St1 HiZ St1 St0 St1 St1 Pu1 PuH Pu1 111
+  St0 StX StL
+x0x1x 65X St0 65X 35X StX PuX
+  StX St0 St1 St0 StX StX PuX PuX PuX xxx
+  StX St1 HiZ
+z1x1x St1 St1 Pu1 We1 StX 35X
+  StH St1 St1 St0 We1 We1 Pu1 35X PuX 111
+  StX StX St0
+0zx1x St0 St0 St0 HiZ StL PuH
+  St0 HiZ St1 St0 St0 St0 Pu0 53X PuX 000
+  St1 St1 StL
+10z1x Pu1 St0 Pu1 Pu1 56X Pu0
+  StX St0 St1 St0 St1 St1 PuX PuX WeX xxx
+  St0 St1 HiZ
+x1z1x StX StX 65X 531 StX 35X
+  StX St1 St1 St0 StX StX PuX PuX WeX xxx
+  StX StX St0
+zxz1x 36X StX Pu1 WeX StX PuX
+  StX StX St1 St0 WeX WeX PuX PuX WeX xxx
+  StX StX StL
+000xx St0 St0 St0 We0 Pu0 PuX
+  StL StL StX 65X St0 630 Pu0 PuL Pu0 000
+  St1 St1 HiZ
+110xx St1 St1 Pu1 Pu1 Pu1 WeX
+  StH StH StX 65X St1 631 Pu1 35X PuX 111
+  St0 St0 St0
+xx0xx StX StX 65X 35X PuX PuX
+  StX StX StX 65X StX StX PuX PuX PuX xxx
+  StX StX StL
+zz0xx HiZ HiZ Pu1 HiZ HiZ 35X
+  HiZ HiZ StX 65X WeL WeL WeL WeL Pu0 xxx
+  StX StX StL
+011xx StX StX St0 We1 St0 We1
+  StX StH StX 65X St0 63X PuX PuX PuX xxx
+  St1 St1 St0
+1x1xx 651 StX Pu1 Pu1 St1 53X
+  StX StX StX 65X St1 36X PuX PuX Pu1 xxx
+  St0 StX StL
+xz1xx 65X 65X 65X PuH StX HiZ
+  StX HiZ StX 65X StX StX PuX PuX PuX xxx
+  StX StX StL
+z0xxx We0 St0 Pu1 We0 StX PuX
+  StL StL StX 65X WeX WeX Pu0 53X PuX 000
+  StX St1 HiZ
+0xxxx StX StX St0 WeX 65X PuX
+  StX StX StX 65X St0 63X PuX PuX PuX xxx
+  St1 St1 StL
+1zxxx Pu1 Pu1 Pu1 Pu1 StH WeL
+  StH HiZ StX 65X St1 26X 35X 35X PuX xxx
+  St0 StX StL
+x0zxx 65X St0 65X 35X StX PuX
+  StX StL StX 65X StX StX PuX PuX PuX xxx
+  StX St1 HiZ
+z1zxx St1 St1 Pu1 We1 StX 35X
+  StH StH StX 65X WeH We1 Pu1 PuH WeH 111
+  StX StX St0
+0zzxx St0 St0 St0 HiZ StL PuH
+  StL HiZ StX 65X St0 StL PuL PuL PuL xxx
+  St1 St1 StL
+100zx Pu1 St0 Pu1 Pu1 Pu0 Pu0
+  StX StL StX 65X St1 36X PuX PuX PuX xxx
+  St0 St1 HiZ
+x10zx StX StX 65X 531 Pu1 35X
+  StX StH StX 65X StX StX PuX PuX PuX xxx
+  StX StX St0
+zx0zx 36X StX Pu1 WeX PuX PuX
+  StX StX StX 65X WeX WeX PuX PuX Pu0 xxx
+  StX StX StL
+001zx St0 St0 St0 We0 St0 Pu0
+  StL StL StX 65X St0 630 Pu0 53X PuX 000
+  St1 St1 HiZ
+111zx St1 St1 Pu1 Pu1 St1 We1
+  StH StH StX 65X St1 631 Pu1 PuH Pu1 111
+  St0 St0 St0
+xx1zx StX StX 65X 35X StX 53X
+  StX StX StX 65X StX StX PuX PuX PuX xxx
+  StX StX StL
+zz1zx HiZ HiZ Pu1 HiZ StX HiZ
+  HiZ HiZ StX 65X WeH WeH WeH WeH Pu1 xxx
+  StX StX StL
+01xzx StX StX St0 We1 65X 531
+  StX StH StX 65X St0 63X PuX PuX PuX xxx
+  St1 St1 St0
+1xxzx 651 StX Pu1 Pu1 56X 53X
+  StX StX StX 65X St1 36X PuX PuX PuX xxx
+  St0 StX StL
+xzxzx 65X 65X 65X PuH StX 35X
+  StX HiZ StX 65X StX StX PuX PuX PuX xxx
+  StX StX StL
+z0zzx We0 St0 Pu1 We0 StX PuX
+  StL StL StX 65X WeL We0 Pu0 PuL WeL 000
+  StX St1 HiZ
+0xzzx StX StX St0 WeX 65X PuX
+  StX StX StX 65X St0 63X PuX PuX 53X xxx
+  St1 St1 StL
+1zzzx Pu1 Pu1 Pu1 Pu1 StH WeL
+  StH HiZ StX 65X St1 StH PuH PuH PuH xxx
+  St0 StX StL
+x000z 65X St0 65X 35X Pu0 PuX
+  StL StL St0 Pu1 StX We0 Pu0 53X PuX 000
+  StX St1 HiZ
+z100z St1 St1 Pu1 We1 Pu1 35X
+  StH StH St0 Pu1 We0 We1 Pu1 35X Pu0 111
+  StX StX St0
+0z00z St0 St0 St0 HiZ HiZ Pu1
+  HiZ HiZ St0 Pu1 St0 MeL WeL WeL Pu0 xxx
+  St1 St1 StL
+1010z Pu1 St0 Pu1 Pu1 St1 Pu0
+  StL StL St0 Pu1 St1 We0 Pu0 53X Pu1 000
+  St0 St1 HiZ
+x110z StX StX 65X 531 StX We1
+  StH StH St0 Pu1 StX We1 Pu1 35X PuX 111
+  StX StX St0
+zx10z 36X StX Pu1 WeX StX 53X
+  StX StX St0 Pu1 We1 WeX PuX PuX Pu1 xxx
+  StX StX StL
+00x0z St0 St0 St0 We0 650 PuX
+  StL StL St0 Pu1 St0 We0 Pu0 53X PuX 000
+  St1 St1 HiZ
+11x0z St1 St1 Pu1 Pu1 651 WeX
+  StH StH St0 Pu1 St1 We1 Pu1 35X PuX 111
+  St0 St0 St0
+xxx0z StX StX 65X 35X StX PuX
+  StX StX St0 Pu1 StX WeX PuX PuX PuX xxx
+  StX StX StL
+zzx0z HiZ HiZ Pu1 HiZ StX 35X
+  HiZ HiZ St0 Pu1 WeX MeX WeX WeX PuX xxx
+  StX StX StL
+01z0z StX StX St0 We1 65X 531
+  StH StH St0 Pu1 St0 We1 Pu1 35X Pu0 111
+  St1 St1 St0
+1xz0z 651 StX Pu1 Pu1 56X 53X
+  StX StX St0 Pu1 St1 WeX PuX PuX Pu1 xxx
+  St0 StX StL
+xzz0z 65X 65X 65X PuH StX 35X
+  HiZ HiZ St0 Pu1 StX MeX WeX WeX PuX xxx
+  StX StX StL
+z001z We0 St0 Pu1 We0 Pu0 PuX
+  StL St0 St1 St0 We0 We0 Pu0 PuL Pu0 000
+  StX St1 HiZ
+0x01z StX StX St0 WeX PuX PuX
+  StX StX St1 St0 St0 St0 PuX PuX Pu0 xxx
+  St1 St1 StL
+1z01z Pu1 Pu1 Pu1 Pu1 HiZ We0
+  St1 HiZ St1 St0 St1 St1 Pu1 35X Pu0 111
+  St0 StX StL
+x011z 65X St0 65X 35X StX Pu0
+  StX St0 St1 St0 StX StX PuX PuX Pu1 xxx
+  StX St1 HiZ
+z111z St1 St1 Pu1 We1 StX We1
+  StH St1 St1 St0 We1 We1 Pu1 PuH Pu1 111
+  StX StX St0
+0z11z St0 St0 St0 HiZ St0 HiZ
+  St0 HiZ St1 St0 St0 St0 Pu0 53X Pu1 000
+  St1 St1 StL
+10x1z Pu1 St0 Pu1 Pu1 56X Pu0
+  StX St0 St1 St0 St1 St1 PuX PuX PuX xxx
+  St0 St1 HiZ
+x1x1z StX StX 65X 531 StX 35X
+  StX St1 St1 St0 StX StX PuX PuX PuX xxx
+  StX StX St0
+zxx1z 36X StX Pu1 WeX StX PuX
+  StX StX St1 St0 WeX WeX PuX PuX PuX xxx
+  StX StX StL
+00z1z St0 St0 St0 We0 650 PuX
+  St0 St0 St1 St0 St0 St0 Pu0 PuL WeL 000
+  St1 St1 HiZ
+11z1z St1 St1 Pu1 Pu1 651 WeX
+  St1 St1 St1 St0 St1 St1 Pu1 PuH WeH 111
+  St0 St0 St0
+xxz1z StX StX 65X 35X StX PuX
+  StX StX St1 St0 StX StX PuX PuX WeX xxx
+  StX StX StL
+zzz1z HiZ HiZ Pu1 HiZ StX 35X
+  HiZ HiZ St1 St0 HiZ HiZ HiZ HiZ HiZ zzz
+  StX StX StL
+010xz StX StX St0 We1 Pu1 Pu1
+  StX StH StX 65X St0 63X PuX PuX Pu0 xxx
+  St1 St1 St0
+1x0xz 651 StX Pu1 Pu1 PuX 53X
+  StX StX StX 65X St1 36X PuX PuX PuX xxx
+  St0 StX StL
+xz0xz 65X 65X 65X PuH HiZ 35X
+  StX HiZ StX 65X StX StX PuX PuX PuX xxx
+  StX StX StL
+z01xz We0 St0 Pu1 We0 StX Pu0
+  StL StL StX 65X WeX WeX Pu0 53X Pu1 000
+  StX St1 HiZ
+0x1xz StX StX St0 WeX St0 53X
+  StX StX StX 65X St0 63X PuX PuX PuX xxx
+  St1 St1 StL
+1z1xz Pu1 Pu1 Pu1 Pu1 St1 HiZ
+  StH HiZ StX 65X St1 StH PuH PuH Pu1 xxx
+  St0 StX StL
+x0xxz 65X St0 65X 35X StX PuX
+  StX StL StX 65X StX StX PuX PuX PuX xxx
+  StX St1 HiZ
+z1xxz St1 St1 Pu1 We1 StX 35X
+  StH StH StX 65X WeX WeX Pu1 35X PuX 111
+  StX StX St0
+0zxxz St0 St0 St0 HiZ StL PuH
+  StL HiZ StX 65X St0 62X 53X 53X PuX xxx
+  St1 St1 StL
+10zxz Pu1 St0 Pu1 Pu1 56X Pu0
+  StX StL StX 65X St1 36X PuX PuX 35X xxx
+  St0 St1 HiZ
+x1zxz StX StX 65X 531 StX 35X
+  StX StH StX 65X StX StX PuX PuX PuX xxx
+  StX StX St0
+zxzxz 36X StX Pu1 WeX StX PuX
+  StX StX StX 65X WeX WeX PuX PuX WeX xxx
+  StX StX StL
+000zz St0 St0 St0 We0 Pu0 PuX
+  StL StL StX 65X St0 630 Pu0 PuL Pu0 000
+  St1 St1 HiZ
+110zz St1 St1 Pu1 Pu1 Pu1 WeX
+  StH StH StX 65X St1 631 Pu1 35X PuX 111
+  St0 St0 St0
+xx0zz StX StX 65X 35X PuX PuX
+  StX StX StX 65X StX StX PuX PuX PuX xxx
+  StX StX StL
+zz0zz HiZ HiZ Pu1 HiZ HiZ 35X
+  HiZ HiZ StX 65X WeL WeL WeL WeL Pu0 xxx
+  StX StX StL
+011zz StX StX St0 We1 St0 We1
+  StX StH StX 65X St0 63X PuX PuX PuX xxx
+  St1 St1 St0
+1x1zz 651 StX Pu1 Pu1 St1 53X
+  StX StX StX 65X St1 36X PuX PuX Pu1 xxx
+  St0 StX StL
+xz1zz 65X 65X 65X PuH StX HiZ
+  StX HiZ StX 65X StX StX PuX PuX PuX xxx
+  StX StX StL
+z0xzz We0 St0 Pu1 We0 StX PuX
+  StL StL StX 65X WeX WeX Pu0 53X PuX 000
+  StX St1 HiZ
+0xxzz StX StX St0 WeX 65X PuX
+  StX StX StX 65X St0 63X PuX PuX PuX xxx
+  St1 St1 StL
+1zxzz Pu1 Pu1 Pu1 Pu1 StH WeL
+  StH HiZ StX 65X St1 26X 35X 35X PuX xxx
+  St0 StX StL
+x0zzz 65X St0 65X 35X StX PuX
+  StX StL StX 65X StX StX PuX PuX PuX xxx
+  StX St1 HiZ
+z1zzz St1 St1 Pu1 We1 StX 35X
+  StH StH StX 65X WeH We1 Pu1 PuH WeH 111
+  StX StX St0
+0zzzz St0 St0 St0 HiZ StL PuH
+  StL HiZ StX 65X St0 StL PuL PuL PuL xxx
+  St1 St1 StL

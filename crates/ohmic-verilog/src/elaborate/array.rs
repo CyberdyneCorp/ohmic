@@ -76,12 +76,28 @@ impl Elaborator<'_> {
         expr: &Expr,
         (low, width): (u32, u32),
     ) -> Checked<ExprId> {
-        let value = self.alone(scope, expr)?;
-        if let Node::Signal(signal) = self.design.expr(value).node {
-            let vector = self.design.signal(signal).width;
-            let (elements, select) = (Vec::new(), None);
-            let shift = i64::from(low);
-            let part = Location { signal, start: 0, elements, vector, shift, select, width };
+        let mut value = self.alone(scope, expr)?;
+        let mut low = low;
+        // The part of a concatenation in which all of it lies.
+        while let Node::Concat(parts) = &self.design.expr(value).node {
+            let mut start = self.design.expr(value).width;
+            let part = parts.iter().find(|part| {
+                start -= self.design.expr(**part).width;
+                start <= low
+            });
+            let is_inside = |part: &&ExprId| low - start + width <= self.design.expr(**part).width;
+            let Some(part) = part.filter(is_inside) else { break };
+            (value, low) = (*part, low - start);
+        }
+        let part = match &self.design.expr(value).node {
+            Node::Signal(signal) => {
+                Some(Location::whole(*signal, self.design.signal(*signal).width))
+            }
+            Node::Read(part) => Some((**part).clone()),
+            _ => None,
+        };
+        if let Some(mut part) = part {
+            (part.shift, part.width) = (part.shift + i64::from(low), width);
             return self.node(Node::Read(Box::new(part)), width, false, expr.place);
         }
         let low =

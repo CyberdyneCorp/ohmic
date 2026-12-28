@@ -310,10 +310,15 @@ impl<'a> Elaborator<'a> {
                         // It can use names in any module, so it comes when all are known.
                         Some(_) if is_net && view.arrays.is_empty() => {}
                         None if !delays.is_empty() => {
-                            let what = "a delay in the declaration of a net";
-                            return Err(Problem::unsupported(declared.name.place, what)
-                                .with_help("give the delay to the `assign` that drives it")
-                                .into());
+                            if view.start != 0
+                                || view.all_bits() != self.design.signal(view.signal).width
+                            {
+                                let what = "a delay of a net that is a part of another one";
+                                return Err(Problem::unsupported(declared.name.place, what).into());
+                            }
+                            if let Some(delays) = self.delays(scope, delays)? {
+                                self.net_delays.push((view.signal, delays, declared.name.place));
+                            }
                         }
                         _ => self.initial_value(scope, &view, declared)?,
                     }
@@ -629,8 +634,7 @@ impl<'a> Elaborator<'a> {
         let target = Self::whole_target(view);
         let bits = if level { Bits::zero(target.width).not() } else { Bits::zero(target.width) };
         let value = self.constant(bits, false, word.place)?;
-        let pull = crate::tree::Strength::Pull;
-        let drive = Drive { strengths: Strengths { zero: pull, one: pull }, delays: &[] };
+        let drive = Drive { strengths: Strengths::PULL, delays: &[] };
         self.drive(scope, &drive, &target, value, word.place)
     }
 

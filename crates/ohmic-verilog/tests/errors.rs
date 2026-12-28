@@ -80,18 +80,16 @@ fn fails(result: Result<String, String>, code: &str, part: &str) {
 fn what_is_missing_is_named() {
     for (text, name) in [
         ("initial fork r = 1; join_any", "`join_any`"),
-        ("trireg t;", "`trireg`"),
-        ("nmos (w, r, r);", "`nmos`"),
+        ("trireg #(1, 2, 3) t;", "a charge is lost"),
+        ("tranif1 #2 (w, u[0], r);", "the delay of a switch in both directions"),
+        ("wire #2 d; tran (d, w);", "a delay of a net that is"),
         ("initial i = $fread(v, 3);", "`$fread`"),
         ("initial i = $fopen(\"x\", \"a\");", "the mode `a`"),
         ("initial i = $fopen(v, \"r\");", "name is not constant"),
-        ("wire #3 d;", "a delay in the declaration of a net"),
-        ("initial $display(\"%v\", w);", "`%v`"),
     ] {
         fails(items(text), "VA007 3", name);
     }
     fails(run("config c; endconfig"), "VA007 1", "`config`");
-    fails(run("`unconnected_drive pull1\nmodule m; endmodule"), "VA007 1", "unconnected_drive");
 }
 
 #[test]
@@ -208,6 +206,14 @@ fn mistakes_with_other_scopes_and_arrays() {
         ("nand x[2:0](v, r, r);", "VA010", "as many as one of them"),
         ("n x[1:0](r, w); n x[0:0](r, w);", "VA009", "twice"),
         ("n x(r, w); assign x.o = 1; assign x.c = 1;", "VA010", "input"),
+        ("nmos (strong0, strong1) (w, r, r);", "VA006", "none itself"),
+        ("nmos (w, r);", "VA012", "number of connections"),
+        ("tranif0 (w, w);", "VA012", "number of connections"),
+        ("cmos (w, r, v, r);", "VA012", "single bits"),
+        ("nmos (v, r, r);", "VA010", "variable"),
+        ("tran (r, w);", "VA010", "fixed bit of a net"),
+        ("trireg (huge) t;", "VA006", "expected"),
+        ("initial $display(\"%v\", v);", "VA012", "`%v` shows a bit"),
         ("uwire a; assign a = 1; assign a = r;", "VA010", "one driver"),
     ] {
         let text = format!(

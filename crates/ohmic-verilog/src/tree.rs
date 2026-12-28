@@ -215,6 +215,8 @@ pub(crate) enum NetKind {
     Supply(bool),
     /// `uwire`, which has one driver.
     Single,
+    /// `trireg` with its charge, which keeps its value when nothing drives it.
+    Stored(Strength),
     /// `wreal`, whose values are real numbers.
     Real,
 }
@@ -271,8 +273,14 @@ pub(crate) struct Strengths {
 pub enum Strength {
     /// Not at all.
     Open,
+    /// A `trireg` with a small charge.
+    Small,
+    /// A `trireg` with a medium charge.
+    Medium,
     /// `weak0` and `weak1`
     Weak,
+    /// A `trireg` with a large charge.
+    Large,
     /// `pull0` and `pull1`, as a resistor to a supply does.
     Pull,
     /// What reaches a pin from outside through a resistor or an analog node. It wins over
@@ -285,12 +293,77 @@ pub enum Strength {
 }
 
 impl Strength {
-    pub(crate) const ALL: [Self; 6] =
-        [Self::Open, Self::Weak, Self::Pull, Self::Outside, Self::Strong, Self::Supply];
+    pub(crate) const ALL: [Self; 9] = [
+        Self::Open,
+        Self::Small,
+        Self::Medium,
+        Self::Weak,
+        Self::Large,
+        Self::Pull,
+        Self::Outside,
+        Self::Strong,
+        Self::Supply,
+    ];
+
+    /// What `%v` calls it.
+    pub(crate) const fn name(self) -> &'static str {
+        match self {
+            Self::Open => "Hi",
+            Self::Small => "Sm",
+            Self::Medium => "Me",
+            Self::Weak => "We",
+            Self::Large => "La",
+            Self::Pull | Self::Outside => "Pu",
+            Self::Strong => "St",
+            Self::Supply => "Su",
+        }
+    }
+
+    /// Its number in the standard.
+    pub(crate) const fn digit(self) -> u8 {
+        match self {
+            Self::Open => 0,
+            Self::Small => 1,
+            Self::Medium => 2,
+            Self::Weak => 3,
+            Self::Large => 4,
+            Self::Pull | Self::Outside => 5,
+            Self::Strong => 6,
+            Self::Supply => 7,
+        }
+    }
+
+    /// What is left of it behind a switch, by 7.12 and 7.13 of the standard.
+    pub(crate) const fn passed(self, is_resistive: bool) -> Self {
+        match (is_resistive, self) {
+            (false, Self::Supply) => Self::Strong,
+            (false, _) | (true, Self::Open | Self::Small) => self,
+            (true, Self::Medium) => Self::Small,
+            (true, Self::Weak | Self::Large) => Self::Medium,
+            (true, Self::Pull | Self::Outside) => Self::Weak,
+            (true, Self::Strong | Self::Supply) => Self::Pull,
+        }
+    }
 }
 
 impl Strengths {
     pub(crate) const STRONG: Self = Self { zero: Strength::Strong, one: Strength::Strong };
+    pub(crate) const PULL: Self = Self { zero: Strength::Pull, one: Strength::Pull };
+    pub(crate) const SUPPLY: Self = Self { zero: Strength::Supply, one: Strength::Supply };
+
+    /// For one level alone. The other one is open.
+    pub(crate) const fn only(level: bool, strength: Strength) -> Self {
+        if level {
+            Self { zero: Strength::Open, one: strength }
+        } else {
+            Self { zero: strength, one: Strength::Open }
+        }
+    }
+
+    /// The same for one of the two levels.
+    pub(crate) const fn half(self, level: bool) -> Self {
+        Self::only(level, if level { self.one } else { self.zero })
+    }
 }
 
 /// A parameter with its value.
@@ -335,6 +408,12 @@ pub(crate) enum Gate {
     },
     /// `pullup` and `pulldown`
     Pull(bool),
+    /// `nmos` and its relatives: the level that enables, or none for a `cmos`, and whether it is
+    /// resistive.
+    Switch(Option<bool>, bool),
+    /// `tran` and its relatives: the level that enables, if it has such an input, and whether it
+    /// is resistive.
+    Tie(Option<bool>, bool),
 }
 
 /// What an instance connects.

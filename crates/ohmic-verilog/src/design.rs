@@ -11,7 +11,7 @@ use ohmic_veriloga::{Models, Place};
 use crate::bits::{Bits, LIMB, limbs};
 use crate::primitive::Table;
 use crate::random::Distribution;
-use crate::tree::{Binary, CaseKind, Edge, NetKind, Strengths, Unary};
+use crate::tree::{Binary, CaseKind, Edge, NetKind, Strength, Strengths, Unary};
 
 /// Makes a type of indices into one of the lists of a [`Design`].
 macro_rules! index {
@@ -63,7 +63,57 @@ pub(crate) enum Node {
         enable: ExprId,
         active: bool,
         inverts: bool,
+        /// An enable that is not known leaves one of the levels open or unknown. It makes only
+        /// this level unknown, and another driver has the other one.
+        level: bool,
     },
+    /// The part of what a switch lets through that has this level and strength.
+    Passed(Source, Gateway, bool, Strength),
+}
+
+/// What a switch gets.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Source {
+    /// A bit of a signal, with its strength.
+    Net(SignalId, u32),
+    /// Something else, which is strong.
+    Value(ExprId),
+}
+
+/// When a switch conducts: always, or while an expression has a level.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Gateway {
+    pub(crate) enable: Option<(ExprId, bool)>,
+    pub(crate) is_resistive: bool,
+}
+
+/// Bits of nets that switches connect in both directions.
+#[derive(Clone, Debug)]
+pub(crate) struct Group {
+    pub(crate) terminals: Vec<Terminal>,
+    pub(crate) links: Vec<Link>,
+    pub(crate) place: Place,
+}
+
+impl Group {
+    pub(crate) fn has(&self, net: SignalId) -> bool {
+        self.terminals.iter().any(|terminal| terminal.net == net)
+    }
+}
+
+/// One bit, and the drivers for each level and strength that it can get from the others.
+#[derive(Clone, Debug)]
+pub(crate) struct Terminal {
+    pub(crate) net: SignalId,
+    pub(crate) bit: u32,
+    pub(crate) drivers: Vec<(DriverId, bool, Strength)>,
+}
+
+/// A switch between two terminals of a group.
+#[derive(Clone, Debug)]
+pub(crate) struct Link {
+    pub(crate) ends: [usize; 2],
+    pub(crate) gateway: Gateway,
 }
 
 /// What a system function reads and changes. The first operand of those about files is the number of
@@ -180,6 +230,12 @@ pub(crate) struct Location {
 }
 
 impl Location {
+    /// The first bits of a signal.
+    pub(crate) fn whole(signal: SignalId, width: u32) -> Self {
+        let (elements, select) = (Vec::new(), None);
+        Self { signal, start: 0, elements, vector: width, shift: 0, select, width }
+    }
+
     /// The first bit in the signal, if that is known and the whole part lies in the vector.
     pub(crate) fn fixed(&self) -> Option<u32> {
         let is_inside =
@@ -223,6 +279,8 @@ pub(crate) enum Watch {
     Hold(u32),
     /// The primitive with this number, and which of its inputs.
     Primitive(u32, u32),
+    /// Nets that switches connect in both directions.
+    Group(u32),
 }
 
 #[derive(Clone, Debug)]
@@ -238,8 +296,17 @@ pub(crate) struct Signal {
     pub(crate) watches: Vec<Watch>,
     /// For a net where several drivers compete for a bit: those that reach each limb.
     pub(crate) rivals: Vec<Vec<DriverId>>,
+    /// Who wants to know when a driver changes, even if the value stays the same.
+    pub(crate) graded: Vec<Watch>,
     /// What `force` and the like need, if there is one for this signal.
     pub(crate) holding: Option<Box<Holding>>,
+}
+
+impl Signal {
+    /// Whether it keeps its value when nothing drives it.
+    pub(crate) const fn is_stored(&self) -> bool {
+        matches!(self.net, Some(NetKind::Stored(_)))
+    }
 }
 
 /// A user-defined primitive with a state.
@@ -449,6 +516,8 @@ pub(crate) struct Driver {
     pub(crate) own: Option<SignalId>,
     /// Whether the netlist outside is the driver.
     pub(crate) is_outside: bool,
+    /// Whether it is what switches in both directions bring from other nets.
+    pub(crate) is_linked: bool,
 }
 
 impl Driver {
@@ -566,6 +635,8 @@ pub(crate) enum Piece {
 pub(crate) enum Shown {
     Vector(ExprId),
     Real(ExprId),
+    /// One bit of a signal with its strength.
+    Strength(SignalId, u32),
 }
 
 /// The letter behind the percent sign and what stands between them.
@@ -687,6 +758,7 @@ pub struct Design {
     pub(crate) extents: Vec<Vec<Extent>>,
     pub(crate) holds: Vec<Hold>,
     pub(crate) primitives: Vec<Sequential>,
+    pub(crate) groups: Vec<Group>,
     /// The initial values in declarations, which come before all processes.
     pub(crate) setup: Code,
     pub(crate) sites: Vec<Site>,
@@ -733,6 +805,7 @@ impl Design {
             is_real: false,
             watches,
             rivals,
+            graded: Vec::new(),
             holding: None,
         });
         SignalId(self.signals.len() as u32 - 1)
@@ -743,6 +816,7 @@ impl Design {
         match &self.expr(id).node {
             Node::Signal(signal) => found.push(*signal),
             Node::Read(location) => found.push(location.signal),
+            Node::Passed(Source::Net(signal, _), ..) => found.push(*signal),
             _ => {}
         }
         for_each_operand(&self.expr(id).node, |operand| self.reads(operand, found));
@@ -970,6 +1044,12 @@ fn for_each_operand(node: &Node, mut visit: impl FnMut(ExprId)) {
         Node::Conditional(all) => all.iter().for_each(|id| visit(*id)),
         Node::Concat(all) | Node::Call(_, all) | Node::Real(_, all) | Node::Table(_, all) => {
             all.iter().for_each(|id| visit(*id))
+        }
+        Node::Passed(source, gateway, ..) => {
+            if let Source::Value(value) = source {
+                visit(*value);
+            }
+            gateway.enable.iter().for_each(|(enable, _)| visit(*enable));
         }
         Node::Switched { data, enable, .. } => [data, enable].into_iter().for_each(|id| visit(*id)),
     }

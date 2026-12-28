@@ -34,6 +34,7 @@ mod real;
 mod routine;
 mod scope;
 mod statement;
+mod switch;
 mod system;
 mod wreal;
 
@@ -45,7 +46,7 @@ use ohmic_veriloga::text::Token;
 use ohmic_veriloga::{Place, Problem, SourceFiles, Sources, code};
 
 use crate::bits::Bits;
-use crate::design::{Code, Design, Expr, ExprId, Extent, Fill, Node, SignalId};
+use crate::design::{Code, Delays, Design, Expr, ExprId, Extent, Fill, Node, SignalId};
 use crate::limits::{LEVELS, Limits};
 use crate::machine::Evaluator;
 use crate::problem::Checked;
@@ -104,6 +105,9 @@ pub(crate) fn elaborate(
         scopes: Vec::new(),
         bodies: Vec::new(),
         overrides: Vec::new(),
+        switches: Vec::new(),
+        ties: Vec::new(),
+        net_delays: Vec::new(),
         problems: Vec::new(),
         is_stopped: false,
         parts: 0,
@@ -141,6 +145,8 @@ pub(crate) fn elaborate(
     elaborator.finish_disables();
     let is_error = |problem: &Problem| problem.severity == Severity::Error;
     if !elaborator.problems.iter().any(is_error) {
+        let result = elaborator.finish_switches().and_then(|()| elaborator.finish_delays());
+        elaborator.check(result);
         elaborator.finish_nets();
         let result = elaborator.finish_dumps();
         elaborator.check(result);
@@ -197,6 +203,10 @@ struct Elaborator<'a> {
     /// Bodies whose assignments and procedures come when the whole hierarchy is known.
     bodies: Vec<(ScopeId, &'a [Item])>,
     overrides: Vec<Override>,
+    switches: Vec<switch::Switch>,
+    ties: Vec<switch::Tie>,
+    /// Nets with a delay of their own.
+    net_delays: Vec<(SignalId, Delays, Place)>,
     problems: Vec<Problem>,
     /// Set when a limit is reached or somebody stopped the work.
     is_stopped: bool,

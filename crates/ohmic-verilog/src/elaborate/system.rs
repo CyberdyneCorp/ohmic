@@ -224,6 +224,19 @@ impl Elaborator<'_> {
                 pieces.push(Piece::Text(format!("{}{rest}", self.scope(scope).path)));
                 continue;
             }
+            if letter == 'v' {
+                let shown = match arguments.next() {
+                    Some(Some(argument)) => self.with_strength(scope, argument)?,
+                    _ => None,
+                };
+                let shown = shown.ok_or_else(|| {
+                    let message = "`%v` shows a bit of a net at a fixed place";
+                    Problem::error(code::BAD_ARGUMENTS, place, message)
+                })?;
+                pieces.push(Piece::Value(shown, Format { style: Style::Character, ..format }));
+                pieces.push(Piece::Text(rest.to_owned()));
+                continue;
+            }
             let Some(style) = self.style(scope, letter) else {
                 return Err(Problem::unsupported(place, format!("the format `%{letter}`")).into());
             };
@@ -236,6 +249,11 @@ impl Elaborator<'_> {
             pieces.push(Piece::Text(rest.to_owned()));
         }
         Ok(())
+    }
+
+    fn with_strength(&mut self, scope: ScopeId, argument: &Expr) -> Checked<Option<Shown>> {
+        let value = self.alone(scope, argument)?;
+        Ok(self.bit_at(value).map(|(signal, bit)| Shown::Strength(signal, bit)))
     }
 
     fn style(&self, scope: ScopeId, letter: char) -> Option<Style> {

@@ -2,11 +2,12 @@
 
 use std::ops::Range;
 
+use super::switch::Whose;
 use super::{Event, Input, Output, State};
 use ohmic_veriloga::Place;
 
 use crate::bits::{Bit, Bits, LIMB, Limb, low_mask};
-use crate::design::{AssignId, Delays, Design, Driver, DriverId, Port, Signal, SignalId};
+use crate::design::{AssignId, Delays, Design, Driver, DriverId, Port, Signal, SignalId, Watch};
 use crate::open;
 use crate::strength::Joined;
 use crate::tree::{NetKind, Strength};
@@ -102,7 +103,7 @@ impl State {
         }
     }
 
-    fn drive(&mut self, design: &Design, id: DriverId, bits: &Bits) {
+    pub(super) fn drive(&mut self, design: &Design, id: DriverId, bits: &Bits) {
         let driver = &design.drivers[id.index()];
         let Some(own) = driver.own else {
             return self.write(design, driver.net, driver.start, bits);
@@ -120,9 +121,17 @@ impl State {
             }
             return self.write(design, driver.net, driver.start, &bits);
         }
+        for watch in &net.graded {
+            match *watch {
+                Watch::Assign(id) => self.queue_assign(id),
+                Watch::Group(index) if !driver.is_linked => self.queue_group(design, index),
+                _ => {}
+            }
+        }
         let start = driver.start / LIMB * LIMB;
         let width = (driver.limbs().len() as u32 * LIMB).min(net.width - start);
-        let joined = driver.limbs().map(|limb| self.joined(design, driver.net, limb, false).value);
+        let joined =
+            driver.limbs().map(|limb| self.joined(design, driver.net, limb, Whose::All).value);
         let bits = Bits::from_limbs(width, joined);
         self.write(design, driver.net, start, &bits);
     }
@@ -179,14 +188,26 @@ impl State {
 
     /// What the drivers make together in one limb of a net, perhaps without those outside of the
     /// module.
-    fn joined(&self, design: &Design, net: SignalId, limb: usize, inside: bool) -> Joined {
+    fn joined(&self, design: &Design, net: SignalId, limb: usize, whose: Whose) -> Joined {
         let signal = design.signal(net);
         let mut joined = Joined::new(signal.net);
         for id in &signal.rivals[limb] {
             let driver = &design.drivers[id.index()];
-            let Some(own) = driver.own.filter(|_| !(inside && driver.is_outside)) else { continue };
+            let Some(own) = driver.own.filter(|_| !(whose == Whose::Inside && driver.is_outside))
+            else {
+                continue;
+            };
             let value = self.share(design.signal(own), limb as u32 * LIMB, driver);
             joined.join(value, driver.strengths, signal.net);
+        }
+        let mut vague = joined.vague;
+        while vague != 0 {
+            let index = vague.trailing_zeros();
+            vague &= vague - 1;
+            let bit = limb as u32 * LIMB + index;
+            if bit < signal.width {
+                joined.set(index, self.span(design, net, bit, whose));
+            }
         }
         joined
     }
@@ -258,8 +279,9 @@ impl State {
             return;
         }
         let limbs = port.start / LIMB..(port.start + port.width).div_ceil(LIMB);
-        let joined =
-            limbs.clone().map(|limb| self.joined(design, port.signal, limb as usize, true));
+        let joined = limbs
+            .clone()
+            .map(|limb| self.joined(design, port.signal, limb as usize, Whose::Inside));
         let joined: Vec<Joined> = joined.collect();
         outputs.extend((0..port.width).rev().map(|index| {
             let index = port.start + index;

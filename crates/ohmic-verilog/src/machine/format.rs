@@ -17,6 +17,10 @@ impl State {
                             let bits = self.eval(design, id);
                             self.shown(&bits, design.precision, design.expr(id).signed, *format)
                         }
+                        Shown::Strength(signal, bit) => {
+                            let text = self.seen(design, signal, bit).to_string();
+                            pad(&text, format.width.unwrap_or(0), *format, ' ')
+                        }
                         Shown::Real(id) => {
                             let value = self.eval(design, id).to_real();
                             match (format.style, &self.time_format) {

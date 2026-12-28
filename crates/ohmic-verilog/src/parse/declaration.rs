@@ -25,7 +25,6 @@ impl Parser {
             }
             "input" | "output" | "inout" | "reg" | "integer" | "time" | "event" | "real"
             | "realtime" => self.signals()?,
-            "trireg" => return self.unsupported(),
             word if net(word).is_some() || self.net_types.contains(word) => self.signals()?,
             _ => return Ok(None),
         }))
@@ -141,7 +140,10 @@ impl Parser {
 
     fn signals(&mut self) -> Checked<Declaration> {
         let direction = self.direction();
-        let kind = self.signal_type()?;
+        let mut kind = self.signal_type()?;
+        if let Some(Kind::Net(NetKind::Stored(charge))) = &mut kind.kind {
+            *charge = self.charge()?.unwrap_or(*charge);
+        }
         let is_net = matches!(kind.kind, Some(Kind::Net(_)));
         let place = self.place();
         let strengths = if is_net { self.strengths()? } else { None };
@@ -150,6 +152,11 @@ impl Parser {
         }
         let kind = self.vector(kind)?;
         let delays = if is_net { self.delays()? } else { Vec::new() };
+        if let (Some(Kind::Net(NetKind::Stored(_))), Some(decay)) = (kind.kind, delays.get(2)) {
+            return Err(
+                Problem::unsupported(decay.place, "the time after which a charge is lost").into()
+            );
+        }
         let names = self.list(Self::declared)?;
         if strengths.is_some()
             && let Some(idle) = names.iter().find(|declared| declared.value.is_none())
@@ -158,12 +165,27 @@ impl Parser {
             return Err(Problem::error(code::SYNTAX, idle.name.place, message).into());
         }
         let strengths = strengths.unwrap_or(match kind.kind {
-            Some(Kind::Net(NetKind::Supply(_))) => {
-                Strengths { zero: Strength::Supply, one: Strength::Supply }
-            }
+            Some(Kind::Net(NetKind::Supply(_))) => Strengths::SUPPLY,
             _ => Strengths::STRONG,
         });
         Ok(Declaration::Signals { direction, kind, names, strengths, delays })
+    }
+
+    /// `(large)` after `trireg`, if it is there.
+    fn charge(&mut self) -> Checked<Option<Strength>> {
+        let Token::Word(word) = self.ahead(1) else { return Ok(None) };
+        let charge = match &**word {
+            "small" => Strength::Small,
+            "medium" => Strength::Medium,
+            "large" => Strength::Large,
+            _ => return Ok(None),
+        };
+        if !self.is_sign("(") {
+            return Ok(None);
+        }
+        self.at += 2;
+        self.expect(")")?;
+        Ok(Some(charge))
     }
 
     pub(crate) fn no_strength(place: Place) -> Box<Problem> {

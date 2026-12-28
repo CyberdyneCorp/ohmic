@@ -60,10 +60,13 @@ impl State {
                 Table::bit(outputs[index])
             }
             Node::Effect(effect) => self.effect(design, effect),
-            Node::Switched { data, enable, active, inverts } => {
+            Node::Passed(input, gateway, level, strength) => {
+                self.passed(design, (*input, *gateway), *level, *strength)
+            }
+            Node::Switched { data, enable, active, inverts, level } => {
                 let data = self.eval(design, *data);
                 let enable = self.eval(design, *enable);
-                operate::switched(&data, &enable, *active, *inverts)
+                operate::switched(&data, &enable, *active, *inverts, *level)
             }
         }
     }

@@ -135,3 +135,97 @@ fn specify_blocks_are_named_in_a_warning() {
     let warning = &library.warnings[0].message;
     assert!(warning.contains("no effect: delays of paths, `$setup`"), "{warning}");
 }
+
+/// 7.13 of the standard: resistive switches weaken a level each time. Icarus Verilog does so for
+/// `rtran`, but not for `rnmos` and its relatives.
+#[test]
+fn resistive_switches_weaken_levels() {
+    writes(
+        "module m; reg a = 1, on = 1; supply0 gnd; wire b, c, d, e, f;
+            rnmos (b, a, on); rpmos (c, b, 1'b0); rcmos (d, c, on, ~on); rnmos (e, d, on);
+            rnmos (f, gnd, on);
+            initial begin
+                #1 $display(\"%v %v %v %v %v\", b, c, d, e, f);
+                on = 1'bx;
+                #1 $display(\"%v %v %v %v %v\", b, c, d, e, f);
+            end
+        endmodule",
+        &["Pu1 We1 Me1 Sm1 Pu0", "PuH WeH MeH SmH PuL"],
+    );
+}
+
+/// The strengths of `wand` and `wor`, by 7.10: only levels of the same strength are combined.
+/// Icarus Verilog forgets the strengths there.
+#[test]
+fn wired_logic_has_strengths() {
+    writes(
+        "module m; reg a = 0, b = 1; wand p, q, r; wor s, t;
+            assign (weak0, strong1) p = a; assign (pull0, pull1) p = b;
+            assign q = a; assign q = b;
+            assign (pull0, pull1) r = 1'bx; assign (pull0, weak1) r = a;
+            assign (supply0, strong1) s = a; assign s = b;
+            assign (pull0, pull1) t = a; assign (pull0, pull1) t = b;
+            initial #1 $display(\"%v %v %v %v %v\", p, q, r, s, t);
+        endmodule",
+        &["Pu1 St0 Pu0 Su0 Pu1"],
+    );
+}
+
+/// 4.4 of the standard. Icarus Verilog has no `trireg`.
+#[test]
+fn charges_stay_and_are_shared() {
+    writes(
+        "module m; reg a = 1, load = 0, share = 0; trireg (large) big; trireg some; trireg (small) least;
+            wire seen;
+            nmos (big, a, load); tranif1 (big, some, share); nmos (least, some, share);
+            buf (seen, some);
+            task show; #1 $display(\"%v %v %v %b\", big, some, least, seen); endtask
+            initial begin
+                show;
+                load = 1; show;
+                load = 0; show;
+                share = 1; show;
+                share = 0; a = 0; load = 1; show;
+                load = 0; show;
+                share = 1; show;
+            end
+        endmodule",
+        &[
+            "LaX MeX SmX x",
+            "St1 MeX SmX x",
+            "La1 MeX SmX x",
+            "La1 La1 La1 1",
+            "St0 Me1 Sm1 1",
+            "La0 Me1 Sm1 1",
+            "La0 La0 La0 0",
+        ],
+    );
+}
+
+/// 7.14: the delay of a net counts for all of its drivers together. Icarus Verilog has none.
+#[test]
+fn nets_have_delays() {
+    writes(
+        "module m; reg a = 0, b = 0, on = 1;
+            wire #3 w; assign w = a; assign (pull0, pull1) w = b;
+            tri0 #(2, 4) t; bufif1 #1 (t, a, on);
+            wire [1:0] #1 v; assign v[0] = a; assign v[1] = ~a;
+            wand #2 n; assign n = a, n = b;
+            initial $monitor(\"%0t %b %b %b %b\", $time, w, t, v, n);
+            initial begin #10 a = 1; #10 b = 1; #10 on = 0; #10 a = 0; #1 a = 1; end
+        endmodule",
+        &[
+            "0 x x xx x",
+            "1 x x 10 x",
+            "2 x x 10 0",
+            "3 0 x 10 0",
+            "5 0 0 10 0",
+            "11 0 0 01 0",
+            "13 1 1 01 0",
+            "22 1 1 01 1",
+            "35 1 0 01 1",
+            "41 1 0 10 1",
+            "42 1 0 01 1",
+        ],
+    );
+}

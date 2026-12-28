@@ -11,6 +11,7 @@
 //! - `monitor` the texts of `$monitor`,
 //! - `primitive` primitives with a state,
 //! - `net` assignments, drivers and pins,
+//! - `switch` strengths of single bits, and switches,
 //! - `store` the memory of all signals, with its undo,
 //! - `format` the texts of `$display`,
 //! - `dump` the file of `$dumpvars`.
@@ -26,6 +27,7 @@ mod net;
 mod primitive;
 mod step;
 mod store;
+mod switch;
 mod thread;
 
 use std::collections::{BTreeMap, VecDeque};
@@ -170,6 +172,8 @@ enum Event {
     Drive(AssignId, u64),
     /// The value of a `force` has to be calculated.
     Hold(u32),
+    /// Switches in both directions have to be looked at.
+    Group(u32),
     /// A non-blocking assignment.
     Write(Write),
 }
@@ -227,7 +231,8 @@ struct State {
     monitors: Monitors,
     files: Files,
     time_format: Option<Arc<TimeFormat>>,
-    /// The assignments that are among the active events, and after them the holds.
+    /// The assignments that are among the active events, then the holds, then the groups of
+    /// switches.
     queued: Vec<bool>,
     notices: Vec<Notice>,
     /// How many of the notices an undo keeps.
@@ -311,7 +316,7 @@ impl Machine {
         *state = State::new(state.cancel.clone());
         self.saved = None;
         state.store = Store::new(design);
-        state.queued = vec![false; design.assigns.len() + design.holds.len()];
+        state.queued = vec![false; design.assigns.len() + design.holds.len() + design.groups.len()];
         state.told = Told::Assignments;
         state.set_up(design, 0);
         state.arm(design);
@@ -320,6 +325,9 @@ impl Machine {
         state.delayed_nets(design);
         for index in 0..design.assigns.len() as u32 {
             state.queue_assign(AssignId(index));
+        }
+        for index in 0..design.groups.len() as u32 {
+            state.queue_group(design, index);
         }
         state.feed_all(design);
         state.settle(design);
@@ -568,6 +576,7 @@ impl State {
             }
             Event::Drive(id, count) => self.arrive(design, id, count),
             Event::Hold(index) => self.renew_hold(design, index),
+            Event::Group(index) => self.solve_group(design, index),
             Event::Write(write) => self.write(design, write.signal, write.start, &write.bits),
         }
     }
@@ -688,6 +697,7 @@ impl State {
                 Watch::Assign(id) => self.queue_assign(id),
                 Watch::Primitive(index, input) => self.feed(design, index, input),
                 Watch::Hold(index) => self.queue_hold(design, index),
+                Watch::Group(index) => self.queue_group(design, index),
                 Watch::Monitor(number, value) => self.look(design, number, value as usize),
                 Watch::Site(..) if self.told != Told::All => {}
                 Watch::Site(id, term) => {
