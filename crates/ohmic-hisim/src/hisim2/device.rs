@@ -325,6 +325,7 @@ impl Transistor {
         &self,
         list: &mut NoiseList<'_>,
         thermal: f64,
+        volts: [f64; 3],
         flows: &Evaluation,
         is_reversed: bool,
     ) {
@@ -332,25 +333,21 @@ impl Transistor {
         let noise = &flows.noise;
         let ends = [self.nodes.drain, self.nodes.source];
         let conductance = self.with_series(noise.thermal);
-        let Some(induced) = &noise.induced else {
+        let farads = self.source_capacitance(volts, flows, is_reversed);
+        let Some(induced) = noise.induced.as_ref().filter(|induced| farads > induced.least) else {
             list.white("thermal_channel", ends, m * thermal * conductance);
             return;
         };
         // The end that acts as the drain is that where the current enters.
         let [drain, source] = if is_reversed { [ends[1], ends[0]] } else { ends };
-        let farads = self.source_capacitance(flows);
-        if farads < induced.least {
-            list.white("thermal_channel", ends, m * thermal * conductance);
-            return;
-        }
         // Far beyond all frequencies, so that the current grows with the frequency.
         let delay = 1e-20;
         let density = induced.factor * farads * farads / (delay * delay);
-        let _ = (drain, source, density, conductance);
         let correlation = induced.correlation.clamp(-1.0, 1.0);
         let second = |white: f64| InducedNoise {
             from: source,
             to: self.nodes.gate,
+            beside: Some((drain, flows.share.value)),
             white: m * white,
             delay,
         };
@@ -380,9 +377,11 @@ impl Transistor {
         if source <= 0.0 { 0.0 } else { conductance / (1.0 + conductance * (drain + source)) }
     }
 
-    /// Between gate and acting source, by the charges of the channel.
-    fn source_capacitance(&self, flows: &Evaluation) -> f64 {
-        (flows.bulk + flows.mobile).slope.iter().sum::<f64>().abs()
+    /// How much the charge of the gate falls with the voltage of the end that acts
+    /// as the source, with all that belongs to the transistor.
+    fn source_capacitance(&self, volts: [f64; 3], flows: &Evaluation, is_reversed: bool) -> f64 {
+        let slope = self.charges(volts, flows, is_reversed, true)[GATE].slope;
+        if is_reversed { -slope[DRAIN] } else { slope.iter().sum() }
     }
 }
 
@@ -445,7 +444,7 @@ impl DeviceModel for Transistor {
                 list.white(mechanism, ends, m * thermal * self.parts.series[index]);
             }
         }
-        self.channel_noise(&mut list, thermal, &flows, is_reversed);
+        self.channel_noise(&mut list, thermal, volts, &flows, is_reversed);
         let Noise { flicker, .. } = flows.noise;
         let ends = [self.nodes.drain, self.nodes.source];
         list.flicker(ends, volts[DRAIN], m * flicker, self.card.plain.falph);

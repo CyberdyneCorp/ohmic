@@ -196,7 +196,8 @@ fn induced(
             let source = source.as_ref()?;
             let own = transfer(adjoint, [source.from, source.to]) * source.white.sqrt();
             let other = source.induced.as_ref().map_or((Complex64::ZERO, 0.0), |induced| {
-                let path = transfer(adjoint, [induced.from, induced.to]);
+                let paths = induced.paths().map(|(ends, share)| transfer(adjoint, ends) * share);
+                let path = paths[0] + paths[1];
                 (path * induced.white.sqrt(), induced.delay)
             });
             Some((own * stage.weight, other.0 * stage.weight, other.1))

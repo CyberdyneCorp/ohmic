@@ -247,9 +247,11 @@ impl Card {
         };
         let mut plain = Plain::read(reader, kind)?;
         let mut scales = Scales::read(reader, kind)?;
+        // The choice of the model has used it, and it may be a text such as 2.8.0.
+        let _ = reader.number(&["version"]);
         reader.ignore(&[
-            "level", "version", "lmin", "lmax", "wmin", "wmax", "coiprv", "copprv", "bypass",
-            "byptol", "info", "noise", "show", "coerrrep", "corecip", "depvtmp",
+            "level", "lmin", "lmax", "wmin", "wmax", "coiprv", "copprv", "bypass", "byptol",
+            "info", "noise", "show", "coerrrep", "corecip", "depvtmp",
         ])?;
         let nominal = reader.or(&["tnom"], 27.0)? + CELSIUS;
         check(reader, &plain, &scales, polarity)?;
