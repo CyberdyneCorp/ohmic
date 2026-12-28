@@ -39,4 +39,21 @@ impl Polysilicon {
         let drop = GAP - 0.5 * (distance + smooth);
         gate.chain(gate.value - drop, 1.0 - (0.5 - 0.5 / root) * (1.0 + distance / smooth))
     }
+
+    /// The same for a gate of any doping whose bands bend by the band gap at
+    /// most, without a smooth transition.
+    pub(crate) fn effective_with_sharp_limit<const N: usize>(&self, gate: Dual<N>) -> Dual<N> {
+        if self.doping <= 0.0 || gate.value <= self.onset {
+            return gate;
+        }
+        let scale = 1e6 * self.charge * self.doping / (self.capacitance * self.capacitance);
+        let above = gate.value - self.onset;
+        let root = (1.0 + 2.0 * above / scale).sqrt();
+        let field = 2.0 * above / (root + 1.0);
+        if 0.5 * field * field / scale < GAP {
+            gate.chain(self.onset + field, 1.0 / root)
+        } else {
+            gate - GAP
+        }
+    }
 }

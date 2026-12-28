@@ -10,6 +10,8 @@ use ohmic_models::kit::device_error;
 /// A release of BSIM3 whose equations differ from the others.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Bsim3 {
+    V3_0,
+    V3_1,
     /// 3.2 and 3.2.1.
     V3_2,
     V3_2_2,
@@ -142,7 +144,7 @@ impl Version {
             // Each has one release, and `version` is not used, as in ngspice.
             Family::Early(model) => return Ok(Self::Early(model)),
             Family::Soi(model) => return Ok(Self::Soi(model)),
-            Family::Bsim3 => (bsim3(release).map(Self::Bsim3), "BSIM3 has 3.2 to 3.2.4 and 3.3"),
+            Family::Bsim3 => (bsim3(release).map(Self::Bsim3), "BSIM3 has 3.0 to 3.2.4 and 3.3"),
             Family::Bsim4 => (bsim4(release).map(Self::Bsim4), "BSIM4 has 4.0 to 4.8"),
         };
         match version {
@@ -167,6 +169,8 @@ fn bsim3(release: Option<&str>) -> Option<Bsim3> {
         ("3.2.2", Bsim3::V3_2_2),
         ("3.22", Bsim3::V3_2_2),
         ("3.2", Bsim3::V3_2),
+        ("3.1", Bsim3::V3_1),
+        ("3.0", Bsim3::V3_0),
     ];
     releases.iter().find(|(start, _)| release.starts_with(start)).map(|(_, version)| *version)
 }
@@ -202,6 +206,10 @@ mod tests {
         use Bsim3::*;
         use Bsim4::*;
         for (text, expected) in [
+            ("3.0", V3_0),
+            ("3.01", V3_0),
+            ("3.1", V3_1),
+            ("3.1.1", V3_1),
             ("3.2", V3_2),
             ("3.2.0", V3_2),
             ("3.20", V3_2),
@@ -270,12 +278,12 @@ mod tests {
     #[test]
     fn other_versions_and_levels_are_refused() {
         for (level, text) in
-            [(8.0, "3.0"), (8.0, "3.1"), (8.0, "3.4"), (8.0, "3"), (8.0, "4.5"), (8.0, "33")]
+            [(8.0, "2.9"), (8.0, "2"), (8.0, "3.4"), (8.0, "3"), (8.0, "4.5"), (8.0, "33")]
         {
             let version = Some(ParamValue::Text(text.to_owned()));
             let error = Version::of("m1", &card(level, version)).unwrap_err().to_string();
             assert!(error.contains(&format!("`version` = {text}")), "{error}");
-            assert!(error.contains("3.2 to 3.2.4"), "{error}");
+            assert!(error.contains("3.0 to 3.2.4"), "{error}");
         }
         for text in ["4.9", "4", "5", "3.3", "45", ""] {
             let version = Some(ParamValue::Text(text.to_owned()));

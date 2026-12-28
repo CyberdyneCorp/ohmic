@@ -14,6 +14,9 @@ use crate::common::{Notes, constants::BOLTZMANN_VOLTAGE};
 /// so that no bias overflows.
 const LARGEST: f64 = 150.0;
 
+/// `kT/q` at 27 °C in volts, which the junctions of 3.0 have at every temperature.
+const ROOM: f64 = 0.025_864_906;
+
 /// Exponent below which `exp(x) - 1` is -1 to the last bit.
 const BLOCKED: f64 = -40.0;
 
@@ -66,18 +69,26 @@ impl JunctionPart {
 impl Junction {
     /// The junction of `region`, whose size follows from `method` (`acm`).
     pub(super) fn new(card: &JunctionCard, method: i32, region: &Region, heating: Heating) -> Self {
-        let growth = saturation_growth(heating, card.emission, card.exponent);
+        let growth = if card.follows_temperature {
+            saturation_growth(heating, card.emission, card.exponent)
+        } else {
+            1.0
+        };
         let density = |amperes: f64| (amperes * growth).max(0.0);
         let densities = [card.saturation, card.edge_saturation].map(density);
         let saturation = region.saturation(method, densities);
-        let scale = BOLTZMANN_VOLTAGE * heating.actual * card.emission;
+        let scale = if card.follows_temperature {
+            BOLTZMANN_VOLTAGE * heating.actual * card.emission
+        } else {
+            ROOM
+        };
         let largest =
             if card.largest > 0.0 { (card.largest / saturation).ln_1p() } else { LARGEST };
         let rise = heating.rise();
         Self {
             saturation,
             scale,
-            knee: scale * largest,
+            knee: card.tangent.unwrap_or(scale * largest),
             layers: [
                 card.bottom.layer(region.area, rise),
                 card.edge.layer(region.edge, rise),

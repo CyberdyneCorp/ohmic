@@ -57,10 +57,21 @@ pub(crate) fn note_card(
     warnings: &mut Vec<BuildWarning>,
 ) {
     note_ignored(spec, Some(&card.name), &card.params, warnings);
-    let unknown = reader.leftover().into_iter().map(|name| BuildWarning {
+    note_unknown(spec, card, &reader.leftover(), warnings);
+}
+
+/// Adds the warnings about the parameters `names` of a card, which its model
+/// does not have.
+pub(crate) fn note_unknown(
+    spec: &ElementSpec,
+    card: &ModelCard,
+    names: &[&str],
+    warnings: &mut Vec<BuildWarning>,
+) {
+    let unknown = names.iter().map(|name| BuildWarning {
         instance: spec.name.clone(),
         model: Some(card.name.clone()),
-        parameter: name.to_owned(),
+        parameter: (*name).to_owned(),
         message: format!("`{name}` has no effect: the model has no such parameter"),
     });
     warnings.extend(unknown);
