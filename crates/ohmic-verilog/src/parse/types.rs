@@ -289,7 +289,7 @@ impl Parser {
     fn array_ranges(&mut self) -> Checked<Vec<Range>> {
         let mut ranges = Vec::new();
         while self.is_sign("[") {
-            if matches!(self.ahead(1), Token::Sign("]" | "*") | Token::System(_)) {
+            if matches!(self.ahead(1), Token::Sign("]" | "*" | "$")) {
                 let what = "an array that changes its size";
                 return Err(Problem::unsupported(self.place(), what)
                     .with_help("give it a fixed number of elements, as in `[16]`")
@@ -351,7 +351,8 @@ impl Parser {
         self.at += 1;
         let is_early = matches!(self.kind(), Token::Word(word)
             if matches!(&**word, "enum" | "struct" | "union" | "class" | "interface"))
-            && matches!(self.ahead(2), Token::Sign(";"));
+            && matches!(self.ahead(2), Token::Sign(";"))
+            || self.is_name() && self.is_sign_ahead(1, ";");
         if is_early {
             return Err(Problem::unsupported(self.place(), "a `typedef` without its type").into());
         }
@@ -497,24 +498,27 @@ impl Parser {
     /// Variables with their type.
     fn variables(&mut self) -> Checked<Declaration> {
         let mut lifetime = None;
-        let mut has_var = false;
+        let (mut has_var, mut is_constant) = (false, false);
         while let Token::Word(word) = self.kind().clone()
             && MODIFIERS.contains(&&*word)
         {
             match &*word {
                 "automatic" => lifetime = Some(true),
                 "static" => lifetime = Some(false),
+                "const" => is_constant = true,
                 _ => has_var = true,
             }
             self.at += 1;
         }
         let mut kind = match self.scoped_length(0) {
             // `var x;` and `automatic x = 1;` have no type.
-            Some(1) if !self.is_named_type() && (has_var || lifetime.is_some()) => Type::default(),
+            Some(1) if !self.is_named_type() && (has_var || is_constant || lifetime.is_some()) => {
+                Type::default()
+            }
             _ => self.data_type()?,
         };
         kind.kind = kind.kind.or(Some(Kind::Reg));
-        kind.is_automatic = lifetime;
+        (kind.is_automatic, kind.is_constant) = (lifetime, is_constant);
         let mut names = vec![self.variable()?];
         while self.accept(",") {
             // In a loop another type can follow.

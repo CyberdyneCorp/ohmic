@@ -404,6 +404,10 @@ impl Parser {
     }
 
     /// `name : begin ... end`
+    pub(super) fn is_fork_ahead(&self) -> bool {
+        matches!(self.ahead(1), Kind::Word(word) if &**word == "fork")
+    }
+
     /// What follows `case (value) inside`.
     pub(super) fn case_inside(&mut self, value: Expr) -> Checked<StatementKind> {
         let mut items = Vec::new();

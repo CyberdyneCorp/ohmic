@@ -44,7 +44,6 @@ fn history(name: &str, text: &str) -> String {
                 return out;
             }
             machine.end();
-            machine.commit();
             has_ended = true;
             continue;
         };

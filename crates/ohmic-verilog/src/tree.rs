@@ -367,6 +367,8 @@ pub(crate) struct Type {
     pub(crate) shape: Option<(Shape, Vec<Range>)>,
     /// `automatic` or `static` in front of a variable.
     pub(crate) is_automatic: Option<bool>,
+    /// `const`: only its declaration gives it a value.
+    pub(crate) is_constant: bool,
 }
 
 impl Type {

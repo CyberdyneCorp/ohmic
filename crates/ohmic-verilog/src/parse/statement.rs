@@ -61,6 +61,9 @@ impl Parser {
                 "case" => self.case(CaseKind::Exact),
                 "casez" => self.case(CaseKind::Open),
                 "casex" => self.case(CaseKind::Unknown),
+                "wait" | "disable" if self.is_system && self.is_fork_ahead() => {
+                    Err(Problem::unsupported(self.place(), format!("`{word} fork`")).into())
+                }
                 "for" | "while" | "repeat" | "forever" | "wait" => self.repetition(&word),
                 "disable" => {
                     self.at += 1;

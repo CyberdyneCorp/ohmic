@@ -32,14 +32,23 @@ impl ModuleFile {
     }
 }
 
-/// Whether the name of a file says that it has digital Verilog.
+fn has_extension(name: &str, wanted: &str) -> bool {
+    Path::new(name).extension().is_some_and(|extension| extension.eq_ignore_ascii_case(wanted))
+}
+
+/// Whether the name of a file says that it has digital Verilog or SystemVerilog.
 pub(crate) fn is_digital(name: &str) -> bool {
-    Path::new(name).extension().is_some_and(|extension| extension.eq_ignore_ascii_case("v"))
+    has_extension(name, "v") || is_system(name)
+}
+
+/// Whether the name of a file says that it has SystemVerilog.
+pub(crate) fn is_system(name: &str) -> bool {
+    has_extension(name, "sv")
 }
 
 /// Whether a file may have modules with digital parts beside the analog ones.
 pub(crate) fn is_mixed(name: &str) -> bool {
-    Path::new(name).extension().is_some_and(|extension| extension.eq_ignore_ascii_case("vams"))
+    has_extension(name, "vams")
 }
 
 /// A module: its file, and its name as it is written there.

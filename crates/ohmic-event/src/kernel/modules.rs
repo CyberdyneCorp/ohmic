@@ -242,6 +242,11 @@ impl Kernel {
         self.modules.iter_mut().for_each(|module| module.machine.heed(token));
     }
 
+    /// Runs what the modules have for the end of the simulation.
+    pub(crate) fn end(&mut self) {
+        self.modules.iter_mut().for_each(|module| module.machine.end());
+    }
+
     /// What the modules have said since the last call. There must be nothing to take back.
     pub(crate) fn take_remarks(&mut self) -> Vec<Remark> {
         let mut remarks = Vec::new();

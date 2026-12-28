@@ -121,8 +121,9 @@ class Generator:
             return self.value(self.pick(WIDTHS))
         if kind < 0.85:
             return self.pick(["1", "-3", "17", "'1", "'0"])
-        base = name.rsplit("'", 1)[0]
-        return f"{base}[{self.random.randrange(width)}]"
+        # An index of `p` or `p[0]` counts elements and not bits.
+        is_array = name.startswith("p") and name.count("[") < 2
+        return name if is_array else f"{name}[{self.random.randrange(width)}]"
 
     def expression(self, depth):
         if depth <= 0:
@@ -141,8 +142,10 @@ class Generator:
             word = self.pick(["int", "byte", "shortint", "longint", "signed", "unsigned", "7", "20"])
             return f"{word}'({inner()})"
         if kind < 0.76:
-            name = self.pick(self.names)[0]
-            return f"({name} inside {{{self.value(8)}, [{self.value(6)}:{self.value(9)}], {self.leaf()}}})"
+            # Verilator takes only constants of the same width here.
+            name, width = self.pick(self.names)
+            low, high, other = (self.value(width) for _ in range(3))
+            return f"({name} inside {{[{low}:{high}], {other}}})"
         if kind < 0.82:
             name, width = self.pick(self.names)
             return f"{self.pick(['$countones', '$onehot', '$onehot0', '$bits'])}({name})"
@@ -185,7 +188,7 @@ class Generator:
         lines.append("    endfunction")
         lines.append(f"    initial begin\n        #1;\n        foreach (u[i]) u[i] = {given};")
         for _ in range(25):
-            name, _ = self.pick(targets)
+            name, width = self.pick(targets)
             sign = self.pick(["=", "=", "=", "+=", "-=", "^=", "|=", "&=", "*=", "<<=", ">>=", ">>>="])
             value = str(self.random.randrange(20)) if ">" in sign or "<" in sign else self.expression(2)
             kind = self.random.random()
@@ -196,7 +199,9 @@ class Generator:
             elif kind < 0.3:
                 lines.append(f"        {name} = f({value}{self.pick(['', ', ' + self.leaf()])});")
             elif kind < 0.38:
-                lines.append(f"        {name} = {{<<{self.pick(['', '4', '8', 'byte'])} {{{self.pick(targets)[0]}}}}};")
+                # Verilator puts a shorter stream at the wrong end, against 11.4.14.3.
+                fitting = [source for source, size in targets if size == width]
+                lines.append(f"        {name} = {{<<{self.pick(['', '4', '8', 'byte'])} {{{self.pick(fitting)}}}}};")
             else:
                 lines.append(f"        {name} {sign} {value};")
             lines.append(f'        $display("%h %0d", {name}, {name});')
@@ -229,9 +234,9 @@ class Generator:
         lines.append(f"            if (state inside {{S1, [S2:S{count - 1}]}}) sum[1] <= sum[0] + {self.expression(1)};")
         lines.append(f"            for (int i = 1; i < 3; i++) if (in.a[i]) sum[i] <= sum[i-1] ^ {self.expression(1)};")
         lines += ["        end", "endmodule", "module top;", "    import p::*;"]
-        lines.append(f"    logic clk = 0, rst = 1; in_t in = '0; state_t state; logic [{width - 1}:0] sum [3];")
+        lines.append(f"    logic clk = 0, rst = 0; in_t in = '0; state_t state; logic [{width - 1}:0] sum [3];")
         lines.append(f"    int unsigned seed = {self.random.randrange(1, 1 << 30)};")
-        lines.append("    dut d(.*);\n    initial begin\n        #1 rst = 0;")
+        lines.append("    dut d(.*);\n    initial begin\n        #1 rst = 1; #1 rst = 0;")
         lines.append("        repeat (40) begin")
         lines.append("            seed = seed * 1103515245 + 12345; in = seed >> 5;")
         lines.append("            #4 clk = 1; #1 clk = 0;")

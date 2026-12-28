@@ -177,6 +177,9 @@ pub(crate) fn run_to_end(
         writer.progress(run, time / window.stop);
         has_ended = march.hear(run)?;
     }
+    if let Some(events) = &mut march.newton.events {
+        march.listener.hear_end(events, run.observer)?;
+    }
     run.observer.progress(&Progress::Finished(march.newton.work));
     run.sink.end()?;
     Ok(march.solution)

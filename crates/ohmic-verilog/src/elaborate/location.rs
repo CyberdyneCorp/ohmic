@@ -295,6 +295,10 @@ impl Elaborator<'_> {
                 if view.role != role && !becomes_net {
                     return Err(Self::wrong_role(word, view.role));
                 }
+                if self.constants.contains(&view.signal) {
+                    let message = format!("`{}` is constant", word.text);
+                    return Err(Problem::error(code::WRONG_KIND, word.place, message).into());
+                }
                 let location = self.location(scope, &view, word, choices)?;
                 if becomes_net {
                     self.drive_variable(view.signal, word);

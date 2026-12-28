@@ -293,6 +293,7 @@ impl Elaborator<'_> {
         place: Place,
     ) -> Checked<()> {
         let mut size = self.vector_size(scope, subject)?;
+        let own = size.width;
         for label in items.iter().flat_map(|item| &item.labels) {
             size = size.with(self.vector_size(scope, label)?);
         }
@@ -303,7 +304,7 @@ impl Elaborator<'_> {
                 labels.push((self.lower(scope, label, size)?, index));
             }
         }
-        let is_full = kind == CaseKind::Exact && self.is_full(&labels, size.width);
+        let is_full = kind == CaseKind::Exact && self.is_full(&labels, own);
         let case = Case { kind, subject, items: Vec::new(), other: 0, is_full };
         let start = self.push(Op::Case(Box::new(case)), place)?;
         let mut starts = Vec::new();
@@ -332,7 +333,10 @@ impl Elaborator<'_> {
         if width > MOST || labels.len() < 1 << width {
             return false;
         }
-        let known = labels.iter().filter_map(|(label, _)| self.known(*label)?.to_u64());
+        // The labels can be wider than the value. What does not fit into it does not count.
+        let fits = |value: &u64| value >> width == 0;
+        let known =
+            labels.iter().filter_map(|(label, _)| self.known(*label)?.to_u64().filter(fits));
         known.collect::<std::collections::HashSet<u64>>().len() == 1 << width
     }
 

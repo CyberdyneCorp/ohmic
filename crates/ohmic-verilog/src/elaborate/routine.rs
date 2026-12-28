@@ -41,11 +41,10 @@ impl Elaborator<'_> {
         let scope = self.inner_scope(home, &routine.name.text, place)?;
         let formals = self.formals(scope, routine)?;
         if self.around.is_system && has_results(routine) {
-            let message = format!(
-                "`{}` has arguments that are no inputs, so it stands alone or right after a `=`",
-                routine.name.text
-            );
-            return Err(Problem::unsupported(place, message).into());
+            let what = "a function with `output`, `inout` or `ref` arguments inside an expression";
+            return Err(Problem::unsupported(place, what)
+                .with_help("give its result to a variable: `result = function(...);`")
+                .into());
         }
         let is_empty = formals.is_empty() && !self.around.is_system;
         if is_empty || formals.iter().any(|(direction, _)| *direction != Direction::Input) {
@@ -179,6 +178,15 @@ impl Elaborator<'_> {
                             if kind.is_automatic.unwrap_or(self.automatic.is_some()) {
                                 self.begin_variable(scope, &view, declared)?;
                             } else {
+                                if kind.is_automatic.is_none() && declared.value.is_some() {
+                                    let name = &declared.name;
+                                    let message = format!(
+                                        "`{}` gets this value once, before the simulation",
+                                        name.text
+                                    );
+                                    self.report(Problem::warning(code::NO_EFFECT, name.place, message)
+                                        .with_help("write `static`, or `automatic` for a value at each start of the block"));
+                                }
                                 self.initial_value(scope, &view, declared)?;
                             }
                             continue;
@@ -327,7 +335,7 @@ impl Elaborator<'_> {
     /// Writes out a task: the arguments go in, its statements follow, and results come out.
     pub(super) fn task(&mut self, scope: ScopeId, word: &Word, arguments: &[Expr]) -> Checked<()> {
         if self.around.is_system {
-            return self.system_call(scope, word, arguments);
+            return self.system_call(scope, (word, arguments), false);
         }
         if self.routine == Some(RoutineKind::Function) {
             let message = "a function cannot use a task";
@@ -348,7 +356,12 @@ impl Elaborator<'_> {
     }
 
     /// A task or function of SystemVerilog as a statement. The result of a function is lost.
-    fn system_call(&mut self, scope: ScopeId, word: &Word, arguments: &[Expr]) -> Checked<()> {
+    pub(super) fn system_call(
+        &mut self,
+        scope: ScopeId,
+        (word, arguments): (&Word, &[Expr]),
+        is_wanted: bool,
+    ) -> Checked<()> {
         let place = word.place;
         let (home, symbol) = self.find_routine(scope, word)?;
         let (routine, shared) = match symbol {
@@ -356,6 +369,13 @@ impl Elaborator<'_> {
             Symbol::Function(routine, _) if has_results(&routine) => (routine, None),
             _ => {
                 let id = self.function(scope, word)?;
+                if !is_wanted {
+                    let message = format!("the result of `{}` is lost", word.text);
+                    self.report(
+                        Problem::warning(code::NO_EFFECT, place, message)
+                            .with_help("`void'(function(...));` says that this is intended"),
+                    );
+                }
                 let value = self.typed_call(scope, (word, id), arguments, place)?;
                 let width = self.design.expr(value).width;
                 let lost = self.signal(u64::from(width), Fill::Unknown, None, place)?;

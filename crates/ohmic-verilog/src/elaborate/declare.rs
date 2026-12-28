@@ -251,6 +251,7 @@ impl Elaborator<'_> {
         kind: &Type,
         declared: &Declared,
     ) -> Checked<Option<View>> {
+        let is_constant = kind.is_constant;
         let kind = &*self.net_type(scope, kind, &declared.name)?;
         let typed = self.typed(scope, kind)?;
         let (signed, vector, data) = (typed.signed, typed.vector, typed.data);
@@ -262,6 +263,10 @@ impl Elaborator<'_> {
         if kind == Kind::Event && !(arrays.is_empty() && declared.value.is_none()) {
             return Err(Problem::unsupported(declared.name.place, "an array of events").into());
         }
+        if matches!(kind, Kind::Net(_)) && data.as_ref().is_some_and(|data| data.settles()) {
+            let message = "a net needs a type with four states, such as `logic` or `integer`";
+            return Err(Problem::error(code::WRONG_TYPE, declared.name.place, message).into());
+        }
         let shape = Shape { kind, signed, vector, arrays, data };
         if self.scope(scope).assigned.contains_key(&declared.name.text) {
             return self.analog_variable(scope, &shape, declared).map(|()| None);
@@ -271,6 +276,13 @@ impl Elaborator<'_> {
             Kind::Event => Symbol::Event(view.signal),
             _ => Symbol::Signal(view.clone()),
         };
+        if is_constant {
+            if declared.value.is_none() {
+                let message = format!("the constant `{}` needs a value", declared.name.text);
+                return Err(Problem::error(code::SYNTAX, declared.name.place, message).into());
+            }
+            self.constants.insert(view.signal);
+        }
         self.enter(scope, &declared.name, symbol)?;
         Ok(Some(view))
     }

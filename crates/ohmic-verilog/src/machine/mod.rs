@@ -388,13 +388,14 @@ impl Machine {
         state.end_instant(design);
     }
 
-    /// Runs what the module has in `final`, because the simulation ends here.
+    /// Runs what the module has in `final`, because the simulation ends here. That cannot be undone.
     pub fn end(&mut self) {
         if self.saved.is_none() {
             self.saved = Some(Box::new(self.state.save()));
         }
         self.state.last_words(&self.design);
         self.state.flush_line();
+        self.commit();
     }
 
     /// The present time.
@@ -640,7 +641,7 @@ impl State {
 
     /// Runs the code of `final`.
     fn last_words(&mut self, design: &Design) {
-        if std::mem::replace(&mut self.has_ended, true) {
+        if std::mem::replace(&mut self.has_ended, true) || self.fault.is_some() {
             return;
         }
         for id in &design.finals {

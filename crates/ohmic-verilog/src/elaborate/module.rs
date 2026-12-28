@@ -350,8 +350,24 @@ impl<'a> Elaborator<'a> {
     fn declare_in_order(&mut self, scope: ScopeId, items: &'a [Item]) {
         let mut given = self.given_later.remove(&scope).unwrap_or_else(Given::nothing);
         let header = header_length(items);
+        let is_interface = self.around.modules[self.scope(scope).module].form == Form::Interface;
         for (at, item) in items.iter().enumerate() {
+            if let Item::Modports(list) = item
+                && let Some(one) = list.first()
+                && !is_interface
+            {
+                let message = "a `modport` belongs into an interface";
+                self.report(Problem::error(code::NOT_HERE, one.name.place, message));
+            }
             let Item::Declaration(declaration) = item else { continue };
+            if let Declaration::Signals {
+                kind: Type { is_automatic: Some(true), .. }, names, ..
+            } = declaration
+                && let Some(one) = names.first()
+            {
+                let message = "an `automatic` variable belongs into a block, function or task";
+                self.report(Problem::error(code::NOT_HERE, one.name.place, message));
+            }
             let result = match declaration {
                 Declaration::Signals { .. } | Declaration::Genvar(_) => {
                     self.declaration(scope, declaration)

@@ -155,6 +155,7 @@ pub(crate) fn elaborate(
         unnamed: HashMap::new(),
         unnamed_blocks: 0,
         private: HashSet::new(),
+        constants: HashSet::new(),
         driven: HashMap::new(),
         started: Vec::new(),
         writes: Vec::new(),
@@ -318,6 +319,8 @@ struct Elaborator<'a> {
     unnamed_blocks: usize,
     /// Variables of blocks and routines, which only one process sees at a time.
     private: HashSet<SignalId>,
+    /// Variables declared with `const`.
+    constants: HashSet<SignalId>,
     /// Variables that something drives continuously.
     driven: HashMap<SignalId, Word>,
     /// Variables with a value in their declaration.

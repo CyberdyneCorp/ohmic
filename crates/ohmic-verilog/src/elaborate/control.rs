@@ -256,7 +256,7 @@ impl Elaborator<'_> {
             let message = "`void'( )` takes the call of a function";
             return Err(Problem::error(code::WRONG_KIND, value.place, message).into());
         };
-        self.task(scope, word, arguments)
+        self.system_call(scope, (word, arguments), true)
     }
 
     /// `case (value) inside`
