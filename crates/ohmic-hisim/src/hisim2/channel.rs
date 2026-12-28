@@ -70,8 +70,10 @@ pub(super) struct Mobility<const N: usize> {
 
 /// The parts that integrals along the channel have in common.
 struct Integrals<const N: usize> {
-    /// `F10`, `F11` and `Fdd`.
+    /// `F10`, how much it is above the root of the charge at the source, `F11`
+    /// and `Fdd`.
     first: Dual<N>,
+    gained: Dual<N>,
     second: Dual<N>,
     current: Dual<N>,
 }
@@ -124,10 +126,9 @@ impl Law {
         let end = self.saturated_drain(frame, frame.gate + more);
         let at_drain = Balance { end, ..balance };
         let drain = at_drain.solve(guess.map_or_else(|| at_drain.guess(), |guess| guess[1]));
-        let rise =
-            if drain.value < source.value { drain - drain.value + source.value } else { drain }
-                - source;
-        let layers = [balance.layer(source), at_drain.layer(source + rise)];
+        let layer = balance.layer(source);
+        let rise = at_drain.rise(&layer, source, drain - source);
+        let layers = [layer, at_drain.layer(source + rise)];
         Surface { shift, gate, source, rise, layers: Some(layers) }
     }
 
@@ -217,7 +218,7 @@ impl Law {
             drift: none,
             pinch: none,
             length: Dual::constant(self.size.length),
-            edge: self.pinch_off(frame, &surface, false),
+            edge: self.pinch_off(frame, &surface),
             mobility: Mobility { low: none, actual: none, field: none },
             current: none,
         }
@@ -241,8 +242,8 @@ impl Law {
         // The first part of weak inversion has the charges of the source.
         let blend = weight(source.chi);
         let conducts = source.chi.value >= WEAK;
-        let edge = self.pinch_off(frame, &surface, conducts);
-        let delta = 2.0 * frame.body * (integrals.first - source.bulk);
+        let edge = self.pinch_off(frame, &surface);
+        let delta = 2.0 * frame.body * integrals.gained;
         let pinch = 1.0 - saturated((surface.rise + delta) / overdrive, 1.0, 8);
         let strong = Strong {
             bulk: self.bulk_charge_along(frame, &surface, source, &integrals),
@@ -289,9 +290,13 @@ impl Law {
         let eta = heat.beta * surface.rise / source.square;
         let root = (eta + 1.0).sqrt();
         let cube = root * (eta + 1.0);
+        let ending = eta * (3.0 + eta);
         let fifth = cube * (eta + 1.0);
         let zeroth = (root + 1.0).recip() / source.bulk;
-        let first = 2.0 / 3.0 * source.bulk * (3.0 + eta * (3.0 + eta)) / (cube + 1.0);
+        let first = 2.0 / 3.0 * source.bulk * (3.0 + ending) / (cube + 1.0);
+        // The same without a loss of digits, which counts in weak inversion.
+        let less = 2.0 + 2.0 / 3.0 * eta - (3.0 + ending) / (cube + 1.0);
+        let gained = source.bulk * eta * less / (cube + 1.0);
         let third = 4.0 / (15.0 * heat.beta)
             * source.cube
             * (5.0 + eta * (10.0 + eta * (10.0 + eta * (5.0 + eta))))
@@ -299,7 +304,7 @@ impl Law {
         let second = surface.source * first + 2.0 / 3.0 * heat.volts * drain.cube - third;
         let above = surface.gate + heat.volts - 0.5 * (2.0 * surface.source + surface.rise);
         let current = heat.beta * frame.oxide * above + heat.beta * heat.charge * (zeroth - first);
-        Integrals { first, second, current }
+        Integrals { first, gained, second, current }
     }
 
     /// `Qbu` in strong inversion.
@@ -321,11 +326,10 @@ impl Law {
         &self,
         frame: &Frame<N>,
         surface: &Surface<N>,
-        conducts: bool,
     ) -> Dual<N> {
         let most = surface.source + frame.volts.drain;
         let drain = surface.drain();
-        let edge = if self.has_modulation() || !conducts {
+        let edge = if self.has_modulation() {
             self.p.clm1 * most + (1.0 - self.p.clm1) * drain
         } else {
             drain
@@ -568,7 +572,7 @@ pub(super) fn slowing<const N: usize>(x: Dual<N>, power: f64) -> Dual<N> {
 }
 
 /// How much strong inversion counts between the ends of weak inversion: `FD2`.
-fn weight<const N: usize>(chi: Dual<N>) -> Dual<N> {
+pub(super) fn weight<const N: usize>(chi: Dual<N>) -> Dual<N> {
     if chi.value >= STRONG {
         return Dual::constant(1.0);
     }

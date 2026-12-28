@@ -7,9 +7,9 @@
 use ohmic_models::kit::Dual;
 
 use super::card::{Card, OverlapSolution};
-use super::channel::Channel;
+use super::channel::{Channel, weight};
 use super::law::Law;
-use super::potential::{Balance, WEAK, accumulated};
+use super::potential::{Balance, STRONG, WEAK, accumulated};
 use super::threshold::Frame;
 use super::voltages::{Bound, bent};
 use crate::common::constants::{ROUNDING, SILICON};
@@ -134,18 +134,26 @@ impl Law {
         frame: &Frame<N>,
         channel: &Channel<N>,
     ) -> Dual<N> {
-        /// Current without a field, and the bend of the potential.
-        const LEAST: f64 = 1e-15;
+        /// Potential below which the field does not count, in thermal voltages, and
+        /// the bend of the potential.
+        const FADED: f64 = 2.0 * WEAK - STRONG;
         const BEND: f64 = 1e-3;
         let (plain, size) = (&card.plain, &self.size);
         if !card.choices.lateral || plain.xqy == 0.0 {
             return Dual::constant(0.0);
         }
         let surface = &channel.surface;
-        let gradient = if channel.conducts && channel.drift.value >= LEAST {
-            channel.drift * self.heat.volts / (channel.at_source + 1e-20)
-        } else {
-            Dual::constant(0.0)
+        // The original has a step where strong inversion begins, and one where the
+        // current is small. Here the field fades out below the first.
+        let gradient = match &surface.layers {
+            Some([source, _]) if source.chi.value > FADED => {
+                let share = weight(source.chi + (STRONG - WEAK));
+                share * channel.drift * self.heat.volts / (channel.at_source + 1e-20)
+            }
+            None if channel.conducts => {
+                channel.drift * self.heat.volts / (channel.at_source + 1e-20)
+            }
+            _ => Dual::constant(0.0),
         };
         let potential = upper(gradient + surface.source + 1.0, channel.edge + 1.0, BEND) - 1.0;
         let end = surface.source + frame.volts.drain;

@@ -119,7 +119,7 @@ impl Law {
     ) -> [Dual<3>; 2] {
         let plain = &card.plain;
         let of_bulk = plain.dly3 * frame.oxide;
-        if !channel.conducts {
+        if channel.overdrive.value <= 0.0 {
             return [Dual::constant(plain.dly1 + SMALL), of_bulk];
         }
         let path = plain.dly2 * channel.length.square();

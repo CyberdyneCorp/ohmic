@@ -12,18 +12,25 @@ use crate::common::constants::ROUNDING;
 pub(super) const WEAK: f64 = 3.0;
 pub(super) const STRONG: f64 = 5.0;
 
-/// The root of the charge of the bulk by the potential in thermal voltages:
-/// it meets `sqrt(x - 1)` at [`STRONG`].
-const BULK: [f64; 5] = [
+/// The root of the charge of the bulk by the potential in thermal voltages, as a
+/// polynomial: it meets `sqrt(x - 1)` at [`STRONG`].
+const BULK: [f64; 6] = [
+    0.0,
     0.707_106_781_186_548,
     -0.117_851_130_197_758,
     0.017_880_050_633_883_3,
     -0.001_637_301_627_791_91,
     6.369_649_188_663_52e-5,
 ];
-/// The same for the root of the charge of the carriers, from the third power.
-const CARRIERS: [f64; 3] =
-    [0.296_931_548_557_709_98, -7.053_654_284_009_761_6e-2, 6.115_288_895_133_179_7e-3];
+/// The same for the root of the charge of the carriers.
+const CARRIERS: [f64; 6] = [
+    0.0,
+    0.0,
+    0.0,
+    0.296_931_548_557_709_98,
+    -7.053_654_284_009_761_6e-2,
+    6.115_288_895_133_179_7e-3,
+];
 
 /// Largest number of steps, and the step that ends the iteration.
 const STEPS: usize = 60;
@@ -77,6 +84,25 @@ fn polynomial<const N: usize>(x: Dual<N>, terms: &[f64]) -> Dual<N> {
     x.chain(value, slope)
 }
 
+/// The values at `x` and at `x + step`, and their difference without a loss of
+/// digits.
+fn difference<const N: usize>(x: Dual<N>, step: Dual<N>, terms: &[f64]) -> [Dual<N>; 3] {
+    let next = x + step;
+    let (mut quotient, mut value) = (Dual::constant(0.0), Dual::constant(0.0));
+    for term in terms.iter().rev() {
+        quotient = quotient * next + value;
+        value = value * x + *term;
+    }
+    let difference = quotient * step;
+    [value, value + difference, difference]
+}
+
+/// `exp(x) - 1` without a loss of digits.
+fn growth<const N: usize>(x: Dual<N>) -> Dual<N> {
+    let value = x.value.exp_m1();
+    x.chain(value, value + 1.0)
+}
+
 impl<const N: usize> Balance<N> {
     /// The carriers in the bulk.
     fn floor(&self) -> Dual<N> {
@@ -86,8 +112,8 @@ impl<const N: usize> Balance<N> {
     fn layer_above(&self, surface: Dual<N>, floor: Dual<N>) -> Layer<N> {
         let chi = self.beta * (surface - self.bulk);
         if chi.value < STRONG {
-            let bulk = chi * polynomial(chi, &BULK);
-            let root = chi.square() * chi * polynomial(chi, &CARRIERS);
+            let bulk = polynomial(chi, &BULK);
+            let root = polynomial(chi, &CARRIERS);
             let carriers = floor * root.square();
             return Layer {
                 chi,
@@ -156,6 +182,57 @@ impl<const N: usize> Balance<N> {
         Dual { value: surface, slope: rest.slope.map(|by| -by / slope) }
     }
 
+    /// How much larger the square of [`Layer::whole`] is where the potential is
+    /// `rise` above `surface`, which `chi` is in thermal voltages and where the
+    /// carriers have the voltage zero.
+    fn increase(&self, chi: Dual<N>, surface: Dual<N>, rise: Dual<N>) -> Dual<N> {
+        let step = self.beta * rise;
+        let carriers = |at: Dual<N>, above: Dual<N>| {
+            let end = self.beta * self.end;
+            self.minority * (self.beta * at).exp() * growth(self.beta * above - end)
+        };
+        let less = carriers(self.bulk, Dual::constant(0.0));
+        if chi.value >= STRONG {
+            return step + carriers(surface, rise) - less;
+        }
+        let [first, second, more] = difference(chi, step, &BULK);
+        let bulk = more * (first + second);
+        let [first, second, more] = difference(chi, step, &CARRIERS);
+        bulk + self.floor() * more * (first + second) + less * first.square()
+    }
+
+    /// The rise of the potential from `surface`, where the charges are those of
+    /// `source`, to this end. `start` is the difference of both potentials, whose
+    /// rounding errors are larger than the rise in weak inversion.
+    pub(super) fn rise(&self, source: &Layer<N>, surface: Dual<N>, start: Dual<N>) -> Dual<N> {
+        const STEPS: usize = 4;
+        let is_strong = |chi: f64| chi >= STRONG;
+        let chi = source.chi.value;
+        if is_strong(chi) != is_strong(chi + self.beta * start.value) {
+            return if start.value < 0.0 { Dual::constant(0.0) } else { start };
+        }
+        let frozen = self.frozen();
+        let [chi, at, whole] =
+            [source.chi, surface, source.whole].map(|x| Dual::<1>::constant(x.value));
+        let mut rise = start.value.max(0.0);
+        let mut slope = 1.0;
+        for _ in 0..STEPS {
+            let variable = Dual::variables([rise])[0];
+            let more = frozen.increase(chi, at, variable);
+            let rest = variable + frozen.body * more / (whole + (whole.square() + more).sqrt());
+            slope = rest.slope[0];
+            let step = rest.value / slope;
+            rise = (rise - step).max(0.0);
+            if step.abs() <= 1e-14 * rise {
+                break;
+            }
+        }
+        let more = self.increase(source.chi, surface, Dual::constant(rise));
+        let whole = source.whole;
+        let rest = rise + self.body * more / (whole + (whole.square() + more).sqrt());
+        Dual { value: rise, slope: rest.slope.map(|by| -by / slope) }
+    }
+
     /// A guess that is above the solution, for a gate above the flat bands.
     pub(super) fn guess(&self) -> f64 {
         let above = self.gate.value - self.bulk.value;
@@ -164,7 +241,7 @@ impl<const N: usize> Balance<N> {
         let inner = 1.0 + 4.0 * (beta * above - 1.0) / (scale * beta);
         let depleted = gate + scale * 0.5 * (1.0 - inner.max(ROUNDING).sqrt());
         if beta * (depleted - self.bulk.value) < WEAK {
-            return self.bulk.value + above / (1.0 + BULK[0] * body * beta);
+            return self.bulk.value + above / (1.0 + BULK[1] * body * beta);
         }
         let strong = (gate / body).powi(2) / self.minority;
         if gate <= 0.0 || strong <= 1.0 {

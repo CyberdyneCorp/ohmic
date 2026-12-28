@@ -422,7 +422,7 @@ impl Law {
             drift,
             pinch: Dual::constant(0.0),
             length: Dual::constant(self.size.length),
-            edge: self.pinch_off(frame, &surface, conducts),
+            edge: self.pinch_off(frame, &surface),
             mobility,
             current: Dual::constant(0.0),
         };
