@@ -212,7 +212,8 @@ Besides what the table of elements shows, these can follow as `name=value`:
 | `I`, `F`, `G` | `m` |
 | Diode | `area pj m temp dtemp ic` |
 | Bipolar transistor | `area areab areac m temp dtemp icvbe icvce` |
-| Bipolar transistor, VBIC and HICUM | `area m temp dtemp icvbe icvce` |
+| Bipolar transistor, VBIC | `area m temp dtemp icvbe icvce` |
+| Bipolar transistor, HICUM | `m temp dtemp` |
 | JFET, levels 1 and 2 | `area m temp dtemp` |
 | MESFET | `area m icvds icvgs` |
 | MESFET, levels 2 to 4 | `w l m ts td dtemp icvds icvgs` |
@@ -220,6 +221,8 @@ Besides what the table of elements shows, these can follow as `name=value`:
 | GaAs transistor of PSpice | `area m temp dtemp` |
 | IGBT | `area wb agd kp tau m temp dtemp` |
 | MOSFET, levels 1 to 3, 6 and 9 | `w l ad as pd ps nrd nrs m temp dtemp icvds icvgs icvbs` |
+| BSIM1 and BSIM2 | `w l ad as pd ps nrd nrs m icvds icvgs icvbs` |
+| BSIMSOI, levels 10 and 58 | `w l ad as pd ps nrd nrs m temp dtemp nf sa sb sd nbc nseg pdbcp psbcp agbcp agbcp2 agbcpd aebcp nrb frbody rbsb rbdb rth0 cth0 delvto bjtoff soimod rgatemod rbodymod icvds icvgs icvbs icves icvps` |
 
 - **`m`** is the number of equal elements in parallel. **`scale`** multiplies the value of a passive element.
 - **`temp`** is the temperature of this element in degrees Celsius, and **`dtemp`** its distance from that of the circuit.
@@ -267,6 +270,8 @@ R2 a 0 1k tc1=4m m=2
 | GaAs transistor of PSpice | `vgs vgd vds id ig is igs igd gm gds cgs cgd p area m temp` |
 | IGBT | `vce vge vds veb ic ig ie imos icss ibss imult gm rb qeb cge cgc cds ccer p area wb agd kp tau m temp` |
 | MOSFET, levels 1 to 3, 6 and 9 | `id ig ib is ibs ibd vgs vds vbs vbd vth vdsat gm gds gmbs gbs gbd cgs cgd cgb cbs cbd rd rs p w l ad as pd ps nrd nrs m temp` |
+| BSIM1 and BSIM2 | `id ibs ibd vgs vds vbs vbd vth vdsat gm gds gmbs gbs gbd qg qd qb` |
+| BSIMSOI | `id ic isub igidl igisl igs igd igb ibs ibd vgs vds vbs vbd ves deltemp vth vdsat gm gds gmbs gme gbs gbd` |
 | Power MOSFET | `id ig is idio vgs vds vth gm gds cgs cgd cds qgs qgd qdio rd rs p m temp` |
 
 `p` is the power that the device takes up, in watts. `r` of a resistor, `c` of a capacitor and `l` of an inductor are the values
