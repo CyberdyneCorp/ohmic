@@ -145,6 +145,20 @@ fn a_module_cannot_overwrite_the_netlist() {
     }
 }
 
+/// The other files of the same module are complete.
+#[test]
+fn a_file_that_cannot_be_written_stops_no_other() {
+    let [module, deck, _] = guide();
+    let tasks = "integer f, g; initial begin f = $fopen(\"own.txt\"); g = $fopen(\"deck.cir\", \"w\"); \
+                 $fdisplay(g, \"lost\"); $fdisplay(f, \"kept\"); #30 $fdisplay(f, \"%0d\", $time); end\nendmodule";
+    let module = module.replacen("endmodule", tasks, 1);
+    let (code, _, stderr) = ohmic("verilog_two_files", &module, &deck);
+    assert_eq!(code, 0, "{stderr}");
+    assert_eq!(stderr.matches("is not written").count(), 1, "{stderr}");
+    let text = std::fs::read_to_string(written("verilog_two_files", "own.txt")).unwrap();
+    assert_eq!(text, "kept\n30\n");
+}
+
 /// The file of `$dumpvars` also has what only the analog half uses, with the times of its changes.
 #[test]
 fn a_dump_holds_the_variables_of_both_halves() {

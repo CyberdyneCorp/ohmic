@@ -163,7 +163,8 @@ relatives and `PATHPULSE$` in `specify`, and a `defparam` for a part that does n
 
 A file that a module opens to read is searched beside the Verilog file, as those of `$readmemh`. It is read when the netlist is
 loaded, so its name is constant. A module can write files with `$fopen("name.txt", "w")` or `$fopen("name.txt")`. As for the dumps below,
-only a transient analysis writes them, only `ohmic run` and scripts in the terminal interface do so, and never over a file of the netlist. Elsewhere, in the
+only a transient analysis writes them, only `ohmic run` and scripts in the terminal interface do so, and never over a file with
+the text of the netlist or of a module. A file with data, such as that of `$readmemh`, can be replaced. Elsewhere, in the
 browser too, a warning says that the file is not written.
 
 ## Files with the signals of a module

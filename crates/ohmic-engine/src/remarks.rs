@@ -33,8 +33,8 @@ pub(crate) struct Listener {
     is_deaf: bool,
     /// Whether time goes on, so that the files of models have something to say.
     takes_files: bool,
-    /// The elements whose files nobody takes.
-    refused: HashSet<String>,
+    /// The files that nobody takes, with the element that writes them.
+    refused: HashSet<(String, String)>,
     has_begun: bool,
     texts: usize,
     warnings: usize,
@@ -113,11 +113,12 @@ impl Listener {
 
     /// Passes on a part of a file. If nobody takes it, the user learns why, but only once.
     fn write(&mut self, part: &FilePart<'_>, observer: &mut dyn Observer) {
-        if !self.takes_files || self.refused.contains(part.instance) {
+        let file = (part.instance.to_owned(), part.name.to_owned());
+        if !self.takes_files || self.refused.contains(&file) {
             return;
         }
         if let Err(reason) = observer.file(part) {
-            self.refused.insert(part.instance.to_owned());
+            self.refused.insert(file);
             let message = format!("the file `{}` is not written: {reason}", part.name);
             self.warn(part.instance.to_owned(), &message, observer);
         }
