@@ -121,6 +121,7 @@ These are errors that name the statement, unless noted.
 | A body with 6 or 7 nodes and without `rbody` and `rbsh`, levels 10 and 58 | 1 Ω to the contact | 1 mΩ |
 | HICUM of type `pnp` | Only the current of `gmin`, or no operating point | The mirror of `npn` |
 | `area` and `m` of HICUM | `area` scales a part of the model. `m` does not multiply the substrate, and is wrong with `ich` | Both are the number of transistors, with a warning for `area` |
+| HICUM that heats itself without `cth` | Counts with 1 pJ/K, so that the heat lags by `rth` times that | The default of the authors, 0: the heat follows at once |
 | HICUM with `favl` and without `qavl` | No operating point: it divides zero by zero | The avalanche current for a charge next to zero |
 | `flcomp` of HICUM below 2.3 | The equations of 2.1 for any value, and a substrate transistor six times off at 27 °C | As the authors define it |
 | HICUM in `.ac` | `gm` up to 2 % off, and the capacitances with `rbi0` or `flsh=1` are not those of its own transient | The derivatives |

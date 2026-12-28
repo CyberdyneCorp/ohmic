@@ -222,7 +222,7 @@ Besides what the table of elements shows, these can follow as `name=value`:
 | IGBT | `area wb agd kp tau m temp dtemp` |
 | MOSFET, levels 1 to 3, 6 and 9 | `w l ad as pd ps nrd nrs m temp dtemp icvds icvgs icvbs` |
 | BSIM1 and BSIM2 | `w l ad as pd ps nrd nrs m icvds icvgs icvbs` |
-| BSIMSOI, levels 10 and 58 | `w l ad as pd ps nrd nrs m temp dtemp nf sa sb sd nbc nseg pdbcp psbcp agbcp agbcp2 agbcpd aebcp nrb frbody rbsb rbdb rth0 cth0 delvto bjtoff soimod rgatemod rbodymod icvds icvgs icvbs icves icvps` |
+| BSIMSOI, levels 10 and 58 | `w l ad as pd ps nrd nrs m temp dtemp nf sa sb sd nbc nseg pdbcp psbcp agbcp agbcp2 agbcpd aebcp nrb frbody rbsb rbdb rth0 cth0 delvto bjtoff soimod rgatemod rbodymod icvds icvgs icvbs icves` |
 
 - **`m`** is the number of equal elements in parallel. **`scale`** multiplies the value of a passive element.
 - **`temp`** is the temperature of this element in degrees Celsius, and **`dtemp`** its distance from that of the circuit.

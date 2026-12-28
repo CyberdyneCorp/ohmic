@@ -207,7 +207,7 @@ const ROWS: Row[] = [
     "w l ad as pd ps nrd nrs m ic icvds icvgs icvbs temp dtemp delvto mulu0 acnqsmod nqsmod geo " +
       "nf min sa sb sd sca scb scc sc rbdb rbsb rbpb rbps rbpd xgw ngcon trnqsmod rbodymod rgatemod geomod rgeomod " +
       "delvt0 wnflag mult_i mult_q mult_fn soimod bjtoff nbc nseg pdbcp psbcp agbcp agbcp2 agbcpd aebcp " +
-      "nrb frbody rth0 cth0 icves icvps vbsusr",
+      "nrb frbody rth0 cth0 icves vbsusr",
   ],
   [
     "t",
