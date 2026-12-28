@@ -8,6 +8,9 @@ use std::sync::Arc;
 use super::scope::{ScopeId, Symbol};
 use super::{Elaborator, Value};
 
+/// How many opening parentheses an index can have.
+const MOST_PARENTHESES: usize = 50;
+
 /// The last part of a name.
 pub(super) fn last(name: &str) -> &str {
     name.rsplit('.').next().unwrap_or(name)
@@ -70,6 +73,9 @@ impl Elaborator<'_> {
     /// `name[index]` with the value of the index.
     fn with_index(&self, scope: ScopeId, part: &str) -> Option<String> {
         let Some((name, index)) = part.split_once('[') else { return Some(part.to_owned()) };
+        if index.matches('(').count() > MOST_PARENTHESES {
+            return None;
+        }
         let (index, mut rest) = self.sum(scope, index)?;
         (rest.next() == Some(']') && rest.next().is_none()).then(|| format!("{name}[{index}]"))
     }
@@ -104,8 +110,12 @@ impl Elaborator<'_> {
         }
     }
 
-    /// A number or a name. Anything else has no meaning in an index.
+    /// A number, a name or a sum in parentheses. Anything else has no meaning in an index.
     fn factor<'t>(&self, scope: ScopeId, text: &'t str) -> Option<(i64, std::str::Chars<'t>)> {
+        if let Some(inner) = text.strip_prefix('(') {
+            let (value, mut rest) = self.sum(scope, inner)?;
+            return (rest.next() == Some(')')).then_some((value, rest));
+        }
         let is_part = |c: char| c.is_ascii_alphanumeric() || matches!(c, '_' | '$');
         let length = text.len() - text.trim_start_matches(is_part).len();
         let (word, rest) = text.split_at(length);

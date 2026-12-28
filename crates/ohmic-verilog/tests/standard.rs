@@ -330,3 +330,17 @@ fn times_are_read_in_the_unit_of_timeformat() {
         &["1 10", "10345 0.5"],
     );
 }
+
+/// 12.5: the index of a generated block in a name is a constant expression.
+#[test]
+fn names_of_generated_blocks_have_calculated_indices() {
+    writes(
+        "module m; genvar i;
+            for (i = 0; i < 4; i = i + 1) begin : g
+                reg [3:0] r = i; wire [3:0] next = g[(i + 3) % (2 * 2)].r;
+            end
+            initial #1 $display(\"%0d %0d %0d\", g[0].next, g[1].next, g[((3))].next);
+        endmodule",
+        &["3 0 2"],
+    );
+}

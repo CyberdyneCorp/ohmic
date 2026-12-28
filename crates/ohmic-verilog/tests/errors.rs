@@ -108,6 +108,7 @@ fn mistakes_have_a_place_and_a_reason() {
         ("initial w = 1;", "VA010", "a net"),
         ("assign r = 1;", "VA010", "a variable"),
         ("reg r;", "VA009", "twice"),
+        ("reg \\b.q ; if (1) begin : b reg q; end initial b.q = 1;", "VA008", "no `b.q`"),
         ("initial r = 1", "VA006", "expected `;`"),
         ("initial r = ;", "VA006", "an expression"),
         ("wire begin;", "VA006", "reserved"),

@@ -170,7 +170,9 @@ impl Elaborator<'_> {
         let mut at = Some(scope);
         while let Some(id) = at {
             if let Some(symbol) = self.scope(id).names.get(name) {
-                return Some((id, symbol));
+                // `\a.q ` and `a.q` are the same text here, so nobody knows which one is meant.
+                let is_doubtful = name.contains('.') && self.find_path(scope, name).is_some();
+                return (!is_doubtful).then_some((id, symbol));
             }
             at = self.scope(id).parent;
         }
@@ -201,7 +203,13 @@ impl Elaborator<'_> {
 
     pub(super) fn unknown_name(word: &Word) -> Box<Problem> {
         let message = format!("there is no `{}` here", word.text);
-        Problem::error(code::UNKNOWN_NAME, word.place, message).into()
+        let problem = Problem::error(code::UNKNOWN_NAME, word.place, message);
+        if !word.text.contains('[') {
+            return problem.into();
+        }
+        problem
+            .with_help("an index in it can have numbers, parameters, `+ - * / %` and parentheses")
+            .into()
     }
 
     pub(super) fn wrong_kind(place: Place, name: &str, wanted: &str) -> Box<Problem> {
