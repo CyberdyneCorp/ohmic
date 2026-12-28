@@ -1,0 +1,15 @@
+[package]
+name = "ohmic-tcad"
+description = "Physical simulation of semiconductor devices, described by cards in the format of CIDER"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ohmic-base.workspace = true
+ohmic-device.workspace = true
+ohmic-models.workspace = true

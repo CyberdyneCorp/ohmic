@@ -84,6 +84,13 @@ impl Card {
         found
     }
 
+    /// The places in [`text`](Self::text) of the lines that were joined.
+    pub(crate) fn lines(&self) -> impl Iterator<Item = Range<usize>> + '_ {
+        let ends = self.pieces.iter().skip(1).map(|next| next.0 - 1);
+        let starts = self.pieces.iter().map(|piece| piece.0);
+        starts.zip(ends.chain([self.text.len()])).map(|(start, end)| start..end)
+    }
+
     /// The first word in lower case, such as `.param` or `r1`.
     #[must_use]
     pub fn keyword(&self) -> String {

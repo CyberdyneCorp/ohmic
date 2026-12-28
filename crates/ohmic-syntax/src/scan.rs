@@ -184,6 +184,15 @@ impl<'a> Scanner<'a> {
         Some(Word { text, span })
     }
 
+    /// A word, or a value in quotes or braces.
+    pub(crate) fn value(&mut self) -> Scanned<Value> {
+        if let Some('\'' | '"' | '{') = self.peek() {
+            return self.quoted();
+        }
+        let unexpected = self.error(code::MALFORMED_STATEMENT, "unexpected character");
+        self.word().map(Value::Word).ok_or(unexpected)
+    }
+
     /// `name=expression ...`, where commas may separate the definitions.
     /// `name(arguments)=expression` defines a function.
     pub(crate) fn definitions(&mut self) -> Scanned<Vec<Definition>> {

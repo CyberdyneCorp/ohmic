@@ -30,7 +30,7 @@ fn shape(letter: char, dialect: Dialect) -> Shape {
         'd' => Shape {
             kind: ElementKind::Diode,
             nodes: (2, 2),
-            models: &["d"],
+            models: &["d", "numd"],
             accepted: Accepted {
                 numbers: &["area", "pj", "w", "l", "m", "ic", "temp", "dtemp"],
                 lists: &[],
@@ -119,6 +119,10 @@ const IGBT: Accepted = Accepted {
     flags: &["off"],
 };
 
+/// What a `D` element with a physical description accepts.
+const NUMERICAL: Accepted =
+    Accepted { numbers: &["area", "m", "temp", "dtemp"], lists: &[], flags: &["off"] };
+
 /// Whether the model is a vertical power MOSFET.
 fn is_power(model: &ModelCard) -> bool {
     matches!(model.kind.as_str(), "vdmosn" | "vdmosp")
@@ -140,6 +144,7 @@ fn accepted_with(model: &ModelCard, usual: Accepted) -> Accepted {
         Some(names) => Accepted { numbers: names.numbers, lists: names.lists, flags: names.flags },
         None if is_power(model) => POWER,
         None if model.kind == "nigbt" => IGBT,
+        None if model.kind == "numd" => NUMERICAL,
         None => usual,
     }
 }

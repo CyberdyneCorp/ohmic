@@ -44,6 +44,7 @@ Dependencies point down only.
 | 1 | `ohmic-device` | The device trait, stamps, parameter descriptors, conformance tests |
 | 2 | `ohmic-models` | Built-in devices |
 | 3 | `ohmic-bsim` | BSIM3 and BSIM4, on the parts that `ohmic_models::kit` shares |
+| 3 | `ohmic-tcad` | Devices simulated from their doping, as in CIDER: [design](../crates/ohmic-tcad/DESIGN.md). Diodes in one dimension so far |
 | 4 | `ohmic-circuit` | Parameters, subcircuits, model lookup, compiled circuit |
 | 5 | `ohmic-engine` | Newton, integration, analyses |
 | 6 | `ohmic-rf` | Periodic steady state by shooting and by harmonic balance |
@@ -56,7 +57,7 @@ Dependencies point down only.
 | 8 | `ohmic-cli`, `ohmic-tui`, `ohmic-server`, `ohmic-gpu` | Front ends and batched GPU runs |
 | 8 | `ohmic-wasm` | The simulator as a WebAssembly library, for the page in `web` |
 | 8 | `ohmic-python` | The Python package, in the folder `python` with a workspace of its own |
-| later | `ohmic-capi`, `ohmic-cider` | One milestone each |
+| later | `ohmic-capi` | A milestone |
 
 **Device contract.** A device returns its static current `f`, its charge `q`, and their
 derivatives `G` and `C`. The engine alone integrates. One evaluation then serves operating point,
@@ -318,7 +319,7 @@ The first error of the 342 netlists that failed in Ohmic at the third count, by 
 
 | Reason | Netlists | Of these ngspice runs |
 | --- | --- | --- |
-| Device simulation of CIDER: `nbjt`, `numos`, `numd` | 57 | 0 |
+| Device simulation of CIDER: `nbjt`, `numos`, `numd`. Five with diodes in one dimension run since | 57 | 0 |
 | An `N` or `A` element whose compiled model is loaded elsewhere, or not at all | 40 | 0 |
 | A model that Ohmic does not have: BSIM-SOI, BSIM1, BSIM2 and HICUM built in, MESA and HFET | 38 | 32 |
 | Nothing to simulate: a part of a netlist, or a script without an analysis | 35 | 3 |
@@ -390,4 +391,4 @@ they stay out of distributions until their origin is confirmed.
 | Load compiled Verilog-A models | No. Their source is compiled by our own `ohmic-veriloga` |
 | BSIM3 and BSIM4 | Derived from Berkeley's code under its terms, all in `ohmic-bsim` |
 | HiSIM licence terms, which a direct translation may inherit | Verilog-A route. The source needs a registration, so it was not tried |
-| CIDER, SOI3, NDEV, Tcl, X11 plots | CIDER last; the others left out |
+| CIDER, SOI3, NDEV, Tcl, X11 plots | CIDER in rounds: diodes in one dimension are done, then transistors, two dimensions and MOS. The others left out |

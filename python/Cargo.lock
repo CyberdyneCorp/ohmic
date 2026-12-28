@@ -143,6 +143,7 @@ dependencies = [
  "ohmic-event",
  "ohmic-models",
  "ohmic-syntax",
+ "ohmic-tcad",
  "ohmic-verilog",
  "ohmic-veriloga",
 ]
@@ -258,6 +259,15 @@ version = "0.1.0"
 dependencies = [
  "num-complex",
  "ohmic-base",
+]
+
+[[package]]
+name = "ohmic-tcad"
+version = "0.1.0"
+dependencies = [
+ "ohmic-base",
+ "ohmic-device",
+ "ohmic-models",
 ]
 
 [[package]]

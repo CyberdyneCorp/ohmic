@@ -74,7 +74,9 @@ pub(crate) fn built_in(kind: &str) -> Option<&'static str> {
 
 /// Whether a built-in model has this type.
 pub(crate) fn is_built_in(kind: &str) -> bool {
-    KINDS.iter().any(|(name, _)| *name == kind) || ohmic_event::ports(kind).is_some()
+    KINDS.iter().any(|(name, _)| *name == kind)
+        || ohmic_event::ports(kind).is_some()
+        || ohmic_tcad::KINDS.contains(&kind)
 }
 
 /// The name that a `.model` statement defines.
@@ -196,6 +198,9 @@ impl Scopes {
         name: &str,
         command: &Command,
     ) -> Option<ModelCard> {
+        if let Some(card) = self.numerical_model(scope, name, command) {
+            return card;
+        }
         let mut flat = Flat::new(&command.args);
         // The first value is the name, which is known.
         flat.positional.next();

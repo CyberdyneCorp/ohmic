@@ -24,6 +24,7 @@ mod matrices;
 mod memory;
 mod model;
 mod modules;
+mod numerical;
 pub mod outline;
 mod outside;
 mod parsed;
@@ -358,6 +359,26 @@ fn build(
     })
 }
 
+/// Builds the devices with a physical description, which come last.
+fn build_numerical(
+    elaborator: &mut Elaborator,
+    specs: &[ElementSpec],
+    layout: &mut CircuitLayout,
+) -> Option<Vec<Box<dyn DeviceBatch>>> {
+    let mut warnings = Vec::new();
+    match numerical::build(specs, &elaborator.options, layout, &mut warnings) {
+        Ok(batches) => {
+            warn(elaborator, &warnings);
+            numerical::warn_of_gaps(elaborator, specs);
+            Some(batches)
+        }
+        Err(error) => {
+            reject(elaborator, specs, &error);
+            None
+        }
+    }
+}
+
 /// The names of all lines, those that others contain included. Also says what
 /// `.sens` leaves out.
 fn lines(elaborator: &mut Elaborator) -> HashSet<String> {
@@ -480,7 +501,8 @@ fn warn_of_names(
     }
 }
 
-/// Builds the `A` elements and the lines. The outer `None` means that an error was reported.
+/// Builds the `A` elements and the lines, and then what has to be last. The outer `None` means
+/// that an error was reported.
 #[allow(clippy::option_option, reason = "the outer level is an error that was reported")]
 fn build_code_models(
     elaborator: &mut Elaborator,
@@ -536,6 +558,7 @@ fn build_code_models(
                 let span = elaborator.elements[&instance].span;
                 elaborator.scopes.warn(code::INFORMATION_IGNORED, message, span);
             }
+            batches.extend(build_numerical(elaborator, specs, layout)?);
             Some(built.events)
         }
         Err(SimError::Cancelled) if elaborator.scopes.is_stopped() => None,
@@ -607,6 +630,7 @@ fn reject(elaborator: &mut Elaborator, specs: &[ElementSpec], first: &SimError) 
         let options = &elaborator.options;
         let result = outside.build(one, options, &mut layout, &mut allowance, &mut warnings);
         errors.extend(result.err());
+        errors.extend(numerical::build(one, options, &mut layout, &mut warnings).err());
         if allowance.values == 0 {
             break;
         }
