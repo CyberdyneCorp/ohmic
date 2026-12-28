@@ -67,7 +67,8 @@ impl<'a> Currents<'a> {
     pub(crate) fn begin(&mut self, longest: f64) {
         self.read_charges();
         let history = History::new(&[], &self.charges, longest);
-        self.integration = Some((history, Formula::new(self.charges.len(), Vec::new())));
+        self.integration =
+            Some((history, Formula::new(self.charges.len(), Vec::new(), Vec::new())));
     }
 
     /// Starts one from given voltages. There are no currents before the first step.

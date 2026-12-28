@@ -79,6 +79,13 @@ impl MatrixMap {
         self.stamps.iter().map(|&(slot, position)| (slot as usize, position as usize))
     }
 
+    /// The stamps in some equations.
+    pub(crate) fn stamps_in(&self, topology: &Topology, rows: &[Unknown]) -> Vec<(usize, usize)> {
+        let mut is_wanted = vec![false; topology.unknowns.len()];
+        rows.iter().for_each(|row| is_wanted[row.index()] = true);
+        self.stamps().filter(|&(slot, _)| is_wanted[topology.entries[slot].0.index()]).collect()
+    }
+
     /// Writes `G + rate C`.
     pub(crate) fn assemble(&self, g: &[f64], c: &[f64], rate: f64, values: &mut [f64]) {
         values.fill(0.0);

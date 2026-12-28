@@ -139,6 +139,7 @@ pub(crate) fn run_to_end(
         formula: Formula::new(
             charge.len(),
             derivatives.iter().map(|(row, _)| row.index()).collect(),
+            circuit.topology.fast.iter().map(|row| row.index()).collect(),
         ),
         derivatives,
         rates: Vec::with_capacity(charge.len()),
@@ -343,9 +344,11 @@ impl March<'_> {
     fn attempt(&mut self, proposal: &Proposal, run: &Run<'_>) -> SimResult<Solution> {
         let options = &self.circuit.options;
         self.formula.prepare(options.method, proposal.order, proposal.time, &self.history);
+        self.formula.settle(proposal.time, &self.history, self.stepper.smooth_points());
         let problem = Problem {
             charge: Some(ChargeTerm {
                 rate: self.formula.rate,
+                share: self.formula.share(),
                 history: &self.formula.history,
                 accepted: &self.solution.state,
             }),
