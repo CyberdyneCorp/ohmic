@@ -170,7 +170,7 @@ const ROWS: Row[] = [
     "q",
     "Bipolar transistor",
     "Q1 c b e [substrate [temperature]] model [area]",
-    "The Gummel-Poon model, or VBIC with level 4 or 9, of type npn or pnp. Only VBIC has a temperature node.",
+    "The Gummel-Poon model, VBIC with level 4 or 9, or HICUM Level 2 with level 8, of type npn or pnp. The last two have a temperature node.",
     "Q${1} ${c} ${b} ${e} ${model}",
     3,
     "npn pnp",
@@ -188,25 +188,26 @@ const ROWS: Row[] = [
   ],
   [
     "z",
-    "MESFET, or IGBT of PSpice and LTspice",
-    "Z1 d g s model [area]  or  Z1 c g e model [area= wb= agd= kp= tau= m=]",
-    "The model of Statz for GaAs transistors, of type nmf or pmf. In netlists for PSpice it is the IGBT of Hefner, of type nigbt, and in those for LTspice either of them. An IGBT takes area, wb, agd, kp, tau, m, off, temp and dtemp.",
+    "MESFET or HFET, or IGBT of PSpice and LTspice",
+    "Z1 d g s model [area]  or  Z1 d g s model w= l= [m=]  or  Z1 c g e model [area= wb= agd= kp= tau= m=]",
+    "The model of Statz for GaAs transistors, of type nmf or pmf, or with level 2 to 4 those of Shur. HFETs have the type nhfet or phfet and level 5 or 6. All but the model of Statz take w and l in place of area. In netlists for PSpice it is the IGBT of Hefner, of type nigbt, and in those for LTspice either of them. An IGBT takes area, wb, agd, kp, tau, m, off, temp and dtemp.",
     "Z${1} ${d} ${g} ${s} ${model}",
     3,
-    "nmf pmf nigbt",
-    "area m ic icvds icvgs wb agd kp tau temp dtemp",
+    "nmf pmf nhfet phfet nigbt",
+    "area w l m ic icvds icvgs ts td wb agd kp tau temp dtemp",
   ],
   [
     "m",
     "MOSFET",
-    "M1 d g s b model w= l= [ad= as= pd= ps= m=]",
-    "Of type nmos or pmos: levels 1 to 3, 6 and 9, or BSIM3 and BSIM4. A model of type vdmos has no node b. The parameters from delvto on belong to BSIM3 and BSIM4, and nqsmod and geo to BSIM3 only.",
+    "M1 d g s b [contact [body [temperature]]] model w= l= [ad= as= pd= ps= m=]",
+    "Of type nmos or pmos: levels 1 to 3, 6 and 9, or BSIM1 to BSIM4 and BSIMSOI. Only BSIMSOI has more than four nodes, and b is the substrate there. A model of type vdmos has no node b. The parameters from delvto on belong to these models: nqsmod and geo to BSIM3, and those from soimod on to BSIMSOI.",
     "M${1} ${d} ${g} ${s} ${b} ${model} w=${10u} l=${1u}",
     4,
     "nmos pmos",
     "w l ad as pd ps nrd nrs m ic icvds icvgs icvbs temp dtemp delvto mulu0 acnqsmod nqsmod geo " +
       "nf min sa sb sd sca scb scc sc rbdb rbsb rbpb rbps rbpd xgw ngcon trnqsmod rbodymod rgatemod geomod rgeomod " +
-      "delvt0 wnflag mult_i mult_q mult_fn",
+      "delvt0 wnflag mult_i mult_q mult_fn soimod bjtoff nbc nseg pdbcp psbcp agbcp agbcp2 agbcpd aebcp " +
+      "nrb frbody rth0 cth0 icves icvps vbsusr",
   ],
   [
     "t",
