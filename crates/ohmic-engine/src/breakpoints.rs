@@ -12,8 +12,8 @@ pub(crate) struct Breakpoints<'a> {
     circuit: &'a Circuit,
     /// The end of the analysis, which counts as a corner.
     stop: f64,
-    /// A corner that no device asks for.
-    extra: Option<f64>,
+    /// Corners that no device asks for.
+    extra: &'a [f64],
     /// Corners closer together than this are one.
     spacing: f64,
 }
@@ -23,7 +23,7 @@ impl<'a> Breakpoints<'a> {
     pub(crate) const fn new(
         circuit: &'a Circuit,
         stop: f64,
-        extra: Option<f64>,
+        extra: &'a [f64],
         spacing: f64,
     ) -> Self {
         Self { circuit, stop, extra, spacing }
@@ -38,8 +38,8 @@ impl<'a> Breakpoints<'a> {
     pub(crate) fn after(&self, time: f64) -> SimResult<f64> {
         let distinct = time + self.spacing_at(time);
         let mut next = self.stop;
-        if let Some(extra) = self.extra.filter(|&extra| extra > distinct) {
-            next = next.min(extra);
+        for extra in self.extra.iter().filter(|&&extra| extra > distinct) {
+            next = next.min(*extra);
         }
         for batch in &self.circuit.batches {
             // Asking from `distinct` skips corners that count as this one, however

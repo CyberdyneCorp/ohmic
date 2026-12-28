@@ -3,6 +3,7 @@
 use ohmic_results::raw::INTEGRATED_NOISE;
 use ohmic_results::{BALANCE, LOAD_PULL, PERIODIC_NOISE, Quantity, SHOOTING};
 
+use super::stops::Request;
 use super::{Done, Interpreter};
 use crate::expr::{Window, densities, interpolated, smoothed, transform};
 use crate::lexer::words;
@@ -35,12 +36,14 @@ impl Interpreter<'_> {
     pub(super) fn analysis_command(&mut self, keyword: &str, text: &str) -> Option<Done> {
         Some(match keyword {
             "run" if text.is_empty() => {
+                self.prepare_pauses(None);
                 let outcome = self.simulator.run_netlist();
                 self.keep(outcome)
             }
             "run" => Err("`run` with a file name is not supported; use `write`".to_owned()),
             "op" | "dc" | "ac" | "tran" | "noise" | "tf" | "sens" | "pz" | "sp" | "disto"
             | "pss" | "hb" | "pnoise" | "loadpull" => {
+                self.prepare_pauses(None);
                 let outcome = self.simulator.analyze(format!("{keyword} {text}").trim_end());
                 self.keep(outcome)
             }
@@ -55,7 +58,7 @@ impl Interpreter<'_> {
 
     /// Makes plots of results. Those of a failed analysis are kept, as far as
     /// they go, and the error is reported.
-    fn keep(&mut self, outcome: Outcome) -> Done {
+    pub(super) fn keep(&mut self, outcome: Outcome) -> Done {
         self.simulated = true;
         // Scripts read here whether the last analysis failed.
         let status = f64::from(u8::from(outcome.error.is_some()));
@@ -63,7 +66,8 @@ impl Interpreter<'_> {
         if outcome.transient.is_some() {
             self.transient = outcome.transient;
         }
-        for table in outcome.tables {
+        let waited = self.waiting.take().filter(|_| outcome.continues).map(|(plot, _)| plot);
+        for (index, table) in outcome.tables.into_iter().enumerate() {
             let is_companion = COMPANIONS.contains(&table.info.analysis);
             let is_noise = ["noise", INTEGRATED_NOISE].contains(&table.info.analysis);
             let mut plot = Plot::from_table(table);
@@ -71,12 +75,17 @@ impl Interpreter<'_> {
                 square(&mut plot);
             }
             self.reduce(&mut plot);
+            if let Some(waited) = waited.filter(|_| index == 0) {
+                self.plots.extend(waited, plot);
+                continue;
+            }
             let before = self.plots.current_index();
             self.plots.add(plot);
             if is_companion {
                 self.plots.select(before);
             }
         }
+        self.waiting = outcome.waits_at.map(|time| (self.plots.current_index(), time));
         self.warn_of_results();
         outcome.error.map_or(Ok(()), Err)
     }
@@ -84,17 +93,19 @@ impl Interpreter<'_> {
     /// `save v(out) @m1[gm]`: what to keep from the next analyses.
     fn save(&mut self, text: &str) -> Done {
         for name in words(text) {
-            if !self.saves.contains(&name) {
-                self.saves.push(name);
-            }
+            self.ask(Request::Save(name));
         }
-        if self.saves.is_empty() { Err("name what to save".to_owned()) } else { Ok(()) }
+        if text.is_empty() { Err("name what to save".to_owned()) } else { Ok(()) }
     }
 
     /// Applies `save` to new results.
     fn reduce(&mut self, plot: &mut Plot) {
         let mut kept: Vec<usize> = Vec::new();
-        for name in self.saves.clone() {
+        let saves = self.requests.iter().filter_map(|(_, request)| match request {
+            Request::Save(name) => Some(name.clone()),
+            Request::Stop(_) => None,
+        });
+        for name in saves.collect::<Vec<_>>() {
             let quantity = name
                 .strip_prefix('@')
                 .and_then(|name| name.strip_suffix(']'))

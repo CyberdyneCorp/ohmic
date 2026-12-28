@@ -38,7 +38,7 @@ const SPACING: f64 = 1e-11;
 
 /// Accepts every point and doubles every step.
 fn walk(circuit: &Circuit) -> Vec<Proposal> {
-    let breakpoints = Breakpoints::new(circuit, 1.0, None, SPACING);
+    let breakpoints = Breakpoints::new(circuit, 1.0, &[], SPACING);
     let mut stepper = Stepper::new(LIMITS);
     let mut taken = Vec::new();
     while stepper.time() < 1.0 {
@@ -72,7 +72,7 @@ fn corners_and_the_end_are_hit_exactly() {
 #[test]
 fn rejected_steps_shrink_until_the_shortest_one_fails() {
     let circuit = circuit(&[0.5]);
-    let breakpoints = Breakpoints::new(&circuit, 1.0, None, SPACING);
+    let breakpoints = Breakpoints::new(&circuit, 1.0, &[], SPACING);
     let mut stepper = Stepper::new(LIMITS);
     let mut last = f64::INFINITY;
     let mut attempts = 0;
@@ -92,7 +92,7 @@ fn rejected_steps_shrink_until_the_shortest_one_fails() {
 #[test]
 fn a_corner_is_not_lost_when_the_step_to_it_is_rejected() {
     let circuit = circuit(&[1e-3]);
-    let breakpoints = Breakpoints::new(&circuit, 1.0, None, SPACING);
+    let breakpoints = Breakpoints::new(&circuit, 1.0, &[], SPACING);
     let mut stepper = Stepper::new(LIMITS);
     let mut times = Vec::new();
     while stepper.time() < 0.01 {
@@ -123,14 +123,14 @@ fn a_device_that_repeats_a_breakpoint_is_reported() {
     }
     let mut circuit = circuit(&[]);
     circuit.batches.push(Box::new(Batch(vec![Stuck])));
-    let breakpoints = Breakpoints::new(&circuit, 1.0, None, SPACING);
+    let breakpoints = Breakpoints::new(&circuit, 1.0, &[], SPACING);
     assert!(breakpoints.after(0.0).unwrap_err().to_string().contains("breakpoint"));
 }
 
 #[test]
 fn a_disturbance_is_a_corner_for_one_step() {
     let circuit = circuit(&[0.3]);
-    let breakpoints = Breakpoints::new(&circuit, 1.0, None, SPACING);
+    let breakpoints = Breakpoints::new(&circuit, 1.0, &[], SPACING);
     // Known before: the steps lead up to it.
     let mut stepper = Stepper::new(LIMITS);
     let mut proposal = stepper.propose(&breakpoints, 0.01).unwrap();
@@ -166,7 +166,7 @@ fn a_disturbance_is_a_corner_for_one_step() {
 #[test]
 fn time_never_stands_still() {
     let circuit = circuit(&[0.5]);
-    let breakpoints = Breakpoints::new(&circuit, 1.0, None, SPACING);
+    let breakpoints = Breakpoints::new(&circuit, 1.0, &[], SPACING);
     let mut stepper = Stepper::new(LIMITS);
     let mut count = 0;
     while stepper.time() < 0.5 {

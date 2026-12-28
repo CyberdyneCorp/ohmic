@@ -8,6 +8,7 @@ mod events;
 mod files;
 mod measures;
 mod settings;
+mod stops;
 mod values;
 mod vectors;
 
@@ -16,6 +17,7 @@ use std::path::PathBuf;
 use ohmic_base::CancelToken;
 use ohmic_session::Random;
 
+use self::stops::Request;
 use crate::expr::Definitions;
 use crate::lexer::{Line, Redirect, redirect, unquoted, words};
 use crate::plot::Plots;
@@ -27,7 +29,7 @@ use crate::variables::{Setting, Variables, enclosed, substitute};
 const MAX_SOURCES: usize = 20;
 
 /// Commands in which `>` does not send the output to a file.
-const KEEPS_ARROWS: [&str; 6] = ["let", "define", "set", "shell", "system", "circbyline"];
+const KEEPS_ARROWS: [&str; 7] = ["let", "define", "set", "shell", "system", "circbyline", "stop"];
 
 /// How a script may use the computer.
 #[derive(Clone, Debug, Default)]
@@ -86,8 +88,11 @@ pub struct Interpreter<'a> {
     variables: Variables,
     definitions: Definitions,
     random: Random,
-    /// What `save` asked to keep. Empty means everything.
-    saves: Vec<String>,
+    /// What `save` and `stop` ask for, with the numbers that `status` shows.
+    requests: Vec<(usize, Request)>,
+    request_count: usize,
+    /// The plot of a transient analysis that waits for `resume`, and its time.
+    waiting: Option<(usize, f64)>,
     /// The directory of file names; `cd` changes it.
     directory: PathBuf,
     /// Output on its way to a file.
@@ -129,7 +134,9 @@ impl<'a> Interpreter<'a> {
             variables: Variables::from([("oscompiled".to_owned(), operating_system())]),
             definitions: Definitions::new(),
             random: Random::new(1),
-            saves: Vec::new(),
+            requests: Vec::new(),
+            request_count: 0,
+            waiting: None,
             directory: PathBuf::new(),
             captured: None,
             transient: None,
@@ -163,6 +170,11 @@ impl<'a> Interpreter<'a> {
         if !self.typed.is_empty() {
             self.errors += 1;
             self.console.error("the circuit of `circbyline` has no `.end`, so it was not read");
+        }
+        if let Some((_, time)) = self.waiting {
+            self.warn(&format!(
+                "a transient analysis still waits at {time:e} s; `resume` goes on with it"
+            ));
         }
         Report { ending, errors: self.errors, simulated: self.simulated }
     }
@@ -449,6 +461,7 @@ impl<'a> Interpreter<'a> {
             .vector_command(keyword, text)
             .or_else(|| self.array_command(keyword, text))
             .or_else(|| self.analysis_command(keyword, text))
+            .or_else(|| self.stop_command(keyword, text))
             .or_else(|| self.change_command(keyword, text))
             .or_else(|| self.circuit_command(keyword, text))
             .or_else(|| self.event_command(keyword, text))
@@ -464,26 +477,21 @@ impl<'a> Interpreter<'a> {
     fn known_but_unsupported(&mut self, keyword: &str) -> Option<Done> {
         const DRAWING: [&str; 7] =
             ["plot", "iplot", "gnuplot", "pyplot", "hardcopy", "asciiplot", "xgraph"];
-        const UNSUPPORTED: [&str; 20] = [
+        const UNSUPPORTED: [&str; 15] = [
             "ac_analysis",
             "alias",
             "aspice",
             "bug",
             "check_ifparm",
             "codemodel",
-            "delete",
             "devhelp",
             "history",
             "inventory",
             "iprint",
             "psd",
-            "resume",
             "show",
             "showmod",
             "spec",
-            "status",
-            "step",
-            "stop",
             "trace",
         ];
         if DRAWING.contains(&keyword) {

@@ -32,6 +32,14 @@ impl Data {
         (0..self.len()).map(|index| self.extended(index))
     }
 
+    /// Adds the values of another vector at the end.
+    pub(crate) fn append(&mut self, more: Self) {
+        match (self, more) {
+            (Self::Real(values), more) => values.extend(more.reals()),
+            (Self::Complex(values), more) => values.extend(more.iter()),
+        }
+    }
+
     /// The real parts.
     pub(crate) fn reals(&self) -> Vec<f64> {
         match self {

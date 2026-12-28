@@ -1,5 +1,7 @@
 //! Transient analysis.
 
+pub(crate) mod paused;
+
 use ohmic_base::{SimError, SimResult, SimWarning, Unknown};
 use ohmic_device::{Circuit, Integration, Options, UnknownKind};
 use ohmic_results::{Progress, Run};
@@ -95,86 +97,146 @@ pub(crate) fn run_to_end(
     listener: Listener,
     run: &mut Run<'_>,
 ) -> SimResult<Solution> {
-    crate::toolkit::forbid_frequency(circuit, "an analysis in time")?;
-    let mut newton = Newton::stoppable(circuit, run.cancel)?;
-    let (solution, charge, currents) = starting_state(circuit, window, uic, &mut newton, run)?;
-    newton.begin_steps(circuit, &Conditions::new(circuit, true));
-    let work = &mut newton.work;
-    work.start_iterations = std::mem::take(&mut work.iterations);
-    if let Some(events) = &mut newton.events {
-        events.begin(&Conditions::new(circuit, true).at(&solution, false), uic);
+    let mut course = Course::begin(circuit, window, uic, listener, run)?;
+    // Nobody asked for a pause, so this is the end.
+    course.go_on(&[], &mut || false, run)?;
+    Ok(course.march.solution)
+}
+
+/// A transient analysis with its results so far.
+struct Course<'a> {
+    march: March<'a>,
+    window: Window,
+    uic: bool,
+    /// Corners closer than this are one.
+    spacing: f64,
+    rest: Rest,
+    rows: EventRows,
+    has_ended: bool,
+}
+
+impl<'a> Course<'a> {
+    /// Solves the start and writes the first row.
+    fn begin(
+        circuit: &'a Circuit,
+        window: &Window,
+        uic: bool,
+        listener: Listener,
+        run: &mut Run<'_>,
+    ) -> SimResult<Self> {
+        crate::toolkit::forbid_frequency(circuit, "an analysis in time")?;
+        let mut newton = Newton::stoppable(circuit, run.cancel)?;
+        let (solution, charge, currents) = starting_state(circuit, window, uic, &mut newton, run)?;
+        newton.begin_steps(circuit, &Conditions::new(circuit, true));
+        let work = &mut newton.work;
+        work.start_iterations = std::mem::take(&mut work.iterations);
+        if let Some(events) = &mut newton.events {
+            events.begin(&Conditions::new(circuit, true).at(&solution, false), uic);
+        }
+        run.sink.begin(&crate::transient_table(circuit))?;
+        let limits = window.limits();
+        let spacing = CORNER_SPACING * limits.shortest;
+        let derivatives = damped_derivatives(circuit);
+        let march = March {
+            history: History::new(&solution.x, &charge, window.longest),
+            formula: Formula::new(
+                charge.len(),
+                derivatives.iter().map(|(row, _)| row.index()).collect(),
+                circuit.topology.fast.iter().map(|row| row.index()).collect(),
+            ),
+            method: circuit.options.method,
+            derivatives,
+            rates: Vec::with_capacity(charge.len()),
+            stepper: Stepper::new(limits),
+            longest: window.longest,
+            spacing,
+            circuit,
+            newton,
+            solution,
+            spare: None,
+            currents,
+            listener,
+        };
+        let rest = Rest::new(&march.solution);
+        let rows = EventRows::new(&circuit.topology, &march.solution.x);
+        let mut course =
+            Self { march, window: *window, uic, spacing, rest, rows, has_ended: false };
+        let writer = RowWriter::of_unknowns(circuit);
+        course.march.write_openings(run, &writer, window.start)?;
+        course.write_start(writer, run)?;
+        Ok(course)
     }
 
-    run.sink.begin(&crate::transient_table(circuit))?;
-    let limits = window.limits();
-    // Starting from given voltages, currents jump at first. ngspice places a
-    // corner at the first output step to damp the ringing this causes.
-    let extra = uic.then_some(window.step);
-    let spacing = CORNER_SPACING * limits.shortest;
-    let breakpoints = Breakpoints::new(circuit, window.stop, extra, spacing);
-    let derivatives = damped_derivatives(circuit);
-    let mut march = March {
-        history: History::new(&solution.x, &charge, window.longest),
-        formula: Formula::new(
-            charge.len(),
-            derivatives.iter().map(|(row, _)| row.index()).collect(),
-            circuit.topology.fast.iter().map(|row| row.index()).collect(),
-        ),
-        method: circuit.options.method,
-        derivatives,
-        rates: Vec::with_capacity(charge.len()),
-        stepper: Stepper::new(limits),
-        longest: window.longest,
-        spacing,
-        circuit,
-        newton,
-        solution,
-        spare: None,
-        currents,
-        listener,
-    };
-    let mut writer = RowWriter::of_unknowns(circuit);
-    let mut rest = Rest::new(&march.solution);
-    let mut rows = EventRows::new(&circuit.topology, &march.solution.x);
-    march.write_openings(run, &writer, window.start)?;
-    // Under `uic` the nodes do not agree with the device charges until the first
-    // step has been solved, so a row at time zero would show wrong voltages.
-    if window.start <= 0.0 && !uic {
-        writer.real(run, Some(0.0), &march.solution.x)?;
-        march.write_currents(run)?;
-    }
-    // Under `uic` the devices speak at the first point that has been solved.
-    let mut has_ended = !uic && march.hear(run)?;
-    while march.stepper.time() < window.stop && !has_ended {
-        march.advance(&breakpoints, run)?;
-        let time = march.stepper.time();
-        rest.watch(circuit, &march.solution);
-        march.report_violations(run);
-        march.write_openings(run, &writer, window.start)?;
-        let changes = march.newton.events.as_ref().map_or(&[][..], |events| events.changes());
-        let point = (time, &march.solution.x[..]);
-        rows.write(run, &mut writer, window.start, point, changes)?;
-        if time >= window.start {
-            march.write_currents(run)?;
+    /// Under `uic` the nodes do not agree with the device charges until the first step has been
+    /// solved, so a row at time zero would show wrong voltages, and the devices speak only then.
+    fn write_start(&mut self, mut writer: RowWriter, run: &mut Run<'_>) -> SimResult<()> {
+        if self.uic {
+            return Ok(());
         }
-        writer.progress(run, time / window.stop);
-        has_ended = march.hear(run)?;
+        if self.window.start <= 0.0 {
+            writer.real(run, Some(0.0), &self.march.solution.x)?;
+            self.march.write_currents(run)?;
+        }
+        self.has_ended = self.march.hear(run)?;
+        Ok(())
     }
-    march.hear_end(run)?;
-    if march.listener.is_on_its_own()
-        && rest.is_unstable(
-            circuit,
-            march.newton.map(),
-            &march.solution,
-            march.stepper.time(),
-            run.cancel,
-        )?
-    {
-        run.observer.warning(&SimWarning::UnstableRest);
+
+    /// Takes steps until the end, or until `pauses` says so after a step. The points in `stops`
+    /// are corners. Returns whether it is the end.
+    fn go_on(
+        &mut self,
+        stops: &[f64],
+        pauses: &mut dyn FnMut() -> bool,
+        run: &mut Run<'_>,
+    ) -> SimResult<bool> {
+        let Self { march, window, rest, rows, .. } = self;
+        let circuit = march.circuit;
+        // Starting from given voltages, currents jump at first. ngspice places a
+        // corner at the first output step to damp the ringing this causes.
+        let extra = [stops, if self.uic { std::slice::from_ref(&window.step) } else { &[] }];
+        let extra = extra.concat();
+        let breakpoints = Breakpoints::new(circuit, window.stop, &extra, self.spacing);
+        let mut writer = RowWriter::of_unknowns(circuit);
+        while march.stepper.time() < window.stop && !self.has_ended {
+            march.advance(&breakpoints, run)?;
+            let time = march.stepper.time();
+            rest.watch(circuit, &march.solution);
+            march.report_violations(run);
+            march.write_openings(run, &writer, window.start)?;
+            let changes = march.newton.events.as_ref().map_or(&[][..], |events| events.changes());
+            let point = (time, &march.solution.x[..]);
+            rows.write(run, &mut writer, window.start, point, changes)?;
+            if time >= window.start {
+                march.write_currents(run)?;
+            }
+            writer.progress(run, time / window.stop);
+            self.has_ended = march.hear(run)?;
+            if pauses() && time < window.stop && !self.has_ended {
+                run.sink.end()?;
+                return Ok(false);
+            }
+        }
+        self.finish(run)?;
+        Ok(true)
     }
-    run.observer.progress(&Progress::Finished(march.newton.work));
-    run.sink.end()?;
-    Ok(march.solution)
+
+    fn finish(&mut self, run: &mut Run<'_>) -> SimResult<()> {
+        let march = &mut self.march;
+        march.hear_end(run)?;
+        if march.listener.is_on_its_own()
+            && self.rest.is_unstable(
+                march.circuit,
+                march.newton.map(),
+                &march.solution,
+                march.stepper.time(),
+                run.cancel,
+            )?
+        {
+            run.observer.warning(&SimWarning::UnstableRest);
+        }
+        run.observer.progress(&Progress::Finished(march.newton.work));
+        run.sink.end()
+    }
 }
 
 /// The solution at time zero, its charges, and the currents in the elements if someone asks for them.

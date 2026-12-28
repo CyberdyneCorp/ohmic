@@ -7,7 +7,8 @@ use ohmic_session::{Dialect, LoadContext, Loaded, Session, decode};
 
 use crate::lexer::Line;
 use crate::model_files::ModelFiles;
-use crate::session::{Circuit, Draw, errors, is_empty, script_lines};
+use crate::pausing::Pausing;
+use crate::session::{Circuit, Draw, Waiting, errors, is_empty, script_lines};
 use crate::simulator::{Outcome, Simulator};
 
 /// Runs scripts on the simulator of Ohmic.
@@ -25,6 +26,9 @@ pub struct NetlistSimulator {
     /// Where models write their files.
     directory: PathBuf,
     protected: Vec<PathBuf>,
+    pausing: Pausing,
+    /// An analysis that waits, which belongs to the current circuit.
+    waiting: Option<Waiting>,
     cancel: CancelToken,
 }
 
@@ -43,6 +47,8 @@ impl NetlistSimulator {
             dialect: Some(loaded.dialect).filter(|dialect| *dialect != Dialect::Ngspice),
             directory: PathBuf::new(),
             protected: Vec::new(),
+            pausing: Pausing::default(),
+            waiting: None,
             cancel: cancel.clone(),
         }
     }
@@ -61,11 +67,18 @@ impl NetlistSimulator {
     }
 
     /// Runs analyses with the files that models may write.
-    fn simulate(&mut self, run: impl FnOnce(&mut Circuit, &mut ModelFiles) -> Outcome) -> Outcome {
+    fn simulate(
+        &mut self,
+        run: impl FnOnce(&mut Circuit, &mut ModelFiles, &Pausing) -> (Outcome, Option<Waiting>),
+    ) -> Outcome {
         let mut files = ModelFiles::new([self.files(), self.protected.clone()].concat());
         files.move_to(&self.directory);
-        let mut outcome =
-            self.circuit_mut().map_or_else(Outcome::failed, |circuit| run(circuit, &mut files));
+        let pausing = std::mem::take(&mut self.pausing);
+        let (mut outcome, waiting) = self.circuit_mut().map_or_else(
+            |error| (Outcome::failed(error), None),
+            |circuit| run(circuit, &mut files, &pausing),
+        );
+        self.waiting = waiting;
         if let Err(error) = files.finish() {
             outcome.error.get_or_insert(error);
         }
@@ -97,6 +110,7 @@ impl NetlistSimulator {
 
     /// Frees the memory of the current circuit before another one follows.
     fn leave(&mut self) {
+        self.waiting = None;
         if let Ok(circuit) = self.circuit_mut() {
             circuit.rest();
         }
@@ -146,11 +160,22 @@ impl Simulator for NetlistSimulator {
     }
 
     fn run_netlist(&mut self) -> Outcome {
-        self.simulate(Circuit::run_netlist)
+        self.simulate(|circuit, files, pausing| circuit.run(None, files, pausing))
     }
 
     fn analyze(&mut self, statement: &str) -> Outcome {
-        self.simulate(|circuit, files| circuit.analyze(statement, files))
+        self.simulate(|circuit, files, pausing| circuit.run(Some(statement), files, pausing))
+    }
+
+    fn pause_at(&mut self, pausing: Pausing) {
+        self.pausing = pausing;
+    }
+
+    fn resume(&mut self) -> Outcome {
+        let Some(waiting) = self.waiting.take() else {
+            return Outcome::failed("no analysis waits for `resume`");
+        };
+        self.simulate(|circuit, files, pausing| circuit.resume(waiting, files, pausing))
     }
 
     fn set_directory(&mut self, directory: &Path) {
@@ -188,6 +213,7 @@ impl Simulator for NetlistSimulator {
 
     fn reset(&mut self) -> Result<(), String> {
         let draw = self.next_draw();
+        self.waiting = None;
         self.circuit_mut()?.reset(draw)
     }
 
@@ -251,6 +277,7 @@ impl Simulator for NetlistSimulator {
 
     fn remove_circuit(&mut self) -> Result<(), String> {
         self.circuit()?;
+        self.waiting = None;
         self.circuits.remove(self.current);
         self.current = self.circuits.len().saturating_sub(1);
         Ok(())

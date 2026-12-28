@@ -284,6 +284,20 @@ impl Plots {
         self.next += 1;
     }
 
+    /// Adds rows to the vectors of a plot, which becomes the current one.
+    pub(crate) fn extend(&mut self, index: usize, more: Plot) {
+        let Some(plot) = self.plots.get_mut(&index) else { return self.add(more) };
+        for vector in more.vectors {
+            if let Some(at) = plot.position(&vector.name) {
+                plot.vectors[at].data.append(vector.data);
+            }
+        }
+        for (name, times) in more.open {
+            plot.open.entry(name).or_default().extend(times);
+        }
+        self.current = index;
+    }
+
     /// Adds a plot that was made of the current one.
     pub(crate) fn add_derived(&mut self, plot: Plot) {
         let source = self.current().source.unwrap_or(self.current);

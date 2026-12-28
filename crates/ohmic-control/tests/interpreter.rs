@@ -34,8 +34,8 @@ impl Notes {
         let columns = vec![vec![0.0, 1.0, 2.0, 3.0], vec![0.0, 1.0, 4.0, 9.0]];
         Outcome {
             tables: vec![Table { info, columns, complete: true, openings: Openings::default() }],
-            error: None,
             transient: Some([0.5, 0.0, 3.0]),
+            ..Outcome::default()
         }
     }
 }

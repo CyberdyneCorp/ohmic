@@ -797,3 +797,83 @@ fn loading_machine_code_is_refused_with_advice() {
         assert!(shown.errors[0].contains(".hdl"), "{:?}", shown.errors);
     }
 }
+
+/// The numbers are those of ngspice 47, which goes through the same times here.
+#[test]
+fn an_analysis_waits_while_the_circuit_changes() {
+    let circuit = "Charge\nv1 a 0 1\nr1 a b 1k\nc1 b 0 1n\n";
+    let script = "stop when time = 1u
+stop when time = 2u
+tran 10n 5u uic 
+echo = $&time[length(time)-1]
+echo = $&v(b)[length(time)-1]
+alter v1 = 3
+resume
+echo = $&time[length(time)-1]
+echo = $&v(b)[length(time)-1]
+alter r1 = 2k
+resume
+echo = $&time[length(time)-1]
+echo = $&v(b)[length(time)-1]
+echo = $&vecmin(vecd(time))";
+    let one = 1.0 - (-1.0_f64).exp();
+    let two = 3.0 - (3.0 - one) * (-1.0_f64).exp();
+    let three = 3.0 - (3.0 - two) * (-1.5_f64).exp();
+    let script = script.replace("5u uic ", "5u 0 10n uic");
+    let (_, shown) = run(circuit, &format!("set csnumprec=12\n{script}"));
+    assert_eq!((&shown.errors, &shown.warnings), (&vec![], &vec![]));
+    let found: Vec<f64> =
+        shown.out.lines().map(|line| line.trim_start_matches("= ").parse().unwrap()).collect();
+    for (value, expected) in found.iter().zip([1e-6, one, 2e-6, two, 5e-6, three]) {
+        assert!((value - expected).abs() < 1e-4 * expected, "{value} {expected}");
+    }
+    assert!(found[6] > 0.0, "time goes back");
+}
+
+#[test]
+fn steps_and_stops_are_listed_and_counted() {
+    let script = "stop after 7 when time > 0
+stop when nowhere > 1
+save v(out)
+status
+delete 3
+step 5
+echo $&length(time)
+step
+echo $&length(time)
+resume
+echo $&length(time)
+delete all
+status
+dc v1 0 1 1
+delete 1";
+    let (report, shown) = run(&format!("{PULSE}.tran 0.1u 5u\n"), script);
+    let expected = "1    stop after 7 when time > 0
+2    stop when nowhere > 1
+3    save v(out)
+5
+6
+7
+";
+    assert_eq!(shown.out, expected);
+    assert_eq!(shown.errors.len(), 1, "{:?}", shown.errors);
+    assert!(shown.warnings[0].contains("no result `nowhere`"), "{:?}", shown.warnings);
+    assert_eq!(report.errors, 1);
+}
+
+/// A step of nothing but time gives what the analysis gives without a pause.
+#[test]
+fn a_pause_changes_nothing_by_itself() {
+    let plain = "tran 0.1u 5u\necho = $&length(time)\necho = $&mean(v(out))";
+    let paused = "stop when v(out) > 1\nstop when v(out) > 2\ntran 0.1u 5u\nresume\nresume
+delete all\nresume\necho = $&length(time)\necho = $&mean(v(out))";
+    assert_eq!(run(PULSE, plain).1.out, run(PULSE, paused).1.out);
+}
+
+#[test]
+fn a_script_may_end_while_an_analysis_waits() {
+    let (_, shown) = run(PULSE, "stop when time = 1u\ntran 0.1u 5u");
+    assert!(shown.warnings[0].contains("still waits at 1e-6 s"), "{:?}", shown.warnings);
+    let (_, shown) = run(PULSE, "resume");
+    assert!(shown.errors[0].contains("no analysis waits"), "{:?}", shown.errors);
+}

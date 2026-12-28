@@ -6,6 +6,7 @@ use ohmic_base::Dialect;
 use ohmic_results::Table;
 
 use crate::lexer::Line;
+use crate::pausing::Pausing;
 
 /// The results of a run.
 #[derive(Clone, Debug, Default)]
@@ -17,6 +18,10 @@ pub struct Outcome {
     pub error: Option<String>,
     /// Step, start and stop time of the last transient analysis.
     pub transient: Option<[f64; 3]>,
+    /// The time at which a transient analysis waits for [`Simulator::resume`].
+    pub waits_at: Option<f64>,
+    /// Whether the first table goes on with the results of the analysis that waited.
+    pub continues: bool,
 }
 
 impl Outcome {
@@ -47,6 +52,15 @@ pub trait Simulator {
     /// Runs one analysis, written as in a netlist but without the full stop:
     /// `tran 1n 1u`.
     fn analyze(&mut self, statement: &str) -> Outcome;
+
+    /// Chooses where the analyses pause from now on. A simulator that cannot do that runs them to
+    /// their end.
+    fn pause_at(&mut self, _pausing: Pausing) {}
+
+    /// Goes on with the analysis that paused, and with those after it.
+    fn resume(&mut self) -> Outcome {
+        Outcome::failed("there is no analysis to go on with")
+    }
 
     /// Changes a parameter of a device. Without a parameter its main value
     /// changes. Several values are the numbers of a waveform such as `pulse`.
