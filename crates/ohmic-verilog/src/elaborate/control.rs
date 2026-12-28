@@ -76,7 +76,7 @@ impl Elaborator<'_> {
     }
 
     fn returns(&mut self, scope: ScopeId, value: Option<&Expr>, place: Place) -> Checked<()> {
-        let result = self.result.clone();
+        let result = self.state.result.clone();
         match (self.routine, &result, value) {
             (None | Some(super::Routine::Final), ..) => {
                 let message = "`return` belongs into a function or task";
@@ -113,16 +113,16 @@ impl Elaborator<'_> {
         declarations: &[Declaration],
         place: Place,
     ) -> Checked<ScopeId> {
-        if let Some(known) = self.unnamed.get(&(scope, place)) {
+        if let Some(known) = self.state.unnamed.get(&(scope, place)) {
             // The second use of a task.
             let known = *known;
             self.enter_again(known, declarations)?;
             return Ok(known);
         }
-        self.unnamed_blocks += 1;
-        let name = format!("unnamedblk{}", self.unnamed_blocks);
+        self.state.unnamed_blocks += 1;
+        let name = format!("unnamedblk{}", self.state.unnamed_blocks);
         let inner = self.inner_scope(scope, &name, place)?;
-        self.unnamed.insert((scope, place), inner);
+        self.state.unnamed.insert((scope, place), inner);
         self.local_variables(inner, declarations, false)?;
         Ok(inner)
     }
@@ -206,7 +206,7 @@ impl Elaborator<'_> {
                         data: Some(Arc::new(data)),
                     };
                     let view = self.shaped(&shape, name.place)?;
-                    self.private.insert(view.signal);
+                    self.state.private.insert(view.signal);
                     self.enter(inner, name, Symbol::Signal(view.clone()))?;
                     view
                 }
@@ -312,7 +312,7 @@ impl Elaborator<'_> {
     /// Lets the simulation say that the branches do not keep a promise.
     fn reports(&mut self, check: Check, what: &str, message: &str, place: Place) -> Checked<()> {
         let (word, around) = (check.name(), self.around.sources.describe(place.span));
-        let path = &self.scope(self.present_scope).path;
+        let path = &self.scope(self.state.present_scope).path;
         let text = format!("{around}: {message} in this `{word} {what}` of `{path}`");
         self.count_text(text.len(), place)?;
         self.push(Op::Report(text.into()), place).map(drop)
@@ -457,7 +457,7 @@ impl Elaborator<'_> {
             return self.for_target(scope, value, goal);
         }
         match &target.kind {
-            ExprKind::Stream(stream) => self.from_stream(scope, stream, value, bits.width),
+            ExprKind::Stream(stream) => self.streamed(scope, stream, value, bits.width),
             ExprKind::Concat(_) => {
                 let goal = self.goal_of(bits, target.place)?;
                 let id = self.for_target(scope, value, goal)?;
@@ -530,6 +530,6 @@ impl Elaborator<'_> {
 
     /// Whether a variable belongs to a block or routine.
     pub(super) fn is_private(&self, view: &View) -> bool {
-        self.private.contains(&view.signal) && view.role == Role::Variable
+        self.state.private.contains(&view.signal) && view.role == Role::Variable
     }
 }

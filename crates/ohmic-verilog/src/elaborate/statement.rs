@@ -31,27 +31,13 @@ impl Elaborator<'_> {
         let place = statement.place;
         match &statement.kind {
             StatementKind::Empty => Ok(()),
-            StatementKind::Block(None, declarations, statements) if !declarations.is_empty() => {
-                let inner = self.unnamed_scope(scope, declarations, place)?;
-                statements.iter().try_for_each(|each| self.statement(inner, each))
-            }
-            StatementKind::Block(None, _, statements) => {
-                statements.iter().try_for_each(|inner| self.statement(scope, inner))
-            }
-            StatementKind::Fork(None, declarations, statements) => {
-                let inner = match declarations.is_empty() {
-                    true => scope,
-                    false => self.unnamed_scope(scope, declarations, place)?,
-                };
-                self.fork(inner, statements, place)
-            }
-            StatementKind::Block(Some(name), declarations, statements) => {
-                self.named_block(scope, (name, declarations), |this, inner| {
+            StatementKind::Block(name, declarations, statements) => {
+                self.whole_block(scope, (name.as_ref(), declarations), place, |this, inner| {
                     statements.iter().try_for_each(|each| this.statement(inner, each))
                 })
             }
-            StatementKind::Fork(Some(name), declarations, statements) => {
-                self.named_block(scope, (name, declarations), |this, inner| {
+            StatementKind::Fork(name, declarations, statements) => {
+                self.whole_block(scope, (name.as_ref(), declarations), place, |this, inner| {
                     this.fork(inner, statements, place)
                 })
             }
@@ -59,18 +45,7 @@ impl Elaborator<'_> {
                 self.assign(scope, assignment, waits.as_ref(), *is_blocking, place)
             }
             StatementKind::If(condition, yes, no) => {
-                let condition = self.condition(scope, condition)?;
-                let skip = self.push(Op::Unless(condition, 0), place)?;
-                self.statement(scope, yes)?;
-                if let Some(no) = no {
-                    let end = self.push(Op::Jump(0), place)?;
-                    self.code.land(skip);
-                    self.statement(scope, no)?;
-                    self.code.land(end);
-                } else {
-                    self.code.land(skip);
-                }
-                Ok(())
+                self.choice(scope, condition, (yes, no.as_deref()), place)
             }
             StatementKind::Case(kind, subject, items) => {
                 self.case(scope, *kind, subject, items, None, place)
@@ -115,6 +90,45 @@ impl Elaborator<'_> {
             StatementKind::Disable(word) => self.disable(scope, word, place),
             StatementKind::Trigger(word) => self.trigger(scope, word, place),
             _ => self.system_statement(scope, statement),
+        }
+    }
+
+    fn choice(
+        &mut self,
+        scope: ScopeId,
+        condition: &Expr,
+        (yes, no): (&Statement, Option<&Statement>),
+        place: Place,
+    ) -> Checked<()> {
+        let condition = self.condition(scope, condition)?;
+        let skip = self.push(Op::Unless(condition, 0), place)?;
+        self.statement(scope, yes)?;
+        if let Some(no) = no {
+            let end = self.push(Op::Jump(0), place)?;
+            self.code.land(skip);
+            self.statement(scope, no)?;
+            self.code.land(end);
+        } else {
+            self.code.land(skip);
+        }
+        Ok(())
+    }
+
+    /// The statements of a block, in a scope of their own if it has a name or declarations.
+    fn whole_block(
+        &mut self,
+        scope: ScopeId,
+        (name, declarations): (Option<&Word>, &[Declaration]),
+        place: Place,
+        body: impl FnOnce(&mut Self, ScopeId) -> Checked<()>,
+    ) -> Checked<()> {
+        match name {
+            Some(name) => self.named_block(scope, (name, declarations), body),
+            None if declarations.is_empty() => body(self, scope),
+            None => {
+                let inner = self.unnamed_scope(scope, declarations, place)?;
+                body(self, inner)
+            }
         }
     }
 

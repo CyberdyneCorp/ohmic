@@ -6,7 +6,7 @@ use std::sync::Arc;
 use ohmic_veriloga::{Place, Problem, code};
 
 use super::Elaborator;
-use super::data::{Data, Members};
+use super::data::{Data, Member, Members};
 use super::expression::Size;
 use super::real::Goal;
 use super::scope::{Extent, ScopeId, Symbol};
@@ -59,7 +59,7 @@ impl Elaborator<'_> {
             },
             ExprKind::Call(word, _) if self.is_user_function(scope, word) => {
                 let id = self.function(scope, word)?;
-                self.function_kinds.get(&id).map(|(_, result)| result.clone())
+                self.state.function_kinds.get(&id).map(|(_, result)| result.clone())
             }
             ExprKind::Cast(Cast::To(to), _) => self.type_named(scope, to)?,
             ExprKind::Pattern(pattern) => match &pattern.kind {
@@ -692,7 +692,7 @@ impl Elaborator<'_> {
     }
 
     /// The value for the parts of a stream that is assigned to, which have `width` bits together.
-    pub(super) fn from_stream(
+    pub(super) fn streamed(
         &mut self,
         scope: ScopeId,
         stream: &Stream,
@@ -1026,7 +1026,7 @@ impl Elaborator<'_> {
     fn looked_up(
         &mut self,
         value: ExprId,
-        (members, results, other): (&[(Arc<str>, Bits)], &[Bits], Bits),
+        (members, results, other): (&[Member], &[Bits], Bits),
         signed: bool,
         place: Place,
     ) -> Checked<ExprId> {

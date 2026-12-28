@@ -281,7 +281,7 @@ impl Elaborator<'_> {
                 let message = format!("the constant `{}` needs a value", declared.name.text);
                 return Err(Problem::error(code::SYNTAX, declared.name.place, message).into());
             }
-            self.constants.insert(view.signal);
+            self.state.constants.insert(view.signal);
         }
         self.enter(scope, &declared.name, symbol)?;
         Ok(Some(view))
@@ -298,7 +298,7 @@ impl Elaborator<'_> {
         if self.around.is_system {
             let id = self.for_data(scope, value, &self.data_of_view(view))?;
             let target = Self::whole_target(view);
-            self.started.push((view.signal, declared.name.clone()));
+            self.state.started.push((view.signal, declared.name.clone()));
             self.design.setup.push(Op::Assign(Box::new(target), id), value.place);
             return Ok(());
         }

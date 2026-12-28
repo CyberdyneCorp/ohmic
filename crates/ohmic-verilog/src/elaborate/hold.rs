@@ -77,7 +77,7 @@ impl Elaborator<'_> {
         place: Place,
     ) -> Checked<Target> {
         self.no_function(place, "a statement that holds a value")?;
-        let count = self.writes.len();
+        let count = self.state.writes.len();
         let parts = match &expr.kind {
             ExprKind::Concat(parts) if is_force => &parts[..],
             _ => std::slice::from_ref(expr),
@@ -96,7 +96,7 @@ impl Elaborator<'_> {
             all.parts.extend(target.parts);
         }
         // Not the process but the statement holds it, which the rules for writers leave out.
-        self.writes.truncate(count);
+        self.state.writes.truncate(count);
         if all.parts.iter().any(|part| part.fixed().is_none()) {
             return Err(Self::moving_part(place));
         }

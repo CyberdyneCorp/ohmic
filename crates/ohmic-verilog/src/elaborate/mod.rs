@@ -147,23 +147,7 @@ pub(crate) fn elaborate(
         numbers: HashMap::new(),
         has_open_numbers: false,
         dumps: Vec::new(),
-        unit: None,
-        package_scopes: HashMap::new(),
-        given_later: HashMap::new(),
-        enums: HashMap::new(),
-        function_kinds: HashMap::new(),
-        unnamed: HashMap::new(),
-        unnamed_blocks: 0,
-        private: HashSet::new(),
-        constants: HashSet::new(),
-        driven: HashMap::new(),
-        started: Vec::new(),
-        writes: Vec::new(),
-        owner: 0,
-        special: None,
-        automatic: None,
-        result: None,
-        present_scope: ScopeId(0),
+        state: State::default(),
     };
     elaborator.design.precision = elaborator.exponent;
     let flat = flat_name(module, &parameters);
@@ -209,6 +193,41 @@ struct Leave {
     home: ScopeId,
     name: Arc<str>,
     jumps: Vec<usize>,
+}
+
+/// What only the text of SystemVerilog needs.
+#[derive(Default)]
+struct State {
+    /// The scope of what stands outside of modules, and those of packages.
+    unit: Option<ScopeId>,
+    package_scopes: HashMap<Arc<str>, ScopeId>,
+    /// Values for parameters that are declared among the other names.
+    given_later: HashMap<ScopeId, module::Given>,
+    /// The enumerations that have entered their names, by the place of their text.
+    enums: HashMap<(ScopeId, Place), Arc<Data>>,
+    /// The arguments and results of functions in SystemVerilog.
+    function_kinds: HashMap<FunctionId, (Vec<View>, Arc<Data>)>,
+    /// The scopes of blocks without names.
+    unnamed: HashMap<(ScopeId, Place), ScopeId>,
+    unnamed_blocks: usize,
+    /// Variables of blocks and routines, which only one process sees at a time.
+    private: HashSet<SignalId>,
+    /// Variables declared with `const`.
+    constants: HashSet<SignalId>,
+    /// Variables that something drives continuously.
+    driven: HashMap<SignalId, Word>,
+    /// Variables with a value in their declaration.
+    started: Vec<(SignalId, Word)>,
+    /// All assignments in procedures.
+    writes: Vec<comb::Write>,
+    /// The process from time zero whose code is written, and what it is.
+    owner: u32,
+    special: Option<Special>,
+    /// The scope of the present function or task, if that is automatic.
+    automatic: Option<ScopeId>,
+    /// The result of the present function.
+    result: Option<View>,
+    present_scope: ScopeId,
 }
 
 /// The function or task whose text is being read.
@@ -305,36 +324,7 @@ struct Elaborator<'a> {
     has_open_numbers: bool,
     /// What the tasks `$dumpvars` ask for, by their numbers.
     dumps: Vec<dump::DumpRequest>,
-    /// The scope of what stands outside of modules, and those of packages.
-    unit: Option<ScopeId>,
-    package_scopes: HashMap<Arc<str>, ScopeId>,
-    /// Values for parameters that are declared among the other names.
-    given_later: HashMap<ScopeId, module::Given>,
-    /// The enumerations that have entered their names, by the place of their text.
-    enums: HashMap<(ScopeId, Place), Arc<Data>>,
-    /// The arguments and results of functions in SystemVerilog.
-    function_kinds: HashMap<FunctionId, (Vec<View>, Arc<Data>)>,
-    /// The scopes of blocks without names.
-    unnamed: HashMap<(ScopeId, Place), ScopeId>,
-    unnamed_blocks: usize,
-    /// Variables of blocks and routines, which only one process sees at a time.
-    private: HashSet<SignalId>,
-    /// Variables declared with `const`.
-    constants: HashSet<SignalId>,
-    /// Variables that something drives continuously.
-    driven: HashMap<SignalId, Word>,
-    /// Variables with a value in their declaration.
-    started: Vec<(SignalId, Word)>,
-    /// All assignments in procedures.
-    writes: Vec<comb::Write>,
-    /// The process from time zero whose code is written, and what it is.
-    owner: u32,
-    special: Option<Special>,
-    /// The scope of the present function or task, if that is automatic.
-    automatic: Option<ScopeId>,
-    /// The result of the present function.
-    result: Option<View>,
-    present_scope: ScopeId,
+    state: State,
 }
 
 impl Elaborator<'_> {

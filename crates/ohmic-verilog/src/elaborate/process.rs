@@ -18,7 +18,7 @@ impl Elaborator<'_> {
         self.design.codes.push(Code::default());
         let code = CodeId(self.design.codes.len() as u32 - 1);
         self.present = self.design.processes.len() as u32;
-        self.owner = self.present;
+        self.state.owner = self.present;
         self.design.processes.push(Process { code, start: 0, parent: None });
     }
 

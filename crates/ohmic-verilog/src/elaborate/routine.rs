@@ -67,7 +67,7 @@ impl Elaborator<'_> {
         let id = FunctionId(self.design.functions.len() as u32 - 1);
         if self.around.is_system {
             let views = formals.into_iter().map(|(_, view)| view).collect();
-            self.function_kinds.insert(id, (views, self.data_of_view(&result)));
+            self.state.function_kinds.insert(id, (views, self.data_of_view(&result)));
         }
         // The body may call the function itself.
         self.scopes[home.0]
@@ -77,10 +77,10 @@ impl Elaborator<'_> {
             (std::mem::take(&mut self.code), std::mem::take(&mut self.blocks), self.routine);
         self.routine = Some(RoutineKind::Function);
         let automatic = routine.is_automatic.then_some(scope);
-        let outer_result = self.result.replace(result);
-        let outer_scope = std::mem::replace(&mut self.automatic, automatic);
+        let outer_result = self.state.result.replace(result);
+        let outer_scope = std::mem::replace(&mut self.state.automatic, automatic);
         let written = self.routine_body(scope, routine);
-        (self.result, self.automatic) = (outer_result, outer_scope);
+        (self.state.result, self.state.automatic) = (outer_result, outer_scope);
         self.code.push(Op::End, place);
         let body = std::mem::replace(&mut self.code, outer.0);
         (self.blocks, self.routine) = (outer.1, outer.2);
@@ -105,7 +105,7 @@ impl Elaborator<'_> {
         let kind = if typed.kind == Some(Kind::Real) { Kind::Real } else { Kind::Reg };
         let shape = Shape { kind, signed, vector, arrays, data };
         let result = self.shaped(&shape, routine.name.place)?;
-        self.private.insert(result.signal);
+        self.state.private.insert(result.signal);
         self.enter(scope, &routine.name, Symbol::Signal(result.clone()))?;
         Ok(result)
     }
@@ -125,7 +125,7 @@ impl Elaborator<'_> {
             let kind = if self.around.is_system && kind == NUMBER { Kind::Real } else { kind };
             let shape = Shape { kind, signed, vector, arrays, data };
             let view = self.shaped(&shape, word.place)?;
-            self.private.insert(view.signal);
+            self.state.private.insert(view.signal);
             self.enter(scope, word, Symbol::Signal(view.clone()))?;
             formals.push((direction, view));
         }
@@ -174,8 +174,8 @@ impl Elaborator<'_> {
                         let view = self.declare(scope, kind, declared)?;
                         if self.around.is_system {
                             let Some(view) = view else { continue };
-                            self.private.insert(view.signal);
-                            if kind.is_automatic.unwrap_or(self.automatic.is_some()) {
+                            self.state.private.insert(view.signal);
+                            if kind.is_automatic.unwrap_or(self.state.automatic.is_some()) {
                                 self.begin_variable(scope, &view, declared)?;
                             } else {
                                 if kind.is_automatic.is_none() && declared.value.is_some() {
@@ -224,7 +224,7 @@ impl Elaborator<'_> {
             Some(value) => self.for_data(scope, value, &data)?,
             // A function clears its own variables.
             None if self.routine == Some(RoutineKind::Function)
-                && self.automatic == Some(scope)
+                && self.state.automatic == Some(scope)
                 && !data.has_own_start() =>
             {
                 return Ok(());
@@ -248,7 +248,7 @@ impl Elaborator<'_> {
     ) -> Checked<()> {
         for declaration in declarations {
             let Declaration::Signals { kind, names, .. } = declaration else { continue };
-            let is_automatic = kind.is_automatic.unwrap_or(self.automatic.is_some());
+            let is_automatic = kind.is_automatic.unwrap_or(self.state.automatic.is_some());
             for declared in names.iter().filter(|_| is_automatic) {
                 let view = self.view(scope, &declared.name)?;
                 self.begin_variable(scope, &view, declared)?;
@@ -289,6 +289,7 @@ impl Elaborator<'_> {
             return Err(Self::wrong_kind(word.place, &word.text, "a function"));
         };
         let (views, result) = self
+            .state
             .function_kinds
             .get(&id)
             .cloned()
@@ -487,11 +488,11 @@ impl Elaborator<'_> {
         } else {
             RoutineKind::Task
         });
-        let outer_result = std::mem::replace(&mut self.result, result.clone());
+        let outer_result = std::mem::replace(&mut self.state.result, result.clone());
         let automatic = routine.is_automatic.then_some(scope);
-        let outer_scope = std::mem::replace(&mut self.automatic, automatic);
+        let outer_scope = std::mem::replace(&mut self.state.automatic, automatic);
         let written = self.inlined(scope, routine, shared.is_some());
-        (self.result, self.automatic) = (outer_result, outer_scope);
+        (self.state.result, self.state.automatic) = (outer_result, outer_scope);
         (self.blocks, self.routine) = outer;
         written?;
         for (view, argument) in results {

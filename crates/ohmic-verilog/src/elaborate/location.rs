@@ -295,7 +295,7 @@ impl Elaborator<'_> {
                 if view.role != role && !becomes_net {
                     return Err(Self::wrong_role(word, view.role));
                 }
-                if self.constants.contains(&view.signal) {
+                if self.state.constants.contains(&view.signal) {
                     let message = format!("`{}` is constant", word.text);
                     return Err(Problem::error(code::WRONG_KIND, word.place, message).into());
                 }
@@ -335,7 +335,7 @@ impl Elaborator<'_> {
         let signal = &mut self.design.signals[id.index()];
         if signal.net.is_none() {
             signal.net = Some(if signal.is_real { NetKind::Real } else { NetKind::Single });
-            self.driven.insert(id, word.clone());
+            self.state.driven.insert(id, word.clone());
         }
     }
 

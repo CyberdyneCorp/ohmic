@@ -140,7 +140,7 @@ impl Elaborator<'_> {
                     return Ok(size);
                 }
                 let id = self.function(scope, word)?;
-                if let Some((_, data)) = self.function_kinds.get(&id) {
+                if let Some((_, data)) = self.state.function_kinds.get(&id) {
                     return Self::size_of_data(data, expr.place);
                 }
                 let result = self.design.functions[id.index()].result;

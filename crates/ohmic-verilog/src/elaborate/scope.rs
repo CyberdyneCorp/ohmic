@@ -11,7 +11,7 @@ use crate::design::{FunctionId, SignalId};
 use crate::problem::Checked;
 use crate::tree::{Modport, Routine, Timescale, Word};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub(super) struct ScopeId(pub(super) usize);
 
 /// The two ends of a vector or an array, as they are written.
@@ -182,8 +182,8 @@ impl Elaborator<'_> {
     pub(super) fn find(&self, scope: ScopeId, name: &str) -> Option<(ScopeId, &Symbol)> {
         if let Some((package, name)) = name.split_once("::") {
             let package = match package {
-                "$unit" => self.unit,
-                package => self.package_scopes.get(package).copied(),
+                "$unit" => self.state.unit,
+                package => self.state.package_scopes.get(package).copied(),
             };
             return self.find_in(package?, name);
         }
@@ -201,7 +201,7 @@ impl Elaborator<'_> {
             }
             at = self.scope(id).parent;
         }
-        let around = self.unit.and_then(|unit| self.find_in(unit, name));
+        let around = self.state.unit.and_then(|unit| self.find_in(unit, name));
         if around.is_none() && name.contains('.') { self.find_path(scope, name) } else { around }
     }
 

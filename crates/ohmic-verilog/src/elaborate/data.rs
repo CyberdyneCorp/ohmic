@@ -65,12 +65,15 @@ pub(crate) struct Field {
     pub(crate) first: Option<Bits>,
 }
 
+/// A name of an enumeration with its value.
+pub(crate) type Member = (Arc<str>, Bits);
+
 /// An enumeration.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Names {
     place: Place,
     pub(crate) base: Arc<Data>,
-    pub(crate) members: Arc<[(Arc<str>, Bits)]>,
+    pub(crate) members: Arc<[Member]>,
 }
 
 impl Data {
@@ -418,7 +421,7 @@ impl Elaborator<'_> {
 
     /// An enumeration, whose names are entered where it is declared.
     fn enumeration(&mut self, scope: ScopeId, list: &Arc<Enum>) -> Checked<Arc<Data>> {
-        if let Some(known) = self.enums.get(&(scope, list.place)) {
+        if let Some(known) = self.state.enums.get(&(scope, list.place)) {
             return Ok(known.clone());
         }
         let base = match &list.base {
@@ -466,7 +469,7 @@ impl Elaborator<'_> {
         let values = members.iter().map(|(name, value)| (name.text.clone(), value.clone()));
         let names = Names { place: list.place, base: base.clone(), members: values.collect() };
         let data = Arc::new(Data::Enum(names));
-        self.enums.insert((scope, list.place), data.clone());
+        self.state.enums.insert((scope, list.place), data.clone());
         for (name, value) in members {
             self.enter(scope, &name, Symbol::Parameter(Value::Bits(value, base.signed())))?;
             self.scopes[scope.0].kinds.insert(name.text, data.clone());

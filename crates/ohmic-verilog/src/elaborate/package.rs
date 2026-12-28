@@ -29,7 +29,7 @@ impl<'a> Elaborator<'a> {
     pub(super) fn packages(&mut self) {
         let around = self.around;
         for (number, module) in around.modules.iter().enumerate() {
-            let scope = match (module.form, self.unit) {
+            let scope = match (module.form, self.state.unit) {
                 (Form::Unit, Some(unit)) => unit,
                 (Form::Unit | Form::Package, _) => {
                     self.module_scope(module, module.name.text.to_string())
@@ -38,9 +38,9 @@ impl<'a> Elaborator<'a> {
             };
             self.scopes[scope.0].module = number;
             if module.form == Form::Unit {
-                self.unit = Some(scope);
+                self.state.unit = Some(scope);
             } else {
-                self.package_scopes.insert(module.name.text.clone(), scope);
+                self.state.package_scopes.insert(module.name.text.clone(), scope);
             }
             let mut given = Given::nothing();
             self.header(scope, module, &mut given);
@@ -51,7 +51,7 @@ impl<'a> Elaborator<'a> {
     /// Notes an `import`.
     pub(super) fn import(&mut self, scope: ScopeId, list: &[(Word, Option<Word>)]) -> Checked<()> {
         for (package, name) in list {
-            let Some(from) = self.package_scopes.get(&package.text).copied() else {
+            let Some(from) = self.state.package_scopes.get(&package.text).copied() else {
                 let message = format!("there is no package `{}` before this", package.text);
                 return Err(Problem::error(code::UNKNOWN_NAME, package.place, message).into());
             };

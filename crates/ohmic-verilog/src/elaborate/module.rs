@@ -259,7 +259,7 @@ impl<'a> Elaborator<'a> {
         if self.around.is_system {
             // The rest comes with the other declarations, in the order of the text.
             let rest = std::mem::replace(given, Given::nothing());
-            self.given_later.insert(scope, rest);
+            self.state.given_later.insert(scope, rest);
         }
         self.no_parameters(module, given);
         let mut ports = self.port_types(scope, declarations(&module.items));
@@ -348,7 +348,7 @@ impl<'a> Elaborator<'a> {
 
     /// Declarations whose types and values can use all that stand before them.
     fn declare_in_order(&mut self, scope: ScopeId, items: &'a [Item]) {
-        let mut given = self.given_later.remove(&scope).unwrap_or_else(Given::nothing);
+        let mut given = self.state.given_later.remove(&scope).unwrap_or_else(Given::nothing);
         let header = header_length(items);
         let is_interface = self.around.modules[self.scope(scope).module].form == Form::Interface;
         for (at, item) in items.iter().enumerate() {
@@ -624,7 +624,7 @@ impl<'a> Elaborator<'a> {
             Item::Initial(statement) => (statement, false),
             _ => return Ok(()),
         };
-        self.present_scope = scope;
+        self.state.present_scope = scope;
         self.begin_process();
         self.statement(scope, statement)?;
         let end = if repeats { Op::Jump(0) } else { Op::End };

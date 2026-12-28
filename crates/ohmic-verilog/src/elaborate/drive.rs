@@ -269,7 +269,7 @@ impl Elaborator<'_> {
                 a.start + a.width > b.start && !is_same
             });
             if self.design.signal(net).net == Some(NetKind::Single) && is_shared {
-                if let Some(word) = self.driven.get(&net) {
+                if let Some(word) = self.state.driven.get(&net) {
                     let message = format!(
                         "the variable `{}` has a driver, and this is a second one",
                         word.text

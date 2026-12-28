@@ -55,23 +55,28 @@ impl<'a> Elaborator<'a> {
         let is_noted = self.around.is_system
             && self.routine != Some(Routine::Final)
             && !self.routine.is_some_and(Routine::is_in_function)
-            && !self.private.contains(&location.signal);
+            && !self.state.private.contains(&location.signal);
         if is_noted {
-            let (process, special) = (self.owner, self.special);
-            self.writes.push(Write { bits: reach(location), process, special, word: word.clone() });
+            let (process, special) = (self.state.owner, self.state.special);
+            self.state.writes.push(Write {
+                bits: reach(location),
+                process,
+                special,
+                word: word.clone(),
+            });
         }
     }
 
     pub(super) fn special(&mut self, scope: ScopeId, item: &'a Item) -> Checked<()> {
         let Item::Special(special, statement) = item else { return Ok(()) };
-        self.special = Some(*special);
-        self.present_scope = scope;
+        self.state.special = Some(*special);
+        self.state.present_scope = scope;
         let result = match special {
             Special::Combinational | Special::Latch => self.logic(scope, *special, statement),
             Special::Registers => self.registers(scope, statement),
             Special::Final => self.last_words(scope, statement),
         };
-        self.special = None;
+        self.state.special = None;
         result
     }
 
@@ -119,13 +124,14 @@ impl<'a> Elaborator<'a> {
     /// Logic runs once at time zero, and then whenever something that it reads changes.
     fn logic(&mut self, scope: ScopeId, special: Special, statement: &Statement) -> Checked<()> {
         let place = statement.place;
-        let first = self.writes.len();
+        let first = self.state.writes.len();
         self.begin_process();
         self.statement(scope, statement)?;
         if let Some(place) = self.first_wait(0) {
             return Err(Self::waits(place, special));
         }
-        let written: Vec<Bits> = self.writes[first..].iter().map(|write| write.bits).collect();
+        let written: Vec<Bits> =
+            self.state.writes[first..].iter().map(|write| write.bits).collect();
         self.find_latches(special, first, place);
         let mut reads = Vec::new();
         self.design.reads_of(&self.code, &mut HashSet::new(), &mut reads);
@@ -133,7 +139,7 @@ impl<'a> Elaborator<'a> {
             .into_iter()
             .filter(|read| !written.iter().any(|bits| holds(*bits, *read)))
             .map(|(signal, ..)| signal)
-            .filter(|signal| !self.private.contains(signal))
+            .filter(|signal| !self.state.private.contains(signal))
             .collect();
         signals.sort_unstable();
         signals.dedup();
@@ -148,9 +154,9 @@ impl<'a> Elaborator<'a> {
     /// Warns of variables that keep their value on some way through the code, or of an
     /// `always_latch` where none does.
     fn find_latches(&mut self, special: Special, first: usize, place: Place) {
-        let kept = self.code.kept(|signal| self.private.contains(&signal));
+        let kept = self.code.kept(|signal| self.state.private.contains(&signal));
         let mut names: Vec<(Arc<str>, Place)> = Vec::new();
-        for write in &self.writes[first..] {
+        for write in &self.state.writes[first..] {
             let is_kept = kept.iter().any(|bits| overlap(*bits, write.bits));
             if is_kept && !names.iter().any(|(name, _)| *name == write.word.text) {
                 names.push((write.word.text.clone(), write.word.place));
@@ -180,12 +186,12 @@ impl<'a> Elaborator<'a> {
     pub(super) fn finish_writes(&mut self) {
         let mut drivers: BTreeMap<SignalId, Vec<(Bits, Place)>> = BTreeMap::new();
         for driver in &self.design.drivers {
-            if self.driven.contains_key(&driver.net) {
+            if self.state.driven.contains_key(&driver.net) {
                 let bits = (driver.net, driver.start, driver.width);
                 drivers.entry(driver.net).or_default().push((bits, driver.place));
             }
         }
-        let writes = std::mem::take(&mut self.writes);
+        let writes = std::mem::take(&mut self.state.writes);
         let mut by_signal: BTreeMap<SignalId, Vec<&Write>> = BTreeMap::new();
         for write in &writes {
             let driven = drivers.get(&write.bits.0).into_iter().flatten();
@@ -216,6 +222,7 @@ impl<'a> Elaborator<'a> {
             }
         }
         let started: Vec<_> = self
+            .state
             .started
             .iter()
             .filter(|(signal, _)| drivers.contains_key(signal))

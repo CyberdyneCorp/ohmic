@@ -560,10 +560,9 @@ impl Parser {
         self.at += usize::from(net.is_some());
         let is_variable = net.is_none() && self.accept_word("var");
         let has_type = self.has_type();
-        if given.is_none() && net.is_none() && !is_variable && !has_type && !is_reference {
-            if let Some(last) = last {
-                return Ok(last.clone());
-            }
+        let is_alone = given.is_none() && net.is_none() && !is_variable && !has_type;
+        if let Some(last) = last.filter(|_| is_alone && !is_reference) {
+            return Ok(last.clone());
         }
         let direction = given.or(last.map(|last| last.direction)).unwrap_or(usual);
         let mut kind = if has_type { self.data_type()? } else { Type::default() };
