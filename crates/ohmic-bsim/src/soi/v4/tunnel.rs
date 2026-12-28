@@ -7,6 +7,7 @@ use ohmic_models::kit::Dual;
 
 use super::super::maths::{
     LARGEST_EXPONENT, SMALLEST, effective_flat_band, exp_clamped, exp_continued, soft_step,
+    soft_step_continued,
     stay_below,
 };
 use super::channel::Channel;
@@ -137,9 +138,9 @@ impl Setup<'_> {
         };
         let over_oxide = stay_below(over_oxide, Dual::constant(c.voxh), c.deltavox);
         let supply = if is_forward {
-            soft_step((over_oxide - c.ebg) / c.vevb) * c.vevb
+            soft_step_continued((over_oxide - c.ebg) / c.vevb) * c.vevb
         } else {
-            soft_step((flat_band - volts) / c.vecb) * c.vecb
+            soft_step_continued((flat_band - volts) / c.vecb) * c.vecb
         };
         let rest = if breakdown == 0.0 {
             Dual::constant(1.0)

@@ -1,0 +1,368 @@
+# BSIMSOI 4.4 with a contact of the body.
+kind nmos pmos
+letter m
+pins d g s e p
+fixed level=10
+temp -50 150
+# In ngspice the derivative of the gate charge by the substrate counts for the body
+# in the AC analysis, or is lost where there is none,
+# and the currents of the junctions with `rbodymod=1` do not add up: without `nf`, and
+# where they depend on the drain voltage. So that is compared in reverse bias:
+# `--element rbodymod=1 --line "volts p -1 -0.4"` and n-channel transistors.
+skip c(g,e) if soimod=2
+skip c(g,e) if soimod=3
+skip c(d,e) if soimod=3
+skip c(s,e) if soimod=3
+skip c(d,e) if soimod=2
+skip c(s,e) if soimod=2
+drop cgeo if rgatemod=3
+skip c(e,p) if rgatemod=3
+join c(g,e) c(g,p)
+join c(d,e) c(d,p)
+join c(s,e) c(s,p)
+drop nf if rbodymod=1
+volts d -1.8 1.8
+volts g -1.8 1.8
+volts s -0.2 0.2
+volts e -3 3
+volts p -1 0.75 above d s
+element l 0.05e-6 2e-6 log
+element w 0.2e-6 20e-6 log
+element ad 1e-14 1e-12 log
+element as 1e-14 1e-12 log
+element pd 1e-6 1e-5 log
+element ps 1e-6 1e-5 log
+element nrd 0 5
+element nrs 0 5
+choose nf - - 1 2 3
+choose m - - 2
+choose soimod - - 0 1 2 3
+choose nbc - - 0 1
+choose nseg - - 1 2
+choose pdbcp - - 1e-7
+choose psbcp - - 2e-7
+choose agbcp - - 1e-14
+choose agbcp2 - - - 1e-14
+choose agbcpd - - 1e-14
+choose aebcp - - 1e-13
+choose nrb - - 2
+choose frbody - - 1.5
+choose sa - - - 1e-6
+choose sb - - - 1.5e-6
+choose sd - - - 5e-7
+choose bjtoff - - - 0 1
+choose rgatemod - - - 0 1 2 3
+choose rbsb - - 100
+choose rbdb - - 200
+choose rth0 - - - 1e3 0
+choose cth0 - - 1e-9
+choose delvto - - 0.03
+pick mobmod 1 2 3 4
+pick capmod 2 3
+pick shmod 0 1
+pick igcmod 0 1
+pick igbmod 0 1
+pick rdsmod 0 1
+pick iiimod 0 1
+pick gidlmod 0 1
+pick fdmod 0 1
+pick vgstcvmod 0 1 2
+pick fnoimod 0 1
+pick tnoimod 0 1 2
+pick soimod 0 1 2 3
+pick paramchk 0 1
+base mtrlmod 0
+base tox 3e-9
+base tsi 5e-8
+base tbox 1e-7
+base vth0 0.4
+base nch 5e17
+base toxref 3e-9
+base rbody 10
+vary tox 1.5e-9 8e-9
+vary toxm 1.5e-9 8e-9
+vary dtoxcv -3e-10 3e-10
+vary tsi 2e-8 1.5e-7
+vary tbox 5e-8 4e-7
+vary tnom 20 40
+vary epsrgate 5 15
+vary gamma1 0.2 0.8
+vary gamma2 0.1 0.6
+vary vbx 0.5 3
+vary vbm -5 -1
+vary xt 1e-7 2e-7
+vary xpart 0 1
+vary rsh 1 50
+vary rswmin 0 50
+vary rdwmin 0 50
+vary cfrcoeff 1 2
+vary pbswg 0.5 1.1
+vary mjswg 0.2 0.8
+vary cjswg 1e-11 1e-9 log
+vary cjswgd 1e-11 1e-9 log
+vary pbswgd 0.5 1.1
+vary mjswgd 0.2 0.8
+vary lint -1e-8 1e-8
+vary ll -1e-15 1e-15
+vary lw -1e-15 1e-15
+vary wint -1e-8 1e-8
+vary wl -1e-15 1e-15
+vary ww -1e-15 1e-15
+vary cf 0 1e-10
+vary clc 0 5e-8
+vary cle 0 1
+vary dwc -1e-8 1e-8
+vary dlc -1e-8 1e-8
+vary cgso 0 5e-10
+vary cgdo 0 5e-10
+vary cgeo 0 1e-10
+vary noia 1e41 1e42
+vary noib 1e25 1e27 log
+vary noic 1e8 1e10 log
+vary tnoia 0.5 2
+vary tnoib 1 5
+vary rnoia 0.3 0.8
+vary rnoib 0.2 0.6
+vary ntnoi 0.5 2
+vary em 1e7 8e7
+vary kf 1e-28 1e-26 log
+vary af 0.8 1.2
+vary ef 0.8 1.2
+vary bf 1.5 2.5
+vary noif 0.5 2
+vary saref 5e-7 5e-6
+vary sbref 5e-7 5e-6
+vary wlod 0 1e-6
+vary ku0 -1e-7 1e-7
+vary kvsat -1 1
+vary kvth0 -1e-8 1e-8
+vary tku0 -0.1 0.1
+vary stk2 -1e-9 1e-9
+vary steta0 -1e-9 1e-9
+vary gbmin 1e-13 1e-11
+vary pditsl 0 1e6
+vary dwbc -1e-8 1e-8
+vary tii -1 1
+vary tvbci -1 1
+vary ln 1e-6 1e-5
+vary ldif0 0 1
+vary rbody 0 100
+vary rbsh 0 100
+vary tt 1e-13 1e-9 log
+vary asd 0.2 0.8
+vary csdmin 1e-5 1e-4
+vary csdesw 0 1e-10
+vary vsdfb -1 -0.3
+vary vsdth 0 0.6
+vary dlcb -1e-8 1e-8
+vary fbody 0.5 1.2
+vary tcjswg 0 2e-3
+vary tpbswg 0 2e-3
+vary tcjswgd 0 2e-3
+vary tpbswgd 0 2e-3
+vary dlbg -1e-8 1e-8
+vary toxqm 1.5e-9 4e-9
+vary wth0 0 1e-6
+vary rhalo 1e12 1e15 log
+vary ntox 0.5 2
+vary toxref 1.5e-9 4e-9
+vary ebg 1 1.5
+vary vevb 0.05 0.1
+vary vgb1 20 300
+vary vecb 0.02 0.03
+vary vgb2 15 30
+vary voxh 1 6
+vary deltavox 0.002 0.02
+vary dlcig -1e-8 1e-8
+vary vbs0pd -0.2 0.3
+vary vbs0fd 0.3 0.8
+vary vbsa -0.3 0.3
+vary nofffd 0.5 2
+vary vofffd -0.1 0.1
+vary k1b 0.5 2
+vary k2b -0.1 0.1
+vary dk2b -0.1 0.1
+vary dvbd0 0 1
+vary dvbd1 0 1
+vary moinfd 100 1e3
+vary rshg 0.1 100
+vary ngcon 1 2
+vary xgw 0 1e-7
+vary xgl 0 1e-8
+vary vsce 0 0.2
+vary cdsbs 0 1e-4
+vary rth0 1e-2 1e-1 log
+vary cth0 1e-6 1e-4 log
+sized nch 1e17 2e18 log
+sized nsub 1e15 1e17 log
+sized ngate 1e19 5e20 log
+sized vth0 -0.2 0.7
+sized vfb -1.1 -0.5
+sized k1 0.2 0.9
+sized k2 -0.1 0.05
+sized k1w1 0 1e-7
+sized k1w2 0 1e-7
+sized k3 -5 5
+sized k3b -1 1
+sized kb1 0.5 1.5
+sized w0 1e-7 5e-6
+sized lpe0 0 2e-7
+sized lpeb -2e-8 1e-7
+sized dvt0 0 5
+sized dvt1 0.3 1.5
+sized dvt2 -0.1 0.05
+sized dvt0w 0 1
+sized dvt1w 1e6 1e7
+sized dvt2w -0.1 0.05
+sized u0 0.01 0.08
+sized ua 0 4e-9
+sized ub 0 2e-18
+sized uc -1e-10 1e-10
+sized ud 0 1e14
+sized vsat 4e4 1.5e5
+sized a0 0.3 2
+sized ags 0 0.5
+sized b0 0 1e-7
+sized b1 0 1e-7
+sized keta -0.6 0.2
+sized ketas 0 0.3
+sized a1 0 0.1
+sized a2 0.5 1
+sized rdsw 0 300
+sized rsw 0 150
+sized rdw 0 150
+sized prwb -0.1 0.1
+sized prwg 0 0.2
+sized wr 0.8 1.1
+sized nfactor 0.5 2
+sized dwg -1e-8 1e-8
+sized dwb -1e-8 1e-8
+sized voff -0.2 0
+sized eta0 0 0.3
+sized etab -0.2 0
+sized drout 0.1 1
+sized dsub 0.1 1
+sized cit 0 1e-4
+sized cdsc 0 1e-3
+sized cdscb 0 1e-4
+sized cdscd 0 1e-4
+sized pclm 0.5 3
+sized pdiblc1 0 1
+sized pdiblc2 0 0.02
+sized pdiblcb -0.1 0.1
+sized pvag 0 1
+sized delta 0.005 0.05
+sized alpha0 0 1e-7
+sized fbjtii 0 1
+sized ebjtii 0 1
+sized cbjtii 0 1e-7
+sized vbci 0.5 1
+sized abjtii 0 3
+sized mbjtii 0.2 0.8
+sized beta0 0 0.1
+sized beta1 0 0.1
+sized beta2 0.05 0.2
+sized vdsatii0 0.5 1.2
+sized lii -1e-8 1e-8
+sized esatii 1e6 1e8 log
+sized sii0 0 1
+sized sii1 0 0.5
+sized sii2 0 0.3
+sized siid 0 0.3
+sized agidl 0 1e-8
+sized bgidl 1e9 3e9
+sized cgidl 0 1
+sized egidl 0.5 1.5
+sized rgidl 0.8 1.2
+sized kgidl -0.5 0.5
+sized fgidl 0 1
+sized agisl 0 1e-8
+sized bgisl 1e9 3e9
+sized cgisl 0 1
+sized egisl 0.5 1.5
+sized ntun 5 25
+sized ntund 5 25
+sized ndiode 0.9 1.2
+sized ndioded 0.9 1.2
+sized nrecf0 1.5 2.5
+sized nrecf0d 1.5 2.5
+sized nrecr0 5 12
+sized nrecr0d 5 12
+sized isbjt 0 1e-3
+sized idbjt 0 1e-3
+sized isdif 0 1e-5
+sized iddif 0 1e-5
+sized isrec 0 1e-1
+sized idrec 0 1e-1
+sized istun 0 1e-4
+sized idtun 0 1e-4
+sized vrec0 0 3
+sized vrec0d 0 3
+sized vtun0 0 3
+sized vtun0d 0 3
+sized nbjt 0.5 1.2
+sized lbjt0 1e-7 4e-7
+sized vabjt 1 15
+sized aely 0 1e7
+sized ahli 0 1e-7
+sized ahlid 0 1e-7
+sized xj 1e-8 5e-8
+sized alphagb1 0.3 0.45
+sized alphagb2 0.35 0.5
+sized betagb1 0.02 0.08
+sized betagb2 0.03 0.07
+sized ndif -1.5 0.5
+sized ntrecf -0.5 0.8
+sized ntrecr -0.5 1.5
+sized xbjt 0.8 1.3
+sized xdif 0.8 1.3
+sized xrec 0.7 1.3
+sized xtun 0 0.5
+sized xdifd 0.8 1.3
+sized xrecd 0.7 1.3
+sized xtund 0 0.5
+sized cgdl 0 3e-10
+sized cgsl 0 3e-10
+sized ckappa 0.3 2
+sized ute -2 -1
+sized ud1 -1e13 1e13
+sized eu 0.5 2
+sized ucs 1 2
+sized ucste -1e-2 0
+sized kt1 -0.3 0
+sized kt2 -0.05 0.05
+sized kt1l -1e-8 1e-8
+sized ua1 0 4e-9
+sized ub1 -8e-18 0
+sized uc1 -1e-10 0
+sized at 1e4 5e4
+sized prt 0 100
+sized nigc 0.5 1.5
+sized aigc 0.25 0.45
+sized bigc 0.02 0.06
+sized cigc 0.03 0.08
+sized aigsd 0.25 0.45
+sized bigsd 0.02 0.06
+sized cigsd 0.03 0.08
+sized pigcd 0.5 3
+sized poxedge 0.8 1.2
+sized xrcrg1 5 15
+sized xrcrg2 0.5 2
+sized delvt -0.1 0.1
+sized acde 0.4 1.5
+sized moin 6 25
+sized noff 0.5 2
+sized dvtp0 0 1e-6
+sized dvtp1 0 0.5
+sized dvtp2 0 0.1
+sized dvtp3 0 0.5
+sized dvtp4 0 0.5
+sized minv -1 1
+sized minvcv -1 1
+sized voffcv -0.1 0.1
+sized fprout 0 100
+sized pdits 0 0.2
+sized pditsd 0 1
+sized aigbcp2 0.25 0.45
+sized bigbcp2 0.02 0.06
+sized cigbcp2 0.03 0.08

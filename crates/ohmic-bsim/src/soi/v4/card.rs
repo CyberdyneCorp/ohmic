@@ -63,6 +63,7 @@ pub(in crate::soi) struct Card {
     pub(super) partition: Option<Partition>,
     /// Whether sizes that scale parameters are in micrometres.
     pub(super) micrometres: bool,
+    /// Whether more values are replaced that have no meaning: `paramchk`.
     pub(super) thorough: bool,
     /// Temperature of the parameters in kelvin.
     pub(super) nominal: Option<f64>,
@@ -73,7 +74,7 @@ pub(in crate::soi) struct Card {
     pub(super) film: f64,
     /// Capacitance of the gate insulator in F/m².
     pub(super) oxide: f64,
-    /// Overlap capacitances in F/m: `cgdo` and `cgso`.
+    /// Overlap capacitances in F/m as the card has them: `cgdo` and `cgso`.
     pub(super) overlaps: [f64; 2],
     /// `rth0` and `cth0`, `rbsb` and `rbdb`.
     pub(super) heat: [f64; 2],
@@ -171,7 +172,7 @@ impl Card {
             given,
             partition: Partition::of(plain.xpart),
             micrometres: r.or(&["binunit"], 1.0)? == 1.0,
-            thorough: r.or(&["paramchk"], 0.0)? == 1.0,
+            thorough: r.choice(&["paramchk"], &[0, 1])? == 1,
             nominal: r.number(&["tnom"])?.map(|celsius| celsius + CELSIUS),
             thickness,
             permittivity,
@@ -185,6 +186,13 @@ impl Card {
             plain,
             scales,
         })
+    }
+}
+
+impl Card {
+    /// A capacitance between two electrodes, which `paramchk=1` keeps above zero.
+    pub(super) fn checked(&self, farads: f64) -> f64 {
+        if self.thorough { farads.max(0.0) } else { farads }
     }
 }
 

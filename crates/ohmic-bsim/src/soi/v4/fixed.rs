@@ -270,7 +270,7 @@ fn ends(card: &Card, size: &Size, instance: &Instance, least: f64) -> [End; 2] {
     let ratio = (c.toxref / oxide).powf(c.ntox) / (oxide * oxide);
     let factor = if card.polarity > 0.0 { HOLES[0] } else { ELECTRONS[0] };
     let edge = c.csdesw * (cfrcoeff(c.cfrcoeff) * (1.0 + c.tsi / c.tbox)).ln();
-    let fixed = |overlap: f64| overlap.max(0.0) + c.cf;
+    let fixed = |overlap: f64| overlap + c.cf;
     let end = |side: Side| {
         let width = d.width / d.segments + side.extra;
         let charge_width = d.charge_width / d.segments + side.extra;
@@ -314,7 +314,7 @@ fn ends(card: &Card, size: &Size, instance: &Instance, least: f64) -> [End; 2] {
             capacitance: [c.cjswg, c.tcjswg],
             potential: [c.pbswg, c.tpbswg],
             grading: c.mjswg,
-            overlap: [card.overlaps[1], p.cgsl],
+            overlap: [card.checked(card.overlaps[1]), p.cgsl],
             area: junctions.source_area.unwrap_or(0.0),
             perimeter: junctions.source_perimeter.unwrap_or(0.0),
         }),
@@ -334,7 +334,7 @@ fn ends(card: &Card, size: &Size, instance: &Instance, least: f64) -> [End; 2] {
             capacitance: [c.cjswgd, c.tcjswgd],
             potential: [c.pbswgd, c.tpbswgd],
             grading: c.mjswgd,
-            overlap: [card.overlaps[0], p.cgdl],
+            overlap: [card.checked(card.overlaps[0]), p.cgdl],
             area: junctions.drain_area.unwrap_or(0.0),
             perimeter: junctions.drain_perimeter.unwrap_or(0.0),
         }),

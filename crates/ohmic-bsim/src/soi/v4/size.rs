@@ -215,18 +215,21 @@ impl Size {
     pub(super) fn correct(&mut self, card: &Card, notes: &mut Notes) {
         let p = &mut self.p;
         p.rdsw = notes.at_least("rdsw", p.rdsw, 0.0);
-        p.a2 = notes.at_least("a2", p.a2, 0.01);
-        if p.a2 > 1.0 {
-            notes.add("a2", format!("`a2` = {} is above 1, so it is set to 1 and `a1` to 0", p.a2));
-            (p.a1, p.a2) = (0.0, 1.0);
+        if card.thorough {
+            p.a2 = notes.at_least("a2", p.a2, 0.01);
+            if p.a2 > 1.0 {
+                let message = format!("`a2` = {} is above 1, so it is 1 and `a1` is 0", p.a2);
+                notes.add("a2", message);
+                (p.a1, p.a2) = (0.0, 1.0);
+            }
+            for (name, value) in ["cgdo", "cgso"].into_iter().zip(card.overlaps) {
+                notes.at_least(name, value, 0.0);
+            }
+            notes.at_least("cgeo", card.plain.cgeo, 0.0);
         }
         let kvsat = card.plain.kvsat;
         notes.compare("kvsat", kvsat, kvsat.clamp(-1.0, 1.0));
         notes.at_least("wlod", card.plain.wlod, 0.0);
-        for (name, value) in ["cgdo", "cgso"].into_iter().zip(card.overlaps) {
-            notes.at_least(name, value, 0.0);
-        }
-        notes.at_least("cgeo", card.plain.cgeo, 0.0);
         let coefficient = card.plain.cfrcoeff;
         let taken = if (1.0..=2.0).contains(&coefficient) { coefficient } else { 1.0 };
         notes.compare("cfrcoeff", coefficient, taken);

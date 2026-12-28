@@ -240,7 +240,7 @@ impl Law for Model {
     }
 
     fn overlap_of_substrate(&self, card: &Card) -> f64 {
-        card.plain.cgeo.max(0.0) * self.size.d.charge_length * self.size.d.fingers
+        card.checked(card.plain.cgeo) * self.size.d.charge_length * self.size.d.fingers
     }
 
     fn back(&self, card: &Card, end: usize, volts: Dual<1>) -> Dual<1> {

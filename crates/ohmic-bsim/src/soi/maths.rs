@@ -32,8 +32,13 @@ pub(super) fn exp_continued<const N: usize>(x: Dual<N>) -> Dual<N> {
 }
 
 /// `ln(1 + exp(x))` with the exponential of [`exp_continued`].
-pub(super) fn soft_step<const N: usize>(x: Dual<N>) -> Dual<N> {
+pub(super) fn soft_step_continued<const N: usize>(x: Dual<N>) -> Dual<N> {
     (exp_continued(x) + 1.0).ln()
+}
+
+/// `ln(1 + exp(x))`.
+pub(super) fn soft_step<const N: usize>(x: Dual<N>) -> Dual<N> {
+    if x.value > LARGEST_EXPONENT { x } else { (x.exp() + 1.0).ln() }
 }
 
 /// How far the potential of an end reaches into the channel, for a distance of

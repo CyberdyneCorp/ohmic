@@ -6,7 +6,7 @@
 
 use ohmic_models::kit::Dual;
 
-use super::super::maths::{soft_step, stay_below};
+use super::super::maths::{soft_step_continued, stay_below};
 use super::threshold::{D, Setup, heat};
 use crate::common::smooth_max;
 
@@ -108,8 +108,8 @@ impl Setup<'_> {
         let (c, fixed, thermal) = (&self.card.plain, self.fixed, self.thermal);
         let [voltage, potential] = [heat(thermal.voltage), heat(thermal.potential)];
         let scale = voltage * c.nofffd;
-        let below = scale * soft_step(-(above + c.vofffd) / scale);
-        let over = scale * soft_step((above - c.vofffd) / scale);
+        let below = scale * soft_step_continued(-(above + c.vofffd) / scale);
+        let over = scale * soft_step_continued((above - c.vofffd) / scale);
         let k1 = &fixed.long;
         let bend = over + heat(thermal.root) * (2.0 * k1.k1);
         let inverted = over * bend / (voltage.square() * (c.moinfd * k1.k1_oxide)) + 1.0;
