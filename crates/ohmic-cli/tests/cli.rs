@@ -119,6 +119,9 @@ fn examples_give_the_results_they_state() {
         ("noise", "total", 2.0357e-6, 1e-3),
         ("mixed_oscillator", "period", 146.0846e-9, 2e-4),
         ("mixed_oscillator", "halved", 292.1691e-9, 2e-4),
+        // -6.99946 dB with the Bessel functions, before the table was rounded.
+        ("dialects/hspice_line_table", "loss_1g", -6.9995, 1e-4),
+        ("dialects/hspice_line_table", "at_last", 0.93594, 5e-4),
         ("dialects/pspice_counter", "width", 104e-9, 5e-4),
         ("dialects/pspice_counter", "mean", 1.3, 5e-4),
         ("dialects/pspice_igbt_clamp", "ipeak", 9.9, 2e-3),
@@ -178,6 +181,8 @@ fn examples_of_transistor_models_give_the_results_they_state() {
         // By hand: the control voltage times 12 V * 2 / 2.01.
         ("pulse_modulator", "low", 3.283_582, 1e-4),
         ("pulse_modulator", "high", 5.970_149, 1e-4),
+        // The code of 2.5 V + 2 V sin(2 pi 20 kHz 12.0505 us) is 230, and 5 V * 230 / 256.
+        ("mixed_converter", "sampled", 4.492_187_5, 1e-6),
         // 0.5^1.2, and ngspice: 609.731 ps and 620.338 ps.
         ("power_law_inverter", "share", 0.435_275, 1e-5),
         ("power_law_inverter", "tphl", 609.731e-12, 1e-4),
@@ -686,8 +691,10 @@ fn ratings_in_a_model_are_a_warning() {
 
 /// Runs a netlist of the documentation. `output` holds lines of what the program prints, with every
 /// error and warning, so that none goes unnoticed.
-fn check_documented(deck: &str, output: &str) -> Result<(), String> {
-    let ran = with_deck(&["run", "-"], deck);
+fn check_documented(deck: &str, output: &str, folder: &Path) -> Result<(), String> {
+    std::fs::write(folder.join("deck.cir"), deck).unwrap();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_ohmic"));
+    let ran: Ran = command.current_dir(folder).args(["run", "deck.cir"]).output().unwrap().into();
     let printed: Vec<&str> = ran.stdout.lines().chain(ran.stderr.lines()).map(str::trim).collect();
     let shown: Vec<&str> = output.lines().map(str::trim).filter(|line| !line.is_empty()).collect();
     if let Some(line) = shown.iter().find(|line| !printed.contains(line)) {
@@ -709,30 +716,59 @@ fn check_documented(deck: &str, output: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Every Markdown file below a folder.
+fn markdown_files(folder: &Path) -> Vec<PathBuf> {
+    let entries = std::fs::read_dir(folder).unwrap().map(|entry| entry.unwrap().path());
+    let (folders, files): (Vec<PathBuf>, Vec<PathBuf>) = entries.partition(|path| path.is_dir());
+    let own = files.into_iter().filter(|path| path.extension().is_some_and(|end| end == "md"));
+    own.chain(folders.iter().flat_map(|folder| markdown_files(folder))).collect()
+}
+
+/// Writes the blocks that start like "```verilog file=diode.va" to a new folder.
+fn write_documented_files(text: &str, folder: &Path) {
+    let _ = std::fs::remove_dir_all(folder);
+    std::fs::create_dir_all(folder).unwrap();
+    for block in text.split("\n```").filter(|block| !block.starts_with('\n')) {
+        let (first, content) = block.split_once('\n').unwrap_or_default();
+        if let Some((_, name)) = first.split_once(" file=") {
+            std::fs::write(folder.join(name), format!("{content}\n")).unwrap();
+        }
+    }
+}
+
+/// The lesson about dialects says that ngspice runs its regulator, with the same voltages. ngspice 47 stops
+/// at `pi` in a parameter, and takes `limit(x, low, high)` in a source for 0.
+#[test]
+fn the_regulator_of_the_tutorial_is_written_for_ngspice() {
+    let lesson = root().join("docs/tutorial/spice-language/dialects.md");
+    let text = std::fs::read_to_string(lesson).unwrap();
+    let (_, library) = text.split_once("```spice file=parts.lib\n").unwrap();
+    let (library, _) = library.split_once("```").unwrap();
+    for word in ["limit(", "pi*"] {
+        assert!(!library.contains(word), "ngspice does not read `{word}` as Ohmic does");
+    }
+}
+
 /// Every block marked `spice deck` in the documentation is a complete netlist. A block `text output`
 /// right below it, or below the text that follows, shows what the program prints.
 #[test]
 fn netlists_in_the_documentation_work() {
     let mut decks = 0;
-    for folder in ["docs", "docs/guide", "docs/tutorial", "docs/library"] {
-        for entry in std::fs::read_dir(root().join(folder)).unwrap() {
-            let path = entry.unwrap().path();
-            if path.extension().is_none_or(|extension| extension != "md") {
-                continue;
+    let folder = PathBuf::from(scratch("documentation"));
+    for path in markdown_files(&root().join("docs")) {
+        let text = std::fs::read_to_string(&path).unwrap();
+        write_documented_files(&text, &folder);
+        for rest in text.split("```spice deck\n").skip(1) {
+            let (deck, below) = rest.split_once("```").unwrap();
+            let output: Vec<&str> = below
+                .split("```text output\n")
+                .skip(1)
+                .filter_map(|block| block.split("```").next())
+                .collect();
+            if let Err(problem) = check_documented(deck, &output.concat(), &folder) {
+                panic!("{}:\n{deck}\n{problem}", path.display());
             }
-            let text = std::fs::read_to_string(&path).unwrap();
-            for rest in text.split("```spice deck\n").skip(1) {
-                let (deck, below) = rest.split_once("```").unwrap();
-                let output: Vec<&str> = below
-                    .split("```text output\n")
-                    .skip(1)
-                    .filter_map(|block| block.split("```").next())
-                    .collect();
-                if let Err(problem) = check_documented(deck, &output.concat()) {
-                    panic!("{}:\n{deck}\n{problem}", path.display());
-                }
-                decks += 1;
-            }
+            decks += 1;
         }
     }
     assert!(decks >= 18, "only {decks} netlists found");

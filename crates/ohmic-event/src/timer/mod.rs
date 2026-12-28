@@ -254,6 +254,14 @@ impl EventSide for Timed {
         is_corner
     }
 
+    fn exchange(&mut self, time: f64, drives: &mut [f64]) -> bool {
+        self.digital.as_mut().is_some_and(|digital| digital.exchange(time, drives))
+    }
+
+    fn exchange_at_rest(&mut self, drives: &[f64]) -> bool {
+        self.digital.as_mut().is_some_and(|digital| digital.exchange_at_rest(drives))
+    }
+
     fn longest_step(&self) -> f64 {
         let steps = self.timers.iter().map(|timer| match timer {
             Timer::Memory(memory) => memory.longest_step(),

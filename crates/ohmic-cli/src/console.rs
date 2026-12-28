@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use ohmic_base::{Diagnostic, Severity};
 use ohmic_control::ModelFiles;
-use ohmic_results::{FilePart, Progress};
+use ohmic_results::{FilePart, NO_FILES, Progress};
 use ohmic_session::{BatchObserver, SourceFile};
 
 use crate::args::Messages;
@@ -95,9 +95,10 @@ impl Console {
 
     /// Progress is for people: only on a terminal, and not with `--quiet`.
     /// Files that models write are those of the first point, and never one of `protected`.
-    pub(crate) fn progress(&self, protected: Vec<PathBuf>) -> ProgressLine {
+    /// `None` lets them write nothing.
+    pub(crate) fn progress(&self, protected: Option<Vec<PathBuf>>) -> ProgressLine {
         let enabled = !self.quiet && std::io::stderr().is_terminal();
-        let files = Mutex::new(ModelFiles::new(protected));
+        let files = protected.map(|protected| Mutex::new(ModelFiles::new(protected)));
         ProgressLine { enabled, last: Mutex::new(None), files }
     }
 }
@@ -115,7 +116,7 @@ pub(crate) struct ProgressLine {
     enabled: bool,
     /// When the line was last drawn, if it is on the screen.
     last: Mutex<Option<Instant>>,
-    files: Mutex<ModelFiles>,
+    files: Option<Mutex<ModelFiles>>,
 }
 
 impl ProgressLine {
@@ -131,7 +132,8 @@ impl ProgressLine {
 
     /// Closes the files of models.
     pub(crate) fn finish(&self) -> Result<(), Failure> {
-        let mut files = self.files.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(files) = &self.files else { return Ok(()) };
+        let mut files = files.lock().unwrap_or_else(PoisonError::into_inner);
         files.finish().map_err(|message| Failure { code: SIMULATION, message: Some(message) })
     }
 
@@ -163,7 +165,8 @@ impl BatchObserver for ProgressLine {
         if point > 0 {
             return Err("only the first point of a sweep writes files of models".to_owned());
         }
-        self.files.lock().unwrap_or_else(PoisonError::into_inner).take(part)
+        let files = self.files.as_ref().ok_or(NO_FILES)?;
+        files.lock().unwrap_or_else(PoisonError::into_inner).take(part)
     }
 
     fn finished(&self, done: usize, total: usize) {

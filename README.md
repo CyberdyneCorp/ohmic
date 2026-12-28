@@ -14,7 +14,8 @@ MOSFETs: levels 1 to 3, 6 and 9,
 [BSIM3 and BSIM4](docs/guide/netlist.md#bsim3-and-bsim4), the latter two also in bins, as the open PDKs
 [SKY130 and GF180MCU](docs/guide/pdk.md) have them. Models in [Verilog-A](docs/guide/verilog-a.md), such as PSP103 of IHP SG13G2
 and the [open models](docs/guide/verilog-a.md#checked-models) BSIM-BULK, BSIM-CMG, BSIM-SOI, HICUM and MEXTRAM,
-are compiled from their source text, and [digital modules in Verilog](docs/guide/verilog.md) run beside the analog circuit. The
+are compiled from their source text. [Digital modules in Verilog](docs/guide/verilog.md) run beside the analog circuit, and
+[modules in Verilog-AMS](docs/guide/verilog-ams.md) have analog and digital parts. The
 [roadmap](docs/plan.md) shows what comes next.
 
 ```sh
@@ -30,7 +31,7 @@ ohmic serve
 | Read | For |
 | --- | --- |
 | [Documentation as a web page](https://cyberdynecorp.github.io/ohmic/docs/) | Everything below, with circuits that run and a search |
-| [Tutorial](docs/tutorial/README.md) | Learning SPICE from the beginning |
+| [Tutorial](docs/tutorial/README.md) | Three courses: circuits with SPICE from the beginning, the SPICE language, and Verilog-A |
 | [Library](docs/library/README.md) | Simulating from your own program |
 | [Python](docs/library/python.md) | Netlists in, NumPy arrays out. The package is built from source |
 | [User guide](docs/guide/README.md) | Netlists, analyses, command line, terminal interface |

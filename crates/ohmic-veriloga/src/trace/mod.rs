@@ -24,7 +24,7 @@ pub(crate) use memory::{Memory, NO_TOLERANCE, PAST, WATCHED, Watch, WatchKind};
 pub(crate) use statement::write;
 
 use crate::form::{
-    BranchId, ExprId, FunctionId, Limiting, Module, NodeId, NoiseId, ParameterId, PrintKind,
+    BranchId, ExprId, FunctionId, Limiting, Module, NodeId, NoiseId, ParameterId, PrintKind, Side,
     VariableId,
 };
 use crate::graph::{Graph, Id, Operation, Source};
@@ -254,7 +254,11 @@ impl<'a> Tracer<'a> {
             live_loops: 0,
             is_setup: false,
             at_event: false,
-            kept: kept.to_vec(),
+            kept: kept
+                .iter()
+                .zip(&module.variables)
+                .map(|(kept, variable)| *kept || variable.border == Some(Side::Shared))
+                .collect(),
             kept_cells: Vec::new(),
             parameters: Vec::new(),
             axes: HashMap::new(),
@@ -288,6 +292,7 @@ impl<'a> Tracer<'a> {
     pub(crate) fn run(mut self) -> Checked<(Trace, Vec<bool>)> {
         self.set_parameters()?;
         self.set_variables()?;
+        self.hear_variables();
         self.is_setup = true;
         self.statements(&self.module.initial)?;
         self.is_setup = false;
@@ -403,10 +408,12 @@ impl<'a> Tracer<'a> {
     /// Whether anything can still read the cell: not if it belongs to a function
     /// that has returned.
     fn is_visible(&self, at: usize) -> bool {
+        if at >= self.cells.len() - 3 * self.module.branches.len() {
+            return true;
+        }
         let variable = self.starts.partition_point(|start| *start <= at) - 1;
-        let function = self.module.variables.get(variable).and_then(|variable| variable.function);
-        let is_branch = at >= self.cells.len() - 3 * self.module.branches.len();
-        is_branch || function.is_none_or(|function| self.calls.contains(&function))
+        let function = self.module.variables[variable].function;
+        function.is_none_or(|function| self.calls.contains(&function))
     }
 
     fn graph(&mut self) -> &mut Graph {
@@ -433,6 +440,22 @@ impl<'a> Tracer<'a> {
         let text = vec![Part::Text(message.to_owned())];
         self.event(Event::Print(PrintKind::Fatal, text));
         Ok(())
+    }
+
+    /// Ends the simulation if this place is reached while a condition holds.
+    fn mistake(&mut self, condition: Id, place: Place, message: String) {
+        let around = self.path;
+        self.path = self.graph().binary(Operation::And, around, condition);
+        let path = self.path;
+        let known = if self.at_event { &self.out.memory.reactions } else { &self.out.events };
+        // Two statements that read the same number would only say it twice.
+        if path != Id::ZERO && !known.iter().any(|(known, _)| *known == path) {
+            let sources = self.module.sources.as_ref();
+            let start = sources.map_or(String::new(), |all| all.describe(place.span) + ": ");
+            let text = vec![Part::Text(start + &message)];
+            self.event(Event::Print(PrintKind::Fatal, text));
+        }
+        self.path = around;
     }
 
     /// Notes something that happens if this place is reached.

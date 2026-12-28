@@ -18,7 +18,7 @@ npm --prefix web run wasm
 ls web/src/wasm
 ```
 
-Copy two of these files next to your page: `ohmic_wasm.js` and `ohmic_wasm_bg.wasm`. The second one has 5.2 MB, or 2.1 MB when your
+Copy two of these files next to your page: `ohmic_wasm.js` and `ohmic_wasm_bg.wasm`. The second one has 5.5 MB, or 2.2 MB when your
 server compresses it with gzip.
 
 ## Functions
@@ -203,6 +203,8 @@ On a computer of your own, the [program](other-languages.md) is the better choic
 - **No scripts.** `.control` is an error. Files for `.include`, `.lib` and `.hdl` are only those of the request.
 - **Models in Verilog-A** need at most 1,000,000 values, all kinds of devices together. Digital modules in Verilog have
   [bounds](../guide/verilog.md#bounds) for their size and for their work at one point of time.
+- **Tables** of all elements, such as the points of waveforms, have at most 4,000,000 numbers together. Every copy of a subcircuit counts, and lists of up to
+  100 numbers do not.
 - **Memory.** The module has at most the 4 GB that WebAssembly can address, and a phone may give it less. So a request has limits, which `limits` can change:
 
 | Member of `limits` | Default | Counts |

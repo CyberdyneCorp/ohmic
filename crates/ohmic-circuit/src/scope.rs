@@ -28,6 +28,10 @@ use crate::report::Reports;
 use crate::request::TEMPERATURE;
 use crate::vendor_model::CardDefaults;
 
+/// As many numbers of an element do not count as a table. The number of elements has a
+/// limit of its own.
+const SHORT_TABLE: usize = 100;
+
 /// Index of a scope.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct ScopeId(usize);
@@ -147,6 +151,8 @@ pub(crate) struct Scopes {
     pub(crate) seed: Seed,
     /// Whether loading was cancelled and that was reported.
     stopped: bool,
+    /// Numbers in the tables of all elements so far.
+    table_values: usize,
 }
 
 impl std::ops::Index<ScopeId> for Scopes {
@@ -182,6 +188,7 @@ impl Scopes {
             open_models: Vec::new(),
             seed: Seed::default(),
             stopped: false,
+            table_values: 0,
         }
     }
 
@@ -194,6 +201,28 @@ impl Scopes {
             self.error(code::LOADING_STOPPED, "loading the netlist was stopped", start);
         }
         self.stopped
+    }
+
+    /// Counts the numbers of an element or a model, if there are many. `None` means
+    /// that all together have more than the limits allow, which is reported once.
+    pub(crate) fn count_values(&mut self, count: usize, span: Span) -> Option<()> {
+        let was_full = self.has_too_many_values();
+        if count > SHORT_TABLE {
+            self.table_values = self.table_values.saturating_add(count);
+        }
+        if !self.has_too_many_values() {
+            return Some(());
+        }
+        if !was_full {
+            let limit = self.context.limits.table_values;
+            let message = format!("the tables of all elements have more than {limit} numbers");
+            self.error(code::CIRCUIT_LIMIT, message, span);
+        }
+        None
+    }
+
+    pub(crate) const fn has_too_many_values(&self) -> bool {
+        self.table_values > self.context.limits.table_values
     }
 
     pub(crate) fn add(&mut self, scope: Scope) -> ScopeId {

@@ -4,8 +4,8 @@ The digital part of a circuit can be written in Verilog, the language of IEEE 13
 between SPICE elements, and both run in one simulation. Ohmic reads the source text and needs no other program. This works
 on the command line, on the [server](server.md) and in the [browser](browser.md).
 
-Modules with analog equations are written in [Verilog-A](verilog-a.md), in files of their own. One module with both kinds of
-statements does not work yet.
+Modules with analog equations are written in [Verilog-A](verilog-a.md), and those with both kinds of statements in
+[Verilog-AMS](verilog-ams.md), in files that end in `.vams`.
 
 ## Use
 
@@ -61,8 +61,8 @@ Measurements
   two  2.49533
 ```
 
-- `.hdl file` reads all modules of a file. The ending `.v` says that it is digital Verilog; every other file is read as
-  Verilog-A. Relative paths, `.if` and `define=` work as for [Verilog-A](verilog-a.md#files-and-macros).
+- `.hdl file` reads all modules of a file. The ending `.v` says that it is digital Verilog, and `.vams` that it may have
+  [analog and digital parts](verilog-ams.md); every other file is read as Verilog-A. Relative paths, `.if` and `define=` work as for [Verilog-A](verilog-a.md#files-and-macros).
 - `N1 nodes module [name=value ...]` places a module and sets its parameters. `.model name module name=value ...` gives a
   set of parameters a name, which can then stand in place of the module.
 - There is one node for each bit, in the order of the ports. The highest bit of a vector comes first, as in Verilog.
@@ -117,9 +117,9 @@ Digital strengths count between modules. Other digital devices know three of the
 
 | Subject | Supported |
 | --- | --- |
-| Data | `wire`, `tri`, `tri0`, `tri1`, `wand`, `wor`, `triand`, `trior`, `supply0`, `supply1`, `reg`, `integer`, `time`, `event`; vectors, signed ones too; memories with several dimensions |
+| Data | `wire`, `tri`, `tri0`, `tri1`, `wand`, `wor`, `triand`, `trior`, `supply0`, `supply1`, `reg`, `integer`, `time`, `real`, `realtime`, `event`; vectors, signed ones too; memories with several dimensions |
 | Constants | `parameter`, `localparam`, `` `define ``; overriding by name and by order |
-| Expressions | All operators of the standard, with its rules for widths and signs; bit and part selects, also `[a +: 4]`; concatenation, `$signed`, `$unsigned`, `$time`, `$stime`; `$clog2` of a constant |
+| Expressions | All operators of the standard, with its rules for widths and signs; bit and part selects, also `[a +: 4]`; concatenation, `$signed`, `$unsigned`, `$time`, `$stime`, `$realtime`; `$clog2` of a constant; `$rtoi`, `$itor`, `$realtobits`, `$bitstoreal`, and the functions for real numbers from `$ln` to `$atanh` |
 | Drivers | `assign` and gates with strengths and delays: `and` `nand` `or` `nor` `xor` `xnor` `buf` `not` `bufif0` `bufif1` `notif0` `notif1` `pullup` `pulldown` |
 | Processes | `initial`, `always`, `begin`, `if`, `case`, `casez`, `casex`, `for`, `while`, `repeat`, `forever`, `wait`, `->`, `disable` of an enclosing block or task |
 | Assignments | `=` and `<=`, with a delay before and after the sign |
@@ -133,19 +133,18 @@ A file for `$readmemh` is searched beside the Verilog file.
 
 These are errors that name the statement and its place:
 
-- `real` and `realtime`, `trireg`, `uwire`, `defparam`, `specify`, user-defined primitives, `config`, switches such as `nmos` and
+- Ports that are `real`, `trireg`, `uwire`, `defparam`, `specify`, user-defined primitives, `config`, switches such as `nmos` and
   `tran`, and names in another scope such as `top.part.q`.
 - `fork`, `force`, `release`, and `assign` and `deassign` inside a process.
 - `repeat` or an event between `<=` and its value. `= @(posedge clk) d` works.
 - Arrays of instances, and arrays, expressions or parts of a signal as a port.
-- `$monitor`, `$random`, files such as `$fopen`, and the formats `%u`, `%v` and `%z`. `$realtime` works only as an argument
-  of `$display`.
+- `$monitor`, `$random`, files such as `$fopen`, and the formats `%u`, `%v` and `%z`.
 - SystemVerilog, such as `logic` and `always_ff`.
 
 ## Files with the signals of a module
 
 `$dumpfile("name.vcd")` and `$dumpvars` write a value change dump (VCD), which waveform viewers such as GTKWave show. It has
-all four states, vectors as vectors, instances and named blocks as scopes, and every change at its own time in the precision
+all four states, vectors as vectors, real variables as numbers, instances and named blocks as scopes, and every change at its own time in the precision
 of `` `timescale``. `$dumpvars` alone takes everything. `$dumpvars(1, part, clk)` begins with the number of levels, or 0 for
 all, and goes on with instances, named blocks and signals of the module where it stands. `$dumpoff`, `$dumpon`, `$dumpall`,
 `$dumpflush` and `$dumplimit` work as well.
@@ -156,7 +155,7 @@ all, and goes on with instances, named blocks and signals of the module where it
 - Only a transient analysis writes the file. Another run or analysis begins it anew.
 - `ohmic run`, and scripts in the terminal interface, write the file, relative to the present directory. A file of the netlist
   is never overwritten, a second instance cannot take the file of the first, and only the first point of a sweep writes.
-- The server, the browser, the Python package and the results in the terminal interface write no files that a netlist names.
+- `ohmic run --no-script`, the server, the browser, the Python package and the results in the terminal interface write no files that a netlist names.
   They say so in a warning.
 
 For the nodes of the circuit, the simulator itself writes such a file: `ohmic run circuit.cir -o waves.vcd`. See
@@ -184,7 +183,7 @@ Icarus Verilog 12 served to compare, run as a program. `tools/compare_iverilog.p
 
 | Comparison | Result |
 | --- | --- |
-| 29 modules kept with the tests: counters, shift registers, a UART, a small processor, memories, races, random ones | The same text |
+| 31 modules kept with the tests: counters, shift registers, a UART, a small processor, memories, races, random ones | The same text |
 | 2700 random modules with expressions of all operators, widths and signs, and small state machines | The same text for 2698 |
 
 The two others shift: Icarus Verilog cuts an amount of more than 32 bits, and forgets an unknown bit above those that are shown.

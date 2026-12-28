@@ -158,7 +158,14 @@ impl Elaborator<'_> {
             for (scope, name, view) in found {
                 self.count(1, request.place)?;
                 self.count_text(self.scope(scope).path.len() + name.len(), request.place)?;
-                list.add((scope, &self.scope(scope).path), name, &view);
+                let kind = if self.is_real(view.signal) {
+                    Kind::Real
+                } else if view.role == Role::Variable || self.owned.contains_key(&view.signal) {
+                    Kind::Reg
+                } else {
+                    Kind::Wire
+                };
+                list.add((scope, &self.scope(scope).path), name, &view, kind);
             }
             self.design.dumps.push(list.dump);
         }
@@ -219,7 +226,7 @@ struct DumpList {
 }
 
 impl DumpList {
-    fn add(&mut self, (scope, path): (ScopeId, &str), name: String, view: &View) {
+    fn add(&mut self, (scope, path): (ScopeId, &str), name: String, view: &View, kind: Kind) {
         if !self.names.insert((scope, name.clone())) {
             return;
         }
@@ -231,9 +238,12 @@ impl DumpList {
         }
         self.dump.names.push(Declaration {
             path: path.split('.').map(str::to_owned).chain([name]).collect(),
-            kind: if view.role == Role::Variable { Kind::Reg } else { Kind::Wire },
-            width: dumped.width,
-            range: view.vector.map(|vector| (vector.left, vector.right)),
+            kind,
+            width: if kind == Kind::Real { 1 } else { dumped.width },
+            range: view
+                .vector
+                .filter(|_| kind != Kind::Real)
+                .map(|vector| (vector.left, vector.right)),
             number,
         });
     }

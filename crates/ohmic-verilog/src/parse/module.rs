@@ -16,7 +16,8 @@ use crate::tree::{
 impl Parser {
     pub(super) fn module(&mut self) -> Checked<Module> {
         self.attributes()?;
-        if !self.accept_word("module") && !self.accept_word("macromodule") {
+        let connects = self.known.is_some() && self.accept_word("connectmodule");
+        if !connects && !self.accept_word("module") && !self.accept_word("macromodule") {
             return match self.kind() {
                 Token::Word(word) if matches!(&**word, "primitive" | "config" | "library") => {
                     self.unsupported()
@@ -42,6 +43,12 @@ impl Parser {
             items,
             timescale: setting.timescale,
             has_implicit_nets: setting.has_implicit_nets,
+            used: self
+                .known
+                .as_mut()
+                .map(|known| std::mem::take(&mut known.used))
+                .unwrap_or_default(),
+            connects,
         })
     }
 
@@ -81,6 +88,9 @@ impl Parser {
             if let Some(direction) = self.direction() {
                 let kind = self.signal_type()?;
                 last = Some((direction, self.vector(kind)?));
+            } else if last.is_none() && self.discipline().is_some() {
+                let message = "a port in this list needs a direction, such as `inout`";
+                return Err(Problem::error(code::SYNTAX, self.place(), message).into());
             }
             if self.is_sign(".") || self.is_sign("{") {
                 return Err(Problem::unsupported(self.place(), "an expression as a port").into());
@@ -114,6 +124,9 @@ impl Parser {
         if self.accept(";") {
             return Ok(());
         }
+        if self.mixed_item(items)? {
+            return Ok(());
+        }
         if let Some(declaration) = self.declaration()? {
             self.expect(";")?;
             items.push(Item::Declaration(declaration));
@@ -126,10 +139,26 @@ impl Parser {
         };
         if let Some(gate) = gate(&word) {
             self.at += 1;
-            items.push(self.gates(gate)?);
+            let gates = self.in_code(|parser| parser.gates(gate))?;
+            items.push(gates);
             return Ok(());
         }
-        match &*word {
+        if matches!(&*word, "assign" | "always" | "initial" | "function" | "task") {
+            return self.in_code(|parser| parser.digital_item(&word, items));
+        }
+        self.digital_item(&word, items)
+    }
+
+    /// Reads digital code, whose nets are digital.
+    fn in_code<T>(&mut self, read: impl FnOnce(&mut Self) -> Checked<T>) -> Checked<T> {
+        self.known.iter_mut().for_each(|known| known.is_in_code = true);
+        let result = read(self);
+        self.known.iter_mut().for_each(|known| known.is_in_code = false);
+        result
+    }
+
+    fn digital_item(&mut self, word: &str, items: &mut Vec<Item>) -> Checked<()> {
+        match word {
             "assign" => items.push(self.continuous()?),
             "always" => {
                 self.at += 1;
@@ -147,7 +176,7 @@ impl Parser {
                     self.nested(|parser| parser.item(items))?;
                 }
             }
-            "for" | "if" | "case" => items.push(self.nested(|parser| parser.generated(&word))?),
+            "for" | "if" | "case" => items.push(self.nested(|parser| parser.generated(word))?),
             "begin" => items.push(Item::Block(self.generate_block()?)),
             "defparam" | "specify" | "alias" => return self.unsupported(),
             _ if self.is_name() => return self.instances(items),
@@ -217,7 +246,7 @@ impl Parser {
     }
 
     /// `a, b` or `.x(a), .y(b)`, up to the closing parenthesis.
-    fn connections(&mut self) -> Checked<Connections> {
+    pub(super) fn connections(&mut self) -> Checked<Connections> {
         if self.accept(")") {
             return Ok(Connections::Ordered(Vec::new()));
         }
@@ -254,7 +283,7 @@ impl Parser {
     fn task(&mut self) -> Checked<Item> {
         self.at += 1;
         let is_automatic = self.accept_word("automatic");
-        let kind = Type { kind: Some(Kind::Reg), signed: false, range: None };
+        let kind = Type { kind: Some(Kind::Reg), signed: false, range: None, discipline: None };
         Ok(Item::Task(Arc::new(self.routine(is_automatic, kind, "endtask")?)))
     }
 

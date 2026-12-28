@@ -212,7 +212,7 @@ impl<'a> Run<'a> {
             Event::InitialStep(analyses) => (self.point.is_first, analyses),
             Event::FinalStep(analyses) => (self.point.is_last, analyses),
             // At one point alone nothing changes.
-            Event::Cross { .. } | Event::Above { .. } | Event::Timer { .. } => return false,
+            _ => return false,
         };
         is_now && (analyses.is_empty() || self.runs(analyses))
     }

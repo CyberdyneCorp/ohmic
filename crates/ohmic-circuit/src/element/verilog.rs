@@ -5,19 +5,22 @@
 
 use std::sync::Arc;
 
-use ohmic_base::{Dialect, Span};
-use ohmic_device::{ModelCard, ParamSet, ParamValue};
+use ohmic_base::{Dialect, Span, Unknown};
+use ohmic_device::outside::ModelLibrary;
+use ohmic_device::{ElementKind, ModelCard, ParamSet, ParamValue};
 use ohmic_event::{VerilogInstance, VerilogPin};
 use ohmic_syntax::{Value, Word};
-use ohmic_verilog::Design;
+use ohmic_verilog::{Design, End};
 
 use super::Parts;
 use super::code_model::{Token, tokens};
 use super::digital::Supply;
 use crate::code;
 use crate::elaborate::{Elaborator, ElementInfo};
+use crate::link::Link;
 use crate::model::is_built_in;
 use crate::modules::ModuleId;
+use crate::scope::ScopeId;
 
 /// The voltages of a 1 and a 0 where a pin is on an analog node.
 const VOLTAGES: [(&str, f64); 2] = [("vhigh", 5.0), ("vlow", 0.0)];
@@ -190,10 +193,10 @@ impl Elaborator {
         let nodes = self.listed_nodes(parts)?;
         // The names, the first pins and the widths of the ports.
         let mut ports: Vec<(&str, usize, usize)> = Vec::new();
-        for (index, pin) in design.pins().enumerate() {
+        for (index, (port, _)) in design.ends().enumerate() {
             match ports.last_mut() {
-                Some((name, _, width)) if *name == pin.port => *width += 1,
-                _ => ports.push((pin.port, index, 1)),
+                Some((name, _, width)) if *name == port => *width += 1,
+                _ => ports.push((port, index, 1)),
             }
         }
         let count: usize = ports.iter().map(|(.., width)| width).sum();
@@ -274,32 +277,76 @@ impl Elaborator {
         (design, nodes): (Arc<Design>, Nodes),
         supply: Supply,
     ) -> Option<()> {
-        let mut pins: Vec<VerilogPin> = Vec::with_capacity(nodes.words.len());
+        let mut pins: Vec<Unknown> = Vec::with_capacity(nodes.words.len());
+        let mut terminals: Vec<Option<Unknown>> = vec![None; design.terminals()];
         let mut port = None;
-        for (pin, word) in design.pins().zip(&nodes.words) {
-            if let Some(last) = port.replace(pin.port).filter(|last| *last != pin.port) {
+        for ((name, end), word) in design.ends().zip(&nodes.words) {
+            if let Some(last) = port.replace(name).filter(|last| *last != name) {
                 self.name_ports(parts.scope, last);
             }
             self.note_node(parts.scope, word);
-            let node = Some(self.node(parts.scope, &word.text));
-            pins.push(VerilogPin {
-                reads: node.filter(|_| pin.is_input),
-                drives: node.filter(|_| pin.is_output),
-            });
+            let node = self.node(parts.scope, &word.text);
+            match end {
+                End::Pin(_) => pins.push(node),
+                End::Terminal(index) => terminals[index] = Some(node),
+            }
         }
         if let Some(last) = port {
             self.name_ports(parts.scope, last);
         }
-        let info = ElementInfo {
+        for joint in design.joints() {
+            // No node of a netlist has this name.
+            let node = terminals[joint.terminal].unwrap_or_else(|| {
+                self.node(ScopeId::MAIN, &format!("{}#{}", parts.name, joint.name))
+            });
+            terminals[joint.terminal] = Some(node);
+            pins.push(node);
+        }
+        let pins = design.pins().zip(pins).map(|(pin, node)| VerilogPin {
+            reads: pin.is_input.then_some(node),
+            drives: pin.is_output.then_some(node),
+        });
+        let pins = pins.collect();
+        let sources = self.scopes.modules.sources(module);
+        let (scope, span) = (parts.scope, parts.span);
+        let models = design.models().cloned();
+        let instance = VerilogInstance { name: parts.name.clone(), design, sources, pins };
+        if let Some(models) = models {
+            let terminals: Vec<Unknown> = terminals.into_iter().flatten().collect();
+            self.analog_half(parts, models, &terminals)?;
+        } else {
+            self.register(self.module_info(&parts), &parts.name)?;
+        }
+        self.add_module(instance, span, scope, supply);
+        Some(())
+    }
+
+    /// Enters the analog half of a mixed module as a device.
+    fn analog_half(
+        &mut self,
+        parts: Parts<'_>,
+        models: Arc<dyn ModelLibrary>,
+        terminals: &[Unknown],
+    ) -> Option<()> {
+        if self.scopes[parts.scope].multiplier != 1.0 {
+            let message = "a module with analog and digital parts cannot be multiplied with `m`";
+            self.scopes.error(code::BAD_VALUE, message, parts.span);
+            return None;
+        }
+        let kind = self.scopes.outside.add_half(models);
+        let card = ModelCard { name: kind.clone(), kind, params: ParamSet::default(), bin: None };
+        let (card, params) = (Some(Arc::new(card)), ParamSet::default());
+        self.finish(parts, ElementKind::Outside, terminals, card, params, Link::None)
+    }
+
+    fn module_info(&self, parts: &Parts<'_>) -> ElementInfo {
+        ElementInfo {
             span: parts.span,
             letter: parts.letter,
             branch: None,
             inductance: None,
             copies: self.scopes[parts.scope].multiplier,
-        };
-        let sources = self.scopes.modules.sources(module);
-        let instance = VerilogInstance { name: parts.name, design, sources, pins };
-        self.add_module(instance, info, parts.scope, supply)
+        }
     }
 }
 

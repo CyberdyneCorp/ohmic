@@ -14,7 +14,10 @@
 //!   Where that is not exact, `scatter` tells how good it is, and `exact` has the
 //!   equations for small signals.
 //!   `lumps` has the shared losses that grow with the frequency.
+//! - `sampled` has lines from tables over the frequency, and `foster` finds the closest
+//!   line that has an answer over time.
 //! - `guide` has lines whose impedance and delay follow the frequency.
+//! - `ring` says how a direct current divides in a loop of lines without losses.
 //! - `wiring` connects all of this with the unknowns of the circuit, and `device`
 //!   puts the numbers into its equations.
 
@@ -22,6 +25,7 @@ mod bessel;
 mod cards;
 mod device;
 mod exact;
+mod foster;
 mod growth;
 mod guide;
 mod inversion;
@@ -31,6 +35,8 @@ mod lumps;
 mod matrix;
 mod memory;
 mod modes;
+mod ring;
+mod sampled;
 mod scatter;
 mod table;
 mod tail;
@@ -45,13 +51,16 @@ use ohmic_device::{Layout, ModelCard, Options};
 
 pub(crate) use device::Line;
 use device::Thread;
-use exact::Exact;
+use exact::{Exact, Source};
 pub(crate) use guide::{Guide, Mode, Wave, guided};
 use law::Telegraph;
 use lumps::{Kind, Link, Lumps};
 pub(crate) use memory::Memory;
 use memory::Waves;
 use modes::{Plan, Totals};
+pub(crate) use ring::close;
+use sampled::Model;
+pub use sampled::{LineTable, LineTables};
 use tuning::Tuning;
 use wiring::Strand;
 
@@ -77,15 +86,18 @@ pub enum LineLaw {
     Lossy(Arc<ModelCard>),
     /// `P`: a model of type `cpl`.
     Coupled(Arc<ModelCard>),
+    /// `W` with matrices that a table gives for some frequencies.
+    Sampled(Arc<LineTables>),
 }
 
 impl LineLaw {
     /// The model, if there is one.
     #[must_use]
-    pub const fn card(&self) -> Option<&Arc<ModelCard>> {
+    pub fn card(&self) -> Option<&Arc<ModelCard>> {
         match self {
             Self::Lossless { .. } => None,
             Self::Lossy(card) | Self::Coupled(card) => Some(card),
+            Self::Sampled(tables) => Some(&tables.card),
         }
     }
 }
@@ -120,7 +132,7 @@ pub(crate) fn create_currents(instance: &LineInstance, layout: &mut dyn Layout) 
         LineLaw::Lossless { .. } | LineLaw::Lossy(_) => {
             wiring::currents_of_single(layout, &instance.name);
         }
-        LineLaw::Coupled(_) => {
+        LineLaw::Coupled(_) | LineLaw::Sampled(_) => {
             let count = instance.nodes.len() / 2 - 1;
             for end in [0, 1] {
                 wiring::currents_of_several(layout, &instance.name, end, count);
@@ -155,17 +167,44 @@ pub(crate) fn build(
             single(law, instance, layout, options, drive)
         }
         LineLaw::Coupled(card) => {
-            let count = instance.nodes.len() / 2 - 1;
-            if count > MOST_CONDUCTORS {
-                let message =
-                    format!("a line has at most {MOST_CONDUCTORS} conductors, not {count}");
-                return Err(device_error(&instance.name, message));
-            }
+            check_count(instance)?;
             let (totals, length, notes) = cards::coupled(instance, card)?;
             let plan = modes::plan(&instance.name, &totals, options.reltol, cancel)?;
-            Ok(several((&totals, length, notes), &plan, instance, layout, options, drive))
+            let exact = plan.error.map(|_| Source::Law(totals.seen_by(&plan.modes)));
+            let line = Several { totals: &totals, length, notes, plan: &plan, exact };
+            Ok(several(line, instance, layout, options, drive))
+        }
+        LineLaw::Sampled(tables) => {
+            check_count(instance)?;
+            let length = instance.length.unwrap_or(1.0);
+            let Model { sampled, totals, notes } =
+                sampled::model(&instance.name, tables, length, cancel)?;
+            let plan = modes::plan(&instance.name, &totals, options.reltol, cancel)?;
+            let exact = Some(Source::Tables(sampled, plan.modes.clone()));
+            let line = Several { totals: &totals, length, notes, plan: &plan, exact };
+            Ok(several(line, instance, layout, options, drive))
         }
     }
+}
+
+/// Refuses a line that would take too long to take apart.
+fn check_count(instance: &LineInstance) -> SimResult<()> {
+    let count = instance.nodes.len() / 2 - 1;
+    if count > MOST_CONDUCTORS {
+        let message = format!("a line has at most {MOST_CONDUCTORS} conductors, not {count}");
+        return Err(device_error(&instance.name, message));
+    }
+    Ok(())
+}
+
+/// What a line with several conductors is made of.
+struct Several<'a> {
+    totals: &'a Totals,
+    length: f64,
+    notes: Vec<String>,
+    plan: &'a Plan,
+    /// For small signals, if the threads are not exact.
+    exact: Option<Source>,
 }
 
 /// Builds a line with one conductor.
@@ -183,7 +222,7 @@ fn single(
         return Err(device_error(&instance.name, message));
     }
     let wiring = wiring::single(layout, &instance.name, &instance.nodes, instance.copies);
-    let (threads, memory) = thread(layout, options, drive, law, &wiring.strands, instance.start);
+    let (threads, memory) = thread(layout, options, drive, &law, &wiring.strands, instance.start);
     let whose = (instance.name.as_str(), instance.copies);
     let tuning = Tuning::new(instance, Some(law), length);
     let line = Line::new(whose, wiring, threads, None, tuning);
@@ -192,13 +231,13 @@ fn single(
 
 /// Builds a line with several conductors.
 fn several(
-    (totals, length, mut notes): (&Totals, f64, Vec<String>),
-    plan: &Plan,
+    line: Several<'_>,
     instance: &LineInstance,
     layout: &mut dyn Layout,
     options: &Options,
     mut drive: impl FnMut(&mut dyn Layout) -> DriveSlot,
 ) -> Built {
+    let Several { totals, length, mut notes, plan, exact } = line;
     let name = instance.name.as_str();
     if let Some(error) = plan.large_error() {
         notes.push(format!(
@@ -214,23 +253,27 @@ fn several(
     for (mode, law) in plan.modes.laws.iter().enumerate() {
         let law = law.shortened(plan.sections as f64);
         let strands = wiring.strands.iter().skip(mode).step_by(plan.modes.laws.len());
-        let (of_mode, memory) = thread(layout, options, &mut drive, law, strands, None);
+        let (of_mode, memory) = thread(layout, options, &mut drive, &law, strands, None);
         threads.extend(of_mode);
         memories.extend(memory);
     }
     let links: Vec<Link> = wiring
         .channels
         .iter()
-        .map(|channel| {
-            let slots = [(); 2].map(|()| drive(layout));
-            Link::new(layout, channel.clone(), slots)
-        })
+        .map(|channel| Link::new(layout, channel.clone(), &mut drive))
         .collect();
-    let lumps =
-        Kind::ALL.map(|kind| Lumps::new(kind, totals.cutoff, totals.duration(), links.iter()));
+    let limits = (totals.cutoff, totals.duration());
+    let lumps = Kind::ALL.map(|kind| {
+        let relaxations = match kind {
+            Kind::Skin | Kind::Dielectric => &[][..],
+            Kind::Series => &plan.modes.relaxations[0],
+            Kind::Shunt => &plan.modes.relaxations[1],
+        };
+        let rates: Vec<f64> = relaxations.iter().map(|term| term.rate).collect();
+        Lumps::new(kind, limits, &rates, links.iter())
+    });
     memories.extend(lumps.into_iter().filter(|lumps| !lumps.is_empty()).map(Memory::Lumps));
-    let exact = plan.error.map(|_| totals.seen_by(&plan.modes));
-    let exact = exact.map(|totals| Exact::new(layout, totals, &wiring));
+    let exact = exact.map(|source| Exact::new(layout, source, &wiring));
     let tuning = Tuning::new(instance, None, length);
     let line = Line::new((name, instance.copies), wiring, threads, exact, tuning);
     (line.with_links(links), memories, notes)
@@ -241,11 +284,11 @@ fn thread<'a>(
     layout: &mut dyn Layout,
     options: &Options,
     mut drive: impl FnMut(&mut dyn Layout) -> DriveSlot,
-    law: Telegraph,
+    law: &Telegraph,
     strands: impl IntoIterator<Item = &'a Strand>,
     start: Option<[f64; 4]>,
 ) -> (Vec<Thread>, Option<Memory>) {
-    let mut memory = law.is_reactive().then(|| Waves::new(law, options));
+    let mut memory = law.is_reactive().then(|| Waves::new(law.clone(), options));
     let threads = strands.into_iter().map(|strand| {
         let slots = memory.as_mut().map(|memory| {
             let slots = [(); DRIVES].map(|()| drive(layout));

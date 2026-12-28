@@ -1,59 +1,9 @@
-# Netlists from elsewhere
+# Models of vendors
 
-Every simulator speaks SPICE, and each has an accent. After this lesson you can run a netlist that was written for
-another program, and use the model that a vendor offers for a part.
+You bought a part, and want to know how it behaves in your circuit before you solder it. After this lesson you can use the
+model that its maker offers, and you know what it does not tell.
 
-## Dialects
-
-Somebody sends you this netlist, exported from LTspice:
-
-![A 5 V, 1 kHz source, a 4.7 kΩ resistor from in to out, and a 10 nF capacitor and a Zener diode of 4.7 V from out to ground.](zener.svg)
-
-```spice deck
-A limiter drawn in LTspice
-V1 in  0   SINE(0 5 1k)
-R1 in  out 4k7
-C1 out 0   10n Rser=2
-D1 0   out DZ
-.model DZ D(Ron=1 Roff=1Meg Vfwd=0.6 Vrev=4.7)
-.tran 2m
-.end
-```
-
-```text output
-error[E0202]: `4k7` is neither a number nor a parameter
-error[E0603]: an element of type `c` has no parameter `rser`
-error[E0703]: expected `.tran step stop [start [max_step]] [uic]`
-```
-
-Nothing is wrong with it. Ohmic reads the language of ngspice unless you say otherwise, and in LTspice `4k7` is a
-number, a capacitor can have a resistance of its own, and one time is enough for `.tran`. Tell Ohmic which **dialect**
-it is:
-
-```spice deck
-A limiter drawn in LTspice, with its dialect
-.options dialect=ltspice
-V1 in  0   SINE(0 5 1k)
-R1 in  out 4k7
-C1 out 0   10n Rser=2
-D1 0   out DZ
-.model DZ D(Ron=1 Roff=1Meg Vfwd=0.6 Vrev=4.7)
-.tran 2m
-.meas tran top    max v(out)
-.meas tran bottom min v(out)
-.end
-```
-
-Now it runs. The diode keeps the output between −0.60 V<!-- = bottom --> and 4.70 V<!-- = top -->, as its model says.
-
-The dialects are `ngspice`, `hspice`, `pspice` and `ltspice`. Dialects do not only add words. Some symbols have
-*another meaning*: `^` is a power in ngspice and an exclusive "or" in PSpice. So choose the right one even when there
-is no error. The [guide](../guide/dialects.md) has tables of what works, and what does not.
-
-LTspice and others store drawings in files of their own, such as `.asc`. Ohmic does not read those. Export the netlist
-from the program first.
-
-## The model of a vendor
+## A file from a data sheet
 
 Makers of parts offer SPICE models to download. A diode or a transistor is usually a `.model` line. Anything larger is
 a subcircuit, and most are written for PSpice. The next one is made up, but typical:
@@ -87,23 +37,17 @@ How to use such a file:
 
 1. **Read its comments.** They tell the order of the pins. This is the most common mistake, and it gives no message: `X1`
    has five nodes, and any order is valid.
-2. **Set the dialect.** It holds for the netlist and all its files.
+2. **Set the dialect.** Every simulator has its own words, and `.options dialect=pspice` tells Ohmic to read those of
+   PSpice, in the netlist and all its files. The lesson about [dialects](spice-language/dialects.md) has more.
 3. **Test the part alone first**, against a curve in the data sheet.
 
 Here is such a test. The input jumps by 2 V, and the output follows at a limited speed, the **slew rate**. By hand: at
 most 20 uA charge 40 pF, which makes 0.5 V per microsecond. For the 1 V between 1.5 V and 2.5 V, that is 2 us.
 Simulated: 2.02 us<!-- = slew -->.
 
-You need not copy the file into the netlist. On your computer, write its name:
-
-```spice
-.include amp123.lib
-.lib models.lib typical
-```
-
-`.include` inserts a whole file, and `.lib` one section of it. The editor of the
-[simulator](https://cyberdynecorp.github.io/ohmic/#/simulator) can hold several files too. Only the circuits on this
-page consist of one.
+You need not copy the file into the netlist. Write `.include amp123.lib`, as in the lesson about
+[models in files](spice-language/models.md#models-in-files). The editor of the
+[simulator](https://cyberdynecorp.github.io/ohmic/#/simulator) holds several files, too.
 
 ## What a vendor model is not
 
@@ -125,26 +69,14 @@ know, it says so and stops. It never leaves something out in silence.
 
 ## Question
 
-Here is a value from somebody else's library:
-
-```spice deck
-One line with two meanings
-.options dialect=hspice
-.param x='6^3'
-V1 a 0 {x}
-R1 a 0 1k
-.op
-.end
-```
-
-`v(a)` is 216 V<!-- = op v(a) -->. What is it with `dialect=pspice`, and which one is right?
+A model runs without a message, and the supply current of your op-amp is 60 uA at any load and any temperature. Is this
+what the part will do?
 
 <details>
 <summary>Answer</summary>
 
-It is 0 V<!-- = op v(a) with .options dialect=pspice -->. For HSPICE Ohmic reads `^` as a power, 6 · 6 · 6. For PSpice
-it is the exclusive "or", which asks whether exactly one side is true. Every number but 0 counts as true, so both
-sides are, and the answer is no, or 0. Nothing in the netlist tells which was meant. Only you can know which program
-it was written for.
+Hardly. Look into the file: `IQ 3 4 60u` is a source with a constant current. Its author wanted a number for the supply at
+rest, and not more. Even the current that the output delivers comes from nowhere: `EOUT` is a source connected to node 0, and not
+to the supply. For the life of a battery you need the curves of the data sheet.
 
 </details>

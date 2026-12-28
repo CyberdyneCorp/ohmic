@@ -95,6 +95,18 @@ impl Matrix<f64> {
         product.plus(1.0, &product.transposed()).scaled(0.5)
     }
 
+    /// Adds `factor other`.
+    pub(super) fn add(&mut self, factor: f64, other: &Self) {
+        self.cells.iter_mut().zip(&other.cells).for_each(|(cell, other)| *cell += factor * other);
+    }
+
+    /// Adds `row^T row`.
+    pub(super) fn add_square(&mut self, row: &[f64]) {
+        for (cells, first) in self.cells.chunks_exact_mut(self.size).zip(row) {
+            cells.iter_mut().zip(row).for_each(|(cell, second)| *cell += first * second);
+        }
+    }
+
     pub(super) fn trace(&self) -> f64 {
         (0..self.size).map(|k| self.at(k, k)).sum()
     }
@@ -107,6 +119,28 @@ impl Matrix<f64> {
     pub(super) fn largest_beside(&self) -> f64 {
         let beside = self.cells.iter().enumerate().filter(|(k, _)| k / self.size != k % self.size);
         beside.fold(0.0, |largest, (_, cell)| largest.max(cell.abs()))
+    }
+
+    /// The largest size of a number.
+    pub(super) fn largest(&self) -> f64 {
+        self.cells.iter().fold(0.0, |largest, cell| largest.max(cell.abs()))
+    }
+
+    /// Whether no eigenvalue is below zero by more than this share of the largest
+    /// number.
+    pub(super) fn is_loss(&self, share: f64) -> bool {
+        let largest = self.largest();
+        largest == 0.0 || self.plus(share * largest, &Self::identity(self.size)).root().is_some()
+    }
+
+    /// The closest symmetric matrix without negative eigenvalues.
+    pub(super) fn without_negative(&self) -> Self {
+        if self.root().is_some() {
+            return self.clone();
+        }
+        let (values, vectors) = self.eigen();
+        let values: Vec<f64> = values.iter().map(|value| value.max(0.0)).collect();
+        vectors.transposed().around(&Self::diagonal(&values))
     }
 
     /// The lower triangle `K` with `K K^T = self`, and its inverse. Nothing if

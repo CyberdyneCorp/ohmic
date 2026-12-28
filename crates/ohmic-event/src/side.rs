@@ -171,6 +171,7 @@ impl EventSide for Digital {
         self.kernel.settle().map_err(|node| self.restless(node))?;
         self.adcs.iter_mut().for_each(|adc| adc.watch(&self.kernel));
         self.reals.rest(&self.kernel);
+        self.kernel.tell(&mut self.drives);
         self.show_levels();
         self.reals.write(0.0, &mut self.drives);
         for dac in &mut self.dacs {
@@ -240,7 +241,7 @@ impl EventSide for Digital {
                 return if ends_early { Some(end) } else { corner.or(near_end.then_some(target)) };
             };
             times += 1;
-            let disturbed = self.follow(time, target) || is_bridged || self.kernel.has_ended();
+            let disturbed = self.follow(time, target) || is_bridged || self.kernel.has_to_stop();
             if times >= MOST_TIMES && time > start && time < target - spacing {
                 return Some(time);
             }
@@ -250,6 +251,9 @@ impl EventSide for Digital {
                 }
                 if time > start {
                     corner = Some(target);
+                } else if self.kernel.has_to_stop() {
+                    // Too late for the last point, so it gets one of its own.
+                    return Some((start + spacing).min(target));
                 }
             }
         }
@@ -316,6 +320,14 @@ impl EventSide for Digital {
         self.undo.clear();
         self.time = time;
         false
+    }
+
+    fn exchange(&mut self, time: f64, drives: &mut [f64]) -> bool {
+        self.kernel.exchange(time, [&mut self.drives, drives])
+    }
+
+    fn exchange_at_rest(&mut self, drives: &[f64]) -> bool {
+        self.kernel.exchange_at_rest(drives)
     }
 
     fn changes(&self) -> &[LevelChange] {

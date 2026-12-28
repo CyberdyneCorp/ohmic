@@ -157,6 +157,7 @@ pub fn build(
             return Err(device_error(&line.name, message));
         }
     }
+    telegraph::close(&mut builder.lines, builder.layout);
     builder.warn_undriven(instances);
     Ok(builder.finish())
 }
@@ -460,8 +461,10 @@ impl Builder<'_> {
         add(&mut batches, self.lines);
         add(&mut batches, self.ends);
         let drives = self.digital.drives.len();
-        let digital =
-            (!(self.nodes.is_empty() && self.real_nodes.is_empty())).then_some(self.digital);
+        let digital = (!(self.nodes.is_empty()
+            && self.real_nodes.is_empty()
+            && self.digital.kernel.is_empty()))
+        .then_some(self.digital);
         let events: Option<Box<dyn EventSide>> = if self.timers.is_empty() {
             digital.map(|digital| Box::new(digital) as _)
         } else {

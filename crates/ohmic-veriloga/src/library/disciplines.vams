@@ -1,6 +1,6 @@
 // Natures and disciplines for Verilog-A models in Ohmic. The names, units, access
 // functions and tolerances are those that annex D.1 of the Verilog-AMS standard,
-// version 2.4, asks for. Its disciplines for digital signals are left out.
+// version 2.4, asks for.
 //
 // A model may set the tolerance of a nature by a macro such as VOLTAGE_ABSTOL
 // before it includes this file.
@@ -223,6 +223,15 @@ enddiscipline
 discipline rotational_omega;
     potential Angular_Velocity;
     flow Angular_Force;
+enddiscipline
+
+// For digital nets.
+discipline \logic ;
+    domain discrete;
+enddiscipline
+
+discipline ddiscrete;
+    domain discrete;
 enddiscipline
 
 `endif

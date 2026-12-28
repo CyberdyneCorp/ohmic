@@ -25,6 +25,7 @@ impl Elaborator<'_> {
 
     /// The brackets that belong to the vector, after those of the arrays.
     pub(super) fn vector_choices<'c>(
+        &self,
         view: &View,
         word: &Word,
         choices: &'c [Choice],
@@ -35,7 +36,8 @@ impl Elaborator<'_> {
             return Err(Problem::error(code::WRONG_KIND, word.place, message).into());
         }
         let rest = &choices[arrays..];
-        if rest.len() > 1 || !rest.is_empty() && view.vector.is_none() {
+        let has_bits = view.vector.is_some() && !self.is_real(view.signal);
+        if rest.len() > 1 || !rest.is_empty() && !has_bits {
             return Err(Self::too_many_choices(word));
         }
         Ok(rest)
@@ -105,7 +107,7 @@ impl Elaborator<'_> {
         word: &Word,
         choices: &[Choice],
     ) -> Checked<Location> {
-        let of_vector = Self::vector_choices(view, word, choices)?;
+        let of_vector = self.vector_choices(view, word, choices)?;
         let vector = view.width();
         let part = match of_vector.first() {
             Some(choice) => self.part(scope, view.vector.unwrap_or(Extent::BIT), choice)?,
@@ -250,6 +252,9 @@ impl Elaborator<'_> {
             }
             ExprKind::Name(word, choices) => {
                 let view = self.view(scope, word)?;
+                if view.role == Role::Analog {
+                    return Err(self.set_twice(scope, word));
+                }
                 if view.role != role {
                     return Err(Self::wrong_role(word, view.role));
                 }
@@ -269,6 +274,22 @@ impl Elaborator<'_> {
         }
     }
 
+    /// Reports the place in the analog half where the variable is set, and returns the other one.
+    fn set_twice(&mut self, scope: ScopeId, word: &Word) -> Box<Problem> {
+        let name = &word.text;
+        let message =
+            format!("`{name}` is set here in the digital half and elsewhere in the analog one");
+        let found = self.find(scope, name).map(|(owner, _)| owner);
+        let place = found.and_then(|owner| self.scope(owner).assigned.get(name).copied());
+        if let Some(place) = place {
+            let message =
+                format!("`{name}` is set here in the analog half and elsewhere in the digital one");
+            self.report(Problem::error(code::WRONG_KIND, place, message));
+        }
+        let help = "a variable belongs to one half; the other one can read it and set its own";
+        Problem::error(code::WRONG_KIND, word.place, message).with_help(help).into()
+    }
+
     fn wrong_role(word: &Word, role: Role) -> Box<Problem> {
         let name = &word.text;
         let (message, help) = match role {
@@ -280,7 +301,7 @@ impl Elaborator<'_> {
                 format!("`{name}` is a variable, and nothing but a procedure can assign to it"),
                 "declare it as `wire`",
             ),
-            Role::ReadOnly => {
+            Role::ReadOnly | Role::Analog => {
                 (format!("`{name}` is an input of this module"), "make the port an output")
             }
         };

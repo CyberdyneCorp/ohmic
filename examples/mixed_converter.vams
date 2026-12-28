@@ -1,0 +1,80 @@
+// An analog-to-digital converter: a comparator that is analog and digital, logic that is only
+// digital, and a digital-to-analog converter for the result.
+
+`include "disciplines.vams"
+`timescale 1ns / 100ps
+
+// Decides at the falling edge of the clock, when the capacitors have settled.
+module comparator(plus, minus, clk, is_above);
+    input plus, minus, clk;
+    output is_above;
+    electrical plus, minus;
+    reg is_above;
+    parameter real offset = 0;
+    parameter real c = 1f from [0:inf);    // input capacitance
+
+    initial is_above = 0;
+    always @(negedge clk) is_above = V(plus, minus) > offset;
+
+    analog begin
+        I(plus) <+ c * ddt(V(plus));
+        I(minus) <+ c * ddt(V(minus));
+    end
+endmodule
+
+// Finds one bit after the other.
+module sar(clk, is_above, sample, trial, result);
+    parameter bits = 8;
+    input clk, is_above;
+    output sample;
+    output [bits-1:0] trial, result;
+    reg sample;
+    reg [bits-1:0] trial, result, mask;
+
+    initial begin
+        sample = 1;
+        trial = 0;
+        result = 0;
+        mask = 0;
+    end
+
+    always @(posedge clk)
+        if (sample) begin
+            sample <= 0;
+            mask <= 1 << (bits - 1);
+            trial <= 1 << (bits - 1);
+        end else if (mask != 0) begin
+            trial <= (is_above ? trial : trial & ~mask) | mask >> 1;
+            mask <= mask >> 1;
+        end else begin
+            result <= trial;
+            $display("%0d ns: code %0d", $time, trial);
+            trial <= 0;
+            sample <= 1;
+        end
+endmodule
+
+// The result as a voltage, which moves to a new value within 20 ns.
+module dac(code, out);
+    parameter bits = 8;
+    parameter real full = 5;
+    input [bits-1:0] code;
+    output out;
+    electrical out;
+    analog V(out) <+ transition(full * code / pow(2, bits), 0, 20n);
+endmodule
+
+module converter(clk, hold, level, out, sample, trial);
+    parameter bits = 8;
+    parameter real offset = 0;
+    input clk, hold, level;
+    output out, sample;
+    output [bits-1:0] trial;                // drives the capacitors
+    electrical hold, level, out;
+    wire is_above;
+    wire [bits-1:0] result;
+
+    comparator #(.offset(offset)) compare(hold, level, clk, is_above);
+    sar #(bits) logic_(clk, is_above, sample, trial, result);
+    dac #(bits) show(result, out);
+endmodule

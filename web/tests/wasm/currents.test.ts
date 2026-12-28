@@ -184,9 +184,9 @@ test("every kind of part was measured", () => {
 /** Transmission lines and code models, whose currents the simulator does not tell. */
 const SILENT = /^[aoptuy]/i;
 
-/** Whether an element is a digital module in Verilog, with bridges like those of `A` and `U`. */
+/** Whether an element is a module with digital pins, with bridges like those of `A` and `U`. */
 const hasModule = (line: string, text: string): boolean =>
-  /^n/i.test(line) && /^\.hdl\s+"?[^\s"]+\.v"?\s*$/im.test(text);
+  /^n/i.test(line) && /^\.hdl\s+"?[^\s"]+\.v(ams)?"?\s*$/im.test(text);
 
 /** Whether an instance contains such a part, by the last word of its line. */
 function isSilentInside(instance: string, text: string): boolean {
@@ -210,7 +210,7 @@ function isSilentInside(instance: string, text: string): boolean {
 }
 
 /** What makes a `W` a line of HSPICE and not a switch. */
-const MATRICES = /\b(rlgcmodel|rlgcfile|umodel)\s*=/i;
+const MATRICES = /\b(rlgcmodel|rlgcfile|umodel|tablemodel)\s*=/i;
 const isSilent = (
   { name, values }: SchematicDocument["components"][number],
   text: string,

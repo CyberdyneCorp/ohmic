@@ -137,7 +137,8 @@ pub(crate) struct RunArgs {
     /// Replace the value of a top-level `.param`.
     #[arg(short, long, value_name = "NAME=VALUE", value_parser = parse_override)]
     pub(crate) param: Vec<(String, f64)>,
-    /// Do not run the `.control` script of the netlist.
+    /// Do not run the `.control` script of the netlist, and let nothing in the netlist
+    /// write a file, such as `$dumpfile` of Verilog. Only `--output` writes one.
     #[arg(long)]
     pub(crate) no_script: bool,
     /// Let the `.control` script start other programs, with `shell`.
