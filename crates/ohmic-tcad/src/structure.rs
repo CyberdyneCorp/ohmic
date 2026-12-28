@@ -101,6 +101,13 @@ impl Structure {
     pub(crate) fn new(device: &Description, kelvin: f64, nominal: f64) -> Self {
         let Description { material, mobility, effects, .. } = device;
         let warm = material.at(kelvin, nominal);
+        let warm_mobility;
+        let mobility = if effects.mobility_by_heat {
+            warm_mobility = mobility.warmed(kelvin);
+            &warm_mobility
+        } else {
+            mobility
+        };
         let count = device.nodes.len();
         let place = |at: usize| device.nodes[at] * MICROMETRE;
         let node = |at: usize| {

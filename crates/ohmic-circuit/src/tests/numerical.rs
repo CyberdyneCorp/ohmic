@@ -58,7 +58,7 @@ fn mistakes_are_shown_at_their_card() {
     for (cards, code, marked) in [
         ("+ x.mash loc=3", "E0614", "x.mash loc=3"),
         ("+ models srh strange", "E0614", "models srh strange"),
-        ("+ models tempmob", "E0614", "models tempmob"),
+        ("+ models surfmob", "E0614", "models surfmob"),
         ("+ electrode num=1", "E0614", "electrode num=1"),
         ("+ models srh={strange}", "E0203", "strange"),
         ("+ output stat", "W0601", "output stat"),

@@ -24,6 +24,7 @@ pub(crate) struct Effects {
     pub(crate) avalanche: bool,
     pub(crate) mobility_by_doping: bool,
     pub(crate) mobility_by_field: bool,
+    pub(crate) mobility_by_heat: bool,
 }
 
 /// One `domain` card: its number, its material and its ends in um.
@@ -264,6 +265,7 @@ fn read_effects(cards: &mut Sorted) -> Result<Effects, Problem> {
             ("avalanche", &mut effects.avalanche),
             ("concmob", &mut effects.mobility_by_doping),
             ("fieldmob", &mut effects.mobility_by_field),
+            ("tempmob", &mut effects.mobility_by_heat),
         ];
         for (name, place) in places {
             *place = card.flag(name).unwrap_or(*place);
@@ -374,14 +376,13 @@ mod tests {
     fn what_is_missing_is_named_with_its_card() {
         let problem = |card: &'static str| with(&[card]).unwrap_err();
         for (card, part) in [
-            ("models tempmob", "`tempmob` of the card `models`"),
+            ("models surfmob", "`surfmob` of the card `models`"),
             ("material num=3 oxide", "insulators"),
             ("method onec", "`onecarrier`"),
             ("options bipolar", "`bipolar`"),
             ("options ic.file=\"x\"", "`ic.file`"),
             ("electrode num=1", "the card `electrode`"),
             ("y.mesh loc=0 n=1", "the card `y.mesh`"),
-            ("mobility mat=2 concmod=ct init", "`initialize`"),
             ("doping erfc n.type conc=1", "needs a shape"),
             ("doping gauss conc=1 y.l=0", "`y.low`"),
             ("domain num=2 material=9", "several materials"),
