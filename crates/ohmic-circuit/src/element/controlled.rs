@@ -255,9 +255,9 @@ impl Elaborator {
             return None;
         }
         if form.text.starts_with('n') {
-            let mut values: Vec<f64> = numbers.iter().skip(1).step_by(2).copied().collect();
-            for (point, value) in numbers.chunks_exact_mut(2).zip(values.drain(..).rev()) {
-                point[1] = value;
+            let values: Vec<f64> = numbers.iter().skip(1).step_by(2).copied().collect();
+            for (y, value) in numbers.iter_mut().skip(1).step_by(2).zip(values.into_iter().rev()) {
+                *y = value;
             }
         }
         let choice = if form.text.ends_with("and") { "min" } else { "max" };

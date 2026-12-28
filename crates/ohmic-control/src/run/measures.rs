@@ -67,7 +67,7 @@ impl Interpreter<'_> {
             parts.push_str(&replaced(plain).unwrap_or_else(|| plain.to_owned()));
             parts.push_str(&part[plain.len()..]);
         }
-        has_changed.then(|| (parts, vectors))
+        has_changed.then_some((parts, vectors))
     }
 
     /// The name and the value of a measurement in the current plot and `more` vectors, with
