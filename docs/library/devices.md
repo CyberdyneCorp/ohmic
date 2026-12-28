@@ -284,6 +284,7 @@ The two functions work for any device without state.
 | --- | --- |
 | Have inner nodes, as for a series resistance | `layout.node_behind(...)` |
 | Have a current as an unknown, as a voltage source does | `layout.branch(...)` |
+| Have another unknown, such as a charge or a temperature | `layout.internal_node(...)`, with the unknown and its equation scaled to the size of volts and amperes: they have the tolerances `vntol` and `abstol` of a node. A charge in coulombs would be lost in these, one in picocoulombs is not |
 | Depend on temperature | `set_temperature`, which is called before the first evaluation. `ModelLibrary::build` has to call it, as `ohmic_models::kit::push` does |
 | Have noise | `noise`, which lists currents with their density |
 | Show quantities as `@n1[gm]` | `query` |

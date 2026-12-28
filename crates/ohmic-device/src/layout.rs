@@ -37,6 +37,14 @@ pub struct ChargeSlot {
 }
 
 /// The only way a device can create unknowns, matrix entries and state.
+///
+/// Every unknown is a voltage or a current to the engine, and there are no tolerances of
+/// other kinds. A change of a node counts from `vntol`, 1 uV, and what is left in its equation
+/// from `abstol`, 1 pA; for a branch it is the other way round. A device with another
+/// quantity, such as a charge or a temperature, has to scale both the unknown and its equation
+/// to the size of volts and amperes. A charge of 1e-12 C as a node, for example, is lost
+/// in these tolerances, and the solution may be wrong or not converge. In units of 1 pC, with
+/// the equation in the same unit, it works.
 pub trait Layout {
     /// Says that a new device begins. Whatever follows belongs to it, so that
     /// [`Topology::connected`] can tell a path through one device from two

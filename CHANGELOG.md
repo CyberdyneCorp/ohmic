@@ -1,0 +1,41 @@
+# Changes
+
+Versions follow [semantic versioning](https://semver.org). Before 1.0 a change of the second number, as from 0.1 to 0.2, may break programs that use
+the crates. All crates have the same version.
+
+## 0.1.0
+
+The first version. It is an early one: check results that matter with a second simulator or a measurement. Ohmic has not been compared with
+measured boards or chips.
+
+### What it does
+
+- Reads SPICE netlists with subcircuits, parameters, expressions and libraries, also in the dialects of HSPICE, PSpice and LTspice where it has what
+  they ask for.
+- Analyses: `.op`, `.dc`, `.tran`, `.ac`, `.noise`, `.tf`, `.sens`, `.pz`, `.disto`, `.sp`, periodic steady states with `.pss` and `.hb`, their
+  noise with `.pnoise`, and load-pull.
+- Measurements, `.control` scripts, sweeps and Monte Carlo on several cores.
+- Transistors and diodes: Gummel-Poon, VBIC, HICUM Level 2, JFETs, MESFETs, HFETs, IGBTs, power MOSFETs, MOSFET levels 1 to 3, 6 and 9, BSIM1 to
+  BSIM4, BSIMSOI, and diodes and bipolar transistors from their doping in one dimension.
+- Models in Verilog-A, compiled from their source, such as PSP103, BSIM-BULK, BSIM-CMG and MEXTRAM. The PDKs SKY130, GF180MCU and IHP SG13G2 load.
+- Digital parts: code models in the manner of XSPICE and PSpice, modules in Verilog, digital SystemVerilog, and Verilog-AMS.
+- A program with a terminal interface and an HTTP server, Rust crates, a Python package that is built from source, and a simulator in the browser.
+- Pure Rust: no C, C++ or Fortran compiler is needed. Rust 1.88 or later.
+
+### Known limits
+
+- HiSIM2 and HiSIM_HV are missing. SOI3 is left out for its licence.
+- Device simulation from the doping has one dimension only: no `numos`, and no `numd` or `nbjt` of level 2.
+- SystemVerilog has no classes, constraints, assertions or UVM.
+- Scripts lack some commands of ngspice, such as `stop` and `resume`. Programs and compiled models (`d_process`, `d_cosim`, `osdi`) are not loaded.
+- No checks of a layout, and no extraction of parasitics.
+- Large circuits were not a goal of this version. ngspice can be faster for them.
+- Scripts and netlists can write files wherever the user may. Do not run those of strangers on the command line; the server and the
+  browser do not let them.
+- There is no interface for C, and the Python package is not on PyPI.
+
+The page on [differences from ngspice](docs/guide/differences-from-ngspice.md) lists what netlists meet in detail.
+
+### Licences
+
+MIT or Apache-2.0. The crates `ohmic-bsim` and `ohmic-hicum` also carry the terms of the authors of their models; see the notice in each.

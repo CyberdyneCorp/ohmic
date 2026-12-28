@@ -8,17 +8,18 @@ A **netlist** is the text that describes a circuit. If you have never written on
 
 ## Add it to a project
 
-The crates are not on crates.io. Take them from the repository:
+The crates are on [crates.io](https://crates.io/crates/ohmic-session):
 
 ```toml
 [dependencies]
-ohmic-base = { git = "https://github.com/CyberdyneCorp/ohmic" }
-ohmic-session = { git = "https://github.com/CyberdyneCorp/ohmic" }
-ohmic-results = { git = "https://github.com/CyberdyneCorp/ohmic" }
+ohmic-base = "0.1"
+ohmic-session = "0.1"
+ohmic-results = "0.1"
 ```
 
-They need Rust 1.88 or later, and neither a C compiler nor other libraries. The interface is young and may change with every
-version, so name a commit with `rev = "..."`, the same one for each crate, in a project that must keep building.
+They need Rust 1.88 or later, and neither a C compiler nor other libraries. The interface is young and may change
+from 0.1 to 0.2. Use the same version of every crate: they are published together. For changes that no version has yet, name the repository with
+`git = "https://github.com/CyberdyneCorp/ohmic"` and a commit with `rev = "..."`, the same one for each crate.
 
 Simulations are many times slower in a debug build. Use `cargo run --release` for anything but small circuits.
 

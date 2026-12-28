@@ -12,8 +12,7 @@ many people can read it, and need no packages.
 | Several cores | For the points of a sweep | For several jobs |
 | `.control` scripts | Yes | No |
 
-Build the program with `cargo install --path crates/ohmic-cli` in a copy of the
-[repository](https://github.com/CyberdyneCorp/ohmic). It has to be on the `PATH` for these examples.
+Install the program with `cargo install --locked ohmic`. It has to be on the `PATH` for these examples.
 
 ## Single values as JSON
 
