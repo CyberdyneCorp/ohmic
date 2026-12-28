@@ -306,7 +306,7 @@ fn read_doping(
     let ends = [nodes[0], nodes[nodes.len() - 1]];
     let (mut net, mut total) = (vec![0.0; nodes.len()], vec![0.0; nodes.len()]);
     cards.each("doping", |card| {
-        let profile = Profile::read(card)?;
+        let (profile, idle) = Profile::read(card)?;
         let is_known =
             |wanted: &f64| domains.iter().any(|domain| f64::from(domain.number) == *wanted);
         if let Some(wanted) = profile.domains.iter().flatten().find(|wanted| !is_known(wanted)) {
@@ -322,7 +322,7 @@ fn read_doping(
                 total[at] += concentration.abs();
             }
         }
-        Ok(Vec::new())
+        Ok(idle)
     })?;
     Ok((net, total))
 }
@@ -383,7 +383,7 @@ mod tests {
             ("options ic.file=\"x\"", "`ic.file`"),
             ("electrode num=1", "the card `electrode`"),
             ("y.mesh loc=0 n=1", "the card `y.mesh`"),
-            ("doping erfc n.type conc=1", "needs a shape"),
+            ("doping suprem3 n.type conc=1", "needs a shape"),
             ("doping gauss conc=1 y.l=0", "`y.low`"),
             ("domain num=2 material=9", "several materials"),
             ("domain num=2 material=2 x.l=1 x.h=0", "above `x.high`"),

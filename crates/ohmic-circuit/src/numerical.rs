@@ -197,6 +197,15 @@ impl Scopes {
                 },
             }
         }
-        is_complete.then_some(text)
+        if !is_complete {
+            return None;
+        }
+        match ohmic_tcad::file_of(&text) {
+            Some(file) => {
+                let numbers = self.numbers_of_file(&file, group.span)?;
+                Some(ohmic_tcad::with_file(&text, &numbers))
+            }
+            None => Some(text),
+        }
     }
 }

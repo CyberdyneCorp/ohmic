@@ -89,7 +89,10 @@ const DOMAIN: [Name; 10] = [
     ("iy.high", "iy.high", Number),
 ];
 
-const DOPING: [Name; 35] = [
+/// The parameter with the numbers of the file that `infile` names.
+pub(crate) const FILE_NUMBERS: &str = "file.numbers";
+
+const DOPING: [Name; 36] = [
     ("domains", "domains", List),
     ("uniform", "uniform", Flag),
     ("linear", "linear", Flag),
@@ -99,6 +102,8 @@ const DOPING: [Name; 35] = [
     ("suprem3", "suprem3", Flag),
     ("ascii", "ascii", Flag),
     ("infile", "infile", Word),
+    // Not of CIDER: the numbers of the file, which whoever reads files puts here.
+    (FILE_NUMBERS, FILE_NUMBERS, List),
     ("lat.rotate", "lat.rotate", Flag),
     ("lat.unif", "lat.unif", Flag),
     ("lat.lin", "lat.lin", Flag),

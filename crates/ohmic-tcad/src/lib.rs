@@ -31,7 +31,9 @@ use ohmic_device::{
 };
 use ohmic_models::kit::{device_error, required_card};
 
+use card::Card;
 use description::Description;
+use names::FILE_NUMBERS;
 use numd::Numd;
 
 /// The types of model cards with a physical description.
@@ -50,6 +52,19 @@ pub struct Problem {
     pub card: Option<usize>,
     /// One sentence.
     pub message: String,
+}
+
+/// The file that a card of a description takes numbers from. Text that is no card has none.
+#[must_use]
+pub fn file_of(card: &str) -> Option<String> {
+    Card::parse(card).ok().filter(|card| card.name() == "doping")?.word("infile")
+}
+
+/// The card with the numbers of that file.
+#[must_use]
+pub fn with_file(card: &str, numbers: &[f64]) -> String {
+    let numbers: Vec<String> = numbers.iter().map(|number| format!("{number:e}")).collect();
+    format!("{card} {FILE_NUMBERS} {}", numbers.join(" "))
 }
 
 /// Reads a card with a physical description. Every parameter whose value is a text is
