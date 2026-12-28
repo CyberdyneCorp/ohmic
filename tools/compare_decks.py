@@ -194,8 +194,19 @@ def difference(ours, theirs, shift, limit):
     return max(error for _, error in found), first
 
 
+def up_to_scale(columns):
+    """The columns without what follows the scale: a vector of a script can be longer, and then ngspice fills the scale with zeros."""
+    count = len(columns[0])
+    while count > 1 and columns[0][count - 1] == 0:
+        count -= 1
+    return columns if count + 1 >= len(columns[0]) else [column[:count] for column in columns]
+
+
 def without_filling(ours, theirs, has_full_scale):
     """Cut what the programs add to the shorter vectors of a file."""
+    if len(ours) > 1 < len(theirs) and not any(theirs[1:]) and ours[0] == ours[-1] == max(ours, key=abs):
+        # A single number.
+        return ours[:1], theirs[:1]
     full = count = len(theirs)
     if len(ours) != count or not ours[-1]:
         return ours, theirs
@@ -209,6 +220,8 @@ def without_filling(ours, theirs, has_full_scale):
 def compare_plot(ours, theirs, shift, limit):
     """Yield (signal, error, where the curves part) for each signal of both."""
     (kind, our_names, our_columns), (_, their_names, their_columns) = ours, theirs
+    if len(our_columns[0]) != len(their_columns[0]):
+        their_columns = up_to_scale(their_columns)
     others = {canonical(name): column for name, column in zip(their_names, their_columns)}
     is_point = len(their_columns[0]) == 1
     positions = [[abs(x) if isinstance(x, complex) else x for x in columns[0]] for columns in (our_columns, their_columns)]
@@ -225,7 +238,7 @@ def compare_plot(ours, theirs, shift, limit):
         # ngspice fills short vectors up with zeros, and Ohmic with their last value.
         ours, theirs = without_filling(ours, theirs, has_full_scale)
         # Below these sizes both programs show what their tolerances leave.
-        floor = 1e-6 if not name.startswith("i(") and "#" not in name else 1e-11
+        floor = 1e-15 if kind == "noise" else 1e-6 if not name.startswith("i(") and "#" not in name else 1e-11
         if max(map(abs, theirs), default=0.0) < floor and max(map(abs, ours), default=0.0) < floor:
             continue
         yield name, *difference((positions[0][: len(ours)], ours), (positions[1][: len(theirs)], theirs), width, limit)
