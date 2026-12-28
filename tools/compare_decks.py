@@ -63,7 +63,9 @@ def with_writes(path, folder, tolerances="", digital=()):
             lines += write
         if END.match(line):
             break
-        lines.append(line)
+        # It would keep ngspice from saving the other digital nodes.
+        if not word.startswith("esave"):
+            lines.append(line)
     run = [] if has_script(path) else ["run"]
     closed = [] if not is_script else [".endc"]
     return "\n".join([*lines, *closed, *extra, ".control", *run, *write, ".endc", ".end"]) + "\n"
@@ -258,9 +260,16 @@ def summary(plot, found, limit):
 
 
 def compare_digital(ours, theirs, options):
-    """Yield (node, error, where the levels part) for each digital node of both."""
+    """Yield (node, error, where the levels part) for each digital node of both.
+
+    Edges may be as far apart as in a curve, but not by more than a quarter of the usual pulse:
+    any clock would fit another one otherwise."""
     for name in sorted(set(ours) & set(theirs)):
-        yield name, *difference(ours[name], theirs[name], options.shift, options.limit)
+        times, levels = theirs[name]
+        edges = [end for end, old, new in zip(times[1:], levels, levels[1:]) if old != new]
+        pulses = sorted(end - start for start, end in zip(edges, edges[1:]) if end > start)
+        usual = pulses[len(pulses) // 2] / times[-1] if pulses else 1.0
+        yield name, *difference(ours[name], theirs[name], min(options.shift, usual / 4), options.limit)
 
 
 def compare(deck, options, home):
