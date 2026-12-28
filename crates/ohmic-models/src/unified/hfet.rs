@@ -97,9 +97,24 @@ pub(crate) struct HfetCard {
     kappa: f64,
 }
 
+/// Parameters that only level 5 has.
+const ONLY_FULL: [&str; 32] = [
+    "rg", "ri", "rf", "cds", "kappa", "fgds", "delf", "tf", "gatemod", "js1d", "js2d", "js1s",
+    "js2s", "m1d", "m2d", "m1s", "m2s", "rgd", "rgs", "a1", "a2", "mv1", "phib", "talpha", "mt1",
+    "mt2", "ck1", "ck2", "cm1", "cm2", "cm3", "astar",
+];
+
+/// Parameters that only level 6 has.
+const ONLY_SIMPLE: [&str; 4] = ["js", "n", "cf", "knmax"];
+
 /// Why a parameter of the card has no effect.
 pub(super) fn why_ignored(card: &ModelCard, name: &str) -> Option<&'static str> {
-    if card.params.number("level") != Some(5.0) {
+    let full = card.params.number("level").is_none_or(|level| level == 5.0);
+    let others: &[&str] = if full { &ONLY_SIMPLE } else { &ONLY_FULL };
+    if others.contains(&name) {
+        return Some("another level of the model uses it");
+    }
+    if !full {
         return None;
     }
     let hot = card.params.number("gatemod") == Some(1.0);
@@ -124,6 +139,7 @@ impl HfetCard {
         let mut reader = Reader::model(instance, card);
         let r = &mut reader;
         let full = r.choice(&["level"], &[5, 6])? == 5;
+        r.ignore(if full { &ONLY_SIMPLE } else { &ONLY_FULL })?;
         let polarity = if card.kind.starts_with('n') { 1.0 } else { -1.0 };
         let by_type = |n: f64, p: f64| if polarity > 0.0 { n } else { p };
         // Only `vt0` is negative for a normally-off p-channel transistor. ngspice counts

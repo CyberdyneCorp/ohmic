@@ -41,7 +41,7 @@ const REFUSED: &[(&str, &str, &str)] = &[
     ("d1", "d1 a 0 dm foo=3\n.model dm d", "foo"),
     ("d1", "d1 a 0 dm temp=2000\n.model dm d", "potential"),
     ("q1", "q1 a b 0 qm\n.model qm d", "npn"),
-    ("q1", "q1 a b 0 qm\n.model qm npn level=2", "4, 9"),
+    ("q1", "q1 a b 0 qm\n.model qm npn level=2", "use 1, 4 or 9 for VBIC, or 8 for HICUM"),
     ("q1", "q1 a b 0 qm\n.model qm npn level=4 bf=100", "bf"),
     ("q1", "q1 a b 0 qm\n.model qm npn level=4 vrt=2", "vrt"),
     ("q1", "q1 a b 0 qm\n.model qm npn level=4 wbe=2", "wbe"),
@@ -197,6 +197,24 @@ fn parameters_without_an_effect_are_warnings_once_for_each_model() {
         ]
     );
     assert!(warnings[1].message.contains("ratings"), "{}", warnings[1].message);
+}
+
+/// A card without `level` is one of level 5.
+#[test]
+fn parameters_of_another_hfet_are_warnings() {
+    for (card, expected) in [
+        ("a1=0.1 js1d=1 m2s=6", &["a1"][..]),
+        ("level=5 gatemod=1 a1=0.1 js1d=1 cf=1f", &["js1d", "cf"]),
+        ("knmax=1 rg=1", &["knmax"]),
+        ("level=6 cf=1f kappa=1 gatemod=1 rg=1", &["kappa", "gatemod", "rg"]),
+    ] {
+        let mut deck = Deck::parse(&format!("z1 a a 0 zm\n.model zm nhfet {card}"));
+        let mut warnings = Vec::new();
+        ohmic_models::build(&deck.elements, &Default::default(), &mut deck.layout, &mut warnings)
+            .unwrap();
+        let found: Vec<_> = warnings.iter().map(|warning| &*warning.parameter).collect();
+        assert_eq!(found, expected, "{card}");
+    }
 }
 
 /// ngspice does not say that these sizes do nothing.
