@@ -933,7 +933,7 @@ const HICUM = read(`
   flcomp 0 Compatibility with an earlier version, 2.1 or 2.3
   tnom,tref 27 Temperature at which the parameters hold
   tunode 1 Which base node the tunnelling current flows from
-  cfbe -1 Whether the flicker noise is that of both B-E currents
+  cfbe -1 Where the flicker noise acts: -1 at the inner base, -2 at the peripheral one
   flnqs 0 Vertical non-quasi-static effects
   flcono 0 Correlated noise
   flsh 0 Self-heating: 1 by the main power, 2 by every part

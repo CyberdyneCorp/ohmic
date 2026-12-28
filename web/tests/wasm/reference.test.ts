@@ -104,7 +104,8 @@ Object.assign(VALUES, {
 for (const type of ["nmf", "pmf", "nhfet", "phfet"]) Object.assign(VALUES, { [`${type} m`]: "2", [`${type} mc`]: "2" });
 for (const name of ["mt1", "mt2", "mv1"]) VALUES[name] = "2";
 Object.assign(VALUES, { gatemod: "1", flcomp: "2.3", ...{ "nhfet level": "5", "phfet level": "5" } });
-for (const name of ["flnqs", "flcono", "flsh", "tunode", "cfbe"]) VALUES[name] = "1";
+for (const name of ["flnqs", "flcono", "flsh", "tunode"]) VALUES[name] = "1";
+Object.assign(VALUES, { cfbe: "-1", ajei: "2", aljei: "2", ajep: "2", aljep: "2" });
 for (const name of ["r", "l", "g", "c", "rs"]) VALUES[`cpl ${name}`] = "1 0 1";
 for (const name of ["atod", "dtoa"]) for (const at of [1, 2, 3, 4]) VALUES[`${name}${at}`] = "part";
 ["0", "1", "x", "r", "f", "z"].forEach((state, at) => (VALUES[`s${at}name`] = state));
