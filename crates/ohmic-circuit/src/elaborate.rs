@@ -4,7 +4,9 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use ohmic_base::{Diagnostic, Dialect, Span, Unknown};
-use ohmic_device::{CircuitLayout, ElementKind, ElementSpec, Layout as _, Options, ParamSet};
+use ohmic_device::{
+    CircuitLayout, ElementKind, ElementSpec, HOLDER, Layout as _, Options, ParamSet,
+};
 use ohmic_event::{CodeInstance, LineInstance, LineTables};
 use ohmic_syntax::{Definition, Element, Node, Statement, Subcircuit, Value, Word};
 
@@ -566,7 +568,7 @@ impl Elaborator {
                 ElementInfo { span, letter: 'g', branch: None, inductance: None, copies: 1.0 };
             let ends = [node, Unknown::GROUND];
             let spec = ElementSpec {
-                name: format!("{name}#unused"),
+                name: format!("{name}{HOLDER}"),
                 kind: ElementKind::Vccs { control: ends, gain: 1.0 },
                 terminals: ends.to_vec(),
                 model: None,

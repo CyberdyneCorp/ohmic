@@ -9,6 +9,10 @@ use ohmic_base::{Rational, Unknown};
 
 use crate::response::FrequencyTable;
 
+/// The end of the names of elements that hold a node at zero because nothing else is connected
+/// to it. They are not in the netlist, so no result shows them.
+pub const HOLDER: &str = "#unused";
+
 /// The value of a parameter.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ParamValue {
