@@ -7,6 +7,10 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.88"
 license = "MIT OR Apache-2.0"
+repository = "https://github.com/CyberdyneCorp/ohmic"
+homepage = "https://cyberdynecorp.github.io/ohmic/"
+keywords = ["spice", "circuit", "simulator", "electronics", "verilog"]
+categories = ["simulation", "science"]
 
 [workspace.dependencies]
 ohmic-base = { version = "0.1.0", path = "crates/ohmic-base" }

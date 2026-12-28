@@ -130,7 +130,7 @@ The second cap is a guess until it is measured.
    such as gmin stepping, or if its circuit has another number of equations than the first of its batch.
 
 The engine knows no GPU. It defines the trait `DenseSolver`, `ohmic-gpu` knows no circuits, and the
-command line joins the two. The feature `gpu` of `ohmic-cli`, on by default, includes them.
+command line joins the two. The feature `gpu` of the package `ohmic`, on by default, includes them.
 
 | `--device` | Effect |
 | --- | --- |
@@ -175,7 +175,7 @@ Hardware that passed, on 26 December 2026 under Linux x86-64:
 | NVIDIA RTX A5500 Laptop GPU | NVIDIA 580.196.07 | 64-bit floats and double-float |
 | Intel Iris Xe Graphics (ADL GT2) | Mesa 25.2.8 | Double-float. It has no 64-bit floats |
 
-`cargo test -p ohmic-gpu -p ohmic-cli` repeats these checks on every GPU it finds. Without one it prints
+`cargo test -p ohmic-gpu -p ohmic` repeats these checks on every GPU it finds. Without one it prints
 `skipped:` and the name of the check. The machines of the continuous integration may have none, so look
 for that line before you rely on a green run.
 

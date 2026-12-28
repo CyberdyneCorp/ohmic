@@ -1148,6 +1148,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "ohmic"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "ctrlc",
+ "ohmic-base",
+ "ohmic-control",
+ "ohmic-device",
+ "ohmic-gpu",
+ "ohmic-results",
+ "ohmic-server",
+ "ohmic-session",
+ "ohmic-tui",
+]
+
+[[package]]
 name = "ohmic-base"
 version = "0.1.0"
 
@@ -1175,22 +1191,6 @@ dependencies = [
  "ohmic-tcad",
  "ohmic-verilog",
  "ohmic-veriloga",
-]
-
-[[package]]
-name = "ohmic-cli"
-version = "0.1.0"
-dependencies = [
- "clap",
- "ctrlc",
- "ohmic-base",
- "ohmic-control",
- "ohmic-device",
- "ohmic-gpu",
- "ohmic-results",
- "ohmic-server",
- "ohmic-session",
- "ohmic-tui",
 ]
 
 [[package]]

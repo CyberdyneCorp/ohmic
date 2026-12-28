@@ -52,48 +52,48 @@ test:
 # Compare every example deck with ngspice, which must be on PATH or named by NGSPICE.
 [group('test')]
 compare-ngspice *args:
-    cargo build --locked --release -p ohmic-cli
+    cargo build --locked --release -p ohmic
     python3 tools/compare_ngspice.py --ohmic "${CARGO_TARGET_DIR:-target}/release/ohmic" {{ args }}
 
 # Compare netlists of others, also with scripts, with ngspice, e.g. `just compare-decks ngspice-47/examples/filters/*.cir`.
 [group('test')]
 compare-decks *args:
-    cargo build --locked --release -p ohmic-cli
+    cargo build --locked --release -p ohmic
     python3 tools/compare_decks.py --ohmic "${CARGO_TARGET_DIR:-target}/release/ohmic" {{ args }}
 
 # Count which netlists of the ngspice distribution run: `just survey-ngspice ngspice-47 --ngspice ngspice`.
 [group('test')]
 survey-ngspice *args:
-    cargo build --locked --release -p ohmic-cli
+    cargo build --locked --release -p ohmic
     python3 tools/survey_ngspice.py --ohmic "${CARGO_TARGET_DIR:-target}/release/ohmic" {{ args }}
 
 # Compare the BSIM models with ngspice, e.g. `just compare-bsim ngspice-47/tests/bsim4 --filter nmos`.
 [group('test')]
 compare-bsim *args:
-    cargo build --locked --release -p ohmic-cli
+    cargo build --locked --release -p ohmic
     python3 tools/compare_bsim.py --ohmic "${CARGO_TARGET_DIR:-target}/release/ohmic" {{ args }}
 
 # Compare the transistors of an installed PDK with ngspice, e.g. `just compare-pdk ~/pdk/sky130A --only ring`.
 [group('test')]
 compare-pdk *args:
-    cargo build --locked --release -p ohmic-cli
+    cargo build --locked --release -p ohmic
     python3 tools/compare_pdk.py --ohmic "${CARGO_TARGET_DIR:-target}/release/ohmic" {{ args }}
 
 # Compare published models in Verilog-A with ngspice: `just compare-verilog models/ compiled/ --model psp`.
 [group('test')]
 compare-verilog *args:
-    cargo build --locked --release -p ohmic-cli
+    cargo build --locked --release -p ohmic
     python3 tools/compare_verilog.py --ohmic "${CARGO_TARGET_DIR:-target}/release/ohmic" {{ args }}
 
 # Write and simulate a netlist in the terminal interface, e.g. `just tui examples/rectifier.cir`.
 [group('run')]
 tui *deck:
-    cargo run --locked --release -p ohmic-cli -- tui {{ deck }}
+    cargo run --locked --release -p ohmic -- tui {{ deck }}
 
 # Serve simulations over HTTP on this computer, e.g. `just serve --port 9000`.
 [group('run')]
 serve *options:
-    cargo run --locked --release -p ohmic-cli -- serve {{ options }}
+    cargo run --locked --release -p ohmic -- serve {{ options }}
 
 # Check whether the GPUs of this machine compute exactly; send the output back.
 [group('run')]
@@ -114,7 +114,7 @@ bench-speed *args:
 # RUSTSPICE or on PATH: `just bench-compare [CIRCUIT...]`, then a parameter sweep.
 [group('test')]
 bench-compare *args:
-    cargo build --locked --release -p ohmic-cli
+    cargo build --locked --release -p ohmic
     python3 tools/bench_compare.py --ohmic "${CARGO_TARGET_DIR:-target}/release/ohmic" {{ args }}
     python3 tools/bench_sweep.py --ohmic "${CARGO_TARGET_DIR:-target}/release/ohmic"
 
@@ -180,7 +180,7 @@ python-build:
 [group('python')]
 python-test: python-build
     cargo test --locked --manifest-path python/Cargo.toml
-    cargo build --locked --release -p ohmic-cli
+    cargo build --locked --release -p ohmic
     cd python && .venv/bin/mypy
     cd python && OHMIC="${CARGO_TARGET_DIR:-../target}/release/ohmic" .venv/bin/pytest
 

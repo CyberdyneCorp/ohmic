@@ -7,7 +7,7 @@ import { expect, test } from "vitest";
 import { root } from "./load";
 
 const ohmic = (...args: string[]) =>
-  execFileSync("cargo", ["run", "--locked", "--release", "--quiet", "-p", "ohmic-cli", "--", ...args], {
+  execFileSync("cargo", ["run", "--locked", "--release", "--quiet", "-p", "ohmic", "--", ...args], {
     cwd: root,
     encoding: "utf8",
     maxBuffer: 2 ** 28,
