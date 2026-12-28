@@ -301,6 +301,30 @@ fn currents_and_charges_are_continuous() {
     }
 }
 
+/// Where the effect of a body in strong forward bias changes its formula, the charge
+/// of level 57 jumped by 0.04 %, and no time step of a transient was short enough.
+#[test]
+fn a_floating_body_can_get_into_strong_forward_bias() {
+    const STEP: f64 = 1e-5;
+    let transistor = load(&(4, "nmos level=57 vth0=0.4 keta=-0.03", ""));
+    // Behind ground and the four pins are the inner drain and source, and the body.
+    let at = |step: i32| {
+        let body = 0.84 + f64::from(step) * STEP;
+        transistor.at(&[0.0, 0.3, 2.5, 0.0, 0.0, 0.3, 0.0, body])
+    };
+    let mut before = at(0);
+    let mut steepest: f64 = 0.0;
+    for step in 1..500 {
+        let here = at(step);
+        let jump = (here.q[7] - before.q[7]).abs();
+        let slope = here.c[7][7].abs().max(before.c[7][7].abs());
+        assert!(jump <= 1.01 * STEP * slope, "{jump:e} at {step}");
+        steepest = steepest.max(slope / at(0).c[7][7].abs());
+        before = here;
+    }
+    assert!(steepest > 10.0, "the place was not met: {steepest}");
+}
+
 #[test]
 fn the_nodes_are_those_that_the_card_needs() {
     // Ground, the terminals and what lies inside.

@@ -162,7 +162,9 @@ impl Setup<'_> {
         let bent = if bias.value < 0.96 {
             (1.0 - bias).sqrt().recip()
         } else if older {
-            (6.001_67 - bias * 6.260_44) / (1.0 - bias * 1.043_406)
+            // Berkeley rounds the first number to 6.00167. That makes the charge jump
+            // at 0.96, and no time step gets a floating body across it.
+            (6.001_673_6 - bias * 6.260_44) / (1.0 - bias * 1.043_406)
         } else {
             (6.016_949_152_5 - bias * 6.355_932_203_4) / (1.0 - bias * 1.059_322_033_9)
         };
