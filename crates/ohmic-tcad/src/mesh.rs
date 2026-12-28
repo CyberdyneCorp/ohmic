@@ -35,7 +35,8 @@ impl MeshCards {
         let Some(&start) = self.nodes.last() else {
             self.last = number.unwrap_or(1);
             self.nodes.push(end);
-            return Ok(Vec::new());
+            // There are no steps before the first line.
+            return Ok(card.without_effect(&["ratio", "h.start", "h.end", "h.max"]));
         };
         if let Some(grading) = grading {
             self.add_graded(start, end, grading)?;
@@ -146,6 +147,9 @@ mod tests {
         let mut mesh = MeshCards::default();
         let mut card = Card::parse("x.mesh w=1 r=1.5 h.s=0.1 n=3").unwrap();
         assert_eq!(mesh.add(&mut card), Ok(vec!["number"]));
+        let mut mesh = MeshCards::default();
+        let mut card = Card::parse("x.mesh loc=0 h.s=0.1 r=1.5").unwrap();
+        assert_eq!(mesh.add(&mut card), Ok(vec!["ratio", "h.start"]));
     }
 
     #[test]

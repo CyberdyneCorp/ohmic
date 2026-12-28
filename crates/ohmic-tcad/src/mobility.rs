@@ -177,20 +177,25 @@ impl Mobility {
         const SCATTERING: [&str; 4] = ["mumax", "mumin", "ntref", "ntexp"];
         // Only majority electrons and minority holes are used in one dimension.
         if is_hole != is_minority {
-            return Ok(card.without_effect(&SCATTERING));
+            let idle = card.without_effect(&SCATTERING);
+            return self.check().map(|()| idle);
         }
         let Scattering { most, least, reference, exponent } = &mut self.scattering[carrier];
-        for (name, place) in
-            SCATTERING.into_iter().zip([&mut *most, &mut *least, reference, exponent])
-        {
+        for (name, place) in SCATTERING.into_iter().zip([most, least, reference, exponent]) {
             *place = card.positive(name)?.unwrap_or(*place);
         }
-        if self.by_doping == DopingModel::Early && *most <= *least {
-            return Err(format!(
-                "`concmodel=sg` needs a `mumax` above `mumin`, not {most} and {least}"
-            ));
+        self.check().map(|()| Vec::new())
+    }
+
+    /// Checks both carriers, since one card can choose the formula for the constants of another.
+    fn check(&self) -> Result<(), String> {
+        let is_wrong = |carrier: &&Scattering| carrier.most <= carrier.least;
+        match self.scattering.iter().find(is_wrong) {
+            Some(Scattering { most, least, .. }) if self.by_doping == DopingModel::Early => {
+                Err(format!("`concmodel=sg` needs a `mumax` above `mumin`, not {most} and {least}"))
+            }
+            _ => Ok(()),
         }
-        Ok(Vec::new())
     }
 
     /// Reads which formulas hold, for both carriers.
@@ -294,6 +299,12 @@ mod tests {
         assert_eq!(mobility.saturation.map(|carrier| carrier.velocity), [1e7, 2e7]);
         let steep = &mut Card::parse("mobility concmod=sg mumax=1").unwrap();
         assert!(mobility.change(steep).unwrap_err().contains("above `mumin`"));
+        // The card with the formula may be for another carrier than the one with the constant.
+        for holes in ["mobility hole minor concmod=sg", "mobility hole major concmod=sg"] {
+            let mut mobility = changed(&["mobility mumax=50"]);
+            let error = mobility.change(&mut Card::parse(holes).unwrap()).unwrap_err();
+            assert!(error.contains("not 50 and 88"), "{error}");
+        }
     }
 
     /// Resistors of both types in ngspice 47 tell which of the four mobilities changed.
