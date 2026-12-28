@@ -230,6 +230,12 @@ pub(crate) struct Location {
 }
 
 impl Location {
+    /// One bit of a signal.
+    pub(crate) fn bit(signal: SignalId, vector: u32, bit: u32) -> Self {
+        let (elements, select) = (Vec::new(), None);
+        Self { signal, start: 0, elements, vector, shift: i64::from(bit), select, width: 1 }
+    }
+
     /// The first bits of a signal.
     pub(crate) fn whole(signal: SignalId, width: u32) -> Self {
         let (elements, select) = (Vec::new(), None);
@@ -281,6 +287,8 @@ pub(crate) enum Watch {
     Primitive(u32, u32),
     /// Nets that switches connect in both directions.
     Group(u32),
+    /// The input of a path through a module.
+    Origin(u32),
 }
 
 #[derive(Clone, Debug)]
@@ -493,6 +501,29 @@ pub(crate) struct Site {
     pub(crate) terms: Vec<Term>,
 }
 
+/// The input of a path through a module.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Origin {
+    pub(crate) signal: SignalId,
+    pub(crate) start: u32,
+    pub(crate) edge: Edge,
+    /// Its value before.
+    pub(crate) last: SignalId,
+    /// The time of its last change, plus 1.
+    pub(crate) moment: SignalId,
+}
+
+/// The delays from one input to one bit of an output.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct PathDelay {
+    pub(crate) origin: u32,
+    pub(crate) condition: Option<ExprId>,
+    /// Whether it counts only if the condition of no other path holds.
+    pub(crate) is_otherwise: bool,
+    /// By the change of the output.
+    pub(crate) delays: [u64; 12],
+}
+
 /// A continuous assignment, or a gate.
 #[derive(Clone, Debug)]
 pub(crate) struct Assign {
@@ -501,6 +532,8 @@ pub(crate) struct Assign {
     pub(crate) drivers: Vec<(DriverId, u32)>,
     /// The delays, the signal with the value that is on its way, and the one that counts changes of mind.
     pub(crate) delays: Option<(Delays, SignalId, SignalId)>,
+    /// If there are any, they decide the delay.
+    pub(crate) paths: Vec<PathDelay>,
     pub(crate) place: Place,
 }
 
@@ -759,6 +792,7 @@ pub struct Design {
     pub(crate) holds: Vec<Hold>,
     pub(crate) primitives: Vec<Sequential>,
     pub(crate) groups: Vec<Group>,
+    pub(crate) origins: Vec<Origin>,
     /// The initial values in declarations, which come before all processes.
     pub(crate) setup: Code,
     pub(crate) sites: Vec<Site>,

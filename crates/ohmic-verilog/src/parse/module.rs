@@ -253,7 +253,7 @@ impl Parser {
                 self.expect(";")?;
                 items.push(Item::Overrides(values));
             }
-            "specify" => self.specify()?,
+            "specify" => self.specify(items)?,
             "alias" => return self.unsupported(),
             _ if self.is_name() => return self.instances(items),
             _ => return self.unsupported(),
@@ -301,35 +301,6 @@ impl Parser {
     /// The range of an array of instances, if it is there.
     fn array_range(&mut self) -> Checked<Option<Range>> {
         if self.is_sign("[") { self.range().map(Some) } else { Ok(None) }
-    }
-
-    /// Delays and checks of times. They change nothing here, which a warning says.
-    fn specify(&mut self) -> Checked<()> {
-        let place = self.place();
-        self.at += 1;
-        let mut checks = std::collections::BTreeSet::new();
-        let mut has_paths = false;
-        while !self.accept_word("endspecify") {
-            match self.kind() {
-                Token::End => return Err(self.expected("`endspecify`")),
-                Token::System(name) => {
-                    checks.insert(name.clone());
-                }
-                Token::Sign("=>" | "*>") => has_paths = true,
-                Token::Sign("=" | "*") if self.is_sign_ahead(1, ">") => has_paths = true,
-                _ => {}
-            }
-            self.at += 1;
-        }
-        let mut found: Vec<String> = checks.iter().map(|name| format!("`{name}`")).collect();
-        if has_paths {
-            found.insert(0, "delays of paths".to_owned());
-        }
-        if !found.is_empty() {
-            let message = format!("`specify` has no effect: {}", found.join(", "));
-            self.warnings.push(Problem::warning(code::NO_EFFECT, place, message));
-        }
-        Ok(())
     }
 
     fn instances(&mut self, items: &mut Vec<Item>) -> Checked<()> {

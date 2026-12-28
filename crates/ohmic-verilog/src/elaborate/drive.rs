@@ -86,7 +86,7 @@ impl Elaborator<'_> {
             }
         };
         let id = AssignId(self.design.assigns.len() as u32);
-        self.design.assigns.push(Assign { value, drivers, delays, place });
+        self.design.assigns.push(Assign { value, drivers, delays, paths: Vec::new(), place });
         let mut reads = Vec::new();
         self.design.reads(value, &mut reads);
         for signal in reads {

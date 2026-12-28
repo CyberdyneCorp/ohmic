@@ -247,6 +247,28 @@ fn mistakes_with_ports_that_are_expressions() {
 }
 
 #[test]
+fn mistakes_in_specify_blocks() {
+    for (text, code, part) in [
+        ("(a => y) = (1, 2, 3, 4);", "VA006", "1, 2, 3, 6 or 12"),
+        ("(a, b => y) = 1;", "VA006", "one input with one output"),
+        ("(b => y) = 1;", "VA010", "bit by bit"),
+        ("(a => b) = 1;", "VA010", "ends at an `output`"),
+        ("(a => c) = 1;", "VA010", "`c` is not a digital port"),
+        ("(a == y) = 1;", "VA006", "`=>` or `*>`"),
+        ("(posedge a => (y & a)) = 1;", "VA006", "and an expression"),
+        ("(a => y) = r;", "VA015", "must be constant"),
+        ("if (a (a => y) = 1;", "VA006", "expected `)`"),
+        ("$setup(a, y, 1)", "VA006", "expected `;`"),
+        ("initial y = 1;", "VA006", "a path or a check"),
+    ] {
+        let text = format!(
+            "module m(input a, input [1:0] b, output y); reg r; specify\n{text} endspecify endmodule"
+        );
+        fails(run(&text), code, part);
+    }
+}
+
+#[test]
 fn mistakes_in_primitives() {
     let sequential = "output q; reg q; input d, c; table";
     for (body, part) in [

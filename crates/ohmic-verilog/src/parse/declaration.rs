@@ -231,7 +231,7 @@ impl Parser {
         Ok(Some(pair))
     }
 
-    fn parameters(&mut self, is_local: bool) -> Checked<Declaration> {
+    pub(super) fn parameters(&mut self, is_local: bool) -> Checked<Declaration> {
         self.at += 1;
         let kind = self.parameter_type()?;
         let values = self.list(Self::parameter)?;

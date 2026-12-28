@@ -10,6 +10,7 @@ use super::array::Element;
 use super::declare::{PortType, Shape};
 use super::drive::Drive;
 use super::scope::{Extent, Role, Scope, ScopeId, Symbol, View};
+use super::specify::has_path;
 use super::{Elaborator, Value};
 use crate::bits::Bits;
 use crate::design::{Connection, Node, Op, Port};
@@ -111,6 +112,15 @@ impl<'a> Elaborator<'a> {
                 self.each_item(*scope, items, step);
             }
         }
+        let paths = bodies.iter().flat_map(|(scope, items)| {
+            items.iter().filter_map(move |item| match item {
+                Item::Path(path) => Some((*scope, path)),
+                _ => None,
+            })
+        });
+        let paths: Vec<_> = paths.collect();
+        let result = self.finish_paths(&paths);
+        self.check(result);
     }
 
     fn each_item(
@@ -139,7 +149,11 @@ impl<'a> Elaborator<'a> {
             return self.enter(scope, word, Symbol::Node(net));
         }
         self.design.connections.push(Connection::Port(self.design.ports.len()));
-        let view = self.own_port(scope, word, port)?;
+        let mut view = self.own_port(scope, word, port)?;
+        let module = &self.around.modules[self.scope(scope).module];
+        if port.direction == Direction::Output && has_path(&module.items, &word.text) {
+            view = self.path_port(&view, word.place)?;
+        }
         let drivers = match port.direction {
             Direction::Output => 0,
             Direction::Input => 1,
@@ -698,7 +712,9 @@ impl<'a> Elaborator<'a> {
             return self.connect_number((outer, inner), word, port, expr);
         }
         self.no_level(outer, word, expr)?;
-        if let Some(view) = self.shared(outer, port, expr)? {
+        let module = &self.around.modules[self.scope(inner).module];
+        let has_path = port.direction == Direction::Output && has_path(&module.items, &word.text);
+        if !has_path && let Some(view) = self.shared(outer, port, expr)? {
             return self.enter(inner, word, Symbol::Signal(view));
         }
         if port.direction == Direction::Inout {
@@ -717,6 +733,10 @@ impl<'a> Elaborator<'a> {
         }
         let target = self.target(outer, expr, Role::Net)?;
         self.warn_of_width(outer, word, port, expr)?;
+        if has_path {
+            self.path_output(&own, target, expr.place);
+            return Ok(());
+        }
         let value = self.node(Node::Signal(own.signal), own.width(), own.signed, expr.place)?;
         let value = self.resized(value, target.width, own.signed, expr.place)?;
         self.drive(outer, &Drive::PLAIN, &target, value, expr.place)

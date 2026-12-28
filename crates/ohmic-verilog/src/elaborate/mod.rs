@@ -33,6 +33,7 @@ mod process;
 mod real;
 mod routine;
 mod scope;
+mod specify;
 mod statement;
 mod switch;
 mod system;
@@ -108,6 +109,7 @@ pub(crate) fn elaborate(
         switches: Vec::new(),
         ties: Vec::new(),
         net_delays: Vec::new(),
+        path_outputs: specify::PathOutputs::new(),
         problems: Vec::new(),
         is_stopped: false,
         parts: 0,
@@ -207,6 +209,7 @@ struct Elaborator<'a> {
     ties: Vec<switch::Tie>,
     /// Nets with a delay of their own.
     net_delays: Vec<(SignalId, Delays, Place)>,
+    path_outputs: specify::PathOutputs,
     problems: Vec<Problem>,
     /// Set when a limit is reached or somebody stopped the work.
     is_stopped: bool,

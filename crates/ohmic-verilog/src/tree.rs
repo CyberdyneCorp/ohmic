@@ -114,7 +114,7 @@ pub(crate) enum Timing {
     Repeat(Box<Expr>, Box<Self>),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Edge {
     Any,
     Rising,
@@ -432,6 +432,27 @@ pub(crate) struct Instance {
     pub(crate) connections: Connections,
 }
 
+/// `(a => b) = 3;` in a `specify` block.
+#[derive(Clone, Debug)]
+pub(crate) struct Path {
+    pub(crate) edge: Edge,
+    pub(crate) inputs: Vec<Expr>,
+    pub(crate) outputs: Vec<Expr>,
+    /// Whether every bit of the inputs reaches every bit of the outputs.
+    pub(crate) is_full: bool,
+    pub(crate) when: When,
+    pub(crate) delays: Vec<Expr>,
+}
+
+/// When a path counts.
+#[derive(Clone, Debug)]
+pub(crate) enum When {
+    Always,
+    If(Expr),
+    /// `ifnone`: when no condition of another path holds.
+    Otherwise,
+}
+
 /// One gate, or an array of them.
 #[derive(Clone, Debug)]
 pub(crate) struct Gates {
@@ -461,6 +482,8 @@ pub(crate) enum Item {
         delays: Vec<Expr>,
         instances: Vec<Gates>,
     },
+    /// The delay of a path in a `specify` block.
+    Path(Path),
     /// `defparam`, whose targets are parameters of other modules.
     Overrides(Vec<(Word, Expr)>),
     Instances {

@@ -10,6 +10,7 @@
 //! - `hold` what `force` does,
 //! - `monitor` the texts of `$monitor`,
 //! - `primitive` primitives with a state,
+//! - `path` the delays of paths through a module,
 //! - `net` assignments, drivers and pins,
 //! - `switch` strengths of single bits, and switches,
 //! - `store` the memory of all signals, with its undo,
@@ -24,6 +25,7 @@ mod format;
 mod hold;
 mod monitor;
 mod net;
+mod path;
 mod primitive;
 mod step;
 mod store;
@@ -325,6 +327,9 @@ impl Machine {
         state.delayed_nets(design);
         for index in 0..design.assigns.len() as u32 {
             state.queue_assign(AssignId(index));
+        }
+        for index in 0..design.origins.len() as u32 {
+            state.note_origin(design, index);
         }
         for index in 0..design.groups.len() as u32 {
             state.queue_group(design, index);
@@ -697,6 +702,7 @@ impl State {
                 Watch::Assign(id) => self.queue_assign(id),
                 Watch::Primitive(index, input) => self.feed(design, index, input),
                 Watch::Hold(index) => self.queue_hold(design, index),
+                Watch::Origin(index) => self.note_origin(design, index),
                 Watch::Group(index) => self.queue_group(design, index),
                 Watch::Monitor(number, value) => self.look(design, number, value as usize),
                 Watch::Site(..) if self.told != Told::All => {}

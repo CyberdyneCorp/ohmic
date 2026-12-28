@@ -123,17 +123,60 @@ fn directives_pull_inputs_without_a_connection() {
     );
 }
 
-/// A `specify` block is read, and a warning says that it changes nothing.
+/// A `specify` block checks no times, and a warning says so.
 #[test]
-fn specify_blocks_are_named_in_a_warning() {
+fn checks_of_times_are_named_in_a_warning() {
     let text = "module m(input a, c, output b); assign b = a;
         specify
-            specparam delay = 3; (a => b) = (delay, 4); if (c) (a *> b) = 2;
-            $setup(a, posedge c, 5);
+            $setup(a, posedge c, 5); (a => b) = 3; $width(posedge c &&& a, 2);
         endspecify endmodule";
     let library = Library::parse("m.v", text, &NoFiles, &Options::default()).unwrap();
     let warning = &library.warnings[0].message;
-    assert!(warning.contains("no effect: delays of paths, `$setup`"), "{warning}");
+    assert!(warning.contains("`$setup`, `$width` do nothing"), "{warning}");
+}
+
+/// Table 14-1 for vectors, where Icarus Verilog fails with an error of its own.
+#[test]
+fn every_bit_of_an_output_has_its_own_path_delay() {
+    writes(
+        "`timescale 1ns/1ns
+        module m; reg [1:0] v = 0; reg en = 0; wire [1:0] t; part p(v, en, t);
+            initial $monitor(\"%0t %b\", $time, t);
+            initial begin
+                #20 en = 1; #20 v = 2; #20 v = 1; #20 en = 0; #20 v = 2'bxx; en = 1;
+                #20 v = 3; en = 1'bx; #20 en = 1; #20 en = 0;
+            end
+        endmodule
+        module part(input [1:0] a, input en, output [1:0] y);
+            bufif1 (y[0], a[0], en), (y[1], a[1], en);
+            specify (a => y) = (2, 3); (en *> y) = (4, 5, 6); endspecify
+        endmodule",
+        &[
+            "0 xx", "3 zz", "25 00", "42 10", "62 11", "63 01", "86 zz", "102 xx", "144 11",
+            "166 zz",
+        ],
+    );
+}
+
+/// The outputs of the module that a netlist places have path delays too.
+#[test]
+fn pins_have_path_delays() {
+    let text = "`timescale 1ns/1ns\nmodule m(output reg q = 0); reg a = 0; wire b = a; \
+                initial #5 q = 1; specify (q => q) = 7; endspecify endmodule";
+    let library = Library::parse("m.v", text, &NoFiles, &Options::default()).unwrap();
+    let built = library.build("m", &[], &NoFiles, Limits::default(), &CancelToken::default());
+    let mut machine = Machine::new(Arc::new(built.unwrap().0));
+    machine.start(&[]);
+    let mut found = Vec::new();
+    while let Some(tick) = machine.next() {
+        machine.run(tick, &[]);
+        let mut outputs = Vec::new();
+        machine.outputs(&mut outputs);
+        found.push((tick, outputs[0]));
+    }
+    let level = |bit| Output::Level { bit, strength: Strength::Strong };
+    let expected = [(5, level(Bit::Unknown)), (7, level(Bit::Unknown)), (12, level(Bit::One))];
+    assert_eq!(found, expected);
 }
 
 /// 7.13 of the standard: resistive switches weaken a level each time. Icarus Verilog does so for

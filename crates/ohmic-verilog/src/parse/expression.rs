@@ -219,7 +219,7 @@ impl Parser {
     }
 
     /// Skips `:`, `+:` or `-:`, and returns its first character.
-    fn range_mark(&mut self) -> Option<char> {
+    pub(super) fn range_mark(&mut self) -> Option<char> {
         if self.accept(":") {
             return Some(':');
         }
@@ -232,7 +232,7 @@ impl Parser {
     }
 
     /// The brackets after a name.
-    fn choices(&mut self, word: Word) -> Checked<Expr> {
+    pub(super) fn choices(&mut self, word: Word) -> Checked<Expr> {
         self.note_use(&word);
         let place = word.place;
         let mut choices = Vec::new();

@@ -30,7 +30,14 @@ impl State {
         self.store.write(count, 0, &Bits::number(64, number));
         let present = self.driven(design, id, value.width());
         if present != value {
-            let ticks = self.delay_between(design, delays, &present, &value);
+            let ticks = if assign.paths.is_empty() {
+                self.delay_between(design, delays, &present, &value)
+            } else {
+                self.path_delay(design, assign, (present.bit(0), value.bit(0)))
+            };
+            if ticks == 0 && !assign.paths.is_empty() {
+                return self.drive_all(design, id, &value);
+            }
             self.schedule(ticks, Event::Drive(id, number), assign.place);
         }
     }
