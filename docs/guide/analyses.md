@@ -23,6 +23,9 @@ has an example of each to run.
 - In `.tran`, the simulator chooses its own time steps, never longer than `max_step`. The default is the
   smaller of `step` and a fiftieth of the time shown. `start` only leaves out earlier results. `uic` starts from the `ic=`
   values without finding an operating point; the first row is then the first step after time zero.
+- An oscillator or a latch can rest where the smallest disturbance would grow, and there is none in a calculation. If
+  nothing moves in a `.tran` although a disturbance would grow by more than e^40 in that time, a warning says so. Start the
+  circuit with [`.ic`](netlist.md). Circuits with delays, or with more than 500 unknowns, are not examined.
 - `.ac` and `.noise` linearise the circuit at its operating point. Sources take part with their `ac` value.
 - In a nested `.dc`, the value of the second source is a column of its own, such as `sweep(v2)`.
 - The noise columns are `onoise_spectrum` and `inoise_spectrum`, in volts (or amperes, at the input of a

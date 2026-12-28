@@ -55,6 +55,11 @@ impl Listener {
         Self { takes_files: true, ..Self::default() }
     }
 
+    /// Whether the analysis is one of its own and not a part of another.
+    pub(crate) const fn is_on_its_own(&self) -> bool {
+        !self.is_deaf
+    }
+
     /// Asks all devices and the digital part at a solution. An error of a device ends
     /// the analysis.
     pub(crate) fn hear(

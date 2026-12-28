@@ -14,6 +14,7 @@ use crate::newton::{ChargeTerm, Held, Newton, Problem, Start, charge_name, is_re
 use crate::op::{self, Search};
 use crate::output::RowWriter;
 use crate::remarks::Listener;
+use crate::rest::Rest;
 use crate::stepper::{Proposal, StepLimits, Stepper};
 
 /// Points an analysis takes at least when no step limit is given.
@@ -153,6 +154,7 @@ pub(crate) fn run_to_end(
         listener,
     };
     let mut writer = RowWriter::of_unknowns(circuit);
+    let mut rest = Rest::new(&march.solution);
     let mut rows = EventRows::new(&circuit.topology, &march.solution.x);
     march.write_openings(run, &writer, window.start)?;
     // Under `uic` the nodes do not agree with the device charges until the first
@@ -166,6 +168,7 @@ pub(crate) fn run_to_end(
     while march.stepper.time() < window.stop && !has_ended {
         march.advance(&breakpoints, run)?;
         let time = march.stepper.time();
+        rest.watch(circuit, &march.solution);
         march.report_violations(run);
         march.write_openings(run, &writer, window.start)?;
         let changes = march.newton.events.as_ref().map_or(&[][..], |events| events.changes());
@@ -176,6 +179,11 @@ pub(crate) fn run_to_end(
         }
         writer.progress(run, time / window.stop);
         has_ended = march.hear(run)?;
+    }
+    if march.listener.is_on_its_own()
+        && rest.is_unstable(circuit, &march.solution, march.stepper.time(), run.cancel)?
+    {
+        run.observer.warning(&SimWarning::UnstableRest);
     }
     run.observer.progress(&Progress::Finished(march.newton.work));
     run.sink.end()?;

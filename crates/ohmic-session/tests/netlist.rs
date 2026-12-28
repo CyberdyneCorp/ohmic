@@ -346,3 +346,27 @@ fn a_diode_without_charge_has_no_current() {
     assert!(late.len() > 10);
     assert!(late.iter().all(|out| out.abs() < 1e-9), "{late:?}");
 }
+
+/// What a transient analysis of a ring of inverters says.
+fn warnings_of_a_ring(stages: usize, start: &str) -> Vec<String> {
+    let inverters: String = (0..stages)
+        .map(|index| format!("X{index} n{index} n{} dd inv\n", (index + 1) % stages))
+        .collect();
+    let points = run_all(&format!(
+        "ring\nVdd dd 0 3\n.subckt inv in out dd\nMp out in dd dd p w=4u l=1u\n\
+         Mn out in 0 0 n w=2u l=1u\nC1 out 0 10f\n.ends\n{inverters}{start}\n\
+         .model n nmos(vto=0.7 kp=1e-4 lambda=0.02)\n\
+         .model p pmos(vto=-0.7 kp=5e-5 lambda=0.02)\n.tran 10p 5n\n.end\n"
+    ));
+    points[0].analyses[0].warnings.iter().map(ToString::to_string).collect()
+}
+
+/// All nodes of a ring rest at the same voltage, and without noise nothing starts it.
+#[test]
+fn a_ring_that_rests_gives_a_warning() {
+    let warned = warnings_of_a_ring(3, "");
+    assert!(warned.len() == 1 && warned[0].contains("Start an oscillator"), "{warned:?}");
+    // It runs, and a chain with a given input rests for good.
+    assert!(warnings_of_a_ring(3, ".ic v(n0)=0").is_empty());
+    assert!(warnings_of_a_ring(3, "Vin n0 0 1.5").is_empty());
+}
