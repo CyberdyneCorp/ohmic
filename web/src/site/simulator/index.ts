@@ -38,6 +38,10 @@ export class SimulatorView {
   #isRunning = false;
   /** The result of a run that somebody asked for comes to the front, where it is not visible. */
   #bringsResult = false;
+  /** Whether somebody has used the panes since the page began to look for a circuit. */
+  #isInUse = false;
+  /** Whether the circuit that is being opened leaves the view as it is. */
+  #staysPut = false;
 
   constructor(mountWorkbench: SiteOptions["mountWorkbench"]) {
     const keys = createKeys();
@@ -65,6 +69,9 @@ export class SimulatorView {
     const title = h("h1", { class: "visually-hidden" }, "Simulator");
     const windows = [this.#examples.element, keys];
     this.element = h("main", { class: "simulator" }, title, tools, this.#panes.element, ...windows);
+    for (const type of ["pointerdown", "keydown"]) {
+      this.#panes.element.addEventListener(type, () => (this.#isInUse = true), { capture: true });
+    }
     this.#showStatus({ state: "ready", text: "Loading" });
     this.#run.disabled = true;
     this.#bench.then((bench) => this.#connect(bench), () => {
@@ -75,7 +82,8 @@ export class SimulatorView {
 
   /** Follows an address. Without a circuit in it, the last one comes back. */
   async follow(options: URLSearchParams): Promise<void> {
-    await this.#bench;
+    this.#isInUse = false;
+    const bench = await this.#bench;
     // The circuit is kept from now on, and choosing it again is a new address.
     history.replaceState(null, "", simulatorAddress());
     const [link, name] = [options.get("circuit"), options.get("example")];
@@ -89,7 +97,7 @@ export class SimulatorView {
       this.#say("The netlist from the documentation is no longer there. Open it there again.");
     } else if (name !== null) {
       const circuit = await findExample(name);
-      if (circuit) return this.open(circuit);
+      if (circuit) return this.#open(circuit, { run: true });
       this.#say("There is no such example.");
     }
     if (this.#opened) return;
@@ -98,11 +106,14 @@ export class SimulatorView {
     const notice = this.#notice.textContent;
     if (kept) return this.#open(kept, { notice });
     const first = await findExample("rc-low-pass");
-    if (first) await this.#open(first, { run: true, notice });
+    // Whoever already writes needs no example, and is asked before another circuit comes.
+    if (bench.hasEdits()) this.#opened = true;
+    else if (first) await this.#open(first, { run: true, notice });
   }
 
   /** Opens a circuit of this page and runs it. */
   async open(circuit: Circuit): Promise<void> {
+    this.#isInUse = false;
     await this.#open(circuit, { run: true });
   }
 
@@ -131,7 +142,10 @@ export class SimulatorView {
     if (this.#opened && bench.hasEdits() && !(await askToReplace())) return;
     this.#opened = true;
     this.#panes.favour(circuit.kind);
+    // A circuit that comes by itself does not lead away from what somebody does.
+    this.#staysPut = this.#isInUse;
     bench.open(circuit, { run, ...(atMost !== undefined && { atMost }) });
+    this.#staysPut = false;
     this.#say(notice);
     this.#keep(circuit);
   }
@@ -168,6 +182,7 @@ export class SimulatorView {
   }
 
   #awaitResult(): void {
+    if (this.#staysPut) return;
     this.#bringsResult = true;
     if (this.#panes.narrow) this.#panes.show("scope");
   }
