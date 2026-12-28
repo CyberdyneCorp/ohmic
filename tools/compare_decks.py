@@ -179,8 +179,8 @@ def compare_plot(ours, theirs, shift):
     is_point = len(their_columns[0]) == 1
     positions = [[abs(x) if isinstance(x, complex) else x for x in columns[0]] for columns in (our_columns, their_columns)]
     has_full_scale = len(without_filling(*positions, False)[0]) == len(positions[0])
-    if not has_full_scale:
-        # The scale is short itself, so it says nothing about the other vectors.
+    if not has_full_scale or kind == "operating":
+        # An operating point has no scale, and a short one says nothing about the other vectors.
         positions = [list(range(len(columns))) for columns in positions]
     width = shift if kind == "transient" and has_full_scale else 0.0
     for index, name in enumerate(our_names):
