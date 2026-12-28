@@ -25,6 +25,9 @@ R5     x right 470
 .end
 ```
 
+<!-- slide: R4 right 0 [1k to 10k] -->
+<!-- slide: R5 x right [100 to 10k] -->
+
 ## What to look at
 
 - `v(left)` is 3.580 V<!-- = op v(left) --> and `v(right)` 3.678 V<!-- = op v(right) -->.
@@ -80,14 +83,19 @@ at a current now and then is a good habit.
 ## Try it
 
 - Repair the netlist above with `1meg`.
+  <!-- try: circuit 2: with R1 a b 1meg ; R2 b 0 1meg -->
 - In the bridge, change `R4` until no current flows through it. You can work the value out first: the two dividers must
   have the same ratio. With 2.2k they do, and `i(vsense)` is zero except for rounding.
+  <!-- try: circuit 1: with R4 right 0 2.2k -->
 - Misspell a node, `rihgt` for example. `R5` then ends at a node of its own, where nothing else is, and carries no
   current. SPICE cannot know that you meant another node.
+  <!-- try: circuit 1: with R5 x rihgt 470 -->
 
 ## Question
 
 What current flows if you write `R1 a b 1MEG` and `R2 b 0 1Mohm`?
+
+<!-- ask Size of the current in A within 2 %: circuit 2: size of op i(v1) with R1 a b 1MEG ; R2 b 0 1Mohm -->
 
 <details>
 <summary>Answer</summary>

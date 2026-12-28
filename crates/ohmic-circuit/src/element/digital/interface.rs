@@ -17,7 +17,7 @@ use super::{CONSTANTS, OPEN, Place};
 use crate::code;
 use crate::elaborate::{Elaborator, ElementInfo};
 use crate::link::Link;
-use crate::scope::{Ports, ScopeId};
+use crate::scope::{Constant, Ports, ScopeId};
 
 /// How often an interface can need another one for a device inside it.
 const MOST_ROUNDS: usize = 10;
@@ -304,7 +304,11 @@ impl Elaborator {
 
     /// A digital node called like the analog one with `$atod` or `$dtoa`, and
     /// a number from the second one on. The netlist may have such names itself.
-    pub(super) fn new_digital_node(&mut self, analog: Unknown, kind: &str) -> (Unknown, String) {
+    pub(in crate::element) fn new_digital_node(
+        &mut self,
+        analog: Unknown,
+        kind: &str,
+    ) -> (Unknown, String) {
         let base = format!("{}${kind}", self.layout_name(analog));
         let number = self.primitives.interfaces.entry(base.clone()).or_insert(0);
         let name = loop {
@@ -369,7 +373,8 @@ impl Elaborator {
         let ports = Ports { nodes, ..Ports::default() };
         let is_parameter = |name: &str| definition.params.iter().any(|(own, _)| own.text == name);
         let given = values.iter().filter(|(name, _)| is_parameter(name));
-        let given = given.map(|(name, value)| ((*name).to_owned(), *value)).collect();
+        let given =
+            given.map(|(name, value)| ((*name).to_owned(), Constant::Number(*value))).collect();
         self.place(ScopeId::MAIN, name, (enclosing, &definition), ports, given, copies);
     }
 

@@ -31,6 +31,15 @@ symbol circle {
   display: grid;
 }
 
+/* What stands there while the simulator cannot be downloaded. */
+[data-view="simulator"] .simulator-missing {
+  place-content: center;
+  justify-items: center;
+  gap: var(--space-4);
+  min-height: 60dvh;
+  padding: var(--space-4);
+}
+
 .site {
   max-width: 86rem;
   margin: 0 auto;

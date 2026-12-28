@@ -5,9 +5,9 @@ import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import { root } from "../../scripts/docs/address";
 import { DECK } from "../../scripts/docs/markdown";
-import { DRAWINGS } from "../../scripts/docs/drawings/circuits";
+import { DRAWINGS } from "./drawings/circuits";
 import { picture } from "../../scripts/docs/drawings/picture";
-import { differences } from "../../scripts/docs/drawings/same";
+import { differences } from "./drawings/same";
 
 const folder = join(root, "docs/tutorial");
 const lessons = readdirSync(folder, { recursive: true })

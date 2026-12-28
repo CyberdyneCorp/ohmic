@@ -130,6 +130,8 @@ N1 a 0 limiter
 .end
 ```
 
+<!-- slide Width in V: .model limiter soft_clamp level=1 full=10m width=[0.05 to 1] -->
+
 The slope of the curve is −19.7 mA<!-- = slope --> for each volt, and `.ac` finds −19.7 mA<!-- = small --> for a
 signal of 1 V. By hand: `full` / (2 · `width`) · (1 − tanh²(−0.5)) = 25 mA/V · 0.786 = 19.7 mA/V.
 
@@ -165,4 +167,5 @@ none, change the circuit or the model.
 
 </details>
 
-The list of everything that a model may use is in the [guide](../../guide/verilog-a.md#what-a-model-may-use).
+The list of everything that a model may use is in the [guide](../../guide/verilog-a.md#what-a-model-may-use). This is the end
+of the analog half of the course. The [next lesson](mixed-simulation.md) adds logic.

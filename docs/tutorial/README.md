@@ -20,8 +20,13 @@ Most lessons have a goal, a circuit, something to look at, something to change, 
 answer folded away. The circuits run on the page, except for scripts and Python, which need the program on your
 computer.
 
-- **Run** below a netlist simulates it and shows the result there. The simulator runs in your browser, and nothing is
-  sent anywhere.
+- A netlist runs by itself when you reach it, and shows its result below. **Run** simulates it again. The simulator runs
+  in your browser, and nothing is sent anywhere. If your browser saves data, only **Run** starts it.
+- **Sliders** below some netlists move a value while the circuit runs. Thin lines show the netlist as it is in the text.
+- **Try** and similar buttons below a sentence make the change that it describes, and show which lines and
+  results are different. **Undo** takes it back.
+- **Voltages and charges** below a drawing shows the last result on it, and turns this off again.
+- Some questions have a field for your answer. **Check** compares it with the simulation.
 - **Change** turns the netlist into a text field. Edit it, then press **Run** again, or Ctrl+Enter. **Undo changes**
   brings the original back. Files that a netlist reads can be changed in the same way.
 - **Open in the simulator** takes the circuit to the full window, with an oscilloscope that has cursors, a trigger and
@@ -96,8 +101,11 @@ All statements and elements are in the [netlist reference](../guide/netlist.md).
 ## Verilog-A and Verilog-AMS
 
 SPICE connects parts. Verilog-A describes new ones by their equations: a sensor, a transistor, a whole amplifier. It
-is the analog part of a larger language, Verilog-AMS. Six lessons teach Verilog-A. They need no more SPICE than the
-first six lessons of Learn SPICE:
+is the analog part of a larger language, Verilog-AMS, which has digital logic too. Twelve lessons teach both.
+
+### Analog models
+
+Verilog-A needs no more SPICE than the first six lessons of Learn SPICE:
 
 1. [A first module](verilog-ams/first-module.md): a resistor, and what a contribution is
 2. [Nonlinear devices](verilog-ams/nonlinear-devices.md): a diode, limits of exponentials, and temperature
@@ -106,7 +114,17 @@ first six lessons of Learn SPICE:
 5. [Events and waveforms](verilog-ams/events.md): a comparator with hysteresis and a pulse width modulator
 6. [When a model fails](verilog-ams/failing-models.md): messages, jumps, checks, and published models
 
-The digital part of Verilog-AMS is Verilog, which [lesson 18](verilog.md) of Learn SPICE introduces. Ohmic runs analog
-modules and digital modules side by side in one netlist, and [modules with both kinds of statements](../guide/verilog-ams.md).
+### Analog and digital together
+
+The digital part of Verilog-AMS is Verilog. Read [lesson 17](digital.md) and [lesson 18](verilog.md) of Learn SPICE first,
+which introduce gates and Verilog:
+
+7. [Analog and digital together](verilog-ams/mixed-simulation.md): three ways to do it, and how time steps meet events
+8. [A module with both halves](verilog-ams/mixed-modules.md): a sampler, and who owns a variable
+9. [Events across the border](verilog-ams/crossings.md): `cross` for digital code, `posedge` for analog code
+10. [Where the halves meet](verilog-ams/bridges.md): levels, thresholds, and connect modules of your own
+11. [A complete converter](verilog-ams/converter.md): successive approximation, buses, and counting the codes
+12. [When a mixed circuit fails](verilog-ams/mixed-faults.md): unknown levels, loops, coarse steps, and their messages
+
 All that works is in the guides to [Verilog-A](../guide/verilog-a.md), [Verilog](../guide/verilog.md) and
 [Verilog-AMS](../guide/verilog-ams.md).

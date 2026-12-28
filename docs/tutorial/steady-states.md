@@ -17,6 +17,8 @@ C1 out 0   1u
 .end
 ```
 
+<!-- slide: C1 out 0 [100n to 10u] -->
+
 The time constant is 100 ms, a thousand periods. `.tran` would have to compute several thousand of them. `.pss` looks
 for the **periodic steady state**: it tries a starting voltage, computes *one* period, sees how far the end is from
 the start, and corrects the start. This is Newton's method again, now for a whole period. It is called *shooting*.
@@ -50,6 +52,8 @@ RD  vdd d  200
 .end
 ```
 
+<!-- slide Amplitude of VLO in V: VLO lo 0 sin(1.5 [0.1 to 0.75] 100meg) -->
+
 The two tones have a common period of 10 us, a thousand periods of the fast one. If the second one were 90.7001 MHz,
 it would be 10 ms. `.tran` and `.pss` would have to go through all of it. **Harmonic balance**, `.hb`, does not step
 through time at all. It assumes that every voltage is a sum of sines, at the frequencies a · 100 MHz + b · 90.7 MHz,
@@ -79,15 +83,20 @@ The picture shows lines and not curves: each is one frequency, and its height is
 ## Try it
 
 - Make `C1` of the first circuit ten times larger. The answer comes just as fast.
+  <!-- try: circuit 1: with C1 out 0 10u -->
 - Double `VRF`. The wanted signal doubles. Make the amplitude of `VLO` 0.75 V in place of
   0.5 V, and it grows by the same factor of 1.5, to 15.0 mV<!-- = circuit 2: wanted with VLO lo 0 sin(1.5 0.75 100meg) -->. Above 0.79 V the
   current is cut off for a moment in each period, and this rule ends.
+  <!-- try: circuit 2: with VRF g lo sin(0 20m 90.7meg) -->
 - Set `VLO` to `sin(0.7 0.5 100meg)`. Now the current is off for half of the time, and there are many more lines.
+  <!-- try: circuit 2: with VLO lo 0 sin(0.7 0.5 100meg) -->
 
 ## Question
 
 In the first circuit, how long would `.tran` need until `v(out)` is within 1 mV of its final mean, if it starts at 0
 V?
+
+<!-- ask Time in s within 5 %: 0.78 -->
 
 <details>
 <summary>Answer</summary>

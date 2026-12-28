@@ -465,3 +465,19 @@ fn labels_of_a_stimulus_are_no_repeated_parameter() {
     let found = text("TIMESTEP=1n TIMESTEP=2n 0n 0");
     assert_eq!(found, [("W0604", "TIMESTEP".to_owned())]);
 }
+
+#[test]
+fn models_that_come_with_pspice_have_defaults() {
+    let mut compiled = compile_digital(
+        "U1 INV p g a b D0_GATE IO_STD\nU2 INV p g b c D0_GATE IO_STD\nU3 DFF(1) p g a a a a b c D0_EFF IO_LV-A",
+    );
+    let found: Vec<_> = compiled.diagnostics.iter().map(|found| found.code).collect();
+    assert_eq!(found, ["W0603"; 4], "{:#?}", compiled.diagnostics);
+    let devices = compiled.devices();
+    assert_eq!(devices[1].io.kind, "uio");
+    assert_eq!(devices[1].timing.as_ref().unwrap().kind, "ugate");
+    // Other names, and other kinds of models, are still mistakes.
+    assert_eq!(problem("U1 INV p g a b slow io").0, "E0606");
+    assert_eq!(problem("U1 INV p g a b t mine").0, "E0606");
+    assert_eq!(problem("U1 INV p g a b io_std io").0, "E0606");
+}

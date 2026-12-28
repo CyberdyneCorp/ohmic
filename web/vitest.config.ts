@@ -9,6 +9,8 @@ export default defineConfig({
           include: ["src/**/*.test.ts"],
           // Tests of parts that touch the page need a document.
           environment: "happy-dom",
+          // Some go through every example, which takes seconds on a busy machine.
+          testTimeout: 60_000,
         },
       },
       {

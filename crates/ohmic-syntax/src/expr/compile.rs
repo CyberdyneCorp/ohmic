@@ -187,6 +187,10 @@ impl Compiler<'_> {
                     let symbol = self.environment.quantity(device, quantity, node.span)?;
                     self.symbol(symbol)
                 }
+                NodeKind::Text(_) | NodeKind::Join(_) => {
+                    let message = "this is text, but a number is needed";
+                    return Err(Diagnostic::error(code::EXPRESSION_SYNTAX, message, node.span));
+                }
                 NodeKind::Unary(function, a) => self.unary(*function, get(*a), node.span),
                 NodeKind::Binary(operator, a, b) => {
                     self.binary(*operator, get(*a), get(*b), node.span)

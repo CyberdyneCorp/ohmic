@@ -35,7 +35,7 @@ export interface FlowEvents {
 export class Flow {
   readonly #layer = new Layer();
   readonly #bar: Bar;
-  readonly #viewport: Viewport;
+  readonly #viewport: Pick<Viewport, "transform">;
   readonly #size: () => { width: number; height: number };
   readonly #events: FlowEvents;
   readonly #dark = matchMedia("(prefers-color-scheme: dark)");
@@ -58,7 +58,7 @@ export class Flow {
   #last: number | null = null;
   #written = 0;
 
-  constructor(viewport: Viewport, size: () => { width: number; height: number }, events: FlowEvents) {
+  constructor(viewport: Pick<Viewport, "transform">, size: () => { width: number; height: number }, events: FlowEvents) {
     this.#viewport = viewport;
     this.#size = size;
     this.#events = events;

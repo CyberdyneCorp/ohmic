@@ -3,7 +3,7 @@
 use ohmic_base::Unknown;
 use ohmic_event::Connection;
 
-use super::{Compiled, clean, problems};
+use super::{Compiled, clean, compile, problems};
 
 impl Compiled {
     /// The ports of an `A` element, one after the other.
@@ -104,11 +104,10 @@ fn mistakes_are_located() {
         ("A1 [d e] q z and", "E0604", "z"),
         ("A1 [d e] %v q and", "E0609", "%v"),
         ("A1 [d e] %x q and", "E0602", "%x"),
-        ("A1 [d 0] q and", "E0609", "0"),
+        ("A1 [d e] 0 and", "E0609", "0"),
         ("A1 [~a] [q] ad", "E0609", "~"),
         ("A1 [u] [%vnam v1] da", "E0609", "%vnam"),
         ("A1 [%vnam v9] [q] ad", "E0610", "v9"),
-        ("A1 [d e] a and", "E0609", "a"),
         ("A1 [d e] q and\nB1 b 0 v=v(q)", "E0609", "v"),
         ("A1 [d e] q and\nE1 b 0 q 0 2", "E0609", "q"),
         ("A1 [d e] q and m=2", "E0603", "m"),
@@ -128,4 +127,46 @@ fn mistakes_are_located() {
         let found: Vec<_> = found.iter().map(|(code, text)| (*code, text.as_str())).collect();
         assert_eq!(found, [(code, marked)], "{line}");
     }
+}
+
+/// The kind, the ports and the voltages are those that `listing e` of ngspice 47 shows.
+#[test]
+fn a_node_on_both_sides_gets_the_bridge_of_ngspice() {
+    let compiled = compile(
+        ".param vcc=5\nV1 a 0 1\nX1 a y s\nA3 [a 0] q and\nA4 q y buf\nA5 y r buf\nA6 a z buf\n\
+         R1 y 0 1k\nR2 z 0 1k\n.subckt s in out vcc=3\nA1 in out buf\n.ends\n\
+         .model buf d_buffer\n.model and d_and",
+    );
+    assert!(compiled.diagnostics.is_empty(), "{:?}", compiled.diagnostics);
+    let number = |model: &ohmic_device::ModelCard, name| match model.params.get(name) {
+        Some(ohmic_device::ParamValue::Number(value)) => Some(*value),
+        _ => None,
+    };
+    let bridges: Vec<_> = compiled
+        .elaborator
+        .code_drafts
+        .iter()
+        .map(|draft| &draft.instance)
+        .filter(|instance| instance.model.kind.ends_with("_bridge"))
+        .map(|bridge| {
+            let model = &bridge.model;
+            (&bridge.name[..], &model.kind[..], number(model, "in_low"), number(model, "out_high"))
+        })
+        .collect();
+    assert_eq!(
+        bridges,
+        [
+            ("a$atod", "adc_bridge", Some(1.5), None),
+            ("y$bidi", "bidi_bridge", Some(1.5), Some(3.0)),
+            ("z$dtoa", "dac_bridge", None, Some(5.0)),
+        ]
+    );
+}
+
+#[test]
+fn a_bridge_without_a_supply_warns_of_its_voltage() {
+    let compiled = compile("V1 a 0 1\nA1 a y buf\nR1 y 0 1\n.model buf d_buffer");
+    let found: Vec<_> = compiled.diagnostics.iter().map(|one| (one.code, &one.message)).collect();
+    assert!(found.len() == 1 && found[0].0 == "W0603", "{found:?}");
+    assert!(found[0].1.contains("a 1 has 3.3 V"), "{found:?}");
 }

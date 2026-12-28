@@ -8,6 +8,7 @@ use crate::behavior::{self, Section};
 use crate::card::Card;
 use crate::code;
 use crate::expr::{Expr, Function};
+use crate::numerical;
 use crate::scan::Scanner;
 
 /// A name, number or other word.
@@ -207,6 +208,10 @@ pub(crate) fn parse_statement(
             let args = match free {
                 "save" => scanner.outputs(false)?,
                 "print" | "plot" | "four" => scanner.outputs(true)?,
+                "model" => match numerical::model(card, end) {
+                    Some(args) => args?,
+                    None => scanner.args(&[])?,
+                },
                 _ if has_args => scanner.args(&[])?,
                 _ => Vec::new(),
             };

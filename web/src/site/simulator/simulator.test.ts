@@ -201,6 +201,28 @@ test("a result without waveforms opens its pane, unless the circuit ran by itsel
   vi.unstubAllGlobals();
 });
 
+test("an edit ends the promise to show a result, and Run right after it gives it again", async () => {
+  vi.stubGlobal("matchMedia", (media: string) => Object.assign(new EventTarget(), { matches: true, media }));
+  const { bench, events } = fakeBench();
+  const view = new SimulatorView(async () => bench);
+  await view.follow(new URLSearchParams({ circuit: "abc" }));
+  const title = view.element.querySelector<HTMLElement>("#pane-readings-title");
+  const isOpen = () => title?.getAttribute("aria-expanded");
+  if (isOpen() === "true") title?.click();
+  const result = { ...(await loadFixture("failed")), sets: [] };
+  events.emit("run", null);
+  // Also one without a key, as by voice. The result is then that of the run that begins by itself.
+  events.emit("change", netlist);
+  events.emit("result", result);
+  expect(isOpen()).toBe("false");
+  events.emit("change", netlist);
+  events.emit("run", null);
+  events.emit("result", result);
+  expect(isOpen()).toBe("true");
+  view.destroy();
+  vi.unstubAllGlobals();
+});
+
 test("a change is kept when the page is left before the pause is over", async () => {
   const { bench, events } = fakeBench();
   const view = new SimulatorView(async () => bench);
@@ -234,7 +256,7 @@ test("edits by hand are only replaced after a question", async () => {
 test("a bench that cannot be loaded gives a message", async () => {
   const view = new SimulatorView(() => Promise.reject(new Error("offline")));
   await new Promise((done) => setTimeout(done));
-  expect(view.element.querySelector(".tools-notice")?.textContent).toContain("could not be loaded");
+  expect(view.element.querySelector(".tools-notice")?.textContent).toContain("could not be downloaded");
 });
 
 test("the menu closes after a command, with Escape and beside it, but not after a switch", () => {

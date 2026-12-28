@@ -69,7 +69,7 @@ export class SimulatorView {
     this.#run.disabled = true;
     this.#bench.then((bench) => this.#connect(bench), () => {
       this.#showStatus({ state: "error", text: "Not loaded" });
-      this.#say("The simulator could not be loaded. Check the connection and open this page again.");
+      this.#say("The simulator could not be downloaded. Check the connection and load this page again.");
     });
   }
 
@@ -144,6 +144,9 @@ export class SimulatorView {
     addEventListener("pagehide", this.#keepNow);
     bench.on("status", (status) => this.#showStatus(status));
     bench.on("run", () => this.#awaitResult());
+    // Whoever goes on with something else does not want to be led away from it.
+    const stay = () => (this.#bringsResult = false);
+    for (const type of ["pointerdown", "keydown"]) this.#panes.element.addEventListener(type, stay, { capture: true });
     bench.on("result", (result) => {
       // Without waveforms, or with messages only, the numbers are the result.
       const hasWaves = result.sets.some(({ scale, length }) => scale !== null && length > 1);
@@ -151,6 +154,8 @@ export class SimulatorView {
       this.#bringsResult = false;
     });
     bench.on("change", (circuit) => {
+      // The next result is that of the edit, for which nobody asked.
+      stay();
       if (this.#timer) clearTimeout(this.#timer);
       this.#unsaved = circuit;
       this.#timer = setTimeout(this.#keepNow, SAVE_DELAY);
@@ -178,8 +183,9 @@ export class SimulatorView {
     else bench.run();
   };
 
-  #showStatus({ state, text }: BenchStatus): void {
-    this.#isRunning = state === "running";
+  #showStatus({ state, text, isByItself = false }: BenchStatus): void {
+    // A run that nobody asked for must not turn Run into Stop under the pointer of somebody who presses it.
+    this.#isRunning = state === "running" && !isByItself;
     this.#lamp.dataset["state"] = state;
     if (this.#lamp.textContent !== text) this.#lamp.textContent = text;
     this.#run.textContent = this.#isRunning ? "Stop" : "Run";

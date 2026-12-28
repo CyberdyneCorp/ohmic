@@ -105,14 +105,14 @@ impl Elaborator {
                     return None;
                 }
                 if a * b < 0.0 {
-                    let message = "inductors with opposite signs cannot be coupled";
-                    self.scopes.error(code::BAD_VALUE, message, names[1].span);
-                    return None;
+                    let message = "inductors with opposite signs are coupled: they give energy, \
+                                   and the results of a transient analysis can grow without limit";
+                    self.scopes.warn(code::GIVES_ENERGY, message, names[1].span);
                 }
                 self.coupled.extend([Some(first), Some(second)]);
                 draft.spec.kind = ElementKind::Coupling {
                     branches: [first, second],
-                    mutual: coefficient * (a * b).sqrt(),
+                    mutual: coefficient * (a * b).abs().sqrt(),
                 };
             }
             Link::Expression { scope, expr, gives, filter } => {

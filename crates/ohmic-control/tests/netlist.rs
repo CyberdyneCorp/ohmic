@@ -216,9 +216,25 @@ fn a_coupling_follows_an_altered_inductor() {
                   echo = $&vm(c)";
     let expected = [(1.996565e-1, 1e-6), (1.490104e-1, 1e-6), (9e-3, 0.0), (1.996565e-1, 1e-6)];
     compare(circuit, script, &expected);
-    let (_, shown) = run(circuit, "alter l9 = 1m\nalter l1 = 0/1-1m\nac lin 1 1k 1k");
-    assert_eq!(shown.errors.len(), 2, "{:?}", shown.errors);
+    let (_, shown) = run(circuit, "alter l9 = 1m\nalter k9 = 1\nalter k1 = 1.2");
+    assert_eq!(shown.errors.len(), 3, "{:?}", shown.errors);
     assert!(shown.errors[0].contains("there is no inductor `l9`"), "{:?}", shown.errors);
+    assert!(shown.errors[1].contains("there is no coupling `k9`"), "{:?}", shown.errors);
+    // ngspice 47 has the same, and also only a message beyond 1.
+    let script = "alter k1 = 0.9\nac lin 1 100k 100k\necho = $&vm(c)\nalter k1 = 1.05\n\
+                  ac lin 1 100k 100k\necho = $&vm(c)";
+    compare(circuit, script, &[(3.513839e-1, 1e-6), (3.939235e-1, 1e-6)]);
+}
+
+#[test]
+fn sizes_on_a_card_and_the_first_of_two_models_count() {
+    // `.option scale` also holds for the sizes on the card. Values of ngspice 47.
+    let circuit = "Card\n.option scale=1e-6\n\
+                   .model n nmos(level=1 l=2 w=20 nrd=100 rsh=10 vto=1 kp=1e-4)\n\
+                   .model n nmos(level=1 l=5 w=20 vto=2)\nV1 d 0 3\nV2 g 0 3\nM1 d g 0 0 n\n\
+                   M2 d g 0 0 n l=4\n";
+    let script = "op\necho = $&@m1[id]\necho = $&@m2[id]";
+    compare(circuit, script, &[(1.712251e-3, 1e-6), (9.901233e-4, 1e-6)]);
 }
 
 #[test]

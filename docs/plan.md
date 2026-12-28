@@ -44,6 +44,7 @@ Dependencies point down only.
 | 1 | `ohmic-device` | The device trait, stamps, parameter descriptors, conformance tests |
 | 2 | `ohmic-models` | Built-in devices |
 | 3 | `ohmic-bsim` | BSIM3 and BSIM4, on the parts that `ohmic_models::kit` shares |
+| 3 | `ohmic-tcad` | Devices simulated from their doping, as in CIDER: [design](../crates/ohmic-tcad/DESIGN.md). Diodes in one dimension so far |
 | 4 | `ohmic-circuit` | Parameters, subcircuits, model lookup, compiled circuit |
 | 5 | `ohmic-engine` | Newton, integration, analyses |
 | 6 | `ohmic-rf` | Periodic steady state by shooting and by harmonic balance |
@@ -56,7 +57,7 @@ Dependencies point down only.
 | 8 | `ohmic-cli`, `ohmic-tui`, `ohmic-server`, `ohmic-gpu` | Front ends and batched GPU runs |
 | 8 | `ohmic-wasm` | The simulator as a WebAssembly library, for the page in `web` |
 | 8 | `ohmic-python` | The Python package, in the folder `python` with a workspace of its own |
-| later | `ohmic-capi`, `ohmic-cider` | One milestone each |
+| later | `ohmic-capi` | A milestone |
 
 **Device contract.** A device returns its static current `f`, its charge `q`, and their
 derivatives `G` and `C`. The engine alone integrates. One evaluation then serves operating point,
@@ -167,7 +168,8 @@ meeting of events and time steps. The steps, each useful on its own:
    `final_step`, `ac_stim`, the `zi_` filters, and models that keep values in `.pss`, `.hb`, `.pnoise` and `.sens`.
 3. Modules with analog and digital parts, disciplines, and connect modules that are inserted where the two meet. Done
    ([guide](guide/verilog-ams.md), [design](../crates/ohmic-verilog/MIXED.md)). With `examples/mixed_converter.cir` the goal of the
-   milestone is reached: all 256 codes are right, natively and with the WebAssembly file under Node.js; the example also runs in the browser. Open: access to drivers, `paramset`, and names in other modules from analog code.
+   milestone is reached: all 256 codes are right, natively and with the WebAssembly file under Node.js; the example also runs in the browser. Six lessons of the
+   [tutorial](tutorial/README.md#analog-and-digital-together) teach it. Open: access to drivers, `paramset`, and names in other modules from analog code.
 4. Real numbers on nets. Done: `wreal`, `nettype real name`, `absdelta`, and bridges to analog nodes in both directions
    ([guide](guide/verilog-ams.md#nets-with-real-numbers), [design](../crates/ohmic-verilog/MIXED.md#nets-with-real-numbers)). Missing: a `nettype` with a
    resolution function. It takes a dynamic array of drivers, so it needs those arrays and `foreach` first, and the public documents do not say when such a function
@@ -295,6 +297,8 @@ is evaluated once more at each finished point. The results stay the same bit for
 `.github/workflows/pages.yml` tests the page for every pull request and publishes it from `main`.
 The drawing has [sliders](guide/browser.md) for its values, gates, flip-flops and blocks with Verilog. The oscilloscope compares
 a run with one that was kept, and the page has a layout for phones.
+The lessons of the [tutorial](tutorial/README.md) run on their pages by themselves, with sliders, steps to try, questions that the
+simulation checks, and voltages and charges on the drawings. Comments in the Markdown describe all of these, and the tests run them.
 
 ### Coverage of the ngspice examples
 
@@ -302,24 +306,27 @@ A survey of all 602 files in the examples and regression tests of ngspice 47 tha
 script, also those that are only parts of a netlist. "Runs" means that the program ends without an error message, within 12 s for Ohmic
 and 60 s for ngspice. The survey does not compare results.
 
-| Outcome | First count | Second count | Now | ngspice |
-| --- | --- | --- | --- | --- |
-| Runs, of 420 with a script | 86 | 95 | 192 | 288 |
-| Runs, of 182 without | 23 | 24 | 43 | 70 |
-| Stopped after the time limit | 1 | 1 | 25 | 18 |
+| Outcome | First count | Second count | Third count | Now | ngspice |
+| --- | --- | --- | --- | --- | --- |
+| Runs, of 602 | 109 | 119 | 235 | 284 | 354 |
+| Stopped after the time limit | 1 | 1 | 25 | 30 | 26 |
 
-Since the second count came BSIM3, BSIM4, models in bins, Verilog-A, VBIC, dialects and more. Both programs run 215 of the netlists, Ohmic alone 20,
-and ngspice alone 143. Large logic circuits of transistors now load, so more netlists reach the time limit: 18 of the 25 are circuits of the ISCAS
-collection.
+The machine was busy during the last count, so numbers near the time limit vary by about five. With 60 s for both programs Ohmic runs 301. Then both
+run 272 of the netlists, Ohmic alone 29, and ngspice alone 82. The 12 that Ohmic does not finish in 60 s are mostly large circuits of the ISCAS
+collection, and ngspice does not finish them either.
+
+`tools/compare_decks.py` compares the results of netlists that both programs run. Of 261, 161 agree within 1 % of the range of each signal, 74
+differ, and 26 have nothing to compare. 24 of the 74 have transmission lines. The causes are known for some of the 74 only; the
+[differences from ngspice](guide/differences-from-ngspice.md) list these. The next step is to explain each of the others, and to repair Ohmic where it is wrong.
 
 `tools/survey_ngspice.py --ngspice ngspice ngspice-47` repeats it with an unpacked source archive, in about six minutes. It copies the netlists to a
 temporary folder and starts no other program for them. A first survey, of 444 netlists with scripts, had found 65 that run.
 
-The first error of the 342 netlists that fail in Ohmic, by its reason:
+The first error of the 342 netlists that failed in Ohmic at the third count, by its reason:
 
 | Reason | Netlists | Of these ngspice runs |
 | --- | --- | --- |
-| Device simulation of CIDER: `nbjt`, `numos`, `numd` | 57 | 0 |
+| Device simulation of CIDER: `nbjt`, `numos`, `numd`. Five with diodes in one dimension run since | 57 | 0 |
 | An `N` or `A` element whose compiled model is loaded elsewhere, or not at all | 40 | 0 |
 | A model that Ohmic does not have: BSIM-SOI, BSIM1, BSIM2 and HICUM built in, MESA and HFET | 38 | 32 |
 | Nothing to simulate: a part of a netlist, or a script without an analysis | 35 | 3 |
@@ -331,18 +338,10 @@ The first error of the 342 netlists that fail in Ohmic, by its reason:
 | The same name for two models | 7 | 4 |
 | Everything else, no reason more than five times | 82 | 49 |
 
-BSIM-SOI and HICUM exist as Verilog-A, so these netlists would run with another `.model` line. Reasons that look cheap to repair, in the
-order of the netlists that they would help; behind the first error of a netlist there may be another:
-
-- two models of the same name, now an error, could be a warning that names the one in use (7);
-- options without an effect in a script, `noinit`, `sparse` and `xmu`, are errors, and warnings in a netlist (5);
-- ground as a digital node, a constant 0 (5);
-- `.control` without `.endc` at the end of a file, and `.endc` twice (4);
-- parameters that are texts, `table="0110"`, for tables and files of code models (4);
-- `l` and `w` on a MOSFET card of level 1, which only the dialects read now (2);
-- names of files in another case, which only the dialects find now (2);
-- couplings a little above 1, which ngspice takes (2);
-- `.temp` with several values (1), the functions `mtimeavg` and `psd` (2) and the command `remzerovec` (1).
+Since then Ohmic takes nodes that are digital and analog, models of the same name, texts and words without `=` in models, and names of files in
+another case. Of the 82 netlists that only ngspice runs, 40 need a transistor model that is missing: BSIM-SOI 19, HICUM 10, MESA 7, HFET 2, BSIM1 and
+BSIM2 2. The others start programs with `shell`, use `stop`, `resume` and `snsave`, `d_cosim`, `.probe` of powers, diodes with a
+thermal node, or oscillators that `.pss` does not solve here.
 
 ## Parallel work
 
@@ -399,4 +398,4 @@ they stay out of distributions until their origin is confirmed.
 | Load compiled Verilog-A models | No. Their source is compiled by our own `ohmic-veriloga` |
 | BSIM3 and BSIM4 | Derived from Berkeley's code under its terms, all in `ohmic-bsim` |
 | HiSIM licence terms, which a direct translation may inherit | Verilog-A route. The source needs a registration, so it was not tried |
-| CIDER, SOI3, NDEV, Tcl, X11 plots | CIDER last; the others left out |
+| CIDER, SOI3, NDEV, Tcl, X11 plots | CIDER in rounds: diodes in one dimension are done, then transistors, two dimensions and MOS. The others left out |

@@ -3,9 +3,11 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeAll, describe, expect, test } from "vitest";
-import { type Claim, evaluate, readDecks } from "../../scripts/docs/claims";
+import { type Claim, type Question, readDecks } from "../../scripts/docs/claims";
 import { runsHere } from "../../scripts/docs/markdown";
 import type { SimulationResult } from "../../src/contracts";
+import { fits } from "../../src/docs/lesson/ask";
+import { evaluate } from "../../src/docs/lesson/evaluate";
 import { loadWasm, root, simulate } from "./load";
 
 beforeAll(async () => {
@@ -36,6 +38,9 @@ function messages(result: SimulationResult): string[] {
   return [...told, ...points.filter((error) => error !== null)];
 }
 
+/** Joins the help that the program prints below a message to it. */
+const withHints = (output: string[]) => output.join("\n").replace(/\n *= help: /g, "; ").split("\n");
+
 const withoutPrefix = (line: string) => line.replace(/^(error|warning)(\[\w+\])?: (point \d+ \(.*?\): )?([a-z]+: )?/, "");
 
 function check({ line, written, value, tolerance, query, netlist }: Claim, result: SimulationResult): void {
@@ -44,17 +49,41 @@ function check({ line, written, value, tolerance, query, netlist }: Claim, resul
   expect(difference, `line ${line}: ${written}, but it is ${found} in\n${netlist}`).toBeLessThanOrEqual(tolerance);
 }
 
+/** Each netlist once, however many comments need it. */
+function runner(): (netlist: string, files: Readonly<Record<string, string>>) => SimulationResult {
+  const known = new Map<string, SimulationResult>();
+  return (netlist, files) => {
+    const key = JSON.stringify([netlist, files]);
+    const result = known.get(key) ?? simulate(netlist, { files });
+    known.set(key, result);
+    return result;
+  };
+}
+
+const failures = (result: SimulationResult) => (result.status === "done" ? [] : messages(result));
+
+function checkQuestion({ line, netlist, files, query, goal, tolerance }: Question, run: ReturnType<typeof runner>): void {
+  const value = evaluate(run(netlist, files), query);
+  expect(value, `line ${line}: an answer of 0 has no tolerance`).not.toBe(0);
+  if (goal !== null) expect(fits(value, goal, tolerance), `line ${line}: ${value} is not ${goal}`).toBe(true);
+}
+
 describe("netlists that the page can run", () => {
-  test.each(decks.filter(({ netlist, files }) => runsHere(netlist, files)))("$file, line $line", ({ netlist, files, output, claims }) => {
-    const result = simulate(netlist, { files });
-    const shown = output.filter((line) => /^(error|warning)/.test(line));
+  test.each(decks.filter(({ netlist, files }) => runsHere(netlist, files)))("$file, line $line", (deck) => {
+    const { netlist, files, output, claims, trials, questions, ends } = deck;
+    const run = runner();
+    const result = run(netlist, files);
+    const shown = withHints(output).filter((line) => /^(error|warning)/.test(line));
     expect(messages(result).sort()).toEqual(shown.map(withoutPrefix).sort());
     if (!shown.some((line) => line.startsWith("error"))) expect(result.status).toBe("done");
-    const changed = new Map([[netlist, result]]);
-    for (const claim of claims) {
-      const own = changed.get(claim.netlist) ?? simulate(claim.netlist, { files: claim.files });
-      changed.set(claim.netlist, own);
-      check(claim, own);
+    for (const claim of claims) check(claim, run(claim.netlist, claim.files));
+    for (const question of questions) checkQuestion(question, run);
+    for (const { line, netlist, files, fails } of trials) {
+      const told = failures(run(netlist, files));
+      expect(told.length > 0, `line ${line}: ${told.join("; ") || "no error"}`).toBe(fails);
+    }
+    for (const { line, netlist, files } of ends) {
+      expect(failures(run(netlist, files)), `line ${line}: the slider at one of its ends`).toEqual([]);
     }
   });
 });

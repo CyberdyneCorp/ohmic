@@ -17,6 +17,8 @@ export interface LiveOptions {
   show: (result: SimulationResult) => void;
 }
 
+const UNLOADED = "the simulator could not be downloaded. Check the connection, then change a value to try again";
+
 const canSimulate = () => typeof WebAssembly === "object" && typeof Worker === "function";
 
 export class Live {
@@ -53,14 +55,13 @@ export class Live {
     const { result, milliseconds } = answer;
     if (result.status !== "done") {
       await playBack;
-      const message = result.message ?? problems(result);
+      const message = result.status === "unloaded" ? UNLOADED : (result.message ?? problems(result));
       const start = this.#shown < this.#since ? "Recorded result" : "This did not work";
       return this.#light("recorded", `${start}: ${message}`);
     }
     this.#shown = request;
     this.#options.show(result);
-    const time = milliseconds === null ? "" : ` in ${Math.max(1, Math.round(milliseconds))} ms`;
-    this.#light("live", `Live: simulated in this page${time}`);
+    this.#light("live", `Live: simulated in this page in ${Math.max(1, Math.round(milliseconds))} ms`);
   }
 
   async #playBack(request: number, recording: RecordingName): Promise<void> {

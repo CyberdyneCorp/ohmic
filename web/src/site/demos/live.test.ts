@@ -43,7 +43,7 @@ test("simulations run one after another, and only the newest of a key waits", as
   await expect(skipped).resolves.toBeNull();
   expect(running.map(({ text }) => text)).toEqual(["one"]);
   running[0]?.end(good);
-  expect((await first)?.milliseconds).toBeNull();
+  expect((await first)?.result).toBe(good);
   await settle();
   running[1]?.end(good);
   expect((await last)?.milliseconds).toBeGreaterThanOrEqual(0);
@@ -83,10 +83,10 @@ test("without WebAssembly the recording stays", async () => {
 test("when the simulator cannot be loaded, the recording stays and the reason is shown", async () => {
   const example = live();
   const end = example.run("deck", "ringing");
-  running[0]?.end({ ...good, status: "crashed", message: "the simulator could not be loaded" });
+  running[0]?.end({ ...good, status: "unloaded", message: "network error" });
   await end;
   expect(show).toHaveBeenCalledTimes(1);
-  expect(example.status.textContent).toBe("Recorded result: the simulator could not be loaded");
+  expect(example.status.textContent).toContain("Recorded result: the simulator could not be downloaded");
   expect(example.status.dataset["state"]).toBe("recorded");
 });
 

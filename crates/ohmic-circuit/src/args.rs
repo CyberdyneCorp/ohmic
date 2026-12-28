@@ -25,6 +25,10 @@ impl Positional {
         self.0.get(index)
     }
 
+    pub(crate) fn extend(&mut self, values: Vec<Value>) {
+        self.0.extend(values);
+    }
+
     pub(crate) fn len(&self) -> usize {
         self.0.len()
     }

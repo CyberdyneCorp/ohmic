@@ -9,6 +9,10 @@ use ohmic_base::{Rational, Unknown};
 
 use crate::response::FrequencyTable;
 
+/// The end of the names of elements that hold a node at zero because nothing else is connected
+/// to it. They are not in the netlist, so no result shows them.
+pub const HOLDER: &str = "#unused";
+
 /// The value of a parameter.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ParamValue {
@@ -105,8 +109,9 @@ impl SizeBin {
 #[derive(Clone, Debug, PartialEq)]
 #[allow(missing_docs, reason = "field names are those of the SPICE syntax")]
 pub enum Waveform {
-    /// `pulse(v1 v2 td tr tf pw per)`.
-    Pulse { v1: f64, v2: f64, td: f64, tr: f64, tf: f64, pw: f64, per: f64 },
+    /// `pulse(v1 v2 td tr tf pw per np)`. After `np` periods the source stays at `v1`; it is
+    /// infinite for pulses without an end.
+    Pulse { v1: f64, v2: f64, td: f64, tr: f64, tf: f64, pw: f64, per: f64, np: f64 },
     /// `sin(vo va freq td theta phase)`.
     Sin { vo: f64, va: f64, freq: f64, td: f64, theta: f64, phase: f64 },
     /// `exp(v1 v2 td1 tau1 td2 tau2)`.

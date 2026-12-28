@@ -23,7 +23,8 @@ Why flat? The analog compiler knows no hierarchy, and Newton's method gains noth
 name, so no matrix has more unknowns than needed. The digital side is flat already.
 
 `.v` files are digital Verilog. All others go to the analog compiler, except `.vams` files with `always`, `initial`, `assign`, `reg`,
-`wire`, instances, `connectmodule` or `connectrules`. The rule is about words that Verilog-A does not have, so no file changes its meaning.
+`wire`, `posedge`, `negedge`, instances, `connectmodule`, `connectrules`, or a net of a discrete discipline such as `logic`. The rule is about
+what Verilog-A does not have, so no file changes its meaning. A variable may still be called `logic`, which is not a reserved word.
 
 ## The border
 

@@ -14,6 +14,7 @@ use crate::failure::{Failure, INVALID, SIMULATION, SUCCESS};
 use crate::json::Json;
 use crate::report::Report;
 use crate::script::{After, ScriptRun};
+use crate::startup::Startup;
 use crate::{device, output, points, script, summary};
 
 /// A netlist that compiled, with what was said about it.
@@ -28,8 +29,14 @@ fn open(
     deck: &Path,
     overrides: &[(String, f64)],
     language: Language,
+    console: &Console,
 ) -> Result<(Option<Session>, Loaded), Failure> {
-    let context = LoadContext { dialect: language.dialect, ..LoadContext::default() };
+    let mut context = LoadContext { dialect: language.dialect, ..LoadContext::default() };
+    if context.dialect.is_none() && deck != Path::new("-") {
+        let startup = Startup::beside(deck);
+        startup.notes.iter().for_each(|note| console.note(note));
+        context.usual_dialect = startup.dialect.unwrap_or_default();
+    }
     let unreadable = |error: std::io::Error| unreadable(deck, &error);
     if deck == Path::new("-") {
         let mut text = Vec::new();
@@ -48,7 +55,7 @@ fn load(
     json: bool,
     console: &mut Console,
 ) -> Result<Netlist, Failure> {
-    show(open(deck, overrides, language)?, deck, json, console)
+    show(open(deck, overrides, language, console)?, deck, json, console)
 }
 
 /// Shows the diagnostics of a netlist and hands it on if it has no errors.
@@ -96,7 +103,7 @@ fn counted(count: usize, what: &str) -> String {
 
 pub(crate) fn run(args: &RunArgs, console: &mut Console) -> Result<u8, Failure> {
     let common = &args.common;
-    let mut opened = open(&common.deck, &args.param, common.language)?;
+    let mut opened = open(&common.deck, &args.param, common.language, console)?;
     let cancel = CancelToken::default();
     stop_on_interrupt(&cancel)?;
     let choices = Choices { is_random: false, writes_files: !args.no_script };
@@ -208,7 +215,7 @@ fn simulate(
 }
 
 pub(crate) fn check(args: &CheckArgs, console: &mut Console) -> Result<u8, Failure> {
-    let mut opened = open(&args.deck, &args.param, args.language)?;
+    let mut opened = open(&args.deck, &args.param, args.language, console)?;
     let script = script::take(&mut opened.1);
     let mistakes = ohmic_control::Script::parse(&script).mistakes;
     for (line, mistake) in &mistakes {

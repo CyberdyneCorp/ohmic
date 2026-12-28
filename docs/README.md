@@ -37,13 +37,16 @@ The build fails when a link leads nowhere, a page is not in the list of its fold
 
 ## Circuits that run
 
+In the tutorial, a netlist also runs by itself once when it comes into view, unless the browser saves data. After 3 s
+the page ends such a run and leaves it to the button. If a drawing of the same circuit stands above it, the drawing shows its voltages and moving charges.
+
 A block that starts with ` ```spice deck ` is a whole netlist, with a title and an analysis. On the page it has buttons to run
 it, change it, and open it in the simulator. Name the signals worth seeing with `.print`; without it, the page shows all voltages. A
 netlist with a `.control` script has no buttons, as only the program runs scripts.
 
 Two tests run every such block: `just test` with the program, where a warning is a failure too, and `just web-test` with the
 simulator of the page. A block that starts with ` ```text output ` below the netlist shows lines of what the program prints for it. Every line must be there, and
-every error and warning of the run must be among them. So a netlist may fail when the text says how. Use ` ```spice ` for lines that are not a whole netlist.
+every error and warning of the run must be among them. A line `= help:` that the program prints below a message belongs below it here, too. So a netlist may fail when the text says how. Use ` ```spice ` for lines that are not a whole netlist.
 
 ### Files that a netlist reads
 
@@ -75,9 +78,33 @@ The text often asks the reader to change something. The comment can do the same:
 | `<!-- = after with R1 in out 2k -->` | The netlist with this line in place of the one that starts with the same word. ` ; ` separates several lines |
 | `<!-- = after without C2 -->` | The netlist without this line |
 | `<!-- = tenth adding .meas ac tenth when vdb(out)=-20 -->` | The netlist with one more line |
+| `<!-- = after in counter.v: q + 1 -> q + 2 -->` | The file `counter.v` with other text, where the old text stands exactly once |
 | `<!-- = circuit 1: after -->` | The first netlist of the page, in place of the one above |
 
+` and ` joins several of these. `size of ` before a name leaves out the sign.
+
 Units can have a prefix from `f` to `G`, as in `693 us` or `-2.0 mA`. For anything else, write a `.meas` statement.
+
+## Steps, sliders and questions
+
+The page of a lesson makes a button of every comment that changes a netlist: it makes the change, shows the lines that differ,
+runs the netlist, and can be undone. So the number that a test compares and what the reader sees come from the same comment. Three more
+kinds of comments are for the page. GitHub does not show them, so the text must be complete without them.
+
+| Comment | On the page |
+| --- | --- |
+| `<!-- try: circuit 1: with C1 out 0 10u -->` | A button below the paragraph or list item, for a change without a number in the text |
+| `<!-- try to fail: without R2 -->` | The same, for a change that gives an error on purpose |
+| `<!-- slide: R2 out 0 [100 to 10k] -->` | A slider for a value of a part, below the netlist above |
+| `<!-- slide Amplitude in V: V1 in 0 sin(0 [1 to 5 step 0.5] ?) -->` | A slider for any other value, with a name. `?` stands for any value |
+| `<!-- ask v(out) in V within 2 %: op v(out) with R2 out 0 2k -->` | A field for the answer to a question, which the simulation checks |
+| `<!-- ask C1 in F within 10 %: ripple is 0.5V with C1 out 0 [3300u] -->` | The same, where the reader looks for a value that gives a result. The one in brackets fits |
+| `<!-- ask Time in s within 5 %: 0.78 -->` | The same, for an answer that no simulation gives |
+
+A slider goes in even steps of the logarithm when its range is wide, and in even steps otherwise. The circuit must run
+at both ends of the range. `just web-test` runs every change, both ends of every slider, and every question.
+
+Give a lesson only what helps to understand it: a value whose effect is worth seeing, and a question whose answer is one number.
 
 ## Programs
 
@@ -99,7 +126,7 @@ for those who cannot see it. The drawing becomes part of the page, so draw with 
 links are not allowed in it, and neither are other kinds of pictures.
 
 The circuits of the tutorial are drawn with the symbols of the schematic editor. Describe a new one in
-`web/scripts/docs/drawings/circuits.ts` and run `npm run drawings`, which writes the SVG files. A test compares every drawing with the netlist
+`web/src/docs/drawings/circuits.ts` and run `npm run drawings`, which writes the SVG files. A test compares every drawing with the netlist
 that follows it in the text: parts, values and connections.
 
 HTML in Markdown is not allowed, except comments and an answer that opens on demand:

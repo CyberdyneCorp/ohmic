@@ -193,12 +193,17 @@ circuit and the results.
   text into HTML with `marked`, `reference.ts` writes the reference from `src/editor/reference`, and `layout.ts` puts
   the rest around the text. A dead link stops the build.
 - The pages are complete without scripts. `src/docs/main.ts` adds the search, whose index loads when it opens, and the buttons
-  of the netlists. `bench.ts`, with the simulator, loads when a circuit runs for the first time.
+  of the netlists. `tools.ts`, with the simulator, loads when a circuit runs for the first time.
 - `views.ts` chooses pictures and scales for the results of any netlist. The tables below them are those of `workbench/readings.ts`.
 - `referenceAddress` of `editor/reference/address.ts` gives the address of an entry. The editor uses it for "Read more".
-- `scripts/docs/drawings` has the circuits of the tutorial. `npm run drawings` draws them with the code of the schematic editor, and
+- `src/docs/drawings` has the circuits of the tutorial. `npm run drawings` draws them with the code of the schematic editor, and
   `src/docs/drawings.test.ts` compares each with its netlist.
 - `scripts/docs/claims.ts` reads the numbers in the text that a test compares with the simulator.
+- `scripts/docs/notes.ts` turns the comments for steps, sliders and questions into hidden elements, which `src/docs/lesson.ts` fills. What
+  the comments mean stands in `src/docs/lesson`, for the tests as for the page.
+- `src/docs/runs.ts` is the queue of simulations on a page: what readers ask for comes before what runs by itself.
+  `src/docs/live-drawing.ts` shows the last result on a drawing, with the moving charges of the schematic editor.
+- `src/retry.ts` loads the simulator again after a broken download, here and on the simulator page.
 - `scripts/docs/programs.ts` reads the programs of `docs/library/web-pages.md`. `tests/wasm/library.test.ts` runs the one for Node, and
   `tests/e2e/library.spec.ts` the web page.
 - `npm run api` adds what `cargo doc` makes of the crates under `/ohmic/api/`, and checks the links to it. It adds
@@ -221,7 +226,7 @@ version of `Cargo.lock`, on `PATH` or named by `WASM_BINDGEN`. `just web-setup` 
 | `npm run test:e2e` | Tests `dist` in Chromium. `PORT` chooses another port |
 | `npm run fixtures` | Makes the fixtures and recorded results again after results changed |
 | `npm run record` | Records the native program again: `cargo build --release -p ohmic-cli` first. Needs curl, jq and `script` |
-| `npm run drawings` | Draws the circuits of the tutorial again, after a change of `scripts/docs/drawings` or of a symbol |
+| `npm run drawings` | Draws the circuits of the tutorial again, after a change of `src/docs/drawings` or of a symbol |
 | `npm run preview-image` | Makes the picture for links again, from a site that `npm run preview` serves |
 
 The site serves `licences.txt` with the licences of everything in it. `npm run licences` writes it, and

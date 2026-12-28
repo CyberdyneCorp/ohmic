@@ -17,8 +17,16 @@ fn with_waveform(deck: &str, waveform: &Waveform, dc: Option<f64>) -> Circuit {
     Circuit::from_deck(deck, Default::default()).unwrap()
 }
 
-const RAMP: Waveform =
-    Waveform::Pulse { v1: 1.0, v2: 3.0, td: 1.0, tr: 2.0, tf: 1.0, pw: 1.0, per: 10.0 };
+const RAMP: Waveform = Waveform::Pulse {
+    v1: 1.0,
+    v2: 3.0,
+    td: 1.0,
+    tr: 2.0,
+    tf: 1.0,
+    pw: 1.0,
+    per: 10.0,
+    np: f64::INFINITY,
+};
 
 fn value(circuit: &Circuit, moment: Moment) -> f64 {
     let at = circuit.try_solve(moment).unwrap();

@@ -1,9 +1,9 @@
 //! Commands that simulate, and those that compute new plots from results.
 
-use ohmic_results::{BALANCE, LOAD_PULL, PERIODIC_NOISE, SHOOTING};
+use ohmic_results::{BALANCE, LOAD_PULL, PERIODIC_NOISE, Quantity, SHOOTING};
 
 use super::{Done, Interpreter};
-use crate::expr::{Window, interpolated, transform};
+use crate::expr::{Window, densities, interpolated, smoothed, transform};
 use crate::lexer::words;
 use crate::plot::{Plot, stored_name};
 use crate::simulator::Outcome;
@@ -35,6 +35,7 @@ impl Interpreter<'_> {
             "linearize" => self.linearize(text),
             "cutout" => self.cut_out(text),
             "fft" => self.spectrum(text),
+            "psd" => self.power_density(text),
             _ => return None,
         })
     }
@@ -199,25 +200,52 @@ impl Interpreter<'_> {
         let title = plot.title.clone();
         let scale = plot.scale().ok_or("the plot has no scale")?.data.reals();
         let window = self.window(Window::Hanning)?;
-        let vectors = self.vectors(text)?;
-        for vector in &vectors {
-            if vector.len() != scale.len() || vector.data.is_complex() {
-                return Err(format!("`{}` is not a real vector over time", vector.name));
-            }
-        }
-        let signals: Vec<Vec<f64>> = vectors.iter().map(|vector| vector.data.reals()).collect();
+        let (vectors, signals) = self.signals(text, scale.len())?;
         let (frequencies, spectra) = transform(&scale, &signals, window)?;
-        let mut plot = Plot::new(&title, "Fft Spectrum");
-        let quantity = ohmic_results::Quantity::Frequency;
-        let frequencies = Vector::new("frequency", Data::Real(frequencies));
-        plot.vectors.push(Vector { quantity, ..frequencies });
+        let mut plot = spectral_plot(&title, "Spectrum", frequencies);
         for (vector, spectrum) in vectors.into_iter().zip(spectra) {
             let result = Vector::new(vector.name, Data::Complex(spectrum));
             plot.vectors.push(Vector { quantity: vector.quantity, ..result });
         }
-        plot.scale = Some(0);
         self.plots.add(plot);
         Ok(())
+    }
+
+    /// `psd width vector ...`: power densities in a new plot, smoothed over `width` frequencies.
+    fn power_density(&mut self, text: &str) -> Done {
+        let usage = "expected `psd width vector ...`, where 1 stands for no smoothing";
+        let (width, text) = text.split_once(char::is_whitespace).ok_or(usage)?;
+        let width = width.parse::<usize>().ok().filter(|width| *width > 0).ok_or(usage)?;
+        let plot = self.plots.current();
+        let title = plot.title.clone();
+        let scale = plot.scale().ok_or("the plot has no scale")?.data.reals();
+        let window = self.window(Window::Hanning)?;
+        let (vectors, signals) = self.signals(text, scale.len())?;
+        let (frequencies, found) = densities(&scale, &signals, window)?;
+        let step = frequencies.get(1).copied().unwrap_or_default();
+        let mut plot = spectral_plot(&title, "PSD", frequencies);
+        for (vector, density) in vectors.into_iter().zip(found) {
+            let power = density.iter().sum::<f64>() * step;
+            let (name, rms) = (&vector.name, power.sqrt());
+            self.print(&format!("Total power of {name}: {power:e}, rms value: {rms:e}\n"));
+            plot.vectors.push(Vector::new(vector.name, Data::Real(smoothed(&density, width))));
+        }
+        self.plots.add(plot);
+        Ok(())
+    }
+
+    /// The vectors that `text` names, and their values at `count` times.
+    fn signals(
+        &mut self,
+        text: &str,
+        count: usize,
+    ) -> Result<(Vec<Vector>, Vec<Vec<f64>>), String> {
+        let vectors = self.vectors(text)?;
+        if let Some(wrong) = vectors.iter().find(|x| x.len() != count || x.data.is_complex()) {
+            return Err(format!("`{}` is not a real vector over time", wrong.name));
+        }
+        let signals = vectors.iter().map(|vector| vector.data.reals()).collect();
+        Ok((vectors, signals))
     }
 
     /// The window that `set specwindow` chooses.
@@ -230,4 +258,13 @@ impl Interpreter<'_> {
             Some(_) => Err("`specwindow` must be the name of a window".to_owned()),
         }
     }
+}
+
+/// A plot with these frequencies as its scale.
+fn spectral_plot(title: &str, kind: &str, frequencies: Vec<f64>) -> Plot {
+    let mut plot = Plot::new(title, kind);
+    let scale = Vector::new("frequency", Data::Real(frequencies));
+    plot.vectors.push(Vector { quantity: Quantity::Frequency, ..scale });
+    plot.scale = Some(0);
+    plot
 }

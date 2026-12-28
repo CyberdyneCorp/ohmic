@@ -44,6 +44,8 @@ D1 0   out DZ
 .end
 ```
 
+<!-- slide: C1 out 0 [1n to 100n] Rser=2 -->
+
 Now it runs. The diode keeps the output between −0.60 V<!-- = bottom --> and 4.70 V<!-- = top -->, as its model says.
 
 LTspice and others store drawings in files of their own, such as `.asc`. Ohmic does not read those. Export the netlist
@@ -140,6 +142,8 @@ IL  out 0 pulse(0 0.32 1m 1u 1u 1m 4m)
 .end
 ```
 
+<!-- slide: CO out 0 [1u to 100u] -->
+
 **1. The program.** Expressions in braces, `.global`, and a `B` source with `v=`: nothing here belongs to one of the
 others alone. The language of ngspice fits, and ngspice itself finds the same voltages.
 
@@ -184,10 +188,13 @@ You have now read each line. A netlist of a thousand lines has more blocks, and 
 ## Try it
 
 - Set `heavy=0`, and the jump disappears.
+  <!-- try: circuit 3: with .param heavy=0 -->
 - Make `CO` 100 uF. The dip is much smaller, but the output now swings a few times before it rests. A slow output and
   a slow amplifier in one loop do that.
+  <!-- try: circuit 3: with CO out 0 100u -->
 - Change `pole` in `parts.lib` to 30. The amplifier is faster, and the dip smaller. Zoom in on the
   first 50 us after the jump to see what that costs.
+  <!-- try: circuit 3: in parts.lib: pole=10 -> pole=30 -->
 
 ## Question
 

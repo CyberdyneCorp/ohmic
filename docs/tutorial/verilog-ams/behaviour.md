@@ -63,6 +63,9 @@ R1 out 0   10k
 .end
 ```
 
+<!-- slide Gain: .model amp amplifier gain=[2 to 50] pole=? limit=? -->
+<!-- slide Limit in V: .model amp amplifier gain=? pole=? limit=[1 to 10] -->
+
 ## What to look at
 
 **`.ac`.** The gain is 10.00<!-- = low -->, and falls to 1/√2 of it at 100.0 kHz<!-- = bandwidth -->, as `pole` says.
@@ -88,9 +91,11 @@ exactly what is written, and only you know whether you meant it.
 ## Try it
 
 - Raise the input to `sin(0 2 1k)`. The output becomes flat at 5 V, while `.ac` shows nothing of it.
+  <!-- try: with V1 in 0 dc 0 ac 1 sin(0 2 1k) -->
 - Give `V1` a `dc` value of 0.5. The gain at small signals falls to
   4.20<!-- = low with V1 in 0 dc 0.5 ac 1 sin(0 0.2 1k) -->, because the amplifier now works where `tanh` is bent.
 - Write a second pole: `{1, a, b}` as the last list is 1 + a s + b s².
+  <!-- try: in amplifier.va: 1 / (2 * `M_PI * pole)} -> 1 / (`M_PI * pole), pow(1 / (2 * `M_PI * pole), 2)} -->
 
 ## Question
 

@@ -11,13 +11,13 @@ const SAME_INSTANT: f64 = 8.0 * f64::EPSILON;
 /// Checks a waveform. The error says what is wrong.
 pub(crate) fn check(waveform: &Waveform) -> Result<(), String> {
     let (finite, positive): (Vec<f64>, Vec<(&str, f64)>) = match waveform {
-        Waveform::Pulse { v1, v2, td, tr, tf, pw, .. } => {
+        Waveform::Pulse { v1, v2, td, tr, tf, pw, np, .. } => {
             for (name, time) in [("tr", tr), ("tf", tf), ("pw", pw)] {
                 if time.is_nan() || *time < 0.0 {
                     return Err(format!("pulse `{name}` = {time} cannot be negative"));
                 }
             }
-            (vec![*v1, *v2, *td], vec![])
+            (vec![*v1, *v2, *td], vec![("np", *np)])
         }
         Waveform::Sin { vo, va, freq, td, theta, phase } => {
             (vec![*vo, *va, *freq, *td, *theta, *phase], vec![])
@@ -68,8 +68,11 @@ fn check_pwl(points: &[(f64, f64)], repeat: Option<f64>, delay: f64) -> Result<(
 /// The value of `waveform` at `time`.
 pub(crate) fn value(waveform: &Waveform, time: f64) -> f64 {
     match waveform {
-        Waveform::Pulse { v1, v2, td, tr, tf, pw, per } => {
+        Waveform::Pulse { v1, v2, td, tr, tf, pw, per, np } => {
             let mut t = time - td;
+            if repeats(*per) && t >= np * per {
+                return *v1;
+            }
             if repeats(*per) && t > *per {
                 t -= per * (t / per).floor();
             }
@@ -132,7 +135,7 @@ fn repeats(period: f64) -> bool {
 /// The first corner of `waveform` strictly after `time`.
 pub(crate) fn next_corner(waveform: &Waveform, time: f64) -> Option<f64> {
     match waveform {
-        Waveform::Pulse { td, tr, tf, pw, per, .. } => {
+        Waveform::Pulse { td, tr, tf, pw, per, np, .. } => {
             let corners = [0.0, *tr, tr + pw, tr + pw + tf];
             if !repeats(*per) {
                 return first_after(time, corners.iter().map(|corner| td + corner));
@@ -142,13 +145,12 @@ pub(crate) fn next_corner(waveform: &Waveform, time: f64) -> Option<f64> {
             let cycles = [(cycle - 1.0).max(0.0), cycle, cycle + 1.0, cycle + 2.0];
             // A cycle cut short by the period never reaches its later corners.
             let reached = |corner: &&f64| **corner <= *per;
-            first_after(
-                time,
-                cycles.iter().flat_map(|cycle| {
-                    let start = td + cycle * per;
-                    corners.iter().filter(reached).map(move |corner| start + corner)
-                }),
-            )
+            let end = td + np * per;
+            let all = cycles.iter().flat_map(|cycle| {
+                let start = td + cycle * per;
+                corners.iter().filter(reached).map(move |corner| start + corner)
+            });
+            first_after(time, all.filter(|corner| *corner < end).chain([end]))
         }
         Waveform::Sin { td, .. } => first_after(time, [*td]),
         Waveform::Exp { td1, td2, .. } => first_after(time, [*td1, *td2]),
@@ -191,8 +193,16 @@ fn first_after(time: f64, corners: impl IntoIterator<Item = f64>) -> Option<f64>
 mod tests {
     use super::*;
 
-    const PULSE: Waveform =
-        Waveform::Pulse { v1: 1.0, v2: 5.0, td: 1.0, tr: 0.5, tf: 1.0, pw: 2.0, per: 4.0 };
+    const PULSE: Waveform = Waveform::Pulse {
+        v1: 1.0,
+        v2: 5.0,
+        td: 1.0,
+        tr: 0.5,
+        tf: 1.0,
+        pw: 2.0,
+        per: 4.0,
+        np: f64::INFINITY,
+    };
 
     fn corners(waveform: &Waveform, count: usize) -> Vec<f64> {
         let mut time = -1.0;
@@ -220,8 +230,16 @@ mod tests {
 
     #[test]
     fn a_square_wave_without_edges_jumps_and_never_repeats_a_corner() {
-        let square =
-            Waveform::Pulse { v1: 0.0, v2: 1.0, td: 0.0, tr: 0.0, tf: 0.0, pw: 0.1, per: 0.3 };
+        let square = Waveform::Pulse {
+            v1: 0.0,
+            v2: 1.0,
+            td: 0.0,
+            tr: 0.0,
+            tf: 0.0,
+            pw: 0.1,
+            per: 0.3,
+            np: f64::INFINITY,
+        };
         assert_eq!((value(&square, 0.0), value(&square, 0.05)), (0.0, 1.0));
         assert_eq!(value(&square, 0.2), 0.0);
         let found = corners(&square, 2000);
@@ -231,19 +249,55 @@ mod tests {
 
     #[test]
     fn a_pulse_that_fills_its_period_has_no_duplicate_corners() {
-        let full =
-            Waveform::Pulse { v1: 0.0, v2: 1.0, td: 0.1, tr: 0.1, tf: 0.1, pw: 0.1, per: 0.3 };
+        let full = Waveform::Pulse {
+            v1: 0.0,
+            v2: 1.0,
+            td: 0.1,
+            tr: 0.1,
+            tf: 0.1,
+            pw: 0.1,
+            per: 0.3,
+            np: f64::INFINITY,
+        };
         assert!(corners(&full, 3000).windows(2).all(|pair| pair[1] - pair[0] > 0.09));
     }
 
     #[test]
     fn one_shot_pulse() {
         for per in [0.0, f64::INFINITY] {
-            let once =
-                Waveform::Pulse { v1: 0.0, v2: 1.0, td: 1.0, tr: 1.0, tf: 1.0, pw: 1.0, per };
+            let once = Waveform::Pulse {
+                v1: 0.0,
+                v2: 1.0,
+                td: 1.0,
+                tr: 1.0,
+                tf: 1.0,
+                pw: 1.0,
+                per,
+                np: 1.0,
+            };
             assert_eq!(corners(&once, 9), [1.0, 2.0, 3.0, 4.0]);
             assert_eq!(value(&once, 1e9), 0.0);
         }
+    }
+
+    #[test]
+    fn a_number_of_pulses_ends_them() {
+        let two = |np| Waveform::Pulse {
+            v1: 1.0,
+            v2: 5.0,
+            td: 1.0,
+            tr: 0.5,
+            tf: 1.0,
+            pw: 2.0,
+            per: 4.0,
+            np,
+        };
+        assert_eq!(corners(&two(2.0), 99), [1.0, 1.5, 3.5, 4.5, 5.0, 5.5, 7.5, 8.5, 9.0]);
+        assert_eq!((value(&two(2.0), 6.0), value(&two(2.0), 10.0)), (5.0, 1.0));
+        // A part of a period cuts the last pulse off, as in ngspice.
+        assert_eq!(corners(&two(1.5), 99), [1.0, 1.5, 3.5, 4.5, 5.0, 5.5, 7.0]);
+        assert_eq!((value(&two(1.5), 6.9), value(&two(1.5), 7.1)), (5.0, 1.0));
+        assert!(check(&two(0.0)).is_err());
     }
 
     #[test]
@@ -313,8 +367,16 @@ mod tests {
         let stuck =
             Waveform::Pwl { points: vec![(0.0, 0.0), (1.0, 0.0)], repeat: Some(1.0), delay: 0.0 };
         let empty = Waveform::Pwl { points: vec![], repeat: None, delay: 0.0 };
-        let pulse =
-            Waveform::Pulse { v1: 0.0, v2: 1.0, td: 0.0, tr: -1.0, tf: 0.0, pw: 0.0, per: 0.0 };
+        let pulse = Waveform::Pulse {
+            v1: 0.0,
+            v2: 1.0,
+            td: 0.0,
+            tr: -1.0,
+            tf: 0.0,
+            pw: 0.0,
+            per: 0.0,
+            np: 1.0,
+        };
         for waveform in [exp, backwards, stuck, empty, pulse] {
             assert!(check(&waveform).is_err(), "{waveform:?}");
         }

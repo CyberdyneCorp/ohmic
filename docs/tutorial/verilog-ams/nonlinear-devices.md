@@ -47,6 +47,8 @@ D1 c 0 dsmall
 .end
 ```
 
+<!-- slide n of ours: .model ours my_diode is=2.5n n=[1.5 to 2] -->
+
 You see one curve, because both lie on each other: 1.428 mA<!-- = our_current --> and 1.428 mA<!-- = built_current -->
 at 0.6 V.
 
@@ -124,14 +126,18 @@ D1 c 0 dsmall
 .end
 ```
 
+<!-- slide Temperature in °C: .temp [-40 to 125 step 1] -->
+
 Now both have 11.99 mA<!-- = our_current -->.
 
 ## Try it
 
 - Set `.temp` to -40 in the last netlist. Do the two still agree?
+  <!-- try: circuit 2: with .temp -40 -->
 - Give the diode a resistance in series: a new parameter `rs`, an inner node, and one more contribution. The [next
   lesson](charges.md) shows how an inner node is declared.
 - Change `n` of `ours` alone and see how the curves part.
+  <!-- try: circuit 2: with .model ours warm_diode is=2.5n n=1.9 -->
 
 ## Question
 

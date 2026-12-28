@@ -46,6 +46,8 @@ C1 out 0   1u
 .end
 ```
 
+<!-- slide: C1 out 0 [10n to 10u] -->
+
 - `dc 2` holds for `.op` and `.dc`. `v(out)` is 2.0 V<!-- = op v(out) --> there. The word `dc` may be missing:
   `V1 in 0 2`.
 - `ac 1` holds for `.ac` and `.noise` only. It is an amplitude, and 1 is handy, because each result is then the gain:
@@ -82,6 +84,8 @@ R4 l 0 1k
 .end
 ```
 
+<!-- slide Time constant in s: V3 e 0 exp(0 1 1m [0.1m to 3m] 5m 1m) -->
+
 Compare each curve with its numbers. The pulse is 2.5 ms<!-- = width --> wide at half its height: `pw` counts only the
 flat part, and half of each edge comes on top. One time constant after its start, the exponential has
 63.2 %<!-- = curve --> of its height. Halfway between two points, `pwl` has their mean, 0.75 V<!-- = line -->.
@@ -115,6 +119,8 @@ R4 e 0 1k
 .end
 ```
 
+<!-- slide V1 in V: V1 a 0 [-5 to 5 step 0.5] -->
+
 - `v(b)` is 10 · 2 V = 20 V<!-- = op v(b) -->.
 - `G1` sends 2 mA from ground into `c`, and 3 kΩ make 6.0 V<!-- = op v(c) --> of it.
 - `v(d)` is −1.0 V<!-- = op v(d) -->, and not +1. SPICE counts a current as positive when it flows into the first node
@@ -129,9 +135,12 @@ that as something else, and the source gives 0 V without a message.
 ## Try it
 
 - Turn `G1` around: `G1 c 0 a 0 1m`.
+  <!-- try: circuit 3: with G1 c 0 a 0 1m -->
 - Let the exponential fall at 2 ms already, with `exp(0 1 1m 0.5m 2m 1m)`. How high does it get?
+  <!-- try: circuit 2: with V3 e 0 exp(0 1 1m 0.5m 2m 1m) -->
 - Make a staircase with `pwl`. Give each step an edge of 1 us. Two
   points at the same time are a jump, and a warning advises against it.
+  <!-- try: circuit 2: with V4 l 0 pwl(0 0 2m 0 2.001m 1 4m 1 4.001m 2 6m 2 6.001m 3) -->
 
 ## Question
 

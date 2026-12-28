@@ -70,6 +70,18 @@ impl PortInfo {
     pub fn is_digital(&self) -> bool {
         self.kinds == [PortKind::Digital]
     }
+
+    /// Whether the device drives the nodes of a digital port.
+    #[must_use]
+    pub fn drives(&self) -> bool {
+        matches!(self.name, "out" | "nout" | "data_out" | "freq_out" | "d")
+    }
+
+    /// Whether the device reads the nodes of a digital port. That of a `bidi_bridge` does both.
+    #[must_use]
+    pub fn reads(&self) -> bool {
+        self.name == "d" || !self.drives()
+    }
 }
 
 /// What a port, or one entry of a list, is connected to.

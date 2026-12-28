@@ -29,6 +29,8 @@ R2 out fb 9k
 .end
 ```
 
+<!-- slide: R2 out fb [1k to 100k] -->
+
 ## The subcircuit
 
 SPICE has no op-amp of its own, so this one is made of simple parts between `.subckt` and `.ends`. The first line
@@ -86,6 +88,8 @@ X1 0  fb  out opamp
 .end
 ```
 
+<!-- slide Amplitude in V: V1 in 0 sin(0 [0.1 to 2] 1k) -->
+
 `B1` is a source whose voltage is any expression of other voltages. In this circuit the input goes to the minus side,
 so the gain is −R2 / R1, and a rising input gives a falling output.
 
@@ -95,12 +99,16 @@ but it ends flat at 12.0 V<!-- = top point 2 -->. This is called **clipping**.
 ## Try it
 
 - Write `gain=1k` behind `opamp` in the line of the first `X1`. How far is the output from 1 V now?
+  <!-- try: circuit 1: with X1 in fb out opamp gain=1k -->
 - Remove `R1` of the first circuit and set `R2` to 1. The output follows the input almost exactly. What is such a
   *voltage follower* good for?
+  <!-- try: circuit 1: with R2 out fb 1 and without R1 fb 0 -->
 
 ## Question
 
 Which bandwidth does the first amplifier have with a gain of 100, when `R2` is 99k?
+
+<!-- ask Bandwidth in Hz within 5 %: circuit 1: corner with R2 out fb 99k ; .meas ac corner when vm(out)=70.7 -->
 
 <details>
 <summary>Answer</summary>

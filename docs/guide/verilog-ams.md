@@ -77,11 +77,13 @@ begins 55 ns after 5 µs, as the clock needs 5 ns to its middle and the ramp has
 
 - `N1 nodes module [name=value ...]` names the module directly, or a `.model` of it. A digital port takes one node for each bit, the
   highest first, and an analog port one for each element.
-- A `.vams` file with nothing but analog modules is read as Verilog-A, whose modules need a `.model`.
+- A `.vams` file with nothing but analog modules is read as Verilog-A, whose modules need a `.model`. Analog code that waits for
+  `posedge` or `negedge`, or a port of `logic` or another discrete discipline, is enough to make a module mixed.
 - `m` other than 1 is an error for these modules. Place several.
 
 `examples/mixed_converter.cir` with `examples/mixed_converter.vams` is a larger example: a converter with 8 bits, made of a comparator with both
-halves, digital logic and an analog output, around a capacitor array of SPICE elements.
+halves, digital logic and an analog output, around a capacitor array of SPICE elements. The
+[second half of the course on Verilog-AMS](../tutorial/verilog-ams/mixed-simulation.md) teaches all this step by step.
 
 ## Which half owns what
 
