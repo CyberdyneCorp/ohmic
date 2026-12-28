@@ -600,3 +600,21 @@ fn a_test_bench_counts_the_bits_that_a_cable_loses() {
     assert_eq!(texts("20p"), ["first wrong bit at 49.0 ns", "100 bits, 24 wrong", end]);
     assert_eq!(texts("10p"), ["100 bits, 0 wrong", end]);
 }
+
+/// The voltage at one end can come from the other end, so a digital switch cannot tell who gives it.
+#[test]
+fn a_digital_switch_between_analog_nodes_is_refused() {
+    let own = "module sw(inout a, inout b, input c); tranif1(a, b, c); endmodule";
+    let netlist = |load: &str| {
+        format!(
+            ".hdl own.v\nVa in 0 pulse(0 5 10n 1n 1n 20n)\nRa in a 1k\nVc c 0 5\nN1 a b c sw\n\
+             {load}\n.save v(b)\n.tran 1n 50n"
+        )
+    };
+    let refused = problems(own, &netlist("Rb b 0 100k"));
+    assert!(refused[0].contains("use an `S` element"), "{refused:?}");
+    // A digital node at one end follows the other one.
+    let follows = run(own, &netlist(""));
+    assert_close(at(&follows, "v(b)", 20e-9), 1.0, 1e-9);
+    assert_close(at(&follows, "v(b)", 45e-9), 0.0, 1e-9);
+}

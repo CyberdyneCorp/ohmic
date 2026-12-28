@@ -150,6 +150,8 @@ These are errors that name the statement and its place:
 - A part of a signal in the list of ports, `.x(a[0])`, and one signal in two ports.
 - Braces around several nets at an `inout` port, `.pad({a, b})`, and `force` for an input of a module: use the net outside.
 - Arrays of events.
+- `tran` and its relatives between two nodes that are both analog. The voltage at one end could come from the other, so the
+  switch would hold its level. Use an `S` element there.
 - Names with a backslash and a point, such as `\a.q `, as a part of a longer name, or beside something else that is called `a.q`.
 - Names in other modules, where a declaration gives a variable its first value.
 - SystemVerilog, such as `logic`, `always_ff` and `join_any`.

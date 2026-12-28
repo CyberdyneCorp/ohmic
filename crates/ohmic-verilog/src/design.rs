@@ -3,6 +3,7 @@
 //! There are no names and no hierarchy any more. All values lie in numbered signals; arrays are
 //! signals with their elements one after the other. A statement is a list of steps with jumps.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use ohmic_base::vcd::Declaration;
@@ -992,6 +993,18 @@ impl Design {
                 is_input: !port.inputs.is_empty(),
                 is_output: port.is_output,
             })
+        })
+    }
+
+    /// The numbers of the pins that switches in both directions connect, for each such network.
+    pub fn tied_pins(&self) -> impl Iterator<Item = Vec<usize>> {
+        self.groups.iter().map(|group| {
+            let bits: BTreeSet<(u32, u32)> =
+                group.terminals.iter().map(|end| (end.net.0, end.bit)).collect();
+            let places = self.ports.iter().flat_map(|port| {
+                (0..port.pins()).rev().map(|bit| (port.signal.0, port.start + bit))
+            });
+            places.enumerate().filter(|(_, bit)| bits.contains(bit)).map(|(pin, _)| pin).collect()
         })
     }
 }
