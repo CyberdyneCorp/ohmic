@@ -124,32 +124,34 @@ for example, show a 1 for the first moment, which `posedge` takes for an edge.
 
 ## A loop without delay
 
+This clock changes every 0.4 ns:
+
 ```verilog file=clock.v
-`timescale 1ns / 1ns
+`timescale 1ns / 1ps
 
 module clock(q);
     output reg q;
     initial q = 0;
-    always q = #0.4 !q;
+    always #0.4 q = !q;
 endmodule
 ```
 
 ```spice deck
-A clock that never gets on
+A fast clock
 .hdl "clock.v"
 N1 q clock
-R1 q 0 1k
-.tran 1n 100n
+.tran 10p 10n
+.meas tran period trig v(q) val=0.5 rise=1 targ v(q) val=0.5 rise=2
+.print tran q
 .end
 ```
 
-```text output
-error: tran: n1: clock.v:6:12: the module does not come to rest at this time; is there a loop without delay?
-```
+Its period is 0.80 ns<!-- = period -->. Now change the first line to `` `timescale 1ns / 1ns `` and run it again. After a
+moment you read "the module does not come to rest at this time; is there a loop without delay?".
 
-`#0.4` waits before `q` gets its new value, so there *is* a delay of 0.4 ns. But the precision is 1 ns, so it is
-rounded to zero, and `q` changes endlessly at one time. Write `` `timescale 1ns / 1ps ``. The same message comes for
-`always` without any delay or event, and for gates that drive each other in a circle.
+There *is* a delay, 0.4 ns. But the precision is 1 ns now, so it is rounded to zero, and `q` changes endlessly at one
+time. Choose the precision finer than every delay. The same message comes for `always` without any delay or event, and
+for gates that drive each other in a circle.
 
 ## Steps that are too coarse
 

@@ -165,7 +165,7 @@ test("every circuit of the tutorial runs, and those made to fail say why", async
   }
   expect(failed).toEqual([
     ...["trouble", "trouble", "trouble", "trouble", "dialects", "first-module", "failing-models"],
-    ...["mixed-modules", "mixed-faults", "mixed-faults", "mixed-faults"],
+    ...["mixed-modules", "mixed-faults", "mixed-faults"],
   ]);
   check();
 });
