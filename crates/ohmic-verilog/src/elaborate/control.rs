@@ -42,6 +42,16 @@ impl Elaborator<'_> {
             }
             StatementKind::Checked(check, inner) => self.checked(scope, *check, inner),
             StatementKind::Discard(value) => self.discarded(scope, value),
+            StatementKind::Method(call, word) => {
+                if self.method_statement(scope, call)? {
+                    return Ok(());
+                }
+                let arguments = match &call.kind {
+                    ExprKind::Method(_, _, arguments) => &arguments[..],
+                    _ => &[],
+                };
+                self.task(scope, word, arguments)
+            }
             StatementKind::Claim(claim) => self.claim(scope, claim, place),
             _ => Err(Problem::unsupported(place, "this statement").into()),
         }
@@ -180,6 +190,9 @@ impl Elaborator<'_> {
         place: Place,
     ) -> Checked<()> {
         let data = self.type_of(scope, array)?;
+        if data.is_pooled() {
+            return self.for_each_changing(scope, (array, &data), names, body, place);
+        }
         let (extents, _) = Self::dimensions(&data);
         if extents.len() < names.len() {
             let message =
@@ -253,6 +266,11 @@ impl Elaborator<'_> {
         if let ExprKind::System(word, arguments) = &value.kind {
             let arguments: Vec<_> = arguments.iter().cloned().map(Some).collect();
             return self.system_task(scope, word, &arguments, value.place);
+        }
+        if matches!(value.kind, ExprKind::Method(..) | ExprKind::With(..) | ExprKind::Name(..))
+            && self.method_statement(scope, value)?
+        {
+            return Ok(());
         }
         let call = self.scoped_call(scope, value)?;
         let ExprKind::Call(word, arguments) = &call.as_ref().unwrap_or(value).kind else {
@@ -518,8 +536,9 @@ impl Elaborator<'_> {
         }
         if let Some(to) = &to {
             let is_enum = matches!(**to, Data::Enum(_));
-            if (!to.is_single() || !from.is_single()) && !from.fits(to) || is_enum && *from != **to
-            {
+            let is_whole =
+                !to.is_single() || !from.is_single() || to.is_pooled() || from.is_pooled();
+            if is_whole && !from.fits(to) || is_enum && *from != **to {
                 return Err(Self::wrong_type(place, &from, to));
             }
         }

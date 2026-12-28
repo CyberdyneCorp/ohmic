@@ -62,6 +62,12 @@ pub(crate) enum ExprKind {
     Stream(Arc<Stream>),
     /// `state.next(2)`: a name, and a function of its type or of the scope that it names.
     Method(Box<Expr>, Word, Vec<Expr>),
+    /// `list.find with (item > 3)`: a method, and what follows it.
+    With(Box<Expr>, Box<Expr>),
+    /// `new[count]`, perhaps with an old array in parentheses.
+    New(Box<Expr>, Option<Box<Expr>>),
+    /// `$` in the index of a queue: its last element.
+    Last,
     /// `.name(value)` among the arguments of a function, or an argument that is left out.
     Argument(Option<Word>, Option<Box<Expr>>),
 }
@@ -279,6 +285,8 @@ pub(crate) enum StatementKind {
     Checked(Check, Box<Statement>),
     /// `void'(f(x));`
     Discard(Expr),
+    /// The function of a value or of a scope alone, with its name in the text.
+    Method(Box<Expr>, Word),
     /// `assert (condition) ... else ...`
     Claim(Box<Claim>),
 }
@@ -359,8 +367,21 @@ impl Check {
 pub(crate) struct Range {
     pub(crate) left: Expr,
     pub(crate) right: Expr,
-    /// Whether the text has only a number of elements, as `[4]` for `[0:3]`.
-    pub(crate) is_length: bool,
+    pub(crate) form: RangeForm,
+}
+
+/// What stands in the brackets of a range.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum RangeForm {
+    /// Two ends.
+    Ends,
+    /// Only a number of elements, as `[4]` for `[0:3]`, or a type, which the keys of a map have.
+    /// The left end has what is there, and the right end one less.
+    Length,
+    /// `[]`
+    Open,
+    /// `[$]`, or `[$:9]` with the greatest index in the right end.
+    Queue { is_bounded: bool },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -437,6 +458,8 @@ pub(crate) enum Shape {
     Interface(Option<Word>, Option<Word>),
     Record(Arc<Record>),
     Enum(Arc<Enum>),
+    /// `string`
+    Text,
     /// `type(value)`
     Of(Arc<Expr>),
 }

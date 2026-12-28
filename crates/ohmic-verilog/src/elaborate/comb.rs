@@ -33,6 +33,9 @@ fn reach(location: &Location) -> Bits {
         return (location.signal, start, location.width);
     }
     let rest: u32 = location.elements.iter().map(|one| (one.count - 1) * one.stride).sum();
+    if !location.hops.is_empty() {
+        return (location.signal, location.start, rest + location.vector);
+    }
     let is_still = location.select.is_none() && location.shift >= 0;
     let (shift, width) = match is_still {
         true => (location.shift.min(i64::from(location.vector)) as u32, location.width),

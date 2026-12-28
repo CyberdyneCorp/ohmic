@@ -4,7 +4,6 @@ use std::sync::Arc;
 
 use ohmic_veriloga::Place;
 
-use super::files::bits_of;
 use super::thread::Held;
 use super::{Event, Notice, State, Write};
 use crate::bits::Bits;
@@ -27,13 +26,24 @@ pub(super) enum Flow {
 
 impl State {
     pub(super) fn run_function(&mut self, design: &Design, code: &Code) {
-        let mut at = 0;
+        let (mut at, mut last) = (0, 0);
         while self.fault.is_none() {
+            last = at;
             at = match self.step(design, code, at, None) {
                 Flow::Next => at + 1,
                 Flow::Goto(to) => to,
                 _ => return,
             };
+        }
+        self.locate_fault(code, last);
+    }
+
+    /// Gives a fault that knows no place that of the step where it happened.
+    pub(super) fn locate_fault(&mut self, code: &Code, at: u32) {
+        if let Some((_, place)) = &mut self.fault
+            && *place == Place::START
+        {
+            *place = code.places.get(at as usize).copied().unwrap_or(Place::START);
         }
     }
 
@@ -139,9 +149,8 @@ impl State {
             Op::MonitorSwitch(is_on) => Arc::make_mut(&mut self.monitors).switch(*is_on),
             Op::Format(target, message) => {
                 let text = self.text(design, message);
-                let bits = bits_of(text.as_bytes(), target.width);
                 self.work += text.len() as u64;
-                self.assign(design, target, &bits);
+                self.assign_text(design, target, text.as_bytes());
             }
             Op::TimeFormat(format) => self.time_format = Some(format.clone()),
             Op::Close(number) => {
@@ -186,6 +195,21 @@ impl State {
             && let Some(start) = part.fixed()
         {
             return self.write(design, part.signal, start, value);
+        }
+        if target.parts.iter().any(|part| !part.hops.is_empty()) {
+            let mut low = target.width;
+            for part in &target.parts {
+                low -= part.width;
+                let bits = value.extract(low, part.width);
+                if part.hops.is_empty() {
+                    let own =
+                        Target { parts: vec![part.clone()], width: part.width, is_text: false };
+                    self.assign(design, &own, &bits);
+                } else {
+                    self.write_beyond(design, part, &bits);
+                }
+            }
+            return;
         }
         self.each_part(design, target, value, |state, write| {
             state.write(design, write.signal, write.start, &write.bits);

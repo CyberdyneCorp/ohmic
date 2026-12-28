@@ -63,11 +63,34 @@ fn items(items: &str) -> Result<String, String> {
 
 /// Items of a module, and what is wrong with them.
 const WRONG_ITEMS: &[(&str, &str)] = &[
-    ("string s;", "5: `string` is not supported"),
     ("class c; endclass", "5: `class` is not supported"),
-    ("int q [$];", "5: an array that changes its size is not supported"),
-    ("int q [string];", "5: `string` is not supported"),
-    ("int q [];", "5: an array that changes its size is not supported"),
+    ("int q [*];", "5: an associative array with keys of any type, `[*]` is not supported"),
+    ("string s; initial s = 5;", "5: a string belongs here, and this is none"),
+    ("string s; initial i = s + 1;", "5: a string cannot be a part of a calculation"),
+    ("string s; initial i = s.size();", "5: a string has no method `size`"),
+    ("string s; initial $display(\"%d\", s);", "5: `%d` cannot write a string, and `%s` can"),
+    (
+        "string s; always @(s) i = 1;",
+        "5: an event of a string or of something whose size changes is not supported",
+    ),
+    ("int q [$]; initial q = 3;", "5: this is a single value, and a queue belongs here"),
+    ("int q [$]; initial i = q;", "5: a queue cannot be a part of a calculation"),
+    (
+        "int q [$]; initial q[0] <= 1;",
+        "5: an element of something whose size changes gets its value at once",
+    ),
+    ("int q [$]; initial i = q.exists(1);", "5: a queue has no method `exists`"),
+    ("int q [$]; initial i = $;", "5: `$` is the last element in the index of a queue"),
+    ("int q [$:-1];", "5: the greatest index of a queue is a number from 0 to 4194303"),
+    ("int d []; initial d.push_back(1);", "5: a dynamic array has no method `push_back`"),
+    ("int m [string]; initial m[1] = 1;", "5: a string belongs here, and this is none"),
+    ("int m [real];", "5: an associative array whose keys are a real number is not supported"),
+    ("int d []; initial d = new[-1];", "a list has 0 to 4194304 elements"),
+    ("int q [$] = '{1, 2}; initial u = q;", "5: this is a queue, and an array belongs here"),
+    (
+        "int a [3], q [$] = '{1, 2}; initial a = q;",
+        "an array of 3 elements gets a list with 2 elements",
+    ),
     ("shortreal x;", "5: `shortreal` is not supported"),
     ("chandle x;", "5: `chandle` is not supported"),
     ("initial v = i++;", "5: `++` inside an expression is not supported"),
@@ -129,7 +152,6 @@ const WRONG_ITEMS: &[(&str, &str)] = &[
     ("import nothing::*;", "5: there is no package `nothing` before this"),
     ("initial v = nothing::x;", "5: there is no `nothing::x` here"),
     ("initial i = $bits(nothing);", "5: there is no `nothing` here"),
-    ("initial $display(\"%p\", p);", "5: the format `%p` is not supported"),
     ("initial begin int x; x = 5; static int y = 3; end", "5: `static` is a reserved word"),
     (
         "function automatic void swap(ref int a); a = 1; endfunction\n\
@@ -198,7 +220,6 @@ const WRONG_ITEMS: &[(&str, &str)] = &[
     ("covergroup g; endgroup", "5: `covergroup` is not supported"),
     ("property x; endproperty", "5: `property` is not supported"),
     ("initial i = 5'd3 'd4;", "5: expected `;`, found `'d4`"),
-    ("initial v = $urandom_range(3);", "5: `$urandom_range` is not supported"),
     ("enum logic [1:0] {D = 5} x;", "5: this value does not fit into the 2 bits"),
     (
         "enum bit [1:0] {D = 2'b1x} x;",

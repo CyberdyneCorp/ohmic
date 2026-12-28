@@ -218,6 +218,9 @@ impl Parser {
     pub(super) fn concat(&mut self) -> Checked<Expr> {
         let place = self.place();
         self.expect("{")?;
+        if self.is_system && self.accept("}") {
+            return self.node(ExprKind::Concat(Vec::new()), place, 0);
+        }
         let first = self.expression()?;
         if self.accept("{") {
             let parts = self.list(Self::expression)?;

@@ -17,6 +17,10 @@ impl Elaborator<'_> {
         place: Place,
     ) -> Checked<()> {
         let target = self.held_target(scope, &assignment.target, is_force, place)?;
+        if self.kind_of(scope, &assignment.target)?.is_some_and(|data| data.is_pooled()) {
+            let what = "`force` of a string or of something whose size changes";
+            return Err(Problem::unsupported(place, what).into());
+        }
         let value = self.value_for(scope, &assignment.target, &target, &assignment.value)?;
         let index = self.design.holds.len() as u32;
         let mine = self.signal(u64::from(target.width), Fill::Zero, None, place)?;
@@ -82,7 +86,7 @@ impl Elaborator<'_> {
             ExprKind::Concat(parts) if is_force => &parts[..],
             _ => std::slice::from_ref(expr),
         };
-        let mut all = Target { parts: Vec::new(), width: 0 };
+        let mut all = Target { parts: Vec::new(), width: 0, is_text: false };
         for part in parts {
             let other = self.named(scope, part)?;
             let part = other.as_ref().unwrap_or(part);

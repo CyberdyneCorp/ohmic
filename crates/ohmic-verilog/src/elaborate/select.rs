@@ -6,6 +6,7 @@ use std::sync::Arc;
 use ohmic_veriloga::{Place, Problem, code};
 
 use super::data::Data;
+use super::list::Way;
 use super::path::last;
 use super::scope::{Extent, ScopeId, Symbol, View};
 use super::{Elaborator, Value};
@@ -77,6 +78,13 @@ impl Elaborator<'_> {
                     Some(field) => field.data.clone(),
                     None => return Err(Self::no_member(field, &data)),
                 },
+                (Data::List { element, .. } | Data::Map { element, .. }, Choice::One(_)) => {
+                    element.clone()
+                }
+                (Data::List { element, .. }, Choice::Range(..)) => {
+                    Arc::new(Data::List { element: element.clone(), queue: Some(None) })
+                }
+                (Data::Text, Choice::One(_)) => Arc::new(Data::byte()),
                 (_, Choice::Field(_)) => return Err(Self::no_choice(word, &data, choice)),
                 (packed, choice) => {
                     let Some((_, element)) = packed.elements() else {
@@ -127,13 +135,12 @@ impl Elaborator<'_> {
         word: &Word,
         choices: &[Choice],
     ) -> Checked<Picked> {
-        let mut location = Location::whole(signal, 0);
-        location.start = start;
+        let mut way = Way::new(Location { start, ..Location::whole(signal, 0) });
         for (at, choice) in choices.iter().enumerate() {
             let next = self.chosen_data(scope, data.clone(), word, &choices[at..=at])?;
             match (&*data, choice) {
                 (Data::Record(members), Choice::Field(field)) => {
-                    location.start += members.field(&field.text).map_or(0, |field| field.start);
+                    way.here.start += members.field(&field.text).map_or(0, |field| field.start);
                 }
                 (Data::Array { extent, element }, choice) => {
                     let element = Element {
@@ -143,7 +150,10 @@ impl Elaborator<'_> {
                         count: extent.count() as u32,
                         stride: element.width() as u32,
                     };
-                    self.array_part(scope, element, choice, &mut location)?;
+                    self.array_part(scope, element, choice, &mut way.here)?;
+                }
+                (Data::List { .. } | Data::Map { .. } | Data::Text, choice) => {
+                    self.hop_into(scope, &mut way, &data, choice)?;
                 }
                 (packed, choice) => {
                     let Some((extent, element)) = packed.elements() else {
@@ -159,16 +169,16 @@ impl Elaborator<'_> {
                     };
                     let is_last = at + 1 == choices.len();
                     if let (Choice::One(index), false) = (choice, is_last && element.stride == 1) {
-                        self.one_element(scope, element, index, &mut location)?;
+                        self.one_element(scope, element, index, &mut way.here)?;
                     } else if is_last {
                         self.packed_part(
                             scope,
                             (extent, vector, element.stride),
                             choice,
-                            &mut location,
+                            &mut way.here,
                         )?;
-                        location.width = next.width() as u32;
-                        return Ok(Picked { data: next, location });
+                        way.here.width = next.width() as u32;
+                        return Ok(Picked { data: next, location: way.location() });
                     } else {
                         let message =
                             "a part of a value is the last thing that brackets can choose";
@@ -179,8 +189,8 @@ impl Elaborator<'_> {
             data = next;
         }
         let width = data.width() as u32;
-        (location.vector, location.width) = (width, width);
-        Ok(Picked { data, location })
+        (way.here.vector, way.here.width) = (width, width);
+        Ok(Picked { data, location: way.location() })
     }
 
     /// Bits or elements at the end of a packed value.
@@ -335,6 +345,9 @@ impl Elaborator<'_> {
             let data = self.parameter_data(at, &word.text).unwrap_or_else(|| Arc::new(Data::BIT));
             return self.parameter_part(scope, (bits, data), word, choices, place);
         }
+        if let Some(part) = self.list_part(scope, word, choices, place)? {
+            return Ok(part);
+        }
         let view = self.view(scope, word)?;
         let Picked { data, location } = self.pick(scope, &view, word, choices)?;
         self.value_at(location, &data, place)
@@ -378,7 +391,7 @@ impl Elaborator<'_> {
         }
         let nothing = (SignalId(0), 0);
         let Picked { data, mut location } = self.pick_from(scope, nothing, data, word, choices)?;
-        if location.elements.is_empty() && location.select.is_none() {
+        if location.elements.is_empty() && location.select.is_none() && location.hops.is_empty() {
             let mut found = Bits::filled(location.width, Limb::X);
             for bit in 0..location.width {
                 let from = u32::try_from(location.shift + i64::from(bit)).ok();
@@ -407,7 +420,10 @@ impl Elaborator<'_> {
         };
         if let Some((Choice::Field(method), before)) = rest.split_last() {
             let data = self.data_of_name(scope, &found, before)?;
-            if !matches!(*data, Data::Record(_)) {
+            let is_index = &*method.text == "index"
+                && before.is_empty()
+                && matches!(&*data, Data::Record(members) if members.field("index").is_none());
+            if !matches!(*data, Data::Record(_)) || is_index {
                 let kind = ExprKind::Method(Box::new(name(before)), method.clone(), Vec::new());
                 return Ok(Some(Expr { kind, ..expr.clone() }));
             }

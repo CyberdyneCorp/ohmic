@@ -5,7 +5,7 @@
 
 use ohmic_veriloga::{Place, Problem, code};
 
-use super::effect::is_effect;
+use super::effect::{is_effect, is_urandom};
 use super::real::{Goal, OPEN_NUMBER, UNKNOWN_NUMBER};
 use super::scope::{ScopeId, Symbol};
 use super::{Elaborator, Value};
@@ -263,6 +263,10 @@ impl Elaborator<'_> {
                 Err(Problem::error(code::BAD_ARGUMENTS, word.place, message).into())
             }
             ("$test$plusargs", [_]) | ("$value$plusargs", [_, _]) => Ok(Size::WHOLE),
+            (name, _) if is_urandom(name) && self.around.is_system => Ok(Size::plain(INTEGER)),
+            (name, _) if is_urandom(name) => {
+                Err(Problem::unsupported(word.place, format!("`{name}` in Verilog")).into())
+            }
             (name, _) if is_effect(name) => Ok(Size::WHOLE),
             (name, _) => match self.math_size(scope, word, arguments)? {
                 Some(size) if name.starts_with('$') => Ok(size),
@@ -441,17 +445,20 @@ impl Elaborator<'_> {
         self.folded(Node::Concat(ids), width, false, place)
     }
 
-    fn comparison(
+    pub(super) fn comparison(
         &mut self,
         scope: ScopeId,
         operator: Binary,
         operands: &[Expr; 2],
         place: Place,
     ) -> Checked<ExprId> {
+        if let Some(id) = self.text_comparison(scope, operator, operands, place)? {
+            return Ok(id);
+        }
         if matches!(operator, Binary::Equal | Binary::NotEqual | Binary::Same | Binary::NotSame)
-            && let Some((a, b)) = self.raw_pair(scope, operands)?
+            && let Some((a, b, data)) = self.raw_pair(scope, operands)?
         {
-            return self.binary(operator, a, b, false, place);
+            return self.whole_comparison(operator, (a, b), &data, place);
         }
         let size = self.size(scope, &operands[0])?.with(self.size(scope, &operands[1])?);
         if size.is_real {

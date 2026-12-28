@@ -185,6 +185,14 @@ impl Elaborator<'_> {
             Some(result) => self.out_of(scope, &result, &assignment.target, &target)?,
             None => self.value_for(scope, &assignment.target, &target, &assignment.value)?,
         };
+        if (!is_blocking || waits.is_some())
+            && target.parts.iter().any(|part| !part.hops.is_empty())
+        {
+            let message = "an element of something whose size changes gets its value at once";
+            return Err(Problem::error(code::NOT_HERE, place, message)
+                .with_help("write `=` without a delay (IEEE 1800-2017, 6.21)")
+                .into());
+        }
         let target = Box::new(target);
         if !is_blocking {
             self.no_function(place, "a non-blocking assignment")?;
@@ -236,6 +244,10 @@ impl Elaborator<'_> {
     /// Stores a value in a signal of its own, and returns how to read it.
     fn keep(&mut self, value: ExprId, place: Place) -> Checked<ExprId> {
         let (width, signed) = (self.design.expr(value).width, self.design.expr(value).signed);
+        if self.design.expr(value).is_text {
+            let what = "a string that waits in an assignment";
+            return Err(Problem::unsupported(place, what).into());
+        }
         let signal = self.signal(u64::from(width), Fill::Unknown, None, place)?;
         self.push(Op::Assign(Box::new(whole(signal, width)), value), place)?;
         self.node(Node::Signal(signal), width, signed, place)
@@ -306,6 +318,9 @@ impl Elaborator<'_> {
         report: Option<Check>,
         place: Place,
     ) -> Checked<()> {
+        if self.is_text(scope, subject)? {
+            return self.text_case(scope, (subject, items), report, place);
+        }
         let mut size = self.vector_size(scope, subject)?;
         let own = size.width;
         for label in items.iter().flat_map(|item| &item.labels) {
@@ -319,6 +334,35 @@ impl Elaborator<'_> {
             }
         }
         let is_full = kind == CaseKind::Exact && self.is_full(&labels, own);
+        self.case_bodies(scope, (kind, subject, is_full), (labels, items), report, place)
+    }
+
+    /// A `case` about strings, of which equal ones have one number.
+    fn text_case(
+        &mut self,
+        scope: ScopeId,
+        (subject, items): (&Expr, &[CaseItem]),
+        report: Option<Check>,
+        place: Place,
+    ) -> Checked<()> {
+        let subject = self.text(scope, subject)?;
+        let mut labels = Vec::new();
+        for (index, item) in items.iter().enumerate() {
+            for label in &item.labels {
+                labels.push((self.text(scope, label)?, index));
+            }
+        }
+        self.case_bodies(scope, (CaseKind::Exact, subject, false), (labels, items), report, place)
+    }
+
+    fn case_bodies(
+        &mut self,
+        scope: ScopeId,
+        (kind, subject, is_full): (CaseKind, ExprId, bool),
+        (labels, items): (Vec<(ExprId, usize)>, &[CaseItem]),
+        report: Option<Check>,
+        place: Place,
+    ) -> Checked<()> {
         let case = Case { kind, subject, items: Vec::new(), other: 0, is_full };
         let start = self.push(Op::Case(Box::new(case)), place)?;
         let mut starts = Vec::new();
@@ -447,6 +491,12 @@ impl Elaborator<'_> {
             self.term(site, Term::Change, &[signal]);
             return Ok(());
         }
+        if self.kind_of(scope, value)?.is_some_and(|data| data.is_pooled()) {
+            let what = "an event of a string or of something whose size changes";
+            return Err(Problem::unsupported(value.place, what)
+                .with_help("wait for a value of it, as in `wait (queue.size() > 0)`")
+                .into());
+        }
         let is_real = self.size(scope, value)?.is_real;
         if is_real && edge != Edge::Any {
             let message = "a real number has no edges";
@@ -533,8 +583,9 @@ pub(super) fn whole(signal: SignalId, width: u32) -> Target {
         shift: 0,
         select: None,
         width,
+        hops: Vec::new(),
     };
-    Target { parts: vec![part], width }
+    Target { parts: vec![part], width, is_text: false }
 }
 
 impl Design {

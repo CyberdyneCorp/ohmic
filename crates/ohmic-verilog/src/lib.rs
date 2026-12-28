@@ -13,9 +13,11 @@ mod number;
 mod open;
 mod operate;
 mod parse;
+mod pooled;
 mod primitive;
 mod problem;
 mod random;
+mod sequence;
 mod strength;
 mod tree;
 

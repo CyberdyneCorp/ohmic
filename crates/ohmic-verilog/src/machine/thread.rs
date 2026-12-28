@@ -58,7 +58,12 @@ impl State {
         let place = index as usize;
         let code = &design.codes[design.processes[place].code.index()];
         let mut at = self.threads[place].at;
+        let mut last = at;
         while self.fault.is_none() {
+            if self.pool.is_full() {
+                self.tidy(design, false);
+            }
+            last = at;
             at = match self.step(design, code, at, Some(index)) {
                 Flow::Next => at + 1,
                 Flow::Goto(to) => to,
@@ -79,6 +84,7 @@ impl State {
                 Flow::Gone => return,
             };
         }
+        self.locate_fault(code, last);
     }
 
     /// Lets a process go on that waits at a site.

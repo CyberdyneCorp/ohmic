@@ -10,6 +10,8 @@ use ohmic_base::vcd::Declaration;
 use ohmic_veriloga::{Models, Place};
 
 use crate::bits::{Bits, LIMB, limbs};
+use crate::elaborate::Data;
+use crate::pooled::{Hop, Pooled, Pop, Texts, Walk};
 use crate::primitive::Table;
 use crate::random::Distribution;
 use crate::tree::{Binary, CaseKind, Edge, Moment, NetKind, Strength, Strengths, Unary};
@@ -58,6 +60,8 @@ pub(crate) enum Node {
     Table(Arc<[u8]>, Box<[ExprId]>),
     /// A system function that does more than to calculate.
     Effect(Arc<Effect>),
+    /// Something with texts, lists and maps.
+    Pooled(Box<Pooled>, Box<[ExprId]>),
     /// A buffer with an enable.
     Switched {
         data: ExprId,
@@ -141,6 +145,14 @@ pub(crate) enum Effect {
     Move(ExprId, Option<(ExprId, ExprId)>),
     /// `$ferror`, which clears a text, because nothing is known about errors.
     Error(ExprId, Target),
+    /// `pop_front` and `pop_back`, whose result has the width of the element.
+    Pop(Pop),
+    /// `first`, `last`, `next` and `prev` of a map.
+    Walk(Walk),
+    /// `$urandom`, perhaps with a new seed.
+    Dice(Option<ExprId>),
+    /// `$urandom_range`: the two ends.
+    DiceBetween(ExprId, ExprId),
 }
 
 #[derive(Clone, Debug)]
@@ -201,6 +213,8 @@ pub(crate) struct Expr {
     pub(crate) signed: bool,
     /// The number of nodes below each other.
     pub(crate) height: u32,
+    /// Whether it is the number of a text in the pool.
+    pub(crate) is_text: bool,
 }
 
 /// An index into an array.
@@ -229,26 +243,28 @@ pub(crate) struct Location {
     pub(crate) shift: i64,
     pub(crate) select: Option<(ExprId, bool)>,
     pub(crate) width: u32,
+    /// The way from here on, if a number in the pool is here. The width is that of its end.
+    pub(crate) hops: Vec<Hop>,
 }
 
 impl Location {
     /// One bit of a signal.
     pub(crate) fn bit(signal: SignalId, vector: u32, bit: u32) -> Self {
-        let (elements, select) = (Vec::new(), None);
-        Self { signal, start: 0, elements, vector, shift: i64::from(bit), select, width: 1 }
+        Self { vector, shift: i64::from(bit), width: 1, ..Self::whole(signal, 1) }
     }
 
     /// The first bits of a signal.
     pub(crate) fn whole(signal: SignalId, width: u32) -> Self {
         let (elements, select) = (Vec::new(), None);
-        Self { signal, start: 0, elements, vector: width, shift: 0, select, width }
+        let hops = Vec::new();
+        Self { signal, start: 0, elements, vector: width, shift: 0, select, width, hops }
     }
 
     /// The first bit in the signal, if that is known and the whole part lies in the vector.
     pub(crate) fn fixed(&self) -> Option<u32> {
         let is_inside =
             self.shift >= 0 && self.shift + i64::from(self.width) <= i64::from(self.vector);
-        (self.elements.is_empty() && self.select.is_none() && is_inside)
+        (self.elements.is_empty() && self.select.is_none() && is_inside && self.hops.is_empty())
             .then(|| self.start + self.shift as u32)
     }
 
@@ -256,6 +272,10 @@ impl Location {
     fn for_each_index(&self, visit: &mut impl FnMut(ExprId)) {
         self.elements.iter().for_each(|element| visit(element.index));
         self.select.iter().for_each(|(index, _)| visit(*index));
+        for hop in &self.hops {
+            visit(hop.index);
+            hop.inside.for_each_index(visit);
+        }
     }
 }
 
@@ -264,6 +284,8 @@ impl Location {
 pub(crate) struct Target {
     pub(crate) parts: Vec<Location>,
     pub(crate) width: u32,
+    /// Whether it is a text in the pool.
+    pub(crate) is_text: bool,
 }
 
 /// What a signal is before anything has set it.
@@ -663,7 +685,10 @@ impl Message {
     pub(crate) fn for_each_expr(&self, visit: &mut impl FnMut(ExprId)) {
         self.to.iter().for_each(|to| visit(*to));
         for piece in &self.pieces {
-            if let Piece::Value(Shown::Vector(id) | Shown::Real(id), _) = piece {
+            let Piece::Value(shown, _) = piece else { continue };
+            if let Shown::Vector(id) | Shown::Real(id) | Shown::Text(id) | Shown::Pattern(id, _) =
+                shown
+            {
                 visit(*id);
             }
         }
@@ -698,10 +723,14 @@ pub(crate) enum Piece {
 }
 
 /// A value in a text.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub(crate) enum Shown {
     Vector(ExprId),
     Real(ExprId),
+    /// A text in the pool.
+    Text(ExprId),
+    /// Anything, as `%p` shows it.
+    Pattern(ExprId, Arc<Data>),
     /// One bit of a signal with its strength.
     Strength(SignalId, u32),
 }
@@ -815,6 +844,9 @@ pub struct Design {
     /// The precision of time, as a power of ten of a second.
     pub(crate) precision: i32,
     pub(crate) signals: Vec<Signal>,
+    /// Those with numbers in the pool, and their types.
+    pub(crate) pooled: Vec<(SignalId, Arc<Data>)>,
+    pub(crate) texts: Texts,
     /// The size of the store.
     pub(crate) limbs: usize,
     pub(crate) exprs: Vec<Expr>,
@@ -907,6 +939,7 @@ impl Design {
         let node = &self.expr(id).node;
         let mut found = match node {
             Node::Time(_) | Node::Real(RealOp::Time(_), _) | Node::Effect(_) => true,
+            Node::Pooled(op, _) if matches!(**op, Pooled::Shuffle | Pooled::Search(_)) => true,
             Node::Signal(signal) => is_outside(*signal),
             Node::Read(location) => is_outside(location.signal),
             Node::Call(function, _) if inside.is_some_and(|(own, _)| own == *function) => false,
@@ -1115,6 +1148,17 @@ impl Effect {
                 visit(*id);
                 distance.iter().for_each(|(a, b)| [a, b].into_iter().for_each(|id| visit(*id)));
             }
+            Self::Pop(pop) => {
+                visit(pop.queue);
+                pop.target.for_each_index(visit);
+            }
+            Self::Walk(walk) => {
+                visit(walk.map);
+                visit(walk.from);
+                walk.target.for_each_index(visit);
+            }
+            Self::Dice(seed) => seed.iter().for_each(|seed| visit(*seed)),
+            Self::DiceBetween(a, b) => [a, b].into_iter().for_each(|id| visit(*id)),
         }
     }
 }
@@ -1138,6 +1182,14 @@ pub(crate) fn for_each_operand(node: &Node, mut visit: impl FnMut(ExprId)) {
             gateway.enable.iter().for_each(|(enable, _)| visit(*enable));
         }
         Node::Switched { data, enable, .. } => [data, enable].into_iter().for_each(|id| visit(*id)),
+        Node::Pooled(op, all) => {
+            all.iter().for_each(|id| visit(*id));
+            match &**op {
+                Pooled::Format(message) => message.for_each_expr(&mut visit),
+                Pooled::Search(search) => search.with.iter().for_each(|id| visit(*id)),
+                _ => {}
+            }
+        }
     }
 }
 

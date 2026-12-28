@@ -14,6 +14,7 @@
 //! - `path` the delays of paths through a module,
 //! - `net` assignments, drivers and pins,
 //! - `switch` strengths of single bits, and switches,
+//! - `pool` texts, lists and maps, `list` and `text` what is done with them,
 //! - `store` the memory of all signals, with its undo,
 //! - `format` the texts of `$display`,
 //! - `dump` the file of `$dumpvars`.
@@ -24,14 +25,17 @@ mod eval;
 mod files;
 mod format;
 mod hold;
+mod list;
 mod monitor;
 mod net;
 mod path;
+mod pool;
 mod primitive;
 mod say;
 mod step;
 mod store;
 mod switch;
+mod text;
 mod thread;
 
 use std::collections::{BTreeMap, VecDeque};
@@ -49,6 +53,7 @@ use dump::{Control, Dumper};
 use files::Files;
 pub(crate) use files::text_of;
 use monitor::Monitors;
+use pool::Pool;
 use say::Report;
 use store::{Changed, Store};
 use thread::{Held, Thread};
@@ -155,6 +160,7 @@ pub struct Machine {
 #[derive(Clone, Debug, Default)]
 struct Saved {
     now: u64,
+    dice: u64,
     future: BTreeMap<u64, Vec<Event>>,
     threads: Vec<Thread>,
     held: Vec<Held>,
@@ -222,6 +228,9 @@ enum Told {
 #[derive(Clone, Debug)]
 struct State {
     store: Store,
+    pool: Pool,
+    /// Where the random numbers of `$urandom` are.
+    dice: u64,
     now: u64,
     active: VecDeque<Event>,
     /// After `#0`.
@@ -286,6 +295,11 @@ impl Evaluator {
         self.found(design, is_large, |state| state.eval(design, id))
     }
 
+    /// The characters of a text that [`Evaluator::value`] has found.
+    pub(crate) fn characters(&self, design: &Design, bits: &Bits) -> Arc<[u8]> {
+        self.state.pool.text(design, bits.to_u64().unwrap_or(0))
+    }
+
     /// The text of a message whose values depend on no signal.
     pub(crate) fn text(&mut self, design: &Design, message: &Message) -> Result<String, String> {
         self.found(design, true, |state| state.text(design, message))
@@ -298,6 +312,10 @@ impl Evaluator {
         needs_signals: bool,
         find: impl FnOnce(&mut State) -> T,
     ) -> Result<T, String> {
+        if self.state.pool.is_full() {
+            self.state.pool.commit();
+            self.state.tidy(design, true);
+        }
         if needs_signals {
             self.state.store.extend(design, self.signals);
             self.signals = design.signals.len();
@@ -374,7 +392,7 @@ impl Machine {
         state.set_heard(design, &self.heard, true);
         state.settle(design);
         state.end_instant(design);
-        state.store.commit();
+        state.commit(design);
     }
 
     /// Runs up to `tick`, where the inputs become `inputs`. Ticks are steps of
@@ -450,7 +468,7 @@ impl Machine {
 
     /// Makes everything since the last call final.
     pub fn commit(&mut self) {
-        self.state.store.commit();
+        self.state.commit(&self.design);
         self.saved = None;
     }
 
@@ -475,6 +493,8 @@ impl State {
     fn new(cancel: CancelToken) -> Self {
         Self {
             store: Store::default(),
+            pool: Pool::default(),
+            dice: 0,
             now: 0,
             active: VecDeque::new(),
             inactive: Vec::new(),
@@ -510,6 +530,7 @@ impl State {
         self.kept_notices = self.notices.len();
         Saved {
             now: self.now,
+            dice: self.dice,
             future: self.future.clone(),
             threads: self.threads.clone(),
             held: self.held.clone(),
@@ -527,7 +548,7 @@ impl State {
 
     fn restore(&mut self, saved: Saved) {
         self.store.rollback();
-        self.now = saved.now;
+        (self.now, self.dice) = (saved.now, saved.dice);
         self.future = saved.future;
         self.threads = saved.threads;
         self.held = saved.held;
@@ -541,6 +562,14 @@ impl State {
         self.waiting = saved.waiting;
         self.dump.control = saved.dump;
         self.fault = None;
+    }
+
+    fn commit(&mut self, design: &Design) {
+        self.store.commit();
+        self.pool.commit();
+        if self.pool.is_full() {
+            self.tidy(design, true);
+        }
     }
 
     /// Counts work. A model without an end has used it up at some time.

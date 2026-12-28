@@ -25,7 +25,7 @@ impl Extent {
     /// One bit without brackets.
     pub(super) const BIT: Self = Self { left: 0, right: 0 };
 
-    pub(super) const fn count(self) -> u64 {
+    pub(crate) const fn count(self) -> u64 {
         self.left.abs_diff(self.right) + 1
     }
 

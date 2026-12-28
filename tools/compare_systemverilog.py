@@ -245,6 +245,55 @@ class Generator:
         lines.append('            #1 $display("%0d %h %h %h", state, sum[0], sum[1], sum[2]);')
         return "\n".join(lines + ["        end", "    end", "endmodule", ""])
 
+    def number(self):
+        """A calculation with the integers of the module with lists. Verilator reads foreign memory for elements
+        that are not there, so nothing asks for them."""
+        choices = ["a", "b", "q.size()", "(q.size() > 0 ? q[0] : 3)", "(q.size() > 0 ? q[$] : 4)", "s.len()", "m.num()", 'm.exists("k1")', "n.exists(3)", "t.size()",
+                   "q.sum()", "q.xor()", "s.atoi()", '(s.compare("k2") < 0)', "d[1]", "d.size()",
+                   str(self.random.randrange(-9, 99))]
+        first = self.pick(choices)
+        return first if self.random.random() < 0.5 else f"({first} {self.pick(['+', '-', '*', '^'])} {self.pick(choices)})"
+
+    def text(self):
+        parts = ["s", "t[0]", f'"k{self.random.randrange(4)}"', "s.toupper()", "s.substr(1, 3)", '$sformatf("%0d", a)',
+                 '$sformatf("%h-%s", b, s.tolower())']
+        first = self.pick(parts)
+        return first if self.random.random() < 0.6 else f"{{{first}, {self.pick(parts)}}}"
+
+    def change(self):
+        """A statement that changes a list, a map or a text."""
+        number, text, key = self.number(), self.text(), f'"k{self.random.randrange(4)}"'
+        place = self.random.randrange(4)
+        # Verilator sorts numbers with a sign as if they had none.
+        signed = "with (item ^ 32'h8000_0000)"
+        return self.pick([
+            f"q.push_back({number});", f"q.push_back({number});", f"q.push_front({number});",
+            f"if (q.size() > {place}) q.insert({place}, {number});", f"if (q.size() > {place}) q.delete({place});",
+            "if (q.size() > 0) a = q.pop_front();", "if (q.size() > 0) b = q.pop_back();",
+            f"if (q.size() > {place}) q[{place}] = {number};", f"q = {{q, {number}, {number}}};",
+            f"if (q.size() > {place}) q = q[{place}:$];", f"q.sort() {signed};", f"q.rsort() {signed};", "q.reverse();",
+            f"q = q.find with (item > {number});", "f = q.find_first_index with (item < 5); a = f.size();",
+            f"d = new[{place + 2}](d); d[{place}] = {number};", "foreach (d[i]) d[i] += i;", f"a = {number};", f"b = {number};", "a = q.sum() with (item & 7);", "f = q.unique; b = f.size();",
+            f"m[{key}] = {number};", f"m[{key}] += {place};", f"m.delete({key});", "foreach (m[i]) a += m[i];",
+            f"n[{place}] = {number};", f"n.delete({place});", "foreach (n[i]) b ^= n[i] + i;", f"t.push_back({text});",
+            f"s = {text};", f"if (s.len() > 40) s = {key};", "t.sort();", "if (t.size() > 3) t.delete();",
+            f"if ({text} < {text}) a++; else b--;", "foreach (q[i]) if (q[i] < 0) q[i] = -q[i];", "if (s.len() > 1) s[1] = \"x\";",
+        ])
+
+    def lists(self):
+        """Queues, dynamic and associative arrays and strings, all of which are shown after each change."""
+        lines = ["`timescale 1ns/1ns", "module top;", "    int q[$], f[$], d[], m[string], n[int unsigned], a = 1, b = 2;"]
+        lines.append('    string s = "k0", t[$];')
+        lines += ["    task show();", '        $write("%0d %0d %s %0d:", a, b, s, q.size());',
+                  '        foreach (q[i]) $write(" %0d", q[i]);', '        $write(" |"); foreach (d[i]) $write(" %0d", d[i]);',
+                  '        $write(" |"); foreach (m[i]) $write(" %s=%0d", i, m[i]);',
+                  '        $write(" |"); foreach (n[i]) $write(" %0d=%0d", i, n[i]);',
+                  '        $write(" |"); foreach (t[i]) $write(" %s", t[i]);', '        $display("");', "    endtask"]
+        lines.append("    initial begin\n        d = new[3];")
+        for _ in range(60):
+            lines.append(f"        {self.change()} show();")
+        return "\n".join(lines + ["        $finish;", "    end", "endmodule", ""])
+
 
 def check_random(path, folder):
     """Says where a generated module gives other results in Verilator."""
@@ -259,7 +308,7 @@ def generated(options, folder):
     target = (options.write or Path(folder)).resolve()
     target.mkdir(parents=True, exist_ok=True)
     for seed in range(options.seed, options.seed + options.random):
-        kind = "values" if seed % 2 else "machine"
+        kind = options.kind or ("values" if seed % 2 else "machine")
         path = target / f"random_{kind}_{seed}.sv"
         path.write_text(getattr(Generator(seed), kind)())
         yield path
@@ -269,6 +318,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--random", type=int, default=0, metavar="N", help="compare N generated modules")
     parser.add_argument("--seed", type=int, default=1, help="where the generated modules begin")
+    parser.add_argument("--kind", choices=["values", "machine", "lists"], help="only modules of this kind")
     parser.add_argument("--write", type=Path, metavar="FOLDER", help="keep the generated modules there")
     parser.add_argument("--update", action="store_true", help="write what Ohmic prints")
     parser.add_argument("--jobs", type=int, default=4, help="how many modules to run at once")

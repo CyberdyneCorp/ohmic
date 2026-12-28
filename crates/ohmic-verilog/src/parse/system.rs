@@ -516,12 +516,19 @@ impl Parser {
             ExprKind::Call(word, arguments) => {
                 Ok(StatementKind::Task(word.clone(), arguments.clone()))
             }
-            ExprKind::Method(_, name, arguments) => {
+            ExprKind::Method(_, name, _) => {
                 let is_name = |at: &usize| self.tokens[*at].place == name.place;
                 let at = (start..end).find(is_name).unwrap_or(end - 1);
-                Ok(StatementKind::Task(name_until(self, at + 1), arguments.clone()))
+                let word = name_until(self, at + 1);
+                Ok(StatementKind::Method(Box::new(value), word))
             }
-            ExprKind::Name(..) => Ok(StatementKind::Task(name_until(self, end), Vec::new())),
+            ExprKind::Name(_, choices) if choices.is_empty() => {
+                Ok(StatementKind::Task(name_until(self, end), Vec::new()))
+            }
+            ExprKind::Name(..) | ExprKind::With(..) => {
+                let word = name_until(self, end);
+                Ok(StatementKind::Method(Box::new(value), word))
+            }
             _ => Err(self.expected("`=` or `<=`")),
         }
     }

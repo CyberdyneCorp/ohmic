@@ -139,3 +139,19 @@ fn a_module_can_refuse_its_parameters() {
     assert_eq!(module(9), ["W is 9"]);
     assert_eq!(module(4), ["t.sv:1:70: `$info` in `top.c.genblk1` at 0e0 s: fits"]);
 }
+
+/// Lists that grow without an end stop with an error, and what nobody needs any more goes away.
+#[test]
+fn memory_for_lists_has_a_bound() {
+    let run = |body: &str| {
+        run(&format!("module top; int q[$]; string s; initial begin {body} end endmodule"))
+    };
+    let found = run(
+        "for (int i = 0; i < 200000; i++) begin q.push_back(i); void'(q.pop_front()); end $display(\"%0d\", q.size());",
+    );
+    assert_eq!(found, ["0"]);
+    let found = run("s = \"abcdefgh\"; forever s = {s, s};");
+    assert!(found[0].starts_with("fault: "), "{found:?}");
+    let found = run("q = '{1, 2}; forever q = {q, q};");
+    assert!(found[0].starts_with("fault: "), "{found:?}");
+}

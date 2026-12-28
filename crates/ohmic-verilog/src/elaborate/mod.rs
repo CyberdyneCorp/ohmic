@@ -7,6 +7,8 @@
 //! - `drive` has what drives nets: assignments, gates and pins, and `primitive` those with tables.
 //! - `expression`, `constant` and `location` turn expressions into nodes of the design.
 //! - `analog`, `border`, `nets`, `meet` and `flat` have the analog half of a mixed module.
+//! - `text` has strings, `list` queues and other arrays that change their size, and `search` the
+//!   methods that go through all elements.
 //! - `wreal` joins ports and nets with real numbers.
 //! - `statement`, `routine` and `system` turn procedures into steps, `process` has those that run
 //!   beside each other, `hold` has `force`, `effect` system functions with files and random numbers, and `dump` finds
@@ -26,7 +28,9 @@ mod dump;
 mod effect;
 mod expression;
 mod flat;
+mod foreach;
 mod hold;
+mod list;
 mod location;
 mod meet;
 mod module;
@@ -38,11 +42,13 @@ mod process;
 mod real;
 mod routine;
 mod scope;
+mod search;
 mod select;
 mod specify;
 mod statement;
 mod switch;
 mod system;
+mod text;
 mod typed;
 mod wreal;
 
@@ -60,11 +66,11 @@ use crate::machine::Evaluator;
 use crate::problem::Checked;
 use crate::tree::{Connect, Item, Module, NetKind, Primitive, Resolve, Special, Word};
 use analog::Half;
-use data::Data;
 use meet::Meeting;
 use scope::{Scope, ScopeId, Symbol, View};
 
 pub(crate) use constant::Value;
+pub(crate) use data::Data;
 pub(crate) use module::declarations;
 
 /// Errors that are collected before the compiler gives up, and warnings that are kept.
@@ -233,6 +239,11 @@ struct State {
     /// The result of the present function.
     result: Option<View>,
     present_scope: ScopeId,
+    /// Where the lists are in whose brackets the present expression stands.
+    lasts: Vec<crate::design::Location>,
+    /// The elements of the methods with `with`, and the types of the expressions there.
+    iterators: HashMap<SignalId, search::Iterated>,
+    with_kinds: HashMap<(ScopeId, Place), Arc<Data>>,
 }
 
 /// The function or task whose text is being read.
@@ -411,7 +422,7 @@ impl Elaborator<'_> {
     fn node(&mut self, node: Node, width: u32, signed: bool, place: Place) -> Checked<ExprId> {
         self.count(1, place)?;
         let height = self.design.height_of(&node);
-        self.design.exprs.push(Expr { node, width, signed, height });
+        self.design.exprs.push(Expr { node, width, signed, height, is_text: false });
         Ok(ExprId(self.design.exprs.len() as u32 - 1))
     }
 

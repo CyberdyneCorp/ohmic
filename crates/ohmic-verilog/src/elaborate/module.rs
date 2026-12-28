@@ -265,7 +265,8 @@ impl<'a> Elaborator<'a> {
         let mut ports = self.port_types(scope, declarations(&module.items));
         for word in &module.ports {
             if let Some(port) = ports.get_mut(&word.text) {
-                let result = self.number_port(scope, word, port);
+                let result = Self::no_changing_port(port.data.as_ref(), word)
+                    .and_then(|()| self.number_port(scope, word, port));
                 self.check(result);
             }
             if !ports.contains_key(&word.text) {

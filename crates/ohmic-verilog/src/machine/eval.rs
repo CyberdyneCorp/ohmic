@@ -60,6 +60,10 @@ impl State {
                 Table::bit(outputs[index])
             }
             Node::Effect(effect) => self.effect(design, effect),
+            Node::Pooled(op, operands) => {
+                let bits = self.pooled(design, op, operands);
+                if bits.width() == expr.width { bits } else { bits.resized(expr.width, false) }
+            }
             Node::Passed(input, gateway, level, strength) => {
                 self.passed(design, (*input, *gateway), *level, *strength)
             }
@@ -173,6 +177,9 @@ impl State {
     }
 
     fn read(&mut self, design: &Design, location: &Location) -> Bits {
+        if !location.hops.is_empty() {
+            return self.read_beyond(design, location);
+        }
         let signal = design.signal(location.signal);
         let visible = self.place(design, location).and_then(|place| Self::visible(location, place));
         match visible {

@@ -116,11 +116,13 @@ impl Elaborator<'_> {
                 .into());
         }
         match self.find(scope, &word.text) {
-            Some((at, Symbol::Signal(view))) if view.arrays.is_empty() => {
+            Some((at, Symbol::Signal(view)))
+                if view.arrays.is_empty() && !Self::is_changing(view) =>
+            {
                 request.signals.push((at, last(&word.text).to_owned(), view.clone()));
             }
             Some((_, Symbol::Signal(_))) => {
-                let what = "a memory in `$dumpvars`";
+                let what = "a memory, a string or a list in `$dumpvars`";
                 return Err(Problem::unsupported(expr.place, what).into());
             }
             Some((_, Symbol::Block(inner, _))) => request.scopes.push((*inner, levels)),
@@ -134,6 +136,11 @@ impl Elaborator<'_> {
             None => return Err(Self::unknown_name(word)),
         }
         Ok(())
+    }
+
+    /// Whether a variable has strings or lists, which a file with waves cannot show.
+    fn is_changing(view: &View) -> bool {
+        view.data.as_ref().is_some_and(|data| data.is_pooled())
     }
 
     /// The module that a block belongs to.
@@ -206,6 +213,8 @@ impl Elaborator<'_> {
         for (name, symbol) in names {
             if let Symbol::Signal(view) = symbol
                 && view.arrays.is_empty()
+                && !Self::is_changing(view)
+                && !self.state.iterators.contains_key(&view.signal)
             {
                 found.push((scope, name.to_string(), view.clone()));
             }
