@@ -234,7 +234,8 @@ impl Structure {
     /// Recombination in units of [`UNIT`] per second and its derivatives by the carriers.
     fn recombination(&self, at: usize, points: &[Point]) -> (f64, [f64; 2]) {
         let Node { intrinsic, lifetimes: [electron, hole], .. } = self.nodes[at];
-        let [_, n, p] = points[at];
+        // Below zero only the transport is linear.
+        let [_, n, p] = points[at].map(|value| value.max(0.0));
         let excess = n * p - intrinsic * intrinsic;
         let (mut value, mut slopes) = (0.0, [0.0; 2]);
         if self.effects.traps {

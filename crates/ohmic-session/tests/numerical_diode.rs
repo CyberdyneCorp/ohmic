@@ -181,3 +181,21 @@ fn results_say_what_they_lack() {
     assert_eq!(warnings.len(), 1, "{warnings:?}");
     assert!(warnings[0].contains("`id` of `d1` is only known at rest"), "{warnings:?}");
 }
+
+/// Where the junction is empty, formulas of integration and a sum of harmonics leave
+/// concentrations slightly below zero. Newton iteration once never ended because of them.
+#[test]
+fn harmonic_balance_agrees_with_shooting() {
+    let circuit = "V1 in 0 sin(0 0.2 100meg)\nR1 in a 1k\nD1 a 0 step area=100\n";
+    let swing = |analysis: &str, table: usize| {
+        let mut outcome = run(&format!("{circuit}{analysis}\n.save i(v1)")).0;
+        assert!(outcome.error.is_none(), "{analysis}: {:?}", outcome.error);
+        let found = outcome.tables.remove(table);
+        let current = column(&found, "i(v1)");
+        [f64::max, f64::min].map(|pick| current.iter().copied().reduce(pick).unwrap())
+    };
+    let (balance, shooting) = (swing(".hb 100meg 7", 1), swing(".pss 100meg 10n a 64 7", 0));
+    for (balance, shooting) in balance.into_iter().zip(shooting) {
+        close(balance, shooting, 1e-2);
+    }
+}

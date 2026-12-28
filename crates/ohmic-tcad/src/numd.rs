@@ -19,8 +19,6 @@ use crate::structure::{ELECTRONS, HOLES, POTENTIAL, Point, Structure, Total};
 
 /// Zero degrees Celsius in kelvin.
 const CELSIUS: f64 = 273.15;
-/// Below zero, a concentration is only a rounding error up to this size.
-const ROUNDING: f64 = 1e-12;
 /// A current that is never too much for one iteration, in A/cm2.
 const FREE_CURRENT: f64 = 1.0;
 
@@ -216,13 +214,9 @@ impl Numd {
         {
             self.at_rest(cx, &present)
         } else {
-            let mut points = present.clone();
-            let mut is_limited = false;
-            for value in points.iter_mut().flat_map(|point| &mut point[ELECTRONS..]) {
-                is_limited |= *value < -ROUNDING;
-                *value = value.max(0.0);
-            }
-            (points, is_limited)
+            // Where there are almost none, a formula of integration may leave less than none.
+            // That solves its equations, so it is no reason to go on.
+            (present.clone(), false)
         };
         let offset = |(present, point): (&Point, &Point)| {
             if cx.from_initial_conditions {
