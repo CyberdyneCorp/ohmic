@@ -33,7 +33,7 @@ Besides the crates of the [first program](README.md#add-it-to-a-project), it nee
 
 ```toml
 [dependencies]
-ohmic-device = { git = "https://github.com/CyberdyneCorp/ohmic" }
+ohmic-device = "0.1"
 ```
 
 A netlist reaches models from outside through three traits:

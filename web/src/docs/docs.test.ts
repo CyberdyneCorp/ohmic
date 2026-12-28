@@ -116,7 +116,7 @@ test("a library page names every crate that its programs need", () => {
     for (const { language, text } of codeBlocks(read(file))) {
       if (language !== "rust") continue;
       for (const [, name = ""] of text.matchAll(/\b(ohmic_\w+)::/g)) {
-        expect(known, `${file} uses ${name}`).toContain(`${name.replaceAll("_", "-")} = {`);
+        expect(known, `${file} uses ${name}`).toContain(`${name.replaceAll("_", "-")} = `);
       }
     }
   }
