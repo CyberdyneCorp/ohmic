@@ -547,7 +547,10 @@ impl Elaborator {
     /// connection inside. Nothing else would decide their voltage. ngspice has no such nodes.
     fn hold_unused_nodes(&mut self) {
         let is_unused = |node: &Unknown| {
-            !node.is_ground() && !self.connected.contains(node) && !self.digital.contains_key(node)
+            !node.is_ground()
+                && !self.connected.contains(node)
+                && !self.digital.contains_key(node)
+                && !self.is_fixed_level(*node)
         };
         let mut unused: Vec<Unknown> = self.nodes.values().copied().filter(is_unused).collect();
         if unused.is_empty() || self.incomplete || self.scopes.reports.has_errors() {

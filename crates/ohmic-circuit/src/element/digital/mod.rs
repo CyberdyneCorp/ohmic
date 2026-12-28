@@ -442,6 +442,13 @@ impl Elaborator {
                 || CONSTANTS.iter().any(|(constant, _)| *constant == name))
     }
 
+    /// Whether a node is a level such as `$D_HI`, or `$D_NC`. A device that takes
+    /// the level itself leaves the node without connections.
+    pub(crate) fn is_fixed_level(&self, node: Unknown) -> bool {
+        self.primitives.open.contains(&node)
+            || self.primitives.constants.iter().any(|(constant, _)| *constant == node)
+    }
+
     /// Completes the network once all statements are read. The supplies of
     /// digital parts get their usual voltages if nothing else drives them.
     pub(crate) fn finish_digital(&mut self) {
