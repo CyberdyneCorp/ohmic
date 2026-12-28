@@ -220,6 +220,7 @@ impl Scopes {
         // The models with names among their parameters.
         let has_words =
             is_code_model || matches!(built_in, Some("uio" | "dinput" | "doutput" | "w" | "sp"));
+        self.numbers_as_names(&mut flat);
         let pairs = self.pairs(scope, &mut flat.positional);
         flat.assigned.extend(pairs.iter().map(|(key, values)| (key, &values[..])));
         // Of a parameter given twice the last one counts, in whichever way it is written.
@@ -327,6 +328,26 @@ impl Scopes {
         let words = inside.split([' ', '\t', ',']).filter(|word| !word.is_empty());
         let numbers = words.map(|word| self.dialect.parse_number(word)).collect::<Option<_>>()?;
         Some(ParamValue::List(numbers))
+    }
+
+    /// For ngspice an equals sign is a space, so that it reads `rth0 94 = .006` as
+    /// `rth0=94` and drops the number for which there is no name.
+    fn numbers_as_names(&mut self, flat: &mut Flat<'_>) {
+        if self.dialect != Dialect::Ngspice {
+            return;
+        }
+        let dialect = self.dialect;
+        let is_number =
+            |(key, _): &(&Key, &[Value])| dialect.parse_number(&key.name.text).is_some();
+        let (numbers, assigned) = flat.assigned.iter().copied().partition(is_number);
+        flat.assigned = assigned;
+        let numbers: Vec<(&Key, &[Value])> = numbers;
+        for (key, _) in numbers {
+            let number = &key.name.text;
+            let message = format!("`{number}` is no name, so what is assigned to it is ignored");
+            self.warn(code::INFORMATION_IGNORED, message, key.name.span);
+            flat.positional.insert(Value::Word(key.name.clone()));
+        }
     }
 
     /// `name value` for `name=value`, which ngspice accepts: takes the pairs out of

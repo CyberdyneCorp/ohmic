@@ -125,6 +125,51 @@ const REFERENCES: &[Reference] = &[
         currents: &[-2.094649e-08, -2.674714e-13, 2.094649e-08, 0.000000e+00, 2.674714e-13],
         capacitances: &[-1.838216e-15, 8.315032e-15, -1.851542e-15, 0.000000e+00, -4.625274e-15],
     },
+    Reference {
+        nodes: "d g s b",
+        instance: "w=2u l=0.25u",
+        card: "nmos level=56 vth0=0.4 tox=3n nch=5e17 tsi=50n tbox=100n",
+        temp: 27.0,
+        at: &[1.0, 1.0, 0.0, 0.0],
+        currents: &[7.332394e-06, 0.000000e+00, -7.332394e-06, 0.000000e+00],
+        capacitances: &[-3.246669e-15, 6.748948e-15, -3.194125e-15, -3.081544e-16],
+    },
+    Reference {
+        nodes: "d g s b p",
+        instance: "w=2u l=0.15u ad=0 as=0 pd=0 ps=0",
+        card: "nmos level=56 vth0=0.4 tox=3n nch=4e17 tsi=60n tbox=80n k2=0 dvbd0=0.5 vbsa=0.1 alpha0=1e-7 beta0=20 isbjt=1e-5 capmod=3",
+        temp: 85.0,
+        at: &[1.2, 0.7, 0.0, 0.0, 0.6],
+        currents: &[2.081541e-04, -5.000000e-21, -2.081555e-04, 0.000000e+00, 1.439573e-09],
+        capacitances: &[-2.226070e-15, 5.061238e-15, -2.425548e-15, 2.384355e-20, -4.096443e-16],
+    },
+    Reference {
+        nodes: "d g s b p",
+        instance: "w=2u l=0.3u",
+        card: "pmos level=56 vth0=-0.4 tox=3n nch=5e17 tsi=50n tbox=100n rbody=10 rbsh=50 kb3=0.5 noimod=2",
+        temp: -40.0,
+        at: &[-0.8, -1.2, 0.1, 0.5, -0.4],
+        currents: &[-1.332837e-04, -4.000000e-21, 1.332837e-04, 0.000000e+00, -3.508478e-16],
+        capacitances: &[-3.915198e-15, 8.865438e-15, -3.723689e-15, 8.124180e-20, -1.226632e-15],
+    },
+    Reference {
+        nodes: "d g s b",
+        instance: "w=2u l=0.15u",
+        card: "nmos level=55 vth0=0.4 tox=3n nch=4e17 tsi=40n tbox=80n k2=0 dvbd0=0.5 kb1=0.8",
+        temp: 60.0,
+        at: &[0.8, 0.6, 0.0, -1.0],
+        currents: &[3.863884e-05, -2.000000e-21, -3.863884e-05, 0.000000e+00],
+        capacitances: &[-1.846385e-15, 3.945802e-15, -2.099417e-15, -4.597458e-17],
+    },
+    Reference {
+        nodes: "d g s b",
+        instance: "w=2u l=0.3u m=2",
+        card: "pmos level=55 vth0=-0.4 tox=3n nch=3e17 tsi=50n tbox=100n capmod=3 mobmod=2 xpart=1",
+        temp: 27.0,
+        at: &[-0.9, -1.1, 0.0, 0.3],
+        currents: &[-3.481418e-04, -4.000000e-21, 3.481418e-04, 0.000000e+00],
+        capacitances: &[-3.191518e-15, 1.419859e-14, -1.100707e-14, -1.189418e-16],
+    },
 ];
 
 /// What a card has in the checks that need no reference.
@@ -147,6 +192,11 @@ const VARIANTS: &[(usize, &str, &str)] = &[
     (5, "nmos level=57 vth0=0.4 shmod=1 capmod=3", "nseg=2"),
     (5, "pmos level=57 vth0=-0.4 igmod=1 rbsh=50", "nbc=1 nrb=1"),
     (4, "nmos level=57 vth0=0.4", ""),
+    (4, "nmos level=56 vth0=0.4 capmod=2", ""),
+    (5, "nmos level=56 vth0=0.4 shmod=1 capmod=3", ""),
+    (5, "pmos level=56 vth0=-0.4 rbsh=50 dvbd0=0.5", "nrb=1"),
+    (4, "nmos level=55 vth0=0.4 shmod=1 xpart=1", ""),
+    (4, "pmos level=55 vth0=-0.4 capmod=3", ""),
 ];
 
 const NODES: [&str; 4] = ["d g s b", "d g s b p", "d g s b p x", "d g s b p x t"];
@@ -180,7 +230,9 @@ fn currents_and_capacitances_are_those_of_ngspice() {
 #[test]
 fn matrices_are_the_derivatives_of_currents_and_charges() {
     for variant in VARIANTS {
-        load(variant).check(30);
+        // The body of BSIMFD is at ground, to which the heat goes as well.
+        let is_open = variant.1.contains("level=55") && variant.1.contains("shmod=1");
+        load(variant).check_with(30, !is_open);
     }
 }
 

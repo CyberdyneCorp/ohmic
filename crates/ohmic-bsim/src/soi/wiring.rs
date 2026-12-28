@@ -53,6 +53,9 @@ pub(super) struct Wiring {
     /// Charges between source, drain and the substrate.
     pub(super) back: [([Unknown; 2], Flow<1>); 2],
     pub(super) contact: Option<Conductance>,
+    /// The current from the body to the contact by the voltages from the source,
+    /// that of the contact last, and the temperature.
+    pub(super) biased_contact: Option<([Unknown; 2], Flow<6>)>,
     /// The current from the gate to the contact.
     pub(super) through_contact: Option<([Unknown; 2], Flow<2>)>,
     /// From the body to the junctions of source and drain.
@@ -149,8 +152,16 @@ impl Wiring {
             gate,
             overlaps: [source, drain, below].map(|end| storing(layout, [edge, end])),
             back: [source, drain].map(|end| storing(layout, [end, below])),
-            contact: (nodes.contacted == Contact::Resistance)
+            contact: (nodes.contacted == Contact::Resistance && !shape.contact_by_bias)
                 .then(|| Conductance::new(layout, [nodes.contact, nodes.body])),
+            biased_contact: (nodes.contacted == Contact::Resistance && shape.contact_by_bias).then(
+                || {
+                    let ends = [nodes.body, nodes.contact];
+                    let [a, b, c, d, e] = core;
+                    let controls = [a, b, c, d, e, [nodes.contact, source]];
+                    (ends, Flow::new(layout, ends, &controls))
+                },
+            ),
             through_contact: has_contact.then(|| {
                 let pairs = [to_contact, [heat_node, GROUND]];
                 (to_contact, Flow::new(layout, to_contact, &pairs))

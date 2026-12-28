@@ -79,6 +79,11 @@ impl Scaled {
         })
     }
 
+    /// A default whose dependences on length, width and area are all `others`.
+    pub(crate) fn with_dependences(base: f64, others: f64) -> Self {
+        Self { base, by_length: others, by_width: others, by_area: others }
+    }
+
     /// The value for a transistor of this size.
     pub(crate) fn at(&self, size: InverseSize) -> f64 {
         self.base

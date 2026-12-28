@@ -9,6 +9,7 @@ use ohmic_models::kit::Dual;
 
 use super::super::maths::{LARGEST, SMALLEST, exp_clamped, exp_continued};
 use super::channel::Channel;
+use super::film::Seen;
 use super::fixed::{End, SurfaceLeakage};
 use super::thermal::JunctionFactors;
 use super::threshold::{D, Setup, heat};
@@ -62,7 +63,7 @@ impl Leakage {
 }
 
 /// A junction quantity that only depends on the temperature.
-fn warm(quantity: Dual<1>) -> J {
+pub(super) fn warm(quantity: Dual<1>) -> J {
     quantity.lift([2])
 }
 
@@ -140,27 +141,8 @@ impl Setup<'_> {
         no_bipolar: bool,
     ) -> Leakage {
         let (p, c) = (&self.size.p, &self.card.plain);
-        let law = self.card.laws.band;
-        let distance = if self.card.laws.material {
-            c.epsrsub * self.card.thickness / self.card.permittivity
-        } else {
-            3.0 * 3.9 / self.card.permittivity * self.card.thickness
-        };
-        let shift = if self.card.laws.material { self.fixed.end_flat_band } else { 0.0 };
         let drain = channel.seen.drain;
-        let at = |index: usize, gate: D, drop: D, body: D| {
-            let end = acting.ends[index];
-            let share = if law == 0 { 1.0 } else { end.leakage.r };
-            let field = (drop - gate * share - end.leakage.e + shift) / distance;
-            surface(&end.leakage, law, end.width, field, body)
-        };
-        let body = channel.seen.body;
-        let at_source = if law == WITHOUT_BODY {
-            at(0, gates[0], Dual::constant(0.0), body)
-        } else {
-            at(0, gates[1], -drain, body)
-        };
-        let surface = [at_source, at(1, gates[0], drain, body - drain)];
+        let surface = self.surfaces(&channel.seen, gates, acting.ends);
         let voltage = warm(self.thermal.voltage);
         let exponentials = [0, 1]
             .map(|index| exp_continued(acting.volts[index] / (voltage * acting.ends[index].ideal)));
@@ -191,6 +173,31 @@ impl Setup<'_> {
             impact,
             by_bipolar,
         }
+    }
+
+    /// The currents of the field at the surface from the acting source and drain
+    /// to the body.
+    pub(super) fn surfaces(&self, seen: &Seen, gates: [D; 2], ends: [&End; 2]) -> [D; 2] {
+        let (c, law) = (&self.card.plain, self.card.laws.band);
+        let (drain, body) = (seen.drain, seen.body);
+        let distance = if self.card.laws.material {
+            c.epsrsub * self.card.thickness / self.card.permittivity
+        } else {
+            3.0 * 3.9 / self.card.permittivity * self.card.thickness
+        };
+        let shift = if self.card.laws.material { self.fixed.end_flat_band } else { 0.0 };
+        let at = |index: usize, gate: D, drop: D, body: D| {
+            let end = ends[index];
+            let share = if law == 0 { 1.0 } else { end.leakage.r };
+            let field = (drop - gate * share - end.leakage.e + shift) / distance;
+            surface(&end.leakage, law, end.width, field, body)
+        };
+        let at_source = if law == WITHOUT_BODY {
+            at(0, gates[0], Dual::constant(0.0), body)
+        } else {
+            at(0, gates[1], -drain, body)
+        };
+        [at_source, at(1, gates[0], drain, body - drain)]
     }
 
     /// Impact ionisation of the channel relative to its current.

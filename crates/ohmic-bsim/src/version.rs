@@ -39,6 +39,10 @@ pub(crate) enum Soi {
     V4,
     /// BSIMPD 2.2.3, for partly depleted films.
     Partly,
+    /// BSIMDD 2.1, for films that are fully depleted at some bias.
+    Dynamic,
+    /// BSIMFD 2.1, for films that always are.
+    Fully,
 }
 
 /// The model of a card.
@@ -67,6 +71,10 @@ impl Family {
             Some(Self::Soi(Soi::V4))
         } else if level == 57.0 {
             Some(Self::Soi(Soi::Partly))
+        } else if level == 56.0 {
+            Some(Self::Soi(Soi::Dynamic))
+        } else if level == 55.0 {
+            Some(Self::Soi(Soi::Fully))
         } else {
             None
         }
@@ -207,6 +215,21 @@ mod tests {
         ] {
             let version = Version::of("m1", &card(54.0, Some(ParamValue::Text(text.to_owned()))));
             assert_eq!(version.unwrap(), Version::Bsim4(expected), "{text}");
+        }
+    }
+
+    #[test]
+    fn levels_of_transistors_on_an_insulator_follow_ngspice() {
+        for (level, model) in [
+            (10.0, Soi::V4),
+            (58.0, Soi::V4),
+            (57.0, Soi::Partly),
+            (56.0, Soi::Dynamic),
+            (55.0, Soi::Fully),
+        ] {
+            // What `version` says has no effect there.
+            let version = Some(ParamValue::Text("9.9".to_owned()));
+            assert_eq!(Version::of("m1", &card(level, version)).unwrap(), Version::Soi(model));
         }
     }
 

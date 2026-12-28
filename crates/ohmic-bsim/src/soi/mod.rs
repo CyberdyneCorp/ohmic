@@ -23,6 +23,7 @@ use law::Law;
 #[derive(Default)]
 pub(crate) struct Builder {
     v4: Group<v4::Model>,
+    dynamic: Group<v4::Dynamic>,
 }
 
 impl Builder {
@@ -37,6 +38,7 @@ impl Builder {
     ) -> SimResult<()> {
         match model {
             Soi::V4 | Soi::Partly => self.v4.add(spec, options, layout, warnings),
+            Soi::Dynamic | Soi::Fully => self.dynamic.add(spec, options, layout, warnings),
         }
     }
 
@@ -46,7 +48,8 @@ impl Builder {
         options: &Options,
         batches: &mut Vec<Box<dyn DeviceBatch>>,
     ) -> SimResult<()> {
-        push(batches, self.v4.transistors, options)
+        push(batches, self.v4.transistors, options)?;
+        push(batches, self.dynamic.transistors, options)
     }
 }
 

@@ -213,8 +213,9 @@ def run_ramp(transistor, run, last):
         lines.append(f"v{pin}0 {pin}0 0 pwl(0 {first:.9g} 1n {second:.9g} 2n {second:.9g})")
     signals = run("\n".join([*lines, ".options method=gear", ".tran 0.5p 1n 0 0.5p", *last]))
     row, times = {}, signals["time"]
-    if times[-1] < 0.8e-9:
-        raise Refused(f"the ramp stops at {times[-1]:.3g} s")
+    last_time = times[-1] if times else 0.0
+    if last_time < 0.8e-9:
+        raise Refused(f"the ramp stops at {last_time:.3g} s")
     for part in (0.2, 0.4, 0.6, 0.8):
         time = part * 1e-9
         right = next(at for at, value in enumerate(times) if value >= time)

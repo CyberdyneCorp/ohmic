@@ -76,6 +76,16 @@ fn turned_ends(is_reversed: bool, flow: Dual<3>) -> Dual<3> {
     Dual { value: flow.value, slope: [drain, source, heat] }
 }
 
+/// The same for one that depends on the voltage of the contact of the body too.
+fn turned_contact(is_reversed: bool, flow: Dual<6>) -> Dual<6> {
+    if !is_reversed {
+        return flow;
+    }
+    let [gate, drain, body, substrate, heat, contact] = flow.slope;
+    let by_drain = -(gate + drain + body + substrate + contact);
+    Dual { value: flow.value, slope: [gate, by_drain, body, substrate, heat, contact] }
+}
+
 /// Moves by at most `step`.
 fn within(new: f64, old: f64, step: f64) -> f64 {
     new.clamp(old - step, old + step)
@@ -157,7 +167,7 @@ impl<L: Law> Transistor<L> {
     }
 
     /// The point at voltages from the source.
-    fn point(&self, core: [f64; 5], ends: [f64; 3], stores: bool) -> Point {
+    fn point(&self, core: [f64; 5], ends: [f64; 3], contact: Option<f64>, stores: bool) -> Point {
         let [gate, drain, body, substrate, heat] = core;
         let polarity = self.controls.polarity;
         let is_reversed = drain < 0.0;
@@ -167,6 +177,7 @@ impl<L: Law> Transistor<L> {
         } else {
             ([gate, drain, body, substrate], [source_end, drain_end])
         };
+        let contact_voltage = contact.map(|volts| volts - drain.min(0.0));
         Point {
             volts,
             junctions,
@@ -174,8 +185,16 @@ impl<L: Law> Transistor<L> {
             polarity,
             is_reversed,
             contact: self.nodes.contacted,
+            contact_voltage,
             stores,
         }
+    }
+
+    /// Of the contact of the body above the source, where the current to it
+    /// depends on the bias.
+    fn contact_voltage(&self, cx: &EvalContext<'_>) -> Option<f64> {
+        let (ends, _) = self.wiring.biased_contact.as_ref()?;
+        Some(self.controls.polarity * cx.across(ends[1], self.nodes.source[1]))
     }
 
     /// The voltages of the junctions where they are those of the channel.
@@ -227,7 +246,7 @@ impl<L: Law> Transistor<L> {
             }
             None => Self::ends_of(at),
         };
-        (at, self.point(at, ends, true))
+        (at, self.point(at, ends, self.contact_voltage(cx), true))
     }
 
     /// Adds the currents that depend on the bias.
@@ -260,6 +279,12 @@ impl<L: Law> Transistor<L> {
             [drain, source, at_source, at_drain, -impact]
         };
         self.wiring.ends.currents(out, polarity, &at.ends.offset, &rows);
+        if let (Some((_, flow)), Some(current)) = (&self.wiring.biased_contact, flows.contact) {
+            let [a, b, c, d, e] = at.core.offset;
+            // The voltage of the contact is always that of the solver.
+            let current = turned_contact(is_reversed, current) * m;
+            flow.current(out, polarity, current.linearised(&[a, b, c, d, e, 0.0]));
+        }
         if let Some(heat) = &self.wiring.heat {
             // The control of the temperature has the polarity as a factor too.
             let power = turned(is_reversed, flows.power) * (-m * polarity);
@@ -388,7 +413,7 @@ impl<L: Law> DeviceModel for Transistor<L> {
 
     fn eval(&self, cx: &EvalContext<'_>, out: &mut Stamps<'_>) {
         let at = self.bias(cx, out);
-        let point = self.point(at.core.at, at.ends.at, !cx.at_rest);
+        let point = self.point(at.core.at, at.ends.at, self.contact_voltage(cx), !cx.at_rest);
         let (flows, details) = self.law.evaluate(&self.card, &point);
         out.save(self.threshold, flows.threshold);
         self.currents(out, &at, &flows, cx.gmin);

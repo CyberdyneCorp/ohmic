@@ -18,6 +18,7 @@ is used.
 | BSIM3 3.2.4 | Copyright 2001 Regents of the University of California. All rights reserved. The same authors | [Terms of BSIM3](LICENSES/B3TERMS_OF_USE) |
 | BSIMSOI 4.4 | Copyright 2010 Regents of the University of California. All rights reserved. Samuel Fung, Dennis Sinitsky, Stephen Tang, Pin Su, Hui Wan, Wei Jin, Xuemei Xi, Wenwei Yang, Chung-Hsun Lin, Ali Niknejad, Chenming Hu; released by Tanvir Morshed on 12/16/2010 | [Terms of BSIMSOI](LICENSES/BSIMSOI_TERMS_OF_USE) |
 | BSIM3SOI PD 2.2.3 | Copyright 1990 Regents of the University of California. All rights reserved. Author: 1998 Samuel Fung, Dennis Sinitsky and Stephen Tang. Modified by Pin Su, Weidong Liu, Jan Feng, Wei Jin and Hui Wan | [Terms of BSIMSOI](LICENSES/BSIMSOI_TERMS_OF_USE) |
+| BSIMDD 2.1 and BSIMFD 2.1 | Copyright 1999 Regents of the University of California. All rights reserved. Author: Weidong Liu and Pin Su Feb 1999; 1998 Samuel Fung, Dennis Sinitsky and Stephen Tang. Modified by Pin Su and Wei Jin 99/9/27 | [Terms of BSIMSOI](LICENSES/BSIMSOI_TERMS_OF_USE) |
 
 The files of BSIMSOI 4.4 name Darsen Lu, Tanvir Morshed, Larry Wagner, Calvin Bittner and Geoffrey Coram as authors of
 later changes as well.

@@ -16,7 +16,7 @@ use super::film::Seen;
 use super::fixed::Fixed;
 use super::leakage::{Acting, Leakage};
 use super::noise::Operating;
-use super::older;
+use super::older::PARTLY;
 use super::size::Size;
 use super::thermal::Thermal;
 use super::threshold::{D, Setup};
@@ -27,17 +27,17 @@ use crate::version::{Family, Soi};
 /// A transistor at the ambient temperature.
 #[derive(Clone, Debug)]
 pub(in crate::soi) struct Model {
-    size: Size,
-    fixed: Fixed,
+    pub(super) size: Size,
+    pub(super) fixed: Fixed,
     /// At the ambient temperature.
-    thermal: Thermal,
-    heating: Heating,
+    pub(super) thermal: Thermal,
+    pub(super) heating: Heating,
     depletion: i32,
     gate: i32,
     /// Extra areas between the body and the gate or the substrate in m².
     areas: [f64; 3],
-    no_bipolar: bool,
-    is_heated: bool,
+    pub(super) no_bipolar: bool,
+    pub(super) is_heated: bool,
     /// Conductances in siemens of source and drain, and from the body to the
     /// junctions of source and drain.
     sheet: [f64; 2],
@@ -48,13 +48,18 @@ pub(in crate::soi) struct Model {
 /// What the current depends on, kept for the noise.
 #[derive(Clone, Copy, Debug)]
 pub(in crate::soi) struct Details {
-    channel: Channel,
+    pub(super) channel: Channel,
     /// Voltage of the gate.
-    gate: f64,
+    pub(super) gate: f64,
 }
 
 impl Model {
-    fn setup<'a>(&'a self, card: &'a Card, thermal: &'a Thermal, contact: Contact) -> Setup<'a> {
+    pub(super) fn setup<'a>(
+        &'a self,
+        card: &'a Card,
+        thermal: &'a Thermal,
+        contact: Contact,
+    ) -> Setup<'a> {
         Setup {
             card,
             size: &self.size,
@@ -95,12 +100,16 @@ impl Law for Model {
     type Details = Details;
 
     fn read(instance: &str, card: &ModelCard) -> SimResult<Card> {
-        if is_older(card) { Card::read_older(instance, card) } else { Card::read(instance, card) }
+        if is_older(card) {
+            Card::read_older(instance, card, &PARTLY)
+        } else {
+            Card::read(instance, card)
+        }
     }
 
     fn parse(reader: &mut Reader<'_>, card: &ModelCard) -> SimResult<()> {
         if is_older(card) {
-            older::name(reader)
+            PARTLY.name(reader)
         } else {
             Card::parse(reader, &card.kind).map(|_| ())
         }
@@ -150,6 +159,7 @@ impl Law for Model {
             shape: Shape {
                 series: [sheet[1] > 0.0, sheet[0] > 0.0],
                 depleted: depletion == 2,
+                contact_by_bias: false,
                 contact: card.plain.rbody != 0.0 || card.plain.rbsh != 0.0,
                 heated: is_heated,
                 shows_temperature: instance.shows_temperature,
@@ -220,6 +230,7 @@ impl Law for Model {
             impact: all(leakage.impact),
             impact_by_bipolar: leakage.by_bipolar * fingers,
             tunnelling: [ends[0], ends[1], to_body].map(all),
+            contact: None,
             charges: None,
         };
         if point.stores {
@@ -331,13 +342,9 @@ impl Law for Model {
         let setup = self.setup(card, &heated, Contact::None);
         let [gm, gds, gmbs, ..] = evaluation.current.slope;
         let [by_source, by_drain, _] = evaluation.bipolar.slope;
-        let leaving = evaluation.current.value + evaluation.bipolar.value
-            - evaluation.junctions[1].value
-            + evaluation.impact.value
-            + evaluation.surface[1].value;
         let at = Operating {
             charge: evaluation.charges.as_ref().map_or(0.0, |charges| charges.channel),
-            current: leaving,
+            current: evaluation.leaving_drain(),
             conductances: [gm, gds - by_drain, gmbs + by_source + by_drain],
             kelvin,
             gate: details.gate,

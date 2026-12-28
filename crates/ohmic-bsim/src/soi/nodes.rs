@@ -16,6 +16,8 @@ pub(super) struct Shape {
     pub(super) depleted: bool,
     /// Whether the contact of the body has a resistance.
     pub(super) contact: bool,
+    /// Whether that depends on the bias.
+    pub(super) contact_by_bias: bool,
     /// Whether the transistor heats itself.
     pub(super) heated: bool,
     /// Whether the last node is the temperature.

@@ -178,7 +178,7 @@ impl Setup<'_> {
     }
 
     /// The drive for the charges, `shift` volts lower.
-    fn charge_drive(&self, channel: &Channel, shift: f64) -> D {
+    pub(super) fn charge_drive(&self, channel: &Channel, shift: f64) -> D {
         let p = &self.size.p;
         let voltage = heat(self.thermal.voltage);
         let swing = channel.threshold.swing;

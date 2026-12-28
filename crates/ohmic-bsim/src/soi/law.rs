@@ -22,6 +22,9 @@ pub(super) struct Point {
     pub(super) polarity: f64,
     pub(super) is_reversed: bool,
     pub(super) contact: Contact,
+    /// Voltage of the outer contact of the body, where it goes through a
+    /// resistance that depends on the bias.
+    pub(super) contact_voltage: Option<f64>,
     /// Whether charges are needed.
     pub(super) stores: bool,
 }
@@ -76,7 +79,19 @@ pub(super) struct Evaluation {
     pub(super) impact_by_bipolar: Dual<3>,
     /// From the gate to the acting source, the acting drain and the body.
     pub(super) tunnelling: [Dual<5>; 3],
+    /// From the body to its contact where that depends on the bias. The last
+    /// slope is by the voltage of the contact.
+    pub(super) contact: Option<Dual<6>>,
     pub(super) charges: Option<Stored>,
+}
+
+impl Evaluation {
+    /// The current that leaves the acting drain into the transistor.
+    pub(super) fn leaving_drain(&self) -> f64 {
+        self.current.value + self.bipolar.value - self.junctions[1].value
+            + self.impact.value
+            + self.surface[1].value
+    }
 }
 
 /// The noise of the channel.

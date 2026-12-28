@@ -3,6 +3,7 @@
 mod card;
 mod channel;
 mod charge;
+mod dynamic;
 mod eot;
 mod film;
 mod fixed;
@@ -16,4 +17,5 @@ mod thermal;
 mod threshold;
 mod tunnel;
 
+pub(super) use dynamic::Model as Dynamic;
 pub(super) use model::Model;

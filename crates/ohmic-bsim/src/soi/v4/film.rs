@@ -40,7 +40,7 @@ fn decay(x: f64) -> f64 {
 }
 
 /// Loses the part of `x` by which the film is not yet depleted.
-fn undepleted(reach: D, x: D, charge: f64) -> D {
+pub(super) fn undepleted(reach: D, x: D, charge: f64) -> D {
     let missing = smooth_max(reach - x - 0.005, 2.5e-5);
     x - missing.square() * (0.5 / charge)
 }

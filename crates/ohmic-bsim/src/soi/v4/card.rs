@@ -8,7 +8,7 @@ use ohmic_device::ModelCard;
 use ohmic_models::kit::{CELSIUS, Reader};
 
 use super::leakage::WITHOUT_BODY;
-use super::older;
+use super::older::Older;
 use super::parameters::{Plain, Scales};
 use crate::common::constants::{CHARGE, OXIDE, SILICON, VACUUM};
 use crate::common::{Partition, Scaled};
@@ -38,8 +38,10 @@ pub(super) struct Laws {
     pub(super) gate: i32,
     pub(super) body: i32,
     pub(super) heats: bool,
-    /// Whether the card is of BSIMPD 2.2.3.
+    /// Whether the card is of an older model.
     pub(super) older: bool,
+    /// Whether its noise of traps is that of BSIMDD.
+    pub(super) oldest_noise: bool,
 }
 
 /// Which parameters are given that others are worked out from.
@@ -119,6 +121,7 @@ impl Laws {
             body: i32::from(body),
             heats,
             older: false,
+            oldest_noise: false,
         })
     }
 }
@@ -133,13 +136,14 @@ impl Card {
         Self::parse(&mut Reader::model(instance, card), &card.kind)
     }
 
-    /// Reads a card of BSIMPD 2.2.3.
-    pub(super) fn read_older(instance: &str, card: &ModelCard) -> SimResult<Self> {
+    /// Reads the part of a card of an older model that this one has too.
+    pub(super) fn read_older(instance: &str, card: &ModelCard, model: &Older) -> SimResult<Self> {
         let mut reader = Reader::model(instance, card);
         let noise = reader.choice(&["noimod"], &[1, 2, 3, 4])?;
         let mobility = reader.choice(&["mobmod"], &[1, 2, 3, 0])?;
-        let mut card = Self::read(instance, &older::translated(card, noise, mobility))?;
+        let mut card = Self::read(instance, &model.translated(card, noise, mobility))?;
         card.laws.older = true;
+        card.laws.oldest_noise = model.oldest_noise;
         card.laws.band = WITHOUT_BODY;
         Ok(card)
     }

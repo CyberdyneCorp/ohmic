@@ -34,6 +34,20 @@ pub(super) struct Operating {
     pub(super) ambient: [f64; 2],
 }
 
+/// Carriers of the channel per m², for the noise of traps.
+#[derive(Clone, Copy, Debug)]
+struct Carriers {
+    source: f64,
+    drain: f64,
+    /// Voltage beyond the end of the channel, where that shortens it.
+    beyond: Option<f64>,
+}
+
+/// Two noise densities of which the smaller one counts.
+fn together(strong: f64, weak: f64) -> f64 {
+    if strong + weak > 0.0 { strong * weak / (strong + weak) } else { 0.0 }
+}
+
 impl Setup<'_> {
     pub(super) fn noise(&self, channel: &Channel, at: &Operating) -> ChannelNoise {
         let (c, d) = (&self.card.plain, &self.size.d);
@@ -47,12 +61,14 @@ impl Setup<'_> {
         let mut by_source = 0.0;
         let thermal = match self.card.laws.thermal {
             0 => {
-                let charge = if self.card.laws.older && self.card.laws.charge == 2 {
+                let laws = &self.card.laws;
+                let charge = if laws.oldest_noise || laws.older && laws.charge == 2 {
                     self.carried(channel)
                 } else {
                     at.charge.abs()
                 } * mobility;
-                let resistance = channel.resistance.value / d.fingers;
+                let resistance =
+                    if laws.oldest_noise { 0.0 } else { channel.resistance.value / d.fingers };
                 c.ntnoi * charge / (d.length * d.length + charge * resistance)
             }
             1 => {
@@ -65,7 +81,9 @@ impl Setup<'_> {
             _ => c.ntnoi * 2.0 / 3.0 * (gm + gds + gmbs).abs(),
         };
         let older = self.card.laws.older;
-        let flicker = if self.card.laws.flicker == 1 && older {
+        let flicker = if self.card.laws.oldest_noise && self.card.laws.flicker == 1 {
+            self.oldest_traps(channel, at)
+        } else if self.card.laws.flicker == 1 && older {
             self.older_traps(channel, at)
         } else if self.card.laws.flicker == 1 {
             self.trapped(channel, at, saturation)
@@ -104,36 +122,75 @@ impl Setup<'_> {
 
     /// 1/f noise of traps in the oxide, at 1 Hz, as BSIMPD has it.
     fn older_traps(&self, channel: &Channel, at: &Operating) -> f64 {
-        let (c, d, oxide) = (&self.card.plain, &self.size.d, self.card.oxide);
-        let current = at.current.abs();
-        let [kelvin, velocity] = at.ambient;
-        let energy = ENERGY * kelvin;
-        let mobility = channel.mobility.value;
         let drive = channel.drive.value;
         let across = channel.across_channel.value;
-        let source = oxide * drive / CHARGE;
+        let source = self.card.oxide * drive / CHARGE;
         let reach = drive + 2.0 * self.thermal.voltage.value;
-        let drain = source * (1.0 - channel.bulk_charge[1].value / reach * across);
-        let litl = self.fixed.litl;
-        let shortening = if self.card.noise_field <= 0.0 {
-            0.0
-        } else {
-            let beyond = (channel.seen.drain.value - across) / litl + self.card.noise_field;
-            litl * (beyond * mobility / (2.0 * velocity)).max(LEAST).ln()
+        let carriers = Carriers {
+            source,
+            drain: source * (1.0 - channel.bulk_charge[1].value / reach * across),
+            beyond: (self.card.noise_field > 0.0).then_some(channel.seen.drain.value - across),
         };
+        let current = at.current.abs();
+        let strong = self.trapped_strong(channel, carriers, current, at.ambient);
+        if at.gate >= channel.threshold.voltage.value + 0.1 {
+            return strong;
+        }
+        together(strong, self.trapped_weak(current, at.ambient[0]))
+    }
+
+    /// The same as BSIMDD and BSIMFD have it.
+    fn oldest_traps(&self, channel: &Channel, at: &Operating) -> f64 {
+        /// Least voltage above the threshold in strong inversion.
+        const LEAST: f64 = 0.1;
+        let above = at.gate - channel.threshold.voltage.value;
+        let (drain, saturation) = (channel.seen.drain.value, channel.saturation.value);
+        let per_area = self.card.oxide / CHARGE;
+        let carriers = Carriers {
+            source: per_area * above.max(LEAST),
+            drain: per_area * (above.max(LEAST) - drain.min(saturation)).max(0.0),
+            beyond: (drain > saturation).then_some(drain - saturation),
+        };
+        let current = at.current.abs();
+        let strong = self.trapped_strong(channel, carriers, current, at.ambient);
+        if above >= LEAST {
+            return strong;
+        }
+        together(strong, self.trapped_weak(current, at.ambient[0]))
+    }
+
+    /// In strong inversion. `ambient` is the temperature in kelvin and the velocity
+    /// in m/s without self-heating.
+    fn trapped_strong(
+        &self,
+        channel: &Channel,
+        carriers: Carriers,
+        current: f64,
+        ambient: [f64; 2],
+    ) -> f64 {
+        let (c, d, oxide) = (&self.card.plain, &self.size.d, self.card.oxide);
+        let ([kelvin, velocity], mobility) = (ambient, channel.mobility.value);
+        let Carriers { source, drain, beyond } = carriers;
+        let energy = ENERGY * kelvin;
+        let litl = self.fixed.litl;
+        let shortening = beyond.map_or(0.0, |beyond| {
+            let field = beyond / litl + self.card.noise_field;
+            litl * (field * mobility / (2.0 * velocity)).max(LEAST).ln()
+        });
         let along = c.noia * ((source + TRAPS) / (drain + TRAPS)).max(LEAST).ln()
             + c.noib * (source - drain)
             + c.noic * 0.5 * (source * source - drain * drain);
         let area = 1e8 * d.length * d.length;
         let at_drain = c.noia + (c.noib + c.noic * drain) * drain;
-        let strong = CHARGE * CHARGE * energy * current * mobility / (area * oxide) * along
+        CHARGE * CHARGE * energy * current * mobility / (area * oxide) * along
             + energy * current * current / (area * d.width) * shortening * at_drain
-                / (drain + TRAPS).powi(2);
-        if at.gate >= channel.threshold.voltage.value + 0.1 {
-            return strong;
-        }
-        let weak = c.noia * energy * current * current / (d.width * d.length * 4e36);
-        if strong + weak > 0.0 { strong * weak / (strong + weak) } else { 0.0 }
+                / (drain + TRAPS).powi(2)
+    }
+
+    /// Below the threshold.
+    fn trapped_weak(&self, current: f64, kelvin: f64) -> f64 {
+        let (d, noia) = (&self.size.d, self.card.plain.noia);
+        noia * ENERGY * kelvin * current * current / (d.width * d.length * 4e36)
     }
 
     /// 1/f noise of traps in the oxide, at 1 Hz.
@@ -171,6 +228,6 @@ impl Setup<'_> {
             / (drain + traps).powi(2);
         let strong = inner + outer;
         let weak = c.noia * energy * current * current / (width * d.length * 1e10 * traps * traps);
-        if strong + weak > 0.0 { strong * weak / (strong + weak) } else { 0.0 }
+        together(strong, weak)
     }
 }

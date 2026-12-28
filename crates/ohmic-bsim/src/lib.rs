@@ -17,6 +17,9 @@
 //! | 14, 54 | 4.7, 4.6 | BSIM4 4.7.0, 4.6.5 |
 //! | 14, 54 | 4.0 to 4.5 | BSIM4 4.5.0 |
 //! | 10, 58 | any | BSIMSOI 4.4 |
+//! | 57 | any | BSIMPD 2.2.3 |
+//! | 56 | any | BSIMDD 2.1 |
+//! | 55 | any | BSIMFD 2.1 |
 //!
 //! A parameter of a card that the model does not know adds a warning, because
 //! the cards of foundries often carry parameters of other simulators.

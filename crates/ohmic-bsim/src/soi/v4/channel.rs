@@ -31,6 +31,8 @@ pub(super) struct Channel {
     pub(super) bulk_charge: [D; 2],
     /// Mobility in m²/(V s).
     pub(super) mobility: D,
+    /// Voltage across the channel at which the velocity saturates.
+    pub(super) critical: D,
     /// Voltage at which the current saturates, and the part of the drain
     /// voltage that lies over the channel.
     pub(super) saturation: D,
@@ -43,11 +45,16 @@ pub(super) struct Channel {
     pub(super) per_volt: D,
 }
 
-/// The degradation of the mobility and what follows from the width.
-struct Geometry {
-    width: D,
-    resistance: D,
-    bulk_charge: [D; 2],
+/// The gate over the body, before the current.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Controlled {
+    seen: Seen,
+    body: Body,
+    threshold: Threshold,
+    /// These are those of [`Channel`].
+    across: D,
+    above: D,
+    pub(super) drive: D,
 }
 
 impl Setup<'_> {
@@ -73,15 +80,31 @@ impl Setup<'_> {
     }
 
     pub(super) fn channel(&self, seen: Seen) -> Channel {
-        let (p, thermal) = (&self.size.p, self.thermal);
-        let [root, voltage] = [heat(thermal.root), heat(thermal.voltage)];
         let body = self.body(&seen);
-        let across = (heat(thermal.potential) - body.effective).sqrt();
-        let extended = across - (body.bounded - body.effective) * 2.2361 / root;
+        let across = (heat(self.thermal.potential) - body.effective).sqrt();
+        let beyond = (body.bounded - body.effective) * 2.2361;
+        let gate = self.controlled(seen, body, across - beyond / heat(self.thermal.root));
+        let bulk_charge = self.bulk_charge(&gate);
+        self.carrying(gate, bulk_charge)
+    }
+
+    /// How the gate acts with the body at `body`, whose effect on the threshold
+    /// has the root `extended`.
+    pub(super) fn controlled(&self, seen: Seen, body: Body, extended: D) -> Controlled {
+        let p = &self.size.p;
+        let across = (heat(self.thermal.potential) - body.effective).sqrt();
         let threshold = self.threshold(body.effective, seen.drain, across, extended);
         let above = seen.gate - threshold.voltage;
-        let drive = self.drive(above, threshold.swing * voltage, p.minv, p.voff);
-        let shape = self.geometry(&body, &threshold, across - root, drive);
+        let scale = threshold.swing * heat(self.thermal.voltage);
+        let drive = self.drive(above, scale, p.minv, p.voff);
+        Controlled { seen, body, threshold, across, above, drive }
+    }
+
+    /// The channel with the factors `bulk_charge` for the charges and for the
+    /// current.
+    pub(super) fn carrying(&self, gate: Controlled, bulk_charge: [D; 2]) -> Channel {
+        let Controlled { seen, body, threshold, across, above, drive } = gate;
+        let (width, resistance) = self.edges(across - heat(self.thermal.root), drive);
         let mobility = self.mobility(&body, &threshold, drive);
         let mut channel = Channel {
             seen,
@@ -90,13 +113,14 @@ impl Setup<'_> {
             across,
             above,
             drive,
-            width: shape.width,
-            bulk_charge: shape.bulk_charge,
+            width,
+            bulk_charge,
             mobility,
+            critical: Dual::constant(0.0),
             saturation: Dual::constant(0.0),
             across_channel: Dual::constant(0.0),
-            resistance: shape.resistance,
-            gain: mobility * shape.width * (self.card.oxide / self.size.d.length),
+            resistance,
+            gain: mobility * width * (self.card.oxide / self.size.d.length),
             current: Dual::constant(0.0),
             per_volt: Dual::constant(0.0),
         };
@@ -104,9 +128,10 @@ impl Setup<'_> {
         channel
     }
 
-    /// `bend` is how far the root of the potential is above that without bias.
-    fn geometry(&self, body: &Body, threshold: &Threshold, bend: D, drive: D) -> Geometry {
-        let (p, d, long) = (&self.size.p, &self.size.d, &self.fixed.long);
+    /// Width and the resistance of the lightly doped regions. `bend` is how far
+    /// the root of the potential is above that without bias.
+    fn edges(&self, bend: D, drive: D) -> (D, D) {
+        let (p, d) = (&self.size.p, &self.size.d);
         // Each edge of the body contact takes away one of the narrowing sides.
         let sides = 2.0 - d.edges;
         let width = d.width - (drive * p.dwg + bend * p.dwb) * sides;
@@ -115,36 +140,46 @@ impl Setup<'_> {
         } else {
             heat(self.thermal.inner) * above_a_twentieth(drive * p.prwg + bend * p.prwb)
         };
-        let mut bulk_charge = [Dual::constant(1.0); 2];
-        if p.a0 != 0.0 {
-            // The older model has this potential at the ambient temperature.
-            let older = self.card.laws.older;
-            let potential = if older {
-                Dual::constant(self.fixed.ambient_root * self.fixed.ambient_root)
-            } else {
-                heat(self.thermal.potential)
-            };
-            let potential = potential + p.ketas;
-            let bias = body.bounded / above_a_twentieth(body.bounded * p.keta) / potential;
-            let bent = if bias.value < 0.96 {
-                (1.0 - bias).sqrt().recip()
-            } else if older {
-                (6.001_67 - bias * 6.260_44) / (1.0 - bias * 1.043_406)
-            } else {
-                (6.016_949_152_5 - bias * 6.355_932_203_4) / (1.0 - bias * 1.059_322_033_9)
-            };
-            let factor = 0.5 * long.k1_oxide * (1.0 + p.lpeb / d.length).sqrt();
-            let effect = bent * factor / potential.sqrt();
-            let share = d.length / ((threshold.depth * p.xj).sqrt() * 2.0 + d.length);
-            let constant = effect * (share * p.a0 + p.b0 / (d.width + p.b1)) + 1.0;
-            let by_gate = effect * share * share.square() * (p.ags * p.a0) * drive;
-            bulk_charge = [constant, constant - by_gate];
+        (keep_above(width, 2e-8), resistance)
+    }
+
+    /// The factors of the bulk charge for the charges and for the current.
+    fn bulk_charge(&self, gate: &Controlled) -> [D; 2] {
+        let (p, d, long) = (&self.size.p, &self.size.d, &self.fixed.long);
+        if p.a0 == 0.0 {
+            return [Dual::constant(1.0); 2];
         }
-        Geometry {
-            width: keep_above(width, 2e-8),
-            resistance,
-            bulk_charge: bulk_charge.map(|charge| keep_above(charge, 0.01)),
-        }
+        // The older model has this potential at the ambient temperature.
+        let older = self.card.laws.older;
+        let potential = if older {
+            Dual::constant(self.fixed.ambient_root * self.fixed.ambient_root)
+        } else {
+            heat(self.thermal.potential)
+        };
+        let potential = potential + p.ketas;
+        let bounded = gate.body.bounded;
+        let bias = bounded / above_a_twentieth(bounded * p.keta) / potential;
+        let bent = if bias.value < 0.96 {
+            (1.0 - bias).sqrt().recip()
+        } else if older {
+            (6.001_67 - bias * 6.260_44) / (1.0 - bias * 1.043_406)
+        } else {
+            (6.016_949_152_5 - bias * 6.355_932_203_4) / (1.0 - bias * 1.059_322_033_9)
+        };
+        let factor = 0.5 * long.k1_oxide * (1.0 + p.lpeb / d.length).sqrt();
+        let effect = bent * factor / potential.sqrt();
+        let [constant, by_gate] = self.bulk_shares(gate).map(|share| effect * share);
+        let constant = constant + 1.0;
+        [constant, constant - by_gate].map(|charge| keep_above(charge, 0.01))
+    }
+
+    /// The parts of the effect of the body on the bulk charge without and with
+    /// the drive.
+    pub(super) fn bulk_shares(&self, gate: &Controlled) -> [D; 2] {
+        let (p, d) = (&self.size.p, &self.size.d);
+        let share = d.length / ((gate.threshold.depth * p.xj).sqrt() * 2.0 + d.length);
+        let constant = share * p.a0 + p.b0 / (d.width + p.b1);
+        [constant, share * share.square() * (p.ags * p.a0) * gate.drive]
     }
 
     fn mobility(&self, body: &Body, threshold: &Threshold, drive: D) -> D {
@@ -200,6 +235,7 @@ impl Setup<'_> {
         let per_volt = conductance / (conductance * channel.resistance + 1.0)
             * (beyond / early + 1.0)
             / d.segments;
+        channel.critical = critical;
         channel.saturation = saturation;
         channel.across_channel = across;
         channel.per_volt = per_volt;

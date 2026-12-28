@@ -148,10 +148,12 @@ impl Transistor {
         let inside = 1 + self.terminals;
         let mut x = vec![0.0; self.size()];
         x[1..inside].copy_from_slice(terminals);
-        // An internal node starts at the terminal it is most likely behind.
+        // An internal node starts at the terminal it is most likely behind. The contact
+        // of the body is the fifth one of a transistor on an insulator.
         for (at, unknown) in self.circuit.topology.unknowns.iter().enumerate().skip(inside) {
             let near =
                 ["#drain", "#gate", "#source", "#b"].iter().position(|n| unknown.name.contains(n));
+            let near = near.map(|near| if near == 3 { (self.terminals - 1).min(4) } else { near });
             x[at] = near.map_or(0.0, |terminal| terminals[terminal]);
         }
         let mut loads = self.at(&x);
@@ -257,12 +259,19 @@ impl Transistor {
     /// Checks at `count` random solutions that the matrices are the
     /// derivatives of the currents and charges, and that both add up to zero.
     pub(crate) fn check(&self, count: usize) {
+        self.check_with(count, true);
+    }
+
+    /// The same, without the sums unless `are_closed`.
+    pub(crate) fn check_with(&self, count: usize, are_closed: bool) {
         let mut random = Random(0x9e37_79b9_7f4a_7c15);
         for _ in 0..count {
             let mut x: Vec<f64> = (0..self.size()).map(|_| random.voltage()).collect();
             x[0] = 0.0;
             let here = self.at(&x);
-            self.check_sums(&here, &x);
+            if are_closed {
+                self.check_sums(&here, &x);
+            }
             (1..self.size()).for_each(|column| self.check_column(&here, &x, column));
         }
     }

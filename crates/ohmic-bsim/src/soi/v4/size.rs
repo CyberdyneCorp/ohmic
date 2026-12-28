@@ -96,7 +96,7 @@ impl Dimensions {
         Ok(size)
     }
 
-    fn inverse(&self, micrometres: bool) -> InverseSize {
+    pub(super) fn inverse(&self, micrometres: bool) -> InverseSize {
         InverseSize::new(self.length, self.width, micrometres)
     }
 }
