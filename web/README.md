@@ -39,6 +39,10 @@ A static site with the simulator inside, for <https://cyberdynecorp.github.io/oh
 - `origins` of a generated netlist names the component of every line. Messages use it to lead to the part.
 - `live.ts` decides whether a change simulates again: only after a first run, with the switch on, and if the last
   run took at most two seconds.
+- `slides.ts` decides when a circuit runs while a slider moves. One simulation runs at a time and is not stopped: ending the
+  worker costs more (about 65 ms to start it again) than most small circuits take. Values that come meanwhile replace each other. A
+  simulation of more than 300 ms waits until the slider is let go. Compiling a netlist takes 0.2 to 3 ms, so a new value is a new netlist.
+- While a slider moves, no partial result, no "Running" and no change of the lamp is shown, and `ScopeHandle.holdScales` keeps the scales.
 - Every run has a number, and the end of a run that a newer one replaced is ignored.
 - An empty sheet that the netlist follows is no mistake: the lamp says "Empty drawing". A circuit without an
   analysis says "No analysis yet".
@@ -69,11 +73,21 @@ A static site with the simulator inside, for <https://cyberdynecorp.github.io/oh
 - The op-amp is the subcircuit in `model/models.ts`. It has gain, bandwidth, slew rate, output limits and output
   resistance; it has no offset, noise or supply current. Its inner capacitor grows with the ratio of gain to
   bandwidth, so that the resistor beside it stays far below the leakage `gmin` of the simulator.
+- Digital parts become `N` elements. `model/gates.ts` has the modules of the gates, which `GeneratedNetlist.files` carries beside the
+  text; delays are whole picoseconds there, because modules have no real parameters. `model/logic.ts` gives a block with Verilog its
+  pins, and `model/verilog.ts` reads them from the head of the module. The source is a value of the part, so a copied part, a link and a saved
+  drawing are complete.
+- A pin has a `width` if it is that of a bus. Then the name of its net stands for the bits, `q3` to `q0`, only when the statement is
+  written. Labels take single bits because they have the same names; the drawing itself does not connect them.
+- `model/sliders.ts` has the sliders: `SchematicDocument.sliders` keeps the range alone, and the value stays in the part or in the
+  `.param`, so that the netlist always agrees. `view/sliders.ts` draws them into an element of the page, outside of the sheet.
 - `view/arrange.ts` finds a place for the words of each part and for the voltages, away from parts, wires and
   other words. A voltage without a free place is left out. Selecting a part does not move them.
 - `model/analyses.ts` writes the statements of the buttons for analyses, with nets and sources of the drawing,
   or says what the drawing still needs.
 - A tool bar is one stop of the Tab key; arrows move inside it (`view/roving.ts`).
+- On a phone the commands and the bin are one row each that moves sideways, and `view/bin.ts` has a button that opens all of the bin
+  over the sheet. A finger that goes along the row moves it; one that goes down takes the part.
 - `examples` has drawings that use every kind of part. `tests/wasm/schematics.test.ts` runs them all.
 - To add a part: its kind in `contracts/schematic.ts`, its data in `model/catalogue.ts`, its statement in
   `model/elements.ts`, its symbol in `view/symbols.ts`, and an example.
@@ -81,12 +95,13 @@ A static site with the simulator inside, for <https://cyberdynecorp.github.io/oh
 
 ## From a netlist to a drawing
 
-`schematic/layout` has pure functions. `drawOutline(outline, old)` does it all.
+`schematic/layout` has pure functions. `drawOutline(outline, old, files)` does it all.
 
 1. **Reading.** The simulator compiles the netlist and takes it apart: `outline` of `ohmic-wasm` gives the text of every
    element around its nodes. `recognise.ts` turns it into a part of the catalogue if that writes the same statement
    again. All others become blocks, which keep their statement. `cards.ts` and `merge.ts` find what the editor wrote
-   itself: models, op-amps, potentiometers, transformers, and the sources of 0 V of current probes.
+   itself: models, op-amps, potentiometers, transformers, and the sources of 0 V of current probes. `digital.ts` finds the module of an `N` element in the
+   files; the `.hdl` line goes away with it, as the part writes it again.
 2. **What is kept.** The title, node names (as labels where needed), values as written, and every other line, which
    goes to the statements below the sheet. A comment behind an element moves there and names it. `.save` lines with
    only `v()` and `i()` become probes. Other sources of 0 V stay sources. Elements inside `.if` or an included file
@@ -126,8 +141,9 @@ circuit and the results.
   labels of one name, are one point where current leaves the sheet and comes back.
 - A block has no lines inside: charges enter and leave its box. `placesOf` in `model/block.ts` finds the terminals of its pins.
 - Statements may connect parts that the drawing does not have, and nobody tells the currents of transmission lines and of
-  code models (`T O U A`). Where the currents of the pins of a net do not cancel, the
+  code models and digital modules (`T O U A N`). Where the currents of the pins of a net do not cancel, the
   rest leaves at its label or ground. Without one the wires of the net show no charges, and the bar says so.
+- `levels.ts` gives wires between digital parts the colour of the voltage that their 0 and 1 stand for. A bus keeps its own colour.
 - A new kind of part needs the lines through its symbol in `flow/skeleton.ts`. `tests/wasm/currents.test.ts` compares every
   pin of every kind with a source of 0 V, and checks the sum at every point of all examples.
 - Charges move by what `charges.ts` adds in each frame, never to a computed place, so they do not jump when the
@@ -137,6 +153,9 @@ circuit and the results.
 
 ## The oscilloscope
 
+- `model/kept.ts` has the run that others are compared with. `scene.kept` gives its curves, and `tracesOf` puts them behind the others as
+  traces with `kept`. A view needs nothing else, but `wholeExtent` for its axis. The result shares its columns, so that keeping costs nothing until the next run.
+- `model/hold.ts` keeps scales from shrinking while a slider moves. A view asks `scene.hold` before it chooses a scale.
 - `op` has no axis, so the scope leaves it to the results. Other tables without an axis are shown as numbers.
 - The controls of the trigger appear when it is on. At 1366 by 640 and above, all knobs of two channels are visible
   without scrolling: in a window lower than 800 pixels the results start folded (`site/simulator/layout.ts`),
@@ -163,6 +182,9 @@ circuit and the results.
   `npm run fixtures`, those of the command line by `npm run record`; `npm run test:wasm` compares both with the
   simulator, except the drawing of the terminal interface and the answers of the server.
 - The workbench puts its parts into the panes that it gets. A part fills a box of a definite size.
+- In a window below 56 rem the simulator shows one pane at a time, and `simulator/menu.ts` puts the commands after "Examples" behind a button.
+  The markup is the same in a wide window. Phones, upright (up to 40 rem wide) or on their side (up to 30 rem high), get rows that move
+  sideways, so that the waveform and the sheet fill their pane; `tests/e2e/phone.spec.ts` measures it. Targets for fingers have 44 px.
 
 ## The documentation
 

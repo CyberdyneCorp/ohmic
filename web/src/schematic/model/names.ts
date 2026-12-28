@@ -7,11 +7,12 @@
 import { lowerName } from "./case";
 import type { SchematicComponent } from "../../contracts";
 import { definitionOf, isElement } from "./catalogue";
-import { isGroundName, type Net } from "./connectivity";
+import { isBus, isGroundName, type Net, widthOf } from "./connectivity";
 import type { PlacedPin } from "./geometry";
+import { bitNames } from "./logic";
 
 /** Pins that name a net, the most telling first. Then any other pin. */
-const TELLING = ["x_out", "v_plus", "v_minus", "q_c", "m_d", "j_d", "q_e", "m_s", "j_s"];
+const TELLING = ["x_out", "n_y", "n_q", "v_plus", "v_minus", "q_c", "m_d", "j_d", "q_e", "m_s", "j_s"];
 
 /** Whether the simulator reads it as one word, wherever it stands. */
 export const isWord = (name: string): boolean => /^(?!.*\/\/)[^\s,;()={}'"*]+$/.test(name);
@@ -53,11 +54,21 @@ export function freeName(wanted: string, used: Set<string>): string {
 export function nameNets(nets: Net[]): Map<Net, string> {
   const names = new Map<Net, string>();
   const used = new Set<string>();
-  const labelled = (net: Net) => Number(labelsOf(net).length > 0);
-  // Labels first: a pin name that somebody also uses as a label gives way.
-  for (const net of [...nets].sort((a, b) => labelled(b) - labelled(a))) {
+  const give = (net: Net) => {
     const wanted = ownName(net);
     names.set(net, wanted === "" ? "" : freeName(wanted, used));
+  };
+  const reserve = (net: Net) => {
+    if (isBus(net)) for (const bit of bitNames(names.get(net) ?? "", widthOf(net))) used.add(bit);
+  };
+  const [labelled, others] = [true, false].map((is) => nets.filter((net) => labelsOf(net).length > 0 === is));
+  // Labels first: a pin name that somebody also uses as a label gives way. A label can
+  // also mean a bit of a bus, and other nets must not get such a name.
+  labelled?.forEach(give);
+  labelled?.forEach(reserve);
+  for (const net of (others ?? []).sort((a, b) => Number(isBus(b)) - Number(isBus(a)))) {
+    give(net);
+    reserve(net);
   }
   return names;
 }

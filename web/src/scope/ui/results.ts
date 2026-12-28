@@ -136,6 +136,13 @@ export function chosenTraces({ panes }: LinesPlot): { trace: Trace; title: strin
   );
 }
 
+/** The curve of a kept run that belongs to a trace: of the same step, or the only one. */
+export function keptBeside({ panes }: LinesPlot, trace: Trace): Trace | undefined {
+  const pane = panes.find(({ traces }) => traces.includes(trace));
+  const mine = pane?.traces.filter(({ channel, kept }) => channel === trace.channel && kept !== undefined) ?? [];
+  return mine.find(({ step }) => step === trace.step) ?? (mine.length === 1 ? mine[0] : undefined);
+}
+
 const traceValue = ({ x, y }: Trace, at: number): number => valueAt(x, y, at);
 
 /** What a trace has at a place, as a text. */
@@ -167,17 +174,21 @@ function cursorTable(plot: LinesPlot, [a, b]: Range): HTMLElement {
     const { unit, digital } = trace;
     if (digital) {
       rows.push([name, traceReading(trace, a), traceReading(trace, b), step(digital, a, b)]);
+      const other = keptBeside(plot, trace);
+      if (other) rows.push([`${name}, ${other.kept}`, traceReading(other, a), traceReading(other, b), ""]);
       continue;
     }
-    const [first, second] = [traceValue(trace, a), traceValue(trace, b)];
+    const values = [traceValue(trace, a), traceValue(trace, b)] as const;
     // A difference of levels is a ratio, whatever they refer to.
     const difference = unit.startsWith("dB") ? "dB" : unit;
-    rows.push([
-      name,
-      reading(first, unit),
-      reading(second, unit),
-      reading(second - first, difference),
-    ]);
+    const row = (text: string, [first, second]: readonly [number, number], of = unit) =>
+      rows.push([text, reading(first, of), reading(second, of), reading(second - first, difference)]);
+    row(name, values);
+    const other = keptBeside(plot, trace);
+    if (!other) continue;
+    const before = [traceValue(other, a), traceValue(other, b)] as const;
+    row(`${name}, ${other.kept}`, before);
+    row(`${name}, difference`, [values[0] - before[0], values[1] - before[1]], difference);
   }
   const head = ["", "A", "B", "B − A"].map((text) => ({ text }));
   return dataTable({ title: "Cursors", head, rows });

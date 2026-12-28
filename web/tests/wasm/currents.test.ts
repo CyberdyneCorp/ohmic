@@ -17,6 +17,7 @@ import {
 import { drawOutline } from "../../src/schematic/layout";
 import { terminalsOf } from "../../src/schematic/flow/pins";
 import { CATALOGUE } from "../../src/schematic/model/catalogue";
+import { bitNames, isLogic } from "../../src/schematic/model/logic";
 import { newComponent } from "../../src/schematic/model/edit";
 import { pinsOf } from "../../src/schematic/model/geometry";
 import { netlistOf, readCircuit } from "../../src/schematic/model/netlist";
@@ -29,7 +30,7 @@ beforeAll(async () => {
 });
 
 const drawn = (netlist: string, files = {}): SchematicDocument =>
-  drawOutline(wasm.outline(request(netlist, { files }))).document;
+  drawOutline(wasm.outline(request(netlist, { files })), undefined, files).document;
 
 /** A probe at every pin, which is a source of 0 V in the netlist. */
 function probed(document: SchematicDocument): SchematicDocument {
@@ -66,8 +67,12 @@ const NETLISTS = [
   "amplifiers/mesfet_common_source.cir",
   "dialects/hspice_amplifier.cir",
 ];
+/** The simulator does not tell the currents of digital parts, so a probe has nothing to agree with. */
+const isDigital = ({ components }: SchematicDocument) =>
+  components.some(({ kind }) => isLogic(kind));
+
 const CIRCUITS = [
-  ...SCHEMATIC_EXAMPLES.map(({ id, document }) => ({
+  ...SCHEMATIC_EXAMPLES.filter(({ document }) => !isDigital(document)).map(({ id, document }) => ({
     id,
     read: () => document,
   })),
@@ -77,7 +82,8 @@ const CIRCUITS = [
 describe.each(CIRCUITS)("$id", ({ id, read: readDocument }) => {
   test("agrees with a source of 0 V at every pin", () => {
     const circuit = readCircuit(probed(readDocument()));
-    const result = simulate(netlistOf(circuit).text, { currents: true });
+    const { text, files } = netlistOf(circuit);
+    const result = simulate(text, { currents: true, files });
     runs.set(id, result);
     expect(result.currents.length).toBeGreaterThan(0);
     for (const currents of result.currents) {
@@ -142,8 +148,34 @@ describe.each(CIRCUITS)("$id", ({ id, read: readDocument }) => {
   });
 });
 
+test.each(SCHEMATIC_EXAMPLES.filter(({ document }) => isDigital(document)))(
+  "in $id only the nets of digital parts have unknown currents",
+  ({ document }) => {
+    const circuit = readCircuit(document);
+    const { text, files } = netlistOf(circuit);
+    const found = findCurrents(simulate(text, { currents: true, files }));
+    if ("reason" in found) throw new Error(found.reason);
+    const live = livePins(circuit);
+    const pins = live.map(({ terminals }) => terminals);
+    const recording = new Recording(found.from, found.set, { pins, nodes: [] });
+    const open = circuit.nets.filter((net) => !recording.isBalanced(pinsOfNet(net, live)));
+    const isKnown = (net: (typeof open)[number]) => {
+      const bits = [...circuit.buses].flatMap(([name, width]) => bitNames(name, width));
+      const isBit = bits.includes(circuit.names.get(net) ?? "");
+      // Outputs take their current from ground, without a wire in the drawing.
+      const isHidden = isBit || circuit.names.get(net) === "0";
+      return !isHidden && !net.pins.some(({ component }) => isLogic(component.kind));
+    };
+    expect(open.filter(isKnown).map((net) => circuit.names.get(net))).toEqual([]);
+    // No terminal of a digital part is made up.
+    for (const { pin, terminals } of live) {
+      if (isLogic(pin.component.kind)) expect(terminals).toEqual([]);
+    }
+  },
+);
+
 test("every kind of part was measured", () => {
-  const live = CATALOGUE.filter(({ group }) => group !== "wiring").map(
+  const live = CATALOGUE.filter(({ group }) => group !== "wiring" && group !== "logic").map(
     ({ kind }) => kind,
   );
   expect(live.filter((kind) => !kinds.has(kind))).toEqual([]);
@@ -178,7 +210,7 @@ function isSilentInside(instance: string, text: string): boolean {
 }
 
 /** What makes a `W` a line of HSPICE and not a switch. */
-const MATRICES = /\b(rlgcmodel|rlgcfile|umodel)\s*=/i;
+const MATRICES = /\b(rlgcmodel|rlgcfile|umodel|tablemodel)\s*=/i;
 const isSilent = (
   { name, values }: SchematicDocument["components"][number],
   text: string,

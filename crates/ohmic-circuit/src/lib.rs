@@ -365,7 +365,7 @@ fn lines(elaborator: &mut Elaborator) -> HashSet<String> {
         |analysis: &AnalysisSpec| matches!(analysis, AnalysisSpec::Sensitivity { .. });
     if elaborator.requests.analyses.iter().any(is_sensitivity) {
         for line in &elaborator.lines {
-            if matches!(line.law, LineLaw::Coupled(_)) {
+            if matches!(line.law, LineLaw::Coupled(_) | LineLaw::Sampled(_)) {
                 let message = format!(
                     "`.sens` has a column for the length of `{}`, but none for its matrices",
                     line.name

@@ -8,9 +8,12 @@ from pathlib import Path
 
 import pytest
 
+import ohmic
 from conftest import ROOT
+from gain_picture import picture
 
 GUIDE = ROOT / "docs" / "library" / "python.md"
+LESSON = ROOT / "docs" / "tutorial" / "python.md"
 README = ROOT / "python" / "README.md"
 FENCE = "```python\n"
 
@@ -47,12 +50,17 @@ def run(example: Example, folder: Path) -> str:
     return ran.stdout.rstrip()
 
 
-def test_the_guide_has_its_examples() -> None:
+def test_the_pages_have_their_examples() -> None:
     assert len(examples(GUIDE)) >= 8
+    assert len(examples(LESSON)) == 3
 
 
-@pytest.mark.parametrize("example", examples(GUIDE), ids=lambda example: f"line-{example.line}")
-def test_an_example_of_the_guide(example: Example, tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "example",
+    [*examples(GUIDE), *examples(LESSON)],
+    ids=lambda example: f"line-{example.line}",
+)
+def test_an_example_of_a_page(example: Example, tmp_path: Path) -> None:
     if "matplotlib" in example.program:
         pytest.importorskip("matplotlib")
     assert example.promised is not None, "say what it prints"
@@ -62,3 +70,15 @@ def test_an_example_of_the_guide(example: Example, tmp_path: Path) -> None:
 def test_the_readme(tmp_path: Path) -> None:
     [example] = examples(README)
     assert run(example, tmp_path)
+
+
+def test_the_picture_of_the_lesson() -> None:
+    """`UPDATE_DRAWINGS=1` writes it again."""
+    _, sweep, _ = examples(LESSON)
+    netlist = sweep.program.split('"""')[1]
+    values = {"re": [500, 1000, 2000]}
+    now = picture(ohmic.Circuit(netlist).sweep(values, ".ac dec 20 10 100meg"))
+    path = LESSON.with_name("gain.svg")
+    if os.environ.get("UPDATE_DRAWINGS"):
+        path.write_text(now)
+    assert path.read_text() == now

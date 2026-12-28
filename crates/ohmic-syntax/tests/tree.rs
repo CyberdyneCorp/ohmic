@@ -84,6 +84,7 @@ fn element_arguments() {
         ("X1 a b sub PARAMS:w=1 l=2", "a b sub params: w=1 l=2"),
         ("Q1 (c b e) mod ic=(1,2)", "[c b e] mod ic=1,2"),
         ("D1 a 0 d is=1, n=2", "a 0 d is=1 n=2"),
+        ("W1 a 0 data=(2, (0 5 -1), (1meg 7, 1)) n=2", "a 0 data=2,0,5,-1,1meg,7,1 n=2"),
         ("R1 a 0 file=\"My File\"", "a 0 file=\"My File\""),
     ] {
         assert_eq!(show(&element(text).args), expected, "{text}");

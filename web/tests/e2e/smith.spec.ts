@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, type Locator, type Page, test } from "@playwright/test";
-import { expectGoodPage, open, openExample, run, scope as pane, setNetlist, show, status } from "./helpers";
+import { expectGoodPage, open, openExample, runWritten, scope as pane, setNetlist, show, status } from "./helpers";
 
 /** Three iterations are too few for some points, which leaves holes. */
 const STEPS = `Load-pull at three supplies
@@ -38,7 +38,7 @@ const finished = async (page: Page) => {
 async function simulate(page: Page, text: string): Promise<Locator> {
   await open(page);
   await setNetlist(page, text);
-  await run(page);
+  await runWritten(page);
   await finished(page);
   await show(page, "Oscilloscope");
   return pane(page);

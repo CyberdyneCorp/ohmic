@@ -71,6 +71,8 @@ pub const INFORMATION_IGNORED: &str = "W0601";
 pub const WAVEFORM_ADJUSTED: &str = "W0602";
 /// A model parameter that is not given has another default in this dialect.
 pub const OTHER_DEFAULT: &str = "W0603";
+/// One statement gives a parameter more than once.
+pub const REPEATED_PARAMETER: &str = "W0604";
 
 /// A statement with an unknown keyword.
 pub const UNKNOWN_COMMAND: &str = "E0701";

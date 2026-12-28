@@ -7,7 +7,7 @@ use super::LineInstance;
 use super::growth::{self, Growth, USUAL_CUTOFF};
 use super::law::Telegraph;
 use super::matrix::Matrix;
-use super::modes::Totals;
+use super::modes::{Relaxations, Totals};
 use crate::params::Reader;
 
 /// Parameters of `ltra` that steer the algorithms of ngspice.
@@ -97,7 +97,7 @@ pub(super) fn single(
         growth: if is_ltra {
             Growth::NONE
         } else {
-            Growth { skin: total("rs")?, leak: total("gd")?, cutoff: cutoff(&mut reader)? }
+            Growth::new(total("rs")?, total("gd")?, cutoff(&mut reader)?)
         },
     };
     if !nominal.is_supported() {
@@ -145,7 +145,17 @@ pub(super) fn coupled(
             return too_lossy(&reader);
         }
     }
-    let totals = Totals { resistance, inductance, conductance, capacitance, skin, leak, cutoff };
+    let relaxations = Relaxations::default();
+    let totals = Totals {
+        resistance,
+        inductance,
+        conductance,
+        capacitance,
+        skin,
+        leak,
+        cutoff,
+        relaxations,
+    };
     Ok((totals, length, reader.finish()?))
 }
 

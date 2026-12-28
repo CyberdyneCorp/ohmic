@@ -221,7 +221,7 @@ impl Elaborator {
         let model = self.next_word(&mut parts)?;
         let model = self.scopes.model(parts.scope, &model, &["cpl"])?;
         let params = self.params(&mut parts, &LENGTH)?;
-        self.finish_coupled(parts, nodes, model, params.number("len"))
+        self.finish_several(parts, nodes, LineLaw::Coupled(model), params.number("len"))
     }
 
     /// The next `count` nodes.
@@ -238,22 +238,16 @@ impl Elaborator {
     }
 
     /// Adds coupled lines with a `cpl` card.
-    pub(super) fn finish_coupled(
+    pub(super) fn finish_several(
         &mut self,
         parts: Parts<'_>,
         nodes: Vec<Unknown>,
-        card: Arc<ModelCard>,
+        law: LineLaw,
         length: Option<f64>,
     ) -> Option<()> {
         let info = self.line_info(&parts);
-        let line = LineInstance {
-            name: parts.name,
-            nodes,
-            law: LineLaw::Coupled(card),
-            length,
-            start: None,
-            copies: info.copies,
-        };
+        let line =
+            LineInstance { name: parts.name, nodes, law, length, start: None, copies: info.copies };
         self.add_line(info, line)
     }
 

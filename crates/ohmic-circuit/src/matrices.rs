@@ -12,7 +12,7 @@ type Lists<'a> = Vec<(&'a Key, Vec<Value>)>;
 /// otherwise. What comes before the first parameter is not among them.
 pub(crate) fn lists<'a>(kind: Option<&str>, args: &'a [Arg]) -> Lists<'a> {
     let mut found = Vec::new();
-    if matches!(kind, Some("cpl" | "w")) {
+    if matches!(kind, Some("cpl" | "w" | "sp")) {
         collect(args, &mut found);
     }
     found

@@ -95,7 +95,7 @@
 .scope-bar {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2) var(--space-4);
+  gap: var(--space-2);
 }
 
 .scope-bar:empty {
@@ -133,6 +133,39 @@
 
 .scope-switch .button:focus-visible {
   z-index: 1;
+}
+
+/* The run that others are compared with */
+
+.scope-kept {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-small);
+}
+
+.scope-kept[hidden] {
+  display: none;
+}
+
+/* The same dashes as on the screen. */
+.scope-kept-sample {
+  width: 2.2rem;
+  height: 2px;
+  background: repeating-linear-gradient(90deg, var(--ink) 0 9px, transparent 9px 13px);
+}
+
+.scope-kept .field {
+  flex: 0 1 14rem;
+  min-width: 0;
+  min-height: 2.25rem;
+  padding: 0 var(--space-2);
+}
+
+.scope-kept .button {
+  min-height: 2.25rem;
+  padding: 0 var(--space-3);
 }
 
 /* Controls */
@@ -458,9 +491,9 @@
 }
 
 @media (max-width: 40rem) {
+  /* The tops of the knobs stay visible, and show that there is more below. */
   .scope-screen {
-    aspect-ratio: auto;
-    height: 21rem;
+    height: clamp(14rem, 100cqh - 6.5rem, 36rem);
   }
 
   /* A round chart uses all of the width. */
@@ -501,4 +534,57 @@
 
 .scope-now[hidden] {
   display: none;
+}
+
+/* Without a kept run it takes no room between the screen and the controls. */
+.scope-comparison:not(:has(> :not([hidden], :empty))) {
+  display: none;
+}
+
+.scope-comparison [role="status"] {
+  color: var(--ink-soft);
+  font-size: var(--text-small);
+}
+
+/* A phone, upright or on its side: one row of switches, which moves sideways. */
+@media (max-width: 40rem), (max-width: 55.99rem) and (max-height: 30rem) {
+  .scope {
+    gap: var(--space-2);
+  }
+
+  .scope-screen {
+    height: clamp(12.5rem, 100cqh - 6.5rem, 36rem);
+  }
+
+  .scope-bar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .scope-switch {
+    flex: none;
+  }
+
+  .scope-switch:last-child {
+    margin-left: 0;
+  }
+
+  .scope-switch .button:focus-visible {
+    outline-offset: -3px;
+  }
+}
+
+/* On its side, all of the waveform stays visible above a slider. Round charts and the two plots of a response need more. */
+@media (min-width: 40.01rem) and (max-width: 55.99rem) and (max-height: 30rem) {
+  .scope:not([data-view="smith"], [data-view="bode"]) .scope-screen {
+    height: clamp(8rem, 100cqh - 4rem, 36rem);
+  }
+}
+
+/* Room for fingers. */
+@media (pointer: coarse) {
+  .scope-switch .button {
+    min-height: 2.75rem;
+  }
 }

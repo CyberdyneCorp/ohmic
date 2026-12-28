@@ -207,19 +207,16 @@ mod tests {
     /// finds its answers in the table.
     #[test]
     fn a_table_covers_short_and_long_analyses() {
-        for growth in [
-            Growth { skin: 1e-3, leak: 0.0, cutoff: 1e13 },
-            Growth { skin: 0.0, leak: 1.2e-13, cutoff: 1e13 },
-        ] {
+        for growth in [Growth::new(1e-3, 0.0, 1e13), Growth::new(0.0, 1.2e-13, 1e13)] {
             let line = Telegraph {
                 resistance: 0.0,
                 inductance: 2.5e-9,
                 conductance: 0.0,
                 capacitance: 1e-12,
-                growth,
+                growth: growth.clone(),
             };
             let waves = Waves::new(&line);
-            let table = Table::new(waves, waves.arrival(), 50e-12);
+            let table = Table::new(waves.clone(), waves.arrival(), 50e-12);
             for t in [1e-19, 1e-3, 1.0, 1e4] {
                 let is_there = table.own_curve().cell(t).is_some();
                 assert!(is_there && table.far_curve().cell(t).is_some(), "{t} {growth:?}");
@@ -233,20 +230,20 @@ mod tests {
     #[test]
     fn a_table_replaces_the_inversion() {
         for growth in [
-            Growth { skin: 1e-5, leak: 0.0, cutoff: 1e13 },
-            Growth { skin: 3e-4, leak: 1.2e-11, cutoff: 1e13 },
-            Growth { skin: 0.0, leak: 1.2e-11, cutoff: 5e9 },
+            Growth::new(1e-5, 0.0, 1e13),
+            Growth::new(3e-4, 1.2e-11, 1e13),
+            Growth::new(0.0, 1.2e-11, 5e9),
         ] {
             let line = Telegraph {
                 resistance: 0.0,
                 inductance: 250e-9,
                 conductance: 0.0,
                 capacitance: 80e-12,
-                growth,
+                growth: growth.clone(),
             };
             let waves = Waves::new(&line);
             let arrival = waves.arrival();
-            let table = Table::new(waves, arrival, 5e-9);
+            let table = Table::new(waves.clone(), arrival, 5e-9);
             let near = |found: f64, exact: f64, scale: f64| {
                 assert!((found - exact).abs() <= 1e-7 * scale, "{found} {exact} {growth:?}");
             };

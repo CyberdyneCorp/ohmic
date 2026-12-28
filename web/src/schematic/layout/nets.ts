@@ -5,7 +5,7 @@
  */
 
 import type { ComponentKind } from "../../contracts";
-import { sidesOf } from "../model/block";
+import { isBox, sidesOfPart } from "../model/block";
 import { parseNumber } from "../model/values";
 import { GROUND, type Part } from "./plan";
 
@@ -51,11 +51,13 @@ const INPUTS: Partial<Record<ComponentKind, string[]>> = {
   ...{ npn: ["b"], pnp: ["b"], njf: ["g"], pjf: ["g"], nmos: ["g"], pmos: ["g"] },
   ...{ "nmos-body": ["g", "b"], "pmos-body": ["g", "b"], switch: ["on", "ref"] },
   opamp: ["plus", "minus"],
+  ...{ inverter: ["a"], buffer: ["a"], flipflop: ["d", "clk"] },
+  ...{ and: ["a", "b"], nand: ["a", "b"], or: ["a", "b"], nor: ["a", "b"], xor: ["a", "b"] },
 };
 
-function inputsOf({ kind, values }: Part): string[] {
-  if (kind !== "block") return INPUTS[kind] ?? [];
-  const [left, right] = sidesOf(values["pins"] ?? "");
+function inputsOf(part: Part): string[] {
+  if (!isBox(part.kind)) return INPUTS[part.kind] ?? [];
+  const [left, right] = sidesOfPart(part);
   // The ends of a part with two nodes are no input and output.
   return right.length === 0 || left[0] === "+" ? [] : left;
 }

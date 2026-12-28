@@ -5,10 +5,9 @@ use std::sync::Arc;
 
 use ohmic_base::{Diagnostic, Dialect, Span, Unknown};
 use ohmic_device::{CircuitLayout, ElementSpec, Layout as _, Options};
-use ohmic_event::{CodeInstance, LineInstance};
+use ohmic_event::{CodeInstance, LineInstance, LineTables};
 use ohmic_syntax::{Definition, Element, Node, Statement, Subcircuit, Value, Word};
 
-use crate::args::Flat;
 use crate::code;
 use crate::command::Requests;
 use crate::detach::Port;
@@ -75,6 +74,8 @@ pub(crate) struct Elaborator {
     pub(crate) drafts: Vec<Draft>,
     pub(crate) code_drafts: Vec<CodeDraft>,
     pub(crate) lines: Vec<LineInstance>,
+    /// The tables of lines, by the name of their model and the number of conductors.
+    pub(crate) line_tables: HashMap<(String, usize), Arc<LineTables>>,
     /// The `K` of PSpice between lines.
     pub(crate) line_couplings: Vec<LineCoupling>,
     /// The digital devices of `PSpice`.
@@ -129,6 +130,7 @@ impl Elaborator {
             drafts: Vec::new(),
             code_drafts: Vec::new(),
             lines: Vec::new(),
+            line_tables: HashMap::new(),
             line_couplings: Vec::new(),
             primitives: Digital::default(),
             coupled: HashSet::new(),
@@ -224,12 +226,12 @@ impl Elaborator {
 
     /// Whether a limit was reached.
     pub(crate) const fn is_aborted(&self) -> bool {
-        self.aborted
+        self.aborted || self.scopes.has_too_many_values()
     }
 
     fn statements(&mut self, scope: ScopeId, statements: &[&Statement]) {
         for statement in statements {
-            if self.aborted || self.scopes.is_stopped() {
+            if self.is_aborted() || self.scopes.is_stopped() {
                 return;
             }
             if let Statement::Element(element) = statement
@@ -256,7 +258,7 @@ impl Elaborator {
     /// Expands `xname nodes subcircuit [params:] [name=value ...]`. `None`
     /// means that an error was reported.
     fn instance(&mut self, caller: ScopeId, element: &Element) -> Option<()> {
-        let mut flat = Flat::new(&element.args);
+        let mut flat = self.scopes.arguments(&element.args);
         flat.positional.retain(|value| !matches!(value, Value::Word(w) if w.text == "params:"));
         let Some(Value::Word(name)) = flat.positional.pop_last() else {
             let message = "expected `xname nodes subcircuit name=value ...`";
@@ -510,7 +512,10 @@ impl Elaborator {
         } else {
             "connect the two sides with an `adc_bridge` or `dac_bridge`"
         };
-        for (&node, &span) in &self.digital {
+        // In the order of their places, so that every run has the same messages.
+        let mut digital: Vec<_> = self.digital.iter().map(|(&node, &span)| (node, span)).collect();
+        digital.sort_by_key(|(node, span)| (span.source, span.start, node.0));
+        for (node, span) in digital {
             if self.connected.contains(&node) {
                 let name = self.layout.name(node).to_owned();
                 let message = format!("the node `{name}` is digital here but analog elsewhere");

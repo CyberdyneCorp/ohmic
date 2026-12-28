@@ -4,7 +4,7 @@ import { extremesOf } from "../dsp/decimate";
 import { type Analysed, analysed, analysedRange, levelOf, scaleUnit } from "../model/analysis";
 import type { Range } from "../model/axis";
 import type { Channel } from "../model/channels";
-import { linearScale, spanOf } from "../model/fit";
+import { heldSpan, linearScale } from "../model/fit";
 import { axisFor, pickOutput, type Scene } from "../model/scene";
 import { legendOf, type LinesPlot, type Mark, pane, type Trace, tracesOf } from "./plot";
 import { timeAxis } from "./time";
@@ -24,7 +24,7 @@ export function mainSpectrum(scene: Scene): { channel: Channel; found: Analysed 
 }
 
 export function spectrumPlot(scene: Scene): LinesPlot | null {
-  const { scale, log, depth } = scene.state.spectrum;
+  const { scale, log } = scene.state.spectrum;
   const part = analysedPart(scene);
   let full: Range | null = null;
   const traces = tracesOf(scene, (curve, channel) => {
@@ -37,25 +37,28 @@ export function spectrumPlot(scene: Scene): LinesPlot | null {
     return { x: frequencies, y: found.levels(scale), unit: scaleUnit(scale, unit) };
   });
   if (!full) return null;
+  full = scene.hold(`${scene.table.key} frequencies ${log}`, full);
   const axis = axisFor(scene, full, { title: "Frequency", unit: "Hz", log });
   const units = new Set(traces.map(({ unit }) => unit));
   const unit = units.size === 1 ? [...units][0]! : scale === "linear" ? "" : "dB";
-  const vertical = scale === "linear" ? amplitudes(traces, axis) : decibels(traces, log, depth);
+  const vertical = scale === "linear" ? amplitudes(scene, traces, axis) : decibels(scene, traces);
   const title = scale === "linear" ? "RMS value" : "Level";
   const main = pane(title, unit, traces, { ...vertical, marks: harmonicMarks(scene) });
   return { kind: "lines", axis, full, panes: [main], legend: legendOf(scene), trigger: null };
 }
 
-function amplitudes(traces: Trace[], { low, high }: { low: number; high: number }) {
-  const span = spanOf(traces, [low, high]);
+function amplitudes(scene: Scene, traces: Trace[], { low, high }: { low: number; high: number }) {
+  const span = heldSpan(scene, "amplitude", traces, [low, high]);
   return linearScale(span && [0, span[1] * 1.05]);
 }
 
 /** From a round level above everything down, so that it stays when the view moves. */
-function decibels(traces: Trace[], log: boolean, depth: number) {
+function decibels({ state, hold, table }: Scene, traces: Trace[]) {
+  const { log, depth, scale } = state.spectrum;
   // A logarithmic axis has no place for the mean value in bin 0.
   const tops = traces.map(({ y }) => extremesOf(y).of(log ? 1 : 0, y.length)[1]);
-  const highest = Math.max(...tops.filter(Number.isFinite), -300);
+  const now = Math.max(...tops.filter(Number.isFinite), -300);
+  const [, highest] = hold(`${table.key} ${scale}`, [now, now]);
   const high = Math.ceil((highest + 3) / 10) * 10;
   const step = depth > 120 ? 40 : depth > 60 ? 20 : 10;
   const ticks = Array.from({ length: Math.floor(depth / step) + 1 }, (_, i) => high - i * step);

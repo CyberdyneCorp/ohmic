@@ -65,7 +65,7 @@ It prints:
   `null`, and an `error` that says why.
 - The exit code is 0 for success, 1 if an analysis failed, and 2 for mistakes in the netlist or the options. With 1 there is still an object, with
   the results that worked. This function gives up instead.
-- Add `--no-script` for netlists whose `.control` scripts you do not want to run. Scripts can write files.
+- Add `--no-script` for netlists whose `.control` scripts you do not want to run. Scripts and Verilog modules can write files; with this option nothing in a netlist can.
 
 The guide describes [every member of the object](../guide/command-line.md#output).
 

@@ -3,6 +3,7 @@
 import type { GridPoint, SchematicComponent, SchematicProblem, SchematicWire } from "../../contracts";
 import { svg } from "../../dom";
 import { type Box, bodyOf, pinsOf } from "../model/geometry";
+import { isBox } from "../model/block";
 import { drawBlock } from "./block";
 import { directionOf, flagWidth, LINE, placesForWords, type Words } from "./labels";
 import { probeWords } from "./probes";
@@ -14,7 +15,7 @@ function placement({ at, rotation, mirrored }: SchematicComponent): string {
 }
 
 export function drawSymbol(component: SchematicComponent): SVGGElement {
-  if (component.kind === "block") return drawBlock(component);
+  if (isBox(component.kind)) return drawBlock(component);
   const { lines, filled, body } = symbolOf(component.kind);
   const group = svg("g", { transform: placement(component) });
   if (body) group.append(svg("path", { class: "sch-body", d: body }));
@@ -110,9 +111,9 @@ export function drawComponent(
   return svg("g", {}, drawSymbol(component), ...(words ?? usual()).map(drawWords));
 }
 
-export const drawWire = ({ from, to }: Pick<SchematicWire, "from" | "to">): SVGLineElement =>
+export const drawWire = ({ from, to }: Pick<SchematicWire, "from" | "to">, isBus = false): SVGLineElement =>
   svg("line", {
-    class: "sch-wire",
+    class: isBus ? "sch-wire bus" : "sch-wire",
     x1: from.x * UNIT,
     y1: from.y * UNIT,
     x2: to.x * UNIT,

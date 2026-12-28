@@ -34,6 +34,7 @@ import { h } from "../dom";
 import { Emitter } from "../emitter";
 import { Live } from "./live";
 import { type Link, Readings } from "./readings";
+import { Slides } from "./slides";
 import { statusOf } from "./status";
 import "./workbench.css";
 
@@ -75,9 +76,16 @@ class Workbench implements WorkbenchHandle {
   readonly #editor: EditorHandle;
   readonly #scope: ScopeHandle;
   readonly #live = new Live();
+  readonly #slides = new Slides({
+    start: () => this.#start(true, true),
+    isCurrent: () => this.#ran === this.#version,
+    note: (text) => this.#schematic.noteSliders(text),
+  });
 
   /** Whether the netlist is the one of the drawing. */
   #follows = false;
+  /** The files that the drawing gave with its netlist. */
+  #ownFiles: Record<string, string> = {};
   /** Whether somebody changed the netlist by hand. */
   #isEdited = false;
   /** The text that was drawn last, for those who undo that. */
@@ -93,6 +101,8 @@ class Workbench implements WorkbenchHandle {
   /** Whether the drawing was told that the netlist is another one. */
   #isApart = false;
   #result: SimulationResult | null = null;
+  /** How the last simulation ended. */
+  #last: BenchStatus | null = null;
   #timer: ReturnType<typeof setTimeout> | null = null;
   #limit: ReturnType<typeof setTimeout> | null = null;
 
@@ -104,7 +114,7 @@ class Workbench implements WorkbenchHandle {
     this.#panes.schematic.replaceChildren(this.#drawingNote, drawing);
     this.#panes.netlist.replaceChildren(this.#netlistNote, netlist);
     this.#panes.readings.replaceChildren(this.#readings.element);
-    this.#schematic = options.mountSchematic(drawing, { document: emptySchematic() });
+    this.#schematic = options.mountSchematic(drawing, { document: emptySchematic(), sliders: this.#panes.sliders });
     this.#editor = options.mountEditor(netlist, { document: EMPTY_NETLIST });
     this.#scope = options.mountScope(this.#panes.scope, {});
     this.#connect();
@@ -120,7 +130,7 @@ class Workbench implements WorkbenchHandle {
   getCircuit(): Circuit {
     const schematic = this.#schematic.getDocument();
     const netlist = this.#editor.getDocument();
-    if (this.#follows) return { kind: "schematic", schematic, files: netlist.files };
+    if (this.#follows) return { kind: "schematic", schematic, files: this.#otherFiles(netlist) };
     const circuit: Circuit = { kind: "netlist", netlist };
     if (this.#isEdited) circuit.isEdited = true;
     return this.#hasDrawing ? { ...circuit, schematic } : circuit;
@@ -142,6 +152,7 @@ class Workbench implements WorkbenchHandle {
       this.#follow(this.#schematic.getNetlist(), circuit.files ?? {});
     } else {
       this.#follows = false;
+      this.#ownFiles = {};
       this.#isEdited = circuit.isEdited ?? false;
       this.#setNetlist(circuit.netlist);
     }
@@ -162,6 +173,7 @@ class Workbench implements WorkbenchHandle {
 
   stop(): void {
     this.#live.halt();
+    this.#slides.forget();
     this.#options.simulator.stop();
   }
 
@@ -185,6 +197,7 @@ class Workbench implements WorkbenchHandle {
     this.#schematic.on("run", () => this.run());
     this.#schematic.on("probe", ({ signal }) => this.#scope.showSignal(signal));
     this.#schematic.on("change", (change) => this.#drawn(change));
+    this.#schematic.on("slid", () => this.#letGo());
     this.#schematic.on("currents", () => this.#showCurrents());
     this.#schematic.on("time", ({ time }) => this.#scope.showTime(time));
   }
@@ -197,19 +210,38 @@ class Workbench implements WorkbenchHandle {
 
   #edited(netlist: NetlistDocument): void {
     // Undoing every edit makes it follow the drawing again.
-    this.#follows = this.#hasDrawing && netlist.text === this.#schematic.getNetlist().text;
-    this.#isEdited = !this.#follows || Object.keys(netlist.files).length > 0;
+    const { text, files } = this.#schematic.getNetlist();
+    const hasFiles = Object.entries(files).every(([name, own]) => netlist.files[name] === own);
+    this.#follows = this.#hasDrawing && netlist.text === text && hasFiles;
+    if (this.#follows) this.#ownFiles = files;
+    this.#isEdited = !this.#follows || Object.keys(this.#otherFiles(netlist)).length > 0;
     this.#changed();
   }
 
-  #drawn({ document, netlist, isOther }: SchematicEvents["change"]): void {
+  #drawn({ document, netlist, isOther, isSliding }: SchematicEvents["change"]): void {
+    if (isSliding && this.#follows) return this.#slide(netlist);
     if (this.#comesBack(document)) return;
     if (this.#follows || (isOther && !this.#isEdited)) {
       if (isOther) this.#clear();
-      this.#follow(netlist, isOther ? {} : this.#editor.getDocument().files);
+      this.#follow(netlist, isOther ? {} : this.#otherFiles());
     }
     this.#showNotes();
     this.#events.emit("change", this.getCircuit());
+  }
+
+  /** Takes over a value from a moving slider, and simulates at once. */
+  #slide(netlist: GeneratedNetlist): void {
+    this.#take(netlist, this.#otherFiles());
+    this.#events.emit("change", this.getCircuit());
+    if (!this.#live.isOn) return;
+    this.#scope.holdScales(true);
+    this.#slides.moved(performance.now());
+  }
+
+  #letGo(): void {
+    if (!this.#slides.isHeld) return;
+    this.#slides.letGo(performance.now());
+    if (!this.#isRunning && this.#ran === this.#version && this.#last) this.#say(this.#last);
   }
 
   #changed(): void {
@@ -220,10 +252,21 @@ class Workbench implements WorkbenchHandle {
     this.#events.emit("change", this.getCircuit());
   }
 
-  #follow({ text }: GeneratedNetlist, files: Record<string, string>): void {
+  /** Files that somebody added to the netlist, and not the drawing. */
+  #otherFiles({ files } = this.#editor.getDocument()): Record<string, string> {
+    return Object.fromEntries(Object.entries(files).filter(([name]) => !Object.hasOwn(this.#ownFiles, name)));
+  }
+
+  /** Puts the netlist of the drawing, with its files and others, into the editor. */
+  #take({ text, files }: GeneratedNetlist, others: Record<string, string>): void {
+    this.#ownFiles = files;
+    this.#setNetlist({ text, files: { ...others, ...files } });
+  }
+
+  #follow(netlist: GeneratedNetlist, others: Record<string, string>): void {
     this.#follows = true;
     this.#isEdited = false;
-    this.#setNetlist({ text, files });
+    this.#take(netlist, others);
     this.#showCurrents();
   }
 
@@ -280,6 +323,7 @@ class Workbench implements WorkbenchHandle {
       this.#follow(this.#schematic.getNetlist(), netlist.files);
     } else if (document === before && this.#follows) {
       this.#follows = false;
+      this.#ownFiles = {};
       this.#isEdited = isEdited;
       this.#setNetlist(netlist);
     } else {
@@ -328,7 +372,7 @@ class Workbench implements WorkbenchHandle {
     const use = h("button", { class: "button", type: "button" }, "Use the drawing");
     use.title = "Replaces the netlist by that of the drawing";
     use.addEventListener("click", () => {
-      this.#follow(this.#schematic.getNetlist(), this.#editor.getDocument().files);
+      this.#follow(this.#schematic.getNetlist(), this.#otherFiles());
       this.#showNotes();
       this.#events.emit("change", this.getCircuit());
       const kept = h("p", {}, "The drawing gives the netlist again. Your text is kept: see File, Restore.");
@@ -345,6 +389,7 @@ class Workbench implements WorkbenchHandle {
     this.stop();
     this.#isRunning = false;
     this.#result = null;
+    this.#last = null;
     this.#scope.setResult(null);
     this.#readings.clear();
     this.#say({ state: "ready", text: "Ready" });
@@ -366,6 +411,7 @@ class Workbench implements WorkbenchHandle {
     if (version === this.#ran) return;
     this.#showProblems(report.diagnostics);
     this.#readings.showMessages(report.diagnostics);
+    if (this.#slides.isBusy) return;
     if (report.runnable && this.#live.isDue(performance.now())) this.#start(true);
     else this.#sayChanged(report);
   }
@@ -385,24 +431,28 @@ class Workbench implements WorkbenchHandle {
     else this.#say({ state: "ready", text: runnable ? "Ready" : "No analysis yet" });
   }
 
-  #start(isByItself: boolean): void {
+  /** `isSlide` is for a value of a slider, which leaves the scales of the scope as they are. */
+  #start(isByItself: boolean, isSlide = false): void {
     if (this.#limit) clearTimeout(this.#limit);
     // The end of the simulation before must not look like the end of this one.
     const run = ++this.#run;
     const start = performance.now();
+    const name = this.#follows ? this.#schematic.describe() : "";
     this.#options.simulator.stop();
+    if (!isSlide && (!isByItself || this.#ran !== this.#version)) this.#scope.holdScales(false);
     this.#ran = this.#version;
     this.#live.started(start);
+    this.#slides.started(start);
     this.#isRunning = true;
     this.#editor.setRunning(true);
     if (!isByItself) this.#say({ state: "running", text: "Running" });
     const show = (result: SimulationResult) => {
       if (run !== this.#run) return;
       const time = performance.now() - start;
-      if (result.status !== "running") return this.#finish(result, time);
-      if (isByItself && time < QUIET) return;
+      if (result.status !== "running") return this.#finish(result, time, name);
+      if (isByItself && (time < QUIET || this.#slides.isHeld)) return;
       this.#say({ state: "running", text: "Running" });
-      this.#scope.setResult(result);
+      this.#scope.setResult(result, name);
       this.#readings.show(result);
     };
     const currents = this.#follows && this.#schematic.wantsCurrents();
@@ -410,34 +460,37 @@ class Workbench implements WorkbenchHandle {
     void this.#options.simulator.run({ netlist: this.#editor.getDocument(), currents }, show);
   }
 
-  #finish(result: SimulationResult, time: number): void {
+  #finish(result: SimulationResult, time: number, name: string): void {
     if (this.#limit) clearTimeout(this.#limit);
     this.#live.ended(performance.now());
-    this.#scope.setResult(result);
+    this.#isRunning = false;
+    this.#scope.setResult(result, name);
     for (const signal of newlyRequested(result, this.#result)) this.#scope.showSignal(signal);
     this.#result = result;
-    this.#isRunning = false;
     this.#editor.setRunning(false);
     this.#editor.setDiagnostics(result.diagnostics);
     const isCurrent = this.#ran === this.#version;
+    // Between two values of a slider, nothing on the sheet may go away.
+    const isClose = isCurrent || this.#slides.isHeld;
     this.#readings.show(result);
-    if (isCurrent) {
-      this.#showProblems(result.diagnostics);
-      if (this.#follows) this.#schematic.setOperatingPoint(operatingPoint(result));
-    }
-    this.#showCurrents();
-    this.#say(isCurrent ? statusOf(result, time) : { state: "changed", text: "Changed. Press Run." });
+    if (isCurrent) this.#showProblems(result.diagnostics);
+    if (isClose && this.#follows) this.#schematic.setOperatingPoint(operatingPoint(result));
+    this.#showCurrents(isClose);
+    this.#last = statusOf(result, time);
+    // Said once at the end, and not for every value on the way.
+    if (!this.#slides.isHeld) this.#say(isCurrent ? this.#last : { state: "changed", text: "Changed. Press Run." });
+    this.#slides.ended(performance.now());
     this.#events.emit("result", result);
   }
 
   /** Moves charges in the drawing, while the last result is one of it. */
-  #showCurrents(): void {
+  #showCurrents(isClose = this.#ran === this.#version): void {
     const wasApart = this.#isApart;
     this.#isApart = !this.#follows;
     if (this.#isApart) return this.#schematic.showCurrents(null, BY_HAND);
     if (wasApart) this.#schematic.showCurrents(null);
     const result = this.#result;
-    if (!result || this.#isRunning || this.#ran !== this.#version) return;
+    if (!result || this.#isRunning || !isClose) return;
     this.#schematic.showCurrents(result);
     const isMissing = this.#schematic.wantsCurrents() && !this.#hasCurrents;
     const isMoving = result.analyses.some(({ name }) => name === "tran" || name === "op");

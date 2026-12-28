@@ -207,6 +207,7 @@ describe("problems", () => {
     expect(problems(drawing(complete, loop))).toEqual([]);
     expect(generateNetlist(emptySchematic())).toEqual({
       text: "Untitled circuit\n\n\n.end\n",
+      files: {},
       nodes: {},
       origins: [null, null],
       problems: [],

@@ -107,6 +107,9 @@ impl Elaborator {
             _ if failed => Ok(None),
             Ok(program) => {
                 if let Some(owner) = owner {
+                    if self.scopes.count_values(program.size(), expr.span()).is_none() {
+                        return Ok(None);
+                    }
                     self.add_memories(owner, expr.span(), memories);
                 }
                 let place = |input| match usize::checked_sub(input, QUANTITIES) {

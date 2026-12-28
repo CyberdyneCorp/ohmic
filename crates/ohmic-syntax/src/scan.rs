@@ -15,8 +15,10 @@ const MAX_GROUPS: usize = 8;
 
 /// The word before a function of the Laplace variable.
 const LAPLACE: &str = "laplace";
-/// The parameter of a `W` that names a file.
-const FILE_OF_MATRICES: &str = "rlgcfile";
+/// The parameter with the numbers of a table over the frequency.
+const TABLE: &str = "data";
+/// The parameters of a `W` and of its tables that name a file.
+const FILES_OF_MATRICES: [&str; 2] = ["rlgcfile", "datafile"];
 /// That of a digital device `U` of `PSpice`.
 const FILE_OF_DIGITAL: &str = "file";
 
@@ -367,7 +369,11 @@ impl<'a> Scanner<'a> {
         }
         if self.take('(') {
             while !self.take(')') {
-                values.push(self.assigned_value(&key)?);
+                if key.name.text == TABLE && self.take('(') {
+                    self.row(&key, &mut values)?;
+                } else {
+                    values.push(self.assigned_value(&key)?);
+                }
                 self.take(',');
             }
             return Ok(Arg::Assign(key, values));
@@ -384,6 +390,15 @@ impl<'a> Scanner<'a> {
                 return Ok(Arg::Assign(key, values));
             }
         }
+    }
+
+    /// The rest of `(1meg 2.5 -0.5)`, a row of a table.
+    fn row(&mut self, key: &Key, values: &mut Vec<Value>) -> Scanned<()> {
+        while !self.take(')') {
+            values.push(self.assigned_value(key)?);
+            self.take(',');
+        }
+        Ok(())
     }
 
     fn assignment_follows(&self) -> bool {
@@ -432,7 +447,8 @@ impl<'a> Scanner<'a> {
     fn names_file(&self, key: &Key) -> bool {
         let is_digital =
             self.card.dialect() == Dialect::Pspice && self.card.keyword().starts_with('u');
-        key.name.text == FILE_OF_MATRICES || is_digital && key.name.text == FILE_OF_DIGITAL
+        FILES_OF_MATRICES.contains(&key.name.text.as_str())
+            || is_digital && key.name.text == FILE_OF_DIGITAL
     }
 
     fn assigned_value(&mut self, key: &Key) -> Scanned<Value> {

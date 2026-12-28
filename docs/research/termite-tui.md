@@ -1,5 +1,7 @@
 # Termite as the base of the simulator TUI
 
+A record from December 2026, before the first code of Ohmic, and not updated since. The [plan](../plan.md) has the present state.
+
 Source audited: `<ref>/termite` at `5e58a69` (version 1.1.0 in development, last release 1.0.0 on 2026-12-23).
 Paths below are relative to that repository; `T/` means `crates/termite/src/`, `R/` means `crates/termite-render/src/`.
 Status words: **implemented**, **partial**, **stub**, **absent**. "Probe" means the throwaway crate described in section 4.

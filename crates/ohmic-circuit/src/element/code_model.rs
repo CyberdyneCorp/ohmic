@@ -5,6 +5,7 @@
 //! nodes mean, up to the end of the port. [`PortKind`] lists them.
 
 use ohmic_base::{Span, Unknown};
+use ohmic_device::ParamValue;
 use ohmic_event::{CodeInstance, Connection, PortInfo, PortKind};
 use ohmic_syntax::{Value, Word};
 
@@ -99,6 +100,12 @@ impl Elaborator {
         };
         let kinds: Vec<_> = ohmic_event::models().collect();
         let card = self.scopes.model(parts.scope, &model, &kinds)?;
+        // Every element has the lists of its model for itself.
+        let lists = card.params.iter().map(|(_, value)| match value {
+            ParamValue::List(values) => values.len(),
+            _ => 0,
+        });
+        self.scopes.count_values(lists.sum(), parts.span)?;
         let infos = ohmic_event::ports(&card.kind)?;
         let mut tokens = Vec::new();
         for value in parts.args.positional.by_ref() {

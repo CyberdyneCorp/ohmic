@@ -15,6 +15,8 @@ export interface PlacedPin {
   component: SchematicComponent;
   pin: string;
   at: GridPoint;
+  /** How many bits it stands for. */
+  width: number;
 }
 
 export const keyOf = ({ x, y }: GridPoint): string => `${x},${y}`;
@@ -50,10 +52,11 @@ export function toDrawing(point: GridPoint, { at, rotation, mirrored }: Orientat
 }
 
 export function pinsOf(component: SchematicComponent): PlacedPin[] {
-  return shapeOf(component).pins.map(({ name, at }) => ({
+  return shapeOf(component).pins.map(({ name, at, width = 1 }) => ({
     component,
     pin: name,
     at: toDrawing(at, component),
+    width,
   }));
 }
 

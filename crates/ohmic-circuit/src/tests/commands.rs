@@ -132,12 +132,12 @@ fn options() {
 #[test]
 fn initial_voltages() {
     let deck = clean(
-        ".subckt s a\nR1 a b 1\nR2 b 0 1\n.ic v(b)=3\n.ends\nX1 n s\nR0 n 0 1\n\
-         .ic v(n)={1+1} V(x1.b)=4\n.nodeset v(n)=5",
+        ".subckt s a\nR1 a b 1\nR2 b c 1\nR3 c 0 1\n.ic v(b)=3\n.ends\nX1 n s\nR0 n 0 1\n\
+         .ic v(n)={1+1} V(x1.c)=4\n.nodeset v(n)=5",
     );
-    let (n, b) = (deck.node("n"), deck.node("x1.b"));
+    let [n, b, c] = ["n", "x1.b", "x1.c"].map(|name| deck.node(name));
     let requests = deck.elaborator.requests;
-    assert_eq!(requests.initial_conditions, [(b, 3.0), (n, 2.0), (b, 4.0)]);
+    assert_eq!(requests.initial_conditions, [(b, 3.0), (n, 2.0), (c, 4.0)]);
     assert_eq!(requests.nodesets, [(n, 5.0)]);
 }
 

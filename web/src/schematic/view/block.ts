@@ -2,7 +2,7 @@
 
 import type { GridPoint, SchematicComponent } from "../../contracts";
 import { svg } from "../../dom";
-import { isInline, pinsText, type Shape, shapeOf, sidesOf } from "../model/block";
+import { isSmall, pinTitle, type Shape, shapeOf, sidesOfPart } from "../model/block";
 import { toDrawing } from "../model/geometry";
 import { UNIT } from "./symbols";
 
@@ -21,9 +21,9 @@ const STEPS: Record<Way, GridPoint> = {
 
 /** The way out of the box at each pin, before the block is mirrored and turned. */
 function waysOf(component: SchematicComponent): Way[] {
-  const sides = sidesOf(pinsText(component));
+  const sides = sidesOfPart(component);
   const ways: Way[] = ["left", "right", "up", "down"];
-  return sides.flatMap((names, side) => names.map(() => ways[side] ?? "left"));
+  return shapeOf(component).pins.map(({ name }) => ways[sides.findIndex((side) => side.includes(name))] ?? "left");
 }
 
 export function drawBlock(component: SchematicComponent): SVGGElement {
@@ -32,7 +32,7 @@ export function drawBlock(component: SchematicComponent): SVGGElement {
     const place = toDrawing({ x, y }, component);
     return `${place.x * UNIT} ${place.y * UNIT}`;
   };
-  const small = isInline(sidesOf(pinsText(component)));
+  const small = isSmall(component);
   const { left, top, right, bottom } = boxOf(shape, small);
   const outline = `M${at(left, top)}L${at(right, top)}L${at(right, bottom)}L${at(left, bottom)}Z`;
   const ways = waysOf(component);
@@ -72,12 +72,13 @@ function plusAt(component: SchematicComponent, { pins }: Shape): SVGElement[] {
 }
 
 function namesOf(component: SchematicComponent, { pins }: Shape, ways: Way[]): SVGElement[] {
-  return pins.map(({ name, at: { x, y } }, index) => {
+  return pins.map((pin, index) => {
+    const { x, y } = pin.at;
     const step = STEPS[ways[index] ?? "left"];
     const depth = LEAD + GAP;
     const place = toDrawing({ x: x - step.x * depth, y: y - step.y * depth }, component);
-    const pin = toDrawing({ x, y }, component);
-    const [awayX, awayY] = [place.x - pin.x, place.y - pin.y];
+    const end = toDrawing({ x, y }, component);
+    const [awayX, awayY] = [place.x - end.x, place.y - end.y];
     const isUpright = Math.abs(awayY) > Math.abs(awayX);
     const anchor = isUpright ? "middle" : awayX > 0 ? "start" : "end";
     return svg(
@@ -89,7 +90,7 @@ function namesOf(component: SchematicComponent, { pins }: Shape, ways: Way[]): S
         "text-anchor": anchor,
         "dominant-baseline": "central",
       },
-      name,
+      pinTitle(pin),
     );
   });
 }

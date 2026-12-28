@@ -99,10 +99,11 @@ pub(crate) fn run(args: &RunArgs, console: &mut Console) -> Result<u8, Failure> 
     let mut opened = open(&common.deck, &args.param, common.language)?;
     let cancel = CancelToken::default();
     stop_on_interrupt(&cancel)?;
+    let choices = Choices { is_random: false, writes_files: !args.no_script };
     let Some(script) = ScriptRun::prepare(&mut opened.1, args, &cancel) else {
         let netlist = show(opened, &common.deck, common.json, console)?;
         let points = netlist.session.step_points()?;
-        return simulate(common, &netlist, points, false, &cancel, console);
+        return simulate(common, &netlist, points, choices, &cancel, console);
     };
     if common.device == Some(Device::Gpu) {
         return Err(Failure::usage(
@@ -119,7 +120,7 @@ pub(crate) fn run(args: &RunArgs, console: &mut Console) -> Result<u8, Failure> 
         (After::Analyses(session, code), Some(netlist)) => {
             let netlist = Netlist { session: *session, ..netlist };
             let points = netlist.session.step_points()?;
-            Ok(simulate(common, &netlist, points, false, &cancel, console)?.max(code))
+            Ok(simulate(common, &netlist, points, choices, &cancel, console)?.max(code))
         }
         (After::Analyses(_, code) | After::Stop(code), _) => Ok(code),
     }
@@ -130,14 +131,24 @@ pub(crate) fn sweep(args: &SweepArgs, console: &mut Console) -> Result<u8, Failu
     let points = points::build(args, &netlist.session)?;
     let cancel = CancelToken::default();
     stop_on_interrupt(&cancel)?;
-    simulate(&args.common, &netlist, points, args.monte_carlo.is_some(), &cancel, console)
+    let choices = Choices { is_random: args.monte_carlo.is_some(), writes_files: true };
+    simulate(&args.common, &netlist, points, choices, &cancel, console)
+}
+
+/// What the two commands that simulate do in different ways.
+#[derive(Clone, Copy)]
+struct Choices {
+    /// Whether the points are drawn at random.
+    is_random: bool,
+    /// Whether modules in Verilog may write the files that they name.
+    writes_files: bool,
 }
 
 fn simulate(
     common: &Common,
     netlist: &Netlist,
     mut points: Vec<Variation>,
-    random: bool,
+    Choices { is_random, writes_files }: Choices,
     cancel: &CancelToken,
     console: &mut Console,
 ) -> Result<u8, Failure> {
@@ -163,7 +174,8 @@ fn simulate(
     }
     let solver = device::open(common.device)?;
     let sources = netlist.sources.iter().map(|source| source.path.clone());
-    let progress = console.progress(sources.chain(common.output.clone()).collect());
+    let protected = sources.chain(common.output.clone()).collect();
+    let progress = console.progress(writes_files.then_some(protected));
     let settings = BatchSettings {
         jobs: common.jobs,
         analyses: &analyses,
@@ -191,7 +203,7 @@ fn simulate(
         ("deck".to_owned(), Json::optional(Some(common.deck.display()))),
         ("title".to_owned(), session.deck().circuit.title.as_str().into()),
     ];
-    report.finish(head, random)
+    report.finish(head, is_random)
 }
 
 pub(crate) fn check(args: &CheckArgs, console: &mut Console) -> Result<u8, Failure> {

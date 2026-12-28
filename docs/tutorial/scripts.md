@@ -86,8 +86,8 @@ is none, and you can search in the same way.
 ## Script or program?
 
 The language of scripts is that of ngspice, which has grown over decades. It is good for ten lines. For more, use a
-real programming language: `ohmic run --json` prints results that any program can read, a [server](../guide/server.md)
-answers requests, and in Rust you can use Ohmic as a [library](../library/README.md).
+real programming language. The [next lesson](python.md) does it in Python. For others, `ohmic run --json` prints results that
+any program can read, and a [server](../guide/server.md) answers requests.
 
 ## Question
 
