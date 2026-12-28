@@ -90,7 +90,8 @@ fn translate(
     };
     for (name, value) in card.params.iter() {
         match name {
-            "level" | "type" => {}
+            "level" => {}
+            "type" => warn(name, "has no effect: `npn` or `pnp` says it"),
             "version" if is_version(value) => {}
             "version" => warn(name, "has no effect: the equations are those of version 2.4.0"),
             // Its temperature belongs to the element, as in ngspice.

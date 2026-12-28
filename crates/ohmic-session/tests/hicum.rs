@@ -179,15 +179,30 @@ fn the_fifth_node_is_the_rise_of_the_temperature() {
     assert_eq!(operating_point(deck("\n+ flsh=0"), ["v(t)"]), [0.0]);
 }
 
+/// The original divides zero by zero there, and ngspice finds no operating point.
+#[test]
+fn an_avalanche_needs_no_charge() {
+    let current = |card: &str| {
+        let deck = format!(
+            "avalanche\nq1 c b 0 m\n.model m npn level=8 cjci0=3f favl=2 {card}\nvc c 0 2\nvb b 0 0.8\n\
+             {TIGHT}\n.op\n.end\n"
+        );
+        operating_point(deck, ["i(vc)"])[0]
+    };
+    close(current("qavl=0"), current("qavl=1e-24"), 1e-6);
+    // The equations that follow the temperature are others for the compiler.
+    close(current("flsh=1 rth=1e-3"), current("qavl=0"), 1e-4);
+}
+
 #[test]
 fn parameters_without_an_effect_give_warnings() {
-    let deck = "warnings\nq1 c 0 0 m off\n.model m npn level=8 vbe_max=2 xyz=1 version=2.3\n\
+    let deck = "warnings\nq1 c 0 0 m off\n.model m npn level=8 vbe_max=2 xyz=1 version=2.3 type=-1\n\
                 vc c 0 1\n.op\n.end\n";
     let (_, codes) = run(deck.to_owned());
-    assert_eq!(codes, ["W0601"; 4]);
+    assert_eq!(codes, ["W0601"; 5]);
     let (_, loaded) = Session::parse(PathBuf::from("deck.cir"), deck.to_owned(), &[]);
     let messages: Vec<_> = loaded.diagnostics.iter().map(|one| one.message.as_str()).collect();
-    for name in ["off", "vbe_max", "xyz", "version"] {
+    for name in ["off", "vbe_max", "xyz", "version", "type"] {
         assert!(messages.iter().any(|text| text.starts_with(&format!("`{name}` has no effect: "))));
     }
 }

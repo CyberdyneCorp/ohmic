@@ -10,6 +10,7 @@
 //   macro HICUM_REFERENCE they are those with which the authors made their reference results.
 // - Without self-heating a small resistance holds the temperature node, so that transistors may
 //   share it.
+// - The avalanche current also has a value for qavl = 0.
 // - The module has another name, more results are named as operating point variables, and the
 //   descriptions of parameters and most comments were left out.
 // The authors have not checked the result.
@@ -1029,12 +1030,14 @@ begin : Model_evaluation
 
     v_bord  = vdci_t-Vbici;
     if (favl > 0.0 && cjci0 > 0.0 && v_bord > 0.0) begin : HICAVL
-        real v_q,U0,av,avl,left;
+        real v_q,U0,av,avl,left,rel;
         v_q     = qavl_t/Cjci;
         U0      = qavl_t/cjci0_t;
         if(v_bord > U0) begin
-            av      = favl_t*exp(-v_q/U0);
-            avl     = av*(U0+(1.0+v_q/U0)*(v_bord-U0));
+            // This is v_q/U0, also for qavl = 0.
+            rel     = cjci0_t/Cjci;
+            av      = favl_t*exp(-rel);
+            avl     = av*(U0+(1.0+rel)*(v_bord-U0));
         end else begin
             avl     = favl_t*v_bord*exp(-v_q/v_bord);
         end
