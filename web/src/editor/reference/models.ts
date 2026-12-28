@@ -649,18 +649,312 @@ const POWER_MOSFET = read(`
   tnom - Temperature at which the parameters hold
 `);
 
+/** The MESFETs of Shur and others: what all three levels have. */
+const UNIFIED = `
+  level 1 Equations: 2 uniform doping, 3 delta doping, 4 a sheet of charge
+  vto,vt0 -1.26 Threshold voltage
+  lambda 0.045 Output conductance
+  lambdahf 0.045 The same for fast signals, with flo and delfo
+  flo 0 Frequency around which lambda changes to lambdahf
+  delfo 0 Width of that change; 0 leaves it out
+  tf - Temperature of the traps that shift flo and delfo
+  eta 1.73 Subthreshold ideality factor
+  m 2.5 Shape of the knee, at least 1
+  mc 3 The same for the capacitances
+  sigma0 0.081 Lowering of the threshold by the drain
+  vsigmat 1.01 Gate drive at which that lowering ends
+  vsigma 0.1 Width of that end
+  mu 0.23 Mobility in m2/Vs
+  mu1 0 First part of the mobility at high temperatures
+  mu2 0 Second part
+  xtm0 0 Exponent of the temperature for mu
+  xtm1 0 The same for mu1
+  xtm2 0 The same for mu2
+  tmu 27 Temperature at which the mobilities hold
+  delta 5 Width of the transition at the threshold
+  rd 0 Drain resistance
+  rs 0 Source resistance
+  rg 0 Gate resistance
+  ri 0 In series with the capacitance to the source
+  rf 0 In series with the capacitance to the drain
+  rdi 0 Inner drain resistance, within the current equation
+  rsi 0 Inner source resistance
+  phib 0.5 Barrier of the gate in eV
+  tphib,phib1 0 Its temperature coefficient
+  astar 40k Richardson constant in A/(m K)2
+  n 1 Emission coefficient of the gate
+  ggr 40 Reverse conductance of the gate per area
+  del 0.04 Dependence of that conductance on the voltage
+  tggr,xchi 0.033 Its temperature coefficient
+  tvto,alphat 0 Temperature coefficient of vto
+  tlambda - Temperature in degrees at which lambda has fallen to zero
+  teta0 - Temperature coefficient of eta, as a temperature
+  teta1 - The same for a part that falls with the temperature
+  rtc1 0 Linear temperature coefficient of the resistances
+  rtc2 0 Quadratic temperature coefficient
+  ks 0 Effect of a gate beside the transistor
+  vsg 0 Voltage of that gate
+  ag 0 Part of the drain junction in the gate current`;
+/** Levels 2 and 3 have these, too. */
+const COMPRESSED = `
+  theta 0 Growth of the mobility with the gate voltage
+  alpha 0 Change of the knee with the gate voltage
+  tc 0 Transconductance compression
+  zeta 1 Shape of that compression`;
+const MESFET_UNIFORM = read(`${UNIFIED}${COMPRESSED}
+  d 120n Depth of the channel
+  nd 2e23 Doping per cubic metre
+  vs 150k Saturation velocity in m/s
+`);
+const MESFET_DELTA = read(`${UNIFIED}${COMPRESSED}
+  du 35n Depth of the lightly doped layer
+  ndu 1e22 Its doping per cubic metre
+  th 10n Thickness of the delta-doped layer
+  ndelta 6e24 Its doping per cubic metre
+  beta 8.5m Transconductance parameter
+`);
+const MESFET_SHEET = read(`${UNIFIED}
+  d 120n Depth of the channel
+  vs 150k Saturation velocity in m/s
+  nmax 2e16 Most electrons per square metre
+  gamma 3 Shape of the approach to nmax
+  epsi 108.4p Permittivity in F/m
+  cas 1 Factor on the capacitance above the threshold
+  cbs 1 Factor on the capacitance below it
+`);
+
+/** The HFETs of the same authors. */
+const HETERO = `
+  level 5 Equations: 5 the full model, 6 with a simple gate
+  vt0,vto 0.15 Threshold voltage; -0.15 for phfet
+  lambda 0.15 Output conductance
+  eta 1.28 Subthreshold ideality factor; 1.4 for phfet
+  m 3 Shape of the knee, at least 1
+  mc 3 The same for the capacitances
+  p 1 Shares of the capacitances in saturation
+  gamma 3 Shape of the approach to nmax
+  nmax 2e16 Most electrons per square metre
+  sigma0 57m Lowering of the threshold by the drain
+  vsigmat 0.3 Gate drive at which that lowering ends
+  vsigma 0.1 Width of that end
+  mu 0.4 Mobility in m2/Vs; 0.03 for phfet
+  vs 150k Saturation velocity in m/s; 80k for phfet
+  di 40n Distance from the gate to the channel
+  deltad 4.5n Correction to it for the width of the well
+  delta 3 Width of the transition at the threshold
+  epsi 108.4p Permittivity in F/m
+  vt1 - Threshold of the charge in the barrier; from nmax without it
+  d1 30n Distance from the gate to that charge
+  eta1 2 Its ideality factor
+  vt2 - Threshold of a second channel; vt0 without it
+  d2 - Distance from the gate to the second channel, which needs eta2, too
+  eta2 - Its ideality factor
+  rd 0 Drain resistance
+  rs 0 Source resistance
+  rdi 0 Inner drain resistance, within the current equation
+  rsi 0 Inner source resistance
+  del 0.04 Dependence of ggr on the voltage
+  kvto 0 Fall of the threshold per degree
+  kmu 0 Fall of the mobility per degree
+  klambda 0 Growth of lambda per degree`;
+const HFET_FULL = read(`${HETERO}
+  ggr 40 Reverse conductance of the gate per area
+  rg 0 Gate resistance
+  ri 0 In series with the capacitance to the source
+  rf 0 In series with the capacitance to the drain
+  cds 0 Capacitance from drain to source
+  fgds 0 Frequency around which the output conductance changes
+  delf 0 Width of that change; 0 leaves it out
+  tf - Temperature of the traps that shift fgds and delf
+  kappa 0 What fast signals add to the output conductance
+  gatemod 0 Gate current: 0 two diodes in series, 1 with hot electrons
+  js1s 1 Current density of the first diode at the source, in A/m2
+  js1d 1 The same at the drain
+  js2s 1.15meg Current density of the second diode at the source
+  js2d 1.15meg The same at the drain
+  m1s 1.32 Ideality factor of the first diode at the source
+  m1d 1.32 The same at the drain
+  m2s 6.9 Ideality factor of the second diode at the source
+  m2d 6.9 The same at the drain
+  rgs 90 Resistance of the gate current to the source
+  rgd 90 The same to the drain
+  phib 0.5 Barrier in eV, with gatemod=1 like all below
+  astar 40k Richardson constant in A/(m K)2
+  talpha 1200 Heating of the electrons at the drain
+  mt1 3.5 Shape of that heating by the drain voltage
+  mt2 9.9 The same by the gate voltage
+  mv1 3 Shape of the correction
+  ck1 1 Knee of the heating
+  ck2 0 Its dependence on the gate drive
+  cm1 3 Second knee
+  cm2 0 Its dependence on the gate drive
+  cm3 0.17 The same by the drain voltage
+  a1 0 Correction current
+  a2 0 Its dependence on the drain voltage
+`);
+const HFET_SIMPLE = read(`${HETERO}
+  ggr 0 Reverse conductance of the gate per area
+  js 0 Current density of the gate junctions, in A/m2
+  n 5 Their emission coefficient
+  cf 0 Capacitance at each edge of the gate
+  knmax 0 Fall of nmax per degree
+`);
+
+/** HICUM Level 2, version 2.4.0. */
+const HICUM = read(`
+  level 1 8 for this model
+  c10 2e-30 GICCR constant
+  qp0 2e-14 Zero-bias hole charge
+  ich 0 High-current correction for 2D and 3D effects
+  hf0 1 Weight of the low-current minority charge
+  hfe 1 Emitter minority charge weight in HBTs
+  hfc 1 Collector minority charge weight in HBTs
+  hjei 1 B-E depletion charge weight in HBTs
+  ahjei 0 Slope of hjei with vbe
+  rhjei 1 Smoothing of hjei at high voltage
+  hjci 1 B-C depletion charge weight in HBTs
+  ibeis 1e-18 Internal B-E saturation current
+  mbei 1 Internal B-E current ideality factor
+  ireis 0 Internal B-E recombination saturation current
+  mrei 2 Internal B-E recombination ideality factor
+  ibeps 0 Peripheral B-E saturation current
+  mbep 1 Peripheral B-E current ideality factor
+  ireps 0 Peripheral B-E recombination saturation current
+  mrep 2 Peripheral B-E recombination ideality factor
+  mcf 1 Non-ideality factor of the transfer current in III-V HBTs
+  tbhrec 0 Base recombination time at the B-C barrier
+  ibcis 1e-16 Internal B-C saturation current
+  mbci 1 Internal B-C current ideality factor
+  ibcxs 0 External B-C saturation current
+  mbcx 1 External B-C current ideality factor
+  ibets 0 B-E tunnelling saturation current
+  abet 40 Exponent factor of the tunnelling current
+  favl 0 Avalanche current factor
+  qavl 0 Exponent factor of the avalanche current
+  kavl 0 Factor for strong avalanche
+  alkav 0 Temperature coefficient of kavl
+  alfav 0 Temperature coefficient of favl
+  alqav 0 Temperature coefficient of qavl
+  rbi0 0 Zero-bias internal base resistance
+  rbx 0 External base series resistance
+  fgeo 0.6557 Factor for the geometry of emitter current crowding
+  fdqr0 0 Correction for modulation by B-E and B-C space charge
+  fcrbi 0 Ratio of shunt to total internal capacitance
+  fqi 1 Ratio of internal to total minority charge
+  re 0 Emitter series resistance
+  rcx 0 External collector series resistance
+  itss 0 Substrate transistor transfer saturation current
+  msf 1 Forward ideality factor of the substrate transfer current
+  iscs 0 C-S diode saturation current
+  msc 1 Ideality factor of the C-S diode current
+  tsf 0 Transit time of the substrate transistor
+  rsu 0 Substrate series resistance
+  csu 0 Substrate shunt capacitance
+  cjei0 1e-20 Internal B-E zero-bias depletion capacitance
+  vdei 0.9 Internal B-E built-in potential
+  zei 0.5 Internal B-E grading coefficient
+  ajei,aljei 2.5 Ratio of largest to zero-bias internal B-E capacitance
+  cjep0 1e-20 Peripheral B-E zero-bias depletion capacitance
+  vdep 0.9 Peripheral B-E built-in potential
+  zep 0.5 Peripheral B-E grading coefficient
+  ajep,aljep 2.5 Ratio of largest to zero-bias peripheral B-E capacitance
+  cjci0 1e-20 Internal B-C zero-bias depletion capacitance
+  vdci 0.7 Internal B-C built-in potential
+  zci 0.4 Internal B-C grading coefficient
+  vptci 100 Internal B-C punch-through voltage
+  cjcx0 1e-20 External B-C zero-bias depletion capacitance
+  vdcx 0.7 External B-C built-in potential
+  zcx 0.4 External B-C grading coefficient
+  vptcx 100 External B-C punch-through voltage
+  fbcpar,fbc 0 Partitioning of the parasitic B-C capacitance
+  fbepar,fbe 1 Partitioning of the parasitic B-E capacitance
+  cjs0 0 C-S zero-bias depletion capacitance
+  vds 0.6 C-S built-in potential
+  zs 0.5 C-S grading coefficient
+  vpts 100 C-S punch-through voltage
+  cscp0 0 Perimeter S-C zero-bias depletion capacitance
+  vdsp 0.6 Perimeter S-C built-in potential
+  zsp 0.5 Perimeter S-C grading coefficient
+  vptsp 100 Perimeter S-C punch-through voltage
+  t0 0 Low-current forward transit time at vbc of 0 V
+  dt0h 0 Time constant for base and B-C space charge width modulation
+  tbvl 0 Time constant for carrier jam at low vce
+  tef0 0 Neutral emitter storage time
+  gtfe 1 Exponent factor for the current dependence of tef0
+  thcs 0 Saturation time constant at high current densities
+  ahc,alhc 0.1 Smoothing factor for the current dependence of the transit time
+  fthc 0 Partitioning factor between base and collector
+  rci0 150 Internal collector resistance at low electric field
+  vlim 0.5 Voltage between ohmic and saturation velocity regime
+  vces 0.1 Internal C-E saturation voltage
+  vpt 100 Collector punch-through voltage
+  aick 0.001 Smoothing of the critical current
+  delck 2 Fitting factor of the critical current
+  tr 0 Storage time for inverse operation
+  vcbar 0 Barrier voltage
+  icbar 0 Normalisation of the barrier current
+  acbar 0.01 Smoothing of the barrier voltage
+  cbepar,ceox 0 Total parasitic B-E capacitance
+  cbcpar,ccox 0 Total parasitic B-C capacitance
+  alqf 0.167 Factor for the additional delay of the minority charge
+  alit 0.333 Factor for the additional delay of the transfer current
+  kf 0 Flicker noise coefficient
+  af 2 Flicker noise exponent
+  kfre 0 Flicker noise coefficient of the emitter resistance
+  afre 2 Flicker noise exponent of the emitter resistance
+  latb 0 Scaling factor for collector current spreading in b_E direction
+  latl 0 Scaling factor for collector current spreading in l_E direction
+  vgb 1.17 Band gap voltage extrapolated to 0 K
+  alt0 0 First-order temperature coefficient of t0
+  kt0 0 Second-order temperature coefficient of t0
+  zetaci 0 Temperature exponent of rci0
+  alvs 0 Temperature coefficient of the saturation velocity
+  alces 0 Temperature coefficient of vces
+  zetarbi 0 Temperature exponent of rbi0
+  zetarbx 0 Temperature exponent of rbx
+  zetarcx 0 Temperature exponent of rcx
+  zetare 0 Temperature exponent of re
+  zetacx 1 Temperature exponent of the mobility in the substrate transistor
+  vge 1.17 Effective band gap voltage of the emitter
+  vgc 1.17 Effective band gap voltage of the collector
+  vgs 1.17 Effective band gap voltage of the substrate
+  f1vg -0.000102377 Coefficient K1 of the band gap over temperature
+  f2vg 0.00043215 Coefficient K2 of the band gap over temperature
+  zetact 3 Exponent coefficient of the transfer current over temperature
+  zetabet 3.5 Exponent coefficient of the B-E junction current over temperature
+  alb 0 Relative temperature coefficient of the forward current gain
+  dvgbe 0 Difference of band gap between base and B-E junction for hjei0 and hf0
+  zetahjei 1 Temperature coefficient of ahjei
+  zetavgbe 1 Temperature coefficient of hjei0
+  rth 0 Thermal resistance
+  zetarth 0 Temperature exponent of rth
+  alrth 0 First-order temperature coefficient of rth
+  cth 0 Thermal capacitance
+  flcomp 0 Compatibility with an earlier version, 2.1 or 2.3
+  tnom,tref 27 Temperature at which the parameters hold
+  tunode 1 Which base node the tunnelling current flows from
+  cfbe -1 Where the flicker noise acts: -1 at the inner base, -2 at the peripheral one
+  flnqs 0 Vertical non-quasi-static effects
+  flcono 0 Correlated noise
+  flsh 0 Self-heating: 1 by the main power, 2 by every part
+`);
+
 /** The cards of CIDER for one dimension. Their own parameters are in the guide. */
-const DOPED_DIODE = read(`
-  level 1 One dimension; the only one so far
-  options - Card: defa, the cross section, and tnom
-  x.mesh - Card: a line of the mesh, by location or width in um, and number or node
-  domain - Card: num and material of the silicon
-  material - Card: silicon, polysilicon or gaas, with its constants
-  doping - Card: unif, lin, gauss or exp; n.type or p.type; conc in 1/cm3; its place in um
-  models - Card: the effects bgn, srh, conctau, auger, avalanche, concmob and fieldmob
+const DOPED = `
+  x.mesh - Card: a line of the mesh, by location or width in um, and number, node, or the first and last step h.start and h.end
+  domain - Card: num and material of a part of the device
+  material - Card: silicon, polysilicon, gaas, oxide, nitride or insulator, with its constants
+  doping - Card: unif, lin, gauss, erfc, exp or the file of ascii; n.type or p.type; conc in 1/cm3; its place in um
+  models - Card: the effects bgn, srh, conctau, auger, avalanche, concmob, fieldmob and tempmob
   mobility - Card: the formulas and constants of the mobility
   method - Card: itlim, the iterations within the device
-`);
+`;
+const DOPED_DIODE = read(`
+  level 1 One dimension; the only one so far
+  options - Card: defa, the cross section, and tnom${DOPED}`);
+const DOPED_TRANSISTOR = read(`
+  level 1 One dimension; the only one so far
+  options - Card: defa, the cross section; base.depth in um, base.area and base.length of the base contact; tnom${DOPED}`);
 
 const GATE = read(`
   rise_delay 1n Delay to 1
@@ -680,11 +974,22 @@ const STORAGE = `
 export const DEVICE_MODELS: readonly ModelReference[] = [
   { types: ["d"], title: "Junction diode", parameters: DIODE },
   { types: ["numd"], title: "Diode from its doping; each line after the first is a card", parameters: DOPED_DIODE },
+  {
+    types: ["nbjt"],
+    title: "Bipolar transistor from its doping; each line after the first is a card",
+    parameters: DOPED_TRANSISTOR,
+  },
   { types: ["npn", "pnp"], title: "Bipolar transistor, Gummel-Poon", parameters: BIPOLAR },
   { types: ["npn", "pnp"], levels: ["4", "9"], title: "Bipolar transistor, VBIC", parameters: VBIC },
+  { types: ["npn", "pnp"], levels: ["8"], title: "Bipolar transistor, HICUM Level 2", parameters: HICUM },
   { types: ["njf", "pjf"], title: "JFET, Shichman-Hodges", parameters: JFET },
   { types: ["njf", "pjf"], levels: ["2"], title: "JFET, Parker-Skellern", parameters: PARKER },
   { types: ["nmf", "pmf"], title: "MESFET, Statz", parameters: MESFET },
+  { types: ["nmf", "pmf"], levels: ["2"], title: "MESFET of Shur, uniform doping", parameters: MESFET_UNIFORM },
+  { types: ["nmf", "pmf"], levels: ["3"], title: "MESFET of Shur, delta doping", parameters: MESFET_DELTA },
+  { types: ["nmf", "pmf"], levels: ["4"], title: "MESFET of Shur, sheet of charge", parameters: MESFET_SHEET },
+  { types: ["nhfet", "phfet"], title: "HFET of Shur", parameters: HFET_FULL },
+  { types: ["nhfet", "phfet"], levels: ["6"], title: "HFET of Shur with a simple gate", parameters: HFET_SIMPLE },
   { types: ["gasfet"], title: "GaAs transistor of PSpice, Curtice to TOM-2", parameters: GASFET },
   { types: ["gasfet"], levels: ["4"], title: "GaAs transistor of PSpice, Parker-Skellern", parameters: GASFET_PARKER },
   { types: ["nigbt"], title: "IGBT, Hefner", parameters: IGBT },

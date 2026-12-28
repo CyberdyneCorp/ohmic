@@ -1,4 +1,4 @@
-//! The constants of a semiconductor, and how they depend on temperature and doping.
+//! The constants of a semiconductor or an insulator, and how they depend on temperature and doping.
 //!
 //! Every default is what ngspice 47 prints for `output material`, at three temperatures.
 
@@ -10,6 +10,8 @@ use crate::card::Card;
 const SILICON_PERMITTIVITY: f64 = 1.0359e-12;
 /// Permittivity of vacuum in F/cm.
 const VACUUM_PERMITTIVITY: f64 = 8.854e-14;
+const OXIDE_PERMITTIVITY: f64 = 3.9 * VACUUM_PERMITTIVITY;
+const NITRIDE_PERMITTIVITY: f64 = 7.5 * VACUUM_PERMITTIVITY;
 /// A permittivity above this is relative to that of vacuum, as in ngspice.
 const LARGEST_PERMITTIVITY: f64 = 0.1;
 /// Density of states of a band with the mass of a free electron, at the temperature where
@@ -21,23 +23,27 @@ const LIFETIME_ENERGY: f64 = 3.8667;
 /// Exponents of the temperature in the Auger coefficients.
 const AUGER_EXPONENTS: [f64; 2] = [0.14, 0.18];
 
-/// The semiconductors.
+/// What a region consists of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Semiconductor {
+pub(crate) enum Substance {
     Silicon,
     Polysilicon,
     Gaas,
+    /// Of any kind. Only its permittivity counts.
+    Insulator,
 }
 
 /// The constants at the temperature they were measured at. Pairs are for electrons and
 /// holes, or for donors and acceptors.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Material {
-    pub(crate) semiconductor: Semiconductor,
+    pub(crate) substance: Substance,
     /// In F/cm.
     pub(crate) permittivity: f64,
     /// States in the two bands in 1/cm3, if given.
     states: [Option<f64>; 2],
+    /// From the bottom of the conduction band to the vacuum, in volts.
+    affinity: f64,
     /// Energy gap in volts, its slope with temperature, and the reference of that.
     gap: f64,
     gap_slope: f64,
@@ -63,17 +69,20 @@ pub(crate) struct Warm {
     pub(crate) thermal_voltage: f64,
     /// Intrinsic concentration without narrowing, in 1/cm3.
     pub(crate) intrinsic: f64,
+    /// The potential of the vacuum over that where both carriers are as many, in volts.
+    pub(crate) level: f64,
     lifetime: [f64; 2],
     pub(crate) auger: [f64; 2],
 }
 
 impl Material {
     /// The defaults of the material that a card names.
-    fn of(semiconductor: Semiconductor) -> Self {
+    fn of(substance: Substance) -> Self {
         let silicon = Self {
-            semiconductor,
+            substance,
             permittivity: SILICON_PERMITTIVITY,
             states: [None, None],
+            affinity: 4.05,
             gap: 1.1245,
             gap_slope: 4.73e-4,
             gap_reference: 636.0,
@@ -83,11 +92,12 @@ impl Material {
             lifetime_reference: [1e17, 1e17],
             auger: [1.8e-31, 8.3e-32],
         };
-        match semiconductor {
-            Semiconductor::Silicon | Semiconductor::Polysilicon => silicon,
-            Semiconductor::Gaas => Self {
-                permittivity: 9.6509e-13,
+        match substance {
+            Substance::Silicon | Substance::Polysilicon | Substance::Insulator => silicon,
+
+            Substance::Gaas => Self {
                 states: [Some(4.6966e17), Some(7.0007e18)],
+                affinity: 4.07,
                 gap: 1.43,
                 gap_slope: 5.405e-4,
                 gap_reference: 204.0,
@@ -98,33 +108,48 @@ impl Material {
         }
     }
 
+    pub(crate) fn is_insulator(&self) -> bool {
+        self.substance == Substance::Insulator
+    }
+
     /// Reads a `material` card without its number.
     pub(crate) fn read(card: &mut Card) -> Result<Self, String> {
         let known = [
-            ("silicon", Semiconductor::Silicon),
-            ("polysilicon", Semiconductor::Polysilicon),
-            ("gaas", Semiconductor::Gaas),
+            ("silicon", Substance::Silicon, SILICON_PERMITTIVITY),
+            ("polysilicon", Substance::Polysilicon, SILICON_PERMITTIVITY),
+            ("gaas", Substance::Gaas, 9.6509e-13),
+            ("oxide", Substance::Insulator, OXIDE_PERMITTIVITY),
+            ("nitride", Substance::Insulator, NITRIDE_PERMITTIVITY),
+            ("insulator", Substance::Insulator, OXIDE_PERMITTIVITY),
         ];
-        let mut chosen = known.into_iter().filter(|(name, _)| card.flag(name) == Some(true));
-        let Some((_, semiconductor)) = chosen.next() else {
-            return Err("a material must be `silicon`, `polysilicon` or `gaas`; insulators are \
-                        not supported yet"
+        let mut chosen = known.into_iter().filter(|(name, ..)| card.flag(name) == Some(true));
+        let Some((_, substance, permittivity)) = chosen.next() else {
+            return Err("a material must be `silicon`, `polysilicon`, `gaas`, `oxide`, `nitride` \
+                        or `insulator`"
                 .to_owned());
         };
         if chosen.next().is_some() {
             return Err("a `material` card is for one material".to_owned());
         }
-        let mut material = Self::of(semiconductor);
-        let positive = [
-            ("permittivity", &mut material.permittivity),
-            ("eg", &mut material.gap),
-            ("eg.tref", &mut material.gap_reference),
-        ];
-        for (name, place) in positive {
-            *place = card.positive(name)?.unwrap_or(*place);
-        }
+        let mut material = Self { permittivity, ..Self::of(substance) };
+        material.permittivity = card.positive("permittivity")?.unwrap_or(material.permittivity);
         if material.permittivity > LARGEST_PERMITTIVITY {
             material.permittivity *= VACUUM_PERMITTIVITY;
+        }
+        if material.is_insulator() {
+            return Ok(material);
+        }
+        material.affinity = card.number("affinity").unwrap_or(material.affinity);
+        material.read_bands(card)?;
+        Ok(material)
+    }
+
+    /// Reads what only a semiconductor has.
+    fn read_bands(&mut self, card: &mut Card) -> Result<(), String> {
+        let material = self;
+        let positive = [("eg", &mut material.gap), ("eg.tref", &mut material.gap_reference)];
+        for (name, place) in positive {
+            *place = card.positive(name)?.unwrap_or(*place);
         }
         material.gap_slope = card.number("deg.dt").unwrap_or(material.gap_slope);
         let positive_pairs = [
@@ -147,7 +172,7 @@ impl Material {
         for (name, place) in [("nc", 0), ("nv", 1)] {
             material.states[place] = card.positive(name)?.or(material.states[place]);
         }
-        Ok(material)
+        Ok(())
     }
 
     /// The constants at a temperature, both in kelvin.
@@ -164,6 +189,7 @@ impl Material {
         Warm {
             thermal_voltage: volts,
             intrinsic: (electrons * holes).sqrt() * (-gap / (2.0 * volts)).exp(),
+            level: self.affinity + gap / 2.0 + volts / 2.0 * (electrons / holes).ln(),
             lifetime: self.lifetime.map(|lifetime| lifetime * faster / ratio.sqrt()),
             auger: [0, 1].map(|side| self.auger[side] * ratio.powf(AUGER_EXPONENTS[side])),
         }
@@ -232,6 +258,18 @@ mod tests {
         let of = |text: &str| Material::read(&mut Card::parse(text).unwrap()).unwrap().permittivity;
         close(of("material silicon permittivity=11.7"), SILICON_PERMITTIVITY);
         close(of("material silicon permittivity=5e-13"), 5e-13);
+    }
+
+    /// The potential of the vacuum in the files of ngspice 47.
+    #[test]
+    fn the_levels_of_two_semiconductors_differ() {
+        let level = |text: &str| {
+            let material = Material::read(&mut Card::parse(text).unwrap()).unwrap();
+            material.at(300.15, 300.15).level
+        };
+        assert!((level("material silicon") - 4.612_95).abs() < 1e-5);
+        assert!((level("material gaas") - 4.750_06).abs() < 1e-5);
+        assert!((level("material silicon affinity=4.15") - 4.712_95).abs() < 1e-5);
     }
 
     /// From the product of the concentrations that ngspice 47 writes at equilibrium.

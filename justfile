@@ -73,6 +73,12 @@ compare-bsim *args:
     cargo build --locked --release -p ohmic
     python3 tools/compare_bsim.py --ohmic "${CARGO_TARGET_DIR:-target}/release/ohmic" {{ args }}
 
+# Compare a model with ngspice on random cards, e.g. `just compare-random bsimsoi4 --cards 200`.
+[group('test')]
+compare-random *args:
+    cargo build --locked --release -p ohmic
+    python3 tools/compare_random.py --ohmic "${CARGO_TARGET_DIR:-target}/release/ohmic" {{ args }}
+
 # Compare the transistors of an installed PDK with ngspice, e.g. `just compare-pdk ~/pdk/sky130A --only ring`.
 [group('test')]
 compare-pdk *args:
@@ -188,6 +194,10 @@ python-test: python-build
 [group('python')]
 python-ci: python-lint python-test
 
+# Pack the crates as for crates.io, without publishing or building them.
+package:
+    cargo package --locked --workspace --exclude ohmic-wasm --no-verify --allow-dirty
+
 # Everything CI runs, in the order that fails fastest.
 [group('quality')]
-ci: fmt-check lint test doc-check
+ci: fmt-check lint test doc-check package

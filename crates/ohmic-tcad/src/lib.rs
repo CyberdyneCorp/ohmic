@@ -1,7 +1,7 @@
 //! Physical simulation of semiconductor devices.
 //!
-//! A `.model` of the type `numd` describes a diode or a resistor by its mesh, its
-//! doping and its material, in the format of CIDER. The equations of its inside are
+//! A `.model` of the type `numd` describes a diode or a resistor, and one of the type
+//! `nbjt` a bipolar transistor, by its mesh, its doping and its materials, in the format of CIDER. The equations of its inside are
 //! solved with those of the circuit. `DESIGN.md` has the equations, the decisions
 //! and what is still missing.
 //!
@@ -10,6 +10,7 @@
 
 mod card;
 mod description;
+mod device;
 mod doping;
 mod field;
 mod flux;
@@ -17,8 +18,9 @@ mod material;
 mod mesh;
 mod mobility;
 mod names;
-mod numd;
+mod regions;
 mod solve;
+mod spacing;
 mod structure;
 
 use std::collections::HashMap;
@@ -30,8 +32,10 @@ use ohmic_device::{
 };
 use ohmic_models::kit::{device_error, required_card};
 
-use description::Description;
-use numd::Numd;
+use card::Card;
+use description::{Description, Shape};
+use device::Device;
+use names::FILE_NUMBERS;
 
 /// The types of model cards with a physical description.
 pub const KINDS: [&str; 3] = ["numd", "nbjt", "numos"];
@@ -51,30 +55,56 @@ pub struct Problem {
     pub message: String,
 }
 
+/// The file that a card of a description takes numbers from. Text that is no card has none.
+#[must_use]
+pub fn file_of(card: &str) -> Option<String> {
+    Card::parse(card).ok().filter(|card| card.name() == "doping")?.word("infile")
+}
+
+/// The card with the numbers of that file.
+#[must_use]
+pub fn with_file(card: &str, numbers: &[f64]) -> String {
+    let numbers: Vec<String> = numbers.iter().map(|number| format!("{number:e}")).collect();
+    format!("{card} {FILE_NUMBERS} {}", numbers.join(" "))
+}
+
 /// Reads a card with a physical description. Every parameter whose value is a text is
 /// one card of it, in order. Returns what has no effect.
 pub fn check(card: &ModelCard) -> Result<Vec<Problem>, Problem> {
-    read(card).map(|(_, remarks)| remarks)
+    read(card).map(|reading| reading.remarks)
 }
 
-fn read(card: &ModelCard) -> Result<(Description, Vec<Problem>), Problem> {
+/// What a card says.
+struct Reading {
+    shape: Shape,
+    description: Description,
+    /// What has no effect.
+    remarks: Vec<Problem>,
+}
+
+fn read(card: &ModelCard) -> Result<Reading, Problem> {
     let whole = |message: String| Problem { card: None, message };
-    if card.kind != "numd" {
-        return Err(whole(format!(
-            "numerical models of the type `{}` are not supported yet",
-            card.kind
-        )));
-    }
+    let shape = match card.kind.as_str() {
+        "numd" => Shape::Diode,
+        "nbjt" => Shape::Transistor,
+        kind => {
+            return Err(whole(format!(
+                "numerical models of the type `{kind}` are not supported yet"
+            )));
+        }
+    };
     if let Some(level) = card.params.number("level").filter(|level| *level != 1.0) {
         return Err(whole(format!(
-            "`level` = {level} is not supported yet; a `numd` has one dimension, which is level 1"
+            "`level` = {level} is not supported yet; a `{}` has one dimension, which is level 1",
+            card.kind
         )));
     }
     let texts = card.params.iter().filter_map(|(_, value)| match value {
         ParamValue::Text(text) => Some(text.as_str()),
         _ => None,
     });
-    Description::read(texts)
+    let (description, remarks) = Description::read(shape, texts)?;
+    Ok(Reading { shape, description, remarks })
 }
 
 /// Builds elements whose card [`is_numerical`], and sets their temperature.
@@ -91,21 +121,21 @@ pub fn build(
         return Ok(Vec::new());
     }
     layout.hide_the_rest();
-    let mut known: HashMap<*const ModelCard, Arc<Description>> = HashMap::new();
+    let mut known: HashMap<*const ModelCard, (Shape, Arc<Description>)> = HashMap::new();
     let mut devices = Vec::with_capacity(elements.len());
     for spec in elements {
         layout.begin_device();
         let card = required_card(spec, &KINDS)?;
-        let description = if let Some(description) = known.get(&Arc::as_ptr(card)) {
-            Arc::clone(description)
+        let (shape, description) = if let Some(known) = known.get(&Arc::as_ptr(card)) {
+            known.clone()
         } else {
             let fail = |problem: Problem| {
                 device_error(&spec.name, format!("model `{}`: {}", card.name, problem.message))
             };
-            let (description, _) = read(card).map_err(fail)?;
-            let description = Arc::new(description);
-            known.insert(Arc::as_ptr(card), Arc::clone(&description));
-            description
+            let Reading { shape, description, .. } = read(card).map_err(fail)?;
+            let read = (shape, Arc::new(description));
+            known.insert(Arc::as_ptr(card), read.clone());
+            read
         };
         if spec.params.get("off").is_some() {
             warnings.push(BuildWarning {
@@ -116,7 +146,7 @@ pub fn build(
                     .to_owned(),
             });
         }
-        devices.push(Numd::new(spec, description, options, layout)?);
+        devices.push(Device::new(spec, shape, description, options, layout)?);
     }
     Ok(vec![Box::new(Batch(devices))])
 }

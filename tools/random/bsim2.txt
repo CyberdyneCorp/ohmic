@@ -1,0 +1,85 @@
+# BSIM2. With the default `vbb`=5 no voltage of the bulk has an effect, so the cards give it.
+# The AC analysis of ngspice takes the effective width for the overlaps and its transient analysis
+# the drawn one, and has wrong capacitances for vds < 0 and a forward voltage at the bulk. So the
+# capacitances are compared with `--set "dl=0 dw=0" --line "volts d 0.5 5" --line "volts b -4 -0.3"`,
+# and all others by `--ramp`. Its noise takes the number of a memory cell for a current.
+kind nmos pmos
+letter m
+pins d g s b
+fixed level=5
+temp -50 150
+volts d -5 5
+volts g -5 5
+volts s -0.2 0.2
+volts b -4 0.6 above d s
+element l 0.8e-6 1e-5 log
+element w 2e-6 1e-4 log
+element ad 1e-12 1e-10 log
+element as 1e-12 1e-10 log
+element pd 1e-6 5e-5 log
+element ps 1e-6 5e-5 log
+element nrd 0 5
+element nrs 0 5
+choose m - - 2
+base tox 0.015
+base vbb -3
+base bi0 30
+vary tox 0.008 0.03
+vary temp -20 100
+vary vdd 3 6
+vary vgg 3 6
+vary vbb -5 -1.5
+vary dl 0 0.4
+vary dw -0.2 0.4
+sized vfb -1.1 -0.4
+sized phi 0.5 0.9
+sized k1 0.2 1.1
+sized k2 -0.08 0.1
+sized eta0 -0.04 0.06
+sized etab -0.005 0.005
+vary mu0 200 600
+sized mu0b -10 10
+sized mus0 300 900
+sized musb -10 30
+sized mu20 0.5 2.5
+sized mu2b -0.1 0.1
+sized mu2g -0.2 0.2
+sized mu30 0 50
+sized mu3b -1 1
+sized mu3g -10 5
+sized mu40 0 3
+sized mu4b -0.4 0.4
+sized mu4g -0.5 0.5
+sized ua0 0 0.4
+sized uab -0.01 0.01
+sized ub0 -0.02 0.03
+sized ubb -0.002 0.002
+sized u10 0 0.7
+sized u1b -0.03 0.03
+sized u1d -0.4 0.4
+sized n0 0 1.6
+sized nb -0.2 0.8
+sized nd -0.02 0.02
+sized vof0 0 2.5
+sized vofb -0.3 0.3
+sized vofd -0.1 0.2
+sized ai0 0 40
+sized aib -10 10
+sized bi0 10 45
+sized bib -3 3
+sized vghigh 0.1 0.4
+sized vglow -0.3 -0.05
+vary cgso 1e-11 5e-10 log
+vary cgdo 1e-11 5e-10 log
+vary cgbo 1e-11 5e-10 log
+pick xpart 0 1
+vary rsh 0 100
+vary js 1e-8 1e-3 log
+vary pb 0.05 1
+vary mj 0.2 0.6
+vary cj 1e-5 1e-3 log
+vary pbsw 0.05 1
+vary mjsw 0.1 0.5
+vary cjsw 1e-11 1e-9 log
+vary kf 1e-28 1e-24 log
+vary af 0.8 1.3

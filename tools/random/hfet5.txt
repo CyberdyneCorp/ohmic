@@ -1,0 +1,63 @@
+# The HFET of level 5. In ngspice 47 the drain and the source never exchange their roles, and the
+# gate current of `gatemod=0` is an estimate: compare it with `--set "gatemod=0 js1d=0 js1s=0"`.
+# With `gatemod=1` it leaves `ggr` out.
+kind nhfet
+letter z
+fixed level=5 gatemod=1 ggr=0
+pins d g s
+temp -50 150
+element l 0.3e-6 3e-6 log
+element w 5e-6 1e-4 log
+choose m - - 2
+choose dtemp - - - 20
+volts d 0.1 3
+volts g 0.1 1
+volts s -0.1 0.1
+vary rd 1 50
+vary rs 1 50
+vary rdi 1 50
+vary rsi 1 50
+vary lambda 0 0.3
+vary eta 1 2
+vary m 1.5 5
+vary mc 1.5 5
+vary gamma 1.5 5
+vary sigma0 0 0.1
+vary vsigmat 0.1 1
+vary vsigma 0.05 0.3
+vary mu 0.1 0.8
+vary di 1e-8 6e-8
+vary delta 1 6
+vary vs 0.5e5 3e5
+vary nmax 0.5e16 4e16
+vary deltad 1e-9 9e-9
+vary epsi 0.8e-10 1.2e-10
+vary p 0 2
+vary klambda -5e-4 5e-4
+vary kmu -5e-4 1e-3
+vary vt2 -0.2 0.8
+vary eta2 1.2 3
+vary d2 0.8e-7 3e-7
+vary kvto -1e-3 1e-3
+vary del 0 0.1
+# The capacitance of the buffer layer lacks its charge in ngspice 47, which moves its voltage.
+base vt1 9
+vary rg 1 50
+vary ri 1 50
+vary rf 1 50
+vary cds 1e-15 1e-13
+vary phib 0.4 0.9
+vary talpha 0 2000
+vary mt1 2 5
+vary mt2 5 12
+vary mv1 2 5
+vary ck1 0.5 2
+vary ck2 0 0.2
+vary cm1 1 4
+vary cm2 0 0.3
+vary cm3 0.1 0.5
+vary a1 -0.3 0.3
+vary a2 0 0.5
+vary astar 1e4 1e5
+vary m2d 3 9
+vary m2s 3 9

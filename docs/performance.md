@@ -156,6 +156,22 @@ The shortest wall-clock time of 7 runs:
 ngspice evaluates BSIM transistors on several threads. Ohmic runs one circuit on one thread, so ngspice needs half of
 the time here. The medians are up to 20 % larger and show the same picture.
 
+The other levels have only been measured on a busy machine (Core i9-12900H, load average about 20), so the numbers are good for a factor of
+1.5 at best. Processor time of one thread for 50 inverters, or 50 stages with a resistor as load, and about 1020 points:
+
+| Model | Ohmic | ngspice |
+| --- | ---: | ---: |
+| BSIM3 3.1 | 0.25 s | 0.16 s |
+| BSIMSOI, level 58 | 1.2 s | 16 s |
+| BSIMDD, level 56 | 0.8 s | 5.0 s |
+| BSIMFD, level 55 | 0.6 s | 0.2 s |
+| MESFET, level 2 | 0.14 s | 0.09 s |
+| HFET, level 5 | 0.30 s | 0.15 s |
+| HICUM Level 2 | 1.0 s | 1.2 s |
+
+Why ngspice is so slow at levels 56 and 58 was not looked into; the number of its iterations is usual. It does not get through the chains with levels 4 and 57. Ohmic stops
+at level 57, too, where [the body](guide/netlist.md#transistors-on-an-insulator) gets into strong forward bias.
+
 ## Not measured yet
 
 `tools/bench_circuits.py` has four more circuits, for transistors of today and for logic. They run in both programs, but nobody has timed them on a

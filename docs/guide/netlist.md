@@ -129,9 +129,11 @@ lists the parameters of each.
 | Diode | `D1 anode cathode model [area] [pj=]`; at level 3 also `w= l=`, which together give area and perimeter |
 | Bipolar transistor | `Q1 c b e [substrate [temperature]] model [area]` |
 | JFET | `J1 d g s model [area]` |
-| MESFET | `Z1 d g s model [area] [m= off ic=vds,vgs]` |
+| MESFET | `Z1 d g s model [area] [m= off ic=vds,vgs]`; at levels 2 to 4 `Z1 d g s model w= l= [m= ts= td= dtemp=]` |
+| HFET | `Z1 d g s model w= l= [m= temp= dtemp= off ic=vds,vgs]`; see [HFETs](#mesfets-and-hfets-of-shur) |
 | IGBT | `Z1 c g e model [area= wb= agd= kp= tau= m= off temp= dtemp=]`, in [netlists for PSpice and LTspice](dialects.md) only; see [IGBTs](#igbts) |
-| MOSFET | `M1 d g s b model w= l= [ad= as= pd= ps= m=]`; with [levels 1 to 3 and 9](#mos-levels-1-to-3-and-9), [level 6](#mos-level-6), and more for [BSIM](#bsim3-and-bsim4) |
+| MOSFET | `M1 d g s b model w= l= [ad= as= pd= ps= m=]`; with [levels 1 to 3 and 9](#mos-levels-1-to-3-and-9), [level 6](#mos-level-6), and more for [BSIM3 and BSIM4](#bsim3-and-bsim4), and [BSIM1 and BSIM2](#bsim1-and-bsim2) |
+| MOSFET on an insulator | `M1 d g s e [p [b [t]]] model w= l= [...]`, where `e` lies below the oxide, `p` is the contact of the body, `b` the body and `t` the temperature; see [BSIMSOI](#transistors-on-an-insulator) |
 | Power MOSFET | `M1 d g s model [m= temp= dtemp= off ic=vds,vgs]`, or `M1 d g s tj tc model thermal`; see [VDMOS](#power-mosfets) |
 | Lossless transmission line | `T1 a b c d z0= td=`, or `z0= f= [nl=]`, `[ic=v1,i1,v2,i2]`; see [lines](#transmission-lines) |
 | Lossy transmission line | `O1 a b c d model [ic=v1,i1,v2,i2]` |
@@ -211,11 +213,16 @@ Besides what the table of elements shows, these can follow as `name=value`:
 | Diode | `area pj m temp dtemp ic` |
 | Bipolar transistor | `area areab areac m temp dtemp icvbe icvce` |
 | Bipolar transistor, VBIC | `area m temp dtemp icvbe icvce` |
+| Bipolar transistor, HICUM | `m temp dtemp` |
 | JFET, levels 1 and 2 | `area m temp dtemp` |
 | MESFET | `area m icvds icvgs` |
+| MESFET, levels 2 to 4 | `w l m ts td dtemp icvds icvgs` |
+| HFET | `w l m temp dtemp icvds icvgs` |
 | GaAs transistor of PSpice | `area m temp dtemp` |
 | IGBT | `area wb agd kp tau m temp dtemp` |
 | MOSFET, levels 1 to 3, 6 and 9 | `w l ad as pd ps nrd nrs m temp dtemp icvds icvgs icvbs` |
+| BSIM1 and BSIM2 | `w l ad as pd ps nrd nrs m icvds icvgs icvbs` |
+| BSIMSOI, levels 10 and 58 | `w l ad as pd ps nrd nrs m temp dtemp nf sa sb sd nbc nseg pdbcp psbcp agbcp agbcp2 agbcpd aebcp nrb frbody rbsb rbdb rth0 cth0 delvto bjtoff soimod rgatemod rbodymod icvds icvgs icvbs icves` |
 
 - **`m`** is the number of equal elements in parallel. **`scale`** multiplies the value of a passive element.
 - **`temp`** is the temperature of this element in degrees Celsius, and **`dtemp`** its distance from that of the circuit.
@@ -259,9 +266,12 @@ R2 a 0 1k tc1=4m m=2
 | Bipolar transistor, VBIC | `ic ib ie is vbe vbc vce gm go gpi gmu gx cbe cbex cbc cbcx cbep cbcp p area m temp` |
 | JFET, levels 1 and 2 | `vgs vgd vds id ig is igs igd gm gds ggs ggd cgs cgd p area m temp` |
 | MESFET | `vgs vgd vds id ig is igs igd gm gds ggs ggd cgs cgd p area m` |
+| MESFET, levels 2 to 4, and HFET | `vgs vgd vds id ig is igs igd gm gds ggs ggd cgs cgd p l w m ts td` |
 | GaAs transistor of PSpice | `vgs vgd vds id ig is igs igd gm gds cgs cgd p area m temp` |
 | IGBT | `vce vge vds veb ic ig ie imos icss ibss imult gm rb qeb cge cgc cds ccer p area wb agd kp tau m temp` |
 | MOSFET, levels 1 to 3, 6 and 9 | `id ig ib is ibs ibd vgs vds vbs vbd vth vdsat gm gds gmbs gbs gbd cgs cgd cgb cbs cbd rd rs p w l ad as pd ps nrd nrs m temp` |
+| BSIM1 and BSIM2 | `id ibs ibd vgs vds vbs vbd vth vdsat gm gds gmbs gbs gbd qg qd qb` |
+| BSIMSOI | `id ic isub igidl igisl igs igd igb ibs ibd vgs vds vbs vbd ves deltemp vth vdsat gm gds gmbs gme gbs gbd` |
 | Power MOSFET | `id ig is idio vgs vds vth gm gds cgs cgd cds qgs qgd qdio rd rs p m temp` |
 
 `p` is the power that the device takes up, in watts. `r` of a resistor, `c` of a capacitor and `l` of an inductor are the values
@@ -354,12 +364,14 @@ instead, and have an effect only in `.tran`. Their values belong to the name of 
 | --- | --- |
 | `d` | Junction diode, level 1 or 3. Level 3 has no metal and polysilicon capacitances |
 | `numd` | [Diode from its doping](#diodes-from-their-doping), level 1 |
-| `npn`, `pnp` | Gummel-Poon, level 1, with [quasi-saturation](#quasi-saturation), and [VBIC](#vbic), level 4 or 9 |
+| `nbjt` | [Bipolar transistor from its doping](#transistors-from-their-doping), level 1 |
+| `npn`, `pnp` | Gummel-Poon, level 1, with [quasi-saturation](#quasi-saturation), [VBIC](#vbic), level 4 or 9, and [HICUM](#hicum-level-2), level 8 |
 | `njf`, `pjf` | Shichman-Hodges, level 1, and [Parker-Skellern](#jfets-of-level-2), level 2 |
-| `nmf`, `pmf` | [MESFET](#mesfets) of Statz, level 1 |
+| `nmf`, `pmf` | [MESFET](#mesfets) of Statz, level 1, and [of Shur](#mesfets-and-hfets-of-shur), levels 2 to 4 |
+| `nhfet`, `phfet` | [HFET](#mesfets-and-hfets-of-shur) of Shur, levels 5, which is the default, and 6. `nmf` and `pmf` with these levels mean the same |
 | `gasfet` | [GaAs transistor](#gaas-transistors-of-pspice) of PSpice, levels 1 to 5 |
 | `nigbt` | [IGBT](#igbts) of PSpice and LTspice, after Hefner |
-| `nmos`, `pmos` | [Levels 1 to 3 and 9](#mos-levels-1-to-3-and-9), of which 1 is the default, [level 6](#mos-level-6), and [BSIM3 and BSIM4](#bsim3-and-bsim4) |
+| `nmos`, `pmos` | [Levels 1 to 3 and 9](#mos-levels-1-to-3-and-9), of which 1 is the default, [level 6](#mos-level-6), [BSIM1 and BSIM2](#bsim1-and-bsim2), levels 4 and 5, [BSIM3 and BSIM4](#bsim3-and-bsim4), and [BSIMSOI](#transistors-on-an-insulator), levels 10 and 55 to 58 |
 | `vdmos`, `vdmosn`, `vdmosp` | [Vertical power MOSFET](#power-mosfets) with its body diode |
 | `sw`, `csw` | Switches: `vt`, `vh` or `it`, `ih`, and `ron`, `roff` |
 | `vswitch`, `iswitch` | Switches of PSpice for `S` and `W`, whose resistance moves smoothly from `roff` (1e6) at `voff` (0) to `ron` (1) at `von` (1). `ioff` (0) and `ion` (1m) for `W` |
@@ -371,7 +383,7 @@ instead, and have an effect only in `.tran`. Their values belong to the name of 
 temperature of its elements, unless they set their own: `t_abs` in degrees, `t_rel_global` as the distance from the
 circuit, or `t_rel_local` as that from the `ako` model. `t_measured` is another name for `tnom`.
 
-The [reference](https://cyberdynecorp.github.io/ohmic/docs/reference/models/) lists the parameters of each type with their defaults, except those of BSIM. Another level, or a parameter that the model does not have, is an error that names it. Ratings (`..._max`),
+The [reference](https://cyberdynecorp.github.io/ohmic/docs/reference/models/) lists the parameters of each type with their defaults, except those of the BSIM models. Another level, or a parameter that the model does not have, is an error that names it. Ratings (`..._max`),
 `rth0`, `cth0` and data sheet entries such as `mfg` or `vceo` have no effect and give a warning.
 
 Of the diode parameters, `ibvl` and `nbvl` (1) add a second exponential to the breakdown, `ibvl` at `bv`, by which the
@@ -404,12 +416,12 @@ volts and seconds. The first terminal is at the lowest `x`.
 | Card | Parameters |
 | --- | --- |
 | `options` | `defa`, the cross section in m² that `area` of the element multiplies; `tnom` |
-| `x.mesh` | A line of the mesh: `location` or `width`, and its `number`, or `node`, which means the same. The lines between two are evenly spaced. After a `width` the number counts the steps to there |
-| `domain`, `region` | `number`, `material`, `x.low`, `x.high`. One material for the whole device |
-| `material` | `number`, then `silicon`, `polysilicon` or `gaas`, and constants such as `eg`, `permittivity` (in F/cm, or relative if above 0.1), `tn`, `tp`, `nc`, `nv`, `cn`, `cp` |
-| `doping` | `uniform`, `linear`, `gaussian` or `exponential`; `n.type` or `p.type`; `concentration`; `x.low`, `x.high`, `char.length`. All that covers a place adds up. The profile falls off outside of `x.low` to `x.high`; with one of them it has its peak there, and with none in the centre |
-| `models` | `bgn` narrows the gap with the doping; `srh` recombines by traps, with `conctau` by doping; `auger`; `avalanche`; `concmob` and `fieldmob` lower the mobility with doping and field. Without this card none of them acts |
-| `mobility` | `material`; `concmodel`, `fieldmodel`, and constants such as `mumax`, `mumin`, `vsat` for `electron` or `hole` and `majority` or `minority` carriers. Without these words a card is for majority electrons, and `vsat` holds for majority and minority carriers |
+| `x.mesh` | A line of the mesh: `location` or `width`, and its `number`, or `node`, which means the same. The lines between two are evenly spaced. After a `width` the number counts the steps to there. [Uneven steps](#uneven-meshes-and-several-materials) |
+| `domain`, `region` | `number`, `material`, `x.low`, `x.high`: which part is made of which material |
+| `material` | `number`, then `silicon`, `polysilicon`, `gaas`, `oxide`, `nitride` or `insulator`, and constants such as `eg`, `permittivity` (in F/cm, or relative if above 0.1), `tn`, `tp`, `nc`, `nv`, `cn`, `cp` |
+| `doping` | `uniform`, `linear`, `gaussian`, `erfc` or `exponential`; `n.type` or `p.type`; `concentration`; `x.low`, `x.high`, `char.length`. All that covers a place adds up. The profile falls off outside of `x.low` to `x.high`; with one of them it has its peak there, and with none in the centre. `ascii infile=name` reads the profile from a file: the number of points, then for each a depth in um and a concentration, whose sign does not count. `domains` limits a profile to some domains |
+| `models` | `bgn` narrows the gap with the doping; `srh` recombines by traps, with `conctau` by doping; `auger`; `avalanche`; `concmob` and `fieldmob` lower the mobility with doping and field, `tempmob` changes it with the temperature. Without this card none of them acts |
+| `mobility` | `material`; `concmodel` (`ct`, `ar`, `uf`, `sg`, `ga`), `fieldmodel` (`ct`, `ar`, `sg`, `ga`), `init`, which takes all constants of these models as well, and constants such as `mumax`, `mumin`, `vsat` for `electron` or `hole` and `majority` or `minority` carriers. Without these words a card is for majority electrons, and `vsat` holds for majority and minority carriers |
 | `method` | `itlim`, the iterations within the device, at least 20 |
 
 Cards for two dimensions, `output` files and whatever else is missing are errors that name the card, or warnings if they cannot change the
@@ -419,9 +431,63 @@ At rest `@d1[id]`, `@d1[gd]` and `@d1[cd]` are the current, the conductance and 
 During `.tran` they have no value, since they depend on the past: use the current of a source in series. `.noise`, `.pnoise` and the noise of `.sp` leave the diode out,
 with a warning.
 
-An avalanche breakdown needs a resistance in the circuit, as the real diode does: beyond a certain voltage no current belongs to it.
+Beyond the voltage of an avalanche breakdown a small change of the voltage changes the current a thousandfold, so give the circuit a
+resistance there. With an ideal source the current is only limited by the silicon, and may be thousands of amperes.
 `.hb` may not converge where the current changes by many decades within a period; `.pss` does.
 A few hundred nodes are plenty: they cost as much time as three times as many nodes of a circuit.
+
+#### Uneven meshes and several materials
+
+Close steps cost time where nothing happens. Instead of its `number`, a line can give the steps before it: `h.start` in um at the
+line before, `h.end` at this one, or both. Each step is about `ratio` (1) times the one next to it. With one dense end `h.max` limits them.
+
+```spice
++ x.mesh loc=0   n=1
++ x.mesh loc=0.6 n=61
++ x.mesh loc=3   h.start=0.01 ratio=1.1 h.max=0.05
+```
+
+Domains can have different materials. Between two semiconductors `affinity` and `eg` decide where their bands meet. An insulator
+carries no current, and a contact on it is a metal whose electrons lie 4.1 V below the vacuum. So oxide on silicon is a MIS capacitor.
+Where the voltage depletes lightly doped silicon below it and the mesh there is fine, a static solution may take a minute or end
+with the error that there is no unique solution, above all with several such devices in a circuit. A coarser mesh can help.
+A semiconductor between two insulators has no contact and is an error.
+
+### Transistors from their doping
+
+A model of the type `nbjt` is a bipolar transistor of the same cards. The emitter is at the lowest `x` and the collector at the
+highest, and the doping decides whether it is an npn or a pnp. The example `examples/doped_transistor.cir` shows how the gain
+follows from the doping, and how it falls where the current is large.
+
+```spice
+Q1 c b e planar area=100
+.model planar nbjt level=1
++ options defa=1p base.depth=0.45 base.length=0.5
++ x.mesh loc=0 n=1
++ x.mesh loc=3 n=301
++ domain num=1 material=1
++ material num=1 silicon
++ doping gauss n.type conc=1e20 x.l=0 x.h=0 char.l=0.115
++ doping gauss p.type conc=1e18 x.l=0 x.h=0 char.l=0.28
++ doping unif n.type conc=1e16
++ models srh auger bgn conctau concmob fieldmob
+```
+
+The base contact supplies majority carriers at one node. These parameters of the card `options` belong to it:
+
+| Parameter | Meaning |
+| --- | --- |
+| `base.depth` | Place of the contact in um. Without it, about the middle of the base |
+| `base.length` | Distance of the contact from its node in um, which gives the base a resistance. Without it, one step of the mesh |
+| `base.area` | Area of the contact, relative to that of the emitter (1) |
+
+At rest `@q1[ic]`, `@q1[ib]`, `@q1[g11]` to `@q1[g22]` and `@q1[c11]` to `@q1[c22]` are the currents, conductances and capacitances, with
+1 for the collector and 2 for the base. Give the base enough thickness: at some volts the collector empties a base that is thin
+and thinly doped, and then current flows whatever the base does (punch-through). Such a transistor can have two states at the same voltages.
+Keep `base.depth` away from the junctions, too: where the collector has emptied the place of the contact, a current of some 1e-5 A/cm² is not exact.
+
+`.pz` finds the poles and zeros with every inner node as an unknown. That is exact, but takes a minute for a transistor of 400 nodes, is an
+error for more than about 500 nodes in all, and most of the poles belong to the silicon. `.ac` is quick.
 
 ### Quasi-saturation
 
@@ -701,6 +767,45 @@ and is negative when the transistor conducts without a gate voltage.
 As in ngspice, the model has no temperature behaviour except for the noise, and `temp` on the element is an error. `fc` has no effect
 and gives a warning.
 
+### MESFETs and HFETs of Shur
+
+```spice
+Z1 d g s fet w=20u l=1u
+Z2 d g s het w=20u l=0.5u
+.model fet nmf level=2 vto=-1.3 mu=0.25 nd=2e23 d=0.12u rd=20 rs=20
+.model het nhfet level=5 vto=0.2 mu=0.4 nmax=2e16 lambda=0.1 rd=20 rs=20
+```
+
+The models of Shur, Fjeldly, Ytterdal and Lee describe transistors of gallium arsenide by the electrons below the gate, with one
+equation from below the threshold to above it. `w` (20u) and `l` (1u) are on the element; there is no `area`. Lengths and densities are in
+metres and per square or cubic metre.
+
+| `level` | Types | Model | Parameters that only it has |
+| --- | --- | --- | --- |
+| 2 | `nmf`, `pmf` | MESFET with uniform doping | `nd`, and with level 4 `d` and `vs` |
+| 3 | `nmf`, `pmf` | MESFET with a thin, dense layer | `du ndu th ndelta beta` |
+| 4 | `nmf`, `pmf` | MESFET as a sheet of charge | `nmax gamma epsi cas cbs` |
+| 5 | `nhfet`, `phfet` | HFET | `gatemod` and the gate currents that it selects, `rg ri rf cds kappa fgds delf tf` |
+| 6 | `nhfet`, `phfet` | HFET with a simple gate | `js n cf knmax` |
+
+- **Threshold.** As with the [MESFET](#mesfets) of level 1, `vto` of a `pmf` is negative when the transistor conducts without a gate voltage.
+  `vt0` of a `phfet` is positive in that case.
+- **`gatemod`** of level 5: 0, the default, is two diodes in series at each end, 1 counts the electrons that the drain voltage heats.
+  A parameter of the other choice has no effect and gives a warning, and so does one of another level.
+- **Traps.** The output conductance changes with the frequency from `lambda` to `lambdahf` (levels 2 to 4), or by `kappa` (level 5), around `flo` or
+  `fgds` and over a width of `delfo` or `delf`. Both frequencies are multiplied by exp(*T*/`tf`), and `tf` is the temperature of the transistor if
+  it is not given, so that the factor is 2.72 then. A width of zero leaves the change out. It acts in small-signal analyses only: `.tran` has `lambda`.
+- **Side gate.** `ks` (0) of levels 2 to 4 is the share by which the voltage of a gate beside the transistor acts on the channel. `vsg` (0 V) is its
+  voltage from ground, so that the current also depends on the voltage from the source to ground.
+- **Temperature.** Levels 2 to 4 take one at each end, `ts` and `td`, or `dtemp` for both. The parameters hold at `tnom` of `.options`.
+- **Noise.** The authors describe none for these models, so only the resistances have noise. ngspice has none either.
+- **Charge.** The capacitances are those that the authors give, added up over time, so that a charge can drift as in
+  [MOS levels 1 to 3](accuracy.md#charge-on-floating-mos-gates).
+
+The equations are those of the book *Semiconductor Device Modeling for VLSI* (Prentice Hall 1993), as the AIM-Spice Reference Manual of
+its authors prints them. The manual does not say how the MESFETs store charge and has no level 4: both follow the other models of the
+manual and measurements of ngspice. The example `examples/hfet_logic.cir` has two logic stages with level 6.
+
 ### GaAs transistors of PSpice
 
 ```spice
@@ -807,11 +912,52 @@ that heats itself.
 `ron`, `qpscale`, `phi`, `derating` and `rth_ext` have no effect and give a warning, as do `rq`, `vq` and
 `texp1` unless both `rq` and `vq` are given, `vp` without `tt`, and `trd1` and `trd2` beside `texp0`.
 
+### HICUM Level 2
+
+```spice
+Q1 c b e s fast
+.model fast npn level=8 version=2.40 c10=1e-29 qp0=1e-13 ibeis=1.5e-19 t0=0.2p rci0=10 ...
+```
+
+HICUM Level 2, version 2.4.0, of Schroter and his team describes fast bipolar transistors of silicon and silicon-germanium, also at high
+currents. The nodes are collector, base, emitter, substrate and temperature. The last two may be left out: the substrate is then ground.
+
+- **Parameters** are those of the [manual](https://www.iee.et.tu-dresden.de/iee/eb/hic_new/hic_intro.html). The
+  [reference](https://cyberdynecorp.github.io/ohmic/docs/reference/models/) lists them. One that the model does not have gives a warning.
+- **`flsh`** 1 or 2, with `rth` and `cth`, lets the transistor heat itself. The temperature node is the rise in kelvin.
+- **`version`** other than 2.4.0 gives a warning, and the equations stay those of 2.4.0. `flcomp=2.3` or `2.1` on the card selects older
+  ones, as the authors define it.
+- **`area`** counts as `m`, with a warning: a card is for one size. `off` and `ic` have no effect and give a warning.
+- **Quantities** such as `@q1[ic]` are not there yet. `i(...)` of a voltage source of 0 V gives a current.
+
+The example `examples/hicum_speed.cir` shows how the speed of such a transistor depends on its current.
+
+### BSIM1 and BSIM2
+
+```spice
+M1 d g s b nch w=8u l=2u
+.model nch nmos level=4 tox=0.025 vfb=-0.9 phi=0.75 k1=0.8 muz=550 u0=0.05 u1=0.05 n0=1.4
+```
+
+`level=4` is BSIM1 and `level=5` BSIM2, for channels of about 1 um and more. Cards of these models have units of their own: `tox`,
+`dl`, `dw` and the size dependences are in micrometres, mobilities in cm²/Vs. Each electrical parameter `p` depends on the size by `lp` and
+`wp`. `tox` is needed.
+
+- **Voltages.** The mobility is given at `vdd` (5 V), and BSIM2 also bounds the voltages by `vgg` and `vbb`. In BSIM2 `vbb` must be negative:
+  with its default of 5 V, which is that of ngspice, the bulk voltage has no effect. That gives a warning.
+- **Temperature.** The equations hold for the temperature at which the card was made. `temp` and `dtemp` only change the thermal noise, and give a
+  warning.
+- **`xpart`** of BSIM1 selects how the channel charge is shared: 0, the default, gives 40 % to the drain and 60 % to the source, and any other value
+  nothing to the drain. BSIM2 does not use it, which gives a warning.
+- **`temp`** on a card of BSIM1, `wdf` and `dell` have no effect and give a warning.
+
+The example `examples/bsim2_inverter.cir` is an inverter with level 5.
+
 ### BSIM3 and BSIM4
 
 | `level` | Model | `version` |
 | --- | --- | --- |
-| 8, 49 | BSIM3 | 3.2, 3.2.2, 3.2.3, 3.2.4 or 3.3, which is the default |
+| 8, 49 | BSIM3 | 3.0, 3.1, 3.2, 3.2.2, 3.2.3, 3.2.4 or 3.3, which is the default |
 | 14, 54 | BSIM4 | 4.0 to 4.8, which is the default. 4.0 to 4.5 all mean 4.5 |
 
 Besides the parameters of level 1, the elements take:
@@ -827,12 +973,13 @@ A BSIM3 card selects its equations with these parameters. Any other value is an 
 | Parameter | Values |
 | --- | --- |
 | `mobmod` | 1, 2, 3 |
-| `capmod` | 0, 1, 2, 3 (default) |
-| `noimod` | 1 to 4, and from 3.3 also 5 and 6 |
+| `capmod` | 0, 1, 2, 3 (default). 3.0 has 0 and 1 (default), and 3.1 has 0, 1 and 2 (default) |
+| `noimod` | 1 to 4, from 3.3 also 5 and 6, and with 3.0 only 1 and 2 |
 | `nqsmod`, `acnqsmod` | 0, 1. `acnqsmod` needs 3.3 and only affects small-signal analyses |
 | `acm` | 0, 1, 2, 3, 11, 12, 13; with 12, `calcacm=1` works out the sizes that the element does not give |
 
-Parameters that BSIM3 does not have give a warning. With `paramchk=1`, a few doubtful values are replaced
+Parameters that BSIM3 or the given version does not have give a warning: 3.0 and 3.1 lack those that 3.2 added, such as `acm`,
+`tcj` or `lintnoi`. With `paramchk=1`, a few doubtful values are replaced
 as in ngspice, with a warning. `pb`, `pbsw` and `pbswg` below 0.1 V and negative `js` and `jsw` always are.
 
 A BSIM4 card selects its equations with these parameters. Any other value is an error:
@@ -855,9 +1002,52 @@ Parameters that BSIM4 or the given version does not have give a warning. So does
 therefore replaced, such as `njs=0.01`. Each parameter is reported once for a card, when the netlist is read: later
 changes by `alter` or a temperature sweep are not reported. `nf` can be 1 to 100000.
 
+### Transistors on an insulator
+
+```spice
+M1 d g s e nch w=10u l=0.25u
+M2 d g s e p nch w=10u l=0.25u
+.model nch nmos level=58 tox=5n tsi=80n tbox=300n vth0=0.45 ...
+```
+
+A transistor in a film of silicon on an oxide. Its body floats unless a fifth node is a contact. The body then charges, which lowers the threshold.
+
+| `level` | Model | For |
+| --- | --- | --- |
+| 10, 58 | BSIMSOI 4.4 | All films. `soimod` tells how far they get depleted: 0 (default) partly, 1 in between, 2 fully, and 3 lets the card decide |
+| 57 | BSIM3SOI PD 2.2.3 | Partly depleted films |
+| 56 | BSIM3SOI DD 2.1 | Films that get depleted by the bias |
+| 55 | BSIM3SOI FD 2.1 | Fully depleted films |
+
+- **Nodes.** Drain, gate, source and the substrate below the oxide. The fifth node is the contact of the body, the sixth the body itself, the
+  seventh the temperature. With `tnodeout` on the element the last one of five or six nodes is the temperature.
+- **Steady states.** A floating body hardly loses its charge, so `.pss` can refuse it with an error, as any charge that stays. `.hb` starts from the
+  operating point and has no such limit.
+- **Body contact.** `nbc`, `nseg`, `pdbcp`, `psbcp`, `agbcp`, `agbcp2`, `agbcpd`, `aebcp`, `nrb` and `frbody` describe its geometry. `bjtoff=1` leaves out the
+  bipolar transistor that lies in parallel.
+- **Self-heating** needs `shmod=1`, `rth0` and `cth0` on the card; the last two may also stand on the element. The temperature node is the rise in kelvin.
+
+BSIMSOI 4.4 selects its equations with these parameters. Any other value is an error:
+
+| Parameter | Values |
+| --- | --- |
+| `mobmod` | 1 (default) to 4 |
+| `capmod`, `vgstcvmod` | 2 (default), 3; 0, 1 (default), 2 |
+| `iiimod`, `gidlmod`, `igcmod`, `igbmod`, `fdmod`, `mtrlmod`, `rdsmod`, `rbodymod` | 0 (default), 1 |
+| `rgatemod`, `soimod` | 0 (default) to 3; also on the element, as is `rbodymod` |
+| `fnoimod`, `tnoimod` | 0, 1 (default); 0 (default), 1, 2 |
+
+Levels 55 to 57 have `mobmod` 0 to 3, `capmod` 2 and 3, and `noimod` 1 to 4. A parameter that the model does not have gives a warning, and so
+does a `version` other than that of the table: the equations stay the same.
+Level 57 has a steep place in its equations where the body gets into strong forward bias: 0.55 V with the default `keta` of -0.6, 0.8 V with
+one near zero. A transient of a fast circuit with floating bodies can stop there with a time step that is too small, in ngspice as well. Level
+58 takes most of the same parameters and does not have it.
+
+The example `examples/soi_kink.cir` compares a floating body with one that has a contact.
+
 ### Models in bins
 
-An `M` element can name a BSIM model that is only defined in parts, each for a range of sizes:
+An `M` element can name a BSIM model of level 8, 14, 49, 54 or on an insulator that is only defined in parts, each for a range of sizes:
 
 ```spice
 M1 d g 0 0 nch w=2u l=0.5u

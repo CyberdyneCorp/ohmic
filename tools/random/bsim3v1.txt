@@ -1,0 +1,139 @@
+# BSIM3 3.1
+# ngspice counts the bulk current of impact ionisation wrongly near the lowest bulk voltage, and its
+# capacitances with capmod=0 disagree with its own transient analysis. The card has only 1 and 2;
+# compare 0 with `--set capmod=0 --ramp`.
+kind nmos pmos
+letter m
+pins d g s b
+fixed level=8 version=3.1
+temp -50 150
+volts d -3.5 3.5
+volts g -3.5 3.5
+volts s -0.2 0.2
+volts b -3.5 0.45 above d s
+element l 0.25e-6 5e-6 log
+element w 0.5e-6 5e-5 log
+element ad 1e-13 5e-11 log
+element as 1e-13 5e-11 log
+element pd 1e-6 5e-5 log
+element ps 1e-6 5e-5 log
+element nrd 0 5
+element nrs 0 5
+choose m - - 2
+pick mobmod 1 2 3
+pick capmod 1 2
+pick noimod 1 2 3 4
+base tox 7e-9
+vary tox 4e-9 2e-8
+vary tnom 20 40
+sized gamma1 0.2 0.8
+sized gamma2 0.1 0.6
+sized vbx -5 -1
+sized vbm -8 -2
+sized xt 1e-7 2e-7
+vary xpart 0 1
+vary rsh 1 50
+vary pbswg 0.5 1.1
+vary mjswg 0.2 0.8
+vary cjswg 1e-11 1e-9 log
+vary lint -1e-8 1e-8
+vary ll -1e-15 1e-15
+vary lw -1e-15 1e-15
+vary wint -1e-8 1e-8
+vary wl -1e-15 1e-15
+vary ww -1e-15 1e-15
+sized cf 0 2e-10
+sized clc 0 3e-7
+sized cle 0 1
+vary dwc -1e-8 1e-8
+vary dlc -1e-8 1e-8
+vary cgso 0 5e-10
+vary cgdo 0 5e-10
+vary noia 1e19 2e20 log
+vary noib 1e3 1e5 log
+vary noic -3e-12 3e-12
+vary em 1e7 8e7
+vary kf 1e-28 1e-24 log
+vary af 0.8 1.2
+vary ef 0.8 1.2
+sized nch 3e16 6e17 log
+sized nsub 5e15 1e17 log
+sized ngate 1e19 5e20 log
+sized vth0 -0.9 0.9
+sized k1 0.2 0.9
+sized k2 -0.1 0.05
+sized k3 -10 80
+sized k3b -1 1
+sized w0 1e-7 5e-6
+sized nlx 0 2e-7
+sized dvt0 0 5
+sized dvt1 0.3 1.5
+sized dvt2 -0.1 0.05
+sized dvt0w 0 3
+sized dvt1w 1e6 1e7
+sized dvt2w -0.1 0.05
+sized u0 100 700
+sized ua 0 4e-9
+sized ub 0 3e-18
+sized uc -1e-10 1e-10
+sized vsat 4e4 1.5e5
+sized a0 0.3 2
+sized ags 0 0.5
+sized b0 0 1e-7
+sized b1 0 1e-7
+sized keta -0.1 0.02
+sized a1 0 0.1
+sized a2 0.4 1
+sized rdsw 0 2000
+sized prwb -0.1 0.1
+sized prwg 0 0.2
+sized wr 0.8 1.1
+sized nfactor 0.5 2
+sized dwg -1e-8 1e-8
+sized dwb -1e-8 1e-8
+sized voff -0.2 0
+sized eta0 0 0.3
+sized etab -0.1 0
+sized drout 0.1 1
+sized dsub 0.1 1
+sized cit 0 1e-4
+sized cdsc 0 1e-3
+sized cdscb 0 1e-4
+sized cdscd 0 1e-4
+sized pclm 0.5 3
+sized pdiblc1 0 1
+sized pdiblc2 0 0.02
+sized pdiblcb -0.1 0.1
+sized pvag 0 1
+sized delta 0.005 0.05
+sized alpha0 0 3e-6
+sized beta0 15 40
+sized xj 5e-8 3e-7
+sized cgdl 0 3e-10
+sized cgsl 0 3e-10
+sized ckappa 0.3 2
+sized ute -2 -1
+sized kt1 -0.3 0
+sized kt2 -0.05 0.05
+sized kt1l -1e-8 1e-8
+sized ua1 0 4e-9
+sized ub1 -8e-18 0
+sized uc1 -1e-10 0
+sized at 1e4 6e4
+sized prt 0 100
+vary js 1e-6 1e-3 log
+vary cj 1e-4 1e-3
+vary cjsw 1e-11 1e-9 log
+vary pb 0.6 1.1
+vary mj 0.2 0.7
+vary pbsw 0.6 1.1
+vary mjsw 0.1 0.5
+sized pscbe1 2e8 8e8
+sized pscbe2 1e-6 1e-4 log
+vary cgbo 0 1e-9
+vary jsw 1e-13 1e-9 log
+vary nj 0.9 1.3
+vary xti 2 4
+sized vfbcv -1.2 0.5
+pick paramchk 0 1
+vary hdif 1e-7 1e-6

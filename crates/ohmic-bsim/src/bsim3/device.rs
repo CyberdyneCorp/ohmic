@@ -1,6 +1,6 @@
 //! One BSIM3 transistor in a circuit.
 //!
-//! How the parts add up at the terminals is derived from `b3ld.c` of BSIM3 3.3.0
+//! How the parts add up at the terminals is derived from `b3ld.c` of BSIM3 3.0 to 3.3.0
 //! of the UC Berkeley BSIM Research Group, and changed; see `NOTICE.md`.
 
 use ohmic_base::{SimResult, StateSlot, Unknown};
@@ -225,7 +225,7 @@ impl Transistor {
     fn read_card(&self, card: &ohmic_device::ModelCard) -> SimResult<Card> {
         let release = match Version::of(&self.name, card)? {
             Version::Bsim3(release) => release,
-            Version::Bsim4(_) => Bsim3::V3_3,
+            _ => Bsim3::V3_3,
         };
         Card::read(&self.name, card, release)
     }
@@ -261,9 +261,12 @@ impl DeviceModel for Transistor {
         currents.add_to_centre(BULK, point.junctions[0] * m);
         currents.add_between(BULK, DRAIN, point.junctions[1] * m);
         if point.substrate.value != 0.0 {
-            match point.mode {
-                Mode::Forward => currents.add_between(DRAIN, BULK, point.substrate * m),
-                Mode::Reversed => currents.add_from_centre(BULK, point.substrate * m),
+            // It leaves the end that acts as the drain, and before 3.2 the other one.
+            let is_from_drain = (point.mode == Mode::Forward) == (self.card.release >= Bsim3::V3_2);
+            if is_from_drain {
+                currents.add_between(DRAIN, BULK, point.substrate * m);
+            } else {
+                currents.add_from_centre(BULK, point.substrate * m);
             }
         }
         self.nodes.currents(out, polarity, &currents);

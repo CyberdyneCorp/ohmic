@@ -1,0 +1,61 @@
+# The MESFET of level 2. ngspice 47 finds wrong currents for all transistors of a circuit but the
+# last, so each has its own. It takes `pmf` for `nmf`, and `theta` with a voltage that gets negative.
+kind nmf
+letter z
+alone
+fixed level=2
+pins d g s
+temp -50 150
+element l 0.3e-6 3e-6 log
+element w 5e-6 1e-4 log
+choose m - - 2
+choose ts - - - 60
+choose td - - - 90
+volts d -1 3
+volts g -2 0.4
+volts s -0.2 0.2
+vary vto -2 0
+vary lambda 0 0.2
+vary rd 1 50
+vary rs 1 50
+vary rg 1 50
+vary ri 1 50
+vary rf 1 50
+vary rdi 1 50
+vary rsi 1 50
+vary phib 0.4 0.9
+vary tphib -1e-3 1e-3
+vary astar 1e4 1e5
+vary ggr 1 100
+vary del 0 0.1
+vary tggr 0 0.05
+vary n 1 2
+vary eta 1 2.5
+vary m 1.5 5
+vary mc 1.5 5
+vary sigma0 0 0.15
+vary vsigmat 0.3 1.5
+vary vsigma 0.05 0.3
+vary mu 0.1 0.6
+vary mu1 0.5 3
+vary mu2 0.5 3
+vary tmu 0 60
+vary xtm0 -1 2
+vary xtm1 0 2
+vary xtm2 0 3
+vary delta 1 8
+vary tvto -2e-3 2e-3
+vary tlambda 400 3000
+vary teta0 500 5000
+vary teta1 -260 20
+vary ks -0.1 0.1
+vary vsg -1 1
+vary ag -0.3 0.3
+vary rtc1 -1e-3 3e-3
+vary rtc2 -1e-6 1e-5
+vary vs 0.5e5 3e5
+vary d 0.8e-7 2e-7
+vary nd 1.5e23 4e23
+vary alpha 0 0.5
+vary tc 0 0.3
+vary zeta 0.5 1.5

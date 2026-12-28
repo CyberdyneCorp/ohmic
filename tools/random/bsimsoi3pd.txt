@@ -1,0 +1,225 @@
+# BSIMPD 2.2.3 with a contact of the body.
+kind nmos pmos
+letter m
+pins d g s e p
+# ngspice 47 has the nodes in another order than its manual: without the last three the
+# body floats.
+ngspice d g s e b t p
+fixed level=57
+temp -50 150
+volts d -1.8 1.8
+volts g -1.8 1.8
+volts s -0.2 0.2
+volts e -3 3
+volts p -1 0.75 above d s
+element l 0.1e-6 2e-6 log
+element w 0.2e-6 20e-6 log
+element ad 1e-14 1e-12 log
+element as 1e-14 1e-12 log
+element pd 1e-6 1e-5 log
+element ps 1e-6 1e-5 log
+element nrd 0 5
+element nrs 0 5
+choose m - - 2
+choose nbc - - 0 1
+choose nseg - - 1 2
+choose pdbcp - - 1e-7
+choose psbcp - - 2e-7
+choose agbcp - - 1e-14
+choose aebcp - - 1e-13
+choose nrb - - 2
+choose frbody - - 1.5
+choose bjtoff - - - 0 1
+choose rth0 - - - 1e3 0
+choose cth0 - - 1e-9
+pick mobmod 0 1 2 3
+pick capmod 2 3
+pick igmod 0 1
+pick noimod 1 2 3 4
+pick paramchk 0 1
+base tox 3e-9
+base tsi 5e-8
+base tbox 1e-7
+base vth0 0.4
+base nch 5e17
+base toxref 3e-9
+base rbody 10
+vary tox 1.5e-9 8e-9
+vary dtoxcv -3e-10 3e-10
+vary tsi 2e-8 1.5e-7
+vary tbox 5e-8 4e-7
+vary tnom 20 40
+vary gamma1 0.2 0.8
+vary gamma2 0.1 0.6
+vary vbx 0.5 3
+vary vbm -5 -1
+vary xt 1e-7 2e-7
+vary xpart 0 1
+vary rsh 1 50
+vary pbswg 0.5 1.1
+vary mjswg 0.2 0.8
+vary cjswg 1e-11 1e-9 log
+vary lint -1e-8 1e-8
+vary ll -1e-15 1e-15
+vary lw -1e-15 1e-15
+vary wint -1e-8 1e-8
+vary wl -1e-15 1e-15
+vary ww -1e-15 1e-15
+vary cf 0 1e-10
+vary clc 0 5e-8
+vary cle 0 1
+vary dwc -1e-8 1e-8
+vary dlc -1e-8 1e-8
+vary cgso 0 5e-10
+vary cgdo 0 5e-10
+vary cgeo 0 1e-10
+vary noia 1e19 2e20 log
+vary noib 1e3 1e5 log
+vary noic -3e-12 3e-12
+vary em 1e7 8e7
+vary kf 1e-28 1e-26 log
+vary af 0.8 1.2
+vary ef 0.8 1.2
+vary noif 0.5 2
+vary dwbc -1e-8 1e-8
+vary tii -1 1
+vary ln 1e-6 1e-5
+vary ldif0 0 1
+vary rbody 1 100
+vary rbsh 0 100
+vary tt 1e-13 1e-9 log
+vary asd 0.2 0.8
+vary csdmin 1e-5 1e-4
+vary csdesw 0 1e-10
+sized vsdfb -1 -0.3
+sized vsdth 0 0.6
+vary dlcb -1e-8 1e-8
+vary fbody 0.5 1.2
+vary tcjswg 0 2e-3
+vary tpbswg 0 2e-3
+vary dlbg -1e-8 1e-8
+vary toxqm 1.5e-9 4e-9
+vary wth0 0 1e-6
+vary rhalo 1e12 1e15 log
+vary ntox 0.5 2
+vary toxref 1.5e-9 4e-9
+vary ebg 1 1.5
+vary vevb 0.05 0.1
+vary vgb1 20 300
+vary vecb 0.02 0.03
+vary vgb2 15 30
+vary voxh 1 6
+vary deltavox 0.002 0.02
+vary rth0 1e-2 1e-1 log
+vary cth0 1e-6 1e-4 log
+sized nch 1e17 2e18 log
+sized nsub 1e15 1e17 log
+sized ngate 1e19 5e20 log
+sized vth0 -0.2 0.7
+sized k1 0.2 0.9
+sized k2 -0.1 0.05
+sized k1w1 0 1e-7
+sized k1w2 0 1e-7
+sized k3 -5 5
+sized k3b -1 1
+sized kb1 0.5 1.5
+sized w0 1e-7 5e-6
+sized nlx 0 2e-7
+sized dvt0 0 5
+sized dvt1 0.3 1.5
+sized dvt2 -0.1 0.05
+sized dvt0w 0 1
+sized dvt1w 1e6 1e7
+sized dvt2w -0.1 0.05
+sized u0 0.01 0.08
+sized ua 0 4e-9
+sized ub 0 2e-18
+sized uc -1e-10 1e-10
+sized vsat 4e4 1.5e5
+sized a0 0.3 2
+sized ags 0 0.5
+sized b0 0 1e-7
+sized b1 0 1e-7
+sized keta -0.6 0.2
+sized ketas 0 0.3
+sized a1 0 0.1
+sized a2 0.5 1
+sized rdsw 0 300
+sized prwb -0.1 0.1
+sized prwg 0 0.2
+sized wr 0.8 1.1
+sized nfactor 0.5 2
+sized dwg -1e-8 1e-8
+sized dwb -1e-8 1e-8
+sized voff -0.2 0
+sized eta0 0 0.3
+sized etab -0.2 0
+sized drout 0.1 1
+sized dsub 0.1 1
+sized cit 0 1e-4
+sized cdsc 0 1e-3
+sized cdscb 0 1e-4
+sized cdscd 0 1e-4
+sized pclm 0.5 3
+sized pdiblc1 0 1
+sized pdiblc2 0 0.02
+sized pdiblcb -0.1 0.1
+sized pvag 0 1
+sized delta 0.005 0.05
+sized alpha0 0 1e-7
+sized fbjtii 0 1
+sized beta0 0 0.1
+sized beta1 0 0.1
+sized beta2 0.05 0.2
+sized vdsatii0 0.5 1.2
+sized lii -1e-8 1e-8
+sized esatii 1e6 1e8 log
+sized sii0 0 1
+sized sii1 0 0.5
+sized sii2 0 0.3
+sized siid 0 0.3
+sized agidl 0 1e-8
+sized bgidl 1e9 3e9
+sized ngidl 0.5 1.5
+sized ntun 5 25
+sized ndiode 0.9 1.2
+sized nrecf0 1.5 2.5
+sized nrecr0 5 12
+sized isbjt 0 1e-3
+sized isdif 0 1e-5
+sized isrec 0 1e-1
+sized istun 0 1e-4
+sized vrec0 0 3
+sized vtun0 0 3
+sized nbjt 0.5 1.2
+sized lbjt0 1e-7 4e-7
+sized vabjt 1 15
+sized aely 0 1e7
+sized ahli 0 1e-7
+vary xj 1e-8 5e-8
+vary alphagb1 0.3 0.45
+vary alphagb2 0.35 0.5
+vary betagb1 0.02 0.08
+vary betagb2 0.03 0.07
+vary ndif -1.5 0.5
+vary ntrecf -0.5 0.8
+vary ntrecr -0.5 1.5
+vary xbjt 0.8 1.3
+vary xdif 0.8 1.3
+vary xrec 0.7 1.3
+vary xtun 0 0.5
+vary cgdl 0 3e-10
+vary cgsl 0 3e-10
+vary ckappa 0.3 2
+vary ute -2 -1
+vary kt1 -0.3 0
+vary kt2 -0.05 0.05
+vary kt1l -1e-8 1e-8
+vary ua1 0 4e-9
+vary ub1 -8e-18 0
+vary uc1 -1e-10 0
+vary at 1e4 5e4
+vary prt 0 100
+
+sized acde 0.4 1.5
+sized moin 6 25

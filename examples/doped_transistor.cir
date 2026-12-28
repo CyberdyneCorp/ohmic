@@ -1,0 +1,39 @@
+A bipolar transistor from its doping
+* The model has no gain and no saturation current: they follow from an emitter, a base
+* and a collector of silicon, 0.3 um, 0.3 um and 2.4 um thick, and from their doping.
+*
+* Expected: 60 mV more at the base give ten times the collector current as long as it is
+* small. The gain is 81 at 0.7 V and only 9 at 0.9 V, where so many electrons cross the
+* thinly doped collector that the base spreads into it.
+*
+* Try: ohmic run examples/doped_transistor.cir
+
+VC c 0 3
+VB b 0 0
+Q1 c b 0 planar area=100
+
+.model planar nbjt level=1
++ options defa=1p base.depth=0.45 base.length=0.5
++ x.mesh loc=0   n=1
++ x.mesh loc=0.6 n=61
++ x.mesh loc=3   h.start=0.01 ratio=1.1 h.max=0.05
++ domain   num=1 material=1
++ material num=1 silicon tn=1u tp=1u
++ doping gauss n.type conc=1e20 x.l=0 x.h=0 char.l=0.115
++ doping gauss p.type conc=1e18 x.l=0 x.h=0 char.l=0.28
++ doping unif  n.type conc=1e16
++ doping gauss n.type conc=1e19 x.l=3 x.h=3 char.l=0.15
++ models srh auger bgn conctau concmob fieldmob
+
+.dc vb 0.5 0.9 0.01
+.meas dc small   find i(vc) at=0.6
+.meas dc larger  find i(vc) at=0.66
+.meas dc decades param='log10(larger/small)'
+.meas dc ic7  find i(vc) at=0.7
+.meas dc ib7  find i(vb) at=0.7
+.meas dc gain param='ic7/ib7'
+.meas dc ic9  find i(vc) at=0.9
+.meas dc ib9  find i(vb) at=0.9
+.meas dc full param='ic9/ib9'
+.save i(vc) i(vb)
+.end

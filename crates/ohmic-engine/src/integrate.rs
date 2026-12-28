@@ -12,6 +12,9 @@ const DEPTH: usize = HIGHEST_ORDER + 1;
 /// Points through which the first guess of a step is continued.
 const PREDICTOR_POINTS: usize = 3;
 
+/// The part of order 3 in the formula for charges that settle fast.
+const THIRD_ORDER: f64 = 0.48;
+
 /// One accepted point.
 #[derive(Clone, Debug)]
 struct Point {
@@ -89,23 +92,70 @@ impl History {
 /// have backward differentiation of the same order, which has no such memory:
 /// `y + r q + h = 0`. To keep one factor `rate` for all charges it is multiplied by
 /// `rate / r`.
+///
+/// The same holds for charges that settle within much less than a step, as those inside a
+/// device that is simulated from its doping. But backward differentiation of order 2 takes
+/// energy from an oscillation, which that of order 3 gives to it. The formula for these charges
+/// lies between the two, as V. N. Vatsa, M. H. Carpenter and D. P. Lockard propose (AIAA
+/// 2010-0122). Its factor on the new charge is written as `share * rate`.
 #[derive(Clone, Debug)]
 pub(crate) struct Formula {
     /// Factor on the new charge.
     pub(crate) rate: f64,
     /// The part from earlier points, by unknown.
     pub(crate) history: Vec<f64>,
+    /// Whether that is the trapezoidal rule.
+    is_trapezoidal: bool,
     /// The equations of derivatives.
     derivatives: Vec<usize>,
     /// The factor on them.
     factor: f64,
+    /// The equations whose charges settle fast.
+    fast: Vec<usize>,
+    /// What multiplies `rate` there.
+    share: f64,
 }
 
 impl Formula {
     /// Reserves storage for `size` charges. The `derivatives` are the equations of
-    /// derivatives among them.
-    pub(crate) fn new(size: usize, derivatives: Vec<usize>) -> Self {
-        Self { rate: 0.0, history: vec![0.0; size], derivatives, factor: 1.0 }
+    /// derivatives among them, and `fast` those whose charges settle fast.
+    pub(crate) fn new(size: usize, derivatives: Vec<usize>, fast: Vec<usize>) -> Self {
+        Self {
+            rate: 0.0,
+            history: vec![0.0; size],
+            is_trapezoidal: false,
+            derivatives,
+            factor: 1.0,
+            fast,
+            share: 1.0,
+        }
+    }
+
+    /// What multiplies `rate` where charges settle fast.
+    pub(crate) const fn share(&self) -> f64 {
+        self.share
+    }
+
+    /// Replaces the trapezoidal rule where charges settle fast, after
+    /// [`prepare`](Self::prepare). There are `smooth_points` since the last corner.
+    pub(crate) fn settle(&mut self, time: f64, history: &History, smooth_points: u32) {
+        if !self.is_trapezoidal || self.fast.is_empty() {
+            return;
+        }
+        let points = &history.points;
+        let slope = |count: usize, j: usize| {
+            lagrange_slope(time, points.iter().take(count).map(|point| point.time), j)
+        };
+        let third = if smooth_points > 2 { THIRD_ORDER } else { 0.0 };
+        let weights = [0, 1, 2].map(|j| {
+            let second = if j < 2 { (1.0 - third) * slope(2, j) } else { 0.0 };
+            second + third * slope(3, j)
+        });
+        self.share = -weights.iter().sum::<f64>() / self.rate;
+        for &row in &self.fast {
+            let terms = weights.iter().zip(points);
+            self.history[row] = terms.map(|(weight, point)| weight * point.charge[row]).sum();
+        }
     }
 
     /// What multiplies the `y` in the equation of a derivative, less 1.
@@ -122,7 +172,9 @@ impl Formula {
         time: f64,
         history: &History,
     ) {
-        if method == Integration::Trapezoidal && order == 2 {
+        self.share = 1.0;
+        self.is_trapezoidal = method == Integration::Trapezoidal && order == 2;
+        if self.is_trapezoidal {
             let latest = &history.points[0];
             self.rate = 2.0 / (time - latest.time);
             for (term, (charge, rate)) in
@@ -166,6 +218,8 @@ impl Formula {
         rates.clear();
         rates.extend(charge.iter().zip(&self.history).map(|(q, term)| self.rate * q + term));
         self.derivatives.iter().for_each(|row| rates[*row] /= self.factor);
+        let rate = self.share * self.rate;
+        self.fast.iter().for_each(|row| rates[*row] = rate * charge[*row] + self.history[*row]);
     }
 }
 

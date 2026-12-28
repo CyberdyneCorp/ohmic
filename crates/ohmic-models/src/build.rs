@@ -30,6 +30,7 @@ use crate::source::Source;
 use crate::storage::{Capacitor, CapacitorModel, Coupling, Inductor};
 use crate::switch::Switch;
 use crate::tune::Written;
+use crate::unified::{self, Unified, UnifiedCard, is_unified};
 use crate::vbic::{self, Vbic, VbicCard, is_vbic};
 use crate::vdmos::{self, Terminals, Vdmos, VdmosCard};
 
@@ -103,6 +104,9 @@ pub fn note_ignored(
                 (ElementKind::Jfet, Some(_)) if is_parker(card) => parker::why_ignored(card, name),
                 (ElementKind::Mosfet, Some(_)) if is_vdmos(spec) => vdmos::why_ignored(card, name),
                 (ElementKind::Mosfet, Some(_)) => mosfet::why_ignored(card, name),
+                (ElementKind::Mesfet, Some(_)) if is_unified(card) => {
+                    unified::why_ignored(card, name)
+                }
                 (ElementKind::Mesfet, Some(_)) => mesfet::why_ignored(name),
                 (ElementKind::Gasfet, Some(_)) => gasfet::why_ignored(card, name),
                 (ElementKind::Igbt, Some(_)) => igbt::why_ignored(name),
@@ -195,6 +199,7 @@ struct Cards {
     jfets: Shared<JfetCard>,
     parkers: Shared<ParkerCard>,
     mesfets: Shared<MesfetCard>,
+    unified: Shared<UnifiedCard>,
     gasfets: Shared<GasfetCard>,
     igbts: Shared<IgbtCard>,
     mosfets: Shared<MosCard>,
@@ -222,6 +227,7 @@ struct Devices {
     jfets: Vec<Jfet>,
     parkers: Vec<Parker>,
     mesfets: Vec<Mesfet>,
+    unified: Vec<Unified>,
     gasfets: Vec<Gasfet>,
     igbts: Vec<Igbt>,
     mosfets: Vec<Mosfet>,
@@ -249,6 +255,7 @@ impl Devices {
         push(&mut batches, self.jfets, options)?;
         push(&mut batches, self.parkers, options)?;
         push(&mut batches, self.mesfets, options)?;
+        push(&mut batches, self.unified, options)?;
         push(&mut batches, self.gasfets, options)?;
         push(&mut batches, self.igbts, options)?;
         push(&mut batches, self.mosfets, options)?;
@@ -328,6 +335,9 @@ impl Builder<'_> {
                 devices.parkers.push(self.parker(spec)?);
             }
             ElementKind::Jfet => devices.jfets.push(self.jfet(spec)?),
+            ElementKind::Mesfet if spec.model.as_deref().is_some_and(is_unified) => {
+                devices.unified.push(self.unified(spec)?);
+            }
             ElementKind::Mesfet => devices.mesfets.push(self.mesfet(spec)?),
             ElementKind::Gasfet => devices.gasfets.push(self.gasfet(spec)?),
             ElementKind::Igbt => devices.igbts.push(self.igbt(spec)?),
@@ -477,6 +487,12 @@ impl Builder<'_> {
         let card = required_card(spec, &["nmf", "pmf"])?;
         let card = self.cards.mesfets.get(card, |card| MesfetCard::read(&spec.name, card))?;
         Mesfet::new(spec, terminals(spec)?, card, self.options, self.layout)
+    }
+
+    fn unified(&mut self, spec: &ElementSpec) -> SimResult<Unified> {
+        let card = required_card(spec, &unified::KINDS)?;
+        let card = self.cards.unified.get(card, |card| UnifiedCard::read(&spec.name, card))?;
+        Unified::new(spec, terminals(spec)?, card, self.options, self.layout)
     }
 
     fn gasfet(&mut self, spec: &ElementSpec) -> SimResult<Gasfet> {

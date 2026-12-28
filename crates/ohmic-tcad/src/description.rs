@@ -3,9 +3,9 @@
 use crate::Problem;
 use crate::card::Card;
 use crate::doping::Profile;
-use crate::material::Material;
 use crate::mesh::MeshCards;
-use crate::mobility::Mobility;
+use crate::regions::Regions;
+use crate::structure::Structure;
 
 /// Zero degrees Celsius in kelvin.
 const CELSIUS: f64 = 273.15;
@@ -24,15 +24,24 @@ pub(crate) struct Effects {
     pub(crate) avalanche: bool,
     pub(crate) mobility_by_doping: bool,
     pub(crate) mobility_by_field: bool,
+    pub(crate) mobility_by_heat: bool,
 }
 
-/// One `domain` card: its number, its material and its ends in um.
-#[derive(Clone, Copy, Debug)]
-struct Domain {
-    number: u32,
-    material: u32,
-    low: f64,
-    high: f64,
+/// The devices in one dimension.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Shape {
+    /// Two contacts at the ends.
+    Diode,
+    /// A third one in between.
+    Transistor,
+}
+
+/// The contact at the base of a transistor.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Base {
+    pub(crate) node: usize,
+    /// Its area relative to that of the device over its distance, in 1/cm.
+    pub(crate) reach: f64,
 }
 
 /// A device in one dimension.
@@ -43,8 +52,8 @@ pub(crate) struct Description {
     /// Donors less acceptors and their sum, at each node, in 1/cm3.
     pub(crate) net: Vec<f64>,
     pub(crate) total: Vec<f64>,
-    pub(crate) material: Material,
-    pub(crate) mobility: Mobility,
+    pub(crate) regions: Regions,
+    pub(crate) base: Option<Base>,
     pub(crate) effects: Effects,
     /// The area of a device of size 1, in cm2.
     pub(crate) area: f64,
@@ -54,7 +63,7 @@ pub(crate) struct Description {
 }
 
 /// The cards of a description, sorted by what they are about.
-struct Sorted {
+pub(crate) struct Sorted {
     cards: Vec<Option<(usize, Card)>>,
     remarks: Vec<Problem>,
 }
@@ -72,7 +81,7 @@ impl Sorted {
 
     /// Hands every card of a type to `read`, and checks that nothing is left of it.
     /// What `read` returns has no effect.
-    fn each(
+    pub(crate) fn each(
         &mut self,
         name: &str,
         mut read: impl FnMut(&mut Card) -> Result<Vec<&'static str>, String>,
@@ -104,36 +113,112 @@ impl Sorted {
 }
 
 /// What the `options` cards say.
+#[derive(Clone, Copy, Debug)]
 struct General {
     area: f64,
     nominal: Option<f64>,
+    /// Of the contact of the base: its share of the area, and its distance and its place in
+    /// um, if given.
+    base_area: f64,
+    base_length: Option<f64>,
+    base_depth: Option<f64>,
 }
 
 impl Description {
     /// Reads cards. Returns also what has no effect.
     pub(crate) fn read<'a>(
+        shape: Shape,
         texts: impl Iterator<Item = &'a str>,
     ) -> Result<(Self, Vec<Problem>), Problem> {
         let whole = |message: String| Problem { card: None, message };
         let mut cards = Sorted::new(texts)?;
         cards.each("title", |_| Ok(Vec::new()))?;
-        let general = read_options(&mut cards)?;
+        let general = read_options(&mut cards, shape)?;
         let mut mesh = MeshCards::default();
-        cards.each("x.mesh", |card| mesh.add(card).map(|()| Vec::new()))?;
+        cards.each("x.mesh", |card| mesh.add(card))?;
         let nodes = mesh.finish().map_err(whole)?;
-        let domains = read_domains(&mut cards, &nodes)?;
-        let (material, mobility) = read_material(&mut cards, domains[0].material)?;
+        let regions = Regions::read(&mut cards, &nodes)?;
+        regions.check_contacts()?;
         let effects = read_effects(&mut cards)?;
         let iterations = read_method(&mut cards)?;
-        let (net, total) = read_doping(&mut cards, &nodes, &domains)?;
+        let (net, total) = read_doping(&mut cards, &nodes, &regions)?;
         cards.each("output", |card| Ok(card.without_effect(&OUTPUTS)))?;
         let remarks = cards.finish()?;
-        let General { area, nominal } = general;
-        let description =
-            Self { nodes, net, total, material, mobility, effects, area, nominal, iterations };
+        let General { area, nominal, .. } = general;
+        let mut description =
+            Self { nodes, net, total, regions, base: None, effects, area, nominal, iterations };
+        if shape == Shape::Transistor {
+            description.base = Some(description.find_base(&general).map_err(whole)?);
+        }
         Ok((description, remarks))
     }
+
+    /// The last node of the emitter and that of the base, which the doping tells.
+    fn junctions(&self) -> Result<[usize; 2], String> {
+        let doped: Vec<usize> = (0..self.net.len()).filter(|node| self.net[*node] != 0.0).collect();
+        let changes = doped.windows(2).filter(|pair| self.net[pair[0]] * self.net[pair[1]] < 0.0);
+        let changes: Vec<usize> = changes.map(|pair| pair[0]).collect();
+        <[usize; 2]>::try_from(changes).map_err(|changes| {
+            format!(
+                "a bipolar transistor needs two junctions between its ends, but this doping has {}",
+                changes.len()
+            )
+        })
+    }
+
+    /// Finds the contact of the base.
+    fn find_base(&self, general: &General) -> Result<Base, String> {
+        if (0..self.nodes.len()).any(|node| !self.regions.conducts(node))
+            || (0..self.nodes.len() - 1).any(|edge| self.regions.is_insulating(edge))
+        {
+            return Err("a transistor in one dimension cannot have an insulator".to_owned());
+        }
+        let [emitter, last] = self.junctions()?;
+        let node = match general.base_depth {
+            Some(depth) => {
+                let distance = |node: &usize| (self.nodes[*node] - depth).abs();
+                let node = (0..self.nodes.len())
+                    .min_by(|a, b| distance(a).total_cmp(&distance(b)))
+                    .filter(|node| (emitter + 1..=last).contains(node));
+                node.ok_or_else(|| {
+                    format!(
+                        "`base.depth` = {depth} is not in the base, which reaches from {} to {} um",
+                        self.nodes[emitter + 1],
+                        self.nodes[last]
+                    )
+                })?
+            }
+            None => self.usual_base([emitter, last])?,
+        };
+        let length = general.base_length.unwrap_or_else(|| self.nodes[node] - self.nodes[node - 1]);
+        Ok(Base { node, reach: general.base_area / (length * MICROMETRE) })
+    }
+
+    /// The node that ngspice 47 takes: the middle of the base, unless another node of the base
+    /// has more majority carriers. Then it is the one before that with the most.
+    fn usual_base(&self, [emitter, last]: [usize; 2]) -> Result<usize, String> {
+        let nominal = self.nominal.unwrap_or(NOMINAL);
+        let device = Structure::new(self, nominal, nominal);
+        let points = device.equilibrium().ok_or("found no equilibrium for this doping")?;
+        let sign = self.net[last].signum();
+        let height = |node: usize| sign * points[node][0];
+        let middle = usize::midpoint(emitter, last);
+        let highest = (emitter + 1..=last).rev().max_by(|a, b| height(*a).total_cmp(&height(*b)));
+        Ok(match highest {
+            Some(highest) if height(highest) > height(middle) + PLATEAU => {
+                (highest - 1).max(emitter + 1)
+            }
+            _ => middle.max(emitter + 1),
+        })
+    }
 }
+
+/// Centimetres in a micrometre.
+const MICROMETRE: f64 = 1e-4;
+/// The usual nominal temperature in kelvin.
+const NOMINAL: f64 = 300.15;
+/// Potentials that differ less are the same, in volts.
+const PLATEAU: f64 = 1e-10;
 
 /// What an `output` card asks for: files and tables that are not written.
 const OUTPUTS: [&str; 28] = [
@@ -167,12 +252,23 @@ const OUTPUTS: [&str; 28] = [
     "mup",
 ];
 
-fn read_options(cards: &mut Sorted) -> Result<General, Problem> {
-    let mut general = General { area: PER_SQUARE_METRE, nominal: None };
+fn read_options(cards: &mut Sorted, shape: Shape) -> Result<General, Problem> {
+    let mut general = General {
+        area: PER_SQUARE_METRE,
+        nominal: None,
+        base_area: 1.0,
+        base_length: None,
+        base_depth: None,
+    };
     cards.each("options", |card| {
         // They only choose how ngspice limits voltages, which is not needed here.
-        card.flag("resistor");
-        card.flag("diode");
+        match shape {
+            Shape::Diode => ["resistor", "capacitor", "diode"].iter(),
+            Shape::Transistor => ["bipolar"].iter(),
+        }
+        .for_each(|name| {
+            card.flag(name);
+        });
         if let Some(area) = card.positive("defa")? {
             general.area = area * PER_SQUARE_METRE;
         }
@@ -182,75 +278,18 @@ fn read_options(cards: &mut Sorted) -> Result<General, Problem> {
             }
             general.nominal = Some(celsius + CELSIUS);
         }
-        Ok(Vec::new())
-    })?;
-    Ok(general)
-}
-
-/// The domains, which must cover all nodes and have one material.
-fn read_domains(cards: &mut Sorted, nodes: &[f64]) -> Result<Vec<Domain>, Problem> {
-    let mut domains: Vec<Domain> = Vec::new();
-    cards.each("domain", |card| {
-        let material = card.count("material")?.ok_or("a domain needs a `material`")?;
-        let number = card.count("number")?.unwrap_or(domains.len() as u32 + 1);
-        let low = card.number("x.low").unwrap_or(f64::NEG_INFINITY);
-        let high = card.number("x.high").unwrap_or(f64::INFINITY);
-        if low > high {
-            return Err(format!("`x.low` = {low} is above `x.high` = {high}"));
+        // Files with a state are neither read nor written: a device finds its own.
+        let mut idle = card.without_effect(&["ic.file", "unique"]);
+        if shape == Shape::Diode {
+            idle.extend(card.without_effect(&["base.area", "base.length", "base.depth"]));
+            return Ok(idle);
         }
-        if domains.first().is_some_and(|first| first.material != material) {
-            return Err("a device of several materials is not supported yet".to_owned());
-        }
-        domains.push(Domain { number, material, low, high });
-        Ok(Vec::new())
-    })?;
-    let whole = |message: String| Problem { card: None, message };
-    if domains.is_empty() {
-        return Err(whole("a description needs a `domain` card".to_owned()));
-    }
-    match nodes.iter().find(|x| domain_at(&domains, **x).is_none()) {
-        Some(x) => Err(whole(format!("no `domain` covers the mesh at {x} um"))),
-        None => Ok(domains),
-    }
-}
-
-/// The number of the domain at a position. The last card counts.
-fn domain_at(domains: &[Domain], x: f64) -> Option<u32> {
-    let holds = |domain: &&Domain| (domain.low..=domain.high).contains(&x);
-    domains.iter().rev().find(holds).map(|domain| domain.number)
-}
-
-fn read_material(cards: &mut Sorted, wanted: u32) -> Result<(Material, Mobility), Problem> {
-    let mut found = None;
-    let mut known = Vec::new();
-    cards.each("material", |card| {
-        let number = card.count("number")?.ok_or("a material needs its `number`")?;
-        if known.contains(&number) {
-            return Err(format!("two `material` cards have the number {number}"));
-        }
-        known.push(number);
-        let material = Material::read(card)?;
-        let idle = card.without_effect(&["affinity", "arichn", "arichp"]);
-        if number == wanted {
-            found = Some(material);
-        }
+        general.base_area = card.positive("base.area")?.unwrap_or(general.base_area);
+        general.base_length = card.positive("base.length")?.or(general.base_length);
+        general.base_depth = card.number("base.depth").or(general.base_depth);
         Ok(idle)
     })?;
-    let missing =
-        || Problem { card: None, message: format!("no `material` card has the number {wanted}") };
-    let material = found.ok_or_else(missing)?;
-    let mut mobility = Mobility::of(material.semiconductor);
-    cards.each("mobility", |card| {
-        let number = card.count("material")?.ok_or("a mobility needs its `material`")?;
-        if number != wanted {
-            if !known.contains(&number) {
-                return Err(format!("no `material` card has the number {number}"));
-            }
-            return Mobility::of(material.semiconductor).change(card).map(|_| Vec::new());
-        }
-        mobility.change(card)
-    })?;
-    Ok((material, mobility))
+    Ok(general)
 }
 
 fn read_effects(cards: &mut Sorted) -> Result<Effects, Problem> {
@@ -264,6 +303,7 @@ fn read_effects(cards: &mut Sorted) -> Result<Effects, Problem> {
             ("avalanche", &mut effects.avalanche),
             ("concmob", &mut effects.mobility_by_doping),
             ("fieldmob", &mut effects.mobility_by_field),
+            ("tempmob", &mut effects.mobility_by_heat),
         ];
         for (name, place) in places {
             *place = card.flag(name).unwrap_or(*place);
@@ -299,28 +339,21 @@ fn read_method(cards: &mut Sorted) -> Result<u32, Problem> {
 fn read_doping(
     cards: &mut Sorted,
     nodes: &[f64],
-    domains: &[Domain],
+    regions: &Regions,
 ) -> Result<(Vec<f64>, Vec<f64>), Problem> {
     let ends = [nodes[0], nodes[nodes.len() - 1]];
     let (mut net, mut total) = (vec![0.0; nodes.len()], vec![0.0; nodes.len()]);
     cards.each("doping", |card| {
-        let profile = Profile::read(card)?;
-        let is_known =
-            |wanted: &f64| domains.iter().any(|domain| f64::from(domain.number) == *wanted);
-        if let Some(wanted) = profile.domains.iter().flatten().find(|wanted| !is_known(wanted)) {
-            return Err(format!("no `domain` card has the number {wanted}"));
-        }
+        let (profile, idle) = Profile::read(card)?;
+        let is_meant = regions.are_among(profile.domains.as_deref())?;
         for (at, &x) in nodes.iter().enumerate() {
-            let is_meant = profile.domains.as_ref().is_none_or(|wanted| {
-                domain_at(domains, x).is_some_and(|number| wanted.contains(&f64::from(number)))
-            });
-            if is_meant {
+            if is_meant[at] && regions.conducts(at) {
                 let concentration = profile.at(x, ends);
                 net[at] += concentration;
                 total[at] += concentration.abs();
             }
         }
-        Ok(Vec::new())
+        Ok(idle)
     })?;
     Ok((net, total))
 }
@@ -339,12 +372,13 @@ mod tests {
     ];
 
     fn with(more: &[&'static str]) -> Result<(Description, Vec<Problem>), Problem> {
-        Description::read(CARDS.iter().chain(more).copied())
+        Description::read(Shape::Diode, CARDS.iter().chain(more).copied())
     }
 
     #[test]
     fn cards_may_come_in_any_order() {
         let (device, remarks) = Description::read(
+            Shape::Diode,
             CARDS
                 .iter()
                 .rev()
@@ -374,17 +408,14 @@ mod tests {
     fn what_is_missing_is_named_with_its_card() {
         let problem = |card: &'static str| with(&[card]).unwrap_err();
         for (card, part) in [
-            ("models tempmob", "`tempmob` of the card `models`"),
-            ("material num=3 oxide", "insulators"),
+            ("models surfmob", "`surfmob` of the card `models`"),
+            ("material num=3 salt", "no parameter of `material` `salt`"),
             ("method onec", "`onecarrier`"),
             ("options bipolar", "`bipolar`"),
-            ("options ic.file=\"x\"", "`ic.file`"),
             ("electrode num=1", "the card `electrode`"),
             ("y.mesh loc=0 n=1", "the card `y.mesh`"),
-            ("mobility mat=2 concmod=ct init", "`initialize`"),
-            ("doping erfc n.type conc=1", "needs a shape"),
+            ("doping suprem3 n.type conc=1", "needs a shape"),
             ("doping gauss conc=1 y.l=0", "`y.low`"),
-            ("domain num=2 material=9", "several materials"),
             ("domain num=2 material=2 x.l=1 x.h=0", "above `x.high`"),
             ("material num=2 gaas", "two `material` cards"),
             ("doping unif p.type conc=1 domains=1,9", "has the number 9"),
