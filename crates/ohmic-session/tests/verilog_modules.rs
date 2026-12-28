@@ -447,9 +447,9 @@ fn mistakes_have_their_place() {
         let expected = expected.split_whitespace().collect::<Vec<_>>().join(" ");
         assert_eq!(problems(own, &format!("{hdl}\n{lines}")), [expected], "{lines}");
     }
-    let found = problems("module m(input a);\nalways @(a) fork join\nendmodule", ".hdl own.v");
+    let found = problems("module m(input a);\nalways @(a) fork join_any\nendmodule", ".hdl own.v");
     assert_eq!(found.len(), 1, "{found:?}");
-    assert!(found[0].starts_with("VA007") && found[0].contains("own.v:2:13"), "{found:?}");
+    assert!(found[0].starts_with("VA007") && found[0].contains("own.v:2:18"), "{found:?}");
     let found = problems("", "N1 a b invertor");
     assert!(found[0].starts_with("E0606 no file of `.hdl` has a module `invertor`; there is"));
 }
