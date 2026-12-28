@@ -367,7 +367,8 @@ impl Structure {
             let factor = polarity * scale;
             let flux = flux.times(factor * mobility, factor * slope * sign / edge.length);
             found.each[carrier] = flux;
-            if self.effects.avalanche {
+            // Carriers that diffuse against the field gain no energy from it.
+            if self.effects.avalanche && flux.value * sign < 0.0 {
                 let (rate, slope) = field::avalanche(carrier, field);
                 let direction = flux.value.signum();
                 let gain = rate * edge.length * direction;

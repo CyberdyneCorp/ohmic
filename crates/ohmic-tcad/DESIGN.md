@@ -40,7 +40,7 @@ and `p - n + N = 0`.
 | Recombination by traps | `srh` | `(n p - nie^2) / (tp (n + nie) + tn (p + nie))` |
 | Lifetime by doping | `conctau` | `t / (1 + Ntotal / Nref)` |
 | Auger | `auger` | `(cn n + cp p) (n p - nie^2)` |
-| Avalanche | `avalanche` | `a exp(-b / E) J / q` for each carrier, on every edge of the mesh |
+| Avalanche | `avalanche` | `a exp(-b / E) J / q` for each carrier, on every edge of the mesh where the field drives its current |
 | Mobility by doping | `concmob` | Caughey-Thomas, with the total doping |
 | Mobility by field | `fieldmob` | `ct`/`ar`: Caughey-Thomas. `sg`: Thornber. `ga`: `(mu + v/E r^4) / (1 + r^4)`, `r = E mu / vwarm` |
 
