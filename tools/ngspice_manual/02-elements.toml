@@ -1,0 +1,307 @@
+# Chapter 3 of the manual: resistors, capacitors, inductors and switches.
+
+[[group]]
+chapter = "3.2"
+title = "What all elements have"
+entries = [
+  { name = "`m=`", what = "The number of equal elements in parallel", deck = '''
+v1 a 0 2
+r1 a b 1k
+d1 b 0 dm m=10
+.model dm d
+.op''' },
+  { name = "Parameters of an element on its model", what = "Hold for each element that does not give them itself", deck = '''
+v1 a 0 2
+r1 a b 1k
+l1 b c ind1 1u
+r2 c 0 1k
+c1 c 0 cm
+.model ind1 l tc1=0.001 m=3
+.model cm c cap=3n m=2
+.tran 1n 5u''' },
+  { name = "Bins", what = "Models with `lmin lmax wmin wmax`, of which the size chooses one", deck = '''
+v1 d 0 2
+v2 g 0 1.5
+m1 d g 0 0 nch w=2u l=1u
+m2 d g 0 0 nch w=20u l=1u
+.model nch.1 nmos level=8 version=3.3.0 tox=10n vth0=0.5 lmin=0.1u lmax=10u wmin=1u wmax=10u
+.model nch.2 nmos level=8 version=3.3.0 tox=10n vth0=0.7 lmin=0.1u lmax=10u wmin=10u wmax=100u
+.op''' },
+  { name = "`binoutermax`", what = "Accepts a size on the outer edge of the last bin", deck = '''
+v1 d 0 2
+v2 g 0 1.5
+m2 d g 0 0 nch w=100u l=1u
+.option binoutermax
+.model nch.1 nmos level=8 version=3.3.0 tox=10n vth0=0.5 lmin=0.1u lmax=10u wmin=1u wmax=10u
+.model nch.2 nmos level=8 version=3.3.0 tox=10n vth0=0.7 lmin=0.1u lmax=10u wmin=10u wmax=100u
+.op''' },
+  { name = "`off`", what = "Starts the search for the operating point without current in the element", deck = '''
+v1 a 0 2
+r1 a b 1k
+d1 b 0 dm off
+.model dm d
+.op''' },
+  { name = "`ic=`", what = "Where `.tran ... uic` starts", deck = '''
+c1 a 0 1u ic=3
+r1 a 0 1k
+l1 b 0 1m ic=2m
+r2 b 0 1
+.tran 10u 2m uic''' },
+]
+
+[[group]]
+chapter = "3.3.1"
+title = "Resistors"
+entries = [
+  { name = "`R`", what = "A resistor with its value", deck = '''
+v1 a 0 2
+r1 a b 1k
+r2 b 0 r=2k
+.op''' },
+  { name = "Value of zero", verdict = "better", why = "ngspice takes 1e-12 ohm, and its current is 2.4 % off", what = "Becomes a very small one", deck = '''
+v1 a 0 2
+r1 a b 0
+r2 b 0 2k
+.op''' },
+  { name = "Negative value", what = "A source of power", deck = '''
+i1 0 a 1m
+r1 a 0 -2k
+r2 a 0 1k
+.op''' },
+  { name = "`ac=`", what = "Another value for `.ac`", deck = '''
+v1 a 0 2 ac 1
+r1 a b 1k ac=3k
+r2 b 0 1k
+.ac dec 5 1 10''' },
+  { name = "`scale=`", what = "A factor of the value", deck = '''
+v1 a 0 2
+r1 a b 1k scale=3
+r2 b 0 1k m=2
+.op''' },
+  { name = "`tc1= tc2=`", what = "How the value changes with the temperature", deck = '''
+v1 a 0 2
+r1 a b 1k tc1=2m tc2=1.4u
+r2 b 0 1k
+.temp 127
+.op''' },
+  { name = "`tc=a,b`", verdict = "better", why = "ngspice 47 refuses the second number", what = "The same in one", deck = '''
+v1 a 0 2
+r1 a b 1k tc=2m,1.4u
+r2 b 0 1k
+.temp 127
+.op''' },
+  { name = "`tce=`", what = "An exponential change with the temperature", deck = '''
+v1 a 0 2
+r1 a b 1k tce=0.7
+r2 b 0 1k
+.temp 127
+.op''' },
+  { name = "`tce=` beside `tc1=`", what = "The exponential one counts", deck = '''
+v1 a 0 2
+r1 a b 1k tce=0.7 tc1=1
+r2 b 0 1k
+.temp 127
+.op''' },
+  { name = "`temp=` and `dtemp=`", what = "The temperature of this element, or its distance from that of the circuit", deck = '''
+v1 a 0 2
+r1 a b 1k tc1=2m temp=77
+r2 b 0 1k tc1=2m dtemp=20
+.temp 47
+.op''' },
+  { name = "`noisy=0`", what = "A resistor without noise", deck = '''
+v1 a 0 2 ac 1
+r1 a b 1k noisy=0
+r2 b 0 1k
+.noise v(b) v1 dec 2 1 100''' },
+  { name = "`r` model with `l=` and `w=`", what = "The value from a sheet resistance and the size", deck = '''
+v1 a 0 2
+r1 a b rm l=10u w=1u
+r2 b 0 rm l=20u
+.model rm r (rsh=50 defw=2u narrow=0.1u short=0.2u tc1=1m tnom=20)
+.op''' },
+  { name = "`r` model with `res=`", what = "The value of resistors that give none", deck = '''
+v1 a 0 2
+r1 a b rm
+r2 b 0 rn
+.model rm r (r=50)
+.model rn r (res=150)
+.op''' },
+  { name = "`kf= af= ef= wf= lf=` of the model", what = "Flicker noise", deck = '''
+v1 a 0 2 ac 1
+r1 a b 1k rm l=10u w=1u
+r2 b 0 1k
+.model rm r (kf=1e-12 af=2 ef=1 wf=1 lf=1)
+.noise v(b) v1 dec 2 1 100k''' },
+  { name = "`r='expression'`", what = "A value that follows voltages, currents, `time` and `temper`", deck = '''
+.param vt=0.5 r0=1k
+v1 a 0 pwl(0 0 100u 1)
+r1 a b r='v(a) < {vt} ? {r0} : {2*r0}' tc1=2e-03 tc2=3.3e-06
+r2 b 0 r={5k + 50*temper}
+.temp 50
+.tran 1u 100u''' },
+  { name = "An expression without `r=`", what = "The same", deck = '''
+v1 a 0 2
+r1 a b '1k*(1+v(a))'
+r2 b 0 1k
+.op''' },
+  { name = "`noisy=1` with an expression", verdict = "missing", why = "Such a resistor never has noise; use a resistor with a number", what = "Gives such a resistor its noise", deck = '''
+v1 a 0 2 ac 1
+r1 a b r='1k+v(a)' noisy=1
+r2 b 0 1k
+.noise v(b) v1 dec 2 1 100''' },
+  { name = "`hertz` in the expression", what = "A value that follows the frequency", deck = '''
+v1 a 0 dc 0 ac 1
+r1 a b r='1k/sqrt(hertz)'
+r2 b 0 10
+.ac dec 5 100 10k''' },
+]
+
+[[group]]
+chapter = "3.3.6"
+title = "Capacitors"
+entries = [
+  { name = "`C`", what = "A capacitor with its value", deck = '''
+v1 a 0 pulse(0 1 0 1u)
+r1 a b 1k
+c1 b 0 1uF
+c2 b 0 c=0.5u
+.tran 10u 5m''' },
+  { name = "`m= scale= tc1= tc2= temp= dtemp=`", what = "As for a resistor", deck = '''
+v1 a 0 ac 1
+r1 a b 1k
+c1 b 0 1u m=2 scale=1.5 tc1=1m tc2=1u dtemp=30
+.ac dec 5 1 1k''' },
+  { name = "`c` model", what = "The value from areas and edges", deck = '''
+v1 a 0 ac 1
+r1 a b 1k
+c1 b 0 cm l=100u w=10u
+c2 a c cn l=100u
+r2 c 0 1k
+.model cm c (cj=5e-5 cjsw=2e-11 defw=2u narrow=0.1u short=0.1u tc1=1m)
+.model cn c (thick=1e-8 di=5 defw=20u)
+.ac dec 5 1meg 1g''' },
+  { name = "`cap=` of the model", what = "The value of capacitors that give none", deck = '''
+v1 a 0 ac 1
+r1 a b 1k
+c1 b 0 cm
+.model cm c (cap=3n)
+.ac dec 5 1k 1meg''' },
+  { name = "`c='expression'`", verdict = "better", why = "ngspice does not apply `tc1` to it", what = "A capacitance that follows a voltage", deck = '''
+v1 a 0 pulse(0 1 0 1u)
+r1 a b 1k
+c1 b 0 c='1u*(1+v(b))' tc1=1m
+.temp 50
+.tran 10u 5m''' },
+  { name = "`q='expression'`", what = "A charge that follows a voltage", deck = '''
+v1 a 0 pulse(0 1 0 1u)
+r1 a b 1k
+c1 b 0 q='1u*(4*atan(v(b)/4)*2+v(b))/3'
+.tran 10u 5m''' },
+]
+
+[[group]]
+chapter = "3.3.10"
+title = "Inductors"
+entries = [
+  { name = "`L`", what = "An inductor with its value", deck = '''
+v1 a 0 pulse(0 1 0 1u)
+r1 a b 1
+l1 b 0 1mH
+.tran 10u 5m''' },
+  { name = "`m= scale= tc1= tc2= temp= dtemp=`", what = "As for a resistor", deck = '''
+v1 a 0 ac 1
+r1 a b 1
+l1 b 0 1m m=2 scale=1.5 tc1=1m tc2=1u dtemp=30
+.ac dec 5 1 10k''' },
+  { name = "`ind=` of the model", what = "The value of inductors that give none", deck = '''
+v1 a 0 ac 1
+r1 a b 1
+l1 b 0 lm
+.model lm l (ind=3m)
+.ac dec 5 1 10k''' },
+  { name = "`nt=` with `csect=` and `length=`", what = "The value from the turns and the size of the coil", deck = '''
+v1 a 0 ac 1
+r1 a b 1
+l1 b 0 lm nt=100
+.model lm l (csect=1e-4 length=5e-2 mu=10)
+.ac dec 5 1 10k''' },
+  { name = "`dia=` of the model", what = "The same with the diameter", deck = '''
+v1 a 0 ac 1
+r1 a b 1
+l1 b 0 lm nt=100
+.model lm l (dia=1e-2 length=5e-2 mu=10)
+.ac dec 5 1 10k''' },
+  { name = "`K`", what = "Couples two inductors", deck = '''
+v1 a 0 ac 1
+r1 a b 1
+l1 b 0 1m
+l2 c 0 4m
+r2 c 0 1k
+k1 l1 l2 0.9
+.ac dec 5 100 100k''' },
+  { name = "`K` with more inductors", what = "Couples each with each", deck = '''
+v1 a 0 ac 1
+r1 a b 1
+l1 b 0 10u
+l2 c 0 11u
+l3 d 0 10u
+r2 c 0 1k
+r3 d 0 1k
+k123 l1 l2 l3 0.97
+.ac dec 5 100 100k''' },
+  { name = "Couplings that are not possible together", verdict = "better", why = "ngspice says nothing", what = "Give a warning", ohmic = "warning.*(coupl|energy)", deck = '''
+v1 a 0 ac 1
+r1 a b 1
+l1 b 0 10u
+l2 c 0 11u
+l3 d 0 10u
+r2 c 0 1k
+r3 d 0 1k
+k12 l1 l2 0.99
+k23 l2 l3 0.99
+k13 l1 l3 0.1
+.ac dec 5 100 100k''' },
+  { name = "`l='expression'`", what = "An inductance that follows a current", deck = '''
+v1 a 0 2m
+vm a b 0
+l1 b c l='i(vm) < 50u ? 0.5m : 5m'
+r1 c 0 0.1
+.tran 1u 100u uic''' },
+]
+
+[[group]]
+chapter = "3.3.15"
+title = "Switches"
+entries = [
+  { name = "`S` with a model `sw`", what = "A switch that a voltage moves, with hysteresis", deck = '''
+v1 c 0 pwl(0 0 2m 2 4m 0)
+v4 a 0 2
+r1 a b 10k
+s1 b 0 c 0 sm off
+.model sm sw vt=1 vh=0.2 ron=1 roff=10k
+.tran 2u 5m''' },
+  { name = "`W` with a model `csw`", what = "The same with a current", deck = '''
+i3 0 c pwl(0 0 2m 2m 4m 0)
+r3 c d 10k
+vm d 0 0
+v4 a 0 2
+r1 a b 10k
+w1 b 0 vm sm off
+.model sm csw it=1m ih=0.2m ron=1 roff=10k
+.tran 2u 5m''' },
+  { name = "`on` and `off`", what = "The state between the two thresholds at the start", deck = '''
+v1 c 0 0.95
+v4 a 0 2
+r1 a b 10k
+r2 a d 10k
+s1 b 0 c 0 sm on
+s2 d 0 c 0 sm off
+.model sm sw vt=1 vh=0.2 ron=1 roff=10k
+.op''' },
+  { name = "`roff` that is not given", what = "`1/gmin`", deck = '''
+v4 a 0 2
+r1 a b 10g
+s1 b 0 0 0 sm off
+.model sm sw vt=1 ron=1
+.op''' },
+]
