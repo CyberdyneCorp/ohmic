@@ -139,7 +139,7 @@ These are errors that name the statement, unless noted.
 | Capacitances of MESFET levels 2 and 3 with an open channel | Run away to infinity | Stay finite |
 | Gate charge of MESFETs of levels 2 to 4 and of HFETs in a transient | Each step counts with the capacitance at its end, so that gate currents come half a step late: 2.5 % of their peak with steps of 0.5 ps on edges of 40 ps | With the charge that belongs to the whole step |
 | `gatemod=1` of an HFET | Leaves out `ggr`, and `a1` in reverse | Has both |
-| `lambdahf` of a MESFET | Adds twice the change of the output conductance | Adds it once |
+| `lambdahf` of a MESFET | Changes the output conductance twice as much, and the transconductance half as much, as the same `lambda` would | Like `lambda` |
 | `trnoise`, `trrandom` | Other values in every run | The same values every time `ohmic` runs, other ones in every analysis of a script. At all `.step` points they are the same |
 | `agauss()` and other random functions | Other values in every run, unless `.options seed` is given | The same values every time, from seed 1. The numbers differ from those of ngspice for the same seed |
 | `.func f(n) {v(n)}` called as `f(out)` | Reads the node `n` | Reads the node `out`. Reads `n` when the argument is a value, as in `f(3)`, and there is a node `n` |

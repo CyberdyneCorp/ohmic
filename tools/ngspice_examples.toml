@@ -49,21 +49,6 @@ files = ["examples/osdi/*"]
 
 [[cause]]
 verdict = "ohmic lacks"
-text = "The model BSIM-SOI, levels 10 and 55 to 57"
-files = ["examples/soi/*", "tests/bsim3soi*"]
-
-[[cause]]
-verdict = "ohmic lacks"
-text = "The HFET models"
-files = ["tests/hfet/*"]
-
-[[cause]]
-verdict = "ohmic lacks"
-text = "The MESFET of levels 2 and more, with `l` and `w`"
-files = ["tests/mesa/*"]
-
-[[cause]]
-verdict = "ohmic lacks"
 text = "An expression without braces: `R = (time<12ms ? ...)`. With braces the output voltages agree to four digits"
 files = ["examples/vdmos/dcdc.sp"]
 
@@ -446,6 +431,46 @@ files = ["tests/regression/misc/dollar-1.cir"]
 
 [[cause]]
 verdict = "ngspice"
+text = "`debug=-1` of the model changes the currents of a transient. Without it all agree within 0.1 %"
+files = ["tests/bsim3soi?d/RampVg2.cir"]
+
+[[cause]]
+verdict = "ngspice"
+text = "The contact at the fifth node of the transistor has no effect. Ohmic gives the values of the reference in `t4.out`"
+files = ["tests/bsim3soipd/t4.cir"]
+
+[[cause]]
+verdict = "ngspice"
+text = "Its operating point has an output of -0.28 V and no current, though its own load transistor carries 0.55 mA there. With `.nodeset v(3)=1.95 v(4)=0.2` it finds that of Ohmic, 1.956 V"
+files = ["tests/hfet/inverter.cir"]
+
+[[cause]]
+verdict = "ngspice"
+text = "`lambdahf` changes the output conductance twice as much as it should and the transconductance half as much. With `lambdahf=0` all agree within 1e-5"
+files = ["tests/mesa/mesgout.cir"]
+
+[[cause]]
+verdict = "both"
+text = "Time steps of an oscillator. With steps of 0.5 ps and `reltol=1e-5` the periods are 881.6 and 881.4 ps"
+files = ["tests/mesa/mesosc.cir"]
+
+[[cause]]
+verdict = "both"
+text = "With the trapezoidal rule the currents of the supplies swing from step to step after a corner, in both programs. The voltages agree. With `method=gear` and steps of 0.05 ps the currents of `inv_tr.sp` agree to four digits, too"
+files = ["examples/soi/inv_tr.sp", "examples/soi/Inv_chain.sp"]
+
+[[cause]]
+verdict = "ohmic lacks"
+text = "`.print` without the name of an analysis is an error"
+files = ["tests/mesa/mesa13.cir", "tests/mesa/mesa21.cir"]
+
+[[cause]]
+verdict = "both"
+text = "Time steps of an oscillator. With steps of 5 ps and `reltol=1e-5` the periods with PD are 1.55823 and 1.55825 ns; as it is, Ohmic has 1.58 and ngspice 1.62"
+files = ["tests/bsim3soi?d/ring51.cir"]
+
+[[cause]]
+verdict = "ngspice"
 text = "`gmin` acts twice at each bulk junction, which doubles bulk currents of 1e-11 A. The drain currents agree"
 files = ["tests/bsim1/test.cir", "tests/bsim2/test.cir"]
 
@@ -586,13 +611,8 @@ files = ["examples/xspice/verilator/*.shared"]
 
 [[cause]]
 verdict = "ngspice lacks"
-text = "Finds no end within 900 s; Ohmic does not have the MESFET of level 2 and its `l` and `w`"
+text = "Finds no end within 900 s; Ohmic wants the analysis in `.print`"
 files = ["tests/mesa/mesa-12.cir", "tests/mesa/mesa12.cir"]
-
-[[cause]]
-verdict = "ohmic lacks"
-text = "The model BSIM-SOI. ngspice runs the sweep, and stops at the transient analysis"
-files = ["tests/bsim3soipd/ring51.cir"]
 
 [[reason]]
 ngspice = "unknown subckt"
