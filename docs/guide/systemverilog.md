@@ -45,6 +45,7 @@ N1 clk [s1 s0] traffic LONG=2
 R1 s1 0 1k
 R0 s0 0 1k
 .tran 1n 60n
+.save v(clk) v(s1) v(s0)
 .end
 ```
 
@@ -55,11 +56,11 @@ note: 15 ns: RED
 note: 35 ns: GREEN
 note: 45 ns: AMBER
 note: the end: RED
-Transient: 380 points, time from 0 s to 60 ns
-  value      minimum    maximum        last
-  v(clk)         0 V        5 V         0 V
-  v(s1)   238.095 nV   4.7619 V  238.095 nV
-  v(s0)   238.095 nV  4.76189 V  238.103 nV
+Transient: 256 points, time from 0 s to 60 ns
+  value      minimum   maximum        last
+  v(clk)         0 V       5 V         5 V
+  v(s1)   238.095 nV  4.7619 V  238.095 nV
+  v(s0)   238.095 nV  4.7619 V  238.095 nV
 ```
 
 `examples/dual_slope.cir` with `examples/dual_slope.sv` is a complete example: a voltmeter whose integrator, switches and
@@ -92,7 +93,7 @@ not have the new words, and a `.sv` file has no analog blocks.
 | New types | `typedef`, `enum` with ranges such as `A[4]` and with `first`, `last`, `next`, `prev`, `num`, `name`; `struct` and `union`, packed and unpacked, nested; `type(expression)` |
 | Arrays | Several packed and unpacked dimensions, `[8]` for `[0:7]`; slices; assigning and comparing whole arrays and structures; `$bits`, `$size`, `$left`, `$right`, `$low`, `$high`, `$increment`, `$dimensions`, `$unpacked_dimensions` |
 | Values | `'0` `'1` `'x` `'z`; patterns `'{1, 2}`, `'{a: 1, default: 0}`, `'{4{0}}`; times, `10ns`; casts to a type, a size or a sign, `state_t'(2)`, `5'(x)`, `signed'(x)`; streams `{<<8{x}}` and `{>>{x}}` |
-| Processes | `always_ff`, `always_comb`, `always_latch`, `final`, `@(posedge clk iff ready)` |
+| Processes | `always_ff`, `always_comb`, `always_latch`, `final`, `@(posedge clk iff ready)`, `@(edge clk)` |
 | Statements | `unique`, `unique0` and `priority` for `if` and `case`; `case ... inside`; `for` with variables of its own; `foreach`; `do while`; `break`, `continue`, `return`; variables in every block; names behind `end` |
 | Operators | `++`, `--`, `+=` and the others as statements; `==?` and `!=?`; `inside` with ranges; `->` and `<->` |
 | Functions | `void`, defaults, arguments by name, `input`, `output`, `inout`, `ref`, `automatic` and `static` variables; functions for constants; `$clog2`, `$countones`, `$onehot`, `$onehot0`, `$isunknown` |
@@ -109,7 +110,8 @@ These are errors:
 - A variable that `assign` or an output drives, and that something else sets too.
 - A delay, an event or a `fork` in `always_comb`, `always_latch`, `final` or a function.
 - A number for an enumeration without a cast, and a structure or array of another type.
-- Setting an input of a `modport`, or naming what it does not list.
+- A name of an enumeration whose value does not fit into its bits, or is that of another name.
+- Setting an input of a `modport`, or naming what it does not list, also a function or task.
 
 These are warnings:
 
@@ -129,11 +131,14 @@ These are errors that name the statement and its place:
 - A `typedef` before the type is known, `$` in a range of `inside`, and the format `%p`.
 - Real numbers as members of structures.
 - Patterns for unions, and patterns as the target of an assignment.
-- `virtual` interfaces, names for expressions in a `modport`, arrays of interfaces as one port, and unpacked arrays as ports of arrays of instances.
+- Slices of unpacked arrays that begin at a place which is not constant, `a[i+:2]`; unpacked arrays and structures in a stream that is assigned to; and `{a, b}` for an unpacked array: write `'{a, b}`.
+- `next` and `prev` with a number of steps that is not constant, and members or methods of what a function returns, `f(x).name()`: use a variable in between.
+- `$sformatf`, `$countbits`, `$typename`, and `triggered` of an event.
+- `virtual` interfaces, names for expressions and lists of arguments in a `modport` (`import read` works, `import task read(...)` does not), arrays of interfaces as one port, and unpacked arrays as ports of arrays of instances.
 - Modules inside modules.
 - Parameters that are unpacked arrays. A `localparam` can be one, but only the running simulation reads it, not a width or a `generate`.
 - Texts made from the arguments of a macro, `` `"x`" ``.
-- Functions with `output`, `inout` or `ref` arguments inside expressions, `ref` for an element whose number is not constant, and functions without a result that call themselves.
+- Functions with `output`, `inout` or `ref` arguments inside expressions, `ref` for an element whose number is not constant, and tasks and functions without a result that call themselves.
 - What [Verilog](verilog.md#what-does-not) does not have either.
 
 An `interface` or a package that is in none of the files is an error too, of course: Ohmic does not search folders.
@@ -145,7 +150,7 @@ only 0 and 1. So each comparison is with those that know what a module uses. `to
 
 | Comparison | Result |
 | --- | --- |
-| 25 modules kept with the tests, each for a part of the language | 2 like both programs, 3 like Icarus Verilog, 17 like Verilator, 3 calculated by hand |
+| 27 modules kept with the tests, each for a part of the language | 2 like both programs, 3 like Icarus Verilog, 18 like Verilator, 4 calculated by hand |
 | 600 random modules with integers, structures, arrays, enumerations, functions and state machines, beside Verilator | The same text for 599. In the other one, Verilator loses the highest bit of `20'(p >> 1)`: for `48'h4ff98f3b8f3b` the 20 bits are `dc79d`, and it gives `5c79d` |
 
 The first lines of each module say with which programs it agrees, and why not with the others. Where the programs differ, the text of the
@@ -155,6 +160,8 @@ standard decided:
 | --- | --- | --- |
 | A change of one member or element, `s.a = 1` or `m[2] = 1`, that `always_comb` or `assign` reads | Runs it again (9.2.2.2.1) | Verilator 5.020 misses some of these changes |
 | A stream that is shorter than its target, `x = {<<8{a}}` | Stands at the left end, with zeros at the right (11.4.14.3) | Verilator puts it at the right end |
+| `{<<3{x}} = y`, where the last slice is shorter | Reverses the reading, so that `{<<3{x}}` is `y` afterwards (11.4.14.3) | Verilator cuts the slices of `y` from its right end |
+| `enum logic signed [2:0] {A = -1, B}` | `B` is 0 (6.19) | Verilator calls it an overflow |
 | `$time` between two ticks | Rounds (20.3.1) | Verilator cuts |
 | The delay in `y <= #2ns 1` | Counts (9.4.5) | Verilator ignores it |
 | A member with two states in a packed structure that also has four-state members | Reads as 0 where it was never set (7.2.1) | Icarus Verilog gives `x` |

@@ -167,7 +167,8 @@ meeting of events and time steps. The steps, each useful on its own:
    Open in it, each an error that names it: `chandle`, `shortreal`, tagged unions, `let`, `bind`, `alias`, `export`, `checker`, functions of other languages,
    texts from arguments of macros (`` `" ``), `++` and assignments inside expressions, a `typedef` before its type, `%p`, `$` in sets, real members of structures,
    patterns for unions and as targets, virtual interfaces, expressions in a `modport`, arrays of interfaces as one port, interfaces and unpacked arrays as ports that the netlist connects,
-   unpacked arrays as ports of arrays of instances, modules inside modules, unpacked arrays as parameters that an instance can set, `ref` for an element whose number is not constant, and
+   unpacked arrays as ports of arrays of instances, modules inside modules, unpacked arrays as parameters that an instance can set, `ref` for an element whose number is not constant,
+   slices of unpacked arrays at places that are not constant, unpacked arrays in a stream that is assigned to, arguments of routines in a `modport`, and
    functions with `output`, `inout` or `ref` arguments inside expressions. Next: its test benches, with `string`, classes, queues and dynamic and associative arrays,
    `program`, `clocking`, assertions, coverage, `join_any` and `join_none`, `wait fork`, `->>`, `$error` and `$urandom_range`.
 2. Events and waveforms in analog blocks: `cross`, `above`, `timer`, `transition`, `slew`, `absdelay` and `last_crossing`. Done
