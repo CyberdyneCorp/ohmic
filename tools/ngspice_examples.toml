@@ -130,7 +130,7 @@ files = ["examples/snapshot/adder_mos.cir", "examples/snapshot/adder_mos_circ.ci
 
 [[cause]]
 verdict = "both"
-text = "Steps of 1 ps, which the netlist sets, at edges of 100 ps. With steps of 0.25 ps all 2904 signals of `c2670.net` agree within 0.8 %"
+text = "Steps of 1 ps, which the netlist sets, at edges of 100 ps. With steps of 0.25 ps all 2904 signals of `c2670.net` agree within 0.03 %"
 files = ["examples/klu/Circuits/85/*"]
 
 [[cause]]
