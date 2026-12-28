@@ -3,6 +3,7 @@ import type { Circuit, WorkbenchEvents, WorkbenchHandle } from "../../contracts"
 import { emptySchematic } from "../../contracts";
 import { Emitter } from "../../emitter";
 import { findDeck } from "../../examples/decks";
+import { loadFixture } from "../../fixtures";
 import { SCHEMATIC_EXAMPLES } from "../../schematic";
 import { SimulatorView } from "./index";
 import { INITIAL_LAYOUT, parseLayout, toggle, tracks } from "./layout";
@@ -180,6 +181,24 @@ test("the last circuit comes back, and a broken link says so", async () => {
   events.emit("status", { state: "running", text: "Running" });
   expect(button?.textContent).toBe("Stop");
   view.destroy();
+});
+
+test("a result without waveforms opens its pane, unless the circuit ran by itself", async () => {
+  vi.stubGlobal("matchMedia", (media: string) => Object.assign(new EventTarget(), { matches: true, media }));
+  const { bench, events } = fakeBench();
+  const view = new SimulatorView(async () => bench);
+  await view.follow(new URLSearchParams({ circuit: "abc" }));
+  const title = view.element.querySelector<HTMLElement>("#pane-readings-title");
+  const isOpen = () => title?.getAttribute("aria-expanded");
+  if (isOpen() === "true") title?.click();
+  const result = { ...(await loadFixture("failed")), sets: [] };
+  events.emit("result", result);
+  expect(isOpen()).toBe("false");
+  events.emit("run", null);
+  events.emit("result", result);
+  expect(isOpen()).toBe("true");
+  view.destroy();
+  vi.unstubAllGlobals();
 });
 
 test("a change is kept when the page is left before the pause is over", async () => {

@@ -868,6 +868,17 @@ pub enum Event {
     },
     /// The digital half of the module has changed this number.
     Change(ExprId),
+    /// A value has moved by more than a distance since the last such event (`absdelta`).
+    Moved {
+        /// The value.
+        value: ExprId,
+        /// The distance.
+        delta: ExprId,
+        /// The least time between two events, and the least distance after which a turn is one.
+        tolerances: Tolerances,
+        /// While this whole number is zero there is no event.
+        enable: Option<ExprId>,
+    },
 }
 
 /// How exactly a crossing has to be found.
@@ -885,7 +896,11 @@ impl Event {
     pub const fn is_monitored(&self) -> bool {
         matches!(
             self,
-            Self::Cross { .. } | Self::Above { .. } | Self::Timer { .. } | Self::Change(_)
+            Self::Cross { .. }
+                | Self::Above { .. }
+                | Self::Timer { .. }
+                | Self::Change(_)
+                | Self::Moved { .. }
         )
     }
 
@@ -899,6 +914,9 @@ impl Event {
             }
             Self::Above { value, tolerances, enable } => {
                 [Some(*value), tolerances.time, tolerances.value, *enable, None]
+            }
+            Self::Moved { value, delta, tolerances, enable } => {
+                [Some(*value), Some(*delta), tolerances.time, tolerances.value, *enable]
             }
             Self::Timer { start, period, tolerance, enable } => {
                 [Some(*start), *period, *tolerance, *enable, None]

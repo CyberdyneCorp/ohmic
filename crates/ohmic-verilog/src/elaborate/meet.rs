@@ -13,7 +13,8 @@ use super::Elaborator;
 use super::declare::{PortType, Shape};
 use super::drive::Drive;
 use super::nets::ways;
-use super::scope::{Extent, Net, Role, ScopeId, Symbol, View};
+use super::scope::{Net, Role, ScopeId, Symbol, View};
+use super::wreal::{BITS, NUMBER};
 use crate::design::{Joint, Node, Port, SignalId, Target};
 use crate::problem::Checked;
 use crate::tree::{
@@ -47,6 +48,8 @@ struct Bridge<'a> {
     /// The digital port and the analog one, with their disciplines and directions.
     digital: (usize, Direction, Option<Arc<str>>),
     analog: (usize, Direction, Arc<str>),
+    /// Whether the digital port has a real number.
+    has_number: bool,
 }
 
 /// The digital nets that merged connections share: one for each node, rule and direction.
@@ -68,30 +71,34 @@ impl<'a> Elaborator<'a> {
             return Err(Problem::error(code::WRONG_KIND, expr.place, message).into());
         };
         let view = self.view(outer, name)?;
-        let location = self.location(outer, &view, name, choices)?;
         let width = net.nodes.len() as u32;
-        let start = location.fixed().filter(|_| location.width == width);
-        let Some(start) = start.filter(|_| !self.is_real(view.signal)) else {
-            let message = format!("the analog port `{}` needs {width} bits of a net", word.text);
+        let is_number = self.is_real(view.signal);
+        let start = if is_number {
+            let found = self.numbers_in(outer, &view, name, choices)?;
+            found.filter(|(_, count)| *count == u64::from(width)).map(|(start, _)| start)
+        } else {
+            let location = self.location(outer, &view, name, choices)?;
+            location.fixed().filter(|_| location.width == width)
+        };
+        let Some(start) = start else {
+            let what = if is_number { "real numbers" } else { "bits" };
+            let message = format!("the analog port `{}` needs {width} {what} of a net", word.text);
             return Err(Problem::error(code::WRONG_KIND, expr.place, message).into());
         };
         let (takes, gives) = ways(port.direction);
         if view.role != Role::Net && port.direction == Direction::Output {
             return Err(Self::wrong_kind(expr.place, &name.text, "a net, as an output needs"));
         }
-        let vector = port.vector;
+        let (vector, arrays) = if is_number {
+            (Some(BITS), port.vector.into_iter().collect())
+        } else {
+            (port.vector, Vec::new())
+        };
         let role = if view.role == Role::Net { Role::Net } else { Role::ReadOnly };
         self.meetings.push(Meeting {
             name: self.flat(inner, &word.text),
             instance: self.scope(inner).path.clone(),
-            view: View {
-                signal: view.signal,
-                start,
-                vector,
-                arrays: Vec::new(),
-                signed: false,
-                role,
-            },
+            view: View { signal: view.signal, start, vector, arrays, signed: is_number, role },
             nodes: net.nodes.to_vec(),
             discipline: net.discipline.clone(),
             is_analog_port: true,
@@ -154,7 +161,7 @@ impl<'a> Elaborator<'a> {
         for meeting in meetings {
             if meeting.is_analog_port {
                 let Meeting { view, discipline, .. } = &meeting;
-                let key = (view.signal, view.start, view.width(), discipline.clone());
+                let key = (view.signal, view.start, view.all_bits(), discipline.clone());
                 groups.entry(key).or_default().push(meeting);
             } else {
                 rest.push(meeting);
@@ -222,6 +229,10 @@ impl<'a> Elaborator<'a> {
     fn hidden_pin(&mut self, meeting: &Meeting) -> Checked<()> {
         let Meeting { view, nodes, name, place, .. } = meeting;
         self.count(nodes.len(), *place)?;
+        let is_real = self.is_real(view.signal);
+        if is_real && meeting.to_digital && meeting.to_analog {
+            return Err(Self::both_ways(meeting));
+        }
         let weak = Strengths { zero: Strength::Outside, one: Strength::Outside };
         let strengths: &[Strengths] = match (meeting.to_digital, meeting.to_analog) {
             (false, _) => &[],
@@ -230,13 +241,16 @@ impl<'a> Elaborator<'a> {
         };
         let inputs = strengths
             .iter()
-            .map(|strengths| self.driver(view.signal, view.start, view.width(), *strengths, true))
+            .map(|strengths| {
+                self.driver((view.signal, view.start, view.all_bits()), *strengths, *place, true)
+            })
             .collect();
         self.design.ports.push(Port {
             name: name.clone(),
             signal: view.signal,
             start: view.start,
-            width: view.width(),
+            width: view.all_bits(),
+            is_real,
             inputs,
             is_output: meeting.to_analog,
             range: None,
@@ -248,6 +262,17 @@ impl<'a> Elaborator<'a> {
             self.design.joints.push(Joint { name, terminal });
         }
         Ok(())
+    }
+
+    fn both_ways(meeting: &Meeting) -> Box<Problem> {
+        let message = format!(
+            "at `{}` a real number and an analog net meet in both directions, and a net with a \
+             real number has one driver",
+            meeting.name
+        );
+        Problem::error(code::WRONG_KIND, meeting.place, message)
+            .with_help("use `input` or `output` for the port")
+            .into()
     }
 
     /// The number of the terminal at a node.
@@ -264,6 +289,7 @@ impl<'a> Elaborator<'a> {
     fn bridge(&mut self, meeting: &Meeting) -> Checked<Bridge<'a>> {
         let around = self.around;
         let digital = self.digital_disciplines.get(&meeting.view.signal).cloned();
+        let is_real = self.is_real(meeting.view.signal);
         let wanted = match (meeting.to_analog, meeting.to_digital) {
             (true, true) => (Direction::Inout, Direction::Inout),
             (false, true) => (Direction::Output, Direction::Input),
@@ -273,13 +299,14 @@ impl<'a> Elaborator<'a> {
             let bridge = self.shape_of(rule)?;
             let same = digital.as_ref().zip(bridge.digital.2.as_ref()).is_none_or(|(a, b)| a == b);
             if same
+                && bridge.has_number == is_real
                 && bridge.analog.2 == meeting.discipline
                 && (bridge.digital.1, bridge.analog.1) == wanted
             {
                 return Ok(bridge);
             }
         }
-        let shown = digital.as_deref().unwrap_or("logic");
+        let shown = digital.as_deref().unwrap_or(if is_real { "wreal" } else { "logic" });
         let (from, to) = match (meeting.to_analog, meeting.to_digital) {
             (true, true) => return Err(self.no_rule(meeting, shown, "in both directions")),
             (true, false) => (shown, &*meeting.discipline),
@@ -330,6 +357,7 @@ impl<'a> Elaborator<'a> {
             module,
             digital: (digital, ends[digital].1, ends[digital].2.clone()),
             analog: (analog, ends[analog].1, ends[analog].3.clone().unwrap_or_default()),
+            has_number: self.is_number_port(number, &module.ports[digital])?,
         };
         if let Some(given) = &rule.ends {
             self.override_ends(given, &mut result, place)?;
@@ -375,12 +403,14 @@ impl<'a> Elaborator<'a> {
         for (at, node) in meeting.nodes.iter().enumerate() {
             let bit = meeting.nodes.len() as u32 - 1 - at as u32;
             let key = (node.clone(), rule_number(self.around.connects, bridge.rule));
-            let own = one_bit(&meeting.view, bit);
+            let own = self.one_net(&meeting.view, bit);
             let common = match shared.get(&key) {
                 Some(signal) => *signal,
                 None => {
-                    let kind = Kind::Net(NetKind::Wire);
-                    let shape = Shape { kind, signed: false, vector: None, arrays: Vec::new() };
+                    let is_real = self.is_real(own.signal);
+                    let kind = if is_real { NUMBER } else { Kind::Net(NetKind::Wire) };
+                    let (signed, vector) = (is_real, own.vector);
+                    let shape = Shape { kind, signed, vector, arrays: Vec::new() };
                     let view = self.shaped(&shape, meeting.place)?;
                     shared.insert(key, view.signal);
                     let whole = Meeting {
@@ -413,7 +443,8 @@ impl<'a> Elaborator<'a> {
 
     fn bit_of(&mut self, view: &View, place: Place) -> Checked<crate::design::ExprId> {
         let location = self.target_of(view).parts.swap_remove(0);
-        self.node(Node::Read(Box::new(location)), 1, false, place)
+        let width = location.width;
+        self.node(Node::Read(Box::new(location)), width, view.signed, place)
     }
 
     /// Places a connect module at every bit.
@@ -422,7 +453,7 @@ impl<'a> Elaborator<'a> {
         for (at, node) in meeting.nodes.iter().enumerate() {
             let bit = (count - 1 - at) as u32;
             let path = if count > 1 { format!("{path}[{bit}]") } else { path.to_owned() };
-            let view = one_bit(&meeting.view, bit);
+            let view = self.one_net(&meeting.view, bit);
             self.deeper(meeting.place, |this| {
                 this.place_bridge(bridge, &view, node, (path, meeting.place))
             })?;
@@ -449,7 +480,8 @@ impl<'a> Elaborator<'a> {
         for (at, word) in module.ports.iter().enumerate() {
             self.scopes[scope.0].ports.insert(word.text.clone());
             let Some(port) = ports.get(&word.text) else { continue };
-            if port.vector.is_some() {
+            let range = if port.has_number() { port.elements } else { port.vector };
+            if range.is_some() {
                 let what = "a vector as a port of a `connectmodule`";
                 return Err(Problem::unsupported(word.place, what).into());
             }
@@ -457,7 +489,7 @@ impl<'a> Elaborator<'a> {
                 let nodes = [node.clone()].into();
                 let discipline = bridge.analog.2.clone();
                 self.enter(scope, word, Symbol::Node(Net { nodes, vector: None, discipline }))?;
-            } else if port.kind == Kind::Net(NetKind::Wire) {
+            } else if matches!(port.kind, Kind::Net(NetKind::Wire) | NUMBER) {
                 self.enter(scope, word, Symbol::Signal(view.clone()))?;
             } else {
                 let own = self.own_port(scope, word, port)?;
@@ -480,14 +512,19 @@ fn port_of(name: &str) -> &str {
     name.rsplit_once('.').map_or(name, |(_, port)| port)
 }
 
-/// One bit of a view without arrays.
-fn one_bit(view: &View, bit: u32) -> View {
-    View {
-        signal: view.signal,
-        start: view.start + bit,
-        vector: None::<Extent>,
-        arrays: Vec::new(),
-        signed: false,
-        role: view.role,
+impl Elaborator<'_> {
+    /// One bit of a view without arrays, or one real number. They count from the last one.
+    fn one_net(&self, view: &View, place: u32) -> View {
+        let is_real = self.is_real(view.signal);
+        let width = view.width();
+        let distance = if is_real { view.all_bits() - (place + 1) * width } else { place };
+        View {
+            signal: view.signal,
+            start: view.start + distance,
+            vector: is_real.then_some(BITS),
+            arrays: Vec::new(),
+            signed: is_real,
+            role: view.role,
+        }
     }
 }

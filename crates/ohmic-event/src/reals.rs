@@ -1,9 +1,11 @@
-//! Event-driven nodes with real numbers: `d_to_real`, `real_delay`, `real_gain`
-//! and `real_to_v`.
+//! Event-driven nodes with real numbers: `d_to_real`, `real_delay`, `real_gain`,
+//! `real_to_v` and the `wreal` ports of Verilog modules.
 //!
 //! They live beside the digital nodes and follow the same clock. The value of a
 //! node is the sum of its outputs, and a `~` changes the sign. What happens after
 //! the last accepted time is on trial, as in the kernel of the digital part.
+
+use std::collections::HashMap;
 
 use ohmic_base::DriveSlot;
 
@@ -32,6 +34,9 @@ pub(crate) enum Rule {
     Hold { input: End, clock: Input },
     /// `real_gain`, whose output starts at `initial`.
     Gain { input: End, in_offset: f64, gain: f64, out_offset: f64, initial: f64 },
+    /// What a Verilog module or an analog node gives, this at rest. It is the only output of its
+    /// node, and need not be a number.
+    Given { resting: f64 },
 }
 
 /// A device with one output.
@@ -78,12 +83,23 @@ pub(crate) struct Reals {
     pub(crate) nodes: Vec<Shown>,
     pub(crate) devices: Vec<Device>,
     pub(crate) bridges: Vec<Bridge>,
+    /// The devices with [`Rule::Given`] by their nodes.
+    givers: HashMap<usize, usize>,
     now: Moment,
     accepted: Moment,
     /// Whether `now` differs from `accepted`.
     is_changed: bool,
     /// Nodes that the last call of [`Reals::step`] changed.
     pub(crate) changed: Vec<usize>,
+}
+
+/// What the analog equations and the results show of a value.
+fn finite(value: f64) -> f64 {
+    if value.is_nan() { 0.0 } else { value.clamp(-LARGEST, LARGEST) }
+}
+
+fn is_same(a: f64, b: f64) -> bool {
+    a == b || a.to_bits() == b.to_bits()
 }
 
 fn level(kernel: &Kernel, input: Input) -> Level {
@@ -102,8 +118,19 @@ impl Reals {
         self.nodes.is_empty()
     }
 
-    pub(crate) fn value(&self, node: usize) -> f64 {
-        self.now.values[node]
+    /// All values, as the kernel hears them.
+    pub(crate) fn values(&self) -> &[f64] {
+        &self.now.values
+    }
+
+    /// The value of a node in results.
+    pub(crate) fn shown(&self, node: usize) -> f64 {
+        finite(self.now.values[node])
+    }
+
+    /// Whether an analog output follows this node.
+    pub(crate) fn is_bridged(&self, node: usize) -> bool {
+        self.bridges.iter().any(|bridge| bridge.input.node == node)
     }
 
     /// Whether any device sets this node.
@@ -126,6 +153,7 @@ impl Reals {
             Rule::Gain { input, in_offset, gain, out_offset, .. } => {
                 gain * (self.now.read(*input) + in_offset) + out_offset
             }
+            Rule::Given { resting } => return *resting,
         };
         value.clamp(-LARGEST, LARGEST)
     }
@@ -136,6 +164,10 @@ impl Reals {
 
     /// The sum of the outputs at a node.
     fn sum(&self, node: usize) -> f64 {
+        if let Some(giver) = self.givers.get(&node) {
+            // A sum would not keep a value that is no number.
+            return self.now.outputs[*giver].value;
+        }
         let outputs = self.devices.iter().zip(&self.now.outputs);
         let own = outputs.filter(|(device, _)| device.output.node == node);
         own.map(|(device, output)| device.output.sign * output.value).sum::<f64>() + 0.0
@@ -149,13 +181,15 @@ impl Reals {
                 Rule::Convert { .. } => self.target(&device.rule, kernel),
                 Rule::Hold { .. } => 0.0,
                 Rule::Gain { initial, .. } => initial,
+                Rule::Given { resting } => resting,
             },
             pending: Vec::new(),
             clock: Self::is_clocked(&device.rule, kernel),
         });
         self.now.outputs = outputs.collect();
         self.now.values = (0..self.nodes.len()).map(|node| self.sum(node)).collect();
-        let targets = self.bridges.iter().map(|bridge| bridge.gain * self.now.read(bridge.input));
+        let targets =
+            self.bridges.iter().map(|bridge| bridge.gain * finite(self.now.read(bridge.input)));
         self.now.ramps = targets.map(Ramp::constant).collect();
         self.is_changed = true;
     }
@@ -194,20 +228,47 @@ impl Reals {
     fn post(&mut self, index: usize, now: f64, kernel: &Kernel) {
         let device = &self.devices[index];
         let target = self.target(&device.rule, kernel);
-        let time = later(now, device.delay);
+        self.schedule(index, later(now, device.delay), target);
+    }
+
+    /// Adds the output of a module or an analog node to `node`.
+    pub(crate) fn add_giver(&mut self, node: usize) -> usize {
+        let device = self.devices.len();
+        let (rule, output) = (Rule::Given { resting: 0.0 }, End { node, sign: 1.0 });
+        self.devices.push(Device { rule, output, delay: 0.0 });
+        self.givers.insert(node, device);
+        device
+    }
+
+    /// Gives an output the value that it has at rest.
+    pub(crate) fn give_at_rest(&mut self, device: usize, value: f64) {
+        self.devices[device].rule = Rule::Given { resting: value };
+    }
+
+    /// Lets a value from outside arrive at `time`.
+    pub(crate) fn give(&mut self, device: usize, time: f64, value: f64) {
+        self.schedule(device, time, value);
+    }
+
+    /// Gives an output a value at once. Only for one that no other device here reads.
+    pub(crate) fn set(&mut self, device: usize, value: f64) {
+        self.now.outputs[device].value = value;
+        self.now.values[self.devices[device].output.node] = value;
+        self.is_changed = true;
+    }
+
+    fn schedule(&mut self, index: usize, time: f64, target: f64) {
         let output = &mut self.now.outputs[index];
         output.pending.retain(|(earlier, _)| *earlier < time);
         let last = output.pending.last().map_or(output.value, |(_, value)| *value);
-        if target != last {
+        if !is_same(target, last) {
             output.pending.push((time, target));
             self.is_changed = true;
         }
     }
 
-    /// Lets every change up to `last` take effect and runs the devices whose
-    /// inputs have changed, also those of the digital part. Returns whether that
-    /// disturbs an analog output.
-    pub(crate) fn step(&mut self, time: f64, last: f64, kernel: &Kernel) -> bool {
+    /// Lets every change up to `last` take effect.
+    pub(crate) fn apply(&mut self, last: f64) {
         let mut touched = Vec::new();
         for (device, output) in self.devices.iter().zip(&mut self.now.outputs) {
             let due = output.pending.partition_point(|(at, _)| *at <= last);
@@ -222,11 +283,16 @@ impl Reals {
         self.changed.clear();
         for node in touched {
             let value = self.sum(node);
-            if value != self.now.values[node] {
+            if !is_same(value, self.now.values[node]) {
                 self.now.values[node] = value;
                 self.changed.push(node);
             }
         }
+    }
+
+    /// Runs the devices whose inputs have changed, also those of the digital part.
+    /// Returns whether that disturbs an analog output.
+    pub(crate) fn run(&mut self, time: f64, kernel: &Kernel) -> bool {
         for index in 0..self.devices.len() {
             if self.is_affected(index, kernel) {
                 self.post(index, time, kernel);
@@ -250,6 +316,7 @@ impl Reals {
                 is_one && !was_one
             }
             Rule::Gain { input, .. } => self.changed.contains(&input.node),
+            Rule::Given { .. } => false,
         }
     }
 
@@ -259,7 +326,7 @@ impl Reals {
         for (index, bridge) in self.bridges.iter().enumerate() {
             if self.changed.contains(&bridge.input.node) {
                 let from = self.now.ramps[index].value(time);
-                let target = bridge.gain * self.now.read(bridge.input);
+                let target = bridge.gain * finite(self.now.read(bridge.input));
                 self.now.ramps[index] = Ramp::line(time, from, target, time + bridge.duration);
                 disturbed = true;
             }
@@ -286,7 +353,7 @@ impl Reals {
     /// Writes the values of the nodes.
     pub(crate) fn show(&self, drives: &mut [f64]) {
         for (node, value) in self.nodes.iter().zip(&self.now.values) {
-            drives[node.slot.index()] = *value;
+            drives[node.slot.index()] = finite(*value);
         }
     }
 
@@ -323,22 +390,24 @@ mod tests {
         let kernel = Kernel::default();
         let mut reals = growing();
         reals.rest(&kernel);
-        assert_eq!(reals.value(0), 3.0);
+        assert_eq!(reals.values()[0], 3.0);
         reals.begin(&kernel);
         assert_eq!(reals.next_time(), Some(1.0));
         for _ in 0..2 {
-            assert!(reals.step(1.0, 1.0, &kernel));
-            assert_eq!((reals.value(0), reals.next_time()), (7.0, Some(2.0)));
+            reals.apply(1.0);
+            assert!(reals.run(1.0, &kernel));
+            assert_eq!((reals.values()[0], reals.next_time()), (7.0, Some(2.0)));
             let mut drives = [0.0; 2];
             reals.write(1.25, &mut drives);
             assert_eq!(drives[1], 2.5);
             reals.rollback();
-            assert_eq!((reals.value(0), reals.next_time()), (3.0, Some(1.0)));
+            assert_eq!((reals.values()[0], reals.next_time()), (3.0, Some(1.0)));
         }
-        reals.step(1.0, 1.0, &kernel);
+        reals.apply(1.0);
+        reals.run(1.0, &kernel);
         reals.commit();
         reals.rollback();
-        assert_eq!(reals.value(0), 7.0);
+        assert_eq!(reals.values()[0], 7.0);
         assert_eq!([1.0, 1.5].map(|time| reals.next_corner(time)), [1.5, 2.0]);
     }
 }

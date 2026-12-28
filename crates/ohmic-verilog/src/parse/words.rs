@@ -2,7 +2,7 @@
 
 use crate::tree::{Gate, NetKind, Strength, Timescale};
 
-/// The reserved words of IEEE 1364-2005, annex B.
+/// The reserved words of IEEE 1364-2005, annex B, and `wreal` of Verilog-AMS.
 const RESERVED: &str = "always and assign automatic begin buf bufif0 bufif1 case casex casez cell cmos \
     config deassign default defparam design disable edge else end endcase endconfig endfunction \
     endgenerate endmodule endprimitive endspecify endtable endtask event for force forever fork \
@@ -12,7 +12,7 @@ const RESERVED: &str = "always and assign automatic begin buf bufif0 bufif1 case
     pulldown pullup pulsestyle_onevent pulsestyle_ondetect rcmos real realtime reg release repeat \
     rnmos rpmos rtran rtranif0 rtranif1 scalared showcancelled signed small specify specparam \
     strong0 strong1 supply0 supply1 table task time tran tranif0 tranif1 tri tri0 tri1 triand trior \
-    trireg unsigned use uwire vectored wait wand weak0 weak1 while wire wor xnor xor";
+    trireg unsigned use uwire vectored wait wand weak0 weak1 while wire wor wreal xnor xor";
 
 pub(super) fn is_reserved(word: &str) -> bool {
     RESERVED.split(' ').any(|reserved| reserved == word)
@@ -27,6 +27,7 @@ pub(super) fn net(word: &str) -> Option<NetKind> {
         "tri1" => NetKind::Pulled(true),
         "supply0" => NetKind::Supply(false),
         "supply1" => NetKind::Supply(true),
+        "wreal" => NetKind::Real,
         _ => return None,
     })
 }

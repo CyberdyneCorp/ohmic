@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use ohmic_veriloga::text::{Kind, Token};
-use ohmic_veriloga::{Place, Problem, code};
+use ohmic_veriloga::{MOVED, Place, Problem, code};
 
 use super::Elaborator;
 use super::analog::{indices, number, with_end};
@@ -258,6 +258,13 @@ impl Elaborator<'_> {
         self.declare_flat(&flat, true, &[], place);
         self.half.head.push(sign(";", place));
         let mut value = self.analog_piece(scope, tokens)?;
+        if let Some(Token { kind: Kind::Word(name), .. }) = value.first_mut()
+            && is_event
+            && &**name == "absdelta"
+        {
+            // Users can only write it in digital code.
+            *name = MOVED.into();
+        }
         let mut code = vec![word("analog", place)];
         if is_event {
             code.extend([sign("@", place), sign("(", place)]);

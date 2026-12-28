@@ -46,7 +46,7 @@ These are errors that name the statement, unless noted.
 | `--param` or a sweep of a parameter that does not exist | | Error |
 | Events in Verilog-A | OpenVAF refuses `cross`, `above`, `timer`, `transition`, `slew` and `last_crossing`. It compiles `absdelay`, but ngspice then has no delay, in `.tran` and `.ac` | [All of them work](verilog-a.md#events-and-waveforms) |
 | Verilog logic | `d_cosim` with a library that Verilator or Icarus Verilog has compiled before | `.hdl "file.v"` and an `N` element read the [source](verilog.md); the page lists what of the language is missing |
-| Modules with analog and digital parts | None. OpenVAF compiles only the analog subset | `.hdl "file.vams"` reads [Verilog-AMS](verilog-ams.md), without `wreal` |
+| Modules with analog and digital parts | None. OpenVAF compiles only the analog subset | `.hdl "file.vams"` reads [Verilog-AMS](verilog-ams.md), with nets that carry real numbers (`wreal`) |
 | Netlists for PSpice, LTspice and HSPICE | `set ngbehavior=...` rewrites their text, for one file with `ps`, for all with `psa` | One [dialect](dialects.md) for the netlist and all its files. `ngbehavior` in a script chooses that of netlists it loads |
 | `.meas` for an analysis that is not requested | Silent or an error | Warning |
 | A part of the circuit without a path to ground | An answer, at best with messages that a matrix is singular | An answer with a [warning](accuracy.md#parts-without-a-path-to-ground) that names a node, or an error |

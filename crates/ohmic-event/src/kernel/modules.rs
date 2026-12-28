@@ -11,9 +11,11 @@ use ohmic_device::{Remark, RemarkKind};
 use ohmic_verilog::{self as verilog, Bit, Design, FileText, Machine, Notice, Output, Sources};
 
 use super::{Actor, Entry, Kernel, State, later};
+use crate::bridge::Sense;
 use crate::logic::{Level, Strength};
 use crate::model::{Post, When};
 use crate::params::SHORTEST;
+use crate::reals::Reals;
 
 /// An input this share of a tick before the next one belongs to that, as sums of delays are not
 /// exact.
@@ -35,6 +37,28 @@ pub(crate) struct Pin {
     pub(crate) driver: Option<usize>,
     /// Whether the node shows a voltage that the pin itself may cause.
     pub(crate) hears_itself: bool,
+    /// Whether it has a real number. Then `reads` is a node of [`Reals`](crate::reals::Reals), and
+    /// `driver` a device there.
+    pub(crate) is_real: bool,
+}
+
+/// How a module reads the number of an analog node.
+#[derive(Clone, Debug)]
+pub(crate) struct Probe {
+    pub(crate) input: Sense,
+    /// The node that only this module reads, and the device that sets it.
+    pub(crate) node: usize,
+    pub(crate) giver: usize,
+    /// The module hears of a voltage that has moved by more.
+    pub(crate) delta: f64,
+    /// The voltage at the last accepted point.
+    seen: f64,
+}
+
+impl Probe {
+    pub(crate) const fn new(input: Sense, (node, giver): (usize, usize), delta: f64) -> Self {
+        Self { input, node, giver, delta, seen: 0.0 }
+    }
 }
 
 /// The drives with the numbers that a module exchanges with its analog half, in the order of the
@@ -56,6 +80,7 @@ pub(super) struct Module {
     tick: f64,
     pins: Vec<Pin>,
     border: Border,
+    probes: Vec<Probe>,
     /// Whether it has to run at the next accepted point.
     is_due: bool,
     /// What the machine got last.
@@ -70,8 +95,13 @@ pub(super) struct Module {
 
 impl Module {
     /// Whether it has an analog half, whose numbers are known only at accepted points.
-    pub(super) const fn is_mixed(&self) -> bool {
+    const fn is_mixed(&self) -> bool {
         !(self.border.heard.is_empty() && self.border.told.is_empty())
+    }
+
+    /// Whether something that it reads is known only at accepted points.
+    pub(super) const fn needs_points(&self) -> bool {
+        self.is_mixed() || !self.probes.is_empty()
     }
 
     /// What it gives to its pins and to its analog half.
@@ -128,24 +158,36 @@ fn input(state: State, is_weak: bool) -> verilog::Input {
         Level::One => Bit::One,
         Level::Unknown | Level::Rising | Level::Falling => Bit::Unknown,
     };
-    verilog::Input { bit, is_weak: is_weak || rank < FIRM }
+    verilog::Input::Level { bit, is_weak: is_weak || rank < FIRM }
 }
 
 /// What a pin gives to its node.
-fn state(output: Output) -> State {
-    let strength = match output.strength {
+fn state(bit: Bit, strength: verilog::Strength) -> State {
+    let strength = match strength {
         verilog::Strength::Open => return State::FLOATING,
         verilog::Strength::Weak => Strength::Drive(WEAK),
         verilog::Strength::Pull | verilog::Strength::Outside => Strength::Drive(PULL),
         verilog::Strength::Strong | verilog::Strength::Supply => Strength::FORCING,
     };
-    let level = match output.bit {
+    let level = match bit {
         Bit::Zero => Level::Zero,
         Bit::One => Level::One,
         Bit::Unknown => Level::Unknown,
         Bit::Open => return State::FLOATING,
     };
     State { level, strength }
+}
+
+/// Whether two outputs at rest are the same but for rounding.
+fn is_near(a: f64, b: f64) -> bool {
+    a.to_bits() == b.to_bits() || (a - b).abs() <= NEAR * a.abs().max(1e-3)
+}
+
+fn is_near_output(a: &Output, b: &Output) -> bool {
+    match (a, b) {
+        (Output::Number(a), Output::Number(b)) => is_near(*a, *b),
+        _ => a == b,
+    }
 }
 
 impl Kernel {
@@ -155,11 +197,18 @@ impl Kernel {
         name: String,
         (design, sources): (Arc<Design>, Arc<Sources>),
         pins: Vec<Pin>,
-        border: Border,
+        (border, probes): (Border, Vec<Probe>),
     ) {
         let index = self.modules.len();
-        for node in pins.iter().filter_map(|pin| pin.reads) {
-            let listeners = &mut self.nodes[node].listeners;
+        for (node, is_real) in pins.iter().filter_map(|pin| Some((pin.reads?, pin.is_real))) {
+            let listeners = if is_real {
+                let count = self.real_listeners.len().max(node + 1);
+                self.real_listeners.resize(count, Vec::new());
+                self.heard.resize(self.heard.len().max(count), 0.0);
+                &mut self.real_listeners[node]
+            } else {
+                &mut self.nodes[node].listeners
+            };
             if listeners.last() != Some(&index) {
                 listeners.push(index);
             }
@@ -171,6 +220,7 @@ impl Kernel {
             machine: Machine::new(design),
             pins,
             border,
+            probes,
             is_due: false,
             inputs: Vec::new(),
             wake: None,
@@ -206,8 +256,11 @@ impl Kernel {
     }
 
     fn module_inputs(&self, index: usize) -> Vec<verilog::Input> {
-        let nothing = verilog::Input { bit: Bit::Open, is_weak: false };
+        let nothing = verilog::Input::Level { bit: Bit::Open, is_weak: false };
         let read = |pin: &Pin| match (pin.reads, pin.driver) {
+            (node, _) if pin.is_real => {
+                verilog::Input::Number(node.map_or(0.0, |node| self.heard[node]))
+            }
             (None, _) => nothing,
             (Some(node), Some(driver)) if !pin.hears_itself => {
                 input(self.heard(node, Some(driver)), false)
@@ -239,11 +292,82 @@ impl Kernel {
         }
     }
 
+    /// The states for the drivers of a module. Its numbers go to [`Kernel::given`].
     fn module_outputs(&mut self, index: usize) -> Vec<(usize, State)> {
         let module = &self.modules[index];
         module.machine.outputs(&mut self.outputs);
-        let drivers = module.pins.iter().map(|pin| pin.driver);
-        drivers.zip(&self.outputs).filter_map(|(id, output)| Some((id?, state(*output)))).collect()
+        let mut states = Vec::new();
+        for (pin, output) in module.pins.iter().zip(&self.outputs) {
+            match (pin.driver, *output) {
+                (Some(driver), Output::Level { bit, strength }) => {
+                    states.push((driver, state(bit, strength)));
+                }
+                (Some(device), Output::Number(value)) => self.given.push((device, value)),
+                (None, _) => {}
+            }
+        }
+        states
+    }
+
+    /// The numbers that modules gave since the last call, by device.
+    pub(crate) fn take_given(&mut self) -> Vec<(usize, f64)> {
+        std::mem::take(&mut self.given)
+    }
+
+    /// Notes the numbers of all nodes without telling anyone. Returns a node that modules read
+    /// and that has another one.
+    pub(crate) fn note_numbers(&mut self, values: &[f64]) -> Option<usize> {
+        let mut changed = None;
+        for (node, (old, new)) in self.heard.iter_mut().zip(values).enumerate() {
+            if old.to_bits() != new.to_bits() {
+                *old = *new;
+                changed = changed.or(Some(node));
+            }
+        }
+        changed
+    }
+
+    /// Lets the modules that read some nodes run at `time`, as these have new numbers.
+    pub(crate) fn hear_numbers(&mut self, time: f64, nodes: &[usize], values: &[f64]) {
+        let count = self.heard.len();
+        for &node in nodes.iter().filter(|node| **node < count) {
+            self.heard[node] = values[node];
+            for place in 0..self.real_listeners[node].len() {
+                let index = self.real_listeners[node][place];
+                self.modules[index].remember();
+                self.modules[index].wake = Some(time);
+                self.tried.push(index);
+                self.queue.push(Entry { time, actor: Actor::Module(index) });
+            }
+        }
+    }
+
+    /// Whether a module reads the number of an analog node.
+    pub(crate) fn has_probes(&self) -> bool {
+        self.modules.iter().any(|module| !module.probes.is_empty())
+    }
+
+    /// Reads the analog nodes for modules at an accepted point.
+    pub(crate) fn see(&mut self, x: &[f64]) {
+        for probe in self.modules.iter_mut().flat_map(|module| &mut module.probes) {
+            probe.seen = probe.input.read(x);
+        }
+    }
+
+    /// The same at an operating point. A module gets what differs by more than rounding, so that
+    /// loops through the analog part come to an end. Returns the devices with their numbers.
+    pub(crate) fn see_at_rest(&mut self, x: &[f64]) -> Vec<(usize, f64)> {
+        self.see(x);
+        let probes = self.modules.iter().flat_map(|module| &module.probes);
+        let heard = &self.heard;
+        let moved = probes.filter(|probe| !is_near(probe.seen, heard[probe.node]));
+        moved.map(|probe| (probe.giver, probe.seen)).collect()
+    }
+
+    /// Whether an analog node has moved so far that its module has to know.
+    fn has_moved(&self, index: usize) -> bool {
+        let mut probes = self.modules[index].probes.iter();
+        probes.any(|probe| (probe.seen - self.heard[probe.node]).abs() > probe.delta)
     }
 
     /// Brings a module to rest at time zero. Returns a node that changed.
@@ -324,19 +448,29 @@ impl Kernel {
     }
 
     /// Runs the modules with an analog half at a point that was accepted. `drives` are the own
-    /// ones and those of the engine.
-    pub(crate) fn exchange(&mut self, time: f64, drives: [&mut [f64]; 2]) -> bool {
+    /// ones and those of the engine. What was read from analog nodes goes to `reals`.
+    pub(crate) fn exchange(
+        &mut self,
+        time: f64,
+        drives: [&mut [f64]; 2],
+        reals: &mut Reals,
+    ) -> bool {
         let mut has_changed = false;
         let [own, all] = drives;
         for index in 0..self.modules.len() {
             let module = &mut self.modules[index];
-            if !module.is_mixed() {
+            if !module.needs_points() {
                 continue;
             }
             let numbers = module.numbers(all);
             let is_awaited = module.machine.hear(&numbers);
-            if !std::mem::take(&mut module.is_due) && !is_awaited {
+            let is_due = std::mem::take(&mut module.is_due);
+            if !is_due && !is_awaited && !self.has_moved(index) {
                 continue;
+            }
+            for probe in &self.modules[index].probes {
+                self.heard[probe.node] = probe.seen;
+                reals.set(probe.giver, probe.seen);
             }
             let inputs = self.module_inputs(index);
             self.advance_module(index, time, inputs);
@@ -366,8 +500,8 @@ impl Kernel {
             module.machine.hear(&numbers);
             module.machine.start(&module.inputs);
             let after = module.said();
-            let is_near = |(a, b): (&f64, &f64)| (a - b).abs() <= NEAR * a.abs().max(1e-3);
-            if before.0 != after.0 || !before.1.iter().zip(&after.1).all(is_near) {
+            let same_pins = before.0.iter().zip(&after.0).all(|(a, b)| is_near_output(a, b));
+            if !same_pins || !before.1.iter().zip(&after.1).all(|(a, b)| is_near(*a, *b)) {
                 (module.is_at_rest, has_changed) = (false, true);
             }
         }
@@ -455,10 +589,11 @@ module reader(input line, input value); always @(line) $display(\"line %b\", lin
                 reads: pin.is_input.then(|| nodes[*place]),
                 driver: pin.is_output.then(|| kernel.add_open_driver(nodes[*place])),
                 hears_itself: false,
+                is_real: false,
             };
             let pins = design.pins().zip(places).map(pin).collect();
             let source = (Arc::new(design), Arc::clone(&sources));
-            kernel.add_module(module.into(), source, pins, Border::default());
+            kernel.add_module(module.into(), source, pins, Default::default());
         }
         kernel.settle().unwrap();
         kernel.begin();

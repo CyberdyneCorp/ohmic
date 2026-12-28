@@ -73,6 +73,11 @@ impl Events {
         &self.drives
     }
 
+    /// See [`EventSide::patience`].
+    fn patience(&self) -> usize {
+        self.digital.as_ref().map_or(0, |digital| digital.patience())
+    }
+
     /// Lets everything follow an operating point. Returns whether a drive has changed.
     pub(crate) fn settle(&mut self, cx: &EvalContext<'_>) -> Result<bool, Restless> {
         let mut has_changed = match &mut self.digital {
@@ -249,7 +254,8 @@ fn alternate(
     mut solution: Solution,
 ) -> SimResult<Solution> {
     let circuit = search.circuit;
-    for _ in 0..SPARE_ROUNDS + 2 * circuit.topology.drives {
+    let patience = newton.events.as_ref().map_or(0, Events::patience);
+    for _ in 0..SPARE_ROUNDS + patience + 2 * circuit.topology.drives {
         let Some(events) = &mut newton.events else { return Ok(solution) };
         let result = events.settle(&search.conditions.at(&solution, false));
         search.cancel.check()?;

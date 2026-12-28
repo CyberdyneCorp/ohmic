@@ -2,6 +2,8 @@
 
 use ohmic_veriloga::UNKNOWN;
 
+use crate::open;
+
 use super::{Machine, State};
 use crate::bits::Bits;
 use crate::design::{Design, Heard};
@@ -34,7 +36,9 @@ impl Machine {
         for link in &design.told {
             let bits = self.state.eval(design, link.value);
             numbers.push(match link.is_real {
-                true => bits.to_real(),
+                true => Some(bits.to_real())
+                    .filter(|value| !open::is_neither(*value))
+                    .unwrap_or(UNKNOWN),
                 false => bits.to_f64(design.expr(link.value).signed).unwrap_or(UNKNOWN),
             });
         }

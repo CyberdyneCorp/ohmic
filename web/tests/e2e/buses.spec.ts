@@ -87,3 +87,14 @@ test("signals become a bus, and a file has every change", async ({ page }) => {
   expect(text).toMatch(/\$var wire 2 \S+ both \[1:0\] \$end/);
   expect(text).toMatch(/\$var real 64 \S+ out \$end/);
 });
+
+test("real numbers on nets stand beside the voltages", async ({ page }) => {
+  const check = await open(page);
+  await openExample(page, "Sigma-delta modulator");
+  await run(page);
+  await expect(status(page)).toHaveText("Finished", { timeout: 30_000 });
+  await show(page, "Oscilloscope");
+  await expect(pane(page).locator("canvas")).toHaveAttribute("aria-label", /v\(in\).*v\(level\)/);
+  await expectGoodPage(page);
+  check();
+});

@@ -1,7 +1,9 @@
 //! The digital part of a mixed circuit as the engine sees it.
 
+use std::collections::{HashMap, HashSet};
+
 use ohmic_base::{CancelToken, DriveSlot, Unknown};
-use ohmic_device::{EventSide, LevelChange, Opening, Remark, Restless};
+use ohmic_device::{EventSide, LevelChange, Opening, Remark, RemarkKind, Restless};
 
 use crate::bridge::{Adc, Dac, Ramp};
 use crate::clock::Clock;
@@ -50,6 +52,11 @@ pub(crate) struct Digital {
     pub(crate) violations: Vec<String>,
     /// How many of them there were in this analysis.
     pub(crate) reported: usize,
+    /// Nodes that had no number since the last accepted time, and those with a message about it.
+    pub(crate) missing: Vec<usize>,
+    pub(crate) reported_missing: HashSet<usize>,
+    /// The module that gives a node its number, and the name of the node.
+    pub(crate) labels: HashMap<usize, (String, String)>,
 }
 
 impl Digital {
@@ -63,10 +70,70 @@ impl Digital {
         let times = [self.kernel.next_time(), self.reals.next_time()];
         let time = times.into_iter().flatten().reduce(f64::min).filter(|time| *time <= limit)?;
         let last = time + SIMULTANEOUS * time;
+        self.reals.apply(last);
+        self.kernel.hear_numbers(time, &self.reals.changed, self.reals.values());
         if self.kernel.step(last).is_none() {
             self.kernel.clear_changed();
         }
-        Some((time, self.reals.step(time, last, &self.kernel)))
+        self.pass_numbers(time);
+        Some((time, self.reals.run(time, &self.kernel)))
+    }
+
+    /// Lets what the modules gave at `time` arrive a shortest delay later.
+    fn pass_numbers(&mut self, time: f64) {
+        for (device, value) in self.kernel.take_given() {
+            self.reals.give(device, later(time, SHORTEST), value);
+        }
+    }
+
+    /// Brings the levels and the numbers to rest together. Without modules that read numbers one
+    /// round is enough.
+    fn settle_all(&mut self) -> Result<(), Restless> {
+        let mut restless = None;
+        for _ in 0..MOST_ROUNDS {
+            self.kernel.settle().map_err(|node| self.restless(node))?;
+            for (device, value) in self.kernel.take_given() {
+                self.reals.give_at_rest(device, value);
+            }
+            self.reals.rest(&self.kernel);
+            restless = self.kernel.note_numbers(self.reals.values());
+            if restless.is_none() {
+                return Ok(());
+            }
+        }
+        restless.map_or(Ok(()), |node| Err(Restless(self.reals.nodes[node].unknown)))
+    }
+
+    /// Notes nodes that have something else than a number.
+    fn note_missing(&mut self, nodes: impl Iterator<Item = usize>) {
+        self.missing.extend(nodes.filter(|node| self.reals.values()[*node].is_nan()));
+    }
+
+    fn note_missing_changes(&mut self) {
+        let changed = std::mem::take(&mut self.reals.changed);
+        self.note_missing(changed.iter().copied());
+        self.reals.changed = changed;
+    }
+
+    /// Says where a number was missing.
+    fn missing_remarks(&mut self) -> Vec<Remark> {
+        let mut remarks = Vec::new();
+        for node in std::mem::take(&mut self.missing) {
+            if !self.reported_missing.insert(node) {
+                continue;
+            }
+            let (instance, name) = self.labels.get(&node).cloned().unwrap_or_default();
+            let what = "is `wrealZState`, `wrealXState` or no number";
+            let kind = if self.reals.is_bridged(node) {
+                RemarkKind::Error(format!("the value for `{name}` {what}, so it is no voltage"))
+            } else {
+                RemarkKind::Warning(format!(
+                    "the value of `{name}` {what} at times, and results show 0 then"
+                ))
+            };
+            remarks.push(Remark { instance, kind });
+        }
+        remarks
     }
 
     /// Follows the nodes that changed at `time`. Returns whether that disturbs
@@ -89,11 +156,12 @@ impl Digital {
             }
         }
         for &index in &self.reals.changed {
-            let (node, level) = (&self.reals.nodes[index], self.reals.value(index));
+            let (node, level) = (&self.reals.nodes[index], self.reals.shown(index));
             self.drives[node.slot.index()] = level;
             let time = time.min(end);
             self.changes.push(LevelChange { time, node: node.unknown, level });
         }
+        self.note_missing_changes();
         let mut disturbed = false;
         for (index, dac) in self.dacs.iter_mut().enumerate() {
             // Drivers that change below its own one do not change the node.
@@ -153,6 +221,12 @@ impl Digital {
 /// Times with events that one step may pass. What they change is kept until the
 /// step is accepted, and the engine can only be cancelled between steps.
 const MOST_TIMES: usize = 10_000;
+/// Numbers that modules pass on at an operating point, one after the other. A loop that
+/// approaches its value needs some of them.
+const MOST_ROUNDS: usize = 1000;
+/// How often the analog part may have to be solved again at an operating point when modules read
+/// its voltages.
+const PATIENCE: usize = 300;
 /// Messages about violated limits in one analysis. More would hide the others.
 const MOST_VIOLATIONS: usize = 1000;
 
@@ -168,9 +242,15 @@ impl EventSide for Digital {
         for clock in &mut self.clocks {
             self.kernel.force(clock.driver, clock.rest(x));
         }
-        self.kernel.settle().map_err(|node| self.restless(node))?;
-        self.adcs.iter_mut().for_each(|adc| adc.watch(&self.kernel));
+        for (device, voltage) in self.kernel.see_at_rest(x) {
+            self.reals.give_at_rest(device, voltage);
+        }
         self.reals.rest(&self.kernel);
+        self.kernel.note_numbers(self.reals.values());
+        self.settle_all()?;
+        self.missing.clear();
+        self.note_missing(0..self.reals.nodes.len());
+        self.adcs.iter_mut().for_each(|adc| adc.watch(&self.kernel));
         self.kernel.tell(&mut self.drives);
         self.show_levels();
         self.reals.write(0.0, &mut self.drives);
@@ -206,6 +286,10 @@ impl EventSide for Digital {
             .collect();
     }
 
+    fn patience(&self) -> usize {
+        if self.kernel.has_probes() { PATIENCE } else { 0 }
+    }
+
     fn next_corner(&self, after: f64) -> f64 {
         let inputs = self.dacs.iter().flat_map(|dac| &dac.inputs);
         let changes = inputs.filter_map(|(node, _)| self.kernel.next_change(*node, after));
@@ -219,6 +303,8 @@ impl EventSide for Digital {
     fn advance(&mut self, target: f64, spacing: f64) -> Option<f64> {
         self.kernel.rollback();
         self.reals.rollback();
+        self.kernel.note_numbers(self.reals.values());
+        self.missing.clear();
         for (index, ramp) in self.undo.drain(..).rev() {
             self.dacs[index].ramp = ramp;
         }
@@ -306,6 +392,7 @@ impl EventSide for Digital {
         for converter in &mut self.converters {
             messages.extend(converter.accept((time, self.spacing), x, &mut self.kernel));
         }
+        self.kernel.see(x);
         self.reals.commit();
         self.violations = self.kernel.commit();
         self.violations.append(&mut messages);
@@ -323,7 +410,10 @@ impl EventSide for Digital {
     }
 
     fn exchange(&mut self, time: f64, drives: &mut [f64]) -> bool {
-        self.kernel.exchange(time, [&mut self.drives, drives])
+        let has_changed = self.kernel.exchange(time, [&mut self.drives, drives], &mut self.reals);
+        self.pass_numbers(time);
+        self.reals.commit();
+        has_changed
     }
 
     fn exchange_at_rest(&mut self, drives: &[f64]) -> bool {
@@ -343,7 +433,9 @@ impl EventSide for Digital {
     }
 
     fn take_remarks(&mut self) -> Vec<Remark> {
-        self.kernel.take_remarks()
+        let mut remarks = self.kernel.take_remarks();
+        remarks.append(&mut self.missing_remarks());
+        remarks
     }
 
     fn violations(&self) -> &[String] {
@@ -482,5 +574,107 @@ mod tests {
         let next = side.advance(1e6, 1e-3).unwrap();
         assert!((next - 2.0 * end).abs() < 10.0, "{next}");
         assert_eq!(side.advance(end + 100.0, 1e-3), None);
+    }
+
+    const NUMBERS: &str = "`timescale 1ns/1ps
+module clock(output reg c); initial c = 0; always #5 c = ~c; endmodule
+module sum(input c, input wreal a, input wreal x, output wreal y);
+    real s; initial s = 0; assign y = s;
+    always @(posedge c) s = s + a - x / 4;
+    always @(x) $display(\"%0t %g\", $realtime, x);
+endmodule
+module twice(input wreal y, output wreal x); assign #0.5 x = 2 * y; endmodule
+module gap(input c, output wreal z); assign z = c ? 1.0 : `wrealZState; endmodule
+";
+
+    /// A clock, a module that adds the voltage of unknown 7 up, one that feeds that back, and one
+    /// that has a number at times only. A voltage follows the sum.
+    fn numbers() -> Digital {
+        use crate::kernel::{Pin, Probe};
+        use crate::reals::{Bridge, End};
+        use ohmic_verilog::{Library, Limits, Options};
+
+        let library =
+            Library::parse("t.v", NUMBERS, &ohmic_veriloga::NoFiles, &Options::default()).unwrap();
+        let sources = std::sync::Arc::new(library.sources.clone());
+        let mut side = Digital::default();
+        let shown = |at: u32| Shown { unknown: Unknown(1 + at), slot: DriveSlot(at) };
+        side.drives = vec![0.0; 6];
+        side.nodes.push(shown(0));
+        let clock = side.kernel.add_node(State::FLOATING);
+        // The nodes `a`, `x`, `y` and `z`.
+        side.reals.nodes = (1..5).map(shown).collect();
+        let [a, x, y, z] = [0, 1, 2, 3];
+        let level = |reads, driver| Pin { reads, driver, hears_itself: false, is_real: false };
+        let number = |reads, driver| Pin { is_real: true, ..level(reads, driver) };
+        let giver = side.reals.add_giver(a);
+        let input = Sense { plus: Unknown(7), minus: Unknown::GROUND };
+        let probe = Probe::new(input, (a, giver), f64::INFINITY);
+        let out = side.kernel.add_open_driver(clock);
+        let [to_x, to_y, to_z] = [x, y, z].map(|node| side.reals.add_giver(node));
+        let hears = level(Some(clock), None);
+        let modules = [
+            ("clock", vec![level(None, Some(out))], vec![]),
+            (
+                "sum",
+                vec![hears, number(Some(a), None), number(Some(x), None), number(None, Some(to_y))],
+                vec![probe],
+            ),
+            ("twice", vec![number(Some(y), None), number(None, Some(to_x))], vec![]),
+            ("gap", vec![hears, number(None, Some(to_z))], vec![]),
+        ];
+        for (name, pins, probes) in modules {
+            let cancel = CancelToken::default();
+            let limits = Limits::default();
+            let (design, _) =
+                library.build(name, &[], &ohmic_veriloga::NoFiles, limits, &cancel).unwrap();
+            let source = (std::sync::Arc::new(design), std::sync::Arc::clone(&sources));
+            side.kernel.add_module(name.into(), source, pins, (Default::default(), probes));
+        }
+        let input = End { node: y, sign: 1.0 };
+        side.reals.bridges.push(Bridge { input, gain: 1.0, duration: 1e-10, slot: DriveSlot(5) });
+        side
+    }
+
+    /// Takes these steps, each after a longer one that is rejected. Returns all changes in
+    /// picoseconds, the voltage at some points, and what was said.
+    fn march(steps: impl Iterator<Item = (u32, u32)>) -> (Vec<String>, Vec<String>) {
+        let at = |time: f64| [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, (time * 3e7).sin()];
+        let mut side = numbers();
+        side.settle(&at(0.0)).unwrap();
+        side.begin(&at(0.0), false);
+        let (mut changes, mut said) = (Vec::new(), Vec::new());
+        let (mut time, end, spacing) = (0.0, 60e-9, 1e-15);
+        for (step, beyond) in steps {
+            let target = f64::min(time + f64::from(step) * 1e-12, end);
+            side.advance(f64::min(target + f64::from(beyond) * 1e-12, 2.0 * end), spacing);
+            let next = side.advance(target, spacing).unwrap_or(target);
+            changes.extend(side.changes().iter().map(|change| {
+                format!("{:.0} {} {:.4}", change.time * 1e12, change.node.index(), change.level)
+            }));
+            let voltage = side.drives(next)[5];
+            assert!(voltage.is_finite());
+            side.accept(next, &at(next), false);
+            while side.exchange(next, &mut [0.0; 6]) {}
+            said.extend(side.take_remarks().iter().map(|remark| format!("{remark:?}")));
+            time = next;
+            if time >= end {
+                changes.push(format!("{voltage:.9}"));
+                return (changes, said);
+            }
+        }
+        panic!("the steps are too few");
+    }
+
+    proptest::proptest! {
+        #[test]
+        fn rejected_steps_leave_no_trace_in_numbers(
+            steps in proptest::collection::vec((1..9_000_u32, 0..20_000_u32), 1..40),
+        ) {
+            let expected = march(std::iter::repeat((60_000, 0)));
+            assert!(expected.0.len() == 35 && expected.1.len() > 5, "{expected:?}");
+            let rest = std::iter::repeat((2_500, 700));
+            proptest::prop_assert_eq!(march(steps.into_iter().chain(rest)), expected);
+        }
     }
 }

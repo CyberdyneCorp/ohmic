@@ -1,0 +1,92 @@
+// Modules whose ports and nets have real numbers.
+`include "disciplines.vams"
+`timescale 1ns/1ps
+
+module gain(input wreal a, output wreal y);
+    parameter real k = 1;
+    parameter real b = 0;
+    assign y = k * a + b;
+endmodule
+
+module hold(input clk, input wreal a, output wreal y);
+    real s;
+    initial s = 0;
+    assign y = s;
+    always @(posedge clk) s = a;
+endmodule
+
+// The number on the left comes first in the netlist.
+module difference(input wreal [1:0] u, output wreal y);
+    assign y = u[1] - u[0];
+endmodule
+
+module steps(output wreal y, output wreal [1:0] pair);
+    real s;
+    assign y = s, pair[1] = -s, pair[0] = 2 * s;
+    initial begin
+        s = 0.25;
+        #10 s = 1.75;
+        #10 s = -0.5;
+    end
+endmodule
+
+module gaps(output wreal y);
+    integer n;
+    assign y = n == 1 ? `wrealZState : n == 2 ? `wrealXState : 1.5;
+    initial begin
+        n = 0;
+        repeat (3) #10 n = n + 1;
+    end
+endmodule
+
+module turns(input clk, output wreal y);
+    assign y = clk ? 1.0 : `wrealZState;
+    assign y = clk ? `wrealZState : 2.0;
+endmodule
+
+// A wreal inside, read by an analog block.
+module dac(input wreal w, output electrical o);
+    analog V(o) <+ transition(w, 0, 1n);
+endmodule
+
+module track(input clk, input electrical a, output electrical o);
+    wreal w;
+    real s;
+    initial s = 0;
+    assign w = s;
+    always @(posedge clk) s = V(a);
+    dac d(w, o);
+endmodule
+
+// Digital modules on analog nets.
+module around(input electrical a, output electrical o);
+    electrical middle;
+    gain #(.k(2)) g(a, middle);
+    analog begin
+        I(middle, o) <+ V(middle, o) / 1k;
+        I(o) <+ V(o) / 1k;
+    end
+endmodule
+
+module follow(input electrical a, output wreal y);
+    parameter real delta = 0.25;
+    real s;
+    integer count;
+    initial count = 0;
+    assign y = s;
+    always @(absdelta(V(a), delta)) begin
+        s = V(a);
+        count = count + 1;
+    end
+endmodule
+
+module optional(input wreal a, output wreal y);
+    electrical unused;
+    analog I(unused) <+ V(unused);
+    assign y = $port_connected(a) ? a : -7;
+endmodule
+
+module left_open(output wreal y, output wreal z);
+    optional first(, y);
+    optional second(y, z);
+endmodule

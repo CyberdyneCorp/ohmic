@@ -349,6 +349,13 @@ impl<'a> Preprocessor<'a> {
                 let problem = Problem::unsupported(at.place, "`default_discipline");
                 Err(problem.with_help(help).into())
             }
+            "wrealZState" | "wrealXState"
+                if self.language != Language::Analog && !self.macros.contains_key(&name) =>
+            {
+                let state = self.names.enter(&format!("${word}"));
+                self.out.push(Lexeme { token: Token::System(state), ..at });
+                Ok(())
+            }
             _ => self.replace(name, at, reader),
         }
     }

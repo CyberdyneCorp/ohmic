@@ -6,6 +6,7 @@ use std::sync::Arc;
 use ohmic_veriloga::{Place, Problem, code};
 
 use super::scope::{Extent, Role, ScopeId, Symbol, View};
+use super::wreal::{BITS, NUMBER};
 use super::{Elaborator, Value};
 use crate::bits::Bits;
 use crate::design::{Fill, Op, SignalId, Target};
@@ -20,6 +21,8 @@ pub(super) struct PortType {
     pub(super) kind: Kind,
     pub(super) signed: bool,
     pub(super) vector: Option<Extent>,
+    /// The range of a port with several real numbers.
+    pub(super) elements: Option<Extent>,
     /// Its discipline, if one is given, and whether that is continuous.
     pub(super) discipline: Option<(Arc<str>, bool)>,
 }
@@ -42,7 +45,8 @@ impl Shape {
         match self.kind {
             Kind::Net(NetKind::Pulled(false) | NetKind::Supply(false))
             | Kind::Event
-            | Kind::Real => Fill::Zero,
+            | Kind::Real
+            | Kind::Net(NetKind::Real) => Fill::Zero,
             Kind::Net(NetKind::Pulled(true) | NetKind::Supply(true)) => Fill::One,
             Kind::Net(_) => Fill::Open,
             _ => Fill::Unknown,
@@ -59,7 +63,7 @@ impl Elaborator<'_> {
     ) -> Checked<(bool, Option<Extent>)> {
         Ok(match kind.kind {
             Some(Kind::Integer) => (true, Some(Extent { left: i64::from(INTEGER) - 1, right: 0 })),
-            Some(Kind::Real) => (true, Some(Extent { left: 63, right: 0 })),
+            Some(Kind::Real | NUMBER) => (true, Some(BITS)),
             Some(Kind::Time) => (false, Some(Extent { left: 63, right: 0 })),
             _ => (kind.signed, self.vector_extent(scope, kind.range.as_ref())?),
         })
@@ -115,7 +119,7 @@ impl Elaborator<'_> {
             _ => None,
         };
         let signal = self.signal(width, shape.fill(), net, place)?;
-        self.design.signals[signal.index()].is_real = shape.kind == Kind::Real;
+        self.design.signals[signal.index()].is_real = matches!(shape.kind, Kind::Real | NUMBER);
         Ok(View {
             signal,
             start: 0,
@@ -133,9 +137,11 @@ impl Elaborator<'_> {
         kind: &Type,
         declared: &Declared,
     ) -> Checked<Option<View>> {
+        let kind = &*self.net_type(scope, kind, &declared.name)?;
         let (signed, vector) = self.vector_of(scope, kind)?;
         let arrays = declared.array.iter().map(|range: &Range| self.extent(scope, range));
-        let arrays = arrays.collect::<Checked<Vec<Extent>>>()?;
+        let mut arrays = arrays.collect::<Checked<Vec<Extent>>>()?;
+        arrays.extend(self.elements_of(scope, kind)?);
         let kind = kind.kind.unwrap_or(Kind::Reg);
         if kind == Kind::Event && !(arrays.is_empty() && declared.value.is_none()) {
             return Err(Problem::unsupported(declared.name.place, "an array of events").into());
@@ -239,12 +245,14 @@ impl Elaborator<'_> {
             return Err(Problem::unsupported(word.place, "an array as a port").into());
         }
         let (signed, vector) = self.vector_of(scope, kind)?;
+        let elements = self.elements_of(scope, kind)?;
         let Some(known) = ports.get_mut(&word.text) else {
             let port = PortType {
                 direction: direction.unwrap_or(Direction::Input),
                 kind: kind.kind.unwrap_or(Kind::Net(NetKind::Wire)),
                 signed,
                 vector,
+                elements,
                 discipline: kind.discipline.clone(),
             };
             ports.insert(word.text.clone(), port);
@@ -254,16 +262,19 @@ impl Elaborator<'_> {
             let message = format!("the port `{}` is declared twice", word.text);
             return Err(Problem::error(code::NAME_TAKEN, word.place, message).into());
         }
-        if vector != known.vector
-            && !matches!(kind.kind, Some(Kind::Integer | Kind::Time | Kind::Real))
-        {
+        let range = if kind.kind == Some(NUMBER) { elements } else { vector };
+        let before = if known.kind == NUMBER { known.elements } else { known.vector };
+        if range != before && !matches!(kind.kind, Some(Kind::Integer | Kind::Time | Kind::Real)) {
             let message = format!("the two declarations of `{}` have different ranges", word.text);
             return Err(Problem::error(code::WRONG_KIND, word.place, message).into());
         }
         known.discipline = kind.discipline.clone().or(known.discipline.take());
-        known.kind = kind.kind.unwrap_or(known.kind);
-        known.signed |= signed;
-        known.vector = vector;
+        // A discipline alone leaves a real number what it is.
+        if kind.kind.is_some() || known.kind != NUMBER {
+            known.kind = kind.kind.unwrap_or(known.kind);
+            known.signed |= signed;
+            (known.vector, known.elements) = (vector, elements);
+        }
         Ok(())
     }
 }

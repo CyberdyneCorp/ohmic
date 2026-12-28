@@ -13,7 +13,7 @@ use crate::params::{Reader, SHORTEST};
 use crate::ranges::{Range, Ranges};
 
 /// How long an output of our own takes to switch.
-const SWITCHING: f64 = 1e-10;
+pub(crate) const SWITCHING: f64 = 1e-10;
 /// How much later its signal is half way, in either direction. The digital
 /// device in front of it switches as much earlier.
 pub const HALF_WAY: f64 = SWITCHING / 2.0;

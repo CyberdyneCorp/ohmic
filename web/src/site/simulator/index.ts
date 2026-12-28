@@ -134,7 +134,6 @@ export class SimulatorView {
     bench.open(circuit, { run, ...(atMost !== undefined && { atMost }) });
     this.#say(notice);
     this.#keep(circuit);
-    if (run) this.#awaitResult();
   }
 
   #connect(bench: WorkbenchHandle): void {
@@ -144,6 +143,7 @@ export class SimulatorView {
     addEventListener("keydown", this.#key);
     addEventListener("pagehide", this.#keepNow);
     bench.on("status", (status) => this.#showStatus(status));
+    bench.on("run", () => this.#awaitResult());
     bench.on("result", (result) => {
       // Without waveforms, or with messages only, the numbers are the result.
       const hasWaves = result.sets.some(({ scale, length }) => scale !== null && length > 1);
@@ -160,7 +160,6 @@ export class SimulatorView {
   #runOrStop(bench: WorkbenchHandle): void {
     if (this.#isRunning) return bench.stop();
     bench.run();
-    this.#awaitResult();
   }
 
   #awaitResult(): void {
