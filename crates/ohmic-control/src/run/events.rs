@@ -1,4 +1,4 @@
-//! Commands about the digital nodes of the current plot: `edisplay`, `eprint`,
+//! Commands about the digital nodes of an analysis: `edisplay`, `eprint`,
 //! `eprvcd` and `esave`.
 
 use std::fmt::Write as _;
@@ -31,8 +31,17 @@ impl Interpreter<'_> {
         Some(result.map(|text| self.print(&text)))
     }
 
+    /// The analysis whose digital nodes count: that of the current plot, or behind a plot
+    /// that `linearize`, `fft` and the like have made, the last one.
+    fn event_plot(&self) -> &Plot {
+        let has_events = |plot: &&Plot| plot.simulated && plot.vectors.iter().any(is_event);
+        let current = self.plots.current();
+        let last = || self.plots.newest_first().map(|(_, plot)| plot).find(has_events);
+        Some(current).filter(has_events).or_else(last).unwrap_or(current)
+    }
+
     fn list_events(&self) -> String {
-        let plot = self.plots.current();
+        let plot = self.event_plot();
         let mut list = format!("List of event nodes in plot {}\n", plot.id);
         list += "    node name           : type , number of events\n\n";
         for node in plot.vectors.iter().filter(|vector| is_event(vector)) {
@@ -68,7 +77,7 @@ impl Interpreter<'_> {
             }
         }
         let (times, nodes) = self.chosen(words, true)?;
-        let open = &self.plots.current().open;
+        let open = &self.event_plot().open;
         let open = nodes.iter().map(|node| open.get(&node.name).cloned().unwrap_or_default());
         Ok(dump(&times, &nodes, &open.collect::<Vec<_>>(), &layout))
     }
@@ -76,7 +85,7 @@ impl Interpreter<'_> {
     /// The scale and the named vectors. Analog ones are possible too if
     /// `any_kind`.
     fn chosen(&self, names: &[String], any_kind: bool) -> Result<(Vec<f64>, Vec<Vector>), String> {
-        let plot = self.plots.current();
+        let plot = self.event_plot();
         let scale = plot.scale().ok_or("the plot has no scale")?.data.reals();
         if names.is_empty() {
             return Err("name at least one node".to_owned());

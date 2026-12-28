@@ -479,6 +479,20 @@ const DIGITAL: &str = "Digital\nv1 a 0 pulse(0 1 1n 0.1n 0.1n 5n 10n)\nr1 a 0 1k
      a2 da db inv\n.model inv d_inverter(rise_delay=0.5n fall_delay=0.3n)\n\
      a3 [db] [ob] dbr\n.model dbr dac_bridge(out_low=0 out_high=2)\nr2 ob 0 1k\n";
 
+/// The levels at the sampled times would say little.
+#[test]
+fn a_derived_plot_keeps_the_events_of_its_analysis() {
+    let (_, plain) = run(DIGITAL, "tran 0.1n 15n\neprint da db\neprvcd da");
+    for derived in ["linearize", "linearize a\nfft a", "setplot new"] {
+        let (_, shown) =
+            run(DIGITAL, &format!("tran 0.1n 15n\n{derived}\neprint da db\neprvcd da"));
+        assert_eq!(shown.errors, Vec::<String>::new(), "{derived}");
+        let table = |text: &str| text[text.find("Results Data").unwrap()..].to_owned();
+        let without_date = |text: String| text.replace(|c: char| c.is_ascii_digit(), "").len();
+        assert_eq!(without_date(table(&shown.out)), without_date(table(&plain.out)), "{derived}");
+    }
+}
+
 #[test]
 fn changes_of_digital_nodes_are_listed() {
     let (_, shown) = run(DIGITAL, "tran 0.1n 15n\neprint da db\nedisplay\neprint a\neprint no");

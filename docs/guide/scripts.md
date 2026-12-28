@@ -58,7 +58,7 @@ When results go to standard output as data, the text of the script goes to stand
 | Functions | `define f(a,b) a+b`, `undefine` |
 | Plots | `setplot`, `destroy`, `linearize`, `fft`, `psd 5 v(out)` (the power density in V²/Hz, smoothed over 5 frequencies; it prints the total, too), `cutout` (the transient between the vectors `cut-tstart` and `cut-tstop`) |
 | Measurements | `meas` with the arguments of `.meas` (`meas sp` measures the spectra of `fft`, `pss` and `hb`; expressions as in `print` work without quotes), `fourier 1k v(out)` |
-| Digital nodes | `eprint a b`: their levels after every change; `edisplay`: how often each one changes; `eprvcd a b > file.vcd`: for waveform viewers. Analog nodes in it have a value at every change of a digital one, or with `-a` at every time step. `-t 1p` sets the time unit, in which only the last value counts; without it a femtosecond |
+| Digital nodes | `eprint a b`: their levels after every change; `edisplay`: how often each one changes; `eprvcd a b > file.vcd`: for waveform viewers. Analog nodes in it have a value at every change of a digital one, or with `-a` at every time step. `-t 1p` sets the time unit, in which only the last value counts; without it a femtosecond. After `linearize`, `fft` and the like they show the analysis itself |
 | Files | `wrs2p file`: the vectors `s_1_1` to `s_2_2` as a Touchstone file; `write`, `wrdata`, `load`, `cd`, `getcwd`; `print` and `echo` take `> file` and `>> file` |
 | End | `quit`, `exit` |
 
