@@ -36,6 +36,24 @@ impl Elaborator<'_> {
         self.scope(found).names.get(name).map(|symbol| (found, symbol))
     }
 
+    /// The instance with a name, or the module around with that name.
+    pub(super) fn instance_named(&self, scope: ScopeId, name: &str) -> Option<ScopeId> {
+        if let Some((_, symbol)) = self.find(scope, name) {
+            return match symbol {
+                Symbol::Block(inner, _) if self.scope(*inner).parent.is_none() => Some(*inner),
+                _ => None,
+            };
+        }
+        let mut at = Some(scope);
+        while let Some(id) = at {
+            if self.is_module(id, name) {
+                return Some(id);
+            }
+            at = self.scope(id).parent.or(self.scope(id).outer);
+        }
+        None
+    }
+
     fn child(&self, scope: ScopeId, name: &str) -> Option<ScopeId> {
         match self.scope(scope).names.get(name)? {
             Symbol::Block(inner, _) | Symbol::Task(_, Some(inner)) => Some(*inner),

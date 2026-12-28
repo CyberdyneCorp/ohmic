@@ -283,3 +283,23 @@ fn ports_can_have_no_signal() {
         &["1 0"],
     );
 }
+
+/// `$printtimescale` takes the name of an instance here or in another module, as Icarus Verilog
+/// does.
+#[test]
+fn time_scales_of_other_modules_are_shown() {
+    writes(
+        "`timescale 10ns/1ns
+        module m; part p();
+            initial begin $printtimescale; $printtimescale(p); $printtimescale(m.p); end
+        endmodule
+        `timescale 1us/10ns
+        module part; initial #1 $printtimescale(m); endmodule",
+        &[
+            "Time scale of (m) is 10ns / 1ns",
+            "Time scale of (m.p) is 1us / 10ns",
+            "Time scale of (m.p) is 1us / 10ns",
+            "Time scale of (m) is 10ns / 1ns",
+        ],
+    );
+}

@@ -5,7 +5,7 @@ use std::sync::Arc;
 use ohmic_veriloga::{Place, Problem, code};
 
 use super::effect::is_effect;
-use super::scope::{Role, ScopeId, View};
+use super::scope::{Role, Scope, ScopeId, View};
 use super::{Elaborator, Routine};
 use crate::bits::Bits;
 use crate::design::{Contents, Format, Message, Op, Piece, Shown, Style, TimeFormat, Watch};
@@ -44,18 +44,7 @@ impl Elaborator<'_> {
                 Op::MonitorSwitch(&*word.text == "$monitoron")
             }
             "$timeformat" => Op::TimeFormat(Arc::new(self.time_format(scope, word, arguments)?)),
-            "$printtimescale" if arguments.is_empty() => {
-                let scale = self.scope(scope).timescale;
-                let module = &self.scope(self.module_around(scope)).path;
-                let (unit, precision) = (time_name(scale.unit), time_name(scale.precision));
-                let text = format!("Time scale of ({module}) is {unit} / {precision}");
-                Op::Display(Arc::new(Message {
-                    pieces: vec![Piece::Text(text)],
-                    ends_line: true,
-                    waits: false,
-                    to: None,
-                }))
-            }
+            "$printtimescale" => self.time_scale(scope, word, arguments)?,
             "$fclose" => match arguments {
                 [Some(file)] => Op::Close(self.alone(scope, file)?),
                 _ => return Err(wrong_arguments(word, "takes the number of a file")),
@@ -191,6 +180,28 @@ impl Elaborator<'_> {
             return self.real(scope, expr).map(Shown::Real);
         }
         self.alone(scope, expr).map(Shown::Vector)
+    }
+
+    /// `$printtimescale`, perhaps with the name of a module or an instance.
+    fn time_scale(
+        &mut self,
+        scope: ScopeId,
+        word: &Word,
+        arguments: &[Option<Expr>],
+    ) -> Checked<Op> {
+        let shown = match arguments {
+            [] => self.module_around(scope),
+            [Some(Expr { kind: ExprKind::Name(name, choices), .. })] if choices.is_empty() => {
+                self.instance_named(scope, &name.text).ok_or_else(|| Self::unknown_name(name))?
+            }
+            _ => return Err(wrong_arguments(word, "takes the name of an instance")),
+        };
+        let Scope { timescale, path, .. } = self.scope(shown);
+        let (unit, precision) = (time_name(timescale.unit), time_name(timescale.precision));
+        let text = format!("Time scale of ({path}) is {unit} / {precision}");
+        self.count_text(text.len(), word.place)?;
+        let pieces = vec![Piece::Text(text)];
+        Ok(Op::Display(Arc::new(Message { pieces, ends_line: true, waits: false, to: None })))
     }
 
     /// Splits a text at its percent signs, and takes an argument for each.
