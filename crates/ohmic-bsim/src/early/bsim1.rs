@@ -182,7 +182,11 @@ impl Channel {
             + share.square() * (rise * -1.0 + p.x3ms * supply)
     }
 
-    /// Current below the threshold, which reaches a limit above it.
+    /// Current below the threshold, which reaches a limit above it. In the
+    /// original the limit does not fall with the drain voltage, so that a channel
+    /// that conducts well has a jump of the current at zero volts, where every
+    /// logic gate rests and no solution exists. Here the limit falls as well,
+    /// which makes a difference below about 0.1 V only.
     fn weak(&self, drive: Dual<3>, vds: Dual<3>, vbs: Dual<3>) -> Dual<3> {
         let p = &self.p;
         if p.n0 >= NONE_BELOW || self.gain <= 0.0 {
@@ -192,9 +196,8 @@ impl Channel {
         let scale = THERMAL * THERMAL * self.gain;
         let limit = 4.5 * scale;
         let by_drain = 1.0 - (vds / -THERMAL).exp();
-        let diffusion =
-            at_most(drive / (slope * THERMAL), LARGEST).exp() * (6.04965 * scale) * by_drain;
-        diffusion * limit / (diffusion + limit)
+        let diffusion = at_most(drive / (slope * THERMAL), LARGEST).exp() * (6.04965 * scale);
+        diffusion * limit / (diffusion + limit) * by_drain
     }
 
     /// The charges. They know neither `k2` nor `eta`.

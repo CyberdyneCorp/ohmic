@@ -238,6 +238,19 @@ fn currents_and_charges_are_continuous() {
     }
 }
 
+/// A gate at rest has a transistor that conducts well and has no voltage.
+#[test]
+fn a_channel_without_voltage_has_no_current() {
+    for card in [BSIM1, BSIM2] {
+        let transistor = load("", &format!("nmos {card}"));
+        let current = |vds: f64| transistor.solve([vds, 5.0, 0.0, 0.0]).1.f[1];
+        for vds in [1e-9, 1e-6] {
+            assert_near("resistance", current(vds) / vds, current(1e-4) / 1e-4, 1e-2, 0.0);
+            assert_near("symmetry", current(-vds), -current(vds), 1e-4, 1e-17);
+        }
+    }
+}
+
 /// ngspice 47 takes the number of a memory cell for the current and the
 /// transconductance here, so these follow the formulas of its manual.
 #[test]
