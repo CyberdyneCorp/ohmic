@@ -302,3 +302,53 @@ fn currents_are_those_of_ngspice() {
         }
     }
 }
+
+/// A metal on 0.5 um of an insulator on silicon. Potentials of ngspice 47 where the silicon and
+/// the insulator end and between them, with the voltage of the silicon against the metal.
+#[test]
+fn an_insulator_takes_its_part_of_the_voltage() {
+    for (insulator, voltage, expected) in [
+        ("oxide", 0.0, [-0.335_076, -0.165_471, 0.512_949]),
+        ("oxide", -1.0, [-0.294_526, 0.066_968_7, 1.512_95]),
+        ("nitride", 1.0, [-0.358_018, -0.383_825, -0.487_051]),
+    ] {
+        let insulator = format!("material num=2 {insulator}");
+        let cards = [
+            "options defa=1e-4",
+            "x.mesh loc=0 n=1",
+            "x.mesh loc=1 n=11",
+            "domain num=1 material=1 x.l=0 x.h=0.5",
+            "domain num=2 material=2 x.l=0.5 x.h=1",
+            "material num=1 silicon",
+            &insulator,
+            "doping unif p.type conc=1e16 x.l=0 x.h=1",
+        ];
+        let (description, _) = Description::read(Shape::Diode, cards.into_iter()).unwrap();
+        let points = at(&Structure::new(&description, 300.15, 300.15), voltage);
+        for (node, expected) in [5, 6, 10].into_iter().zip(expected) {
+            // There the silicon is grounded.
+            let found = points[node][POTENTIAL] - voltage;
+            assert!((found - expected).abs() < 2e-4, "{voltage} {node}: {found} {expected}");
+        }
+    }
+}
+
+/// Unlike in ngspice, whose fluxes leave out that the bands differ.
+#[test]
+fn different_semiconductors_carry_no_current_at_rest() {
+    let cards = [
+        "options defa=1e-4",
+        "x.mesh loc=0 n=1",
+        "x.mesh loc=1 n=101",
+        "domain num=1 material=1 x.l=0 x.h=0.5",
+        "domain num=2 material=2 x.l=0.5 x.h=1",
+        "material num=1 silicon",
+        "material num=2 gaas",
+        "doping unif n.type conc=1e16 x.l=0 x.h=1",
+    ];
+    let (description, _) = Description::read(Shape::Diode, cards.into_iter()).unwrap();
+    let device = Structure::new(&description, 300.15, 300.15);
+    let current = |voltage| answer(&device, &at(&device, voltage))[0];
+    assert!(current(0.0).abs() < 1e-8 * current(0.1).abs(), "{} {}", current(0.0), current(0.1));
+    assert!(current(0.1) > 0.0 && current(-0.1) < 0.0);
+}

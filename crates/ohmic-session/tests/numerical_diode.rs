@@ -105,6 +105,18 @@ fn a_diode_in_breakdown_takes_the_least_current_of_a_voltage() {
 }
 
 /// In ngspice, `.dc temp` leaves the device behind. This is its value with `.options temp`.
+/// Nothing but the device limits the current here. The search for it took minutes, since the
+/// potentials moved at most one volt in each iteration.
+#[test]
+fn an_ideal_source_beyond_breakdown_ends_soon() {
+    let start = std::time::Instant::now();
+    for (volts, current) in [("-38.5", 5.690_59), ("-400", 5.802_54e3)] {
+        let found = table(&format!("V1 a 0 {volts}\nD1 a 0 step area=100\n.op"));
+        close(column(&found, "i(v1)")[0], current, 1e-4);
+    }
+    assert!(start.elapsed().as_secs() < 60, "{:?}", start.elapsed());
+}
+
 #[test]
 fn a_sweep_of_the_temperature_reaches_the_device() {
     let found = table("V1 a 0 0.5\nD1 a 0 step area=100\n.dc temp 27 100 73\n.save i(v1)");
