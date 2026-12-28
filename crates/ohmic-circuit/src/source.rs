@@ -1,6 +1,6 @@
 //! Reads the netlist with its includes and library sections.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
@@ -177,8 +177,8 @@ fn card<'a>(contents: &'a [Contents], place: &Place) -> &'a Card {
 struct Contents {
     cards: Vec<Card>,
     sections: Vec<Section>,
-    /// The lines of its scripts that are not in [`Sources::script`] yet.
-    script: VecDeque<(String, Span)>,
+    /// The lines of its scripts.
+    script: Vec<(String, Span)>,
 }
 
 /// `.lib name` to `.endl`, by card index. The range leaves out both.
@@ -257,11 +257,7 @@ impl Reader<'_> {
             self.sources.title = split.title;
         }
         let sections = self.find_sections(&split.cards);
-        self.sources.contents.push(Contents {
-            cards: split.cards,
-            sections,
-            script: split.script.into(),
-        });
+        self.sources.contents.push(Contents { cards: split.cards, sections, script: split.script });
         self.sources.files.push(SourceFile { path, text });
         self.known.insert(identity, index);
         index
@@ -324,45 +320,61 @@ impl Reader<'_> {
         self.open.push((file, section));
         let limit = self.sources.context.limits.statements;
         let is_hspice = self.sources.dialect == Dialect::Hspice;
-        for index in ranges.into_iter().flatten() {
-            let start = self.sources.contents[file].cards[index].whole().start;
-            self.scripts(file, start);
-            let keyword = self.sources.contents[file].cards[index].keyword();
-            match keyword.as_str() {
-                ".include" | ".inc" | ".incl" => self.include(file, index, false),
-                ".lib" => self.include(file, index, true),
-                ".hdl" => self.models(file, index),
-                ".osdi" | ".pre_osdi" => self.compiled_models(file, index),
-                ".alter" if is_hspice => self.alteration(file, index),
-                ".del" if is_hspice => self.delete_library(file, index),
-                ".print" | ".plot" | ".save" if !self.sources.blocks.is_empty() => {
-                    let message = format!("`{keyword}` cannot change in `.alter`; move it above");
-                    let span = self.sources.contents[file].cards[index].whole();
-                    self.error(code::BAD_COMMAND, &message, span);
-                }
-                _ if self.statements == limit => {
-                    let span = self.sources.contents[file].cards[index].whole();
-                    let message = format!("includes give more than {limit} statements");
-                    self.error(code::INCLUDE_LIMIT, &message, span);
-                    break;
-                }
-                _ => {
-                    self.statements += 1;
-                    let place = Place { file, card: index, library: self.library };
-                    self.places().push(place);
+        'ranges: for range in ranges {
+            // A section begins behind its `.lib` and ends before its `.endl`.
+            let start_of = |index: usize| {
+                self.sources.contents[file].cards.get(index).map(|card| card.whole().start)
+            };
+            let mut done = range.start.checked_sub(1).and_then(start_of).unwrap_or(0);
+            let end = start_of(range.end).unwrap_or(u32::MAX);
+            for index in range {
+                let start = self.sources.contents[file].cards[index].whole().start;
+                self.scripts(file, done..start);
+                done = start;
+                let keyword = self.sources.contents[file].cards[index].keyword();
+                match keyword.as_str() {
+                    ".include" | ".inc" | ".incl" => self.include(file, index, false),
+                    ".lib" => self.include(file, index, true),
+                    ".hdl" => self.models(file, index),
+                    ".osdi" | ".pre_osdi" => self.compiled_models(file, index),
+                    ".alter" if is_hspice => self.alteration(file, index),
+                    ".del" if is_hspice => self.delete_library(file, index),
+                    ".print" | ".plot" | ".save" if !self.sources.blocks.is_empty() => {
+                        let message =
+                            format!("`{keyword}` cannot change in `.alter`; move it above");
+                        let span = self.sources.contents[file].cards[index].whole();
+                        self.error(code::BAD_COMMAND, &message, span);
+                    }
+                    _ if self.statements == limit => {
+                        let span = self.sources.contents[file].cards[index].whole();
+                        let message = format!("includes give more than {limit} statements");
+                        self.error(code::INCLUDE_LIMIT, &message, span);
+                        break 'ranges;
+                    }
+                    _ => {
+                        self.statements += 1;
+                        let place = Place { file, card: index, library: self.library };
+                        self.places().push(place);
+                    }
                 }
             }
+            self.scripts(file, done..end);
         }
-        self.scripts(file, u32::MAX);
         self.open.pop();
     }
 
-    /// Adds the lines of scripts in `file` that stand before the byte `end`, so that a
-    /// script of an included file runs at the place of the `.include`.
-    fn scripts(&mut self, file: usize, end: u32) {
-        let waiting = &mut self.sources.contents[file].script;
-        let count = waiting.iter().take_while(|(_, span)| span.start < end).count();
-        self.sources.script.extend(waiting.drain(..count));
+    /// Adds the lines of scripts between two places of `file`, so that a script of an
+    /// included file or section runs at the place of the statement that reads it.
+    fn scripts(&mut self, file: usize, places: Range<u32>) {
+        let Sources { contents, script, context, .. } = &mut self.sources;
+        let lines = contents[file].script.iter().filter(|(_, span)| places.contains(&span.start));
+        let room = context.limits.statements.saturating_sub(script.len());
+        let count = lines.clone().count();
+        script.extend(lines.take(room).cloned());
+        if count > room {
+            let message = "the files give too many lines of scripts";
+            self.error(code::INCLUDE_LIMIT, message, Span::new(SourceId(file as u32), 0, 0));
+        }
     }
 
     /// Where the statements go: into the last `.alter` block if there is one.
