@@ -33,6 +33,7 @@ These are errors that name the statement, unless noted.
 | Unknown model or instance parameter | Often a warning | Error. Ratings such as `vds_max`, `rth0`, and data sheet entries such as `mfg` give a warning, since they cannot change the result |
 | `pre_set auto_bridge_...` and files with bridges for a `family` | Choose other [bridges between digital and analog nodes](mixed-signal.md#ports) | No effect, with a warning: write the bridges as `A` elements |
 | `adc_bridge` and so on at a node that is digital and analog, without a parameter `vcc` | 3.3 V, silently | 3.3 V, with a warning |
+| The same in subcircuits with different values of `vcc` | All bridges have the voltage of the first one in the netlist | Each has that of the first element at its node |
 | A node that only the ports of subcircuits name | Left out of the results | 0 V, with a warning |
 | A parenthesis in the middle of a statement that closes nothing | Ignored | Error. At the end of a statement it is a warning, like one that is never closed |
 | `T` without `td` and `f` | A delay of 0.25 ns | Error |
@@ -261,7 +262,7 @@ not row by row.
 | `unwrap` with `units=degrees` | The first value stays in radians | Degrees |
 | `ifft(fft(x))` | Mixes in an imaginary part | `x`, as real numbers |
 | `mtimeavg(x)` | Not a mean: a constant 1 gave 1.4 with the usual window, and 2.2 with half of it | The mean over the window |
-| `psd` | Its total counts the window: 1.5 times too much for white noise with the usual one | The density of the signal. It agrees without a window |
+| `psd` | Its total counts the window: 1.5 times too much for white noise with the usual one. It also counts the zeros that fill the samples up to a power of two: 1.28 times too much for 401 samples | The density of the signal. Both agree without a window and with a power of two |
 | `cutout` | Leaves out the last row | Keeps every row up to `cut-tstop` |
 | `unset numdgt` | Keeps the number of digits | Goes back to 6 |
 | `@nm[vto]` of a model that the netlist gives no `vto` | The default | Error |
