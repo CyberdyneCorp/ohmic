@@ -473,11 +473,24 @@ fn analog_code_alone_can_read_digital_ports() {
         ".hdl own.vams\nVd d 0 pulse(0 5 10n 1p 1p 20n 40n)\nRa a 0 1k\nN1 a d m\n.tran 1n 20n";
     let edge = own.replace("DECLARED", "").replace("CODE", "@(posedge d) seen = seen + 3;");
     let level = own.replace("DECLARED", "logic d;").replace("CODE", "seen = d ? 3 : 0;");
-    for own in [edge, level] {
+    let named = level.replace("logic d", "ddiscrete d");
+    let new = level.replace("logic d", "logic18 d");
+    let new = format!("discipline logic18 domain discrete; enddiscipline {new}");
+    for own in [edge, level, named, new] {
         let outcome = run(&own, deck);
         assert_close(at(&outcome, "v(a)", 5e-9), 0.0, 1e-9);
         assert_close(at(&outcome, "v(a)", 15e-9), 3.0, 1e-9);
     }
+}
+
+/// `logic` is no reserved word, so a variable of this name leaves a file to Verilog-A.
+#[test]
+fn a_variable_named_like_a_discipline_does_not_make_a_module_mixed() {
+    let own = "module m(a); inout a; electrical a; parameter string kind = \"x\";\n\
+        real logic, ddiscrete[0:1]; analog begin logic = 2; ddiscrete[0] = 1;\n\
+        V(a) <+ logic + ddiscrete[0]; end endmodule";
+    let deck = ".hdl own.vams\nRa a 0 1k\nN1 a mine\n.model mine m\n.tran 1n 20n";
+    assert_close(at(&run(own, deck), "v(a)", 5e-9), 3.0, 1e-9);
 }
 
 /// The other half sees a change from zero to the operating point, and none if it is zero.
