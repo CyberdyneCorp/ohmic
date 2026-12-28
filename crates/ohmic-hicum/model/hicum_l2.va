@@ -11,6 +11,8 @@
 // - Without self-heating a small resistance holds the temperature node, so that transistors may
 //   share it.
 // - The avalanche current also has a value for qavl = 0.
+// - The nodes for the delays of current and charge have a scale of their own in place of t0, which
+//   may be zero.
 // - The module has another name, more results are named as operating point variables, and the
 //   descriptions of parameters and most comments were left out.
 // The authors have not checked the result.
@@ -43,6 +45,8 @@
 //******************************************************************************
 
 `define VPT_thresh      1.0e2
+// Scale of the nodes that delay current and charge. It cancels out.
+`define NQS_TIME        1.0e-12
 `define Dexp_lim        80.0
 `define Cexp_lim        80.0
 `define DFa_fj          1.921812
@@ -589,7 +593,7 @@ aliasparam ccox = cbcpar;
     real n_w,n_1,n_2,sqrt_n2;
 
     real Ixf1,Ixf2,Qxf1,Qxf2,Vxf1,Vxf2,Itxf,Qdeix;
-    real Vxf, Ixf, Qxf,fact;
+    real Vxf, Ixf, Qxf;
 
     real hjei_vbe,vj,vj_z;
     real hjei0_t, ahjei_t, hf0_t, hfe_t, hfc_t;
@@ -1163,16 +1167,16 @@ begin : Model_evaluation
         Vxf1    = V(br_bxf1);
         Vxf2    = V(br_bxf2);
 
-        Ixf1    =  (Vxf2-itf)/Tf*t0;
-        Ixf2    =  (Vxf2-Vxf1)/Tf*t0;
-        Qxf1    =  alit*Vxf1*t0;
-        Qxf2    =  alit*Vxf2/3*t0;
+        Ixf1    =  (Vxf2-itf)/Tf*`NQS_TIME;
+        Ixf2    =  (Vxf2-Vxf1)/Tf*`NQS_TIME;
+        Qxf1    =  alit*Vxf1*`NQS_TIME;
+        Qxf2    =  alit*Vxf2/3*`NQS_TIME;
         Itxf    =  Vxf2;
 
-        Vxf    = V(br_bxf);
-        fact  = t0/Tf;
-        Ixf   = (Vxf - Qdei)*fact;
-        Qxf   = alqf*Vxf*t0;
+        // The charge itself would be far less than any tolerance of a voltage.
+        Vxf    = V(br_bxf)*`NQS_TIME;
+        Ixf   = (Vxf - Qdei)/Tf;
+        Qxf   = alqf*Vxf;
         Qdeix = Vxf;
     end else begin
         Ixf1    =  V(br_bxf1);

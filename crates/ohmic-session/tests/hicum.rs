@@ -194,6 +194,30 @@ fn an_avalanche_needs_no_charge() {
     close(current("flsh=1 rth=1e-3"), current("qavl=0"), 1e-4);
 }
 
+/// The transit time of the emitter alone gives a delay, too.
+#[test]
+fn a_delay_needs_no_transit_time_of_the_base() {
+    let current = |card: &str| {
+        let deck = format!(
+            "delay\nq1 c b 0 m\n.model m npn level=8 tef0=1p {card}\nvc c 0 2\nvb b 0 0.8\n\
+             {TIGHT}\n.op\n.end\n"
+        );
+        operating_point(deck, ["i(vc)"])[0]
+    };
+    close(current("t0=0"), current("t0=1e-20"), 1e-6);
+}
+
+/// The charge of a node is not a voltage of that size, whose rounding would count
+/// for more than the current of the base.
+#[test]
+fn a_steady_state_has_enough_digits() {
+    let deck = "steady state\nvd d 0 2\nvg b 0 dc 0.8 sin(0.8 0.001 1e8)\nrd d c 1k\nq1 c b 0 m\n\
+                .model m npn level=8 cjei0=9f cjci0=3f t0=0.2p qp0=0.1p rbx=5\n\
+                .pss 1e8 20n c 256 5\n.end\n";
+    let (outcome, _) = run(deck.to_owned());
+    assert!(outcome.error.is_none(), "{:?}", outcome.error);
+}
+
 #[test]
 fn parameters_without_an_effect_give_warnings() {
     let deck = "warnings\nq1 c 0 0 m off\n.model m npn level=8 vbe_max=2 xyz=1 version=2.3 type=-1\n\
