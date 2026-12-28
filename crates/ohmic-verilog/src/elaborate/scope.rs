@@ -101,6 +101,8 @@ pub(super) enum Symbol {
 /// A module, a block, a function or a task.
 pub(super) struct Scope {
     pub(super) parent: Option<ScopeId>,
+    /// Where an instance stands, if it is one. Its names do not count inside.
+    pub(super) outer: Option<ScopeId>,
     pub(super) names: HashMap<Arc<str>, Symbol>,
     /// What `%m` writes.
     pub(super) path: String,
@@ -136,6 +138,7 @@ impl Elaborator<'_> {
         let around = self.scope(parent);
         let scope = Scope {
             parent: Some(parent),
+            outer: None,
             names: HashMap::new(),
             path: format!("{}.{name}", around.path),
             timescale: around.timescale,
@@ -171,7 +174,7 @@ impl Elaborator<'_> {
             }
             at = self.scope(id).parent;
         }
-        None
+        if name.contains('.') { self.find_path(scope, name) } else { None }
     }
 
     /// The scope and the text of a routine, past variables of the same name.

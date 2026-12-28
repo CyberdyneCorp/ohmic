@@ -39,26 +39,42 @@ impl Elaborator<'_> {
             let ends = ends.filter(|ends| ends.len() == primitive.inputs + 1).ok_or_else(|| {
                 wrong(place, &format!("has {} ports in a fixed order", primitive.inputs + 1))
             })?;
-            let mut inputs = Vec::new();
-            for expr in &ends[1..] {
-                let value = self.alone(scope, expr)?;
-                inputs.push(self.resized(value, 1, false, expr.place)?);
-            }
-            let value = if primitive.table.is_sequential {
-                self.sequential(&primitive.table, inputs, place)?
-            } else {
-                self.combinational(&primitive.table, inputs, place)?
-            };
-            self.implicit_net(scope, ends[0])?;
-            let target = self.target(scope, ends[0], Role::Net)?;
-            if target.width != 1 {
-                return Err(wrong(ends[0].place, "gives a single bit"));
-            }
             let drive =
                 Drive { strengths: strengths.unwrap_or(Strengths::STRONG), delays: &delays };
-            self.drive(scope, &drive, &target, value, place)?;
+            for element in self.elements(scope, instance.range.as_ref())? {
+                let ends = ends.iter().map(|end| self.share_of(scope, end, 1, element));
+                let ends = ends.collect::<Checked<Vec<Expr>>>()?;
+                self.primitive(scope, &primitive.table, &drive, &ends)?;
+            }
         }
         Ok(())
+    }
+
+    fn primitive(
+        &mut self,
+        scope: ScopeId,
+        table: &Arc<Table>,
+        drive: &Drive<'_>,
+        ends: &[Expr],
+    ) -> Checked<()> {
+        let place = ends[0].place;
+        let mut inputs = Vec::new();
+        for expr in &ends[1..] {
+            let value = self.alone(scope, expr)?;
+            inputs.push(self.resized(value, 1, false, expr.place)?);
+        }
+        let value = if table.is_sequential {
+            self.sequential(table, inputs, place)?
+        } else {
+            self.combinational(table, inputs, place)?
+        };
+        self.implicit_net(scope, &ends[0])?;
+        let target = self.target(scope, &ends[0], Role::Net)?;
+        if target.width != 1 {
+            let message = "a primitive gives a single bit";
+            return Err(Problem::error(code::BAD_ARGUMENTS, place, message).into());
+        }
+        self.drive(scope, drive, &target, value, place)
     }
 
     /// A list with the output for all levels of the inputs, the first input counting most.

@@ -298,7 +298,11 @@ impl<'a> Preprocessor<'a> {
     fn directive(&mut self, name: Name, at: Lexeme, reader: &mut Reader<'_>) -> Checked<()> {
         let word = self.names.text(name).to_owned();
         match word.as_str() {
-            "timescale" | "default_nettype" | "resetall" | "unconnected_drive"
+            "timescale"
+            | "default_nettype"
+            | "resetall"
+            | "unconnected_drive"
+            | "nounconnected_drive"
                 if self.language != Language::Analog =>
             {
                 self.out.push(at);

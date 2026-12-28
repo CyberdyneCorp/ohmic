@@ -140,6 +140,7 @@ impl Elaborator<'_> {
                 let signed = self.design.functions[id.index()].signed;
                 Ok(Size::vector(self.design.signal(result).width, signed))
             }
+            ExprKind::Slice(_, _, width) => Ok(Size::plain(*width)),
             ExprKind::Probe(_) => Ok(Size::REAL),
             ExprKind::System(word, arguments) => self.system_size(scope, word, arguments),
         }
@@ -391,6 +392,7 @@ impl Elaborator<'_> {
                 self.math_value(scope, word, arguments, size)
             }
             ExprKind::System(word, arguments) => self.system_value(scope, word, arguments, place),
+            ExprKind::Slice(expr, low, width) => self.slice(scope, expr, (*low, *width)),
             // The others are lowered with the size of their surroundings.
             _ => Err(Problem::unsupported(place, "this expression").into()),
         }

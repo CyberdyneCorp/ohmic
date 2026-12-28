@@ -3,8 +3,8 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use ohmic_veriloga::Place;
 use ohmic_veriloga::text::Token;
+use ohmic_veriloga::{Place, Problem};
 
 use crate::number::Literal;
 use crate::primitive::Table;
@@ -41,6 +41,8 @@ pub(crate) enum ExprKind {
     Call(Word, Vec<Expr>),
     /// `$name(...)`
     System(Word, Vec<Expr>),
+    /// So many bits of an expression from a bit on, for one element of an array of instances.
+    Slice(Box<Expr>, u32, u32),
     /// `V(a, b)` or another value of the analog half, as it is written. In an event control also
     /// an event of it.
     Probe(Arc<[Token]>),
@@ -211,6 +213,8 @@ pub(crate) enum NetKind {
     Pulled(bool),
     /// `supply0`, `supply1`
     Supply(bool),
+    /// `uwire`, which has one driver.
+    Single,
     /// `wreal`, whose values are real numbers.
     Real,
 }
@@ -344,7 +348,17 @@ pub(crate) enum Connections {
 pub(crate) struct Instance {
     /// Empty if it has none, as a primitive may.
     pub(crate) name: Word,
+    /// The range of an array of instances.
+    pub(crate) range: Option<Range>,
     pub(crate) connections: Connections,
+}
+
+/// One gate, or an array of them.
+#[derive(Clone, Debug)]
+pub(crate) struct Gates {
+    pub(crate) place: Place,
+    pub(crate) range: Option<Range>,
+    pub(crate) ends: Vec<Expr>,
 }
 
 /// A part of a module.
@@ -366,8 +380,10 @@ pub(crate) enum Item {
         gate: Gate,
         strengths: Strengths,
         delays: Vec<Expr>,
-        instances: Vec<(Place, Vec<Expr>)>,
+        instances: Vec<Gates>,
     },
+    /// `defparam`, whose targets are parameters of other modules.
+    Overrides(Vec<(Word, Expr)>),
     Instances {
         module: Word,
         /// Of a primitive.
@@ -376,7 +392,6 @@ pub(crate) enum Item {
         parameters: Connections,
         instances: Vec<Instance>,
     },
-    /// `defparam` is known in order to refuse it.
     For {
         variable: Word,
         first: Expr,
@@ -429,6 +444,8 @@ pub(crate) struct Module {
     pub(crate) timescale: Timescale,
     /// Whether an unknown name in a connection becomes a wire.
     pub(crate) has_implicit_nets: bool,
+    /// The level that pulls inputs of instances that nothing is connected to.
+    pub(crate) idle_level: Option<bool>,
     /// The names in its digital code. Nets with them are digital, if no discipline says more.
     pub(crate) used: HashSet<Arc<str>>,
     /// Whether it is a `connectmodule`.
@@ -462,6 +479,8 @@ pub(crate) enum AnalogKind {
 /// What a file has beside its modules. All of it belongs to Verilog-AMS.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct File {
+    /// What the parser warns about.
+    pub(crate) warnings: Vec<Problem>,
     pub(crate) modules: Vec<Module>,
     pub(crate) primitives: Vec<Primitive>,
     /// Natures and disciplines, as they are written.

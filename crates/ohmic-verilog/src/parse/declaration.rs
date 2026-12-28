@@ -18,14 +18,14 @@ impl Parser {
         }
         let Token::Word(word) = self.kind().clone() else { return Ok(None) };
         Ok(Some(match &*word {
-            "parameter" | "localparam" => self.parameters(&*word == "localparam")?,
+            "parameter" | "localparam" | "specparam" => self.parameters(&*word != "parameter")?,
             "genvar" => {
                 self.at += 1;
                 Declaration::Genvar(self.list(Self::name)?)
             }
             "input" | "output" | "inout" | "reg" | "integer" | "time" | "event" | "real"
             | "realtime" => self.signals()?,
-            "trireg" | "uwire" | "specparam" => return self.unsupported(),
+            "trireg" => return self.unsupported(),
             word if net(word).is_some() || self.net_types.contains(word) => self.signals()?,
             _ => return Ok(None),
         }))
@@ -130,7 +130,7 @@ impl Parser {
         Ok(kind)
     }
 
-    fn range(&mut self) -> Checked<Range> {
+    pub(super) fn range(&mut self) -> Checked<Range> {
         self.expect("[")?;
         let left = self.expression()?;
         self.expect(":")?;

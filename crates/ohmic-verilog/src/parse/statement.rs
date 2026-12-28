@@ -36,7 +36,7 @@ impl Parser {
             }
             Kind::Sign("-") if self.is_sign_ahead(1, ">") => {
                 self.at += 2;
-                let event = self.name()?;
+                let event = self.path()?;
                 self.expect(";")?;
                 Ok(StatementKind::Trigger(event))
             }
@@ -56,7 +56,7 @@ impl Parser {
                 "for" | "while" | "repeat" | "forever" | "wait" => self.repetition(&word),
                 "disable" => {
                     self.at += 1;
-                    let name = self.name()?;
+                    let name = self.path()?;
                     self.expect(";")?;
                     Ok(StatementKind::Disable(name))
                 }
@@ -81,11 +81,12 @@ impl Parser {
 
     /// A statement that begins with a name: an assignment or a task.
     fn name_statement(&mut self) -> Checked<StatementKind> {
-        let is_task = self.is_name() && (self.is_sign_ahead(1, "(") || self.is_sign_ahead(1, ";"));
-        if !is_task {
+        let start = self.at;
+        let name = self.path()?;
+        if !self.is_sign("(") && !self.is_sign(";") {
+            self.at = start;
             return self.assignment_statement();
         }
-        let name = self.name()?;
         let mut arguments = Vec::new();
         if self.accept("(") {
             if !self.is_sign(")") {
@@ -251,7 +252,7 @@ impl Parser {
             return Ok(Timing::Reads);
         }
         if !self.accept("(") {
-            let name = self.name()?;
+            let name = self.path()?;
             self.note_use(&name);
             let (kind, place) = (ExprKind::Name(name.clone(), Vec::new()), name.place);
             let value = Expr { kind, place, height: 1 };

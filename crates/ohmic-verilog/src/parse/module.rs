@@ -9,8 +9,8 @@ use super::words::gate;
 use super::{Parser, START};
 use crate::problem::Checked;
 use crate::tree::{
-    Block, Connections, Declaration, Declared, Direction, Expr, ExprKind, Gate, Instance, Item,
-    Kind, Module, Routine, Strengths, Type, Word,
+    Block, Connections, Declaration, Declared, Direction, Expr, ExprKind, Gate, Gates, Instance,
+    Item, Kind, Module, Range, Routine, Strengths, Type, Word,
 };
 
 impl Parser {
@@ -41,6 +41,7 @@ impl Parser {
             items,
             timescale: setting.timescale,
             has_implicit_nets: setting.has_implicit_nets,
+            idle_level: setting.idle_level,
             used: self
                 .known
                 .as_mut()
@@ -176,7 +177,18 @@ impl Parser {
             }
             "for" | "if" | "case" => items.push(self.nested(|parser| parser.generated(word))?),
             "begin" => items.push(Item::Block(self.generate_block()?)),
-            "defparam" | "specify" | "alias" => return self.unsupported(),
+            "defparam" => {
+                self.at += 1;
+                let values = self.list(|parser| {
+                    let name = parser.path()?;
+                    parser.expect("=")?;
+                    Ok((name, parser.typical()?))
+                })?;
+                self.expect(";")?;
+                items.push(Item::Overrides(values));
+            }
+            "specify" => self.specify()?,
+            "alias" => return self.unsupported(),
             _ if self.is_name() => return self.instances(items),
             _ => return self.unsupported(),
         }
@@ -202,24 +214,50 @@ impl Parser {
         let delays = self.delays()?;
         let instances = self.list(|parser| {
             let place = parser.place();
+            let mut range = None;
             if parser.is_name() {
                 parser.name()?;
-                parser.no_instance_array()?;
+                range = parser.array_range()?;
             }
             parser.expect("(")?;
             let ends = parser.list(Self::expression)?;
             parser.expect(")")?;
-            Ok((place, ends))
+            Ok(Gates { place, range, ends })
         })?;
         self.expect(";")?;
         Ok(Item::Gates { gate, strengths: strengths.unwrap_or(usual), delays, instances })
     }
 
-    fn no_instance_array(&self) -> Checked<()> {
-        if self.is_sign("[") {
-            return Err(Problem::unsupported(self.place(), "an array of instances")
-                .with_help("use a `for` with a `genvar`")
-                .into());
+    /// The range of an array of instances, if it is there.
+    fn array_range(&mut self) -> Checked<Option<Range>> {
+        if self.is_sign("[") { self.range().map(Some) } else { Ok(None) }
+    }
+
+    /// Delays and checks of times. They change nothing here, which a warning says.
+    fn specify(&mut self) -> Checked<()> {
+        let place = self.place();
+        self.at += 1;
+        let mut checks = std::collections::BTreeSet::new();
+        let mut has_paths = false;
+        while !self.accept_word("endspecify") {
+            match self.kind() {
+                Token::End => return Err(self.expected("`endspecify`")),
+                Token::System(name) => {
+                    checks.insert(name.clone());
+                }
+                Token::Sign("=>" | "*>") => has_paths = true,
+                Token::Sign("=" | "*") if self.is_sign_ahead(1, ">") => has_paths = true,
+                _ => {}
+            }
+            self.at += 1;
+        }
+        let mut found: Vec<String> = checks.iter().map(|name| format!("`{name}`")).collect();
+        if has_paths {
+            found.insert(0, "delays of paths".to_owned());
+        }
+        if !found.is_empty() {
+            let message = format!("`specify` has no effect: {}", found.join(", "));
+            self.warnings.push(Problem::warning(code::NO_EFFECT, place, message));
         }
         Ok(())
     }
@@ -240,9 +278,9 @@ impl Parser {
             } else {
                 parser.name()?
             };
-            parser.no_instance_array()?;
+            let range = parser.array_range()?;
             parser.expect("(")?;
-            Ok(Instance { name, connections: parser.connections()? })
+            Ok(Instance { name, range, connections: parser.connections()? })
         })?;
         self.expect(";")?;
         items.push(Item::Instances { module, strengths, parameters, instances });

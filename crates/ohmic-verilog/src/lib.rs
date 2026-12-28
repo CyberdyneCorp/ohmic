@@ -83,7 +83,7 @@ impl Library {
         is_mixed: bool,
         options: &Options,
     ) -> Result<Self, Box<Failure>> {
-        let text::Text { tokens, sources, warnings } = read;
+        let text::Text { tokens, sources, mut warnings } = read;
         let file = parse::parse(tokens, is_mixed).and_then(|(file, disciplines)| {
             let modules = &file.modules;
             let primitives = file.primitives.iter().map(|primitive| &primitive.name);
@@ -97,7 +97,8 @@ impl Library {
             Ok((file, disciplines))
         });
         match file {
-            Ok((file, disciplines)) => {
+            Ok((mut file, disciplines)) => {
+                warnings.append(&mut file.warnings);
                 let (name, file, limits) = (name.to_owned(), Arc::new(file), options.limits);
                 Ok(Self { name, file, disciplines, is_mixed, limits, sources, warnings })
             }

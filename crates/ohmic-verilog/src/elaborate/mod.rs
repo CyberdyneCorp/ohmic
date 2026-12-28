@@ -1,8 +1,9 @@
 //! From the modules of a file to one [`Design`]: names get their meaning, parameters their
 //! values, and the hierarchy is written out.
 //!
-//! - `scope` finds names, `declare` enters them.
-//! - `module` goes through the items of a module and places the modules inside it.
+//! - `scope` finds names, `path` those with points, and `declare` enters them.
+//! - `module` goes through the items of a module and places the modules inside it, `array` has
+//!   several at once.
 //! - `drive` has what drives nets: assignments, gates and pins, and `primitive` those with tables.
 //! - `expression`, `constant` and `location` turn expressions into nodes of the design.
 //! - `analog`, `border`, `nets`, `meet` and `flat` have the analog half of a mixed module.
@@ -12,6 +13,7 @@
 //!   the signals of `$dumpvars`.
 
 mod analog;
+mod array;
 mod border;
 mod constant;
 mod declare;
@@ -25,6 +27,7 @@ mod location;
 mod meet;
 mod module;
 mod nets;
+mod path;
 mod primitive;
 mod process;
 mod real;
@@ -46,7 +49,7 @@ use crate::design::{Code, Design, Expr, ExprId, Extent, Fill, Node, SignalId};
 use crate::limits::{LEVELS, Limits};
 use crate::machine::Evaluator;
 use crate::problem::Checked;
-use crate::tree::{Connect, Module, NetKind, Primitive, Resolve, Word};
+use crate::tree::{Connect, Item, Module, NetKind, Primitive, Resolve, Word};
 use analog::Half;
 use meet::Meeting;
 use scope::{Scope, ScopeId};
@@ -99,6 +102,8 @@ pub(crate) fn elaborate(
         around,
         design,
         scopes: Vec::new(),
+        bodies: Vec::new(),
+        overrides: Vec::new(),
         problems: Vec::new(),
         is_stopped: false,
         parts: 0,
@@ -132,6 +137,7 @@ pub(crate) fn elaborate(
     let flat = flat_name(module, &parameters);
     elaborator.top(module, index, parameters);
     elaborator.join_halves();
+    elaborator.finish_bodies();
     elaborator.finish_disables();
     let is_error = |problem: &Problem| problem.severity == Severity::Error;
     if !elaborator.problems.iter().any(is_error) {
@@ -176,10 +182,21 @@ enum Routine {
     Task,
 }
 
+/// A parameter that `defparam` sets: the paths that it may mean, and whether one was found.
+struct Override {
+    paths: Vec<String>,
+    value: Value,
+    place: Place,
+    is_used: bool,
+}
+
 struct Elaborator<'a> {
     around: &'a Surroundings<'a>,
     design: Design,
     scopes: Vec<Scope>,
+    /// Bodies whose assignments and procedures come when the whole hierarchy is known.
+    bodies: Vec<(ScopeId, &'a [Item])>,
+    overrides: Vec<Override>,
     problems: Vec<Problem>,
     /// Set when a limit is reached or somebody stopped the work.
     is_stopped: bool,

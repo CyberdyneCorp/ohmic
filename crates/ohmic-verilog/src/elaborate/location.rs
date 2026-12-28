@@ -2,6 +2,7 @@
 
 use ohmic_veriloga::{Place, Problem, code};
 
+use super::array::slice_of;
 use super::scope::{Extent, Role, ScopeId, Symbol, View};
 use super::{Elaborator, Value};
 use crate::bits::{Bits, Limb};
@@ -265,6 +266,16 @@ impl Elaborator<'_> {
                     let message = format!("an assignment has at most {WIDEST} bits");
                     return Err(Problem::error(code::TOO_LARGE, expr.place, message).into());
                 }
+                Ok(())
+            }
+            ExprKind::Slice(expr, low, width) => {
+                let whole = self.target(scope, expr, role)?;
+                let part = slice_of(&whole, *low, *width).ok_or_else(|| {
+                    let message = "the place of a net that is driven must be constant";
+                    Problem::error(code::BAD_CONSTANT, expr.place, message)
+                })?;
+                target.width += part.width;
+                target.parts.extend(part.parts);
                 Ok(())
             }
             _ => {

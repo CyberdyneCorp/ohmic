@@ -81,15 +81,11 @@ fn what_is_missing_is_named() {
     for (text, name) in [
         ("initial fork r = 1; join_any", "`join_any`"),
         ("trireg t;", "`trireg`"),
-        ("defparam a.b = 1;", "`defparam`"),
-        ("specify endspecify", "`specify`"),
         ("nmos (w, r, r);", "`nmos`"),
         ("initial i = $fread(v, 3);", "`$fread`"),
         ("initial i = $fopen(\"x\", \"a\");", "the mode `a`"),
         ("initial i = $fopen(v, \"r\");", "name is not constant"),
-        ("initial r = top.x;", "a name in another scope"),
         ("wire #3 d;", "a delay in the declaration of a net"),
-        ("other o[3:0](w);", "an array of instances"),
         ("initial $display(\"%v\", w);", "`%v`"),
     ] {
         fails(items(text), "VA007 3", name);
@@ -198,6 +194,31 @@ fn mistakes_with_processes_files_and_holds() {
 }
 
 #[test]
+fn mistakes_with_other_scopes_and_arrays() {
+    for (text, code, part) in [
+        ("genvar g; for (g = 0; g >= 0; g = g) wire x;", "VA009", "twice"),
+        ("initial r = top.x;", "VA008", "no `top.x`"),
+        ("initial r = m.y;", "VA008", "no `m.y`"),
+        ("initial r = m[1].r;", "VA008", "no `m[1].r`"),
+        ("initial r = m[1 + ].r;", "VA008", "here"),
+        ("reg a.b;", "VA006", "cannot be declared"),
+        ("initial m.t;", "VA008", "no function or task"),
+        ("initial begin : a disable m.b; end", "VA008", "no block or task"),
+        ("n x[1:0](v, w);", "VA010", "as many as one of them"),
+        ("nand x[2:0](v, r, r);", "VA010", "as many as one of them"),
+        ("n x[1:0](r, w); n x[0:0](r, w);", "VA009", "twice"),
+        ("n x(r, w); assign x.o = 1; assign x.c = 1;", "VA010", "input"),
+        ("uwire a; assign a = 1; assign a = r;", "VA010", "one driver"),
+    ] {
+        let text = format!(
+            "module m;\nreg r; reg [7:0] v; wire w;\n{text}\nendmodule\n\
+             module n(input c, output o); endmodule"
+        );
+        fails(run(&text), code, part);
+    }
+}
+
+#[test]
 fn mistakes_in_primitives() {
     let sequential = "output q; reg q; input d, c; table";
     for (body, part) in [
@@ -287,7 +308,8 @@ fn modules_that_are_too_large_are_refused() {
         ("reg [1023:0] m [0:1048575];", "bits"),
         ("reg [7:0] m [0:2147483647][0:2147483647];", "bits"),
         ("genvar g; for (g = 0; g < 1000000; g = g + 1) not (w, r);", "beyond"),
-        ("genvar g; for (g = 0; g >= 0; g = g) wire x;", "beyond"),
+        ("m x[0:2000000](r);", "beyond"),
+        ("bufif1 g[2147483647:0](w, r, r);", "beyond"),
         ("task t; t; endtask initial t;", "deep"),
         ("m x();", "deep"),
         ("initial v = {40000{2'b1}};", "65536"),

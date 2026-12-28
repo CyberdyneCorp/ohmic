@@ -27,6 +27,7 @@ pub(super) fn net(word: &str) -> Option<NetKind> {
         "tri1" => NetKind::Pulled(true),
         "supply0" => NetKind::Supply(false),
         "supply1" => NetKind::Supply(true),
+        "uwire" => NetKind::Single,
         "wreal" => NetKind::Real,
         _ => return None,
     })

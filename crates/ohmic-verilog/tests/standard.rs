@@ -107,3 +107,31 @@ fn a_held_output_is_strong() {
     let pulled = level(Bit::One, Strength::Pull);
     assert_eq!(found, [pulled, level(Bit::Zero, Strength::Strong), pulled]);
 }
+
+/// Icarus Verilog gives nothing to an input that nothing is connected to.
+#[test]
+fn directives_pull_inputs_without_a_connection() {
+    writes(
+        "module m; high h(, 2'b0z); high i(); low l(); none n(); endmodule
+        `unconnected_drive pull1
+        module high(input a, input [1:0] b); initial #1 $display(\"%m %b %b\", a, b); endmodule
+        `unconnected_drive pull0
+        module low(input a); initial #1 $display(\"%m %b\", a); endmodule
+        `nounconnected_drive
+        module none(input a); initial #1 $display(\"%m %b\", a); endmodule",
+        &["m.h 1 0z", "m.i 1 11", "m.l 0", "m.n z"],
+    );
+}
+
+/// A `specify` block is read, and a warning says that it changes nothing.
+#[test]
+fn specify_blocks_are_named_in_a_warning() {
+    let text = "module m(input a, c, output b); assign b = a;
+        specify
+            specparam delay = 3; (a => b) = (delay, 4); if (c) (a *> b) = 2;
+            $setup(a, posedge c, 5);
+        endspecify endmodule";
+    let library = Library::parse("m.v", text, &NoFiles, &Options::default()).unwrap();
+    let warning = &library.warnings[0].message;
+    assert!(warning.contains("no effect: delays of paths, `$setup`"), "{warning}");
+}

@@ -11,7 +11,7 @@ use crate::design::{
     Assign, AssignId, Driver, DriverId, ExprId, Fill, Node, SignalId, Target, Watch,
 };
 use crate::problem::Checked;
-use crate::tree::{Assignment, Binary, Expr, Gate, NetKind, Strengths, Unary};
+use crate::tree::{Assignment, Binary, Expr, Gate, Gates, NetKind, Strengths, Unary};
 
 /// How something drives a net.
 pub(super) struct Drive<'e> {
@@ -118,7 +118,23 @@ impl Elaborator<'_> {
         DriverId(self.design.drivers.len() as u32 - 1)
     }
 
-    pub(super) fn gate(
+    /// A gate, or an array of them, where every connection has one bit or one for each.
+    pub(super) fn gates(
+        &mut self,
+        scope: ScopeId,
+        gate: Gate,
+        drive: &Drive<'_>,
+        gates: &Gates,
+    ) -> Checked<()> {
+        for element in self.elements(scope, gates.range.as_ref())? {
+            let ends = gates.ends.iter().map(|end| self.share_of(scope, end, 1, element));
+            let ends = ends.collect::<Checked<Vec<Expr>>>()?;
+            self.gate(scope, gate, drive, gates.place, &ends)?;
+        }
+        Ok(())
+    }
+
+    fn gate(
         &mut self,
         scope: ScopeId,
         gate: Gate,
@@ -205,8 +221,14 @@ impl Elaborator<'_> {
                 self.two_drivers(&drivers);
                 continue;
             }
+            if self.design.signal(net).net == Some(NetKind::Single) && overlap {
+                let message = "a `uwire` has one driver, and this is a second one";
+                self.second_driver(&drivers, message, "declare it as `wire`");
+                continue;
+            }
             let is_plain = drivers.iter().all(|id| of(id).strengths == Strengths::STRONG);
-            let is_simple = is_number || self.design.signal(net).net == Some(NetKind::Wire);
+            let is_simple = is_number
+                || matches!(self.design.signal(net).net, Some(NetKind::Wire | NetKind::Single));
             if is_simple && is_plain && !overlap {
                 continue;
             }
@@ -233,6 +255,15 @@ impl Elaborator<'_> {
 
     /// LRM 2.4, 6.5.3: a net with a real number has one driver.
     fn two_drivers(&mut self, drivers: &[DriverId]) {
+        let message = "a net with a real number has one driver, and this is a second one";
+        self.second_driver(
+            drivers,
+            message,
+            "drivers can take turns if all others give `` `wrealZState ``",
+        );
+    }
+
+    fn second_driver(&mut self, drivers: &[DriverId], message: &str, help: &str) {
         let of = |id: &DriverId| &self.design.drivers[id.index()];
         let pairs = drivers.windows(2);
         let mut pairs =
@@ -241,8 +272,6 @@ impl Elaborator<'_> {
             let later = pair[0].max(pair[1]);
             of(&later).place
         });
-        let message = "a net with a real number has one driver, and this is a second one";
-        let help = "drivers can take turns if all others give `` `wrealZState ``";
         self.report(Problem::error(code::WRONG_KIND, second, message).with_help(help));
     }
 }

@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use ohmic_veriloga::{Place, Problem, code};
 
+use super::path::last;
 use super::scope::{ScopeId, Symbol};
 use super::{Elaborator, Leave};
 use crate::design::{Code, CodeId, Extent, Op, Process};
@@ -106,7 +107,7 @@ impl Elaborator<'_> {
     fn stopped(&self, scope: ScopeId, word: &Word) -> Checked<Vec<Extent>> {
         let mut at = Some(scope);
         while let Some((home, symbol)) = at.and_then(|at| self.find(at, &word.text)) {
-            if let Some(found) = self.extents.get(&(home, word.text.clone())) {
+            if let Some(found) = self.extents.get(&(home, last(&word.text).into())) {
                 return Ok(found.clone());
             }
             if matches!(symbol, Symbol::Task(..)) {
