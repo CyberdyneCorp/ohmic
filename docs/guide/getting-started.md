@@ -1,8 +1,14 @@
 # Getting started
 
 The [simulator on the web page](https://cyberdynecorp.github.io/ohmic/#/simulator) needs no installation. For the program `ohmic` you need
-[Rust](https://www.rust-lang.org/tools/install) 1.88 or later and git. There are no finished programs to download. This fetches the source, then builds
-and installs the program, which takes some minutes:
+[Rust](https://www.rust-lang.org/tools/install) 1.88 or later. There are no finished programs to download. This fetches the source from
+[crates.io](https://crates.io/crates/ohmic), then builds and installs the program, which takes some minutes:
+
+```sh
+cargo install --locked ohmic
+```
+
+The same command brings a newer version later. For changes that no version has yet, and for the examples, take the repository:
 
 ```sh
 git clone https://github.com/CyberdyneCorp/ohmic

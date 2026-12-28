@@ -91,11 +91,9 @@
       <h2 id="install-title">Install</h2>
       <p>You need <a href="https://www.rust-lang.org/tools/install">Rust</a> 1.88 or later.</p>
     </div>
-    <pre class="shell" tabindex="0" aria-label="Commands"><code>git clone https://github.com/CyberdyneCorp/ohmic
-cd ohmic
-cargo install --path crates/ohmic-cli
+    <pre class="shell" tabindex="0" aria-label="Commands"><code>cargo install --locked ohmic
 
-ohmic run examples/rc_step.cir
+ohmic run circuit.cir
 ohmic tui</code></pre>
     <nav class="install-links" aria-label="Documentation">
       <a href="docs/tutorial/">Learn SPICE</a>

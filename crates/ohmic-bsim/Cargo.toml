@@ -6,6 +6,11 @@ edition.workspace = true
 rust-version.workspace = true
 # The equations are under the terms of Berkeley: see NOTICE.md.
 license = "(MIT OR Apache-2.0) AND BSD-3-Clause AND ECL-2.0 AND LicenseRef-UCB-BSIM"
+repository.workspace = true
+homepage.workspace = true
+keywords.workspace = true
+categories.workspace = true
+readme = "README.md"
 
 [lints]
 workspace = true
@@ -16,4 +21,5 @@ ohmic-device.workspace = true
 ohmic-models.workspace = true
 
 [dev-dependencies]
-ohmic-circuit.workspace = true
+# Without a version, because `ohmic-circuit` needs this crate: Cargo leaves it out of the package.
+ohmic-circuit = { path = "../ohmic-circuit" }

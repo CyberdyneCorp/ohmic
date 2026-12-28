@@ -191,7 +191,7 @@ To measure them:
 3. Run the comparison, and keep the numbers with the name of the processor and the load that the first line prints:
 
 ```sh
-cargo build --release --locked -p ohmic-cli
+cargo build --release --locked -p ohmic
 python3 tools/bench_compare.py --more --models models --repeat 7 --limit 300 --json more.json
 ```
 

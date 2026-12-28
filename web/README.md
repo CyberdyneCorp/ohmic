@@ -225,7 +225,7 @@ version of `Cargo.lock`, on `PATH` or named by `WASM_BINDGEN`. `just web-setup` 
 | `npm run api` | Adds the documentation of the crates to `dist`, after `npm run build` |
 | `npm run test:e2e` | Tests `dist` in Chromium. `PORT` chooses another port |
 | `npm run fixtures` | Makes the fixtures and recorded results again after results changed |
-| `npm run record` | Records the native program again: `cargo build --release -p ohmic-cli` first. Needs curl, jq and `script` |
+| `npm run record` | Records the native program again: `cargo build --release -p ohmic` first. Needs curl, jq and `script` |
 | `npm run drawings` | Draws the circuits of the tutorial again, after a change of `src/docs/drawings` or of a symbol |
 | `npm run preview-image` | Makes the picture for links again, from a site that `npm run preview` serves |
 

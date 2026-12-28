@@ -21,7 +21,7 @@ const files = (folder: string): string[] =>
 function build(): void {
   // Pages of crates that no longer exist would stay.
   rmSync(made, { recursive: true, force: true });
-  const args = ["doc", "--locked", "--workspace", "--exclude", "ohmic-cli", "--no-deps", "--all-features"];
+  const args = ["doc", "--locked", "--workspace", "--exclude", "ohmic", "--no-deps", "--all-features"];
   const env = { ...process.env, RUSTDOCFLAGS: "-D warnings" };
   execFileSync("cargo", args, { cwd: root, stdio: "inherit", env });
 }

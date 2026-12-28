@@ -19,8 +19,15 @@ are compiled from their source text. Digital modules in [Verilog](docs/guide/ver
 [modules in Verilog-AMS](docs/guide/verilog-ams.md) have analog and digital parts. The
 [roadmap](docs/plan.md) shows what comes next.
 
+With [Rust](https://www.rust-lang.org/tools/install) 1.88 or later this installs the program `ohmic`:
+
 ```sh
-cargo install --path crates/ohmic-cli
+cargo install --locked ohmic
+```
+
+In a copy of the repository, `cargo install --locked --path crates/ohmic-cli` installs the version there. It also has the examples:
+
+```sh
 ohmic run examples/rc_step.cir
 ohmic run examples/bsim4_inverter.cir
 ohmic tui                                # write a circuit, F5 simulates it
@@ -34,11 +41,12 @@ ohmic serve
 | [Documentation as a web page](https://cyberdynecorp.github.io/ohmic/docs/) | Everything below, with circuits that run and a search |
 | [Tutorial](docs/tutorial/README.md) | Three courses: circuits with SPICE from the beginning, the SPICE language, and Verilog-A with Verilog-AMS |
 | [Library](docs/library/README.md) | Simulating from your own program |
-| [Python](docs/library/python.md) | Netlists in, NumPy arrays out. The package is built from source |
+| [Python](docs/library/python.md) | Netlists in, NumPy arrays out. The package is built from source, and not on PyPI |
 | [User guide](docs/guide/README.md) | Netlists, analyses, command line, terminal interface |
 | [Simulation server](docs/guide/server.md) | Running simulations from other programs |
 | [Differences from ngspice](docs/guide/differences-from-ngspice.md) | What to expect when moving a deck |
 | [Simulator in the browser](docs/guide/browser.md) | Schematic editor, oscilloscope, links |
+| [Changes](CHANGELOG.md) | What each version brings, and its known limits |
 | [Plan and roadmap](docs/plan.md) | Architecture and milestones |
 | [Performance](docs/performance.md) | Speed and accuracy beside ngspice and RustSpice |
 | [GPU](docs/gpu.md) | State of the WebGPU backend |
