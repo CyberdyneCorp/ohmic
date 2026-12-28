@@ -555,3 +555,29 @@ fn a_module_takes_other_values_when_the_netlist_is_reloaded() {
         assert!((value(1) - top).abs() < 0.05, "{} for {top}", value(1));
     }
 }
+
+/// Nothing has been solved when such a transient begins, so the nodes of the supply are at 0 V, too.
+#[test]
+fn a_start_with_given_voltages_makes_no_false_edge() {
+    let own = "module edges(input a, input b, output reg [1:0] q);\n\
+        initial q = 0;\nalways @(posedge a) q[0] = 1;\nalways @(posedge b) q[1] = 1;\nendmodule\n";
+    let parts =
+        "N1 a b [q1 q0] edges\nR1 q1 0 1k\nR0 q0 0 1k\nVa a 0 0\nVb b 0 pulse(0 5 5n 1n 1n)";
+    let outcome = run(own, &format!(".hdl own.v\n{parts}\n.tran 1n 10n uic"));
+    assert_eq!(times_of(&outcome, "v(q0$dtoa)", 1.0), [0.0; 0]);
+    assert_eq!(column(&outcome.tables[0], "v(q0$dtoa)")[0], 0.0);
+    assert_close(times_of(&outcome, "v(q1$dtoa)", 1.0)[0], 5.5e-9, 1e-11);
+}
+
+/// The supply of `U` devices, which sources give their nodes one above the other.
+#[test]
+fn a_start_with_given_voltages_knows_the_supply_of_other_parts() {
+    let netlist = ".options dialect=pspice\nVa a 0 0\nVmid mid 0 1\nVhigh high mid 4\nU1 inv high 0 a y t io\n\
+        .model t ugate\n.model io uio\nR1 y 0 10k\n.tran 1n 10n uic";
+    let outcome = run("", netlist);
+    let names = outcome.tables[0].info.variables.iter().map(|variable| variable.name.clone());
+    let read = names.filter(|name| name.starts_with("v(a$")).collect::<Vec<_>>();
+    assert_eq!(read.len(), 1);
+    let levels = column(&outcome.tables[0], &read[0]);
+    assert!(levels.iter().all(|level| *level == 0.0), "{levels:?}");
+}
