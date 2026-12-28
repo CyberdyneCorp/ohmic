@@ -426,3 +426,15 @@ fn many_drivers_that_take_turns_are_fast() {
     assert_eq!(numbers(text), Ok("7;".into()));
     assert!(start.elapsed().as_secs() < 30, "{:?}", start.elapsed());
 }
+
+#[test]
+fn many_drivers_that_compete_are_fast() {
+    // Each driver concerns one bit of a vector. Looking at all of them each time took a minute.
+    let text = "wire [999:0] all; reg c; genvar g;\n\
+        generate for (g = 0; g < 1000; g = g + 1) begin\n\
+        assign all[g] = c ? g & 1 : 1'bz; assign all[g] = c ? 1'bz : 1'b1; end endgenerate\n\
+        initial begin c = 0; for (i = 0; i < 21; i = i + 1) #1 c = ~c; #1 $display(\"%h\", all[11:0]); end";
+    let start = std::time::Instant::now();
+    assert_eq!(items(text), Ok("aaa;".into()));
+    assert!(start.elapsed().as_secs() < 30, "{:?}", start.elapsed());
+}

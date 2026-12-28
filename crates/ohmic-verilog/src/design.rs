@@ -162,8 +162,8 @@ pub(crate) struct Signal {
     /// Whether it holds real numbers.
     pub(crate) is_real: bool,
     pub(crate) watches: Vec<Watch>,
-    /// All drivers of a net where several compete for a bit.
-    pub(crate) rivals: Vec<DriverId>,
+    /// For a net where several drivers compete for a bit: those that reach each limb.
+    pub(crate) rivals: Vec<Vec<DriverId>>,
 }
 
 /// One step of a process, function or initial value.
@@ -287,6 +287,13 @@ pub(crate) struct Driver {
     pub(crate) own: Option<SignalId>,
     /// Whether the netlist outside is the driver.
     pub(crate) is_outside: bool,
+}
+
+impl Driver {
+    /// The limbs of the net that it reaches.
+    pub(crate) const fn limbs(&self) -> std::ops::Range<usize> {
+        (self.start / LIMB) as usize..(self.start + self.width).div_ceil(LIMB) as usize
+    }
 }
 
 #[derive(Clone, Debug)]

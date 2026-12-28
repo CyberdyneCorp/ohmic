@@ -6,7 +6,7 @@ use super::{Event, Input, Output, State};
 use ohmic_veriloga::Place;
 
 use crate::bits::{Bit, Bits, LIMB, Limb, low_mask};
-use crate::design::{AssignId, Delays, Design, DriverId, Port, SignalId};
+use crate::design::{AssignId, Delays, Design, Driver, DriverId, Port, Signal, SignalId};
 use crate::open;
 use crate::strength::Joined;
 use crate::tree::{NetKind, Strength};
@@ -107,26 +107,24 @@ impl State {
         let Some(own) = driver.own else {
             return self.write(design, driver.net, driver.start, bits);
         };
-        let net = design.signal(driver.net);
-        if net.net == Some(NetKind::Real) {
-            if !self.store.write(design.signal(own), 0, bits).is_empty() {
-                let numbers = driver.start..driver.start + driver.width;
-                self.work += net.rivals.len() as u64 * u64::from(driver.width / LIMB);
-                let (bits, second) = self.taken_turns(design, driver.net, numbers);
-                if second.is_some() {
-                    self.disputed.push(driver.net);
-                }
-                self.write(design, driver.net, driver.start, &bits);
-            }
+        if self.store.write(design.signal(own), 0, bits).is_empty() {
             return;
         }
-        if !self.store.write(design.signal(own), 0, bits).is_empty() {
-            let joined = self.joined(design, driver.net, false);
-            self.work += joined.len() as u64 * design.signal(driver.net).rivals.len() as u64;
-            let width = design.signal(driver.net).width;
-            let bits = Bits::from_limbs(width, joined.into_iter().map(|joined| joined.value));
-            self.write(design, driver.net, 0, &bits);
+        let net = design.signal(driver.net);
+        self.work += net.rivals[driver.limbs()].iter().map(|here| here.len() as u64).sum::<u64>();
+        if net.net == Some(NetKind::Real) {
+            let numbers = driver.start..driver.start + driver.width;
+            let (bits, second) = self.taken_turns(design, driver.net, numbers);
+            if second.is_some() {
+                self.disputed.push(driver.net);
+            }
+            return self.write(design, driver.net, driver.start, &bits);
         }
+        let start = driver.start / LIMB * LIMB;
+        let width = (driver.limbs().len() as u32 * LIMB).min(net.width - start);
+        let joined = driver.limbs().map(|limb| self.joined(design, driver.net, limb, false).value);
+        let bits = Bits::from_limbs(width, joined);
+        self.write(design, driver.net, start, &bits);
     }
 
     /// Some numbers of a net whose drivers take turns, and the place of a driver that gives a
@@ -142,10 +140,9 @@ impl State {
         let mut second = None;
         for start in range.clone().step_by(LIMB as usize) {
             let mut found = None;
-            for id in &signal.rivals {
+            for id in &signal.rivals[(start / LIMB) as usize] {
                 let driver = &design.drivers[id.index()];
-                let is_here = (driver.start..driver.start + driver.width).contains(&start);
-                let Some(own) = driver.own.filter(|_| is_here) else { continue };
+                let Some(own) = driver.own else { continue };
                 // A driver that has given nothing yet has unknown bits.
                 let value = self.store.read(design.signal(own), start - driver.start, LIMB);
                 let value = value.to_u64().map_or(open::OPEN, f64::from_bits);
@@ -180,20 +177,28 @@ impl State {
         }
     }
 
-    /// What the drivers of a net make together, perhaps without those outside of the module.
-    fn joined(&self, design: &Design, net: SignalId, inside: bool) -> Vec<Joined> {
+    /// What the drivers make together in one limb of a net, perhaps without those outside of the
+    /// module.
+    fn joined(&self, design: &Design, net: SignalId, limb: usize, inside: bool) -> Joined {
         let signal = design.signal(net);
-        let mut joined = vec![Joined::new(signal.net); crate::bits::limbs(signal.width)];
-        for id in &signal.rivals {
+        let mut joined = Joined::new(signal.net);
+        for id in &signal.rivals[limb] {
             let driver = &design.drivers[id.index()];
             let Some(own) = driver.own.filter(|_| !(inside && driver.is_outside)) else { continue };
-            let mut bits = Bits::filled(signal.width, Limb::Z);
-            bits.insert(driver.start, &self.store.whole(design.signal(own)));
-            for (joined, limb) in joined.iter_mut().zip(bits.iter()) {
-                joined.join(limb, driver.strengths, signal.net);
-            }
+            let value = self.share(design.signal(own), limb as u32 * LIMB, driver);
+            joined.join(value, driver.strengths, signal.net);
         }
         joined
+    }
+
+    /// What a driver gives to the limb of its net that begins at `start`, and `z` beside it.
+    fn share(&self, own: &Signal, start: u32, driver: &Driver) -> Limb {
+        let skipped = start.saturating_sub(driver.start);
+        let shift = driver.start.saturating_sub(start);
+        let count = (driver.width - skipped).min(LIMB - shift);
+        let limb = self.store.read(own, skipped, count).limb(0);
+        let limb = Limb { value: limb.value << shift, unknown: limb.unknown << shift };
+        Limb::Z.replaced(limb, low_mask(count) << shift)
     }
 
     /// Sets what comes from outside.
@@ -246,11 +251,13 @@ impl State {
             }));
             return;
         }
-        let joined = self.joined(design, port.signal, true);
+        let limbs = port.start / LIMB..(port.start + port.width).div_ceil(LIMB);
+        let joined =
+            limbs.clone().map(|limb| self.joined(design, port.signal, limb as usize, true));
+        let joined: Vec<Joined> = joined.collect();
         outputs.extend((0..port.width).rev().map(|index| {
             let index = port.start + index;
-            let limb = &joined[(index / crate::bits::LIMB) as usize];
-            limb.bit(index % crate::bits::LIMB)
+            joined[(index / LIMB - limbs.start) as usize].bit(index % LIMB)
         }));
     }
 }

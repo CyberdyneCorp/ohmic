@@ -6,7 +6,7 @@ use ohmic_veriloga::{Place, Problem, code};
 
 use super::Elaborator;
 use super::scope::{Role, ScopeId};
-use crate::bits::Bits;
+use crate::bits::{Bits, limbs};
 use crate::design::{
     Assign, AssignId, Driver, DriverId, ExprId, Fill, Node, SignalId, Target, Watch,
 };
@@ -217,8 +217,18 @@ impl Elaborator<'_> {
                     Err(problem) => return self.report(*problem),
                 }
             }
-            self.design.signals[net.index()].rivals = drivers;
+            self.design.signals[net.index()].rivals = self.by_limb(net, &drivers);
         }
+    }
+
+    /// The drivers that reach each limb of a net.
+    fn by_limb(&self, net: SignalId, drivers: &[DriverId]) -> Vec<Vec<DriverId>> {
+        let mut rivals = vec![Vec::new(); limbs(self.design.signal(net).width)];
+        for id in drivers {
+            let reached = self.design.drivers[id.index()].limbs();
+            rivals[reached].iter_mut().for_each(|here| here.push(*id));
+        }
+        rivals
     }
 
     /// LRM 2.4, 6.5.3: a net with a real number has one driver.
