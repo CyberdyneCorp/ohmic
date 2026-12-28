@@ -25,8 +25,8 @@ files = ["examples/noise/baker-252-gain.cir"]
 text = "`set sqrnoise` had no effect: densities came per root hertz instead of per hertz"
 
 [[repaired]]
-files = ["examples/inductive-systems/positive-definite-*.cir"]
-text = "Three inductors whose couplings are not possible together gave no warning"
+files = ["examples/inductive-systems/positive-definite-[124].cir"]
+text = "Inductors whose couplings are not possible together gave no warning, also after `alter` in a script"
 
 [[repaired]]
 files = ["examples/TransmissionLines/ltra4_1_line.sp"]

@@ -226,6 +226,22 @@ fn a_coupling_follows_an_altered_inductor() {
     compare(circuit, script, &[(3.513839e-1, 1e-6), (3.939235e-1, 1e-6)]);
 }
 
+/// Between the changes the couplings are impossible, too, but no analysis runs then.
+#[test]
+fn altered_couplings_that_are_not_possible_give_a_warning() {
+    let circuit = "Three\nV1 a 0 1\nR1 a b 1k\nL1 b 0 1m\nL2 c 0 1m\nL3 d 0 1m\nR2 c 0 1k\nR3 d 0 1k\n\
+                   K12 L1 L2 0\nK23 L2 L3 0\nK13 L1 L3 0\n";
+    let warnings = |last: &str| {
+        let script = format!("alter k12 = 0.96\nalter k23 = 0.99\nalter k13 = {last}\nop\nop");
+        run(circuit, &script).1.warnings
+    };
+    assert_eq!(warnings("0.98"), [""; 0]);
+    let found = warnings("0.8");
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].contains("are not possible together"), "{found:?}");
+    assert_eq!(warnings("1.05").len(), 1);
+}
+
 #[test]
 fn sizes_on_a_card_and_the_first_of_two_models_count() {
     // `.option scale` also holds for the sizes on the card. Values of ngspice 47.
