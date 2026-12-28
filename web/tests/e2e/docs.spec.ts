@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { expectGoodPage, netlist, open, run, show, status } from "./helpers";
+import { expectGoodPage, netlist, open, run, scope, show, status } from "./helpers";
 
 const circuit = (page: Page, index = 0) => page.locator("[data-circuit]").nth(index);
 const button = (page: Page, name: string, index = 0) => circuit(page, index).getByRole("button", { name });
@@ -93,6 +93,18 @@ test("a file beside a netlist can be changed, and goes along to the simulator", 
     await page.getByRole("tab", { name: "resistor.va" }).click({ timeout: 1000 });
     expect(await netlist(page)).toContain("V(p, n) / (2 * r)");
   }).toPass();
+  check();
+});
+
+test("the converter of the course shows its buses in the simulator", async ({ page }) => {
+  const check = await open(page, "docs/tutorial/verilog-ams/converter/");
+  await circuit(page).getByRole("link", { name: "Open in the simulator" }).click();
+  await expect(status(page)).toHaveText("Finished", { timeout: 30_000 });
+  await show(page, "Oscilloscope");
+  await expect(scope(page).locator("canvas")).toHaveAttribute("aria-label", /n2\.trial.*n2\.code|n2\.code.*n2\.trial/);
+  const codes = scope(page).getByRole("group", { name: "Values of n2.code on the screen" });
+  await scope(page).getByRole("combobox", { name: "Values of n2.code" }).selectOption("unsigned");
+  await expect(codes.getByRole("row").nth(2)).toContainText("1");
   check();
 });
 

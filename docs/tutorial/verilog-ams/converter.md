@@ -117,7 +117,7 @@ Cend level 0  100f
 .tran 10n 49u
 .meas tran first trig v(c0) val=0.5 rise=1 targ v(c1) val=0.5 rise=1
 .meas tran seven trig v(c0) val=0.5 rise=4 targ v(c3) val=0.5 rise=1
-.print tran v(in) v(level) c3 c2 c1 c0
+.print tran v(in) v(level) c3 c0
 .end
 ```
 
@@ -130,7 +130,8 @@ end of some capacitors to 5 V. They divide this voltage with the rest: all toget
 `level` by 5 V · 800 / 1600 = 2.5 V, half of the range. `level` is 5 V · `trial` / 16, and the comparator asks whether
 `hold` is higher.
 
-Look at `v(level)`: it goes up in the staircase of a search, and comes closer to the input with each step.
+Look at `v(level)`: it goes up in the staircase of a search, and comes closer to the input with each step. Below it are the highest and
+the lowest bit of the code.
 
 ## Reading the bus
 
