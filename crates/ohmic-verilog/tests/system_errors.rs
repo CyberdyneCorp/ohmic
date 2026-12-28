@@ -321,6 +321,10 @@ const ITEMS: &[(&str, &str)] = &[
         "initial begin v = 7; unique case (v) 1: i = 1; 2: i = 2; endcase end",
         "test.sv:5:29: no branch fits in this `unique case` of `m` at 0e0 s;",
     ),
+    (
+        "initial #3 priority if (v == 1) i = 1;",
+        "test.sv:5:21: no branch fits in this `priority if` of `m` at 3e-9 s;",
+    ),
     ("initial begin v = 7; unique0 case (v) 1: i = 1; 2: i = 2; endcase end", ""),
     (
         "initial begin v = 7; priority if (v == 1) i = 1; end",

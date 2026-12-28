@@ -151,7 +151,7 @@ are open. BSIM-BULK, BSIM-CMG, BSIM-IMG, BSIM-SOI, PSP104, L-UTSOI, HICUM/L2, ME
 published Verilog-A source ([what was checked](guide/verilog-a.md#open-models-of-the-compact-model-coalition)). HiSIM2, HiSIM_HV and
 MVSG_CMC are open, because their source needs a registration. For the MESA and HFET levels of `Z`, public documents give the currents, but not the charges and the change with frequency.
 
-**Verilog-AMS (M8, done but for what each step names).** Digital logic, analog equations and SPICE elements in one simulation, read from `.v`, `.va` and `.vams` files.
+**Verilog-AMS (M8, done but for what each step names).** Digital logic, analog equations and SPICE elements in one simulation, read from `.v`, `.sv`, `.va` and `.vams` files.
 It builds on the Verilog-A compiler of M3, for the syntax and the analog blocks, and on `ohmic-event`, for the time queue and the
 meeting of events and time steps. The steps, each useful on its own:
 
@@ -161,8 +161,15 @@ meeting of events and time steps. The steps, each useful on its own:
    ([guide](guide/verilog.md), [design](../crates/ohmic-verilog/DESIGN.md)). Open, each an error that names it: `config` and libraries, `$fread`, `%u` and `%z`,
    the modes `a` and `r+` of `$fopen`, files to read whose name is not constant, the decay of charges, delays of `tranif0` and its relatives, delays of nets that such a switch or an
    `inout` pin touches, a part of a signal as a port, braces at an `inout` port, `force` for an input of a module, arrays of events, `tran` between two analog nodes, and names in other modules
-   in the first value of a variable. A circuit with many digital nodes is slower than in ngspice, as each of them is an unknown of the matrix. Checks of times in `specify` do nothing, with a warning. Next: the
-   design language of SystemVerilog, and then its test benches.
+   in the first value of a variable. A circuit with many digital nodes is slower than in ngspice, as each of them is an unknown of the matrix. Checks of times in `specify` do nothing, with a warning.
+   The design language of SystemVerilog, IEEE 1800-2017, is done too, for files that end in `.sv`: types, packages, interfaces, the three kinds of `always`,
+   `unique` and `priority`, and the statements of loops ([guide](guide/systemverilog.md), [design](../crates/ohmic-verilog/DESIGN.md#systemverilog)). References: Icarus Verilog 12 and Verilator 5.020.
+   Open in it, each an error that names it: `chandle`, `shortreal`, tagged unions, `let`, `bind`, `alias`, `export`, `checker`, functions of other languages,
+   texts from arguments of macros (`` `" ``), `++` and assignments inside expressions, a `typedef` before its type, `%p`, `$` in sets, real members of structures,
+   patterns for unions and as targets, virtual interfaces, expressions in a `modport`, arrays of interfaces as one port, interfaces and unpacked arrays as ports that the netlist connects,
+   unpacked arrays as ports of arrays of instances, modules inside modules, unpacked arrays as parameters that an instance can set, `ref` for an element whose number is not constant, and
+   functions with `output`, `inout` or `ref` arguments inside expressions. Next: its test benches, with `string`, classes, queues and dynamic and associative arrays,
+   `program`, `clocking`, assertions, coverage, `join_any` and `join_none`, `wait fork`, `->>`, `$error` and `$urandom_range`.
 2. Events and waveforms in analog blocks: `cross`, `above`, `timer`, `transition`, `slew`, `absdelay` and `last_crossing`. Done
    ([guide](guide/verilog-a.md#events-and-waveforms), [design](../crates/ohmic-veriloga/DESIGN.md#memory-and-events)). Open:
    `final_step`, `ac_stim`, the `zi_` filters, and models that keep values in `.pss`, `.hb`, `.pnoise` and `.sens`.

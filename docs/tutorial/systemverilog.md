@@ -174,7 +174,7 @@ with all wires of a bus, and with the functions that use it.
 ## Question
 
 What is the largest capacitor that the meter can measure, before its counter of 8 bits begins anew?
-<!-- ask C1 in F within 2 %: 25.5n -->
+<!-- ask C1 in F within 2 %: 25.5e-9 -->
 
 <details>
 <summary>Answer</summary>

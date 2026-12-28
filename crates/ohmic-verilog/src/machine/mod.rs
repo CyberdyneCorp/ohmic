@@ -650,7 +650,8 @@ impl State {
 
     #[cold]
     fn show_reports(&mut self, design: &Design) {
-        let seconds = self.now as f64 * 10_f64.powi(design.precision);
+        // Powers above 1 are exact, so 3 ns is written as 3e-9.
+        let seconds = self.now as f64 / 10_f64.powi(-design.precision);
         for (_, text) in std::mem::take(&mut self.reports) {
             self.notices.push(Notice::Warning(format!("{text} at {seconds:e} s")));
         }

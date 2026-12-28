@@ -211,6 +211,30 @@ test("an example brings its module in Verilog", async ({ page }) => {
   await expect(readings(page)).toContainText("4.508");
 });
 
+test("SystemVerilog comes from an example or a dropped file", async ({ page }) => {
+  await openExample(page, "Voltmeter with two slopes and its logic in SystemVerilog");
+  await show(page, "Netlist");
+  await expect(page.getByRole("tab", { name: "dual_slope.sv" })).toBeVisible();
+  await run(page);
+  await finished(page);
+  await show(page, "Results");
+  await expect(readings(page)).toContainText("87 us: 2.05 V");
+  await write(page, 'Own module\n.hdl "invert.sv"\nV1 a 0 5\nN1 a y invert\nR1 y 0 1k\n.op\n.end\n');
+  const data = await page.evaluateHandle(() => {
+    const transfer = new DataTransfer();
+    const text = "module invert(input logic a, output logic y);\n  always_comb y = !a;\nendmodule\n";
+    transfer.items.add(new File([text], "invert.sv"));
+    return transfer;
+  });
+  await page.locator(".cm-content").dispatchEvent("drop", { dataTransfer: data });
+  await expect(page.getByRole("tab", { name: "invert.sv" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.locator(".cm-content .netlist-keyword", { hasText: "always_comb" })).toBeVisible();
+  await run(page);
+  await finished(page);
+  await show(page, "Results");
+  await expect(readings(page).getByRole("region", { name: "Operating point" })).toContainText("v(y)");
+});
+
 test("an example brings its modules with analog and digital parts", async ({ page }) => {
   await openExample(page, "Converter with analog and digital Verilog-AMS");
   await show(page, "Netlist");

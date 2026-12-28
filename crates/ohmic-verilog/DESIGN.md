@@ -139,6 +139,30 @@ Verilog. The text leaves the machine as a notice, so a step that is taken back t
 the file back too. Who gets the notice decides whether there is a file: only the programs that
 also run scripts write one, because the netlist chooses the name.
 
+## SystemVerilog
+
+The source is IEEE 1800-2017. The ending `.sv` switches it on, for the same reason as `.vams`: its words are names in Verilog.
+There is one parser and one elaborator. What only the new language has stands in files of its own: `parse/types.rs`,
+`parse/value.rs` and `parse/system.rs`, and `elaborate/data.rs`, `typed.rs`, `select.rs`, `control.rs`, `comb.rs` and `package.rs`.
+Its older parts take the paths that they always took, so that a `.v` file cannot behave differently.
+
+- **Types.** A type is a tree (`Data`), which exists only while a module is written out. Every variable becomes one signal with all
+  its bits in a row, and a member or an element a range of them. The machine knows nothing of structures, and saving, taking
+  back and dumping work as before.
+- **Two states.** A value that goes into a `bit` or `int` passes an operator that turns `x` and `z` into 0. The variable itself starts at 0.
+  By 7.2.1 a packed structure has four states as soon as one member has them, so its other members are turned when they are read.
+- **Packages** and what stands outside of modules are modules without ports that exist once. An import is a second place to look for a name.
+- **Interfaces** are instances too. Other instances can name them, so they are written out before those. A port of an interface is a name for its scope,
+  and a `modport` a list of what may be seen through that name. No signal is copied.
+- **`always_comb`** gets its list of signals from the finished steps, with those that its functions read, and without what it writes first. It is waiting from the start, and
+  runs once at time zero behind all `initial` blocks (9.2.2.2).
+- **Latches.** The same steps are followed from the start to the end, with the bits that have a value on every way. What is written and not
+  among them at the end keeps its value somewhere. A `case` that names every value of its subject is complete.
+- **One writer.** Each process notes the bits that it writes. A bit that two of them write is an error if one is an `always_ff` or its relatives, or an `assign`.
+- **`unique` and `priority`** do not report at once. An `always_comb` can run several times at one time, with values that do not count. The report belongs to
+  the process and is dropped when it runs again, so only the last one of a time is shown (12.4.2.1).
+- **`final`** runs at `$finish` or when the engine says that a transient analysis is over. That step is never taken back.
+
 ## What is left out
 
 Everything that is missing is an error with its name. The guide has the list.

@@ -7,6 +7,7 @@ import { ANALYSIS_NAMES, COMMANDS, OPTIONS } from "../../src/editor/reference/co
 import { ELEMENTS, SOURCE_WORDS, WAVEFORMS } from "../../src/editor/reference/elements";
 import { CONSTANTS, FUNCTIONS, RANDOM_FUNCTIONS } from "../../src/editor/reference/functions";
 import { MODELS } from "../../src/editor/reference/models";
+import { type LanguageReference, SYSTEM_VERILOG } from "../../src/editor/reference/systemverilog";
 import { loadWasm, root, simulate } from "./load";
 
 beforeAll(async () => {
@@ -14,8 +15,10 @@ beforeAll(async () => {
 });
 
 /** Everything that the simulator says about a netlist. */
-function messages(...lines: string[]): string {
-  const result = simulate(["t", ...lines, ""].join("\n"), { files: FILES });
+const messages = (...lines: string[]): string => messagesWith(FILES, ...lines);
+
+function messagesWith(files: Record<string, string>, ...lines: string[]): string {
+  const result = simulate(["t", ...lines, ""].join("\n"), { files });
   const errors = result.points.flatMap(({ error, analyses }) => [error, ...analyses.map((a) => a.error)]);
   return [...result.diagnostics.map(({ message }) => message), ...errors].filter(Boolean).join("\n");
 }
@@ -352,4 +355,37 @@ test("functions and constants", () => {
     expect([name, said(`${name}(${values})`)]).toEqual([name, ""]);
   }
   for (const [name] of CONSTANTS) expect([name, said(name)]).toEqual([name, ""]);
+});
+
+/** A file with what completion inserts, at a place where it belongs. */
+function systemFile({ words: [word], level, template }: LanguageReference): string {
+  const text = template.replace(/\$\{([^{}]*)\}/g, "$1");
+  const inside = (here: string) => (level === here && word !== "modport" ? text : "");
+  return `package shared; endpackage
+${inside("file")}
+interface bus; logic valid; logic [7:0] data; ${word === "modport" ? text : ""} endinterface
+module part(input logic a, clk, enable, d, output logic y, q);
+int count = 0, array [4]; logic [7:0] sum = 0;
+${inside("module")}
+function automatic int f(input int value);
+int n = 0, y = 0;
+while (n < 3) begin n++; ${inside("statement")} end
+return y;
+endfunction
+initial count = f(0);
+localparam int n = 9; logic [7:0] value = 1;
+${level === "expression" ? `initial sum = ${text};` : ""}
+endmodule
+`;
+}
+
+test("words of SystemVerilog", () => {
+  const said = (text: string) => messagesWith({ "part.sv": text }, ".hdl part.sv", ...BIAS, "N2 a a a a y q part", "R2 y 0 1k", "R3 q 0 1k");
+  expect(said("module part(input logic a); bogus endmodule")).not.toBe("");
+  for (const one of SYSTEM_VERILOG) {
+    for (const word of one.words.filter((word) => !/^(end.*|packed)$/.test(word))) {
+      const template = one.template.replace(one.words[0] ?? "", () => word);
+      expect([word, said(systemFile({ ...one, template }))]).toEqual([word, ""]);
+    }
+  }
 });

@@ -4,7 +4,7 @@ The digital part of a circuit can be written in Verilog, the language of IEEE 13
 between SPICE elements, and both run in one simulation. Ohmic reads the source text and needs no other program. This works
 on the command line, on the [server](server.md) and in the [browser](browser.md).
 
-Modules with analog equations are written in [Verilog-A](verilog-a.md), and those with both kinds of statements in
+The newer words of [SystemVerilog](systemverilog.md) work in files that end in `.sv`. Modules with analog equations are written in [Verilog-A](verilog-a.md), and those with both kinds of statements in
 [Verilog-AMS](verilog-ams.md), in files that end in `.vams`.
 
 ## Use
@@ -61,7 +61,7 @@ Measurements
   two  2.49533
 ```
 
-- `.hdl file` reads all modules of a file. The ending `.v` says that it is digital Verilog, and `.vams` that it may have
+- `.hdl file` reads all modules of a file. The ending `.v` says that it is digital Verilog, `.sv` that it is [SystemVerilog](systemverilog.md), and `.vams` that it may have
   [analog and digital parts](verilog-ams.md); every other file is read as Verilog-A. Relative paths, `.if` and `define=` work as for [Verilog-A](verilog-a.md#files-and-macros).
 - `N1 nodes module [name=value ...]` places a module and sets its parameters. `.model name module name=value ...` gives a
   set of parameters a name, which can then stand in place of the module.
@@ -154,7 +154,7 @@ These are errors that name the statement and its place:
   switch would hold its level. Use an `S` element there.
 - Names with a backslash and a point, such as `\a.q `, as a part of a longer name, or beside something else that is called `a.q`.
 - Names in other modules, where a declaration gives a variable its first value.
-- SystemVerilog, such as `logic`, `always_ff` and `join_any`.
+- SystemVerilog, such as `logic` and `always_ff`. A file that ends in `.sv` [can have it](systemverilog.md).
 
 These have no effect, which a warning says: checks of times such as `$setup`, `$hold` and `$width`, `pulsestyle_onevent` and its
 relatives and `PATHPULSE$` in `specify`, and a `defparam` for a part that does not exist.
@@ -218,6 +218,27 @@ Quotients of numbers with more than 64 bits, which Icarus Verilog also gets wron
 Other differences, where Ohmic follows the standard: `repeat` with an unknown count does nothing, `c ? a : z` with an unknown `c`
 combines both values bit by bit. A `wire` between two `wreal` ports carries the number, as the manual of Verilog-AMS says; Icarus
 Verilog keeps one bit of it. `always @(a)` with a `wreal` that begins with 0 does not run at time 0, and in Icarus Verilog it sometimes does. Unknown digits in hexadecimal are `x` if the whole digit is unknown, else `X`.
+
+### Strengths, step by step
+
+`tools/compare_iverilog.py --random` and a check of its own against the rules of clause 7.10 served for nets with strengths. Ohmic keeps the rules in 3000 random
+networks of gates, `pullup`, switches and `tran`. Icarus Verilog 12 breaks them in 60 of the first 1000. These are the rules, and where it does:
+
+1. The stronger of two drivers wins, and equal strengths with different values give `x` (7.10.1).
+2. An `x` or an unknown control is no single strength but a range: a `bufif1` whose control is `x` gives something between its level and `z` (tables 7-5 to 7-8).
+   Behind such a switch, Icarus Verilog gives one level instead of the range, or the other way round (8 networks).
+3. Two equal drivers of 0 and 1 leave the whole range between them possible, and a third, weaker one cannot take a part of it away. `Pu0`, `Pu1` and a `StL`,
+   which is anything from `z` to a strong 0, together give `65X`; Icarus Verilog says `650`, as if the pulled 1 were gone (20 networks).
+4. When a range meets one strength, the levels of the range that are weaker than it vanish, on both sides of `z`, and stronger ones stay (7.10.2 a and b).
+   Icarus Verilog sometimes keeps what is beaten (10 networks).
+5. A range that goes through a `tran` stays a range, with its weak end. Icarus Verilog loses that end, or again keeps what is beaten (22 networks).
+
+The standard does not say what a `tran` between a `wire` and a `wand` or `wor` does. Ohmic lets each net join the drivers by its own rule; Icarus Verilog
+gives `x` on both.
+
+A primitive whose table has two rows for the same inputs with different outputs is wrong by 8.1.4. The first row counts, and a warning names the other one.
+
+### Other points
 
 In these points Icarus Verilog 12 leaves the standard, and Ohmic follows it:
 

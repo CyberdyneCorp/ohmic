@@ -35,7 +35,7 @@ const MODULE: Row[] = [
     "import",
     "import package::name;  or  import package::*;",
     "Makes names of a package known here. Without it, write package::name.",
-    "import ${package}::*;",
+    "import ${shared}::*;",
   ],
   [
     "typedef",
