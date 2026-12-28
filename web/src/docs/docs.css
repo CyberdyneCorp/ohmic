@@ -215,7 +215,9 @@
   margin-top: var(--space-1);
 }
 
-.docs article :is(p, li, td, th, h1, h2, h3) > code {
+.docs article :is(p, li, td, th) > code,
+/* A heading can be the name of a folder, which has no spaces. */
+.docs article :is(h1, h2, h3, h4) {
   overflow-wrap: anywhere;
 }
 
