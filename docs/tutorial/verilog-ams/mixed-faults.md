@@ -214,8 +214,10 @@ which side of the border.
 
 - **Some analyses.** `.op`, `.dc` and `.tran` run both halves. `.ac` and `.noise` keep the digital half as the operating
   point left it. `.pss` and `.hb` refuse modules with both halves.
-- **Parts of the language**, among them names inside other modules, such as `x1.gain`, and `wreal`, nets that carry a real
-  number.
+- **Parts of the language**, among them names inside other modules, such as `x1.gain`.
+
+This course left out one thing that works: nets that carry a [real number](../../guide/verilog-ams.md#nets-with-real-numbers)
+in place of a level, declared as `wreal`. A part of an analog system described with them needs no matrix, so it runs faster.
 
 The guides to [Verilog-AMS](../../guide/verilog-ams.md#what-does-not-work) and [Verilog](../../guide/verilog.md#what-does-not)
 have the full lists. What Ohmic refuses is an error that names the place or the element, so nothing is left out in silence.

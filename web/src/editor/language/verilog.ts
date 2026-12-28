@@ -16,12 +16,12 @@ const SHARED =
 const ANALOG = "aliasparam analog branch electrical exclude from ground inf or real string";
 const DIGITAL =
   "always and assign automatic buf bufif0 bufif1 casex casez disable edge endgenerate endtask event forever generate " +
-  "genvar highz0 highz1 initial nand negedge nor not notif0 notif1 or posedge pull0 pull1 pulldown pullup reg signed " +
-  "strong0 strong1 supply0 supply1 task time tri tri0 tri1 triand trior wait wand weak0 weak1 wire wor xnor xor";
+  "genvar highz0 highz1 initial nand negedge nor not notif0 notif1 or posedge pull0 pull1 pulldown pullup real realtime reg signed " +
+  "strong0 strong1 supply0 supply1 task time tri tri0 tri1 triand trior wait wand weak0 weak1 wire wor wreal xnor xor";
 
 const MIXED =
   "connect connectmodule connectrules continuous discipline discrete domain endconnectrules enddiscipline endnature " +
-  "flow logic merged nature potential resolveto split";
+  "flow logic merged nature nettype potential resolveto split";
 
 const words = (...lists: string[]) => new Set(lists.join(" ").split(" "));
 const KEYWORDS = {

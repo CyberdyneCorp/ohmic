@@ -135,7 +135,7 @@ function reflectionPlot(scene: Scene): SmithPlot | null {
         columns: [
           { name: "Frequency (Hz)", values: curve.x },
           ...traces
-            .filter(({ step }) => step === curve.label)
+            .filter(({ step, kept }) => step === curve.label && kept === undefined)
             .flatMap(({ name, x, y }) => [
               { name: `${name} real part`, values: x },
               { name: `${name} imaginary part`, values: y },

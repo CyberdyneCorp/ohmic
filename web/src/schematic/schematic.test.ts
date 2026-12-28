@@ -134,3 +134,108 @@ test("file names are plain", () => {
   expect(fileNameOf({ ...emptySchematic(), title: "../A <b>: ü 5 V" })).toBe("a-b-5-v.ohmic.json");
   expect(fileNameOf({ ...emptySchematic(), title: "??" })).toBe("circuit.ohmic.json");
 });
+
+const slider = () => element.querySelector<HTMLInputElement>(".slider-range") as HTMLInputElement;
+const slide = (position: number) => {
+  slider().value = String(position);
+  slider().dispatchEvent(new Event("input"));
+};
+/** Selects the first resistor of the drawing, and gives it a slider. */
+const addSlider = () => {
+  const { id } = editor.getDocument().components.find(({ name }) => name === "R1")!;
+  editor.reveal(id);
+  vi.advanceTimersByTime(50);
+  element.querySelector<HTMLElement>('[aria-label="Slider for Resistance"]')?.click();
+  vi.advanceTimersByTime(50);
+};
+const valueOfR1 = () => editor.getDocument().components.find(({ name }) => name === "R1")?.values["value"];
+
+test("a slider moves a value, and letting go is one step of undo", () => {
+  const slid = vi.fn();
+  editor.on("slid", slid);
+  addSlider();
+  expect(slider().getAttribute("aria-valuetext")).toBe("330 Ω");
+  expect(changes.at(-1)?.isSliding).toBe(false);
+  slider().dispatchEvent(new Event("pointerdown"));
+  for (let position = 110; position <= 200; position += 10) {
+    slide(position);
+    vi.advanceTimersByTime(300);
+  }
+  slider().dispatchEvent(new Event("change"));
+  expect(slid).toHaveBeenCalledOnce();
+  expect(changes.at(-1)).toMatchObject({ isSliding: true });
+  expect(changes.at(-1)?.netlist.text).toContain("3.3k");
+  expect(valueOfR1()).toBe("3.3k");
+  // The next move is a step of its own.
+  slider().dispatchEvent(new Event("pointerdown"));
+  slide(0);
+  press("z", { ctrlKey: true });
+  expect(valueOfR1()).toBe("3.3k");
+  press("z", { ctrlKey: true });
+  expect(valueOfR1()).toBe("330");
+  vi.advanceTimersByTime(50);
+  expect(slider().getAttribute("aria-valuetext")).toBe("330 Ω");
+});
+
+test("an exact value stretches the range of its slider", () => {
+  addSlider();
+  const field = element.querySelector<HTMLInputElement>(".slider-value") as HTMLInputElement;
+  const enter = (text: string) => {
+    field.value = text;
+    field.dispatchEvent(new Event("change"));
+    vi.advanceTimersByTime(50);
+  };
+  enter("-3");
+  expect(valueOfR1()).toBe("330");
+  expect(element.querySelector(".slider-mistake")?.textContent).toContain("negative");
+  field.dispatchEvent(new Event("input"));
+  enter("1meg");
+  expect(valueOfR1()).toBe("1meg");
+  expect(editor.getDocument().sliders).toMatchObject([{ low: 33, high: 1e6 }]);
+});
+
+test("moving a slider ends a mistake in its field", () => {
+  addSlider();
+  const field = element.querySelector<HTMLInputElement>(".slider-value") as HTMLInputElement;
+  field.value = "abc";
+  field.dispatchEvent(new Event("change"));
+  expect(field.getAttribute("aria-invalid")).toBe("true");
+  slide(200);
+  expect([field.value, field.getAttribute("aria-invalid")]).toEqual(["3.3k", "false"]);
+  expect(element.querySelector(".slider-mistake")?.textContent).toBe("");
+});
+
+test("the range of a slider can be changed, and the slider removed", () => {
+  addSlider();
+  element.querySelector<HTMLElement>(".slider-more")?.click();
+  const inputs = [...element.querySelectorAll<HTMLInputElement>(".slider-settings input")];
+  const set = (index: number, text: string) => {
+    const field = inputs[index]!;
+    field.value = text;
+    field.dispatchEvent(new Event("change"));
+    vi.advanceTimersByTime(50);
+  };
+  expect(inputs.slice(0, 2).map(({ value }) => value)).toEqual(["33", "3.3k"]);
+  set(1, "10");
+  expect(element.querySelector(".slider-settings .slider-mistake")?.textContent).toContain("above its start");
+  set(1, "1k");
+  const [scale] = [...element.querySelectorAll<HTMLSelectElement>(".slider-settings select")];
+  scale!.value = "linear";
+  scale!.dispatchEvent(new Event("change"));
+  vi.advanceTimersByTime(50);
+  expect(editor.getDocument().sliders).toMatchObject([{ low: 33, high: 1000, log: false, step: 10 }]);
+  [...element.querySelectorAll("button")].find(({ textContent }) => textContent === "Remove")?.click();
+  vi.advanceTimersByTime(50);
+  expect(editor.getDocument().sliders).toBeUndefined();
+  expect(element.querySelector<HTMLElement>(".sliders")?.hidden).toBe(true);
+});
+
+test("a .param gets a slider from its button", () => {
+  editor.setDocument(example("rlc-resonance"));
+  type("directives", ".param load=2k\n.tran 1u 1m");
+  vi.advanceTimersByTime(50);
+  [...element.querySelectorAll<HTMLElement>(".sch-chip-switch")].find(({ textContent }) => textContent === "load")?.click();
+  vi.advanceTimersByTime(50);
+  slide(200);
+  expect(editor.getDocument().directives).toBe(".param load=20k\n.tran 1u 1m");
+});

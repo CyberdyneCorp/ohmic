@@ -124,7 +124,7 @@ impl Parser {
         if self.accept(";") {
             return Ok(());
         }
-        if self.mixed_item(items)? {
+        if self.mixed_item(items)? || self.net_type()? {
             return Ok(());
         }
         if let Some(declaration) = self.declaration()? {

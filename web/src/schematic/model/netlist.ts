@@ -10,9 +10,10 @@ import type {
 import { shapeOf } from "./block";
 import { isElement } from "./catalogue";
 import { findProblems } from "./checks";
-import { findNets, type Net } from "./connectivity";
+import { findNets, isBus, type Net, widthOf } from "./connectivity";
 import { addStatements, Statements } from "./elements";
 import { keyOf, type PlacedPin, pinsOf } from "./geometry";
+import { bitNames } from "./logic";
 import { elementName, freeName, nameNets } from "./names";
 
 /** A drawing with the nets and names that its netlist has. */
@@ -22,6 +23,8 @@ export interface Circuit {
   names: Map<Net, string>;
   /** By component and pin. */
   nodes: Record<string, Record<string, string>>;
+  /** How many bits the buses have, by the name of their net. */
+  buses: ReadonlyMap<string, number>;
   probes: CurrentProbe[];
 }
 
@@ -45,7 +48,8 @@ export function readCircuit(document: SchematicDocument): Circuit {
       (nodes[component.id] ??= {})[pin] = names.get(net) ?? "";
     }
   }
-  return { document, nets, names, nodes, probes: findCurrentProbes(document) };
+  const buses = new Map(nets.filter(isBus).map((net) => [names.get(net) ?? "", widthOf(net)]));
+  return { document, nets, names, nodes, buses, probes: findCurrentProbes(document) };
 }
 
 function findCurrentProbes({ components }: SchematicDocument): CurrentProbe[] {
@@ -82,13 +86,14 @@ export function measuredBy(
 }
 
 /** What probes show, without repetitions and in the order of the drawing. */
-export function probedSignals({ document, nodes, probes }: Circuit): string[] {
-  const signals = document.components.map((component) => {
+export function probedSignals({ document, nodes, buses, probes }: Circuit): string[] {
+  const signals = document.components.flatMap((component) => {
     if (component.kind === "current-probe") {
       return probes.find(({ probe }) => probe === component)?.signal ?? "";
     }
     const node = component.kind === "voltage-probe" ? (nodes[component.id]?.["tip"] ?? "") : "";
-    return node === "" || node === "0" ? "" : `v(${node})`;
+    if (node === "" || node === "0") return [];
+    return bitNames(node, buses.get(node) ?? 1).map((bit) => `v(${bit})`);
   });
   return [...new Set(signals.filter((signal) => signal !== ""))];
 }
@@ -124,5 +129,5 @@ export function netlistOf(circuit: Circuit): GeneratedNetlist {
   const title = document.title.replace(/\s+/g, " ").trim() || "Untitled circuit";
   const text = [title, "", ...statements.lines(), "", ...settings, ".end", ""].join("\n");
   // The title and an empty line stand before the elements.
-  return { text, nodes, origins: [null, null, ...statements.origins()], problems };
+  return { text, files: statements.files, nodes, origins: [null, null, ...statements.origins()], problems };
 }

@@ -5,7 +5,7 @@ import { extremesOf } from "../dsp/decimate";
 import { nextStep } from "../dsp/ticks";
 import type { WindowName } from "../dsp/windows";
 import { type Axis, limited, type Range, shareAt, valueAtShare } from "../model/axis";
-import { extent, nameOf, pick, pickOutput, type Scene, withValues } from "../model/scene";
+import { wholeExtent, nameOf, pick, pickOutput, type Scene, withValues } from "../model/scene";
 import { chosenQuantities, quantitiesIn } from "../model/pull";
 import type { SpectrumRange, SpectrumScale, State, ViewName } from "../model/state";
 import { horizontalChannel } from "../views/plane";
@@ -50,7 +50,7 @@ const setter =
 function horizontal(desk: Desk): Control {
   const axis = () => timeAxis(desk.scene());
   const show = ({ origin }: Axis, [low, high]: Range) => {
-    const [from, to] = limited([low, high], extent(desk.scene().curves), false);
+    const [from, to] = limited([low, high], wholeExtent(desk.scene()), false);
     desk.change({ ranges: { ...desk.state().ranges, time: [from - origin, to - origin] } });
   };
   const perDivision = ({ low, high }: Axis) => (high - low) / COLUMNS;
@@ -151,7 +151,7 @@ function trigger(desk: Desk): Control {
 /** Three periods from the trigger on, which lies one division from the left. */
 function firstSweep(desk: Desk): Range {
   const { edges } = triggerOf(desk.scene()) ?? { edges: [] };
-  const all = extent(desk.scene().curves);
+  const all = wholeExtent(desk.scene());
   const period = edges.length > 1 ? (edges[edges.length - 1]! - edges[0]!) / (edges.length - 1) : null;
   const size = Math.min(all[1] - all[0], period === null ? Infinity : 3 * period);
   return [-size / COLUMNS, size * (1 - 1 / COLUMNS)];

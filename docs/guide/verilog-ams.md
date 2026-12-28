@@ -99,7 +99,7 @@ A variable that both halves assign is an error, which names it at both places. R
 | --- | --- |
 | `V(a)`, `V(a, b)`, `I(a, b)` and other access functions | Nets, `reg`, `integer` and `real`, with bit and part selects |
 | `integer` and `real` that analog code sets | Digital expressions such as `!d`, `count + 1` and `bus[2:1]` |
-| `@(cross(...))`, `@(above(...))`, `@(timer(...))` | `@(posedge d)`, `@(negedge d)`, `@(d)` |
+| `@(cross(...))`, `@(above(...))`, `@(timer(...))`, `@(absdelta(...))` | `@(posedge d)`, `@(negedge d)`, `@(d)` |
 | `$abstime`, `$temperature`, `$vt` | `$realtime` |
 
 Bits that are `x` or `z` have no analog value. An analog statement that reads one ends the analysis with an error. `d === 1'bx` and
@@ -115,6 +115,9 @@ What analog code sets is 0 before the first operating point. `always @(x)` there
 - An `always @(cross(...))` runs at the time of the crossing, as exactly as [in Verilog-A](verilog-a.md#events-and-waveforms).
 - A probe without such an event has the value of the last point that was calculated. `assign d = V(a) > 1` and `wait (V(a) > 1)` therefore notice
   a crossing at the next point after it, up to one time step late. Use `cross` or `above` where the time matters.
+- `always @(absdelta(V(a), 0.1))` runs at the first point where `V(a)` is more than 0.1 V from its value at the last such event. It makes no
+  points of its own, as the manual says. The optional arguments are the least time between two events, the least change after which a turn of the
+  curve counts as well, and what enables it. Without the second of them a turn does not count.
 - Digital changes reach the analog half at a corner of the solution. A jump takes the shortest time step; `transition` gives it a slope.
 - `$abstime` is the time of the point. Digital code runs in ticks of `` `timescale ``, so `$realtime` there is the last tick before it. A fine
   precision keeps the two close.
@@ -182,15 +185,91 @@ endconnectrules
   counts, without a warning.
 - The rules hold inside the module that the netlist places. Its own digital ports keep the bridges of the netlist, as SPICE nodes have no discipline.
 
+## Nets with real numbers
+
+A net of the kind `wreal` carries a real number in place of a level. A part of an analog system described with them needs no matrix, and
+its numbers change only at events:
+
+```verilog
+module modulator(input clk, input wreal x, output wreal level, output wreal y);
+    parameter real gain = 0.5;
+    real s;
+    initial s = 0;
+    assign level = s;
+    assign y = s > 0 ? 1.0 : -1.0;
+    always @(posedge clk) s = s + gain * (x - y);
+endmodule
+```
+
+`examples/sigma_delta.cir` has this modulator beside the same one with an operational amplifier, a capacitor and a latch. Each one alone, over 20 ms
+with 20,000 clocks, took 0.3 s with numbers and 2.3 s as a circuit (CPU time, the least of several runs on one core of a shared
+desktop computer).
+
+`.v` files can have such nets as well.
+
+| Subject | Rule |
+| --- | --- |
+| Declaration | `wreal a;`, `wreal a = 2 * b;`, `input wreal a`, `output wreal a`. `wire real a` and ports that are `real` mean the same |
+| Several numbers | `wreal [1:0] a;` and `wreal a [0:1];` are both arrays of numbers. A port is written the first way, and takes one node for each number, the left one first |
+| Value | 0 until a driver gives another one. `always @(a)` waits for a change; `posedge` is an error |
+| Drivers | One: `assign`, with one delay at most, or an output. A second one is an error, as in the manual (6.5.3) |
+| `wire` | A `wire` at a `wreal` port becomes a `wreal`, through any number of modules (3.7). Other kinds of nets, and levels at such a port, are errors |
+| Bits | `$realtobits` and `$bitstoreal` carry a number over 64 wires. `$itor(q)` makes a number of a level or a vector |
+| `nettype real name;` | A name for `wreal`, from SystemVerilog |
+| Analog code | Reads the net like a `real`, for example in `transition(a, 0, 1n)` |
+
+`` `wrealZState `` and `` `wrealXState `` are in no manual, but in many models. Here they mean:
+
+- `` `wrealZState `` is no number: the driver leaves the net to others. A module that uses it may give a net several drivers. One number
+  counts, and none leaves the net at `` `wrealZState ``. Two numbers at the end of a point of time, even equal ones, end the analysis with an error, because no
+  public document says what the result is.
+- `` `wrealXState `` is a value that is not known. A calculation with either of them has it as its result.
+- `===` and `!==` ask for them. `==` with one of them is an error, as nothing is equal to them. `$display` writes `z` and `x`.
+- Results show 0 at a node without a number, and there is one warning for each node. An analog node cannot be without a number, so that ends the analysis.
+
+### In the netlist
+
+A node with nothing but `wreal` pins has a number. `v(a)` shows it in `.print`, `.meas`, `.save`, plots and all files; a VCD file has
+it as a `real`. The [code models for real numbers](mixed-signal.md) can share the node. A node cannot have levels and a number, and it has one driver.
+
+Any other element at the node makes it analog, and Ohmic puts a bridge between the two:
+
+| Port | On an analog node |
+| --- | --- |
+| `input wreal` | The voltage to ground. The module gets a new number at the first point of the solution where the voltage has moved by more than `vdelta`, which is 1 mV. Whenever the module runs for another reason, such as a clock, it reads the exact voltage of that time |
+| `output wreal` | A voltage source without resistance. It goes to a new number in 0.1 ns |
+| `inout wreal` | Error, as a net has one driver |
+
+`vdelta=10m` at the element or in `.model` sets the distance, and 0 sends the voltage of every point. Each number that leads to an analog node is a corner of
+the solution. A module that only calculates `y = 2 * a` between two analog nodes is therefore slow: use a larger `vdelta`, or a
+controlled source. Clocked modules cost a few points for each clock.
+
+What a module gives arrives 1 ps later, as levels do. At an operating point the numbers and the voltages are calculated in turn until they
+stay. A loop with a gain of up to about 0.9 comes to rest that way. One with more
+ends with an error, and can start with `uic`.
+
+Inside a module the same bridges stand where such a port meets an `electrical` net. With `connectrules`, a rule fits if its digital port is a `wreal`
+as well:
+
+```verilog
+connectmodule to_number(input electrical a, output wreal r);
+    parameter real step = 0.01;
+    real s;
+    assign r = s;
+    always @(absdelta(V(a), step)) s = V(a);
+endmodule
+```
+
 ## What does not work
 
 These are errors with the place, besides what [Verilog-A](verilog-a.md) and [digital Verilog](verilog.md#what-does-not) leave out:
 
-- `wreal`, and other nets with real numbers.
+- `nettype` with a function of its own (`with`) or of another type than `real`, and `interconnect`.
+- Parts of a `wreal` array at a port, unless they are one name with an index or a range, and numbers in `{a, b}`.
 - `paramset`, `aliasparam` and parameters that are strings, in files with digital parts.
 - Names inside other modules, such as `x1.gain`, and the flow through a port, `I(<p>)`, of an instance inside.
 - A digital function in analog code; write `analog function`. A digital array with several analog indices, and `&`, `|`, `^` and `~` that mix values of both halves.
-- `$port_connected`, and the events `absdelta`, and `initial_step` and `final_step` in digital code.
+- `initial_step` and `final_step` in digital code, where the manual does not allow them. Use `initial`.
 - Braces around analog and digital nets together at a port, and vectors as ports of a `connectmodule`.
 - A second `connectrules` in a file, and what looks at drivers, such as `driver_update` and `$driver_count`.
 

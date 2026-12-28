@@ -9,12 +9,13 @@ use std::sync::Arc;
 
 use ohmic_base::{BusSpec, Span, Unknown};
 use ohmic_device::{ModelCard, ParamSet, Topology};
-use ohmic_event::VerilogInstance;
+use ohmic_event::{NumberOutput, VerilogInstance};
 use ohmic_syntax::Word;
 
 use super::interface::Interface;
 use super::{Digital, Place};
-use crate::elaborate::Elaborator;
+use crate::code;
+use crate::elaborate::{Elaborator, ElementInfo};
 use crate::scope::ScopeId;
 
 /// The supply behind the pins on analog nodes.
@@ -32,6 +33,8 @@ pub(super) struct ModulePlace {
     pub(super) scope: ScopeId,
     pub(super) span: Span,
     supply: Supply,
+    /// By how many volts an analog node has to move before a pin with a real number hears of it.
+    delta: f64,
 }
 
 /// A [`BusSpec`] before the nodes have their final names.
@@ -77,11 +80,11 @@ impl Elaborator {
         module: VerilogInstance,
         span: Span,
         scope: ScopeId,
-        supply: Supply,
+        (supply, delta): (Supply, f64),
     ) {
         self.states += module.pins.len() / super::PINS_PER_ELEMENT;
         self.primitives.modules.push(module);
-        self.primitives.module_places.push(ModulePlace { scope, span, supply });
+        self.primitives.module_places.push(ModulePlace { scope, span, supply, delta });
     }
 
     /// Gives every pin on an analog node its interface.
@@ -104,6 +107,10 @@ impl Elaborator {
                 let reads = old.reads.filter(is_analog);
                 let drives = old.drives.filter(is_analog);
                 if reads.or(drives).is_none() {
+                    continue;
+                }
+                if old.is_real {
+                    self.number_interface((index, pin), place, reads, drives);
                     continue;
                 }
                 let supply = self.module_supply(place.supply);
@@ -131,6 +138,37 @@ impl Elaborator {
         }
     }
 
+    /// Puts a node with a real number between a pin and its analog node.
+    fn number_interface(
+        &mut self,
+        (module, pin): (usize, usize),
+        place: ModulePlace,
+        reads: Option<Unknown>,
+        drives: Option<Unknown>,
+    ) {
+        if let Some(analog) = reads {
+            let (net, _) = self.new_digital_node(analog, "ator");
+            let pin = &mut self.primitives.modules[module].pins[pin];
+            (pin.reads, pin.probe) = (Some(net), Some((analog, place.delta)));
+        }
+        let Some(node) = drives else { return };
+        if node.is_ground() {
+            let message = "an output with a real number is on ground";
+            return self.scopes.error(code::WRONG_PORTS, message, place.span);
+        }
+        let (net, name) = self.new_digital_node(node, "rtoa");
+        self.primitives.modules[module].pins[pin].drives = Some(net);
+        let info = ElementInfo {
+            span: place.span,
+            letter: 'n',
+            branch: None,
+            inductance: None,
+            copies: 1.0,
+        };
+        self.register(info, &name);
+        self.primitives.numbers.push(NumberOutput { name, net, node });
+    }
+
     /// The power and the ground node of a supply.
     fn module_supply(&mut self, supply: Supply) -> [Unknown; 2] {
         match supply {
@@ -156,10 +194,15 @@ impl Elaborator {
     /// Notes the nodes of all modules as digital ones.
     pub(super) fn mark_module_nodes(&mut self) {
         let modules = self.primitives.modules.iter().zip(&self.primitives.module_places);
+        let mut found = Vec::new();
         for (module, place) in modules {
-            for node in module.pins.iter().flat_map(|pin| [pin.reads, pin.drives]).flatten() {
-                self.digital.entry(node).or_insert(place.span);
+            for pin in &module.pins {
+                let nodes = [pin.reads, pin.drives].into_iter().flatten();
+                found.extend(nodes.map(|node| (node, pin.is_real, place.span)));
             }
+        }
+        for (node, is_real, span) in found {
+            self.event_node(node, is_real, span);
         }
     }
 }

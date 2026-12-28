@@ -4,6 +4,7 @@ import { lowerName } from "../model/case";
 import type { ElementText, HiddenElement, NetlistOutline } from "../../contracts";
 import { isGroundName } from "../model/connectivity";
 import { type OwnCard, findOpamp, opampValues, readCard, withoutOpamp } from "./cards";
+import { isWritten, modulesOf } from "./digital";
 import { type Meter, mergePotentiometers, mergeTransformers, readSave } from "./merge";
 import { GROUND, type Part, type Plan, type Probe } from "./plan";
 import { recognise } from "./recognise";
@@ -14,19 +15,21 @@ const withGround = (element: ElementText): ElementText => ({
   nodes: element.nodes.map((node) => (isGroundName(node.name) ? { ...node, name: GROUND } : node)),
 });
 
-export function planOf(outline: NetlistOutline): Plan {
-  const { title, hidden, rest } = outline;
+export function planOf(outline: NetlistOutline, files: Record<string, string> = {}): Plan {
+  const { title, hidden } = outline;
   const elements = outline.elements.map(withGround);
+  const modules = modulesOf(outline.rest, files);
   const cards = new Map<string, OwnCard>();
-  for (const line of rest) {
+  for (const line of outline.rest) {
     const card = readCard(line);
     if (card) cards.set(card.name, card);
   }
-  const start = findOpamp(rest);
+  const start = findOpamp(outline.rest);
   const parts = elements.map((element) => {
     const opamp = start >= 0 ? asOpamp(element) : null;
-    return opamp ?? recognise(element, cards);
+    return opamp ?? recognise(element, cards, modules);
   });
+  const rest = outline.rest.filter((line) => !isWritten(line, parts));
   const whole = mergeTransformers(mergePotentiometers(parts), elements);
   // The editor writes these again, unless something else needs them as well.
   const isElsewhere = (name: string, lines: string[]) =>

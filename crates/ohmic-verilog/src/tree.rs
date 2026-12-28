@@ -196,6 +196,8 @@ pub(crate) enum NetKind {
     Pulled(bool),
     /// `supply0`, `supply1`
     Supply(bool),
+    /// `wreal`, whose values are real numbers.
+    Real,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

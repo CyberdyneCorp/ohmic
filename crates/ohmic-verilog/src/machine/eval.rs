@@ -6,6 +6,7 @@ use super::State;
 use crate::bits::{Bits, Limb, limbs};
 use crate::design::{Design, ExprId, FunctionId, Location, Node, RealOp};
 use crate::limits::CALL_HEIGHT;
+use crate::open;
 use crate::operate;
 use crate::tree::Binary;
 
@@ -71,8 +72,14 @@ impl State {
                 Bits::real(value.unwrap_or(0.0))
             }
             RealOp::Round => Bits::from_f64(width, number(0)),
-            RealOp::One(calculate) => Bits::real(calculate(number(0))),
-            RealOp::Two(calculate) => Bits::real(calculate(number(0), number(1))),
+            RealOp::One(calculate) => {
+                let a = number(0);
+                Bits::real(open::calculated(calculate(a), [a, 0.0]))
+            }
+            RealOp::Two(calculate) => {
+                let (a, b) = (number(0), number(1));
+                Bits::real(open::calculated(calculate(a, b), [a, b]))
+            }
             RealOp::Test(holds) => Bits::flag(holds(number(0), number(1))),
             RealOp::Time(unit) => Bits::real(self.now as f64 / unit),
         }

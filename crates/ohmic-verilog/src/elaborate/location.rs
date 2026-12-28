@@ -323,7 +323,11 @@ impl Choice {
 impl Element {
     /// How many bits after the first element the chosen one begins, if there is one.
     pub(crate) fn place(&self, index: &Bits, signed: bool) -> Option<u32> {
-        let index = index.to_i64(signed)?;
+        self.of(index.to_i64(signed)?)
+    }
+
+    /// The same for a known index.
+    pub(crate) fn of(&self, index: i64) -> Option<u32> {
         let distance = if self.falls {
             self.first.checked_sub(index)?
         } else {

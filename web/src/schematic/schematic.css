@@ -82,6 +82,10 @@
   border: 1px solid var(--seam);
 }
 
+.sch-bin-all {
+  display: none;
+}
+
 .sch-bin-group {
   display: flex;
   flex-grow: 1;
@@ -219,6 +223,11 @@
   stroke: var(--channel-2-panel);
   stroke-width: 1.8;
   stroke-linecap: round;
+}
+
+/* A wire for all bits of a vector. */
+.sch-wire.bus {
+  stroke-width: 3.6;
 }
 
 .sch-wire.selected {
@@ -379,6 +388,46 @@
   box-shadow: inset 0 0 0 1px var(--error);
 }
 
+/* The button for a slider stands at the end of the field. */
+.sch-field.sliding {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.sch-field.sliding > :is(label, .sch-note) {
+  grid-column: 1 / -1;
+}
+
+.sch-field.sliding .field {
+  border-radius: var(--round-control) 0 0 var(--round-control);
+}
+
+.sch-slide {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  padding: 0;
+  border: 1px solid var(--edge);
+  border-left: 0;
+  border-radius: 0 var(--round-control) var(--round-control) 0;
+  background: var(--control);
+  color: var(--control-ink);
+  cursor: pointer;
+}
+
+.sch-slide .sch-icon {
+  width: 1.125rem;
+  height: 1.125rem;
+}
+
+.sch-slide[aria-disabled="true"] .sch-icon {
+  opacity: 0.38;
+}
+
+:is(.sch-slide, .sch-chip)[aria-pressed="true"] {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
 .sch-note {
   min-height: 1.3em;
   padding-top: 3px;
@@ -435,6 +484,18 @@
 
 .sch-chip::before {
   content: "+ ";
+}
+
+.sch-chips-title {
+  font-size: var(--text-small);
+}
+
+.sch-analysis[hidden] {
+  display: none;
+}
+
+.sch-chip-switch::before {
+  content: none;
 }
 
 .sch-chip[aria-disabled="true"] {
@@ -512,8 +573,8 @@
 @media (pointer: coarse) {
   .sch-tool,
   .sch-part-button {
-    width: 2.625rem;
-    height: 2.625rem;
+    width: 2.75rem;
+    height: 2.75rem;
   }
 
   .sch-foot {
@@ -531,6 +592,130 @@
     .sch-foot {
       height: 3.5rem;
     }
+  }
+}
+
+/* A phone, upright or on its side: the commands and the bin are rows that move sideways. */
+@media (max-width: 40rem), (max-width: 55.99rem) and (max-height: 30rem) {
+  .sch {
+    /* The sheet fills the pane, but for the edge of the values below it. */
+    grid-template-rows: max-content max-content minmax(max(13rem, 100cqh - 9rem), 1fr) max-content;
+  }
+
+  .sch .sch-toolbar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .sch .sch-toolbar::before {
+    display: none;
+  }
+
+  .sch .sch-toolbar :is(.button, .sch-tool-group) {
+    order: 0;
+    flex: none;
+  }
+
+  .sch .sch-toolbar .button {
+    min-height: 2.75rem;
+  }
+
+  .sch .sch-toolbar .sch-tool {
+    flex: none;
+    width: 2.75rem;
+  }
+
+  .sch-parts {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  /* It keeps its place when the open bin leaves the row. */
+  .sch-parts .sch-bin-all {
+    display: grid;
+    grid-column: 2;
+  }
+
+  .sch-parts:not(.open) .sch-bin {
+    display: flex;
+    flex-wrap: nowrap;
+    padding: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .sch-parts:not(.open) .sch-bin-group {
+    display: flex;
+    flex: none;
+    padding: 0;
+    border-right: 1px solid var(--seam);
+  }
+
+  .sch-parts:not(.open) .sch-part-button {
+    flex: none;
+    width: 2.75rem;
+    touch-action: pan-x;
+  }
+
+  .sch-parts.open .sch-bin {
+    position: absolute;
+    z-index: 4;
+    top: 0;
+    right: 2.75rem;
+    left: 0;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(2.75rem, 1fr));
+    max-height: calc(100cqh - var(--space-4));
+    padding: 2px;
+    overflow-y: auto;
+    background: var(--panel-recessed);
+    box-shadow: 0 0.5rem 1.5rem rgb(0 0 0 / 0.3);
+  }
+
+  .sch-parts.open .sch-bin-group {
+    display: contents;
+  }
+
+  /* With large text the open bin scrolls. */
+  .sch-parts.open .sch-part-button {
+    touch-action: pan-y;
+  }
+
+  .sch :is(.sch-tool, .sch-part-button, .sch-toolbar .button):focus-visible {
+    outline-offset: -3px;
+  }
+}
+
+/* On its side, both rows are one. */
+@media (min-width: 40rem) and (max-width: 55.99rem) and (max-height: 30rem) {
+  .sch {
+    position: relative;
+    grid-template: max-content minmax(max(11rem, 100cqh - 5.5rem), 1fr) max-content / repeat(2, minmax(0, 1fr));
+  }
+
+  .sch > :not(.sch-toolbar, .sch-parts) {
+    grid-column: 1 / -1;
+  }
+
+  /* The open bin has the whole width. */
+  .sch-parts.open {
+    position: static;
+  }
+
+  /* So are the time and the hint. */
+  .sch-sheet {
+    grid-template: minmax(0, 1fr) auto / minmax(21.5rem, 1fr) minmax(0, 23rem);
+  }
+
+  .sch-canvas,
+  .sch-flow-bar[hidden] + .sch-foot {
+    grid-column: 1 / -1;
+  }
+
+  .sch .sch-foot {
+    height: 2.875rem;
   }
 }
 

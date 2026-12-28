@@ -279,3 +279,27 @@ test("a load-pull has its own controls, tables and marker", async () => {
   button("Curves").click();
   expect(element.querySelector(".scope-channel")).not.toBeNull();
 });
+
+test("scales that are held only grow", () => {
+  const sine = (size: number) => {
+    const times = Array.from({ length: 101 }, (_, index) => index / 100);
+    return resultOf("tran", seconds(times), [wave("v(a)", times.map((time) => size * Math.sin(6.28 * time)))]);
+  };
+  const scale = () => knob("Scale per division of v(a)").getAttribute("aria-valuetext");
+  scope.setResult(sine(3));
+  const before = scale();
+  scope.holdScales(true);
+  scope.setResult(sine(0.1));
+  expect(scale()).toBe(before);
+  scope.setResult(sine(30));
+  const large = scale();
+  expect(large).not.toBe(before);
+  scope.setResult(sine(3));
+  expect(scale()).toBe(large);
+  button("Fit").click();
+  expect(scale()).toBe(before);
+  scope.setResult(sine(0.1));
+  expect(scale()).toBe(before);
+  scope.holdScales(false);
+  expect(scale()).not.toBe(before);
+});

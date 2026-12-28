@@ -500,8 +500,13 @@ impl<'a> Elaborator<'a> {
                 out.push(Token { kind: number, place: token.place });
                 Ok(text.closes[at + 1] + 1)
             }
-            "$port_connected" => {
-                Err(Problem::unsupported(token.place, "`$port_connected` in a mixed module").into())
+            "$port_connected" if text.is_sign(at + 1, "(") && text.closes[at + 1] == at + 3 => {
+                let port = text.word(at + 2).cloned().unwrap_or_default();
+                let port = Word { text: port, place: text.tokens[at + 2].place };
+                let is_connected = self.is_connected(scope, &port)?;
+                let number = Kind::Number(u8::from(is_connected).to_string());
+                out.push(Token { kind: number, place: token.place });
+                Ok(at + 4)
             }
             _ => {
                 out.push(token.clone());

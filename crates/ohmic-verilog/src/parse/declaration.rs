@@ -1,7 +1,7 @@
 //! Declarations of signals and parameters.
 
 use ohmic_veriloga::text::Kind as Token;
-use ohmic_veriloga::{Problem, code};
+use ohmic_veriloga::{Place, Problem, code};
 
 use super::Parser;
 use super::words::{net, strength};
@@ -26,7 +26,7 @@ impl Parser {
             "input" | "output" | "inout" | "reg" | "integer" | "time" | "event" | "real"
             | "realtime" => self.signals()?,
             "trireg" | "uwire" | "specparam" => return self.unsupported(),
-            word if net(word).is_some() => self.signals()?,
+            word if net(word).is_some() || self.net_types.contains(word) => self.signals()?,
             _ => return Ok(None),
         }))
     }
@@ -49,18 +49,65 @@ impl Parser {
                 "time" => Some(Kind::Time),
                 "event" => Some(Kind::Event),
                 "real" | "realtime" => Some(Kind::Real),
+                word if self.net_types.contains(word) => Some(Kind::Net(NetKind::Real)),
                 word => net(word).map(Kind::Net),
             },
             _ => None,
         };
         self.at += usize::from(kind.is_some());
+        let kind = self.real_net(kind)?;
         let mut discipline = None;
         if let Some(is_continuous) = self.discipline()
             && matches!(kind, None | Some(Kind::Net(_)))
         {
+            if is_continuous && kind == Some(Kind::Net(NetKind::Real)) {
+                let message = "a `wreal` net is digital, and this discipline is continuous";
+                return Err(Problem::error(code::WRONG_TYPE, self.place(), message).into());
+            }
             discipline = Some((self.name()?.text, is_continuous));
         }
         Ok(Type { kind, signed: false, range: None, discipline })
+    }
+
+    /// `wire real`, which SystemVerilog has for `wreal`.
+    fn real_net(&mut self, kind: Option<Kind>) -> Checked<Option<Kind>> {
+        if !matches!(kind, Some(Kind::Net(_))) || !self.is_word("real") {
+            return Ok(kind);
+        }
+        if kind != Some(Kind::Net(NetKind::Wire)) {
+            return Err(Problem::unsupported(self.place(), "a real number on this kind of net")
+                .with_help("`wire real` and `wreal` have one driver")
+                .into());
+        }
+        self.at += 1;
+        Ok(Some(Kind::Net(NetKind::Real)))
+    }
+
+    /// `nettype real name;`, if it is here. Returns whether that is so.
+    pub(super) fn net_type(&mut self) -> Checked<bool> {
+        // A module may have this name.
+        let is_list = matches!(self.ahead(2), Token::Sign(";" | ","));
+        if self.is_word("interconnect") && (is_list || matches!(self.ahead(1), Token::Sign("["))) {
+            return Err(Problem::unsupported(self.place(), "`interconnect`")
+                .with_help("a `wire` takes the kind of the ports that it connects")
+                .into());
+        }
+        if !self.is_word("nettype") || !matches!(self.ahead(1), Token::Word(_)) {
+            return Ok(false);
+        }
+        self.at += 1;
+        if !self.accept_word("real") {
+            return Err(Problem::unsupported(self.place(), "a `nettype` that is not `real`").into());
+        }
+        let name = self.name()?;
+        if self.is_word("with") {
+            return Err(Problem::unsupported(self.place(), "a `nettype` with its own function")
+                .with_help("without `with` its nets have one driver, as those of `wreal`")
+                .into());
+        }
+        self.expect(";")?;
+        self.net_types.insert(name.text);
+        Ok(true)
     }
 
     /// `signed [7:0]`
@@ -72,6 +119,9 @@ impl Parser {
         }
         if kind.kind == Some(Kind::Real) {
             return Ok(kind);
+        }
+        if kind.kind == Some(Kind::Net(NetKind::Real)) && self.is_word("signed") {
+            return Err(self.expected("the names of nets with real numbers, which have a sign"));
         }
         kind.signed = self.accept_word("signed");
         if self.is_sign("[") {
@@ -93,7 +143,11 @@ impl Parser {
         let direction = self.direction();
         let kind = self.signal_type()?;
         let is_net = matches!(kind.kind, Some(Kind::Net(_)));
+        let place = self.place();
         let strengths = if is_net { self.strengths()? } else { None };
+        if strengths.is_some() && kind.kind == Some(Kind::Net(NetKind::Real)) {
+            return Err(Self::no_strength(place));
+        }
         let kind = self.vector(kind)?;
         let delays = if is_net { self.delays()? } else { Vec::new() };
         let names = self.list(Self::declared)?;
@@ -110,6 +164,11 @@ impl Parser {
             _ => Strengths::STRONG,
         });
         Ok(Declaration::Signals { direction, kind, names, strengths, delays })
+    }
+
+    pub(crate) fn no_strength(place: Place) -> Box<Problem> {
+        let message = "the driver of a net with a real number has no strength";
+        Problem::error(code::WRONG_TYPE, place, message).into()
     }
 
     fn declared(&mut self) -> Checked<Declared> {

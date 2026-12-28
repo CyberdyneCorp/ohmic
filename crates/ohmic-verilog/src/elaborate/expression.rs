@@ -5,7 +5,7 @@
 
 use ohmic_veriloga::{Place, Problem, code};
 
-use super::real::Goal;
+use super::real::{Goal, OPEN_NUMBER, UNKNOWN_NUMBER};
 use super::scope::{ScopeId, Symbol};
 use super::{Elaborator, Value};
 use crate::bits::{Bit, Bits};
@@ -223,11 +223,13 @@ impl Elaborator<'_> {
             ("$unsigned", [value]) => Ok(Size { signed: false, ..self.vector_size(scope, value)? }),
             ("$clog2" | "$rtoi", [_]) => Ok(Size::WHOLE),
             ("$itor" | "$bitstoreal", [_]) | ("$realtime" | "$abstime", []) => Ok(Size::REAL),
+            (OPEN_NUMBER | UNKNOWN_NUMBER, []) => Ok(Size::REAL),
             ("$time", []) | ("$realtobits", [_]) => Ok(Size::TIME),
+            ("$port_connected", [_]) => Ok(Size::BIT),
             ("$stime", []) => Ok(Size::plain(INTEGER)),
             (
                 "$signed" | "$unsigned" | "$clog2" | "$rtoi" | "$itor" | "$time" | "$stime"
-                | "$realtime" | "$abstime" | "$bitstoreal" | "$realtobits",
+                | "$realtime" | "$abstime" | "$bitstoreal" | "$realtobits" | "$port_connected",
                 _,
             ) => {
                 let message = format!("`{}` has another number of arguments", word.text);
@@ -513,6 +515,15 @@ impl Elaborator<'_> {
             }
             ("$rtoi", [value]) => self.whole(scope, value, INTEGER, true),
             ("$realtobits", [value]) => self.real_bits(scope, value),
+            ("$port_connected", [Expr { kind: ExprKind::Name(port, choices), .. }])
+                if choices.is_empty() =>
+            {
+                let is_connected = self.is_connected(scope, port)?;
+                self.constant(Bits::flag(is_connected), false, word.place)
+            }
+            ("$port_connected", _) => {
+                Err(Self::wrong_kind(word.place, &word.text, "used with the name of a port"))
+            }
             ("$time" | "$stime", _) => {
                 let factor = self.unit(scope);
                 let time = self.node(Node::Time(factor), 64, false, place)?;

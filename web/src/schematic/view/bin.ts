@@ -6,8 +6,9 @@ import { CATALOGUE } from "../model/catalogue";
 import { newComponent } from "../model/edit";
 import { bodyOf, pinsOf } from "../model/geometry";
 import { drawComponent, drawSymbol } from "./parts";
+import { icon } from "./icons";
 import { rove } from "./roving";
-import { UNIT } from "./symbols";
+import { symbolOf, UNIT } from "./symbols";
 
 /** Keys that take a part, by the kind of the part. */
 export const PART_KEYS: Partial<Record<ComponentKind, string>> = {
@@ -44,19 +45,54 @@ const GROUPS = [
   ["sources", "Sources"],
   ["semiconductors", "Semiconductors"],
   ["amplifiers", "Amplifiers"],
+  ["logic", "Logic"],
   ["blocks", "Other elements"],
 ] as const;
 
 export function createBin(actions: BinActions): HTMLElement {
+  // Whoever has a part needs the sheet, which the open bin covers.
+  const own: BinActions = {
+    ...actions,
+    take: (kind) => {
+      actions.take(kind);
+      all.show(false);
+    },
+  };
   const groups = GROUPS.map(([group, title]) => {
     const parts = CATALOGUE.filter((definition) => definition.group === group);
-    const buttons = parts.map(({ kind, title }) => createPart(kind, title, actions));
+    const buttons = parts.map(({ kind, title }) => createPart(kind, title, own));
     return h("div", { class: "sch-bin-group", role: "group", "aria-label": title }, ...buttons);
   });
   const bin = h("div", { class: "sch-bin", role: "toolbar", "aria-label": "Parts" }, ...groups);
   rove(bin);
-  return bin;
+  const all = withAll(bin);
+  return all.element;
 }
+
+/** A small window shows one row of the bin, and a button for all of it. */
+function withAll(bin: HTMLElement): { element: HTMLElement; show(open: boolean): void } {
+  bin.id = `sch-bin-${++bins}`;
+  const all = h("button", {
+    ...{ class: "sch-tool sch-bin-all", type: "button", "aria-label": "All parts", title: "All parts" },
+    ...{ "aria-expanded": "false", "aria-controls": bin.id },
+  });
+  all.append(icon("all"));
+  const element = h("div", { class: "sch-parts" }, bin, all);
+  const show = (open: boolean) => {
+    element.classList.toggle("open", open);
+    all.setAttribute("aria-expanded", String(open));
+  };
+  all.addEventListener("click", () => show(!element.classList.contains("open")));
+  element.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape" || !element.classList.contains("open")) return;
+    event.stopPropagation();
+    show(false);
+    all.focus();
+  });
+  return { element, show };
+}
+
+let bins = 0;
 
 function createPart(kind: ComponentKind, title: string, actions: BinActions): HTMLElement {
   const key = PART_KEYS[kind];
@@ -81,6 +117,7 @@ function createPart(kind: ComponentKind, title: string, actions: BinActions): HT
     const { clientX, clientY } = start;
     const far = Math.hypot(event.clientX - clientX, event.clientY - clientY) >= STILL;
     if (!dragged && !far) return;
+    if (!dragged && movesBin(event, start)) return;
     if (!dragged) actions.take(kind);
     dragged = true;
     actions.carry(event);
@@ -100,12 +137,20 @@ function createPart(kind: ComponentKind, title: string, actions: BinActions): HT
   return button;
 }
 
+/** Whether a finger moves the row of parts sideways, instead of taking one out of it. */
+function movesBin({ pointerType, clientX, clientY, target }: PointerEvent, start: PointerEvent): boolean {
+  const bin = target instanceof Element ? target.closest(".sch-bin") : null;
+  const isRow = bin !== null && bin.scrollWidth > bin.clientWidth;
+  return pointerType === "touch" && isRow && Math.abs(clientX - start.clientX) > Math.abs(clientY - start.clientY);
+}
+
 /** What the picture of a part shows, where that is not its whole symbol. */
 const VIEWS: Partial<Record<ComponentKind, string>> = {
   label: "-2 -11 26 22",
   "current-probe": "-7 -16 23 23",
   transformer: "2 2 36 36",
   opamp: "5 -14 42 48",
+  module: "-1 -13 46 36",
 };
 
 /** Two long leads would make the symbol between them small. */
@@ -122,9 +167,16 @@ function viewOf(component: SchematicComponent): string {
   return `${left * UNIT + x} ${top * UNIT + y} ${width} ${height}`;
 }
 
+function drawingFor(component: SchematicComponent): SVGElement {
+  const { kind } = component;
+  if (kind === "label") return drawComponent(component);
+  if (kind === "module") return svg("path", { class: "sch-lines", d: symbolOf(kind).lines });
+  return drawSymbol(component);
+}
+
 function picture(kind: ComponentKind): SVGSVGElement {
   const component: SchematicComponent = { ...newComponent(kind), name: "a" };
-  const drawn = kind === "label" ? drawComponent(component) : drawSymbol(component);
+  const drawn = drawingFor(component);
   // Too small to read, and not the name of the button.
   for (const name of drawn.querySelectorAll(".sch-pin")) name.remove();
   const viewBox = VIEWS[kind] ?? viewOf(component);

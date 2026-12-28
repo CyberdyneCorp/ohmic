@@ -13,6 +13,11 @@ export interface Net {
   wires: SchematicWire[];
 }
 
+/** The most bits that a pin of the net stands for. */
+export const widthOf = ({ pins }: Net): number => Math.max(...pins.map(({ width }) => width));
+
+export const isBus = (net: Net): boolean => widthOf(net) > 1;
+
 class Groups {
   readonly #parents = new Map<string, string>();
 

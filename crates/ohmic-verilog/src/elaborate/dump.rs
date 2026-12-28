@@ -136,7 +136,7 @@ impl Elaborator<'_> {
     }
 
     /// The module that a block belongs to.
-    fn module_around(&self, mut scope: ScopeId) -> ScopeId {
+    pub(super) fn module_around(&self, mut scope: ScopeId) -> ScopeId {
         while let Some(parent) = self.scope(scope).parent {
             scope = parent;
         }

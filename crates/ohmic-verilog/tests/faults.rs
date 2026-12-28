@@ -20,11 +20,16 @@ fn exercise(text: &str) {
         let Ok((design, _)) = library.build(&name, &[], &NoFiles, LIMITS, &cancel) else {
             continue;
         };
-        let pins = design.pins().count();
+        let kinds: Vec<bool> = design.pins().map(|pin| pin.is_real).collect();
         let levels = [Bit::Zero, Bit::One, Bit::Unknown, Bit::Open];
         let inputs = |step: usize| -> Vec<Input> {
             let bit = |pin: usize| levels[(step + pin * 7) / (pin + 1) % 4];
-            (0..pins).map(|pin| Input { bit: bit(pin), is_weak: pin % 3 == 2 }).collect()
+            let numbers = [0.0, 1.5, f64::NAN, f64::INFINITY];
+            let input = |(pin, is_real): (usize, &bool)| match is_real {
+                true => Input::Number(numbers[(step + pin) % 4]),
+                false => Input::Level { bit: bit(pin), is_weak: pin % 3 == 2 },
+            };
+            kinds.iter().enumerate().map(input).collect()
         };
         let mut machine = Machine::new(Arc::new(design));
         machine.start(&inputs(0));
@@ -39,7 +44,7 @@ fn exercise(text: &str) {
                 machine.commit();
             }
             machine.outputs(&mut outputs);
-            assert_eq!(outputs.len(), pins);
+            assert_eq!(outputs.len(), kinds.len());
             machine.take_notices();
         }
     }
@@ -119,6 +124,12 @@ const PIECES: &[&str] = &[
     "generate",
     "endgenerate",
     "genvar",
+    "wreal",
+    "real",
+    "nettype real",
+    "`wrealZState",
+    "`wrealXState",
+    "$port_connected",
     "parameter",
     "localparam",
     "and",

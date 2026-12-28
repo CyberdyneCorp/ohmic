@@ -152,3 +152,18 @@ fn draw_signal(
     let style = if shown { CellStyle::new() } else { theme.faint() };
     buffer.set_string(x, line.y, &name, style);
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fixture::table;
+
+    #[test]
+    fn real_numbers_on_nets_have_a_heading_of_their_own() {
+        let mut numbers = table("tran", "v(level)", &[0.0, 1.0], &[-0.5, 1.75]);
+        numbers.info.variables[1].quantity = Quantity::Number;
+        let app = App::from_tables("demo", vec![numbers]);
+        let rows = rows(app.dataset().expect("there is a table"), "");
+        assert_eq!(rows, [Row::Heading("Digital numbers"), Row::Signal(1)]);
+    }
+}

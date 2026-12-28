@@ -8,6 +8,7 @@ import type { SchematicComponent, SchematicDocument } from "../../contracts";
 import { SCHEMATIC_VERSION } from "../../contracts";
 import { pinsOf, samePoint } from "../model/geometry";
 import { measuredBy } from "../model/netlist";
+import { carriedSliders } from "../model/sliders";
 import { tidyWires } from "../model/wires";
 import { ofTag } from "./compose";
 import { keep, matchParts } from "./keep";
@@ -43,7 +44,7 @@ export function changeDrawing(plan: Plan, old: SchematicDocument): SchematicDocu
   const probes = plan.probes.flatMap(
     (probe) => keptProbe(probe, plan, scene, joined, parts) ?? add(newProbe(probe, plan, joined, parts, tagger)),
   );
-  return documentOf(plan, [...parts, ...marks, ...probes], scene.pieces);
+  return carriedSliders(documentOf(plan, [...parts, ...marks, ...probes], scene.pieces), old);
 }
 
 const pinPlace = ({ part, pin }: PinProbe, { parts }: Plan, components: SchematicComponent[]) => {

@@ -18,7 +18,7 @@ import { mountWorkbench } from "./index";
 import { mountPlainEditor } from "./plain-editor";
 
 const drawing: SchematicDocument = {
-  version: 2,
+  version: 3,
   title: "Load",
   components: [
     {
@@ -114,6 +114,7 @@ beforeEach(async () => {
     panes: {
       ...{ schematic: pane("schematic"), netlist: pane("netlist"), scope: pane("scope-pane") },
       readings: pane("readings-pane"),
+      sliders: pane("sliders-pane"),
       show: (name) => shown.push(name),
     },
   });
@@ -250,6 +251,30 @@ test("a long simulation goes on when the circuit changes, and can be stopped", a
   expect(simulator.run).toHaveBeenCalledTimes(1);
 });
 
+test("the end of a simulation does not hide a mistake that was made meanwhile", async () => {
+  isSlow = true;
+  bench.open(divider, { run: true });
+  const mistake = { severity: "error", code: "E1", message: "no such element", hint: null, place: null } as const;
+  report = { ...fine, runnable: false, diagnostics: [mistake] };
+  type("Mine\nR1 a 0\n.op\n");
+  await pause();
+  expect(status?.state).toBe("running");
+  finish();
+  expect(status).toEqual({ state: "error", text: "1 error" });
+  expect(part("readings").textContent).toContain("no such element");
+});
+
+test("a run that somebody asks for is told apart from one that begins by itself", async () => {
+  const asked = vi.fn();
+  bench.on("run", asked);
+  bench.open(divider, { run: true });
+  expect(asked).toHaveBeenCalledTimes(1);
+  type("Mine\nR1 a 0 6\n.op\n");
+  await pause();
+  expect(simulator.run).toHaveBeenCalledTimes(2);
+  expect(asked).toHaveBeenCalledTimes(1);
+});
+
 test("a simulation with a limit is stopped, and says so", async () => {
   isSlow = true;
   bench.open(divider, { run: true, atMost: 5000 });
@@ -360,6 +385,45 @@ test("a netlist becomes a drawing, and one undo brings everything back", async (
   expect(bench.getCircuit().kind).toBe("schematic");
 });
 
+const logic: SchematicDocument = {
+  ...drawing,
+  title: "Logic",
+  components: ["inverter", "module"].map((kind, index) => ({
+    ...{ id: kind, kind: kind as "inverter" | "module", name: `N${index + 1}`, at: { x: 0, y: 6 * index } },
+    ...{ rotation: 0, mirrored: false, values: {} },
+  })),
+};
+
+test("the modules of a drawing are files of its netlist, and not of the circuit", () => {
+  bench.open({ kind: "schematic", schematic: logic, files: { "extra.lib": "* mine" } });
+  expect(Object.keys(bench.getNetlist().files).sort()).toEqual(["counter.v", "extra.lib", "gates.v"]);
+  expect(bench.getCircuit()).toMatchObject({ kind: "schematic", files: { "extra.lib": "* mine" } });
+  expect(bench.getCircuit()).not.toHaveProperty(["files", "gates.v"]);
+  // A drawing without them takes them away again.
+  bench.open({ kind: "schematic", schematic: drawing });
+  expect(bench.getNetlist().files).toEqual({});
+});
+
+test("an edit of a module counts as one of the netlist until it is undone or replaced", () => {
+  bench.open({ kind: "schematic", schematic: logic });
+  const { text: before, files } = bench.getNetlist();
+  const edit = (source: string) => {
+    // The plain editor has no field for files.
+    Object.assign(files, { "counter.v": source });
+    type(before);
+  };
+  const source = files["counter.v"] ?? "";
+  edit("module counter(input clk); endmodule");
+  expect(bench.hasEdits()).toBe(true);
+  expect(part("netlist").textContent).toContain("Edited by hand");
+  edit(source);
+  expect(bench.hasEdits()).toBe(false);
+  edit("module counter(input clk); endmodule");
+  press("Use the drawing", part("netlist"));
+  expect(bench.getNetlist().files["counter.v"]).toContain("Counts the rising edges");
+  expect(bench.hasEdits()).toBe(false);
+});
+
 test("a netlist with an error leaves the drawing as it is", async () => {
   const place = { file: null, from: 0, to: 1, line: 3, column: 1 };
   const wrong: Diagnostic = { severity: "error", code: "E0601", message: "no such model", hint: null, place };
@@ -467,4 +531,70 @@ test("the drawing no longer says that the netlist is another one when it is not"
   type(`${own}* mine`);
   press("Use the drawing");
   expect(part("sch-flow-bar").textContent).toContain("Run the circuit to see its currents.");
+});
+
+/** A slider for the only part, in the hand. */
+async function takeSlider(): Promise<(position: number) => void> {
+  bench.open({
+    kind: "schematic",
+    schematic: { ...drawing, sliders: [{ component: "a", key: "value", low: 100, high: 10e3, log: true, step: 0 }] },
+  });
+  bench.run();
+  await pause();
+  const range = part("sliders-pane").querySelector<HTMLInputElement>("input[type=range]")!;
+  return (position) => {
+    range.value = String(position);
+    range.dispatchEvent(new Event("input"));
+  };
+}
+const letGo = () => part("sliders-pane").querySelector("input[type=range]")?.dispatchEvent(new Event("change"));
+const lastText = () => simulator.run.mock.lastCall?.[0].netlist.text;
+
+test("the circuit runs while a slider moves, and the last value arrives", async () => {
+  const slide = await takeSlider();
+  vi.clearAllMocks();
+  const states: string[] = [];
+  bench.on("status", ({ state }) => states.push(state));
+  isSlow = true;
+  slide(150);
+  for (const position of [160, 170, 200]) slide(position);
+  expect(simulator.run).toHaveBeenCalledTimes(1);
+  finish();
+  expect(simulator.run).toHaveBeenCalledTimes(2);
+  expect(lastText()).toContain("10k");
+  expect(states).toEqual([]);
+  finish();
+  letGo();
+  // The answer of these tests is a failure.
+  expect(states).toEqual(["error"]);
+  await pause();
+  expect(simulator.run).toHaveBeenCalledTimes(2);
+  // Nothing was under way when another simulation began.
+  expect(text().value).toContain("10k");
+});
+
+test("a slider starts nothing while the circuit runs only by hand", async () => {
+  const slide = await takeSlider();
+  bench.setLive(false);
+  vi.clearAllMocks();
+  slide(0);
+  letGo();
+  await pause();
+  expect(simulator.run).not.toHaveBeenCalled();
+  expect(text().value).toContain("100");
+});
+
+test("a slow circuit waits until the slider is let go", async () => {
+  const slide = await takeSlider();
+  isSlow = true;
+  slide(10);
+  await vi.advanceTimersByTimeAsync(1000);
+  slide(20);
+  expect(part("sliders-pane").textContent).toContain("when you let the slider go");
+  finish();
+  vi.clearAllMocks();
+  slide(200);
+  expect(simulator.run).not.toHaveBeenCalled();
+  letGo();
+  expect(lastText()).toContain("10k");
 });

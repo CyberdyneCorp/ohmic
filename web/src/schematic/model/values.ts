@@ -1,43 +1,12 @@
-/** Numbers as SPICE writes them, and what is wrong with a typed value. */
+/** What is wrong with a typed value. */
 
 import type { SchematicComponent } from "../../contracts";
 import { mistakeInPins } from "./block";
 import { definitionOf, type Parameter, type Rule } from "./catalogue";
 import { isWord } from "./names";
+import { cleaned, isExpression, parseNumber } from "./numbers";
 
-const SCALES: [suffix: string, factor: number][] = [
-  // Longer suffixes first: `m` would match all of these.
-  ["meg", 1e6],
-  ["mil", 25.4e-6],
-  ["t", 1e12],
-  ["g", 1e9],
-  ["k", 1e3],
-  ["m", 1e-3],
-  ["u", 1e-6],
-  ["n", 1e-9],
-  ["p", 1e-12],
-  ["f", 1e-15],
-  ["a", 1e-18],
-];
-const NUMBER = /^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)([a-z]*)$/i;
-/** `4k7`, as printed on parts. */
-const LETTER_AS_POINT = /^(\d+)(meg|[tgkmunpf])(\d+)$/i;
-
-/** One line that SPICE can read: `µ` becomes `u`, and the ohm sign goes. */
-export const cleaned = (text: string): string =>
-  text.replace(/[µμ]/g, "u").replace(/[ΩΩ]/g, "").replace(/\s+/g, " ").trim();
-
-/** The value of `4.7k` or `10uF`, or `null` if it is not a number. */
-export function parseNumber(text: string): number | null {
-  const [, digits = "", letters = ""] = NUMBER.exec(cleaned(text)) ?? [];
-  if (digits === "") return null;
-  const suffix = letters.toLowerCase();
-  const scale = SCALES.find(([name]) => suffix.startsWith(name));
-  return Number(digits) * (scale?.[1] ?? 1);
-}
-
-/** Written out by the simulator, so nothing can be said about it here. */
-export const isExpression = (text: string): boolean => /^\{[^{}]+\}$/.test(cleaned(text));
+export { cleaned, isExpression, parseNumber, writeNumber } from "./numbers";
 
 /** A value as typed, or the initial one if there is none. */
 export const valueOf = ({ values }: SchematicComponent, { key, initial }: Parameter): string =>
@@ -54,6 +23,9 @@ export function parametersInUse(component: SchematicComponent): Parameter[] {
     return !other || valueOf(component, other) === when.is;
   });
 }
+
+/** `4k7`, as printed on parts. */
+const LETTER_AS_POINT = /^(\d+)(meg|[tgkmunpf])(\d+)$/i;
 
 const RANGES: Partial<Record<Rule, (value: number) => string | null>> = {
   positive: (value) => (value > 0 ? null : "must be more than 0"),
@@ -84,8 +56,11 @@ export function mistakeIn(parameter: Parameter, text: string): string | null {
       return isWord(value) ? null : "must be one word of letters and digits";
     case "pins":
       return mistakeInPins(value);
+    case "file":
+      return /^[\w.-]+\.v$/i.test(value) ? null : "must be a name that ends in .v, without folders";
     case "text":
     case "waveform":
+    case "source":
       return null;
     case "points":
       return mistakeInPoints(value);

@@ -3,13 +3,13 @@
 import { cut } from "../dsp/crossings";
 import { integratedNoise } from "../dsp/response";
 import type { Range } from "../model/axis";
-import { linearScale, logScale, spanOf } from "../model/fit";
-import { axisFor, extent, nameOf, type Scene } from "../model/scene";
+import { heldSpan, linearScale, logScale } from "../model/fit";
+import { axisFor, wholeExtent, nameOf, type Scene } from "../model/scene";
 import { type Column, legendOf, type LinesPlot, pane, type Trace, tracesOf } from "./plot";
 
 /** One pane for each unit, so that every value can be read from an axis. */
 export function sweepPlot(scene: Scene): LinesPlot {
-  const full = extent(scene.curves);
+  const full = wholeExtent(scene);
   const { scale } = scene.table;
   const title = scale && scale.quantity !== "other" ? `Swept ${scale.quantity}` : "Swept value";
   const axis = axisFor(scene, full, { title, unit: scale?.unit ?? "" });
@@ -21,7 +21,7 @@ export function sweepPlot(scene: Scene): LinesPlot {
   const units = [...new Set(traces.map(({ unit }) => unit))];
   const panes = units.map((unit) => {
     const group = traces.filter((trace) => trace.unit === unit);
-    const fitting = linearScale(spanOf(group, [axis.low, axis.high]));
+    const fitting = linearScale(heldSpan(scene, unit, group, [axis.low, axis.high]));
     return pane(TITLES[unit] ?? "", unit, group, fitting);
   });
   return { kind: "lines", axis, full, panes, legend: legendOf(scene), trigger: null };
@@ -43,13 +43,13 @@ function rising(x: Float64Array, y: Float64Array): { x: Float64Array; y: Float64
 }
 
 export function noisePlot(scene: Scene): LinesPlot {
-  const full = extent(scene.curves);
+  const full = wholeExtent(scene);
   const axis = axisFor(scene, full, { title: "Frequency", unit: "Hz", log: full[0] > 0 });
   const traces: Trace[] = tracesOf(scene, (curve, { source }) => {
     const values = curve.values(source);
     return values && { x: curve.x, y: values.real, unit: values.unit };
   });
-  const scale = logScale(spanOf(traces, [axis.low, axis.high]));
+  const scale = logScale(heldSpan(scene, "density", traces, [axis.low, axis.high]));
   const unit = traces[0]?.unit ?? "";
   const panes = [pane("Density", unit, traces, { ...scale, log: true })];
   return { kind: "lines", axis, full, panes, legend: legendOf(scene), trigger: null };

@@ -18,7 +18,7 @@ use crate::tree::{
 /// decide how a text is read.
 const RESERVED: &str = "aliasparam analog branch connect connectmodule connectrules discipline \
     endconnectrules enddiscipline endnature endparamset exclude from ground inf merged nature \
-    paramset resolveto split string wreal";
+    paramset resolveto split string";
 
 /// Events that the analog half finds.
 const ANALOG_EVENTS: [&str; 4] = ["cross", "above", "timer", "absdelta"];
@@ -94,7 +94,7 @@ pub(crate) fn is_mixed(tokens: &[Token]) -> bool {
     let discrete = discrete_disciplines(tokens);
     (0..tokens.len()).any(|at| match word(at) {
         Some("initial") => at == 0 || word(at - 1) != Some("analog"),
-        Some("always" | "assign" | "reg" | "connectmodule" | "connectrules" | "wreal") => true,
+        Some("always" | "assign" | "reg" | "connectmodule" | "connectrules") => true,
         // Analog code that waits for a digital signal.
         Some("posedge" | "negedge") => true,
         Some(name) if super::words::net(name).is_some() => true,
@@ -120,6 +120,7 @@ impl Parser {
                 }
                 Kind::Word(word) if &*word == "connectrules" => self.connect_rules(&mut file)?,
                 Kind::Word(word) if &*word == "paramset" => return self.unsupported(),
+                _ if self.net_type()? => {}
                 _ => file.modules.push(self.module()?),
             }
         }
@@ -182,7 +183,6 @@ impl Parser {
         }
         let Kind::Word(word) = self.kind().clone() else { return Ok(false) };
         let start = self.at;
-        let place = self.place();
         let kind = match &*word {
             "analog" => {
                 self.at += 1;
@@ -200,11 +200,6 @@ impl Parser {
                 self.list(Self::name)?;
                 self.expect(";")?;
                 AnalogKind::Ground
-            }
-            "wreal" => {
-                return Err(Problem::unsupported(place, "`wreal`, a net with a real number,")
-                    .with_help("a `real` variable can be read in both halves of a module")
-                    .into());
             }
             "aliasparam" | "string" => return self.unsupported(),
             _ => return Ok(false),
