@@ -765,6 +765,10 @@ impl Environment for Constants<'_> {
         self.scopes.function(self.scope, name)
     }
 
+    fn is_parameter(&self) -> bool {
+        true
+    }
+
     fn random(&mut self) -> Option<&mut Random> {
         Some(&mut self.draws.random)
     }

@@ -277,3 +277,15 @@ fn a_number_is_no_name_of_a_model_parameter() {
     let values = ["is", "rs", "n"].map(|name| card.params.number(name).unwrap());
     assert_eq!(values, [1e-15, 9.0, 2.0]);
 }
+
+#[test]
+fn parameters_have_powers_and_quotients_as_in_ngspice() {
+    let deck = clean(
+        ".param a={(-2)**3} b={(-2)^3} c=pwr(-2,3) d=pow(-2,3) e={-7.6\\2.6} f={-2**2}\n\
+         R1 a 0 1\nB1 b 0 v={v(a)*(-2)**3}\nR2 b 0 1",
+    );
+    let values = ["a", "b", "c", "d", "e", "f"].map(|name| deck.parameters[name]);
+    assert_eq!(values, [8.0, 8.0, 8.0, -8.0, -2.0, -4.0]);
+    let deck = compile(".options dialect=hspice\n.param a={pwr(-2,3)}\nR1 a 0 1");
+    assert_eq!(deck.parameters["a"], -8.0);
+}

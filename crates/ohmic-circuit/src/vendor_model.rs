@@ -21,7 +21,12 @@ pub(crate) struct CardDefaults {
     sizes: [Option<f64>; SIZES.len()],
     /// What `PSpice` multiplies the value of an inductor by.
     inductance: Option<f64>,
+    /// What ngspice reads for `R`, `C` and `L`, in the order of [`OWN`].
+    own: [Option<f64>; OWN.len()],
 }
+
+/// Parameters of a resistor, a capacitor or an inductor that ngspice also takes from their models.
+const OWN: [&str; 5] = ["m", "scale", "temp", "dtemp", "ac"];
 
 /// What a card can say of the transistors that use it. All dialects have the first two,
 /// and ngspice has the others. It also reads `ps`, but at level 6 that is a parameter of
@@ -38,6 +43,18 @@ impl CardDefaults {
         }
         if let Some(temperature) = self.temperature {
             temperature.apply(kind, params);
+        }
+    }
+
+    /// Sets what a resistor, a capacitor or an inductor does not give itself. A temperature of
+    /// its own hides both `temp` and `dtemp` of the model.
+    pub(crate) fn apply_own(&self, params: &mut ParamSet) {
+        let has_temperature = ["temp", "dtemp"].iter().any(|name| params.get(name).is_some());
+        for (name, value) in OWN.into_iter().zip(self.own) {
+            let is_hidden = params.get(name).is_some() || has_temperature && name.ends_with("temp");
+            if let Some(value) = value.filter(|_| !is_hidden) {
+                params.set(name, ParamValue::Number(value));
+            }
         }
     }
 
@@ -146,6 +163,14 @@ impl Scopes {
             }
             (Dialect::Ngspice, "nmos" | "pmos", _) if SIZES.contains(&text) => {
                 self.set_size(scope, name, values, defaults)
+            }
+            (Dialect::Ngspice, "r" | "c" | "l", _) if OWN.contains(&text) => {
+                if text == "ac" && kind != "r" {
+                    return None;
+                }
+                let index = OWN.iter().position(|own| *own == text)?;
+                defaults.own[index] = self.single_number(scope, name, values);
+                Some(defaults.own[index].is_some())
             }
             (Dialect::Ngspice, ..) => None,
             (_, "nmos" | "pmos", "level") => self.check_level(scope, kind, name, values),
