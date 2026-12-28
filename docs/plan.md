@@ -43,7 +43,7 @@ Dependencies point down only.
 | 1 | `ohmic-results` | Tables, streaming sinks, raw files, CSV, decimation |
 | 1 | `ohmic-device` | The device trait, stamps, parameter descriptors, conformance tests |
 | 2 | `ohmic-models` | Built-in devices |
-| 3 | `ohmic-bsim` | BSIM3 and BSIM4, on the parts that `ohmic_models::kit` shares |
+| 3 | `ohmic-bsim` | BSIM1 to BSIM4 and BSIMSOI, on the parts that `ohmic_models::kit` shares |
 | 3 | `ohmic-tcad` | Devices simulated from their doping, as in CIDER: [design](../crates/ohmic-tcad/DESIGN.md). Diodes in one dimension so far |
 | 4 | `ohmic-circuit` | Parameters, subcircuits, model lookup, compiled circuit |
 | 5 | `ohmic-engine` | Newton, integration, analyses |
@@ -51,6 +51,7 @@ Dependencies point down only.
 | 6 | `ohmic-measure` | `.meas`, Fourier, vector maths |
 | 2 | `ohmic-event` | Digital parts, bridges, code models of XSPICE, and the past of transmission lines |
 | 3 | `ohmic-veriloga` | Verilog-A models from source text, compiled to programs over batches of devices |
+| 4 | `ohmic-hicum` | HICUM Level 2: the Verilog-A file of the model, compiled when a circuit needs it |
 | 3 | `ohmic-verilog` | Digital Verilog, and modules with analog and digital parts, from source text; run by a machine that `ohmic-event` keeps in step |
 | 7 | `ohmic-session` | Load, run, sweep, alter: the public library API |
 | 7 | `ohmic-control` | `.control` scripts |
@@ -146,10 +147,10 @@ S-parameters, Touchstone files, PSS, HB, load-pull and the Python package of M4,
 79 of the 81 code models of M6. The other two, `d_process` and `d_cosim`, start other programs or load machine code; they stay
 errors that say so.
 Of the remaining devices of M7, MOS levels 2, 3, 6 and 9, the MESFET `Z` of Statz, the bipolar transistor VBIC, the JFET of
-Parker and Skellern, the IGBT and the GaAs transistor of PSpice and the transmission lines `T`, `O`, `Y`, `P` and `U` are done; the other levels of `Z`
-are open. BSIM-BULK, BSIM-CMG, BSIM-IMG, BSIM-SOI, PSP104, L-UTSOI, HICUM/L2, MEXTRAM, ASM-HEMT and MVSG-RF run from their
+Parker and Skellern, the IGBT and the GaAs transistor of PSpice and the transmission lines `T`, `O`, `Y`, `P` and `U` are done, and so are the MESFETs and
+HFETs of Shur (levels 2 to 6 of `Z`), BSIM1, BSIM2, BSIM3 from 3.0 on, BSIMSOI 4.4 with BSIM3SOI PD, DD and FD, and HICUM Level 2. BSIM-BULK, BSIM-CMG, BSIM-IMG, BSIM-SOI, PSP104, L-UTSOI, HICUM/L2, MEXTRAM, ASM-HEMT and MVSG-RF run from their
 published Verilog-A source ([what was checked](guide/verilog-a.md#open-models-of-the-compact-model-coalition)). HiSIM2, HiSIM_HV and
-MVSG_CMC are open, because their source needs a registration. For the MESA and HFET levels of `Z`, public documents give the currents, but not the charges and the change with frequency.
+MVSG_CMC are open, because their source needs a registration.
 
 **Verilog-AMS (M8, done but for what each step names).** Digital logic, analog equations and SPICE elements in one simulation, read from `.v`, `.va` and `.vams` files.
 It builds on the Verilog-A compiler of M3, for the syntax and the analog blocks, and on `ohmic-event`, for the time queue and the
@@ -244,6 +245,16 @@ current below threshold of LTspice, whose equations its help does not give, and 
 The unchanged libraries of SKY130 and GF180MCU load as well. All bins of their 1.8 V and 3.3 V transistors, an inverter and a
 ring oscillator [match ngspice](guide/pdk.md#agreement-with-ngspice), which M3 asks for. The library of IHP
 SG13G2 [does so too](guide/pdk.md#ihp-sg13g2), with its models in Verilog-A.
+
+**BSIM on an insulator.** One device serves the levels 10 and 55 to 58: nodes, body contact, self-heating, noise. What differs, currents and
+charges, is behind the trait `Law`. Level 57 is a card for the equations of BSIMSOI 4.4 with the differences of the older release; 55 and 56 have
+equations of their own.
+
+**HICUM Level 2** is Verilog-A. The authors publish the source of 2.34 under free terms; the step to 2.4.0 follows their release notes and their
+manual. It gives the results that they publish for 2.4.0. Open are quantities such as `@q1[ic]`.
+
+**MESFETs and HFETs of Shur.** The currents follow the AIM-Spice Reference Manual of the authors. It leaves out how a MESFET stores charge and all of
+level 4. Measurements of ngspice showed that these are the capacitances and the channel of their HFET, which the manual has.
 
 **Digital devices of PSpice.** The gates, flip-flops and latches `U` [run on the event engine](guide/pspice-digital.md)
 of the XSPICE models, with their own strengths, delays and rules for unknown levels. Where a pin is on an analog node,
@@ -389,6 +400,6 @@ they stay out of distributions until their origin is confirmed.
 | Name | `ohmic` |
 | Licence | MIT OR Apache-2.0, as in Termite |
 | Load compiled Verilog-A models | No. Their source is compiled by our own `ohmic-veriloga` |
-| BSIM3 and BSIM4 | Derived from Berkeley's code under its terms, all in `ohmic-bsim` |
+| BSIM1 to BSIM4 and BSIMSOI | Derived from Berkeley's code under its terms, all in `ohmic-bsim` |
 | HiSIM licence terms, which a direct translation may inherit | Verilog-A route. The source needs a registration, so it was not tried |
 | CIDER, SOI3, NDEV, Tcl, X11 plots | CIDER in rounds: diodes in one dimension are done, then transistors, two dimensions and MOS. The others left out |

@@ -9,11 +9,12 @@ waveforms and spectrum. The page has the simulator inside, compiled to WebAssemb
 
 The project is young. Today it covers everyday SPICE: `.op`, `.dc`, `.tran`, `.ac`, `.noise`, `.tf`,
 `.sens`, `.pz`, `.disto`, S-parameters and periodic steady states with their noise (`.pss`, `.hb`, `.pnoise`) and load-pull, with subcircuits, parameters, measurements, `.control`
-scripts, digital parts, and models of diodes, BJTs (Gummel-Poon and VBIC), JFETs, MESFETs, IGBTs, power MOSFETs and
+scripts, digital parts, and models of diodes, BJTs (Gummel-Poon, VBIC and HICUM Level 2), JFETs, MESFETs, HFETs, IGBTs, power MOSFETs and
 MOSFETs: levels 1 to 3, 6 and 9,
-[BSIM3 and BSIM4](docs/guide/netlist.md#bsim3-and-bsim4), the latter two also in bins, as the open PDKs
+BSIM1, BSIM2, [BSIM3 and BSIM4](docs/guide/netlist.md#bsim3-and-bsim4) and
+[BSIMSOI](docs/guide/netlist.md#transistors-on-an-insulator), the latter three also in bins, as the open PDKs
 [SKY130 and GF180MCU](docs/guide/pdk.md) have them. Models in [Verilog-A](docs/guide/verilog-a.md), such as PSP103 of IHP SG13G2
-and the [open models](docs/guide/verilog-a.md#checked-models) BSIM-BULK, BSIM-CMG, BSIM-SOI, HICUM and MEXTRAM,
+and the [open models](docs/guide/verilog-a.md#checked-models) BSIM-BULK, BSIM-CMG, BSIM-SOI 4.7 and MEXTRAM,
 are compiled from their source text. [Digital modules in Verilog](docs/guide/verilog.md) run beside the analog circuit, and
 [modules in Verilog-AMS](docs/guide/verilog-ams.md) have analog and digital parts. The
 [roadmap](docs/plan.md) shows what comes next.

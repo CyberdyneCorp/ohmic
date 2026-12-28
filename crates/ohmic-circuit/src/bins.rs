@@ -47,7 +47,7 @@ impl Elaborator {
         if bins.is_empty() {
             let message = format!(
                 "the model `{name}` is not defined; `{name}.1` and the like stand for it only as \
-                 BSIM3 or BSIM4 cards with `lmin`, `lmax`, `wmin` and `wmax`"
+                 BSIM3, BSIM4 or BSIMSOI cards with `lmin`, `lmax`, `wmin` and `wmax`"
             );
             self.scopes.error(code::UNKNOWN_MODEL, message, word.span);
             return None;
