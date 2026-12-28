@@ -1,1 +1,358 @@
+# What people have found about the example netlists of ngspice, for tools/ngspice_examples.py.
+#
+# A cause holds for the netlists that `files` name, as shell patterns below the folder of the distribution. If several name one, the
+# last counts. It appears only where the results do not agree, or, with `always = true`, everywhere. The verdicts are in the tool.
+
+# Netlists for PSpice, which both programs compare in that dialect.
 pspice = ["examples/digital/digital_devices/*.cir"]
+
+# --- Faults of Ohmic that this comparison has found. All are repaired. ---
+
+[[repaired]]
+files = ["examples/digital/digital_devices/counter.cir"]
+text = "Between its thresholds an `adc_bridge` had no direction, so that a slow clock never counted"
+
+[[repaired]]
+files = ["examples/xspice/pll/test_vco.cir"]
+text = "`meas ... max` of a spectrum joined the lines by straight lines of the real part: a frequency of 1 kHz instead of 878 MHz"
+
+[[repaired]]
+files = ["examples/xspice/pwm-osc/fmcw-dosc.cir", "examples/xspice/d_lut/mult4bit.spi"]
+text = "After `fft` and `linearize`, `eprvcd` knew no digital nodes, or showed levels of the evenly spaced times only"
+
+[[repaired]]
+files = ["examples/noise/baker-252-gain.cir"]
+text = "`set sqrnoise` had no effect: densities came per root hertz instead of per hertz"
+
+[[repaired]]
+files = ["examples/inductive-systems/positive-definite-*.cir"]
+text = "Three inductors whose couplings are not possible together gave no warning"
+
+[[repaired]]
+files = ["examples/TransmissionLines/ltra4_1_line.sp"]
+text = "After a diode had lost its charge, its current swung between two values from step to step: 27.6 mV for 5 ns, now three swings below 7.5 mV"
+
+[[repaired]]
+files = ["examples/TransmissionLines/cpl_ibm1.sp", "examples/TransmissionLines/cpl_ibm1a.sp"]
+text = "An open wire of a coupled line beside transistors was refused with \"no unique solution\""
+
+[[repaired]]
+files = ["examples/xspice/table/table-model-mos-?d-[35].sp"]
+text = "A ring that rested at its unstable balance did so without a word. Now there is a warning"
+
+# --- Random numbers ---
+
+[[cause]]
+verdict = "both"
+text = "Random numbers. The distributions of `sunif`, `sgauss`, `agauss`, `gauss`, `aunif`, `unif`, `limit` and `trrandom` agree within the error of 800 to 4000 samples"
+files = ["examples/Monte_Carlo/MonteCarlo.sp", "examples/Monte_Carlo/OpWien.sp", "examples/Monte_Carlo/rand_numb_test.cir"]
+
+[[cause]]
+verdict = "both"
+text = "Random transistors. 31 rings swing at 447 MHz on average in Ohmic and 444 MHz in ngspice, with a deviation of 16 and 15 MHz; the error of such a mean is 3 MHz"
+files = ["examples/Monte_Carlo/MC_ring.sp"]
+
+[[cause]]
+verdict = "both"
+text = "Random noise. The effective values, the slopes of the spectra and the times of random telegraph noise agree within the error of the samples"
+files = ["examples/transient-noise/*"]
+
+[[cause]]
+verdict = "both"
+text = "Random noise. Its effective value is 16.2 nV in Ohmic and 16.3 nV in ngspice, and behind the four filters 6.1, 4.5, 3.1 and 1.7 nV against 6.4, 4.3, 2.9 and 1.8 nV"
+files = ["examples/various/mtimeavg_test.cir"]
+
+# --- Oscillators, and circuits with more than one solution ---
+
+[[cause]]
+verdict = "both"
+text = "The ring rests at its balance in Ohmic, with a warning, and swings up from the tolerances of ngspice. With `.ic` both oscillate"
+files = ["examples/xspice/table/table-model-mos-?d-[35].sp"]
+
+[[cause]]
+verdict = "both"
+text = "Steps of an oscillator: its phase. The periods are 2.2027 and 2.1987 ns, and 2.1662 and 2.1660 ns with `reltol=1e-5`"
+files = ["examples/mos/ro_17_4.cir"]
+
+[[cause]]
+verdict = "both"
+text = "Steps of an oscillator: its phase. With `reltol=1e-5` the voltages meet, and spikes of the supply current differ by 3 %"
+files = ["examples/p-to-n-examples/switch-oscillators_inc.cir"]
+
+[[cause]]
+verdict = "both"
+text = "Steps of an oscillator: its phase. With `reltol=1e-5` in both the curves agree within 1 %"
+files = ["examples/p-to-n-examples/switch-oscillators.cir", "examples/p-to-n-examples/op-test.cir"]
+
+[[cause]]
+verdict = "both"
+text = "`dbv3` is the floor of a spectrum in decibels. The oscillation itself agrees within 0.8 %, and `pss` is no command of the ngspice here"
+files = ["examples/pss/colpitt_osc_pss_ctrl.cir"]
+
+[[cause]]
+verdict = "ngspice"
+text = "A travelling wave oscillator with `nqsmod=1`, whose drift term ngspice divides by a wrong number. The period is 230.3 ps in Ohmic and 222.7 ps in ngspice; without `nqsmod` both have 242.2 ps"
+files = ["examples/tclspice/tcl-testbench4/example.cir"]
+
+[[cause]]
+verdict = "both"
+text = "Chaos. Against the exact solution Ohmic is off by 2.2e-3 after 140 s and ngspice by 2.7e-2; after 200 s nothing agrees but the averages"
+files = ["examples/various/roessler-attractor.cir"]
+
+[[cause]]
+verdict = "both"
+text = "The latch has three operating points, `v(q)` of 0, -0.130 and -0.261 V, in both. ngspice starts at the unstable one, Ohmic at a stable one. After 0.4 ns they agree"
+files = ["examples/vbic/DFF_Y_ECL.sp", "examples/osdi/hicuml0/DFF_Y_ECL_VBIC.sp"]
+
+# --- Time steps, shown with tighter tolerances ---
+
+[[cause]]
+verdict = "both"
+text = "Time steps at steep edges. With `reltol=1e-5` or steps of a fifth both agree within 1 %"
+files = ["examples/snapshot/adder_mos.cir", "examples/snapshot/adder_mos_circ.cir", "examples/soa/nic_soa.cir", "examples/various/v-i-sources-am-ffm.cir", "examples/vdmos/inv_vdmos.sp", "examples/wave/jimi_fuzz.cir", "examples/xspice/see/CMOSComparator/Fig27_12_see.sp", "examples/xspice/see/CMOSOpAmp/CMOS-OP1.cir", "examples/xspice/table/table-model-bip-2d-2.sp", "tests/general/mosamp.cir", "tests/general/rca3040.cir", "tests/general/schmitt.cir", "tests/mos6/mos6inv.cir"]
+
+[[cause]]
+verdict = "both"
+text = "Time steps at the spikes of the supply current: 5.3e-2 of it, and 1.2e-2 with `reltol=1e-5` in both"
+files = ["examples/plot/inv-chain-pyplot.cir"]
+
+# --- Transmission lines. The reference is a ladder of 48 or 64 exact sections, or the inverse Laplace transform. ---
+
+[[cause]]
+verdict = "ngspice"
+text = "Its line `txl` is an approximation. Against the exact line it is 0.49 V of 5 V off, Ohmic 5 mV"
+files = ["*/txl1_1_line.*"]
+
+[[cause]]
+verdict = "ngspice"
+text = "Its line `txl` is an approximation. Against the exact line it is 1.8 V of 5 V off, Ohmic 0.01 V"
+files = ["*/txl2_3_line.*"]
+
+[[cause]]
+verdict = "ngspice"
+text = "The steps of its line are too long: edges up to 1 ns off against exact sections, Ohmic 63 ps. With `reltol=1e-4` 67 and 27 ps"
+files = ["*/txl3_1_line.*"]
+
+[[cause]]
+verdict = "ngspice"
+text = "Its line `txl` is 0.41 V of 2.2 V off against exact sections, Ohmic 25 mV of 5.2 V"
+files = ["*/txl4_1_line.*"]
+
+[[cause]]
+verdict = "ngspice"
+text = "Its line `ltra` is 0.13 V off against exact sections, Ohmic 6.4 mV"
+files = ["*/ltra1_1_line.*"]
+
+[[cause]]
+verdict = "ngspice"
+text = "Its line `ltra` is 3.6 mV of 6.8 mV off at `v(14)`, Ohmic 0.12 mV"
+files = ["*/ltra1_4_line.*"]
+
+[[cause]]
+verdict = "ngspice"
+text = "Its line `ltra` is 0.21 V off against exact sections, and 0.06 V with `reltol=1e-4`; Ohmic 3.5 mV"
+files = ["*/ltra2_2_line.*"]
+
+[[cause]]
+verdict = "ngspice"
+text = "Its line `ltra` is 0.85 V of 5 V off against exact sections, even with `reltol=1e-4`; Ohmic agrees with them"
+files = ["*/ltra3_2_line.*"]
+
+[[cause]]
+verdict = "ngspice"
+text = "The steps of its line are too long: it misses edges, and others are 0.87 ns off. Ohmic is 0.19 ns off at the slowest, and 28 ps with `reltol=1e-4`"
+files = ["*/ltra4_1_line.*"]
+
+[[cause]]
+verdict = "ngspice"
+text = "Its line `ltra` is 95 mV of 1.8 V off against exact sections, Ohmic 25 mV of 5.2 V"
+files = ["*/ltra5_1_line.*"]
+
+[[cause]]
+verdict = "ngspice"
+text = "One edge at `v(x3.3)` is missing, and others are up to 25 ps off. In Ohmic all are there, within 24 ps, where ladders of 16 and 48 sections differ by 32 ps"
+files = ["*/ltra6_2_line.*"]
+
+[[cause]]
+verdict = "ngspice"
+text = "Its line `ltra` is 36 mV of 0.18 V off against exact sections, Ohmic 2 mV of 0.25 V"
+files = ["*/ltra7_4_line.*"]
+
+[[cause]]
+verdict = "ngspice"
+text = "Its line `cpl` is 3.3 mV of 7.3 mV off at `v(14)` against exact sections, Ohmic 1.6 mV"
+files = ["*/cpl1_4_line.*"]
+
+[[cause]]
+verdict = "ngspice"
+text = "Takes only 96 points and is 1.8 V off against exact sections; Ohmic agrees with them"
+files = ["*/cpl2_2_line.*"]
+
+[[cause]]
+verdict = "ngspice"
+text = "Its line `cpl` is 67 mV of 5 V off against the inverse Laplace transform at any tolerance, Ohmic 15 mV"
+files = ["*/cpl3_4_line.*"]
+
+[[cause]]
+verdict = "ngspice"
+text = "Extra edges, and others up to 0.19 ns off even with `reltol=1e-4`. Ohmic is within 7.5 ps of exact sections"
+files = ["*/cpl4_txl_2_line.*"]
+
+[[cause]]
+verdict = "ngspice"
+text = "The open wires start at 0 V, though without charge they have -0.261 and -0.150 V. The other waves are 37 mV of 0.57 V off against exact sections, in Ohmic 8 mV of 0.69 V"
+files = ["*/cpl_ibm1.sp", "*/cpl_ibm1a.sp"]
+
+[[cause]]
+verdict = "ngspice"
+text = "Its line `cpl` is 4.9 mV of 35 mV off against exact sections, Ohmic 0.6 mV"
+files = ["*/cpl_ibm2.*"]
+
+[[cause]]
+verdict = "ngspice"
+text = "Its line `cpl` is 0.25 V of 1 V off, and 0.03 V with `reltol=1e-4`; Ohmic 3 mV"
+files = ["*/cpl_ibm3.*"]
+
+[[cause]]
+verdict = "ngspice"
+text = "Up to 93 mV off after the edges against the exact solution of this line without losses, Ohmic 0.04 mV"
+files = ["examples/xspice/transmission_lines/cpline_tran.cir"]
+
+[[cause]]
+verdict = "ngspice"
+text = "Impedances and permittivity of `cpmlin` with `model=0` do not fit the paper they are from; see the differences"
+files = ["examples/xspice/transmission_lines/cpmline_ac.cir"]
+
+[[cause]]
+verdict = "both"
+text = "Edges of 10 ps with steps of 10 ps. With steps of 1 ps the levels between the edges agree within 0.02 %, and the edges within 1 ps"
+files = ["examples/xspice/transmission_lines/mlin_tran.cir"]
+
+# --- Digital ---
+
+[[cause]]
+verdict = "ngspice"
+text = "One delay for all rules of a `PINDLY`, and the maximum where the typical one is missing. The logic is the same. Flip-flops start at 0 instead of unknown"
+files = ["examples/digital/digital_devices/*.cir"]
+
+[[cause]]
+verdict = "ngspice"
+text = "A stronger `d_source` against a weaker output gives an unknown level, and delays of flip-flops are 15 ns instead of the 8.3 ns of the model"
+files = ["examples/digital/digital_devices/ex5.cir"]
+
+[[cause]]
+verdict = "both"
+text = "Both count the same. Flip-flops without a reset are unknown at the start in Ohmic, as in PSpice, and 0 in ngspice"
+files = ["examples/digital/digital_devices/counter.cir", "examples/digital/digital_devices/xspice_c4.cir"]
+
+[[cause]]
+verdict = "ngspice"
+text = "A bridge switches at the end of a time step instead of at the threshold"
+files = ["examples/xspice/various/xspice_c3.cir", "examples/xspice/various/ro_nand_digi.cir", "examples/digital/auto_bridge/vcc.cir"]
+
+[[cause]]
+verdict = "ohmic lacks"
+text = "`pre_set auto_bridge`, with a warning. With the bridges written as elements both agree within 2e-16"
+files = ["examples/digital/auto_bridge/adder_family.cir"]
+
+[[cause]]
+verdict = "ngspice"
+text = "The edges of `d_osc` are up to half a period off. In Ohmic they are at the phase of the integrated frequency"
+files = ["examples/xspice/state/state-machine.cir", "examples/xspice/pwm-osc/fmcw-dosc.cir"]
+
+[[cause]]
+verdict = "ngspice"
+text = "The edges of `d_pwm` are up to 236 ns of 833 ns off against its formula, those of Ohmic 0"
+files = ["examples/xspice/pwm-osc/pwm-sin.cir"]
+
+[[cause]]
+verdict = "ngspice"
+text = "Steps over the edge of an input, from 550.00 to 552.81 us, and misses the 40 ns in which the level is unknown"
+files = ["examples/xspice/d_lut/mult4bit.spi"]
+
+[[cause]]
+verdict = "ngspice"
+text = "The delay behind the clock varies from 3.5 to 4.5 ns. Of 24990 bits 3000 differ from an exact calculation, in Ohmic 36"
+files = ["examples/xspice/delta-sigma/mod1-ct-test.cir"]
+
+# --- Models and analyses ---
+
+[[cause]]
+verdict = "ngspice"
+text = "The memristor is off by 0.11 V of 4.2 V against its equation, Ohmic by 1.6 mV"
+files = ["examples/memristor/memristor_x.sp"]
+
+[[cause]]
+verdict = "ngspice"
+text = "`avg` and `integ` add up the wrong intervals; see the differences"
+files = ["examples/measure/rc-meas-ac-control.sp", "examples/measure/simple-meas-tran.sp", "examples/various/integrate1.cir"]
+
+[[cause]]
+verdict = "ohmic lacks"
+text = "`alter` of the width to another bin of the model. It is an error message, and what follows has the old width"
+files = ["examples/measure/mos-meas-dc-control*.sp"]
+
+[[cause]]
+verdict = "ngspice"
+text = "`inoise_total` is not the integral of its own spectrum; see the differences. The spectra agree"
+files = ["examples/noise/resdiv.cir", "examples/noise/resdiv_gain.cir", "examples/noise/bipolar-noise.cir", "examples/various/bjtnoise.cir", "tests/vbic/noise_scale_test.cir"]
+
+[[cause]]
+verdict = "ngspice"
+text = "Breakdown of a diode: 0.24 V more than the current `ibv` at `bv` gives. By hand 7.9647 V, as in Ohmic"
+files = ["examples/numparam/pintest.cir"]
+
+[[cause]]
+verdict = "ngspice"
+text = "The conductance `gm` of the model is off, against slopes of its own direct currents; those of Ohmic agree within 0.2 %"
+files = ["examples/vbic/vbic_ac_par.sp"]
+
+[[cause]]
+verdict = "ngspice"
+text = "Rounds the corners of tables: the limiter `GD51` passes 93 nA at -94 uV, where its table has 1e-14 A"
+files = ["examples/p-to-n-examples/OP_MCP6041.cir"]
+
+[[cause]]
+verdict = "ngspice"
+text = "Joins real and imaginary parts between the rows of a frequency table. Decibels and phase, as in PSpice, are nearer to the filter behind the table"
+files = ["examples/sp/filter.sp"]
+
+[[cause]]
+verdict = "ngspice"
+text = "`.sens` by `area`, `bf`, `rb` and `temp` contradicts its own operating points: 0.135 instead of 4.685 for `area`. Those of Ohmic agree with them"
+files = ["*/diffpair.cir"]
+
+[[cause]]
+verdict = "ngspice"
+text = "Finds no operating point and stops after 26 ms of 10 s"
+files = ["examples/probe/Dual-NMOS-amp.cir"]
+
+[[cause]]
+verdict = "ohmic lacks"
+text = "`stop` and `resume`, with an error message. The run goes on without the changes that they make room for"
+files = ["tests/regression/misc/resume-1.cir", "examples/xspice/pll/pll-xspice-fstep.cir"]
+
+[[cause]]
+verdict = "ngspice"
+text = "Gives a resistor without width an infinite resistance, silently. Ohmic refuses it"
+files = ["tests/resistance/res_array.cir"]
+
+[[cause]]
+verdict = "agree by hand"
+text = "The operating point is zero in both, as nothing drives the inductors"
+files = ["examples/inductive-systems/positive-definite-*.cir"]
+
+[[cause]]
+verdict = "agree by hand"
+text = "The fundamental is 40.21827 V in Ohmic and 40.21828 V in ngspice. What differs is the phase of harmonics near zero"
+files = ["examples/vdmos/100W.sp"]
+
+[[cause]]
+verdict = "agree by hand"
+text = "The tables they write agree within 7e-6 A of 14 mA. The rest are vectors of a script, which the programs pad in different ways"
+files = ["examples/xspice/table/table-generator-*.sp"]
+
+[[cause]]
+verdict = "agree by hand"
+text = "The program prints the same lines"
+files = ["tests/regression/misc/dollar-1.cir"]
