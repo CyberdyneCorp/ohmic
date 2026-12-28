@@ -7,7 +7,7 @@ import { mountLesson } from "./lesson";
 interface Call {
   text: string;
   begin: () => void;
-  end: (value?: number) => Promise<void>;
+  end: (value?: number, status?: string) => Promise<void>;
 }
 
 const { calls, stop } = vi.hoisted(() => {
@@ -20,9 +20,9 @@ const settle = async () => {
   await vi.dynamicImportSettled();
 };
 
-const resultOf = (value: number) =>
+const resultOf = (value: number, status = "done") =>
   ({
-    status: "done",
+    status,
     progress: { fraction: 1, text: "" },
     diagnostics: [],
     analyses: [{ name: "op", kind: "op" }],
@@ -38,7 +38,7 @@ vi.mock("./tools", async (original) => ({
     stop,
     run: ({ netlist }: SimulationRequest, _update: unknown, begin: () => void) =>
       new Promise<SimulationResult>((resolve) => {
-        const end = (value = 3) => (resolve(resultOf(value)), settle());
+        const end = (value = 3, status = "done") => (resolve(resultOf(value, status)), settle());
         calls.push({ text: netlist.text, begin, end });
       }),
   },
@@ -291,4 +291,53 @@ test("of the netlists that read a file, only one has a step at a time", async ()
   button(/^Undo$/).click();
   expect(file()).toContain("x = 1;");
   expect(button(/^Undo$/)).toBeUndefined();
+});
+
+test("a netlist that fails on purpose shows its error again after a step", async () => {
+  await mount(`${figure(1)}<p>${note("try", 1, "with R2 out 0 2k")}</p>`);
+  seen(0);
+  await settle();
+  await calls[0]!.end(0, "failed");
+  button(/^Try R2/).click();
+  await settle();
+  await calls[1]!.end(4.5);
+  expect(document.querySelector(".circuit-result")?.textContent).toContain("Finished");
+  button(/^Undo$/).click();
+  expect(document.querySelector(".circuit-result")?.textContent).toContain("An analysis failed");
+  expect(document.querySelector(".circuit-result")?.textContent).not.toContain("4.500 V");
+  expect(calls).toHaveLength(2);
+});
+
+test("a netlist whose own result is not known runs again when its changes are undone", async () => {
+  await mount(figure(1));
+  button("^Change$").click();
+  const field = document.querySelector("textarea")!;
+  field.value = field.value.replace("1k", "2k");
+  field.dispatchEvent(new Event("input"));
+  button("^Run$").click();
+  await settle();
+  await calls[0]!.end(4.5);
+  button(/^Undo changes$/).click();
+  await settle();
+  expect(calls.map(({ text }) => /out 0 (..)/.exec(text)?.[1])).toEqual(["2k", "1k"]);
+  await calls[1]!.end(3);
+  expect(document.querySelector(".circuit-result")?.textContent).toContain("3.000 V");
+});
+
+test("Undo changes during a simulation ends it, so that its result does not come later", async () => {
+  await mount(figure(1));
+  seen(0);
+  await settle();
+  await calls[0]!.end(3);
+  button("^Change$").click();
+  const field = document.querySelector("textarea")!;
+  field.value = field.value.replace("1k", "2k");
+  button("^Run$").click();
+  await settle();
+  button(/^Undo changes$/).click();
+  await settle();
+  await calls[1]!.end(4.5);
+  expect(deck()).toContain("R2 out 0 1k");
+  expect(document.querySelector(".circuit-result")?.textContent).toContain("3.000 V");
+  expect(button("^Run$")).toBeDefined();
 });

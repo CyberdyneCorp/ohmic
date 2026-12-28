@@ -142,13 +142,16 @@ export class Circuit {
   undone(): void {
     const { step } = this.#step ?? {};
     this.#step = null;
+    if (!this.isCurrent) this.#drop();
     step?.left();
     this.#showWritten();
   }
 
   /** The result of the page again, once its netlist is there again. */
   #showWritten(): void {
-    if (this.#isChanged || !this.#written || !this.#display) return;
+    if (this.#isChanged || this.#place.hidden) return;
+    // Without it, what stands there would belong to another netlist.
+    if (!this.#written) return void this.run("reader");
     this.#ran = this.#key;
     this.#show(this.#written, true);
   }
@@ -215,7 +218,7 @@ export class Circuit {
     this.#showState();
     await this.#prepare();
     const outcome = await run.ended;
-    if (isWritten && outcome.result?.status === "done") this.#written = outcome.result;
+    if (isWritten) this.#keep(outcome.result);
     if (this.#run !== run) return outcome;
     this.#run = null;
     this.#showState();
@@ -236,8 +239,13 @@ export class Circuit {
     if (this.#written) return this.#written;
     const currents = "drawing" in this.figure.dataset;
     const { result } = await this.#queue.add({ netlist: this.changed(), by: "reader", currents }).ended;
-    if (result?.status === "done") this.#written = result;
+    this.#keep(result);
     return this.#written;
+  }
+
+  /** Some lessons have a netlist that fails, and its error is its result. */
+  #keep(result: SimulationResult | null): void {
+    if (result && ["done", "failed", "invalid"].includes(result.status)) this.#written = result;
   }
 
   // What the reader sees
