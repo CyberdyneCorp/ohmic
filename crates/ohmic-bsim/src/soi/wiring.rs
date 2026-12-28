@@ -2,10 +2,9 @@
 
 use ohmic_base::Unknown;
 use ohmic_device::{EvalContext, Layout, Stamps};
-use ohmic_models::kit::{Conductance, Dual, Flow};
+use ohmic_models::kit::{Conductance, Dual, Flow, Web};
 
 use super::nodes::{Contact, Nodes, Shape};
-use super::web::Web;
 
 /// The other end of the voltages that are not between two nodes.
 const GROUND: Unknown = Unknown::GROUND;

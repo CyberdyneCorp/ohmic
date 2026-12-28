@@ -6,7 +6,6 @@ mod law;
 mod maths;
 mod nodes;
 mod v4;
-mod web;
 mod wiring;
 
 use ohmic_base::SimResult;

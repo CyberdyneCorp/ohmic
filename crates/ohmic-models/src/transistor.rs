@@ -1,17 +1,16 @@
-//! Parameters of an element that BSIM3 and BSIM4 share.
+//! Parameters that the elements of field-effect transistors share.
 
+use crate::params::{Reader, above_zero, device_error, finite, not_negative};
+use crate::physics::{CELSIUS, InstanceTemperature};
+use crate::tune::multiplier;
 use ohmic_base::SimResult;
 use ohmic_device::{ModelCard, Tunable};
-use ohmic_models::kit::{
-    CELSIUS, InstanceTemperature, Reader, above_zero, device_error, finite, multiplier,
-    not_negative,
-};
 
 /// Length and width when the element gives none, in metres. ngspice has the same.
 const DEFAULT_SIZE: f64 = 5e-6;
 
 /// A parameter of an element.
-pub(crate) enum Field<'a> {
+pub enum Field<'a> {
     /// One that always has a value.
     Number(&'a mut f64),
     /// One that may be left open.
@@ -19,10 +18,11 @@ pub(crate) enum Field<'a> {
 }
 
 /// The parameters of an element by name, to read and change them.
-pub(crate) trait Adjustable: Copy {
+pub trait Adjustable: Copy {
     /// The parameter `name`, if a number may change it.
     fn field(&mut self, name: &str) -> Option<Field<'_>>;
 
+    /// Its temperature.
     fn temperature(&mut self) -> &mut InstanceTemperature;
 
     /// Changes the parameter `name` of the element `element`. Returns false when
@@ -81,22 +81,22 @@ pub(crate) trait Adjustable: Copy {
 
 /// The channel as drawn, and its changes for one element.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct Channel {
+pub struct Channel {
     /// Drawn length in metres.
-    pub(crate) length: f64,
+    pub length: f64,
     /// Drawn width in metres, of all fingers together.
-    pub(crate) width: f64,
+    pub width: f64,
     /// Number of equal transistors in parallel.
-    pub(crate) multiplier: f64,
+    pub multiplier: f64,
     /// Added to the threshold, in volts: `delvto`.
-    pub(crate) threshold_shift: f64,
+    pub threshold_shift: f64,
     /// Factor on the low-field mobility: `mulu0`.
-    pub(crate) mobility_factor: f64,
+    pub mobility_factor: f64,
 }
 
 impl Channel {
     /// Reads `l`, `w`, `m`, `mulu0` and the names in `shift`.
-    pub(crate) fn read(reader: &mut Reader<'_>, shift: &[&'static str]) -> SimResult<Self> {
+    pub fn read(reader: &mut Reader<'_>, shift: &[&'static str]) -> SimResult<Self> {
         Ok(Self {
             threshold_shift: reader.or(shift, 0.0)?,
             mobility_factor: reader.or(&["mulu0"], 1.0)?,
@@ -105,7 +105,7 @@ impl Channel {
     }
 
     /// Reads `l`, `w` and `m`, for a model that has no more.
-    pub(crate) fn bare(reader: &mut Reader<'_>) -> SimResult<Self> {
+    pub fn bare(reader: &mut Reader<'_>) -> SimResult<Self> {
         Ok(Self {
             length: reader.positive(&["l"], DEFAULT_SIZE)?,
             width: reader.positive(&["w"], DEFAULT_SIZE)?,
@@ -115,7 +115,8 @@ impl Channel {
         })
     }
 
-    pub(crate) fn field(&mut self, name: &str) -> Option<Field<'_>> {
+    /// The parameter `name`, if it is one of these.
+    pub fn field(&mut self, name: &str) -> Option<Field<'_>> {
         let number = match name {
             "l" => &mut self.length,
             "w" => &mut self.width,
@@ -130,7 +131,7 @@ impl Channel {
     /// Fails when a changed size belongs to another bin of the model than
     /// `card`: the other cards are not known any more once a circuit is built.
     /// The bin may be for the width of one of the `fingers`.
-    pub(crate) fn check_bin(&self, name: &str, card: &ModelCard, fingers: f64) -> SimResult<()> {
+    pub fn check_bin(&self, name: &str, card: &ModelCard, fingers: f64) -> SimResult<()> {
         let Self { length, width, .. } = *self;
         let fits = card
             .bin
@@ -150,20 +151,24 @@ impl Channel {
 /// The source and drain regions. `None` is what the element does not give, for
 /// which some models work out a value of their own.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub(crate) struct Junctions {
+pub struct Junctions {
     /// Area in square metres: `ad`, `as`.
-    pub(crate) drain_area: Option<f64>,
-    pub(crate) source_area: Option<f64>,
+    pub drain_area: Option<f64>,
+    /// The same at the source.
+    pub source_area: Option<f64>,
     /// Perimeter in metres: `pd`, `ps`.
-    pub(crate) drain_perimeter: Option<f64>,
-    pub(crate) source_perimeter: Option<f64>,
+    pub drain_perimeter: Option<f64>,
+    /// The same at the source.
+    pub source_perimeter: Option<f64>,
     /// Number of squares of the diffusion: `nrd`, `nrs`.
-    pub(crate) drain_squares: Option<f64>,
-    pub(crate) source_squares: Option<f64>,
+    pub drain_squares: Option<f64>,
+    /// The same at the source.
+    pub source_squares: Option<f64>,
 }
 
 impl Junctions {
-    pub(crate) fn read(reader: &mut Reader<'_>) -> SimResult<Self> {
+    /// Reads all of them.
+    pub fn read(reader: &mut Reader<'_>) -> SimResult<Self> {
         Ok(Self {
             drain_area: magnitude(reader, "ad")?,
             source_area: magnitude(reader, "as")?,
@@ -174,7 +179,8 @@ impl Junctions {
         })
     }
 
-    pub(crate) fn field(&mut self, name: &str) -> Option<Field<'_>> {
+    /// The parameter `name`, if it is one of these.
+    pub fn field(&mut self, name: &str) -> Option<Field<'_>> {
         let open = match name {
             "ad" => &mut self.drain_area,
             "as" => &mut self.source_area,
@@ -190,15 +196,16 @@ impl Junctions {
 
 /// Where the solution starts: `off`, `ic` and its parts.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub(crate) struct InitialVoltages {
+pub struct InitialVoltages {
     /// Whether the transistor is off in the first iteration.
-    pub(crate) off: bool,
+    pub off: bool,
     /// Initial `vds`, `vgs` and `vbs` with their real signs.
-    pub(crate) voltages: [Option<f64>; 3],
+    pub voltages: [Option<f64>; 3],
 }
 
 impl InitialVoltages {
-    pub(crate) fn read(reader: &mut Reader<'_>) -> SimResult<Self> {
+    /// Reads `off`, `ic` and its parts.
+    pub fn read(reader: &mut Reader<'_>) -> SimResult<Self> {
         let off = reader.flag("off")?;
         let list = reader.list("ic", 3)?;
         let mut voltages = [None; 3];
@@ -208,14 +215,15 @@ impl InitialVoltages {
         Ok(Self { off, voltages })
     }
 
-    pub(crate) fn field(&mut self, name: &str) -> Option<Field<'_>> {
+    /// The parameter `name`, if it is one of these.
+    pub fn field(&mut self, name: &str) -> Option<Field<'_>> {
         let index = ["icvds", "icvgs", "icvbs"].iter().position(|known| *known == name)?;
         Some(Field::Open(&mut self.voltages[index]))
     }
 
     /// The first guess for `vgs`, `vds` and `vbs`, with the sign of an n-channel
     /// transistor with this `threshold`.
-    pub(crate) fn start(&self, polarity: f64, threshold: f64) -> [f64; 3] {
+    pub fn start(&self, polarity: f64, threshold: f64) -> [f64; 3] {
         match self.voltages {
             [None, None, None] if self.off => [0.0; 3],
             // Just conducting.
@@ -225,7 +233,7 @@ impl InitialVoltages {
     }
 
     /// `vgs`, `vds` and `vbs` where they are given, and those of the nodes elsewhere.
-    pub(crate) fn over(&self, polarity: f64, [vgs, vds, vbs]: [f64; 3]) -> [f64; 3] {
+    pub fn over(&self, polarity: f64, [vgs, vds, vbs]: [f64; 3]) -> [f64; 3] {
         let or = |given: Option<f64>, node| given.map_or(node, |volts| polarity * volts);
         let [given_vds, given_vgs, given_vbs] = self.voltages;
         [or(given_vgs, vgs), or(given_vds, vds), or(given_vbs, vbs)]
@@ -233,7 +241,7 @@ impl InitialVoltages {
 }
 
 /// A number that is zero or more, if given.
-pub(crate) fn magnitude(reader: &mut Reader<'_>, name: &'static str) -> SimResult<Option<f64>> {
+pub fn magnitude(reader: &mut Reader<'_>, name: &'static str) -> SimResult<Option<f64>> {
     match reader.number(&[name])? {
         None => Ok(None),
         Some(_) => reader.magnitude(&[name], 0.0).map(Some),
@@ -241,7 +249,7 @@ pub(crate) fn magnitude(reader: &mut Reader<'_>, name: &'static str) -> SimResul
 }
 
 /// One of the whole numbers in `allowed`, if given: a switch between equations.
-pub(crate) fn switch(
+pub fn switch(
     reader: &mut Reader<'_>,
     name: &'static str,
     allowed: &'static [i32],
