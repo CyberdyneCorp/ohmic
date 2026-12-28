@@ -10,7 +10,12 @@ interface WorkerScope {
 }
 
 const scope = globalThis as unknown as WorkerScope;
-const ready = start();
+const textOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
+start().then(
+  () => scope.postMessage({ type: "ready" }),
+  (error: unknown) => scope.postMessage({ type: "unloaded", message: textOf(error) }),
+);
 
 /** The memory of columns moves to the page instead of being copied. */
 function buffers(event: SimulationEvent): Transferable[] {
@@ -33,13 +38,12 @@ function answer(message: ToWorker): void {
   scope.postMessage({ type: "done", id });
 }
 
-scope.onmessage = async ({ data }) => {
+/** Messages come only after `ready`. */
+scope.onmessage = ({ data }) => {
   try {
-    await ready;
     answer(data);
   } catch (error) {
     // After a panic the memory of the simulator cannot be trusted any more.
-    const message = error instanceof Error ? error.message : String(error);
-    scope.postMessage({ type: "crashed", message });
+    scope.postMessage({ type: "crashed", message: textOf(error) });
   }
 };

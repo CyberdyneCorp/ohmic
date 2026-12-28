@@ -5,6 +5,7 @@ let value: number;
 let ran: number[];
 let note: string;
 let slides: Slides;
+let isLoaded: boolean;
 
 const now = () => performance.now();
 const move = (to: number) => {
@@ -16,11 +17,12 @@ const end = () => slides.ended(now());
 
 beforeEach(() => {
   vi.useFakeTimers();
-  [value, ran, note] = [0, [0], ""];
+  [value, ran, note, isLoaded] = [0, [0], "", true];
   slides = new Slides({
     start: () => {
       ran.push(value);
-      slides.started(now());
+      slides.started();
+      if (isLoaded) slides.began(now());
     },
     isCurrent: () => ran.at(-1) === value,
     note: (text) => (note = text),
@@ -83,9 +85,22 @@ test("a circuit that became quick follows again", () => {
 });
 
 test("a run that somebody else began is no measure", () => {
-  slides.started(now());
+  slides.started();
+  slides.began(now());
   pass(10 * PATIENCE);
   end();
   move(1);
   expect(ran).toEqual([0, 1]);
+});
+
+test("loading the simulator does not make a circuit slow", () => {
+  isLoaded = false;
+  move(1);
+  pass(10 * PATIENCE);
+  move(2);
+  expect(note).toBe("");
+  slides.began(now());
+  pass(20);
+  end();
+  expect(ran).toEqual([0, 1, 2]);
 });

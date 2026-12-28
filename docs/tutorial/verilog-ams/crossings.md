@@ -109,6 +109,8 @@ R1 out 0 10k
 .end
 ```
 
+<!-- slide Frequency in Hz: Vin in 0 sin(0 2 [600 to 2k]) -->
+
 800 Hz have a period of 1.25 ms, and the output shows 1.250 V<!-- = after --> once the second crossing has come.
 
 `$realtime` is the time in the unit of `` `timescale ``, here microseconds. It is rounded to the second number, the
@@ -165,6 +167,7 @@ that stays analog, and the second one for a number to calculate with.
 - Let the period meter write its result: add `$display("%0.3f us", period);` as the last line behind `always`. The text
   shows below the circuit. The first line is 0, as one crossing does not make a period.
 - Let the holder take the voltage at both edges, `@(posedge clk or negedge clk)`.
+  <!-- try: circuit 3: in holder.vams: @(posedge clk) -> @(posedge clk or negedge clk) -->
 
 ## Question
 

@@ -9,14 +9,14 @@
 <path class="sch-filled" d="M27.00 0.00L20.00 3.15L20.00 -3.15Z" fill="currentColor"/>
 </g>
 <text class="sch-name" x="14" y="13.25" text-anchor="start" dominant-baseline="central" font-weight="700">I1</text>
-<text class="sch-value" x="14" y="26.75" text-anchor="start" dominant-baseline="central">1 mA</text>
+<text class="sch-value" x="14" y="26.75" text-anchor="start" dominant-baseline="central" data-part="I1">1 mA</text>
 </g>
 <g>
 <g transform="translate(70 0) rotate(90)">
 <path class="sch-lines" d="M0 0H17.5M17.5 -8V8M22.5 -8V8M22.5 0H40" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
 </g>
 <text class="sch-name" x="82" y="13.25" text-anchor="start" dominant-baseline="central" font-weight="700">C1</text>
-<text class="sch-value" x="82" y="26.75" text-anchor="start" dominant-baseline="central">1 nF</text>
+<text class="sch-value" x="82" y="26.75" text-anchor="start" dominant-baseline="central" data-part="C1">1 nF</text>
 </g>
 <g transform="translate(0 40) rotate(0)">
 <path class="sch-lines" d="M0 0V7M-8 7H8M-5 11H5M-2 15H2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>

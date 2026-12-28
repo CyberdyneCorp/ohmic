@@ -42,6 +42,8 @@ export interface Arrangement {
 const NODE_READINGS = 40;
 /** Values change with time, and stay where they are. So they get the room of a long one. */
 const LONG_VALUE = "-88.8 mV";
+/** Voltages that are not known yet, to keep room for them. */
+export const longVoltage: Show = (signal) => (signal.startsWith("v(") ? LONG_VALUE : "");
 /** Most values need no more than this. */
 const SHORT_VALUE = "88.8 V";
 const wider = (text: string, other: string): string =>

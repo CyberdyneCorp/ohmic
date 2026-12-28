@@ -7,6 +7,7 @@ import { escape } from "../html.ts";
 import { BASE } from "./address.ts";
 import { type Files, fileName, filesFor, readFiles } from "./files.ts";
 import { codeHtml, isShell, netlistHtml } from "./highlight.ts";
+import { noteHtml, readNote } from "./notes.ts";
 
 export interface Heading {
   depth: number;
@@ -37,6 +38,8 @@ export interface Surroundings {
   link(href: string): string;
   /** The text of an SVG file beside the page. */
   picture(href: string): string;
+  /** Whether the netlists run by themselves, as in the lessons. */
+  runs?: boolean;
 }
 
 /** Marks a whole netlist that runs. GitHub only looks at the first word. */
@@ -86,19 +89,30 @@ function readSections(tokens: Token[], headings: Heading[]): Section[] {
 
 const NO_SCRIPTS = '<p class="circuit-note">Only the program on your computer runs this netlist, not this page.</p>';
 
-/** A netlist with a link to the simulator. `src/docs/circuits.ts` adds the buttons to run and change it. */
-async function circuitHtml(text: string, all: Files): Promise<string> {
+/** What the page needs to know about a netlist. */
+interface CircuitOptions {
+  /** From 1. */
+  number: number;
+  /** The name of the drawing above that shows it, or an empty text. */
+  drawing: string;
+  /** Whether it runs by itself. */
+  runs: boolean;
+}
+
+/** A netlist with a link to the simulator. `src/docs/circuit.ts` adds the buttons to run and change it. */
+async function circuitHtml(text: string, all: Files, { number, drawing, runs }: CircuitOptions): Promise<string> {
   const files = filesFor(text, all);
   const title = escape(text.split("\n", 1)[0] ?? "");
   const netlist = `<pre class="deck" tabindex="0" aria-label="Netlist: ${title}"><code>${netlistHtml(text, true)}</code></pre>`;
-  if (!runsHere(text, files)) return `<figure class="circuit">${netlist}<div class="circuit-bar">${NO_SCRIPTS}</div></figure>`;
+  if (!runsHere(text, files)) return `<figure class="circuit" id="circuit-${number}">${netlist}<div class="circuit-bar">${NO_SCRIPTS}</div></figure>`;
   const circuit = await packCircuit({ kind: "netlist", netlist: { text: `${text}\n`, files } });
   if (circuit === null) throw new Error(`this netlist is too long for a link: ${title}`);
   const link = `<a class="button" href="${BASE}#/simulator?circuit=${circuit}">Open in the simulator</a>`;
-  return `<figure class="circuit" data-circuit="${Object.keys(files).join(" ")}">${netlist}<div class="circuit-bar">${link}</div></figure>`;
+  const about = `${runs ? " data-auto" : ""}${drawing && ` data-drawing="${drawing}"`}`;
+  return `<figure class="circuit" id="circuit-${number}" data-circuit="${Object.keys(files).join(" ")}"${about}>${netlist}<div class="circuit-bar">${link}</div></figure>`;
 }
 
-/** A file that netlists of the page read. `src/docs/circuits.ts` adds the button to change it. */
+/** A file that netlists of the page read. `src/docs/circuit.ts` adds the button to change it. */
 function fileHtml(name: string, text: string, language: string): string {
   const code = language === "spice" ? netlistHtml(text, false) : codeHtml(text, language);
   return (
@@ -120,21 +134,29 @@ function codeBlock(text: string, language: string): string {
   return `<pre class="${name}" tabindex="0" aria-label="${label}"><code>${codeHtml(text, language)}</code></pre>`;
 }
 
+/** The name of a drawing, such as `divider` for `divider.svg`. */
+const nameOf = (href: string): string => /([\w-]+)\.svg$/.exec(href)?.[1] ?? "";
+
 /** Drawings go into the page itself, so that `currentColor` follows its colours. */
-function drawing(svg: string, description: string): string {
+function drawing(svg: string, name: string, description: string): string {
   if (/<(script|foreignObject|style)\b|\son\w+=|href=/i.test(svg)) {
     throw new Error("a drawing must not have scripts, styles or links");
   }
   const label = `role="img" aria-label="${escape(description)}"`;
-  return svg.slice(svg.indexOf("<svg")).trim().replace("<svg", `<svg class="drawing" ${label}`);
+  return svg.slice(svg.indexOf("<svg")).trim().replace("<svg", `<svg class="drawing" data-name="${name}" ${label}`);
 }
 
-/** Comments vanish. A part that opens on demand, such as an answer, is the only HTML that a text may have. */
-function htmlOf(text: string): string {
+const COMMENT = /<!--([\s\S]*?)-->/g;
+
+/** Other comments than notes vanish. A part that opens on demand, such as an answer, is the only HTML that a text may have. */
+function htmlOf(text: string, above: number): string {
   const [, summary] = /^<details>\s*<summary>([^<>]+)<\/summary>\s*$/.exec(text) ?? [];
   if (summary !== undefined) return `<details class="fold"><summary>${summary}</summary>\n`;
   if (/^<\/details>\s*$/.test(text)) return "</details>\n";
-  if (/^\s*(<!--[\s\S]*?-->\s*)+$/.test(text)) return "";
+  if (/^\s*(<!--[\s\S]*?-->\s*)+$/.test(text)) {
+    const notes = [...text.matchAll(COMMENT)].map(([, comment = ""]) => readNote(comment));
+    return notes.map((note) => (note ? noteHtml(note, above) : "")).join("");
+  }
   throw new Error(`HTML in Markdown is not supported: ${text.trim()}`);
 }
 
@@ -150,17 +172,23 @@ const keepUnits = (text: string): string =>
 export async function render(markdown: string, surroundings: Surroundings): Promise<Content> {
   const anchor = slugger();
   const headings: Heading[] = [];
-  const circuits = new Map<string, string>();
   const files = readFiles(markdown);
+  const circuits: string[] = [];
+  let above = 0;
   let tables = 0;
   const parser = new Marked({ gfm: true });
   const tokens = parser.lexer(markdown);
-  await Promise.all(
-    parser.walkTokens(tokens, async (token) => {
-      if (token.type === "text" && !token["tokens"]) token["text"] = keepUnits(token["text"]);
-      if (token.type === "code" && token["lang"] === DECK) circuits.set(token["text"], await circuitHtml(token["text"], files));
-    }),
-  );
+  const decks: Promise<string>[] = [];
+  let shown = "";
+  parser.walkTokens(tokens, (token) => {
+    if (token.type === "text" && !token["tokens"]) token["text"] = keepUnits(token["text"]);
+    if (token.type === "image") shown = nameOf(token["href"]);
+    if (token.type !== "code" || token["lang"] !== DECK) return;
+    const options = { number: decks.length + 1, drawing: shown, runs: surroundings.runs ?? false };
+    decks.push(circuitHtml(token["text"], files, options));
+    shown = "";
+  });
+  circuits.push(...(await Promise.all(decks)));
   parser.use({
     renderer: {
       heading({ tokens, depth }) {
@@ -170,7 +198,7 @@ export async function render(markdown: string, surroundings: Surroundings): Prom
         return `<h${depth} id="${id}">${this.parser.parseInline(tokens)}</h${depth}>\n`;
       },
       code({ text, lang = "" }) {
-        return lang === DECK ? (circuits.get(text) ?? "") : codeBlock(text, lang);
+        return lang === DECK ? (circuits[above++] ?? "") : codeBlock(text, lang);
       },
       table({ header, rows }) {
         const cell = ({ tokens, align }: Tokens.TableCell, tag: string, scope = "") => {
@@ -193,10 +221,10 @@ export async function render(markdown: string, surroundings: Surroundings): Prom
         return `<a href="${escape(surroundings.link(href))}">${this.parser.parseInline(tokens)}</a>`;
       },
       image({ href, text }) {
-        return drawing(surroundings.picture(href), text);
+        return drawing(surroundings.picture(href), nameOf(href), text);
       },
       html({ text }) {
-        return htmlOf(text);
+        return htmlOf(text, above);
       },
     },
   });

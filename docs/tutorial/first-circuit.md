@@ -19,6 +19,9 @@ R2 out 0   1k
 .end
 ```
 
+<!-- slide: R2 out 0 [100 to 10k] -->
+<!-- slide Battery in V: V1 in 0 [-12 to 12 step 0.5] -->
+
 ## Line by line
 
 - The first line is the title. It can say anything, but it must be there: a part in the first line would be taken for
@@ -56,11 +59,14 @@ for ten thousand transistors.
 - Press **Change**, make `R2` 2k as well, and run again. Two equal resistors halve the voltage:
   4.500 V<!-- = op v(out) with R2 out 0 2k -->.
 - Make the battery `-9`. What happens to the signs?
+  <!-- try: with V1 in 0 -9 -->
 
 ## Question
 
 A divider is rarely alone: something uses its voltage. Add a line `R3 out 0 2k` below `R2`. What is `v(out)` now, and
 why is it not 3 V any more?
+
+<!-- ask v(out) in V within 2 %: op v(out) adding R3 out 0 2k -->
 
 <details>
 <summary>Answer</summary>

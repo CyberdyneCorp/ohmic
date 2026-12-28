@@ -46,6 +46,7 @@ The message names the line and the place in it. Two cures:
 - **Ask first**, with `on === 1'b1 ? 5 : 0`. `===` compares unknown bits as well, so it always has an answer. Use it
   where an unknown level may come from outside, as in a [connect module](bridges.md). Here it would hide the fault: the lamp
   stays dark for ever, because the inverse of unknown is unknown.
+  <!-- try: circuit 1: in blinker.vams: always @(posedge clk) -> initial on = 0; always @(posedge clk) -->
 
 ## No operating point
 
@@ -116,6 +117,8 @@ C1 cap 0 1n
 .end
 ```
 
+<!-- slide: C1 cap 0 [200p to 3n] -->
+
 Without `uic` there is no message, and no oscillation either: `on` begins with 1, `cap` rests at 5 V, and a voltage
 that never moves crosses nothing. `v(cap)` stays at 5.0 V<!-- = low with .tran 10n 50u ; .meas tran low min v(cap) -->.
 
@@ -152,6 +155,7 @@ N1 q clock
 Its period is 0.80 ns<!-- = period -->. Now change the first line to `` `timescale 1ns / 1ns `` and run it again. After a
 moment on this page, or some seconds in the program on your computer, you read "the module does not come to rest at this
 time; is there a loop without delay?".
+<!-- try to fail: circuit 4: in clock.v: 1ns / 1ps -> 1ns / 1ns -->
 
 There *is* a delay, 0.4 ns. But the precision is 1 ns now, so it is rounded to zero, and `q` changes endlessly at one
 time. Choose the precision finer than every delay. The same message comes for `always` without any delay or event, and

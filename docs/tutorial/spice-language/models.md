@@ -20,6 +20,8 @@ D3 c 0 small 10
 .end
 ```
 
+<!-- slide rs of small in Ω: .model small d(is=10f rs=[0.1 to 10]) -->
+
 `.model small d(...)` has the name that you choose, the **type**, and parameters. The elements name the model. Its
 place in the file does not matter.
 
@@ -70,6 +72,8 @@ D2 b  0 real
 .print tran v(a) v(b)
 .end
 ```
+
+<!-- slide Transit time in s: .model real d(is=5n n=1.8 cjo=20p tt=[10n to 500n]) -->
 
 The source turns around at 1 us. The ideal diode blocks after 0.25 ns<!-- = quick -->. The other must first get rid of
 the charge that `tt` stands for, and blocks after 70 ns<!-- = slow -->.
@@ -134,13 +138,18 @@ is lesson 14 of Learn SPICE, [Models of vendors](../other-netlists.md).
 ## Try it
 
 - Read the section `fast` of the file.
+  <!-- try: circuit 3: with .lib "chip.lib" fast -->
 - Change `vto` in the file itself, and run the netlist.
+  <!-- try: circuit 3: in chip.lib: vto=0.7 -> vto=1 -->
 - `.model mine ako:small d(rs=5)` makes a copy of `small` with another `rs`. Give it to `D3`.
+  <!-- try: circuit 1: with D3 c 0 mine 10 and adding .model mine ako:small d(rs=5) -->
 
 ## Question
 
 Two diodes have the same model and the same voltage. One is written with an area of 2. By how much do their currents
 differ, and what is the difference to `m=2`?
+
+<!-- ask Factor between the currents within 1 %: 2 -->
 
 <details>
 <summary>Answer</summary>

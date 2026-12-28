@@ -37,11 +37,13 @@ export interface Simulator {
   /**
    * Runs a netlist, and stops the simulation before it. `onUpdate` gets the
    * results so far a few times a second, and the final result. The promise
-   * gives the final result and never fails: see its `status`.
+   * gives the final result and never fails: see its `status`. `onBegin` is
+   * called when the simulation begins, which is after the simulator is loaded.
    */
   run(
     request: SimulationRequest,
     onUpdate?: (result: SimulationResult) => void,
+    onBegin?: () => void,
   ): Promise<SimulationResult>;
   /** Ends the running simulation at once and keeps its results so far. */
   stop(): void;

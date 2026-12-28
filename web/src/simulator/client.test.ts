@@ -1,19 +1,31 @@
 import { beforeEach, expect, test, vi } from "vitest";
 import type { CheckReport, SimulationEvent, SimulationResult } from "../contracts";
 import { SimulatorClient } from "./client";
+import { PAUSES } from "../retry";
 import type { FromWorker, ToWorker } from "./messages";
 import type { WorkerLike } from "./slot";
 
 /** A worker that does what the test says. */
 class FakeWorker implements WorkerLike {
   static all: FakeWorker[] = [];
-  onmessage: WorkerLike["onmessage"] = null;
+  /** Whether a new worker is ready at once. */
+  static isLoaded = true;
+  #listener: WorkerLike["onmessage"] = null;
   onerror: WorkerLike["onerror"] = null;
   received: ToWorker[] = [];
   ended = false;
 
   constructor() {
     FakeWorker.all.push(this);
+  }
+
+  get onmessage(): WorkerLike["onmessage"] {
+    return this.#listener;
+  }
+
+  set onmessage(listener: WorkerLike["onmessage"]) {
+    this.#listener = listener;
+    if (FakeWorker.isLoaded && !this.received.length) this.say({ type: "ready" });
   }
 
   postMessage(message: ToWorker): void {
@@ -76,6 +88,7 @@ let client: SimulatorClient;
 beforeEach(() => {
   vi.useFakeTimers();
   FakeWorker.all = [];
+  FakeWorker.isLoaded = true;
   client = new SimulatorClient(() => new FakeWorker());
 });
 
@@ -131,8 +144,49 @@ test("after a crash the next run gets a new worker", async () => {
   expect(await finished).toMatchObject({ status: "crashed", message: "unreachable" });
   expect(first.ended).toBe(true);
   const second = client.run({ netlist });
+  last().onerror?.({ message: "out of memory" } as ErrorEvent);
+  expect(await second).toMatchObject({ status: "crashed", message: "out of memory" });
+});
+
+test("a download that fails is tried again, and the simulation begins after it", async () => {
+  FakeWorker.isLoaded = false;
+  const begin = vi.fn();
+  const finished = client.run({ netlist }, undefined, begin);
+  last().say({ type: "unloaded", message: "network error" });
+  // The file of the worker itself may be missing, too. Nobody says why then.
+  vi.advanceTimersByTime(PAUSES[0] ?? 0);
   last().onerror?.({ message: "" } as ErrorEvent);
-  expect((await second).message).toContain("could not be loaded");
+  vi.advanceTimersByTime(PAUSES[1] ?? 0);
+  expect(FakeWorker.all).toHaveLength(3);
+  expect(last().received).toEqual([]);
+  expect(begin).not.toHaveBeenCalled();
+  last().say({ type: "ready" });
+  expect(begin).toHaveBeenCalledTimes(1);
+  last().say({ type: "done", id: last().received[0]?.id ?? 0 });
+  expect((await finished).status).not.toBe("unloaded");
+});
+
+test("without a connection the run ends after some attempts, and the next one tries again", async () => {
+  FakeWorker.isLoaded = false;
+  const finished = client.run({ netlist });
+  for (const pause of [...PAUSES, 0]) {
+    last().say({ type: "unloaded", message: "network error" });
+    vi.advanceTimersByTime(pause);
+  }
+  expect(await finished).toMatchObject({ status: "unloaded", message: "network error" });
+  expect(FakeWorker.all).toHaveLength(PAUSES.length + 1);
+  void client.run({ netlist });
+  expect(FakeWorker.all).toHaveLength(PAUSES.length + 2);
+});
+
+test("changes while the simulator loads do not begin the download again", async () => {
+  FakeWorker.isLoaded = false;
+  const first = client.run({ netlist });
+  void client.run({ netlist: { text: "newer", files: {} } });
+  expect((await first).status).toBe("stopped");
+  expect(FakeWorker.all).toHaveLength(1);
+  last().say({ type: "ready" });
+  expect(last().received.map(({ request }) => request.netlist)).toEqual(["newer"]);
 });
 
 test("only the newest waiting check runs", async () => {

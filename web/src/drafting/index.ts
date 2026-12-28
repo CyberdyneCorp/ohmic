@@ -36,7 +36,7 @@ export function createDraftsman(start: () => DraftWorker = startWorker): DrawNet
       worker.onmessage = ({ data }) => end(data);
       worker.onerror = (error) => {
         error.preventDefault();
-        end(failed(`the netlist could not be drawn: ${error.message || "the program ended"}`));
+        end(failed(`the netlist could not be drawn: ${error.message || "it was not downloaded. Check the connection and try again"}`));
       };
       worker.onmessageerror = () => end(failed("the netlist could not be drawn"));
       worker.postMessage(request);
