@@ -65,6 +65,20 @@ impl Scaled {
         })
     }
 
+    /// The same for a parameter without a dependence on the area.
+    pub(crate) fn read_by_sides(
+        reader: &mut Reader<'_>,
+        [base, by_length, by_width]: [&'static str; 3],
+        default: f64,
+    ) -> SimResult<Self> {
+        Ok(Self {
+            base: reader.or(&[base], default)?,
+            by_length: reader.or(&[by_length], 0.0)?,
+            by_width: reader.or(&[by_width], 0.0)?,
+            by_area: 0.0,
+        })
+    }
+
     /// The same, with a default for each of the four numbers.
     pub(crate) fn read_like(
         reader: &mut Reader<'_>,

@@ -1,4 +1,4 @@
-//! BSIM3, BSIM4 and BSIMSOI MOS transistor models.
+//! The BSIM MOS transistor models.
 //!
 //! The models were developed by the BSIM Research Group of the University of
 //! California, Berkeley. `NOTICE.md` has the copyright notices and terms, and
@@ -11,6 +11,8 @@
 //!
 //! | `level` | `version` | Model |
 //! | --- | --- | --- |
+//! | 4 | any | BSIM1 |
+//! | 5 | any | BSIM2 |
 //! | 8, 49 | none, 3.3 | BSIM3 3.3.0 |
 //! | 8, 49 | 3.2 to 3.2.4 | BSIM3 3.2 to 3.2.4 |
 //! | 14, 54 | none, 4.8 | BSIM4 4.8.3 |
@@ -27,6 +29,7 @@
 mod bsim3;
 mod bsim4;
 mod common;
+mod early;
 mod names;
 mod soi;
 mod version;
@@ -36,7 +39,7 @@ use ohmic_device::{BuildWarning, DeviceBatch, ElementSpec, Layout, Options};
 use ohmic_models::kit::required_card;
 
 pub use names::{InstanceNames, instance_names};
-pub use version::{is_bsim, is_bsim_level, is_on_insulator};
+pub use version::{is_binned_level, is_bsim, is_on_insulator};
 
 use version::Version;
 
@@ -53,6 +56,7 @@ pub fn build(
 ) -> SimResult<Vec<Box<dyn DeviceBatch>>> {
     let mut bsim3 = bsim3::Builder::default();
     let mut bsim4 = bsim4::Builder::default();
+    let mut early = early::Builder::default();
     let mut soi = soi::Builder::default();
     for spec in elements {
         layout.begin_device();
@@ -60,12 +64,14 @@ pub fn build(
         match Version::of(&spec.name, card)? {
             Version::Bsim3(release) => bsim3.add(spec, release, options, layout, warnings)?,
             Version::Bsim4(release) => bsim4.add(spec, release, options, layout, warnings)?,
+            Version::Early(model) => early.add(spec, model, options, layout, warnings)?,
             Version::Soi(model) => soi.add(spec, model, options, layout, warnings)?,
         }
     }
     let mut batches = Vec::new();
     bsim3.finish(options, &mut batches)?;
     bsim4.finish(options, &mut batches)?;
+    early.finish(options, &mut batches)?;
     soi.finish(options, &mut batches)?;
     Ok(batches)
 }

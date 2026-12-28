@@ -125,7 +125,7 @@ impl Scopes {
             let [value] = assigned(&command.args, parameter)? else { return None };
             self.number(scope, value)
         };
-        let is_bsim = read("level").is_some_and(ohmic_bsim::is_bsim_level);
+        let is_bsim = read("level").is_some_and(ohmic_bsim::is_binned_level);
         let mut range = |least, greatest| Some([read(least)?, read(greatest)?]);
         let bin = is_bsim
             .then(|| {

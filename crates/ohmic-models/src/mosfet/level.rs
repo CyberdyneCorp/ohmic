@@ -16,7 +16,22 @@ use crate::params::Reader;
 use crate::physics::{CHARGE, VACUUM_PERMITTIVITY, band_gap, thermal_voltage};
 
 /// The levels whose models are in another crate, for messages.
-const OTHER_LEVELS: &str = "8 or 49 for BSIM3, or 14 or 54 for BSIM4";
+const OTHER_LEVELS: &str = "4 for BSIM1, 5 for BSIM2, 8 or 49 for BSIM3, 14 or 54 for BSIM4, or \
+    10, 55, 56, 57 or 58 for BSIMSOI";
+
+/// Models that ngspice has at a level and this program does not.
+fn left_out(level: f64) -> Option<&'static str> {
+    if level == 60.0 {
+        Some("this is SOI3 of the University of Southampton, which is left out for its licence")
+    } else if level == 61.0 || level == 68.0 {
+        Some("this is HiSIM2, which is not done yet")
+    } else if level == 62.0 || level == 73.0 {
+        Some("this is HiSIM_HV, which is not done yet")
+    } else {
+        None
+    }
+}
+
 /// Intrinsic carrier density of silicon at room temperature, per cubic metre.
 pub(super) const INTRINSIC: f64 = 1.45e16;
 /// How far the threshold falls by `eta`, in F m: the published constant.
@@ -45,9 +60,9 @@ impl Physics {
         } else if level == 6.0 {
             Ok(Self::Power)
         } else {
-            let message =
-                format!("`level` = {level} is not supported; use 1, 2, 3, 6, 9, {OTHER_LEVELS}");
-            Err(reader.error(message))
+            let message = left_out(level)
+                .map_or_else(|| format!("use 1, 2, 3, 6, 9, {OTHER_LEVELS}"), str::to_owned);
+            Err(reader.error(format!("`level` = {level} is not supported; {message}")))
         }
     }
 

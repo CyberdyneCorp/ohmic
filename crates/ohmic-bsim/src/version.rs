@@ -32,6 +32,13 @@ pub(crate) enum Bsim4 {
     V4_8,
 }
 
+/// One of the first two models.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Early {
+    Bsim1,
+    Bsim2,
+}
+
 /// A model of a transistor on an insulator.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Soi {
@@ -48,6 +55,7 @@ pub(crate) enum Soi {
 /// The model of a card.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Version {
+    Early(Early),
     Bsim3(Bsim3),
     Bsim4(Bsim4),
     Soi(Soi),
@@ -56,6 +64,7 @@ pub(crate) enum Version {
 /// The models.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Family {
+    Early(Early),
     Bsim3,
     Bsim4,
     Soi(Soi),
@@ -67,6 +76,10 @@ impl Family {
             Some(Self::Bsim3)
         } else if level == 14.0 || level == 54.0 {
             Some(Self::Bsim4)
+        } else if level == 4.0 {
+            Some(Self::Early(Early::Bsim1))
+        } else if level == 5.0 {
+            Some(Self::Early(Early::Bsim2))
         } else if level == 10.0 || level == 58.0 {
             Some(Self::Soi(Soi::V4))
         } else if level == 57.0 {
@@ -87,10 +100,12 @@ impl Family {
     }
 }
 
-/// Whether `level` of an `nmos` or `pmos` card means a model of this crate.
+/// Whether `level` of an `nmos` or `pmos` card means a model of this crate whose
+/// cards may be divided into bins by size. In ngspice those of BSIM1 and BSIM2
+/// are not.
 #[must_use]
-pub fn is_bsim_level(level: f64) -> bool {
-    Family::of_level(level).is_some()
+pub fn is_binned_level(level: f64) -> bool {
+    Family::of_level(level).is_some_and(|family| !matches!(family, Family::Early(_)))
 }
 
 /// Whether `card` is for a model of this crate, whatever its `version`.
@@ -125,6 +140,7 @@ impl Version {
         let release = text.as_deref();
         let (version, supported) = match family {
             // Each has one release, and `version` is not used, as in ngspice.
+            Family::Early(model) => return Ok(Self::Early(model)),
             Family::Soi(model) => return Ok(Self::Soi(model)),
             Family::Bsim3 => (bsim3(release).map(Self::Bsim3), "BSIM3 has 3.2 to 3.2.4 and 3.3"),
             Family::Bsim4 => (bsim4(release).map(Self::Bsim4), "BSIM4 has 4.0 to 4.8"),
@@ -234,6 +250,15 @@ mod tests {
     }
 
     #[test]
+    fn the_first_models_have_one_release_and_no_bins() {
+        for (level, model) in [(4.0, Early::Bsim1), (5.0, Early::Bsim2)] {
+            let version = Some(ParamValue::Number(9.9));
+            assert_eq!(Version::of("m1", &card(level, version)).unwrap(), Version::Early(model));
+            assert!(!is_binned_level(level));
+        }
+    }
+
+    #[test]
     fn a_number_or_nothing_is_a_version_too() {
         let of = |level, version| Version::of("m1", &card(level, version)).unwrap();
         assert_eq!(of(49.0, None), Version::Bsim3(Bsim3::V3_3));
@@ -257,7 +282,7 @@ mod tests {
             assert!(Version::of("m1", &card(54.0, version)).is_err(), "{text}");
         }
         for level in [1.0, 7.0, 8.5, 53.0, 15.0] {
-            assert!(!is_bsim_level(level));
+            assert!(!is_binned_level(level));
             assert!(Version::of("m1", &card(level, None)).is_err());
         }
     }

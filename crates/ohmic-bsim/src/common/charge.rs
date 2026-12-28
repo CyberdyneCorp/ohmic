@@ -60,7 +60,7 @@ impl<const N: usize> Charges<N> {
     pub(crate) const NONE: Self = Self::below(Dual::constant(0.0), Dual::constant(0.0));
 
     /// Without a channel: `gate` lies over the bulk, whose charge is `bulk`.
-    const fn below(gate: Dual<N>, bulk: Dual<N>) -> Self {
+    pub(crate) const fn below(gate: Dual<N>, bulk: Dual<N>) -> Self {
         Self { gate, bulk, drain: Dual::constant(0.0) }
     }
 

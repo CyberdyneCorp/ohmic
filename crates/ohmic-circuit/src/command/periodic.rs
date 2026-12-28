@@ -506,7 +506,7 @@ impl Elaborator {
         }
         let name = &command.name.text;
         let message = format!(
-            "`.{name}` uses the conserving gate charge for MESFETs and MOS transistors of level 1 to 3, `.tran` does not"
+            "`.{name}` uses the conserving gate charge for MESFETs, HFETs and MOS transistors of level 1 to 3, `.tran` does not"
         );
         let warning =
             ohmic_base::Diagnostic::warning(code::GATE_CHARGE, message, command.name.span)

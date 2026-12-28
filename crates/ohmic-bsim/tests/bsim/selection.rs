@@ -9,7 +9,7 @@ fn refusal(instance: &str, card: &str) -> String {
 #[test]
 fn the_level_picks_the_model() {
     for kind in ["nmos", "pmos"] {
-        for level in [8, 49, 14, 54] {
+        for level in [8, 49, 14, 54, 10, 55, 56, 57, 58] {
             Transistor::load("w=1u l=1u", &format!("{kind} level={level}")).unwrap();
         }
     }
@@ -18,9 +18,15 @@ fn the_level_picks_the_model() {
 #[test]
 fn a_wrong_level_or_version_says_what_there_is() {
     for (card, expected) in [
-        ("nmos level=7", "use 1, 2, 3, 6, 9, 8 or 49 for BSIM3, or 14 or 54 for BSIM4"),
-        ("nmos level=53", "use 1, 2, 3, 6, 9, 8 or 49 for BSIM3, or 14 or 54 for BSIM4"),
-        ("nmos vth0=0.4", "a card without `level` is level 1, use 2, 3, 6, 9, 8 or 49 for BSIM3"),
+        (
+            "nmos level=7",
+            "use 1, 2, 3, 6, 9, 4 for BSIM1, 5 for BSIM2, 8 or 49 for BSIM3, 14 or 54 for BSIM4",
+        ),
+        (
+            "nmos level=53",
+            "use 1, 2, 3, 6, 9, 4 for BSIM1, 5 for BSIM2, 8 or 49 for BSIM3, 14 or 54 for BSIM4",
+        ),
+        ("nmos vth0=0.4", "a card without `level` is level 1, use 2, 3, 6, 9, 4 for BSIM1"),
         ("nmos level=8 version=3.1", "`version` = 3.1 is not supported; BSIM3 has 3.2 to 3.2.4"),
         ("nmos level=54 version=4.9.1", "`version` = 4.9.1 is not supported; BSIM4 has 4.0 to"),
     ] {

@@ -56,6 +56,8 @@ just web-ci                              # all checks of the page
 
 The Python package has a workspace of its own in `python`. `just python-ci` builds and tests it, with Python 3.11 or later.
 
-Licensed under MIT or Apache-2.0, at your option. The crate `ohmic-bsim`, for the BSIM3 and BSIM4
-transistor models, also falls under the terms of the University of California, Berkeley, whose BSIM
-Research Group developed these models: see [its notice](crates/ohmic-bsim/NOTICE.md).
+Licensed under MIT or Apache-2.0, at your option. The crate `ohmic-bsim`, for the BSIM transistor
+models, also falls under the terms of the University of California, Berkeley, whose BSIM Research
+Group developed these models: see [its notice](crates/ohmic-bsim/NOTICE.md). The crate `ohmic-hicum`
+has the HICUM Level 2 bipolar transistor model, developed by Michael Schroter and his team: see
+[its notice](crates/ohmic-hicum/NOTICE.md).

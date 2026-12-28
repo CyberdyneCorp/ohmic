@@ -53,12 +53,18 @@ const ohmic = { name: "Ohmic", version: "", license: "MIT OR Apache-2.0", texts:
 const bsimFolder = join(root, "crates/ohmic-bsim");
 const bsimTerms = readdirSync(join(bsimFolder, "LICENSES")).sort();
 const bsim = {
-  name: "BSIM3 and BSIM4 in Ohmic",
+  name: "BSIM models in Ohmic",
   version: "",
-  license: "Terms of the University of California, Berkeley, and ECL-2.0",
+  license: "Terms of the University of California, Berkeley, BSD-3-Clause and ECL-2.0",
   texts: ["NOTICE.md", ...bsimTerms.map((file) => join("LICENSES", file))].map((file) =>
     readFileSync(join(bsimFolder, file), "utf8").trim(),
   ),
+};
+const hicum = {
+  name: "HICUM Level 2 in Ohmic",
+  version: "",
+  license: "Terms of Michael Schroter",
+  texts: [readFileSync(join(root, "crates/ohmic-hicum/NOTICE.md"), "utf8").trim()],
 };
 // `cargo doc` brings its own fonts and scripts, and `npm run api` publishes them.
 const rustdoc = {
@@ -67,7 +73,7 @@ const rustdoc = {
   license: "MIT OR Apache-2.0, and SIL Open Font License 1.1",
   texts: ["The folder api/static.files has them, with the file COPYRIGHT and the licence of every font."],
 };
-const all = [ohmic, bsim, rustdoc, ...npmPackages(), ...crates()];
+const all = [ohmic, bsim, hicum, rustdoc, ...npmPackages(), ...crates()];
 const missing = all.filter(({ license, texts }) => !license || texts.length === 0);
 if (missing.length > 0) {
   console.error(`no licence text: ${missing.map(({ name }) => name).join(", ")}`);

@@ -20,6 +20,10 @@ static BSIM3: [&str; 19] = [
     "mulu0", "icvds", "icvgs", "icvbs", "temp", "dtemp",
 ];
 
+static EARLY: [&str; 14] = [
+    "l", "w", "m", "ad", "as", "pd", "ps", "nrd", "nrs", "icvds", "icvgs", "icvbs", "temp", "dtemp",
+];
+
 /// Those of BSIM4 up to 4.6 come first, then the one that 4.7 added, then those of 4.8.
 static BSIM4: [&str; 43] = [
     "l", "w", "nf", "ad", "as", "pd", "ps", "nrd", "nrs", "m", "min", "sa", "sb", "sd", "sca",
@@ -47,6 +51,7 @@ const SOI3: usize = 29;
 #[must_use]
 pub fn instance_names(card: &ModelCard) -> Option<InstanceNames> {
     let numbers = match (Family::of(card)?, Version::of("", card)) {
+        (Family::Early(_), _) => &EARLY[..],
         (Family::Bsim3, _) => &BSIM3[..],
         (Family::Soi(model), _) => {
             let flags = &["off", "tnodeout"];

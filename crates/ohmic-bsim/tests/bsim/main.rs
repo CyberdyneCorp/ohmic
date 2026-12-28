@@ -5,6 +5,7 @@
 
 mod bsim3;
 mod bsim4;
+mod early;
 mod parameters;
 mod selection;
 mod soi;

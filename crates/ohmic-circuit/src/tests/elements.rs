@@ -262,6 +262,26 @@ fn physical_mesfets_and_hfets_have_a_length() {
 }
 
 #[test]
+fn a_parameter_of_another_mesfet_or_hfet_has_no_effect() {
+    let codes = |card: &str| -> Vec<_> {
+        let text = format!("title\nZ1 c b 0 z\nR1 c b 1\nR2 b 0 1\n.model z {card}\n");
+        let loaded = crate::load("main.cir".into(), text, &[]);
+        assert!(loaded.deck.is_some(), "{card}");
+        loaded.diagnostics.iter().map(|diagnostic| diagnostic.code).collect()
+    };
+    for card in [
+        "nmf level=4 beta=1",
+        "nmf level=2 nmax=1e16",
+        "nmf level=3 nd=1e23",
+        "nhfet level=5 a1=1",
+        "nhfet level=5 gatemod=1 js1d=1",
+    ] {
+        assert_eq!(codes(card), ["W0601"], "{card}");
+    }
+    assert!(codes("nmf level=3 beta=1m").is_empty());
+}
+
+#[test]
 fn power_transistors_have_three_nodes_or_five() {
     let deck = clean(
         ".model a vdmos nchan vto=3\n.model b vdmos(kp=2 pchan vto=-3)\n.model c vdmosp\n\
