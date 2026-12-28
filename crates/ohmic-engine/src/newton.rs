@@ -347,6 +347,7 @@ impl Newton {
         limit: u32,
         cancel: &CancelToken,
     ) -> SimResult<Converged> {
+        let mut taken = limit;
         let (mut solution, mut first) = match start {
             Start::Cold => (Solution::zero(&circuit.topology), true),
             Start::Warm(solution) => (solution.clone(), false),
@@ -404,6 +405,7 @@ impl Newton {
             }
             worst = if update.ratio >= residual.ratio { update } else { residual };
             if self.runs_away(problem, iterations, update) {
+                taken = iterations;
                 break;
             }
             // Only once, so that old factors can never hold up convergence.
@@ -414,7 +416,7 @@ impl Newton {
             first = false;
         }
         Err(SimError::NoConvergence {
-            iterations: limit,
+            iterations: taken,
             worst: name(&circuit.topology, worst.row),
         })
     }

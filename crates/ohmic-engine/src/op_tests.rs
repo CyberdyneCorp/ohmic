@@ -4,6 +4,7 @@ use ohmic_base::MatrixSlot;
 use ohmic_device::{Batch, CircuitLayout, DeviceModel, EvalContext, Layout, Options, Stamps};
 
 use super::*;
+use crate::newton::ChargeTerm;
 
 const VT: f64 = 0.025;
 
@@ -174,4 +175,53 @@ fn voltages_grow_slowly_where_devices_have_no_limits() {
     assert!((found.solution.x[node.index()] - 1000.0).abs() < 1e-6);
     let seen = seen.lock().unwrap();
     assert_eq!(seen[..8], [0.0, 10.0, 20.0, 40.0, 80.0, 160.0, 320.0, 640.0]);
+}
+
+/// The current is the cube root of the voltage. Each Newton step doubles the distance from the
+/// solution, on the other side.
+#[derive(Clone)]
+struct Runaway {
+    node: Unknown,
+    slot: MatrixSlot,
+}
+
+impl DeviceModel for Runaway {
+    fn name(&self) -> &str {
+        "runaway"
+    }
+    fn eval(&self, cx: &EvalContext<'_>, out: &mut Stamps<'_>) {
+        let distance = cx.at(self.node) - 1.0;
+        out.add_f(self.node, distance.cbrt());
+        out.add_g(self.slot, distance.cbrt() / (3.0 * distance));
+    }
+    fn is_unlimited(&self) -> bool {
+        true
+    }
+}
+
+#[test]
+fn a_time_step_that_runs_away_is_given_up_early() {
+    let mut layout = CircuitLayout::new();
+    let node = layout.node("a");
+    let device = Runaway { node, slot: layout.entry(node, node) };
+    let circuit = Circuit {
+        topology: layout.finish(),
+        batches: vec![Box::new(Batch(vec![device]))],
+        ..circuit()
+    };
+    let cancel = CancelToken::default();
+    let search = Search::new(&circuit, false, &cancel);
+    let history = vec![0.0; circuit.topology.unknowns.len()];
+    let iterations = |charge| {
+        let mut newton = Newton::new(&circuit).unwrap();
+        let problem = Problem { charge, ..Problem::at_rest(search.conditions, &[]) };
+        match newton.solve(&circuit, &problem, Start::Cold, 60, &cancel) {
+            Err(SimError::NoConvergence { iterations, .. }) => iterations,
+            other => panic!("{:?}", other.map(|found| found.iterations)),
+        }
+    };
+    // At rest, methods that take the last state as their start may still use it.
+    assert_eq!(iterations(None), 60);
+    let step = ChargeTerm { rate: 1.0, share: 1.0, history: &history, accepted: &[] };
+    assert_eq!(iterations(Some(step)), 20);
 }
