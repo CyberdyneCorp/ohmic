@@ -234,7 +234,7 @@ test("edits by hand are only replaced after a question", async () => {
 test("a bench that cannot be loaded gives a message", async () => {
   const view = new SimulatorView(() => Promise.reject(new Error("offline")));
   await new Promise((done) => setTimeout(done));
-  expect(view.element.querySelector(".tools-notice")?.textContent).toContain("could not be loaded");
+  expect(view.element.querySelector(".tools-notice")?.textContent).toContain("could not be downloaded");
 });
 
 test("the menu closes after a command, with Escape and beside it, but not after a switch", () => {

@@ -69,7 +69,7 @@ export class SimulatorView {
     this.#run.disabled = true;
     this.#bench.then((bench) => this.#connect(bench), () => {
       this.#showStatus({ state: "error", text: "Not loaded" });
-      this.#say("The simulator could not be loaded. Check the connection and open this page again.");
+      this.#say("The simulator could not be downloaded. Check the connection and load this page again.");
     });
   }
 
@@ -178,8 +178,9 @@ export class SimulatorView {
     else bench.run();
   };
 
-  #showStatus({ state, text }: BenchStatus): void {
-    this.#isRunning = state === "running";
+  #showStatus({ state, text, isByItself = false }: BenchStatus): void {
+    // A run that nobody asked for must not turn Run into Stop under the pointer of somebody who presses it.
+    this.#isRunning = state === "running" && !isByItself;
     this.#lamp.dataset["state"] = state;
     if (this.#lamp.textContent !== text) this.#lamp.textContent = text;
     this.#run.textContent = this.#isRunning ? "Stop" : "Run";

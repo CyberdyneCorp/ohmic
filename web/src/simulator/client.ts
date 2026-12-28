@@ -83,12 +83,13 @@ export class SimulatorClient implements Simulator {
   run(
     request: SimulationRequest,
     onUpdate?: (result: SimulationResult) => void,
+    onBegin?: () => void,
   ): Promise<SimulationResult> {
     this.stop();
     return new Promise((resolve) => {
       const id = ++this.#lastId;
       this.#run = { id, builder: new ResultBuilder(id), onUpdate, resolve, timer: null };
-      this.#runner.send({ type: "simulate", id, request: wasmRequest(request) });
+      this.#runner.send({ type: "simulate", id, request: wasmRequest(request) }, onBegin);
     });
   }
 
@@ -100,7 +101,8 @@ export class SimulatorClient implements Simulator {
 
   dispose(): void {
     this.stop();
-    this.#checker.end();
+    this.#runner.close();
+    this.#checker.close();
     this.#waiting?.resolve(null);
     this.#waiting = null;
     this.#finishCheck(null);
@@ -111,6 +113,10 @@ export class SimulatorClient implements Simulator {
     if (!run) return;
     if (message.type === "crashed") {
       this.#finishRun("crashed", message.message);
+    } else if (message.type === "unloaded") {
+      this.#finishRun("unloaded", message.message);
+    } else if (message.type === "ready") {
+      return;
     } else if (message.id !== run.id) {
       return;
     } else if (message.type === "done") {
@@ -139,16 +145,20 @@ export class SimulatorClient implements Simulator {
     this.#waiting = null;
     if (!check) return;
     this.#check = check;
-    check.timer = setTimeout(() => {
-      this.#checker.end();
-      this.#finishCheck(failedReport("checking the netlist takes too long"));
-    }, CHECK_TIMEOUT);
-    this.#checker.send({ type: "check", id: check.id, request: check.request });
+    const watch = () => {
+      check.timer = setTimeout(() => {
+        this.#checker.end();
+        this.#finishCheck(failedReport("checking the netlist takes too long"));
+      }, CHECK_TIMEOUT);
+    };
+    this.#checker.send({ type: "check", id: check.id, request: check.request }, watch);
   }
 
   #receiveCheck(message: FromWorker): void {
     if (message.type === "crashed") {
       this.#finishCheck(failedReport(`the check failed: ${message.message}`));
+    } else if (message.type === "unloaded") {
+      this.#finishCheck(failedReport("the simulator could not be downloaded, so nothing was checked"));
     } else if (message.type === "report" && message.id === this.#check?.id) {
       this.#finishCheck(message.report);
     }

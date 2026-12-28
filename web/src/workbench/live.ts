@@ -1,5 +1,7 @@
 /** Decides whether a changed circuit is simulated again by itself. */
 
+import { Stopwatch } from "./stopwatch";
+
 /** Milliseconds. A circuit that takes longer waits for the Run button. */
 export const SLOW = 2000;
 
@@ -7,23 +9,28 @@ export class Live {
   isOn = true;
   /** Only circuits that somebody ran are run again. */
   #hasRun = false;
-  #start: number | null = null;
+  readonly #watch = new Stopwatch();
   #duration = 0;
 
-  started(now: number): void {
+  started(): void {
     this.#hasRun = true;
-    this.#start = now;
+    this.#watch.start();
+  }
+
+  /** The simulator is loaded, and the simulation begins. */
+  began(now: number): void {
+    this.#watch.begin(now);
   }
 
   ended(now: number): void {
-    if (this.#start !== null) this.#duration = now - this.#start;
-    this.#start = null;
+    if (this.#watch.isRunning) this.#duration = this.#watch.taken(now);
+    this.#watch.stop();
   }
 
   /** Somebody stopped the simulation or opened another circuit. */
   halt(): void {
     this.#hasRun = false;
-    this.#start = null;
+    this.#watch.stop();
   }
 
   isDue(now: number): boolean {
@@ -32,7 +39,7 @@ export class Live {
 
   /** Whether another run takes so little time that nobody has to ask for it. */
   isQuick(now: number): boolean {
-    const taken = this.#start === null ? this.#duration : now - this.#start;
+    const taken = this.#watch.isRunning ? this.#watch.taken(now) : this.#duration;
     return taken <= SLOW;
   }
 }

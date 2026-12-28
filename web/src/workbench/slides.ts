@@ -6,6 +6,8 @@
  * runs when it is let go.
  */
 
+import { Stopwatch } from "./stopwatch";
+
 /** Milliseconds of a simulation up to which the waveforms follow a slider. */
 export const PATIENCE = 300;
 
@@ -23,8 +25,8 @@ export class Slides {
   #isHeld = false;
   /** Whether a slider moved since somebody else ran the circuit. */
   #isActive = false;
-  /** When the simulation that is under way began. */
-  #start: number | null = null;
+  /** The simulation that is under way. */
+  readonly #watch = new Stopwatch();
   /** What the last simulation took that a slider began. */
   #taken = 0;
   /** Drops a simulation that has an old value and takes too long, once the slider is let go. */
@@ -41,7 +43,7 @@ export class Slides {
 
   /** Whether the runs that are under way or still to come are those of a slider. */
   get isBusy(): boolean {
-    return this.#isHeld || this.#timer !== null || (this.#isActive && this.#start !== null);
+    return this.#isHeld || this.#timer !== null || (this.#isActive && this.#watch.isRunning);
   }
 
   get #isSlow(): boolean {
@@ -51,7 +53,7 @@ export class Slides {
   moved(now: number): void {
     this.#isHeld = true;
     this.#isActive = true;
-    if (this.#start !== null) this.#taken = Math.max(this.#taken, now - this.#start);
+    if (this.#watch.isRunning) this.#taken = Math.max(this.#taken, this.#watch.taken(now));
     else if (!this.#isSlow) this.#run();
     this.#tell();
   }
@@ -60,17 +62,22 @@ export class Slides {
     if (!this.#isHeld) return;
     this.#isHeld = false;
     if (this.#runner.isCurrent()) return;
-    if (this.#start === null) return this.#run();
-    const left = this.#isSlow ? 0 : PATIENCE - (now - this.#start);
+    if (!this.#watch.isRunning) return this.#run();
+    const left = this.#isSlow ? 0 : PATIENCE - this.#watch.taken(now);
     if (left <= 0) return this.#run();
     this.#timer = setTimeout(() => this.#run(), left);
   }
 
   /** A simulation began, whoever wanted it. */
-  started(now: number): void {
+  started(): void {
     this.#forgetTimer();
-    this.#start = now;
+    this.#watch.start();
     this.#isActive = this.#isHeld;
+  }
+
+  /** The simulator is loaded, and the simulation begins. */
+  began(now: number): void {
+    this.#watch.begin(now);
   }
 
   #run(): void {
@@ -81,9 +88,9 @@ export class Slides {
   /** The simulation came to its end. */
   ended(now: number): void {
     this.#forgetTimer();
-    if (this.#start === null) return;
-    const taken = now - this.#start;
-    this.#start = null;
+    if (!this.#watch.isRunning) return;
+    const taken = this.#watch.taken(now);
+    this.#watch.stop();
     if (!this.#isActive) return;
     this.#taken = taken;
     this.#tell();
@@ -95,7 +102,7 @@ export class Slides {
   forget(): void {
     this.#forgetTimer();
     this.#isHeld = this.#isActive = false;
-    this.#start = null;
+    this.#watch.stop();
     this.#taken = 0;
     this.#runner.note("");
   }

@@ -7,8 +7,8 @@ import type { SimulationResult, Simulator } from "../../contracts";
 
 export interface Answer {
   result: SimulationResult;
-  /** How long it took, or `null` when that includes loading the simulator. */
-  milliseconds: number | null;
+  /** How long it took, without loading the simulator. */
+  milliseconds: number;
 }
 
 interface Job {
@@ -59,11 +59,12 @@ export class SimulationQueue {
     if (!job) return;
     this.#jobs.delete(key);
     this.#busy = true;
-    const start = performance.now();
-    const result = await this.#simulator.run({ netlist: { text: job.netlist, files: {} } });
-    const milliseconds = this.#loaded ? performance.now() - start : null;
+    let start = performance.now();
+    const begin = () => (start = performance.now());
+    const result = await this.#simulator.run({ netlist: { text: job.netlist, files: {} } }, undefined, begin);
+    const milliseconds = performance.now() - start;
     this.#busy = false;
-    this.#loaded = result.status !== "crashed" && result.status !== "stopped";
+    this.#loaded = !["crashed", "stopped", "unloaded"].includes(result.status);
     if (result.status !== "stopped") job.resolve({ result, milliseconds });
     else if (this.#jobs.has(key)) job.resolve(null);
     else this.#jobs.set(key, job);

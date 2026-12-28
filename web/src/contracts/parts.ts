@@ -178,6 +178,8 @@ export interface BenchStatus {
   /** `changed`: the results on the screen belong to an older circuit. */
   state: "ready" | "running" | "done" | "changed" | "error";
   text: string;
+  /** The simulation began by itself after a change, and nobody asked for it yet. */
+  isByItself?: boolean;
 }
 
 export interface RunOptions {
