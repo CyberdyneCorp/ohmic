@@ -20,6 +20,10 @@
   color: inherit;
 }
 
+.live-controls .sch-flow-run {
+  flex-wrap: wrap;
+}
+
 .live-bar {
   display: flex;
   flex-wrap: wrap;

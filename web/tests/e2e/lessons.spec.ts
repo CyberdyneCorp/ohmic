@@ -105,6 +105,18 @@ test("a step makes its change, shows what is different, and is undone", async ({
   check();
 });
 
+test("large text fits a phone, also with an open step", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  await open(page, "docs/tutorial/mosfets/");
+  await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
+  const step = page.locator(".step").first();
+  await step.getByRole("button").click();
+  await expect(step.locator(".step-numbers, canvas").first()).toBeVisible();
+  await see(page, 1);
+  await expect(page.locator(".live-controls").first()).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
 test("an answer is held against the simulation", async ({ page }) => {
   const check = await open(page, FIRST);
   const field = page.getByRole("textbox", { name: "v(out) in V" });

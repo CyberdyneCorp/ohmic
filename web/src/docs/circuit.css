@@ -129,6 +129,7 @@ li > .step {
 
 .step-panel {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3);
   margin-top: var(--space-2);
   padding: var(--space-3);
@@ -171,6 +172,8 @@ li > .step {
 }
 
 .step-numbers {
+  max-width: 100%;
+  overflow-wrap: anywhere;
   justify-self: start;
   border-collapse: collapse;
   font-family: var(--font-code);
