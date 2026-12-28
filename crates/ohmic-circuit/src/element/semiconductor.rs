@@ -128,9 +128,8 @@ fn is_power(model: &ModelCard) -> bool {
     matches!(model.kind.as_str(), "vdmosn" | "vdmosp")
 }
 
-/// The levels of a bipolar transistor that are VBIC, the only ones whose
-/// temperature can be a node.
-const WITH_TEMPERATURE: [f64; 2] = [4.0, 9.0];
+/// The levels of a bipolar transistor whose temperature can be a node: VBIC and HICUM.
+const WITH_TEMPERATURE: [f64; 3] = [4.0, 9.0, 8.0];
 
 /// The place of the substrate among the nodes of `Q`.
 const SUBSTRATE: usize = 3;
@@ -143,6 +142,7 @@ fn accepted_with(model: &ModelCard, usual: Accepted) -> Accepted {
     match ohmic_bsim::instance_names(model) {
         Some(names) => Accepted { numbers: names.numbers, lists: names.lists, flags: names.flags },
         None if is_power(model) => POWER,
+        None if ohmic_hicum::is_hicum(model) => Accepted { numbers: ohmic_hicum::NUMBERS, ..usual },
         None if model.kind == "nigbt" => IGBT,
         None if model.kind == "numd" => NUMERICAL,
         None => usual,
@@ -287,7 +287,7 @@ impl Elaborator {
             return Some(());
         }
         let message = "a bipolar transistor has a fifth node, for its temperature, only with a \
-                       model of level 4 or 9";
+                       model of level 4, 8 or 9";
         self.scopes.error(code::INCOMPLETE_ELEMENT, message, parts.span);
         None
     }

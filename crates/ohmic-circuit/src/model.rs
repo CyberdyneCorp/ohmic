@@ -14,7 +14,7 @@ use crate::scope::{ScopeId, Scopes};
 use crate::vendor_model::CardDefaults;
 
 /// Parameters that only some models have a use for. They are numbers.
-const USED_BY_SOME: [&str; 2] = ["rth0", "cth0"];
+const USED_BY_SOME: [&str; 3] = ["rth0", "cth0", "vds"];
 
 /// Model types and the names they have in other simulators.
 const KINDS: [(&str, &str); 47] = [
