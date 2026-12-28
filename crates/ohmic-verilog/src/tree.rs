@@ -107,6 +107,8 @@ pub(crate) enum Timing {
     Events(Vec<EventTerm>),
     /// `@*`
     Reads,
+    /// `repeat (n) @(...)` on the right side of an assignment.
+    Repeat(Box<Expr>, Box<Self>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -154,6 +156,8 @@ pub(crate) struct CaseItem {
 pub(crate) enum StatementKind {
     Empty,
     Block(Option<Word>, Vec<Declaration>, Vec<Statement>),
+    /// `fork ... join`
+    Fork(Option<Word>, Vec<Declaration>, Vec<Statement>),
     /// `=` or `<=`, with the timing on its right side.
     Assign {
         assignment: Assignment,

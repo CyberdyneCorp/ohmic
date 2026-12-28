@@ -79,22 +79,19 @@ fn fails(result: Result<String, String>, code: &str, part: &str) {
 #[test]
 fn what_is_missing_is_named() {
     for (text, name) in [
-        ("initial fork r = 1; join", "`fork`"),
+        ("initial fork r = 1; join_any", "`join_any`"),
         ("initial force w = 1;", "`force`"),
         ("initial assign r = 1;", "`assign`"),
         ("trireg t;", "`trireg`"),
         ("defparam a.b = 1;", "`defparam`"),
         ("specify endspecify", "`specify`"),
         ("nmos (w, r, r);", "`nmos`"),
-        ("initial $monitor(r);", "`$monitor`"),
-        ("initial i = $random;", "`$random`"),
-        ("initial $fopen(\"x\");", "`$fopen`"),
+        ("initial i = $fread(v, 3);", "`$fread`"),
+        ("initial i = $fopen(\"x\", \"a\");", "the mode `a`"),
+        ("initial i = $fopen(v, \"r\");", "name is not constant"),
         ("initial r = top.x;", "a name in another scope"),
-        ("initial r <= @(w) 1;", "an event on the right side"),
-        ("initial r = repeat (3) @(w) 1;", "`repeat`"),
         ("wire #3 d;", "a delay in the declaration of a net"),
         ("other o[3:0](w);", "an array of instances"),
-        ("initial begin : a r = 0; end initial disable a;", "`disable`"),
         ("initial $display(\"%v\", w);", "`%v`"),
     ] {
         fails(items(text), "VA007 3", name);
@@ -107,6 +104,21 @@ fn what_is_missing_is_named() {
 fn mistakes_have_a_place_and_a_reason() {
     for (text, code, part) in [
         ("initial q = 1;", "VA008", "no `q`"),
+        ("initial disable a;", "VA008", "no block or task `a`"),
+        (
+            "function f(input a); fork f = a; join endfunction initial r = f(1);",
+            "VA013",
+            "a `fork`",
+        ),
+        ("initial r = @* 1;", "VA013", "in front of a statement"),
+        ("initial r = repeat (2) #1 1;", "VA006", "`@`"),
+        ("initial i = $random(v);", "VA012", "32 bits"),
+        ("initial i = $dist_normal(i, 1);", "VA012", "number of arguments"),
+        ("initial i = $sscanf(v, \"%d\");", "VA012", "no variable"),
+        ("initial i = $sscanf(v, \"a\", i);", "VA012", "more variables"),
+        ("initial $fdisplay;", "VA012", "number of a file"),
+        ("initial $writememh(\"x\", v);", "VA012", "range of addresses"),
+        ("initial $timeformat(1, 2, \"\", 3);", "VA015", "-15 to 0"),
         ("wire (strong0, pull1) a, b = 1;", "VA006", "`a` has a strength"),
         (
             "initial case (r) default: r = 1; 1: r = 0; default r = 0; endcase",

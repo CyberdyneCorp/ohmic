@@ -9,6 +9,7 @@ use ohmic_base::vcd::Declaration;
 use ohmic_veriloga::{Models, Place};
 
 use crate::bits::{Bits, LIMB, limbs};
+use crate::random::Distribution;
 use crate::tree::{Binary, CaseKind, Edge, NetKind, Strengths, Unary};
 
 /// Makes a type of indices into one of the lists of a [`Design`].
@@ -51,6 +52,8 @@ pub(crate) enum Node {
     Real(RealOp, Box<[ExprId]>),
     /// The time, in units of so many steps of the precision.
     Time(u64),
+    /// A system function that does more than to calculate.
+    Effect(Arc<Effect>),
     /// A buffer with an enable.
     Switched {
         data: ExprId,
@@ -58,6 +61,68 @@ pub(crate) enum Node {
         active: bool,
         inverts: bool,
     },
+}
+
+/// What a system function reads and changes. The first operand of those about files is the number of
+/// the file. All of them give 32 bits.
+#[derive(Clone, Debug)]
+pub(crate) enum Effect {
+    /// Opens a file whose name is a text.
+    Open(ExprId, OpenMode),
+    /// A random number, and where its seed is.
+    Random(Distribution, SignalId, u32, Vec<ExprId>),
+    /// `$fgetc`
+    Character(ExprId),
+    /// `$ungetc`: the character first.
+    Return(ExprId, ExprId),
+    /// `$fgets`
+    Line(ExprId, Target),
+    /// `$fscanf` and `$sscanf`
+    Scan(Scanned, Vec<ScanPiece>),
+    /// `$feof`
+    IsAtEnd(ExprId),
+    /// `$ftell`
+    Position(ExprId),
+    /// `$fseek`: the distance, and from where it counts. `$rewind` has neither.
+    Move(ExprId, Option<(ExprId, ExprId)>),
+    /// `$ferror`, which clears a text, because nothing is known about errors.
+    Error(ExprId, Target),
+}
+
+#[derive(Clone, Debug)]
+pub(crate) enum OpenMode {
+    /// Writes, and can be one of several files in a number.
+    Many,
+    Write,
+    /// Reads what the file had when the model was loaded, if there is such a file.
+    Read(Option<Arc<[u8]>>),
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Scanned {
+    File(ExprId),
+    Text(ExprId),
+}
+
+/// A part of a format for reading.
+#[derive(Clone, Debug)]
+pub(crate) enum ScanPiece {
+    /// Any number of blanks, also none.
+    Blank,
+    Exact(u8),
+    /// A value of at most so many characters. Without a target it is skipped.
+    Value(ScanKind, Option<usize>, Option<(Target, bool)>),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ScanKind {
+    /// Digits of this base: 2, 8, 10 or 16.
+    Digits(u8),
+    Real,
+    /// A real number that counts so many steps of the precision.
+    Time(u64),
+    Text,
+    Character,
 }
 
 /// An operation with real numbers.
@@ -149,6 +214,8 @@ pub(crate) enum Watch {
     Assign(AssignId),
     /// A term of a place where a process waits.
     Site(SiteId, u32),
+    /// The monitor with this number, and which of its values.
+    Monitor(u32, u32),
 }
 
 #[derive(Clone, Debug)]
@@ -179,9 +246,28 @@ pub(crate) enum Op {
     Wait(Delay),
     /// Waits until something happens.
     Await(SiteId),
+    /// Waits until something has happened as many times as the value says, and then assigns like
+    /// `Later`. The process goes on at once.
+    LaterAt(Box<Target>, ExprId, ExprId, SiteId),
     /// Lets a named event happen.
     Trigger(SignalId),
+    /// Starts the processes of a `fork`, and goes on at the step when all of them have ended.
+    Fork(Box<[u32]>, u32),
+    /// Ends all processes in a block or task with this number in [`Design::extents`].
+    Disable(u32),
     Display(Arc<Message>),
+    /// `$monitor` and `$fmonitor`: shows a text whenever one of its values has changed.
+    Monitor(Arc<Message>, u32),
+    /// `$monitoron` and `$monitoroff`
+    MonitorSwitch(bool),
+    /// `$sformat` and `$swrite`: writes a text into a variable.
+    Format(Box<Target>, Arc<Message>),
+    /// `$timeformat`
+    TimeFormat(Arc<TimeFormat>),
+    /// `$fclose`
+    Close(ExprId),
+    /// `$writememh` and `$writememb`
+    Store(Arc<Listing>),
     /// Ends the simulation.
     Finish,
     Load(Arc<Contents>),
@@ -256,11 +342,31 @@ pub(crate) enum Term {
     Edge { edge: Edge, value: ExprId, last: SignalId },
 }
 
+/// A sequence of steps that runs beside others: an `initial`, an `always` or a part of a `fork`.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Process {
+    pub(crate) code: CodeId,
+    /// Its first step.
+    pub(crate) start: u32,
+    /// The process whose `fork` starts it. Others begin at time zero.
+    pub(crate) parent: Option<u32>,
+}
+
+/// The steps of a named block or a task in one process, without the last one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Extent {
+    pub(crate) process: u32,
+    pub(crate) start: u32,
+    pub(crate) end: u32,
+}
+
 /// A place where a process waits for events. Tasks are written out for every use, so each belongs
 /// to one process.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Site {
     pub(crate) process: u32,
+    /// Whether not the process waits, but values of [`Op::LaterAt`].
+    pub(crate) holds_values: bool,
     pub(crate) terms: Vec<Term>,
 }
 
@@ -357,6 +463,40 @@ pub(crate) struct Message {
     pub(crate) ends_line: bool,
     /// Whether it shows the values at the end of the present time.
     pub(crate) waits: bool,
+    /// The number of the file that it goes to, instead of the output of the simulation.
+    pub(crate) to: Option<ExprId>,
+}
+
+impl Message {
+    pub(crate) fn for_each_expr(&self, visit: &mut impl FnMut(ExprId)) {
+        self.to.iter().for_each(|to| visit(*to));
+        for piece in &self.pieces {
+            if let Piece::Value(Shown::Vector(id) | Shown::Real(id), _) = piece {
+                visit(*id);
+            }
+        }
+    }
+}
+
+/// How `%t` shows the time.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct TimeFormat {
+    /// The unit, as a power of ten of a second.
+    pub(crate) unit: i32,
+    pub(crate) digits: usize,
+    pub(crate) suffix: Arc<str>,
+    pub(crate) width: usize,
+}
+
+/// Words of a memory that are written to a file.
+#[derive(Clone, Debug)]
+pub(crate) struct Listing {
+    pub(crate) name: ExprId,
+    pub(crate) signal: SignalId,
+    pub(crate) style: Style,
+    /// The first bit of each word in the signal.
+    pub(crate) words: Vec<u32>,
+    pub(crate) width: u32,
 }
 
 #[derive(Clone, Debug)]
@@ -485,8 +625,10 @@ pub struct Design {
     pub(crate) limbs: usize,
     pub(crate) exprs: Vec<Expr>,
     pub(crate) codes: Vec<Code>,
-    /// The code of every process, in the order of the text.
-    pub(crate) processes: Vec<CodeId>,
+    /// Every process, in the order of the text.
+    pub(crate) processes: Vec<Process>,
+    /// What each [`Op::Disable`] ends.
+    pub(crate) extents: Vec<Vec<Extent>>,
     /// The initial values in declarations, which come before all processes.
     pub(crate) setup: Code,
     pub(crate) sites: Vec<Site>,
@@ -550,7 +692,7 @@ impl Design {
         let is_outside = |signal: SignalId| inside.is_none_or(|(_, first)| signal.0 < first);
         let node = &self.expr(id).node;
         let mut found = match node {
-            Node::Time(_) | Node::Real(RealOp::Time(_), _) => true,
+            Node::Time(_) | Node::Real(RealOp::Time(_), _) | Node::Effect(_) => true,
             Node::Signal(signal) => is_outside(*signal),
             Node::Read(location) => is_outside(location.signal),
             Node::Call(function, _) if inside.is_some_and(|(own, _)| own == *function) => false,
@@ -684,10 +826,15 @@ impl Op {
         match self {
             Self::Assign(target, value) | Self::Later(target, value, _) => {
                 visit(*value);
-                target.parts.iter().for_each(|part| part.for_each_index(&mut visit));
+                target.for_each_index(&mut visit);
                 if let Self::Later(_, _, Some(Delay::Scaled(delay, _))) = self {
                     visit(*delay);
                 }
+            }
+            Self::LaterAt(target, value, count, _) => {
+                visit(*value);
+                visit(*count);
+                target.for_each_index(&mut visit);
             }
             Self::Unless(condition, _) => visit(*condition),
             Self::Case(case) => {
@@ -695,15 +842,51 @@ impl Op {
                 case.items.iter().for_each(|(label, _)| visit(*label));
             }
             Self::Wait(Delay::Scaled(delay, _)) => visit(*delay),
-            Self::Display(message) => {
-                for piece in &message.pieces {
-                    if let Piece::Value(Shown::Vector(id) | Shown::Real(id), _) = piece {
-                        visit(*id);
+            Self::Display(message) | Self::Monitor(message, _) => message.for_each_expr(&mut visit),
+            Self::Jump(_) | Self::Wait(_) | Self::Await(_) | Self::Trigger(_) => {}
+            Self::Format(target, message) => {
+                target.for_each_index(&mut visit);
+                message.for_each_expr(&mut visit);
+            }
+            Self::Close(id) => visit(*id),
+            Self::Store(listing) => visit(listing.name),
+            Self::TimeFormat(_) => {}
+            Self::Fork(..) | Self::Disable(_) | Self::MonitorSwitch(_) => {}
+            Self::Finish | Self::Load(_) | Self::Dump(_) | Self::End => {}
+        }
+    }
+}
+
+impl Target {
+    fn for_each_index(&self, visit: &mut impl FnMut(ExprId)) {
+        self.parts.iter().for_each(|part| part.for_each_index(visit));
+    }
+}
+
+impl Effect {
+    fn for_each_expr(&self, visit: &mut impl FnMut(ExprId)) {
+        match self {
+            Self::Open(id, _) | Self::Character(id) | Self::IsAtEnd(id) | Self::Position(id) => {
+                visit(*id);
+            }
+            Self::Random(_, _, _, numbers) => numbers.iter().for_each(|id| visit(*id)),
+            Self::Return(a, b) => [a, b].into_iter().for_each(|id| visit(*id)),
+            Self::Line(id, target) | Self::Error(id, target) => {
+                visit(*id);
+                target.for_each_index(visit);
+            }
+            Self::Scan(Scanned::File(id) | Scanned::Text(id), pieces) => {
+                visit(*id);
+                for piece in pieces {
+                    if let ScanPiece::Value(_, _, Some((target, _))) = piece {
+                        target.for_each_index(visit);
                     }
                 }
             }
-            Self::Jump(_) | Self::Wait(_) | Self::Await(_) | Self::Trigger(_) => {}
-            Self::Finish | Self::Load(_) | Self::Dump(_) | Self::End => {}
+            Self::Move(id, distance) => {
+                visit(*id);
+                distance.iter().for_each(|(a, b)| [a, b].into_iter().for_each(|id| visit(*id)));
+            }
         }
     }
 }
@@ -713,6 +896,7 @@ fn for_each_operand(node: &Node, mut visit: impl FnMut(ExprId)) {
     match node {
         Node::Constant(_) | Node::Time(_) | Node::Signal(_) => {}
         Node::Read(location) => location.for_each_index(&mut visit),
+        Node::Effect(effect) => effect.for_each_expr(&mut visit),
         Node::Unary(_, value) | Node::Repeat(value, _) | Node::Resize(value, _) => visit(*value),
         Node::Binary(_, a, b, _) => [a, b].into_iter().for_each(|id| visit(*id)),
         Node::Conditional(all) => all.iter().for_each(|id| visit(*id)),

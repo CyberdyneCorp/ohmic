@@ -11,7 +11,7 @@ use super::drive::Drive;
 use super::scope::{Extent, Role, Scope, ScopeId, Symbol, View};
 use super::{Elaborator, Value};
 use crate::bits::Bits;
-use crate::design::{Code, CodeId, Connection, Node, Op, Port};
+use crate::design::{Connection, Node, Op, Port};
 use crate::number::INTEGER;
 use crate::problem::Checked;
 use crate::tree::{
@@ -406,12 +406,11 @@ impl<'a> Elaborator<'a> {
             Item::Initial(statement) => (statement, false),
             _ => return Ok(()),
         };
-        self.code = Code::default();
+        self.begin_process();
         self.statement(scope, statement)?;
         let end = if repeats { Op::Jump(0) } else { Op::End };
         self.code.push(end, statement.place);
-        self.design.codes.push(std::mem::take(&mut self.code));
-        self.design.processes.push(CodeId(self.design.codes.len() as u32 - 1));
+        self.end_process();
         Ok(())
     }
 

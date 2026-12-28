@@ -4,10 +4,11 @@ use std::sync::Arc;
 
 use ohmic_veriloga::{Place, Problem, code};
 
-use super::scope::{Role, ScopeId};
+use super::effect::is_effect;
+use super::scope::{Role, ScopeId, View};
 use super::{Elaborator, Routine};
 use crate::bits::Bits;
-use crate::design::{Contents, Format, Message, Op, Piece, Shown, Style};
+use crate::design::{Contents, Format, Message, Op, Piece, Shown, Style, TimeFormat, Watch};
 use crate::number::{Literal, parse};
 use crate::problem::Checked;
 use crate::tree::{Expr, ExprKind, Word};
@@ -33,20 +34,132 @@ impl Elaborator<'_> {
             }
             "$readmemh" => Op::Load(Arc::new(self.contents(scope, word, 'h', arguments)?)),
             "$readmemb" => Op::Load(Arc::new(self.contents(scope, word, 'b', arguments)?)),
-            name if name.starts_with("$dump") => Op::Dump(self.dump_task(scope, word, arguments)?),
-            name => {
-                let Some((kind, base)) = display(name) else {
-                    return Err(Problem::unsupported(word.place, format!("`{name}`")).into());
-                };
-                let mut pieces = Vec::new();
-                self.pieces(scope, base, arguments, &mut pieces)?;
-                let (ends_line, waits) = (kind != "$write", kind == "$strobe");
-                Op::Display(Arc::new(Message { pieces, ends_line, waits }))
+            "$writememh" => {
+                Op::Store(Arc::new(self.listing(scope, word, Style::Hexadecimal, arguments)?))
             }
+            "$writememb" => {
+                Op::Store(Arc::new(self.listing(scope, word, Style::Binary, arguments)?))
+            }
+            "$monitoron" | "$monitoroff" if arguments.is_empty() => {
+                Op::MonitorSwitch(&*word.text == "$monitoron")
+            }
+            "$timeformat" => Op::TimeFormat(Arc::new(self.time_format(scope, word, arguments)?)),
+            "$printtimescale" if arguments.is_empty() => {
+                let scale = self.scope(scope).timescale;
+                let module = &self.scope(self.module_around(scope)).path;
+                let (unit, precision) = (time_name(scale.unit), time_name(scale.precision));
+                let text = format!("Time scale of ({module}) is {unit} / {precision}");
+                Op::Display(Arc::new(Message {
+                    pieces: vec![Piece::Text(text)],
+                    ends_line: true,
+                    waits: false,
+                    to: None,
+                }))
+            }
+            "$fclose" => match arguments {
+                [Some(file)] => Op::Close(self.alone(scope, file)?),
+                _ => return Err(wrong_arguments(word, "takes the number of a file")),
+            },
+            // Everything is passed on at the end of its time anyway.
+            "$fflush" if arguments.len() <= 1 => return Ok(()),
+            name if name.starts_with("$dump") => Op::Dump(self.dump_task(scope, word, arguments)?),
+            name if is_effect(name) => self.effect_alone(scope, word, arguments, place)?,
+            _ => self.text_task(scope, word, arguments)?,
         };
         self.count(1, place)?;
         self.code.push(op, place);
         Ok(())
+    }
+
+    /// A task that writes a text: to the output, to files or into a variable.
+    fn text_task(
+        &mut self,
+        scope: ScopeId,
+        word: &Word,
+        arguments: &[Option<Expr>],
+    ) -> Checked<Op> {
+        let Some((kind, base)) = display(&word.text) else {
+            return Err(Problem::unsupported(word.place, format!("`{}`", word.text)).into());
+        };
+        let has_first = kind.starts_with("$f") || matches!(kind, "$swrite" | "$sformat");
+        let (first, rest) = match arguments.split_first() {
+            _ if !has_first => (None, arguments),
+            Some((Some(first), rest)) => (Some(first), rest),
+            _ if kind.starts_with("$f") => {
+                return Err(wrong_arguments(word, "begins with the number of a file"));
+            }
+            _ => return Err(wrong_arguments(word, "begins with a variable")),
+        };
+        let mut pieces = Vec::new();
+        self.pieces(scope, base, rest, &mut pieces)?;
+        let mut message = Message {
+            pieces,
+            ends_line: !matches!(kind, "$write" | "$fwrite"),
+            waits: matches!(kind, "$strobe" | "$fstrobe"),
+            to: None,
+        };
+        let Some(first) = first else {
+            let message = Arc::new(message);
+            return Ok(match kind {
+                "$monitor" => self.monitor(message),
+                _ => Op::Display(message),
+            });
+        };
+        if kind.starts_with("$s") {
+            let target = Box::new(self.text_target(scope, first)?);
+            return Ok(Op::Format(target, Arc::new(message)));
+        }
+        message.to = Some(self.alone(scope, first)?);
+        let message = Arc::new(message);
+        Ok(if kind == "$fmonitor" { self.monitor(message) } else { Op::Display(message) })
+    }
+
+    /// Every use of `$monitor` watches the signals in its values.
+    fn monitor(&mut self, message: Arc<Message>) -> Op {
+        let number = self.monitors;
+        self.monitors += 1;
+        let mut index = 0;
+        message.for_each_expr(&mut |id| {
+            let mut reads = Vec::new();
+            self.design.reads(id, &mut reads);
+            for signal in reads {
+                self.watch(signal, Watch::Monitor(number, index));
+            }
+            index += 1;
+        });
+        Op::Monitor(message, number)
+    }
+
+    fn time_format(
+        &mut self,
+        scope: ScopeId,
+        word: &Word,
+        arguments: &[Option<Expr>],
+    ) -> Checked<TimeFormat> {
+        let [Some(unit), Some(digits), Some(suffix), Some(width)] = arguments else {
+            if arguments.is_empty() {
+                let suffix = "".into();
+                return Ok(TimeFormat { unit: self.exponent, digits: 0, suffix, width: 20 });
+            }
+            let message = "takes a power of ten, a number of digits, a text and a width";
+            return Err(wrong_arguments(word, message));
+        };
+        let suffix: Arc<str> = self.constant_text(scope, suffix)?.into();
+        self.count_text(suffix.len(), word.place)?;
+        let mut number = |expr: &Expr, range: std::ops::RangeInclusive<i64>| {
+            let value = self.whole_constant(scope, expr)?;
+            if range.contains(&value) {
+                return Ok(value);
+            }
+            let message = format!("this is a number from {} to {}", range.start(), range.end());
+            Err(Box::new(Problem::error(code::BAD_CONSTANT, expr.place, message)))
+        };
+        Ok(TimeFormat {
+            unit: number(unit, -15..=0)? as i32,
+            digits: number(digits, 0..=30)? as usize,
+            width: number(width, 0..=WIDEST_FIELD as i64)? as usize,
+            suffix,
+        })
     }
 
     fn pieces(
@@ -147,27 +260,9 @@ impl Elaborator<'_> {
         base: char,
         arguments: &[Option<Expr>],
     ) -> Checked<Contents> {
-        let wrong = |message: &str| -> Box<Problem> {
-            let message = format!("`{}` {message}", task.text);
-            Problem::error(code::BAD_ARGUMENTS, task.place, message).into()
-        };
-        let (file, memory, range) = match arguments {
-            [Some(file), Some(memory), range @ ..] if range.len() <= 2 => (file, memory, range),
-            _ => return Err(wrong("takes a file, a memory, and perhaps two addresses")),
-        };
-        let ExprKind::Text(name) = &file.kind else {
-            return Err(wrong("needs the name of the file as a text"));
-        };
-        let ExprKind::Name(word, choices) = &memory.kind else {
-            return Err(wrong("needs the name of a memory"));
-        };
-        let view = self.view(scope, word)?;
-        let [array] = view.arrays[..] else {
-            return Err(wrong("needs a memory with one range of addresses"));
-        };
-        if view.role != Role::Variable || !choices.is_empty() {
-            return Err(wrong("needs a whole memory of variables"));
-        }
+        let (file, view, range) = self.memory_of(scope, task, arguments)?;
+        let array = view.arrays[0];
+        let name = &self.constant_text(scope, file)?;
         let mut ends = [array.left.min(array.right), array.left.max(array.right)];
         for (end, given) in ends.iter_mut().zip(range) {
             if let Some(given) = given {
@@ -202,19 +297,81 @@ impl Elaborator<'_> {
         Ok(Contents { signal: view.signal, words: found })
     }
 
-    fn read_file(&mut self, name: &str, place: Place) -> Checked<String> {
-        let wrong = |message: String| Problem::error(code::BAD_INCLUDE, place, message).into();
+    /// The file, the memory and the addresses of a task that copies between them.
+    pub(super) fn memory_of<'e>(
+        &self,
+        scope: ScopeId,
+        task: &Word,
+        arguments: &'e [Option<Expr>],
+    ) -> Checked<(&'e Expr, View, &'e [Option<Expr>])> {
+        let (file, memory, range) = match arguments {
+            [Some(file), Some(memory), range @ ..] if range.len() <= 2 => (file, memory, range),
+            _ => {
+                let message = "takes a file, a memory, and perhaps two addresses";
+                return Err(wrong_arguments(task, message));
+            }
+        };
+        let ExprKind::Name(word, choices) = &memory.kind else {
+            return Err(wrong_arguments(task, "needs the name of a memory"));
+        };
+        let view = self.view(scope, word)?;
+        if view.arrays.len() != 1 {
+            return Err(wrong_arguments(task, "needs a memory with one range of addresses"));
+        }
+        if view.role != Role::Variable || !choices.is_empty() {
+            return Err(wrong_arguments(task, "needs a whole memory of variables"));
+        }
+        Ok((file, view, range))
+    }
+
+    fn read_file(&self, name: &str, place: Place) -> Checked<String> {
+        self.found_file(name, place)?.ok_or_else(|| {
+            let message = format!("there is no file `{name}`");
+            Problem::error(code::BAD_INCLUDE, place, message).into()
+        })
+    }
+
+    /// The text of a file, if there is one with this name.
+    pub(super) fn found_file(&self, name: &str, place: Place) -> Checked<Option<String>> {
         match self.around.files.read(name, self.around.name) {
-            Ok(Some(file)) => Ok(file.text),
-            Ok(None) => Err(wrong(format!("there is no file `{name}`"))),
-            Err(message) => Err(wrong(message)),
+            Ok(file) => Ok(file.map(|file| file.text)),
+            Err(message) => Err(Problem::error(code::BAD_INCLUDE, place, message).into()),
         }
     }
 }
 
+fn wrong_arguments(task: &Word, message: &str) -> Box<Problem> {
+    let message = format!("`{}` {message}", task.text);
+    Problem::error(code::BAD_ARGUMENTS, task.place, message).into()
+}
+
+/// A power of ten of a second, such as `100ps`.
+fn time_name(power: i32) -> String {
+    let units = ["s", "ms", "us", "ns", "ps", "fs"];
+    let below = power.unsigned_abs().div_ceil(3) as usize;
+    let count = 10_u32.pow((below as i32 * 3 + power).unsigned_abs());
+    format!("{count}{}", units.get(below).unwrap_or(&"s"))
+}
+
 /// The task without the letter for its base, and that base.
 fn display(name: &str) -> Option<(&str, Style)> {
-    let is_known = |name: &str| matches!(name, "$display" | "$write" | "$strobe");
+    let is_known = |name: &str| {
+        matches!(
+            name,
+            "$display"
+                | "$write"
+                | "$strobe"
+                | "$monitor"
+                | "$swrite"
+                | "$fdisplay"
+                | "$fwrite"
+                | "$fstrobe"
+                | "$fmonitor"
+        )
+    };
+    if name == "$sformat" {
+        return Some((name, Style::Decimal));
+    }
     if is_known(name) {
         return Some((name, Style::Decimal));
     }

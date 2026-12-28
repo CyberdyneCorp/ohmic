@@ -52,6 +52,7 @@ impl State {
             Node::Call(function, arguments) => self.call(design, *function, arguments),
             Node::Real(op, operands) => self.real(design, *op, operands, expr.width),
             Node::Time(unit) => Bits::number(64, self.now_in(*unit)),
+            Node::Effect(effect) => self.effect(design, effect),
             Node::Switched { data, enable, active, inverts } => {
                 let data = self.eval(design, *data);
                 let enable = self.eval(design, *enable);

@@ -7,8 +7,9 @@
 //! - `expression`, `constant` and `location` turn expressions into nodes of the design.
 //! - `analog`, `border`, `nets`, `meet` and `flat` have the analog half of a mixed module.
 //! - `wreal` joins ports and nets with real numbers.
-//! - `statement`, `routine` and `system` turn procedures into steps, and `dump` finds the signals
-//!   of `$dumpvars`.
+//! - `statement`, `routine` and `system` turn procedures into steps, `process` has those that run
+//!   beside each other, `effect` system functions with files and random numbers, and `dump` finds
+//!   the signals of `$dumpvars`.
 
 mod analog;
 mod border;
@@ -16,12 +17,14 @@ mod constant;
 mod declare;
 mod drive;
 mod dump;
+mod effect;
 mod expression;
 mod flat;
 mod location;
 mod meet;
 mod module;
 mod nets;
+mod process;
 mod real;
 mod routine;
 mod scope;
@@ -37,14 +40,14 @@ use ohmic_veriloga::text::Token;
 use ohmic_veriloga::{Place, Problem, SourceFiles, Sources, code};
 
 use crate::bits::Bits;
-use crate::design::{Code, Design, Expr, ExprId, Fill, Node, SignalId};
+use crate::design::{Code, Design, Expr, ExprId, Extent, Fill, Node, SignalId};
 use crate::limits::{LEVELS, Limits};
 use crate::machine::Evaluator;
 use crate::problem::Checked;
-use crate::tree::{Connect, Module, NetKind, Resolve};
+use crate::tree::{Connect, Module, NetKind, Resolve, Word};
 use analog::Half;
 use meet::Meeting;
-use scope::Scope;
+use scope::{Scope, ScopeId};
 
 pub(crate) use constant::Value;
 pub(crate) use module::declarations;
@@ -102,7 +105,12 @@ pub(crate) fn elaborate(
         evaluator: Evaluator::new(around.cancel),
         exponent: module::finest(around.modules, index),
         code: Code::default(),
+        present: 0,
         blocks: Vec::new(),
+        extents: HashMap::new(),
+        disables: Vec::new(),
+        seed: None,
+        monitors: 0,
         routine: None,
         locals: Vec::new(),
         half: Half::default(),
@@ -120,6 +128,7 @@ pub(crate) fn elaborate(
     let flat = flat_name(module, &parameters);
     elaborator.top(module, index, parameters);
     elaborator.join_halves();
+    elaborator.finish_disables();
     let is_error = |problem: &Problem| problem.severity == Severity::Error;
     if !elaborator.problems.iter().any(is_error) {
         elaborator.finish_nets();
@@ -150,6 +159,8 @@ fn flat_name(module: &Module, parameters: &[(String, Value)]) -> String {
 
 /// A block or task that `disable` can leave, with the jumps that wait for its end.
 struct Leave {
+    /// Where it is declared.
+    home: ScopeId,
     name: Arc<str>,
     jumps: Vec<usize>,
 }
@@ -179,7 +190,17 @@ struct Elaborator<'a> {
     exponent: i32,
     /// The steps of the present process.
     code: Code,
+    /// The number of that process.
+    present: u32,
     blocks: Vec<Leave>,
+    /// The steps of all named blocks and tasks, by the scope that declares them.
+    extents: HashMap<(ScopeId, Arc<str>), Vec<Extent>>,
+    /// What every `disable` names that is no jump.
+    disables: Vec<(ScopeId, Word)>,
+    /// The seed of `$random` without one.
+    seed: Option<SignalId>,
+    /// How often `$monitor` stands in the text that is written out.
+    monitors: u32,
     routine: Option<Routine>,
     /// The signals that the present function has declared.
     locals: Vec<SignalId>,

@@ -47,7 +47,8 @@ impl Parser {
                 self.system_task(word)
             }
             Kind::Word(word) => match &*word {
-                "begin" => self.block(),
+                "begin" => self.block("end"),
+                "fork" => self.block("join"),
                 "if" => self.condition(),
                 "case" => self.case(CaseKind::Exact),
                 "casez" => self.case(CaseKind::Open),
@@ -59,7 +60,7 @@ impl Parser {
                     self.expect(";")?;
                     Ok(StatementKind::Disable(name))
                 }
-                "fork" | "force" | "release" | "assign" | "deassign" => self.unsupported(),
+                "force" | "release" | "assign" | "deassign" => self.unsupported(),
                 _ => self.name_statement(),
             },
             Kind::Escaped(_) => self.name_statement(),
@@ -110,7 +111,14 @@ impl Parser {
         let waits = if self.is_sign("#") || self.is_sign("@") {
             Some(self.timing()?)
         } else if self.is_word("repeat") {
-            return self.unsupported();
+            self.at += 1;
+            self.expect("(")?;
+            let count = self.expression()?;
+            self.expect(")")?;
+            if !self.is_sign("@") {
+                return Err(self.expected("`@`"));
+            }
+            Some(Timing::Repeat(Box::new(count), Box::new(self.timing()?)))
         } else {
             None
         };
@@ -128,8 +136,9 @@ impl Parser {
         Ok(Assignment { target, value })
     }
 
-    fn block(&mut self) -> Checked<StatementKind> {
-        self.expect_word("begin")?;
+    /// `begin ... end` or `fork ... join`
+    fn block(&mut self, end: &str) -> Checked<StatementKind> {
+        self.at += 1;
         let name = if self.accept(":") { Some(self.name()?) } else { None };
         let declarations = self.local_declarations()?;
         if name.is_none() && !declarations.is_empty() {
@@ -137,10 +146,17 @@ impl Parser {
             return Err(Problem::error(code::SYNTAX, self.place(), message).into());
         }
         let mut statements = Vec::new();
-        while !self.accept_word("end") {
+        while !self.accept_word(end) {
+            // SystemVerilog ends a `fork` in other ways, too.
+            if self.is_word("join_any") || self.is_word("join_none") {
+                return self.unsupported();
+            }
             statements.push(self.statement()?);
         }
-        Ok(StatementKind::Block(name, declarations, statements))
+        Ok(match end {
+            "end" => StatementKind::Block(name, declarations, statements),
+            _ => StatementKind::Fork(name, declarations, statements),
+        })
     }
 
     /// The declarations at the start of a block, function or task.

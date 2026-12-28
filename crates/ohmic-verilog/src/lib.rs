@@ -13,6 +13,7 @@ mod open;
 mod operate;
 mod parse;
 mod problem;
+mod random;
 mod strength;
 mod tree;
 

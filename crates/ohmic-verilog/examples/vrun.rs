@@ -22,7 +22,10 @@ struct Beside;
 impl SourceFiles for Beside {
     fn read(&self, path: &str, from: &str) -> Result<Option<IncludedFile>, String> {
         let path = Path::new(from).parent().unwrap_or(Path::new("")).join(path);
-        let text = std::fs::read_to_string(&path).map_err(|error| error.to_string())?;
+        let text = match std::fs::read_to_string(&path) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            text => text.map_err(|error| error.to_string())?,
+        };
         Ok(Some(IncludedFile { name: path.display().to_string(), text }))
     }
 }

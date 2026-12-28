@@ -5,6 +5,9 @@
 //! - this file has the events of one point of time and their order,
 //! - `eval` the values of expressions, and functions,
 //! - `step` the steps of procedures,
+//! - `thread` processes that start, end and wait for each other,
+//! - `files` the files that a module opens,
+//! - `monitor` the texts of `$monitor`,
 //! - `net` assignments, drivers and pins,
 //! - `store` the memory of all signals, with its undo,
 //! - `format` the texts of `$display`,
@@ -13,10 +16,13 @@
 mod border;
 mod dump;
 mod eval;
+mod files;
 mod format;
+mod monitor;
 mod net;
 mod step;
 mod store;
+mod thread;
 
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
@@ -25,12 +31,16 @@ use ohmic_base::CancelToken;
 use ohmic_veriloga::Place;
 
 use crate::bits::{Bit, Bits, limbs};
-use crate::design::{AssignId, Design, ExprId, Fill, Message, SignalId, SiteId, Term, Watch};
+use crate::design::{AssignId, Design, ExprId, Fill, Message, SignalId, Term, TimeFormat, Watch};
 use crate::limits::{TEXT, WAITING};
 use crate::operate::edges;
 use crate::tree::{Edge, NetKind, Strength};
 use dump::{Control, Dumper};
+use files::Files;
+pub(crate) use files::text_of;
+use monitor::Monitors;
 use store::{Changed, Store};
+use thread::{Held, Thread};
 
 /// Between so many calculations the machine looks whether it was stopped.
 const WORK_BETWEEN_LOOKS: u64 = 1 << 16;
@@ -134,6 +144,10 @@ struct Saved {
     now: u64,
     future: BTreeMap<u64, Vec<Event>>,
     threads: Vec<Thread>,
+    held: Vec<Held>,
+    monitors: Monitors,
+    files: Files,
+    time_format: Option<Arc<TimeFormat>>,
     line: String,
     notices: usize,
     is_over: bool,
@@ -144,8 +158,8 @@ struct Saved {
 /// Something that will happen.
 #[derive(Clone, Debug)]
 enum Event {
-    /// A process goes on.
-    Resume(u32),
+    /// A process goes on, unless it has been stopped since. The second number says that.
+    Resume(u32, u32),
     /// The value of a continuous assignment has to be calculated.
     Assign(AssignId),
     /// The value of a delayed assignment arrives, unless it has changed its mind since.
@@ -187,14 +201,6 @@ enum Told {
     All,
 }
 
-/// A process.
-#[derive(Clone, Copy, Debug)]
-struct Thread {
-    /// Its next step.
-    at: u32,
-    waits_at: Option<SiteId>,
-}
-
 #[derive(Clone, Debug)]
 struct State {
     store: Store,
@@ -210,9 +216,16 @@ struct State {
     /// The weight of all events in `future` and `later`.
     waiting: usize,
     threads: Vec<Thread>,
+    /// Values that wait for an event.
+    held: Vec<Held>,
+    monitors: Monitors,
+    files: Files,
+    time_format: Option<Arc<TimeFormat>>,
     /// The assignments that are among the active events.
     queued: Vec<bool>,
     notices: Vec<Notice>,
+    /// How many of the notices an undo keeps.
+    kept_notices: usize,
     /// What `$write` has begun.
     line: String,
     /// Bytes written at this point of time.
@@ -305,10 +318,7 @@ impl Machine {
         state.settle(design);
         let first = state.first_changes(design);
         state.told = Told::All;
-        state.threads = vec![Thread { at: 0, waits_at: None }; design.processes.len()];
-        for index in 0..design.processes.len() as u32 {
-            state.run_process(design, index);
-        }
+        state.start_processes(design);
         for (signal, changed) in first {
             // A value in a declaration is no edge, as in Icarus Verilog.
             let has_edges = design.signal(signal).net.is_some();
@@ -400,6 +410,7 @@ impl Machine {
         if let Some(saved) = &mut self.saved {
             saved.notices = 0;
         }
+        self.state.kept_notices = 0;
         std::mem::take(&mut self.state.notices)
     }
 }
@@ -417,8 +428,13 @@ impl State {
             future: BTreeMap::new(),
             waiting: 0,
             threads: Vec::new(),
+            held: Vec::new(),
+            monitors: Monitors::default(),
+            files: Files::default(),
+            time_format: None,
             queued: Vec::new(),
             notices: Vec::new(),
+            kept_notices: 0,
             line: String::new(),
             written: 0,
             told: Told::All,
@@ -432,11 +448,16 @@ impl State {
         }
     }
 
-    fn save(&self) -> Saved {
+    fn save(&mut self) -> Saved {
+        self.kept_notices = self.notices.len();
         Saved {
             now: self.now,
             future: self.future.clone(),
             threads: self.threads.clone(),
+            held: self.held.clone(),
+            monitors: self.monitors.clone(),
+            files: self.files.clone(),
+            time_format: self.time_format.clone(),
             line: self.line.clone(),
             notices: self.notices.len(),
             is_over: self.is_over,
@@ -450,6 +471,10 @@ impl State {
         self.now = saved.now;
         self.future = saved.future;
         self.threads = saved.threads;
+        self.held = saved.held;
+        self.monitors = saved.monitors;
+        self.files = saved.files;
+        self.time_format = saved.time_format;
         self.line = saved.line;
         self.notices.truncate(saved.notices);
         self.is_over = saved.is_over;
@@ -529,7 +554,7 @@ impl State {
 
     fn happen(&mut self, design: &Design, event: Event) {
         match event {
-            Event::Resume(process) => self.run_process(design, process),
+            Event::Resume(process, turn) => self.resume(design, process, turn),
             Event::Assign(id) => {
                 self.queued[id.index()] = false;
                 self.run_assign(design, id);
@@ -541,6 +566,7 @@ impl State {
 
     /// Ends a point of time: `$strobe` shows the last values, and the work starts at 0 again.
     fn end_instant(&mut self, design: &Design) {
+        self.show_monitors(design);
         for message in std::mem::take(&mut self.postponed) {
             self.display(design, &message);
         }
@@ -559,6 +585,7 @@ impl State {
             self.future.clear();
             self.waiting = 0;
             self.queued.fill(false);
+            self.held.clear();
             self.flush_line();
         }
         self.start_work();
@@ -584,6 +611,13 @@ impl State {
         if self.written > TEXT {
             self.fail("the module writes too much text at one time", Place::START);
             return;
+        }
+        if let Some(to) = message.to {
+            let number = self.eval(design, to).to_u64().unwrap_or(0) as u32;
+            let end = if message.ends_line { "\n" } else { "" };
+            if !self.write_files(number, &format!("{text}{end}")) {
+                return;
+            }
         }
         self.line.push_str(&text);
         if message.ends_line || self.line.len() > TEXT {
@@ -636,6 +670,7 @@ impl State {
         for watch in watches {
             match *watch {
                 Watch::Assign(id) => self.queue_assign(id),
+                Watch::Monitor(number, value) => self.look(design, number, value as usize),
                 Watch::Site(..) if self.told != Told::All => {}
                 Watch::Site(id, term) => {
                     let site = &design.sites[id.index()];
@@ -658,10 +693,10 @@ impl State {
                             }
                         }
                     };
-                    let thread = &mut self.threads[site.process as usize];
-                    if is_hit && thread.waits_at == Some(id) {
-                        thread.waits_at = None;
-                        self.active.push_back(Event::Resume(site.process));
+                    if is_hit && site.holds_values {
+                        self.release_held(id);
+                    } else if is_hit {
+                        self.wake(site.process, id);
                     }
                 }
             }
