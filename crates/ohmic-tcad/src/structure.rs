@@ -17,8 +17,8 @@ pub(crate) const UNIT: f64 = 1e16;
 /// Centimetres in a micrometre.
 const MICROMETRE: f64 = 1e-4;
 
-/// The least carriers at a base, relative to the intrinsic concentration.
-const FEWEST: f64 = 1e-30;
+/// Carriers at a base below which they are filled up, relative to the intrinsic concentration.
+const FEW: f64 = 1e-5;
 
 /// The place of each unknown of a node, and of its equation: Poisson, the continuity of
 /// electrons and that of holes.
@@ -303,18 +303,25 @@ impl Structure {
         };
         let Node { intrinsic, shift, .. } = self.nodes[node];
         let potential = points[node][POTENTIAL];
-        // The logarithm needs a positive number, and nothing flows without carriers.
-        let carriers = points[node][carrier].max(FEWEST * intrinsic);
         let volts = self.thermal_voltage * if carrier == HOLES { 1.0 } else { -1.0 };
-        let level = potential + shift + volts * (carriers / intrinsic).ln();
-        let drive = voltage - level;
+        let carriers = points[node][carrier];
+        let few = FEW * intrinsic;
+        let known = carriers.max(few);
+        let level = potential + shift + volts * (known / intrinsic).ln();
+        let drive = (voltage - level) / volts;
+        // The current is in proportion to the carriers. Where a reverse voltage has swept them
+        // out, that would keep a forward voltage from bringing them back. So what is missing
+        // is filled up. For a reverse voltage this lies on the tangent.
+        let (missing, slope) = (known - carriers, drive - 1.0);
+        let by_missing = slope.abs().max(1.0);
+        let moving = known + if slope.abs() > 1.0 { slope.signum() * missing } else { 0.0 };
         Supply {
             node,
             carrier,
-            current: supply * carriers * drive,
-            by_voltage: supply * carriers,
-            by_potential: -supply * carriers,
-            by_carrier: supply * (drive - volts),
+            current: supply * volts * (known * drive + missing * by_missing),
+            by_voltage: supply * moving,
+            by_potential: -supply * moving,
+            by_carrier: supply * volts * if missing > 0.0 { -by_missing } else { slope },
         }
     }
 

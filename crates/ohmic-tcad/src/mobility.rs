@@ -66,8 +66,11 @@ const DOPING_SETS: [(&str, [[f64; 4]; 2]); 5] = [
     ("sg", [[1400.0, 75.0, 3e16, 0.5], [480.0, 53.0, 4e16, 0.5]]),
     ("ga", [[5000.0, 50.0, 1e17, 1.0], [400.0, 40.0, 1e17, 1.0]]),
 ];
+/// The greatest velocity in cm/s and, if the set changes it, the warm one.
+type FieldSet = (f64, Option<f64>);
+
 /// The same for the mobility in a field: greatest velocity and, if it changes, the warm one.
-const FIELD_SETS: [(&str, [(f64, Option<f64>); 2]); 4] = [
+const FIELD_SETS: [(&str, [FieldSet; 2]); 4] = [
     ("ct", [(1.1e7, None), (9.5e6, None)]),
     ("ar", [(1.38e7, None), (9e6, None)]),
     ("sg", [(1.036e7, Some(4.9e6)), (1.2e7, Some(2.928e6))]),

@@ -61,7 +61,7 @@ fn step_junction_of(
 fn at(device: &Structure, voltage: f64) -> Vec<Point> {
     let zero = device.equilibrium().unwrap();
     let limits =
-        Limits { iterations: 20, current: f64::INFINITY, edge: device.emptiest_edge(&zero) };
+        Limits { iterations: 20, currents: [f64::INFINITY; 3], edge: device.emptiest_edge(&zero) };
     let bias = device.bias(&zero, [voltage, 0.0, 0.0], limits);
     assert_eq!(bias.volts[FIRST], voltage);
     bias.points
@@ -270,7 +270,9 @@ fn the_avalanche_breaks_down() {
     let zero = device.equilibrium().unwrap();
     let edge = device.emptiest_edge(&zero);
     let volts = [-40.0, 0.0, 0.0];
-    let reach = |current| device.bias(&zero, volts, Limits { iterations: 20, current, edge });
+    let reach = |current| {
+        device.bias(&zero, volts, Limits { iterations: 20, currents: [current; 3], edge })
+    };
     let (low, high) = (reach(1e-2), reach(1e2));
     close(high.volts[FIRST], low.volts[FIRST], 1e-4);
     close(high.volts[FIRST], -29.01, 1e-3);

@@ -119,7 +119,7 @@ fn read_points(card: &mut Card) -> Result<Vec<[f64; 2]>, String> {
         card.list(FILE_NUMBERS).ok_or_else(|| format!("the file `{name}` was not read"))?;
     let (count, rest) = numbers.split_first().ok_or_else(|| format!("`{name}` is empty"))?;
     let points: Vec<[f64; 2]> =
-        rest.chunks_exact(2).map(|point| [point[0], point[1].abs()]).collect();
+        rest.as_chunks::<2>().0.iter().map(|point| [point[0], point[1].abs()]).collect();
     // ngspice does not mind if there are more.
     if count.fract() != 0.0 || *count < 2.0 || *count > points.len() as f64 {
         return Err(format!(

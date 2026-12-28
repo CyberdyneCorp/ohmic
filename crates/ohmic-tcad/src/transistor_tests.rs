@@ -38,7 +38,7 @@ impl Transistor {
     }
 
     fn at(&self, vce: f64, vbe: f64) -> Bias {
-        let limits = Limits { iterations: 20, current: f64::INFINITY, edge: self.edge };
+        let limits = Limits { iterations: 20, currents: [f64::INFINITY; 3], edge: self.edge };
         let bias = self.device.bias(&self.equilibrium, [0.0, vce, vbe], limits);
         assert_eq!(bias.volts, [0.0, vce, vbe]);
         bias

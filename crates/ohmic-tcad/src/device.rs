@@ -44,6 +44,14 @@ struct Probe {
     edge: usize,
     /// For the first and the last contact the entries by the unknowns of the two nodes.
     slots: [[[MatrixSlot; 3]; 2]; 2],
+    /// The displacement current from the first node to the last, in amperes. As an unknown
+    /// inside the device it is integrated like the charges there, whose sum it completes.
+    displacement: Unknown,
+    /// The entries of its equation, by itself and by the potentials of the two nodes.
+    by_itself: MatrixSlot,
+    by_potential: [MatrixSlot; 2],
+    /// Its entries in the equations of the contacts.
+    at_ends: [MatrixSlot; 2],
 }
 
 /// Entries of the current into the base, by its voltage, the potential of its node and the
@@ -96,13 +104,14 @@ impl Memory {
         if moved > CLOSE_VOLTAGE { CAUTION } else { (PATIENCE * self.patience).min(f64::MAX) }
     }
 
-    /// The largest current into a contact that the last solution makes one expect.
-    fn expected(&self, wanted: [f64; 2]) -> f64 {
+    /// The current that the last solution makes one expect at the free contacts and at the
+    /// reference.
+    fn expected(&self, wanted: [f64; 2]) -> [f64; 3] {
         let step = [wanted[0] - self.volts[0], wanted[1] - self.volts[1]];
-        let of = |row: usize| {
+        let [a, b] = [0, 1].map(|row| {
             self.currents[row] + self.slopes[row][0] * step[0] + self.slopes[row][1] * step[1]
-        };
-        largest(&[of(0), of(1), of(0) + of(1)])
+        });
+        [a, b, a + b]
     }
 }
 
@@ -162,6 +171,15 @@ impl Shape {
         }
     }
 
+    /// The contacts that one number each in [`Memory::expected`] is for. The base of a diode,
+    /// which it does not have, takes no current.
+    fn in_order(self) -> [usize; 3] {
+        match self {
+            Self::Diode => [FIRST, BASE, LAST],
+            Self::Transistor => [LAST, BASE, FIRST],
+        }
+    }
+
     fn reference(self) -> usize {
         match self {
             Self::Diode => LAST,
@@ -210,12 +228,16 @@ impl Device {
         };
         let inner: Vec<[Unknown; 3]> =
             (1..=count).map(|at| ["psi", "n", "p"].map(|kind| unknown(layout, kind, at))).collect();
+        // Carriers adapt to a field within less than a picosecond.
+        inner.iter().flat_map(|node| &node[ELECTRONS..]).for_each(|row| layout.settle_fast(*row));
         let ends = [contacts[FIRST], contacts[LAST]];
         let slots = (0..count)
             .map(|at| node_slots(layout, ends, &inner, at, description.effects.avalanche))
             .collect();
         let edge = state.structure.emptiest_edge(&state.equilibrium);
-        let probe = Probe::new(layout, ends, &inner, edge);
+        let displacement = layout.branch(&format!("{}#displacement", spec.name));
+        layout.settle_fast(displacement);
+        let probe = Probe::new(layout, ends, &inner, edge, displacement);
         let base = description.base.map(|base| {
             let supply = state.structure.supply(&state.equilibrium, 0.0);
             BaseSlots::new(layout, contacts, inner[base.node - 1], supply.carrier)
@@ -266,9 +288,14 @@ impl Device {
         volts
     }
 
-    /// The same from the reference to the other contacts.
+    /// The same from the reference to the other contacts. Zero for the base of a diode, which
+    /// it does not have.
     fn relative(&self, volts: Contacts) -> Contacts {
-        volts.map(|voltage| voltage - volts[self.shape.reference()])
+        let mut relative = [0.0; 3];
+        for contact in self.shape.free() {
+            relative[*contact] = volts[*contact] - volts[self.shape.reference()];
+        }
+        relative
     }
 
     /// The values of the contacts other than the reference.
@@ -305,19 +332,19 @@ impl Device {
         let iterations = self.description.iterations;
         let relative = self.relative(present.volts);
         let is_free = cx.first_iteration || cx.from_initial_conditions;
-        let most = if is_free {
-            f64::INFINITY
-        } else {
+        let mut currents = [f64::INFINITY; 3];
+        if !is_free {
             let (memory, wanted) = (self.remembered(cx), self.free(relative));
-            memory.patience(wanted) * memory.expected(wanted).max(FREE_CURRENT)
-        };
-        let limits = Limits { iterations, current: most, edge: self.probe.edge };
+            let expected = memory.expected(wanted);
+            for (contact, current) in self.shape.in_order().into_iter().zip(expected) {
+                currents[contact] = memory.patience(wanted) * current.abs().max(FREE_CURRENT);
+            }
+        }
+        let limits = Limits { iterations, currents, edge: self.probe.edge };
         let is_guess = |(at, point): (usize, &Point)| !structure.lacks_carriers(at, point);
         if !cx.first_iteration && present.points.iter().enumerate().all(is_guess) {
             let mut state = present.clone();
-            if structure.settle(&mut state, iterations)
-                && structure.flow(&state, limits.edge).largest() <= most
-            {
+            if structure.settle(&mut state, iterations) && structure.is_within(&state, limits) {
                 return (state, false);
             }
             // At a breakdown the circuit decides about the current, not about the voltage.
@@ -325,20 +352,49 @@ impl Device {
             let mut direction = [0.0; 3];
             direction[self.shape.free()[0]] = 1.0;
             if current.abs() > FREE_CURRENT
-                && current.abs() <= most
+                && current.abs() <= currents[LAST]
                 && let Some(found) = structure.at_current(present, current, direction, limits)
-                && structure.flow(&found, limits.edge).largest() <= most
+                && structure.is_within(&found, limits)
             {
                 let distance = largest(&less(found.volts, present.volts));
                 return (found, distance > CLOSE_VOLTAGE);
             }
         }
-        let mut bias = structure.bias(equilibrium, relative, limits);
+        let mut bias = self
+            .resume(cx, present, limits)
+            .unwrap_or_else(|| structure.bias(equilibrium, relative, limits));
         let is_limited = bias.volts != relative;
         let common = present.volts[self.shape.reference()];
         bias.points.iter_mut().for_each(|point| point[POTENTIAL] += common);
         bias.volts = bias.volts.map(|voltage| voltage + common);
         (bias, is_limited)
+    }
+
+    /// Goes from the last static state towards the present voltages, as far as `limits` allow.
+    /// Both count from the reference.
+    fn resume(&self, cx: &EvalContext<'_>, present: &Bias, limits: Limits) -> Option<Bias> {
+        let structure = &self.state.structure;
+        let lacks = |(at, point): (usize, &Point)| structure.lacks_carriers(at, point);
+        if cx.first_iteration || present.points.iter().enumerate().any(lacks) {
+            return None;
+        }
+        let mut volts = [0.0; 3];
+        for (contact, known) in self.shape.free().iter().zip(self.remembered(cx).volts) {
+            volts[*contact] = known;
+        }
+        let mut points = present.points.clone();
+        let common = present.volts[self.shape.reference()];
+        points.iter_mut().for_each(|point| point[POTENTIAL] -= common);
+        let last = points.len() - 1;
+        for (contact, at) in [(FIRST, 0), (LAST, last)] {
+            points[at][POTENTIAL] = self.state.equilibrium[at][POTENTIAL] + volts[contact];
+        }
+        let mut start = Bias { points, volts };
+        if !structure.settle(&mut start, limits.iterations) || !structure.is_within(&start, limits)
+        {
+            return None;
+        }
+        structure.approach(start, self.relative(present.volts), limits).ok()
     }
 
     /// Keeps what [`at_rest`](Self::at_rest) needs next time.
@@ -368,8 +424,6 @@ impl Device {
         let (bias, is_limited) = if cx.at_rest || cx.first_iteration || cx.from_initial_conditions {
             self.at_rest(cx, &present)
         } else {
-            // Where there are almost none, a formula of integration may leave less than none.
-            // That solves its equations, so it is no reason to go on.
             (present.clone(), false)
         };
         if cx.from_initial_conditions {
@@ -420,22 +474,27 @@ impl Device {
     }
 
     /// Adds the current through the ends.
-    fn stamp_ends(&self, place: &Place, flow: &Flow, out: &mut Stamps<'_>) {
-        let section = self.section();
+    fn stamp_ends(&self, place: &Place, flow: &Flow, displacement: f64, out: &mut Stamps<'_>) {
+        let (section, probe) = (self.section(), &self.probe);
         let total = &flow.total;
         let current = total.current + flow.changes(&place.offsets);
         let charge = total.charge + flow.displaces(&place.offsets);
         for (end, sign) in [(FIRST, section), (LAST, -section)] {
-            let slots = &self.probe.slots[end];
+            let slots = &probe.slots[end];
             out.add_f(self.contacts[end], sign * current);
-            out.add_q(self.contacts[end], sign * charge);
-            for (side, slopes) in total.current_by.iter().enumerate() {
-                for (slot, slope) in slots[side].iter().zip(slopes) {
+            for (slots, slopes) in slots.iter().zip(&total.current_by) {
+                for (slot, slope) in slots.iter().zip(slopes) {
                     out.add_g(*slot, sign * slope);
                 }
-                let sign = if side == 0 { sign } else { -sign };
-                out.add_c(slots[side][POTENTIAL], sign * total.charge_slope);
             }
+        }
+        out.add_f(probe.displacement, displacement);
+        out.add_g(probe.by_itself, 1.0);
+        out.add_q(probe.displacement, -section * charge);
+        for (end, sign) in [(FIRST, 1.0), (LAST, -1.0)] {
+            out.add_f(self.contacts[end], sign * displacement);
+            out.add_g(probe.at_ends[end], sign);
+            out.add_c(probe.by_potential[end], -sign * section * total.charge_slope);
         }
     }
 
@@ -584,6 +643,7 @@ impl Probe {
         ends: [Unknown; 2],
         inner: &[[Unknown; 3]],
         edge: usize,
+        displacement: Unknown,
     ) -> Self {
         let slots = ends.map(|end| {
             // Nothing is added here, but the terminals are connected.
@@ -597,7 +657,18 @@ impl Probe {
                 })
             })
         });
-        Self { edge, slots }
+        let potential = |node| {
+            let known = column(ends, inner, node, POTENTIAL);
+            known.map_or(MatrixSlot::DISCARD, |column| layout.entry(displacement, column))
+        };
+        Self {
+            edge,
+            slots,
+            displacement,
+            by_potential: [edge, edge + 1].map(potential),
+            by_itself: layout.entry(displacement, displacement),
+            at_ends: ends.map(|end| layout.entry(end, displacement)),
+        }
     }
 }
 
@@ -625,6 +696,11 @@ impl BaseSlots {
 }
 
 impl DeviceModel for Device {
+    /// During a time step, nothing here holds back an iteration that runs away.
+    fn is_unlimited(&self) -> bool {
+        true
+    }
+
     fn name(&self) -> &str {
         &self.name
     }
@@ -646,7 +722,7 @@ impl DeviceModel for Device {
         }
         self.stamp_rows(&place, out);
         let flow = self.state.structure.flow(&place.bias, self.probe.edge);
-        self.stamp_ends(&place, &flow, out);
+        self.stamp_ends(&place, &flow, cx.at(self.probe.displacement), out);
         if let Some(slots) = &self.base {
             self.stamp_base(&place, &flow.supply, slots, out);
         }
@@ -697,7 +773,7 @@ impl DeviceModel for Device {
         }
         let State { structure, equilibrium } = &*self.state;
         let iterations = self.description.iterations;
-        let limits = Limits { iterations, current: f64::INFINITY, edge: self.probe.edge };
+        let limits = Limits { iterations, currents: [f64::INFINITY; 3], edge: self.probe.edge };
         let bias = structure.bias(equilibrium, volts, limits);
         if bias.volts != volts {
             return Some(f64::NAN);

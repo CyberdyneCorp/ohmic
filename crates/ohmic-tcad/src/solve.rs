@@ -11,8 +11,9 @@ const SETTLED: f64 = 1e-9;
 /// The same for a concentration, relative to it and in units of `UNIT`.
 const SETTLED_CARRIERS: f64 = 1e-6;
 const FEW_CARRIERS: f64 = 1e-13;
-/// The longest step of a potential in one iteration, in volts.
+/// The longest step of a potential in one iteration, in volts, and as a share of the voltage.
 const LONGEST_STEP: f64 = 1.0;
+const LONGEST_SHARE: f64 = 0.1;
 /// To what share a concentration may fall in one iteration.
 const LARGEST_FALL: f64 = 1e-2;
 /// Iterations for the potential at equilibrium, which always get there.
@@ -61,6 +62,10 @@ pub(crate) fn largest(values: &[f64]) -> f64 {
     values.iter().fold(0.0, |most: f64, value| most.max(value.abs()))
 }
 
+fn longest_step(volts: Contacts) -> f64 {
+    LONGEST_STEP.max(LONGEST_SHARE * largest(&volts))
+}
+
 /// `from + factor * step`.
 fn along(from: Contacts, factor: f64, step: Contacts) -> Contacts {
     std::array::from_fn(|contact| from[contact] + factor * step[contact])
@@ -71,8 +76,9 @@ fn along(from: Contacts, factor: f64, step: Contacts) -> Contacts {
 pub(crate) struct Limits {
     /// Newton iterations of one step.
     pub(crate) iterations: u32,
-    /// The largest current in A/cm2, and the edge at which it is found.
-    pub(crate) current: f64,
+    /// The largest currents into the contacts in A/cm2.
+    pub(crate) currents: Contacts,
+    /// The edge at which the current through the device is found.
     pub(crate) edge: usize,
 }
 
@@ -198,7 +204,7 @@ impl Structure {
             }
             let mut has_arrived = true;
             for (point, step) in state.points[1..].iter_mut().zip(&steps) {
-                has_arrived &= take_step(point, step);
+                has_arrived &= take_step(point, step, longest_step(state.volts));
             }
             if has_arrived {
                 return true;
@@ -247,30 +253,56 @@ impl Structure {
     /// The static state at some voltages, by steps from equilibrium. If that fails or takes
     /// more current than `limits` allow, the last state before.
     pub(crate) fn bias(&self, equilibrium: &[Point], volts: Contacts, limits: Limits) -> Bias {
-        let mut reached = Bias { points: equilibrium.to_vec(), volts: [0.0; 3] };
-        let length = largest(&volts);
-        if length == 0.0 {
+        let start = Bias { points: equilibrium.to_vec(), volts: [0.0; 3] };
+        // A base that the other contacts have emptied may stay empty. So it comes first.
+        let mut first = [0.0; 3];
+        first[BASE] = volts[BASE];
+        let free = Limits { currents: [f64::INFINITY; 3], ..limits };
+        if volts[BASE] != 0.0
+            && let Ok(state) = self.approach(start.clone(), first, free)
+            && let Ok(reached) = self.approach(state, volts, free)
+            && self.is_within(&reached, limits)
+        {
             return reached;
         }
-        let direction = volts.map(|voltage| voltage / length);
+        match self.approach(start, volts, limits) {
+            Ok(reached) => reached,
+            Err(reached) => self.beyond(reached, volts, limits),
+        }
+    }
+
+    /// The static state at some voltages, by steps from that at others, or the last one before
+    /// too much current flows. It is an error if a step must be so short that the current
+    /// takes the place of the voltage.
+    pub(crate) fn approach(
+        &self,
+        start: Bias,
+        volts: Contacts,
+        limits: Limits,
+    ) -> Result<Bias, Bias> {
+        let begin = start.volts;
+        let mut reached = start;
+        let length = largest(&along(volts, -1.0, begin));
+        if length == 0.0 {
+            return Ok(reached);
+        }
+        let direction = along(volts, -1.0, begin).map(|part| part / length);
         let (mut way, mut step) = (0.0, FIRST_BIAS);
         while way < length {
             let next = if length - way <= step { length } else { way + step };
-            let wanted = if next == length { volts } else { direction.map(|part| part * next) };
+            let wanted = if next == length { volts } else { along(begin, next, direction) };
             match self.at_voltages(&reached, wanted, limits.iterations) {
-                Some(state) if self.flow(&state, limits.edge).largest() <= limits.current => {
+                Some(state) if self.is_within(&state, limits) => {
                     reached = state;
                     way = next;
                     step *= 2.0;
                 }
                 Some(_) if step < CLOSE_BIAS => break,
-                None if step < SMALLEST_BIAS => {
-                    return self.beyond(reached, volts, limits);
-                }
+                None if step < SMALLEST_BIAS => return Err(reached),
                 _ => step /= 4.0,
             }
         }
-        reached
+        Ok(reached)
     }
 
     /// The static state at some voltages from that at others close to them.
@@ -279,7 +311,7 @@ impl Structure {
         let step = along(volts, -1.0, from.volts);
         let mut state = from.clone();
         for (point, step) in state.points.iter_mut().zip(self.change(&rows, from, step)?.points) {
-            take_step(point, &step);
+            take_step(point, &step, longest_step(volts));
         }
         // The contacts take their steps as a whole.
         let last = state.points.len() - 1;
@@ -303,7 +335,7 @@ impl Structure {
                 break;
             }
             let current = through(&reached) * growth;
-            if current.abs() > limits.current {
+            if current.abs() > limits.currents[LAST] {
                 growth = growth.sqrt();
                 continue;
             }
@@ -367,20 +399,28 @@ impl Structure {
             if !rise.is_finite() {
                 return None;
             }
-            let rise = rise.clamp(-LONGEST_STEP, LONGEST_STEP);
+            let longest = longest_step(state.volts);
+            let rise = rise.clamp(-longest, longest);
             state.volts = along(state.volts, rise, by_way.volts);
             let mut has_arrived = rise.abs() <= SETTLED;
             for ((point, step), slope) in
                 state.points.iter_mut().zip(&still.points).zip(&by_way.points)
             {
                 let step = std::array::from_fn(|unknown| step[unknown] + rise * slope[unknown]);
-                has_arrived &= take_step(point, &step);
+                has_arrived &= take_step(point, &step, longest);
             }
             if has_arrived {
                 return Some(state);
             }
         }
         None
+    }
+
+    /// Whether no contact has more current at a state than `limits` allow.
+    pub(crate) fn is_within(&self, state: &Bias, limits: Limits) -> bool {
+        let flow = self.flow(state, limits.edge);
+        let currents = into_contacts(flow.total.current, flow.supply.current);
+        currents.iter().zip(limits.currents).all(|(current, most)| current.abs() <= most)
     }
 
     /// The currents at a state.
@@ -406,11 +446,6 @@ impl Change {
 }
 
 impl Flow {
-    /// The largest current into a contact.
-    pub(crate) fn largest(&self) -> f64 {
-        largest(&into_contacts(self.total.current, self.supply.current))
-    }
-
     /// How the current through the edge changes if the nodes move by `steps`.
     pub(crate) fn changes(&self, steps: &[Point]) -> f64 {
         let ends = self.total.current_by.iter().zip(&steps[self.edge..]);
@@ -434,11 +469,11 @@ pub(crate) fn dot(a: &Point, b: &Point) -> f64 {
     a.iter().zip(b).map(|(a, b)| a * b).sum()
 }
 
-/// Adds a step to the unknowns of a node, shortened if it is too long. Returns whether it
+/// Adds a step to the unknowns of a node, shortened if the potential moves more than `longest`. Returns whether it
 /// was so small that a solution has been reached.
-fn take_step(point: &mut Point, step: &Point) -> bool {
+fn take_step(point: &mut Point, step: &Point, longest: f64) -> bool {
     let mut is_small = step[POTENTIAL].abs() <= SETTLED;
-    point[POTENTIAL] += step[POTENTIAL].clamp(-LONGEST_STEP, LONGEST_STEP);
+    point[POTENTIAL] += step[POTENTIAL].clamp(-longest, longest);
     for carrier in [ELECTRONS, HOLES] {
         let next = point[carrier] + step[carrier];
         is_small &= step[carrier].abs() <= SETTLED_CARRIERS * next.abs() + FEW_CARRIERS;
