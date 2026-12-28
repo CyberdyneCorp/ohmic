@@ -384,7 +384,6 @@ impl Scopes {
         }
     }
 
-    /// The one number that `name` must have.
     /// Reads one of [`SIZES`].
     fn set_size(
         &mut self,
@@ -398,6 +397,7 @@ impl Scopes {
         Some(defaults.sizes[index].is_some())
     }
 
+    /// The one number that `name` must have.
     fn single_number(&mut self, scope: ScopeId, name: &Word, values: &[Value]) -> Option<f64> {
         if let [value] = values {
             return self.number(scope, value);

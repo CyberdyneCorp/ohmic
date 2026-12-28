@@ -214,6 +214,8 @@ impl Scopes {
             is_code_model || matches!(built_in, Some("uio" | "dinput" | "doutput" | "w" | "sp"));
         let pairs = self.pairs(scope, &mut flat.positional);
         flat.assigned.extend(pairs.iter().map(|(key, values)| (key, &values[..])));
+        // Of a parameter given twice the last one counts, in whichever way it is written.
+        flat.assigned.sort_by_key(|(key, _)| key.name.span.start);
         let lists = matrices::lists(built_in, &command.args);
         matrices::replace(&mut flat, &lists);
         self.keep_last(&mut flat.assigned);

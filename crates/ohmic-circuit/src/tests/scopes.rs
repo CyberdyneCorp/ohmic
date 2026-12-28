@@ -260,4 +260,10 @@ fn model_parameters_need_no_equals_sign() {
         assert_eq!((params.number("is"), params.number("n")), (Some(1e-12), Some(2.0)));
     }
     assert_eq!(code_cards(&deck), ["rise_delay=0.000000005 table_values=0001"]);
+    // The last value counts, with a warning.
+    let deck = compile(".model d1 d is 1e-12 is=1e-15 n=2 n 3\nD1 a 0 d1\nV1 a 0 1");
+    let codes: Vec<_> = deck.diagnostics.iter().map(|found| found.code).collect();
+    assert_eq!(codes, ["W0604"; 2]);
+    let params = &deck.spec("d1").model.as_ref().unwrap().params;
+    assert_eq!((params.number("is"), params.number("n")), (Some(1e-15), Some(3.0)));
 }
