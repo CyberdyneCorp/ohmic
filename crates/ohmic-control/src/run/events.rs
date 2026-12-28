@@ -31,11 +31,14 @@ impl Interpreter<'_> {
         Some(result.map(|text| self.print(&text)))
     }
 
-    /// The analysis whose digital nodes count: that of the current plot, or behind a plot
-    /// that `linearize`, `fft` and the like have made, the last one.
+    /// The analysis whose digital nodes count: that of the current plot, or the one from which
+    /// `linearize`, `fft` and the like have made it. For any other plot it is the last one.
     fn event_plot(&self) -> &Plot {
         let has_events = |plot: &&Plot| plot.simulated && plot.vectors.iter().any(is_event);
         let current = self.plots.current();
+        if let Some(source) = current.source {
+            return self.plots.get(source).unwrap_or(current);
+        }
         let last = || self.plots.newest_first().map(|(_, plot)| plot).find(has_events);
         Some(current).filter(has_events).or_else(last).unwrap_or(current)
     }

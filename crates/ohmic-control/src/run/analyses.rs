@@ -173,7 +173,7 @@ impl Interpreter<'_> {
             plain.vectors.push(Vector { name, data, plot: None, ..vector });
         }
         plain.scale = Some(0);
-        self.plots.add(plain);
+        self.plots.add_derived(plain);
         Ok(())
     }
 
@@ -207,7 +207,7 @@ impl Interpreter<'_> {
         let others = vectors.iter().filter(|vector| stored_name(&vector.name) != scale.name);
         part.vectors.extend(others.filter(|vector| vector.len() == times.len()).map(cut));
         part.scale = Some(0);
-        self.plots.add(part);
+        self.plots.add_derived(part);
         Ok(())
     }
 
@@ -224,7 +224,7 @@ impl Interpreter<'_> {
             let result = Vector::new(vector.name, Data::Complex(spectrum));
             plot.vectors.push(Vector { quantity: vector.quantity, ..result });
         }
-        self.plots.add(plot);
+        self.plots.add_derived(plot);
         Ok(())
     }
 
@@ -247,7 +247,7 @@ impl Interpreter<'_> {
             self.print(&format!("Total power of {name}: {power:e}, rms value: {rms:e}\n"));
             plot.vectors.push(Vector::new(vector.name, Data::Real(smoothed(&density, width))));
         }
-        self.plots.add(plot);
+        self.plots.add_derived(plot);
         Ok(())
     }
 

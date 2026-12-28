@@ -509,6 +509,22 @@ fn a_derived_plot_keeps_the_events_of_its_analysis() {
     }
 }
 
+/// Not those of the last analysis, whose clock is another one.
+#[test]
+fn a_derived_plot_shows_the_events_of_its_own_analysis() {
+    let events = |script: &str| {
+        let (_, shown) = run(DIGITAL, script);
+        assert_eq!(shown.errors, Vec::<String>::new(), "{script}");
+        shown.out
+    };
+    let expected = events("tran 0.1n 15n\neprint da");
+    for derived in ["linearize", "cutout", "linearize a\nfft a", "linearize a\npsd 1 a"] {
+        let shown =
+            events(&format!("tran 0.1n 15n\ntran 0.1n 45n\nsetplot tran1\n{derived}\neprint da"));
+        assert!(shown.ends_with(&expected), "{derived}: {shown}");
+    }
+}
+
 #[test]
 fn changes_of_digital_nodes_are_listed() {
     let (_, shown) = run(DIGITAL, "tran 0.1n 15n\neprint da db\nedisplay\neprint a\neprint no");
