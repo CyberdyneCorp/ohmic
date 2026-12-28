@@ -29,7 +29,7 @@ export function views(result: SimulationResult, kept: SimulationResult | null = 
     const [first] = sets;
     if (!first?.scale || first.length === 1) return [valuesView(result, sets)];
     const before = kept?.sets.filter(({ name, analysis }) => name === first.name && analysis === first.analysis);
-    return tracesViews(result, sets, kept && before ? { result: kept, sets: before } : null);
+    return tracesViews(result, sets, kept && before?.length ? { result: kept, sets: before } : null);
   });
 }
 
