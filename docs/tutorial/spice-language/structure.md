@@ -21,6 +21,8 @@ C1 out 0   {c}
 .end
 ```
 
+<!-- slide Corner in Hz: .param fc=[1k to 100k] r=1k -->
+
 - `.param` gives values a name. A definition may use others, in any order, even from lines further down.
 - An **expression** stands in braces wherever a number may stand. `'2*r'` with quotes means the same.
 - `.func` defines a function, here one that turns a ratio into decibels.
@@ -137,8 +139,11 @@ exact version of a model. The condition is decided once, before the simulation, 
 ## Try it
 
 - Give the first filter `fc=1k`.
+  <!-- try: circuit 1: with .param fc=1k r=1k -->
 - Put a third `stage` behind `X2`, with 10 MΩ and 0.1 pF.
+  <!-- try: circuit 2: adding X3 d e stage r=10meg c=0.1p ; .print ac vdb(e) -->
 - Leave a node out: `X1 a stage`. The message counts the ports for you.
+  <!-- try to fail: circuit 2: with X1 a stage -->
 
 ## Question
 

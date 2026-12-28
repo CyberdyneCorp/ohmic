@@ -9,6 +9,9 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: Boolean(process.env["CI"]),
   workers: 2,
+  // A busy machine needs seconds to load the simulator. Tests that pass do not wait for these limits.
+  timeout: 90_000,
+  expect: { timeout: 20_000 },
   reporter: "list",
   use: { baseURL: `http://localhost:${port}/ohmic/`, trace: "retain-on-failure" },
   webServer: {

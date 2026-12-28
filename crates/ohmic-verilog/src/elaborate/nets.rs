@@ -198,6 +198,10 @@ impl<'a> Elaborator<'a> {
                 }
                 Ok((!nodes.is_empty()).then_some(nodes))
             }
+            ExprKind::Slice(expr, low, width) => Ok(self.nodes_of(scope, expr)?.map(|nodes| {
+                let end = nodes.len() - *low as usize;
+                nodes[end - *width as usize..end].to_vec()
+            })),
             _ => Ok(None),
         }
     }

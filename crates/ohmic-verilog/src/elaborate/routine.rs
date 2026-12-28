@@ -10,7 +10,7 @@ use ohmic_veriloga::{Place, Problem, code};
 use super::declare::{PortType, Shape};
 use super::real::Goal;
 use super::scope::{Role, ScopeId, Symbol, View};
-use super::{Elaborator, Leave, Routine as RoutineKind};
+use super::{Elaborator, Routine as RoutineKind};
 use crate::design::{Code, CodeId, ExprId, Function, FunctionId, Node, Op};
 use crate::problem::Checked;
 use crate::tree::{Declaration, Direction, Expr, Kind, Routine, Word};
@@ -111,10 +111,10 @@ impl Elaborator<'_> {
     }
 
     fn routine_statements(&mut self, scope: ScopeId, routine: &Routine) -> Checked<()> {
-        self.blocks.push(Leave { name: routine.name.text.clone(), jumps: Vec::new() });
-        let result = routine.body.iter().try_for_each(|statement| self.statement(scope, statement));
-        self.leave_block();
-        result
+        let home = self.scope(scope).parent.unwrap_or(scope);
+        self.named(home, &routine.name.text, |this| {
+            routine.body.iter().try_for_each(|statement| this.statement(scope, statement))
+        })
     }
 
     /// Variables and parameters at the start of a block or routine. Arguments exist already.

@@ -13,7 +13,13 @@ const STATUS: Record<SimulationResult["status"], string> = {
   failed: "An analysis failed",
   stopped: "Stopped",
   crashed: "The simulator failed and was started again",
+  unloaded: "The simulator could not be downloaded. Check the connection, then press Run to try again",
 };
+
+function statusText({ status, message }: SimulationResult): string {
+  if (!message) return STATUS[status];
+  return status === "unloaded" ? `${STATUS[status]} (${message})` : `${STATUS[status]}: ${message}`;
+}
 
 /** A button that leads from a message to what it is about. */
 export interface Link {
@@ -52,6 +58,11 @@ export class Readings {
     this.clear();
   }
 
+  /** Whether screen readers say nothing about a new status. */
+  set isQuiet(isQuiet: boolean) {
+    this.#status.setAttribute("aria-live", isQuiet ? "off" : "polite");
+  }
+
   clear(): void {
     this.#status.textContent = "Ready";
     this.#meter.hidden = true;
@@ -61,7 +72,7 @@ export class Readings {
   }
 
   show(result: SimulationResult): void {
-    const status = STATUS[result.status] + (result.message ? `: ${result.message}` : "");
+    const status = statusText(result);
     if (this.#status.textContent !== status) this.#status.textContent = status;
     this.#meter.hidden = result.status !== "running";
     this.#meter.value = result.progress.fraction;

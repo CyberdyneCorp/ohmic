@@ -9,6 +9,7 @@ use ohmic_device::{
 };
 use ohmic_syntax::{Arg, Command, Group, Value};
 
+use crate::args::Flat;
 use crate::code;
 use crate::derived::DeviceQuantity;
 use crate::elaborate::Elaborator;
@@ -80,6 +81,30 @@ pub(crate) fn warn_of_gaps(elaborator: &mut Elaborator, specs: &[ElementSpec]) {
 }
 
 impl Scopes {
+    /// Leaves out what makes ngspice write and read files with the inside of a device.
+    pub(crate) fn drop_state_files(&mut self, args: &mut Flat<'_>) {
+        args.assigned.retain(|(key, _)| {
+            let is_file = key.name.text == "ic.file";
+            if is_file {
+                let message = "`ic.file` has no effect: a numerical device finds its own state";
+                self.warn(code::INFORMATION_IGNORED, message, key.name.span);
+            }
+            !is_file
+        });
+        args.positional.retain(|value| {
+            let word = match value {
+                Value::Word(word) if matches!(word.text.as_str(), "save" | "print") => word,
+                _ => return true,
+            };
+            let message = format!(
+                "`{}` has no effect: the inside of a numerical device is not written to a file",
+                word.text
+            );
+            self.warn(code::INFORMATION_IGNORED, message, word.span);
+            false
+        });
+    }
+
     /// Reads a `.model` statement whose type is one of [`ohmic_tcad::KINDS`], or returns
     /// `None` at once for another. The inner `None` means that a mistake was reported.
     pub(crate) fn numerical_model(
@@ -141,8 +166,23 @@ impl Scopes {
             }
         }
         let name = format!("{}{name}", self[scope].path);
+        self.refuse_changes(&name, command.name.span);
         let card = ModelCard { name, kind, params, bin: None };
         (is_complete && self.accepts(&card, &spans, command.name.span)).then_some(card)
+    }
+
+    /// Reports the parameters that a script changes, which belong to no card.
+    fn refuse_changes(&mut self, model: &str, place: Span) {
+        let changes: Vec<_> =
+            self.changes.models.extract_if(.., |(name, ..)| name == model).collect();
+        for (_, parameter, _) in changes {
+            let message = format!(
+                "`altermod` cannot change `{parameter}` of the numerical model `{model}`: its \
+                 cards are fixed once they are read; write the value as `{{name}}` of a `.param` and use \
+                 `alterparam` and `reset`"
+            );
+            self.error(code::REJECTED_ELEMENT, message, place);
+        }
     }
 
     /// Reports what is wrong with a model. `spans` are the places of its cards.
@@ -182,6 +222,15 @@ impl Scopes {
                 },
             }
         }
-        is_complete.then_some(text)
+        if !is_complete {
+            return None;
+        }
+        match ohmic_tcad::file_of(&text) {
+            Some(file) => {
+                let numbers = self.numbers_of_file(&file, group.span)?;
+                Some(ohmic_tcad::with_file(&text, &numbers))
+            }
+            None => Some(text),
+        }
     }
 }

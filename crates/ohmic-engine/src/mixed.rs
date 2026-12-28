@@ -3,7 +3,7 @@
 //!
 //! [`Newton`] owns them, as every solution depends on the values that they set.
 
-use ohmic_base::{CancelToken, SimError, SimResult};
+use ohmic_base::{CancelToken, SimError, SimResult, Unknown};
 use ohmic_device::{
     Circuit, EvalContext, EventSide, LevelChange, Opening, Recall, Remark, RemarkKind, Restless,
     Topology, UnknownKind,
@@ -273,11 +273,14 @@ fn alternate(
 
 /// Removes the rounding error of the solver from the levels of digital nodes,
 /// which are multiples of one half.
-pub(crate) fn round_levels(topology: &Topology, x: &mut [f64]) {
-    for (info, value) in topology.unknowns.iter().zip(x) {
-        if info.kind == UnknownKind::Digital {
-            *value = (2.0 * *value).round() / 2.0;
-        }
+///
+/// `levels` are their unknowns. There can be far more of them than of analog ones, and this runs
+/// for every time step, so it does without the slow `f64::round`.
+pub(crate) fn round_levels(levels: &[Unknown], x: &mut [f64]) {
+    for level in levels {
+        let value = &mut x[level.index()];
+        // Half a step more makes the conversion, which cuts off, round.
+        *value = f64::from((2.0 * *value + 0.5) as i32) / 2.0;
     }
 }
 

@@ -119,6 +119,10 @@ impl Parser {
                     self.kinds_of_nets(&word, &mut file)?;
                 }
                 Kind::Word(word) if &*word == "connectrules" => self.connect_rules(&mut file)?,
+                Kind::Word(word) if &*word == "primitive" => {
+                    let primitive = self.primitive()?;
+                    file.primitives.push(primitive);
+                }
                 Kind::Word(word) if &*word == "paramset" => return self.unsupported(),
                 _ if self.net_type()? => {}
                 _ => file.modules.push(self.module()?),

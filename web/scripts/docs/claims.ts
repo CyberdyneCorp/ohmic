@@ -1,16 +1,28 @@
 /**
- * Numbers in the text that a circuit must give. `3.16 V<!-- = after -->` claims
+ * The netlists of a page and what its text says about them, for the tests.
+ * Numbers in the text are what a circuit must give. `3.16 V<!-- = after -->` claims
  * that the netlist above it measures `after` as 3.16 V, to the digits written.
  * A block of the language `text output` shows what the program prints for it.
  */
 
-import type { SimulationResult } from "../../src/contracts";
+import { type Ask, constantIn, readAsk, searchIn } from "../../src/docs/lesson/ask.ts";
+import { changed, type Circuit, splitQuery } from "../../src/docs/lesson/change.ts";
+import { readSlide, type Slide, valueIn, withValue } from "../../src/docs/lesson/slide.ts";
+import { parseNumber } from "../../src/schematic/model/numbers.ts";
 import { type Files, filesFor, readFiles } from "./files.ts";
 import { DECK, OUTPUT } from "./markdown.ts";
+import { type Note, readNote } from "./notes.ts";
 
-export interface Claim {
+/** A netlist that a comment names: the one above or another of the page, or one of them with a change. */
+interface Subject {
   /** In the Markdown file, from 1. */
   line: number;
+  netlist: string;
+  /** The files of the page that this netlist reads. */
+  files: Files;
+}
+
+export interface Claim extends Subject {
   /** As the reader sees it. */
   written: string;
   value: number;
@@ -18,24 +30,33 @@ export interface Claim {
   tolerance: number;
   /** What follows the `=`, such as `op v(out)`. */
   query: string;
-  /** What gives the number: the netlist above or another of the page, or one of them with a change that the text asks for. */
-  netlist: string;
-  /** The files of the page that this netlist reads. */
-  files: Files;
 }
 
-export interface Deck {
-  line: number;
-  netlist: string;
-  /** The files of the page that the netlist reads. */
-  files: Files;
+/** A step of the reader without a number in the text. */
+export interface Trial extends Subject {
+  fails: boolean;
+}
+
+/** A question with a number that the netlist gives. */
+export interface Question extends Subject {
+  query: string;
+  tolerance: number;
+  /** What the netlist must give, if the reader looks for one of its values. */
+  goal: number | null;
+}
+
+export interface Deck extends Subject {
   /** The lines that the text shows of what the program prints for this netlist. */
   output: string[];
   claims: Claim[];
+  trials: Trial[];
+  questions: Question[];
+  /** The netlist with each slider at both of its ends. */
+  ends: Subject[];
 }
 
 const block = (language: string, name: string) => `^\`\`\`${language}\\n(?<${name}>[\\s\\S]*?)^\`\`\``;
-const PIECE = new RegExp(`${block(DECK, "netlist")}|${block(OUTPUT, "output")}|<!-- = (?<query>.+?) -->`, "gm");
+const PIECE = new RegExp(`${block(DECK, "netlist")}|${block(OUTPUT, "output")}|<!-- (?<comment>[\\s\\S]+?) -->`, "gm");
 
 const PREFIXES: Record<string, number> = {
   ...{ f: 1e-15, p: 1e-12, n: 1e-9, u: 1e-6, µ: 1e-6, m: 1e-3 },
@@ -50,50 +71,70 @@ export function readDecks(markdown: string): Deck[] {
   const all = readFiles(markdown);
   for (const match of markdown.matchAll(PIECE)) {
     const line = markdown.slice(0, match.index).split("\n").length;
-    const { netlist, output, query } = match.groups ?? {};
-    if (netlist !== undefined) decks.push({ line, netlist, files: filesFor(netlist, all), output: [], claims: [] });
+    const { netlist, output, comment } = match.groups ?? {};
+    if (netlist !== undefined) {
+      const lists = { output: [], claims: [], trials: [], questions: [], ends: [] };
+      decks.push({ line, netlist, files: filesFor(netlist, all), ...lists });
+    }
+    const note = comment === undefined ? null : readNote(comment);
+    if (output === undefined && !note) continue;
     const deck = decks.at(-1);
-    if (!deck) throw new Error(`line ${line}: there is no netlist above \`${query ?? OUTPUT}\``);
+    if (!deck) throw new Error(`line ${line}: there is no netlist above \`${comment ?? OUTPUT}\``);
     if (output !== undefined) deck.output.push(...output.split("\n").filter((line) => line.trim() !== ""));
-    if (query === undefined) continue;
-    const [, chosen, about = ""] = /^(?:circuit (\d+): )?(.+)$/.exec(query) ?? [];
-    const subject = chosen === undefined ? deck : decks[Number(chosen) - 1];
-    if (!subject) throw new Error(`line ${line}: there is no circuit ${chosen} above`);
-    const number = readNumber(markdown.slice(0, match.index), line);
-    const changed = changeOf(about, subject.netlist, line);
-    deck.claims.push({ line, ...number, ...changed, files: filesFor(changed.netlist, all) });
+    if (note) addNote(note, { deck, decks, all, line, before: markdown.slice(0, match.index) });
   }
   return decks;
 }
 
-/** Splits `op v(out) with R1 in out 2k` into what to look at and the netlist to run. */
-function changeOf(text: string, netlist: string, line: number): Pick<Claim, "query" | "netlist"> {
-  const [, query = "", how = "", what = ""] = /^(.*?)(?: (with|without|adding) (.+))?$/.exec(text) ?? [];
+interface Place {
+  /** The netlist above. */
+  deck: Deck;
+  decks: Deck[];
+  /** The files of the page. */
+  all: Files;
+  line: number;
+  /** The text of the page up to the comment. */
+  before: string;
+}
+
+function addNote({ kind, circuit, text }: Note, { deck, decks, all, line, before }: Place): void {
+  const subject = circuit === null ? deck : decks[circuit - 1];
+  if (!subject) throw new Error(`line ${line}: there is no circuit ${circuit} above`);
+  const own: Circuit = { text: subject.netlist, files: all };
+  const at = ({ text, files }: Circuit): Subject => ({ line, netlist: text, files: filesFor(text, files) });
   try {
-    return { query, netlist: how === "" ? netlist : change(netlist, how, what.split(" ; ")) };
+    if (kind === "claim") {
+      const { query, change } = splitQuery(text);
+      deck.claims.push({ ...readNumber(before, line), query, ...at(changed(own, change)) });
+    } else if (kind === "ask") {
+      deck.questions.push(...questionsIn(readAsk(text), own).map((one) => ({ ...one, ...at(one.circuit) })));
+    } else if (kind === "slide") {
+      deck.ends.push(...endsOf(readSlide(text), own).map(at));
+    } else {
+      deck.trials.push({ fails: kind === "fail", ...at(changed(own, text)) });
+    }
   } catch (error) {
     throw new Error(`line ${line}: ${error instanceof Error ? error.message : error}`);
   }
 }
 
-function change(netlist: string, how: string, parts: string[]): string {
-  if (how === "adding") return netlist.replace(/^\.end$/m, `${parts.join("\n")}\n.end`);
-  const by = (statement: string) => (how === "with" ? `${statement}\n` : "");
-  return parts.reduce((text, part) => replacing(text, part, by(part)), netlist);
+function questionsIn({ about, tolerance }: Ask, circuit: Circuit): (Pick<Question, "query" | "tolerance" | "goal"> & { circuit: Circuit })[] {
+  if (constantIn(about) !== null) return [];
+  const search = searchIn(about);
+  if (search) {
+    const { query, goal, sample } = search;
+    return [{ query, goal, tolerance, circuit: changed(circuit, search.change(sample)) }];
+  }
+  const { query, change } = splitQuery(about);
+  return [{ query, goal: null, tolerance, circuit: changed(circuit, change) }];
 }
 
-/** Replaces the line that starts with the same word, or the same two or three if several do. */
-function replacing(netlist: string, statement: string, by: string): string {
-  const words = statement.toLowerCase().split(/[\s=]+/);
-  const lines = netlist.split(/(?<=\n)/);
-  const starting = (count: number) =>
-    lines.filter((line) => {
-      const own = line.toLowerCase().split(/[\s=]+/);
-      return words.slice(0, count).every((word, index) => own[index] === word);
-    });
-  const found = [1, 2, 3].map(starting).find((lines) => lines.length === 1)?.[0];
-  if (found === undefined) throw new Error(`no single line of the netlist starts like \`${statement}\``);
-  return netlist.replace(found, () => by);
+function endsOf(slide: Slide, { text, files }: Circuit): Circuit[] {
+  const { name, range } = slide;
+  const value = parseNumber(valueIn(text, slide) ?? "");
+  if (value === null) throw new Error(`no line of the netlist has the number of the slider \`${name}\``);
+  if (value < range.low || value > range.high) throw new Error(`the slider \`${name}\` does not reach ${value}`);
+  return [range.low, range.high].map((end) => ({ text: withValue(text, slide, String(end)), files }));
 }
 
 function readNumber(before: string, line: number): Pick<Claim, "written" | "value" | "tolerance"> {
@@ -107,35 +148,4 @@ function readNumber(before: string, line: number): Pick<Claim, "written" | "valu
     value: plain(number) * scale,
     tolerance: 0.5 * 10 ** -decimals.length * scale * (1 + 1e-6),
   };
-}
-
-/**
- * Finds what a claim names:
- *
- * - `after`: a measurement
- * - `op v(out)`: a value of a table with one row, such as `op`, `tf` or `pz`
- * - `thd v(out)`: the distortion that `.four` found
- *
- * A last `point 2` chooses another point of a `.step` sweep than the first, which is 0.
- */
-export function evaluate(result: SimulationResult, query: string): number {
-  const [, what = "", at = "0"] = /^(.*?)(?: point (\d+))?$/.exec(query) ?? [];
-  const point = result.points[Number(at)];
-  const [table = "", ...signal] = what.split(" ");
-  const name = signal.join(" ").toLowerCase();
-  const analyses = point?.analyses ?? [];
-  const value =
-    name === ""
-      ? analyses.flatMap(({ measurements }) => measurements).find((one) => one.name === table.toLowerCase())?.value
-      : table === "thd"
-        ? (analyses.flatMap(({ fourier }) => fourier).find((one) => one.signal === name)?.distortion ?? NaN) / 100
-        : single(result, table, Number(at), name);
-  if (value === undefined || value === null || Number.isNaN(value)) throw new Error(`there is no \`${query}\``);
-  return value;
-}
-
-function single({ sets }: SimulationResult, table: string, point: number, name: string): number | undefined {
-  const set = sets.find((set) => set.name === table && set.point === point);
-  if (set && set.length > 1) throw new Error(`\`${table}\` has many rows: take the number with .meas`);
-  return set?.waves.find((wave) => wave.name === name)?.real[0];
 }

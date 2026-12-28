@@ -19,9 +19,9 @@ These are errors that name the statement, unless noted.
   [IGBT](netlist.md#igbts) nor the [GaAs transistor `B`](netlist.md#gaas-transistors-of-pspice) of PSpice, which Ohmic has.
   Diodes have levels 1 and 3, the latter without metal and polysilicon over the junction: `lm lp wm wp xm xp xw` must
   be zero.
-- Device simulation of CIDER other than [diodes in one dimension](netlist.md#diodes-from-their-doping): `numd` of level 2, `nbjt` and
-  `numos`; and of the cards for `numd`, graded meshes (`ratio`, `h.start`, `h.end`, `h.max`), several materials, `erfc` and doping from files,
-  `concmodel=sg`, `initialize`, `tempmob`, and saved or loaded states (`ic.file`).
+- Device simulation of CIDER in two dimensions: `numd` and `nbjt` of level 2, and `numos`. [Diodes](netlist.md#diodes-from-their-doping) and
+  [bipolar transistors](netlist.md#transistors-from-their-doping) in one dimension work, but without files: doping from SUPREM-3 is an error, and
+  `save`, `print` and `ic.file` give a warning.
 - [Transfer functions](netlist.md#transfer-functions) other than ratios of polynomials with a delay.
 - Device quantities such as `@m1[gm]`, and expressions, in the results of `.tf`, `.sens`, `.pz`, `.sp`, `.pss`, `.hb`,
   `.pnoise` and `.loadpull`, and expressions of noise results, as in `onoise_spectrum*2`. These give a warning.
@@ -282,16 +282,25 @@ These are errors that name the statement, unless noted.
 Transient waveforms have points at slightly different times, so compare values by interpolation and
 not row by row.
 
-### Diodes from their doping
+### Diodes and transistors from their doping
 
-ngspice has `numd` only in builds with `--enable-cider`. Its five examples in one dimension agree within 2e-3 and its static currents within
-3e-3 from -20 V to 1.5 V, with the same constants, mesh and equations. These differ:
+ngspice has `numd` and `nbjt` only in builds with `--enable-cider`. All 21 examples in one dimension run. Voltages of its logic gates agree within
+1e-3 for most of the time and 4e-2 where they switch, and `.ac` within 4e-4. Of 389 random transistors, half of the currents above 1 pA agree within
+5e-4 and 99 of 100 within 1.2e-2, with the same constants, mesh and equations. The oscillators have the same amplitude and period; when
+they start depends on the time steps, in ngspice as well. These differ:
 
 | Subject | ngspice | Ohmic |
 | --- | --- | --- |
 | `auger` or `conctau` without `srh` | No recombination at all | Auger recombination alone; `conctau` alone gives a warning |
 | `.dc temp` | The device does not follow: 0.87 nA instead of 0.96 µA at 100 °C in a test | It does, as with `.options temp` |
-| Avalanche breakdown | No solution | The voltage stays at the breakdown voltage, with a resistor in series |
+| Avalanche breakdown | No solution | The voltage stays at the breakdown voltage, with a resistor in series. An ideal source gets the current that the silicon carries |
+| `concmob` where the doping varies | An error of the order of the step of the mesh: 2 % of the current with 10 nm in one test, half of it with 5 nm | Falls with the square of the step |
+| Two semiconductors in a row | A current flows at 0 V, since its fluxes leave out that the bands differ: -15 kA/cm² in a test | No current at 0 V |
+| A base that the collector has emptied | Two states at one voltage; `.op` and `.dc` may find different ones | The same two states. `.op` fills a base in forward direction first. In `.tran` a forward voltage fills it, at times some 0.1 ns to a few ns sooner than in ngspice |
+| `gmin` | Between the terminals of the device | None |
+| `.pz` | Knows no inner states: one pole at 7.1e11 rad/s for the amplifier `pz1.cir`, whose gain falls from 1.1e9 rad/s on in its own `.ac` | The poles of the silicon as well, the first at -1.07e9 rad/s. It takes a minute for 400 nodes |
+| `infile` of a `doping` card | Reads the lines of the netlist instead | Reads the file |
+| Inner states in `.tran` | By the `method` of the circuit | With `trap`, a formula between those of Gear of order 2 and 3, so that an empty base does not ring |
 | `tnom` of the card `options` | Taken as kelvin, although its manual says °C | In °C, like `tnom` of `.options` |
 | `boron`, `phosphorus`, `arsenic`, `antimony` in a profile that is not from a file | Always donors | Boron is an acceptor, the others are donors |
 | `domains` of a `doping` card with a number that no `domain` has | Dopes nothing, silently | An error |

@@ -1,0 +1,264 @@
+000 0 0 0 0
+100 0 0 0 1
+x00 0 0 0 x
+z00 0 0 0 x
+010 1 1 0 1
+110 0 0 1 1
+x10 x x x 1
+z10 x x x 1
+0x0 x x 0 x
+1x0 0 0 x 1
+xx0 x x x x
+zx0 x x x x
+0z0 x x 0 x
+1z0 0 0 x 1
+xz0 x x x x
+zz0 x x x x
+001 0 0 1 0
+101 1 1 1 1
+x01 x x 1 x
+z01 x x 1 x
+011 1 1 0 1
+111 1 1 1 1
+x11 1 1 x 1
+z11 1 1 x 1
+0x1 x x x x
+1x1 1 1 1 1
+xx1 x x x x
+zx1 x x x x
+0z1 x x x x
+1z1 1 1 1 1
+xz1 x x x x
+zz1 x x x x
+00x 0 0 x 0
+10x x x x 1
+x0x x x x x
+z0x x x x x
+01x 1 1 0 1
+11x x x 1 1
+x1x x x x 1
+z1x x x x 1
+0xx x x x x
+1xx x x x 1
+xxx x x x x
+zxx x x x x
+0zx x x x x
+1zx x x x 1
+xzx x x x x
+zzx x x x x
+00z 0 0 x 0
+10z x x x 1
+x0z x x x x
+z0z x x x x
+01z 1 1 0 1
+11z x x 1 1
+x1z x x x 1
+z1z x x x 1
+0xz x x x x
+1xz x x x 1
+xxz x x x x
+zxz x x x x
+0zz x x x x
+1zz x x x 1
+xzz x x x x
+zzz x x x x
+001 0 1 0
+011 0 1 0
+111 0 1 1
+111 0 1 1
+101 0 1 1
+111 0 0 1
+1x1 0 0 1
+111 0 0 1
+111 0 0 1
+111 0 0 1
+101 0 0 1
+1z1 0 0 1
+1x1 0 0 1
+1xx x 0 1
+0xx x 0 x
+00x x 0 x
+01x x 1 0
+0zx x 1 0
+0xx x 1 0
+0xx x 1 0
+0xx x 1 0
+0xx x 1 0
+0xx x 1 0
+1xx x 1 x
+1xx x 1 x
+1xx x 1 x
+1xx x 1 x
+1xz x 1 x
+1xz x 1 x
+1xz x 1 x
+1x0 x 1 x
+1x0 x 1 x
+1x0 x 1 x
+1x0 x 1 x
+1x0 x 1 x
+1x0 x 1 x
+0x0 x 1 x
+xx0 x 1 x
+xx0 x 1 x
+1x0 x 1 x
+1z0 x 1 x
+0z0 x 1 x
+1z0 x 1 x
+1x0 x 1 x
+1x0 x 1 x
+1x0 x 1 x
+1x1 0 1 x
+1x0 0 1 x
+1xz x 1 x
+1x1 0 1 x
+1x1 0 1 x
+1x1 0 1 x
+1x1 0 1 x
+1x1 0 1 x
+0x1 0 1 x
+0x1 0 1 x
+0x1 0 1 x
+0x1 0 1 x
+0x1 0 1 x
+1x1 0 1 x
+1x1 0 1 x
+1xz x 1 x
+10z x 1 x
+10z x 1 x
+10x x 1 x
+11x x 0 1
+x1x x 0 x
+x10 x 0 x
+z10 x 0 x
+110 x 0 1
+110 x 0 1
+111 0 0 1
+011 0 0 0
+001 0 0 0
+011 0 1 0
+0x1 0 1 0
+011 0 1 0
+011 0 1 0
+010 0 1 0
+000 0 1 0
+000 0 1 0
+000 0 1 0
+0z0 0 1 0
+xz0 0 1 x
+xzx x 1 x
+0zx x 1 x
+0xx x 1 x
+0xx x 1 x
+0x1 0 1 x
+0x1 0 1 x
+1x1 0 1 x
+1x1 0 1 x
+1x1 0 1 x
+1x1 0 1 x
+1x1 0 1 x
+0x1 0 1 x
+0x1 0 1 x
+0x0 0 1 x
+0x0 0 1 x
+0z0 0 1 x
+0z0 0 1 x
+0z1 0 1 x
+0x1 0 1 x
+0x0 0 1 x
+0x0 0 1 x
+0x0 0 1 x
+0x0 0 1 x
+0x0 0 1 x
+xx0 0 1 x
+xx0 0 1 x
+xx0 0 1 x
+xxx x 1 x
+xxx x 1 x
+xxx x 1 x
+x0x x 1 x
+00x x 1 x
+z0x x 1 x
+z01 0 1 x
+z11 0 x x
+z01 0 x x
+z01 0 x x
+001 0 x x
+011 0 1 0
+001 0 1 0
+011 0 1 0
+001 0 1 0
+101 0 1 0
+100 0 1 0
+000 0 1 0
+010 0 1 0
+000 0 1 0
+x00 0 1 0
+x0x x 1 0
+x1x x x x
+xxx x x x
+xxx x x x
+xxx x x x
+xxx x x x
+xxx x x x
+1xx x x x
+1xx x x x
+1xx x x x
+1x1 0 x x
+1x1 0 x x
+1x1 0 x x
+xx1 0 x x
+xx1 0 x x
+xx1 0 x x
+x01 0 x x
+x00 0 x x
+x10 x x x
+x00 x x x
+z00 x x x
+100 x x x
+110 1 0 1
+110 1 0 1
+11z x 0 1
+10z x 0 1
+z0z x 0 1
+z1z x x x
+z0z x x x
+zzz x x x
+zxz x x x
+1xz x x x
+1x0 x x x
+1x0 x x x
+1x0 x x x
+0x0 x x x
+0x0 x x x
+0x0 x x x
+0x1 0 x x
+0x1 0 x x
+0x1 0 x x
+0x1 0 x x
+0x1 0 x x
+011 0 x 0
+111 0 x 1
+101 0 x 1
+101 0 x 1
+100 0 x 1
+110 1 0 1
+010 1 0 0
+000 1 0 0
+100 1 0 0
+110 1 0 1
+110 1 0 1
+1z0 1 0 1
+1z1 0 0 1
+1z1 0 0 1
+1x1 0 0 1
+1x1 0 0 1
+1x1 0 0 1
+1x1 0 0 1
+1x1 0 0 1
+1x1 0 0 1
+1z1 0 0 1
+1z0 0 0 1
+0z0 0 0 x
+0zx x 0 x
+0xx x 0 x

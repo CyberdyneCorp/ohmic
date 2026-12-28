@@ -196,19 +196,28 @@ const CARDS: Record<string, string> = {
   method: "method itlim=30",
 };
 
-test("cards of a diode from its doping", () => {
-  const names = MODELS.find(({ types }) => types.includes("numd"))?.parameters.map(({ name }) => name) ?? [];
+const BASE = [
+  "options base.depth=0.5 base.area=0.1 base.length=1",
+  "doping unif p.type conc=1e17 x.l=0 x.h=0.7",
+  "doping unif n.type conc=1e19 x.l=0 x.h=0.3",
+];
+
+test.each([
+  ["numd", "D1 a 0 x", []],
+  ["nbjt", "Q1 a a 0 x", BASE],
+] as const)("cards of a device from its doping: %s", (type, element, base) => {
+  const names = MODELS.find(({ types }) => types.includes(type))?.parameters.map(({ name }) => name) ?? [];
   expect(names).toEqual(["level", ...Object.keys(CARDS)]);
   const said = (...more: string[]) => {
-    const cards = ["x.mesh loc=0 n=1", ...Object.values(CARDS), ...more].map((card) => `+ ${card}`);
-    return messages(...BIAS, "D1 a 0 x", ".model x numd level=1", ...cards);
+    const cards = ["x.mesh loc=0 n=1", ...Object.values(CARDS), ...base, ...more].map((card) => `+ ${card}`);
+    return messages(...BIAS, element, `.model x ${type} level=1`, ...cards);
   };
   expect(said()).toBe("");
   expect(said("bogus num=1")).toContain("there is no card `bogus`");
 });
 
 describe("model parameters", () => {
-  const cases = MODELS.filter(({ types }) => !types.includes("numd")).flatMap(({ types, levels = [""], parameters }) => {
+  const cases = MODELS.filter(({ types }) => !types.some((type) => ["numd", "nbjt"].includes(type))).flatMap(({ types, levels = [""], parameters }) => {
     // Some that PSpice checks have no effect, and the reference says so.
     const checked = parameters.filter(({ summary }) => !summary.includes("not checked"));
     const names = checked.flatMap(({ name, aliases }) => [name, ...aliases]);

@@ -109,6 +109,7 @@ Only the last trap in the table gives a message. The others are valid numbers.
 ## Try it
 
 - Write `R2 mid 0 2 k` in a divider, and read the message.
+  <!-- try to fail: circuit 2: with R2 mid 0 2 k -->
 - Put `.end` before `R2`. The warning tells you that something is left out.
 - Write the traps with units as you mean them, until all five resistances are right.
 
@@ -121,6 +122,8 @@ C1 a 0 100
 C2 b 0 0.1MF
 +  ic=2
 ```
+
+<!-- ask C2 in F within 1 %: 100e-6 -->
 
 <details>
 <summary>Answer</summary>

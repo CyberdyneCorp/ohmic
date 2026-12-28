@@ -62,5 +62,5 @@ fn modules_write_the_same_as_in_icarus_verilog() {
         assert_eq!(own.lines().count(), reference.lines().count(), "{name}");
         count += 1;
     }
-    assert!(count >= 29, "only {count} modules were found");
+    assert!(count >= 41, "only {count} modules were found");
 }

@@ -21,6 +21,8 @@ R2 out 0   {load}
 .end
 ```
 
+<!-- slide: R1 in out [10 to 200] -->
+
 - `.param load=50` gives a value a name, a **parameter**.
 - `{load}` uses it. Inside braces you can calculate, as in `{2*load+100}`.
 - `.step param load list ...` runs all analyses once for each value. `.step param load 10 100 10` would go from 10 to
@@ -54,6 +56,8 @@ C1 out 0   {c}
 .end
 ```
 
+<!-- slide: R1 in out [1k to 20k] -->
+
 The forms that you need most:
 
 | Statement | Gives |
@@ -85,7 +89,9 @@ The [guide](../guide/command-line.md#sweeps) describes it. This page cannot run 
 ## Try it
 
 - Find the best load more closely, with `.step param load 40 60 2`.
+  <!-- try: circuit 1: with .step param load 40 60 2 -->
 - Replace `.param c=1n` with `.param tau=10u c={tau/10k}` and step `tau` instead. Parameters can depend on others.
+  <!-- try: circuit 2: with .param tau=10u c={tau/10k} ; .step param tau list 10u 22u 47u -->
 
 ## Question
 

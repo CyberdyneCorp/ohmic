@@ -21,6 +21,8 @@ M1  d g 0 0 n w=2u l=1u
 .end
 ```
 
+<!-- slide Threshold in V: .model n nmos(vto=[0.3 to 1.2] kp=120u lambda=0.05) -->
+
 - `M1 d g 0 0 n w=2u l=1u` lists drain, gate, source and **bulk**. The bulk is the silicon below the transistor. For an
   n-channel transistor it belongs to the lowest voltage in the circuit.
 - `w` and `l` are the width and length of the channel in metres. You choose them when you design a chip.
@@ -63,6 +65,9 @@ CL  out 0 50f
 .end
 ```
 
+<!-- slide: CL out 0 [10f to 200f] -->
+<!-- slide Width of M2 in m: M2 out in vdd vdd p w=[2u to 10u] l=1u -->
+
 ### What to look at
 
 **`dc`** is the transfer curve: output over input. It switches at 1.65 V<!-- = switch -->, half of the supply, and
@@ -87,11 +92,15 @@ In each period, the supply fills `CL` once, with 50 fF · 3.3 V = 165 fC. The si
 ## Try it
 
 - Make `M2` as small as `M1`, with `w=2u`. The switching point moves, and the output rises more slowly than it falls.
+  <!-- try: with M2 out in vdd vdd p w=2u l=1u -->
 - Write `.print dc i(vdd)`. Current flows through both transistors only near the switching point.
+  <!-- try: with .print dc i(vdd) -->
 
 ## Question
 
 What is the delay with twice the load, `CL` at 100 fF?
+
+<!-- ask Delay in s within 10 %: fall with CL out 0 100f -->
 
 <details>
 <summary>Answer</summary>

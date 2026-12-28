@@ -60,6 +60,8 @@ N1 out 0   ours
 .end
 ```
 
+<!-- slide r in Ω: .model ours resistor r=[100 to 10k] -->
+
 - `.hdl "resistor.va"` reads the file.
 - `.model ours resistor r=1k` makes a model called `ours` from the module `resistor`. Its parameters follow, as for a
   diode.
@@ -79,7 +81,9 @@ file into the page. No other compiler is needed.
 - Add a second line below the first contribution, `I(p, n) <+ 1m;`, with `begin` behind `analog` and `end` before
   `endmodule`. Now a source of 1 mA is parallel to the resistor. By hand: 3 mA would flow through `R1` into 1 kΩ, but
   1 mA more is drawn away, so the voltage falls by 1 mA · 667 Ω to 2.33 V.
+  <!-- try: circuit 1: in resistor.va: analog -> analog begin ; V(p, n) / r; -> V(p, n) / r; I(p, n) <+ 1m; end -->
 - Remove a semicolon, and look at the message. It names the line in the `.va` file.
+  <!-- try to fail: circuit 1: in resistor.va: V(p, n) / r; -> V(p, n) / r -->
 
 ## A value that is not allowed
 

@@ -173,6 +173,27 @@ fn every_file_comes_from_the_context() {
     assert_eq!(codes("R1 a 0 1\n.osdi x.osdi", &context), [code::OUTSIDE_LIBRARY]);
 }
 
+/// The doping of a device may be in a file, too.
+#[test]
+fn a_numerical_model_reads_its_doping_from_the_context() {
+    let files = HashMap::from([
+        (PathBuf::from("Good.dat"), "2\n0 1e18\n1 1e16\n"),
+        (PathBuf::from("bad.dat"), "5\n0 1e18\n1 1e16\n"),
+    ]);
+    let files = Arc::new(Memory { files, ..Memory::default() });
+    let context = LoadContext { files, ..LoadContext::default() };
+    let netlist = |file: &str| {
+        format!(
+            "V1 a 0 1\nD1 a 0 m\n.model m numd level=1\n+ x.mesh w=1 n=9\n\
+             + domain num=1 material=1\n+ material num=1 silicon\n\
+             + doping ascii infile=\"{file}\" n.type"
+        )
+    };
+    assert_eq!(codes(&netlist("Good.dat"), &context), [""; 0]);
+    assert_eq!(codes(&netlist("bad.dat"), &context), [code::REJECTED_ELEMENT]);
+    assert_eq!(codes(&netlist("none.dat"), &context), [code::UNREADABLE]);
+}
+
 /// Every model keeps its own copy of a file, which may be large.
 #[test]
 fn files_can_be_read_again_up_to_a_limit() {

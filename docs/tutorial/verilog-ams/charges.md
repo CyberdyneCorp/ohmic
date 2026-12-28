@@ -50,6 +50,9 @@ R1 a 0 1meg
 .end
 ```
 
+<!-- slide k in F/V: .model cell supercap c0=1 k=[0 to 1] esr=? -->
+<!-- slide esr in Ω: .model cell supercap c0=1 k=? esr=[0.01 to 0.5] -->
+
 ### By hand
 
 One ampere for two seconds is 2 C, and the model says 2.001 C<!-- = charge -->, since the edges take 1 ms each. Now
@@ -124,8 +127,11 @@ else tells how much has been collected before.
 
 - Set the step of the last netlist to `0.1u`, twice. The error of the wrong model shrinks but does not go away.
   Smaller steps hide it.
+  <!-- try: circuit 2: with .tran 0.1u 1m 0 0.1u -->
 - Set `k=0` in both models. Now they agree. Why?
+  <!-- try: circuit 2: with .model right varicap by_charge=1 k=0 ; .model wrong varicap by_charge=0 k=0 -->
 - Make `esr` ten times larger and look at the jumps at the start and the end of the charging.
+  <!-- try: circuit 1: with .model cell supercap c0=1 k=0.2 esr=0.5 -->
 
 ## Question
 

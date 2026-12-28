@@ -3,21 +3,22 @@
 use ohmic_veriloga::{Place, Problem, code};
 
 use super::scope::{Role, ScopeId, Symbol};
-use super::{Elaborator, Leave, Routine};
+use super::{Elaborator, Routine};
 use crate::bits::Bits;
 use crate::design::{
     Case, Code, Design, Element, ExprId, Fill, Location, Node, Op, SignalId, Site, SiteId, Target,
     Term, Watch,
 };
+use crate::number::INTEGER;
 use crate::parse;
 use crate::problem::Checked;
 use crate::tree::{
-    Assignment, Binary, CaseItem, CaseKind, Edge, EventTerm, Expr, ExprKind, Statement,
-    StatementKind, Timing, Word,
+    Assignment, Binary, CaseItem, CaseKind, Declaration, Edge, EventTerm, Expr, ExprKind,
+    Statement, StatementKind, Timing, Word,
 };
 
 impl Elaborator<'_> {
-    fn push(&mut self, op: Op, place: Place) -> Checked<usize> {
+    pub(super) fn push(&mut self, op: Op, place: Place) -> Checked<usize> {
         self.count(1, place)?;
         Ok(self.code.push(op, place))
     }
@@ -30,24 +31,19 @@ impl Elaborator<'_> {
         let place = statement.place;
         match &statement.kind {
             StatementKind::Empty => Ok(()),
-            StatementKind::Block(name, declarations, statements) => {
-                let Some(name) = name else {
-                    return statements.iter().try_for_each(|inner| self.statement(scope, inner));
-                };
-                let inner = match self.scope(scope).names.get(&name.text) {
-                    // The second use of the task around it.
-                    Some(Symbol::Block(inner, place)) if *place == name.place => *inner,
-                    _ => {
-                        let inner = self.inner_scope(scope, &name.text, place)?;
-                        self.enter(scope, name, Symbol::Block(inner, name.place))?;
-                        self.local_variables(inner, declarations, false)?;
-                        inner
-                    }
-                };
-                self.blocks.push(Leave { name: name.text.clone(), jumps: Vec::new() });
-                let result = statements.iter().try_for_each(|each| self.statement(inner, each));
-                self.leave_block();
-                result
+            StatementKind::Block(None, _, statements) => {
+                statements.iter().try_for_each(|inner| self.statement(scope, inner))
+            }
+            StatementKind::Fork(None, _, statements) => self.fork(scope, statements, place),
+            StatementKind::Block(Some(name), declarations, statements) => {
+                self.named_block(scope, (name, declarations), |this, inner| {
+                    statements.iter().try_for_each(|each| this.statement(inner, each))
+                })
+            }
+            StatementKind::Fork(Some(name), declarations, statements) => {
+                self.named_block(scope, (name, declarations), |this, inner| {
+                    this.fork(inner, statements, place)
+                })
             }
             StatementKind::Assign { assignment, waits, is_blocking } => {
                 self.assign(scope, assignment, waits.as_ref(), *is_blocking, place)
@@ -79,7 +75,9 @@ impl Elaborator<'_> {
             StatementKind::While(condition, body) => {
                 self.while_true(scope, condition, place, |this| this.statement(scope, body))
             }
-            StatementKind::Repeat(count, body) => self.repeat(scope, count, body, place),
+            StatementKind::Repeat(count, body) => {
+                self.repeat(scope, count, place, |this| this.statement(scope, body))
+            }
             StatementKind::Forever(body) => {
                 let start = self.code.next();
                 self.statement(scope, body)?;
@@ -98,32 +96,46 @@ impl Elaborator<'_> {
             StatementKind::System(word, arguments) => {
                 self.system_task(scope, word, arguments, place)
             }
-            StatementKind::Disable(word) => self.disable(word, place),
-            StatementKind::Trigger(word) => match self.find(scope, &word.text) {
-                Some((_, Symbol::Event(signal))) => {
-                    let signal = *signal;
-                    self.push(Op::Trigger(signal), place).map(drop)
-                }
-                Some(_) => Err(Self::wrong_kind(word.place, &word.text, "an event")),
-                None => Err(Self::unknown_name(word)),
-            },
+            StatementKind::Hold { assignment, is_force } => {
+                self.hold(scope, assignment, *is_force, place)
+            }
+            StatementKind::Release { target, is_force } => {
+                self.release(scope, target, *is_force, place)
+            }
+            StatementKind::Disable(word) => self.disable(scope, word, place),
+            StatementKind::Trigger(word) => self.trigger(scope, word, place),
         }
     }
 
-    /// Ends the innermost named block. Those who left it go on here.
-    pub(super) fn leave_block(&mut self) {
-        let jumps = self.blocks.pop().map(|block| block.jumps).unwrap_or_default();
-        jumps.into_iter().for_each(|jump| self.code.land(jump));
+    fn trigger(&mut self, scope: ScopeId, word: &Word, place: Place) -> Checked<()> {
+        match self.find(scope, &word.text) {
+            Some((_, Symbol::Event(signal))) => {
+                let signal = *signal;
+                self.push(Op::Trigger(signal), place).map(drop)
+            }
+            Some(_) => Err(Self::wrong_kind(word.place, &word.text, "an event")),
+            None => Err(Self::unknown_name(word)),
+        }
     }
 
-    fn disable(&mut self, word: &Word, place: Place) -> Checked<()> {
-        let Some(at) = self.blocks.iter().rposition(|block| block.name == word.text) else {
-            let what = "`disable` for anything but a block or task around it";
-            return Err(Problem::unsupported(word.place, what).into());
+    /// A block with a name, which can have variables of its own.
+    fn named_block(
+        &mut self,
+        scope: ScopeId,
+        (name, declarations): (&Word, &[Declaration]),
+        body: impl FnOnce(&mut Self, ScopeId) -> Checked<()>,
+    ) -> Checked<()> {
+        let inner = match self.scope(scope).names.get(&name.text) {
+            // The second use of the task around it.
+            Some(Symbol::Block(inner, place)) if *place == name.place => *inner,
+            _ => {
+                let inner = self.inner_scope(scope, &name.text, name.place)?;
+                self.enter(scope, name, Symbol::Block(inner, name.place))?;
+                self.local_variables(inner, declarations, false)?;
+                inner
+            }
         };
-        let jump = self.push(Op::Jump(0), place)?;
-        self.blocks[at].jumps.push(jump);
-        Ok(())
+        self.named(scope, &name.text, |this| body(this, inner))
     }
 
     fn assign(
@@ -143,10 +155,7 @@ impl Elaborator<'_> {
             let delay = match waits {
                 None => None,
                 Some(Timing::Delay(delay)) => Some(self.delay(scope, delay)?),
-                Some(_) => {
-                    let what = "an event on the right side of a non-blocking assignment";
-                    return Err(Problem::unsupported(place, what).into());
-                }
+                Some(timing) => return self.assign_at(scope, target, value, timing, place),
             };
             return self.push(Op::Later(target, value, delay), place).map(drop);
         }
@@ -158,6 +167,34 @@ impl Elaborator<'_> {
         let target = self.kept_target(*target, place)?;
         self.wait(scope, timing, place)?;
         self.push(Op::Assign(Box::new(target), kept), place).map(drop)
+    }
+
+    /// A non-blocking assignment that happens at an event.
+    fn assign_at(
+        &mut self,
+        scope: ScopeId,
+        target: Box<Target>,
+        value: ExprId,
+        timing: &Timing,
+        place: Place,
+    ) -> Checked<()> {
+        let (count, events) = match timing {
+            Timing::Repeat(count, events) => (self.alone(scope, count)?, &**events),
+            events => (self.constant(Bits::number(INTEGER, 1), true, place)?, events),
+        };
+        let Timing::Events(terms) = events else { return Err(Self::bad_reads(place)) };
+        let site = self.site(place)?;
+        self.design.sites[site.index()].holds_values = true;
+        for EventTerm { edge, value } in terms {
+            self.event_term(scope, site, *edge, value)?;
+        }
+        self.push(Op::LaterAt(target, value, count, site), place).map(drop)
+    }
+
+    fn bad_reads(place: Place) -> Box<Problem> {
+        let message =
+            "`@*` belongs in front of a statement, not on the right side of an assignment";
+        Problem::error(code::NOT_HERE, place, message).into()
     }
 
     /// Stores a value in a signal of its own, and returns how to read it.
@@ -201,8 +238,8 @@ impl Elaborator<'_> {
         &mut self,
         scope: ScopeId,
         count: &Expr,
-        body: &Statement,
         place: Place,
+        body: impl FnOnce(&mut Self) -> Checked<()>,
     ) -> Checked<()> {
         let count = self.alone(scope, count)?;
         let (width, signed) = (self.design.expr(count).width, self.design.expr(count).signed);
@@ -218,7 +255,7 @@ impl Elaborator<'_> {
             return Err(Problem::unsupported(place, "this count").into());
         };
         self.push(Op::Assign(Box::new(whole(signal, width)), less), place)?;
-        self.statement(scope, body)?;
+        body(self)?;
         self.push(Op::Jump(start), place)?;
         self.code.land(end);
         Ok(())
@@ -262,7 +299,7 @@ impl Elaborator<'_> {
         Ok(())
     }
 
-    fn no_function(&self, place: Place, what: &str) -> Checked<()> {
+    pub(super) fn no_function(&self, place: Place, what: &str) -> Checked<()> {
         if self.routine == Some(Routine::Function) {
             let message = format!("a function cannot have {what}");
             return Err(Problem::error(code::NOT_HERE, place, message).into());
@@ -272,8 +309,8 @@ impl Elaborator<'_> {
 
     fn site(&mut self, place: Place) -> Checked<SiteId> {
         self.no_function(place, "a statement that waits")?;
-        let process = self.design.processes.len() as u32;
-        self.design.sites.push(Site { process, terms: Vec::new() });
+        let process = self.present;
+        self.design.sites.push(Site { process, ..Site::default() });
         Ok(SiteId(self.design.sites.len() as u32 - 1))
     }
 
@@ -299,9 +336,9 @@ impl Elaborator<'_> {
                 }
                 self.push(Op::Await(site), place)?;
             }
-            Timing::Reads => {
-                let what = "`@*` on the right side of an assignment";
-                return Err(Problem::unsupported(place, what).into());
+            Timing::Reads => return Err(Self::bad_reads(place)),
+            Timing::Repeat(count, events) => {
+                self.repeat(scope, count, place, |this| this.wait(scope, events, place))?;
             }
         }
         Ok(())
@@ -417,7 +454,7 @@ impl Elaborator<'_> {
 }
 
 /// All bits of a signal.
-fn whole(signal: SignalId, width: u32) -> Target {
+pub(super) fn whole(signal: SignalId, width: u32) -> Target {
     let part = Location {
         signal,
         start: 0,

@@ -4,6 +4,7 @@ import { h } from "../../dom";
 import type { Session } from "../session";
 import { icon, type IconName } from "./icons";
 import { rove } from "./roving";
+import "./tool.css";
 
 type State = "disabled" | "pressed" | null;
 

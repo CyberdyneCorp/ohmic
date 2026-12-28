@@ -47,10 +47,15 @@ let shown: string[];
 /** Gives the answer. Until then, the simulation runs. */
 let finish: (result?: SimulationResult) => void;
 let isSlow: boolean;
+/** Whether the simulator is there, or still loads until `begin`. */
+let isLoaded: boolean;
+let begin: () => void;
 
 const simulator = {
   check: vi.fn(async () => report),
-  run: vi.fn((_request, onUpdate) => {
+  run: vi.fn((_request, onUpdate, onBegin) => {
+    if (isLoaded) onBegin?.();
+    begin = () => onBegin?.();
     const ending = new Promise<SimulationResult>((resolve) => {
       finish = (result = answer) => {
         finish = () => {};
@@ -101,6 +106,7 @@ beforeEach(async () => {
   report = fine;
   finish = () => {};
   isSlow = false;
+  isLoaded = true;
   shown = [];
   element = h("div");
   document.body.append(element);
@@ -273,6 +279,37 @@ test("a run that somebody asks for is told apart from one that begins by itself"
   await pause();
   expect(simulator.run).toHaveBeenCalledTimes(2);
   expect(asked).toHaveBeenCalledTimes(1);
+});
+
+test("the time for loading the simulator does not count for the circuit", async () => {
+  [isSlow, isLoaded] = [true, false];
+  bench.open(divider, { run: true, atMost: 5000 });
+  await vi.advanceTimersByTimeAsync(20_000);
+  expect(status?.state).toBe("running");
+  begin();
+  await vi.advanceTimersByTimeAsync(100);
+  finish();
+  type("Mine\nR1 a 0 6\n.op\n");
+  await pause();
+  expect(simulator.run).toHaveBeenCalledTimes(2);
+});
+
+test("Run takes over what began by itself, and only then it can be stopped", async () => {
+  bench.open(divider, { run: true });
+  isSlow = true;
+  type("Mine\nR1 a 0 6\n.op\n");
+  await pause();
+  expect(simulator.run).toHaveBeenCalledTimes(2);
+  bench.run();
+  expect(simulator.run).toHaveBeenCalledTimes(2);
+  expect(status).toEqual({ state: "running", text: "Running" });
+  // Another circuit is another simulation.
+  finish();
+  type("Mine\nR1 a 0 7\n.op\n");
+  await pause();
+  type("Mine\nR1 a 0 8\n.op\n");
+  bench.run();
+  expect(simulator.run).toHaveBeenCalledTimes(4);
 });
 
 test("a simulation with a limit is stopped, and says so", async () => {

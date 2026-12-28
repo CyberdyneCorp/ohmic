@@ -132,16 +132,16 @@ every pin, temperature from -50 to 150 °C and size, of both polarities. `tools/
 
 | Model | Cards compared | Currents |
 | --- | ---: | --- |
-| BSIM1, level 4 | 2,400 | 1e-5 |
+| BSIM1, level 4 | 2,400 | 1e-5, and 2.2e-2 below 0.1 V of drain voltage |
 | BSIM2, level 5 | 1,800 | 1e-5, but for one card where ngspice gives 1e200 A |
 | BSIM3 3.0 | 1,650 | 4e-4, two cards 1.4e-3 and 1.3e-2 |
 | BSIM3 3.1 | 1,750 | 3e-4, one card 6e-3 |
-| BSIMSOI 4.4, levels 10 and 58 | 3,000 | 1e-7 |
-| BSIM3SOI PD, level 57 | 1,350 | 1e-7 |
-| BSIM3SOI DD, level 56 | 1,800 | 1e-7 |
-| BSIM3SOI FD, level 55 | 1,500 | 8e-8 |
-| HICUM Level 2 | 1,200 | 1e-3, but for some ten cards in avalanche breakdown, which have two solutions |
-| MESFET, levels 2 to 4 | 1,400 | 9e-5 |
+| BSIMSOI 4.4, levels 10 and 58 | 3,000 | 6e-7 |
+| BSIM3SOI PD, level 57 | 1,350 | 2e-5 |
+| BSIM3SOI DD, level 56 | 1,800 | 1e-7, and 2.5e-4 on cards with a negative `rdsw` |
+| BSIM3SOI FD, level 55 | 1,500 | 7e-7 |
+| HICUM Level 2 | 1,200 | 1e-3, but for some ten cards in avalanche breakdown, where the two programs may find different solutions |
+| MESFET, levels 2 to 4 | 1,400 | 2e-4 |
 | HFET, levels 5 and 6 | 1,100 | 2e-5, but for one card with amperes at the gate |
 
 - **Conductances, capacitances and noise** differ more often, on 1 to 84 % of the cards, and on all of levels 55 and 56 for the

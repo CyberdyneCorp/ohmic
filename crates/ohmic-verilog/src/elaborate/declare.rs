@@ -48,6 +48,7 @@ impl Shape {
             | Kind::Real
             | Kind::Net(NetKind::Real) => Fill::Zero,
             Kind::Net(NetKind::Pulled(true) | NetKind::Supply(true)) => Fill::One,
+            Kind::Net(NetKind::Stored(_)) => Fill::Unknown,
             Kind::Net(_) => Fill::Open,
             _ => Fill::Unknown,
         }

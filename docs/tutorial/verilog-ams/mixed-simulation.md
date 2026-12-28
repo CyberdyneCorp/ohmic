@@ -39,6 +39,8 @@ C1 cap   0   1n
 .end
 ```
 
+<!-- slide: C1 cap 0 [200p to 3n] -->
+
 The signal goes around in a circle: the digital output `charge` drives the RC circuit through the node `drive`, and
 the module reads the voltage `cap` as its input `full`. Neither half could be simulated alone.
 
@@ -103,11 +105,14 @@ does not.
 
 - Make `C1` 2 nF. The pulse becomes 13.9 us<!-- = circuit 1: width with C1 cap 0 2n --> long.
 - Load the capacitor with a resistor, `R2 cap 0 9k`. The voltage would only rise to 2.4 V. What happens to the pulse?
+  <!-- try: circuit 1: adding R2 cap 0 9k -->
 - Press **Open in the simulator** for the second circuit. The oscilloscope draws the level `charge` above the voltages.
 
 ## Question
 
 Why is the second pulse shorter, and what happens if a trigger comes every 12 us?
+
+<!-- ask Second pulse in s within 5 %: circuit 1: second with Vstart start 0 pulse(0 5 5u 10n 10n 1u 12u) -->
 
 <details>
 <summary>Answer</summary>

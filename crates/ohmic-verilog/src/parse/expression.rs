@@ -54,7 +54,7 @@ const UNARY: [(&str, Unary); 11] = [
 
 impl Parser {
     /// Puts an expression together, unless it is too deep.
-    fn node(&self, kind: ExprKind, place: Place, below: u16) -> Checked<Expr> {
+    pub(super) fn node(&self, kind: ExprKind, place: Place, below: u16) -> Checked<Expr> {
         if below >= HEIGHT {
             let message = format!("this expression has more than {HEIGHT} operators in a row");
             return Err(Problem::error(code::TOO_LARGE, place, message)
@@ -136,7 +136,7 @@ impl Parser {
             }
             Kind::Sign("{") => self.concat(),
             Kind::Word(_) | Kind::Escaped(_) => {
-                let word = self.name()?;
+                let word = self.path()?;
                 if self.is_sign("(") {
                     let arguments = self.arguments()?;
                     let below = highest(&arguments);
@@ -219,7 +219,7 @@ impl Parser {
     }
 
     /// Skips `:`, `+:` or `-:`, and returns its first character.
-    fn range_mark(&mut self) -> Option<char> {
+    pub(super) fn range_mark(&mut self) -> Option<char> {
         if self.accept(":") {
             return Some(':');
         }
@@ -232,7 +232,7 @@ impl Parser {
     }
 
     /// The brackets after a name.
-    fn choices(&mut self, word: Word) -> Checked<Expr> {
+    pub(super) fn choices(&mut self, word: Word) -> Checked<Expr> {
         self.note_use(&word);
         let place = word.place;
         let mut choices = Vec::new();
@@ -263,7 +263,7 @@ impl Parser {
         if self.is_sign("{") {
             return self.nested(Self::concat);
         }
-        let word = self.name()?;
+        let word = self.path()?;
         self.choices(word)
     }
 }

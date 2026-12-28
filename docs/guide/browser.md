@@ -180,7 +180,7 @@ the last frequency, and the pointer names the frequency of the nearest point.
 ## Learning and looking up
 
 The [documentation](../index.md) is part of the page. Its netlists have a button **Run** that shows the result below them, and
-one that opens them here, also after you changed them. A changed netlist that is too long for an address goes through the storage of
+one that opens them here, also after you changed them. The [lessons](../tutorial/README.md#how-a-lesson-works) run by themselves. A changed netlist that is too long for an address goes through the storage of
 the browser instead; if that is full or forbidden, the page says so. In the netlist editor, **Read more** beside a word leads to its page.
 
 ## Links and storage
@@ -188,6 +188,11 @@ the browser instead; if that is full or forbidden, the page says so. In the netl
 **Copy link** packs the whole circuit into the address, up to 8,000 characters. If a drawing
 with its netlist is longer, the link carries the netlist alone; if that is too long, save a file instead. Whoever opens the link gets the circuit, so do not share one that is secret. A small circuit from a link runs by
 itself for at most 10 seconds; a large one waits for **Run**. The browser remembers your last drawings and netlists.
+
+## When the simulator does not load
+
+A short break of the connection does no harm: the page tries the download of the simulator again, for about 6 s. After that it says
+that the simulator could not be downloaded. Your circuit is still there. Check the connection and press **Run**.
 
 ## What only the program does
 

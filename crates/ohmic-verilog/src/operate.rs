@@ -76,13 +76,23 @@ fn shift(a: &Bits, count: &Bits, shift: impl Fn(&Bits, u32) -> Bits) -> Bits {
     shift(a, count)
 }
 
-/// The output of a buffer with an enable. One that may or may not drive counts as unknown.
-pub(crate) fn switched(data: &Bits, enable: &Bits, active: bool, inverts: bool) -> Bits {
+/// The output of a buffer with an enable. If it may or may not drive, and has not the other level,
+/// `level` is unknown.
+pub(crate) fn switched(
+    data: &Bits,
+    enable: &Bits,
+    active: bool,
+    inverts: bool,
+    level: bool,
+) -> Bits {
     match enable.is_true() {
         Some(enable) if enable != active => Bits::filled(data.width(), Limb::Z),
         Some(_) if inverts => data.clone().not(),
         // A buffer does not pass `z` on.
         Some(_) => data.clone().not().not(),
+        None if data.is_known() && data.is_true() == Some(level == inverts) => {
+            Bits::filled(data.width(), Limb::Z)
+        }
         None => Bits::unknown(data.width()),
     }
 }

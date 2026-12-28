@@ -23,6 +23,9 @@ C1 out 0   1u
 .end
 ```
 
+<!-- slide: R1 in out [100 to 10k] -->
+<!-- slide: C1 out 0 [100n to 10u] -->
+
 The product of resistance and capacitance is the **time constant**, here 1 kΩ · 1 uF = 1 ms. In every time constant
 the voltage goes 63 % of the way that is left. The formula is 5 V · (1 − e^(−t / 1 ms)):
 
@@ -62,6 +65,9 @@ C1 out 0  100n
 .end
 ```
 
+<!-- slide: R1 in a [5 to 100] -->
+<!-- slide: C1 out 0 [20n to 500n] -->
+
 - The input rises to 1 V, but the output shoots up to 1.729 V<!-- = top -->. When the capacitor reaches 1 V, current
   still flows in the coil, and it has nowhere else to go.
 - One swing takes 63.2 us<!-- = period -->.
@@ -76,11 +82,16 @@ Without the resistor the frequency would be 1 / (2π √(L C)) = 15.9 kHz. How s
 ## Try it
 
 - In the first circuit, make `C1` ten times larger. The voltage no longer reaches 5 V before the pulse ends.
+  <!-- try: circuit 1: with C1 out 0 10u -->
 - In the second one, make `R1` 5 and then 100. Which rings longer?
+  <!-- try: circuit 2: with R1 in a 5 -->
+  <!-- try: circuit 2: with R1 in a 100 -->
 
 ## Question
 
 For which value of `R1` does the overshoot of the second circuit disappear?
+
+<!-- ask R1 in Ω within 5 %: 200 -->
 
 <details>
 <summary>Answer</summary>

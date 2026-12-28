@@ -62,7 +62,7 @@ pub(crate) fn avalanche(carrier: usize, field: f64) -> (f64, f64) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::material::Semiconductor;
+    use crate::material::Substance;
     use crate::mobility::Mobility;
 
     const FIELDS: [f64; 6] = [500.0, 1e3, 3e3, 1e4, 3e4, 1e5];
@@ -77,7 +77,7 @@ mod tests {
             (FieldModel::Warm, 1, [24.701, 49.057, 138.59, 336.06, 539.59, 724.53]),
             (FieldModel::Overshoot, 0, [55.061, 112.89, 506.79, 1369.3, 1381.1, 1380.2]),
         ];
-        let silicon = Mobility::of(Semiconductor::Silicon);
+        let silicon = Mobility::of(Substance::Silicon);
         let free = silicon.low_field(2.5e16, true);
         for (model, carrier, expected) in table {
             for (field, expected) in FIELDS.into_iter().zip(expected) {
@@ -92,8 +92,8 @@ mod tests {
 
     #[test]
     fn derivatives_match_differences() {
-        for semiconductor in [Semiconductor::Silicon, Semiconductor::Gaas] {
-            let Mobility { saturation, .. } = Mobility::of(semiconductor);
+        for substance in [Substance::Silicon, Substance::Gaas] {
+            let Mobility { saturation, .. } = Mobility::of(substance);
             for model in [FieldModel::Silicon, FieldModel::Warm, FieldModel::Overshoot] {
                 for (carrier, field) in [0, 1].into_iter().flat_map(|c| FIELDS.map(|f| (c, f))) {
                     let at = |field| mobility(model, &saturation[carrier], 900.0, field);

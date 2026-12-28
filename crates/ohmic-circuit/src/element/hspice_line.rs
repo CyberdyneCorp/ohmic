@@ -216,34 +216,10 @@ impl Elaborator {
         matrix
     }
 
-    /// Reads a file that has nothing but numbers and comments after a `*`.
-    pub(super) fn numbers_of_file(&mut self, name: &str, span: Span) -> Option<Vec<f64>> {
-        let path = self.scopes.folder.join(name);
-        let text = match self.scopes.context.read_text(&path) {
-            Ok(text) => text,
-            Err(error) => {
-                self.scopes.error(code::UNREADABLE, format!("cannot read `{name}`: {error}"), span);
-                return None;
-            }
-        };
-        let lines = text.lines().map(|line| line.split('*').next().unwrap_or(""));
-        let is_between = |c: char| c.is_whitespace() || ",;()[]{}".contains(c);
-        let words = lines.flat_map(|line| line.split(is_between)).filter(|word| !word.is_empty());
-        let mut values = Vec::new();
-        for word in words {
-            let number = self.scopes.dialect.parse_number(&word.to_ascii_lowercase());
-            let Some(number) = number.filter(|number| number.is_finite()) else {
-                return self.bad_model(format!("`{name}` has `{word}` in place of a number"), span);
-            };
-            values.push(number);
-        }
-        Some(values)
-    }
-
     /// Reads the number of conductors and then the matrices `lo`, `co`, `ro`,
     /// `go`, `rs` and `gd`, of which the last ones may be missing.
     fn matrix_file(&mut self, name: &str, size: usize, span: Span) -> Option<Rlgc> {
-        let values = self.numbers_of_file(name, span)?;
+        let values = self.scopes.numbers_of_file(name, span)?;
         self.check_size(values.first().copied().or(Some(0.0)), size, span)?;
         let cells = &values[1..];
         let each = count(size);

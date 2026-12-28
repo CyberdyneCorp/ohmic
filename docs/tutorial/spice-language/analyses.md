@@ -34,6 +34,8 @@ C1 out 0   1u
 .end
 ```
 
+<!-- slide: C1 out 0 [100n to 5u] -->
+
 `.ac` finds the corner at 159 Hz<!-- = corner -->, `.tran` has 63.2 %<!-- = tau --> after one time constant, and the
 noise sums up to 64.1 nV<!-- = total -->. By hand it is √(kT/C) = 64.4 nV over all frequencies, and the statement
 stops at 100 kHz and begins at 1 Hz.
@@ -128,8 +130,11 @@ decibels, `vp(out)` for the phase in radians.
 ## Try it
 
 - Exchange the two voltages in `.ic`. The cell falls to the other side.
+  <!-- try: circuit 2: with .ic v(a)=2.4 v(b)=2.6 -->
 - Write `.ic v(a)=2.5 v(b)=2.5`. Does it ever decide?
+  <!-- try: circuit 2: with .ic v(a)=2.5 v(b)=2.5 -->
 - Add `.step param` for the capacitor of the filter. You need a `.param` for its value first.
+  <!-- try: circuit 1: with C1 out 0 {c} and adding .param c=1u ; .step param c list 0.5u 1u 2u -->
 
 ## Question
 

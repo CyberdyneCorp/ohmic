@@ -17,6 +17,10 @@ export type ToWorker =
   | { type: "simulate"; id: number; request: WasmRequest };
 
 export type FromWorker =
+  /** The simulator is loaded, and everything after this is its own time. */
+  | { type: "ready" }
+  /** The simulator could not be loaded. */
+  | { type: "unloaded"; message: string }
   | { type: "report"; id: number; report: CheckReport }
   | { type: "event"; id: number; event: SimulationEvent }
   | { type: "done"; id: number }

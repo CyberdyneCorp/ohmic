@@ -157,6 +157,11 @@ fn same_file(a: &Path, b: &Path) -> bool {
     matches!((a.canonicalize(), b.canonicalize()), (Ok(a), Ok(b)) if a == b)
 }
 
+/// Whether the format takes more than the save list names; see [`DataWriter::write_complete`].
+pub(crate) fn needs_every_column(common: &Common) -> Result<bool, Failure> {
+    Ok(matches!(format(common)?, Format::Touchstone | Format::Vcd))
+}
+
 /// Writes whole tables in one of the data formats.
 pub(crate) enum DataWriter {
     Csv(CsvTables),

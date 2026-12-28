@@ -16,6 +16,8 @@ export function statusOf({ status }: SimulationResult, milliseconds: number): Be
       return { state: "error", text: "An analysis failed" };
     case "crashed":
       return { state: "error", text: "The simulator failed and was started again" };
+    case "unloaded":
+      return { state: "error", text: "The simulator was not downloaded" };
   }
 }
 
