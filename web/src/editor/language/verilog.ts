@@ -15,9 +15,12 @@ const SHARED =
   "output parameter repeat while";
 const ANALOG = "aliasparam analog branch electrical exclude from ground inf or real string";
 const DIGITAL =
-  "always and assign automatic buf bufif0 bufif1 casex casez disable edge endgenerate endtask event forever generate " +
-  "genvar highz0 highz1 initial nand negedge nor not notif0 notif1 or posedge pull0 pull1 pulldown pullup real realtime reg signed " +
-  "strong0 strong1 supply0 supply1 task time tri tri0 tri1 triand trior wait wand weak0 weak1 wire wor wreal xnor xor";
+  "always and assign automatic buf bufif0 bufif1 casex casez cmos deassign defparam disable edge endgenerate " +
+  "endprimitive endspecify endtable endtask event force forever fork generate genvar highz0 highz1 ifnone initial " +
+  "join large medium nand negedge nmos nor not notif0 notif1 or pmos posedge primitive pull0 pull1 pulldown pullup " +
+  "rcmos real realtime reg release rnmos rpmos rtran rtranif0 rtranif1 scalared signed small specify specparam " +
+  "strong0 strong1 supply0 supply1 table task time tran tranif0 tranif1 tri tri0 tri1 triand trior trireg unsigned " +
+  "uwire vectored wait wand weak0 weak1 wire wor wreal xnor xor";
 
 const MIXED =
   "connect connectmodule connectrules continuous discipline discrete domain endconnectrules enddiscipline endnature " +

@@ -265,7 +265,7 @@ These are errors with the place, besides what [Verilog-A](verilog-a.md) and [dig
 - `nettype` with a function of its own (`with`) or of another type than `real`, and `interconnect`.
 - Parts of a `wreal` array at a port, unless they are one name with an index or a range, and numbers in `{a, b}`.
 - `paramset`, `aliasparam` and parameters that are strings, in files with digital parts.
-- Names inside other modules, such as `x1.gain`, and the flow through a port, `I(<p>)`, of an instance inside.
+- Names inside other modules, such as `x1.gain`, in analog code, where digital code can use them, and the flow through a port, `I(<p>)`, of an instance inside.
 - A digital function in analog code; write `analog function`. A digital array with several analog indices, and `&`, `|`, `^` and `~` that mix values of both halves.
 - `initial_step` and `final_step` in digital code, where the manual does not allow them. Use `initial`.
 - Braces around analog and digital nets together at a port, and vectors as ports of a `connectmodule`.

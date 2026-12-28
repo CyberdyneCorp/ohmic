@@ -1,0 +1,27 @@
+Random bits through a slow cable, and a count of those that arrive wrong
+* The module in bit_errors.v, beside this netlist, is a test bench around an analog circuit:
+* it sends a random bit every 10 ns, and 9 ns later compares the end of the cable with it.
+* The cable is three sections of resistors and capacitors.
+*
+* Expected: with c = 10p all bits arrive. With c = 20p a bit after several equal ones does not
+* reach the middle of the levels in time, and the notes name the first wrong bit and their number.
+*
+* Try: ohmic run examples/bit_errors.cir
+*      ohmic run examples/bit_errors.cir --param c=10p
+
+.param c=20p
+.hdl "bit_errors.v"
+
+N1 line back link_test bits=100 period=10
+
+R1 line a    100
+C1 a    0    {c}
+R2 a    b    100
+C2 b    0    {c}
+R3 b    back 100
+C3 back 0    {c}
+
+* The module ends the analysis after its last bit.
+.tran 0.5n 1.1u
+.save v(line) v(back)
+.end

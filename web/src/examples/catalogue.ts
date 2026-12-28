@@ -47,6 +47,7 @@ export const EXAMPLE_GROUPS: [ExampleGroup, Entry[]][] = [
       ["rc_line.cir", "A long wire on a chip, as an exact line and as sections of resistors and capacitors."],
       ["mixed_oscillator.cir", "A digital trigger, an inverter and a flip-flop around an analog RC."],
       ["sar_converter.cir", "An analog-to-digital converter: its logic is a module in Verilog, the rest is analog."],
+      ["bit_errors.cir", "A test bench in Verilog sends random bits through a slow cable and counts those that arrive wrong."],
       ["mixed_converter.cir", "A converter whose comparator, logic and output are modules with analog and digital parts."],
       ["sigma_delta.cir", "A sigma-delta modulator as real numbers on nets (wreal), beside the same one as a circuit."],
       ["envelope_detector.cir", "Code models make, modulate and rectify a carrier, and find its envelope."],

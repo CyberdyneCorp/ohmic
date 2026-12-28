@@ -25,6 +25,8 @@ test("the two languages differ in words and numbers", () => {
     ...["keyword:always", "number:5", "name:q", "number:4'b1x0z", "comment:// go"],
   ]);
   expect(styles("digital", "electrical 8'shFF")).toEqual(["name:electrical", "number:8'shFF"]);
+  expect(styles("digital", "fork force uwire specify trireg")).toHaveLength(5);
+  expect(styles("digital", "fork force")).toEqual(["keyword:fork", "keyword:force"]);
   expect(styles("analog", "electrical always 1n")).toEqual(["keyword:electrical", "name:always", "number:1n"]);
   expect(styles("digital", '`define A $display("x")')).toEqual([
     ...["command:`define", "name:A", "command:$display", 'string:"x"'],
