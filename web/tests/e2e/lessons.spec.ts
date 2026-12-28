@@ -117,6 +117,20 @@ test("large text fits a phone, also with an open step", async ({ page }) => {
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
 
+test("a long step on a phone breaks its code and not its words", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page, "docs/tutorial/time/");
+  const step = page.getByRole("button", { name: "Try V2 wave 0 pwl(0 0 2m 3 6m 3 7m -1)" });
+  await expect(step).toBeVisible();
+  const lines = await step.evaluate((button) => {
+    const word = document.createRange();
+    word.setStart(button.firstChild!.firstChild ?? button.firstChild!, 0);
+    word.setEnd(button.firstChild!.firstChild ?? button.firstChild!, 3);
+    return word.getClientRects().length;
+  });
+  expect(lines).toBe(1);
+});
+
 test("an answer is held against the simulation", async ({ page }) => {
   const check = await open(page, FIRST);
   const field = page.getByRole("textbox", { name: "v(out) in V" });

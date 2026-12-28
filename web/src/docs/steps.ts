@@ -51,7 +51,7 @@ export class Step {
   #label(): void {
     if (this.#isOn) return this.#button.replaceChildren("Undo");
     const [words, code] = labelOf(this.#change, this.#circuit.changed().text);
-    this.#button.replaceChildren(`${words} `, h("code", {}, code));
+    this.#button.replaceChildren(h("span", {}, `${words} `), h("code", {}, code));
   }
 
   async #take(): Promise<void> {

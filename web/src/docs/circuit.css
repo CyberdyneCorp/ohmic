@@ -121,6 +121,11 @@ li > .step {
   overflow-wrap: anywhere;
 }
 
+/* Only the code may break inside a word. */
+.step-bar .button span {
+  overflow-wrap: normal;
+}
+
 .step-bar .button code {
   padding: 0;
   background: none;
