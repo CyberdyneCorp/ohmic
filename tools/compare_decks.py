@@ -124,6 +124,12 @@ def sweeps(xs, ys):
     return [(xs[a:b], ys[a:b]) for a, b in zip(starts, starts[1:])]
 
 
+def has_same_positions(xs, us):
+    """Whether two curves have the same points, in whichever direction these go."""
+    size = max(map(abs, us)) * 1e-9
+    return len(xs) == len(us) and all(abs(x - u) <= size for x, u in zip(xs, us))
+
+
 def difference(ours, theirs, shift):
     """The largest difference of two curves, (positions, values), as a share of the range of the second."""
     (xs, ys), (us, vs) = ours, theirs
@@ -134,13 +140,14 @@ def difference(ours, theirs, shift):
         return max(abs(a - b) for a, b in zip(ys, vs)) / size
     if len(us) < 2 or len(ys) < 2:
         return abs(ys[-1] - vs[-1]) / size
+    if shift == 0.0 and has_same_positions(xs, us):
+        return max(abs(a - b) for a, b in zip(ys, vs)) / size
     if any(b < a for curve in (xs, us) for a, b in zip(curve, curve[1:])):
         # Several sweeps, one after another.
         runs = list(zip(sweeps(xs, ys), sweeps(us, vs), strict=False))
         matched = len(sweeps(xs, ys)) == len(sweeps(us, vs))
-        return max(max(abs(y - at(*theirs, x)) for x, y in zip(*ours) if x <= theirs[0][-1]) for ours, theirs in runs) / size if matched else math.inf
-    if shift == 0.0 and len(xs) == len(us) and any(a == b for a, b in zip(us, us[1:])):
-        return max(abs(a - b) for a, b in zip(ys, vs)) / size
+        worst = (max((abs(y - at(*theirs, x)) for x, y in zip(*ours) if x <= theirs[0][-1]), default=math.inf) for ours, theirs in runs)
+        return max(worst) / size if matched else math.inf
     if isinstance(vs[0], complex) or isinstance(ys[0], complex) or shift == 0.0:
         return max(abs(y - at(us, vs, x)) for x, y in zip(xs, ys)) / size
     between = reach(us, vs, shift * (us[-1] - us[0]))
@@ -153,13 +160,15 @@ def difference(ours, theirs, shift):
     return worst / size
 
 
-def without_filling(ours, theirs):
+def without_filling(ours, theirs, has_full_scale):
     """Cut what the programs add to the shorter vectors of a file."""
-    count = len(theirs)
+    full = count = len(theirs)
     if len(ours) != count or not ours[-1]:
         return ours, theirs
     while count > 1 and theirs[count - 1] == 0 and ours[count - 1] == ours[count - 2]:
         count -= 1
+    # In a plot with a full scale only single numbers are short. Another end of zeros is a result.
+    count = count if count == 1 or not has_full_scale else full
     return ours[:count], theirs[:count]
 
 
@@ -169,19 +178,23 @@ def compare_plot(ours, theirs, shift):
     others = {canonical(name): column for name, column in zip(their_names, their_columns)}
     is_point = len(their_columns[0]) == 1
     positions = [[abs(x) if isinstance(x, complex) else x for x in columns[0]] for columns in (our_columns, their_columns)]
-    width = shift if kind == "transient" else 0.0
+    has_full_scale = len(without_filling(*positions, False)[0]) == len(positions[0])
+    if not has_full_scale:
+        # The scale is short itself, so it says nothing about the other vectors.
+        positions = [list(range(len(columns))) for columns in positions]
+    width = shift if kind == "transient" and has_full_scale else 0.0
     for index, name in enumerate(our_names):
         theirs = others.pop(canonical(name), None)
         if theirs is None or index == 0 and not is_point:
             continue
         ours = our_columns[index]
         # ngspice fills short vectors up with zeros, and Ohmic with their last value.
-        ours, theirs = without_filling(ours, theirs)
+        ours, theirs = without_filling(ours, theirs, has_full_scale)
         # Below these sizes both programs show what their tolerances leave.
         floor = 1e-6 if not name.startswith("i(") and "#" not in name else 1e-11
         if max(map(abs, theirs), default=0.0) < floor and max(map(abs, ours), default=0.0) < floor:
             continue
-        yield name, difference((positions[0], ours), (positions[1], theirs), width)
+        yield name, difference((positions[0][: len(ours)], ours), (positions[1][: len(theirs)], theirs), width)
 
 
 def compare(deck, options, home):
