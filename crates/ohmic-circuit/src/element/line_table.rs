@@ -277,7 +277,7 @@ impl Elaborator {
         let numbers = match (source.list("data"), card.params.get("datafile")) {
             (Ok(Some(numbers)), None) => numbers,
             (Ok(None), Some(ParamValue::Text(file))) => {
-                of_file = self.numbers_of_file(file, word.span)?;
+                of_file = self.scopes.numbers_of_file(file, word.span)?;
                 self.scopes.count_values(of_file.len(), word.span)?;
                 &of_file
             }

@@ -64,6 +64,11 @@ pub trait Layout {
     /// in `y` alternate forever. The engine takes another formula if it `is_damped`.
     fn derivative(&mut self, unknown: Unknown, is_damped: bool);
 
+    /// Says that the charge in the equation `row`, to which no other device adds, may settle
+    /// within much less than a time step. The trapezoidal rule would let it swing about its
+    /// final value for many steps. The engine integrates it by backward differentiation instead.
+    fn settle_fast(&mut self, row: Unknown);
+
     /// The branch current of an element. Any element may ask for the branch of
     /// another, before or after that element is set up.
     fn branch(&mut self, instance: &str) -> Unknown;
@@ -124,6 +129,8 @@ pub struct Topology {
     /// The unknowns that are the [derivative](Layout::derivative) of something, and
     /// whether each is damped.
     pub derivatives: Vec<(Unknown, bool)>,
+    /// The equations whose charges [settle fast](Layout::settle_fast).
+    pub fast: Vec<Unknown>,
     /// For each unknown the first one it is connected with, which is ground if
     /// there is a path to it. Two unknowns are connected if one device asked
     /// for an entry in the equation of each for the other.
@@ -177,6 +184,7 @@ impl CircuitLayout {
                 drives: 0,
                 start_like: Vec::new(),
                 derivatives: Vec::new(),
+                fast: Vec::new(),
                 connected: Vec::new(),
                 hidden: 0,
             },
@@ -260,6 +268,10 @@ impl Layout for CircuitLayout {
 
     fn derivative(&mut self, unknown: Unknown, is_damped: bool) {
         self.topology.derivatives.push((unknown, is_damped));
+    }
+
+    fn settle_fast(&mut self, row: Unknown) {
+        self.topology.fast.push(row);
     }
 
     fn branch(&mut self, instance: &str) -> Unknown {

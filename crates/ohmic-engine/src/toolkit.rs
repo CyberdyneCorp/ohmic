@@ -379,6 +379,7 @@ impl<'a> StageSolver<'a> {
         let problem = Problem {
             charge: Some(ChargeTerm {
                 rate: stage.rate,
+                share: 1.0,
                 history: stage.history,
                 accepted: &point.state,
             }),

@@ -41,7 +41,7 @@ fn shape(letter: char, dialect: Dialect) -> Shape {
         'q' => Shape {
             kind: ElementKind::Bjt,
             nodes: (3, 5),
-            models: &["npn", "pnp"],
+            models: &["npn", "pnp", "nbjt"],
             accepted: Accepted {
                 numbers: &["area", "areab", "areac", "m", "icvbe", "icvce", "temp", "dtemp"],
                 lists: &["ic"],
@@ -119,9 +119,14 @@ const IGBT: Accepted = Accepted {
     flags: &["off"],
 };
 
-/// What a `D` element with a physical description accepts.
-const NUMERICAL: Accepted =
-    Accepted { numbers: &["area", "m", "temp", "dtemp"], lists: &[], flags: &["off"] };
+/// What a `D` and a `Q` element with a physical description accept.
+const NUMERICAL_DIODE: Accepted =
+    Accepted { numbers: &["area", "m", "ic", "temp", "dtemp"], lists: &[], flags: &["off"] };
+const NUMERICAL_TRANSISTOR: Accepted = Accepted {
+    numbers: &["area", "m", "icvbe", "icvce", "temp", "dtemp"],
+    lists: &["ic"],
+    flags: &["off"],
+};
 
 /// Whether the model is a vertical power MOSFET.
 fn is_power(model: &ModelCard) -> bool {
@@ -144,7 +149,8 @@ fn accepted_with(model: &ModelCard, usual: Accepted) -> Accepted {
         Some(names) => Accepted { numbers: names.numbers, lists: names.lists, flags: names.flags },
         None if is_power(model) => POWER,
         None if model.kind == "nigbt" => IGBT,
-        None if model.kind == "numd" => NUMERICAL,
+        None if model.kind == "numd" => NUMERICAL_DIODE,
+        None if model.kind == "nbjt" => NUMERICAL_TRANSISTOR,
         None => usual,
     }
 }
@@ -185,8 +191,16 @@ impl Elaborator {
         if parts.letter == 'm' {
             self.drop_bulk(&parts, &mut terminals, &model)?;
             self.check_nodes(&parts, terminals.len(), &model)?;
+        } else if model.kind == "nbjt" && terminals.len() != 3 {
+            let message = "a numerical transistor in one dimension has three nodes: collector, \
+                           base and emitter";
+            self.scopes.error(code::INCOMPLETE_ELEMENT, message, parts.span);
+            return None;
         } else if parts.letter == 'q' && terminals.len() == 5 {
             self.check_temperature_node(&parts, &model)?;
+        }
+        if ohmic_tcad::is_numerical(&model) {
+            self.scopes.drop_state_files(&mut parts.args);
         }
         let accepted = accepted_with(&model, accepted);
         let mut params = self.params(&mut parts, &accepted)?;

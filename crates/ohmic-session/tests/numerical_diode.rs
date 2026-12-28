@@ -104,6 +104,18 @@ fn a_diode_in_breakdown_takes_the_least_current_of_a_voltage() {
     close(column(&driven, "v(a)")[0], -38.0, 1e-5);
 }
 
+/// Nothing but the device limits the current here. The search for it took minutes, since the
+/// potentials moved at most one volt in each iteration.
+#[test]
+fn an_ideal_source_beyond_breakdown_ends_soon() {
+    let start = std::time::Instant::now();
+    for (volts, current) in [("-38.5", 5.690_59), ("-400", 5.802_54e3)] {
+        let found = table(&format!("V1 a 0 {volts}\nD1 a 0 step area=100\n.op"));
+        close(column(&found, "i(v1)")[0], current, 1e-4);
+    }
+    assert!(start.elapsed().as_secs() < 60, "{:?}", start.elapsed());
+}
+
 /// In ngspice, `.dc temp` leaves the device behind. This is its value with `.options temp`.
 #[test]
 fn a_sweep_of_the_temperature_reaches_the_device() {
@@ -180,4 +192,22 @@ fn results_say_what_they_lack() {
     let (_, warnings) = run(&format!("{devices}\n.tran 1n 5n\n.save @d1[id] @d1[area]"));
     assert_eq!(warnings.len(), 1, "{warnings:?}");
     assert!(warnings[0].contains("`id` of `d1` is only known at rest"), "{warnings:?}");
+}
+
+/// Where the junction is empty, formulas of integration and a sum of harmonics leave
+/// concentrations slightly below zero. Newton iteration once never ended because of them.
+#[test]
+fn harmonic_balance_agrees_with_shooting() {
+    let circuit = "V1 in 0 sin(0 0.2 100meg)\nR1 in a 1k\nD1 a 0 step area=100\n";
+    let swing = |analysis: &str, table: usize| {
+        let mut outcome = run(&format!("{circuit}{analysis}\n.save i(v1)")).0;
+        assert!(outcome.error.is_none(), "{analysis}: {:?}", outcome.error);
+        let found = outcome.tables.remove(table);
+        let current = column(&found, "i(v1)");
+        [f64::max, f64::min].map(|pick| current.iter().copied().reduce(pick).unwrap())
+    };
+    let (balance, shooting) = (swing(".hb 100meg 7", 1), swing(".pss 100meg 10n a 64 7", 0));
+    for (balance, shooting) in balance.into_iter().zip(shooting) {
+        close(balance, shooting, 1e-2);
+    }
 }
