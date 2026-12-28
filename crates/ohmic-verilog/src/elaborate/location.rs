@@ -2,6 +2,7 @@
 
 use ohmic_veriloga::{Place, Problem, code};
 
+use super::array::slice_of;
 use super::scope::{Extent, Role, ScopeId, Symbol, View};
 use super::{Elaborator, Value};
 use crate::bits::{Bits, Limb};
@@ -267,6 +268,16 @@ impl Elaborator<'_> {
                 }
                 Ok(())
             }
+            ExprKind::Slice(expr, low, width) => {
+                let whole = self.target(scope, expr, role)?;
+                let part = slice_of(&whole, *low, *width).ok_or_else(|| {
+                    let message = "the place of a net that is driven must be constant";
+                    Problem::error(code::BAD_CONSTANT, expr.place, message)
+                })?;
+                target.width += part.width;
+                target.parts.extend(part.parts);
+                Ok(())
+            }
             _ => {
                 let message = "only signals, their parts, and these in braces can be assigned to";
                 Err(Problem::error(code::WRONG_KIND, expr.place, message).into())
@@ -301,9 +312,10 @@ impl Elaborator<'_> {
                 format!("`{name}` is a variable, and nothing but a procedure can assign to it"),
                 "declare it as `wire`",
             ),
-            Role::ReadOnly | Role::Analog => {
-                (format!("`{name}` is an input of this module"), "make the port an output")
-            }
+            Role::ReadOnly | Role::Analog => (
+                format!("`{name}` is an input of its module, which only what is outside can set"),
+                "make the port an output, or use the signal that is connected to it",
+            ),
         };
         Problem::error(code::WRONG_KIND, word.place, message).with_help(help).into()
     }

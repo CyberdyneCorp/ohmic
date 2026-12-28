@@ -3,9 +3,10 @@
 use std::collections::{BTreeSet, HashMap};
 
 use ohmic_base::{SimResult, Unknown};
+use ohmic_device::{ElementKind, ElementSpec};
 
 use super::Builder;
-use crate::bridge::{Adc, Curve, Dac, Force, Probe, Ramp, Scale, Sense, Supply, Table};
+use crate::bridge::{Adc, Curve, Dac, Force, Probe, Rails, Ramp, Scale, Sense, Supply, Table};
 use crate::logic::{Level, State};
 use crate::params::{Reader, SHORTEST, device_error};
 use crate::primitive::{
@@ -34,6 +35,7 @@ impl Builder<'_> {
             }
             self.digital_input(input, &io)?;
         }
+        let mut supplies: HashMap<[Unknown; 2], Rails> = HashMap::new();
         for output in &primitives.outputs {
             let io = IoModel::read(&mut Reader::new(&output.name, &output.io), least)?;
             if matches!(output.reference, Reference::Model(..)) {
@@ -41,7 +43,14 @@ impl Builder<'_> {
                     io.output_load * output.copies;
             }
             let sources = sources.get(&output.node).cloned().unwrap_or_default();
-            self.digital_output(output, &io, (&primitives.options, sources))?;
+            let elements = self.surroundings.elements;
+            let rails = match &output.reference {
+                Reference::Supply(nodes) => {
+                    Some(*supplies.entry(*nodes).or_insert_with(|| rails(elements, *nodes)))
+                }
+                Reference::Model(..) => None,
+            };
+            self.digital_output(output, &io, (&primitives.options, sources, rails))?;
         }
         Ok(())
     }
@@ -81,13 +90,14 @@ impl Builder<'_> {
         &mut self,
         output: &DigitalOutput,
         io: &IoModel,
-        (options, sources): (&DigitalOptions, Vec<usize>),
+        (options, sources, rails): (&DigitalOptions, Vec<usize>, Option<Rails>),
     ) -> SimResult<()> {
         let (input, scale, held, delay) = match &output.reference {
-            Reference::Supply(rails) => {
+            Reference::Supply(nodes) => {
                 let supply = Supply { sources, is_doubtful: false };
                 let held = Held::at(Level::Zero);
-                (Probe::Share(output.node, *rails), Scale::Supply(supply), held, SHORTEST)
+                let rails = rails.unwrap_or(Rails { nodes: *nodes, given: [0.0; 2] });
+                (Probe::Share(output.node, rails), Scale::Supply(supply), held, SHORTEST)
             }
             Reference::Model(model, node) => {
                 let mut reader = Reader::new(&output.name, model);
@@ -151,6 +161,32 @@ impl Builder<'_> {
                     self.warnings.push((module.name.clone(), message));
                 }
             }
+        }
+    }
+}
+
+/// The nodes of a supply with the voltages that sources give them, perhaps through each other. A
+/// node that none reaches has 0 V.
+fn rails(elements: &[ElementSpec], nodes: [Unknown; 2]) -> Rails {
+    let mut held = HashMap::from([(Unknown::GROUND, 0.0)]);
+    loop {
+        let before = held.len();
+        for element in elements {
+            let (ElementKind::VoltageSource(source), &[plus, minus]) =
+                (&element.kind, &element.terminals[..])
+            else {
+                continue;
+            };
+            let Some(volts) = source.dc else { continue };
+            match (held.get(&plus).copied(), held.get(&minus).copied()) {
+                (None, Some(low)) => held.insert(plus, low + volts),
+                (Some(high), None) => held.insert(minus, high - volts),
+                _ => None,
+            };
+        }
+        if held.len() == before || nodes.iter().all(|node| held.contains_key(node)) {
+            let given = nodes.map(|node| held.get(&node).copied().unwrap_or(0.0));
+            return Rails { nodes, given };
         }
     }
 }

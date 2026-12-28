@@ -1,20 +1,23 @@
-// Delays of nets and gates: rise, fall and turn-off, and pulses that are too short.
-`timescale 10ns/100ps
-module top;
-    reg a = 0, e = 1; reg [3:0] v = 0;
-    wire b, c, d, g; wire [3:0] w; wire #2.5 y = ~a;
-    assign #3 b = a; assign #(2, 4) c = a; bufif1 #(1, 2, 3) (d, a, e); and #(1:2:3) (g, a, e);
-    assign #(2, 5) w = v;
-    always @(b) $display("%0t b %b", $time, b);
-    always @(c) $display("%t c %b", $time, c);
-    always @(d) $display("%0t d %b", $time, d);
-    always @(g) $display("%0t g %b", $time, g);
-    always @(w) $display("%0t w %h", $time, w);
-    always @(y) $display("%0t y %b %g", $time, y, $realtime);
-    initial begin
-        #10 a = 1; #10 a = 0; #10 a = 1; #1 a = 0; #10 a = 1; #2 a = 0; #1 a = 1; #10 e = 0; #10 e = 1; #10 a = 1'bx; #10 a = 1'bz;
-        #10 v = 3; #10 v = 4'hf; #10 v = 0; #10 v = 4'bz;
-        #1.04 $display("%0t %0d %g", $time, $time, $realtime);
-        #1.06 $display("%0t %0d %g", $time, $time, $realtime);
-    end
+// Delays of paths through modules. The expected text comes from `iverilog -gspecify`.
+`timescale 1ns/1ns
+module gate(input a, b, output y);
+  assign y = a & b;
+  specify specparam ta = 3; (a => y) = ta; (b => y) = (5, 2); endspecify
+endmodule
+module ff(input clk, d, rst, output reg q);
+  always @(posedge clk or posedge rst) if (rst) q <= 0; else q <= d;
+  specify (posedge clk => (q +: d)) = (4, 6); (rst *> q) = 1; endspecify
+endmodule
+module mode(input a, m, output y);
+  assign y = a ^ m;
+  specify if (m) (a => y) = 7; ifnone (a => y) = 2; (m => y) = 4; endspecify
+endmodule
+module top; reg a=0,b=0,c=0,rst=0; wire y,q,z;
+ gate g(a,b,y); ff f(c,a,rst,q); mode m(a,b,z);
+ initial begin
+  #20 a=1; #20 b=1; #20 b=0; #20 b=1; #20 a=0; #20 a=1; b=0; #20 b=1; #1 b=0; #20 a=0; b=1; #20 a=1;
+  #20 c=1; #20 rst=1; #20 rst=0; c=0; #20 c=1; #20 a=0; c=0; #20 c=1;
+  #20 $finish(0); end
+ always @(y) $display("y %b %0t",y,$time); always @(q) $display("q %b %0t",q,$time);
+ always @(z) if ($time > 9) $display("z %b %0t",z,$time);
 endmodule

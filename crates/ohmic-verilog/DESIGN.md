@@ -36,7 +36,7 @@ own.
 
 The event engine knows strengths as ranges of 64 steps, which come from the devices of PSpice.
 `strong` and `supply` become its strongest, `pull` and `weak` two steps between. In the other
-direction there are three classes. The eight strengths of the standard are kept inside a module.
+direction there are three classes. The strengths of the standard are kept inside a module.
 
 ## A crate of its own
 
@@ -49,6 +49,10 @@ and the lexer are those of `ohmic-veriloga`.
    and tasks are copied, names become numbers. Widths and signs are fixed here, by the rules of
    chapter 5, so that nothing of them is left when the model runs.
 3. `machine` interprets the result: lists of steps for procedures, trees for expressions.
+
+The parts of a module that assign or run are written out only when all modules are known, since a
+name such as `top.part.q` can lead to any of them. `defparam` has to come before that: its values are
+found while the hierarchy grows, from the top.
 
 There is no machine code, because the program must run in a browser and stay without `unsafe`.
 
@@ -63,6 +67,40 @@ Time zero is special, as the netlist has no moment before it. Inputs, values in 
 continuous assignments settle first. Then the processes start, and afterwards they are told of all
 signals that are not `x`: a clock that is high from the start gives a rising edge, and one that is
 low a falling edge. Values in declarations of variables are no events.
+
+## Strengths
+
+A level is a range on a scale from the strongest 0 over `z` to the strongest 1, as clause 7.10 of the
+standard draws it. `x` reaches over the middle, and a `bufif1` with an unknown control gives a range
+from `z` to its level. Two drivers join by the rules of 7.10.2 for such ranges. Most nets need none of
+this, so 64 bits at a time are joined with one strength for each driver. The bits for which that is not
+exact are marked, and only they are joined as ranges.
+
+A switch passes the range of its input, and so has a driver for every strength that can come
+through. Nets that `tran` connects are solved together. Each gets what comes from the
+others without its own part, so that a level cannot keep itself up in a loop. A `trireg` is a
+driver of its own charge, which is weaker than all others.
+
+## Processes
+
+Each `initial`, `always` and branch of a `fork` is one entry in a list with a fixed length. A block
+with a name knows which entries belong to it, so `disable` stops them from anywhere. Every stop
+raises the number of the turn; an event from before then finds another number and does
+nothing.
+
+A signal that `force` or `assign` can hold has a second place for what lies beneath. Only
+such signals pay for it. The value under a net is that of its drivers, so `release` shows it again at once.
+
+## Paths
+
+An output with delays in `specify` has two signals: one inside, which the module drives, and one
+outside, which follows bit by bit. Each input of a path keeps the time of its last change. The delay
+is the shortest among the paths whose inputs changed last, by 14.3 of the standard.
+
+## Files
+
+What a module reads is loaded with the netlist, since a browser has no files later. What it writes
+leaves the machine as notices, like a dump, so a step that is taken back takes its text back.
 
 ## Two clocks
 

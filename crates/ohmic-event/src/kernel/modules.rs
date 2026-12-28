@@ -165,7 +165,10 @@ fn input(state: State, is_weak: bool) -> verilog::Input {
 fn state(bit: Bit, strength: verilog::Strength) -> State {
     let strength = match strength {
         verilog::Strength::Open => return State::FLOATING,
-        verilog::Strength::Weak => Strength::Drive(WEAK),
+        verilog::Strength::Small
+        | verilog::Strength::Medium
+        | verilog::Strength::Weak
+        | verilog::Strength::Large => Strength::Drive(WEAK),
         verilog::Strength::Pull | verilog::Strength::Outside => Strength::Drive(PULL),
         verilog::Strength::Strong | verilog::Strength::Supply => Strength::FORCING,
     };

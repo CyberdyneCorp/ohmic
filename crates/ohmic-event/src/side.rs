@@ -47,6 +47,8 @@ pub(crate) struct Digital {
     pub(crate) changes: Vec<LevelChange>,
     /// Which nodes nothing drives, and what has changed about it since that time.
     pub(crate) open: Vec<bool>,
+    /// Nodes that have been shown anew since that time.
+    pub(crate) moved: Vec<usize>,
     pub(crate) openings: Vec<Opening>,
     /// Messages about limits that signals did not keep in the last step.
     pub(crate) violations: Vec<String>,
@@ -141,6 +143,7 @@ impl Digital {
     fn follow(&mut self, time: f64, end: f64) -> bool {
         let shown = self.nodes.len();
         for &node in self.kernel.changed().iter().filter(|node| **node < shown) {
+            self.moved.push(node);
             let state = self.kernel.state(node);
             let is_open = state.strength.rank() == 0;
             if std::mem::replace(&mut self.open[node], is_open) != is_open {
@@ -208,11 +211,17 @@ impl Digital {
     }
 
     fn show_levels(&mut self) {
-        self.open.clear();
-        for (index, node) in self.nodes.iter().enumerate() {
+        self.open = vec![false; self.nodes.len()];
+        self.moved = (0..self.nodes.len()).collect();
+        self.show_moved();
+    }
+
+    /// Shows the nodes again that a rejected step has changed.
+    fn show_moved(&mut self) {
+        for index in self.moved.drain(..) {
             let state = self.kernel.state(index);
-            self.open.push(state.strength.rank() == 0);
-            self.drives[node.slot.index()] = state.level.value();
+            self.open[index] = state.strength.rank() == 0;
+            self.drives[self.nodes[index].slot.index()] = state.level.value();
         }
         self.reals.show(&mut self.drives);
     }
@@ -312,7 +321,7 @@ impl EventSide for Digital {
         self.spacing = spacing;
         self.changes.clear();
         self.openings.clear();
-        self.show_levels();
+        self.show_moved();
         let start = self.time + spacing;
         let mut corner = None;
         let mut times = 0;
@@ -405,6 +414,7 @@ impl EventSide for Digital {
         }
         self.reported += self.violations.len();
         self.undo.clear();
+        self.moved.clear();
         self.time = time;
         false
     }

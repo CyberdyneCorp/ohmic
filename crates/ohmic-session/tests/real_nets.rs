@@ -278,3 +278,12 @@ fn wrong_uses_in_a_netlist_are_named() {
     let two = problems("", "N1 a y gain\nN2 b y gain\nVa a 0 1\nVb b 0 1\n.tran 1n 2n");
     assert!(two.contains("one driver, and `y` has another one"), "{two}");
 }
+
+#[test]
+fn an_open_number_in_an_analog_statement_is_not_called_a_bit() {
+    let own = "module own(a, c); inout a; input c; electrical a; logic c; wreal w;\n\
+        assign w = c ? `wrealZState : 2.0; analog V(a) <+ w; endmodule";
+    let deck = ".hdl own.vams\nVc c 0 pulse(0 5 2n 1n 1n)\nN1 a c own\nR1 a 0 1k\n.tran 1n 5n";
+    let message = attempt(own, deck).analyses.remove(0).error.unwrap().to_string();
+    assert!(message.contains("`w` is `wrealZState`, `wrealXState` or no number here"), "{message}");
+}

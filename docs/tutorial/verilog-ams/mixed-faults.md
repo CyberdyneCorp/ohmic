@@ -125,8 +125,7 @@ that never moves crosses nothing. `v(cap)` stays at 5.0 V<!-- = low with .tran 1
 **By hand:** from 2 V to 3 V, with 5 V as the goal, it takes 10 us · ln(3 / 2) = 4.05 us, and as long from 3 V to 2 V.
 Together 8.11 us, and each ramp of 10 ns adds a little: 8.13 us<!-- = period -->.
 
-Use `uic` only where you need it. Everything that it skips has to be right without it. The input pins of digital modules,
-for example, show a 1 for the first moment, which `posedge` takes for an edge.
+Use `uic` only where you need it. Everything that it skips has to be right without it.
 
 ## A loop without delay
 

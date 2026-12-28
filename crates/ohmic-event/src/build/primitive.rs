@@ -131,6 +131,13 @@ impl Builder<'_> {
             let driver = drives.map(|node| kernel.add_open_driver(node));
             pins.push(Pin { reads, driver, hears_itself, is_real: false });
         }
+        // The voltage at one end could come from the other one, which got it from here.
+        let hears_itself = |pin: &&usize| pins[**pin].hears_itself;
+        if module.design.tied_pins().any(|tied| tied.iter().filter(hears_itself).count() > 1) {
+            let message = "a switch such as `tran` between two nodes with analog parts would hold \
+                           its own level; use an `S` element";
+            return Err(device_error(&module.name, message));
+        }
         let (name, design) = (module.name.clone(), Arc::clone(&module.design));
         let heard = design.heard().iter().map(|number| (&number.variable, number.element));
         let told = design.told().iter().map(|number| (&number.variable, number.element));

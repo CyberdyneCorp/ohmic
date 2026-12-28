@@ -1,31 +1,41 @@
 //! From the modules of a file to one [`Design`]: names get their meaning, parameters their
 //! values, and the hierarchy is written out.
 //!
-//! - `scope` finds names, `declare` enters them.
-//! - `module` goes through the items of a module and places the modules inside it.
-//! - `drive` has what drives nets: assignments, gates and pins.
+//! - `scope` finds names, `path` those with points, and `declare` enters them.
+//! - `module` goes through the items of a module and places the modules inside it, `array` has
+//!   several at once.
+//! - `drive` has what drives nets: assignments, gates and pins, and `primitive` those with tables.
 //! - `expression`, `constant` and `location` turn expressions into nodes of the design.
 //! - `analog`, `border`, `nets`, `meet` and `flat` have the analog half of a mixed module.
 //! - `wreal` joins ports and nets with real numbers.
-//! - `statement`, `routine` and `system` turn procedures into steps, and `dump` finds the signals
-//!   of `$dumpvars`.
+//! - `statement`, `routine` and `system` turn procedures into steps, `process` has those that run
+//!   beside each other, `hold` has `force`, `effect` system functions with files and random numbers, and `dump` finds
+//!   the signals of `$dumpvars`.
 
 mod analog;
+mod array;
 mod border;
 mod constant;
 mod declare;
 mod drive;
 mod dump;
+mod effect;
 mod expression;
 mod flat;
+mod hold;
 mod location;
 mod meet;
 mod module;
 mod nets;
+mod path;
+mod primitive;
+mod process;
 mod real;
 mod routine;
 mod scope;
+mod specify;
 mod statement;
+mod switch;
 mod system;
 mod wreal;
 
@@ -37,14 +47,14 @@ use ohmic_veriloga::text::Token;
 use ohmic_veriloga::{Place, Problem, SourceFiles, Sources, code};
 
 use crate::bits::Bits;
-use crate::design::{Code, Design, Expr, ExprId, Fill, Node, SignalId};
+use crate::design::{Code, Delays, Design, Expr, ExprId, Extent, Fill, Node, SignalId};
 use crate::limits::{LEVELS, Limits};
 use crate::machine::Evaluator;
 use crate::problem::Checked;
-use crate::tree::{Connect, Module, NetKind, Resolve};
+use crate::tree::{Connect, Item, Module, NetKind, Primitive, Resolve, Word};
 use analog::Half;
 use meet::Meeting;
-use scope::Scope;
+use scope::{Scope, ScopeId};
 
 pub(crate) use constant::Value;
 pub(crate) use module::declarations;
@@ -57,6 +67,7 @@ const PARTS_BETWEEN_LOOKS: usize = 1 << 12;
 /// What the elaborator works with.
 pub(crate) struct Surroundings<'a> {
     pub(crate) modules: &'a [Module],
+    pub(crate) primitives: &'a [Primitive],
     /// Whether the file is written in Verilog-AMS.
     pub(crate) is_mixed: bool,
     /// Its natures and disciplines, and which of the disciplines are continuous.
@@ -93,6 +104,12 @@ pub(crate) fn elaborate(
         around,
         design,
         scopes: Vec::new(),
+        bodies: Vec::new(),
+        overrides: Vec::new(),
+        switches: Vec::new(),
+        ties: Vec::new(),
+        net_delays: Vec::new(),
+        path_outputs: specify::PathOutputs::new(),
         problems: Vec::new(),
         is_stopped: false,
         parts: 0,
@@ -102,7 +119,13 @@ pub(crate) fn elaborate(
         evaluator: Evaluator::new(around.cancel),
         exponent: module::finest(around.modules, index),
         code: Code::default(),
+        present: 0,
         blocks: Vec::new(),
+        extents: HashMap::new(),
+        disables: Vec::new(),
+        seed: None,
+        monitors: 0,
+        outputs: HashMap::new(),
         routine: None,
         locals: Vec::new(),
         half: Half::default(),
@@ -120,8 +143,12 @@ pub(crate) fn elaborate(
     let flat = flat_name(module, &parameters);
     elaborator.top(module, index, parameters);
     elaborator.join_halves();
+    elaborator.finish_bodies();
+    elaborator.finish_disables();
     let is_error = |problem: &Problem| problem.severity == Severity::Error;
     if !elaborator.problems.iter().any(is_error) {
+        let result = elaborator.finish_switches().and_then(|()| elaborator.finish_delays());
+        elaborator.check(result);
         elaborator.finish_nets();
         let result = elaborator.finish_dumps();
         elaborator.check(result);
@@ -150,6 +177,8 @@ fn flat_name(module: &Module, parameters: &[(String, Value)]) -> String {
 
 /// A block or task that `disable` can leave, with the jumps that wait for its end.
 struct Leave {
+    /// Where it is declared.
+    home: ScopeId,
     name: Arc<str>,
     jumps: Vec<usize>,
 }
@@ -161,10 +190,26 @@ enum Routine {
     Task,
 }
 
+/// A parameter that `defparam` sets: the paths that it may mean, and whether one was found.
+struct Override {
+    paths: Vec<String>,
+    value: Value,
+    place: Place,
+    is_used: bool,
+}
+
 struct Elaborator<'a> {
     around: &'a Surroundings<'a>,
     design: Design,
     scopes: Vec<Scope>,
+    /// Bodies whose assignments and procedures come when the whole hierarchy is known.
+    bodies: Vec<(ScopeId, &'a [Item])>,
+    overrides: Vec<Override>,
+    switches: Vec<switch::Switch>,
+    ties: Vec<switch::Tie>,
+    /// Nets with a delay of their own.
+    net_delays: Vec<(SignalId, Delays, Place)>,
+    path_outputs: specify::PathOutputs,
     problems: Vec<Problem>,
     /// Set when a limit is reached or somebody stopped the work.
     is_stopped: bool,
@@ -179,7 +224,19 @@ struct Elaborator<'a> {
     exponent: i32,
     /// The steps of the present process.
     code: Code,
+    /// The number of that process.
+    present: u32,
     blocks: Vec<Leave>,
+    /// The steps of all named blocks and tasks, by the scope that declares them.
+    extents: HashMap<(ScopeId, Arc<str>), Vec<Extent>>,
+    /// What every `disable` names that is no jump.
+    disables: Vec<(ScopeId, Word)>,
+    /// The seed of `$random` without one.
+    seed: Option<SignalId>,
+    /// How often `$monitor` stands in the text that is written out.
+    monitors: u32,
+    /// The outputs of tables without a state, by the address of the table.
+    outputs: HashMap<usize, Arc<[u8]>>,
     routine: Option<Routine>,
     /// The signals that the present function has declared.
     locals: Vec<SignalId>,

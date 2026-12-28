@@ -157,14 +157,19 @@ meeting of events and time steps. The steps, each useful on its own:
 
 1. Digital Verilog: four-state values, vectors, `assign`, `always`, `initial`, delays, non-blocking assignments and hierarchy, as a
    part of a SPICE netlist. Reference: the output of Icarus Verilog. Done: `.hdl "file.v"` and an `N` element, with functions, tasks,
-   generated parts and memories ([guide](guide/verilog.md), [design](../crates/ohmic-verilog/DESIGN.md)).
+   generated parts, memories, `fork`, `force`, names in other scopes, user-defined primitives, switches, strengths as ranges, files and delays of paths
+   ([guide](guide/verilog.md), [design](../crates/ohmic-verilog/DESIGN.md)). Open, each an error that names it: `config` and libraries, `$fread`, `%u` and `%z`,
+   the modes `a` and `r+` of `$fopen`, files to read whose name is not constant, the decay of charges, delays of `tranif0` and its relatives, delays of nets that such a switch or an
+   `inout` pin touches, a part of a signal as a port, braces at an `inout` port, `force` for an input of a module, arrays of events, `tran` between two analog nodes, and names in other modules
+   in the first value of a variable. A circuit with many digital nodes is slower than in ngspice, as each of them is an unknown of the matrix. Checks of times in `specify` do nothing, with a warning. Next: the
+   design language of SystemVerilog, and then its test benches.
 2. Events and waveforms in analog blocks: `cross`, `above`, `timer`, `transition`, `slew`, `absdelay` and `last_crossing`. Done
    ([guide](guide/verilog-a.md#events-and-waveforms), [design](../crates/ohmic-veriloga/DESIGN.md#memory-and-events)). Open:
    `final_step`, `ac_stim`, the `zi_` filters, and models that keep values in `.pss`, `.hb`, `.pnoise` and `.sens`.
 3. Modules with analog and digital parts, disciplines, and connect modules that are inserted where the two meet. Done
    ([guide](guide/verilog-ams.md), [design](../crates/ohmic-verilog/MIXED.md)). With `examples/mixed_converter.cir` the goal of the
    milestone is reached: all 256 codes are right, natively and with the WebAssembly file under Node.js; the example also runs in the browser. Six lessons of the
-   [tutorial](tutorial/README.md#analog-and-digital-together) teach it. Open: access to drivers, `paramset` and names in other modules.
+   [tutorial](tutorial/README.md#analog-and-digital-together) teach it. Open: access to drivers, `paramset`, and names in other modules from analog code.
 4. Real numbers on nets. Done: `wreal`, `nettype real name`, `absdelta`, and bridges to analog nodes in both directions
    ([guide](guide/verilog-ams.md#nets-with-real-numbers), [design](../crates/ohmic-verilog/MIXED.md#nets-with-real-numbers)). Missing: a `nettype` with a
    resolution function. It takes a dynamic array of drivers, so it needs those arrays and `foreach` first, and the public documents do not say when such a function
