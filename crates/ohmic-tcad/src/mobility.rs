@@ -177,7 +177,8 @@ impl Mobility {
             return Ok(card.without_effect(&SCATTERING));
         }
         let Scattering { most, least, reference, exponent } = &mut self.scattering[carrier];
-        for (name, place) in SCATTERING.into_iter().zip([&mut *most, &mut *least, reference, exponent])
+        for (name, place) in
+            SCATTERING.into_iter().zip([&mut *most, &mut *least, reference, exponent])
         {
             *place = card.positive(name)?.unwrap_or(*place);
         }
@@ -196,8 +197,7 @@ impl Mobility {
             self.sets[0] = set.ok_or_else(|| {
                 format!("`concmodel` can be `ct`, `ar`, `uf`, `sg` or `ga`, not `{model}`")
             })?;
-            self.by_doping =
-                if model == "sg" { DopingModel::Early } else { DopingModel::Usual };
+            self.by_doping = if model == "sg" { DopingModel::Early } else { DopingModel::Usual };
         }
         if let Some(model) = card.word("fieldmodel") {
             let set = FIELD_SETS.iter().position(|(name, _)| *name == model);
@@ -244,7 +244,9 @@ impl Mobility {
 
     /// The mobilities without a field, which depend on the total doping if `by_doping`.
     pub(crate) fn low_field(&self, doping: f64, by_doping: bool) -> [f64; 2] {
-        self.scattering.map(|carrier| if by_doping { carrier.at(self.by_doping, doping) } else { carrier.most })
+        self.scattering.map(|carrier| {
+            if by_doping { carrier.at(self.by_doping, doping) } else { carrier.most }
+        })
     }
 }
 
@@ -338,9 +340,10 @@ mod tests {
         for (found, expected) in [
             (warm.low_field(1e17, false), [715.158, 305.139]),
             (warm.low_field(1e17, true), [513.516, 298.341]),
-            (changed(&["mobility concmod=sg"]).warmed(400.0).low_field(1e17, true), [
-                542.796, 284.599,
-            ]),
+            (
+                changed(&["mobility concmod=sg"]).warmed(400.0).low_field(1e17, true),
+                [542.796, 284.599],
+            ),
         ] {
             close(found[0], expected[0]);
             close(found[1], expected[1]);

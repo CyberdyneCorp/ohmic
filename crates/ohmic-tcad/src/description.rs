@@ -120,7 +120,7 @@ impl Description {
         cards.each("title", |_| Ok(Vec::new()))?;
         let general = read_options(&mut cards)?;
         let mut mesh = MeshCards::default();
-        cards.each("x.mesh", |card| mesh.add(card).map(|()| Vec::new()))?;
+        cards.each("x.mesh", |card| mesh.add(card))?;
         let nodes = mesh.finish().map_err(whole)?;
         let domains = read_domains(&mut cards, &nodes)?;
         let (material, mobility) = read_material(&mut cards, domains[0].material)?;
