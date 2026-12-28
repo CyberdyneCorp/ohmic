@@ -27,6 +27,9 @@ C1 load 0    50p
 .end
 ```
 
+<!-- slide: C1 load 0 [10p to 100p] -->
+<!-- slide Fall delay in s: .model gate d_nand(rise_delay=4n fall_delay=[1n to 15n]) -->
+
 - Digital parts begin with the letter `A`. Their last word names a model, and the kind of model says what the part
   does: `d_nand` here.
 - `[a b]` in brackets is a list, for parts with any number of inputs.
@@ -105,13 +108,18 @@ find here than on a finished board.
 ## Try it
 
 - Make `fall_delay` of the gate 10 ns. Which of the two measurements changes, and by how much?
+  <!-- try: circuit 1: with .model gate d_nand(rise_delay=4n fall_delay=10n) -->
 - Give the counter a third flip-flop `A4`.
+  <!-- try: circuit 2: adding A4 nq2 nq1 null null q2 nq2 flop ; .print tran q2 -->
 - Set `in_low=2.4` and `in_high=2.6` in the first circuit. The unknown level at every edge becomes shorter.
+  <!-- try: circuit 1: with .model receiver adc_bridge(in_low=2.4 in_high=2.6) -->
 
 ## Question
 
 A signal `d` and its inverse go into an AND gate. Logic says that the output is always 0. The inverter needs 5 ns.
 What happens when `d` rises?
+
+<!-- ask Width of the pulse in s within 5 %: 5e-9 -->
 
 <details>
 <summary>Answer</summary>

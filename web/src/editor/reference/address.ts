@@ -13,7 +13,8 @@ export type ReferencePage =
   | "models"
   | "code-models"
   | "options"
-  | "functions";
+  | "functions"
+  | "systemverilog";
 
 /** `heading` is that of the section, such as `.tran` or `Resistor`. */
 export function referenceAddress(page: ReferencePage, heading?: string): string {

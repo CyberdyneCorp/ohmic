@@ -1170,8 +1170,10 @@ dependencies = [
  "ohmic-bsim",
  "ohmic-device",
  "ohmic-event",
+ "ohmic-hicum",
  "ohmic-models",
  "ohmic-syntax",
+ "ohmic-tcad",
  "ohmic-verilog",
  "ohmic-veriloga",
 ]
@@ -1247,6 +1249,17 @@ dependencies = [
  "ohmic-base",
  "pollster",
  "wgpu",
+]
+
+[[package]]
+name = "ohmic-hicum"
+version = "0.1.0"
+dependencies = [
+ "ohmic-base",
+ "ohmic-circuit",
+ "ohmic-device",
+ "ohmic-models",
+ "ohmic-veriloga",
 ]
 
 [[package]]
@@ -1339,6 +1352,15 @@ dependencies = [
  "num-complex",
  "ohmic-base",
  "proptest",
+]
+
+[[package]]
+name = "ohmic-tcad"
+version = "0.1.0"
+dependencies = [
+ "ohmic-base",
+ "ohmic-device",
+ "ohmic-models",
 ]
 
 [[package]]

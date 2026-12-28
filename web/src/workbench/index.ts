@@ -60,6 +60,15 @@ interface Source {
   after: SchematicDocument;
 }
 
+interface Start {
+  /** Nobody asked for it. */
+  isByItself?: boolean;
+  /** For a value of a slider, which leaves the scales of the scope as they are. */
+  isSlide?: boolean;
+  /** Milliseconds after which it is stopped. */
+  atMost?: number | undefined;
+}
+
 const BY_HAND = "The netlist does not come from this drawing, so its currents may not fit.";
 
 /** Unlike the other parts, it fills several places: the panes in its options. */
@@ -77,7 +86,7 @@ class Workbench implements WorkbenchHandle {
   readonly #scope: ScopeHandle;
   readonly #live = new Live();
   readonly #slides = new Slides({
-    start: () => this.#start(true, true),
+    start: () => this.#start({ isByItself: true, isSlide: true }),
     isCurrent: () => this.#ran === this.#version,
     note: (text) => this.#schematic.noteSliders(text),
   });
@@ -96,6 +105,8 @@ class Workbench implements WorkbenchHandle {
   #ran = -1;
   #run = 0;
   #isRunning = false;
+  /** Whether nobody asked for the simulation that is under way. */
+  #isByItself = false;
   /** Whether the last simulation was asked for the currents of the drawing. */
   #hasCurrents = false;
   /** Whether the drawing was told that the netlist is another one. */
@@ -165,13 +176,16 @@ class Workbench implements WorkbenchHandle {
 
   run({ atMost }: RunOptions = {}): void {
     this.#events.emit("run", null);
-    this.#start(false);
-    if (atMost === undefined) return;
-    this.#limit = setTimeout(() => {
-      this.stop();
-      const text = `Stopped after ${atMost / 1000} s. Press Run to let it finish.`;
-      this.#say({ state: "ready", text });
-    }, atMost);
+    // What began by itself a moment ago is what somebody wants now.
+    const isUnderWay = this.#isRunning && this.#isByItself && this.#ran === this.#version;
+    if (!isUnderWay) return this.#start({ atMost });
+    this.#isByItself = false;
+    this.#say(this.#running);
+  }
+
+  #stopLate(atMost: number): void {
+    this.stop();
+    this.#say({ state: "ready", text: `Stopped after ${atMost / 1000} s. Press Run to let it finish.` });
   }
 
   stop(): void {
@@ -416,7 +430,7 @@ class Workbench implements WorkbenchHandle {
     this.#showProblems(report.diagnostics);
     this.#readings.showMessages(report.diagnostics);
     if (this.#slides.isBusy) return;
-    if (report.runnable && this.#live.isDue(performance.now())) this.#start(true);
+    if (report.runnable && this.#live.isDue(performance.now())) this.#start({ isByItself: true });
     else this.#sayChanged(report);
   }
 
@@ -435,33 +449,45 @@ class Workbench implements WorkbenchHandle {
     else this.#say({ state: "ready", text: runnable ? "Ready" : "No analysis yet" });
   }
 
-  /** `isSlide` is for a value of a slider, which leaves the scales of the scope as they are. */
-  #start(isByItself: boolean, isSlide = false): void {
+  get #running(): BenchStatus {
+    return { state: "running", text: "Running", ...(this.#isByItself && { isByItself: true }) };
+  }
+
+  #start({ isByItself = false, isSlide = false, atMost }: Start): void {
     if (this.#limit) clearTimeout(this.#limit);
     // The end of the simulation before must not look like the end of this one.
     const run = ++this.#run;
-    const start = performance.now();
+    /** `null` until the simulator is loaded. */
+    let start: number | null = null;
     const name = this.#follows ? this.#schematic.describe() : "";
     this.#options.simulator.stop();
     if (!isSlide && (!isByItself || this.#ran !== this.#version)) this.#scope.holdScales(false);
     this.#ran = this.#version;
-    this.#live.started(start);
-    this.#slides.started(start);
+    this.#live.started();
+    this.#slides.started();
     this.#isRunning = true;
+    this.#isByItself = isByItself;
     this.#editor.setRunning(true);
-    if (!isByItself) this.#say({ state: "running", text: "Running" });
+    if (!isByItself) this.#say(this.#running);
+    const begin = () => {
+      if (run !== this.#run) return;
+      start = performance.now();
+      this.#live.began(start);
+      this.#slides.began(start);
+      if (atMost !== undefined) this.#limit = setTimeout(() => this.#stopLate(atMost), atMost);
+    };
     const show = (result: SimulationResult) => {
       if (run !== this.#run) return;
-      const time = performance.now() - start;
+      const time = start === null ? 0 : performance.now() - start;
       if (result.status !== "running") return this.#finish(result, time, name);
-      if (isByItself && (time < QUIET || this.#slides.isHeld)) return;
-      this.#say({ state: "running", text: "Running" });
+      if (this.#isByItself && (time < QUIET || this.#slides.isHeld)) return;
+      this.#say(this.#running);
       this.#scope.setResult(result, name);
       this.#readings.show(result);
     };
     const currents = this.#follows && this.#schematic.wantsCurrents();
     this.#hasCurrents = currents;
-    void this.#options.simulator.run({ netlist: this.#editor.getDocument(), currents }, show);
+    void this.#options.simulator.run({ netlist: this.#editor.getDocument(), currents }, show, begin);
   }
 
   #finish(result: SimulationResult, time: number, name: string): void {
@@ -510,7 +536,7 @@ class Workbench implements WorkbenchHandle {
     // A long simulation is not worth losing: it starts again only with Run.
     if (!this.#live.isQuick(performance.now())) return;
     this.#schematic.showCurrents(null, "Waiting for the currents.");
-    this.#start(true);
+    this.#start({ isByItself: true });
   }
 
   #say(status: BenchStatus): void {

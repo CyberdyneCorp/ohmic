@@ -487,7 +487,8 @@ and `_x`. `_edge` is 1 if the best place is at the end of the grid, so that ther
 
 ## Choosing what to keep
 
-`.save v(out) i(V1)` keeps only these columns, in every analysis. In the results of `.op`, `.dc`, `.tran`, `.ac` and `.disto`, expressions
+`.save v(out) i(V1)` keeps only these columns, in every analysis. On the command line the others take no memory either, unless
+the results go to a VCD or Touchstone file. In the results of `.op`, `.dc`, `.tran`, `.ac` and `.disto`, expressions
 such as `v(a)-v(b)` or `{v(out)*gain}`, [quantities of devices](netlist.md#quantities-of-devices) such as `@m1[gm]` or `@r1[p]`, and both together, as in
 `@m1[gm]*2`, are possible too. `.print tran v(out)` and `.plot` do the same for the analysis they name. When nothing in the lists fits an analysis, all of its columns are kept.
 

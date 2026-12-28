@@ -382,6 +382,20 @@ fn altermod_refuses_what_has_no_effect() {
     assert!(shown.errors.is_empty(), "{:?}", shown.errors);
 }
 
+/// It once said that no element uses the model.
+#[test]
+fn altermod_says_that_the_cards_of_a_numerical_model_are_fixed() {
+    let circuit = "Cards\n.param life=1u\nv1 1 0 0.6\nd1 1 0 step\n.model step numd level=1\n\
+                   + options defa=1p\n+ x.mesh w=1 n=20\n+ domain num=1 material=1\n\
+                   + material num=1 silicon tp={life}\n+ doping unif n.type conc=1e17\n\
+                   + doping unif p.type conc=1e18 x.l=0 x.h=0.5\n+ models srh\n";
+    let (_, shown) = run(circuit, "altermod step tp = 1n\nop");
+    assert_eq!(shown.errors.len(), 1, "{:?}", shown.errors);
+    assert!(shown.errors[0].contains("`altermod` cannot change `tp`"), "{:?}", shown.errors);
+    let (_, shown) = run(circuit, "alterparam life = 1n\nreset\nop");
+    assert!(shown.errors.is_empty(), "{:?}", shown.errors);
+}
+
 #[test]
 fn a_temperature_sweep_reaches_every_expression() {
     let circuit = "Temper\n.param rt={1k+10*temper}\nv1 1 0 1\nr1 1 2 1k\nr2 2 0 {rt}\n";

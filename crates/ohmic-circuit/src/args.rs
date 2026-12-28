@@ -29,6 +29,13 @@ impl Positional {
         self.0.extend(values);
     }
 
+    /// Puts a value where it stands in the source.
+    pub(crate) fn insert(&mut self, value: Value) {
+        let start = value.span().start;
+        let index = self.0.partition_point(|other| other.span().start < start);
+        self.0.insert(index, value);
+    }
+
     pub(crate) fn len(&self) -> usize {
         self.0.len()
     }

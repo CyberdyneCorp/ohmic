@@ -4,7 +4,7 @@ The digital part of a circuit can be written in Verilog, the language of IEEE 13
 between SPICE elements, and both run in one simulation. Ohmic reads the source text and needs no other program. This works
 on the command line, on the [server](server.md) and in the [browser](browser.md).
 
-Modules with analog equations are written in [Verilog-A](verilog-a.md), and those with both kinds of statements in
+The newer words of [SystemVerilog](systemverilog.md) work in files that end in `.sv`. Modules with analog equations are written in [Verilog-A](verilog-a.md), and those with both kinds of statements in
 [Verilog-AMS](verilog-ams.md), in files that end in `.vams`.
 
 ## Use
@@ -61,7 +61,7 @@ Measurements
   two  2.49533
 ```
 
-- `.hdl file` reads all modules of a file. The ending `.v` says that it is digital Verilog, and `.vams` that it may have
+- `.hdl file` reads all modules of a file. The ending `.v` says that it is digital Verilog, `.sv` that it is [SystemVerilog](systemverilog.md), and `.vams` that it may have
   [analog and digital parts](verilog-ams.md); every other file is read as Verilog-A. Relative paths, `.if` and `define=` work as for [Verilog-A](verilog-a.md#files-and-macros).
 - `N1 nodes module [name=value ...]` places a module and sets its parameters. `.model name module name=value ...` gives a
   set of parameters a name, which can then stand in place of the module.
@@ -75,7 +75,8 @@ Measurements
 `examples/sar_converter.cir` with `examples/sar_converter.v` is a complete example: an analog-to-digital converter whose
 logic is Verilog, with capacitors, switches and a comparator around it. In the
 [simulator](https://cyberdynecorp.github.io/ohmic/#/simulator), drop the `.v` file into the page, beside the netlist that
-names it.
+names it. `examples/bit_errors.cir` with `examples/bit_errors.v` is a test bench around an analog circuit: it sends random bits
+through a slow cable and counts those that arrive wrong.
 
 ## Where digital meets analog
 
@@ -99,7 +100,7 @@ way. What it drives arrives 1 ps later. So the delays of the module itself shoul
 A digital node that only inputs are connected to is `z`, and gives a warning.
 
 Digital strengths count between modules. Other digital devices know three of them: `strong` and `supply` are their strong one,
-`pull` is a little stronger than `weak`.
+`pull` is a little stronger than `weak`, and `large`, `medium` and `small`, which only charges have, count as `weak`.
 
 ## Time
 
@@ -107,6 +108,8 @@ Digital strengths count between modules. Other digital devices know three of the
   what has no delay settles. An output that waits for a delay is `x` there. `.ac` and `.noise` use the levels of that state.
 - At time 0 each input changes from `x` to its first value. A clock that is high from the start gives `posedge`, and one that
   is low gives `negedge`. A reset that is active from the start therefore works.
+- With `uic` in `.tran` nothing is solved before time 0. A node that a source of 5 V holds is still at 0 V there and rises
+  just after, as in ngspice, so a module sees 0 first and then an edge.
 - Events within one time follow the regions of chapter 11 of the standard: active, `#0`, non-blocking, and then `$strobe`. Where the
   standard leaves the order open, processes run in the order of the text.
 - Texts of `$write` appear once their line has ended.
@@ -117,15 +120,22 @@ Digital strengths count between modules. Other digital devices know three of the
 
 | Subject | Supported |
 | --- | --- |
-| Data | `wire`, `tri`, `tri0`, `tri1`, `wand`, `wor`, `triand`, `trior`, `supply0`, `supply1`, `reg`, `integer`, `time`, `real`, `realtime`, `event`, [`wreal`](verilog-ams.md#nets-with-real-numbers); vectors, signed ones too; memories with several dimensions |
-| Constants | `parameter`, `localparam`, `` `define ``; overriding by name and by order |
+| Data | `wire`, `tri`, `tri0`, `tri1`, `wand`, `wor`, `triand`, `trior`, `uwire`, `trireg` with three sizes of charge, `supply0`, `supply1`, `reg`, `integer`, `time`, `real`, `realtime`, `event`, [`wreal`](verilog-ams.md#nets-with-real-numbers); vectors, signed ones too; memories with several dimensions |
+| Constants | `parameter`, `localparam`, `specparam`, `` `define ``; overriding by name, by order and with `defparam` |
 | Expressions | All operators of the standard, with its rules for widths and signs; bit and part selects, also `[a +: 4]`; concatenation, `$signed`, `$unsigned`, `$time`, `$stime`, `$realtime`; `$clog2` of a constant; `$rtoi`, `$itor`, `$realtobits`, `$bitstoreal`, and the functions for real numbers from `$ln` to `$atanh`; `$port_connected` |
-| Drivers | `assign` and gates with strengths and delays: `and` `nand` `or` `nor` `xor` `xnor` `buf` `not` `bufif0` `bufif1` `notif0` `notif1` `pullup` `pulldown` |
-| Processes | `initial`, `always`, `begin`, `if`, `case`, `casez`, `casex`, `for`, `while`, `repeat`, `forever`, `wait`, `->`, `disable` of an enclosing block or task |
-| Assignments | `=` and `<=`, with a delay before and after the sign |
-| Structure | Instances by name and by order, `generate` with `for`, `if` and `case`, functions and tasks, also `automatic` |
-| System tasks | `$display`, `$write`, `$strobe`, `$readmemh`, `$readmemb`, `$finish`, `$stop` |
-| Preprocessor | `` `timescale ``, `` `include ``, `` `define `` with arguments, `` `ifdef `` and its relatives, `` `default_nettype `` |
+| Random numbers | `$random`, `$dist_uniform` and the other distributions, with the sequences that the standard prescribes |
+| Drivers | `assign` and gates with strengths and delays: `and` `nand` `or` `nor` `xor` `xnor` `buf` `not` `bufif0` `bufif1` `notif0` `notif1` `pullup` `pulldown`; delays of nets, `wire #2 a` |
+| Switches | `nmos` `pmos` `cmos` `rnmos` `rpmos` `rcmos`, and in both directions `tran` `tranif0` `tranif1` `rtran` `rtranif0` `rtranif1` |
+| Primitives | `primitive` with a table, for logic and with a state, also with edges |
+| Processes | `initial`, `always`, `begin`, `fork`, `if`, `case`, `casez`, `casex`, `for`, `while`, `repeat`, `forever`, `wait`, `->`, `disable` of any named block or task |
+| Assignments | `=` and `<=`, with a delay or an event before and after the sign, also `repeat (2) @(posedge clk)`; `force`, `release`, `assign` and `deassign` in processes |
+| Structure | Instances by name and by order, arrays of them, `generate` with `for`, `if` and `case`, functions and tasks, also `automatic`; ports that are expressions, `.x({a, b})` |
+| Other scopes | `top.part.q`, `part[2].q` and `block.i`, to read, assign, call, trigger and disable, upwards too |
+| Paths | `specify` with delays from inputs to outputs: `=>`, `*>`, edges, `if`, `ifnone`, and 1, 2, 3, 6 or 12 delays |
+| Output | `$display`, `$write`, `$strobe`, `$monitor`, their forms with `b`, `o` and `h`, `$timeformat`, `$printtimescale`; all formats, `%v` for strengths and `%m` too, but not `%u` and `%z` |
+| Files | `$fopen`, `$fclose`, `$fdisplay`, `$fwrite`, `$fstrobe`, `$fmonitor`, `$fgetc`, `$ungetc`, `$fgets`, `$fscanf`, `$sscanf`, `$fseek`, `$ftell`, `$rewind`, `$feof`, `$ferror`, `$readmemh`, `$readmemb`, `$writememh`, `$writememb` |
+| Other system tasks | `$finish`, `$stop`, `$test$plusargs` and `$value$plusargs`, which find nothing, as there is no command line for them |
+| Preprocessor | `` `timescale ``, `` `include ``, `` `define `` with arguments, `` `ifdef `` and its relatives, `` `default_nettype ``, `` `unconnected_drive `` |
 
 A file for `$readmemh` is searched beside the Verilog file.
 
@@ -133,13 +143,29 @@ A file for `$readmemh` is searched beside the Verilog file.
 
 These are errors that name the statement and its place:
 
-- `trireg`, `uwire`, `defparam`, `specify`, user-defined primitives, `config`, switches such as `nmos` and
-  `tran`, and names in another scope such as `top.part.q`.
-- `fork`, `force`, `release`, and `assign` and `deassign` inside a process.
-- `repeat` or an event between `<=` and its value. `= @(posedge clk) d` works.
-- Arrays of instances, and arrays, expressions or parts of a signal as a port.
-- `$monitor`, `$random`, files such as `$fopen`, and the formats `%u`, `%v` and `%z`.
-- SystemVerilog, such as `logic` and `always_ff`.
+- `config` and libraries, `$fread`, and the formats `%u` and `%z`, also `%v` and `%m` when reading.
+- The modes `a` and `r+` of `$fopen` and their relatives, and reading a file whose name is not constant.
+- The time after which a `trireg` loses its charge, and the delay of `tranif0`, `tranif1` and their weaker relatives.
+- A delay of a net that is an `inout` pin in the netlist, that a switch in both directions touches, or that is part of another net.
+- A part of a signal in the list of ports, `.x(a[0])`, and one signal in two ports.
+- Braces around several nets at an `inout` port, `.pad({a, b})`, and `force` for an input of a module: use the net outside.
+- Arrays of events.
+- `tran` and its relatives between two nodes that are both analog. The voltage at one end could come from the other, so the
+  switch would hold its level. Use an `S` element there.
+- Names with a backslash and a point, such as `\a.q `, as a part of a longer name, or beside something else that is called `a.q`.
+- Names in other modules, where a declaration gives a variable its first value.
+- SystemVerilog, such as `logic` and `always_ff`. A file that ends in `.sv` [can have it](systemverilog.md).
+
+These have no effect, which a warning says: checks of times such as `$setup`, `$hold` and `$width`, `pulsestyle_onevent` and its
+relatives and `PATHPULSE$` in `specify`, and a `defparam` for a part that does not exist.
+
+## Files that a module reads and writes
+
+A file that a module opens to read is searched beside the Verilog file, as those of `$readmemh`. It is read when the netlist is
+loaded, so its name is constant. A module can write files with `$fopen("name.txt", "w")` or `$fopen("name.txt")`. As for the dumps below,
+only a transient analysis writes them, only `ohmic run` and scripts in the terminal interface do so, and never over a file with
+the text of the netlist or of a module. A file with data, such as that of `$readmemh`, can be replaced. Elsewhere, in the
+browser too, a warning says that the file is not written.
 
 ## Files with the signals of a module
 
@@ -183,7 +209,7 @@ Icarus Verilog 12 served to compare, run as a program. `tools/compare_iverilog.p
 
 | Comparison | Result |
 | --- | --- |
-| 32 modules kept with the tests: counters, shift registers, a UART, a small processor, memories, races, nets with real numbers, random ones | The same text |
+| 41 modules kept with the tests: counters, shift registers, a UART, a small processor, memories, races, nets with real numbers, processes, files, random numbers, primitives, switches, strengths, delays of paths, random ones | The same text |
 | 2700 random modules with expressions of all operators, widths and signs, and small state machines | The same text for 2698 |
 
 The two others shift: Icarus Verilog cuts an amount of more than 32 bits, and forgets an unknown bit above those that are shown.
@@ -193,10 +219,40 @@ Other differences, where Ohmic follows the standard: `repeat` with an unknown co
 combines both values bit by bit. A `wire` between two `wreal` ports carries the number, as the manual of Verilog-AMS says; Icarus
 Verilog keeps one bit of it. `always @(a)` with a `wreal` that begins with 0 does not run at time 0, and in Icarus Verilog it sometimes does. Unknown digits in hexadecimal are `x` if the whole digit is unknown, else `X`.
 
-Two things are simpler here than in the standard. A driver of `x` with two different strengths, and a `bufif1` or its relatives with
-an unknown control, count as `x` with the greater strength; the standard has ranges of strength, by which a stronger driver may still
-win. An expression at an input port is calculated with at least the width of the port, so a carry that the expression alone would
-lose arrives.
+### Strengths, step by step
+
+`tools/compare_iverilog.py --random` and a check of its own against the rules of clause 7.10 served for nets with strengths. Ohmic keeps the rules in 3000 random
+networks of gates, `pullup`, switches and `tran`. Icarus Verilog 12 breaks them in 60 of the first 1000. These are the rules, and where it does:
+
+1. The stronger of two drivers wins, and equal strengths with different values give `x` (7.10.1).
+2. An `x` or an unknown control is no single strength but a range: a `bufif1` whose control is `x` gives something between its level and `z` (tables 7-5 to 7-8).
+   Behind such a switch, Icarus Verilog gives one level instead of the range, or the other way round (8 networks).
+3. Two equal drivers of 0 and 1 leave the whole range between them possible, and a third, weaker one cannot take a part of it away. `Pu0`, `Pu1` and a `StL`,
+   which is anything from `z` to a strong 0, together give `65X`; Icarus Verilog says `650`, as if the pulled 1 were gone (20 networks).
+4. When a range meets one strength, the levels of the range that are weaker than it vanish, on both sides of `z`, and stronger ones stay (7.10.2 a and b).
+   Icarus Verilog sometimes keeps what is beaten (10 networks).
+5. A range that goes through a `tran` stays a range, with its weak end. Icarus Verilog loses that end, or again keeps what is beaten (22 networks).
+
+The standard does not say what a `tran` between a `wire` and a `wand` or `wor` does. Ohmic lets each net join the drivers by its own rule; Icarus Verilog
+gives `x` on both.
+
+A primitive whose table has two rows for the same inputs with different outputs is wrong by 8.1.4. The first row counts, and a warning names the other one.
+
+### Other points
+
+In these points Icarus Verilog 12 leaves the standard, and Ohmic follows it:
+
+| Subject | Icarus Verilog 12 |
+| --- | --- |
+| `rnmos`, `rpmos`, `rcmos` | Do not make the strength less |
+| Strengths of `wand` and `wor`, and the ranges of strength behind `cmos` | Are lost |
+| `` `unconnected_drive ``, ports without a signal, delays of some nets | Have no effect or are refused |
+| Primitives with strengths, or with `output reg q = 0` in the list of ports | Are refused |
+| `force a = b` | Takes the value of `b` once. By the standard `a` follows `b` |
+| Delays of paths to a vector | End the program with an error of its own in some cases |
+
+One thing is simpler here than in the standard: an expression at an input port is calculated with at least the width of the port, so a
+carry that the expression alone would lose arrives.
 
 Interpreting costs time. Best of three runs without analog parts on one core of a shared desktop computer:
 

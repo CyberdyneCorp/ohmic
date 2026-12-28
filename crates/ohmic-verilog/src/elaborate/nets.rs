@@ -137,7 +137,7 @@ impl<'a> Elaborator<'a> {
         port: &PortType,
     ) -> Checked<Option<Arc<str>>> {
         let discipline = port.discipline.clone();
-        let kind = Type { kind: Some(port.kind), signed: false, range: None, discipline };
+        let kind = Type { discipline, ..Type::of(port.kind) };
         self.net_discipline(scope, &kind, word)
     }
 
@@ -198,6 +198,10 @@ impl<'a> Elaborator<'a> {
                 }
                 Ok((!nodes.is_empty()).then_some(nodes))
             }
+            ExprKind::Slice(expr, low, width) => Ok(self.nodes_of(scope, expr)?.map(|nodes| {
+                let end = nodes.len() - *low as usize;
+                nodes[end - *width as usize..end].to_vec()
+            })),
             _ => Ok(None),
         }
     }
@@ -220,6 +224,9 @@ impl<'a> Elaborator<'a> {
             }
             Choice::Range(left, right) => {
                 (self.whole_constant(scope, left)?, self.whole_constant(scope, right)?)
+            }
+            Choice::Field(field) => {
+                return Err(Self::wrong_kind(field.place, &word.text, "a structure"));
             }
             Choice::Up(base, _) | Choice::Down(base, _) => {
                 let width = i64::from(self.choice_width(scope, choice)?) - 1;

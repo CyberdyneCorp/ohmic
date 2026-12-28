@@ -1,0 +1,44 @@
+Voltmeter with two slopes and its logic in SystemVerilog
+* The logic stands in dual_slope.sv, beside this netlist. It connects the input to the
+* integrator for 250 clocks, and then a reference of -2.5 V until the comparator says
+* that the capacitor is empty again. Neither R1 and C1 nor the clock have to be exact,
+* as they count in both times.
+*
+* Expected: the second time has 250 v / 2.5 = 100 v clocks, so the result is the input in
+* hundredths of a volt: 123 for 1.234 V, and 205 for 2.055 V. After 25 us of charging,
+* v(int) = -1.234 V * 25 us / (100k * 100p) = -3.085 V.
+*
+* Try: ohmic run examples/dual_slope.cir
+*      ohmic tui examples/dual_slope.cir
+* `state` shows with its number, in the oscilloscope of the page too.
+
+.hdl "dual_slope.sv"
+
+Vclk clk 0 pulse(0 5 50n 1n 1n 49n 100n)
+Vin  in  0 pwl(0 1.234 40u 1.234 41u 2.055)
+Vref ref 0 -2.5
+
+* The switches in front of the integrator, and the one that empties it
+S1 in  a   up   0 closed
+S2 ref a   down 0 closed
+S3 sum int zero 0 closed
+R3 a   0 1G
+.model closed sw(vt=2.5 vh=0.5 ron=1 roff=1T)
+
+* Integrator and comparator
+R1 a   sum 100k
+C1 sum int 100p
+E1 int 0 0 sum 100k
+Bcompare charged 0 v=2.5+2.5*tanh(20k*(-1m-v(int)))
+
+X1 clk charged zero up down logic
+
+* The logic, with its state and the result at nodes of its own
+.subckt logic clk charged zero up down
+N1 clk charged [zero up down] [s1 s0] [r9 r8 r7 r6 r5 r4 r3 r2 r1 r0] dual_slope
+.ends
+
+.tran 20n 105u
+.meas tran lowest min v(int) to=30u
+.save v(in) v(int) v(charged)
+.end

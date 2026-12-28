@@ -23,6 +23,9 @@ R2 b  0   1meg
 .end
 ```
 
+<!-- slide: R1 in a [5 to 200] -->
+<!-- slide: R2 b 0 [10 to 1meg] -->
+
 `T1 a 0 b 0` lists both ends, each with its signal and its return. `z0` is the impedance and `td` the delay.
 
 The 5 V arrive as 8.33 V<!-- = first --> at the far end, and 10 ns later there are 2.78 V<!-- = second -->.
@@ -68,6 +71,8 @@ R2 b  0 75
 .end
 ```
 
+<!-- slide Impedance of T2 in Ω: T2 m 0 b 0 z0=[25 to 150] td=5n -->
+
 A wave of 1.00 V<!-- = sent --> sets off. At the joint, Γ = (75 − 50) / (75 + 50) = 0.2, so 0.2 V come back, and 1.2 V
 go on. After 10 ns the source sees 1.20 V<!-- = back -->, and the far end gets 1.20 V<!-- = passed -->. There the 75 Ω
 swallow it, and nothing more happens: `late` is 1.20 V<!-- = late -->, too.
@@ -93,6 +98,8 @@ R1 b 0 100
 .end
 ```
 
+<!-- slide: R1 b 0 [10 to 250] -->
+
 The delay of 2.5 ns is a quarter of the period at 100 MHz. The source of 1 V then delivers 40.0 mA<!-- = quarter -->:
 it sees 25 Ω, which is 50² / 100. At 200 MHz, half a wave, it is 10.0 mA<!-- = half -->, and the line seems not to be
 there.
@@ -101,13 +108,19 @@ there.
 
 - Set `R1` of the first circuit to 50, then set it back and set `R2` to 50. Both end the echoes. Compare the voltages
   at `b`.
+  <!-- try: circuit 1: with R1 in a 50 -->
+  <!-- try: circuit 1: with R2 b 0 50 -->
 - Give the first pulse edges of 20 ns, `pulse(0 5 1n 20n 20n 100n 200n)`. The echoes nearly vanish. When may you
   ignore that a wire is a line?
+  <!-- try: circuit 1: with V1 in 0 pulse(0 5 1n 20n 20n 100n 200n) -->
 - Put a capacitor of 10 pF from `b` to ground, as the input of a chip has one.
+  <!-- try: circuit 1: adding C1 b 0 10p -->
 
 ## Question
 
 In the second circuit, `T2` is damaged at its end and its 75 Ω are missing. What does the source see, and when?
+
+<!-- ask Voltage after 20 ns in V within 3 %: circuit 2: late with R2 b 0 1g -->
 
 <details>
 <summary>Answer</summary>

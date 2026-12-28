@@ -32,46 +32,6 @@
   display: flex;
 }
 
-.sch-tool,
-.sch-part-button {
-  display: grid;
-  place-items: center;
-  width: 2rem;
-  height: 2.25rem;
-  padding: 0;
-  border: 1px solid transparent;
-  border-radius: var(--round-control);
-  background: none;
-  color: var(--ink);
-  cursor: pointer;
-}
-
-.sch-tool:hover:not([aria-disabled="true"]),
-.sch-part-button:hover {
-  background: var(--panel-raised);
-  border-color: var(--seam);
-}
-
-.sch-tool[aria-pressed="true"] {
-  background: var(--accent);
-  color: var(--accent-ink);
-}
-
-.sch-tool[aria-disabled="true"] {
-  opacity: 0.38;
-  cursor: default;
-}
-
-.sch-icon {
-  width: 1.375rem;
-  height: 1.375rem;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.7;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
 /* The bin: a recessed tray, its groups set apart by a gap and a seam. */
 
 .sch-bin {

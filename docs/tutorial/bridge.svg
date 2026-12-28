@@ -22,49 +22,49 @@
 <path class="sch-lines" d="M10 0a10 10 0 1 0 20 0a10 10 0 1 0 -20 0ZM0 0H10M30 0H40M13 0H18M15.5 -2.5V2.5M24.5 -2.5V2.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
 </g>
 <text class="sch-name" x="-14" y="43.25" text-anchor="end" dominant-baseline="central" font-weight="700">Vbat</text>
-<text class="sch-value" x="-14" y="56.75000000000001" text-anchor="end" dominant-baseline="central">5 V</text>
+<text class="sch-value" x="-14" y="56.75000000000001" text-anchor="end" dominant-baseline="central" data-part="Vbat">5 V</text>
 </g>
 <g>
 <g transform="translate(70 0) rotate(90)">
 <path class="sch-lines" d="M0 0H10L11.7 -5L15 5L18.3 -5L21.7 5L25 -5L28.3 5L30 0H40" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
 </g>
 <text class="sch-name" x="82" y="13.25" text-anchor="start" dominant-baseline="central" font-weight="700">R1</text>
-<text class="sch-value" x="82" y="26.75" text-anchor="start" dominant-baseline="central">1 kΩ</text>
+<text class="sch-value" x="82" y="26.75" text-anchor="start" dominant-baseline="central" data-part="R1">1 kΩ</text>
 </g>
 <g>
 <g transform="translate(70 60) rotate(90)">
 <path class="sch-lines" d="M0 0H10L11.7 -5L15 5L18.3 -5L21.7 5L25 -5L28.3 5L30 0H40" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
 </g>
 <text class="sch-name" x="82" y="73.25" text-anchor="start" dominant-baseline="central" font-weight="700">R2</text>
-<text class="sch-value" x="82" y="86.75" text-anchor="start" dominant-baseline="central">2.2 kΩ</text>
+<text class="sch-value" x="82" y="86.75" text-anchor="start" dominant-baseline="central" data-part="R2">2.2 kΩ</text>
 </g>
 <g>
 <g transform="translate(230 0) rotate(90)">
 <path class="sch-lines" d="M0 0H10L11.7 -5L15 5L18.3 -5L21.7 5L25 -5L28.3 5L30 0H40" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
 </g>
 <text class="sch-name" x="242" y="13.25" text-anchor="start" dominant-baseline="central" font-weight="700">R3</text>
-<text class="sch-value" x="242" y="26.75" text-anchor="start" dominant-baseline="central">1 kΩ</text>
+<text class="sch-value" x="242" y="26.75" text-anchor="start" dominant-baseline="central" data-part="R3">1 kΩ</text>
 </g>
 <g>
 <g transform="translate(230 60) rotate(90)">
 <path class="sch-lines" d="M0 0H10L11.7 -5L15 5L18.3 -5L21.7 5L25 -5L28.3 5L30 0H40" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
 </g>
 <text class="sch-name" x="242" y="73.25" text-anchor="start" dominant-baseline="central" font-weight="700">R4</text>
-<text class="sch-value" x="242" y="86.75" text-anchor="start" dominant-baseline="central">3.3 kΩ</text>
+<text class="sch-value" x="242" y="86.75" text-anchor="start" dominant-baseline="central" data-part="R4">3.3 kΩ</text>
 </g>
 <g>
 <g transform="translate(120 50) rotate(0)">
 <path class="sch-lines" d="M10 0a10 10 0 1 0 20 0a10 10 0 1 0 -20 0ZM0 0H10M30 0H40M13 0H18M15.5 -2.5V2.5M24.5 -2.5V2.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
 </g>
 <text class="sch-name" x="140" y="34" text-anchor="middle" dominant-baseline="central" font-weight="700">Vsense</text>
-<text class="sch-value" x="140" y="67" text-anchor="middle" dominant-baseline="central">0 V</text>
+<text class="sch-value" x="140" y="67" text-anchor="middle" dominant-baseline="central" data-part="Vsense">0 V</text>
 </g>
 <g>
 <g transform="translate(180 50) rotate(0)">
 <path class="sch-lines" d="M0 0H10L11.7 -5L15 5L18.3 -5L21.7 5L25 -5L28.3 5L30 0H40" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
 </g>
 <text class="sch-name" x="200" y="36" text-anchor="middle" dominant-baseline="central" font-weight="700">R5</text>
-<text class="sch-value" x="200" y="65" text-anchor="middle" dominant-baseline="central">470 Ω</text>
+<text class="sch-value" x="200" y="65" text-anchor="middle" dominant-baseline="central" data-part="R5">470 Ω</text>
 </g>
 <g transform="translate(0 100) rotate(0)">
 <path class="sch-lines" d="M0 0V7M-8 7H8M-5 11H5M-2 15H2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>

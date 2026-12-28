@@ -2,6 +2,7 @@
 //!
 //!     cargo run --release -p ohmic-verilog --example vrun -- file.v [module]
 //!
+//! A file that ends in `.sv` is SystemVerilog.
 //! `tools/compare_iverilog.py` compares the two.
 
 #![allow(clippy::print_stdout, reason = "this is what the program is for")]
@@ -22,15 +23,20 @@ struct Beside;
 impl SourceFiles for Beside {
     fn read(&self, path: &str, from: &str) -> Result<Option<IncludedFile>, String> {
         let path = Path::new(from).parent().unwrap_or(Path::new("")).join(path);
-        let text = std::fs::read_to_string(&path).map_err(|error| error.to_string())?;
+        let text = match std::fs::read_to_string(&path) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            text => text.map_err(|error| error.to_string())?,
+        };
         Ok(Some(IncludedFile { name: path.display().to_string(), text }))
     }
 }
 
 fn run(path: &str, module: Option<&str>) -> Result<(), String> {
     let text = std::fs::read_to_string(path).map_err(|error| format!("{path}: {error}\n"))?;
-    let library = Library::parse(path, &text, &Beside, &Options::default())
-        .map_err(|failure| failure.to_string())?;
+    let is_system = Path::new(path).extension().is_some_and(|end| end == "sv");
+    let parse = if is_system { Library::parse_system } else { Library::parse };
+    let library =
+        parse(path, &text, &Beside, &Options::default()).map_err(|failure| failure.to_string())?;
     let last = library.modules().last().unwrap_or_default().to_owned();
     let module = module.unwrap_or(&last);
     let limits = Limits { work: 2_000_000_000, ..Limits::default() };
@@ -60,8 +66,15 @@ fn run(path: &str, module: Option<&str>) -> Result<(), String> {
                 Notice::Fault(message, _) => return Err(format!("{message}\n")),
             }
         }
-        let Some(tick) = machine.next().filter(|_| !is_over) else { return Ok(()) };
-        machine.run(tick, &[]);
+        if is_over {
+            return Ok(());
+        }
+        if let Some(tick) = machine.next() {
+            machine.run(tick, &[]);
+        } else {
+            machine.end();
+            is_over = true;
+        }
         machine.commit();
     }
 }

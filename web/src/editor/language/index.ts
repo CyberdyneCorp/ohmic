@@ -71,6 +71,7 @@ const verilog = {
   analog: verilogLanguage(TAGS, "analog"),
   digital: verilogLanguage(TAGS, "digital"),
   mixed: verilogLanguage(TAGS, "mixed"),
+  system: verilogLanguage(TAGS, "system"),
 };
 
 function folding(hasTitle: boolean): Extension {

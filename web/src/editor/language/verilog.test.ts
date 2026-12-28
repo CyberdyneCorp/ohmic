@@ -16,8 +16,10 @@ function styles(kind: Kind, text: string): string[] {
 }
 
 test("files are known by their ending", () => {
-  expect(["a.v", "b/A.V", "a.va", "a.vams", "a.lib", null].map(isVerilog)).toEqual([true, true, true, true, false, false]);
-  expect(["a.v", "A.V", "a.va", "a.vams"].map(kindOf)).toEqual(["digital", "digital", "analog", "mixed"]);
+  expect(["a.v", "b/A.V", "a.va", "a.vams", "a.sv", "a.SVH", "a.lib", "a.svg", null].map(isVerilog)).toEqual([
+    ...[true, true, true, true, true, true, false, false, false],
+  ]);
+  expect(["a.v", "A.V", "a.va", "a.vams", "a.sv", "a.svh"].map(kindOf)).toEqual(["digital", "digital", "analog", "mixed", "system", "system"]);
 });
 
 test("the two languages differ in words and numbers", () => {
@@ -25,6 +27,8 @@ test("the two languages differ in words and numbers", () => {
     ...["keyword:always", "number:5", "name:q", "number:4'b1x0z", "comment:// go"],
   ]);
   expect(styles("digital", "electrical 8'shFF")).toEqual(["name:electrical", "number:8'shFF"]);
+  expect(styles("digital", "fork force uwire specify trireg")).toHaveLength(5);
+  expect(styles("digital", "fork force")).toEqual(["keyword:fork", "keyword:force"]);
   expect(styles("analog", "electrical always 1n")).toEqual(["keyword:electrical", "name:always", "number:1n"]);
   expect(styles("digital", '`define A $display("x")')).toEqual([
     ...["command:`define", "name:A", "command:$display", 'string:"x"'],
@@ -42,4 +46,12 @@ test("a file with both halves has the words and numbers of both", () => {
   for (const kind of ["digital", "mixed"] as const) {
     expect(styles(kind, "wreal a = `wrealZState")).toEqual(["keyword:wreal", "name:a", "command:`wrealZState"]);
   }
+});
+
+test("SystemVerilog has more words and numbers, which are names in Verilog", () => {
+  expect(styles("system", "always_ff logic '0 'x 10ns 8'hff")).toEqual([
+    ...["keyword:always_ff", "keyword:logic", "number:'0", "number:'x", "number:10ns", "number:8'hff"],
+  ]);
+  expect(styles("system", "type_t'(a) wire")).toEqual(["name:type_t", "name:a", "keyword:wire"]);
+  expect(styles("digital", "always_ff logic")).toEqual(["name:always_ff", "name:logic"]);
 });

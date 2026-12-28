@@ -8,6 +8,7 @@ mod mode;
 mod notes;
 mod saturation;
 mod scaled;
+mod table;
 
 pub(crate) use charge::{
     Charges, LightlyDoped, Partition, Regions, SMOOTHNESS, depletion, inversion,
@@ -24,9 +25,12 @@ pub(crate) use mode::{BULK, DRAIN, GATE, Mode, bulk_voltages, from_bulk, from_dr
 pub(crate) use notes::{Notes, Told};
 pub(crate) use saturation::{Saturating, saturated_share};
 pub(crate) use scaled::{InverseSize, Scaled, names_of};
+pub(crate) use table::parameter_table;
 
 use ohmic_device::{BuildWarning, ElementSpec, ModelCard};
 use ohmic_models::kit::{Reader, note_ignored};
+
+use crate::version::Family;
 
 /// Constants as rounded in Berkeley's code. Results only match with these.
 /// From `b3temp.c` of BSIM3 3.3.0 and `b4temp.c` of BSIM4 4.8.3.
@@ -47,7 +51,8 @@ pub(crate) mod constants {
 }
 
 /// Adds the warnings about one model card: parameters that the model does not
-/// know, which `reader` was not asked for, and those without an effect.
+/// know, which `reader` was not asked for, those without an effect, and another
+/// release.
 pub(crate) fn note_card(
     spec: &ElementSpec,
     card: &ModelCard,
@@ -55,11 +60,35 @@ pub(crate) fn note_card(
     warnings: &mut Vec<BuildWarning>,
 ) {
     note_ignored(spec, Some(&card.name), &card.params, warnings);
-    let unknown = reader.leftover().into_iter().map(|name| BuildWarning {
+    note_unknown(spec, card, &reader.leftover(), warnings);
+    let release = Family::of(card).and_then(|family| family.other_release(card));
+    warnings.extend(release.map(|message| BuildWarning {
         instance: spec.name.clone(),
         model: Some(card.name.clone()),
-        parameter: name.to_owned(),
+        parameter: "version".to_owned(),
+        message,
+    }));
+}
+
+/// Adds the warnings about the parameters `names` of a card, which its model
+/// does not have.
+pub(crate) fn note_unknown(
+    spec: &ElementSpec,
+    card: &ModelCard,
+    names: &[&str],
+    warnings: &mut Vec<BuildWarning>,
+) {
+    let unknown = names.iter().map(|name| BuildWarning {
+        instance: spec.name.clone(),
+        model: Some(card.name.clone()),
+        parameter: (*name).to_owned(),
         message: format!("`{name}` has no effect: the model has no such parameter"),
     });
     warnings.extend(unknown);
+}
+
+/// Fringe capacitance of a gate with an oxide of `thickness` metres, in farads
+/// per metre.
+pub(crate) fn fringe(thickness: f64) -> f64 {
+    2.0 * constants::OXIDE / constants::PI * (1.0 + 0.4e-6 / thickness).ln()
 }

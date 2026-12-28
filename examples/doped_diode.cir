@@ -1,0 +1,39 @@
+A diode from its doping
+* The model has no fitted parameters: it says how thick the silicon is and how it is
+* doped. Poisson's equation and the transport of electrons and holes are solved on a
+* row of nodes, together with the circuit.
+*
+* A lightly doped layer of 10 um between p and n carries the current with electrons and
+* holes that both contacts send into it. When the voltage reverses at 1 us, they have to
+* leave before the diode blocks: its current flows backwards for a while.
+*
+* Expected: 1.00 V at 96 mA, where the layer is full of carriers. After the reversal
+* up to 114 mA flow backwards for 3 ns, and take 557 pC out of the diode.
+*
+* Try: ohmic run examples/doped_diode.cir
+
+V1 in 0 pulse(5.8 -5 1u 1n 1n 10u 20u)
+R1 in a 50
+D1 a 0 rectifier area=1000
+
+.model rectifier numd level=1
++ options defa=1p
++ x.mesh loc=0  n=1
++ x.mesh loc=1  n=41
++ x.mesh loc=11 n=101
++ x.mesh loc=12 n=141
++ domain   num=1 material=1
++ material num=1 silicon tn=200n tp=200n
++ doping unif  n.type conc=1e14
++ doping gauss p.type conc=1e19 x.l=0  x.h=0  char.l=0.25
++ doping gauss n.type conc=1e19 x.l=12 x.h=12 char.l=0.25
++ models srh auger bgn concmob fieldmob
+
+.tran 1n 1.3u
+.meas tran forward  find v(a)  at=0.9u
+.meas tran current  find i(v1) at=0.9u
+.meas tran backward max  i(v1)
+.meas tran stored   integ i(v1) from=1.001u to=1.3u
+.meas tran recovery trig i(v1) val=0 rise=1 targ i(v1) val=50m fall=1
+.save v(a) i(v1)
+.end

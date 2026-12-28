@@ -1,0 +1,265 @@
+//! Doping profiles.
+
+use crate::card::Card;
+use crate::names::FILE_NUMBERS;
+
+/// How a profile falls off outside its constant part.
+#[derive(Clone, Debug, PartialEq)]
+enum Fall {
+    Uniform,
+    Linear,
+    Gaussian,
+    Exponential,
+    ErrorFunction,
+    /// Distances from the constant part and concentrations there, from a file.
+    Points(Vec<[f64; 2]>),
+}
+
+/// One `doping` card. Lengths are in um and concentrations in 1/cm3.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Profile {
+    fall: Fall,
+    /// Positive for donors.
+    peak: f64,
+    /// Where it is constant. Missing ends of a uniform profile are those of the mesh.
+    low: Option<f64>,
+    high: Option<f64>,
+    /// How far outside the constant part the peak is.
+    location: f64,
+    length: f64,
+    /// The domains it is for, if not all.
+    pub(crate) domains: Option<Vec<f64>>,
+}
+
+impl Profile {
+    /// Reads a `doping` card. Returns also what has no effect.
+    pub(crate) fn read(card: &mut Card) -> Result<(Self, Vec<&'static str>), String> {
+        let falls = [
+            ("uniform", Fall::Uniform),
+            ("linear", Fall::Linear),
+            ("gaussian", Fall::Gaussian),
+            ("exponential", Fall::Exponential),
+            ("erfc", Fall::ErrorFunction),
+            ("ascii", Fall::Points(Vec::new())),
+        ];
+        let is_chosen = |(name, _): &(&'static str, Fall)| card.flag(name) == Some(true);
+        let mut chosen = falls.into_iter().filter(is_chosen).map(|(_, fall)| fall);
+        let (fall, other) = (chosen.next(), chosen.next());
+        if other.is_some() {
+            return Err("a doping profile has only one shape".to_owned());
+        }
+        let mut fall = fall.ok_or(
+            "a doping profile needs a shape that is supported: `uniform`, `linear`, `gaussian`, \
+             `exponential`, `erfc` or `ascii` with a file",
+        )?;
+        let mut idle = Vec::new();
+        if let Fall::Points(points) = &mut fall {
+            *points = read_points(card)?;
+            idle = card.without_effect(&["concentration"]);
+        }
+        let is_acceptor = card.flag("p.type") == Some(true);
+        if card.flag("n.type") == Some(true) && is_acceptor {
+            return Err("a doping profile is either `n.type` or `p.type`".to_owned());
+        }
+        card.flag("x.axis");
+        // The type gives the sign, whatever sign is written.
+        let peak =
+            if matches!(fall, Fall::Points(_)) { Some(1.0) } else { card.number("concentration") };
+        let peak = peak.ok_or("a doping profile needs `concentration`")?.abs();
+        let [low, high] = ["x.low", "x.high"].map(|name| card.place(name));
+        if let (Some(low), Some(high)) = (low, high)
+            && low > high
+        {
+            return Err(format!("`x.low` = {low} is above `x.high` = {high}"));
+        }
+        let profile = Self {
+            fall,
+            peak: if is_acceptor { -peak } else { peak },
+            low,
+            high,
+            location: card.number("location").unwrap_or(0.0),
+            length: card.positive("char.length")?.unwrap_or(1.0),
+            domains: card.list("domains"),
+        };
+        Ok((profile, idle))
+    }
+
+    /// The concentration at `x`, negative for acceptors, on a mesh from `start` to `end`.
+    pub(crate) fn at(&self, x: f64, [start, end]: [f64; 2]) -> f64 {
+        let (low, high) = if self.fall == Fall::Uniform {
+            (self.low.unwrap_or(start), self.high.unwrap_or(end))
+        } else {
+            // Without one end, the constant part is a point, and without both the centre.
+            let low = self.low.or(self.high).unwrap_or((start + end) / 2.0);
+            (low, self.high.unwrap_or(low))
+        };
+        let outside = (low - x).max(x - high).max(0.0);
+        let distance = (outside - self.location) / self.length;
+        let share = match &self.fall {
+            Fall::Uniform => f64::from(u8::from(outside <= self.location.max(0.0))),
+            Fall::Linear => (1.0 - distance.abs()).max(0.0),
+            Fall::Gaussian => (-distance * distance).exp(),
+            Fall::Exponential => (-distance.abs()).exp(),
+            Fall::ErrorFunction => erfc(distance.abs()),
+            Fall::Points(points) => interpolate(points, distance.abs()),
+        };
+        self.peak * share
+    }
+}
+
+/// The points of a file, whose first number tells how many there are.
+fn read_points(card: &mut Card) -> Result<Vec<[f64; 2]>, String> {
+    if card.flag("suprem3") == Some(true) {
+        return Err("files of SUPREM-3 are not supported; `ascii` alone reads the number of \
+                    points and then a depth in um and a concentration for each"
+            .to_owned());
+    }
+    let name = card.word("infile").ok_or("`ascii` needs the name of a file as `infile`")?;
+    let numbers =
+        card.list(FILE_NUMBERS).ok_or_else(|| format!("the file `{name}` was not read"))?;
+    let (count, rest) = numbers.split_first().ok_or_else(|| format!("`{name}` is empty"))?;
+    let points: Vec<[f64; 2]> =
+        rest.as_chunks::<2>().0.iter().map(|point| [point[0], point[1].abs()]).collect();
+    // ngspice does not mind if there are more.
+    if count.fract() != 0.0 || *count < 2.0 || *count > points.len() as f64 {
+        return Err(format!(
+            "`{name}` begins with {count}, which has to be the number of its points, two or more; \
+             {} follow",
+            points.len()
+        ));
+    }
+    let points = points[..*count as usize].to_vec();
+    if points.windows(2).any(|pair| pair[1][0] <= pair[0][0]) {
+        return Err(format!("the depths in `{name}` must increase"));
+    }
+    Ok(points)
+}
+
+/// A line between points. The first line goes on to the left, and the last value to the
+/// right, as in ngspice.
+fn interpolate(points: &[[f64; 2]], x: f64) -> f64 {
+    let after = points.iter().position(|point| point[0] >= x);
+    let Some(after) = after else { return points.last().map_or(0.0, |point| point[1]) };
+    let [[x0, y0], [x1, y1]] = [points[after.max(1) - 1], points[after.max(1)]];
+    (y0 + (y1 - y0) * (x - x0) / (x1 - x0)).max(0.0)
+}
+
+/// The complementary error function for `x >= 0`.
+fn erfc(x: f64) -> f64 {
+    let scale = 2.0 / std::f64::consts::PI.sqrt() * (-x * x).exp();
+    if x < 2.5 {
+        // erf(x) as a sum of positive terms.
+        let (mut term, mut sum) = (x, x);
+        for index in 1..60 {
+            term *= 2.0 * x * x / f64::from(2 * index + 1);
+            sum += term;
+        }
+        return 1.0 - scale * sum;
+    }
+    // The continued fraction x + (1/2)/(x + 1/(x + (3/2)/(x + ...))).
+    let below = (1..60).rev().fold(x, |rest, index| x + f64::from(index) / 2.0 / rest);
+    scale / 2.0 / below
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn read(text: &str) -> Profile {
+        Profile::read(&mut Card::parse(&format!("doping {text}")).unwrap()).unwrap().0
+    }
+
+    /// Also from the files of ngspice 47, on a mesh from 1 to 4 um.
+    #[test]
+    fn a_profile_without_a_place_is_in_the_centre() {
+        let profile = read("exp p.type conc=-1 char.l=0.5");
+        for (x, expected) in [(1.0, 0.050), (2.5, 1.0), (3.0, 0.368)] {
+            assert!((profile.at(x, [1.0, 4.0]) + expected).abs() < 1e-3, "{x}");
+        }
+        assert_eq!(read("unif p.type conc=1").at(4.0, [1.0, 4.0]), -1.0);
+    }
+
+    /// ngspice 47 on a mesh with steps of 0.05 um: two regions share a node, or none has it.
+    #[test]
+    fn rounding_decides_about_a_node_on_an_edge() {
+        let count = |edge: &str, steps: u32| {
+            let x = (0..steps).fold(0.0, |x, _| x + 0.05);
+            let share =
+                |side: &str| read(&format!("unif n.type conc=1 {side}={edge}")).at(x, [0.0, 3.0]);
+            [share("x.h"), share("x.l")]
+        };
+        assert_eq!(count("0.7", 14), [1.0, 1.0]);
+        assert_eq!(count("0.6", 12), [1.0, 0.0]);
+        assert_eq!(count("1.0", 20), [0.0, 1.0]);
+        assert_eq!(count("1.5", 30), [0.0, 1.0]);
+    }
+
+    /// The doping at every 0.2 um from 0 to 1.2 with a constant part from 0.4 to 0.8,
+    /// as ngspice 47 writes it.
+    #[test]
+    fn shapes_are_those_of_ngspice() {
+        let shapes: [(&str, [f64; 7]); 9] = [
+            ("unif", [0.0, 0.0, 1.0, 1.0, 1.0, 0.0, 0.0]),
+            ("linear", [0.6, 0.8, 1.0, 1.0, 1.0, 0.8, 0.6]),
+            ("gauss", [0.8521, 0.9608, 1.0, 1.0, 1.0, 0.9608, 0.8521]),
+            ("exp", [0.6703, 0.8187, 1.0, 1.0, 1.0, 0.8187, 0.6703]),
+            ("erfc", [0.57161, 0.7773, 1.0, 1.0, 1.0, 0.7773, 0.57161]),
+            ("erfc loc=0.2", [0.7773, 1.0, 0.7773, 0.7773, 0.7773, 1.0, 0.7773]),
+            ("erfc char.l=0.5", [0.2579, 0.57161, 1.0, 1.0, 1.0, 0.57161, 0.2579]),
+            ("gauss loc=0.2", [0.9608, 1.0, 0.9608, 0.9608, 0.9608, 1.0, 0.9608]),
+            ("gauss loc=-0.2", [0.6977, 0.8521, 0.9608, 0.9608, 0.9608, 0.8521, 0.6977]),
+        ];
+        for (shape, expected) in shapes {
+            let profile = read(&format!("{shape} p.type conc=1 x.l=0.4 x.h=0.8"));
+            for (index, expected) in expected.into_iter().enumerate() {
+                let value = -profile.at(0.2 * index as f64, [0.0, 2.0]);
+                assert!((value - expected).abs() < 1e-4, "{shape} {index}: {value}");
+            }
+        }
+    }
+
+    /// ngspice 47 with the same numbers in its file, at every 0.2 um from 0 to 2.
+    #[test]
+    fn a_file_gives_points_between_which_the_doping_is_a_line() {
+        let file = "ascii infile=\"d.dat\" file.numbers=4 0 1e18 0.4 1e17 1 1e16 1.6 1e15";
+        let table = [
+            ("", [1e16, 4e16, 7e16, 1e17, 5.5e17, 1e18, 5.5e17]),
+            ("x.l=0.4 x.h=0.8", [1e17, 5.5e17, 1e18, 1e18, 1e18, 5.5e17, 1e17]),
+            ("loc=-0.2", [7e15, 1e16, 4e16, 7e16, 1e17, 5.5e17, 1e17]),
+            ("char.l=2", [8.5e16, 1e17, 3.25e17, 5.5e17, 7.75e17, 1e18, 7.75e17]),
+            ("x.l=2", [1e15, 1e15, 1e15, 4e15, 7e15, 1e16, 4e16]),
+        ];
+        for (more, expected) in table {
+            let profile = read(&format!("{file} n.type {more}"));
+            for (index, expected) in expected.into_iter().enumerate() {
+                let value = profile.at(0.2 * index as f64, [0.0, 2.0]);
+                assert!((value / expected - 1.0).abs() < 1e-6, "{more} {index}: {value:e}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_file_must_have_its_points() {
+        let error = |text: &str| {
+            Profile::read(&mut Card::parse(&format!("doping {text}")).unwrap()).unwrap_err()
+        };
+        assert!(error("ascii p.type").contains("`infile`"));
+        assert!(error("ascii infile=a").contains("was not read"));
+        assert!(error("ascii infile=a file.numbers=3 0 1 1 1").contains("begins with 3"));
+        assert!(error("ascii infile=a file.numbers=2 1 1 0 1").contains("must increase"));
+        assert!(error("ascii suprem3 infile=a").contains("SUPREM-3"));
+    }
+
+    #[test]
+    fn the_two_formulas_of_the_error_function_meet() {
+        for (x, expected) in [
+            (0.0, 1.0),
+            (1.0, 0.157_299_207),
+            (2.499_999, 4.069_542e-4),
+            (2.500_001, 4.069_498e-4),
+            (4.0, 1.541_726e-8),
+        ] {
+            assert!((erfc(x) / expected - 1.0).abs() < 1e-6, "{x}: {:e}", erfc(x));
+        }
+    }
+}

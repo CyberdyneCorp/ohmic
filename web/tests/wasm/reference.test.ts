@@ -7,6 +7,7 @@ import { ANALYSIS_NAMES, COMMANDS, OPTIONS } from "../../src/editor/reference/co
 import { ELEMENTS, SOURCE_WORDS, WAVEFORMS } from "../../src/editor/reference/elements";
 import { CONSTANTS, FUNCTIONS, RANDOM_FUNCTIONS } from "../../src/editor/reference/functions";
 import { MODELS } from "../../src/editor/reference/models";
+import { type LanguageReference, SYSTEM_VERILOG } from "../../src/editor/reference/systemverilog";
 import { loadWasm, root, simulate } from "./load";
 
 beforeAll(async () => {
@@ -14,8 +15,10 @@ beforeAll(async () => {
 });
 
 /** Everything that the simulator says about a netlist. */
-function messages(...lines: string[]): string {
-  const result = simulate(["t", ...lines, ""].join("\n"), { files: FILES });
+const messages = (...lines: string[]): string => messagesWith(FILES, ...lines);
+
+function messagesWith(files: Record<string, string>, ...lines: string[]): string {
+  const result = simulate(["t", ...lines, ""].join("\n"), { files });
   const errors = result.points.flatMap(({ error, analyses }) => [error, ...analyses.map((a) => a.error)]);
   return [...result.diagnostics.map(({ message }) => message), ...errors].filter(Boolean).join("\n");
 }
@@ -29,7 +32,7 @@ const PAIR = "A1 %hd(a 0) %hd(o 0) %hd(p 0) %hd(q 0) %vd(a 0) %vd(o 0) %vd(p 0) 
 /** An element for each type of model, or for one parameter of it, so that the simulator reads the card. */
 const USERS: Record<string, string> = {
   ...{ d: "D1 a 0 x", npn: "Q1 a a 0 x", pnp: "Q1 a a 0 x", njf: "J1 a 0 0 x", pjf: "J1 a 0 0 x" },
-  ...{ nmf: "Z1 a 0 0 x", pmf: "Z1 a 0 0 x" },
+  ...{ nmf: "Z1 a 0 0 x", pmf: "Z1 a 0 0 x", nhfet: "Z1 a 0 0 x", phfet: "Z1 a 0 0 x" },
   ...{ nmos: "M1 a a 0 0 x", pmos: "M1 a a 0 0 x", sw: "S1 a 0 a 0 x", csw: "W1 a 0 V1 x" },
   ...{ vswitch: "S1 a 0 a 0 x", iswitch: "W1 a 0 V1 x" },
   ...{ vdmos: "M1 a a 0 x", vdmosn: "M1 a a 0 x", vdmosp: "M1 a a 0 x" },
@@ -101,6 +104,11 @@ Object.assign(VALUES, {
   ...{ "seegen trise": "1p", "seegen tfall": "1n", "seegen tperiod": "20n" },
   ...{ "mlin model": "2", "cpmlin model": "1", "msopen model": "3", msopen_model: "1", disp: "4", tranmodel: "1", er: "4", ere: "2", ero: "2" },
 });
+for (const type of ["nmf", "pmf", "nhfet", "phfet"]) Object.assign(VALUES, { [`${type} m`]: "2", [`${type} mc`]: "2" });
+for (const name of ["mt1", "mt2", "mv1"]) VALUES[name] = "2";
+Object.assign(VALUES, { gatemod: "1", flcomp: "2.3", ...{ "nhfet level": "5", "phfet level": "5" } });
+for (const name of ["flnqs", "flcono", "flsh", "tunode"]) VALUES[name] = "1";
+Object.assign(VALUES, { cfbe: "-1", ajei: "2", aljei: "2", ajep: "2", aljep: "2" });
 for (const name of ["r", "l", "g", "c", "rs"]) VALUES[`cpl ${name}`] = "1 0 1";
 for (const name of ["atod", "dtoa"]) for (const at of [1, 2, 3, 4]) VALUES[`${name}${at}`] = "part";
 ["0", "1", "x", "r", "f", "z"].forEach((state, at) => (VALUES[`s${at}name`] = state));
@@ -143,6 +151,7 @@ const MOSFET: Together[] = [
 const DIODE: Together[] = [[["tbv2", "tikf", "ibvl", "nbvl"], ["bv=9", "ikf=1", "ibvl=1u"]]];
 const BIPOLAR: Together[] = [[["vo", "gamma", "qco", "quasimod", "vg", "cn", "d"], ["rco=1", "quasimod=1"]]];
 const LIMITS: Together[] = [[["out_lower_limit", "out_upper_limit"], ["out_lower_limit=0", "out_upper_limit=1"]]];
+const HFET: Together[] = [[["a1", "a2", "mv1", "phib", "talpha", "mt1", "mt2", "ck1", "ck2", "cm1", "cm2", "cm3", "astar"], ["gatemod=1"]]];
 const SIZE: Together[] = [[["narrow", "short"], ["cj=1"]]];
 /** Those of a VBIC transistor count at its level only, and some with its temperature node. */
 const VBIC_HEAT = ["rth", "cth", "selft"];
@@ -159,6 +168,7 @@ const TOGETHER: Record<string, Together[]> = {
   ...{ int: LIMITS, d_dt: LIMITS, c: SIZE, cap: SIZE },
   delay: [[["delmin", "delmax"], ["has_delay_cnt=true"]]],
   ...{ vdmos: POWER_MOSFET, vdmosn: POWER_MOSFET, vdmosp: POWER_MOSFET },
+  ...{ nhfet: HFET, phfet: HFET },
   ...{ nmos: MOSFET, pmos: MOSFET, d: DIODE, npn: BIPOLAR, pnp: BIPOLAR },
 };
 const PART = `\`include "disciplines.vams"
@@ -177,8 +187,40 @@ module both(a, y); input a; output y; electrical a; reg y; initial y = 0; analog
   ...{ "rom.hex": ":0100000001FE\n:00000001FF\n", "grid.txt": "2 2 0 1 0 1 1 2 3 4", "cube.txt": "2 2 2 0 1 0 1 0 1 1 2 3 4 5 6 7 8" },
 };
 
+/** Complete cards for each entry of a model that is made of cards. */
+const CARDS: Record<string, string> = {
+  options: "options defa=1p",
+  "x.mesh": "x.mesh loc=2 n=21",
+  domain: "domain num=1 material=1",
+  material: "material num=1 silicon",
+  doping: "doping unif n.type conc=1e16",
+  models: "models srh",
+  mobility: "mobility material=1 mumax=1000",
+  method: "method itlim=30",
+};
+
+const BASE = [
+  "options base.depth=0.5 base.area=0.1 base.length=1",
+  "doping unif p.type conc=1e17 x.l=0 x.h=0.7",
+  "doping unif n.type conc=1e19 x.l=0 x.h=0.3",
+];
+
+test.each([
+  ["numd", "D1 a 0 x", []],
+  ["nbjt", "Q1 a a 0 x", BASE],
+] as const)("cards of a device from its doping: %s", (type, element, base) => {
+  const names = MODELS.find(({ types }) => types.includes(type))?.parameters.map(({ name }) => name) ?? [];
+  expect(names).toEqual(["level", ...Object.keys(CARDS)]);
+  const said = (...more: string[]) => {
+    const cards = ["x.mesh loc=0 n=1", ...Object.values(CARDS), ...base, ...more].map((card) => `+ ${card}`);
+    return messages(...BIAS, element, `.model x ${type} level=1`, ...cards);
+  };
+  expect(said()).toBe("");
+  expect(said("bogus num=1")).toContain("there is no card `bogus`");
+});
+
 describe("model parameters", () => {
-  const cases = MODELS.flatMap(({ types, levels = [""], parameters }) => {
+  const cases = MODELS.filter(({ types }) => !types.some((type) => ["numd", "nbjt"].includes(type))).flatMap(({ types, levels = [""], parameters }) => {
     // Some that PSpice checks have no effect, and the reference says so.
     const checked = parameters.filter(({ summary }) => !summary.includes("not checked"));
     const names = checked.flatMap(({ name, aliases }) => [name, ...aliases]);
@@ -227,11 +269,14 @@ const FORMS: Record<string, string[]> = {
   "Voltage-controlled switch": ["S2 a b a 0 x $\n.model x sw"],
   "Current-controlled switch": ["W2 a b V1 x $\n.model x csw"],
   Diode: ["D2 a 0 x $\n.model x d", ...["w=1u l=1u", "w=1u", "l=1u"].map((size) => `D2 a 0 x ${size} $\n.model x d(level=3)`)],
-  "Bipolar transistor": ["Q2 a a 0 x $\n.model x npn", "Q2 a a 0 x $\n.model x npn(level=4)"],
+  "Bipolar transistor": ["Q2 a a 0 x $\n.model x npn", "Q2 a a 0 x $\n.model x npn(level=4)", "Q2 a a 0 x $\n.model x npn(level=8)"],
   JFET: ["J2 a 0 0 x $\n.model x njf", "J2 a 0 0 x $\n.model x njf(level=2)"],
-  "MESFET, or IGBT of PSpice and LTspice": ["Z2 a 0 0 x $\n.model x nmf", `${PSPICE}\nZ2 a 0 0 x $\n.model x nigbt`],
+  "MESFET or HFET, or IGBT of PSpice and LTspice": [
+    ...["nmf", "nmf(level=2)", "nhfet"].map((type) => `Z2 a 0 0 x $\n.model x ${type}`),
+    `${PSPICE}\nZ2 a 0 0 x $\n.model x nigbt`,
+  ],
   MOSFET: [
-    ...["", "(level=8)", "(level=14)"].map((level) => `M2 a a 0 0 x $\n.model x nmos${level}`),
+    ...["", "(level=8)", "(level=14)", "(level=58)", "(level=4 tox=0.02)"].map((level) => `M2 a a 0 0 x $\n.model x nmos${level}`),
     "M2 a a 0 x $\n.model x vdmos",
   ],
   "Lossless transmission line": ["T2 a 0 b 0 z0=50 $", "T2 a 0 b 0 td=1n $", "T2 a 0 b 0 z0=50 f=1g $"],
@@ -329,4 +374,37 @@ test("functions and constants", () => {
     expect([name, said(`${name}(${values})`)]).toEqual([name, ""]);
   }
   for (const [name] of CONSTANTS) expect([name, said(name)]).toEqual([name, ""]);
+});
+
+/** A file with what completion inserts, at a place where it belongs. */
+function systemFile({ words: [word], level, template }: LanguageReference): string {
+  const text = template.replace(/\$\{([^{}]*)\}/g, "$1");
+  const inside = (here: string) => (level === here && word !== "modport" ? text : "");
+  return `package shared; endpackage
+${inside("file")}
+interface bus; logic valid; logic [7:0] data; ${word === "modport" ? text : ""} endinterface
+module part(input logic a, clk, enable, d, output logic y, q);
+int count = 0, array [4]; logic [7:0] sum = 0;
+${inside("module")}
+function automatic int f(input int value);
+int n = 0, y = 0;
+while (n < 3) begin n++; ${inside("statement")} end
+return y;
+endfunction
+initial count = f(0);
+localparam int n = 9; logic [7:0] value = 1;
+${level === "expression" ? `initial sum = ${text};` : ""}
+endmodule
+`;
+}
+
+test("words of SystemVerilog", () => {
+  const said = (text: string) => messagesWith({ "part.sv": text }, ".hdl part.sv", ...BIAS, "N2 a a a a y q part", "R2 y 0 1k", "R3 q 0 1k");
+  expect(said("module part(input logic a); bogus endmodule")).not.toBe("");
+  for (const one of SYSTEM_VERILOG) {
+    for (const word of one.words.filter((word) => !/^(end.*|packed)$/.test(word))) {
+      const template = one.template.replace(one.words[0] ?? "", () => word);
+      expect([word, said(systemFile({ ...one, template }))]).toEqual([word, ""]);
+    }
+  }
 });

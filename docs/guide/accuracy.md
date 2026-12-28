@@ -128,6 +128,33 @@ of a value at any terminal, with everything below 0.1 pA, 0.1 pS, 0.01 aF and 1e
 `tools/compare_bsim.py` repeats the comparison. [Foundry models](pdk.md#agreement-with-ngspice) has the same for the
 transistors of two open PDKs.
 
+Older versions, the transistors on an insulator and other models were compared with ngspice 47 on random cards, each at a random voltage at
+every pin, temperature from -50 to 150 °C and size, of both polarities. `tools/compare_random.py` repeats it; the files in
+`tools/random` say what the cards vary:
+
+| Model | Cards compared | Currents |
+| --- | ---: | --- |
+| BSIM1, level 4 | 2,400 | 1e-5, and 2.2e-2 below 0.1 V of drain voltage |
+| BSIM2, level 5 | 1,800 | 1e-5, but for one card where ngspice gives 1e200 A |
+| BSIM3 3.0 | 1,650 | 4e-4, two cards 1.4e-3 and 1.3e-2 |
+| BSIM3 3.1 | 1,750 | 3e-4, one card 6e-3 |
+| BSIMSOI 4.4, levels 10 and 58 | 3,000 | 6e-7 |
+| BSIM3SOI PD, level 57 | 1,350 | 2e-5 |
+| BSIM3SOI DD, level 56 | 1,800 | 1e-7, and 2.5e-4 on cards with a negative `rdsw` |
+| BSIM3SOI FD, level 55 | 1,500 | 7e-7 |
+| HICUM Level 2 | 1,200 | 1e-3, but for some ten cards in avalanche breakdown, where the two programs may find different solutions |
+| MESFET, levels 2 to 4 | 1,400 | 2e-4 |
+| HFET, levels 5 and 6 | 1,100 | 2e-5, but for one card with amperes at the gate |
+
+- **Conductances, capacitances and noise** differ more often, on 1 to 84 % of the cards, and on all of levels 55 and 56 for the
+  substrate. Where that was followed up, the currents of ngspice itself, over a small step of a voltage or during a ramp, agreed with Ohmic: see [differences](differences-from-ngspice.md#different-results).
+- **HICUM** was also compared with the results that its authors publish for version 2.4.0. With their physical constants currents agree to
+  8e-8, small-signal values to 1e-9 and noise to 3e-11; with those of Ohmic, which are newer, to 0.3 %.
+- **Transistors on an insulator** with a floating body, with six or seven nodes, and with `rbodymod=1` in reverse were compared on some 200 cards each:
+  currents above 1 nA agree within 1e-7, and at level 57 without `m` within 2e-6. HFETs with `gatemod=0` agree within 2e-6 on 200 cards.
+- **Not compared on random cards:** self-heating of levels 55 to 57, which is [different](differences-from-ngspice.md#different-results), and p-channel
+  MESFETs and HFETs, which only have single reference points.
+
 ## Very tight tolerances
 
 Numbers have about 16 digits. Over a time step of a femtosecond, the last digit of a charge can be a larger

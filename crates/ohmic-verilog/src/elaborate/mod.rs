@@ -1,35 +1,51 @@
 //! From the modules of a file to one [`Design`]: names get their meaning, parameters their
 //! values, and the hierarchy is written out.
 //!
-//! - `scope` finds names, `declare` enters them.
-//! - `module` goes through the items of a module and places the modules inside it.
-//! - `drive` has what drives nets: assignments, gates and pins.
+//! - `scope` finds names, `path` those with points, and `declare` enters them.
+//! - `module` goes through the items of a module and places the modules inside it, `array` has
+//!   several at once.
+//! - `drive` has what drives nets: assignments, gates and pins, and `primitive` those with tables.
 //! - `expression`, `constant` and `location` turn expressions into nodes of the design.
 //! - `analog`, `border`, `nets`, `meet` and `flat` have the analog half of a mixed module.
 //! - `wreal` joins ports and nets with real numbers.
-//! - `statement`, `routine` and `system` turn procedures into steps, and `dump` finds the signals
-//!   of `$dumpvars`.
+//! - `statement`, `routine` and `system` turn procedures into steps, `process` has those that run
+//!   beside each other, `hold` has `force`, `effect` system functions with files and random numbers, and `dump` finds
+//!   the signals of `$dumpvars`.
 
 mod analog;
+mod array;
 mod border;
+mod comb;
 mod constant;
+mod control;
+mod data;
 mod declare;
 mod drive;
 mod dump;
+mod effect;
 mod expression;
 mod flat;
+mod hold;
 mod location;
 mod meet;
 mod module;
 mod nets;
+mod package;
+mod path;
+mod primitive;
+mod process;
 mod real;
 mod routine;
 mod scope;
+mod select;
+mod specify;
 mod statement;
+mod switch;
 mod system;
+mod typed;
 mod wreal;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use ohmic_base::{CancelToken, Severity};
@@ -37,14 +53,15 @@ use ohmic_veriloga::text::Token;
 use ohmic_veriloga::{Place, Problem, SourceFiles, Sources, code};
 
 use crate::bits::Bits;
-use crate::design::{Code, Design, Expr, ExprId, Fill, Node, SignalId};
+use crate::design::{Code, Delays, Design, Expr, ExprId, Extent, Fill, FunctionId, Node, SignalId};
 use crate::limits::{LEVELS, Limits};
 use crate::machine::Evaluator;
 use crate::problem::Checked;
-use crate::tree::{Connect, Module, NetKind, Resolve};
+use crate::tree::{Connect, Item, Module, NetKind, Primitive, Resolve, Special, Word};
 use analog::Half;
+use data::Data;
 use meet::Meeting;
-use scope::Scope;
+use scope::{Scope, ScopeId, Symbol, View};
 
 pub(crate) use constant::Value;
 pub(crate) use module::declarations;
@@ -57,6 +74,7 @@ const PARTS_BETWEEN_LOOKS: usize = 1 << 12;
 /// What the elaborator works with.
 pub(crate) struct Surroundings<'a> {
     pub(crate) modules: &'a [Module],
+    pub(crate) primitives: &'a [Primitive],
     /// Whether the file is written in Verilog-AMS.
     pub(crate) is_mixed: bool,
     /// Its natures and disciplines, and which of the disciplines are continuous.
@@ -66,6 +84,8 @@ pub(crate) struct Surroundings<'a> {
     pub(crate) connects: &'a [Connect],
     pub(crate) resolves: &'a [Resolve],
     /// The texts of the file.
+    /// Whether the file is written in SystemVerilog.
+    pub(crate) is_system: bool,
     pub(crate) sources: &'a Sources,
     /// What the analog compiler may do.
     pub(crate) models: &'a ohmic_veriloga::Limits,
@@ -93,6 +113,12 @@ pub(crate) fn elaborate(
         around,
         design,
         scopes: Vec::new(),
+        bodies: Vec::new(),
+        overrides: Vec::new(),
+        switches: Vec::new(),
+        ties: Vec::new(),
+        net_delays: Vec::new(),
+        path_outputs: specify::PathOutputs::new(),
         problems: Vec::new(),
         is_stopped: false,
         parts: 0,
@@ -102,7 +128,13 @@ pub(crate) fn elaborate(
         evaluator: Evaluator::new(around.cancel),
         exponent: module::finest(around.modules, index),
         code: Code::default(),
+        present: 0,
         blocks: Vec::new(),
+        extents: HashMap::new(),
+        disables: Vec::new(),
+        seed: None,
+        monitors: 0,
+        outputs: HashMap::new(),
         routine: None,
         locals: Vec::new(),
         half: Half::default(),
@@ -115,13 +147,19 @@ pub(crate) fn elaborate(
         numbers: HashMap::new(),
         has_open_numbers: false,
         dumps: Vec::new(),
+        state: State::default(),
     };
     elaborator.design.precision = elaborator.exponent;
     let flat = flat_name(module, &parameters);
     elaborator.top(module, index, parameters);
     elaborator.join_halves();
+    elaborator.finish_bodies();
+    elaborator.finish_disables();
+    elaborator.finish_writes();
     let is_error = |problem: &Problem| problem.severity == Severity::Error;
     if !elaborator.problems.iter().any(is_error) {
+        let result = elaborator.finish_switches().and_then(|()| elaborator.finish_delays());
+        elaborator.check(result);
         elaborator.finish_nets();
         let result = elaborator.finish_dumps();
         elaborator.check(result);
@@ -143,6 +181,7 @@ fn flat_name(module: &Module, parameters: &[(String, Value)]) -> String {
         Value::Bits(bits, signed) => {
             format!("{name}={:e}", bits.to_f64(*signed).unwrap_or_default())
         }
+        Value::Type(_) => name.clone(),
     });
     let values: Vec<String> = values.collect();
     format!("{} ({})", module.name.text, values.join(" "))
@@ -150,8 +189,49 @@ fn flat_name(module: &Module, parameters: &[(String, Value)]) -> String {
 
 /// A block or task that `disable` can leave, with the jumps that wait for its end.
 struct Leave {
+    /// Where it is declared.
+    home: ScopeId,
     name: Arc<str>,
     jumps: Vec<usize>,
+}
+
+/// What only the text of SystemVerilog needs.
+#[derive(Default)]
+struct State {
+    /// The scope of what stands outside of modules, and those of packages.
+    unit: Option<ScopeId>,
+    package_scopes: HashMap<Arc<str>, ScopeId>,
+    /// Values for parameters that are declared among the other names.
+    given_later: HashMap<ScopeId, module::Given>,
+    /// The enumerations that have entered their names, by the place of their text.
+    enums: HashMap<(ScopeId, Place), Arc<Data>>,
+    /// The arguments and results of functions in SystemVerilog.
+    function_kinds: HashMap<FunctionId, (Vec<View>, Arc<Data>)>,
+    /// The scopes of blocks without names.
+    unnamed: HashMap<(ScopeId, Place), ScopeId>,
+    unnamed_blocks: usize,
+    /// Variables of blocks and routines, which only one process sees at a time.
+    private: HashSet<SignalId>,
+    /// Variables declared with `const`.
+    constants: HashSet<SignalId>,
+    /// Variables that something drives continuously.
+    driven: HashMap<SignalId, Word>,
+    /// Variables with a value in their declaration.
+    started: Vec<(SignalId, Word)>,
+    /// All assignments in procedures.
+    writes: Vec<comb::Write>,
+    /// The process from time zero whose code is written, and what it is.
+    owner: u32,
+    special: Option<Special>,
+    /// The scope of the present function or task, if that is automatic.
+    automatic: Option<ScopeId>,
+    /// The scope in which the present function or task is declared.
+    home: Option<ScopeId>,
+    /// The static variables of routines, which all copies of a routine share.
+    kept: HashMap<(ScopeId, Place), Symbol>,
+    /// The result of the present function.
+    result: Option<View>,
+    present_scope: ScopeId,
 }
 
 /// The function or task whose text is being read.
@@ -159,12 +239,46 @@ struct Leave {
 enum Routine {
     Function,
     Task,
+    /// A function that is written out where it is used, maybe inside of another one.
+    Inlined {
+        in_function: bool,
+    },
+    /// The code of a `final`, which cannot wait either.
+    Final,
+}
+
+impl Routine {
+    /// Whether time can pass in it.
+    const fn can_wait(self) -> bool {
+        matches!(self, Self::Task)
+    }
+
+    /// Whether its code belongs to a function that is called while it runs.
+    const fn is_in_function(self) -> bool {
+        matches!(self, Self::Function | Self::Inlined { in_function: true })
+    }
+}
+
+/// A parameter that `defparam` sets: the paths that it may mean, and whether one was found.
+struct Override {
+    paths: Vec<String>,
+    value: Value,
+    place: Place,
+    is_used: bool,
 }
 
 struct Elaborator<'a> {
     around: &'a Surroundings<'a>,
     design: Design,
     scopes: Vec<Scope>,
+    /// Bodies whose assignments and procedures come when the whole hierarchy is known.
+    bodies: Vec<(ScopeId, &'a [Item])>,
+    overrides: Vec<Override>,
+    switches: Vec<switch::Switch>,
+    ties: Vec<switch::Tie>,
+    /// Nets with a delay of their own.
+    net_delays: Vec<(SignalId, Delays, Place)>,
+    path_outputs: specify::PathOutputs,
     problems: Vec<Problem>,
     /// Set when a limit is reached or somebody stopped the work.
     is_stopped: bool,
@@ -179,7 +293,19 @@ struct Elaborator<'a> {
     exponent: i32,
     /// The steps of the present process.
     code: Code,
+    /// The number of that process.
+    present: u32,
     blocks: Vec<Leave>,
+    /// The steps of all named blocks and tasks, by the scope that declares them.
+    extents: HashMap<(ScopeId, Arc<str>), Vec<Extent>>,
+    /// What every `disable` names that is no jump.
+    disables: Vec<(ScopeId, Word)>,
+    /// The seed of `$random` without one.
+    seed: Option<SignalId>,
+    /// How often `$monitor` stands in the text that is written out.
+    monitors: u32,
+    /// The outputs of tables without a state, by the address of the table.
+    outputs: HashMap<usize, Arc<[u8]>>,
     routine: Option<Routine>,
     /// The signals that the present function has declared.
     locals: Vec<SignalId>,
@@ -202,6 +328,7 @@ struct Elaborator<'a> {
     has_open_numbers: bool,
     /// What the tasks `$dumpvars` ask for, by their numbers.
     dumps: Vec<dump::DumpRequest>,
+    state: State,
 }
 
 impl Elaborator<'_> {

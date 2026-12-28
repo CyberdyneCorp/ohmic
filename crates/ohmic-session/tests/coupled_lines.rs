@@ -703,3 +703,18 @@ fn an_open_wire_rests_without_charge() {
     let table = run(&format!("{circuit}.tran 0.1n 5n\n"));
     assert!(column(&table, "v(a)").iter().all(|v| (v - driven * 0.6 / 0.9).abs() < 1e-6));
 }
+
+/// A current that flows into an open wire has no place to go, so there is no operating point. Beside
+/// 100 A it is as small as a rounding error, and must not pass for one.
+#[test]
+fn a_small_current_into_an_open_wire_is_no_rounding_error() {
+    for current in ["1e-13", "1e-15"] {
+        let outcome = try_run(&format!(
+            "V1 p 0 10\nR1 p 0 0.1\nQ1 p b e qn\nVb b 0 5\nRe e 0 1\n\
+             .model qn npn(is=1e-15 rb=1 rc=0.01)\nP1 e a 0 b c 0 pl\n\
+             .model pl cpl r=0.2 0 0.2 l=87n 78n 87n c=0.9p -0.6p 0.9p g=0 0 0 length=2\n\
+             I1 0 a {current}\n.op"
+        ));
+        assert!(matches!(outcome, Err(SimError::Singular { .. })), "{current}: {outcome:?}");
+    }
+}

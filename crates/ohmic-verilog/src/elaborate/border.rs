@@ -10,7 +10,7 @@ use super::analog::{indices, number, with_end};
 use super::declare::Shape;
 use super::scope::{Extent, Role, ScopeId, Symbol, View};
 use crate::bits::Bits;
-use crate::design::{Code, CodeId, ExprId, Fill, Heard, Node, Op, SignalId, Told};
+use crate::design::{ExprId, Fill, Heard, Node, Op, SignalId, Told};
 use crate::parse;
 use crate::problem::Checked;
 use crate::tree::{Binary, Declared, Kind as Type, Word};
@@ -170,15 +170,14 @@ impl Elaborator<'_> {
             arrays: Vec::new(),
             signed: false,
             role: Role::Variable,
+            data: None,
         };
-        self.code = Code::default();
+        self.begin_process();
         let events = crate::tree::Timing::Events(vec![term.clone()]);
         self.wait(scope, &events, place)?;
         self.code.push(Op::Assign(Box::new(Self::whole_target(&view)), next), place);
         self.code.push(Op::Jump(0), place);
-        let code = std::mem::take(&mut self.code);
-        self.design.codes.push(code);
-        self.design.processes.push(CodeId(self.design.codes.len() as u32 - 1));
+        self.end_process();
         Ok(count)
     }
 

@@ -46,6 +46,7 @@ The message names the line and the place in it. Two cures:
 - **Ask first**, with `on === 1'b1 ? 5 : 0`. `===` compares unknown bits as well, so it always has an answer. Use it
   where an unknown level may come from outside, as in a [connect module](bridges.md). Here it would hide the fault: the lamp
   stays dark for ever, because the inverse of unknown is unknown.
+  <!-- try: circuit 1: in blinker.vams: always @(posedge clk) -> initial on = 0; always @(posedge clk) -->
 
 ## No operating point
 
@@ -116,14 +117,15 @@ C1 cap 0 1n
 .end
 ```
 
+<!-- slide: C1 cap 0 [200p to 3n] -->
+
 Without `uic` there is no message, and no oscillation either: `on` begins with 1, `cap` rests at 5 V, and a voltage
 that never moves crosses nothing. `v(cap)` stays at 5.0 V<!-- = low with .tran 10n 50u ; .meas tran low min v(cap) -->.
 
 **By hand:** from 2 V to 3 V, with 5 V as the goal, it takes 10 us · ln(3 / 2) = 4.05 us, and as long from 3 V to 2 V.
 Together 8.11 us, and each ramp of 10 ns adds a little: 8.13 us<!-- = period -->.
 
-Use `uic` only where you need it. Everything that it skips has to be right without it. The input pins of digital modules,
-for example, show a 1 for the first moment, which `posedge` takes for an edge.
+Use `uic` only where you need it. Everything that it skips has to be right without it.
 
 ## A loop without delay
 
@@ -152,6 +154,7 @@ N1 q clock
 Its period is 0.80 ns<!-- = period -->. Now change the first line to `` `timescale 1ns / 1ns `` and run it again. After a
 moment on this page, or some seconds in the program on your computer, you read "the module does not come to rest at this
 time; is there a loop without delay?".
+<!-- try to fail: circuit 4: in clock.v: 1ns / 1ps -> 1ns / 1ns -->
 
 There *is* a delay, 0.4 ns. But the precision is 1 ns now, so it is rounded to zero, and `q` changes endlessly at one
 time. Choose the precision finer than every delay. The same message comes for `always` without any delay or event, and

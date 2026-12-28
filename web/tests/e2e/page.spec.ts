@@ -35,7 +35,8 @@ test("the first view does not load the parts of the simulator", async ({ page })
 test("without the WebAssembly file, recorded results stay and say so", async ({ page }) => {
   await page.route("**/*.wasm", (route) => route.abort());
   await page.goto("./");
-  await expect(lamp(page)).toHaveText(/^Recorded result: /);
+  // The page tries again for some seconds first.
+  await expect(lamp(page)).toHaveText(/^Recorded result: /, { timeout: 20_000 });
   await expect(instrument(page).locator(".tube-legend")).toContainText("v(out)");
 });
 

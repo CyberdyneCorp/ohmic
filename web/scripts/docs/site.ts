@@ -206,6 +206,7 @@ async function readPage(source: Source, links: Links): Promise<Page> {
     const content = await render(markdown ?? read(from), {
       link: (href) => links.follow(from, href),
       picture: (href) => read(join(dirname(from), href)),
+      runs: from.startsWith("docs/tutorial/"),
     });
     return { path, short, source: from, generated: markdown !== undefined, content };
   } catch (error) {

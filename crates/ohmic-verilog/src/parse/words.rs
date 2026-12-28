@@ -18,6 +18,24 @@ pub(super) fn is_reserved(word: &str) -> bool {
     RESERVED.split(' ').any(|reserved| reserved == word)
 }
 
+/// The words that IEEE 1800-2017, annex B, adds to those of Verilog. `wreal` is no word there.
+const SYSTEM_WORDS: &str = "accept_on alias always_comb always_ff always_latch assert assume before \
+    bind bins binsof bit break byte chandle checker class clocking const constraint context continue \
+    cover covergroup coverpoint cross dist do endchecker endclass endclocking endgroup endinterface \
+    endpackage endprogram endproperty endsequence enum eventually expect export extends extern final \
+    first_match foreach forkjoin global iff ignore_bins illegal_bins implements implies import inside \
+    int interconnect interface intersect join_any join_none let local logic longint matches modport \
+    nettype new nexttime null package packed priority program property protected pure rand randc \
+    randcase randsequence ref reject_on restrict return s_always s_eventually s_nexttime s_until \
+    s_until_with sequence shortint shortreal soft solve static string strong struct super \
+    sync_accept_on sync_reject_on tagged this throughout timeprecision timeunit type typedef union \
+    unique unique0 until until_with untyped var virtual void wait_order weak wildcard with within";
+
+/// Whether SystemVerilog reserves a word.
+pub(super) fn is_system_word(word: &str) -> bool {
+    word != "wreal" && is_reserved(word) || SYSTEM_WORDS.split(' ').any(|known| known == word)
+}
+
 pub(super) fn net(word: &str) -> Option<NetKind> {
     Some(match word {
         "wire" | "tri" => NetKind::Wire,
@@ -27,6 +45,8 @@ pub(super) fn net(word: &str) -> Option<NetKind> {
         "tri1" => NetKind::Pulled(true),
         "supply0" => NetKind::Supply(false),
         "supply1" => NetKind::Supply(true),
+        "uwire" => NetKind::Single,
+        "trireg" => NetKind::Stored(Strength::Medium),
         "wreal" => NetKind::Real,
         _ => return None,
     })
@@ -46,6 +66,18 @@ pub(super) fn gate(word: &str) -> Option<Gate> {
         "bufif1" => Gate::Switched { active: true, inverts: false },
         "notif0" => Gate::Switched { active: false, inverts: true },
         "notif1" => Gate::Switched { active: true, inverts: true },
+        "nmos" => Gate::Switch(Some(true), false),
+        "pmos" => Gate::Switch(Some(false), false),
+        "cmos" => Gate::Switch(None, false),
+        "rnmos" => Gate::Switch(Some(true), true),
+        "rpmos" => Gate::Switch(Some(false), true),
+        "rcmos" => Gate::Switch(None, true),
+        "tran" => Gate::Tie(None, false),
+        "tranif0" => Gate::Tie(Some(false), false),
+        "tranif1" => Gate::Tie(Some(true), false),
+        "rtran" => Gate::Tie(None, true),
+        "rtranif0" => Gate::Tie(Some(false), true),
+        "rtranif1" => Gate::Tie(Some(true), true),
         "pullup" => Gate::Pull(true),
         "pulldown" => Gate::Pull(false),
         _ => return None,
@@ -77,7 +109,7 @@ pub(super) fn scale(text: &str) -> Option<Timescale> {
 }
 
 /// The power of ten of a time such as `100ps`.
-fn power(text: &str) -> Option<i32> {
+pub(super) fn power(text: &str) -> Option<i32> {
     let digits = text.trim_end_matches(|letter: char| letter.is_ascii_alphabetic());
     let count = match digits {
         "1" => 0,

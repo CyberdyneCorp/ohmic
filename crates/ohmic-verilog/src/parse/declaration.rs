@@ -7,25 +7,28 @@ use super::Parser;
 use super::words::{net, strength};
 use crate::problem::Checked;
 use crate::tree::{
-    Declaration, Declared, Direction, Kind, NetKind, Preset, Range, Strength, Strengths, Type,
+    Declaration, Declared, Direction, Kind, NetKind, Preset, Range, Shape, Strength, Strengths,
+    Type,
 };
 
 impl Parser {
     /// A declaration without its semicolon, if there is one here.
     pub(super) fn declaration(&mut self) -> Checked<Option<Declaration>> {
+        if self.is_system {
+            return self.system_declaration();
+        }
         if self.discipline().is_some() {
             return self.signals().map(Some);
         }
         let Token::Word(word) = self.kind().clone() else { return Ok(None) };
         Ok(Some(match &*word {
-            "parameter" | "localparam" => self.parameters(&*word == "localparam")?,
+            "parameter" | "localparam" | "specparam" => self.parameters(&*word != "parameter")?,
             "genvar" => {
                 self.at += 1;
                 Declaration::Genvar(self.list(Self::name)?)
             }
             "input" | "output" | "inout" | "reg" | "integer" | "time" | "event" | "real"
             | "realtime" => self.signals()?,
-            "trireg" | "uwire" | "specparam" => return self.unsupported(),
             word if net(word).is_some() || self.net_types.contains(word) => self.signals()?,
             _ => return Ok(None),
         }))
@@ -66,7 +69,7 @@ impl Parser {
             }
             discipline = Some((self.name()?.text, is_continuous));
         }
-        Ok(Type { kind, signed: false, range: None, discipline })
+        Ok(Type { kind, discipline, ..Type::default() })
     }
 
     /// `wire real`, which SystemVerilog has for `wreal`.
@@ -127,21 +130,31 @@ impl Parser {
         if self.is_sign("[") {
             kind.range = Some(self.range()?);
         }
+        if self.is_system && self.is_sign("[") {
+            let mut ranges: Vec<Range> = kind.range.take().into_iter().collect();
+            while self.is_sign("[") {
+                ranges.push(self.range()?);
+            }
+            kind.shape = Some((Shape::Bits { width: None, is_two_state: false }, ranges));
+        }
         Ok(kind)
     }
 
-    fn range(&mut self) -> Checked<Range> {
+    pub(super) fn range(&mut self) -> Checked<Range> {
         self.expect("[")?;
         let left = self.expression()?;
         self.expect(":")?;
         let right = self.expression()?;
         self.expect("]")?;
-        Ok(Range { left, right })
+        Ok(Range { left, right, is_length: false })
     }
 
-    fn signals(&mut self) -> Checked<Declaration> {
+    pub(super) fn signals(&mut self) -> Checked<Declaration> {
         let direction = self.direction();
-        let kind = self.signal_type()?;
+        let mut kind = self.signal_type()?;
+        if let Some(Kind::Net(NetKind::Stored(charge))) = &mut kind.kind {
+            *charge = self.charge()?.unwrap_or(*charge);
+        }
         let is_net = matches!(kind.kind, Some(Kind::Net(_)));
         let place = self.place();
         let strengths = if is_net { self.strengths()? } else { None };
@@ -150,6 +163,11 @@ impl Parser {
         }
         let kind = self.vector(kind)?;
         let delays = if is_net { self.delays()? } else { Vec::new() };
+        if let (Some(Kind::Net(NetKind::Stored(_))), Some(decay)) = (kind.kind, delays.get(2)) {
+            return Err(
+                Problem::unsupported(decay.place, "the time after which a charge is lost").into()
+            );
+        }
         let names = self.list(Self::declared)?;
         if strengths.is_some()
             && let Some(idle) = names.iter().find(|declared| declared.value.is_none())
@@ -158,12 +176,27 @@ impl Parser {
             return Err(Problem::error(code::SYNTAX, idle.name.place, message).into());
         }
         let strengths = strengths.unwrap_or(match kind.kind {
-            Some(Kind::Net(NetKind::Supply(_))) => {
-                Strengths { zero: Strength::Supply, one: Strength::Supply }
-            }
+            Some(Kind::Net(NetKind::Supply(_))) => Strengths::SUPPLY,
             _ => Strengths::STRONG,
         });
         Ok(Declaration::Signals { direction, kind, names, strengths, delays })
+    }
+
+    /// `(large)` after `trireg`, if it is there.
+    fn charge(&mut self) -> Checked<Option<Strength>> {
+        let Token::Word(word) = self.ahead(1) else { return Ok(None) };
+        let charge = match &**word {
+            "small" => Strength::Small,
+            "medium" => Strength::Medium,
+            "large" => Strength::Large,
+            _ => return Ok(None),
+        };
+        if !self.is_sign("(") {
+            return Ok(None);
+        }
+        self.at += 2;
+        self.expect(")")?;
+        Ok(Some(charge))
     }
 
     pub(crate) fn no_strength(place: Place) -> Box<Problem> {
@@ -172,6 +205,9 @@ impl Parser {
     }
 
     fn declared(&mut self) -> Checked<Declared> {
+        if self.is_system {
+            return self.variable();
+        }
         let name = self.name()?;
         let mut array = Vec::new();
         while self.is_sign("[") {
@@ -209,7 +245,7 @@ impl Parser {
         Ok(Some(pair))
     }
 
-    fn parameters(&mut self, is_local: bool) -> Checked<Declaration> {
+    pub(super) fn parameters(&mut self, is_local: bool) -> Checked<Declaration> {
         self.at += 1;
         let kind = self.parameter_type()?;
         let values = self.list(Self::parameter)?;

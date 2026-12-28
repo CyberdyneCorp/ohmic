@@ -4,7 +4,12 @@ mod declaration;
 mod expression;
 mod mixed;
 mod module;
+mod primitive;
+mod specify;
 mod statement;
+mod system;
+mod types;
+mod value;
 mod words;
 
 use std::collections::HashSet;
@@ -18,38 +23,58 @@ use crate::problem::Checked;
 use crate::tree::{EventTerm, Expr, File, Timescale, Word};
 use mixed::Known;
 pub(crate) use mixed::{is_analog_event, is_mixed};
-use words::{is_reserved, scale};
+use words::{is_reserved, is_system_word, scale};
 
 /// What a file without `` `timescale `` counts in: 1 ns, with a precision of 1 ps. The standard leaves
 /// this open.
 const USUAL: Timescale = Timescale { unit: -9, precision: -12 };
 
-/// Reads all modules of a file. `tokens` ends with [`Kind::End`].
+/// The language of a file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Tongue {
+    /// IEEE 1364-2005
+    Verilog,
+    /// Verilog-AMS
+    Mixed,
+    /// IEEE 1800-2017
+    System,
+}
+
 /// Whether each discipline of a file is continuous.
 type Disciplines = std::collections::HashMap<Arc<str>, bool>;
 
-pub(crate) fn parse(tokens: Vec<Token>, is_mixed: bool) -> Checked<(File, Disciplines)> {
+/// Reads all modules of a file. `tokens` ends with [`Kind::End`].
+pub(crate) fn parse(tokens: Vec<Token>, tongue: Tongue) -> Checked<(File, Disciplines)> {
     let (tokens, settings) = without_directives(tokens)?;
+    let is_mixed = tongue == Tongue::Mixed;
     let known = is_mixed.then(Known::default);
-    let net_types = HashSet::new();
-    let mut parser = Parser { tokens, settings, at: 0, nesting: 0, known, net_types };
+    let mut parser = Parser::new(tokens, settings, known);
+    if tongue == Tongue::System {
+        parser.is_system = true;
+        let mut file = parser.system_file()?;
+        file.warnings = parser.warnings;
+        return Ok((file, Disciplines::new()));
+    }
     if is_mixed {
-        let file = parser.mixed_file()?;
+        let mut file = parser.mixed_file()?;
+        file.warnings = parser.warnings;
         return Ok((file, parser.known.map(|known| known.disciplines).unwrap_or_default()));
     }
     let mut file = File::default();
     while *parser.kind() != Kind::End {
-        if !parser.net_type()? {
+        if parser.is_word("primitive") {
+            file.primitives.push(parser.primitive()?);
+        } else if !parser.net_type()? {
             file.modules.push(parser.module()?);
         }
     }
+    file.warnings = parser.warnings;
     Ok((file, Disciplines::new()))
 }
 
 /// Reads a piece of digital text that stands in analog code. `tokens` ends with [`Kind::End`].
 fn piece<T>(tokens: Vec<Token>, read: impl FnOnce(&mut Parser) -> Checked<T>) -> Checked<T> {
-    let (known, net_types) = (Some(Known::default()), HashSet::new());
-    let mut parser = Parser { tokens, settings: vec![START], at: 0, nesting: 0, known, net_types };
+    let mut parser = Parser::new(tokens, vec![START], Some(Known::default()));
     let found = read(&mut parser)?;
     if *parser.kind() == Kind::End { Ok(found) } else { Err(parser.expected("an operator")) }
 }
@@ -63,8 +88,7 @@ pub(crate) fn expression(tokens: Vec<Token>) -> Checked<Expr> {
 pub(crate) fn statement_length(tokens: &[Token]) -> Checked<usize> {
     let place = tokens.last().map_or(ohmic_veriloga::Place::START, |token| token.place);
     let tokens = tokens.iter().cloned().chain([Token { kind: Kind::End, place }]).collect();
-    let (known, net_types) = (Some(Known::default()), HashSet::new());
-    let mut parser = Parser { tokens, settings: vec![START], at: 0, nesting: 0, known, net_types };
+    let mut parser = Parser::new(tokens, vec![START], Some(Known::default()));
     parser.skip_statement()?;
     Ok(parser.at)
 }
@@ -81,9 +105,12 @@ struct Setting {
     from: usize,
     timescale: Timescale,
     has_implicit_nets: bool,
+    /// What `` `unconnected_drive `` says.
+    idle_level: Option<bool>,
 }
 
-const START: Setting = Setting { from: 0, timescale: USUAL, has_implicit_nets: true };
+const START: Setting =
+    Setting { from: 0, timescale: USUAL, has_implicit_nets: true, idle_level: None };
 
 struct Parser {
     tokens: Vec<Token>,
@@ -95,6 +122,17 @@ struct Parser {
     known: Option<Known>,
     /// The names that `nettype` gives to nets with real numbers.
     net_types: HashSet<Arc<str>>,
+    warnings: Vec<Problem>,
+    /// Whether the file is written in SystemVerilog.
+    is_system: bool,
+    /// What `timeunit` says in the present module, or in the file.
+    units: Option<Timescale>,
+    /// Whether routines are automatic unless they say something else.
+    is_automatic: bool,
+    /// Whether the module has parameters in front of its ports, so that all others are local.
+    has_header_parameters: bool,
+    /// The arguments of the present routine that are other names for what is given.
+    references: Vec<Arc<str>>,
 }
 
 /// Takes the directives out of the text.
@@ -123,6 +161,10 @@ fn without_directives(tokens: Vec<Token>) -> Checked<(Vec<Token>, Vec<Setting>)>
             }
             "default_nettype" if text == "none" => Setting { has_implicit_nets: false, ..last },
             "default_nettype" if text == "wire" => Setting { has_implicit_nets: true, ..last },
+            "unconnected_drive" if matches!(&*text, "pull0" | "pull1") => {
+                Setting { idle_level: Some(text == "pull1"), ..last }
+            }
+            "nounconnected_drive" => Setting { idle_level: None, ..last },
             "resetall" => START,
             name => {
                 let message = format!("``{name} {text}`");
@@ -148,6 +190,30 @@ fn written(kind: &Kind) -> String {
 }
 
 impl Parser {
+    fn new(tokens: Vec<Token>, settings: Vec<Setting>, known: Option<Known>) -> Self {
+        let (net_types, warnings) = (HashSet::new(), Vec::new());
+        Self {
+            tokens,
+            settings,
+            at: 0,
+            nesting: 0,
+            known,
+            net_types,
+            warnings,
+            is_system: false,
+            units: None,
+            is_automatic: false,
+            has_header_parameters: false,
+            references: Vec::new(),
+        }
+    }
+
+    /// What the directives before this place say.
+    fn setting(&self) -> Setting {
+        let setting = self.settings.iter().rev().find(|setting| setting.from < self.at);
+        *setting.unwrap_or(&START)
+    }
+
     fn kind(&self) -> &Kind {
         self.ahead(0)
     }
@@ -231,13 +297,62 @@ impl Parser {
         };
         let word = Word { text, place: self.place() };
         self.at += 1;
-        if self.is_sign(".") && !matches!(self.ahead(1), Kind::Sign(_)) {
-            return Err(Problem::unsupported(word.place, "a name in another scope").into());
+        if !self.is_system && self.is_sign(".") && !matches!(self.ahead(1), Kind::Sign(_)) {
+            let message = "a name with points means something elsewhere, and cannot be declared";
+            return Err(Problem::error(code::SYNTAX, word.place, message).into());
         }
         Ok(word)
     }
 
+    /// Reads a name that may lie in another scope, such as `top.stage[2].out`. The brackets that
+    /// belong to it come before a point; all others are left.
+    fn path(&mut self) -> Checked<Word> {
+        let start = self.at;
+        if self.is_system && self.is_sign_ahead(1, "::") {
+            return self.scoped_name();
+        }
+        let mut length = 1;
+        loop {
+            let mut ahead = length;
+            if self.is_sign_ahead(ahead, "[") {
+                while !self.is_sign_ahead(ahead, "]") {
+                    if matches!(self.ahead(ahead), Kind::End | Kind::Sign(";" | "=")) {
+                        break;
+                    }
+                    ahead += 1;
+                }
+                ahead += 1;
+            }
+            let is_name = matches!(self.ahead(ahead + 1), Kind::Word(_) | Kind::Escaped(_));
+            if !self.is_sign_ahead(ahead, ".") || !is_name {
+                break;
+            }
+            length = ahead + 2;
+        }
+        if length == 1 {
+            return self.name();
+        }
+        let is_first_name = self.is_name();
+        self.at += length - 1;
+        if !is_first_name || !self.is_name() {
+            return Err(self.expected("the name of something in another scope"));
+        }
+        self.at += 1;
+        let text: String = self.tokens[start..self.at]
+            .iter()
+            .map(|token| match &token.kind {
+                Kind::Escaped(text) => text.to_string(),
+                kind => written(kind),
+            })
+            .collect();
+        let place = self.tokens[start].place.to(self.last_place());
+        Ok(Word { text: text.into(), place })
+    }
+
     fn is_reserved(&self, word: &str) -> bool {
+        if self.is_system {
+            return is_system_word(word);
+        }
         is_reserved(word) || self.known.is_some() && mixed::is_reserved(word)
     }
 

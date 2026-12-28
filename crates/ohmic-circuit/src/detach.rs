@@ -8,6 +8,7 @@ use ohmic_device::{
 };
 
 use crate::context::LoadContext;
+use crate::numerical;
 use crate::outline::MainElement;
 use crate::outside::OutsideModels;
 
@@ -48,9 +49,11 @@ pub(crate) fn detach(source: &Source<'_>) -> Option<Detached> {
     }
     // These warnings are known from the circuit itself.
     let mut allowance = source.context.allowance();
+    let unheard = &mut Vec::new();
     let batches =
-        source.outside.build(&specs, source.options, &mut layout, &mut allowance, &mut Vec::new());
-    let batches = batches.ok()?;
+        source.outside.build(&specs, source.options, &mut layout, &mut allowance, unheard);
+    let mut batches = batches.ok()?;
+    batches.extend(numerical::build(&specs, source.options, &mut layout, unheard).ok()?);
     let topology = layout.finish();
     if topology.states > source.topology.states {
         return None;

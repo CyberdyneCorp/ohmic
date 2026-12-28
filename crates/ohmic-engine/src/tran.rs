@@ -118,6 +118,7 @@ pub(crate) fn run_to_end(
         formula: Formula::new(
             charge.len(),
             derivatives.iter().map(|(row, _)| row.index()).collect(),
+            circuit.topology.fast.iter().map(|row| row.index()).collect(),
         ),
         method: circuit.options.method,
         derivatives,
@@ -159,6 +160,7 @@ pub(crate) fn run_to_end(
         writer.progress(run, time / window.stop);
         has_ended = march.hear(run)?;
     }
+    march.hear_end(run)?;
     if march.listener.is_on_its_own()
         && rest.is_unstable(
             circuit,
@@ -286,6 +288,12 @@ struct March<'a> {
 }
 
 impl March<'_> {
+    /// Hears what the digital part has to say at the end.
+    fn hear_end(&mut self, run: &mut Run<'_>) -> SimResult<()> {
+        let Some(events) = &mut self.newton.events else { return Ok(()) };
+        self.listener.hear_end(events, run.observer)
+    }
+
     /// Lets the devices speak at the last accepted point. Returns whether one of them
     /// ends the analysis.
     fn hear(&mut self, run: &mut Run<'_>) -> SimResult<bool> {
@@ -371,9 +379,11 @@ impl March<'_> {
         let options = &self.circuit.options;
         self.method = self.history.method(options, proposal.order);
         self.formula.prepare(self.method, proposal.order, proposal.time, &self.history);
+        self.formula.settle(proposal.time, &self.history, self.stepper.smooth_points());
         let problem = Problem {
             charge: Some(ChargeTerm {
                 rate: self.formula.rate,
+                share: self.formula.share(),
                 history: &self.formula.history,
                 accepted: &self.solution.state,
             }),

@@ -28,6 +28,9 @@ Q1  c b e small
 .end
 ```
 
+<!-- slide Signal in V: V1 in 0 dc 0 ac 1 sin(0 [1m to 100m] 1k) -->
+<!-- slide: RC vcc c [1k to 8.2k] -->
+
 `Q1 c b e small` names the **collector**, the **base** and the **emitter**, always in this order. `npn` is the type,
 and `bf` the current gain: the collector current is about 200 times the base current.
 
@@ -72,6 +75,7 @@ transistor has more gain when it carries more current. This is **distortion**, a
 
 - Raise the signal to `sin(0 50m 1k)`. The output is squeezed at the top, below 12 V, and cut off at the bottom, where
   the transistor conducts as much as it can.
+  <!-- try: with V1 in 0 dc 0 ac 1 sin(0 50m 1k) -->
 - Change `bf` to 100, as if you had taken another transistor of the same type. The operating point hardly moves: `v(c)`
   is 5.76 V<!-- = op v(c) with .model small npn(is=10f bf=100 vaf=80 cje=8p cjc=4p tf=400p) -->. That is the purpose
   of `RE`.
@@ -79,6 +83,8 @@ transistor has more gain when it carries more current. This is **distortion**, a
 ## Question
 
 What happens to the gain without `CE`? Estimate it first.
+
+<!-- ask Gain without CE within 15 %: gain without CE -->
 
 <details>
 <summary>Answer</summary>

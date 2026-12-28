@@ -18,6 +18,22 @@ pub enum Bit {
     Open,
 }
 
+impl Bit {
+    pub(crate) const fn of(is_one: bool) -> Self {
+        if is_one { Self::One } else { Self::Zero }
+    }
+
+    /// 64 times this bit.
+    pub(crate) const fn limb(self) -> Limb {
+        match self {
+            Self::Zero => Limb::ZERO,
+            Self::One => Limb { value: u64::MAX, unknown: 0 },
+            Self::Unknown => Limb::X,
+            Self::Open => Limb::Z,
+        }
+    }
+}
+
 /// 64 bits. A bit that is not known is `x` with a value of 1 and `z` with a value of 0.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Limb {
@@ -218,6 +234,24 @@ impl Bits {
         };
         let own = self.limb_mut((index / LIMB) as usize);
         *own = own.replaced(limb, mask);
+    }
+
+    /// `==?`: like [`Bits::equals`], but `x` and `z` on the right side fit everything.
+    pub(crate) fn fits(&self, pattern: &Self) -> Option<bool> {
+        let mut is_known = true;
+        for (a, b) in self.iter().zip(pattern.iter()) {
+            let known = !b.unknown;
+            if (a.value ^ b.value) & known & !a.unknown != 0 {
+                return Some(false);
+            }
+            is_known &= a.unknown & known == 0;
+        }
+        is_known.then_some(true)
+    }
+
+    /// How many bits are 1.
+    pub(crate) fn ones(&self) -> u32 {
+        self.iter().map(|limb| (limb.value & !limb.unknown).count_ones()).sum()
     }
 
     pub(crate) fn is_known(&self) -> bool {

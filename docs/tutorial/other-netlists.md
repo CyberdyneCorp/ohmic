@@ -33,6 +33,8 @@ RL out 0   10k
 .end
 ```
 
+<!-- slide Largest current in A: .SUBCKT AMP123 1 2 3 4 5 PARAMS: IMAX=[10u to 40u] -->
+
 How to use such a file:
 
 1. **Read its comments.** They tell the order of the pins. This is the most common mistake, and it gives no message: `X1`
@@ -62,10 +64,12 @@ know, it says so and stops. It never leaves something out in silence.
 
 - Exchange `in` and the first `out` in the line of `X1`. No message appears, but the output goes to the limit of the
   supply and stays there.
+  <!-- try: with X1 out in vp 0 out AMP123 -->
 - `PARAMS: IMAX=20u` is a parameter of the subcircuit. Write `PARAMS: IMAX=40u` behind `AMP123` in the line of `X1`, and
   the output moves twice as fast: `slew` is 1.01 us<!-- = slew with X1 in out vp 0 out AMP123 PARAMS: IMAX=40u -->.
 - Take the line with `dialect=pspice` out. This file still runs, because Ohmic knows most words of PSpice in every
   dialect. Do not rely on it: a symbol with another meaning gives no message.
+  <!-- try: without .options dialect=pspice -->
 
 ## Question
 

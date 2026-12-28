@@ -37,6 +37,9 @@ R1 a  0 200
 .end
 ```
 
+<!-- slide: L1 p1 a [10n to 20n] -->
+<!-- slide: C1 a 0 [1p to 2p] -->
+
 `portnum 1 z0 50` makes a port of the source `V1`. `.sp` has the form of `.ac`. Its result `s_1_1` is S11.
 
 ### By hand
@@ -115,13 +118,18 @@ and tools for high frequencies.
 
 - In the first circuit, make `R1` 50 and remove `L1` and `C1`, writing `V1 a 0 portnum 1 z0 50`. S11 is zero at every
   frequency, which is −∞ dB.
+  <!-- try: circuit 1: with V1 a 0 portnum 1 z0 50 ; R1 a 0 50 and without L1 ; C1 -->
 - Exchange the two parts: a capacitor in series and a coil to ground can match as well. What changes for direct
   current?
+  <!-- try: circuit 1: with C1 p1 a 1.838p ; L1 a 0 18.38n -->
 - Make all strips of the coupler 5 % longer. To which frequency does it move?
+  <!-- try: circuit 2: with .model wide mlin(w=1.155m l=5.903m h=0.635m er=9.8 t=10u rho=0.022u tand=2e-4) ; .model narrow mlin(w=0.605m l=6.118m h=0.635m er=9.8 t=10u rho=0.022u tand=2e-4) -->
 
 ## Question
 
 S11 of an amplifier is −6 dB. Which part of the power enters it?
+
+<!-- ask Power that enters in % within 2 %: 74.9 -->
 
 <details>
 <summary>Answer</summary>

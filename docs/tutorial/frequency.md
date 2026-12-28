@@ -20,6 +20,9 @@ C1 out 0   100n
 .end
 ```
 
+<!-- slide: R1 in out [100 to 10k] -->
+<!-- slide: C1 out 0 [10n to 1u] -->
+
 - `ac 1` makes `V1` the source of a sine with an amplitude of 1 V for this analysis. `dc 0` is its value otherwise.
 - `.ac dec 20 10 1meg` goes from 10 Hz to 1 MHz with 20 points per *decade*. A decade is a factor of ten, so there are
   five of them.
@@ -70,6 +73,8 @@ C1 out 0  100n
 .end
 ```
 
+<!-- slide: R1 in a [2 to 200] -->
+
 Near its own frequency, 15.8 kHz<!-- = where -->, the output is 5.02<!-- = peak --> times *larger* than the input. The
 coil and the capacitor hand the energy to each other, and the source adds a little in every swing. The factor is the
 **quality** √(L / C) / R =
@@ -84,12 +89,17 @@ without hesitation. Use `.tran` to see limits.
 ## Try it
 
 - Make `C1` in the first circuit ten times smaller. Where does the corner go?
+  <!-- try: circuit 1: with C1 out 0 10n -->
 - Exchange `R1` and `C1`: `C1 in out 100n` and `R1 out 0 1k`. The filter now lets high frequencies pass.
+  <!-- try: circuit 1: with C1 in out 100n ; R1 out 0 1k -->
 - Set `R1` in the second circuit to 2. How high is the peak?
+  <!-- try: circuit 2: with R1 in a 2 -->
 
 ## Question
 
 At which frequency does the first filter let exactly a tenth of the voltage pass?
+
+<!-- ask Frequency in Hz within 2 %: circuit 1: tenth adding .meas ac tenth when vdb(out)=-20 -->
 
 <details>
 <summary>Answer</summary>

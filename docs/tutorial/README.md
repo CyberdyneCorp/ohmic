@@ -20,8 +20,13 @@ Most lessons have a goal, a circuit, something to look at, something to change, 
 answer folded away. The circuits run on the page, except for scripts and Python, which need the program on your
 computer.
 
-- **Run** below a netlist simulates it and shows the result there. The simulator runs in your browser, and nothing is
-  sent anywhere.
+- A netlist runs by itself when you reach it, and shows its result below. **Run** simulates it again. The simulator runs
+  in your browser, and nothing is sent anywhere. If your browser saves data, only **Run** starts it.
+- **Sliders** below some netlists move a value while the circuit runs. Thin lines show the netlist as it is in the text.
+- **Try** and similar buttons below a sentence make the change that it describes, and show which lines and
+  results are different. **Undo** takes it back.
+- **Voltages and charges** below a drawing shows the last result on it, and turns this off again.
+- Some questions have a field for your answer. **Check** compares it with the simulation.
 - **Change** turns the netlist into a text field. Edit it, then press **Run** again, or Ctrl+Enter. **Undo changes**
   brings the original back. Files that a netlist reads can be changed in the same way.
 - **Open in the simulator** takes the circuit to the full window, with an oscilloscope that has cursors, a trigger and
@@ -38,7 +43,7 @@ When you look for one fact and not for a lesson, use the [guide](../guide/README
 
 ## Learn SPICE
 
-Circuits and their simulation, in 22 short lessons.
+Circuits and their simulation, in 23 short lessons.
 
 ### First steps
 
@@ -69,16 +74,17 @@ Circuits and their simulation, in 22 short lessons.
 
 17. [Digital circuits](digital.md): gates, delays, unknown levels, and where digital meets analog
 18. [Verilog](verilog.md): a counter and a state machine beside analog parts
+19. [SystemVerilog](systemverilog.md): types and blocks that say what you mean, and warnings when it is not so
 
 ### High frequencies
 
-19. [Lines and reflections](lines.md): a cable, its echoes, and how to end it
-20. [S-parameters and matching](s-parameters.md): ports, the Smith chart, and a coupler on a circuit board
-21. [Steady states](steady-states.md): `.pss` and `.hb`, for circuits that would take too long to settle
+20. [Lines and reflections](lines.md): a cable, its echoes, and how to end it
+21. [S-parameters and matching](s-parameters.md): ports, the Smith chart, and a coupler on a circuit board
+22. [Steady states](steady-states.md): `.pss` and `.hb`, for circuits that would take too long to settle
 
 ### The end
 
-22. [Where to go next](next-steps.md): what Ohmic does not have, and how to go on
+23. [Where to go next](next-steps.md): what Ohmic does not have, and how to go on
 
 ## The SPICE language
 

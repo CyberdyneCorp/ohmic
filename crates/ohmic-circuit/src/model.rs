@@ -13,8 +13,11 @@ use crate::matrices;
 use crate::scope::{ScopeId, Scopes};
 use crate::vendor_model::CardDefaults;
 
+/// Parameters that only some models have a use for. They are numbers.
+const USED_BY_SOME: [&str; 3] = ["rth0", "cth0", "vds"];
+
 /// Model types and the names they have in other simulators.
-const KINDS: [(&str, &str); 47] = [
+const KINDS: [(&str, &str); 49] = [
     ("d", "d"),
     ("npn", "npn"),
     ("pnp", "pnp"),
@@ -28,6 +31,8 @@ const KINDS: [(&str, &str); 47] = [
     ("pjf", "pjf"),
     ("nmf", "nmf"),
     ("pmf", "pmf"),
+    ("nhfet", "nhfet"),
+    ("phfet", "phfet"),
     ("gasfet", "gasfet"),
     ("nigbt", "nigbt"),
     ("sw", "sw"),
@@ -74,7 +79,9 @@ pub(crate) fn built_in(kind: &str) -> Option<&'static str> {
 
 /// Whether a built-in model has this type.
 pub(crate) fn is_built_in(kind: &str) -> bool {
-    KINDS.iter().any(|(name, _)| *name == kind) || ohmic_event::ports(kind).is_some()
+    KINDS.iter().any(|(name, _)| *name == kind)
+        || ohmic_event::ports(kind).is_some()
+        || ohmic_tcad::KINDS.contains(&kind)
 }
 
 /// The name that a `.model` statement defines.
@@ -196,6 +203,9 @@ impl Scopes {
         name: &str,
         command: &Command,
     ) -> Option<ModelCard> {
+        if let Some(card) = self.numerical_model(scope, name, command) {
+            return card;
+        }
         let mut flat = Flat::new(&command.args);
         // The first value is the name, which is known.
         flat.positional.next();
@@ -212,6 +222,7 @@ impl Scopes {
         // The models with names among their parameters.
         let has_words =
             is_code_model || matches!(built_in, Some("uio" | "dinput" | "doutput" | "w" | "sp"));
+        self.numbers_as_names(&mut flat);
         let pairs = self.pairs(scope, &mut flat.positional);
         flat.assigned.extend(pairs.iter().map(|(key, values)| (key, &values[..])));
         // Of a parameter given twice the last one counts, in whichever way it is written.
@@ -242,7 +253,9 @@ impl Scopes {
                 complete = false;
                 let message = format!("`{name}(...)` is not a model parameter");
                 self.error(code::UNKNOWN_PARAMETER, message, key.name.span);
-            } else if (built_in.is_some() || is_code_model) && ohmic_models::is_informational(name)
+            } else if (built_in.is_some() || is_code_model)
+                && ohmic_models::is_informational(name)
+                && !USED_BY_SOME.contains(&name.as_str())
             {
                 if is_code_model {
                     let message =
@@ -317,6 +330,26 @@ impl Scopes {
         let words = inside.split([' ', '\t', ',']).filter(|word| !word.is_empty());
         let numbers = words.map(|word| self.dialect.parse_number(word)).collect::<Option<_>>()?;
         Some(ParamValue::List(numbers))
+    }
+
+    /// For ngspice an equals sign is a space, so that it reads `rth0 94 = .006` as
+    /// `rth0=94` and drops the number for which there is no name.
+    fn numbers_as_names(&mut self, flat: &mut Flat<'_>) {
+        if self.dialect != Dialect::Ngspice {
+            return;
+        }
+        let dialect = self.dialect;
+        let is_number =
+            |(key, _): &(&Key, &[Value])| dialect.parse_number(&key.name.text).is_some();
+        let (numbers, assigned) = flat.assigned.iter().copied().partition(is_number);
+        flat.assigned = assigned;
+        let numbers: Vec<(&Key, &[Value])> = numbers;
+        for (key, _) in numbers {
+            let number = &key.name.text;
+            let message = format!("`{number}` is no name, so what is assigned to it is ignored");
+            self.warn(code::INFORMATION_IGNORED, message, key.name.span);
+            flat.positional.insert(Value::Word(key.name.clone()));
+        }
     }
 
     /// `name value` for `name=value`, which ngspice accepts: takes the pairs out of

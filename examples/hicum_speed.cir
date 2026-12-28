@@ -1,0 +1,46 @@
+Speed of a bipolar transistor against its current
+* HICUM Level 2 (`npn` of level 8) follows how the charge in a fast transistor grows
+* once the collector current is too high for the field in the collector to carry. The
+* transit frequency is where the current gain falls to one: the gain at 10 GHz times
+* 10 GHz.
+*
+* Expected: 1.92 with 0.21 mA, 26.2 with 6.8 mA, which means 262 GHz, and 6.23 with
+* 67 mA.
+*
+* Try: ohmic run examples/hicum_speed.cir
+
+Vc  c 0 1.2
+Va  c c1 0
+Vb  c c2 0
+Vd  c c3 0
+* The inductors set the voltage of each base and let a signal of 1 A in.
+V1  v1 0 0.74
+V2  v2 0 0.83
+V3  v3 0 0.95
+L1  v1 b1 1
+L2  v2 b2 1
+L3  v3 b3 1
+I1  0 b1 dc 0 ac 1
+I2  0 b2 dc 0 ac 1
+I3  0 b3 dc 0 ac 1
+Q1 c1 b1 0 0 fast
+Q2 c2 b2 0 0 fast
+Q3 c3 b3 0 0 fast
+
+* The card was made up for this example and is free to use under the licence of Ohmic.
+.model fast npn level=8 version=2.40 c10=1e-29 qp0=1e-13 hfe=10 hfc=20 hjei=3 hjci=0.2
++ ibeis=1.5e-19 mbei=1.03 ireis=1.5e-14 mrei=2 ibcis=5e-17 mbci=1.15 favl=19 qavl=5e-14
++ rbi0=5 rbx=3 re=1.5 rcx=3 fgeo=0.73 fqi=1
++ cjei0=9f vdei=0.72 zei=0.25 ajei=1.65 cjep0=2f vdep=0.85 zep=0.26 ajep=1.6
++ cjci0=3.5f vdci=0.8 zci=0.28 vptci=1.8 cjcx0=6f vdcx=0.8 zcx=0.28 vptcx=2 cjs0=25f vds=1 zs=0.43
++ t0=0.2p dt0h=80f tbvl=80f tef0=0.35p gtfe=3.5 thcs=5p ahc=0.05 fthc=0.7
++ rci0=10 vlim=0.7 vces=0.01 vpt=2 cbepar=25f cbcpar=15f alqf=0.167 alit=0.333
++ flsh=1 rth=1000 cth=7p tnom=27
+
+.op
+.ac lin 1 10g 10g
+.meas ac gain_low  find im(Va) at=10g
+.meas ac gain_best find im(Vb) at=10g
+.meas ac gain_high find im(Vd) at=10g
+.save i(Va) i(Vb) i(Vd)
+.end

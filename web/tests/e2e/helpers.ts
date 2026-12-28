@@ -63,10 +63,7 @@ export async function write(page: Page, text: string): Promise<void> {
 
 export const run = (page: Page) => page.getByRole("button", { name: "Run the circuit" }).click();
 
-/**
- * Runs what was just written. The button may turn into Stop under the pointer, because a
- * change also runs by itself; the keys always start.
- */
+/** Runs what was just written, with the keys of the editor. */
 export async function runWritten(page: Page): Promise<void> {
   await page.getByRole("textbox", { name: "Netlist" }).press("ControlOrMeta+Enter");
 }

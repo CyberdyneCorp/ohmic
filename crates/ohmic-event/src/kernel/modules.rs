@@ -165,7 +165,10 @@ fn input(state: State, is_weak: bool) -> verilog::Input {
 fn state(bit: Bit, strength: verilog::Strength) -> State {
     let strength = match strength {
         verilog::Strength::Open => return State::FLOATING,
-        verilog::Strength::Weak => Strength::Drive(WEAK),
+        verilog::Strength::Small
+        | verilog::Strength::Medium
+        | verilog::Strength::Weak
+        | verilog::Strength::Large => Strength::Drive(WEAK),
         verilog::Strength::Pull | verilog::Strength::Outside => Strength::Drive(PULL),
         verilog::Strength::Strong | verilog::Strength::Supply => Strength::FORCING,
     };
@@ -237,6 +240,11 @@ impl Kernel {
     /// Lets `token` stop the modules.
     pub(crate) fn heed(&mut self, token: &CancelToken) {
         self.modules.iter_mut().for_each(|module| module.machine.heed(token));
+    }
+
+    /// Runs what the modules have for the end of the simulation.
+    pub(crate) fn end(&mut self) {
+        self.modules.iter_mut().for_each(|module| module.machine.end());
     }
 
     /// What the modules have said since the last call. There must be nothing to take back.

@@ -1,6 +1,6 @@
 //! What a model card of BSIM3 says.
 //!
-//! Derived from `b3set.c` and `b3mpar.c` of BSIM3 3.3.0 and 3.2.4 of the UC
+//! Derived from `b3set.c` and `b3mpar.c` of BSIM3 3.0 to 3.3.0 of the UC
 //! Berkeley BSIM Research Group, and changed; see `NOTICE.md`.
 
 use ohmic_base::SimResult;
@@ -8,6 +8,7 @@ use ohmic_device::{ModelCard, ParamValue};
 use ohmic_models::kit::{CELSIUS, Reader};
 
 use super::parameters::{Defaults, Scales};
+use super::releases;
 use crate::common::constants::{OXIDE, PI};
 use crate::common::{Partition, Scaled, switch};
 use crate::version::Bsim3;
@@ -76,6 +77,10 @@ pub(super) struct JunctionCard {
     pub(super) exponent: f64,
     /// Current above which the exponential becomes a line: `ijth`.
     pub(super) largest: f64,
+    /// Voltage above which it becomes a line in 3.0 and 3.1.
+    pub(super) tangent: Option<f64>,
+    /// Whether its current follows the temperature, as from 3.1 on.
+    pub(super) follows_temperature: bool,
     pub(super) bottom: JunctionPart,
     pub(super) edge: JunctionPart,
     pub(super) gate_edge: JunctionPart,
@@ -159,7 +164,8 @@ pub(super) struct Card {
 impl Card {
     /// Reads `card` for `instance`, which asks for `release`.
     pub(super) fn read(instance: &str, card: &ModelCard, release: Bsim3) -> SimResult<Self> {
-        let card = &in_centimetres(card);
+        let (card, _) = releases::known(card, release);
+        let card = &in_centimetres(&card);
         Self::parse(&mut Reader::model(instance, card), &card.kind, release)
     }
 
@@ -172,14 +178,26 @@ impl Card {
         let defaults = Defaults {
             polarity,
             mobility_law,
+            lowest_body: if release == Bsim3::V3_0 { -5.0 } else { -3.0 },
             drout: r.or(&["drout"], 0.56)?,
             fringe: 2.0 * OXIDE / PI * (1.0 + 0.4e-6 / oxide).ln(),
         };
         let given = given(r)?;
         let mut scales = Scales::read(r, &defaults)?;
         scales.vth0 = Scaled::read_any(r, THRESHOLD, scales.vth0.base)?;
+        if release == Bsim3::V3_0 && scales.u0.base > 1.0 {
+            // Its dependences on the size are in m^2/Vs in either case.
+            scales.u0.base /= 1e4;
+        }
         let [[length, charge_length], [width, charge_width]] = shrinks(r)?;
-        let overlaps = overlaps(r, &scales, oxide, charge_length.offset, charge_width.offset)?;
+        // 3.0 has no overlap of the gate over the bulk by default, and no negative one.
+        let (bulk_overlap, least) = if release == Bsim3::V3_0 {
+            (0.0, 0.0)
+        } else {
+            (charge_width.offset, f64::NEG_INFINITY)
+        };
+        let overlaps = overlaps(r, &scales, oxide, charge_length.offset, bulk_overlap, least)?;
+        let (charge_laws, charge_law) = releases::charge_laws(release);
         // The choice of model and bin has used these. A version may be a text,
         // so what this gives does not matter.
         let _ = r.number(&["level", "version", "lmin", "lmax", "wmin", "wmax"]);
@@ -187,7 +205,7 @@ impl Card {
             release,
             polarity,
             mobility_law,
-            charge_law: switch(r, "capmod", &[0, 1, 2, 3])?.unwrap_or(3),
+            charge_law: switch(r, "capmod", charge_laws)?.unwrap_or(charge_law),
             partition: Partition::of(r.or(&["xpart"], 0.0)?),
             transient_nqs: switch(r, "nqsmod", &[0, 1])?.unwrap_or(0),
             small_signal_nqs: if is_newest {
@@ -209,9 +227,9 @@ impl Card {
             charge_length,
             charge_width,
             overlaps,
-            junctions: junctions(r)?,
+            junctions: junctions(r, release)?,
             diffusion: diffusion(r)?,
-            noise: noise(r, polarity, is_newest)?,
+            noise: noise(r, polarity, release)?,
         })
     }
 
@@ -279,18 +297,24 @@ fn shrinks(r: &mut Reader<'_>) -> SimResult<[[Shrink; 2]; 2]> {
     Ok([[length, charge_length], [width, charge_width]])
 }
 
-/// `cgso`, `cgdo` and `cgbo`, where `length` and `width` are `dlc` and `dwc`.
+/// `cgso`, `cgdo` and `cgbo`, where `length` and `width` are `dlc` and `dwc` and
+/// `least` bounds the first two.
 fn overlaps(
     r: &mut Reader<'_>,
     scales: &Scales,
     oxide: f64,
     length: f64,
     width: f64,
+    least: f64,
 ) -> SimResult<[f64; 3]> {
     let per_area = OXIDE / oxide;
     let has_length = r.number(&["dlc"])?.is_some() && length > 0.0;
     let default = |lightly_doped: f64| {
-        if has_length { length * per_area - lightly_doped } else { 0.6 * scales.xj.base * per_area }
+        if has_length {
+            (length * per_area - lightly_doped).max(least)
+        } else {
+            0.6 * scales.xj.base * per_area
+        }
     };
     Ok([
         r.or(&["cgso"], default(scales.cgsl.base))?,
@@ -299,7 +323,7 @@ fn overlaps(
     ])
 }
 
-fn junctions(r: &mut Reader<'_>) -> SimResult<JunctionCard> {
+fn junctions(r: &mut Reader<'_>, release: Bsim3) -> SimResult<JunctionCard> {
     let bottom = JunctionPart {
         capacitance: r.or(&["cj"], 5e-4)?,
         potential: r.or(&["pb"], 1.0)?,
@@ -327,6 +351,8 @@ fn junctions(r: &mut Reader<'_>) -> SimResult<JunctionCard> {
         emission: r.positive(&["nj"], 1.0)?,
         exponent: r.or(&["xti"], 3.0)?,
         largest: r.magnitude(&["ijth"], 0.1)?,
+        tangent: (release < Bsim3::V3_2).then_some(0.5),
+        follows_temperature: release >= Bsim3::V3_1,
         bottom,
         edge,
         gate_edge,
@@ -348,8 +374,13 @@ fn diffusion(r: &mut Reader<'_>) -> SimResult<Diffusion> {
     })
 }
 
-fn noise(r: &mut Reader<'_>, polarity: f64, is_newest: bool) -> SimResult<NoiseCard> {
-    let laws: &[i32] = if is_newest { &[1, 2, 3, 4, 5, 6] } else { &[1, 2, 3, 4] };
+fn noise(r: &mut Reader<'_>, polarity: f64, release: Bsim3) -> SimResult<NoiseCard> {
+    let is_newest = release == Bsim3::V3_3;
+    let laws: &[i32] = match release {
+        Bsim3::V3_0 => &[1, 2],
+        Bsim3::V3_3 => &[1, 2, 3, 4, 5, 6],
+        _ => &[1, 2, 3, 4],
+    };
     let traps = if polarity > 0.0 { [1e20, 5e4, -1.4e-12] } else { [9.9e18, 2.4e3, 1.4e-12] };
     Ok(NoiseCard {
         law: switch(r, "noimod", laws)?.unwrap_or(1),

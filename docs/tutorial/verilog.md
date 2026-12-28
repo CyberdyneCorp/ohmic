@@ -136,6 +136,8 @@ C1 cap 0   1n
 .end
 ```
 
+<!-- slide: R1 on cap [5k to 20k] -->
+
 The voltage of the capacitor is the input `full`. It counts as 1 above 2.5 V. At the start it
 is full, because `.tran` begins at the operating point, where `on` is high.
 
@@ -150,7 +152,9 @@ alone does not know how fast the capacitor is.
 ## Try it
 
 - Write `count <= 5` in the machine. How low does the voltage fall now?
+  <!-- try: circuit 2: in charger.v: count <= 10 -> count <= 5 -->
 - Let the counter count to 9 only: `q <= q == 9 ? 0 : q + 1;`.
+  <!-- try: circuit 1: in counter.v: q <= q + 1 -> q <= q == 9 ? 0 : q + 1 -->
 - Take the reset away, with `Vrst rst 0 0` in the first netlist. All bits stay unknown, as in the
   [last lesson](digital.md#unknown-is-a-level), and an output that is unknown gives 2.5 V<!-- = circuit 1: top with Vrst rst 0 0 -->.
 
@@ -164,9 +168,10 @@ What does the counter do if you write `N1 clk rst [q0 q1 q2 q3] counter`?
 It counts as before, but every bit arrives at the wrong resistor: the fastest one now has the largest weight. The
 staircase becomes a wild pattern. There is no message, because any order is valid. The order in the netlist is that of
 `[3:0]`, the highest bit first.
+<!-- try: circuit 1: with N1 clk rst [q0 q1 q2 q3] counter -->
 
 </details>
 
-The guide to [Verilog](../guide/verilog.md) lists what works. The language for analog equations is a relative of this
+The guide to [Verilog](../guide/verilog.md) lists what works. The [next lesson](systemverilog.md) shows SystemVerilog, where many mistakes give a message. The language for analog equations is a relative of this
 one: the course [Verilog-A and Verilog-AMS](README.md#verilog-a-and-verilog-ams) teaches it, and then
 [both together](verilog-ams/mixed-simulation.md) in one circuit and one module.

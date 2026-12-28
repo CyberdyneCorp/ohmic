@@ -17,6 +17,8 @@ ohmic-models = { version = "0.1.0", path = "crates/ohmic-models" }
 ohmic-veriloga = { version = "0.1.0", path = "crates/ohmic-veriloga" }
 ohmic-verilog = { version = "0.1.0", path = "crates/ohmic-verilog" }
 ohmic-bsim = { version = "0.1.0", path = "crates/ohmic-bsim" }
+ohmic-hicum = { version = "0.1.0", path = "crates/ohmic-hicum" }
+ohmic-tcad = { version = "0.1.0", path = "crates/ohmic-tcad" }
 ohmic-syntax = { version = "0.1.0", path = "crates/ohmic-syntax" }
 ohmic-circuit = { version = "0.1.0", path = "crates/ohmic-circuit" }
 ohmic-engine = { version = "0.1.0", path = "crates/ohmic-engine" }

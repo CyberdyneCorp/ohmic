@@ -455,3 +455,37 @@ fn a_changed_device_changes_its_current() {
     let at = terminals.iter().position(|t| t.element == "r2" && t.index == 0).unwrap();
     assert!((currents[0].1[at] - 2e-3).abs() < 1e-9);
 }
+
+/// Its inner unknowns come after those of all other devices, lines and `A` elements included.
+#[test]
+fn a_numerical_diode_has_terminal_currents() {
+    let circuit = "test
+R1 in a 1k
+V_d1_0 a b 0
+D1 b c step area=100
+V_d1_1 0 c 0
+T1 a 0 d 0 z0=1k td=1n
+R2 d 0 100k
+A1 a e double
+R3 e 0 1k
+.model double gain(gain=2)
+.model step numd level=1
++ options defa=1p
++ x.mesh loc=0 n=1
++ x.mesh loc=2 n=101
++ domain num=1 material=1
++ material num=1 silicon tn=1u tp=1u
++ doping unif n.type conc=1e16
++ doping gauss p.type conc=1e19 x.l=0 x.h=0 char.l=0.2
++ models srh auger bgn concmob fieldmob aval
+";
+    for (analysis, tolerance) in [
+        ("V1 in 0 5\n.op", 1e-6),
+        ("V1 in 0 -60\n.op", 1e-6),
+        ("V1 in 0 pulse(0 5 1n 0.1n 0.1n 5n 1)\n.tran 0.05n 10n", 1e-6),
+        ("V1 in 0 pulse(0 5 1n 0.1n 0.1n 5n 1)\n.tran 0.05n 10n uic", 1e-3),
+    ] {
+        let netlist = format!("{circuit}{analysis}\n.end\n");
+        assert_eq!(check_against_sources(&netlist, tolerance), 2, "{analysis}");
+    }
+}

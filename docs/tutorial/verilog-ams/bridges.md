@@ -32,6 +32,8 @@ N2 far  out  buffer vhigh=5
 .end
 ```
 
+<!-- slide: C1 far 0 [20p to 200p] -->
+
 `out` touches only the module, so it stays a digital node with levels. The other nodes have voltages. Between such a
 node and a pin, Ohmic puts a bridge:
 
@@ -164,13 +166,17 @@ The rules hold inside the module. The outer pins `in` and `out` meet the netlist
 ## Try it
 
 - Raise the upper threshold to `.high(3.0)`. It is close to the top now, and the rise takes about 264 ns.
+  <!-- try: circuit 2: in board.vams: .high(2.0) -> .high(3.0) -->
 - Delete the block from `connectrules` to `endconnectrules`. The simple bridges come back, with 5 V and 73 ns.
 - Delete only the line `connect receiver`. The message names the place that has no bridge now.
+  <!-- try to fail: circuit 2: in board.vams: connect receiver #(.low(0.8), .high(2.0)); -> -->
 
 ## Question
 
 A net has one digital output and ten digital inputs, with a wire in between that is `electrical`. How many receivers does
 the simulator place?
+
+<!-- ask Receivers within 1 %: 1 -->
 
 <details>
 <summary>Answer</summary>

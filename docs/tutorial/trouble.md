@@ -26,6 +26,7 @@ The program also shows the line and the place. Two very common cases:
 - **A model is missing.** SPICE knows kinds of parts, but no products. Add a `.model` line, or the file of the vendor.
   [Lesson 14](other-netlists.md) shows how.
 - **A number is not one.** The `4k7` printed on parts means 4.7k.
+  <!-- try: adding .model 1N4148 d(is=2.52n rs=0.568 n=1.752) and with R2 out 0 4.7k -->
 
 ## No unique solution
 
@@ -88,6 +89,7 @@ warning: op: nothing connects `s1` to ground, so the voltages of the part of the
 This is a **warning**: there is a result, but look at it with care. The voltage between `s1` and `s2` is right. The
 voltage of `s1` against ground means nothing, because there is no connection. Connect one end of the second side to
 ground if the real circuit does, or through a large resistor if it does not.
+<!-- try: adding R2 s2 0 1g -->
 
 ## No convergence
 
@@ -137,6 +139,8 @@ C1  cap 0   10n ic=0
 .print tran v(out) v(cap)
 .end
 ```
+
+<!-- slide: C1 cap 0 [2n to 20n] ic=0 -->
 
 Now it oscillates with a period of 138 us<!-- = period -->. By hand it is 2 · R4 · C1 · ln 2 = 139 us.
 

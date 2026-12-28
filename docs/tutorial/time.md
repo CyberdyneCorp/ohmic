@@ -20,6 +20,9 @@ R2 wave 0 1k
 .end
 ```
 
+<!-- slide Amplitude in V: V2 wave 0 sin(? [0.5 to 5] ?) -->
+<!-- slide Frequency in Hz: V2 wave 0 sin(? ? [100 to 2k]) -->
+
 ## The sources
 
 `pulse(0 5 1m 0.1m 0.1m 2m 5m)` lists, in this order:
@@ -78,13 +81,18 @@ are kept. With `.tran 0.95m 50m 0 10u` there are a hundred points in every perio
 ## Try it
 
 - Put `.tran 0.95m 50m 0 10u` into the second circuit. Try `100u` as well.
+  <!-- try: circuit 2: with .tran 0.95m 50m 0 10u -->
+  <!-- try: circuit 2: with .tran 0.95m 50m 0 100u -->
 - In the first circuit, replace the line of `V2` with `V2 wave 0 pwl(0 0 2m 3 6m 3 7m -1)`. `pwl` joins points of time
   and voltage with straight lines, for shapes that no other source has.
+  <!-- try: circuit 1: with V2 wave 0 pwl(0 0 2m 3 6m 3 7m -1) -->
 
 ## Question
 
 You want a square wave of 100 kHz between 0 V and 3.3 V, high for half of the time, with edges of 10 ns. How do you
 write it?
+
+<!-- ask Width of the pulse in s within 1 %: 4.99e-6 -->
 
 <details>
 <summary>Answer</summary>

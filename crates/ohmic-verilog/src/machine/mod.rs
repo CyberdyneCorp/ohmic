@@ -5,7 +5,14 @@
 //! - this file has the events of one point of time and their order,
 //! - `eval` the values of expressions, and functions,
 //! - `step` the steps of procedures,
+//! - `thread` processes that start, end and wait for each other,
+//! - `files` the files that a module opens,
+//! - `hold` what `force` does,
+//! - `monitor` the texts of `$monitor`,
+//! - `primitive` primitives with a state,
+//! - `path` the delays of paths through a module,
 //! - `net` assignments, drivers and pins,
+//! - `switch` strengths of single bits, and switches,
 //! - `store` the memory of all signals, with its undo,
 //! - `format` the texts of `$display`,
 //! - `dump` the file of `$dumpvars`.
@@ -13,10 +20,17 @@
 mod border;
 mod dump;
 mod eval;
+mod files;
 mod format;
+mod hold;
+mod monitor;
 mod net;
+mod path;
+mod primitive;
 mod step;
 mod store;
+mod switch;
+mod thread;
 
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
@@ -25,12 +39,16 @@ use ohmic_base::CancelToken;
 use ohmic_veriloga::Place;
 
 use crate::bits::{Bit, Bits, limbs};
-use crate::design::{AssignId, Design, ExprId, Fill, Message, SignalId, SiteId, Term, Watch};
+use crate::design::{AssignId, Design, ExprId, Fill, Message, SignalId, Term, TimeFormat, Watch};
 use crate::limits::{TEXT, WAITING};
 use crate::operate::edges;
 use crate::tree::{Edge, NetKind, Strength};
 use dump::{Control, Dumper};
+use files::Files;
+pub(crate) use files::text_of;
+use monitor::Monitors;
 use store::{Changed, Store};
+use thread::{Held, Thread};
 
 /// Between so many calculations the machine looks whether it was stopped.
 const WORK_BETWEEN_LOOKS: u64 = 1 << 16;
@@ -134,9 +152,14 @@ struct Saved {
     now: u64,
     future: BTreeMap<u64, Vec<Event>>,
     threads: Vec<Thread>,
+    held: Vec<Held>,
+    monitors: Arc<Monitors>,
+    files: Arc<Files>,
+    time_format: Option<Arc<TimeFormat>>,
     line: String,
     notices: usize,
     is_over: bool,
+    has_ended: bool,
     waiting: usize,
     dump: Control,
 }
@@ -144,12 +167,16 @@ struct Saved {
 /// Something that will happen.
 #[derive(Clone, Debug)]
 enum Event {
-    /// A process goes on.
-    Resume(u32),
+    /// A process goes on, unless it has been stopped since. The second number says that.
+    Resume(u32, u32),
     /// The value of a continuous assignment has to be calculated.
     Assign(AssignId),
     /// The value of a delayed assignment arrives, unless it has changed its mind since.
     Drive(AssignId, u64),
+    /// The value of a `force` has to be calculated.
+    Hold(u32),
+    /// Switches in both directions have to be looked at.
+    Group(u32),
     /// A non-blocking assignment.
     Write(Write),
 }
@@ -187,14 +214,6 @@ enum Told {
     All,
 }
 
-/// A process.
-#[derive(Clone, Copy, Debug)]
-struct Thread {
-    /// Its next step.
-    at: u32,
-    waits_at: Option<SiteId>,
-}
-
 #[derive(Clone, Debug)]
 struct State {
     store: Store,
@@ -204,21 +223,33 @@ struct State {
     inactive: Vec<Event>,
     later: Vec<Write>,
     postponed: Vec<Arc<Message>>,
+    /// Branches that did not fit, with the processes that found this.
+    reports: Vec<(u32, Arc<str>)>,
     /// Nets with real numbers that had two drivers for a moment, see [`State::check_drivers`].
     disputed: Vec<SignalId>,
     future: BTreeMap<u64, Vec<Event>>,
     /// The weight of all events in `future` and `later`.
     waiting: usize,
     threads: Vec<Thread>,
-    /// The assignments that are among the active events.
+    /// Values that wait for an event.
+    held: Vec<Held>,
+    monitors: Arc<Monitors>,
+    files: Arc<Files>,
+    time_format: Option<Arc<TimeFormat>>,
+    /// The assignments that are among the active events, then the holds, then the groups of
+    /// switches.
     queued: Vec<bool>,
     notices: Vec<Notice>,
+    /// How many of the notices an undo keeps.
+    kept_notices: usize,
     /// What `$write` has begun.
     line: String,
     /// Bytes written at this point of time.
     written: usize,
     told: Told,
     is_over: bool,
+    /// Whether `final` has run.
+    has_ended: bool,
     fault: Option<(String, Place)>,
     work: u64,
     next_look: u64,
@@ -292,7 +323,7 @@ impl Machine {
         *state = State::new(state.cancel.clone());
         self.saved = None;
         state.store = Store::new(design);
-        state.queued = vec![false; design.assigns.len()];
+        state.queued = vec![false; design.assigns.len() + design.holds.len() + design.groups.len()];
         state.told = Told::Assignments;
         state.set_up(design, 0);
         state.arm(design);
@@ -302,13 +333,17 @@ impl Machine {
         for index in 0..design.assigns.len() as u32 {
             state.queue_assign(AssignId(index));
         }
+        for index in 0..design.origins.len() as u32 {
+            state.note_origin(design, index);
+        }
+        for index in 0..design.groups.len() as u32 {
+            state.queue_group(design, index);
+        }
+        state.feed_all(design);
         state.settle(design);
         let first = state.first_changes(design);
         state.told = Told::All;
-        state.threads = vec![Thread { at: 0, waits_at: None }; design.processes.len()];
-        for index in 0..design.processes.len() as u32 {
-            state.run_process(design, index);
-        }
+        state.start_processes(design);
         for (signal, changed) in first {
             // A value in a declaration is no edge, as in Icarus Verilog.
             let has_edges = design.signal(signal).net.is_some();
@@ -351,6 +386,16 @@ impl Machine {
         }
         state.settle(design);
         state.end_instant(design);
+    }
+
+    /// Runs what the module has in `final`, because the simulation ends here. That cannot be undone.
+    pub fn end(&mut self) {
+        if self.saved.is_none() {
+            self.saved = Some(Box::new(self.state.save()));
+        }
+        self.state.last_words(&self.design);
+        self.state.flush_line();
+        self.commit();
     }
 
     /// The present time.
@@ -400,6 +445,7 @@ impl Machine {
         if let Some(saved) = &mut self.saved {
             saved.notices = 0;
         }
+        self.state.kept_notices = 0;
         std::mem::take(&mut self.state.notices)
     }
 }
@@ -413,12 +459,19 @@ impl State {
             inactive: Vec::new(),
             later: Vec::new(),
             postponed: Vec::new(),
+            reports: Vec::new(),
+            has_ended: false,
             disputed: Vec::new(),
             future: BTreeMap::new(),
             waiting: 0,
             threads: Vec::new(),
+            held: Vec::new(),
+            monitors: Arc::default(),
+            files: Arc::default(),
+            time_format: None,
             queued: Vec::new(),
             notices: Vec::new(),
+            kept_notices: 0,
             line: String::new(),
             written: 0,
             told: Told::All,
@@ -432,14 +485,20 @@ impl State {
         }
     }
 
-    fn save(&self) -> Saved {
+    fn save(&mut self) -> Saved {
+        self.kept_notices = self.notices.len();
         Saved {
             now: self.now,
             future: self.future.clone(),
             threads: self.threads.clone(),
+            held: self.held.clone(),
+            monitors: self.monitors.clone(),
+            files: self.files.clone(),
+            time_format: self.time_format.clone(),
             line: self.line.clone(),
             notices: self.notices.len(),
             is_over: self.is_over,
+            has_ended: self.has_ended,
             waiting: self.waiting,
             dump: self.dump.control.clone(),
         }
@@ -450,9 +509,14 @@ impl State {
         self.now = saved.now;
         self.future = saved.future;
         self.threads = saved.threads;
+        self.held = saved.held;
+        self.monitors = saved.monitors;
+        self.files = saved.files;
+        self.time_format = saved.time_format;
         self.line = saved.line;
         self.notices.truncate(saved.notices);
         self.is_over = saved.is_over;
+        self.has_ended = saved.has_ended;
         self.waiting = saved.waiting;
         self.dump.control = saved.dump;
         self.fault = None;
@@ -529,20 +593,26 @@ impl State {
 
     fn happen(&mut self, design: &Design, event: Event) {
         match event {
-            Event::Resume(process) => self.run_process(design, process),
+            Event::Resume(process, turn) => self.resume(design, process, turn),
             Event::Assign(id) => {
                 self.queued[id.index()] = false;
                 self.run_assign(design, id);
             }
             Event::Drive(id, count) => self.arrive(design, id, count),
+            Event::Hold(index) => self.renew_hold(design, index),
+            Event::Group(index) => self.solve_group(design, index),
             Event::Write(write) => self.write(design, write.signal, write.start, &write.bits),
         }
     }
 
     /// Ends a point of time: `$strobe` shows the last values, and the work starts at 0 again.
     fn end_instant(&mut self, design: &Design) {
+        self.show_monitors(design);
         for message in std::mem::take(&mut self.postponed) {
             self.display(design, &message);
+        }
+        if !self.reports.is_empty() {
+            self.show_reports(design);
         }
         self.check_drivers(design);
         let texts = self.dump.end_instant(design, &self.store, self.now);
@@ -550,6 +620,9 @@ impl State {
         if let Some((message, place)) = self.fault.clone() {
             self.notices.push(Notice::Fault(message, place));
             self.is_over = true;
+        }
+        if self.is_over && self.fault.is_none() {
+            self.last_words(design);
         }
         if self.is_over {
             // Nothing goes on after `$finish` or a fault.
@@ -559,9 +632,43 @@ impl State {
             self.future.clear();
             self.waiting = 0;
             self.queued.fill(false);
+            self.held.clear();
             self.flush_line();
         }
         self.start_work();
+    }
+
+    #[cold]
+    fn note_report(&mut self, process: Option<u32>, text: &Arc<str>) {
+        self.reports.push((process.unwrap_or(u32::MAX), text.clone()));
+    }
+
+    #[cold]
+    fn forget_reports(&mut self, index: u32) {
+        self.reports.retain(|(process, _)| *process != index);
+    }
+
+    #[cold]
+    fn show_reports(&mut self, design: &Design) {
+        // Powers above 1 are exact, so 3 ns is written as 3e-9.
+        let seconds = self.now as f64 / 10_f64.powi(-design.precision);
+        for (_, text) in std::mem::take(&mut self.reports) {
+            self.notices.push(Notice::Warning(format!("{text} at {seconds:e} s")));
+        }
+    }
+
+    /// Runs the code of `final`.
+    #[cold]
+    fn last_words(&mut self, design: &Design) {
+        if std::mem::replace(&mut self.has_ended, true) || self.fault.is_some() {
+            return;
+        }
+        for id in &design.finals {
+            self.run_function(design, &design.codes[id.index()]);
+        }
+        if let Some((message, place)) = self.fault.clone() {
+            self.notices.push(Notice::Fault(message, place));
+        }
     }
 
     /// Counts anew, for the next point of time.
@@ -584,6 +691,13 @@ impl State {
         if self.written > TEXT {
             self.fail("the module writes too much text at one time", Place::START);
             return;
+        }
+        if let Some(to) = message.to {
+            let number = self.eval(design, to).to_u64().unwrap_or(0) as u32;
+            let end = if message.ends_line { "\n" } else { "" };
+            if !self.write_files(number, &format!("{text}{end}")) {
+                return;
+            }
         }
         self.line.push_str(&text);
         if message.ends_line || self.line.len() > TEXT {
@@ -615,8 +729,16 @@ impl State {
         }
     }
 
-    /// Changes bits of a signal, and tells everybody who waits for that.
+    /// Assigns to bits of a signal.
     fn write(&mut self, design: &Design, signal: SignalId, start: u32, bits: &Bits) {
+        match &design.signal(signal).holding {
+            Some(holding) => self.write_beneath(design, (signal, holding), start, bits),
+            None => self.change(design, signal, start, bits),
+        }
+    }
+
+    /// Changes bits of a signal, and tells everybody who waits for that.
+    fn change(&mut self, design: &Design, signal: SignalId, start: u32, bits: &Bits) {
         if self.dump.watches(signal) {
             self.dump.touch(design, &self.store, signal);
         }
@@ -636,6 +758,11 @@ impl State {
         for watch in watches {
             match *watch {
                 Watch::Assign(id) => self.queue_assign(id),
+                Watch::Primitive(index, input) => self.feed(design, index, input),
+                Watch::Hold(index) => self.queue_hold(design, index),
+                Watch::Origin(index) => self.note_origin(design, index),
+                Watch::Group(index) => self.queue_group(design, index),
+                Watch::Monitor(number, value) => self.look(design, number, value as usize),
                 Watch::Site(..) if self.told != Told::All => {}
                 Watch::Site(id, term) => {
                     let site = &design.sites[id.index()];
@@ -658,14 +785,22 @@ impl State {
                             }
                         }
                     };
-                    let thread = &mut self.threads[site.process as usize];
-                    if is_hit && thread.waits_at == Some(id) {
-                        thread.waits_at = None;
-                        self.active.push_back(Event::Resume(site.process));
+                    let is_hit =
+                        is_hit && (site.conditions.is_empty() || self.counts(design, site, term));
+                    if is_hit && site.holds_values {
+                        self.release_held(id);
+                    } else if is_hit {
+                        self.wake(site.process, id);
                     }
                 }
             }
         }
+    }
+
+    /// Whether the condition behind `iff` is true, if this term has one.
+    fn counts(&mut self, design: &Design, site: &crate::design::Site, term: u32) -> bool {
+        let condition = site.conditions.iter().find(|(of, _)| *of == term);
+        condition.is_none_or(|(_, value)| self.eval(design, *value).is_true() == Some(true))
     }
 
     /// The signals that have a value before the processes start. For them this looks like a change
@@ -680,7 +815,7 @@ impl State {
         watched
             .filter_map(|id| {
                 let signal = design.signal(id);
-                let is_number = signal.net == Some(NetKind::Real);
+                let is_number = signal.net == Some(NetKind::Real) || signal.settles;
                 let changed = if is_number {
                     // These begin with 0.
                     self.store.change_from_zero(signal)

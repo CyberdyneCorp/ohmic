@@ -1,45 +1,31 @@
 //! The steps of procedures.
 
+use std::sync::Arc;
+
 use ohmic_veriloga::Place;
 
+use super::files::bits_of;
+use super::thread::Held;
 use super::{Event, Notice, State, Write};
 use crate::bits::Bits;
 use crate::design::{Case, Code, Delay, Design, ExprId, Op, SiteId, Target};
 use crate::tree::CaseKind;
 
 /// What comes after a step.
-enum Flow {
+pub(super) enum Flow {
     Next,
     Goto(u32),
     /// The process goes on later, with the next step.
     Pause,
     Await(SiteId),
+    /// The process goes on at this step when those that it has started have ended.
+    Join(u32),
     End,
+    /// Somebody has stopped the process.
+    Gone,
 }
 
 impl State {
-    pub(super) fn run_process(&mut self, design: &Design, index: u32) {
-        let code = &design.codes[design.processes[index as usize].index()];
-        let mut at = self.threads[index as usize].at;
-        while self.fault.is_none() {
-            let flow = self.step(design, code, at, Some(index));
-            at = match flow {
-                Flow::Next => at + 1,
-                Flow::Goto(to) => to,
-                Flow::Pause => {
-                    self.threads[index as usize].at = at + 1;
-                    return;
-                }
-                Flow::Await(site) => {
-                    let thread = &mut self.threads[index as usize];
-                    (thread.at, thread.waits_at) = (at + 1, Some(site));
-                    return;
-                }
-                Flow::End => return,
-            };
-        }
-    }
-
     pub(super) fn run_function(&mut self, design: &Design, code: &Code) {
         let mut at = 0;
         while self.fault.is_none() {
@@ -58,7 +44,13 @@ impl State {
         }
     }
 
-    fn step(&mut self, design: &Design, code: &Code, at: u32, process: Option<u32>) -> Flow {
+    pub(super) fn step(
+        &mut self,
+        design: &Design,
+        code: &Code,
+        at: u32,
+        process: Option<u32>,
+    ) -> Flow {
         let Some(op) = code.ops.get(at as usize) else { return Flow::End };
         let place = code.places.get(at as usize).copied().unwrap_or(Place::START);
         self.count(design, 1, place);
@@ -84,20 +76,28 @@ impl State {
             Op::Wait(delay) => {
                 let ticks = self.ticks(design, *delay);
                 let Some(process) = process else { return Flow::End };
-                self.schedule(ticks, Event::Resume(process), place);
+                let turn = self.threads[process as usize].turn;
+                self.schedule(ticks, Event::Resume(process, turn), place);
                 return Flow::Pause;
             }
             Op::Await(site) => return Flow::Await(*site),
+            Op::LaterAt(target, value, count, site) => {
+                self.later_at(design, (target, *value, *count, *site), place);
+            }
+            Op::Fork(children, next) => {
+                return process
+                    .map_or(Flow::End, |process| self.fork(design, process, children, *next));
+            }
+            Op::Disable(index) => {
+                return process.map_or(Flow::Next, |process| {
+                    self.disable(design, *index as usize, process, at + 1)
+                });
+            }
+            Op::Hold(index) => self.begin_hold(design, *index),
+            Op::Release(target, is_force) => self.release_hold(design, target, *is_force),
             Op::Trigger(signal) => {
                 let flipped = self.store.whole(design.signal(*signal)).not();
                 self.write(design, *signal, 0, &flipped);
-            }
-            Op::Display(message) if message.waits => self.postponed.push(message.clone()),
-            Op::Display(message) => {
-                self.display(design, message);
-                if self.fault.is_some() {
-                    self.fault = self.fault.take().map(|(message, _)| (message, place));
-                }
             }
             Op::Finish => {
                 self.flush_line();
@@ -112,9 +112,57 @@ impl State {
                 }
             }
             Op::Dump(task) => self.dump.ask(task),
+            Op::Report(text) => self.note_report(process, text),
             Op::End => return Flow::End,
+            _ => self.text_step(design, op, place),
         }
         Flow::Next
+    }
+
+    /// The steps that write texts.
+    fn text_step(&mut self, design: &Design, op: &Op, place: Place) {
+        match op {
+            Op::Display(message) if message.waits => self.postponed.push(message.clone()),
+            Op::Display(message) => {
+                self.display(design, message);
+                if self.fault.is_some() {
+                    self.fault = self.fault.take().map(|(message, _)| (message, place));
+                }
+            }
+            Op::Monitor(message, number) => self.monitor(design, message, *number),
+            Op::MonitorSwitch(is_on) => Arc::make_mut(&mut self.monitors).switch(*is_on),
+            Op::Format(target, message) => {
+                let text = self.text(design, message);
+                let bits = bits_of(text.as_bytes(), target.width);
+                self.work += text.len() as u64;
+                self.assign(design, target, &bits);
+            }
+            Op::TimeFormat(format) => self.time_format = Some(format.clone()),
+            Op::Close(number) => {
+                let number = self.eval(design, *number).to_u64().unwrap_or(0);
+                self.close(number as u32);
+            }
+            Op::Store(listing) => self.list(design, listing),
+            _ => {}
+        }
+    }
+
+    fn later_at(
+        &mut self,
+        design: &Design,
+        (target, value, count, site): (&Target, ExprId, ExprId, SiteId),
+        place: Place,
+    ) {
+        let value = self.eval(design, value);
+        let signed = design.expr(count).signed;
+        let left = self.eval(design, count).to_i64(signed).unwrap_or(0);
+        self.each_part(design, target, &value, |state, write| {
+            if left > 0 {
+                state.hold(Held { site, left, write }, place);
+            } else {
+                state.schedule(0, Event::Write(write), place);
+            }
+        });
     }
 
     pub(super) fn ticks(&mut self, design: &Design, delay: Delay) -> u64 {
@@ -127,7 +175,7 @@ impl State {
         }
     }
 
-    fn assign(&mut self, design: &Design, target: &Target, value: &Bits) {
+    pub(super) fn assign(&mut self, design: &Design, target: &Target, value: &Bits) {
         if let [part] = &target.parts[..]
             && let Some(start) = part.fixed()
         {

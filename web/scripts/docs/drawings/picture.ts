@@ -1,32 +1,14 @@
 /** Pictures of circuits for the text, with the symbols of the schematic editor. */
 
-import type { SchematicDocument } from "../../../src/contracts";
+import type { Block, Drawing } from "../../../src/docs/drawings/drawing.ts";
 import { svg } from "../../../src/dom.ts";
 import { findJunctions } from "../../../src/schematic/model/connectivity.ts";
 import { type Box, bodyOf, joinBoxes, pinsOf } from "../../../src/schematic/model/geometry.ts";
 import { readCircuit } from "../../../src/schematic/model/netlist.ts";
-import { arrange } from "../../../src/schematic/view/arrange.ts";
+import { arrange, longVoltage } from "../../../src/schematic/view/arrange.ts";
 import { boxOfWords, flagBox, type Words } from "../../../src/schematic/view/labels.ts";
-import { drawComponent, drawWire } from "../../../src/schematic/view/parts.ts";
+import { drawComponent, drawWire, readingBox } from "../../../src/schematic/view/parts.ts";
 import { UNIT } from "../../../src/schematic/view/symbols.ts";
-
-/** A part without a symbol of its own: a box with its name, between places where wires end. */
-export interface Block {
-  name: string;
-  text: string;
-  box: Box;
-  /** In the order of the netlist, with the words beside each inside the box. */
-  pins: [x: number, y: number, label?: string][];
-}
-
-export interface Drawing {
-  /** The name of the file, without `.svg`. */
-  file: string;
-  document: SchematicDocument;
-  blocks: Block[];
-  /** What stands below the name of a part in place of its value. */
-  captions: Record<string, string>;
-}
 
 /** Pixels for one unit of the drawing, where there is room. */
 const SCALE = 1.5;
@@ -70,12 +52,19 @@ function drawBlock({ name, text, box, pins }: Block): SVGElement {
   );
 }
 
-function boxOf({ document, blocks }: Drawing, words: Words[]): Box {
+/** Where the page writes the voltages, for which the picture keeps room. */
+function voltageBoxes({ document }: Drawing): Box[] {
+  const { readings } = arrange(readCircuit(document), new Map(), longVoltage);
+  return readings.map(({ text, ...at }) => readingBox(text, at));
+}
+
+function boxOf(drawing: Drawing, words: Words[]): Box {
+  const { document, blocks } = drawing;
   const parts = document.components.map((part) => (part.kind === "label" ? flagBox(part) : bodyOf(part)));
   const pins = document.components.flatMap(pinsOf).map(({ at }) => at);
   const ends = [...document.wires.flatMap(({ from, to }) => [from, to]), ...pins];
   const points = ends.map(({ x, y }) => ({ left: x, right: x, top: y, bottom: y }));
-  return joinBoxes([...parts, ...points, ...blocks.map(({ box }) => box), ...words.map(boxOfWords)]);
+  return joinBoxes([...parts, ...points, ...blocks.map(({ box }) => box), ...voltageBoxes(drawing), ...words.map(boxOfWords)]);
 }
 
 /** The words of each part, by its id. */
@@ -119,7 +108,12 @@ export function picture(drawing: Drawing): string {
     },
     ...document.wires.map((wire) => drawWire(wire)),
     ...junctions,
-    ...document.components.map((part) => drawComponent(part, { words: words.get(part.id) })),
+    ...document.components.map((part) => {
+      const drawn = drawComponent(part, { words: words.get(part.id) });
+      // The page writes another value when somebody changes it.
+      drawn.querySelector(".sch-value")?.setAttribute("data-part", part.name);
+      return drawn;
+    }),
     ...blocks.map(drawBlock),
   );
   dress(image);

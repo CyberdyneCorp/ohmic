@@ -149,7 +149,23 @@ pub(crate) enum Probe {
     Value(Sense),
     /// The place of a voltage between two others: 0 at the first, 1 at the
     /// second one.
-    Share(Unknown, [Unknown; 2]),
+    Share(Unknown, Rails),
+}
+
+/// The ground and the power node of a supply.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Rails {
+    pub(crate) nodes: [Unknown; 2],
+    /// What the sources of the netlist give them. With `uic` a transient begins before anything
+    /// has been solved, and both nodes are at 0 V there.
+    pub(crate) given: [f64; 2],
+}
+
+impl Rails {
+    fn read(&self, x: &[f64]) -> [f64; 2] {
+        let [low, high] = self.nodes.map(|node| x[node.index()]);
+        if low == high { self.given } else { [low, high] }
+    }
 }
 
 impl Probe {
@@ -157,7 +173,7 @@ impl Probe {
         match self {
             Self::Value(sense) => sense.read(x),
             Self::Share(node, rails) => {
-                let [low, high] = rails.map(|unknown| x[unknown.index()]);
+                let [low, high] = rails.read(x);
                 // Without a supply every voltage is in the middle.
                 let share = (x[node.index()] - low) / (high - low);
                 if share.is_finite() { share } else { 0.5 }

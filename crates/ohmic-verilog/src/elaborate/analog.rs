@@ -821,6 +821,7 @@ pub(super) fn number(value: &Value, place: Place, out: &mut Vec<Token>) -> Check
             }
             bits.to_f64(*signed).ok_or_else(|| unknown_bits(place))?
         }
+        Value::Type(_) => return Err(Elaborator::no_number(place)),
     };
     let digits = Token { kind: Kind::Number(format!("{:e}", value.abs())), place };
     in_parentheses(value.is_sign_negative(), digits, out);

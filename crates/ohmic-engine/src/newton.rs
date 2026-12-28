@@ -23,6 +23,13 @@ const PIN_CONDUCTANCE: f64 = 1e10;
 /// where rounding errors of large currents exceed `abstol`.
 const NEGLIGIBLE_UPDATE: f64 = 1e-2;
 
+/// A time step is given up when, after so many iterations, devices without limits of their own
+/// still change some unknown this much, in units of its tolerance, or are not evaluated where
+/// the circuit wants. The iteration has then run away, and a shorter time step costs less than
+/// to wait for its return.
+const HOPELESS_ITERATIONS: u32 = 20;
+const HOPELESS_UPDATE: f64 = 100.0;
+
 /// The longest step of a voltage in one iteration where devices have no limits of their
 /// own, unless there are larger voltages in the circuit. Far from the solution, an update
 /// of a chain of amplifiers grows with each of them. At a voltage beyond all reason, a
@@ -37,6 +44,11 @@ const SETTLED_UPDATE: f64 = 1.0;
 /// Rounding errors a row may contain, as a multiple of the largest one that a
 /// single number of its size has.
 const ROUNDING: f64 = 4.0 * f64::EPSILON;
+
+/// Rounding errors that may count as such in an equation without currents of its own, as a share
+/// of `abstol` or `vntol`. Beside 100 A they can be larger, but so can a current that is real
+/// and that would move an open wire. Without a way to tell them apart there is no answer.
+const MOST_ROUNDING: f64 = 1e-4;
 
 /// Iterations without rounding errors in mind. Hardly any time step needs more.
 const USUAL_ITERATIONS: u32 = 2;
@@ -84,6 +96,11 @@ impl<'a> Problem<'a> {
     fn rate(&self) -> f64 {
         self.charge.map_or(0.0, |term| term.rate)
     }
+
+    /// What must be added to that where charges settle fast.
+    fn excess(&self) -> f64 {
+        self.charge.map_or(0.0, |term| (term.share - 1.0) * term.rate)
+    }
 }
 
 /// How much of a voltage the last digit of the matrix entries may decide before
@@ -104,6 +121,8 @@ const LARGEST_ROUNDING_IN_VNTOL: f64 = 1e-3;
 pub(crate) struct ChargeTerm<'a> {
     /// Factor on the present charge.
     pub(crate) rate: f64,
+    /// What multiplies `rate` where charges settle fast.
+    pub(crate) share: f64,
     /// The part that depends on earlier points, by unknown.
     pub(crate) history: &'a [f64],
     /// Device state at the last accepted point.
@@ -221,8 +240,14 @@ pub(crate) struct Newton {
     linear: bool,
     /// Whether some device relies on [`LONGEST_STEP`].
     is_unlimited: bool,
+    /// The derivatives in the equations whose charges settle fast, with their positions.
+    fast: Vec<(usize, usize)>,
     /// The constant parts of a linear circuit in transient analysis.
     parts: Option<LinearParts>,
+    /// The unknowns that have to converge, and whether each is a voltage.
+    analog: Vec<(usize, bool)>,
+    /// The digital nodes, whose values are given.
+    levels: Vec<Unknown>,
 }
 
 impl Newton {
@@ -254,7 +279,14 @@ impl Newton {
             residual: vec![0.0; topology.unknowns.len()],
             scale: vec![0.0; topology.unknowns.len()],
             terms: vec![0.0; topology.unknowns.len()],
+            fast: map.stamps_in(topology, &topology.fast),
             parts: None,
+            analog: of_kinds(topology, [UnknownKind::Voltage, UnknownKind::Current])
+                .map(|(row, kind)| (row, kind == UnknownKind::Voltage))
+                .collect(),
+            levels: of_kinds(topology, [UnknownKind::Digital; 2])
+                .map(|(row, _)| Unknown(row as u32))
+                .collect(),
             map,
         })
     }
@@ -330,6 +362,7 @@ impl Newton {
         limit: u32,
         cancel: &CancelToken,
     ) -> SimResult<Converged> {
+        let mut taken = limit;
         let (mut solution, mut first) = match start {
             Start::Cold => (Solution::zero(&circuit.topology), true),
             Start::Warm(solution) => (solution.clone(), false),
@@ -378,7 +411,7 @@ impl Newton {
                     continue;
                 }
                 if self.events.is_some() {
-                    mixed::round_levels(&circuit.topology, &mut solution.x);
+                    mixed::round_levels(&self.levels, &mut solution.x);
                 }
                 if problem.charge.is_some() {
                     self.advance_charges(&circuit.topology);
@@ -386,6 +419,10 @@ impl Newton {
                 return Ok(Converged { solution, iterations });
             }
             worst = if update.ratio >= residual.ratio { update } else { residual };
+            if self.runs_away(problem, iterations, update) {
+                taken = iterations;
+                break;
+            }
             // Only once, so that old factors can never hold up convergence.
             keep_factors = !keep_factors
                 && !first
@@ -394,9 +431,17 @@ impl Newton {
             first = false;
         }
         Err(SimError::NoConvergence {
-            iterations: limit,
+            iterations: taken,
             worst: name(&circuit.topology, worst.row),
         })
+    }
+
+    /// Whether a time step does not find a solution after `iterations`.
+    fn runs_away(&self, problem: &Problem<'_>, iterations: u32, update: Worst) -> bool {
+        problem.charge.is_some()
+            && self.is_unlimited
+            && iterations >= HOPELESS_ITERATIONS
+            && (update.ratio > HOPELESS_UPDATE || self.evaluation.limited)
     }
 
     /// Solves the equations of the last iteration, linearised, for another right
@@ -521,7 +566,8 @@ impl Newton {
         ];
         rows().skip(1).all(|((kind, scale), residual)| {
             limits.iter().filter(|(of, ..)| *of == kind).all(|(_, floor, largest)| {
-                residual.abs() <= share * (options.reltol * scale + floor) + ROUNDING * largest
+                let rounding = (ROUNDING * largest).min(MOST_ROUNDING * floor);
+                residual.abs() <= share * (options.reltol * scale + floor) + rounding
             })
         })
     }
@@ -539,6 +585,9 @@ impl Newton {
         let x = &solution.x;
         let Evaluation { g, c, .. } = &self.evaluation;
         self.map.assemble(g, c, problem.rate(), &mut self.values);
+        for &(slot, position) in &self.fast {
+            self.values[position] += problem.excess() * c[slot];
+        }
 
         self.residual.copy_from_slice(&self.evaluation.f);
         self.scale.copy_from_slice(&self.evaluation.flow);
@@ -549,6 +598,10 @@ impl Newton {
                 let current = term.rate * charge + history;
                 *value += current;
                 *scale += current.abs();
+            }
+            for row in &circuit.topology.fast {
+                let row = row.index();
+                self.residual[row] += problem.excess() * self.evaluation.q[row];
             }
         }
         self.add_conductances(problem, x);
@@ -722,6 +775,9 @@ impl Newton {
         let derivatives = Derivatives { circuit, map, cx: problem.context(solution, first) };
         let mut currents = Vec::new();
         let mut entries = derivatives.entries(|g, c| g + c * rate.into(), &mut currents);
+        for &(slot, position) in &self.fast {
+            entries.add(position, (problem.excess() * self.evaluation.c[slot]).into());
+        }
         let rounded = self.residual.iter_mut().zip(&self.evaluation.f).zip(&currents);
         for ((residual, rounded), Detail { sum, lost, .. }) in rounded.skip(1) {
             *residual += (sum - rounded) + lost;
@@ -743,14 +799,10 @@ impl Newton {
     fn worst_residual(&self, circuit: &Circuit) -> Worst {
         let options = &circuit.options;
         let mut worst = Worst::default();
-        for (row, info) in circuit.topology.unknowns.iter().enumerate().skip(1) {
+        // The level of a digital node is given, so one iteration is exact.
+        for &(row, is_node) in &self.analog {
             // The equation of a node sums currents, that of a branch voltages.
-            let floor = match info.kind {
-                UnknownKind::Voltage => options.abstol,
-                UnknownKind::Current => options.vntol,
-                // The level is given, so one iteration is exact.
-                UnknownKind::Digital | UnknownKind::Number => continue,
-            };
+            let floor = if is_node { options.abstol } else { options.vntol };
             worst.compare(self.residual[row].abs(), options.reltol * self.scale[row] + floor, row);
         }
         worst
@@ -782,12 +834,8 @@ impl Newton {
     fn worst_update(&self, circuit: &Circuit, x: &[f64]) -> Worst {
         let options = &circuit.options;
         let mut worst = Worst::default();
-        for (row, info) in circuit.topology.unknowns.iter().enumerate().skip(1) {
-            let floor = match info.kind {
-                UnknownKind::Voltage => options.vntol,
-                UnknownKind::Current => options.abstol,
-                UnknownKind::Digital | UnknownKind::Number => continue,
-            };
+        for &(row, is_node) in &self.analog {
+            let floor = if is_node { options.vntol } else { options.abstol };
             let step = self.residual[row];
             let magnitude = x[row].abs().max((x[row] + step).abs());
             worst.compare(step.abs(), options.reltol * magnitude + floor, row);
@@ -811,6 +859,15 @@ impl Newton {
                 *slope * (self.residual[plus.index()] - self.residual[minus.index()]);
         }
     }
+}
+
+/// The unknowns of two kinds, without ground.
+fn of_kinds(
+    topology: &Topology,
+    kinds: [UnknownKind; 2],
+) -> impl Iterator<Item = (usize, UnknownKind)> {
+    let unknowns = topology.unknowns.iter().map(|info| info.kind).enumerate().skip(1);
+    unknowns.filter(move |(_, kind)| kinds.contains(kind))
 }
 
 fn add(x: &mut [f64], update: &[f64]) {

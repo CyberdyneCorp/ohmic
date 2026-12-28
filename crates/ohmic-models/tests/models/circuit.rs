@@ -228,7 +228,15 @@ impl Circuit {
     fn small_signal(&self, at: &Solution, frequency: f64, rhs: &[Complex64]) -> Vec<Complex64> {
         let loads = self.load(&at.x, &at.state, STATIC);
         let omega = std::f64::consts::TAU * frequency;
-        solve(&complex(&loads.g, &loads.c, omega), rhs).expect("singular small-signal matrix")
+        let mut matrix = complex(&loads.g, &loads.c, omega);
+        let mut added = Vec::new();
+        let cx = self.context(&at.x, &at.state, STATIC);
+        self.devices.iter().for_each(|batch| batch.dispersion(&cx, omega, &mut added));
+        for (slot, value) in added {
+            let (row, column) = self.topology.entries[slot.index()];
+            matrix[row.index()][column.index()] += value;
+        }
+        solve(&matrix, rhs).expect("singular small-signal matrix")
     }
 
     pub(crate) fn ac(&self, at: &Solution, frequency: f64) -> Vec<Complex64> {

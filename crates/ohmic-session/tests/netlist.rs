@@ -3,6 +3,7 @@
 #![allow(clippy::unwrap_used, clippy::panic, reason = "a test fails by panicking")]
 
 use ohmic_base::{CancelToken, SimError};
+use ohmic_results::Table;
 use ohmic_session::{BatchSettings, DeviceSetting, PointOutcome, Session, Variation, select};
 
 const DIVIDER: &str = "\
@@ -392,4 +393,27 @@ fn a_passive_circuit_at_rest_is_stable() {
         assert!(analysis.error.is_none(), "{:?}", analysis.error);
         assert!(analysis.warnings.is_empty(), "{:?}", analysis.warnings);
     }
+}
+
+/// A digital circuit can have many more nodes than anybody looks at.
+#[test]
+fn columns_without_a_name_can_be_left_out_of_memory() {
+    let text = "t\nv1 a 0 pulse(0 1 0 1n 1n 5n 10n)\nr1 a b 1\nr2 b c 1\nr3 c 0 2\nr4 a d 1\nc1 d 0 1n\n\
+        .save v(c) v(a,b)\n.meas tran high max v(d)\n.four 100meg v(b)\n.tran 1n 20n\n.end\n";
+    let (session, _) = Session::parse("t.cir".into(), text.to_owned(), &[]);
+    let session = session.unwrap();
+    let cancel = CancelToken::default();
+    let run = |only_named| {
+        let settings = BatchSettings { only_named, ..BatchSettings::new(&cancel) };
+        session.run_all(&settings).unwrap().remove(0).analyses.remove(0)
+    };
+    let (all, few) = (run(false), run(true));
+    let names = |table: &Table| -> Vec<String> {
+        table.info.variables.iter().map(|variable| variable.name.clone()).collect()
+    };
+    assert_eq!(names(&all.tables[0]).len(), 6);
+    assert_eq!(names(&few.tables[0]), ["time", "v(a)", "v(b)", "v(c)", "v(d)"]);
+    assert_eq!((&few.measurements, &few.fourier), (&all.measurements, &all.fourier));
+    let saves = &session.deck().saves;
+    assert_eq!(select(&few.tables[0], saves).unwrap(), select(&all.tables[0], saves).unwrap());
 }

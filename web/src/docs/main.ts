@@ -1,7 +1,7 @@
 /** What the pages of the documentation do beyond being read. They are complete without it. */
 
-import { mountCircuits } from "./circuits";
+import { mountLesson } from "./lesson";
 import { mountSearch } from "./search-dialog";
 
-mountCircuits(document);
+mountLesson(document);
 mountSearch(document);

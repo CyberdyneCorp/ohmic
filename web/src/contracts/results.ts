@@ -193,8 +193,9 @@ export interface PointResult {
  * - `failed`: some analysis failed, see the errors of points and analyses
  * - `stopped`: by the user
  * - `crashed`: the simulator itself failed, see `message`
+ * - `unloaded`: the simulator could not be downloaded, also not after several attempts
  */
-export type SimulationStatus = "running" | "done" | "invalid" | "failed" | "stopped" | "crashed";
+export type SimulationStatus = "running" | "done" | "invalid" | "failed" | "stopped" | "crashed" | "unloaded";
 
 export interface SimulationProgress {
   /** The finished share of everything, from 0 to 1. */

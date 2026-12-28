@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet};
 use ohmic_base::vcd::{Declaration, Kind};
 use ohmic_veriloga::{Place, Problem, code};
 
+use super::path::last;
 use super::scope::{Role, ScopeId, Symbol, View};
 use super::{Elaborator, Routine};
 use crate::design::{Dump, DumpTask, Dumped};
@@ -28,7 +29,7 @@ impl Elaborator<'_> {
         word: &Word,
         arguments: &[Option<Expr>],
     ) -> Checked<DumpTask> {
-        if self.routine == Some(Routine::Function) {
+        if self.routine.is_some_and(Routine::is_in_function) {
             let message = format!("a function cannot have `{}`", word.text);
             return Err(Problem::error(code::NOT_HERE, word.place, message).into());
         }
@@ -116,7 +117,7 @@ impl Elaborator<'_> {
         }
         match self.find(scope, &word.text) {
             Some((at, Symbol::Signal(view))) if view.arrays.is_empty() => {
-                request.signals.push((at, word.text.to_string(), view.clone()));
+                request.signals.push((at, last(&word.text).to_owned(), view.clone()));
             }
             Some((_, Symbol::Signal(_))) => {
                 let what = "a memory in `$dumpvars`";

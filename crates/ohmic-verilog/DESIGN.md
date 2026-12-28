@@ -36,7 +36,7 @@ own.
 
 The event engine knows strengths as ranges of 64 steps, which come from the devices of PSpice.
 `strong` and `supply` become its strongest, `pull` and `weak` two steps between. In the other
-direction there are three classes. The eight strengths of the standard are kept inside a module.
+direction there are three classes. The strengths of the standard are kept inside a module.
 
 ## A crate of its own
 
@@ -49,6 +49,10 @@ and the lexer are those of `ohmic-veriloga`.
    and tasks are copied, names become numbers. Widths and signs are fixed here, by the rules of
    chapter 5, so that nothing of them is left when the model runs.
 3. `machine` interprets the result: lists of steps for procedures, trees for expressions.
+
+The parts of a module that assign or run are written out only when all modules are known, since a
+name such as `top.part.q` can lead to any of them. `defparam` has to come before that: its values are
+found while the hierarchy grows, from the top.
 
 There is no machine code, because the program must run in a browser and stay without `unsafe`.
 
@@ -63,6 +67,40 @@ Time zero is special, as the netlist has no moment before it. Inputs, values in 
 continuous assignments settle first. Then the processes start, and afterwards they are told of all
 signals that are not `x`: a clock that is high from the start gives a rising edge, and one that is
 low a falling edge. Values in declarations of variables are no events.
+
+## Strengths
+
+A level is a range on a scale from the strongest 0 over `z` to the strongest 1, as clause 7.10 of the
+standard draws it. `x` reaches over the middle, and a `bufif1` with an unknown control gives a range
+from `z` to its level. Two drivers join by the rules of 7.10.2 for such ranges. Most nets need none of
+this, so 64 bits at a time are joined with one strength for each driver. The bits for which that is not
+exact are marked, and only they are joined as ranges.
+
+A switch passes the range of its input, and so has a driver for every strength that can come
+through. Nets that `tran` connects are solved together. Each gets what comes from the
+others without its own part, so that a level cannot keep itself up in a loop. A `trireg` is a
+driver of its own charge, which is weaker than all others.
+
+## Processes
+
+Each `initial`, `always` and branch of a `fork` is one entry in a list with a fixed length. A block
+with a name knows which entries belong to it, so `disable` stops them from anywhere. Every stop
+raises the number of the turn; an event from before then finds another number and does
+nothing.
+
+A signal that `force` or `assign` can hold has a second place for what lies beneath. Only
+such signals pay for it. The value under a net is that of its drivers, so `release` shows it again at once.
+
+## Paths
+
+An output with delays in `specify` has two signals: one inside, which the module drives, and one
+outside, which follows bit by bit. Each input of a path keeps the time of its last change. The delay
+is the shortest among the paths whose inputs changed last, by 14.3 of the standard.
+
+## Files
+
+What a module reads is loaded with the netlist, since a browser has no files later. What it writes
+leaves the machine as notices, like a dump, so a step that is taken back takes its text back.
 
 ## Two clocks
 
@@ -100,6 +138,30 @@ time writes what is different. A glitch without duration is therefore not in the
 Verilog. The text leaves the machine as a notice, so a step that is taken back takes its part of
 the file back too. Who gets the notice decides whether there is a file: only the programs that
 also run scripts write one, because the netlist chooses the name.
+
+## SystemVerilog
+
+The source is IEEE 1800-2017. The ending `.sv` switches it on, for the same reason as `.vams`: its words are names in Verilog.
+There is one parser and one elaborator. What only the new language has stands in files of its own: `parse/types.rs`,
+`parse/value.rs` and `parse/system.rs`, and `elaborate/data.rs`, `typed.rs`, `select.rs`, `control.rs`, `comb.rs` and `package.rs`.
+Its older parts take the paths that they always took, so that a `.v` file cannot behave differently.
+
+- **Types.** A type is a tree (`Data`), which exists only while a module is written out. Every variable becomes one signal with all
+  its bits in a row, and a member or an element a range of them. The machine knows nothing of structures, and saving, taking
+  back and dumping work as before.
+- **Two states.** A value that goes into a `bit` or `int` passes an operator that turns `x` and `z` into 0. The variable itself starts at 0.
+  By 7.2.1 a packed structure has four states as soon as one member has them, so its other members are turned when they are read.
+- **Packages** and what stands outside of modules are modules without ports that exist once. An import is a second place to look for a name.
+- **Interfaces** are instances too. Other instances can name them, so they are written out before those. A port of an interface is a name for its scope,
+  and a `modport` a list of what may be seen through that name. No signal is copied.
+- **`always_comb`** gets its list of signals from the finished steps, with those that its functions read, and without what it writes first. It is waiting from the start, and
+  runs once at time zero behind all `initial` blocks (9.2.2.2).
+- **Latches.** The same steps are followed from the start to the end, with the bits that have a value on every way. What is written and not
+  among them at the end keeps its value somewhere. A `case` that names every value of its subject is complete.
+- **One writer.** Each process notes the bits that it writes. A bit that two of them write is an error if one is an `always_ff` or its relatives, or an `assign`.
+- **`unique` and `priority`** do not report at once. An `always_comb` can run several times at one time, with values that do not count. The report belongs to
+  the process and is dropped when it runs again, so only the last one of a time is shown (12.4.2.1).
+- **`final`** runs at `$finish` or when the engine says that a transient analysis is over. That step is never taken back.
 
 ## What is left out
 

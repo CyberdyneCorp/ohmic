@@ -2,25 +2,31 @@
 
 use ohmic_veriloga::{Place, Problem, code};
 
+use super::array::slice_of;
 use super::scope::{Extent, Role, ScopeId, Symbol, View};
 use super::{Elaborator, Value};
 use crate::bits::{Bits, Limb};
-use crate::design::{Element, ExprId, Location, Node, Target};
+use crate::design::{Element, ExprId, Location, Node, SignalId, Target};
 use crate::limits::WIDEST;
 use crate::problem::Checked;
-use crate::tree::{Choice, Expr, ExprKind, Word};
+use crate::tree::{Choice, Expr, ExprKind, NetKind, Word};
 
 /// Bits inside a vector: the lowest one is `shift`, plus or minus an index.
-struct Part {
-    shift: i64,
-    select: Option<(ExprId, bool)>,
-    width: u32,
+pub(super) struct Part {
+    pub(super) shift: i64,
+    pub(super) select: Option<(ExprId, bool)>,
+    pub(super) width: u32,
 }
 
 impl Elaborator<'_> {
     pub(super) fn too_many_choices(word: &Word) -> Box<Problem> {
         let message = format!("`{}` has fewer brackets in its declaration", word.text);
         Problem::error(code::WRONG_KIND, word.place, message).into()
+    }
+
+    fn no_field(field: &Word) -> Box<Problem> {
+        let message = format!("there is no member `{}` here", field.text);
+        Problem::error(code::UNKNOWN_NAME, field.place, message).into()
     }
 
     /// The brackets that belong to the vector, after those of the arrays.
@@ -47,6 +53,7 @@ impl Elaborator<'_> {
     pub(super) fn choice_width(&mut self, scope: ScopeId, choice: &Choice) -> Checked<u32> {
         let (count, place) = match choice {
             Choice::One(_) => return Ok(1),
+            Choice::Field(field) => return Err(Self::no_field(field)),
             Choice::Range(left, right) => {
                 let (a, b) =
                     (self.whole_constant(scope, left)?, self.whole_constant(scope, right)?);
@@ -65,7 +72,12 @@ impl Elaborator<'_> {
     }
 
     /// Where a choice lies in a vector.
-    fn part(&mut self, scope: ScopeId, extent: Extent, choice: &Choice) -> Checked<Part> {
+    pub(super) fn part(
+        &mut self,
+        scope: ScopeId,
+        extent: Extent,
+        choice: &Choice,
+    ) -> Checked<Part> {
         let width = self.choice_width(scope, choice)?;
         let beyond = i64::from(width) - 1;
         let falls = extent.falls();
@@ -81,6 +93,7 @@ impl Elaborator<'_> {
                 return Ok(Part { shift, select: None, width });
             }
             Choice::One(index) | Choice::Up(index, _) | Choice::Down(index, _) => index,
+            Choice::Field(field) => return Err(Self::no_field(field)),
         };
         // How far the lowest bit is from the one at the index.
         let below = match (choice, falls) {
@@ -107,6 +120,9 @@ impl Elaborator<'_> {
         word: &Word,
         choices: &[Choice],
     ) -> Checked<Location> {
+        if self.around.is_system {
+            return Ok(self.pick(scope, view, word, choices)?.location);
+        }
         let of_vector = self.vector_choices(view, word, choices)?;
         let vector = view.width();
         let part = match of_vector.first() {
@@ -156,6 +172,9 @@ impl Elaborator<'_> {
         choices: &[Choice],
         place: Place,
     ) -> Checked<ExprId> {
+        if self.around.is_system {
+            return self.read_part(scope, word, choices, place);
+        }
         match self.find(scope, &word.text) {
             Some((_, Symbol::Parameter(Value::Bits(bits, signed)))) => {
                 let (bits, signed) = (bits.clone(), *signed);
@@ -246,19 +265,46 @@ impl Elaborator<'_> {
         role: Role,
         target: &mut Target,
     ) -> Checked<()> {
+        if let Some(other) = self.named(scope, expr)? {
+            return self.target_parts(scope, &other, role, target);
+        }
         match &expr.kind {
             ExprKind::Concat(parts) => {
                 parts.iter().try_for_each(|part| self.target_parts(scope, part, role, target))
+            }
+            ExprKind::Stream(stream) => {
+                for part in &stream.parts {
+                    if self.kind_of(scope, part)?.is_some_and(|data| !data.is_single()) {
+                        let what = "an array or structure in a stream that is assigned to";
+                        return Err(Problem::unsupported(part.place, what).into());
+                    }
+                    self.target_parts(scope, part, role, target)?;
+                }
+                Ok(())
+            }
+            ExprKind::Pattern(_) => {
+                Err(Problem::unsupported(expr.place, "a pattern that is assigned to").into())
             }
             ExprKind::Name(word, choices) => {
                 let view = self.view(scope, word)?;
                 if view.role == Role::Analog {
                     return Err(self.set_twice(scope, word));
                 }
-                if view.role != role {
+                let becomes_net =
+                    self.around.is_system && role == Role::Net && view.role == Role::Variable;
+                if view.role != role && !becomes_net {
                     return Err(Self::wrong_role(word, view.role));
                 }
+                if self.state.constants.contains(&view.signal) {
+                    let message = format!("`{}` is constant", word.text);
+                    return Err(Problem::error(code::WRONG_KIND, word.place, message).into());
+                }
                 let location = self.location(scope, &view, word, choices)?;
+                if becomes_net {
+                    self.drive_variable(view.signal, word);
+                } else if role == Role::Variable {
+                    self.note_write(&location, word);
+                }
                 target.width += location.width;
                 target.parts.push(location);
                 if target.width > WIDEST {
@@ -267,10 +313,29 @@ impl Elaborator<'_> {
                 }
                 Ok(())
             }
+            ExprKind::Slice(expr, low, width) => {
+                let whole = self.target(scope, expr, role)?;
+                let part = slice_of(&whole, *low, *width).ok_or_else(|| {
+                    let message = "the place of a net that is driven must be constant";
+                    Problem::error(code::BAD_CONSTANT, expr.place, message)
+                })?;
+                target.width += part.width;
+                target.parts.extend(part.parts);
+                Ok(())
+            }
             _ => {
                 let message = "only signals, their parts, and these in braces can be assigned to";
                 Err(Problem::error(code::WRONG_KIND, expr.place, message).into())
             }
+        }
+    }
+
+    /// A variable of SystemVerilog can have one continuous driver, like a `uwire`.
+    fn drive_variable(&mut self, id: SignalId, word: &Word) {
+        let signal = &mut self.design.signals[id.index()];
+        if signal.net.is_none() {
+            signal.net = Some(if signal.is_real { NetKind::Real } else { NetKind::Single });
+            self.state.driven.insert(id, word.clone());
         }
     }
 
@@ -301,17 +366,19 @@ impl Elaborator<'_> {
                 format!("`{name}` is a variable, and nothing but a procedure can assign to it"),
                 "declare it as `wire`",
             ),
-            Role::ReadOnly | Role::Analog => {
-                (format!("`{name}` is an input of this module"), "make the port an output")
-            }
+            Role::ReadOnly | Role::Analog => (
+                format!("`{name}` is an input of its module, which only what is outside can set"),
+                "make the port an output, or use the signal that is connected to it",
+            ),
         };
         Problem::error(code::WRONG_KIND, word.place, message).with_help(help).into()
     }
 }
 
 impl Choice {
-    fn place(&self) -> Place {
+    pub(super) fn place(&self) -> Place {
         match self {
+            Self::Field(word) => word.place,
             Self::One(index)
             | Self::Range(index, _)
             | Self::Up(index, _)

@@ -26,7 +26,7 @@ export function modulesOf(lines: string[], files: Record<string, string>): Modul
   const modules = new Map<string, Source>();
   for (const file of filesIn(lines.join("\n"))) {
     const text = Object.hasOwn(files, file) ? files[file] : undefined;
-    if (text === undefined || !/^[\w.-]+\.v$/i.test(file)) continue;
+    if (text === undefined || !/^[\w.-]+\.s?v$/i.test(file)) continue;
     for (const module of modulesIn(text)) {
       if (!modules.has(lowerName(module))) modules.set(lowerName(module), { module, file, text });
     }

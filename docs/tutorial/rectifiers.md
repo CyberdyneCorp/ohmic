@@ -26,6 +26,9 @@ R1 out 0   100
 .end
 ```
 
+<!-- slide: C1 out 0 [220u to 4.7m] -->
+<!-- slide: R1 out 0 [20 to 1k] -->
+
 ### What to look at
 
 - The capacitor is charged at the top of each sine, to 9.11 V<!-- = top -->. That is the peak of 10 V less one diode.
@@ -46,6 +49,7 @@ Add `i(v1)` to the line of `.print`. The diode has to deliver in a short moment 
 current peaks reach 1.5 A, more than seventeen times the mean (`peak` is −1.47 A<!-- = peak -->). At switching on,
 with an empty capacitor, it is even more: `start` is −3.08 A<!-- = start -->. Diodes and transformers fail when
 somebody forgets this.
+<!-- try: with .print tran v(in) v(out) i(v1) -->
 
 ## Four diodes
 
@@ -71,6 +75,9 @@ R1 out 0   100
 .end
 ```
 
+<!-- slide: C1 out 0 [220u to 4.7m] -->
+<!-- slide: R1 out 0 [20 to 1k] -->
+
 `v(a,b)` is the voltage between two nodes. Neither end of this source is connected to ground.
 
 - The capacitor is charged twice in a period, so the ripple is less than half: 0.63 V<!-- = ripple -->.
@@ -79,11 +86,15 @@ R1 out 0   100
 ## Try it
 
 - Take the capacitor out by putting a `*` in front of its line. Now you see what the diodes alone do.
+  <!-- try: without C1 -->
 - Make the load ten times stronger, with `R1` 10. What happens to the ripple?
+  <!-- try: with R1 out 0 10 -->
 
 ## Question
 
 How large must `C1` of the first circuit be for a ripple of about 0.5 V?
+
+<!-- ask C1 in F within 10 %: circuit 1: ripple is 0.5V with C1 out 0 [3300u] -->
 
 <details>
 <summary>Answer</summary>
