@@ -141,8 +141,23 @@ impl Scopes {
             }
         }
         let name = format!("{}{name}", self[scope].path);
+        self.refuse_changes(&name, command.name.span);
         let card = ModelCard { name, kind, params, bin: None };
         (is_complete && self.accepts(&card, &spans, command.name.span)).then_some(card)
+    }
+
+    /// Reports the parameters that a script changes, which belong to no card.
+    fn refuse_changes(&mut self, model: &str, place: Span) {
+        let changes: Vec<_> =
+            self.changes.models.extract_if(.., |(name, ..)| name == model).collect();
+        for (_, parameter, _) in changes {
+            let message = format!(
+                "`altermod` cannot change `{parameter}` of the numerical model `{model}`: its \
+                 cards are fixed once they are read; write the value as `{{name}}` of a `.param` and use \
+                 `alterparam` and `reset`"
+            );
+            self.error(code::REJECTED_ELEMENT, message, place);
+        }
     }
 
     /// Reports what is wrong with a model. `spans` are the places of its cards.
