@@ -438,6 +438,8 @@ line before, `h.end` at this one, or both. Each step is about `ratio` (1) times 
 
 Domains can have different materials. Between two semiconductors `affinity` and `eg` decide where their bands meet. An insulator
 carries no current, and a contact on it is a metal whose electrons lie 4.1 V below the vacuum. So oxide on silicon is a MIS capacitor.
+Where the voltage depletes lightly doped silicon below it and the mesh there is fine, a static solution may take a minute or end
+with the error that there is no unique solution, above all with several such devices in a circuit. A coarser mesh can help.
 A semiconductor between two insulators has no contact and is an error.
 
 ### Transistors from their doping

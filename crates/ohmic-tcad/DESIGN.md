@@ -253,6 +253,16 @@ The first two are done; the others are not begun.
 5. Files: output of profiles, initial states, doping from process simulation,
    and a view of the inside of a device in the web simulator.
 
+## Known gap: carriers below an insulator
+
+In depletion, the minority carriers below an insulator come and go only by
+recombination, which is far less than the terms of their fluxes. The static matrix
+then has a solution that rounding decides, and the engine refuses it: 25 of 64 random
+circuits with two MIS capacitors failed, on steps of 2 nm beside the insulator. ngspice
+solves those that were tried. To give the circuit the answer of the inner nodes to the
+contacts in place of their equations solved only 6 of the 25, since the search of the
+device loses its way there, too. `numos` needs an answer to this first.
+
 ## Plan for two dimensions
 
 **Sizes.** The meshes of the examples have 442 (`pd1`, `pindiode`, `recovery`),
