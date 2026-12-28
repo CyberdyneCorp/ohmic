@@ -47,7 +47,9 @@ and `p - n + N = 0`.
 ngspice uses the electron mobility of majority carriers and the hole mobility
 of minority carriers in the whole of a one-dimensional diode, of whatever type
 (measured). This is done here as well, because otherwise no comparison would
-hold; a card that sets one of the other two gets a warning.
+hold; a card that sets one of the other two gets a warning. A card without a
+carrier is for majority electrons, and `vsat` and `vwarm` hold for a carrier in
+both roles (measured, too).
 
 ## Mesh and discretisation
 
@@ -112,7 +114,10 @@ static solution, in this order:
 3. From equilibrium, by steps of the voltage that shrink on failure and grow on
    success. Each starts from the linear answer to the step, without which Newton
    does not converge even for 0.1 V. Where no step of the voltage is short
-   enough, the steps go on in the current, by factors.
+   enough, the steps go on in the current, by factors. With much avalanche the
+   voltage can fall again while the current grows. The steps shorten there, so
+   that of several states with one voltage the one with the least current is
+   found.
 
 A solution may have at most twice the current that the last one and its
 conductance predict. Otherwise the steps end before, the device says that it is

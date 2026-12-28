@@ -376,7 +376,7 @@ Reference Guide. `tbv1` is `tcv` of ngspice, unless the netlist is written for [
 
 A model of the type `numd` describes a diode by its geometry and its doping instead of by fitted parameters, in the format of
 CIDER, which ngspice can contain. Poisson's equation and the drift and diffusion of electrons and holes are solved on a row of nodes
-together with the circuit, in every analysis. The example `examples/doped_diode.cir` shows how such a diode turns off.
+together with the circuit, in every analysis but `.noise`. The example `examples/doped_diode.cir` shows how such a diode turns off.
 
 ```spice
 D1 a k rectifier area=1000
@@ -400,20 +400,21 @@ volts and seconds. The first terminal is at the lowest `x`.
 | `options` | `defa`, the cross section in m² that `area` of the element multiplies; `tnom` |
 | `x.mesh` | A line of the mesh: `location` or `width`, and its `number`, or `node`, which means the same. The lines between two are evenly spaced. After a `width` the number counts the steps to there |
 | `domain`, `region` | `number`, `material`, `x.low`, `x.high`. One material for the whole device |
-| `material` | `number`, then `silicon`, `polysilicon` or `gaas`, and constants such as `eg`, `permittivity`, `tn`, `tp`, `nc`, `nv`, `cn`, `cp` |
-| `doping` | `uniform`, `linear`, `gaussian` or `exponential`; `n.type` or `p.type`; `concentration`; `x.low`, `x.high`, `char.length`. All that covers a place adds up |
+| `material` | `number`, then `silicon`, `polysilicon` or `gaas`, and constants such as `eg`, `permittivity` (in F/cm, or relative if above 0.1), `tn`, `tp`, `nc`, `nv`, `cn`, `cp` |
+| `doping` | `uniform`, `linear`, `gaussian` or `exponential`; `n.type` or `p.type`; `concentration`; `x.low`, `x.high`, `char.length`. All that covers a place adds up. The profile falls off outside of `x.low` to `x.high`; with one of them it has its peak there, and with none in the centre |
 | `models` | `bgn` narrows the gap with the doping; `srh` recombines by traps, with `conctau` by doping; `auger`; `avalanche`; `concmob` and `fieldmob` lower the mobility with doping and field. Without this card none of them acts |
-| `mobility` | `material`; `concmodel`, `fieldmodel`, and constants such as `mumax`, `mumin`, `vsat` for `electron` or `hole` and `majority` or `minority` carriers |
+| `mobility` | `material`; `concmodel`, `fieldmodel`, and constants such as `mumax`, `mumin`, `vsat` for `electron` or `hole` and `majority` or `minority` carriers. Without these words a card is for majority electrons, and `vsat` holds for majority and minority carriers |
 | `method` | `itlim`, the iterations within the device, at least 20 |
 
 Cards for two dimensions, `output` files and whatever else is missing are errors that name the card, or warnings if they cannot change the
 result. The element accepts `area`, `m`, `temp`, `dtemp` and `off`; the last has no effect and gives a warning.
 
 At rest `@d1[id]`, `@d1[gd]` and `@d1[cd]` are the current, the conductance and the capacitance, also as `g11` to `g22` and `c11` to `c22`.
-During `.tran` they have no value, since they depend on the past: use the current of a source in series. `.noise` leaves the diode out,
+During `.tran` they have no value, since they depend on the past: use the current of a source in series. `.noise`, `.pnoise` and the noise of `.sp` leave the diode out,
 with a warning.
 
 An avalanche breakdown needs a resistance in the circuit, as the real diode does: beyond a certain voltage no current belongs to it.
+`.hb` may not converge where the current changes by many decades within a period; `.pss` does.
 A few hundred nodes are plenty: they cost as much time as three times as many nodes of a circuit.
 
 ### Quasi-saturation
