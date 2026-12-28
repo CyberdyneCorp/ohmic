@@ -12,7 +12,7 @@ use ohmic_veriloga::{Models, Place};
 use crate::bits::{Bits, LIMB, limbs};
 use crate::primitive::Table;
 use crate::random::Distribution;
-use crate::tree::{Binary, CaseKind, Edge, NetKind, Strength, Strengths, Unary};
+use crate::tree::{Binary, CaseKind, Edge, Moment, NetKind, Strength, Strengths, Unary};
 
 /// Makes a type of indices into one of the lists of a [`Design`].
 macro_rules! index {
@@ -409,6 +409,8 @@ pub(crate) enum Op {
     Dump(DumpTask),
     /// Says that no branch fits, or more than one, unless the process runs again at this time.
     Report(Arc<str>),
+    /// `$info` and its relatives, and what an assertion says.
+    Say(Arc<Say>),
     /// The end of a function, or of a process that runs once.
     End,
 }
@@ -635,6 +637,28 @@ pub(crate) struct Message {
     pub(crate) to: Option<ExprId>,
 }
 
+/// How bad something is that a module says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Severity {
+    /// A text without a place, as that of `$display`.
+    Plain,
+    Info,
+    Warning,
+    Error,
+    /// This also ends the simulation.
+    Fatal,
+}
+
+/// A message with its place and time.
+#[derive(Clone, Debug)]
+pub(crate) struct Say {
+    pub(crate) severity: Severity,
+    /// The place in the text, and what speaks there.
+    pub(crate) before: String,
+    pub(crate) message: Message,
+    pub(crate) when: Moment,
+}
+
 impl Message {
     pub(crate) fn for_each_expr(&self, visit: &mut impl FnMut(ExprId)) {
         self.to.iter().for_each(|to| visit(*to));
@@ -799,6 +823,8 @@ pub struct Design {
     pub(crate) processes: Vec<Process>,
     /// What runs at the end of the simulation.
     pub(crate) finals: Vec<CodeId>,
+    /// The text for each `cover`, and the signal that counts how often it was true.
+    pub(crate) covers: Vec<(String, SignalId)>,
     /// What each [`Op::Disable`] ends.
     pub(crate) extents: Vec<Vec<Extent>>,
     pub(crate) holds: Vec<Hold>,
@@ -1053,6 +1079,7 @@ impl Op {
             Self::TimeFormat(_) => {}
             Self::Release(target, _) => target.for_each_index(&mut visit),
             Self::Hold(_) | Self::Fork(..) | Self::Disable(_) | Self::MonitorSwitch(_) => {}
+            Self::Say(say) => say.message.for_each_expr(&mut visit),
             Self::Finish | Self::Load(_) | Self::Dump(_) | Self::Report(_) | Self::End => {}
         }
     }

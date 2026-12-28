@@ -3,6 +3,17 @@
 Versions follow [semantic versioning](https://semver.org). Before 1.0 a change of the second number, as from 0.1 to 0.2, may break programs that use
 the crates. All crates have the same version.
 
+## Unreleased
+
+### Added
+
+- The language for test benches in SystemVerilog, see [the guide](docs/guide/systemverilog.md#test-benches):
+  - Immediate assertions, `$info`, `$warning`, `$error` and `$fatal`. A failed test gives exit code 1, and entries of `warnings` in JSON have a `severity`.
+
+### Changed
+
+- For programs in Rust: `SimWarning::Failure`, `RemarkKind::Failure` and `Notice::Failure` are new, and so are cases to handle in a `match`.
+
 ## 0.1.0
 
 The first version. It is an early one: check results that matter with a second simulator or a measurement. Ohmic has not been compared with

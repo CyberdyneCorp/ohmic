@@ -42,6 +42,7 @@ impl Elaborator<'_> {
             }
             StatementKind::Checked(check, inner) => self.checked(scope, *check, inner),
             StatementKind::Discard(value) => self.discarded(scope, value),
+            StatementKind::Claim(claim) => self.claim(scope, claim, place),
             _ => Err(Problem::unsupported(place, "this statement").into()),
         }
     }

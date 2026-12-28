@@ -76,6 +76,8 @@ pub(crate) struct Circuit {
     known: Vec<String>,
     /// The same that came up with the statement of a script and nobody has read yet.
     news: Vec<String>,
+    /// Tests in the circuit that have failed.
+    failures: Vec<String>,
     cancel: CancelToken,
 }
 
@@ -125,6 +127,7 @@ impl Circuit {
             notes: Notes::default(),
             known: remarks(loaded).collect(),
             news: Vec::new(),
+            failures: Vec::new(),
             cancel: cancel.clone(),
         }
     }
@@ -587,7 +590,15 @@ impl Circuit {
     pub(crate) fn take_warnings(&mut self) -> Vec<String> {
         let mut warnings = std::mem::take(&mut self.news);
         let of_analyses = std::mem::take(&mut self.notes.warnings).0;
-        warnings.extend(of_analyses.iter().map(ToString::to_string));
+        let (failures, others): (Vec<_>, Vec<_>) =
+            of_analyses.iter().partition(|warning| warning.is_failure());
+        warnings.extend(others.iter().map(ToString::to_string));
+        self.failures.extend(failures.iter().map(ToString::to_string));
         warnings
+    }
+
+    /// Takes the tests in the circuit that have failed, after [`Self::take_warnings`].
+    pub(crate) fn take_failures(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.failures)
     }
 }

@@ -279,6 +279,48 @@ pub(crate) enum StatementKind {
     Checked(Check, Box<Statement>),
     /// `void'(f(x));`
     Discard(Expr),
+    /// `assert (condition) ... else ...`
+    Claim(Box<Claim>),
+}
+
+/// An immediate assertion.
+#[derive(Clone, Debug)]
+pub(crate) struct Claim {
+    pub(crate) kind: ClaimKind,
+    pub(crate) when: Moment,
+    pub(crate) name: Option<Word>,
+    pub(crate) condition: Expr,
+    /// What happens if the condition is true, and if not.
+    pub(crate) pass: Option<Statement>,
+    pub(crate) fail: Option<Statement>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ClaimKind {
+    Assert,
+    Assume,
+    Cover,
+}
+
+impl ClaimKind {
+    /// What a message calls it.
+    pub(crate) const fn name(self) -> &'static str {
+        match self {
+            Self::Assert => "assertion",
+            Self::Assume => "assumption",
+            Self::Cover => "cover",
+        }
+    }
+}
+
+/// When a message about something counts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Moment {
+    Now,
+    /// When all signals have settled: `#0`.
+    Settled,
+    /// At the end of the point of time: `final`.
+    AtEnd,
 }
 
 /// The parts of a `for` statement.
@@ -707,6 +749,8 @@ pub(crate) enum Special {
     Latch,
     Registers,
     Final,
+    /// `$error(...);` outside of procedures, which speaks while the design is built.
+    Message,
 }
 
 impl Special {
@@ -716,6 +760,7 @@ impl Special {
             Self::Latch => "always_latch",
             Self::Registers => "always_ff",
             Self::Final => "final",
+            Self::Message => "a message",
         }
     }
 }

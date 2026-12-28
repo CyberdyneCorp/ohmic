@@ -29,10 +29,7 @@ const CHANGES: [(&str, Binary); 12] = [
 ];
 
 /// The words of a test bench, which come in a later version, and of parts that no design has.
-const LATER: [&str; 27] = [
-    "assert",
-    "assume",
-    "cover",
+const LATER: [&str; 24] = [
     "property",
     "sequence",
     "restrict",
@@ -168,6 +165,19 @@ impl Parser {
 
     /// An item that Verilog does not have. Returns whether there was one.
     pub(super) fn system_item(&mut self, items: &mut Vec<Item>) -> Checked<bool> {
+        let is_message = |kind: &Kind| {
+            matches!(kind, Kind::System(name)
+                if ["$info", "$warning", "$error", "$fatal"].contains(&&**name))
+        };
+        if is_message(self.kind()) {
+            items.push(Item::Special(Special::Message, self.statement()?));
+            return Ok(true);
+        }
+        let claims = |kind: &Kind| matches!(kind, Kind::Word(word) if ["assert", "assume", "cover"].contains(&&**word));
+        if self.is_name() && self.is_sign_ahead(1, ":") && claims(self.ahead(2)) {
+            items.push(Item::Special(Special::Combinational, self.statement()?));
+            return Ok(true);
+        }
         let Kind::Word(word) = self.kind().clone() else { return Ok(false) };
         let special = match &*word {
             "always_comb" => Special::Combinational,
@@ -185,6 +195,10 @@ impl Parser {
             }
             "task" => {
                 items.push(self.system_task_text()?);
+                return Ok(true);
+            }
+            "assert" | "assume" | "cover" => {
+                items.push(Item::Special(Special::Combinational, self.statement()?));
                 return Ok(true);
             }
             word if LATER.contains(&word) => return self.unsupported(),
@@ -362,6 +376,9 @@ impl Parser {
         if self.is_name() && self.is_sign_ahead(1, ":") {
             return self.labelled().map(Some);
         }
+        if let Some(kind) = self.claim_kind() {
+            return self.claim(kind, None).map(Some);
+        }
         Ok(Some(match &*word {
             "unique" | "unique0" | "priority" => {
                 self.at += 1;
@@ -443,6 +460,9 @@ impl Parser {
     fn labelled(&mut self) -> Checked<StatementKind> {
         let name = self.name()?;
         self.expect(":")?;
+        if let Some(kind) = self.claim_kind() {
+            return self.claim(kind, Some(name));
+        }
         let place = self.place();
         let statement = self.statement()?;
         Ok(match statement.kind {

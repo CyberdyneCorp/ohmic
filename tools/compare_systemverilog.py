@@ -27,10 +27,10 @@ WIDTHS = [1, 2, 3, 5, 8, 13, 16, 24, 31, 32, 33, 48, 64, 70]
 
 
 def run(command, folder, limit=300):
-    """The status of a program and what it writes."""
-    try:
-        done = subprocess.run(command, capture_output=True, timeout=limit, cwd=folder)
-    except subprocess.TimeoutExpired:
+    """The status of a program and what it writes. `timeout` also ends what the program started."""
+    command = ["timeout", "-k", "2", str(limit), *command]
+    done = subprocess.run(command, capture_output=True, cwd=folder)
+    if done.returncode in (124, 137):
         return None, "it did not end\n"
     return done.returncode, done.stdout.decode("latin-1")
 
@@ -41,7 +41,7 @@ def icarus(path, folder):
     status, _ = run(["iverilog", "-g2012", "-o", compiled, str(path)], folder)
     if status != 0:
         return None
-    status, text = run(["vvp", "-n", compiled], folder)
+    status, text = run(["vvp", "-n", compiled], folder, 20)
     return re.sub(r".*\$finish called.*\n", "", text) if status == 0 else None
 
 
@@ -49,11 +49,11 @@ def verilator(path, folder):
     """What Verilator prints, or nothing if it does not know the language of the file."""
     build = str(Path(folder) / path.stem)
     flags = ["-Wno-fatal", "-Wno-lint", "-Wno-style", "--x-initial", "0", "-O0", "-CFLAGS", "-O0"]
-    command = ["verilator", "--binary", "--timing", *flags, "-Mdir", build, "--top-module", "top"]
+    command = ["verilator", "--binary", "--timing", "--assert", *flags, "-Mdir", build, "--top-module", "top"]
     status, _ = run([*command, str(path)], folder)
     if status != 0:
         return None
-    status, text = run([f"{build}/Vtop"], folder, 60)
+    status, text = run([f"{build}/Vtop"], folder, 20)
     return re.sub(r"^- .*\n", "", text, flags=re.M) if status == 0 else None
 
 
@@ -61,7 +61,9 @@ PROGRAMS = {"icarus": icarus, "verilator": verilator}
 
 
 def own(path):
-    return run([str(OWN), str(path)], ROOT)[1]
+    """What Ohmic prints, without the numbers of `cover`, which the others keep to themselves."""
+    text = run([str(OWN), str(path)], ROOT)[1]
+    return re.sub(r".*: the cover .* was true \d+ times?\n", "", text)
 
 
 def first_difference(ours, theirs):

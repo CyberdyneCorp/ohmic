@@ -31,10 +31,12 @@ fn history(name: &str, text: &str) -> String {
     loop {
         for notice in machine.take_notices() {
             match notice {
+                // Only this program says how often a `cover` was true.
+                Notice::Text(line) if line.contains(": the cover ") => {}
                 Notice::Text(line) => out.push_str(&(line + "\n")),
                 // What the program says about `unique` has a test of its own.
                 Notice::Warning(line) if !is_system => out.push_str(&(line + "\n")),
-                Notice::Warning(_) => {}
+                Notice::Warning(_) | Notice::Failure(_) => {}
                 Notice::File(_) | Notice::Finish => {}
                 Notice::Fault(message, _) => panic!("{name}: {message}"),
             }

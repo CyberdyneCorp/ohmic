@@ -38,6 +38,7 @@ pub(crate) struct Listener {
     has_begun: bool,
     texts: usize,
     warnings: usize,
+    failures: usize,
     /// The last text of each device that writes one only when it changes.
     last: HashMap<(String, usize), String>,
     /// Who has said at the last point that there is a corner.
@@ -107,6 +108,7 @@ impl Listener {
                     self.write(&part, observer);
                 }
                 RemarkKind::Warning(message) => self.warn(instance, &message, observer),
+                RemarkKind::Failure(message) => self.fail(instance, &message, observer),
                 RemarkKind::Error(message) => return Err(SimError::Device { instance, message }),
                 RemarkKind::Finish if self.is_deaf => {}
                 RemarkKind::Finish => {
@@ -147,6 +149,14 @@ impl Listener {
         if self.warnings < MOST_TEXTS {
             self.warnings += 1;
             observer.warning(&SimWarning::Model { instance, message: shortened(message) });
+        }
+    }
+
+    /// Failures have a count of their own, so that many warnings do not hide them.
+    fn fail(&mut self, instance: String, message: &str, observer: &mut dyn Observer) {
+        if self.failures < MOST_TEXTS {
+            self.failures += 1;
+            observer.warning(&SimWarning::Failure { instance, message: shortened(message) });
         }
     }
 

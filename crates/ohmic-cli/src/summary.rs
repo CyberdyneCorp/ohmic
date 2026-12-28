@@ -147,8 +147,10 @@ fn fourier(outcome: &FourierOutcome) -> Json {
 /// One entry of the `warnings` member, with the first analysis that gave the
 /// warning. `point` counts from 0, and the entry from 1 like the messages.
 pub(crate) fn warning(point: usize, analysis: &str, warning: &SimWarning) -> Json {
+    let severity = if warning.is_failure() { "error" } else { "warning" };
     Json::object([
         ("message", Json::optional(Some(warning))),
+        ("severity", severity.into()),
         ("point", (point + 1).into()),
         ("analysis", analysis.into()),
     ])

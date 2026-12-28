@@ -104,6 +104,12 @@ pub trait Simulator {
     /// Takes the warnings about results computed since the last call.
     fn take_warnings(&mut self) -> Vec<String>;
 
+    /// Takes the tests in the circuit that have failed, such as assertions. It is asked after
+    /// [`Simulator::take_warnings`]. The script then counts as failed, but goes on.
+    fn take_failures(&mut self) -> Vec<String> {
+        Vec::new()
+    }
+
     /// The dialect of the netlists that are loaded from now on.
     fn set_dialect(&mut self, dialect: Dialect);
 

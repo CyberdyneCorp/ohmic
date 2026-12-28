@@ -15,6 +15,7 @@
 mod analog;
 mod array;
 mod border;
+mod claim;
 mod comb;
 mod constant;
 mod control;

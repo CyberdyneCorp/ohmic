@@ -9,6 +9,7 @@
 //! - `files` the files that a module opens,
 //! - `hold` what `force` does,
 //! - `monitor` the texts of `$monitor`,
+//! - `say` messages with a place, such as those of assertions,
 //! - `primitive` primitives with a state,
 //! - `path` the delays of paths through a module,
 //! - `net` assignments, drivers and pins,
@@ -27,6 +28,7 @@ mod monitor;
 mod net;
 mod path;
 mod primitive;
+mod say;
 mod step;
 mod store;
 mod switch;
@@ -47,6 +49,7 @@ use dump::{Control, Dumper};
 use files::Files;
 pub(crate) use files::text_of;
 use monitor::Monitors;
+use say::Report;
 use store::{Changed, Store};
 use thread::{Held, Thread};
 
@@ -116,6 +119,8 @@ pub enum Notice {
     Text(String),
     /// A task that has no effect.
     Warning(String),
+    /// An assertion that does not hold, `$error` or `$fatal`. The module goes on, but the run has failed.
+    Failure(String),
     /// The next part of the file of `$dumpfile`.
     File(FileText),
     /// `$finish` or `$stop`
@@ -223,8 +228,8 @@ struct State {
     inactive: Vec<Event>,
     later: Vec<Write>,
     postponed: Vec<Arc<Message>>,
-    /// Branches that did not fit, with the processes that found this.
-    reports: Vec<(u32, Arc<str>)>,
+    /// Messages that their processes can still take back at this time.
+    reports: Vec<Report>,
     /// Nets with real numbers that had two drivers for a moment, see [`State::check_drivers`].
     disputed: Vec<SignalId>,
     future: BTreeMap<u64, Vec<Event>>,
@@ -277,21 +282,37 @@ impl Evaluator {
 
     /// The value of an expression that depends on no signal.
     pub(crate) fn value(&mut self, design: &Design, id: ExprId) -> Result<Bits, String> {
-        if design.calls(id) {
+        let is_large = design.calls(id);
+        self.found(design, is_large, |state| state.eval(design, id))
+    }
+
+    /// The text of a message whose values depend on no signal.
+    pub(crate) fn text(&mut self, design: &Design, message: &Message) -> Result<String, String> {
+        self.found(design, true, |state| state.text(design, message))
+    }
+
+    /// The result of `find`, which may need signals.
+    fn found<T>(
+        &mut self,
+        design: &Design,
+        needs_signals: bool,
+        find: impl FnOnce(&mut State) -> T,
+    ) -> Result<T, String> {
+        if needs_signals {
             self.state.store.extend(design, self.signals);
             self.signals = design.signals.len();
             self.state.set_up(design, self.steps);
             self.steps = design.setup.next();
             self.state.store.commit();
         }
-        let bits = self.state.eval(design, id);
+        let found = find(&mut self.state);
         self.state.store.rollback();
         self.state.start_work();
         self.state.notices.clear();
         self.state.line.clear();
         match self.state.fault.take() {
             Some((message, _)) => Err(message),
-            None => Ok(bits),
+            None => Ok(found),
         }
     }
 }
@@ -585,7 +606,7 @@ impl State {
                     self.waiting -= write.weight();
                     self.write(design, write.signal, write.start, &write.bits);
                 }
-            } else {
+            } else if self.reports.is_empty() || !self.show_settled() {
                 return;
             }
         }
@@ -612,7 +633,7 @@ impl State {
             self.display(design, &message);
         }
         if !self.reports.is_empty() {
-            self.show_reports(design);
+            self.show_reports();
         }
         self.check_drivers(design);
         let texts = self.dump.end_instant(design, &self.store, self.now);
@@ -638,25 +659,6 @@ impl State {
         self.start_work();
     }
 
-    #[cold]
-    fn note_report(&mut self, process: Option<u32>, text: &Arc<str>) {
-        self.reports.push((process.unwrap_or(u32::MAX), text.clone()));
-    }
-
-    #[cold]
-    fn forget_reports(&mut self, index: u32) {
-        self.reports.retain(|(process, _)| *process != index);
-    }
-
-    #[cold]
-    fn show_reports(&mut self, design: &Design) {
-        // Powers above 1 are exact, so 3 ns is written as 3e-9.
-        let seconds = self.now as f64 / 10_f64.powi(-design.precision);
-        for (_, text) in std::mem::take(&mut self.reports) {
-            self.notices.push(Notice::Warning(format!("{text} at {seconds:e} s")));
-        }
-    }
-
     /// Runs the code of `final`.
     #[cold]
     fn last_words(&mut self, design: &Design) {
@@ -666,6 +668,8 @@ impl State {
         for id in &design.finals {
             self.run_function(design, &design.codes[id.index()]);
         }
+        self.show_reports();
+        self.show_covers(design);
         if let Some((message, place)) = self.fault.clone() {
             self.notices.push(Notice::Fault(message, place));
         }
@@ -684,12 +688,19 @@ impl State {
         }
     }
 
+    /// Whether a text of this length may still be written at this time.
+    fn has_room(&mut self, length: usize) -> bool {
+        self.written += length + 1;
+        if self.written > TEXT {
+            self.fail("the module writes too much text at one time", Place::START);
+        }
+        self.written <= TEXT
+    }
+
     /// Writes a text of a display task.
     fn display(&mut self, design: &Design, message: &Message) {
         let text = self.text(design, message);
-        self.written += text.len() + 1;
-        if self.written > TEXT {
-            self.fail("the module writes too much text at one time", Place::START);
+        if !self.has_room(text.len()) {
             return;
         }
         if let Some(to) = message.to {

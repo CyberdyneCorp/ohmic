@@ -26,7 +26,9 @@ fn writes(text: &str, expected: &[&str]) {
     loop {
         for notice in machine.take_notices() {
             match notice {
-                Notice::Text(text) | Notice::Warning(text) => found.push(text),
+                Notice::Text(text) | Notice::Warning(text) | Notice::Failure(text) => {
+                    found.push(text)
+                }
                 Notice::Fault(message, _) => panic!("{message}"),
                 Notice::File(_) | Notice::Finish => {}
             }

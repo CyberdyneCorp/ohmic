@@ -112,7 +112,13 @@ impl State {
                 }
             }
             Op::Dump(task) => self.dump.ask(task),
-            Op::Report(text) => self.note_report(process, text),
+            Op::Report(text) => self.note_report(design, process, text),
+            Op::Say(say) => {
+                self.say(design, process, say);
+                if self.is_over && process.is_some() {
+                    return Flow::End;
+                }
+            }
             Op::End => return Flow::End,
             _ => self.text_step(design, op, place),
         }

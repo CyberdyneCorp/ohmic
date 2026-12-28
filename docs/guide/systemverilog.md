@@ -102,6 +102,56 @@ not have the new words, and a `.sv` file has no analog blocks.
 | Structure | `.name` and `.*` for ports; `parameter type`; parameters without the word `parameter`, and without a default; `localparam` arrays; arrays of instances, `k x [4]`; arrays as ports; `generate` without the word |
 | Preprocessor | Defaults of macro arguments, two accents grave that join words, `` `__FILE__ ``, `` `__LINE__ ``, `` `undefineall `` |
 
+## Test benches
+
+A test bench drives a design and says by itself whether it is right. A run with a failed test is a failed run:
+
+```verilog
+module bench;
+    logic clk = 0;
+    logic [3:0] count = 0;
+    always #5 clk = ~clk;
+    always_ff @(posedge clk) count <= count + 1;
+
+    initial begin
+        #23 two: assert (count == 2) else $error("count is %0d", count);
+        $finish;
+    end
+endmodule
+```
+
+### Assertions and messages
+
+`assert`, `assume` and `cover` check a condition where they stand. Behind the condition comes what happens if it is true, and behind `else` what
+happens if it is 0, `x` or `z`. Without an `else` a failure is an error with the name, the place and the time.
+`assert #0` counts only when all signals have settled at this time, and `assert final` at the end of the time. So neither sees the short wrong values
+that logic has while it settles. Their actions can only be `$display`, `$info`, `$warning`, `$error` and `$fatal`, and show the
+values from the moment of the check. An assertion can also stand outside of procedures; it then looks whenever something in it changes.
+
+| Task | Effect |
+| --- | --- |
+| `$info` | A text with place and time |
+| `$warning` | A warning; the run is good |
+| `$error` | An error; the simulation goes on, and the run has failed |
+| `$fatal` | An error that also ends the simulation, like `$finish`. The first argument may be 0, 1 or 2, and changes nothing |
+
+Outside of procedures these four speak while the netlist is loaded, for example about parameters that do not fit. `$error` and `$fatal` are
+then mistakes of the netlist. At the end of the simulation a line for each `cover` says how often it was true.
+
+Who asks learns of a failed test:
+
+| Interface | Failed test |
+| --- | --- |
+| Command line | A message `error:`, and exit code 1. The results are there all the same |
+| `--json` | `"status": "failed"`, and an entry in `warnings` with `"severity": "error"` |
+| Script (`.control`) | An error; the script goes on, and the exit code is 1 |
+| Server | An entry in `warnings` with `"severity": "error"`. The job is `done` |
+| Python | The warning `FailedTestWarning`, and `failures` of the analysis |
+| Rust | `SimWarning::Failure`, for which `is_failure()` is true |
+| Page | An error among the messages |
+
+An analysis shows at most 1000 failed tests and 1000 warnings.
+
 ## Checks that Verilog does not have
 
 These are errors:
@@ -124,8 +174,8 @@ These are warnings:
 
 These are errors that name the statement and its place:
 
-- What test benches need: classes, `string`, dynamic arrays, queues and associative arrays, `program`, `clocking`, `covergroup`, `property`, `sequence`, `assert` and its relatives,
-  `join_any`, `join_none`, `wait fork`, `disable fork`, `->>`, mailboxes, `rand`, `$urandom_range`, `$error` and its relatives, `$cast`, and functions of other languages by `import "DPI-C"`.
+- What test benches need: classes, `string`, dynamic arrays, queues and associative arrays, `program`, `clocking`, `covergroup`, `property`, `sequence`, `assert property`,
+  `join_any`, `join_none`, `wait fork`, `disable fork`, `->>`, mailboxes, `rand`, `$urandom_range`, `$cast`, and functions of other languages by `import "DPI-C"`.
 - `chandle`, `shortreal`, `tagged` unions, `let`, `bind`, `export`, `alias`, `checker`, and `extern`.
 - `++` and `--` inside expressions, and assignments there: write them as statements.
 - A `typedef` before the type is known, `$` in a range of `inside`, and the format `%p`.
@@ -150,7 +200,7 @@ only 0 and 1. So each comparison is with those that know what a module uses. `to
 
 | Comparison | Result |
 | --- | --- |
-| 27 modules kept with the tests, each for a part of the language | 2 like both programs, 3 like Icarus Verilog, 18 like Verilator, 4 calculated by hand |
+| 28 modules kept with the tests, each for a part of the language | 2 like both programs, 3 like Icarus Verilog, 19 like Verilator, 4 calculated by hand |
 | 720 random modules with integers, structures, arrays, enumerations, functions and state machines, beside Verilator | The same text for 718. In the other two, Verilator loses bits in a cast of a shifted part: `20'(p >> 1)` for `48'h4ff98f3b8f3b` is `dc79d`, and it gives `5c79d`; `byte'(p[0] >>> 12)` for `16'hb5b0` is 11, and it gives 0 |
 
 The first lines of each module say with which programs it agrees, and why not with the others. Where the programs differ, the text of the

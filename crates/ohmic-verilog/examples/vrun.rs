@@ -50,6 +50,7 @@ fn run(path: &str, module: Option<&str>) -> Result<(), String> {
     let mut machine = Machine::new(Arc::new(design));
     machine.start(&[]);
     let mut is_over = false;
+    let mut has_failed = false;
     loop {
         for notice in machine.take_notices() {
             match notice {
@@ -62,12 +63,17 @@ fn run(path: &str, module: Option<&str>) -> Result<(), String> {
                     let written = file.and_then(|mut file| file.write_all(text.as_bytes()));
                     written.map_err(|error| format!("{name}: {error}\n"))?;
                 }
+                Notice::Failure(text) => {
+                    has_failed = true;
+                    eprintln!("{text}");
+                }
                 Notice::Finish => is_over = true,
                 Notice::Fault(message, _) => return Err(format!("{message}\n")),
             }
         }
         if is_over {
-            return Ok(());
+            let message = "the module says that it has failed\n";
+            return if has_failed { Err(message.to_owned()) } else { Ok(()) };
         }
         if let Some(tick) = machine.next() {
             machine.run(tick, &[]);

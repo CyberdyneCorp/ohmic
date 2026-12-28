@@ -30,7 +30,9 @@ fn run(text: &str) -> Result<String, String> {
     for _ in 0..1000 {
         for notice in machine.take_notices() {
             match notice {
-                Notice::Text(text) | Notice::Warning(text) => out.push_str(&(text + ";")),
+                Notice::Text(text) | Notice::Warning(text) | Notice::Failure(text) => {
+                    out.push_str(&(text + ";"))
+                }
                 Notice::File(file) => out.push_str(&file.text),
                 Notice::Finish => return Ok(out),
                 Notice::Fault(message, _) => return Err(format!("fault: {message}")),
@@ -69,8 +71,10 @@ const WRONG_ITEMS: &[(&str, &str)] = &[
     ("shortreal x;", "5: `shortreal` is not supported"),
     ("chandle x;", "5: `chandle` is not supported"),
     ("initial v = i++;", "5: `++` inside an expression is not supported"),
-    ("initial assert (l);", "5: `assert` is not supported"),
-    ("initial $error(\"no\");", "5: `$error` is not supported"),
+    (
+        "initial assert property (@(posedge clk) l);",
+        "5: an assertion about a sequence in time is not supported",
+    ),
     ("event ev; initial ->> ev;", "5: `->>` is not supported"),
     ("initial begin v = 1; break; end", "5: `break` belongs into a loop"),
     ("initial return;", "5: `return` belongs into a function or task"),

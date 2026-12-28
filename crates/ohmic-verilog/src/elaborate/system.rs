@@ -11,7 +11,7 @@ use crate::bits::Bits;
 use crate::design::{Contents, Format, Message, Op, Piece, Shown, Style, TimeFormat, Watch};
 use crate::number::{Literal, parse};
 use crate::problem::Checked;
-use crate::tree::{Expr, ExprKind, Word};
+use crate::tree::{Expr, ExprKind, Moment, Word};
 
 /// The greatest width that a format can ask for.
 const WIDEST_FIELD: usize = 1000;
@@ -53,7 +53,10 @@ impl Elaborator<'_> {
             "$fflush" if arguments.len() <= 1 => return Ok(()),
             name if name.starts_with("$dump") => Op::Dump(self.dump_task(scope, word, arguments)?),
             name if is_effect(name) => self.effect_alone(scope, word, arguments, place)?,
-            _ => self.text_task(scope, word, arguments)?,
+            _ => match self.say(scope, word, arguments, Moment::Now)? {
+                Some(op) => op,
+                None => self.text_task(scope, word, arguments)?,
+            },
         };
         self.count(1, place)?;
         self.code.push(op, place);
@@ -151,7 +154,7 @@ impl Elaborator<'_> {
         })
     }
 
-    fn pieces(
+    pub(super) fn pieces(
         &mut self,
         scope: ScopeId,
         base: Style,

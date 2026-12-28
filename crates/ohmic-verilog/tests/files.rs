@@ -38,7 +38,9 @@ fn run(items: &str) -> (Vec<String>, BTreeMap<String, String>) {
     loop {
         for notice in machine.take_notices() {
             match notice {
-                Notice::Text(text) | Notice::Warning(text) => lines.push(text),
+                Notice::Text(text) | Notice::Warning(text) | Notice::Failure(text) => {
+                    lines.push(text)
+                }
                 Notice::File(part) => {
                     let file: &mut String = files.entry(part.name.to_string()).or_default();
                     if part.is_first {

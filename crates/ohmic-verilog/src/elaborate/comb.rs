@@ -75,6 +75,7 @@ impl<'a> Elaborator<'a> {
             Special::Combinational | Special::Latch => self.logic(scope, *special, statement),
             Special::Registers => self.registers(scope, statement),
             Special::Final => self.last_words(scope, statement),
+            Special::Message => self.early_message(scope, statement),
         };
         self.state.special = None;
         result

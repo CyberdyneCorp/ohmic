@@ -211,6 +211,10 @@ impl Simulator for NetlistSimulator {
         self.circuit_mut().map(Circuit::take_warnings).unwrap_or_default()
     }
 
+    fn take_failures(&mut self) -> Vec<String> {
+        self.circuit_mut().map(Circuit::take_failures).unwrap_or_default()
+    }
+
     fn set_dialect(&mut self, dialect: Dialect) {
         self.dialect = Some(dialect);
     }
