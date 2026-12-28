@@ -25,7 +25,7 @@ has an example of each to run.
   values without finding an operating point; the first row is then the first step after time zero.
 - An oscillator or a latch can rest where the smallest disturbance would grow, and there is none in a calculation. If
   nothing moves in a `.tran` although a disturbance would grow by more than e^40 in that time, a warning says so. Start the
-  circuit with [`.ic`](netlist.md). Circuits with delays, or with more than 500 unknowns, are not examined.
+  circuit with [`.ic`](netlist.md). Circuits with delays, or with more than 200 unknowns, are not examined.
 - `.ac` and `.noise` linearise the circuit at its operating point. Sources take part with their `ac` value.
 - In a nested `.dc`, the value of the second source is a column of its own, such as `sweep(v2)`.
 - The noise columns are `onoise_spectrum` and `inoise_spectrum`, in volts (or amperes, at the input of a
@@ -648,7 +648,7 @@ The run must last a whole period or longer. Each variable has its own table in t
 
 `rise`, `fall` and `cross` take a number or `last`. `td=`, `from=` and `to=` limit where to look, in all forms except `at=` and `param=`. In place of
 the level can stand another signal: `when v(a)=v(b)`. `trig at=0` starts at a given time. Averages weigh each interval by its length. The
-peaks of a spectrum are lines of it, not places between two. A complex signal counts with its real part, and a warning says so. An event that never
+peaks of a spectrum are lines of it, not places between two, and those of `.sp` are frequencies of the sweep. A complex signal counts with its real part, and a warning says so. An event that never
 happens gives a warning and no value.
 
 ```spice deck

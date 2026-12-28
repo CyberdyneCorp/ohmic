@@ -299,6 +299,17 @@ fn a_peak_is_a_line_of_the_spectrum() {
     assert_eq!(measure("max mag(v(a)) from=0.1 to=3"), (4.0, vec![]));
     // The real part is highest elsewhere, and a message says that it was taken.
     assert_eq!(measure("max_at v(a) from=0.1 to=3"), (3.0, vec![code::REAL_PART]));
-    // Between two lines there is only the way from one to the other.
-    assert_eq!(measure("max mag(v(a)) from=2.25 to=2.75"), (3.5, vec![]));
+    // One value is as much the real part as the highest one, and one message is enough.
+    assert_eq!(measure("find v(a) at=1"), (1.0, vec![code::REAL_PART]));
+    assert_eq!(measure("find mag(v(a)) at=2"), (4.0, vec![]));
+    assert_eq!(measure("deriv v(a) at=2.5"), (2.0, vec![code::REAL_PART]));
+    assert_eq!(measure("when v(a)=5"), (0.5, vec![code::REAL_PART]));
+    assert_eq!(
+        measure("trig v(a) val=5 cross=1 targ v(a) val=1 cross=2"),
+        (2.0, vec![code::REAL_PART])
+    );
+    // Between two lines there is nothing.
+    let text = "sp m max mag(v(a)) from=2.25 to=2.75";
+    let found = run_on(&spectrum(), &[text]).0.remove(0).value;
+    assert!(found.unwrap_err().contains("no frequency"));
 }

@@ -190,10 +190,12 @@ impl Query<'_> {
             Kind::When(event) => Ok(self.event(event, "the event", place, diagnostics)?.x),
             Kind::Find { signal, at } => {
                 let y = self.signal(signal)?;
+                self.warn_if_real_part(signal, place, diagnostics);
                 Ok(self.scale.value(&y, self.position(at, place, diagnostics)?))
             }
             Kind::Derivative { signal, at } => {
                 let y = self.signal(signal)?;
+                self.warn_if_real_part(signal, place, diagnostics);
                 let position = self.position(at, place, diagnostics)?;
                 self.scale
                     .slope(&y, position)
@@ -207,7 +209,11 @@ impl Query<'_> {
                 // The lines of a spectrum have nothing between them, so that the
                 // slope from the one at 0 Hz must not count as a peak.
                 if self.table.info.analysis == "sp" && function.is_extreme() {
-                    window = self.scale.samples_within(&window).unwrap_or(window);
+                    window = self.scale.samples_within(&window).ok_or_else(|| {
+                        Failure::Unmeasured(
+                            "the window contains no frequency of the results".into(),
+                        )
+                    })?;
                 }
                 let summary = self.scale.summarize(&y, &window).ok_or_else(|| {
                     let message = "the window contains no results";
@@ -262,9 +268,11 @@ impl Query<'_> {
         diagnostics: &mut Vec<Diagnostic>,
     ) -> Result<Position, Failure> {
         let mut difference = self.signal(&event.signal)?;
+        self.warn_if_real_part(&event.signal, place, diagnostics);
         match &event.level {
             Level::Value(level) => difference.iter_mut().for_each(|value| *value -= level),
             Level::Signal(other) => {
+                self.warn_if_real_part(other, place, diagnostics);
                 let other = self.signal(other)?;
                 difference.iter_mut().zip(other).for_each(|(value, other)| *value -= other);
             }
@@ -302,8 +310,8 @@ impl Query<'_> {
         Ok(low..=high)
     }
 
-    /// As in ngspice, a complex signal counts with its real part. The peak of that is
-    /// rarely what is wanted.
+    /// As in ngspice, a complex signal counts with its real part, which is rarely what is
+    /// wanted. Says so once for each signal of a statement.
     fn warn_if_real_part(self, name: &str, place: Place<'_>, diagnostics: &mut Vec<Diagnostic>) {
         let Ok(signal) = Signal::resolve(&self.table.info, name) else { return };
         let is_complex =
@@ -313,7 +321,10 @@ impl Query<'_> {
                 "`{name}` is complex, and only its real part is measured; `mag({name})` is its \
                  magnitude"
             );
-            diagnostics.push(Diagnostic::warning(code::REAL_PART, message, place.span));
+            let warning = Diagnostic::warning(code::REAL_PART, message, place.span);
+            if !diagnostics.contains(&warning) {
+                diagnostics.push(warning);
+            }
         }
     }
 
