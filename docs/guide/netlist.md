@@ -966,6 +966,8 @@ A transistor in a film of silicon on an oxide. Its body floats unless a fifth no
 
 - **Nodes.** Drain, gate, source and the substrate below the oxide. The fifth node is the contact of the body, the sixth the body itself, the
   seventh the temperature. With `tnodeout` on the element the last one of five or six nodes is the temperature.
+- **Steady states.** A floating body hardly loses its charge, so `.pss` can refuse it with an error, as any charge that stays. `.hb` starts from the
+  operating point and has no such limit.
 - **Body contact.** `nbc`, `nseg`, `pdbcp`, `psbcp`, `agbcp`, `agbcp2`, `agbcpd`, `aebcp`, `nrb` and `frbody` describe its geometry. `bjtoff=1` leaves out the
   bipolar transistor that lies in parallel.
 - **Self-heating** needs `shmod=1`, `rth0` and `cth0` on the card; the last two may also stand on the element. The temperature node is the rise in kelvin.
