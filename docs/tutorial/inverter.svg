@@ -31,7 +31,7 @@
 <path class="sch-lines" d="M10 0a10 10 0 1 0 20 0a10 10 0 1 0 -20 0ZM0 0H10M30 0H40M13 0H18M15.5 -2.5V2.5M24.5 -2.5V2.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
 </g>
 <text class="sch-name" x="14" y="103.25" text-anchor="start" dominant-baseline="central" font-weight="700">V1</text>
-<text class="sch-value" x="14" y="116.74999999999999" text-anchor="start" dominant-baseline="central">0 / 3.3 V</text>
+<text class="sch-value" x="14" y="116.74999999999999" text-anchor="start" dominant-baseline="central" data-part="V1">0 / 3.3 V</text>
 </g>
 <g>
 <g transform="translate(80 40) rotate(0)">
@@ -52,14 +52,14 @@
 <path class="sch-lines" d="M0 0H17.5M17.5 -8V8M22.5 -8V8M22.5 0H40" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
 </g>
 <text class="sch-name" x="182" y="103.25" text-anchor="start" dominant-baseline="central" font-weight="700">CL</text>
-<text class="sch-value" x="182" y="116.74999999999999" text-anchor="start" dominant-baseline="central">50 fF</text>
+<text class="sch-value" x="182" y="116.74999999999999" text-anchor="start" dominant-baseline="central" data-part="CL">50 fF</text>
 </g>
 <g>
 <g transform="translate(240 60) rotate(90)">
 <path class="sch-lines" d="M10 0a10 10 0 1 0 20 0a10 10 0 1 0 -20 0ZM0 0H10M30 0H40M13 0H18M15.5 -2.5V2.5M24.5 -2.5V2.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
 </g>
 <text class="sch-name" x="254" y="73.25" text-anchor="start" dominant-baseline="central" font-weight="700">VDD</text>
-<text class="sch-value" x="254" y="86.75" text-anchor="start" dominant-baseline="central">3.3 V</text>
+<text class="sch-value" x="254" y="86.75" text-anchor="start" dominant-baseline="central" data-part="VDD">3.3 V</text>
 </g>
 <g transform="translate(110 160) rotate(0)">
 <path class="sch-lines" d="M0 0V7M-8 7H8M-5 11H5M-2 15H2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>

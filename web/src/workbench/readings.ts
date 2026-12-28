@@ -58,6 +58,11 @@ export class Readings {
     this.clear();
   }
 
+  /** Whether screen readers say nothing about a new status. */
+  set isQuiet(isQuiet: boolean) {
+    this.#status.setAttribute("aria-live", isQuiet ? "off" : "polite");
+  }
+
   clear(): void {
     this.#status.textContent = "Ready";
     this.#meter.hidden = true;

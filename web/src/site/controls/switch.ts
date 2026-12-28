@@ -12,10 +12,11 @@ export function pushButtons<Id extends string>(
   label: string,
   choices: readonly Choice<Id>[],
   onChoose: (id: Id) => void,
+  chosen = choices[0]?.id,
 ): HTMLElement {
   const group = `choice-${crypto.randomUUID()}`;
-  const buttons = choices.map(({ id, title }, index) => {
-    const input = h("input", { type: "radio", name: group, value: id, checked: index === 0 });
+  const buttons = choices.map(({ id, title }) => {
+    const input = h("input", { type: "radio", name: group, value: id, checked: id === chosen });
     input.addEventListener("change", () => onChoose(id));
     return h("label", { class: "push-button" }, input, h("span", {}, title));
   });

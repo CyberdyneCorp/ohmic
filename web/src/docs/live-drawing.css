@@ -1,0 +1,57 @@
+/* A drawing in the text with voltages and moving charges. */
+
+.live-sheet {
+  position: relative;
+  width: fit-content;
+  max-width: 100%;
+}
+
+.live-controls {
+  display: grid;
+  gap: var(--space-1);
+  margin: var(--space-2) 0 var(--space-4);
+}
+
+.live-controls .sch-flow-bar {
+  max-width: 44rem;
+  padding: 0;
+  border: 0;
+  color: inherit;
+}
+
+.live-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+}
+
+.live-bar .sch-flow-legend {
+  position: static;
+  background: none;
+  color: inherit;
+}
+
+.live-controls > .circuit-note:empty {
+  display: none;
+}
+
+.drawing .live-changed {
+  fill: var(--accent-text, var(--accent));
+  font-weight: 700;
+}
+
+.drawing .sch-reading rect {
+  fill: var(--accent);
+}
+
+.drawing .sch-reading text {
+  fill: var(--accent-ink);
+  font: 9.5px var(--font-code);
+}
+
+@media print {
+  .live-controls {
+    display: none;
+  }
+}

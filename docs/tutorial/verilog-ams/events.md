@@ -59,6 +59,8 @@ R2 flutter 0 10k
 .end
 ```
 
+<!-- slide Disturbance in V: V2 in clean sin(0 [0.1 to 1 step 0.05] 20k) -->
+
 A second sine of 20 kHz stands for the disturbance. `out` switches once in each period: from one rising edge to the
 next it takes 1.00 ms<!-- = period -->. The comparator with one threshold flutters: its first two rising edges are
 only 44 us<!-- = false --> apart.
@@ -114,6 +116,8 @@ C1 out  0   100n
 .end
 ```
 
+<!-- slide: C1 out 0 [20n to 500n] -->
+
 ### By hand
 
 The pulses are 3 us wide (simulated 3.00 us<!-- = width -->), so the filter behind them sees 0.3 · 5 V = 1.5 V on
@@ -134,9 +138,12 @@ table.
 
 - Raise the disturbance `V2` in steps of 0.1 V. Its peaks go up and down by twice its amplitude. Once this is more
   than the hysteresis of 1 V, `out` flutters too.
+  <!-- try: circuit 1: with V2 in clean sin(0 0.6 20k) -->
 - Make `C1` of the modulator twice as large. The ripple halves to 54 mV<!-- = circuit 2: ripple with C1 out 0 200n -->, but the output follows the control more
   slowly. With ten times as much it never arrives before the control changes, and `ripple` measures the way there.
+  <!-- try: circuit 2: with C1 out 0 1u -->
 - Set the control voltage to 1.2. What does the gate do, and why?
+  <!-- try: circuit 2: with V1 control 0 1.2 -->
 
 ## Question
 

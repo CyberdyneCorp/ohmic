@@ -3,8 +3,8 @@
  * A test compares each with the netlist that follows it in the text.
  */
 
-import { DOWN, draw, ground, label, part, UP } from "../../../src/schematic/examples/draw.ts";
-import type { Block, Drawing } from "./picture.ts";
+import { DOWN, draw, ground, label, part, UP } from "../../schematic/examples/draw";
+import type { Block, Drawing } from "./drawing";
 
 type Part = Parameters<typeof draw>[4][number];
 

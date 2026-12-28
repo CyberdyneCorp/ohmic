@@ -57,6 +57,8 @@ R1 out 0 10k
 .end
 ```
 
+<!-- slide Frequency in Hz: Vin in 0 sin(2.5 2 [500 to 5k]) -->
+
 `N1` names the module itself. A `.model`, as for Verilog-A, is possible but not needed.
 
 ### By hand
@@ -136,9 +138,12 @@ always @(posedge clk) count = V(in) < 1 ? 0 : count + 1;
 ## Try it
 
 - Give the sampler more steps: `reg [7:0] code;` and 256 in place of both 16. The staircase becomes a sine again.
+  <!-- try: circuit 1: in sampler.vams: reg [3:0] code -> reg [7:0] code ; full * 16 -> full * 256 ; code / 16 -> code / 256 -->
 - Repair `both.vams` as above. `v(out)` climbs by 1 V with each clock.
+  <!-- try: circuit 2: in both.vams: count = count + 1; -> count = V(in) < 1 ? 0 : count + 1; initial count = 0; ; if (V(in) < 1) count = 0; -> -->
 - Leave out `initial code = 0;`. The message is about bits that are `x`. The last lesson of this course comes back to
   it.
+  <!-- try to fail: circuit 1: in sampler.vams: initial code = 0; -> -->
 
 ## Question
 
@@ -151,5 +156,6 @@ What does the first circuit show with `Vin in 0 sin(2.5 2.6 1k)`, whose peak is 
 At the peak of the sine the output falls to 0 V. Real converters stop at the highest code. Write it so: read the number
 into an `integer` first, and take `code <= k > 15 ? 15 : k;`. At the lower end the same is needed for numbers below
 zero.
+<!-- try: circuit 1: with Vin in 0 sin(2.5 2.6 1k) -->
 
 </details>

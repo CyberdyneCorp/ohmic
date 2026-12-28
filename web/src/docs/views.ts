@@ -16,7 +16,8 @@ const MOST_DECIBELS = 120;
 /** Amplitudes by frequency, which are lines and not a curve. */
 const LINE_SPECTRA = new Set(["hb", "pssfreq"]);
 
-export function views(result: SimulationResult): View[] {
+/** `kept` is an earlier result, whose curves stay behind those of this one. */
+export function views(result: SimulationResult, kept: SimulationResult | null = null): View[] {
   const groups = new Map<string, WaveformSet[]>();
   for (const set of result.sets) {
     // The table of readings below has the operating point.
@@ -26,8 +27,9 @@ export function views(result: SimulationResult): View[] {
   }
   return [...groups.values()].flatMap((sets) => {
     const [first] = sets;
-    if (!first?.scale) return [valuesView(result, sets)];
-    return first.length > 1 ? tracesViews(result, sets) : [valuesView(result, sets)];
+    if (!first?.scale || first.length === 1) return [valuesView(result, sets)];
+    const before = kept?.sets.filter(({ name, analysis }) => name === first.name && analysis === first.analysis);
+    return tracesViews(result, sets, kept && before ? { result: kept, sets: before } : null);
   });
 }
 
@@ -69,6 +71,12 @@ interface Curve {
   isLogic: boolean;
 }
 
+/** The same analysis in an earlier result. */
+interface Before {
+  result: SimulationResult;
+  sets: WaveformSet[];
+}
+
 type Part = (wave: Waveform) => { values: Float64Array; unit: string };
 
 const itself: Part = ({ real, unit }) => ({ values: real, unit });
@@ -83,11 +91,14 @@ const degrees: Part = ({ real, imaginary }) => ({
   unit: "°",
 });
 
-function tracesViews(result: SimulationResult, sets: WaveformSet[]): View[] {
+function tracesViews(result: SimulationResult, sets: WaveformSet[], before: Before | null): View[] {
   const [first] = sets;
   if (!first) return [];
   const { name } = first;
-  const make = (title: string, part: Part) => tracesView(title, curves(result, sets, part), axisOf(first), name);
+  const make = (title: string, part: Part) => {
+    const kept = before ? curves(before.result, before.sets, part) : [];
+    return tracesView(title, { now: curves(result, sets, part), kept }, axisOf(sets, before?.sets), name);
+  };
   if (LINE_SPECTRA.has(name)) return [make(name, decibels)];
   if (!chosen(first).some(({ imaginary }) => imaginary)) return [make(name, itself)];
   return [make(`${name} magnitude`, decibels), make(`${name} phase`, degrees)];
@@ -108,14 +119,16 @@ function curves(result: SimulationResult, sets: WaveformSet[], part: Part): Curv
   );
 }
 
-function tracesView(title: string, curves: Curve[], x: Axis, set: string): View {
+function tracesView(title: string, { now: curves, kept }: { now: Curve[]; kept: Curve[] }, x: Axis, set: string): View {
+  // Other signals than now would have no name on the screen. Digital ones have no room for a second curve.
+  const old = kept.filter((one) => !one.isLogic && curves.some(({ name, unit }) => name === one.name && unit === one.unit));
   const analog = curves.filter(({ isLogic }) => !isLogic);
   const logic = curves.filter(({ isLogic }) => isLogic);
   const units = [...new Set(analog.map(({ unit }) => unit))];
   const isNoise = title === "noise";
   const axes = new Map(
     units.map((unit) => {
-      const values = analog.filter((curve) => curve.unit === unit).map(({ y }) => y);
+      const values = [...analog, ...old].filter((curve) => curve.unit === unit).map(({ y }) => y);
       return [unit, isNoise ? decades(values, unit) : divisions(values, unit)];
     }),
   );
@@ -124,12 +137,17 @@ function tracesView(title: string, curves: Curve[], x: Axis, set: string): View 
   const share = logic.length === 0 ? 1 : analog.length === 0 ? 0 : 0.55;
   const height = (1 - share) / Math.max(logic.length, 1);
   const channel = (index: number) => ((index % CHANNELS) + 1) as Channel;
-  const traces = analog.map(({ name, x, y, unit }, index): Trace => {
+  const traceOf = ({ name, x, y, unit }: Curve, index: number): Trace => {
     const axis = axes.get(unit);
     const own = unit === units[0] || !axis ? {} : { axis };
     const drawn = LINE_SPECTRA.has(set) ? stems(x, y, (axis ?? main).from) : { x, y };
     return { name, channel: channel(index), ...drawn, ...own, ...(share < 1 && { band: [0, share] }) };
+  };
+  const behind = old.map((one) => {
+    const index = analog.findIndex(({ name }) => name === one.name);
+    return { ...traceOf(one, index), kept: true };
   });
+  const traces = [...behind, ...analog.map(traceOf)];
   const rows = logic.map(({ name, x, y }, index): Trace => {
     const top = share + index * height;
     const band: [number, number] = [top + height * 0.2, top + height * 0.9];
@@ -137,8 +155,10 @@ function tracesView(title: string, curves: Curve[], x: Axis, set: string): View 
     return { name, channel: channel(analog.length + index), x, y: levels, band };
   });
   const picture: Picture = { x, y: main, traces: [...traces, ...rows], ...(logic.length > 0 && { unlabelled: true }) };
-  return { kind: "traces", title, description: describe(title, curves, x), picture };
+  return { kind: "traces", title, description: describe(title, curves, x) + (old.length > 0 ? KEPT : ""), picture };
 }
+
+const KEPT = ". Thin lines behind: the netlist as it is in the text";
 
 /** A line from the bottom of the screen to each value. */
 function stems(x: ArrayLike<number>, y: Float64Array, bottom: number): Pick<Trace, "x" | "y"> {
@@ -158,10 +178,12 @@ function highest(values: ArrayLike<number>): number {
 }
 
 /** Frequencies that grow by the same factor every time call for decades. */
-function axisOf({ scale }: WaveformSet): Axis {
+function axisOf([first]: WaveformSet[], [before]: WaveformSet[] = []): Axis {
+  const { scale } = first ?? {};
   const values = scale?.real ?? new Float64Array();
   const [a = 0, b = 0, c = 0] = values;
-  const [from, to] = [lowest(values), highest(values)];
+  const all = [values, before?.scale?.real ?? values];
+  const [from, to] = [Math.min(...all.map(lowest)), Math.max(...all.map(highest))];
   const isEven = Math.abs(c / b - b / a) < 1e-6 && b !== a;
   const isLog = scale?.quantity === "frequency" && a > 0 && isEven && to / from >= 5;
   return { from, to, unit: scale?.unit ?? "", ...(isLog && { log: true }) };

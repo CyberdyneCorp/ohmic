@@ -21,6 +21,8 @@ C1 out 0   100p
 .end
 ```
 
+<!-- slide: R1 in out [100 to 1meg] -->
+
 `.noise v(out) V1 dec 20 1 1g` computes the noise at `out` over frequency, and also how much noise at the source `V1`
 would have the same effect. The numbers at the end are those of `.ac`.
 
@@ -53,6 +55,8 @@ D2 0   out dsmall
 .end
 ```
 
+<!-- slide Amplitude in V: V1 in 0 sin(0 [0.1 to 5] 1k) -->
+
 Neither diode lets the output go far beyond 0.5 V: `top` is 548 mV<!-- = top -->. This circuit protects sensitive
 inputs, and it is also the sound of many guitar pedals.
 
@@ -69,7 +73,9 @@ in each period, so the longest step in `.tran` should be a two-hundredth of the 
 ## Try it
 
 - In the first circuit, make `R1` 1k. The density falls by √10. What about the total?
+  <!-- try: circuit 1: with R1 in out 1k -->
 - Take `D2` out of the second circuit and look for even harmonics.
+  <!-- try: circuit 2: without D2 -->
 - For small signals, [`.disto`](../guide/analyses.md#distortion) computes distortion directly, without a waveform.
 
 ## Question

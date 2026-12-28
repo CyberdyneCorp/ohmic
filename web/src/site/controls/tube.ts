@@ -21,6 +21,8 @@ export interface Trace {
   axis?: Axis;
   /** The part of the height that it uses, from the top: everything by default. */
   band?: [top: number, bottom: number];
+  /** From an earlier run: a thin line that stays behind the others, and has no name below. */
+  kept?: boolean;
 }
 
 /** A measured distance along x, at the height `y`. */
@@ -55,6 +57,8 @@ const BEAM: [width: number, opacity: number][] = [
   [1.8, 1],
 ];
 
+const KEPT: typeof BEAM = [[1.2, 0.55]];
+
 export class Tube {
   readonly element: HTMLElement;
   readonly #grid = h("canvas", { "aria-hidden": true });
@@ -65,17 +69,23 @@ export class Tube {
   readonly #legend = h("ul", { class: "tube-legend", "aria-label": "Signals" });
   readonly #readings = h("table", { class: "tube-readings" });
   readonly #glass: HTMLElement;
+  readonly #drawing: HTMLElement;
   readonly #resize: ResizeObserver;
   #picture: Picture | null = null;
   #frame = 0;
 
   constructor(label: string) {
     const canvases = [this.#grid, this.#afterglow, this.#traces, this.#labels];
-    const drawing = h("div", { class: "tube-drawing", role: "img", "aria-label": label }, ...canvases);
-    this.#glass = h("div", { class: "tube-glass" }, drawing, this.#readings);
+    this.#drawing = h("div", { class: "tube-drawing", role: "img", "aria-label": label }, ...canvases);
+    this.#glass = h("div", { class: "tube-glass" }, this.#drawing, this.#readings);
     this.element = h("div", { class: "tube screen" }, this.#glass, this.#legend);
     this.#resize = new ResizeObserver(() => this.#redraw());
     this.#resize.observe(this.#glass);
+  }
+
+  /** The words of the picture for a screen reader. */
+  describe(label: string): void {
+    this.#drawing.setAttribute("aria-label", label);
   }
 
   /** Replaces what is on the screen by traces. */
@@ -84,7 +94,7 @@ export class Tube {
     this.#picture = picture;
     this.element.classList.toggle("tube-round", picture.smith === true);
     this.#readings.replaceChildren();
-    this.#legend.replaceChildren(...picture.traces.map((trace) => legend(trace, picture)));
+    this.#legend.replaceChildren(...picture.traces.filter(({ kept }) => !kept).map((trace) => legend(trace, picture)));
     if (picture.unlabelled) {
       const division = (picture.x.to - picture.x.from) / COLUMNS;
       this.#legend.append(h("li", {}, `${engineering(division, picture.x.unit, 2)}/div`));
@@ -278,7 +288,7 @@ function drawTrace(pen: Pen, trace: Trace, picture: Picture, colour: Colour): vo
   }
   pen.strokeStyle = colour(`channel-${trace.channel}`);
   pen.lineJoin = "round";
-  for (const [thickness, opacity] of BEAM) {
+  for (const [thickness, opacity] of trace.kept ? KEPT : BEAM) {
     pen.lineWidth = thickness;
     pen.globalAlpha = opacity;
     pen.stroke(path);

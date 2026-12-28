@@ -21,6 +21,8 @@ D1 a 0 dsmall
 .end
 ```
 
+<!-- slide n: .model dsmall d(is=2.5n n=[1.5 to 2] rs=0.5) -->
+
 - `D1 a 0 dsmall` is a diode. Its first node is the **anode**, where current enters, its second the **cathode**. The
   last word names a model.
 - `.model dsmall d(...)` describes this model. `d` is the kind, a diode. The values in parentheses are its parameters,
@@ -61,6 +63,8 @@ D1 a  0 dsmall
 .end
 ```
 
+<!-- slide: R1 in a [100 to 100k] -->
+
 **By hand:** guess 0.7 V for the diode. Then 4.3 V are left for the resistor, and the current is 4.3 mA.
 
 **Simulated:** `v(a)` is 653 mV<!-- = op v(a) -->, and the current 4.35 mA (`i(v1)` is −4.35 mA<!-- = op i(v1) -->).
@@ -75,6 +79,7 @@ currents are from adding up to zero, improves the guess, and repeats until nothi
 ## Try it
 
 - Turn the diode around: `D1 0 a dsmall`. Now `v(a)` is 5 V, and only a leakage of a few nanoamperes flows.
+  <!-- try: with D1 0 a dsmall -->
 - Make `R1` 100k, then 100. The current changes nearly a thousand times, but the voltage of the diode only from
   444 mV<!-- = op v(a) with R1 in a 100k --> to 774 mV<!-- = op v(a) with R1 in a 100 -->.
 
