@@ -160,7 +160,13 @@ pub(crate) fn run_to_end(
         has_ended = march.hear(run)?;
     }
     if march.listener.is_on_its_own()
-        && rest.is_unstable(circuit, &march.solution, march.stepper.time(), run.cancel)?
+        && rest.is_unstable(
+            circuit,
+            march.newton.map(),
+            &march.solution,
+            march.stepper.time(),
+            run.cancel,
+        )?
     {
         run.observer.warning(&SimWarning::UnstableRest);
     }

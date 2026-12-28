@@ -370,3 +370,26 @@ fn a_ring_that_rests_gives_a_warning() {
     assert!(warnings_of_a_ring(3, ".ic v(n0)=0").is_empty());
     assert!(warnings_of_a_ring(3, "Vin n0 0 1.5").is_empty());
 }
+
+/// Nothing in a passive circuit can grow, however far apart its rates are. Rounding made one of
+/// them positive in the first circuit, and the second one is too much for the search for them.
+#[test]
+fn a_passive_circuit_at_rest_is_stable() {
+    let stiff = "V1 n1 0 5\nR1 n3 0 541.793\nR2 n13 n12 8077.77\nC1 n7 n1 1.24109e-16\n\
+                 C2 n4 n2 0.000289716\nL1 n13 m8 3.91437e-11\nR3 m8 n4 0.0773164\n\
+                 C3 n7 n2 1.16854e-06\nL2 n13 m11 2.75505e-11\nR4 m11 n3 92.6347\n\
+                 R5 n10 n2 4.04544e+08\nC4 n7 n3 1.33507e-08\nC5 n12 n2 6.91994e-15\n.tran 10m 100\n";
+    let stage = |at: usize| {
+        let next = at + 1;
+        format!(
+            "R{at} n{at} n{next} 1k\nC{at} n{next} 0 1p\nL{at} n{next} k{at} 1n\nRk{at} k{at} 0 1meg\n"
+        )
+    };
+    let ladder: String = (0..60).map(stage).collect();
+    for circuit in [stiff, &format!("V1 n0 0 1\n{ladder}.tran 1n 100n\n")] {
+        let points = run_all(&format!("passive\n{circuit}.end\n"));
+        let analysis = &points[0].analyses[0];
+        assert!(analysis.error.is_none(), "{:?}", analysis.error);
+        assert!(analysis.warnings.is_empty(), "{:?}", analysis.warnings);
+    }
+}
