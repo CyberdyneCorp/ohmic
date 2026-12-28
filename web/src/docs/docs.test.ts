@@ -202,6 +202,9 @@ describe("Markdown", () => {
     expect(document.body.textContent).toBe(code);
     expect(document.querySelector(".code-string")?.textContent).toBe('"x // <y>"');
     expect(document.querySelector(".code-comment")?.textContent).toBe("// it's");
+    document.body.innerHTML = codeHtml("connectmodule a(d);\n    logic d;", "verilog");
+    const words = [...document.querySelectorAll(".code-keyword")].map((word) => word.textContent);
+    expect(words).toEqual(["connectmodule", "logic"]);
     expect(() => codeHtml("", "cobol")).toThrow("cobol");
   });
 });
