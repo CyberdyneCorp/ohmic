@@ -72,8 +72,8 @@ impl Scaling {
             time: [reader.number("timeoffset", 0.0)?, reader.positive("timescale", 1.0)?],
             is_relative: reader.flag("timerelative")?,
             is_stepped: reader.flag("amplstep")?,
-            offsets: reader.each("amploffset", outputs, 0.0)?,
-            factors: reader.each("amplscale", outputs, 1.0)?,
+            offsets: reader.each_or("amploffset", outputs, 0.0)?,
+            factors: reader.each_or("amplscale", outputs, 1.0)?,
         })
     }
 
@@ -87,6 +87,9 @@ impl Scaling {
         let mut has_more = false;
         for (number, line) in text.lines().enumerate() {
             let fail = |message: String| Err(format!("line {}: {message}", number + 1));
+            if line.trim_start().starts_with('*') {
+                continue;
+            }
             let line = line.split(['#', ';']).next().unwrap_or_default();
             let mut row = Vec::with_capacity(outputs + 1);
             for word in line.split_whitespace() {
@@ -177,6 +180,7 @@ impl DeviceModel for Waves {
 mod tests {
     use super::*;
     use crate::params::test_card;
+    use ohmic_device::ParamValue;
 
     fn scaling(values: &[(&str, f64)], outputs: usize) -> Scaling {
         let card = test_card("filesource", values);
@@ -185,7 +189,7 @@ mod tests {
 
     #[test]
     fn files_have_a_column_for_each_output() {
-        let text = "# comment\n1 1 10\n\n2 2 20 ; more\n 3 -1 5\n";
+        let text = "# comment\n* another\n1 1 10\n\n2 2 20 ; more\n 3 -1 5\n";
         let (waves, has_more) = scaling(&[], 2).parse(text).unwrap();
         assert!(!has_more);
         assert_eq!([0.0, 1.0, 1.5, 2.5, 3.0, 9.0].map(|t| waves[0].at(t)), {
@@ -208,6 +212,23 @@ mod tests {
         let relative = scaling(&[("timerelative", 1.0), ("timeoffset", 0.5)], 1);
         let (waves, _) = relative.parse("1 1\n1 2\n0.5 -1").unwrap();
         assert_eq!([1.5, 2.0, 2.5, 3.0].map(|t| waves[0].at(t)), [1.0, 1.5, 2.0, -1.0]);
+    }
+
+    #[test]
+    fn missing_factors_are_one() {
+        let values = [
+            ("amploffset", ParamValue::List(vec![1.0])),
+            ("amplscale", ParamValue::List(vec![2.0, 3.0])),
+        ];
+        let mut card = test_card("filesource", &[]);
+        for (name, value) in values {
+            card.params.set(name, value);
+        }
+        // ngspice 47 has 7, 12 and 5.
+        let scaling = Scaling::read(&mut Reader::new("a1", &card), 3).unwrap();
+        let (waves, _) = scaling.parse("0 3 4 5").unwrap();
+        assert_eq!([0, 1, 2].map(|index: usize| waves[index].at(0.0)), [7.0, 12.0, 5.0]);
+        assert!(Scaling::read(&mut Reader::new("a1", &card), 1).is_err());
     }
 
     #[test]

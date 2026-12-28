@@ -49,8 +49,20 @@ A subcircuit with a multiplier, as in `X1 a cell m=2`, cannot contain a port of 
 `ilimit`, `ota`, `zener`, `sidiode`, `potentiometer`, `memristor`, `lcouple`, `core`, `capacitoric`, `inductoric`, `bidi_bridge`,
 `seegen` and the [lines](#lines-and-microstrip), which always have such a port. Write several `X` elements instead.
 
-A node is digital or analog, never both. To connect the two sides use an `adc_bridge`, a `dac_bridge` or a `bidi_bridge`.
+A node is digital or analog. To connect the two sides use an `adc_bridge`, a `dac_bridge` or a `bidi_bridge`.
 Expressions cannot read digital nodes.
+
+Where digital ports of `A` elements stand at an analog node, Ohmic adds one bridge, as ngspice does:
+
+| The digital ports | Bridge | Digital side |
+| --- | --- | --- |
+| Only read the node | `adc_bridge` with `in_low` and `in_high` of `vcc/2` | `a$atod` |
+| Only drive it | `dac_bridge` with `out_low=0` and `out_high=vcc` | `a$dtoa` |
+| Both | `bidi_bridge` with the levels of both | `a$bidi` |
+
+`vcc` is the parameter that the first of these elements sees, in its subcircuit or a caller of it. Without one it is
+3.3 V, with a warning. In a netlist with other levels write the bridges yourself. Ground is a 0 at a digital input. A port
+for [real numbers](#real-numbers) and the pins of `U` elements get no such bridge.
 
 Files that a model names are searched beside the netlist, like included ones. Most models keep a copy of their own, so what
 they read of the same files beyond the first time may be 1 GiB in all, and 32 MiB in a web page or on a server.
@@ -283,7 +295,8 @@ per square root of a hertz. Their power grows by `1 + (noise_corner / f)^noise_e
 | `pwlts` | out | Straight lines through times `x_array` and values `y_array`, rounded like `pwl`. Beyond the ends the last line goes on, or stays level with `limit=true` |
 | `filesource` | [out] | A waveform for each output from `file` |
 
-A `filesource` file has a time and a value for each output in a line. `#` and `;` begin a comment.
+A `filesource` file has a time and a value for each output in a line. `#` and `;` begin a comment, and `*` at the start
+of a line. `amploffset` and `amplscale` have a value for each output; 0 and 1 stand for those that are missing, with a warning.
 
 ```text
 # time  first  second

@@ -14,6 +14,11 @@ impl Interpreter<'_> {
     ) -> Result<T, String> {
         let degrees = matches!(self.variables.get("units"), Some(Setting::Text(unit)) if unit.starts_with('d'));
         let window = self.window(Window::Rectangular);
+        let average_window = match self.variables.get("mtimeavgwindow") {
+            None => Ok(None),
+            Some(Setting::Number(time)) => Ok(Some(*time)),
+            Some(_) => Err("`mtimeavgwindow` must be a time".to_owned()),
+        };
         let simulator = &mut *self.simulator;
         let mut devices = |device: &str, quantity: &str| {
             if let Some(numbers) = simulator.written(device, quantity) {
@@ -31,6 +36,7 @@ impl Interpreter<'_> {
             random: &mut self.random,
             degrees,
             window,
+            average_window,
             warnings: Vec::new(),
             calls: 0,
             depth: 0,

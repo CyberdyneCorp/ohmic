@@ -90,7 +90,7 @@ const ROWS: Row[] = [
     "e",
     "Voltage-controlled voltage source",
     "E1 + - c+ c- gain  or  E1 + - value={expression}",
-    "Also takes poly(n), table {expression} (x,y) ... laplace {expression} = {function of s}, which may have a factor exp(-s*T), and freq {expression} = (f,dB,degrees) ... for .ac",
+    "Also takes poly(n), and(n), nand(n), or(n), nor(n), table {expression} (x,y) ... laplace {expression} = {function of s}, which may have a factor exp(-s*T), and freq {expression} = (f,dB,degrees) ... for .ac",
     "E${1} ${out} 0 ${in} 0 ${10}",
     4,
     "",
@@ -100,7 +100,7 @@ const ROWS: Row[] = [
     "g",
     "Voltage-controlled current source",
     "G1 from to c+ c- transconductance  or  G1 from to value={expression}",
-    "Also takes poly(n), table {expression} (x,y) ... laplace {expression} = {function of s}, which may have a factor exp(-s*T), and freq {expression} = (f,dB,degrees) ... for .ac",
+    "Also takes poly(n), and(n), nand(n), or(n), nor(n), table {expression} (x,y) ... laplace {expression} = {function of s}, which may have a factor exp(-s*T), and freq {expression} = (f,dB,degrees) ... for .ac",
     "G${1} ${from} ${to} ${in} 0 ${1m}",
     4,
     "",
@@ -319,7 +319,7 @@ export function findElement(name: string): ElementReference | undefined {
 
 /** The waveforms of `V` and `I`: name, arguments, meaning. */
 export const WAVEFORMS: [name: string, syntax: string, summary: string][] = [
-  ["pulse", "pulse(v1 v2 delay rise fall width period)", "Pulses"],
+  ["pulse", "pulse(v1 v2 delay rise fall width period count)", "Pulses, without an end unless there is a count"],
   ["sin", "sin(offset amplitude frequency delay damping phase)", "A damped sine; the phase is in degrees"],
   ["exp", "exp(v1 v2 delay1 tau1 delay2 tau2)", "Exponential edges"],
   ["pwl", "pwl(t1 v1 t2 v2 ...) [r=] [td=]", "Straight lines between points"],

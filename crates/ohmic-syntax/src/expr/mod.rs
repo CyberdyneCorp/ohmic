@@ -82,6 +82,19 @@ enum NodeKind {
     Binary(operator::Binary, NodeId, NodeId),
     Ternary(NodeId, NodeId, NodeId),
     Call(String, Vec<NodeId>),
+    /// The text of a parameter such as `table="0110"`, which has no value.
+    Text(String),
+    /// Texts one after the other, as in `both=first{second}`.
+    Join(Vec<NodeId>),
+}
+
+/// A part of a parameter that is text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TextPart<'a> {
+    /// The text itself.
+    Literal(&'a str),
+    /// The name of the parameter that has it.
+    Parameter(&'a str),
 }
 
 /// A user function from `.func`.
@@ -128,6 +141,36 @@ impl Expr {
     #[must_use]
     pub fn number(value: f64, span: Span) -> Self {
         Self::leaf(NodeKind::Number { value, is_plain: false }, span)
+    }
+
+    /// Text in double quotes.
+    pub(crate) fn text(text: &str, span: Span) -> Self {
+        Self::leaf(NodeKind::Text(text.to_owned()), span)
+    }
+
+    /// The texts of these parameters one after the other.
+    pub(crate) fn join(names: impl IntoIterator<Item = (String, Span)>, span: Span) -> Self {
+        let leaf = |(name, span)| Node { kind: NodeKind::Name(name), span };
+        let mut nodes: Vec<Node> = names.into_iter().map(leaf).collect();
+        nodes.push(Node { kind: NodeKind::Join((0..nodes.len()).collect()), span });
+        Self { nodes, dialect: Dialect::Ngspice }
+    }
+
+    /// The parts of a text, or the one parameter that this names, which may be text.
+    /// `None` means that it is an expression with a value.
+    #[must_use]
+    pub fn text_parts(&self) -> Option<Vec<TextPart<'_>>> {
+        fn part(node: &Node) -> Option<TextPart<'_>> {
+            match &node.kind {
+                NodeKind::Text(text) => Some(TextPart::Literal(text)),
+                NodeKind::Name(name) => Some(TextPart::Parameter(name)),
+                _ => None,
+            }
+        }
+        match &self.nodes.last()?.kind {
+            NodeKind::Join(ids) => ids.iter().map(|id| part(&self.nodes[*id])).collect(),
+            _ => Some(vec![part(self.nodes.last()?)?]),
+        }
     }
 
     /// Whether the expression is nothing but this name.
@@ -333,6 +376,7 @@ impl Node {
             NodeKind::Call(name, arguments) => {
                 NodeKind::Call(name.clone(), arguments.iter().map(|id| place(*id)).collect())
             }
+            NodeKind::Join(parts) => NodeKind::Join(parts.iter().map(|id| place(*id)).collect()),
             leaf => leaf.clone(),
         };
         Self { kind, span: self.span }

@@ -262,8 +262,8 @@ impl Elaborator {
         Some(match kind {
             PortKind::Digital | PortKind::Real => {
                 let node = self.terminal(reader.scope, &Value::Word(first.clone()))?;
-                if node.is_ground() {
-                    let message = "ground cannot be a digital node";
+                if node.is_ground() && kind == PortKind::Real {
+                    let message = "ground cannot be a node with a real number";
                     self.scopes.error(code::WRONG_PORTS, message, first.span);
                     return None;
                 }

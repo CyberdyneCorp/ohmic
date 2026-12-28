@@ -17,6 +17,8 @@ pub const OUTSIDE_LIBRARY: &str = "E0406";
 pub const SECTIONS_SKIPPED: &str = "W0401";
 /// A model from a file has the name of a built-in model type.
 pub const HIDDEN_MODEL: &str = "W0402";
+/// A file has the name in upper and lower case that differ from the netlist.
+pub const OTHER_CASE: &str = "W0403";
 
 /// Parameters depend on each other in a circle.
 pub const PARAMETER_CYCLE: &str = "E0501";
@@ -28,6 +30,8 @@ pub const UNKNOWN_OVERRIDE: &str = "E0503";
 pub const RESERVED_NAME: &str = "E0504";
 /// A later `.param` replaces an earlier one.
 pub const PARAMETER_REPLACED: &str = "W0501";
+/// A second definition of a model has no effect.
+pub const DEFINITION_IGNORED: &str = "W0502";
 
 /// An element type that does not exist or is not supported.
 pub const UNKNOWN_ELEMENT: &str = "E0601";
@@ -73,6 +77,10 @@ pub const WAVEFORM_ADJUSTED: &str = "W0602";
 pub const OTHER_DEFAULT: &str = "W0603";
 /// One statement gives a parameter more than once.
 pub const REPEATED_PARAMETER: &str = "W0604";
+/// A node that only the ports of subcircuits name.
+pub const UNUSED_NODE: &str = "W0605";
+/// Coupled inductors give more energy than they take.
+pub const GIVES_ENERGY: &str = "W0606";
 
 /// A statement with an unknown keyword.
 pub const UNKNOWN_COMMAND: &str = "E0701";

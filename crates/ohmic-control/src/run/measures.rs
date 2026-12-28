@@ -3,12 +3,13 @@
 use std::collections::HashMap;
 use std::fmt::Write;
 
-use ohmic_base::{Dialect, SourceId, Span};
+use ohmic_base::{Diagnostic, Dialect, Severity, SourceId, Span};
 use ohmic_measure::{FourierOptions, evaluate, fourier};
 use ohmic_results::Quantity;
 
 use super::vectors::real;
 use super::{Done, Interpreter};
+use crate::expr::{Expr, parse};
 use crate::lexer::words;
 use crate::number::{general, scientific};
 use crate::value::Vector;
@@ -25,15 +26,66 @@ impl Interpreter<'_> {
     /// `meas tran name ...`: measures the current plot and stores the result
     /// there under its name.
     fn measure(&mut self, text: &str) -> Done {
+        let first = self.measured(text, &[]);
+        let measured = match first {
+            Ok(measured) => Ok(measured),
+            // Expressions of scripts, which measurements in netlists cannot read.
+            Err(error) => match self.computed(text) {
+                Some((text, vectors)) => self.measured(&text, &vectors),
+                None => Err(error),
+            },
+        };
+        let (name, value, warnings) = measured?;
+        warnings.iter().for_each(|warning| self.warn(warning));
+        self.print(&format!("{name:<20}=  {}\n", scientific(value, 5)));
+        self.store(&name, real(vec![value]))
+    }
+
+    /// Replaces the expressions in a measurement by numbers and by names of new vectors. `None`
+    /// means that it has none with a value.
+    fn computed(&mut self, text: &str) -> Option<(String, Vec<Vector>)> {
+        let mut vectors = Vec::new();
+        let mut has_changed = false;
+        let mut replaced = |part: &str| {
+            let expression = parse(part).ok()?;
+            if matches!(expression, Expr::Name(_) | Expr::Number(_)) {
+                return None;
+            }
+            let value = self.value_of(&expression).ok()?;
+            has_changed = true;
+            if let Some(number) = value.scalar() {
+                return Some(number.to_string());
+            }
+            let name = format!("expression{}", vectors.len() + 1);
+            vectors.push(Vector { name: name.clone(), ..value });
+            Some(name)
+        };
+        let line = words(text).join(" ");
+        let mut parts = String::new();
+        for part in line.split_inclusive([' ', '=']) {
+            let plain = part.trim_end_matches([' ', '=']);
+            parts.push_str(&replaced(plain).unwrap_or_else(|| plain.to_owned()));
+            parts.push_str(&part[plain.len()..]);
+        }
+        has_changed.then_some((parts, vectors))
+    }
+
+    /// The name and the value of a measurement in the current plot and `more` vectors, with
+    /// warnings.
+    fn measured(&self, text: &str, more: &[Vector]) -> Result<(String, f64, Vec<String>), String> {
         let plot = self.plots.current();
         let rows = plot.scale().map_or(0, Vector::len);
         // The scale has to be the first column.
         let mut vectors: Vec<Vector> = plot.scale().into_iter().cloned().collect();
         let mut constants = HashMap::new();
-        for (at, vector) in plot.vectors.iter().enumerate() {
-            if Some(at) == plot.scale {
-                continue;
-            }
+        let own = plot.vectors.iter().enumerate().filter(|(at, _)| Some(*at) != plot.scale);
+        // `let` leaves a vector that was made before the analysis beside the constants. The
+        // imaginary unit would make a single row complex.
+        let is_other = |vector: &&Vector| {
+            plot.position(&vector.name).is_none() && (vector.len() > 1 || !vector.data.is_complex())
+        };
+        let others = self.plots.constants().iter().filter(is_other);
+        for vector in own.map(|(_, vector)| vector).chain(others) {
             if vector.len() == rows {
                 vectors.push(vector.clone());
             }
@@ -41,6 +93,7 @@ impl Interpreter<'_> {
                 constants.insert(vector.name.clone(), value);
             }
         }
+        vectors.extend(more.iter().filter(|vector| vector.len() == rows).cloned());
         let mut table = plot.table(&vectors);
         // In ngspice `sp` stands for spectra: of `fft`, `pss` and `hb` too.
         let is_spectrum = plot.scale().is_some_and(|scale| scale.quantity == Quantity::Frequency);
@@ -50,17 +103,18 @@ impl Interpreter<'_> {
         let nowhere = Span::new(SourceId(0), 0, 0);
         let (results, problems) =
             evaluate(&[(text.to_owned(), nowhere)], &table, &constants, Dialect::Ngspice);
-        if let Some(problem) = problems.first() {
+        let is_error = |problem: &&Diagnostic| problem.severity == Severity::Error;
+        if let Some(problem) = problems.iter().find(is_error) {
             return Err(problem.message.clone());
         }
+        let warnings = problems.into_iter().map(|problem| problem.message).collect();
         let Some(result) = results.into_iter().next() else {
             let kind = &self.plots.current().kind;
             return Err(format!("the measurement does not apply to the plot `{kind}`"));
         };
         let name = result.name;
         let value = result.value.map_err(|error| format!("`{name}` has no value: {error}"))?;
-        self.print(&format!("{name:<20}=  {}\n", scientific(value, 5)));
-        self.store(&name, real(vec![value]))
+        Ok((name, value, warnings))
     }
 
     /// `fourier frequency vector ...`: harmonics of the last periods.

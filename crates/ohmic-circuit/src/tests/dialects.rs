@@ -122,7 +122,10 @@ fn tolerances_of_models_are_left_out_with_a_warning() {
         let card = compiled.spec("d1").model.clone().unwrap();
         assert_eq!(show(&card.params), "is=0.000000000000001 rs=2 tt=0.000000002");
     }
-    assert!(codes_as(Ngspice, &format!("D1 a 0 D1\n{model}")).contains(&"E0604"));
+    // In ngspice they are parameters that no model has.
+    let compiled = compile_as(Ngspice, &format!("D1 a 0 D1\n{model}"));
+    let card = compiled.spec("d1").model.clone();
+    assert!(card.is_none_or(|card| card.params.get("lot").is_some()));
 }
 
 #[test]
@@ -383,7 +386,9 @@ fn temperatures_make_a_sweep() {
         assert_eq!(deck.requests.steps[0].target.to_string(), "temper");
         assert!((deck.options.temperature - 233.15).abs() < 1e-9);
     }
-    assert_eq!(codes_as(Ngspice, "R1 a 0 1\n.temp -40 25"), ["E0703"]);
+    // ngspice stays at 27 degrees, even beside another temperature.
+    let list = compile_as(Ngspice, "R1 a 0 1\n.options temp=60\n.temp -40 25");
+    assert_eq!(list.diagnostics[0].code, "W0701");
     assert_eq!(codes_as(Pspice, "R1 a 0 1\n.temp 1 2\n.step temp 1 2 1"), ["E0703"]);
     // A parameter of this name would not heat the devices.
     assert_eq!(codes_as(Ltspice, "R1 a 0 1\n.param temp=50"), ["E0504"]);
@@ -438,13 +443,15 @@ fn hspice_lets_parameters_of_the_main_circuit_win() {
 }
 
 #[test]
-fn files_are_found_in_any_case_outside_ngspice() {
+fn files_are_found_in_any_case() {
     let folder = Folder::new(&[("Part.LIB", "R1 a 0 1\n")]);
     let main = ".include part.lib";
     assert_eq!(folder.read_as(Some(Pspice), main).0, ["R1 a 0 1"]);
     // The file system of a Mac finds it in any case by itself.
     if !folder.path().join("part.lib").exists() {
-        assert_eq!(folder.read_as(None, main).1[0].code, "E0401");
+        // ngspice does not find it, but some of its examples count on that.
+        let (cards, diagnostics, _) = folder.read_as(None, main);
+        assert_eq!((cards, diagnostics[0].code), (vec!["R1 a 0 1".to_owned()], "W0403"));
     }
 }
 
@@ -590,7 +597,6 @@ fn what_is_not_supported_is_named() {
         (Ltspice, "A1 a 0 0 0 0 b 0 0 BUF", "buf"),
         (Ltspice, "B1 a 0 I=idt(V(a),0,V(a))", "idt"),
         (Ltspice, "B1 a 0 I=delay(V(a),1n)", "delay"),
-        (Ltspice, "I1 a 0 PULSE(0 1 0 1n 1n 1u 2u 10)", "number of pulses"),
         (Ltspice, "I1 a 0 SINE(0 1 1k 0 0 0 10)", "sine"),
         (Ltspice, ".tran 1 startup", "startup"),
         (Ltspice, ".tran 1 steady", "steady"),

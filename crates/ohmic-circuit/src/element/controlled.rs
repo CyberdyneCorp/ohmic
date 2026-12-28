@@ -165,6 +165,9 @@ impl Elaborator {
                 }
             }
             Some("table") => self.table(parts).map(|expr| Some(Arc::new(expr))),
+            Some("and" | "nand" | "or" | "nor") if self.scopes.dialect == Dialect::Ngspice => {
+                self.gate(parts).map(|expr| Some(Arc::new(expr)))
+            }
             Some(form @ ("chebyshev" | "and" | "nand" | "or" | "nor")) => {
                 let message = format!("the `{form}` form of this source is not supported");
                 self.scopes.error(code::UNSUPPORTED, message, parts.span);
@@ -239,6 +242,32 @@ impl Elaborator {
         Some(Expr::call("table", std::iter::once((*input).clone()).chain(numbers), input.span()))
     }
 
+    /// `and(n) controls (x1, y1) (x2, y2) ...`: a table of the smallest voltage, or of the
+    /// largest with `or`. `nand` and `nor` read the values from the last to the first, as
+    /// `multi_input_pwl` does.
+    fn gate(&mut self, parts: &mut Parts<'_>) -> Option<Expr> {
+        let form = self.next_word(parts)?;
+        let controls = self.controls(parts, "a gate")?;
+        let mut numbers = self.remaining_numbers(parts)?;
+        if numbers.len() < 4 || numbers.len() % 2 != 0 {
+            let message = format!("`{}` needs two or more points `(x, y)`", form.text);
+            self.scopes.error(code::INCOMPLETE_ELEMENT, message, parts.span);
+            return None;
+        }
+        if form.text.starts_with('n') {
+            let values: Vec<f64> = numbers.iter().skip(1).step_by(2).copied().collect();
+            for (y, value) in numbers.iter_mut().skip(1).step_by(2).zip(values.into_iter().rev()) {
+                *y = value;
+            }
+        }
+        let choice = if form.text.ends_with("and") { "min" } else { "max" };
+        let input = controls
+            .into_iter()
+            .reduce(|first, second| Expr::call(choice, [first, second], form.span))?;
+        let numbers = numbers.into_iter().map(|value| Expr::number(value, form.span));
+        Some(Expr::call("table", std::iter::once(input).chain(numbers), form.span))
+    }
+
     /// `table=(x1, y1, x2, y2, ...)` of `LTspice`, which follows the controls.
     #[allow(clippy::option_option, reason = "the outer level is an error that was reported")]
     fn table_of_control(
@@ -278,17 +307,7 @@ impl Elaborator {
     /// `poly(n) controls coefficients`, as an expression.
     fn polynomial(&mut self, parts: &mut Parts<'_>) -> Option<Expr> {
         parts.args.positional.next();
-        let size = self.next(parts)?;
-        let dimensions = self.scopes.number(parts.scope, &size)?;
-        if !(1.0..=MAX_DIMENSIONS).contains(&dimensions) || dimensions.fract() != 0.0 {
-            let message = format!("a polynomial cannot have {dimensions} dimensions");
-            self.scopes.error(code::BAD_VALUE, message, size.span());
-            return None;
-        }
-        let mut controls = Vec::new();
-        for _ in 0..dimensions as usize {
-            controls.push(self.control(parts)?);
-        }
+        let controls = self.controls(parts, "a polynomial")?;
         let mut coefficients = self.remaining_numbers(parts)?;
         match (&coefficients[..], controls.len()) {
             ([], _) => {
@@ -301,6 +320,18 @@ impl Elaborator {
             _ => {}
         }
         Some(sum_of_terms(&controls, &coefficients, parts.span))
+    }
+
+    /// The number of controls of `what`, and then these.
+    fn controls(&mut self, parts: &mut Parts<'_>, what: &str) -> Option<Vec<Expr>> {
+        let size = self.next(parts)?;
+        let count = self.scopes.number(parts.scope, &size)?;
+        if !(1.0..=MAX_DIMENSIONS).contains(&count) || count.fract() != 0.0 {
+            let message = format!("{what} cannot have {count} dimensions");
+            self.scopes.error(code::BAD_VALUE, message, size.span());
+            return None;
+        }
+        (0..count as usize).map(|_| self.control(parts)).collect()
     }
 
     /// One controlling voltage or current of a polynomial.

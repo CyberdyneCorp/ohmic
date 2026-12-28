@@ -31,6 +31,10 @@ These are errors that name the statement, unless noted.
 | --- | --- | --- |
 | `1k5` | Reads 1k | Error |
 | Unknown model or instance parameter | Often a warning | Error. Ratings such as `vds_max`, `rth0`, and data sheet entries such as `mfg` give a warning, since they cannot change the result |
+| `pre_set auto_bridge_...` and files with bridges for a `family` | Choose other [bridges between digital and analog nodes](mixed-signal.md#ports) | No effect, with a warning: write the bridges as `A` elements |
+| `adc_bridge` and so on at a node that is digital and analog, without a parameter `vcc` | 3.3 V, silently | 3.3 V, with a warning |
+| The same in subcircuits with different values of `vcc` | All bridges of one kind have the voltage of the first | Each has that of the first element at its node |
+| A node that only the ports of subcircuits name | Left out of the results | 0 V, with a warning |
 | A parenthesis in the middle of a statement that closes nothing | Ignored | Error. At the end of a statement it is a warning, like one that is never closed |
 | `T` without `td` and `f` | A delay of 0.25 ns | Error |
 | `T` with `z0` or `td` of zero or less | Negative values are accepted | Error |
@@ -42,12 +46,17 @@ These are errors that name the statement, unless noted.
 | `agauss` or `gauss` with a negative `sigma` | The nominal value | Error |
 | `.options seed=random` | A seed from the clock | Error |
 | A parameter given twice in one statement, as in `D1 a 0 d area=1 area=2`, or a node given twice in `.ic` or `.nodeset` | The last value, silently | The last value, with a warning |
-| Two definitions of a subcircuit or model with one name | Takes the first, for subcircuits with a warning | Error. The same place in a file read twice is fine |
+| Two models with one name | Takes the first without a message | The same with a warning. An error in the other dialects |
+| A file whose name differs only in upper and lower case | Not found, unless the name is the text of a parameter, which it turns to lower case | Read, with a warning |
+| Text in a parameter, `.param a="2k"`, within an expression such as `{2*a}` | Error | The number if the text is one, otherwise an error |
+| Two subcircuits with one name | Takes the first, with a warning | Error. The same place in a file read twice is fine |
+| `.temp` with several values | 27 °C with a warning, even beside `.options temp` | It has no effect, with a warning |
 | `--param` or a sweep of a parameter that does not exist | | Error |
 | Events in Verilog-A | OpenVAF refuses `cross`, `above`, `timer`, `transition`, `slew` and `last_crossing`. It compiles `absdelay`, but ngspice then has no delay, in `.tran` and `.ac` | [All of them work](verilog-a.md#events-and-waveforms) |
 | Verilog logic | `d_cosim` with a library that Verilator or Icarus Verilog has compiled before | `.hdl "file.v"` and an `N` element read the [source](verilog.md); the page lists what of the language is missing |
 | Modules with analog and digital parts | None. OpenVAF compiles only the analog subset | `.hdl "file.vams"` reads [Verilog-AMS](verilog-ams.md), with nets that carry real numbers (`wreal`) |
 | Netlists for PSpice, LTspice and HSPICE | `set ngbehavior=...` rewrites their text, for one file with `ps`, for all with `psa` | One [dialect](dialects.md) for the netlist and all its files. `ngbehavior` in a script chooses that of netlists it loads |
+| `.meas` `avg`, `integ` and `rms` | `avg` joins `from` to the second sample inside the window and leaves out the first; `rms` and `integ` use other sums where samples are equally spaced. With few points per window that is some per cent | Exact for straight lines between the samples |
 | `.meas` for an analysis that is not requested | Silent or an error | Warning |
 | A part of the circuit without a path to ground | An answer, at best with messages that a matrix is singular | An answer with a [warning](accuracy.md#parts-without-a-path-to-ground) that names a node, or an error |
 
@@ -63,6 +72,7 @@ These are errors that name the statement, unless noted.
 | `.ends` with the name of another subcircuit | Accepted | Accepted, with a warning |
 | `dtemp`, `tc1` and `tc2` on a resistor, capacitor or inductor whose value is an expression | Have no effect | Applied |
 | `m` on a capacitor whose value is an expression | Makes the current far too small | That of `m` capacitors |
+| An oscillator that nothing starts, such as a ring of equal inverters | Swings up from what its tolerances leave at the operating point | Can rest at the unstable operating point. Start it with `.ic`; the periods then agree |
 | `.ic` with `uic` at a capacitor given by an expression | The node starts at 0 V: the copy of its voltage that ngspice adds starts there | Starts from the given voltage |
 | `ddt(x)` in an expression | A difference that lags by about a step: that of a 1 V sine at 1 kHz was 59 V/s at the crest | The derivative at the time shown |
 | `ddt(x)` in `.ac` and the other small-signal analyses | 0 | `s x` |
@@ -83,7 +93,7 @@ These are errors that name the statement, unless noted.
 | `.ac` of bipolar transistors, seen with `nkf` | Conductances not exactly the derivatives of its currents: up to 4 % off for those of GF180MCU | The derivatives |
 | `pwr` of a port in a transient | The voltage can contain that of the source before it in the netlist | Only that of the port |
 | `temp` and `dtemp` of a BSIM transistor | BSIM4 reads `dtemp` and does not use it; the others are errors | Applied |
-| Element parameters such as `l`, `w`, `ad` or `nrd` on the card of a MOSFET | Defaults for the elements that do not give them. `m` has no effect | No effect, with a warning on a BSIM card; an error at levels 1 to 3, 6 and 9 |
+| Element parameters on the card of a MOSFET | Defaults for the elements that do not give them. `m` has no effect | The same for `l`, `w`, `ad`, `as`, `pd`, `nrd` and `nrs`. Others have no effect, with a warning on a BSIM card and an error at levels 1 to 3, 6 and 9 |
 | BSIM3 capacitances and conductances | Not exactly the derivatives of its charges and currents. Mostly the capacitances by the bulk voltage with `capmod` 0 and 3: up to 17 % off for small ones in the test suite of ngspice, and by a factor of 3 on one of 80 random cards | The derivatives |
 | BSIM3 with `noimod` 2 or 3 where the flicker noise of the formula is negative | Too little noise, or not a number | No flicker noise |
 | BSIM3 with `acm=2` and a given `pd` or `ps` below the width | The capacitance of the edge at the gate follows `pbsw` and `mjsw` | It follows `pbswg` and `mjswg`, as for longer edges |
@@ -135,7 +145,7 @@ These are errors that name the statement, unless noted.
 | `inductoric` in `.ac` | Passes every frequency | An inductor |
 | `capacitoric` in `.tran` | Can jump away from `ic` in the first step | Starts from `ic` |
 | `multi_input_pwl` in `.ac` | No output | The slope of the table |
-| `multi_input_pwl` with `"nand"` or `"nor"` | Steps from point to point | Straight lines, as for `"and"` and `"or"` |
+| `multi_input_pwl` with `"nand"` or `"nor"`, and `E` with `nand(n)` or `nor(n)` | Steps from point to point | Straight lines, as for `"and"` and `"or"` |
 | `delay` in `.ac` and `.noise` | No output | The input with its phase shifted |
 | `delay` shorter than the time step | Can stay at its starting value | Follows the input |
 | `d_dt` with `out_offset` at an operating point | 0 | `out_offset` |
@@ -164,6 +174,7 @@ These are errors that name the statement, unless noted.
 | `sidiode` with a limit of the current | The slope drops where the bend towards the limit begins, though the manual asks for a smooth one | The slope has no jump |
 | `sidiode` with `epsilon` and no `ilimit` | The current jumps at the end of the bend | No jump |
 | `sidiode` without `roff` | 1 ohm | `ron`, as the manual says |
+| `E` and `G` with `freq` | Straight lines of the real and the imaginary part between the rows, and the first and the last row outside | As in PSpice: straight lines of the decibels and the phase, and zero outside |
 | `xfer` with a Touchstone file | Takes all frequencies for hertz | Uses the unit that the file names |
 | `xfer` in `.tran` | Goes on with the gain of the operating point, with a message | Error |
 | `astate` in small-signal analyses | No output | The input |
@@ -226,6 +237,7 @@ These are errors that name the statement, unless noted.
 | A node held only by a leakage or a small capacitance, behind 1 mΩ or less | The voltage loses digits: 2 % off at 1 mΩ and `gmin` in one test, more below, and then a singular matrix | Correct |
 | `.sens ... ac` | Keeps the operating point, so parameters that act through it are wrong or zero | Includes the shift of the operating point |
 | `.sens` columns | Every parameter of every device; names of parameters to select some | Parameters that are given, sizes and temperatures; select with `.print sens` |
+| A coupling beyond 1, or inductors with opposite signs | A message | A warning up to 1.1, an error beyond. In `.tran` such a circuit can grow without limit in both |
 | `.sens` by the coupling `K` | Wrong scale | Per unit of the coupling factor |
 | Noise of `.sp` | Without flicker noise | With it, so that the noise figure agrees with `.noise` |
 | Columns of `.sp` | Also node voltages of the last port | Port parameters only |
@@ -250,10 +262,12 @@ not row by row.
 | `log10` of a complex number | The imaginary part is that of `ln` | Both parts divided by ln 10 |
 | `unwrap` with `units=degrees` | The first value stays in radians | Degrees |
 | `ifft(fft(x))` | Mixes in an imaginary part | `x`, as real numbers |
-| `fft(x)` of complex values | Transforms them | Uses the real parts |
+| `mtimeavg(x)` | Not a mean: a constant 1 gave 1.4 with the usual window, and 2.2 with half of it | The mean over the window |
+| `psd` | Its total counts the window: 1.5 times too much for white noise with the usual one. It also counts the zeros that fill the samples up to a power of two: 1.28 times too much for 401 samples | The density of the signal. Both agree without a window and with a power of two |
 | `cutout` | Leaves out the last row | Keeps every row up to `cut-tstop` |
 | `unset numdgt` | Keeps the number of digits | Goes back to 6 |
 | `@nm[vto]` of a model that the netlist gives no `vto` | The default | Error |
+| `$?batchmode` | 1 with the option `-b` | 0, so that a script which asks for it runs its analyses |
 | `.save` in the netlist | Limits what scripts see | Scripts see everything |
 | `meas` | Prints also `at=`, `from=` and the like | Prints the value |
 | `goto` to a label further down | Often says that there is no such label | Goes there |

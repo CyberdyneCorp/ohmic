@@ -52,48 +52,67 @@ fn amplitudes(samples: Vec<Complex64>, length: usize) -> Vec<Complex64> {
     butterflies(&mut values, -1.0);
     values.truncate(count / 2 + 1);
     let scale = length as f64;
+    let last = values.len() - 1;
     for (at, value) in values.iter_mut().enumerate() {
-        *value *= if at == 0 { 1.0 } else { 2.0 } / scale;
+        // The first and the last frequency have no partner on the negative side.
+        *value *= if at == 0 || at == last { 1.0 } else { 2.0 } / scale;
     }
     values
 }
 
 /// `fft(x)`: amplitudes, with a window over the samples at the places `scale`.
-/// Of complex data the real parts count. Unlike [`transform`] the window ends
-/// at the last sample, as in ngspice.
+/// Unlike [`transform`] the window ends at the last sample, as in ngspice. Complex data have a
+/// value for the negative frequencies too, which follow the positive ones.
 pub(super) fn forward(x: &Vector, scale: &[f64], window: Window) -> Vector {
     let last = scale.last().copied().unwrap_or(0.0);
     let span = last - scale.first().copied().unwrap_or(0.0);
     let part = |at: f64| if span > 0.0 { (last - at) / span } else { 0.0 };
-    let weighted =
-        x.data.iter().zip(scale).map(|(value, &at)| (value.re * window.weight(part(at))).into());
-    x.with(Data::Complex(amplitudes(padded(weighted), x.len())))
+    let weighted = x.data.iter().zip(scale).map(|(value, &at)| value * window.weight(part(at)));
+    let mut values = padded(weighted);
+    if x.data.is_complex() {
+        butterflies(&mut values, -1.0);
+        let count = x.len() as f64;
+        values.iter_mut().for_each(|value| *value /= count);
+    } else {
+        values = amplitudes(values, x.len());
+    }
+    x.with(Data::Complex(values))
 }
 
 /// `ifft(x)`: the signal whose amplitudes [`forward`] gives. `samples` is the
 /// length that the signal had if [`forward`] had to pad it. Any other number
-/// stands for a signal that was not padded.
+/// stands for a signal that was not padded. One value more than a power of two is what a real signal
+/// leaves. Otherwise there are values for negative frequencies, and the signal is complex.
 pub(super) fn inverse(x: &Vector, samples: usize) -> Vector {
+    if x.len() > 2 && !(x.len() - 1).is_power_of_two() {
+        let mut values = padded(x.data.iter());
+        restore(&mut values, samples);
+        return x.with(Data::Complex(values));
+    }
     let half = (x.len().max(2) - 1).next_power_of_two();
     let count = 2 * half;
     let mut values = vec![Complex64::ZERO; count];
     for (at, value) in x.data.iter().enumerate() {
-        if at == 0 {
+        if at == 0 || at == half {
             values[at] = value;
-        } else if at == half {
-            // This one is its own partner, and `forward` doubles it too.
-            values[at] = value / 2.0;
         } else {
             values[at] = value / 2.0;
             values[count - at] = value.conj() / 2.0;
         }
     }
-    butterflies(&mut values, 1.0);
+    restore(&mut values, samples);
+    x.with(Data::Real(values.into_iter().map(|value| value.re).collect()))
+}
+
+/// Turns amplitudes into the signal, and leaves out what was padded.
+fn restore(values: &mut Vec<Complex64>, samples: usize) {
+    let count = values.len();
+    butterflies(values, 1.0);
     let fits = samples > 1 && samples.next_power_of_two() == count;
     let samples = if fits { samples } else { count };
     values.truncate(samples);
     let share = samples as f64 / count as f64;
-    x.with(Data::Real(values.into_iter().map(|value| value.re * share).collect()))
+    values.iter_mut().for_each(|value| *value *= share);
 }
 
 /// A window, which makes signals that do not fit the time span spread less.
@@ -145,21 +164,7 @@ pub(crate) fn transform(
     signals: &[Vec<f64>],
     window: Window,
 ) -> Result<(Vec<f64>, Vec<Vec<Complex64>>), String> {
-    let count = scale.len();
-    if count < 2 {
-        return Err("a spectrum needs at least two points".to_owned());
-    }
-    let (first, last) = (scale[0], scale[count - 1]);
-    let span = last - first;
-    // The samples stand for one step more than the distance between them.
-    let period = span + last - scale[count - 2];
-    if !(span > 0.0 && period.is_finite()) {
-        return Err("a spectrum needs a time scale that grows".to_owned());
-    }
-    let weights: Vec<f64> = scale.iter().map(|t| window.weight((last - t) / period)).collect();
-    let padded_count = count.next_power_of_two();
-    let step = count as f64 / padded_count as f64 / period;
-    let frequencies = (0..=padded_count / 2).map(|at| at as f64 * step).collect();
+    let Sampling { count, frequencies, weights, .. } = Sampling::new(scale, window)?;
     let spectra = signals
         .iter()
         .map(|signal| {
@@ -171,9 +176,117 @@ pub(crate) fn transform(
     Ok((frequencies, spectra))
 }
 
+/// What the times of samples say about their spectrum.
+struct Sampling {
+    /// The number of samples, and the time they stand for.
+    count: usize,
+    period: f64,
+    frequencies: Vec<f64>,
+    weights: Vec<f64>,
+}
+
+impl Sampling {
+    fn new(scale: &[f64], window: Window) -> Result<Self, String> {
+        let count = scale.len();
+        if count < 2 {
+            return Err("a spectrum needs at least two points".to_owned());
+        }
+        let (first, last) = (scale[0], scale[count - 1]);
+        let span = last - first;
+        // The samples stand for one step more than the distance between them.
+        let period = span + last - scale[count - 2];
+        if !(span > 0.0 && period.is_finite()) {
+            return Err("a spectrum needs a time scale that grows".to_owned());
+        }
+        let weights = scale.iter().map(|t| window.weight((last - t) / period)).collect();
+        let padded_count = count.next_power_of_two();
+        let step = count as f64 / padded_count as f64 / period;
+        let frequencies = (0..=padded_count / 2).map(|at| at as f64 * step).collect();
+        Ok(Self { count, period, frequencies, weights })
+    }
+}
+
+/// The frequencies, and the power density of each signal.
+type Densities = (Vec<f64>, Vec<Vec<f64>>);
+
+/// The power density over positive frequencies of samples taken at the times `scale`. Its integral
+/// is the mean square of the samples, weighted by the square of the window.
+pub(crate) fn densities(
+    scale: &[f64],
+    signals: &[Vec<f64>],
+    window: Window,
+) -> Result<Densities, String> {
+    let Sampling { count, period, frequencies, weights } = Sampling::new(scale, window)?;
+    let rate = count as f64 / period;
+    let squares: f64 = weights.iter().map(|weight| weight * weight).sum();
+    let density = |signal: &Vec<f64>| {
+        let weighted = signal.iter().zip(&weights).map(|(value, weight)| (value * weight).into());
+        let mut values = padded(weighted);
+        butterflies(&mut values, -1.0);
+        let last = values.len() / 2;
+        let power = |(at, value): (usize, &Complex64)| {
+            let sides = if at == 0 || at == last { 1.0 } else { 2.0 };
+            sides * value.norm_sqr() / (rate * squares)
+        };
+        values[..=last].iter().enumerate().map(power).collect()
+    };
+    Ok((frequencies, signals.iter().map(density).collect()))
+}
+
+/// The mean over `width` neighbours, fewer towards both ends.
+pub(crate) fn smoothed(values: &[f64], width: usize) -> Vec<f64> {
+    let last = values.len().saturating_sub(1);
+    let mean = |at: usize| {
+        let reach = (width / 2).min(at).min(last - at);
+        let near = &values[at - reach..=at + reach];
+        near.iter().sum::<f64>() / near.len() as f64
+    };
+    (0..values.len()).map(mean).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn complex_signals_keep_both_sides() {
+        let signal: Vec<Complex64> =
+            wave(13).into_iter().map(|value| value * Complex64::new(1.0, 2.0)).collect();
+        let scale: Vec<f64> = (0..13).map(f64::from).collect();
+        let x = Vector::new("x", Data::Complex(signal.clone()));
+        let spectrum = forward(&x, &scale, Window::Rectangular);
+        assert_eq!(spectrum.len(), 16);
+        let back = inverse(&spectrum, 13);
+        assert_eq!(back.len(), 13);
+        for (a, b) in signal.iter().zip(back.data.iter()) {
+            assert!((a - b).norm() < 1e-13, "{a} {b}");
+        }
+    }
+
+    /// The values are those of ngspice 47.
+    #[test]
+    fn the_highest_frequency_has_no_partner() {
+        let mut samples = vec![0.5; 16];
+        samples[3] = 1.5;
+        let spectrum = plain(samples);
+        let expected = [(0, 0.5625), (4, 0.125), (8, 0.0625)];
+        for (at, size) in expected {
+            assert!((spectrum.data.extended(at).norm() - size).abs() < 1e-14, "{at}");
+        }
+    }
+
+    #[test]
+    fn the_density_adds_up_to_the_mean_square() {
+        for count in [16, 100] {
+            let scale: Vec<f64> = (0..count).map(|at| at as f64 * 1e-6).collect();
+            let signal = wave(count);
+            let square = signal.iter().map(|value| value * value).sum::<f64>() / count as f64;
+            let (frequencies, found) = densities(&scale, &[signal], Window::Rectangular).unwrap();
+            let total = found[0].iter().sum::<f64>() * frequencies[1];
+            assert!((total / square - 1.0).abs() < 1e-12, "{total} {square}");
+        }
+        assert_eq!(smoothed(&[9.0, 0.0, 0.0, 3.0, 0.0], 3), [9.0, 3.0, 1.0, 1.0, 0.0]);
+    }
 
     fn wave(count: usize) -> Vec<f64> {
         let at = |i: usize| i as f64 / count as f64;

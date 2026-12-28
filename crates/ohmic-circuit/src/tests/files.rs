@@ -158,3 +158,36 @@ fn latin1_comments_do_not_matter() {
     fs::write(folder.0.join("old.lib"), b"* 5 \xb5m process\nR1 a 0 1\n").unwrap();
     assert_eq!(folder.read(".include old.lib").0, ["R1 a 0 1"]);
 }
+
+#[test]
+fn scripts_of_included_files_run_at_the_place_of_the_include() {
+    let script = |word: &str| format!(".control\necho {word}\n.endc\n");
+    let folder = Folder::new(&[("a.inc", &script("a")), ("b.inc", &script("b"))]);
+    let text = format!(
+        "title\n{}.include a.inc\n{}.include b.inc\nR1 a 0 1\n",
+        script("first"),
+        script("second")
+    );
+    let loaded = crate::load(folder.path().join("main.cir"), text, &[]);
+    let lines: Vec<&str> = loaded.script.iter().map(|(line, _)| line.as_str()).collect();
+    // As ngspice 47 does.
+    assert_eq!(lines, ["echo first", "echo a", "echo second", "echo b"]);
+}
+
+#[test]
+fn scripts_run_with_the_section_that_holds_them_and_as_often_as_it_is_read() {
+    let script = |word: &str| format!(".control\necho {word}\n.endc\n");
+    let library = format!(
+        "{}.lib one\n{}R1 a 0 1\n.endl\n.lib two\nR2 a 0 1\n{}.endl\n{}",
+        script("outside"),
+        script("one"),
+        script("two"),
+        script("end")
+    );
+    let folder = Folder::new(&[("a.lib", &library), ("b.inc", &script("b"))]);
+    let text = "title\n.include b.inc\n.lib a.lib two\n.include b.inc\nR3 a 0 1\n";
+    let loaded = crate::load(folder.path().join("main.cir"), text.to_owned(), &[]);
+    let lines: Vec<&str> = loaded.script.iter().map(|(line, _)| line.as_str()).collect();
+    // As ngspice 47 does.
+    assert_eq!(lines, ["echo b", "echo two", "echo b"]);
+}

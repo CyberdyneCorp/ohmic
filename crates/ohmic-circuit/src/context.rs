@@ -179,8 +179,10 @@ pub struct LoadContext {
     /// Stops the loading when cancelled, which is then reported as an error.
     pub cancel: CancelToken,
     /// The program that the netlist was written for. Without one, the netlist
-    /// decides with `.options dialect=...`, or else it is that of ngspice.
+    /// decides with `.options dialect=...`, or else `usual_dialect` does.
     pub dialect: Option<Dialect>,
+    /// The dialect when neither `dialect` nor the netlist names one.
+    pub usual_dialect: Dialect,
     /// Whether to prepare for reporting the current into every terminal. This
     /// takes one more evaluation of the devices for every time point.
     pub terminal_currents: bool,
@@ -212,6 +214,7 @@ impl Default for LoadContext {
             limits: LoadLimits::default(),
             cancel,
             dialect: None,
+            usual_dialect: Dialect::default(),
             terminal_currents: false,
             models: ModelCache::default(),
         }
