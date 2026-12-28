@@ -32,7 +32,11 @@ impl Flux {
     /// `drive` is the energy, in units of `k T`, by which the right node lies above the left
     /// one for these carriers, and `slope` its derivative by the potential step.
     pub(crate) fn of_carriers([left, right]: [f64; 2], drive: f64, slope: f64) -> Self {
-        let ((up, up_slope), (down, down_slope)) = (bernoulli(drive), bernoulli(-drive));
+        // B(-x) = B(x) + x, which loses digits only if x is negative.
+        let (value, change) = bernoulli(drive.abs());
+        let (small, large) = ((value, change), (value + drive.abs(), -1.0 - change));
+        let ((up, up_slope), (down, down_slope)) =
+            if drive >= 0.0 { (small, large) } else { (large, small) };
         Self {
             value: left * up - right * down,
             by_step: slope * (left * up_slope + right * down_slope),
@@ -69,7 +73,8 @@ mod tests {
         }
         assert_eq!(bernoulli(0.0), (1.0, -0.5));
         assert_eq!(bernoulli(1e4), (0.0, 0.0));
-        assert_eq!(bernoulli(-1e4), (1e4, -1.0));
+        let (value, slope) = bernoulli(-1e4);
+        assert!((value - 1e4).abs() < 1e-9 && (slope + 1.0).abs() < 1e-9);
     }
 
     #[test]

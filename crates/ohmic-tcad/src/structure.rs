@@ -159,6 +159,18 @@ impl Structure {
         if net >= 0.0 { [potential, more, less] } else { [-potential, less, more] }
     }
 
+    /// Where a node is, in cm.
+    #[cfg(test)]
+    pub(crate) fn place(&self, at: usize) -> f64 {
+        self.edges[..at].iter().map(|edge| edge.length).sum()
+    }
+
+    /// The first node that is not before a place in cm.
+    #[cfg(test)]
+    pub(crate) fn closest(&self, place: f64) -> usize {
+        (0..self.len()).find(|at| self.place(*at) >= place).unwrap()
+    }
+
     /// Charge in C/cm2 of one unit of carriers in the box of a node.
     pub(crate) fn unit_charge(&self, at: usize) -> f64 {
         CHARGE * UNIT * self.nodes[at].size

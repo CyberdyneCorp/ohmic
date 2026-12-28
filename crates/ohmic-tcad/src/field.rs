@@ -15,9 +15,18 @@ pub(crate) fn mobility(
     match model {
         FieldModel::Silicon => {
             let ratio = free * field / velocity;
-            let sum = 1.0 + ratio.powf(exponent);
-            let mobility = free * sum.powf(-1.0 / exponent);
-            (mobility, -mobility / sum * ratio.powf(exponent - 1.0) * free / velocity)
+            // The usual exponents are 1 and 2, and powers of any other kind are slow.
+            let (sum, root, power) = if exponent == 1.0 {
+                (1.0 + ratio, 1.0 + ratio, 1.0)
+            } else if exponent == 2.0 {
+                let sum = 1.0 + ratio * ratio;
+                (sum, sum.sqrt(), ratio)
+            } else {
+                let sum = 1.0 + ratio.powf(exponent);
+                (sum, sum.powf(1.0 / exponent), ratio.powf(exponent - 1.0))
+            };
+            let mobility = free / root;
+            (mobility, -mobility / sum * power * free / velocity)
         }
         FieldModel::Warm => {
             let (heat, ratio) = (free * field / warm, free * field / velocity);
@@ -42,7 +51,8 @@ pub(crate) fn mobility(
 /// and the derivative of that.
 pub(crate) fn avalanche(carrier: usize, field: f64) -> (f64, f64) {
     let [most, critical] = AVALANCHE[carrier];
-    if field <= 0.0 {
+    // Below this the exponential is zero.
+    if field * 745.0 <= critical {
         return (0.0, 0.0);
     }
     let rate = most * (-critical / field).exp();
@@ -98,7 +108,7 @@ mod tests {
     }
 
     fn check(at: impl Fn(f64) -> (f64, f64), field: f64) {
-        let step = 1e-4 * field;
+        let step = 1e-5 * field;
         let slope = (at(field + step).0 - at(field - step).0) / (2.0 * step);
         let error = (at(field).1 - slope) * field / at(field).0;
         assert!(error.abs() < 1e-6, "{field}: {error}");

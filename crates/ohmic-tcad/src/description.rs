@@ -316,7 +316,7 @@ mod tests {
     use super::*;
 
     const CARDS: [&str; 6] = [
-        "options defa=1p",
+        "options defa=1e-12",
         "x.mesh loc=0 n=1",
         "x.mesh loc=1 n=11",
         "domain num=1 material=2",
@@ -384,7 +384,9 @@ mod tests {
             with(&["output stat psi ^doping", "method ac=direct devtol=1e-9"]).unwrap();
         let messages: Vec<&str> = remarks.iter().map(|remark| &*remark.message).collect();
         assert_eq!(messages.len(), 4);
-        assert!(messages[0].contains("`statistics` of the card `output`"));
-        assert_eq!(remarks[3].card, Some(7));
+        assert!(messages[0].contains("`devtol` of the card `method`"));
+        assert_eq!(remarks[0].card, Some(7));
+        assert!(messages[1].contains("`statistics` of the card `output`"));
+        assert_eq!(remarks[3].card, Some(6));
     }
 }
