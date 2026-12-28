@@ -7,7 +7,9 @@ use ohmic_veriloga::{Problem, code};
 
 use super::Parser;
 use crate::problem::Checked;
-use crate::tree::{Edge, Expr, ExprKind, Item, Path, When};
+use crate::tree::{Declaration, Edge, Expr, ExprKind, Item, Path, When};
+
+const PULSES: &str = "PATHPULSE$";
 
 impl Parser {
     /// Reads the delays of paths. Checks of times change nothing here, which a warning says.
@@ -18,9 +20,7 @@ impl Parser {
         while !self.accept_word("endspecify") {
             match self.kind().clone() {
                 Token::Word(word) if &*word == "specparam" => {
-                    let parameters = self.parameters(true)?;
-                    self.expect(";")?;
-                    items.push(Item::Declaration(parameters));
+                    items.push(Item::Declaration(self.special_parameters(&mut ignored)?));
                 }
                 Token::Word(word) if &*word == "if" => {
                     self.at += 1;
@@ -46,10 +46,34 @@ impl Parser {
         if !ignored.is_empty() {
             let names: Vec<String> = ignored.iter().map(|name| format!("`{name}`")).collect();
             let message =
-                format!("this `specify` checks no times: {} do nothing", names.join(", "));
+                format!("this `specify` has only delays of paths: {} do nothing", names.join(", "));
             self.warnings.push(Problem::warning(code::NO_EFFECT, place, message));
         }
         Ok(())
+    }
+
+    /// `specparam`, where `PATHPULSE$` and names that begin with it are limits for short pulses.
+    fn special_parameters(&mut self, ignored: &mut BTreeSet<String>) -> Checked<Declaration> {
+        self.at += 1;
+        let kind = self.parameter_type()?;
+        let values = self.list(|parser| {
+            if !matches!(parser.kind(), Token::Word(name) if name.starts_with(PULSES)) {
+                return parser.parameter().map(Some);
+            }
+            ignored.insert(PULSES.to_owned());
+            parser.name()?;
+            parser.expect("=")?;
+            if parser.accept("(") {
+                parser.list(Self::typical)?;
+                parser.expect(")")?;
+            } else {
+                parser.typical()?;
+            }
+            Ok(None)
+        })?;
+        self.expect(";")?;
+        let values = values.into_iter().flatten().collect();
+        Ok(Declaration::Parameters { is_local: true, kind, values })
     }
 
     fn ignore(&mut self, name: &str, ignored: &mut BTreeSet<String>) -> Checked<()> {

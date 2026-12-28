@@ -84,6 +84,8 @@ fn what_is_missing_is_named() {
         ("tranif1 #2 (w, u[0], r);", "the delay of a switch in both directions"),
         ("wire #2 d; tran (d, w);", "a delay of a net that is"),
         ("initial i = $fread(v, 3);", "`$fread`"),
+        ("initial -> e[1];", "an array of events"),
+        ("event e [0:3];", "an array of events"),
         ("initial i = $fopen(\"x\", \"a\");", "the mode `a`"),
         ("initial i = $fopen(v, \"r\");", "name is not constant"),
     ] {

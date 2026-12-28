@@ -159,7 +159,8 @@ meeting of events and time steps. The steps, each useful on its own:
    generated parts, memories, `fork`, `force`, names in other scopes, user-defined primitives, switches, strengths as ranges, files and delays of paths
    ([guide](guide/verilog.md), [design](../crates/ohmic-verilog/DESIGN.md)). Open, each an error that names it: `config` and libraries, `$fread`, `%u` and `%z`,
    the modes `a` and `r+` of `$fopen`, files to read whose name is not constant, the decay of charges, delays of `tranif0` and its relatives, delays of nets that such a switch or an
-   `inout` pin touches, a part of a signal as a port, and names in other modules in the first value of a variable. Checks of times in `specify` do nothing, with a warning. Next: the
+   `inout` pin touches, a part of a signal as a port, braces at an `inout` port, `force` for an input of a module, arrays of events, and names in other modules
+   in the first value of a variable. A circuit with many digital nodes is slower than in ngspice, as each of them is an unknown of the matrix. Checks of times in `specify` do nothing, with a warning. Next: the
    design language of SystemVerilog, and then its test benches.
 2. Events and waveforms in analog blocks: `cross`, `above`, `timer`, `transition`, `slew`, `absdelay` and `last_crossing`. Done
    ([guide](guide/verilog-a.md#events-and-waveforms), [design](../crates/ohmic-veriloga/DESIGN.md#memory-and-events)). Open:

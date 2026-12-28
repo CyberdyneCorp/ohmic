@@ -128,11 +128,12 @@ fn directives_pull_inputs_without_a_connection() {
 fn checks_of_times_are_named_in_a_warning() {
     let text = "module m(input a, c, output b); assign b = a;
         specify
-            $setup(a, posedge c, 5); (a => b) = 3; $width(posedge c &&& a, 2);
+            specparam PATHPULSE$ = (1, 9), t = 3, PATHPULSE$a$b = 2;
+            $setup(a, posedge c, 5); (a => b) = t; $width(posedge c &&& a, 2);
         endspecify endmodule";
     let library = Library::parse("m.v", text, &NoFiles, &Options::default()).unwrap();
     let warning = &library.warnings[0].message;
-    assert!(warning.contains("`$setup`, `$width` do nothing"), "{warning}");
+    assert!(warning.contains("`$setup`, `$width`, `PATHPULSE$` do nothing"), "{warning}");
 }
 
 /// Table 14-1 for vectors, where Icarus Verilog fails with an error of its own.

@@ -37,6 +37,9 @@ impl Parser {
             Kind::Sign("-") if self.is_sign_ahead(1, ">") => {
                 self.at += 2;
                 let event = self.path()?;
+                if self.is_sign("[") {
+                    return Err(Problem::unsupported(self.place(), "an array of events").into());
+                }
                 self.expect(";")?;
                 Ok(StatementKind::Trigger(event))
             }
