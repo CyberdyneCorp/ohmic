@@ -225,6 +225,28 @@ fn mistakes_with_other_scopes_and_arrays() {
 }
 
 #[test]
+fn mistakes_with_ports_that_are_expressions() {
+    let with = |head: &str, ends: &str| {
+        run(&format!(
+            "module m; wire [2:0] w; n x({ends}); endmodule\nmodule n({head}); input a; input [1:0] b; endmodule"
+        ))
+    };
+    assert_eq!(with(".p({a, b})", "w"), Ok(String::new()));
+    for (head, ends, code, part) in [
+        (".p({a, b})", "w[1:0]", "VA010", "the port has 3 bits, and what is connected to it has 2"),
+        ("{a, b}", ".p(w)", "VA012", "no port `p`"),
+        (".p(a), .q(b)", ".a(w[0])", "VA012", "no port `a`"),
+        (".p(a), .q(a), b", "w", "VA007", "a signal in two ports"),
+        (".p(a), b[0]", "w", "VA007", "a part of a signal"),
+        (".p(a)", "w[0]", "VA006", "`b` has a direction"),
+        ("{a, b", "w", "VA006", "expected `}`"),
+        ("{a, b}, ,", "w, w, w, w", "VA012", "has 3 ports"),
+    ] {
+        fails(with(head, ends), code, part);
+    }
+}
+
+#[test]
 fn mistakes_in_primitives() {
     let sequential = "output q; reg q; input d, c; table";
     for (body, part) in [

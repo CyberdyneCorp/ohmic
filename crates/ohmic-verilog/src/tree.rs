@@ -519,6 +519,8 @@ pub(crate) struct Timescale {
 pub(crate) struct Module {
     pub(crate) name: Word,
     pub(crate) ports: Vec<Word>,
+    /// How the ports look from outside, if that is not one by one under their own names.
+    pub(crate) faces: Vec<Face>,
     pub(crate) items: Vec<Item>,
     pub(crate) timescale: Timescale,
     /// Whether an unknown name in a connection becomes a wire.
@@ -529,6 +531,15 @@ pub(crate) struct Module {
     pub(crate) used: HashSet<Arc<str>>,
     /// Whether it is a `connectmodule`.
     pub(crate) connects: bool,
+}
+
+/// A port as an instance sees it: `.x(a)` or `{a, b}`.
+#[derive(Clone, Debug)]
+pub(crate) struct Face {
+    /// Without one, it is connected by its place alone.
+    pub(crate) name: Option<Arc<str>>,
+    /// How many of the ports inside are behind it, one after the other.
+    pub(crate) count: usize,
 }
 
 /// A user-defined primitive.

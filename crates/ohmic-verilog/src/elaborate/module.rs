@@ -566,7 +566,11 @@ impl<'a> Elaborator<'a> {
         self.enter(outer, &word, Symbol::Block(scope, place))?;
         let ports = self.header(scope, module, &mut given);
         let connected = connected(module, instance)?;
-        for (word, expr) in module.ports.iter().zip(connected) {
+        let parts = self.behind_faces(outer, module, &ports, (&connected, element))?;
+        let is_whole = parts.is_empty();
+        let element = element.filter(|_| is_whole);
+        for (at, (word, expr)) in module.ports.iter().zip(connected).enumerate() {
+            let expr = if is_whole { expr } else { parts[at].as_ref() };
             if expr.is_some() {
                 self.scopes[scope.0].connected.insert(word.text.clone());
             }
@@ -601,6 +605,43 @@ impl<'a> Elaborator<'a> {
                 one.is_used = true;
             }
         }
+    }
+
+    /// The part of a connection that each signal behind a [`Face`](crate::tree::Face) gets, or
+    /// nothing if every port is a signal.
+    fn behind_faces(
+        &mut self,
+        outer: ScopeId,
+        module: &Module,
+        ports: &HashMap<Arc<str>, PortType>,
+        (connected, element): (&[Option<&Expr>], Option<Element>),
+    ) -> Checked<Vec<Option<Expr>>> {
+        let mut parts = Vec::new();
+        for face in module.faces.iter().filter(|face| face.count > 0) {
+            let range = parts.len()..parts.len() + face.count;
+            let widths = module.ports[range.clone()].iter().map(|port| {
+                let vector = ports.get(&port.text).and_then(|port| port.vector);
+                vector.unwrap_or(Extent::BIT).count() as u32
+            });
+            let widths: Vec<u32> = widths.collect();
+            let Some(expr) = connected.get(range.start).copied().flatten() else {
+                parts.extend(widths.iter().map(|_| None));
+                continue;
+            };
+            if let [width] = widths[..] {
+                parts.push(Some(self.share_of(outer, expr, width, element)?));
+                continue;
+            }
+            let mut low = widths.iter().sum();
+            let single = Element { index: 0, after: 0, count: 1 };
+            let whole = self.share_of(outer, expr, low, element.or(Some(single)))?;
+            for width in widths {
+                low -= width;
+                let kind = ExprKind::Slice(Box::new(whole.clone()), low, width);
+                parts.push(Some(Expr { kind, place: whole.place, height: whole.height + 1 }));
+            }
+        }
+        Ok(parts)
     }
 
     fn connect_element(
@@ -851,15 +892,34 @@ pub(super) fn for_each_item<'a>(items: &'a [Item], visit: &mut dyn FnMut(&'a Ite
     }
 }
 
-/// What an instance connects to each port of the module.
+/// What an instance connects to each port of the module. All signals behind one [`Face`] get the
+/// same.
 pub(super) fn connected<'a>(
     module: &Module,
     instance: &'a Instance,
 ) -> Checked<Vec<Option<&'a Expr>>> {
+    let faces = &module.faces;
+    if faces.is_empty() {
+        return connected_to(module, module.ports.len(), instance, |name| {
+            module.ports.iter().position(|port| port.text == *name)
+        });
+    }
+    let found = connected_to(module, faces.len(), instance, |name| {
+        faces.iter().position(|face| face.name.as_ref() == Some(name))
+    })?;
+    Ok(faces.iter().zip(found).flat_map(|(face, expr)| vec![expr; face.count]).collect())
+}
+
+fn connected_to<'a>(
+    module: &Module,
+    count: usize,
+    instance: &'a Instance,
+    find: impl Fn(&Arc<str>) -> Option<usize>,
+) -> Checked<Vec<Option<&'a Expr>>> {
     let wrong = |place: Place, message: String| -> Box<Problem> {
         Problem::error(code::BAD_ARGUMENTS, place, message).into()
     };
-    let mut result = vec![None; module.ports.len()];
+    let mut result = vec![None; count];
     match &instance.connections {
         Connections::Ordered(list) => {
             if list.len() > result.len() {
@@ -878,7 +938,7 @@ pub(super) fn connected<'a>(
         Connections::Named(list) => {
             let mut used = BTreeSet::new();
             for (word, expr) in list {
-                let Some(at) = module.ports.iter().position(|port| port.text == word.text) else {
+                let Some(at) = find(&word.text) else {
                     let message = format!("`{}` has no port `{}`", module.name.text, word.text);
                     return Err(wrong(word.place, message));
                 };

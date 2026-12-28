@@ -60,10 +60,14 @@ impl Elaborator<'_> {
             return Ok(expr.clone());
         }
         if u64::from(found) != u64::from(width) * u64::from(count) {
-            let message = format!(
-                "each of {count} instances takes {width} bits, and this has {found}: it needs as \
+            let message = if count == 1 {
+                format!("the port has {width} bits, and what is connected to it has {found}")
+            } else {
+                format!(
+                    "each of {count} instances takes {width} bits, and this has {found}: it needs as \
                  many as one of them, or as all together"
-            );
+                )
+            };
             return Err(Problem::error(code::WRONG_KIND, expr.place, message).into());
         }
         let kind = ExprKind::Slice(Box::new(expr.clone()), after * width, width);

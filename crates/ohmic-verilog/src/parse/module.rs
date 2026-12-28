@@ -9,8 +9,8 @@ use super::words::gate;
 use super::{Parser, START};
 use crate::problem::Checked;
 use crate::tree::{
-    Block, Connections, Declaration, Declared, Direction, Expr, ExprKind, Gate, Gates, Instance,
-    Item, Kind, Module, Range, Routine, Strengths, Type, Word,
+    Block, Connections, Declaration, Declared, Direction, Expr, ExprKind, Face, Gate, Gates,
+    Instance, Item, Kind, Module, Range, Routine, Strengths, Type, Word,
 };
 
 impl Parser {
@@ -30,7 +30,12 @@ impl Parser {
         if self.accept("#") {
             self.header_parameters(&mut items)?;
         }
-        let ports = if self.accept("(") { self.ports(&mut items)? } else { Vec::new() };
+        let is_plain = !self.has_faces();
+        let (ports, faces) = match self.accept("(") {
+            true if is_plain => (self.ports(&mut items)?, Vec::new()),
+            true => self.faces()?,
+            false => Default::default(),
+        };
         self.expect(";")?;
         while !self.accept_word("endmodule") {
             self.item(&mut items)?;
@@ -38,6 +43,7 @@ impl Parser {
         Ok(Module {
             name,
             ports,
+            faces,
             items,
             timescale: setting.timescale,
             has_implicit_nets: setting.has_implicit_nets,
@@ -75,6 +81,69 @@ impl Parser {
         }
     }
 
+    /// Whether the list of ports that begins here has expressions, or ports without a name.
+    fn has_faces(&self) -> bool {
+        let mut ahead = 1;
+        while self.is_sign("(") {
+            match self.ahead(ahead) {
+                Token::Sign("." | "{") => return true,
+                Token::Sign(",") if self.is_sign_ahead(ahead + 1, ",") => return true,
+                Token::Sign(")" | ";") | Token::End => return false,
+                _ => ahead += 1,
+            }
+        }
+        false
+    }
+
+    /// Ports as expressions: `.x(a)` has another name outside, `{a, b}` has several signals, and
+    /// nothing between two commas connects nothing.
+    fn faces(&mut self) -> Checked<(Vec<Word>, Vec<Face>)> {
+        let (mut ports, mut faces) = (Vec::new(), Vec::new());
+        loop {
+            let before = ports.len();
+            let name = if self.accept(".") {
+                let name = self.name()?.text;
+                self.expect("(")?;
+                if !self.is_sign(")") {
+                    self.face(&mut ports)?;
+                }
+                self.expect(")")?;
+                Some(name)
+            } else if self.is_sign(",") || self.is_sign(")") {
+                None
+            } else {
+                let is_single = !self.is_sign("{");
+                self.face(&mut ports)?;
+                ports.last().filter(|_| is_single).map(|port| port.text.clone())
+            };
+            let repeated = ports[before..].iter().enumerate().find(|(at, port)| {
+                ports[..before + at].iter().any(|other| other.text == port.text)
+            });
+            if let Some((_, port)) = repeated {
+                return Err(Problem::unsupported(port.place, "a signal in two ports").into());
+            }
+            faces.push(Face { name, count: ports.len() - before });
+            if !self.accept(",") {
+                self.expect(")")?;
+                return Ok((ports, faces));
+            }
+        }
+    }
+
+    fn face(&mut self, ports: &mut Vec<Word>) -> Checked<()> {
+        if self.accept("{") {
+            ports.extend(self.list(Self::name)?);
+            self.expect("}")?;
+        } else {
+            ports.push(self.name()?);
+        }
+        if self.is_sign("[") {
+            let what = "a part of a signal as a port";
+            return Err(Problem::unsupported(self.place(), what).into());
+        }
+        Ok(())
+    }
+
     /// The ports in either style: names alone, or with their declarations.
     pub(super) fn ports(&mut self, items: &mut Vec<Item>) -> Checked<Vec<Word>> {
         let mut ports = Vec::new();
@@ -90,9 +159,6 @@ impl Parser {
             } else if last.is_none() && self.discipline().is_some() {
                 let message = "a port in this list needs a direction, such as `inout`";
                 return Err(Problem::error(code::SYNTAX, self.place(), message).into());
-            }
-            if self.is_sign(".") || self.is_sign("{") {
-                return Err(Problem::unsupported(self.place(), "an expression as a port").into());
             }
             let name = self.name()?;
             ports.push(name.clone());

@@ -229,3 +229,14 @@ fn nets_have_delays() {
         ],
     );
 }
+
+/// 12.3.2 of the standard. Icarus Verilog reads no port without a signal.
+#[test]
+fn ports_can_have_no_signal() {
+    writes(
+        "module m; wire y, z; reg a = 1; n one(a, a, y, a); n two(.in(~a), .out(z), .none(a)); \
+             initial #1 $display(\"%b %b\", y, z); endmodule \
+         module n(.in(a), , .out(b), .none()); input a; output b; assign b = a; endmodule",
+        &["1 0"],
+    );
+}
