@@ -52,9 +52,15 @@ impl Thresholds {
     }
 
     /// The levels passed on the way from `held` to `value`, each with the
-    /// threshold that is crossed.
+    /// threshold that is crossed. Between the thresholds the level is not just
+    /// unknown but on its way, so that a flip-flop knows a clock with a slow edge.
     fn passes(&self, value: f64, held: Level) -> [Option<(f64, Level)>; 2] {
         let last = self.classify(value, held);
+        let between = match held {
+            Level::Zero => Level::Rising,
+            Level::One => Level::Falling,
+            _ => Level::Unknown,
+        };
         let last_threshold = match last {
             Level::One if self.low > self.high => self.low,
             Level::Zero if self.low > self.high => self.high,
@@ -65,11 +71,12 @@ impl Thresholds {
         };
         let middle = match (held, last) {
             _ if self.low >= self.high => None,
-            (Level::Zero, Level::One) => Some((self.low, Level::Unknown)),
-            (Level::One, Level::Zero) => Some((self.high, Level::Unknown)),
+            (Level::Zero, Level::One) => Some((self.low, between)),
+            (Level::One, Level::Zero) => Some((self.high, between)),
             _ => None,
         };
-        [middle, (last != held).then_some((last_threshold, last))]
+        let end = if last.is_known() { last } else { between };
+        [middle, (last != held).then_some((last_threshold, end))]
     }
 }
 
@@ -489,10 +496,10 @@ mod tests {
     fn crossings_lie_on_the_line() {
         let up = adc(1.0, 2.0, 0.0, Level::Zero);
         assert_eq!(crossings(&up, 0.9), []);
-        assert_eq!(crossings(&up, 1.25), [(18.0, 2.0, "Us".to_owned())]);
-        assert_eq!(crossings(&up, 4.0), [(12.5, 2.0, "Us".into()), (15.0, 2.0, "1s".into())]);
+        assert_eq!(crossings(&up, 1.25), [(18.0, 2.0, "Rs".to_owned())]);
+        assert_eq!(crossings(&up, 4.0), [(12.5, 2.0, "Rs".into()), (15.0, 2.0, "1s".into())]);
         let down = adc(1.0, 2.0, 4.0, Level::One);
-        assert_eq!(crossings(&down, 0.0), [(15.0, 3.0, "Us".into()), (17.5, 3.0, "0s".into())]);
+        assert_eq!(crossings(&down, 0.0), [(15.0, 3.0, "Fs".into()), (17.5, 3.0, "0s".into())]);
     }
 
     #[test]
