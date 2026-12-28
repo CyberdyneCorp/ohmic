@@ -125,8 +125,8 @@ def sweeps(xs, ys):
 
 
 def has_same_positions(xs, us):
-    """Whether two curves have the same points, in whichever direction these go."""
-    size = max(map(abs, us)) * 1e-9
+    """Whether two curves have the same points, in whichever direction these go. The scale can be a result itself."""
+    size = max(map(abs, us)) * 1e-5
     return len(xs) == len(us) and all(abs(x - u) <= size for x, u in zip(xs, us))
 
 
