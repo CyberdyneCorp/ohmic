@@ -71,6 +71,9 @@ pub(crate) struct DiodeCard {
     energy: f64,
     gap: [f64; 2],
     tnom: Option<f64>,
+    /// Resistance and capacitance of the path of heat to the surroundings.
+    pub(super) heat_resistance: f64,
+    pub(super) heat_capacitance: f64,
     pub(super) flicker: f64,
     pub(super) flicker_exponent: f64,
 }
@@ -150,6 +153,8 @@ impl DiodeCard {
             energy: r.or(&["eg"], if law == 2 { 1.16 } else { 1.11 })?,
             gap: [r.or(&["gap1"], 7.02e-4)?, r.or(&["gap2"], 1108.0)?],
             tnom: r.number(&["tnom", "tref"])?.map(|celsius| celsius + CELSIUS),
+            heat_resistance: r.magnitude(&["rth0"], 0.0)?,
+            heat_capacitance: r.magnitude(&["cth0"], 0.0)?,
             flicker: r.magnitude(&["kf"], 0.0)?,
             flicker_exponent: r.or(&["af"], 1.0)?,
         };

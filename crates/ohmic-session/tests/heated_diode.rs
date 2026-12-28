@@ -1,0 +1,81 @@
+//! Diodes with a node for their own temperature.
+
+#![allow(clippy::unwrap_used, clippy::panic, reason = "a test fails by panicking")]
+
+use ohmic_base::CancelToken;
+use ohmic_session::{AnalysisOutcome, BatchSettings, Session};
+
+fn run(deck: &str) -> AnalysisOutcome {
+    let (session, loaded) = Session::parse("deck.cir".into(), format!("deck\n{deck}\n"), &[]);
+    let session = session.unwrap_or_else(|| panic!("{:?}", loaded.diagnostics));
+    let cancel = CancelToken::default();
+    let mut points = session.run_all(&BatchSettings::new(&cancel)).unwrap();
+    points.remove(0).analyses.remove(0)
+}
+
+fn last(outcome: &AnalysisOutcome, name: &str) -> f64 {
+    let table = &outcome.tables[0];
+    let column = table.info.variables.iter().position(|v| v.name == name).unwrap();
+    *table.columns[column].last().unwrap()
+}
+
+const DIODE: &str = "v1 a 0 2
+r1 a b 1
+d1 b 0 tj dm thermal
+.model dm d(is=1e-14 rs=0.5 rth0=20 cth0=1m trs1=2m)
+";
+
+/// The numbers are those of ngspice 47.
+#[test]
+fn a_diode_heats_itself() {
+    let result = run(&format!("{DIODE}.op"));
+    for (name, expected) in [("v(b)", 1.213_041), ("v(tj)", 19.092_27), ("i(v1)", -0.786_959)] {
+        let value = last(&result, name);
+        assert!((value - expected).abs() < 2e-6 * expected.abs(), "{name}: {value}");
+    }
+}
+
+/// The power flows into the thermal resistance and capacitance.
+#[test]
+fn heat_is_stored() {
+    let voltage = "v1 a 0 2\nr1 a b 1\n";
+    // A fixed source of heat stands in for the diode, whose power is small.
+    let deck = DIODE.replace(voltage, "i1 0 b 0\ni2 0 tj 1\n");
+    let result = run(&format!("{deck}r9 b 0 1\n.tran 0.1m 20m uic"));
+    let expected = 20.0 * (1.0 - (-1.0_f64).exp());
+    let value = last(&result, "v(tj)");
+    assert!((value - expected).abs() < 1e-2 * expected, "{value}");
+}
+
+/// In small signals the temperature follows slowly.
+#[test]
+fn the_resistance_of_a_heated_diode_depends_on_the_frequency() {
+    let deck = DIODE.replace("v1 a 0 2", "v1 a 0 2 ac 1");
+    let slow = run(&format!("{deck}.ac lin 1 1m 1m"));
+    let fast = run(&format!("{deck}.ac lin 1 1meg 1meg"));
+    // Real and imaginary parts follow each other.
+    let table = |outcome: &AnalysisOutcome| {
+        let variables = &outcome.tables[0].info.variables;
+        outcome.tables[0].columns[variables.iter().position(|v| v.name == "v(b)").unwrap()][0]
+    };
+    // The slope of two operating points beside each other.
+    let at = |volts: f64| {
+        last(&run(&format!("{}.op", DIODE.replace("v1 a 0 2", &format!("v1 a 0 {volts}")))), "v(b)")
+    };
+    let slope = (at(2.001) - at(1.999)) / 0.002;
+    assert!((table(&slow) - slope).abs() < 1e-4 * slope, "{} {slope}", table(&slow));
+    assert!(table(&fast) > slope + 5e-3, "{} {slope}", table(&fast));
+}
+
+#[test]
+fn a_third_node_and_thermal_belong_together() {
+    for (line, expected) in
+        [("d1 b 0 tj dm", "needs the word `thermal`"), ("d1 b 0 dm thermal", "needs a third node")]
+    {
+        let deck = format!("deck\n{}.op\n", DIODE.replace("d1 b 0 tj dm thermal", line));
+        let (session, loaded) = Session::parse("deck.cir".into(), deck, &[]);
+        assert!(session.is_none());
+        let text = format!("{:?}", loaded.diagnostics);
+        assert!(text.contains(expected), "{text}");
+    }
+}

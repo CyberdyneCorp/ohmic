@@ -12,6 +12,7 @@
 //! - `gmin` belongs to each of the `m` parallel diodes and stores no charge.
 
 mod card;
+mod warm;
 
 use ohmic_base::{SimResult, Unknown};
 use ohmic_device::{
@@ -21,6 +22,7 @@ use ohmic_device::{
 
 pub(crate) use card::DiodeCard;
 use card::DiodeLaw;
+pub(crate) use warm::WarmDiode;
 
 use crate::dual::Dual;
 use crate::limit;
@@ -75,6 +77,9 @@ pub(crate) fn why_ignored_on_card(card: &ModelCard, name: &str) -> Option<&'stat
             Some("there is no breakdown without `bv`")
         }
         "nbvl" if !is_given(&["ibvl"]) => Some("it counts only together with `ibvl`"),
+        "rth0" | "cth0" => {
+            Some("it counts only for a diode with a third node and the word `thermal`")
+        }
         "tikf" if !is_given(&["ikf", "ik"]) => Some("it counts only together with `ikf`"),
         _ => None,
     }
@@ -103,7 +108,11 @@ impl Diode {
         let off = reader.flag("off")?;
         let initial = reader.number(&["ic"])?;
         let mut temperature = InstanceTemperature::read(&mut reader)?;
-        reader.finish(&["lm", "lp", "wm", "wp", "thermal", "pgate", "ab", "ls", "lg"])?;
+        let is_heated = reader.flag("thermal")?;
+        if is_heated != (spec.terminals.len() == 3) {
+            return Err(reader.error("`thermal` and a third node belong together"));
+        }
+        reader.finish(&["lm", "lp", "wm", "wp", "pgate", "ab", "ls", "lg"])?;
         temperature.update(&spec.name, options)?;
         let law = card.at(&spec.name, &temperature, size)?;
         let (series, inner) =
@@ -141,6 +150,19 @@ impl Diode {
         let current = self.law.current(v);
         (current + v * (gmin * self.size.multiplier), self.law.charge(v, current))
     }
+
+    /// Lists the noise of a junction with `current` and of the resistance,
+    /// where that has the density `thermal`.
+    fn noises(&self, list: &mut NoiseList<'_>, current: f64, thermal: f64) {
+        if let Some(ends) = self.series.ends() {
+            list.white("thermal_rs", ends, thermal);
+        }
+        list.shot("shot", self.junction, current);
+        let each = (current / self.size.multiplier).abs();
+        let density =
+            self.size.multiplier * self.card.flicker * each.powf(self.card.flicker_exponent);
+        list.flicker(self.junction, current, density, 1.0);
+    }
 }
 
 impl DeviceModel for Diode {
@@ -170,16 +192,8 @@ impl DeviceModel for Diode {
 
     fn noise(&self, cx: &EvalContext<'_>, out: &mut Vec<NoiseSource>) {
         let current = self.at(self.controls.voltages(cx)[0], cx.gmin).0.value;
-        let mut list = NoiseList::new(&self.name, out);
-        if let Some(ends) = self.series.ends() {
-            let density = self.temperature.thermal_noise() * self.law.series;
-            list.white("thermal_rs", ends, density);
-        }
-        list.shot("shot", self.junction, current);
-        let each = (current / self.size.multiplier).abs();
-        let density =
-            self.size.multiplier * self.card.flicker * each.powf(self.card.flicker_exponent);
-        list.flicker(self.junction, current, density, 1.0);
+        let thermal = self.temperature.thermal_noise() * self.law.series;
+        self.noises(&mut NoiseList::new(&self.name, out), current, thermal);
     }
 
     fn set_parameter(&mut self, name: &str, value: f64) -> SimResult<bool> {

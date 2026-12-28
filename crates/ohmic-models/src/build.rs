@@ -13,7 +13,7 @@ use ohmic_device::{
 use crate::behavioral::{Behavioral, Gives};
 use crate::bjt::{self, Bjt, BjtCard};
 use crate::controlled::{Control, Controlled};
-use crate::diode::{self, Diode, DiodeCard};
+use crate::diode::{self, Diode, DiodeCard, WarmDiode};
 use crate::gasfet::{self, Gasfet, GasfetCard};
 use crate::igbt::{self, Igbt, IgbtCard};
 use crate::jfet::{Jfet, JfetCard};
@@ -113,7 +113,11 @@ pub fn note_ignored(
                 _ => None,
             }
         };
-        let Some(reason) = why_ignored(name).or_else(by_card) else { continue };
+        let is_heated = matches!(spec.kind, ElementKind::Diode) && spec.terminals.len() == 3;
+        if is_heated && matches!(name, "rth0" | "cth0") {
+            continue;
+        }
+        let Some(reason) = by_card().or_else(|| why_ignored(name)) else { continue };
         warnings.push(BuildWarning {
             instance: spec.name.clone(),
             model: model.cloned(),
@@ -222,6 +226,7 @@ struct Devices {
     switches: Vec<Switch>,
     smooth_switches: Vec<SmoothSwitch>,
     diodes: Vec<Diode>,
+    warm_diodes: Vec<WarmDiode>,
     bjts: Vec<Bjt>,
     vbics: Vec<Vbic>,
     jfets: Vec<Jfet>,
@@ -250,6 +255,7 @@ impl Devices {
         push(&mut batches, self.switches, options)?;
         push(&mut batches, self.smooth_switches, options)?;
         push(&mut batches, self.diodes, options)?;
+        push(&mut batches, self.warm_diodes, options)?;
         push(&mut batches, self.bjts, options)?;
         push(&mut batches, self.vbics, options)?;
         push(&mut batches, self.jfets, options)?;
@@ -324,7 +330,7 @@ impl Builder<'_> {
                 let ([result], initial) = (terminals(spec)?, Some(*initial));
                 devices.memories.push(Memory::new(spec, result, input, initial, self.layout)?);
             }
-            ElementKind::Diode => devices.diodes.push(self.diode(spec)?),
+            ElementKind::Diode => self.diode(spec, devices)?,
             ElementKind::Bjt if spec.model.as_deref().is_some_and(is_vbic) => {
                 devices.vbics.push(self.vbic(spec)?);
             }
@@ -449,10 +455,17 @@ impl Builder<'_> {
         Ok(())
     }
 
-    fn diode(&mut self, spec: &ElementSpec) -> SimResult<Diode> {
+    fn diode(&mut self, spec: &ElementSpec, devices: &mut Devices) -> SimResult<()> {
         let card = required_card(spec, &["d"])?;
         let card = self.cards.diodes.get(card, |card| DiodeCard::read(&spec.name, card))?;
-        Diode::new(spec, terminals(spec)?, card, self.options, self.layout)
+        if spec.terminals.len() == 3 {
+            let diode = WarmDiode::new(spec, terminals(spec)?, card, self.options, self.layout)?;
+            devices.warm_diodes.push(diode);
+        } else {
+            let diode = Diode::new(spec, terminals(spec)?, card, self.options, self.layout)?;
+            devices.diodes.push(diode);
+        }
+        Ok(())
     }
 
     fn bjt(&mut self, spec: &ElementSpec) -> SimResult<Bjt> {
