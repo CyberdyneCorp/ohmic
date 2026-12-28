@@ -255,6 +255,9 @@ export class Circuit {
 
   async #showDrawing(result: SimulationResult): Promise<void> {
     const { drawing } = this.figure.dataset;
+    // Without voltages to show, as after .ac or an error, the drawing stays as it is.
+    const hasVoltages = result.sets.some(({ name }) => name === "op" || name === "tran");
+    if (!this.#drawing && !hasVoltages) return;
     const picture = drawing && document.querySelector<SVGSVGElement>(`svg[data-name="${drawing}"]`);
     if (!picture) return;
     const { text } = this;

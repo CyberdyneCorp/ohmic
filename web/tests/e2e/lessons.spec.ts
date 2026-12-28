@@ -147,6 +147,13 @@ test("charges stand still for whoever wants less motion, and the drawing can be 
   await expect(page.locator(".live-sheet canvas").first()).toBeHidden();
 });
 
+test("a drawing without voltages to show stays as it is", async ({ page }) => {
+  await open(page, "docs/tutorial/frequency/");
+  await see(page);
+  await expect(result(page).getByText("Finished")).toBeVisible();
+  await expect(page.getByRole("group", { name: "Drawing" })).toHaveCount(0);
+});
+
 test("a broken download of the simulator is tried again by itself", async ({ page }) => {
   let broken = 0;
   await page.route(/\.wasm$/, (route) => (broken++ < 2 ? route.abort("connectionreset") : route.continue()));
