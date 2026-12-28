@@ -493,7 +493,7 @@ impl Elaborator {
     fn note_gate_charge(&mut self, command: &Command) {
         let is_classic = |card: &ModelCard| match card.kind.as_str() {
             "nmos" | "pmos" => card.params.number("level").is_none_or(|level| level <= 3.0),
-            "nmf" | "pmf" => true,
+            "nmf" | "pmf" | "nhfet" | "phfet" => true,
             _ => false,
         };
         let mut specs = self.drafts.iter().map(|draft| &draft.spec);
@@ -506,7 +506,7 @@ impl Elaborator {
         }
         let name = &command.name.text;
         let message = format!(
-            "`.{name}` uses the conserving gate charge for MESFETs and MOS transistors of level 1 to 3, `.tran` does not"
+            "`.{name}` uses the conserving gate charge for MESFETs, HFETs and MOS transistors of level 1 to 3, `.tran` does not"
         );
         let warning =
             ohmic_base::Diagnostic::warning(code::GATE_CHARGE, message, command.name.span)

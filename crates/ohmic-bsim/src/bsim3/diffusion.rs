@@ -5,6 +5,7 @@
 
 use super::card::{Card, Diffusion};
 use super::instance::Instance;
+use crate::version::Bsim3;
 
 /// Saturation current of a region that has none of its own, in amperes.
 const DEFAULT_SATURATION: f64 = 1e-14;
@@ -66,7 +67,7 @@ pub(super) fn regions(card: &Card, instance: &Instance, width: f64) -> [Region; 
     std::array::from_fn(|end| {
         let given = given[end];
         let region = match law.method {
-            0 => as_given(given, width),
+            0 => first(card, given, instance.channel.width, width),
             1 | 11 => strip(law, width),
             2 => folded(law, given, width),
             3 => shared(law, given, width, is_shared[end]),
@@ -94,6 +95,26 @@ impl Diffusion {
         let lightly_doped = (self.under_gate + self.lightly_doped) / width;
         self.contacts[end] + doped + self.resistances[end] * lightly_doped
     }
+}
+
+/// `acm=0`, where the sizes of 3.0 and 3.1 differ from those of all others.
+fn first(card: &Card, given: Given, drawn: f64, width: f64) -> Region {
+    let region = match card.release {
+        Bsim3::V3_0 => {
+            // The current is that of the area alone.
+            return Region { saturation_edge: 0.0, ..as_given(given, width) };
+        }
+        Bsim3::V3_1 => {
+            let half = card.diffusion.half_length;
+            let by_width = |size: f64| if half > 0.0 { size } else { 0.0 };
+            let area = given.area.unwrap_or(by_width(2.0 * drawn * half));
+            let perimeter = given.perimeter.unwrap_or(by_width(2.0 * drawn + 4.0 * half));
+            // The edge at the gate always counts.
+            Given { area: Some(area), perimeter: Some(perimeter.max(width)), ..given }
+        }
+        _ => given,
+    };
+    as_given(region, width)
 }
 
 /// `acm=0` and 12: the element gives all sizes. The edge at the gate is part

@@ -1,6 +1,6 @@
 //! The charges of the channel and of the overlaps of the gate.
 //!
-//! Derived from `b3ld.c` of BSIM3 3.3.0 and 3.2.4 of the UC Berkeley BSIM
+//! Derived from `b3ld.c` of BSIM3 3.0 to 3.3.0 of the UC Berkeley BSIM
 //! Research Group, and changed; see `NOTICE.md`.
 //!
 //! `capmod` picks the law: 0 divides the bias into regions, 1 and 2 follow the
@@ -32,7 +32,7 @@ pub(super) fn channel_charges(card: &Card, size: &Size, channel: &Channel, vds: 
         let bulk_charge = lift(channel.body.bulk_charge_at_rest() * size.bulk_charge);
         return charges.charges(partition, size.k1, bulk_charge).scaled(oxide);
     }
-    let layer = Layer::new(size, channel);
+    let layer = Layer::new(card.release, size, channel);
     match card.charge_law {
         1 => layer.simple(partition, size, drain).scaled(oxide),
         2 => layer.smooth(partition, size, drain).scaled(oxide),
@@ -66,10 +66,12 @@ struct Layer {
     drive: ByBias,
     /// Coefficient of the bulk charge.
     bulk_charge: ByBias,
+    /// Flat-band voltage.
+    flat_band: ByBias,
 }
 
 impl Layer {
-    fn new(size: &Size, channel: &Channel) -> Self {
+    fn new(release: Bsim3, size: &Size, channel: &Channel) -> Self {
         let (p, body) = (&size.p, &channel.body);
         let bulk =
             if body.voltage.value < 0.0 { body.voltage } else { size.surface - body.surface };
@@ -83,8 +85,15 @@ impl Layer {
         } else {
             scale * softplus(exponent)
         };
+        // It follows the threshold before 3.2.
+        let flat_band = if release < Bsim3::V3_2 {
+            channel.threshold - lift(body.root_surface * size.k1) - size.surface
+        } else {
+            Dual::constant(size.flat_band_at_rest)
+        };
         Self {
-            above_flat_band: channel.gate - lift(bulk) - size.flat_band_at_rest,
+            flat_band,
+            above_flat_band: channel.gate - lift(bulk) - flat_band,
             drive,
             bulk_charge: lift(body.bulk_charge_at_rest() * size.bulk_charge),
         }
@@ -148,10 +157,13 @@ impl Layer {
 
     /// Charge in accumulation and depletion per farad.
     fn surface(&self, size: &Size) -> ByBias {
-        let flat_band = size.flat_band_at_rest;
         // The part of the voltage that accumulates holes, kept smoothly below zero.
         let below = -self.above_flat_band - SMOOTHNESS;
-        let accumulated = -smooth_max(below, 4.0 * SMOOTHNESS * flat_band.abs());
+        let sign = self.flat_band.value.signum();
+        let rounding = self.flat_band * (sign * 4.0 * SMOOTHNESS);
+        let root = (below.value * below.value + rounding.value).sqrt();
+        let by_rounding = (rounding - rounding.value) * (0.25 / root);
+        let accumulated = -(smooth_max(below, rounding.value) + by_rounding);
         let rest = self.above_flat_band - accumulated - self.drive;
         let depleted = if size.k1 == 0.0 { Dual::constant(0.0) } else { depletion(size.k1, rest) };
         accumulated + depleted

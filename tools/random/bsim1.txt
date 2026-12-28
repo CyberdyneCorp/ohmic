@@ -1,0 +1,69 @@
+# BSIM1. In ngspice 47 any `xpart`, even zero, leaves the drain without charge in saturation.
+# The AC analysis of ngspice takes the effective width for the overlaps and its transient analysis
+# the drawn one, and has wrong capacitances for vds < 0 and a forward voltage at the bulk. So the
+# capacitances are compared with `--set "dl=0 dw=0" --line "volts d 0.5 5" --line "volts b -4 -0.3"`,
+# and all others by `--ramp`. Its noise takes the number of a memory cell for a current.
+kind nmos pmos
+letter m
+pins d g s b
+fixed level=4
+temp -50 150
+volts d -5 5
+volts g -5 5
+volts s -0.2 0.2
+volts b -4 0.6 above d s
+element l 1.5e-6 2e-5 log
+element w 3e-6 1e-4 log
+element ad 1e-12 1e-10 log
+element as 1e-12 1e-10 log
+element pd 1e-6 5e-5 log
+element ps 1e-6 5e-5 log
+element nrd 0 5
+element nrs 0 5
+choose m - - 2
+base tox 0.03
+base vdd 5
+base vfb -0.9
+base phi 0.75
+base k1 0.8
+base muz 500
+base mus 520
+base n0 1.4
+vary tox 0.01 0.05
+vary vdd 3 6
+vary dl 0 0.8
+vary dw -0.3 0.8
+sized vfb -1.2 -0.4
+sized phi 0.5 0.9
+sized k1 0.2 1.3
+sized k2 -0.05 0.2
+sized eta -0.02 0.1
+sized x2e -0.01 0.01
+sized x3e -0.005 0.005
+vary muz 200 700
+sized x2mz -10 10
+sized mus 200 800
+sized x2ms -15 15
+sized x3ms -10 20
+sized u0 -0.02 0.15
+sized x2u0 -0.005 0.005
+sized u1 -0.05 0.3
+sized x2u1 -0.03 0.03
+sized x3u1 -0.01 0.02
+sized n0 0.4 2.5
+sized nb -0.1 0.2
+sized nd -0.02 0.02
+vary cgso 1e-11 5e-10 log
+vary cgdo 1e-11 5e-10 log
+vary cgbo 1e-11 5e-10 log
+pick xpart 1
+vary rsh 0 100
+vary js 1e-8 1e-3 log
+vary pb 0.05 1
+vary mj 0.2 0.6
+vary cj 1e-5 1e-3 log
+vary pbsw 0.05 1
+vary mjsw 0.1 0.5
+vary cjsw 1e-11 1e-9 log
+vary kf 1e-28 1e-24 log
+vary af 0.8 1.3

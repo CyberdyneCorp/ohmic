@@ -41,7 +41,7 @@ const REFUSED: &[(&str, &str, &str)] = &[
     ("d1", "d1 a 0 dm foo=3\n.model dm d", "foo"),
     ("d1", "d1 a 0 dm temp=2000\n.model dm d", "potential"),
     ("q1", "q1 a b 0 qm\n.model qm d", "npn"),
-    ("q1", "q1 a b 0 qm\n.model qm npn level=2", "4, 9"),
+    ("q1", "q1 a b 0 qm\n.model qm npn level=2", "use 1, 4 or 9 for VBIC, or 8 for HICUM"),
     ("q1", "q1 a b 0 qm\n.model qm npn level=4 bf=100", "bf"),
     ("q1", "q1 a b 0 qm\n.model qm npn level=4 vrt=2", "vrt"),
     ("q1", "q1 a b 0 qm\n.model qm npn level=4 wbe=2", "wbe"),
@@ -61,7 +61,18 @@ const REFUSED: &[(&str, &str, &str)] = &[
     ("j1", "j1 a b 0 jm\n.model jm njf level=2 vto=1.5", "vbi - vto"),
     ("j1", "j1 a b 0 jm\n.model jm njf foo=2", "foo"),
     ("j1", "j1 a b 0 jm foo=1\n.model jm njf", "foo"),
-    ("z1", "z1 a b 0 zm\n.model zm nmf level=2", "level"),
+    ("z1", "z1 a b 0 zm\n.model zm nmf level=7", "level"),
+    ("z1", "z1 a b 0 zm\n.model zm nhfet level=2", "level"),
+    ("z1", "z1 a b 0 zm area=2\n.model zm nmf level=2", "area"),
+    ("z1", "z1 a b 0 zm l=0\n.model zm nmf level=2", "l"),
+    ("z1", "z1 a b 0 zm\n.model zm nmf level=2 foo=1", "foo"),
+    ("z1", "z1 a b 0 zm\n.model zm nmf level=2 d=0", "d"),
+    ("z1", "z1 a b 0 zm\n.model zm nmf level=3 m=0.5", "m"),
+    ("z1", "z1 a b 0 zm ts=127\n.model zm nmf level=2 rtc1=-0.1", "resistances"),
+    ("z1", "z1 a b 0 zm\n.model zm nhfet foo=1", "foo"),
+    ("z1", "z1 a b 0 zm\n.model zm nhfet gatemod=2", "gatemod"),
+    ("z1", "z1 a b 0 zm\n.model zm nhfet eta2=0 d2=1u", "eta2"),
+    ("z1", "z1 a b 0 zm temp=127\n.model zm nhfet level=6 kmu=0.1", "mobility"),
     ("z1", "z1 a b 0 zm\n.model zm nmf pb=0.4", "pb"),
     ("z1", "z1 a b 0 zm\n.model zm nmf alpha=0", "alpha"),
     ("z1", "z1 a b 0 zm\n.model zm njf", "nmf"),
@@ -83,7 +94,10 @@ const REFUSED: &[(&str, &str, &str)] = &[
     ("z1", "z1 a b 0 zm\n.model zm nigbt kf=0", "kf"),
     ("z1", "z1 a b 0 zm\n.model zm nigbt foo=1", "foo"),
     ("z1", "z1 a b 0 zm foo=1\n.model zm nigbt", "foo"),
-    ("m1", "m1 a b 0 0 mm\n.model mm nmos level=7", "8 or 49 for BSIM3, or 14 or 54 for BSIM4"),
+    ("m1", "m1 a b 0 0 mm\n.model mm nmos level=7", "4 for BSIM1, 5 for BSIM2, 8 or 49 for BSIM3"),
+    ("m1", "m1 a b 0 0 mm\n.model mm nmos level=60", "SOI3"),
+    ("m1", "m1 a b 0 0 mm\n.model mm nmos level=68", "HiSIM2"),
+    ("m1", "m1 a b 0 0 mm\n.model mm nmos level=73", "HiSIM_HV"),
     ("m1", "m1 a b 0 0 mm\n.model mm nmos vth0=0.5", "without `level` is level 1"),
     ("m1", "m1 a b 0 0 mm\n.model mm nmos theta=1", "theta"),
     ("m1", "m1 a b 0 0 mm\n.model mm nmos level=2 tox=0", "tox"),
@@ -183,6 +197,24 @@ fn parameters_without_an_effect_are_warnings_once_for_each_model() {
         ]
     );
     assert!(warnings[1].message.contains("ratings"), "{}", warnings[1].message);
+}
+
+/// A card without `level` is one of level 5.
+#[test]
+fn parameters_of_another_hfet_are_warnings() {
+    for (card, expected) in [
+        ("a1=0.1 js1d=1 m2s=6", &["a1"][..]),
+        ("level=5 gatemod=1 a1=0.1 js1d=1 cf=1f", &["js1d", "cf"]),
+        ("knmax=1 rg=1", &["knmax"]),
+        ("level=6 cf=1f kappa=1 gatemod=1 rg=1", &["kappa", "gatemod", "rg"]),
+    ] {
+        let mut deck = Deck::parse(&format!("z1 a a 0 zm\n.model zm nhfet {card}"));
+        let mut warnings = Vec::new();
+        ohmic_models::build(&deck.elements, &Default::default(), &mut deck.layout, &mut warnings)
+            .unwrap();
+        let found: Vec<_> = warnings.iter().map(|warning| &*warning.parameter).collect();
+        assert_eq!(found, expected, "{card}");
+    }
 }
 
 /// ngspice does not say that these sizes do nothing.

@@ -1,0 +1,20 @@
+[package]
+name = "ohmic-hicum"
+description = "The HICUM Level 2 bipolar transistor model, derived from the Verilog-A code of its authors"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+# The equations are under the terms of Michael Schroter: see NOTICE.md.
+license = "(MIT OR Apache-2.0) AND LicenseRef-HICUM"
+
+[lints]
+workspace = true
+
+[dependencies]
+ohmic-base.workspace = true
+ohmic-device.workspace = true
+ohmic-models.workspace = true
+ohmic-veriloga.workspace = true
+
+[dev-dependencies]
+ohmic-circuit.workspace = true

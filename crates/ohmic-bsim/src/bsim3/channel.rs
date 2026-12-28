@@ -1,8 +1,8 @@
 //! The current of the channel and the substrate current of impact ionisation.
 //!
-//! Derived from `b3ld.c` of BSIM3 3.3.0 of the UC Berkeley BSIM Research
-//! Group, and changed; see `NOTICE.md`. Versions 3.2 to 3.2.4 have the same
-//! currents.
+//! Derived from `b3ld.c` of BSIM3 3.0 to 3.3.0 of the UC Berkeley BSIM Research
+//! Group, and changed; see `NOTICE.md`. The currents are the same from 3.1 on;
+//! `releases.rs` has the bounds of 3.0.
 //!
 //! Voltages are seen from the end that acts as the source, so `vds >= 0`.
 //! Quantities that only the body voltage changes carry one derivative.
@@ -13,14 +13,10 @@ use super::card::Card;
 use super::size::Size;
 use crate::common::constants::SILICON;
 use crate::common::{
-    GATE, LARGEST, LARGEST_EXPONENT, SMALLEST, Saturating, above_a_tenth, above_a_twentieth,
-    above_three_eighths, exp_clamped, keep_above, lift, saturate, saturated_share,
+    GATE, LARGEST, LARGEST_EXPONENT, SMALLEST, Saturating, exp_clamped, lift, saturate,
+    saturated_share,
 };
-
-/// Lowest factor of the bulk charge, and narrowest channel in metres, before
-/// they are continued.
-const LOWEST_BULK_CHARGE: f64 = 0.1;
-const NARROWEST: f64 = 2e-8;
+use crate::version::Bsim3;
 
 /// A function of the body voltage.
 type ByBody = Dual<1>;
@@ -60,17 +56,18 @@ pub(super) struct Body {
     bulk_charge: ByBody,
     bulk_charge_by_gate: ByBody,
     bulk_factor: ByBody,
+    release: Bsim3,
 }
 
 impl Body {
-    fn new(size: &Size, body: f64) -> Self {
+    fn new(release: Bsim3, size: &Size, body: f64) -> Self {
         let p = &size.p;
         let voltage = Self::bounded(size, body);
         let (surface, root_surface) = Self::surface(size, voltage);
         let depletion = root_surface * (size.depletion / size.root_surface);
         let reach = depletion.sqrt() * size.characteristic;
         let half_length = 0.5 * size.length;
-        let short = lowering(half_length * p.dvt1, reach * above_three_eighths(voltage * p.dvt2));
+        let short = lowering(half_length * p.dvt1, reach * release.length_factor(voltage * p.dvt2));
         let mut threshold =
             root_surface * size.k1 - voltage * size.k2 - short * (p.dvt0 * size.barrier)
                 + voltage * (p.k3b * size.narrow_width() + p.kt2 * size.rise)
@@ -78,11 +75,11 @@ impl Body {
                     + p.k3 * size.narrow_width()
                     + size.fixed_shift());
         if p.dvt0w != 0.0 {
-            let narrow = above_three_eighths(voltage * p.dvt2w);
+            let narrow = release.length_factor(voltage * p.dvt2w);
             let narrow = lowering(half_length * p.dvt1w * size.width, reach * narrow);
             threshold = threshold - narrow * (p.dvt0w * size.barrier);
         }
-        let lowering = keep_above(voltage * p.etab + p.eta0, 1e-4);
+        let lowering = release.barrier_lowering(voltage * p.etab + p.eta0);
         let coupling = short / size.oxide_capacitance;
         let (bulk_charge, bulk_charge_by_gate) = Self::bulk_charge(size, root_surface, depletion);
         Self {
@@ -97,7 +94,8 @@ impl Body {
             emission_by_drain: coupling * p.cdscd,
             bulk_charge,
             bulk_charge_by_gate,
-            bulk_factor: above_a_twentieth(voltage * p.keta).recip(),
+            bulk_factor: release.factor(voltage * p.keta).recip(),
+            release,
         }
     }
 
@@ -141,12 +139,12 @@ impl Body {
     /// Coefficient of the bulk charge with this gate drive.
     fn bulk_charge_at(&self, drive: ByBias) -> ByBias {
         let coefficient = lift(self.bulk_charge) - lift(self.bulk_charge_by_gate) * drive;
-        keep_above(coefficient, LOWEST_BULK_CHARGE) * lift(self.bulk_factor)
+        self.release.bulk_charge(coefficient, lift(self.bulk_factor))
     }
 
     /// The same without gate drive, for the charges.
     pub(super) fn bulk_charge_at_rest(&self) -> ByBody {
-        keep_above(self.bulk_charge, LOWEST_BULK_CHARGE) * self.bulk_factor
+        self.release.bulk_charge(self.bulk_charge, self.bulk_factor)
     }
 }
 
@@ -165,6 +163,8 @@ pub(super) struct Channel {
     pub(super) drive: ByBias,
     /// Effective mobility in m^2/Vs and resistance of the ends in ohms.
     pub(super) mobility: ByBias,
+    /// Effective width in metres.
+    pub(super) width: f64,
     pub(super) series: ByBias,
     /// Coefficient of the bulk charge.
     pub(super) bulk_charge: ByBias,
@@ -195,24 +195,24 @@ fn effective_drive(size: &Size, above: ByBias, scale: ByBias) -> ByBias {
 impl Channel {
     /// Evaluates at `vgs`, `vds >= 0` and `vbs`.
     pub(super) fn new(card: &Card, size: &Size, [vgs, vds, vbs]: [f64; 3]) -> Self {
-        let body = Body::new(size, vbs);
+        let body = Body::new(card.release, size, vbs);
         let [vgs] = Dual::variables([vgs]);
-        let gate = size.gate().effective(vgs).lift::<3>([GATE]);
+        let gate = size.effective_gate(card.release, vgs).lift::<3>([GATE]);
         let drain = Dual { value: vds, slope: [0.0, 1.0, 0.0] };
         let threshold = body.threshold_at(drain);
         let emission =
-            above_three_eighths(lift(body.emission) + lift(body.emission_by_drain) * drain);
+            card.release.emission(lift(body.emission) + lift(body.emission_by_drain) * drain);
         let drive = effective_drive(size, gate - threshold, emission * size.thermal);
         let reduction = mobility_reduction(card, size, drive, threshold, &body);
         let mobility = size.mobility / reduction;
         let bulk_charge = body.bulk_charge_at(drive);
-        let ends = Ends::new(size, drive, &body);
+        let ends = Ends::new(card.release, size, drive, &body);
         let saturating = Saturating {
             drive,
             thermal_drive: drive + 2.0 * size.thermal,
             critical: reduction * (2.0 * size.velocity * size.length / size.mobility),
             bulk_charge,
-            share: saturated_share([size.p.a1, size.p.a2], drive),
+            share: share(card.release, size, drive),
             loss: ends.width * ends.series * (size.velocity * size.oxide_capacitance),
         };
         let saturation = saturating.voltage();
@@ -231,6 +231,7 @@ impl Channel {
             emission,
             drive,
             mobility,
+            width: ends.width.value,
             series: ends.series,
             bulk_charge,
             saturation,
@@ -250,6 +251,16 @@ impl Channel {
     /// Gate drive plus `2 kT/q`.
     pub(super) fn reach(&self, size: &Size) -> f64 {
         self.drive.value + 2.0 * size.thermal
+    }
+}
+
+/// The share of the velocity that saturates.
+fn share(release: Bsim3, size: &Size, drive: ByBias) -> ByBias {
+    let by_drive = [size.p.a1, size.p.a2];
+    if release == Bsim3::V3_0 {
+        Bsim3::sharp_share(by_drive, drive)
+    } else {
+        saturated_share(by_drive, drive)
     }
 }
 
@@ -279,7 +290,7 @@ fn mobility_reduction(
             field * (field * p.ub + p.ua) * lift(body.voltage * p.uc + 1.0)
         }
     };
-    above_a_tenth(loss)
+    card.release.mobility_reduction(loss)
 }
 
 /// Width of the channel and resistance of its lightly doped ends.
@@ -289,7 +300,7 @@ struct Ends {
 }
 
 impl Ends {
-    fn new(size: &Size, drive: ByBias, body: &Body) -> Self {
+    fn new(release: Bsim3, size: &Size, drive: ByBias, body: &Body) -> Self {
         let p = &size.p;
         let root = lift(body.root_surface - size.root_surface);
         let width = if p.dwg == 0.0 && p.dwb == 0.0 {
@@ -300,9 +311,9 @@ impl Ends {
         let series = if size.series == 0.0 || (p.prwg == 0.0 && p.prwb == 0.0) {
             Dual::constant(size.series)
         } else {
-            above_a_twentieth(drive * p.prwg + root * p.prwb) * size.series
+            release.series_factor(drive * p.prwg + root * p.prwb) * size.series
         };
-        Self { width: keep_above(width, NARROWEST), series }
+        Self { width: release.width(width), series }
     }
 }
 
@@ -319,14 +330,14 @@ fn output(size: &Size, body: &Body, at: &Saturating, saturation: ByBias, rest: B
         Dual::constant(LARGEST)
     };
     let lowering = if size.output_lowering > 0.0 {
-        let factor = lift(above_a_twentieth(body.voltage * p.pdiblb));
+        let factor = lift(body.release.factor(body.voltage * p.pdiblb));
         let sum = (thermal_drive + bulk_charge * saturation) * factor * size.output_lowering;
         thermal_drive * thermal_drive / sum
     } else {
         Dual::constant(LARGEST)
     };
     let both = modulation * lowering / (modulation + lowering);
-    at.early(critical, saturation) + above_a_twentieth(relative * p.pvag) * both
+    at.early(critical, saturation) + body.release.factor(relative * p.pvag) * both
 }
 
 /// Output voltage of the substrate current that raises the output conductance.

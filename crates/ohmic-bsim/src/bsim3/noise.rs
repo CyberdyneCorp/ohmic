@@ -1,6 +1,6 @@
 //! Noise of the channel.
 //!
-//! Derived from `b3noi.c` of BSIM3 3.3.0 and 3.2.4 of the UC Berkeley BSIM
+//! Derived from `b3noi.c` of BSIM3 3.0 to 3.3.0 of the UC Berkeley BSIM
 //! Research Group, and changed; see `NOTICE.md`.
 
 use ohmic_models::kit::{BOLTZMANN, CHARGE};
@@ -8,6 +8,7 @@ use ohmic_models::kit::{BOLTZMANN, CHARGE};
 use super::card::Card;
 use super::channel::Channel;
 use super::size::Size;
+use crate::common::BULK;
 use crate::version::Bsim3;
 
 /// `k/q` as rounded in the flicker noise of the original, in volts per kelvin.
@@ -34,7 +35,7 @@ pub(super) struct Source<'a> {
     /// `vgs` and `vds` from the end that acts as the source.
     pub(super) gate: f64,
     pub(super) drain: f64,
-    /// Size of the inversion charge in coulombs.
+    /// Size of the inversion charge in coulombs, for 3.2 and later.
     pub(super) inversion: f64,
     /// Device temperature in kelvin.
     pub(super) kelvin: f64,
@@ -64,13 +65,28 @@ impl Source<'_> {
 
     /// Sum of the conductances of the channel.
     fn conductance(&self) -> f64 {
-        self.channel.current.slope.iter().sum::<f64>().abs()
+        let slopes = self.channel.current.slope;
+        // 3.0 leaves out that by the body voltage.
+        let counted = if self.card.release == Bsim3::V3_0 { &slopes[..BULK] } else { &slopes[..] };
+        counted.iter().sum::<f64>().abs()
+    }
+
+    /// Size of the charge in the channel in coulombs.
+    fn charge(&self) -> f64 {
+        if self.card.release >= Bsim3::V3_2 {
+            return self.inversion;
+        }
+        let (size, channel) = (self.size, self.channel);
+        let [drive, bulk_charge, across] =
+            [channel.drive, channel.bulk_charge, channel.across].map(|dual| dual.value);
+        let mean = drive * (1.0 - 0.5 * bulk_charge * across / channel.reach(size));
+        size.oxide_capacitance * channel.width * size.length * mean
     }
 
     /// Conductance that follows from the charge in the channel.
     fn by_charge(&self) -> f64 {
         let length = self.size.length;
-        let charge = self.channel.mobility.value * self.inversion;
+        let charge = self.channel.mobility.value * self.charge();
         let ends = if self.card.release >= Bsim3::V3_2_4 {
             charge * self.channel.series.value
         } else {

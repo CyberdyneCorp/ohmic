@@ -114,14 +114,21 @@ class Refused(Exception):
     """A program gave no results."""
 
 
-def simulate(program, path, deck, folder):
-    """Run a deck and return {signal: values} of its analysis."""
+def simulate(program, path, deck, folder, limit=600, start=""):
+    """Run a deck and return {signal: values} of its analysis.
+
+    `limit` is the longest time in seconds, and `start` what ngspice reads first.
+    """
     folder = Path(tempfile.mkdtemp(dir=folder))
+    (folder / ".spiceinit").write_text(start)
     source, out = folder / "deck.cir", folder / "out.raw"
     source.write_text(deck)
     command = [path, "run", "-q", "-o", out, source] if program == "ohmic" else [path, "-b", "-r", out, source]
     # The BSIM code of ngspice leaves files in the working directory.
-    done = subprocess.run(command, capture_output=True, text=True, timeout=600, cwd=folder)
+    try:
+        done = subprocess.run(command, capture_output=True, text=True, timeout=limit, cwd=folder)
+    except subprocess.TimeoutExpired as reason:
+        raise Refused(f"no result in {limit} s") from reason
     plots = read_raw(out) if out.exists() else {}
     if not plots:
         text = [line for line in (done.stderr or done.stdout).splitlines() if line.strip()]

@@ -74,13 +74,14 @@ fn shape(letter: char, dialect: Dialect) -> Shape {
             accepted: IGBT,
             has_area: false,
         },
-        'z' if dialect == Dialect::Ltspice => {
-            Shape { models: &["nmf", "pmf", "nigbt"], ..shape('z', Dialect::Ngspice) }
-        }
+        'z' if dialect == Dialect::Ltspice => Shape {
+            models: &["nmf", "pmf", "nhfet", "phfet", "nigbt"],
+            ..shape('z', Dialect::Ngspice)
+        },
         'z' => Shape {
             kind: ElementKind::Mesfet,
             nodes: (3, 3),
-            models: &["nmf", "pmf"],
+            models: &["nmf", "pmf", "nhfet", "phfet"],
             accepted: Accepted {
                 numbers: &["area", "m", "icvds", "icvgs"],
                 lists: &["ic"],
@@ -90,7 +91,7 @@ fn shape(letter: char, dialect: Dialect) -> Shape {
         },
         _ => Shape {
             kind: ElementKind::Mosfet,
-            nodes: (3, 5),
+            nodes: (3, 7),
             models: &["nmos", "pmos", "vdmosn", "vdmosp"],
             accepted: Accepted {
                 numbers: &[
@@ -119,6 +120,22 @@ const IGBT: Accepted = Accepted {
     flags: &["off"],
 };
 
+/// What a `Z` element with a model of the levels 2 to 6 accepts.
+const UNIFIED: Accepted = Accepted {
+    numbers: &["l", "w", "m", "icvds", "icvgs", "temp", "ts", "td", "dtemp"],
+    lists: &["ic"],
+    flags: &["off"],
+};
+
+/// Whether a MESFET or HFET has a length and a width, not an area.
+fn is_unified(model: &ModelCard) -> bool {
+    match model.kind.as_str() {
+        "nhfet" | "phfet" => true,
+        "nmf" | "pmf" => model.params.number("level").is_some_and(|level| level != 1.0),
+        _ => false,
+    }
+}
+
 /// What a `D` and a `Q` element with a physical description accept.
 const NUMERICAL_DIODE: Accepted =
     Accepted { numbers: &["area", "m", "ic", "temp", "dtemp"], lists: &[], flags: &["off"] };
@@ -133,9 +150,8 @@ fn is_power(model: &ModelCard) -> bool {
     matches!(model.kind.as_str(), "vdmosn" | "vdmosp")
 }
 
-/// The levels of a bipolar transistor that are VBIC, the only ones whose
-/// temperature can be a node.
-const WITH_TEMPERATURE: [f64; 2] = [4.0, 9.0];
+/// The levels of a bipolar transistor whose temperature can be a node: VBIC and HICUM.
+const WITH_TEMPERATURE: [f64; 3] = [4.0, 9.0, 8.0];
 
 /// The place of the substrate among the nodes of `Q`.
 const SUBSTRATE: usize = 3;
@@ -148,7 +164,9 @@ fn accepted_with(model: &ModelCard, usual: Accepted) -> Accepted {
     match ohmic_bsim::instance_names(model) {
         Some(names) => Accepted { numbers: names.numbers, lists: names.lists, flags: names.flags },
         None if is_power(model) => POWER,
+        None if ohmic_hicum::is_hicum(model) => Accepted { numbers: ohmic_hicum::NUMBERS, ..usual },
         None if model.kind == "nigbt" => IGBT,
+        None if is_unified(model) => UNIFIED,
         None if model.kind == "numd" => NUMERICAL_DIODE,
         None if model.kind == "nbjt" => NUMERICAL_TRANSISTOR,
         None => usual,
@@ -267,8 +285,15 @@ impl Elaborator {
         let is_thermal = parts.args.positional.iter().any(
             |value| matches!(value, ohmic_syntax::Value::Word(word) if word.text == "thermal"),
         );
+        if ohmic_bsim::is_on_insulator(model) && (4..=7).contains(&count) {
+            return Some(());
+        }
         let needs = match (is_power(model), is_thermal) {
             (false, _) if count == 4 => return Some(()),
+            (false, _) if ohmic_bsim::is_on_insulator(model) => {
+                "four to seven nodes: drain, gate, source, substrate, contact of the body, body \
+                 and temperature"
+            }
             (false, _) => "four nodes: drain, gate, source and bulk",
             (true, false) if count == 3 => return Some(()),
             (true, false) => {
@@ -294,7 +319,7 @@ impl Elaborator {
             return Some(());
         }
         let message = "a bipolar transistor has a fifth node, for its temperature, only with a \
-                       model of level 4 or 9";
+                       model of level 4, 8 or 9";
         self.scopes.error(code::INCOMPLETE_ELEMENT, message, parts.span);
         None
     }

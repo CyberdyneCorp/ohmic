@@ -63,6 +63,9 @@ const kinds = new Set<string>();
 /** Netlists whose drawings have parts that nobody draws by hand: blocks, and MOSFETs with a body pin. */
 const NETLISTS = [
   "level3_inverter.cir",
+  "soi_kink.cir",
+  "hicum_speed.cir",
+  "hfet_logic.cir",
   "oscillators/wien_bridge.cir",
   "amplifiers/mesfet_common_source.cir",
   "dialects/hspice_amplifier.cir",

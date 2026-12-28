@@ -1,11 +1,11 @@
 [package]
 name = "ohmic-bsim"
-description = "BSIM3 and BSIM4 MOS transistor models, derived from the code of UC Berkeley"
+description = "BSIM transistor models, derived from the code of UC Berkeley"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 # The equations are under the terms of Berkeley: see NOTICE.md.
-license = "(MIT OR Apache-2.0) AND ECL-2.0 AND LicenseRef-UCB-BSIM"
+license = "(MIT OR Apache-2.0) AND BSD-3-Clause AND ECL-2.0 AND LicenseRef-UCB-BSIM"
 
 [lints]
 workspace = true

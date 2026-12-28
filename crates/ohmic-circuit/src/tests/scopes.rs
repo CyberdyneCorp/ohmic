@@ -267,3 +267,13 @@ fn model_parameters_need_no_equals_sign() {
     let params = &deck.spec("d1").model.as_ref().unwrap().params;
     assert_eq!((params.number("is"), params.number("n")), (Some(1e-15), Some(3.0)));
 }
+
+/// The card of a test of ngspice for BSIM3SOI has `rth0 94 = .006`.
+#[test]
+fn a_number_is_no_name_of_a_model_parameter() {
+    let compiled = compile("D1 a 0 m\n.model m D(is=1f rs 9 = 7 n=2)");
+    assert_eq!(compiled.problems(), [("W0601", "9".to_owned())]);
+    let card = compiled.spec("d1").model.clone().unwrap();
+    let values = ["is", "rs", "n"].map(|name| card.params.number(name).unwrap());
+    assert_eq!(values, [1e-15, 9.0, 2.0]);
+}
