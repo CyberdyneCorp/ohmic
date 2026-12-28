@@ -888,7 +888,7 @@ M1 d g s b nch w=8u l=2u
   nothing to the drain. BSIM2 does not use it, which gives a warning.
 - **`temp`** on a card of BSIM1, `wdf` and `dell` have no effect and give a warning.
 
-The example `examples/bsim1_inverter.cir` is an inverter with level 4.
+The example `examples/bsim2_inverter.cir` is an inverter with level 5.
 
 ### BSIM3 and BSIM4
 

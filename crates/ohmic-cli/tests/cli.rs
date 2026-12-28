@@ -90,8 +90,10 @@ fn examples_of_foundry_and_compound_transistors_give_the_results_they_state() {
         ("hfet_logic", "low", 0.142_42, 2e-3),
         ("hfet_logic", "vm", 0.547_684, 1e-3),
         ("hfet_logic", "fall", 123.238e-12, 2e-3),
-        // ngspice: 2.35128 V. It does not get through the transient.
-        ("bsim1_inverter", "vm", 2.351_28, 1e-4),
+        // ngspice: 2.32243 V, 253.562 ps and 259.507 ps.
+        ("bsim2_inverter", "vm", 2.322_43, 1e-4),
+        ("bsim2_inverter", "tphl", 253.562e-12, 1e-4),
+        ("bsim2_inverter", "tplh", 259.507e-12, 1e-4),
     ]);
 }
 

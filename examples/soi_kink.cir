@@ -23,6 +23,7 @@ M2  d2 g 0 0 0 n w=10u l=0.25u
 + pdiblc2=3m alpha0=2e-8 beta0=0 beta1=0 beta2=0.05 vdsatii0=1.6 isbjt=1u isdif=1m isrec=3
 + istun=0 cgso=0.25n cgdo=0.25n
 
+.op
 .dc vd 0 2.5 0.025
 .meas dc floating_low  find i(Vf) at=1.5
 .meas dc contacted_low find i(Vc) at=1.5

@@ -31,7 +31,7 @@ export const EXAMPLE_GROUPS: [ExampleGroup, Entry[]][] = [
       ["doped_diode.cir", "A diode from its doping alone, and the charge that leaves it when it turns off."],
       ["cmos_inverter.cir", "Transfer curve, switching point and delays of two MOSFETs."],
       ["level3_inverter.cir", "An inverter with transistors of level 3, as in most vendor libraries."],
-      ["bsim1_inverter.cir", "An inverter with BSIM1 transistors, for cards of the eighties."],
+      ["bsim2_inverter.cir", "An inverter with BSIM2 transistors, for old cards of about 1 um."],
       ["quasi_saturation.cir", "A bipolar transistor for high voltages, whose curves bend early."],
       ["power_law_inverter.cir", "Three inverters with transistors of level 6, the power law of Sakurai and Newton."],
       ["bsim3_inverter.cir", "Delays of an inverter with BSIM3 transistors."],
