@@ -117,10 +117,19 @@ impl Setup<'_> {
         };
         let mut bulk_charge = [Dual::constant(1.0); 2];
         if p.a0 != 0.0 {
-            let potential = heat(self.thermal.potential) + p.ketas;
+            // The older model has this potential at the ambient temperature.
+            let older = self.card.laws.older;
+            let potential = if older {
+                Dual::constant(self.fixed.ambient_root * self.fixed.ambient_root)
+            } else {
+                heat(self.thermal.potential)
+            };
+            let potential = potential + p.ketas;
             let bias = body.bounded / above_a_twentieth(body.bounded * p.keta) / potential;
             let bent = if bias.value < 0.96 {
                 (1.0 - bias).sqrt().recip()
+            } else if older {
+                (6.001_67 - bias * 6.260_44) / (1.0 - bias * 1.043_406)
             } else {
                 (6.016_949_152_5 - bias * 6.355_932_203_4) / (1.0 - bias * 1.059_322_033_9)
             };

@@ -21,6 +21,9 @@ pub(super) type J = Dual<3>;
 /// `kT/q` as the junctions that do not follow the temperature have it.
 const FIXED_VOLTAGE: f64 = 0.026;
 
+/// The law of the leakage at the surface that BSIMPD has instead of `gidlmod`.
+pub(super) const WITHOUT_BODY: i32 = 2;
+
 /// Source and drain as the bias has them, the acting source first.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Acting<'a> {
@@ -72,6 +75,9 @@ fn surface(p: &SurfaceLeakage, law: i32, width: f64, field: D, body: D) -> D {
         return Dual::constant(0.0);
     }
     let current = field * exp_clamped(-p.b / field) * (width * p.a);
+    if law == WITHOUT_BODY {
+        return current;
+    }
     if law == 0 {
         if p.c < SMALLEST {
             return current;
@@ -149,7 +155,12 @@ impl Setup<'_> {
             surface(&end.leakage, law, end.width, field, body)
         };
         let body = channel.seen.body;
-        let surface = [at(0, gates[1], -drain, body), at(1, gates[0], drain, body - drain)];
+        let at_source = if law == WITHOUT_BODY {
+            at(0, gates[0], Dual::constant(0.0), body)
+        } else {
+            at(0, gates[1], -drain, body)
+        };
+        let surface = [at_source, at(1, gates[0], drain, body - drain)];
         let voltage = warm(self.thermal.voltage);
         let exponentials = [0, 1]
             .map(|index| exp_continued(acting.volts[index] / (voltage * acting.ends[index].ideal)));
@@ -224,6 +235,8 @@ impl Setup<'_> {
         }
         let (d, fixed) = (&self.size.d, &self.fixed.bipolar);
         let area = d.width / d.segments * self.card.plain.tsi;
+        let lost = 1.0 - fixed.transport;
+        let lost = if self.card.laws.older && lost < 1e-2 { 0.0 } else { lost };
         let injected = [0, 1].map(|index: usize| {
             let level = warm(acting.factors[index].injection) * (exponentials[index] - 1.0);
             if level.value < 1e-5 { none } else { level }
@@ -241,7 +254,7 @@ impl Setup<'_> {
             transport = current * fixed.transport * (exponentials[0] - exponentials[1]) * factor;
         }
         Transport {
-            emitters: emitted.map(|current| current * (fixed.current * (1.0 - fixed.transport))),
+            emitters: emitted.map(|current| current * (fixed.current * lost)),
             diffusion: emitted.map(|current| current * fixed.charge),
             transport,
         }

@@ -90,8 +90,11 @@ pub(super) struct ChannelNoise {
     /// Density at 1 Hz in A²/Hz and its exponent.
     pub(super) flicker: f64,
     pub(super) exponent: f64,
-    /// Factor on the shot noise of the junctions.
-    pub(super) junctions: f64,
+    /// Factors on the shot noise of the junctions at the acting source and drain.
+    pub(super) junctions: [f64; 2],
+    /// Whether the resistances of the body and tunnelling through the gate make
+    /// noise.
+    pub(super) more: bool,
 }
 
 /// Quantities that only some models have.
@@ -110,7 +113,7 @@ pub(super) trait Law: Clone + std::fmt::Debug + Send + Sync + 'static {
 
     fn read(instance: &str, card: &ModelCard) -> SimResult<Self::Card>;
     /// Reads the card with `reader`, which then knows its parameters.
-    fn parse(reader: &mut Reader<'_>, kind: &str) -> SimResult<()>;
+    fn parse(reader: &mut Reader<'_>, card: &ModelCard) -> SimResult<()>;
     fn polarity(card: &Self::Card) -> f64;
 
     /// `notes` collects values that are replaced.

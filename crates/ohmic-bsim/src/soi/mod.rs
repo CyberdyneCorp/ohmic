@@ -10,10 +10,11 @@ mod web;
 mod wiring;
 
 use ohmic_base::SimResult;
-use ohmic_device::{BuildWarning, DeviceBatch, ElementSpec, Layout, Options};
-use ohmic_models::kit::{Reader, Shared, push, required_card};
+use ohmic_device::{BuildWarning, DeviceBatch, ElementSpec, Layout, ModelCard, Options};
+use ohmic_models::kit::{Reader, Shared, device_error, push, required_card};
 
 use crate::common::{Notes, Told, note_card};
+use crate::names::instance_names;
 use crate::version::Soi;
 use device::Transistor;
 use law::Law;
@@ -35,7 +36,7 @@ impl Builder {
         warnings: &mut Vec<BuildWarning>,
     ) -> SimResult<()> {
         match model {
-            Soi::V4 => self.v4.add(spec, options, layout, warnings),
+            Soi::V4 | Soi::Partly => self.v4.add(spec, options, layout, warnings),
         }
     }
 
@@ -47,6 +48,15 @@ impl Builder {
     ) -> SimResult<()> {
         push(batches, self.v4.transistors, options)
     }
+}
+
+/// The first parameter of the element `spec` that no element with `card` has.
+fn first_unknown<'a>(spec: &'a ElementSpec, card: &ModelCard) -> Option<&'a str> {
+    let names = instance_names(card)?;
+    let is_known = |name: &str| {
+        [names.numbers, names.lists, names.flags].iter().any(|list| list.contains(&name))
+    };
+    spec.params.iter().map(|(name, _)| name).find(|name| !is_known(name))
 }
 
 /// The transistors with the model `L`.
@@ -71,6 +81,10 @@ impl<L: Law> Group<L> {
         warnings: &mut Vec<BuildWarning>,
     ) -> SimResult<()> {
         let source = required_card(spec, &["nmos", "pmos"])?;
+        if let Some(name) = first_unknown(spec, source) {
+            let message = format!("unknown parameter `{name}` for this model");
+            return Err(device_error(&spec.name, message));
+        }
         let mut is_new = false;
         let card = self.cards.get(source, |card| {
             is_new = true;
@@ -80,7 +94,7 @@ impl<L: Law> Group<L> {
         let transistor = Transistor::new(spec, card, options, layout, &mut notes)?;
         if is_new {
             let mut reader = Reader::model(&spec.name, source);
-            L::parse(&mut reader, &source.kind)?;
+            L::parse(&mut reader, source)?;
             let mut remarks = Vec::new();
             note_card(spec, source, &reader, &mut remarks);
             // Unlike other models these ones heat themselves.

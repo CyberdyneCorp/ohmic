@@ -2,7 +2,7 @@
 
 use ohmic_device::ModelCard;
 
-use crate::version::{Bsim4, Family, Version};
+use crate::version::{Bsim4, Family, Soi, Version};
 
 /// The parameters that an element may give, in lower case.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -28,13 +28,16 @@ static BSIM4: [&str; 43] = [
     "icvbs", "temp", "dtemp", "wnflag", "mult_i", "mult_q", "mult_fn",
 ];
 
-/// Those of BSIMSOI 4.
+/// Those of the older models on an insulator come first, then those that BSIMSOI 4
+/// added.
 static SOI4: [&str; 42] = [
-    "l", "w", "nf", "m", "sa", "sb", "sd", "ad", "as", "pd", "ps", "nrd", "nrs", "nrb", "frbody",
-    "nbc", "nseg", "pdbcp", "psbcp", "agbcp", "agbcp2", "agbcpd", "aebcp", "rth0", "cth0",
-    "bjtoff", "debug", "soimod", "rgatemod", "rbodymod", "rbsb", "rbdb", "delvto", "delvt0",
-    "vbsusr", "icvds", "icvgs", "icvbs", "icves", "icvps", "temp", "dtemp",
+    "l", "w", "m", "ad", "as", "pd", "ps", "nrd", "nrs", "nrb", "frbody", "nbc", "nseg", "pdbcp",
+    "psbcp", "agbcp", "aebcp", "rth0", "cth0", "bjtoff", "debug", "vbsusr", "icvds", "icvgs",
+    "icvbs", "icves", "icvps", "temp", "dtemp", "nf", "sa", "sb", "sd", "agbcp2", "agbcpd",
+    "soimod", "rgatemod", "rbodymod", "rbsb", "rbdb", "delvto", "delvt0",
 ];
+/// How many the older ones have.
+const SOI3: usize = 29;
 
 /// What an element with this card may give, or `None` when the card is not for
 /// a model of this crate.
@@ -45,9 +48,10 @@ static SOI4: [&str; 42] = [
 pub fn instance_names(card: &ModelCard) -> Option<InstanceNames> {
     let numbers = match (Family::of(card)?, Version::of("", card)) {
         (Family::Bsim3, _) => &BSIM3[..],
-        (Family::Soi(_), _) => {
+        (Family::Soi(model), _) => {
             let flags = &["off", "tnodeout"];
-            return Some(InstanceNames { numbers: &SOI4, lists: &["ic"], flags });
+            let numbers = if model == Soi::V4 { &SOI4[..] } else { &SOI4[..SOI3] };
+            return Some(InstanceNames { numbers, lists: &["ic"], flags });
         }
         (_, Ok(Version::Bsim4(Bsim4::V4_5 | Bsim4::V4_6))) => &BSIM4[..39],
         (_, Ok(Version::Bsim4(Bsim4::V4_7))) => &BSIM4[..40],

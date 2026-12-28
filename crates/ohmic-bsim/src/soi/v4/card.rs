@@ -7,6 +7,8 @@ use ohmic_base::SimResult;
 use ohmic_device::ModelCard;
 use ohmic_models::kit::{CELSIUS, Reader};
 
+use super::leakage::WITHOUT_BODY;
+use super::older;
 use super::parameters::{Plain, Scales};
 use crate::common::constants::{CHARGE, OXIDE, SILICON, VACUUM};
 use crate::common::{Partition, Scaled};
@@ -21,6 +23,7 @@ pub(super) struct Laws {
     /// `vgstcvmod`.
     pub(super) charge_drive: i32,
     pub(super) impact: i32,
+    /// `gidlmod`, or [`WITHOUT_BODY`].
     pub(super) band: i32,
     pub(super) front_coupling: bool,
     /// `igbmod` and `igcmod`.
@@ -35,6 +38,8 @@ pub(super) struct Laws {
     pub(super) gate: i32,
     pub(super) body: i32,
     pub(super) heats: bool,
+    /// Whether the card is of BSIMPD 2.2.3.
+    pub(super) older: bool,
 }
 
 /// Which parameters are given that others are worked out from.
@@ -113,6 +118,7 @@ impl Laws {
             gate: r.choice(&["rgatemod"], &[0, 1, 2, 3])?,
             body: i32::from(body),
             heats,
+            older: false,
         })
     }
 }
@@ -125,6 +131,17 @@ fn older(r: &mut Reader<'_>, names: [&'static str; 4], base: f64) -> SimResult<S
 impl Card {
     pub(super) fn read(instance: &str, card: &ModelCard) -> SimResult<Self> {
         Self::parse(&mut Reader::model(instance, card), &card.kind)
+    }
+
+    /// Reads a card of BSIMPD 2.2.3.
+    pub(super) fn read_older(instance: &str, card: &ModelCard) -> SimResult<Self> {
+        let mut reader = Reader::model(instance, card);
+        let noise = reader.choice(&["noimod"], &[1, 2, 3, 4])?;
+        let mobility = reader.choice(&["mobmod"], &[1, 2, 3, 0])?;
+        let mut card = Self::read(instance, &older::translated(card, noise, mobility))?;
+        card.laws.older = true;
+        card.laws.band = WITHOUT_BODY;
+        Ok(card)
     }
 
     /// Reads all parameters, of which `r` then knows the names.

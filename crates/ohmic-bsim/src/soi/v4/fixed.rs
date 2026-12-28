@@ -141,7 +141,11 @@ impl Fixed {
             |edge: f64| (c.toxref / (c.toxqm * edge)).powf(c.ntox) / (c.toxqm * edge).powi(2);
         let carriers = if card.polarity > 0.0 { HOLES } else { ELECTRONS };
         let area = d.width / d.segments * d.length;
-        let tunnel_area = contacts.tunnel_area.unwrap_or(contacts.gate_area) / d.fingers;
+        let tunnel_area = if card.laws.older {
+            0.0
+        } else {
+            contacts.tunnel_area.unwrap_or(contacts.gate_area) / d.fingers
+        };
         let charge_thickness = if card.laws.material {
             eot::thickness(card, size, thermal, &long, nominal)
         } else {
@@ -230,7 +234,8 @@ fn flat_band(card: &Card, size: &Size, thermal: &Thermal, long: &LongChannel, to
     let threshold = card.polarity * long.plain_threshold - narrow - short
         + p.k3 * toxp * potential / (d.width + p.w0)
         + lateral;
-    threshold - potential - long.plain_k1 * root
+    let k1 = if card.laws.older { long.k1 } else { long.plain_k1 };
+    threshold - potential - k1 * root
 }
 
 /// The drive at the threshold for `mobmod=4`.

@@ -119,6 +119,11 @@ impl<L: Law> Transistor<L> {
     ) -> SimResult<Self> {
         let mut instance = Instance::read(spec)?;
         instance.temperature.update(&spec.name, options)?;
+        if instance.debugs {
+            let message = "`debug` adds no nodes here: the netlist can ask for inner quantities \
+                           by their names, such as `@m1[gm]`";
+            notes.add("debug", message.to_string());
+        }
         let law = L::new(&spec.name, &card, &instance, notes)?;
         let nodes = Nodes::new(layout, spec, law.shape())?;
         let polarity = L::polarity(&card);
@@ -412,7 +417,7 @@ impl<L: Law> DeviceModel for Transistor<L> {
         }
         self.gate_noise(&mut list, thermal, &details);
         let (contact, bodies) = self.law.body();
-        if let Some(conductance) = &self.wiring.contact {
+        if let Some(conductance) = self.wiring.contact.as_ref().filter(|_| noise.more) {
             list.white("thermal_rbody", conductance.ends(), thermal * contact);
         }
         if let Some(ends) = &self.wiring.bodies {
@@ -424,8 +429,10 @@ impl<L: Law> DeviceModel for Transistor<L> {
         let ends = [self.nodes.drain[1], self.nodes.source[1]];
         list.white("thermal_channel", ends, thermal * noise.thermal);
         list.flicker(ends, at[DRAIN], m * noise.flicker, noise.exponent);
-        let [to_source, to_drain, to_body] = flows.tunnelling.map(|flow| m * flow.value);
-        let [at_source, at_drain] = flows.junctions.map(|flow| m * noise.junctions * flow.value);
+        let tunnelling = if noise.more { m } else { 0.0 };
+        let [to_source, to_drain, to_body] = flows.tunnelling.map(|flow| tunnelling * flow.value);
+        let [at_source, at_drain] =
+            [0, 1].map(|end: usize| m * noise.junctions[end] * flows.junctions[end].value);
         let [drain, source] = if point.is_reversed { [ends[1], ends[0]] } else { ends };
         let (gate, body) = (self.nodes.gate[2], self.nodes.body);
         list.shot("shot_igs", [gate, source], to_source);

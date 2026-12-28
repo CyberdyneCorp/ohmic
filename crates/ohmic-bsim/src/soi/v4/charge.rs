@@ -116,7 +116,7 @@ impl Setup<'_> {
             let stored = self.region(channel, &region, partition);
             sum.channel = sum.channel + stored.channel;
             let at_gate = stored.channel + stored.surface;
-            // Only `capmod=3` counts the bulk charge of the channel at the gate.
+            // Only `capmod=3` counts the bulk charge of the channel here.
             let counted = if laws.charge == 3 { at_gate - stored.bulk } else { at_gate };
             sum.gate = sum.gate + counted;
             sum.body = sum.body + stored.bulk - stored.surface;
@@ -163,7 +163,11 @@ impl Setup<'_> {
         let across = saturate(channel.seen.drain, saturation, EDGE);
         let charges = inversion(partition, layers.drive, bulk_charge, across);
         let farads = layers.by_channel * region.channel;
-        let whole = charges.channel() * -1.0 * farads;
+        let mut opposite = -charges.channel();
+        if self.card.laws.older && self.card.laws.charge == 2 {
+            opposite = opposite - charges.bulk;
+        }
+        let whole = opposite * farads;
         let bulk = if is_depleted { NONE } else { charges.bulk * layers.by_channel * region.body };
         let source = if partition == Partition::Even && self.card.laws.charge == 2 {
             (whole + bulk) * 0.5

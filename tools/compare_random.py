@@ -22,6 +22,8 @@ FAMILY names a file in `tools/random`, which says how to make a card. Its lines 
     drop NAME if A=B         what ngspice has wrong with another parameter
     skip c(g,e) if A=B       a result that ngspice has wrong, without `if` always
     join c(g,e) c(g,p)       results of which ngspice has only the sum right
+    ngspice d g s e b t p    the nodes in ngspice where they differ; those that are no pins
+                             have a resistor of 1e18 ohm to ground
 
 With `log` after the limits the logarithm is uniform. Each transistor has a source at
 every pin. The programs give the current into every pin, the conductance and the
@@ -38,6 +40,7 @@ import argparse
 import math
 import os
 import random
+import re
 import shutil
 import sys
 import tempfile
@@ -131,16 +134,30 @@ class Transistor:
         return {name for name, *condition in lines if not condition or self.has(condition[1])}
 
     def lines(self, at, excited):
-        """The transistor as `at`, driven at the pin `excited`."""
+        """The transistor as `at`, driven at the pin `excited`. Its nodes are a mark."""
         pins = self.family.pins
         size = " ".join(f"{name}={number(value)}" for name, value in self.element.items())
-        nodes = " ".join(f"{pin}{at}" for pin in pins)
-        yield f"{self.family.letter}{at} {nodes} n{at} {size}"
+        yield f"{self.family.letter}{at} {{{at}}} n{at} {size}"
         for pin in pins:
             yield f"v{pin}{at} {pin}{at} 0 dc {self.volts[pin]:.9g} ac {int(pin == excited)}"
         yield f".model n{at} {self.kind}"
         for name, value in self.card.items():
             yield f"+ {name}={number(value)}"
+
+
+def connected(deck, family, program):
+    """The deck with the nodes of the transistors for one of the programs."""
+    others = family.all("ngspice")
+    nodes = others[0] if others and program == "ngspice" else family.pins
+
+    def connect(mark):
+        return " ".join(f"{node}{mark[1]}" for node in nodes)
+
+    marks = set(re.findall(r"\{(\d+)\}", deck))
+    free = [f"{node}{at}" for at in marks for node in nodes if node not in family.pins]
+    lines = [f"r{node} {node} 0 1e18" for node in free]
+    title, rest = re.sub(r"\{(\d+)\}", connect, deck).split("\n", 1)
+    return "\n".join([title, *lines, rest])
 
 
 def end(celsius, gmin):
@@ -252,11 +269,14 @@ def errors(row, right, share, skipped):
     largest = {}
     for name, value in right.items():
         largest[name[0]] = max(largest.get(name[0], 0.0), abs(value))
+    # What the currents of ngspice lack to a sum of zero is as far as it has converged.
+    rest = abs(sum(value for name, value in right.items() if name[0] == "i"))
     for name, value in right.items():
         if name in skipped:
             continue
         kind = name[0]
-        error = abs(row[name] - value) / max(abs(value), FLOORS[kind], share * largest[kind])
+        distance = max(abs(row[name] - value) - (2 * rest if kind == "i" else 0), 0)
+        error = distance / max(abs(value), FLOORS[kind], share * largest[kind])
         error = error if math.isfinite(error) else math.inf
         if error >= worst.get(kind, (0.0,))[0]:
             worst[kind] = error, name, row[name], value
@@ -303,7 +323,9 @@ def main():
     with tempfile.TemporaryDirectory() as folder, ThreadPoolExecutor(args.jobs) as pool:
 
         def runner(name):
-            return lambda deck: simulate(name, programs[name], deck, folder, 20, START)
+            return lambda deck: simulate(
+                name, programs[name], connected(deck, family, name), folder, 20, START
+            )
 
         def both(batch, last):
             return [
@@ -350,7 +372,10 @@ def main():
                         args.show.mkdir(exist_ok=True)
                         goal = " ".join(f"{pin}={value:.9g}" for pin, value in transistor.goal.items())
                         deck = [f"shown, then {goal}", *transistor.lines(0, family.pins[0]), ".op", *lasts[first]]
-                        (args.show / f"{index}.cir").write_text("\n".join(deck))
+                        for name in programs:
+                            text = connected("\n".join(deck), family, name)
+                            suffix = "" if name == "ohmic" else ".ng"
+                            (args.show / f"{index}{suffix}.cir").write_text(text)
     print(f"{args.cards} cards, {good} compared, {differ} differ by more than {args.limit:g}, refused: {refused}")
     print(f"{wrong} more have conductances in ngspice that differ from its own currents")
     if more:

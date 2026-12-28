@@ -67,6 +67,8 @@ pub(super) struct Instance {
     /// `rbsb` and `rbdb` in ohm.
     pub(super) body_resistances: [Option<f64>; 2],
     pub(super) temperature: InstanceTemperature,
+    /// Whether the netlist asks for the nodes with inner quantities.
+    pub(super) debugs: bool,
 }
 
 impl Contacts {
@@ -156,9 +158,8 @@ impl Instance {
             thermal: [r.number(&["rth0"])?, r.number(&["cth0"])?],
             body_resistances: [r.number(&["rbsb"])?, r.number(&["rbdb"])?],
             temperature: InstanceTemperature::read(&mut r)?,
+            debugs: r.or(&["debug"], 0.0)? != 0.0,
         };
-        // It adds nodes for a look at inner quantities, which are here by name.
-        r.choice(&["debug"], &[0])?;
         match r.leftover().first() {
             Some(name) => Err(r.error(format!("unknown parameter `{name}`"))),
             None => Ok(instance),

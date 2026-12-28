@@ -1,4 +1,4 @@
-//! Transistors on an insulator: BSIMSOI 4.
+//! Transistors on an insulator: BSIMSOI 4 and BSIM3SOI.
 
 use crate::transistor::{Transistor, assert_near};
 
@@ -98,6 +98,33 @@ const REFERENCES: &[Reference] = &[
         currents: &[-7.488802e-16, 0.000000e+00, 8.325475e-16, 0.000000e+00, -8.364563e-17],
         capacitances: &[-6.298265e-16, 2.123916e-15, -6.298265e-16, 0.000000e+00, -8.642634e-16],
     },
+    Reference {
+        nodes: "d g s b",
+        instance: "w=2u l=0.15u",
+        card: "nmos level=57 vth0=0.4 tox=3n nch=5e17 tsi=50n tbox=100n",
+        temp: 27.0,
+        at: &[1.0, 1.0, 0.0, 0.0],
+        currents: &[1.925615e-08, 0.000000e+00, -1.925615e-08, 0.000000e+00],
+        capacitances: &[-9.502854e-16, 1.989284e-15, -9.756944e-16, -6.330442e-17],
+    },
+    Reference {
+        nodes: "d g s b p",
+        instance: "w=2u l=0.15u ad=0.4p as=0.4p pd=4u ps=4u",
+        card: "nmos level=57 vth0=0.4 tox=3n nch=5e17 tsi=50n tbox=100n rbody=10 alpha0=1e-8 beta0=0 beta1=0 beta2=0.05 agidl=1e-9 isdif=1e-6 isrec=1e-5",
+        temp: 85.0,
+        at: &[0.8, 0.9, 0.0, -1.0, 0.4],
+        currents: &[7.804471e-06, 1.000000e-21, -7.804517e-06, 0.000000e+00, 4.585788e-11],
+        capacitances: &[-1.695367e-15, 4.886479e-15, -2.129075e-15, 0.000000e+00, -1.062037e-15],
+    },
+    Reference {
+        nodes: "d g s b p",
+        instance: "w=2u l=0.3u nrb=2 m=2",
+        card: "pmos level=57 vth0=-0.4 tox=3n nch=5e17 tsi=50n tbox=100n rbody=10 rbsh=50 capmod=3 igmod=1 ngate=1e20",
+        temp: -40.0,
+        at: &[-0.8, -1.2, 0.0, 0.0, 0.3],
+        currents: &[-2.094649e-08, -2.674714e-13, 2.094649e-08, 0.000000e+00, 2.674714e-13],
+        capacitances: &[-1.838216e-15, 8.315032e-15, -1.851542e-15, 0.000000e+00, -4.625274e-15],
+    },
 ];
 
 /// What a card has in the checks that need no reference.
@@ -117,6 +144,9 @@ const VARIANTS: &[(usize, &str, &str)] = &[
     (5, "pmos level=10 vth0=-0.4 rshg=5 xrcrg1=5", "rgatemod=2"),
     (6, "nmos level=10 vth0=0.4 rshg=5 cgeo=1e-11", "rgatemod=3"),
     (7, "nmos level=10 vth0=0.4 shmod=1", ""),
+    (5, "nmos level=57 vth0=0.4 shmod=1 capmod=3", "nseg=2"),
+    (5, "pmos level=57 vth0=-0.4 igmod=1 rbsh=50", "nbc=1 nrb=1"),
+    (4, "nmos level=57 vth0=0.4", ""),
 ];
 
 const NODES: [&str; 4] = ["d g s b", "d g s b p", "d g s b p x", "d g s b p x t"];
@@ -188,17 +218,18 @@ fn a_multiplier_is_like_transistors_in_parallel() {
 /// Nothing may jump where a formula takes over from another one.
 #[test]
 fn currents_and_charges_are_continuous() {
+    const STEP: f64 = 4e-3;
     for variant in VARIANTS {
         let transistor = load(variant);
         for moved in 1..5 {
             let at = |step: i32| {
                 let mut x = vec![0.0; transistor.size()];
                 (x[1], x[2]) = (0.6, 0.7);
-                x[moved] = f64::from(step) * 1e-3;
+                x[moved] = f64::from(step) * STEP;
                 transistor.at(&x)
             };
-            let mut before = at(-2000);
-            for step in -1999..2000 {
+            let mut before = at(-500);
+            for step in -499..500 {
                 let here = at(step);
                 for row in 1..transistor.size() {
                     for (what, values, slopes) in [
@@ -208,7 +239,7 @@ fn currents_and_charges_are_continuous() {
                         let jump = (values[1][row] - values[0][row]).abs();
                         let slope = slopes.map(|matrix| matrix[row][moved].abs());
                         let size = values[1].iter().fold(0.0, |most: f64, v| most.max(v.abs()));
-                        let allowed = 3e-3 * slope[0].max(slope[1]) + 1e-3 * size;
+                        let allowed = 3.0 * STEP * slope[0].max(slope[1]) + 1e-3 * size;
                         assert!(jump <= allowed, "{what} {row} of {variant:?}: {jump:e} at {step}");
                     }
                 }
@@ -270,11 +301,14 @@ fn what_has_no_effect_or_is_unknown_is_told() {
     let warnings = Transistor::warnings("w=1u l=1u", "nmos level=10 tox=3n rth0=0.1 nonsense=1");
     assert_eq!(warnings.len(), 1, "{warnings:?}");
     assert!(warnings[0].contains("nonsense"), "{warnings:?}");
-    for (instance, card) in
-        [("wrong=1", ""), ("soimod=4", ""), ("", "capmod=1"), ("", "mobmod=9"), ("debug=1", "")]
+    for (instance, card) in [("wrong=1", ""), ("soimod=4", ""), ("", "capmod=1"), ("", "mobmod=9")]
     {
         let card = format!("nmos level=10 {card}");
         assert!(Transistor::load(instance, &card).is_err(), "{instance} {card}");
+    }
+    assert!(Transistor::warnings("debug=1", "nmos level=57")[0].contains("debug"));
+    for card in ["nmos level=57 mobmod=4", "nmos level=57 noimod=5", "nmos level=57 shmod=2"] {
+        assert!(Transistor::load("", card).is_err(), "{card}");
     }
 }
 

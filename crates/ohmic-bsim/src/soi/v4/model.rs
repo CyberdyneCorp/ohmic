@@ -16,11 +16,13 @@ use super::film::Seen;
 use super::fixed::Fixed;
 use super::leakage::{Acting, Leakage};
 use super::noise::Operating;
+use super::older;
 use super::size::Size;
 use super::thermal::Thermal;
 use super::threshold::{D, Setup};
 use super::tunnel::Tunnelling;
 use crate::common::Notes;
+use crate::version::{Family, Soi};
 
 /// A transistor at the ambient temperature.
 #[derive(Clone, Debug)]
@@ -47,6 +49,8 @@ pub(in crate::soi) struct Model {
 #[derive(Clone, Copy, Debug)]
 pub(in crate::soi) struct Details {
     channel: Channel,
+    /// Voltage of the gate.
+    gate: f64,
 }
 
 impl Model {
@@ -60,6 +64,10 @@ impl Model {
             contacted: contact != Contact::None,
         }
     }
+}
+
+fn is_older(card: &ModelCard) -> bool {
+    Family::of(card) == Some(Family::Soi(Soi::Partly))
 }
 
 /// Which of the films `soimod=3` picks: partly, dynamically or fully depleted.
@@ -87,11 +95,15 @@ impl Law for Model {
     type Details = Details;
 
     fn read(instance: &str, card: &ModelCard) -> SimResult<Card> {
-        Card::read(instance, card)
+        if is_older(card) { Card::read_older(instance, card) } else { Card::read(instance, card) }
     }
 
-    fn parse(reader: &mut Reader<'_>, kind: &str) -> SimResult<()> {
-        Card::parse(reader, kind).map(|_| ())
+    fn parse(reader: &mut Reader<'_>, card: &ModelCard) -> SimResult<()> {
+        if is_older(card) {
+            older::name(reader)
+        } else {
+            Card::parse(reader, &card.kind).map(|_| ())
+        }
     }
 
     fn polarity(card: &Card) -> f64 {
@@ -226,7 +238,7 @@ impl Law for Model {
                 channel: charges.channel.value,
             });
         }
-        (result, Details { channel })
+        (result, Details { channel, gate: gate.value })
     }
 
     fn overlap(&self, end: usize, volts: Dual<1>) -> Dual<1> {
@@ -328,6 +340,8 @@ impl Law for Model {
             current: leaving,
             conductances: [gm, gds - by_drain, gmbs + by_source + by_drain],
             kelvin,
+            gate: details.gate,
+            ambient: [self.heating.actual, self.thermal.velocity.value],
         };
         setup.noise(&details.channel, &at)
     }

@@ -37,6 +37,8 @@ pub(crate) enum Bsim4 {
 pub(crate) enum Soi {
     /// BSIMSOI 4.4.
     V4,
+    /// BSIMPD 2.2.3, for partly depleted films.
+    Partly,
 }
 
 /// The model of a card.
@@ -63,6 +65,8 @@ impl Family {
             Some(Self::Bsim4)
         } else if level == 10.0 || level == 58.0 {
             Some(Self::Soi(Soi::V4))
+        } else if level == 57.0 {
+            Some(Self::Soi(Soi::Partly))
         } else {
             None
         }
