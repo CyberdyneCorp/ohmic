@@ -190,7 +190,7 @@ const MOBILITY: [Name; 17] = [
 
 const MODELS: [Name; 12] = [
     ("bgn", "bgn", Flag),
-    ("bgnw", "bgnw", Flag),
+    ("bgnw", "bgn", Flag),
     ("srh", "srh", Flag),
     ("conctau", "conctau", Flag),
     ("auger", "auger", Flag),

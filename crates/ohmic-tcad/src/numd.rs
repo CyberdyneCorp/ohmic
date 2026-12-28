@@ -14,6 +14,7 @@ use ohmic_models::kit::{
 };
 
 use crate::description::Description;
+use crate::solve::{Bias, Limits};
 use crate::structure::{ELECTRONS, HOLES, POTENTIAL, Point, Structure, Total};
 
 /// Zero degrees Celsius in kelvin.
@@ -22,6 +23,9 @@ const CELSIUS: f64 = 273.15;
 const ROUNDING: f64 = 1e-12;
 /// A current that is never too much for one iteration, in A/cm2.
 const FREE_CURRENT: f64 = 1.0;
+
+/// How far the voltage may be from the one that belongs to a current, in volts.
+const CLOSE_VOLTAGE: f64 = 1e-7;
 
 /// The matrix entries of the equations of one node: by neighbour, equation and unknown.
 type Slots = [[[MatrixSlot; 3]; 3]; 3];
@@ -167,6 +171,7 @@ impl Numd {
             let [last, current, slope]: [f64; 3] = self.last.map(|slot| cx.state[slot.index()]);
             (2.0 * (current + slope * (voltage - last)).abs()).max(FREE_CURRENT)
         };
+        let limits = Limits { iterations: limit, current: most, edge: self.probe.edge };
         let is_wanted =
             |points: &[Point]| structure.total(self.probe.edge, points).current.abs() <= most;
         let is_guess = |point: &Point| point[ELECTRONS] > 0.0 && point[HOLES] > 0.0;
@@ -175,8 +180,17 @@ impl Numd {
             if structure.settle(&mut points, limit) && is_wanted(&points) {
                 return (points, false);
             }
+            // At a breakdown the circuit decides about the current, not about the voltage.
+            let guess = Bias { points: present.to_vec(), voltage };
+            let current = structure.total(self.probe.edge, present).current;
+            if current.abs() > FREE_CURRENT
+                && current.abs() <= most
+                && let Some(found) = structure.at_current(&guess, current, limits)
+            {
+                return (found.points, (found.voltage - voltage).abs() > CLOSE_VOLTAGE);
+            }
         }
-        let mut bias = structure.bias(equilibrium, voltage, limit, is_wanted);
+        let mut bias = structure.bias(equilibrium, voltage, limits);
         let common = cx.at(self.ends[1]);
         bias.points.iter_mut().for_each(|point| point[POTENTIAL] += common);
         (bias.points, bias.voltage != voltage)
@@ -435,7 +449,9 @@ impl DeviceModel for Numd {
         }
         let State { structure, equilibrium } = &*self.state;
         let voltage = cx.across(self.ends[0], self.ends[1]);
-        let bias = structure.bias(equilibrium, voltage, self.description.iterations, |_| true);
+        let iterations = self.description.iterations;
+        let limits = Limits { iterations, current: f64::INFINITY, edge: self.probe.edge };
+        let bias = structure.bias(equilibrium, voltage, limits);
         if bias.voltage != voltage {
             return Some(f64::NAN);
         }

@@ -51,7 +51,9 @@ fn step_junction([left, right]: [f64; 2], [middle, end]: [f64; 2], more: &[&str]
 
 fn at(device: &Structure, voltage: f64) -> Vec<Point> {
     let zero = device.equilibrium().unwrap();
-    let bias = device.bias(&zero, voltage, 20, |_| true);
+    let limits =
+        Limits { iterations: 20, current: f64::INFINITY, edge: device.emptiest_edge(&zero) };
+    let bias = device.bias(&zero, voltage, limits);
     assert_eq!(bias.voltage, voltage);
     bias.points
 }
@@ -256,6 +258,21 @@ fn check_slopes(device: &Structure, points: &[Point]) {
             }
         }
     }
+}
+
+/// At breakdown the current grows by many decades over a fraction of a millivolt, and no
+/// voltage is much higher. ngspice finds nothing there.
+#[test]
+fn the_avalanche_breaks_down() {
+    let device = diode("srh aval");
+    let zero = device.equilibrium().unwrap();
+    let edge = device.emptiest_edge(&zero);
+    let reach = |current| device.bias(&zero, -40.0, Limits { iterations: 20, current, edge });
+    let (low, high) = (reach(1e-2), reach(1e2));
+    close(high.voltage, low.voltage, 1e-4);
+    close(high.voltage, -29.01, 1e-3);
+    let [low, high] = [&low, &high].map(|state| device.total(edge, &state.points).current);
+    assert!((-1e-2..-1e-3).contains(&low) && (-1e2..-1e1).contains(&high), "{low:e} {high:e}");
 }
 
 /// Currents in A of an area of 100 um2, from ngspice 47.

@@ -1,6 +1,6 @@
 //! Static solutions of a device alone, at given voltages of its contacts.
 
-use crate::structure::{Block, ELECTRONS, HOLES, POTENTIAL, Point, Row, Structure};
+use crate::structure::{Block, ELECTRONS, HOLES, POTENTIAL, Point, Row, Structure, Total};
 
 /// Steps of the potential in volts below which a solution has been reached. The next step
 /// would be smaller by many digits, since Newton iteration converges quadratically.
@@ -16,15 +16,29 @@ const LARGEST_FALL: f64 = 1e-2;
 const EQUILIBRIUM_ITERATIONS: u32 = 500;
 /// Steps of the voltage on the way from equilibrium to a bias, in volts.
 const FIRST_BIAS: f64 = 0.1;
-const SMALLEST_BIAS: f64 = 1e-5;
-/// How close to a state that is not wanted the steps end, in volts.
+const SMALLEST_BIAS: f64 = 1e-3;
+/// How close to a state with too much current the steps end, in volts.
 const CLOSE_BIAS: f64 = 5e-3;
+/// Factors on the current, where it takes the place of the voltage.
+const LARGEST_GROWTH: f64 = 10.0;
+const SMALLEST_GROWTH: f64 = 1.05;
+const MOST_GROWTHS: u32 = 60;
 
 /// A state of all nodes and the voltage from the first to the last contact.
 #[derive(Clone, Debug)]
 pub(crate) struct Bias {
     pub(crate) points: Vec<Point>,
     pub(crate) voltage: f64,
+}
+
+/// Where the search for a static state ends.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Limits {
+    /// Newton iterations of one step.
+    pub(crate) iterations: u32,
+    /// The largest current in A/cm2, and the edge at which it is found.
+    pub(crate) current: f64,
+    pub(crate) edge: usize,
 }
 
 /// `left - matrix * right`.
@@ -199,37 +213,124 @@ impl Structure {
     }
 
     /// The static state at a voltage from the first to the last contact, by steps from
-    /// `equilibrium`. If that fails or `is_wanted` refuses a state, the last one before.
-    pub(crate) fn bias(
-        &self,
-        equilibrium: &[Point],
-        voltage: f64,
-        limit: u32,
-        is_wanted: impl Fn(&[Point]) -> bool,
-    ) -> Bias {
+    /// equilibrium. If that fails or takes more current than `limits` allow, the last state
+    /// before.
+    pub(crate) fn bias(&self, equilibrium: &[Point], voltage: f64, limits: Limits) -> Bias {
         let mut reached = Bias { points: equilibrium.to_vec(), voltage: 0.0 };
         let mut step = FIRST_BIAS;
-        let mut smallest = SMALLEST_BIAS;
-        while reached.voltage != voltage && step >= smallest {
+        while reached.voltage != voltage {
             let left = voltage - reached.voltage;
             let next =
                 if left.abs() <= step { voltage } else { reached.voltage + step * left.signum() };
-            let mut points = self.moved(&reached.points, next - reached.voltage);
-            points = points.take_if(|points| self.settle(points, limit));
-            match points {
-                Some(points) if is_wanted(&points) => {
-                    reached = Bias { points, voltage: next };
+            match self.at_voltage(&reached, next, limits.iterations) {
+                Some(state) if self.current(&state.points, limits.edge).abs() <= limits.current => {
+                    reached = state;
                     step *= 2.0;
                 }
-                refused => {
-                    if refused.is_some() {
-                        smallest = CLOSE_BIAS;
-                    }
-                    step /= 4.0;
+                Some(_) if step < CLOSE_BIAS => break,
+                None if step < SMALLEST_BIAS => {
+                    return self.beyond(reached, voltage, limits);
                 }
+                _ => step /= 4.0,
             }
         }
         reached
+    }
+
+    /// The static state at a voltage from that at one close to it.
+    fn at_voltage(&self, from: &Bias, voltage: f64, iterations: u32) -> Option<Bias> {
+        let mut points = self.moved(&from.points, voltage - from.voltage)?;
+        self.settle(&mut points, iterations).then_some(Bias { points, voltage })
+    }
+
+    /// Goes on from a state where the current rises so steeply that no step of the voltage
+    /// is short enough, as at an avalanche breakdown. There the current is given instead.
+    /// With more of it the voltage may fall again, so that there is no state at `voltage`.
+    fn beyond(&self, from: Bias, voltage: f64, limits: Limits) -> Bias {
+        let mut reached = from;
+        let mut growth = LARGEST_GROWTH;
+        for _ in 0..MOST_GROWTHS {
+            if growth < SMALLEST_GROWTH {
+                break;
+            }
+            let current = self.current(&reached.points, limits.edge) * growth;
+            if current.abs() > limits.current {
+                growth = growth.sqrt();
+                continue;
+            }
+            match self.at_current(&reached, current, limits) {
+                Some(state) if state.voltage.abs() < voltage.abs() => {
+                    reached = state;
+                    growth = (growth * growth).min(LARGEST_GROWTH);
+                }
+                Some(state) => {
+                    // The voltage lies between these two.
+                    let close = self
+                        .at_voltage(&state, voltage, limits.iterations)
+                        .or_else(|| self.at_voltage(&reached, voltage, limits.iterations));
+                    if let Some(found) = close {
+                        return found;
+                    }
+                    growth = growth.sqrt();
+                }
+                None => growth = growth.sqrt(),
+            }
+        }
+        reached
+    }
+
+    /// The static state with a current per cm2, by Newton iteration that also finds the
+    /// voltage.
+    pub(crate) fn at_current(&self, from: &Bias, current: f64, limits: Limits) -> Option<Bias> {
+        let Bias { mut points, mut voltage } = from.clone();
+        for _ in 0..limits.iterations {
+            let rows = self.rows(&points);
+            let mut steps: Vec<Point> =
+                rows.iter().map(|row| row.value.map(|value| -value)).collect();
+            let mut by_voltage = vec![[0.0; 3]; rows.len()];
+            by_voltage[0] = rows[0].slopes[0].map(|equation| -equation[POTENTIAL]);
+            if !solve_rows(&rows, &mut steps) || !solve_rows(&rows, &mut by_voltage) {
+                return None;
+            }
+            let total = self.total(limits.edge, &points);
+            let missing = current - total.current - total.change(limits.edge, 0.0, &steps);
+            let rise = missing / total.change(limits.edge, 1.0, &by_voltage);
+            if !rise.is_finite() {
+                return None;
+            }
+            let rise = rise.clamp(-LONGEST_STEP, LONGEST_STEP);
+            points[0][POTENTIAL] += rise;
+            voltage += rise;
+            let mut has_arrived = rise.abs() <= SETTLED;
+            for ((point, step), slope) in points[1..].iter_mut().zip(&steps).zip(&by_voltage) {
+                let step = std::array::from_fn(|unknown| step[unknown] + rise * slope[unknown]);
+                has_arrived &= take_step(point, &step);
+            }
+            if has_arrived {
+                return Some(Bias { points, voltage });
+            }
+        }
+        None
+    }
+
+    fn current(&self, points: &[Point], edge: usize) -> f64 {
+        self.total(edge, points).current
+    }
+}
+
+impl Total {
+    /// How the current through `edge` changes if the potential of the first contact rises
+    /// by `first` and the inner nodes move by `steps`.
+    fn change(&self, edge: usize, first: f64, steps: &[Point]) -> f64 {
+        let step = |node: usize| match node.checked_sub(1) {
+            None => [first, 0.0, 0.0],
+            Some(inner) => steps.get(inner).copied().unwrap_or_default(),
+        };
+        let ends = self.current_by.iter().zip([step(edge), step(edge + 1)]);
+        ends.flat_map(|(slopes, step)| {
+            slopes.iter().zip(step).map(|(a, b)| a * b).collect::<Vec<_>>()
+        })
+        .sum()
     }
 }
 

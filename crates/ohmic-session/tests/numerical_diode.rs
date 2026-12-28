@@ -81,14 +81,27 @@ fn a_resistor_limits_the_current_at_any_voltage() {
     }
 }
 
+/// The device cannot find this alone: at breakdown one voltage has many currents.
+#[test]
+fn a_diode_in_breakdown_holds_its_voltage() {
+    let found = table("V1 in 0 0\nR1 in a 10k\nD1 a 0 step area=100\n.dc v1 -100 -40 20");
+    let (voltages, currents) = (column(&found, "v(a)"), column(&found, "i(v1)"));
+    let supplies = [-100.0, -80.0, -60.0, -40.0];
+    for ((supply, voltage), current) in supplies.into_iter().zip(voltages).zip(currents) {
+        assert!((-37.8..-37.6).contains(voltage), "{voltage} at {supply}");
+        close(*current, (voltage - supply) / 1e4, 1e-6);
+    }
+}
+
 #[test]
 fn small_signals_are_those_of_ngspice() {
     let circuit = "V1 a 0 dc 0.7 ac 1\nD1 a 0 step area=100\n.ac dec 1 1meg 10g\n.save i(v1)";
     let found = table(circuit);
-    let (re, im) = (&found.columns[1], &found.columns[2]);
+    let first = column(&found, "i(v1)");
+    let [re, im] = [first[0], first[1]];
     // At low frequencies the conductance and the capacitance of the operating point.
-    close(-re[0], 2.463_037e-4, 1e-3);
-    close(-im[0] / (std::f64::consts::TAU * 1e6), 2.533_166e-12, 1e-3);
+    close(-re, 2.463_037e-4, 1e-3);
+    close(-im / (std::f64::consts::TAU * 1e6), 2.533_166e-12, 1e-3);
 }
 
 #[test]
