@@ -91,6 +91,8 @@ impl State {
                     self.disable(design, *index as usize, process, at + 1)
                 });
             }
+            Op::Hold(index) => self.begin_hold(design, *index),
+            Op::Release(target, is_force) => self.release_hold(design, target, *is_force),
             Op::Trigger(signal) => {
                 let flipped = self.store.whole(design.signal(*signal)).not();
                 self.write(design, *signal, 0, &flipped);

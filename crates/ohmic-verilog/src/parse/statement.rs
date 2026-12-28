@@ -60,7 +60,18 @@ impl Parser {
                     self.expect(";")?;
                     Ok(StatementKind::Disable(name))
                 }
-                "force" | "release" | "assign" | "deassign" => self.unsupported(),
+                "force" | "assign" => {
+                    self.at += 1;
+                    let assignment = self.assignment()?;
+                    self.expect(";")?;
+                    Ok(StatementKind::Hold { assignment, is_force: &*word == "force" })
+                }
+                "release" | "deassign" => {
+                    self.at += 1;
+                    let target = self.target()?;
+                    self.expect(";")?;
+                    Ok(StatementKind::Release { target, is_force: &*word == "release" })
+                }
                 _ => self.name_statement(),
             },
             Kind::Escaped(_) => self.name_statement(),

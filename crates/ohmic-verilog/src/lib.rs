@@ -12,12 +12,13 @@ mod number;
 mod open;
 mod operate;
 mod parse;
+mod primitive;
 mod problem;
 mod random;
 mod strength;
 mod tree;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use ohmic_base::CancelToken;
@@ -85,11 +86,12 @@ impl Library {
         let text::Text { tokens, sources, warnings } = read;
         let file = parse::parse(tokens, is_mixed).and_then(|(file, disciplines)| {
             let modules = &file.modules;
-            for (index, module) in modules.iter().enumerate() {
-                if modules[..index].iter().any(|other| other.name.text == module.name.text) {
-                    let message = format!("the module `{}` is declared twice", module.name.text);
-                    let place = module.name.place;
-                    return Err(Problem::error(code::NAME_TAKEN, place, message).into());
+            let primitives = file.primitives.iter().map(|primitive| &primitive.name);
+            let mut names = HashSet::new();
+            for name in modules.iter().map(|module| &module.name).chain(primitives) {
+                if !names.insert(&name.text) {
+                    let message = format!("the module `{}` is declared twice", name.text);
+                    return Err(Problem::error(code::NAME_TAKEN, name.place, message).into());
                 }
             }
             Ok((file, disciplines))
@@ -144,6 +146,7 @@ impl Library {
         };
         let around = Surroundings {
             modules,
+            primitives: &self.file.primitives,
             is_mixed: self.is_mixed,
             disciplines: &self.file.kinds,
             kinds: &self.disciplines,

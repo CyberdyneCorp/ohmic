@@ -7,7 +7,9 @@
 //! - `step` the steps of procedures,
 //! - `thread` processes that start, end and wait for each other,
 //! - `files` the files that a module opens,
+//! - `hold` what `force` does,
 //! - `monitor` the texts of `$monitor`,
+//! - `primitive` primitives with a state,
 //! - `net` assignments, drivers and pins,
 //! - `store` the memory of all signals, with its undo,
 //! - `format` the texts of `$display`,
@@ -18,8 +20,10 @@ mod dump;
 mod eval;
 mod files;
 mod format;
+mod hold;
 mod monitor;
 mod net;
+mod primitive;
 mod step;
 mod store;
 mod thread;
@@ -164,6 +168,8 @@ enum Event {
     Assign(AssignId),
     /// The value of a delayed assignment arrives, unless it has changed its mind since.
     Drive(AssignId, u64),
+    /// The value of a `force` has to be calculated.
+    Hold(u32),
     /// A non-blocking assignment.
     Write(Write),
 }
@@ -221,7 +227,7 @@ struct State {
     monitors: Monitors,
     files: Files,
     time_format: Option<Arc<TimeFormat>>,
-    /// The assignments that are among the active events.
+    /// The assignments that are among the active events, and after them the holds.
     queued: Vec<bool>,
     notices: Vec<Notice>,
     /// How many of the notices an undo keeps.
@@ -305,7 +311,7 @@ impl Machine {
         *state = State::new(state.cancel.clone());
         self.saved = None;
         state.store = Store::new(design);
-        state.queued = vec![false; design.assigns.len()];
+        state.queued = vec![false; design.assigns.len() + design.holds.len()];
         state.told = Told::Assignments;
         state.set_up(design, 0);
         state.arm(design);
@@ -315,6 +321,7 @@ impl Machine {
         for index in 0..design.assigns.len() as u32 {
             state.queue_assign(AssignId(index));
         }
+        state.feed_all(design);
         state.settle(design);
         let first = state.first_changes(design);
         state.told = Told::All;
@@ -560,6 +567,7 @@ impl State {
                 self.run_assign(design, id);
             }
             Event::Drive(id, count) => self.arrive(design, id, count),
+            Event::Hold(index) => self.renew_hold(design, index),
             Event::Write(write) => self.write(design, write.signal, write.start, &write.bits),
         }
     }
@@ -649,8 +657,16 @@ impl State {
         }
     }
 
-    /// Changes bits of a signal, and tells everybody who waits for that.
+    /// Assigns to bits of a signal.
     fn write(&mut self, design: &Design, signal: SignalId, start: u32, bits: &Bits) {
+        match &design.signal(signal).holding {
+            Some(holding) => self.write_beneath(design, (signal, holding), start, bits),
+            None => self.change(design, signal, start, bits),
+        }
+    }
+
+    /// Changes bits of a signal, and tells everybody who waits for that.
+    fn change(&mut self, design: &Design, signal: SignalId, start: u32, bits: &Bits) {
         if self.dump.watches(signal) {
             self.dump.touch(design, &self.store, signal);
         }
@@ -670,6 +686,8 @@ impl State {
         for watch in watches {
             match *watch {
                 Watch::Assign(id) => self.queue_assign(id),
+                Watch::Primitive(index, input) => self.feed(design, index, input),
+                Watch::Hold(index) => self.queue_hold(design, index),
                 Watch::Monitor(number, value) => self.look(design, number, value as usize),
                 Watch::Site(..) if self.told != Told::All => {}
                 Watch::Site(id, term) => {

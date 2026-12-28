@@ -4,6 +4,7 @@ mod declaration;
 mod expression;
 mod mixed;
 mod module;
+mod primitive;
 mod statement;
 mod words;
 
@@ -39,7 +40,9 @@ pub(crate) fn parse(tokens: Vec<Token>, is_mixed: bool) -> Checked<(File, Discip
     }
     let mut file = File::default();
     while *parser.kind() != Kind::End {
-        if !parser.net_type()? {
+        if parser.is_word("primitive") {
+            file.primitives.push(parser.primitive()?);
+        } else if !parser.net_type()? {
             file.modules.push(parser.module()?);
         }
     }

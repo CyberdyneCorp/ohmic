@@ -96,6 +96,12 @@ impl Elaborator<'_> {
             StatementKind::System(word, arguments) => {
                 self.system_task(scope, word, arguments, place)
             }
+            StatementKind::Hold { assignment, is_force } => {
+                self.hold(scope, assignment, *is_force, place)
+            }
+            StatementKind::Release { target, is_force } => {
+                self.release(scope, target, *is_force, place)
+            }
             StatementKind::Disable(word) => self.disable(scope, word, place),
             StatementKind::Trigger(word) => self.trigger(scope, word, place),
         }

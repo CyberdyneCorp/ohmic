@@ -84,7 +84,7 @@ impl State {
             let driver = &design.drivers[driver.index()];
             let part = match driver.own {
                 Some(own) => self.store.whole(design.signal(own)),
-                None => self.store.read(design.signal(driver.net), driver.start, driver.width),
+                None => self.beneath(design, driver.net, driver.start, driver.width),
             };
             bits.insert(*low, &part);
         }
@@ -242,6 +242,12 @@ impl State {
             }));
             return;
         }
+        let forced = self.forced(design, port.signal);
+        let present = |index: u32| {
+            let bit = self.store.bit(signal, index);
+            let strength = if bit == Bit::Open { Strength::Open } else { Strength::Strong };
+            Output::Level { bit, strength }
+        };
         if signal.rivals.is_empty() {
             let bits = self.store.read(signal, port.start, port.width);
             outputs.extend((0..port.width).rev().map(|index| {
@@ -257,6 +263,9 @@ impl State {
         let joined: Vec<Joined> = joined.collect();
         outputs.extend((0..port.width).rev().map(|index| {
             let index = port.start + index;
+            if forced.as_ref().is_some_and(|forced| forced.bit(index) == Bit::One) {
+                return present(index);
+            }
             joined[(index / LIMB - limbs.start) as usize].bit(index % LIMB)
         }));
     }

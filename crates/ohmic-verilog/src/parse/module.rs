@@ -19,9 +19,7 @@ impl Parser {
         let connects = self.known.is_some() && self.accept_word("connectmodule");
         if !connects && !self.accept_word("module") && !self.accept_word("macromodule") {
             return match self.kind() {
-                Token::Word(word) if matches!(&**word, "primitive" | "config" | "library") => {
-                    self.unsupported()
-                }
+                Token::Word(word) if matches!(&**word, "config" | "library") => self.unsupported(),
                 _ => Err(self.expected("`module`")),
             };
         }
@@ -77,7 +75,7 @@ impl Parser {
     }
 
     /// The ports in either style: names alone, or with their declarations.
-    fn ports(&mut self, items: &mut Vec<Item>) -> Checked<Vec<Word>> {
+    pub(super) fn ports(&mut self, items: &mut Vec<Item>) -> Checked<Vec<Word>> {
         let mut ports = Vec::new();
         if self.accept(")") {
             return Ok(ports);
@@ -228,20 +226,26 @@ impl Parser {
 
     fn instances(&mut self, items: &mut Vec<Item>) -> Checked<()> {
         let module = self.name()?;
-        let parameters = if self.accept("#") {
-            self.expect("(")?;
+        let strengths = self.strengths()?;
+        let parameters = if !self.accept("#") {
+            Connections::Ordered(Vec::new())
+        } else if self.accept("(") {
             self.connections()?
         } else {
-            Connections::Ordered(Vec::new())
+            Connections::Ordered(vec![Some(self.simple_value()?)])
         };
         let instances = self.list(|parser| {
-            let name = parser.name()?;
+            let name = if parser.is_sign("(") {
+                Word { text: "".into(), place: parser.place() }
+            } else {
+                parser.name()?
+            };
             parser.no_instance_array()?;
             parser.expect("(")?;
             Ok(Instance { name, connections: parser.connections()? })
         })?;
         self.expect(";")?;
-        items.push(Item::Instances { module, parameters, instances });
+        items.push(Item::Instances { module, strengths, parameters, instances });
         Ok(())
     }
 

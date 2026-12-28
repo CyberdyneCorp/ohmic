@@ -7,6 +7,7 @@ use ohmic_veriloga::Place;
 use ohmic_veriloga::text::Token;
 
 use crate::number::Literal;
+use crate::primitive::Table;
 
 /// A name with its place.
 #[derive(Clone, Debug)]
@@ -181,6 +182,16 @@ pub(crate) enum StatementKind {
     /// `$name(...)`, where an argument can be empty.
     System(Word, Vec<Option<Expr>>),
     Disable(Word),
+    /// `force` or the procedural `assign`.
+    Hold {
+        assignment: Assignment,
+        is_force: bool,
+    },
+    /// `release` or `deassign`
+    Release {
+        target: Expr,
+        is_force: bool,
+    },
     Trigger(Word),
 }
 
@@ -331,6 +342,7 @@ pub(crate) enum Connections {
 
 #[derive(Clone, Debug)]
 pub(crate) struct Instance {
+    /// Empty if it has none, as a primitive may.
     pub(crate) name: Word,
     pub(crate) connections: Connections,
 }
@@ -358,6 +370,9 @@ pub(crate) enum Item {
     },
     Instances {
         module: Word,
+        /// Of a primitive.
+        strengths: Option<Strengths>,
+        /// Values for parameters, or the delays of a primitive.
         parameters: Connections,
         instances: Vec<Instance>,
     },
@@ -420,6 +435,14 @@ pub(crate) struct Module {
     pub(crate) connects: bool,
 }
 
+/// A user-defined primitive.
+#[derive(Clone, Debug)]
+pub(crate) struct Primitive {
+    pub(crate) name: Word,
+    pub(crate) inputs: usize,
+    pub(crate) table: Arc<Table>,
+}
+
 /// Analog code of a module, as it is written.
 #[derive(Clone, Debug)]
 pub(crate) struct Analog {
@@ -440,6 +463,7 @@ pub(crate) enum AnalogKind {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct File {
     pub(crate) modules: Vec<Module>,
+    pub(crate) primitives: Vec<Primitive>,
     /// Natures and disciplines, as they are written.
     pub(crate) kinds: Vec<Token>,
     pub(crate) has_rules: bool,

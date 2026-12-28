@@ -8,6 +8,7 @@ use crate::design::{Design, ExprId, FunctionId, Location, Node, RealOp};
 use crate::limits::CALL_HEIGHT;
 use crate::open;
 use crate::operate;
+use crate::primitive::{Table, level};
 use crate::tree::Binary;
 
 impl State {
@@ -52,6 +53,12 @@ impl State {
             Node::Call(function, arguments) => self.call(design, *function, arguments),
             Node::Real(op, operands) => self.real(design, *op, operands, expr.width),
             Node::Time(unit) => Bits::number(64, self.now_in(*unit)),
+            Node::Table(outputs, inputs) => {
+                let index = inputs.iter().fold(0, |index, input| {
+                    index * 3 + usize::from(level(self.eval(design, *input).bit(0)))
+                });
+                Table::bit(outputs[index])
+            }
             Node::Effect(effect) => self.effect(design, effect),
             Node::Switched { data, enable, active, inverts } => {
                 let data = self.eval(design, *data);

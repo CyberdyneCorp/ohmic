@@ -9,6 +9,7 @@ use ohmic_base::vcd::Declaration;
 use ohmic_veriloga::{Models, Place};
 
 use crate::bits::{Bits, LIMB, limbs};
+use crate::primitive::Table;
 use crate::random::Distribution;
 use crate::tree::{Binary, CaseKind, Edge, NetKind, Strengths, Unary};
 
@@ -52,6 +53,8 @@ pub(crate) enum Node {
     Real(RealOp, Box<[ExprId]>),
     /// The time, in units of so many steps of the precision.
     Time(u64),
+    /// The output of a user-defined primitive for all levels of its inputs.
+    Table(Arc<[u8]>, Box<[ExprId]>),
     /// A system function that does more than to calculate.
     Effect(Arc<Effect>),
     /// A buffer with an enable.
@@ -216,6 +219,10 @@ pub(crate) enum Watch {
     Site(SiteId, u32),
     /// The monitor with this number, and which of its values.
     Monitor(u32, u32),
+    /// A `force` or a procedural `assign`.
+    Hold(u32),
+    /// The primitive with this number, and which of its inputs.
+    Primitive(u32, u32),
 }
 
 #[derive(Clone, Debug)]
@@ -231,6 +238,51 @@ pub(crate) struct Signal {
     pub(crate) watches: Vec<Watch>,
     /// For a net where several drivers compete for a bit: those that reach each limb.
     pub(crate) rivals: Vec<Vec<DriverId>>,
+    /// What `force` and the like need, if there is one for this signal.
+    pub(crate) holding: Option<Box<Holding>>,
+}
+
+/// A user-defined primitive with a state.
+#[derive(Clone, Debug)]
+pub(crate) struct Sequential {
+    pub(crate) table: Arc<Table>,
+    pub(crate) inputs: Vec<ExprId>,
+    /// The inputs as they were, the first one lowest.
+    pub(crate) last: SignalId,
+    pub(crate) state: SignalId,
+}
+
+/// The signals behind one that can be held.
+#[derive(Clone, Debug)]
+pub(crate) struct Holding {
+    /// Ones for the bits that `force` holds, and for those of `assign`.
+    pub(crate) forced: SignalId,
+    pub(crate) assigned: SignalId,
+    /// The value from drivers and ordinary assignments.
+    pub(crate) beneath: SignalId,
+    /// The value from `assign`.
+    pub(crate) given: SignalId,
+    /// Who holds it: numbers in [`Design::holds`], and which part of the target it is there.
+    pub(crate) holds: Vec<(u32, u32)>,
+}
+
+/// A `force` or a procedural `assign`.
+#[derive(Clone, Debug)]
+pub(crate) struct Hold {
+    pub(crate) parts: Vec<HoldPart>,
+    pub(crate) value: ExprId,
+    pub(crate) is_force: bool,
+    /// Ones for the bits of the value that it holds at present.
+    pub(crate) mine: SignalId,
+}
+
+/// Bits of a signal that something holds, and the lowest bit of the value that they get.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct HoldPart {
+    pub(crate) signal: SignalId,
+    pub(crate) start: u32,
+    pub(crate) width: u32,
+    pub(crate) low: u32,
 }
 
 /// One step of a process, function or initial value.
@@ -249,6 +301,10 @@ pub(crate) enum Op {
     /// Waits until something has happened as many times as the value says, and then assigns like
     /// `Later`. The process goes on at once.
     LaterAt(Box<Target>, ExprId, ExprId, SiteId),
+    /// `force` and the procedural `assign`, by their number in [`Design::holds`].
+    Hold(u32),
+    /// `release`, or `deassign` if the flag is not set.
+    Release(Box<Target>, bool),
     /// Lets a named event happen.
     Trigger(SignalId),
     /// Starts the processes of a `fork`, and goes on at the step when all of them have ended.
@@ -629,6 +685,8 @@ pub struct Design {
     pub(crate) processes: Vec<Process>,
     /// What each [`Op::Disable`] ends.
     pub(crate) extents: Vec<Vec<Extent>>,
+    pub(crate) holds: Vec<Hold>,
+    pub(crate) primitives: Vec<Sequential>,
     /// The initial values in declarations, which come before all processes.
     pub(crate) setup: Code,
     pub(crate) sites: Vec<Site>,
@@ -667,7 +725,16 @@ impl Design {
         let limb = self.limbs as u32;
         self.limbs += limbs(width);
         let (watches, rivals) = (Vec::new(), Vec::new());
-        self.signals.push(Signal { limb, width, fill, net, is_real: false, watches, rivals });
+        self.signals.push(Signal {
+            limb,
+            width,
+            fill,
+            net,
+            is_real: false,
+            watches,
+            rivals,
+            holding: None,
+        });
         SignalId(self.signals.len() as u32 - 1)
     }
 
@@ -851,7 +918,8 @@ impl Op {
             Self::Close(id) => visit(*id),
             Self::Store(listing) => visit(listing.name),
             Self::TimeFormat(_) => {}
-            Self::Fork(..) | Self::Disable(_) | Self::MonitorSwitch(_) => {}
+            Self::Release(target, _) => target.for_each_index(&mut visit),
+            Self::Hold(_) | Self::Fork(..) | Self::Disable(_) | Self::MonitorSwitch(_) => {}
             Self::Finish | Self::Load(_) | Self::Dump(_) | Self::End => {}
         }
     }
@@ -900,7 +968,7 @@ fn for_each_operand(node: &Node, mut visit: impl FnMut(ExprId)) {
         Node::Unary(_, value) | Node::Repeat(value, _) | Node::Resize(value, _) => visit(*value),
         Node::Binary(_, a, b, _) => [a, b].into_iter().for_each(|id| visit(*id)),
         Node::Conditional(all) => all.iter().for_each(|id| visit(*id)),
-        Node::Concat(all) | Node::Call(_, all) | Node::Real(_, all) => {
+        Node::Concat(all) | Node::Call(_, all) | Node::Real(_, all) | Node::Table(_, all) => {
             all.iter().for_each(|id| visit(*id))
         }
         Node::Switched { data, enable, .. } => [data, enable].into_iter().for_each(|id| visit(*id)),

@@ -415,8 +415,14 @@ impl<'a> Elaborator<'a> {
     }
 
     fn instances(&mut self, scope: ScopeId, item: &'a Item) -> Checked<()> {
-        let Item::Instances { module: word, parameters, instances } = item else { return Ok(()) };
+        let Item::Instances { module: word, strengths, parameters, instances } = item else {
+            return Ok(());
+        };
         let around = self.around;
+        if let Some(primitive) = around.primitives.iter().find(|known| known.name.text == word.text)
+        {
+            return self.primitives(scope, primitive, (parameters, *strengths), instances);
+        }
         let found = around.modules.iter().enumerate();
         let mut found = found.filter(|(_, module)| module.name.text == word.text);
         let Some((number, module)) = found.next() else {
@@ -425,6 +431,14 @@ impl<'a> Elaborator<'a> {
                 .with_help("the file with it can be read with `include")
                 .into());
         };
+        if let Some(instance) = instances.iter().find(|instance| instance.name.text.is_empty()) {
+            let message = format!("this instance of the module `{}` needs a name", word.text);
+            return Err(Problem::error(code::SYNTAX, instance.name.place, message).into());
+        }
+        if strengths.is_some() {
+            let message = "a module has no strength";
+            return Err(Problem::error(code::SYNTAX, word.place, message).into());
+        }
         for instance in instances {
             let given = self.overrides(scope, module, parameters)?;
             let place = instance.name.place;

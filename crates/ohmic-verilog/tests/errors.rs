@@ -80,8 +80,6 @@ fn fails(result: Result<String, String>, code: &str, part: &str) {
 fn what_is_missing_is_named() {
     for (text, name) in [
         ("initial fork r = 1; join_any", "`join_any`"),
-        ("initial force w = 1;", "`force`"),
-        ("initial assign r = 1;", "`assign`"),
         ("trireg t;", "`trireg`"),
         ("defparam a.b = 1;", "`defparam`"),
         ("specify endspecify", "`specify`"),
@@ -96,7 +94,7 @@ fn what_is_missing_is_named() {
     ] {
         fails(items(text), "VA007 3", name);
     }
-    fails(run("primitive p(o, a); endprimitive"), "VA007 1", "`primitive`");
+    fails(run("config c; endconfig"), "VA007 1", "`config`");
     fails(run("`unconnected_drive pull1\nmodule m; endmodule"), "VA007 1", "unconnected_drive");
 }
 
@@ -104,21 +102,6 @@ fn what_is_missing_is_named() {
 fn mistakes_have_a_place_and_a_reason() {
     for (text, code, part) in [
         ("initial q = 1;", "VA008", "no `q`"),
-        ("initial disable a;", "VA008", "no block or task `a`"),
-        (
-            "function f(input a); fork f = a; join endfunction initial r = f(1);",
-            "VA013",
-            "a `fork`",
-        ),
-        ("initial r = @* 1;", "VA013", "in front of a statement"),
-        ("initial r = repeat (2) #1 1;", "VA006", "`@`"),
-        ("initial i = $random(v);", "VA012", "32 bits"),
-        ("initial i = $dist_normal(i, 1);", "VA012", "number of arguments"),
-        ("initial i = $sscanf(v, \"%d\");", "VA012", "no variable"),
-        ("initial i = $sscanf(v, \"a\", i);", "VA012", "more variables"),
-        ("initial $fdisplay;", "VA012", "number of a file"),
-        ("initial $writememh(\"x\", v);", "VA012", "range of addresses"),
-        ("initial $timeformat(1, 2, \"\", 3);", "VA015", "-15 to 0"),
         ("wire (strong0, pull1) a, b = 1;", "VA006", "`a` has a strength"),
         (
             "initial case (r) default: r = 1; 1: r = 0; default r = 0; endcase",
@@ -182,6 +165,73 @@ fn mistakes_have_a_place_and_a_reason() {
         "no `b`",
     );
     fails(run("module m;"), "VA006", "end of the file");
+}
+
+#[test]
+fn mistakes_with_processes_files_and_holds() {
+    for (text, code, part) in [
+        ("initial disable a;", "VA008", "no block or task `a`"),
+        ("initial force v[i] = 1;", "VA015", "must be constant"),
+        ("initial assign w = 1;", "VA010", "a net"),
+        (
+            "function f(input a); force r = a; endfunction initial r = f(1);",
+            "VA013",
+            "holds a value",
+        ),
+        (
+            "function f(input a); fork f = a; join endfunction initial r = f(1);",
+            "VA013",
+            "a `fork`",
+        ),
+        ("initial r = @* 1;", "VA013", "in front of a statement"),
+        ("initial r = repeat (2) #1 1;", "VA006", "`@`"),
+        ("initial i = $random(v);", "VA012", "32 bits"),
+        ("initial i = $dist_normal(i, 1);", "VA012", "number of arguments"),
+        ("initial i = $sscanf(v, \"%d\");", "VA012", "no variable"),
+        ("initial i = $sscanf(v, \"a\", i);", "VA012", "more variables"),
+        ("initial $fdisplay;", "VA012", "number of a file"),
+        ("initial $writememh(\"x\", v);", "VA012", "range of addresses"),
+        ("initial $timeformat(1, 2, \"\", 3);", "VA015", "-15 to 0"),
+    ] {
+        fails(items(text), code, part);
+    }
+}
+
+#[test]
+fn mistakes_in_primitives() {
+    let sequential = "output q; reg q; input d, c; table";
+    for (body, part) in [
+        ("output q; input d, c; endprimitive", "expected `table`"),
+        ("input q, d, c; table endtable", "an output as its first port"),
+        ("output q; input d; table endtable", "one output"),
+        ("output [1:0] q; input d, c; table endtable", "one bit each"),
+        ("output q; input d, c; reg x; table endtable", "only its ports"),
+        ("output q; input d, c; initial q = 0; table endtable", "a `reg` has one"),
+        ("output q; input d, c; table 0 1 : 0 : 1; endtable", "inputs : output"),
+        ("output q; input d, c; table 0 : 1; endtable", "has 1 inputs"),
+        ("output q; input d, c; table 0 r : 1; endtable", "none without a state"),
+        ("output q; input d, c; table 0 0 : -; endtable", "`-` is no output"),
+        ("output q; input d, c; table 0 0 : 1 endtable", "expected `;`"),
+        (&format!("{sequential} 0 0 : 1; endtable"), "inputs : state : next"),
+        (&format!("{sequential} r f : ? : 1; endtable"), "one edge"),
+        (&format!("{sequential} 0 z : ? : 1; endtable"), "no level or edge"),
+        (&format!("{sequential} 0 1 : r : 1; endtable"), "no state"),
+    ] {
+        let text = format!("module m; endmodule primitive p(q, d, c); {body} endprimitive");
+        fails(run(&text), "VA006 1", part);
+    }
+    let table = "primitive p(output q, input a); table 0 : 1; 1 : 0; endtable endprimitive";
+    for (items, code, part) in [
+        ("p (a);", "VA012", "2 ports"),
+        ("p (.q(a), .a(b));", "VA012", "2 ports"),
+        ("p #(1, 2, 3) (a, b);", "VA012", "one or two delays"),
+        ("p (v, b);", "VA012", "a single bit"),
+        ("n (a, b);", "VA006", "needs a name"),
+        ("n (weak0, weak1) x(a, b);", "VA006", "no strength"),
+    ] {
+        let module = format!("module m; wire a, b; wire [1:0] v; {items} endmodule");
+        fails(run(&format!("{module} module n(input a, b); endmodule {table}")), code, part);
+    }
 }
 
 #[test]

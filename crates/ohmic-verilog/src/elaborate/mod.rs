@@ -3,12 +3,12 @@
 //!
 //! - `scope` finds names, `declare` enters them.
 //! - `module` goes through the items of a module and places the modules inside it.
-//! - `drive` has what drives nets: assignments, gates and pins.
+//! - `drive` has what drives nets: assignments, gates and pins, and `primitive` those with tables.
 //! - `expression`, `constant` and `location` turn expressions into nodes of the design.
 //! - `analog`, `border`, `nets`, `meet` and `flat` have the analog half of a mixed module.
 //! - `wreal` joins ports and nets with real numbers.
 //! - `statement`, `routine` and `system` turn procedures into steps, `process` has those that run
-//!   beside each other, `effect` system functions with files and random numbers, and `dump` finds
+//!   beside each other, `hold` has `force`, `effect` system functions with files and random numbers, and `dump` finds
 //!   the signals of `$dumpvars`.
 
 mod analog;
@@ -20,10 +20,12 @@ mod dump;
 mod effect;
 mod expression;
 mod flat;
+mod hold;
 mod location;
 mod meet;
 mod module;
 mod nets;
+mod primitive;
 mod process;
 mod real;
 mod routine;
@@ -44,7 +46,7 @@ use crate::design::{Code, Design, Expr, ExprId, Extent, Fill, Node, SignalId};
 use crate::limits::{LEVELS, Limits};
 use crate::machine::Evaluator;
 use crate::problem::Checked;
-use crate::tree::{Connect, Module, NetKind, Resolve, Word};
+use crate::tree::{Connect, Module, NetKind, Primitive, Resolve, Word};
 use analog::Half;
 use meet::Meeting;
 use scope::{Scope, ScopeId};
@@ -60,6 +62,7 @@ const PARTS_BETWEEN_LOOKS: usize = 1 << 12;
 /// What the elaborator works with.
 pub(crate) struct Surroundings<'a> {
     pub(crate) modules: &'a [Module],
+    pub(crate) primitives: &'a [Primitive],
     /// Whether the file is written in Verilog-AMS.
     pub(crate) is_mixed: bool,
     /// Its natures and disciplines, and which of the disciplines are continuous.
@@ -111,6 +114,7 @@ pub(crate) fn elaborate(
         disables: Vec::new(),
         seed: None,
         monitors: 0,
+        outputs: HashMap::new(),
         routine: None,
         locals: Vec::new(),
         half: Half::default(),
@@ -201,6 +205,8 @@ struct Elaborator<'a> {
     seed: Option<SignalId>,
     /// How often `$monitor` stands in the text that is written out.
     monitors: u32,
+    /// The outputs of tables without a state, by the address of the table.
+    outputs: HashMap<usize, Arc<[u8]>>,
     routine: Option<Routine>,
     /// The signals that the present function has declared.
     locals: Vec<SignalId>,
