@@ -10,6 +10,7 @@ use ohmic_device::{BuildWarning, DeviceBatch, ElementKind, ElementSpec, Layout, 
 
 use crate::code;
 use crate::model::is_built_in;
+use crate::numerical::is_numerical;
 use crate::report::Reports;
 
 /// A file with models, which are ready to use.
@@ -100,7 +101,8 @@ impl OutsideModels {
         kinds.filter(|kind| !is_built_in(kind)).collect()
     }
 
-    /// Builds every element, with a built-in model or one from a file.
+    /// Builds every element, with a built-in model or one from a file. Those with a
+    /// [numerical](crate::numerical) one are left out.
     pub(crate) fn build(
         &self,
         elements: &[ElementSpec],
@@ -114,10 +116,11 @@ impl OutsideModels {
             matches!(spec.kind, ElementKind::Mosfet)
                 && spec.model.as_ref().is_some_and(|card| ohmic_bsim::is_bsim(card))
         };
-        if !elements.iter().any(|spec| is_outside(spec) || is_bsim(spec)) {
+        if !elements.iter().any(|spec| is_outside(spec) || is_bsim(spec) || is_numerical(spec)) {
             return ohmic_models::build(elements, options, layout, warnings);
         }
-        let (outside, rest): (Vec<_>, Vec<_>) = elements.iter().cloned().partition(is_outside);
+        let known = elements.iter().filter(|spec| !is_numerical(spec)).cloned();
+        let (outside, rest): (Vec<_>, Vec<_>) = known.partition(is_outside);
         let (bsim, built_in): (Vec<_>, Vec<_>) = rest.into_iter().partition(is_bsim);
         let mut batches = ohmic_models::build(&built_in, options, layout, warnings)?;
         batches.extend(ohmic_bsim::build(&bsim, options, layout, warnings)?);

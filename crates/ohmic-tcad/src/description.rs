@@ -1,0 +1,390 @@
+//! A device as its cards describe it.
+
+use crate::Problem;
+use crate::card::Card;
+use crate::doping::Profile;
+use crate::material::Material;
+use crate::mesh::MeshCards;
+use crate::mobility::Mobility;
+
+/// Zero degrees Celsius in kelvin.
+const CELSIUS: f64 = 273.15;
+/// Square centimetres in a square metre.
+const PER_SQUARE_METRE: f64 = 1e4;
+/// The iterations that a static solution may take, unless `itlim` says otherwise.
+const ITERATIONS: u32 = 20;
+
+/// The physical effects that are switched on.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Effects {
+    pub(crate) narrowing: bool,
+    pub(crate) traps: bool,
+    pub(crate) lifetime_by_doping: bool,
+    pub(crate) auger: bool,
+    pub(crate) avalanche: bool,
+    pub(crate) mobility_by_doping: bool,
+    pub(crate) mobility_by_field: bool,
+}
+
+/// One `domain` card: its number, its material and its ends in um.
+#[derive(Clone, Copy, Debug)]
+struct Domain {
+    number: u32,
+    material: u32,
+    low: f64,
+    high: f64,
+}
+
+/// A device in one dimension.
+#[derive(Clone, Debug)]
+pub(crate) struct Description {
+    /// Positions of the nodes in um.
+    pub(crate) nodes: Vec<f64>,
+    /// Donors less acceptors and their sum, at each node, in 1/cm3.
+    pub(crate) net: Vec<f64>,
+    pub(crate) total: Vec<f64>,
+    pub(crate) material: Material,
+    pub(crate) mobility: Mobility,
+    pub(crate) effects: Effects,
+    /// The area of a device of size 1, in cm2.
+    pub(crate) area: f64,
+    /// Where the constants were measured, in kelvin.
+    pub(crate) nominal: Option<f64>,
+    pub(crate) iterations: u32,
+}
+
+/// The cards of a description, sorted by what they are about.
+struct Sorted {
+    cards: Vec<Option<(usize, Card)>>,
+    remarks: Vec<Problem>,
+}
+
+impl Sorted {
+    fn new<'a>(texts: impl Iterator<Item = &'a str>) -> Result<Self, Problem> {
+        let mut cards = Vec::new();
+        for (index, text) in texts.enumerate() {
+            let card =
+                Card::parse(text).map_err(|message| Problem { card: Some(index), message })?;
+            cards.push(Some((index, card)));
+        }
+        Ok(Self { cards, remarks: Vec::new() })
+    }
+
+    /// Hands every card of a type to `read`, and checks that nothing is left of it.
+    /// What `read` returns has no effect.
+    fn each(
+        &mut self,
+        name: &str,
+        mut read: impl FnMut(&mut Card) -> Result<Vec<&'static str>, String>,
+    ) -> Result<(), Problem> {
+        for place in &mut self.cards {
+            let Some((index, mut card)) = place.take_if(|(_, card)| card.name() == name) else {
+                continue;
+            };
+            let problem = |message| Problem { card: Some(index), message };
+            for idle in read(&mut card).map_err(problem)? {
+                let message = format!("`{idle}` of the card `{name}` has no effect");
+                self.remarks.push(problem(message));
+            }
+            card.finish().map_err(problem)?;
+        }
+        Ok(())
+    }
+
+    /// Reports the first card that nobody read.
+    fn finish(self) -> Result<Vec<Problem>, Problem> {
+        match self.cards.into_iter().flatten().next() {
+            Some((index, card)) => Err(Problem {
+                card: Some(index),
+                message: format!("the card `{}` is not supported here yet", card.name()),
+            }),
+            None => Ok(self.remarks),
+        }
+    }
+}
+
+/// What the `options` cards say.
+struct General {
+    area: f64,
+    nominal: Option<f64>,
+}
+
+impl Description {
+    /// Reads cards. Returns also what has no effect.
+    pub(crate) fn read<'a>(
+        texts: impl Iterator<Item = &'a str>,
+    ) -> Result<(Self, Vec<Problem>), Problem> {
+        let whole = |message: String| Problem { card: None, message };
+        let mut cards = Sorted::new(texts)?;
+        cards.each("title", |_| Ok(Vec::new()))?;
+        let general = read_options(&mut cards)?;
+        let mut mesh = MeshCards::default();
+        cards.each("x.mesh", |card| mesh.add(card).map(|()| Vec::new()))?;
+        let nodes = mesh.finish().map_err(whole)?;
+        let domains = read_domains(&mut cards, &nodes)?;
+        let (material, mobility) = read_material(&mut cards, domains[0].material)?;
+        let effects = read_effects(&mut cards)?;
+        let iterations = read_method(&mut cards)?;
+        let (net, total) = read_doping(&mut cards, &nodes, &domains)?;
+        cards.each("output", |card| Ok(card.without_effect(&OUTPUTS)))?;
+        let remarks = cards.finish()?;
+        let General { area, nominal } = general;
+        let description =
+            Self { nodes, net, total, material, mobility, effects, area, nominal, iterations };
+        Ok((description, remarks))
+    }
+}
+
+/// What an `output` card asks for: files and tables that are not written.
+const OUTPUTS: [&str; 28] = [
+    "all.debug",
+    "op.debug",
+    "dc.debug",
+    "tran.debug",
+    "ac.debug",
+    "pz.debug",
+    "material",
+    "statistics",
+    "rootfile",
+    "psi",
+    "equ.psi",
+    "vac.psi",
+    "doping",
+    "n.conc",
+    "p.conc",
+    "phin",
+    "phip",
+    "phic",
+    "phiv",
+    "e.field",
+    "jc",
+    "jd",
+    "jn",
+    "jp",
+    "jt",
+    "unet",
+    "mun",
+    "mup",
+];
+
+fn read_options(cards: &mut Sorted) -> Result<General, Problem> {
+    let mut general = General { area: PER_SQUARE_METRE, nominal: None };
+    cards.each("options", |card| {
+        // They only choose how ngspice limits voltages, which is not needed here.
+        card.flag("resistor");
+        card.flag("diode");
+        if let Some(area) = card.positive("defa")? {
+            general.area = area * PER_SQUARE_METRE;
+        }
+        if let Some(celsius) = card.number("tnom") {
+            if celsius <= -CELSIUS {
+                return Err(format!("`tnom` = {celsius} is below absolute zero"));
+            }
+            general.nominal = Some(celsius + CELSIUS);
+        }
+        Ok(Vec::new())
+    })?;
+    Ok(general)
+}
+
+/// The domains, which must cover all nodes and have one material.
+fn read_domains(cards: &mut Sorted, nodes: &[f64]) -> Result<Vec<Domain>, Problem> {
+    let mut domains: Vec<Domain> = Vec::new();
+    cards.each("domain", |card| {
+        let material = card.count("material")?.ok_or("a domain needs a `material`")?;
+        let number = card.count("number")?.unwrap_or(domains.len() as u32 + 1);
+        let low = card.number("x.low").unwrap_or(f64::NEG_INFINITY);
+        let high = card.number("x.high").unwrap_or(f64::INFINITY);
+        if domains.first().is_some_and(|first| first.material != material) {
+            return Err("a device of several materials is not supported yet".to_owned());
+        }
+        domains.push(Domain { number, material, low, high });
+        Ok(Vec::new())
+    })?;
+    let whole = |message: String| Problem { card: None, message };
+    if domains.is_empty() {
+        return Err(whole("a description needs a `domain` card".to_owned()));
+    }
+    match nodes.iter().find(|x| domain_at(&domains, **x).is_none()) {
+        Some(x) => Err(whole(format!("no `domain` covers the mesh at {x} um"))),
+        None => Ok(domains),
+    }
+}
+
+/// The number of the domain at a position. The last card counts.
+fn domain_at(domains: &[Domain], x: f64) -> Option<u32> {
+    let holds = |domain: &&Domain| (domain.low..=domain.high).contains(&x);
+    domains.iter().rev().find(holds).map(|domain| domain.number)
+}
+
+fn read_material(cards: &mut Sorted, wanted: u32) -> Result<(Material, Mobility), Problem> {
+    let mut found = None;
+    let mut others = Vec::new();
+    cards.each("material", |card| {
+        let number = card.count("number")?.ok_or("a material needs its `number`")?;
+        let material = Material::read(card)?;
+        let idle = card.without_effect(&["affinity", "arichn", "arichp"]);
+        if number == wanted {
+            found = Some(material);
+        } else {
+            others.push(number);
+        }
+        Ok(idle)
+    })?;
+    let missing =
+        || Problem { card: None, message: format!("no `material` card has the number {wanted}") };
+    let material = found.ok_or_else(missing)?;
+    let mut mobility = Mobility::of(material.semiconductor);
+    cards.each("mobility", |card| {
+        let number = card.count("material")?.ok_or("a mobility needs its `material`")?;
+        if number != wanted {
+            if !others.contains(&number) {
+                return Err(format!("no `material` card has the number {number}"));
+            }
+            return Mobility::of(material.semiconductor).change(card).map(|_| Vec::new());
+        }
+        mobility.change(card)
+    })?;
+    Ok((material, mobility))
+}
+
+fn read_effects(cards: &mut Sorted) -> Result<Effects, Problem> {
+    let mut effects = Effects::default();
+    cards.each("models", |card| {
+        let places = [
+            ("bgn", &mut effects.narrowing),
+            ("srh", &mut effects.traps),
+            ("conctau", &mut effects.lifetime_by_doping),
+            ("auger", &mut effects.auger),
+            ("avalanche", &mut effects.avalanche),
+            ("concmob", &mut effects.mobility_by_doping),
+            ("fieldmob", &mut effects.mobility_by_field),
+        ];
+        for (name, place) in places {
+            *place = card.flag(name).unwrap_or(*place);
+        }
+        Ok(Vec::new())
+    })?;
+    Ok(effects)
+}
+
+fn read_method(cards: &mut Sorted) -> Result<u32, Problem> {
+    let mut iterations = ITERATIONS;
+    cards.each("method", |card| {
+        let mut idle = card.without_effect(&["devtol", "frequency"]);
+        match card.word("ac.analysis").as_deref() {
+            None | Some("direct") => {}
+            Some("sor") => idle.push("ac.analysis"),
+            Some(other) => {
+                return Err(format!("`ac.analysis` can be `direct` or `sor`, not `{other}`"));
+            }
+        }
+        // A smaller limit is meant to give up sooner, which gains nothing here.
+        iterations = card.count("itlim")?.map_or(iterations, |limit| limit.max(ITERATIONS));
+        Ok(idle)
+    })?;
+    Ok(iterations)
+}
+
+/// The net and the total doping at each node.
+fn read_doping(
+    cards: &mut Sorted,
+    nodes: &[f64],
+    domains: &[Domain],
+) -> Result<(Vec<f64>, Vec<f64>), Problem> {
+    let ends = [nodes[0], nodes[nodes.len() - 1]];
+    let (mut net, mut total) = (vec![0.0; nodes.len()], vec![0.0; nodes.len()]);
+    cards.each("doping", |card| {
+        let profile = Profile::read(card)?;
+        for (at, &x) in nodes.iter().enumerate() {
+            let is_meant = profile.domains.as_ref().is_none_or(|wanted| {
+                domain_at(domains, x).is_some_and(|number| wanted.contains(&f64::from(number)))
+            });
+            if is_meant {
+                let concentration = profile.at(x, ends);
+                net[at] += concentration;
+                total[at] += concentration.abs();
+            }
+        }
+        Ok(Vec::new())
+    })?;
+    Ok((net, total))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const CARDS: [&str; 6] = [
+        "options defa=1p",
+        "x.mesh loc=0 n=1",
+        "x.mesh loc=1 n=11",
+        "domain num=1 material=2",
+        "material num=2 silicon",
+        "doping unif n.type conc=1e16",
+    ];
+
+    fn with(more: &[&'static str]) -> Result<(Description, Vec<Problem>), Problem> {
+        Description::read(CARDS.iter().chain(more).copied())
+    }
+
+    #[test]
+    fn cards_may_come_in_any_order() {
+        let (device, remarks) = Description::read(
+            CARDS
+                .iter()
+                .rev()
+                .copied()
+                .filter(|card| {
+                    // Only the lines of the mesh have an order.
+                    !card.starts_with("x.mesh")
+                })
+                .chain(CARDS[1..3].iter().copied()),
+        )
+        .unwrap();
+        assert_eq!(remarks, []);
+        assert_eq!((device.nodes.len(), device.net[3]), (11, 1e16));
+        assert!((device.area - 1e-8).abs() < 1e-20);
+    }
+
+    #[test]
+    fn doping_is_added_up_in_its_domains() {
+        let (device, _) =
+            with(&["domain num=7 material=2 x.l=0.45", "doping unif p.type conc=3e16 domains=7"])
+                .unwrap();
+        assert_eq!([device.net[4], device.net[5]], [1e16, -2e16]);
+        assert_eq!([device.total[4], device.total[5]], [1e16, 4e16]);
+    }
+
+    #[test]
+    fn what_is_missing_is_named_with_its_card() {
+        let problem = |card: &'static str| with(&[card]).unwrap_err();
+        for (card, part) in [
+            ("models tempmob", "`tempmob` of the card `models`"),
+            ("material num=3 oxide", "insulators"),
+            ("method onec", "`onecarrier`"),
+            ("options bipolar", "`bipolar`"),
+            ("options ic.file=\"x\"", "`ic.file`"),
+            ("electrode num=1", "the card `electrode`"),
+            ("y.mesh loc=0 n=1", "the card `y.mesh`"),
+            ("mobility mat=2 concmod=ct init", "`initialize`"),
+            ("doping erfc n.type conc=1", "needs a shape"),
+            ("doping gauss conc=1 y.l=0", "`y.low`"),
+            ("domain num=2 material=9", "several materials"),
+        ] {
+            let problem = problem(card);
+            assert_eq!(problem.card, Some(6), "{card}");
+            assert!(problem.message.contains(part), "{card}: {}", problem.message);
+        }
+    }
+
+    #[test]
+    fn what_has_no_effect_is_a_remark() {
+        let (_, remarks) =
+            with(&["output stat psi ^doping", "method ac=direct devtol=1e-9"]).unwrap();
+        let messages: Vec<&str> = remarks.iter().map(|remark| &*remark.message).collect();
+        assert_eq!(messages.len(), 4);
+        assert!(messages[0].contains("`statistics` of the card `output`"));
+        assert_eq!(remarks[3].card, Some(7));
+    }
+}

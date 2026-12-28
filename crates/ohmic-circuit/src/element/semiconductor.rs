@@ -30,7 +30,7 @@ fn shape(letter: char, dialect: Dialect) -> Shape {
         'd' => Shape {
             kind: ElementKind::Diode,
             nodes: (2, 2),
-            models: &["d"],
+            models: &["d", "numd"],
             accepted: Accepted {
                 numbers: &["area", "pj", "w", "l", "m", "ic", "temp", "dtemp"],
                 lists: &[],
@@ -119,9 +119,24 @@ const IGBT: Accepted = Accepted {
     flags: &["off"],
 };
 
+/// What a `D` element with a physical description accepts.
+const NUMERICAL: Accepted =
+    Accepted { numbers: &["area", "m", "temp", "dtemp"], lists: &[], flags: &["off"] };
+
 /// Whether the model is a vertical power MOSFET.
 fn is_power(model: &ModelCard) -> bool {
     matches!(model.kind.as_str(), "vdmosn" | "vdmosp")
+}
+
+/// What an element with this model accepts, if not what is `usual` for its letter.
+fn accepted_by(model: &ModelCard, usual: Accepted) -> Accepted {
+    match ohmic_bsim::instance_names(model) {
+        Some(names) => Accepted { numbers: names.numbers, lists: names.lists, flags: names.flags },
+        None if is_power(model) => POWER,
+        None if model.kind == "nigbt" => IGBT,
+        None if model.kind == "numd" => NUMERICAL,
+        None => usual,
+    }
 }
 
 /// The levels of a bipolar transistor that are VBIC, the only ones whose
@@ -172,14 +187,7 @@ impl Elaborator {
         } else if parts.letter == 'q' && terminals.len() == 5 {
             self.check_temperature_node(&parts, &model)?;
         }
-        let accepted = match ohmic_bsim::instance_names(&model) {
-            Some(names) => {
-                Accepted { numbers: names.numbers, lists: names.lists, flags: names.flags }
-            }
-            None if is_power(&model) => POWER,
-            None if model.kind == "nigbt" => IGBT,
-            None => accepted,
-        };
+        let accepted = accepted_by(&model, accepted);
         let mut params = self.params(&mut parts, &accepted)?;
         to_metres(parts.letter, &mut params, self.scale);
         if parts.letter == 'm' && !is_power(&model) && ohmic_bsim::instance_names(&model).is_none()
