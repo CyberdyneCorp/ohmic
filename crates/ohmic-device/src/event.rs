@@ -67,6 +67,12 @@ pub trait EventSide: Send + Sync {
     /// part has to be solved again.
     fn settle(&mut self, x: &[f64]) -> Result<bool, Restless>;
 
+    /// How many more rounds of [`settle`](Self::settle) and the solver it may need, because it
+    /// gives numbers that follow the solution.
+    fn patience(&self) -> usize {
+        0
+    }
+
     /// Starts a transient analysis at time zero, where the solution is `x`.
     /// With `uic` that is no operating point, and `ic` parameters count.
     fn begin(&mut self, x: &[f64], uic: bool);

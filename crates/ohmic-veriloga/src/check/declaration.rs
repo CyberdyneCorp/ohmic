@@ -524,7 +524,6 @@ impl Checker<'_> {
             return Err(Problem::unsupported(variable.name.place, what).into());
         }
         let id = VariableId::new(self.module.variables.len());
-        self.declare(variable.name, Entity::Variable(id))?;
         let name = self.full_name(variable.name);
         self.module.variables.push(Variable {
             border: self.side_of(&name),
@@ -543,7 +542,8 @@ impl Checker<'_> {
             multiplicity: notes.multiplicity,
             place: variable.name.place,
         });
-        Ok(())
+        // It is in the list even if its name is taken, as the result of a function needs one.
+        self.declare(variable.name, Entity::Variable(id))
     }
 
     /// What the digital half has to do with a variable.

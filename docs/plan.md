@@ -48,7 +48,7 @@ Dependencies point down only.
 | 5 | `ohmic-engine` | Newton, integration, analyses |
 | 6 | `ohmic-rf` | Periodic steady state by shooting and by harmonic balance |
 | 6 | `ohmic-measure` | `.meas`, Fourier, vector maths |
-| 2 | `ohmic-event` | Digital parts and bridges |
+| 2 | `ohmic-event` | Digital parts, bridges, code models of XSPICE, and the past of transmission lines |
 | 3 | `ohmic-veriloga` | Verilog-A models from source text, compiled to programs over batches of devices |
 | 3 | `ohmic-verilog` | Digital Verilog, and modules with analog and digital parts, from source text; run by a machine that `ohmic-event` keeps in step |
 | 7 | `ohmic-session` | Load, run, sweep, alter: the public library API |
@@ -56,7 +56,7 @@ Dependencies point down only.
 | 8 | `ohmic-cli`, `ohmic-tui`, `ohmic-server`, `ohmic-gpu` | Front ends and batched GPU runs |
 | 8 | `ohmic-wasm` | The simulator as a WebAssembly library, for the page in `web` |
 | 8 | `ohmic-python` | The Python package, in the folder `python` with a workspace of its own |
-| later | `ohmic-xspice`, `ohmic-capi`, `ohmic-cider` | One milestone each |
+| later | `ohmic-capi`, `ohmic-cider` | One milestone each |
 
 **Device contract.** A device returns its static current `f`, its charge `q`, and their
 derivatives `G` and `C`. The engine alone integrates. One evaluation then serves operating point,
@@ -150,7 +150,7 @@ are open. BSIM-BULK, BSIM-CMG, BSIM-IMG, BSIM-SOI, PSP104, L-UTSOI, HICUM/L2, ME
 published Verilog-A source ([what was checked](guide/verilog-a.md#open-models-of-the-compact-model-coalition)). HiSIM2, HiSIM_HV and
 MVSG_CMC are open, because their source needs a registration. For the MESA and HFET levels of `Z`, public documents give the currents, but not the charges and the change with frequency.
 
-**Verilog-AMS (M8, steps 1 to 3 and 5 done).** Digital logic, analog equations and SPICE elements in one simulation, read from `.v`, `.va` and `.vams` files.
+**Verilog-AMS (M8, done but for what each step names).** Digital logic, analog equations and SPICE elements in one simulation, read from `.v`, `.va` and `.vams` files.
 It builds on the Verilog-A compiler of M3, for the syntax and the analog blocks, and on `ohmic-event`, for the time queue and the
 meeting of events and time steps. The steps, each useful on its own:
 
@@ -159,11 +159,15 @@ meeting of events and time steps. The steps, each useful on its own:
    generated parts and memories ([guide](guide/verilog.md), [design](../crates/ohmic-verilog/DESIGN.md)).
 2. Events and waveforms in analog blocks: `cross`, `above`, `timer`, `transition`, `slew`, `absdelay` and `last_crossing`. Done
    ([guide](guide/verilog-a.md#events-and-waveforms), [design](../crates/ohmic-veriloga/DESIGN.md#memory-and-events)). Open:
-   `absdelta`, `final_step`, `ac_stim`, the `zi_` filters, and models that keep values in `.pss`, `.hb`, `.pnoise` and `.sens`.
+   `final_step`, `ac_stim`, the `zi_` filters, and models that keep values in `.pss`, `.hb`, `.pnoise` and `.sens`.
 3. Modules with analog and digital parts, disciplines, and connect modules that are inserted where the two meet. Done
    ([guide](guide/verilog-ams.md), [design](../crates/ohmic-verilog/MIXED.md)). With `examples/mixed_converter.cir` the goal of the
-   milestone is reached: all 256 codes are right, natively and with the WebAssembly file under Node.js; the example also runs in the browser. Open: access to drivers, `paramset` and names in other modules.
-4. Real numbers on nets: `wreal`, then the real nettypes of SystemVerilog.
+   milestone is reached: all 256 codes are right, natively and with the WebAssembly file under Node.js; the example also runs in the browser. Six lessons of the
+   [tutorial](tutorial/README.md#analog-and-digital-together) teach it. Open: access to drivers, `paramset` and names in other modules.
+4. Real numbers on nets. Done: `wreal`, `nettype real name`, `absdelta`, and bridges to analog nodes in both directions
+   ([guide](guide/verilog-ams.md#nets-with-real-numbers), [design](../crates/ohmic-verilog/MIXED.md#nets-with-real-numbers)). Missing: a `nettype` with a
+   resolution function. It takes a dynamic array of drivers, so it needs those arrays and `foreach` first, and the public documents do not say when such a function
+   runs. Icarus Verilog, the reference, has none. For the same reason two numbers at a time on one net are an error.
 5. VCD files, and buses in the scope and the terminal interface. Done: `$dumpvars` and its companions, `ohmic run -o x.vcd`, `eprvcd`,
    the server, Python and the page write dumps ([guide](guide/command-line.md#value-change-dumps)). `d_source` reads them as a stimulus, as it reads its tables.
    Reference: the dumps of Icarus Verilog, with the same changes of every signal. Buses are the vectors of modules, or bits that the
@@ -278,52 +282,58 @@ client, plain HTTP passes proxies, and a client can continue after a break.
 **Web page.** `ohmic-wasm` compiles the session API to WebAssembly, and `web` puts a schematic editor, a netlist
 editor and an oscilloscope around it. GitHub Pages serves it as static files and cannot send the headers that shared
 memory needs, so there is one thread: a simulation runs in a worker, and stopping it ends the worker. The page has no
-scripts, sweeps on several cores or compiled models. The editor also draws netlists: the compiler takes a netlist
+scripts and no sweeps on several cores. The editor also draws netlists: the compiler takes a netlist
 apart, and the page places and wires the parts; a second reading of the drawing checks that nothing changed.
 Every example deck is compared with the native program.
 The drawing can show its currents as moving charges. For this the engine reports the current into every terminal when
 `LoadContext::terminal_currents` asks for it: a second set of the devices, in which every terminal is a node of its own,
 is evaluated once more at each finished point. The results stay the same bit for bit, and no source of 0 V is added.
 `.github/workflows/pages.yml` tests the page for every pull request and publishes it from `main`.
+The drawing has [sliders](guide/browser.md) for its values, gates, flip-flops and blocks with Verilog. The oscilloscope compares
+a run with one that was kept, and the page has a layout for phones.
 
 ### Coverage of the ngspice examples
 
-A survey of 444 netlists with scripts from the examples and regression tests of ngspice. "Runs" means that `ohmic run`
-ends without an error. The numbers that newly running decks print were compared with those of ngspice.
+A survey of all 602 files in the examples and regression tests of ngspice 47 that end in `.cir`, `.sp`, `.net` or `.spice` or hold a
+script, also those that are only parts of a netlist. "Runs" means that the program ends without an error message, within 12 s for Ohmic
+and 60 s for ngspice. The survey does not compare results.
 
-| Outcome | First survey | Now |
+| Outcome | First count | Second count | Third count | Now | ngspice |
+| --- | --- | --- | --- | --- | --- |
+| Runs, of 602 | 109 | 119 | 235 | 284 | 354 |
+| Stopped after the time limit | 1 | 1 | 25 | 30 | 26 |
+
+The machine was busy during the last count, so numbers near the time limit vary by about five. With 60 s for both programs Ohmic runs 301. Then both
+run 272 of the netlists, Ohmic alone 29, and ngspice alone 82. The 12 that Ohmic does not finish in 60 s are mostly large circuits of the ISCAS
+collection, and ngspice does not finish them either.
+
+`tools/compare_decks.py` compares the results of netlists that both programs run. Of 261, 161 agree within 1 % of the range of each signal, 74
+differ, and 26 have nothing to compare. 24 of the 74 have transmission lines. The causes are known for some of the 74 only; the
+[differences from ngspice](guide/differences-from-ngspice.md) list these. The next step is to explain each of the others, and to repair Ohmic where it is wrong.
+
+`tools/survey_ngspice.py --ngspice ngspice ngspice-47` repeats it with an unpacked source archive, in about six minutes. It copies the netlists to a
+temporary folder and starts no other program for them. A first survey, of 444 netlists with scripts, had found 65 that run.
+
+The first error of the 342 netlists that failed in Ohmic at the third count, by its reason:
+
+| Reason | Netlists | Of these ngspice runs |
 | --- | --- | --- |
-| Runs | 65 | 104 |
-| Stopped after 12 s, as is ngspice | 1 | 2 |
-| Needs a model that is missing (BSIM, HiSIM, SOI, Verilog-A at that time, ...) or a missing file | 167 | 197 |
-| Refused for another reason | 211 | 141 |
+| Device simulation of CIDER: `nbjt`, `numos`, `numd` | 57 | 0 |
+| An `N` or `A` element whose compiled model is loaded elsewhere, or not at all | 40 | 0 |
+| A model that Ohmic does not have: BSIM-SOI, BSIM1, BSIM2 and HICUM built in, MESA and HFET | 38 | 32 |
+| Nothing to simulate: a part of a netlist, or a script without an analysis | 35 | 3 |
+| Digital libraries of PSpice without their dialect, and nodes that are digital and analog | 26 | 24 |
+| A file that is not in the archive or has another name | 19 | 0 |
+| A script starts another program, which `--allow-shell` permits | 15 | 7 |
+| `d_cosim` and `d_process`, which run foreign programs | 15 | 8 |
+| A list or a word without `=` in a model | 8 | 6 |
+| The same name for two models | 7 | 4 |
+| Everything else, no reason more than five times | 82 | 49 |
 
-About 30 decks moved to the third row because the first message was about something else. The largest reasons in the last row:
-
-| Reason | Decks |
-| --- | --- |
-| The script simulates nothing. ngspice reports an error for 25 of them, too | 28 |
-| Commands that Ohmic lacks: `osdi_bind`, `pss` and load-pull (both since added) and others. `circbyline`, `label` and more exist since then | 27 |
-| Digital libraries and nodes that are digital and analog. ngspice refuses 19 of them | 21 |
-| Models that are not defined under their own name, most of them binned BSIM models | 19 |
-| `shell`, which is off by default | 9 |
-| `ddt()` in expressions, and `agauss()`. Both exist since then | 4 |
-
-A deck can count in several rows. Both tables are from before BSIM3, BSIM4 and models in bins existed here, so
-the rows that name them are too high now. The survey has not been repeated.
-
-A second survey counts all 602 files ending in `.cir`, `.sp`, `.net` or `.spice` or with a script, also those that are
-only parts of a netlist. Before and after the work on random functions, several circuits, `goto`, digital nodes in
-scripts and computed outputs:
-
-| Outcome | Before | After | ngspice 47, 60 s |
-| --- | --- | --- | --- |
-| Runs, of 420 with a script | 86 | 95 | 284 |
-| Runs, of 182 without | 23 | 24 | 69 |
-| Stopped after 12 s | 1 | 1 | 39 |
-
-Of what remains, `stop` and `resume`, `psd`, `show`, `mtimeavg` and `snload` are commands and functions of
-scripts. Most other decks need a model or a file.
+Since then Ohmic takes nodes that are digital and analog, models of the same name, texts and words without `=` in models, and names of files in
+another case. Of the 82 netlists that only ngspice runs, 40 need a transistor model that is missing: BSIM-SOI 19, HICUM 10, MESA 7, HFET 2, BSIM1 and
+BSIM2 2. The others start programs with `shell`, use `stop`, `resume` and `snsave`, `d_cosim`, `.probe` of powers, diodes with a
+thermal node, or oscillators that `.pss` does not solve here.
 
 ## Parallel work
 
@@ -343,8 +353,9 @@ not edit the same files.
 | Web page | `wasm`, `web` | after M1 |
 | Command line and docs | `session`, `cli`, `docs` | M1 |
 | GPU | `gpu` | M2 |
-| Mixed-signal, scripts, Verilog-A | `event`, `control`, `veriloga` | M3 to M6 |
-| Later | `xspice`, `rf` | M4 to M7 |
+| Mixed-signal, scripts, Verilog-A, Verilog | `event`, `control`, `veriloga`, `verilog` | M3 to M8 |
+| Steady states | `rf` | M4 to M7 |
+| Python package | `python` | M4 |
 
 ## Testing
 

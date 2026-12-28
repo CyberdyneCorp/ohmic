@@ -10,6 +10,7 @@ import type { Circuit } from "../model/netlist";
 import type { Viewport } from "../view/viewport";
 import { Bar } from "./bar";
 import { Layer, Scene } from "./layer";
+import { levelsOf } from "./levels";
 import { findCurrents, Recording } from "./recording";
 import { usualRate } from "./rates";
 import { loadSettings, saveSettings, type Settings } from "./settings";
@@ -217,7 +218,7 @@ export class Flow {
     const live = livePins(this.#circuit);
     const nodes = [...new Set(names.values())];
     const pins = live.map(({ terminals }) => terminals);
-    const recording = new Recording(found.from, found.set, { pins, nodes });
+    const recording = new Recording(found.from, found.set, { pins, nodes, levels: levelsOf(this.#circuit) });
     // Statements may connect parts that the drawing does not have.
     const open = new Set(nets.filter((net) => !recording.isBalanced(pinsOfNet(net, live))));
     this.#unknown = [...open].filter((net) => !hasName(net)).map((net) => names.get(net) ?? "");

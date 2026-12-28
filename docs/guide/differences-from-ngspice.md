@@ -54,7 +54,7 @@ These are errors that name the statement, unless noted.
 | `--param` or a sweep of a parameter that does not exist | | Error |
 | Events in Verilog-A | OpenVAF refuses `cross`, `above`, `timer`, `transition`, `slew` and `last_crossing`. It compiles `absdelay`, but ngspice then has no delay, in `.tran` and `.ac` | [All of them work](verilog-a.md#events-and-waveforms) |
 | Verilog logic | `d_cosim` with a library that Verilator or Icarus Verilog has compiled before | `.hdl "file.v"` and an `N` element read the [source](verilog.md); the page lists what of the language is missing |
-| Modules with analog and digital parts | None. OpenVAF compiles only the analog subset | `.hdl "file.vams"` reads [Verilog-AMS](verilog-ams.md), without `wreal` |
+| Modules with analog and digital parts | None. OpenVAF compiles only the analog subset | `.hdl "file.vams"` reads [Verilog-AMS](verilog-ams.md), with nets that carry real numbers (`wreal`) |
 | Netlists for PSpice, LTspice and HSPICE | `set ngbehavior=...` rewrites their text, for one file with `ps`, for all with `psa` | One [dialect](dialects.md) for the netlist and all its files. `ngbehavior` in a script chooses that of netlists it loads |
 | `.meas` `avg`, `integ` and `rms` | `avg` joins `from` to the second sample inside the window and leaves out the first; `rms` and `integ` use other sums where samples are equally spaced. With few points per window that is some per cent | Exact for straight lines between the samples |
 | `.meas` for an analysis that is not requested | Silent or an error | Warning |
@@ -107,7 +107,8 @@ These are errors that name the statement, unless noted.
 | `trnoise`, `trrandom` | Other values in every run | The same values every time `ohmic` runs, other ones in every analysis of a script. At all `.step` points they are the same |
 | `agauss()` and other random functions | Other values in every run, unless `.options seed` is given | The same values every time, from seed 1. The numbers differ from those of ngspice for the same seed |
 | `.func f(n) {v(n)}` called as `f(out)` | Reads the node `n` | Reads the node `out`. Reads `n` when the argument is a value, as in `f(3)`, and there is a node `n` |
-| `limit(x, low, high)` in a parameter | Another number: 4 for `limit(1,1,3)` | `x` kept between `low` and `high`, as in sources |
+| `limit(x, low, high)` | In a parameter another number: 4 for `limit(1,1,3)`. In a `B` source 0, without a message | `x` kept between `low` and `high` |
+| `pi` in a parameter | Not defined, an error. `B` sources know it | 3.14159..., also when no `.param` defines it |
 | `X1 a s r=5k` where `s` has the default `r=agauss(1k,10,3)` | Ignores the `5k` and draws from the default | `r` is 5k in this instance |
 | Statements after `.end` | Read | Not read, with a warning |
 | Bipolar excess phase `ptf` | Differs between AC and transient | One filter in every analysis |

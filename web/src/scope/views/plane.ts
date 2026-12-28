@@ -2,7 +2,7 @@
 
 import { extremesOf } from "../dsp/decimate";
 import type { Range } from "../model/axis";
-import { extent, nameOf, pick, type Scene } from "../model/scene";
+import { wholeExtent, nameOf, pick, type Scene } from "../model/scene";
 import type { Box } from "../model/state";
 import { legendOf, type PlanePlot, type Trace, tracesOf } from "./plot";
 import { timeAxis } from "./time";
@@ -22,6 +22,11 @@ export function boxAround(traces: readonly Trace[], points: [x: number, y: numbe
     y: range(traces.map(({ y }) => y), points.map(([, y]) => y)),
   };
 }
+
+export const heldBox = ({ hold, table, view }: Scene, { x, y }: Box): Box => ({
+  x: hold(`${table.key} ${view} x`, x),
+  y: hold(`${table.key} ${view} y`, y),
+});
 
 /** What the user chose, unless it lies beside everything. */
 export function planeBox({ state, view }: Scene, full: Box): Box {
@@ -49,7 +54,7 @@ export function xyPlot(scene: Scene): PlanePlot | null {
     }));
     return { ...piece, unit: y.unit };
   });
-  const full = boxAround(traces);
+  const full = heldBox(scene, boxAround(traces));
   const units = new Set(traces.map(({ unit }) => unit));
   return {
     kind: "plane",
@@ -70,6 +75,6 @@ export function xyPlot(scene: Scene): PlanePlot | null {
 /** What the time view shows, or all of a sweep. */
 function partOf(scene: Scene): { low: number; high: number } {
   if (scene.table.kind === "time") return timeAxis(scene);
-  const [low, high] = extent(scene.curves);
+  const [low, high] = wholeExtent(scene);
   return { low, high };
 }

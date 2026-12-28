@@ -10,7 +10,6 @@ use crate::code;
 use crate::derived::DeviceQuantity;
 use crate::draws::Draws;
 use crate::elaborate::Elaborator;
-use crate::link::digital_voltage;
 use crate::memory::Remembered;
 use crate::request::device_name;
 use crate::scope::ScopeId;
@@ -192,7 +191,7 @@ impl Environment for Circuit<'_> {
                 Ok(self.input(unknown, 1.0))
             }
             Ok(unknown) if self.elaborator.digital.contains_key(&unknown) => {
-                Err(digital_voltage(self.elaborator.scopes.dialect, span))
+                Err(self.elaborator.no_voltage(unknown, span))
             }
             _ => {
                 let message = format!("no element connects to the node `{node}`");

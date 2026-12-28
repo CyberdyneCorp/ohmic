@@ -100,3 +100,6 @@ full current of 200 mA, but no voltage. The power is the product and is zero at 
 between. At 10 kΩ it is only 9.9 mW<!-- = circuit 1: power with .step param load list 10k -->.
 
 </details>
+
+[Structure](spice-language/structure.md) in the course on the SPICE language shows what else parameters can do: functions,
+blocks with values of their own, and conditions.

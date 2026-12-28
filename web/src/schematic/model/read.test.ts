@@ -25,7 +25,7 @@ test("every example survives saving", () => {
 test.each([
   ["no JSON", "not a saved drawing", "{"],
   ["a list", "damaged", []],
-  ["another version", "version 3", { ...base, version: 3 }],
+  ["another version", "version 9", { ...base, version: 9 }],
   ["no components", "no components", { ...base, components: undefined }],
   [
     "an unknown kind",
@@ -60,10 +60,10 @@ test.each([
   expect(read).toThrow(message);
 });
 
-test("a drawing of version 1 opens, and is saved as version 2", () => {
+test("a drawing of version 1 opens, and is saved as version 3", () => {
   const nets = { from: { x: 0, y: 0 }, to: { x: 4, y: 0 } };
   const document = readSchematic({ ...base, version: 1, components: [resistor], wires: [nets] });
-  expect(document.version).toBe(2);
+  expect(document.version).toBe(3);
   expect(document.components).toEqual([resistor]);
   expect(readSchematic(JSON.parse(JSON.stringify(document)))).toEqual(document);
 });

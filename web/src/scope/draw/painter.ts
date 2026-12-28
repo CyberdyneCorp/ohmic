@@ -255,10 +255,11 @@ export class Painter {
   }
 
   /** A trace with its glow. */
-  #stroke(path: Path2D, { channel, tone, strong, dashed }: Trace): void {
+  #stroke(path: Path2D, { channel, tone, strong, dashed, kept }: Trace): void {
     const context = this.#context;
     context.strokeStyle = traceColour(this.#theme, channel, tone, strong);
-    context.setLineDash(dashed ? [5, 5] : []);
+    // Long dashes for another run, so that it differs from what is dashed in its own.
+    context.setLineDash(kept !== undefined ? [9, 4] : dashed ? [5, 5] : []);
     if (strong && !dashed) {
       context.globalAlpha = 0.16;
       context.lineWidth = 7;

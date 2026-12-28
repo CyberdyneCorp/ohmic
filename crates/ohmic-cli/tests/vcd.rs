@@ -5,7 +5,8 @@
 use std::path::Path;
 use std::process::Command;
 
-use ohmic_base::vcd::Reader;
+use ohmic_base::vcd::{Reader, Value};
+use ohmic_results::read_raw;
 
 /// Runs a netlist beside its module. Returns the exit code, the messages and the file.
 fn ohmic(name: &str, module: &str, deck: &str, options: &[&str]) -> (i32, String, String) {
@@ -156,4 +157,74 @@ fn a_dump_plays_again_in_another_circuit() {
     let (code, messages, _) = ohmic("vcd_again", &first, &wrong, &["--bus", "b[1:0]"]);
     assert_eq!(code, 2);
     assert!(messages.contains("the file has no signal `n1.p`"), "{messages}");
+}
+
+const NUMBERS: &str = "`timescale 1ns/1ps\nmodule steps(output wreal y, output wreal [1:0] pair);\n\
+    real s;\nassign y = s, pair[1] = -s, pair[0] = 2 * s;\n\
+    initial begin s = 0.25; #10 s = 1.75; $display(\"%.2f %g %e\", s, y, s); #10 s = -0.5; end\n\
+    endmodule\n";
+const NUMBERS_DECK: &str = "Numbers\n.hdl own.v\nN1 y [p1 p0] steps\nR1 p1 0 1k\n.tran 1n 30n\n\
+    .meas tran middle find v(y) at=15n\n.meas tran most max v(p0)\n.save v(y) v(p0) v(p1)\n.end\n";
+
+#[test]
+fn real_numbers_on_nets_are_in_every_output() {
+    let run = |format: &[&str]| {
+        let (code, messages, vcd) = ohmic("vcd_numbers", NUMBERS, NUMBERS_DECK, format);
+        assert_eq!(code, 0, "{messages}");
+        (messages, vcd)
+    };
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("vcd_numbers");
+    let (messages, text) = run(&[]);
+    assert!(messages.contains("1.75 0.25 1.750000e+00"), "{messages}");
+    assert!(text.contains("$var real 64 ") && !text.contains(" p1 $end"), "{text}");
+    let steps = |name: &str| -> Vec<(u32, f64)> {
+        let mut reader = Reader::new(&text).unwrap();
+        let named = reader.names().iter().find(|named| named.path == name).unwrap().clone();
+        let tick = reader.tick().seconds();
+        let changes = reader.by_ref().map(Result::unwrap);
+        let own = changes.filter(|change| change.signal == named.signal);
+        own.map(|change| match change.value {
+            Value::Real(value) => ((change.time as f64 * tick / 1e-9).round() as u32, value),
+            other => panic!("{other:?}"),
+        })
+        .collect()
+    };
+    assert_eq!(steps("circuit.y"), [(0, 0.25), (10, 1.75), (20, -0.5)]);
+    assert_eq!(steps("circuit.p0"), [(0, 0.5), (10, 3.5), (20, -1.0)]);
+
+    run(&["-o", "x.csv"]);
+    let csv = std::fs::read_to_string(folder.join("x.csv")).unwrap();
+    let mut lines = csv.lines().map(|line| line.split(',').collect::<Vec<_>>());
+    let head = lines.next().unwrap();
+    let column = head.iter().position(|name| name.contains("v(y)")).unwrap();
+    let mut found: Vec<f64> = lines.map(|line| line[column].parse().unwrap()).collect();
+    found.dedup();
+    assert_eq!(found, [0.25, 1.75, -0.5], "{csv}");
+
+    run(&["-o", "x.raw"]);
+    let raw = std::fs::File::open(folder.join("x.raw")).unwrap();
+    let table = read_raw(std::io::BufReader::new(raw)).unwrap().remove(0).table;
+    let names: Vec<&str> = table.info.variables.iter().map(|found| found.name.as_str()).collect();
+    let mut found = table.columns[names.iter().position(|name| *name == "v(y)").unwrap()].clone();
+    found.dedup();
+    assert_eq!(found, [0.25, 1.75, -0.5]);
+}
+
+#[test]
+fn numbers_on_nets_are_measured_and_printed() {
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("vcd_numbers_shown");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("own.v"), NUMBERS).unwrap();
+    let deck = NUMBERS_DECK.replace(".end\n", ".print tran v(y) v(p0)\n.end\n");
+    std::fs::write(folder.join("deck.cir"), deck).unwrap();
+    let mut program = Command::new(env!("CARGO_BIN_EXE_ohmic"));
+    let output = program.args(["run", "deck.cir"]).current_dir(&folder).output().unwrap();
+    let text = String::from_utf8_lossy(&output.stdout).into_owned();
+    assert!(output.status.success(), "{text}");
+    let value = |name: &str| {
+        let line = text.lines().find(|line| line.trim_start().starts_with(name));
+        line.unwrap_or_else(|| panic!("{text}")).to_owned()
+    };
+    assert!(value("middle").contains("1.75") && value("most").contains("3.5"), "{text}");
+    assert!(text.contains("v(y)") && text.contains("v(p0)"), "{text}");
 }

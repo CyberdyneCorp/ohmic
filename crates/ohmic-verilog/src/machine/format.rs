@@ -3,6 +3,7 @@
 use super::State;
 use crate::bits::{Bit, Bits, Limb};
 use crate::design::{Design, Format, Message, Piece, Shown, Style};
+use crate::open;
 
 impl State {
     pub(super) fn text(&mut self, design: &Design, message: &Message) -> String {
@@ -160,6 +161,8 @@ fn time(bits: &Bits, unit: u64, format: Format) -> String {
 fn real(value: f64, format: Format) -> String {
     let digits = format.digits.unwrap_or(6);
     let text = match format.style {
+        _ if open::is_open(value) => "z".to_owned(),
+        _ if open::is_unknown(value) => "x".to_owned(),
         Style::Real('e') => exponential(value, digits),
         Style::Real('f') => format!("{value:.digits$}"),
         Style::Real('g') => general(value, digits.max(1), true),

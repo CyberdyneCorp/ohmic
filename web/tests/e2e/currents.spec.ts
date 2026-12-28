@@ -27,6 +27,14 @@ async function ready(page: Page): Promise<() => void> {
   return expectNoProblems;
 }
 
+/** Presses the button. If the first run was slow, the page asks for Run instead of running again. */
+async function turnOn(page: Page): Promise<void> {
+  await toggle(page).click();
+  const waits = bar(page).getByText("Run the circuit to see them");
+  await expect.poll(async () => (await waits.isVisible()) || (await painted(page)) > 500).toBe(true);
+  if (await waits.isVisible()) await page.keyboard.press("ControlOrMeta+Enter");
+}
+
 test("charges move after a run, and can be led through time", async ({ page }) => {
   const expectNoProblems = await ready(page);
   await expect(toggle(page)).toHaveAttribute("aria-pressed", "true");
@@ -60,7 +68,7 @@ test("the key and the button turn them off, and the browser remembers it", async
   await show(page, "Schematic");
   await expect(toggle(page)).toHaveAttribute("aria-pressed", "false");
   // The result has no currents then, so the circuit runs once more.
-  await toggle(page).click();
+  await turnOn(page);
   await expect.poll(() => time(page)).toBeGreaterThan(5);
 });
 
@@ -68,7 +76,7 @@ test("they rest for people who want less motion", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await ready(page);
   await expect(toggle(page)).toHaveAttribute("aria-pressed", "false");
-  await toggle(page).click();
+  await turnOn(page);
   await expect.poll(() => painted(page)).toBeGreaterThan(500);
   await expect(bar(page).getByRole("button", { name: "Play" })).toBeVisible();
   expect(await time(page)).toBe(0);

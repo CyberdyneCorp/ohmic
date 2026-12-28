@@ -30,7 +30,11 @@ export type Rule =
   /** Anything that the simulator reads. */
   | "text"
   /** The pins of a block: see `block.ts`. */
-  | "pins";
+  | "pins"
+  /** The name of a file with Verilog. */
+  | "file"
+  /** The text of a file. */
+  | "source";
 
 export interface Parameter extends ParameterDefinition {
   rule: Rule;
@@ -326,6 +330,70 @@ const AMPLIFIERS = [
   }),
 ];
 
+const LEVELS = [
+  parameter("vhigh", "Level of 1", "V", "5", "number"),
+  parameter("vlow", "Level of 0", "V", "0", "number"),
+];
+const DELAY = parameter("delay", "Delay", "s", "10n", "not-negative");
+const START = parameter("start", "Output at the start", "", "0", "number", { choices: ["0", "1"] });
+
+const single = (kind: ComponentKind, title: string) =>
+  define(kind, "logic", title, "N", {
+    pins: [pin("a", 0, 0), pin("y", 4, 0)],
+    parameters: [DELAY, ...LEVELS],
+    body: { left: 0, top: -0.9, right: 4, bottom: 0.9 },
+  });
+
+const gate = (kind: ComponentKind, title: string) =>
+  define(kind, "logic", title, "N", {
+    pins: [pin("a", 0, 0), pin("b", 0, 2), pin("y", 5, 1)],
+    parameters: [DELAY, ...LEVELS],
+    body: { left: 0, top: -0.3, right: 5, bottom: 2.3 },
+  });
+
+/** A vector gets one pin, or a pin for each of its bits. */
+export const [ONE_PIN, EACH_BIT] = ["one pin", "a pin for each bit"] as const;
+
+const COUNTER = `// Counts the rising edges of its clock.
+\`timescale 1ns / 1ps
+
+module counter #(parameter bits = 4) (
+    input clk,
+    output reg [bits-1:0] q
+);
+    initial q = 0;
+    always @(posedge clk) q <= #10 q + 1;
+endmodule
+`;
+
+const LOGIC = [
+  single("inverter", "Inverter"),
+  single("buffer", "Buffer"),
+  gate("and", "AND gate"),
+  gate("nand", "NAND gate"),
+  gate("or", "OR gate"),
+  gate("nor", "NOR gate"),
+  gate("xor", "XOR gate"),
+  define("flipflop", "logic", "D flip-flop", "N", {
+    pins: [pin("d", 0, 0), pin("clk", 0, 2), pin("q", 5, 0), pin("qn", 5, 2)],
+    parameters: [DELAY, START, ...LEVELS],
+    body: { left: 0, top: -1, right: 5, bottom: 3 },
+  }),
+  define("module", "logic", "Block with Verilog", "N", {
+    // They are the ports of the module: see `logic.ts`.
+    pins: [],
+    parameters: [
+      parameter("module", "Module", "", "counter", "model"),
+      parameter("file", "File", "", "counter.v", "file"),
+      parameter("source", "Source", "", COUNTER, "source"),
+      parameter("vectors", "Vectors have", "", ONE_PIN, "text", { choices: [ONE_PIN, EACH_BIT] }),
+      ...LEVELS,
+      parameter("more", "Parameters, such as bits=8", "", "", "text", { optional: true }),
+    ],
+    body: { left: 0, top: -1, right: 6, bottom: 1 },
+  }),
+];
+
 const BLOCKS = [
   define("block", "blocks", "Any other element", "E", {
     // Those of its first values. `block.ts` gives the real ones.
@@ -346,6 +414,7 @@ export const CATALOGUE = [
   ...SOURCES,
   ...SEMICONDUCTORS,
   ...AMPLIFIERS,
+  ...LOGIC,
   ...BLOCKS,
 ] satisfies ComponentCatalogue;
 

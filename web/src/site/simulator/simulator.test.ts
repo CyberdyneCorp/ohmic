@@ -3,10 +3,12 @@ import type { Circuit, WorkbenchEvents, WorkbenchHandle } from "../../contracts"
 import { emptySchematic } from "../../contracts";
 import { Emitter } from "../../emitter";
 import { findDeck } from "../../examples/decks";
+import { loadFixture } from "../../fixtures";
 import { SCHEMATIC_EXAMPLES } from "../../schematic";
 import { SimulatorView } from "./index";
 import { INITIAL_LAYOUT, parseLayout, toggle, tracks } from "./layout";
 import { checkCircuit, decodeCircuit, encodeCircuit, HANDED_OVER, isSmall, MOST_LINK, packCircuit } from "./link";
+import { createMenu } from "./menu";
 import { Panes } from "./panes";
 
 const netlist: Circuit = { kind: "netlist", netlist: { text: "Grüße\nR1 a 0 1k\n", files: { "a.inc": "x" } } };
@@ -44,7 +46,7 @@ test("only what has the form of a circuit is accepted", () => {
   for (const wrong of [
     null,
     { kind: "netlist", netlist: { text: 1, files: {} } },
-    changed({ version: 3 }),
+    changed({ version: 9 }),
     changed({ components: [{ ...component, kind: "toString" }] }),
     changed({ components: [{ ...component, rotation: 45 }] }),
     changed({ wires: [{ id: "w", from: { x: 0.5, y: 0 }, to: { x: 1, y: 0 } }] }),
@@ -181,6 +183,24 @@ test("the last circuit comes back, and a broken link says so", async () => {
   view.destroy();
 });
 
+test("a result without waveforms opens its pane, unless the circuit ran by itself", async () => {
+  vi.stubGlobal("matchMedia", (media: string) => Object.assign(new EventTarget(), { matches: true, media }));
+  const { bench, events } = fakeBench();
+  const view = new SimulatorView(async () => bench);
+  await view.follow(new URLSearchParams({ circuit: "abc" }));
+  const title = view.element.querySelector<HTMLElement>("#pane-readings-title");
+  const isOpen = () => title?.getAttribute("aria-expanded");
+  if (isOpen() === "true") title?.click();
+  const result = { ...(await loadFixture("failed")), sets: [] };
+  events.emit("result", result);
+  expect(isOpen()).toBe("false");
+  events.emit("run", null);
+  events.emit("result", result);
+  expect(isOpen()).toBe("true");
+  view.destroy();
+  vi.unstubAllGlobals();
+});
+
 test("a change is kept when the page is left before the pause is over", async () => {
   const { bench, events } = fakeBench();
   const view = new SimulatorView(async () => bench);
@@ -215,4 +235,27 @@ test("a bench that cannot be loaded gives a message", async () => {
   const view = new SimulatorView(() => Promise.reject(new Error("offline")));
   await new Promise((done) => setTimeout(done));
   expect(view.element.querySelector(".tools-notice")?.textContent).toContain("could not be loaded");
+});
+
+test("the menu closes after a command, with Escape and beside it, but not after a switch", () => {
+  const command = Object.assign(document.createElement("button"), { type: "button" });
+  const box = Object.assign(document.createElement("input"), { type: "checkbox" });
+  const menu = createMenu(command, box);
+  document.body.append(menu);
+  const more = menu.querySelector<HTMLButtonElement>(".tools-more")!;
+  const isOpen = () => more.getAttribute("aria-expanded") === "true";
+  more.click();
+  box.click();
+  expect(isOpen()).toBe(true);
+  command.focus();
+  command.click();
+  expect([isOpen(), document.activeElement === more]).toEqual([false, true]);
+  more.click();
+  box.focus();
+  box.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  expect([isOpen(), document.activeElement === more]).toEqual([false, true]);
+  more.click();
+  document.body.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+  expect(isOpen()).toBe(false);
+  menu.remove();
 });

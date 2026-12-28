@@ -43,6 +43,9 @@ pub(crate) enum WatchKind {
     Timer,
     /// The value is a number from the digital half, whose change is the event.
     Change,
+    /// The values are what moves, the distance, the tolerances of time and value, and what
+    /// enables it. The side is the value at the last event.
+    Moved,
 }
 
 /// How many values a [`Watch`] has.
@@ -427,6 +430,19 @@ impl Tracer<'_> {
                     self.number_or(*enable, 1.0)?,
                 ],
             ),
+            Event::Moved { value, delta, tolerances, enable } => {
+                let distance = self.real_number(*delta)?;
+                let message = "the distance of `absdelta` is negative";
+                self.require_not_negative(distance, self.place(*delta), message)?;
+                let values = [
+                    self.real_number(*value)?,
+                    distance,
+                    self.tolerance(tolerances.time)?,
+                    self.tolerance(tolerances.value)?,
+                    self.number_or(*enable, 1.0)?,
+                ];
+                (WatchKind::Moved, values)
+            }
             Event::Timer { start, period, tolerance, enable } => (
                 WatchKind::Timer,
                 [

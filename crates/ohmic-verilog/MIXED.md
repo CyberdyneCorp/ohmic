@@ -23,7 +23,8 @@ Why flat? The analog compiler knows no hierarchy, and Newton's method gains noth
 name, so no matrix has more unknowns than needed. The digital side is flat already.
 
 `.v` files are digital Verilog. All others go to the analog compiler, except `.vams` files with `always`, `initial`, `assign`, `reg`,
-`wire`, instances, `connectmodule` or `connectrules`. The rule is about words that Verilog-A does not have, so no file changes its meaning.
+`wire`, `posedge`, `negedge`, instances, `connectmodule`, `connectrules`, or a net of a discrete discipline such as `logic`. The rule is about
+what Verilog-A does not have, so no file changes its meaning. A variable may still be called `logic`, which is not a reserved word.
 
 ## The border
 
@@ -71,6 +72,30 @@ So the numbers are equal by construction. With `connectrules`, the matching conn
 one for all digital ports of one kind at a net if the rule is `merged`, else one for each port. A net with ports in both directions gets one for each
 port in any case, since a shared digital side would let the ports hear themselves.
 
+## Nets with real numbers
+
+A `wreal` (LRM 3.7) is a signal of the digital store like any other, with 64 bits for each number and a mark. A range makes an array. So delays, events,
+undo, dumps and bounds needed nothing new, and a design without such nets is the same as before.
+
+- **Which wires become one.** LRM 3.7 says that a `wire` at a `wreal` port is one. That is looked up through the hierarchy before a module is
+  written out, as the discipline of a net is. An analog net stays analog, and meets the numbers of its ports.
+- **Drivers.** LRM 6.5.3 allows one, and the second one is an error of the elaboration. `wrealZState` is not in the manual, and no public document defines
+  how several numbers become one. So only a module that uses this state may have more drivers, and the result is defined just where it is beyond doubt: one
+  number. Two of them are found at the end of a point of time, since drivers that hand over in different regions overlap for a moment.
+- **No number.** The two states are quiet NaNs with bits of their own (`open.rs`). They pass through assignments and ports untouched. Calculations could
+  lose the bits, and differently on each processor, so a NaN that comes from one of them is replaced by `wrealXState`.
+
+In the netlist, numbers live in `Reals` of `ohmic-event`, with those of XSPICE. The output of a module is a device there whose value comes from outside. The kernel
+keeps a copy of the numbers that modules read; at each time the numbers change first, then the modules run.
+
+A pin on an analog node reads it through a *probe*. A module with one is treated like a mixed module: its events end the time step, and it runs at
+the accepted point with the exact voltage. That is why the voltage needs no interpolation, and why nothing has to be undone. Between events, the
+voltage is compared with the last number that was sent. The manual has no built-in connect modules for `wreal`; its example uses `absdelta`, and `vdelta` is that
+distance. The step is not cut at the crossing of `vdelta`, as the manual asks of `absdelta` too.
+
+At an operating point the kernel and the numbers alternate up to 1000 times, and the solver and the event side 300 times more than without probes. A voltage that
+differs by less than one part in 10^9 counts as the same, or a loop would never end.
+
 ## What is left out
 
-`wreal` is step 4 of milestone M8. Other parts that are missing are errors with their name. The guide has the list.
+Parts that are missing are errors with their name. The guide has the list.

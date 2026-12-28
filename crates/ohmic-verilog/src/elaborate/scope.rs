@@ -64,6 +64,11 @@ impl View {
     pub(super) fn width(&self) -> u32 {
         self.vector.unwrap_or(Extent::BIT).count() as u32
     }
+
+    /// The width with all elements of the arrays.
+    pub(super) fn all_bits(&self) -> u32 {
+        self.width() * self.arrays.iter().map(|array| array.count() as u32).product::<u32>()
+    }
 }
 
 /// An analog net.
@@ -103,6 +108,8 @@ pub(super) struct Scope {
     pub(super) has_implicit_nets: bool,
     /// The names that are ports.
     pub(super) ports: HashSet<Arc<str>>,
+    /// Those of them that something is connected to, for `$port_connected`.
+    pub(super) connected: HashSet<Arc<str>>,
     /// Counts the generated parts, for the names of their blocks.
     pub(super) generated: usize,
     /// The number of the module in its file.
@@ -134,6 +141,7 @@ impl Elaborator<'_> {
             timescale: around.timescale,
             has_implicit_nets: around.has_implicit_nets,
             ports: HashSet::new(),
+            connected: HashSet::new(),
             generated: 0,
             module: around.module,
             given: HashSet::new(),
@@ -177,6 +185,15 @@ impl Elaborator<'_> {
         }
         let message = format!("there is no function or task `{}` here", word.text);
         Err(Problem::error(code::UNKNOWN_NAME, word.place, message).into())
+    }
+
+    /// Whether something is connected to a port of the module around a scope.
+    pub(super) fn is_connected(&self, scope: ScopeId, word: &Word) -> Checked<bool> {
+        let module = self.scope(self.module_around(scope));
+        if !module.ports.contains(&word.text) {
+            return Err(Self::wrong_kind(word.place, &word.text, "a port of this module"));
+        }
+        Ok(module.connected.contains(&word.text))
     }
 
     pub(super) fn unknown_name(word: &Word) -> Box<Problem> {

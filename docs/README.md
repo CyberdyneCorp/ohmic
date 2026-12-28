@@ -5,7 +5,7 @@ Markdown and must read well on GitHub too. This file is for writers and is not o
 
 | Folder | Part of the page |
 | --- | --- |
-| [`tutorial`](tutorial/README.md) | Lessons in SPICE, for somebody who has never used it |
+| [`tutorial`](tutorial/README.md) | Three courses: Learn SPICE, the SPICE language (`spice-language`), and Verilog-A and Verilog-AMS (`verilog-ams`) |
 | [`guide`](guide/README.md) | How Ohmic does things |
 | [`library`](library/README.md) | Ohmic inside other programs |
 | `performance.md`, `gpu.md`, `plan.md` | The project |
@@ -20,7 +20,8 @@ netlist editor uses as well. The list of crates comes from their `Cargo.toml`.
    engines show it.
 2. Name it in a list of the `README.md` of its folder, with the link first:
    `2. [Filters](filters.md): what a capacitor does to a sine`. The lists give the order in the navigation, and the text of the link
-   the name there.
+   the name there. In the `README.md` of the tutorial, each heading with a list is a course with its own part of the navigation. The
+   pages of a course may stand in a folder, as `[Models](spice-language/models.md)`.
 3. Run `npm run dev` in `web` and open `http://localhost:5173/ohmic/docs/`. The page follows every change of the text.
    `npm run wasm` is needed once before, for the button **Run**.
 
@@ -42,7 +43,12 @@ netlist with a `.control` script has no buttons, as only the program runs script
 
 Two tests run every such block: `just test` with the program, where a warning is a failure too, and `just web-test` with the
 simulator of the page. A block that starts with ` ```text output ` below the netlist shows lines of what the program prints for it. Every line must be there, and
-every error and warning of the run must be among them. So a netlist may fail when the text says how. Use ` ```spice ` for lines that are not a whole netlist.
+every error and warning of the run must be among them. A line `= help:` that the program prints below a message belongs below it here, too. So a netlist may fail when the text says how. Use ` ```spice ` for lines that are not a whole netlist.
+
+### Files that a netlist reads
+
+A block that starts with ` ```verilog file=diode.va ` or ` ```spice file=parts.lib ` is a file. A netlist of the same page that names it with `.hdl`, `.include` or
+`.lib` reads it, in the tests as on the page, and readers can change it there. A name may occur once on a page.
 
 ## Numbers
 
@@ -79,8 +85,8 @@ Code in Rust stands in ` ```rust ` blocks, each a whole program with `main`. The
 `docs/library` to the module `documentation` in `crates/ohmic-session/src/lib.rs`. A test fails when one is missing.
 
 Programs in Python stand in ` ```python ` blocks, in `library/other-languages.md` and `guide/server.md`. A test of `ohmic-cli` runs them and compares
-what they print with the text behind the block: either `It prints:` and a ` ```text ` block, or `` It prints `...`. `` Those in `library/python.md` need the package, so
-`just python-test` runs them. The web page and the
+what they print with the text behind the block: either `It prints:` and a ` ```text ` block, or `` It prints `...`. `` Those in `library/python.md` and `tutorial/python.md` need the package, so
+`just python-test` runs them. It also compares the picture `tutorial/gain.svg`; `UPDATE_DRAWINGS=1 just python-test` draws it again. The web page and the
 program for Node in `library/web-pages.md` have tests of their own, `library` in `web/tests`.
 
 Colours exist for `rust`, `sh`, `text`, `json`, `toml`, `python`, `js`, `ts`, `html` and `nginx`. Commands, and programs in any other place or language,

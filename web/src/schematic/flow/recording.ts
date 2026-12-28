@@ -39,6 +39,8 @@ export interface Sources {
   pins: readonly (readonly Terminal[])[];
   /** The names of the nodes whose voltages count. */
   nodes: readonly string[];
+  /** The voltages of 0 and 1 at digital nodes, which have no voltage in the result. */
+  levels?: ReadonlyMap<string, readonly [low: number, high: number]>;
 }
 
 export class Recording {
@@ -62,15 +64,20 @@ export class Recording {
   readonly #set: WaveformSet;
   #row: [before: number, after: number, share: number] = [0, 0, 0];
 
-  constructor(from: TerminalCurrents, set: WaveformSet, { pins, nodes }: Sources) {
+  constructor(from: TerminalCurrents, set: WaveformSet, { pins, nodes, levels }: Sources) {
     const columns = new Map(from.terminals.map(({ element, index }, at) => [`${element} ${index}`, at]));
-    const waves = new Map(set.waves.map(({ name, real }) => [name, real]));
+    const waves = new Map(set.waves.map((wave) => [wave.name, wave]));
     this.#from = from;
     this.#set = set;
     this.#columns = pins.map((terminals) =>
       terminals.flatMap(([element, index]) => columns.get(`${element} ${index}`) ?? []),
     );
-    this.#waves = nodes.map((node) => waves.get(`v(${node})`) ?? null);
+    this.#waves = nodes.map((node) => {
+      const { real, quantity } = waves.get(`v(${node})`) ?? {};
+      if (!real || quantity !== "logic") return real ?? null;
+      const [low, high] = levels?.get(node) ?? [0, 0];
+      return real.map((level) => low + level * (high - low));
+    });
     this.#scale = set.scale?.real ?? new Float64Array(1);
     this.start = from.times[0] ?? 0;
     this.end = from.times.at(-1) ?? 0;

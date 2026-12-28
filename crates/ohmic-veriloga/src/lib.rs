@@ -38,7 +38,7 @@ use names::Names;
 use ohmic_base::Severity;
 use preprocess::Preprocessor;
 
-pub use border::{Border, CHANGE, PART, UNKNOWN, compile_tokens};
+pub use border::{Border, CHANGE, MOVED, PART, UNKNOWN, compile_tokens};
 pub use device::Models;
 pub use form::{Library, Module};
 pub use limits::Limits;

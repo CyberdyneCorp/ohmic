@@ -62,6 +62,21 @@ export async function write(page: Page, text: string): Promise<void> {
 }
 
 export const run = (page: Page) => page.getByRole("button", { name: "Run the circuit" }).click();
+
+/**
+ * Runs what was just written. The button may turn into Stop under the pointer, because a
+ * change also runs by itself; the keys always start.
+ */
+export async function runWritten(page: Page): Promise<void> {
+  await page.getByRole("textbox", { name: "Netlist" }).press("ControlOrMeta+Enter");
+}
+
+/** A phone has the commands that are not so frequent behind a button. */
+export async function showCommands(page: Page): Promise<void> {
+  const more = page.getByRole("button", { name: "More" });
+  if ((await more.isVisible()) && (await more.getAttribute("aria-expanded")) === "false") await more.click();
+}
+
 export const lamp = (page: Page) => page.locator(".tools .lamp");
 export const scope = (page: Page) => page.locator('[data-pane="scope"]');
 export const readings = (page: Page) => page.locator(".readings");

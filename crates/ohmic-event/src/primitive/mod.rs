@@ -44,8 +44,8 @@ pub(crate) use check::{Checks, Shown};
 pub(crate) use flop::{Data, Flop, FlopOutput, Trigger, rising_edge};
 pub(crate) use gate::{Logic, LogicOutput};
 pub use gate::{Step, Wire};
-pub(crate) use interface::Resistance;
 pub use interface::{DigitalInput, DigitalOutput, HALF_WAY, Reference};
+pub(crate) use interface::{Resistance, SWITCHING};
 pub(crate) use memory::{Store, limits};
 pub(crate) use path::{PathOutput, Paths};
 pub(crate) use shape::{Array, Gates, Part};
@@ -165,13 +165,29 @@ pub struct VerilogInstance {
 }
 
 /// The digital nodes of a pin.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct VerilogPin {
     /// The one that it reads. For an `inout` pin on an analog node it is another
     /// one than that which it drives.
     pub reads: Option<Unknown>,
     /// The one that it drives.
     pub drives: Option<Unknown>,
+    /// Whether these are nodes with real numbers.
+    pub is_real: bool,
+    /// The analog node behind the one that it reads, and by how many volts that has to move before
+    /// the module hears of it.
+    pub probe: Option<(Unknown, f64)>,
+}
+
+/// A voltage to ground that follows a node with a real number.
+#[derive(Clone, Debug)]
+pub struct NumberOutput {
+    /// Its name.
+    pub name: String,
+    /// The node with the number.
+    pub net: Unknown,
+    /// The analog node.
+    pub node: Unknown,
 }
 
 /// All `U` devices and Verilog modules of a circuit.
@@ -181,6 +197,8 @@ pub struct Primitives {
     pub devices: Vec<Primitive>,
     /// The Verilog modules.
     pub modules: Vec<VerilogInstance>,
+    /// The voltages that follow the numbers of modules.
+    pub numbers: Vec<NumberOutput>,
     /// The `N` devices, from digital to analog.
     pub inputs: Vec<DigitalInput>,
     /// The `O` devices, from analog to digital.

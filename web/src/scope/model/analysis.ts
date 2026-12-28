@@ -9,7 +9,7 @@ import type { WindowName } from "../dsp/windows";
 import type { Range } from "./axis";
 import type { Channel } from "./channels";
 import type { Curve } from "./curves";
-import { extent, type Scene } from "./scene";
+import { wholeExtent, type Scene } from "./scene";
 import type { SpectrumScale } from "./state";
 
 const LEAST = 2 ** 10;
@@ -67,7 +67,7 @@ export function analysedRange(scene: Scene, screen: Range): Range {
   const cursors = scene.state.cursors.time;
   if (range === "screen") return screen;
   if (range === "cursors" && cursors) return [Math.min(...cursors), Math.max(...cursors)];
-  return extent(scene.curves);
+  return wholeExtent(scene);
 }
 
 export function sampled(
@@ -82,7 +82,7 @@ export function sampled(
   const from = Math.max(low, curve.x[0]!);
   const to = Math.min(high, curve.x[curve.x.length - 1]!);
   if (!(to > from)) return null;
-  const share = MOST / Math.max(1, scene.curves.length * scene.shown.length);
+  const share = MOST / Math.max(1, (scene.curves.length + (scene.kept?.curves.length ?? 0)) * scene.shown.length);
   const most = 2 ** Math.floor(Math.log2(share));
   const key = [channel.id, JSON.stringify(channel.source), from, to, wanted, window, whole, fundamental, most, scene.running];
   const recent = curve.once("samples", () => new Recent<Sampled>());

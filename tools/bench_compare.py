@@ -10,6 +10,10 @@ Programs run in turn, one at a time. The time is user and system CPU time,
 which other programs on the machine disturb less than elapsed time. Name the
 programs with NGSPICE and RUSTSPICE or have them on PATH; absent ones are left
 out.
+
+`--more` takes other circuits, with BSIM4, PSP103 and digital parts. For PSP103, `--models`
+names a folder that has `psp103.va` and, compiled by OpenVAF for ngspice, `psp103.osdi`
+in any of its folders. Without them that circuit is left out.
 """
 
 import argparse
@@ -28,7 +32,7 @@ import time
 from array import array
 from pathlib import Path
 
-from bench_circuits import CIRCUITS
+from bench_circuits import CIRCUITS, MORE
 
 # Tolerances of the references. ngspice gives up on some circuits with anything
 # tighter than the first, and on the rectifier with that as well.
@@ -76,11 +80,11 @@ def peak_memory(process):
     return int(found[1]) if found else 0
 
 
-def execute(command, limit):
-    """Run a command; return CPU seconds, wall seconds, peak MiB, exit code and output."""
+def execute(command, folder, limit):
+    """Run a command in a folder; return CPU seconds, wall seconds, peak MiB, exit code and output."""
     start = time.perf_counter()
     with tempfile.TemporaryFile() as log:
-        child = subprocess.Popen(command, stdout=log, stderr=log, stdin=subprocess.DEVNULL)
+        child = subprocess.Popen(command, cwd=folder, stdout=log, stderr=log, stdin=subprocess.DEVNULL)
         memory = 0
         while True:
             pid, status, usage = os.wait4(child.pid, os.WNOHANG)
@@ -168,16 +172,26 @@ def error(kind, reference, result):
 class Bench:
     """Runs circuits in a folder of its own."""
 
-    def __init__(self, programs, folder, limit):
+    def __init__(self, programs, folder, limit, models):
         self.programs, self.folder, self.limit = programs, Path(folder), limit
+        self.models = models
+
+    def with_model(self, program, circuit, text):
+        """Let a program find the model in Verilog-A that a circuit needs."""
+        (self.folder / ".spiceinit").write_text(
+            f"osdi '{self.models[circuit.model + '.osdi']}'\n" if circuit.model else "\n")
+        if not circuit.model or program.startswith("ngspice"):
+            return text
+        title, rest = text.split("\n", 1)
+        return f'{title}\n.hdl "{self.models[circuit.model + ".va"]}"\n{rest}'
 
     def run(self, program, circuit, text):
         """Run once; return the measurements, and the signal or a reason."""
         options, command = self.programs[program]
         deck, raw = self.folder / f"{program}.cir", self.folder / f"{program}.raw"
         raw.unlink(missing_ok=True)
-        deck.write_text(with_options(text, options))
-        cpu, wall, memory, code, output = execute(command(str(deck), str(raw)), self.limit)
+        deck.write_text(with_options(self.with_model(program, circuit, text), options))
+        cpu, wall, memory, code, output = execute(command(str(deck), str(raw)), self.folder, self.limit)
         signal = next(read_signals(raw, circuit.probe), None) if raw.exists() else None
         raw.unlink(missing_ok=True)
         if code or signal is None:
@@ -255,6 +269,8 @@ def show(circuit, distance, rows, refusals):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("circuits", nargs="*", help="names, or parts of names, of circuits")
+    parser.add_argument("--more", action="store_true", help="BSIM4, PSP103 and digital circuits in place of the others")
+    parser.add_argument("--models", type=Path, help="folder with psp103.va and psp103.osdi")
     parser.add_argument("--ohmic", default="target/release/ohmic")
     parser.add_argument("--repeat", type=int, default=5)
     parser.add_argument("--reltol", type=float, help="tolerance, for programs that read it")
@@ -266,14 +282,19 @@ def main():
     parser.add_argument("--json", type=Path, help="write the numbers to this file")
     arguments = parser.parse_args()
     find = lambda variable, program: os.environ.get(variable) or shutil.which(program)
-    programs = commands(arguments.ohmic, find("NGSPICE", "ngspice"), find("RUSTSPICE", "rustspice"))
+    programs = commands(str(Path(arguments.ohmic).resolve()), find("NGSPICE", "ngspice"), find("RUSTSPICE", "rustspice"))
     names = arguments.circuits
-    chosen = [c for c in CIRCUITS if not names or any(name in c.name for name in names)]
+    chosen = [c for c in (MORE if arguments.more else CIRCUITS) if not names or any(name in c.name for name in names)]
+    models = {path.name: path.resolve() for path in arguments.models.rglob("*.*")} if arguments.models else {}
+    for circuit in chosen:
+        if circuit.model and not {f"{circuit.model}.va", f"{circuit.model}.osdi"} <= models.keys():
+            print(f"{circuit.name} is left out: `--models` names no folder with {circuit.model}.va and {circuit.model}.osdi")
+            chosen = [other for other in chosen if other is not circuit]
     options = {"reltol": arguments.reltol} if arguments.reltol else {}
     print(f"load average {os.getloadavg()[0]:.1f}, {os.cpu_count()} cores")
     numbers = {}
     with tempfile.TemporaryDirectory() as folder:
-        bench = Bench(programs, folder, arguments.limit)
+        bench = Bench(programs, folder, arguments.limit, models)
         for circuit in chosen:
             reference, distance = bench.reference(circuit, arguments.reference_divisor, arguments.references)
             rows, refusals = bench.compare(

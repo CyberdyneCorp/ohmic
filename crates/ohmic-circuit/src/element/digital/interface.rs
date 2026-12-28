@@ -378,7 +378,7 @@ impl Elaborator {
         self.place(ScopeId::MAIN, name, (enclosing, &definition), ports, given, copies);
     }
 
-    fn layout_name(&self, node: Unknown) -> &str {
+    pub(in crate::element) fn layout_name(&self, node: Unknown) -> &str {
         use ohmic_device::Layout as _;
         self.layout.name(node)
     }

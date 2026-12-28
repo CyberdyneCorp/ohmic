@@ -1,0 +1,39 @@
+Sigma-delta modulator as real numbers and as a circuit
+* The model stands in sigma_delta.vams, beside this netlist. Both halves turn the
+* voltage at `in` into a stream of 1 and -1 at 1 MHz, whose mean follows the input.
+*
+* First, `modulator` calculates with numbers (nets of the kind `wreal`), once
+* for each clock. `in` is an analog node: the module reads its voltage at the edge.
+* Below it an operational amplifier integrates the input and the feedback on
+* Cint, by T / (R C) = 0.5 in each period, and `latch` compares. The amplifier
+* inverts, so its stream is the negative one. It has no rest without its loop, so the
+* analysis starts from an empty capacitor.
+*
+* Expected: each mean of 64 values is that of the input over the same 64 us. It can
+* only change by 2/64, so the two differ by one such step at times. Around the peak
+* at 500 us the input has a mean of 0.499 V.
+*
+* Try: ohmic run examples/sigma_delta.cir
+
+.hdl "sigma_delta.vams"
+
+Vin in 0 sin(0 0.5 500)
+Nc  clk clock
+
+* As numbers
+N1 clk in level stream modulator
+N2 clk stream mean average
+
+* As a circuit. The levels of the latch are 1 V and -1 V
+Rin  in  sum 100k
+Rfb  fb  sum 100k
+Cint sum int 20p ic=0
+Eamp int 0 0 sum 10k
+N3 clk int fb latch vhigh=1 vlow=-1
+N4 clk fb out average gain=-1
+
+.tran 1u 2m uic
+.meas tran numbers find v(mean) at=535u
+.meas tran circuit find v(out)  at=535u
+.save v(in) v(level) v(int) v(stream) v(mean) v(out)
+.end

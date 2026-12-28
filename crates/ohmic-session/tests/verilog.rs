@@ -181,6 +181,16 @@ fn compare_amplifier(analysis: &str, tolerance: f64) {
 }
 
 #[test]
+fn a_condition_on_the_solution_needs_no_variable() {
+    let own = "`include \"disciplines.vams\"
+        module pick(p, n); inout p, n; electrical p, n;
+        analog if (V(p, n) > 1) I(p, n) <+ 2m; else I(p, n) <+ 1m;
+        endmodule";
+    let netlist = ".hdl own.va\n.model x pick\nV1 a 0 5\nN1 a 0 x\n.op";
+    assert!((last(&run_one(own, netlist), "i(v1)") + 2e-3).abs() < 1e-9);
+}
+
+#[test]
 fn operating_points_and_sweeps_are_those_of_built_in_devices() {
     compare_amplifier(".op", 1e-6);
     compare_amplifier(".dc vin 0 3 0.1", 1e-6);

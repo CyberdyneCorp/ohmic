@@ -1,6 +1,6 @@
 /** Runs a netlist of the documentation and shows its results below it. */
 
-import type { SimulationResult } from "../contracts";
+import type { NetlistDocument, SimulationResult } from "../contracts";
 import { h } from "../dom";
 import { SimulatorClient } from "../simulator";
 import { pushButtons } from "../site/controls/switch";
@@ -18,13 +18,12 @@ export class Bench {
     this.#simulator.stop();
   }
 
-  async run(text: string, place: HTMLElement): Promise<void> {
+  async run(netlist: NetlistDocument, place: HTMLElement): Promise<void> {
     const readings = new Readings(() => []);
     this.#tubes.get(place)?.destroy();
     const screen = h("div", { class: "circuit-screen" });
     place.replaceChildren(screen, readings.element);
-    const request = { netlist: { text, files: {} } };
-    const result = await this.#simulator.run(request, (result) => readings.show(result));
+    const result = await this.#simulator.run({ netlist }, (result) => readings.show(result));
     readings.show(result);
     this.#showViews(result, screen, place);
   }

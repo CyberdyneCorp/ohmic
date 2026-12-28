@@ -1,5 +1,7 @@
 # ngspice frontend and analyses: inventory
 
+A record from December 2026, before the first code of Ohmic, and not updated since. The [plan](../plan.md) has the present state.
+
 Source: `<ref>/ngspice`, github.com/imr/ngspice mirror, commit 69fd6d4 (2026-12-20), version "47+" (configure.ac:19). Everything below was read from source. ngspice was not built or run, so runtime behaviour and numerical quality are **unverified**. Paths without a directory are in `src/frontend`, `src/spicelib/parser` or `src/spicelib/analysis`.
 
 Frequency: core = most real decks; common = regular use; rare = specialist; legacy = drop candidate. The rating combines a corpus count with judgement. The corpus is the 619 `.cir/.sp/.net/.ckt` files in `examples/` and `tests/`. It is biased toward control scripts and demos, and `examples/measure` alone inflates `.meas`; it is not a sample of user netlists.

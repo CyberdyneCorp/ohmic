@@ -1,7 +1,7 @@
 /** All pages of the documentation: which there are, in which order, and where their links lead. */
 
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { basename, dirname, join, normalize } from "node:path";
+import { dirname, join, normalize } from "node:path";
 import { lexer, type Tokens } from "marked";
 import { BASE, pageAddress, REPOSITORY, root, SITE } from "./address.ts";
 import { type Content, render } from "./markdown.ts";
@@ -60,16 +60,31 @@ export function listedLinks(markdown: string): { href: string; text: string }[] 
   });
 }
 
-/** The pages of a folder: its README, and what the lists in it name. */
-function folder(name: string, generated: Source[] = []): Source[] {
-  const readme = `docs/${name}/README.md`;
-  const found = listedLinks(read(readme)).flatMap(({ href, text }): Source[] => {
+const overview = (folder: string): Source => ({ path: folder, source: `docs/${folder}/README.md`, short: "Overview" });
+
+/** The pages that the lists in a text name, by links relative to a folder. */
+function listedPages(folder: string, markdown: string, generated: Source[] = []): Source[] {
+  return listedLinks(markdown).flatMap(({ href, text }): Source[] => {
     const page = generated.find(({ path }) => href === `${SITE}docs/${path}/`);
     if (page) return [{ ...page, short: text }];
-    if (!/^[\w-]+\.md$/.test(href)) return [];
-    return [{ path: `${name}/${href.slice(0, -3)}`, source: `docs/${name}/${href}`, short: text }];
+    if (!/^([\w-]+\/)?[\w-]+\.md$/.test(href)) return [];
+    return [{ path: `${folder}/${href.slice(0, -3)}`, source: `docs/${folder}/${href}`, short: text }];
   });
-  return [{ path: name, source: readme, short: "Overview" }, ...found];
+}
+
+/** The pages of a folder: its README, and what the lists in it name. */
+function folder(name: string, generated: Source[] = []): Source[] {
+  return [overview(name), ...listedPages(name, read(`docs/${name}/README.md`), generated)];
+}
+
+/** The courses of the tutorial: each heading of its README with a list of lessons below it. */
+function courses(): { name: string; pages: Source[] }[] {
+  const [, ...chapters] = read("docs/tutorial/README.md").split(/^## /m);
+  const found = chapters
+    .map((text) => ({ name: text.split("\n", 1)[0] ?? "", pages: listedPages("tutorial", text) }))
+    .filter(({ pages }) => pages.length > 0);
+  found[0]?.pages.unshift(overview("tutorial"));
+  return found;
 }
 
 /** The crates of the workspace that have documentation: all but the command line program. */
@@ -125,7 +140,7 @@ async function sources(): Promise<{ name: string; pages: Source[] }[]> {
     short,
   }));
   return [
-    { name: "Tutorial", pages: folder("tutorial") },
+    ...courses(),
     { name: "Guide", pages: folder("guide") },
     { name: "Reference", pages: reference },
     { name: "Library", pages: folder("library", [apiPage()]) },
@@ -201,8 +216,9 @@ async function readPage(source: Source, links: Links): Promise<Page> {
 function forgotten(pages: Page[]): string[] {
   const known = new Set(pages.map(({ source }) => source));
   return ["tutorial", "guide", "library"].flatMap((name) =>
-    readdirSync(join(root, "docs", name))
-      .filter((file) => file.endsWith(".md") && !known.has(`docs/${name}/${basename(file)}`))
+    readdirSync(join(root, "docs", name), { recursive: true })
+      .map(String)
+      .filter((file) => file.endsWith(".md") && !known.has(`docs/${name}/${file}`))
       .map((file) => `docs/${name}/README.md does not list ${file}`),
   );
 }

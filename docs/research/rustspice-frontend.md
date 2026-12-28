@@ -1,5 +1,7 @@
 # RustSpice frontend audit
 
+A record from December 2026, before the first code of Ohmic, and not updated since. The [plan](../plan.md) has the present state.
+
 Source: `<ref>/RustSpice` at c4bbb8b. Paths abbreviated: `core/` = `crates/rustspice-core/src/`, `cli/` = `crates/rustspice-cli/src/`.
 Method: source read, plus black-box runs of a debug `rustspice` binary built with Rust 1.100.1 (the pinned 1.100.0 toolchain has no cargo on this machine).
 Probe decks: `<audit>/fe-decks`. **[ran]** marks behaviour observed by execution.

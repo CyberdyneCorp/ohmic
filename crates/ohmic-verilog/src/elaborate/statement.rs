@@ -324,6 +324,15 @@ impl Elaborator<'_> {
             self.term(site, Term::Change, &[signal]);
             return Ok(());
         }
+        if let ExprKind::Name(word, _) = &value.kind
+            && matches!(&*word.text, "initial_step" | "final_step")
+            && self.find(scope, &word.text).is_none()
+        {
+            let message = format!("`{}` is an event of analog blocks", word.text);
+            return Err(Problem::error(code::WRONG_KIND, word.place, message)
+                .with_help("digital code has `initial` for the start")
+                .into());
+        }
         if let ExprKind::Probe(tokens) = &value.kind
             && tokens.first().is_some_and(|token| parse::is_analog_event(&token.kind))
         {
@@ -358,7 +367,11 @@ impl Elaborator<'_> {
                 if reads.is_empty() {
                     self.warn(place, "this never changes, so nothing goes on here");
                 }
-                let last = self.signal(u64::from(width), Fill::Unknown, None, place)?;
+                // Real numbers begin with 0, so the value at the start is known. See `State::arm`.
+                let is_number = |id: &SignalId| self.design.signal(*id).is_real;
+                let has_numbers = !reads.is_empty() && reads.iter().all(is_number);
+                let fill = if has_numbers { Fill::Zero } else { Fill::Unknown };
+                let last = self.signal(u64::from(width), fill, None, place)?;
                 self.term(site, Term::Edge { edge, value: id, last }, &reads);
             }
         }

@@ -31,8 +31,8 @@ use ohmic_device::{
     ElementKind, ElementSpec, Layout as _, ModelCard, ParamSet, ParamValue, SourceSpec,
 };
 use ohmic_event::{
-    DelayChoice, DigitalInput, DigitalOptions, DigitalOutput, Level, Primitive, Primitives, Shape,
-    VerilogInstance,
+    DelayChoice, DigitalInput, DigitalOptions, DigitalOutput, Level, NumberOutput, Primitive,
+    Primitives, Shape, VerilogInstance,
 };
 use ohmic_syntax::{Arg, Element, Group, Value, Word};
 
@@ -65,6 +65,8 @@ pub(crate) struct Digital {
     /// The Verilog modules.
     modules: Vec<VerilogInstance>,
     module_places: Vec<ModulePlace>,
+    /// The voltages that follow real numbers of modules.
+    numbers: Vec<NumberOutput>,
     pub(in crate::element) inputs: Vec<DigitalInput>,
     pub(in crate::element) outputs: Vec<DigitalOutput>,
     options: Options,
@@ -111,6 +113,7 @@ impl Digital {
         Primitives {
             devices: std::mem::take(&mut self.devices),
             modules: std::mem::take(&mut self.modules),
+            numbers: std::mem::take(&mut self.numbers),
             inputs: std::mem::take(&mut self.inputs),
             outputs: std::mem::take(&mut self.outputs),
             constants: std::mem::take(&mut self.constants),

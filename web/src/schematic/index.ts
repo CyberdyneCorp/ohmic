@@ -20,6 +20,8 @@ import { type Circuit, netlistOf, probedSignals, readCircuit } from "./model/net
 import { readFragment, withWaveform } from "./model/read";
 import { Session, type Tool } from "./session";
 import { newDraftId, saveDraft } from "./storage";
+import { summaryOf } from "./model/sliders";
+import { SliderPanel } from "./view/sliders";
 import { createBin } from "./view/bin";
 import { Canvas } from "./view/canvas";
 import { createDrawings, createHelp } from "./view/dialogs";
@@ -59,6 +61,7 @@ class SchematicEditor implements SchematicHandle {
   readonly #flow: Flow;
   readonly #toolbar: Toolbar;
   readonly #inspector: Inspector;
+  readonly #sliders: SliderPanel;
   readonly #root: HTMLElement;
   readonly #hint = h("p", { class: "sch-hint", id: `sch-hint-${++sheets}` });
   readonly #news = h("p", { class: "visually-hidden", "aria-live": "polite" });
@@ -85,6 +88,7 @@ class SchematicEditor implements SchematicHandle {
     this.#netlist = netlistOf(this.#circuit);
     this.#canvas = new Canvas(this.#hint.id);
     this.#inspector = new Inspector(this.#session);
+    this.#sliders = new SliderPanel(this.#session);
     this.#pointer = new PointerInput(this.#canvas, this.#session, () => this.#editValues());
     const drawings = createDrawings({
       current: () => this.#session.document,
@@ -111,6 +115,7 @@ class SchematicEditor implements SchematicHandle {
       help,
     );
     element.replaceChildren(this.#root);
+    (options.sliders ?? this.#root).append(this.#sliders.element);
     listenToKeys(this.#canvas.element, this.#session, {
       run: () => this.#events.emit("run", undefined),
       help: () => help.showModal(),
@@ -191,6 +196,14 @@ class SchematicEditor implements SchematicHandle {
     this.#inspector.element.scrollIntoView({ block: "nearest" });
   }
 
+  describe(): string {
+    return summaryOf(this.#session.document);
+  }
+
+  noteSliders(text: string): void {
+    this.#sliders.note(text);
+  }
+
   destroy(): void {
     this.#saveNow();
     window.removeEventListener("pagehide", this.#saveNow);
@@ -200,6 +213,7 @@ class SchematicEditor implements SchematicHandle {
     this.#events.clear();
     this.#session.events.clear();
     this.#root.remove();
+    this.#sliders.element.remove();
   }
 
   #listen(): void {
@@ -211,14 +225,16 @@ class SchematicEditor implements SchematicHandle {
     events.on("probe", (signal) => this.#events.emit("probe", { signal }));
     events.on("edit", () => {
       const { text } = this.#netlist;
-      this.#forgetResults();
+      const { document, isSliding } = this.#session;
+      // While a slider moves, the values stay until the next result comes, or they would flicker.
+      if (!isSliding) this.#forgetResults();
       this.#read();
       // Parts that only moved still have the same currents.
-      if (this.#netlist.text !== text) this.#flow.setResult(null);
+      if (this.#netlist.text !== text && !isSliding) this.#flow.setResult(null);
       this.#saveSoon();
-      const { document } = this.#session;
-      this.#events.emit("change", { document, netlist: this.#netlist, isOther: false });
+      this.#events.emit("change", { document, netlist: this.#netlist, isOther: false, isSliding });
     });
+    events.on("slid", () => this.#events.emit("slid", undefined));
     for (const type of ["pointerdown", "pointermove"] as const) {
       this.#canvas.element.addEventListener(type, () => {
         this.#byKeyboard = false;
@@ -235,7 +251,7 @@ class SchematicEditor implements SchematicHandle {
   #openByUser(document: SchematicDocument): void {
     this.setDocument(document);
     const { document: opened } = this.#session;
-    this.#events.emit("change", { document: opened, netlist: this.#netlist, isOther: true });
+    this.#events.emit("change", { document: opened, netlist: this.#netlist, isOther: true, isSliding: false });
     this.#canvas.element.focus({ preventScroll: true });
   }
 
@@ -437,6 +453,7 @@ class SchematicEditor implements SchematicHandle {
     this.#canvas.element.dataset["tool"] = tool.kind;
     this.#toolbar.refresh();
     this.#inspector.refresh(this.#problems);
+    this.#sliders.refresh();
     const hint = isDragged && session.rewires ? REWIRES : hintFor(tool, session.document);
     this.#hint.classList.toggle("warning", hint === REWIRES);
     if (this.#hint.textContent !== hint) this.#hint.textContent = hint;

@@ -1,18 +1,29 @@
-# Learn SPICE
+# Tutorial
 
-This course starts from nothing and ends with you simulating your own circuits. It has 16 short lessons, and the
-circuits in them run on the page, except for the two scripts of lesson 15. You need to know what voltage, current and
-resistance are, and no more.
+Three courses teach Ohmic and the languages that it reads. They start from nothing and end with you simulating your
+own circuits, with models that you wrote. You need to know what voltage, current and resistance are, and no more.
+
+## Where to begin
+
+| You | Take |
+| --- | --- |
+| Are new to circuit simulation | [Learn SPICE](#learn-spice), which teaches circuits and simulation by examples |
+| Want to read and write any netlist | [The SPICE language](#the-spice-language), which goes through the language step by step |
+| Want to write models of your own | [Verilog-A and Verilog-AMS](#verilog-a-and-verilog-ams), after one of the other two |
+
+The two courses about SPICE can be read in either order. Learn SPICE is the easier start. Verilog-A builds on them:
+its modules are placed in a netlist. Verilog-AMS is the larger language around Verilog-A, so it comes last.
 
 ## How a lesson works
 
 Most lessons have a goal, a circuit, something to look at, something to change, and a question at the end with its
-answer folded away.
+answer folded away. The circuits run on the page, except for scripts and Python, which need the program on your
+computer.
 
 - **Run** below a netlist simulates it and shows the result there. The simulator runs in your browser, and nothing is
   sent anywhere.
 - **Change** turns the netlist into a text field. Edit it, then press **Run** again, or Ctrl+Enter. **Undo changes**
-  brings the original back.
+  brings the original back. Files that a netlist reads can be changed in the same way.
 - **Open in the simulator** takes the circuit to the full window, with an oscilloscope that has cursors, a trigger and
   spectra.
 
@@ -22,7 +33,14 @@ such messages mean.
 The lessons compare each result with a calculation by hand. Do these too: a simulator answers the question that you
 asked, and only an estimate tells you whether it was the right one.
 
-## First steps
+When you look for one fact and not for a lesson, use the [guide](../guide/README.md) or the
+[reference](https://cyberdynecorp.github.io/ohmic/docs/reference/).
+
+## Learn SPICE
+
+Circuits and their simulation, in 22 short lessons.
+
+### First steps
 
 1. [A first circuit](first-circuit.md): what a simulator does, and a voltage divider
 2. [Writing a netlist](netlists.md): nodes, ground, names, units, and the trap of the letter M
@@ -30,7 +48,7 @@ asked, and only an estimate tells you whether it was the right one.
 4. [Capacitors and coils](rc-and-rlc.md): time constants and ringing
 5. [Frequency](frequency.md): `.ac`, decibels, phase and resonance
 
-## Semiconductors
+### Semiconductors
 
 6. [Diodes](diodes.md): `.dc`, `.model`, and a curve that spans decades
 7. [Rectifiers](rectifiers.md): from a sine to a direct voltage, with ripple
@@ -38,14 +56,70 @@ asked, and only an estimate tells you whether it was the right one.
 9. [MOSFETs](mosfets.md): an inverter, its transfer curve and its delay
 10. [Op-amps and feedback](opamps.md): subcircuits, and gain traded for bandwidth
 
-## Working with a simulator
+### Working with a simulator
 
 11. [Parameters and sweeps](sweeps.md): `.param`, `.step` and `.meas`
 12. [Noise and distortion](noise-and-distortion.md): `.noise` and `.four`
 13. [When a simulation fails or lies](trouble.md): messages, their causes, and wrong results without a message
-14. [Netlists from elsewhere](other-netlists.md): dialects and the models of vendors
+14. [Models of vendors](other-netlists.md): the file for a part that you bought
 15. [Scripts](scripts.md): loops and decisions with `.control`
-16. [Where to go next](next-steps.md): steady states, cables, digital parts, models of your own
+16. [Python](python.md): run, sweep, plot and optimise a circuit from a program
 
-When you look for one fact and not for a lesson, use the [guide](../guide/README.md) or the
-[reference](https://cyberdynecorp.github.io/ohmic/docs/reference/).
+### Digital circuits
+
+17. [Digital circuits](digital.md): gates, delays, unknown levels, and where digital meets analog
+18. [Verilog](verilog.md): a counter and a state machine beside analog parts
+
+### High frequencies
+
+19. [Lines and reflections](lines.md): a cable, its echoes, and how to end it
+20. [S-parameters and matching](s-parameters.md): ports, the Smith chart, and a coupler on a circuit board
+21. [Steady states](steady-states.md): `.pss` and `.hb`, for circuits that would take too long to settle
+
+### The end
+
+22. [Where to go next](next-steps.md): what Ohmic does not have, and how to go on
+
+## The SPICE language
+
+How a netlist is written, from the first line to a file of a thousand. Six lessons:
+
+1. [The form of a netlist](spice-language/form.md): lines, names, nodes and numbers, with their traps
+2. [Elements and sources](spice-language/elements.md): what the first letter means, and the waveforms
+3. [Models](spice-language/models.md): `.model`, defaults, and files with `.include` and `.lib`
+4. [Structure](spice-language/structure.md): `.param`, `.func`, `.subckt`, `.global` and `.if`
+5. [Analyses and results](spice-language/analyses.md): what to compute, from where to start, and what to keep
+6. [Dialects](spice-language/dialects.md): other simulators, and how to read an unknown netlist
+
+All statements and elements are in the [netlist reference](../guide/netlist.md).
+
+## Verilog-A and Verilog-AMS
+
+SPICE connects parts. Verilog-A describes new ones by their equations: a sensor, a transistor, a whole amplifier. It
+is the analog part of a larger language, Verilog-AMS, which has digital logic too. Twelve lessons teach both.
+
+### Analog models
+
+Verilog-A needs no more SPICE than the first six lessons of Learn SPICE:
+
+1. [A first module](verilog-ams/first-module.md): a resistor, and what a contribution is
+2. [Nonlinear devices](verilog-ams/nonlinear-devices.md): a diode, limits of exponentials, and temperature
+3. [Charges and memory](verilog-ams/charges.md): `ddt`, internal nodes, and why charge is written
+4. [Sources, noise and behaviour](verilog-ams/behaviour.md): an amplifier with a bandwidth, limits and noise
+5. [Events and waveforms](verilog-ams/events.md): a comparator with hysteresis and a pulse width modulator
+6. [When a model fails](verilog-ams/failing-models.md): messages, jumps, checks, and published models
+
+### Analog and digital together
+
+The digital part of Verilog-AMS is Verilog. Read [lesson 17](digital.md) and [lesson 18](verilog.md) of Learn SPICE first,
+which introduce gates and Verilog:
+
+7. [Analog and digital together](verilog-ams/mixed-simulation.md): three ways to do it, and how time steps meet events
+8. [A module with both halves](verilog-ams/mixed-modules.md): a sampler, and who owns a variable
+9. [Events across the border](verilog-ams/crossings.md): `cross` for digital code, `posedge` for analog code
+10. [Where the halves meet](verilog-ams/bridges.md): levels, thresholds, and connect modules of your own
+11. [A complete converter](verilog-ams/converter.md): successive approximation, buses, and counting the codes
+12. [When a mixed circuit fails](verilog-ams/mixed-faults.md): unknown levels, loops, coarse steps, and their messages
+
+All that works is in the guides to [Verilog-A](../guide/verilog-a.md), [Verilog](../guide/verilog.md) and
+[Verilog-AMS](../guide/verilog-ams.md).
