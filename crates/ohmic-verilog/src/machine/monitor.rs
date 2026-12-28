@@ -3,11 +3,14 @@
 use std::sync::Arc;
 
 use super::State;
+use super::files::bits_of;
 use crate::bits::Bits;
-use crate::design::{Design, ExprId, Message, Node, RealOp};
+use crate::design::{Design, ExprId, Message, Node, Piece, RealOp, Shown};
 
 /// How many files `$fmonitor` can write at the same time.
 const MOST: usize = 1000;
+/// The bits for the three letters of a strength.
+const STRENGTH: u32 = 24;
 
 /// What is shown whenever it changes. The first one is that of `$monitor`, if there is one.
 #[derive(Clone, Debug)]
@@ -63,6 +66,13 @@ impl State {
         message.for_each_expr(&mut |id| {
             values.push(if is_time(design, id) { Bits::zero(1) } else { self.eval(design, id) });
         });
+        // Strengths come last, so that the places of the others are those in `look`.
+        for piece in &message.pieces {
+            if let Piece::Value(Shown::Strength(signal, bit), _) = piece {
+                let text = self.seen(design, *signal, *bit).to_string();
+                values.push(bits_of(text.as_bytes(), STRENGTH));
+            }
+        }
         values
     }
 

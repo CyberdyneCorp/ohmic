@@ -442,6 +442,8 @@ fn a_memory_is_read_from_a_file() {
     assert_eq!(read("rom.hex", "", "$readmemh"), Ok("0a0bxxxxffx1;".into()));
     assert_eq!(read("bits.txt", "", "$readmemb"), Ok("aaxxxx03xxxx;".into()));
     assert_eq!(read("bits.txt", ", 2, 5", "$readmemb"), Ok("xxxxaa03xxxx;".into()));
+    // The second address can be the lower one.
+    assert_eq!(read("rom.hex", ", 5, 0", "$readmemh"), Ok("xxxxxxx1ff0a;".into()));
     fails(read("bad.hex", "", "$readmemh"), "VA003", "`hello` is not a number");
     fails(read("none.hex", "", "$readmemh"), "VA003", "no file");
     fails(read("rom.hex", ", 0, 3", "$readmemh"), "VA003", "address 4");

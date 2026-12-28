@@ -303,3 +303,29 @@ fn time_scales_of_other_modules_are_shown() {
         ],
     );
 }
+
+/// `$monitor` watches the strengths that `%v` shows, also when the level stays the same.
+#[test]
+fn monitors_watch_strengths() {
+    writes(
+        "module m; reg a = 0, b = 0; wire w; assign (weak0, strong1) w = a; assign (pull0, pull1) w = b;
+            initial $monitor(\"%0t %v\", $time, w);
+            initial begin #1 a = 1; #1 b = 1; #1 b = 1'bz; #1 a = 0; #1 b = 0; end endmodule",
+        &["0 Pu0", "1 St1", "4 We0", "5 Pu0"],
+    );
+}
+
+/// 17.2.4.3: `%t` reads a time in the unit of `$timeformat`. Icarus Verilog does the same.
+#[test]
+fn times_are_read_in_the_unit_of_timeformat() {
+    writes(
+        "module m; reg [63:0] t; real r; integer n;
+            initial begin
+                n = $sscanf(\"10.4\", \"%t\", t); $display(\"%0d %0d\", n, t);
+                $timeformat(-6, 2, \" us\", 10);
+                n = $sscanf(\"10.345\", \"%t\", t); n = $sscanf(\"0.0005\", \"%t\", r);
+                $display(\"%0d %g\", t, r);
+            end endmodule",
+        &["1 10", "10345 0.5"],
+    );
+}

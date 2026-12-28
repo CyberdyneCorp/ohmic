@@ -299,6 +299,8 @@ impl Elaborator<'_> {
             }
         }
         let text = self.read_file(name, file.place)?;
+        // The second address can be below the first one.
+        let step = if ends[0] <= ends[1] { 1 } else { -1 };
         let mut address = ends[0];
         let mut found = Vec::new();
         let text = without_comments(&text);
@@ -312,14 +314,14 @@ impl Elaborator<'_> {
                 Entry::Address(next) => address = next,
                 Entry::Word(bits) => {
                     let (low, high) = (array.left.min(array.right), array.left.max(array.right));
-                    if !(low..=high).contains(&address) || address > ends[1] {
+                    if !(low..=high).contains(&address) || (address - ends[1]) * step > 0 {
                         let message = format!("the file `{name}` has a word for address {address}");
                         let message = format!("{message}, which is outside of the memory");
                         return Err(Problem::error(code::BAD_INCLUDE, file.place, message).into());
                     }
                     let index = address.abs_diff(array.left) as u32;
                     found.push((view.start + index * view.width(), bits));
-                    address += 1;
+                    address += step;
                 }
             }
         }

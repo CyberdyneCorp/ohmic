@@ -351,6 +351,10 @@ impl State {
             }
             Scanned::Text(text) => (None, Reader::new(text_of(&self.eval(design, text)).into())),
         };
+        let step = self
+            .time_format
+            .as_ref()
+            .map_or(1.0, |shape| 10_f64.powi(shape.unit - design.precision));
         let (mut count, mut has_failed) = (0, false);
         for piece in pieces {
             let before = reader.at;
@@ -375,7 +379,7 @@ impl State {
                 break;
             };
             let ScanPiece::Value(kind, _, Some((target, is_real))) = piece else { continue };
-            let Some(bits) = value(&found, *kind, target.width, *is_real) else { break };
+            let Some(bits) = value(&found, *kind, target.width, *is_real, step) else { break };
             self.assign(design, target, &bits);
             count += 1;
         }
@@ -441,8 +445,9 @@ fn fits(code: u8, kind: ScanKind, before: &[u8]) -> bool {
     }
 }
 
-/// What the characters mean for a target of this width, or for a real number.
-fn value(found: &[u8], kind: ScanKind, width: u32, is_real: bool) -> Option<Bits> {
+/// What the characters mean for a target of this width, or for a real number. A time counts units of
+/// `step` steps of the precision.
+fn value(found: &[u8], kind: ScanKind, width: u32, is_real: bool, step: f64) -> Option<Bits> {
     let text = std::str::from_utf8(found).ok()?;
     let number = |value: f64| {
         if is_real { Bits::real(value) } else { Bits::from_f64(width, value) }
@@ -451,7 +456,9 @@ fn value(found: &[u8], kind: ScanKind, width: u32, is_real: bool) -> Option<Bits
         ScanKind::Text | ScanKind::Character if !is_real => Some(bits_of(found, width)),
         ScanKind::Text | ScanKind::Character => None,
         ScanKind::Real => text.parse().ok().map(number),
-        ScanKind::Time(unit) => text.parse::<f64>().ok().map(|value| number(value / unit as f64)),
+        ScanKind::Time(unit) => {
+            text.parse::<f64>().ok().map(|value| number(value * step / unit as f64))
+        }
         ScanKind::Digits(base) => {
             let (digits, is_negative) = match text.strip_prefix('-') {
                 Some(digits) => (digits, true),
@@ -500,7 +507,7 @@ mod tests {
         assert_eq!(next(ScanKind::Digits(16), Some(1)).as_deref(), Some("7"));
         assert_eq!(next(ScanKind::Text, None).as_deref(), Some("f"));
         assert_eq!(
-            value(b"z", ScanKind::Digits(2), 2, false),
+            value(b"z", ScanKind::Digits(2), 2, false, 1.0),
             Some(Bits::filled(2, crate::bits::Limb::Z))
         );
     }

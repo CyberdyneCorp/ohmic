@@ -312,9 +312,10 @@ impl Elaborator<'_> {
                 format!("`{name}` is a variable, and nothing but a procedure can assign to it"),
                 "declare it as `wire`",
             ),
-            Role::ReadOnly | Role::Analog => {
-                (format!("`{name}` is an input of this module"), "make the port an output")
-            }
+            Role::ReadOnly | Role::Analog => (
+                format!("`{name}` is an input of its module, which only what is outside can set"),
+                "make the port an output, or use the signal that is connected to it",
+            ),
         };
         Problem::error(code::WRONG_KIND, word.place, message).with_help(help).into()
     }

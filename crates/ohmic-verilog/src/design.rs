@@ -172,7 +172,8 @@ pub(crate) enum ScanKind {
     /// Digits of this base: 2, 8, 10 or 16.
     Digits(u8),
     Real,
-    /// A real number that counts so many steps of the precision.
+    /// A time in the unit of `$timeformat`, for a module whose unit has so many steps of the
+    /// precision.
     Time(u64),
     Text,
     Character,
