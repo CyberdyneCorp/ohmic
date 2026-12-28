@@ -14,6 +14,8 @@ pub(super) struct Defaults {
     pub(super) polarity: f64,
     /// `mobmod`.
     pub(super) mobility_law: i32,
+    /// Default of `vbm`.
+    pub(super) lowest_body: f64,
     /// `drout`, which is also the default of `dsub`.
     pub(super) drout: f64,
     /// Fringe capacitance of a gate with this oxide, in farads per metre.
@@ -86,7 +88,7 @@ scaled_parameters! { given =>
     /// Body voltage at which the depletion layer is `xt` deep, in volts.
     vbx, "vbx", 0.0;
     /// Largest body voltage in volts.
-    vbm, "vbm", -3.0;
+    vbm, "vbm", given.lowest_body;
     /// Depth of the doping in metres.
     xt, "xt", 1.55e-7;
     /// Depth of the junctions in metres.

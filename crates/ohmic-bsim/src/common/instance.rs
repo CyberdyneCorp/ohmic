@@ -98,11 +98,20 @@ impl Channel {
     /// Reads `l`, `w`, `m`, `mulu0` and the names in `shift`.
     pub(crate) fn read(reader: &mut Reader<'_>, shift: &[&'static str]) -> SimResult<Self> {
         Ok(Self {
+            threshold_shift: reader.or(shift, 0.0)?,
+            mobility_factor: reader.or(&["mulu0"], 1.0)?,
+            ..Self::bare(reader)?
+        })
+    }
+
+    /// Reads `l`, `w` and `m`, for a model that has no more.
+    pub(crate) fn bare(reader: &mut Reader<'_>) -> SimResult<Self> {
+        Ok(Self {
             length: reader.positive(&["l"], DEFAULT_SIZE)?,
             width: reader.positive(&["w"], DEFAULT_SIZE)?,
             multiplier: reader.positive(&["m"], 1.0)?,
-            threshold_shift: reader.or(shift, 0.0)?,
-            mobility_factor: reader.or(&["mulu0"], 1.0)?,
+            threshold_shift: 0.0,
+            mobility_factor: 1.0,
         })
     }
 

@@ -224,8 +224,12 @@ impl Scopes {
             (_, "npn" | "pnp") => level == Some(4.0) || level == Some(9.0),
             // Level 6 is BSIM3 version 2 in PSpice and of Lattin, Jenkins and
             // Grove in HSPICE. Level 9 is for silicon on insulator in LTspice.
-            (Dialect::Pspice, _) => matches!(level, Some(6.0 | 8.0 | 9.0)),
-            (Dialect::Hspice, _) => matches!(level, Some(6.0 | 8.0 | 9.0 | 14.0)),
+            // Level 5 is EKV in PSpice. BSIM1 and BSIM2 are levels 13 and 39 of
+            // HSPICE, where 55 is EKV and 58 of the University of Florida.
+            (Dialect::Pspice, _) => matches!(level, Some(5.0 | 6.0 | 8.0 | 9.0)),
+            (Dialect::Hspice, _) => {
+                matches!(level, Some(4.0 | 5.0 | 6.0 | 8.0 | 9.0 | 10.0 | 14.0 | 55.0 | 58.0))
+            }
             _ => level == Some(9.0),
         };
         if !is_other {
@@ -234,7 +238,7 @@ impl Scopes {
         let hint = match kind {
             "npn" | "pnp" => "a VBIC card needs another dialect",
             "njf" | "pjf" => "a Parker-Skellern card needs another dialect",
-            _ if matches!(level, Some(6.0 | 9.0)) => "a card of ngspice needs another dialect",
+            _ if !matches!(level, Some(8.0 | 14.0)) => "a card of ngspice needs another dialect",
             _ => "use 49 for BSIM3 or 54 for BSIM4",
         };
         let message = format!(
@@ -273,7 +277,10 @@ impl Scopes {
     pub(crate) fn note_defaults(&mut self, kind: &str, params: &ParamSet, span: Span) {
         let messages = match (self.dialect, kind) {
             (Dialect::Hspice, "nmos" | "pmos") => other_mos_defaults(params),
-            (Dialect::Ltspice, "nmf" | "pmf") if params.get("beta").is_none() => {
+            (Dialect::Ltspice, "nmf" | "pmf")
+                if params.get("beta").is_none()
+                    && params.number("level").is_none_or(|level| level == 1.0) =>
+            {
                 vec!["`beta` is not given: it is 2.5m here and 0.1m in LTspice"]
             }
             _ => Vec::new(),

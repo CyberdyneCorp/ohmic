@@ -73,6 +73,12 @@ compare-bsim *args:
     cargo build --locked --release -p ohmic-cli
     python3 tools/compare_bsim.py --ohmic "${CARGO_TARGET_DIR:-target}/release/ohmic" {{ args }}
 
+# Compare a model with ngspice on random cards, e.g. `just compare-random bsimsoi4 --cards 200`.
+[group('test')]
+compare-random *args:
+    cargo build --locked --release -p ohmic-cli
+    python3 tools/compare_random.py --ohmic "${CARGO_TARGET_DIR:-target}/release/ohmic" {{ args }}
+
 # Compare the transistors of an installed PDK with ngspice, e.g. `just compare-pdk ~/pdk/sky130A --only ring`.
 [group('test')]
 compare-pdk *args:

@@ -11,6 +11,20 @@ const MOS: &str = "vd d 0 5\nvg g 0 3\nvb b 0 0\nm1 d g 0 b mn w=10u l=1u\n.mode
 const MESFET: &str =
     "vd d 0 5\nvg g 0 3\nz1 d g 0 mz\n.model mz nmf vto=-1.5 cgs=2p cgd=0.5p pb=0.8 lambda=0.05";
 
+/// Transistors of the levels 2 to 6, one for each law of the channel and of the gate.
+const UNIFIED: [&str; 6] = [
+    "nmf level=2 vto=-1",
+    "nmf level=3 vto=-1",
+    "nmf level=4 vto=-1",
+    "nhfet",
+    "nhfet gatemod=1 a1=0.1 a2=0.2",
+    "nhfet level=6 js=1e-3 n=2 cf=10f",
+];
+
+fn unified(model: &str) -> String {
+    format!("vd d 0 1\nvg g 0 0.4\nz1 d g 0 mz l=1u w=20u\n.model mz {model}")
+}
+
 /// Oxide capacitance of the transistor above.
 fn oxide() -> f64 {
     EPS_OX / 10e-9 * 10e-6 * 1e-6
@@ -75,6 +89,9 @@ fn gate_charge_adds_up_along_the_path() {
 fn conserved_gate_charge_does_not_depend_on_the_path() {
     charge_has_no_memory(MOS, oxide());
     charge_has_no_memory(MESFET, 2e-12);
+    for model in UNIFIED {
+        charge_has_no_memory(&unified(model), 5e-14);
+    }
     for level in [
         "level=2 nsub=1e16 xj=0.2u delta=1 nfs=1e11 ucrit=1e4 uexp=0.2",
         "level=3 nsub=1e16 xj=0.2u delta=1 nfs=1e11 theta=0.1 eta=0.02 vmax=1e5",
@@ -111,7 +128,10 @@ fn charge_has_no_memory(deck: &str, scale: f64) {
         for row in [gate, drain] {
             let estimate = (high.q[row] - low.q[row]) / (2.0 * step);
             let exact = load(vg, vd, 0.0).c[row][drain];
-            assert!((exact - estimate).abs() < 1e-5 * scale, "{exact:e} is not {estimate:e}");
+            assert!(
+                (exact - estimate).abs() < 1e-5 * scale,
+                "{deck}: {exact:e} is not {estimate:e}, {vg} {vd} {row}"
+            );
         }
     }
 }
@@ -179,6 +199,60 @@ fn drain_and_source_are_interchangeable() {
     assert!((ratio - 1.0).abs() < 1e-9);
     assert!((current("j1 d g 0 jn") / current("j1 0 g d jn") - 1.0).abs() < 1e-9);
     assert!((current("z1 d g 0 zn") / current("z1 0 g d zn") - 1.0).abs() < 1e-9);
+}
+
+/// In ngspice the source of an HFET stays the source when it conducts backwards.
+#[test]
+fn the_ends_of_hfets_and_physical_mesfets_are_interchangeable() {
+    for model in UNIFIED {
+        let current = |ends: &str| {
+            let deck = unified(model).replace("z1 d g 0", ends);
+            let circuit = Circuit::new(&deck);
+            circuit.solve().x[circuit.index("vd")]
+        };
+        let ratio = current("z1 d g 0") / current("z1 0 g d");
+        assert!((ratio - 1.0).abs() < 1e-9, "{model}: {ratio}");
+    }
+}
+
+/// A p-channel transistor is the mirror of an n-channel one, which `pmf` is not in ngspice.
+#[test]
+fn p_channel_transistors_mirror_n_channel_ones() {
+    for (n, p) in [
+        ("nmf level=2 ks=0.1 vsg=0.3", "pmf level=2 ks=0.1 vsg=-0.3"),
+        (
+            "nhfet level=6 vt0=0.2 mu=0.1 vs=1e5 eta=1.3 delta=3",
+            "phfet level=6 vt0=-0.2 mu=0.1 vs=1e5 eta=1.3 delta=3",
+        ),
+    ] {
+        let current = |deck: String| {
+            let circuit = Circuit::new(&deck);
+            circuit.solve().x[circuit.index("vd")]
+        };
+        let forward = current(unified(n));
+        let mirrored =
+            current(unified(p).replace("vd d 0 1", "vd d 0 -1").replace("g 0 0.4", "g 0 -0.4"));
+        assert!((forward / mirrored + 1.0).abs() < 1e-9, "{n}: {forward} {mirrored}");
+    }
+}
+
+/// Traps follow a slow signal only: `lambda` becomes `lambdahf` between the frequencies
+/// `flo ± delfo`, and with it the output conductance, but not the operating point.
+#[test]
+fn traps_change_the_output_conductance_with_the_frequency() {
+    let model = "nmf level=2 vto=-1 sigma0=0 lambda=0.05 lambdahf=0.2 flo=1meg delfo=100k";
+    let conductance = |model: &str, frequency: f64| {
+        let circuit = Circuit::new(&unified(model).replace("vd d 0 1", "vd d 0 1 ac 1"));
+        let at = circuit.solve();
+        -circuit.ac(&at, frequency)[circuit.index("vd")].re
+    };
+    let fixed =
+        |lambda: &str| conductance(&format!("nmf level=2 vto=-1 sigma0=0 lambda={lambda}"), 1.0);
+    assert!((conductance(model, 1.0) / fixed("0.05") - 1.0).abs() < 1e-6);
+    assert!((conductance(model, 1e8) / fixed("0.2") - 1.0).abs() < 1e-6);
+    // Without `tf` the frequencies are `e` times higher.
+    let middle = conductance(model, 1e6 * std::f64::consts::E);
+    assert!((2.0 * middle / (fixed("0.05") + fixed("0.2")) - 1.0).abs() < 1e-6);
 }
 
 /// The channel of a transistor of Parker and Skellern does not know which of its

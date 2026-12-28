@@ -860,3 +860,28 @@ fn a_step_of_ltspice_defines_its_parameter() {
     let decades = clean_as(Ltspice, "R1 a 0 {R}\n.step dec param R 1 100 1");
     assert_eq!(decades.elaborator.requests.steps[0].values, [1.0, 10.0, 100.0]);
 }
+
+#[test]
+fn levels_of_other_programs_are_not_taken_for_those_of_ngspice() {
+    let codes = |dialect, level: u32| {
+        codes_as(dialect, &format!("M1 d g 0 0 n\nR1 d g 1\nR2 g 0 1\n.model n nmos level={level}"))
+    };
+    for (dialect, levels) in [(Pspice, &[5, 6][..]), (Hspice, &[4, 5, 10, 55, 58][..])] {
+        for level in levels {
+            assert!(codes(dialect, *level).contains(&"E0613"), "{dialect} {level}");
+        }
+    }
+    for dialect in [Ngspice, Ltspice, Pspice] {
+        assert!(!codes(dialect, 4).contains(&"E0613"), "{dialect}");
+    }
+}
+
+#[test]
+fn only_the_first_mesfet_has_a_beta_that_differs_in_ltspice() {
+    let codes = |card: &str| {
+        codes_as(Ltspice, &format!("Z1 d g 0 z\nR1 d g 1\nR2 g 0 1\n.model z nmf {card}"))
+    };
+    assert_eq!(codes(""), ["W0603"]);
+    assert!(codes("beta=1m").is_empty());
+    assert!(codes("level=2").is_empty());
+}

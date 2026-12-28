@@ -36,10 +36,20 @@ fn elements(name: &str) -> &'static [&'static str] {
         "Diode" => &["d1 a 0 m @\n.model m d"],
         "Bipolar transistor" => &["q1 a a 0 m @\n.model m npn(rb=1)"],
         "Bipolar transistor, VBIC" => &["q1 a a 0 m @\n.model m npn(level=4 rbi=1)"],
+        "Bipolar transistor, HICUM" => &["q1 a a 0 m @\n.model m npn(level=8)"],
         "JFET, levels 1 and 2" => {
             &["j1 a a 0 m @\n.model m njf", "j1 a a 0 m @\n.model m njf(level=2)"]
         }
         "MESFET" => &["z1 a a 0 m @\n.model m nmf"],
+        "MESFET, levels 2 to 4" => &[
+            "z1 a a 0 m @\n.model m nmf(level=2)",
+            "z1 a a 0 m @\n.model m nmf(level=3)",
+            "z1 a a 0 m @\n.model m nmf(level=4)",
+        ],
+        "HFET" => &["z1 a a 0 m @\n.model m nhfet", "z1 a a 0 m @\n.model m nhfet(level=6)"],
+        "MESFET, levels 2 to 4, and HFET" => {
+            &["z1 a a 0 m\n.model m nmf(level=2)", "z1 a a 0 m\n.model m nhfet"]
+        }
         "IGBT" => &["z1 a a 0 m @\n.model m nigbt(area=2 tau=1e5)\n.options dialect=pspice"],
         "GaAs transistor of PSpice" => &[
             "b1 a a 0 m @\n.model m gasfet\n.options dialect=pspice",
@@ -51,6 +61,17 @@ fn elements(name: &str) -> &'static [&'static str] {
             "m1 a a 0 0 m @\n.model m nmos(level=3)",
             "m1 a a 0 0 m @\n.model m nmos(level=6)",
             "m1 a a 0 0 m @\n.model m nmos(level=9)",
+        ],
+        "BSIM1 and BSIM2" => &[
+            "m1 a a 0 0 m @\n.model m nmos(level=4 tox=0.02 pb=1 pbsw=1)",
+            "m1 a a 0 0 m @\n.model m nmos(level=5 tox=0.02 pb=1 pbsw=1 vbb=-5)",
+        ],
+        "BSIMSOI, levels 10 and 58" => &["m1 a a 0 0 m @\n.model m nmos(level=58)"],
+        "BSIMSOI" => &[
+            "m1 a a 0 0 m\n.model m nmos(level=58)",
+            "m1 a a 0 0 m\n.model m nmos(level=57)",
+            "m1 a a 0 0 m\n.model m nmos(level=56)",
+            "m1 a a 0 0 m\n.model m nmos(level=55)",
         ],
         "Power MOSFET" => &["m1 a a 0 m\n.model m vdmos nchan"],
         other => panic!("the test has no element for {other}"),
@@ -76,7 +97,7 @@ fn run(element: &str, request: &str) -> Result<(), String> {
 #[test]
 fn elements_take_the_parameters_of_the_guide() {
     let rows = rows("Parameters of elements");
-    assert_eq!(rows.len(), 14);
+    assert_eq!(rows.len(), 19);
     for (element, names) in rows {
         for (statement, name) in
             elements(&element).iter().flat_map(|e| names.iter().map(move |n| (e, n)))
@@ -92,7 +113,7 @@ fn elements_take_the_parameters_of_the_guide() {
 #[test]
 fn devices_have_the_quantities_of_the_guide() {
     let rows = rows("Quantities of devices");
-    assert_eq!(rows.len(), 16);
+    assert_eq!(rows.len(), 19);
     for (element, names) in rows {
         // Those that have a value only when the element gives one.
         let given = ["ac", "ic"].iter().filter(|name| names.iter().any(|n| n == *name));

@@ -1,0 +1,167 @@
+# HICUM Level 2, version 2.4.0. The base card is that of an npn transistor of about 0.1 pF.
+# With `m`, ngspice does not multiply the currents and charges of the substrate: that is another
+# run, with `--element "m=2" --set "itss=0 iscs=0 cjs0=0 cscp0=0"`.
+# With `pnp`, ngspice 47 finds only the currents of gmin, or no operating point.
+kind npn
+letter q
+pins c b e s
+fixed level=8
+temp -50 150
+volts c 0 2
+volts b 0.3 0.98
+volts e -0.05 0.05
+volts s -2 0
+choose dt - - - 20 -10
+base flcomp 0
+pick flcomp 2.1 2.3 2.3 2.4
+# Below 2.3 ngspice takes the slope of `itss` with temperature in its place.
+drop itss if flcomp=0
+drop itss if flcomp=2.1
+pick tunode 0 1
+pick flnqs 0 1
+pick flsh 0 0 1 2
+pick cfbe -1 -2
+pick kavl 0 0.5 1
+base c10 9e-30
+base qp0 1e-13
+base ibeis 1.3e-19
+base ibeps 1.3e-19
+base cjei0 9e-15
+base cjep0 2e-15
+base cjci0 3.6e-15
+base cjcx0 6.3e-15
+base t0 2e-13
+base rci0 10
+base rbi0 4.4
+base rbx 2.6
+base re 1.5
+base rcx 2.5
+base thcs 5e-12
+base tef0 3e-13
+vary c10 1e-31 1e-28 log
+vary qp0 2e-14 2e-13 log
+vary ich 5e-3 1
+vary hf0 0.2 40
+vary hfe 0.2 20
+vary hfc 0.2 20
+vary hjei 0.2 4
+vary ahjei 0 4
+vary rhjei 0.5 5
+vary hjci 0.1 2
+vary ibeis 1e-20 1e-18 log
+vary mbei 0.95 1.2
+vary ireis 1e-17 1e-14 log
+vary mrei 1.5 2.5
+vary ibeps 1e-20 1e-18 log
+vary mbep 0.95 1.2
+vary ireps 1e-17 1e-14 log
+vary mrep 1.5 2.5
+vary mcf 0.8 1.2
+vary tbhrec 1e-11 1e-9 log
+vary ibcis 1e-18 1e-16 log
+vary mbci 0.95 1.2
+vary ibcxs 1e-18 1e-16 log
+vary mbcx 0.95 1.2
+vary ibets 1e-3 5e-2
+vary abet 20 40
+vary favl 1 30
+vary qavl 1e-15 1e-13 log
+vary alfav -3e-3 3e-3
+vary alqav -1e-3 1e-3
+vary alkav -1e-3 1e-3
+vary rbi0 1 100
+vary rbx 1 50
+vary fgeo 0.3 1
+vary fdqr0 0 1
+vary fcrbi 0 1
+vary fqi 0.2 1
+vary re 0.5 10
+vary rcx 1 20
+vary itss 1e-19 1e-16 log
+vary msf 0.95 1.2
+vary iscs 1e-18 1e-14 log
+vary msc 0.95 1.2
+vary tsf 1e-12 1e-9 log
+vary rsu 50 1000
+vary csu 1e-15 1e-13 log
+vary cjei0 1e-15 3e-14 log
+vary vdei 0.6 0.95
+vary zei 0.15 0.6
+vary ajei 1.2 3
+vary cjep0 5e-16 1e-14 log
+vary vdep 0.6 0.95
+vary zep 0.15 0.6
+vary ajep 1.2 3
+vary cjci0 1e-15 1e-14 log
+vary vdci 0.5 0.9
+vary zci 0.2 0.5
+vary vptci 1 20
+vary cjcx0 1e-15 2e-14 log
+vary vdcx 0.5 0.9
+vary zcx 0.2 0.5
+vary vptcx 1 20
+vary fbcpar 0 1
+vary fbepar 0 1
+vary cjs0 1e-15 5e-14 log
+vary vds 0.4 1
+vary zs 0.2 0.5
+vary vpts 1 100
+vary cscp0 1e-15 2e-14 log
+vary vdsp 0.1 1
+vary zsp 0.2 0.5
+vary vptsp 1 100
+vary t0 5e-14 5e-12 log
+vary dt0h -1e-13 2e-13
+vary tbvl 0 2e-13
+vary tef0 1e-14 1e-12 log
+vary gtfe 1 5
+vary thcs 1e-13 2e-11 log
+vary ahc 0.02 0.5
+vary fthc 0 1
+vary rci0 5 100
+vary vlim 0.2 1
+vary vces 0 0.2
+vary vpt 1 20
+vary aick 1e-4 1e-2 log
+vary delck 1.2 3
+vary tr 1e-13 1e-10 log
+vary vcbar 0.01 0.1
+vary icbar 1e-3 3e-2
+vary acbar 0.01 2
+vary cbepar 1e-15 3e-14 log
+vary cbcpar 1e-15 2e-14 log
+vary alqf 0.05 0.5
+vary alit 0.05 0.7
+vary kf 1e-17 1e-9 log
+vary af 0.8 2.2
+vary kfre 1e-17 1e-9 log
+vary afre 0.8 2.2
+vary latb 0 10
+vary latl 0 10
+vary vgb 0.9 1.2
+vary alt0 -2e-3 5e-3
+vary kt0 0 5e-5
+vary zetaci 0 2
+vary alvs -1e-3 2e-3
+vary alces -2e-3 2e-3
+vary zetarbi -1 1
+vary zetarbx -1 1
+vary zetarcx -1 1
+vary zetare -1 1
+vary zetacx 0 2
+vary vge 1 1.2
+vary vgc 1 1.2
+vary vgs 1 1.2
+vary f1vg -1.2e-4 -0.8e-4
+vary f2vg 3e-4 5e-4
+vary zetact 2 5
+vary zetabet 2.5 5
+vary alb -2e-3 5e-3
+vary dvgbe -0.05 0.05
+vary zetahjei -1 1
+vary zetavgbe 0.3 1.2
+vary rth 100 2000
+vary zetarth -1 1
+vary alrth -1e-3 2e-3
+vary cth 1e-12 1e-10 log
+vary tnom 20 35

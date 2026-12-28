@@ -14,16 +14,14 @@ These are errors that name the statement, unless noted.
 - `.sens` by the matrices of a coupled line `P`, which gives a warning.
 - `.osdi` and `pre_osdi`, which load compiled models. `.hdl` reads [models in Verilog-A](verilog-a.md) from their source, for
   the same `N` elements.
-- Built-in MOSFET levels other than 1 to 3, 6 and 9 and those of [BSIM3 and BSIM4](netlist.md#bsim3-and-bsim4), apart from
-  [power MOSFETs](netlist.md#power-mosfets), levels of the bipolar transistor other than 1 and [VBIC](netlist.md#vbic), and
-  levels of the JFET other than 1 and 2 and of the MESFET other than 1. BSIM-SOI, HICUM and [other open
-  models](verilog-a.md#open-models-of-the-compact-model-coalition) run from their Verilog-A source; HiSIM was not tried. In the other direction, ngspice has neither the
+- The MOSFET levels 60, SOI3, which is left out for its licence, 61 and 68, HiSIM2, and 62 and 73, HiSIM_HV. Newer versions of BSIMSOI and
+  [other open models](verilog-a.md#open-models-of-the-compact-model-coalition) run from their Verilog-A source; HiSIM was not tried. In the other direction, ngspice has neither the
   [IGBT](netlist.md#igbts) nor the [GaAs transistor `B`](netlist.md#gaas-transistors-of-pspice) of PSpice, which Ohmic has.
   Diodes have levels 1 and 3, the latter without metal and polysilicon over the junction: `lm lp wm wp xm xp xw` must
   be zero.
-- Device simulation of CIDER other than [diodes in one dimension](netlist.md#diodes-from-their-doping): `numd` of level 2, `nbjt` and
-  `numos`; and of the cards for `numd`, graded meshes (`ratio`, `h.start`, `h.end`, `h.max`), several materials, `erfc` and doping from files,
-  `concmodel=sg`, `initialize`, `tempmob`, and saved or loaded states (`ic.file`).
+- Device simulation of CIDER in two dimensions: `numd` and `nbjt` of level 2, and `numos`. [Diodes](netlist.md#diodes-from-their-doping) and
+  [bipolar transistors](netlist.md#transistors-from-their-doping) in one dimension work, but without files: doping from SUPREM-3 is an error, and
+  `save`, `print` and `ic.file` give a warning.
 - [Transfer functions](netlist.md#transfer-functions) other than ratios of polynomials with a delay.
 - Device quantities such as `@m1[gm]`, and expressions, in the results of `.tf`, `.sens`, `.pz`, `.sp`, `.pss`, `.hb`,
   `.pnoise` and `.loadpull`, and expressions of noise results, as in `onoise_spectrum*2`. These give a warning.
@@ -41,7 +39,7 @@ These are errors that name the statement, unless noted.
 | A parenthesis in the middle of a statement that closes nothing | Ignored | Error. At the end of a statement it is a warning, like one that is never closed |
 | `T` without `td` and `f` | A delay of 0.25 ns | Error |
 | `T` with `z0` or `td` of zero or less | Negative values are accepted | Error |
-| BSIM `version` 3.0 and 3.1 | Older equations | Error |
+| `level=4` or `5` without `tox` | Goes on without a gate capacitance | Error |
 | `acm=10` of BSIM3 | Junctions of undefined size | Error |
 | BSIM4 option that the version does not have, such as `mobmod=4` in 4.7 | The default value, with a message | Error |
 | BSIM4 `nf` above 100000 | Accepted. With `sa` and `sb` the time grows with `nf` | Error |
@@ -107,6 +105,37 @@ These are errors that name the statement, unless noted.
 | BSIM4 with `tnoimod=1` | Adds nodes for source and drain, with 1 mΩ if they have no resistance, only for `.noise` | Always adds them |
 | BSIM4 parameters outside their range, such as `a2=1.1` | Some are moved to the limit in the first analysis only, and never with `paramchk=0`. 4.5 and 4.6 keep a small `njs` and `njd` | Always moved to the limit, with a warning |
 | BSIM4 with `diomod=0` and an exponent above 100 | The exponential grows without a limit | It goes on as a straight line |
+| BSIM3 3.0 and 3.1 | `gmin` acts twice at each bulk junction. With `capmod=0` the capacitances in `.ac` are not those of its own transient. With 3.0, `noimod=2` adds 273.15 K twice, up to a factor of 2, and the current of a bulk junction stays constant above 0.5 V | `gmin` once, the same charges in both, the noise of the formula, and a junction current that goes on along its tangent |
+| BSIM1 and BSIM2 in `.ac` | Capacitances that are not those of its own transient, wrong for a drain below the source and for a bulk in forward bias, and no negative conductances | The derivatives |
+| BSIM1 and BSIM2 in `.noise` | Takes an unrelated number for `gm` and for the current | The noise of the formula |
+| BSIM1 without a drain voltage | A current jumps at 0 V when the channel conducts well: 1 uA for a transistor of 20 um at 5 V. The transient of an inverter stopped there | Passes through zero. The current differs below about 0.1 V only |
+| `xpart=0` on a card of BSIM1 | Any value, also 0, leaves the drain without a share of the channel charge | 0 gives it 40 %, like a card without `xpart` |
+| BSIMSOI and BSIM3SOI in `.ac` | Capacitances by body and substrate are partly missing or lumped, and are not those of its own transient: 4.05 fF in place of 5.20 fF at the gate of a floating transistor with `soimod=1` | The derivatives, as its transient has them |
+| A contact at the fifth node of level 57 | Has no effect: ngspice reads the nodes in the order drain, gate, source, substrate, body, temperature, contact | The contact, as in the manual and in the reference results of its own test suite |
+| `m` of level 57 | The currents into the body are not multiplied like the others, so that a floating body gets another voltage: 0 A in place of 4 x 991 uA for a transistor with impact ionization | `m` transistors |
+| Self-heating of levels 55 to 57 | The surface potential does not follow the heat in an operating point, but does in a transient: 72.0 uA and 65.0 uA for one transistor. Of eleven others, five were in a transient 11 to 30 % from the current that ngspice itself gives at the raised temperature. In reverse one slope has the wrong sign | Follows always: 65.1 uA. The eleven were within 1.4 % |
+| Body of level 57 in strong forward bias | The charge jumps by 0.04 % where the effect of the body changes its formula, because a constant is rounded | No jump |
+| Noise of levels 55 to 57 | The noise of the body current is at the wrong end when the drain is below the source. Flicker noise does not grow with `m`, and is not a number with `noimod` 2 or 3 below the threshold | At the end where the current flows, times `m`, and none where the formula gives none |
+| `rdsw` with `prt` that make the resistance negative, levels 55 to 57 | A negative resistance | None |
+| `debug=-1` on a transistor of level 55 or 56 | Changes the result of a transient | No effect |
+| A body with 6 or 7 nodes and without `rbody` and `rbsh`, levels 10 and 58 | 1 Ω to the contact | 1 mΩ |
+| HICUM of type `pnp` | Only the current of `gmin`, or no operating point | The mirror of `npn` |
+| `area` and `m` of HICUM | `area` scales a part of the model. `m` does not multiply the substrate, and is wrong with `ich` | Both are the number of transistors, with a warning for `area` |
+| HICUM that heats itself without `cth` | Counts with 1 pJ/K, so that the heat lags by `rth` times that | The default of the authors, 0: the heat follows at once |
+| HICUM with `favl` and without `qavl` | No operating point: it divides zero by zero | The avalanche current for a charge next to zero |
+| `flcomp` of HICUM below 2.3 | The equations of 2.1 for any value, and a substrate transistor six times off at 27 °C | As the authors define it |
+| HICUM in `.ac` | `gm` up to 2 % off, and the capacitances with `rbi0` or `flsh=1` are not those of its own transient | The derivatives |
+| Shot noise of the base current of HICUM | The recombination part `irei` is left out inside and counts twice outside: up to 13 % | As the authors publish it |
+| `pmf` at levels 2 to 4 | Behaves as `nmf` | A p-channel transistor |
+| HFET, levels 5 and 6, whose drain is below its source | The ends do not exchange their roles | They do |
+| `m` of a MESFET of levels 2 to 4 in a transient | Wrong currents, whose sum is not zero | That of `m` transistors |
+| Several transistors of levels 2 to 4 | The iteration can stop too early | Goes on until all have converged |
+| MESFET of level 4, and of 2 and 3 with the drain below the source, in `.ac` | No conductances of the channel, or wrong ones | The derivatives |
+| `theta`, `alpha` and `zeta` of a MESFET | Level 3 ignores them, and its current below the threshold lacks the mobility: a factor of 5.6 with the defaults. Level 2 takes `theta` times the thermal voltage | As in the manual of the authors |
+| Capacitances of MESFET levels 2 and 3 with an open channel | Run away to infinity | Stay finite |
+| Gate charge of MESFETs of levels 2 to 4 and of HFETs in a transient | Each step counts with the capacitance at its end, so that gate currents come half a step late: 2.5 % of their peak with steps of 0.5 ps on edges of 40 ps | With the charge that belongs to the whole step |
+| `gatemod=1` of an HFET | Leaves out `ggr`, and `a1` in reverse | Has both |
+| `lambdahf` of a MESFET | Adds twice the change of the output conductance | Adds it once |
 | `trnoise`, `trrandom` | Other values in every run | The same values every time `ohmic` runs, other ones in every analysis of a script. At all `.step` points they are the same |
 | `agauss()` and other random functions | Other values in every run, unless `.options seed` is given | The same values every time, from seed 1. The numbers differ from those of ngspice for the same seed |
 | `.func f(n) {v(n)}` called as `f(out)` | Reads the node `n` | Reads the node `out`. Reads `n` when the argument is a value, as in `f(3)`, and there is a node `n` |
@@ -253,16 +282,25 @@ These are errors that name the statement, unless noted.
 Transient waveforms have points at slightly different times, so compare values by interpolation and
 not row by row.
 
-### Diodes from their doping
+### Diodes and transistors from their doping
 
-ngspice has `numd` only in builds with `--enable-cider`. Its five examples in one dimension agree within 2e-3 and its static currents within
-3e-3 from -20 V to 1.5 V, with the same constants, mesh and equations. These differ:
+ngspice has `numd` and `nbjt` only in builds with `--enable-cider`. All 21 examples in one dimension run. Voltages of its logic gates agree within
+1e-3 for most of the time and 4e-2 where they switch, and `.ac` within 4e-4. Of 389 random transistors, half of the currents above 1 pA agree within
+5e-4 and 99 of 100 within 1.2e-2, with the same constants, mesh and equations. The oscillators have the same amplitude and period; when
+they start depends on the time steps, in ngspice as well. These differ:
 
 | Subject | ngspice | Ohmic |
 | --- | --- | --- |
 | `auger` or `conctau` without `srh` | No recombination at all | Auger recombination alone; `conctau` alone gives a warning |
 | `.dc temp` | The device does not follow: 0.87 nA instead of 0.96 µA at 100 °C in a test | It does, as with `.options temp` |
-| Avalanche breakdown | No solution | The voltage stays at the breakdown voltage, with a resistor in series |
+| Avalanche breakdown | No solution | The voltage stays at the breakdown voltage, with a resistor in series. An ideal source gets the current that the silicon carries |
+| `concmob` where the doping varies | An error of the order of the step of the mesh: 2 % of the current with 10 nm in one test, half of it with 5 nm | Falls with the square of the step |
+| Two semiconductors in a row | A current flows at 0 V, since its fluxes leave out that the bands differ: -15 kA/cm² in a test | No current at 0 V |
+| A base that the collector has emptied | Two states at one voltage; `.op` and `.dc` may find different ones | The same two states. `.op` fills a base in forward direction first. In `.tran` a forward voltage fills it, at times some 0.1 ns to a few ns sooner than in ngspice |
+| `gmin` | Between the terminals of the device | None |
+| `.pz` | Knows no inner states: one pole at 7.1e11 rad/s for the amplifier `pz1.cir`, whose gain falls from 1.1e9 rad/s on in its own `.ac` | The poles of the silicon as well, the first at -1.07e9 rad/s. It takes a minute for 400 nodes |
+| `infile` of a `doping` card | Reads the lines of the netlist instead | Reads the file |
+| Inner states in `.tran` | By the `method` of the circuit | With `trap`, a formula between those of Gear of order 2 and 3, so that an empty base does not ring |
 | `tnom` of the card `options` | Taken as kelvin, although its manual says °C | In °C, like `tnom` of `.options` |
 | `boron`, `phosphorus`, `arsenic`, `antimony` in a profile that is not from a file | Always donors | Boron is an acceptor, the others are donors |
 | `domains` of a `doping` card with a number that no `domain` has | Dopes nothing, silently | An error |

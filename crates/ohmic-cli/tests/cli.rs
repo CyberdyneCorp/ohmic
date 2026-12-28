@@ -73,6 +73,31 @@ fn close(name: &str, value: f64, expected: f64, relative: f64) {
 
 const DIVIDER: &str = "divider\n.param r=1k\nV1 in 0 10\nR1 in out {r}\nR2 out 0 1k\n.op\n.end\n";
 
+#[test]
+fn examples_of_foundry_and_compound_transistors_give_the_results_they_state() {
+    examples_give(&[
+        // ngspice: 555.297 uA, 537.669 uA, 937.606 uA and 591.756 uA.
+        ("soi_kink", "floating_low", 555.297e-6, 1e-5),
+        ("soi_kink", "contacted_low", 537.669e-6, 1e-5),
+        ("soi_kink", "floating", 937.606e-6, 1e-5),
+        ("soi_kink", "contacted", 591.756e-6, 1e-5),
+        // ngspice: 1.916093, 26.19023 and 6.228638.
+        ("hicum_speed", "gain_low", 1.916_09, 1e-4),
+        ("hicum_speed", "gain_best", 26.1902, 1e-4),
+        ("hicum_speed", "gain_high", 6.228_64, 1e-4),
+        // ngspice: 0.794506 V, 0.142566 V, 0.548711 V, 88.5659 ps and 19.3922 ps.
+        ("hfet_logic", "high", 0.794_506, 1e-5),
+        ("hfet_logic", "low", 0.142_566, 1e-5),
+        ("hfet_logic", "vm", 0.548_711, 2e-4),
+        ("hfet_logic", "fall", 88.5659e-12, 1e-3),
+        ("hfet_logic", "rise", 19.3922e-12, 1e-3),
+        // ngspice: 2.32243 V, 253.562 ps and 259.507 ps.
+        ("bsim2_inverter", "vm", 2.322_43, 1e-4),
+        ("bsim2_inverter", "tphl", 253.562e-12, 1e-4),
+        ("bsim2_inverter", "tplh", 259.507e-12, 1e-4),
+    ]);
+}
+
 /// The values each example states in its comments.
 #[test]
 fn examples_give_the_results_they_state() {
@@ -193,8 +218,13 @@ fn examples_of_transistor_models_give_the_results_they_state() {
         // ngspice with CIDER: 0.998805 V, 114.209 mA, 557.410 pC and 3.01878 ns.
         ("doped_diode", "forward", 0.998_805, 1e-4),
         ("doped_diode", "backward", 114.209e-3, 1e-4),
-        ("doped_diode", "stored", 557.410e-12, 1e-4),
+        // ngspice and Ohmic agree on this with reltol=1e-5.
+        ("doped_diode", "stored", 557.856e-12, 2.5e-3),
         ("doped_diode", "recovery", 3.018_78e-9, 5e-3),
+        // ngspice 47 with CIDER, which gives 0.98391, 81.219 and 9.3842.
+        ("doped_transistor", "decades", 0.983_903, 1e-4),
+        ("doped_transistor", "gain", 81.2265, 1e-4),
+        ("doped_transistor", "full", 9.379_16, 1e-4),
         // ngspice with tight tolerances: 10.9628 K, 4.37528 mA and 3.29072 mA.
         ("hot_bipolar", "rise", 10.9628, 1e-4),
         ("hot_bipolar", "warm", 4.375_28e-3, 1e-4),

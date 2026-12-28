@@ -18,5 +18,6 @@ ohmic-verilog.workspace = true
 ohmic-event.workspace = true
 ohmic-models.workspace = true
 ohmic-bsim.workspace = true
+ohmic-hicum.workspace = true
 ohmic-tcad.workspace = true
 ohmic-veriloga.workspace = true

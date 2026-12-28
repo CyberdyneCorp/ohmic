@@ -19,6 +19,22 @@ pub(crate) struct Card {
     used: Vec<&'static str>,
 }
 
+/// A decimal number with the rounding of ngspice 47, which multiplies all digits by a power
+/// of ten. Together with the sums of a mesh this decides whether a node counts that lies on the
+/// edge of a region, and so where a junction is.
+pub(crate) fn rounded_as_ngspice(value: f64) -> f64 {
+    let text = format!("{value:e}");
+    let parts = text.split_once('e').and_then(|(digits, exponent)| {
+        let decimals = digits.split_once('.').map_or(0, |(_, decimals)| decimals.len());
+        let digits = digits.replace('.', "").parse::<f64>().ok()?;
+        Some((digits, exponent.parse::<i32>().ok()? - i32::try_from(decimals).ok()?))
+    });
+    match parts {
+        Some((digits, exponent)) if exponent < 0 => digits * 10_f64.powi(exponent),
+        _ => value,
+    }
+}
+
 /// The words of a card, without parentheses, commas and equal signs. Text in quotes is one.
 fn words(text: &str) -> Vec<&str> {
     let mut found = Vec::new();
@@ -100,6 +116,11 @@ impl Card {
             Some(Value::Number(value)) => Some(*value),
             _ => None,
         }
+    }
+
+    /// A place on the mesh in um.
+    pub(crate) fn place(&mut self, name: &'static str) -> Option<f64> {
+        self.number(name).map(rounded_as_ngspice)
     }
 
     /// A number that must be above zero.
@@ -218,5 +239,14 @@ mod tests {
         let mut card = Card::parse("method itlim=10 onec").unwrap();
         card.number("itlim");
         assert!(card.finish().unwrap_err().contains("`onecarrier` of the card `method`"));
+    }
+
+    #[test]
+    fn places_have_the_rounding_errors_of_ngspice() {
+        assert_eq!(rounded_as_ngspice(0.7), 0.700_000_000_000_000_1);
+        assert_eq!(rounded_as_ngspice(-0.3), -0.300_000_000_000_000_04);
+        for value in [0.0, 1.0, 1.5, 30.0, 1e18] {
+            assert_eq!(rounded_as_ngspice(value), value);
+        }
     }
 }

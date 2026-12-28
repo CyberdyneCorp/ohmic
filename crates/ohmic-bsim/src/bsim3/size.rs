@@ -1,16 +1,17 @@
 //! What follows from the card, the size and the temperature, once for each transistor.
 //!
-//! Derived from `b3temp.c` of BSIM3 3.3.0 and 3.2.4 of the UC Berkeley BSIM
+//! Derived from `b3temp.c` of BSIM3 3.0 to 3.3.0 of the UC Berkeley BSIM
 //! Research Group, and changed; see `NOTICE.md`.
 
 use ohmic_base::SimResult;
-use ohmic_models::kit::{Heating, device_error};
+use ohmic_models::kit::{Dual, Heating, device_error};
 
 use super::card::{Card, Shrink};
 use super::checks;
 use super::parameters::Sized;
 use crate::common::constants::{BOLTZMANN_VOLTAGE, CHARGE, OXIDE, SILICON};
 use crate::common::{Channel, InverseSize, LARGEST_EXPONENT, Polysilicon, SMALLEST};
+use crate::version::Bsim3;
 
 /// Temperature that the intrinsic carrier density refers to, in kelvin.
 const REFERENCE: f64 = 300.15;
@@ -172,7 +173,11 @@ impl Size {
         p.ua += p.ua1 * rise;
         p.ub += p.ub1 * rise;
         p.uc += p.uc1 * rise;
-        let mobility = if p.u0 > 1.0 { p.u0 / 1e4 } else { p.u0 };
+        let bulk_charge_length = if card.release < Bsim3::V3_2 { length } else { charge_length };
+        let is_first = card.release == Bsim3::V3_0;
+        // The card of 3.0 has converted it already.
+        let mobility = if p.u0 > 1.0 && !is_first { p.u0 / 1e4 } else { p.u0 };
+        let series = (p.rdsw + p.prt * rise) / (width * 1e6).powf(p.wr);
         Ok(Self {
             length,
             width,
@@ -185,8 +190,8 @@ impl Size {
             characteristic: (SILICON / OXIDE * card.oxide).sqrt(),
             mobility: mobility * heating.ratio().powf(p.ute) * channel.mobility_factor,
             velocity: p.vsat - p.at * rise,
-            series: (p.rdsw + p.prt * rise) / (width * 1e6).powf(p.wr),
-            bulk_charge: 1.0 + (p.clc / charge_length).powf(p.cle),
+            series: if is_first { series.max(0.0) } else { series },
+            bulk_charge: 1.0 + (p.clc / bulk_charge_length).powf(p.cle),
             overlaps: [
                 (card.overlaps[0] + p.cf) * charge_width,
                 (card.overlaps[1] + p.cf) * charge_width,
@@ -250,13 +255,17 @@ impl Size {
             p.k2 = (gamma1 - gamma2) * near / (2.0 * far + p.vbm);
             p.k1 = gamma2 - 2.0 * p.k2 * (surface - p.vbm).sqrt();
         }
-        let lowest = if p.k2 < 0.0 {
+        let turning = || {
             let turn = 0.5 * p.k1 / p.k2;
-            (0.9 * (surface - turn * turn)).clamp(-30.0, -3.0)
-        } else {
-            -30.0
+            0.9 * (surface - turn * turn)
         };
-        self.lowest_body = lowest.min(p.vbm);
+        self.lowest_body = if card.release == Bsim3::V3_0 {
+            if p.k2 > 0.0 { turning().clamp(-30.0, -3.0) } else { -10.0 }
+        } else if p.k2 < 0.0 {
+            turning().clamp(-30.0, -3.0).min(p.vbm)
+        } else {
+            p.vbm.min(-30.0)
+        };
         let ratio = card.oxide / card.reference_oxide;
         (self.k1, self.k2) = (p.k1 * ratio, p.k2 * ratio);
     }
@@ -295,13 +304,18 @@ impl Size {
         self.flat_band_at_rest += volts;
     }
 
-    /// The gate, whose depletion lowers its effect.
-    pub(super) fn gate(&self) -> Polysilicon {
-        Polysilicon {
+    /// The gate voltage without what the depletion of the gate takes.
+    pub(super) fn effective_gate<const N: usize>(&self, release: Bsim3, gate: Dual<N>) -> Dual<N> {
+        let polysilicon = Polysilicon {
             onset: self.flat_band + self.surface,
             doping: self.p.ngate,
             charge: CHARGE * SILICON,
             capacitance: self.oxide_capacitance,
+        };
+        if release == Bsim3::V3_0 {
+            polysilicon.effective_with_sharp_limit(gate)
+        } else {
+            polysilicon.effective(gate)
         }
     }
 
