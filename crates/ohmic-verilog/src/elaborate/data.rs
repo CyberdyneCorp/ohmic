@@ -459,6 +459,9 @@ impl Elaborator<'_> {
                         .with_help("give the enumeration more bits, or the name another value")
                         .into());
                 }
+                // The values that follow can use the name.
+                let symbol = Symbol::Parameter(Value::Bits(value.clone(), base.signed()));
+                self.enter(scope, &name, symbol)?;
                 members.push((name, value));
             }
         }
@@ -466,8 +469,7 @@ impl Elaborator<'_> {
         let names = Names { place: list.place, base: base.clone(), members: values.collect() };
         let data = Arc::new(Data::Enum(names));
         self.state.enums.insert((scope, list.place), data.clone());
-        for (name, value) in members {
-            self.enter(scope, &name, Symbol::Parameter(Value::Bits(value, base.signed())))?;
+        for (name, _) in members {
             self.scopes[scope.0].kinds.insert(name.text, data.clone());
         }
         Ok(data)

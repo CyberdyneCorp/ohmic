@@ -426,6 +426,7 @@ const ITEMS: &[(&str, &str)] = &[
     ("`define LINE\n`undefineall\n`ifdef LINE\n nothing\n`endif", ""),
     ("initial e = e.next().next();", ""),
     ("enum logic [1:0] {D = -1, E = '0} x = D; initial $display(\"%0d\", x);", "3;"),
+    ("enum logic [3:0] {D = 1, E = D + 4, F} x = F; initial $display(\"%0d\", x);", "6;"),
     ("int w [0:-1]; initial $display(\"%0d\", $size(w));", "2;"),
 ];
 
