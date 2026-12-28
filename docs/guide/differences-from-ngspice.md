@@ -267,7 +267,7 @@ they start depends on the time steps, in ngspice as well. These differ:
 | Avalanche breakdown | No solution | The voltage stays at the breakdown voltage, with a resistor in series. An ideal source gets the current that the silicon carries |
 | `concmob` where the doping varies | An error of the order of the step of the mesh: 2 % of the current with 10 nm in one test, half of it with 5 nm | Falls with the square of the step |
 | Two semiconductors in a row | A current flows at 0 V, since its fluxes leave out that the bands differ: -15 kA/cm² in a test | No current at 0 V |
-| A base that the collector has emptied | Two states at one voltage; `.op` and `.dc` may find different ones | The same two states. `.op` fills a base in forward direction first |
+| A base that the collector has emptied | Two states at one voltage; `.op` and `.dc` may find different ones | The same two states. `.op` fills a base in forward direction first. In `.tran` a forward voltage fills it, at times some 0.1 ns to a few ns sooner than in ngspice |
 | `gmin` | Between the terminals of the device | None |
 | `.pz` | Knows no inner states: one pole at 7.1e11 rad/s for the amplifier `pz1.cir`, whose gain falls from 1.1e9 rad/s on in its own `.ac` | The poles of the silicon as well, the first at -1.07e9 rad/s. It takes a minute for 400 nodes |
 | `infile` of a `doping` card | Reads the lines of the netlist instead | Reads the file |

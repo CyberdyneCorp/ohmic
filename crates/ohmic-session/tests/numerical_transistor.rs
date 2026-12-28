@@ -173,6 +173,19 @@ Q2 d b 0 npn area=50 m=2\nQ3 e b 0 npn area=100 off\n.op",
     close(column(&found, "i(vc3)")[0], one, 1e-6);
 }
 
+/// Under `uic` the charges inside belong to the voltages of `ic`, which are base and collector.
+#[test]
+fn a_transient_analysis_starts_at_the_initial_voltages() {
+    let found = table(
+        "VC a 0 5\nR1 a c 2k\nRB b 0 10k\nQ1 c b 0 npn area=100 ic=0.7,2
+VD d 0 -5\nR2 d e 2k\nRB2 f 0 10k\nQ2 e f 0 pnp area=100 icvbe=-0.7 icvce=-2
+.tran 1f 10f uic",
+    );
+    for (name, expected) in [("v(c)", 2.0), ("v(b)", 0.7), ("v(e)", -2.0), ("v(f)", -0.7)] {
+        close(column(&found, name)[0], expected, 2e-2);
+    }
+}
+
 /// Such a transistor has two states at many voltages, since the collector may empty the base.
 /// The one with a filled base makes the circuit easy, and it is the one ngspice finds.
 #[test]
@@ -202,4 +215,60 @@ Q1 0 e v pnp area=100\n.op",
         close(column(&found, name)[0], expected, 1e-4);
     }
     assert!(start.elapsed() < Duration::from_secs(60), "{:?}", start.elapsed());
+}
+
+/// The collector voltage empties this base, so the transistor conducts at 0 V. A forward voltage
+/// fills the base again within picoseconds. With time steps of 50 ps it once stayed empty forever,
+/// and the base took no current from 3 V.
+#[test]
+fn a_forward_voltage_fills_an_empty_base_in_time() {
+    let found = table(
+        "VC a 0 5\nRC a c 5k\nVB i 0 pulse(0 3 1n 0.1n 0.1n 10n 100n)\nRB i b 1k
+Q1 c b 0 thin area=100\n.temp -20
+.model thin nbjt level=1
++ options defa=1p base.length=0.232 base.area=0.16
++ x.mesh n=1 loc=0
++ x.mesh loc=0.5 n=51
++ x.mesh loc=0.84 n=85
++ x.mesh loc=3.61 n=223
++ domain num=1 material=1
++ material num=1 silicon tn=3.9e-9 tp=1e-6
++ doping unif n.type conc=7.29e18 x.l=0 x.h=0.5037
++ doping unif p.type conc=1.584e16 x.l=0 x.h=0.8437
++ doping unif n.type conc=4.918e15 x.l=0 x.h=3.61
++ doping gauss n.type conc=1e19 x.l=3.61 x.h=3.61 char.len=0.1
++ mobility material=1 concmod=ar fieldmod=ar
++ models auger bgn concmob fieldmob srh
+.options reltol=1e-4\n.tran 0.05n 10n",
+    );
+    let (base, collector) = (column(&found, "v(b)"), column(&found, "v(c)"));
+    assert!(collector[0] < 2.0, "it is not empty: {}", collector[0]);
+    close(base[base.len() - 1], 0.955_62, 2e-3);
+    close(collector[collector.len() - 1], 0.015_373, 1e-2);
+}
+
+/// The base contact lies where the collector junction has taken all holes away, at 0.82 um of a
+/// base that ends at 0.846 um. The rest of the base hung on less current than rounding makes.
+#[test]
+fn a_base_contact_without_carriers_has_an_operating_point() {
+    let found = table(
+        "VC c 0 -4.08\nVB b 0 -0.234\nQ1 c b 0 edge area=100\n.temp -20
+.model edge nbjt level=1
++ options defa=1p base.depth=0.82 base.length=0.471 base.area=0.81
++ x.mesh n=1 loc=0
++ x.mesh loc=0.61 n=62
++ x.mesh loc=1.03 n=104
++ x.mesh loc=1.77 n=141
++ domain num=1 material=1
++ material num=1 silicon tn=2.07e-7 tp=5.45e-6
++ doping gauss p.type conc=1.546e19 x.l=0 x.h=0 char.len=0.203
++ doping gauss n.type conc=7.392e17 x.l=0 x.h=0 char.len=0.343
++ doping unif p.type conc=1.677e15 x.l=0 x.h=1.77
++ mobility material=1 concmod=ar fieldmod=ar
++ models srh auger bgn conctau concmob fieldmob\n.op",
+    );
+    // It is off.
+    for name in ["i(vc)", "i(vb)"] {
+        assert!(column(&found, name)[0].abs() < 2e-11, "{name}: {:e}", column(&found, name)[0]);
+    }
 }

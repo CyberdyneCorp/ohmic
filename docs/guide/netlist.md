@@ -408,7 +408,7 @@ volts and seconds. The first terminal is at the lowest `x`.
 | `x.mesh` | A line of the mesh: `location` or `width`, and its `number`, or `node`, which means the same. The lines between two are evenly spaced. After a `width` the number counts the steps to there. [Uneven steps](#uneven-meshes-and-several-materials) |
 | `domain`, `region` | `number`, `material`, `x.low`, `x.high`: which part is made of which material |
 | `material` | `number`, then `silicon`, `polysilicon`, `gaas`, `oxide`, `nitride` or `insulator`, and constants such as `eg`, `permittivity` (in F/cm, or relative if above 0.1), `tn`, `tp`, `nc`, `nv`, `cn`, `cp` |
-| `doping` | `uniform`, `linear`, `gaussian`, `erfc` or `exponential`; `n.type` or `p.type`; `concentration`; `x.low`, `x.high`, `char.length`. All that covers a place adds up. The profile falls off outside of `x.low` to `x.high`; with one of them it has its peak there, and with none in the centre. `ascii infile=name` reads the profile from a file: the number of points, then for each a depth in um and a concentration. `domains` limits a profile to some domains |
+| `doping` | `uniform`, `linear`, `gaussian`, `erfc` or `exponential`; `n.type` or `p.type`; `concentration`; `x.low`, `x.high`, `char.length`. All that covers a place adds up. The profile falls off outside of `x.low` to `x.high`; with one of them it has its peak there, and with none in the centre. `ascii infile=name` reads the profile from a file: the number of points, then for each a depth in um and a concentration, whose sign does not count. `domains` limits a profile to some domains |
 | `models` | `bgn` narrows the gap with the doping; `srh` recombines by traps, with `conctau` by doping; `auger`; `avalanche`; `concmob` and `fieldmob` lower the mobility with doping and field, `tempmob` changes it with the temperature. Without this card none of them acts |
 | `mobility` | `material`; `concmodel` (`ct`, `ar`, `uf`, `sg`, `ga`), `fieldmodel` (`ct`, `ar`, `sg`, `ga`), `init`, which takes all constants of these models as well, and constants such as `mumax`, `mumin`, `vsat` for `electron` or `hole` and `majority` or `minority` carriers. Without these words a card is for majority electrons, and `vsat` holds for majority and minority carriers |
 | `method` | `itlim`, the iterations within the device, at least 20 |
@@ -471,9 +471,10 @@ The base contact supplies majority carriers at one node. These parameters of the
 At rest `@q1[ic]`, `@q1[ib]`, `@q1[g11]` to `@q1[g22]` and `@q1[c11]` to `@q1[c22]` are the currents, conductances and capacitances, with
 1 for the collector and 2 for the base. Give the base enough thickness: at some volts the collector empties a base that is thin
 and thinly doped, and then current flows whatever the base does (punch-through). Such a transistor can have two states at the same voltages.
+Keep `base.depth` away from the junctions, too: where the collector has emptied the place of the contact, a current of some 1e-5 A/cm² is not exact.
 
-`.pz` finds the poles and zeros with every inner node as an unknown. That is exact, but takes a minute for a transistor of 400 nodes, and most
-of the poles belong to the silicon. `.ac` is quick.
+`.pz` finds the poles and zeros with every inner node as an unknown. That is exact, but takes a minute for a transistor of 400 nodes, is an
+error for more than about 500 nodes in all, and most of the poles belong to the silicon. `.ac` is quick.
 
 ### Quasi-saturation
 

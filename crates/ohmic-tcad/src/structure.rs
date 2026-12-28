@@ -17,8 +17,9 @@ pub(crate) const UNIT: f64 = 1e16;
 /// Centimetres in a micrometre.
 const MICROMETRE: f64 = 1e-4;
 
-/// Carriers at a base below which they are filled up, relative to the intrinsic concentration.
-const FEW: f64 = 1e-5;
+/// Carriers at a base below which they are filled up, in units of [`UNIT`]. The circuit solves
+/// for them with an error of 1e-12, and they must stand out from that to grow again.
+const FEW: f64 = 1e-9;
 
 /// The place of each unknown of a node, and of its equation: Poisson, the continuity of
 /// electrons and that of holes.
@@ -305,8 +306,7 @@ impl Structure {
         let potential = points[node][POTENTIAL];
         let volts = self.thermal_voltage * if carrier == HOLES { 1.0 } else { -1.0 };
         let carriers = points[node][carrier];
-        let few = FEW * intrinsic;
-        let known = carriers.max(few);
+        let known = carriers.max(FEW);
         let level = potential + shift + volts * (known / intrinsic).ln();
         let drive = (voltage - level) / volts;
         // The current is in proportion to the carriers. Where a reverse voltage has swept them

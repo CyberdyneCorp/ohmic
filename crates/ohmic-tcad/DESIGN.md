@@ -67,7 +67,11 @@ The base contact of a transistor supplies majority carriers at one node through
 a conductance `base.area / base.length` times their conductivity there,
 `q mu c (V - phi)`, with their quasi-Fermi potential `phi`. Where a reverse
 voltage has swept them out, that current would be zero for any voltage. So below
-1e-5 `ni` it fills up what is missing.
+1e7 cm^-3 it fills up what is missing. Fewer do not stand out from the tolerance of the
+circuit, 1e4 cm^-3: during a time step of 50 ps an empty base then stayed empty at any forward
+voltage. They also hold the potential of a base whose contact lies in the depletion layer of
+the collector, which otherwise hangs on less current than rounding makes. The price is a
+current of up to about 1e-5 A/cm^2 in a transistor that is off with such an empty contact.
 
 ## Mesh and discretisation
 
@@ -276,7 +280,7 @@ as `N log N` and the work as `N^1.5`, and no ordering of our own is needed: devi
 fall into blocks that only their terminals join. The limit is around 30 000
 unknowns, 10 000 nodes in all, where a transient analysis takes many minutes.
 Beyond it a device should warn. `.pz` with its dense matrix stops at about 1500
-unknowns and must refuse more, or find the poles near zero by inverse iteration.
+unknowns, and refuses more; beyond that the poles near zero need inverse iteration.
 
 **What to build**, in this order:
 
