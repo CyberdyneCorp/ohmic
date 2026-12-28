@@ -19,6 +19,8 @@ const FIRST_BIAS: f64 = 0.1;
 const SMALLEST_BIAS: f64 = 1e-3;
 /// How close to a state with too much current the steps end, in volts.
 const CLOSE_BIAS: f64 = 5e-3;
+/// The growth that finds the largest voltage closely enough, before that falls again.
+const GROWTH_AT_PEAK: f64 = 1.1;
 /// Factors on the current, where it takes the place of the voltage.
 const LARGEST_GROWTH: f64 = 10.0;
 const SMALLEST_GROWTH: f64 = 1.05;
@@ -249,6 +251,7 @@ impl Structure {
     fn beyond(&self, from: Bias, voltage: f64, limits: Limits) -> Bias {
         let mut reached = from;
         let mut growth = LARGEST_GROWTH;
+        let mut is_falling = false;
         for _ in 0..MOST_GROWTHS {
             if growth < SMALLEST_GROWTH {
                 break;
@@ -260,14 +263,28 @@ impl Structure {
             }
             match self.at_current(&reached, current, limits) {
                 Some(state) if state.voltage.abs() < voltage.abs() => {
+                    let falls = state.voltage.abs() < reached.voltage.abs();
+                    if falls && !is_falling && growth > GROWTH_AT_PEAK {
+                        // The voltage has a peak on the way, which may be high enough.
+                        growth = growth.sqrt();
+                        continue;
+                    }
+                    is_falling = falls;
                     reached = state;
                     growth = (growth * growth).min(LARGEST_GROWTH);
                 }
                 Some(state) => {
-                    // The voltage lies between these two.
-                    let close = self
-                        .at_voltage(&state, voltage, limits.iterations)
-                        .or_else(|| self.at_voltage(&reached, voltage, limits.iterations));
+                    // The state lies between these two. Others with this voltage may have
+                    // far more current.
+                    let ends = [&reached, &state].map(|end| self.current(&end.points, limits.edge));
+                    let is_between = |found: &Bias| {
+                        let current = self.current(&found.points, limits.edge);
+                        (current - ends[0]) * (current - ends[1]) <= 0.0
+                    };
+                    let close = [&state, &reached]
+                        .into_iter()
+                        .filter_map(|from| self.at_voltage(from, voltage, limits.iterations))
+                        .find(is_between);
                     if let Some(found) = close {
                         return found;
                     }

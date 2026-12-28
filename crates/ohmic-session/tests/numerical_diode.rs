@@ -93,6 +93,17 @@ fn a_diode_in_breakdown_holds_its_voltage() {
     }
 }
 
+/// Beyond 38.1 V the voltage falls while the current grows, so 38 V have three states.
+#[test]
+fn a_diode_in_breakdown_takes_the_least_current_of_a_voltage() {
+    let found = table("V1 a 0 -38\nD1 a 0 step area=100\n.op\n.save i(v1) @d1[id]");
+    // A current source finds the voltage of this current.
+    close(column(&found, "i(v1)")[0], 0.039_511, 1e-3);
+    close(column(&found, "@d1[id]")[0], -0.039_511, 1e-3);
+    let driven = table("I1 a 0 0.039511\nD1 a 0 step area=100\n.op\n.save v(a)");
+    close(column(&driven, "v(a)")[0], -38.0, 1e-5);
+}
+
 /// In ngspice, `.dc temp` leaves the device behind. This is its value with `.options temp`.
 #[test]
 fn a_sweep_of_the_temperature_reaches_the_device() {
