@@ -8,6 +8,7 @@
 
 .live-controls {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-1);
   margin: var(--space-2) 0 var(--space-4);
 }
@@ -28,6 +29,8 @@
 
 .live-bar .sch-flow-legend {
   position: static;
+  flex-wrap: wrap;
+  white-space: normal;
   background: none;
   color: inherit;
 }
@@ -37,15 +40,32 @@
 }
 
 .drawing .live-changed {
-  fill: var(--accent-text, var(--accent));
+  fill: var(--ink);
   font-weight: 700;
 }
 
-.drawing .sch-reading rect {
+.live-sheet .drawing {
+  overflow: visible;
+}
+
+.live-plates {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.live-plates [hidden] {
+  display: none;
+}
+
+.live-plates rect {
   fill: var(--accent);
 }
 
-.drawing .sch-reading text {
+.live-plates text {
   fill: var(--accent-ink);
   font: 9.5px var(--font-code);
 }

@@ -1,0 +1,173 @@
+/** Lessons that run: results without a click, sliders, steps, questions and drawings that move. */
+
+import { expect, type Page, test } from "@playwright/test";
+import { expectGoodPage, lamp, open, readings, run, setNetlist, show } from "./helpers";
+
+const FIRST = "docs/tutorial/first-circuit/";
+const circuit = (page: Page, index = 0) => page.locator("[data-circuit]").nth(index);
+const result = (page: Page, index = 0) => circuit(page, index).locator(".circuit-result");
+const button = (page: Page, name: string, index = 0) => circuit(page, index).getByRole("button", { name, exact: true });
+const see = (page: Page, index = 0) => circuit(page, index).locator("pre.deck").scrollIntoViewIfNeeded();
+
+/** Keeps the simulator from arriving until the test lets it. */
+async function hold(page: Page): Promise<() => void> {
+  let release = () => {};
+  const released = new Promise<void>((resolve) => (release = resolve));
+  await page.route(/\.wasm$/, async (route) => {
+    await released;
+    await route.continue();
+  });
+  return release;
+}
+
+test("a lesson shows its results without a click, and is a good page then", async ({ page }) => {
+  const check = await open(page, FIRST);
+  await see(page);
+  await expect(result(page).getByRole("row", { name: /v\(out\)/ })).toContainText("3.000 V");
+  await expect(page.getByRole("button", { name: "Voltages and charges" })).toHaveAttribute("aria-pressed", "true");
+  await page.getByText("Answer", { exact: true }).click();
+  await expectGoodPage(page);
+  check();
+});
+
+test("the guide loads the simulator only for a click, and so does a lesson that saves data", async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(navigator, "connection", { value: { saveData: true } }));
+  const files: string[] = [];
+  page.on("request", (request) => files.push(request.url()));
+  for (const address of ["docs/guide/getting-started/", FIRST]) {
+    await open(page, address);
+    await see(page);
+    // Whatever begins by itself begins when the browser has nothing else to do.
+    await page.evaluate(() => new Promise((done) => requestIdleCallback(() => requestIdleCallback(done))));
+    expect(files.filter((file) => /\.wasm|worker|tools/.test(file))).toEqual([]);
+  }
+  await button(page, "Run").click();
+  await expect(result(page).getByRole("row", { name: /v\(out\)/ })).toContainText("3.000 V");
+});
+
+test("Run pressed on several netlists runs them all, one after another", async ({ page }) => {
+  const release = await hold(page);
+  const check = await open(page, "docs/tutorial/rectifiers/");
+  await button(page, "Run", 0).click();
+  await button(page, "Run", 1).click();
+  await expect(circuit(page, 1).getByText("Runs after the simulation before it.")).toBeVisible();
+  release();
+  for (const index of [0, 1]) await expect(result(page, index).getByText("Finished")).toBeVisible();
+  await expect(page.getByText("Stopped")).toHaveCount(0);
+  check();
+});
+
+test("Run while a netlist runs by itself does not stop it", async ({ page }) => {
+  const release = await hold(page);
+  const asked = page.waitForRequest(/\.wasm$/);
+  await open(page, FIRST);
+  await see(page);
+  await asked;
+  await button(page, "Run").click();
+  await expect(button(page, "Stop")).toBeVisible();
+  release();
+  await expect(result(page).getByRole("row", { name: /v\(out\)/ })).toContainText("3.000 V");
+  await expect(page.getByText("Stopped")).toHaveCount(0);
+});
+
+test("a slider moves the numbers, by keyboard, and the first curve stays", async ({ page }) => {
+  const check = await open(page, "docs/tutorial/rc-and-rlc/");
+  await see(page);
+  const row = result(page).getByRole("row", { name: /one/ });
+  await expect(row).toContainText("3.160");
+  const slider = result(page).getByRole("slider", { name: /^R1/ });
+  await expect(slider).toHaveAttribute("aria-valuetext", /1 kΩ/);
+  await slider.focus();
+  await page.keyboard.press("Home");
+  await expect(row).toContainText("5.000");
+  await expect(circuit(page).locator(".deck-new")).toContainText("R1 in  out 100");
+  await expect(result(page).getByText("Thin lines")).toBeVisible();
+  await expectGoodPage(page);
+  await button(page, "Undo changes").click();
+  await expect(row).toContainText("3.160");
+  await expect(result(page).getByText("Thin lines")).toBeHidden();
+  check();
+});
+
+test("a step makes its change, shows what is different, and is undone", async ({ page }) => {
+  const check = await open(page, FIRST);
+  const step = page.locator(".step", { has: page.getByRole("button", { name: "Try R2 out 0 2k" }) });
+  await page.getByRole("button", { name: "Try R2 out 0 2k" }).click();
+  const open_ = page.locator(".step", { hasText: "Undo" });
+  await expect(open_.locator("ins")).toHaveText("+ R2 out 0 2k");
+  await expect(open_.getByRole("row", { name: /v\(out\)/ })).toHaveText(/3\.000 V\s*4\.500 V/);
+  await expect(circuit(page).locator(".deck-new")).toHaveText("R2 out 0 2k");
+  await expectGoodPage(page);
+  await open_.getByRole("button", { name: "Undo" }).click();
+  await expect(step).toBeVisible();
+  await expect(circuit(page).locator("pre")).toContainText("R2 out 0   1k");
+  await expect(result(page).getByRole("row", { name: /v\(out\)/ })).toContainText("3.000 V");
+  check();
+});
+
+test("an answer is held against the simulation", async ({ page }) => {
+  const check = await open(page, FIRST);
+  const field = page.getByRole("textbox", { name: "v(out) in V" });
+  const verdict = page.locator(".ask-verdict");
+  await field.fill("3");
+  await field.press("Enter");
+  await expect(verdict).toHaveText("3.000 V does not fit. The right answer is smaller.");
+  await field.fill("2250 mV");
+  await field.press("Enter");
+  await expect(verdict).toHaveText("Right. The simulation gives 2.250 V.");
+  await expectGoodPage(page);
+  check();
+});
+
+test("charges stand still for whoever wants less motion, and the drawing can be plain", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await open(page, FIRST);
+  await see(page);
+  const controls = page.getByRole("group", { name: "Drawing" });
+  await expect(controls.getByRole("button", { name: "Play" })).toBeVisible();
+  const plates = page.locator(".live-plates .sch-reading:not([hidden]), .live-plates g:not([hidden])");
+  await expect(plates.first()).toBeVisible();
+  await controls.getByRole("button", { name: "Voltages and charges" }).click();
+  await expect(plates).toHaveCount(0);
+  await expect(page.locator(".live-sheet canvas")).toBeHidden();
+});
+
+test("a broken download of the simulator is tried again by itself", async ({ page }) => {
+  let broken = 0;
+  await page.route(/\.wasm$/, (route) => (broken++ < 2 ? route.abort("connectionreset") : route.continue()));
+  await page.goto(FIRST);
+  await see(page);
+  await expect(result(page).getByRole("row", { name: /v\(out\)/ })).toContainText("3.000 V", { timeout: 20_000 });
+  expect(broken).toBe(3);
+});
+
+test("a simulator that does not arrive says so, and Run tries again", async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.route(/\.wasm$/, (route) => route.abort("connectionreset"));
+  await page.goto(FIRST);
+  await see(page);
+  await expect(circuit(page)).toContainText("The simulator could not be downloaded. Check the connection", { timeout: 30_000 });
+  await page.unroute(/\.wasm$/);
+  await button(page, "Run").click();
+  await expect(result(page).getByRole("row", { name: /v\(out\)/ })).toContainText("3.000 V");
+});
+
+test("the simulator page tries again, too", async ({ page }) => {
+  let broken = 0;
+  await page.route(/\.wasm$/, (route) => (broken++ < 2 ? route.abort("connectionreset") : route.continue()));
+  await page.goto("./#/simulator");
+  await expect(lamp(page)).toHaveText(/^Finished in/, { timeout: 20_000 });
+});
+
+test("a click on Run right after a change does not stop what began by itself", async ({ page }) => {
+  const check = await open(page);
+  await expect(lamp(page)).toHaveText(/^Finished in/);
+  // Long enough that it is still running when the click comes.
+  await setNetlist(page, "Slow\nV1 a 0 sin(0 1 1k)\nR1 a b 1k\nC1 b 0 1n\n.tran 1u 40m 0 0.1u\n.print tran v(b)\n.end\n");
+  await expect(lamp(page)).not.toHaveText(/^Finished in/);
+  await run(page);
+  await expect(lamp(page)).toHaveText(/^Finished in/, { timeout: 60_000 });
+  await show(page, "Readings").catch(() => {});
+  await expect(readings(page)).not.toContainText("Stopped");
+  check();
+});

@@ -5,7 +5,7 @@ import { h, svg } from "../dom";
 import { Flow } from "../schematic/flow";
 import { type Circuit, readCircuit } from "../schematic/model/netlist";
 import { parseNumber } from "../schematic/model/numbers";
-import { arrange } from "../schematic/view/arrange";
+import { arrange, longVoltage } from "../schematic/view/arrange";
 import { drawReading, writeValue } from "../schematic/view/parts";
 import { UNIT } from "../schematic/view/symbols";
 import { engineering } from "../units";
@@ -21,12 +21,15 @@ export class LiveDrawing {
   readonly #drawing: Drawing;
   readonly #picture: SVGSVGElement;
   readonly #flow: Flow;
-  readonly #plates = svg("g");
+  /** Above the charges, so that they do not run through the numbers. */
+  readonly #plates = svg("svg", { class: "live-plates", "aria-hidden": "true" });
   readonly #note = h("p", { class: "circuit-note" });
   readonly #switch = h("button", { class: "button", type: "button" }, "Voltages and charges");
   /** What the drawing says in place of a value that is another one now. */
   readonly #captions: Map<SVGElement, string>;
   #circuit: Circuit | null = null;
+  /** The one for which the voltages have their places. */
+  #placed: Circuit | null = null;
 
   static on(picture: SVGSVGElement, name: string): LiveDrawing | null {
     const drawing = DRAWINGS.find(({ file }) => file === name);
@@ -58,8 +61,8 @@ export class LiveDrawing {
     const { canvas, legend, bar } = this.#flow;
     const sheet = h("div", { class: "live-sheet" });
     this.#picture.replaceWith(sheet);
-    this.#picture.append(this.#plates);
-    sheet.append(this.#picture, canvas);
+    this.#plates.setAttribute("viewBox", this.#picture.getAttribute("viewBox") ?? "");
+    sheet.append(this.#picture, canvas, this.#plates);
     this.#switch.addEventListener("click", () => this.#flow.toggle());
     const controls = h("div", { class: "live-bar" }, this.#switch, legend);
     sheet.after(h("div", { class: "live-controls", role: "group", "aria-label": "Drawing" }, controls, bar, this.#note));
@@ -95,18 +98,26 @@ export class LiveDrawing {
     }
   }
 
-  /** The voltages at the time of the picture. Their places stay as long as the circuit does. */
+  /** Finds places for the voltages, with room for long ones, as `scripts/docs/drawings/picture.ts` does. */
+  #place(): void {
+    this.#placed = this.#circuit;
+    const { readings } = this.#circuit ? arrange(this.#circuit, new Map(), longVoltage) : { readings: [] };
+    this.#plates.replaceChildren(...readings.map(({ text, signal, ...at }) => drawReading(text, signal, at)));
+  }
+
+  /** The voltages at the time of the picture. */
   #showVoltages(): void {
     const { valueOf, isOn } = this.#flow;
     const show = (signal: string) => {
       const value = signal.startsWith("v(") && isOn ? valueOf(signal) : null;
       return value ? engineering(value.value, value.unit, 3) : "";
     };
-    const shown = [...this.#plates.querySelectorAll<SVGElement>("[data-signal]")];
-    const texts = shown.map((element) => show(element.dataset["signal"] ?? ""));
-    if (shown.length > 0 && !texts.includes("")) return shown.forEach((element, at) => writeValue(element, texts[at] ?? ""));
-    const { readings } = this.#circuit ? arrange(this.#circuit, new Map(), show) : { readings: [] };
-    this.#plates.replaceChildren(...readings.map(({ text, signal, ...at }) => drawReading(text, signal, at)));
+    if (this.#circuit !== this.#placed) this.#place();
+    for (const element of this.#plates.querySelectorAll<SVGElement>("[data-signal]")) {
+      const text = show(element.dataset["signal"] ?? "");
+      element.parentElement?.toggleAttribute("hidden", text === "");
+      writeValue(element, text);
+    }
   }
 }
 
@@ -126,6 +137,7 @@ function noteOf(fit: Fit | null): string {
 /** A value as the drawings write it, such as `2 kΩ`. */
 function readable(value: string, name: string): string {
   const number = parseNumber(value);
-  if (number === null) return value;
+  // A waveform is long, and stands in the netlist.
+  if (number === null) return value.split("(", 1)[0] ?? "";
   return engineering(number, UNITS[name.charAt(0)]).replace(/\.0+(?=\s)|(\.\d*[1-9])0+(?=\s)/, "$1");
 }

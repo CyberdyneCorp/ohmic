@@ -47,14 +47,6 @@ test("a long simulation can be stopped", async ({ page }) => {
   await expect(button(page, "Run")).toBeVisible();
 });
 
-test("the simulator loads only when a circuit runs", async ({ page }) => {
-  const files: string[] = [];
-  page.on("request", (request) => files.push(request.url()));
-  await open(page, "docs/tutorial/first-circuit/");
-  await expect(button(page, "Run")).toBeVisible();
-  expect(files.filter((file) => /\.wasm|worker|bench/.test(file))).toEqual([]);
-});
-
 test("a circuit opens in the simulator, as written and as changed", async ({ page }) => {
   await open(page, "docs/");
   const link = circuit(page).getByRole("link", { name: "Open in the simulator" });
@@ -158,6 +150,7 @@ test("every circuit of the tutorial runs, and those made to fail say why", async
     for (const answer of await page.locator("article details > summary").all()) await answer.click();
     for (const [index, figure] of (await page.locator("[data-circuit]").all()).entries()) {
       await button(page, "Run", index).click();
+      await expect(figure.locator(".circuit-result")).toBeVisible({ timeout: 30_000 });
       await expect(button(page, "Run", index)).toBeVisible({ timeout: 30_000 });
       const status = await figure.locator(".readings [role=status]").textContent();
       if (status !== "Finished") failed.push(address.split("/").at(-2) ?? "");

@@ -5,8 +5,21 @@ import { deckLines } from "../site/controls/deck";
 
 const same = (a: string, b: string): boolean => a.trimEnd() === b.trimEnd();
 
-const plainLines = (text: string): HTMLElement[] =>
-  text.split("\n").map((line) => h("span", { class: "deck-line" }, `${line}\n`));
+/** The lines of a block with their colours. */
+function colouredLines(block: HTMLElement): Map<string, Node> {
+  const texts = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+  const lines = new Map<string, Node>();
+  const range = document.createRange();
+  range.setStart(block, 0);
+  for (let node = texts.nextNode() as Text | null; node; node = texts.nextNode() as Text | null) {
+    for (let at = node.data.indexOf("\n"); at >= 0; at = node.data.indexOf("\n", at + 1)) {
+      range.setEnd(node, at + 1);
+      lines.set(range.toString().trimEnd(), range.cloneContents());
+      range.setStart(node, at + 1);
+    }
+  }
+  return lines;
+}
 
 export class Editable {
   /** As the page was written. */
@@ -19,6 +32,7 @@ export class Editable {
   onUndo = () => {};
   readonly #block: HTMLElement;
   readonly #inside: Node[];
+  #coloured: Map<string, Node> | null = null;
   #text: string;
   #field: HTMLTextAreaElement | null = null;
 
@@ -57,10 +71,19 @@ export class Editable {
     this.undo.hidden = !this.#field && !this.isChanged;
     if (!this.isChanged) return this.#block.replaceChildren(...this.#inside);
     const text = this.#text.trimEnd();
-    const lines = this.#block.classList.contains("deck") ? deckLines(text) : plainLines(text);
+    const lines = this.#block.classList.contains("deck") ? deckLines(text) : this.#fileLines(text);
     const known = new Set(this.original.split("\n"));
     for (const line of lines) line.classList.toggle("deck-new", !known.has((line.textContent ?? "").trimEnd()));
     this.#block.replaceChildren(h("code", {}, ...lines));
+  }
+
+  /** Files get their colours when the page is made, so only the lines that are still there have them. */
+  #fileLines(text: string): HTMLElement[] {
+    this.#coloured ??= colouredLines(h("pre", {}, ...this.#inside.map((node) => node.cloneNode(true))));
+    return text.split("\n").map((line) => {
+      const known = this.#coloured?.get(line.trimEnd());
+      return h("span", { class: "code-line" }, known ? known.cloneNode(true) : `${line}\n`);
+    });
   }
 
   #edit(): void {

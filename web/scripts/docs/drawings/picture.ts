@@ -5,7 +5,7 @@ import { svg } from "../../../src/dom.ts";
 import { findJunctions } from "../../../src/schematic/model/connectivity.ts";
 import { type Box, bodyOf, joinBoxes, pinsOf } from "../../../src/schematic/model/geometry.ts";
 import { readCircuit } from "../../../src/schematic/model/netlist.ts";
-import { arrange } from "../../../src/schematic/view/arrange.ts";
+import { arrange, longVoltage } from "../../../src/schematic/view/arrange.ts";
 import { boxOfWords, flagBox, type Words } from "../../../src/schematic/view/labels.ts";
 import { drawComponent, drawWire, readingBox } from "../../../src/schematic/view/parts.ts";
 import { UNIT } from "../../../src/schematic/view/symbols.ts";
@@ -54,7 +54,7 @@ function drawBlock({ name, text, box, pins }: Block): SVGElement {
 
 /** Where the page writes the voltages, for which the picture keeps room. */
 function voltageBoxes({ document }: Drawing): Box[] {
-  const { readings } = arrange(readCircuit(document), new Map(), (signal) => (signal.startsWith("v(") ? "-88.8 mV" : ""));
+  const { readings } = arrange(readCircuit(document), new Map(), longVoltage);
   return readings.map(({ text, ...at }) => readingBox(text, at));
 }
 

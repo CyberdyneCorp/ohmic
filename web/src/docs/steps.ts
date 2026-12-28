@@ -4,19 +4,29 @@ import type { SimulationResult } from "../contracts";
 import { h } from "../dom";
 import { type Circuit, UNLOADED } from "./circuit";
 import { difference } from "./lesson/change";
+import { messageText } from "../message";
 import { loadTools, type Outcome } from "./runs";
 import type { Screen } from "./screen";
 
 /** Longer changes would not fit on a button. */
 const LONGEST = 48;
 
-/** What the button says, and which part of it is code. */
-export function labelOf(change: string): [words: string, code: string] {
+/** Of a long line, the words that are not in the old one, such as `bf=100` in a model. */
+function shortened(line: string, old: string): string {
+  if (line.length <= LONGEST) return line;
+  const words = old.split(/[\s()]+/);
+  const news = line.split(/[\s()]+/).filter((word) => !words.includes(word));
+  const short = news.join(" ");
+  return short !== "" && short.length <= LONGEST ? short : `${line.slice(0, LONGEST - 1)}…`;
+}
+
+/** What the button says, and which part of it is code. `old` is the netlist before the change. */
+export function labelOf(change: string, old = ""): [words: string, code: string] {
   const [, how = "", rest = ""] = /^(with|without|adding|in) (.+)$/.exec(change) ?? [];
   const [first = "", ...others] = rest.split(/ ; | and (?=with |without |adding |in )/);
   if (how === "in") return ["Change", first.split(":", 1)[0] ?? ""];
   const words = { with: "Try", without: "Try it without", adding: "Add" }[how] ?? "Try";
-  const code = first.length > LONGEST ? `${first.slice(0, LONGEST - 1)}…` : first;
+  const code = shortened(first, old);
   return [words, others.length > 0 ? `${code} …` : code];
 }
 
@@ -40,7 +50,7 @@ export class Step {
 
   #label(): void {
     if (this.#isOn) return this.#button.replaceChildren("Undo");
-    const [words, code] = labelOf(this.#change);
+    const [words, code] = labelOf(this.#change, this.#circuit.changed().text);
     this.#button.replaceChildren(`${words} `, h("code", {}, code));
   }
 
@@ -90,7 +100,7 @@ export class Step {
     this.#news.textContent = newsOf(result);
     this.#screen ??= new Screen();
     this.#screen.show(result, before);
-    const errors = messagesOf(result).map((text) => h("li", { class: "error" }, text));
+    const errors = messagesOf(result).map((text) => h("li", { class: "error" }, ...messageText(text)));
     const parts = [errors.length > 0 && h("ul", { class: "step-errors" }, ...errors), numbers(before, result), this.#screen.element];
     this.#panel.append(...parts.filter((part) => part instanceof HTMLElement));
   }

@@ -84,6 +84,10 @@
   }
 }
 
+.code-line {
+  display: block;
+}
+
 .circuit-bar .button[hidden] {
   display: none;
 }
