@@ -461,6 +461,7 @@ fn compose_spaces_values_like_ngspice() {
         ("start = -3 stop = 4 lin = 3 step = 1", "-3 0.5 4\n"),
         ("start=1 step=2 lin=4", "1 3 5 7\n"),
         ("stop=7 step=2 lin=4", "1 3 5 7\n"),
+        ("step=2 lin=3", "0 2 4\n"),
         ("start=0 stop=1 step=0.25", "0 0.25 0.5 0.75 1\n"),
         ("dec=1 start=0.1 stop=100", "0.1 1 10 100\n"),
         ("oct=1 start=1 stop=8", "1 2 4 8\n"),
@@ -565,6 +566,20 @@ fn a_measurement_takes_expressions_of_the_script() {
     assert!(shown.contains("a = 2.0"), "{shown}");
     let shown = output("tran 1 3\nmeas tran a find v(out) at=vecmax(time)/2");
     assert!(shown.contains("a "), "{shown}");
+}
+
+/// `let` changes a vector of the constants if there is one with the name, as in ngspice, and
+/// measurements find it there.
+#[test]
+fn a_measurement_finds_vectors_beside_the_constants() {
+    let shown = output(
+        "let level = 2\ntran 1 3\nlet c = 2*v(out)\nmeas tran top max c\nlet half = vecmax(c)/2\n\
+         meas tran same max v(out)\necho $&top $&same $&half\nmeas tran at when v(out)=level",
+    );
+    let line = shown.lines().find(|line| line.split(' ').count() == 3).unwrap();
+    let values: Vec<f64> = line.split(' ').map(|value| value.parse().unwrap()).collect();
+    assert!(values[0] == 2.0 * values[1] && values[1] == values[2], "{shown}");
+    assert!(shown.contains("at "), "{shown}");
 }
 
 #[test]

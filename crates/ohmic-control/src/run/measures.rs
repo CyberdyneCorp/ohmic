@@ -78,10 +78,14 @@ impl Interpreter<'_> {
         // The scale has to be the first column.
         let mut vectors: Vec<Vector> = plot.scale().into_iter().cloned().collect();
         let mut constants = HashMap::new();
-        for (at, vector) in plot.vectors.iter().enumerate() {
-            if Some(at) == plot.scale {
-                continue;
-            }
+        let own = plot.vectors.iter().enumerate().filter(|(at, _)| Some(*at) != plot.scale);
+        // `let` leaves a vector that was made before the analysis beside the constants. The
+        // imaginary unit would make a single row complex.
+        let is_other = |vector: &&Vector| {
+            plot.position(&vector.name).is_none() && (vector.len() > 1 || !vector.data.is_complex())
+        };
+        let others = self.plots.constants().iter().filter(is_other);
+        for vector in own.map(|(_, vector)| vector).chain(others) {
             if vector.len() == rows {
                 vectors.push(vector.clone());
             }

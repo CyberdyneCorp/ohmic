@@ -238,6 +238,11 @@ impl Plots {
         }
     }
 
+    /// The vectors that every plot sees.
+    pub(crate) fn constants(&self) -> &[Vector] {
+        &self.plots[&CONSTANTS].vectors
+    }
+
     pub(crate) fn current(&self) -> &Plot {
         &self.plots[&self.current]
     }

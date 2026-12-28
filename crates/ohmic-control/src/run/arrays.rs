@@ -69,9 +69,9 @@ impl Interpreter<'_> {
         let (start, stop) = match (part("center"), part("span"), part("start"), part("stop")) {
             (Some(center), Some(span), ..) => (center - span / 2.0, center + span / 2.0),
             (.., Some(start), None) => (start, start + reach.ok_or(usage)?),
+            (.., None, None) => (0.0, reach.ok_or(usage)?),
             (.., None, Some(stop)) => (reach.map_or(0.0, |reach| stop - reach), stop),
             (.., Some(start), Some(stop)) => (start, stop),
-            _ => return Err(usage.to_owned()),
         };
         let both_ends =
             part("center").is_some() || part("start").is_some() && part("stop").is_some();
