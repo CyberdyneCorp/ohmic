@@ -148,8 +148,18 @@ impl Interpreter<'_> {
         };
         for name in names {
             let missing = || format!("there is no vector `{name}`");
-            let (plot, at) = self.plots.locate(name).ok_or_else(missing)?;
-            self.plots.get_mut(plot).ok_or_else(missing)?.vectors[at].quantity = quantity;
+            let places = match self.plots.group(name) {
+                Some(group) => group
+                    .iter()
+                    .filter_map(|one| {
+                        Some((one.plot?, self.plots.get(one.plot?)?.position(&one.name)?))
+                    })
+                    .collect(),
+                None => vec![self.plots.locate(name).ok_or_else(missing)?],
+            };
+            for (plot, at) in places {
+                self.plots.get_mut(plot).ok_or_else(missing)?.vectors[at].quantity = quantity;
+            }
         }
         Ok(())
     }

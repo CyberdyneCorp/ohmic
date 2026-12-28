@@ -293,6 +293,19 @@ fn small_signal_analyses_agree_with_ngspice() {
     compare(FILTER, script, &expected);
 }
 
+/// `ally` stands for all vectors but the scale, as in `print`.
+#[test]
+fn the_type_of_all_vectors_can_be_set() {
+    let circuit = "Divider\nV1 1 0 1\nR1 1 2 1k\nR2 2 0 1k\n";
+    let (_, shown) = run(circuit, "tran 1u 10u\nsettype decibel ally\ndisplay");
+    assert_eq!(shown.errors, Vec::<String>::new());
+    let kinds: Vec<&str> = shown.out.lines().filter(|line| line.contains("real, ")).collect();
+    assert_eq!(kinds.len(), 4, "{kinds:?}");
+    for line in kinds {
+        assert_eq!(line.contains("notype"), !line.trim().starts_with("time "), "{line}");
+    }
+}
+
 #[test]
 fn noise_can_be_given_as_a_power() {
     // Values of ngspice 47.
