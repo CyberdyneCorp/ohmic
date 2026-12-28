@@ -76,6 +76,9 @@ fn couplings_that_are_not_possible_together() {
         ("K1 L1 L2 1\nK2 L2 L3 1\nK3 L1 L3 -1", false),
         ("K1 L1 L2 1\nK2 L2 L3 -1\nK3 L1 L3 -1", true),
         ("K1 L1 L2 1\nK2 L2 L3 0.5\nK3 L1 L3 0.49", false),
+        // Two for one pair add.
+        ("K1 L1 L2 0.6\nK2 L2 L1 0.6", false),
+        ("K1 L1 L2 0.6\nK2 L2 L1 0.4", true),
     ] {
         let deck = compile(&format!("{coils}{text}"));
         let codes: Vec<_> = deck.diagnostics.iter().map(|d| d.code).collect();

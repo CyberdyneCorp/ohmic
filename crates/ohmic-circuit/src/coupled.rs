@@ -1,6 +1,6 @@
 //! Whether inductors that are coupled in pairs can exist together.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use ohmic_base::Span;
 
@@ -26,8 +26,8 @@ impl Elaborator {
     pub(crate) fn check_couplings(&mut self) {
         for system in systems_of(std::mem::take(&mut self.pairs)) {
             let numbers = numbered(&system);
-            if numbers.len() < 3 || system.iter().any(|pair| pair.coefficient.abs() > 1.0) {
-                // A pair alone was checked with its `K`.
+            if system.len() < 2 || system.iter().any(|pair| pair.coefficient.abs() > 1.0) {
+                // Each `K` alone was checked when it was read.
                 continue;
             }
             let Some(span) = system.last().map(|pair| pair.span) else { continue };
@@ -44,12 +44,26 @@ impl Elaborator {
                 let message = format!(
                     "the coupling coefficients of {}{others} are not possible together: the \
                      inductors give energy, and the results of a transient analysis can grow \
-                     without limit; look for a pair without a `K`",
-                    names.join(", ")
+                     without limit; {}",
+                    names.join(", "),
+                    advice(&system)
                 );
                 self.scopes.warn(code::GIVES_ENERGY, message, span);
             }
         }
+    }
+}
+
+/// What to look for in a system that is not possible.
+fn advice(system: &[Pair]) -> &'static str {
+    let ordered = |pair: &Pair| {
+        let [a, b] = pair.names.clone();
+        if a < b { (a, b) } else { (b, a) }
+    };
+    if system.iter().map(ordered).collect::<BTreeSet<_>>().len() < system.len() {
+        "a pair has more than one `K`, whose coefficients add"
+    } else {
+        "look for a pair without a `K`"
     }
 }
 
