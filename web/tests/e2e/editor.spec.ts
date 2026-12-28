@@ -219,6 +219,7 @@ test("SystemVerilog comes from an example or a dropped file", async ({ page }) =
   await finished(page);
   await show(page, "Results");
   await expect(readings(page)).toContainText("87 us: 2.05 V");
+  await show(page, "Netlist");
   await write(page, 'Own module\n.hdl "invert.sv"\nV1 a 0 5\nN1 a y invert\nR1 y 0 1k\n.op\n.end\n');
   const data = await page.evaluateHandle(() => {
     const transfer = new DataTransfer();
