@@ -9,8 +9,9 @@ others. It works on a copy of the folder of each netlist and adds a script that 
 
 The error is a share of the range of the signal in ngspice. In a transient analysis a steep edge that comes a little
 earlier or later is not a difference: a value counts as equal when ngspice has it within `--shift` of the time that the
-analysis takes. Signals and plots that only one program has are not compared. Random
-sources and oscillators differ by their nature.
+analysis takes. Signals that only one program has are not compared, and neither are plots that only Ohmic has. A plot that
+only ngspice has is a difference, and so is an analysis that one program ends early. Random sources and oscillators differ
+by their nature.
 
 Netlists of others are untrusted. Ohmic starts no programs for them, and ngspice gets an empty search path and home folder.
 """
@@ -189,12 +190,18 @@ def errors(ours, theirs, shift):
     elif isinstance(vs[0], complex) or isinstance(ys[0], complex) or shift == 0.0:
         yield from ((x, abs(y - at(us, vs, x))) for x, y in zip(xs, ys))
     else:
-        between = reach(us, vs, shift * (us[-1] - us[0]))
-        for x, y in zip(xs, ys):
-            if x > us[-1]:
-                break
-            low, high = between(x)
-            yield x, max(low - y, y - high, 0.0)
+        width, end = shift * (us[-1] - us[0]), min(xs[-1], us[-1])
+        if max(xs[-1], us[-1]) > end + width:
+            # One of the programs has stopped early.
+            yield end, math.inf
+        # Both ways, as one curve can pass over a pulse of the other.
+        for one, other in ((ours, theirs), (theirs, ours)):
+            between = reach(*other, width)
+            for x, y in zip(*one):
+                if x > end:
+                    break
+                low, high = between(x)
+                yield x, max(low - y, y - high, 0.0)
 
 
 def difference(ours, theirs, shift, limit):
@@ -203,7 +210,7 @@ def difference(ours, theirs, shift, limit):
     if size == 0.0 or not ours[1]:
         return max(map(abs, ours[1]), default=0.0), ours[0][0]
     found = [(x, error / size) for x, error in errors(ours, theirs, shift)]
-    first = next((x for x, error in found if not error <= limit), None)
+    first = min((x for x, error in found if not error <= limit), default=None)
     return max(error for _, error in found), first
 
 
@@ -302,12 +309,19 @@ def compare_digital(ours, theirs, options):
 
     Edges may be as far apart as in a curve, but not by more than a quarter of the usual pulse:
     any clock would fit another one otherwise."""
+    end = max((times[-1] for curves in (ours, theirs) for times, _ in curves.values()), default=0.0)
+
+    def to_end(curve):
+        """The curve up to the last change of any node: the files of the programs end there, not with the analysis."""
+        times, levels = curve
+        return [*times, end], [*levels, levels[-1]]
+
     for name in sorted(set(ours) & set(theirs)):
         times, levels = theirs[name]
         edges = [end for end, old, new in zip(times[1:], levels, levels[1:]) if old != new]
         pulses = sorted(end - start for start, end in zip(edges, edges[1:]) if end > start)
         usual = pulses[len(pulses) // 2] / times[-1] if pulses else 1.0
-        yield name, *difference(ours[name], theirs[name], min(options.shift, usual / 4), options.limit)
+        yield name, *difference(to_end(ours[name]), to_end(theirs[name]), min(options.shift, usual / 4), options.limit)
 
 
 def with_levels(command, deck, options, home):
@@ -335,6 +349,7 @@ def compare(deck, options, home):
     for name in sorted(set(ours) | set(theirs)):
         if name not in ours or name not in theirs:
             lines.append(f"      {name}: only in {'Ohmic' if name in ours else 'ngspice'}")
+            is_good &= name in ours
             continue
         pairs += [(name, list(compare_plot(one, other, options.shift, options.limit))) for one, other in zip(ours[name], theirs[name])]
     for name, found in pairs:

@@ -30,7 +30,7 @@ text = "Inductors whose couplings are not possible together gave no warning, als
 
 [[repaired]]
 files = ["examples/TransmissionLines/ltra4_1_line.sp"]
-text = "After a diode had lost its charge, its current swung between two values from step to step: 27.6 mV for 5 ns. Now it ends after two steps"
+text = "After a diode had lost its charge, its current swung between two values from step to step: 27.6 mV for 5 ns. Now it ends after three steps"
 
 [[repaired]]
 files = ["examples/TransmissionLines/cpl_ibm1.sp", "examples/TransmissionLines/cpl_ibm1a.sp"]
@@ -363,6 +363,26 @@ files = ["examples/sp/filter.sp"]
 verdict = "ngspice"
 text = "`.sens` by `area`, `bf`, `rb` and `temp` contradicts its own operating points: 0.135 instead of 4.685 for `area`. Those of Ohmic agree with them"
 files = ["*/diffpair.cir"]
+
+[[cause]]
+verdict = "ngspice"
+text = "Stops after 23.7 us of the transient analysis: \"timestep too small\". Up to there both agree within 1 %"
+files = ["examples/xspice/pll/pll-xspice.cir", "examples/xspice/pll/pll-digital-iplot.cir"]
+
+[[cause]]
+verdict = "ohmic lacks"
+text = "`autostop`, with a warning, so that Ohmic goes on to 4 ns and ngspice to 2.13 ns. Up to there both agree"
+files = ["examples/measure/inv-meas-tran-auto.sp"]
+
+[[cause]]
+verdict = "ohmic lacks"
+text = "`linearize` with a word that is no vector, `np=65536`, is an error. The transient analysis agrees"
+files = ["examples/pss/hartley_osc_pss_ctrl.cir"]
+
+[[cause]]
+verdict = "ohmic lacks"
+text = "Ohmic stops after 1 ps with \"time step too small\". With `abstol=1e-9` in place of 1e-11 it runs, and with `reltol=1e-6` `vout2` then agrees"
+files = ["examples/TransImpedanceAmp/output.net"]
 
 [[cause]]
 verdict = "ngspice"
