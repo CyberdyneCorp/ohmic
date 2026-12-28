@@ -115,6 +115,7 @@ number, and `$?name` is 1 if the variable exists. `$&name` is the value of a vec
 expression: `$&v(out)`, `$&vecmax(v(out))`. Of complex values it is the real part. `{$name}` separates a name from the text after it.
 Variables that ngspice reads work too, among them `numdgt`, `csnumprec`, `width`, `height`,
 `inputdir` (the folder of the netlist), `units=degrees`, `filetype=ascii`, `wr_singlescale`, `wr_vecnames`, `specwindow` and `nfreqs`.
+After `set sqrnoise`, `noise` gives V²/Hz and V² in place of V/√Hz and V.
 
 Every analysis makes a plot, named `tran1`, `ac2` and so on, with the vectors of its results. Names
 refer to the current plot, which is the newest one unless `setplot` chooses another.

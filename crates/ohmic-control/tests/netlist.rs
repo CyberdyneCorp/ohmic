@@ -278,6 +278,19 @@ fn small_signal_analyses_agree_with_ngspice() {
 }
 
 #[test]
+fn noise_can_be_given_as_a_power() {
+    // Values of ngspice 47.
+    let circuit = "Divider\nV1 1 0 dc 0 ac 1\nR1 1 2 1k\nR2 2 0 1k\nC2 2 0 1n\n";
+    let analysis = "noise v(2) v1 dec 1 1k 100k 1\necho = $&onoise_total\nsetplot previous\n\
+                    echo = $&onoise_spectrum[0]\necho = $&onoise_r1[0]\necho = $&frequency[0]";
+    let script = format!("set sqrnoise\n{analysis}\nunset sqrnoise\n{analysis}");
+    let expected: [f64; 4] = [7.744043e-13, 8.287951e-18, 4.143976e-18, 1e3];
+    let roots = [expected[0].sqrt(), expected[1].sqrt(), expected[2].sqrt(), 1e3];
+    let expected: Vec<_> = expected.into_iter().chain(roots).map(|value| (value, 1e-6)).collect();
+    compare(circuit, &script, &expected);
+}
+
+#[test]
 fn altered_parameters_are_still_stepped() {
     let text = format!("{DIODE}.step param rl list 1k 3k\n.op\n.end\n");
     let points = |given: &[(String, f64)]| {

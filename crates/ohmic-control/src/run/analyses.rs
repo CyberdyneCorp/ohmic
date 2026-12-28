@@ -1,5 +1,6 @@
 //! Commands that simulate, and those that compute new plots from results.
 
+use ohmic_results::raw::INTEGRATED_NOISE;
 use ohmic_results::{BALANCE, LOAD_PULL, PERIODIC_NOISE, Quantity, SHOOTING};
 
 use super::{Done, Interpreter};
@@ -17,6 +18,18 @@ const MAX_POINTS: f64 = 1e8;
 /// ngspice.
 const COMPANIONS: [&str; 5] =
     [SHOOTING[2], BALANCE[1], BALANCE[2], PERIODIC_NOISE[1], LOAD_PULL[1]];
+
+/// Turns noise in V or A into that in V^2 or A^2, as `set sqrnoise` asks for.
+fn square(plot: &mut Plot) {
+    for vector in &mut plot.vectors {
+        if vector.quantity != Quantity::Frequency {
+            let squares = vector.data.reals().into_iter().map(|value| value * value);
+            vector.data = Data::Real(squares.collect());
+            vector.quantity = Quantity::Other;
+        }
+    }
+    plot.kind.push_str(" - (V^2 or A^2)");
+}
 
 impl Interpreter<'_> {
     pub(super) fn analysis_command(&mut self, keyword: &str, text: &str) -> Option<Done> {
@@ -52,7 +65,11 @@ impl Interpreter<'_> {
         }
         for table in outcome.tables {
             let is_companion = COMPANIONS.contains(&table.info.analysis);
+            let is_noise = ["noise", INTEGRATED_NOISE].contains(&table.info.analysis);
             let mut plot = Plot::from_table(table);
+            if is_noise && self.variables.contains_key("sqrnoise") {
+                square(&mut plot);
+            }
             self.reduce(&mut plot);
             let before = self.plots.current_index();
             self.plots.add(plot);
