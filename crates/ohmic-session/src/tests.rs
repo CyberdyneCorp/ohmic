@@ -9,6 +9,8 @@ use ohmic_device::{
     Batch, Circuit, CircuitLayout, DeviceModel, EvalContext, Layout, Options, Stamps,
 };
 
+use ohmic_results::MemorySink;
+
 use super::*;
 
 /// A current of 1 A into a node that this conductance connects to ground.

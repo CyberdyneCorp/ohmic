@@ -9,8 +9,8 @@ use super::words::gate;
 use super::{Parser, START};
 use crate::problem::Checked;
 use crate::tree::{
-    Block, Connections, Declaration, Declared, Direction, Expr, ExprKind, Gate, Instance, Item,
-    Kind, Module, Routine, Strengths, Type, Word,
+    Block, Connections, Declaration, Declared, Direction, Expr, ExprKind, Face, Gate, Gates,
+    Instance, Item, Kind, Module, Range, Routine, Strengths, Type, Word,
 };
 
 impl Parser {
@@ -19,9 +19,7 @@ impl Parser {
         let connects = self.known.is_some() && self.accept_word("connectmodule");
         if !connects && !self.accept_word("module") && !self.accept_word("macromodule") {
             return match self.kind() {
-                Token::Word(word) if matches!(&**word, "primitive" | "config" | "library") => {
-                    self.unsupported()
-                }
+                Token::Word(word) if matches!(&**word, "config" | "library") => self.unsupported(),
                 _ => Err(self.expected("`module`")),
             };
         }
@@ -32,7 +30,12 @@ impl Parser {
         if self.accept("#") {
             self.header_parameters(&mut items)?;
         }
-        let ports = if self.accept("(") { self.ports(&mut items)? } else { Vec::new() };
+        let is_plain = !self.has_faces();
+        let (ports, faces) = match self.accept("(") {
+            true if is_plain => (self.ports(&mut items)?, Vec::new()),
+            true => self.faces()?,
+            false => Default::default(),
+        };
         self.expect(";")?;
         while !self.accept_word("endmodule") {
             self.item(&mut items)?;
@@ -40,9 +43,11 @@ impl Parser {
         Ok(Module {
             name,
             ports,
+            faces,
             items,
             timescale: setting.timescale,
             has_implicit_nets: setting.has_implicit_nets,
+            idle_level: setting.idle_level,
             used: self
                 .known
                 .as_mut()
@@ -76,8 +81,71 @@ impl Parser {
         }
     }
 
+    /// Whether the list of ports that begins here has expressions, or ports without a name.
+    fn has_faces(&self) -> bool {
+        let mut ahead = 1;
+        while self.is_sign("(") {
+            match self.ahead(ahead) {
+                Token::Sign("." | "{") => return true,
+                Token::Sign(",") if self.is_sign_ahead(ahead + 1, ",") => return true,
+                Token::Sign(")" | ";") | Token::End => return false,
+                _ => ahead += 1,
+            }
+        }
+        false
+    }
+
+    /// Ports as expressions: `.x(a)` has another name outside, `{a, b}` has several signals, and
+    /// nothing between two commas connects nothing.
+    fn faces(&mut self) -> Checked<(Vec<Word>, Vec<Face>)> {
+        let (mut ports, mut faces) = (Vec::new(), Vec::new());
+        loop {
+            let before = ports.len();
+            let name = if self.accept(".") {
+                let name = self.name()?.text;
+                self.expect("(")?;
+                if !self.is_sign(")") {
+                    self.face(&mut ports)?;
+                }
+                self.expect(")")?;
+                Some(name)
+            } else if self.is_sign(",") || self.is_sign(")") {
+                None
+            } else {
+                let is_single = !self.is_sign("{");
+                self.face(&mut ports)?;
+                ports.last().filter(|_| is_single).map(|port| port.text.clone())
+            };
+            let repeated = ports[before..].iter().enumerate().find(|(at, port)| {
+                ports[..before + at].iter().any(|other| other.text == port.text)
+            });
+            if let Some((_, port)) = repeated {
+                return Err(Problem::unsupported(port.place, "a signal in two ports").into());
+            }
+            faces.push(Face { name, count: ports.len() - before });
+            if !self.accept(",") {
+                self.expect(")")?;
+                return Ok((ports, faces));
+            }
+        }
+    }
+
+    fn face(&mut self, ports: &mut Vec<Word>) -> Checked<()> {
+        if self.accept("{") {
+            ports.extend(self.list(Self::name)?);
+            self.expect("}")?;
+        } else {
+            ports.push(self.name()?);
+        }
+        if self.is_sign("[") {
+            let what = "a part of a signal as a port";
+            return Err(Problem::unsupported(self.place(), what).into());
+        }
+        Ok(())
+    }
+
     /// The ports in either style: names alone, or with their declarations.
-    fn ports(&mut self, items: &mut Vec<Item>) -> Checked<Vec<Word>> {
+    pub(super) fn ports(&mut self, items: &mut Vec<Item>) -> Checked<Vec<Word>> {
         let mut ports = Vec::new();
         if self.accept(")") {
             return Ok(ports);
@@ -91,9 +159,6 @@ impl Parser {
             } else if last.is_none() && self.discipline().is_some() {
                 let message = "a port in this list needs a direction, such as `inout`";
                 return Err(Problem::error(code::SYNTAX, self.place(), message).into());
-            }
-            if self.is_sign(".") || self.is_sign("{") {
-                return Err(Problem::unsupported(self.place(), "an expression as a port").into());
             }
             let name = self.name()?;
             ports.push(name.clone());
@@ -178,7 +243,18 @@ impl Parser {
             }
             "for" | "if" | "case" => items.push(self.nested(|parser| parser.generated(word))?),
             "begin" => items.push(Item::Block(self.generate_block()?)),
-            "defparam" | "specify" | "alias" => return self.unsupported(),
+            "defparam" => {
+                self.at += 1;
+                let values = self.list(|parser| {
+                    let name = parser.path()?;
+                    parser.expect("=")?;
+                    Ok((name, parser.typical()?))
+                })?;
+                self.expect(";")?;
+                items.push(Item::Overrides(values));
+            }
+            "specify" => self.specify(items)?,
+            "alias" => return self.unsupported(),
             _ if self.is_name() => return self.instances(items),
             _ => return self.unsupported(),
         }
@@ -195,53 +271,60 @@ impl Parser {
     }
 
     fn gates(&mut self, gate: Gate) -> Checked<Item> {
+        let place = self.place();
         let strengths = self.strengths()?;
-        let usual = if matches!(gate, Gate::Pull(_)) {
-            Strengths { zero: crate::tree::Strength::Pull, one: crate::tree::Strength::Pull }
-        } else {
-            Strengths::STRONG
+        let usual = match gate {
+            Gate::Pull(_) => Strengths::PULL,
+            Gate::Switch(..) | Gate::Tie(..) if strengths.is_some() => {
+                let message = "a switch passes the strength of its input, and has none itself";
+                return Err(Problem::error(code::SYNTAX, place, message).into());
+            }
+            _ => Strengths::STRONG,
         };
         let delays = self.delays()?;
         let instances = self.list(|parser| {
             let place = parser.place();
+            let mut range = None;
             if parser.is_name() {
                 parser.name()?;
-                parser.no_instance_array()?;
+                range = parser.array_range()?;
             }
             parser.expect("(")?;
             let ends = parser.list(Self::expression)?;
             parser.expect(")")?;
-            Ok((place, ends))
+            Ok(Gates { place, range, ends })
         })?;
         self.expect(";")?;
         Ok(Item::Gates { gate, strengths: strengths.unwrap_or(usual), delays, instances })
     }
 
-    fn no_instance_array(&self) -> Checked<()> {
-        if self.is_sign("[") {
-            return Err(Problem::unsupported(self.place(), "an array of instances")
-                .with_help("use a `for` with a `genvar`")
-                .into());
-        }
-        Ok(())
+    /// The range of an array of instances, if it is there.
+    fn array_range(&mut self) -> Checked<Option<Range>> {
+        if self.is_sign("[") { self.range().map(Some) } else { Ok(None) }
     }
 
     fn instances(&mut self, items: &mut Vec<Item>) -> Checked<()> {
         let module = self.name()?;
-        let parameters = if self.accept("#") {
-            self.expect("(")?;
+        let strengths = self.strengths()?;
+        let parameters = if !self.accept("#") {
+            Connections::Ordered(Vec::new())
+        } else if self.accept("(") {
             self.connections()?
         } else {
-            Connections::Ordered(Vec::new())
+            Connections::Ordered(vec![Some(self.simple_value()?)])
         };
         let instances = self.list(|parser| {
-            let name = parser.name()?;
-            parser.no_instance_array()?;
+            let name = if parser.is_sign("(") {
+                Word { text: "".into(), place: parser.place() }
+            } else {
+                parser.name()?
+            };
+            let range = parser.array_range()?;
             parser.expect("(")?;
-            Ok(Instance { name, connections: parser.connections()? })
+            Ok(Instance { name, range, connections: parser.connections()? })
         })?;
         self.expect(";")?;
-        items.push(Item::Instances { module, parameters, instances });
+        items.push(Item::Instances { module, strengths, parameters, instances });
         Ok(())
     }
 

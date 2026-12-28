@@ -2,7 +2,7 @@
 
 use super::State;
 use crate::bits::{Bit, Bits, Limb};
-use crate::design::{Design, Format, Message, Piece, Shown, Style};
+use crate::design::{Design, Format, Message, Piece, Shown, Style, TimeFormat};
 use crate::open;
 
 impl State {
@@ -15,9 +15,22 @@ impl State {
                     let part = match *shown {
                         Shown::Vector(id) => {
                             let bits = self.eval(design, id);
-                            vector(&bits, design.expr(id).signed, *format)
+                            self.shown(&bits, design.precision, design.expr(id).signed, *format)
                         }
-                        Shown::Real(id) => real(self.eval(design, id).to_real(), *format),
+                        Shown::Strength(signal, bit) => {
+                            let text = self.seen(design, signal, bit).to_string();
+                            pad(&text, format.width.unwrap_or(0), *format, ' ')
+                        }
+                        Shown::Real(id) => {
+                            let value = self.eval(design, id).to_real();
+                            match (format.style, &self.time_format) {
+                                (Style::Time(unit), Some(shape)) => {
+                                    let steps = (value * unit as f64).round().max(0.0);
+                                    in_unit(steps as u128, design.precision, shape, *format)
+                                }
+                                _ => real(value, *format),
+                            }
+                        }
                     };
                     text.push_str(&part);
                 }
@@ -25,6 +38,33 @@ impl State {
         }
         text
     }
+
+    fn shown(&self, bits: &Bits, precision: i32, signed: bool, format: Format) -> String {
+        let (Style::Time(unit), Some(shape)) = (format.style, &self.time_format) else {
+            return vector(bits, signed, format);
+        };
+        match bits.to_u64() {
+            Some(value) => in_unit(u128::from(value) * u128::from(unit), precision, shape, format),
+            None => pad("x", format.width.unwrap_or(shape.width), format, ' '),
+        }
+    }
+}
+
+/// A number of steps of the precision as `$timeformat` wants it.
+fn in_unit(steps: u128, precision: i32, shape: &TimeFormat, format: Format) -> String {
+    let power = shape.unit - precision - shape.digits as i32;
+    let mut text = if power > 0 {
+        let step = 10_u128.pow(power.unsigned_abs().min(38));
+        ((steps + step / 2) / step).to_string()
+    } else {
+        let zeros = if steps == 0 { 0 } else { power.unsigned_abs() as usize };
+        format!("{steps}{}", "0".repeat(zeros))
+    };
+    if shape.digits > 0 {
+        text = format!("{text:0>width$}", width = shape.digits + 1);
+        text.insert(text.len() - shape.digits, '.');
+    }
+    pad(&format!("{text}{}", shape.suffix), format.width.unwrap_or(shape.width), format, ' ')
 }
 
 fn vector(bits: &Bits, signed: bool, format: Format) -> String {
@@ -65,6 +105,11 @@ fn pad(text: &str, width: usize, format: Format, fill: char) -> String {
         Some(digits) => format!("-{fill}{digits}"),
         None => format!("{fill}{text}"),
     }
+}
+
+/// The digits of a word in a file for `$readmemh`.
+pub(super) fn digits(bits: &Bits, style: Style) -> String {
+    vector(bits, false, Format::plain(style))
 }
 
 /// One digit of a base of `each` bits: small letters when all its bits are unknown, capital ones

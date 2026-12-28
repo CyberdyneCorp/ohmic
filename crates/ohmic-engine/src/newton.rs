@@ -239,6 +239,10 @@ pub(crate) struct Newton {
     fast: Vec<(usize, usize)>,
     /// The constant parts of a linear circuit in transient analysis.
     parts: Option<LinearParts>,
+    /// The unknowns that have to converge, and whether each is a voltage.
+    analog: Vec<(usize, bool)>,
+    /// The digital nodes, whose values are given.
+    levels: Vec<Unknown>,
 }
 
 impl Newton {
@@ -272,6 +276,12 @@ impl Newton {
             terms: vec![0.0; topology.unknowns.len()],
             fast: map.stamps_in(topology, &topology.fast),
             parts: None,
+            analog: of_kinds(topology, [UnknownKind::Voltage, UnknownKind::Current])
+                .map(|(row, kind)| (row, kind == UnknownKind::Voltage))
+                .collect(),
+            levels: of_kinds(topology, [UnknownKind::Digital; 2])
+                .map(|(row, _)| Unknown(row as u32))
+                .collect(),
             map,
         })
     }
@@ -396,7 +406,7 @@ impl Newton {
                     continue;
                 }
                 if self.events.is_some() {
-                    mixed::round_levels(&circuit.topology, &mut solution.x);
+                    mixed::round_levels(&self.levels, &mut solution.x);
                 }
                 if problem.charge.is_some() {
                     self.advance_charges(&circuit.topology);
@@ -758,14 +768,10 @@ impl Newton {
     fn worst_residual(&self, circuit: &Circuit) -> Worst {
         let options = &circuit.options;
         let mut worst = Worst::default();
-        for (row, info) in circuit.topology.unknowns.iter().enumerate().skip(1) {
+        // The level of a digital node is given, so one iteration is exact.
+        for &(row, is_node) in &self.analog {
             // The equation of a node sums currents, that of a branch voltages.
-            let floor = match info.kind {
-                UnknownKind::Voltage => options.abstol,
-                UnknownKind::Current => options.vntol,
-                // The level is given, so one iteration is exact.
-                UnknownKind::Digital | UnknownKind::Number => continue,
-            };
+            let floor = if is_node { options.abstol } else { options.vntol };
             worst.compare(self.residual[row].abs(), options.reltol * self.scale[row] + floor, row);
         }
         worst
@@ -797,12 +803,8 @@ impl Newton {
     fn worst_update(&self, circuit: &Circuit, x: &[f64]) -> Worst {
         let options = &circuit.options;
         let mut worst = Worst::default();
-        for (row, info) in circuit.topology.unknowns.iter().enumerate().skip(1) {
-            let floor = match info.kind {
-                UnknownKind::Voltage => options.vntol,
-                UnknownKind::Current => options.abstol,
-                UnknownKind::Digital | UnknownKind::Number => continue,
-            };
+        for &(row, is_node) in &self.analog {
+            let floor = if is_node { options.vntol } else { options.abstol };
             let step = self.residual[row];
             let magnitude = x[row].abs().max((x[row] + step).abs());
             worst.compare(step.abs(), options.reltol * magnitude + floor, row);
@@ -826,6 +828,15 @@ impl Newton {
                 *slope * (self.residual[plus.index()] - self.residual[minus.index()]);
         }
     }
+}
+
+/// The unknowns of two kinds, without ground.
+fn of_kinds(
+    topology: &Topology,
+    kinds: [UnknownKind; 2],
+) -> impl Iterator<Item = (usize, UnknownKind)> {
+    let unknowns = topology.unknowns.iter().map(|info| info.kind).enumerate().skip(1);
+    unknowns.filter(move |(_, kind)| kinds.contains(kind))
 }
 
 fn add(x: &mut [f64], update: &[f64]) {

@@ -1,0 +1,35 @@
+top.row[0] scale=1
+top.row[1] scale=1
+top.row[2] scale=0
+top.row[3] scale=1
+top.back[3] scale=7
+top.back[2] scale=1
+top.back[1] scale=1
+top.back[0] scale=1
+0101 0110 1101 z10z 0110 1000
+0 5 9 5
+edge 6
+ticked 6
+top.two.stage[0].first.c.report n=0 q=3 count=1
+top.two.stage[1].later.c.report n=1 q=9 count=1
+5 0 e 0111
+edge 16
+ticked 16
+top.two.stage[0].first.c.report n=1 q=4 count=2
+top.two.stage[1].later.c.report n=2 q=3 count=2
+0 9 8 0111
+edge 26
+ticked 26
+top.two.stage[0].first.c.report n=2 q=5 count=3
+top.two.stage[1].later.c.report n=3 q=4 count=3
+9 3 9 0111
+edge 36
+ticked 36
+top.two.stage[0].first.c.report n=3 q=6 count=4
+top.two.stage[1].later.c.report n=4 q=5 count=4
+3 4 a 0111
+100 8 1
+f
+ticked 43
+inner left 44
+6

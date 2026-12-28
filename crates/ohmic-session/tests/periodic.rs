@@ -110,9 +110,8 @@ fn a_cancelled_sweep_leaves_no_table_of_a_steady_state() {
         let settings = BatchSettings {
             jobs: 1,
             analyses: &analyses,
-            solver: None,
-            cancel: &cancel,
             observer: &observer,
+            ..BatchSettings::new(&cancel)
         };
         let points = session.run_all(&settings).unwrap();
         assert_eq!(points.len(), 4);

@@ -180,7 +180,11 @@ impl Tracer<'_> {
         let mark = self.graph().literal(UNKNOWN);
         let is_unknown = self.graph().binary(Operation::Equal, raw, mark);
         let name = known.name.trim_end_matches("[]");
-        let message = format!("`{name}` has bits here that are `x` or `z`");
+        let message = if known.value_type == Type::Integer {
+            format!("`{name}` has bits here that are `x` or `z`")
+        } else {
+            format!("`{name}` is `wrealZState`, `wrealXState` or no number here")
+        };
         self.mistake(is_unknown, place, message);
         let value = self.graph().select(is_unknown, Id::ZERO, raw);
         Ok(Some(if known.value_type == Type::Integer {

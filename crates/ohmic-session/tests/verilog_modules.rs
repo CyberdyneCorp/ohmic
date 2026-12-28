@@ -19,6 +19,8 @@ use proptest::prelude::*;
 const PARTS: &str = include_str!("verilog/parts.v");
 const SAR: &str = include_str!("../../../examples/sar_converter.v");
 const SAR_DECK: &str = include_str!("../../../examples/sar_converter.cir");
+const LINK: &str = include_str!("../../../examples/bit_errors.v");
+const LINK_DECK: &str = include_str!("../../../examples/bit_errors.cir");
 
 /// Files in memory.
 #[derive(Debug)]
@@ -40,6 +42,7 @@ fn load_with(own: &str, text: String, limits: LoadLimits) -> (Option<Session>, L
         ("parts.v", PARTS),
         ("own.v", own),
         ("sar_converter.v", SAR),
+        ("bit_errors.v", LINK),
         ("data/words.hex", "5 a\n@3 f // the last one\n"),
         (
             "data/table.v",
@@ -447,9 +450,9 @@ fn mistakes_have_their_place() {
         let expected = expected.split_whitespace().collect::<Vec<_>>().join(" ");
         assert_eq!(problems(own, &format!("{hdl}\n{lines}")), [expected], "{lines}");
     }
-    let found = problems("module m(input a);\nalways @(a) fork join\nendmodule", ".hdl own.v");
+    let found = problems("module m(input a);\nalways @(a) fork join_any\nendmodule", ".hdl own.v");
     assert_eq!(found.len(), 1, "{found:?}");
-    assert!(found[0].starts_with("VA007") && found[0].contains("own.v:2:13"), "{found:?}");
+    assert!(found[0].starts_with("VA007") && found[0].contains("own.v:2:18"), "{found:?}");
     let found = problems("", "N1 a b invertor");
     assert!(found[0].starts_with("E0606 no file of `.hdl` has a module `invertor`; there is"));
 }
@@ -554,4 +557,64 @@ fn a_module_takes_other_values_when_the_netlist_is_reloaded() {
         assert!((value(0) / 1e-9 - n).abs() < 5.0, "{} for {n}", value(0));
         assert!((value(1) - top).abs() < 0.05, "{} for {top}", value(1));
     }
+}
+
+/// Nothing has been solved when such a transient begins, so the nodes of the supply are at 0 V, too.
+#[test]
+fn a_start_with_given_voltages_makes_no_false_edge() {
+    let own = "module edges(input a, input b, output reg [1:0] q);\n\
+        initial q = 0;\nalways @(posedge a) q[0] = 1;\nalways @(posedge b) q[1] = 1;\nendmodule\n";
+    let parts =
+        "N1 a b [q1 q0] edges\nR1 q1 0 1k\nR0 q0 0 1k\nVa a 0 0\nVb b 0 pulse(0 5 5n 1n 1n)";
+    let outcome = run(own, &format!(".hdl own.v\n{parts}\n.tran 1n 10n uic"));
+    assert_eq!(times_of(&outcome, "v(q0$dtoa)", 1.0), [0.0; 0]);
+    assert_eq!(column(&outcome.tables[0], "v(q0$dtoa)")[0], 0.0);
+    assert_close(times_of(&outcome, "v(q1$dtoa)", 1.0)[0], 5.5e-9, 1e-11);
+}
+
+/// The supply of `U` devices, which sources give their nodes one above the other.
+#[test]
+fn a_start_with_given_voltages_knows_the_supply_of_other_parts() {
+    let netlist = ".options dialect=pspice\nVa a 0 0\nVmid mid 0 1\nVhigh high mid 4\nU1 inv high 0 a y t io\n\
+        .model t ugate\n.model io uio\nR1 y 0 10k\n.tran 1n 10n uic";
+    let outcome = run("", netlist);
+    let names = outcome.tables[0].info.variables.iter().map(|variable| variable.name.clone());
+    let read = names.filter(|name| name.starts_with("v(a$")).collect::<Vec<_>>();
+    assert_eq!(read.len(), 1);
+    let levels = column(&outcome.tables[0], &read[0]);
+    assert!(levels.iter().all(|level| *level == 0.0), "{levels:?}");
+}
+
+/// Integrating the cable alone, with the bits that `$random` gives in Icarus Verilog, has the same
+/// wrong bits.
+#[test]
+fn a_test_bench_counts_the_bits_that_a_cable_loses() {
+    let texts = |capacitance: &str| {
+        let deck = LINK_DECK.replace("c=20p\n.hdl", &format!("c={capacitance}\n.hdl"));
+        let (session, loaded) = load_with("", deck, LoadLimits::default());
+        let session = session.unwrap_or_else(|| panic!("{:?}", problems_of(&loaded)));
+        let cancel = CancelToken::default();
+        session.run_all(&BatchSettings::new(&cancel)).unwrap().remove(0).analyses.remove(0).texts
+    };
+    let end = "n1: the model ends the analysis";
+    assert_eq!(texts("20p"), ["first wrong bit at 49.0 ns", "100 bits, 24 wrong", end]);
+    assert_eq!(texts("10p"), ["100 bits, 0 wrong", end]);
+}
+
+/// The voltage at one end can come from the other end, so a digital switch cannot tell who gives it.
+#[test]
+fn a_digital_switch_between_analog_nodes_is_refused() {
+    let own = "module sw(inout a, inout b, input c); tranif1(a, b, c); endmodule";
+    let netlist = |load: &str| {
+        format!(
+            ".hdl own.v\nVa in 0 pulse(0 5 10n 1n 1n 20n)\nRa in a 1k\nVc c 0 5\nN1 a b c sw\n\
+             {load}\n.save v(b)\n.tran 1n 50n"
+        )
+    };
+    let refused = problems(own, &netlist("Rb b 0 100k"));
+    assert!(refused[0].contains("use an `S` element"), "{refused:?}");
+    // A digital node at one end follows the other one.
+    let follows = run(own, &netlist(""));
+    assert_close(at(&follows, "v(b)", 20e-9), 1.0, 1e-9);
+    assert_close(at(&follows, "v(b)", 45e-9), 0.0, 1e-9);
 }

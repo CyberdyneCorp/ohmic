@@ -5,6 +5,7 @@
 
 use ohmic_veriloga::{Place, Problem, code};
 
+use super::effect::is_effect;
 use super::real::{Goal, OPEN_NUMBER, UNKNOWN_NUMBER};
 use super::scope::{ScopeId, Symbol};
 use super::{Elaborator, Value};
@@ -139,6 +140,7 @@ impl Elaborator<'_> {
                 let signed = self.design.functions[id.index()].signed;
                 Ok(Size::vector(self.design.signal(result).width, signed))
             }
+            ExprKind::Slice(_, _, width) => Ok(Size::plain(*width)),
             ExprKind::Probe(_) => Ok(Size::REAL),
             ExprKind::System(word, arguments) => self.system_size(scope, word, arguments),
         }
@@ -235,6 +237,8 @@ impl Elaborator<'_> {
                 let message = format!("`{}` has another number of arguments", word.text);
                 Err(Problem::error(code::BAD_ARGUMENTS, word.place, message).into())
             }
+            ("$test$plusargs", [_]) | ("$value$plusargs", [_, _]) => Ok(Size::WHOLE),
+            (name, _) if is_effect(name) => Ok(Size::WHOLE),
             (name, _) => match self.math_size(scope, word, arguments)? {
                 Some(size) if name.starts_with('$') => Ok(size),
                 _ => Err(Problem::unsupported(word.place, format!("`{name}`")).into()),
@@ -388,6 +392,7 @@ impl Elaborator<'_> {
                 self.math_value(scope, word, arguments, size)
             }
             ExprKind::System(word, arguments) => self.system_value(scope, word, arguments, place),
+            ExprKind::Slice(expr, low, width) => self.slice(scope, expr, (*low, *width)),
             // The others are lowered with the size of their surroundings.
             _ => Err(Problem::unsupported(place, "this expression").into()),
         }
@@ -500,7 +505,14 @@ impl Elaborator<'_> {
         place: Place,
     ) -> Checked<ExprId> {
         let size = self.system_size(scope, word, arguments)?;
+        if is_effect(&word.text) {
+            return self.effect(scope, word, arguments, place);
+        }
         match (&*word.text, arguments) {
+            // Nobody gives arguments to a simulation.
+            ("$test$plusargs" | "$value$plusargs", _) => {
+                self.constant(Bits::zero(INTEGER), true, place)
+            }
             ("$clog2", [value]) => {
                 let bits = self.constant_bits(scope, value)?.0;
                 // The number of bits to count so many things.

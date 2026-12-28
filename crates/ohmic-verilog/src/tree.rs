@@ -3,10 +3,11 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use ohmic_veriloga::Place;
 use ohmic_veriloga::text::Token;
+use ohmic_veriloga::{Place, Problem};
 
 use crate::number::Literal;
+use crate::primitive::Table;
 
 /// A name with its place.
 #[derive(Clone, Debug)]
@@ -40,6 +41,8 @@ pub(crate) enum ExprKind {
     Call(Word, Vec<Expr>),
     /// `$name(...)`
     System(Word, Vec<Expr>),
+    /// So many bits of an expression from a bit on, for one element of an array of instances.
+    Slice(Box<Expr>, u32, u32),
     /// `V(a, b)` or another value of the analog half, as it is written. In an event control also
     /// an event of it.
     Probe(Arc<[Token]>),
@@ -107,9 +110,11 @@ pub(crate) enum Timing {
     Events(Vec<EventTerm>),
     /// `@*`
     Reads,
+    /// `repeat (n) @(...)` on the right side of an assignment.
+    Repeat(Box<Expr>, Box<Self>),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) enum Edge {
     Any,
     Rising,
@@ -154,6 +159,8 @@ pub(crate) struct CaseItem {
 pub(crate) enum StatementKind {
     Empty,
     Block(Option<Word>, Vec<Declaration>, Vec<Statement>),
+    /// `fork ... join`
+    Fork(Option<Word>, Vec<Declaration>, Vec<Statement>),
     /// `=` or `<=`, with the timing on its right side.
     Assign {
         assignment: Assignment,
@@ -177,6 +184,16 @@ pub(crate) enum StatementKind {
     /// `$name(...)`, where an argument can be empty.
     System(Word, Vec<Option<Expr>>),
     Disable(Word),
+    /// `force` or the procedural `assign`.
+    Hold {
+        assignment: Assignment,
+        is_force: bool,
+    },
+    /// `release` or `deassign`
+    Release {
+        target: Expr,
+        is_force: bool,
+    },
     Trigger(Word),
 }
 
@@ -196,6 +213,10 @@ pub(crate) enum NetKind {
     Pulled(bool),
     /// `supply0`, `supply1`
     Supply(bool),
+    /// `uwire`, which has one driver.
+    Single,
+    /// `trireg` with its charge, which keeps its value when nothing drives it.
+    Stored(Strength),
     /// `wreal`, whose values are real numbers.
     Real,
 }
@@ -252,8 +273,14 @@ pub(crate) struct Strengths {
 pub enum Strength {
     /// Not at all.
     Open,
+    /// A `trireg` with a small charge.
+    Small,
+    /// A `trireg` with a medium charge.
+    Medium,
     /// `weak0` and `weak1`
     Weak,
+    /// A `trireg` with a large charge.
+    Large,
     /// `pull0` and `pull1`, as a resistor to a supply does.
     Pull,
     /// What reaches a pin from outside through a resistor or an analog node. It wins over
@@ -266,12 +293,77 @@ pub enum Strength {
 }
 
 impl Strength {
-    pub(crate) const ALL: [Self; 6] =
-        [Self::Open, Self::Weak, Self::Pull, Self::Outside, Self::Strong, Self::Supply];
+    pub(crate) const ALL: [Self; 9] = [
+        Self::Open,
+        Self::Small,
+        Self::Medium,
+        Self::Weak,
+        Self::Large,
+        Self::Pull,
+        Self::Outside,
+        Self::Strong,
+        Self::Supply,
+    ];
+
+    /// What `%v` calls it.
+    pub(crate) const fn name(self) -> &'static str {
+        match self {
+            Self::Open => "Hi",
+            Self::Small => "Sm",
+            Self::Medium => "Me",
+            Self::Weak => "We",
+            Self::Large => "La",
+            Self::Pull | Self::Outside => "Pu",
+            Self::Strong => "St",
+            Self::Supply => "Su",
+        }
+    }
+
+    /// Its number in the standard.
+    pub(crate) const fn digit(self) -> u8 {
+        match self {
+            Self::Open => 0,
+            Self::Small => 1,
+            Self::Medium => 2,
+            Self::Weak => 3,
+            Self::Large => 4,
+            Self::Pull | Self::Outside => 5,
+            Self::Strong => 6,
+            Self::Supply => 7,
+        }
+    }
+
+    /// What is left of it behind a switch, by 7.12 and 7.13 of the standard.
+    pub(crate) const fn passed(self, is_resistive: bool) -> Self {
+        match (is_resistive, self) {
+            (false, Self::Supply) => Self::Strong,
+            (false, _) | (true, Self::Open | Self::Small) => self,
+            (true, Self::Medium) => Self::Small,
+            (true, Self::Weak | Self::Large) => Self::Medium,
+            (true, Self::Pull | Self::Outside) => Self::Weak,
+            (true, Self::Strong | Self::Supply) => Self::Pull,
+        }
+    }
 }
 
 impl Strengths {
     pub(crate) const STRONG: Self = Self { zero: Strength::Strong, one: Strength::Strong };
+    pub(crate) const PULL: Self = Self { zero: Strength::Pull, one: Strength::Pull };
+    pub(crate) const SUPPLY: Self = Self { zero: Strength::Supply, one: Strength::Supply };
+
+    /// For one level alone. The other one is open.
+    pub(crate) const fn only(level: bool, strength: Strength) -> Self {
+        if level {
+            Self { zero: Strength::Open, one: strength }
+        } else {
+            Self { zero: strength, one: Strength::Open }
+        }
+    }
+
+    /// The same for one of the two levels.
+    pub(crate) const fn half(self, level: bool) -> Self {
+        Self::only(level, if level { self.one } else { self.zero })
+    }
 }
 
 /// A parameter with its value.
@@ -316,6 +408,12 @@ pub(crate) enum Gate {
     },
     /// `pullup` and `pulldown`
     Pull(bool),
+    /// `nmos` and its relatives: the level that enables, or none for a `cmos`, and whether it is
+    /// resistive.
+    Switch(Option<bool>, bool),
+    /// `tran` and its relatives: the level that enables, if it has such an input, and whether it
+    /// is resistive.
+    Tie(Option<bool>, bool),
 }
 
 /// What an instance connects.
@@ -327,8 +425,40 @@ pub(crate) enum Connections {
 
 #[derive(Clone, Debug)]
 pub(crate) struct Instance {
+    /// Empty if it has none, as a primitive may.
     pub(crate) name: Word,
+    /// The range of an array of instances.
+    pub(crate) range: Option<Range>,
     pub(crate) connections: Connections,
+}
+
+/// `(a => b) = 3;` in a `specify` block.
+#[derive(Clone, Debug)]
+pub(crate) struct Path {
+    pub(crate) edge: Edge,
+    pub(crate) inputs: Vec<Expr>,
+    pub(crate) outputs: Vec<Expr>,
+    /// Whether every bit of the inputs reaches every bit of the outputs.
+    pub(crate) is_full: bool,
+    pub(crate) when: When,
+    pub(crate) delays: Vec<Expr>,
+}
+
+/// When a path counts.
+#[derive(Clone, Debug)]
+pub(crate) enum When {
+    Always,
+    If(Expr),
+    /// `ifnone`: when no condition of another path holds.
+    Otherwise,
+}
+
+/// One gate, or an array of them.
+#[derive(Clone, Debug)]
+pub(crate) struct Gates {
+    pub(crate) place: Place,
+    pub(crate) range: Option<Range>,
+    pub(crate) ends: Vec<Expr>,
 }
 
 /// A part of a module.
@@ -350,14 +480,20 @@ pub(crate) enum Item {
         gate: Gate,
         strengths: Strengths,
         delays: Vec<Expr>,
-        instances: Vec<(Place, Vec<Expr>)>,
+        instances: Vec<Gates>,
     },
+    /// The delay of a path in a `specify` block.
+    Path(Path),
+    /// `defparam`, whose targets are parameters of other modules.
+    Overrides(Vec<(Word, Expr)>),
     Instances {
         module: Word,
+        /// Of a primitive.
+        strengths: Option<Strengths>,
+        /// Values for parameters, or the delays of a primitive.
         parameters: Connections,
         instances: Vec<Instance>,
     },
-    /// `defparam` is known in order to refuse it.
     For {
         variable: Word,
         first: Expr,
@@ -406,14 +542,35 @@ pub(crate) struct Timescale {
 pub(crate) struct Module {
     pub(crate) name: Word,
     pub(crate) ports: Vec<Word>,
+    /// How the ports look from outside, if that is not one by one under their own names.
+    pub(crate) faces: Vec<Face>,
     pub(crate) items: Vec<Item>,
     pub(crate) timescale: Timescale,
     /// Whether an unknown name in a connection becomes a wire.
     pub(crate) has_implicit_nets: bool,
+    /// The level that pulls inputs of instances that nothing is connected to.
+    pub(crate) idle_level: Option<bool>,
     /// The names in its digital code. Nets with them are digital, if no discipline says more.
     pub(crate) used: HashSet<Arc<str>>,
     /// Whether it is a `connectmodule`.
     pub(crate) connects: bool,
+}
+
+/// A port as an instance sees it: `.x(a)` or `{a, b}`.
+#[derive(Clone, Debug)]
+pub(crate) struct Face {
+    /// Without one, it is connected by its place alone.
+    pub(crate) name: Option<Arc<str>>,
+    /// How many of the ports inside are behind it, one after the other.
+    pub(crate) count: usize,
+}
+
+/// A user-defined primitive.
+#[derive(Clone, Debug)]
+pub(crate) struct Primitive {
+    pub(crate) name: Word,
+    pub(crate) inputs: usize,
+    pub(crate) table: Arc<Table>,
 }
 
 /// Analog code of a module, as it is written.
@@ -435,7 +592,10 @@ pub(crate) enum AnalogKind {
 /// What a file has beside its modules. All of it belongs to Verilog-AMS.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct File {
+    /// What the parser warns about.
+    pub(crate) warnings: Vec<Problem>,
     pub(crate) modules: Vec<Module>,
+    pub(crate) primitives: Vec<Primitive>,
     /// Natures and disciplines, as they are written.
     pub(crate) kinds: Vec<Token>,
     pub(crate) has_rules: bool,

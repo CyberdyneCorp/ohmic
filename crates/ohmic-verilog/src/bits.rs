@@ -18,6 +18,12 @@ pub enum Bit {
     Open,
 }
 
+impl Bit {
+    pub(crate) const fn of(is_one: bool) -> Self {
+        if is_one { Self::One } else { Self::Zero }
+    }
+}
+
 /// 64 bits. A bit that is not known is `x` with a value of 1 and `z` with a value of 0.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Limb {

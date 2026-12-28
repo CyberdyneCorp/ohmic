@@ -188,7 +188,7 @@ def language(path):
 
 def icarus(path, folder):
     compiled = Path(folder) / "compiled.vvp"
-    status, text = run(["iverilog", language(path), "-o", str(compiled), str(path)])
+    status, text = run(["iverilog", language(path), "-gspecify", "-o", str(compiled), str(path)])
     if status != 0:
         return None, text
     return run(["vvp", "-n", str(compiled)])
@@ -212,7 +212,7 @@ def update_dumps(folder):
     """Writes the value change dumps of Icarus Verilog, without the date."""
     for path in sorted(DUMPS.glob("*.v")):
         compiled = Path(folder) / "compiled.vvp"
-        subprocess.run(["iverilog", language(path), "-o", str(compiled), str(path)], check=True)
+        subprocess.run(["iverilog", language(path), "-gspecify", "-o", str(compiled), str(path)], check=True)
         subprocess.run(["vvp", "-n", str(compiled)], check=True, cwd=folder, capture_output=True)
         text = (Path(folder) / f"{path.stem}.vcd").read_text()
         path.with_suffix(".vcd").write_text(re.sub(r"\$date.*?\$end\n", "", text, flags=re.S))
@@ -221,7 +221,7 @@ def update_dumps(folder):
 def measure(folder):
     for path in sorted((KEPT.parent / "speed").glob("*.v")):
         compiled = Path(folder) / "compiled.vvp"
-        subprocess.run(["iverilog", language(path), "-o", str(compiled), str(path)], check=True)
+        subprocess.run(["iverilog", language(path), "-gspecify", "-o", str(compiled), str(path)], check=True)
         times = []
         for command in (["vvp", "-n", str(compiled)], [str(OWN), str(path)]):
             best = min(timed(command) for _ in range(3))

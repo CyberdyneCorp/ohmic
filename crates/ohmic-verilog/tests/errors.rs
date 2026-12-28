@@ -79,28 +79,19 @@ fn fails(result: Result<String, String>, code: &str, part: &str) {
 #[test]
 fn what_is_missing_is_named() {
     for (text, name) in [
-        ("initial fork r = 1; join", "`fork`"),
-        ("initial force w = 1;", "`force`"),
-        ("initial assign r = 1;", "`assign`"),
-        ("trireg t;", "`trireg`"),
-        ("defparam a.b = 1;", "`defparam`"),
-        ("specify endspecify", "`specify`"),
-        ("nmos (w, r, r);", "`nmos`"),
-        ("initial $monitor(r);", "`$monitor`"),
-        ("initial i = $random;", "`$random`"),
-        ("initial $fopen(\"x\");", "`$fopen`"),
-        ("initial r = top.x;", "a name in another scope"),
-        ("initial r <= @(w) 1;", "an event on the right side"),
-        ("initial r = repeat (3) @(w) 1;", "`repeat`"),
-        ("wire #3 d;", "a delay in the declaration of a net"),
-        ("other o[3:0](w);", "an array of instances"),
-        ("initial begin : a r = 0; end initial disable a;", "`disable`"),
-        ("initial $display(\"%v\", w);", "`%v`"),
+        ("initial fork r = 1; join_any", "`join_any`"),
+        ("trireg #(1, 2, 3) t;", "a charge is lost"),
+        ("tranif1 #2 (w, u[0], r);", "the delay of a switch in both directions"),
+        ("wire #2 d; tran (d, w);", "a delay of a net that is"),
+        ("initial i = $fread(v, 3);", "`$fread`"),
+        ("initial -> e[1];", "an array of events"),
+        ("event e [0:3];", "an array of events"),
+        ("initial i = $fopen(\"x\", \"a\");", "the mode `a`"),
+        ("initial i = $fopen(v, \"r\");", "name is not constant"),
     ] {
         fails(items(text), "VA007 3", name);
     }
-    fails(run("primitive p(o, a); endprimitive"), "VA007 1", "`primitive`");
-    fails(run("`unconnected_drive pull1\nmodule m; endmodule"), "VA007 1", "unconnected_drive");
+    fails(run("config c; endconfig"), "VA007 1", "`config`");
 }
 
 #[test]
@@ -117,6 +108,7 @@ fn mistakes_have_a_place_and_a_reason() {
         ("initial w = 1;", "VA010", "a net"),
         ("assign r = 1;", "VA010", "a variable"),
         ("reg r;", "VA009", "twice"),
+        ("reg \\b.q ; if (1) begin : b reg q; end initial b.q = 1;", "VA008", "no `b.q`"),
         ("initial r = 1", "VA006", "expected `;`"),
         ("initial r = ;", "VA006", "an expression"),
         ("wire begin;", "VA006", "reserved"),
@@ -173,6 +165,150 @@ fn mistakes_have_a_place_and_a_reason() {
 }
 
 #[test]
+fn mistakes_with_processes_files_and_holds() {
+    for (text, code, part) in [
+        ("initial disable a;", "VA008", "no block or task `a`"),
+        ("initial force v[i] = 1;", "VA015", "must be constant"),
+        ("initial assign w = 1;", "VA010", "a net"),
+        (
+            "function f(input a); force r = a; endfunction initial r = f(1);",
+            "VA013",
+            "holds a value",
+        ),
+        (
+            "function f(input a); fork f = a; join endfunction initial r = f(1);",
+            "VA013",
+            "a `fork`",
+        ),
+        ("initial r = @* 1;", "VA013", "in front of a statement"),
+        ("initial r = repeat (2) #1 1;", "VA006", "`@`"),
+        ("initial i = $random(v);", "VA012", "32 bits"),
+        ("initial i = $dist_normal(i, 1);", "VA012", "number of arguments"),
+        ("initial i = $sscanf(v, \"%d\");", "VA012", "no variable"),
+        ("initial i = $sscanf(v, \"a\", i);", "VA012", "more variables"),
+        ("initial $fdisplay;", "VA012", "number of a file"),
+        ("initial $writememh(\"x\", v);", "VA012", "range of addresses"),
+        ("initial $timeformat(1, 2, \"\", 3);", "VA015", "-15 to 0"),
+    ] {
+        fails(items(text), code, part);
+    }
+}
+
+#[test]
+fn mistakes_with_other_scopes_and_arrays() {
+    for (text, code, part) in [
+        ("genvar g; for (g = 0; g >= 0; g = g) wire x;", "VA009", "twice"),
+        ("initial r = top.x;", "VA008", "no `top.x`"),
+        ("initial r = m.y;", "VA008", "no `m.y`"),
+        ("initial r = m[1].r;", "VA008", "no `m[1].r`"),
+        ("initial r = m[1 + ].r;", "VA008", "here"),
+        ("reg a.b;", "VA006", "cannot be declared"),
+        ("initial m.t;", "VA008", "no function or task"),
+        ("initial begin : a disable m.b; end", "VA008", "no block or task"),
+        ("n x[1:0](v, w);", "VA010", "as many as one of them"),
+        ("nand x[2:0](v, r, r);", "VA010", "as many as one of them"),
+        ("n x[1:0](r, w); n x[0:0](r, w);", "VA009", "twice"),
+        ("n x(r, w); assign x.o = 1; assign x.c = 1;", "VA010", "input"),
+        ("nmos (strong0, strong1) (w, r, r);", "VA006", "none itself"),
+        ("nmos (w, r);", "VA012", "number of connections"),
+        ("tranif0 (w, w);", "VA012", "number of connections"),
+        ("cmos (w, r, v, r);", "VA012", "single bits"),
+        ("nmos (v, r, r);", "VA010", "variable"),
+        ("tran (r, w);", "VA010", "fixed bit of a net"),
+        ("trireg (huge) t;", "VA006", "expected"),
+        ("initial $display(\"%v\", v);", "VA012", "`%v` shows a bit"),
+        ("uwire a; assign a = 1; assign a = r;", "VA010", "one driver"),
+    ] {
+        let text = format!(
+            "module m;\nreg r; reg [7:0] v; wire w;\n{text}\nendmodule\n\
+             module n(input c, output o); endmodule"
+        );
+        fails(run(&text), code, part);
+    }
+}
+
+#[test]
+fn mistakes_with_ports_that_are_expressions() {
+    let with = |head: &str, ends: &str| {
+        run(&format!(
+            "module m; wire [2:0] w; n x({ends}); endmodule\nmodule n({head}); input a; input [1:0] b; endmodule"
+        ))
+    };
+    assert_eq!(with(".p({a, b})", "w"), Ok(String::new()));
+    for (head, ends, code, part) in [
+        (".p({a, b})", "w[1:0]", "VA010", "the port has 3 bits, and what is connected to it has 2"),
+        ("{a, b}", ".p(w)", "VA012", "no port `p`"),
+        (".p(a), .q(b)", ".a(w[0])", "VA012", "no port `a`"),
+        (".p(a), .q(a), b", "w", "VA007", "a signal in two ports"),
+        (".p(a), b[0]", "w", "VA007", "a part of a signal"),
+        (".p(a)", "w[0]", "VA006", "`b` has a direction"),
+        ("{a, b", "w", "VA006", "expected `}`"),
+        ("{a, b}, ,", "w, w, w, w", "VA012", "has 3 ports"),
+    ] {
+        fails(with(head, ends), code, part);
+    }
+}
+
+#[test]
+fn mistakes_in_specify_blocks() {
+    for (text, code, part) in [
+        ("(a => y) = (1, 2, 3, 4);", "VA006", "1, 2, 3, 6 or 12"),
+        ("(a, b => y) = 1;", "VA006", "one input with one output"),
+        ("(b => y) = 1;", "VA010", "bit by bit"),
+        ("(a => b) = 1;", "VA010", "ends at an `output`"),
+        ("(a => c) = 1;", "VA010", "`c` is not a digital port"),
+        ("(a == y) = 1;", "VA006", "`=>` or `*>`"),
+        ("(posedge a => (y & a)) = 1;", "VA006", "and an expression"),
+        ("(a => y) = r;", "VA015", "must be constant"),
+        ("if (a (a => y) = 1;", "VA006", "expected `)`"),
+        ("$setup(a, y, 1)", "VA006", "expected `;`"),
+        ("initial y = 1;", "VA006", "a path or a check"),
+    ] {
+        let text = format!(
+            "module m(input a, input [1:0] b, output y); reg r; specify\n{text} endspecify endmodule"
+        );
+        fails(run(&text), code, part);
+    }
+}
+
+#[test]
+fn mistakes_in_primitives() {
+    let sequential = "output q; reg q; input d, c; table";
+    for (body, part) in [
+        ("output q; input d, c; endprimitive", "expected `table`"),
+        ("input q, d, c; table endtable", "an output as its first port"),
+        ("output q; input d; table endtable", "one output"),
+        ("output [1:0] q; input d, c; table endtable", "one bit each"),
+        ("output q; input d, c; reg x; table endtable", "only its ports"),
+        ("output q; input d, c; initial q = 0; table endtable", "a `reg` has one"),
+        ("output q; input d, c; table 0 1 : 0 : 1; endtable", "inputs : output"),
+        ("output q; input d, c; table 0 : 1; endtable", "has 1 inputs"),
+        ("output q; input d, c; table 0 r : 1; endtable", "none without a state"),
+        ("output q; input d, c; table 0 0 : -; endtable", "`-` is no output"),
+        ("output q; input d, c; table 0 0 : 1 endtable", "expected `;`"),
+        (&format!("{sequential} 0 0 : 1; endtable"), "inputs : state : next"),
+        (&format!("{sequential} r f : ? : 1; endtable"), "one edge"),
+        (&format!("{sequential} 0 z : ? : 1; endtable"), "no level or edge"),
+        (&format!("{sequential} 0 1 : r : 1; endtable"), "no state"),
+    ] {
+        let text = format!("module m; endmodule primitive p(q, d, c); {body} endprimitive");
+        fails(run(&text), "VA006 1", part);
+    }
+    let table = "primitive p(output q, input a); table 0 : 1; 1 : 0; endtable endprimitive";
+    for (items, code, part) in [
+        ("p (a);", "VA012", "2 ports"),
+        ("p (.q(a), .a(b));", "VA012", "2 ports"),
+        ("p #(1, 2, 3) (a, b);", "VA012", "one or two delays"),
+        ("p (v, b);", "VA012", "a single bit"),
+        ("n (a, b);", "VA006", "needs a name"),
+        ("n (weak0, weak1) x(a, b);", "VA006", "no strength"),
+    ] {
+        let module = format!("module m; wire a, b; wire [1:0] v; {items} endmodule");
+        fails(run(&format!("{module} module n(input a, b); endmodule {table}")), code, part);
+    }
+}
+
+#[test]
 fn models_without_an_end_are_stopped() {
     for text in [
         "always r = 1;",
@@ -225,7 +361,8 @@ fn modules_that_are_too_large_are_refused() {
         ("reg [1023:0] m [0:1048575];", "bits"),
         ("reg [7:0] m [0:2147483647][0:2147483647];", "bits"),
         ("genvar g; for (g = 0; g < 1000000; g = g + 1) not (w, r);", "beyond"),
-        ("genvar g; for (g = 0; g >= 0; g = g) wire x;", "beyond"),
+        ("m x[0:2000000](r);", "beyond"),
+        ("bufif1 g[2147483647:0](w, r, r);", "beyond"),
         ("task t; t; endtask initial t;", "deep"),
         ("m x();", "deep"),
         ("initial v = {40000{2'b1}};", "65536"),
@@ -308,6 +445,8 @@ fn a_memory_is_read_from_a_file() {
     assert_eq!(read("rom.hex", "", "$readmemh"), Ok("0a0bxxxxffx1;".into()));
     assert_eq!(read("bits.txt", "", "$readmemb"), Ok("aaxxxx03xxxx;".into()));
     assert_eq!(read("bits.txt", ", 2, 5", "$readmemb"), Ok("xxxxaa03xxxx;".into()));
+    // The second address can be the lower one.
+    assert_eq!(read("rom.hex", ", 5, 0", "$readmemh"), Ok("xxxxxxx1ff0a;".into()));
     fails(read("bad.hex", "", "$readmemh"), "VA003", "`hello` is not a number");
     fails(read("none.hex", "", "$readmemh"), "VA003", "no file");
     fails(read("rom.hex", ", 0, 3", "$readmemh"), "VA003", "address 4");
@@ -424,5 +563,17 @@ fn many_drivers_that_take_turns_are_fast() {
         initial begin c = 0; for (i = 0; i < 21; i = i + 1) #1 c = ~c; #1 $display(\"%g\", all[7]); end";
     let start = std::time::Instant::now();
     assert_eq!(numbers(text), Ok("7;".into()));
+    assert!(start.elapsed().as_secs() < 30, "{:?}", start.elapsed());
+}
+
+#[test]
+fn many_drivers_that_compete_are_fast() {
+    // Each driver concerns one bit of a vector. Looking at all of them each time took a minute.
+    let text = "wire [999:0] all; reg c; genvar g;\n\
+        generate for (g = 0; g < 1000; g = g + 1) begin\n\
+        assign all[g] = c ? g & 1 : 1'bz; assign all[g] = c ? 1'bz : 1'b1; end endgenerate\n\
+        initial begin c = 0; for (i = 0; i < 21; i = i + 1) #1 c = ~c; #1 $display(\"%h\", all[11:0]); end";
+    let start = std::time::Instant::now();
+    assert_eq!(items(text), Ok("aaa;".into()));
     assert!(start.elapsed().as_secs() < 30, "{:?}", start.elapsed());
 }
