@@ -141,6 +141,7 @@ dependencies = [
  "ohmic-bsim",
  "ohmic-device",
  "ohmic-event",
+ "ohmic-hicum",
  "ohmic-models",
  "ohmic-syntax",
  "ohmic-tcad",
@@ -176,6 +177,16 @@ dependencies = [
  "ohmic-base",
  "ohmic-device",
  "ohmic-verilog",
+]
+
+[[package]]
+name = "ohmic-hicum"
+version = "0.1.0"
+dependencies = [
+ "ohmic-base",
+ "ohmic-device",
+ "ohmic-models",
+ "ohmic-veriloga",
 ]
 
 [[package]]
