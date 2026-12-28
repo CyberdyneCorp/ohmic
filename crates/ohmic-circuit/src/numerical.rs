@@ -8,6 +8,7 @@ use ohmic_device::{
 use ohmic_syntax::{Arg, Command, Group, Value};
 
 use crate::code;
+use crate::derived::DeviceQuantity;
 use crate::elaborate::Elaborator;
 use crate::scope::{ScopeId, Scopes};
 
@@ -28,20 +29,38 @@ pub(crate) fn build(
     ohmic_tcad::build(&own, options, layout, warnings)
 }
 
-/// Says that `.noise` lacks the noise of these elements.
-pub(crate) fn warn_of_noise(elaborator: &mut Elaborator, specs: &[ElementSpec]) {
-    let is_noise = |analysis: &AnalysisSpec| matches!(analysis, AnalysisSpec::Noise { .. });
-    if !elaborator.requests.analyses.iter().any(is_noise) {
+/// Quantities that do not depend on the unknowns within a device.
+const ALWAYS_KNOWN: [&str; 4] = ["area", "m", "temp", "vd"];
+
+/// Says what results lack of these elements: their noise, and their quantities during a
+/// transient analysis.
+pub(crate) fn warn_of_gaps(elaborator: &mut Elaborator, specs: &[ElementSpec]) {
+    let requests = &elaborator.requests;
+    let asks = |wanted: fn(&AnalysisSpec) -> bool| requests.analyses.iter().any(wanted);
+    let numerical = |name: &str| specs.iter().any(|spec| spec.name == name && is_numerical(spec));
+    if asks(|analysis| matches!(analysis, AnalysisSpec::Noise { .. })) {
+        for spec in specs.iter().filter(|spec| is_numerical(spec)) {
+            let message = format!(
+                "`.noise` leaves out `{}`: devices with a numerical model have no noise here",
+                spec.name
+            );
+            let span = elaborator.elements[&spec.name].span;
+            elaborator.scopes.warn(code::INFORMATION_IGNORED, message, span);
+        }
+    }
+    if !asks(|analysis| matches!(analysis, AnalysisSpec::Tran { .. })) {
         return;
     }
-    for spec in specs.iter().filter(|spec| is_numerical(spec)) {
-        let message = format!(
-            "`.noise` does not know the noise of `{}`, which has a numerical \
-                               model",
-            spec.name
-        );
-        let span = elaborator.elements[&spec.name].span;
-        elaborator.scopes.warn(code::INFORMATION_IGNORED, message, span);
+    for output in &requests.derived {
+        for DeviceQuantity { device, quantity } in output.value.quantities() {
+            if numerical(device) && !ALWAYS_KNOWN.contains(&quantity.as_str()) {
+                let message = format!(
+                    "`{quantity}` of `{device}` is only known at rest, so it has no value during \
+                     `.tran`"
+                );
+                elaborator.scopes.warn(code::UNKNOWN_OUTPUT, message, output.span);
+            }
+        }
     }
 }
 

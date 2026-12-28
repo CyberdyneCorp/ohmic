@@ -298,13 +298,6 @@ impl Numd {
                 .map(|value| value * self.section()),
         )
     }
-
-    /// The current from the first terminal to the second, without that which only charges
-    /// something. At the contact there is next to none of that, but more rounding.
-    fn current(&self, cx: &EvalContext<'_>, points: &[Point]) -> f64 {
-        let edge = if cx.transient { 0 } else { self.probe.edge };
-        self.section() * self.state.structure.total(edge, points).current
-    }
 }
 
 fn dot(a: &Point, b: &Point) -> f64 {
@@ -435,12 +428,23 @@ impl DeviceModel for Numd {
             "vd" => return Some(cx.across(self.ends[0], self.ends[1])),
             _ => {}
         }
-        let points = self.present(cx);
+        // Results have no unknowns of the inner nodes. At rest they follow from the voltage,
+        // but during a transient analysis they depend on the past.
+        if cx.transient {
+            return None;
+        }
+        let State { structure, equilibrium } = &*self.state;
+        let voltage = cx.across(self.ends[0], self.ends[1]);
+        let bias = structure.bias(equilibrium, voltage, self.description.iterations, |_| true);
+        if bias.voltage != voltage {
+            return Some(f64::NAN);
+        }
+        let current = || self.section() * structure.total(self.probe.edge, &bias.points).current;
         let admittance =
-            |part: usize, sign: f64| self.admittance(&points).map(|parts| sign * parts[part]);
+            |part: usize, sign: f64| self.admittance(&bias.points).map(|parts| sign * parts[part]);
         match name {
-            "id" | "i" | "c" => Some(self.current(cx, &points)),
-            "p" => Some(self.current(cx, &points) * cx.across(self.ends[0], self.ends[1])),
+            "id" | "i" | "c" => Some(current()),
+            "p" => Some(current() * voltage),
             "gd" | "g11" | "g22" => admittance(0, 1.0),
             "g12" | "g21" => admittance(0, -1.0),
             "cd" | "c11" | "c22" => admittance(1, 1.0),

@@ -369,7 +369,7 @@ fn build_numerical(
     match numerical::build(specs, &elaborator.options, layout, &mut warnings) {
         Ok(batches) => {
             warn(elaborator, &warnings);
-            numerical::warn_of_noise(elaborator, specs);
+            numerical::warn_of_gaps(elaborator, specs);
             Some(batches)
         }
         Err(error) => {

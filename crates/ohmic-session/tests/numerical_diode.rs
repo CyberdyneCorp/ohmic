@@ -1,0 +1,143 @@
+//! Diodes that are simulated from their doping. Reference values come from ngspice 47,
+//! built with CIDER.
+
+#![allow(clippy::unwrap_used, clippy::panic, reason = "a test fails by panicking")]
+
+use ohmic_base::CancelToken;
+use ohmic_results::Table;
+use ohmic_session::{AnalysisOutcome, BatchSettings, Session};
+
+const MODEL: &str = ".model step numd level=1
++ options defa=1p
++ x.mesh loc=0  n=1
++ x.mesh loc=2  n=101
++ domain num=1 material=1
++ material num=1 silicon tn=1u tp=1u
++ doping unif n.type conc=1e16 x.l=0 x.h=2
++ doping gauss p.type conc=1e19 x.l=0 x.h=0 char.l=0.2
++ doping gauss n.type conc=1e19 x.l=2 x.h=2 char.l=0.2
++ models srh auger bgn conctau concmob fieldmob aval
+";
+
+/// The outcome of the only analysis of a circuit, and the warnings about it.
+fn run(circuit: &str) -> (AnalysisOutcome, Vec<String>) {
+    let deck = format!("test\n{circuit}\n{MODEL}.end\n");
+    let (session, loaded) = Session::parse("deck.cir".into(), deck, &[]);
+    let warnings = loaded.diagnostics.iter().map(|found| found.message.clone()).collect();
+    let session = session.unwrap_or_else(|| panic!("{:?}", loaded.diagnostics));
+    let cancel = CancelToken::default();
+    let mut points = session.run_all(&BatchSettings::new(&cancel)).unwrap();
+    (points.remove(0).analyses.remove(0), warnings)
+}
+
+fn table(circuit: &str) -> Table {
+    let mut outcome = run(circuit).0;
+    assert!(outcome.error.is_none(), "{:?}", outcome.error);
+    outcome.tables.remove(0)
+}
+
+fn column<'a>(table: &'a Table, name: &str) -> &'a [f64] {
+    let at = table.info.variables.iter().position(|variable| variable.name == name);
+    &table.columns[at.unwrap_or_else(|| panic!("no {name} in {:?}", table.info.variables))]
+}
+
+#[track_caller]
+fn close(value: f64, expected: f64, tolerance: f64) {
+    let error = value / expected - 1.0;
+    assert!(error.abs() < tolerance, "{value:e} is not {expected:e}: {error:.1e}");
+}
+
+#[test]
+fn the_operating_point_is_that_of_ngspice() {
+    let found = table(
+        "V1 a 0 0.7
+D1 a 0 step area=100
+D2 a 0 step area=100 temp=100
+.op
+.save @d1[id] @d1[g11] @d1[c11] @d2[id] @d2[g11] i(v1)",
+    );
+    for (name, expected) in [
+        ("@d1[id]", 6.429_362e-6),
+        ("@d1[g11]", 2.463_037e-4),
+        ("@d1[c11]", 2.533_166e-12),
+        ("@d2[id]", 4.372_534e-4),
+        ("@d2[g11]", 1.295_576e-2),
+        ("i(v1)", -4.436_83e-4),
+    ] {
+        close(column(&found, name)[0], expected, 1e-3);
+    }
+}
+
+/// Newton iteration once went to and fro between far too much current and none.
+#[test]
+fn a_resistor_limits_the_current_at_any_voltage() {
+    for (volts, diode) in [("5.8", "D1 a 0"), ("1000", "D1 a 0"), ("-1000", "D1 0 a")] {
+        let circuit = format!("V1 in 0 {volts}\nR1 in a 1k\n{diode} step area=100\n.op");
+        let found = table(&circuit);
+        let drop = column(&found, "v(a)")[0].abs();
+        assert!((0.8..5.0).contains(&drop), "{volts}: {drop}");
+        let current = (volts.parse::<f64>().unwrap() - column(&found, "v(a)")[0]) / 1e3;
+        close(column(&found, "i(v1)")[0], -current, 1e-9);
+    }
+}
+
+#[test]
+fn small_signals_are_those_of_ngspice() {
+    let circuit = "V1 a 0 dc 0.7 ac 1\nD1 a 0 step area=100\n.ac dec 1 1meg 10g\n.save i(v1)";
+    let found = table(circuit);
+    let (re, im) = (&found.columns[1], &found.columns[2]);
+    // At low frequencies the conductance and the capacitance of the operating point.
+    close(-re[0], 2.463_037e-4, 1e-3);
+    close(-im[0] / (std::f64::consts::TAU * 1e6), 2.533_166e-12, 1e-3);
+}
+
+#[test]
+fn the_capacitor_discharges_as_in_ngspice() {
+    let found =
+        table("C1 a 0 1n ic=0.6\nR1 a 0 1k\nD1 a 0 step area=100\n.tran 10n 1u uic\n.save v(a)");
+    let (time, voltage) = (&found.columns[0], column(&found, "v(a)"));
+    let at = |wanted: f64| {
+        let next = time.iter().position(|time| *time >= wanted).unwrap();
+        let share = (wanted - time[next - 1]) / (time[next] - time[next - 1]);
+        voltage[next - 1] + share * (voltage[next] - voltage[next - 1])
+    };
+    close(at(1e-9), 0.599_371, 1e-4);
+    close(at(0.3e-6), 0.444_474, 1e-4);
+}
+
+#[test]
+fn no_charge_is_lost_when_the_diode_switches() {
+    let found = table(
+        "V1 in 0 pulse(0 5 1n 0.1n 0.1n 5n 1)
+R1 in a 1k
+D1 a k step area=100
+V2 k 0 0
+.tran 0.05n 10n",
+    );
+    let (into, out) = (column(&found, "i(v1)"), column(&found, "i(v2)"));
+    let largest = into.iter().fold(0.0, |most: f64, value| most.max(value.abs()));
+    for (into, out) in into.iter().zip(out) {
+        assert!((into + out).abs() < 1e-9 * largest, "{into:e} and {out:e}");
+    }
+    // It still conducts after the voltage is gone, now backwards.
+    assert!(into.iter().any(|value| *value > 1e-4), "{largest:e}");
+}
+
+#[test]
+fn the_multiplier_is_an_area() {
+    let current = |size: &str| {
+        let circuit = format!("V1 a 0 0.6\nD1 a 0 step {size}\n.op\n.save i(v1)");
+        column(&table(&circuit), "i(v1)")[0]
+    };
+    close(current("area=2 m=3"), 6.0 * current(""), 1e-9);
+}
+
+#[test]
+fn results_say_what_they_lack() {
+    let devices = "V1 a 0 0.6\nD1 a 0 step";
+    let (_, warnings) = run(&format!("{devices}\n.noise v(a) V1 dec 1 1 10"));
+    assert!(warnings.iter().any(|text| text.contains("`.noise` leaves out `d1`")), "{warnings:?}");
+    let (_, warnings) = run(&format!("{devices}\n.tran 1n 5n\n.save @d1[id] @d1[area]"));
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(warnings[0].contains("`id` of `d1` is only known at rest"), "{warnings:?}");
+}
