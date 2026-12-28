@@ -33,6 +33,7 @@ export class Panes {
   readonly element: HTMLElement;
   readonly #panes = Object.fromEntries(PANES.map((name) => [name, this.#pane(name)])) as Record<PaneName, Pane>;
   readonly #grid: HTMLElement;
+  readonly #sliders = h("div", { class: "panes-sliders" });
   readonly #columns: HTMLElement[];
   readonly #splitters: { element: HTMLElement; share: () => number; panes: PaneName[] }[] = [];
   readonly #wide = matchMedia(WIDE);
@@ -66,7 +67,7 @@ export class Panes {
     tabs.append(...PANES.map((name) => this.#panes[name].tab));
     tabs.addEventListener("keydown", (event) => this.#moveTab(event));
     const grid = h("div", { class: "panes-grid" }, left ?? "", middle, right ?? "");
-    this.element = h("div", { class: "panes" }, tabs, grid);
+    this.element = h("div", { class: "panes" }, tabs, grid, this.#sliders);
     this.#grid = grid;
     this.#wide.addEventListener("change", this.#listener);
     this.#show();
@@ -80,6 +81,7 @@ export class Panes {
       netlist: netlist.body,
       scope: scope.body,
       readings: readings.body,
+      sliders: this.#sliders,
       show: (name) => this.show(name),
     };
   }
@@ -94,6 +96,8 @@ export class Panes {
     this.#current = name;
     if (this.#layout.collapsed.includes(name)) this.#layout = toggle(this.#layout, name);
     this.#show();
+    // Large text makes the row of tabs wider than a phone.
+    this.#panes[name].tab.scrollIntoView?.({ block: "nearest", inline: "center" });
   }
 
   /** Puts the focus on the sheet, or into the text while that is open instead. */

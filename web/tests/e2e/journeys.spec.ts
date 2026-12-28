@@ -13,6 +13,7 @@ import {
   scope,
   setNetlist,
   show,
+  showCommands,
   status,
 } from "./helpers";
 
@@ -166,6 +167,7 @@ test("a drawing goes into a link and runs where it is opened", async ({ page, co
   await select(page, "R1");
   await field(page, "Resistance").fill("3.3k");
   await expect(lamp(page)).toHaveText(/^Finished in/);
+  await showCommands(page);
   await page.getByRole("button", { name: "Copy link" }).click();
   await expect(page.locator(".tools-notice")).toContainText("copied");
   const link = await page.evaluate(() => navigator.clipboard.readText());
@@ -270,6 +272,7 @@ test("keys run and stop from anywhere, and a stopped circuit rests", async ({ pa
   test.skip(isMobile, "a phone has no keys");
   await open(page);
   await setNetlist(page, "Long\nV1 a 0 sin(0 1 1k)\nR1 a b 1k\nC1 b 0 1n\n.tran 1n 10 9.9 1n\n");
+  await showCommands(page);
   await page.getByRole("button", { name: "Copy link" }).focus();
   await page.keyboard.press("Control+Enter");
   await expect(lamp(page)).toHaveText("Running");
@@ -281,6 +284,7 @@ test("keys run and stop from anywhere, and a stopped circuit rests", async ({ pa
 
 test("the switch turns running after changes off", async ({ page }) => {
   await open(page);
+  await showCommands(page);
   await page.getByRole("checkbox", { name: "Run after changes" }).uncheck();
   await select(page, "C1");
   await field(page, "Capacitance").fill("220n");

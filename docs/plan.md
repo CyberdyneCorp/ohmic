@@ -285,6 +285,8 @@ The drawing can show its currents as moving charges. For this the engine reports
 `LoadContext::terminal_currents` asks for it: a second set of the devices, in which every terminal is a node of its own,
 is evaluated once more at each finished point. The results stay the same bit for bit, and no source of 0 V is added.
 `.github/workflows/pages.yml` tests the page for every pull request and publishes it from `main`.
+The drawing has [sliders](guide/browser.md) for its values, gates, flip-flops and blocks with Verilog. The oscilloscope compares
+a run with one that was kept, and the page has a layout for phones.
 
 ### Coverage of the ngspice examples
 

@@ -18,7 +18,7 @@ function draw({ netlist, old }: DrawingRequest): NetlistDrawing {
   const request = { netlist: text, files, parameters: {}, analyses: [], limits: {} };
   const read: NetlistOutline = outline(request);
   const isWrong = read.diagnostics.some(({ severity }) => severity === "error");
-  return isWrong ? { document: null, diagnostics: read.diagnostics } : drawOutline(read, old);
+  return isWrong ? { document: null, diagnostics: read.diagnostics } : drawOutline(read, old, files);
 }
 
 scope.onmessage = async ({ data }) => {

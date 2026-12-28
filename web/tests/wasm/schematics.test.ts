@@ -17,10 +17,10 @@ beforeAll(async () => {
 });
 
 function run(document: Parameters<typeof generateNetlist>[0]): SimulationResult {
-  const { text, problems } = generateNetlist(document);
+  const { text, files, problems } = generateNetlist(document);
   expect(problems).toEqual([]);
-  expect(wasm.check(request(text)).diagnostics).toEqual([]);
-  const result = simulate(text);
+  expect(wasm.check(request(text, { files })).diagnostics).toEqual([]);
+  const result = simulate(text, { files });
   const errors = result.points.flatMap(({ error, analyses }) => [
     error,
     ...analyses.flatMap((one) => [one.error, ...one.measurements.map((each) => each.error)]),
@@ -69,7 +69,8 @@ describe("examples", () => {
   });
 
   test.each(SCHEMATIC_EXAMPLES)("$id has no problems and shows something", ({ id, document }) => {
-    const requested = wasm.check(request(generateNetlist(document).text)).requested;
+    const { text, files } = generateNetlist(document);
+    const { requested } = wasm.check(request(text, { files }));
     expect(requested.length).toBeGreaterThan(0);
     const { sets } = example(id);
     expect(sets.some((set) => set.scale && set.waves.some((one) => one.requested))).toBe(true);
@@ -141,6 +142,27 @@ describe("examples", () => {
     expect(out[at(240e-6)]).toBeCloseTo(input[at(240e-6)] ?? NaN, 1);
     expect(out[at(390e-6)]).toBeCloseTo(out[at(260e-6)] ?? NaN, 1);
     expect(Math.abs((input[at(390e-6)] ?? 0) - (out[at(390e-6)] ?? 0))).toBeGreaterThan(0.5);
+  });
+
+  test("the digital circuits do what they say", () => {
+    // Four bits reach 15 steps of 16, and the capacitor is slower than the last one is short.
+    expect(measured(example("r-2r-converter"), "highest")).toBeCloseTo((5 * 15) / 16, 2);
+    const ring = measured(example("ring-oscillator"), "period");
+    expect(ring).toBeGreaterThan(80e-9);
+    expect(ring).toBeLessThan(200e-9);
+    const counter = setOf(example("led-counter"), "tran");
+    const at = (time: number) => (counter.scale?.real ?? new Float64Array()).findIndex((one) => one >= time);
+    const number = (time: number) =>
+      [3, 2, 1, 0].reduce((sum, bit) => 2 * sum + Number((wave(counter, `v(q${bit})`)[at(time)] ?? 0) > 2.5), 0);
+    // The clock rises for the first time after 0.25 s.
+    expect([0.2, 0.3, 1.3, 5.3, 7.7].map(number)).toEqual([0, 1, 3, 11, 15]);
+    const gates = setOf(example("gates"), "tran");
+    const when = (name: string) => {
+      const row = (time: number) => (gates.scale?.real ?? new Float64Array()).findIndex((one) => one >= time);
+      const levels = wave(gates, `v(${name})`);
+      return [0.25, 0.75, 1.25, 1.75].map((time) => Number((levels[row(time * 1e-3)] ?? 0) > 0.5)).join("");
+    };
+    expect(["a", "b", "and", "or", "xor", "nor"].map(when)).toEqual(["0101", "0110", "0100", "0111", "0011", "1000"]);
   });
 
   test("the op-amp circuits do what they say", () => {

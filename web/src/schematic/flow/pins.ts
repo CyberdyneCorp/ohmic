@@ -5,6 +5,7 @@ import { placesOf } from "../model/block";
 import { lowerName } from "../model/case";
 import { definitionOf } from "../model/catalogue";
 import { windingsOf } from "../model/elements";
+import { isLogic } from "../model/logic";
 import { elementName } from "../model/names";
 
 /** A terminal of an element, as in `TerminalCurrents`. */
@@ -14,6 +15,8 @@ export type Terminal = readonly [element: string, index: number];
 export function terminalsOf(component: SchematicComponent, pin: string): Terminal[] {
   const name = lowerName(elementName(component));
   const index = definitionOf(component.kind).pins.findIndex((one) => one.name === pin);
+  // The simulator does not tell what flows in digital parts.
+  if (isLogic(component.kind)) return [];
   switch (component.kind) {
     case "ground":
     case "label":

@@ -26,6 +26,12 @@ export function createKeys(): HTMLDialogElement {
       ["C", "Show or hide the moving charges"],
       ["?", "All keys of the sheet, and the keys for parts"],
     ]),
+    h("h3", {}, "Sliders"),
+    keyTable([
+      ["Arrows", "One step"],
+      ["Page Up, Page Down", "Larger steps"],
+      ["Home, End", "The ends of the range"],
+    ]),
     h("h3", {}, "Netlist"),
     keyTable([
       ["Ctrl+Space", "Suggestions"],

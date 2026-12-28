@@ -30,7 +30,9 @@ export const LEGEND_INDENT = 16;
 /** Puts entries behind each other and starts a new line when one is full. */
 export function legendLayout(plot: Plot, width: number): Legend {
   let [x, y] = [0, 0];
-  const values = plot.kind === "lines" ? 14 * plot.panes.length : plot.kind === "smith" ? 14 : 0;
+  const isCompared = plot.kind === "lines" && plot.panes.some(({ traces }) => traces.some(({ kept }) => kept !== undefined));
+  const readings = isCompared ? 2 : 1;
+  const values = readings * (plot.kind === "lines" ? 14 * plot.panes.length : plot.kind === "smith" ? 14 : 0);
   const places = plot.legend.map(({ text, name }) => {
     // Room for values in place of the usual text, so that nothing moves then.
     const length = Math.max(text.length, name.length + values);

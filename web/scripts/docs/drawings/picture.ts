@@ -117,7 +117,7 @@ export function picture(drawing: Drawing): string {
       "font-family": "sans-serif",
       "font-size": 11,
     },
-    ...document.wires.map(drawWire),
+    ...document.wires.map((wire) => drawWire(wire)),
     ...junctions,
     ...document.components.map((part) => drawComponent(part, { words: words.get(part.id) })),
     ...blocks.map(drawBlock),

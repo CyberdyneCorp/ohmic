@@ -4,6 +4,8 @@ import { lowerName } from "./case";
 import type { SchematicComponent } from "../../contracts";
 import { shapeOf, statementOf } from "./block";
 import { definitionOf, isElement } from "./catalogue";
+import { delayText, GATES_FILE, GATES_TEXT, gateModule } from "./gates";
+import { bitNames, LEVELS, sourceOf } from "./logic";
 import { CARDS, OPAMP } from "./models";
 import { elementName } from "./names";
 import { cleaned, isExpression, parseNumber, valueOf } from "./values";
@@ -19,11 +21,16 @@ export class Statements {
   readonly #counts = new Map<string, number>();
   readonly #taken: ReadonlySet<string>;
   #opamp = false;
+  /** The text of each file that the netlist reads. */
+  readonly #files = new Map<string, string>();
+  readonly #isRead: (file: string) => boolean;
 
-  /** `directives` may have models, whose names are not given again. */
+  /** `directives` may have models, whose names are not given again, and may read files. */
   constructor(directives = "") {
     const cards = directives.matchAll(/^\s*\.model\s+([^\s(]+)/gim);
     this.#taken = new Set([...cards].map(([, name = ""]) => lowerName(name)));
+    const read = new Set(filesIn(directives));
+    this.#isRead = (file) => read.has(file);
   }
 
   add(line: string, component: string): void {
@@ -47,13 +54,22 @@ export class Statements {
     return name;
   }
 
+  useFile(name: string, text: string): void {
+    this.#files.set(name, text);
+  }
+
+  get files(): Record<string, string> {
+    return Object.fromEntries(this.#files);
+  }
+
   useOpamp(): void {
     this.#opamp = true;
   }
 
   lines(): string[] {
     const models = [...this.#models.values()].map(({ line }) => line);
-    return [...this.#elements, ...models, ...(this.#opamp ? [OPAMP] : [])];
+    const files = [...this.#files.keys()].filter((name) => !this.#isRead(name)).map((name) => `.hdl "${name}"`);
+    return [...this.#elements, ...models, ...files, ...(this.#opamp ? [OPAMP] : [])];
   }
 
   /** The component of each line, up to those that belong to none. */
@@ -61,6 +77,12 @@ export class Statements {
     return [...this.#owners, ...[...this.#models.values()].map(({ owner }) => owner)];
   }
 }
+
+/** The files that `.hdl` lines name. */
+export const filesIn = (directives: string): string[] =>
+  [...directives.matchAll(HDL)].map(([, quoted, bare]) => quoted ?? bare ?? "");
+
+const HDL = /^[ \t]*\.hdl[ \t]+(?:"([^"\n]+)"|([^\s"]+))[ \t]*$/gim;
 
 function read(component: SchematicComponent, key: string): string {
   const parameter = definitionOf(component.kind).parameters.find((one) => one.key === key);
@@ -77,9 +99,14 @@ export function addStatements(
   if (!isElement(kind)) return;
   const { pins } = shapeOf(component);
   const name = elementName(component);
-  const nodes = pins.map((pin) => node(pin.name)).join(" ");
+  const nodes = pins.map(({ name: pin, width = 1 }) => bitNames(node(pin), width).join(" ")).join(" ");
   const value = (key: string) => read(component, key);
   const add = (line: string) => to.add(line.trimEnd(), component.id);
+  const module = gateModule(kind);
+  if (module) {
+    to.useFile(GATES_FILE, GATES_TEXT);
+    return add(`${name} ${nodes} ${words(module, gateValues(value), levels(value))}`);
+  }
   switch (kind) {
     case "resistor":
       return void add(`${name} ${nodes} ${words(value("value"), value("more"))}`);
@@ -106,6 +133,11 @@ export function addStatements(
       return void add(`${name} ${nodes} ${to.model(component)} ${channel(value)}`);
     case "block":
       return void add(`${name} ${statementOf(component, node)}`);
+    case "module": {
+      const { file, text } = sourceOf(component);
+      to.useFile(file, text);
+      return void add(`${name} ${nodes} ${words(value("module"), levels(value), value("more"))}`);
+    }
     default:
       return void add(`${name} ${nodes} ${words(to.model(component), value("more"))}`);
   }
@@ -114,6 +146,13 @@ export function addStatements(
 const words = (...all: string[]): string => all.filter((word) => word !== "").join(" ");
 
 const assigned = (key: string, value: string): string => (value === "" ? "" : `${key}=${value}`);
+
+/** The voltages of a digital part, where they are not the usual ones. */
+const levels = (value: (key: string) => string): string =>
+  words(...Object.entries(LEVELS).map(([key, usual]) => (value(key) === usual ? "" : assigned(key, value(key)))));
+
+const gateValues = (value: (key: string) => string): string =>
+  words(assigned("delay", delayText(value("delay"))), value("start") === "1" ? "start=1" : "");
 
 /** The size of a MOSFET. Without one, that of its own model counts. */
 const channel = (value: (key: string) => string): string =>

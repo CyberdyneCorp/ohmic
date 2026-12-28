@@ -24,6 +24,8 @@ export interface Trace {
   /** Whether it is the step that measurements refer to. */
   strong: boolean;
   dashed?: boolean;
+  /** The name of the run, if it is one that was kept to compare. */
+  kept?: string;
   /** For a bus or a digital signal: its states, which are drawn in place of the points. */
   digital?: Digital;
 }
@@ -187,10 +189,20 @@ export function tracesOf(
   of: (curve: Curve, channel: Channel) => Column | null,
   gain: (channel: Channel) => Gain | null = () => null,
 ): Trace[] {
-  const { curves, curve: chosen, shown } = scene;
+  const { curves, curve: chosen, shown, kept } = scene;
   // The chosen step comes last, so that it lies on top.
   const ordered = [...curves.filter((curve) => curve !== chosen), chosen];
-  return shown.flatMap((channel) =>
+  // The numbers of two buses would cover each other, so a kept one is left out.
+  const isNumbers = ({ digital, y }: Column) => digital !== undefined && y.length === 0;
+  const behind = (channel: Channel): Trace[] =>
+    (kept?.curves ?? []).flatMap((curve) => {
+      const column = of(curve, channel);
+      if (!kept || !column || isNumbers(column)) return [];
+      const about = { channel: channel.id, name: nameOf(scene, channel), step: curve.label, gain: gain(channel) };
+      return [{ ...column, ...about, tone: 0.5, strong: false, kept: kept.name }];
+    });
+  // All kept curves lie behind all others.
+  return shown.flatMap(behind).concat(shown.flatMap((channel) =>
     ordered.flatMap((curve) => {
       const column = of(curve, channel);
       if (!column) return [];
@@ -206,7 +218,7 @@ export function tracesOf(
       };
       return [trace];
     }),
-  );
+  ));
 }
 
 /** Channel names, with a text for each such as its scale. */

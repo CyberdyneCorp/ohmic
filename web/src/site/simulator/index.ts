@@ -7,6 +7,7 @@ import { simulatorAddress } from "../router";
 import { askToReplace } from "./ask";
 import { createKeys } from "./keys";
 import { checkCircuit, decodeCircuit, HANDED_OVER, isSmall, LINK_TIME, packCircuit } from "./link";
+import { createMenu } from "./menu";
 import { Panes } from "./panes";
 import { load, save, take } from "./store";
 import "./simulator.css";
@@ -49,11 +50,15 @@ export class SimulatorView {
       h("a", { class: "bar-name", href: "#top" }, "Ohmic"),
       this.#run,
       button("Examples", () => void this.#examples.show()),
-      button("Copy link", async () => this.#copyLink(await this.#bench)),
-      button("Keys", () => keys.showModal(), "tools-keys"),
-      // Beside the simulator, so that the circuit stays open.
-      h("a", { class: "button", href: `${import.meta.env.BASE_URL}docs/`, target: "_blank" }, "Docs"),
-      this.#liveSwitch(),
+      createMenu(
+        button("Copy link", async () => this.#copyLink(await this.#bench)),
+        button("Keys", () => keys.showModal(), "tools-keys"),
+        // Beside the simulator, so that the circuit stays open.
+        h("a", { class: "button", href: `${import.meta.env.BASE_URL}docs/`, target: "_blank" }, "Docs"),
+        // A narrow window has no room for the name of the page.
+        h("a", { class: "button tools-home", href: "#top" }, "Start page"),
+        this.#liveSwitch(),
+      ),
       this.#lamp,
       this.#notice,
     );

@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { expectGoodPage, lamp, netlist, open, readings, run, setNetlist, show, status } from "./helpers";
+import { expectGoodPage, lamp, netlist, open, readings, run, runWritten, setNetlist, show, showCommands, status } from "./helpers";
 
 test("a circuit is simulated in the page", async ({ page }) => {
   const check = await open(page);
@@ -23,12 +23,12 @@ test("a long simulation can be stopped, and another one runs after it", async ({
   // It records only the end, so it runs for minutes without filling the memory.
   const long = "Long\nV1 a 0 sin(0 1 1k)\nR1 a b 1k\nC1 b 0 1n\n.tran 1n 10 9.9 1n\n";
   await setNetlist(page, long);
-  await run(page);
+  await runWritten(page);
   await expect(status(page)).toHaveText("Running");
   await page.getByRole("button", { name: "Stop the simulation" }).click();
   await expect(status(page)).toHaveText("Stopped");
   await setNetlist(page, "Short\nV1 a 0 1\nR1 a 0 1k\n.op\n");
-  await run(page);
+  await runWritten(page);
   await expect(status(page)).toHaveText("Finished");
   check();
 });
@@ -47,6 +47,7 @@ test("a link carries a circuit, and a small one runs", async ({ page, context })
   await setNetlist(page, "From a link\nV1 a 0 1\nR1 a 0 1k\n.op\n");
   // The editor has taken the text once its result is there.
   await expect(readings(page)).toContainText("-1.000 m");
+  await showCommands(page);
   await page.getByRole("button", { name: "Copy link" }).click();
   await expect(page.locator(".tools-notice")).toContainText("copied");
   const link = await page.evaluate(() => navigator.clipboard.readText());

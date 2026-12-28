@@ -44,6 +44,15 @@ const COILS = [0, 1, 2, 3].map(() => "a3 3 0 0 1 6 0").join("");
 const primary = `M0 0H9V8${"a3 3 0 0 1 0 6".repeat(4)}V40H0`;
 const secondary = `M40 0H31V8${"a3 3 0 0 0 0 6".repeat(4)}V40H40`;
 
+const AND = "M10 -3V23H23A13 13 0 0 0 23 -3Z";
+const OR = "M10 -3Q17 10 10 23H17Q30 22 36 10Q30 -2 17 -3Z";
+const NOT = "M10 -8.5V8.5L27 0Z";
+const INPUTS = "M0 0H10M0 20H10";
+const FROM_CURVE = "M0 0H11.4M0 20H11.4";
+const LATCH = "M10 -9V29H40V-9Z";
+/** The letters of the pins, as wide as those of a block. */
+const LETTERS = "M13.5 -3.5V3.5H16A3.5 3.5 0 0 0 16 -3.5ZM31 0A3 3.5 0 1 0 37 0A3 3.5 0 1 0 31 0M34.5 1.5L37.5 4.5";
+
 const SYMBOLS: Record<ComponentKind, SymbolShape> = {
   ground: { lines: "M0 0V7M-8 7H8M-5 11H5M-2 15H2" },
   // The flag grows with its text: see `parts.ts`.
@@ -94,6 +103,19 @@ const SYMBOLS: Record<ComponentKind, SymbolShape> = {
     lines: "M0 0H10M0 20H10M42 10H50M10 -12V32L42 10ZM13 0H18M13 20H18M15.5 17.5V22.5",
     body: "M10 -12V32L42 10Z",
   },
+  inverter: { lines: `M0 0H10M32 0H40${NOT}${circle(29.5, 0, 2.5)}`, body: NOT },
+  buffer: { lines: `M0 0H10M27 0H40${NOT}`, body: NOT },
+  and: { lines: `${INPUTS}M36 10H50${AND}`, body: AND },
+  nand: { lines: `${INPUTS}M41 10H50${AND}${circle(38.5, 10, 2.5)}`, body: AND },
+  or: { lines: `${FROM_CURVE}M36 10H50${OR}`, body: OR },
+  nor: { lines: `${FROM_CURVE}M41 10H50${OR}${circle(38.5, 10, 2.5)}`, body: OR },
+  xor: { lines: `M0 0H7.4M0 20H7.4M36 10H50M6 -3Q13 10 6 23${OR}`, body: OR },
+  flipflop: {
+    lines: `${INPUTS}M40 0H50M45 20H50M10 16L16 20L10 24${LATCH}${LETTERS}${circle(42.5, 20, 2.5)}`,
+    body: LATCH,
+  },
+  // Only for the bin. In a drawing, `block.ts` draws it with the ports of its module.
+  module: { lines: "M8 -10H36V20H8ZM0 -3H8M0 5H8M0 13H8M36 5H44M16 -2L22 12L28 -2" },
 };
 
 export const symbolOf = (kind: ComponentKind): SymbolShape => SYMBOLS[kind];

@@ -3,7 +3,7 @@
 import { Row, speedOf, strengthOf } from "../../charges";
 import type { GridPoint, SchematicWire } from "../../contracts";
 import { h } from "../../dom";
-import { findJunctions } from "../model/connectivity";
+import { findJunctions, isBus } from "../model/connectivity";
 import { onWire } from "../model/geometry";
 import type { Circuit } from "../model/netlist";
 import type { Viewport } from "../view/viewport";
@@ -41,7 +41,8 @@ export class Scene {
     before: Scene | null,
   ) {
     const junctions = findJunctions(circuit.document);
-    this.bundles = circuit.nets.map((net) => ({
+    // The bits of a bus have different voltages, so its wire stays as it is.
+    this.bundles = circuit.nets.filter((net) => !isBus(net)).map((net) => ({
       node: nodes.indexOf(circuit.names.get(net) ?? ""),
       wires: net.wires,
       junctions: junctions.filter((point) => net.wires.some((wire) => onWire(wire, point))),

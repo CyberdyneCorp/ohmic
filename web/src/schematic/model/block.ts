@@ -9,6 +9,7 @@
 import type { PinDefinition, SchematicComponent } from "../../contracts";
 import { type Definition, definitionOf } from "./catalogue";
 import type { Box } from "./geometry";
+import { logicPins } from "./logic";
 
 export interface Shape {
   /** In the order in which statements count them. */
@@ -40,21 +41,38 @@ export function mistakeInPins(text: string): string | null {
   return twice === undefined ? null : `need different names: ${twice} is there twice`;
 }
 
-const valueOf = ({ values }: SchematicComponent, key: string): string =>
+const valueOf = ({ values }: Pick<SchematicComponent, "values">, key: string): string =>
   values[key] ??
   definitionOf("block").parameters.find((parameter) => parameter.key === key)?.initial ??
   "";
 
-/** The pins of a block, as they are typed. */
-export const pinsText = (component: SchematicComponent): string => valueOf(component, "pins");
+/** The pins of a block at each side, or those of a module: inputs left, outputs right. */
+export function sidesOfPart(component: Pick<SchematicComponent, "kind" | "values">): Sides {
+  if (component.kind !== "module") return sidesOf(valueOf(component, "pins"));
+  const { pins } = logicPins(component);
+  const side = (isOutput: boolean) => pins.filter((pin) => pin.isOutput === isOutput).map(({ name }) => name);
+  return [side(false), side(true), [], []];
+}
+
+/** Whether a block is a small box in line with its wires. A module shows the names of its pins. */
+export const isSmall = (component: SchematicComponent): boolean =>
+  component.kind === "block" && isInline(sidesOfPart(component));
+
+/** Whether a part is a box with the names of its pins. */
+export const isBox = (kind: SchematicComponent["kind"]): boolean => kind === "block" || kind === "module";
+
+/** A pin as the drawing names it, such as `q[3:0]` for a bus. */
+export const pinTitle = ({ name, width = 1 }: Pick<PinDefinition, "name" | "width">): string =>
+  width > 1 ? `${name}[${width - 1}:0]` : name;
 
 /** Shapes by the text of their pins: they are asked for again and again. */
 const known = new Map<string, Shape>();
 
 /** The pins and the size of a component, which its kind alone does not tell for a block. */
 export function shapeOf(component: SchematicComponent): Shape {
+  if (component.kind === "module") return moduleShape(component);
   if (component.kind !== "block") return definitionOf(component.kind);
-  const text = pinsText(component);
+  const text = valueOf(component, "pins");
   const found = known.get(text);
   if (found) return found;
   if (known.size > 500) known.clear();
@@ -63,22 +81,42 @@ export function shapeOf(component: SchematicComponent): Shape {
   return shape;
 }
 
+/** The values of a part never change, a part gets others instead. */
+const modules = new WeakMap<Record<string, string>, Shape>();
+
+function moduleShape(component: SchematicComponent): Shape {
+  const found = modules.get(component.values);
+  if (found) return found;
+  const { pins } = logicPins(component);
+  const widths = new Map(pins.filter(({ width }) => width > 1).map(({ name, width }) => [name, width]));
+  const shape = blockShape(sidesOfPart(component), widths);
+  // A statement has them in the order of the module.
+  const order = pins.map(({ name }) => shape.pins.find((pin) => pin.name === name));
+  const ordered = { ...shape, pins: order.filter((pin) => pin !== undefined) };
+  modules.set(component.values, ordered);
+  return ordered;
+}
+
 const widest = (names: string[]): number =>
   Math.max(0, ...names.map(({ length }) => length)) * LETTER;
 
-export const isInline = ([left, right, top, bottom]: Sides): boolean =>
+const isInline = ([left, right, top, bottom]: Sides): boolean =>
   left.length === 1 && right.length === 1 && top.length + bottom.length === 0;
 
-function blockShape(sides: Sides): Shape {
+function blockShape(sides: Sides, widths: ReadonlyMap<string, number> | null = null): Shape {
   const [left, right, top, bottom] = sides;
-  const pin = (name: string, x: number, y: number): PinDefinition => ({ name, at: { x, y } });
-  if (isInline(sides)) {
+  const pin = (name: string, x: number, y: number): PinDefinition => {
+    const width = widths?.get(name);
+    return { name, at: { x, y }, ...(width ? { width } : {}) };
+  };
+  const lengthOf = (names: string[]) => widest(names.map((name) => pinTitle(pin(name, 0, 0))));
+  if (!widths && isInline(sides)) {
     const pins = [pin(left[0] ?? "", 0, 0), pin(right[0] ?? "", 4, 0)];
     return { pins, body: { left: 0, top: -0.8, right: 4, bottom: 0.8 } };
   }
   const pitch = Math.max(PITCH, Math.ceil(widest([...top, ...bottom]) + 0.6));
   const columns = Math.max(top.length, bottom.length);
-  const inner = Math.max(widest(left) + widest(right) + 1.4, pitch * columns, 3);
+  const inner = Math.max(lengthOf(left) + lengthOf(right) + 1.4, pitch * columns, 3);
   // Even, so that a pin above the middle lies on the grid.
   const width = 2 * Math.ceil((inner + 2) / 2);
   const rows = Math.max(left.length, right.length, 1);
