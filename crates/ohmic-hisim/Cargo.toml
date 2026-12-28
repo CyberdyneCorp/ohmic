@@ -1,0 +1,25 @@
+[package]
+name = "ohmic-hisim"
+description = "HiSIM transistor models, derived from the code of Hiroshima University and STARC"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+# The equations are under the terms of Hiroshima University and STARC: see NOTICE.md.
+license = "(MIT OR Apache-2.0) AND LicenseRef-HiSIM"
+repository.workspace = true
+homepage.workspace = true
+keywords.workspace = true
+categories.workspace = true
+readme = "README.md"
+
+[lints]
+workspace = true
+
+[dependencies]
+ohmic-base.workspace = true
+ohmic-device.workspace = true
+ohmic-models.workspace = true
+
+[dev-dependencies]
+# Without a version, because `ohmic-circuit` needs this crate: Cargo leaves it out of the package.
+ohmic-circuit = { path = "../ohmic-circuit" }
