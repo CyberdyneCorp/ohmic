@@ -182,6 +182,7 @@ fn simulate(
         cancel,
         observer: &progress,
         solver: solver.as_deref(),
+        only_named: !output::needs_every_column(common)?,
     };
     let sweep = !matches!(&points[..], [only] if only.is_nominal());
     let mut report = Report::new(

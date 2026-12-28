@@ -67,13 +67,17 @@ pub struct BatchSettings<'a> {
     /// Cancelling can lose the whole batch in progress, up to 4096 points;
     /// batches that finished before have been delivered.
     pub solver: Option<&'a dyn DenseSolver>,
+    /// Keeps only the columns in memory that `.save`, `.meas` and `.four` name, and perhaps a few
+    /// more. Without `.save`, or if no table has one of its names, all stay, as they always do
+    /// without this setting. [`select`](crate::select) then gives the same as from all columns.
+    pub only_named: bool,
 }
 
 impl<'a> BatchSettings<'a> {
     /// Runs every analysis on every core and reports no progress.
     #[must_use]
     pub const fn new(cancel: &'a CancelToken) -> Self {
-        Self { jobs: 0, analyses: &[], cancel, observer: &(), solver: None }
+        Self { jobs: 0, analyses: &[], cancel, observer: &(), solver: None, only_named: false }
     }
 }
 

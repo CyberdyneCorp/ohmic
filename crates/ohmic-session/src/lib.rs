@@ -60,6 +60,7 @@ mod batch;
 mod derived;
 mod device;
 mod fourier;
+mod keep;
 mod measures;
 mod points;
 mod select;
@@ -77,9 +78,10 @@ use ohmic_base::{
 use ohmic_circuit::code::CIRCUIT_LIMIT;
 use ohmic_circuit::{Deck, Parsed, StepTarget, TEMPERATURE};
 use ohmic_device::{AnalysisSpec, DcSweep};
-use ohmic_results::{Bus, FilePart, MemorySink, Notes, Observer, Progress, Run, TableInfo};
+use ohmic_results::{Bus, FilePart, Notes, Observer, Progress, Run, TableInfo};
 
 use device::Solved;
+use keep::{KeepSink, Names};
 
 pub use batch::{AnalysisOutcome, BatchObserver, BatchSettings, PointOutcome};
 pub use derived::RowReader;
@@ -805,7 +807,8 @@ impl Session {
     ) -> SimResult<()> {
         for spec in self.selected(settings.analyses)? {
             settings.cancel.check()?;
-            let mut sink = MemorySink::default();
+            let names = settings.only_named.then(|| Names::of(&self.deck));
+            let mut sink = KeepSink::new(names);
             let mut observer = PointObserver {
                 settings,
                 point: outcome.index,
