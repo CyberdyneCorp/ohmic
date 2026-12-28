@@ -301,21 +301,21 @@ Ohmic at the first counts.
 
 | Outcome | First count | Second count | Third count | Fourth count | Now | ngspice |
 | --- | --- | --- | --- | --- | --- | --- |
-| Runs, of 602 | 109 | 119 | 235 | 284 | 310 | 360 |
-| Stopped after the time limit | 1 | 1 | 25 | 30 | 7 | 19 |
+| Runs, of 602 | 109 | 119 | 235 | 284 | 305 | 356 |
+| Stopped after the time limit | 1 | 1 | 25 | 30 | 13 | 23 |
 
-Both run 279 of the netlists, Ohmic alone 31, and ngspice alone 81. The machine was busy, so numbers near the time limit vary by about five.
+Both run 277 of the netlists, Ohmic alone 28, and ngspice alone 79. The machine was busy, so numbers near the time limit vary by about five.
 
 337 netlists give results that `tools/compare_decks.py` can compare, also some that end with an error message in one program.
-224 of them agree within 1 % of the range of each signal, and 113 differ. The causes of these, and of what cannot be compared:
+223 of them agree within 1 % of the range of each signal, and 114 differ. The causes of these, and of what cannot be compared:
 
-- Faults of Ohmic: 8, in 15 netlists. All are repaired; the page lists them.
+- Faults of Ohmic: 8, in 14 netlists. All are repaired; the page lists them.
 - ngspice, in 66 netlists: transmission lines, the time at which bridges and `d_osc` switch, delays of PSpice logic, totals of noise, `.sens` of bipolar transistors.
-- Both are right in 45: random numbers, the phase of oscillators, circuits with several operating points, and time steps, with
+- Both are right in 46: random numbers, the phase of oscillators, circuits with several operating points, and time steps, with
   tighter tolerances as the proof.
 - Ohmic lacks something in 65, and says so.
 
-`just ngspice-examples` repeats all of this with an unpacked source archive. It takes an hour, because ngspice needs up to 15 minutes for one of the
+`just ngspice-examples` repeats all of this with an unpacked source archive. It takes more than an hour, because ngspice needs up to 15 minutes for one of the
 large circuits, and copies the netlists to a temporary folder. `just survey-ngspice` only counts what runs, in about six minutes. A first survey, of
 444 netlists with scripts, had found 65 that run.
 
@@ -336,7 +336,7 @@ The first error of the 342 netlists that failed in Ohmic at the third count, by 
 | Everything else, no reason more than five times | 82 | 49 |
 
 Since then Ohmic takes nodes that are digital and analog, models of the same name, texts and words without `=` in models, and names of files in
-another case. Of the 81 netlists that only ngspice runs, 40 need a transistor model that is missing: BSIM-SOI 19, HICUM 10, MESA 7, HFET 2, BSIM1 and
+another case. Of the 79 netlists that only ngspice runs, 40 need a transistor model that is missing: BSIM-SOI 19, HICUM 10, MESA 7, HFET 2, BSIM1 and
 BSIM2 2. The others start programs with `shell`, use `stop`, `resume` and `snsave`, `d_cosim`, `.probe` of powers, diodes with a
 thermal node, or oscillators that `.pss` does not solve here.
 

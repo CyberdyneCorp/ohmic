@@ -5,6 +5,8 @@
 All 602 files in the examples and tests of ngspice 47 that end in `.cir`, `.sp`, `.net` or `.spice` or hold a script, also those
 that are only parts of a netlist. "Runs" means that the program ends without an error message. Results agree when every signal that both
 programs give differs by at most 1 % of its range, with edges at most 0.2 % of the simulated time apart.
+The first columns are for the netlist as it is. `examples/digital/digital_devices/*.cir`, `examples/probe/555-timer-2.cir`, `examples/soa/bjt-soa.cir`
+are compared in the PSpice dialect of both programs, for which they are written.
 What differs in general is in the [differences from ngspice](guide/differences-from-ngspice.md).
 
 `just ngspice-examples run ngspice-47 --ngspice ngspice --results results.json` runs and compares them, and
@@ -14,19 +16,19 @@ What differs in general is in the [differences from ngspice](guide/differences-f
 
 | Runs in | Netlists |
 | --- | --- |
-| both | 279 |
-| Ohmic only | 31 |
-| ngspice only | 81 |
-| neither | 211 |
+| both | 277 |
+| Ohmic only | 28 |
+| ngspice only | 79 |
+| neither | 218 |
 
-Of those that do not run, 7 reach the time limit in Ohmic and 19 in ngspice.
+Of those that do not run, 13 reach the time limit in Ohmic and 23 in ngspice.
 
 | Results | Meaning | Netlists |
 | --- | --- | --- |
-| agree | The results agree within 1 % | 224 |
+| agree | The results agree within 1 % | 223 |
 | agree by hand | The results agree, compared in another way than by this tool | 11 |
 | ngspice | They differ, and those of ngspice are wrong or less exact | 66 |
-| both | They differ, and both are right: random numbers, oscillators, more than one solution | 45 |
+| both | They differ, and both are right: random numbers, oscillators, more than one solution | 46 |
 | ohmic | They differ, and those of Ohmic are wrong | 0 |
 | ohmic lacks | Ohmic does not have something and says so | 65 |
 | ngspice lacks | ngspice gives no results: a missing file or model, another program, or a time limit | 134 |
@@ -45,7 +47,7 @@ All of these are repaired, and the tables below show the results after that.
 | `examples/xspice/pll/test_vco.cir` | `meas ... max` of a spectrum joined the lines by straight lines of the real part: a frequency of 1 kHz instead of 878 MHz |
 | `examples/xspice/pwm-osc/fmcw-dosc.cir`, `examples/xspice/d_lut/mult4bit.spi` | After `fft` and `linearize`, `eprvcd` knew no digital nodes, or showed levels of the evenly spaced times only |
 | `examples/noise/baker-252-gain.cir` | `set sqrnoise` had no effect: densities came per root hertz instead of per hertz |
-| `examples/inductive-systems/positive-definite-*.cir` | Three inductors whose couplings are not possible together gave no warning |
+| `examples/inductive-systems/positive-definite-[124].cir` | Inductors whose couplings are not possible together gave no warning, also after `alter` in a script |
 | `examples/TransmissionLines/ltra4_1_line.sp` | After a diode had lost its charge, its current swung between two values from step to step: 27.6 mV for 5 ns. Now it ends after two steps |
 | `examples/TransmissionLines/cpl_ibm1.sp`, `examples/TransmissionLines/cpl_ibm1a.sp` | An open wire of a coupled line beside transistors was refused with "no unique solution" |
 | `examples/xspice/table/table-model-mos-?d-[35].sp` | A ring that rested at its unstable balance did so without a word. Now there is a warning |
@@ -64,7 +66,7 @@ All of these are repaired, and the tables below show the results after that.
 | --- | --- | --- | --- | --- |
 | `MC_2_circ.sp` | no | no | nothing | A part of a netlist, a script without a circuit, or a test of messages |
 | `MC_2_control.sp` | no | too slow | nothing | Loads a circuit from a path on a drive `D:` |
-| `MC_ring.sp` | no | too slow | both | Random transistors. 31 rings swing at 447 MHz on average in Ohmic and 444 MHz in ngspice, with a deviation of 16 and 15 MHz; the error of such a mean is 3 MHz |
+| `MC_ring.sp` | too slow | too slow | both | Random transistors. 31 rings swing at 447 MHz on average in Ohmic and 444 MHz in ngspice, with a deviation of 16 and 15 MHz; the error of such a mean is 3 MHz |
 | `MC_ring_ts.sp` | no | too slow | ohmic lacks | `begin` without a condition in a script. The ring is that of `MC_ring.sp` |
 | `MonteCarlo.sp` | yes | yes | both | Random numbers. The distributions of `sunif`, `sgauss`, `agauss`, `gauss`, `aunif`, `unif`, `limit` and `trrandom` agree within the error of 800 to 4000 samples |
 | `OpWien.sp` | yes | yes | both | Random numbers. The distributions of `sunif`, `sgauss`, `agauss`, `gauss`, `aunif`, `unif`, `limit` and `trrandom` agree within the error of 800 to 4000 samples |
@@ -254,23 +256,23 @@ All of these are repaired, and the tables below show the results after that.
 | --- | --- | --- | --- | --- |
 | `Circuits/85/c1355/c1355.net` | yes | yes | agree |  |
 | `Circuits/85/c1355/c1355_ann.net` | yes | too slow | agree |  |
-| `Circuits/85/c1908/c1908.net` | yes | too slow | agree |  |
-| `Circuits/85/c1908/c1908_ann.net` | yes | too slow | agree |  |
+| `Circuits/85/c1908/c1908.net` | too slow | too slow | agree |  |
+| `Circuits/85/c1908/c1908_ann.net` | too slow | too slow | agree |  |
 | `Circuits/85/c2670/c2670.net` | too slow | too slow | agree |  |
-| `Circuits/85/c2670/c2670_ann.net` | yes | too slow | agree |  |
-| `Circuits/85/c3540/c3540.net` | yes | too slow | agree |  |
+| `Circuits/85/c2670/c2670_ann.net` | too slow | too slow | agree |  |
+| `Circuits/85/c3540/c3540.net` | too slow | too slow | agree |  |
 | `Circuits/85/c3540/c3540_ann.net` | too slow | too slow | agree |  |
 | `Circuits/85/c432/c432.net` | yes | yes | agree |  |
 | `Circuits/85/c432/c432_ann.net` | yes | yes | agree |  |
 | `Circuits/85/c499/c499.net` | yes | yes | agree |  |
-| `Circuits/85/c499/c499_ann.net` | yes | yes | agree |  |
+| `Circuits/85/c499/c499_ann.net` | yes | too slow | agree |  |
 | `Circuits/85/c5315/c5315.net` | too slow | too slow | both | Steps of 1 ps, which the netlist sets, at edges of 100 ps. With steps of 0.25 ps all 2904 signals of `c2670.net` agree within 0.8 % |
 | `Circuits/85/c5315/c5315_ann.net` | too slow | too slow | both | Steps of 1 ps, which the netlist sets, at edges of 100 ps. With steps of 0.25 ps all 2904 signals of `c2670.net` agree within 0.8 % |
-| `Circuits/85/c6288/c6288.net` | yes | too slow | agree |  |
+| `Circuits/85/c6288/c6288.net` | too slow | too slow | agree |  |
 | `Circuits/85/c6288/c6288_ann.net` | too slow | too slow | agree |  |
 | `Circuits/85/c7552/c7552.net` | too slow | too slow | both | Steps of 1 ps, which the netlist sets, at edges of 100 ps. With steps of 0.25 ps all 2904 signals of `c2670.net` agree within 0.8 % |
 | `Circuits/85/c880/c880.net` | yes | yes | agree |  |
-| `Circuits/85/c880/c880_ann.net` | yes | yes | agree |  |
+| `Circuits/85/c880/c880_ann.net` | yes | too slow | agree |  |
 
 ## examples/loops
 
@@ -522,7 +524,7 @@ All of these are repaired, and the tables below show the results after that.
 
 | Netlist | Ohmic | ngspice | Results | Cause |
 | --- | --- | --- | --- | --- |
-| `noi-ring51-demo.cir` | too slow | yes | agree |  |
+| `noi-ring51-demo.cir` | too slow | too slow | both | Random noise in two of its runs. Those without noise agree within 3e-4 |
 | `noi-sc-tr.cir` | yes | yes | both | Random noise. The effective values, the slopes of the spectra and the times of random telegraph noise agree within the error of the samples |
 | `noise_vnoi.cir` | yes | yes | both | Random noise. The effective values, the slopes of the spectra and the times of random telegraph noise agree within the error of the samples |
 | `rts-1.cir` | yes | yes | both | Random noise. The effective values, the slopes of the spectra and the times of random telegraph noise agree within the error of the samples |
@@ -609,7 +611,7 @@ All of these are repaired, and the tables below show the results after that.
 | `IXTP6N100D2-n-weak-inv.sp` | yes | yes | agree |  |
 | `VDMOS-DIO.sp` | yes | yes | agree |  |
 | `crss_coss_ciss.sp` | yes | yes | agree |  |
-| `dcdc.sp` | no | yes | ohmic lacks | An expression without braces: `R = (time<12ms ? ...)`. With braces the output voltages agree to four digits |
+| `dcdc.sp` | no | too slow | ohmic lacks | An expression without braces: `R = (time<12ms ? ...)`. With braces the output voltages agree to four digits |
 | `inv_vdmos.sp` | yes | yes | both | Time steps at steep edges. With `reltol=1e-5` or steps of a fifth both agree within 1 % |
 | `mtriode_nch.sp` | yes | yes | agree |  |
 | `ro_11_vdmos.sp` | yes | yes | agree |  |

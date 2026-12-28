@@ -128,6 +128,8 @@ def page(results, notes):
         f"All {len(results)} files in the examples and tests of ngspice 47 that end in `.cir`, `.sp`, `.net` or `.spice` or hold a script, also those",
         "that are only parts of a netlist. \"Runs\" means that the program ends without an error message. Results agree when every signal that both",
         "programs give differs by at most 1 % of its range, with edges at most 0.2 % of the simulated time apart.",
+        "The first columns are for the netlist as it is. " + ", ".join(f"`{name}`" for name in notes["pspice"]),
+        "are compared in the PSpice dialect of both programs, for which they are written.",
         "What differs in general is in the [differences from ngspice](guide/differences-from-ngspice.md).",
         "",
         "`just ngspice-examples run ngspice-47 --ngspice ngspice --results results.json` runs and compares them, and",

@@ -89,6 +89,11 @@ verdict = "both"
 text = "Random noise. Its effective value is 16.2 nV in Ohmic and 16.3 nV in ngspice, and behind the four filters 6.1, 4.5, 3.1 and 1.7 nV against 6.4, 4.3, 2.9 and 1.8 nV"
 files = ["examples/various/mtimeavg_test.cir"]
 
+[[cause]]
+verdict = "both"
+text = "Random noise in two of its runs. Those without noise agree within 3e-4"
+files = ["examples/transient-noise/noi-ring51-demo.cir"]
+
 # --- Oscillators, and circuits with more than one solution ---
 
 [[cause]]
