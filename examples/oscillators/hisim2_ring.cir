@@ -1,0 +1,35 @@
+Ring oscillator of five inverters with HiSIM2 transistors
+* An edge passes the five inverters twice in a period of 108 ps, so one inverter
+* needs 10.8 ps. The charges of the transistors are the only load.
+
+.param supply=1.2 wn=0.5u wp={2.4*wn}
+
+Vdd vdd 0 {supply}
+.subckt inv in out vdd
+Mp out in vdd vdd pch w={wp} l=90n ad={wp*0.25u} as={wp*0.25u} pd={2*wp+0.5u} ps={2*wp+0.5u}
+Mn out in 0   0   nch w={wn} l=90n ad={wn*0.25u} as={wn*0.25u} pd={2*wn+0.5u} ps={2*wn+0.5u}
+.ends
+X1 n1 n2 vdd inv
+X2 n2 n3 vdd inv
+X3 n3 n4 vdd inv
+X4 n4 n5 vdd inv
+X5 n5 n1 vdd inv
+* A short pulse of current starts the oscillation at a known time.
+Ik 0 n1 pulse(0 20u 10p 2p 2p 20p 1)
+
+.options reltol=1e-5
+.tran 0.5p 3n 0 0.5p
+.meas tran period trig v(n1) val=0.6 rise=8 targ v(n1) val=0.6 rise=9
+.save v(n1)
+
+* The cards were made up for this example, in the range of a 90 nm process. They
+* are not those of any foundry, and are free to use under the licence of Ohmic.
+.model nch nmos level=68 version=280 tox=2.2n xld=8n lover=15n vfbc=-0.95 nsubc=4e17 nsubp=1.2e18
++ lp=20n lpext=50n vmax=1.1e7 sc1=1 sc3=1e-9 scp1=1 pgd1=0.01 clm1=0.7 clm2=1.5 clm3=1
++ mueph1=25e3 muesr1=2e15 corsrd=1 rs=40u rd=40u coisub=1 coiigs=1 cogidl=1 coflick=1 cothrml=1
++ cj=1.1m cjsw=60p cjswg=0.2n js0=1u
+.model pch pmos level=68 version=280 tox=2.3n xld=8n lover=15n vfbc=-0.95 nsubc=4e17 nsubp=1.2e18
++ lp=20n lpext=50n vmax=0.8e7 sc1=1 sc3=1e-9 scp1=1 pgd1=0.01 clm1=0.7 clm2=1.5 clm3=1
++ mueph1=8e3 muesr1=2e15 corsrd=1 rs=100u rd=100u coisub=1 coiigs=1 cogidl=1 coflick=1 cothrml=1
++ cj=1.2m cjsw=70p cjswg=0.2n js0=1u
+.end

@@ -11,8 +11,8 @@ The project is young. Today it covers everyday SPICE: `.op`, `.dc`, `.tran`, `.a
 `.sens`, `.pz`, `.disto`, S-parameters and periodic steady states with their noise (`.pss`, `.hb`, `.pnoise`) and load-pull, with subcircuits, parameters, measurements, `.control`
 scripts, digital parts, and models of diodes, BJTs (Gummel-Poon, VBIC and HICUM Level 2), JFETs, MESFETs, HFETs, IGBTs, power MOSFETs and
 MOSFETs: levels 1 to 3, 6 and 9,
-BSIM1, BSIM2, [BSIM3 and BSIM4](docs/guide/netlist.md#bsim3-and-bsim4) and
-[BSIMSOI](docs/guide/netlist.md#transistors-on-an-insulator), the latter three also in bins, as the open PDKs
+BSIM1, BSIM2, [BSIM3 and BSIM4](docs/guide/netlist.md#bsim3-and-bsim4), [HiSIM2](docs/guide/netlist.md#hisim2) and
+[BSIMSOI](docs/guide/netlist.md#transistors-on-an-insulator), the latter four also in bins, as the open PDKs
 [SKY130 and GF180MCU](docs/guide/pdk.md) have them. Models in [Verilog-A](docs/guide/verilog-a.md), such as PSP103 of IHP SG13G2
 and the [open models](docs/guide/verilog-a.md#checked-models) BSIM-BULK, BSIM-CMG, BSIM-SOI 4.7 and MEXTRAM,
 are compiled from their source text. Digital modules in [Verilog](docs/guide/verilog.md) and [SystemVerilog](docs/guide/systemverilog.md) run beside the analog circuit, and
@@ -69,4 +69,5 @@ Licensed under MIT or Apache-2.0, at your option. The crate `ohmic-bsim`, for th
 models, also falls under the terms of the University of California, Berkeley, whose BSIM Research
 Group developed these models: see [its notice](crates/ohmic-bsim/NOTICE.md). The crate `ohmic-hicum`
 has the HICUM Level 2 bipolar transistor model, developed by Michael Schroter and his team: see
-[its notice](crates/ohmic-hicum/NOTICE.md).
+[its notice](crates/ohmic-hicum/NOTICE.md). The crate `ohmic-hisim` has the HiSIM2 MOSFET model,
+developed by Hiroshima University and STARC: see [its notice](crates/ohmic-hisim/NOTICE.md).

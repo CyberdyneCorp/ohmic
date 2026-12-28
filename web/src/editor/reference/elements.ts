@@ -200,13 +200,13 @@ const ROWS: Row[] = [
     "m",
     "MOSFET",
     "M1 d g s b [contact [body [temperature]]] model w= l= [ad= as= pd= ps= m=]",
-    "Of type nmos or pmos: levels 1 to 3, 6 and 9, or BSIM1 to BSIM4 and BSIMSOI. Only BSIMSOI has more than four nodes, and b is the substrate there. A model of type vdmos has no node b. The parameters from delvto on belong to these models: nqsmod and geo to BSIM3, and those from soimod on to BSIMSOI.",
+    "Of type nmos or pmos: levels 1 to 3, 6 and 9, BSIM1 to BSIM4, HiSIM2 and BSIMSOI. Only BSIMSOI has more than four nodes, and b is the substrate there. A model of type vdmos has no node b. The parameters from delvto on belong to these models: nqsmod and geo to BSIM3, and those from soimod on to BSIMSOI. xgl, nsubcdfm, mphdfm, corg and corbnet belong to HiSIM2.",
     "M${1} ${d} ${g} ${s} ${b} ${model} w=${10u} l=${1u}",
     4,
     "nmos pmos",
     "w l ad as pd ps nrd nrs m ic icvds icvgs icvbs temp dtemp delvto mulu0 acnqsmod nqsmod geo " +
       "nf min sa sb sd sca scb scc sc rbdb rbsb rbpb rbps rbpd xgw ngcon trnqsmod rbodymod rgatemod geomod rgeomod " +
-      "delvt0 wnflag mult_i mult_q mult_fn soimod bjtoff nbc nseg pdbcp psbcp agbcp agbcp2 agbcpd aebcp " +
+      "delvt0 wnflag mult_i mult_q mult_fn xgl nsubcdfm mphdfm corg corbnet soimod bjtoff nbc nseg pdbcp psbcp agbcp agbcp2 agbcpd aebcp " +
       "nrb frbody rth0 cth0 icves vbsusr",
   ],
   [

@@ -37,6 +37,7 @@ export const EXAMPLE_GROUPS: [ExampleGroup, Entry[]][] = [
       ["power_law_inverter.cir", "Three inverters with transistors of level 6, the power law of Sakurai and Newton."],
       ["bsim3_inverter.cir", "Delays of an inverter with BSIM3 transistors."],
       ["bsim4_inverter.cir", "The same with BSIM4, for a shorter channel."],
+      ["hisim2_inverter.cir", "An inverter with HiSIM2 transistors, which know no threshold voltage."],
       ["soi_kink.cir", "A transistor on an insulator, whose floating body bends its curves up."],
       ["hicum_speed.cir", "A fast bipolar transistor with HICUM Level 2, which slows down at high currents."],
       ["hfet_logic.cir", "Two logic stages with heterostructure transistors, whose gates are diodes."],

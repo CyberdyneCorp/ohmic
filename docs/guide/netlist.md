@@ -222,6 +222,7 @@ Besides what the table of elements shows, these can follow as `name=value`:
 | IGBT | `area wb agd kp tau m temp dtemp` |
 | MOSFET, levels 1 to 3, 6 and 9 | `w l ad as pd ps nrd nrs m temp dtemp icvds icvgs icvbs` |
 | BSIM1 and BSIM2 | `w l ad as pd ps nrd nrs m icvds icvgs icvbs` |
+| HiSIM2 | `w l ad as pd ps nrd nrs m temp dtemp nf ngcon xgw xgl sa sb sd sca scb scc nsubcdfm mphdfm corg corbnet rbpb rbpd rbps rbdb rbsb icvds icvgs icvbs` |
 | BSIMSOI, levels 10 and 58 | `w l ad as pd ps nrd nrs m temp dtemp nf sa sb sd nbc nseg pdbcp psbcp agbcp agbcp2 agbcpd aebcp nrb frbody rbsb rbdb rth0 cth0 delvto bjtoff soimod rgatemod rbodymod icvds icvgs icvbs icves` |
 
 - **`m`** is the number of equal elements in parallel. **`scale`** multiplies the value of a passive element.
@@ -271,6 +272,7 @@ R2 a 0 1k tc1=4m m=2
 | IGBT | `vce vge vds veb ic ig ie imos icss ibss imult gm rb qeb cge cgc cds ccer p area wb agd kp tau m temp` |
 | MOSFET, levels 1 to 3, 6 and 9 | `id ig ib is ibs ibd vgs vds vbs vbd vth vdsat gm gds gmbs gbs gbd cgs cgd cgb cbs cbd rd rs p w l ad as pd ps nrd nrs m temp` |
 | BSIM1 and BSIM2 | `id ibs ibd vgs vds vbs vbd vth vdsat gm gds gmbs gbs gbd qg qd qb` |
+| HiSIM2 | `id isub igidl igisl igs igd igb ibs ibd vgs vds vbs vbd vth vdsat gm gds gmbs gbs gbd qg qd qs qb cgg cgd cgs cgb capbs capbd` |
 | BSIMSOI | `id ic isub igidl igisl igs igd igb ibs ibd vgs vds vbs vbd ves deltemp vth vdsat gm gds gmbs gme gbs gbd` |
 | Power MOSFET | `id ig is idio vgs vds vth gm gds cgs cgd cds qgs qgd qdio rd rs p m temp` |
 
@@ -371,7 +373,7 @@ instead, and have an effect only in `.tran`. Their values belong to the name of 
 | `nhfet`, `phfet` | [HFET](#mesfets-and-hfets-of-shur) of Shur, levels 5, which is the default, and 6. `nmf` and `pmf` with these levels mean the same |
 | `gasfet` | [GaAs transistor](#gaas-transistors-of-pspice) of PSpice, levels 1 to 5 |
 | `nigbt` | [IGBT](#igbts) of PSpice and LTspice, after Hefner |
-| `nmos`, `pmos` | [Levels 1 to 3 and 9](#mos-levels-1-to-3-and-9), of which 1 is the default, [level 6](#mos-level-6), [BSIM1 and BSIM2](#bsim1-and-bsim2), levels 4 and 5, [BSIM3 and BSIM4](#bsim3-and-bsim4), and [BSIMSOI](#transistors-on-an-insulator), levels 10 and 55 to 58 |
+| `nmos`, `pmos` | [Levels 1 to 3 and 9](#mos-levels-1-to-3-and-9), of which 1 is the default, [level 6](#mos-level-6), [BSIM1 and BSIM2](#bsim1-and-bsim2), levels 4 and 5, [BSIM3 and BSIM4](#bsim3-and-bsim4), [HiSIM2](#hisim2), level 68, and [BSIMSOI](#transistors-on-an-insulator), levels 10 and 55 to 58 |
 | `vdmos`, `vdmosn`, `vdmosp` | [Vertical power MOSFET](#power-mosfets) with its body diode |
 | `sw`, `csw` | Switches: `vt`, `vh` or `it`, `ih`, and `ron`, `roff` |
 | `vswitch`, `iswitch` | Switches of PSpice for `S` and `W`, whose resistance moves smoothly from `roff` (1e6) at `voff` (0) to `ron` (1) at `von` (1). `ioff` (0) and `ion` (1m) for `W` |
@@ -1002,6 +1004,36 @@ Parameters that BSIM4 or the given version does not have give a warning. So does
 therefore replaced, such as `njs=0.01`. Each parameter is reported once for a card, when the netlist is read: later
 changes by `alter` or a temperature sweep are not reported. `nf` can be 1 to 100000.
 
+### HiSIM2
+
+```spice
+M1 d g s b nch w=0.5u l=90n
+.model nch nmos level=68 version=2.8.0 tox=2.2n nsubc=4e17 nsubp=1.2e18 lp=20n vfbc=-0.95 ...
+```
+
+`level=68` is HiSIM2 2.8.0, a MOSFET model for circuits, developed by Hiroshima University and STARC. It finds the potential at the surface of
+the silicon at both ends of the channel, and takes currents and charges from it. There is no parameter for the threshold voltage: it follows from
+`vfbc`, `tox` and the doping `nsubc` and `nsubp`. Without `version` the card is 2.8.0, and any other `version` is an error.
+
+A card selects its equations with these parameters. Any other value is an error:
+
+| Parameter | Values |
+| --- | --- |
+| `corsrd` | Resistances `rs` and `rd`: 0 (default) none, 1 solved within the model, 2 `rd` by a formula, -1 nodes of their own |
+| `coovlp`, `coqovsm`, `coadov` | Charges where the gate lies over source and drain: 1 (default), 0; `coqovsm` also 2 |
+| `coisub`, `coiigs`, `cogidl` | Currents by impact ionization, through the gate, and at the surface of the drain: 0 (default), 1 |
+| `coflick`, `cothrml`, `coign` | Flicker noise, noise of the channel, and the noise that it induces in the gate: 0 (default), 1. `coign` needs `cothrml` |
+| `conqs` | 1 lets the charges of the channel lag. 0 is the default |
+| `corg`, `corbnet` | Resistance of the gate, and a network of five in the substrate: 0 (default), 1; also on the element |
+| `coisti`, `codfm` | The edge at the isolation, and `nsubcdfm` of the element: 0 (default), 1 |
+| `corecip`, `coqy`, `coddlt` | 1 (default), 0; 0 (default), 1; 1 (default), 0. `coqy` and `sc2`, `sc4`, `scp2`, `bs1` and `bs2` need `corecip=0` |
+| `codep` | 1 for a transistor whose channel is doped, with the `depmu...` parameters. Not with `corsrd=1` |
+
+A parameter that has no effect with the switches of the card gives a warning, as does one that the model does not have. No kind of noise is on
+by default. The examples `examples/hisim2_inverter.cir` and `examples/oscillators/hisim2_ring.cir` have cards to begin with.
+
+The high-voltage model HiSIM_HV, level 73, is an error.
+
 ### Transistors on an insulator
 
 ```spice
@@ -1047,7 +1079,7 @@ The example `examples/soi_kink.cir` compares a floating body with one that has a
 
 ### Models in bins
 
-An `M` element can name a BSIM model of level 8, 14, 49, 54 or on an insulator that is only defined in parts, each for a range of sizes:
+An `M` element can name a BSIM model of level 8, 14, 49, 54 or on an insulator, or a HiSIM2 model, that is only defined in parts, each for a range of sizes:
 
 ```spice
 M1 d g 0 0 nch w=2u l=0.5u

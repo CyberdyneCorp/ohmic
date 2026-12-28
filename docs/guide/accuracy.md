@@ -142,12 +142,21 @@ every pin, temperature from -50 to 150 °C and size, of both polarities. `tools/
 | BSIM3SOI PD, level 57 | 1,350 | 2e-5 |
 | BSIM3SOI DD, level 56 | 1,800 | 1e-7, and 2.5e-4 on cards with a negative `rdsw` |
 | BSIM3SOI FD, level 55 | 1,500 | 7e-7 |
+| HiSIM2, level 68 | 2,000 | 4e-7 on 1,000 cards with one parameter in twenty changed, 1e-3 on 1,000 with one in three, but for one gate current of 48 pA in place of 39 pA |
+| HiSIM2 with a doped channel | 2,000 | 5e-5 and 2e-4, in the same way |
 | HICUM Level 2 | 1,200 | 1e-3, but for some ten cards in avalanche breakdown, where the two programs may find different solutions |
 | MESFET, levels 2 to 4 | 1,400 | 2e-4 |
 | HFET, levels 5 and 6 | 1,100 | 2e-5, but for one card with amperes at the gate |
 
 - **Conductances, capacitances and noise** differ more often, on 1 to 84 % of the cards, and on all of levels 55 and 56 for the
   substrate. Where that was followed up, the currents of ngspice itself, over a small step of a voltage or during a ramp, agreed with Ohmic: see [differences](differences-from-ngspice.md#different-results).
+- **HiSIM2** was also compared with ngspice on the 120 cases of its test suite, with version 2.8.0 on their cards. Currents agree within
+  4.3e-12 and noise within 3.5e-7. In 109 cases everything agrees. In three ngspice finds no operating point, and in eight its conductances or
+  capacitances by the bulk or at the gate differ, by up to 0.6 for the smallest. The reference values of the suite are of version 2.7.0, and ngspice departs
+  from them itself. On the random cards 0.4 to 6 % have a conductance, a capacitance, noise or, during a ramp, a current that differs by more than
+  1e-3 (1e-2 for the ramp), mostly far below the largest of the card. Another 7 to 35 % differ only where the conductances or capacitances of ngspice are not
+  the slopes of its own currents and charges. Ohmic stops in 7 of the 4,000 ramps, at tolerances of 1e-7, and ngspice gives no ramp or no noise for 1,206 of them.
+  The inverter and ring oscillator of the examples agree to 2e-4 of the signal range and to 7e-6 of the period.
 - **HICUM** was also compared with the results that its authors publish for version 2.4.0. With their physical constants currents agree to
   8e-8, small-signal values to 1e-9 and noise to 3e-11; with those of Ohmic, which are newer, to 0.3 %.
 - **Transistors on an insulator** with a floating body, with six or seven nodes, and with `rbodymod=1` in reverse were compared on some 200 cards each:

@@ -66,6 +66,16 @@ const hicum = {
   license: "Terms of Michael Schroter",
   texts: [readFileSync(join(root, "crates/ohmic-hicum/NOTICE.md"), "utf8").trim()],
 };
+const hisimFolder = join(root, "crates/ohmic-hisim");
+const hisimTerms = readdirSync(join(hisimFolder, "LICENSES")).sort();
+const hisim = {
+  name: "HiSIM2 in Ohmic",
+  version: "",
+  license: "Terms of Hiroshima University and STARC",
+  texts: ["NOTICE.md", ...hisimTerms.map((file) => join("LICENSES", file))].map((file) =>
+    readFileSync(join(hisimFolder, file), "utf8").trim(),
+  ),
+};
 // `cargo doc` brings its own fonts and scripts, and `npm run api` publishes them.
 const rustdoc = {
   name: "Fonts and scripts of the API documentation",
@@ -73,7 +83,7 @@ const rustdoc = {
   license: "MIT OR Apache-2.0, and SIL Open Font License 1.1",
   texts: ["The folder api/static.files has them, with the file COPYRIGHT and the licence of every font."],
 };
-const all = [ohmic, bsim, hicum, rustdoc, ...npmPackages(), ...crates()];
+const all = [ohmic, bsim, hicum, hisim, rustdoc, ...npmPackages(), ...crates()];
 const missing = all.filter(({ license, texts }) => !license || texts.length === 0);
 if (missing.length > 0) {
   console.error(`no licence text: ${missing.map(({ name }) => name).join(", ")}`);

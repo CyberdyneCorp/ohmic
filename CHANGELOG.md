@@ -3,6 +3,11 @@
 Versions follow [semantic versioning](https://semver.org). Before 1.0 a change of the second number, as from 0.1 to 0.2, may break programs that use
 the crates. All crates have the same version.
 
+## Unreleased
+
+- MOSFETs of level 68: HiSIM2 2.8.0 of Hiroshima University and STARC, with bins, a doped channel, non-quasi-static charges, gate and substrate
+  networks and noise, in the new crate `ohmic-hisim`. HiSIM_HV is still missing.
+
 ## 0.1.0
 
 The first version. It is an early one: check results that matter with a second simulator or a measurement. Ohmic has not been compared with

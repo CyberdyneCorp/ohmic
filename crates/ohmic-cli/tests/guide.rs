@@ -66,6 +66,7 @@ fn elements(name: &str) -> &'static [&'static str] {
             "m1 a a 0 0 m @\n.model m nmos(level=4 tox=0.02 pb=1 pbsw=1)",
             "m1 a a 0 0 m @\n.model m nmos(level=5 tox=0.02 pb=1 pbsw=1 vbb=-5)",
         ],
+        "HiSIM2" => &["m1 a a 0 0 m @\n.model m nmos(level=68 codfm=1)"],
         "BSIMSOI, levels 10 and 58" => &["m1 a a 0 0 m @\n.model m nmos(level=58)"],
         "BSIMSOI" => &[
             "m1 a a 0 0 m\n.model m nmos(level=58)",
@@ -97,7 +98,7 @@ fn run(element: &str, request: &str) -> Result<(), String> {
 #[test]
 fn elements_take_the_parameters_of_the_guide() {
     let rows = rows("Parameters of elements");
-    assert_eq!(rows.len(), 19);
+    assert_eq!(rows.len(), 20);
     for (element, names) in rows {
         for (statement, name) in
             elements(&element).iter().flat_map(|e| names.iter().map(move |n| (e, n)))
@@ -113,7 +114,7 @@ fn elements_take_the_parameters_of_the_guide() {
 #[test]
 fn devices_have_the_quantities_of_the_guide() {
     let rows = rows("Quantities of devices");
-    assert_eq!(rows.len(), 19);
+    assert_eq!(rows.len(), 20);
     for (element, names) in rows {
         // Those that have a value only when the element gives one.
         let given = ["ac", "ic"].iter().filter(|name| names.iter().any(|n| n == *name));

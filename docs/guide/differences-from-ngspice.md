@@ -15,8 +15,9 @@ These are errors that name the statement, unless noted.
 - `.sens` by the matrices of a coupled line `P`, which gives a warning.
 - `.osdi` and `pre_osdi`, which load compiled models. `.hdl` reads [models in Verilog-A](verilog-a.md) from their source, for
   the same `N` elements.
-- The MOSFET levels 60, SOI3, which is left out for its licence, 61 and 68, HiSIM2, and 62 and 73, HiSIM_HV. Newer versions of BSIMSOI and
-  [other open models](verilog-a.md#open-models-of-the-compact-model-coalition) run from their Verilog-A source; HiSIM was not tried. In the other direction, ngspice has neither the
+- The MOSFET levels 60, SOI3, which is left out for its licence, and 73, HiSIM_HV. Its version 1.2.4 has other terms than HiSIM2, among them duties
+  on export and patents. Newer versions of BSIMSOI and
+  [other open models](verilog-a.md#open-models-of-the-compact-model-coalition) run from their Verilog-A source. In the other direction, ngspice has neither the
   [IGBT](netlist.md#igbts) nor the [GaAs transistor `B`](netlist.md#gaas-transistors-of-pspice) of PSpice, which Ohmic has.
   Diodes have levels 1 and 3, the latter without metal and polysilicon over the junction: `lm lp wm wp xm xp xw` must
   be zero.
@@ -123,6 +124,15 @@ These are errors that name the statement, unless noted.
 | `rdsw` with `prt` that make the resistance negative, levels 55 to 57 | A negative resistance | None |
 | `debug=-1` on a transistor of level 55 or 56 | Changes the result of a transient | No effect |
 | A body with 6 or 7 nodes and without `rbody` and `rbsh`, levels 10 and 58 | 1 Ω to the contact | 1 mΩ |
+| `version` of HiSIM2 | 2.7 and any other become 2.8.0, with a message | An error; only 2.8.0 |
+| HiSIM2 with `corsrd=2` and `rd` | Charges at the drain edge of the gate take a drain voltage that is lower by nearly `rd` times the current, which its own capacitances leave out. 0.4 % of the gate charge in one transistor at 0.9 V, and 8e-4 of the signal range in the transient of an inverter | The drain voltage of the other equations |
+| HiSIM2 with `conqs=1` in `.ac` | Leaves out a part of the charges at the edges: 5.2 fF at a gate whose own charge has a slope of 20.5 fF | The derivatives |
+| HiSIM2 with `corsrd=1`, `corecip=0`, `coqy=1` or `xqy1` in `.ac` | Capacitances that are not the slopes of its own charges, by 0.1 to 1.5 %, although the charges agree. The supply current of an inverter differs by 0.3 % | The derivatives |
+| Conductances of HiSIM2 by gate and bulk with `cogidl` or `sc3` | Not always the slopes of its own currents: half of a small one by the bulk in its test suite | The derivatives |
+| HiSIM2 where strong inversion begins, and at tiny currents | The charge by the field along the channel, with `coqy=1`, and the delay of `conqs=1` jump | They move smoothly: a gate charge differs by 4e-4 there |
+| HiSIM2 with `codep=1` and `coqy=1` | One end of the channel has a potential of zero, so that the charge has no meaning: 3.1 fC in place of 5.9 fC | The potential where the channel ends |
+| HiSIM2 with `codep=1`, `coiigs=1` and `coflick=1` | The gate current changes a number that flicker noise needs, up to a factor of 350 | Flicker noise does not depend on `coiigs` |
+| HiSIM2 whose `muephl` or `muephw` makes the phonon mobility negative for a size, with a fractional `bb` | No result, with messages about floating-point exceptions | An error that names them |
 | HICUM of type `pnp` | Only the current of `gmin`, or no operating point | The mirror of `npn` |
 | `area` and `m` of HICUM | `area` scales a part of the model. `m` does not multiply the substrate, and is wrong with `ich` | Both are the number of transistors, with a warning for `area` |
 | HICUM that heats itself without `cth` | Counts with 1 pJ/K, so that the heat lags by `rth` times that | The default of the authors, 0: the heat follows at once |
