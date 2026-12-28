@@ -18,7 +18,7 @@ pub(crate) struct MeshCards {
 impl MeshCards {
     /// Adds what a card says. Returns the parameters without effect.
     pub(crate) fn add(&mut self, card: &mut Card) -> Result<Vec<&'static str>, String> {
-        let (location, width) = (card.number("location"), card.positive("width")?);
+        let (location, width) = (card.place("location"), card.positive("width")?);
         let number = card.count("number")?;
         let grading = read_grading(card, number.is_some())?;
         let end = match (location, width) {
@@ -50,7 +50,11 @@ impl MeshCards {
         let steps = steps.ok_or("the numbers of the lines of a mesh must increase")?;
         self.check(start, end, steps as usize)?;
         let step = (end - start) / f64::from(steps);
-        self.nodes.extend((1..steps).map(|index| start + step * f64::from(index)));
+        let mut place = start;
+        for _ in 1..steps {
+            place += step;
+            self.nodes.push(place);
+        }
         self.nodes.push(end);
         self.last = if width.is_some() { self.last + number } else { number };
         Ok(Vec::new())

@@ -75,10 +75,48 @@ fn other_kinds_and_levels_are_not_there_yet() {
     let found = compile(&two);
     assert_eq!(found.problems()[0].0, "E0614");
     assert!(found.diagnostics[0].message.contains("level"), "{:?}", found.diagnostics);
-    for kind in ["nbjt", "numos"] {
-        let found = compile(&diode("").replace("numd", kind));
-        let message = &found.diagnostics[0].message;
-        assert!(message.contains(kind) && message.contains("not"), "{message}");
-    }
+    let found = compile(&diode("").replace("numd", "numos"));
+    let message = &found.diagnostics[0].message;
+    assert!(message.contains("numos") && message.contains("not"), "{message}");
+    // A transistor cannot be a diode, and this one has no junctions.
+    let found = compile(&diode("").replace("numd", "nbjt"));
+    assert!(found.diagnostics[0].message.contains("two junctions"), "{:?}", found.diagnostics);
     assert_eq!(problems(&diode("").replace("level=1", "is=1f"))[0].0, "E0604");
+}
+
+/// A transistor whose model has some more cards.
+fn transistor(element: &str, cards: &str) -> String {
+    format!(
+        "V1 c 0 2
+V2 b 0 0.7
+{element}
+.model m nbjt level=1
++ options defa=1p base.depth=1.25
++ x.mesh loc=0 n=1
++ x.mesh loc=3 n=31
++ material num=1 silicon
++ domain num=1 material=1
++ doping unif n.type conc=1e17 x.l=0 x.h=1
++ doping unif p.type conc=1e16 x.l=0 x.h=1.5
++ doping unif n.type conc=1e15 x.l=0 x.h=3
+{cards}"
+    )
+}
+
+#[test]
+fn a_transistor_has_three_nodes_and_its_own_parameters() {
+    let compiled = clean(&transistor("Q1 c b 0 m area=4 temp=50 ic=0.6,2", "+ models srh"));
+    assert_eq!(compiled.spec("q1").params.number("area"), Some(4.0));
+    assert_eq!(compiled.spec("q1").model.as_ref().unwrap().kind, "nbjt");
+    for (element, cards, code) in [
+        ("Q1 c b 0 0 m", "+ models srh", "E0602"),
+        ("Q1 c b 0 m areab=2", "+ models srh", "E0603"),
+        ("Q1 c b 0 m SAVE", "+ models srh", "W0601"),
+        ("Q1 c b 0 m IC.FILE=\"State\"", "+ models srh", "W0601"),
+        ("D1 c 0 m", "+ models srh", "E0607"),
+        ("Q1 c b 0 m", "+ options base.depth=0.5", "E0614"),
+    ] {
+        let found = problems(&transistor(element, cards));
+        assert_eq!(found[0].0, code, "{element}: {found:?}");
+    }
 }

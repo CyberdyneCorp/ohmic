@@ -66,7 +66,7 @@ impl Profile {
         let peak =
             if matches!(fall, Fall::Points(_)) { Some(1.0) } else { card.number("concentration") };
         let peak = peak.ok_or("a doping profile needs `concentration`")?.abs();
-        let [low, high] = ["x.low", "x.high"].map(|name| card.number(name));
+        let [low, high] = ["x.low", "x.high"].map(|name| card.place(name));
         if let (Some(low), Some(high)) = (low, high)
             && low > high
         {
@@ -96,7 +96,7 @@ impl Profile {
         let outside = (low - x).max(x - high).max(0.0);
         let distance = (outside - self.location) / self.length;
         let share = match &self.fall {
-            Fall::Uniform => f64::from(u8::from(outside <= self.location.max(0.0) + ROUNDING)),
+            Fall::Uniform => f64::from(u8::from(outside <= self.location.max(0.0))),
             Fall::Linear => (1.0 - distance.abs()).max(0.0),
             Fall::Gaussian => (-distance * distance).exp(),
             Fall::Exponential => (-distance.abs()).exp(),
@@ -161,9 +161,6 @@ fn erfc(x: f64) -> f64 {
     scale / 2.0 / below
 }
 
-/// How far a node may be off the edge of a uniform region, in um.
-const ROUNDING: f64 = 1e-9;
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -180,6 +177,21 @@ mod tests {
             assert!((profile.at(x, [1.0, 4.0]) + expected).abs() < 1e-3, "{x}");
         }
         assert_eq!(read("unif p.type conc=1").at(4.0, [1.0, 4.0]), -1.0);
+    }
+
+    /// ngspice 47 on a mesh with steps of 0.05 um: two regions share a node, or none has it.
+    #[test]
+    fn rounding_decides_about_a_node_on_an_edge() {
+        let count = |edge: &str, steps: u32| {
+            let x = (0..steps).fold(0.0, |x, _| x + 0.05);
+            let share =
+                |side: &str| read(&format!("unif n.type conc=1 {side}={edge}")).at(x, [0.0, 3.0]);
+            [share("x.h"), share("x.l")]
+        };
+        assert_eq!(count("0.7", 14), [1.0, 1.0]);
+        assert_eq!(count("0.6", 12), [1.0, 0.0]);
+        assert_eq!(count("1.0", 20), [0.0, 1.0]);
+        assert_eq!(count("1.5", 30), [0.0, 1.0]);
     }
 
     /// The doping at every 0.2 um from 0 to 1.2 with a constant part from 0.4 to 0.8,

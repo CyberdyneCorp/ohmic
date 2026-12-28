@@ -1,7 +1,7 @@
 //! Mobility without a field, and the models of its decrease in a field.
 
 use crate::card::Card;
-use crate::material::Semiconductor;
+use crate::material::Substance;
 
 /// Mobility by doping: D. M. Caughey and R. E. Thomas, Proc. IEEE 55, 2192 (1967).
 /// Mobilities are in cm2/Vs and concentrations in 1/cm3.
@@ -117,9 +117,9 @@ const POLYSILICON: f64 = 0.07;
 
 impl Mobility {
     /// The defaults of ngspice 47, measured on resistors.
-    pub(crate) fn of(semiconductor: Semiconductor) -> Self {
+    pub(crate) fn of(substance: Substance) -> Self {
         let [slow, gaas] =
-            [Semiconductor::Polysilicon, Semiconductor::Gaas].map(|other| semiconductor == other);
+            [Substance::Polysilicon, Substance::Gaas].map(|other| substance == other);
         if gaas {
             let scattering =
                 |most, least| Scattering { most, least, reference: 1e17, exponent: 1.0 };
@@ -261,7 +261,7 @@ mod tests {
     /// From the profiles of ngspice 47.
     #[test]
     fn doping_lowers_the_mobility_as_in_ngspice() {
-        let mobility = Mobility::of(Semiconductor::Silicon);
+        let mobility = Mobility::of(Substance::Silicon);
         let table = [
             (1e14, 1337.664, 499.9951),
             (1e16, 1218.407, 498.46),
@@ -275,13 +275,13 @@ mod tests {
             close(found[1], holes);
         }
         assert_eq!(mobility.low_field(1e20, false), [1340.0, 500.0]);
-        close(Mobility::of(Semiconductor::Gaas).low_field(1e17, true)[0], 2525.0);
-        close(Mobility::of(Semiconductor::Polysilicon).low_field(1e16, true)[1], 34.8922);
+        close(Mobility::of(Substance::Gaas).low_field(1e17, true)[0], 2525.0);
+        close(Mobility::of(Substance::Polysilicon).low_field(1e16, true)[1], 34.8922);
     }
 
     #[test]
     fn cards_change_one_carrier_or_all() {
-        let mut mobility = Mobility::of(Semiconductor::Silicon);
+        let mut mobility = Mobility::of(Substance::Silicon);
         let mut change = |text: &str| mobility.change(&mut Card::parse(text).unwrap());
         assert_eq!(change("mobility elec major mumax=1000 vsat=1e7"), Ok(vec![]));
         assert_eq!(change("mobility hole major mumax=1 vsat=2e7"), Ok(vec!["mumax"]));
@@ -303,7 +303,7 @@ mod tests {
             ("hole major minor mumax=10 vsat=1e6", [1340.0, 10.0], [1.38e7, 1e6]),
         ];
         for (text, free, velocities) in table {
-            let mut mobility = Mobility::of(Semiconductor::Silicon);
+            let mut mobility = Mobility::of(Substance::Silicon);
             mobility.change(&mut Card::parse(&format!("mobility {text}")).unwrap()).unwrap();
             assert_eq!(mobility.low_field(0.0, false), free, "{text}");
             assert_eq!(mobility.saturation.map(|carrier| carrier.velocity), velocities, "{text}");
@@ -311,7 +311,7 @@ mod tests {
     }
 
     fn changed(cards: &[&str]) -> Mobility {
-        let mut mobility = Mobility::of(Semiconductor::Silicon);
+        let mut mobility = Mobility::of(Substance::Silicon);
         for card in cards {
             mobility.change(&mut Card::parse(card).unwrap()).unwrap();
         }
@@ -336,7 +336,7 @@ mod tests {
     /// From the profiles of ngspice 47 at 126.85 °C with `tempmob`.
     #[test]
     fn heat_lowers_the_mobility_as_in_ngspice() {
-        let warm = Mobility::of(Semiconductor::Silicon).warmed(400.0);
+        let warm = Mobility::of(Substance::Silicon).warmed(400.0);
         for (found, expected) in [
             (warm.low_field(1e17, false), [715.158, 305.139]),
             (warm.low_field(1e17, true), [513.516, 298.341]),
@@ -348,7 +348,7 @@ mod tests {
             close(found[0], expected[0]);
             close(found[1], expected[1]);
         }
-        let velocity = Mobility::of(Semiconductor::Silicon).warmed(300.0).saturation[0].velocity;
+        let velocity = Mobility::of(Substance::Silicon).warmed(300.0).saturation[0].velocity;
         assert!((velocity / 1.38e7 - 0.724_63).abs() < 1e-5, "{velocity}");
     }
 }

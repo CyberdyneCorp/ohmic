@@ -1,6 +1,6 @@
 use super::*;
 use crate::card::Card;
-use crate::description::Description;
+use crate::description::{Description, Shape};
 
 /// A device from its cards. The area is 1 cm2.
 fn device(cards: &[&str]) -> Structure {
@@ -11,7 +11,7 @@ fn device(cards: &[&str]) -> Structure {
     for card in &cards {
         Card::parse(card).unwrap();
     }
-    let (description, remarks) = Description::read(cards.into_iter()).unwrap();
+    let (description, remarks) = Description::read(Shape::Diode, cards.into_iter()).unwrap();
     assert_eq!(remarks, []);
     Structure::new(&description, 300.15, 300.15)
 }
@@ -62,25 +62,18 @@ fn at(device: &Structure, voltage: f64) -> Vec<Point> {
     let zero = device.equilibrium().unwrap();
     let limits =
         Limits { iterations: 20, current: f64::INFINITY, edge: device.emptiest_edge(&zero) };
-    let bias = device.bias(&zero, voltage, limits);
-    assert_eq!(bias.voltage, voltage);
+    let bias = device.bias(&zero, [voltage, 0.0, 0.0], limits);
+    assert_eq!(bias.volts[FIRST], voltage);
     bias.points
 }
 
 /// Current in A/cm2 and small-signal conductance and capacitance, per cm2.
 fn answer(device: &Structure, points: &[Point]) -> [f64; 3] {
     let edge = device.emptiest_edge(&device.equilibrium().unwrap());
-    let total = device.total(edge, points);
-    let through = |response: &[Point]| -> f64 {
-        [0, 1]
-            .into_iter()
-            .flat_map(|end| (0..3).map(move |unknown| (end, unknown)))
-            .map(|(end, unknown)| total.current_by[end][unknown] * response[edge + end][unknown])
-            .sum()
-    };
-    let [still, moving] = device.response(points).unwrap();
-    let across = still[edge][POTENTIAL] - still[edge + 1][POTENTIAL];
-    [total.current, through(&still), through(&moving) + total.charge_slope * across]
+    let state = Bias { points: points.to_vec(), volts: [0.0; 3] };
+    let flow = device.flow(&state, edge);
+    let [still, moving] = device.response(&state, [1.0, 0.0, 0.0]).unwrap();
+    [flow.total.current, flow.changes(&still), flow.changes(&moving) + flow.displaces(&still)]
 }
 
 #[track_caller]
@@ -229,14 +222,14 @@ fn slopes_match_differences() {
 
 /// Moves each unknown a little. Rounding is judged by the largest term of an equation.
 fn check_slopes(device: &Structure, points: &[Point]) {
-    let rows = device.rows(points);
+    let rows = device.rows(points, 0.0);
     for node in (1..points.len() - 1).step_by(7) {
         for unknown in 0..3 {
             let step = if unknown == POTENTIAL { 1e-7 } else { 1e-5 * points[node][unknown] };
             let moved = |step: f64| {
                 let mut points = points.to_vec();
                 points[node][unknown] += step;
-                device.rows(&points)
+                device.rows(&points, 0.0)
             };
             let (above, below) = (moved(step), moved(-step));
             // The equations of the node and of its neighbours. The first row is for node 1.
@@ -276,10 +269,11 @@ fn the_avalanche_breaks_down() {
     let device = diode("srh aval");
     let zero = device.equilibrium().unwrap();
     let edge = device.emptiest_edge(&zero);
-    let reach = |current| device.bias(&zero, -40.0, Limits { iterations: 20, current, edge });
+    let volts = [-40.0, 0.0, 0.0];
+    let reach = |current| device.bias(&zero, volts, Limits { iterations: 20, current, edge });
     let (low, high) = (reach(1e-2), reach(1e2));
-    close(high.voltage, low.voltage, 1e-4);
-    close(high.voltage, -29.01, 1e-3);
+    close(high.volts[FIRST], low.volts[FIRST], 1e-4);
+    close(high.volts[FIRST], -29.01, 1e-3);
     let [low, high] = [&low, &high].map(|state| device.total(edge, &state.points).current);
     assert!((-1e-2..-1e-3).contains(&low) && (-1e2..-1e1).contains(&high), "{low:e} {high:e}");
 }
