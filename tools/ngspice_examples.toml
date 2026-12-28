@@ -445,6 +445,11 @@ text = "The program prints the same lines"
 files = ["tests/regression/misc/dollar-1.cir"]
 
 [[cause]]
+verdict = "ngspice"
+text = "The recombination in the base counts twice in the noise at the emitter, up to 30 % of that part; without it the rest agrees within 2 %, by which its `gm` is off. Beside this, noise of the currents through `gmin`, and with 10 frequencies per decade the total at the input is 8 % too large: with 640 it is that of Ohmic"
+files = ["examples/hicum2/hic2_noise.sp", "examples/hicum2/hic2_noise_I.sp", "examples/hicum2/hic2_noise_V.sp"]
+
+[[cause]]
 verdict = "both"
 text = "Time steps of an oscillator. With `reltol=1e-5` the curves agree within 8e-5"
 files = ["examples/probe/555-timer-2.cir"]
