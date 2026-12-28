@@ -5,32 +5,26 @@
 
 use ohmic_models::kit::Dual;
 
-use crate::common::SMALL;
-use crate::common::constants::ROUNDING;
+use super::constants::ROUNDING;
+use super::maths::SMALL;
 
 /// Where the polynomials for a small potential end, in thermal voltages.
-pub(super) const WEAK: f64 = 3.0;
-pub(super) const STRONG: f64 = 5.0;
+pub(crate) const WEAK: f64 = 3.0;
+pub(crate) const STRONG: f64 = 5.0;
 
 /// The root of the charge of the bulk by the potential in thermal voltages, as a
 /// polynomial: it meets `sqrt(x - 1)` at [`STRONG`].
 const BULK: [f64; 6] = [
     0.0,
-    0.707_106_781_186_548,
+    std::f64::consts::FRAC_1_SQRT_2,
     -0.117_851_130_197_758,
     0.017_880_050_633_883_3,
     -0.001_637_301_627_791_91,
     6.369_649_188_663_52e-5,
 ];
 /// The same for the root of the charge of the carriers.
-const CARRIERS: [f64; 6] = [
-    0.0,
-    0.0,
-    0.0,
-    0.296_931_548_557_709_98,
-    -7.053_654_284_009_761_6e-2,
-    6.115_288_895_133_179_7e-3,
-];
+const CARRIERS: [f64; 6] =
+    [0.0, 0.0, 0.0, 0.296_931_548_557_71, -7.053_654_284_009_761e-2, 6.115_288_895_133_179e-3];
 
 /// Largest number of steps, and the step that ends the iteration.
 const STEPS: usize = 60;
@@ -40,39 +34,39 @@ const REST: f64 = 1e-8;
 
 /// The charges below the surface in units of the constant of the doping.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct Layer<const N: usize> {
+pub(crate) struct Layer<const N: usize> {
     /// Potential above the bulk in thermal voltages.
-    pub(super) chi: Dual<N>,
+    pub(crate) chi: Dual<N>,
     /// The square of the part that the carriers have in `whole`.
-    pub(super) carriers: Dual<N>,
+    pub(crate) carriers: Dual<N>,
     /// Of bulk and carriers.
-    pub(super) whole: Dual<N>,
+    pub(crate) whole: Dual<N>,
     /// The square of the charge of the bulk, itself, and its cube.
-    pub(super) square: Dual<N>,
-    pub(super) bulk: Dual<N>,
-    pub(super) cube: Dual<N>,
+    pub(crate) square: Dual<N>,
+    pub(crate) bulk: Dual<N>,
+    pub(crate) cube: Dual<N>,
 }
 
 impl<const N: usize> Layer<N> {
     /// The charge of the carriers.
-    pub(super) fn channel(&self) -> Dual<N> {
+    pub(crate) fn channel(&self) -> Dual<N> {
         self.carriers / (self.whole + self.bulk)
     }
 }
 
 /// The balance of the charges in gate and silicon, at one end of the channel.
 #[derive(Clone, Copy, Debug)]
-pub(super) struct Balance<const N: usize> {
-    pub(super) beta: f64,
+pub(crate) struct Balance<const N: usize> {
+    pub(crate) beta: Dual<N>,
     /// Voltage of the gate less that of the flat bands and that lost in it.
-    pub(super) gate: Dual<N>,
-    pub(super) bulk: Dual<N>,
+    pub(crate) gate: Dual<N>,
+    pub(crate) bulk: Dual<N>,
     /// Voltage of the carriers.
-    pub(super) end: Dual<N>,
+    pub(crate) end: Dual<N>,
     /// The charge constant by the oxide.
-    pub(super) body: Dual<N>,
+    pub(crate) body: Dual<N>,
     /// Minority carriers in the bulk by the doping, squared.
-    pub(super) minority: f64,
+    pub(crate) minority: Dual<N>,
 }
 
 fn polynomial<const N: usize>(x: Dual<N>, terms: &[f64]) -> Dual<N> {
@@ -138,7 +132,7 @@ impl<const N: usize> Balance<N> {
     }
 
     /// The charges at the potential `surface`.
-    pub(super) fn layer(&self, surface: Dual<N>) -> Layer<N> {
+    pub(crate) fn layer(&self, surface: Dual<N>) -> Layer<N> {
         self.layer_above(surface, self.floor())
     }
 
@@ -146,12 +140,12 @@ impl<const N: usize> Balance<N> {
     fn frozen(&self) -> Balance<1> {
         let of = |x: Dual<N>| Dual::constant(x.value);
         Balance {
-            beta: self.beta,
+            beta: of(self.beta),
             gate: of(self.gate),
             bulk: of(self.bulk),
             end: of(self.end),
             body: of(self.body),
-            minority: self.minority,
+            minority: of(self.minority),
         }
     }
 
@@ -161,7 +155,7 @@ impl<const N: usize> Balance<N> {
     }
 
     /// The potential at the surface, from the guess `start`.
-    pub(super) fn solve(&self, start: f64) -> Dual<N> {
+    pub(crate) fn solve(&self, start: f64) -> Dual<N> {
         let frozen = self.frozen();
         let floor = frozen.floor();
         let least = self.bulk.value + CLOSE / 2.0;
@@ -204,11 +198,11 @@ impl<const N: usize> Balance<N> {
     /// The rise of the potential from `surface`, where the charges are those of
     /// `source`, to this end. `start` is the difference of both potentials, whose
     /// rounding errors are larger than the rise in weak inversion.
-    pub(super) fn rise(&self, source: &Layer<N>, surface: Dual<N>, start: Dual<N>) -> Dual<N> {
+    pub(crate) fn rise(&self, source: &Layer<N>, surface: Dual<N>, start: Dual<N>) -> Dual<N> {
         const STEPS: usize = 4;
         let is_strong = |chi: f64| chi >= STRONG;
         let chi = source.chi.value;
-        if is_strong(chi) != is_strong(chi + self.beta * start.value) {
+        if is_strong(chi) != is_strong(chi + self.beta.value * start.value) {
             return if start.value < 0.0 { Dual::constant(0.0) } else { start };
         }
         let frozen = self.frozen();
@@ -234,16 +228,16 @@ impl<const N: usize> Balance<N> {
     }
 
     /// A guess that is above the solution, for a gate above the flat bands.
-    pub(super) fn guess(&self) -> f64 {
+    pub(crate) fn guess(&self) -> f64 {
         let above = self.gate.value - self.bulk.value;
-        let (beta, body, gate) = (self.beta, self.body.value, self.gate.value);
+        let (beta, body, gate) = (self.beta.value, self.body.value, self.gate.value);
         let scale = body * body * beta;
         let inner = 1.0 + 4.0 * (beta * above - 1.0) / (scale * beta);
         let depleted = gate + scale * 0.5 * (1.0 - inner.max(ROUNDING).sqrt());
         if beta * (depleted - self.bulk.value) < WEAK {
             return self.bulk.value + above / (1.0 + BULK[1] * body * beta);
         }
-        let strong = (gate / body).powi(2) / self.minority;
+        let strong = (gate / body).powi(2) / self.minority.value;
         if gate <= 0.0 || strong <= 1.0 {
             return depleted;
         }
@@ -255,13 +249,13 @@ impl<const N: usize> Balance<N> {
 /// The potential where the gate gathers carriers of the kind of the bulk, as
 /// the solution of an equation of third degree. `scale` is the inverse of
 /// [`Balance::body`] in thermal voltages, and `least` its lowest value.
-pub(super) fn accumulated<const N: usize>(
-    beta: f64,
+pub(crate) fn accumulated<const N: usize>(
+    beta: Dual<N>,
     above: Dual<N>,
     scale: Dual<N>,
     least: Dual<N>,
 ) -> Dual<N> {
-    const ROOT: f64 = 1.414_213_562_373_095;
+    const ROOT: f64 = std::f64::consts::SQRT_2;
     let inner = 2.0 + 3.0 * ROOT * scale;
     let shifted = 9.0 * scale * (beta * above - 2.0);
     let first = 7.0 * ROOT - shifted;

@@ -9,30 +9,12 @@ use super::card::Card;
 use super::channel::Channel;
 use super::law::Law;
 use super::threshold::Frame;
-use crate::common::constants::{CHARGE, LAST_EXPONENT, ROUNDING, SILICON};
+use crate::common::constants::{CHARGE, ROUNDING, SILICON};
+use crate::common::tunnelling::{cubic_onset, tunnelled};
 use crate::common::{SMALL, above_zero};
 
 /// Lowest voltage across the oxide that a charge makes: `VgVt_small`.
 const LEAST_OVERDRIVE: f64 = 1e-12;
-
-/// `x² exp(-barrier / x^power)`, and zero where that is far too small.
-fn tunnelled<const N: usize>(x: Dual<N>, barrier: f64, power: f64) -> Dual<N> {
-    let raised = if power == 1.0 { x } else { x.powf(power) };
-    let exponent = -barrier / raised;
-    if exponent.value < -LAST_EXPONENT {
-        return Dual::constant(0.0);
-    }
-    x.square() * exponent.exp()
-}
-
-/// `v³ / (v³ + 1/2)` above zero.
-fn cubic_onset<const N: usize>(v: Dual<N>) -> Dual<N> {
-    if v.value <= 0.0 {
-        return Dual::constant(0.0);
-    }
-    let cube = v.square() * v;
-    cube / (cube + 0.5)
-}
 
 impl Law {
     /// The current from drain to bulk by impact ionisation: `isub`.
@@ -67,8 +49,9 @@ impl Law {
             return Dual::constant(0.0);
         }
         let volts = self.p.ibpc1 * (1.0 + self.p.ibpc2 * channel.surface.shift.total) * impact;
-        let part =
-            |layer: &super::potential::Layer<N>| (layer.cube - 0.5 * layer.bulk) / layer.square;
+        let part = |layer: &crate::common::potential::Layer<N>| {
+            (layer.cube - 0.5 * layer.bulk) / layer.square
+        };
         let drift = self.heat.charge * self.heat.beta * volts * (part(drain) - part(source));
         self.width_by_length(channel.length) * drift * channel.mobility.actual
     }
@@ -88,7 +71,7 @@ impl Law {
         [
             half + self.to_diffusion(card, volts.gate),
             half + self.to_diffusion(card, volts.gate - volts.drain),
-            -self.from_bulk(card, frame),
+            -self.bulk_to_gate(card, frame),
         ]
     }
 
@@ -126,7 +109,7 @@ impl Law {
         }
         let factor = p.gleak1 / root * CHARGE * area * plain.gleak7 / (plain.gleak7 + area);
         let by_drain = p.gleak6 / (p.gleak6 + frame.drain);
-        factor * by_drain * charge.sqrt() * tunnelled(field, p.gleak2 * cube, 1.0)
+        factor * by_drain * charge.sqrt() * tunnelled(field, Dual::constant(p.gleak2 * cube), 1.0)
     }
 
     /// From the gate to source or drain, by the voltage between them.
@@ -138,11 +121,11 @@ impl Law {
     }
 
     /// From the bulk to the gate: `Igb`.
-    fn from_bulk<const N: usize>(&self, card: &Card, frame: &Frame<N>) -> Dual<N> {
+    fn bulk_to_gate<const N: usize>(&self, card: &Card, frame: &Frame<N>) -> Dual<N> {
         let (plain, p, size) = (&card.plain, &self.p, &self.size);
         let volts = frame.volts.bulk - frame.volts.gate + p.vfbc + plain.glkb3;
         let field = above_zero(volts / plain.tox, 1e-2) + SMALL;
-        p.glkb1 * size.whole_width * size.length * tunnelled(field, p.glkb2, 1.0)
+        p.glkb1 * size.whole_width * size.length * tunnelled(field, Dual::constant(p.glkb2), 1.0)
     }
 
     /// Currents from drain and source to the bulk at the surface below the
@@ -166,7 +149,9 @@ impl Law {
         let at = |lateral: Dual<N>, gate: Dual<N>, to_bulk: Dual<N>| {
             let across = plain.gidl3 * lateral - gate + common;
             let field = above_zero(across / plain.tox, 1.0) + SMALL;
-            factor * tunnelled(field, self.p.gidl2 * cube, plain.gidl7) * cubic_onset(to_bulk)
+            factor
+                * tunnelled(field, Dual::constant(self.p.gidl2 * cube), plain.gidl7)
+                * cubic_onset(to_bulk)
         };
         [
             at(volts.drain, volts.gate, volts.drain - volts.bulk),

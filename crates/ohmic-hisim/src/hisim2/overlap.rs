@@ -6,14 +6,16 @@
 
 use ohmic_models::kit::Dual;
 
-use super::card::{Card, OverlapSolution};
-use super::channel::{Channel, weight};
+use super::card::Card;
+use super::channel::Channel;
 use super::law::Law;
-use super::potential::{Balance, STRONG, WEAK, accumulated};
 use super::threshold::Frame;
 use super::voltages::{Bound, bent};
 use crate::common::constants::{ROUNDING, SILICON};
-use crate::common::{SMALL, upper};
+use crate::common::inversion::weight;
+use crate::common::overlap_layer::Covered;
+use crate::common::potential::{STRONG, WEAK};
+use crate::common::upper;
 
 /// The charge below an overlap in coulombs.
 #[derive(Clone, Copy, Debug)]
@@ -33,64 +35,20 @@ impl Law {
     /// The charge at one end by the voltages `gate` and `end` above the bulk.
     pub(super) fn overlap(&self, card: &Card, bound: Bound, volts: [f64; 2]) -> Overlap {
         let [gate, end] = Dual::variables(volts);
-        let (beta, oxide) = (self.heat.beta, self.size.oxide);
         // The roles of bulk and end are those of a channel of the other kind.
         let base = bent(-end - ROUNDING, bound).0 + 1e-12;
-        let gate = self.p.vfbover - gate;
-        let above = gate - base;
-        let (whole, depleted) = if above.value < 0.0 {
-            let least = self.heat.gap - 2.0 / beta * (self.p.nover / self.heat.intrinsic).ln();
-            let scale = Dual::constant(oxide / (beta * self.heat.overlap_charge));
-            let surface = accumulated(beta, above, scale, Dual::constant(least));
-            let charge = oxide * (above - surface);
-            (charge, charge)
-        } else if card.choices.overlap_solution == OverlapSolution::Exact {
-            let balance = Balance {
-                beta,
-                gate,
-                bulk: base,
-                end: Dual::constant(0.0),
-                body: Dual::constant(self.heat.overlap_charge / oxide),
-                minority: (self.heat.intrinsic / self.p.nover).powi(2),
-            };
-            let layer = balance.layer(balance.solve(balance.guess()));
-            let depleted = self.heat.overlap_charge * layer.bulk;
-            (depleted + self.heat.overlap_charge * layer.channel(), depleted)
-        } else {
-            let chi = self.overlap_potential(card, above, base);
-            let square = chi - 1.0 + (-chi).exp();
-            let square = if square.value < ROUNDING { Dual::constant(ROUNDING) } else { square };
-            (oxide * (above - chi / beta), self.heat.overlap_charge * square.sqrt())
+        let (heat, beta) = (&self.heat, Dual::constant(self.heat.beta));
+        let covered = Covered {
+            beta,
+            oxide: self.size.oxide,
+            constant: Dual::constant(heat.overlap_charge),
+            minority: Dual::constant((heat.intrinsic / self.p.nover).powi(2)),
+            gap: Dual::constant(heat.gap),
         };
+        let solution = card.choices.overlap_solution;
+        let [whole, depleted] = covered.charges(self.p.vfbover - gate, base, solution).0;
         let area = self.size.whole_width * self.p.lover;
         Overlap { whole: whole * area, diffusion: depleted * area }
-    }
-
-    /// The potential below the overlap in thermal voltages, by formulas.
-    fn overlap_potential(&self, card: &Card, above: Dual<2>, base: Dual<2>) -> Dual<2> {
-        let beta = self.heat.beta;
-        let body = self.heat.overlap_charge / self.size.oxide;
-        let scale = (body * beta).powi(2);
-        let x = beta * above;
-        let mut chi = Dual::constant(WEAK);
-        for _ in 0..2 {
-            let inner = 1.0 + 4.0 * (x - 1.0 + (-chi).exp()) / scale;
-            let inner = if inner.value < ROUNDING { Dual::constant(ROUNDING) } else { inner };
-            chi = x + 0.5 * scale * (1.0 - inner.sqrt());
-        }
-        if chi.value < WEAK {
-            chi = weak_potential(above / body, 1.0 / (beta * body));
-        }
-        if card.choices.overlap_solution == OverlapSolution::WithoutInversion {
-            return chi;
-        }
-        let minority = (self.heat.intrinsic / self.p.nover).powi(2);
-        let carriers = minority * ((beta * base).exp() + SMALL) * scale;
-        let inverted =
-            |psi: Dual<2>| (carriers + psi.square()).ln() - (minority * scale).ln() - beta * base;
-        let psi = beta * (above + 0.1);
-        let first = upper(inverted(psi), psi, 1.0);
-        upper(chi, inverted(psi - first + beta * 0.1), 0.06)
     }
 
     /// Charges between the gate and both ends, which depend on the potential in
@@ -165,25 +123,4 @@ impl Law {
         }
         charge * frame.symmetry
     }
-}
-
-/// The potential where the overlap is only a little depleted, by the solution of
-/// an equation of third degree. `drive` and `thermal` are voltages by the
-/// constant of the doping.
-fn weak_potential(drive: Dual<2>, thermal: f64) -> Dual<2> {
-    let edge = (-WEAK).exp();
-    let root = std::f64::consts::SQRT_2;
-    let third = 1.0 / (9.0 * root) - (5.0 + 7.0 * edge) / (54.0 * (2.0 + edge).sqrt());
-    let second = (1.0 + edge) / (2.0 * (2.0 + edge).sqrt()) - root / 3.0;
-    let first = 1.0 / root + thermal;
-    let half = second.powi(3) / (27.0 * third.powi(3))
-        - second * first / (6.0 * third * third)
-        - drive / (2.0 * third);
-    let depth = (3.0 * third * first - second * second) / (9.0 * third * third);
-    let discriminant = (half.square() + depth.powi(3)).sqrt();
-    let part = |x: Dual<2>| {
-        let size = x.value.abs().cbrt();
-        x.chain(size.copysign(x.value), 1.0 / (3.0 * size * size))
-    };
-    part(discriminant - half) - part(discriminant + half) - second / (3.0 * third)
 }

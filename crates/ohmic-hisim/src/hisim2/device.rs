@@ -19,9 +19,9 @@ use super::evaluation::Evaluation;
 use super::instance::{Instance, SUBSTRATE};
 use super::junction::Junction;
 use super::law::Law;
-use super::noise::Noise;
 use super::voltages::Bound;
 use super::wiring::{Nodes, Shape, Wiring};
+use crate::common::noise::Noise;
 
 /// Positions of the voltages among the controls.
 const GATE: usize = 0;

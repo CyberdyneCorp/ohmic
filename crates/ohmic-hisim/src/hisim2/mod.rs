@@ -13,7 +13,6 @@ mod leakage;
 mod noise;
 mod overlap;
 mod parameters;
-mod potential;
 mod query;
 mod size;
 mod thermal;

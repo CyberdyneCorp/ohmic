@@ -7,10 +7,14 @@ use ohmic_models::kit::Dual;
 
 use super::card::{Card, Resistances};
 use super::law::{Law, Volts};
-use super::potential::{Balance, Layer, STRONG, WEAK, accumulated};
 use super::threshold::{Frame, Shift};
 use crate::common::constants::{CHARGE, ROUNDING, SILICON};
-use crate::common::{SMALL, above_zero, balanced, power, saturated};
+use crate::common::inversion::{
+    Mobility, Path, PinchOff, field_along, low_mobility, mobile_charge, not_below_zero,
+    smoothly_below, weight,
+};
+use crate::common::potential::{Balance, Layer, WEAK, accumulated};
+use crate::common::{SMALL, above_zero, balanced};
 
 /// Keeps the charge of the channel off zero, in coulombs per square metre.
 const LEAST_CHARGE: f64 = 1e-200;
@@ -60,32 +64,6 @@ pub(super) struct Channel<const N: usize> {
     pub(super) current: Dual<N>,
 }
 
-/// The mobility in m²/(V s) at a low field and here, and the field in V/m.
-#[derive(Clone, Copy, Debug)]
-pub(super) struct Mobility<const N: usize> {
-    pub(super) low: Dual<N>,
-    pub(super) actual: Dual<N>,
-    pub(super) field: Dual<N>,
-}
-
-/// The parts that integrals along the channel have in common.
-struct Integrals<const N: usize> {
-    /// `F10`, how much it is above the root of the charge at the source, `F11`
-    /// and `Fdd`.
-    first: Dual<N>,
-    gained: Dual<N>,
-    second: Dual<N>,
-    current: Dual<N>,
-}
-
-/// Charges and length before they are joined with those of weak inversion.
-struct Strong<const N: usize> {
-    bulk: Dual<N>,
-    mobile: Dual<N>,
-    share: Dual<N>,
-    pinched: Dual<N>,
-}
-
 impl<const N: usize> Surface<N> {
     /// The potential at the drain: `Psl`.
     pub(super) fn drain(&self) -> Dual<N> {
@@ -110,17 +88,18 @@ impl Law {
         if gate.value < volts.bulk.value {
             let scale = (heat.beta * frame.body).recip();
             let source =
-                accumulated(heat.beta, gate - volts.bulk, scale, frame.least()) + volts.bulk;
+                accumulated(Dual::constant(heat.beta), gate - volts.bulk, scale, frame.least())
+                    + volts.bulk;
             let rise = Dual::constant(0.0);
             return Surface { shift, gate, source, rise, layers: None };
         }
         let balance = Balance {
-            beta: heat.beta,
+            beta: Dual::constant(heat.beta),
             gate,
             bulk: volts.bulk,
             end: Dual::constant(0.0),
             body: frame.body,
-            minority: heat.minority,
+            minority: Dual::constant(heat.minority),
         };
         let source = balance.solve(guess.map_or_else(|| balance.guess(), |guess| guess[0]));
         let end = self.saturated_drain(frame, frame.gate + more);
@@ -219,7 +198,7 @@ impl Law {
             pinch: none,
             length: Dual::constant(self.size.length),
             edge: self.pinch_off(frame, &surface),
-            mobility: Mobility { low: none, actual: none, field: none },
+            mobility: Mobility::none(),
             current: none,
         }
     }
@@ -233,28 +212,33 @@ impl Law {
         layers: &[Layer<N>; 2],
     ) -> Channel<N> {
         let heat = &self.heat;
-        let [source, drain] = layers;
+        let source = &layers[0];
         let at_source = heat.charge * source.channel() + LEAST_CHARGE;
         let overdrive = at_source / frame.oxide;
-        let integrals = self.integrals(frame, &surface, source, drain);
-        let drift = surface.rise * integrals.current;
+        let path = Path {
+            beta: Dual::constant(heat.beta),
+            constant: Dual::constant(heat.charge),
+            oxide: frame.oxide,
+            gate: surface.gate,
+            source: surface.source,
+            rise: surface.rise,
+            layers: *layers,
+        };
+        let integrals = path.integrals();
+        let drift = path.drift(&integrals);
         let none = Dual::constant(0.0);
         // The first part of weak inversion has the charges of the source.
         let blend = weight(source.chi);
         let conducts = source.chi.value >= WEAK;
         let edge = self.pinch_off(frame, &surface);
-        let delta = 2.0 * frame.body * integrals.gained;
-        let pinch = 1.0 - saturated((surface.rise + delta) / overdrive, 1.0, 8);
-        let strong = Strong {
-            bulk: self.bulk_charge_along(frame, &surface, source, &integrals),
-            pinched: self.pinched_length(frame, &surface, edge, at_source, drift),
-            ..mobile_charge(overdrive * frame.oxide, pinch)
-        };
+        let pinch = path.pinch(&integrals, overdrive);
+        let [strong_mobile, strong_share] = mobile_charge(overdrive * frame.oxide, pinch);
+        let pinched = self.pinched_length(frame, &surface, edge, at_source, drift);
         let join = |strong: Dual<N>, weak: Dual<N>| weak + blend * (strong - weak);
-        let bulk = not_below_zero(join(strong.bulk, heat.charge * source.bulk));
-        let mobile = not_below_zero(join(strong.mobile, at_source));
-        let share = join(strong.share, Dual::constant(0.5));
-        let length = self.size.length - join(strong.pinched, none);
+        let bulk = not_below_zero(join(path.bulk_charge(&integrals), heat.charge * source.bulk));
+        let mobile = not_below_zero(join(strong_mobile, at_source));
+        let share = join(strong_share, Dual::constant(0.5));
+        let length = self.size.length - join(pinched, none);
         let length = if length.value < 1e-9 { Dual::constant(1e-9) } else { length };
         let mut channel = Channel {
             surface,
@@ -270,55 +254,12 @@ impl Law {
             pinch,
             length,
             edge,
-            mobility: Mobility { low: none, actual: none, field: none },
+            mobility: Mobility::none(),
             current: none,
         };
         channel.mobility = self.mobility(card, &channel);
         channel.current = self.current(card, frame, &channel);
         channel
-    }
-
-    /// `F10`, `F11` and `Fdd`: the integrals over the potential, by its rise.
-    fn integrals<const N: usize>(
-        &self,
-        frame: &Frame<N>,
-        surface: &Surface<N>,
-        source: &Layer<N>,
-        drain: &Layer<N>,
-    ) -> Integrals<N> {
-        let heat = &self.heat;
-        let eta = heat.beta * surface.rise / source.square;
-        let root = (eta + 1.0).sqrt();
-        let cube = root * (eta + 1.0);
-        let ending = eta * (3.0 + eta);
-        let fifth = cube * (eta + 1.0);
-        let zeroth = (root + 1.0).recip() / source.bulk;
-        let first = 2.0 / 3.0 * source.bulk * (3.0 + ending) / (cube + 1.0);
-        // The same without a loss of digits, which counts in weak inversion.
-        let less = 2.0 + 2.0 / 3.0 * eta - (3.0 + ending) / (cube + 1.0);
-        let gained = source.bulk * eta * less / (cube + 1.0);
-        let third = 4.0 / (15.0 * heat.beta)
-            * source.cube
-            * (5.0 + eta * (10.0 + eta * (10.0 + eta * (5.0 + eta))))
-            / (fifth + 1.0);
-        let second = surface.source * first + 2.0 / 3.0 * heat.volts * drain.cube - third;
-        let above = surface.gate + heat.volts - 0.5 * (2.0 * surface.source + surface.rise);
-        let current = heat.beta * frame.oxide * above + heat.beta * heat.charge * (zeroth - first);
-        Integrals { first, gained, second, current }
-    }
-
-    /// `Qbu` in strong inversion.
-    fn bulk_charge_along<const N: usize>(
-        &self,
-        frame: &Frame<N>,
-        surface: &Surface<N>,
-        source: &Layer<N>,
-        integrals: &Integrals<N>,
-    ) -> Dual<N> {
-        let (beta, charge) = (self.heat.beta, self.heat.charge);
-        let by_gate = (surface.gate + self.heat.volts) * integrals.first - integrals.second;
-        let own = 1.5 - (source.square + 1.0) - 0.5 * beta * surface.rise;
-        beta * charge * (charge * own + frame.oxide * by_gate) / integrals.current
     }
 
     /// The potential where the channel is pinched off: `Psdl`.
@@ -350,24 +291,22 @@ impl Law {
         at_source: Dual<N>,
         drift: Dual<N>,
     ) -> Dual<N> {
-        /// Square of the field where the velocity saturates: `E0`.
-        const FIELD: f64 = 1e9;
         if !self.has_modulation() {
             return Dual::constant(0.0);
         }
         let size = &self.size;
-        let doping = CHARGE * size.doping;
         let drain = surface.drain();
-        let width = size.depletion * (drain - frame.volts.bulk).sqrt();
-        let layer = SILICON / (self.p.clm2 * doping + self.p.clm3 * at_source / width);
-        let beyond = edge - drain;
-        let field = drift / (self.heat.beta * at_source);
-        let curvature = 2.0 * doping / SILICON * beyond;
-        let slope = (2.0 * field + (curvature + FIELD) * layer) / size.length * layer;
-        let square = 4.0 * (curvature + FIELD) * layer.square();
-        let root = (slope.square() + square).sqrt();
-        // The difference of root and slope, without a loss of digits.
-        0.5 * square / (root + slope) * frame.symmetry * size.modulation
+        let layer = PinchOff {
+            parameters: [self.p.clm2, self.p.clm3],
+            doping: size.doping,
+            depletion: size.depletion,
+            length: size.length,
+            field: 1e9,
+        };
+        let gradient = drift / (self.heat.beta * at_source);
+        layer.length(edge - drain, drain - frame.volts.bulk, at_source, gradient)
+            * frame.symmetry
+            * size.modulation
     }
 
     /// The mobility at the mean field across the channel.
@@ -376,12 +315,11 @@ impl Law {
         let [of_bulk, of_channel] = size.shares.map(|share| share / 1e2);
         let across = of_bulk * channel.bulk + of_channel * channel.mobile;
         let field = across / self.by_drain(card, channel.surface.rise);
-        let coulomb = size.coulomb[0] + size.coulomb[1] * channel.mobile / (CHARGE * 1e15);
-        let resistance = coulomb.recip()
-            + self.heat.phonon * power(field, plain.mueph0)
-            + power(field, size.surface) / self.p.muesr1;
-        let low = 1e-4 / resistance;
-        let along = channel.drift / (self.heat.beta * (channel.at_source + SMALL) * channel.length);
+        let phonon = (Dual::constant(self.heat.phonon), plain.mueph0);
+        let surface = (self.p.muesr1, size.surface);
+        let low = low_mobility(field, channel.mobile, size.coulomb, phonon, surface);
+        let beta = Dual::constant(self.heat.beta);
+        let along = field_along(channel.drift, beta, channel.at_source, channel.length);
         self.slowed(card, low, along)
     }
 
@@ -398,10 +336,7 @@ impl Law {
         low: Dual<N>,
         along: Dual<N>,
     ) -> Mobility<N> {
-        let most = self.heat.velocity;
-        let least = 0.2 * most / low;
-        let field = (along.square() + least.square()).sqrt();
-        Mobility { low, actual: low / slowing(low * field / most, card.plain.bb), field }
+        Mobility::slowed(low, along, Dual::constant(self.heat.velocity), card.plain.bb)
     }
 
     /// Factor from `Idd` to amperes, without the mobility: `betaWL`.
@@ -545,59 +480,5 @@ fn inside<const N: usize>(volts: Volts<N>, series: [f64; 2], current: Dual<N>) -
         drain: if across.value < 0.0 { Dual::constant(0.0) } else { across },
         bulk: volts.bulk - current * source,
         follows: volts.follows,
-    }
-}
-
-/// `x / (1 + (x / edge)^power)^(1 / power)` for `x` and `edge` above zero.
-pub(super) fn smoothly_below<const N: usize>(x: Dual<N>, edge: Dual<N>, power: f64) -> Dual<N> {
-    if x.value <= 0.0 {
-        return x;
-    }
-    let ratio = x.value / edge.value;
-    let raised = ratio.powf(power);
-    let share = (1.0 + raised).powf(-1.0 / power);
-    let by_x = share / (1.0 + raised);
-    Dual::of_two(x.value * share, (x, by_x), (edge, by_x * raised * ratio))
-}
-
-/// `(1 + x^power)^(1 / power)`.
-pub(super) fn slowing<const N: usize>(x: Dual<N>, power: f64) -> Dual<N> {
-    if power == 1.0 {
-        1.0 + x
-    } else if power == 2.0 {
-        (1.0 + x.square()).sqrt()
-    } else {
-        (1.0 + x.powf(power)).powf(1.0 / power)
-    }
-}
-
-/// How much strong inversion counts between the ends of weak inversion: `FD2`.
-pub(super) fn weight<const N: usize>(chi: Dual<N>) -> Dual<N> {
-    if chi.value >= STRONG {
-        return Dual::constant(1.0);
-    }
-    if chi.value <= WEAK {
-        return Dual::constant(0.0);
-    }
-    let x = (chi - WEAK) / (STRONG - WEAK);
-    x.square() * x * (10.0 + x * (x * 6.0 - 15.0))
-}
-
-fn not_below_zero<const N: usize>(x: Dual<N>) -> Dual<N> {
-    if x.value < 0.0 { Dual::constant(0.0) } else { x }
-}
-
-/// The charge of the channel, and the part of the drain, for a charge that
-/// falls from `at_source` to the share `pinch` of it.
-fn mobile_charge<const N: usize>(at_source: Dual<N>, pinch: Dual<N>) -> Strong<N> {
-    let square = 1.0 + pinch * (1.0 + pinch);
-    let sum = 1.0 + pinch;
-    let share = 0.6 - 0.4 * (0.5 + pinch) / (sum * square);
-    let none = Dual::constant(0.0);
-    Strong {
-        bulk: none,
-        mobile: 2.0 / 3.0 * at_source * square / sum,
-        share: if share.value > 0.5 { Dual::constant(0.5) } else { share },
-        pinched: none,
     }
 }

@@ -8,9 +8,9 @@ use ohmic_models::kit::Dual;
 
 use super::card::{Card, Resistances};
 use super::law::Law;
-use super::noise::Noise;
 use super::voltages::LOWEST;
 use crate::common::SMALL;
+use crate::common::noise::Noise;
 
 /// Currents and charges by `vgs`, `vds` and `vbs`, from the end that acts as the
 /// source, with the sign of an n-channel transistor.

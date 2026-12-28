@@ -10,6 +10,7 @@ use ohmic_models::kit::{CELSIUS, Reader};
 
 use super::parameters::{Kind, Plain, Scales, Sized};
 use crate::common::InverseSize;
+use crate::common::overlap_layer::OverlapSolution;
 
 /// Square centimetres per square metre, and so on.
 const PER_AREA: f64 = 1e4;
@@ -67,17 +68,6 @@ pub(super) struct Choices {
     /// Resistances of gate and substrate: `corg`, `corbnet`.
     pub(super) gate_resistance: bool,
     pub(super) substrate_resistance: bool,
-}
-
-/// How the potential below an overlap is found: `coqovsm`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum OverlapSolution {
-    /// By a formula without an inversion layer.
-    WithoutInversion,
-    /// By iterations.
-    Exact,
-    /// By a formula.
-    Formula,
 }
 
 /// A card.
