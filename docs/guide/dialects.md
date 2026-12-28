@@ -9,7 +9,7 @@ and a few symbols with another meaning. A dialect tells Ohmic to read them as th
 | --- | --- |
 | Command line | `ohmic run -d pspice deck.cir`, or `--dialect pspice`; also for `check` and `sweep` |
 | Netlist | `.options dialect=pspice`, in the main file and on one line |
-| `.spiceinit` in the folder of the netlist | `set ngbehavior=psa`, as for ngspice. A note says that it was found. Nothing else in the file has an effect. Only the command line reads it |
+| `.spiceinit` in the folder of the netlist | `set ngbehavior=psa`, as for ngspice. A note says that it was found. Nothing else in the file has an effect. Only `ohmic run`, `check` and `sweep` read it, not the terminal interface or the server |
 | Script | `set ngbehavior=psa` before `source`: `ps`, `lt` and `hs`, with or without the `a` |
 | [Server](server.md) | The field `dialect` |
 | Rust | `LoadContext::dialect`, or `Session::open_in` |
