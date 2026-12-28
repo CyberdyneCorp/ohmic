@@ -291,6 +291,8 @@ is evaluated once more at each finished point. The results stay the same bit for
 `.github/workflows/pages.yml` tests the page for every pull request and publishes it from `main`.
 The drawing has [sliders](guide/browser.md) for its values, gates, flip-flops and blocks with Verilog. The oscilloscope compares
 a run with one that was kept, and the page has a layout for phones.
+The lessons of the [tutorial](tutorial/README.md) run on their pages by themselves, with sliders, steps to try, questions that the
+simulation checks, and voltages and charges on the drawings. Comments in the Markdown describe all of these, and the tests run them.
 
 ### Coverage of the ngspice examples
 

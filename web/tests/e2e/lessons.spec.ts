@@ -1,7 +1,7 @@
 /** Lessons that run: results without a click, sliders, steps, questions and drawings that move. */
 
 import { expect, type Page, test } from "@playwright/test";
-import { expectGoodPage, lamp, open, run, setNetlist } from "./helpers";
+import { expectGoodPage, lamp, open, setNetlist } from "./helpers";
 
 const FIRST = "docs/tutorial/first-circuit/";
 const circuit = (page: Page, index = 0) => page.locator("[data-circuit]").nth(index);
@@ -167,8 +167,10 @@ test("a click on Run right after a change does not stop what began by itself", a
   await expect(lamp(page)).toHaveText(/^Finished in/);
   // Some seconds, so that it still runs when the click comes.
   await setNetlist(page, "Slow\nV1 a 0 sin(0 1 1k)\nR1 a b 1k\nC1 b 0 1n\n.tran 1u 400m 0 0.1u\n.print tran v(b)\n.end\n");
-  await expect(lamp(page)).not.toHaveText(/^Finished in/);
-  await run(page);
+  const box = (await page.getByRole("button", { name: "Run the circuit" }).boundingBox())!;
+  await expect(lamp(page)).toHaveText(/^Running/);
+  // Where somebody aims who saw Run there.
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   await expect(lamp(page)).toHaveText(/^Finished in/, { timeout: 60_000 });
   check();
 });
