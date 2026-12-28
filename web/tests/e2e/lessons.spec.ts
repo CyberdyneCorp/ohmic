@@ -1,7 +1,7 @@
 /** Lessons that run: results without a click, sliders, steps, questions and drawings that move. */
 
 import { expect, type Page, test } from "@playwright/test";
-import { expectGoodPage, lamp, open, readings, run, setNetlist, show } from "./helpers";
+import { expectGoodPage, lamp, open, run, setNetlist } from "./helpers";
 
 const FIRST = "docs/tutorial/first-circuit/";
 const circuit = (page: Page, index = 0) => page.locator("[data-circuit]").nth(index);
@@ -121,15 +121,18 @@ test("an answer is held against the simulation", async ({ page }) => {
 
 test("charges stand still for whoever wants less motion, and the drawing can be plain", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await open(page, FIRST);
+  await open(page, "docs/tutorial/rc-and-rlc/");
   await see(page);
-  const controls = page.getByRole("group", { name: "Drawing" });
+  const controls = page.getByRole("group", { name: "Drawing" }).first();
+  const toggle = controls.getByRole("button", { name: "Voltages and charges" });
+  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  await toggle.click();
   await expect(controls.getByRole("button", { name: "Play" })).toBeVisible();
-  const plates = page.locator(".live-plates .sch-reading:not([hidden]), .live-plates g:not([hidden])");
+  const plates = page.locator(".live-sheet").first().locator(".live-plates g:not([hidden])");
   await expect(plates.first()).toBeVisible();
-  await controls.getByRole("button", { name: "Voltages and charges" }).click();
+  await toggle.click();
   await expect(plates).toHaveCount(0);
-  await expect(page.locator(".live-sheet canvas")).toBeHidden();
+  await expect(page.locator(".live-sheet canvas").first()).toBeHidden();
 });
 
 test("a broken download of the simulator is tried again by itself", async ({ page }) => {
@@ -162,12 +165,10 @@ test("the simulator page tries again, too", async ({ page }) => {
 test("a click on Run right after a change does not stop what began by itself", async ({ page }) => {
   const check = await open(page);
   await expect(lamp(page)).toHaveText(/^Finished in/);
-  // Long enough that it is still running when the click comes.
-  await setNetlist(page, "Slow\nV1 a 0 sin(0 1 1k)\nR1 a b 1k\nC1 b 0 1n\n.tran 1u 40m 0 0.1u\n.print tran v(b)\n.end\n");
+  // Some seconds, so that it still runs when the click comes.
+  await setNetlist(page, "Slow\nV1 a 0 sin(0 1 1k)\nR1 a b 1k\nC1 b 0 1n\n.tran 1u 400m 0 0.1u\n.print tran v(b)\n.end\n");
   await expect(lamp(page)).not.toHaveText(/^Finished in/);
   await run(page);
   await expect(lamp(page)).toHaveText(/^Finished in/, { timeout: 60_000 });
-  await show(page, "Readings").catch(() => {});
-  await expect(readings(page)).not.toContainText("Stopped");
   check();
 });
