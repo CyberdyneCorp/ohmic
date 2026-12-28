@@ -93,6 +93,16 @@ fn a_diode_in_breakdown_holds_its_voltage() {
     }
 }
 
+/// In ngspice, `.dc temp` leaves the device behind. This is its value with `.options temp`.
+#[test]
+fn a_sweep_of_the_temperature_reaches_the_device() {
+    let found = table("V1 a 0 0.5\nD1 a 0 step area=100\n.dc temp 27 100 73\n.save i(v1)");
+    let alone = table("V1 a 0 0.5\nD1 a 0 step area=100\n.options temp=100\n.op\n.save i(v1)");
+    let swept = column(&found, "i(v1)");
+    close(swept[1], column(&alone, "i(v1)")[0], 1e-6);
+    assert!(swept[1] / swept[0] > 100.0, "{swept:?}");
+}
+
 #[test]
 fn small_signals_are_those_of_ngspice() {
     let circuit = "V1 a 0 dc 0.7 ac 1\nD1 a 0 step area=100\n.ac dec 1 1meg 10g\n.save i(v1)";

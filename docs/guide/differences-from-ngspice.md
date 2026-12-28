@@ -249,6 +249,7 @@ ngspice has `numd` only in builds with `--enable-cider`. Its five examples in on
 | Subject | ngspice | Ohmic |
 | --- | --- | --- |
 | `auger` or `conctau` without `srh` | No recombination at all | Auger recombination alone; `conctau` alone gives a warning |
+| `.dc temp` | The device does not follow: 0.87 nA instead of 0.96 µA at 100 °C in a test | It does, as with `.options temp` |
 | Avalanche breakdown | No solution | The voltage stays at the breakdown voltage, with a resistor in series |
 | States in the bands of GaAs, `nc` and `nv` | Constant | Grow with the temperature to the power of 1.5 |
 | Mobility of `majority` holes and `minority` electrons | Not used in one dimension, silently | The same, with a warning if a card sets it |

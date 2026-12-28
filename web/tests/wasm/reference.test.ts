@@ -176,8 +176,31 @@ module both(a, y); input a; output y; electrical a; reg y; initial y = 0; analog
   ...{ "rom.hex": ":0100000001FE\n:00000001FF\n", "grid.txt": "2 2 0 1 0 1 1 2 3 4", "cube.txt": "2 2 2 0 1 0 1 0 1 1 2 3 4 5 6 7 8" },
 };
 
+/** Complete cards for each entry of a model that is made of cards. */
+const CARDS: Record<string, string> = {
+  options: "options defa=1p",
+  "x.mesh": "x.mesh loc=2 n=21",
+  domain: "domain num=1 material=1",
+  material: "material num=1 silicon",
+  doping: "doping unif n.type conc=1e16",
+  models: "models srh",
+  mobility: "mobility material=1 mumax=1000",
+  method: "method itlim=30",
+};
+
+test("cards of a diode from its doping", () => {
+  const names = MODELS.find(({ types }) => types.includes("numd"))?.parameters.map(({ name }) => name) ?? [];
+  expect(names).toEqual(["level", ...Object.keys(CARDS)]);
+  const said = (...more: string[]) => {
+    const cards = ["x.mesh loc=0 n=1", ...Object.values(CARDS), ...more].map((card) => `+ ${card}`);
+    return messages(...BIAS, "D1 a 0 x", ".model x numd level=1", ...cards);
+  };
+  expect(said()).toBe("");
+  expect(said("bogus num=1")).toContain("there is no card `bogus`");
+});
+
 describe("model parameters", () => {
-  const cases = MODELS.flatMap(({ types, levels = [""], parameters }) => {
+  const cases = MODELS.filter(({ types }) => !types.includes("numd")).flatMap(({ types, levels = [""], parameters }) => {
     // Some that PSpice checks have no effect, and the reference says so.
     const checked = parameters.filter(({ summary }) => !summary.includes("not checked"));
     const names = checked.flatMap(({ name, aliases }) => [name, ...aliases]);

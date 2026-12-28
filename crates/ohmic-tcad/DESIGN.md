@@ -143,7 +143,7 @@ error that names the card or parameter, never silence.
 | `doping` | `uniform`, `linear`, `gaussian`, `exponential`, `n.type`, `p.type`, `concentration`, `x.low`, `x.high`, `location`, `char.length`, `domains` | `erfc`, files of SUPREM-3 (round 5), `y.*`, `lat.*` (round 3) |
 | `mobility` | `concmodel` `ct`, `ar`, `uf`, `ga`; `fieldmodel` all; the constants | `concmodel=sg`, `init` (round 2), surface constants (round 4) |
 | `models` | `bgn`, `srh`, `conctau`, `auger`, `avalanche`, `concmob`, `fieldmob` | `tempmob` (round 2), `surfmob`, `transmob`, `matchmob` (round 4) |
-| `method` | `ac.analysis`, `itlim`; `devtol`, `frequency` accepted with a warning | `onecarrier` (round 4) |
+| `method` | `ac.analysis`, `itlim` (at least 20); `devtol`, `frequency` accepted with a warning | `onecarrier` (round 4) |
 | `options` | `defa`, `resistor`, `diode`, `tnom` | `base.*`, `bipolar` (round 2), `defw`, `defl`, the other types (round 3), `ic.file`, `unique` (round 5) |
 | `output` | flags for files and statistics accepted with a warning | the files (round 5) |
 | `comment`, `*`, `$`, `#`, `title`, `end` | done | |
@@ -162,6 +162,8 @@ error that names the card or parameter, never silence.
 | all three | `bicmos/`, `parallel/`, `surfmob/Tbicmp*` | 4 |
 
 ## Rounds
+
+The first is done; the others are not begun.
 
 1. The diode in one dimension. Tests: built-in voltage, depletion width and
    capacitance of a step junction; ideal current of a long and of a short
