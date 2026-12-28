@@ -15,7 +15,7 @@ BSIM1, BSIM2, [BSIM3 and BSIM4](docs/guide/netlist.md#bsim3-and-bsim4) and
 [BSIMSOI](docs/guide/netlist.md#transistors-on-an-insulator), the latter three also in bins, as the open PDKs
 [SKY130 and GF180MCU](docs/guide/pdk.md) have them. Models in [Verilog-A](docs/guide/verilog-a.md), such as PSP103 of IHP SG13G2
 and the [open models](docs/guide/verilog-a.md#checked-models) BSIM-BULK, BSIM-CMG, BSIM-SOI 4.7 and MEXTRAM,
-are compiled from their source text. [Digital modules in Verilog](docs/guide/verilog.md) run beside the analog circuit, and
+are compiled from their source text. Digital modules in [Verilog](docs/guide/verilog.md) and [SystemVerilog](docs/guide/systemverilog.md) run beside the analog circuit, and
 [modules in Verilog-AMS](docs/guide/verilog-ams.md) have analog and digital parts. The
 [roadmap](docs/plan.md) shows what comes next.
 

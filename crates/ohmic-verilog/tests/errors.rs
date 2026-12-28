@@ -272,6 +272,30 @@ fn mistakes_in_specify_blocks() {
 }
 
 #[test]
+fn rows_of_a_primitive_that_contradict_each_other_give_a_warning() {
+    let warnings = |rows: &str| -> Vec<String> {
+        let text = format!(
+            "module m; endmodule primitive p(q, d, c); output q; reg q; input d, c; table\n{rows}\n\
+             endtable endprimitive"
+        );
+        let library = Library::parse("test.v", &text, &NoFiles, &Options::default()).unwrap();
+        library.warnings.iter().map(|warning| warning.message.clone()).collect()
+    };
+    // A row without an edge wins over one with it, and rows may say the same twice.
+    assert!(
+        warnings("0 r : ? : 0; 1 r : ? : 1; ? 0 : ? : -; 1 0 : 1 : 1; * ? : ? : -;").is_empty()
+    );
+    let found = warnings("0 r : ? : 0; 1 r : ? : 1; ? (01) : 0 : 1; ? 0 : ? : -; 1 ? : ? : 1;");
+    assert_eq!(
+        found,
+        [
+            "row 3 of the table of `p` gives another output than row 1 for the same inputs",
+            "row 5 of the table of `p` gives another output than row 4 for the same inputs"
+        ]
+    );
+}
+
+#[test]
 fn mistakes_in_primitives() {
     let sequential = "output q; reg q; input d, c; table";
     for (body, part) in [

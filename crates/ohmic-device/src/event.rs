@@ -137,6 +137,10 @@ pub trait EventSide: Send + Sync {
         let _ = token;
     }
 
+    /// Lets the digital devices do what belongs to the end of an analysis in time. Only called at
+    /// rest or after [`accept`](Self::accept).
+    fn end(&mut self) {}
+
     /// What the digital devices have said since the last call. Only called at
     /// rest or after [`accept`](Self::accept).
     fn take_remarks(&mut self) -> Vec<Remark> {

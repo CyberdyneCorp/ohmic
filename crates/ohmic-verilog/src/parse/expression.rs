@@ -10,7 +10,7 @@ use crate::problem::Checked;
 use crate::tree::{Binary, Choice, Expr, ExprKind, Unary, Word};
 
 /// The binary operators with their rank; one of a higher rank binds first.
-const OPERATORS: [(&str, Binary, u8); 25] = [
+const OPERATORS: [(&str, Binary, u8); 27] = [
     ("||", Binary::OrElse, 1),
     ("&&", Binary::AndAlso, 2),
     ("|", Binary::Or, 3),
@@ -22,6 +22,8 @@ const OPERATORS: [(&str, Binary, u8); 25] = [
     ("!=", Binary::NotEqual, 6),
     ("===", Binary::Same, 6),
     ("!==", Binary::NotSame, 6),
+    ("==?", Binary::Fits, 6),
+    ("!=?", Binary::FitsNot, 6),
     ("<", Binary::Less, 7),
     ("<=", Binary::LessEqual, 7),
     (">", Binary::Greater, 7),
@@ -37,6 +39,9 @@ const OPERATORS: [(&str, Binary, u8); 25] = [
     ("%", Binary::Remainder, 10),
     ("**", Binary::Power, 11),
 ];
+
+/// The rank of `<` and its relatives.
+const COMPARED: u8 = 7;
 
 const UNARY: [(&str, Unary); 11] = [
     ("+", Unary::Plus),
@@ -69,7 +74,11 @@ impl Parser {
             let start = parser.place();
             let condition = parser.binary(0)?;
             if !parser.accept("?") {
-                return Ok(condition);
+                return if parser.is_system {
+                    parser.implied(condition, start)
+                } else {
+                    Ok(condition)
+                };
             }
             parser.attributes()?;
             let yes = parser.expression()?;
@@ -85,6 +94,10 @@ impl Parser {
         let start = self.place();
         let mut left = self.unary()?;
         loop {
+            if self.is_system && least <= COMPARED && self.is_word("inside") {
+                left = self.inside_set(left, start)?;
+                continue;
+            }
             // `+:` and `-:` belong to a range.
             let Kind::Sign(sign) = self.kind() else { return Ok(left) };
             let found = OPERATORS.iter().find(|(text, _, rank)| text == sign && *rank >= least);
@@ -112,6 +125,10 @@ impl Parser {
     }
 
     fn primary(&mut self) -> Checked<Expr> {
+        if self.is_system { self.system_primary() } else { self.plain_primary() }
+    }
+
+    pub(super) fn plain_primary(&mut self) -> Checked<Expr> {
         if let Some(probe) = self.probe()? {
             return Ok(probe);
         }
@@ -149,7 +166,7 @@ impl Parser {
     }
 
     /// A number. A width can come from a macro, and is then a token of its own.
-    fn number(&mut self, text: &str) -> Checked<Expr> {
+    pub(super) fn number(&mut self, text: &str) -> Checked<Expr> {
         let place = self.place();
         self.at += 1;
         let mut text = text.to_owned();
@@ -170,9 +187,9 @@ impl Parser {
     /// A number or a name alone, as a delay may be. What follows in parentheses is no argument.
     pub(super) fn simple_value(&mut self) -> Checked<Expr> {
         if let Kind::Number(text) = self.kind().clone() {
-            return self.number(&text);
+            return if self.is_system { self.system_operand() } else { self.number(&text) };
         }
-        let word = self.name()?;
+        let word = if self.is_system { self.scoped_name()? } else { self.name()? };
         let place = word.place;
         self.node(ExprKind::Name(word, Vec::new()), place, 0)
     }
@@ -260,6 +277,9 @@ impl Parser {
 
     /// What an assignment can change: a name with its choices, or several in braces.
     pub(super) fn target(&mut self) -> Checked<Expr> {
+        if self.is_system {
+            return self.system_target();
+        }
         if self.is_sign("{") {
             return self.nested(Self::concat);
         }
@@ -293,6 +313,6 @@ fn scaled(text: &str) -> Option<Literal> {
     format!("{digits}e{power}").parse().ok().map(Literal::Real)
 }
 
-fn highest(list: &[Expr]) -> u16 {
+pub(super) fn highest(list: &[Expr]) -> u16 {
     list.iter().map(|expr| expr.height).max().unwrap_or(0)
 }

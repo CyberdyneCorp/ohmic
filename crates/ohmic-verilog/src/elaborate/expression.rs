@@ -27,7 +27,7 @@ pub(super) struct Size {
 }
 
 impl Size {
-    const BIT: Self = Self::plain(1);
+    pub(super) const BIT: Self = Self::plain(1);
 
     const fn plain(width: u32) -> Self {
         Self { width, signed: false, is_real: false }
@@ -77,6 +77,10 @@ const fn class(operator: Binary) -> Class {
         | Binary::NotEqual
         | Binary::Same
         | Binary::NotSame
+        | Binary::Fits
+        | Binary::FitsNot
+        | Binary::Open
+        | Binary::Unknown
         | Binary::Less
         | Binary::LessEqual
         | Binary::Greater
@@ -95,6 +99,9 @@ impl Elaborator<'_> {
     }
 
     fn size_inside(&mut self, scope: ScopeId, expr: &Expr) -> Checked<Size> {
+        if let Some(other) = self.named(scope, expr)? {
+            return self.size_inside(scope, &other);
+        }
         match &expr.kind {
             ExprKind::Number(Literal::Real(_)) => Ok(Size::REAL),
             ExprKind::Number(Literal::Vector { bits, signed, .. }) => {
@@ -133,6 +140,9 @@ impl Elaborator<'_> {
                     return Ok(size);
                 }
                 let id = self.function(scope, word)?;
+                if let Some((_, data)) = self.state.function_kinds.get(&id) {
+                    return Self::size_of_data(data, expr.place);
+                }
                 let result = self.design.functions[id.index()].result;
                 if self.is_real(result) {
                     return Ok(Size::REAL);
@@ -143,10 +153,11 @@ impl Elaborator<'_> {
             ExprKind::Slice(_, _, width) => Ok(Size::plain(*width)),
             ExprKind::Probe(_) => Ok(Size::REAL),
             ExprKind::System(word, arguments) => self.system_size(scope, word, arguments),
+            _ => self.typed_size(scope, expr),
         }
     }
 
-    fn checked_width(width: u64, place: Place) -> Checked<Size> {
+    pub(super) fn checked_width(width: u64, place: Place) -> Checked<Size> {
         match u32::try_from(width) {
             Ok(width) if width <= WIDEST => Ok(Size::plain(width)),
             _ => {
@@ -157,6 +168,10 @@ impl Elaborator<'_> {
     }
 
     fn name_size(&mut self, scope: ScopeId, word: &Word, choices: &[Choice]) -> Checked<Size> {
+        if self.around.is_system {
+            let data = self.data_of_name(scope, word, choices)?;
+            return Self::size_of_data(&data, word.place);
+        }
         if let Some((_, Symbol::Parameter(value))) = self.find(scope, &word.text) {
             return match value {
                 Value::Real(_) if choices.is_empty() => Ok(Size::REAL),
@@ -168,6 +183,7 @@ impl Elaborator<'_> {
                     [choice] => self.choice_width(scope, choice).map(Size::plain),
                     _ => Err(Self::too_many_choices(word)),
                 },
+                Value::Type(_) => Err(Self::wrong_kind(word.place, &word.text, "a value")),
             };
         }
         let view = self.view(scope, word)?;
@@ -204,7 +220,11 @@ impl Elaborator<'_> {
     }
 
     fn sized_part(part: &Expr) -> Checked<()> {
-        if matches!(part.kind, ExprKind::Number(Literal::Vector { sized: false, .. })) {
+        let is_open = matches!(
+            part.kind,
+            ExprKind::Number(Literal::Vector { sized: false, .. }) | ExprKind::Fill(_)
+        );
+        if is_open {
             let message = "a number between braces needs a width, as in `4'd3`";
             return Err(Problem::error(code::WRONG_TYPE, part.place, message).into());
         }
@@ -220,6 +240,11 @@ impl Elaborator<'_> {
     }
 
     fn system_size(&mut self, scope: ScopeId, word: &Word, arguments: &[Expr]) -> Checked<Size> {
+        if self.around.is_system
+            && let Some(size) = Self::query_size(&word.text, arguments)
+        {
+            return Ok(size);
+        }
         match (&*word.text, arguments) {
             ("$signed", [value]) => Ok(Size { signed: true, ..self.vector_size(scope, value)? }),
             ("$unsigned", [value]) => Ok(Size { signed: false, ..self.vector_size(scope, value)? }),
@@ -312,6 +337,9 @@ impl Elaborator<'_> {
         if to.is_real {
             return self.real(scope, expr);
         }
+        if let Some(other) = self.named(scope, expr)? {
+            return self.lower_inside(scope, &other, to);
+        }
         let own = match &expr.kind {
             ExprKind::Unary(operator @ (Unary::Plus | Unary::Minus | Unary::Invert), value) => {
                 let value = self.lower(scope, value, to)?;
@@ -360,6 +388,10 @@ impl Elaborator<'_> {
                 let bits = bits.resized(to.width, to.signed || goes_on);
                 return self.constant(bits, to.signed, place);
             }
+            ExprKind::Fill(bit) => {
+                let bits = Bits::filled(to.width, bit.limb());
+                return self.constant(bits, to.signed, place);
+            }
             _ => self.primary(scope, expr)?,
         };
         self.resized(own, to.width, to.signed, place)
@@ -387,14 +419,18 @@ impl Elaborator<'_> {
             ExprKind::Call(word, arguments) if self.is_user_function(scope, word) => {
                 self.call(scope, word, arguments, place)
             }
+            ExprKind::Call(word, _) if self.around.is_system => {
+                let message = format!("there is no function `{}` here", word.text);
+                Err(Problem::error(code::UNKNOWN_NAME, word.place, message).into())
+            }
             ExprKind::Call(word, arguments) => {
                 let size = self.size(scope, expr)?;
                 self.math_value(scope, word, arguments, size)
             }
             ExprKind::System(word, arguments) => self.system_value(scope, word, arguments, place),
             ExprKind::Slice(expr, low, width) => self.slice(scope, expr, (*low, *width)),
-            // The others are lowered with the size of their surroundings.
-            _ => Err(Problem::unsupported(place, "this expression").into()),
+            // The operators are lowered with the size of their surroundings.
+            _ => self.typed_value(scope, expr),
         }
     }
 
@@ -412,6 +448,11 @@ impl Elaborator<'_> {
         operands: &[Expr; 2],
         place: Place,
     ) -> Checked<ExprId> {
+        if matches!(operator, Binary::Equal | Binary::NotEqual | Binary::Same | Binary::NotSame)
+            && let Some((a, b)) = self.raw_pair(scope, operands)?
+        {
+            return self.binary(operator, a, b, false, place);
+        }
         let size = self.size(scope, &operands[0])?.with(self.size(scope, &operands[1])?);
         if size.is_real {
             return self.real_comparison(scope, operator, operands, place);
@@ -429,16 +470,18 @@ impl Elaborator<'_> {
     ) -> Checked<ExprId> {
         if let Some(bits) = self.known(value) {
             let bits = operate::unary(operator, bits.clone());
-            let keeps_sign = matches!(operator, Unary::Plus | Unary::Minus | Unary::Invert);
-            let signed = self.design.expr(value).signed && keeps_sign;
+            let keeps_sign =
+                matches!(operator, Unary::Plus | Unary::Minus | Unary::Invert | Unary::Settle);
+            let signed = self.design.expr(value).signed && keeps_sign || operator == Unary::Ones;
             return self.constant(bits, signed, place);
         }
         let (width, signed) = (self.design.expr(value).width, self.design.expr(value).signed);
         match operator {
             Unary::Plus => Ok(value),
-            Unary::Minus | Unary::Invert => {
+            Unary::Minus | Unary::Invert | Unary::Settle => {
                 self.node(Node::Unary(operator, value), width, signed, place)
             }
+            Unary::Ones => self.node(Node::Unary(operator, value), INTEGER, true, place),
             _ => self.node(Node::Unary(operator, value), 1, false, place),
         }
     }
@@ -505,6 +548,9 @@ impl Elaborator<'_> {
         place: Place,
     ) -> Checked<ExprId> {
         let size = self.system_size(scope, word, arguments)?;
+        if self.around.is_system && Self::query_size(&word.text, arguments).is_some() {
+            return self.query(scope, word, arguments, place);
+        }
         if is_effect(&word.text) {
             return self.effect(scope, word, arguments, place);
         }

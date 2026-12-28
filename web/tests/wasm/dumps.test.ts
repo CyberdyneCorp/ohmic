@@ -87,6 +87,11 @@ test("the converter with its vectors and voltages", () => {
   expect(steps.size).toBeGreaterThan(1000);
 });
 
+test("the voltmeter in SystemVerilog, with its states and digits", () => {
+  const { steps } = compare(join(root, "examples/dual_slope.cir"), ["dual_slope.sv"]);
+  expect(steps.size).toBeGreaterThan(1000);
+});
+
 test("open nodes, unknown levels and numbers", () => {
   writeFileSync(join(folder, "mixed.cir"), MIXED);
   writeFileSync(join(folder, "hold.v"), HOLD);

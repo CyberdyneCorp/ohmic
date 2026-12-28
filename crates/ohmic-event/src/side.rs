@@ -442,6 +442,10 @@ impl EventSide for Digital {
         self.kernel.heed(token);
     }
 
+    fn end(&mut self) {
+        self.kernel.end();
+    }
+
     fn take_remarks(&mut self) -> Vec<Remark> {
         let mut remarks = self.kernel.take_remarks();
         remarks.append(&mut self.missing_remarks());

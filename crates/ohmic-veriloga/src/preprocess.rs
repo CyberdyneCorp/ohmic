@@ -6,13 +6,13 @@ use std::rc::Rc;
 use ohmic_base::{SourceId, Span};
 
 use crate::Options;
-use crate::lexer::split;
+use crate::lexer::split_as;
 use crate::library::built_in;
 use crate::limits::{INCLUDE_DEPTH, Limits, TEXT_DEPTH};
 use crate::names::{Name, Names};
 use crate::problem::{Checked, Problem, code, warn};
 use crate::source::{Place, SourceFiles, Sources};
-use crate::token::{Lexeme, Sign, Token};
+use crate::token::{Lexeme, PASTE, Sign, Token};
 
 /// Macros that exist from the beginning. The first two are those of the standard.
 const PREDEFINED: [&str; 3] = ["__VAMS_ENABLE__", "__VAMS_COMPACT_MODELING__", "__OHMIC__"];
@@ -26,12 +26,19 @@ pub(crate) enum Language {
     Digital,
     /// Verilog-AMS, which has both.
     Mixed,
+    /// SystemVerilog, which has more signs, and macros that join words.
+    System,
 }
 
 impl Language {
-    /// See [`PREDEFINED`]. Digital Verilog has only our own one.
+    /// See [`PREDEFINED`]. Digital languages have only our own one.
     fn predefined(self) -> &'static [&'static str] {
-        if self == Self::Digital { &PREDEFINED[2..] } else { &PREDEFINED }
+        if self.is_digital() { &PREDEFINED[2..] } else { &PREDEFINED }
+    }
+
+    /// Whether there is nothing analog in it.
+    fn is_digital(self) -> bool {
+        matches!(self, Self::Digital | Self::System)
     }
 }
 
@@ -60,11 +67,14 @@ const DIRECTIVES: &[&str] = &[
     "undef",
 ];
 
+/// The name of an argument, and what stands for it if it is left out.
+type Formal = (Name, Option<Vec<Lexeme>>);
+
 /// A text with a name.
 #[derive(Debug)]
 struct Macro {
     /// Names of the arguments, if it takes any.
-    formals: Option<Vec<Name>>,
+    formals: Option<Vec<Formal>>,
     body: Vec<Lexeme>,
 }
 
@@ -169,7 +179,7 @@ impl<'a> Preprocessor<'a> {
             return Err(Problem::error(code::TOO_LARGE, place, message).into());
         }
         let source = self.sources.add(name, text, included_at);
-        let tokens = split(text, source, self.names);
+        let tokens = split_as(self.language == Language::System, text, source, self.names);
         self.count(tokens.len(), place)?;
         Ok(tokens)
     }
@@ -277,6 +287,18 @@ impl<'a> Preprocessor<'a> {
         Ok(self.macros.contains_key(&name.0))
     }
 
+    /// `__FILE__ or `__LINE__. In a macro these are about the place that uses it.
+    fn position(&mut self, word: &str, place: Place) -> Token {
+        let place = self.sources.outermost(place);
+        let file = self.sources.file(place.span);
+        if word == "__FILE__" {
+            let name = file.map_or("", |file| &file.name);
+            return Token::Text(self.names.enter(name));
+        }
+        let line = file.map_or(0, |file| place.span.line_column(&file.text).0);
+        Token::Integer(i32::try_from(line).unwrap_or(i32::MAX))
+    }
+
     /// Reads the name that a directive needs.
     fn name_after(
         &self,
@@ -323,13 +345,23 @@ impl<'a> Preprocessor<'a> {
                 }
                 Ok(())
             }
+            "undefineall" if self.language == Language::System => {
+                let own = self.language.predefined();
+                self.macros.retain(|name, _| own.contains(&self.names.text(*name)));
+                Ok(())
+            }
+            "__LINE__" | "__FILE__" if self.language == Language::System => {
+                let token = self.position(&word, at.place);
+                self.out.push(Lexeme { token, ..at });
+                Ok(())
+            }
             "include" => self.include(at.place, reader),
             "resetall"
             | "celldefine"
             | "endcelldefine"
             | "nounconnected_drive"
             | "end_keywords" => Ok(()),
-            "default_transition" if self.language != Language::Digital => {
+            "default_transition" if !self.language.is_digital() => {
                 let message = "`default_transition has no effect; a `transition` without times \
                                changes within the next time step";
                 let help = "give each `transition` its rise and fall time";
@@ -388,15 +420,15 @@ impl<'a> Preprocessor<'a> {
     }
 
     /// Reads the names of arguments in parentheses.
-    fn formals(&self, reader: &mut Reader<'_>) -> Checked<Vec<Name>> {
+    fn formals(&self, reader: &mut Reader<'_>) -> Checked<Vec<Formal>> {
         let mut formals = Vec::new();
         let mut place = reader.next().map_or(Place::START, |parenthesis| parenthesis.place);
         while let Some(Lexeme { token: Token::Word(name), place: at, .. }) = reader.next_on_line() {
             place = at;
-            if formals.contains(&name) {
+            if formals.iter().any(|(known, _)| *known == name) {
                 break;
             }
-            formals.push(name);
+            formals.push((name, self.usual_argument(reader)));
             match reader.next_on_line().map(|lexeme| lexeme.token) {
                 Some(Token::Sign(Sign::Comma)) => {}
                 Some(Token::Sign(Sign::CloseParen)) => return Ok(formals),
@@ -405,6 +437,29 @@ impl<'a> Preprocessor<'a> {
         }
         let message = "the arguments of a macro are different names between commas";
         Err(Problem::error(code::BAD_DIRECTIVE, place, message).into())
+    }
+
+    /// `= text` behind the name of an argument, which SystemVerilog has.
+    fn usual_argument(&self, reader: &mut Reader<'_>) -> Option<Vec<Lexeme>> {
+        let has_one = reader.peek().is_some_and(|next| next.token == Token::Sign(Sign::Assign));
+        if self.language != Language::System || !has_one {
+            return None;
+        }
+        reader.next();
+        let (mut text, mut depth) = (Vec::new(), 0_usize);
+        while let Some(next) = reader.peek().filter(|next| !next.first) {
+            match next.token {
+                Token::Sign(Sign::Comma | Sign::CloseParen) if depth == 0 => break,
+                Token::Sign(Sign::OpenParen | Sign::OpenBrace | Sign::OpenBracket) => depth += 1,
+                Token::Sign(Sign::CloseParen | Sign::CloseBrace | Sign::CloseBracket) => {
+                    depth = depth.saturating_sub(1);
+                }
+                _ => {}
+            }
+            text.push(next);
+            reader.next();
+        }
+        Some(text)
     }
 
     fn include(&mut self, place: Place, reader: &mut Reader<'_>) -> Checked<()> {
@@ -466,7 +521,7 @@ impl<'a> Preprocessor<'a> {
             return Err(Problem::error(code::BAD_MACRO, at.place, message).into());
         }
         let actuals = match &definition.formals {
-            Some(formals) => self.actuals(&word, formals.len(), at.place, reader)?,
+            Some(formals) => self.actuals(&word, formals, at.place, reader)?,
             None => Vec::new(),
         };
         let expansion = self.sources.expand(self.names.shared(name), at.place);
@@ -474,9 +529,10 @@ impl<'a> Preprocessor<'a> {
         let mut text = Vec::with_capacity(definition.body.len());
         for lexeme in &definition.body {
             let argument = match lexeme.token {
-                Token::Word(word) => formals.iter().position(|formal| *formal == word),
+                Token::Word(word) => formals.iter().position(|(formal, _)| *formal == word),
                 _ => None,
             };
+            let start = text.len();
             match argument {
                 Some(index) => {
                     self.count(actuals[index].len(), at.place)?;
@@ -487,6 +543,7 @@ impl<'a> Preprocessor<'a> {
                     text.push(Lexeme { place, ..*lexeme });
                 }
             }
+            self.paste(&mut text, start);
         }
         self.count(definition.body.len() + 1, at.place)?;
         self.active.push(name);
@@ -496,22 +553,51 @@ impl<'a> Preprocessor<'a> {
         Ok(())
     }
 
+    /// Joins the words on both sides of ` `` `, if one stands before the token at `start`.
+    fn paste(&mut self, text: &mut Vec<Lexeme>, start: usize) {
+        let Some(before) = start.checked_sub(2) else { return };
+        let is_paste = matches!(text[start - 1].token, Token::Sign(sign) if sign.text() == PASTE);
+        let (Token::Word(first), Some(next)) = (text[before].token, text.get(start)) else {
+            return;
+        };
+        let last = match next.token {
+            Token::Word(name) => self.names.text(name).to_owned(),
+            Token::Integer(value) => value.to_string(),
+            _ => return,
+        };
+        if is_paste {
+            let joined = format!("{}{last}", self.names.text(first));
+            text[before].token = Token::Word(self.names.enter(&joined));
+            text.drain(start - 1..=start);
+        }
+    }
+
     /// Reads the arguments of a macro and replaces the macros in them.
     fn actuals(
         &mut self,
         word: &str,
-        count: usize,
+        formals: &[Formal],
         place: Place,
         reader: &mut Reader<'_>,
     ) -> Checked<Vec<Vec<Lexeme>>> {
+        let count = formals.len();
         let wrong = |message: String| Problem::error(code::BAD_MACRO, place, message);
         if reader.peek().map(|next| next.token) != Some(Token::Sign(Sign::OpenParen)) {
             return Err(wrong(format!("the macro `{word}` needs {count} arguments")).into());
         }
         reader.next();
-        let Some(parts) = reader.arguments() else {
+        let Some(mut parts) = reader.arguments() else {
             return Err(wrong(format!("the arguments of the macro `{word}` have no end")).into());
         };
+        for (at, (_, usual)) in formals.iter().enumerate() {
+            let Some(usual) = usual else { continue };
+            let given = parts.len();
+            match parts.get_mut(at) {
+                Some(part) if part.is_empty() => *part = usual,
+                None if at == given => parts.push(usual),
+                _ => {}
+            }
+        }
         if parts.len() != count {
             let message = format!(
                 "the macro `{word}` takes {count} arguments, but there are {}",
@@ -548,7 +634,10 @@ impl<'a> Reader<'a> {
     }
 
     /// The parts between commas up to the parenthesis that closes them.
-    fn arguments(&mut self) -> Option<Vec<&'a [Lexeme]>> {
+    fn arguments<'b>(&mut self) -> Option<Vec<&'b [Lexeme]>>
+    where
+        'a: 'b,
+    {
         let mut parts = Vec::new();
         let mut depth = 0_usize;
         let mut start = self.at;

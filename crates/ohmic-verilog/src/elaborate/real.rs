@@ -210,6 +210,9 @@ impl Elaborator<'_> {
     }
 
     fn real_inside(&mut self, scope: ScopeId, expr: &Expr) -> Checked<ExprId> {
+        if let Some(other) = self.named(scope, expr)? {
+            return self.real_inside(scope, &other);
+        }
         let place = expr.place;
         if !self.size(scope, expr)?.is_real {
             let id = self.alone(scope, expr)?;
@@ -259,6 +262,18 @@ impl Elaborator<'_> {
             }
             ExprKind::Call(word, arguments) => self.math_value(scope, word, arguments, Size::REAL),
             ExprKind::System(word, arguments) => self.real_system(scope, word, arguments),
+            // The number of units, by the precision of the module.
+            ExprKind::Time(value, power) => {
+                let scale = self.scope(scope).timescale;
+                let steps = (value * 10_f64.powi(power - scale.precision)).round();
+                let value = steps / 10_f64.powi(scale.unit - scale.precision);
+                self.real_literal(value, place)
+            }
+            ExprKind::Cast(_, value) => self.real(scope, value),
+            ExprKind::Method(..) => match self.scoped_call(scope, expr)? {
+                Some(call) => self.real(scope, &call),
+                None => Err(Self::not_for_reals(place)),
+            },
             _ => Err(Self::not_for_reals(place)),
         }
     }
@@ -326,6 +341,18 @@ impl Elaborator<'_> {
         }
         let a = self.real(scope, &operands[0])?;
         let b = self.real(scope, &operands[1])?;
+        self.truth(RealOp::Test(test), &[a, b], place)
+    }
+
+    /// Compares two numbers that are calculated already.
+    pub(super) fn real_test(
+        &mut self,
+        operator: Binary,
+        a: ExprId,
+        b: ExprId,
+        place: Place,
+    ) -> Checked<ExprId> {
+        let Some(test) = test(operator) else { return Err(Self::not_for_reals(place)) };
         self.truth(RealOp::Test(test), &[a, b], place)
     }
 

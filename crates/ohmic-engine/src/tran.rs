@@ -178,6 +178,7 @@ pub(crate) fn run_to_end(
         writer.progress(run, time / window.stop);
         has_ended = march.hear(run)?;
     }
+    march.hear_end(run)?;
     run.observer.progress(&Progress::Finished(march.newton.work));
     run.sink.end()?;
     Ok(march.solution)
@@ -260,6 +261,12 @@ struct March<'a> {
 }
 
 impl March<'_> {
+    /// Hears what the digital part has to say at the end.
+    fn hear_end(&mut self, run: &mut Run<'_>) -> SimResult<()> {
+        let Some(events) = &mut self.newton.events else { return Ok(()) };
+        self.listener.hear_end(events, run.observer)
+    }
+
     /// Lets the devices speak at the last accepted point. Returns whether one of them
     /// ends the analysis.
     fn hear(&mut self, run: &mut Run<'_>) -> SimResult<bool> {

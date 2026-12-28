@@ -18,6 +18,7 @@ import {
 } from "../../src/editor/reference/elements.ts";
 import { CONSTANTS, FUNCTIONS, RANDOM_FUNCTIONS } from "../../src/editor/reference/functions.ts";
 import { CODE_MODELS, DEVICE_MODELS, MODELS, type ModelReference } from "../../src/editor/reference/models.ts";
+import { type LanguageReference, type Level, SYSTEM_VERILOG } from "../../src/editor/reference/systemverilog.ts";
 import { slug } from "../../src/docs/slug.ts";
 import { ANALYSES, stage } from "../../src/site/demos/analyses.ts";
 import { encodeCircuit } from "../../src/site/simulator/link.ts";
@@ -254,6 +255,37 @@ function functions(): string {
   );
 }
 
+const LEVELS: Record<Level, string> = {
+  file: "Outside of modules",
+  module: "In modules",
+  statement: "Statements",
+  expression: "In expressions",
+};
+
+/** A template with the text of its places. */
+const filled = (template: string) => template.replace(/\$\{([^{}]*)\}/g, "$1");
+
+function languageSection({ words, syntax, summary, template }: LanguageReference): string {
+  const example = filled(template);
+  return page(
+    `### ${words[0]}`,
+    words.length > 1 ? `Also here: ${words.slice(1).map(code).join(", ")}.` : "",
+    `\`\`\`verilog\n${syntax.split("  or  ").join("\n")}\n\`\`\``,
+    prose(summary),
+    example === syntax ? "" : `For example:\n\n\`\`\`verilog\n${example}\n\`\`\``,
+  );
+}
+
+const systemVerilog = () =>
+  page(
+    "# SystemVerilog",
+    "What files that end in `.sv` can have beside the statements of Verilog. The [guide](../guide/systemverilog.md) says how modules work in a netlist, and what does not work.",
+    ...Object.entries(LEVELS).flatMap(([level, title]) => [
+      `## ${title}`,
+      ...SYSTEM_VERILOG.filter((one) => one.level === level).map(languageSection),
+    ]),
+  );
+
 const PAGES: [name: string, short: string, about: string, make: () => string | Promise<string>][] = [
   ["analyses", "Analyses", "What can be computed: operating point, waveforms, frequency response and more", analyses],
   ["statements", "Statements", "Everything else that starts with a dot", statements],
@@ -263,6 +295,7 @@ const PAGES: [name: string, short: string, about: string, make: () => string | P
   ["code-models", "Code models", "Parameters of digital parts, bridges and analog blocks", codeModels],
   ["options", "Options", "Tolerances, iteration limits, integration and temperature", options],
   ["functions", "Functions", "What expressions can compute", functions],
+  ["systemverilog", "SystemVerilog", "Types, processes and statements of modules in `.sv` files", systemVerilog],
 ];
 
 const overview = () =>

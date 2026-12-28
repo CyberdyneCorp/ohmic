@@ -13,7 +13,7 @@ use crate::number::INTEGER;
 use crate::parse;
 use crate::problem::Checked;
 use crate::tree::{
-    Assignment, Binary, CaseItem, CaseKind, Declaration, Edge, EventTerm, Expr, ExprKind,
+    Assignment, Binary, CaseItem, CaseKind, Check, Declaration, Edge, EventTerm, Expr, ExprKind,
     Statement, StatementKind, Timing, Word,
 };
 
@@ -31,17 +31,13 @@ impl Elaborator<'_> {
         let place = statement.place;
         match &statement.kind {
             StatementKind::Empty => Ok(()),
-            StatementKind::Block(None, _, statements) => {
-                statements.iter().try_for_each(|inner| self.statement(scope, inner))
-            }
-            StatementKind::Fork(None, _, statements) => self.fork(scope, statements, place),
-            StatementKind::Block(Some(name), declarations, statements) => {
-                self.named_block(scope, (name, declarations), |this, inner| {
+            StatementKind::Block(name, declarations, statements) => {
+                self.whole_block(scope, (name.as_ref(), declarations), place, |this, inner| {
                     statements.iter().try_for_each(|each| this.statement(inner, each))
                 })
             }
-            StatementKind::Fork(Some(name), declarations, statements) => {
-                self.named_block(scope, (name, declarations), |this, inner| {
+            StatementKind::Fork(name, declarations, statements) => {
+                self.whole_block(scope, (name.as_ref(), declarations), place, |this, inner| {
                     this.fork(inner, statements, place)
                 })
             }
@@ -49,21 +45,10 @@ impl Elaborator<'_> {
                 self.assign(scope, assignment, waits.as_ref(), *is_blocking, place)
             }
             StatementKind::If(condition, yes, no) => {
-                let condition = self.condition(scope, condition)?;
-                let skip = self.push(Op::Unless(condition, 0), place)?;
-                self.statement(scope, yes)?;
-                if let Some(no) = no {
-                    let end = self.push(Op::Jump(0), place)?;
-                    self.code.land(skip);
-                    self.statement(scope, no)?;
-                    self.code.land(end);
-                } else {
-                    self.code.land(skip);
-                }
-                Ok(())
+                self.choice(scope, condition, (yes, no.as_deref()), place)
             }
             StatementKind::Case(kind, subject, items) => {
-                self.case(scope, *kind, subject, items, place)
+                self.case(scope, *kind, subject, items, None, place)
             }
             StatementKind::For { first, condition, next, body } => {
                 self.assign(scope, first, None, true, place)?;
@@ -72,17 +57,17 @@ impl Elaborator<'_> {
                     this.assign(scope, next, None, true, place)
                 })
             }
-            StatementKind::While(condition, body) => {
-                self.while_true(scope, condition, place, |this| this.statement(scope, body))
-            }
-            StatementKind::Repeat(count, body) => {
-                self.repeat(scope, count, place, |this| this.statement(scope, body))
-            }
-            StatementKind::Forever(body) => {
-                let start = self.code.next();
-                self.statement(scope, body)?;
-                self.push(Op::Jump(start), place).map(drop)
-            }
+            StatementKind::While(condition, body) => self.breakable(|this| {
+                this.while_true(scope, condition, place, |this| this.loop_body(scope, body))
+            }),
+            StatementKind::Repeat(count, body) => self.breakable(|this| {
+                this.repeat(scope, count, place, |this| this.loop_body(scope, body))
+            }),
+            StatementKind::Forever(body) => self.breakable(|this| {
+                let start = this.code.next();
+                this.loop_body(scope, body)?;
+                this.push(Op::Jump(start), place).map(drop)
+            }),
             StatementKind::Timed(Timing::Reads, body) => self.when_read_changes(scope, body, place),
             StatementKind::Timed(timing, body) => {
                 self.wait(scope, timing, place)?;
@@ -104,6 +89,46 @@ impl Elaborator<'_> {
             }
             StatementKind::Disable(word) => self.disable(scope, word, place),
             StatementKind::Trigger(word) => self.trigger(scope, word, place),
+            _ => self.system_statement(scope, statement),
+        }
+    }
+
+    fn choice(
+        &mut self,
+        scope: ScopeId,
+        condition: &Expr,
+        (yes, no): (&Statement, Option<&Statement>),
+        place: Place,
+    ) -> Checked<()> {
+        let condition = self.condition(scope, condition)?;
+        let skip = self.push(Op::Unless(condition, 0), place)?;
+        self.statement(scope, yes)?;
+        if let Some(no) = no {
+            let end = self.push(Op::Jump(0), place)?;
+            self.code.land(skip);
+            self.statement(scope, no)?;
+            self.code.land(end);
+        } else {
+            self.code.land(skip);
+        }
+        Ok(())
+    }
+
+    /// The statements of a block, in a scope of their own if it has a name or declarations.
+    fn whole_block(
+        &mut self,
+        scope: ScopeId,
+        (name, declarations): (Option<&Word>, &[Declaration]),
+        place: Place,
+        body: impl FnOnce(&mut Self, ScopeId) -> Checked<()>,
+    ) -> Checked<()> {
+        match name {
+            Some(name) => self.named_block(scope, (name, declarations), body),
+            None if declarations.is_empty() => body(self, scope),
+            None => {
+                let inner = self.unnamed_scope(scope, declarations, place)?;
+                body(self, inner)
+            }
         }
     }
 
@@ -127,7 +152,11 @@ impl Elaborator<'_> {
     ) -> Checked<()> {
         let inner = match self.scope(scope).names.get(&name.text) {
             // The second use of the task around it.
-            Some(Symbol::Block(inner, place)) if *place == name.place => *inner,
+            Some(Symbol::Block(inner, place)) if *place == name.place => {
+                let inner = *inner;
+                self.enter_again(inner, declarations)?;
+                inner
+            }
             _ => {
                 let inner = self.inner_scope(scope, &name.text, name.place)?;
                 self.enter(scope, name, Symbol::Block(inner, name.place))?;
@@ -135,7 +164,7 @@ impl Elaborator<'_> {
                 inner
             }
         };
-        self.named(scope, &name.text, |this| body(this, inner))
+        self.in_block(scope, &name.text, |this| body(this, inner))
     }
 
     fn assign(
@@ -146,9 +175,16 @@ impl Elaborator<'_> {
         is_blocking: bool,
         place: Place,
     ) -> Checked<()> {
+        let result = if is_blocking && waits.is_none() {
+            self.called_first(scope, &assignment.value)?
+        } else {
+            None
+        };
         let target = self.target(scope, &assignment.target, Role::Variable)?;
-        let goal = self.goal_of(&target, place)?;
-        let value = self.for_target(scope, &assignment.value, goal)?;
+        let value = match result {
+            Some(result) => self.out_of(scope, &result, &assignment.target, &target)?,
+            None => self.value_for(scope, &assignment.target, &target, &assignment.value)?,
+        };
         let target = Box::new(target);
         if !is_blocking {
             self.no_function(place, "a non-blocking assignment")?;
@@ -185,8 +221,8 @@ impl Elaborator<'_> {
         let Timing::Events(terms) = events else { return Err(Self::bad_reads(place)) };
         let site = self.site(place)?;
         self.design.sites[site.index()].holds_values = true;
-        for EventTerm { edge, value } in terms {
-            self.event_term(scope, site, *edge, value)?;
+        for term in terms {
+            self.event(scope, site, term)?;
         }
         self.push(Op::LaterAt(target, value, count, site), place).map(drop)
     }
@@ -261,15 +297,17 @@ impl Elaborator<'_> {
         Ok(())
     }
 
-    fn case(
+    pub(super) fn case(
         &mut self,
         scope: ScopeId,
         kind: CaseKind,
         subject: &Expr,
         items: &[CaseItem],
+        report: Option<Check>,
         place: Place,
     ) -> Checked<()> {
         let mut size = self.vector_size(scope, subject)?;
+        let own = size.width;
         for label in items.iter().flat_map(|item| &item.labels) {
             size = size.with(self.vector_size(scope, label)?);
         }
@@ -280,8 +318,9 @@ impl Elaborator<'_> {
                 labels.push((self.lower(scope, label, size)?, index));
             }
         }
-        let start = self
-            .push(Op::Case(Box::new(Case { kind, subject, items: Vec::new(), other: 0 })), place)?;
+        let is_full = kind == CaseKind::Exact && self.is_full(&labels, own);
+        let case = Case { kind, subject, items: Vec::new(), other: 0, is_full };
+        let start = self.push(Op::Case(Box::new(case)), place)?;
         let mut starts = Vec::new();
         let mut ends = Vec::new();
         for item in items {
@@ -291,6 +330,9 @@ impl Elaborator<'_> {
         }
         let default = items.iter().position(|item| item.labels.is_empty());
         let other = default.map_or(self.code.next(), |index| starts[index]);
+        if let Some(check) = report {
+            self.nothing_fits(check, place)?;
+        }
         if let Some(Op::Case(case)) = self.code.ops.get_mut(start) {
             case.items = labels.into_iter().map(|(label, index)| (label, starts[index])).collect();
             case.other = other;
@@ -299,15 +341,30 @@ impl Elaborator<'_> {
         Ok(())
     }
 
+    /// Whether the labels of a `case` are all values that so many bits have without `x` and `z`.
+    fn is_full(&self, labels: &[(ExprId, usize)], width: u32) -> bool {
+        const MOST: u32 = 12;
+        if width > MOST || labels.len() < 1 << width {
+            return false;
+        }
+        // The labels can be wider than the value. What does not fit into it does not count.
+        let fits = |value: &u64| value >> width == 0;
+        let known =
+            labels.iter().filter_map(|(label, _)| self.known(*label)?.to_u64().filter(fits));
+        known.collect::<std::collections::HashSet<u64>>().len() == 1 << width
+    }
+
     pub(super) fn no_function(&self, place: Place, what: &str) -> Checked<()> {
-        if self.routine == Some(Routine::Function) {
-            let message = format!("a function cannot have {what}");
+        if self.routine.is_some_and(|routine| !routine.can_wait()) {
+            let around =
+                if self.routine == Some(Routine::Final) { "`final`" } else { "a function" };
+            let message = format!("{around} cannot have {what}");
             return Err(Problem::error(code::NOT_HERE, place, message).into());
         }
         Ok(())
     }
 
-    fn site(&mut self, place: Place) -> Checked<SiteId> {
+    pub(super) fn site(&mut self, place: Place) -> Checked<SiteId> {
         self.no_function(place, "a statement that waits")?;
         let process = self.present;
         self.design.sites.push(Site { process, ..Site::default() });
@@ -315,7 +372,7 @@ impl Elaborator<'_> {
     }
 
     /// Adds a term, which looks at a value whenever one of `reads` changes.
-    fn term(&mut self, site: SiteId, term: Term, reads: &[SignalId]) {
+    pub(super) fn term(&mut self, site: SiteId, term: Term, reads: &[SignalId]) {
         let terms = &mut self.design.sites[site.index()].terms;
         terms.push(term);
         let watch = Watch::Site(site, terms.len() as u32 - 1);
@@ -331,8 +388,8 @@ impl Elaborator<'_> {
             }
             Timing::Events(terms) => {
                 let site = self.site(place)?;
-                for EventTerm { edge, value } in terms {
-                    self.event_term(scope, site, *edge, value)?;
+                for term in terms {
+                    self.event(scope, site, term)?;
                 }
                 self.push(Op::Await(site), place)?;
             }
@@ -344,6 +401,16 @@ impl Elaborator<'_> {
         Ok(())
     }
 
+    fn event(&mut self, scope: ScopeId, site: SiteId, term: &EventTerm) -> Checked<()> {
+        self.event_term(scope, site, term.edge, &term.value)?;
+        if let Some(condition) = &term.condition {
+            let condition = self.condition(scope, condition)?;
+            let site = &mut self.design.sites[site.index()];
+            site.conditions.push((site.terms.len() as u32 - 1, condition));
+        }
+        Ok(())
+    }
+
     fn event_term(
         &mut self,
         scope: ScopeId,
@@ -351,6 +418,9 @@ impl Elaborator<'_> {
         edge: Edge,
         value: &Expr,
     ) -> Checked<()> {
+        if let Some(other) = self.named(scope, value)? {
+            return self.event_term(scope, site, edge, &other);
+        }
         if let ExprKind::Name(word, choices) = &value.kind
             && let Some((_, Symbol::Event(signal))) = self.find(scope, &word.text)
         {

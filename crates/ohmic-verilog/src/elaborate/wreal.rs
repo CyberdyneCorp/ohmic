@@ -257,6 +257,7 @@ impl Elaborator<'_> {
             arrays: port.elements.into_iter().collect(),
             signed: true,
             role: if view.role == Role::Net { Role::Net } else { Role::ReadOnly },
+            data: None,
         }))
     }
 
@@ -289,6 +290,9 @@ impl Elaborator<'_> {
             let ends = match choice {
                 Choice::One(index) => [index, index],
                 Choice::Range(left, right) => [left, right],
+                Choice::Field(field) => {
+                    return Err(Self::wrong_kind(field.place, &word.text, "a structure"));
+                }
                 Choice::Up(index, _) | Choice::Down(index, _) => {
                     let what = "`+:` or `-:` among real numbers";
                     return Err(Problem::unsupported(index.place, what).into());
