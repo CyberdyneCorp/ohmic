@@ -275,7 +275,18 @@ impl Parser {
         }
         let mut terms = Vec::new();
         loop {
-            terms.push(self.event_term()?);
+            let place = self.place();
+            if self.is_system && self.accept_word("edge") {
+                // Both edges, 9.4.2 of IEEE 1800.
+                let term = self.event_term()?;
+                if term.edge != Edge::Any {
+                    return Err(Problem::error(code::SYNTAX, place, "one edge is enough").into());
+                }
+                terms.push(EventTerm { edge: Edge::Rising, ..term.clone() });
+                terms.push(EventTerm { edge: Edge::Falling, ..term });
+            } else {
+                terms.push(self.event_term()?);
+            }
             if !self.accept(",") && !self.accept_word("or") {
                 break;
             }

@@ -59,6 +59,11 @@ const LATER: [&str; 27] = [
     "randomize",
 ];
 
+/// Whether an item can stand outside of modules.
+const fn is_declaration(item: &Item) -> bool {
+    matches!(item, Item::Declaration(_) | Item::Function(_) | Item::Task(_))
+}
+
 impl Parser {
     /// Everything in a file of SystemVerilog.
     pub(super) fn system_file(&mut self) -> Checked<File> {
@@ -80,9 +85,6 @@ impl Parser {
                 _ => {
                     let mut items = Vec::new();
                     self.item(&mut items)?;
-                    let is_declaration = |item: &Item| {
-                        matches!(item, Item::Declaration(_) | Item::Function(_) | Item::Task(_))
-                    };
                     if !items.iter().all(is_declaration) {
                         self.at -= 1;
                         return Err(
@@ -123,11 +125,12 @@ impl Parser {
         let outer = self.units;
         let mut items = Vec::new();
         while !self.accept_word("endpackage") {
-            if matches!(self.kind(), Kind::Word(word) if matches!(&**word, "initial" | "always" | "assign"))
-            {
-                return Err(self.expected("a declaration"));
-            }
+            let (place, first) = (self.place(), items.len());
             self.item(&mut items)?;
+            if !items[first..].iter().all(is_declaration) {
+                let message = "a package has only declarations, functions and tasks";
+                return Err(Problem::error(code::NOT_HERE, place, message).into());
+            }
         }
         self.end_label(Some(&name))?;
         let mut package = self.group(name.text.clone(), items, Form::Package);
@@ -253,6 +256,12 @@ impl Parser {
                 if parser.is_sign(".") {
                     let what = "another name for a part of an interface in a `modport`";
                     return Err(Problem::unsupported(parser.place(), what).into());
+                }
+                if parser.is_word("function") || parser.is_word("task") {
+                    let what = "a function or task with its arguments in a `modport`";
+                    return Err(Problem::unsupported(parser.place(), what)
+                        .with_help("its name is enough, as in `import read`")
+                        .into());
                 }
                 let Some(direction) = direction else {
                     return Err(parser.expected("`input`, `output`, `inout`, `ref` or `import`"));

@@ -317,6 +317,8 @@ impl Check {
 pub(crate) struct Range {
     pub(crate) left: Expr,
     pub(crate) right: Expr,
+    /// Whether the text has only a number of elements, as `[4]` for `[0:3]`.
+    pub(crate) is_length: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

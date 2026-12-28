@@ -61,7 +61,7 @@ use crate::tree::{Connect, Item, Module, NetKind, Primitive, Resolve, Special, W
 use analog::Half;
 use data::Data;
 use meet::Meeting;
-use scope::{Scope, ScopeId, View};
+use scope::{Scope, ScopeId, Symbol, View};
 
 pub(crate) use constant::Value;
 pub(crate) use module::declarations;
@@ -225,6 +225,10 @@ struct State {
     special: Option<Special>,
     /// The scope of the present function or task, if that is automatic.
     automatic: Option<ScopeId>,
+    /// The scope in which the present function or task is declared.
+    home: Option<ScopeId>,
+    /// The static variables of routines, which all copies of a routine share.
+    kept: HashMap<(ScopeId, Place), Symbol>,
     /// The result of the present function.
     result: Option<View>,
     present_scope: ScopeId,

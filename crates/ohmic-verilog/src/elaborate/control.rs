@@ -207,6 +207,8 @@ impl Elaborator<'_> {
                     };
                     let view = self.shaped(&shape, name.place)?;
                     self.state.private.insert(view.signal);
+                    // Only the loop itself changes it (12.7.3).
+                    self.state.constants.insert(view.signal);
                     self.enter(inner, name, Symbol::Signal(view.clone()))?;
                     view
                 }

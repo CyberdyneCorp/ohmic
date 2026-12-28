@@ -146,7 +146,7 @@ impl Parser {
         self.expect(":")?;
         let right = self.expression()?;
         self.expect("]")?;
-        Ok(Range { left, right })
+        Ok(Range { left, right, is_length: false })
     }
 
     pub(super) fn signals(&mut self) -> Checked<Declaration> {

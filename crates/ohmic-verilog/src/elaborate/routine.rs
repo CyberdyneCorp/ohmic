@@ -15,7 +15,7 @@ use super::{Elaborator, Routine as RoutineKind};
 use crate::design::{Code, CodeId, ExprId, Fill, Function, FunctionId, Node, Op};
 use crate::limits::WIDEST;
 use crate::problem::Checked;
-use crate::tree::{Declaration, Declared, Direction, Expr, ExprKind, Kind, Routine, Word};
+use crate::tree::{Declaration, Declared, Direction, Expr, ExprKind, Kind, Routine, Type, Word};
 
 /// What a call needs of the stack, in operators.
 pub(super) const CALL: u32 = 10;
@@ -79,8 +79,10 @@ impl Elaborator<'_> {
         let automatic = routine.is_automatic.then_some(scope);
         let outer_result = self.state.result.replace(result);
         let outer_scope = std::mem::replace(&mut self.state.automatic, automatic);
+        let outer_home = self.state.home.replace(home);
         let written = self.routine_body(scope, routine);
         (self.state.result, self.state.automatic) = (outer_result, outer_scope);
+        self.state.home = outer_home;
         self.code.push(Op::End, place);
         let body = std::mem::replace(&mut self.code, outer.0);
         (self.blocks, self.routine) = (outer.1, outer.2);
@@ -127,6 +129,9 @@ impl Elaborator<'_> {
             let view = self.shaped(&shape, word.place)?;
             self.state.private.insert(view.signal);
             self.enter(scope, word, Symbol::Signal(view.clone()))?;
+            if direction == Direction::Input && routine.references.contains(&word.text) {
+                self.state.constants.insert(view.signal);
+            }
             formals.push((direction, view));
         }
         Ok(formals)
@@ -171,26 +176,11 @@ impl Elaborator<'_> {
                                 continue;
                             }
                         }
-                        let view = self.declare(scope, kind, declared)?;
                         if self.around.is_system {
-                            let Some(view) = view else { continue };
-                            self.state.private.insert(view.signal);
-                            if kind.is_automatic.unwrap_or(self.state.automatic.is_some()) {
-                                self.begin_variable(scope, &view, declared)?;
-                            } else {
-                                if kind.is_automatic.is_none() && declared.value.is_some() {
-                                    let name = &declared.name;
-                                    let message = format!(
-                                        "`{}` gets this value once, before the simulation",
-                                        name.text
-                                    );
-                                    self.report(Problem::warning(code::NO_EFFECT, name.place, message)
-                                        .with_help("write `static`, or `automatic` for a value at each start of the block"));
-                                }
-                                self.initial_value(scope, &view, declared)?;
-                            }
+                            self.system_variable(scope, kind, declared)?;
                             continue;
                         }
+                        let view = self.declare(scope, kind, declared)?;
                         if is_automatic && declared.value.is_some() {
                             let what = "a value in the declaration of an automatic variable";
                             return Err(Problem::unsupported(declared.name.place, what).into());
@@ -214,6 +204,34 @@ impl Elaborator<'_> {
             }
         }
         Ok(())
+    }
+
+    /// A variable of a block or routine in SystemVerilog, automatic or static.
+    fn system_variable(&mut self, scope: ScopeId, kind: &Type, declared: &Declared) -> Checked<()> {
+        let name = &declared.name;
+        if kind.is_automatic.unwrap_or(self.state.automatic.is_some()) {
+            let Some(view) = self.declare(scope, kind, declared)? else { return Ok(()) };
+            self.state.private.insert(view.signal);
+            return self.begin_variable(scope, &view, declared);
+        }
+        let key = self.state.home.map(|home| (home, name.place));
+        if let Some(known) = key.and_then(|key| self.state.kept.get(&key)).cloned() {
+            return self.enter(scope, name, known);
+        }
+        let Some(view) = self.declare(scope, kind, declared)? else { return Ok(()) };
+        self.state.private.insert(view.signal);
+        // Calls of an automatic function do not begin it anew.
+        self.locals.retain(|local| *local != view.signal);
+        if let (Some(key), Some(symbol)) = (key, self.scope(scope).names.get(&name.text)) {
+            let symbol = symbol.clone();
+            self.state.kept.insert(key, symbol);
+        }
+        if kind.is_automatic.is_none() && declared.value.is_some() {
+            let message = format!("`{}` gets this value once, before the simulation", name.text);
+            let help = "write `static`, or `automatic` for a value at each start of the block";
+            self.report(Problem::warning(code::NO_EFFECT, name.place, message).with_help(help));
+        }
+        self.initial_value(scope, &view, declared)
     }
 
     /// Gives an automatic variable the value that it has at the start of its block.
@@ -426,7 +444,10 @@ impl Elaborator<'_> {
                 .with_help("use `inout`, which copies the value")
                 .into());
         };
-        let alias = Self::view_as(view.signal, start, &picked.data, Role::Variable);
+        let is_constant = formal_directions(routine)
+            .any(|(way, name)| name.text == word.text && way == Direction::Input);
+        let role = if is_constant { Role::ReadOnly } else { Role::Variable };
+        let alias = Self::view_as(view.signal, start, &picked.data, role);
         self.scopes[scope.0].names.insert(word.text.clone(), Symbol::Signal(alias));
         Ok(())
     }
@@ -463,7 +484,9 @@ impl Elaborator<'_> {
         let mut results = Vec::new();
         for ((direction, word), given) in ports.into_iter().zip(arguments) {
             let (argument, from) = (given.value, if given.is_usual { home } else { caller });
-            if routine.references.contains(&word.text) {
+            // A copy does the same for a `const ref` where no time passes.
+            let is_same = direction == Direction::Input && routine.is_function;
+            if routine.references.contains(&word.text) && !is_same {
                 self.refer((caller, scope), routine, word, argument)?;
                 continue;
             }
@@ -491,13 +514,21 @@ impl Elaborator<'_> {
         let outer_result = std::mem::replace(&mut self.state.result, result.clone());
         let automatic = routine.is_automatic.then_some(scope);
         let outer_scope = std::mem::replace(&mut self.state.automatic, automatic);
+        let outer_home = self.state.home.replace(home);
         let written = self.inlined(scope, routine, shared.is_some());
         (self.state.result, self.state.automatic) = (outer_result, outer_scope);
+        self.state.home = outer_home;
         (self.blocks, self.routine) = outer;
         written?;
+        self.results(caller, results)?;
+        Ok(result)
+    }
+
+    /// Copies what a routine gives back to the variables of its caller.
+    fn results(&mut self, caller: ScopeId, results: Vec<(View, &Expr)>) -> Checked<()> {
         for (view, argument) in results {
             let target = self.target(caller, argument, Role::Variable)?;
-            if is_system {
+            if self.around.is_system {
                 let value = self.out_of(caller, &view, argument, &target)?;
                 self.push(Op::Assign(Box::new(target), value), argument.place)?;
                 continue;
@@ -512,7 +543,7 @@ impl Elaborator<'_> {
             let value = self.resized(value, target.width, view.signed, argument.place)?;
             self.code.push(Op::Assign(Box::new(target), value), argument.place);
         }
-        Ok(result)
+        Ok(())
     }
 
     /// The variables and statements of a routine that is written out where it is used.

@@ -306,7 +306,7 @@ impl Parser {
         let place = self.place();
         let first = self.expression()?;
         let range = if self.accept(":") {
-            Range { left: first, right: self.expression()? }
+            Range { left: first, right: self.expression()?, is_length: false }
         } else {
             let number = |value| -> Checked<Expr> {
                 let bits = crate::bits::Bits::number(32, value);
@@ -316,7 +316,7 @@ impl Parser {
             let (zero, one) = (number(0)?, number(1)?);
             let below = first.height;
             let kind = ExprKind::Binary(crate::tree::Binary::Subtract, Box::new([first, one]));
-            Range { left: zero, right: self.node(kind, place, below)? }
+            Range { left: zero, right: self.node(kind, place, below)?, is_length: true }
         };
         self.expect("]")?;
         Ok(range)
@@ -612,7 +612,7 @@ impl Parser {
         }
         Ok(PortKind {
             direction: if is_constant { Direction::Input } else { direction },
-            is_reference: is_reference && !is_constant,
+            is_reference,
             kind,
         })
     }

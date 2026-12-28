@@ -444,17 +444,13 @@ impl Elaborator<'_> {
             };
             for name in self.enum_names(scope, member)? {
                 let place = name.place;
-                let value = match next.take() {
-                    Some(value) => value,
-                    None => match members.last() {
-                        None => Bits::zero(width),
-                        Some((_, last)) => last.clone().plus(&Bits::number(width, 1), false),
-                    },
+                let value = match (next.take(), members.last()) {
+                    (Some(value), _) => value,
+                    (None, None) => Bits::zero(width),
+                    (None, Some((_, last))) => Self::next_value(last, base.signed(), &name)?,
                 };
                 self.count(1, place)?;
-                let is_wrapped =
-                    !members.is_empty() && value == Bits::zero(width) && member.value.is_none();
-                if is_wrapped || members.iter().any(|(_, known)| *known == value) {
+                if members.iter().any(|(_, known)| *known == value) {
                     let message = format!(
                         "`{}` has the value of another name in this enumeration",
                         name.text
@@ -483,9 +479,43 @@ impl Elaborator<'_> {
         value: &crate::tree::Expr,
         base: &Arc<Data>,
     ) -> Checked<Bits> {
+        let id = self.alone(scope, value)?;
+        let own = self.value_of(id, value.place)?;
+        if base.settles() && !own.is_known() {
+            let message = "an enumeration of a type with two states has no `x` and no `z`";
+            return Err(Problem::error(code::BAD_VALUE, value.place, message).into());
+        }
+        // Only bits that repeat the sign may go.
+        let cut = own.resized(base.width() as u32, false);
+        if ![false, true].iter().any(|signed| cut.resized(own.width(), *signed) == own) {
+            let message = format!("this value does not fit into the {} bits", base.width());
+            return Err(Problem::error(code::BAD_VALUE, value.place, message)
+                .with_help("give the enumeration more bits")
+                .into());
+        }
         let id = self.for_data(scope, value, base)?;
-        let bits = self.value_of(id, value.place)?;
-        Ok(if base.settles() { bits.settled() } else { bits })
+        self.value_of(id, value.place)
+    }
+
+    /// The value of a name without one: that of the name before it, and one more.
+    fn next_value(last: &Bits, signed: bool, name: &Word) -> Checked<Bits> {
+        let width = last.width();
+        let next = last.clone().plus(&Bits::number(width, 1), false);
+        let is_over = if signed {
+            next.is_negative() && !last.is_negative()
+        } else {
+            next == Bits::zero(width)
+        };
+        let message = match (last.is_known(), is_over) {
+            (true, false) => return Ok(next),
+            (true, true) => {
+                format!("the enumeration has too few bits for the value of `{}`", name.text)
+            }
+            (false, _) => {
+                format!("`{}` needs a value, as the one before has `x` or `z`", name.text)
+            }
+        };
+        Err(Problem::error(code::BAD_VALUE, name.place, message).into())
     }
 
     /// The names that one member stands for: `A[3]` for `A0`, `A1` and `A2`.

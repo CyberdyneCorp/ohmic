@@ -6,7 +6,7 @@ use std::sync::Arc;
 use ohmic_veriloga::{Place, Problem, code};
 
 use super::Elaborator;
-use super::data::{Data, Member, Members};
+use super::data::{Data, Member, Members, Names};
 use super::expression::Size;
 use super::real::Goal;
 use super::scope::{Extent, ScopeId, Symbol};
@@ -181,6 +181,7 @@ impl Elaborator<'_> {
             }
             ExprKind::Stream(stream) if **to != Data::Real => {
                 let value = self.stream_for(scope, stream, to.width() as u32, place)?;
+                let value = self.turned(value, to, place)?;
                 return if to.settles() { self.settled(value, place) } else { Ok(value) };
             }
             _ => {}
@@ -434,6 +435,10 @@ impl Elaborator<'_> {
                 let message = format!("the array has no element {index}");
                 return Err(Problem::error(code::BAD_CONSTANT, key.place, message).into());
             };
+            if slot.is_some() {
+                let message = format!("the pattern has two values for element {index}");
+                return Err(Problem::error(code::BAD_ARGUMENTS, key.place, message).into());
+            }
             *slot = Some(self.for_data(scope, value, element)?);
         }
         let rest = match self.for_type(scope, pattern, element)? {
@@ -483,10 +488,7 @@ impl Elaborator<'_> {
                 let data = self.data_with_methods(scope, base, name)?;
                 match (&*data, &*name.text) {
                     (Data::Enum(_), "num") => Ok(Size::WHOLE),
-                    (Data::Enum(names), "name") => {
-                        let longest = names.members.iter().map(|(name, _)| name.len()).max();
-                        Self::checked_width(longest.unwrap_or(1) as u64 * 8, place)
-                    }
+                    (Data::Enum(names), "name") => Self::name_width(names, place),
                     (Data::Array { element, .. }, _) => Self::size_of_data(element, place),
                     (data, _) => Self::size_of_data(data, place),
                 }
@@ -951,58 +953,7 @@ impl Elaborator<'_> {
             return Err(Problem::error(code::BAD_ARGUMENTS, name.place, message).into());
         }
         match &*data {
-            Data::Enum(names) => {
-                let members = names.members.clone();
-                let signed = names.base.signed();
-                let fixed = match &*name.text {
-                    "first" => members.first().map(|(_, value)| value.clone()),
-                    "last" => members.last().map(|(_, value)| value.clone()),
-                    "num" => Some(Bits::number(INTEGER, members.len() as u64)),
-                    _ => None,
-                };
-                if let Some(bits) = fixed {
-                    return self.constant(bits, signed || &*name.text == "num", place);
-                }
-                let steps = match arguments.first() {
-                    Some(steps) => self.whole_constant(scope, steps)?,
-                    None => 1,
-                };
-                let count = members.len() as i64;
-                let results: Vec<Bits> = if &*name.text == "name" {
-                    let width = self.typed_size(
-                        scope,
-                        &Expr {
-                            kind: ExprKind::Method(
-                                Box::new(base.clone()),
-                                name.clone(),
-                                Vec::new(),
-                            ),
-                            place,
-                            height: 0,
-                        },
-                    )?;
-                    members
-                        .iter()
-                        .map(|(name, _)| Bits::text(name).resized(width.width, false))
-                        .collect()
-                } else {
-                    let steps = if &*name.text == "next" { steps } else { -steps };
-                    let to = |at: i64| {
-                        members[(at + steps % count).rem_euclid(count) as usize].1.clone()
-                    };
-                    (0..count).map(to).collect()
-                };
-                // Something that is not among the names has the first value of its type, or no name.
-                let other = if &*name.text == "name" {
-                    Bits::zero(results[0].width())
-                } else {
-                    data.first_bits()
-                };
-                let value = self.alone(scope, base)?;
-                self.kept_once(value, place, |this, value| {
-                    this.looked_up(value, (&members, &results, other), signed, place)
-                })
-            }
+            Data::Enum(names) => self.enum_method(scope, base, (&data, names), name, arguments),
             Data::Array { extent, element } => {
                 let array = self.raw(scope, base)?;
                 let width = element.width() as u32;
@@ -1020,6 +971,53 @@ impl Elaborator<'_> {
             }
             _ => Err(Problem::unsupported(place, "this method").into()),
         }
+    }
+
+    /// `first`, `next` and the other functions of an enumeration.
+    fn enum_method(
+        &mut self,
+        scope: ScopeId,
+        base: &Expr,
+        (data, names): (&Data, &Names),
+        name: &Word,
+        arguments: &[Expr],
+    ) -> Checked<ExprId> {
+        let place = name.place;
+        let (members, signed) = (&names.members, names.base.signed());
+        let fixed = match &*name.text {
+            "first" => members.first().map(|(_, value)| value.clone()),
+            "last" => members.last().map(|(_, value)| value.clone()),
+            "num" => Some(Bits::number(INTEGER, members.len() as u64)),
+            _ => None,
+        };
+        if let Some(bits) = fixed {
+            return self.constant(bits, signed || &*name.text == "num", place);
+        }
+        // Something that is not among the names has the first value of its type, or no name.
+        let (results, other): (Vec<Bits>, Bits) = if &*name.text == "name" {
+            let width = Self::name_width(names, place)?.width;
+            let text = |(name, _): &Member| Bits::text(name).resized(width, false);
+            (members.iter().map(text).collect(), Bits::zero(width))
+        } else {
+            let steps = match arguments.first() {
+                Some(steps) => self.whole_constant(scope, steps)?,
+                None => 1,
+            };
+            let count = members.len() as i64;
+            let steps = if &*name.text == "next" { steps % count } else { -(steps % count) };
+            let to = |at: i64| members[(at + steps).rem_euclid(count) as usize].1.clone();
+            ((0..count).map(to).collect(), data.first_bits())
+        };
+        let value = self.alone(scope, base)?;
+        self.kept_once(value, place, |this, value| {
+            this.looked_up(value, (members, &results, other), signed, place)
+        })
+    }
+
+    /// The size of the longest name of an enumeration.
+    fn name_width(names: &Names, place: Place) -> Checked<Size> {
+        let longest = names.members.iter().map(|(name, _)| name.len()).max();
+        Self::checked_width(longest.unwrap_or(1) as u64 * 8, place)
     }
 
     /// The result beside the member that is equal to a value.

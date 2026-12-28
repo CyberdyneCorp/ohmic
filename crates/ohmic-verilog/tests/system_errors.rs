@@ -195,6 +195,38 @@ const WRONG_ITEMS: &[(&str, &str)] = &[
     ("property x; endproperty", "5: `property` is not supported"),
     ("initial i = 5'd3 'd4;", "5: expected `;`, found `'d4`"),
     ("initial v = $urandom_range(3);", "5: `$urandom_range` is not supported"),
+    ("enum logic [1:0] {D = 5} x;", "5: this value does not fit into the 2 bits"),
+    (
+        "enum bit [1:0] {D = 2'b1x} x;",
+        "5: an enumeration of a type with two states has no `x` and no `z`",
+    ),
+    (
+        "enum logic [1:0] {D = 2'b1x, E} x;",
+        "5: `E` needs a value, as the one before has `x` or `z`",
+    ),
+    ("enum logic [1:0] {D[3] = 2} x;", "5: the enumeration has too few bits for the value of `D2`"),
+    (
+        "enum logic signed [1:0] {D = 1, E} x;",
+        "5: the enumeration has too few bits for the value of `E`",
+    ),
+    (
+        "enum logic [1:0] {D = 1, E = 1} x;",
+        "5: `E` has the value of another name in this enumeration",
+    ),
+    ("int w [0];", "5: an array cannot have 0 elements"),
+    ("initial u = '{0: 1, 0: 2, default: 0};", "5: the pattern has two values for element 0"),
+    ("initial foreach (u[k]) k = 2;", "5: `k` is constant"),
+    ("initial @(edge posedge clk) v = 1;", "5: one edge is enough"),
+    (
+        "task automatic show(const ref int a); a = 1; endtask\n\
+         initial show(i);",
+        "5: `a` is an input of its module, which only what is outside can set",
+    ),
+    (
+        "function automatic int f(const ref int a); a = 1; return a; endfunction\n\
+         initial i = f(i);",
+        "5: `a` is constant",
+    ),
 ];
 
 /// Whole files, and what is wrong with them.
@@ -285,6 +317,26 @@ const WRONG_FILES: &[(&str, &str)] = &[
         "2: the package `a` has no `y`",
     ),
     (
+        "package a; localparam x = 1; endpackage\n\
+         module m; import a::x; int x; endmodule",
+        "2: `x` comes from an `import` already",
+    ),
+    (
+        "package a;\nint x; always_comb x = 1; endpackage\n\
+         module m; endmodule",
+        "2: a package has only declarations, functions and tasks",
+    ),
+    (
+        "interface i; function int f(); return 1; endfunction logic a; modport s(input a); endinterface\n\
+         module k(i.s b); initial $display(\"%0d\", b.f()); endmodule\n\
+         module m; i x(); k y(x); endmodule",
+        "2: `modport s` does not have `f`",
+    ),
+    (
+        "interface i; modport s(import task t()); endinterface\nmodule m; endmodule",
+        "1: a function or task with its arguments in a `modport` is not supported",
+    ),
+    (
         "module m; module n; endmodule endmodule",
         "1: a `module` inside another part is not supported",
     ),
@@ -373,6 +425,8 @@ const ITEMS: &[(&str, &str)] = &[
     ("initial $display(\"%s\", `__FILE__);", "test.sv;"),
     ("`define LINE\n`undefineall\n`ifdef LINE\n nothing\n`endif", ""),
     ("initial e = e.next().next();", ""),
+    ("enum logic [1:0] {D = -1, E = '0} x = D; initial $display(\"%0d\", x);", "3;"),
+    ("int w [0:-1]; initial $display(\"%0d\", $size(w));", "2;"),
 ];
 
 /// Whole files, and what they write.

@@ -169,12 +169,16 @@ impl Elaborator<'_> {
 
     /// Enters a name, which must be new in this scope.
     pub(super) fn enter(&mut self, scope: ScopeId, word: &Word, symbol: Symbol) -> Checked<()> {
-        let names = &mut self.scopes[scope.0].names;
-        if names.contains_key(&word.text) {
-            let message = format!("`{}` is declared twice", word.text);
+        let own = &mut self.scopes[scope.0];
+        let is_imported = own.imports.iter().any(|(_, name)| name.as_ref() == Some(&word.text));
+        if is_imported || own.names.contains_key(&word.text) {
+            let message = match is_imported {
+                true => format!("`{}` comes from an `import` already", word.text),
+                false => format!("`{}` is declared twice", word.text),
+            };
             return Err(Problem::error(code::NAME_TAKEN, word.place, message).into());
         }
-        names.insert(word.text.clone(), symbol);
+        own.names.insert(word.text.clone(), symbol);
         Ok(())
     }
 
@@ -210,6 +214,7 @@ impl Elaborator<'_> {
         let mut at = Some(scope);
         while let Some((id, symbol)) = at.and_then(|id| self.find(id, &word.text)) {
             if matches!(symbol, Symbol::Function(..) | Symbol::Task(..)) {
+                self.listed(scope, word)?;
                 return Ok((id, symbol.clone()));
             }
             at = self.scope(id).parent;

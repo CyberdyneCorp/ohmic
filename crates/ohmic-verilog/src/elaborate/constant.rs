@@ -106,6 +106,10 @@ impl Elaborator<'_> {
             left: self.whole_constant(scope, &range.left)?,
             right: self.whole_constant(scope, &range.right)?,
         };
+        if range.is_length && extent.right < 0 {
+            let message = format!("an array cannot have {} elements", extent.right + 1);
+            return Err(Problem::error(code::BAD_CONSTANT, range.left.place, message).into());
+        }
         let is_small = |end: i64| i32::try_from(end).is_ok();
         if is_small(extent.left) && is_small(extent.right) {
             return Ok(extent);

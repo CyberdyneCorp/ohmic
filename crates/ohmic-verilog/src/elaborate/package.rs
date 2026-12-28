@@ -242,15 +242,20 @@ impl<'a> Elaborator<'a> {
 
     /// Looks whether a name goes through a view of an interface, and what that allows.
     pub(super) fn limited(&self, scope: ScopeId, word: &Word, view: View) -> Checked<View> {
-        let Some((port, name)) = word.text.split_once('.') else { return Ok(view) };
-        let Some(limits) = self.limits_of(scope, port) else { return Ok(view) };
-        let Some((direction, _)) = limits.names.iter().find(|(_, known)| *known.text == *name)
-        else {
+        let is_input = self.listed(scope, word)? == Some(Direction::Input);
+        Ok(View { role: if is_input { Role::ReadOnly } else { view.role }, ..view })
+    }
+
+    /// The direction that a view of an interface gives a name, if the name goes through one, which
+    /// must list it then.
+    pub(super) fn listed(&self, scope: ScopeId, word: &Word) -> Checked<Option<Direction>> {
+        let Some((port, name)) = word.text.split_once('.') else { return Ok(None) };
+        let Some(limits) = self.limits_of(scope, port) else { return Ok(None) };
+        let found = limits.names.iter().find(|(_, known)| *known.text == *name);
+        found.map(|(direction, _)| *direction).ok_or_else(|| {
             let message = format!("`modport {}` does not have `{name}`", limits.name.text);
-            return Err(Problem::error(code::WRONG_KIND, word.place, message).into());
-        };
-        let role = if *direction == Some(Direction::Input) { Role::ReadOnly } else { view.role };
-        Ok(View { role, ..view })
+            Problem::error(code::WRONG_KIND, word.place, message).into()
+        })
     }
 
     /// An instance with all ports that `.*` stands for.

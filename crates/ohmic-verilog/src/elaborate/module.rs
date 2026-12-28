@@ -744,7 +744,13 @@ impl<'a> Elaborator<'a> {
         let scope = self.module_scope(module, path);
         (self.scopes[scope.0].module, self.scopes[scope.0].outer) = (number, Some(outer));
         self.enter(outer, &word, Symbol::Block(scope, place))?;
-        let ports = self.header(scope, module, &mut given);
+        let mut ports = self.header(scope, module, &mut given);
+        if let Connections::Named(list) = &instance.connections {
+            // `.port()` leaves the port open, and its first value is not used (23.3.2.2).
+            for (word, _) in list.iter().filter(|(_, expr)| expr.is_none()) {
+                ports.entry(word.text.clone()).and_modify(|port| port.usual = None);
+            }
+        }
         let connected = connected(module, instance)?;
         let parts = self.behind_faces(outer, module, &ports, (&connected, element))?;
         let is_whole = parts.is_empty();
