@@ -133,7 +133,10 @@ oscillators as well. So the device marks its continuity equations with
 `Layout::settle_fast`, and the engine integrates these with `0.52 BDF2 + 0.48
 BDF3` while the circuit stays with the trapezoidal rule. After a corner it is
 BDF2. The displacement current at the contacts is an unknown of its own, with
-the same formula, so that no charge is lost between the two.
+the same formula, so that no charge is lost between the two. The price is a larger
+error of a step: at the usual tolerance the charge that leaves the diode of
+`doped_diode.cir` is 0.2 % too small, instead of 0.08 %; with `reltol=1e-5` both
+are right within 1e-5 to 5e-5.
 
 ## Start and failure
 
