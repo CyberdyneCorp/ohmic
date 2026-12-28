@@ -66,6 +66,22 @@ test("ports of SystemVerilog", () => {
   expect(failure("module m(input state_t a); endmodule")).toContain("cannot be read here");
 });
 
+test("types and constants of packages", () => {
+  const source = `package p;
+      localparam int W = 4;
+      typedef enum logic [1:0] {A, B, C} state_t;
+      typedef enum {D, E} open_t;
+      typedef logic [W-1:0] word_t;
+      typedef struct packed { state_t state; logic valid; word_t [1:0] unread; } odd_t;
+      typedef struct packed { state_t state; logic valid; word_t data; } bus_t;
+      typedef union packed { word_t whole; logic [1:0][1:0] pairs; } both_t;
+    endpackage
+    module m import p::*; (input state_t s, output p::word_t w, output bus_t b, open_t o, input both_t u, input logic [W:0] v); endmodule`;
+  expect(ports(source)).toEqual(["in s 2", "out w 4", "out b 7", "out o 32", "in u 4", "in v 5"]);
+  // This one is left to the simulator.
+  expect(failure(source.replace("input state_t s", "input odd_t s"))).toContain("cannot be read here");
+});
+
 test("says why the pins are not known", () => {
   expect(failure("module a(input x); endmodule module b; endmodule")).toBe("the source has no module m, only a, b");
   expect(failure("")).toBe("the source has no module m");

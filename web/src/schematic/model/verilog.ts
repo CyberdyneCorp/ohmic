@@ -82,8 +82,7 @@ function bracketed(text: string, start: number): [inside: string, end: number] |
   return null;
 }
 
-function draftsOf(source: string): Draft[] {
-  const text = plainText(source);
+function draftsOf(text: string): Draft[] {
   return [...text.matchAll(/\bmodule\s+(?:automatic\s+|static\s+)?([a-z_][\w$]*)\s*(?:import\b[^;]*;\s*)*/gi)].map((found) => {
     let at = found.index + found[0].length;
     const take = () => {
@@ -105,7 +104,7 @@ function draftsOf(source: string): Draft[] {
   });
 }
 
-export const modulesIn = (source: string): string[] => draftsOf(source).map(({ name }) => name);
+export const modulesIn = (source: string): string[] => draftsOf(plainText(source)).map(({ name }) => name);
 
 /** At commas that stand in no brackets. */
 function listed(text: string): string[] {
@@ -125,8 +124,12 @@ function listed(text: string): string[] {
 export type Given = ReadonlyMap<string, number | null>;
 
 /** The numbers of the parameters, those at the element first. */
-function parametersOf({ parameters, body }: Draft, given: Given): Map<string, number> {
-  const names = new Map<string, number>();
+function parametersOf(
+  { parameters, body }: Pick<Draft, "parameters" | "body">,
+  given: Given,
+  known: ReadonlyMap<string, number> = new Map(),
+): Map<string, number> {
+  const names = new Map(known);
   const add = (declaration: string, isFixed: boolean) => {
     const [, name = "", value = ""] = /([a-z_][\w$]*)\s*=([^]*)$/i.exec(declaration) ?? [];
     const own = isFixed ? undefined : given.get(name.toLowerCase());
@@ -143,11 +146,47 @@ function parametersOf({ parameters, body }: Draft, given: Given): Map<string, nu
 const DECLARATION =
   /^(?:(input|output|inout)\b)?\s*((?:(?:wire|reg|logic|bit|signed|unsigned|integer|int|byte|shortint|longint|var|tri|electrical)\b\s*)*)(?:\[([^\]:]+):([^\]:]+)\])?\s*([a-z_][\w$]*)\s*(=[^]*)?$/i;
 
+type Widths = ReadonlyMap<string, number>;
+
+const TYPEDEF = /\btypedef\s+(?:enum\b([^{;]*)\{[^}]*\}|(?:struct|union)\s+packed\b[^{;]*\{([^}]*)\}|([^{};]*?))\s*([a-z_]\w*)\s*;/gi;
+
+/** The bits of the types that a text defines. Those that cannot be told here are left out. */
+function typesIn(text: string, constants: Widths): Map<string, number> {
+  const types = new Map<string, number>();
+  const width = (type: string) => totalWidth(withTypes(`${type} x`, types), constants);
+  for (const [whole, base = "", members, plain, name = ""] of text.matchAll(TYPEDEF)) {
+    const parts = (members ?? "").split(";").filter((part) => part.trim() !== "").map((part) => width(part.trim().replace(/\s*\w+$/, "")));
+    const isUnion = /^typedef\s+union\b/.test(whole);
+    const all = parts.reduce<number>((sum, one) => (isUnion ? one : sum + one), 0);
+    // An enumeration without a type is an `int`.
+    const bits = members !== undefined ? all : width(plain ?? (base.trim() === "" ? "int" : base));
+    if (bits > 0) types.set(name, bits);
+  }
+  return types;
+}
+
+/** The bits of `logic [3:0][7:0] x`, or no number. */
+function totalWidth(declaration: string, constants: Widths): number {
+  const [, type = "", ranges = ""] = /^((?:[a-z_]\w*\s+)*)((?:\[[^\]]*\]\s*)*)x$/i.exec(declaration.trim()) ?? [];
+  const words = type.trim().split(/\s+/);
+  if (words.some((word) => !/^(logic|bit|reg|signed|unsigned|int|integer|byte|shortint|longint)$/.test(word))) return Number.NaN;
+  return [...ranges.matchAll(/\[([^\]:]+):([^\]:]+)\]/g)].reduce((bits, [, from = "", to = ""]) => {
+    const [first, last] = [wholeNumber(from, constants), wholeNumber(to, constants)];
+    return first === null || last === null ? Number.NaN : bits * (Math.abs(first - last) + 1);
+  }, widthOfType(type));
+}
+
+/** With vectors in place of the names of types, which stand in front of another name. */
+const withTypes = (declaration: string, types: Widths): string =>
+  declaration.replace(/(?:\b\w+::)?\b([a-z_]\w*)(?=\s+[a-z_])/gi, (word, name: string) =>
+    types.has(name) ? `logic [${(types.get(name) ?? 1) - 1}:0]` : word,
+  );
+
 /** Reads declarations such as `output reg [3:0] q`, where names after a comma share what is before. */
-function declared(list: string, names: ReadonlyMap<string, number>, module: string): Port[] {
+function declared(list: string, names: Widths, module: string, types: Widths): Port[] {
   let [isOutput, width] = [false, 1];
   return listed(list).map((text) => {
-    const [, direction, type = "", from, to, name] = DECLARATION.exec(text.replace(/\s+/g, " ")) ?? [];
+    const [, direction, type = "", from, to, name] = DECLARATION.exec(withTypes(text.replace(/\s+/g, " "), types)) ?? [];
     if (name === undefined) throw new PortError(`the port "${text}" of ${module} cannot be read here`);
     if (direction) isOutput = direction.toLowerCase() !== "input";
     if (from !== undefined && to !== undefined) width = widthOf(from, to, names, name);
@@ -173,9 +212,9 @@ function widthOf(from: string, to: string, names: ReadonlyMap<string, number>, p
 }
 
 /** Ports whose directions stand in the body: `module m(a, y); input a; output y;`. */
-function declaredBelow(draft: Draft, names: ReadonlyMap<string, number>): Port[] {
+function declaredBelow(draft: Draft, names: Widths, types: Widths): Port[] {
   const declarations = draft.body.matchAll(/\b((?:input|output|inout)\b[^;]*);/g);
-  const known = [...declarations].flatMap(([, list = ""]) => declared(list, names, draft.name));
+  const known = [...declarations].flatMap(([, list = ""]) => declared(list, names, draft.name, types));
   return listed(draft.ports).map((name) => {
     const port = known.find((one) => one.name === name);
     if (!port) throw new PortError(`${draft.name} does not say whether ${name} is an input or an output`);
@@ -185,14 +224,19 @@ function declaredBelow(draft: Draft, names: ReadonlyMap<string, number>): Port[]
 
 /** `given` has the values of parameters at the element. Throws a `PortError`. */
 export function moduleOf(source: string, name: string, given: Given = new Map()): Module {
-  const drafts = draftsOf(source);
+  const text = plainText(source);
+  const drafts = draftsOf(text);
   const draft = drafts.find((one) => one.name === name);
   if (!draft) {
     const others = drafts.length > 0 ? `, only ${drafts.map((one) => one.name).join(", ")}` : "";
     throw new PortError(`the source has no module ${name}${others}`);
   }
-  const names = parametersOf(draft, given);
+  // What packages have, and what stands outside of modules.
+  const outside = { parameters: "", body: text.replace(/\bmodule\b[^]*?\bendmodule\b/g, " ") };
+  const constants = parametersOf(outside, new Map());
+  const types = typesIn(outside.body, constants);
+  const names = parametersOf(draft, given, constants);
   const isBelow = !/\b(input|output|inout)\b/.test(draft.ports);
-  const ports = isBelow ? declaredBelow(draft, names) : declared(draft.ports, names, name);
+  const ports = isBelow ? declaredBelow(draft, names, types) : declared(draft.ports, names, name, types);
   return { name, ports };
 }

@@ -19,9 +19,9 @@ Vin  in  0 pwl(0 1.234 40u 1.234 41u 2.055)
 Vref ref 0 -2.5
 
 * The switches in front of the integrator, and the one that empties it
-S1 in  a to_input     0 closed
-S2 ref a to_reference 0 closed
-S3 sum int empty      0 closed
+S1 in  a   up   0 closed
+S2 ref a   down 0 closed
+S3 sum int zero 0 closed
 R3 a   0 1G
 .model closed sw(vt=2.5 vh=0.5 ron=1 roff=1T)
 
@@ -31,8 +31,12 @@ C1 sum int 100p
 E1 int 0 0 sum 100k
 Bcompare charged 0 v=2.5+2.5*tanh(20k*(-1m-v(int)))
 
-N1 clk charged [empty to_input to_reference] [s1 s0]
-+  [r9 r8 r7 r6 r5 r4 r3 r2 r1 r0] dual_slope
+X1 clk charged zero up down logic
+
+* The logic, with its state and the result at nodes of its own
+.subckt logic clk charged zero up down
+N1 clk charged [zero up down] [s1 s0] [r9 r8 r7 r6 r5 r4 r3 r2 r1 r0] dual_slope
+.ends
 
 .tran 20n 105u
 .meas tran lowest min v(int) to=30u
