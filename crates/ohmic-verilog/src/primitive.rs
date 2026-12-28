@@ -42,6 +42,18 @@ impl Cell {
         })
     }
 
+    /// Whether some level or change fits both.
+    fn overlaps(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Level(a), Self::Level(b)) => a & b != 0,
+            (Self::Edge(a), Self::Edge(b)) => {
+                (0..3).any(|before| a[before] & b[before] & !(1 << before) != 0)
+            }
+            // Only one input changes at a time.
+            _ => false,
+        }
+    }
+
     /// Reads what stands at the start of a text, and returns the rest.
     pub(crate) fn read(text: &[u8]) -> Option<(Self, &[u8])> {
         let (first, rest) = text.split_first()?;
@@ -86,7 +98,19 @@ impl Row {
         fits && self.state >> state & 1 == 1
     }
 
-    fn has_edge(&self) -> bool {
+    /// Whether both rows are for the same levels or the same edge, and give different levels. A row
+    /// without an edge may differ from one with it, as it wins.
+    pub(crate) fn contradicts(&self, other: &Self) -> bool {
+        if self.has_edge() != other.has_edge() {
+            return false;
+        }
+        let differs = |state: u8| self.next.unwrap_or(state) != other.next.unwrap_or(state);
+        let states = self.state & other.state;
+        (0..3).any(|state| states >> state & 1 == 1 && differs(state))
+            && self.inputs.iter().zip(&other.inputs).all(|(a, b)| a.overlaps(b))
+    }
+
+    pub(crate) fn has_edge(&self) -> bool {
         self.inputs.iter().any(|cell| matches!(cell, Cell::Edge(_)))
     }
 }
@@ -143,6 +167,18 @@ mod tests {
         assert_eq!(table.next(&[2, 2, 0], 1, Some((0, 1))), 1);
         assert_eq!(table.next(&[2, 2, 0], 1, Some((0, 0))), 2);
         assert_eq!(table.next(&[1, 1, 0], 1, Some((1, 0))), 2);
+    }
+
+    #[test]
+    fn rows_contradict_each_other_for_one_level_or_edge() {
+        let clash = |a: &str, b: &str| row(a, 7, Some(1)).contradicts(&row(b, 7, Some(0)));
+        assert!(clash("0?", "b1") && clash("r?", "(0?)1") && clash("*0", "f?"));
+        assert!(!clash("01", "1?") && !clash("r?", "?r") && !clash("r?", "1?"));
+        // From 0 to 0 is no change.
+        assert!(!clash("(00)?", "(00)?") && !clash("r?", "(0x)?"));
+        // `-` keeps the level, so it agrees with a 1 where that is the state.
+        assert!(!row("0", 0b010, Some(1)).contradicts(&row("0", 0b010, None)));
+        assert!(row("0", 0b011, Some(1)).contradicts(&row("0", 7, None)));
     }
 
     #[test]
