@@ -34,7 +34,7 @@ impl Elaborator<'_> {
             let delays = delays.ok_or_else(|| wrong(place, "has one or two delays"))?;
             let ends: Option<Vec<&Expr>> = match &instance.connections {
                 Connections::Ordered(list) => list.iter().map(Option::as_ref).collect(),
-                Connections::Named(_) => None,
+                Connections::Named(_) | Connections::Rest(..) => None,
             };
             let ends = ends.filter(|ends| ends.len() == primitive.inputs + 1).ok_or_else(|| {
                 wrong(place, &format!("has {} ports in a fixed order", primitive.inputs + 1))

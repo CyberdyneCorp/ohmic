@@ -10,13 +10,15 @@ use ohmic_veriloga::{Place, Problem, code};
 use super::declare::{PortType, Shape};
 use super::real::Goal;
 use super::scope::{Role, ScopeId, Symbol, View};
+use super::wreal::NUMBER;
 use super::{Elaborator, Routine as RoutineKind};
-use crate::design::{Code, CodeId, ExprId, Function, FunctionId, Node, Op};
+use crate::design::{Code, CodeId, ExprId, Fill, Function, FunctionId, Node, Op};
+use crate::limits::WIDEST;
 use crate::problem::Checked;
-use crate::tree::{Declaration, Direction, Expr, Kind, Routine, Word};
+use crate::tree::{Declaration, Declared, Direction, Expr, ExprKind, Kind, Routine, Word};
 
 /// What a call needs of the stack, in operators.
-const CALL: u32 = 10;
+pub(super) const CALL: u32 = 10;
 
 impl Elaborator<'_> {
     /// The function behind a name, which is written out when it is first needed.
@@ -38,16 +40,20 @@ impl Elaborator<'_> {
         let first = self.design.signals.len() as u32;
         let scope = self.inner_scope(home, &routine.name.text, place)?;
         let formals = self.formals(scope, routine)?;
-        if formals.iter().any(|(direction, _)| *direction != Direction::Input) || formals.is_empty()
-        {
+        if self.around.is_system && has_results(routine) {
+            let message = format!(
+                "`{}` has arguments that are no inputs, so it stands alone or right after a `=`",
+                routine.name.text
+            );
+            return Err(Problem::unsupported(place, message).into());
+        }
+        let is_empty = formals.is_empty() && !self.around.is_system;
+        if is_empty || formals.iter().any(|(direction, _)| *direction != Direction::Input) {
             let message = "a function has at least one input, and nothing but inputs";
             return Err(Problem::error(code::SYNTAX, place, message).into());
         }
-        let (signed, vector) = self.vector_of(scope, &routine.kind)?;
-        let kind = if routine.kind.kind == Some(Kind::Real) { Kind::Real } else { Kind::Reg };
-        let shape = Shape { kind, signed, vector, arrays: Vec::new() };
-        let result = self.shaped(&shape, place)?;
-        self.enter(scope, &routine.name, Symbol::Signal(result.clone()))?;
+        let result = self.result_of(scope, routine)?;
+        let signed = result.signed;
         self.design.codes.push(Code::default());
         let code = CodeId(self.design.codes.len() as u32 - 1);
         self.design.functions.push(Function {
@@ -60,6 +66,10 @@ impl Elaborator<'_> {
             varies: true,
         });
         let id = FunctionId(self.design.functions.len() as u32 - 1);
+        if self.around.is_system {
+            let views = formals.into_iter().map(|(_, view)| view).collect();
+            self.function_kinds.insert(id, (views, self.data_of_view(&result)));
+        }
         // The body may call the function itself.
         self.scopes[home.0]
             .names
@@ -67,7 +77,11 @@ impl Elaborator<'_> {
         let outer =
             (std::mem::take(&mut self.code), std::mem::take(&mut self.blocks), self.routine);
         self.routine = Some(RoutineKind::Function);
+        let automatic = routine.is_automatic.then_some(scope);
+        let outer_result = self.result.replace(result);
+        let outer_scope = std::mem::replace(&mut self.automatic, automatic);
         let written = self.routine_body(scope, routine);
+        (self.result, self.automatic) = (outer_result, outer_scope);
         self.code.push(Op::End, place);
         let body = std::mem::replace(&mut self.code, outer.0);
         (self.blocks, self.routine) = (outer.1, outer.2);
@@ -85,19 +99,34 @@ impl Elaborator<'_> {
         Ok(id)
     }
 
+    /// Declares the result of a function under the name of the function.
+    fn result_of(&mut self, scope: ScopeId, routine: &Routine) -> Checked<View> {
+        let typed = self.typed(scope, &routine.kind)?;
+        let (signed, vector, arrays, data) = (typed.signed, typed.vector, typed.arrays, typed.data);
+        let kind = if typed.kind == Some(Kind::Real) { Kind::Real } else { Kind::Reg };
+        let shape = Shape { kind, signed, vector, arrays, data };
+        let result = self.shaped(&shape, routine.name.place)?;
+        self.private.insert(result.signal);
+        self.enter(scope, &routine.name, Symbol::Signal(result.clone()))?;
+        Ok(result)
+    }
+
     /// Declares the arguments of a routine, in their order.
     fn formals(&mut self, scope: ScopeId, routine: &Routine) -> Checked<Vec<(Direction, View)>> {
         let ports = self.port_types(scope, routine.declarations.iter());
         let mut formals = Vec::new();
         for word in formal_names(routine) {
-            let Some(PortType { direction, kind, signed, vector, .. }) =
+            let Some(PortType { direction, kind, signed, vector, arrays, data, .. }) =
                 ports.get(&word.text).cloned()
             else {
                 continue;
             };
-            let kind = if matches!(kind, Kind::Net(_)) { Kind::Reg } else { kind };
-            let shape = Shape { kind, signed, vector, arrays: Vec::new() };
+            let is_net = matches!(kind, Kind::Net(_)) && kind != NUMBER;
+            let kind = if is_net { Kind::Reg } else { kind };
+            let kind = if self.around.is_system && kind == NUMBER { Kind::Real } else { kind };
+            let shape = Shape { kind, signed, vector, arrays, data };
             let view = self.shaped(&shape, word.place)?;
+            self.private.insert(view.signal);
             self.enter(scope, word, Symbol::Signal(view.clone()))?;
             formals.push((direction, view));
         }
@@ -112,7 +141,7 @@ impl Elaborator<'_> {
 
     fn routine_statements(&mut self, scope: ScopeId, routine: &Routine) -> Checked<()> {
         let home = self.scope(scope).parent.unwrap_or(scope);
-        self.named(home, &routine.name.text, |this| {
+        self.in_block(home, &routine.name.text, |this| {
             routine.body.iter().try_for_each(|statement| this.statement(scope, statement))
         })
     }
@@ -144,6 +173,16 @@ impl Elaborator<'_> {
                             }
                         }
                         let view = self.declare(scope, kind, declared)?;
+                        if self.around.is_system {
+                            let Some(view) = view else { continue };
+                            self.private.insert(view.signal);
+                            if kind.is_automatic.unwrap_or(self.automatic.is_some()) {
+                                self.begin_variable(scope, &view, declared)?;
+                            } else {
+                                self.initial_value(scope, &view, declared)?;
+                            }
+                            continue;
+                        }
                         if is_automatic && declared.value.is_some() {
                             let what = "a value in the declaration of an automatic variable";
                             return Err(Problem::unsupported(declared.name.place, what).into());
@@ -154,6 +193,11 @@ impl Elaborator<'_> {
                     }
                 }
                 Declaration::Signals { .. } => {}
+                Declaration::Named(kind, declared) => self.name_type(scope, kind, declared)?,
+                Declaration::Types { values, .. } => {
+                    self.type_parameters(scope, values, |_| None)?;
+                }
+                Declaration::Import(list) => self.import(scope, list)?,
                 Declaration::Genvar(words) => {
                     let place = words.first().map_or(Place::START, |word| word.place);
                     let message = "a `genvar` cannot be declared inside a procedure";
@@ -164,6 +208,92 @@ impl Elaborator<'_> {
         Ok(())
     }
 
+    /// Gives an automatic variable the value that it has at the start of its block.
+    fn begin_variable(&mut self, scope: ScopeId, view: &View, declared: &Declared) -> Checked<()> {
+        let place = declared.name.place;
+        let data = self.data_of_view(view);
+        let value = match &declared.value {
+            Some(value) => self.for_data(scope, value, &data)?,
+            // A function clears its own variables.
+            None if self.routine == Some(RoutineKind::Function)
+                && self.automatic == Some(scope)
+                && !data.has_own_start() =>
+            {
+                return Ok(());
+            }
+            None if data.width() > u64::from(WIDEST) => {
+                let what = "an automatic variable with so many bits";
+                return Err(Problem::unsupported(place, what)
+                    .with_help("declare it as `static`")
+                    .into());
+            }
+            None => self.constant(data.first_bits(), data.signed(), place)?,
+        };
+        self.push(Op::Assign(Box::new(Self::whole_target(view)), value), place).map(drop)
+    }
+
+    /// Begins a block whose variables exist already.
+    pub(super) fn enter_again(
+        &mut self,
+        scope: ScopeId,
+        declarations: &[Declaration],
+    ) -> Checked<()> {
+        for declaration in declarations {
+            let Declaration::Signals { kind, names, .. } = declaration else { continue };
+            let is_automatic = kind.is_automatic.unwrap_or(self.automatic.is_some());
+            for declared in names.iter().filter(|_| is_automatic) {
+                let view = self.view(scope, &declared.name)?;
+                self.begin_variable(scope, &view, declared)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Writes out a function with results in its arguments before the assignment that uses it.
+    pub(super) fn called_first(&mut self, scope: ScopeId, value: &Expr) -> Checked<Option<View>> {
+        if !self.around.is_system {
+            return Ok(None);
+        }
+        let call = self.scoped_call(scope, value)?;
+        let ExprKind::Call(word, arguments) = &call.as_ref().unwrap_or(value).kind else {
+            return Ok(None);
+        };
+        let Ok((home, Symbol::Function(routine, _))) = self.find_routine(scope, word) else {
+            return Ok(None);
+        };
+        if !has_results(&routine) {
+            return Ok(None);
+        }
+        let given = arranged(&routine, word, arguments)?;
+        self.deeper(word.place, |this| this.write_task(scope, home, &routine, None, &given))
+    }
+
+    /// The call of a function whose arguments have types.
+    fn typed_call(
+        &mut self,
+        scope: ScopeId,
+        (word, id): (&Word, FunctionId),
+        arguments: &[Expr],
+        place: Place,
+    ) -> Checked<ExprId> {
+        let (home, symbol) = self.find_routine(scope, word)?;
+        let Symbol::Function(routine, _) = symbol else {
+            return Err(Self::wrong_kind(word.place, &word.text, "a function"));
+        };
+        let (views, result) = self
+            .function_kinds
+            .get(&id)
+            .cloned()
+            .unwrap_or_else(|| (Vec::new(), Arc::new(super::data::Data::BIT)));
+        let mut values = Vec::new();
+        for (view, given) in views.iter().zip(arranged(&routine, word, arguments)?) {
+            let from = if given.is_usual { home } else { scope };
+            values.push(self.for_data(from, given.value, &self.data_of_view(view))?);
+        }
+        let width = result.width() as u32;
+        self.node(Node::Call(id, values.into()), width, result.signed(), place)
+    }
+
     pub(super) fn call(
         &mut self,
         scope: ScopeId,
@@ -172,6 +302,9 @@ impl Elaborator<'_> {
         place: Place,
     ) -> Checked<ExprId> {
         let id = self.function(scope, word)?;
+        if self.around.is_system {
+            return self.typed_call(scope, (word, id), arguments, place);
+        }
         let function = self.design.functions[id.index()].clone();
         if function.arguments.len() != arguments.len() {
             return Err(Self::wrong_count(word, function.arguments.len(), arguments.len()));
@@ -193,6 +326,9 @@ impl Elaborator<'_> {
 
     /// Writes out a task: the arguments go in, its statements follow, and results come out.
     pub(super) fn task(&mut self, scope: ScopeId, word: &Word, arguments: &[Expr]) -> Checked<()> {
+        if self.around.is_system {
+            return self.system_call(scope, word, arguments);
+        }
         if self.routine == Some(RoutineKind::Function) {
             let message = "a function cannot use a task";
             return Err(Problem::error(code::NOT_HERE, word.place, message).into());
@@ -205,7 +341,73 @@ impl Elaborator<'_> {
         if count != arguments.len() {
             return Err(Self::wrong_count(word, count, arguments.len()));
         }
-        self.deeper(word.place, |this| this.write_task(scope, home, &routine, shared, arguments))
+        let given: Vec<Given<'_>> =
+            arguments.iter().map(|value| Given { value, is_usual: false }).collect();
+        self.deeper(word.place, |this| this.write_task(scope, home, &routine, shared, &given))
+            .map(drop)
+    }
+
+    /// A task or function of SystemVerilog as a statement. The result of a function is lost.
+    fn system_call(&mut self, scope: ScopeId, word: &Word, arguments: &[Expr]) -> Checked<()> {
+        let place = word.place;
+        let (home, symbol) = self.find_routine(scope, word)?;
+        let (routine, shared) = match symbol {
+            Symbol::Task(routine, shared) => (routine, shared),
+            Symbol::Function(routine, _) if has_results(&routine) => (routine, None),
+            _ => {
+                let id = self.function(scope, word)?;
+                let value = self.typed_call(scope, (word, id), arguments, place)?;
+                let width = self.design.expr(value).width;
+                let lost = self.signal(u64::from(width), Fill::Unknown, None, place)?;
+                let target = Box::new(super::statement::whole(lost, width));
+                return self.push(Op::Assign(target, value), place).map(drop);
+            }
+        };
+        let is_timeless = self.routine.is_some_and(|routine| !routine.can_wait());
+        if is_timeless && !routine.is_function {
+            let message = "a function cannot use a task";
+            return Err(Problem::error(code::NOT_HERE, place, message).into());
+        }
+        let given = arranged(&routine, word, arguments)?;
+        self.deeper(place, |this| this.write_task(scope, home, &routine, shared, &given)).map(drop)
+    }
+
+    /// Lets an argument be another name for a variable of the caller.
+    fn refer(
+        &mut self,
+        (caller, scope): (ScopeId, ScopeId),
+        routine: &Routine,
+        word: &Word,
+        argument: &Expr,
+    ) -> Checked<()> {
+        if !routine.is_automatic {
+            let message = "a `ref` belongs to an `automatic` function or task";
+            return Err(Problem::error(code::NOT_HERE, word.place, message).into());
+        }
+        let own = self.data_of_view(&self.view(scope, word)?);
+        let other = self.named(caller, argument)?;
+        let argument = other.as_ref().unwrap_or(argument);
+        let ExprKind::Name(name, choices) = &argument.kind else {
+            let message = format!("the argument `{}` needs a variable", word.text);
+            return Err(Problem::error(code::WRONG_KIND, argument.place, message).into());
+        };
+        let view = self.view(caller, name)?;
+        if view.role != Role::Variable {
+            return Err(Self::wrong_kind(argument.place, &name.text, "a variable"));
+        }
+        let picked = self.pick(caller, &view, name, choices)?;
+        if *picked.data != *own && !picked.data.fits(&own) {
+            return Err(Self::wrong_type(argument.place, &picked.data, &own));
+        }
+        let Some(start) = picked.location.fixed() else {
+            let what = "a `ref` argument whose place depends on a value";
+            return Err(Problem::unsupported(argument.place, what)
+                .with_help("use `inout`, which copies the value")
+                .into());
+        };
+        let alias = Self::view_as(view.signal, start, &picked.data, Role::Variable);
+        self.scopes[scope.0].names.insert(word.text.clone(), Symbol::Signal(alias));
+        Ok(())
     }
 
     fn write_task(
@@ -214,27 +416,43 @@ impl Elaborator<'_> {
         home: ScopeId,
         routine: &Arc<Routine>,
         shared: Option<ScopeId>,
-        arguments: &[Expr],
-    ) -> Checked<()> {
+        arguments: &[Given<'_>],
+    ) -> Checked<Option<View>> {
+        let is_system = self.around.is_system;
+        // A void function is a task without a result.
+        let has_result =
+            matches!(self.scope(home).names.get(&routine.name.text), Some(Symbol::Function(..)));
         let scope = match shared {
             Some(scope) => scope,
             None => {
                 let scope = self.inner_scope(home, &routine.name.text, routine.name.place)?;
                 self.formals(scope, routine)?;
-                self.local_variables(scope, &routine.declarations, routine.is_automatic)?;
+                if !is_system {
+                    self.local_variables(scope, &routine.declarations, routine.is_automatic)?;
+                }
                 scope
             }
         };
-        if !routine.is_automatic {
+        let result = if has_result { Some(self.result_of(scope, routine)?) } else { None };
+        if !routine.is_automatic && !has_result {
             let symbol = Symbol::Task(routine.clone(), Some(scope));
             self.scopes[home.0].names.insert(routine.name.text.clone(), symbol);
         }
         let ports: Vec<(Direction, &Word)> = formal_directions(routine).collect();
         let mut results = Vec::new();
-        for ((direction, word), argument) in ports.into_iter().zip(arguments) {
+        for ((direction, word), given) in ports.into_iter().zip(arguments) {
+            let (argument, from) = (given.value, if given.is_usual { home } else { caller });
+            if routine.references.contains(&word.text) {
+                self.refer((caller, scope), routine, word, argument)?;
+                continue;
+            }
             let view = self.view(scope, word)?;
             if direction != Direction::Output {
-                let value = self.for_target(caller, argument, self.goal(&view))?;
+                let value = if is_system {
+                    self.for_data(from, argument, &self.data_of_view(&view))?
+                } else {
+                    self.for_target(from, argument, self.goal(&view))?
+                };
                 let target = Self::whole_target(&view);
                 self.code.push(Op::Assign(Box::new(target), value), argument.place);
             }
@@ -243,12 +461,26 @@ impl Elaborator<'_> {
             }
         }
         let outer = (std::mem::take(&mut self.blocks), self.routine);
-        self.routine = Some(RoutineKind::Task);
-        let written = self.routine_statements(scope, routine);
+        self.routine = Some(if is_system && routine.is_function {
+            let in_function = outer.1.is_some_and(RoutineKind::is_in_function);
+            RoutineKind::Inlined { in_function }
+        } else {
+            RoutineKind::Task
+        });
+        let outer_result = std::mem::replace(&mut self.result, result.clone());
+        let automatic = routine.is_automatic.then_some(scope);
+        let outer_scope = std::mem::replace(&mut self.automatic, automatic);
+        let written = self.inlined(scope, routine, shared.is_some());
+        (self.result, self.automatic) = (outer_result, outer_scope);
         (self.blocks, self.routine) = outer;
         written?;
         for (view, argument) in results {
             let target = self.target(caller, argument, Role::Variable)?;
+            if is_system {
+                let value = self.out_of(caller, &view, argument, &target)?;
+                self.push(Op::Assign(Box::new(target), value), argument.place)?;
+                continue;
+            }
             let goal = self.goal_of(&target, argument.place)?;
             if goal.is_real != self.is_real(view.signal) {
                 let what = "a result of a task that changes between real and whole numbers";
@@ -259,14 +491,95 @@ impl Elaborator<'_> {
             let value = self.resized(value, target.width, view.signed, argument.place)?;
             self.code.push(Op::Assign(Box::new(target), value), argument.place);
         }
-        Ok(())
+        Ok(result)
+    }
+
+    /// The variables and statements of a routine that is written out where it is used.
+    fn inlined(&mut self, scope: ScopeId, routine: &Routine, is_known: bool) -> Checked<()> {
+        if self.around.is_system {
+            if is_known {
+                self.enter_again(scope, &routine.declarations)?;
+            } else {
+                self.local_variables(scope, &routine.declarations, routine.is_automatic)?;
+            }
+        }
+        self.routine_statements(scope, routine)
     }
 }
 
+/// An argument for a routine.
+struct Given<'e> {
+    value: &'e Expr,
+    /// Whether it is the value in the declaration.
+    is_usual: bool,
+}
+
+/// Whether a routine gives something back by its arguments.
+fn has_results(routine: &Routine) -> bool {
+    formal_directions(routine).any(|(direction, _)| direction != Direction::Input)
+}
+
+/// The arguments in the order of the declarations, with those that are left out.
+fn arranged<'e>(
+    routine: &'e Routine,
+    word: &Word,
+    arguments: &'e [Expr],
+) -> Checked<Vec<Given<'e>>> {
+    let formals: Vec<&Declared> =
+        formal_declarations(routine).map(|(_, declared)| declared).collect();
+    let wrong = |place: Place, message: String| -> Box<Problem> {
+        Problem::error(code::BAD_ARGUMENTS, place, message).into()
+    };
+    if arguments.len() > formals.len() {
+        return Err(Elaborator::wrong_count(word, formals.len(), arguments.len()));
+    }
+    let mut values: Vec<Option<&Expr>> = vec![None; formals.len()];
+    let mut has_names = false;
+    for (at, argument) in arguments.iter().enumerate() {
+        let (at, value) = match &argument.kind {
+            ExprKind::Argument(None, _) => continue,
+            ExprKind::Argument(Some(name), value) => {
+                has_names = true;
+                let at = formals.iter().position(|formal| formal.name.text == name.text);
+                let Some(at) = at else {
+                    let message = format!("`{}` has no argument `{}`", word.text, name.text);
+                    return Err(wrong(name.place, message));
+                };
+                (at, value.as_deref())
+            }
+            _ if has_names => {
+                let message = "an argument without a name comes before those with one";
+                return Err(wrong(argument.place, message.to_owned()));
+            }
+            _ => (at, Some(argument)),
+        };
+        if values[at].is_some() {
+            let message = format!("the argument `{}` is given twice", formals[at].name.text);
+            return Err(wrong(argument.place, message));
+        }
+        values[at] = value;
+    }
+    let pairs = formals.iter().zip(values);
+    pairs
+        .map(|(formal, value)| match (value, &formal.value) {
+            (Some(value), _) => Ok(Given { value, is_usual: false }),
+            (None, Some(value)) => Ok(Given { value, is_usual: true }),
+            (None, None) => {
+                let message = format!("`{}` needs its argument `{}`", word.text, formal.name.text);
+                Err(wrong(word.place, message))
+            }
+        })
+        .collect()
+}
+
 fn formal_directions(routine: &Routine) -> impl Iterator<Item = (Direction, &Word)> {
+    formal_declarations(routine).map(|(direction, declared)| (direction, &declared.name))
+}
+
+fn formal_declarations(routine: &Routine) -> impl Iterator<Item = (Direction, &Declared)> {
     routine.declarations.iter().flat_map(|declaration| match declaration {
         Declaration::Signals { direction: Some(direction), names, .. } => {
-            names.iter().map(|declared| (*direction, &declared.name)).collect()
+            names.iter().map(|declared| (*direction, declared)).collect()
         }
         _ => Vec::new(),
     })

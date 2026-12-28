@@ -7,12 +7,16 @@ use super::Parser;
 use super::words::{net, strength};
 use crate::problem::Checked;
 use crate::tree::{
-    Declaration, Declared, Direction, Kind, NetKind, Preset, Range, Strength, Strengths, Type,
+    Declaration, Declared, Direction, Kind, NetKind, Preset, Range, Shape, Strength, Strengths,
+    Type,
 };
 
 impl Parser {
     /// A declaration without its semicolon, if there is one here.
     pub(super) fn declaration(&mut self) -> Checked<Option<Declaration>> {
+        if self.is_system {
+            return self.system_declaration();
+        }
         if self.discipline().is_some() {
             return self.signals().map(Some);
         }
@@ -65,7 +69,7 @@ impl Parser {
             }
             discipline = Some((self.name()?.text, is_continuous));
         }
-        Ok(Type { kind, signed: false, range: None, discipline })
+        Ok(Type { kind, discipline, ..Type::default() })
     }
 
     /// `wire real`, which SystemVerilog has for `wreal`.
@@ -126,6 +130,13 @@ impl Parser {
         if self.is_sign("[") {
             kind.range = Some(self.range()?);
         }
+        if self.is_system && self.is_sign("[") {
+            let mut ranges: Vec<Range> = kind.range.take().into_iter().collect();
+            while self.is_sign("[") {
+                ranges.push(self.range()?);
+            }
+            kind.shape = Some((Shape::Bits { width: None, is_two_state: false }, ranges));
+        }
         Ok(kind)
     }
 
@@ -138,7 +149,7 @@ impl Parser {
         Ok(Range { left, right })
     }
 
-    fn signals(&mut self) -> Checked<Declaration> {
+    pub(super) fn signals(&mut self) -> Checked<Declaration> {
         let direction = self.direction();
         let mut kind = self.signal_type()?;
         if let Some(Kind::Net(NetKind::Stored(charge))) = &mut kind.kind {
@@ -194,6 +205,9 @@ impl Parser {
     }
 
     fn declared(&mut self) -> Checked<Declared> {
+        if self.is_system {
+            return self.variable();
+        }
         let name = self.name()?;
         let mut array = Vec::new();
         while self.is_sign("[") {

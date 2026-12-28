@@ -170,6 +170,7 @@ impl Elaborator<'_> {
             arrays: Vec::new(),
             signed: false,
             role: Role::Variable,
+            data: None,
         };
         self.begin_process();
         let events = crate::tree::Timing::Events(vec![term.clone()]);

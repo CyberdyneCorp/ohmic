@@ -25,6 +25,11 @@ impl Parser {
     }
 
     fn statement_kind(&mut self) -> Checked<StatementKind> {
+        if self.is_system
+            && let Some(statement) = self.system_statement()?
+        {
+            return Ok(statement);
+        }
         match self.kind().clone() {
             Kind::Sign(";") => {
                 self.at += 1;
@@ -117,7 +122,7 @@ impl Parser {
         Ok(StatementKind::System(name, arguments))
     }
 
-    fn assignment_statement(&mut self) -> Checked<StatementKind> {
+    pub(super) fn assignment_statement(&mut self) -> Checked<StatementKind> {
         let target = self.target()?;
         let is_blocking = self.accept("=");
         if !is_blocking && !self.accept("<=") {
@@ -156,7 +161,7 @@ impl Parser {
         self.at += 1;
         let name = if self.accept(":") { Some(self.name()?) } else { None };
         let declarations = self.local_declarations()?;
-        if name.is_none() && !declarations.is_empty() {
+        if name.is_none() && !declarations.is_empty() && !self.is_system {
             let message = "a block with declarations needs a name, as in `begin : name`";
             return Err(Problem::error(code::SYNTAX, self.place(), message).into());
         }
@@ -168,6 +173,7 @@ impl Parser {
             }
             statements.push(self.statement()?);
         }
+        self.end_label(name.as_ref())?;
         Ok(match end {
             "end" => StatementKind::Block(name, declarations, statements),
             _ => StatementKind::Fork(name, declarations, statements),
@@ -200,6 +206,9 @@ impl Parser {
         self.expect("(")?;
         let subject = self.expression()?;
         self.expect(")")?;
+        if self.is_system && kind == CaseKind::Exact && self.accept_word("inside") {
+            return self.case_inside(subject);
+        }
         let mut items = Vec::new();
         let mut has_default = false;
         while !self.accept_word("endcase") {

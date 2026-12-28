@@ -69,8 +69,8 @@ pub(crate) enum Sign {
 
 /// The signs that SystemVerilog adds. A longer one comes before its own beginning.
 pub(crate) const SYSTEM_SIGNS: &[&str] = &[
-    "<<<=", ">>>=", "->>", "<->", "<<=", ">>=", "==?", "!=?", "->", "++", "--", "+=", "-=", "*=", "/=",
-    "%=", "&=", "|=", "^=", "::", ".*", "'(", "``",
+    "<<<=", ">>>=", "->>", "<->", "<<=", ">>=", "==?", "!=?", "->", "++", "--", "+=", "-=", "*=",
+    "/=", "%=", "&=", "|=", "^=", "::", ".*", "'(", "``",
 ];
 
 /// Joins two words in the text of a macro.

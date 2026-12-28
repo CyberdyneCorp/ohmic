@@ -159,6 +159,7 @@ struct Saved {
     line: String,
     notices: usize,
     is_over: bool,
+    has_ended: bool,
     waiting: usize,
     dump: Control,
 }
@@ -222,6 +223,8 @@ struct State {
     inactive: Vec<Event>,
     later: Vec<Write>,
     postponed: Vec<Arc<Message>>,
+    /// Branches that did not fit, with the processes that found this.
+    reports: Vec<(u32, Arc<str>)>,
     /// Nets with real numbers that had two drivers for a moment, see [`State::check_drivers`].
     disputed: Vec<SignalId>,
     future: BTreeMap<u64, Vec<Event>>,
@@ -245,6 +248,8 @@ struct State {
     written: usize,
     told: Told,
     is_over: bool,
+    /// Whether `final` has run.
+    has_ended: bool,
     fault: Option<(String, Place)>,
     work: u64,
     next_look: u64,
@@ -383,6 +388,15 @@ impl Machine {
         state.end_instant(design);
     }
 
+    /// Runs what the module has in `final`, because the simulation ends here.
+    pub fn end(&mut self) {
+        if self.saved.is_none() {
+            self.saved = Some(Box::new(self.state.save()));
+        }
+        self.state.last_words(&self.design);
+        self.state.flush_line();
+    }
+
     /// The present time.
     #[must_use]
     pub const fn now(&self) -> u64 {
@@ -444,6 +458,8 @@ impl State {
             inactive: Vec::new(),
             later: Vec::new(),
             postponed: Vec::new(),
+            reports: Vec::new(),
+            has_ended: false,
             disputed: Vec::new(),
             future: BTreeMap::new(),
             waiting: 0,
@@ -481,6 +497,7 @@ impl State {
             line: self.line.clone(),
             notices: self.notices.len(),
             is_over: self.is_over,
+            has_ended: self.has_ended,
             waiting: self.waiting,
             dump: self.dump.control.clone(),
         }
@@ -498,6 +515,7 @@ impl State {
         self.line = saved.line;
         self.notices.truncate(saved.notices);
         self.is_over = saved.is_over;
+        self.has_ended = saved.has_ended;
         self.waiting = saved.waiting;
         self.dump.control = saved.dump;
         self.fault = None;
@@ -592,12 +610,19 @@ impl State {
         for message in std::mem::take(&mut self.postponed) {
             self.display(design, &message);
         }
+        for (_, text) in std::mem::take(&mut self.reports) {
+            let seconds = self.now as f64 * 10_f64.powi(design.precision);
+            self.notices.push(Notice::Warning(format!("{text} at {seconds:e} s")));
+        }
         self.check_drivers(design);
         let texts = self.dump.end_instant(design, &self.store, self.now);
         self.notices.extend(texts);
         if let Some((message, place)) = self.fault.clone() {
             self.notices.push(Notice::Fault(message, place));
             self.is_over = true;
+        }
+        if self.is_over && self.fault.is_none() {
+            self.last_words(design);
         }
         if self.is_over {
             // Nothing goes on after `$finish` or a fault.
@@ -611,6 +636,19 @@ impl State {
             self.flush_line();
         }
         self.start_work();
+    }
+
+    /// Runs the code of `final`.
+    fn last_words(&mut self, design: &Design) {
+        if std::mem::replace(&mut self.has_ended, true) {
+            return;
+        }
+        for id in &design.finals {
+            self.run_function(design, &design.codes[id.index()]);
+        }
+        if let Some((message, place)) = self.fault.clone() {
+            self.notices.push(Notice::Fault(message, place));
+        }
     }
 
     /// Counts anew, for the next point of time.
@@ -749,7 +787,7 @@ impl State {
         watched
             .filter_map(|id| {
                 let signal = design.signal(id);
-                let is_number = signal.net == Some(NetKind::Real);
+                let is_number = signal.net == Some(NetKind::Real) || signal.settles;
                 let changed = if is_number {
                     // These begin with 0.
                     self.store.change_from_zero(signal)

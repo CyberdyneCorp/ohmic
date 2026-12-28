@@ -535,7 +535,9 @@ impl<'a> Preprocessor<'a> {
     fn paste(&mut self, text: &mut Vec<Lexeme>, start: usize) {
         let Some(before) = start.checked_sub(2) else { return };
         let is_paste = matches!(text[start - 1].token, Token::Sign(sign) if sign.text() == PASTE);
-        let (Token::Word(first), Some(next)) = (text[before].token, text.get(start)) else { return };
+        let (Token::Word(first), Some(next)) = (text[before].token, text.get(start)) else {
+            return;
+        };
         let last = match next.token {
             Token::Word(name) => self.names.text(name).to_owned(),
             Token::Integer(value) => value.to_string(),

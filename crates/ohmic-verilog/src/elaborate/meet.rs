@@ -98,7 +98,15 @@ impl<'a> Elaborator<'a> {
         self.meetings.push(Meeting {
             name: self.flat(inner, &word.text),
             instance: self.scope(inner).path.clone(),
-            view: View { signal: view.signal, start, vector, arrays, signed: is_number, role },
+            view: View {
+                signal: view.signal,
+                start,
+                vector,
+                arrays,
+                signed: is_number,
+                role,
+                data: None,
+            },
             nodes: net.nodes.to_vec(),
             discipline: net.discipline.clone(),
             is_analog_port: true,
@@ -410,7 +418,7 @@ impl<'a> Elaborator<'a> {
                     let is_real = self.is_real(own.signal);
                     let kind = if is_real { NUMBER } else { Kind::Net(NetKind::Wire) };
                     let (signed, vector) = (is_real, own.vector);
-                    let shape = Shape { kind, signed, vector, arrays: Vec::new() };
+                    let shape = Shape { kind, signed, vector, arrays: Vec::new(), data: None };
                     let view = self.shaped(&shape, meeting.place)?;
                     shared.insert(key, view.signal);
                     let whole = Meeting {
@@ -525,6 +533,7 @@ impl Elaborator<'_> {
             arrays: Vec::new(),
             signed: is_real,
             role: view.role,
+            data: None,
         }
     }
 }

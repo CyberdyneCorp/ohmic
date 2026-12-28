@@ -1,6 +1,6 @@
 //! Arrays of instances and gates, 7.1.5 and 12.1.2 of the standard.
 
-use ohmic_veriloga::{Problem, code};
+use ohmic_veriloga::{Place, Problem, code};
 
 use super::Elaborator;
 use super::scope::{Extent, ScopeId};
@@ -80,8 +80,25 @@ impl Elaborator<'_> {
         expr: &Expr,
         (low, width): (u32, u32),
     ) -> Checked<ExprId> {
-        let mut value = self.alone(scope, expr)?;
-        let mut low = low;
+        let value = self.alone(scope, expr)?;
+        self.cut(value, low, width, expr.place)
+    }
+
+    /// So many bits of a value, from the bit `low` on.
+    pub(super) fn cut(
+        &mut self,
+        mut value: ExprId,
+        mut low: u32,
+        width: u32,
+        place: Place,
+    ) -> Checked<ExprId> {
+        if low == 0 && self.design.expr(value).width == width {
+            return self.with_sign(value, false, place);
+        }
+        if let Some(bits) = self.known(value) {
+            let bits = bits.extract(low, width);
+            return self.constant(bits, false, place);
+        }
         // The part of a concatenation in which all of it lies.
         while let Node::Concat(parts) = &self.design.expr(value).node {
             let mut start = self.design.expr(value).width;
@@ -102,12 +119,12 @@ impl Elaborator<'_> {
         };
         if let Some(mut part) = part {
             (part.shift, part.width) = (part.shift + i64::from(low), width);
-            return self.node(Node::Read(Box::new(part)), width, false, expr.place);
+            return self.node(Node::Read(Box::new(part)), width, false, place);
         }
         let low =
-            self.constant(crate::bits::Bits::number(INTEGER, u64::from(low)), false, expr.place)?;
-        let shifted = self.binary(Binary::ShiftRight, value, low, false, expr.place)?;
-        self.resized(shifted, width, false, expr.place)
+            self.constant(crate::bits::Bits::number(INTEGER, u64::from(low)), false, place)?;
+        let shifted = self.binary(Binary::ShiftRight, value, low, false, place)?;
+        self.resized(shifted, width, false, place)
     }
 }
 

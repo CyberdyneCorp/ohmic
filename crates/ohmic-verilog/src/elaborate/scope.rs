@@ -5,17 +5,18 @@ use std::sync::Arc;
 
 use ohmic_veriloga::{Place, Problem, code};
 
+use super::data::Data;
 use super::{Elaborator, Value};
 use crate::design::{FunctionId, SignalId};
 use crate::problem::Checked;
-use crate::tree::{Routine, Timescale, Word};
+use crate::tree::{Modport, Routine, Timescale, Word};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) struct ScopeId(pub(super) usize);
 
 /// The two ends of a vector or an array, as they are written.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) struct Extent {
+pub(crate) struct Extent {
     pub(super) left: i64,
     pub(super) right: i64,
 }
@@ -57,6 +58,8 @@ pub(super) struct View {
     pub(super) arrays: Vec<Extent>,
     pub(super) signed: bool,
     pub(super) role: Role,
+    /// Its type without the arrays, if that is more than bits with four states.
+    pub(super) data: Option<Arc<Data>>,
 }
 
 impl View {
@@ -89,6 +92,7 @@ pub(super) enum Symbol {
     Analog(Arc<str>),
     Event(SignalId),
     Parameter(Value),
+    Type(Arc<Data>),
     Genvar,
     /// A function, and its number after its first use.
     Function(Arc<Routine>, Option<FunctionId>),
@@ -120,6 +124,12 @@ pub(super) struct Scope {
     pub(super) given: HashSet<Arc<str>>,
     /// The variables that analog code sets.
     pub(super) assigned: HashMap<Arc<str>, Place>,
+    /// The packages whose names count here: one of them, or all.
+    pub(super) imports: Vec<(ScopeId, Option<Arc<str>>)>,
+    /// The types of parameters that have one.
+    pub(super) kinds: HashMap<Arc<str>, Arc<Data>>,
+    /// The interfaces of which only a view counts here.
+    pub(super) views: HashMap<Arc<str>, Arc<Modport>>,
 }
 
 impl Elaborator<'_> {
@@ -149,6 +159,9 @@ impl Elaborator<'_> {
             module: around.module,
             given: HashSet::new(),
             assigned: HashMap::new(),
+            imports: Vec::new(),
+            kinds: HashMap::new(),
+            views: HashMap::new(),
         };
         self.scopes.push(scope);
         Ok(ScopeId(self.scopes.len() - 1))
@@ -167,8 +180,20 @@ impl Elaborator<'_> {
 
     /// The scope that has the name, and what it means there.
     pub(super) fn find(&self, scope: ScopeId, name: &str) -> Option<(ScopeId, &Symbol)> {
+        if let Some((package, name)) = name.split_once("::") {
+            let package = match package {
+                "$unit" => self.unit,
+                package => self.package_scopes.get(package).copied(),
+            };
+            return self.find_in(package?, name);
+        }
         let mut at = Some(scope);
         while let Some(id) = at {
+            if !self.scope(id).imports.is_empty()
+                && let Some(found) = self.find_in(id, name)
+            {
+                return Some(found);
+            }
             if let Some(symbol) = self.scope(id).names.get(name) {
                 // `\a.q ` and `a.q` are the same text here, so nobody knows which one is meant.
                 let is_doubtful = name.contains('.') && self.find_path(scope, name).is_some();
@@ -176,7 +201,8 @@ impl Elaborator<'_> {
             }
             at = self.scope(id).parent;
         }
-        if name.contains('.') { self.find_path(scope, name) } else { None }
+        let around = self.unit.and_then(|unit| self.find_in(unit, name));
+        if around.is_none() && name.contains('.') { self.find_path(scope, name) } else { around }
     }
 
     /// The scope and the text of a routine, past variables of the same name.
@@ -220,7 +246,7 @@ impl Elaborator<'_> {
     /// The signal behind a name.
     pub(super) fn view(&self, scope: ScopeId, word: &Word) -> Checked<View> {
         match self.find(scope, &word.text) {
-            Some((_, Symbol::Signal(view))) => Ok(view.clone()),
+            Some((_, Symbol::Signal(view))) => self.limited(scope, word, view.clone()),
             Some((_, Symbol::Node(_))) => {
                 let what = "a digital signal; `V(...)` reads an analog net";
                 Err(Self::wrong_kind(word.place, &word.text, what))

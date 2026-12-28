@@ -18,6 +18,8 @@ pub(crate) fn unary(operator: Unary, value: Bits) -> Bits {
         Unary::Nor => Bits::truth(value.is_true().map(|any| !any)),
         Unary::Xor => Bits::truth(value.odd()),
         Unary::Xnor => Bits::truth(value.odd().map(|odd| !odd)),
+        Unary::Settle => value.settled(),
+        Unary::Ones => Bits::number(crate::number::INTEGER, u64::from(value.ones())),
     }
 }
 
@@ -45,6 +47,10 @@ pub(crate) fn binary(operator: Binary, a: Bits, b: &Bits, signed: bool, counts_d
         Binary::NotEqual => Bits::truth(a.equals(b).map(|same| !same)),
         Binary::Same => Bits::flag(a == *b),
         Binary::NotSame => Bits::flag(a != *b),
+        Binary::Fits => Bits::truth(a.fits(b)),
+        Binary::FitsNot => Bits::truth(a.fits(b).map(|fits| !fits)),
+        Binary::Open => Bits::flag(a.matches(b, false)),
+        Binary::Unknown => Bits::flag(a.matches(b, true)),
         Binary::Less => ordered(&a, b, signed, Ordering::is_lt),
         Binary::LessEqual => ordered(&a, b, signed, Ordering::is_le),
         Binary::Greater => ordered(&a, b, signed, Ordering::is_gt),

@@ -112,6 +112,7 @@ impl State {
                 }
             }
             Op::Dump(task) => self.dump.ask(task),
+            Op::Report(text) => self.reports.push((process.unwrap_or(u32::MAX), text.clone())),
             Op::End => return Flow::End,
             _ => self.text_step(design, op, place),
         }

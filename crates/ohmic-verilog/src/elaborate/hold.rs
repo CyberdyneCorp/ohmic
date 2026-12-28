@@ -17,8 +17,7 @@ impl Elaborator<'_> {
         place: Place,
     ) -> Checked<()> {
         let target = self.held_target(scope, &assignment.target, is_force, place)?;
-        let goal = self.goal_of(&target, place)?;
-        let value = self.for_target(scope, &assignment.value, goal)?;
+        let value = self.value_for(scope, &assignment.target, &target, &assignment.value)?;
         let index = self.design.holds.len() as u32;
         let mine = self.signal(u64::from(target.width), Fill::Zero, None, place)?;
         let mut low = target.width;
@@ -78,12 +77,15 @@ impl Elaborator<'_> {
         place: Place,
     ) -> Checked<Target> {
         self.no_function(place, "a statement that holds a value")?;
+        let count = self.writes.len();
         let parts = match &expr.kind {
             ExprKind::Concat(parts) if is_force => &parts[..],
             _ => std::slice::from_ref(expr),
         };
         let mut all = Target { parts: Vec::new(), width: 0 };
         for part in parts {
+            let other = self.named(scope, part)?;
+            let part = other.as_ref().unwrap_or(part);
             let role = match &part.kind {
                 ExprKind::Name(word, _) if is_force => self.view(scope, word)?.role,
                 _ => Role::Variable,
@@ -93,6 +95,8 @@ impl Elaborator<'_> {
             all.width += target.width;
             all.parts.extend(target.parts);
         }
+        // Not the process but the statement holds it, which the rules for writers leave out.
+        self.writes.truncate(count);
         if all.parts.iter().any(|part| part.fixed().is_none()) {
             return Err(Self::moving_part(place));
         }

@@ -1,8 +1,11 @@
 //! Values that are known before the model runs.
 
+use std::sync::Arc;
+
 use ohmic_veriloga::{Place, Problem, code};
 
 use super::Elaborator;
+use super::data::Data;
 use super::scope::{Extent, ScopeId};
 use crate::bits::Bits;
 use crate::design::{Delay, Delays, Design, ExprId};
@@ -19,6 +22,8 @@ pub(crate) enum Value {
     /// A vector and whether it has a sign.
     Bits(Bits, bool),
     Real(f64),
+    /// The value of a `parameter type`.
+    Type(Arc<Data>),
 }
 
 impl Elaborator<'_> {
@@ -57,6 +62,11 @@ impl Elaborator<'_> {
 
     /// A constant of either type.
     pub(super) fn value(&mut self, scope: ScopeId, expr: &Expr) -> Checked<Value> {
+        if self.around.is_system
+            && let Some(data) = self.type_named(scope, expr)?
+        {
+            return Ok(Value::Type(data));
+        }
         if self.size(scope, expr)?.is_real {
             return self.real_constant(scope, expr).map(Value::Real);
         }
@@ -68,6 +78,7 @@ impl Elaborator<'_> {
         let (bits, signed) = match self.value(scope, expr)? {
             Value::Bits(bits, signed) => (bits, signed),
             Value::Real(value) => (Bits::from_f64(64, value), true),
+            Value::Type(_) => return Err(Self::no_number(expr.place)),
         };
         bits.to_i64(signed).ok_or_else(|| {
             let message = "this must be a number whose bits are all known";
@@ -80,7 +91,13 @@ impl Elaborator<'_> {
         Ok(match self.value(scope, expr)? {
             Value::Bits(bits, _) => bits.is_true() == Some(true),
             Value::Real(value) => value != 0.0,
+            Value::Type(_) => return Err(Self::no_number(expr.place)),
         })
+    }
+
+    pub(super) fn no_number(place: Place) -> Box<Problem> {
+        Problem::error(code::WRONG_KIND, place, "a type stands here, and a number belongs here")
+            .into()
     }
 
     /// The two ends of a vector or an array.

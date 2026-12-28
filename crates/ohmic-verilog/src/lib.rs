@@ -33,7 +33,8 @@ pub use tree::Strength;
 
 use bits::Bits;
 use elaborate::{Surroundings, Value, elaborate};
-use tree::{Declaration, File};
+use parse::Tongue;
+use tree::{Declaration, File, Form};
 
 /// The modules of a file.
 #[derive(Clone, Debug)]
@@ -42,7 +43,7 @@ pub struct Library {
     file: Arc<File>,
     /// Whether each discipline is continuous.
     disciplines: HashMap<Arc<str>, bool>,
-    is_mixed: bool,
+    tongue: Tongue,
     limits: ohmic_veriloga::Limits,
     /// The texts that problems refer to.
     pub sources: Sources,
@@ -60,7 +61,18 @@ impl Library {
         options: &Options,
     ) -> Result<Self, Box<Failure>> {
         let read = text::read(name, text, files, options)?;
-        Self::from_text(name, read, false, options)
+        Self::from_text(name, read, Tongue::Verilog, options)
+    }
+
+    /// Reads a file with SystemVerilog, IEEE 1800-2017.
+    pub fn parse_system(
+        name: &str,
+        text: &str,
+        files: &dyn SourceFiles,
+        options: &Options,
+    ) -> Result<Self, Box<Failure>> {
+        let read = text::read_system(name, text, files, options)?;
+        Self::from_text(name, read, Tongue::System, options)
     }
 
     /// Reads a file with Verilog-AMS, if it has more than modules of Verilog-A.
@@ -74,21 +86,21 @@ impl Library {
         if !parse::is_mixed(&read.tokens) {
             return Ok(None);
         }
-        Self::from_text(name, read, true, options).map(Some)
+        Self::from_text(name, read, Tongue::Mixed, options).map(Some)
     }
 
     fn from_text(
         name: &str,
         read: text::Text,
-        is_mixed: bool,
+        tongue: Tongue,
         options: &Options,
     ) -> Result<Self, Box<Failure>> {
         let text::Text { tokens, sources, mut warnings } = read;
-        let file = parse::parse(tokens, is_mixed).and_then(|(file, disciplines)| {
-            let modules = &file.modules;
+        let file = parse::parse(tokens, tongue).and_then(|(file, disciplines)| {
+            let modules = file.modules.iter().filter(|module| module.form != Form::Unit);
             let primitives = file.primitives.iter().map(|primitive| &primitive.name);
             let mut names = HashSet::new();
-            for name in modules.iter().map(|module| &module.name).chain(primitives) {
+            for name in modules.map(|module| &module.name).chain(primitives) {
                 if !names.insert(&name.text) {
                     let message = format!("the module `{}` is declared twice", name.text);
                     return Err(Problem::error(code::NAME_TAKEN, name.place, message).into());
@@ -100,7 +112,7 @@ impl Library {
             Ok((mut file, disciplines)) => {
                 warnings.append(&mut file.warnings);
                 let (name, file, limits) = (name.to_owned(), Arc::new(file), options.limits);
-                Ok(Self { name, file, disciplines, is_mixed, limits, sources, warnings })
+                Ok(Self { name, file, disciplines, tongue, limits, sources, warnings })
             }
             Err(problem) => {
                 let problems = warnings.into_iter().chain([*problem]).collect();
@@ -111,7 +123,8 @@ impl Library {
 
     /// The names of the modules, in the order of the file.
     pub fn modules(&self) -> impl Iterator<Item = &str> {
-        let modules = self.file.modules.iter().filter(|module| !module.connects);
+        let is_placed = |module: &&tree::Module| !module.connects && module.form == Form::Module;
+        let modules = self.file.modules.iter().filter(is_placed);
         modules.map(|module| &*module.name.text)
     }
 
@@ -148,7 +161,8 @@ impl Library {
         let around = Surroundings {
             modules,
             primitives: &self.file.primitives,
-            is_mixed: self.is_mixed,
+            is_mixed: self.tongue == Tongue::Mixed,
+            is_system: self.tongue == Tongue::System,
             disciplines: &self.file.kinds,
             kinds: &self.disciplines,
             has_rules: self.file.has_rules,

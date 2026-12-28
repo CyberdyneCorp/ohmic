@@ -35,7 +35,7 @@ impl SourceFiles for NoFiles {
 
 /// A place in the source: a stretch of a file, and the use of a macro through
 /// which it came into the model.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Place {
     /// The stretch. Its source is an index into [`Sources::files`].
     pub span: Span,
@@ -65,7 +65,7 @@ impl Place {
 }
 
 /// Counts the uses of macros, from 1.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(crate) struct ExpansionId(std::num::NonZeroU32);
 
 /// One use of a macro.
