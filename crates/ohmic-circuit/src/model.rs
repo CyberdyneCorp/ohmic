@@ -17,7 +17,7 @@ use crate::vendor_model::CardDefaults;
 const USED_BY_SOME: [&str; 3] = ["rth0", "cth0", "vds"];
 
 /// Model types and the names they have in other simulators.
-const KINDS: [(&str, &str); 47] = [
+const KINDS: [(&str, &str); 49] = [
     ("d", "d"),
     ("npn", "npn"),
     ("pnp", "pnp"),
@@ -31,6 +31,8 @@ const KINDS: [(&str, &str); 47] = [
     ("pjf", "pjf"),
     ("nmf", "nmf"),
     ("pmf", "pmf"),
+    ("nhfet", "nhfet"),
+    ("phfet", "phfet"),
     ("gasfet", "gasfet"),
     ("nigbt", "nigbt"),
     ("sw", "sw"),

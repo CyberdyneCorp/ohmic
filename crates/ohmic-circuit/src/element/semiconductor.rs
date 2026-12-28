@@ -74,13 +74,14 @@ fn shape(letter: char, dialect: Dialect) -> Shape {
             accepted: IGBT,
             has_area: false,
         },
-        'z' if dialect == Dialect::Ltspice => {
-            Shape { models: &["nmf", "pmf", "nigbt"], ..shape('z', Dialect::Ngspice) }
-        }
+        'z' if dialect == Dialect::Ltspice => Shape {
+            models: &["nmf", "pmf", "nhfet", "phfet", "nigbt"],
+            ..shape('z', Dialect::Ngspice)
+        },
         'z' => Shape {
             kind: ElementKind::Mesfet,
             nodes: (3, 3),
-            models: &["nmf", "pmf"],
+            models: &["nmf", "pmf", "nhfet", "phfet"],
             accepted: Accepted {
                 numbers: &["area", "m", "icvds", "icvgs"],
                 lists: &["ic"],
@@ -119,6 +120,22 @@ const IGBT: Accepted = Accepted {
     flags: &["off"],
 };
 
+/// What a `Z` element with a model of the levels 2 to 6 accepts.
+const UNIFIED: Accepted = Accepted {
+    numbers: &["l", "w", "m", "icvds", "icvgs", "temp", "ts", "td", "dtemp"],
+    lists: &["ic"],
+    flags: &["off"],
+};
+
+/// Whether a MESFET or HFET has a length and a width, not an area.
+fn is_unified(model: &ModelCard) -> bool {
+    match model.kind.as_str() {
+        "nhfet" | "phfet" => true,
+        "nmf" | "pmf" => model.params.number("level").is_some_and(|level| level != 1.0),
+        _ => false,
+    }
+}
+
 /// What a `D` element with a physical description accepts.
 const NUMERICAL: Accepted =
     Accepted { numbers: &["area", "m", "temp", "dtemp"], lists: &[], flags: &["off"] };
@@ -144,6 +161,7 @@ fn accepted_with(model: &ModelCard, usual: Accepted) -> Accepted {
         None if is_power(model) => POWER,
         None if ohmic_hicum::is_hicum(model) => Accepted { numbers: ohmic_hicum::NUMBERS, ..usual },
         None if model.kind == "nigbt" => IGBT,
+        None if is_unified(model) => UNIFIED,
         None if model.kind == "numd" => NUMERICAL,
         None => usual,
     }

@@ -249,6 +249,19 @@ fn semiconductors_and_switches() {
 }
 
 #[test]
+fn physical_mesfets_and_hfets_have_a_length() {
+    let deck = clean(
+        ".model zm nmf level=3\n.model zh nhfet level=6\n.model zp phfet\n\
+         Z1 c b 0 zm l=1u w=20u ts=50 td=60\nZ2 c b 0 zh l=1u w=20u temp=50 off\n\
+         Z3 c b 0 zp m=2\nR1 c b 1\nR2 b 0 1",
+    );
+    let kind = |name: &str| deck.spec(name).model.as_ref().unwrap().kind.clone();
+    assert_eq!(["z1", "z2", "z3"].map(kind), ["nmf", "nhfet", "phfet"]);
+    assert_eq!(show(&deck.spec("z1").params), "l=0.000001 w=0.00002 ts=50 td=60");
+    assert_eq!(show(&deck.spec("z2").params), "l=0.000001 w=0.00002 temp=50 off=1");
+}
+
+#[test]
 fn power_transistors_have_three_nodes_or_five() {
     let deck = clean(
         ".model a vdmos nchan vto=3\n.model b vdmos(kp=2 pchan vto=-3)\n.model c vdmosp\n\

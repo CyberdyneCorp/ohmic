@@ -59,7 +59,7 @@ impl<const N: usize> Flow<N> {
     }
 
     /// The two signs of a p-type device cancel in every derivative.
-    fn slopes(&self, slope: &[f64; N], mut add: impl FnMut(MatrixSlot, f64)) {
+    pub(crate) fn slopes(&self, slope: &[f64; N], mut add: impl FnMut(MatrixSlot, f64)) {
         for (slots, slope) in self.slots.iter().zip(slope) {
             for (slot, sign) in slots.iter().zip([1.0, -1.0, -1.0, 1.0]) {
                 add(*slot, sign * slope);

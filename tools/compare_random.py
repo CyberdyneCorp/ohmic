@@ -22,6 +22,8 @@ FAMILY names a file in `tools/random`, which says how to make a card. Its lines 
     drop NAME if A=B         what ngspice has wrong with another parameter
     skip c(g,e) if A=B       a result that ngspice has wrong, without `if` always
     join c(g,e) c(g,p)       results of which ngspice has only the sum right
+    alone                    a simulation for each transistor, for models that ngspice gets
+                             wrong when there are several
     ngspice d g s e b t p    the nodes in ngspice where they differ; those that are no pins
                              have a resistor of 1e18 ohm to ground
 
@@ -67,6 +69,7 @@ class Family:
                 self.lines.append(words)
         self.pins = self.one("pins")
         self.letter = self.one("letter")[0]
+        self.alone = bool(self.all("alone"))
 
     def all(self, word):
         return [words[1:] for words in self.lines if words[0] == word]
@@ -167,14 +170,21 @@ def end(celsius, gmin):
 
 def run_ac(transistors, run, last):
     """Currents, conductances and capacitances of each one."""
-    pins = transistors[0].family.pins
+    family = transistors[0].family
+    pins = family.pins
     lines = ["random transistors"]
     for at, transistor in enumerate(transistors):
         for column, pin in enumerate(pins):
             lines += transistor.lines(at * len(pins) + column, pin)
     omega = 2 * math.pi * FREQUENCY
-    bias = run("\n".join([*lines, ".op", *last]))
-    small = run("\n".join([*lines, f".ac lin 1 {FREQUENCY} {FREQUENCY}", *last]))
+    decks = [lines]
+    if family.alone:
+        columns = len(transistors) * len(pins)
+        decks = [["random transistor", *transistors[at // len(pins)].lines(at, pins[at % len(pins)])] for at in range(columns)]
+    bias, small = {}, {}
+    for deck in decks:
+        bias |= run("\n".join([*deck, ".op", *last]))
+        small |= run("\n".join([*deck, f".ac lin 1 {FREQUENCY} {FREQUENCY}", *last]))
     for at in range(len(transistors)):
         first = at * len(pins)
         row = {f"i({pin})": -bias[f"i(v{pin}{first})"][0] for pin in pins}
