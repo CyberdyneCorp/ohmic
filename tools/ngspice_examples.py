@@ -83,15 +83,20 @@ def run(options):
     options.results.write_text(json.dumps(results, indent=1))
 
 
-def cause_of(result, causes):
+def cause_of(result, notes):
     """The verdict on a netlist and the cause in words. The last cause that names the file counts."""
-    named = [cause for cause in causes if names(cause["files"], result["file"])]
+    named = [cause for cause in notes["cause"] if names(cause["files"], result["file"])]
     if named and (named[-1].get("always") or not result["agrees"]):
         return named[-1]["verdict"], named[-1]["text"]
     if result["agrees"]:
         return "agree", ""
     if result["ohmic"] == "fails" and result["ngspice"] == "runs":
         return "ohmic lacks", short(result["error"])
+    for reason in notes["reason"]:
+        if result["ngspice"] != "runs" and re.search(reason["ngspice"], result["ngspice_error"] or result["ngspice"]):
+            # What Ohmic says matters only where ngspice would have something to compare with.
+            own = f"; Ohmic: {short(result['error'])}" if result["ohmic"] == "fails" and reason["verdict"] != "nothing" else ""
+            return reason["verdict"], reason["text"] + own
     return "open", "; ".join(result["details"][:2])
 
 
@@ -109,9 +114,9 @@ def table(rows):
     return ["| " + " | ".join(row) + " |" for row in rows]
 
 
-def page(results, causes):
+def page(results, notes):
     """The text of the page, and the netlists without a cause."""
-    judged = [(result, *cause_of(result, causes)) for result in results]
+    judged = [(result, *cause_of(result, notes)) for result in results]
     count = collections.Counter(verdict for _, verdict, _ in judged)
     runs = collections.Counter((result["ohmic"] == "runs", result["ngspice"] == "runs") for result in results)
     stopped = collections.Counter(program for result in results for program in ("ohmic", "ngspice") if result[program] == "stopped")
@@ -137,6 +142,12 @@ def page(results, causes):
         *table([["Results", "Meaning", "Netlists"], ["---", "---", "---"], *([name, VERDICTS[name], str(count[name])] for name in VERDICTS)]),
         "",
         "Each of these files counts, also where one netlist exists in several copies.",
+        "",
+        "## Faults of Ohmic that this comparison has found",
+        "",
+        "All of these are repaired, and the tables below show the results after that.",
+        "",
+        *table([["Netlists", "Fault"], ["---", "---"], *([", ".join(f"`{name}`" for name in fault["files"]), fault["text"]] for fault in notes["repaired"])]),
     ]
     folders = collections.defaultdict(list)
     for result, verdict, text in judged:
@@ -148,15 +159,16 @@ def page(results, causes):
 
 
 def write(options):
-    causes = tomllib.loads(options.notes.read_text())["cause"]
-    if wrong := {cause["verdict"] for cause in causes} - set(VERDICTS):
+    notes = tomllib.loads(options.notes.read_text())
+    causes = notes["cause"] + notes["repaired"]
+    if wrong := {cause["verdict"] for cause in notes["cause"] + notes["reason"]} - set(VERDICTS):
         sys.exit(f"unknown verdicts: {', '.join(wrong)}")
     results = json.loads(options.results.read_text())
     names = [result["file"] for result in results]
     for pattern in (pattern for cause in causes for pattern in cause["files"]):
         if not fnmatch.filter(names, pattern):
             print(f"no netlist is named {pattern}", file=sys.stderr)
-    text, unknown = page(results, causes)
+    text, unknown = page(results, notes)
     options.page.write_text(text)
     for name, details in unknown:
         print(f"without a cause: {name}: {details}")

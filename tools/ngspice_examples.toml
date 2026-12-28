@@ -4,7 +4,7 @@
 # last counts. It appears only where the results do not agree, or, with `always = true`, everywhere. The verdicts are in the tool.
 
 # Netlists for PSpice, which both programs compare in that dialect.
-pspice = ["examples/digital/digital_devices/*.cir"]
+pspice = ["examples/digital/digital_devices/*.cir", "examples/probe/555-timer-2.cir", "examples/soa/bjt-soa.cir"]
 
 # --- Faults of Ohmic that this comparison has found. All are repaired. ---
 
@@ -39,6 +39,13 @@ text = "An open wire of a coupled line beside transistors was refused with \"no 
 [[repaired]]
 files = ["examples/xspice/table/table-model-mos-?d-[35].sp"]
 text = "A ring that rested at its unstable balance did so without a word. Now there is a warning"
+
+# --- Folders with one reason. More special causes below come later, and so count before these. ---
+
+[[cause]]
+verdict = "ngspice lacks"
+text = "A model from a compiled file that is not in the archive"
+files = ["examples/osdi/*"]
 
 # --- Random numbers ---
 
@@ -110,6 +117,11 @@ files = ["examples/vbic/DFF_Y_ECL.sp", "examples/osdi/hicuml0/DFF_Y_ECL_VBIC.sp"
 verdict = "both"
 text = "Time steps at steep edges. With `reltol=1e-5` or steps of a fifth both agree within 1 %"
 files = ["examples/snapshot/adder_mos.cir", "examples/snapshot/adder_mos_circ.cir", "examples/soa/nic_soa.cir", "examples/various/v-i-sources-am-ffm.cir", "examples/vdmos/inv_vdmos.sp", "examples/wave/jimi_fuzz.cir", "examples/xspice/see/CMOSComparator/Fig27_12_see.sp", "examples/xspice/see/CMOSOpAmp/CMOS-OP1.cir", "examples/xspice/table/table-model-bip-2d-2.sp", "tests/general/mosamp.cir", "tests/general/rca3040.cir", "tests/general/schmitt.cir", "tests/mos6/mos6inv.cir"]
+
+[[cause]]
+verdict = "both"
+text = "Steps of 1 ps, which the netlist sets, at edges of 100 ps. With steps of 0.25 ps all 2904 signals of `c2670.net` agree within 0.8 %"
+files = ["examples/klu/Circuits/85/*"]
 
 [[cause]]
 verdict = "both"
@@ -251,6 +263,11 @@ text = "A bridge switches at the end of a time step instead of at the threshold"
 files = ["examples/xspice/various/xspice_c3.cir", "examples/xspice/various/ro_nand_digi.cir", "examples/digital/auto_bridge/vcc.cir"]
 
 [[cause]]
+verdict = "ngspice"
+text = "A bridge switches at the end of a time step: at 1.50 ns, where the ramp of the input and the delay give 1.333 ns, as in Ohmic. The levels are the same"
+files = ["examples/digital/compare/adder_Xspice.cir"]
+
+[[cause]]
 verdict = "ohmic lacks"
 text = "`pre_set auto_bridge`, with a warning. With the bridges written as elements both agree within 2e-16"
 files = ["examples/digital/auto_bridge/adder_family.cir"]
@@ -356,3 +373,110 @@ files = ["examples/xspice/table/table-generator-*.sp"]
 verdict = "agree by hand"
 text = "The program prints the same lines"
 files = ["tests/regression/misc/dollar-1.cir"]
+
+[[cause]]
+verdict = "both"
+text = "Time steps of an oscillator. With `reltol=1e-5` the curves agree within 8e-5"
+files = ["examples/probe/555-timer-2.cir"]
+
+[[cause]]
+verdict = "ohmic lacks"
+text = "A lone `.00` in a model card is an error. Without it both agree within 9e-4"
+files = ["examples/soa/bjt-soa.cir"]
+
+[[cause]]
+verdict = "nothing"
+text = "Values such as `4k7` for `ngbehavior=lt`, and no analysis. The capacitances mean the same in the LTspice dialect of Ohmic"
+files = ["examples/various/RKM-C-1.cir"]
+
+[[cause]]
+verdict = "nothing"
+text = "Values such as `4k7` for `ngbehavior=lt`, and no analysis. In that dialect Ohmic refuses `4R7`, `R47` and `4L7`"
+files = ["examples/various/RKM-R-1.cir", "examples/various/res-value-options.cir"]
+
+[[cause]]
+verdict = "nothing"
+text = "A test of names for models without an analysis; one of them is wrong on purpose"
+files = ["examples/various/model-name-check.cir"]
+
+[[cause]]
+verdict = "nothing"
+text = "Needs a program that uses ngspice as a library and gives it the values of a source"
+files = ["examples/shared/t.cir"]
+
+[[cause]]
+verdict = "ngspice lacks"
+text = "`if` is a statement there, so that `.func border(x) if (...)` is no function. Ohmic runs it"
+files = ["examples/ddt/ddt-test2.cir"]
+
+[[cause]]
+verdict = "ngspice lacks"
+text = "Finds no operating point: \"timestep too small\". Ohmic runs it"
+files = ["tests/vbic/diffamp.cir"]
+
+[[cause]]
+verdict = "ngspice lacks"
+text = "The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos`"
+files = ["examples/cider/*"]
+
+[[cause]]
+verdict = "ngspice lacks"
+text = "`.pss` is not compiled into this ngspice. With `.tran` the periods agree within 1e-4, and with that of `.pss` in Ohmic"
+files = ["examples/pss/colpitt_osc_pss.cir", "examples/pss/hartley_osc_pss.cir"]
+
+[[cause]]
+verdict = "ngspice lacks"
+text = "`.pss` is not compiled into this ngspice, and Ohmic wants the name of a node in it, not `1`. With `.tran` the periods agree within 5e-4 for `reltol=1e-5`"
+files = ["examples/pss/compl_cross_quad_osc_pss.cir", "examples/pss/ring_osc_pss.cir", "examples/pss/vdp_osc_pss.cir"]
+
+[[cause]]
+verdict = "ngspice lacks"
+text = "`.pss` is not compiled into this ngspice. There is no steady state to find: in `.tran` of both the swing falls from 10.0 to 9.2 V in 0.4 ms"
+files = ["examples/pss/vackar_osc_pss.cir"]
+
+[[cause]]
+verdict = "agree by hand"
+text = "The second line is part of the title and no comment, so both refuse it. With a `*` before it both agree within 0.2 %"
+files = ["examples/utf-8/*/utf-8-inv*.cir"]
+
+[[reason]]
+ngspice = "unknown subckt"
+verdict = "nothing"
+text = "A part of a netlist without its library"
+
+# --- Why ngspice gives no results. The first pattern that its first error message has counts. ---
+
+[[reason]]
+ngspice = "incomplete or empty netlist|there is no circuit"
+verdict = "nothing"
+text = "A part of a netlist, a script without a circuit, or a test of messages"
+
+[[reason]]
+ngspice = "UTF-8 syntax error"
+verdict = "nothing"
+text = "A test of how a file is refused that is not in UTF-8"
+
+[[reason]]
+ngspice = "start and stop must be greater"
+verdict = "nothing"
+text = "A test of the message for a wrong `compose`, which both give"
+
+[[reason]]
+ngspice = "osdi lib|Unknown model type|libvvp|d_process failed|find model '(vlog_ff|dut)'|definition of model|valid modelname"
+verdict = "ngspice lacks"
+text = "A model from a compiled file that is not in the archive"
+
+[[reason]]
+ngspice = "(find|open).*(library|include|table) file|environmental variable|No such file or directory"
+verdict = "ngspice lacks"
+text = "A file that is not in the archive"
+
+[[reason]]
+ngspice = "not found$|cannot open display"
+verdict = "ngspice lacks"
+text = "A program that is not installed, and no results that could be compared"
+
+[[reason]]
+ngspice = "soundfile"
+verdict = "ngspice lacks"
+text = "This ngspice is built without files of sound"
