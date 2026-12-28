@@ -644,7 +644,8 @@ The run must last a whole period or longer. Each variable has its own table in t
 | `.meas noise n param='onoise_total'` | A noise total |
 
 `rise`, `fall` and `cross` take a number or `last`. `td=`, `from=` and `to=` limit where to look, in all forms except `at=` and `param=`. In place of
-the level can stand another signal: `when v(a)=v(b)`. `trig at=0` starts at a given time. Averages weigh each interval by its length. An event that never
+the level can stand another signal: `when v(a)=v(b)`. `trig at=0` starts at a given time. Averages weigh each interval by its length. The
+peaks of a spectrum are lines of it, not places between two. A complex signal counts with its real part, and a warning says so. An event that never
 happens gives a warning and no value.
 
 ```spice deck

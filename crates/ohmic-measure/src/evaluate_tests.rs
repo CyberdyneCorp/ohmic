@@ -269,3 +269,36 @@ fn ltspice_leaves_out_signs() {
     }
     assert!(!run("tran m pp v(a) FROM 0 TO 1", Dialect::Ngspice).1.is_empty());
 }
+
+/// Lines at 0, 1, 2 and 3 Hz. The one at 0 Hz is the highest, and the window
+/// starts just above it.
+fn spectrum() -> Table {
+    let names = ["frequency", "v(a)"];
+    let variables = names.map(|name| Variable { name: name.into(), quantity: Quantity::Voltage });
+    let info = TableInfo {
+        analysis: "sp",
+        title: String::new(),
+        complex: true,
+        variables: variables.into(),
+    };
+    let columns = vec![
+        vec![0.0, 0.0, 1.0, 0.0, 2.0, 0.0, 3.0, 0.0],
+        vec![9.0, 0.0, 1.0, 1.0, 0.0, -4.0, 2.0, 0.0],
+    ];
+    Table { info, columns, complete: true, openings: Openings::default() }
+}
+
+#[test]
+fn a_peak_is_a_line_of_the_spectrum() {
+    let measure = |text: &str| {
+        let (mut results, diagnostics) = run_on(&spectrum(), &[&format!("sp m {text}")]);
+        let codes: Vec<_> = diagnostics.iter().map(|found| found.code).collect();
+        (results.remove(0).value.unwrap(), codes)
+    };
+    assert_eq!(measure("max_at mag(v(a)) from=0.1 to=3"), (2.0, vec![]));
+    assert_eq!(measure("max mag(v(a)) from=0.1 to=3"), (4.0, vec![]));
+    // The real part is highest elsewhere, and a message says that it was taken.
+    assert_eq!(measure("max_at v(a) from=0.1 to=3"), (3.0, vec![code::REAL_PART]));
+    // Between two lines there is only the way from one to the other.
+    assert_eq!(measure("max mag(v(a)) from=2.25 to=2.75"), (3.5, vec![]));
+}

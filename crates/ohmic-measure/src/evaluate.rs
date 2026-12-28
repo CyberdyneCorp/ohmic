@@ -201,8 +201,14 @@ impl Query<'_> {
             }
             Kind::Window { function, signal, range } => {
                 let y = self.signal(signal)?;
-                let window = self.window(range, place, diagnostics)?;
+                self.warn_if_real_part(signal, place, diagnostics);
+                let mut window = self.window(range, place, diagnostics)?;
                 self.warn_if_clipped(range, place, diagnostics);
+                // The lines of a spectrum have nothing between them, so that the
+                // slope from the one at 0 Hz must not count as a peak.
+                if self.table.info.analysis == "sp" && function.is_extreme() {
+                    window = self.scale.samples_within(&window).unwrap_or(window);
+                }
                 let summary = self.scale.summarize(&y, &window).ok_or_else(|| {
                     let message = "the window contains no results";
                     Failure::Unmeasured(message.into())
@@ -294,6 +300,21 @@ impl Query<'_> {
             return Err(place.malformed(format!("the window ends at {high:e}, before its start")));
         }
         Ok(low..=high)
+    }
+
+    /// As in ngspice, a complex signal counts with its real part. The peak of that is
+    /// rarely what is wanted.
+    fn warn_if_real_part(self, name: &str, place: Place<'_>, diagnostics: &mut Vec<Diagnostic>) {
+        let Ok(signal) = Signal::resolve(&self.table.info, name) else { return };
+        let is_complex =
+            (0..self.table.rows()).any(|row| signal.in_table(self.table, row)[1] != 0.0);
+        if is_complex {
+            let message = format!(
+                "`{name}` is complex, and only its real part is measured; `mag({name})` is its \
+                 magnitude"
+            );
+            diagnostics.push(Diagnostic::warning(code::REAL_PART, message, place.span));
+        }
     }
 
     fn warn_if_clipped(self, range: &Range, place: Place<'_>, diagnostics: &mut Vec<Diagnostic>) {

@@ -57,6 +57,7 @@ These are errors that name the statement, unless noted.
 | Modules with analog and digital parts | None. OpenVAF compiles only the analog subset | `.hdl "file.vams"` reads [Verilog-AMS](verilog-ams.md), with nets that carry real numbers (`wreal`) |
 | Netlists for PSpice, LTspice and HSPICE | `set ngbehavior=...` rewrites their text, for one file with `ps`, for all with `psa` | One [dialect](dialects.md) for the netlist and all its files. `ngbehavior` in a script chooses that of netlists it loads |
 | `.meas` `avg`, `integ` and `rms` | `avg` joins `from` to the second sample inside the window and leaves out the first; `rms` and `integ` use other sums where samples are equally spaced. With few points per window that is some per cent | Exact for straight lines between the samples |
+| `.meas` with a complex signal | Takes the real part | The same with a warning; `mag(v(out))` or `vm(out)` is the magnitude |
 | `.meas` for an analysis that is not requested | Silent or an error | Warning |
 | A part of the circuit without a path to ground | An answer, at best with messages that a matrix is singular | An answer with a [warning](accuracy.md#parts-without-a-path-to-ground) that names a node, or an error |
 

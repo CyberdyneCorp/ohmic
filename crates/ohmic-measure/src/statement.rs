@@ -95,6 +95,11 @@ impl Function {
             _ => return None,
         })
     }
+
+    /// Whether the result is one of the samples, or where or how far apart they are.
+    pub(crate) const fn is_extreme(self) -> bool {
+        !matches!(self, Self::Average | Self::Rms | Self::Integral)
+    }
 }
 
 /// Reads the part of a statement after its name. Harmless oddities are added
