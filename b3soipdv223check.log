@@ -1,5 +1,0 @@
-B3SOIPDV223 Parameter Check
-Model = n
-W = 1e-05, L = 2.5e-07, M = 4
-Warning: Pd = 0 is less than W.
-Warning: Ps = 0 is less than W.

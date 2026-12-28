@@ -328,19 +328,21 @@ Ohmic at the first counts.
 
 | Outcome | First count | Second count | Third count | Fourth count | Now | ngspice |
 | --- | --- | --- | --- | --- | --- | --- |
-| Runs, of 602 | 109 | 119 | 235 | 284 | 307 | 358 |
-| Stopped after the time limit | 1 | 1 | 25 | 30 | 11 | 22 |
+| Runs, of 602 | 109 | 119 | 235 | 284 | 368 | 358 |
+| Stopped after the time limit | 1 | 1 | 25 | 30 | 11 | 23 |
 
-Both run 279 of the netlists, Ohmic alone 28, and ngspice alone 79. The machine was busy, so numbers near the time limit vary by about five.
+Both run 316 of the netlists, Ohmic alone 52, and ngspice alone 42. The machine was busy, so numbers near the time limit vary by about five.
 
-337 netlists give results that `tools/compare_decks.py` can compare, also some that end with an error message in one program.
-209 of them agree within 1 % of the range of each signal, and 128 differ. The causes of these, and of what cannot be compared:
+379 netlists give results that `tools/compare_decks.py` can compare, also some that end with an error message in one program.
+234 of them agree within 1 % of the range of each signal, and 145 differ. The causes of these, and of what cannot be compared:
 
 - Faults of Ohmic: 8, in 14 netlists. All are repaired; the page lists them.
-- ngspice, in 75 netlists: transmission lines, the time at which bridges and `d_osc` switch, delays of PSpice logic, totals of noise, `.sens` of bipolar transistors.
-- Both are right in 48: random numbers, the phase of oscillators, circuits with several operating points, and time steps, with
-  tighter tolerances as the proof.
-- Ohmic lacks something in 68, and says so. One of them, a transimpedance amplifier with `abstol=1e-11`, stops with "time step too small".
+- ngspice, in 86 netlists: transmission lines, the time at which bridges and `d_osc` switch, delays of PSpice logic, totals of noise, `.sens` of bipolar transistors,
+  and transistors on an insulator, MESFETs and HFETs.
+- Both are right in 54: random numbers, the phase of oscillators, circuits with several operating points, and time steps, with
+  tighter tolerances as the proof. In two of them the supply currents of both swing from step to step after a corner with the trapezoidal rule. Ohmic ends
+  only swings about zero so far.
+- Ohmic lacks something in 26, and says so. One of them, a transimpedance amplifier with `abstol=1e-11`, stops with "time step too small".
 
 `just ngspice-examples` repeats all of this with an unpacked source archive. It takes more than an hour, because ngspice needs up to 15 minutes for one of the
 large circuits, and copies the netlists to a temporary folder. `just survey-ngspice` only counts what runs, in about six minutes. A first survey, of
@@ -364,8 +366,7 @@ The first error of the 342 netlists that failed in Ohmic at the third count, by 
 
 Since then Ohmic takes nodes that are digital and analog, models of the same name, texts and words without `=` in models, and names of files in
 another case. Of the 82 netlists that only ngspice ran at the fourth count, 40 needed a transistor model that was missing: BSIM-SOI 19, HICUM 10, MESA 7, HFET 2, BSIM1 and
-BSIM2 2. All of them load since. Two with HICUM end with an error message for a misspelt `.endcontrol`, and a ring oscillator of 51 stages with BSIMSOI
-needs more than 12 s. The others start programs with `shell`, use `stop`, `resume` and `snsave`, `d_cosim`, `.probe` of powers, diodes with a
+BSIM2 2. All of them load since. The others start programs with `shell`, use `stop`, `resume` and `snsave`, `d_cosim`, `.probe` of powers, diodes with a
 thermal node, or oscillators that `.pss` does not solve here.
 
 ## Parallel work

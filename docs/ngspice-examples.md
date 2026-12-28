@@ -16,21 +16,21 @@ What differs in general is in the [differences from ngspice](guide/differences-f
 
 | Runs in | Netlists |
 | --- | --- |
-| both | 279 |
-| Ohmic only | 28 |
-| ngspice only | 79 |
-| neither | 216 |
+| both | 316 |
+| Ohmic only | 52 |
+| ngspice only | 42 |
+| neither | 192 |
 
-Of those that do not run, 11 reach the time limit in Ohmic and 22 in ngspice.
+Of those that do not run, 11 reach the time limit in Ohmic and 23 in ngspice.
 
 | Results | Meaning | Netlists |
 | --- | --- | --- |
-| agree | The results agree within 1 % | 209 |
+| agree | The results agree within 1 % | 234 |
 | agree by hand | The results agree, compared in another way than by this tool | 11 |
-| ngspice | They differ, and those of ngspice are wrong or less exact | 75 |
-| both | They differ, and both are right: random numbers, oscillators, more than one solution | 48 |
+| ngspice | They differ, and those of ngspice are wrong or less exact | 86 |
+| both | They differ, and both are right: random numbers, oscillators, more than one solution | 54 |
 | ohmic | They differ, and those of Ohmic are wrong | 0 |
-| ohmic lacks | Ohmic does not have something, or finds no solution, and says so | 68 |
+| ohmic lacks | Ohmic does not have something, or finds no solution, and says so | 26 |
 | ngspice lacks | ngspice gives no results: a missing file or model, another program, or a time limit | 134 |
 | nothing | Neither has something to simulate: parts of netlists, and tests of messages | 57 |
 | open | The cause is not known | 0 |
@@ -65,13 +65,13 @@ All of these are repaired, and the tables below show the results after that.
 | Netlist | Ohmic | ngspice | Results | Cause |
 | --- | --- | --- | --- | --- |
 | `MC_2_circ.sp` | no | no | nothing | A part of a netlist, a script without a circuit, or a test of messages |
-| `MC_2_control.sp` | no | yes | nothing | Loads a circuit from a path on a drive `D:` |
-| `MC_ring.sp` | yes | too slow | both | Random transistors. 31 rings swing at 447 MHz on average in Ohmic and 444 MHz in ngspice, with a deviation of 16 and 15 MHz; the error of such a mean is 3 MHz |
+| `MC_2_control.sp` | no | too slow | nothing | Loads a circuit from a path on a drive `D:` |
+| `MC_ring.sp` | too slow | too slow | both | Random transistors. 31 rings swing at 447 MHz on average in Ohmic and 444 MHz in ngspice, with a deviation of 16 and 15 MHz; the error of such a mean is 3 MHz |
 | `MC_ring_ts.sp` | no | too slow | ohmic lacks | `begin` without a condition in a script. The ring is that of `MC_ring.sp` |
 | `MonteCarlo.sp` | yes | yes | both | Random numbers. The distributions of `sunif`, `sgauss`, `agauss`, `gauss`, `aunif`, `unif`, `limit` and `trrandom` agree within the error of 800 to 4000 samples |
 | `OpWien.sp` | yes | yes | both | Random numbers. The distributions of `sunif`, `sgauss`, `agauss`, `gauss`, `aunif`, `unif`, `limit` and `trrandom` agree within the error of 800 to 4000 samples |
 | `mc_ring_circ.net` | no | no | nothing | A part of a netlist, a script without a circuit, or a test of messages |
-| `mc_ring_lib_complete_actual.cir` | no | no | ohmic lacks | `unlet` of the vector that is the scale of a plot. The ring is that of `MC_ring.sp` |
+| `mc_ring_lib_complete_actual.cir` | no | too slow | ohmic lacks | `unlet` of the vector that is the scale of a plot. The ring is that of `MC_ring.sp` |
 | `rand_numb_test.cir` | yes | yes | both | Random numbers. The distributions of `sunif`, `sgauss`, `agauss`, `gauss`, `aunif`, `unif`, `limit` and `trrandom` agree within the error of 800 to 4000 samples |
 
 ## examples/SkywaterOpenSourcePDK
@@ -118,21 +118,21 @@ All of these are repaired, and the tables below show the results after that.
 | Netlist | Ohmic | ngspice | Results | Cause |
 | --- | --- | --- | --- | --- |
 | `bicmos/bicmpd.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
-| `bjt/astable.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
-| `bjt/colposc.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
+| `bjt/astable.cir` | yes | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
+| `bjt/colposc.cir` | yes | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
 | `bjt/ecp.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
-| `bjt/invchain.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
-| `bjt/meclgate.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
-| `bjt/pz.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
-| `bjt/pz1.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
-| `bjt/rtlinv.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
-| `bjt/vco.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
+| `bjt/invchain.cir` | yes | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
+| `bjt/meclgate.cir` | yes | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
+| `bjt/pz.cir` | yes | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
+| `bjt/pz1.cir` | yes | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
+| `bjt/rtlinv.cir` | yes | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
+| `bjt/vco.cir` | yes | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
 | `cider-gnuplot/passq.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
 | `cider-gnuplot/passq1.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
 | `cider-gnuplot/winq.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
 | `cider-gnuplot/winq1.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
-| `diode/diode.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
-| `diode/diotran.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
+| `diode/diode.cir` | yes | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
+| `diode/diotran.cir` | yes | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
 | `diode/pd1.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
 | `diode/pindiode.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
 | `jfet/jfet.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
@@ -149,25 +149,25 @@ All of these are repaired, and the tables below show the results after that.
 | `parallel/eclinv.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
 | `parallel/ecpal.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
 | `parallel/gmamp.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
-| `parallel/latch.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
-| `parallel/ppef.1d.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
+| `parallel/latch.cir` | yes | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
+| `parallel/ppef.1d.cir` | yes | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
 | `parallel/ppef.2d.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
 | `parallel/ringosc.1u.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
 | `parallel/ringosc.2u.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
-| `resistor/gaasres.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
-| `resistor/sires.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
-| `serial/astable.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
+| `resistor/gaasres.cir` | yes | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
+| `resistor/sires.cir` | yes | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
+| `serial/astable.cir` | yes | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
 | `serial/charge.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
-| `serial/colposc.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
-| `serial/dbridge.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
-| `serial/invchain.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
-| `serial/meclgate.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
+| `serial/colposc.cir` | yes | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
+| `serial/dbridge.cir` | yes | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
+| `serial/invchain.cir` | yes | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
+| `serial/meclgate.cir` | yes | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
 | `serial/nmosinv.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
 | `serial/pass.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
 | `serial/pullup.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
 | `serial/recovery.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
-| `serial/rtlinv.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
-| `serial/vco.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
+| `serial/rtlinv.cir` | yes | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
+| `serial/vco.cir` | yes | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
 | `surfmob/Tbicmpd1.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
 | `surfmob/Tbicmpd1xy.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
 | `surfmob/Tbicmpu1.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
@@ -231,15 +231,15 @@ All of these are repaired, and the tables below show the results after that.
 
 | Netlist | Ohmic | ngspice | Results | Cause |
 | --- | --- | --- | --- | --- |
-| `hic2_ft.sp` | no | yes | ohmic lacks | q1: model `hicuml2v2p40`: `level` = 8 is not supported; use one of [1, 4, 9] |
-| `hic2_gain.sp` | no | yes | ohmic lacks | q1: model `hicuml2v2p40`: `level` = 8 is not supported; use one of [1, 4, 9] |
-| `hic2_gum.sp` | no | yes | ohmic lacks | q1: model `hicuml2v2p40`: `level` = 8 is not supported; use one of [1, 4, 9] |
-| `hic2_gum_inv.sp` | no | yes | ohmic lacks | q1: model `hicuml2v2p40`: `level` = 8 is not supported; use one of [1, 4, 9] |
-| `hic2_noise.sp` | no | yes | ohmic lacks | q1: model `hicuml2v2p40`: `level` = 8 is not supported; use one of [1, 4, 9] |
-| `hic2_noise_I.sp` | no | yes | ohmic lacks | q1: model `hicuml2v2p40`: `level` = 8 is not supported; use one of [1, 4, 9] |
-| `hic2_noise_V.sp` | no | yes | ohmic lacks | q1: model `hicuml2v2p40`: `level` = 8 is not supported; use one of [1, 4, 9] |
-| `hic2_out.sp` | no | yes | ohmic lacks | a bipolar transistor has a fifth node, for its temperature, only with a model of level 4 or 9 |
-| `hic2_tran.sp` | no | yes | ohmic lacks | q1: model `hicuml2v2p40`: `level` = 8 is not supported; use one of [1, 4, 9] |
+| `hic2_ft.sp` | yes | yes | agree |  |
+| `hic2_gain.sp` | yes | yes | agree |  |
+| `hic2_gum.sp` | yes | yes | agree |  |
+| `hic2_gum_inv.sp` | yes | yes | agree |  |
+| `hic2_noise.sp` | yes | yes | ngspice | The recombination in the base counts twice in the noise at the emitter, up to 30 % of that part; without it the rest agrees within 2 %, by which its `gm` is off. Beside this, noise of the currents through `gmin`, and with 10 frequencies per decade the total at the input is 8 % too large: with 640 it is that of Ohmic |
+| `hic2_noise_I.sp` | no | yes | ngspice | The recombination in the base counts twice in the noise at the emitter, up to 30 % of that part; without it the rest agrees within 2 %, by which its `gm` is off. Beside this, noise of the currents through `gmin`, and with 10 frequencies per decade the total at the input is 8 % too large: with 640 it is that of Ohmic |
+| `hic2_noise_V.sp` | no | yes | ngspice | The recombination in the base counts twice in the noise at the emitter, up to 30 % of that part; without it the rest agrees within 2 %, by which its `gm` is off. Beside this, noise of the currents through `gmin`, and with 10 frequencies per decade the total at the input is 8 % too large: with 640 it is that of Ohmic |
+| `hic2_out.sp` | yes | yes | agree |  |
+| `hic2_tran.sp` | yes | yes | agree |  |
 
 ## examples/inductive-systems
 
@@ -255,10 +255,10 @@ All of these are repaired, and the tables below show the results after that.
 | Netlist | Ohmic | ngspice | Results | Cause |
 | --- | --- | --- | --- | --- |
 | `Circuits/85/c1355/c1355.net` | yes | yes | agree |  |
-| `Circuits/85/c1355/c1355_ann.net` | yes | too slow | agree |  |
-| `Circuits/85/c1908/c1908.net` | yes | too slow | agree |  |
-| `Circuits/85/c1908/c1908_ann.net` | too slow | too slow | agree |  |
-| `Circuits/85/c2670/c2670.net` | too slow | too slow | both | Steps of 1 ps, which the netlist sets, at edges of 100 ps. With steps of 0.25 ps all 2904 signals of `c2670.net` agree within 0.8 % |
+| `Circuits/85/c1355/c1355_ann.net` | yes | yes | agree |  |
+| `Circuits/85/c1908/c1908.net` | yes | yes | agree |  |
+| `Circuits/85/c1908/c1908_ann.net` | yes | too slow | agree |  |
+| `Circuits/85/c2670/c2670.net` | yes | too slow | both | Steps of 1 ps, which the netlist sets, at edges of 100 ps. With steps of 0.25 ps all 2904 signals of `c2670.net` agree within 0.03 % |
 | `Circuits/85/c2670/c2670_ann.net` | too slow | too slow | agree |  |
 | `Circuits/85/c3540/c3540.net` | too slow | too slow | agree |  |
 | `Circuits/85/c3540/c3540_ann.net` | too slow | too slow | agree |  |
@@ -266,13 +266,13 @@ All of these are repaired, and the tables below show the results after that.
 | `Circuits/85/c432/c432_ann.net` | yes | yes | agree |  |
 | `Circuits/85/c499/c499.net` | yes | yes | agree |  |
 | `Circuits/85/c499/c499_ann.net` | yes | yes | agree |  |
-| `Circuits/85/c5315/c5315.net` | too slow | too slow | both | Steps of 1 ps, which the netlist sets, at edges of 100 ps. With steps of 0.25 ps all 2904 signals of `c2670.net` agree within 0.8 % |
-| `Circuits/85/c5315/c5315_ann.net` | too slow | too slow | both | Steps of 1 ps, which the netlist sets, at edges of 100 ps. With steps of 0.25 ps all 2904 signals of `c2670.net` agree within 0.8 % |
-| `Circuits/85/c6288/c6288.net` | too slow | too slow | agree |  |
+| `Circuits/85/c5315/c5315.net` | too slow | too slow | both | Steps of 1 ps, which the netlist sets, at edges of 100 ps. With steps of 0.25 ps all 2904 signals of `c2670.net` agree within 0.03 % |
+| `Circuits/85/c5315/c5315_ann.net` | too slow | too slow | both | Steps of 1 ps, which the netlist sets, at edges of 100 ps. With steps of 0.25 ps all 2904 signals of `c2670.net` agree within 0.03 % |
+| `Circuits/85/c6288/c6288.net` | yes | too slow | agree |  |
 | `Circuits/85/c6288/c6288_ann.net` | too slow | too slow | agree |  |
-| `Circuits/85/c7552/c7552.net` | too slow | too slow | both | Steps of 1 ps, which the netlist sets, at edges of 100 ps. With steps of 0.25 ps all 2904 signals of `c2670.net` agree within 0.8 % |
+| `Circuits/85/c7552/c7552.net` | too slow | too slow | both | Steps of 1 ps, which the netlist sets, at edges of 100 ps. With steps of 0.25 ps all 2904 signals of `c2670.net` agree within 0.03 % |
 | `Circuits/85/c880/c880.net` | yes | yes | agree |  |
-| `Circuits/85/c880/c880_ann.net` | yes | yes | agree |  |
+| `Circuits/85/c880/c880_ann.net` | too slow | too slow | agree |  |
 
 ## examples/loops
 
@@ -482,10 +482,10 @@ All of these are repaired, and the tables below show the results after that.
 
 | Netlist | Ohmic | ngspice | Results | Cause |
 | --- | --- | --- | --- | --- |
-| `Inv_chain.sp` | no | yes | ohmic lacks | The model BSIM-SOI, levels 10 and 55 to 57 |
-| `inv_dc.sp` | no | yes | ohmic lacks | The model BSIM-SOI, levels 10 and 55 to 57 |
-| `inv_tr.sp` | no | yes | ohmic lacks | The model BSIM-SOI, levels 10 and 55 to 57 |
-| `ring51_40.sp` | no | yes | ohmic lacks | The model BSIM-SOI, levels 10 and 55 to 57 |
+| `Inv_chain.sp` | yes | yes | both | With the trapezoidal rule the currents of the supplies swing from step to step after a corner, in both programs. The voltages agree. With `method=gear` and steps of 0.05 ps the currents of `inv_tr.sp` agree to four digits, too |
+| `inv_dc.sp` | yes | yes | agree |  |
+| `inv_tr.sp` | yes | yes | both | With the trapezoidal rule the currents of the supplies swing from step to step after a corner, in both programs. The voltages agree. With `method=gear` and steps of 0.05 ps the currents of `inv_tr.sp` agree to four digits, too |
+| `ring51_40.sp` | yes | yes | agree |  |
 
 ## examples/sp
 
@@ -518,7 +518,7 @@ All of these are repaired, and the tables below show the results after that.
 | `tcl-testbench1/testCapa.cir` | no | no | nothing | A part of a netlist, a script without a circuit, or a test of messages |
 | `tcl-testbench2/example.cir` | no | no | nothing | A part of a netlist, a script without a circuit, or a test of messages |
 | `tcl-testbench3/FB14.cir` | no | no | nothing | A part of a netlist, a script without a circuit, or a test of messages |
-| `tcl-testbench4/example.cir` | yes | no | ngspice | A travelling wave oscillator with `nqsmod=1`, whose drift term ngspice divides by a wrong number. The period is 230.3 ps in Ohmic and 222.7 ps in ngspice; without `nqsmod` both have 242.2 ps |
+| `tcl-testbench4/example.cir` | too slow | no | ngspice | A travelling wave oscillator with `nqsmod=1`, whose drift term ngspice divides by a wrong number. The period is 230.3 ps in Ohmic and 222.7 ps in ngspice; without `nqsmod` both have 242.2 ps |
 
 ## examples/transient-noise
 
@@ -666,8 +666,8 @@ All of these are repaired, and the tables below show the results after that.
 | `pll/loop-filter-2.cir` | no | no | nothing | A part of a netlist, a script without a circuit, or a test of messages |
 | `pll/loop-filter.cir` | no | no | nothing | A part of a netlist, a script without a circuit, or a test of messages |
 | `pll/pll-digital-iplot.cir` | yes | too slow | ngspice | Stops after 23.7 us of the transient analysis: "timestep too small". Up to there both agree within 1 % |
-| `pll/pll-xspice-fstep.cir` | no | too slow | ohmic lacks | `stop` and `resume`, with an error message. The run goes on without the changes that they make room for |
-| `pll/pll-xspice.cir` | yes | too slow | ngspice | Stops after 23.7 us of the transient analysis: "timestep too small". Up to there both agree within 1 % |
+| `pll/pll-xspice-fstep.cir` | no | yes | ohmic lacks | `stop` and `resume`, with an error message. The run goes on without the changes that they make room for |
+| `pll/pll-xspice.cir` | yes | no | ngspice | Stops after 23.7 us of the transient analysis: "timestep too small". Up to there both agree within 1 % |
 | `pll/shared-pll-xspice.cir` | no | no | nothing | A part of a netlist, a script without a circuit, or a test of messages |
 | `pll/test-f-p-det.cir` | yes | yes | ngspice | A bridge switches at the end of a time step: 50 ps after the threshold in steps of 100 ps. The logic is the same |
 | `pll/test_vco.cir` | no | yes | agree |  |
@@ -676,7 +676,7 @@ All of these are repaired, and the tables below show the results after that.
 | `pwm-osc/fmcw-dosc.cir` | yes | yes | ngspice | The edges of `d_osc` are up to half a period off. In Ohmic they are at the phase of the integrated frequency |
 | `pwm-osc/pwm-sin.cir` | yes | yes | ngspice | The edges of `d_pwm` are up to 236 ns of 833 ns off against its formula, those of Ohmic 0 |
 | `see/CMOSComparator/Fig27_12_see.sp` | yes | yes | both | Time steps at steep edges. With `reltol=1e-5` or steps of a fifth both agree within 1 % |
-| `see/CMOSOpAmp/CMOS-OP1.cir` | yes | yes | both | Time steps at steep edges. With `reltol=1e-5` or steps of a fifth both agree within 1 % |
+| `see/CMOSOpAmp/CMOS-OP1.cir` | yes | too slow | both | Time steps at steep edges. With `reltol=1e-5` or steps of a fifth both agree within 1 % |
 | `see/ihp_inverter_set.net` | no | no | ngspice lacks | A file that is not in the archive; Ohmic: cannot read `D:\\Spice_general\\IHP-Open-PDK\\ihp-sg13g2\\libs.tech\\ngspice\\models\\cornerMOSlv.lib`: No such file or directory (os error 2) |
 | `see/ihp_simple_sram_seegen.net` | no | no | ngspice lacks | A file that is not in the archive; Ohmic: cannot read `D:\\Spice_general\\IHP-Open-PDK\\ihp-sg13g2\\libs.tech\\ngspice\\models\\cornerMOSlv.lib`: No such file or directory (os error 2) |
 | `see/ihp_simple_sram_seegen_ctrl.net` | no | no | ngspice lacks | A file that is not in the archive; Ohmic: cannot read `D:\\Spice_general\\IHP-Open-PDK\\ihp-sg13g2\\libs.tech\\ngspice\\models\\cornerMOSlv.lib`: No such file or directory (os error 2) |
@@ -734,46 +734,46 @@ All of these are repaired, and the tables below show the results after that.
 
 | Netlist | Ohmic | ngspice | Results | Cause |
 | --- | --- | --- | --- | --- |
-| `test.cir` | no | yes | ohmic lacks | mn1: model `nmos`: `level` = 4 is not supported; use 1, 2, 3, 6, 9, 8 or 49 for BSIM3, or 14 or 54 for BSIM4 |
+| `test.cir` | yes | yes | ngspice | `gmin` acts twice at each bulk junction, which doubles bulk currents of 1e-11 A. The drain currents agree |
 
 ## tests/bsim2
 
 | Netlist | Ohmic | ngspice | Results | Cause |
 | --- | --- | --- | --- | --- |
-| `test.cir` | no | yes | ohmic lacks | mn1: model `nmos`: `level` = 5 is not supported; use 1, 2, 3, 6, 9, 8 or 49 for BSIM3, or 14 or 54 for BSIM4 |
+| `test.cir` | yes | yes | ngspice | `gmin` acts twice at each bulk junction, which doubles bulk currents of 1e-11 A. The drain currents agree |
 
 ## tests/bsim3soidd
 
 | Netlist | Ohmic | ngspice | Results | Cause |
 | --- | --- | --- | --- | --- |
-| `RampVg2.cir` | no | yes | ohmic lacks | The model BSIM-SOI, levels 10 and 55 to 57 |
-| `inv2.cir` | no | yes | ohmic lacks | The model BSIM-SOI, levels 10 and 55 to 57 |
-| `ring51.cir` | no | no | ohmic lacks | The model BSIM-SOI, levels 10 and 55 to 57 |
-| `t3.cir` | no | yes | ohmic lacks | The model BSIM-SOI, levels 10 and 55 to 57 |
-| `t4.cir` | no | yes | ohmic lacks | The model BSIM-SOI, levels 10 and 55 to 57 |
-| `t5.cir` | no | yes | ohmic lacks | The model BSIM-SOI, levels 10 and 55 to 57 |
+| `RampVg2.cir` | yes | yes | ngspice | `debug=-1` of the model changes the currents of a transient. Without it all agree within 0.1 % |
+| `inv2.cir` | yes | yes | agree |  |
+| `ring51.cir` | yes | no | both | Time steps of an oscillator. With steps of 5 ps and `reltol=1e-5` the periods with PD are 1.55823 and 1.55825 ns; as it is, Ohmic has 1.58 and ngspice 1.62 |
+| `t3.cir` | yes | yes | agree |  |
+| `t4.cir` | yes | yes | agree |  |
+| `t5.cir` | yes | yes | agree |  |
 
 ## tests/bsim3soifd
 
 | Netlist | Ohmic | ngspice | Results | Cause |
 | --- | --- | --- | --- | --- |
-| `RampVg2.cir` | no | yes | ohmic lacks | The model BSIM-SOI, levels 10 and 55 to 57 |
-| `inv2.cir` | no | yes | ohmic lacks | The model BSIM-SOI, levels 10 and 55 to 57 |
-| `ring51.cir` | no | no | ohmic lacks | The model BSIM-SOI, levels 10 and 55 to 57 |
-| `t3.cir` | no | yes | ohmic lacks | The model BSIM-SOI, levels 10 and 55 to 57 |
-| `t4.cir` | no | yes | ohmic lacks | The model BSIM-SOI, levels 10 and 55 to 57 |
-| `t5.cir` | no | yes | ohmic lacks | The model BSIM-SOI, levels 10 and 55 to 57 |
+| `RampVg2.cir` | yes | yes | ngspice | `debug=-1` of the model changes the currents of a transient. Without it all agree within 0.1 % |
+| `inv2.cir` | yes | yes | agree |  |
+| `ring51.cir` | yes | no | both | Time steps of an oscillator. With steps of 5 ps and `reltol=1e-5` the periods with PD are 1.55823 and 1.55825 ns; as it is, Ohmic has 1.58 and ngspice 1.62 |
+| `t3.cir` | yes | yes | agree |  |
+| `t4.cir` | yes | yes | agree |  |
+| `t5.cir` | yes | yes | agree |  |
 
 ## tests/bsim3soipd
 
 | Netlist | Ohmic | ngspice | Results | Cause |
 | --- | --- | --- | --- | --- |
-| `RampVg2.cir` | no | yes | ohmic lacks | The model BSIM-SOI, levels 10 and 55 to 57 |
-| `inv2.cir` | no | yes | ohmic lacks | The model BSIM-SOI, levels 10 and 55 to 57 |
-| `ring51.cir` | no | no | ohmic lacks | The model BSIM-SOI. ngspice runs the sweep, and stops at the transient analysis |
-| `t3.cir` | no | yes | ohmic lacks | The model BSIM-SOI, levels 10 and 55 to 57 |
-| `t4.cir` | no | yes | ohmic lacks | The model BSIM-SOI, levels 10 and 55 to 57 |
-| `t5.cir` | no | yes | ohmic lacks | The model BSIM-SOI, levels 10 and 55 to 57 |
+| `RampVg2.cir` | yes | yes | ngspice | `debug=-1` of the model changes the currents of a transient. Without it all agree within 0.1 % |
+| `inv2.cir` | yes | yes | agree |  |
+| `ring51.cir` | yes | no | both | Time steps of an oscillator. With steps of 5 ps and `reltol=1e-5` the periods with PD are 1.55823 and 1.55825 ns; as it is, Ohmic has 1.58 and ngspice 1.62 |
+| `t3.cir` | yes | yes | agree |  |
+| `t4.cir` | yes | yes | ngspice | The contact at the fifth node of the transistor has no effect. Ohmic gives the values of the reference in `t4.out` |
+| `t5.cir` | yes | yes | agree |  |
 
 ## tests/filters
 
@@ -798,8 +798,8 @@ All of these are repaired, and the tables below show the results after that.
 
 | Netlist | Ohmic | ngspice | Results | Cause |
 | --- | --- | --- | --- | --- |
-| `id_vgs.cir` | no | yes | ohmic lacks | The HFET models |
-| `inverter.cir` | no | yes | ohmic lacks | The HFET models |
+| `id_vgs.cir` | yes | yes | agree |  |
+| `inverter.cir` | yes | yes | ngspice | Its operating point has an output of -0.28 V and no current, though its own load transistor carries 0.55 mA there. With `.nodeset v(3)=1.95 v(4)=0.2` it finds that of Ohmic, 1.956 V |
 
 ## tests/jfet
 
@@ -817,17 +817,17 @@ All of these are repaired, and the tables below show the results after that.
 
 | Netlist | Ohmic | ngspice | Results | Cause |
 | --- | --- | --- | --- | --- |
-| `mesa-12.cir` | no | too slow | ngspice lacks | Finds no end within 900 s; Ohmic does not have the MESFET of level 2 and its `l` and `w` |
-| `mesa.cir` | no | yes | ohmic lacks | The MESFET of levels 2 and more, with `l` and `w` |
-| `mesa11.cir` | no | yes | ohmic lacks | The MESFET of levels 2 and more, with `l` and `w` |
-| `mesa12.cir` | no | too slow | ngspice lacks | Finds no end within 900 s; Ohmic does not have the MESFET of level 2 and its `l` and `w` |
-| `mesa13.cir` | no | no | ohmic lacks | The MESFET of levels 2 and more, with `l` and `w` |
-| `mesa14.cir` | no | yes | ohmic lacks | The MESFET of levels 2 and more, with `l` and `w` |
-| `mesa15.cir` | no | yes | ohmic lacks | The MESFET of levels 2 and more, with `l` and `w` |
-| `mesa21.cir` | no | no | ohmic lacks | The MESFET of levels 2 and more, with `l` and `w` |
-| `mesgout.cir` | no | yes | ohmic lacks | The MESFET of levels 2 and more, with `l` and `w` |
-| `mesinv.cir` | no | yes | ohmic lacks | The MESFET of levels 2 and more, with `l` and `w` |
-| `mesosc.cir` | no | yes | ohmic lacks | The MESFET of levels 2 and more, with `l` and `w` |
+| `mesa-12.cir` | no | too slow | ngspice lacks | Finds no end within 900 s; Ohmic wants the analysis in `.print` |
+| `mesa.cir` | yes | yes | agree |  |
+| `mesa11.cir` | yes | yes | agree |  |
+| `mesa12.cir` | no | too slow | ngspice lacks | Finds no end within 900 s; Ohmic wants the analysis in `.print` |
+| `mesa13.cir` | no | no | ohmic lacks | `.print` without the name of an analysis is an error |
+| `mesa14.cir` | yes | yes | agree |  |
+| `mesa15.cir` | yes | yes | agree |  |
+| `mesa21.cir` | no | no | ohmic lacks | `.print` without the name of an analysis is an error |
+| `mesgout.cir` | yes | yes | ngspice | `lambdahf` changes the output conductance twice as much as it should and the transconductance half as much. With `lambdahf=0` all agree within 1e-5 |
+| `mesinv.cir` | yes | yes | agree |  |
+| `mesosc.cir` | yes | yes | both | Time steps of an oscillator. With steps of 0.5 ps and `reltol=1e-5` the periods are 881.6 and 881.4 ps |
 
 ## tests/mos6
 
@@ -932,7 +932,7 @@ All of these are repaired, and the tables below show the results after that.
 | `CEamp.cir` | yes | yes | agree |  |
 | `FG.cir` | yes | too slow | ngspice | The `pnp` transistor with `td` is not the mirror image of the `npn` one: ten times too much current, and no end above 0.6 V. Without `td` both agree within 1e-4 |
 | `FO.cir` | yes | yes | agree |  |
-| `diffamp.cir` | yes | no | ngspice lacks | Finds no operating point: "timestep too small". Ohmic runs it |
+| `diffamp.cir` | yes | too slow | ngspice lacks | Finds no operating point: "timestep too small". Ohmic runs it |
 | `noise_scale_test.cir` | yes | no | ngspice | `inoise_total` is not the integral of its own spectrum; see the differences. The spectra agree |
 | `temp.cir` | yes | yes | agree |  |
 
