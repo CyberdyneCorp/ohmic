@@ -162,7 +162,8 @@ meeting of events and time steps. The steps, each useful on its own:
    `final_step`, `ac_stim`, the `zi_` filters, and models that keep values in `.pss`, `.hb`, `.pnoise` and `.sens`.
 3. Modules with analog and digital parts, disciplines, and connect modules that are inserted where the two meet. Done
    ([guide](guide/verilog-ams.md), [design](../crates/ohmic-verilog/MIXED.md)). With `examples/mixed_converter.cir` the goal of the
-   milestone is reached: all 256 codes are right, natively and with the WebAssembly file under Node.js; the example also runs in the browser. Open: access to drivers, `paramset` and names in other modules.
+   milestone is reached: all 256 codes are right, natively and with the WebAssembly file under Node.js; the example also runs in the browser. Six lessons of the
+   [tutorial](tutorial/README.md#analog-and-digital-together) teach it. Open: access to drivers, `paramset` and names in other modules.
 4. Real numbers on nets. Done: `wreal`, `nettype real name`, `absdelta`, and bridges to analog nodes in both directions
    ([guide](guide/verilog-ams.md#nets-with-real-numbers), [design](../crates/ohmic-verilog/MIXED.md#nets-with-real-numbers)). Missing: a `nettype` with a
    resolution function. It takes a dynamic array of drivers, so it needs those arrays and `foreach` first, and the public documents do not say when such a function

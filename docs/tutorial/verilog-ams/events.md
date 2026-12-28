@@ -150,4 +150,5 @@ threshold, and the output would wrongly be low. `above` also happens at the begi
 
 </details>
 
-Logic with many states is easier to write in [digital Verilog](../verilog.md), the sister of this language.
+Logic with many states is easier to write in [digital Verilog](../verilog.md), the sister of this language. One module can
+have [both](mixed-modules.md), as the second half of this course shows.
