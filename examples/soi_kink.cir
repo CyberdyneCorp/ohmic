@@ -1,0 +1,32 @@
+Kink of a transistor on an insulator
+* The silicon under the channel (BSIM3SOI, level 57) is an island in oxide. At a
+* high drain voltage the current makes pairs of electrons and holes. The holes
+* charge the island and lower the threshold, and the output curve bends up. A
+* contact at the body, the fifth node, takes them away.
+*
+* Expected: at 1.5 V 555 uA with the floating body and 538 uA with the contact. At
+* 2.4 V it is 938 uA against 592 uA.
+*
+* Try: ohmic run examples/soi_kink.cir --plot "i(vf)" --plot "i(vc)"
+
+Vd  d  0 2.5
+Vg  g  0 1
+* The same transistor with a floating body and with a contact.
+Vf  d d1 0
+Vc  d d2 0
+M1  d1 g 0 0   n w=10u l=0.25u
+M2  d2 g 0 0 0 n w=10u l=0.25u
+
+* The card was made up for this example and is free to use under the licence of Ohmic.
+.model n nmos level=57 tox=5n tsi=80n tbox=300n nch=4e17 xj=80n vth0=0.45 k1=0.55 k2=-0.01
++ u0=350 ua=1.2n ub=1.5e-18 vsat=90k a0=1 keta=-0.03 rdsw=300 pclm=1.2 pdiblc1=0.2
++ pdiblc2=3m alpha0=2e-8 beta0=0 beta1=0 beta2=0.05 vdsatii0=1.6 isbjt=1u isdif=1m isrec=3
++ istun=0 cgso=0.25n cgdo=0.25n
+
+.dc vd 0 2.5 0.025
+.meas dc floating_low  find i(Vf) at=1.5
+.meas dc contacted_low find i(Vc) at=1.5
+.meas dc floating      find i(Vf) at=2.4
+.meas dc contacted     find i(Vc) at=2.4
+.save v(d) i(Vf) i(Vc)
+.end
