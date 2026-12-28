@@ -51,7 +51,7 @@ fn step_junction([left, right]: [f64; 2], [middle, end]: [f64; 2], more: &[&str]
 
 fn at(device: &Structure, voltage: f64) -> Vec<Point> {
     let zero = device.equilibrium().unwrap();
-    let bias = device.bias(&zero, voltage, 20);
+    let bias = device.bias(&zero, voltage, 20, |_| true);
     assert_eq!(bias.voltage, voltage);
     bias.points
 }

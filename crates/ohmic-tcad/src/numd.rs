@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use ohmic_base::{MatrixSlot, SimResult, Unknown};
+use ohmic_base::{MatrixSlot, SimResult, StateSlot, Unknown};
 use ohmic_device::{
     ChargeSlot, DeviceModel, ElementSpec, EvalContext, Layout, Options, Stamps, Tunable,
 };
@@ -20,6 +20,8 @@ use crate::structure::{ELECTRONS, HOLES, POTENTIAL, Point, Structure, Total};
 const CELSIUS: f64 = 273.15;
 /// Below zero, a concentration is only a rounding error up to this size.
 const ROUNDING: f64 = 1e-12;
+/// A current that is never too much for one iteration, in A/cm2.
+const FREE_CURRENT: f64 = 1.0;
 
 /// The matrix entries of the equations of one node: by neighbour, equation and unknown.
 type Slots = [[[MatrixSlot; 3]; 3]; 3];
@@ -55,6 +57,8 @@ pub(crate) struct Numd {
     probe: Probe,
     /// The electrons and holes that came since equilibrium.
     stored: [ChargeSlot; 2],
+    /// The last static solution: voltage, current and conductance per cm2.
+    last: [StateSlot; 3],
 }
 
 /// Where the equations are evaluated.
@@ -124,6 +128,7 @@ impl Numd {
             slots,
             probe,
             stored,
+            last: std::array::from_fn(|_| layout.state()),
         })
     }
 
@@ -150,22 +155,44 @@ impl Numd {
         points
     }
 
-    /// The static solution at the present voltages, or at the closest one that was found.
+    /// The static solution at the present voltages, or at the closest ones that were found
+    /// and do not need far more current than the last solution makes one expect.
     fn at_rest(&self, cx: &EvalContext<'_>, present: &[Point]) -> (Vec<Point>, bool) {
         let State { structure, equilibrium } = &*self.state;
         let limit = self.description.iterations;
+        let voltage = cx.across(self.ends[0], self.ends[1]);
+        let most = if cx.first_iteration || cx.from_initial_conditions {
+            f64::INFINITY
+        } else {
+            let [last, current, slope]: [f64; 3] = self.last.map(|slot| cx.state[slot.index()]);
+            (2.0 * (current + slope * (voltage - last)).abs()).max(FREE_CURRENT)
+        };
+        let is_wanted =
+            |points: &[Point]| structure.total(self.probe.edge, points).current.abs() <= most;
         let is_guess = |point: &Point| point[ELECTRONS] > 0.0 && point[HOLES] > 0.0;
         if !cx.first_iteration && present.iter().all(is_guess) {
             let mut points = present.to_vec();
-            if structure.settle(&mut points, limit) {
+            if structure.settle(&mut points, limit) && is_wanted(&points) {
                 return (points, false);
             }
         }
-        let voltage = cx.across(self.ends[0], self.ends[1]);
-        let mut bias = structure.bias(equilibrium, voltage, limit);
+        let mut bias = structure.bias(equilibrium, voltage, limit, is_wanted);
         let common = cx.at(self.ends[1]);
         bias.points.iter_mut().for_each(|point| point[POTENTIAL] += common);
         (bias.points, bias.voltage != voltage)
+    }
+
+    /// Keeps what [`at_rest`](Self::at_rest) needs next time. Per cm2.
+    fn remember(&self, points: &[Point], out: &mut Stamps<'_>) {
+        let structure = &self.state.structure;
+        let voltage =
+            |node: usize| points[node][POTENTIAL] - self.state.equilibrium[node][POTENTIAL];
+        let current = structure.total(self.probe.edge, points).current;
+        let slope = self.admittance(points).map_or(0.0, |[conductance, _]| conductance);
+        let values = [voltage(0) - voltage(points.len() - 1), current, slope / self.section()];
+        for (slot, value) in self.last.into_iter().zip(values) {
+            out.save(slot, value);
+        }
     }
 
     /// Chooses where to evaluate.
@@ -367,6 +394,9 @@ impl DeviceModel for Numd {
     fn eval(&self, cx: &EvalContext<'_>, out: &mut Stamps<'_>) {
         let place = self.place(cx);
         out.limited |= place.is_limited;
+        if cx.at_rest {
+            self.remember(&place.points, out);
+        }
         self.stamp_rows(&place, out);
         self.stamp_terminals(&place, out);
         if !cx.at_rest {

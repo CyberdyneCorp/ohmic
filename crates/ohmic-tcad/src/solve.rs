@@ -17,6 +17,8 @@ const EQUILIBRIUM_ITERATIONS: u32 = 500;
 /// Steps of the voltage on the way from equilibrium to a bias, in volts.
 const FIRST_BIAS: f64 = 0.1;
 const SMALLEST_BIAS: f64 = 1e-5;
+/// How close to a state that is not wanted the steps end, in volts.
+const CLOSE_BIAS: f64 = 5e-3;
 
 /// A state of all nodes and the voltage from the first to the last contact.
 #[derive(Clone, Debug)]
@@ -197,22 +199,34 @@ impl Structure {
     }
 
     /// The static state at a voltage from the first to the last contact, by steps from
-    /// `equilibrium`. If that fails, the state at the last voltage that was reached.
-    pub(crate) fn bias(&self, equilibrium: &[Point], voltage: f64, limit: u32) -> Bias {
+    /// `equilibrium`. If that fails or `is_wanted` refuses a state, the last one before.
+    pub(crate) fn bias(
+        &self,
+        equilibrium: &[Point],
+        voltage: f64,
+        limit: u32,
+        is_wanted: impl Fn(&[Point]) -> bool,
+    ) -> Bias {
         let mut reached = Bias { points: equilibrium.to_vec(), voltage: 0.0 };
         let mut step = FIRST_BIAS;
-        while reached.voltage != voltage && step >= SMALLEST_BIAS {
+        let mut smallest = SMALLEST_BIAS;
+        while reached.voltage != voltage && step >= smallest {
             let left = voltage - reached.voltage;
             let next =
                 if left.abs() <= step { voltage } else { reached.voltage + step * left.signum() };
-            let points = self.moved(&reached.points, next - reached.voltage);
-            if let Some(mut points) = points
-                && self.settle(&mut points, limit)
-            {
-                reached = Bias { points, voltage: next };
-                step *= 2.0;
-            } else {
-                step /= 4.0;
+            let mut points = self.moved(&reached.points, next - reached.voltage);
+            points = points.take_if(|points| self.settle(points, limit));
+            match points {
+                Some(points) if is_wanted(&points) => {
+                    reached = Bias { points, voltage: next };
+                    step *= 2.0;
+                }
+                refused => {
+                    if refused.is_some() {
+                        smallest = CLOSE_BIAS;
+                    }
+                    step /= 4.0;
+                }
             }
         }
         reached
