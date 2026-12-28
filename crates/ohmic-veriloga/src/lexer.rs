@@ -4,11 +4,21 @@ use ohmic_base::{SourceId, Span};
 
 use crate::names::Names;
 use crate::source::Place;
-use crate::token::{Flaw, Lexeme, SIGNS, Token};
+use crate::token::{Flaw, Lexeme, SIGNS, SYSTEM_SIGNS, Sign, Token};
 
 /// Splits `text`. The text must be shorter than 4 GiB.
 pub(crate) fn split(text: &str, source: SourceId, names: &mut Names) -> Vec<Lexeme> {
-    let mut lexer = Lexer { text, at: 0, first: true, names };
+    split_as(false, text, source, names)
+}
+
+/// The same, perhaps with the signs and numbers that only SystemVerilog has.
+pub(crate) fn split_as(
+    is_system: bool,
+    text: &str,
+    source: SourceId,
+    names: &mut Names,
+) -> Vec<Lexeme> {
+    let mut lexer = Lexer { text, at: 0, first: true, names, is_system };
     let mut out = Vec::new();
     loop {
         let comment = lexer.skip_blanks();
@@ -39,6 +49,7 @@ struct Lexer<'a> {
     /// Whether no token of the present line was seen yet.
     first: bool,
     names: &'a mut Names,
+    is_system: bool,
 }
 
 const fn is_letter(byte: u8) -> bool {
@@ -113,6 +124,10 @@ impl<'a> Lexer<'a> {
             b'0'..=b'9' => self.number(),
             b'.' if self.peek(1).is_ascii_digit() => self.number(),
             b'\'' if self.base(0).is_some() => self.based_number(None),
+            b'\'' if self.is_system && self.is_fill() => {
+                self.at += 2;
+                Token::Flawed(Flaw::UnknownBits)
+            }
             _ => self.sign(),
         })
     }
@@ -134,8 +149,20 @@ impl<'a> Lexer<'a> {
         Token::Word(self.names.enter(&rest[..length]))
     }
 
+    /// Whether `'0`, `'1`, `'x` or `'z` stands here, which fills all bits.
+    fn is_fill(&self) -> bool {
+        matches!(self.peek(1), b'0' | b'1' | b'x' | b'X' | b'z' | b'Z')
+            && !continues_word(self.peek(2))
+    }
+
     fn sign(&mut self) -> Token {
         let rest = self.rest();
+        if self.is_system
+            && let Some(at) = SYSTEM_SIGNS.iter().position(|text| rest.starts_with(text))
+        {
+            self.at += SYSTEM_SIGNS[at].len();
+            return Token::Sign(Sign::System(at as u8));
+        }
         if let Some((text, sign)) = SIGNS.iter().find(|(text, _)| rest.starts_with(text)) {
             self.at += text.len();
             return Token::Sign(*sign);
@@ -310,7 +337,6 @@ fn scaled(value: f64, text: &str, scale: f64) -> Token {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::token::Sign;
 
     fn tokens(text: &str) -> (Vec<Token>, Names) {
         let mut names = Names::new();
@@ -383,6 +409,26 @@ mod tests {
             .map(Token::Sign)
         );
         assert!(SIGNS.iter().all(|(text, sign)| *sign == Sign::Xnor || sign.text() == *text));
+    }
+
+    #[test]
+    fn systemverilog_has_more_signs() {
+        let texts = |is_system: bool, text: &str| -> Vec<String> {
+            let mut names = Names::new();
+            let lexemes = split_as(is_system, text, SourceId(0), &mut names);
+            let text = |lexeme: &Lexeme| match lexeme.token {
+                Token::Sign(sign) => sign.text().to_owned(),
+                other => format!("{other:?}"),
+            };
+            lexemes.iter().map(text).collect()
+        };
+        assert_eq!(
+            texts(true, "<<<= ->> -> ++ ::* .*) '( '{ (*) =="),
+            ["<<<=", "->>", "->", "++", "::", "*", ".*", ")", "'(", "'{", "(*", ")", "=="]
+        );
+        assert_eq!(texts(false, "-> ++ +="), ["-", ">", "+", "+", "+", "="]);
+        assert_eq!(texts(true, "'x"), ["Flawed(UnknownBits)"]);
+        assert_eq!(texts(false, "'x")[0], "Flawed(Character)");
     }
 
     #[test]

@@ -63,7 +63,18 @@ pub(crate) enum Sign {
     ShiftLeftSigned,
     /// `>>>`
     ShiftRightSigned,
+    /// A sign of SystemVerilog alone, by its place in [`SYSTEM_SIGNS`].
+    System(u8),
 }
+
+/// The signs that SystemVerilog adds. A longer one comes before its own beginning.
+pub(crate) const SYSTEM_SIGNS: &[&str] = &[
+    "<<<=", ">>>=", "->>", "<->", "<<=", ">>=", "==?", "!=?", "->", "++", "--", "+=", "-=", "*=", "/=",
+    "%=", "&=", "|=", "^=", "::", ".*", "'(", "``",
+];
+
+/// Joins two words in the text of a macro.
+pub(crate) const PASTE: &str = "``";
 
 /// Every sign as it is written. A longer one comes before its own beginning.
 pub(crate) const SIGNS: &[(&str, Sign)] = &[
@@ -119,6 +130,9 @@ pub(crate) const SIGNS: &[(&str, Sign)] = &[
 impl Sign {
     /// How it is written.
     pub(crate) fn text(self) -> &'static str {
+        if let Self::System(at) = self {
+            return SYSTEM_SIGNS.get(at as usize).copied().unwrap_or("");
+        }
         SIGNS.iter().find(|(_, sign)| *sign == self).map_or("", |(text, _)| text)
     }
 }
