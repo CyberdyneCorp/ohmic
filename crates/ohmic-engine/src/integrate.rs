@@ -62,22 +62,28 @@ impl History {
         }
     }
 
-    /// By how much each of the latest rates is too large, because it only swings from
-    /// step to step around the mean slope of its charge.
+    /// Whether a rate only swings from step to step around the mean slope of its charge, by
+    /// more than the error that a current may have.
     ///
-    /// With the trapezoidal rule that slope is the mean of the rates at both ends. No
-    /// wave that the steps can follow turns round twice in three points while its
-    /// charge hardly moves.
-    fn ringing(&self) -> impl Iterator<Item = f64> {
-        let [latest, before, oldest] = std::array::from_fn(|index| self.points[index].rate.iter());
-        latest.zip(before).zip(oldest).map(|((latest, before), oldest)| {
-            let turns = |new: f64, old: f64| -new * old > RINGING * larger(new * new, old * old);
-            if turns(*latest, *before) && turns(*before, *oldest) {
-                (latest - before) / 2.0
-            } else {
-                0.0
-            }
+    /// No wave that the steps can follow turns round twice in three points while its charge
+    /// hardly moves.
+    fn swings(&self, options: &Options) -> bool {
+        let [latest, before, oldest] = std::array::from_fn(|index| &self.points[index]);
+        let turns = |new: f64, old: f64| -new * old > RINGING * larger(new * new, old * old);
+        let rates = latest.rate.iter().zip(&before.rate).zip(&oldest.rate);
+        rates.zip(&latest.charge).any(|(((latest_rate, before_rate), oldest_rate), charge)| {
+            turns(*latest_rate, *before_rate)
+                && turns(*before_rate, *oldest_rate)
+                && latest_rate.abs()
+                    > current_tolerance(options, *latest_rate, *charge, latest.time - before.time)
         })
+    }
+
+    /// The method for the next step. A swing of the trapezoidal rule ends with one step of
+    /// backward differentiation, which does not look at earlier rates. All charges take it,
+    /// because what flows out of one node of a capacitor has to flow into the other.
+    pub(crate) fn method(&self, options: &Options, order: u32) -> Integration {
+        if order == 2 && self.swings(options) { Integration::Gear } else { options.method }
     }
 
     /// Continues every unknown to `time` along a parabola or a straight line,
@@ -112,8 +118,8 @@ impl History {
 /// `rate / r`.
 ///
 /// Other rates can alternate, too, once their charge stands still: at a diode that has
-/// just lost its charge the current would jump between two values. The charges say what
-/// the rate was, so the next step starts from that; see [`History::ringing`].
+/// just lost its charge the current would jump between two values. [`History::method`]
+/// ends that.
 #[derive(Clone, Debug)]
 pub(crate) struct Formula {
     /// Factor on the new charge.
@@ -154,9 +160,6 @@ impl Formula {
                 self.history.iter_mut().zip(latest.charge.iter().zip(&latest.rate))
             {
                 *term = -self.rate * charge - rate;
-            }
-            for (term, excess) in self.history.iter_mut().zip(history.ringing()) {
-                *term += excess;
             }
             self.differentiate(time, history);
             return;
@@ -268,11 +271,12 @@ pub(crate) struct Truncation<'a> {
 impl<'a> Truncation<'a> {
     pub(crate) fn new(
         options: &'a Options,
+        method: Integration,
         order: u32,
         candidate: Candidate<'a>,
         history: &'a History,
     ) -> Self {
-        let factor = error_factor(options.method, order);
+        let factor = error_factor(method, order);
         let times = || history.points.iter().take(order as usize + 1).map(|point| point.time);
         let mut weights = [0.0; DEPTH];
         for (j, (weight, time)) in weights.iter_mut().zip(times()).enumerate() {
@@ -331,7 +335,7 @@ impl<'a> Truncation<'a> {
 
     /// Finds the step for which the error would just be acceptable.
     pub(crate) fn limit(&self) -> ErrorLimit {
-        let Options { abstol, reltol, chgtol, trtol, .. } = *self.options;
+        let Options { abstol, trtol, .. } = *self.options;
         let latest = &self.history.points[0];
         // The largest step is a power of this ratio, which is the same for all rows.
         let (mut ratio, mut worst) = (f64::INFINITY, 1);
@@ -340,8 +344,8 @@ impl<'a> Truncation<'a> {
             let terms = points.zip(&self.weights);
             let error: f64 = terms.map(|(point, weight)| weight * (point.charge[row] - new)).sum();
             let current = self.candidate.rate[row].abs().max(latest.rate[row].abs());
-            let largest = new.abs().max(latest.charge[row].abs()).max(chgtol);
-            let tolerance = (abstol + reltol * current).max(reltol * largest / self.step);
+            let largest = new.abs().max(latest.charge[row].abs());
+            let tolerance = current_tolerance(self.options, current, largest, self.step);
             let allowed = trtol * tolerance / error.abs().max(abstol);
             if allowed < ratio {
                 (ratio, worst) = (allowed, row);
@@ -349,6 +353,12 @@ impl<'a> Truncation<'a> {
         }
         ErrorLimit { step: ratio.powf(1.0 / f64::from(self.order)), row: worst }
     }
+}
+
+/// The error that a current may have, which moves `charge` in steps of length `step`.
+fn current_tolerance(options: &Options, current: f64, charge: f64, step: f64) -> f64 {
+    let Options { abstol, reltol, chgtol, .. } = *options;
+    (abstol + reltol * current.abs()).max(reltol * charge.abs().max(chgtol) / step)
 }
 
 /// The larger of two numbers. Unlike [`f64::max`] it is a single instruction.

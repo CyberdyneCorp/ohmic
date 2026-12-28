@@ -119,6 +119,7 @@ pub(crate) fn run_to_end(
             charge.len(),
             derivatives.iter().map(|(row, _)| row.index()).collect(),
         ),
+        method: circuit.options.method,
         derivatives,
         rates: Vec::with_capacity(charge.len()),
         stepper: Stepper::new(limits),
@@ -262,6 +263,8 @@ struct March<'a> {
     stepper: Stepper,
     history: History,
     formula: Formula,
+    /// The method of the present step.
+    method: Integration,
     /// The unknowns with an equation of a derivative, and the 0 from which the
     /// formula counts them.
     derivatives: Vec<(Unknown, f64)>,
@@ -360,7 +363,8 @@ impl March<'_> {
     /// Solves the equations at the proposed time.
     fn attempt(&mut self, proposal: &Proposal, run: &Run<'_>) -> SimResult<Solution> {
         let options = &self.circuit.options;
-        self.formula.prepare(options.method, proposal.order, proposal.time, &self.history);
+        self.method = self.history.method(options, proposal.order);
+        self.formula.prepare(self.method, proposal.order, proposal.time, &self.history);
         let problem = Problem {
             charge: Some(ChargeTerm {
                 rate: self.formula.rate,
@@ -397,12 +401,12 @@ impl March<'_> {
         }
         let candidate =
             Candidate { time: proposal.time, charge: &self.newton.evaluation.q, rate: &self.rates };
+        let options = &self.circuit.options;
         // The step an order allows, then the step its error alone allows: of
         // two orders held back by other limits, the more accurate one wins.
         // Unless that matters, it is enough to know that the error is no limit.
         let allowed = |order: u32, exact: bool| {
-            let truncation =
-                Truncation::new(&self.circuit.options, order, candidate, &self.history);
+            let truncation = Truncation::new(options, self.method, order, candidate, &self.history);
             let growth = GROWTH[order as usize - 1] * proposal.step;
             let others = growth.min(self.longest.max(proposal.step));
             if !exact && truncation.allows(others.max(WORTHWHILE_GAIN * proposal.step)) {
@@ -413,8 +417,7 @@ impl March<'_> {
         };
         let order = proposal.order;
         // A formula of order k uses k earlier points, this one included.
-        let may_rise =
-            order < highest_order(&self.circuit.options) && order <= self.stepper.smooth_points();
+        let may_rise = order < highest_order(options) && order <= self.stepper.smooth_points();
         let exact = order > 2 || (order == 2 && may_rise);
         let (mut merit, row) = allowed(order, exact);
         if merit.0 <= ACCEPTED_SHARE * proposal.step {
@@ -461,7 +464,10 @@ impl March<'_> {
             let conditions =
                 Conditions { time: proposal.time, ..Conditions::new(self.circuit, true) };
             let accepted = &self.solution.state;
-            currents.step(proposal, &conditions, &solution, accepted).ok().map(|()| currents)
+            currents
+                .step(proposal, self.method, &conditions, &solution, accepted)
+                .ok()
+                .map(|()| currents)
         });
         self.spare = Some(std::mem::replace(&mut self.solution, solution));
         let (mut turns, mut step) = (false, step);

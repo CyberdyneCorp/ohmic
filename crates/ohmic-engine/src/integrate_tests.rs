@@ -54,23 +54,20 @@ fn the_equation_of_a_derivative_forgets_an_error_of_the_last_rate() {
     }
 }
 
-/// The rate that the next step of the trapezoidal rule starts from.
-fn rate_carried_on(rates: [f64; 3]) -> f64 {
-    let at = |time: f64| rates[(-time).round() as usize];
-    let history = history(&[0.0, -1.0, -2.0], |_| 0.0, at);
-    let mut formula = Formula::new(2, Vec::new());
-    formula.prepare(Integration::Trapezoidal, 2, 1.0, &history);
-    -formula.history[1]
-}
-
 #[test]
-fn only_a_rate_that_swings_undamped_is_no_rate() {
-    assert!(rate_carried_on([5.0, -5.0, 5.0]).abs() < 1e-12);
-    // A steady current under the swing stays.
-    assert!((rate_carried_on([5.1, -4.9, 5.1]) - 0.1).abs() < 1e-12);
+fn only_a_rate_that_swings_undamped_changes_the_method() {
+    let options = Options::default();
+    let method = |rates: [f64; 3]| {
+        let at = |time: f64| rates[(-time).round() as usize];
+        history(&[0.0, -1.0, -2.0], |_| 0.0, at).method(&options, 2)
+    };
+    assert_eq!(method([5.0, -5.0, 5.0]), Integration::Gear);
+    assert_eq!(method([5.1, -4.9, 5.1]), Integration::Gear);
     for real in [[5.0, 5.0, 5.0], [5.0, -5.0, -5.0], [5.0, 5.0, -5.0], [1.0, -2.0, 4.0]] {
-        assert!((rate_carried_on(real) - real[0]).abs() < 1e-12, "{real:?}");
+        assert_eq!(method(real), Integration::Trapezoidal, "{real:?}");
     }
+    // Below the tolerance of a current it is only noise.
+    assert_eq!(method([1e-13, -1e-13, 1e-13]), Integration::Trapezoidal);
 }
 
 #[test]
@@ -80,7 +77,7 @@ fn the_error_estimate_predicts_the_step_for_a_given_tolerance() {
     let history = history(&UNEVEN, |t| a * t.powi(3), |t| 3.0 * a * t * t);
     let options = Options { abstol: 1e-3, reltol: 1e-30, ..Options::default() };
     let candidate = Candidate { time: 1.25, charge: &[0.0, a * 1.25f64.powi(3)], rate: &[0.0; 2] };
-    let truncation = Truncation::new(&options, 2, candidate, &history);
+    let truncation = Truncation::new(&options, options.method, 2, candidate, &history);
     let limit = truncation.limit();
     let expected = (7.0 * 1e-3 / (a / 12.0)).sqrt();
     assert!((limit.step / expected - 1.0).abs() < 1e-9, "{limit:?}");
@@ -94,7 +91,7 @@ fn both_ways_to_judge_an_error_agree_for_every_order() {
     let options = Options { method: Integration::Gear, ..Options::default() };
     let candidate = Candidate { time: 1.25, charge: &[0.0, 3.75f64.sin()], rate: &[0.0, 2.0] };
     for order in 1..=6 {
-        let truncation = Truncation::new(&options, order, candidate, &history);
+        let truncation = Truncation::new(&options, options.method, order, candidate, &history);
         let step = truncation.limit().step;
         assert!(step.is_finite() && truncation.allows(0.9999 * step), "{order}: {step}");
         assert!(!truncation.allows(1.0001 * step), "{order}: {step}");
