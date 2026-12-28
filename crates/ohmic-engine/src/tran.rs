@@ -97,29 +97,7 @@ pub(crate) fn run_to_end(
 ) -> SimResult<Solution> {
     crate::toolkit::forbid_frequency(circuit, "an analysis in time")?;
     let mut newton = Newton::stoppable(circuit, run.cancel)?;
-    let (solution, charge, currents) = if uic {
-        let (solution, charge) = initial_state(circuit, &mut newton)?;
-        // The time steps leave open what an operating point would.
-        let conditions = Conditions::new(circuit, true);
-        if let Some(warning) = floating::find(circuit, &conditions, &solution) {
-            run.observer.warning(&warning);
-        }
-        let currents = Currents::new(circuit).and_then(|mut currents| {
-            currents.begin_from(&conditions, &solution, window.longest).ok().map(|()| currents)
-        });
-        (solution, charge, currents)
-    } else {
-        let search = Search::new(circuit, true, run.cancel);
-        let mut solution = search.solve(&mut newton, run.observer)?;
-        newton.evaluation.settle(circuit, &search.conditions, &mut solution)?;
-        let currents = Currents::new(circuit).and_then(|mut currents| {
-            currents.at_rest(&search.conditions, &solution).ok()?;
-            currents.begin(window.longest);
-            Some(currents)
-        });
-        (solution, newton.evaluation.q.clone(), currents)
-    };
-
+    let (solution, charge, currents) = starting_state(circuit, window, uic, &mut newton, run)?;
     newton.begin_steps(circuit, &Conditions::new(circuit, true));
     let work = &mut newton.work;
     work.start_iterations = std::mem::take(&mut work.iterations);
@@ -188,6 +166,38 @@ pub(crate) fn run_to_end(
     run.observer.progress(&Progress::Finished(march.newton.work));
     run.sink.end()?;
     Ok(march.solution)
+}
+
+/// The solution at time zero, its charges, and the currents in the elements if someone asks for them.
+fn starting_state<'a>(
+    circuit: &'a Circuit,
+    window: &Window,
+    uic: bool,
+    newton: &mut Newton,
+    run: &mut Run<'_>,
+) -> SimResult<(Solution, Vec<f64>, Option<Currents<'a>>)> {
+    if uic {
+        let (solution, charge) = initial_state(circuit, newton)?;
+        // The time steps leave open what an operating point would.
+        let conditions = Conditions::new(circuit, true);
+        if let Some(warning) = floating::find(circuit, &conditions, &solution) {
+            run.observer.warning(&warning);
+        }
+        let currents = Currents::new(circuit).and_then(|mut currents| {
+            currents.begin_from(&conditions, &solution, window.longest).ok().map(|()| currents)
+        });
+        Ok((solution, charge, currents))
+    } else {
+        let search = Search::new(circuit, true, run.cancel);
+        let mut solution = search.solve(newton, run.observer)?;
+        newton.evaluation.settle(circuit, &search.conditions, &mut solution)?;
+        let currents = Currents::new(circuit).and_then(|mut currents| {
+            currents.at_rest(&search.conditions, &solution).ok()?;
+            currents.begin(window.longest);
+            Some(currents)
+        });
+        Ok((solution, newton.evaluation.q.clone(), currents))
+    }
 }
 
 /// The unknowns with an equation of a derivative, for [`March`].
