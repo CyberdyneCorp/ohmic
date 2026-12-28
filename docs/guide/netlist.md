@@ -738,7 +738,10 @@ metres and per square or cubic metre.
 - **`gatemod`** of level 5: 0, the default, is two diodes in series at each end, 1 counts the electrons that the drain voltage heats.
   A parameter of the other choice has no effect and gives a warning, and so does one of another level.
 - **Traps.** The output conductance changes with the frequency from `lambda` to `lambdahf` (levels 2 to 4), or by `kappa` (level 5), around `flo` or
-  `fgds` and over a width of `delfo` or `delf`. A width of zero leaves that out. It acts in small-signal analyses only: `.tran` has `lambda`.
+  `fgds` and over a width of `delfo` or `delf`. Both frequencies are multiplied by exp(*T*/`tf`), and `tf` is the temperature of the transistor if
+  it is not given, so that the factor is 2.72 then. A width of zero leaves the change out. It acts in small-signal analyses only: `.tran` has `lambda`.
+- **Side gate.** `ks` (0) of levels 2 to 4 is the share by which the voltage of a gate beside the transistor acts on the channel. `vsg` (0 V) is its
+  voltage from ground, so that the current also depends on the voltage from the source to ground.
 - **Temperature.** Levels 2 to 4 take one at each end, `ts` and `td`, or `dtemp` for both. The parameters hold at `tnom` of `.options`.
 - **Noise.** The authors describe none for these models, so only the resistances have noise. ngspice has none either.
 - **Charge.** The capacitances are those that the authors give, added up over time, so that a charge can drift as in
@@ -977,7 +980,8 @@ BSIMSOI 4.4 selects its equations with these parameters. Any other value is an e
 | `rgatemod`, `soimod` | 0 (default) to 3; also on the element, as is `rbodymod` |
 | `fnoimod`, `tnoimod` | 0, 1 (default); 0 (default), 1, 2 |
 
-Levels 55 to 57 have `mobmod` 0 to 3, `capmod` 2 and 3, and `noimod` 1 to 4. A parameter that the model does not have gives a warning.
+Levels 55 to 57 have `mobmod` 0 to 3, `capmod` 2 and 3, and `noimod` 1 to 4. A parameter that the model does not have gives a warning, and so
+does a `version` other than that of the table: the equations stay the same.
 Level 57 has a steep place in its equations where the body gets into strong forward bias: 0.55 V with the default `keta` of -0.6, 0.8 V with
 one near zero. A transient of a fast circuit with floating bodies can stop there with a time step that is too small, in ngspice as well. Level
 58 takes most of the same parameters and does not have it.

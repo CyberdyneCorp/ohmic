@@ -144,12 +144,14 @@ every pin, temperature from -50 to 150 °C and size, of both polarities. `tools/
 | MESFET, levels 2 to 4 | 1,400 | 9e-5 |
 | HFET, levels 5 and 6 | 1,100 | 2e-5, but for one card with amperes at the gate |
 
-- **Conductances, capacitances and noise** differ more often, on 1 to 63 % of the cards. Where that was followed up, the currents of ngspice itself,
-  over a small step of a voltage or during a ramp, agreed with Ohmic: see [differences](differences-from-ngspice.md#different-results).
+- **Conductances, capacitances and noise** differ more often, on 1 to 84 % of the cards, and on all of levels 55 and 56 for the
+  substrate. Where that was followed up, the currents of ngspice itself, over a small step of a voltage or during a ramp, agreed with Ohmic: see [differences](differences-from-ngspice.md#different-results).
 - **HICUM** was also compared with the results that its authors publish for version 2.4.0. With their physical constants currents agree to
   8e-8, small-signal values to 1e-9 and noise to 3e-11; with those of Ohmic, which are newer, to 0.3 %.
-- **Not compared on random cards:** BSIMSOI with `rbodymod=1` in reverse, with four, six or seven nodes; self-heating of levels 55 to 57; `gatemod=0`
-  of level 5, and p-channel MESFETs and HFETs, which only have single reference points.
+- **Transistors on an insulator** with a floating body, with six or seven nodes, and with `rbodymod=1` in reverse were compared on some 200 cards each:
+  currents above 1 nA agree within 1e-7, and at level 57 without `m` within 2e-6. HFETs with `gatemod=0` agree within 2e-6 on 200 cards.
+- **Not compared on random cards:** self-heating of levels 55 to 57, which is [different](differences-from-ngspice.md#different-results), and p-channel
+  MESFETs and HFETs, which only have single reference points.
 
 ## Very tight tolerances
 

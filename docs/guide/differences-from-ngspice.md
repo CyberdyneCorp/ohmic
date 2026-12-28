@@ -112,7 +112,8 @@ These are errors that name the statement, unless noted.
 | `xpart=0` on a card of BSIM1 | Any value, also 0, leaves the drain without a share of the channel charge | 0 gives it 40 %, like a card without `xpart` |
 | BSIMSOI and BSIM3SOI in `.ac` | Capacitances by body and substrate are partly missing or lumped, and are not those of its own transient: 4.05 fF in place of 5.20 fF at the gate of a floating transistor with `soimod=1` | The derivatives, as its transient has them |
 | A contact at the fifth node of level 57 | Has no effect: ngspice reads the nodes in the order drain, gate, source, substrate, body, temperature, contact | The contact, as in the manual and in the reference results of its own test suite |
-| Self-heating of levels 55 to 57 | The surface potential does not follow the heat in an operating point, but does in a transient: 72.0 uA and 65.0 uA for one transistor. In reverse one slope has the wrong sign | Follows always: 65.1 uA |
+| `m` of level 57 | The currents into the body are not multiplied like the others, so that a floating body gets another voltage: 0 A in place of 4 x 991 uA for a transistor with impact ionization | `m` transistors |
+| Self-heating of levels 55 to 57 | The surface potential does not follow the heat in an operating point, but does in a transient: 72.0 uA and 65.0 uA for one transistor. Of eleven others, five were in a transient 11 to 30 % from the current that ngspice itself gives at the raised temperature. In reverse one slope has the wrong sign | Follows always: 65.1 uA. The eleven were within 1.4 % |
 | Body of level 57 in strong forward bias | The charge jumps by 0.04 % where the effect of the body changes its formula, because a constant is rounded | No jump |
 | Noise of levels 55 to 57 | The noise of the body current is at the wrong end when the drain is below the source. Flicker noise does not grow with `m`, and is not a number with `noimod` 2 or 3 below the threshold | At the end where the current flows, times `m`, and none where the formula gives none |
 | `rdsw` with `prt` that make the resistance negative, levels 55 to 57 | A negative resistance | None |
@@ -120,6 +121,7 @@ These are errors that name the statement, unless noted.
 | A body with 6 or 7 nodes and without `rbody` and `rbsh`, levels 10 and 58 | 1 Ω to the contact | 1 mΩ |
 | HICUM of type `pnp` | Only the current of `gmin`, or no operating point | The mirror of `npn` |
 | `area` and `m` of HICUM | `area` scales a part of the model. `m` does not multiply the substrate, and is wrong with `ich` | Both are the number of transistors, with a warning for `area` |
+| HICUM with `favl` and without `qavl` | No operating point: it divides zero by zero | The avalanche current for a charge next to zero |
 | `flcomp` of HICUM below 2.3 | The equations of 2.1 for any value, and a substrate transistor six times off at 27 °C | As the authors define it |
 | HICUM in `.ac` | `gm` up to 2 % off, and the capacitances with `rbi0` or `flsh=1` are not those of its own transient | The derivatives |
 | Shot noise of the base current of HICUM | The recombination part `irei` is left out inside and counts twice outside: up to 13 % | As the authors publish it |
