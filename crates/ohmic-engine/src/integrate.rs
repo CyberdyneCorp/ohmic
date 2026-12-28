@@ -62,20 +62,22 @@ impl History {
         }
     }
 
-    /// Whether a rate only swings from step to step around the mean slope of its charge, by
-    /// more than the error that a current may have.
+    /// Whether the current of a node only swings from step to step around the mean slope of
+    /// the charge there, by more than the error that the control of the steps allows.
     ///
     /// No wave that the steps can follow turns round twice in three points while its charge
-    /// hardly moves.
+    /// hardly moves. After the charges of the nodes come those that devices report one by
+    /// one. They can swing inside a transistor and cancel at its nodes, which harms nobody.
     fn swings(&self, options: &Options) -> bool {
         let [latest, before, oldest] = std::array::from_fn(|index| &self.points[index]);
+        let step = latest.time - before.time;
         let turns = |new: f64, old: f64| -new * old > RINGING * larger(new * new, old * old);
         let rates = latest.rate.iter().zip(&before.rate).zip(&oldest.rate);
-        rates.zip(&latest.charge).any(|(((latest_rate, before_rate), oldest_rate), charge)| {
-            turns(*latest_rate, *before_rate)
-                && turns(*before_rate, *oldest_rate)
-                && latest_rate.abs()
-                    > current_tolerance(options, *latest_rate, *charge, latest.time - before.time)
+        let mut nodes = rates.zip(&latest.charge).take(latest.x.len());
+        nodes.any(|(((&new, &middle), &old), &charge)| {
+            turns(new, middle)
+                && turns(middle, old)
+                && new.abs() > options.trtol * current_tolerance(options, new, charge, step)
         })
     }
 
