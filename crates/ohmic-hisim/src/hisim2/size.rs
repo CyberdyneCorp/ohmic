@@ -299,6 +299,13 @@ impl Size {
         let fermi = |doping: f64| 2.0 / ROOM_SLOPE * (doping / INTRINSIC).ln();
         let depletion = |doping: f64| (2.0 * SILICON / CHARGE / doping).sqrt();
         let permittivity = VACUUM * plain.kappa;
+        let mobility = Mobility::new(plain, p, phonon, mobile, [lg, wg]);
+        // Its sign reaches a power of the velocity, which only a whole `bb` allows.
+        if mobility.phonon <= 0.0 && plain.bb.fract() != 0.0 {
+            let message = "the phonon mobility for this size is zero or less, which `bb` does not \
+                           allow; check `muephl` and `muephw`";
+            return Err(device_error(name, message));
+        }
         let isolation_length = gate + plain.wl1 / area.powf(plain.wl1p);
         Ok(Self {
             gate_length: gate,
@@ -323,7 +330,7 @@ impl Size {
             permittivity,
             gate_depletion: (1.0 + 1.0 / lg).powf(plain.pgd4) * p.pgd1,
             smoothing: smoothing(card, lg),
-            mobility: Mobility::new(plain, p, phonon, mobile, [lg, wg]),
+            mobility,
             impact: Impact::new(plain, p, gate, width),
             parasitic: Parasitic {
                 punch: plain.ptl * lg.powf(-plain.ptlp),

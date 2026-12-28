@@ -282,6 +282,7 @@ fn what_cannot_work_is_an_error() {
         ("w=1u l=1u", "coqovsm=3", "`coqovsm` = 3 is not supported"),
         ("w=1u l=1u", "tox=0", "`tox` must be greater than zero"),
         ("w=1u l=1u", "vgsmin=5", "`vgsmin` must be negative"),
+        ("w=1u l=0.1u", "bb=1.5 muephl=-0.5", "the phonon mobility for this size is zero or less"),
         ("w=1u l=1u xx=3", "", "xx"),
     ] {
         let message = Transistor::load(instance, &format!("nmos level=68 {card}")).err();
