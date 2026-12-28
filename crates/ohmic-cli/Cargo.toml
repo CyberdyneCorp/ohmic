@@ -1,6 +1,6 @@
 [package]
 name = "ohmic"
-description = "The ohmic command line"
+description = "A circuit simulator for SPICE netlists, Verilog-A and digital Verilog, in pure Rust: command line, terminal interface and server"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

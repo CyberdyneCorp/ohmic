@@ -20,6 +20,8 @@ measured boards or chips.
 - Models in Verilog-A, compiled from their source, such as PSP103, BSIM-BULK, BSIM-CMG and MEXTRAM. The PDKs SKY130, GF180MCU and IHP SG13G2 load.
 - Digital parts: code models in the manner of XSPICE and PSpice, modules in Verilog, digital SystemVerilog, and Verilog-AMS.
 - A program with a terminal interface and an HTTP server, Rust crates, a Python package that is built from source, and a simulator in the browser.
+- Compared with ngspice 47 on the 602 files of its examples and tests: 368 run in Ohmic and 358 in ngspice. Of the 379 whose results can be
+  compared, 234 agree within 1 %. The [page about them](docs/ngspice-examples.md) gives the cause of every other difference.
 - Pure Rust: no C, C++ or Fortran compiler is needed. Rust 1.88 or later.
 
 ### Known limits
