@@ -1,7 +1,7 @@
 # When a mixed circuit fails
 
 Each half has its own ways to fail, and the border adds some. After this lesson you know the usual faults, the messages
-that go with them, and the one fault that has no message.
+that go with them, and a fault that has no message.
 
 ## Unknown at the start
 
@@ -116,6 +116,9 @@ C1 cap 0 1n
 .end
 ```
 
+Without `uic` there is no message, and no oscillation either: `on` begins with 1, `cap` rests at 5 V, and a voltage
+that never moves crosses nothing. `v(cap)` stays at 5.0 V<!-- = low with .tran 10n 50u ; .meas tran low min v(cap) -->.
+
 **By hand:** from 2 V to 3 V, with 5 V as the goal, it takes 10 us · ln(3 / 2) = 4.05 us, and as long from 3 V to 2 V.
 Together 8.11 us, and each ramp of 10 ns adds a little: 8.13 us<!-- = period -->.
 
@@ -147,7 +150,8 @@ N1 q clock
 ```
 
 Its period is 0.80 ns<!-- = period -->. Now change the first line to `` `timescale 1ns / 1ns `` and run it again. After a
-moment you read "the module does not come to rest at this time; is there a loop without delay?".
+moment on this page, or some seconds in the program on your computer, you read "the module does not come to rest at this
+time; is there a loop without delay?".
 
 There *is* a delay, 0.4 ns. But the precision is 1 ns now, so it is rounded to zero, and `q` changes endlessly at one
 time. Choose the precision finer than every delay. The same message comes for `always` without any delay or event, and
@@ -214,7 +218,7 @@ which side of the border.
   number.
 
 The guides to [Verilog-AMS](../../guide/verilog-ams.md#what-does-not-work) and [Verilog](../../guide/verilog.md#what-does-not)
-have the full lists. All of these are errors that name the place, so nothing is left out in silence.
+have the full lists. What Ohmic refuses is an error that names the place or the element, so nothing is left out in silence.
 
 ## Question
 

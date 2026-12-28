@@ -162,12 +162,13 @@ twice as wide as all others. The count for 7 is 10 now, and the code lasts
 
 - Give the comparator an offset: `N1 hold level clk above comparator offset=0.1`. All codes shift, and the counts at the
   two ends change.
-- Make the clock five times as fast, `Vclk clk 0 pulse(0 5 50n 1n 1n 9n 20n)`. Every code comes 25 times now. Which
-  part will be the first that cannot follow if you go on?
+- Make the clock five times as fast, `Vclk clk 0 pulse(0 5 50n 1n 1n 9n 20n)`. Every code comes 25 times now, and the last one
+  a few times more, as the input stays at 5 V at the end. Which part will be the first that cannot follow if you go on?
 - Take `Vin in 0 sin(2.5 2.4 50k)`. The counts are high at both ends, since a sine stays longest near its peaks.
 
 A version with eight bits is among the examples of the [simulator](https://cyberdynecorp.github.io/ohmic/#/simulator),
-"Converter with analog and digital Verilog-AMS". There one module holds all three parts.
+"Converter with analog and digital Verilog-AMS". There one module holds the comparator, the logic and an analog output, and
+only the capacitors and switches are SPICE.
 
 ## Question
 
