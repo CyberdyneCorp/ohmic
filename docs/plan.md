@@ -44,7 +44,7 @@ Dependencies point down only.
 | 1 | `ohmic-device` | The device trait, stamps, parameter descriptors, conformance tests |
 | 2 | `ohmic-models` | Built-in devices |
 | 3 | `ohmic-bsim` | BSIM3 and BSIM4, on the parts that `ohmic_models::kit` shares |
-| 3 | `ohmic-tcad` | Devices simulated from their doping, as in CIDER: [design](../crates/ohmic-tcad/DESIGN.md). Diodes in one dimension so far |
+| 3 | `ohmic-tcad` | Devices simulated from their doping, as in CIDER: [design](../crates/ohmic-tcad/DESIGN.md). Diodes and bipolar transistors in one dimension so far |
 | 4 | `ohmic-circuit` | Parameters, subcircuits, model lookup, compiled circuit |
 | 5 | `ohmic-engine` | Newton, integration, analyses |
 | 6 | `ohmic-rf` | Periodic steady state by shooting and by harmonic balance |
@@ -321,7 +321,7 @@ The first error of the 342 netlists that failed in Ohmic at the third count, by 
 
 | Reason | Netlists | Of these ngspice runs |
 | --- | --- | --- |
-| Device simulation of CIDER: `nbjt`, `numos`, `numd`. Five with diodes in one dimension run since | 57 | 0 |
+| Device simulation of CIDER: `nbjt`, `numos`, `numd`. The 21 with diodes and bipolar transistors in one dimension run since | 57 | 0 |
 | An `N` or `A` element whose compiled model is loaded elsewhere, or not at all | 40 | 0 |
 | A model that Ohmic does not have: BSIM-SOI, BSIM1, BSIM2 and HICUM built in, MESA and HFET | 38 | 32 |
 | Nothing to simulate: a part of a netlist, or a script without an analysis | 35 | 3 |

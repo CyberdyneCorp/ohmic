@@ -650,17 +650,21 @@ const POWER_MOSFET = read(`
 `);
 
 /** The cards of CIDER for one dimension. Their own parameters are in the guide. */
-const DOPED_DIODE = read(`
-  level 1 One dimension; the only one so far
-  options - Card: defa, the cross section, and tnom
-  x.mesh - Card: a line of the mesh, by location or width in um, and number or node
-  domain - Card: num and material of the silicon
-  material - Card: silicon, polysilicon or gaas, with its constants
-  doping - Card: unif, lin, gauss or exp; n.type or p.type; conc in 1/cm3; its place in um
-  models - Card: the effects bgn, srh, conctau, auger, avalanche, concmob and fieldmob
+const DOPED = `
+  x.mesh - Card: a line of the mesh, by location or width in um, and number, node, or the first and last step h.start and h.end
+  domain - Card: num and material of a part of the device
+  material - Card: silicon, polysilicon, gaas, oxide, nitride or insulator, with its constants
+  doping - Card: unif, lin, gauss, erfc, exp or the file of ascii; n.type or p.type; conc in 1/cm3; its place in um
+  models - Card: the effects bgn, srh, conctau, auger, avalanche, concmob, fieldmob and tempmob
   mobility - Card: the formulas and constants of the mobility
   method - Card: itlim, the iterations within the device
-`);
+`;
+const DOPED_DIODE = read(`
+  level 1 One dimension; the only one so far
+  options - Card: defa, the cross section, and tnom${DOPED}`);
+const DOPED_TRANSISTOR = read(`
+  level 1 One dimension; the only one so far
+  options - Card: defa, the cross section; base.depth in um, base.area and base.length of the base contact; tnom${DOPED}`);
 
 const GATE = read(`
   rise_delay 1n Delay to 1
@@ -680,6 +684,11 @@ const STORAGE = `
 export const DEVICE_MODELS: readonly ModelReference[] = [
   { types: ["d"], title: "Junction diode", parameters: DIODE },
   { types: ["numd"], title: "Diode from its doping; each line after the first is a card", parameters: DOPED_DIODE },
+  {
+    types: ["nbjt"],
+    title: "Bipolar transistor from its doping; each line after the first is a card",
+    parameters: DOPED_TRANSISTOR,
+  },
   { types: ["npn", "pnp"], title: "Bipolar transistor, Gummel-Poon", parameters: BIPOLAR },
   { types: ["npn", "pnp"], levels: ["4", "9"], title: "Bipolar transistor, VBIC", parameters: VBIC },
   { types: ["njf", "pjf"], title: "JFET, Shichman-Hodges", parameters: JFET },

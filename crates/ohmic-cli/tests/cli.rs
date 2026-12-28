@@ -195,6 +195,10 @@ fn examples_of_transistor_models_give_the_results_they_state() {
         ("doped_diode", "backward", 114.209e-3, 1e-4),
         ("doped_diode", "stored", 557.410e-12, 1e-4),
         ("doped_diode", "recovery", 3.018_78e-9, 5e-3),
+        // ngspice 47 with CIDER, which gives 0.98391, 81.219 and 9.3842.
+        ("doped_transistor", "decades", 0.983_903, 1e-4),
+        ("doped_transistor", "gain", 81.2265, 1e-4),
+        ("doped_transistor", "full", 9.379_16, 1e-4),
         // ngspice with tight tolerances: 10.9628 K, 4.37528 mA and 3.29072 mA.
         ("hot_bipolar", "rise", 10.9628, 1e-4),
         ("hot_bipolar", "warm", 4.375_28e-3, 1e-4),

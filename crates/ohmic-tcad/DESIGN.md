@@ -19,6 +19,8 @@ No code of ngspice, CIDER or CODECS was read. What is here comes from
   K. K. Thornber, J. Appl. Phys. 51, 2127 (1980); J. W. Slotboom and
   H. C. de Graaff, Solid-State Electronics 19, 857 (1976); S. Selberherr,
   *Analysis and Simulation of Semiconductor Devices* (1984);
+- V. N. Vatsa, M. H. Carpenter and D. P. Lockard, AIAA 2010-0122, for the
+  integration formula between those of order 2 and 3;
 - ngspice 47 as a black box, built with `--enable-cider`: its printed material
   parameters (`output material`), and the profiles that it writes for an
   instance with `save`. Every default value was measured in this way.
@@ -41,7 +43,8 @@ and `p - n + N = 0`.
 | Lifetime by doping | `conctau` | `t / (1 + Ntotal / Nref)` |
 | Auger | `auger` | `(cn n + cp p) (n p - nie^2)` |
 | Avalanche | `avalanche` | `a exp(-b / E) J / q` for each carrier, on every edge of the mesh where the field drives its current |
-| Mobility by doping | `concmob` | Caughey-Thomas, with the total doping |
+| Mobility by doping | `concmob` | Caughey-Thomas, with the total doping; `sg`: Scharfetter-Gummel |
+| Mobility by temperature | `tempmob` | Powers of `T / 300 K` for the mobilities and `vsat`, measured |
 | Mobility by field | `fieldmob` | `ct`/`ar`: Caughey-Thomas. `sg`: Thornber. `ga`: `(mu + v/E r^4) / (1 + r^4)`, `r = E mu / vwarm` |
 
 ngspice uses the electron mobility of majority carriers and the hole mobility
@@ -51,12 +54,31 @@ hold; a card that sets one of the other two gets a warning. A card without a
 carrier is for majority electrons, and `vsat` and `vwarm` hold for a carrier in
 both roles (measured, too).
 
+ngspice ignores `auger` without `srh`, and silently. Here it acts alone. An
+avalanche needs carriers that the field drives: those that diffuse against the
+field of a forward emitter junction gain no energy. ngspice has the same rule.
+
+An insulator has only a potential. A contact on it is a metal 4.1 V below the
+vacuum. Between two semiconductors the bands meet as `affinity` and `eg` say,
+and the flux contains that step, so that no current flows at rest. ngspice leaves
+it out.
+
+The base contact of a transistor supplies majority carriers at one node through
+a conductance `base.area / base.length` times their conductivity there,
+`q mu c (V - phi)`, with their quasi-Fermi potential `phi`. Where a reverse
+voltage has swept them out, that current would be zero for any voltage. So below
+1e-5 `ni` it fills up what is missing.
+
 ## Mesh and discretisation
 
 The cards give the lines of a rectangular mesh; one dimension is a row of
 nodes. Each node has a box that ends half way to its neighbours. Poisson and
 continuity are integrated over it, with the flux of Scharfetter and Gummel
-between nodes and everything else taken at the node. In two dimensions the
+between nodes and everything else taken at the node. The places of nodes are rounded as ngspice does (a decimal is its digits times a
+power of ten, and a mesh sums its steps), since this decides on which side of the
+edge of a doping region a node lies, and that moves a junction by one step.
+
+In two dimensions the
 boxes are rectangles, the fluxes the same along each edge, and what belongs to
 an insulator has only a potential.
 
@@ -101,34 +123,50 @@ line. A diode with 201 lines takes about as much time for an iteration as a
 circuit of 600 nodes. In two dimensions with 1000 nodes the factors fill in like
 those of any plane mesh, and the ordering of the sparse solver decides.
 
+### Integration
+
+Charges inside a device settle in less than a picosecond, far less than a time
+step. The trapezoidal rule lets them swing about their final value for many
+steps; in the empty base of a transistor that ends in negative concentrations,
+and an astable multivibrator stood still. Gear of order 2 damps, but the
+oscillators as well. So the device marks its continuity equations with
+`Layout::settle_fast`, and the engine integrates these with `0.52 BDF2 + 0.48
+BDF3` while the circuit stays with the trapezoidal rule. After a corner it is
+BDF2. The displacement current at the contacts is an unknown of its own, with
+the same formula, so that no charge is lost between the two.
+
 ## Start and failure
 
 The device finds its equilibrium when its temperature is set: `psi` from
 charge neutrality, then Newton on Poisson alone. At rest it then looks for a
-static solution, in this order:
+static solution, in this order (3 and 4 by the same steps):
 
 1. Newton from the present unknowns, at the present voltage.
 2. The same with the present *current* given and the voltage unknown. At an
    avalanche breakdown one voltage has many currents, or none at all, and only
    the circuit decides.
-3. From equilibrium, by steps of the voltage that shrink on failure and grow on
+3. From the last static solution, which the device keeps in its state.
+4. From equilibrium, by steps of the voltage that shrink on failure and grow on
    success. Each starts from the linear answer to the step, without which Newton
    does not converge even for 0.1 V. Where no step of the voltage is short
    enough, the steps go on in the current, by factors. With much avalanche the
    voltage can fall again while the current grows. The steps shorten there, so
    that of several states with one voltage the one with the least current is
-   found.
+   found. A forward base voltage is applied before the others: a base that the
+   collector has emptied first can stay empty, which is another solution.
 
-A solution may have at most twice the current that the last one and its
-conductance predict. Otherwise the steps end before, the device says that it is
+A contact may have at most twice the current that the last solution and its
+conductances predict, and ten times more each time the circuit insists. Otherwise the steps end before, the device says that it is
 limited, and the engine goes on from there. Without this rule a diode behind a
-resistor moves to and fro between far too much current and none. Three state
-values keep the voltage, the current and the conductance for it. The state of a
+resistor moves to and fro between far too much current and none. State
+values keep the voltages, currents and conductances for it. The state of a
 device alone, for terminal currents, may start with other values; the engine
 repeats the evaluation until nothing is limited.
 
-During a time step the device is evaluated at the unknowns of the engine, with
-negative concentrations set to zero.
+During a time step the device is evaluated at the unknowns of the engine.
+Concentrations may fall below zero there; only recombination takes them as zero.
+A time step whose iteration has run away after 20 iterations is given up, which
+halves the iterations of the oscillators.
 
 Results contain no inner unknowns, so quantities such as `@d1[gd]` are found by
 solving again at the voltage of the row. That is right at rest only, and they
@@ -141,17 +179,21 @@ error that names the card or parameter, never silence.
 
 | Card | One dimension, now | Later |
 | --- | --- | --- |
-| `x.mesh` | `location`, `width`, `node`, `number` | `ratio`, `h.start`, `h.end`, `h.max` (round 2) |
+| `x.mesh` | `location`, `width`, `node`, `number`, `ratio`, `h.start`, `h.end`, `h.max` | |
 | `y.mesh`, `electrode`, `contact`, `boundary`, `interface` | error | round 3 |
-| `domain`, `region` | one material over the whole mesh, any number of cards | several materials (round 3) |
-| `material` | `silicon`, `polysilicon`, `gaas` and all constants | insulators (round 3) |
-| `doping` | `uniform`, `linear`, `gaussian`, `exponential`, `n.type`, `p.type`, `concentration`, `x.low`, `x.high`, `location`, `char.length`, `domains` | `erfc`, files of SUPREM-3 (round 5), `y.*`, `lat.*` (round 3) |
-| `mobility` | `concmodel` `ct`, `ar`, `uf`, `ga`; `fieldmodel` all; the constants | `concmodel=sg`, `init` (round 2), surface constants (round 4) |
-| `models` | `bgn`, `srh`, `conctau`, `auger`, `avalanche`, `concmob`, `fieldmob` | `tempmob` (round 2), `surfmob`, `transmob`, `matchmob` (round 4) |
+| `domain`, `region` | any number, with their materials | `y.*`, `iy.*` (round 3) |
+| `material` | `silicon`, `polysilicon`, `gaas`, `oxide`, `nitride`, `insulator` and all constants | |
+| `doping` | `uniform`, `linear`, `gaussian`, `erfc`, `exponential`, `ascii` with `infile`, `n.type`, `p.type`, the elements, `concentration`, `x.low`, `x.high`, `location`, `char.length`, `domains` | `y.*`, `lat.*` (round 3), `suprem3` (round 5) |
+| `mobility` | `concmodel`, `fieldmodel`, `initialize`, the constants | surface constants (round 4) |
+| `models` | `bgn`, `srh`, `conctau`, `auger`, `avalanche`, `concmob`, `fieldmob`, `tempmob` | `surfmob`, `transmob`, `matchmob` (round 4) |
 | `method` | `ac.analysis`, `itlim` (at least 20); `devtol`, `frequency` accepted with a warning | `onecarrier` (round 4) |
-| `options` | `defa`, `resistor`, `diode`, `tnom` | `base.*`, `bipolar` (round 2), `defw`, `defl`, the other types (round 3), `ic.file`, `unique` (round 5) |
+| `options` | `defa`, `resistor`, `diode`, `bipolar`, `base.depth`, `base.area`, `base.length`, `tnom` | `defw`, `defl`, the other types (round 3), `ic.file`, `unique` (round 5) |
 | `output` | flags for files and statistics accepted with a warning | the files (round 5) |
 | `comment`, `*`, `$`, `#`, `title`, `end` | done | |
+
+`save`, `print` and `ic.file` of an element give a warning: neither profiles nor
+states are written or read yet. Noise is left out, with a warning, as ngspice
+leaves it out.
 
 ## The examples of ngspice
 
@@ -160,25 +202,41 @@ error that names the card or parameter, never silence.
 | Needs | Decks | Round |
 | --- | --- | --- |
 | `numd` level 1 | `diode/diode`, `diode/diotran`, `resistor/sires`, `resistor/gaasres`, `serial/dbridge` | 1 |
-| `nbjt` level 1 | `bjt/` and `serial/` `astable`, `colposc`, `invchain`, `meclgate`, `rtlinv`, `vco`; `bjt/pz`, `bjt/pz1` | 2 |
+| `nbjt` level 1 | `bjt/` and `serial/` `astable`, `colposc`, `invchain`, `meclgate`, `rtlinv`, `vco`; `bjt/pz`, `bjt/pz1`, `parallel/latch`, `parallel/ppef.1d` | 2 |
 | `numd` level 2 | `diode/pd1`, `diode/pindiode`, `serial/recovery` | 3 |
 | `nbjt` level 2 | `bjt/ecp`, `jfet/jfet`, `serial/pullup` | 3 |
 | `numos` | `mos/`, `serial/` and `cider-gnuplot/` decks, `surfmob/cd4007n_200402idvg`, `surfmob/cdxy`, `parallel/ringosc.2u` | 4 |
-| all three | `bicmos/`, `parallel/`, `surfmob/Tbicmp*` | 4 |
+| all three | `bicmos/`, the rest of `parallel/`, `surfmob/Tbicmp*` | 4 |
+
+All 21 of rounds 1 and 2 run. User time in seconds, on one core of a busy machine:
+
+| Deck | Ohmic | ngspice 47 |
+| --- | --- | --- |
+| `astable`, `colposc`, `vco` | 0.26, 0.30, 0.78 | 1.21, 1.32, 2.07 |
+| `invchain`, `meclgate`, `rtlinv` | 0.15, 0.45, 0.01 | 0.24, 0.50, 0.05 |
+| `dbridge` (2.6 after round 1) | 1.25 | 1.8 |
+| `latch` | 10.5 | 15.3 |
+| `ppef.1d` | 2.3 | 0.29 |
+| `pz` | 13.6 | 0.03 |
+
+`ppef.1d` is slow at its operating point, which takes many attempts. `.pz` makes
+a dense matrix of all inner unknowns; ngspice reduces the device to a few
+conductances and capacitances and misses the poles.
 
 ## Rounds
 
-The first is done; the others are not begun.
+The first two are done; the others are not begun.
 
 1. The diode in one dimension. Tests: built-in voltage, depletion width and
    capacitance of a step junction; ideal current of a long and of a short
    diode; a resistor; finer meshes converge with order 2; terminal currents
    cancel and charge is conserved; derivatives against finite differences; the
    five examples against ngspice.
-2. The transistor in one dimension: the base contact of CIDER, which supplies
-   majority carriers at one node through a resistance; graded meshes; the
-   Scharfetter-Gummel mobility and the `init` sets; temperature of mobility.
-   Tests: Gummel numbers of a uniform base; the 14 decks, `.pz` included.
+2. The transistor in one dimension, graded meshes, several materials, more
+   mobilities and profiles. Tests: gain from the Gummel numbers; 60 mV for a
+   decade; high injection; transit time of the base; Early effect; the base that
+   widens at large currents; a pnp mirrors an npn; the 16 decks and random
+   structures and circuits against ngspice.
 3. Two dimensions: rectangles, electrodes, insulators, contacts with a work
    function. Tests: every test of round 1 on a mesh with two rows gives the
    same numbers; a parallel-plate and an MOS capacitor; the six decks.
@@ -187,3 +245,56 @@ The first is done; the others are not begun.
    decks with `numos` against ngspice.
 5. Files: output of profiles, initial states, doping from process simulation,
    and a view of the inside of a device in the web simulator.
+
+## Plan for two dimensions
+
+**Sizes.** The meshes of the examples have 442 (`pd1`, `pindiode`, `recovery`),
+441 (`charge`) and 589 nodes (the other `mos/` decks). The process of `bicmos/`
+has graded lines: 19 x 49 = 931 nodes for its npn. A node has three unknowns, or
+one in an insulator, so a device has up to 2800, and the largest decks have eight
+or nine devices, 25 000 unknowns.
+
+**The circuit solver can bear that.** Time of the sparse LU of `ohmic-linalg` for
+matrices with the pattern of such a mesh, with random values, 3 x 3 blocks and
+five neighbours, in the minimum degree order that it finds itself:
+
+| Mesh | Unknowns | Entries | In the factors | First time | Again |
+| --- | --- | --- | --- | --- | --- |
+| 13 x 34 | 1326 | 19 000 | 62 000 | 7 ms | 1.4 ms |
+| 31 x 19 | 1767 | 26 000 | 98 000 | 11 ms | 2.9 ms |
+| eight of these | 14 136 | 205 000 | 781 000 | 98 ms | 22 ms |
+| 40 x 40 | 4800 | 71 000 | 356 000 | 48 ms | 14 ms |
+| 60 x 60 | 10 800 | 160 000 | 963 000 | 93 ms | 26 ms |
+| 100 x 100 | 30 000 | 446 000 | 3 400 000 | 450 ms | 150 ms |
+
+A transient analysis of 2000 iterations of eight MOS transistors is then about a
+minute, and ngspice needs that long for `ringosc`. The fill of a plane mesh grows
+as `N log N` and the work as `N^1.5`, and no ordering of our own is needed: devices
+fall into blocks that only their terminals join. The limit is around 30 000
+unknowns, 10 000 nodes in all, where a transient analysis takes many minutes.
+Beyond it a device should warn. `.pz` with its dense matrix stops at about 1500
+unknowns and must refuse more, or find the poles near zero by inverse iteration.
+
+**What to build**, in this order:
+
+1. A mesh that is a list of nodes and edges with lengths, and of boxes with areas,
+   in place of a row. `Structure` already takes its fluxes edge by edge and all else
+   node by node, so its physics stays. What changes is the solution of the static
+   equations: the block-tridiagonal one becomes `ohmic_linalg::Lu`, with one
+   symbolic analysis for a model, shared by all its elements.
+2. `y.mesh`, `electrode`, `contact`, `boundary` and `interface`: a contact is a set
+   of nodes, up to four of them. `device.rs` must take a list of contacts; it is
+   written for a reference and up to two others.
+3. The current of a contact as the sum over the edges that leave it, with one
+   displacement current for each contact as an unknown.
+4. `numd` and `nbjt` of level 2, first with every test of one dimension on a mesh
+   with a few equal rows, which must give the same numbers.
+5. `numos`: oxide with interface charge, one-carrier solutions, then the surface
+   mobilities. Their formulas are in M93/51, and the constants must be
+   measured.
+
+**Risks.** The search for a static state costs one LU for each step, perhaps 50 to 100 at a
+cold start: about 0.3 s for a device, so the memory of the last state matters
+more than here. The rule for bistable bases does not carry over, since a base is
+an ordinary contact there. Results at every inner node are too many to keep; that
+is the business of round 5.

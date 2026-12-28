@@ -354,6 +354,7 @@ instead, and have an effect only in `.tran`. Their values belong to the name of 
 | --- | --- |
 | `d` | Junction diode, level 1 or 3. Level 3 has no metal and polysilicon capacitances |
 | `numd` | [Diode from its doping](#diodes-from-their-doping), level 1 |
+| `nbjt` | [Bipolar transistor from its doping](#transistors-from-their-doping), level 1 |
 | `npn`, `pnp` | Gummel-Poon, level 1, with [quasi-saturation](#quasi-saturation), and [VBIC](#vbic), level 4 or 9 |
 | `njf`, `pjf` | Shichman-Hodges, level 1, and [Parker-Skellern](#jfets-of-level-2), level 2 |
 | `nmf`, `pmf` | [MESFET](#mesfets) of Statz, level 1 |
@@ -404,12 +405,12 @@ volts and seconds. The first terminal is at the lowest `x`.
 | Card | Parameters |
 | --- | --- |
 | `options` | `defa`, the cross section in m² that `area` of the element multiplies; `tnom` |
-| `x.mesh` | A line of the mesh: `location` or `width`, and its `number`, or `node`, which means the same. The lines between two are evenly spaced. After a `width` the number counts the steps to there |
-| `domain`, `region` | `number`, `material`, `x.low`, `x.high`. One material for the whole device |
-| `material` | `number`, then `silicon`, `polysilicon` or `gaas`, and constants such as `eg`, `permittivity` (in F/cm, or relative if above 0.1), `tn`, `tp`, `nc`, `nv`, `cn`, `cp` |
-| `doping` | `uniform`, `linear`, `gaussian` or `exponential`; `n.type` or `p.type`; `concentration`; `x.low`, `x.high`, `char.length`. All that covers a place adds up. The profile falls off outside of `x.low` to `x.high`; with one of them it has its peak there, and with none in the centre |
-| `models` | `bgn` narrows the gap with the doping; `srh` recombines by traps, with `conctau` by doping; `auger`; `avalanche`; `concmob` and `fieldmob` lower the mobility with doping and field. Without this card none of them acts |
-| `mobility` | `material`; `concmodel`, `fieldmodel`, and constants such as `mumax`, `mumin`, `vsat` for `electron` or `hole` and `majority` or `minority` carriers. Without these words a card is for majority electrons, and `vsat` holds for majority and minority carriers |
+| `x.mesh` | A line of the mesh: `location` or `width`, and its `number`, or `node`, which means the same. The lines between two are evenly spaced. After a `width` the number counts the steps to there. [Uneven steps](#uneven-meshes-and-several-materials) |
+| `domain`, `region` | `number`, `material`, `x.low`, `x.high`: which part is made of which material |
+| `material` | `number`, then `silicon`, `polysilicon`, `gaas`, `oxide`, `nitride` or `insulator`, and constants such as `eg`, `permittivity` (in F/cm, or relative if above 0.1), `tn`, `tp`, `nc`, `nv`, `cn`, `cp` |
+| `doping` | `uniform`, `linear`, `gaussian`, `erfc` or `exponential`; `n.type` or `p.type`; `concentration`; `x.low`, `x.high`, `char.length`. All that covers a place adds up. The profile falls off outside of `x.low` to `x.high`; with one of them it has its peak there, and with none in the centre. `ascii infile=name` reads the profile from a file: the number of points, then for each a depth in um and a concentration. `domains` limits a profile to some domains |
+| `models` | `bgn` narrows the gap with the doping; `srh` recombines by traps, with `conctau` by doping; `auger`; `avalanche`; `concmob` and `fieldmob` lower the mobility with doping and field, `tempmob` changes it with the temperature. Without this card none of them acts |
+| `mobility` | `material`; `concmodel` (`ct`, `ar`, `uf`, `sg`, `ga`), `fieldmodel` (`ct`, `ar`, `sg`, `ga`), `init`, which takes all constants of these models as well, and constants such as `mumax`, `mumin`, `vsat` for `electron` or `hole` and `majority` or `minority` carriers. Without these words a card is for majority electrons, and `vsat` holds for majority and minority carriers |
 | `method` | `itlim`, the iterations within the device, at least 20 |
 
 Cards for two dimensions, `output` files and whatever else is missing are errors that name the card, or warnings if they cannot change the
@@ -419,9 +420,60 @@ At rest `@d1[id]`, `@d1[gd]` and `@d1[cd]` are the current, the conductance and 
 During `.tran` they have no value, since they depend on the past: use the current of a source in series. `.noise`, `.pnoise` and the noise of `.sp` leave the diode out,
 with a warning.
 
-An avalanche breakdown needs a resistance in the circuit, as the real diode does: beyond a certain voltage no current belongs to it.
+Beyond the voltage of an avalanche breakdown a small change of the voltage changes the current a thousandfold, so give the circuit a
+resistance there. With an ideal source the current is only limited by the silicon, and may be thousands of amperes.
 `.hb` may not converge where the current changes by many decades within a period; `.pss` does.
 A few hundred nodes are plenty: they cost as much time as three times as many nodes of a circuit.
+
+#### Uneven meshes and several materials
+
+Close steps cost time where nothing happens. Instead of its `number`, a line can give the steps before it: `h.start` in um at the
+line before, `h.end` at this one, or both. Each step is about `ratio` (1) times the one next to it. With one dense end `h.max` limits them.
+
+```spice
++ x.mesh loc=0   n=1
++ x.mesh loc=0.6 n=61
++ x.mesh loc=3   h.start=0.01 ratio=1.1 h.max=0.05
+```
+
+Domains can have different materials. Between two semiconductors `affinity` and `eg` decide where their bands meet. An insulator
+carries no current, and a contact on it is a metal whose electrons lie 4.1 V below the vacuum. So oxide on silicon is a MIS capacitor.
+A semiconductor between two insulators has no contact and is an error.
+
+### Transistors from their doping
+
+A model of the type `nbjt` is a bipolar transistor of the same cards. The emitter is at the lowest `x` and the collector at the
+highest, and the doping decides whether it is an npn or a pnp. The example `examples/doped_transistor.cir` shows how the gain
+follows from the doping, and how it falls where the current is large.
+
+```spice
+Q1 c b e planar area=100
+.model planar nbjt level=1
++ options defa=1p base.depth=0.45 base.length=0.5
++ x.mesh loc=0 n=1
++ x.mesh loc=3 n=301
++ domain num=1 material=1
++ material num=1 silicon
++ doping gauss n.type conc=1e20 x.l=0 x.h=0 char.l=0.115
++ doping gauss p.type conc=1e18 x.l=0 x.h=0 char.l=0.28
++ doping unif n.type conc=1e16
++ models srh auger bgn conctau concmob fieldmob
+```
+
+The base contact supplies majority carriers at one node. These parameters of the card `options` belong to it:
+
+| Parameter | Meaning |
+| --- | --- |
+| `base.depth` | Place of the contact in um. Without it, about the middle of the base |
+| `base.length` | Distance of the contact from its node in um, which gives the base a resistance. Without it, one step of the mesh |
+| `base.area` | Area of the contact, relative to that of the emitter (1) |
+
+At rest `@q1[ic]`, `@q1[ib]`, `@q1[g11]` to `@q1[g22]` and `@q1[c11]` to `@q1[c22]` are the currents, conductances and capacitances, with
+1 for the collector and 2 for the base. Give the base enough thickness: at some volts the collector empties a base that is thin
+and thinly doped, and then current flows whatever the base does (punch-through). Such a transistor can have two states at the same voltages.
+
+`.pz` finds the poles and zeros with every inner node as an unknown. That is exact, but takes a minute for a transistor of 400 nodes, and most
+of the poles belong to the silicon. `.ac` is quick.
 
 ### Quasi-saturation
 
