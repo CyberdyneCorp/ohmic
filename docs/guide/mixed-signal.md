@@ -186,6 +186,8 @@ A4 clock  third  divider
 
 - An `adc_bridge` gives 0 at or below `in_low`, 1 at or above `in_high`, and unknown in between. With `in_low`
   above `in_high` it has hysteresis: 1 from `in_low` up, 0 from `in_high` down, and no change in between.
+- Its unknown level has a direction: a slow edge that comes from 0 is on the way to 1. So a flip-flop takes such an edge of its
+  clock once. Until the clock reaches 1, an output that is about to change is unknown.
 - An `adc_bridge` with one input and several outputs, up to 32, gives a number. It divides the range from `in_low` to
   `in_high` into equal parts, and the first output counts most. A fast input passes through every number.
 - A `dac_bridge` moves in a straight line, at the slope that takes it from one end to the other within `t_rise` or

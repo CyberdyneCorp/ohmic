@@ -223,6 +223,43 @@ test("an edit ends the promise to show a result, and Run right after it gives it
   vi.unstubAllGlobals();
 });
 
+test("the first example does not lead away from a tab that somebody chose while it was loading", async () => {
+  vi.stubGlobal("matchMedia", (media: string) => Object.assign(new EventTarget(), { matches: false, media }));
+  for (const hasChosen of [false, true]) {
+    localStorage.clear();
+    const { bench, events } = fakeBench();
+    bench.open.mockImplementation(() => events.emit("run", null));
+    let connect = () => {};
+    const view = new SimulatorView(() => new Promise((resolve) => (connect = () => resolve(bench))));
+    const followed = view.follow(new URLSearchParams());
+    const tab = [...view.element.querySelectorAll<HTMLElement>("[role=tab]")].find(({ textContent }) => textContent === "Netlist");
+    if (hasChosen) {
+      tab?.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+      tab?.click();
+    }
+    connect();
+    await followed;
+    expect(bench.open).toHaveBeenCalledTimes(1);
+    const selected = view.element.querySelector("[role=tab][aria-selected=true]");
+    expect(selected?.textContent).toBe(hasChosen ? "Netlist" : "Oscilloscope");
+    view.destroy();
+  }
+  vi.unstubAllGlobals();
+});
+
+test("the first example does not replace what somebody already wrote", async () => {
+  localStorage.clear();
+  const { bench } = fakeBench({ hasEdits: true });
+  const view = new SimulatorView(async () => bench);
+  await view.follow(new URLSearchParams());
+  expect(bench.open).not.toHaveBeenCalled();
+  const opened = view.open(schematic);
+  await vi.waitFor(() => expect(document.querySelector("body > dialog")).not.toBeNull());
+  document.querySelector<HTMLElement>("body > dialog button")?.click();
+  await opened;
+  view.destroy();
+});
+
 test("a change is kept when the page is left before the pause is over", async () => {
   const { bench, events } = fakeBench();
   const view = new SimulatorView(async () => bench);

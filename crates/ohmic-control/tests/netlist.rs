@@ -226,6 +226,22 @@ fn a_coupling_follows_an_altered_inductor() {
     compare(circuit, script, &[(3.513839e-1, 1e-6), (3.939235e-1, 1e-6)]);
 }
 
+/// Between the changes the couplings are impossible, too, but no analysis runs then.
+#[test]
+fn altered_couplings_that_are_not_possible_give_a_warning() {
+    let circuit = "Three\nV1 a 0 1\nR1 a b 1k\nL1 b 0 1m\nL2 c 0 1m\nL3 d 0 1m\nR2 c 0 1k\nR3 d 0 1k\n\
+                   K12 L1 L2 0\nK23 L2 L3 0\nK13 L1 L3 0\n";
+    let warnings = |last: &str| {
+        let script = format!("alter k12 = 0.96\nalter k23 = 0.99\nalter k13 = {last}\nop\nop");
+        run(circuit, &script).1.warnings
+    };
+    assert_eq!(warnings("0.98"), [""; 0]);
+    let found = warnings("0.8");
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].contains("are not possible together"), "{found:?}");
+    assert_eq!(warnings("1.05").len(), 1);
+}
+
 #[test]
 fn sizes_on_a_card_and_the_first_of_two_models_count() {
     // `.option scale` also holds for the sizes on the card. Values of ngspice 47.
@@ -275,6 +291,32 @@ fn small_signal_analyses_agree_with_ngspice() {
                   noise v(out) v1 dec 10 1 1g\necho = $&onoise_total";
     let expected = [(0.75, 1e-9), (-4e6 / 3.0, 1e-9), (6.25e-5, 1e-6), (2.033_301_70e-6, 1e-3)];
     compare(FILTER, script, &expected);
+}
+
+/// `ally` stands for all vectors but the scale, as in `print`.
+#[test]
+fn the_type_of_all_vectors_can_be_set() {
+    let circuit = "Divider\nV1 1 0 1\nR1 1 2 1k\nR2 2 0 1k\n";
+    let (_, shown) = run(circuit, "tran 1u 10u\nsettype decibel ally\ndisplay");
+    assert_eq!(shown.errors, Vec::<String>::new());
+    let kinds: Vec<&str> = shown.out.lines().filter(|line| line.contains("real, ")).collect();
+    assert_eq!(kinds.len(), 4, "{kinds:?}");
+    for line in kinds {
+        assert_eq!(line.contains("notype"), !line.trim().starts_with("time "), "{line}");
+    }
+}
+
+#[test]
+fn noise_can_be_given_as_a_power() {
+    // Values of ngspice 47.
+    let circuit = "Divider\nV1 1 0 dc 0 ac 1\nR1 1 2 1k\nR2 2 0 1k\nC2 2 0 1n\n";
+    let analysis = "noise v(2) v1 dec 1 1k 100k 1\necho = $&onoise_total\nsetplot previous\n\
+                    echo = $&onoise_spectrum[0]\necho = $&onoise_r1[0]\necho = $&frequency[0]";
+    let script = format!("set sqrnoise\n{analysis}\nunset sqrnoise\n{analysis}");
+    let expected: [f64; 4] = [7.744043e-13, 8.287951e-18, 4.143976e-18, 1e3];
+    let roots = [expected[0].sqrt(), expected[1].sqrt(), expected[2].sqrt(), 1e3];
+    let expected: Vec<_> = expected.into_iter().chain(roots).map(|value| (value, 1e-6)).collect();
+    compare(circuit, &script, &expected);
 }
 
 #[test]
@@ -479,6 +521,36 @@ const DIGITAL: &str = "Digital\nv1 a 0 pulse(0 1 1n 0.1n 0.1n 5n 10n)\nr1 a 0 1k
      a1 [a] [da] br\n.model br adc_bridge(in_low=0.3 in_high=0.7 rise_delay=0.1n fall_delay=0.1n)\n\
      a2 da db inv\n.model inv d_inverter(rise_delay=0.5n fall_delay=0.3n)\n\
      a3 [db] [ob] dbr\n.model dbr dac_bridge(out_low=0 out_high=2)\nr2 ob 0 1k\n";
+
+/// The levels at the sampled times would say little.
+#[test]
+fn a_derived_plot_keeps_the_events_of_its_analysis() {
+    let (_, plain) = run(DIGITAL, "tran 0.1n 15n\neprint da db\neprvcd da");
+    for derived in ["linearize", "linearize a\nfft a", "setplot new"] {
+        let (_, shown) =
+            run(DIGITAL, &format!("tran 0.1n 15n\n{derived}\neprint da db\neprvcd da"));
+        assert_eq!(shown.errors, Vec::<String>::new(), "{derived}");
+        let table = |text: &str| text[text.find("Results Data").unwrap()..].to_owned();
+        let without_date = |text: String| text.replace(|c: char| c.is_ascii_digit(), "").len();
+        assert_eq!(without_date(table(&shown.out)), without_date(table(&plain.out)), "{derived}");
+    }
+}
+
+/// Not those of the last analysis, whose clock is another one.
+#[test]
+fn a_derived_plot_shows_the_events_of_its_own_analysis() {
+    let events = |script: &str| {
+        let (_, shown) = run(DIGITAL, script);
+        assert_eq!(shown.errors, Vec::<String>::new(), "{script}");
+        shown.out
+    };
+    let expected = events("tran 0.1n 15n\neprint da");
+    for derived in ["linearize", "cutout", "linearize a\nfft a", "linearize a\npsd 1 a"] {
+        let shown =
+            events(&format!("tran 0.1n 15n\ntran 0.1n 45n\nsetplot tran1\n{derived}\neprint da"));
+        assert!(shown.ends_with(&expected), "{derived}: {shown}");
+    }
+}
 
 #[test]
 fn changes_of_digital_nodes_are_listed() {

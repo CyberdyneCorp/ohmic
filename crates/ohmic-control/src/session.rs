@@ -72,7 +72,7 @@ pub(crate) struct Circuit {
     last: Option<(Table, Vec<DcSweep>)>,
     /// What the analyses warned of and nobody has read yet.
     notes: Notes,
-    /// What has no effect in the netlist, as far as that was reported.
+    /// What was said about the netlist: what has no effect, and what is not possible.
     known: Vec<String>,
     /// The same that came up with the statement of a script and nobody has read yet.
     news: Vec<String>,
@@ -123,7 +123,7 @@ impl Circuit {
             compiled: None,
             last: None,
             notes: Notes::default(),
-            known: left_out(loaded).collect(),
+            known: remarks(loaded).collect(),
             news: Vec::new(),
             cancel: cancel.clone(),
         }
@@ -161,9 +161,9 @@ impl Circuit {
         Ok(&mut self.compiled.insert((known, session)).1)
     }
 
-    /// Keeps what only the present statement leaves out of the netlist, once.
+    /// Keeps what there is to say about the netlist only with the present statement and changes, once.
     fn report(&mut self, loaded: &Loaded) {
-        for message in left_out(loaded) {
+        for message in remarks(loaded) {
             if !self.known.contains(&message) {
                 self.known.push(message.clone());
                 self.news.push(message);
@@ -309,6 +309,14 @@ impl Observer for Scribe<'_> {
     }
 }
 
+/// The messages that a change by a script can bring up: couplings that are not possible, and
+/// parts of the netlist that have no effect.
+fn remarks(loaded: &Loaded) -> impl Iterator<Item = String> {
+    let is_energy = |found: &&Diagnostic| found.code == ohmic_circuit::code::GIVES_ENERGY;
+    let impossible = loaded.diagnostics.iter().filter(is_energy);
+    left_out(loaded).chain(impossible.map(|found| found.message.clone()))
+}
+
 /// The messages about parts of the netlist that have no effect.
 fn left_out(loaded: &Loaded) -> impl Iterator<Item = String> {
     let is_ignored = |found: &&Diagnostic| found.code == ohmic_circuit::code::INFORMATION_IGNORED;
@@ -427,7 +435,8 @@ impl Circuit {
         // A `K` between lines makes them one.
         if own.starts_with('k')
             && matches!(parameter, None | Some("k" | "coefficient"))
-            && !self.compile(None)?.deck().lines.contains(device)
+            // Between two changes the couplings may be impossible, which is nobody's concern.
+            && !self.build(None)?.deck().lines.contains(device)
         {
             return self.alter_magnetics(device, value, |changes| &mut changes.couplings);
         }

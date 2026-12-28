@@ -39,7 +39,7 @@ impl Data {
     fn next(self, inputs: &[Level], held: Level) -> Level {
         use Level::{One, Unknown, Zero};
         match (self, inputs) {
-            (Self::Next, &[data]) => data,
+            (Self::Next, &[data]) if data.is_known() => data,
             (Self::Toggle, [Zero]) => held,
             (Self::Toggle, [One]) | (Self::JumpKill, [One, One]) => !held,
             (Self::JumpKill | Self::SetReset, [Zero, Zero]) => held,

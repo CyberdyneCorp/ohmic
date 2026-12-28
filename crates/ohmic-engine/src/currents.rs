@@ -6,7 +6,7 @@
 //! solution: where a current cannot be found, the analysis goes on without them.
 
 use ohmic_base::{SimResult, Unknown};
-use ohmic_device::{Circuit, Detached};
+use ohmic_device::{Circuit, Detached, Integration};
 use ohmic_results::Run;
 
 use crate::evaluate::{Conditions, Evaluation, Solution};
@@ -91,6 +91,7 @@ impl<'a> Currents<'a> {
     pub(crate) fn step(
         &mut self,
         proposal: &Proposal,
+        method: Integration,
         conditions: &Conditions,
         solution: &Solution,
         accepted: &[f64],
@@ -105,7 +106,7 @@ impl<'a> Currents<'a> {
         self.evaluation.check_finite(&circuit.topology)?;
         self.read_charges();
         if let Some((history, formula)) = &mut self.integration {
-            formula.prepare(circuit.options.method, proposal.order, proposal.time, history);
+            formula.prepare(method, proposal.order, proposal.time, history);
             formula.rates(&self.charges, &mut self.rates);
         }
         self.sum();

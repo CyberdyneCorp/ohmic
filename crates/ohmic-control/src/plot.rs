@@ -25,6 +25,8 @@ pub(crate) struct Plot {
     pub(crate) scale: Option<usize>,
     /// Whether an analysis made it; `print` then shows the scale too.
     pub(crate) simulated: bool,
+    /// The number of the analysis from which `linearize`, `fft` and the like made it.
+    pub(crate) source: Option<usize>,
     /// When nothing drives digital nodes, by their names; see [`Openings`].
     pub(crate) open: HashMap<String, Vec<f64>>,
 }
@@ -74,6 +76,7 @@ impl Plot {
             vectors: Vec::new(),
             scale: None,
             simulated: false,
+            source: None,
             open: HashMap::new(),
         }
     }
@@ -279,6 +282,12 @@ impl Plots {
         self.plots.insert(self.next, plot);
         self.current = self.next;
         self.next += 1;
+    }
+
+    /// Adds a plot that was made of the current one.
+    pub(crate) fn add_derived(&mut self, plot: Plot) {
+        let source = self.current().source.unwrap_or(self.current);
+        self.add(Plot { source: Some(source), ..plot });
     }
 
     pub(crate) fn named(&self, id: &str) -> Option<usize> {

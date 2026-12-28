@@ -5,3 +5,6 @@ __pycache__/
 /python/.venv
 .mypy_cache/
 .pytest_cache/
+
+# ngspice writes these beside its BSIM models.
+/b*check.log

@@ -47,6 +47,7 @@ const read = (path: string) => readFileSync(join(root, path), "utf8");
 const PROJECT: [file: string, short: string][] = [
   ["performance.md", "Performance"],
   ["gpu.md", "GPU"],
+  ["ngspice-examples.md", "The examples of ngspice"],
   ["plan.md", "Plan and roadmap"],
 ];
 

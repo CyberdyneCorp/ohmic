@@ -414,3 +414,35 @@ fn a_two_way_bridge_passes_a_weak_level_weakly() {
     let table = run(&format!("{TWO_WAYS}Ap d up\n.model up d_pullup\nR1 a 0 10k\n.op\n.end\n"));
     assert_close(column(&table, "v(a)")[0], 1.65, 1e-3);
 }
+
+/// Between its two voltages the clock is neither low nor high, but it can only
+/// go up once, so that the flip-flop toggles with every period.
+#[test]
+fn a_slow_clock_from_a_bridge_is_known() {
+    let table = run("a divider
+.options dialect=pspice
+V1 a 0 PULSE(0 1 10n 10n 10n 40n 100n)
+A1 [a one] [clk hi] ad
+.model ad adc_bridge(in_low=0.1 in_high=0.9)
+V2 one 0 1
+V3 r 0 PULSE(1 0 1n 1n 1n 2n 1)
+A2 [r] [clr] ad
+U1 JKFF(1) $G_DPWR $G_DGND hi clr clk hi hi q qb fast io
+.model fast ueff
+.model io uio
+.tran 1n 500n
+.end
+");
+    // Unknown for as long as the clock takes, then the other level.
+    let levels: Vec<_> = changes(&table, "v(q)").into_iter().filter(|edge| edge.0 > 5.0).collect();
+    let expected = [1.0, 0.0, 1.0, 0.0, 1.0].into_iter().enumerate().flat_map(|(period, level)| {
+        let end = 70.0 + 100.0 * period as f64;
+        [(end - 8.0, 0.5), (end, level)]
+    });
+    let expected: Vec<_> = expected.collect();
+    assert_eq!(levels.len(), expected.len(), "{levels:?}");
+    for (found, expected) in levels.iter().zip(&expected) {
+        assert_eq!(found.1, expected.1, "{levels:?}");
+        assert_close(found.0, expected.0, 0.01);
+    }
+}

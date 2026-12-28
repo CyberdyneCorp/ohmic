@@ -30,6 +30,9 @@ pub enum SimWarning {
         /// How many there are besides.
         others: usize,
     },
+    /// Nothing moves in an analysis in time, because the circuit rests where every
+    /// disturbance would grow.
+    UnstableRest,
     /// Poles and zeros that may be off because a leakage is lost to rounding.
     ImprecisePoles,
     /// A source changes once more after the periods that an analysis of the
@@ -239,6 +242,10 @@ impl fmt::Display for SimWarning {
                 "at the larger offsets the phase does not explain the noise of this oscillator: \
                  noise of the amplitude and of what follows the oscillator is left out. The value \
                  `limit` of `pnoiseinfo` is the last offset without this",
+            ),
+            Self::UnstableRest => f.write_str(
+                "nothing moves, but the operating point is not stable: a real circuit would leave \
+                 it at the smallest disturbance. Start an oscillator or a latch with `.ic`",
             ),
             Self::ImprecisePoles => f.write_str(
                 "poles and zeros at low frequencies may be wrong: a leakage or a small \

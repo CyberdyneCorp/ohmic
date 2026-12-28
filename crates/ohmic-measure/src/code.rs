@@ -8,3 +8,5 @@ pub const UNSUPPORTED: &str = "E0802";
 pub const WINDOW_CLIPPED: &str = "W0801";
 /// Part of a `.meas` statement has no effect.
 pub const NO_EFFECT: &str = "W0802";
+/// A `.meas` statement takes the real part of a complex signal.
+pub const REAL_PART: &str = "W0803";

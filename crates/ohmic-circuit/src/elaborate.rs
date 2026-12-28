@@ -12,6 +12,7 @@ use ohmic_syntax::{Definition, Element, Node, Statement, Subcircuit, Value, Word
 
 use crate::code;
 use crate::command::Requests;
+use crate::coupled::Pair;
 use crate::detach::Port;
 use crate::element::{Digital, LineCoupling, is_supply};
 use crate::link::Link;
@@ -86,6 +87,8 @@ pub(crate) struct Elaborator {
     pub(crate) primitives: Digital,
     /// Branches of the inductors that a `K` names.
     pub(crate) coupled: HashSet<Option<Unknown>>,
+    /// The inductors of every `K`, to check them together.
+    pub(crate) pairs: Vec<Pair>,
     pub(crate) options: Options,
     pub(crate) requests: Requests,
     /// Step and stop time of `.tran`, which waveform defaults use.
@@ -138,6 +141,7 @@ impl Elaborator {
             line_couplings: Vec::new(),
             primitives: Digital::default(),
             coupled: HashSet::new(),
+            pairs: Vec::new(),
             options: Options::default(),
             requests: Requests::default(),
             transient: None,
