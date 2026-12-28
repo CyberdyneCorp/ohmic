@@ -101,6 +101,10 @@ impl Charging<'_> {
     fn depleted(&self, body: D) -> D {
         let k1 = self.setup.fixed.long.k1;
         let below = heat(self.setup.thermal.potential) - body;
+        if below.value <= 0.0 {
+            // `vbsa` can lift the potential of a thin film so far that nothing is depleted.
+            return Dual::constant(0.0);
+        }
         let half = 0.5 * k1;
         ((below + below.sqrt() * k1 + half * half).sqrt() - half) * -k1
     }

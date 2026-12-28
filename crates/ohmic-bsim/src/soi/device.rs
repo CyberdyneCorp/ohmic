@@ -134,6 +134,10 @@ impl<L: Law> Transistor<L> {
                            by their names, such as `@m1[gm]`";
             notes.add("debug", message.to_string());
         }
+        if instance.start.has_contact() {
+            let message = "`icvps` has no effect: `icvbs` is the initial voltage of the body";
+            notes.add("icvps", message.to_owned());
+        }
         let law = L::new(&spec.name, &card, &instance, notes)?;
         let nodes = Nodes::new(layout, spec, law.shape())?;
         let polarity = L::polarity(&card);

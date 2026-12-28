@@ -91,12 +91,6 @@ pub(in crate::soi) struct Card {
     pub(super) noise_field: f64,
 }
 
-/// Ratings, which are not checked.
-const RATINGS: [&str; 11] = [
-    "vgs_max", "vgd_max", "vgb_max", "vds_max", "vbs_max", "vbd_max", "vgsr_max", "vgdr_max",
-    "vgbr_max", "vbsr_max", "vbdr_max",
-];
-
 impl Laws {
     fn read(r: &mut Reader<'_>) -> SimResult<Self> {
         let mut on = |name| r.choice(&[name], &[0, 1]).map(|value| value == 1);
@@ -151,9 +145,8 @@ impl Card {
     /// Reads all parameters, of which `r` then knows the names.
     pub(super) fn parse(r: &mut Reader<'_>, kind: &str) -> SimResult<Self> {
         r.ignore(&["level"])?;
-        r.ignore(&RATINGS)?;
-        // It may be a word, and has no effect.
-        let _is_known = r.flag("version");
+        // `version = 4.4.0` is no number.
+        let _ = r.number(&["version"]);
         let polarity = if kind == "pmos" { -1.0 } else { 1.0 };
         let laws = Laws::read(r)?;
         let given = Given::read(r)?;

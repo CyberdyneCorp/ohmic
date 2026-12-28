@@ -30,6 +30,8 @@ pub(crate) use table::parameter_table;
 use ohmic_device::{BuildWarning, ElementSpec, ModelCard};
 use ohmic_models::kit::{Reader, note_ignored};
 
+use crate::version::Family;
+
 /// Constants as rounded in Berkeley's code. Results only match with these.
 /// From `b3temp.c` of BSIM3 3.3.0 and `b4temp.c` of BSIM4 4.8.3.
 pub(crate) mod constants {
@@ -49,7 +51,8 @@ pub(crate) mod constants {
 }
 
 /// Adds the warnings about one model card: parameters that the model does not
-/// know, which `reader` was not asked for, and those without an effect.
+/// know, which `reader` was not asked for, those without an effect, and another
+/// release.
 pub(crate) fn note_card(
     spec: &ElementSpec,
     card: &ModelCard,
@@ -58,6 +61,13 @@ pub(crate) fn note_card(
 ) {
     note_ignored(spec, Some(&card.name), &card.params, warnings);
     note_unknown(spec, card, &reader.leftover(), warnings);
+    let release = Family::of(card).and_then(|family| family.other_release(card));
+    warnings.extend(release.map(|message| BuildWarning {
+        instance: spec.name.clone(),
+        model: Some(card.name.clone()),
+        parameter: "version".to_owned(),
+        message,
+    }));
 }
 
 /// Adds the warnings about the parameters `names` of a card, which its model

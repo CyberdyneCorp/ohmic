@@ -73,6 +73,28 @@ pub(crate) enum Family {
 }
 
 impl Family {
+    /// What `card` has to be told about its `version` when the model has one release only.
+    pub(crate) fn other_release(self, card: &ModelCard) -> Option<String> {
+        let release = match self {
+            Self::Bsim3 | Self::Bsim4 => return None,
+            Self::Early(_) => "",
+            Self::Soi(Soi::V4) => "4.4",
+            Self::Soi(Soi::Partly) => "2.2",
+            Self::Soi(Soi::Dynamic | Soi::Fully) => "2.1",
+        };
+        let given = match card.params.get("version")? {
+            ParamValue::Text(text) => text.trim().to_owned(),
+            ParamValue::Number(number) => format!("{number:?}"),
+            ParamValue::List(_) => String::new(),
+        };
+        if release.is_empty() {
+            return Some("`version` has no effect: this model has none".to_owned());
+        }
+        (!given.starts_with(release)).then(|| {
+            format!("`version` = {given} has no effect: the equations are those of {release}")
+        })
+    }
+
     fn of_level(level: f64) -> Option<Self> {
         if level == 8.0 || level == 49.0 {
             Some(Self::Bsim3)

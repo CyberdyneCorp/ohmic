@@ -286,6 +286,7 @@ fn what_has_no_effect_is_told() {
     has("w=1u l=1u", &format!("nmos {BSIM1} wdf=1"), "`wdf` has no effect");
     has("w=1u l=1u", &format!("nmos {BSIM1} tnom=1"), "`tnom` has no effect");
     has("w=1u l=1u", &format!("nmos {BSIM2} xpart=1"), "`xpart` has no effect");
+    has("w=1u l=1u", &format!("nmos {BSIM1} version=1.2.3"), "`version` has no effect");
     has("w=1u l=1u", "nmos level=5 tox=0.02", "`vbb` is not negative");
     has("w=1u l=1u temp=80", &format!("nmos {BSIM1}"), "`temp` only changes the thermal noise");
 }

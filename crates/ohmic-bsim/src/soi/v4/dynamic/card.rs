@@ -24,13 +24,13 @@ pub(super) const SHARED: Older = Older {
         "bgidl" "ngidl" "vsdfb" "vsdth"
     ),
     plain: &[
-        "level", "capmod", "mobmod", "noimod", "paramchk", "binunit", "version", "tox", "at",
-        "gamma1", "gamma2", "vbx", "vbm", "xt", "kt1", "kt1l", "kt2", "ua1", "ub1", "uc1", "ute",
-        "tnom", "cgso", "cgdo", "cgeo", "xpart", "rsh", "prt", "shmod", "tbox", "tsi", "xj",
-        "rth0", "cth0", "rbody", "rbsh", "tt", "csdmin", "asd", "pbswg", "mjswg", "cjswg",
-        "csdesw", "lint", "ll", "lln", "lw", "lwn", "lwl", "wint", "wl", "wln", "ww", "wwn", "wwl",
-        "cgsl", "cgdl", "ckappa", "cf", "clc", "cle", "dwc", "dlc", "noia", "noib", "noic", "em",
-        "ef", "af", "kf", "noif",
+        "level", "capmod", "mobmod", "noimod", "paramchk", "binunit", "tox", "at", "gamma1",
+        "gamma2", "vbx", "vbm", "xt", "kt1", "kt1l", "kt2", "ua1", "ub1", "uc1", "ute", "tnom",
+        "cgso", "cgdo", "cgeo", "xpart", "rsh", "prt", "shmod", "tbox", "tsi", "xj", "rth0",
+        "cth0", "rbody", "rbsh", "tt", "csdmin", "asd", "pbswg", "mjswg", "cjswg", "csdesw",
+        "lint", "ll", "lln", "lw", "lwn", "lwl", "wint", "wl", "wln", "ww", "wwn", "wwl", "cgsl",
+        "cgdl", "ckappa", "cf", "clc", "cle", "dwc", "dlc", "noia", "noib", "noic", "em", "ef",
+        "af", "kf", "noif",
     ],
     oldest_noise: true,
     // The charges have the lengths and widths of the currents.

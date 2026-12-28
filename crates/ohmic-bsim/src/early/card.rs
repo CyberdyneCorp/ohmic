@@ -153,7 +153,8 @@ impl Card {
         if r.number(&["tox"])?.is_none() {
             return Err(r.error("`tox` is missing: this level has no default for it"));
         }
-        r.ignore(&["level", "version"])?;
+        // `version` may be a word.
+        let _ = r.number(&["level", "version"]);
         r.ignore(unused(model))?;
         let mut side = |names: [&'static str; 3]| -> SimResult<Side> {
             Ok(Side {

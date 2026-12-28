@@ -120,6 +120,11 @@ impl Start {
         Ok(Self { off, voltages })
     }
 
+    /// Whether there is a voltage for the contact of the body, which nothing starts from.
+    pub(super) fn has_contact(&self) -> bool {
+        self.voltages[4].is_some()
+    }
+
     /// `vgs`, `vds`, `vbs` and `ves` where they are given, and `others` elsewhere,
     /// with the sign of an n-channel transistor.
     pub(super) fn over(&self, polarity: f64, others: [f64; 4]) -> [f64; 4] {

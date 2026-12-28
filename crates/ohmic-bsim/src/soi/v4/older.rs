@@ -40,17 +40,17 @@ const SCALED: [[&str; 4]; 90] = with_sizes!(
 );
 
 /// The other parameters.
-const PLAIN: [&str; 111] = [
-    "level", "capmod", "mobmod", "noimod", "paramchk", "binunit", "version", "tox", "dtoxcv", "at",
-    "gamma1", "gamma2", "vbx", "vbm", "xt", "kt1", "kt1l", "kt2", "ua1", "ub1", "uc1", "ute",
-    "tnom", "cgso", "cgdo", "xpart", "rsh", "prt", "shmod", "tbox", "tsi", "xj", "rth0", "cth0",
-    "xbjt", "xdif", "xrec", "xtun", "pbswg", "mjswg", "cjswg", "lint", "ll", "llc", "lln", "lw",
-    "lwc", "lwn", "lwl", "lwlc", "wint", "wl", "wlc", "wln", "ww", "wwc", "wwn", "wwl", "wwlc",
-    "cgsl", "cgdl", "ckappa", "cf", "clc", "cle", "dwc", "dlc", "noia", "noib", "noic", "em", "ef",
-    "af", "kf", "noif", "dwbc", "tii", "ln", "ldif0", "rbody", "rbsh", "cgeo", "tt", "ndif",
-    "csdmin", "asd", "csdesw", "ntrecf", "ntrecr", "dlcb", "fbody", "tcjswg", "tpbswg", "dlbg",
-    "igmod", "toxqm", "wth0", "rhalo", "ntox", "toxref", "ebg", "vevb", "alphagb1", "betagb1",
-    "vgb1", "vecb", "alphagb2", "betagb2", "vgb2", "voxh", "deltavox",
+const PLAIN: [&str; 110] = [
+    "level", "capmod", "mobmod", "noimod", "paramchk", "binunit", "tox", "dtoxcv", "at", "gamma1",
+    "gamma2", "vbx", "vbm", "xt", "kt1", "kt1l", "kt2", "ua1", "ub1", "uc1", "ute", "tnom", "cgso",
+    "cgdo", "xpart", "rsh", "prt", "shmod", "tbox", "tsi", "xj", "rth0", "cth0", "xbjt", "xdif",
+    "xrec", "xtun", "pbswg", "mjswg", "cjswg", "lint", "ll", "llc", "lln", "lw", "lwc", "lwn",
+    "lwl", "lwlc", "wint", "wl", "wlc", "wln", "ww", "wwc", "wwn", "wwl", "wwlc", "cgsl", "cgdl",
+    "ckappa", "cf", "clc", "cle", "dwc", "dlc", "noia", "noib", "noic", "em", "ef", "af", "kf",
+    "noif", "dwbc", "tii", "ln", "ldif0", "rbody", "rbsh", "cgeo", "tt", "ndif", "csdmin", "asd",
+    "csdesw", "ntrecf", "ntrecr", "dlcb", "fbody", "tcjswg", "tpbswg", "dlbg", "igmod", "toxqm",
+    "wth0", "rhalo", "ntox", "toxref", "ebg", "vevb", "alphagb1", "betagb1", "vgb1", "vecb",
+    "alphagb2", "betagb2", "vgb2", "voxh", "deltavox",
 ];
 
 /// BSIMPD 2.2.3.
@@ -60,6 +60,8 @@ pub(super) const PARTLY: Older =
 impl Older {
     /// Tells `reader` all names of the older model.
     pub(super) fn name(&self, reader: &mut Reader<'_>) -> SimResult<()> {
+        // `version = 2.2.3` is no number.
+        let _ = reader.number(&["version"]);
         reader.ignore(self.plain)?;
         self.scaled.iter().try_for_each(|names| reader.ignore(names))
     }

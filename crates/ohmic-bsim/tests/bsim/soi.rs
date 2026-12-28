@@ -383,8 +383,39 @@ fn what_has_no_effect_or_is_unknown_is_told() {
         assert!(Transistor::load(instance, &card).is_err(), "{instance} {card}");
     }
     assert!(Transistor::warnings("debug=1", "nmos level=57")[0].contains("debug"));
+    assert!(Transistor::warnings("icvps=1", "nmos level=57")[0].contains("`icvps` has no effect"));
     for card in ["nmos level=57 mobmod=4", "nmos level=57 noimod=5", "nmos level=57 shmod=2"] {
         assert!(Transistor::load("", card).is_err(), "{card}");
+    }
+}
+
+/// A release such as 2.2.3 is no number, and neither is the text of a rating.
+#[test]
+fn cards_name_their_release_and_ratings() {
+    for (level, release, other) in
+        [(58, "4.4.0", "4.1"), (57, "2.2.3", "2.0.1"), (56, "2.1.1", "2.0"), (55, "2.1", "3.0")]
+    {
+        let load = |version: &str| {
+            let card = format!("nmos level={level} version={version} vgs_max=x");
+            let warnings = Transistor::warnings("w=1u l=1u", &card);
+            assert!(warnings.iter().any(|text| text.contains("ratings")), "{warnings:?}");
+            warnings
+        };
+        assert_eq!(load(release).len(), 1);
+        assert!(load(other)[0].contains(&format!("`version` = {other} has no effect")));
+    }
+}
+
+/// `vbsa` can lift a thin film so far that no charge depletes it, of which the original
+/// takes a root all the same.
+#[test]
+fn a_lifted_film_has_finite_charges() {
+    for capmod in [2, 3] {
+        let card = format!("nmos level=56 tsi=25n vbsa=0.2 capmod={capmod}");
+        let transistor = Transistor::between("d g s b", "w=1u l=1u", &card, "").unwrap();
+        let (_, loads) = transistor.settle(&[1.0, 1.0, 0.0, 0.0]);
+        let matrix = loads.c.iter().flatten();
+        assert!(loads.q.iter().chain(matrix).all(|value| value.is_finite()), "{:?}", loads.q);
     }
 }
 
