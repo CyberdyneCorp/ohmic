@@ -151,7 +151,7 @@ only 0 and 1. So each comparison is with those that know what a module uses. `to
 | Comparison | Result |
 | --- | --- |
 | 27 modules kept with the tests, each for a part of the language | 2 like both programs, 3 like Icarus Verilog, 18 like Verilator, 4 calculated by hand |
-| 600 random modules with integers, structures, arrays, enumerations, functions and state machines, beside Verilator | The same text for 599. In the other one, Verilator loses the highest bit of `20'(p >> 1)`: for `48'h4ff98f3b8f3b` the 20 bits are `dc79d`, and it gives `5c79d` |
+| 720 random modules with integers, structures, arrays, enumerations, functions and state machines, beside Verilator | The same text for 718. In the other two, Verilator loses bits in a cast of a shifted part: `20'(p >> 1)` for `48'h4ff98f3b8f3b` is `dc79d`, and it gives `5c79d`; `byte'(p[0] >>> 12)` for `16'hb5b0` is 11, and it gives 0 |
 
 The first lines of each module say with which programs it agrees, and why not with the others. Where the programs differ, the text of the
 standard decided:
