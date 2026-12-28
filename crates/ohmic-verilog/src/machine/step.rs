@@ -1,5 +1,7 @@
 //! The steps of procedures.
 
+use std::sync::Arc;
+
 use ohmic_veriloga::Place;
 
 use super::files::bits_of;
@@ -127,7 +129,7 @@ impl State {
                 }
             }
             Op::Monitor(message, number) => self.monitor(design, message, *number),
-            Op::MonitorSwitch(is_on) => self.monitors.switch(*is_on),
+            Op::MonitorSwitch(is_on) => Arc::make_mut(&mut self.monitors).switch(*is_on),
             Op::Format(target, message) => {
                 let text = self.text(design, message);
                 let bits = bits_of(text.as_bytes(), target.width);

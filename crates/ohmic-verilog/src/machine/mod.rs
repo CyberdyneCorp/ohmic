@@ -153,8 +153,8 @@ struct Saved {
     future: BTreeMap<u64, Vec<Event>>,
     threads: Vec<Thread>,
     held: Vec<Held>,
-    monitors: Monitors,
-    files: Files,
+    monitors: Arc<Monitors>,
+    files: Arc<Files>,
     time_format: Option<Arc<TimeFormat>>,
     line: String,
     notices: usize,
@@ -230,8 +230,8 @@ struct State {
     threads: Vec<Thread>,
     /// Values that wait for an event.
     held: Vec<Held>,
-    monitors: Monitors,
-    files: Files,
+    monitors: Arc<Monitors>,
+    files: Arc<Files>,
     time_format: Option<Arc<TimeFormat>>,
     /// The assignments that are among the active events, then the holds, then the groups of
     /// switches.
@@ -449,8 +449,8 @@ impl State {
             waiting: 0,
             threads: Vec::new(),
             held: Vec::new(),
-            monitors: Monitors::default(),
-            files: Files::default(),
+            monitors: Arc::default(),
+            files: Arc::default(),
             time_format: None,
             queued: Vec::new(),
             notices: Vec::new(),

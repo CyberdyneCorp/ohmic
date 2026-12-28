@@ -163,8 +163,8 @@ pub(super) fn bits_of(bytes: &[u8], width: u32) -> Bits {
 impl State {
     /// Writes a text to the files of a number. Returns whether the output of the simulation gets it, too.
     pub(super) fn write_files(&mut self, number: u32, text: &str) -> bool {
-        let (names, is_output, is_wrong) = self.files.written(number);
-        if is_wrong && !std::mem::replace(&mut self.files.has_warned, true) {
+        let (names, is_output, is_wrong) = Arc::make_mut(&mut self.files).written(number);
+        if is_wrong && !std::mem::replace(&mut Arc::make_mut(&mut self.files).has_warned, true) {
             let message = format!(
                 "the module writes to the file number {number:#x}, which is not open for that"
             );
@@ -192,7 +192,7 @@ impl State {
     }
 
     pub(super) fn close(&mut self, number: u32) {
-        self.files.close(number);
+        Arc::make_mut(&mut self.files).close(number);
     }
 
     /// `$writememh` and `$writememb`
@@ -240,12 +240,15 @@ impl State {
             }
             Effect::Character(file) => {
                 let file = self.file(design, *file);
-                self.files.reader(file).and_then(Reader::next).map_or(NOTHING, i64::from)
+                Arc::make_mut(&mut self.files)
+                    .reader(file)
+                    .and_then(Reader::next)
+                    .map_or(NOTHING, i64::from)
             }
             Effect::Return(code, file) => {
                 let code = self.number(design, *code) as u8;
                 let file = self.file(design, *file);
-                self.files.reader(file).map_or(NOTHING, |reader| {
+                Arc::make_mut(&mut self.files).reader(file).map_or(NOTHING, |reader| {
                     if reader.returned.len() < TEXT {
                         reader.returned.push(code);
                     }
@@ -257,12 +260,16 @@ impl State {
             Effect::Scan(source, pieces) => self.scan(design, *source, pieces),
             Effect::IsAtEnd(file) => {
                 let file = self.file(design, *file);
-                self.files.reader(file).map_or(NOTHING, |reader| i64::from(reader.has_ended))
+                Arc::make_mut(&mut self.files)
+                    .reader(file)
+                    .map_or(NOTHING, |reader| i64::from(reader.has_ended))
             }
             Effect::Position(file) => {
                 let file = self.file(design, *file);
                 let at = |reader: &mut Reader| reader.at.saturating_sub(reader.returned.len());
-                self.files.reader(file).map_or(NOTHING, |reader| at(reader) as i64)
+                Arc::make_mut(&mut self.files)
+                    .reader(file)
+                    .map_or(NOTHING, |reader| at(reader) as i64)
             }
             Effect::Move(file, distance) => self.move_in(design, *file, *distance),
             Effect::Error(_, target) => {
@@ -276,9 +283,11 @@ impl State {
     fn open(&mut self, name: Arc<str>, mode: &OpenMode) -> u32 {
         if let OpenMode::Read(bytes) = mode {
             let Some(bytes) = bytes else { return 0 };
-            return self.files.open(Opened::Reading(Reader::new(bytes.clone())), false);
+            return Arc::make_mut(&mut self.files)
+                .open(Opened::Reading(Reader::new(bytes.clone())), false);
         }
-        let number = self.files.open(Opened::Writing(name.clone()), matches!(mode, OpenMode::Many));
+        let number = Arc::make_mut(&mut self.files)
+            .open(Opened::Writing(name.clone()), matches!(mode, OpenMode::Many));
         if number != 0 {
             self.write_file(&name, true, "");
         }
@@ -289,7 +298,7 @@ impl State {
     fn line_of(&mut self, design: &Design, file: crate::design::ExprId, target: &Target) -> i64 {
         let file = self.file(design, file);
         let room = (target.width / 8) as usize;
-        let Some(reader) = self.files.reader(file) else { return 0 };
+        let Some(reader) = Arc::make_mut(&mut self.files).reader(file) else { return 0 };
         let mut line = Vec::new();
         while line.len() < room
             && let Some(code) = reader.next()
@@ -316,7 +325,7 @@ impl State {
         let (distance, from) = distance.map_or((0, 0), |(distance, from)| {
             (self.number(design, distance), self.number(design, from))
         });
-        let Some(reader) = self.files.reader(file) else { return NOTHING };
+        let Some(reader) = Arc::make_mut(&mut self.files).reader(file) else { return NOTHING };
         let start = match from {
             0 => 0,
             1 => reader.at.saturating_sub(reader.returned.len()),
@@ -335,7 +344,9 @@ impl State {
         let (file, mut reader) = match source {
             Scanned::File(file) => {
                 let file = self.file(design, file);
-                let Some(reader) = self.files.reader(file) else { return NOTHING };
+                let Some(reader) = Arc::make_mut(&mut self.files).reader(file) else {
+                    return NOTHING;
+                };
                 (Some(file), reader.clone())
             }
             Scanned::Text(text) => (None, Reader::new(text_of(&self.eval(design, text)).into())),
@@ -369,7 +380,7 @@ impl State {
             count += 1;
         }
         reader.has_ended |= has_failed;
-        if let Some(place) = file.and_then(|file| self.files.reader(file)) {
+        if let Some(place) = file.and_then(|file| Arc::make_mut(&mut self.files).reader(file)) {
             *place = reader;
         }
         if count == 0 && has_failed { NOTHING } else { count }

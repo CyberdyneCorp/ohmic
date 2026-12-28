@@ -41,7 +41,7 @@ impl Monitors {
 
 impl State {
     pub(super) fn monitor(&mut self, design: &Design, message: &Arc<Message>, number: u32) {
-        let list = &mut self.monitors.list;
+        let list = &mut Arc::make_mut(&mut self.monitors).list;
         if message.to.is_none() {
             list.retain(|watched| watched.message.to.is_some());
         } else if list.len() >= MOST {
@@ -49,7 +49,12 @@ impl State {
             return self.fail(format!("there are more than {MOST} uses of `$fmonitor`"), place);
         }
         let (message, values) = (message.clone(), self.values(design, message));
-        self.monitors.list.push(Watched { message, number, values, has_changed: true });
+        Arc::make_mut(&mut self.monitors).list.push(Watched {
+            message,
+            number,
+            values,
+            has_changed: true,
+        });
     }
 
     /// All values of a text. The time is left out, because its changes do not count.
@@ -75,7 +80,7 @@ impl State {
             });
             let Some(id) = found else { continue };
             let now = self.eval(design, id);
-            let watched = &mut self.monitors.list[index];
+            let watched = &mut Arc::make_mut(&mut self.monitors).list[index];
             if watched.values[value] != now {
                 (watched.values[value], watched.has_changed) = (now, true);
             }
@@ -91,7 +96,7 @@ impl State {
             let message = self.monitors.list[index].message.clone();
             // What a function reads is not watched.
             let values = self.values(design, &message);
-            let watched = &mut self.monitors.list[index];
+            let watched = &mut Arc::make_mut(&mut self.monitors).list[index];
             if watched.has_changed || watched.values != values {
                 (watched.values, watched.has_changed) = (values, false);
                 self.display(design, &message);
