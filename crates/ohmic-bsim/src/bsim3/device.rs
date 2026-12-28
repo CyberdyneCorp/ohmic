@@ -225,7 +225,7 @@ impl Transistor {
     fn read_card(&self, card: &ohmic_device::ModelCard) -> SimResult<Card> {
         let release = match Version::of(&self.name, card)? {
             Version::Bsim3(release) => release,
-            Version::Bsim4(_) => Bsim3::V3_3,
+            _ => Bsim3::V3_3,
         };
         Card::read(&self.name, card, release)
     }

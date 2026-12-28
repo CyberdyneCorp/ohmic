@@ -13,6 +13,9 @@ use crate::matrices;
 use crate::scope::{ScopeId, Scopes};
 use crate::vendor_model::CardDefaults;
 
+/// Parameters that only some models have a use for. They are numbers.
+const USED_BY_SOME: [&str; 2] = ["rth0", "cth0"];
+
 /// Model types and the names they have in other simulators.
 const KINDS: [(&str, &str); 47] = [
     ("d", "d"),
@@ -247,7 +250,9 @@ impl Scopes {
                 complete = false;
                 let message = format!("`{name}(...)` is not a model parameter");
                 self.error(code::UNKNOWN_PARAMETER, message, key.name.span);
-            } else if (built_in.is_some() || is_code_model) && ohmic_models::is_informational(name)
+            } else if (built_in.is_some() || is_code_model)
+                && ohmic_models::is_informational(name)
+                && !USED_BY_SOME.contains(&name.as_str())
             {
                 if is_code_model {
                     let message =

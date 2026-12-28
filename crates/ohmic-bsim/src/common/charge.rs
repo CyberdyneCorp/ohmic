@@ -50,35 +50,35 @@ impl Partition {
 
 /// Charges on gate, bulk and drain. The source has the rest.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Charges {
-    pub(crate) gate: Dual<3>,
-    pub(crate) bulk: Dual<3>,
-    pub(crate) drain: Dual<3>,
+pub(crate) struct Charges<const N: usize = 3> {
+    pub(crate) gate: Dual<N>,
+    pub(crate) bulk: Dual<N>,
+    pub(crate) drain: Dual<N>,
 }
 
-impl Charges {
+impl<const N: usize> Charges<N> {
     pub(crate) const NONE: Self = Self::below(Dual::constant(0.0), Dual::constant(0.0));
 
     /// Without a channel: `gate` lies over the bulk, whose charge is `bulk`.
-    const fn below(gate: Dual<3>, bulk: Dual<3>) -> Self {
+    const fn below(gate: Dual<N>, bulk: Dual<N>) -> Self {
         Self { gate, bulk, drain: Dual::constant(0.0) }
     }
 
     /// The charge of the channel itself, on drain and source.
     #[inline]
-    pub(crate) fn channel(&self) -> Dual<3> {
+    pub(crate) fn channel(&self) -> Dual<N> {
         -(self.gate + self.bulk)
     }
 
     /// All charges times `farads`.
     #[inline]
-    pub(crate) fn scaled(self, farads: Dual<3>) -> Self {
+    pub(crate) fn scaled(self, farads: Dual<N>) -> Self {
         Self { gate: self.gate * farads, bulk: self.bulk * farads, drain: self.drain * farads }
     }
 
     /// With the charge `surface` between gate and bulk.
     #[inline]
-    pub(crate) fn with_surface(self, surface: Dual<3>) -> Self {
+    pub(crate) fn with_surface(self, surface: Dual<N>) -> Self {
         Self { gate: self.gate + surface, bulk: self.bulk - surface, ..self }
     }
 }
@@ -87,7 +87,7 @@ impl Charges {
 /// `above` the flat band: all of it in accumulation, and in series with the
 /// depletion layer above.
 #[inline]
-pub(crate) fn depletion(body_effect: f64, above: Dual<3>) -> Dual<3> {
+pub(crate) fn depletion<const N: usize>(body_effect: f64, above: Dual<N>) -> Dual<N> {
     if above.value <= 0.0 {
         return above;
     }
@@ -152,12 +152,12 @@ impl Regions {
 /// The charges of a channel per farad of its oxide, with the voltage `across`
 /// it, up to the edge of saturation.
 #[inline]
-pub(crate) fn inversion(
+pub(crate) fn inversion<const N: usize>(
     partition: Partition,
-    drive: Dual<3>,
-    bulk_charge: Dual<3>,
-    across: Dual<3>,
-) -> Charges {
+    drive: Dual<N>,
+    bulk_charge: Dual<N>,
+    across: Dual<N>,
+) -> Charges<N> {
     let fall = bulk_charge * across;
     let slope = (drive - fall * 0.5 + LEAST) * 12.0;
     let share = fall / slope;

@@ -65,12 +65,33 @@ impl Scaled {
         })
     }
 
+    /// The same, with a default for each of the four numbers.
+    pub(crate) fn read_like(
+        reader: &mut Reader<'_>,
+        [base, by_length, by_width, by_area]: [&'static str; 4],
+        default: Self,
+    ) -> SimResult<Self> {
+        Ok(Self {
+            base: reader.or(&[base], default.base)?,
+            by_length: reader.or(&[by_length], default.by_length)?,
+            by_width: reader.or(&[by_width], default.by_width)?,
+            by_area: reader.or(&[by_area], default.by_area)?,
+        })
+    }
+
     /// The value for a transistor of this size.
     pub(crate) fn at(&self, size: InverseSize) -> f64 {
         self.base
             + self.by_length * size.length
             + self.by_width * size.width
             + self.by_area * (size.length * size.width)
+    }
+}
+
+impl From<f64> for Scaled {
+    /// A parameter that does not depend on the size.
+    fn from(base: f64) -> Self {
+        Self { base, ..Self::default() }
     }
 }
 

@@ -28,6 +28,14 @@ static BSIM4: [&str; 43] = [
     "icvbs", "temp", "dtemp", "wnflag", "mult_i", "mult_q", "mult_fn",
 ];
 
+/// Those of BSIMSOI 4.
+static SOI4: [&str; 42] = [
+    "l", "w", "nf", "m", "sa", "sb", "sd", "ad", "as", "pd", "ps", "nrd", "nrs", "nrb", "frbody",
+    "nbc", "nseg", "pdbcp", "psbcp", "agbcp", "agbcp2", "agbcpd", "aebcp", "rth0", "cth0",
+    "bjtoff", "debug", "soimod", "rgatemod", "rbodymod", "rbsb", "rbdb", "delvto", "delvt0",
+    "vbsusr", "icvds", "icvgs", "icvbs", "icves", "icvps", "temp", "dtemp",
+];
+
 /// What an element with this card may give, or `None` when the card is not for
 /// a model of this crate.
 ///
@@ -37,6 +45,10 @@ static BSIM4: [&str; 43] = [
 pub fn instance_names(card: &ModelCard) -> Option<InstanceNames> {
     let numbers = match (Family::of(card)?, Version::of("", card)) {
         (Family::Bsim3, _) => &BSIM3[..],
+        (Family::Soi(_), _) => {
+            let flags = &["off", "tnodeout"];
+            return Some(InstanceNames { numbers: &SOI4, lists: &["ic"], flags });
+        }
         (_, Ok(Version::Bsim4(Bsim4::V4_5 | Bsim4::V4_6))) => &BSIM4[..39],
         (_, Ok(Version::Bsim4(Bsim4::V4_7))) => &BSIM4[..40],
         // A wrong version is reported when the element is built.

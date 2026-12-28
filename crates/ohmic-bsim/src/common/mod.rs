@@ -8,6 +8,7 @@ mod mode;
 mod notes;
 mod saturation;
 mod scaled;
+mod table;
 
 pub(crate) use charge::{
     Charges, LightlyDoped, Partition, Regions, SMOOTHNESS, depletion, inversion,
@@ -24,6 +25,7 @@ pub(crate) use mode::{BULK, DRAIN, GATE, Mode, bulk_voltages, from_bulk, from_dr
 pub(crate) use notes::{Notes, Told};
 pub(crate) use saturation::{Saturating, saturated_share};
 pub(crate) use scaled::{InverseSize, Scaled, names_of};
+pub(crate) use table::parameter_table;
 
 use ohmic_device::{BuildWarning, ElementSpec, ModelCard};
 use ohmic_models::kit::{Reader, note_ignored};
@@ -62,4 +64,10 @@ pub(crate) fn note_card(
         message: format!("`{name}` has no effect: the model has no such parameter"),
     });
     warnings.extend(unknown);
+}
+
+/// Fringe capacitance of a gate with an oxide of `thickness` metres, in farads
+/// per metre.
+pub(crate) fn fringe(thickness: f64) -> f64 {
+    2.0 * constants::OXIDE / constants::PI * (1.0 + 0.4e-6 / thickness).ln()
 }

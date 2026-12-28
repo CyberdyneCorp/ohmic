@@ -90,7 +90,7 @@ fn shape(letter: char, dialect: Dialect) -> Shape {
         },
         _ => Shape {
             kind: ElementKind::Mosfet,
-            nodes: (3, 5),
+            nodes: (3, 7),
             models: &["nmos", "pmos", "vdmosn", "vdmosp"],
             accepted: Accepted {
                 numbers: &[
@@ -253,8 +253,15 @@ impl Elaborator {
         let is_thermal = parts.args.positional.iter().any(
             |value| matches!(value, ohmic_syntax::Value::Word(word) if word.text == "thermal"),
         );
+        if ohmic_bsim::is_on_insulator(model) && (4..=7).contains(&count) {
+            return Some(());
+        }
         let needs = match (is_power(model), is_thermal) {
             (false, _) if count == 4 => return Some(()),
+            (false, _) if ohmic_bsim::is_on_insulator(model) => {
+                "four to seven nodes: drain, gate, source, substrate, contact of the body, body \
+                 and temperature"
+            }
             (false, _) => "four nodes: drain, gate, source and bulk",
             (true, false) if count == 3 => return Some(()),
             (true, false) => {

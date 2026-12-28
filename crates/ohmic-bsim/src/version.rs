@@ -32,18 +32,27 @@ pub(crate) enum Bsim4 {
     V4_8,
 }
 
+/// A model of a transistor on an insulator.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Soi {
+    /// BSIMSOI 4.4.
+    V4,
+}
+
 /// The model of a card.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Version {
     Bsim3(Bsim3),
     Bsim4(Bsim4),
+    Soi(Soi),
 }
 
-/// The two models.
+/// The models.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Family {
     Bsim3,
     Bsim4,
+    Soi(Soi),
 }
 
 impl Family {
@@ -52,6 +61,8 @@ impl Family {
             Some(Self::Bsim3)
         } else if level == 14.0 || level == 54.0 {
             Some(Self::Bsim4)
+        } else if level == 10.0 || level == 58.0 {
+            Some(Self::Soi(Soi::V4))
         } else {
             None
         }
@@ -64,7 +75,7 @@ impl Family {
     }
 }
 
-/// Whether `level` of an `nmos` or `pmos` card means BSIM3 or BSIM4.
+/// Whether `level` of an `nmos` or `pmos` card means a model of this crate.
 #[must_use]
 pub fn is_bsim_level(level: f64) -> bool {
     Family::of_level(level).is_some()
@@ -76,6 +87,13 @@ pub fn is_bsim(card: &ModelCard) -> bool {
     Family::of(card).is_some()
 }
 
+/// Whether `card` is for a transistor on an insulator, which has four to seven
+/// nodes.
+#[must_use]
+pub fn is_on_insulator(card: &ModelCard) -> bool {
+    matches!(Family::of(card), Some(Family::Soi(_)))
+}
+
 impl Version {
     /// The model that `card` asks for on behalf of the element `instance`.
     pub(crate) fn of(instance: &str, card: &ModelCard) -> SimResult<Self> {
@@ -83,7 +101,7 @@ impl Version {
             Err(device_error(instance, format!("model `{}`: {message}", card.name)))
         };
         let Some(family) = Family::of(card) else {
-            return refuse("this is not a BSIM3 or BSIM4 model".to_owned());
+            return refuse("this is not a BSIM model".to_owned());
         };
         let text = match card.params.get("version") {
             None => None,
@@ -94,6 +112,8 @@ impl Version {
         };
         let release = text.as_deref();
         let (version, supported) = match family {
+            // Each has one release, and `version` is not used, as in ngspice.
+            Family::Soi(model) => return Ok(Self::Soi(model)),
             Family::Bsim3 => (bsim3(release).map(Self::Bsim3), "BSIM3 has 3.2 to 3.2.4 and 3.3"),
             Family::Bsim4 => (bsim4(release).map(Self::Bsim4), "BSIM4 has 4.0 to 4.8"),
         };
