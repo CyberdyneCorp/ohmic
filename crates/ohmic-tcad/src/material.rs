@@ -8,10 +8,16 @@ use crate::card::Card;
 
 /// Permittivity of silicon in F/cm.
 const SILICON_PERMITTIVITY: f64 = 1.0359e-12;
-/// Density of states of a band with the mass of a free electron, at 1 K in 1/(cm3 K^1.5).
-const FREE_STATES: f64 = 4.825e15;
-/// How deep the traps lie that shorten the lifetimes in the heat, in volts.
-const LIFETIME_ENERGY: f64 = 0.1;
+/// Permittivity of vacuum in F/cm.
+const VACUUM_PERMITTIVITY: f64 = 8.854e-14;
+/// A permittivity above this is relative to that of vacuum, as in ngspice.
+const LARGEST_PERMITTIVITY: f64 = 0.1;
+/// Density of states of a band with the mass of a free electron, at the temperature where
+/// the constants were measured, in 1/cm3.
+const FREE_STATES: f64 = 2.509e19;
+/// How deep the traps lie that shorten the lifetimes in the heat, in units of `k T` at the
+/// temperature where the constants were measured.
+const LIFETIME_ENERGY: f64 = 3.8667;
 /// Exponents of the temperature in the Auger coefficients.
 const AUGER_EXPONENTS: [f64; 2] = [0.14, 0.18];
 
@@ -117,6 +123,9 @@ impl Material {
         for (name, place) in positive {
             *place = card.positive(name)?.unwrap_or(*place);
         }
+        if material.permittivity > LARGEST_PERMITTIVITY {
+            material.permittivity *= VACUUM_PERMITTIVITY;
+        }
         material.gap_slope = card.number("deg.dt").unwrap_or(material.gap_slope);
         let positive_pairs = [
             (["eg.nref", "eg.pref"], &mut material.narrowing_reference),
@@ -146,12 +155,12 @@ impl Material {
         let volts = thermal_voltage(kelvin);
         let bend = |kelvin: f64| kelvin * kelvin / (kelvin + self.gap_reference);
         let gap = self.gap + self.gap_slope * (bend(nominal) - bend(kelvin));
-        let [electrons, holes] = [0, 1].map(|band| match self.states[band] {
-            Some(states) => states * (kelvin / nominal).powf(1.5),
-            None => FREE_STATES * (kelvin * silicon_mass(band, kelvin)).powf(1.5),
-        });
-        let faster = (LIFETIME_ENERGY * (1.0 / volts - 1.0 / thermal_voltage(nominal))).exp();
         let ratio = kelvin / nominal;
+        let [electrons, holes] = [0, 1].map(|band| match self.states[band] {
+            Some(states) => states * ratio.powf(1.5),
+            None => FREE_STATES * (ratio * silicon_mass(band, kelvin)).powf(1.5),
+        });
+        let faster = (LIFETIME_ENERGY * (1.0 / ratio - 1.0)).exp();
         Warm {
             thermal_voltage: volts,
             intrinsic: (electrons * holes).sqrt() * (-gap / (2.0 * volts)).exp(),
@@ -198,21 +207,31 @@ mod tests {
         assert!((value / expected - 1.0).abs() < 1e-3, "{value} is not {expected}");
     }
 
-    /// ngspice 47, `output material`, at -20, 27 and 100 °C.
+    /// ngspice 47, `output material`, at -20 to 100 °C, with `tnom` of 27, 0 and 50 °C.
     #[test]
     fn silicon_has_the_constants_of_ngspice() {
         let material = Material::read(&mut Card::parse("material num=1 silicon").unwrap()).unwrap();
         let table = [
-            (253.15, 1.1482e8, 6.6970e-5, 1.7576e-31),
-            (300.15, 1.1376e10, 3.0000e-5, 1.8000e-31),
-            (373.15, 1.5913e12, 1.2628e-5, 1.8557e-31),
+            (300.15, 253.15, 1.1482e8, 6.6970e-5, 1.7576e-31),
+            (300.15, 300.15, 1.1376e10, 3.0000e-5, 1.8000e-31),
+            (300.15, 373.15, 1.5913e12, 1.2628e-5, 1.8557e-31),
+            (273.15, 300.15, 1.4916e10, 2.0211e-5, 1.8239e-31),
+            (323.15, 300.15, 9.0720e9, 4.1863e-5, 1.7815e-31),
+            (323.15, 373.15, 1.2981e12, 1.6629e-5, 1.8366e-31),
         ];
-        for (kelvin, intrinsic, lifetime, auger) in table {
-            let warm = material.at(kelvin, 300.15);
+        for (nominal, kelvin, intrinsic, lifetime, auger) in table {
+            let warm = material.at(kelvin, nominal);
             close(warm.intrinsic, intrinsic);
             close(warm.lifetime[0], lifetime);
             close(warm.auger[0], auger);
         }
+    }
+
+    #[test]
+    fn the_permittivity_may_be_relative() {
+        let of = |text: &str| Material::read(&mut Card::parse(text).unwrap()).unwrap().permittivity;
+        close(of("material silicon permittivity=11.7"), SILICON_PERMITTIVITY);
+        close(of("material silicon permittivity=5e-13"), 5e-13);
     }
 
     /// From the product of the concentrations that ngspice 47 writes at equilibrium.

@@ -195,6 +195,9 @@ fn read_domains(cards: &mut Sorted, nodes: &[f64]) -> Result<Vec<Domain>, Proble
         let number = card.count("number")?.unwrap_or(domains.len() as u32 + 1);
         let low = card.number("x.low").unwrap_or(f64::NEG_INFINITY);
         let high = card.number("x.high").unwrap_or(f64::INFINITY);
+        if low > high {
+            return Err(format!("`x.low` = {low} is above `x.high` = {high}"));
+        }
         if domains.first().is_some_and(|first| first.material != material) {
             return Err("a device of several materials is not supported yet".to_owned());
         }
@@ -219,15 +222,17 @@ fn domain_at(domains: &[Domain], x: f64) -> Option<u32> {
 
 fn read_material(cards: &mut Sorted, wanted: u32) -> Result<(Material, Mobility), Problem> {
     let mut found = None;
-    let mut others = Vec::new();
+    let mut known = Vec::new();
     cards.each("material", |card| {
         let number = card.count("number")?.ok_or("a material needs its `number`")?;
+        if known.contains(&number) {
+            return Err(format!("two `material` cards have the number {number}"));
+        }
+        known.push(number);
         let material = Material::read(card)?;
         let idle = card.without_effect(&["affinity", "arichn", "arichp"]);
         if number == wanted {
             found = Some(material);
-        } else {
-            others.push(number);
         }
         Ok(idle)
     })?;
@@ -238,7 +243,7 @@ fn read_material(cards: &mut Sorted, wanted: u32) -> Result<(Material, Mobility)
     cards.each("mobility", |card| {
         let number = card.count("material")?.ok_or("a mobility needs its `material`")?;
         if number != wanted {
-            if !others.contains(&number) {
+            if !known.contains(&number) {
                 return Err(format!("no `material` card has the number {number}"));
             }
             return Mobility::of(material.semiconductor).change(card).map(|_| Vec::new());
@@ -300,6 +305,11 @@ fn read_doping(
     let (mut net, mut total) = (vec![0.0; nodes.len()], vec![0.0; nodes.len()]);
     cards.each("doping", |card| {
         let profile = Profile::read(card)?;
+        let is_known =
+            |wanted: &f64| domains.iter().any(|domain| f64::from(domain.number) == *wanted);
+        if let Some(wanted) = profile.domains.iter().flatten().find(|wanted| !is_known(wanted)) {
+            return Err(format!("no `domain` card has the number {wanted}"));
+        }
         for (at, &x) in nodes.iter().enumerate() {
             let is_meant = profile.domains.as_ref().is_none_or(|wanted| {
                 domain_at(domains, x).is_some_and(|number| wanted.contains(&f64::from(number)))
@@ -375,6 +385,9 @@ mod tests {
             ("doping erfc n.type conc=1", "needs a shape"),
             ("doping gauss conc=1 y.l=0", "`y.low`"),
             ("domain num=2 material=9", "several materials"),
+            ("domain num=2 material=2 x.l=1 x.h=0", "above `x.high`"),
+            ("material num=2 gaas", "two `material` cards"),
+            ("doping unif p.type conc=1 domains=1,9", "has the number 9"),
         ] {
             let problem = problem(card);
             assert_eq!(problem.card, Some(6), "{card}");

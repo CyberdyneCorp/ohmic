@@ -49,7 +49,9 @@ impl Profile {
             return Err("a doping profile is either `n.type` or `p.type`".to_owned());
         }
         card.flag("x.axis");
+        // The type gives the sign, whatever sign is written.
         let peak = card.number("concentration").ok_or("a doping profile needs `concentration`")?;
+        let peak = peak.abs();
         let [low, high] = ["x.low", "x.high"].map(|name| card.number(name));
         if let (Some(low), Some(high)) = (low, high)
             && low > high
@@ -72,8 +74,8 @@ impl Profile {
         let (low, high) = if self.fall == Fall::Uniform {
             (self.low.unwrap_or(start), self.high.unwrap_or(end))
         } else {
-            // Without one end, the constant part is a point.
-            let low = self.low.or(self.high).unwrap_or(start);
+            // Without one end, the constant part is a point, and without both the centre.
+            let low = self.low.or(self.high).unwrap_or((start + end) / 2.0);
             (low, self.high.unwrap_or(low))
         };
         let outside = (low - x).max(x - high).max(0.0);
@@ -95,6 +97,20 @@ const ROUNDING: f64 = 1e-9;
 mod tests {
     use super::*;
 
+    fn read(text: &str) -> Profile {
+        Profile::read(&mut Card::parse(&format!("doping {text}")).unwrap()).unwrap()
+    }
+
+    /// Also from the files of ngspice 47, on a mesh from 1 to 4 um.
+    #[test]
+    fn a_profile_without_a_place_is_in_the_centre() {
+        let profile = read("exp p.type conc=-1 char.l=0.5");
+        for (x, expected) in [(1.0, 0.050), (2.5, 1.0), (3.0, 0.368)] {
+            assert!((profile.at(x, [1.0, 4.0]) + expected).abs() < 1e-3, "{x}");
+        }
+        assert_eq!(read("unif p.type conc=1").at(4.0, [1.0, 4.0]), -1.0);
+    }
+
     /// The doping at every 0.2 um from 0 to 1.2 with a constant part from 0.4 to 0.8,
     /// as ngspice 47 writes it.
     #[test]
@@ -108,8 +124,7 @@ mod tests {
             ("gauss loc=-0.2", [0.6977, 0.8521, 0.9608, 0.9608, 0.9608, 0.8521, 0.6977]),
         ];
         for (shape, expected) in shapes {
-            let text = format!("doping {shape} p.type conc=1 x.l=0.4 x.h=0.8");
-            let profile = Profile::read(&mut Card::parse(&text).unwrap()).unwrap();
+            let profile = read(&format!("{shape} p.type conc=1 x.l=0.4 x.h=0.8"));
             for (index, expected) in expected.into_iter().enumerate() {
                 let value = -profile.at(0.2 * index as f64, [0.0, 2.0]);
                 assert!((value - expected).abs() < 1e-4, "{shape} {index}: {value}");

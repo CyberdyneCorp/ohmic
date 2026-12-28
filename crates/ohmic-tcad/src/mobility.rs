@@ -95,13 +95,12 @@ impl Mobility {
     }
 
     /// Changes what a `mobility` card says. Returns the parameters without effect.
+    ///
+    /// As in ngspice, a card is for majority electrons unless it says `hole` or `minority`,
+    /// and `vsat` and `vwarm` hold for both kinds of a carrier.
     pub(crate) fn change(&mut self, card: &mut Card) -> Result<Vec<&'static str>, String> {
-        let mut pair = |one, other| {
-            let given = [one, other].map(|name| card.flag(name) == Some(true));
-            if given == [false, false] { [true, true] } else { given }
-        };
-        let carriers = pair("electron", "hole");
-        let [majority, minority] = pair("majority", "minority");
+        let [_, _, is_hole, is_minority] =
+            ["electron", "majority", "hole", "minority"].map(|name| card.flag(name) == Some(true));
         if let Some(model) = card.word("concmodel")
             && !matches!(&*model, "ct" | "ar" | "uf" | "ga")
         {
@@ -121,37 +120,21 @@ impl Mobility {
                 }
             };
         }
-        let used = [carriers[0] && majority, carriers[1] && minority];
+        let carrier = usize::from(is_hole);
+        let Saturation { velocity, warm, .. } = &mut self.saturation[carrier];
+        for (name, place) in [("vsat", velocity), ("vwarm", warm)] {
+            *place = card.positive(name)?.unwrap_or(*place);
+        }
         const SCATTERING: [&str; 4] = ["mumax", "mumin", "ntref", "ntexp"];
-        for (scattering, _) in self.scattering.iter_mut().zip(used).filter(|(_, used)| *used) {
-            let places = [
-                &mut scattering.most,
-                &mut scattering.least,
-                &mut scattering.reference,
-                &mut scattering.exponent,
-            ];
-            for (name, place) in SCATTERING.into_iter().zip(places) {
-                *place = card.positive(name)?.unwrap_or(*place);
-            }
+        // Only majority electrons and minority holes are used in one dimension.
+        if is_hole != is_minority {
+            return Ok(card.without_effect(&SCATTERING));
         }
-        const SATURATION: [&str; 2] = ["vsat", "vwarm"];
-        let changed =
-            self.saturation.iter_mut().zip(carriers).filter(|(_, used)| *used && majority);
-        for (saturation, _) in changed {
-            for (name, place) in
-                SATURATION.into_iter().zip([&mut saturation.velocity, &mut saturation.warm])
-            {
-                *place = card.positive(name)?.unwrap_or(*place);
-            }
+        let Scattering { most, least, reference, exponent } = &mut self.scattering[carrier];
+        for (name, place) in SCATTERING.into_iter().zip([most, least, reference, exponent]) {
+            *place = card.positive(name)?.unwrap_or(*place);
         }
-        let mut idle = Vec::new();
-        if used == [false, false] {
-            idle.extend(card.without_effect(&SCATTERING));
-        }
-        if !majority {
-            idle.extend(card.without_effect(&SATURATION));
-        }
-        Ok(idle)
+        Ok(Vec::new())
     }
 
     /// The mobilities without a field, which depend on the total doping if `by_doping`.
@@ -195,9 +178,26 @@ mod tests {
         let mut change = |text: &str| mobility.change(&mut Card::parse(text).unwrap());
         assert_eq!(change("mobility elec major mumax=1000 vsat=1e7"), Ok(vec![]));
         assert_eq!(change("mobility hole major mumax=1 vsat=2e7"), Ok(vec!["mumax"]));
-        assert_eq!(change("mobility hole minor mumax=400 vsat=1"), Ok(vec!["vsat"]));
+        assert_eq!(change("mobility hole minor mumax=400"), Ok(vec![]));
         assert!(change("mobility concmod=sg").unwrap_err().contains("not `sg` yet"));
         assert_eq!(mobility.low_field(0.0, true), [1000.0, 400.0]);
         assert_eq!(mobility.saturation.map(|carrier| carrier.velocity), [1e7, 2e7]);
+    }
+
+    /// Resistors of both types in ngspice 47 tell which of the four mobilities changed.
+    #[test]
+    fn a_card_without_a_carrier_is_for_majority_electrons() {
+        let table = [
+            ("mumax=10 vsat=1e6", [10.0, 500.0], [1e6, 9e6]),
+            ("elec hole mumax=10 vsat=1e6", [1340.0, 500.0], [1.38e7, 1e6]),
+            ("major minor mumax=10 vsat=1e6", [1340.0, 500.0], [1e6, 9e6]),
+            ("hole major minor mumax=10 vsat=1e6", [1340.0, 10.0], [1.38e7, 1e6]),
+        ];
+        for (text, free, velocities) in table {
+            let mut mobility = Mobility::of(Semiconductor::Silicon);
+            mobility.change(&mut Card::parse(&format!("mobility {text}")).unwrap()).unwrap();
+            assert_eq!(mobility.low_field(0.0, false), free, "{text}");
+            assert_eq!(mobility.saturation.map(|carrier| carrier.velocity), velocities, "{text}");
+        }
     }
 }

@@ -36,14 +36,23 @@ fn diode(models: &str) -> Structure {
 }
 
 /// A step junction with the p side to the left, in 1/cm3 and micrometres.
-fn step_junction([left, right]: [f64; 2], [middle, end]: [f64; 2], more: &[&str]) -> Structure {
+fn step_junction(doping: [f64; 2], places: [f64; 2], more: &[&str]) -> Structure {
+    step_junction_of("silicon", doping, places, more)
+}
+
+fn step_junction_of(
+    material: &str,
+    [left, right]: [f64; 2],
+    [middle, end]: [f64; 2],
+    more: &[&str],
+) -> Structure {
     let mesh = [
         "x.mesh loc=0 n=1".to_owned(),
         format!("x.mesh loc={middle} n=401"),
         format!("x.mesh loc={end} n=1201"),
         format!("doping unif p.type conc={left:e} x.l=0 x.h={middle}"),
         format!("doping unif n.type conc={right:e} x.l={middle} x.h={end}"),
-        "material num=1 silicon".to_owned(),
+        format!("material num=1 {material}"),
     ];
     let cards: Vec<&str> = mesh.iter().map(String::as_str).chain(more.iter().copied()).collect();
     device(&cards)
@@ -132,8 +141,8 @@ fn a_short_diode_has_the_ideal_current() {
 #[test]
 fn holes_decay_with_their_diffusion_length_in_a_long_diode() {
     let time = 1e-8;
-    let material = "material num=1 silicon tn=1e-8 tp=1e-8";
-    let device = step_junction([1e18, 1e16], [1.0, 60.0], &[material, "models srh"]);
+    let material = "silicon tn=1e-8 tp=1e-8";
+    let device = step_junction_of(material, [1e18, 1e16], [1.0, 60.0], &["models srh"]);
     let points = at(&device, 0.4);
     let zero = device.equilibrium().unwrap();
     let length = (500.0 * VOLTS * time).sqrt() * 1e4;
