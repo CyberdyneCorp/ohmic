@@ -264,6 +264,17 @@ test("the end of a simulation does not hide a mistake that was made meanwhile", 
   expect(part("readings").textContent).toContain("no such element");
 });
 
+test("a run that somebody asks for is told apart from one that begins by itself", async () => {
+  const asked = vi.fn();
+  bench.on("run", asked);
+  bench.open(divider, { run: true });
+  expect(asked).toHaveBeenCalledTimes(1);
+  type("Mine\nR1 a 0 6\n.op\n");
+  await pause();
+  expect(simulator.run).toHaveBeenCalledTimes(2);
+  expect(asked).toHaveBeenCalledTimes(1);
+});
+
 test("a simulation with a limit is stopped, and says so", async () => {
   isSlow = true;
   bench.open(divider, { run: true, atMost: 5000 });

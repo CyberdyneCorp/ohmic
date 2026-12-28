@@ -164,6 +164,7 @@ class Workbench implements WorkbenchHandle {
   }
 
   run({ atMost }: RunOptions = {}): void {
+    this.#events.emit("run", null);
     this.#start(false);
     if (atMost === undefined) return;
     this.#limit = setTimeout(() => {
