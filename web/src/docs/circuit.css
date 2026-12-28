@@ -84,6 +84,11 @@
   }
 }
 
+/* With large text, the button goes below the choice. */
+.circuit .readings-export {
+  flex-wrap: wrap;
+}
+
 .code-line {
   display: block;
 }

@@ -89,6 +89,20 @@ test("a slider moves the numbers, by keyboard, and the first curve stays", async
   check();
 });
 
+test("a netlist that fails on purpose shows its error again after a step", async ({ page }) => {
+  const check = await open(page, "docs/tutorial/trouble/");
+  await see(page);
+  await expect(result(page).getByText("The netlist cannot run")).toBeVisible();
+  const step = page.locator(".step").first();
+  await step.getByRole("button").click();
+  await expect(step.getByText("Finished")).toBeVisible();
+  await expect(result(page).getByText("Finished")).toBeVisible();
+  await step.getByRole("button", { name: "Undo" }).click();
+  await expect(result(page).getByText("The netlist cannot run")).toBeVisible();
+  await expect(result(page).getByText("Finished")).toHaveCount(0);
+  check();
+});
+
 test("a step makes its change, shows what is different, and is undone", async ({ page }) => {
   const check = await open(page, FIRST);
   const step = page.locator(".step", { has: page.getByRole("button", { name: "Try R2 out 0 2k" }) });
@@ -114,6 +128,18 @@ test("large text fits a phone, also with an open step", async ({ page }) => {
   await expect(step.locator(".step-numbers, canvas").first()).toBeVisible();
   await see(page, 1);
   await expect(page.locator(".live-controls").first()).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
+test("large text leaves room for the results that come by themselves", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  await open(page, "docs/tutorial/digital/");
+  await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
+  await page.getByText("Answer", { exact: true }).click();
+  for (let index = 0; index < (await page.locator("[data-circuit]").count()); index++) {
+    await see(page, index);
+    await expect(result(page, index).getByRole("button", { name: "Save as CSV" })).toBeVisible();
+  }
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
 
