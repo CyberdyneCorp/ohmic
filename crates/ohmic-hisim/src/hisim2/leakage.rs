@@ -120,6 +120,10 @@ impl Law {
         let area = size.length * size.whole_width;
         let [root, cube] = self.heat.tunnel_gap;
         let charge = (channel.mobile + size.oxide * LEAST_OVERDRIVE) / self.heat.charge;
+        // The layer of a doped channel can have less electrons than donors.
+        if charge.value <= 0.0 {
+            return Dual::constant(0.0);
+        }
         let factor = p.gleak1 / root * CHARGE * area * plain.gleak7 / (plain.gleak7 + area);
         let by_drain = p.gleak6 / (p.gleak6 + frame.drain);
         factor * by_drain * charge.sqrt() * tunnelled(field, p.gleak2 * cube, 1.0)

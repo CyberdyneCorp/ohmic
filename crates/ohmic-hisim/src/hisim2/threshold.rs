@@ -296,7 +296,8 @@ impl Law {
         /// Gate voltage of the test.
         const GATE: f64 = 2.0;
         let (plain, p, size, heat) = (&card.plain, &self.p, &self.size, &self.heat);
-        if p.sc3 == 0.0 || plain.sc3vbs >= 0.0 {
+        // Without a pocket the original has no number to compare with.
+        if p.sc3 == 0.0 || plain.sc3vbs >= 0.0 || plain.lp == 0.0 {
             return None;
         }
         let bulk = plain.sc3vbs;

@@ -90,7 +90,7 @@ vary vbi 0.9 1.2
 vary vfbcl -0.01 0.01
 vary vfbclp 0.5 1.5
 vary parl2 0 2e-8
-vary lp 0 1e-7
+vary lp 1e-8 1e-7
 vary nsubpl 0.01 0.5
 vary nsubpfac 0.3 1
 vary nsubpdlt 0.001 0.1
