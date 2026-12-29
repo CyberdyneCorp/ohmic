@@ -18,6 +18,7 @@ the crates. All crates have the same version.
 ### Changed
 
 - For programs in Rust: `SimWarning::Failure`, `RemarkKind::Failure` and `Notice::Failure` are new, and so are cases to handle in a `match`.
+- Digital modules save less at each step, only what has changed of the events that are planned.
 
 ### Fixed
 

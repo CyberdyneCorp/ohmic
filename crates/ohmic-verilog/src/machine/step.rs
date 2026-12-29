@@ -222,6 +222,7 @@ impl State {
         }
     }
 
+    #[inline(always)]
     pub(super) fn assign(&mut self, design: &Design, target: &Target, value: &Bits) {
         if let [part] = &target.parts[..]
             && let Some(start) = part.fixed()

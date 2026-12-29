@@ -110,7 +110,7 @@ impl State {
         if delay == 0 {
             self.reactive_later.push(write);
         } else if let Some(at) = self.now.checked_add(delay) {
-            self.future.entry(at).or_default().push(Event::Late(Box::new(write)));
+            self.future.add(at, Event::Late(Box::new(write)));
         }
     }
 

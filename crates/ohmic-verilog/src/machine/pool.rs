@@ -247,7 +247,7 @@ impl State {
             pool.mark(data, bits);
         }
         // Values on their way to a signal. Only whole ones come here.
-        let waiting = self.future.values().flatten().chain(&self.active).chain(&self.inactive);
+        let waiting = self.future.events().chain(&self.active).chain(&self.inactive);
         let waiting = waiting.chain(&self.reactive).chain(&self.reactive_idle);
         let writes = waiting.filter_map(|event| match event {
             Event::Write(write) => Some(write),
