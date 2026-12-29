@@ -12,12 +12,12 @@ and what becomes of its example netlists in [another list](ngspice-examples.md).
 
 | Verdict | Meaning | Items |
 | --- | --- | --- |
-| same | Both programs give the same results | 531 |
-| better | The results differ, or only Ohmic has some, for a reason that speaks for Ohmic | 35 |
-| different | They differ for another reason, or Ohmic wants it written in another way | 41 |
-| missing | Ohmic does not have it, and says so with an error or a warning | 48 |
-| left out | The same, on purpose | 45 |
-| all | | 700 |
+| same | Both programs give the same results | 535 |
+| better | The results differ, or only Ohmic has some, for a reason that speaks for Ohmic | 37 |
+| different | They differ for another reason, or Ohmic wants it written in another way | 42 |
+| missing | Ohmic does not have it, and says so with an error or a warning | 39 |
+| left out | The same, on purpose | 48 |
+| all | | 701 |
 
 ## The netlist
 
@@ -58,7 +58,7 @@ and what becomes of its example netlists in [another list](ngspice-examples.md).
 | --- | --- | --- | --- | --- |
 | 2.8 | `.include` | Puts another file in place of the line | same |  |
 | 2.8 | `.inc` with quotes | The same for a name with spaces | same |  |
-| 2.8 | `.incpslt` | The same for a file in the dialects of PSpice and LTspice, whatever the netlist has | missing | A netlist and its files have one dialect; convert the file, or choose the dialect for all |
+| 2.8 | `.incpslt` | The same for a file in the dialects of PSpice and LTspice, whatever the netlist has | missing | An error. Subcircuits, expressions and models follow the one dialect of the netlist; convert the file, or choose the dialect for all |
 | 2.8 | `.lib file name` | One section of a library | same |  |
 | 2.8 | `.lib file` | The whole file, in the dialect of PSpice | same |  |
 
@@ -116,8 +116,8 @@ and what becomes of its example netlists in [another list](ngspice-examples.md).
 | 2.11.5 | `sgn` | The sign | same |  |
 | 2.11.5 | `sqr` | The square | same |  |
 | 2.11.5 | `ternary_fcn` | One of two values | same |  |
-| 2.11.5 | `var` | The value of a variable of scripts | missing | Give the value with `.param`; scripts read parameters by `.csparam` |
-| 2.11.5 | `vec` | The value of a vector of scripts | missing | Give the value with `.param`; scripts read parameters by `.csparam` |
+| 2.11.5 | `var` | The value of a variable of scripts | left out | The netlist is read before any script runs, so that no variable has a value yet. Give the value with `.param`; scripts read parameters by `.csparam` |
+| 2.11.5 | `vec` | The value of a vector of scripts | left out | The netlist is read before any script runs, so that there is no vector yet. Give the value with `.param`; scripts read parameters by `.csparam` |
 | 2.11.5 | `defined` | A reserved word without a function | same |  |
 | 2.11.5 | `gauss` | A normal distribution with a relative width | same |  |
 | 2.11.5 | `agauss` | A normal distribution | same |  |
@@ -159,7 +159,7 @@ and what becomes of its example netlists in [another list](ngspice-examples.md).
 | 3.3.1 | `kf= af= ef= wf= lf=` of the model | Flicker noise | same |  |
 | 3.3.1 | `r='expression'` | A value that follows voltages, currents, `time` and `temper` | same |  |
 | 3.3.1 | An expression without `r=` | The same | same |  |
-| 3.3.1 | `noisy=1` with an expression | Gives such a resistor its noise | missing | Such a resistor never has noise; use a resistor with a number |
+| 3.3.1 | `noisy=1` with an expression | Gives such a resistor its noise | same |  |
 | 3.3.1 | `hertz` in the expression | A value that follows the frequency | same |  |
 
 ## Capacitors
@@ -539,7 +539,7 @@ and what becomes of its example netlists in [another list](ngspice-examples.md).
 | 11.1 | `temp tnom` | Temperatures of the circuit and of the models | same |  |
 | 11.1 | `badmos3` | An older transistor of level 3 | missing | A warning. The older level 3 has a jump in its current |
 | 11.1 | `diode_cj0 diode_rser` | Values for diodes without their own | missing | A warning. They have no effect in ngspice 47 either |
-| 11.1 | `warn maxwarns` | Messages when a device leaves its ratings (11.5) | missing | A warning; ratings of devices are not checked |
+| 11.1 | `warn maxwarns` | Messages when a device leaves its ratings (11.5) | different | The same ratings are found, in other words and with voltages between the terminals of the device. Parallel devices share current and power, which ngspice compares as one |
 
 ## Options about printing and solving
 
@@ -605,10 +605,11 @@ and what becomes of its example netlists in [another list](ngspice-examples.md).
 | 11.4 | `integ` | Area | same |  |
 | 11.4 | `param=` | From other measurements | same |  |
 | 11.4 | `par('...')` | An expression | same |  |
+| 11.4 | `par('...')` with a function | An expression with functions of the netlist | same |  |
 | 11.4 | `deriv` | Slope | better | ngspice prints nothing |
 | 11.4 | `ac` with `vm vdb` | Over the frequency | same |  |
 | 11.4 | `dc` | Over a sweep | same |  |
-| 11.4 | `sp` | Over a spectrum | missing | A warning; `meas sp` of a script works on a spectrum |
+| 11.4 | `sp` | Over scattering parameters | better | ngspice does no `.meas sp` of a netlist; a spectrum is measured by `meas sp` of a script in both |
 
 ## Output of a batch run
 
@@ -713,7 +714,7 @@ and what becomes of its example netlists in [another list](ngspice-examples.md).
 | 13.5.3 | `alter dev param = [ ... ]` | Changes the numbers of a waveform | same |  |
 | 13.5.5 | `alterparam` | Changes a parameter of the netlist | same |  |
 | 13.5.4 | `altermod` | Changes a model | same |  |
-| 13.5.4 | `altermod mod file=` | Takes the parameters of models from a file | missing | An error |
+| 13.5.4 | `altermod mod file=` | Takes the parameters of models from a file | better | ngspice loses the first parameter of the card, here `n` |
 | 13.5.6 | `asciiplot` | A drawing of letters | different | A warning; `ohmic tui` draws in the terminal |
 | 13.5.7 | `aspice` | Another process of ngspice | left out | An error; a script starts no programs without `--allow-shell` |
 | 13.5.8 | `bg_ctrl bg_halt bg_run` | Runs beside a program that has ngspice as a library | different | `ohmic-session` runs in any thread and can be cancelled |
@@ -866,16 +867,16 @@ and what becomes of its example netlists in [another list](ngspice-examples.md).
 | 13.7 | `wr_singlescale wr_vecnames` | Shape of `wrdata` | same |  |
 | 13.7 | `auto_bridge` | Bridges between analog and digital parts | missing | A warning |
 | 13.7 | `digital_delay_type` | Kind of digital delays | missing | A warning |
-| 13.7 | `enable_noisy_r` | Noise of resistances that are expressions | missing | A warning |
+| 13.7 | `enable_noisy_r` | Noise of resistances that are expressions | same |  |
 | 13.7 | `measoutfile` | A file for measurements | missing | A warning |
 | 13.7 | `modelcard` | Another name for `.model` | missing | A warning |
-| 13.7 | `no_auto_gnd` | `gnd` is no longer ground | missing | A warning |
+| 13.7 | `no_auto_gnd` | `gnd` is no longer ground | left out | A warning. ngspice obeys it only in its file `.spiceinit`, before a netlist is read, and Ohmic reads no such file. Give the node another name |
 | 13.7 | `nopadding` | Raw files without filling | missing | A warning |
 | 13.7 | `noparse` | A netlist that is only read | missing | A warning |
 | 13.7 | `nosavecurrents` | No currents of devices | missing | A warning |
 | 13.7 | `nostepsizelimit` | Longer steps | missing | A warning |
 | 13.7 | `nosubckt` | Subcircuits stay as they are | missing | A warning |
-| 13.7 | `notrnoise` | No noise over time | missing | A warning |
+| 13.7 | `notrnoise` | No noise over time | same |  |
 | 13.7 | `plainlet` | `let` without expressions | missing | A warning |
 | 13.7 | `plainwrite` | `write` without expressions | missing | A warning |
 | 13.7 | `rsdiode` | A resistance for all diodes | missing | A warning |

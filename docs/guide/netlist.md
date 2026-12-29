@@ -235,6 +235,8 @@ Besides what the table of elements shows, these can follow as `name=value`:
 - **`tc1`** and **`tc2`** multiply the value by `1 + tc1 d + tc2 d²`, where `d` is the distance from `tnom`. A resistor with
   **`tce`** has the factor `1.01^(tce d)` instead.
 - **`ac`** is another resistance for small-signal analyses. **`noisy=0`** makes a resistor without noise.
+  A resistor whose value is an expression has noise only with **`noisy=1`**, or after `set enable_noisy_r` in a script: white
+  noise of the resistance at the operating point.
 - **`l`** and **`w`** of resistors and capacitors need a [model](#passive-elements-by-size).
 - **`area`** scales a junction, and **`pj`** is its perimeter. `areab` and `areac` are the areas of base and collector.
 - **`ad as pd ps`** are the areas and perimeters of drain and source, and **`nrd nrs`** their lengths in squares, for `rsh` of the model.
@@ -681,7 +683,7 @@ Give `avc2` together with `avc1`. Without it the avalanche has a gain of about `
 above a gain of one a circuit can have several solutions, of which one is reported.
 
 `vrt`, the depletion of the whole collector, is an error unless it is zero. `ebbe`, which follows from `vbbe` and `nbbe`, `vers`,
-`vref` and ratings such as `bvce` have no effect and give a warning; `vers=1.2` does not.
+`vref`, and [ratings](accuracy.md#ratings-of-devices) such as `bvce` without `.option warn=1`, have no effect and give a warning; `vers=1.2` does not.
 
 ### MOS levels 1 to 3 and 9
 

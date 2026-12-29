@@ -8,6 +8,7 @@ use ohmic_syntax::{Environment, Expr, Function, Symbol};
 
 use crate::code;
 use crate::token::Token;
+use crate::{Functions, Names};
 
 /// Why a statement has no value.
 #[derive(Clone, Debug, PartialEq)]
@@ -29,13 +30,23 @@ impl From<Diagnostic> for Failure {
 pub(crate) struct Scope {
     pub(crate) values: HashMap<String, f64>,
     failed: Vec<String>,
+    functions: Functions,
     pub(crate) dialect: Dialect,
 }
 
 impl Scope {
-    pub(crate) fn new(parameters: &HashMap<String, f64>, dialect: Dialect) -> Self {
-        let values = parameters.iter().map(|(name, value)| (name.to_lowercase(), *value));
-        Self { values: values.collect(), failed: Vec::new(), dialect }
+    pub(crate) fn new(names: Names<'_>) -> Self {
+        let values = names.parameters.iter().map(|(name, value)| (name.to_lowercase(), *value));
+        Self {
+            values: values.collect(),
+            failed: Vec::new(),
+            functions: names.functions.clone(),
+            dialect: names.dialect,
+        }
+    }
+
+    pub(crate) fn function(&self, name: &str) -> Option<Arc<Function>> {
+        self.functions.get(name).cloned()
     }
 
     /// Records the outcome of a statement for those that follow.
@@ -64,7 +75,7 @@ impl Scope {
         {
             return Err(Failure::Unmeasured(format!("it depends on `{name}`, which has no value")));
         }
-        Ok(expression.eval_in(&mut Parameters(&self.values))?)
+        Ok(expression.eval_in(&mut Parameters(self))?)
     }
 
     /// Evaluates one word: a number, a quoted expression or an unquoted one.
@@ -75,15 +86,15 @@ impl Scope {
 }
 
 /// The names of a scope for expressions that mean the same as in `.param`.
-struct Parameters<'a>(&'a HashMap<String, f64>);
+struct Parameters<'a>(&'a Scope);
 
 impl Environment for Parameters<'_> {
     fn name(&mut self, name: &str) -> Option<Symbol> {
-        self.0.get(&name.to_lowercase()).copied().map(Symbol::Constant)
+        self.0.values.get(&name.to_lowercase()).copied().map(Symbol::Constant)
     }
 
-    fn function(&mut self, _: &str) -> Option<Arc<Function>> {
-        None
+    fn function(&mut self, name: &str) -> Option<Arc<Function>> {
+        self.0.function(name)
     }
 
     fn is_parameter(&self) -> bool {

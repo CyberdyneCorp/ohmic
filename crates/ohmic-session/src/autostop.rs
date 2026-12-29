@@ -5,10 +5,10 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use ohmic_base::{Dialect, SimResult, Span};
 use ohmic_circuit::Deck;
-use ohmic_measure::Measurement;
+use ohmic_measure::{Functions, Measurement, Names};
 use ohmic_results::{ResultSink, TableInfo};
 
-use crate::keep::{KeepSink, Names};
+use crate::keep::{self, KeepSink};
 
 /// Points between a complete set of measurements and the look that confirms it.
 const CONFIRMING: usize = 3;
@@ -17,6 +17,7 @@ const CONFIRMING: usize = 3;
 pub(crate) struct Watcher {
     measures: Vec<(String, Span)>,
     parameters: HashMap<String, f64>,
+    functions: Functions,
     dialect: Dialect,
     seen: Mutex<Seen>,
 }
@@ -32,10 +33,11 @@ struct Seen {
 impl Watcher {
     /// `None` if the netlist does not ask for it, or wants results of the whole time.
     pub(crate) fn new(deck: &Deck) -> Option<Self> {
-        let kept = KeepSink::new(Some(Names::of_measures(deck)));
+        let kept = KeepSink::new(Some(keep::Names::of_measures(deck)));
         (deck.stops_when_measured && deck.fourier.is_empty()).then(|| Self {
             measures: deck.measures.clone(),
             parameters: deck.parameters.clone(),
+            functions: deck.functions.clone(),
             dialect: deck.dialect,
             seen: Mutex::new(Seen { kept, rows: 0, next: CONFIRMING, found: None }),
         })
@@ -52,7 +54,9 @@ impl Watcher {
             return false;
         }
         let Some(table) = seen.kept.latest() else { return false };
-        let found = ohmic_measure::finished(&self.measures, table, &self.parameters, self.dialect);
+        let Self { parameters, functions, dialect, .. } = self;
+        let names = Names { parameters, functions, dialect: *dialect };
+        let found = ohmic_measure::finished(&self.measures, table, names);
         let wait = if found.is_some() { CONFIRMING } else { CONFIRMING.max(seen.rows / 50) };
         seen.next = seen.rows + wait;
         let is_confirmed = found.is_some() && seen.found == found;

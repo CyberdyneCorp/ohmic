@@ -146,6 +146,8 @@ pub(crate) struct Scopes {
     /// The folder of the main netlist.
     pub(crate) folder: PathBuf,
     pub(crate) dialect: Dialect,
+    /// Whether ratings of devices count: `.option warn=1`.
+    pub(crate) checks_ratings: bool,
     /// The option `gmin`, which expressions of `PSpice` can read.
     pub(crate) gmin: f64,
     /// What cards give to their elements, by the full name of the card.
@@ -190,6 +192,7 @@ impl Scopes {
             context: LoadContext::default(),
             folder: PathBuf::new(),
             dialect: Dialect::default(),
+            checks_ratings: false,
             gmin: Options::default().gmin,
             card_defaults: HashMap::new(),
             literal_bins: HashMap::new(),
@@ -710,6 +713,11 @@ impl Scopes {
         if let Some(span) = span {
             self.error(code::PARAMETER_CYCLE, message, span);
         }
+    }
+
+    /// The functions of the main circuit.
+    pub(crate) fn functions(&self) -> HashMap<String, Arc<Function>> {
+        self[ScopeId::MAIN].functions.clone()
     }
 
     /// The names an expression reads, those in the functions it calls included.

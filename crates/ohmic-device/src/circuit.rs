@@ -4,6 +4,7 @@ use std::num::NonZeroU32;
 
 use ohmic_base::Unknown;
 
+use crate::ratings::Ratings;
 use crate::{Detached, DeviceBatch, EventSide, Options, PullRequest, Recall, Topology};
 
 /// A circuit the engine can solve.
@@ -26,6 +27,8 @@ pub struct Circuit {
     /// The same devices apart from each other, if somebody wants to know the
     /// current into every terminal. A change of a device belongs into both.
     pub detached: Option<Box<Detached>>,
+    /// What the devices stand. An analysis reports where that is exceeded.
+    pub ratings: Ratings,
 }
 
 impl Circuit {

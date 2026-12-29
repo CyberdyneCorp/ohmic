@@ -9,9 +9,11 @@
 //! both as in ngspice.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use ohmic_base::{Diagnostic, Dialect, Span};
 use ohmic_results::Table;
+use ohmic_syntax::Function;
 
 pub mod code;
 mod evaluate;
@@ -45,7 +47,31 @@ pub fn evaluate(
     parameters: &HashMap<String, f64>,
     dialect: Dialect,
 ) -> (Vec<Measurement>, Vec<Diagnostic>) {
-    evaluate::evaluate(statements, table, parameters, dialect)
+    evaluate_in(statements, table, Names { parameters, functions: &Functions::new(), dialect })
+}
+
+/// The functions of `.func` by their names in lower case.
+pub type Functions = HashMap<String, Arc<Function>>;
+
+/// What expressions in measurements can use beside results.
+#[derive(Clone, Copy, Debug)]
+pub struct Names<'a> {
+    /// The parameters of the netlist.
+    pub parameters: &'a HashMap<String, f64>,
+    /// Its functions.
+    pub functions: &'a Functions,
+    /// The dialect of the expressions.
+    pub dialect: Dialect,
+}
+
+/// Like [`evaluate`], with the functions of a netlist.
+#[must_use]
+pub fn evaluate_in(
+    statements: &[(String, Span)],
+    table: &Table,
+    names: Names<'_>,
+) -> (Vec<Measurement>, Vec<Diagnostic>) {
+    evaluate::evaluate(statements, table, names)
 }
 
 /// The measurements for `table`, whose analysis has not ended yet, or `None` as long as more rows
@@ -55,10 +81,9 @@ pub fn evaluate(
 pub fn finished(
     statements: &[(String, Span)],
     table: &Table,
-    parameters: &HashMap<String, f64>,
-    dialect: Dialect,
+    names: Names<'_>,
 ) -> Option<Vec<Measurement>> {
-    evaluate::finished(statements, table, parameters, dialect)
+    evaluate::finished(statements, table, names)
 }
 
 #[cfg(test)]

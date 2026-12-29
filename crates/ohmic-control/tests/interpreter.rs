@@ -661,7 +661,7 @@ fn the_old_style_changes_several_parameters() {
         "altermod qm is 0.000000000000001",
     ];
     assert_eq!(notes.asked, expected);
-    assert!(shown.errors[0].contains("`altermod ... file=` is not supported"));
+    assert!(shown.errors[0].contains("does not take models from files"));
 }
 
 #[test]

@@ -45,6 +45,16 @@ pub struct DeviceInfo {
     pub model: Option<Arc<ModelCard>>,
 }
 
+/// What a script can turn on or off with a variable.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Switch {
+    /// `notrnoise`: the noise sources `trnoise` are silent.
+    NoNoiseOverTime,
+    /// `enable_noisy_r`: resistors whose value is an expression have noise.
+    NoisyExpressions,
+}
+
 /// A circuit that scripts can simulate and change. Every error is a sentence.
 pub trait Simulator {
     /// The title of the circuit.
@@ -101,6 +111,15 @@ pub trait Simulator {
 
     /// Changes a parameter of a model.
     fn alter_model(&mut self, model: &str, parameter: &str, value: f64) -> Result<(), String>;
+
+    /// Changes all numbers of a model that a file gives. Returns what there is to say about
+    /// those without an effect.
+    fn alter_model_from(&mut self, _model: &str, _file: &Path) -> Result<Vec<String>, String> {
+        Err("this simulator does not take models from files".to_owned())
+    }
+
+    /// Turns something on or off for all circuits from now on.
+    fn switch(&mut self, _switch: Switch, _is_on: bool) {}
 
     /// Changes a `.param`. It takes effect at the next [`reset`](Self::reset).
     fn alter_parameter(&mut self, name: &str, value: f64) -> Result<(), String>;

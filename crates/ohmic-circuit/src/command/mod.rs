@@ -37,6 +37,8 @@ pub(crate) struct Requests {
     pub(crate) measures: Vec<(String, Span)>,
     /// `.option autostop`.
     pub(crate) stops_when_measured: bool,
+    /// How often the rating of a device is reported.
+    pub(crate) most_warnings: Option<usize>,
     pub(crate) saves: Vec<Save>,
     /// What saves and `.four` show besides unknowns.
     pub(crate) derived: Vec<Derived>,

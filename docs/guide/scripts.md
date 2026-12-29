@@ -51,7 +51,7 @@ When results go to standard output as data, the text of the script goes to stand
 | Subject | Commands |
 | --- | --- |
 | Analyses | `op`, `dc`, `ac`, `tran`, `noise`, `tf`, `sens`, `pz`, `sp`, `disto`, `pss`, `hb`, `pnoise`, `loadpull` with the arguments of the dot statement; `run` |
-| Circuit | `alter r1 = 2k`, `alter v1 dc = 3`, `alter t1 z0 = 60`, `alter k1 = 0.9`, `alter @v1[pulse] = [ 0 5 0 1n 1n 5u 10u ]`, `altermod dm is = 1e-15`, `altermod r2 r = 2k` (the model of a device; the level and a parameter without effect on the model are errors), `alter v1 dc 3 ac 1` without equal signs for several parameters at once, `alterparam x = 2` and `alterparam sub x = 2` for a parameter of a subcircuit (need `reset`), `reset` (takes back `alter`, `altermod` and `option`), `option reltol = 1e-5`, `listing` |
+| Circuit | `alter r1 = 2k`, `alter v1 dc = 3`, `alter t1 z0 = 60`, `alter k1 = 0.9`, `alter @v1[pulse] = [ 0 5 0 1n 1n 5u 10u ]`, `altermod dm is = 1e-15`, `altermod dm dn file = more.txt` (all numbers from the cards of these names in a file, whose first line is a title), `altermod r2 r = 2k` (the model of a device; the level and a parameter without effect on the model are errors), `alter v1 dc 3 ac 1` without equal signs for several parameters at once, `alterparam x = 2` and `alterparam sub x = 2` for a parameter of a subcircuit (need `reset`), `reset` (takes back `alter`, `altermod` and `option`), `option reltol = 1e-5`, `listing` |
 | Devices | `show` lists quantities of devices at the last point, `show r1 m : gm id , #nm` those of `r1`, of all MOSFETs and of those with the model `nm`; after the colon stand names, `all`, or `+` for the usual ones and more. `showmod` does the same with the parameters that the netlist gives to models. `devhelp` lists the kinds of devices, `devhelp mosfet` what `show` knows of one, with `-csv` for a spreadsheet. `inventory` counts the devices |
 | Several circuits | `source file` and `circbyline line` add one, `setcirc` lists them and `setcirc 2` chooses one, `remcirc` removes the current one, `mc_source` builds it once more |
 | Blocks | `if` `else` `end`, `begin` `end` (always runs), `while`, `dowhile`, `repeat 5`, `foreach name a b c`, `break`, `continue`, `label name`, `goto name` |
@@ -156,7 +156,8 @@ shown once in a script, however many analyses give it.
 number, and `$?name` is 1 if the variable exists. `$&name` is the value of a vector or an
 expression: `$&v(out)`, `$&vecmax(v(out))`. Of complex values it is the real part. `{$name}` separates a name from the text after it.
 Variables that ngspice reads work too, among them `numdgt`, `csnumprec`, `width`, `height`,
-`inputdir` (the folder of the netlist), `measureprec`, `nosort`, `rawfile`, `units=degrees`, `filetype=ascii`, `wr_singlescale`, `wr_vecnames`, `specwindow` and `nfreqs`.
+`inputdir` (the folder of the netlist), `measureprec`, `nosort`, `rawfile`, `units=degrees`, `filetype=ascii`, `wr_singlescale`, `wr_vecnames`, `specwindow` and `nfreqs`. `enable_noisy_r` gives
+[resistors with expressions](netlist.md) their noise, and `notrnoise` takes that of `trnoise` away, both from the next analysis on.
 Those that change something in ngspice and nothing here give a warning. After `set sqrnoise`, `noise` gives V²/Hz and V² in place of V/√Hz and V.
 
 Every analysis makes a plot, named `tran1`, `ac2` and so on, with the vectors of its results. Names

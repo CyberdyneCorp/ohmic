@@ -263,6 +263,8 @@ export const OPTIONS: [name: string, initial: string, summary: string][] = [
   ["xmu", "0.5", "Weight of the last rate of change in the trapezoidal rule; less damps ringing"],
   ["interp", "off", "Results of .tran at the even times of its step"],
   ["autostop", "off", "Ends .tran once every .meas tran has its value"],
+  ["warn", "0", "Reports devices that leave the ratings of their models"],
+  ["maxwarns", "5", "Reports of each rating in one analysis"],
   ["maxord", "2", "Highest order of integration, up to 6 with gear"],
   ["moscharge", "meyer", "Gate charge of MESFETs and MOS levels 1 to 3, 6 and 9: meyer or conserving"],
   ["scale", "1", "Factor on the sizes of transistors, resistors, capacitors and diodes"],

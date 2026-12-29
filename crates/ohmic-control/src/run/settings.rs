@@ -7,6 +7,7 @@ use ohmic_session::{Dialect, Random};
 use super::{Done, Interpreter};
 use crate::expr::{Definition, parse};
 use crate::lexer::{unquoted, words};
+use crate::simulator::Switch;
 use crate::variables::Setting;
 
 /// Simulator options that `set` changes too, as in ngspice.
@@ -16,10 +17,9 @@ const OPTIONS: [&str; 14] = [
 ];
 
 /// Variables that change results or output in ngspice, but nothing here.
-const WITHOUT_EFFECT: [&str; 22] = [
+const WITHOUT_EFFECT: [&str; 20] = [
     "auto_bridge",
     "digital_delay_type",
-    "enable_noisy_r",
     "modelcard",
     "no_auto_gnd",
     "nopadding",
@@ -27,7 +27,6 @@ const WITHOUT_EFFECT: [&str; 22] = [
     "nosavecurrents",
     "nostepsizelimit",
     "nosubckt",
-    "notrnoise",
     "plainlet",
     "plainwrite",
     "measoutfile",
@@ -40,6 +39,14 @@ const WITHOUT_EFFECT: [&str; 22] = [
     "wr_onespace",
     "xtrtol",
 ];
+
+/// Variables that turn something in circuits on.
+const SWITCHES: [(&str, Switch); 2] =
+    [("notrnoise", Switch::NoNoiseOverTime), ("enable_noisy_r", Switch::NoisyExpressions)];
+
+fn switch(name: &str) -> Option<Switch> {
+    SWITCHES.iter().find(|(known, _)| *known == name).map(|(_, switch)| *switch)
+}
 
 impl Interpreter<'_> {
     pub(super) fn setting_command(&mut self, keyword: &str, text: &str) -> Option<Done> {
@@ -135,6 +142,9 @@ impl Interpreter<'_> {
             },
             _ => {}
         }
+        if let Some(switch) = switch(name) {
+            self.simulator.switch(switch, true);
+        }
         if WITHOUT_EFFECT.contains(&name) {
             self.warn(&format!("`set {name}` has no effect"));
         }
@@ -152,11 +162,15 @@ impl Interpreter<'_> {
         }
         if text == "*" {
             self.variables.clear();
+            SWITCHES.iter().for_each(|(_, switch)| self.simulator.switch(*switch, false));
             return Ok(());
         }
         for name in words(text) {
             if OPTIONS.contains(&name.as_str()) && self.is_set(&name) {
                 self.warn(&format!("the option `{name}` keeps its value"));
+            }
+            if let Some(switch) = switch(&name) {
+                self.simulator.switch(switch, false);
             }
             // Removing what is not there is harmless, and scripts do it.
             self.variables.remove(&name);

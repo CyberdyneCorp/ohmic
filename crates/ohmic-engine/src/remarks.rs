@@ -36,6 +36,8 @@ pub(crate) struct Listener {
     /// The files that nobody takes, with the element that writes them.
     refused: HashSet<(String, String)>,
     has_begun: bool,
+    /// How often each rating was reported.
+    exceeded: Vec<usize>,
     texts: usize,
     warnings: usize,
     failures: usize,
@@ -81,6 +83,10 @@ impl Listener {
             batch.remarks(&conditions.at(solution, false), !self.has_begun, &mut remarks);
         }
         self.has_begun = true;
+        if !self.is_deaf && !circuit.ratings.limits.is_empty() {
+            let cx = conditions.at(solution, false);
+            circuit.ratings.check(circuit, &cx, &mut self.exceeded, &mut remarks);
+        }
         remarks.extend(events.into_iter().flat_map(|events| events.take_remarks()));
         self.pass_on(remarks, observer)
     }

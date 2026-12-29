@@ -2,7 +2,7 @@
 
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Read};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -11,14 +11,14 @@ use ohmic_device::{AnalysisSpec, DcSweep};
 use ohmic_results::{FilePart, MemorySink, Notes, Observer, Progress, Run, Table};
 use ohmic_session::{
     AfterStep, Changes, DeviceSetting, Dialect, LoadContext, Loaded, PausedTransient, Pauses,
-    Session, device_name,
+    Session, decode, device_name,
 };
 
 use crate::device;
 use crate::lexer::{Line, Place};
 use crate::model_files::ModelFiles;
 use crate::pausing::{Pausing, Watch};
-use crate::simulator::{DeviceInfo, Outcome};
+use crate::simulator::{DeviceInfo, Outcome, Switch};
 
 /// The code of the warning that a script is not run.
 pub const SCRIPT_SKIPPED: &str = "W0101";
@@ -66,6 +66,7 @@ pub(crate) struct Circuit {
     draw: Draw,
     /// How many analyses ran with noise sources. Each takes new random values.
     noise_run: u64,
+    switches: Vec<Switch>,
     /// Whether the last analysis had noise sources.
     was_random: bool,
     changes: Changes,
@@ -127,6 +128,7 @@ impl Circuit {
             options: Vec::new(),
             draw: Draw::default(),
             noise_run: 0,
+            switches: Vec::new(),
             was_random: false,
             changes: Changes::default(),
             dialect: loaded.dialect,
@@ -192,6 +194,8 @@ impl Circuit {
     fn load(&self, statement: Option<&str>) -> Result<(Session, Loaded), String> {
         let mut changes = self.changes.clone();
         changes.noise_run = self.noise_run;
+        changes.no_noise_over_time = self.switches.contains(&Switch::NoNoiseOverTime);
+        changes.noisy_expressions = self.switches.contains(&Switch::NoisyExpressions);
         (changes.seed, changes.random_run) = (self.draw.seed, self.draw.run);
         changes.replace_analyses = statement.is_some();
         changes.statements.clone_from(&self.options);
@@ -390,6 +394,56 @@ impl Circuit {
         }
         self.changed();
         result
+    }
+
+    /// Changes all numbers of a model at once. Returns what there is to say about them.
+    pub(crate) fn alter_model_from(
+        &mut self,
+        model: &str,
+        path: &Path,
+    ) -> Result<Vec<String>, String> {
+        let text = std::fs::read(path)
+            .map_err(|error| format!("cannot read `{}`: {error}", path.display()))?;
+        let full_name = model.replace(':', ".");
+        // A model in a subcircuit has the short name in the file.
+        let name = full_name.rsplit('.').next().unwrap_or(&full_name);
+        let deck = self.compile(None)?.deck();
+        let card = deck.cards.get(&full_name);
+        let card = card.ok_or_else(|| format!("no element uses a model `{model}`"))?;
+        let (kind, level) = (card.kind.clone(), card.params.number("level"));
+        let context = LoadContext { dialect: Some(self.dialect), ..LoadContext::default() };
+        let (new_kind, numbers) =
+            ohmic_circuit::read_model((path.to_owned(), decode(text)), name, &context)
+                .map_err(|error| format!("`{}`: {error}", path.display()))?;
+        let new_level = numbers.iter().find(|(name, _)| name == "level").map(|(_, level)| *level);
+        if new_kind != kind || new_level.is_some_and(|new| Some(new) != level) {
+            return Err(format!(
+                "the model `{model}` in `{}` has another type or level",
+                path.display()
+            ));
+        }
+        let kept = self.changes.models.clone();
+        for (parameter, value) in numbers.into_iter().filter(|(name, _)| name != "level") {
+            let models = &mut self.changes.models;
+            models.retain(|(name, known, _)| (name, known) != (&full_name, &parameter));
+            models.push((full_name.clone(), parameter, value));
+        }
+        let result = self.load(None);
+        if result.is_err() {
+            self.changes.models = kept;
+        }
+        self.changed();
+        let loaded = result?.1;
+        let is_new = |message: &String| !self.known.contains(message);
+        Ok(left_out(&loaded).filter(is_new).collect())
+    }
+
+    /// Turns something on or off from the next analysis on.
+    pub(crate) fn switch(&mut self, switches: &[Switch]) {
+        if self.switches != switches {
+            self.switches = switches.to_vec();
+            self.changed();
+        }
     }
 
     /// Forgets the compiled circuit, because it is no longer right.

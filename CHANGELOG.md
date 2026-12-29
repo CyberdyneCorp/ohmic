@@ -16,6 +16,9 @@ the crates. All crates have the same version.
 - Scripts: `show`, `showmod`, `devhelp`, `inventory` and `trace`.
 - Scripts: `snsave` and `snload`, to go on with a transient analysis in another process with the same results, bit by bit.
 - The options `autostop`, `interp`, `xmu` and `ramptime`.
+- `.option warn=1` reports devices that leave their ratings, such as `vds_max`, `ic_max` and `pd_max`, and `maxwarns` how often.
+- Noise of resistors whose value is an expression, with `noisy=1` or `set enable_noisy_r`; `set notrnoise`.
+- `altermod mod file=name`, and functions of `.func` in `par('...')` and `param=` of `.meas`.
 - Diodes that heat themselves, with a third node and `thermal`.
 - Inductors from the turns and the size of the coil in their model; `m`, `scale`, `temp`, `dtemp` and `ac` in models of R, L and C; `x\y`, a division
   without a rest; and `E` and `G` with `table=(...)`.
@@ -37,7 +40,7 @@ the crates. All crates have the same version.
 
 - Scripts and Verilog modules write files only in the folder of their netlist and those inside it. `--allow-write` of `ohmic run` and `ohmic sweep` allows
   every place, as before. In `ohmic-control`, `Permissions` has `writes` in place of `protected`.
-- A `.print` without the name of an analysis is left out with a warning, as in ngspice, and is no longer an error.
+- A `.print` or `.plot` without results or without the name of an analysis is left out with a warning, as in ngspice, and is no longer an error.
 - In parameters `x**y`, `x^y` and `pwr(x,y)` are powers of the size of `x`, as in ngspice: `{(-2)**3}` is 8. So they are in the parameters of `.meas`.
 - The dates of results of scripts say that they are in UTC.
 - Variables that change results in ngspice and nothing here give a warning in scripts.

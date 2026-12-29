@@ -35,6 +35,9 @@ impl Elaborator {
         let mut args = &command.args[..];
         let mut analysis = None;
         if command.name.text != "save" {
+            if args.is_empty() {
+                return self.leave_out_output(command);
+            }
             let (word, rest) = match args.split_first() {
                 Some((Arg::Value(Value::Word(word)), rest)) => (word, rest),
                 Some((Arg::Group(Group { name: Some(name), .. }), rest)) => (name, rest),
@@ -53,7 +56,10 @@ impl Elaborator {
             args = rest;
         }
         if args.is_empty() {
-            return self.bad_command(command, "variable ...");
+            if command.name.text == "save" {
+                return self.bad_command(command, "variable ...");
+            }
+            return self.leave_out_output(command);
         }
         if let Some(analysis) = analysis {
             self.requests.needs.push((analysis, command.name.span));
@@ -69,6 +75,13 @@ impl Elaborator {
                 self.requests.saves.push(save);
             }
         }
+        Some(())
+    }
+
+    /// Warns about a `.print` or `.plot` without results, which ngspice leaves out, too.
+    fn leave_out_output(&mut self, command: &Command) -> Option<()> {
+        let message = format!("`.{}` names no results, so it is left out", command.name.text);
+        self.scopes.warn(code::UNKNOWN_OUTPUT, message, command.name.span);
         Some(())
     }
 

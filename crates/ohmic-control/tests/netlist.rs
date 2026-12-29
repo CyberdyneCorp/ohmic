@@ -1184,3 +1184,74 @@ fn a_snapshot_goes_on_in_another_script() {
     }
     std::fs::remove_dir_all(&folder).unwrap();
 }
+
+/// Noise of `R1`, whose value is 2 kOhm at the operating point, against that of a plain resistor.
+#[test]
+fn resistors_given_by_expressions_can_have_noise() {
+    let noise = |r1: &str, before: &str| {
+        let circuit = format!("Noise\nv1 a 0 dc 1 ac 1\n{r1}\nr2 b 0 1k noisy=0\n");
+        let script =
+            format!("{before}\nnoise v(b) v1 dec 1 1k 1k\nsetplot noise1\necho $&onoise_spectrum");
+        let (_, shown) = run(&circuit, &script);
+        assert_eq!(shown.errors, [""; 0], "{r1}");
+        shown.out.trim().parse::<f64>().unwrap()
+    };
+    let plain = noise("r1 a b 2k", "");
+    let near = |value: f64| (value - plain).abs() < 1e-3 * plain;
+    let varying = "r1 a b r='1k*(1+v(a))'";
+    assert_eq!(noise(varying, ""), 0.0);
+    assert!(near(noise(&format!("{varying} noisy=1"), "")));
+    assert!(near(noise(varying, "set enable_noisy_r")));
+    assert_eq!(noise(varying, "set enable_noisy_r\nunset enable_noisy_r"), 0.0);
+    assert_eq!(noise(&format!("{varying} noisy=0"), "set enable_noisy_r"), 0.0);
+    // One that depends on the frequency, and one without a voltage.
+    assert!(near(noise("r1 a b r='1k*(1+v(a)*hertz/1000)' noisy=1", "")));
+    assert!(near(noise(&format!("{varying} noisy=1\nv3 c 0 -1"), "alter v1 dc = 1")));
+    let quiet = "r1 a b r='2k+v(a)' noisy=1";
+    assert!(near(noise(quiet, "alter v1 dc = 0")));
+}
+
+#[test]
+fn noise_over_time_can_be_switched_off() {
+    let script = "tran 1n 20n\necho $&maximum(a)\nset notrnoise\ntran 1n 20n\necho $&maximum(a)
+source_is_kept = 1\nunset notrnoise\ntran 1n 20n\necho $&maximum(a)";
+    let script = script.replace("source_is_kept = 1\n", "");
+    let (_, shown) = run("Noise\nv1 a 0 dc 1 trnoise(1 1n 0 0)\nr1 a 0 1k\n", &script);
+    assert_eq!(shown.errors, [""; 0]);
+    let values: Vec<f64> = shown.out.lines().map(|line| line.parse().unwrap()).collect();
+    assert!(values[0] > 1.5 && values[1] == 1.0 && values[2] > 1.5, "{values:?}");
+}
+
+#[test]
+fn models_can_come_from_a_file() {
+    let folder = std::env::temp_dir().join(format!("ohmic-altermod-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let text = "title .model dm d(is=1)\n.param zz=2e-13\n.model dm d(is=1e-12)\n\
+                .model dn d(is=zz\n+ n=1.1)\n.model dw npn(bf=3)\n.model dl d(level=3)\n";
+    std::fs::write(folder.join("More.txt"), text).unwrap();
+    let circuit = "Models\nv1 a 0 1\nd1 a 0 dm\nd2 a 0 dn\nd3 a 0 dw\nd4 a 0 dl\nx1 a s
+.subckt s a\nd1 a 0 dn\n.model dn d(is=5e-15)\n.ends\n.model dm d(is=1e-14 n=1.2)
+.model dn d(is=1e-15)\n.model dw d\n.model dl d\n";
+    let place = folder.display();
+    let script = format!(
+        "cd {place}\naltermod dm dn file = More.txt\nop
+echo $&@dm[is] $&@dm[n] $&@dn[is] $&@dn[n]\naltermod x1:dn file More.txt\nop\necho $&@d.x1.d1[i]
+reset\necho $&@dm[is]"
+    );
+    let (_, shown) = run(circuit, &script);
+    assert_eq!(shown.errors, [""; 0]);
+    let lines: Vec<&str> = shown.out.lines().collect();
+    assert_eq!(lines[0], "1E-12 1.2 2E-13 1.1");
+    assert!(lines[1].parse::<f64>().unwrap() > 0.0);
+    assert_eq!(*lines.last().unwrap(), "1E-14");
+    for (model, problem) in [
+        ("dw file More.txt", "another type"),
+        ("dl file More.txt", "another type or level"),
+        ("dq file More.txt", "no element uses"),
+        ("dm file none.txt", "cannot read"),
+    ] {
+        let (_, shown) = run(circuit, &format!("cd {place}\naltermod {model}"));
+        assert!(shown.errors[0].contains(problem), "{model}: {:?}", shown.errors);
+    }
+    std::fs::remove_dir_all(&folder).unwrap();
+}

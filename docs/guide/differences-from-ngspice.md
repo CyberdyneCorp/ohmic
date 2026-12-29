@@ -33,7 +33,7 @@ These are errors that name the statement, unless noted.
 | Input | ngspice | Ohmic |
 | --- | --- | --- |
 | `1k5` | Reads 1k | Error |
-| Unknown model or instance parameter | Often a warning | Error. Ratings such as `vds_max`, `rth0`, and data sheet entries such as `mfg` give a warning, since they cannot change the result |
+| Unknown model or instance parameter | Often a warning | Error. Ratings such as `vds_max` without [`.option warn=1`](accuracy.md#ratings-of-devices), `rth0`, and data sheet entries such as `mfg` give a warning, since they cannot change the result |
 | `pre_set auto_bridge_...` and files with bridges for a `family` | Choose other [bridges between digital and analog nodes](mixed-signal.md#ports) | No effect, with a warning: write the bridges as `A` elements |
 | `adc_bridge` and so on at a node that is digital and analog, without a parameter `vcc` | 3.3 V, silently | 3.3 V, with a warning |
 | The same in subcircuits with different values of `vcc` | All bridges of one kind have the voltage of the first | Each has that of the first element at its node |
@@ -49,6 +49,10 @@ These are errors that name the statement, unless noted.
 | `agauss` or `gauss` with a negative `sigma` | The nominal value | Error |
 | `.option autostop` with a window such as `max v(a) from=1u to=3u`, or with `rise=last` | Goes on to the stop time for the window, and stops at the first event for `last` | Stops after the window, and goes on to the stop time for `last` |
 | `.option autostop` without `.meas` | Stops after two points | Has no effect |
+| `.option warn=1` with parallel diodes, or `rth0` in a diode | Compares the current of all diodes with the rating of one; the power is shown as `inf` | Each diode has its share, and the power is a number |
+| `altermod dm file = name` | Leaves the first parameter of the card out | Takes all |
+| `.meas sp` in a netlist | Prints no result | Measures the results of `.sp` |
+| `unset notrnoise` | The sources stay without noise | They have noise again, as in the manual |
 | `.option interp` with a start time | The first row is one step after the start | At the start |
 | `snsave` with a circuit that has code models or lines | A file that `snload` cannot use, by its manual | Error |
 | `.options seed=random` | A seed from the clock | Error |

@@ -16,6 +16,7 @@ A simulation stops improving a solution when it is within tolerance. `.options` 
 | `xmu` | 0.5 | Weight of the last rate of change in `trap`. A little less, such as 0.495, damps ringing; 0 is backward Euler |
 | `interp` | off | The results of `.tran` at the even times of its step, on straight lines between the steps, and digital nodes with their level at that time. The steps themselves stay as they are. It saves memory; `.meas` then reads these rows, too |
 | `autostop` | off | `.tran` ends once every `.meas tran` of the netlist has its value. It waits for the end of a window from `from` to `to`, and goes on to the stop time for a measurement that the rest could still change: a window without `to`, the last event, one that never comes, and if there is a `.four`. No value differs from that of the whole analysis. A script that pauses the analysis turns it off |
+| `warn`, `maxwarns` | 0, 5 | Reports devices that leave their [ratings](#ratings-of-devices), and how often each in one analysis |
 | `ramptime` | 0 s | As in ngspice, only the `ic` of the code models `capacitoric` and `inductoric` rises from zero over this time |
 | `moscharge` | `meyer` | [Gate charge](#gate-charge) of MESFETs and of MOS levels 1 to 3, 6 and 9: `meyer` as in ngspice, or `conserving` |
 | `wnflag` | 0, or 1 in the hspice dialect | With 1, the [bin](netlist.md#models-in-bins) of a BSIM4 transistor follows from `w/nf` |
@@ -30,6 +31,25 @@ The defaults are those of ngspice, which has no `moscharge` and no `dialect`. Ot
 
 - `gshunt`: take `rshunt`, its reciprocal.
 - `savecurrents`: name the currents with `.save`, as in [`@r1[i]`](netlist.md#quantities-of-devices).
+
+## Ratings of devices
+
+With `.option warn=1`, the points of `.op`, `.dc` and `.tran` are compared with the ratings that models have, as in chapter 11.5 of the manual of
+ngspice. Each excess is a warning with the device, the value, the rating and the time. The results do not change.
+
+| Model | Ratings |
+|---|---|
+| `r`, `c` | `bv_max`, also on the element, which then counts alone |
+| `d` | `bv_max`, `fv_max` forward, `id_max`, `pd_max`, and `te_max` in degrees Celsius with `thermal` |
+| `npn`, `pnp` | `vbe_max`, `vbc_max`, `vce_max`, `vcs_max`, `ic_max`, `ib_max`, `pd_max`. VBIC also has `bvbe`, `bvbc`, `bvce` and `bvsub`; HICUM only voltages |
+| `nmos`, `pmos` | `vgs_max`, `vgd_max`, `vgb_max`, `vds_max`, `vbs_max`, `vbd_max` |
+| `vdmos` | `vgs_max`, `vgd_max`, `vds_max`, `id_max`, `pd_max`, and `vgsr_max` and `vgdr_max` for the reverse direction |
+
+- Voltages are those between the terminals, and count in both directions.
+- Of `m` devices in parallel, each has its share of current and power.
+- With `rth0` and `tnom` in the model, `pd_max` holds up to `tnom` and falls by `1/rth0` watts for each kelvin above it.
+- Each rating of each device is reported `maxwarns` times in one analysis. The transient analyses within `.pss` and `.hb` report nothing.
+- Without the option, a model with ratings gives one warning for each, as they then do nothing.
 
 ## What to expect
 

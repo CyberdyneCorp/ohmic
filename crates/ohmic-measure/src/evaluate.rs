@@ -1,6 +1,5 @@
 //! Runs parsed statements on a table.
 
-use std::collections::HashMap;
 use std::ops::RangeInclusive;
 
 use ohmic_base::{Diagnostic, Dialect, Severity, Span};
@@ -11,7 +10,7 @@ use crate::scope::{Failure, Place, Scope};
 use crate::statement::{self, Event, Function, Kind, Level, Point, Range};
 use crate::token::{Token, complete, tokenize};
 use crate::wave::{Position, ROUNDING, Scale, Summary};
-use crate::{Measurement, code};
+use crate::{Measurement, Names, code};
 
 /// The analyses a statement can name.
 const ANALYSES: [&str; 24] = [
@@ -51,21 +50,19 @@ const POINTS: [&str; 8] =
 pub(crate) fn evaluate(
     statements: &[(String, Span)],
     table: &Table,
-    parameters: &HashMap<String, f64>,
-    dialect: Dialect,
+    names: Names<'_>,
 ) -> (Vec<Measurement>, Vec<Diagnostic>) {
-    let (results, diagnostics, _) = evaluate_all(statements, table, parameters, dialect);
+    let (results, diagnostics, _) = evaluate_all(statements, table, names);
     (results, diagnostics)
 }
 
 pub(crate) fn finished(
     statements: &[(String, Span)],
     table: &Table,
-    parameters: &HashMap<String, f64>,
-    dialect: Dialect,
+    names: Names<'_>,
 ) -> Option<Vec<Measurement>> {
     let end = *table.columns.first()?.last()?;
-    let (results, diagnostics, kinds) = evaluate_all(statements, table, parameters, dialect);
+    let (results, diagnostics, kinds) = evaluate_all(statements, table, names);
     // Parameters alone do not wait for anything.
     let is_measured = kinds.iter().any(|kind| !matches!(kind, Kind::Parameter(_)));
     let is_finished = is_measured
@@ -79,16 +76,15 @@ pub(crate) fn finished(
 fn evaluate_all(
     statements: &[(String, Span)],
     table: &Table,
-    parameters: &HashMap<String, f64>,
-    dialect: Dialect,
+    names: Names<'_>,
 ) -> (Vec<Measurement>, Vec<Diagnostic>, Vec<Kind>) {
     let mut kinds = Vec::new();
-    let mut scope = Scope::new(parameters, dialect);
+    let mut scope = Scope::new(names);
     let mut data = Data { table, scale: None };
     let (mut results, mut diagnostics) = (Vec::new(), Vec::new());
     for (text, span) in statements {
         let place = Place { text, span: *span };
-        let words = match Words::read(place, dialect) {
+        let words = match Words::read(place, names.dialect) {
             Ok(words) if words.analysis != table.info.analysis => continue,
             Ok(words) => words,
             Err(diagnostic) => {

@@ -33,7 +33,7 @@ pub(crate) fn why_ignored(
         "vers" if number("vers") == VERSION => None,
         "vers" | "vref" => Some("the equations are those of version 1.2"),
         "bvbe" | "bvbc" | "bvce" | "bvsub" | "vbefwd" | "vbcfwd" | "vsubfwd" => {
-            Some("ratings are not checked")
+            Some("only some ratings are checked, and only with `.option warn=1`")
         }
         "ebbe" => Some("it follows from `vbbe` and `nbbe`"),
         "art" => Some("there is no reach-through without `vrt`"),

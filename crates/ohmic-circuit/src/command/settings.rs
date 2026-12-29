@@ -106,6 +106,8 @@ impl Elaborator {
             "autostop" => {
                 return self.requests.stops_when_measured = self.is_on(scope, values);
             }
+            "warn" if values.is_empty() => return self.scopes.checks_ratings = true,
+            "warn" | "maxwarns" => {}
             _ if self.scopes.dialect == Dialect::Pspice && option.starts_with("dig") => {
                 return self.set_digital_option(scope, name, values);
             }
@@ -135,7 +137,8 @@ impl Elaborator {
             "gmin" | "ramptime" | "rshunt" | "cshunt" | "rseries" | "defad" | "defas" => {
                 (number < 0.0).then_some("zero or more")
             }
-            "wnflag" => (!is_whole(number, 0.0, 1.0)).then_some("0 or 1"),
+            "wnflag" | "warn" => (!is_whole(number, 0.0, 1.0)).then_some("0 or 1"),
+            "maxwarns" => (!is_whole(number, 0.0, 1e9)).then_some("a whole number"),
             _ => (number <= 0.0).then_some("greater than zero"),
         };
         if let Some(rule) = problem {
@@ -145,6 +148,8 @@ impl Elaborator {
         match option {
             "wnflag" => return self.bins_by_finger = Some(number != 0.0),
             "scale" => return self.scale = number,
+            "warn" => return self.scopes.checks_ratings = number != 0.0,
+            "maxwarns" => return self.requests.most_warnings = Some(number as usize),
             _ if additions::NAMES.contains(&option) => return self.additions.set(option, number),
             _ => {}
         }

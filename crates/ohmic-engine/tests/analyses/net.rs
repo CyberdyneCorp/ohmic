@@ -3,7 +3,7 @@
 use ohmic_base::{CancelToken, SimError, SimWarning, Unknown};
 use ohmic_device::{
     AnalysisSpec, Batch, Circuit, CircuitLayout, DeviceBatch, DeviceModel, FrequencySweep, Options,
-    SweepScale,
+    Ratings, SweepScale,
 };
 use ohmic_results::{MemorySink, Observer, Progress, Run, Table, Work};
 
@@ -47,6 +47,7 @@ impl Net {
             initial_conditions: self.initial_conditions.clone(),
             events: None,
             detached: None,
+            ratings: Ratings::default(),
         }
     }
 

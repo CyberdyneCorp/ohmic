@@ -41,6 +41,9 @@ impl Elaborator {
         let mut random =
             Random::for_run(self.scopes.seed.of_source(&parts.name), self.scopes.changes.noise_run);
         let drawn = if part.keyword.text == "trnoise" {
+            if self.scopes.changes.no_noise_over_time && numbers.len() >= 2 {
+                numbers.splice(.., [0.0, 0.0]);
+            }
             noise(&numbers, stop, &mut random)
         } else {
             held_values(&numbers, stop, &mut random)

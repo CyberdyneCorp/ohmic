@@ -31,6 +31,7 @@ pub mod outline;
 mod outside;
 mod parsed;
 mod probe;
+mod ratings;
 mod report;
 mod request;
 mod scale;
@@ -47,10 +48,10 @@ use std::sync::Arc;
 use ohmic_base::{BusSpec, Diagnostic, Dialect, Severity, SimError, SourceId, Span};
 use ohmic_device::{
     AnalysisSpec, BuildWarning, Circuit, CircuitLayout, DeviceBatch, ElementSpec, EvalContext,
-    EventSide, ModelCard,
+    EventSide, ModelCard, ParamValue, Ratings,
 };
 use ohmic_event::{CodeInstance, LineInstance, LineLaw, Primitives, Surroundings};
-use ohmic_syntax::Tree;
+use ohmic_syntax::{Function, Tree};
 
 pub use changes::Changes;
 pub use context::{LoadContext, LoadLimits, ModelCache, ModelLimits, NetlistFiles};
@@ -61,6 +62,7 @@ pub use outline::{MainElement, Outline, outline};
 use outside::OutsideModels;
 pub use parsed::Parsed;
 use report::Reports;
+use scope::ScopeId;
 
 pub use derived::{Derived, DerivedValue, DeviceQuantity};
 pub use source::decode;
@@ -83,6 +85,8 @@ pub struct Deck {
     pub analyses: Vec<AnalysisSpec>,
     /// `.meas` statements: the text after the keyword, and where it is.
     pub measures: Vec<(String, Span)>,
+    /// The functions that `.func` defines outside of subcircuits, by name.
+    pub functions: HashMap<String, Arc<Function>>,
     /// Whether a transient analysis ends once it has all these measurements: `.option autostop`.
     pub stops_when_measured: bool,
     /// `.save`, `.print` and `.plot` variables. Empty means all.
@@ -215,6 +219,37 @@ pub fn load_in(
     Loaded { deck, diagnostics, sources: files, script, shows_results, dialect }
 }
 
+/// The type and the numbers of a model that a file with nothing else describes. As in every netlist
+/// the first line is a title. The full name of the model is `name`.
+pub fn read_model(
+    (path, text): (PathBuf, String),
+    name: &str,
+    context: &LoadContext,
+) -> Result<(String, Vec<(String, f64)>), String> {
+    let changes = Changes::default();
+    let Parsed { sources, reports, tree, .. } = Parsed::read(path, text, &changes, context);
+    let found = elaborate(&sources, reports, &tree, &[], &changes, context);
+    let problems = |diagnostics: Vec<Diagnostic>| {
+        let errors = diagnostics.into_iter().filter(|found| found.severity == Severity::Error);
+        errors.map(|error| error.message).collect::<Vec<_>>().join("; ")
+    };
+    let mut elaborator = found.map_err(|reports| problems(reports.finish()))?.0;
+    if !elaborator.scopes.has_model(ScopeId::MAIN, name) {
+        return Err(format!("there is no model `{name}`"));
+    }
+    let card = elaborator.scopes.card(ScopeId::MAIN, name);
+    let errors = problems(elaborator.scopes.reports.finish());
+    let card = card.filter(|_| errors.is_empty()).ok_or(errors)?;
+    let mut numbers = Vec::new();
+    for (parameter, value) in card.params.iter() {
+        match value {
+            ParamValue::Number(number) => numbers.push((parameter.to_owned(), *number)),
+            _ => return Err(format!("`{parameter}` of `{name}` is not a number")),
+        }
+    }
+    Ok((card.kind.clone(), numbers))
+}
+
 /// Compiles statements with these values. A `tree` that is given away is freed as soon as possible.
 fn compile(
     sources: &source::Sources,
@@ -289,12 +324,13 @@ fn build(
         return None;
     }
     let drafts = std::mem::take(&mut elaborator.drafts);
-    let (specs, ports): (Vec<ElementSpec>, Vec<_>) =
+    let (mut specs, ports): (Vec<ElementSpec>, Vec<_>) =
         drafts.into_iter().map(|draft| (draft.spec, draft.ports)).unzip();
     let main = main_elements(&specs, elaborator);
     let models = model_names(&specs, &elaborator.lines);
     let lines = lines(elaborator);
     let cards = cards_in_use(&specs);
+    let ratings = ratings(elaborator, &mut specs);
     let mut layout = elaborator.layout.clone();
     let options = elaborator.options.clone();
     let mut warnings = Vec::new();
@@ -330,6 +366,7 @@ fn build(
         initial_conditions: requests.initial_conditions,
         events,
         detached: detached.map(Box::new),
+        ratings,
     };
     let (derived, missing) = known(elaborator, &circuit, requests.derived);
     let saves = requests.saves.into_iter().filter(|save| !missing.contains(&save.signal));
@@ -344,6 +381,7 @@ fn build(
         fourier: requests.fourier,
         steps: requests.steps,
         sweeps: requests.sweeps,
+        functions: elaborator.scopes.functions(),
         stops_when_measured: requests.stops_when_measured,
         alterations: sources.alterations(),
         parameters,
@@ -412,6 +450,12 @@ fn element_names(elaborator: &Elaborator) -> Vec<String> {
     let mut names: Vec<(&Span, &String)> = own.map(|(name, info)| (&info.span, name)).collect();
     names.sort_by_key(|(span, name)| (span.source.0, span.start, *name));
     names.into_iter().map(|(_, name)| name.clone()).collect()
+}
+
+/// Takes the ratings from the devices if they are to be checked.
+fn ratings(elaborator: &Elaborator, specs: &mut [ElementSpec]) -> Ratings {
+    let most = elaborator.requests.most_warnings.unwrap_or(ratings::USUAL_COUNT);
+    if elaborator.scopes.checks_ratings { ratings::take(specs, most) } else { Ratings::default() }
 }
 
 fn cards_in_use(specs: &[ElementSpec]) -> HashMap<String, Arc<ModelCard>> {

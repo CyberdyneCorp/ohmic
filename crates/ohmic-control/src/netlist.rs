@@ -10,7 +10,7 @@ use crate::lexer::Line;
 use crate::model_files::ModelFiles;
 use crate::pausing::Pausing;
 use crate::session::{Circuit, Draw, Waiting, errors, is_empty, script_lines};
-use crate::simulator::{DeviceInfo, Outcome, Simulator};
+use crate::simulator::{DeviceInfo, Outcome, Simulator, Switch};
 use crate::write_access::WriteAccess;
 
 /// Runs scripts on the simulator of Ohmic.
@@ -33,6 +33,8 @@ pub struct NetlistSimulator {
     pausing: Pausing,
     /// An analysis that waits, which belongs to the current circuit.
     waiting: Option<Waiting>,
+    /// What is on for all circuits.
+    switches: Vec<Switch>,
     cancel: CancelToken,
 }
 
@@ -54,6 +56,7 @@ impl NetlistSimulator {
             writes: WriteAccess::default(),
             pausing: Pausing::default(),
             waiting: None,
+            switches: Vec::new(),
             cancel: cancel.clone(),
         }
     }
@@ -101,6 +104,7 @@ impl NetlistSimulator {
     /// Adds a circuit and makes it the current one.
     fn add(&mut self, mut circuit: Circuit) -> Result<(), String> {
         let draw = self.next_draw();
+        circuit.switch(&self.switches);
         circuit.reset(draw)?;
         for file in circuit.files() {
             if !self.files.contains(&file) {
@@ -218,6 +222,18 @@ impl Simulator for NetlistSimulator {
 
     fn alter_model(&mut self, model: &str, parameter: &str, value: f64) -> Result<(), String> {
         self.circuit_mut()?.alter_model(model, parameter, value)
+    }
+
+    fn alter_model_from(&mut self, model: &str, file: &Path) -> Result<Vec<String>, String> {
+        self.circuit_mut()?.alter_model_from(model, file)
+    }
+
+    fn switch(&mut self, switch: Switch, is_on: bool) {
+        self.switches.retain(|known| *known != switch);
+        self.switches.extend(is_on.then_some(switch));
+        for circuit in &mut self.circuits {
+            circuit.switch(&self.switches);
+        }
     }
 
     fn alter_parameter(&mut self, name: &str, value: f64) -> Result<(), String> {

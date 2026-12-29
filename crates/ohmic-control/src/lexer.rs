@@ -84,10 +84,22 @@ pub(crate) fn clean(lines: &[Line]) -> Vec<Line> {
         if KEEPS_CASE.contains(&keyword.as_str()) || keyword.starts_with('!') {
             line.text.replace_range(..keyword.len(), &keyword);
         } else {
-            line.text.make_ascii_lowercase();
+            let end = if keyword == "altermod" { file_name(&line.text) } else { None };
+            let end = end.unwrap_or(line.text.len());
+            line.text[..end].make_ascii_lowercase();
         }
     }
     cleaned
+}
+
+/// Where the name begins in `altermod model file = name`.
+fn file_name(text: &str) -> Option<usize> {
+    let lower = text.to_ascii_lowercase();
+    let (at, word) = lower.match_indices("file").find(|(at, word)| {
+        let is_space = |c: Option<char>| c.is_some_and(|c| c.is_whitespace() || c == '=');
+        is_space(lower[..*at].chars().last()) && is_space(lower[at + word.len()..].chars().next())
+    })?;
+    Some(at + word.len())
 }
 
 /// Cuts a comment that starts with `;`, `//`, or a `$` before a space or on its own.

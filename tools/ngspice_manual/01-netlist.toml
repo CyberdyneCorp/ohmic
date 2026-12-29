@@ -185,7 +185,7 @@ v1 a 0 2
 v1 a 0 2
 .inc "a part.inc"
 .op''' },
-  { name = "`.incpslt`", verdict = "missing", why = "A netlist and its files have one dialect; convert the file, or choose the dialect for all", what = "The same for a file in the dialects of PSpice and LTspice, whatever the netlist has", files = { "part.lib" = ".subckt part a b\nr1 a b 4k7\nd1 a b dd 2\n.model dd d(is=1e-14)\n.ends\n" }, deck = '''
+  { name = "`.incpslt`", verdict = "missing", why = "An error. Subcircuits, expressions and models follow the one dialect of the netlist; convert the file, or choose the dialect for all", what = "The same for a file in the dialects of PSpice and LTspice, whatever the netlist has", files = { "part.lib" = ".subckt part a b\nr1 a b 4k7\nd1 a b dd 2\n.model dd d(is=1e-14)\n.ends\n" }, deck = '''
 v1 a 0 2
 r1 a b 1k
 x1 b 0 part
@@ -369,8 +369,8 @@ entries = [
   { name = "`sgn`", item = "sgn(y)+10*sgn(x)+100*sgn(0)", what = "The sign" },
   { name = "`sqr`", item = "sqr(y)", what = "The square" },
   { name = "`ternary_fcn`", item = "ternary_fcn(x>2,5,6)", what = "One of two values" },
-  { name = "`var`", verdict = "missing", why = "Give the value with `.param`; scripts read parameters by `.csparam`", item = "var(oscompiled)", what = "The value of a variable of scripts" },
-  { name = "`vec`", verdict = "missing", why = "Give the value with `.param`; scripts read parameters by `.csparam`", item = "vec(pi)", what = "The value of a vector of scripts" },
+  { name = "`var`", verdict = "left out", why = "The netlist is read before any script runs, so that no variable has a value yet. Give the value with `.param`; scripts read parameters by `.csparam`", item = "var(oscompiled)", what = "The value of a variable of scripts" },
+  { name = "`vec`", verdict = "left out", why = "The netlist is read before any script runs, so that there is no vector yet. Give the value with `.param`; scripts read parameters by `.csparam`", item = "vec(pi)", what = "The value of a vector of scripts" },
   { name = "`defined`", item = "defined(x)+2*defined(zz)", ohmic = "no function `defined`", ngspice = "Undefined parameter .defined", what = "A reserved word without a function" },
   { name = "`gauss`", item = "gauss(5,0,1)", what = "A normal distribution with a relative width" },
   { name = "`agauss`", item = "agauss(5,0,1)", what = "A normal distribution" },

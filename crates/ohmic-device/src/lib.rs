@@ -29,6 +29,7 @@ pub mod model;
 pub mod options;
 pub mod outside;
 mod pull;
+mod ratings;
 pub mod recall;
 pub mod remark;
 mod response;
@@ -52,6 +53,7 @@ pub use model::{
 };
 pub use options::{GateChargeModel, Integration, Options};
 pub use pull::{Chart, PullRequest, PulledPort, Reflection, Spread};
+pub use ratings::{Derating, Rated, Rating, Ratings, Warmth};
 pub use recall::Recall;
 pub use remark::{Remark, RemarkKind};
 pub use response::{FrequencyTable, ResponseFormat};
