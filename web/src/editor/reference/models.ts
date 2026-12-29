@@ -950,7 +950,7 @@ const DOPED = `
   method - Card: itlim, the iterations within the device
 `;
 /** The cards that only two dimensions have. */
-const PLANE = `
+const PLANE = `\
   y.mesh - Card: a line of the mesh across the others, as x.mesh; y grows downwards
   electrode - Card: num of a contact in the order of the nodes, and its place in um
   contact - Card: num and workf, the work function of a gate
