@@ -89,6 +89,15 @@ amplifier does *not* fall above 100 kHz. In most real amplifiers it does. To cha
 node `a` with `V(a) <+ V(in) + white_noise(en * en);`, and let the filter begin there with `gain * V(a)`. A model says
 exactly what is written, and only you know whether you meant it.
 
+## Try it
+
+- Raise the input to `sin(0 2 1k)`. The output becomes flat at 5 V, while `.ac` shows nothing of it.
+  <!-- try: with V1 in 0 dc 0 ac 1 sin(0 2 1k) -->
+- Give `V1` a `dc` value of 0.5. The gain at small signals falls to
+  4.20<!-- = low with V1 in 0 dc 0.5 ac 1 sin(0 0.2 1k) -->, because the amplifier now works where `tanh` is bent.
+- Write a second pole: `{1, a, b}` as the last list is 1 + a s + b s².
+  <!-- try: in amplifier.va: 1 / (2 * `M_PI * pole)} -> 1 / (`M_PI * pole), pow(1 / (2 * `M_PI * pole), 2)} -->
+
 ## Modules inside modules
 
 A large block is easier to write from small ones. A module can place others, with a name for each. This one puts
@@ -130,18 +139,9 @@ The first stage makes 4.000 V<!-- = first --> of 1 V and both together 20.00 V<!
 know no limit of 5 V. Each stage alone would reach 200 kHz. Two of them lose 3 dB together at 200 kHz · √(√2 − 1), which
 is 128.7 kHz<!-- = bandwidth -->. In results, `n1#middle` is the node `middle` inside `N1`. A node inside the first stage would be `n1#first.name`.
 
-## Try it
-
-- Raise the input to `sin(0 2 1k)`. The output becomes flat at 5 V, while `.ac` shows nothing of it.
-  <!-- try: with V1 in 0 dc 0 ac 1 sin(0 2 1k) -->
-- Give `V1` a `dc` value of 0.5. The gain at small signals falls to
-  4.20<!-- = low with V1 in 0 dc 0.5 ac 1 sin(0 0.2 1k) -->, because the amplifier now works where `tanh` is bent.
-- Write a second pole: `{1, a, b}` as the last list is 1 + a s + b s².
-  <!-- try: in amplifier.va: 1 / (2 * `M_PI * pole)} -> 1 / (`M_PI * pole), pow(1 / (2 * `M_PI * pole), 2)} -->
-
 ## Question
 
-`R1` loads the output. What happens to `v(out)` with `R1` at 1 Ω, and what is missing in the model?
+`R1` loads the output of the amplifier. What happens to `v(out)` with `R1` at 1 Ω, and what is missing in the model?
 
 <details>
 <summary>Answer</summary>
