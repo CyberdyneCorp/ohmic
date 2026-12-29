@@ -25,6 +25,8 @@ const DESCRIPTIONS: [&str; 9] =
 #[derive(Default)]
 pub(super) struct Parasitics {
     rser: Option<f64>,
+    /// `.option rseries`, which every inductor has once.
+    rseries: Option<f64>,
     lser: Option<f64>,
     rlshunt: Option<f64>,
     rpar: Option<f64>,
@@ -39,7 +41,8 @@ impl Elaborator {
         parts: &mut Parts<'_>,
         names: &[&str],
     ) -> Option<Parasitics> {
-        let mut found = Parasitics::default();
+        let rseries = self.additions.series.filter(|_| parts.letter == 'l');
+        let mut found = Parasitics { rseries, ..Parasitics::default() };
         if self.scopes.dialect != Dialect::Ltspice {
             return Some(found);
         }
@@ -99,12 +102,18 @@ impl Elaborator {
         parasitics: &Parasitics,
         copies: Option<f64>,
     ) -> Option<[Unknown; 2]> {
-        let Parasitics { rser, lser, rlshunt, rpar, cpar } = *parasitics;
+        let Parasitics { rser, rseries, lser, rlshunt, rpar, cpar } = *parasitics;
         let resistor = |ohms| ElementKind::Resistor { value: Some(ohms) };
         let mut inner = ends;
         if let Some(ohms) = rser {
             inner[0] = self.inner_node(parts, "rser", ends[0]);
             self.parasitic(parts, 'r', "rser", resistor(ohms), [ends[0], inner[0]], copies)?;
+        }
+        if let Some(ohms) = rseries {
+            let outer =
+                std::mem::replace(&mut inner[0], self.inner_node(parts, "rseries", ends[0]));
+            let copies = Some(self.scopes[parts.scope].multiplier);
+            self.parasitic(parts, 'r', "rseries", resistor(ohms), [outer, inner[0]], copies)?;
         }
         if let Some(henries) = lser {
             inner[1] = self.inner_node(parts, "lser", ends[1]);
