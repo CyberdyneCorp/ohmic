@@ -14,6 +14,9 @@ No code of ngspice, CIDER or CODECS was read. What is here comes from
   UCB/ERL M88/71, and D. A. Gates, *Design-oriented mixed-level circuit and
   device simulation*, UCB/ERL M93/51, for the physics and the experience with
   algorithms (their text, not the listings in their appendices);
+- H. C. Pao and C. T. Sah, Solid-State Electronics 9, 927 (1966), and A. S. Grove
+  and D. J. Fitzgerald, Solid-State Electronics 9, 783 (1966), for the tests of
+  MOS transistors and surfaces;
 - D. L. Scharfetter and H. K. Gummel, IEEE Trans. Electron Devices 16, 64
   (1969); D. M. Caughey and R. E. Thomas, Proc. IEEE 55, 2192 (1967);
   K. K. Thornber, J. Appl. Phys. 51, 2127 (1980); J. W. Slotboom and
@@ -124,8 +127,7 @@ step the device is evaluated where the engine is, which is close already.
 
 Costs for `N` mesh lines: `3 (N - 2)` unknowns, about 27 matrix entries for each
 line. A diode with 201 lines takes about as much time for an iteration as a
-circuit of 600 nodes. In two dimensions with 1000 nodes the factors fill in like
-those of any plane mesh, and the ordering of the sparse solver decides.
+circuit of 600 nodes. For two dimensions see [below](#costs).
 
 ### Integration
 
@@ -184,19 +186,21 @@ have no value in `.tran`.
 All cards are recognised, with the abbreviations of CIDER. "Later" means an
 error that names the card or parameter, never silence.
 
-| Card | One dimension, now | Later |
+| Card | One dimension | Later |
 | --- | --- | --- |
 | `x.mesh` | `location`, `width`, `node`, `number`, `ratio`, `h.start`, `h.end`, `h.max` | |
-| `y.mesh`, `electrode`, `contact`, `boundary`, `interface` | error | round 3 |
-| `domain`, `region` | any number, with their materials | `y.*`, `iy.*` (round 3) |
+| `y.mesh`, `electrode`, `contact`, `boundary`, `interface` | error that names `level=2` | |
+| `domain`, `region` | any number, with their materials | |
 | `material` | `silicon`, `polysilicon`, `gaas`, `oxide`, `nitride`, `insulator` and all constants | |
-| `doping` | `uniform`, `linear`, `gaussian`, `erfc`, `exponential`, `ascii` with `infile`, `n.type`, `p.type`, the elements, `concentration`, `x.low`, `x.high`, `location`, `char.length`, `domains` | `y.*`, `lat.*` (round 3), `suprem3` (round 5) |
-| `mobility` | `concmodel`, `fieldmodel`, `initialize`, the constants | surface constants (round 4) |
-| `models` | `bgn`, `srh`, `conctau`, `auger`, `avalanche`, `concmob`, `fieldmob`, `tempmob` | `surfmob`, `transmob`, `matchmob` (round 4) |
-| `method` | `ac.analysis`, `itlim` (at least 20); `devtol`, `frequency` accepted with a warning | `onecarrier` (round 4) |
-| `options` | `defa`, `resistor`, `diode`, `bipolar`, `base.depth`, `base.area`, `base.length`, `tnom` | `defw`, `defl`, the other types (round 3), `ic.file`, `unique` (round 5) |
+| `doping` | `uniform`, `linear`, `gaussian`, `erfc`, `exponential`, `ascii` with `infile`, `n.type`, `p.type`, the elements, `concentration`, `x.low`, `x.high`, `location`, `char.length`, `domains` | `suprem3` (round 5) |
+| `mobility` | `concmodel`, `fieldmodel`, `initialize`, the constants | |
+| `models` | `bgn`, `srh`, `conctau`, `auger`, `avalanche`, `concmob`, `fieldmob`, `tempmob` | |
+| `method` | `ac.analysis`, `itlim` (at least 20); `devtol`, `frequency` accepted with a warning | `onecarrier` has no effect, with a warning: both carriers are always solved |
+| `options` | `defa`, `resistor`, `diode`, `bipolar`, `base.depth`, `base.area`, `base.length`, `tnom` | `ic.file`, `unique` (round 5) |
 | `output` | flags for files and statistics accepted with a warning | the files (round 5) |
 | `comment`, `*`, `$`, `#`, `title`, `end` | done | |
+
+Two dimensions have all of these cards, with `y.*`, `iy.*` and `lat.*`.
 
 `save`, `print` and `ic.file` of an element give a warning: neither profiles nor
 states are written or read yet. Noise is left out, with a warning, as ngspice
@@ -232,7 +236,7 @@ conductances and capacitances and misses the poles.
 
 ## Rounds
 
-The first two are done; the others are not begun.
+The first four are done; the last is not begun.
 
 1. The diode in one dimension. Tests: built-in voltage, depletion width and
    capacitance of a step junction; ideal current of a long and of a short
@@ -247,71 +251,92 @@ The first two are done; the others are not begun.
 3. Two dimensions: rectangles, electrodes, insulators, contacts with a work
    function. Tests: every test of round 1 on a mesh with two rows gives the
    same numbers; a parallel-plate and an MOS capacitor; the six decks.
-4. MOS transistors: surface layers, mobility by the normal field, one-carrier
-   solutions. Tests: threshold voltage and square law of a long channel; the
+4. MOS transistors: surface layers, mobility by the normal field. Tests: threshold voltage and square law of a long channel; the
    decks with `numos` against ngspice.
 5. Files: output of profiles, initial states, doping from process simulation,
    and a view of the inside of a device in the web simulator.
 
-## Known gap: carriers below an insulator
+## Two dimensions
 
-In depletion, the minority carriers below an insulator come and go only by
-recombination, which is far less than the terms of their fluxes. The static matrix
-then has a solution that rounding decides, and the engine refuses it: 25 of 64 random
-circuits with two MIS capacitors failed, on steps of 2 nm beside the insulator. ngspice
-found a solution of the only one that was tried. To give the circuit the answer of the inner nodes to the
-contacts in place of their equations solved only 6 of the 25, since the search of the
-device loses its way there, too. `numos` needs an answer to this first.
+The physics of a node and of an edge is the same code as in one dimension
+(`local.rs`); what is below `plane/` puts the nodes on a rectangular mesh.
+The device solves per cm of its width, and only what goes to the circuit is multiplied.
 
-## Plan for two dimensions
+**Static equations.** The matrix goes to `ohmic_linalg::Lu`, with the minimum degree
+order that it finds itself. Each search starts from a copy of the factors at
+equilibrium, so that no result depends on what was solved before, nor on the
+number of threads.
 
-**Sizes.** The meshes of the examples have 442 (`pd1`, `pindiode`, `recovery`),
-441 (`charge`) and 589 nodes (the other `mos/` decks). The process of `bicmos/`
-has graded lines: 19 x 49 = 931 nodes for its npn. A node has three unknowns, or
-one in an insulator, so a device has up to 2800, and the largest decks have eight
-or nine devices, 25 000 unknowns.
+**Wells.** Carriers below an insulator, or in a layer between two junctions, come and go
+only by recombination, which is far less than the terms of their fluxes. Their
+matrix is then singular to rounding. So the continuity equation of the node with most carriers of
+such a well gives way to the sum of all equations of the well, in which the
+fluxes inside cancel exactly. In one dimension this is not done yet: 25 of 64
+random circuits with two MIS capacitors failed there.
 
-**The circuit solver can bear that.** Time of the sparse LU of `ohmic-linalg` for
-matrices with the pattern of such a mesh, with random values, 3 x 3 blocks and
-five neighbours, in the minimum degree order that it finds itself:
+**Currents of the contacts.** The current into a contact is a sum over the edges of a
+line around it. Any line gives the same, but not the same rounding. The
+line with the fewest carriers at equilibrium is a minimum cut, found with whole
+numbers. At rest every contact has its own line, and the one with the largest
+current is then set to minus the sum of the others: an inverted transistor has 11 A in
+source and drain and 4e-10 A in its bulk, and the iteration never came within
+`abstol` when that followed from the other two. In time the origin takes that part, which is
+the source of a MOSFET, the emitter and the cathode. The displacement current of each contact is an unknown of its own.
 
-| Mesh | Unknowns | Entries | In the factors | First time | Again |
-| --- | --- | --- | --- | --- | --- |
-| 13 x 34 | 1326 | 19 000 | 62 000 | 7 ms | 1.4 ms |
-| 31 x 19 | 1767 | 26 000 | 98 000 | 11 ms | 2.9 ms |
-| eight of these | 14 136 | 205 000 | 781 000 | 98 ms | 22 ms |
-| 40 x 40 | 4800 | 71 000 | 356 000 | 48 ms | 14 ms |
-| 60 x 60 | 10 800 | 160 000 | 963 000 | 93 ms | 26 ms |
-| 100 x 100 | 30 000 | 446 000 | 3 400 000 | 450 ms | 150 ms |
+**Search.** From the last state or from equilibrium the voltages go straight to their
+values, in steps that shrink on failure and grow on success. If no step is short enough, the
+device remembers that these voltages lead nowhere and does not search again. There is
+no search along the current as in one dimension. A structure that snaps back
+therefore ends with "no convergence" after half a minute: one of 150 random ones, at 3 V.
+ngspice finds a state there. It found none within 30 s at 1.7 V to 2.1 V, in the middle of the fold.
+A search along the current is the next step here.
 
-A transient analysis of 2000 iterations of eight MOS transistors is then about a
-minute, and ngspice needs that long for `ringosc`. The fill of a plane mesh grows
-as `N log N` and the work as `N^1.5`, and no ordering of our own is needed: devices
-fall into blocks that only their terminals join. The limit is around 30 000
-unknowns, 10 000 nodes in all, where a transient analysis takes many minutes.
-Beyond it a device should warn. `.pz` with its dense matrix stops at about 1500
-unknowns, and refuses more; beyond that the poles near zero need inverse iteration.
+**Surface layers.** The mobility of a cell of the layer follows D. A. Gates, eqs 4.2 and D.7:
+the layer has `m(E) = mus / (1 + E ec.a + E^2 ec.b)` in its mean field, taken as
+`E = a E_here + (1 - a) E_surface`, with `a` = 1/2 for electrons and 2/3 for holes, and
+the cell `m(E) - a (E_surface - E_here) m'(E)`. The field at the surface is that in the insulator times the ratio
+of the permittivities. A cell belongs to the layer if it begins within its
+depth and touches no contact. The formula for the field along the channel comes last, edge by edge.
 
-**What to build**, in this order:
+### Costs
 
-1. A mesh that is a list of nodes and edges with lengths, and of boxes with areas,
-   in place of a row. `Structure` already takes its fluxes edge by edge and all else
-   node by node, so its physics stays. What changes is the solution of the static
-   equations: the block-tridiagonal one becomes `ohmic_linalg::Lu`, with one
-   symbolic analysis for a model, shared by all its elements.
-2. `y.mesh`, `electrode`, `contact`, `boundary` and `interface`: a contact is a set
-   of nodes, up to four of them. `device.rs` must take a list of contacts; it is
-   written for a reference and up to two others.
-3. The current of a contact as the sum over the edges that leave it, with one
-   displacement current for each contact as an unknown.
-4. `numd` and `nbjt` of level 2, first with every test of one dimension on a mesh
-   with a few equal rows, which must give the same numbers.
-5. `numos`: oxide with interface charge, one-carrier solutions, then the surface
-   mobilities. Their formulas are in M93/51, and the constants must be
-   measured.
+Release build, one core, a diode with rectangular meshes (`what_a_step_costs`):
 
-**Risks.** The search for a static state costs one LU for each step, perhaps 50 to 100 at a
-cold start: about 0.3 s for a device, so the memory of the last state matters
-more than here. The rule for bistable bases does not carry over, since a base is
-an ordinary contact there. Results at every inner node are too many to keep; that
-is the business of round 5.
+| Nodes | Entries in the factors | One iteration | Equilibrium | From zero to 0.7 V |
+| --- | --- | --- | --- | --- |
+| 500 | 88 798 | 2.2 ms | 8 ms | 54 ms |
+| 1000 | 226 495 | 9.7 ms | 15 ms | 155 ms |
+| 3000 | 1 069 424 | 43 ms | 64 ms | 710 ms |
+| 6000 | 2 525 710 | 119 ms | 87 ms | 1.9 s |
+
+An entry takes 16 bytes. 10 000 nodes, the most that a mesh may have, needed 360 MB in all and
+57 s for a sweep of nine points. No ordering of our own is needed.
+
+### Tests against theory
+
+- What is the same along one axis gives the numbers of one dimension within 1e-7.
+- Refinement converges with order 2.
+- An oxide between two contacts against a plate capacitor, and the charge of a MOS
+  capacitor against the exact solution of Poisson's equation. A charge at the interface and a work
+  function move its voltage as they should.
+- A MOSFET with a channel of 20 to 40 um against the integral of Pao and Sah: on
+  the mesh of the test up to 8 % near threshold, on one of four times as many nodes 1.4 % or
+  less, and 2.3 % in saturation. The slope below threshold is right within 0.5 %.
+- A depleted surface with traps has the current `q ni s A / 2` within 5 %.
+- All derivatives against finite differences, with every effect at once.
+
+### Against ngspice 47
+
+150 random diodes and bipolar transistors at 550 points, and 50 random MOSFETs at 200 points:
+
+| | Median | 90 % within | Without a result |
+| --- | --- | --- | --- |
+| Diodes and bipolar transistors | 1e-5 | 1.4e-3 | One point here, another in ngspice |
+| MOSFETs | 2.6e-4 | 2.3e-3 | None here, three in ngspice |
+
+What is above 1e-2 are leakage currents near `abstol`, the conductance at the base in `.ac`, and recombination at surfaces, where
+[ngspice is wrong](../../docs/guide/differences-from-ngspice.md#devices-in-two-dimensions). Of the MOSFETs six with
+differences of 0.4 % to 1.1 % were taken apart. They have two causes. An edge of the gate that lies exactly
+on a node is a tie that the last bit of a coordinate decides, and ngspice rounds `0.600`
+to another number than `0.6`. And with `surfmob` the default depth of the layer and `fieldmob` below its first cell
+differ, by up to 1 % together. Without both, all six agree within 5e-6.

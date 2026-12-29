@@ -3,6 +3,12 @@
 Versions follow [semantic versioning](https://semver.org). Before 1.0 a change of the second number, as from 0.1 to 0.2, may break programs that use
 the crates. All crates have the same version.
 
+## Unreleased
+
+- Devices from their doping have two dimensions: diodes and bipolar transistors with `numd` and `nbjt` of level 2, and MOSFETs with `numos`, in the format of
+  CIDER. They have electrodes, insulators with a charge at their surface, recombination at surfaces, and the mobility of an inversion layer, in every
+  analysis but noise. See [the guide](docs/guide/netlist.md#devices-in-two-dimensions).
+
 ## 0.1.0
 
 The first version. It is an early one: check results that matter with a second simulator or a measurement. Ohmic has not been compared with

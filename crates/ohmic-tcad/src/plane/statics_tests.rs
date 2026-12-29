@@ -322,6 +322,7 @@ fn a_finer_mesh_brings_the_result_closer_with_order_two() {
 /// Times of the solver. Run it with `--release --ignored --nocapture`.
 #[test]
 #[ignore = "a measurement, not a check"]
+#[allow(clippy::print_stdout, reason = "printing is the purpose of this measurement")]
 fn what_a_step_costs() {
     for [columns, rows] in [[25, 20], [40, 25], [60, 50], [100, 60]] {
         let cards = [

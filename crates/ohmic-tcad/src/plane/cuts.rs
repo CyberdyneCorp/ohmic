@@ -124,8 +124,8 @@ pub(crate) fn around(network: &Network, points: &[Point], source: usize) -> Cut 
             return network.edges.iter().enumerate().filter_map(leaves).collect();
         }
         let mut tried = vec![0; network.len()];
-        for node in 0..network.len() {
-            if network.contact_of[node] == Some(source) {
+        for (node, contact) in network.contact_of.iter().enumerate() {
+            if *contact == Some(source) {
                 flow.fill(node, source, &mut tried);
             }
         }

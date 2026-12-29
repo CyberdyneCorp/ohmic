@@ -233,16 +233,7 @@ impl Elaborator {
             }
             _ => None,
         };
-        if parts.letter == 'm' {
-            self.drop_bulk(&parts, &mut terminals, &model)?;
-            self.check_nodes(&parts, terminals.len(), &model)?;
-        } else if model.kind == "nbjt" && terminals.len() != 3 {
-            let message = "a numerical transistor has three nodes: collector, base and emitter";
-            self.scopes.error(code::INCOMPLETE_ELEMENT, message, parts.span);
-            return None;
-        } else if parts.letter == 'q' && terminals.len() == 5 {
-            self.check_temperature_node(&parts, &model)?;
-        }
+        self.check_terminals(&parts, &mut terminals, &model)?;
         if ohmic_tcad::is_numerical(&model) {
             self.scopes.drop_state_files(&mut parts.args);
         }
@@ -271,6 +262,28 @@ impl Elaborator {
         self.multiply(&parts, &mut params)?;
         let kind = if model.kind == "nigbt" { ElementKind::Igbt } else { kind };
         self.finish(parts, kind, &terminals, Some(model), params, Link::None)
+    }
+
+    /// Whether an element has the nodes that its model needs.
+    fn check_terminals(
+        &mut self,
+        parts: &Parts<'_>,
+        terminals: &mut Vec<Unknown>,
+        model: &ModelCard,
+    ) -> Option<()> {
+        if parts.letter == 'm' {
+            self.drop_bulk(parts, terminals, model)?;
+            return self.check_nodes(parts, terminals.len(), model);
+        }
+        if model.kind == "nbjt" && terminals.len() != 3 {
+            let message = "a numerical transistor has three nodes: collector, base and emitter";
+            self.scopes.error(code::INCOMPLETE_ELEMENT, message, parts.span);
+            return None;
+        }
+        if parts.letter == 'q' && terminals.len() == 5 {
+            self.check_temperature_node(parts, model)?;
+        }
+        Some(())
     }
 
     /// How many nodes come before the model. When several names in question

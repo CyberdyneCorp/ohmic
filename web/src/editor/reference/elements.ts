@@ -160,7 +160,7 @@ const ROWS: Row[] = [
     "d",
     "Diode",
     "D1 anode cathode model [area]",
-    "A junction diode. w and l count with a model of level 3 only, where they give area and pj. With a model of type numd it is simulated from its doping, and takes area, m, temp and dtemp.",
+    "A junction diode. w and l count with a model of level 3 only, where they give area and pj. With a model of type numd it is simulated from its doping, and takes area, m, temp and dtemp, and w in two dimensions.",
     "D${1} ${anode} ${cathode} ${model}",
     2,
     "d",
@@ -170,7 +170,7 @@ const ROWS: Row[] = [
     "q",
     "Bipolar transistor",
     "Q1 c b e [substrate [temperature]] model [area]",
-    "The Gummel-Poon model, VBIC with level 4 or 9, or HICUM Level 2 with level 8, of type npn or pnp. The last two have a temperature node. With a model of type nbjt it is simulated from its doping, and takes area, m, temp and dtemp.",
+    "The Gummel-Poon model, VBIC with level 4 or 9, or HICUM Level 2 with level 8, of type npn or pnp. The last two have a temperature node. With a model of type nbjt it is simulated from its doping, and takes area, m, temp and dtemp, and w in two dimensions.",
     "Q${1} ${c} ${b} ${e} ${model}",
     3,
     "npn pnp",
@@ -200,10 +200,10 @@ const ROWS: Row[] = [
     "m",
     "MOSFET",
     "M1 d g s b [contact [body [temperature]]] model w= l= [ad= as= pd= ps= m=]",
-    "Of type nmos or pmos: levels 1 to 3, 6 and 9, or BSIM1 to BSIM4 and BSIMSOI. Only BSIMSOI has more than four nodes, and b is the substrate there. A model of type vdmos has no node b. The parameters from delvto on belong to these models: nqsmod and geo to BSIM3, and those from soimod on to BSIMSOI.",
+    "Of type nmos or pmos: levels 1 to 3, 6 and 9, or BSIM1 to BSIM4 and BSIMSOI. Only BSIMSOI has more than four nodes, and b is the substrate there. A model of type vdmos has no node b. With a model of type numos it is simulated from its geometry and doping: w, area, m, temp and dtemp then multiply a width of the model or set the temperature, and l means nothing. The parameters from delvto on belong to these models: nqsmod and geo to BSIM3, and those from soimod on to BSIMSOI.",
     "M${1} ${d} ${g} ${s} ${b} ${model} w=${10u} l=${1u}",
     4,
-    "nmos pmos",
+    "nmos pmos numos",
     "w l ad as pd ps nrd nrs m ic icvds icvgs icvbs temp dtemp delvto mulu0 acnqsmod nqsmod geo " +
       "nf min sa sb sd sca scb scc sc rbdb rbsb rbpb rbps rbpd xgw ngcon trnqsmod rbodymod rgatemod geomod rgeomod " +
       "delvt0 wnflag mult_i mult_q mult_fn soimod bjtoff nbc nseg pdbcp psbcp agbcp agbcp2 agbcpd aebcp " +

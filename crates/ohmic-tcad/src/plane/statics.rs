@@ -270,13 +270,13 @@ impl Statics {
 
     /// The currents into the contacts in A/cm.
     pub(crate) fn currents(&self, points: &[Point]) -> Contacts {
-        self.into_contacts(|edge| self.network.total(edge, points).current)
+        self.at_contacts(|edge| self.network.total(edge, points).current)
     }
 
     /// What enters the contacts if so much goes through each edge. The largest part follows from
     /// the others: their sum is zero to rounding, and the rounding of a large current would hide
     /// a small one, such as that of the bulk of a transistor.
-    fn into_contacts(&self, through: impl Fn(usize) -> f64) -> Contacts {
+    fn at_contacts(&self, through: impl Fn(usize) -> f64) -> Contacts {
         let mut found = [0.0; MOST_CONTACTS];
         for (contact, cut) in self.cuts.iter().enumerate() {
             found[contact] = cut.iter().map(|(edge, sign)| sign * through(*edge)).sum();
@@ -306,7 +306,7 @@ impl Statics {
             let [a, b] = network.edges[edge].ends;
             network.total(edge, points).charge_slope * (steps[a][POTENTIAL] - steps[b][POTENTIAL])
         };
-        [self.into_contacts(current), self.into_contacts(charge)]
+        [self.at_contacts(current), self.at_contacts(charge)]
     }
 
     /// The answer of a static state to its voltages, or nothing if the matrix is singular there.
