@@ -339,7 +339,7 @@ fn divided<'a>(args: &'a [Arg], keyword: &str) -> Read<(&'a [Arg], Option<&'a [A
 }
 
 /// `name=value` or `name=value,value` for every argument, each name once.
-pub(super) fn assignments<'a>(args: &'a [Arg]) -> Read<Vec<(&'a Word, &'a [Value])>> {
+pub(super) fn assignments(args: &[Arg]) -> Read<Vec<(&Word, &[Value])>> {
     let mut found: Vec<(&Word, &[Value])> = Vec::new();
     for arg in args {
         let (name, values) = match arg {
