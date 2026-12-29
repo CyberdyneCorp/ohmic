@@ -147,7 +147,7 @@ Rules for the GPU path:
 | **M11 Specifications** | A file with limits for measurements, checked over corners, temperatures and random variations, with the yield | One command says for a design whether it passes, and where it fails; its exit code serves a CI |
 | **M12 Layout and cells** | Netlists with parasitics, large circuits, characterising logic cells | An open PDK block extracted from its layout runs as fast as in ngspice, and a Liberty file made by Ohmic works in OpenROAD |
 
-M0 and M1 are done. The terminal interface also edits netlists beside their results and runs their scripts. Of the later milestones, these parts exist: the shaders and probe of M2 and
+M0 and M1 are done. The terminal interface also edits netlists beside their results and runs their scripts. M11 is done but for the points under [what is missing](guide/specifications.md#what-is-missing). Of the later milestones, these parts exist: the shaders and probe of M2 and
 batches of operating points whose linear systems a GPU solves, with `--device gpu`, the Verilog-A compiler, BSIM3, BSIM4 and binning of M3,
 S-parameters, Touchstone files, PSS, HB, load-pull and the Python package of M4, with contours on a Smith chart in the browser, and the periodic noise of M7, also with two tones ([design](../crates/ohmic-rf/DESIGN.md)), scripts and `.tf .sens .pz .disto` of M5, and the event engine with
 79 of the 81 code models of M6. The other two, `d_process` and `d_cosim`, start other programs or load machine code; they stay
@@ -200,6 +200,15 @@ meeting of events and time steps. The steps, each useful on its own:
    Reference: the dumps of Icarus Verilog, with the same changes of every signal. Buses are the vectors of modules, or bits that the
    user names. Missing: buses of signals inside a module that are at no pin (they are in the file of `$dumpvars`), and dumps
    of several points of a sweep.
+
+**Beside another program.** Done: a transient analysis goes on until a time that the program gives, sources written with `external` follow what it says
+about the next slice, and it reads voltages in between, in [Rust](library/running.md#step-by-step-beside-another-program) and
+[Python](library/python.md#step-by-step-beside-your-program). The end of a slice counts as a corner only if the program has changed something there. Missing:
+
+- **The WebAssembly file.** A program in Rust that is compiled for the browser can do all of this, but `ohmic_wasm` offers only `simulate`, which returns at the end. It needs
+  a class beside it that holds a `Session` and a `PausedTransient`, applies the limits of the page to each slice, and hands out rows in the events that exist.
+- **Going back in time**, for a program that finds out within a slice that something happened earlier. Until then slices have to be short.
+- **Digital inputs.** A pin is a voltage, which reaches a module through a bridge. A digital node that the program sets would save the bridge.
 
 The source is the Verilog-AMS Language Reference Manual 2.4 of Accellera with the Verilog standard it extends. Other simulators
 serve for comparison only. The sources of RSpice, which has such a compiler, are not read or copied: its license reserves modified copies.
@@ -368,7 +377,7 @@ The first step of KiCad comes first; [the order of the next rounds](#order-of-th
 Decided in December 2026. The goal is a simulator that open tools for boards and chips can build on: KiCad and Xschem draw, KLayout and Magic do the layout,
 OpenROAD builds digital chips, and Ohmic simulates. It is connected to them and does not replace them.
 
-1. **Specifications with corners and yield** (M11). A text file names measurements with their limits, such as a gain above 60 dB, and the corners, temperatures
+1. **Specifications with corners and yield** (M11, [done](guide/specifications.md)). A text file names measurements with their limits, such as a gain above 60 dB, and the corners, temperatures
    and random variations in which they must hold. The answer is pass or fail for each, the worst case, the yield with its uncertainty, and an exit code. It
    builds on [`ohmic sweep`](guide/command-line.md#sweeps), and helps boards and chips alike.
 2. **Netlists of KiCad and Xschem** ([M9](#kicad-and-ibis)). Xschem is the usual editor for SKY130 and IHP. Its netlists run as they are, with a test for each PDK.
@@ -409,12 +418,11 @@ A device can give its unknowns and their equations a size of their own ([guide](
 [The manual of ngspice, item by item](ngspice-manual.md) has a verdict for each of its elements, statements, commands and variables, and small netlists in both
 programs decide on it. `just ngspice-manual check` runs them again. What Ohmic lacks is an error or a warning there. Still open, the most useful first:
 
-- Statements: `.option autostop` and `interp`, `.probe` of currents, voltages and powers of devices, `.incpslt`, and `var` and `vec` in parameters.
-- Scripts: `show` and `showmod`, `snsave` and `snload`, `altermod ... file=`, `trace`, and `set auto_bridge` with other bridges.
-- Devices: soft recovery of diodes (`vp`), noise of resistors whose value is an expression, and ratings (`warn`).
-- Sound files as sources and results.
+- Devices: soft recovery of diodes (`vp`).
 
-The rest are statistics, help, messages, and variables of the terminal, the drawing windows and the raw files of ngspice.
+Left out for now: `.incpslt`, because subcircuits, expressions and models all follow the one dialect of a netlist, and sound files.
+
+The rest are messages and variables of the terminal, the drawing windows and the raw files of ngspice.
 
 ### Classes and random values in SystemVerilog
 

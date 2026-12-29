@@ -305,6 +305,16 @@ fn warnings(events: &[Event]) -> Vec<&str> {
     texts.collect()
 }
 
+#[test]
+fn options_that_only_the_command_line_shows_give_a_warning() {
+    let events = run_netlist("acct", "t\nV1 a 0 1\nR1 a 0 1\n.options acct seedinfo\n.op\n.end\n");
+    let found = events.iter().find_map(|event| match event {
+        Event::Loaded { diagnostics, .. } => Some(diagnostics.len()),
+        _ => None,
+    });
+    assert_eq!(found, Some(2), "{events:?}");
+}
+
 /// `x` and `y` have no path to ground.
 const FLOATING: &str = "island\n.param r=1k\nV1 a 0 1\nR1 a 0 {r}\nI1 x y 1m\nR2 x y 1k\n";
 

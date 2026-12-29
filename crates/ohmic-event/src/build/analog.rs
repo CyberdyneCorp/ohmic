@@ -311,7 +311,7 @@ impl Builder<'_> {
         reader: &mut Reader<'_>,
         inductive: bool,
     ) -> SimResult<()> {
-        let law = Arc::new(Store::read(reader, inductive)?);
+        let law = Arc::new(Store::read(reader, inductive, self.surroundings.options.ramp_time)?);
         let Some(&(Connection::Resistance(ends) | Connection::Conductance(ends))) =
             instance.ports[0].first()
         else {

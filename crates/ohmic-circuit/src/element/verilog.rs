@@ -393,6 +393,7 @@ impl Elaborator {
             branch: None,
             inductance: None,
             copies: self.scopes[parts.scope].multiplier,
+            terminals: 0,
         }
     }
 }

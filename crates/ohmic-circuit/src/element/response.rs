@@ -64,7 +64,8 @@ impl Elaborator {
         let link = Link::Expression { scope: parts.scope, expr, gives: Gives::Voltage, filter };
         self.finish_expression(own("filter"), [early, ground], params, link)?;
         let (span, letter) = (parts.span, 't');
-        let info = ElementInfo { span, letter, branch: None, inductance: None, copies: 1.0 };
+        let info =
+            ElementInfo { span, letter, branch: None, inductance: None, copies: 1.0, terminals: 0 };
         let line = LineInstance {
             name: own_name("delay"),
             nodes: vec![early, ground, late, ground],

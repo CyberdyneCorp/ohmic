@@ -50,7 +50,8 @@ A subcircuit with a multiplier, as in `X1 a cell m=2`, cannot contain a port of 
 `seegen` and the [lines](#lines-and-microstrip), which always have such a port. Write several `X` elements instead.
 
 A node is digital or analog. To connect the two sides use an `adc_bridge`, a `dac_bridge` or a `bidi_bridge`.
-Expressions cannot read digital nodes.
+A source such as `B` or `E` that reads a digital node gets its voltage through a bridge like those below, and the node
+then has a voltage. Other expressions cannot read digital nodes.
 
 Where digital ports of `A` elements stand at an analog node, Ohmic adds one bridge, as ngspice does:
 
@@ -61,8 +62,29 @@ Where digital ports of `A` elements stand at an analog node, Ohmic adds one brid
 | Both | `bidi_bridge` with the levels of both | `a$bidi` |
 
 `vcc` is the parameter that the first of these elements sees, in its subcircuit or a caller of it. Without one it is
-3.3 V, with a warning. In a netlist with other levels write the bridges yourself. Ground is a 0 at a digital input. A port
+3.3 V, with a warning. Ground is a 0 at a digital input. A port
 for [real numbers](#real-numbers) and the pins of `U` elements get no such bridge.
+
+A script chooses other bridges with `pre_set`, which counts before the netlist is read, wherever it stands and also where the script does not run:
+
+```spice
+.control
+pre_set auto_bridge_d_out = ( ".model ttl dac_bridge(out_low = 0.4 out_high = %g)"
++                             "abridge%d [ %s ] [ %s ] ttl" )
+pre_set auto_bridge_d_in = ( ".include input.sub" "xbridge%d %s %s input vcc=%g" 1 )
+.endc
+```
+
+| Variable | Meaning |
+| --- | --- |
+| `auto_bridge_d_in`, `_d_out`, `_d_inout` | A model, or a file with a subcircuit, and the element. `%d` is a number, `%s` the node and `%g` the voltage of a 1 |
+| `auto_bridge_ttl_d_in` and so on | The same for gates of the family `ttl`: with `family="ttl"` in their `.model`, or in a parameter `family` that their subcircuit sees |
+| `auto_bridge_parm_d` | The name of the parameter in place of `vcc` |
+| `auto_bridge` | 0: no bridges, so that such a node is an error |
+| `digital_delay_type` | How gates treat pulses shorter than their delay: 1 swallows them unless `inertial_delay=false`, 2 passes all on, 3 swallows all |
+
+A family without a variable takes the subcircuit `bridge_ttl_d_in` from the file `bridge_ttl_d_in.subcir` beside the netlist, if there is one, and
+`_d_out` and `_d_inout` likewise. Its ports are the input and the output, and its parameter `vcc` is the voltage of a 1.
 
 Files that a model names are searched beside the netlist, like included ones. Most models keep a copy of their own, so what
 they read of the same files beyond the first time may be 1 GiB in all, and 32 MiB in a web page or on a server.

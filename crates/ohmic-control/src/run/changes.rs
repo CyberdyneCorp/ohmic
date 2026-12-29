@@ -1,7 +1,7 @@
 //! Commands that change the circuit: `alter`, `altermod`, `alterparam`, `reset`.
 
 use super::{Done, Interpreter};
-use crate::lexer::words;
+use crate::lexer::{unquoted, words};
 
 impl Interpreter<'_> {
     pub(super) fn change_command(&mut self, keyword: &str, text: &str) -> Option<Done> {
@@ -39,6 +39,15 @@ impl Interpreter<'_> {
 
     /// Like `alter`, for one or more models: `altermod m1 m2 vto = 0.7`.
     fn alter_model(&mut self, text: &str) -> Done {
+        if let Some((models, file)) = models_and_file(text) {
+            let path = self.path(&file);
+            for model in &models {
+                for warning in self.simulator.alter_model_from(model, &path)? {
+                    self.warn(&warning);
+                }
+            }
+            return Ok(());
+        }
         let Some((left, value)) = text.split_once('=') else {
             // The old style: `altermod qm bf 200`.
             let (model, pairs) = old_pairs(text).ok_or(MODEL_USAGE)?;
@@ -48,13 +57,6 @@ impl Interpreter<'_> {
                 .iter()
                 .try_for_each(|(name, value)| self.simulator.alter_model(&model, name, *value));
         };
-        if words(left).last().is_some_and(|word| word == "file") {
-            return Err(
-                "`altermod ... file=` is not supported; `source` a netlist with the other \
-                        models"
-                    .to_owned(),
-            );
-        }
         let value = self.number(value)?;
         let mut names = Vec::new();
         let parameter = if let Some((model, parameter)) = bracketed(left.trim()) {
@@ -98,6 +100,19 @@ impl Interpreter<'_> {
 }
 
 const MODEL_USAGE: &str = "expected `altermod model parameter = value`";
+
+/// Splits `m1 m2 file = name` and `m1 m2 file name`.
+fn models_and_file(text: &str) -> Option<(Vec<String>, String)> {
+    let spaced = text.replacen('=', " = ", 1);
+    let mut words = spaced.split_whitespace();
+    let models: Vec<String> =
+        words.by_ref().take_while(|word| *word != "file").map(str::to_owned).collect();
+    let file: Vec<&str> = words.collect();
+    let file = file.join(" ");
+    let file = file.strip_prefix('=').unwrap_or(&file).trim();
+    let is_file = !models.is_empty() && !file.is_empty() && file.parse::<f64>().is_err();
+    is_file.then(|| (models, unquoted(file).to_owned()))
+}
 
 /// Splits `device name value name value`, the old style without `=`.
 fn old_pairs(text: &str) -> Option<(String, Vec<(String, String)>)> {

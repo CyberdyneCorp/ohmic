@@ -152,7 +152,7 @@ v1 a 0 2
 r1 a b '1k*(1+v(a))'
 r2 b 0 1k
 .op''' },
-  { name = "`noisy=1` with an expression", verdict = "missing", why = "Such a resistor never has noise; use a resistor with a number", what = "Gives such a resistor its noise", deck = '''
+  { name = "`noisy=1` with an expression", what = "Gives such a resistor its noise", deck = '''
 v1 a 0 2 ac 1
 r1 a b r='1k+v(a)' noisy=1
 r2 b 0 1k

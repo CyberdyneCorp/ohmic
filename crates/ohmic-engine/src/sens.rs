@@ -13,7 +13,9 @@
 
 use num_complex::Complex64;
 use ohmic_base::{SimError, SimResult, Unknown};
-use ohmic_device::{Circuit, DeviceBatch, EvalContext, FrequencySweep, HOLDER, Probe, Tunable};
+use ohmic_device::{
+    Circuit, DeviceBatch, EvalContext, FrequencySweep, HOLDER, PROBE, Probe, Tunable,
+};
 use ohmic_results::{Quantity, Run, TableInfo, Variable};
 
 use crate::ac::Linearised;
@@ -131,11 +133,11 @@ fn over_frequency(
 fn tunables(circuit: &Circuit) -> impl Iterator<Item = (&dyn DeviceBatch, String, Tunable)> {
     circuit.batches.iter().flat_map(|batch| {
         let tunables = batch.tunables().into_iter();
-        tunables.filter(|(instance, _)| !instance.ends_with(HOLDER)).flat_map(
-            move |(instance, list)| {
+        tunables
+            .filter(|(instance, _)| !instance.ends_with(HOLDER) && !instance.ends_with(PROBE))
+            .flat_map(move |(instance, list)| {
                 list.into_iter().map(move |tunable| (batch.as_ref(), instance.clone(), tunable))
-            },
-        )
+            })
     })
 }
 

@@ -234,7 +234,7 @@ is `SMODEL`, a line from S-parameters.
 | Ideal diode: `Ron`, `Roff`, `Vfwd`, `Vrev`, `Rrev`, `Epsilon`, `Revepsilon` | – | – | Yes |
 | Ideal diode with `Ilimit`, `Revilimit` | – | – | Error |
 | `AKO:name` | – | Yes | Yes |
-| `DEV` and `LOT` tolerances | – | Warning; the nominal values are used | The same |
+| `DEV` and `LOT` tolerances | – | Warning; the nominal values are used. For a [yield](specifications.md#yield), write random functions into the parameters | The same |
 | `T_MEASURED`, `T_ABS`, `T_REL_GLOBAL`, `T_REL_LOCAL` | – | Yes | Yes |
 | `L` and `W` on the card of a MOSFET | Yes | Yes | Yes |
 | Bin of a BSIM4 transistor by the width of one finger, `wnflag=1` | The default | – | – |
@@ -287,7 +287,7 @@ holds for level 1, too.
 | `.option scale`, the [unit of sizes](netlist.md#settings) | Yes | Yes | Yes |
 | `.option scalm` other than 1 | Error | – | – |
 | `.protect`, `.unprotect` | Yes | – | – |
-| `.probe`, `.backanno`, `.wave` | Warning | Warning | Warning |
+| `.probe`, `.backanno`, `.wave` | Warning, as all results are kept | Warning | Warning |
 | `.four frequency harmonics v(out)` | – | Yes | Yes; the number of periods may follow, but not -1 |
 | `.noise v(out) V1` with the frequencies of the first `.ac` | Yes | Yes | – |
 | Last number of `.noise`: [the noise of each element](analyses.md#noise-of-each-element) | At every frequency | At every frequency | At every so many, as in ngspice |

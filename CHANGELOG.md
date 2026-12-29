@@ -7,6 +7,10 @@ the crates. All crates have the same version.
 
 ### Added
 
+- `ohmic verify` for specification files: limits for measurements over corners, temperatures and other values, and the yield of random circuits with its confidence
+  interval, see [the guide](docs/guide/specifications.md). It writes text, JSON, CSV and JUnit, and has exit code 3 for a missed limit. The same in Rust as
+  `ohmic_session::verify` and in Python as `ohmic.verify`.
+- `Variation::sections` and `Variation::sample` for programs in Rust: other sections of the libraries, and random circuits, as points of a sweep.
 - Devices from their doping have two dimensions: diodes and bipolar transistors with `numd` and `nbjt` of level 2, and MOSFETs with `numos`, in the format of
   CIDER. They have electrodes, insulators with a charge at their surface, recombination at surfaces, and the mobility of an inversion layer, in every
   analysis but noise. See [the guide](docs/guide/netlist.md#devices-in-two-dimensions).
@@ -15,6 +19,17 @@ the crates. All crates have the same version.
 - Scripts: `stop`, `resume`, `step`, `status` and `delete` for transient analyses; `spec`, `diff`, `alias`, `begin`, `strstr`, `strslice`, `shift`,
   `wrnodev`, `linearize np=`, the forms of `alter` and `altermod` without equal signs, and the variables `noclobber`, `sourcepath`, `measureprec`, `nosort` and
   `rawfile`.
+- `i(r1)` for the current of any element with two terminals, and `.probe` for the current into every terminal of elements and subcircuits, voltages and powers.
+- Scripts: `show`, `showmod`, `devhelp`, `inventory` and `trace`.
+- Scripts: `snsave` and `snload`, to go on with a transient analysis in another process with the same results, bit by bit.
+- The options `autostop`, `interp`, `xmu` and `ramptime`.
+- `.option warn=1` reports devices that leave their ratings, such as `vds_max`, `ic_max` and `pd_max`, and `maxwarns` how often.
+- Noise of resistors whose value is an expression, with `noisy=1` or `set enable_noisy_r`; `set notrnoise`.
+- `pre_set auto_bridge_...`, `auto_bridge_parm_d` and `family` choose the bridges between digital and analog nodes, and `digital_delay_type` the kind of
+  delays. `B`, `E` and `G` can read digital nodes of `A` elements.
+- Scripts: `rusage`, `deftype v`, `specwindow=gaussian` with `specwindoworder`, `wr_onespace` and `measoutfile`; the options `acct` and `seedinfo` for
+  `ohmic run`. `display` names every type that `settype` gave.
+- `altermod mod file=name`, and functions of `.func` in `par('...')` and `param=` of `.meas`.
 - Diodes that heat themselves, with a third node and `thermal`.
 - Inductors from the turns and the size of the coil in their model; `m`, `scale`, `temp`, `dtemp` and `ac` in models of R, L and C; `x\y`, a division
   without a rest; and `E` and `G` with `table=(...)`.
@@ -46,15 +61,22 @@ the crates. All crates have the same version.
 - A SAR converter with 10 bits in Verilog-AMS, `examples/sar_adc_10b.cir`: random errors of its weights, a switch that leaks, a bench that checks each code,
   and a program in Python for DNL, INL and effective bits. A lesson measures them, and the front page has it with knobs.
 
+- For programs in Rust and Python: circuits that run step by step beside another program. A source written with `external` follows the times and values of
+  `Session::drive`, with a resistance that `Session::set_resistance` changes, `Pauses::until` ends a slice at a time, and `Session::value` reads a voltage there. In Python all of this is
+  `Circuit.live`. See the guides for [Rust](docs/library/running.md#step-by-step-beside-another-program) and
+  [Python](docs/library/python.md#step-by-step-beside-your-program).
+
 ### Changed
 
 - `$error` in Verilog-A no longer ends the analysis. The run fails with exit code 1, as after an `$error` in SystemVerilog.
 - Scripts and Verilog modules write files only in the folder of their netlist and those inside it. `--allow-write` of `ohmic run` and `ohmic sweep` allows
   every place, as before. In `ohmic-control`, `Permissions` has `writes` in place of `protected`.
-- A `.print` without the name of an analysis is left out with a warning, as in ngspice, and is no longer an error.
+- A `.print` or `.plot` without results or without the name of an analysis is left out with a warning, as in ngspice, and is no longer an error.
 - In parameters `x**y`, `x^y` and `pwr(x,y)` are powers of the size of `x`, as in ngspice: `{(-2)**3}` is 8. So they are in the parameters of `.meas`.
 - The dates of results of scripts say that they are in UTC.
 - Variables that change results in ngspice and nothing here give a warning in scripts.
+- For programs in Rust: `Pauses::until` is a time at which a transient analysis takes a point and pauses. `Pauses::after_step` is optional and returns `AfterStep` in
+  place of `bool`, and `Pauses::default()` never pauses.
 - For programs in Rust: a failure of a periodic steady state, its noise or load-pull is `SimError::Periodic` with a `PeriodicFailure`, an enum with a case
   for each reason. It was `SimError::Request` with a text. Code that looked for words in that text matches on the case now. The solvers of
   `ohmic-rf` name no statements of a netlist any more; messages for netlists are as before.
@@ -65,6 +87,8 @@ the crates. All crates have the same version.
 
 ### Fixed
 
+- After a pause of a transient analysis between two corners, a corner that a source has since then, or a new `stop when time = ...`, was stepped over.
+- After each pause of a transient analysis, warnings that it had given before came again.
 - At an operating point, two `@(above(...))` in digital code of a `.vams` file that set the same variable one after the other left the value of the one that stands
   last in the text. Now the last event counts. An oscillator could so rest in a state that does not exist, without an error.
 - `@n1[q]` showed the initial value of a variable that a model sets in some cases only and never reads. There is a warning now, or no such quantity if the variable keeps its value.
@@ -79,6 +103,7 @@ the crates. All crates have the same version.
 - `.hb` did not converge for circuits with several integrals of Verilog-A models, `idt`, because of rounding errors.
 - `%m` in a text of a module inside others in a `.vams` file left out the names of the inner instances.
 - The first example of the simulator, when it arrived late, led away from a part of the page that somebody had chosen on a phone.
+- `force` or a procedural `assign` in Verilog whose value depends on itself, as in `assign n = n + 1;`, is an error. It let the program hang.
 - A Verilog task that disables itself ends all its calls, not only its own.
 - A call or a `disable` of a variable in a named block, such as `block.i;`, is an error. It let the program hang.
 - `%08.3f` fills a real number with zeros, not with spaces.

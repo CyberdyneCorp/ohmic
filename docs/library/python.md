@@ -324,6 +324,46 @@ It prints:
 - All results stay in memory. For long waveforms, `signals=["v(out)"]` keeps only these and the scale. `run` takes it as well. While a point
   is computed, it needs the memory for all signals.
 
+## Limits and yield
+
+`verify` runs a [specification](../guide/specifications.md), a file with limits for measurements, and returns a report:
+
+```python
+from pathlib import Path
+
+import ohmic
+
+Path("divider.cir").write_text("""Resistors of 1 %
+.param supply=10
+V1 in  0   {supply}
+R1 in  out {agauss(1k, 10, 1)}
+R2 out 0   {agauss(1k, 10, 1)}
+.op
+.meas op level find v(out)
+""")
+Path("divider.spec").write_text("""
+.netlist divider.cir
+.condition supply=9.9,10,10.1
+.limit level target=5 tol=2% unit=V
+.samples 2000 yield=90%
+""")
+
+report = ohmic.verify("divider.spec")
+good, worst = report.yield_, report.limits[0].worst
+print(report.status, f"{good.share:.2%}, between {good.low:.2%} and {good.high:.2%}")
+print(f"worst: {worst.value:.3f} V", report.conditions[worst.condition - 1].values)
+```
+
+It prints:
+
+```text
+missed 82.45%, between 80.71% and 84.09%
+worst: 5.181 V {'supply': 10.1}
+```
+
+A missed limit is no exception: `report.passed` says whether all is well. A mistake in the file or the netlist is a `NetlistError`. `condition=` and
+`sample=` run one point alone.
+
 ## A plot
 
 With Matplotlib, for example after `pip install './ohmic/python[plot]'`:
@@ -401,6 +441,49 @@ It prints:
 <netlist>:5:11: warning[W0704]: there is no node `b`, so this is left out
 ```
 
+## Step by step beside your program
+
+`live` begins a transient analysis that waits for your program: the software of a microcontroller, a model of a motor, or a loop that decides what happens
+next. A source written with `external` is a pin of the
+program. Here the program looks at a capacitor once in a millisecond, and turns its pin on below 2.5 V:
+
+```python
+import ohmic
+
+circuit = ohmic.Circuit("""A program charges a capacitor
+Vpin pin 0   external rser=30
+R1   pin out 10k
+C1   out 0   1u
+R2   out 0   100k
+""")
+
+live = circuit.live("100u", 3600)
+level = 0
+for millisecond in range(1, 21):
+    wanted = 5 if live["v(out)"] < 2.5 else 0
+    live.drive("vpin", [(live.time, level), (live.time + 1e-6, wanted)])
+    level = wanted
+    live.go_on(millisecond * 1e-3)
+
+print(f"{live['v(out)']:.2f} V after {live.time:.3f} s")
+```
+
+It prints:
+
+```text
+2.42 V after 0.020 s
+```
+
+- `go_on(until)` goes on until exactly that time and returns a `Table` with the rows of this slice. Joined with `numpy.concatenate`, they are the whole
+  waveform.
+- `live["v(out)"]` is the present value as a number, also of a difference, a current or the level of a digital node.
+- `drive(source, points)` gives times and values, with straight lines between them. `set_resistance(source, ohms)` changes the resistance in series, and
+  `math.inf` disconnects the pin.
+- A slice that you stop with Ctrl+C or that fails ends the analysis. `ended` says so, and the values before it stay.
+
+Edges, the choice of the stop time and the delay of a slice are the same as [for programs in Rust](running.md#step-by-step-beside-another-program). `.meas`, `.four` and the texts of
+`$display` are not in these results, and neither are device values such as `@r1[i]`.
+
 ## Stop and watch a simulation
 
 Ctrl+C stops a simulation like any other Python code, with a `KeyboardInterrupt`. `progress` names a function that gets the part
@@ -443,7 +526,8 @@ circuit, and compiling a netlist at a point of a sweep are finished first.
 ## Threads
 
 - Other Python threads go on while Ohmic calculates.
-- Circuits, results and arrays cannot be changed, so several threads can use the same ones.
+- Circuits, results and arrays cannot be changed, so several threads can use the same ones. Only what `live` returns belongs to one
+  thread at a time: a second one gets a `RuntimeError` while a slice runs.
 - They cannot be pickled. A process of `multiprocessing` needs the text of the netlist, but `sweep` already uses all cores.
 
 ## Limits and safety
@@ -480,7 +564,7 @@ An inverter of the open PDK SKY130 loads in 0.28 s. The first other value of a `
 - `.save` and `.print` add computed signals such as `@m1[gm]`, but they do not hide the others. That is what `signals` is for.
 - Rows while they are computed, results that do not fit into memory, raw, CSV and Touchstone files, and the GPU. The program
   [has them](../guide/command-line.md).
-- Random variants with the seed of `--monte-carlo`. NumPy makes them, as above.
+- Random variants with the seed of `--monte-carlo`. NumPy makes them, as above, or random functions in a netlist with [`verify`](#limits-and-yield).
 - A way to make circuits from Python objects. Write the text, for example with an f-string.
 
 Everything in the package has a docstring, as in `help(ohmic.Circuit)`, and types for editors and type checkers.

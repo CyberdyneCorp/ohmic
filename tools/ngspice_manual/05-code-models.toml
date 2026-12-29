@@ -43,7 +43,28 @@ a1 a b inv
 .model inv d_inverter(rise_delay=10n fall_delay=10n)
 r1 b 0 1k
 .tran 10n 6u 0 2n''' },
-  { name = "`auto_bridge_...`", what = "Variables that choose other automatic bridges", verdict = "missing", why = "Write the bridge as an `A` element", deck = '''
+  { name = "Digital node that only a source reads", what = "Gets a bridge, too", deck = '''
+v1 a 0 pulse(0 3.3 1u 1n 1n 1u 3u)
+a1 a b inv
+.model inv d_inverter(rise_delay=10n fall_delay=10n)
+b1 c 0 v=2*v(b)
+r1 c 0 1k
+.control
+tran 10n 6u
+print vecmax(v(c))
+.endc''' },
+  { name = "`auto_bridge_parm_d`", what = "The parameter with the voltage of a 1", verdict = "better", why = "ngspice does not find the parameter and takes 3.3 V", ohmic = "v\\(b\\) = 5", deck = '''
+v1 a 0 0
+a1 a b inv
+.model inv d_inverter
+r1 b 0 1k
+.param vdd=5
+.control
+pre_set auto_bridge_parm_d = vdd
+op
+print v(b)
+.endc''' },
+  { name = "`auto_bridge_...`", what = "Variables that choose other automatic bridges, also for a `family` of parts", deck = '''
 v1 a 0 pulse(0 3.3 1u 1n 1n 1u 3u)
 a1 a b inv
 .model inv d_inverter(rise_delay=10n fall_delay=10n)

@@ -1,5 +1,7 @@
 use ohmic_device::{Batch, Circuit, DeviceModel};
-use ohmic_device::{CircuitLayout, DeviceBatch, EvalContext, NoiseSource, Options, Stamps};
+use ohmic_device::{
+    CircuitLayout, DeviceBatch, EvalContext, NoiseSource, Options, Ratings, Stamps,
+};
 
 use super::*;
 
@@ -29,6 +31,8 @@ fn circuit(corners: &[f64]) -> Circuit {
         initial_conditions: Vec::new(),
         events: None,
         detached: None,
+        ratings: Ratings::default(),
+        identity: 0,
     }
 }
 
@@ -184,4 +188,21 @@ fn time_never_stands_still() {
         assert!(count < 1000);
     }
     assert_eq!(stepper.time(), 0.5);
+}
+
+/// A corner so close that the search would count it as the present point is still ahead.
+#[test]
+fn a_corner_next_to_a_pause_is_kept() {
+    let mut stepper = Stepper::new(LIMITS);
+    let old = circuit(&[0.3]);
+    let breakpoints = Breakpoints::new(&old, 1.0, &[], SPACING);
+    while stepper.time() < 0.29 {
+        let proposal = stepper.propose(&breakpoints, f64::INFINITY).unwrap();
+        stepper.accept(&proposal, proposal.step.max(0.01), 2);
+    }
+    let near = Proposal { time: 0.3 - 0.5 * SPACING, step: 1e-3, order: 2, corner: false };
+    stepper.accept(&near, 1e-3, 2);
+    stepper.look_again(SPACING);
+    stepper.look_again(SPACING);
+    assert_eq!(stepper.propose(&breakpoints, f64::INFINITY).unwrap().time, 0.3);
 }

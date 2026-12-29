@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use ohmic_base::{CancelToken, MatrixSlot, SourceId, Span, Unknown};
 use ohmic_circuit::Step;
 use ohmic_device::{
-    Batch, Circuit, CircuitLayout, DeviceModel, EvalContext, Layout, Options, Stamps,
+    Batch, Circuit, CircuitLayout, DeviceModel, EvalContext, Layout, Options, Ratings, Stamps,
 };
 
 use ohmic_results::MemorySink;
@@ -58,6 +58,8 @@ fn session(analyses: Vec<AnalysisSpec>, overrides: &[(&str, f64)]) -> Session {
         initial_conditions: Vec::new(),
         events: None,
         detached: None,
+        ratings: Ratings::default(),
+        identity: 0,
     };
     let deck = Deck {
         circuit,
@@ -70,6 +72,7 @@ fn session(analyses: Vec<AnalysisSpec>, overrides: &[(&str, f64)]) -> Session {
         cards: HashMap::new(),
         waveforms: HashMap::new(),
         buses: Vec::new(),
+        sections: Vec::new(),
         scale: 1.0,
         fourier: Vec::new(),
         steps: vec![step("r", &[1.0, 2.0]), step("c", &[5.0])],
@@ -80,6 +83,11 @@ fn session(analyses: Vec<AnalysisSpec>, overrides: &[(&str, f64)]) -> Session {
         uses_temperature: false,
         has_noise_sources: false,
         lines: std::collections::HashSet::new(),
+        names: Vec::new(),
+        stops_when_measured: false,
+        functions: HashMap::new(),
+        shown_seed: None,
+        shows_usage: false,
         models: HashMap::new(),
     };
     let versions = Versions {
@@ -92,12 +100,14 @@ fn session(analyses: Vec<AnalysisSpec>, overrides: &[(&str, f64)]) -> Session {
         deck,
         source,
         parsed: Arc::default(),
+        libraries: Arc::default(),
         overrides,
         changes: Changes::default(),
         only: None,
         versions: Arc::new(versions),
         context: LoadContext::default(),
         altered: Vec::new(),
+        drives: Drives::default(),
     }
 }
 

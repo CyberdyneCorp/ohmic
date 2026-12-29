@@ -13,6 +13,7 @@ use ohmic_linalg::Pattern;
 use crate::blocks::{self, Entry};
 use crate::evaluate::{Conditions, Evaluation, Solution};
 use crate::matrix::MatrixMap;
+use crate::snapshot::Tape;
 use crate::solver;
 
 /// Most unknowns of a circuit that is examined. The work grows with the third power, and
@@ -38,6 +39,11 @@ impl Rest {
     /// The analysis starts at `solution`.
     pub(crate) fn new(solution: &Solution) -> Self {
         Self { start: solution.x.clone(), is_still: true }
+    }
+
+    pub(crate) fn exchange(&mut self, tape: &mut Tape<'_>) -> SimResult<()> {
+        tape.numbers(&mut self.start)?;
+        tape.flag(&mut self.is_still)
     }
 
     /// Compares the next point with the start.

@@ -61,7 +61,7 @@ const DECKS: Record<FixtureName, string> = {
 };
 
 const REPORT = {
-  text: "Mistakes\nV1 in 0 5\nR1 in out 4k7\nD1 out 0 missing\n.include load.inc\n.tran 1u 1m\n.probe v(out)\n.end\n",
+  text: "Mistakes\nV1 in 0 5\nR1 in out 4k7\nD1 out 0 missing\n.include load.inc\n.tran 1u 1m\n.width out=80\n.end\n",
   files: { "load.inc": "* The load\nC1 out 0 1u oops=2\n" },
 };
 

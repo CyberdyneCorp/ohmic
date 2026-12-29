@@ -52,7 +52,7 @@ v1 a 0 dc 1 trnoise(1m 10u 0 0)
 r1 a 0 1k
 .tran 10u 5m''', what = "Noise over time: white, `1/f` and random telegraph signals. The numbers are random" },
   { name = "`trrandom`", tolerance = 0.03, item = "trrandom(1 100u 0 0 0.5)", what = "Steps to random values of a given distribution" },
-  { name = "`external`", item = "dc 0 external", verdict = "left out", why = "A value from the program that has ngspice as a library. The Rust and Python interfaces of Ohmic change sources instead", what = "Takes the value from the calling program" },
+  { name = "`external`", item = "dc 0 external", verdict = "different", why = "A program that has Ohmic as a library sets times and values ahead, for a slice of the analysis. Without one, the source keeps its DC value, with a warning", what = "Takes the value from the calling program" },
   { name = "Phase of `pulse`", verdict = "different", why = "The eighth number is always the number of pulses, as in ngspice without this mode", init = "set ngbehavior=xs", item = "pulse(-1 1 0 10u 10u 500u 1m 45)", what = "The eighth number is an angle in the dialect of XSPICE" },
   { name = "`portnum`, `z0`", what = "A port for S-parameters, with its impedance in series", deck = '''
 v1 a 0 dc 0 ac 1 portnum 1 z0 100
@@ -60,7 +60,7 @@ v2 b 0 dc 0 ac 0 portnum 2
 r1 a b 30
 c1 b 0 1n
 .sp dec 3 1meg 100meg''' },
-  { name = "`file= snd`", verdict = "missing", why = "Convert the file to numbers for `filesource`", item = "dc 0 file in.wav snd(0 0 0.5 0 0 32)", what = "The waveform of a sound file" },
+  { name = "`file= snd`", verdict = "left out", why = "Sound files need a reader of their formats, and few circuits use them; convert the file to numbers for `filesource`", item = "dc 0 file in.wav snd(0 0 0.5 0 0 32)", what = "The waveform of a sound file" },
 ]
 
 [[group]]
@@ -150,7 +150,7 @@ b3 c 0 v=6.283e3/(hertz+6.283e3)*v(a)
 r1 b 0 10
 r2 c 0 10
 .ac lin 10 100 1k''' },
-  { name = "`i(device)`", verdict = "missing", why = "Put a voltage source of 0 V in series", what = "The current of any element, not only of voltage sources", deck = '''
+  { name = "`i(device)`", what = "The current of any element, not only of voltage sources", deck = '''
 v1 a 0 2
 r2 a 0 1k
 b1 b 0 v=1k*i(r2)

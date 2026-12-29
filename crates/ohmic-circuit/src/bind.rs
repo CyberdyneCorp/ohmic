@@ -201,7 +201,7 @@ impl Environment for Circuit<'_> {
     }
 
     fn current(&mut self, element: &str, span: Span) -> Result<Symbol, Diagnostic> {
-        let (branch, info) = self.elaborator.branch(self.scope, element, span)?;
+        let (branch, info) = self.elaborator.measured(self.scope, element, span)?;
         // The branch carries the current of all parallel copies together, but
         // the netlist means the current of one.
         Ok(self.input(branch, 1.0 / info.copies))

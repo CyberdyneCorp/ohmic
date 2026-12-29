@@ -8,6 +8,8 @@ pub(crate) const SUCCESS: u8 = 0;
 pub(crate) const SIMULATION: u8 = 1;
 /// The command line or the netlist is wrong.
 pub(crate) const INVALID: u8 = 2;
+/// A limit of a specification is missed, or not shown to hold.
+pub(crate) const MISSED: u8 = 3;
 /// Stopped by the user, as shells report it: 128 plus the number of SIGINT.
 pub(crate) const INTERRUPTED: u8 = 130;
 

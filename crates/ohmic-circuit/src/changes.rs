@@ -1,5 +1,14 @@
 //! Changes that a script or `.alter` makes to a netlist while it is compiled.
 
+/// One of many circuits whose random functions take other values.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Sample {
+    /// The seed. Without one it is that of the netlist or the script.
+    pub seed: Option<u64>,
+    /// Which circuit it is.
+    pub number: u64,
+}
+
 /// What to compile differently from the netlist as written.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Changes {
@@ -16,11 +25,22 @@ pub struct Changes {
     pub subcircuits: Vec<(String, String, f64)>,
     /// Which random values the noise sources `trnoise` and `trrandom` take.
     pub noise_run: u64,
+    /// Whether the noise sources `trnoise` are silent: `set notrnoise`.
+    pub no_noise_over_time: bool,
+    /// Whether resistors whose value is an expression have noise, unless `noisy=0` says otherwise:
+    /// `set enable_noisy_r`.
+    pub noisy_expressions: bool,
     /// The seed of random functions such as `agauss`. An `.options seed` of the
     /// netlist goes first.
     pub seed: Option<u64>,
     /// Which values the random functions take. `.options seed` fixes them.
     pub random_run: u64,
+    /// Takes the place of `random_run`, and of `noise_run`. The values differ from sample to
+    /// sample even if the netlist has `.options seed`.
+    pub sample: Option<Sample>,
+    /// Sections of libraries to read in place of others: the name in the netlist, and the
+    /// new one, both in lower case. Only `.lib` statements outside of libraries follow.
+    pub sections: Vec<(String, String)>,
     /// Statements to add at the end, such as `.tran 1u 1m`.
     pub statements: Vec<String>,
     /// Model parameters: the full name of the model, the parameter, its value.

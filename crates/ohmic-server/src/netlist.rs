@@ -103,6 +103,7 @@ impl Request {
             dialect: self.dialect,
             usual_dialect: Dialect::default(),
             terminal_currents: false,
+            shows_statistics: false,
             models: ModelCache::default(),
         };
         let (session, loaded) =

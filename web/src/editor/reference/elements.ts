@@ -328,6 +328,7 @@ export const WAVEFORMS: [name: string, syntax: string, summary: string][] = [
   ["am", "am(offset modulation_offset modulation signal carrier)", "Amplitude modulation"],
   ["trnoise", "trnoise(deviation step exponent size)", "Noise with a new value every step"],
   ["trrandom", "trrandom(type step delay p1 p2)", "A random value held for a step"],
+  ["external", "external [rser=]", "A value that a program with Ohmic as a library sets"],
 ];
 
 /** Other words among the arguments of `V` and `I`. */

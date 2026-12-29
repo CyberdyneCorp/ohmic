@@ -11,6 +11,7 @@ use crate::link::Link;
 use crate::scope::ScopeId;
 
 const VOLTAGE: Accepted = Accepted { numbers: &[], lists: &[], flags: &[] };
+const EXTERNAL: Accepted = Accepted { numbers: &["rser"], lists: &[], flags: &[] };
 const CURRENT: Accepted = Accepted { numbers: &["m"], lists: &[], flags: &[] };
 
 /// Words that start a new part of a source.
@@ -31,7 +32,14 @@ pub(super) struct Part {
 impl Elaborator {
     pub(super) fn source(&mut self, mut parts: Parts<'_>, element: &Element) -> Option<()> {
         let ends: [Unknown; 2] = self.nodes(&mut parts)?;
-        let parasitics = if parts.letter == 'v' { &["rser", "cpar"][..] } else { &[] };
+        let is_word = |value: &Value| matches!(value, Value::Word(word) if word.text == "external");
+        let is_external = parts.args.positional.iter().any(is_word);
+        let parasitics = match parts.letter {
+            // Its resistance belongs to the source, because a program can change it.
+            'v' if is_external => &["cpar"][..],
+            'v' => &["rser", "cpar"][..],
+            _ => &[],
+        };
         let around = self.parasitics(&mut parts, parasitics)?;
         let mut spec = SourceSpec::default();
         // A value directly after the nodes is the DC value.
@@ -75,7 +83,12 @@ impl Elaborator {
             self.scopes.warn(code::COMMAND_IGNORED, message, element.name.span);
             spec.port = None;
         }
-        let mut params = self.params(&mut parts, if is_voltage { &VOLTAGE } else { &CURRENT })?;
+        let accepted = match (is_voltage, is_external && spec.port.is_none()) {
+            (true, true) => &EXTERNAL,
+            (true, false) => &VOLTAGE,
+            (false, _) => &CURRENT,
+        };
+        let mut params = self.params(&mut parts, accepted)?;
         let kind = if is_voltage {
             ElementKind::VoltageSource(spec)
         } else {

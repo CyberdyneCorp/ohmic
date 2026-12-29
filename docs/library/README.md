@@ -85,7 +85,7 @@ results of this version.
 ## Pages
 
 1. [Loading netlists](loading.md): from text, files or memory, with parameters, limits and messages
-2. [Running and reading results](running.md): waveforms, measurements, warnings, errors, progress and stopping
+2. [Running and reading results](running.md): waveforms, measurements, warnings, errors, progress, stopping, and running step by step beside another program
 3. [Sweeps](sweeps.md): many variants of a circuit, on several cores
 4. [Result files](files.md): CSV, raw files, value change dumps and Touchstone
 5. [Your own device model](devices.md): equations of a new part, written in Rust

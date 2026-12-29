@@ -13,6 +13,11 @@ use crate::response::FrequencyTable;
 /// to it. They are not in the netlist, so no result shows them.
 pub const HOLDER: &str = "#unused";
 
+/// The end of the names of sources of 0 V that measure a current, and of the nodes behind them.
+/// The netlist has neither, so no result shows these nodes. The current is an unknown with the
+/// rest of the name, such as `r1` or `m1:g`.
+pub const PROBE: &str = "#probe";
+
 /// The value of a parameter.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ParamValue {
@@ -125,6 +130,10 @@ pub enum Waveform {
     /// `trnoise` and `trrandom`: random values that add to the DC value, as
     /// times that never decrease and values with straight lines between them.
     Random { points: Arc<[(f64, f64)]> },
+    /// `external`: a program sets the value with [`DeviceModel::drive`](crate::DeviceModel::drive).
+    /// The points are as those of `Random`. Before the first one, unless that is at time zero or
+    /// earlier, the source has its DC value.
+    External { points: Arc<[(f64, f64)]> },
 }
 
 /// What makes a voltage source a port of `.sp`.

@@ -3,6 +3,7 @@
 use std::fmt;
 
 use ohmic_base::{SimError, SimResult};
+use ohmic_circuit::Sample;
 
 use crate::Random;
 
@@ -43,6 +44,13 @@ pub struct Variation {
     pub parameters: Vec<(String, f64)>,
     /// Device parameters, set directly on a copy of the compiled circuit.
     pub devices: Vec<DeviceSetting>,
+    /// Sections of libraries in place of those that the netlist names in `.lib file section`:
+    /// the name in the netlist and the new one, in lower case. This is how the corners of a
+    /// process are chosen.
+    pub sections: Vec<(String, String)>,
+    /// Which values the random functions of the netlist take, such as `agauss`. Without it
+    /// they are those of the netlist as loaded.
+    pub sample: Option<Sample>,
     /// The only analyses that run here, by their place in the netlist. HSPICE
     /// can sweep one analysis and not the others.
     pub analyses: Option<Vec<usize>>,
@@ -68,11 +76,13 @@ impl Variation {
     }
 
     /// The changed values with their names: the number of the `.alter` block,
-    /// parameters, then devices.
+    /// parameters, devices, then the number of the random sample.
     pub fn values(&self) -> impl Iterator<Item = (String, f64)> {
         let alteration = self.alteration.map(|count| ("alter".to_owned(), count as f64));
         let devices = self.devices.iter().map(|setting| (setting.label(), setting.value));
-        alteration.into_iter().chain(self.parameters.iter().cloned()).chain(devices)
+        let sample = self.sample.map(|sample| ("sample".to_owned(), sample.number as f64));
+        let parameters = self.parameters.iter().cloned();
+        alteration.into_iter().chain(parameters).chain(devices).chain(sample)
     }
 
     /// A point that changes these parameters.
@@ -101,6 +111,13 @@ impl Variation {
             && self.alteration.is_none()
             && self.parameters.is_empty()
             && self.devices.is_empty()
+            && self.sections.is_empty()
+            && self.sample.is_none()
+    }
+
+    /// Whether the netlist has to be compiled again for it.
+    pub(crate) const fn needs_compiling(&self) -> bool {
+        !self.parameters.is_empty() || !self.sections.is_empty() || self.sample.is_some()
     }
 
     /// Both changes at once. Where they disagree, `other` wins.
@@ -120,7 +137,9 @@ impl Variation {
         let analyses = other.analyses.clone().or_else(|| self.analyses.clone());
         let parameters = merged(&self.parameters, &other.parameters);
         let alteration = other.alteration.or(self.alteration);
-        Self { alteration, name, parameters, devices, analyses }
+        let sections = merged(&self.sections, &other.sections);
+        let sample = other.sample.or(self.sample);
+        Self { alteration, name, parameters, devices, sections, sample, analyses }
     }
 }
 
@@ -150,12 +169,12 @@ impl fmt::Display for Compact {
 }
 
 /// `base` with the values in `changes` replaced or added.
-pub(crate) fn merged(base: &[(String, f64)], changes: &[(String, f64)]) -> Vec<(String, f64)> {
+pub(crate) fn merged<T: Clone>(base: &[(String, T)], changes: &[(String, T)]) -> Vec<(String, T)> {
     let mut result = base.to_vec();
     for (name, value) in changes {
         match result.iter_mut().find(|(existing, _)| existing == name) {
-            Some((_, slot)) => *slot = *value,
-            None => result.push((name.clone(), *value)),
+            Some((_, slot)) => *slot = value.clone(),
+            None => result.push((name.clone(), value.clone())),
         }
     }
     result

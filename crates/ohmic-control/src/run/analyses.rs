@@ -62,6 +62,7 @@ impl Interpreter<'_> {
     /// they go, and the error is reported.
     pub(super) fn keep(&mut self, outcome: Outcome) -> Done {
         self.simulated = true;
+        self.meter.add(&outcome.usage);
         // Scripts read here whether the last analysis failed.
         let status = f64::from(u8::from(outcome.error.is_some()));
         self.variables.insert("sim_status".to_owned(), Setting::Number(status));
@@ -76,6 +77,7 @@ impl Interpreter<'_> {
             if is_noise && self.variables.contains_key("sqrnoise") {
                 square(&mut plot);
             }
+            self.trace(&plot);
             self.reduce(&mut plot);
             if let Some(waited) = waited.filter(|_| index == 0) {
                 self.plots.extend(waited, plot);
@@ -105,7 +107,7 @@ impl Interpreter<'_> {
         let mut kept: Vec<usize> = Vec::new();
         let saves = self.requests.iter().filter_map(|(_, request)| match request {
             Request::Save(name) => Some(name.clone()),
-            Request::Stop(_) => None,
+            Request::Stop(_) | Request::Trace(_) => None,
         });
         for name in saves.collect::<Vec<_>>() {
             let quantity = name
@@ -343,7 +345,18 @@ impl Interpreter<'_> {
         match self.variables.get("specwindow") {
             None => Ok(default),
             Some(Setting::Text(name)) => {
-                Window::named(name).ok_or_else(|| format!("there is no window `{name}`"))
+                let order = match self.variables.get("specwindoworder") {
+                    None => 2,
+                    Some(Setting::Number(order)) if order.fract() == 0.0 => {
+                        order.clamp(0.0, 9.0) as u8
+                    }
+                    Some(_) => 0,
+                };
+                if !(2..=8).contains(&order) {
+                    return Err("`specwindoworder` is a whole number from 2 to 8".to_owned());
+                }
+                let window = Window::named(name, order);
+                window.ok_or_else(|| format!("there is no window `{name}`"))
             }
             Some(_) => Err("`specwindow` must be the name of a window".to_owned()),
         }

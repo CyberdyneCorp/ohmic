@@ -181,7 +181,7 @@ impl Elaborator {
                 }
                 Probe::Voltage([plus, minus])
             }
-            ("i", 1, Some(element)) => match self.branch(scope, element, output.span) {
+            ("i", 1, Some(element)) => match self.measured(scope, element, output.span) {
                 Ok((branch, _)) => Probe::Current(branch),
                 Err(error) => {
                     self.missing(error);

@@ -1,23 +1,25 @@
 //! One circuit of a script, on the simulator of Ohmic.
 
 use std::collections::VecDeque;
-use std::path::PathBuf;
+use std::io::{BufRead, BufReader, Read};
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Instant;
 
 use ohmic_base::{CancelToken, Diagnostic, Severity, SimResult, SimWarning};
-use ohmic_device::{AnalysisSpec, DcSweep};
-use ohmic_results::{FilePart, MemorySink, Notes, Observer, Progress, Run, Table};
+use ohmic_device::{AnalysisSpec, DcSweep, Options};
+use ohmic_results::{FilePart, MemorySink, Notes, Observer, Progress, Run, Table, Work};
 use ohmic_session::{
-    Changes, DeviceSetting, Dialect, LoadContext, Loaded, PausedTransient, Pauses, Session,
-    device_name,
+    AfterStep, Changes, DeviceSetting, Dialect, LoadContext, Loaded, PausedTransient, Pauses,
+    Session, decode, device_name,
 };
 
 use crate::device;
 use crate::lexer::{Line, Place};
 use crate::model_files::ModelFiles;
 use crate::pausing::{Pausing, Watch};
-use crate::simulator::Outcome;
+use crate::simulator::{DeviceInfo, Outcome, Switch, Usage};
 
 /// The code of the warning that a script is not run.
 pub const SCRIPT_SKIPPED: &str = "W0101";
@@ -65,6 +67,7 @@ pub(crate) struct Circuit {
     draw: Draw,
     /// How many analyses ran with noise sources. Each takes new random values.
     noise_run: u64,
+    switches: Vec<Switch>,
     /// Whether the last analysis had noise sources.
     was_random: bool,
     changes: Changes,
@@ -126,6 +129,7 @@ impl Circuit {
             options: Vec::new(),
             draw: Draw::default(),
             noise_run: 0,
+            switches: Vec::new(),
             was_random: false,
             changes: Changes::default(),
             dialect: loaded.dialect,
@@ -191,6 +195,8 @@ impl Circuit {
     fn load(&self, statement: Option<&str>) -> Result<(Session, Loaded), String> {
         let mut changes = self.changes.clone();
         changes.noise_run = self.noise_run;
+        changes.no_noise_over_time = self.switches.contains(&Switch::NoNoiseOverTime);
+        changes.noisy_expressions = self.switches.contains(&Switch::NoisyExpressions);
         (changes.seed, changes.random_run) = (self.draw.seed, self.draw.run);
         changes.replace_analyses = statement.is_some();
         changes.statements.clone_from(&self.options);
@@ -222,10 +228,7 @@ impl Circuit {
             Ok(session) => session,
             Err(error) => return (Outcome::failed(error), None),
         };
-        let mut analyses = session.analyses().to_vec();
-        analyses.sort_by_key(|analysis| {
-            ORDER.iter().position(|name| *name == analysis.name()).unwrap_or(ORDER.len())
-        });
+        let analyses = in_order(session);
         if analyses.is_empty() {
             self.news.push("the netlist asks for no analysis, so `run` has no effect".to_owned());
             return (Outcome::default(), None);
@@ -248,6 +251,57 @@ impl Circuit {
         (outcome, waiting)
     }
 
+    /// The bytes of a file with which an analysis goes on later.
+    pub(crate) fn write_snapshot(&mut self, waiting: &mut Waiting) -> Result<Vec<u8>, String> {
+        if waiting.edits != self.edits {
+            return Err("the circuit has changed since the analysis paused; `resume` first".into());
+        }
+        if let Some(DeviceSetting { instance, .. }) = self.settings.first() {
+            return Err(format!(
+                "`alter` changed `{instance}`, which `snload` would not find in the netlist; write \
+                 the new value there"
+            ));
+        }
+        let Plan { statement, analyses, points } = &waiting.plan;
+        let text = statement.clone().unwrap_or_default();
+        let mut bytes = format!("{SNAPSHOT}{} {points} {text}\n", analyses.len()).into_bytes();
+        let session = self.compile(statement.as_deref())?;
+        let written = waiting.transient.write(&session.deck().circuit, &mut bytes);
+        written.map(|()| bytes).map_err(|error| error.to_string())
+    }
+
+    /// Reads an analysis of this circuit from such a file, which can hold anything.
+    pub(crate) fn read_snapshot(&mut self, file: &mut dyn Read) -> Result<Waiting, String> {
+        let mut file = BufReader::new(file);
+        let mut line = Vec::new();
+        let first = file.by_ref().take(LONGEST_LINE).read_until(b'\n', &mut line);
+        first.map_err(|error| error.to_string())?;
+        let (count, points, statement) = std::str::from_utf8(&line)
+            .ok()
+            .and_then(|line| line.strip_prefix(SNAPSHOT)?.strip_suffix('\n'))
+            .and_then(|line| {
+                let mut parts = line.splitn(3, ' ');
+                let mut number = || parts.next()?.parse::<usize>().ok();
+                Some((number()?, number()?, parts.next()?.to_owned()))
+            })
+            .ok_or("this is no snapshot of Ohmic")?;
+        let statement = Some(statement).filter(|statement| !statement.is_empty());
+        if statement.as_ref().is_some_and(|statement| !statement.starts_with("tran ")) {
+            return Err("the snapshot is damaged: it belongs to no transient analysis".to_owned());
+        }
+        let session = self.compile(statement.as_deref())?;
+        let mut analyses: VecDeque<AnalysisSpec> = in_order(session).into();
+        while analyses.len() > count {
+            analyses.pop_front();
+        }
+        let first = analyses.front().filter(|_| analyses.len() == count);
+        let first = first.ok_or("the snapshot belongs to a netlist with other analyses")?;
+        let transient = PausedTransient::read(&session.deck().circuit, first, &mut file)
+            .map_err(|error| error.to_string())?;
+        let plan = Plan { statement, analyses, points };
+        Ok(Waiting { plan, transient, edits: self.edits })
+    }
+
     /// Runs analyses in turn. The first one may go on from where it paused.
     fn carry_out(
         &mut self,
@@ -259,12 +313,13 @@ impl Circuit {
         self.last = None;
         let edits = self.edits;
         let cancel = self.cancel.clone();
-        let mut scribe = Scribe { notes: Notes::default(), files };
+        let mut scribe = Scribe { notes: Notes::default(), work: Work::default(), files };
         let session = match self.compile(plan.statement.as_deref()) {
             Ok(session) => session,
             Err(error) => return (Outcome::failed(error), None),
         };
         let is_random = session.deck().has_noise_sources;
+        let begun = Instant::now();
         let mut outcome = Outcome::default();
         let mut news = Vec::new();
         let mut transient = None;
@@ -300,6 +355,7 @@ impl Circuit {
             }
             plan.analyses.pop_front();
         }
+        outcome.usage = usage(session, begun, scribe.work);
         self.news.append(&mut news);
         self.was_random = is_random;
         self.notes = scribe.notes;
@@ -349,12 +405,79 @@ impl Circuit {
         result
     }
 
+    /// Changes all numbers of a model at once. Returns what there is to say about them.
+    pub(crate) fn alter_model_from(
+        &mut self,
+        model: &str,
+        path: &Path,
+    ) -> Result<Vec<String>, String> {
+        let text = std::fs::read(path)
+            .map_err(|error| format!("cannot read `{}`: {error}", path.display()))?;
+        let full_name = model.replace(':', ".");
+        // A model in a subcircuit has the short name in the file.
+        let name = full_name.rsplit('.').next().unwrap_or(&full_name);
+        let deck = self.compile(None)?.deck();
+        let card = deck.cards.get(&full_name);
+        let card = card.ok_or_else(|| format!("no element uses a model `{model}`"))?;
+        let (kind, level) = (card.kind.clone(), card.params.number("level"));
+        let context = LoadContext { dialect: Some(self.dialect), ..LoadContext::default() };
+        let (new_kind, numbers) =
+            ohmic_circuit::read_model((path.to_owned(), decode(text)), name, &context)
+                .map_err(|error| format!("`{}`: {error}", path.display()))?;
+        let new_level = numbers.iter().find(|(name, _)| name == "level").map(|(_, level)| *level);
+        if new_kind != kind || new_level.is_some_and(|new| Some(new) != level) {
+            return Err(format!(
+                "the model `{model}` in `{}` has another type or level",
+                path.display()
+            ));
+        }
+        let kept = self.changes.models.clone();
+        for (parameter, value) in numbers.into_iter().filter(|(name, _)| name != "level") {
+            let models = &mut self.changes.models;
+            models.retain(|(name, known, _)| (name, known) != (&full_name, &parameter));
+            models.push((full_name.clone(), parameter, value));
+        }
+        let result = self.load(None);
+        if result.is_err() {
+            self.changes.models = kept;
+        }
+        self.changed();
+        let loaded = result?.1;
+        let is_new = |message: &String| !self.known.contains(message);
+        Ok(left_out(&loaded).filter(is_new).collect())
+    }
+
+    /// Turns something on or off from the next analysis on.
+    pub(crate) fn switch(&mut self, switches: &[Switch]) {
+        if self.switches != switches {
+            self.switches = switches.to_vec();
+            self.changed();
+        }
+    }
+
     /// Forgets the compiled circuit, because it is no longer right.
     fn changed(&mut self) {
         self.edits += 1;
         self.compiled = None;
     }
 }
+
+/// The analyses in the order in which `run` takes them.
+fn in_order(session: &Session) -> Vec<AnalysisSpec> {
+    let mut analyses = session.analyses().to_vec();
+    analyses.sort_by_key(|analysis| {
+        ORDER.iter().position(|name| *name == analysis.name()).unwrap_or(ORDER.len())
+    });
+    analyses
+}
+
+/// How a snapshot begins. The rest of its first line are the number of analyses that are left, that of
+/// the points so far, and the statement of the script, if there is one. The engine writes what
+/// follows.
+const SNAPSHOT: &str = "Ohmic transient analysis ";
+
+/// Bytes in that line.
+const LONGEST_LINE: u64 = 4096;
 
 /// Analyses that are still to run.
 struct Plan {
@@ -393,26 +516,47 @@ fn run_one(
     let is_due = AtomicBool::new(false);
     let mut sink = Watch::new(&mut *run.sink, pausing, &is_due, points);
     let mut run = Run { sink: &mut sink, observer: &mut *run.observer, cancel: run.cancel };
-    let mut pauses = Pauses {
-        times: &pausing.times(),
-        after_step: &mut || is_due.swap(false, Ordering::Relaxed),
+    let mut after_step = || match is_due.swap(false, Ordering::Relaxed) {
+        true => AfterStep::Pause,
+        false => AfterStep::GoOn,
     };
+    let mut pauses =
+        Pauses { times: &pausing.times(), after_step: Some(&mut after_step), ..Pauses::default() };
     let paused = match from {
         Some(from) => session.resume_transient(analysis, from, &mut pauses, &mut run)?,
-        None => session.begin_transient(analysis, &mut pauses, &mut run)?,
+        None => {
+            session.warn_about_external(run.observer);
+            session.begin_transient(analysis, &mut pauses, &mut run)?
+        }
     };
     let message = |name| format!("`stop`: the analysis has no result `{name}`");
     Ok((paused, sink.unknown.into_iter().map(message).collect()))
 }
 
+/// What a run has taken since it began.
+fn usage(session: &Session, begun: Instant, work: Work) -> Usage {
+    let circuit = &session.deck().circuit;
+    let Options { temperature, nominal_temperature, .. } = circuit.options;
+    Usage {
+        seconds: begun.elapsed().as_secs_f64(),
+        work,
+        equations: circuit.topology.unknowns.len(),
+        temperatures: [temperature, nominal_temperature].map(|kelvin| kelvin - 273.15),
+    }
+}
+
 /// Keeps what an analysis says, and writes the files of its models.
 struct Scribe<'a> {
     notes: Notes,
+    work: Work,
     files: &'a mut ModelFiles,
 }
 
 impl Observer for Scribe<'_> {
     fn progress(&mut self, progress: &Progress) {
+        if let Progress::Finished(work) = progress {
+            self.work = self.work.plus(work);
+        }
         self.notes.progress(progress);
     }
 
@@ -669,6 +813,25 @@ impl Circuit {
 
     pub(crate) fn device(&mut self, device: &str, quantity: &str) -> Result<Vec<f64>, String> {
         let device = device_name(device).to_owned();
+        self.with_results(|session, sweeps, table| {
+            device::quantity(session, sweeps, &device, quantity, table)
+        })
+    }
+
+    pub(crate) fn device_values(
+        &mut self,
+        wanted: &[(String, Vec<String>)],
+    ) -> Result<Vec<Vec<Option<f64>>>, String> {
+        self.with_results(|session, sweeps, table| {
+            device::last_quantities(session, sweeps, wanted, table)
+        })
+    }
+
+    /// Reads the last results, or an operating point if there are none.
+    fn with_results<T>(
+        &mut self,
+        read: impl FnOnce(&Session, &[DcSweep], &Table) -> Result<T, String>,
+    ) -> Result<T, String> {
         let last = self.last.take();
         let cancel = self.cancel.clone();
         let statement = self.compiled.as_ref().and_then(|(statement, _)| statement.clone());
@@ -680,13 +843,24 @@ impl Circuit {
                 .map(|table| (table, Vec::new())),
         };
         let found = results.map(|(table, sweeps)| {
-            let values = device::quantity(session, &sweeps, &device, quantity, &table);
+            let values = read(session, &sweeps, &table);
             (values, (table, sweeps))
         });
         self.notes = notes;
         let (values, last) = found?;
         self.last = Some(last);
         values
+    }
+
+    /// The elements in the order of the netlist, with their models.
+    pub(crate) fn devices(&mut self) -> Result<Vec<DeviceInfo>, String> {
+        let statement = self.compiled.as_ref().and_then(|(statement, _)| statement.clone());
+        let deck = self.compile(statement.as_deref())?.deck();
+        let of = |name: &String| {
+            let card = deck.models.get(name).and_then(|model| deck.cards.get(model));
+            DeviceInfo { name: name.clone(), model: card.cloned() }
+        };
+        Ok(deck.names.iter().map(of).collect())
     }
 
     pub(crate) fn take_texts(&mut self) -> Vec<String> {

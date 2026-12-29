@@ -8,12 +8,12 @@ use num_complex::Complex64;
 use ohmic_base::{MatrixSlot, SimResult, Unknown};
 use ohmic_device::{
     BoundExpression, ChargeSlot, DeviceModel, ElementSpec, EvalContext, ExpressionInputs, Layout,
-    Options, Stamps,
+    NoiseSource, Options, Stamps,
 };
 
 use crate::params::Reader;
 use crate::physics::{CELSIUS, InstanceTemperature};
-use crate::stamp::VoltageBranch;
+use crate::stamp::{NoiseList, VoltageBranch};
 
 /// Expressions that read at most this many unknowns are evaluated without allocating.
 const INLINE: usize = 8;
@@ -200,6 +200,8 @@ pub(crate) struct Behavioral {
     /// Whether the temperature coefficients are those of a resistance, by which
     /// the current is divided.
     divides: bool,
+    /// Whether the resistor has thermal noise.
+    noisy: bool,
     temperature: InstanceTemperature,
     /// Multiplier and temperature coefficients combined.
     factor: f64,
@@ -223,6 +225,7 @@ impl Behavioral {
         let temperature = InstanceTemperature::read(&mut reader)?;
         // Set for a resistor given by an expression.
         let divides = reader.or(&["reciproctc"], 0.0)? != 0.0;
+        let noisy = reader.or(&["noisy"], 0.0)? != 0.0;
         reader.finish(&[])?;
         let branch = has_branch.then(|| VoltageBranch::new(layout, &spec.name, ends));
         let equations = match &branch {
@@ -245,6 +248,7 @@ impl Behavioral {
             first,
             second,
             divides,
+            noisy,
             temperature,
             factor: 1.0,
         })
@@ -262,6 +266,27 @@ impl Behavioral {
             x[first.index()] = cx.at(second) + voltage;
         }
         x
+    }
+}
+
+impl Behavioral {
+    /// The noise of the resistance at this operating point.
+    fn thermal_noise(&self, cx: &EvalContext<'_>, frequency: f64, out: &mut Vec<NoiseSource>) {
+        let voltage = cx.across(self.ends[0], self.ends[1]);
+        let unknowns = self.reading.expression.unknowns();
+        // The expression is the voltage over the resistance, so without a voltage its slope is
+        // the conductance.
+        let conductance =
+            self.reading.evaluate(cx, self.temperature.ambient, frequency, |current, slopes| {
+                if voltage != 0.0 {
+                    return current / voltage;
+                }
+                let of_end = |end: Unknown| unknowns.iter().position(|unknown| *unknown == end);
+                let first = of_end(self.ends[0]).or_else(|| of_end(self.ends[1]));
+                first.map_or(0.0, |at| slopes[at])
+            });
+        let density = self.temperature.thermal_noise() * (self.factor * conductance).abs();
+        NoiseList::new(&self.name, out).white("thermal", self.ends, density);
     }
 }
 
@@ -315,6 +340,18 @@ impl DeviceModel for Behavioral {
 
     fn needs_frequency(&self) -> bool {
         self.reading.has_frequency()
+    }
+
+    fn noise(&self, cx: &EvalContext<'_>, out: &mut Vec<NoiseSource>) {
+        if self.noisy && !self.reading.has_frequency() {
+            self.thermal_noise(cx, 0.0, out);
+        }
+    }
+
+    fn noise_at(&self, cx: &EvalContext<'_>, frequency: f64, out: &mut Vec<NoiseSource>) {
+        if self.noisy && self.reading.has_frequency() {
+            self.thermal_noise(cx, frequency, out);
+        }
     }
 
     fn query(&self, name: &str, cx: &EvalContext<'_>) -> Option<f64> {

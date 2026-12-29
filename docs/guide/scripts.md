@@ -51,10 +51,11 @@ When results go to standard output as data, the text of the script goes to stand
 | Subject | Commands |
 | --- | --- |
 | Analyses | `op`, `dc`, `ac`, `tran`, `noise`, `tf`, `sens`, `pz`, `sp`, `disto`, `pss`, `hb`, `pnoise`, `loadpull` with the arguments of the dot statement; `run` |
-| Circuit | `alter r1 = 2k`, `alter v1 dc = 3`, `alter t1 z0 = 60`, `alter k1 = 0.9`, `alter @v1[pulse] = [ 0 5 0 1n 1n 5u 10u ]`, `altermod dm is = 1e-15`, `altermod r2 r = 2k` (the model of a device; the level and a parameter without effect on the model are errors), `alter v1 dc 3 ac 1` without equal signs for several parameters at once, `alterparam x = 2` and `alterparam sub x = 2` for a parameter of a subcircuit (need `reset`), `reset` (takes back `alter`, `altermod` and `option`), `option reltol = 1e-5`, `listing` |
+| Circuit | `alter r1 = 2k`, `alter v1 dc = 3`, `alter t1 z0 = 60`, `alter k1 = 0.9`, `alter @v1[pulse] = [ 0 5 0 1n 1n 5u 10u ]`, `altermod dm is = 1e-15`, `altermod dm dn file = more.txt` (all numbers from the cards of these names in a file, whose first line is a title), `altermod r2 r = 2k` (the model of a device; the level and a parameter without effect on the model are errors), `alter v1 dc 3 ac 1` without equal signs for several parameters at once, `alterparam x = 2` and `alterparam sub x = 2` for a parameter of a subcircuit (need `reset`), `reset` (takes back `alter`, `altermod` and `option`), `option reltol = 1e-5`, `listing` |
+| Devices | `show` lists quantities of devices at the last point, `show r1 m : gm id , #nm` those of `r1`, of all MOSFETs and of those with the model `nm`; after the colon stand names, `all`, or `+` for the usual ones and more. `showmod` does the same with the parameters that the netlist gives to models. `devhelp` lists the kinds of devices, `devhelp mosfet` what `show` knows of one, with `-csv` for a spreadsheet. `inventory` counts the devices |
 | Several circuits | `source file` and `circbyline line` add one, `setcirc` lists them and `setcirc 2` chooses one, `remcirc` removes the current one, `mc_source` builds it once more |
 | Blocks | `if` `else` `end`, `begin` `end` (always runs), `while`, `dowhile`, `repeat 5`, `foreach name a b c`, `break`, `continue`, `label name`, `goto name` |
-| Pauses | `stop`, `resume`, `step 5`, `status`, `delete 1`; see [below](#stopping-a-transient-analysis) |
+| Pauses | `stop`, `resume`, `step 5`, `status`, `delete 1`, `trace v(out)`, `snsave file`, `snload netlist file`; see [below](#stopping-a-transient-analysis) |
 | Variables | `set`, `unset` (`unset *` for all), `setseed`, `echo` (`-n` stays on the line), `alias name command` and `unalias name` (`unalias *` for all) |
 | Texts | `strcmp x a b`, `strstr x text part` (the place of the part, or -1), `strslice x text start length`, `shift list 2` |
 | Vectors | `let`, `unlet` (`unlet all` for all but the scale), `diff tran1 tran2 out` (where two plots differ; `diff_abstol`, `diff_vntol` and `diff_reltol` are the limits), `remzerovec` (removes vectors without values), `print`, `print line`, `print col`, `display`, `compose` (`start= stop=` with `step=`, `lin=`, `log=`, `dec=` or `oct=`, or one end with `step=` and `lin=`; `gauss= mean= sd=`; `unif= mean= span=`), `reshape`, `transpose`, `setscale`, `settype` |
@@ -66,8 +67,8 @@ When results go to standard output as data, the text of the script goes to stand
 | End | `quit`, `exit` |
 
 `plot`, `gnuplot`, `hardcopy` and similar commands draw nothing. They give a warning that points to
-`ohmic tui`. `esave` and `optran` have no effect and say so. Other commands of ngspice, such as `show`, `trace` and
-`snsave`, are errors that name the command. The [list of the manual](../ngspice-manual.md) has them all.
+`ohmic tui`. `esave` and `optran` have no effect and say so. Other commands of ngspice, such as
+`iprint`, are errors that name the command. The [list of the manual](../ngspice-manual.md) has them all.
 
 File names are relative to the directory in which you start `ohmic`, or to the one chosen with `cd`.
 Files are written only in the folder of the netlist and those inside it, unless you pass `--allow-write`. Existing files are replaced, but never
@@ -90,6 +91,17 @@ points. Several conditions with `when` in one `stop` hold together. `resume` goe
 meantime, and `step 5` goes on for five points. The results go into the same plot. `status` lists the conditions and what `save` has
 chosen, and `delete 1` removes one of them.
 
+`snsave run.snap` writes the analysis that waits into a file, and `snload circuit.cir run.snap` in another script, perhaps on another day, reads the
+netlist and the file, so that `resume` goes on. The rest is the same, bit by bit, as if the first script had gone on; the points before are not in the file. Leave
+the statement `.tran` in the netlist, and the script that pauses in a file of its own with `.include circuit.cir`. The first line of
+`circuit.cir` is its title for `snload`, but a statement for `.include`, so begin it with `*`.
+The circuit, its options and all its values have to be the same as before; otherwise `snload` is an error. For the same reason `snsave` is one after `alter`: write
+the new value into the netlist. The file is not that of ngspice, and a later version of
+Ohmic whose devices compute anything differently does not read it. A circuit whose devices remember more than their last state is an error of `snsave`: digital parts
+and Verilog, transmission lines, code models that remember something, and Verilog-A models that wait for events, delay, keep variables or write texts.
+
+`trace v(out)` prints the result at every point of the analyses that follow, after each has ended or paused, until `delete` removes it.
+
 ```spice deck
 A load that a script switches on
 V1 in  0   dc 5
@@ -110,6 +122,8 @@ meas tran after find v(out) at=2m
 A new analysis, `reset` or another circuit ends the paused one.
 
 ## Random circuits
+
+For the share of random circuits that keep some limits, a [specification](specifications.md#yield) needs no script.
 
 `reset` and `mc_source` give the [random functions](netlist.md#random-values) of the netlist new values, and so does
 `source`. After `setseed 5` the values start again from that seed, at the next of these commands. With
@@ -146,7 +160,10 @@ shown once in a script, however many analyses give it.
 number, and `$?name` is 1 if the variable exists. `$&name` is the value of a vector or an
 expression: `$&v(out)`, `$&vecmax(v(out))`. Of complex values it is the real part. `{$name}` separates a name from the text after it.
 Variables that ngspice reads work too, among them `numdgt`, `csnumprec`, `width`, `height`,
-`inputdir` (the folder of the netlist), `measureprec`, `nosort`, `rawfile`, `units=degrees`, `filetype=ascii`, `wr_singlescale`, `wr_vecnames`, `specwindow` and `nfreqs`.
+`inputdir` (the folder of the netlist), `measureprec`, `nosort`, `rawfile`, `units=degrees`, `filetype=ascii`, `wr_singlescale`, `wr_vecnames`, `wr_onespace` (one space between columns), `specwindow`, `specwindoworder` (2 to 8, for `gaussian`) and `nfreqs`.
+`set measoutfile=name` makes `ohmic run` write the results of `.meas` in the netlist also to a file, one line each. `enable_noisy_r` gives
+[resistors with expressions](netlist.md) their noise, and `notrnoise` takes that of `trnoise` away, both from the next analysis on.
+`rusage` shows the time, `rusage all` also the steps, iterations, equations, temperatures and memory. `deftype v apples ap` makes a type that `settype` can give.
 Those that change something in ngspice and nothing here give a warning. After `set sqrnoise`, `noise` gives V²/Hz and V² in place of V/√Hz and V.
 
 Every analysis makes a plot, named `tran1`, `ac2` and so on, with the vectors of its results. Names

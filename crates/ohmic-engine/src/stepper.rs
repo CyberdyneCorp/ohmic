@@ -8,6 +8,7 @@
 use ohmic_base::SimResult;
 
 use crate::breakpoints::Breakpoints;
+use crate::snapshot::{Tape, damaged};
 
 /// Share of the previous step, or of the way to the next corner, that the
 /// first step after a corner may take.
@@ -47,7 +48,7 @@ enum State {
 /// A point to try.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Proposal {
-    /// The new time. At a corner this is exactly the time of the corner.
+    /// The new time. At a corner or a pause this is exactly its time.
     pub(crate) time: f64,
     /// The distance from the last accepted time.
     pub(crate) step: f64,
@@ -89,9 +90,38 @@ impl Stepper {
         }
     }
 
+    /// Exchanges everything but the limits, for an analysis that goes on until `stop`.
+    pub(crate) fn exchange(&mut self, tape: &mut Tape<'_>, stop: f64) -> SimResult<()> {
+        const STATES: [State; 4] = [State::Initial, State::Corner, State::Smooth, State::Retry];
+        let mut state = STATES.iter().position(|state| *state == self.state).unwrap_or(0) as u64;
+        tape.count(&mut state, STATES.len() as u64 - 1)?;
+        self.state = STATES[state as usize];
+        for value in [&mut self.time, &mut self.corner, &mut self.step, &mut self.uncut] {
+            tape.number(value)?;
+        }
+        let [mut order, mut smooth] = [self.order, self.smooth_points].map(u64::from);
+        tape.count(&mut order, 6)?;
+        tape.count(&mut smooth, u64::from(u32::MAX))?;
+        (self.order, self.smooth_points) = (order as u32, smooth as u32);
+        let is_sound = (0.0..stop).contains(&self.time)
+            && (0.0..=stop).contains(&self.corner)
+            && self.step > 0.0
+            && self.uncut > 0.0
+            && self.order > 0;
+        if is_sound { Ok(()) } else { Err(damaged("its times make no sense")) }
+    }
+
     /// The last accepted time.
     pub(crate) const fn time(&self) -> f64 {
         self.time
+    }
+
+    /// Looks for the next corner again, because there may be other ones after a pause. One that is
+    /// no farther than `spacing` stays: the search would take it for the present point.
+    pub(crate) fn look_again(&mut self, spacing: f64) {
+        if self.corner - self.time > spacing {
+            self.corner = self.time;
+        }
     }
 
     /// Accepted points since the last corner, which is included. A formula
@@ -146,7 +176,7 @@ impl Stepper {
             time: if lands { corner } else { self.time + self.step },
             step: self.step,
             order: self.order,
-            corner: lands,
+            corner: lands && (corner < self.corner || breakpoints.is_corner(corner)?),
         })
     }
 

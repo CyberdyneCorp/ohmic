@@ -1,9 +1,12 @@
 //! What a script needs from the simulator.
 
+use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use ohmic_base::Dialect;
-use ohmic_results::Table;
+use ohmic_device::ModelCard;
+use ohmic_results::{Table, Work};
 
 use crate::lexer::Line;
 use crate::pausing::Pausing;
@@ -23,6 +26,21 @@ pub struct Outcome {
     pub waits_at: Option<f64>,
     /// Whether the first table goes on with the results of the analysis that waited.
     pub continues: bool,
+    /// What the run took.
+    pub usage: Usage,
+}
+
+/// How much a run took, for `rusage`.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Usage {
+    /// The time of its analyses.
+    pub seconds: f64,
+    /// The work of its transient analyses.
+    pub work: Work,
+    /// The number of unknowns of the circuit.
+    pub equations: usize,
+    /// The temperature of the circuit and that of its models, in degrees Celsius.
+    pub temperatures: [f64; 2],
 }
 
 impl Outcome {
@@ -31,6 +49,25 @@ impl Outcome {
     pub fn failed(error: impl Into<String>) -> Self {
         Self { error: Some(error.into()), ..Self::default() }
     }
+}
+
+/// An element of a circuit, for the tables of `show` and `showmod`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DeviceInfo {
+    /// Its name with the path of its subcircuit, as in `x1.r2`.
+    pub name: String,
+    /// Its model.
+    pub model: Option<Arc<ModelCard>>,
+}
+
+/// What a script can turn on or off with a variable.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Switch {
+    /// `notrnoise`: the noise sources `trnoise` are silent.
+    NoNoiseOverTime,
+    /// `enable_noisy_r`: resistors whose value is an expression have noise.
+    NoisyExpressions,
 }
 
 /// A circuit that scripts can simulate and change. Every error is a sentence.
@@ -68,6 +105,16 @@ pub trait Simulator {
         Outcome::failed("there is no analysis to go on with")
     }
 
+    /// The bytes of a file with which another process can go on with the analysis that waits.
+    fn write_snapshot(&mut self) -> Result<Vec<u8>, String> {
+        Err("this simulator does not write snapshots".to_owned())
+    }
+
+    /// Reads an analysis of the current circuit from such a file, for [`resume`](Self::resume).
+    fn read_snapshot(&mut self, _file: &mut dyn Read) -> Result<(), String> {
+        Err("this simulator does not read snapshots".to_owned())
+    }
+
     /// Changes a parameter of a device. Without a parameter its main value
     /// changes. Several values are the numbers of a waveform such as `pulse`.
     fn alter(
@@ -79,6 +126,15 @@ pub trait Simulator {
 
     /// Changes a parameter of a model.
     fn alter_model(&mut self, model: &str, parameter: &str, value: f64) -> Result<(), String>;
+
+    /// Changes all numbers of a model that a file gives. Returns what there is to say about
+    /// those without an effect.
+    fn alter_model_from(&mut self, _model: &str, _file: &Path) -> Result<Vec<String>, String> {
+        Err("this simulator does not take models from files".to_owned())
+    }
+
+    /// Turns something on or off for all circuits from now on.
+    fn switch(&mut self, _switch: Switch, _is_on: bool) {}
 
     /// Changes a `.param`. It takes effect at the next [`reset`](Self::reset).
     fn alter_parameter(&mut self, name: &str, value: f64) -> Result<(), String>;
@@ -108,6 +164,20 @@ pub trait Simulator {
     /// A quantity of a device, such as `gm`, at every point of the last
     /// operating point, DC or transient results.
     fn device(&mut self, device: &str, quantity: &str) -> Result<Vec<f64>, String>;
+
+    /// Several quantities of several devices at the last point of these results. `None` stands
+    /// for one that a device does not have.
+    fn device_values(
+        &mut self,
+        _wanted: &[(String, Vec<String>)],
+    ) -> Result<Vec<Vec<Option<f64>>>, String> {
+        Err("this simulator does not list the values of devices".to_owned())
+    }
+
+    /// All elements of the circuit.
+    fn devices(&mut self) -> Result<Vec<DeviceInfo>, String> {
+        Err("this simulator does not list its devices".to_owned())
+    }
 
     /// Takes what the models of devices have written since the last call, such as with
     /// `$strobe` in Verilog-A.

@@ -1,7 +1,10 @@
 use ohmic_base::{Dialect, Severity, SourceId};
 use ohmic_results::{Openings, Quantity, TableInfo, Variable};
 
+use std::collections::HashMap;
+
 use super::*;
+use crate::evaluate;
 
 /// A triangle on `v(a)`, 0 to 2 and back twice, and a ramp on `v(b)`.
 fn table(analysis: &'static str) -> Table {

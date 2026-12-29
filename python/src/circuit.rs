@@ -11,6 +11,7 @@ use pyo3::prelude::*;
 use pyo3::types::{PyDict, PyTuple};
 
 use crate::errors::{refused, warn_netlist};
+use crate::live::Live;
 use crate::messages::{Diagnostic, netlist_error};
 use crate::request::{Analyses, Statement};
 use crate::results::{Analysis, Result};
@@ -235,22 +236,28 @@ impl Circuit {
         max_step: Option<Number>,
         uic: bool,
     ) -> PyResult<Py<Analysis>> {
-        let mut statement = Statement::new("tran").number(&step).number(&stop);
-        if start.is_some() || max_step.is_some() {
-            if self.session.deck().dialect == Dialect::Hspice {
-                return Err(PyValueError::new_err(
-                    "`.tran` has no start and no max_step in the dialect of HSPICE",
-                ));
-            }
-            statement = statement.number(&start.unwrap_or(Number(0.0)));
-        }
-        if let Some(max_step) = &max_step {
-            statement = statement.number(max_step);
-        }
-        if uic {
-            statement = statement.name("uic")?;
-        }
-        self.single(py, statement.finish())
+        let statement = self.transient([Some(step), Some(stop), start, max_step], uic)?;
+        self.single(py, statement)
+    }
+
+    /// Begin a transient analysis that runs beside your program, in slices.
+    ///
+    /// It waits at time zero, at the operating point or with uic=True the given initial conditions.
+    /// The arguments are those of tran(). Without max_step the longest step is step or a fiftieth of
+    /// stop, whichever is less. If nobody knows the end, choose a stop that surely suffices, such as an hour.
+    #[pyo3(signature = (step, stop, max_step=None, *, uic=false))]
+    fn live(
+        &self,
+        py: Python<'_>,
+        step: Number,
+        stop: Number,
+        max_step: Option<Number>,
+        uic: bool,
+    ) -> PyResult<Live> {
+        let statement = self.transient([Some(step), Some(stop), None, max_step], uic)?;
+        let (session, names) = self.chosen(py, statement)?;
+        only_point(&session, &names)?;
+        Live::begin(py, Session::clone(&session))
     }
 
     /// Compute the noise of an output such as 'v(out)' over frequency.
@@ -284,12 +291,14 @@ impl Circuit {
         dialect: Option<&str>,
     ) -> PyResult<Self> {
         let given = values::parameters(params)?;
-        let dialect: Option<Dialect> = dialect.map(str::parse).transpose().map_err(|message| {
-            // The messages of this trait are texts.
-            PyValueError::new_err::<String>(message)
-        })?;
+        let dialect = dialect.map(dialect_of).transpose()?;
         let cancel = CancelToken::default();
-        let context = LoadContext { dialect, cancel: cancel.clone(), ..LoadContext::default() };
+        let context = LoadContext {
+            dialect,
+            cancel: cancel.clone(),
+            shows_statistics: false,
+            ..LoadContext::default()
+        };
         let name = path.clone();
         let (session, loaded) =
             task::run(py, &cancel, || Session::parse_in(name, text, &given, context))?;
@@ -353,6 +362,30 @@ impl Circuit {
         Self::accept(py, session, loaded, &self.found, quiet, self.path.clone())
     }
 
+    /// The statement `.tran` with its step, stop, start and longest step.
+    fn transient(&self, numbers: [Option<Number>; 4], uic: bool) -> PyResult<Analyses> {
+        let [step, stop, start, max_step] = numbers;
+        let mut statement = Statement::new("tran");
+        for number in step.iter().chain(&stop) {
+            statement = statement.number(number);
+        }
+        if start.is_some() || max_step.is_some() {
+            if self.session.deck().dialect == Dialect::Hspice {
+                return Err(PyValueError::new_err(
+                    "`.tran` has no start and no max_step in the dialect of HSPICE",
+                ));
+            }
+            statement = statement.number(&start.unwrap_or(Number(0.0)));
+        }
+        if let Some(max_step) = &max_step {
+            statement = statement.number(max_step);
+        }
+        if uic {
+            statement = statement.name("uic")?;
+        }
+        Ok(statement.finish())
+    }
+
     /// This circuit with these analyses in place of those of the netlist.
     fn written(&self, py: Python<'_>, statements: &[String]) -> PyResult<Self> {
         if !self.session.deck().alterations.is_empty() {
@@ -391,6 +424,11 @@ impl Circuit {
     }
 }
 
-fn unreadable(path: &Path, error: &Error) -> PyErr {
+pub(crate) fn dialect_of(name: &str) -> PyResult<Dialect> {
+    // The messages of this trait are texts.
+    name.parse().map_err(PyValueError::new_err::<String>)
+}
+
+pub(crate) fn unreadable(path: &Path, error: &Error) -> PyErr {
     Error::new(error.kind(), format!("cannot read `{}`: {error}", path.display())).into()
 }

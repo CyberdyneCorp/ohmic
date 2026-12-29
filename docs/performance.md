@@ -236,6 +236,24 @@ ngspice 47 uses Sparse. A dash means more than 45 s.
   pivots are on the diagonal, so the new order plays no part. Meshes with controlled sources between distant nodes fill in
   under both orders.
 
+## Slices of a transient analysis
+
+A circuit that [runs beside a program](library/running.md#step-by-step-beside-another-program) stops at the end of each slice. This is `.tran 1m 1` in one
+run and in 1000 slices of 1 ms, the shortest of 9 runs, on a machine with other work. In the upper rows a pin changes its level at the start of
+each millisecond: the one run knows this from `pwl`, and the slices are told by `drive` one at a time. In the lower rows nothing happens at the pin. Each slice also reads `v(out)`.
+
+| Circuit | One run | 1000 slices | Rows, one run | Rows, slices |
+| --- | ---: | ---: | ---: | ---: |
+| Pin changes: R and C | 6.1 ms | 8.8 ms | 18,010 | 18,010 |
+| A rectifier with a sine | 12.9 ms | 16.3 ms | 18,060 | 18,060 |
+| 200 sections of R, C and a diode | 1.23 s | 1.29 s | 26,543 | 26,543 |
+| Pin at rest: R and C | 0.2 ms | 1.5 ms | 1,008 | 1,009 |
+| A rectifier with a sine | 1.4 ms | 3.2 ms | 1,010 | 1,012 |
+| 200 sections of R, C and a diode | 19 ms | 46 ms | 1,008 | 1,009 |
+
+A slice itself costs 1 to 4 µs in the small circuits and 30 to 60 µs in the large one. The end of a slice adds no points unless the program has changed
+something. Then it is a corner, after which the steps begin small again.
+
 ## Parameter sweep
 
 100 values of the load of the common emitter stage, a transient of 10,000 output steps each, the median

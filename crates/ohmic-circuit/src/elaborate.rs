@@ -15,9 +15,11 @@ use crate::command::Additions;
 use crate::command::Requests;
 use crate::coupled::Pair;
 use crate::detach::Port;
+use crate::early::Early;
 use crate::element::{Digital, LineCoupling, is_supply};
 use crate::link::Link;
 use crate::outline::MainElement;
+use crate::probe::{Meters, Shown};
 use crate::report::Reports;
 use crate::request::TEMPERATURE;
 use crate::scope::{Constant, Ports, Scope, ScopeId, Scopes};
@@ -39,12 +41,14 @@ pub(crate) struct ElementInfo {
     pub(crate) inductance: Option<f64>,
     /// How many parallel copies the subcircuits around it stand for.
     pub(crate) copies: f64,
+    /// How many terminals carry its currents. [`Elaborator::add`] counts them.
+    pub(crate) terminals: usize,
 }
 
 impl ElementInfo {
     /// For an element that the netlist does not have.
     pub(crate) const fn hidden(span: Span) -> Self {
-        Self { span, letter: 'g', branch: None, inductance: None, copies: 1.0 }
+        Self { span, letter: 'g', branch: None, inductance: None, copies: 1.0, terminals: 0 }
     }
 }
 
@@ -87,6 +91,8 @@ pub(crate) struct Elaborator {
     pub(crate) drafts: Vec<Draft>,
     pub(crate) code_drafts: Vec<CodeDraft>,
     pub(crate) lines: Vec<LineInstance>,
+    /// For each of them the ports of the main circuit behind its nodes.
+    pub(crate) line_ports: Vec<Vec<Option<Port>>>,
     /// The tables of lines, by the name of their model and the number of conductors.
     pub(crate) line_tables: HashMap<(String, usize), Arc<LineTables>>,
     /// The `K` of PSpice between lines.
@@ -98,6 +104,8 @@ pub(crate) struct Elaborator {
     /// The inductors of every `K`, to check them together.
     pub(crate) pairs: Vec<Pair>,
     pub(crate) options: Options,
+    /// What scripts set before the netlist.
+    pub(crate) early: Early,
     pub(crate) requests: Requests,
     /// Step and stop time of `.tran`, which waveform defaults use.
     pub(crate) transient: Option<(f64, f64)>,
@@ -121,6 +129,12 @@ pub(crate) struct Elaborator {
     pub(crate) named: Vec<(Unknown, Option<Port>)>,
     /// The instances in the main circuit, with the number of their ports.
     pub(crate) main_instances: Vec<(String, usize)>,
+    /// The names and nodes of their ports, if `.probe` may ask for the currents there.
+    pub(crate) main_ports: HashMap<String, Vec<(String, Unknown)>>,
+    /// Whether to find out which port of the main circuit is behind a terminal.
+    pub(crate) follows_ports: bool,
+    pub(crate) meters: Meters,
+    pub(crate) shown: Shown,
     depth: usize,
     instances: usize,
     /// Set when a limit is reached; expansion stops.
@@ -146,12 +160,14 @@ impl Elaborator {
             drafts: Vec::new(),
             code_drafts: Vec::new(),
             lines: Vec::new(),
+            line_ports: Vec::new(),
             line_tables: HashMap::new(),
             line_couplings: Vec::new(),
             primitives: Digital::default(),
             coupled: HashSet::new(),
             pairs: Vec::new(),
             options: Options::default(),
+            early: Early::default(),
             requests: Requests::default(),
             transient: None,
             has_noise_sources: false,
@@ -163,6 +179,10 @@ impl Elaborator {
             incomplete,
             named: Vec::new(),
             main_instances: Vec::new(),
+            main_ports: HashMap::new(),
+            follows_ports: false,
+            meters: Meters::default(),
+            shown: Shown::default(),
             depth: 0,
             instances: 0,
             aborted: false,
@@ -212,6 +232,10 @@ impl Elaborator {
         let mut parameters = self.scopes.evaluate_all(top);
         parameters.extend(self.scopes.temperature.map(|value| (TEMPERATURE.to_owned(), value)));
         self.transient = self.transient_times(top, &active);
+        let has_probes = active.iter().any(|statement| {
+            matches!(statement, Statement::Command(command) if command.name.text == "probe")
+        });
+        self.follows_ports = has_probes || self.scopes.context.terminal_currents;
         self.statements(top, &active);
         self.finish_digital();
         self.check_digital_nodes();
@@ -219,6 +243,7 @@ impl Elaborator {
         self.link_elements();
         self.hold_unused_nodes();
         self.check_requests();
+        self.insert_meters();
         self.check_changes(start);
         parameters
     }
@@ -314,6 +339,11 @@ impl Elaborator {
             let origin = self.origin(caller, (name, index), &value);
             ports.origins.extend(origin.map(|origin| (port.text.clone(), origin)));
             self.connect_port(&mut ports, port, caller, &value)?;
+            if self.follows_ports && caller == ScopeId::MAIN {
+                let node = ports.nodes.get(&port.text).copied().unwrap_or(Unknown::GROUND);
+                let known = self.main_ports.entry(name.clone()).or_default();
+                known.push((port.text.clone(), node));
+            }
             self.name_ports(caller, &port.text);
         }
         let (given, copies) = self.instance_values(caller, &definition, &flat.assigned)?;
@@ -376,7 +406,7 @@ impl Elaborator {
     /// The port of the main circuit behind a port of an instance, which `value`
     /// connects. There is only one if somebody wants to know the currents there.
     fn origin(&self, caller: ScopeId, (name, index): (&str, usize), value: &Value) -> Option<Port> {
-        if !self.scopes.context.terminal_currents {
+        if !self.follows_ports {
             return None;
         }
         if caller == ScopeId::MAIN {
@@ -475,7 +505,7 @@ impl Elaborator {
 
     /// Adds a finished element. `None` means that its name was taken.
     pub(crate) fn add(&mut self, info: ElementInfo, spec: ElementSpec, link: Link) -> Option<()> {
-        self.register(info, &spec.name)?;
+        self.register(ElementInfo { terminals: spec.terminals.len(), ..info }, &spec.name)?;
         self.connected.extend(&spec.terminals);
         let ports = self.ports_behind(&spec.terminals);
         self.drafts.push(Draft { spec, link, ports });
@@ -504,6 +534,8 @@ impl Elaborator {
     pub(crate) fn add_line(&mut self, info: ElementInfo, line: LineInstance) -> Option<()> {
         self.register(info, &line.name)?;
         self.connected.extend(&line.nodes);
+        let ports = self.ports_behind(&line.nodes);
+        self.line_ports.push(ports);
         self.lines.push(line);
         Some(())
     }

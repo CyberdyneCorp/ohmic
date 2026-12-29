@@ -248,6 +248,8 @@ def run_deck(source, ohmic, ngspice, folder):
     # Decks in different directories may share a name.
     folder = tempfile.mkdtemp(dir=folder)
     follow_dialect(lines, folder)
+    for library in source.parent.glob("*.lib"):
+        shutil.copy(library, folder)
     deck = Path(folder) / source.name
     deck.write_text("\n".join(line for line in lines if not line.lower().startswith(hidden)) + "\n")
     outputs = []

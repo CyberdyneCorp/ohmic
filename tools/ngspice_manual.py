@@ -229,7 +229,7 @@ def check(entry, options, home):
     theirs = execute(entry, [options.ngspice, "-b"], False, home)
     patterns = [(name, entry[name], ran) for name, ran in (("ohmic", ours), ("ngspice", theirs)) if name in entry]
     for name, pattern, ran in patterns:
-        if not re.search(pattern, ran.text, re.MULTILINE):
+        if not re.search(pattern, ran.text + ran.written, re.MULTILINE):
             return f"the output of {name} does not have `{pattern}`", details(ours, theirs, options)
     verdict = entry["verdict"]
     found = judge(entry, ours, theirs) if verdict != "same" or not patterns else ""

@@ -28,7 +28,7 @@ Some statements have a second name with the same meaning:
 | `.options` | `.option`, `.opt` |
 | `.meas` | `.measure` |
 
-`.width`, `.probe`, `.backanno` and `.wave` have no effect and give a warning. `.fft`, `.fourier`, `.mc`, `.wcase`, `.data`, `.alter`, `.del`,
+`.width`, `.backanno` and `.wave` have no effect and give a warning. `.fft`, `.fourier`, `.mc`, `.wcase`, `.data`, `.alter`, `.del`,
 `.lin`, `.ako` and `.savebias` ask for something that Ohmic cannot do, so they are errors; `.data`, `.alter` and `.del` work in [netlists for HSPICE](analyses.md#tables-and-sweeps-of-hspice). For a Fourier analysis use `.four`, and for
 random variations [`ohmic sweep`](command-line.md#sweeps) or a [script](scripts.md#random-circuits).
 
@@ -235,6 +235,8 @@ Besides what the table of elements shows, these can follow as `name=value`:
 - **`tc1`** and **`tc2`** multiply the value by `1 + tc1 d + tc2 d²`, where `d` is the distance from `tnom`. A resistor with
   **`tce`** has the factor `1.01^(tce d)` instead.
 - **`ac`** is another resistance for small-signal analyses. **`noisy=0`** makes a resistor without noise.
+  A resistor whose value is an expression has noise only with **`noisy=1`**, or after `set enable_noisy_r` in a script: white
+  noise of the resistance at the operating point.
 - **`l`** and **`w`** of resistors and capacitors need a [model](#passive-elements-by-size).
 - **`area`** scales a junction, and **`pj`** is its perimeter. `areab` and `areac` are the areas of base and collector.
 - **`ad as pd ps`** are the areas and perimeters of drain and source, and **`nrd nrs`** their lengths in squares, for `rsh` of the model.
@@ -253,6 +255,26 @@ R2 a 0 1k tc1=4m m=2
 ```
 
 `R1` is 50 degrees warmer than `tnom`, so it has 1.2 kΩ and takes 833 uA<!-- = op @r1[i] -->. `R2` stands for two resistors, which take 2 mA<!-- = op @r2[i] -->.
+
+### Currents, voltages and powers
+
+`i(r1)` is the current through any element with two terminals, from its first to its second one: in `.print`, `.save`, `.four`, `.meas`, `.tf`, and in
+the expression of a source, as in `B1 a 0 v=100*i(r1)`. `.probe` adds more to the results, for elements and instances of subcircuits, also within others:
+
+| Statement | Results |
+| --- | --- |
+| `.probe alli` | The current into every terminal of all elements and instances of the main circuit |
+| `.probe i(r1) i(x1.r2)` | `i(r1)`, in scripts also `r1#branch` |
+| `.probe i(m1)` | `i(m1:d)`, `i(m1:g)`, `i(m1:s)`, `i(m1:b_tj)`: the current into each terminal |
+| `.probe i(m1,g) i(x1,out)` | One of them, by its name or number; for an instance by the name in `.subckt` |
+| `.probe vd(r1) vd(m1:d:s) vd(m1:1:0) vd(m1:d, m2:s)` | The voltage across an element, between two of its terminals, to ground, or between two elements: `vd_r1`, `vd_m1:d:s`, `vd_m1:d:0`, `vd_m1:d_m2:s` |
+| `.probe p(m1) p(x1)` | `m1:power`, the power that goes into the element or instance |
+| `.probe v(out)` | Keeps a voltage beside those that `.save` names |
+
+The terminals are `d g s b_tj` of a MOSFET, `c b e s` of a bipolar transistor, `d g s` of a JFET or MESFET, `a c` of a diode, and `n1`, `n2` and so on of all others. If there is a
+`.save`, the results of `.probe` join it; without one all results are kept anyway. As in ngspice a source of 0 V measures each current, so there is one more
+equation for each. The currents of an instance within another one, and of one with digital parts or code models at its nodes, are not measured, and a warning says so. In `.ac` a power
+is how it changes at the operating point, `V*i + I*v`, as in ngspice; `.disto` and the periodic analyses have none. `F`, `H`, `W` and `%vnam` still need a voltage source or an inductor.
 
 ### Quantities of devices
 
@@ -362,6 +384,7 @@ response in time that begins after its cause. Use `laplace` with a function of `
 | `am(vo vmo vma fm fc td phasem phasec)` | Amplitude modulation: `vo + (vmo + vma sin(fm)) sin(fc)`. Zero until `td` |
 | `trnoise(na ts nalpha namp rtsam rtscapt rtsemt)` | Noise with a new value every `ts`: white with deviation `na`, `1/f^nalpha` of size `namp`, and jumps of height `rtsam` with mean times `rtscapt` off and `rtsemt` on |
 | `trrandom(type ts td p1 p2)` | A value held for `ts`. Type 1 is even between `p2-p1` and `p2+p1`, 2 Gaussian with deviation `p1` and mean `p2`, 3 exponential with mean `p1`, 4 Poisson with mean `p1`; 3 and 4 add `p2` |
+| `external` | A program that has Ohmic as a library sets the value while the analysis waits, see [Step by step beside another program](../library/running.md#step-by-step-beside-another-program). Until then, and in `ohmic run`, the source has its DC value. A voltage source takes a resistance in series, without noise: `rser=30` |
 
 A source without a DC value uses its waveform at time zero. `trnoise` and `trrandom` add to the DC value
 instead, and have an effect only in `.tran`. Their values belong to the name of the source, so results repeat.
@@ -741,7 +764,7 @@ Give `avc2` together with `avc1`. Without it the avalanche has a gain of about `
 above a gain of one a circuit can have several solutions, of which one is reported.
 
 `vrt`, the depletion of the whole collector, is an error unless it is zero. `ebbe`, which follows from `vbbe` and `nbbe`, `vers`,
-`vref` and ratings such as `bvce` have no effect and give a warning; `vers=1.2` does not.
+`vref`, and [ratings](accuracy.md#ratings-of-devices) such as `bvce` without `.option warn=1`, have no effect and give a warning; `vers=1.2` does not.
 
 ### MOS levels 1 to 3 and 9
 

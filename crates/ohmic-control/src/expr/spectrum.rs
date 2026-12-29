@@ -124,11 +124,13 @@ pub(crate) enum Window {
     Triangle,
     Blackman,
     FlatTop,
+    /// A normal distribution. The ends of the time are this many standard deviations away.
+    Gaussian(u8),
 }
 
 impl Window {
-    /// The window with the name that `set specwindow` takes.
-    pub(crate) fn named(name: &str) -> Option<Self> {
+    /// The window with the name that `set specwindow` takes. `order` is that of `gaussian`.
+    pub(crate) fn named(name: &str, order: u8) -> Option<Self> {
         Some(match name {
             "none" | "rectangular" => Self::Rectangular,
             "hanning" | "cosine" => Self::Hanning,
@@ -136,6 +138,7 @@ impl Window {
             "triangle" | "bartlet" | "bartlett" => Self::Triangle,
             "blackman" => Self::Blackman,
             "flattop" => Self::FlatTop,
+            "gaussian" => Self::Gaussian(order),
             _ => return None,
         })
     }
@@ -153,6 +156,18 @@ impl Window {
             Self::FlatTop => {
                 1.0 - cosine(1.93, 1.0) + cosine(1.29, 2.0) - cosine(0.388, 3.0)
                     + cosine(0.032, 4.0)
+            }
+            Self::Gaussian(order) => {
+                // The share of a normal distribution within `order` standard deviations.
+                let share = match order {
+                    2 => 0.954_499_736,
+                    3 => 0.997_300_204,
+                    4 => 0.999_936_658,
+                    _ => 1.0,
+                };
+                let order = f64::from(order);
+                let distance = order * (2.0 * part - 1.0);
+                2.0 * order / (TAU.sqrt() * share) * (-0.5 * distance * distance).exp()
             }
         }
     }
@@ -360,13 +375,15 @@ mod tests {
 
     #[test]
     fn windows_keep_the_mean_amplitude() {
-        for name in ["none", "hanning", "hamming", "triangle", "blackman", "flattop"] {
-            let window = Window::named(name).unwrap();
+        let named = ["none", "hanning", "hamming", "triangle", "blackman", "flattop"];
+        let named = named.map(|name| (name, 4));
+        for (name, order) in named.into_iter().chain((2..=8).map(|order| ("gaussian", order))) {
+            let window = Window::named(name, order).unwrap();
             let count = 4096;
             let mean = (0..count).map(|at| window.weight(f64::from(at) / 4096.0)).sum::<f64>();
-            assert!((mean / f64::from(count) - 1.0).abs() < 1e-6, "{name}");
+            assert!((mean / f64::from(count) - 1.0).abs() < 1e-6, "{name} {order}");
         }
-        assert!(Window::named("square").is_none());
+        assert!(Window::named("square", 2).is_none());
         assert!((Window::Hanning.weight(0.5) - 2.0).abs() < 1e-15);
     }
 

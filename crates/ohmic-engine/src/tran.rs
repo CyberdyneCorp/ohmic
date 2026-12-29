@@ -2,6 +2,8 @@
 
 pub(crate) mod paused;
 
+use paused::{AfterStep, Pauses};
+
 use ohmic_base::{SimError, SimResult, SimWarning, Unknown};
 use ohmic_device::{Circuit, Integration, Options, UnknownKind};
 use ohmic_results::{Progress, Run};
@@ -11,7 +13,7 @@ use crate::currents::Currents;
 use crate::evaluate::{Conditions, Solution};
 use crate::floating;
 use crate::integrate::{Candidate, Formula, History, Truncation};
-use crate::mixed::{self, EventRows};
+use crate::mixed::{self, EventRows, Grid};
 use crate::newton::{ChargeTerm, Held, Newton, Problem, Start, charge_name, is_recoverable};
 use crate::op::{self, Search};
 use crate::output::RowWriter;
@@ -99,7 +101,7 @@ pub(crate) fn run_to_end(
 ) -> SimResult<Solution> {
     let mut course = Course::begin(circuit, window, uic, listener, run)?;
     // Nobody asked for a pause, so this is the end.
-    course.go_on(&[], &mut || false, run)?;
+    course.go_on(&mut Pauses::default(), run)?;
     Ok(course.march.solution)
 }
 
@@ -116,6 +118,25 @@ struct Course<'a> {
 }
 
 impl<'a> Course<'a> {
+    /// The analysis with `march` at its start.
+    fn new(march: March<'a>, window: &Window, uic: bool) -> Self {
+        let circuit = march.circuit;
+        let grid = circuit.options.even_times.then(|| {
+            // With `uic` there is no row at time zero.
+            let skipped = u64::from(uic && window.start <= 0.0);
+            Grid::new([window.start, window.step, window.stop], skipped)
+        });
+        Self {
+            rest: Rest::new(&march.solution),
+            rows: EventRows::new(&circuit.topology, &march.solution.x, grid),
+            window: *window,
+            uic,
+            spacing: march.spacing,
+            march,
+            has_ended: false,
+        }
+    }
+
     /// Solves the start and writes the first row.
     fn begin(
         circuit: &'a Circuit,
@@ -134,34 +155,9 @@ impl<'a> Course<'a> {
             events.begin(&Conditions::new(circuit, true).at(&solution, false), uic);
         }
         run.sink.begin(&crate::transient_table(circuit))?;
-        let limits = window.limits();
-        let spacing = CORNER_SPACING * limits.shortest;
-        let derivatives = damped_derivatives(circuit);
-        let march = March {
-            history: History::new(&solution.x, &charge, window.longest)
-                .with_sizes(circuit.topology.equation_sizes()),
-            formula: Formula::new(
-                charge.len(),
-                derivatives.iter().map(|(row, _)| row.index()).collect(),
-                circuit.topology.fast.iter().map(|row| row.index()).collect(),
-            ),
-            method: circuit.options.method,
-            derivatives,
-            rates: Vec::with_capacity(charge.len()),
-            stepper: Stepper::new(limits),
-            longest: window.longest,
-            spacing,
-            circuit,
-            newton,
-            solution,
-            spare: None,
-            currents,
-            listener,
-        };
-        let rest = Rest::new(&march.solution);
-        let rows = EventRows::new(&circuit.topology, &march.solution.x);
-        let mut course =
-            Self { march, window: *window, uic, spacing, rest, rows, has_ended: false };
+        let mut march = March::new(circuit, window, newton, (solution, charge, currents));
+        march.listener = listener;
+        let mut course = Self::new(march, window, uic);
         let writer = RowWriter::of_unknowns(circuit);
         course.march.write_openings(run, &writer, window.start)?;
         course.write_start(writer, run)?;
@@ -175,28 +171,32 @@ impl<'a> Course<'a> {
             return Ok(());
         }
         if self.window.start <= 0.0 {
-            writer.real(run, Some(0.0), &self.march.solution.x)?;
+            self.rows.write_start(run, &mut writer, &self.march.solution.x)?;
             self.march.write_currents(run)?;
         }
         self.has_ended = self.march.hear(run)?;
         Ok(())
     }
 
-    /// Takes steps until the end, or until `pauses` says so after a step. The points in `stops`
-    /// are corners. Returns whether it is the end.
-    fn go_on(
-        &mut self,
-        stops: &[f64],
-        pauses: &mut dyn FnMut() -> bool,
-        run: &mut Run<'_>,
-    ) -> SimResult<bool> {
+    /// Takes steps until the end, or until `pauses` says so. Its times are corners. Returns
+    /// whether it is the end.
+    fn go_on(&mut self, pauses: &mut Pauses<'_>, run: &mut Run<'_>) -> SimResult<bool> {
         let Self { march, window, rest, rows, .. } = self;
         let circuit = march.circuit;
         // Starting from given voltages, currents jump at first. ngspice places a
         // corner at the first output step to damp the ringing this causes.
-        let extra = [stops, if self.uic { std::slice::from_ref(&window.step) } else { &[] }];
-        let extra = extra.concat();
-        let breakpoints = Breakpoints::new(circuit, window.stop, &extra, self.spacing);
+        let extra = [pauses.times, if self.uic { std::slice::from_ref(&window.step) } else { &[] }];
+        let mut extra = extra.concat();
+        extra.extend(Some(circuit.options.ramp_time).filter(|time| *time > 0.0));
+        let whole = Breakpoints::new(circuit, window.stop, &extra, self.spacing);
+        let until = whole.end(pauses.until)?;
+        let breakpoints = whole.pausing_at(until);
+        let spacing = breakpoints.spacing_at(march.stepper.time());
+        if until < window.stop && until - march.stepper.time() <= spacing && !self.has_ended {
+            run.sink.end()?;
+            return Ok(false);
+        }
+        march.stepper.look_again(spacing);
         let mut writer = RowWriter::of_unknowns(circuit);
         while march.stepper.time() < window.stop && !self.has_ended {
             march.advance(&breakpoints, run)?;
@@ -212,9 +212,17 @@ impl<'a> Course<'a> {
             }
             writer.progress(run, time / window.stop);
             self.has_ended = march.hear(run)?;
-            if pauses() && time < window.stop && !self.has_ended {
-                run.sink.end()?;
-                return Ok(false);
+            let next = pauses.after_step.as_mut().map_or(AfterStep::GoOn, |choose| choose());
+            if time >= window.stop || self.has_ended {
+                break;
+            }
+            match next {
+                AfterStep::End => break,
+                AfterStep::GoOn if time < until => {}
+                AfterStep::GoOn | AfterStep::Pause => {
+                    run.sink.end()?;
+                    return Ok(false);
+                }
             }
         }
         self.finish(run)?;
@@ -348,6 +356,41 @@ struct March<'a> {
     /// The currents into the terminals at that point, if somebody wants them.
     currents: Option<Currents<'a>>,
     listener: Listener,
+}
+
+impl<'a> March<'a> {
+    /// Before the first step, at a solution with its charges and the currents in the elements.
+    fn new(
+        circuit: &'a Circuit,
+        window: &Window,
+        newton: Newton,
+        (solution, charge, currents): (Solution, Vec<f64>, Option<Currents<'a>>),
+    ) -> Self {
+        let limits = window.limits();
+        let derivatives = damped_derivatives(circuit);
+        Self {
+            history: History::new(&solution.x, &charge, window.longest)
+                .with_sizes(circuit.topology.equation_sizes()),
+            formula: Formula::new(
+                charge.len(),
+                derivatives.iter().map(|(row, _)| row.index()).collect(),
+                circuit.topology.fast.iter().map(|row| row.index()).collect(),
+            )
+            .damped(circuit.options.damping),
+            method: circuit.options.method,
+            derivatives,
+            rates: Vec::with_capacity(charge.len()),
+            stepper: Stepper::new(limits),
+            longest: window.longest,
+            spacing: CORNER_SPACING * limits.shortest,
+            circuit,
+            newton,
+            solution,
+            spare: None,
+            currents,
+            listener: Listener::with_files(),
+        }
+    }
 }
 
 impl March<'_> {

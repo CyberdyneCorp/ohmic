@@ -169,12 +169,20 @@ impl VoltageBranch {
     /// Adds the branch current to both nodes and `v(first) - v(second)` to the
     /// branch equation. The caller subtracts the prescribed voltage.
     pub(crate) fn stamp(&self, cx: &EvalContext<'_>, out: &mut Stamps<'_>) {
+        self.stamp_current(cx, out);
+        out.add_f(self.current, self.voltage(cx));
+        for (slot, value) in &self.slots[2..] {
+            out.add_g(*slot, *value);
+        }
+    }
+
+    /// Adds the branch current to both nodes, and nothing to the branch equation.
+    pub(crate) fn stamp_current(&self, cx: &EvalContext<'_>, out: &mut Stamps<'_>) {
         let current = cx.at(self.current);
         out.add_f(self.ends[0], current);
         out.add_f(self.ends[1], -current);
-        out.add_f(self.current, self.voltage(cx));
-        for (slot, value) in self.slots {
-            out.add_g(slot, value);
+        for (slot, value) in &self.slots[..2] {
+            out.add_g(*slot, *value);
         }
     }
 

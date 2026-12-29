@@ -197,6 +197,12 @@ impl Scopes {
         self.outside.has(kind) || !self.modules.find(kind).is_empty()
     }
 
+    /// Whether no model reads this parameter.
+    fn is_unread(&self, name: &str) -> bool {
+        let is_rating = self.checks_ratings && name.ends_with("_max");
+        ohmic_models::is_informational(name) && !USED_BY_SOME.contains(&name) && !is_rating
+    }
+
     fn evaluate_model(
         &mut self,
         scope: ScopeId,
@@ -253,10 +259,7 @@ impl Scopes {
                 complete = false;
                 let message = format!("`{name}(...)` is not a model parameter");
                 self.error(code::UNKNOWN_PARAMETER, message, key.name.span);
-            } else if (built_in.is_some() || is_code_model)
-                && ohmic_models::is_informational(name)
-                && !USED_BY_SOME.contains(&name.as_str())
-            {
+            } else if (built_in.is_some() || is_code_model) && self.is_unread(name) {
                 if is_code_model {
                     let message =
                         format!("`{name}` describes the part and does not affect the model");

@@ -15,11 +15,13 @@
 
 use std::marker::PhantomData;
 
+use ohmic_base::SimResult;
 use ohmic_device::{Circuit, Detail, Details, EvalContext, Topology, UnknownKind, scatter};
 use ohmic_linalg::{Extended, LinalgError, Lu, Scalar, SparseLu};
 
 use crate::evaluate::Evaluation;
 use crate::matrix::MatrixMap;
+use crate::snapshot::{Tape, damaged};
 
 /// How much a solution may change, relative to its size, when the last digit
 /// of every device value does.
@@ -37,6 +39,17 @@ pub(crate) struct Checks {
 }
 
 impl Checks {
+    pub(crate) fn exchange(&mut self, tape: &mut Tape<'_>) -> SimResult<()> {
+        let mut is_there = self.last.is_some();
+        tape.flag(&mut is_there)?;
+        let (mut rate, since) = self.last.unwrap_or_default();
+        let mut since = u64::from(since);
+        tape.number(&mut rate)?;
+        tape.count(&mut since, u64::from(MATRICES_PER_CHECK))?;
+        self.last = is_there.then_some((rate, since as u32));
+        Ok(())
+    }
+
     /// Whether to check a matrix with this factor on the derivatives of the
     /// charges. A lower one holds nodes less, and currents change with time.
     pub(crate) fn is_due(&mut self, rate: f64) -> bool {
@@ -138,6 +151,27 @@ impl<N: Scalar + From<W>, W: Scalar + From<N>> ExactSolver<N, W> {
         let mut sample: Vec<_> = (0..size).map(|_| N::from_real(1.5 + digits.next())).collect();
         self.solve(&mut sample);
         sample
+    }
+}
+
+impl ExactSolver<f64, Extended> {
+    /// Exchanges the values that decide the pivots, `length` of them, in two parts each.
+    pub(crate) fn exchange(&mut self, tape: &mut Tape<'_>, length: usize) -> SimResult<()> {
+        let values = self.solver.pivot_values();
+        let mut large: Vec<f64> = values.iter().map(|&value| value.into()).collect();
+        let rest = values.iter().zip(&large).map(|(&value, &large)| (value - large.into()).into());
+        let mut small: Vec<f64> = rest.collect();
+        tape.list(&mut large, length)?;
+        tape.list(&mut small, length)?;
+        if tape.reads() && !large.is_empty() {
+            let values: Vec<_> = large
+                .iter()
+                .zip(&small)
+                .map(|(&large, &small)| Extended::sum(large, small))
+                .collect();
+            self.solver.factor(&values).map_err(|_| damaged("its matrix is singular"))?;
+        }
+        Ok(())
     }
 }
 

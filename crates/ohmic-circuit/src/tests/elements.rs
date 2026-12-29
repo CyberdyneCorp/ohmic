@@ -75,7 +75,7 @@ fn coils_have_an_inductance_from_their_size() {
 fn tables_after_two_nodes_and_resistors_without_noise() {
     let deck = clean("E1 b 0 a 0 table=(0, 0, 1, 1, 2, 4)\nR1 a b r={1+v(a)} noisy=0\nR2 a 0 1");
     assert!(matches!(deck.spec("e1").kind, ElementKind::BehavioralVoltage(_)));
-    assert_eq!(code("R1 a 0 r={1+v(a)} noisy=1\nR2 a 0 1"), "E0613");
+    clean("V1 a 0 1\nR1 a 0 r={1+v(a)} noisy=1\nR2 a 0 1");
 }
 
 #[test]
@@ -211,6 +211,21 @@ fn piecewise_linear_sources() {
     ] {
         let expected = Waveform::Pwl { points: points.clone(), repeat, delay };
         assert_eq!(source(&format!("V1 a 0 {text}")).waveform, Some(expected), "{text}");
+    }
+}
+
+/// A program sets the values later, and can change the resistance.
+#[test]
+fn external_sources() {
+    let empty = Some(Waveform::External { points: [].into() });
+    let spec = source("V1 a 0 dc 2 external rser=30");
+    assert_eq!((spec.waveform, spec.dc), (empty.clone(), Some(2.0)));
+    assert_eq!(show(&clean("V1 a 0 external rser=30\nR1 a 0 1").spec("v1").params), "rser=30");
+    let deck = clean("I1 a 0 external\nR1 a 0 1");
+    let ElementKind::CurrentSource(spec) = &deck.spec("i1").kind else { panic!() };
+    assert_eq!(spec.waveform, empty);
+    for wrong in ["V1 a 0 external 5", "I1 a 0 external rser=30", "V1 a 0 5 rser=30"] {
+        assert_eq!(problems(&format!("{wrong}\nR1 a 0 1")).len(), 1, "{wrong}");
     }
 }
 

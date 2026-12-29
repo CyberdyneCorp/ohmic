@@ -1,5 +1,6 @@
 //! The circuits of a script, on the simulator of Ohmic.
 
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use ohmic_base::CancelToken;
@@ -9,7 +10,7 @@ use crate::lexer::Line;
 use crate::model_files::ModelFiles;
 use crate::pausing::Pausing;
 use crate::session::{Circuit, Draw, Waiting, errors, is_empty, script_lines};
-use crate::simulator::{Outcome, Simulator};
+use crate::simulator::{DeviceInfo, Outcome, Simulator, Switch};
 use crate::write_access::WriteAccess;
 
 /// Runs scripts on the simulator of Ohmic.
@@ -32,6 +33,8 @@ pub struct NetlistSimulator {
     pausing: Pausing,
     /// An analysis that waits, which belongs to the current circuit.
     waiting: Option<Waiting>,
+    /// What is on for all circuits.
+    switches: Vec<Switch>,
     cancel: CancelToken,
 }
 
@@ -53,6 +56,7 @@ impl NetlistSimulator {
             writes: WriteAccess::default(),
             pausing: Pausing::default(),
             waiting: None,
+            switches: Vec::new(),
             cancel: cancel.clone(),
         }
     }
@@ -100,6 +104,7 @@ impl NetlistSimulator {
     /// Adds a circuit and makes it the current one.
     fn add(&mut self, mut circuit: Circuit) -> Result<(), String> {
         let draw = self.next_draw();
+        circuit.switch(&self.switches);
         circuit.reset(draw)?;
         for file in circuit.files() {
             if !self.files.contains(&file) {
@@ -186,6 +191,18 @@ impl Simulator for NetlistSimulator {
         self.simulate(|circuit, files, pausing| circuit.resume(waiting, files, pausing))
     }
 
+    fn write_snapshot(&mut self) -> Result<Vec<u8>, String> {
+        let circuit = self.circuits.get_mut(self.current).ok_or(NO_CIRCUIT)?;
+        let waiting = self.waiting.as_mut().ok_or("no transient analysis waits; pause it first")?;
+        circuit.write_snapshot(waiting)
+    }
+
+    fn read_snapshot(&mut self, file: &mut dyn Read) -> Result<(), String> {
+        self.waiting = None;
+        self.waiting = Some(self.circuit_mut()?.read_snapshot(file)?);
+        Ok(())
+    }
+
     fn set_directory(&mut self, directory: &Path) {
         directory.clone_into(&mut self.directory);
     }
@@ -205,6 +222,18 @@ impl Simulator for NetlistSimulator {
 
     fn alter_model(&mut self, model: &str, parameter: &str, value: f64) -> Result<(), String> {
         self.circuit_mut()?.alter_model(model, parameter, value)
+    }
+
+    fn alter_model_from(&mut self, model: &str, file: &Path) -> Result<Vec<String>, String> {
+        self.circuit_mut()?.alter_model_from(model, file)
+    }
+
+    fn switch(&mut self, switch: Switch, is_on: bool) {
+        self.switches.retain(|known| *known != switch);
+        self.switches.extend(is_on.then_some(switch));
+        for circuit in &mut self.circuits {
+            circuit.switch(&self.switches);
+        }
     }
 
     fn alter_parameter(&mut self, name: &str, value: f64) -> Result<(), String> {
@@ -235,6 +264,17 @@ impl Simulator for NetlistSimulator {
 
     fn device(&mut self, device: &str, quantity: &str) -> Result<Vec<f64>, String> {
         self.circuit_mut()?.device(device, quantity)
+    }
+
+    fn device_values(
+        &mut self,
+        wanted: &[(String, Vec<String>)],
+    ) -> Result<Vec<Vec<Option<f64>>>, String> {
+        self.circuit_mut()?.device_values(wanted)
+    }
+
+    fn devices(&mut self) -> Result<Vec<DeviceInfo>, String> {
+        self.circuit_mut()?.devices()
     }
 
     fn take_texts(&mut self) -> Vec<String> {

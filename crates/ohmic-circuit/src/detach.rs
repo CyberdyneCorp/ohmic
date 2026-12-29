@@ -4,7 +4,8 @@ use std::collections::{HashMap, HashSet};
 
 use ohmic_base::Unknown;
 use ohmic_device::{
-    Circuit, CircuitLayout, Detached, ElementSpec, Options, Terminal, Topology, UnknownKind,
+    Circuit, CircuitLayout, Detached, ElementSpec, Options, Ratings, Terminal, Topology,
+    UnknownKind,
 };
 
 use crate::context::LoadContext;
@@ -73,6 +74,8 @@ pub(crate) fn detach(source: &Source<'_>) -> Option<Detached> {
             initial_conditions: Vec::new(),
             events: None,
             detached: None,
+            ratings: Ratings::default(),
+            identity: 0,
         },
     })
 }

@@ -13,9 +13,7 @@ use crate::request::{StepTarget, TEMPERATURE};
 use crate::scope::ScopeId;
 
 /// Options of ngspice that have no counterpart here.
-const IGNORED: [&str; 39] = [
-    "acct",
-    "autostop",
+const IGNORED: [&str; 36] = [
     "badmos3",
     "bypass",
     "chgtol2",
@@ -50,7 +48,6 @@ const IGNORED: [&str; 39] = [
     "pivrel",
     "pivtol",
     "savecurrents",
-    "seedinfo",
     "sparse",
     "srcsteps",
 ];
@@ -86,6 +83,25 @@ impl Elaborator {
         }
     }
 
+    /// Whether a switch is on: it stands alone, or its value is not 0.
+    fn is_on(&mut self, scope: ScopeId, values: &[Value]) -> bool {
+        values.first().is_none_or(|value| self.scopes.number(scope, value) != Some(0.0))
+    }
+
+    /// `acct` and `seedinfo`, which not every program shows.
+    fn set_statistic(&mut self, scope: ScopeId, name: &Word, values: &[Value]) {
+        let is_on = self.is_on(scope, values);
+        let option = name.text.as_str();
+        if !self.scopes.context.shows_statistics {
+            let message = format!("the option `{option}` only has an effect in `ohmic run`");
+            return self.scopes.warn(code::OPTION_IGNORED, message, name.span);
+        }
+        match option {
+            "acct" => self.requests.shows_usage = is_on,
+            _ => self.requests.shows_seed = is_on,
+        }
+    }
+
     fn set_option(&mut self, scope: ScopeId, name: &Word, values: &[Value]) {
         let option = name.text.as_str();
         match option {
@@ -97,7 +113,14 @@ impl Elaborator {
                 return self.set_hspice_option(name, values);
             }
             "reltol" | "abstol" | "vntol" | "chgtol" | "trtol" | "gmin" | "itl1" | "itl2"
-            | "itl4" | "maxord" | "temp" | "tnom" | "wnflag" | "scale" => {}
+            | "itl4" | "maxord" | "temp" | "tnom" | "wnflag" | "scale" | "xmu" | "ramptime" => {}
+            "interp" => return self.options.even_times = self.is_on(scope, values),
+            "acct" | "seedinfo" => return self.set_statistic(scope, name, values),
+            "autostop" => {
+                return self.requests.stops_when_measured = self.is_on(scope, values);
+            }
+            "warn" if values.is_empty() => return self.scopes.checks_ratings = true,
+            "warn" | "maxwarns" => {}
             _ if self.scopes.dialect == Dialect::Pspice && option.starts_with("dig") => {
                 return self.set_digital_option(scope, name, values);
             }
@@ -123,10 +146,12 @@ impl Elaborator {
                 (!is_whole(number, 1.0, 1e9)).then_some("a whole number from 1")
             }
             // Without conductance across junctions the circuit may still be fine.
-            "gmin" | "rshunt" | "cshunt" | "rseries" | "defad" | "defas" => {
+            "xmu" => (!(0.0..=0.5).contains(&number)).then_some("from 0 to 0.5"),
+            "gmin" | "ramptime" | "rshunt" | "cshunt" | "rseries" | "defad" | "defas" => {
                 (number < 0.0).then_some("zero or more")
             }
-            "wnflag" => (!is_whole(number, 0.0, 1.0)).then_some("0 or 1"),
+            "wnflag" | "warn" => (!is_whole(number, 0.0, 1.0)).then_some("0 or 1"),
+            "maxwarns" => (!is_whole(number, 0.0, 1e9)).then_some("a whole number"),
             _ => (number <= 0.0).then_some("greater than zero"),
         };
         if let Some(rule) = problem {
@@ -136,6 +161,8 @@ impl Elaborator {
         match option {
             "wnflag" => return self.bins_by_finger = Some(number != 0.0),
             "scale" => return self.scale = number,
+            "warn" => return self.scopes.checks_ratings = number != 0.0,
+            "maxwarns" => return self.requests.most_warnings = Some(number as usize),
             _ if additions::NAMES.contains(&option) => return self.additions.set(option, number),
             _ => {}
         }
@@ -150,6 +177,8 @@ impl Elaborator {
             "itl1" => options.itl1 = number as u32,
             "itl2" => options.itl2 = number as u32,
             "itl4" => options.itl4 = number as u32,
+            "xmu" => options.damping = number,
+            "ramptime" => options.ramp_time = number,
             "maxord" => options.max_order = number as u32,
             "temp" => options.temperature = number + CELSIUS,
             _ => options.nominal_temperature = number + CELSIUS,
@@ -177,7 +206,9 @@ impl Elaborator {
                 _ => None,
             };
             match number.filter(|number| is_whole(*number, 0.0, 1e15)) {
-                Some(number) => self.scopes.seed = Seed::fixed(number as u64),
+                Some(number) => {
+                    self.scopes.seed = Seed::of_option(number as u64, &self.scopes.changes)
+                }
                 None => {
                     let message = "the option `seed` needs a whole number, such as `seed=5`";
                     self.scopes.error(code::BAD_VALUE, message, name.span);

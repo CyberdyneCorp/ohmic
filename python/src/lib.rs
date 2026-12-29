@@ -6,6 +6,7 @@
 
 mod circuit;
 mod errors;
+mod live;
 mod messages;
 mod request;
 mod results;
@@ -13,6 +14,7 @@ mod run;
 mod table;
 mod task;
 mod values;
+mod verify;
 mod watch;
 
 use pyo3::prelude::*;
@@ -22,9 +24,20 @@ use pyo3::prelude::*;
 fn _ohmic(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add("__version__", env!("CARGO_PKG_VERSION"))?;
     module.add_class::<circuit::Circuit>()?;
+    module.add_class::<live::Live>()?;
     module.add_class::<messages::Diagnostic>()?;
     module.add_class::<results::Result>()?;
     module.add_class::<results::Analysis>()?;
     module.add_class::<results::Fourier>()?;
-    module.add_class::<table::Table>()
+    module.add_class::<table::Table>()?;
+    module.add_class::<verify::Report>()?;
+    module.add_class::<verify::Limit>()?;
+    module.add_class::<verify::Spread>()?;
+    module.add_class::<verify::Worst>()?;
+    module.add_class::<verify::Yield>()?;
+    module.add_class::<verify::Condition>()?;
+    let verify = wrap_pyfunction!(verify::verify, module)?;
+    // Users find it in the package, like the classes.
+    verify.setattr("__module__", "ohmic")?;
+    module.add_function(verify)
 }

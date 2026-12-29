@@ -196,3 +196,11 @@ fn a_warning_about_results_is_listed_once() {
     let status = server.get(&server.done(&json!({ "netlist": RC }))).json();
     assert_eq!(status["warnings"], json!([]));
 }
+
+#[test]
+fn options_that_only_the_command_line_shows_give_a_warning() {
+    let server = Running::new();
+    let netlist = "t\nV1 a 0 1\nR1 a 0 1\n.options acct seedinfo\n.op\n";
+    let status = server.get(&server.done(&json!({ "netlist": netlist }))).json();
+    assert_eq!(status["diagnostics"].as_array().unwrap().len(), 2, "{status}");
+}

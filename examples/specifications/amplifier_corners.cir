@@ -1,0 +1,31 @@
+Two-stage CMOS amplifier, measured without feedback
+* L1 closes the loop for the operating point only, and C1 grounds the other input for signals, so
+* that v(out) is the gain of the amplifier alone. amplifier_corners.spec has its limits.
+.param supply=3.3
+.lib "process.lib" tt
+
+Vdd vdd 0 {supply}
+Vin in 0 dc {supply/2} ac 1
+L1 out fb 1meg
+C1 fb 0 1
+Ib vdd r 20u
+M8 r r 0 0 mn w=10u l=1u ad=10p as=10p
+M5 s r 0 0 mn w=20u l=1u ad=20p as=20p
+M1 x fb s 0 mn w=40u l=1u ad=40p as=40p
+M2 y in s 0 mn w=40u l=1u ad=40p as=40p
+M3 x x vdd vdd mp w=20u l=1u ad=20p as=20p
+M4 y x vdd vdd mp w=20u l=1u ad=20p as=20p
+M6 out y vdd vdd mp w=160u l=1u ad=160p as=160p
+M7 out r 0 0 mn w=80u l=1u ad=80p as=80p
+Cc y z 2p
+Rz z out 1.5k
+Cl out 0 5p
+.model mn nmos(level=1 vto={vthn} kp={kpn} gamma=0.4 phi=0.7 lambda=0.05 tox=8n cgso=0.3n cgdo=0.3n cj=0.5m cjsw=0.2n)
+.model mp pmos(level=1 vto={vthp} kp={kpp} gamma=0.4 phi=0.7 lambda=0.07 tox=8n cgso=0.3n cgdo=0.3n cj=0.5m cjsw=0.2n)
+
+.op
+.ac dec 50 10 1g
+.meas op current find par('-i(vdd)')
+.meas ac gain find vdb(out) at=10
+.meas ac bandwidth when vdb(out)=0 fall=1
+.end

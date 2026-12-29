@@ -1,6 +1,6 @@
 //! Reads the netlist with its includes and library sections.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
@@ -14,6 +14,7 @@ use crate::SourceFile;
 use crate::alter::{Block, Place};
 use crate::code;
 use crate::context::{LoadContext, LoadLimits, MAX_BYTES};
+use crate::early::{self, Early};
 use crate::modules::{ModuleFile, is_digital, is_mixed};
 use crate::outside::ModelFile;
 use crate::report::Reports;
@@ -37,12 +38,16 @@ pub(crate) struct Sources {
     pub(crate) libraries: Vec<ModelFile>,
     /// The files with digital Verilog.
     pub(crate) modules: Vec<ModuleFile>,
+    /// The sections that `.lib` statements outside of libraries name, as written.
+    pub(crate) sections: Vec<String>,
     contents: Vec<Contents>,
     order: Vec<Place>,
     /// The `.alter` blocks of HSPICE.
     blocks: Vec<Block>,
     pub(crate) context: LoadContext,
     pub(crate) dialect: Dialect,
+    /// What scripts set before.
+    pub(crate) early: Early,
 }
 
 /// Counts how much code models read again and again. One file can have many
@@ -187,10 +192,12 @@ struct Section {
     body: Range<usize>,
 }
 
-/// Reads `text`, which came from `path`, and everything it includes.
+/// Reads `text`, which came from `path`, and everything it includes. `sections` are those of
+/// [`Changes`](crate::Changes::sections).
 pub(crate) fn read(
     path: PathBuf,
     text: String,
+    sections: &[(String, String)],
     context: &LoadContext,
     reports: &mut Reports,
 ) -> Sources {
@@ -202,6 +209,7 @@ pub(crate) fn read(
             script: Vec::new(),
             libraries: Vec::new(),
             modules: Vec::new(),
+            sections: Vec::new(),
             contents: Vec::new(),
             order: Vec::new(),
             blocks: Vec::new(),
@@ -210,6 +218,7 @@ pub(crate) fn read(
                 .dialect
                 .or_else(|| written_dialect(&text))
                 .unwrap_or(context.usual_dialect),
+            early: Early::default(),
         },
         known: HashMap::new(),
         open: Vec::new(),
@@ -217,6 +226,7 @@ pub(crate) fn read(
         statements: 0,
         calls: Vec::new(),
         library: None,
+        replaced: sections,
     };
     // Typed-in text may have no file, but a real one can include itself.
     let identity = context.files.locate(&path).unwrap_or_else(|_| path.clone());
@@ -229,6 +239,7 @@ pub(crate) fn read(
     }
     let main = reader.add(path, identity, text, true);
     reader.expand(main, None);
+    reader.early_commands();
     reader.sources
 }
 
@@ -246,9 +257,55 @@ struct Reader<'a> {
     calls: Vec<(usize, Option<String>)>,
     /// The one being read.
     library: Option<usize>,
+    /// Sections to read in place of others.
+    replaced: &'a [(String, String)],
 }
 
 impl Reader<'_> {
+    /// Reads what scripts set before the netlist, and adds the bridges that they describe.
+    fn early_commands(&mut self) {
+        let (mut early, mut texts, problems) = Early::read(&self.sources.script);
+        for (message, span) in problems {
+            self.error(code::BAD_VALUE, &message, span);
+        }
+        for family in self.families() {
+            for direction in ["in", "out", "inout"] {
+                let name = early::bridge_name(Some(&family), direction);
+                let file = format!("{}.subcir", early::file_bridge(&family, direction));
+                let path = self.sources.folder().join(file);
+                if !early.bridges.contains_key(&name)
+                    && self.sources.context.files.locate(&path).is_ok()
+                {
+                    texts.push(early.bridge_from(&family, direction));
+                }
+            }
+        }
+        self.sources.early = early;
+        for early::Written { name, text } in texts {
+            let path = self.sources.folder().join(format!("<{name}>"));
+            let file = self.add(path.clone(), path, text, false);
+            self.expand(file, None);
+        }
+    }
+
+    /// The values of `family=name` in the statements.
+    fn families(&self) -> BTreeSet<String> {
+        let mut found = BTreeSet::new();
+        for card in self.sources.cards() {
+            let text = card.text().to_ascii_lowercase();
+            for (_, rest) in
+                text.match_indices("family").map(|(at, word)| text.split_at(at + word.len()))
+            {
+                let Some(value) = rest.trim_start().strip_prefix('=') else { continue };
+                let is_part = |c: char| c.is_ascii_alphanumeric() || "_-".contains(c);
+                let value = value.trim_start().trim_start_matches(['"', '\'']);
+                let value = value.split(|c| !is_part(c)).next().unwrap_or_default();
+                found.extend((!value.is_empty()).then(|| value.to_owned()));
+            }
+        }
+        found
+    }
+
     fn add(&mut self, path: PathBuf, identity: PathBuf, text: String, is_main: bool) -> usize {
         let index = self.sources.files.len();
         let split = split_cards(SourceId(index as u32), &text, is_main, self.sources.dialect);
@@ -415,7 +472,7 @@ impl Reader<'_> {
             return self.error(code::BAD_COMMAND, message, whole);
         }
         let Some(target) = self.open_file(file, path) else { return };
-        let library = (target, Some(section.text.to_ascii_lowercase()));
+        let library = (target, Some(self.replacement(section.text.to_ascii_lowercase())));
         let calls = self.calls.iter().enumerate().filter(|(_, call)| **call == library);
         let calls: Vec<usize> = calls.map(|(index, _)| index).collect();
         let is_deleted =
@@ -472,11 +529,15 @@ impl Reader<'_> {
             return self.error(code::INCLUDE_LIMIT, message, whole);
         }
         let Some(target) = self.open_file(file, path) else { return };
-        let name = section.map(|section| section.text.to_ascii_lowercase());
+        let mut name = section.map(|section| section.text.to_ascii_lowercase());
+        if self.library.is_none() {
+            self.sources.sections.extend(name.clone());
+            name = name.map(|name| self.replacement(name));
+        }
         if let (Some(name), Some(section)) = (&name, section)
             && !self.sources.contents[target].sections.iter().any(|known| known.name == *name)
         {
-            return self.unknown_section(target, section);
+            return self.unknown_section(target, name, section.span);
         }
         let entry = (target, name);
         if self.open.contains(&entry) {
@@ -528,9 +589,15 @@ impl Reader<'_> {
         }
     }
 
-    fn unknown_section(&mut self, target: usize, section: &Argument) {
+    /// The section to read where the netlist names this one.
+    fn replacement(&self, name: String) -> String {
+        let new = self.replaced.iter().find(|(old, _)| *old == name);
+        new.map_or(name, |(_, new)| new.clone())
+    }
+
+    fn unknown_section(&mut self, target: usize, section: &str, span: Span) {
         let shown = self.sources.files[target].path.display();
-        let message = format!("`{shown}` has no section `{}`", section.text);
+        let message = format!("`{shown}` has no section `{section}`");
         let known: Vec<&str> = self.sources.contents[target]
             .sections
             .iter()
@@ -541,8 +608,7 @@ impl Reader<'_> {
         } else {
             format!("its sections are: {}", known.join(", "))
         };
-        self.reports
-            .push(Diagnostic::error(code::UNKNOWN_SECTION, message, section.span).with_help(help));
+        self.reports.push(Diagnostic::error(code::UNKNOWN_SECTION, message, span).with_help(help));
     }
 
     /// Reads the models of `.hdl file [define=name[=value] ...]`. Like an include, it
