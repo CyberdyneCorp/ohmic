@@ -276,7 +276,7 @@ const FORMS: Record<string, string[]> = {
     `${PSPICE}\nZ2 a 0 0 x $\n.model x nigbt`,
   ],
   MOSFET: [
-    ...["", "(level=8)", "(level=14)", "(level=58)", "(level=4 tox=0.02)", "(level=68 codfm=1)", "(level=73 codfm=1 xldld=0.1u)"].map((level) => `M2 a a 0 0 x $\n.model x nmos${level}`),
+    ...["", "(level=8)", "(level=14)", "(level=58)", "(level=4 tox=0.02)", "(level=68 codfm=1 corg=1 rshg=1 corbnet=1)", "(level=73 codfm=1 corg=1 rshg=1 corbnet=1 xldld=0.1u)"].map((level) => `M2 a a 0 0 x $\n.model x nmos${level}`),
     "M2 a a 0 x $\n.model x vdmos",
   ],
   "Lossless transmission line": ["T2 a 0 b 0 z0=50 $", "T2 a 0 b 0 td=1n $", "T2 a 0 b 0 z0=50 f=1g $"],
