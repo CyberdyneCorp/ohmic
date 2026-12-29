@@ -52,7 +52,7 @@ fn go(
     let mut run = Run { sink: &mut clock, observer: &mut Silent, cancel: &cancel };
     let mut after_step =
         || if *now.lock().unwrap() >= from { AfterStep::Pause } else { AfterStep::GoOn };
-    let mut pauses = Pauses { times, after_step: &mut after_step };
+    let mut pauses = Pauses { times, after_step: Some(&mut after_step), ..Pauses::default() };
     let paused = match waiting {
         Some(waiting) => resume_transient(circuit, waiting, &mut pauses, &mut run),
         None => begin_transient(circuit, &tran(1e-3, STOP), &mut pauses, &mut run),
@@ -82,6 +82,115 @@ fn a_corner_that_is_new_after_a_pause_is_hit_wherever_it_paused() {
 fn a_corner_that_is_gone_after_a_pause_is_not_kept() {
     let (_, paused) = go(&charge(&[0.0, 1e-3]), None, &[0.05], 0.0333);
     let (rest, _) = go(&charge(&[0.0, 1e-3]), Some((paused.unwrap(), false)), &[], f64::INFINITY);
+    assert!(!column(&rest, "time").contains(&0.05));
+}
+
+/// Goes on, or begins, until a time.
+fn go_until(
+    circuit: &Circuit,
+    waiting: Option<PausedTransient>,
+    until: f64,
+) -> SimResult<(Table, Option<PausedTransient>)> {
+    let mut sink = MemorySink::default();
+    let cancel = CancelToken::default();
+    let mut run = Run { sink: &mut sink, observer: &mut Silent, cancel: &cancel };
+    let mut pauses = Pauses { until: Some(until), ..Pauses::default() };
+    let paused = match waiting {
+        Some(waiting) => resume_transient(circuit, (waiting, false), &mut pauses, &mut run),
+        None => begin_transient(circuit, &tran(1e-3, STOP), &mut pauses, &mut run),
+    }?;
+    Ok((sink.into_tables().remove(0), paused))
+}
+
+#[test]
+fn an_analysis_goes_on_until_a_time() {
+    // The slices end at corners, next to them, and between them.
+    let circuit = charge(&[0.0, 1e-3, 0.02, 0.021, 0.07, 0.0701]);
+    let near = 0.07 * (1.0 + 1e-15);
+    let mut paused = None;
+    let mut last = 0.0;
+    for until in [1.7e-3, 0.02, 0.0333, 0.0334, 0.07 - 1e-13, near, 0.07 + 1e-6, 0.0701] {
+        let (table, waits) = go_until(&circuit, paused, until).unwrap();
+        let times = column(&table, "time");
+        paused = waits;
+        assert_eq!(paused.as_ref().unwrap().time(), until);
+        assert_eq!(times.last(), Some(&until));
+        assert!(times[0] >= last && times.windows(2).all(|pair| pair[0] < pair[1]));
+        last = until;
+    }
+    let (table, paused) = go_until(&circuit, paused, STOP).unwrap();
+    assert!(paused.is_none() && column(&table, "time").last() == Some(&STOP));
+}
+
+#[test]
+fn every_time_to_go_on_until_has_a_defined_result() {
+    let circuit = charge(&[0.0, 1e-3]);
+    let begin = || go_until(&circuit, None, 0.03).unwrap().1;
+    // In the past, or now: no step.
+    for until in [f64::NEG_INFINITY, -1.0, 0.0, 0.02, 0.03, 0.03 * (1.0 + 1e-15)] {
+        let (table, paused) = go_until(&circuit, begin(), until).unwrap();
+        assert_eq!((table.rows(), paused.unwrap().time()), (0, 0.03), "{until}");
+    }
+    // At the stop time or later: the end.
+    for until in [STOP * (1.0 - 1e-15), STOP, 1.0, f64::INFINITY] {
+        let (table, paused) = go_until(&circuit, begin(), until).unwrap();
+        assert!(paused.is_none() && column(&table, "time").last() == Some(&STOP), "{until}");
+    }
+    let error = go_until(&circuit, begin(), f64::NAN).unwrap_err().to_string();
+    assert!(error.contains("not a number"), "{error}");
+}
+
+/// At time zero there is the operating point, and nothing is lost for the first step.
+#[test]
+fn an_analysis_can_pause_at_its_start() {
+    let circuit = charge(&[0.0, 1e-3]);
+    let (whole, _) = go(&circuit, None, &[], f64::INFINITY);
+    for has_changed in [false, true] {
+        let (start, paused) = go_until(&circuit, None, 0.0).unwrap();
+        assert_eq!((start.rows(), paused.as_ref().unwrap().time()), (1, 0.0));
+        let waiting = Some((paused.unwrap(), has_changed));
+        let (rest, _) = go(&circuit, waiting, &[], f64::INFINITY);
+        let joined: Vec<Vec<f64>> =
+            start.columns.iter().zip(rest.columns).map(|(a, b)| [&a[..], &b].concat()).collect();
+        assert!(joined == whole.columns, "{has_changed}");
+    }
+}
+
+#[test]
+fn a_slice_can_end_before_its_time() {
+    let circuit = charge(&[0.0, 1e-3]);
+    let mut sink = MemorySink::default();
+    let cancel = CancelToken::default();
+    let mut steps = 0;
+    for (choice, pauses_early) in [(AfterStep::Pause, true), (AfterStep::End, false)] {
+        let mut run = Run { sink: &mut sink, observer: &mut Silent, cancel: &cancel };
+        let mut after_step = || {
+            steps += 1;
+            if steps % 9 == 0 { choice } else { AfterStep::GoOn }
+        };
+        let mut pauses =
+            Pauses { until: Some(0.05), after_step: Some(&mut after_step), ..Pauses::default() };
+        let paused = begin_transient(&circuit, &tran(1e-3, STOP), &mut pauses, &mut run).unwrap();
+        assert_eq!(paused.is_some(), pauses_early);
+        assert!(paused.is_none_or(|paused| paused.time() < 0.05));
+    }
+    assert!(sink.into_tables().iter().all(|table| table.rows() == 10));
+}
+
+/// Nothing is remembered of a time that an analysis did not reach.
+#[test]
+fn another_time_replaces_the_last_one() {
+    let circuit = charge(&[0.0, 1e-3]);
+    let mut sink = MemorySink::default();
+    let cancel = CancelToken::default();
+    let mut run = Run { sink: &mut sink, observer: &mut Silent, cancel: &cancel };
+    let mut after_step = || AfterStep::Pause;
+    let mut pauses =
+        Pauses { until: Some(0.05), after_step: Some(&mut after_step), ..Pauses::default() };
+    let paused = begin_transient(&circuit, &tran(1e-3, STOP), &mut pauses, &mut run).unwrap();
+    let (first, paused) = go_until(&circuit, paused, 0.04).unwrap();
+    let (rest, _) = go_until(&circuit, paused, 1.0).unwrap();
+    assert_eq!(column(&first, "time").last(), Some(&0.04));
     assert!(!column(&rest, "time").contains(&0.05));
 }
 

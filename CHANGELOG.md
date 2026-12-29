@@ -62,7 +62,8 @@ the crates. All crates have the same version.
 - In parameters `x**y`, `x^y` and `pwr(x,y)` are powers of the size of `x`, as in ngspice: `{(-2)**3}` is 8. So they are in the parameters of `.meas`.
 - The dates of results of scripts say that they are in UTC.
 - Variables that change results in ngspice and nothing here give a warning in scripts.
-- For programs in Rust: `Pauses::after_step` returns `AfterStep` in place of `bool`.
+- For programs in Rust: `Pauses::until` is a time at which a transient analysis takes a point and pauses. `Pauses::after_step` is optional and returns `AfterStep` in
+  place of `bool`, and `Pauses::default()` never pauses.
 - For programs in Rust: a failure of a periodic steady state, its noise or load-pull is `SimError::Periodic` with a `PeriodicFailure`, an enum with a case
   for each reason. It was `SimError::Request` with a text. Code that looked for words in that text matches on the case now. The solvers of
   `ohmic-rf` name no statements of a netlist any more; messages for netlists are as before.

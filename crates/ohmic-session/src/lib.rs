@@ -461,8 +461,7 @@ impl Session {
     /// ```
     pub fn run(&mut self, analysis: &AnalysisSpec, run: &mut Run<'_>) -> SimResult<()> {
         if self.deck.stops_when_measured && matches!(analysis, AnalysisSpec::Tran { .. }) {
-            let mut pauses = Pauses { times: &[], after_step: &mut || AfterStep::GoOn };
-            return self.begin_transient(analysis, &mut pauses, run).map(|_| ());
+            return self.begin_transient(analysis, &mut Pauses::default(), run).map(|_| ());
         }
         self.with_outputs(analysis, run, |session, run| session.solve(analysis, run))
     }
@@ -480,11 +479,12 @@ impl Session {
         let Some(watcher) = Watcher::new(&self.deck) else {
             return self.start_transient(analysis, pauses, run);
         };
-        let mut after_step = || match (pauses.after_step)() {
+        let choose = &mut pauses.after_step;
+        let mut after_step = || match choose.as_mut().map_or(AfterStep::GoOn, |choose| choose()) {
             AfterStep::GoOn if watcher.is_done() => AfterStep::End,
             next => next,
         };
-        let mut pauses = Pauses { times: pauses.times, after_step: &mut after_step };
+        let mut pauses = Pauses { after_step: Some(&mut after_step), ..*pauses };
         let mut sink = watcher.sink(&mut *run.sink);
         let mut run = Run { sink: &mut sink, observer: &mut *run.observer, cancel: run.cancel };
         self.start_transient(analysis, &mut pauses, &mut run)

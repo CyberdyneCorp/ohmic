@@ -29,6 +29,19 @@ impl<'a> Breakpoints<'a> {
         Self { circuit, stop, extra, spacing }
     }
 
+    /// Where an analysis that pauses at `until` comes to: this time, or the end, which a time next
+    /// to it counts as.
+    pub(crate) fn end(&self, until: Option<f64>) -> SimResult<f64> {
+        match until {
+            Some(until) if until.is_nan() => {
+                let message = "a transient analysis cannot go on until a time that is not a number";
+                Err(SimError::Request(message.to_owned()))
+            }
+            Some(until) if self.stop - until > self.spacing_at(self.stop) => Ok(until),
+            _ => Ok(self.stop),
+        }
+    }
+
     /// How far after `time` another corner has to be.
     pub(crate) fn spacing_at(&self, time: f64) -> f64 {
         self.spacing.max(ROUNDING_UNITS * f64::EPSILON * time.abs())

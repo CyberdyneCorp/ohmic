@@ -518,10 +518,11 @@ fn run_one(
     let mut run = Run { sink: &mut sink, observer: &mut *run.observer, cancel: run.cancel };
     let mut pauses = Pauses {
         times: &pausing.times(),
-        after_step: &mut || match is_due.swap(false, Ordering::Relaxed) {
+        after_step: Some(&mut || match is_due.swap(false, Ordering::Relaxed) {
             true => AfterStep::Pause,
             false => AfterStep::GoOn,
-        },
+        }),
+        ..Pauses::default()
     };
     let paused = match from {
         Some(from) => session.resume_transient(analysis, from, &mut pauses, &mut run)?,

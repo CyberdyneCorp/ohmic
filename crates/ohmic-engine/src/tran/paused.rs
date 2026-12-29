@@ -19,12 +19,26 @@ use crate::rest::Rest;
 use crate::snapshot::{self, File, Tape};
 use crate::stepper::Stepper;
 
-/// When a transient analysis pauses.
+/// When a transient analysis pauses. The default is never.
+#[derive(Default)]
 pub struct Pauses<'a> {
-    /// Times at which the analysis takes a point.
+    /// The time at which the analysis takes a point and pauses.
+    ///
+    /// If the last point is already there, or beyond, the analysis pauses at once and takes no
+    /// step. So 0 pauses it at its start. From its stop time on it ends as usual. A value that is
+    /// not a number is an error.
+    pub until: Option<f64>,
+    /// More times at which the analysis takes a point. It does not pause there.
     pub times: &'a [f64],
-    /// Says after each step whether to go on. Its row is in the sink then.
-    pub after_step: &'a mut dyn FnMut() -> AfterStep,
+    /// Says after each step whether to go on, also before `until`. Its row is in the sink then.
+    pub after_step: Option<&'a mut dyn FnMut() -> AfterStep>,
+}
+
+impl fmt::Debug for Pauses<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Self { until, times, .. } = self;
+        f.debug_struct("Pauses").field("until", until).field("times", times).finish_non_exhaustive()
+    }
 }
 
 /// What to do after a step of a transient analysis.
@@ -147,8 +161,10 @@ impl PausedTransient {
         let conditions = Conditions { time: self.stepper.time(), ..Conditions::new(circuit, true) };
         if has_changed {
             self.newton.begin_steps(circuit, &conditions);
-            // It may be a jump, which no polynomial follows.
-            self.stepper.turn();
+            // It may be a jump, which no polynomial follows. The start is a corner anyway.
+            if !self.stepper.is_first() {
+                self.stepper.turn();
+            }
         }
         // The currents in the elements begin anew, because their history is that of the old values.
         let currents = Currents::new(circuit).and_then(|mut currents| {
@@ -225,6 +241,6 @@ fn go_on(
     pauses: &mut Pauses<'_>,
     run: &mut Run<'_>,
 ) -> SimResult<Option<PausedTransient>> {
-    let has_ended = course.go_on(pauses.times, pauses.after_step, run)?;
+    let has_ended = course.go_on(pauses, run)?;
     Ok(if has_ended { None } else { Some(PausedTransient::new(course)) })
 }
