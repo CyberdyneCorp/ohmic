@@ -7,6 +7,7 @@ use ohmic_device::{Topology, UnknownSize};
 use ohmic_linalg::Pattern;
 use rayon::prelude::*;
 
+use super::newton::largest;
 use super::transform::Transform;
 use crate::circuit::{PeriodicCircuit, Sample};
 use crate::spectrum::Grid;
@@ -32,6 +33,8 @@ pub(super) struct Harmonics {
     /// charge of 1e-15 C beside a voltage would have no digit left. In units of their sizes
     /// both keep theirs.
     sizes: Vec<UnknownSize>,
+    /// Whether each signal goes in the unit of its own largest value instead.
+    is_apart: bool,
 }
 
 impl Harmonics {
@@ -41,7 +44,7 @@ impl Harmonics {
             sizes.clear();
         }
         let transform = Transform::new(grid);
-        let mut harmonics = Self { transform, omegas: Vec::new(), sizes };
+        let mut harmonics = Self { transform, omegas: Vec::new(), sizes, is_apart: false };
         harmonics.retune(grid);
         harmonics
     }
@@ -52,13 +55,31 @@ impl Harmonics {
         self.omegas = grid.products().iter().map(omega).collect();
     }
 
+    /// Keeps signals that share a transform from giving each other rounding errors, whatever
+    /// their sizes are. An integral of 1e6 V/s next to a node without current needs this. It
+    /// changes the last digits of all results, so it is only for circuits that fail without.
+    pub(super) const fn keep_apart(&mut self) {
+        self.is_apart = true;
+    }
+
+    /// The units for signals of `length` numbers each, or nothing if all are 1.
+    fn units(&self, signals: &[f64], length: usize, of: fn(&UnknownSize) -> f64) -> Vec<f64> {
+        if !self.is_apart {
+            return self.sizes.iter().map(of).collect();
+        }
+        // In a tiny unit the rounding errors of the other signal vanish beside a zero.
+        let most = |signal: &[f64]| largest(signal).max(f64::MIN_POSITIVE);
+        signals.chunks_exact(length).map(most).collect()
+    }
+
     /// Turns the components of all unknowns into their values.
     pub(super) fn synthesise(&self, components: &[f64]) -> Vec<f64> {
         let (from, to) = (self.transform.components(), self.transform.times());
         let mut values = vec![0.0; components.len() / from * to];
-        let sizes = self.sizes.iter().map(|size| size.value);
-        self.transform.synthesise(&in_units(components, from, sizes.clone()), &mut values);
-        multiply(&mut values, to, sizes);
+        let units = self.units(components, from, |size| size.value);
+        let units = units.iter().copied();
+        self.transform.synthesise(&in_units(components, from, units.clone()), &mut values);
+        multiply(&mut values, to, units);
         values
     }
 
@@ -75,9 +96,10 @@ impl Harmonics {
     fn analyse_with(&self, values: &[f64], size_of: fn(&UnknownSize) -> f64) -> Vec<f64> {
         let (from, to) = (self.transform.times(), self.transform.components());
         let mut components = vec![0.0; values.len() / from * to];
-        let sizes = self.sizes.iter().map(size_of);
-        self.transform.analyse(&in_units(values, from, sizes.clone()), &mut components);
-        multiply(&mut components, to, sizes);
+        let units = self.units(values, from, size_of);
+        let units = units.iter().copied();
+        self.transform.analyse(&in_units(values, from, units.clone()), &mut components);
+        multiply(&mut components, to, units);
         components
     }
 

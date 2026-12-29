@@ -55,6 +55,8 @@ the crates. All crates have the same version.
 
 - A transient analysis could stop with "time step too small" when a large gain made the last digit of a voltage larger than `abstol` allows, as in some
   models of operational amplifiers.
+- `.hb` did not converge for circuits with several integrals of Verilog-A models, `idt`, because of rounding errors.
+- `%m` in a text of a module inside others in a `.vams` file left out the names of the inner instances.
 - A Verilog task that disables itself ends all its calls, not only its own.
 - A call or a `disable` of a variable in a named block, such as `block.i;`, is an error. It let the program hang.
 - `%08.3f` fills a real number with zeros, not with spaces.

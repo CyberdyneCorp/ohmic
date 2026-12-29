@@ -130,11 +130,17 @@ impl Prepared {
             Balance::new(&mut self.circuit, grid, observed, request.iterations, run.cancel);
         balance.drives = drives;
         let mut stage = Stage::new(run.observer, 0.0, 0.9);
-        let state = if observed.is_some() {
-            oscillate(&mut balance, rest, request.tones[0], &mut stage)?
-        } else {
-            drive(&mut balance, rest, &mut stage)?
+        let find = |balance: &mut Balance<'_>, stage: &mut Stage<'_>| match observed {
+            Some(_) => oscillate(balance, rest.clone(), request.tones[0], stage),
+            None => drive(balance, rest.clone(), stage),
         };
+        let mut found = find(&mut balance, &mut stage);
+        if matches!(found, Err(SimError::NoConvergence { .. })) {
+            stage.progress(&Progress::Fallback("less rounding"));
+            balance.linearised.harmonics.keep_apart();
+            found = find(&mut balance, &mut stage);
+        }
+        let state = found?;
         accuracy::check_digits(&mut balance, &state)?;
         if let Some(lack) = confirm::confirm(&balance, &state)? {
             stage.warning(&balance.doubt(lack));

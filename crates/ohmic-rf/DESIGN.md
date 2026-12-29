@@ -274,6 +274,10 @@ oscillations either: it starts from a transient analysis, and the derivative by 
 2. Two tones, linear circuits, transmission lines, or if this fails: Newton's method from the operating point.
 3. Source stepping, reported as a fallback.
 
+If none of these converges, all are tried once more with every signal in the unit of its own largest value (`Harmonics::keep_apart`). Two signals
+share an FFT, and without this each gets the rounding errors of the other. The equation of an integral in Verilog-A has terms of 1e6 V/s, and the node
+beside it may carry no current at all. This is not the rule from the start only because it moves the last digits of every result.
+
 An oscillator adds its frequency as unknown, and as equation that the fundamental of the observed quantity is a cosine.
 
 1. A transient analysis with a small disturbance shows amplitude and frequency. If it is steady, Newton's method follows. If a

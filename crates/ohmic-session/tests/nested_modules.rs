@@ -478,11 +478,31 @@ fn random_hierarchies_have_the_same_periodic_states() {
     for seed in 100..106 {
         check(
             seed,
-            // Harmonic balance of many integrators does not always converge.
-            &[1, 2, 3, 4, 5, 7],
+            &[1, 2, 3, 4, 5, 6, 7],
             ".hb 1meg 7\n.pss 1meg 2u out 32 5\n\
              .pnoise v(out) V1 dec 1 10k 100k fund=1meg settle=2u\n",
         );
+    }
+}
+
+/// The equation of an integral has terms of 1e6 V/s. Their rounding errors must not reach the
+/// node beside it, which carries no current.
+#[test]
+fn harmonic_balance_takes_several_integrators() {
+    let own = "module slow(p, n); inout p, n; electrical p, n, mean;\n\
+         analog begin V(mean) <+ idt(2e6 * (V(p, n) - V(mean))); I(p, n) <+ V(mean) / 4k; end\n\
+         endmodule\nmodule top(a, b); inout a, b; electrical a, b; ground g; electrical g;\n\
+         slow x(a, b); slow y(b, g); endmodule\n";
+    let rest = "V1 a 0 sin(0.8 0.4 1meg) ac 0.4\nR1 a b 1k\nRL b 0 3k\nCL b 0 100p\n\
+                .hb 1meg 3\n.ac lin 1 1meg 1meg";
+    for outcomes in both(own, "top", "a b", rest) {
+        assert!(outcomes[0].error.is_none(), "{:?}", outcomes[0].error);
+        // A linear circuit has the amplitude of its small signal.
+        let ac = &column(&outcomes[1].tables[0], "v(b)")[..2];
+        let is_spectrum = |table: &&Table| table.info.analysis == "hb";
+        let table = outcomes[0].tables.iter().find(is_spectrum).unwrap();
+        let found = column(table, "v(b)");
+        assert_close(f64::hypot(found[2], found[3]), f64::hypot(ac[0], ac[1]), 1e-9);
     }
 }
 
