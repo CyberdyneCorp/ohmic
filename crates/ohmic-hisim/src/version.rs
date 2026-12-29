@@ -65,9 +65,16 @@ impl Version {
         if is_high_voltage(card) {
             return match release {
                 None | Some("2.2" | "2.20" | "2.2.0") => Ok(Self::HisimHv),
-                Some(other) => Err(refuse(format!(
-                    "`version` = {other} is not supported; HiSIM_HV has 2.2.0 here"
-                ))),
+                Some(other) => {
+                    let why = if other.starts_with('1') {
+                        ", because the terms of the older releases do not allow it"
+                    } else {
+                        ""
+                    };
+                    Err(refuse(format!(
+                        "`version` = {other} is not supported; HiSIM_HV has only 2.2.0 here{why}"
+                    )))
+                }
             };
         }
         // The original counts in hundredths.
@@ -118,6 +125,16 @@ mod tests {
         {
             let error = Version::of("m1", &card("nmos", 68.0, Some(version))).unwrap_err();
             assert!(error.to_string().contains("HiSIM2 has 2.8.0"), "{error}");
+        }
+        for version in [ParamValue::Number(2.2), text("2.20"), text("2.2.0")] {
+            assert_eq!(
+                Version::of("m1", &card("pmos", 73.0, Some(version))).ok(),
+                Some(Version::HisimHv)
+            );
+        }
+        for (version, why) in [("1.24", "terms"), ("1.2.4", "terms"), ("2.1.0", "only 2.2.0")] {
+            let error = Version::of("m1", &card("nmos", 73.0, Some(text(version)))).unwrap_err();
+            assert!(error.to_string().contains(why), "{error}");
         }
     }
 }

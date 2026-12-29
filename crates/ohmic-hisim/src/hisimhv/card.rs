@@ -193,7 +193,7 @@ impl Choices {
         let on = |r: &mut Reader<'_>, name| r.choice(&[name], &[0, 1]).map(|value| value == 1);
         let off = |r: &mut Reader<'_>, name| r.choice(&[name], &[1, 0]).map(|value| value == 1);
         let depletion = on(r, "codep")?;
-        let outside = r.choice(&["corsrd"], &[3, 0, 1, 2])?;
+        let outside = r.choice(&["corsrd"], &[3, 0, 1, 2, -1])?;
         let resistances = match outside {
             _ if off(r, "cordrift")? => Resistances::Drift,
             1 => Resistances::Outer,

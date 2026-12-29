@@ -244,22 +244,29 @@ impl Law {
         ]
     }
 
-    /// The charge that the field along the channel induces in the gate: `Qy`.
+    /// The charges of the ends, source first as the channel sees them, that the field
+    /// along the channel induces in the gate: `Qy`.
     pub(super) fn lateral<const N: usize>(
         &self,
         card: &Card,
         frame: &Frame<N>,
         channel: &Channel<N>,
-    ) -> Dual<N> {
+    ) -> [Dual<N>; 2] {
+        /// Volts within which the charge of `xqy1` moves from one end to the other. In
+        /// the original it jumps at a drain voltage of zero.
+        const MOVES: f64 = 5e-3;
         let (plain, size) = (&card.plain, &self.size);
-        let mut charge = size.lateral * frame.volts.given;
+        let by_bulk = size.lateral * frame.volts.given;
+        let faded = (-frame.volts.drain / MOVES).exp();
+        let rest = by_bulk * faded / (1.0 + faded);
+        let mut charge = by_bulk - rest;
         if plain.xqy != 0.0 {
             let gradient = channel.gradient(frame.heat.volts);
             let beyond = (1.0 - self.p.clm1) * (frame.volts.drain - gradient);
             let depth = size.charge_width * size.depletion * 1.3;
             charge = charge - SILICON * depth / plain.xqy * beyond;
         }
-        charge
+        [rest, charge]
     }
 
     /// The addition to a voltage of a drift region that makes it symmetric.

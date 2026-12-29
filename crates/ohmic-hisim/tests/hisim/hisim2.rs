@@ -1,101 +1,91 @@
 //! HiSIM2, level 68.
 
+use crate::checks::{
+    Reference, assert_continuous, assert_finite, assert_multiplied, assert_references,
+};
 use crate::transistor::{Transistor, assert_near};
-
-/// What ngspice 47 gives.
-struct Reference {
-    instance: &'static str,
-    card: &'static str,
-    temp: f64,
-    /// Voltages of drain, gate, source and bulk.
-    at: [f64; 4],
-    /// Currents into them.
-    currents: [f64; 4],
-    /// Capacitances from them to the gate.
-    capacitances: [f64; 4],
-}
 
 const REFERENCES: &[Reference] = &[
     Reference {
         instance: "l=1u w=10u",
         card: "nmos level=68",
         temp: 27.0,
-        at: [1.0, 1.2, 0.0, 0.0],
-        currents: [1.006470e-03, 0.000000e+00, -1.006470e-03, -1.000000e-20],
-        capacitances: [-3.337288e-14, 8.695938e-14, -4.786262e-14, -5.723884e-15],
+        at: &[1.0, 1.2, 0.0, 0.0],
+        currents: &[1.006470e-03, 0.000000e+00, -1.006470e-03, -1.000000e-20],
+        capacitances: &[-3.337288e-14, 8.695938e-14, -4.786262e-14, -5.723884e-15],
     },
     Reference {
         instance: "l=100n w=2u ad=0.4p as=0.4p pd=4u ps=4u",
         card: "nmos level=68 tox=1.6n nsubc=3e17 nsubp=1.5e18 lp=50n lpext=100n xld=10n lover=19n vfbc=-0.9 clm2=1.4",
         temp: 85.0,
-        at: [0.8, 0.9, 0.0, -0.5],
-        currents: [9.198063e-04, 0.000000e+00, -9.198063e-04, -9.758529e-16],
-        capacitances: [-1.799854e-15, 4.192248e-15, -2.284307e-15, -1.080869e-16],
+        at: &[0.8, 0.9, 0.0, -0.5],
+        currents: &[9.198063e-04, 0.000000e+00, -9.198063e-04, -9.758529e-16],
+        capacitances: &[-1.799854e-15, 4.192248e-15, -2.284307e-15, -1.080869e-16],
     },
     Reference {
         instance: "l=60n w=1u nf=2 ad=0.4p as=0.4p pd=4u ps=4u",
         card: "pmos level=68 tox=1.6n nsubc=3e17 nsubp=1.5e18 lp=50n lpext=100n xld=10n lover=19n vfbc=-0.9 cogidl=1 coisub=1 sub1=5",
         temp: -40.0,
-        at: [-1.2, -0.6, 0.0, 0.3],
-        currents: [-3.200607e-05, 0.000000e+00, 3.200607e-05, 3.457834e-14],
-        capacitances: [-4.773418e-16, 1.297253e-15, -7.681076e-16, -5.180358e-17],
+        at: &[-1.2, -0.6, 0.0, 0.3],
+        currents: &[-3.200607e-05, 0.000000e+00, 3.200607e-05, 3.457834e-14],
+        capacitances: &[-4.773418e-16, 1.297253e-15, -7.681076e-16, -5.180358e-17],
     },
     Reference {
         instance: "l=80n w=2u m=2",
         card: "nmos level=68 tox=1.6n nsubc=3e17 nsubp=1.5e18 lp=50n lpext=100n xld=10n lover=19n corsrd=1 rs=1e-4 rd=2e-4 corecip=0 sc1=2 scp1=1.5",
         temp: 27.0,
-        at: [1.0, 1.0, 0.0, -0.3],
-        currents: [2.727849e-03, 0.000000e+00, -2.727849e-03, -3.200000e-20],
+        at: &[1.0, 1.0, 0.0, -0.3],
+        currents: &[2.727849e-03, 0.000000e+00, -2.727849e-03, -3.200000e-20],
         // The differences of the charges of ngspice; its matrix has other values.
-        capacitances: [-3.431991e-15, 7.440941e-15, -3.854607e-15, -1.543415e-16],
+        capacitances: &[-3.431991e-15, 7.440941e-15, -3.854607e-15, -1.543415e-16],
     },
     Reference {
         instance: "l=80n w=2u",
         card: "nmos level=68 tox=1.6n nsubc=3e17 nsubp=1.5e18 lp=50n lpext=100n xld=10n lover=19n corsrd=2 rd=2e-4 rd21=0.9",
         temp: 27.0,
-        at: [1.0, 1.0, 0.0, 0.0],
-        currents: [1.434938e-03, 0.000000e+00, -1.434938e-03, -1.000000e-20],
-        capacitances: [-1.728743e-15, 3.860602e-15, -2.065032e-15, -6.682720e-17],
+        at: &[1.0, 1.0, 0.0, 0.0],
+        currents: &[1.434938e-03, 0.000000e+00, -1.434938e-03, -1.000000e-20],
+        capacitances: &[-1.728743e-15, 3.860602e-15, -2.065032e-15, -6.682720e-17],
     },
     Reference {
         instance: "l=80n w=2u nrd=1 nrs=2",
         card: "nmos level=68 tox=1.6n nsubc=3e17 nsubp=1.5e18 lp=50n lpext=100n xld=10n lover=19n corsrd=-1 rs=1e-4 rd=2e-4 rsh=10 corbnet=1",
         temp: 125.0,
-        at: [0.05, 1.2, 0.0, 0.0],
-        currents: [1.684427e-04, 0.000000e+00, -1.684427e-04, -4.326229e-22],
-        capacitances: [-1.940938e-15, 4.468632e-15, -2.506882e-15, -2.081180e-17],
+        at: &[0.05, 1.2, 0.0, 0.0],
+        currents: &[1.684427e-04, 0.000000e+00, -1.684427e-04, -4.326229e-22],
+        capacitances: &[-1.940938e-15, 4.468632e-15, -2.506882e-15, -2.081180e-17],
     },
     Reference {
         instance: "l=100n w=0.3u sa=0.5u sb=0.6u",
         card: "nmos level=68 tox=1.6n nsubc=3e17 nsubp=1.5e18 lp=50n lpext=100n xld=10n lover=19n coisti=1 coqovsm=2 muesti1=5e-8 muesti2=0.3 wfc=1e-13",
         temp: 27.0,
-        at: [0.9, 0.3, 0.0, 0.0],
-        currents: [9.951741e-06, 0.000000e+00, -9.951741e-06, -9.000000e-21],
-        capacitances: [-1.846208e-16, 5.023588e-16, -2.841262e-16, -3.361183e-17],
+        at: &[0.9, 0.3, 0.0, 0.0],
+        currents: &[9.951741e-06, 0.000000e+00, -9.951741e-06, -9.000000e-21],
+        capacitances: &[-1.846208e-16, 5.023588e-16, -2.841262e-16, -3.361183e-17],
     },
     Reference {
         instance: "l=100n w=2u",
         card: "nmos level=68 tox=1.6n nsubc=3e17 nsubp=1.5e18 lp=50n lpext=100n xld=10n lover=19n coiigs=1 coovlp=0 cgso=3e-10 cgbo=1e-11",
         temp: 27.0,
-        at: [-0.9, 1.1, 0.0, -0.2],
-        currents: [-4.058848e-03, 4.027449e-10, 4.058847e-03, 5.000000e-21],
-        capacitances: [-2.635602e-15, 5.037999e-15, -2.363759e-15, -3.863789e-17],
+        at: &[-0.9, 1.1, 0.0, -0.2],
+        currents: &[-4.058848e-03, 4.027449e-10, 4.058847e-03, 5.000000e-21],
+        capacitances: &[-2.635602e-15, 5.037999e-15, -2.363759e-15, -3.863789e-17],
     },
     Reference {
         instance: "l=1u w=2u",
         card: "nmos level=68 tox=6n codep=1",
         temp: 27.0,
-        at: [1.0, 0.5, 0.0, -1.0],
-        currents: [2.426939e-04, 0.000000e+00, -2.426939e-04, -3.000000e-20],
-        capacitances: [-2.745106e-15, 5.861606e-15, -2.767641e-15, -3.488604e-16],
+        at: &[1.0, 0.5, 0.0, -1.0],
+        currents: &[2.426939e-04, 0.000000e+00, -2.426939e-04, -3.000000e-20],
+        capacitances: &[-2.745106e-15, 5.861606e-15, -2.767641e-15, -3.488604e-16],
     },
     Reference {
         instance: "l=0.5u w=2u",
         card: "pmos level=68 tox=6n codep=1 corsrd=-1 rs=1e-4 rd=1e-4",
         temp: 85.0,
-        at: [-1.0, 0.3, 0.0, 0.0],
-        currents: [-2.154563e-04, 0.000000e+00, 2.154563e-04, 1.000000e-20],
-        capacitances: [-1.079474e-15, 2.156129e-15, -1.060164e-15, -1.649019e-17],
+        at: &[-1.0, 0.3, 0.0, 0.0],
+        currents: &[-2.154563e-04, 0.000000e+00, 2.154563e-04, 1.000000e-20],
+        capacitances: &[-1.079474e-15, 2.156129e-15, -1.060164e-15, -1.649019e-17],
     },
 ];
 
@@ -128,22 +118,7 @@ fn load((card, instance): &(&str, &str)) -> Transistor {
 
 #[test]
 fn currents_and_capacitances_are_those_of_ngspice() {
-    for Reference { instance, card, temp, at, currents, capacitances } in REFERENCES {
-        let more = format!(".temp {temp}\n.options gmin=1e-20");
-        let transistor = Transistor::with(instance, card, &more).unwrap();
-        let (_, loads) = transistor.solve(*at);
-        for (terminal, expected) in currents.iter().enumerate() {
-            let what = format!("current into terminal {terminal} of {card}");
-            assert_near(&what, loads.f[terminal + 1], *expected, 2e-6, 1e-17);
-        }
-        let omega = 2.0 * std::f64::consts::PI * 1e6;
-        let response = transistor.admittance(*at, 2, omega);
-        let largest = capacitances.iter().fold(0.0, |most: f64, value| most.max(value.abs()));
-        for (terminal, expected) in capacitances.iter().enumerate() {
-            let what = format!("capacitance of terminal {terminal} of {card}");
-            assert_near(&what, response[terminal][1] / omega, *expected, 2e-6, 1e-6 * largest);
-        }
-    }
+    assert_references("d g s b", REFERENCES);
 }
 
 #[test]
@@ -161,17 +136,7 @@ fn matrices_are_the_derivatives_of_currents_and_charges() {
 #[test]
 fn everything_stays_finite_at_extreme_bias() {
     for variant in VARIANTS {
-        let transistor = load(variant);
-        for volts in [-100.0, -10.0, 10.0, 100.0] {
-            for node in 1..transistor.size() {
-                let mut x = vec![0.0; transistor.size()];
-                x[node] = volts;
-                let loads = transistor.at(&x);
-                let matrices = loads.g.iter().chain(&loads.c).flatten();
-                let mut all = loads.f.iter().chain(&loads.q).chain(matrices);
-                assert!(all.all(|value| value.is_finite()), "{variant:?} at {x:?}");
-            }
-        }
+        assert_finite(&load(variant), &[-100.0, -10.0, 10.0, 100.0], &format!("{variant:?}"));
     }
 }
 
@@ -179,13 +144,7 @@ fn everything_stays_finite_at_extreme_bias() {
 fn a_multiplier_is_like_transistors_in_parallel() {
     for (card, instance) in VARIANTS {
         let one = load(&(card, instance));
-        let three = load(&(card, &format!("{instance} m=3")));
-        let x: Vec<f64> = (0..one.size()).map(|at| [0.0, 0.7, 0.9, 0.1, -0.3][at % 5]).collect();
-        let (one, three) = (one.at(&x), three.at(&x));
-        for node in 1..x.len() {
-            assert_near("current", three.f[node], 3.0 * one.f[node], 1e-9, 1e-20);
-            assert_near("charge", three.q[node], 3.0 * one.q[node], 1e-9, 1e-26);
-        }
+        assert_multiplied(&one, &load(&(card, &format!("{instance} m=3"))), 3.0);
     }
 }
 
@@ -204,34 +163,8 @@ fn source_and_drain_can_change_places() {
 /// inversion, at the flat bands and at zero drain voltage.
 #[test]
 fn currents_and_charges_are_continuous() {
-    const STEP: f64 = 4e-3;
     for variant in VARIANTS {
-        let transistor = load(variant);
-        for moved in 1..5 {
-            let at = |step: i32| {
-                let mut x = vec![0.0; transistor.size()];
-                (x[1], x[2]) = (0.6, 0.7);
-                x[moved] = f64::from(step) * STEP;
-                transistor.at(&x)
-            };
-            let mut before = at(-500);
-            for step in -499..500 {
-                let here = at(step);
-                for row in 1..transistor.size() {
-                    for (what, values, slopes) in [
-                        ("current", [&before.f, &here.f], [&before.g, &here.g]),
-                        ("charge", [&before.q, &here.q], [&before.c, &here.c]),
-                    ] {
-                        let jump = (values[1][row] - values[0][row]).abs();
-                        let slope = slopes.map(|matrix| matrix[row][moved].abs());
-                        let size = values[1].iter().fold(0.0, |most: f64, v| most.max(v.abs()));
-                        let allowed = 3.0 * STEP * slope[0].max(slope[1]) + 1e-3 * size;
-                        assert!(jump <= allowed, "{what} {row} of {variant:?}: {jump:e} at {step}");
-                    }
-                }
-                before = here;
-            }
-        }
+        assert_continuous(&load(variant), &[0.6, 0.7], 2.0, &format!("{variant:?}"));
     }
 }
 

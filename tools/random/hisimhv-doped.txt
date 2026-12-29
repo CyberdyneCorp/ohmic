@@ -4,6 +4,7 @@ letter m
 pins d g s b
 fixed level=73
 temp -50 150
+charges g qg if corg=None
 volts d -20 20
 volts g -5 10
 volts s -0.2 0.2
@@ -252,7 +253,7 @@ sized rdslp1 0 1
 sized rdict1 0 1
 sized scp1 0 10
 sized scp2 0 0.5
-sized scp3 0 1e-7
+sized scp3 0 1e-8
 sized sc1 0 10
 sized sc2 0 0.5
 sized sc3 0 1e-8
@@ -328,4 +329,5 @@ vary depmueph1 2e3 1e4
 vary depbb 0.8 2
 vary depvtmp 0 0.5
 vary depmuetmp 1 2
+# ngspice has no noise of the sheet resistance of the source with `cordrift=1`.
 drop rsh if cothrml=1

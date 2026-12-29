@@ -244,10 +244,11 @@ impl Law {
             rows.outer[end] = rows.outer[end] + charges.outer;
         }
         let to_bulk = self.p.cgbo * self.size.gate_length * (place.gate - place.bulk);
-        let lateral = seen(self.lateral(card, frame, channel));
-        rows.gate = rows.gate + to_bulk + lateral;
+        let [at_source, at_drain] = self.lateral(card, frame, channel).map(seen);
+        rows.gate = rows.gate + to_bulk + at_source + at_drain;
         let acting = usize::from(!is_reversed);
-        rows.inner[acting] = rows.inner[acting] - lateral;
+        rows.inner[acting] = rows.inner[acting] - at_drain;
+        rows.inner[1 - acting] = rows.inner[1 - acting] - at_source;
         rows
     }
 
