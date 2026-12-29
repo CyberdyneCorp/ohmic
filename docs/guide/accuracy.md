@@ -63,6 +63,8 @@ A device that is [simulated from its doping](netlist.md#diodes-from-their-doping
 - A profile or an electrode that ends exactly on a line of the mesh is a tie: the last bit of a coordinate then decides whether the nodes there count,
   which changed currents by up to 1 % in tests. End them between two lines.
 - The currents into all contacts add up to zero. Each small one is found on its own, so the bulk current of a transistor has no rounding of its drain current.
+- Pairs of an `avalanche` depend on the largest field, and so on the mesh more than anything else. The bulk current of a MOSFET at 3 V was 1.5 uA
+  with steps of 0.12 um along the channel and 12 uA with 0.01 um at the drain.
 - Leakage of a reverse junction can be smaller than `abstol`. Set `gmin=1e-20 abstol=1e-15` to see it.
 
 ## Transmission lines

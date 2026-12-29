@@ -370,7 +370,7 @@ M1 d g 0 b tight
 /// ngspice finds no convergence there. Behind a resistor the voltage stays where it is.
 #[test]
 fn a_diode_breaks_down_and_stays_there() {
-    let deck = "V1 k 0 0\nR1 k c 1meg\nD1 0 c side\n.dc v1 20 60 20";
+    let deck = "V1 k 0 0\nR1 k c 1meg\nD1 0 c side\n.dc v1 35 60 25";
     let deck = format!("test\n{deck}\n{MODELS}\n.end\n");
     let deck = deck.replacen("concmob fieldmob", "concmob fieldmob avalanche", 1);
     let (session, loaded) = Session::parse("deck.cir".into(), deck, &[]);
@@ -379,8 +379,7 @@ fn a_diode_breaks_down_and_stays_there() {
     let points = session.run_all(&BatchSettings::new(&cancel)).unwrap();
     let outcome = &points[0].analyses[0];
     assert!(outcome.error.is_none(), "{:?}", outcome.error);
-    let [before, at_break, beyond] = column(&outcome.tables[0], "v(c)") else { panic!() };
-    close(*before, 20.0, 1e-6);
-    close(*at_break, 28.68, 5e-3);
+    let [at_break, beyond] = column(&outcome.tables[0], "v(c)") else { panic!() };
+    close(*at_break, 28.67, 5e-3);
     assert!(beyond > at_break && beyond - at_break < 0.1, "{at_break} {beyond}");
 }

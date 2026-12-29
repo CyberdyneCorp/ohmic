@@ -45,7 +45,7 @@ and `p - n + N = 0`.
 | Recombination by traps | `srh` | `(n p - nie^2) / (tp (n + nie) + tn (p + nie))` |
 | Lifetime by doping | `conctau` | `t / (1 + Ntotal / Nref)` |
 | Auger | `auger` | `(cn n + cp p) (n p - nie^2)` |
-| Avalanche | `avalanche` | `a exp(-b / E) J / q` for each carrier, on every edge of the mesh where the field drives its current |
+| Avalanche | `avalanche` | `a exp(-b / E) J / q` for each carrier, on every edge of the mesh where the field drives its current; in two dimensions by [cells](#two-dimensions) |
 | Mobility by doping | `concmob` | Caughey-Thomas, with the total doping; `sg`: Scharfetter-Gummel |
 | Mobility by temperature | `tempmob` | Powers of `T / 300 K` for the mobilities and `vsat`, measured |
 | Mobility by field | `fieldmob` | `ct`/`ar`: Caughey-Thomas. `sg`: Thornber. `ga`: `(mu + v/E r^4) / (1 + r^4)`, `r = E mu / vwarm` |
@@ -268,7 +268,8 @@ The MOS decks ask for `onecarrier`. ngspice then solves one equation less for ea
 currents differ from its own solution with both carriers. Without that word
 the current of the bulk in `pass` agrees with Ohmic within about 1e-3 in the fast part, and
 ngspice needs more than 250 s for `bootinv`. That the ring oscillators differ for this reason, too, was not shown.
-The difference of `gmamp` at 100 GHz has no explanation yet.
+The difference of `gmamp` at 100 GHz has the same cause: `v(8)` is -0.69 + 1.89i here, 0.14 + 0.88i in ngspice, and
+-0.67 + 1.89i in ngspice without `onecarrier`, which then needs 93 s instead of 9 s for five frequencies.
 `parallel/ringosc.1u` ended in neither program: 840 s in ngspice, 915 s here.
 A time step that switches a CMOS gate often runs away and is given up after 20 iterations, which is
 a third of the iterations of `ringosc` in its first 5 ns.

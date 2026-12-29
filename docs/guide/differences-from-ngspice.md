@@ -320,7 +320,8 @@ they start depends on the time steps, in ngspice as well. These differ:
 
 ### Devices in two dimensions
 
-All examples of CIDER with `numd` and `nbjt` of level 2 and with `numos` run; the [design](../../crates/ohmic-tcad/DESIGN.md#the-examples-of-ngspice) lists the times and
+All examples of CIDER with `numd` and `nbjt` of level 2 and with `numos` run, except `parallel/ringosc.1u.cir`, which came to no end in 14 minutes in
+either program; the [design](../../crates/ohmic-tcad/DESIGN.md#the-examples-of-ngspice) lists the times and
 differences. Of 150 random diodes and bipolar transistors, half of the currents agree within 1e-5 and 90 of 100 within 1.4e-3; of 50 random MOSFETs, within 3e-4 and 2.3e-3.
 One structure that snaps back at 3 V has a state in ngspice and "no convergence" here. These differ:
 
@@ -336,7 +337,7 @@ One structure that snaps back at 3 V has a state in ngspice and "no convergence"
 | A layer with the depth 0, where the doping varies along it | Up to 1 % less or more current | The Debye length of each column |
 | A contact whose last node touches an oxide beside it | That node hardly conducts: 6 % less current than a network of resistors in one film | Within 0.1 % of the network |
 | An edge of a profile or contact exactly on a line of the mesh | The last bit decides, and `0.600` is another number than `0.6` | The last bit decides, as for `0.6` |
-| `avalanche` at the drain of a MOSFET, where the mesh is coarse | Far fewer pairs: a hundredth at 3 V and a sixth at 6 V with steps of 0.12 um. With steps of 0.01 um both programs agree within 3 % | More, as with a finer mesh |
+| `avalanche` where the mesh is coarse | Fewer pairs: at the drain of a MOSFET with steps of 0.12 um a hundredth at 3 V and a sixth at 6 V, at a collector with steps of 0.05 um 19 % less. With steps of 0.01 um at the drain both programs agree within 3 % | More, but still an eighth of those on the finer mesh at 3 V |
 | Avalanche breakdown behind a resistor, in one test | No convergence | The voltage stays at 29 V up to a source of 60 V |
 | `qf` at an interface | No effect | A charge that moves the threshold |
 | `lat.lin` | Constant beside the box | Falls off to zero |
