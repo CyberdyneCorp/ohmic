@@ -31,6 +31,7 @@ export class Live {
   #shown = 0;
   #asked = 0;
   #since = 0;
+  #isWaiting = false;
 
   constructor(options: LiveOptions) {
     this.#options = options;
@@ -47,6 +48,7 @@ export class Live {
    */
   async run(netlist: string, recording?: RecordingName): Promise<void> {
     const request = ++this.#asked;
+    this.#isWaiting = false;
     if (recording) this.#since = request;
     const playBack = recording && !this.#options.queue.loaded && this.#playBack(request, netlist, recording);
     if (!this.works) {
@@ -64,11 +66,13 @@ export class Live {
     }
     this.#shown = request;
     this.#options.show(result, netlist);
-    this.#light("live", `Live: simulated in this page in ${Math.max(1, Math.round(milliseconds))} ms`);
+    // What is on the screen no longer belongs to the knobs.
+    if (!this.#isWaiting) this.#light("live", `Live: simulated in this page in ${Math.max(1, Math.round(milliseconds))} ms`);
   }
 
   /** Says that something has to happen before the next simulation. */
   wait(text: string): void {
+    this.#isWaiting = true;
     this.#light("waiting", text);
   }
 
