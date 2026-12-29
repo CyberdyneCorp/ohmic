@@ -2,10 +2,11 @@
 
 use crate::Problem;
 use crate::card::Card;
-use crate::description::{Common, Sorted, read_common};
+use crate::description::{Common, Effects, Sorted, read_common};
 use crate::doping::Profile;
 use crate::local::{Doping, WORK_FUNCTION};
 use crate::plane::grid::{Grid, Lines};
+use crate::plane::layers::Layer;
 use crate::regions::{Medium, read_mediums};
 
 /// Centimetres in a metre.
@@ -17,18 +18,8 @@ pub(crate) struct Cell {
     /// Its place among the materials.
     pub(crate) medium: usize,
     /// The number of its domain, and which card said so.
-    domain: u32,
+    pub(crate) domain: u32,
     card: usize,
-    /// Its node with the smallest coordinates.
-    corner: usize,
-}
-
-impl Cell {
-    /// The nodes at its corners.
-    pub(crate) fn corners(&self, grid: &Grid) -> [usize; 4] {
-        let next = self.corner + grid.lines[0].len();
-        [self.corner, self.corner + 1, next, next + 1]
-    }
 }
 
 /// Nodes that a wire connects.
@@ -73,6 +64,8 @@ pub(crate) struct Section {
     pub(crate) of_nodes: Vec<Option<usize>>,
     pub(crate) doping: Vec<Doping>,
     pub(crate) surfaces: Vec<Surface>,
+    /// Where carriers have the mobility of a surface.
+    pub(crate) layers: Vec<Layer>,
     pub(crate) contacts: Vec<Contact>,
     pub(crate) common: Common,
     /// The width of a device of size 1, in cm.
@@ -93,16 +86,26 @@ impl Section {
         let width = read_width(&mut cards)?;
         let common = read_common(&mut cards)?;
         let grid = Grid::read(&mut cards)?;
-        let (mediums, cells) = read_cells(&mut cards, &grid)?;
+        let (mediums, cells) = read_cells(&mut cards, &grid, common.effects.mobility_at_surfaces)?;
         let owners = find_owners(&grid, &mediums, &cells);
         let of_nodes: Vec<Option<usize>> =
             owners.iter().map(|owner| owner.map(|cell| cell.medium)).collect();
         let doping = read_doping(&mut cards, &grid, &mediums, &owners)?;
-        let surfaces = read_surfaces(&mut cards, &grid, &cells, common.effects.traps)?;
+        let (surfaces, layers) = read_surfaces(&mut cards, &grid, &cells, common.effects)?;
         let contacts = read_contacts(&mut cards, &grid, &of_nodes, contacts)?;
         let remarks = cards.finish()?;
-        let section =
-            Self { grid, mediums, cells, of_nodes, doping, surfaces, contacts, common, width };
+        let section = Self {
+            grid,
+            mediums,
+            cells,
+            of_nodes,
+            doping,
+            surfaces,
+            layers,
+            contacts,
+            common,
+            width,
+        };
         section.check_contacts()?;
         Ok((section, remarks))
     }
@@ -114,13 +117,23 @@ impl Section {
 
     /// The cells on both sides of a way between neighbours, with half the length of each across
     /// it in um.
-    pub(crate) fn beside(&self, ends: [usize; 2]) -> impl Iterator<Item = (Cell, f64)> {
+    pub(crate) fn beside(&self, ends: [usize; 2]) -> impl Iterator<Item = (usize, Cell, f64)> {
         beside(&self.grid, &self.cells, ends)
     }
 
+    /// Whether a cell is in a semiconductor.
+    pub(crate) fn has_carriers(&self, cell: usize) -> bool {
+        self.cells[cell].is_some_and(|cell| !self.mediums[cell.medium].material.is_insulator())
+    }
+
+    /// In F/cm. A void has none.
+    pub(crate) fn permittivity(&self, cell: usize) -> f64 {
+        self.cells[cell].map_or(0.0, |cell| self.mediums[cell.medium].material.permittivity)
+    }
+
     /// The mean doping of a cell, whatever its sign.
-    pub(crate) fn mean_doping(&self, cell: &Cell) -> f64 {
-        cell.corners(&self.grid).iter().map(|node| self.doping[*node].total).sum::<f64>() / 4.0
+    pub(crate) fn mean_doping(&self, cell: usize) -> f64 {
+        self.grid.corners(cell).iter().map(|node| self.doping[*node].total).sum::<f64>() / 4.0
     }
 
     /// The pairs of neighbours, first those along x.
@@ -137,7 +150,7 @@ impl Section {
                 contact.nodes.iter().for_each(|node| is_reached[*node] = true);
             }
             let is_way = |ends: &[usize; 2]| {
-                self.beside(*ends).any(|(cell, _)| {
+                self.beside(*ends).any(|(_, cell, _)| {
                     !(only_conducting && self.mediums[cell.medium].material.is_insulator())
                 })
             };
@@ -192,21 +205,14 @@ fn ways(grid: &Grid) -> Vec<[usize; 2]> {
 fn beside(
     grid: &Grid,
     cells: &[Option<Cell>],
-    [from, to]: [usize; 2],
-) -> impl Iterator<Item = (Cell, f64)> {
-    let width = grid.lines[0].len();
-    let place = [from % width, from / width];
-    // The axis across the way.
-    let across = usize::from(to == from + 1);
-    let lines = &grid.lines[across];
-    [place[across].checked_sub(1), Some(place[across])].into_iter().flatten().filter_map(
-        move |line| {
-            let half = (lines.get(line + 1)? - lines[line]) / 2.0;
-            let mut corner = place;
-            corner[across] = line;
-            cells[corner[1] * (width - 1) + corner[0]].map(|cell| (cell, half))
-        },
-    )
+    ends: [usize; 2],
+) -> impl Iterator<Item = (usize, Cell, f64)> {
+    let across = usize::from(ends[1] == ends[0] + 1);
+    grid.around(ends).into_iter().flatten().filter_map(move |cell| {
+        let line = grid.line(cell, across);
+        let half = (grid.lines[across][line + 1] - grid.lines[across][line]) / 2.0;
+        cells[cell].map(|own| (cell, own, half))
+    })
 }
 
 /// The width of a device from the `options` cards, in cm.
@@ -227,7 +233,7 @@ fn read_width(cards: &mut Sorted) -> Result<f64, Problem> {
 type Filled = (Vec<Medium>, Vec<Option<Cell>>);
 
 /// Fills the cells with the materials of the domains. The last card counts.
-fn read_cells(cards: &mut Sorted, grid: &Grid) -> Result<Filled, Problem> {
+fn read_cells(cards: &mut Sorted, grid: &Grid, has_surfaces: bool) -> Result<Filled, Problem> {
     let mut domains: Vec<(u32, u32, Lines)> = Vec::new();
     cards.each("domain", |card| {
         let material = card.count("material")?.ok_or("a domain needs a `material`")?;
@@ -238,7 +244,7 @@ fn read_cells(cards: &mut Sorted, grid: &Grid) -> Result<Filled, Problem> {
     if domains.is_empty() {
         return Err(whole("a description needs a `domain` card".to_owned()));
     }
-    let mediums = read_mediums(cards)?;
+    let mediums = read_mediums(cards, has_surfaces)?;
     let [width, height] = grid.size();
     let mut cells = vec![None; (width - 1) * (height - 1)];
     for (card, (domain, material, lines)) in domains.into_iter().enumerate() {
@@ -247,7 +253,7 @@ fn read_cells(cards: &mut Sorted, grid: &Grid) -> Result<Filled, Problem> {
             medium.ok_or_else(|| whole(format!("no `material` card has the number {material}")))?;
         for (at, cell) in cells.iter_mut().enumerate() {
             if lines.has_cell(at % (width - 1), at / (width - 1)) {
-                *cell = Some(Cell { medium, domain, card, corner: at + at / (width - 1) });
+                *cell = Some(Cell { medium, domain, card });
             }
         }
     }
@@ -259,8 +265,9 @@ fn read_cells(cards: &mut Sorted, grid: &Grid) -> Result<Filled, Problem> {
 fn find_owners(grid: &Grid, mediums: &[Medium], cells: &[Option<Cell>]) -> Vec<Option<Cell>> {
     let mut owners: Vec<Option<Cell>> = vec![None; grid.count()];
     let rank = |cell: &Cell| (!mediums[cell.medium].material.is_insulator(), cell.card);
-    for cell in cells.iter().flatten() {
-        for node in cell.corners(grid) {
+    for (at, cell) in cells.iter().enumerate() {
+        let Some(cell) = cell else { continue };
+        for node in grid.corners(at) {
             if owners[node].is_none_or(|owner| rank(&owner) < rank(cell)) {
                 owners[node] = Some(*cell);
             }
@@ -320,15 +327,24 @@ fn read_surfaces(
     cards: &mut Sorted,
     grid: &Grid,
     cells: &[Option<Cell>],
-    has_traps: bool,
-) -> Result<Vec<Surface>, Problem> {
-    let mut interfaces = Vec::new();
+    effects: Effects,
+) -> Result<(Vec<Surface>, Vec<Layer>), Problem> {
+    let (mut interfaces, mut layers) = (Vec::new(), Vec::new());
     cards.each("boundary", |card| {
         let interface = read_interface(card, grid)?;
         interfaces.push(interface);
-        let is_idle = !has_traps && interface.velocities != [0.0; 2];
+        let mut idle = Vec::new();
         // They shorten the lifetimes, which only `srh` uses. So it is in ngspice.
-        Ok(if is_idle { card.without_effect(&["sn", "sp"]) } else { Vec::new() })
+        if !effects.traps && interface.velocities != [0.0; 2] {
+            idle.extend(card.without_effect(&["sn", "sp"]));
+        }
+        if !effects.mobility_at_surfaces {
+            idle.extend(card.without_effect(&["layer.width"]));
+        } else if let Some(depth) = card.number("layer.width") {
+            let Interface { domain, neighbor, lines, .. } = interface;
+            layers.push(Layer { domain, neighbor, lines, depth });
+        }
+        Ok(idle)
     })?;
     let mut surfaces = vec![Surface::default(); grid.count()];
     for ends in ways(grid) {
@@ -336,7 +352,7 @@ fn read_surfaces(
         let place = |node: usize| grid.place(node)[1 - across];
         let half = (place(ends[1]) - place(ends[0])) / 2.0 * crate::local::MICROMETRE;
         let sides: Vec<f64> =
-            beside(grid, cells, ends).map(|(cell, _)| f64::from(cell.domain)).collect();
+            beside(grid, cells, ends).map(|(_, cell, _)| f64::from(cell.domain)).collect();
         for interface in &interfaces {
             let Interface { domain, neighbor, lines, charge, velocities } = *interface;
             let is_other = |side: &f64| match neighbor {
@@ -356,7 +372,7 @@ fn read_surfaces(
             }
         }
     }
-    Ok(surfaces)
+    Ok((surfaces, layers))
 }
 
 /// The `count` contacts and their nodes.

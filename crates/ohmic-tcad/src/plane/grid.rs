@@ -59,6 +59,32 @@ impl Grid {
         [self.lines[0][node % width], self.lines[1][node / width]]
     }
 
+    /// The nodes at the corners of a cell, along x first.
+    pub(crate) fn corners(&self, cell: usize) -> [usize; 4] {
+        let width = self.lines[0].len();
+        let first = cell + cell / (width - 1);
+        [first, first + 1, first + width, first + width + 1]
+    }
+
+    /// The number of the line along an axis where a cell begins.
+    pub(crate) fn line(&self, cell: usize, axis: usize) -> usize {
+        let width = self.lines[0].len() - 1;
+        if axis == 0 { cell % width } else { cell / width }
+    }
+
+    /// The cells before and after a way between neighbours, where the mesh has them.
+    pub(crate) fn around(&self, [from, to]: [usize; 2]) -> [Option<usize>; 2] {
+        let width = self.lines[0].len();
+        let place = [from % width, from / width];
+        let across = usize::from(to == from + 1);
+        let cell = |line: usize| {
+            let mut corner = place;
+            corner[across] = line;
+            (line + 1 < self.lines[across].len()).then(|| corner[1] * (width - 1) + corner[0])
+        };
+        [place[across].checked_sub(1).and_then(cell), cell(place[across])]
+    }
+
     /// The first and the last place along both axes.
     pub(crate) fn ends(&self) -> [[f64; 2]; 2] {
         [0, 1].map(|axis| [self.lines[axis][0], self.lines[axis][self.lines[axis].len() - 1]])

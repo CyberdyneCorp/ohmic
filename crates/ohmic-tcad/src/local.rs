@@ -9,7 +9,7 @@ use crate::description::Effects;
 use crate::field;
 use crate::flux::Flux;
 use crate::material::Warm;
-use crate::mobility::{FieldModel, Mobility, Saturation};
+use crate::mobility::{FieldModel, Mobility, Roughness, Saturation};
 use crate::regions;
 
 /// The unit of concentrations, in 1/cm3.
@@ -71,6 +71,7 @@ pub(crate) struct Medium {
     pub(crate) is_insulator: bool,
     model: FieldModel,
     saturation: [Saturation; 2],
+    pub(crate) at_surface: [Roughness; 2],
 }
 
 /// What flows between two nodes from left to right.
@@ -83,6 +84,10 @@ pub(crate) struct Currents {
     pub(crate) pairs: f64,
     pub(crate) pairs_by_step: f64,
     pub(crate) pairs_by: [[f64; 2]; 2],
+    /// The derivatives of the two currents by the mobility of their carriers without a field,
+    /// and those of the pairs.
+    by_mobility: [f64; 2],
+    pairs_by_mobility: [f64; 2],
 }
 
 /// The materials of a device at one temperature.
@@ -160,12 +165,18 @@ impl<'a> Materials<'a> {
         self.mobilities[medium].low_field(doping, self.effects.mobility_by_doping)
     }
 
+    /// Those in the layer below an interface, without a field across it.
+    pub(crate) fn at_surface(&self, medium: usize) -> [f64; 2] {
+        self.mobilities[medium].at_surface.map(|carrier| carrier.without_field())
+    }
+
     pub(crate) fn mediums(&self) -> Vec<Medium> {
         let medium = |(medium, mobility): (&regions::Medium, &Mobility)| Medium {
             permittivity: medium.material.permittivity,
             is_insulator: medium.material.is_insulator(),
             model: mobility.model,
             saturation: mobility.saturation,
+            at_surface: mobility.at_surface,
         };
         self.regions.iter().zip(&self.mobilities).map(medium).collect()
     }
@@ -274,12 +285,16 @@ impl Medium {
             let factor = polarity * scale;
             let flux = flux.times(factor * mobility, factor * slope * sign / way.length);
             found.each[carrier] = flux;
+            // Every model is the free mobility times a function of its product with the field.
+            let by_mobility = (mobility + field * slope) / (free[carrier] * mobility);
+            found.by_mobility[carrier] = flux.value * by_mobility;
             // Carriers that diffuse against the field gain no energy from it.
             if effects.avalanche && flux.value * sign < 0.0 {
                 let (rate, slope) = field::avalanche(carrier, field);
                 let direction = flux.value.signum();
                 let gain = rate * way.length * direction;
                 found.pairs += gain * flux.value;
+                found.pairs_by_mobility[carrier] = gain * found.by_mobility[carrier];
                 found.pairs_by_step += gain * flux.by_step + slope * sign * direction * flux.value;
                 found.pairs_by[0][carrier] = gain * flux.by_left;
                 found.pairs_by[1][carrier] = gain * flux.by_right;
@@ -302,6 +317,16 @@ impl Currents {
         self.add_parts(width, width, value, slopes);
     }
 
+    /// What they add to the equations of both ends, without derivatives.
+    pub(crate) fn at_ends(&self, width: f64) -> [Point; 2] {
+        let mut found = [Point::default(); 2];
+        let mut unused = [Block::default(); 2];
+        let [left, right] = &mut unused;
+        self.leave(width, &mut found[0], [left, right]);
+        self.enter(width, &mut found[1], [left, right]);
+        found
+    }
+
     /// The same for the node that they enter.
     pub(crate) fn enter(&self, width: f64, value: &mut Point, slopes: [&mut Block; 2]) {
         self.add_parts(-width, width, value, slopes);
@@ -310,6 +335,16 @@ impl Currents {
     /// The pairs without the currents that make them.
     pub(crate) fn only_pairs(&self) -> Self {
         Self { each: [Flux::default(); 2], ..*self }
+    }
+
+    /// The derivatives by something that changes the mobilities without a field so much.
+    pub(crate) fn by(&self, mobilities: [f64; 2]) -> Self {
+        let [electrons, holes] = mobilities;
+        let mut found = Self::default();
+        found.each[0].value = self.by_mobility[0] * electrons;
+        found.each[1].value = self.by_mobility[1] * holes;
+        found.pairs = self.pairs_by_mobility[0] * electrons + self.pairs_by_mobility[1] * holes;
+        found
     }
 
     fn add_parts(&self, sign: f64, width: f64, value: &mut Point, [left, right]: [&mut Block; 2]) {

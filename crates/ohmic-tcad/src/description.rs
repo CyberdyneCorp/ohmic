@@ -25,6 +25,11 @@ pub(crate) struct Effects {
     pub(crate) mobility_by_doping: bool,
     pub(crate) mobility_by_field: bool,
     pub(crate) mobility_by_heat: bool,
+    /// Of carriers in the layers below interfaces, and its decrease in the field across them.
+    pub(crate) mobility_at_surfaces: bool,
+    pub(crate) mobility_across_layers: bool,
+    /// Whether they start from the mobility elsewhere.
+    pub(crate) mobility_matched: bool,
 }
 
 /// The devices in one dimension.
@@ -162,7 +167,7 @@ impl Description {
         let nodes = mesh.finish("x.mesh", 3).map_err(whole)?;
         let regions = Regions::read(&mut cards, &nodes)?;
         regions.check_contacts()?;
-        let effects = read_effects(&mut cards)?;
+        let effects = read_effects(&mut cards, false)?;
         let iterations = read_method(&mut cards, false)?;
         let (net, total) = read_doping(&mut cards, &nodes, &regions)?;
         cards.each("output", |card| Ok(card.without_effect(&OUTPUTS)))?;
@@ -324,7 +329,7 @@ pub(crate) fn read_common(cards: &mut Sorted) -> Result<Common, Problem> {
         nominal = read_nominal(card)?.or(nominal);
         Ok(card.without_effect(&["ic.file", "unique", "base.area", "base.length", "base.depth"]))
     })?;
-    let effects = read_effects(cards)?;
+    let effects = read_effects(cards, true)?;
     let iterations = read_method(cards, true)?;
     cards.each("output", |card| Ok(card.without_effect(&OUTPUTS)))?;
     Ok(Common { effects, nominal, iterations })
@@ -340,7 +345,8 @@ fn read_nominal(card: &mut Card) -> Result<Option<f64>, String> {
     }
 }
 
-fn read_effects(cards: &mut Sorted) -> Result<Effects, Problem> {
+/// Only a plane has surfaces along which carriers move.
+fn read_effects(cards: &mut Sorted, is_plane: bool) -> Result<Effects, Problem> {
     let mut effects = Effects::default();
     cards.each("models", |card| {
         let places = [
@@ -356,8 +362,26 @@ fn read_effects(cards: &mut Sorted) -> Result<Effects, Problem> {
         for (name, place) in places {
             *place = card.flag(name).unwrap_or(*place);
         }
+        if is_plane {
+            let places = [
+                ("surfmob", &mut effects.mobility_at_surfaces),
+                ("transmob", &mut effects.mobility_across_layers),
+                ("matchmob", &mut effects.mobility_matched),
+            ];
+            for (name, place) in places {
+                *place = card.flag(name).unwrap_or(*place);
+            }
+        }
         Ok(Vec::new())
     })?;
+    let of_surfaces =
+        [("transmob", effects.mobility_across_layers), ("matchmob", effects.mobility_matched)];
+    for (name, is_on) in of_surfaces {
+        if is_on && !effects.mobility_at_surfaces {
+            let message = format!("`{name}` has no effect without `surfmob`");
+            cards.remarks.push(Problem { card: None, message });
+        }
+    }
     if effects.lifetime_by_doping && !effects.traps {
         let message = "`conctau` has no effect without `srh`".to_owned();
         cards.remarks.push(Problem { card: None, message });

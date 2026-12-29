@@ -7,6 +7,7 @@ use crate::description::Effects;
 use crate::local::{
     Block, Currents, ELECTRONS, HOLES, MICROMETRE, Materials, Medium, Node, POTENTIAL, Point, Way,
 };
+use crate::plane::layers::{self, Fields};
 use crate::plane::section::Section;
 use crate::plane::wells::Well;
 
@@ -23,7 +24,23 @@ struct Lane {
     width: f64,
     /// Mobilities without a field in cm2/Vs.
     free: [f64; 2],
+    /// If they depend on the field across a layer.
+    layer: Option<InLayer>,
 }
+
+/// The layer that an edge is in.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct InLayer {
+    fields: Fields,
+    /// The mobilities without a field relative to those at a surface.
+    scales: [f64; 2],
+    /// Its place in [`Equations::in_layers`].
+    number: usize,
+}
+
+/// The equations at the two ends of an edge in a layer by the four potentials that each of its
+/// two fields depends on.
+type ByField = [[[Point; 2]; 4]; 2];
 
 /// The connection of two neighbours.
 #[derive(Clone, Debug)]
@@ -43,6 +60,9 @@ enum Place {
     Own(usize),
     /// Of the equations at one end of an edge by the unknowns at the other.
     Across(usize, usize),
+    /// Of the equations at an end of an edge in a layer, which has a number, by one of the
+    /// potentials that its fields depend on: number, field, potential and end.
+    Layer(usize, usize, usize, usize),
 }
 
 /// A derivative that may differ from zero, of an equation of an inner node.
@@ -63,6 +83,7 @@ pub(crate) struct Equations {
     pub(crate) values: Vec<Point>,
     own: Vec<Block>,
     across: Vec<[Block; 2]>,
+    in_layers: Vec<ByField>,
 }
 
 /// A device at one temperature.
@@ -70,6 +91,8 @@ pub(crate) struct Equations {
 pub(crate) struct Network {
     pub(crate) nodes: Vec<Node>,
     pub(crate) edges: Vec<Edge>,
+    /// How many edges are in layers. One between two cells counts for each.
+    layers: usize,
     mediums: Vec<Medium>,
     effects: Effects,
     pub(crate) thermal_voltage: f64,
@@ -155,15 +178,22 @@ impl Network {
                 }
             }
         }
-        let edges: Vec<Edge> = section
+        let mut layers = layers::find(section, materials.thermal_voltage);
+        let of_layers = layers.iter_mut().flatten().flatten().flat_map(|across| &mut across.nodes);
+        of_layers.for_each(|node| *node = numbers[*node]);
+        let mut edges: Vec<Edge> = section
             .ways()
             .into_iter()
             .filter(|ends| section.beside(*ends).next().is_some())
             .map(|ends| {
                 let numbered = ends.map(|at| numbers[at]);
-                Edge::new(section, &materials, ends, numbered, numbered.map(|at| &nodes[at]))
+                let nodes = numbered.map(|at| &nodes[at]);
+                Edge::new(section, &materials, &layers, ends, numbered, nodes)
             })
             .collect();
+        let lanes = edges.iter_mut().flat_map(|edge| edge.lanes.iter_mut().flatten());
+        let in_layers = lanes.filter_map(|lane| lane.layer.as_mut()).enumerate();
+        let in_layers = in_layers.map(|(number, layer)| layer.number = number).count();
         let mut stiffness = vec![0.0; nodes.len()];
         for edge in &edges {
             edge.ends.iter().for_each(|end| stiffness[*end] += edge.capacitance);
@@ -178,6 +208,7 @@ impl Network {
             contacts: section.contacts.len(),
             nodes,
             edges,
+            layers: in_layers,
         }
     }
 
@@ -235,17 +266,56 @@ impl Network {
             add(Place::Across(index, 0), [a, b]);
             add(Place::Across(index, 1), [b, a]);
         }
+        self.add_layers(&mut entries);
         entries
     }
 
-    /// Hands the currents through every lane of an edge, per cm2, with its width to `each`.
-    fn through(&self, edge: &Edge, points: &[Point], mut each: impl FnMut(&Currents, f64)) {
+    /// Adds the derivatives by the fields across layers.
+    fn add_layers(&self, entries: &mut Vec<Entry>) {
+        for edge in &self.edges {
+            for layer in edge.lanes.iter().flatten().filter_map(|lane| lane.layer) {
+                let nodes = layer.fields.map(|field| field.nodes).concat();
+                for (at, node) in nodes.into_iter().enumerate() {
+                    for (side, end) in edge.ends.into_iter().enumerate() {
+                        let place = Place::Layer(layer.number, at / 4, at % 4, side);
+                        let unknown = (node, POTENTIAL);
+                        let rows = (1..self.unknowns(end)).map(|equation| (end, equation));
+                        entries.extend(rows.map(|equation| Entry { place, equation, unknown }));
+                    }
+                }
+            }
+        }
+    }
+
+    /// Hands the currents through every lane of an edge, per cm2, with its width to `each`. If the
+    /// lane is in a layer, their derivatives by the two fields across it come, too.
+    fn through(
+        &self,
+        edge: &Edge,
+        points: &[Point],
+        mut each: impl FnMut(&Currents, f64, Option<(InLayer, [Currents; 2])>),
+    ) {
         let ends = edge.ends.map(|end| &points[end]);
         for lane in edge.lanes.iter().flatten() {
             let medium = &self.mediums[lane.medium];
             let currents =
-                medium.currents(&edge.way, lane.free, ends, self.effects, self.thermal_voltage);
-            each(&currents, lane.width);
+                |free| medium.currents(&edge.way, free, ends, self.effects, self.thermal_voltage);
+            let Some(layer) = lane.layer else {
+                each(&currents(lane.free), lane.width, None);
+                continue;
+            };
+            let fields = layer.fields.map(|field| field.of(points));
+            let mobilities = [0, 1].map(|carrier| {
+                let (value, slopes) = medium.at_surface[carrier].at(fields.map(f64::abs));
+                let scale = layer.scales[carrier];
+                (scale * value, slopes.map(|slope| scale * slope))
+            });
+            let found = currents(mobilities.map(|(value, _)| value));
+            let by_field = [0, 1].map(|which| {
+                let slope = |(_, slopes): (f64, [f64; 2])| slopes[which] * fields[which].signum();
+                found.by(mobilities.map(slope))
+            });
+            each(&found, lane.width, Some((layer, by_field)));
         }
     }
 
@@ -282,6 +352,7 @@ impl Network {
             values: potentials.into_iter().map(|value| [value, 0.0, 0.0]).collect(),
             own: vec![Block::default(); self.len()],
             across: vec![[Block::default(); 2]; self.edges.len()],
+            in_layers: vec![ByField::default(); self.layers],
         };
         for (at, own) in found.own.iter_mut().enumerate() {
             own[POTENTIAL] = [1.0, -by_charge[at], by_charge[at]];
@@ -302,9 +373,18 @@ impl Network {
             }
             let [a, b] = edge.ends;
             let [from_a, from_b] = across;
-            self.through(edge, points, |currents, width| {
+            self.through(edge, points, |currents, width, layer| {
                 currents.leave(width, &mut found.values[a], [&mut found.own[a], from_a]);
                 currents.enter(width, &mut found.values[b], [from_b, &mut found.own[b]]);
+                if let Some((layer, by_field)) = layer {
+                    let own = found.in_layers[layer.number].iter_mut();
+                    for ((corners, field), currents) in own.zip(layer.fields).zip(by_field) {
+                        let slopes = currents.at_ends(width);
+                        *corners = field
+                            .weights
+                            .map(|weight| slopes.map(|end| end.map(|slope| weight * slope)));
+                    }
+                }
             });
         }
         found
@@ -332,13 +412,24 @@ impl Network {
             let edge = &self.edges[index];
             let (mut value, mut left, mut right) =
                 (Point::default(), Block::default(), Block::default());
-            self.through(edge, points, |currents, width| {
-                let slopes = [&mut left, &mut right];
-                match side {
-                    Side::First => currents.leave(width, &mut value, slopes),
-                    Side::Second => currents.enter(width, &mut value, slopes),
-                    // Twice one half of the pairs, without what comes and goes.
-                    Side::Both => currents.only_pairs().leave(2.0 * width, &mut value, slopes),
+            self.through(edge, points, |currents, width, layer| {
+                let add = |currents: &Currents, value: &mut Point, slopes: [&mut Block; 2]| {
+                    match side {
+                        Side::First => currents.leave(width, value, slopes),
+                        Side::Second => currents.enter(width, value, slopes),
+                        // Twice one half of the pairs, without what comes and goes.
+                        Side::Both => currents.only_pairs().leave(2.0 * width, value, slopes),
+                    }
+                };
+                add(currents, &mut value, [&mut left, &mut right]);
+                let Some((layer, by_field)) = layer else { return };
+                for (field, currents) in layer.fields.into_iter().zip(by_field) {
+                    let mut slope = Point::default();
+                    let [mut first, mut second] = [Block::default(); 2];
+                    add(&currents, &mut slope, [&mut first, &mut second]);
+                    for (node, weight) in field.nodes.into_iter().zip(field.weights) {
+                        each((node, POTENTIAL), weight * slope[equation]);
+                    }
                 }
             });
             sum += value[equation];
@@ -351,7 +442,8 @@ impl Network {
         sum
     }
 
-    /// Everything that flows through an edge.
+    /// Everything that flows through an edge. In a layer, the derivatives by the field across it
+    /// are missing.
     pub(crate) fn total(&self, edge: usize, points: &[Point]) -> Total {
         let edge = &self.edges[edge];
         let [a, b] = edge.ends;
@@ -360,7 +452,7 @@ impl Network {
             charge_slope: edge.capacitance,
             ..Total::default()
         };
-        self.through(edge, points, |currents, width| {
+        self.through(edge, points, |currents, width, _| {
             for (carrier, flux) in currents.each.iter().enumerate() {
                 total.current += width * flux.value;
                 total.current_by[0][POTENTIAL] -= width * flux.by_step;
@@ -384,6 +476,7 @@ impl Edge {
     fn new(
         section: &Section,
         materials: &Materials<'_>,
+        layers: &[Option<Fields>],
         ends: [usize; 2],
         numbered: [usize; 2],
         [left, right]: [&Node; 2],
@@ -392,25 +485,39 @@ impl Edge {
         let length = places[1][0] - places[0][0] + places[1][1] - places[0][1];
         let mut lanes = [None; 2];
         let mut capacitance = 0.0;
-        for ((cell, width), lane) in section.beside(ends).zip(&mut lanes) {
+        for ((at, cell, width), lane) in section.beside(ends).zip(&mut lanes) {
             let material = &section.mediums[cell.medium].material;
             // Both lengths are in um.
             capacitance += material.permittivity * width / length;
             if !material.is_insulator() {
-                let free = materials.free(cell.medium, section.mean_doping(&cell));
-                *lane = Some(Lane { medium: cell.medium, width: width * MICROMETRE, free });
+                let bulk = materials.free(cell.medium, section.mean_doping(at));
+                let is_bulk = layers[at].is_none() || materials.effects.mobility_matched;
+                let at_surface = materials.at_surface(cell.medium);
+                let free = if is_bulk { bulk } else { at_surface };
+                let scales = [0, 1].map(|carrier| free[carrier] / at_surface[carrier]);
+                let layer = layers[at].filter(|_| materials.effects.mobility_across_layers);
+                let layer = layer.map(|fields| InLayer { fields, scales, number: 0 });
+                let width = width * MICROMETRE;
+                *lane = Some(Lane { medium: cell.medium, width, free, layer });
             }
         }
         // If both are alike there is one lane, which saves half of the work.
         if let [Some(a), Some(b)] = &mut lanes
             && a.medium == b.medium
             && a.free == b.free
+            && a.layer.is_none()
+            && b.layer.is_none()
         {
             a.width += b.width;
             lanes[1] = None;
         }
         let way = materials.way(left, right, length * MICROMETRE);
         Self { ends: numbered, way, capacitance, lanes }
+    }
+
+    /// Whether the mobility along it depends on a field across it.
+    pub(crate) fn is_in_layer(&self) -> bool {
+        self.lanes.iter().flatten().any(|lane| lane.layer.is_some())
     }
 
     /// Whether carriers can move along it.
@@ -422,11 +529,8 @@ impl Edge {
 /// The part of the box of each node where there are carriers, in cm2.
 fn conducting_sizes(section: &Section) -> Vec<f64> {
     let mut sizes = vec![0.0; section.of_nodes.len()];
-    for cell in section.cells.iter().flatten() {
-        if section.mediums[cell.medium].material.is_insulator() {
-            continue;
-        }
-        let corners = cell.corners(&section.grid);
+    for cell in (0..section.cells.len()).filter(|cell| section.has_carriers(*cell)) {
+        let corners = section.grid.corners(cell);
         let [low, high] = [corners[0], corners[3]].map(|node| section.grid.place(node));
         let half = |axis: usize| (high[axis] - low[axis]) * MICROMETRE / 2.0;
         corners.iter().for_each(|node| sizes[*node] += half(0) * half(1));
@@ -439,6 +543,9 @@ impl Equations {
         let block = match entry.place {
             Place::Own(node) => &self.own[node],
             Place::Across(edge, side) => &self.across[edge][side],
+            Place::Layer(number, field, corner, side) => {
+                return self.in_layers[number][field][corner][side][entry.equation.1];
+            }
         };
         block[entry.equation.1][entry.unknown.1]
     }

@@ -104,7 +104,7 @@ fn mixed(models: &str) -> Statics {
         "domain num=2 material=2 y.h=0 x.l=0.6 x.h=1.4",
         "material num=1 silicon",
         "material num=2 oxide",
-        "interface dom=1 nei=2 qf=2e-8 sn=1e3 sp=2e3",
+        "interface dom=1 nei=2 qf=2e-8 sn=1e3 sp=2e3 layer.width=0.1",
         "electrode num=1 x.h=0.4 y.l=0 y.h=0",
         "electrode num=2 x.l=0.6 x.h=1.4 y.h=-0.05",
         "electrode num=3 x.l=1.6 y.l=0 y.h=0",
@@ -118,7 +118,7 @@ fn mixed(models: &str) -> Statics {
     plane(4, &cards)
 }
 
-const EVERYTHING: &str = "bgn srh auger conctau concmob fieldmob aval";
+const EVERYTHING: &str = "bgn srh auger conctau concmob fieldmob aval surfmob transmob";
 
 #[test]
 fn derivatives_are_those_of_the_equations() {
@@ -138,6 +138,11 @@ fn derivatives_are_those_of_the_equations() {
         let size = (found.slope(entry) * step_of(entry.unknown)).abs();
         scale[row][equation] = scale[row][equation].max(size);
     }
+    // A potential may change a current by the step along an edge and by the field across it.
+    let mut slopes = std::collections::HashMap::new();
+    for entry in &entries {
+        *slopes.entry((entry.equation, entry.unknown)).or_insert(0.0) += found.slope(entry);
+    }
     for entry in &entries {
         let ((row, equation), (node, unknown)) = (entry.equation, entry.unknown);
         let step = step_of(entry.unknown);
@@ -148,7 +153,7 @@ fn derivatives_are_those_of_the_equations() {
         };
         // The avalanche begins with a kink, where one side has to do.
         let sides = [at(1.0) - at(0.0), at(0.0) - at(-1.0)];
-        let expected = found.slope(entry) * step;
+        let expected = slopes[&(entry.equation, entry.unknown)] * step;
         let errors = [sides[0], sides[1], f64::midpoint(sides[0], sides[1])]
             .map(|change| (change - expected).abs());
         let error = errors.into_iter().fold(f64::INFINITY, f64::min);

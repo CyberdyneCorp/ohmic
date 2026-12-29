@@ -14,6 +14,9 @@ use crate::plane::network::Network;
 /// round. This leaves 30 digits for the concentrations, and room to add up all edges.
 const LARGEST: f64 = 1e30;
 
+/// The capacity of an edge that no line may cross: more than that of all others.
+const MOST: u128 = 1 << 120;
+
 /// The edges around a contact, each with 1 if it leads away from there and -1 otherwise.
 pub(crate) type Cut = Vec<(usize, f64)>;
 
@@ -96,9 +99,14 @@ impl Flow<'_> {
 pub(crate) fn around(network: &Network, points: &[Point], source: usize) -> Cut {
     let conductances: Vec<f64> =
         network.edges.iter().map(|edge| network.conductance(edge, points)).collect();
+    // A layer has none at a contact, so there is always a line that crosses no layer.
     let scale = LARGEST / conductances.iter().copied().fold(f64::MIN_POSITIVE, f64::max);
     // An edge without carriers counts a little, so that the line around a gate is short.
-    let left = conductances.iter().map(|value| [(value * scale) as u128 + 1; 2]).collect();
+    let left = conductances.iter().map(|value| [(value * scale) as u128 + 1; 2]);
+    let left = left
+        .zip(&network.edges)
+        .map(|(left, edge)| if edge.is_in_layer() { [MOST; 2] } else { left });
+    let left = left.collect();
     let mut around = vec![Vec::new(); network.len()];
     for (index, edge) in network.edges.iter().enumerate() {
         edge.ends.iter().for_each(|end| around[*end].push(index));
