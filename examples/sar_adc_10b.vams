@@ -1,0 +1,101 @@
+`include "constants.vams"
+`include "disciplines.vams"
+
+// SAR converter: sample-and-hold, DAC with mismatch, comparator, and binary search
+module sar_adc_10b (vin, vref, gnd, clk, rst_n, start, eoc, dout);
+    parameter integer N_BITS = 10 from [2:16];
+
+    input vin, vref, gnd;
+    electrical vin, vref, gnd;
+    input clk, rst_n, start;
+    output reg eoc;
+    output reg [N_BITS-1:0] dout;
+
+    electrical n_hold;      // The hold capacitor
+
+    parameter real v_os   = 0.0;                // Offset of the comparator
+    parameter real td_dac = 1n    from [0:inf); // Delay of the DAC
+    parameter real tr_dac = 2n    from (0:inf); // Rise time of the DAC
+    parameter real tf_dac = 2n    from (0:inf); // Fall time of the DAC
+    parameter real r_on   = 100.0 from (0:inf); // Switch, closed
+    parameter real r_off  = 1.0T  from (0:inf); // Switch, open
+    parameter real c_hold = 2.0p  from (0:inf); // Hold capacitor
+    parameter real tr_sw  = 0.5n  from (0:inf); // Closing time of the switch
+    parameter real tf_sw  = 0.5n  from (0:inf); // Opening time of the switch
+    parameter real mismatch_sigma = 0.002 from [0:inf); // Relative standard deviation of each bit
+    parameter integer seed = 42;
+
+    localparam ST_IDLE = 2'd0, ST_SAMPLE = 2'd1, ST_CONVERT = 2'd2;
+
+    reg [1:0] state;
+    reg [N_BITS-1:0] sar_reg;   // The code at the DAC
+    reg sample_en;              // Closes the switch
+    reg keep;                   // The comparator, at the clock edge
+    integer bit_idx;
+
+    real g_sw, v_dac, code_sum;
+    real bit_w[0:N_BITS-1];
+    integer k, rng_seed;
+
+    analog begin
+        // The weights of the bits, which stay the same during a simulation. Every bit has the same relative error;
+        // in an array of equal capacitors that of the large bits is smaller, as errors average out
+        @(initial_step) begin
+            rng_seed = seed;
+            for (k = 0; k < N_BITS; k = k + 1)
+                bit_w[k] = (1 << k) * $rdist_normal(rng_seed, 1.0, mismatch_sigma);
+        end
+
+        g_sw = transition((sample_en == 1'b1) ? 1.0 / r_on : 1.0 / r_off, 0.0, tr_sw, tf_sw);
+        I(vin, n_hold) <+ V(vin, n_hold) * g_sw;
+        I(n_hold, gnd) <+ c_hold * ddt(V(n_hold, gnd));
+
+        code_sum = 0.0;
+        for (k = 0; k < N_BITS; k = k + 1)
+            if (sar_reg[k] == 1'b1) code_sum = code_sum + bit_w[k];
+        // The delay is on the code, so that the DAC follows the reference at once
+        v_dac = transition(code_sum, td_dac, tr_dac, tf_dac) * V(vref, gnd) / (1 << N_BITS);
+    end
+
+    always @(posedge clk or negedge rst_n) begin
+        if (!rst_n) begin
+            state     <= ST_IDLE;
+            bit_idx   <= N_BITS - 1;
+            sar_reg   <= 0;
+            dout      <= 0;
+            eoc       <= 1'b0;
+            sample_en <= 1'b0;
+        end else begin
+            case (state)
+                ST_IDLE: begin
+                    eoc <= 1'b0;
+                    if (start) begin
+                        sample_en <= 1'b1;
+                        sar_reg   <= 0;
+                        state     <= ST_SAMPLE;
+                    end
+                end
+                ST_SAMPLE: begin
+                    sample_en <= 1'b0;
+                    bit_idx   <= N_BITS - 1;
+                    sar_reg   <= 1 << (N_BITS - 1);
+                    state     <= ST_CONVERT;
+                end
+                ST_CONVERT: begin
+                    // The comparator decides at the clock edge, as a latched one does
+                    keep = V(n_hold, gnd) + v_os >= v_dac;
+                    sar_reg[bit_idx] <= keep;
+                    if (bit_idx == 0) begin
+                        dout  <= {sar_reg[N_BITS-1:1], keep};
+                        eoc   <= 1'b1;
+                        state <= ST_IDLE;
+                    end else begin
+                        sar_reg[bit_idx - 1] <= 1'b1;
+                        bit_idx <= bit_idx - 1;
+                    end
+                end
+                default: state <= ST_IDLE;
+            endcase
+        end
+    end
+endmodule
