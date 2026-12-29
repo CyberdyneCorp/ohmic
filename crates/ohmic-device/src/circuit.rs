@@ -29,6 +29,9 @@ pub struct Circuit {
     pub detached: Option<Box<Detached>>,
     /// What the devices stand. An analysis reports where that is exceeded.
     pub ratings: Ratings,
+    /// Tells apart circuits with the same nodes but other elements or values, for an analysis that
+    /// goes on in another process.
+    pub identity: u64,
 }
 
 impl Circuit {

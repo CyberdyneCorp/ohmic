@@ -93,8 +93,10 @@ chosen, and `delete 1` removes one of them.
 
 `snsave run.snap` writes the analysis that waits into a file, and `snload circuit.cir run.snap` in another script, perhaps on another day, reads the
 netlist and the file, so that `resume` goes on. The rest is the same, bit by bit, as if the first script had gone on; the points before are not in the file. Leave
-the statement `.tran` in the netlist, and the script that pauses in a file of its own with `.include circuit.cir`.
-The circuit, its options and all its values have to be the same as before; otherwise `snload` is an error. The file is not that of ngspice, and a later version of
+the statement `.tran` in the netlist, and the script that pauses in a file of its own with `.include circuit.cir`. The first line of
+`circuit.cir` is its title for `snload`, but a statement for `.include`, so begin it with `*`.
+The circuit, its options and all its values have to be the same as before; otherwise `snload` is an error. For the same reason `snsave` is one after `alter`: write
+the new value into the netlist. The file is not that of ngspice, and a later version of
 Ohmic whose devices compute anything differently does not read it. A circuit whose devices remember more than their last state is an error of `snsave`: digital parts
 and Verilog, transmission lines, code models that remember something, and Verilog-A models that wait for events, delay, keep variables or write texts.
 

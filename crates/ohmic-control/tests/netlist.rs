@@ -1162,12 +1162,20 @@ fn a_snapshot_goes_on_in_another_script() {
         ("snload circuit.cir none".to_owned(), "cannot read"),
         ("snload circuit.cir".to_owned(), "expected"),
         ("stop after 5\nrun\nalter r1=5\nsnsave c.snap".to_owned(), "has changed"),
+        ("alter r1=5\nstop after 5\nrun\nsnsave c.snap".to_owned(), "`alter` changed `r1`"),
         ("stop after 5\nrun\nsnsave circuit.cir/x".to_owned(), "cannot write"),
     ] {
         let (_, shown) = run(&circuit, &format!("cd {place}\n{text}"));
         assert!(shown.errors.iter().any(|e| e.contains(problem)), "{text}: {:?}", shown.errors);
     }
     assert!(!folder.join("c.snap").exists());
+    let bytes = std::fs::read(folder.join("a.snap")).unwrap();
+    let end = bytes.iter().position(|byte| *byte == b'\n').unwrap();
+    let first = format!("Ohmic transient analysis 1 {} ", usize::MAX);
+    std::fs::write(folder.join("many.snap"), [first.as_bytes(), &bytes[end..]].concat()).unwrap();
+    let (_, shown) =
+        run("test\n", &format!("cd {place}\nsnload circuit.cir many.snap\nstop after 5\nresume"));
+    assert_eq!(shown.errors, [""; 0]);
     for line in [
         "",
         "Ohmic transient analysis 1 5 \n",

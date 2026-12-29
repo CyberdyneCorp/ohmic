@@ -256,6 +256,12 @@ impl Circuit {
         if waiting.edits != self.edits {
             return Err("the circuit has changed since the analysis paused; `resume` first".into());
         }
+        if let Some(DeviceSetting { instance, .. }) = self.settings.first() {
+            return Err(format!(
+                "`alter` changed `{instance}`, which `snload` would not find in the netlist; write \
+                 the new value there"
+            ));
+        }
         let Plan { statement, analyses, points } = &waiting.plan;
         let text = statement.clone().unwrap_or_default();
         let mut bytes = format!("{SNAPSHOT}{} {points} {text}\n", analyses.len()).into_bytes();

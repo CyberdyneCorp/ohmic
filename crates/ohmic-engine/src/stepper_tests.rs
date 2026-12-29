@@ -32,6 +32,7 @@ fn circuit(corners: &[f64]) -> Circuit {
         events: None,
         detached: None,
         ratings: Ratings::default(),
+        identity: 0,
     }
 }
 

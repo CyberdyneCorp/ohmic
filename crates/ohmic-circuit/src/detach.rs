@@ -75,6 +75,7 @@ pub(crate) fn detach(source: &Source<'_>) -> Option<Detached> {
             events: None,
             detached: None,
             ratings: Ratings::default(),
+            identity: 0,
         },
     })
 }

@@ -238,7 +238,8 @@ impl ResultSink for Watch<'_> {
     }
 
     fn row(&mut self, row: &[f64]) -> SimResult<()> {
-        *self.points += 1;
+        // A snapshot can hold any number of points.
+        *self.points = self.points.saturating_add(1);
         self.new_points += 1;
         let value = |name: &str| {
             let name = stored_name(name);

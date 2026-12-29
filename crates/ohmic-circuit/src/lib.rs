@@ -21,6 +21,7 @@ mod draws;
 mod early;
 mod elaborate;
 mod element;
+mod identity;
 mod link;
 mod matrices;
 mod memory;
@@ -337,6 +338,7 @@ fn build(
     let lines = lines(elaborator);
     let cards = cards_in_use(&specs);
     let ratings = ratings(elaborator, &mut specs);
+    let identity = identity::of(&specs);
     let mut layout = elaborator.layout.clone();
     let options = elaborator.options.clone();
     let mut warnings = Vec::new();
@@ -373,6 +375,7 @@ fn build(
         events,
         detached: detached.map(Box::new),
         ratings,
+        identity,
     };
     let (derived, missing) = known(elaborator, &circuit, requests.derived);
     let saves = requests.saves.into_iter().filter(|save| !missing.contains(&save.signal));

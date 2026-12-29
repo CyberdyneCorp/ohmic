@@ -138,6 +138,8 @@ fn only_the_same_circuit_goes_on() {
         ("is=1e-14", "is=1.1e-14", "differs"),
         ("sin(0 5 1meg)", "sin(0 5 1.1meg)", "differs"),
         ("R1 c 0", "R1 b 0", "differs"),
+        // This does not show at the present voltages.
+        ("cjo=5p", "cjo=5p bv=90", "differs"),
         ("C1 c 0 1n", "C1 c 0 1n\nR7 x 0 1", "another circuit"),
         (".tran", ".options reltol=1e-4\n.tran", "options"),
         (".tran", ".temp 50\n.tran", "options"),

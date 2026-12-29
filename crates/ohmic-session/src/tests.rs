@@ -59,6 +59,7 @@ fn session(analyses: Vec<AnalysisSpec>, overrides: &[(&str, f64)]) -> Session {
         events: None,
         detached: None,
         ratings: Ratings::default(),
+        identity: 0,
     };
     let deck = Deck {
         circuit,
