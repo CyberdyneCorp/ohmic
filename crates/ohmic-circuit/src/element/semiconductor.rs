@@ -145,6 +145,19 @@ const NUMERICAL_TRANSISTOR: Accepted = Accepted {
     flags: &["off"],
 };
 
+/// The same in two dimensions, where a device has a width.
+const PLANE_DIODE: Accepted =
+    Accepted { numbers: &["area", "w", "m", "ic", "temp", "dtemp"], ..NUMERICAL_DIODE };
+const PLANE_TRANSISTOR: Accepted = Accepted {
+    numbers: &["area", "w", "m", "icvbe", "icvce", "temp", "dtemp"],
+    ..NUMERICAL_TRANSISTOR
+};
+
+/// Whether the model has more than one dimension.
+fn is_plane(model: &ModelCard) -> bool {
+    model.params.number("level").is_some_and(|level| level != 1.0)
+}
+
 /// Whether the model is a vertical power MOSFET.
 fn is_power(model: &ModelCard) -> bool {
     matches!(model.kind.as_str(), "vdmosn" | "vdmosp")
@@ -167,6 +180,8 @@ fn accepted_with(model: &ModelCard, usual: Accepted) -> Accepted {
         None if ohmic_hicum::is_hicum(model) => Accepted { numbers: ohmic_hicum::NUMBERS, ..usual },
         None if model.kind == "nigbt" => IGBT,
         None if is_unified(model) => UNIFIED,
+        None if model.kind == "numd" && is_plane(model) => PLANE_DIODE,
+        None if model.kind == "nbjt" && is_plane(model) => PLANE_TRANSISTOR,
         None if model.kind == "numd" => NUMERICAL_DIODE,
         None if model.kind == "nbjt" => NUMERICAL_TRANSISTOR,
         None => usual,
@@ -210,8 +225,7 @@ impl Elaborator {
             self.drop_bulk(&parts, &mut terminals, &model)?;
             self.check_nodes(&parts, terminals.len(), &model)?;
         } else if model.kind == "nbjt" && terminals.len() != 3 {
-            let message = "a numerical transistor in one dimension has three nodes: collector, \
-                           base and emitter";
+            let message = "a numerical transistor has three nodes: collector, base and emitter";
             self.scopes.error(code::INCOMPLETE_ELEMENT, message, parts.span);
             return None;
         } else if parts.letter == 'q' && terminals.len() == 5 {
@@ -228,7 +242,9 @@ impl Elaborator {
             // There `.option scale` counts for the sizes on the card, too.
             defaults.apply_sizes(&mut params);
         }
-        to_metres(parts.letter, &mut params, self.scale);
+        if !ohmic_tcad::is_numerical(&model) {
+            to_metres(parts.letter, &mut params, self.scale);
+        }
         if parts.letter == 'm' && !is_power(&model) && ohmic_bsim::instance_names(&model).is_none()
         {
             self.scopes.set_squares(&mut params);

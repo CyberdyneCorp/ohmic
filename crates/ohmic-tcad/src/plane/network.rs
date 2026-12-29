@@ -79,8 +79,6 @@ pub(crate) struct Network {
     sheets: Vec<f64>,
     /// The contact that a node belongs to.
     pub(crate) contact_of: Vec<Option<usize>>,
-    /// Where the nodes are in the mesh of the cards.
-    pub(crate) places: Vec<usize>,
     pub(crate) contacts: usize,
 }
 
@@ -177,7 +175,6 @@ impl Network {
             stiffness,
             sheets: places.iter().map(|at| section.surfaces[*at].charge).collect(),
             contact_of,
-            places,
             contacts: section.contacts.len(),
             nodes,
             edges,

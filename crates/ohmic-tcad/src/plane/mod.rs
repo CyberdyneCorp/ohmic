@@ -2,11 +2,16 @@
 //! its nodes.
 
 mod cuts;
+mod device;
 mod grid;
+mod kind;
+mod memory;
 mod network;
 mod section;
 mod statics;
 mod system;
 mod wells;
 
+pub(crate) use device::Device;
+pub(crate) use kind::Kind;
 pub(crate) use section::Section;

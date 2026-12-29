@@ -47,6 +47,7 @@ pub(crate) struct Limits {
 }
 
 /// How a static state answers to its voltages.
+#[derive(Clone, Debug, Default)]
 pub(crate) struct Answer {
     /// For each contact the steps of all nodes for one volt there.
     pub(crate) steps: Vec<Vec<Point>>,
@@ -121,6 +122,26 @@ impl Statics {
         let cuts = (0..network.contacts - 1).map(cut).collect();
         let system = System::new(&network, Vec::new())?;
         Some(Self { network, equilibrium, cuts, system })
+    }
+
+    /// The state without any voltage.
+    pub(crate) fn unbiased(&self) -> Bias {
+        self.equilibrium.clone()
+    }
+
+    /// Moves the contacts of a state to other voltages, and nothing else.
+    pub(crate) fn apply(&self, state: &mut Bias, volts: Contacts) {
+        for (at, point) in state.points.iter_mut().enumerate() {
+            if let Some(contact) = self.network.contact_of[at] {
+                point[POTENTIAL] += volts[contact] - state.volts[contact];
+            }
+        }
+        state.volts = volts;
+    }
+
+    /// Whether some node has none of its carriers, so that this is no state.
+    pub(crate) fn lacks_carriers(&self, state: &Bias) -> bool {
+        self.network.nodes.iter().zip(&state.points).any(|(node, point)| node.lacks_carriers(point))
     }
 
     /// The matrix for a search.
