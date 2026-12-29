@@ -35,7 +35,7 @@ pub(crate) struct Statics {
     /// Where the current into each contact is found. That into the last one follows from the
     /// others.
     pub(crate) cuts: Vec<Cut>,
-    /// The matrix, not yet factored. Every search starts with a copy of it, so that no
+    /// The matrix with its factors at equilibrium. Every search starts with a copy of it, so that no
     /// result depends on what was solved before.
     system: System,
 }
@@ -123,7 +123,9 @@ impl Statics {
         let equilibrium = find_equilibrium(&network)?;
         let cut = |contact| cuts::around(&network, &equilibrium.points, contact);
         let cuts = (0..network.contacts - 1).map(cut).collect();
-        let system = System::new(&network, Vec::new())?;
+        let mut system = System::new(&network, Vec::new())?;
+        // A search is faster if it knows good pivots. It finds others where these are not.
+        system.factor(&network, &equilibrium.points);
         Some(Self { network, equilibrium, cuts, system })
     }
 
@@ -178,6 +180,7 @@ impl Statics {
                 }
             }
             if has_arrived {
+                system.is_settled = true;
                 return true;
             }
         }
@@ -212,10 +215,14 @@ impl Statics {
                     step *= 2.0;
                 }
                 Some(_) => ceiling = next,
-                None if next - way < SMALLEST_BIAS => return (reached, false),
+                None if next - way < SMALLEST_BIAS => {
+                    system.is_settled = false;
+                    return (reached, false);
+                }
                 None => step = (next - way) / 4.0,
             }
             if ceiling - way < CLOSE_BIAS {
+                system.is_settled = false;
                 return (reached, false);
             }
         }
@@ -288,12 +295,17 @@ impl Statics {
     }
 
     /// The answer of a static state to its voltages, or nothing if the matrix is singular there.
+    ///
+    /// `system` comes from the search for this state, or from [`system`](Self::system).
     pub(crate) fn answer(&self, system: &mut System, state: &Bias) -> Option<Answer> {
         let count = self.network.contacts;
-        if !system.prepare(&self.network, &state.points) {
-            return None;
+        // The last step of the search was too small to change the matrix.
+        if !system.is_settled {
+            if !system.prepare(&self.network, &state.points) {
+                return None;
+            }
+            system.factor(&self.network, &state.points)?;
         }
-        system.factor(&self.network, &state.points)?;
         let mut answer =
             Answer { steps: Vec::with_capacity(count), conductances: Default::default() };
         for contact in 0..count {

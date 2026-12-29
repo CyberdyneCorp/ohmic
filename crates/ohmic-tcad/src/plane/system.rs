@@ -59,6 +59,8 @@ pub(crate) struct System {
     /// The derivatives by the voltages of the contacts: row, contact and value.
     by_contact: Vec<(usize, usize, f64)>,
     lu: Lu<f64>,
+    /// Whether the factors are those of the state that the last search returned.
+    pub(crate) is_settled: bool,
 }
 
 impl System {
@@ -116,6 +118,7 @@ impl System {
             entries,
             wells,
             sums,
+            is_settled: false,
         })
     }
 
@@ -134,6 +137,7 @@ impl System {
     /// Takes the derivatives at some points, and returns what is missing in the equations
     /// there, or nothing if the matrix is singular.
     pub(crate) fn factor(&mut self, network: &Network, points: &[Point]) -> Option<Vec<f64>> {
+        self.is_settled = false;
         let equations = network.equations(points);
         self.values.fill(0.0);
         self.by_contact.clear();
