@@ -56,6 +56,7 @@ impl Checker<'_> {
                 }
                 Some('m') => {
                     pieces.push(Piece::InstanceName);
+                    pieces.extend(self.inner_path().map(|path| Piece::Text(format!(".{path}"))));
                     continue;
                 }
                 Some('l') => {
@@ -88,6 +89,14 @@ impl Checker<'_> {
             pieces.push(Piece::Text(rest.to_owned()));
         }
         Ok(())
+    }
+
+    /// The path of the present instance inside the module, such as `x1.x2`.
+    fn inner_path(&self) -> Option<&str> {
+        let owner = self.names.text(self.owner?);
+        // A number may follow, see [`PART`](crate::PART).
+        let path = owner.split_once(" #").map_or(owner, |(path, _)| path);
+        (!path.is_empty()).then_some(path)
     }
 }
 

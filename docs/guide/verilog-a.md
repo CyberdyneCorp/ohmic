@@ -138,6 +138,7 @@ endmodule
 - **Nodes** that only connect instances need no declaration: they take the discipline of the ports. A name at one port alone gives a warning,
   since it is often a typing error.
 - **Names** in results have a path: `v(n1#lower.mid)` is the node `mid` in `lower` of the element `N1`, and `i(n1#flow(lower.coil))` the current of a branch.
+  `%m` in a text of `$strobe` writes `n1.lower`. Noise sources with the same name count as one in `.noise`, also those of different instances.
 - **Everything** that works in one module works inside others, in all analyses. The compiler writes the hierarchy out as one module, so the
   results are those of the parts as separate elements. `m` at the element counts all of it.
 - At most 50 modules lie inside each other. A module that places itself is an error.

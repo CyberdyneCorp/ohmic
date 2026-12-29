@@ -22,7 +22,8 @@ pub const CHANGE: &str = "a change of";
 pub const MOVED: &str = "a move of";
 
 /// A module inside of the module begins: this, its name and a semicolon. Statements up to the
-/// next one of these have unnamed branches of their own.
+/// next one of these have unnamed branches of their own. `%m` in a text writes the name after
+/// that of the element, up to ` #`, behind which a number may keep equal names apart.
 pub const PART: &str = "a part";
 
 /// The variables that both halves use.

@@ -529,6 +529,22 @@ fn inner_modules_know_what_they_were_given() {
     }
 }
 
+/// Messages say which of several equal parts they are from.
+#[test]
+fn messages_name_the_inner_instance() {
+    let own = "module leaf(p, n); inout p, n; electrical p, n;\n\
+         analog begin I(p, n) <+ V(p, n) / 1k; @(initial_step) $strobe(\"<%m> 100%%\"); end\nendmodule\n\
+         module pair(p, n); inout p, n; electrical p, n; leaf a(p, m); leaf b(m, n); endmodule\n\
+         module top(p, n); inout p, n; electrical p, n; pair x(p, n); leaf y(p, n);\n\
+         analog @(initial_step) $strobe(\"<%m>\");\nendmodule\n";
+    for deck in [".hdl own.va\n.model top top\nN1 a 0 top", ".hdl own.vams\nN1 a 0 top"] {
+        let outcomes = run(own, &format!("{deck}\nV1 a 0 1\n.op"));
+        let mut told = outcomes[0].texts.clone();
+        told.sort();
+        assert_eq!(told, ["<n1.x.a> 100%", "<n1.x.b> 100%", "<n1.y> 100%", "<n1>"], "{deck}");
+    }
+}
+
 /// `tail` has its three ports at one node and at ground.
 #[test]
 fn ports_may_share_a_node() {
