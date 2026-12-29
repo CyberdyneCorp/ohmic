@@ -6,6 +6,8 @@ use ohmic_models::kit::{
     Adjustable, Channel, Field, InitialVoltages, InstanceTemperature, Junctions, Reader, switch,
 };
 
+use crate::notes::Group;
+
 /// The parameters that an element may give.
 pub(crate) static NUMBERS: [&str; 40] = [
     "l",
@@ -56,11 +58,9 @@ pub(super) const OWN: [&str; 7] =
     ["lover", "lovers", "loverld", "ldrift1", "ldrift2", "ldrift1s", "ldrift2s"];
 
 /// Parameters of an element that the model has, but does not use.
-pub(super) const IDLE: [(&str, &str); 4] = [
-    ("subld1", "only the one of the model card counts"),
-    ("subld2", "only the one of the model card counts"),
-    ("rbdb", "the model has no such resistance"),
-    ("rbsb", "the model has no such resistance"),
+pub(super) const IDLE: [Group; 2] = [
+    (&["subld1", "subld2"], "only those of the model card count"),
+    (&["rbdb", "rbsb"], "the model has no such resistances"),
 ];
 
 /// `l` in metres when the element does not give it.
@@ -107,8 +107,8 @@ impl Instance {
         for (value, name) in own.iter_mut().zip(OWN) {
             *value = r.number(&[name])?;
         }
-        for (name, _) in IDLE {
-            r.number(&[name])?;
+        for name in IDLE.iter().flat_map(|(names, _)| *names) {
+            r.number(&[*name])?;
         }
         let mut channel = Channel::bare(r)?;
         if r.number(&["l"])?.is_none() {

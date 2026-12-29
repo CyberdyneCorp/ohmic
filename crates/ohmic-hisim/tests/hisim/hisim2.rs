@@ -233,8 +233,45 @@ fn only_parameters_without_an_effect_give_a_warning() {
         ("coqy=1", "`coqy`"),
         ("coign=1", "`coign`"),
         ("nonsense=3", "nonsense"),
+        ("gidl1=3", "`cogidl` = 1"),
+        ("lgidl1=3", "`lgidl1`"),
+        ("nfalp=1e-18", "`coflick` = 1"),
+        ("sub1=5 sub2=20", "`sub1`, `sub2` have no effect"),
+        ("rs=1e-4", "`corsrd` = 1, 2 or -1"),
+        ("xqy=2e-8 corecip=0", "`coqy` = 1"),
+        ("codep=1 depbb=2 coisub=1 ibpc1=1", "`ibpc1`"),
     ] {
         let found = warnings(card);
         assert!(found.len() == 1 && found[0].contains(name), "{card}: {found:?}");
+    }
+}
+
+/// The original moves them into a range, too, and says so.
+#[test]
+fn a_value_that_is_replaced_gives_a_warning() {
+    for (card, message) in [
+        ("nsubpfac=0.05", "`nsubpfac` = 0.05 is out of range, so it is set to 0.2"),
+        ("nsubpdlt=0.5", "`nsubpdlt` = 0.5 is out of range, so it is set to 0.1"),
+        ("codep=1 ndepm=1e19", "so it is set to 200000000000000000"),
+        ("codep=1 tndep=1e-5", "`tndep` = 0.00001 is out of range, so it is set to 0.000001"),
+    ] {
+        let found = Transistor::warnings(SIZE, &format!("nmos level=68 {card}"));
+        assert!(found.len() == 1 && found[0].contains(message), "{card}: {found:?}");
+    }
+    assert!(Transistor::warnings(SIZE, "nmos level=68 nsubpfac=0.5").is_empty());
+}
+
+/// `corg` and `corbnet` are on the card or on the element.
+#[test]
+fn a_switch_of_the_element_makes_parameters_of_the_card_count() {
+    let warnings = |instance: &str| {
+        Transistor::warnings(&format!("{SIZE} {instance}"), "nmos level=68 rshg=5 rbpb=20")
+    };
+    assert_eq!(warnings("corg=1 corbnet=1"), Vec::<String>::new());
+    let found = warnings("");
+    assert!(found.len() == 2 && found[0].contains("`rshg`") && found[1].contains("`rbpb`"));
+    for (instance, name) in [("rbps=5", "`rbps`"), ("nsubcdfm=2e17", "`nsubcdfm`")] {
+        let found = Transistor::warnings(&format!("{SIZE} {instance}"), "nmos level=68");
+        assert!(found.len() == 1 && found[0].contains(name), "{instance}: {found:?}");
     }
 }

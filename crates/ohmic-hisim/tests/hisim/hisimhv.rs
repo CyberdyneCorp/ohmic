@@ -301,12 +301,24 @@ fn only_parameters_without_an_effect_give_a_warning() {
     };
     assert_eq!(warnings("", "nsubc=1e17 cogidl=1 gidl1=2 rdrcx=0.1"), Vec::<String>::new());
     assert_eq!(warnings("", "coselfheat=1 rth0=0.1 cth0=1e-7"), Vec::<String>::new());
+    assert_eq!(warnings("coselfheat=1", "rth0=0.1 cth0=1e-7"), Vec::<String>::new());
+    assert_eq!(warnings("", "cordrift=0 rd=1e-3 rd22=-1 rsh=10"), Vec::<String>::new());
     for (instance, card, name) in [
         ("", "scp22=0.1", "`scp22`"),
         ("", "rth0=0.1", "`coselfheat` = 1"),
         ("", "rd=1e-3", "`rd`"),
         ("", "nonsense=3", "nonsense"),
         ("subld1=1", "", "`subld1`"),
+        ("nsubcdfm=2e17", "", "`codfm` = 1"),
+        ("", "ldrift=3u", "no such parameter"),
+        ("", "rdrmue=500 cordrift=0", "`cordrift` = 1"),
+        ("", "cordrift=0 rsh=10", "`rd` or `rs` above zero"),
+        ("", "cordrift=0 rd=1e-3 corsrd=1 rd22=-1", "`corsrd` = 2 or 3"),
+        ("", "novers=1e17", "`coovlps` = 1"),
+        ("", "nsubsub=1e16", "a node for the substrate"),
+        ("", "nover=0", "`nover` = 0 leaves out"),
+        ("", "rdrcx=2", "it is set to 1"),
+        ("", "xpdv=1e8 coisub=1", "it is set to 10000000"),
     ] {
         let found = warnings(instance, card);
         assert!(found.len() == 1 && found[0].contains(name), "{instance} {card}: {found:?}");

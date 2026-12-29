@@ -5,12 +5,13 @@
 //! see `NOTICE.md`.
 
 use ohmic_base::SimResult;
-use ohmic_device::ModelCard;
+use ohmic_device::{ModelCard, ParamSet};
 use ohmic_models::kit::{CELSIUS, Reader};
 
 use super::parameters::{Kind, Plain, Scales, Sized};
 use crate::common::InverseSize;
 use crate::common::overlap_layer::OverlapSolution;
+use crate::notes::{Group, Remarks};
 
 /// Square centimetres per square metre, and so on.
 const PER_AREA: f64 = 1e4;
@@ -82,8 +83,8 @@ pub(super) struct Card {
     pub(super) nominal: f64,
     /// Whether the card gives `cgso` and `cgdo`.
     pub(super) gives_overlap: [bool; 2],
-    /// Parameters that the card gives and that have no effect with its switches.
-    idle: Vec<(&'static str, &'static str)>,
+    /// On parameters that have no effect with the switches, or are out of range.
+    remarks: Remarks,
 }
 
 impl Choices {
@@ -187,37 +188,38 @@ fn sized_in_metres(p: &mut Sized) {
     p.gidl1 /= PER_LENGTH.sqrt();
 }
 
+/// Parameters that count with a switch that the element may set, too: `corg` and
+/// `corbnet`.
+pub(super) const BY_ELEMENT: [Group; 2] = [
+    (&["rshg"], "only with `corg` = 1"),
+    (&["rbpb", "rbpd", "rbps", "rbdb", "rbsb", "gbmin"], "only with `corbnet` = 1"),
+];
+
 /// What has no effect with these switches, and why.
-fn idle(card: &ModelCard, choices: &Choices) -> Vec<(&'static str, &'static str)> {
-    let given = |name: &str| card.params.number(name).is_some_and(|value| value != 0.0);
-    let mut idle = Vec::new();
-    let mut add = |applies: bool, names: &[&'static str], why: &'static str| {
+#[rustfmt::skip]
+fn note_idle(remarks: &mut Remarks, params: &ParamSet, choices: &Choices) {
+    let mut add = |applies: bool, group: Group| {
         if applies {
-            idle.extend(names.iter().filter(|name| given(name)).map(|name| (*name, why)));
+            remarks.idle(params, group);
         }
     };
-    add(
-        true,
-        &["coiprv", "copprv", "bypass", "byptol", "info", "noise", "show", "depvtmp"],
-        "the results do not depend on it",
-    );
-    add(
-        choices.reciprocal,
-        &["sc2", "scp2", "sc4", "coqy", "bs1", "bs2"],
-        "it only counts with `corecip` = 0",
-    );
-    add(
-        choices.depletion,
-        &["corecip", "coisti", "cothrml", "coign", "ibpc1"],
-        "it only counts with `codep` = 0",
-    );
-    add(
-        !choices.depletion,
-        &["ndepm", "tndep", "depmue0", "depmueph1", "depvmax", "depleak", "depeta"],
-        "it only counts with `codep` = 1",
-    );
-    add(choices.induced && !choices.thermal, &["coign"], "it only counts with `cothrml` = 1");
-    idle
+    add(true, (&["coiprv", "copprv", "bypass", "byptol", "info", "noise", "show", "depvtmp"], "the results do not depend on it"));
+    add(choices.reciprocal, (&["sc2", "scp2", "sc4", "coqy", "bs1", "bs2"], "only with `corecip` = 0"));
+    add(choices.depletion, (&["corecip", "coisti", "cothrml", "coign", "ibpc1"], "only with `codep` = 0"));
+    add(!choices.depletion, (&["ndepm", "ndepml", "ndepmlp", "tndep", "depleak", "depleakl", "depleaklp", "depeta", "depmue0", "depmue0l", "depmue0lp", "depmue1", "depmue1l", "depmue1lp", "depmueback0", "depmueback0l", "depmueback0lp", "depmueback1", "depmueback1l", "depmueback1lp", "depmueph0", "depmueph1", "depvmax", "depvmaxl", "depvmaxlp", "depvdsef1", "depvdsef1l", "depvdsef1lp", "depvdsef2", "depvdsef2l", "depvdsef2lp", "depbb", "depmuetmp"], "only with `codep` = 1"));
+    add(choices.induced && !choices.thermal, (&["coign"], "only with `cothrml` = 1"));
+    add(choices.resistances == Resistances::None, (&["rs", "rd", "rsh"], "only with `corsrd` = 1, 2 or -1"));
+    add(!choices.impact, (&["sub1", "sub1l", "sub1lp", "sub2", "sub2l", "svds", "svgs", "svgsl", "svgslp", "svgsw", "svgswp", "svbs", "svbsl", "svbslp", "slg", "slgl", "slglp", "ibpc1", "ibpc2"], "only with `coisub` = 1"));
+    add(!choices.tunnelling, (&["gleak1", "gleak2", "gleak3", "gleak4", "gleak5", "gleak6", "gleak7", "glksd1", "glksd2", "glksd3", "glkb1", "glkb2", "glkb3", "pzadd0"], "only with `coiigs` = 1"));
+    add(!choices.surface_leakage, (&["gidl1", "gidl2", "gidl3", "gidl4", "gidl5", "gidl6", "gidl7"], "only with `cogidl` = 1"));
+    add(!choices.tunnelling && !choices.surface_leakage, (&["egig", "igtemp2", "igtemp3"], "only with `coiigs` = 1 or `cogidl` = 1"));
+    add(!choices.flicker, (&["cit", "falph", "nfalp", "nftrp"], "only with `coflick` = 1"));
+    add(!choices.isolation, (&["nsti", "scsti1", "scsti2", "vdsti", "vthsti", "wsti", "wstil", "wstilp", "wstiw", "wstiwp", "wl1", "wl1p"], "only with `coisti` = 1"));
+    add(!choices.variation, (&["mphdfm"], "only with `codfm` = 1"));
+    add(!choices.lags, (&["dly1", "dly2", "dly3"], "only with `conqs` = 1"));
+    add(!choices.lateral, (&["xqy", "xqy1", "xqy2", "qyrat"], "only with `coqy` = 1 and `corecip` = 0"));
+    add(!choices.adds_overlap, (&["cgbo", "cgdo", "cgso", "lover", "nover", "vfbover", "tpoly"], "only with `coadov` = 1"));
+    add(choices.adds_overlap && !choices.overlap, (&["nover", "vfbover"], "only with `coovlp` = 1"));
 }
 
 impl Card {
@@ -250,10 +252,12 @@ impl Card {
             scales.scp2 = Default::default();
             scales.sc4 = Default::default();
         }
-        plain.nsubpfac = plain.nsubpfac.clamp(0.2, 1.0);
-        plain.nsubpdlt = plain.nsubpdlt.clamp(1e-50, 0.1);
-        plain.ndepm = plain.ndepm.clamp(5e15, 2e17);
-        plain.tndep = plain.tndep.clamp(1e-7, 1e-6);
+        let mut remarks = Remarks::default();
+        remarks.confine("nsubpfac", &mut plain.nsubpfac, [0.2, 1.0]);
+        remarks.confine("nsubpdlt", &mut plain.nsubpdlt, [1e-50, 0.1]);
+        remarks.confine("ndepm", &mut plain.ndepm, [5e15, 2e17]);
+        remarks.confine("tndep", &mut plain.tndep, [1e-7, 1e-6]);
+        note_idle(&mut remarks, &card.params, &choices);
         in_metres(&mut plain);
         let gives = |name| card.params.number(name).is_some();
         Ok(Self {
@@ -263,13 +267,13 @@ impl Card {
             scales,
             nominal,
             gives_overlap: [gives("cgso"), gives("cgdo")],
-            idle: idle(card, &choices),
+            remarks,
         })
     }
 
-    /// Parameters without an effect, and why.
-    pub(super) fn idle(&self) -> &[(&'static str, &'static str)] {
-        &self.idle
+    /// What to tell about the values.
+    pub(super) fn remarks(&self) -> &Remarks {
+        &self.remarks
     }
 
     /// The parameters for a gate of `length` by `width` micrometres.

@@ -22,6 +22,7 @@ use super::law::Law;
 use super::voltages::Bound;
 use super::wiring::{Nodes, Shape, Wiring};
 use crate::common::noise::Noise;
+use crate::notes::{Group, idle_on_element};
 
 /// Positions of the voltages among the controls.
 const GATE: usize = 0;
@@ -165,6 +166,22 @@ impl Transistor {
             parts,
             nodes,
         })
+    }
+
+    /// The parsed card.
+    pub(super) fn card(&self) -> &Card {
+        &self.card
+    }
+
+    /// Whether the switches in `BY_ELEMENT` are on.
+    pub(super) fn switches(&self) -> [bool; 2] {
+        [self.parts.series[2] > 0.0, self.parts.substrate.is_some()]
+    }
+
+    /// Parameters of the element that have no effect.
+    pub(super) fn idle_on_element(&self) -> Vec<Group> {
+        let [has_gate, has_substrate] = self.switches();
+        idle_on_element(has_gate, has_substrate, self.card.choices.variation, &SUBSTRATE)
     }
 
     fn refresh(&mut self) -> SimResult<()> {

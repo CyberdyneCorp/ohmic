@@ -132,6 +132,7 @@ These are errors that name the statement, unless noted.
 | Conductances of HiSIM2 by gate and bulk with `cogidl` or `sc3` | Not always the slopes of its own currents: half of a small one by the bulk in its test suite | The derivatives |
 | HiSIM2 where strong inversion begins, and at tiny currents | The charge by the field along the channel, with `coqy=1`, and the delay of `conqs=1` jump | They move smoothly: a gate charge differs by 4e-4 there |
 | HiSIM2 with `codep=1` and `coqy=1` | One end of the channel has a potential of zero, so that the charge has no meaning: 3.1 fC in place of 5.9 fC | The potential where the channel ends |
+| HiSIM2 with `codep=1`, `coisub=1` and `ibpc1` | No operating point: the model divides by a potential of zero | `ibpc1` has no effect, with a warning |
 | HiSIM2 with `codep=1`, `coiigs=1` and `coflick=1` | The gate current changes a number that flicker noise needs, up to a factor of 350 | Flicker noise does not depend on `coiigs` |
 | HiSIM2 whose `muephl` or `muephw` makes the phonon mobility negative for a size, with a fractional `bb` | No result, with messages about floating-point exceptions | An error that names them |
 | `version` of HiSIM_HV | 1.1 and 1.2 are release 1.2.4; 2.0 to 2.2 become 2.2.0 | An error; only 2.2.0 |

@@ -1031,8 +1031,8 @@ A card selects its equations with these parameters. Any other value is an error:
 | `corecip`, `coqy`, `coddlt` | 1 (default), 0; 0 (default), 1; 1 (default), 0. `coqy` and `sc2`, `sc4`, `scp2`, `bs1` and `bs2` need `corecip=0` |
 | `codep` | 1 for a transistor whose channel is doped, with the `depmu...` parameters. Not with `corsrd=1` |
 
-A parameter that has no effect with the switches of the card gives a warning, as does one that the model does not have. No kind of noise is on
-by default. The examples `examples/hisim2_inverter.cir` and `examples/oscillators/hisim2_ring.cir` have cards to begin with.
+A parameter that has no effect with the switches of the card gives a warning, as does one that the model does not have. `nsubpfac`, `nsubpdlt`, `ndepm` and
+`tndep` are moved into the range of the model, with a warning. No kind of noise is on by default. The examples `examples/hisim2_inverter.cir` and `examples/oscillators/hisim2_ring.cir` have cards to begin with.
 
 ### HiSIM_HV
 
@@ -1052,12 +1052,13 @@ Without `version` the card is 2.2.0, and any other `version` is an error. `xldld
 - **`lover`, `lovers`, `loverld`, `ldrift1`, `ldrift2`, `ldrift1s` and `ldrift2s`** on the element replace those of the card. `subld1`, `subld2`, `rbdb` and `rbsb`
   have no effect there, as in the original, and give a warning.
 
-A card selects its equations with these parameters. Any other value is an error:
+A card selects its equations with these parameters. Any other value is an error. What has no effect with them gives a warning, and so does a value of `rdrcx`,
+`xpdv`, `ndepm`, `tndep` or `depmue0` that is moved into the range of the model:
 
 | Parameter | Values |
 | --- | --- |
-| `cordrift` | 1 (default): the resistance of the drift region follows from its doping `nover` and its size. 0: `corsrd` chooses the resistances |
-| `corsrd` | With `cordrift=0`: 0 or -1 none, 1 `rs` and `rd` with nodes of their own, 2 `rd` by a formula, 3 (default) both |
+| `cordrift` | 1 (default): the resistance of the drift region follows from its doping `nover` and its size. With `nover=0` there is none. 0: `corsrd` chooses the resistances |
+| `corsrd` | With `cordrift=0`: 0 or -1 none, 1 `rs` and `rd` with nodes of their own, 2 `rd` by a formula, 3 (default) both. All of them, that of `rsh` included, need `rs` or `rd` above zero |
 | `cosym` | 1 gives the source what the card says of the drain, where it says nothing of the source. 0 is the default |
 | `coselfheat`, `cosubnode` | Self-heating, and the node of the substrate: 0 (default), 1; also on the element |
 | `cotemp` | Which parts follow the heat: 0 (default), 1, 2, 3 |

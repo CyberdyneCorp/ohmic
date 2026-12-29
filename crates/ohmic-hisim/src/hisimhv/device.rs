@@ -16,11 +16,12 @@ use ohmic_models::limit;
 
 use super::card::Card;
 use super::evaluation::{BULK, CONTROLS, DRAIN, Evaluation, Flow, GATE, RISE, Setting};
-use super::instance::{Instance, OWN, SUBSTRATE};
+use super::instance::{IDLE, Instance, OWN, SUBSTRATE};
 use super::junction::{Junction, Warm};
 use super::law::Law;
 use super::wiring::{Nodes, Shape, Wiring};
 use crate::common::noise::Noise;
+use crate::notes::{Group, idle_on_element};
 
 /// Positions of the terminals among the controls.
 const OUTER_DRAIN: usize = 3;
@@ -149,6 +150,27 @@ impl Transistor {
             parts,
             nodes,
         })
+    }
+
+    /// The parsed card.
+    pub(super) fn card(&self) -> &Card {
+        &self.card
+    }
+
+    /// Whether the switches in `BY_ELEMENT` are on.
+    pub(super) fn switches(&self) -> [bool; 4] {
+        let parts = &self.parts;
+        let has_substrate_node = self.nodes.substrate.is_some();
+        [parts.gate > 0.0, parts.substrate.is_some(), parts.law.heats, has_substrate_node]
+    }
+
+    /// Parameters of the element that have no effect.
+    pub(super) fn idle_on_element(&self) -> Vec<Group> {
+        let [has_gate, has_substrate, ..] = self.switches();
+        let mut idle =
+            idle_on_element(has_gate, has_substrate, self.card.choices.variation, &SUBSTRATE);
+        idle.extend(IDLE);
+        idle
     }
 
     fn refresh(&mut self) -> SimResult<()> {

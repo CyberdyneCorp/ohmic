@@ -71,7 +71,7 @@ pub fn build(
         }
     }
     let mut batches = Vec::new();
-    hisim2.finish(options, &mut batches)?;
-    hisimhv.finish(options, &mut batches)?;
+    hisim2.finish(options, &mut batches, warnings)?;
+    hisimhv.finish(options, &mut batches, warnings)?;
     Ok(batches)
 }

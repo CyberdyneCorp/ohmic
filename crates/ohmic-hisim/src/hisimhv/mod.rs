@@ -23,18 +23,18 @@ use ohmic_base::SimResult;
 use ohmic_device::{BuildWarning, DeviceBatch, ElementSpec, Layout, Options};
 use ohmic_models::kit::{Reader, Shared, push, required_card};
 
-use card::Card;
+use card::{BY_ELEMENT, Card};
 use device::Transistor;
-use instance::IDLE;
 pub(crate) use instance::NUMBERS;
 
-use crate::notes::{note_card, note_element};
+use crate::notes::{Elements, note_card};
 
 /// Collects the transistors of a circuit.
 #[derive(Default)]
 pub(crate) struct Builder {
     cards: Shared<Card>,
     transistors: Vec<Transistor>,
+    elements: Elements<{ BY_ELEMENT.len() }>,
 }
 
 impl Builder {
@@ -55,10 +55,12 @@ impl Builder {
         if is_new {
             let mut reader = Reader::model(&spec.name, source);
             Card::parse(&mut reader, source)?;
-            note_card(spec, source, &reader, card.idle(), warnings);
+            note_card(spec, source, &reader, card.remarks(), warnings);
         }
-        note_element(spec, &IDLE, warnings);
-        self.transistors.push(Transistor::new(spec, card, options, layout)?);
+        let transistor = Transistor::new(spec, card, options, layout)?;
+        let (on, idle) = (transistor.switches(), transistor.idle_on_element());
+        self.elements.add(spec, source, transistor.card(), on, &idle, warnings);
+        self.transistors.push(transistor);
         Ok(())
     }
 
@@ -67,7 +69,9 @@ impl Builder {
         self,
         options: &Options,
         batches: &mut Vec<Box<dyn DeviceBatch>>,
+        warnings: &mut Vec<BuildWarning>,
     ) -> SimResult<()> {
+        self.elements.finish(BY_ELEMENT, warnings);
         push(batches, self.transistors, options)
     }
 }
