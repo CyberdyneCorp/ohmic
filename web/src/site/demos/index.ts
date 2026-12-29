@@ -228,19 +228,25 @@ function mountChip(demo: Demo, circuits: readonly ChipDemo[]): void {
   const tube = demo.tube(circuit.label);
   let knobs: Knob[] = [];
   const deck = () => circuit?.deck(knobs.map(({ value }) => value)) ?? "";
-  /** The values in each netlist that is on its way. */
+  /** The values in each netlist that is on its way, the newest last. */
   const asked = new Map<string, number[]>();
   const live = demo.live((result, netlist) => {
     const values = asked.get(netlist);
-    asked.delete(netlist);
     if (!circuit || !values) return;
+    // Nothing older comes any more. The same netlist may: first as a recording, then live.
+    for (const older of asked.keys()) {
+      if (older === netlist) break;
+      asked.delete(older);
+    }
     tube.draw(circuit.picture(result, values));
     demo.slot("readings").replaceChildren(...circuit.compare(result, values).map(comparison));
     demo.slot("remark").textContent = circuit.remark(values);
   }, deck, CHIP_FILES);
   const run = (recording?: ChipDemo["id"]) => {
-    asked.set(deck(), knobs.map(({ value }) => value));
-    void live.run(deck(), recording);
+    const netlist = deck();
+    asked.delete(netlist);
+    asked.set(netlist, knobs.map(({ value }) => value));
+    void live.run(netlist, recording);
   };
   const choose = (id: string) => {
     circuit = circuits.find((one) => one.id === id);

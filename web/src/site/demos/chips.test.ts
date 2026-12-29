@@ -17,6 +17,8 @@ test.each([
   [[2, 0.5e6, 1e6, 5, 20e3], "The slew rate limits"],
   [[2, 0.5e6, 1e6, 0.02, 500e3], "The bandwidth limits"],
   [[10, 20e6, 1e6, 5, 1e3], "The supply limits"],
+  // A triangle would have a peak of 250 V.
+  [[50, 1e6, 10e6, 5, 1e3], "The supply limits"],
   [[2, 0.5e6, 1e6, 1, 1e3], "Nothing limits"],
 ])("the remark for %j", (values, start) => {
   expect(OPAMPS[0]?.remark(values)).toMatch(new RegExp(`^${start}`));

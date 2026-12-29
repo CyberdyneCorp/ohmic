@@ -209,11 +209,13 @@ const perMicrosecond = (value: number) => `${(value / 1e6).toPrecision(3)} V/\u2
 
 function limitRemark(values: Values): string {
   const [, sr = 0, , , frequency = 0] = values;
-  const { wanted, bandwidth, passed, steepness } = limitsOf(values);
+  const { wanted, bandwidth, passed, triangle, steepness } = limitsOf(values);
+  if (Math.min(passed, triangle) > HIGHEST) {
+    return "The supply limits: the output ends 2 V before it, and the sine is cut.";
+  }
   if (steepness > sr) {
     return `The slew rate limits: a sine would need ${perMicrosecond(steepness)}, and the output turns into a triangle.`;
   }
-  if (passed > HIGHEST) return "The supply limits: the output ends 2 V before it, and the sine is cut.";
   if (passed < 0.9 * wanted) {
     return `The bandwidth limits: ${unit("Hz", 2)(frequency)} is too fast for ${unit("Hz", 2)(bandwidth)}. The sine is smaller and late, but stays a sine.`;
   }
