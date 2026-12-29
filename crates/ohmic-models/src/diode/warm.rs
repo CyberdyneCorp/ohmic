@@ -141,7 +141,7 @@ impl WarmDiode {
     }
 
     fn law_at(&self, kelvin: f64) -> SimResult<DiodeLaw> {
-        let mut temperature = self.cold.temperature.clone();
+        let mut temperature = self.cold.temperature;
         temperature.set("temp", kelvin - CELSIUS);
         self.cold.card.at(&self.cold.name, &temperature, self.cold.size)
     }
@@ -238,7 +238,7 @@ impl DeviceModel for WarmDiode {
         let [volts, rise] = self.controls.voltages(cx);
         let laws = self.laws(rise);
         let current = laws.junction(volts, cx.gmin * self.cold.size.multiplier)[0].value;
-        let mut temperature = self.cold.temperature.clone();
+        let mut temperature = self.cold.temperature;
         let [least, most] = self.range;
         temperature.set("temp", (temperature.kelvin() + rise).clamp(least, most) - CELSIUS);
         let thermal = temperature.thermal_noise() * laws.here.series;

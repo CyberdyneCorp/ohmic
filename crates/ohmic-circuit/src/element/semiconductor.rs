@@ -215,19 +215,7 @@ impl Elaborator {
             }
             _ => None,
         };
-        if parts.letter == 'm' {
-            self.drop_bulk(&parts, &mut terminals, &model)?;
-            self.check_nodes(&parts, terminals.len(), &model)?;
-        } else if parts.letter == 'd' {
-            self.check_heated_diode(&parts, terminals.len(), &model)?;
-        } else if model.kind == "nbjt" && terminals.len() != 3 {
-            let message = "a numerical transistor in one dimension has three nodes: collector, \
-                           base and emitter";
-            self.scopes.error(code::INCOMPLETE_ELEMENT, message, parts.span);
-            return None;
-        } else if parts.letter == 'q' && terminals.len() == 5 {
-            self.check_temperature_node(&parts, &model)?;
-        }
+        self.check_terminals(&parts, &mut terminals, &model)?;
         if ohmic_tcad::is_numerical(&model) {
             self.scopes.drop_state_files(&mut parts.args);
         }
@@ -269,6 +257,30 @@ impl Elaborator {
         // that is where a model that is missing or in bins should be.
         let usual = if parts.letter == 'm' && parts.args.positional.len() > 4 { 4 } else { fewest };
         (fewest..=most).rev().find(is_model).unwrap_or(usual)
+    }
+
+    /// Reports an element whose number of nodes does not fit its model.
+    fn check_terminals(
+        &mut self,
+        parts: &Parts<'_>,
+        terminals: &mut Vec<Unknown>,
+        model: &ModelCard,
+    ) -> Option<()> {
+        match parts.letter {
+            'm' => {
+                self.drop_bulk(parts, terminals, model)?;
+                self.check_nodes(parts, terminals.len(), model)
+            }
+            'd' => self.check_heated_diode(parts, terminals.len(), model),
+            _ if model.kind == "nbjt" && terminals.len() != 3 => {
+                let message = "a numerical transistor in one dimension has three nodes: \
+                               collector, base and emitter";
+                self.scopes.error(code::INCOMPLETE_ELEMENT, message, parts.span);
+                None
+            }
+            'q' if terminals.len() == 5 => self.check_temperature_node(parts, model),
+            _ => Some(()),
+        }
     }
 
     /// Removes the fourth node that `LTspice` writes for a power MOSFET, too.
