@@ -325,3 +325,44 @@ M1 d g 0 b quiet
     close(column(&found, "i(vd)")[0], -11.466_524_26, 1e-3);
     close(column(&found, "i(vb)")[0], 3.951_724_281e-10, 2e-3);
 }
+
+/// Few holes beside 1e20 electrons in a cubic centimetre have more rounding errors than such an
+/// `abstol` allows in their own equation, but no current depends on them.
+#[test]
+fn a_tight_tolerance_of_currents_is_none_for_concentrations() {
+    let found = table(
+        "\
+.options gmin=1e-20 abstol=1e-13
+VD d 0 -2
+VG g 0 -0.6
+VB b 0 1
+M1 d g 0 b tight
+.op
+.model tight numos
++ x.mesh l=0 n=1
++ x.mesh l=0.6 n=4
++ x.mesh l=1 n=8
++ x.mesh l=1.54 n=14
++ x.mesh l=1.94 n=18
++ x.mesh l=2.54 n=21
++ y.mesh l=-0.0088 n=1
++ y.mesh l=0 n=3
++ y.mesh l=0.008 n=8
++ y.mesh l=0.08 n=14
++ y.mesh l=1.2 n=21
++ domain num=1 material=1 y.h=0
++ domain num=2 material=2 y.l=0
++ material num=1 oxide
++ material num=2 silicon tn=1e-7 tp=1e-7
++ electrode num=1 x.l=2.04 x.h=2.54 y.l=0 y.h=0
++ electrode num=2 x.l=0.7 x.h=1.84 iy.l=1 iy.h=1
++ electrode num=3 x.l=0 x.h=0.5 y.l=0 y.h=0
++ electrode num=4 y.l=1.2 y.h=1.2
++ contact num=2 workf=5.2
++ doping unif n.type conc=1.984e+17
++ doping gauss p.type conc=1e20 x.l=0 x.h=0.7 y.l=0 y.h=0 char.l=0.068 ratio=0.8
++ doping gauss p.type conc=1e20 x.l=1.84 x.h=2.54 y.l=0 y.h=0 char.l=0.068 ratio=0.6
++ models bgn auger srh",
+    );
+    close(column(&found, "i(vd)")[0], 4.535_091_683e-4, 1e-3);
+}

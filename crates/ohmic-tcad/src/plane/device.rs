@@ -41,6 +41,10 @@ struct Inside {
     last: Vec<StateSlot>,
 }
 
+/// Rounding errors of a carrier beside many of the other kind, as a share of these. They may
+/// exceed the tolerance of the circuit, which knows nothing about concentrations.
+const ROUNDING: f64 = 1e-14;
+
 /// Where the current into a contact goes.
 #[derive(Clone, Debug)]
 struct Probe {
@@ -435,7 +439,10 @@ impl Device {
                     answer.steps.get(contact).map_or(0.0, |steps| steps[inside.node][unknown])
                 });
                 let expected = point[unknown] + shift + dot(&slopes, &step);
-                out.add_f(*row, cx.at(*row) - expected);
+                let gap = cx.at(*row) - expected;
+                let is_rounding = unknown != POTENTIAL
+                    && gap.abs() <= ROUNDING * (point[ELECTRONS] + point[HOLES]);
+                out.add_f(*row, if is_rounding { 0.0 } else { gap });
                 out.add_g(inside.diagonal[unknown], 1.0);
                 for (slot, slope) in inside.by_contact[unknown].iter().zip(slopes) {
                     out.add_g(*slot, -slope);
