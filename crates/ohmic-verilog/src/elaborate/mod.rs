@@ -9,6 +9,7 @@
 //! - `analog`, `border`, `nets`, `meet` and `flat` have the analog half of a mixed module.
 //! - `text` has strings, `list` queues and other arrays that change their size, and `search` the
 //!   methods that go through all elements.
+//! - `clock` has clocking blocks and programs.
 //! - `object` has mailboxes, semaphores and the objects of processes.
 //! - `wreal` joins ports and nets with real numbers.
 //! - `statement`, `routine` and `system` turn procedures into steps, `process` has those that run
@@ -19,6 +20,7 @@ mod analog;
 mod array;
 mod border;
 mod claim;
+mod clock;
 mod comb;
 mod constant;
 mod control;
@@ -234,6 +236,16 @@ struct State {
     /// for.
     references: Vec<(ScopeId, Arc<str>)>,
     outside: usize,
+    /// The clocking blocks by their scopes, and those that are the default of a scope.
+    clocks: HashMap<ScopeId, u32>,
+    default_clocks: HashMap<ScopeId, u32>,
+    /// The skews of the outputs of clocking blocks.
+    skews: HashMap<(ScopeId, Arc<str>), u64>,
+    /// See [`Design::shadows`].
+    shadows: HashMap<SignalId, SignalId>,
+    /// The numbers of the programs, and that of the present process.
+    programs: HashMap<ScopeId, u32>,
+    program: Option<u32>,
     /// Variables declared with `const`.
     constants: HashSet<SignalId>,
     /// Variables that something drives continuously.

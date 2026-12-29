@@ -20,7 +20,13 @@ impl Elaborator<'_> {
         let code = CodeId(self.design.codes.len() as u32 - 1);
         self.present = self.design.processes.len() as u32;
         self.state.owner = self.present;
-        self.design.processes.push(Process { code, start: 0, parent: None, frame: None });
+        self.design.processes.push(Process {
+            code,
+            start: 0,
+            parent: None,
+            frame: None,
+            program: self.state.program,
+        });
     }
 
     pub(super) fn end_process(&mut self) {
@@ -136,8 +142,13 @@ impl Elaborator<'_> {
         for statement in statements {
             self.present = self.design.processes.len() as u32;
             children.push(self.present);
-            let process =
-                Process { code, start: self.code.next(), parent: Some(parent), frame: None };
+            let process = Process {
+                code,
+                start: self.code.next(),
+                parent: Some(parent),
+                frame: None,
+                program: self.state.program,
+            };
             self.design.processes.push(process);
             if is_shared {
                 let frame = self.collected(|this| this.statement(scope, statement))?.1;

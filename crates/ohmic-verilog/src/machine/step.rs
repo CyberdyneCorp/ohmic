@@ -5,7 +5,7 @@ use std::sync::Arc;
 use ohmic_veriloga::Place;
 
 use super::thread::Held;
-use super::{Event, Notice, State, Write};
+use super::{Event, State, Write};
 use crate::bits::Bits;
 use crate::design::{Case, Code, Delay, Design, ExprId, Op, SiteId, Target};
 use crate::tree::CaseKind;
@@ -99,6 +99,9 @@ impl State {
             | Op::DisableFork
             | Op::Enter(_)
             | Op::Request(_)
+            | Op::Exit(_)
+            | Op::Drive(_)
+            | Op::Tick(_)
             | Op::Disable(_) => {
                 return process
                     .map_or(Flow::Next, |own| self.process_step(design, op, (own, at + 1), place));
@@ -110,9 +113,7 @@ impl State {
                 self.write(design, *signal, 0, &flipped);
             }
             Op::Finish => {
-                self.flush_line();
-                self.notices.push(Notice::Finish);
-                self.is_over = true;
+                self.finish();
                 return Flow::End;
             }
             Op::Load(contents) => {
@@ -149,6 +150,9 @@ impl State {
             }
             Op::WaitFork => return self.wait_children(own, next),
             Op::DisableFork => self.stop_kin(design, own),
+            Op::Drive(drive) => self.drive_output(design, drive, place),
+            Op::Tick(clock) => self.tick(*clock),
+            Op::Exit(program) => return self.exit(design, *program),
             Op::Enter(frame) => self.begin_life(design, own, *frame),
             Op::Request(request) => return self.request(design, (own, next), request, place),
             Op::Disable(index) => return self.disable(design, *index as usize, own, next),
@@ -239,7 +243,7 @@ impl State {
     }
 
     /// Splits a value among the parts of a target. All places are found before anything is written.
-    fn each_part(
+    pub(super) fn each_part(
         &mut self,
         design: &Design,
         target: &Target,

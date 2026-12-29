@@ -29,14 +29,12 @@ const CHANGES: [(&str, Binary); 12] = [
 ];
 
 /// The words of a test bench, which come in a later version, and of parts that no design has.
-const LATER: [&str; 24] = [
+const LATER: [&str; 21] = [
     "property",
     "sequence",
     "restrict",
     "expect",
-    "clocking",
     "covergroup",
-    "program",
     "class",
     "checker",
     "bind",
@@ -45,7 +43,6 @@ const LATER: [&str; 24] = [
     "randcase",
     "randsequence",
     "wait_order",
-    "default",
     "global",
     "export",
     "extern",
@@ -77,7 +74,9 @@ impl Parser {
                     let primitive = self.primitive()?;
                     file.primitives.push(primitive);
                 }
-                "module" | "macromodule" | "interface" => file.modules.push(self.module()?),
+                "module" | "macromodule" | "interface" | "program" => {
+                    file.modules.push(self.module()?)
+                }
                 "package" => file.modules.push(self.package()?),
                 _ => {
                     let mut items = Vec::new();
@@ -197,12 +196,16 @@ impl Parser {
                 items.push(self.system_task_text()?);
                 return Ok(true);
             }
+            "clocking" | "default" => {
+                items.push(self.clocking()?);
+                return Ok(true);
+            }
             "assert" | "assume" | "cover" => {
                 items.push(Item::Special(Special::Combinational, self.statement()?));
                 return Ok(true);
             }
             word if LATER.contains(&word) => return self.unsupported(),
-            "interface" | "module" | "package" => {
+            "interface" | "module" | "package" | "program" => {
                 let what = format!("a `{word}` inside another part");
                 return Err(Problem::unsupported(self.place(), what).into());
             }
@@ -257,8 +260,15 @@ impl Parser {
             let mut names = Vec::new();
             let mut direction = None;
             loop {
-                if parser.is_word("clocking") || parser.is_word("export") {
+                if parser.is_word("export") {
                     return parser.unsupported();
+                }
+                if parser.accept_word("clocking") {
+                    names.push((None, parser.name()?));
+                    if !parser.accept(",") {
+                        break;
+                    }
+                    continue;
                 }
                 if parser.accept_word("import") {
                     direction = Some(None);
@@ -359,6 +369,7 @@ impl Parser {
                 self.expect(";")?;
                 return Ok(Some(StatementKind::Trigger(event)));
             }
+            Kind::Sign("##") => return self.cycle_statement().map(Some),
             Kind::Sign("->>") => {
                 return Err(Problem::unsupported(place, "`->>`").into());
             }

@@ -138,6 +138,8 @@ impl Parser {
         }
         let waits = if self.is_sign("#") || self.is_sign("@") {
             Some(self.timing()?)
+        } else if self.is_sign("##") {
+            Some(self.cycles()?)
         } else if self.is_word("repeat") {
             self.at += 1;
             self.expect("(")?;
@@ -258,7 +260,7 @@ impl Parser {
     }
 
     /// `#delay`, `@name`, `@(events)` or `@*`.
-    fn timing(&mut self) -> Checked<Timing> {
+    pub(super) fn timing(&mut self) -> Checked<Timing> {
         if self.is_sign("#") {
             return self.delay().map(Timing::Delay);
         }
@@ -324,7 +326,7 @@ impl Parser {
     }
 
     /// One delay: a number, a name, or an expression in parentheses.
-    fn delay(&mut self) -> Checked<Expr> {
+    pub(super) fn delay(&mut self) -> Checked<Expr> {
         self.expect("#")?;
         self.delay_value()
     }

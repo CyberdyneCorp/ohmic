@@ -214,6 +214,7 @@ impl Elaborator<'_> {
             if let Symbol::Signal(view) = symbol
                 && view.arrays.is_empty()
                 && !Self::is_changing(view)
+                && !name.ends_with(super::clock::OUTSIDE)
                 && !self.state.iterators.contains_key(&view.signal)
             {
                 found.push((scope, name.to_string(), view.clone()));

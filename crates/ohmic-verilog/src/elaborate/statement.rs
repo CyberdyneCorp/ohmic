@@ -186,6 +186,9 @@ impl Elaborator<'_> {
         is_blocking: bool,
         place: Place,
     ) -> Checked<()> {
+        if self.clocked_drive(scope, assignment, (waits, is_blocking), place)? {
+            return Ok(());
+        }
         let result = if is_blocking && waits.is_none() {
             self.called_first(scope, &assignment.value)?
         } else {
@@ -238,9 +241,17 @@ impl Elaborator<'_> {
         place: Place,
     ) -> Checked<()> {
         let (count, events) = match timing {
+            Timing::Cycles(_) => {
+                let message = "`<= ##n` belongs to an output of a clocking block";
+                return Err(Problem::error(code::NOT_HERE, place, message).into());
+            }
             Timing::Repeat(count, events) => (self.alone(scope, count)?, &**events),
             events => (self.constant(Bits::number(INTEGER, 1), true, place)?, events),
         };
+        if self.state.program.is_some() {
+            let what = "an assignment in a `program` that waits for an event";
+            return Err(Problem::unsupported(place, what).into());
+        }
         let Timing::Events(terms) = events else { return Err(Self::bad_reads(place)) };
         let site = self.site(place)?;
         self.design.sites[site.index()].holds_values = true;
@@ -297,7 +308,7 @@ impl Elaborator<'_> {
         Ok(())
     }
 
-    fn repeat(
+    pub(super) fn repeat(
         &mut self,
         scope: ScopeId,
         count: &Expr,
@@ -453,6 +464,7 @@ impl Elaborator<'_> {
                 self.push(Op::Await(site), place)?;
             }
             Timing::Reads => return Err(Self::bad_reads(place)),
+            Timing::Cycles(count) => self.wait_cycles(scope, count, place)?,
             Timing::Repeat(count, events) => {
                 self.repeat(scope, count, place, |this| this.wait(scope, events, place))?;
             }
@@ -519,6 +531,17 @@ impl Elaborator<'_> {
         {
             let signal = self.analog_event(scope, tokens)?;
             self.term(site, Term::Change, &[signal]);
+            return Ok(());
+        }
+        if let ExprKind::Name(word, _) = &value.kind
+            && let Some(clock) = self.clock_named(scope, word)
+        {
+            self.listed(scope, word)?;
+            if edge != Edge::Any {
+                return Err(Self::wrong_kind(word.place, &word.text, "a signal with edges"));
+            }
+            let event = self.design.clocks[clock as usize].event;
+            self.term(site, Term::Change, &[event]);
             return Ok(());
         }
         self.can_be_event(scope, value)?;

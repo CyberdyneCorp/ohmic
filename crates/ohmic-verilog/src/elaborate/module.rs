@@ -337,8 +337,14 @@ impl<'a> Elaborator<'a> {
             }
         }
         self.implicit_nets(scope, items);
-        let steps =
-            [Self::overriding, Self::interfaces, Self::analog, Self::generated, Self::instances];
+        let steps = [
+            Self::overriding,
+            Self::interfaces,
+            Self::analog,
+            Self::generated,
+            Self::instances,
+            Self::clocking,
+        ];
         for step in steps {
             self.scopes[scope.0].generated = 0;
             self.each_item(scope, items, step);
@@ -626,6 +632,10 @@ impl<'a> Elaborator<'a> {
             _ => return Ok(()),
         };
         self.state.present_scope = scope;
+        self.state.program = self.program_of(scope);
+        if let Some(program) = self.state.program {
+            self.design.programs[program as usize] += 1;
+        }
         self.begin_process();
         self.statement(scope, statement)?;
         let end = if repeats { Op::Jump(0) } else { Op::End };
@@ -657,11 +667,14 @@ impl<'a> Elaborator<'a> {
             return self.primitives(scope, primitive, (parameters, *strengths), instances);
         }
         let found = around.modules.iter().enumerate();
-        let is_placed = |module: &Module| matches!(module.form, Form::Module | Form::Interface);
+        let is_placed =
+            |module: &Module| matches!(module.form, Form::Module | Form::Interface | Form::Program);
         let mut found =
             found.filter(|(_, module)| module.name.text == word.text && is_placed(module));
         let found = found.next();
-        if found.is_some_and(|(_, module)| module.form != form)
+        let is_other =
+            |module: &Module| (module.form == Form::Interface) != (form == Form::Interface);
+        if found.is_some_and(|(_, module)| is_other(module))
             || found.is_none() && form == Form::Interface
         {
             return Ok(());

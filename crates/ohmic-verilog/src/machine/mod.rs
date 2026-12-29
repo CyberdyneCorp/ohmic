@@ -6,6 +6,7 @@
 //! - `eval` the values of expressions, and functions,
 //! - `step` the steps of procedures,
 //! - `thread` processes that start, end and wait for each other,
+//! - `clock` clocking blocks and programs,
 //! - `lives` the variables that several processes have at the same time,
 //! - `object` mailboxes, semaphores and the objects of processes,
 //! - `files` the files that a module opens,
@@ -22,6 +23,7 @@
 //! - `dump` the file of `$dumpvars`.
 
 mod border;
+mod clock;
 mod dump;
 mod eval;
 mod files;
@@ -53,6 +55,7 @@ use crate::design::{AssignId, Design, ExprId, Fill, Message, SignalId, Term, Tim
 use crate::limits::{TEXT, WAITING};
 use crate::operate::edges;
 use crate::tree::{Edge, NetKind, Strength};
+use clock::Ticks;
 use dump::{Control, Dumper};
 use files::Files;
 pub(crate) use files::text_of;
@@ -172,6 +175,8 @@ struct Saved {
     idle: Vec<u32>,
     lives: Arc<Lives>,
     objects: Arc<Objects>,
+    ticks: Vec<Ticks>,
+    programs: Vec<u32>,
     held: Vec<Held>,
     monitors: Arc<Monitors>,
     files: Arc<Files>,
@@ -199,6 +204,8 @@ enum Event {
     Group(u32),
     /// A non-blocking assignment.
     Write(Write),
+    /// The same from a program or for an output of a clocking block.
+    Late(Write),
 }
 
 #[derive(Clone, Debug)]
@@ -258,6 +265,15 @@ struct State {
     idle: Vec<u32>,
     lives: Arc<Lives>,
     objects: Arc<Objects>,
+    /// The clocks, and those whose events have come at this time.
+    ticks: Vec<Ticks>,
+    observed: Vec<u32>,
+    /// The regions of programs: like `active`, `inactive` and `later`.
+    reactive: VecDeque<Event>,
+    reactive_idle: Vec<Event>,
+    reactive_later: Vec<Write>,
+    /// How many `initial` of each program have not ended.
+    programs: Vec<u32>,
     /// The thread that runs.
     running: u32,
     /// Values that wait for an event.
@@ -379,7 +395,10 @@ impl Machine {
         state.store = Store::new(design);
         state.queued = vec![false; design.assigns.len() + design.holds.len() + design.groups.len()];
         state.told = Told::Assignments;
+        state.ticks = vec![Ticks::default(); design.clocks.len()];
+        state.programs.clone_from(&design.programs);
         state.set_up(design, 0);
+        state.keep_values(design);
         state.arm(design);
         state.set_inputs(design, inputs);
         state.set_heard(design, &self.heard, false);
@@ -422,7 +441,7 @@ impl Machine {
             && at <= tick
             && !state.is_over
         {
-            state.now = at;
+            state.go_to(design, at);
             state.release(at);
             if at == tick {
                 break;
@@ -433,7 +452,7 @@ impl Machine {
         if state.is_over {
             return;
         }
-        state.now = state.now.max(tick);
+        state.go_to(design, tick);
         state.set_inputs(design, inputs);
         for events in [false, true] {
             state.set_heard(design, &self.heard, events);
@@ -524,6 +543,12 @@ impl State {
             idle: Vec::new(),
             lives: Arc::default(),
             objects: Arc::default(),
+            ticks: Vec::new(),
+            observed: Vec::new(),
+            reactive: VecDeque::new(),
+            reactive_idle: Vec::new(),
+            reactive_later: Vec::new(),
+            programs: Vec::new(),
             running: 0,
             held: Vec::new(),
             monitors: Arc::default(),
@@ -555,6 +580,8 @@ impl State {
             idle: self.idle.clone(),
             lives: self.lives.clone(),
             objects: self.objects.clone(),
+            ticks: self.ticks.clone(),
+            programs: self.programs.clone(),
             held: self.held.clone(),
             monitors: self.monitors.clone(),
             files: self.files.clone(),
@@ -574,6 +601,7 @@ impl State {
         self.future = saved.future;
         self.threads = saved.threads;
         (self.idle, self.lives, self.objects) = (saved.idle, saved.lives, saved.objects);
+        (self.ticks, self.programs) = (saved.ticks, saved.programs);
         self.held = saved.held;
         self.monitors = saved.monitors;
         self.files = saved.files;
@@ -617,11 +645,26 @@ impl State {
         }
     }
 
+    /// Lets time pass up to a tick.
+    fn go_to(&mut self, design: &Design, tick: u64) {
+        if tick > self.now {
+            if !design.shadows.is_empty() {
+                self.keep_values(design);
+            }
+            self.now = tick;
+        }
+    }
+
     /// Moves the events of a point of time to the active ones.
     fn release(&mut self, tick: u64) {
         for event in self.future.remove(&tick).unwrap_or_default() {
             match event {
                 Event::Write(write) => self.later.push(write),
+                Event::Late(write) => self.reactive_later.push(write),
+                Event::Resume(index, _) if self.threads[index as usize].is_reactive => {
+                    self.waiting -= event.weight();
+                    self.reactive.push_back(event);
+                }
                 event => {
                     self.waiting -= event.weight();
                     self.active.push_back(event);
@@ -633,15 +676,27 @@ impl State {
     /// Lets an event happen after so many ticks. `place` is what asks for it.
     fn schedule(&mut self, ticks: u64, event: Event, place: Place) {
         let Some(at) = self.now.checked_add(ticks) else { return };
+        let is_reactive = match &event {
+            Event::Resume(index, _) => self.threads[*index as usize].is_reactive,
+            Event::Write(_) => {
+                self.threads.get(self.running as usize).is_some_and(|thread| thread.is_reactive)
+            }
+            _ => false,
+        };
         if ticks == 0 && !matches!(event, Event::Write(_)) {
-            return self.inactive.push(event);
+            let idle = if is_reactive { &mut self.reactive_idle } else { &mut self.inactive };
+            return idle.push(event);
         }
         if self.waiting + event.weight() > WAITING {
             return self.fail("too many delayed assignments wait at the same time", place);
         }
         self.waiting += event.weight();
         match event {
+            Event::Write(write) if ticks == 0 && is_reactive => self.reactive_later.push(write),
             Event::Write(write) if ticks == 0 => self.later.push(write),
+            Event::Write(write) if is_reactive => {
+                self.future.entry(at).or_default().push(Event::Late(write));
+            }
             event => self.future.entry(at).or_default().push(event),
         }
     }
@@ -658,6 +713,10 @@ impl State {
                     self.waiting -= write.weight();
                     self.write(design, write.signal, write.start, &write.bits);
                 }
+            } else if !self.observed.is_empty() {
+                self.observe(design);
+            } else if self.is_reacting() {
+                self.react(design);
             } else if self.reports.is_empty() || !self.show_settled() {
                 return;
             }
@@ -674,7 +733,9 @@ impl State {
             Event::Drive(id, count) => self.arrive(design, id, count),
             Event::Hold(index) => self.renew_hold(design, index),
             Event::Group(index) => self.solve_group(design, index),
-            Event::Write(write) => self.write(design, write.signal, write.start, &write.bits),
+            Event::Write(write) | Event::Late(write) => {
+                self.write(design, write.signal, write.start, &write.bits)
+            }
         }
     }
 
@@ -702,6 +763,11 @@ impl State {
             self.active.clear();
             self.inactive.clear();
             self.later.clear();
+            self.observed.clear();
+            self.reactive.clear();
+            self.reactive_idle.clear();
+            self.reactive_later.clear();
+            self.ticks.iter_mut().for_each(|clock| *clock = Ticks::default());
             self.future.clear();
             self.waiting = 0;
             self.queued.fill(false);

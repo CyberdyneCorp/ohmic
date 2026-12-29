@@ -73,6 +73,7 @@ impl<'a> Elaborator<'a> {
     pub(super) fn special(&mut self, scope: ScopeId, item: &'a Item) -> Checked<()> {
         let Item::Special(special, statement) = item else { return Ok(()) };
         self.state.special = Some(*special);
+        self.state.program = None;
         self.state.present_scope = scope;
         let result = match special {
             Special::Combinational | Special::Latch => self.logic(scope, *special, statement),

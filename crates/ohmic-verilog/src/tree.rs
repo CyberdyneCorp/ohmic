@@ -189,6 +189,8 @@ pub(crate) enum Timing {
     Reads,
     /// `repeat (n) @(...)` on the right side of an assignment.
     Repeat(Box<Expr>, Box<Self>),
+    /// `##n`
+    Cycles(Box<Expr>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -296,6 +298,35 @@ pub(crate) enum StatementKind {
     Method(Box<Expr>, Word),
     /// `assert (condition) ... else ...`
     Claim(Box<Claim>),
+}
+
+/// `clocking name @(posedge clk); ... endclocking`
+#[derive(Clone, Debug)]
+pub(crate) struct Clocking {
+    pub(crate) name: Option<Word>,
+    pub(crate) is_default: bool,
+    pub(crate) events: Vec<EventTerm>,
+    pub(crate) members: Vec<ClockMember>,
+    pub(crate) place: Place,
+}
+
+/// A signal of a clocking block.
+#[derive(Clone, Debug)]
+pub(crate) struct ClockMember {
+    pub(crate) direction: Direction,
+    pub(crate) input: Option<Skew>,
+    pub(crate) output: Option<Skew>,
+    pub(crate) name: Word,
+    /// What it stands for, if that has another name.
+    pub(crate) value: Option<Expr>,
+}
+
+/// How long before or after its event a clocking block looks or drives.
+#[derive(Clone, Debug)]
+pub(crate) enum Skew {
+    /// `#1step`: the value from before the present time.
+    Step,
+    Delay(Expr),
 }
 
 /// What a `fork` waits for: the end of all its parts, of the first one, or nothing.
@@ -778,6 +809,9 @@ pub(crate) enum Item {
     Initial(Statement),
     /// `always_comb` and its relatives, and `final`.
     Special(Special, Statement),
+    Clocking(Box<Clocking>),
+    /// `default clocking name;`
+    DefaultClocking(Word),
     /// The views of an interface.
     Modports(Vec<Modport>),
     Function(Arc<Routine>),
@@ -904,6 +938,7 @@ pub(crate) struct Module {
 pub(crate) enum Form {
     Module,
     Interface,
+    Program,
     Package,
     /// Declarations outside of everything else.
     Unit,

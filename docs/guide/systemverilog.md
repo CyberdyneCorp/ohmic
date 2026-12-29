@@ -199,6 +199,39 @@ wait fork;
 - At most 65536 copies of processes run at once, and a run makes at most 1048576 objects.
 - Each run of a netlist has the same random numbers. `$urandom(seed)` begins the row that belongs to this seed. The numbers are not those of other simulators.
 
+### Programs and clocking blocks
+
+A clocking block says when a test bench looks at signals and when it drives them, so that it does not run into the design:
+
+```verilog
+default clocking bus @(posedge clk);
+    default input #1step output #2ns;
+    input  ready, back;
+    output data, valid;
+endclocking
+
+initial begin
+    ##1 bus.valid <= 1;
+    bus.data <= 8'h21;
+    @(bus) $display("%h", bus.back);
+end
+```
+
+| Subject | Supported |
+| --- | --- |
+| Clocking block | `input`, `output` and `inout`, also with `= expression`; skews `#1step`, `#0` and constant times; `default input ... output ...`; in modules, programs and interfaces; `clocking name` in a `modport` |
+| Its event | `@(bus)`; also in lists of events |
+| Drives | `bus.data <= x`, `bus.data <= ##2 x`, also for nets, elements and members |
+| Default | `default clocking`, and with it `##n` and `##0` in front of a statement |
+| `program` | Ports, variables, functions, tasks, `initial`, `final`, clocking blocks; `$exit` |
+
+- `#1step` gives an input the value from before the present time, `#0` the one when all signals have settled, and `#3ns` that of 3 ns before.
+- A drive at the time of the event happens at this time plus the skew. At any other time it waits for the next event.
+- The processes of a program run when the modules have settled, so `@(posedge clk)` in a program sees what the edge has changed.
+- The simulation ends when every `initial` of every program has ended. What they have started with `fork` ends with them.
+- Modules cannot read what is in a program. A program has no `always`, no instances, and here also no `assign`.
+- A clocking block with an edge as its skew, `input posedge #1 x`, `global clocking` and `default disable iff` are errors.
+
 ## Checks that Verilog does not have
 
 These are errors:
@@ -221,7 +254,7 @@ These are warnings:
 
 These are errors that name the statement and its place:
 
-- What test benches need: classes, `program`, `clocking`, `covergroup`, `property`, `sequence`, `assert property`,
+- What test benches need: classes, `covergroup`, `property`, `sequence`, `assert property`,
   `->>`, `rand`, `$cast`, and functions of other languages by `import "DPI-C"`.
 - Associative arrays with keys of any type, `[*]`; `srandom`, `get_randstate` and `set_randstate` of a process.
 - `chandle`, `shortreal`, `tagged` unions, `let`, `bind`, `export`, `alias`, `checker`, and `extern`.

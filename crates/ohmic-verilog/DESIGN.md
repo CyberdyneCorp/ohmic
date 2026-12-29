@@ -174,6 +174,12 @@ Its older parts take the paths that they always took, so that a `.v` file cannot
 - **Objects.** A mailbox, a semaphore or a process is a number too, which leads to a list in the machine (`machine/object.rs`). A message has the
   number of its type. `get` runs a second time when its message has come, so only one place writes to its target. For
   `wait (box.num() > 0)` there is one signal that changes with every object.
+- **Regions.** After the regions of Verilog come those of chapter 4 of IEEE 1800: *observed*, where clocks take their samples
+  (`machine/clock.rs`), and the *reactive* ones for programs. Each is looked at only when nothing is left before it, so a design without them
+  runs the same steps as before.
+- **Values from before the present time.** Each signal that a sample reads has a shadow. When time goes on, the shadows get the
+  values of the time that ends. To calculate a sample the machine puts the old values into the signals for a moment. So any expression can be
+  sampled, and only signals that are asked for cost something.
 
 ## What is left out
 

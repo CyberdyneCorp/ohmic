@@ -241,7 +241,39 @@ const WRONG_ITEMS: &[(&str, &str)] = &[
     ("process own; initial own.srandom(3);", "5: `srandom` of a process is not supported"),
     ("initial i = null;", "5: `null` and `new` belong to a mailbox, a semaphore or a process"),
     ("initial if (i == null) i = 1;", "5: only an object can be compared with `null`"),
-    ("program x; endprogram", "5: `program` is not supported"),
+    ("program x; endprogram", "5: a `program` inside another part is not supported"),
+    (
+        "clocking cb @(posedge l); input v; output i; endclocking initial cb.i = 3;",
+        "5: an output of a clocking block gets its value with `<=`",
+    ),
+    (
+        "clocking cb @(posedge l); input v; output i; endclocking initial cb.v <= 3;",
+        "5: `v` is no output of `cb`",
+    ),
+    (
+        "clocking cb @(posedge l); output i; endclocking initial cb.i <= #3 3;",
+        "5: an output of a clocking block waits for cycles, as in `<= ##2 x`",
+    ),
+    (
+        "clocking cb @(posedge l); input posedge #1 v; endclocking",
+        "5: an edge as the skew of a clocking block is not supported",
+    ),
+    (
+        "clocking cb @(posedge l); output #1step i; endclocking",
+        "5: `1step` is the skew of an input",
+    ),
+    (
+        "clocking cb @(posedge l); input #i v; endclocking",
+        "5: the skew of a clocking block is constant",
+    ),
+    (
+        "initial ##1 i = 1;",
+        "5: `##` counts the events of a `default clocking`, and there is none here",
+    ),
+    ("initial i <= ##1 1;", "5: `<= ##n` belongs to an output of a clocking block"),
+    ("default clocking zz;", "5: `zz` is not a clocking block"),
+    ("default disable iff (l);", "5: `disable` is not supported"),
+    ("initial $exit;", "5: `$exit` ends a `program`, and this is none"),
     ("initial begin end : wrong", "5: this ends `wrong`, but what ends here has no name"),
     ("initial begin : right end : wrong", "5: this ends `wrong`, but what ends here is `right`"),
     ("covergroup g; endgroup", "5: `covergroup` is not supported"),
@@ -283,6 +315,15 @@ const WRONG_ITEMS: &[(&str, &str)] = &[
 
 /// Whole files, and what is wrong with them.
 const WRONG_FILES: &[(&str, &str)] = &[
+    ("program p; always #1; endprogram", "1: a `program` cannot have an `always`"),
+    (
+        "program p; int x; endprogram module top; p a(); initial $display(a.x); endmodule",
+        "1: there is no `a.x` here",
+    ),
+    (
+        "program p; wire x; assign x = 1; endprogram",
+        "1: a continuous assignment in a `program` is not supported",
+    ),
     (
         "`define S(x) `\"x`\"\nmodule m; initial $display(`S(a)); endmodule",
         "1: a text made from the arguments of a macro is not supported",

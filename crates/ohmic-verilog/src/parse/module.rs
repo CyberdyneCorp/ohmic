@@ -17,17 +17,13 @@ impl Parser {
     pub(super) fn module(&mut self) -> Checked<Module> {
         self.attributes()?;
         let connects = self.known.is_some() && self.accept_word("connectmodule");
-        let is_interface = self.is_system && self.accept_word("interface");
-        if !connects
-            && !is_interface
-            && !self.accept_word("module")
-            && !self.accept_word("macromodule")
-        {
+        let form = if connects { Some((Form::Module, "endmodule")) } else { self.form() };
+        let Some((form, end)) = form else {
             return match self.kind() {
                 Token::Word(word) if matches!(&**word, "config" | "library") => self.unsupported(),
                 _ => Err(self.expected("`module`")),
             };
-        }
+        };
         let setting = self.setting();
         let outer = (self.units, self.is_automatic);
         if self.is_system {
@@ -58,11 +54,13 @@ impl Parser {
             false => Default::default(),
         };
         self.expect(";")?;
-        let end = if is_interface { "endinterface" } else { "endmodule" };
         while !self.accept_word(end) {
             self.item(&mut items)?;
         }
         self.end_label(Some(&name))?;
+        if form == Form::Program {
+            self.check_program(&items)?;
+        }
         let timescale = self.units.unwrap_or(setting.timescale);
         (self.units, self.is_automatic) = outer;
         self.has_header_parameters = false;
@@ -80,7 +78,7 @@ impl Parser {
                 .map(|known| std::mem::take(&mut known.used))
                 .unwrap_or_default(),
             connects,
-            form: if is_interface { Form::Interface } else { Form::Module },
+            form,
         })
     }
 

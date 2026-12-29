@@ -156,6 +156,8 @@ pub(crate) enum Effect {
     DiceBetween(ExprId, ExprId),
     /// A function of a mailbox, a semaphore or a process.
     Inquire(Inquiry),
+    /// Whether the event of a clock has come at this time.
+    Ticked(u32),
 }
 
 #[derive(Clone, Debug)]
@@ -420,6 +422,12 @@ pub(crate) enum Op {
     Enter(u32),
     /// Something with a mailbox, a semaphore or a process that can take time.
     Request(Box<Request>),
+    /// The event of a clock has come.
+    Tick(u32),
+    /// A value for an output of a clocking block.
+    Drive(Box<Drive>),
+    /// Ends the program with this number.
+    Exit(u32),
     /// Ends all processes in a block or task with this number in [`Design::extents`].
     Disable(u32),
     Display(Arc<Message>),
@@ -525,6 +533,38 @@ pub(crate) struct Process {
     pub(crate) parent: Option<u32>,
     /// Its own variables, if it can run several times at once.
     pub(crate) frame: Option<u32>,
+    /// The program that it belongs to.
+    pub(crate) program: Option<u32>,
+}
+
+/// An event that clocking blocks and properties count.
+#[derive(Clone, Debug)]
+pub(crate) struct Clock {
+    /// Changes when the event has come and the samples are taken.
+    pub(crate) event: SignalId,
+    pub(crate) samples: Vec<Sample>,
+}
+
+/// An input of a clocking block.
+#[derive(Clone, Debug)]
+pub(crate) struct Sample {
+    pub(crate) target: Target,
+    pub(crate) value: ExprId,
+    /// The signals that it reads with those that have their values from before the present time, or
+    /// nothing if it is about the present.
+    pub(crate) before: Arc<[(SignalId, SignalId)]>,
+}
+
+/// A value for an output of a clocking block.
+#[derive(Clone, Debug)]
+pub(crate) struct Drive {
+    pub(crate) clock: u32,
+    pub(crate) target: Target,
+    pub(crate) value: ExprId,
+    /// After so many events.
+    pub(crate) cycles: Option<ExprId>,
+    /// The skew in ticks.
+    pub(crate) delay: u64,
 }
 
 /// The steps of a named block or a task in one process, without the last one.
@@ -875,6 +915,11 @@ pub struct Design {
     pub(crate) frames: Vec<Vec<SignalId>>,
     /// Whether there is a `join_any` or `join_none`.
     pub(crate) has_loose_forks: bool,
+    pub(crate) clocks: Vec<Clock>,
+    /// Signals, each with one that has its value from before the present time.
+    pub(crate) shadows: Vec<(SignalId, SignalId)>,
+    /// How many `initial` each program has.
+    pub(crate) programs: Vec<u32>,
     /// Changes with every mailbox and process, for those that wait for the value of a function of
     /// them.
     pub(crate) pulse: Option<SignalId>,
@@ -1128,6 +1173,12 @@ impl Op {
             Self::Display(message) | Self::Monitor(message, _) => message.for_each_expr(&mut visit),
             Self::Jump(_) | Self::Wait(_) | Self::Await(_) | Self::Trigger(_) => {}
             Self::WaitFork | Self::DisableFork | Self::Enter(_) => {}
+            Self::Tick(_) | Self::Exit(_) => {}
+            Self::Drive(drive) => {
+                visit(drive.value);
+                drive.cycles.iter().for_each(|cycles| visit(*cycles));
+                drive.target.for_each_index(&mut visit);
+            }
             Self::Request(request) => request.for_each_expr(&mut visit),
             Self::Format(target, message) => {
                 target.for_each_index(&mut visit);
@@ -1184,6 +1235,7 @@ impl Effect {
                 walk.target.for_each_index(visit);
             }
             Self::Dice(seed) => seed.iter().for_each(|seed| visit(*seed)),
+            Self::Ticked(_) => {}
             Self::Inquire(inquiry) => inquiry.for_each_expr(visit),
             Self::DiceBetween(a, b) => [a, b].into_iter().for_each(|id| visit(*id)),
         }

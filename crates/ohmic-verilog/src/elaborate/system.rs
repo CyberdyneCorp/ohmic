@@ -32,6 +32,7 @@ impl Elaborator<'_> {
                 }
                 Op::Finish
             }
+            "$exit" if arguments.is_empty() => self.exit(place)?,
             "$readmemh" => Op::Load(Arc::new(self.contents(scope, word, 'h', arguments)?)),
             "$readmemb" => Op::Load(Arc::new(self.contents(scope, word, 'b', arguments)?)),
             "$writememh" => {

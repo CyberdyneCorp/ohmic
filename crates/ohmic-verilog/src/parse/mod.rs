@@ -1,6 +1,7 @@
 //! The grammar. The first mistake ends the parser, because what follows one is rarely understood.
 
 mod claim;
+mod clock;
 mod declaration;
 mod expression;
 mod mixed;

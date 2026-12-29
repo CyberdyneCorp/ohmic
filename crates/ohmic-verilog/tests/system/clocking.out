@@ -1,0 +1,14 @@
+0 data 0 valid 0
+5 back 0 ready 0 wide 4
+7 data 10 valid 1
+15 back 0 ready 0 wide 9
+17 data 20 valid 1
+25 back 11 ready 1 wide 14
+35 back 21 ready 0 wide 19
+37 data 30 valid 1
+38 now
+45 back 21 ready 1 wide 24
+47 data 40 valid 1
+55 back 31 ready 0 wide 29
+65 back 41 ready 1 wide 34
+66 end

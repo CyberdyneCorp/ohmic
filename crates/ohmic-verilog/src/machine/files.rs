@@ -283,6 +283,9 @@ impl State {
                 self.assign_text(design, target, &[]);
                 0
             }
+            Effect::Ticked(clock) => {
+                return Bits::number(1, u64::from(self.has_ticked(*clock)));
+            }
             Effect::Inquire(inquiry) => return self.inquire(design, inquiry),
             Effect::Pop(pop) => return self.pop(design, pop),
             Effect::Walk(walk) => i64::from(self.walk(design, walk)),

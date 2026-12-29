@@ -23,6 +23,8 @@ pub(super) struct Thread {
     /// Changes when the process ends or is stopped, so that what waits for it has no effect.
     pub(super) turn: u32,
     pub(super) is_alive: bool,
+    /// Whether it belongs to a program, and runs after all others.
+    pub(super) is_reactive: bool,
     /// The process that has started it, or the next one around that if it has ended.
     parent: Option<u32>,
     /// Whether the parent itself has started it, and with which of its forks.
@@ -63,8 +65,10 @@ pub(super) struct Held {
 }
 
 impl Thread {
-    fn new(kind: u32, at: u32) -> Self {
-        Self { kind, at, ..Self::default() }
+    fn new(design: &Design, kind: u32) -> Self {
+        let process = &design.processes[kind as usize];
+        let is_reactive = process.program.is_some();
+        Self { kind, at: process.start, is_reactive, ..Self::default() }
     }
 
     /// Lets it stand still at a step. What it waited for has no effect any more.
@@ -79,11 +83,13 @@ impl State {
     pub(super) fn start_processes(&mut self, design: &Design) {
         let first = |(kind, process): (usize, &crate::design::Process)| Thread {
             is_alive: process.parent.is_none(),
-            ..Thread::new(kind as u32, process.start)
+            ..Thread::new(design, kind as u32)
         };
         self.threads = design.processes.iter().enumerate().map(first).collect();
         for (index, process) in design.processes.iter().enumerate() {
-            if process.parent.is_none() {
+            if process.program.is_some() && process.parent.is_none() {
+                self.go_on(index as u32);
+            } else if process.parent.is_none() {
                 self.run_process(design, index as u32);
             }
         }
@@ -136,7 +142,14 @@ impl State {
                     self.threads[place].at = next;
                     return;
                 }
-                Flow::End => return self.leave(design, index, true),
+                Flow::End => {
+                    self.leave(design, index, true);
+                    let process = &design.processes[kind];
+                    if let Some(program) = process.program.filter(|_| process.parent.is_none()) {
+                        self.end_initial(design, program);
+                    }
+                    return;
+                }
                 Flow::Gone => return,
             };
         }
@@ -158,13 +171,20 @@ impl State {
         let thread = &mut self.threads[index as usize];
         if thread.waits_at == Some(site) {
             thread.waits_at = None;
-            self.active.push_back(Event::Resume(index, thread.turn));
+            self.go_on(index);
         }
     }
 
     /// Lets a process go on at its next step.
     pub(super) fn go_on(&mut self, index: u32) {
-        self.active.push_back(Event::Resume(index, self.threads[index as usize].turn));
+        let thread = &self.threads[index as usize];
+        let events = if thread.is_reactive { &mut self.reactive } else { &mut self.active };
+        events.push_back(Event::Resume(index, thread.turn));
+    }
+
+    /// The program that a process belongs to.
+    pub(super) fn program(&self, design: &Design, index: u32) -> Option<u32> {
+        design.processes[self.threads[index as usize].kind as usize].program
     }
 
     /// Ends a process. Those that it has started belong to its parent from now on.
@@ -250,12 +270,12 @@ impl State {
                 is_direct: true,
                 group,
                 lives,
-                ..Thread::new(*kind, process.start)
+                ..Thread::new(design, *kind)
             };
             if let Some(frame) = process.frame {
                 self.begin_life(design, index, frame);
             }
-            self.active.push_back(Event::Resume(index, turn));
+            self.go_on(index);
         }
         let (thread, count) = (&mut self.threads[own as usize], children.len() as u32);
         thread.forks = group;
