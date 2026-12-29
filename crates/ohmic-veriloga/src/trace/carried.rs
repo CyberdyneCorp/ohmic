@@ -282,6 +282,11 @@ impl Tracer<'_> {
         }
     }
 
+    /// Notes that a variable is the memory of a random generator, and keeps its value.
+    pub(super) fn note_seed(&mut self, variable: VariableId) {
+        self.carried.wanted.insert(variable);
+    }
+
     /// Notes that the user reads the quantities of the device at the end of each point.
     fn note_outputs(&mut self) {
         let module = self.module;

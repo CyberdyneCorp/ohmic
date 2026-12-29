@@ -251,6 +251,7 @@ impl Tracer<'_> {
                 Cell::Whole(id) => id,
                 Cell::Text(_) => continue,
             };
+            let next = self.at_rest_without_draws(next);
             self.out.memory.kept[index].next = next;
         }
         Ok(())

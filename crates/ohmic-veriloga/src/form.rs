@@ -7,6 +7,8 @@
 
 use std::sync::Arc;
 
+use ohmic_base::Distribution;
+
 use crate::print::Format;
 use crate::problem::Problem;
 use crate::source::{Place, Sources};
@@ -490,6 +492,8 @@ pub enum ExprKind {
         /// More values for the method.
         arguments: Vec<ExprId>,
     },
+    /// A random number by the algorithm of the standard.
+    Random(Random),
     /// Whether one of these analyses runs, as a whole number.
     Analysis(Vec<Analysis>),
     /// A setting of the simulator by its name, a number or text.
@@ -520,6 +524,27 @@ pub struct Passed {
     pub value: Option<ExprId>,
     /// Where the result goes, for an output.
     pub target: Option<Target>,
+}
+
+/// The operands of [`ExprKind::Random`].
+#[derive(Clone, Copy, Debug)]
+pub struct Random {
+    /// The distribution, whose arguments follow in the order of the standard.
+    pub distribution: Distribution,
+    /// What the number follows from.
+    pub seed: Seed,
+    /// Up to two arguments. They are real for a real result, and whole numbers for a whole one.
+    pub arguments: [Option<ExprId>; 2],
+}
+
+/// The seed of a random number.
+#[derive(Clone, Copy, Debug)]
+pub enum Seed {
+    /// A variable, which gets the seed for the next number. If the text gives a parameter, a constant
+    /// or nothing, it is a variable that the checker has made for it.
+    Variable(Target),
+    /// A whole number, in the value of a declaration, where nothing comes after it.
+    Value(ExprId),
 }
 
 /// The operands of [`ExprKind::TimeIntegral`].
@@ -1047,7 +1072,19 @@ impl ExprKind {
             Self::SimulatorValue { default: value, .. } | Self::ThermalVoltage(value) => {
                 value.iter().copied().for_each(visit);
             }
+            Self::Random(random) => random.operands().for_each(visit),
         }
+    }
+}
+
+impl Random {
+    /// The index of the seed in its array or its value, and the arguments.
+    fn operands(&self) -> impl Iterator<Item = ExprId> {
+        let seed = match self.seed {
+            Seed::Variable(target) => target.item,
+            Seed::Value(value) => Some(value),
+        };
+        [seed, self.arguments[0], self.arguments[1]].into_iter().flatten()
     }
 }
 

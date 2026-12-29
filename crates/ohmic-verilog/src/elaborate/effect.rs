@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use ohmic_base::Distribution;
 use ohmic_veriloga::{Place, Problem, code};
 
 use super::Elaborator;
@@ -13,7 +14,6 @@ use crate::design::{
 };
 use crate::number::INTEGER;
 use crate::problem::Checked;
-use crate::random::Distribution;
 use crate::tree::{Expr, ExprKind, Word};
 
 /// The greatest width that a format for reading can have.

@@ -967,3 +967,28 @@ fn a_script_finds_files_in_the_folders_of_sourcepath() {
     std::fs::remove_dir_all(&folder).unwrap();
     assert_eq!(shown.out, "found\n", "{:?}", shown.errors);
 }
+
+/// A model that draws a random number each microsecond goes on with the next one after a pause.
+#[test]
+fn a_pause_uses_up_no_random_number() {
+    let model = "`include \"disciplines.vams\"\nmodule noisy(a);\ninout a;\nelectrical a;\n\
+                 integer s = 3; real x;\nanalog begin\n\
+                 @(timer(0, 1u)) x = $rdist_normal(s, 0, 1);\nV(a) <+ x;\nend\nendmodule\n";
+    let path = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("noisy.va");
+    std::fs::write(&path, model).unwrap();
+    let circuit =
+        format!("Noise\n.hdl \"{}\"\n.model own noisy\nN1 a own\nR1 a 0 1k\n", path.display());
+    let samples = "foreach at 0.5u 1.5u 2.5u 3.5u 4.5u\nmeas tran x find v(a) at=$at\n\
+                   echo = $&x\nend";
+    let whole = run(&circuit, &format!("tran 0.1u 5u\n{samples}")).1;
+    let paused = "stop when time = 1.23u\nstop when time = 3u\ntran 0.1u 5u\nresume\nresume";
+    let parts = run(&circuit, &format!("{paused}\n{samples}")).1;
+    let values = |shown: &Shown| -> Vec<String> {
+        assert_eq!(shown.errors, [""; 0]);
+        shown.out.lines().filter(|line| line.starts_with("= ")).map(str::to_owned).collect()
+    };
+    let mut different = values(&whole);
+    assert_eq!(different, values(&parts));
+    different.dedup();
+    assert_eq!(different.len(), 5, "{different:?}");
+}

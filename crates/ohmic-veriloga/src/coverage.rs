@@ -184,6 +184,8 @@ fn count_text(tokens: &[Lexeme], names: &Names, module: &Module) -> Counts {
             "while" | "for" => add("loop"),
             "idt" | "idtmod" => add("idt"),
             "laplace_nd" | "laplace_np" | "laplace_zd" | "laplace_zp" => add("laplace"),
+            _ if word.starts_with("$dist_") || word.starts_with("$rdist_") => add("random"),
+            "$random" | "$arandom" => add("random"),
             "white_noise" | "flicker_noise" | "noise_table" | "noise_table_log" => add("noise"),
             "$strobe" | "$display" | "$write" | "$monitor" | "$debug" | "$info" | "$warning"
             | "$error" | "$fatal" => add("print"),
@@ -232,6 +234,7 @@ fn count_expr(expr: &Expr, add: &mut dyn FnMut(&'static str)) {
             add("access");
         }
         ExprKind::Noise(_) => add("noise"),
+        ExprKind::Random(_) => add("random"),
         ExprKind::Limit { .. } => add("$limit"),
         ExprKind::Analysis(_) => add("analysis"),
         ExprKind::SimulatorValue { .. } if expr.value_type == crate::form::Type::Text => {
@@ -313,7 +316,11 @@ fn count_form(module: &Module) -> Counts {
     }
     module.multiplier_aliases.iter().for_each(|_| add("="));
     module.functions.iter().for_each(|_| add("function"));
-    for variable in module.variables.iter().filter(|variable| !variable.initial.is_empty()) {
+    // The hidden seeds of random numbers have a value that nobody assigns in the text.
+    let is_written = |variable: &&crate::form::Variable| {
+        !variable.initial.is_empty() && !variable.name.starts_with("the seed of")
+    };
+    for variable in module.variables.iter().filter(is_written) {
         add("=");
         roots.extend(&variable.initial);
     }

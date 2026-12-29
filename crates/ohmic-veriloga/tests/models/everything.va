@@ -57,7 +57,9 @@ module everything #(parameter real head = 1.0) (d, g, s, b, dt);
     (* desc = "Resistance", units = "Ohm", multiplicity = "divide" *) real ron;
     real vgs, vds, vov, qg, gm, temp, table_[last:0];
     real start = 0.25;
-    integer i, flag, bits, crossings;
+    integer i, flag, bits, crossings, seed;
+    real drawn[0:3];
+    localparam real part = $rdist_uniform(3, 0, 1);
     string message;
 
     analog function real clip;
@@ -90,6 +92,12 @@ module everything #(parameter real head = 1.0) (d, g, s, b, dt);
             temp = $temperature + (`P_CELSIUS0 - 273.15);
             for (i = 0; i <= last; i = i + 1)
                 table_[i] = i * `SCALE;
+            seed = 5;
+            for (i = 0; i <= 3; i = i + 1)
+                drawn[i] = $rdist_normal(seed, vt0, 1m) + $rdist_uniform(mode, 0, 1);
+            drawn[0] = $rdist_exponential(seed, 1) + $rdist_poisson(seed, 2) + $rdist_chi_square(seed, 2);
+            drawn[1] = $rdist_t(seed, 2) + $rdist_erlang(seed, 2, 1) + $dist_uniform(seed, 0, 9);
+            bits = $random + $arandom(7) + $dist_normal(seed, 0, 9);
         end
         @(final_step or initial_step("ac", "noise")) flag = flag + 1;
 
@@ -129,7 +137,7 @@ module everything #(parameter real head = 1.0) (d, g, s, b, dt);
         Pwr(b_heat) <+ Temp(b_heat) / 100 - ids * vds;
         V(found) : potential(d, s) == flow(b_rd) * 1;
         Wr(w) <+ ln(exp(1)) + log(10) + $sin(0) * cos(0) + tan(0) + asin(0) + acos(1) + atan(0)
-            + sinh(0) + cosh(0) + asinh(0) + acosh(1) + atanh(0) + $abstime + start;
+            + sinh(0) + cosh(0) + asinh(0) + acosh(1) + atanh(0) + $abstime + start + part * drawn[3];
         if ($port_connected(dt));
 
         $strobe("ids=%-10.3g|%5d|%%|%s", ids, bits, message, local_);

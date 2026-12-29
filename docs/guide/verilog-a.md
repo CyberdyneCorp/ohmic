@@ -110,13 +110,14 @@ This is the part of the Verilog-AMS standard 2.4 for compact models:
 | Functions | All of the mathematical ones, functions of the model, `limexp` |
 | Limits | `$limit` with `pnjlim`, `fetlim` or a function of the model |
 | Noise | `white_noise`, `flicker_noise`, `noise_table` with its points in the text, correlated sources |
+| Random numbers | `$rdist_normal` and its relatives, `$random`, `$arandom`, see [below](#random-numbers) |
 | Surroundings | `$temperature`, `$vt`, `$abstime`, `$mfactor`, `$simparam`, `$param_given`, `$port_connected`, `analysis` |
 | Messages | `$strobe`, `$display`, `$write`, `$monitor`, `$debug`, `$info`, `$warning`, `$error`, `$fatal` |
 | Control | `$finish`, `$stop`, `$bound_step`, `$discontinuity` |
 | Preprocessor | Macros with arguments, `` `ifdef ``, `` `include `` |
 
 Refused by name: `ac_stim`, the `zi_` filters, the event `absdelta`, `genvar`, `generate`, vectors of nodes, arrays of modules,
-arrays with several dimensions, random numbers, files, and everything digital.
+arrays with several dimensions, `paramset`, files, and everything digital.
 
 ## Modules inside modules
 
@@ -242,6 +243,47 @@ ended with.
 A model that fires again and again without time in between stops the analysis with a message, and so do more than a million edges that wait in the
 `transition` functions of all devices of one module, or 4 million points in their `absdelay` functions. A delay that changes remembers
 as much as its `maxdelay` allows.
+
+### Random numbers
+
+Eight resistors that differ by 1 %, each time by the same amounts for the same seed:
+
+```verilog
+parameter integer seed = 1;
+integer s, i;
+real r[0:7];
+analog begin
+    @(initial_step) begin
+        s = seed;
+        for (i = 0; i < 8; i = i + 1) r[i] = $rdist_normal(s, 1k, 10);
+    end
+    // ...
+end
+```
+
+| Function | Gives |
+| --- | --- |
+| `$rdist_uniform(seed, start, end)` | A number between `start` and `end`, all equally likely |
+| `$rdist_normal(seed, mean, deviation)` | The bell curve |
+| `$rdist_exponential(seed, mean)` | The time to the next event, if events come at any time |
+| `$rdist_poisson(seed, mean)` | How many of such events happen |
+| `$rdist_chi_square(seed, degrees)`, `$rdist_t(seed, degrees)` | The distributions of statistical tests, with whole degrees of freedom |
+| `$rdist_erlang(seed, stages, mean)` | The time to the last one of several events |
+| `$dist_uniform` and so on, with the same arguments | Whole numbers |
+| `$random(seed)`, `$arandom(seed)` | Any whole number of 32 bits with a sign. The seed may be missing |
+
+- **The seed** is an `integer` variable, and each call changes it to the seed of the next number. It can also be a parameter or a constant. Then each such
+  call in the text has a hidden seed of its own, which begins with that value: `$rdist_normal(1, 0, 1)` in a loop gives different numbers, and written twice it
+  gives the same ones. All calls without a seed share one, which begins with 0.
+- **The same numbers in each run**, on each computer, at each point of `.step` and with any time step. They are those of digital Verilog, whose
+  algorithm the standard prescribes.
+- **Two elements of one model have the same numbers.** Give them different seeds in the netlist, or `.model` cards.
+- **Draw at an event.** What `@(initial_step)`, `analog initial` or a declaration draws stays for the whole analysis, and works in all of them.
+  In a declaration the seed must be a parameter or a constant. An event such as `timer` draws one number each time, whatever the steps around it are.
+- **Outside of an event** each point in time has a new number, and Ohmic warns: how often that is depends on the time steps, so it is no noise with a known
+  spectrum. Operating points, `.dc` and small signals use up none and share the first. A seed that is calculated from the solution is an error there.
+- **Limits.** `start` lies below `end`, and means, degrees and stages above zero, as the standard asks. A mean of `$rdist_poisson` and the stages end at 500, and
+  degrees of freedom at 10000. The last argument `"global"` or `"instance"` is for a `paramset`, which is not supported.
 
 ## What to know
 

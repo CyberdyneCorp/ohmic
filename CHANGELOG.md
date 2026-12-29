@@ -42,6 +42,9 @@ the crates. All crates have the same version.
 - Models of the timer 555, in Verilog-A and with a digital latch in Verilog-AMS, and of the op-amp 741, with netlists and a test bench in `examples`. Two
   lessons build them, and the front page has them with knobs, formulas beside the simulated values.
 
+- Random numbers in analog code: `$rdist_normal` and its relatives, `$dist_normal` and so on, `$random` and `$arandom`, see
+  [the guide](docs/guide/verilog-a.md#random-numbers).
+
 ### Changed
 
 - `$error` in Verilog-A no longer ends the analysis. The run fails with exit code 1, as after an `$error` in SystemVerilog.

@@ -54,7 +54,7 @@ models have code for one simulator only: VBIC 1.3 of the IHP kit uses `$limit` o
   standard wants.
 
 **Not supported**, each refused by its name: `ac_stim`, the `zi_` filters, the event `absdelta`, arrays of modules, `genvar` and generated parts, vectors of nodes,
-arrays with several dimensions or as arguments, random numbers, files, tables from files, names in other scopes,
+arrays with several dimensions or as arguments, files, tables from files, names in other scopes,
 `paramset`, and everything digital.
 
 ### Modules inside modules
@@ -205,6 +205,21 @@ instances apart. The rest is in `crates/ohmic-verilog/MIXED.md`. `absdelta` is s
 
 **Messages.** The engine asks for `remarks` at finished points. Those of `$error` and `$fatal` that follow from parameters refuse the device while
 the netlist is loaded.
+
+### Random numbers
+
+A draw is two operations without side effects on a seed and a shape: the number, and the seed after it. The seed is a variable like others, so
+what is said above about kept variables holds for it: only points that stand change it, and no iteration, step that is taken back, thread or order of
+devices can use up a number. The generator is `Distribution` in `ohmic-base`, the one of clause 17.9.3 of IEEE 1364-2005, which digital Verilog has too.
+
+- `trace/random.rs` makes the number from a draw of the standard distribution, by a sum and a product. So its slope by a mean that follows a voltage is
+  exact, and the drawn part has none. The bits are those of the published algorithm.
+- With a seed that is a parameter or a constant, `check/random.rs` declares a hidden variable for the seed, one for each place in the text and each instance.
+  Copies from a `genvar` loop have the same place, and share it. All calls without a seed share one that begins at 0.
+- In a parameter or before the first point the draw is a fixed number, and costs nothing afterwards.
+- Outside of events, a seed that is kept gives a new number at each point, with a warning. A seed that moves with the solution is an error: the number would
+  jump between two iterations. `Operation::Advance` holds the seeds after and before the draw. Points at rest take the second one, so that `.ac`
+  sees the number of its operating point.
 
 ## Limits against hostile text
 
