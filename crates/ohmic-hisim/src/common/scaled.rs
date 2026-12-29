@@ -38,11 +38,25 @@ impl Scaled {
         [base, by_length, by_width, by_area]: [&'static str; 4],
         default: f64,
     ) -> SimResult<Self> {
+        Self::read_or(reader, [base, by_length, by_width, by_area], Self::fixed(default))
+    }
+
+    /// One that does not depend on the size.
+    pub(crate) fn fixed(base: f64) -> Self {
+        Self { base, by_length: 0.0, by_width: 0.0, by_area: 0.0 }
+    }
+
+    /// Reads the four parameters, each with that of `other` as its default.
+    pub(crate) fn read_or(
+        reader: &mut Reader<'_>,
+        [base, by_length, by_width, by_area]: [&'static str; 4],
+        other: Self,
+    ) -> SimResult<Self> {
         Ok(Self {
-            base: reader.or(&[base], default)?,
-            by_length: reader.or(&[by_length], 0.0)?,
-            by_width: reader.or(&[by_width], 0.0)?,
-            by_area: reader.or(&[by_area], 0.0)?,
+            base: reader.or(&[base], other.base)?,
+            by_length: reader.or(&[by_length], other.by_length)?,
+            by_width: reader.or(&[by_width], other.by_width)?,
+            by_area: reader.or(&[by_area], other.by_area)?,
         })
     }
 

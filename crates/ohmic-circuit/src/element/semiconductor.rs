@@ -289,7 +289,9 @@ impl Elaborator {
         let is_thermal = parts.args.positional.iter().any(
             |value| matches!(value, ohmic_syntax::Value::Word(word) if word.text == "thermal"),
         );
-        if ohmic_bsim::is_on_insulator(model) && (4..=7).contains(&count) {
+        let has_fitting_count = (ohmic_bsim::is_on_insulator(model) && (4..=7).contains(&count))
+            || (ohmic_hisim::is_high_voltage(model) && (4..=6).contains(&count));
+        if has_fitting_count {
             return Some(());
         }
         let needs = match (is_power(model), is_thermal) {
@@ -297,6 +299,9 @@ impl Elaborator {
             (false, _) if ohmic_bsim::is_on_insulator(model) => {
                 "four to seven nodes: drain, gate, source, substrate, contact of the body, body \
                  and temperature"
+            }
+            (false, _) if ohmic_hisim::is_high_voltage(model) => {
+                "four to six nodes: drain, gate, source, bulk, substrate and temperature"
             }
             (false, _) => "four nodes: drain, gate, source and bulk",
             (true, false) if count == 3 => return Some(()),

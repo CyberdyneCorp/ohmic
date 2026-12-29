@@ -10,7 +10,7 @@ use super::card::Card;
 use super::instance::Instance;
 use super::parameters::{Plain, Sized};
 use crate::common::constants::{CHARGE, INTRINSIC, ROOM_SLOPE, SILICON, VACUUM};
-use crate::common::{SMALL, above, beyond, under};
+use crate::common::{SMALL, Stress, above, beyond, under};
 
 /// Micrometres per metre.
 const MICRO: f64 = 1e6;
@@ -113,41 +113,15 @@ struct Doping {
     phonon: f64,
 }
 
-/// The mean length of diffusion for this element, and the one that the
-/// parameters refer to.
-fn diffusion(plain: &Plain, instance: &Instance) -> (Option<f64>, f64) {
-    let half = 0.5 * instance.channel.length;
-    let reference = 2.0 / (1.0 / (plain.saref + half) + 1.0 / (plain.sbref + half));
-    let [a, b, distance] = instance.stress;
-    let fingers = instance.fingers;
-    let applies = a > 0.0 && b > 0.0 && (fingers == 1.0 || (fingers > 1.0 && distance > 0.0));
-    if !applies {
-        return (None, reference);
-    }
-    let mut sum = 0.0;
-    let mut offset = 0.0;
-    let mut finger = 0.0;
-    while finger < fingers {
-        sum += 1.0 / (a + half + offset) + 1.0 / (b + half + offset);
-        offset += distance + instance.channel.length;
-        finger += 1.0;
-    }
-    (Some(2.0 * fingers / sum), reference)
-}
-
-/// The factor of the stress of the isolation on a parameter, from the three
-/// parameters for it.
-fn by_stress((own, reference): (Option<f64>, f64), [length, share, power]: [f64; 3]) -> f64 {
-    let Some(own) = own else { return 1.0 };
-    let share = 1.0 / (1.0 + share);
-    let at = |distance: f64| 1.0 + share * (length / distance).powf(power);
-    at(own) / at(reference)
-}
-
 impl Doping {
     fn new(card: &Card, p: &Sized, instance: &Instance, [lg, wg]: [f64; 2], gate: f64) -> Self {
         let plain = &card.plain;
-        let stress = diffusion(plain, instance);
+        let stress = Stress::new(
+            [plain.saref, plain.sbref],
+            instance.channel.length,
+            instance.fingers,
+            instance.stress,
+        );
         let mut phonon = p.mueph1;
         let (mut substrate, mut pocket) = (p.nsubc, p.nsubp);
         let mut extra = plain.npext * (1.0 + plain.npextw / wg.powf(plain.npextwp));
@@ -173,11 +147,11 @@ impl Doping {
         }
         let at_edge = pocket
             * (1.0 + plain.nsubpw / wg.powf(plain.nsubpwp))
-            * by_stress(stress, [p.nsubpsti1, p.nsubpsti2, p.nsubpsti3]);
+            * stress.factor([p.nsubpsti1, p.nsubpsti2, p.nsubpsti3]);
         let narrow = (1.0 + plain.nsubcw / wg.powf(plain.nsubcwp))
             * (1.0 + plain.nsubcw2 / wg.powf(plain.nsubcwp2));
         substrate *= under(narrow, plain.nsubcmax / substrate, 0.01);
-        substrate *= by_stress(stress, [p.nsubcsti1, p.nsubcsti2, p.nsubcsti3]);
+        substrate *= stress.factor([p.nsubcsti1, p.nsubcsti2, p.nsubcsti3]);
         let lp = plain.lp;
         let mut average = if gate > lp {
             (substrate * (gate - lp) + at_edge * lp) / gate
@@ -293,9 +267,14 @@ impl Size {
             return Err(device_error(name, message));
         }
         let whole_width = width * instance.fingers;
-        let stress = diffusion(plain, instance);
+        let stress = Stress::new(
+            [plain.saref, plain.sbref],
+            instance.channel.length,
+            instance.fingers,
+            instance.stress,
+        );
         let phonon = doping.phonon;
-        let mobile = by_stress(stress, [p.muesti1, p.muesti2, p.muesti3]);
+        let mobile = stress.factor([p.muesti1, p.muesti2, p.muesti3]);
         let fermi = |doping: f64| 2.0 / ROOM_SLOPE * (doping / INTRINSIC).ln();
         let depletion = |doping: f64| (2.0 * SILICON / CHARGE / doping).sqrt();
         let permittivity = VACUUM * plain.kappa;

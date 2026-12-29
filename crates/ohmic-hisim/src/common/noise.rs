@@ -9,9 +9,6 @@ use super::constants::{CHARGE, ROUNDING};
 use super::inversion::slowing;
 use super::maths::beyond;
 
-/// Velocity in m/s at which the thermal noise takes the carriers as saturated.
-const VELOCITY: f64 = 1e5;
-
 /// The noise of one transistor, without its multiplier.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Noise {
@@ -59,6 +56,8 @@ pub(crate) struct Carriers {
     pub(crate) current: f64,
     /// Voltage of the drain.
     pub(crate) drain: f64,
+    /// Velocity in m/s at which the thermal noise takes the carriers as saturated.
+    pub(crate) saturated: f64,
 }
 
 impl Carriers {
@@ -88,7 +87,7 @@ impl Carriers {
         let [low, here] = self.mobility;
         let length = self.length;
         let along = self.along / length;
-        let speed = low * along / VELOCITY;
+        let speed = low * along / self.saturated;
         let at_drain = if bb == 1.0 || bb == 2.0 {
             low / slowing(Dual::<0>::constant(speed), bb).value
         } else {

@@ -29,6 +29,7 @@ impl Law {
             field: channel.mobility.field.value,
             current: channel.current.value,
             drain: frame.volts.drain.value,
+            saturated: 1e5,
         };
         let thermal = choices.thermal.then(|| carriers.thermal(card.plain.bb));
         let (thermal, at_drain) = thermal.unwrap_or_default();

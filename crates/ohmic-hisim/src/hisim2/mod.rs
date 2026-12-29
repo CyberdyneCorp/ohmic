@@ -21,12 +21,14 @@ mod voltages;
 mod wiring;
 
 use ohmic_base::SimResult;
-use ohmic_device::{BuildWarning, DeviceBatch, ElementSpec, Layout, ModelCard, Options};
-use ohmic_models::kit::{Reader, Shared, note_ignored, push, required_card};
+use ohmic_device::{BuildWarning, DeviceBatch, ElementSpec, Layout, Options};
+use ohmic_models::kit::{Reader, Shared, push, required_card};
 
 use card::Card;
 use device::Transistor;
 pub(crate) use instance::NUMBERS;
+
+use crate::notes::note_card;
 
 /// Collects the transistors of a circuit.
 #[derive(Default)]
@@ -51,7 +53,9 @@ impl Builder {
             Card::read(&spec.name, card)
         })?;
         if is_new {
-            note_card(spec, source, card.idle(), warnings)?;
+            let mut reader = Reader::model(&spec.name, source);
+            Card::parse(&mut reader, source)?;
+            note_card(spec, source, &reader, card.idle(), warnings);
         }
         self.transistors.push(Transistor::new(spec, card, options, layout)?);
         Ok(())
@@ -65,32 +69,4 @@ impl Builder {
     ) -> SimResult<()> {
         push(batches, self.transistors, options)
     }
-}
-
-/// Adds the warnings about one card: parameters that the model does not have, and
-/// those without an effect.
-fn note_card(
-    spec: &ElementSpec,
-    card: &ModelCard,
-    idle: &[(&'static str, &'static str)],
-    warnings: &mut Vec<BuildWarning>,
-) -> SimResult<()> {
-    let mut reader = Reader::model(&spec.name, card);
-    Card::parse(&mut reader, card)?;
-    note_ignored(spec, Some(&card.name), &card.params, warnings);
-    let mut add = |name: &str, message: String| {
-        warnings.push(BuildWarning {
-            instance: spec.name.clone(),
-            model: Some(card.name.clone()),
-            parameter: name.to_owned(),
-            message,
-        });
-    };
-    for name in reader.leftover() {
-        add(name, format!("`{name}` has no effect: the model has no such parameter"));
-    }
-    for (name, why) in idle {
-        add(name, format!("`{name}` has no effect: {why}"));
-    }
-    Ok(())
 }

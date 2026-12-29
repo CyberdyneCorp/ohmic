@@ -48,7 +48,7 @@ impl Law {
         let mobile = -at_source.current;
         let drift = doping.drift(&at_source, &at_drain, rise, 0.08);
         let mobility = self.doped_surface_mobility(card, mobile, rise, drift);
-        let resistive = doping.resistive(&source_end, &source, mode);
+        let resistive = doping.resistive(&source_end, &source, mode, [0.1, 1e-20, 1e-14]);
         let half = |sum: Dual<N>| -0.5 * sum;
         let electrons = at_source.electrons + at_drain.electrons;
         let bulk =

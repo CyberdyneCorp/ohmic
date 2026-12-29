@@ -9,8 +9,9 @@ use super::card::Card;
 use super::channel::Channel;
 use super::law::Law;
 use super::threshold::Frame;
-use crate::common::constants::{CHARGE, ROUNDING, SILICON};
-use crate::common::tunnelling::{cubic_onset, tunnelled};
+use crate::common::constants::{CHARGE, ROUNDING};
+use crate::common::impact::Impact;
+use crate::common::tunnelling::{Through, cubic_onset, to_diffusion, tunnelled};
 use crate::common::{SMALL, above_zero};
 
 /// Lowest voltage across the oxide that a charge makes: `VgVt_small`.
@@ -28,14 +29,19 @@ impl Law {
         if !channel.conducts || !card.choices.impact || self.p.sub1 <= 0.0 {
             return Dual::constant(0.0);
         }
-        let gate = size.impact.by_gate * channel.surface.gate;
-        let charge = CHARGE * heat.doping * SILICON / (size.oxide * size.oxide);
-        let inner = 1.0 + 2.0 / charge * (gate - heat.volts - size.impact.by_bulk * frame.bulk);
-        let saturation = gate + charge * (1.0 - (above_zero(inner, 1e-3) + SMALL).sqrt());
-        let share = size.gate_length / (size.impact.length + size.gate_length);
-        let across = self.p.svds * frame.drain + channel.balanced - share * saturation;
-        let across = above_zero(across, 1e-3) + SMALL;
-        size.impact.factor * across * channel.current * (-size.impact.exponent / across).exp()
+        let ratio = Impact {
+            gate: size.impact.by_gate * channel.surface.gate,
+            bulk: size.impact.by_bulk * frame.bulk,
+            volts: Dual::constant(heat.volts),
+            drain: self.p.svds * frame.drain + channel.balanced,
+            share: size.gate_length / (size.impact.length + size.gate_length),
+            doping: heat.doping,
+            oxide: size.oxide,
+            factor: size.impact.factor,
+            exponent: size.impact.exponent,
+        }
+        .ratio();
+        ratio * channel.current
     }
 
     /// What the current `impact` adds to the channel by raising the bulk: `ibpc1`.
@@ -68,9 +74,11 @@ impl Law {
         }
         let volts = &frame.volts;
         let half = 0.5 * self.through_channel(card, frame, channel);
+        let of_ends = [self.p.glksd1, self.p.glksd2, card.plain.glksd3];
+        let to_ends = |volts| self.size.whole_width * to_diffusion(volts, card.plain.tox, of_ends);
         [
-            half + self.to_diffusion(card, volts.gate),
-            half + self.to_diffusion(card, volts.gate - volts.drain),
+            half + to_ends(volts.gate),
+            half + to_ends(volts.gate - volts.drain),
             -self.bulk_to_gate(card, frame),
         ]
     }
@@ -97,27 +105,21 @@ impl Law {
             channel.mobility.field
         };
         let field = across / plain.tox * (1.0 + along / plain.gleak5);
-        let onset = (above_zero(frame.gate, 1e-3) - plain.vzadd0) / 0.1;
-        let onset = 1.0 - (1.0 + onset.square()).recip();
-        let field = above_zero(field, 1e-2) * onset + SMALL;
         let area = size.length * size.whole_width;
         let [root, cube] = self.heat.tunnel_gap;
-        let charge = (channel.mobile + size.oxide * LEAST_OVERDRIVE) / self.heat.charge;
-        // The layer of a doped channel can have less electrons than donors.
-        if charge.value <= 0.0 {
-            return Dual::constant(0.0);
+        let current = Through {
+            field,
+            gate: frame.gate,
+            added: plain.vzadd0,
+            charge: (channel.mobile + size.oxide * LEAST_OVERDRIVE) / self.heat.charge,
+            root: Dual::constant(root),
+            cube: Dual::constant(cube),
+            factor: p.gleak1,
+            barrier: p.gleak2,
         }
-        let factor = p.gleak1 / root * CHARGE * area * plain.gleak7 / (plain.gleak7 + area);
-        let by_drain = p.gleak6 / (p.gleak6 + frame.drain);
-        factor * by_drain * charge.sqrt() * tunnelled(field, Dual::constant(p.gleak2 * cube), 1.0)
-    }
-
-    /// From the gate to source or drain, by the voltage between them.
-    fn to_diffusion<const N: usize>(&self, card: &Card, volts: Dual<N>) -> Dual<N> {
-        let (tox, p) = (card.plain.tox, &self.p);
-        let growth = (tox * (card.plain.glksd3 - p.glksd2 * volts)).exp();
-        let current = p.glksd1 / 1e6 * self.size.whole_width * growth * (volts / tox).square();
-        if volts.value >= 0.0 { current } else { -current }
+        .current();
+        let share = plain.gleak7 / (plain.gleak7 + area) * area;
+        current * share * p.gleak6 / (p.gleak6 + frame.drain)
     }
 
     /// From the bulk to the gate: `Igb`.

@@ -24,6 +24,14 @@ pub(crate) fn lower<const N: usize>(x: Dual<N>, limit: f64, delta: f64) -> Dual<
     0.5 * (room + root) + limit
 }
 
+/// [`lower`] with a limit that follows the voltages.
+pub(crate) fn above_limit<const N: usize>(x: Dual<N>, limit: Dual<N>, delta: f64) -> Dual<N> {
+    let room = x - limit - delta;
+    let slope = if limit.value * delta < 0.0 { -4.0 * delta } else { 4.0 * delta };
+    let root = (room.square() + limit.chain(limit.value * slope, slope)).sqrt();
+    0.5 * (room + root) + limit
+}
+
 /// `x` where it is above zero, and close to zero elsewhere.
 pub(crate) fn above_zero<const N: usize>(x: Dual<N>, delta: f64) -> Dual<N> {
     let square = 4.0 * delta * delta;
@@ -74,6 +82,23 @@ pub(crate) fn declining<const N: usize>(x: Dual<N>) -> Dual<N> {
     x.chain(share, -slope * share * share)
 }
 
+/// `x`, but bent from `from` on so that it stays below `most`, and the derivative
+/// of that by `x`.
+pub(crate) fn flattened<const N: usize>(
+    x: Dual<N>,
+    from: Dual<N>,
+    most: Dual<N>,
+) -> (Dual<N>, Dual<N>) {
+    if x.value <= from.value {
+        return (x, Dual::constant(1.0));
+    }
+    let room = most - from;
+    let x = (x - from) / room;
+    let sum = 1.0 + x * (1.0 + x * (1.0 + x * (1.0 + x)));
+    let slope = 1.0 + x * (2.0 + x * (3.0 + x * 4.0));
+    (from + room * (1.0 - sum.recip()), slope / sum.square())
+}
+
 /// What is added to a voltage so that a function of it is symmetric where `x`,
 /// half the voltage from source to drain, is zero. It is `most` there and
 /// declines with `x`.
@@ -88,6 +113,19 @@ pub(crate) fn balanced<const N: usize>(x: Dual<N>, most: f64) -> Dual<N> {
         sum = sum * ratio + term;
     }
     x.chain(most / sum, -2.0 * slope / (sum * sum))
+}
+
+/// `exp(x)` by a polynomial, and zero below -3.
+pub(crate) fn gentle_exp<const N: usize>(x: Dual<N>) -> Dual<N> {
+    let v = x.value;
+    let (third, fourth) =
+        if v < 0.0 { (1.0 / 27.0, 0.0) } else { (0.040_205_293_451_395_1, 0.148_148_111_111_111) };
+    if v < -3.0 {
+        return Dual::constant(0.0);
+    }
+    let value = 1.0 + v * (1.0 + v * (1.0 / 3.0 + v * (third + v * fourth)));
+    let slope = 1.0 + v * (2.0 / 3.0 + v * (3.0 * third + v * 4.0 * fourth));
+    x.chain(value, slope)
 }
 
 /// `x` to a constant power, and zero at zero.

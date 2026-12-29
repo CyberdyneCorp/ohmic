@@ -11,19 +11,22 @@
 //! | `level` | `version` | Model |
 //! | --- | --- | --- |
 //! | 68 | none, 2.8.0 | HiSIM2 2.8.0 |
+//! | 73 | none, 2.2.0 | HiSIM_HV 2.2.0 |
 //!
 //! A parameter of a card that the model does not know adds a warning, because
 //! the cards of foundries often carry parameters of other simulators.
 
 mod common;
 mod hisim2;
+mod hisimhv;
+mod notes;
 mod version;
 
 use ohmic_base::SimResult;
 use ohmic_device::{BuildWarning, DeviceBatch, ElementSpec, Layout, ModelCard, Options};
 use ohmic_models::kit::required_card;
 
-pub use version::{is_binned_level, is_hisim};
+pub use version::{is_binned_level, is_high_voltage, is_hisim};
 
 use version::Version;
 
@@ -42,11 +45,9 @@ pub struct InstanceNames {
 /// a model of this crate.
 #[must_use]
 pub fn instance_names(card: &ModelCard) -> Option<InstanceNames> {
-    is_hisim(card).then_some(InstanceNames {
-        numbers: &hisim2::NUMBERS,
-        lists: &["ic"],
-        flags: &["off"],
-    })
+    let numbers: &'static [&'static str] =
+        if is_high_voltage(card) { &hisimhv::NUMBERS } else { &hisim2::NUMBERS };
+    is_hisim(card).then_some(InstanceNames { numbers, lists: &["ic"], flags: &["off"] })
 }
 
 /// Builds elements whose card [`is_hisim`], and sets their temperature.
@@ -60,14 +61,17 @@ pub fn build(
     warnings: &mut Vec<BuildWarning>,
 ) -> SimResult<Vec<Box<dyn DeviceBatch>>> {
     let mut hisim2 = hisim2::Builder::default();
+    let mut hisimhv = hisimhv::Builder::default();
     for spec in elements {
         layout.begin_device();
         let card = required_card(spec, &["nmos", "pmos"])?;
         match Version::of(&spec.name, card)? {
             Version::Hisim2 => hisim2.add(spec, options, layout, warnings)?,
+            Version::HisimHv => hisimhv.add(spec, options, layout, warnings)?,
         }
     }
     let mut batches = Vec::new();
     hisim2.finish(options, &mut batches)?;
+    hisimhv.finish(options, &mut batches)?;
     Ok(batches)
 }

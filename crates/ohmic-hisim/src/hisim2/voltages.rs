@@ -7,6 +7,7 @@ use ohmic_models::kit::Dual;
 
 use super::card::Card;
 use super::law::{Law, Volts};
+use crate::common::flattened;
 
 /// The most negative voltage of the bulk that the equations take. What is beyond
 /// is continued by lines.
@@ -22,14 +23,7 @@ pub(super) struct Bound {
 /// A voltage of the bulk bent below the bound, and the derivative of that by the
 /// voltage.
 pub(super) fn bent<const N: usize>(bulk: Dual<N>, bound: Bound) -> (Dual<N>, Dual<N>) {
-    if bulk.value <= bound.from {
-        return (bulk, Dual::constant(1.0));
-    }
-    let room = bound.most - bound.from;
-    let x = (bulk - bound.from) / room;
-    let sum = 1.0 + x * (1.0 + x * (1.0 + x * (1.0 + x)));
-    let slope = 1.0 + x * (2.0 + x * (3.0 + x * 4.0));
-    (bound.from + room * (1.0 - sum.recip()), slope / sum.square())
+    flattened(bulk, Dual::constant(bound.from), Dual::constant(bound.most))
 }
 
 impl Law {

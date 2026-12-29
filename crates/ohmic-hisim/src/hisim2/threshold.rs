@@ -8,7 +8,7 @@ use ohmic_models::kit::Dual;
 use super::card::Card;
 use super::law::{Law, Volts};
 use crate::common::constants::{CHARGE, SILICON};
-use crate::common::{SMALL, above_zero, balanced, declining, lower, upper};
+use crate::common::{SMALL, above_zero, balanced, declining, gentle_exp, lower, upper};
 
 /// Bends of the threshold, the thickness, and the depletion of the gate.
 const THRESHOLD_BEND: f64 = 1e-3;
@@ -43,19 +43,6 @@ pub(super) struct Shift<const N: usize> {
     pub(super) total: Dual<N>,
     /// Voltage lost in the gate: `dPpg`.
     pub(super) in_gate: Dual<N>,
-}
-
-/// `exp(x)` by a polynomial, and zero below -3.
-fn gentle_exp<const N: usize>(x: Dual<N>) -> Dual<N> {
-    let v = x.value;
-    let (third, fourth) =
-        if v < 0.0 { (1.0 / 27.0, 0.0) } else { (0.040_205_293_451_395_1, 0.148_148_111_111_111) };
-    if v < -3.0 {
-        return Dual::constant(0.0);
-    }
-    let value = 1.0 + v * (1.0 + v * (1.0 / 3.0 + v * (third + v * fourth)));
-    let slope = 1.0 + v * (2.0 / 3.0 + v * (3.0 * third + v * 4.0 * fourth));
-    x.chain(value, slope)
 }
 
 /// The root of `x`, continued by a line below `knee`.

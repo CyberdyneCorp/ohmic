@@ -307,8 +307,11 @@ def measure(transistors, run, last, more):
         return [row for half in halves for row in measure(half, run, last, more)]
 
 
-def errors(row, right, share, skipped):
-    """The largest error of each kind: {kind: (error, name, ours, theirs)}."""
+def errors(row, right, share, skipped, rounding=0.0):
+    """The largest error of each kind: {kind: (error, name, ours, theirs)}.
+
+    `rounding` is how far off a conductance of `right` can be.
+    """
     worst = {}
     largest = {}
     for name, value in right.items():
@@ -319,12 +322,23 @@ def errors(row, right, share, skipped):
         if name in skipped:
             continue
         kind = name[0]
-        distance = max(abs(row[name] - value) - (2 * rest if kind == "i" else 0), 0)
+        allowed = {"i": 2 * rest, "g": rounding}.get(kind, 0.0)
+        distance = max(abs(row[name] - value) - allowed, 0.0)
         error = distance / max(abs(value), FLOORS[kind], share * largest[kind])
         error = error if math.isfinite(error) else math.inf
         if error >= worst.get(kind, (0.0,))[0]:
             worst[kind] = error, name, row[name], value
     return worst
+
+
+def nearer(row, right, own):
+    """`right` with those results of `own` that are nearer to `row`."""
+    near = {
+        name: value
+        for name, value in own.items()
+        if name not in right or abs(row[name] - value) < abs(row[name] - right[name])
+    }
+    return right | near
 
 
 def main():
@@ -386,25 +400,29 @@ def main():
                     refused[name] += 1
                 return [f"{name}: {result[-120:]}" for name, result in missing] if len(missing) == 1 else []
             good += 1
+            what = []
             for extra in (run.__name__ for run in more):
-                stops = [name for name, result in zip(programs, (row, right)) if result.pop(extra, None)]
+                reasons = [result.pop(extra, None) for result in (row, right)]
+                stops = [name for name, reason in zip(programs, reasons) if reason]
                 for name in stops:
                     failed[name] += 1
+                if stops == ["ohmic"]:
+                    what.append(f"{extra} only without ohmic: {reasons[0][-120:]}")
                 if stops:
                     right = {name: value for name, value in right.items() if name in row}
             found = errors(row, right, args.share, transistor.skipped())
             if found["g"][0] > args.limit:
-                again = right | joined(differences(transistor, runner("ngspice"), last), family.all("join"))
-                repaired = errors(row, again, args.share, transistor.skipped())
+                own = joined(differences(transistor, runner("ngspice"), last), family.all("join"))
+                again = nearer(row, right, own)
+                repaired = errors(row, again, args.share, transistor.skipped(), rounding=2e-12)
                 wrong += repaired["g"][0] <= args.limit
                 found["g"] = min(found["g"], repaired["g"])
             if family.all("charges") and found["c"][0] > args.limit:
                 own = charge_differences(transistor, runner("ngspice"), last)
-                repaired = errors(row, right | own, args.share, transistor.skipped() | (set(right) - set(own)))
+                repaired = errors(row, nearer(row, right, own), args.share, transistor.skipped() | (set(right) - set(own)))
                 if repaired and repaired["c"][0] <= args.limit:
                     wrong_charges += 1
                     found["c"] = repaired["c"]
-            what = []
             for kind, (error, name, mine, value) in found.items():
                 worst[kind] = max(worst.get(kind, (0.0, 0)), (error, index))
                 if error > args.limit * (10 if kind == "r" else 1):

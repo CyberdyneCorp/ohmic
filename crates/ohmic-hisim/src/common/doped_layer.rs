@@ -281,13 +281,20 @@ impl<const N: usize> Doping<N> {
     }
 
     /// The electrons that the resistance of the layer has, and those behind it:
-    /// `Qn_res0` and `Qn_bac0`, with the sign turned.
-    pub(crate) fn resistive(&self, end: &End<N>, at: &Potentials<N>, mode: Mode) -> [Dual<N>; 2] {
+    /// `Qn_res0` and `Qn_bac0`, with the sign turned. The bends are those of the
+    /// voltage at the surface, and the least width of the open part with its bend.
+    pub(crate) fn resistive(
+        &self,
+        end: &End<N>,
+        at: &Potentials<N>,
+        mode: Mode,
+        [bend, least, edge]: [f64; 3],
+    ) -> [Dual<N>; 2] {
         let zero = Dual::constant(0.0);
         let junction = self.junction(at.body, end.bulk);
         let below = self.junction_width(above_by(at.body - junction, zero, 0.1, 4), 1e-8);
-        let above = self.width(above_by(at.body - at.surface, zero, 0.1, 4));
-        let open = above_by(self.thickness - below - above, Dual::constant(1e-20), 1e-14, 4);
+        let above = self.width(above_by(at.body - at.surface, zero, bend, 4));
+        let open = above_by(self.thickness - below - above, Dual::constant(least), edge, 4);
         let potential =
             if mode == Mode::Full { at.surface } else { self.reference(junction, at.surface) };
         let potential = below_by(potential, end.volts, 0.8, 4);
