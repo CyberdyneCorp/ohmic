@@ -36,6 +36,10 @@ def test_the_analysis_finds_the_errors_of_a_known_converter(tmp_path: Path) -> N
     lines += [f"RAMP,{at},0,0,{code},0" for at, code in enumerate(ramp)]
     (tmp_path / "sar_adc_results.csv").write_text("\n".join(lines + ["SINE,0,0,0,1,0", "SINE,1,0,0,2,0"]))
     assert numbers(analyse(tmp_path, 4))[:4] == [-0.5, 0.5, -0.5, 0.0]
+    # N_SINE=0 leaves the ramp alone.
+    (tmp_path / "sar_adc_results.csv").write_text("\n".join(lines))
+    text = analyse(tmp_path, 4)
+    assert numbers(text) == [-0.5, 0.5, -0.5, 0.0] and "need a sine" in text
 
     codes = np.rint(sine * 1000).astype(int)
     lines = lines[:1] + [f"SINE,{at},0,0,{code},0" for at, code in enumerate(codes)]

@@ -491,6 +491,15 @@ fn the_converter_does_what_the_table_says() {
     }
 }
 
+/// Neither the longest ramp that the analysis in Python asks for nor its sine is cut off silently.
+#[test]
+fn the_netlist_of_the_converter_has_time_for_every_record() {
+    let stop = CONVERTER_DECK.lines().find_map(|line| line.strip_prefix(".tran 100n ")).unwrap();
+    let stop: f64 = stop.replace('m', "e-3").parse().unwrap();
+    let conversions = f64::from(8 * (1 << 16) + 256);
+    assert!(stop > conversions * f64::from(16 + 2) * 50e-9, "{stop}");
+}
+
 #[test]
 fn faults_of_the_converter_are_found() {
     let faults = [

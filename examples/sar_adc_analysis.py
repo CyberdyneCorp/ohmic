@@ -49,6 +49,9 @@ def main(path="sar_adc_results.csv", bits="10"):
         print(f"DNL {dnl.min():.2f} to {dnl.max():.2f} LSB, INL {inl.min():.2f} to {inl.max():.2f} LSB")
     else:
         print(f"DNL and INL need 8 samples of the ramp for each code: N_RAMP={8 * 2 ** int(bits)}")
+    if len(sine) == 0:
+        print("SNDR and the effective number of bits need a sine")
+        return
     ratio = signal_to_noise_and_distortion(sine)
     print(f"SNDR {ratio:.2f} dB, effective number of bits {(ratio - 1.76) / 6.02:.2f}")
 
