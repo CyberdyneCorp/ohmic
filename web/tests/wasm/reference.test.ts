@@ -242,17 +242,20 @@ test.each([
   const others = Array.from({ length: contacts - 1 }, (_, index) => index + 2);
   const electrodes = others.map((number) => `electrode num=${number} ix.l=${number} ix.h=${number} iy.h=1`);
   const own = { ...CARDS, options: "options defw=10u" };
+  // The gate and the interface of these cards need an insulator.
+  const corner = ["domain num=2 material=2 ix.h=2 iy.h=2", "material num=2 oxide"];
   const said = (...more: string[]) =>
     deviceMessages(element, model, [
       "x.mesh loc=0 n=1",
       "y.mesh loc=0 n=1",
       ...Object.values(own),
       ...Object.values(PLANE),
+      ...corner,
       ...electrodes,
       ...more,
     ]);
   expect(said()).toBe("");
-  expect(said("models surfmob transmob matchmob")).toBe("");
+  expect(said("models surfmob transmob matchmob", "interface domain=1 neighbor=2 layer.width=0")).toBe("");
   expect(said("bogus num=1")).toContain("there is no card `bogus`");
 });
 
