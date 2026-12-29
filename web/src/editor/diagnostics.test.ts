@@ -18,7 +18,7 @@ test("places of the simulator are places of CodeMirror", async () => {
     expect(state.doc.lineAt(from).number).toBe(place?.line);
     return state.sliceDoc(from, to);
   });
-  expect(shown).toEqual(["4k7", "missing", ".probe", "oops"]);
+  expect(shown).toEqual(["4k7", "missing", ".width", "oops"]);
 });
 
 describe("ranges", () => {

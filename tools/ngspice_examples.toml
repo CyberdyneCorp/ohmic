@@ -512,7 +512,7 @@ files = ["tests/vbic/diffamp.cir"]
 
 [[cause]]
 verdict = "ngspice lacks"
-text = "The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos`"
+text = "The device simulator CIDER is not compiled into this ngspice. Ohmic has these devices in one dimension, and those in two are being built"
 files = ["examples/cider/*"]
 
 [[cause]]
@@ -587,7 +587,7 @@ files = ["examples/plot/combplot.cir", "examples/p-to-n-examples/remcirc-test.ci
 
 [[cause]]
 verdict = "ngspice lacks"
-text = "Needs a state that another run saved, and a folder on a drive `D:`; Ohmic does not have `snload`"
+text = "Needs a state that another run saved, and a folder on a drive `D:`. The two programs keep such states in different formats"
 files = ["examples/snapshot/adder_snload.script"]
 
 [[cause]]
