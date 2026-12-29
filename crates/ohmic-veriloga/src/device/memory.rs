@@ -27,6 +27,9 @@ pub(super) struct MemoryPlan {
     /// Whether variables of the model are among these.
     pub(super) keeps_variables: bool,
     pub(super) watches: Vec<Watched>,
+    /// The slots of the counters that the digital half reads, and those with the sides of zero of their
+    /// events. All are 0 at the beginning.
+    pub(super) counting: Vec<usize>,
     pub(super) edges: Vec<EdgePlan>,
     pub(super) pasts: Vec<PastPlan>,
     /// Everything that the simulator looks at.
@@ -116,6 +119,14 @@ impl MemoryPlan {
         let watch =
             |watch: &Watch, values| Watched { kind: watch.kind, slot: watch.slot as usize, values };
         let watches = memory.watches.iter().map(|one| watch(one, list(&one.values))).collect();
+        let mut counting = Vec::new();
+        for counter in memory.kept.iter().filter(|one| one.is_counter) {
+            let sources = trace.graph.sources([counter.next]);
+            let events = memory.watches.iter().map(|watch| watch.slot);
+            let events = events.filter(|slot| sources.contains(&Source::Memory(*slot)));
+            counting.extend(events.map(|slot| slot as usize + 1));
+            counting.push(counter.slot as usize);
+        }
         let edges = memory.edges.iter();
         let edges =
             edges.map(|one| EdgePlan { slot: one.slot as usize, values: list(&one.values) });
@@ -147,6 +158,7 @@ impl MemoryPlan {
             kept,
             keeps_variables: memory.keeps_variables,
             watches,
+            counting,
             edges,
             pasts,
             program: Program::new(&trace.graph, table, &roots),

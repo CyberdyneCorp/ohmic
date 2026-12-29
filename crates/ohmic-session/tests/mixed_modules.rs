@@ -496,6 +496,29 @@ fn both_halves_come_to_rest_at_an_operating_point() {
     assert_close(column(&ac.tables[0], "v(a)")[0], 0.5, 1e-9);
 }
 
+/// Digital code begins anew at each point of a sweep, and hears what is so there and not what was
+/// so at the point before.
+#[test]
+fn a_sweep_has_the_events_of_each_point() {
+    let own = "module m(a, y); inout a, y; electrical a, y; reg is_high; integer n;
+        initial is_high = 0;
+        always @(above(2.5 - V(a))) is_high = 0;
+        always @(above(V(a) - 2.5)) is_high = 1;
+        analog begin @(initial_step) n = 0; @(above(V(a) - 2.5)) n = n + 1;
+            V(y) <+ transition(is_high, 0, 1n) + 10 * n; end
+        endmodule";
+    // Analog code goes on from the point before: its event happens once in each way up.
+    let deck = |sweep: &str| format!(".hdl own.vams\nVa a 0 0\nN1 a y m\n.dc Va {sweep}");
+    for own in
+        [own.to_owned(), own.replace("2.5 - V(a))) is_high = 0", "2.5 - V(a))) is_high <= 0")]
+    {
+        let up = run(&own, &deck("0 4 1"));
+        assert_eq!(column(&up.tables[0], "v(y)"), [0.0, 0.0, 0.0, 11.0, 11.0]);
+        let down = run(&own, &deck("4 0 -1"));
+        assert_eq!(column(&down.tables[0], "v(y)"), [11.0, 11.0, 10.0, 10.0, 10.0]);
+    }
+}
+
 /// Analog code that reads a digital port makes a module mixed, even if it has no digital code.
 #[test]
 fn analog_code_alone_can_read_digital_ports() {

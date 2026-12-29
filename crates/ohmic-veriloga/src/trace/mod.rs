@@ -267,7 +267,9 @@ impl<'a> Tracer<'a> {
                 .kept
                 .iter()
                 .zip(&module.variables)
-                .map(|(kept, variable)| *kept || variable.border == Some(Side::Shared))
+                .map(|(kept, variable)| {
+                    *kept || matches!(variable.border, Some(Side::Shared | Side::Counter))
+                })
                 .collect(),
             kept_cells: Vec::new(),
             carried: Carried::default(),

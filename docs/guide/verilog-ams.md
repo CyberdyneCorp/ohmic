@@ -133,7 +133,8 @@ events that goes back and forth at time 0 counts with its result only.
 
 | Analysis | With mixed modules |
 | --- | --- |
-| `.op`, `.dc`, `.tran` | Both halves run |
+| `.op`, `.tran` | Both halves run |
+| `.dc` | Both halves run. The digital one begins anew at each point, so it does not know the points before |
 | `.ac`, `.noise`, `.tf`, `.disto`, `.sp`, `.pz` | Small signals of the analog half, with the digital one as the operating point left it |
 | `.sens` | Error if a variable is kept for an event or for the other half |
 | `.pss`, `.pnoise`, `.hb` | Error if there is a digital half. Without one, as [in Verilog-A](verilog-a.md#modules-inside-modules) |

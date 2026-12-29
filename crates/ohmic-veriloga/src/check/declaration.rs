@@ -558,6 +558,9 @@ impl Checker<'_> {
         if self.border.outside.contains(name) {
             return Some(Side::Outside);
         }
+        if self.border.counters.contains(name) {
+            return Some(Side::Counter);
+        }
         self.border.shared.contains(name).then_some(Side::Shared)
     }
 

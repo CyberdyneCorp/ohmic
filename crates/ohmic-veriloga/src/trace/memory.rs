@@ -29,6 +29,8 @@ pub(crate) struct Kept {
     pub(crate) next: Id,
     /// The variable of the model, which changes by jumps, if it is one.
     pub(crate) variable: Option<VariableId>,
+    /// It counts events for the digital half.
+    pub(crate) is_counter: bool,
 }
 
 /// What an event waits for.
@@ -211,6 +213,7 @@ impl Tracer<'_> {
     }
 
     fn keep_cells(&mut self, variable: VariableId, place: Place) -> Checked<()> {
+        let is_counter = self.module.variables[variable.index()].border == Some(Side::Counter);
         for at in self.cells_of_variable(variable) {
             let initial = match self.cells[at].clone() {
                 Cell::Real(number) => self.plain(&number, None, place)?,
@@ -230,6 +233,7 @@ impl Tracer<'_> {
                 initial,
                 next: value,
                 variable: Some(variable),
+                is_counter,
             });
         }
         Ok(())
@@ -558,7 +562,13 @@ impl Tracer<'_> {
             self.watch_end(distance);
         }
         let result = self.in_time(limited, value);
-        self.out.memory.kept.push(Kept { slot, initial: Id::ZERO, next: result, variable: None });
+        self.out.memory.kept.push(Kept {
+            slot,
+            initial: Id::ZERO,
+            next: result,
+            variable: None,
+            is_counter: false,
+        });
         Ok(result)
     }
 
@@ -664,8 +674,20 @@ impl Tracer<'_> {
         let result = self.in_time(found, last);
         let never = self.graph().literal(-1.0);
         let memory = &mut self.out.memory;
-        memory.kept.push(Kept { slot: slots, initial: never, next: result, variable: None });
-        memory.kept.push(Kept { slot: slots + 1, initial: Id::ZERO, next: value, variable: None });
+        memory.kept.push(Kept {
+            slot: slots,
+            initial: never,
+            next: result,
+            variable: None,
+            is_counter: false,
+        });
+        memory.kept.push(Kept {
+            slot: slots + 1,
+            initial: Id::ZERO,
+            next: value,
+            variable: None,
+            is_counter: false,
+        });
         Ok(result)
     }
 }

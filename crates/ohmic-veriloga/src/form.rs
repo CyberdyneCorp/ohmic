@@ -291,6 +291,8 @@ pub enum Side {
     Outside,
     /// It reads the variable, which keeps its value from point to point.
     Shared,
+    /// The same for the number of times that an event has happened.
+    Counter,
 }
 
 /// How a value depends on the number of parallel devices.
