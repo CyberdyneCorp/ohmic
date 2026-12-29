@@ -122,7 +122,7 @@ impl Junction {
             knee: level.ln() / slope,
             layers: self.layers.each_ref().map(|(layer, growth)| {
                 let factor = 1.0 + *growth * heat.rise;
-                (layer.clone(), if factor.value < 0.0 { Dual::constant(0.0) } else { factor })
+                (*layer, if factor.value < 0.0 { Dual::constant(0.0) } else { factor })
             }),
         }
     }

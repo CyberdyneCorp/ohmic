@@ -196,9 +196,12 @@ impl Doping {
     }
 
     fn check(&self, name: &str) -> SimResult<()> {
-        let sound = [self.substrate, self.pocket, self.average];
-        if sound.iter().any(|n| !(*n > 0.0 && n.is_finite())) || !self.overlap.is_finite() {
-            let message = "the doping for this size is zero or less; check `nsubcw` and `nsubp0`";
+        // The potential of the bulk needs more carriers than pure silicon has.
+        let sound = [(self.substrate, INTRINSIC), (self.average, INTRINSIC), (self.pocket, 0.0)];
+        if sound.iter().any(|(n, least)| !(n > least && n.is_finite())) || !self.overlap.is_finite()
+        {
+            let message = "the doping for this size is too low; check `nsubcw`, `nsubp0` and \
+                           `nsubcdfm`";
             return Err(device_error(name, message));
         }
         Ok(())
@@ -219,6 +222,17 @@ impl Mobility {
             shares: [p.ndep * by_length / (by_length + plain.ndepl) / SILICON, p.ninv / SILICON],
             by_drain: plain.ninvd * (1.0 + plain.ninvdw / wg.powf(plain.ninvdwp)),
         }
+    }
+
+    /// The sign of the phonon mobility reaches a power of the velocity, which only a
+    /// whole `bb` allows.
+    fn check(&self, name: &str, plain: &Plain) -> SimResult<()> {
+        if self.phonon <= 0.0 && plain.bb.fract() != 0.0 {
+            let message = "the phonon mobility for this size is zero or less, which `bb` does not \
+                           allow; check `muephl` and `muephw`";
+            return Err(device_error(name, message));
+        }
+        Ok(())
     }
 }
 
@@ -410,12 +424,7 @@ impl Size {
         let depletion = |doping: f64| (2.0 * SILICON / CHARGE / doping).sqrt();
         let phonon = doping.phonon * stress.factor([p.muesti1, p.muesti2, p.muesti3]);
         let mobility = Mobility::new(plain, p, phonon, [lg, wg]);
-        // Its sign reaches a power of the velocity, which only a whole `bb` allows.
-        if mobility.phonon <= 0.0 && plain.bb.fract() != 0.0 {
-            let message = "the phonon mobility for this size is zero or less, which `bb` does not \
-                           allow; check `muephl` and `muephw`";
-            return Err(device_error(name, message));
-        }
+        mobility.check(name, plain)?;
         let permittivity = VACUUM * plain.kappa;
         let isolation_length = gate + plain.wl1 / area.powf(plain.wl1p);
         let lengths = Lengths::new(card, instance);

@@ -63,6 +63,9 @@ pub(super) const IDLE: [(&str, &str); 4] = [
     ("rbsb", "the model has no such resistance"),
 ];
 
+/// `l` in metres when the element does not give it.
+const DEFAULT_LENGTH: f64 = 2e-6;
+
 /// The parameters of an element.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Instance {
@@ -107,12 +110,16 @@ impl Instance {
         for (name, _) in IDLE {
             r.number(&[name])?;
         }
+        let mut channel = Channel::bare(r)?;
+        if r.number(&["l"])?.is_none() {
+            channel.length = DEFAULT_LENGTH;
+        }
         let doping = match r.number(&["nsubcdfm"])? {
             None => None,
             Some(_) => Some(r.positive(&["nsubcdfm"], 1.0)?),
         };
         let instance = Self {
-            channel: Channel::bare(r)?,
+            channel,
             fingers: r.positive(&["nf"], 1.0)?,
             gate_contacts: r.positive(&["ngcon"], 1.0)?,
             gate_overhang: r.or(&["xgw"], 0.0)?,

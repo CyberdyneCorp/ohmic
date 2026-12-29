@@ -120,6 +120,7 @@ export const EXAMPLE_GROUPS: [ExampleGroup, Entry[]][] = [
       ["oscillators/cross_coupled_lc.cir", "Two MOSFETs drive a resonator at gigahertz, as in radio chips."],
       ["oscillators/bsim3_ring.cir", "A ring of inverters with BSIM3 transistors."],
       ["oscillators/bsim4_ring.cir", "A ring of inverters with BSIM4 transistors."],
+      ["oscillators/hisim2_ring.cir", "A ring of inverters with HiSIM2 transistors."],
       ["oscillators/pierce_crystal.cir", "A CMOS inverter with a 10 MHz crystal, as in every microcontroller."],
       ["oscillators/colpitts_crystal.cir", "The crystal takes the place of the coil."],
       ["oscillators/pspice_relaxation.cir", "A netlist for PSpice: a smooth switch discharges a capacitor."],

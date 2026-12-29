@@ -104,7 +104,9 @@ fn elements_take_the_parameters_of_the_guide() {
         for (statement, name) in
             elements(&element).iter().flat_map(|e| names.iter().map(move |n| (e, n)))
         {
-            let ran = run(&statement.replace('@', &format!("{name}=1")), "");
+            // A doping per cubic centimetre.
+            let value = if *name == "nsubcdfm" { "1e17" } else { "1" };
+            let ran = run(&statement.replace('@', &format!("{name}={value}")), "");
             assert_eq!(ran, Ok(()), "{element}: {name}");
             // A name that does not exist is told, so that this test can fail.
             assert!(run(&statement.replace('@', &format!("{name}x=1")), "").is_err(), "{name}x");

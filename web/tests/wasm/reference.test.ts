@@ -276,7 +276,7 @@ const FORMS: Record<string, string[]> = {
     `${PSPICE}\nZ2 a 0 0 x $\n.model x nigbt`,
   ],
   MOSFET: [
-    ...["", "(level=8)", "(level=14)", "(level=58)", "(level=4 tox=0.02)"].map((level) => `M2 a a 0 0 x $\n.model x nmos${level}`),
+    ...["", "(level=8)", "(level=14)", "(level=58)", "(level=4 tox=0.02)", "(level=68 codfm=1)", "(level=73 codfm=1 xldld=0.1u)"].map((level) => `M2 a a 0 0 x $\n.model x nmos${level}`),
     "M2 a a 0 x $\n.model x vdmos",
   ],
   "Lossless transmission line": ["T2 a 0 b 0 z0=50 $", "T2 a 0 b 0 td=1n $", "T2 a 0 b 0 z0=50 f=1g $"],
@@ -297,7 +297,7 @@ const FORMS: Record<string, string[]> = {
 };
 const ELEMENT_VALUES: Record<string, string> = {
   ...{ value: "{v(a)}", vol: "{v(a)}", cur: "{v(a)}", v: "{v(a)}", i: "{v(a)}", q: "{v(a)}", flux: "{i(L2)}" },
-  ...{ dgtlnet: "y i", data: "B$01$", file: "rom.hex", is: "0", agd: "1e-6", wb: "9e-5" },
+  ...{ dgtlnet: "y i", data: "B$01$", file: "rom.hex", is: "0", agd: "1e-6", wb: "9e-5", nsubcdfm: "1e17" },
 };
 /** Accepted, but not offered, by the letter of the element: other names for the value, for `noisy` and `dtemp`,
  * `tc=1,2` for both coefficients, and the words of `SOURCE_WORDS`. */
@@ -307,7 +307,7 @@ const OTHER_NAMES: Record<string, string> = {
 };
 /** Every short text in quotes in the simulator, which has all names that an element may read. */
 function namesInSource(): string[] {
-  const crates = ["circuit", "device", "models", "bsim", "event"].map((name) => join(root, `crates/ohmic-${name}/src`));
+  const crates = ["circuit", "device", "models", "bsim", "hisim", "event"].map((name) => join(root, `crates/ohmic-${name}/src`));
   const files = crates.flatMap((crate) =>
     readdirSync(crate, { recursive: true }).map((name) => join(crate, String(name))).filter((name) => name.endsWith(".rs")),
   );

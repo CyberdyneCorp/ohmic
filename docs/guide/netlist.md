@@ -1044,7 +1044,7 @@ M2 d g s b sub temp ldsub w=800u l=1u nf=20
 
 `level=73` is HiSIM_HV 2.2.0, for transistors that hold tens or hundreds of volts, such as LDMOS. Hiroshima University and STARC developed it on
 the ground of HiSIM2. A region of low doping between channel and drain takes most of the voltage; its resistance depends on all the voltages.
-Without `version` the card is 2.2.0, and any other `version` is an error. `xldld` of the card must be above zero.
+Without `version` the card is 2.2.0, and any other `version` is an error. `xldld` of the card must be above zero. An element without `l` has 2 um, not 5 um.
 
 - **Nodes.** Drain, gate, source and bulk. With `cosubnode=1` the fifth is the substrate, which narrows the drift region. With `coselfheat=1` and `rth0`
   above zero the last one can be the temperature: its voltage is the rise in kelvin. Without that node the transistor heats itself all the same.

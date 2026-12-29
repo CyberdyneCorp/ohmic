@@ -126,6 +126,7 @@ These are errors that name the statement, unless noted.
 | A body with 6 or 7 nodes and without `rbody` and `rbsh`, levels 10 and 58 | 1 Ω to the contact | 1 mΩ |
 | `version` of HiSIM2 | 2.7 and any other become 2.8.0, with a message | An error; only 2.8.0 |
 | HiSIM2 with `corsrd=2` and `rd` | Charges at the drain edge of the gate take a drain voltage that is lower by nearly `rd` times the current, which its own capacitances leave out. 0.4 % of the gate charge in one transistor at 0.9 V, and 8e-4 of the signal range in the transient of an inverter | The drain voltage of the other equations |
+| HiSIM2 with `corsrd=-1`, `rsh` and `nrd=0`, its default | No current: 0 A in place of 869 uA in one transistor | Only `rsh` times `nrd` counts |
 | HiSIM2 with `conqs=1` in `.ac` | Leaves out a part of the charges at the edges: 5.2 fF at a gate whose own charge has a slope of 20.5 fF | The derivatives |
 | HiSIM2 with `corsrd=1`, `corecip=0`, `coqy=1` or `xqy1` in `.ac` | Capacitances that are not the slopes of its own charges, by 0.1 to 1.5 %, although the charges agree. The supply current of an inverter differs by 0.3 % | The derivatives |
 | Conductances of HiSIM2 by gate and bulk with `cogidl` or `sc3` | Not always the slopes of its own currents: half of a small one by the bulk in its test suite | The derivatives |

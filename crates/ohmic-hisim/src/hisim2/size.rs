@@ -193,6 +193,17 @@ impl Mobility {
             by_drain: plain.ninvd * (1.0 + plain.ninvdl / lg.powf(plain.ninvdlp)),
         }
     }
+
+    /// The sign of the phonon mobility reaches a power of the velocity, which only a
+    /// whole `bb` allows.
+    fn check(&self, name: &str, plain: &Plain) -> SimResult<()> {
+        if self.phonon <= 0.0 && plain.bb.fract() != 0.0 {
+            let message = "the phonon mobility for this size is zero or less, which `bb` does not \
+                           allow; check `muephl` and `muephw`";
+            return Err(device_error(name, message));
+        }
+        Ok(())
+    }
 }
 
 impl Impact {
@@ -236,6 +247,22 @@ fn series(plain: &Plain, instance: &Instance, width: f64) -> [f64; 2] {
     ends.map(|(own, squares)| plain.rsh.max(0.0) * squares + own.max(0.0) / width)
 }
 
+/// Length and width of the channel of one finger in metres.
+fn channel_of(name: &str, plain: &Plain, gate: f64, gate_width: f64) -> SimResult<[f64; 2]> {
+    let length = gate - 2.0 * (plain.xld + plain.ll / (gate + plain.lld).powf(plain.lln));
+    let width =
+        gate_width - 2.0 * (plain.xwd + plain.wl / (gate_width + plain.wld).powf(plain.wln));
+    if length <= 1e-9 || !length.is_finite() {
+        let message = format!("the effective channel length is {length} m, which is too short");
+        return Err(device_error(name, message));
+    }
+    if width <= 0.0 || !width.is_finite() {
+        let message = format!("the effective channel width is {width} m");
+        return Err(device_error(name, message));
+    }
+    Ok([length, width])
+}
+
 impl Size {
     /// The size of the element `name`. Fails when nothing is left of the channel.
     pub(super) fn new(
@@ -248,17 +275,7 @@ impl Size {
         let plain = &card.plain;
         let (gate, gate_width) = (lg / MICRO, wg / MICRO);
         let area = lg * wg;
-        let length = gate - 2.0 * (plain.xld + plain.ll / (gate + plain.lld).powf(plain.lln));
-        let width =
-            gate_width - 2.0 * (plain.xwd + plain.wl / (gate_width + plain.wld).powf(plain.wln));
-        if length <= 1e-9 || !length.is_finite() {
-            let message = format!("the effective channel length is {length} m, which is too short");
-            return Err(device_error(name, message));
-        }
-        if width <= 0.0 || !width.is_finite() {
-            let message = format!("the effective channel width is {width} m");
-            return Err(device_error(name, message));
-        }
+        let [length, width] = channel_of(name, plain, gate, gate_width)?;
         let doping = Doping::new(card, p, instance, [lg, wg], gate);
         let sound = [doping.substrate, doping.pocket, doping.average];
         if sound.iter().any(|n| !(*n > 0.0 && n.is_finite())) || !doping.overlap.is_finite() {
@@ -279,12 +296,7 @@ impl Size {
         let depletion = |doping: f64| (2.0 * SILICON / CHARGE / doping).sqrt();
         let permittivity = VACUUM * plain.kappa;
         let mobility = Mobility::new(plain, p, phonon, mobile, [lg, wg]);
-        // Its sign reaches a power of the velocity, which only a whole `bb` allows.
-        if mobility.phonon <= 0.0 && plain.bb.fract() != 0.0 {
-            let message = "the phonon mobility for this size is zero or less, which `bb` does not \
-                           allow; check `muephl` and `muephw`";
-            return Err(device_error(name, message));
-        }
+        mobility.check(name, plain)?;
         let isolation_length = gate + plain.wl1 / area.powf(plain.wl1p);
         Ok(Self {
             gate_length: gate,

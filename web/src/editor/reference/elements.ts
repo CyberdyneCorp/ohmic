@@ -200,14 +200,14 @@ const ROWS: Row[] = [
     "m",
     "MOSFET",
     "M1 d g s b [contact [body [temperature]]] model w= l= [ad= as= pd= ps= m=]",
-    "Of type nmos or pmos: levels 1 to 3, 6 and 9, BSIM1 to BSIM4, HiSIM2, HiSIM_HV and BSIMSOI. Only BSIMSOI, whose b is the substrate, and HiSIM_HV, with [substrate [temperature]] after b, have more than four nodes. A model of type vdmos has no node b. The parameters from delvto on belong to these models: nqsmod and geo to BSIM3, and those from soimod on to BSIMSOI. xgl, nsubcdfm, corg and corbnet belong to HiSIM2 and HiSIM_HV, mphdfm to HiSIM2 only.",
+    "Of type nmos or pmos: levels 1 to 3, 6 and 9, BSIM1 to BSIM4, HiSIM2, HiSIM_HV and BSIMSOI. Only BSIMSOI, whose b is the substrate, and HiSIM_HV, with [substrate [temperature]] after b, have more than four nodes. A model of type vdmos has no node b. The parameters from delvto on belong to these models: nqsmod and geo to BSIM3, and those from soimod on to BSIMSOI. xgl, nsubcdfm, corg and corbnet belong to HiSIM2 and HiSIM_HV, mphdfm to HiSIM2, and those from coselfheat on to HiSIM_HV.",
     "M${1} ${d} ${g} ${s} ${b} ${model} w=${10u} l=${1u}",
     4,
     "nmos pmos",
     "w l ad as pd ps nrd nrs m ic icvds icvgs icvbs temp dtemp delvto mulu0 acnqsmod nqsmod geo " +
       "nf min sa sb sd sca scb scc sc rbdb rbsb rbpb rbps rbpd xgw ngcon trnqsmod rbodymod rgatemod geomod rgeomod " +
       "delvt0 wnflag mult_i mult_q mult_fn xgl nsubcdfm mphdfm corg corbnet soimod bjtoff nbc nseg pdbcp psbcp agbcp agbcp2 agbcpd aebcp " +
-      "nrb frbody rth0 cth0 icves vbsusr",
+      "nrb frbody rth0 cth0 icves vbsusr coselfheat cosubnode lover lovers loverld ldrift1 ldrift2 ldrift1s ldrift2s",
   ],
   [
     "t",

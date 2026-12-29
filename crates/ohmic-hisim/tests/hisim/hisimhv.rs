@@ -267,11 +267,22 @@ fn the_nodes_after_the_fourth_need_their_switches() {
     }
 }
 
+/// Another one than for the other transistors.
+#[test]
+fn the_default_length_is_two_micrometres() {
+    let current = |instance: &str| {
+        let transistor = Transistor::load(instance, "nmos level=73 xldld=0.1u").unwrap();
+        transistor.solve([2.0, 2.0, 0.0, 0.0]).1.f[1]
+    };
+    assert_near("current", current(""), current("w=5u l=2u"), 1e-12, 0.0);
+}
+
 #[test]
 fn what_cannot_work_is_an_error() {
     for (instance, card, expected) in [
         ("w=1u l=1u", "version=1.24", "the terms of the older releases"),
         ("w=1u l=1u", "coqovsm=3", "`coqovsm` = 3 is not supported"),
+        ("w=1u l=1u nsubcdfm=1", "codfm=1", "the doping for this size is too low"),
         ("w=1u l=1u", "tox=0", "`tox` must be greater than zero"),
         ("w=1u l=1u", "pbswd=0", "the junctions must be greater than zero"),
         ("w=1u l=1u xx=3", "", "xx"),
