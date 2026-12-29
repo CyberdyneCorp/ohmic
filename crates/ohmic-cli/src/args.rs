@@ -16,7 +16,7 @@ pub(crate) struct Cli {
 }
 
 const EXIT_CODES: &str = "Exit codes: 0 success, 1 simulation failure, 2 usage or netlist error, \
-                          130 interrupted.";
+                          3 a limit of a specification is missed, 130 interrupted.";
 
 #[derive(Debug, Subcommand)]
 pub(crate) enum Command {
@@ -26,6 +26,8 @@ pub(crate) enum Command {
     Check(CheckArgs),
     /// Run a netlist over parameter values, corners or random variations.
     Sweep(SweepArgs),
+    /// Check the limits of a specification over corners, other values and random samples.
+    Verify(crate::verify::VerifyArgs),
     /// Write and simulate a netlist in the terminal interface.
     Tui {
         /// Netlist to open. Without one, or if there is no such file, a new

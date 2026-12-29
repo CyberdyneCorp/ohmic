@@ -147,7 +147,7 @@ Rules for the GPU path:
 | **M11 Specifications** | A file with limits for measurements, checked over corners, temperatures and random variations, with the yield | One command says for a design whether it passes, and where it fails; its exit code serves a CI |
 | **M12 Layout and cells** | Netlists with parasitics, large circuits, characterising logic cells | An open PDK block extracted from its layout runs as fast as in ngspice, and a Liberty file made by Ohmic works in OpenROAD |
 
-M0 and M1 are done. The terminal interface also edits netlists beside their results and runs their scripts. Of the later milestones, these parts exist: the shaders and probe of M2 and
+M0 and M1 are done. The terminal interface also edits netlists beside their results and runs their scripts. M11 is done but for the points under [what is missing](guide/specifications.md#what-is-missing). Of the later milestones, these parts exist: the shaders and probe of M2 and
 batches of operating points whose linear systems a GPU solves, with `--device gpu`, the Verilog-A compiler, BSIM3, BSIM4 and binning of M3,
 S-parameters, Touchstone files, PSS, HB, load-pull and the Python package of M4, with contours on a Smith chart in the browser, and the periodic noise of M7, also with two tones ([design](../crates/ohmic-rf/DESIGN.md)), scripts and `.tf .sens .pz .disto` of M5, and the event engine with
 79 of the 81 code models of M6. The other two, `d_process` and `d_cosim`, start other programs or load machine code; they stay
@@ -376,7 +376,7 @@ The first step of KiCad comes first; [the order of the next rounds](#order-of-th
 Decided in December 2026. The goal is a simulator that open tools for boards and chips can build on: KiCad and Xschem draw, KLayout and Magic do the layout,
 OpenROAD builds digital chips, and Ohmic simulates. It is connected to them and does not replace them.
 
-1. **Specifications with corners and yield** (M11). A text file names measurements with their limits, such as a gain above 60 dB, and the corners, temperatures
+1. **Specifications with corners and yield** (M11, [done](guide/specifications.md)). A text file names measurements with their limits, such as a gain above 60 dB, and the corners, temperatures
    and random variations in which they must hold. The answer is pass or fail for each, the worst case, the yield with its uncertainty, and an exit code. It
    builds on [`ohmic sweep`](guide/command-line.md#sweeps), and helps boards and chips alike.
 2. **Netlists of KiCad and Xschem** ([M9](#kicad-and-ibis)). Xschem is the usual editor for SKY130 and IHP. Its netlists run as they are, with a test for each PDK.

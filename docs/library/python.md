@@ -324,6 +324,46 @@ It prints:
 - All results stay in memory. For long waveforms, `signals=["v(out)"]` keeps only these and the scale. `run` takes it as well. While a point
   is computed, it needs the memory for all signals.
 
+## Limits and yield
+
+`verify` runs a [specification](../guide/specifications.md), a file with limits for measurements, and returns a report:
+
+```python
+from pathlib import Path
+
+import ohmic
+
+Path("divider.cir").write_text("""Resistors of 1 %
+.param supply=10
+V1 in  0   {supply}
+R1 in  out {agauss(1k, 10, 1)}
+R2 out 0   {agauss(1k, 10, 1)}
+.op
+.meas op level find v(out)
+""")
+Path("divider.spec").write_text("""
+.netlist divider.cir
+.condition supply=9.9,10,10.1
+.limit level target=5 tol=2% unit=V
+.samples 2000 yield=90%
+""")
+
+report = ohmic.verify("divider.spec")
+good, worst = report.yield_, report.limits[0].worst
+print(report.status, f"{good.share:.2%}, between {good.low:.2%} and {good.high:.2%}")
+print(f"worst: {worst.value:.3f} V", report.conditions[worst.condition - 1].values)
+```
+
+It prints:
+
+```text
+missed 82.45%, between 80.71% and 84.09%
+worst: 5.181 V {'supply': 10.1}
+```
+
+A missed limit is no exception: `report.passed` says whether all is well. A mistake in the file or the netlist is a `NetlistError`. `condition=` and
+`sample=` run one point alone.
+
 ## A plot
 
 With Matplotlib, for example after `pip install './ohmic/python[plot]'`:
@@ -524,7 +564,7 @@ An inverter of the open PDK SKY130 loads in 0.28 s. The first other value of a `
 - `.save` and `.print` add computed signals such as `@m1[gm]`, but they do not hide the others. That is what `signals` is for.
 - Rows while they are computed, results that do not fit into memory, raw, CSV and Touchstone files, and the GPU. The program
   [has them](../guide/command-line.md).
-- Random variants with the seed of `--monte-carlo`. NumPy makes them, as above.
+- Random variants with the seed of `--monte-carlo`. NumPy makes them, as above, or random functions in a netlist with [`verify`](#limits-and-yield).
 - A way to make circuits from Python objects. Write the text, for example with an f-string.
 
 Everything in the package has a docstring, as in `help(ohmic.Circuit)`, and types for editors and type checkers.

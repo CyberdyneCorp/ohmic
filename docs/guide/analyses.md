@@ -634,6 +634,8 @@ The run must last a whole period or longer. Each variable has its own table in t
 
 ## Measurements
 
+To compare measurements with limits, also over corners and random circuits, write a [specification](specifications.md).
+
 `.meas` takes numbers from the results. The analysis and a name come first:
 
 | Statement | Result |

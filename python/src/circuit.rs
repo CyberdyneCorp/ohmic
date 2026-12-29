@@ -291,10 +291,7 @@ impl Circuit {
         dialect: Option<&str>,
     ) -> PyResult<Self> {
         let given = values::parameters(params)?;
-        let dialect: Option<Dialect> = dialect.map(str::parse).transpose().map_err(|message| {
-            // The messages of this trait are texts.
-            PyValueError::new_err::<String>(message)
-        })?;
+        let dialect = dialect.map(dialect_of).transpose()?;
         let cancel = CancelToken::default();
         let context = LoadContext {
             dialect,
@@ -427,6 +424,11 @@ impl Circuit {
     }
 }
 
-fn unreadable(path: &Path, error: &Error) -> PyErr {
+pub(crate) fn dialect_of(name: &str) -> PyResult<Dialect> {
+    // The messages of this trait are texts.
+    name.parse().map_err(PyValueError::new_err::<String>)
+}
+
+pub(crate) fn unreadable(path: &Path, error: &Error) -> PyErr {
     Error::new(error.kind(), format!("cannot read `{}`: {error}", path.display())).into()
 }

@@ -38,6 +38,8 @@ pub(crate) struct Sources {
     pub(crate) libraries: Vec<ModelFile>,
     /// The files with digital Verilog.
     pub(crate) modules: Vec<ModuleFile>,
+    /// The sections that `.lib` statements outside of libraries name, as written.
+    pub(crate) sections: Vec<String>,
     contents: Vec<Contents>,
     order: Vec<Place>,
     /// The `.alter` blocks of HSPICE.
@@ -190,10 +192,12 @@ struct Section {
     body: Range<usize>,
 }
 
-/// Reads `text`, which came from `path`, and everything it includes.
+/// Reads `text`, which came from `path`, and everything it includes. `sections` are those of
+/// [`Changes`](crate::Changes::sections).
 pub(crate) fn read(
     path: PathBuf,
     text: String,
+    sections: &[(String, String)],
     context: &LoadContext,
     reports: &mut Reports,
 ) -> Sources {
@@ -205,6 +209,7 @@ pub(crate) fn read(
             script: Vec::new(),
             libraries: Vec::new(),
             modules: Vec::new(),
+            sections: Vec::new(),
             contents: Vec::new(),
             order: Vec::new(),
             blocks: Vec::new(),
@@ -221,6 +226,7 @@ pub(crate) fn read(
         statements: 0,
         calls: Vec::new(),
         library: None,
+        replaced: sections,
     };
     // Typed-in text may have no file, but a real one can include itself.
     let identity = context.files.locate(&path).unwrap_or_else(|_| path.clone());
@@ -251,6 +257,8 @@ struct Reader<'a> {
     calls: Vec<(usize, Option<String>)>,
     /// The one being read.
     library: Option<usize>,
+    /// Sections to read in place of others.
+    replaced: &'a [(String, String)],
 }
 
 impl Reader<'_> {
@@ -464,7 +472,7 @@ impl Reader<'_> {
             return self.error(code::BAD_COMMAND, message, whole);
         }
         let Some(target) = self.open_file(file, path) else { return };
-        let library = (target, Some(section.text.to_ascii_lowercase()));
+        let library = (target, Some(self.replacement(section.text.to_ascii_lowercase())));
         let calls = self.calls.iter().enumerate().filter(|(_, call)| **call == library);
         let calls: Vec<usize> = calls.map(|(index, _)| index).collect();
         let is_deleted =
@@ -521,11 +529,15 @@ impl Reader<'_> {
             return self.error(code::INCLUDE_LIMIT, message, whole);
         }
         let Some(target) = self.open_file(file, path) else { return };
-        let name = section.map(|section| section.text.to_ascii_lowercase());
+        let mut name = section.map(|section| section.text.to_ascii_lowercase());
+        if self.library.is_none() {
+            self.sources.sections.extend(name.clone());
+            name = name.map(|name| self.replacement(name));
+        }
         if let (Some(name), Some(section)) = (&name, section)
             && !self.sources.contents[target].sections.iter().any(|known| known.name == *name)
         {
-            return self.unknown_section(target, section);
+            return self.unknown_section(target, name, section.span);
         }
         let entry = (target, name);
         if self.open.contains(&entry) {
@@ -577,9 +589,15 @@ impl Reader<'_> {
         }
     }
 
-    fn unknown_section(&mut self, target: usize, section: &Argument) {
+    /// The section to read where the netlist names this one.
+    fn replacement(&self, name: String) -> String {
+        let new = self.replaced.iter().find(|(old, _)| *old == name);
+        new.map_or(name, |(_, new)| new.clone())
+    }
+
+    fn unknown_section(&mut self, target: usize, section: &str, span: Span) {
         let shown = self.sources.files[target].path.display();
-        let message = format!("`{shown}` has no section `{}`", section.text);
+        let message = format!("`{shown}` has no section `{section}`");
         let known: Vec<&str> = self.sources.contents[target]
             .sections
             .iter()
@@ -590,8 +608,7 @@ impl Reader<'_> {
         } else {
             format!("its sections are: {}", known.join(", "))
         };
-        self.reports
-            .push(Diagnostic::error(code::UNKNOWN_SECTION, message, section.span).with_help(help));
+        self.reports.push(Diagnostic::error(code::UNKNOWN_SECTION, message, span).with_help(help));
     }
 
     /// Reads the models of `.hdl file [define=name[=value] ...]`. Like an include, it

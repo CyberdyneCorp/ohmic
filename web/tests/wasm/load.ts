@@ -56,7 +56,7 @@ export function decks(): Deck[] {
 }
 
 function filesBeside(path: string, text: string): Record<string, string> {
-  const beside = readdirSync(dirname(path)).filter((name) => /\.v(a|ams)?$/.test(name));
+  const beside = readdirSync(dirname(path)).filter((name) => /\.(lib|v|va|vams)$/.test(name));
   const files: Record<string, string> = {};
   const read = [text];
   for (const content of read) {

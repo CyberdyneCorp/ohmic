@@ -85,6 +85,7 @@ impl State {
     pub(super) fn renew_hold(&mut self, design: &Design, index: u32) {
         self.queued[design.assigns.len() + index as usize] = false;
         let hold = &design.holds[index as usize];
+        self.count(design, 1, hold.place);
         let value = self.eval(design, hold.value);
         for part in &hold.parts {
             let Some(holding) = &design.signal(part.signal).holding else { continue };

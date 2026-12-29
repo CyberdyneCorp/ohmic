@@ -46,6 +46,24 @@ Vg g 0 1
 - **`efuse` of GF180MCU** is already part of its corners. Naming the section again is an error, because the corners take it
   from a copy of the file. ngspice ignores the second definition.
 
+## Corners and mismatch in one run
+
+A [specification](specifications.md) runs one netlist in several corners and compares its measurements with limits:
+
+```text
+.netlist inverter.cir
+.corner typical
+.corner slow lib tt=ss
+.corner fast lib tt=ff
+.condition temper=-40,27,125 supply=1.62,1.8,1.98
+.limit rise max=120p unit=s
+```
+
+For an inverter in SKY130 these are 27 conditions, which take 1.4 s with 4 threads. The rise is slowest in the slow corner at -40 °C and 1.62 V, with 131.4 ps,
+as in ngspice. With `.corner mismatch lib tt=tt_mm` and `.samples 200`, every transistor gets random values of its own.
+
+The text of the library stays in memory once for each set of sections, which took 850 MB for these three corners.
+
 ## Agreement with ngspice
 
 `tools/compare_pdk.py` runs an installed PDK in Ohmic and ngspice 47:

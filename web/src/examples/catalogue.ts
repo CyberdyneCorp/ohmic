@@ -11,6 +11,7 @@ export type ExampleGroup =
   | "Known chips"
   | "Periodic steady states"
   | "Oscillators"
+  | "Limits and yield"
   | "Other dialects";
 
 type Entry = [path: string, summary: string];
@@ -141,6 +142,14 @@ export const EXAMPLE_GROUPS: [ExampleGroup, Entry[]][] = [
       ["oscillators/pierce_crystal.cir", "A CMOS inverter with a 10 MHz crystal, as in every microcontroller."],
       ["oscillators/colpitts_crystal.cir", "The crystal takes the place of the coil."],
       ["oscillators/pspice_relaxation.cir", "A netlist for PSpice: a smooth switch discharges a capacitor."],
+    ],
+  ],
+  [
+    "Limits and yield",
+    [
+      ["specifications/filter_tolerances.cir", "The circuit of a specification: how many filters are good if their parts vary?"],
+      ["specifications/amplifier_corners.cir", "The circuit of a specification: an amplifier in the corners of a process, given by a library."],
+      ["specifications/zener_regulator.cir", "The circuit of a specification: a regulator that fails with a low supply and a large load."],
     ],
   ],
   [

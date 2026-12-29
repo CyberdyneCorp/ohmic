@@ -37,6 +37,7 @@ impl Folder {
         let sources = source::read(
             self.0.join("main.cir"),
             format!("title\n{main}\n"),
+            &[],
             &LoadContext { dialect, ..LoadContext::default() },
             &mut reports,
         );
@@ -89,6 +90,35 @@ fn library_sections() {
     // Reading the whole file would silently give none of its sections.
     let skipped = ("W0401", "corners.lib".to_owned(), ".lib TT".to_owned());
     assert_eq!(folder.problems(".include corners.lib"), [skipped]);
+}
+
+#[test]
+fn sections_of_the_netlist_can_be_replaced() {
+    let library = ".lib tt\n.param v=1\n.lib corners.lib shared\n.endl\n\
+                   .lib ss\n.param v=2\n.lib corners.lib tt\n.endl\n\
+                   .lib shared\n.param c=3\n.endl\n";
+    let folder = Folder::new(&[("corners.lib", library), ("setup.inc", ".lib corners.lib TT\n")]);
+    let load = |main: &str, sections: &[(&str, &str)]| {
+        let owned = |(old, new): &(&str, &str)| ((*old).to_owned(), (*new).to_owned());
+        let sections = sections.iter().map(owned).collect();
+        let changes = Changes { sections, ..Changes::default() };
+        let path = folder.path().join("main.cir");
+        load_changed(path, format!("title\nR1 a 0 1\n{main}\n"), &[], &changes)
+    };
+    for main in [".lib corners.lib tt", ".include setup.inc"] {
+        let plain = load(main, &[]).deck.unwrap();
+        assert_eq!((plain.parameters["v"], plain.parameters["c"]), (1.0, 3.0));
+        assert_eq!(plain.sections, ["tt"]);
+        // The library reads its own section `tt` inside `ss`, which stays.
+        let slow = load(main, &[("tt", "ss"), ("shared", "ss")]).deck.unwrap();
+        assert_eq!((slow.parameters["v"], slow.parameters["c"]), (1.0, 3.0));
+        assert_eq!(slow.sections, ["tt"]);
+        let shared = load(main, &[("tt", "shared")]).deck.unwrap();
+        assert_eq!(shared.parameters.get("v"), None);
+    }
+    let unknown = load(".lib corners.lib tt", &[("tt", "fs")]);
+    assert_eq!(unknown.diagnostics[0].code, "E0403");
+    assert!(unknown.diagnostics[0].message.ends_with("has no section `fs`"));
 }
 
 #[test]
