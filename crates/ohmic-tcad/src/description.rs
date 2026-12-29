@@ -14,6 +14,9 @@ const PER_SQUARE_METRE: f64 = 1e4;
 /// The iterations that a static solution may take, unless `itlim` says otherwise.
 const ITERATIONS: u32 = 20;
 
+/// What a description in one dimension cannot have.
+const TWO_DIMENSIONS: &str = "needs two dimensions, which `level=2` has";
+
 /// The physical effects that are switched on.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Effects {
@@ -128,12 +131,12 @@ impl Sorted {
         Ok(())
     }
 
-    /// Reports the first card that nobody read.
+    /// Reports the first card that nobody read. Those are for two dimensions only.
     pub(crate) fn finish(self) -> Result<Vec<Problem>, Problem> {
         match self.cards.into_iter().flatten().next() {
             Some((index, card)) => Err(Problem {
                 card: Some(index),
-                message: format!("the card `{}` is not supported here yet", card.name()),
+                message: format!("the card `{}` {TWO_DIMENSIONS}", card.name()),
             }),
             None => Ok(self.remarks),
         }
@@ -362,6 +365,12 @@ fn read_effects(cards: &mut Sorted, is_plane: bool) -> Result<Effects, Problem> 
         for (name, place) in places {
             *place = card.flag(name).unwrap_or(*place);
         }
+        let of_surfaces = ["surfmob", "transmob", "matchmob"];
+        if let Some(name) =
+            of_surfaces.iter().find(|name| !is_plane && card.flag(name) == Some(true))
+        {
+            return Err(format!("`{name}` of the card `models` {TWO_DIMENSIONS}"));
+        }
         if is_plane {
             let places = [
                 ("surfmob", &mut effects.mobility_at_surfaces),
@@ -489,7 +498,7 @@ mod tests {
             ("method onec", "`onecarrier`"),
             ("options bipolar", "`bipolar`"),
             ("electrode num=1", "the card `electrode`"),
-            ("y.mesh loc=0 n=1", "the card `y.mesh`"),
+            ("y.mesh loc=0 n=1", "the card `y.mesh` needs two dimensions, which `level=2` has"),
             ("doping suprem3 n.type conc=1", "needs a shape"),
             ("doping gauss conc=1 y.l=0", "`y.low`"),
             ("domain num=2 material=2 x.l=1 x.h=0", "above `x.high`"),
