@@ -9,6 +9,7 @@ import { pushButtons } from "../controls/switch";
 import { Tube } from "../controls/tube";
 import { ANALYSES, stage } from "./analyses";
 import { CHECK_DECKS, CHECKS } from "./checks";
+import { CHIP_FILES, type ChipDemo, type Comparison, OPAMPS, TIMERS } from "./chips";
 import { CIRCUITS } from "./circuits";
 import { CURVES } from "./curves";
 import { Live, type LiveOptions, whenNear } from "./live";
@@ -68,15 +69,18 @@ class Demo {
   }
 
   /** `deck` gives the netlist that the link to the simulator opens. */
-  live(show: LiveOptions["show"], deck: () => string): Live {
-    const live = new Live({ key: this.element.dataset["demo"] ?? "", queue: this.#context.queue, show });
+  live(show: LiveOptions["show"], deck: () => string, files: Readonly<Record<string, string>> = {}): Live {
+    const live = new Live({ key: this.element.dataset["demo"] ?? "", queue: this.#context.queue, show, files });
     this.slot("status").replaceChildren(live.status);
     this.element.querySelector("[data-open]")?.addEventListener("click", () => {
-      this.#context.open({ text: deck(), files: {} });
+      this.#context.open({ text: deck(), files: namedFiles(deck(), files) });
     });
     return live;
   }
 }
+
+const namedFiles = (deck: string, files: Readonly<Record<string, string>>): Record<string, string> =>
+  Object.fromEntries(Object.entries(files).filter(([name]) => deck.includes(`"${name}"`)));
 
 function mountInstrument(demo: Demo): void {
   let circuit = CIRCUITS[0];
@@ -209,6 +213,55 @@ function mountPorts(demo: Demo): void {
   void live.run(portsDeck(CENTRE), "ports");
 }
 
+/** A row of the table: a formula, its value and what the simulation gives. */
+function comparison({ what, formula, expected, found, format }: Comparison): HTMLElement {
+  const name = h("th", { scope: "row" }, what, h("span", { class: "chip-formula" }, formula));
+  // A curve that is cut or too small may not have what is measured.
+  const measured = Number.isFinite(found) ? format(found) : "–";
+  return h("tr", {}, name, h("td", {}, format(expected)), h("td", { class: "chip-found" }, measured));
+}
+
+/** A chip in one of its circuits, with knobs, and with formulas beside the results. */
+function mountChip(demo: Demo, circuits: readonly ChipDemo[]): void {
+  let circuit = circuits[0];
+  if (!circuit) return;
+  const tube = demo.tube(circuit.label);
+  let knobs: Knob[] = [];
+  const deck = () => circuit?.deck(knobs.map(({ value }) => value)) ?? "";
+  /** The values in each netlist that is on its way, the newest last. */
+  const asked = new Map<string, number[]>();
+  const live = demo.live((result, netlist) => {
+    const values = asked.get(netlist);
+    if (!circuit || !values) return;
+    // Nothing older comes any more. The same netlist may: first as a recording, then live.
+    for (const older of asked.keys()) {
+      if (older === netlist) break;
+      asked.delete(older);
+    }
+    tube.draw(circuit.picture(result, values));
+    demo.slot("readings").replaceChildren(...circuit.compare(result, values).map(comparison));
+    demo.slot("remark").textContent = circuit.remark(values);
+  }, deck, CHIP_FILES);
+  const run = (recording?: ChipDemo["id"]) => {
+    const netlist = deck();
+    asked.delete(netlist);
+    asked.set(netlist, knobs.map(({ value }) => value));
+    void live.run(netlist, recording);
+  };
+  const choose = (id: string) => {
+    circuit = circuits.find((one) => one.id === id);
+    if (!circuit) return;
+    asked.clear();
+    tube.describe(circuit.label);
+    knobs = circuit.knobs.map((options) => new Knob({ ...options, onChange: () => run() }));
+    for (const knob of knobs) knob.disabled = !live.works;
+    demo.slot("knobs").replaceChildren(...knobs.map(({ element }) => element));
+    run(circuit.id);
+  };
+  if (circuits.length > 1) demo.slot("choice").replaceChildren(pushButtons("Circuit", circuits, choose));
+  choose(circuit.id);
+}
+
 function mountChecks(demo: Demo): void {
   const cells = CHECKS.map(({ what, formula, expected, format }) => {
     const found = h("td", { class: "checks-found" }, "…");
@@ -244,6 +297,8 @@ const DEMOS: Record<string, (demo: Demo) => void> = {
   sweep: mountSweep,
   mixed: mountMixed,
   ports: mountPorts,
+  timer: (demo) => mountChip(demo, TIMERS),
+  opamp: (demo) => mountChip(demo, OPAMPS),
   checks: mountChecks,
 };
 

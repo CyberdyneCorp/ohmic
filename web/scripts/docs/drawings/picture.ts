@@ -53,8 +53,8 @@ function drawBlock({ name, text, box, pins }: Block): SVGElement {
 }
 
 /** Where the page writes the voltages, for which the picture keeps room. */
-function voltageBoxes({ document }: Drawing): Box[] {
-  const { readings } = arrange(readCircuit(document), new Map(), longVoltage);
+function voltageBoxes({ document, blocks }: Drawing): Box[] {
+  const { readings } = arrange(readCircuit(document), new Map(), longVoltage, blocks.map(({ box }) => box));
   return readings.map(({ text, ...at }) => readingBox(text, at));
 }
 
@@ -68,14 +68,15 @@ function boxOf(drawing: Drawing, words: Words[]): Box {
 }
 
 /** The words of each part, by its id. */
-function wordsOf({ document, captions }: Drawing): Map<string, Words[]> {
+function wordsOf({ document, captions, blocks }: Drawing): Map<string, Words[]> {
   // Waveforms are long. Only what is shown needs room.
   const components = document.components.map((part) =>
     part.kind.endsWith("source") && captions[part.name]
       ? { ...part, values: { wave: "custom", custom: captions[part.name] ?? "" } }
       : part,
   );
-  const { words } = arrange(readCircuit({ ...document, components }), new Map(), () => "");
+  const taken = blocks.map(({ box }) => box);
+  const { words } = arrange(readCircuit({ ...document, components }), new Map(), () => "", taken);
   for (const { id, name } of document.components) {
     const [title, value] = words.get(id) ?? [];
     const text = captions[name];

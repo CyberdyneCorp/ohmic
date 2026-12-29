@@ -33,6 +33,8 @@ pub struct Border {
     pub outside: HashSet<String>,
     /// Those that it reads. They keep their value from point to point.
     pub shared: HashSet<String>,
+    /// Those that count events for it. They begin anew at each point of a sweep, as it does.
+    pub counters: HashSet<String>,
 }
 
 /// Stands for a number with unknown bits in a variable from [`Border::outside`].

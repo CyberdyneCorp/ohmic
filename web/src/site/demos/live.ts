@@ -14,7 +14,10 @@ export interface LiveOptions {
   /** The name of this example in the queue. */
   key: string;
   queue: SimulationQueue;
-  show: (result: SimulationResult) => void;
+  /** Also gets the netlist, since a knob may have turned while it was simulated. */
+  show: (result: SimulationResult, netlist: string) => void;
+  /** What the netlists read. */
+  files?: Readonly<Record<string, string>>;
 }
 
 const UNLOADED = "the simulator could not be downloaded. Check the connection, then change a value to try again";
@@ -45,12 +48,12 @@ export class Live {
   async run(netlist: string, recording?: RecordingName): Promise<void> {
     const request = ++this.#asked;
     if (recording) this.#since = request;
-    const playBack = recording && !this.#options.queue.loaded && this.#playBack(request, recording);
+    const playBack = recording && !this.#options.queue.loaded && this.#playBack(request, netlist, recording);
     if (!this.works) {
       await playBack;
       return this.#light("recorded", "Recorded result: this browser has no WebAssembly");
     }
-    const answer = await this.#options.queue.run(this.#options.key, netlist);
+    const answer = await this.#options.queue.run(this.#options.key, netlist, this.#options.files);
     if (!answer || request < this.#since) return;
     const { result, milliseconds } = answer;
     if (result.status !== "done") {
@@ -60,14 +63,14 @@ export class Live {
       return this.#light("recorded", `${start}: ${message}`);
     }
     this.#shown = request;
-    this.#options.show(result);
+    this.#options.show(result, netlist);
     this.#light("live", `Live: simulated in this page in ${Math.max(1, Math.round(milliseconds))} ms`);
   }
 
-  async #playBack(request: number, recording: RecordingName): Promise<void> {
+  async #playBack(request: number, netlist: string, recording: RecordingName): Promise<void> {
     const result = await loadRecording(recording);
     if (request !== this.#asked || this.#shown === request) return;
-    this.#options.show(result);
+    this.#options.show(result, netlist);
     if (this.works) this.#light("recorded", "Recorded result, until the simulator has loaded");
   }
 

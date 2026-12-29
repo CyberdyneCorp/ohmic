@@ -164,6 +164,81 @@
   white-space: nowrap;
 }
 
+/* Two chips: knobs and a table of formulas beside the tube. */
+.chip {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-rows: auto 1fr;
+  gap: var(--space-4) var(--space-7);
+}
+
+.chip + .chip {
+  margin-top: var(--space-6);
+}
+
+.chip-front,
+.chip-panel,
+.chip-screen {
+  display: grid;
+  align-content: start;
+  gap: var(--space-4);
+}
+
+.chip-screen {
+  grid-area: 1 / 2 / 3 / 3;
+}
+
+.chip-knobs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4) var(--space-3);
+}
+
+.chip-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.chip-table th,
+.chip-table td {
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid var(--seam);
+  font-weight: 400;
+  text-align: left;
+}
+
+.chip-table thead th {
+  border-bottom: 2px solid var(--ink);
+  font-weight: 700;
+}
+
+.chip-table :is(th, td):nth-child(n + 2) {
+  padding-left: var(--space-3);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.chip-table td {
+  font-family: var(--font-code);
+  font-size: var(--text-small);
+}
+
+.chip-formula {
+  display: block;
+  color: var(--ink-soft);
+  font-size: var(--text-small);
+}
+
+.chip-table .chip-found {
+  color: var(--good);
+  font-weight: 700;
+}
+
+/* Remarks have two lines at most. The page should not move when one changes. */
+.chip-remark {
+  min-height: 3lh;
+}
+
 /* Sweeps: a tube, and a sheet of chart paper. */
 .sweeps {
   display: grid;
@@ -275,6 +350,7 @@
 
 @media (max-width: 56rem) {
   .analyses,
+  .chip,
   .tracer,
   .sweeps,
   .mixed,
@@ -337,5 +413,32 @@
 
   .mixed-screen .tube-glass {
     aspect-ratio: 1;
+  }
+
+  /* The knobs are right below the screen, so that one sees both. */
+  .chip {
+    grid-template-rows: none;
+  }
+
+  .chip-screen {
+    grid-area: auto;
+  }
+
+  .chip-knobs {
+    display: grid;
+    gap: var(--space-2);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .chip-knobs .knob {
+    min-width: 0;
+  }
+
+  .chip-knobs .knob-dial {
+    width: 4.5rem;
+  }
+
+  .chip-screen .tube-glass {
+    aspect-ratio: 3 / 2;
   }
 }

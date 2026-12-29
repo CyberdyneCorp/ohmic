@@ -144,9 +144,13 @@ impl Tracer<'_> {
         let (start, elements) = self.cells_of(target);
         let value_type = self.module.variables[target.variable.index()].value_type;
         let (Some(item), Some(elements)) = (target.item, elements) else {
-            return Ok(self.cells[start].clone());
+            self.note_read(target.variable, start, place);
+            return Ok(self.under_conditions(self.cells[start].clone()));
         };
-        self.element(item, elements, value_type, |tracer, at| tracer.cells[start + at].clone())
+        self.element(item, elements, value_type, |tracer, at| {
+            tracer.note_read(target.variable, start + at, place);
+            tracer.under_conditions(tracer.cells[start + at].clone())
+        })
     }
 
     /// One element of an array, chosen by the solution if need be.
@@ -155,7 +159,7 @@ impl Tracer<'_> {
         item: ExprId,
         elements: Elements,
         value_type: Type,
-        get: impl Fn(&Self, usize) -> Cell,
+        get: impl Fn(&mut Self, usize) -> Cell,
     ) -> Checked<Cell> {
         let index = self.whole_number(item)?;
         if let Some(index) = self.graph().pin(index) {

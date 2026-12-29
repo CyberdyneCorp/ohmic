@@ -125,6 +125,7 @@ fn commands() {
         (".ic a=1", "E0703", ".ic"),
         (".save v(zz)", "W0704", "v(zz)"),
         (".save i(r1)", "W0704", "i(r1)"),
+        (".save v(zz#mid)", "W0704", "v(zz#mid)"),
         (".op\n.print v(a)", "W0704", "v"),
         (".save @m1[gm", "W0704", "@m1[gm"),
         (".print", "E0703", ".print"),

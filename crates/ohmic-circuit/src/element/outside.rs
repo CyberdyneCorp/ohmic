@@ -44,7 +44,7 @@ impl Elaborator {
         for value in std::mem::take(&mut parts.args.positional) {
             terminals.push(self.terminal(parts.scope, &value)?);
         }
-        if terminals.is_empty() {
+        if terminals.is_empty() && self.scopes.outside.has_terminals(&model.kind) {
             self.too_short(&parts);
             return None;
         }

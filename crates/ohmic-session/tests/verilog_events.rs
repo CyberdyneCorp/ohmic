@@ -695,6 +695,112 @@ fn an_initial_step_may_read_the_solution() {
     assert_eq!(column(&sweep, "v(b)"), [1.0; 3]);
 }
 
+const TRIANGLE: &str = "V1 a 0 pwl(0 0 1 1 2 0)\nN1 a b own\n.tran 0.01 2";
+const HYSTERESIS: &str = "if (V(a) > 0.7) q = 1; else if (V(a) < 0.3) q = 0;\nV(b) <+ q;";
+
+/// The warnings of a run about variables that do not keep their value.
+fn lost_values(own: &str, netlist: &str) -> usize {
+    let outcome = outcome(own, netlist);
+    assert!(outcome.error.is_none(), "{:?}", outcome.error);
+    let warnings = outcome.warnings.iter().map(ToString::to_string);
+    warnings.filter(|text| text.contains("does not keep its value")).count()
+}
+
+/// Ordinary statements change it, and no event happens at that time.
+#[test]
+fn a_variable_of_an_initial_step_keeps_its_value() {
+    for (first, before) in [("q = 0;", 0.0), ("q = 1;", 0.0), ("begin q = 0; r = 2; end", 0.0)] {
+        let body = format!("@(initial_step) {first}\n{HYSTERESIS}");
+        let own = module("integer q; real r;", &body);
+        let table = table(&own, TRIANGLE);
+        for (time, expected) in [(0.5, before), (0.9, 1.0), (1.5, 1.0), (1.9, 0.0)] {
+            assert_eq!(at(&table, "v(b)", time), expected, "{first} at {time}");
+        }
+        assert_eq!(lost_values(&own, TRIANGLE), 0);
+    }
+    // One element of an array, and an analysis that has an event of its own.
+    let body = "@(initial_step(\"tran\")) begin x[0] = 3; x[1] = 4; end\n\
+                if (V(a) > 0.7) x[1] = 5;\nV(b) <+ x[1] + x[0];";
+    let found = table(&module("real x[0:1];", body), TRIANGLE);
+    assert_eq!([0.5, 1.9].map(|time| at(&found, "v(b)", time)), [7.0, 8.0]);
+}
+
+/// A sweep passes the values on, as the manual says in 4.6.2. A second analysis begins anew.
+#[test]
+fn a_sweep_passes_kept_values_on() {
+    let own = module("integer q;", &format!("@(initial_step) q = 0;\n{HYSTERESIS}"));
+    for (sweep, expected) in [("0 1 0.5", [0.0, 0.0, 1.0]), ("1 0 -0.5", [1.0, 1.0, 0.0])] {
+        let found = table(&own, &format!("V1 a 0 0\nN1 a b own\n.dc v1 {sweep}"));
+        assert_eq!(column(&found, "v(b)"), expected, "{sweep}");
+    }
+}
+
+/// Iterations and steps that are taken back leave no trace: each point counts once.
+#[test]
+fn a_counter_counts_the_points() {
+    let own = module(
+        "integer n;",
+        "@(initial_step) n = 0;\nn = n + 1;\nV(b) <+ n;\nI(a) <+ 1e-14 * (limexp(V(a) / 0.026) - 1);",
+    );
+    let deck =
+        "V1 in 0 pulse(0 2 0.2 1m 1m 0.3 1)\nR1 in a 1k\nC1 a 0 10u\nN1 a b own\n.tran 0.01 2";
+    let found = table(&own, deck);
+    let counts = column(&found, "v(b)");
+    assert!(counts.windows(2).all(|pair| pair[1] - pair[0] == 1.0), "{counts:?}");
+}
+
+/// The model sets `x` anew before it matters, or never reads the old value.
+#[test]
+fn a_memory_that_no_result_needs_is_left_out() {
+    let bodies = [
+        "@(initial_step) x = 2;\nx = x * V(a);\nV(b) <+ V(a);",
+        "@(initial_step) x = 2;\nx = V(a);\nV(b) <+ x;",
+        "if (V(a) > 0.5) x = V(a);\nif (V(a) > 0.5) y = x; else y = 1;\nV(b) <+ y;",
+        "if (V(a) > 0.5) x = V(a);\nif (!(V(a) > 0.5)) V(b) <+ 1; else V(b) <+ x;",
+    ];
+    for body in bodies {
+        let own = module("real x, y;", body);
+        assert_eq!(problems(&own), [""; 0], "{body}");
+        // `.sens` refuses a model that keeps something.
+        let deck = "V1 a 0 1\nN1 a b own\nR1 b 0 1k\n.sens v(b)";
+        assert_eq!(last(&table(&own, deck), "v1"), 1.0, "{body}");
+        assert_eq!(lost_values(&own, TRIANGLE), 0, "{body}");
+    }
+    let own = module("integer q;", &format!("@(initial_step) q = 0;\n{HYSTERESIS}"));
+    let refused = failure(&own, "V1 a 0 1\nN1 a b own\nR1 b 0 1k\n.sens v(b)");
+    assert!(refused.contains("n1"), "{refused}");
+    let refused = failure(&own, "V1 a 0 sin(0 1 1k)\nN1 a b own\nR1 b 0 1k\n.hb 1k 5");
+    assert!(refused.contains("n1"), "{refused}");
+}
+
+/// Without any event, a variable begins anew. That must not stay hidden.
+#[test]
+fn a_value_that_is_not_kept_gives_a_warning() {
+    let own = module("integer q;", HYSTERESIS);
+    assert_eq!(at(&table(&own, TRIANGLE), "v(b)", 1.5), 0.0);
+    assert_eq!(lost_values(&own, TRIANGLE), 1);
+    // A read at an event asks for the value, as the text says it for one that comes first.
+    let own = module("real x, y;", "if (V(a) > 0.7) x = V(a);\n@(timer(1.5)) y = x;\nV(b) <+ y;");
+    assert_near(last(&table(&own, TRIANGLE), "v(b)"), 0.7, 0.02);
+}
+
+/// Nothing in the text reads the variable, but the user does.
+#[test]
+fn a_quantity_of_a_device_shows_no_forgotten_value() {
+    let own = |first: &str| {
+        let body =
+            format!("{first}\nif (V(a) > 0.7) q = 1; else if (V(a) < 0.3) q = 0;\nV(b) <+ V(a);");
+        module("(* desc = \"state\" *) integer q;", &body)
+    };
+    let forgets = own("");
+    assert_eq!(lost_values(&forgets, TRIANGLE), 1);
+    // Quantities that depend on kept values do not exist.
+    let keeps = own("@(initial_step) q = 0;");
+    assert_eq!(lost_values(&keeps, TRIANGLE), 0);
+    let loaded = load(&keeps, &format!("{TRIANGLE}\n.save @n1[q]")).1;
+    assert!(loaded.diagnostics.iter().any(|one| one.code == "W0704"), "{:?}", loaded.diagnostics);
+}
+
 /// `uic` begins at the given voltages.
 #[test]
 fn events_begin_with_given_voltages() {

@@ -95,6 +95,10 @@ export class Circuit {
     return this.#blocks.some(({ block }) => block.isChanged);
   }
 
+  get title(): string {
+    return this.#deck.original.split("\n", 1)[0]?.trim() ?? "";
+  }
+
   get text(): string {
     return this.#deck.text;
   }

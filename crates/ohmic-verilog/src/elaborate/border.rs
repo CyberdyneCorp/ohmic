@@ -277,7 +277,9 @@ impl Elaborator<'_> {
         }
         code.push(sign(";", place));
         self.add_code(scope, code);
-        self.half.border.shared.insert(flat.to_string());
+        let border = &mut self.half.border;
+        let shared = if is_event { &mut border.counters } else { &mut border.shared };
+        shared.insert(flat.to_string());
         let variable = flat.to_string();
         let heard =
             Heard { variable, element: 0, signal, start: 0, width: 64, is_real: true, is_event };

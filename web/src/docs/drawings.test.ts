@@ -8,6 +8,10 @@ import { DECK } from "../../scripts/docs/markdown";
 import { DRAWINGS } from "./drawings/circuits";
 import { picture } from "../../scripts/docs/drawings/picture";
 import { differences } from "./drawings/same";
+import { overlap } from "../schematic/model/geometry";
+import { readCircuit } from "../schematic/model/netlist";
+import { arrange, longVoltage } from "../schematic/view/arrange";
+import { readingBox } from "../schematic/view/parts";
 
 const folder = join(root, "docs/tutorial");
 const lessons = readdirSync(folder, { recursive: true })
@@ -44,4 +48,13 @@ test("a difference is found", () => {
   expect(found("V1 in 0 9", "R1 in out 3k", "R2 out 0 1k")).toEqual(["r1: 2k is not 3k"]);
   expect(found("V1 in 0 9", "R1 in out 2k", "R2 in 0 1k")).toEqual(["r2: node out is out and not in"]);
   expect(found("V1 in 0 9", "R1 in out 2k")).toEqual(["r2 is only in the drawing"]);
+});
+
+test.each(DRAWINGS.filter(({ blocks }) => blocks.length > 0))("voltages stand beside the blocks of $file", (drawing) => {
+  const boxes = drawing.blocks.map(({ box }) => box);
+  const { readings } = arrange(readCircuit(drawing.document), new Map(), longVoltage, boxes);
+  expect(readings.length).toBeGreaterThan(0);
+  for (const { text, ...at } of readings) {
+    for (const box of boxes) expect(overlap(readingBox(text, at), box)).toBeLessThan(0.1);
+  }
 });

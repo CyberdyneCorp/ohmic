@@ -166,6 +166,9 @@ pub struct Machine {
     state: State,
     /// The numbers of the analog half that it got last.
     heard: Vec<f64>,
+    /// The round in which each of them changed last, for the order of events at an operating point.
+    turns: Vec<u64>,
+    round: u64,
     /// What was there before the present step, except for the store and the plan.
     saved: Option<Box<Saved>>,
     /// The last one of these that is not needed any more. Its memory is used again.
@@ -394,7 +397,8 @@ impl Machine {
     pub fn new(design: Arc<Design>) -> Self {
         let heard = vec![0.0; design.heard.len()];
         let state = State::new(CancelToken::default());
-        Self { design, state, heard, saved: None, spare: None }
+        let turns = vec![0; design.heard.len()];
+        Self { design, state, heard, turns, round: 0, saved: None, spare: None }
     }
 
     /// Lets `token` stop the machine.
@@ -450,10 +454,11 @@ impl Machine {
             state.notify(design, signal, &changed, has_edges);
         }
         state.notify_heard(design);
-        state.set_heard(design, &self.heard, true);
         state.settle(design);
-        state.end_instant(design);
-        state.commit(design);
+        self.repeat_events();
+        let design = &*self.design;
+        self.state.end_instant(design);
+        self.state.commit(design);
     }
 
     /// Runs up to `tick`, where the inputs become `inputs`. Ticks are steps of

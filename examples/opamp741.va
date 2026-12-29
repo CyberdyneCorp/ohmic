@@ -1,0 +1,52 @@
+`include "constants.vams"
+`include "disciplines.vams"
+
+// Operational amplifier 741: one pole, slew rate, offset and limits of the output
+module opamp741 (inp, inm, out, vcc, vee);
+    inout inp, inm, out, vcc, vee;
+    electrical inp, inm, out, vcc, vee;
+
+    // Output of the gain stage, with the dominant pole
+    electrical n_int;
+
+    parameter real aol     = 100k   from (0:inf); // Gain of the open loop
+    parameter real gbw     = 1.0M   from (0:inf); // Gain-bandwidth product in Hz
+    parameter real sr      = 0.5M   from (0:inf); // Slew rate in V/s
+    parameter real r_in    = 2.0M   from (0:inf); // Input resistance
+    parameter real r_out   = 75.0   from (0:inf); // Output resistance
+    parameter real v_os    = 1.0m;                // Input offset
+    parameter real v_drop  = 2.0    from [0:inf); // What the output lacks to the supplies
+    parameter real c_comp  = 30.0p  from (0:inf); // Compensation capacitor
+    parameter real i_q     = 1.7m   from [0:inf); // Supply current without a load
+
+    real g_m, r_int, i_max, i_drive, i_out;
+    real v_high, v_low, v_mid, v_over;
+
+    analog begin
+        g_m   = 2.0 * `M_PI * gbw * c_comp;     // gbw = g_m / (2 pi c_comp)
+        r_int = aol / g_m;                      // aol = g_m r_int
+        i_max = sr * c_comp;                    // The current that sets the slew rate
+
+        v_high = V(vcc) - v_drop;
+        v_low  = V(vee) + v_drop;
+        v_mid  = 0.5 * (v_high + v_low);
+
+        I(inp, inm) <+ V(inp, inm) / r_in;
+
+        // Gain stage. Its resistance goes to the middle of the supplies, so that it adds no offset
+        i_drive = i_max * tanh(g_m * (V(inp, inm) + v_os) / i_max);
+        I(n_int) <+ (V(n_int) - v_mid) / r_int - i_drive;
+        I(n_int) <+ ddt(c_comp * V(n_int));
+
+        // The limits hold the capacitor itself, at most 10 mV beyond them. So the slew rate stays the
+        // same up to the limit, and the amplifier leaves it at once
+        v_over = max(V(n_int) - v_high, 0.0) + min(V(n_int) - v_low, 0.0);
+        I(n_int) <+ i_max * v_over / 10.0m;
+
+        // The current of the load comes from the supplies
+        i_out = (V(n_int) - V(out)) / r_out;
+        I(vcc, out) <+ max(i_out, 0.0);
+        I(out, vee) <+ max(-i_out, 0.0);
+        I(vcc, vee) <+ i_q;
+    end
+endmodule

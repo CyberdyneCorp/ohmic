@@ -1,0 +1,22 @@
+The gain of an op-amp 741 without feedback
+* The input of -1 mV cancels the offset, so that the output is not at its limit.
+*
+* Expected: 100 dB at low frequencies, which begins to fall at 10 Hz, and 0 dB at 1 MHz.
+*
+* Try: ohmic run examples/opamp741_open_loop.cir
+
+.hdl "opamp741.va"
+.model m741 opamp741
+
+Vcc vcc 0 15
+Vee vee 0 -15
+Vin in  0 dc -1m ac 1
+Rl  out 0 10meg
+N1  in 0 out vcc vee m741
+
+.ac dec 50 0.1 100meg
+.meas ac gain   find vdb(out) at=0.1
+.meas ac corner when vdb(out)=96.99 fall=1
+.meas ac unity  when vdb(out)=0 fall=1
+.print ac v(out)
+.end
