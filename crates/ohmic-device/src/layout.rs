@@ -1,6 +1,6 @@
 //! Allocation of unknowns, matrix entries and state.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use ohmic_base::{DriveSlot, MatrixSlot, SimError, SimResult, StateSlot, Unknown};
 
@@ -243,6 +243,8 @@ pub struct CircuitLayout {
     groups: Groups,
     /// The first unknown that no result shows, if there are any.
     first_hidden: Option<usize>,
+    /// The unknowns that a device gave a size, even the usual one.
+    sized: HashSet<Unknown>,
 }
 
 impl Default for CircuitLayout {
@@ -277,6 +279,7 @@ impl CircuitLayout {
             asked: Vec::new(),
             groups: Groups::new(1),
             first_hidden: None,
+            sized: HashSet::new(),
         }
     }
 
@@ -366,6 +369,7 @@ impl Layout for CircuitLayout {
     }
 
     fn set_size(&mut self, unknown: Unknown, size: UnknownSize) -> SimResult<()> {
+        let is_first = !self.sized.contains(&unknown);
         let info = &mut self.topology.unknowns[unknown.index()];
         let UnknownSize { value, equation } = size;
         if [value, equation].iter().any(|size| !(size.is_normal() && *size > 0.0)) {
@@ -378,8 +382,9 @@ impl Layout for CircuitLayout {
         if unknown.is_ground() {
             return Ok(());
         }
+        self.sized.insert(unknown);
         let known = info.size;
-        info.size = if known == UnknownSize::USUAL {
+        info.size = if is_first {
             size
         } else {
             UnknownSize { value: value.min(known.value), equation: equation.min(known.equation) }
@@ -462,12 +467,17 @@ mod tests {
         layout.set_size(b, size(1e3, 0.5)).unwrap();
         layout.set_size(b, size(1e2, 2.0)).unwrap();
         layout.set_size(Unknown::GROUND, size(7.0, 7.0)).unwrap();
+        // The usual size counts as well, although it changes nothing.
+        let c = layout.node("c");
+        layout.set_size(c, UnknownSize::USUAL).unwrap();
+        layout.set_size(c, size(1e3, 0.5)).unwrap();
+        assert_eq!(layout.topology.unknowns[c.index()].size, size(1.0, 0.5));
         for bad in [0.0, -1.0, f64::NAN, f64::INFINITY] {
             assert!(layout.set_size(a, size(bad, 1.0)).is_err(), "{bad}");
             assert!(layout.set_size(a, size(1.0, bad)).is_err(), "{bad}");
         }
         let topology = layout.finish();
-        assert_eq!(topology.equation_sizes(), [1.0, 1.0, 0.5]);
+        assert_eq!(topology.equation_sizes(), [1.0, 1.0, 0.5, 0.5]);
         let options = Options { vntol: 3.0, abstol: 5.0, ..Options::default() };
         let of = |unknown: Unknown| &topology.unknowns[unknown.index()];
         assert!(of(a).is_voltage() && !of(b).is_voltage());
