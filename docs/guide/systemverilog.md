@@ -326,7 +326,7 @@ only 0 and 1. So each comparison is with those that know what a module uses. `to
 | --- | --- |
 | 47 modules kept with the tests, each for a part of the language | 2 like both programs, 4 like Icarus Verilog, 25 like Verilator, 16 calculated by hand or, for `properties_random.sv`, by a script |
 | Random modules with integers, structures, arrays, enumerations, functions and state machines, 840 beside Verilator | The same text for 837. In the other three, Verilator loses bits in a cast of a shifted part: `20'(p >> 1)` for `48'h4ff98f3b8f3b` is `dc79d`, and it gives `5c79d`; `byte'(p[0] >>> 12)` for `16'hb5b0` is 11, and it gives 0 |
-| 200 random modules with queues, arrays and strings, beside Verilator | The same text for 199. For the other one, Verilator stops with an internal error |
+| 200 random modules with queues, arrays and strings, beside Verilator | The same text for 196. Verilator stops with an internal error at the other four, where two equal texts are joined, `{"k0", "k0"}` |
 | 200 random modules with forks, beside Verilator | The same lines at each time for all |
 | 6000 random properties, beside their definition in annex F of the standard, calculated by `tools/check_properties.py` | The same 134421 results, of which 50774 are failures |
 
