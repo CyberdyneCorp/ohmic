@@ -38,8 +38,9 @@ impl Elaborator {
             numbers.truncate(4);
         }
         // Every source has its own stream, whatever else the netlist holds.
-        let mut random =
-            Random::for_run(self.scopes.seed.of_source(&parts.name), self.scopes.changes.noise_run);
+        let changes = &self.scopes.changes;
+        let run = changes.sample.map_or(changes.noise_run, |sample| sample.number);
+        let mut random = Random::for_run(self.scopes.seed.of_source(&parts.name), run);
         let drawn = if part.keyword.text == "trnoise" {
             noise(&numbers, stop, &mut random)
         } else {

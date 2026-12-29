@@ -51,7 +51,7 @@ use ohmic_device::{
 use ohmic_event::{CodeInstance, LineInstance, LineLaw, Primitives, Surroundings};
 use ohmic_syntax::Tree;
 
-pub use changes::Changes;
+pub use changes::{Changes, Sample};
 pub use context::{LoadContext, LoadLimits, ModelCache, ModelLimits, NetlistFiles};
 use draws::Seed;
 use elaborate::{Elaborator, ElementInfo};
@@ -123,6 +123,9 @@ pub struct Deck {
     pub waveforms: HashMap<(String, String), Vec<f64>>,
     /// The vectors at the pins of Verilog modules, each set of nodes once.
     pub buses: Vec<BusSpec>,
+    /// The sections that the netlist reads with `.lib file section`, without those that
+    /// libraries read themselves. [`Changes::sections`] can replace them.
+    pub sections: Vec<String>,
 }
 
 impl Deck {
@@ -358,6 +361,7 @@ fn build(
         cards,
         waveforms: std::mem::take(&mut elaborator.written),
         buses,
+        sections: sources.sections.clone(),
     })
 }
 

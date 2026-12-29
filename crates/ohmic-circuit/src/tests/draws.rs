@@ -74,6 +74,21 @@ fn the_seed_decides_the_values() {
 }
 
 #[test]
+fn samples_differ_even_with_a_fixed_seed() {
+    let sample = |seed, number| Changes {
+        sample: Some(crate::Sample { seed, number }),
+        ..Changes::default()
+    };
+    let fixed = format!("{TOLERANCES}\n.options seed=2");
+    assert_ne!(sources(&fixed, &sample(None, 1)), sources(&fixed, &sample(None, 2)));
+    assert_eq!(sources(&fixed, &sample(None, 3)), sources(TOLERANCES, &sample(Some(2), 3)));
+    assert_eq!(sources(&fixed, &sample(Some(5), 3)), sources(TOLERANCES, &sample(Some(5), 3)));
+    // They are the runs of a script with this seed.
+    let run = Changes { seed: Some(5), random_run: 3, ..Changes::default() };
+    assert_eq!(sources(TOLERANCES, &run), sources(TOLERANCES, &sample(Some(5), 3)));
+}
+
+#[test]
 fn a_given_value_is_not_random() {
     let compiled = compile_with(".param x=agauss(0,1,1)\nR1 a 0 {x}\nR2 a 0 {x}", &[("x", 5.0)]);
     assert_eq!(compiled.parameters["x"], 5.0);

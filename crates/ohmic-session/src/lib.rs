@@ -67,7 +67,7 @@ mod select;
 mod variation;
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use derived::{DerivedSink, SmallSignalSink};
 pub use ohmic_base::Dialect;
@@ -90,7 +90,7 @@ pub use ohmic_circuit::context::{
     self, LoadContext, LoadLimits, ModelCache, ModelLimits, ModuleLimits, NetlistFiles,
 };
 pub use ohmic_circuit::outline::{self, outline};
-pub use ohmic_circuit::{Changes, Loaded, Save, SourceFile, decode, device_name};
+pub use ohmic_circuit::{Changes, Loaded, Sample, Save, SourceFile, decode, device_name};
 pub use ohmic_engine::{DenseAnswers, DenseSolver, MAX_BATCH_EQUATIONS};
 pub use ohmic_engine::{PausedTransient, Pauses};
 pub use ohmic_measure::{Fourier, Harmonic, Measurement};
@@ -116,6 +116,8 @@ pub struct Session {
     /// What the text says, once it is compiled for the second time. Many
     /// netlists are compiled only once, and it takes much memory.
     parsed: Arc<OnceLock<Parsed>>,
+    /// The same with other sections of libraries.
+    libraries: Arc<Libraries>,
     /// Parameters given when the netlist was loaded.
     overrides: Vec<(String, f64)>,
     /// Changes of a script, made again whenever the netlist is compiled.
@@ -127,6 +129,26 @@ pub struct Session {
     /// See [`Variation::analyses`].
     only: Option<Vec<usize>>,
     versions: Arc<Versions>,
+}
+
+/// What the text of a netlist says with other [sections](Variation::sections) of its libraries.
+#[derive(Default)]
+struct Libraries(Mutex<Vec<(Sections, Arc<OnceLock<Parsed>>)>>);
+
+/// See [`Variation::sections`].
+type Sections = Vec<(String, String)>;
+
+impl Libraries {
+    /// The place for the text with these sections.
+    fn with(&self, sections: &Sections) -> Arc<OnceLock<Parsed>> {
+        let mut known = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((_, parsed)) = known.iter().find(|(names, _)| names == sections) {
+            return Arc::clone(parsed);
+        }
+        let parsed = Arc::default();
+        known.push((sections.clone(), Arc::clone(&parsed)));
+        parsed
+    }
 }
 
 /// What `.alter` makes of a netlist.
@@ -281,6 +303,7 @@ impl Session {
             deck,
             source,
             parsed: parsed.unwrap_or_default(),
+            libraries: Arc::default(),
             overrides,
             changes,
             context,
@@ -302,7 +325,8 @@ impl Session {
         let limit = self.context.limits.elements;
         let mut elements = self.deck.elements;
         for alteration in 1..=count {
-            let (version, found) = self.version(alteration, self.overrides.clone());
+            let changes = Changes { alteration, ..self.changes.clone() };
+            let (version, found) = self.version(changes, self.overrides.clone());
             for mut diagnostic in found.diagnostics {
                 let same = |known: &Diagnostic| {
                     (known.code, known.span) == (diagnostic.code, diagnostic.span)
@@ -394,20 +418,30 @@ impl Session {
         (altered, loaded)
     }
 
-    /// The netlist after so many `.alter` blocks, compiled with these overrides.
-    fn version(&self, alteration: usize, overrides: Vec<(String, f64)>) -> (Option<Self>, Loaded) {
+    /// The netlist with these changes, which have the same statements as those of the session,
+    /// compiled with these overrides.
+    fn version(&self, changes: Changes, overrides: Vec<(String, f64)>) -> (Option<Self>, Loaded) {
         // Every block has other statements.
-        let is_same = alteration == self.changes.alteration;
-        let changes = Changes { alteration, ..self.changes.clone() };
+        let is_same = changes.alteration == self.changes.alteration;
+        let parsed = if changes.sections == self.changes.sections {
+            Arc::clone(&self.parsed)
+        } else {
+            self.libraries.with(&changes.sections)
+        };
         let (session, loaded) = Self::compile_version(
             Arc::clone(&self.source),
             overrides,
             changes,
             self.context.clone(),
-            is_same.then(|| Arc::clone(&self.parsed)),
+            is_same.then_some(parsed),
         );
-        let versions = &self.versions;
-        (session.map(|session| Self { versions: Arc::clone(versions), ..session }), loaded)
+        let session = session.map(|session| Self {
+            versions: Arc::clone(&self.versions),
+            // Those of another block are texts of that block.
+            libraries: if is_same { Arc::clone(&self.libraries) } else { Arc::default() },
+            ..session
+        });
+        (session, loaded)
     }
 
     /// The netlist above the first `.alter`, and after each of them.
@@ -609,7 +643,7 @@ impl Session {
             |(line, name, _): &(String, String, f64)| line == instance && name == parameter;
         session.changes.lines.retain(|known| !is_same(known));
         session.changes.lines.push((instance.clone(), parameter.clone(), *value));
-        let (compiled, loaded) = session.version(self.changes.alteration, self.overrides.clone());
+        let (compiled, loaded) = session.version(session.changes.clone(), self.overrides.clone());
         let Some(compiled) = compiled else {
             let is_error = |found: &&Diagnostic| found.severity == ohmic_base::Severity::Error;
             let messages = loaded.diagnostics.iter().filter(is_error);
@@ -629,15 +663,21 @@ impl Session {
 
     /// The session at one point of a sweep; this one stays as it is.
     ///
-    /// When there are parameters, the netlist is compiled again and the second value
+    /// When there are parameters, sections or a sample, the netlist is compiled again and the second value
     /// holds what that found. Unlike [`run_points`](Self::run_points), this gives an
     /// unknown parameter back as an error of the netlist.
     pub fn at(&self, variation: &Variation) -> (SimResult<Self>, Option<Loaded>) {
         let current = self.changes.alteration;
         let alteration = variation.alteration.unwrap_or(current);
-        let (session, loaded) = if !variation.parameters.is_empty() {
+        let (session, loaded) = if variation.needs_compiling() {
             let overrides = variation::merged(&self.overrides, &variation.parameters);
-            let (session, loaded) = self.version(alteration, overrides);
+            let changes = Changes {
+                alteration,
+                sections: variation::merged(&self.changes.sections, &variation.sections),
+                sample: variation.sample.or(self.changes.sample),
+                ..self.changes.clone()
+            };
+            let (session, loaded) = self.version(changes, overrides);
             let failure = "the netlist has errors at this point";
             (session.ok_or(failure), Some(loaded))
         } else if alteration == current {
@@ -649,6 +689,7 @@ impl Session {
                 deck: deck.clone(),
                 source: Arc::clone(&self.source),
                 parsed: Arc::default(),
+                libraries: Arc::default(),
                 overrides: self.overrides.clone(),
                 changes,
                 context: self.context.clone(),
@@ -738,7 +779,20 @@ impl Session {
     /// analysis and parameter named must exist.
     pub fn check_request(&self, points: &[Variation], analyses: &[String]) -> SimResult<()> {
         self.selected(analyses)?;
-        self.check_parameters(points)
+        self.check_parameters(points)?;
+        self.check_sections(points)
+    }
+
+    /// Another section in place of one that the netlist does not read would change nothing.
+    fn check_sections(&self, points: &[Variation]) -> SimResult<()> {
+        let known = |name: &String| self.decks().any(|deck| deck.sections.contains(name));
+        let mut names = points.iter().flat_map(|point| &point.sections);
+        match names.find(|(name, _)| !known(name)) {
+            Some((name, _)) => Err(SimError::Request(format!(
+                "no `.lib` statement of the netlist reads a section `{name}`"
+            ))),
+            None => Ok(()),
+        }
     }
 
     /// A parameter that the netlist does not define would change nothing.

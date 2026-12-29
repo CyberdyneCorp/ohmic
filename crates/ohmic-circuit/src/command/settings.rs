@@ -177,7 +177,9 @@ impl Elaborator {
                 _ => None,
             };
             match number.filter(|number| is_whole(*number, 0.0, 1e15)) {
-                Some(number) => self.scopes.seed = Seed::fixed(number as u64),
+                Some(number) => {
+                    self.scopes.seed = Seed::of_option(number as u64, &self.scopes.changes)
+                }
                 None => {
                     let message = "the option `seed` needs a whole number, such as `seed=5`";
                     self.scopes.error(code::BAD_VALUE, message, name.span);

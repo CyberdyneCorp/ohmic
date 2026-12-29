@@ -27,13 +27,24 @@ pub(crate) struct Seed {
 }
 
 impl Seed {
-    /// The seed of a script, which changes from run to run.
+    /// The seed of a script, which changes from run to run, or that of a sample.
     pub(crate) fn of_script(changes: &Changes) -> Self {
+        if let Some(sample) = changes.sample {
+            let seed = sample.seed.or(changes.seed).unwrap_or(DEFAULT_SEED);
+            return Self { seed, run: sample.number };
+        }
         Self { seed: changes.seed.unwrap_or(DEFAULT_SEED), run: changes.random_run }
     }
 
-    /// The seed that `.options seed` fixes for every run.
-    pub(crate) const fn fixed(seed: u64) -> Self {
+    /// The seed that `.options seed` fixes for every run, but not for every sample.
+    pub(crate) fn of_option(seed: u64, changes: &Changes) -> Self {
+        changes.sample.map_or(Self::fixed(seed), |sample| Self {
+            seed: sample.seed.unwrap_or(seed),
+            run: sample.number,
+        })
+    }
+
+    const fn fixed(seed: u64) -> Self {
         Self { seed, run: 0 }
     }
 
