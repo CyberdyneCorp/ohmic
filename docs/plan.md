@@ -339,7 +339,6 @@ size or a tolerance of its own for an unknown and its equation in `Layout` ([iss
 programs decide on it. `just ngspice-manual check` runs them again. What Ohmic lacks is an error or a warning there. Still open, the most useful first:
 
 - Statements: `.incpslt`. Subcircuits, expressions and models all follow the one dialect of a netlist.
-- Scripts: `set auto_bridge` with other bridges.
 - Devices: soft recovery of diodes (`vp`).
 - Sound files as sources and results.
 

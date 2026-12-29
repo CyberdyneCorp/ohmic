@@ -15,6 +15,7 @@ use crate::command::Additions;
 use crate::command::Requests;
 use crate::coupled::Pair;
 use crate::detach::Port;
+use crate::early::Early;
 use crate::element::{Digital, LineCoupling, is_supply};
 use crate::link::Link;
 use crate::outline::MainElement;
@@ -103,6 +104,8 @@ pub(crate) struct Elaborator {
     /// The inductors of every `K`, to check them together.
     pub(crate) pairs: Vec<Pair>,
     pub(crate) options: Options,
+    /// What scripts set before the netlist.
+    pub(crate) early: Early,
     pub(crate) requests: Requests,
     /// Step and stop time of `.tran`, which waveform defaults use.
     pub(crate) transient: Option<(f64, f64)>,
@@ -164,6 +167,7 @@ impl Elaborator {
             coupled: HashSet::new(),
             pairs: Vec::new(),
             options: Options::default(),
+            early: Early::default(),
             requests: Requests::default(),
             transient: None,
             has_noise_sources: false,

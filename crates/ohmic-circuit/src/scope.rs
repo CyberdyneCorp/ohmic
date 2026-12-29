@@ -635,7 +635,7 @@ impl Scopes {
     }
 
     /// The text of a parameter that was settled, if it is one.
-    fn text_of(&self, scope: ScopeId, name: &str) -> Option<Arc<str>> {
+    pub(crate) fn text_of(&self, scope: ScopeId, name: &str) -> Option<Arc<str>> {
         match &self.find_parameter(scope, name)?.1.state {
             State::Known(Constant::Text(text)) | State::Given(Constant::Text(text)) => {
                 Some(Arc::clone(text))

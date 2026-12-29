@@ -17,9 +17,7 @@ const OPTIONS: [&str; 14] = [
 ];
 
 /// Variables that change results or output in ngspice, but nothing here.
-const WITHOUT_EFFECT: [&str; 20] = [
-    "auto_bridge",
-    "digital_delay_type",
+const WITHOUT_EFFECT: [&str; 18] = [
     "modelcard",
     "no_auto_gnd",
     "nopadding",
@@ -48,17 +46,21 @@ fn switch(name: &str) -> Option<Switch> {
     SWITCHES.iter().find(|(known, _)| *known == name).map(|(_, switch)| *switch)
 }
 
+/// Whether `set` names a variable that only the reading of a netlist uses.
+fn is_early(text: &str) -> bool {
+    let name = text.split(['=', ' ']).next().unwrap_or_default();
+    name.starts_with("auto_bridge") || name == "digital_delay_type"
+}
+
 impl Interpreter<'_> {
     pub(super) fn setting_command(&mut self, keyword: &str, text: &str) -> Option<Done> {
         Some(match keyword {
             "echo" => self.echo(text),
-            "pre_set" if text.trim_start().starts_with("auto_bridge_") => {
-                self.warn(
-                    "`auto_bridge_...` has no effect: digital and analog parts meet at the usual bridges",
-                );
+            // What `pre_set` changes while a netlist is read was obeyed there.
+            "set" | "setcs" if is_early(text) => {
+                self.warn("this variable counts only with `pre_set`, before the netlist is read");
                 self.set(text)
             }
-            // Nothing else that `pre_set` could change here is used while a netlist is read.
             "set" | "setcs" | "pre_set" => self.set(text),
             "unset" => self.unset(text),
             "setseed" => self.seed(text),

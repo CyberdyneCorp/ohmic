@@ -275,6 +275,17 @@ impl Expr {
         })
     }
 
+    /// The nodes whose voltages the expression reads, with repetitions.
+    pub fn voltages(&self) -> impl Iterator<Item = &str> {
+        self.nodes
+            .iter()
+            .flat_map(|node| match &node.kind {
+                NodeKind::Voltage(first, second) => [Some(first.as_str()), second.as_deref()],
+                _ => [None, None],
+            })
+            .flatten()
+    }
+
     /// The names of the functions the expression calls, with repetitions.
     pub fn calls(&self) -> impl Iterator<Item = &str> {
         self.nodes.iter().filter_map(|node| match &node.kind {

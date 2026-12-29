@@ -18,6 +18,7 @@ mod declare;
 mod derived;
 mod detach;
 mod draws;
+mod early;
 mod elaborate;
 mod element;
 mod link;
@@ -301,6 +302,7 @@ fn elaborate(
     elaborator.scopes.context = context.clone();
     sources.folder().clone_into(&mut elaborator.scopes.folder);
     elaborator.scopes.dialect = sources.dialect;
+    elaborator.early = sources.early.clone();
     let parameters = elaborator.main(nodes, overrides);
     Ok((elaborator, parameters))
 }

@@ -12,12 +12,12 @@ and what becomes of its example netlists in [another list](ngspice-examples.md).
 
 | Verdict | Meaning | Items |
 | --- | --- | --- |
-| same | Both programs give the same results | 535 |
-| better | The results differ, or only Ohmic has some, for a reason that speaks for Ohmic | 37 |
+| same | Both programs give the same results | 539 |
+| better | The results differ, or only Ohmic has some, for a reason that speaks for Ohmic | 38 |
 | different | They differ for another reason, or Ohmic wants it written in another way | 42 |
-| missing | Ohmic does not have it, and says so with an error or a warning | 39 |
+| missing | Ohmic does not have it, and says so with an error or a warning | 36 |
 | left out | The same, on purpose | 48 |
-| all | | 701 |
+| all | | 703 |
 
 ## The netlist
 
@@ -389,7 +389,9 @@ and what becomes of its example netlists in [another list](ngspice-examples.md).
 | 8.1 | `null` | A port that nothing connects to | same |  |
 | 8.1 | `~` before a digital node | Its opposite | same |  |
 | 8.1 | Automatic bridges | Connect digital and analog elements at one node | same |  |
-| 8.1 | `auto_bridge_...` | Variables that choose other automatic bridges | missing | Write the bridge as an `A` element |
+| 8.1 | Digital node that only a source reads | Gets a bridge, too | same |  |
+| 8.1 | `auto_bridge_parm_d` | The parameter with the voltage of a 1 | better | ngspice does not find the parameter and takes 3.3 V |
+| 8.1 | `auto_bridge_...` | Variables that choose other automatic bridges, also for a `family` of parts | same |  |
 
 ## Analog code models
 
@@ -865,8 +867,8 @@ and what becomes of its example netlists in [another list](ngspice-examples.md).
 | 13.7 | `sqrnoise` | Squares of noise | same |  |
 | 13.7 | `units` | Angles in degrees | same |  |
 | 13.7 | `wr_singlescale wr_vecnames` | Shape of `wrdata` | same |  |
-| 13.7 | `auto_bridge` | Bridges between analog and digital parts | missing | A warning |
-| 13.7 | `digital_delay_type` | Kind of digital delays | missing | A warning |
+| 13.7 | `auto_bridge` | 0 takes the bridges between analog and digital parts away, so that such a node is an error | same |  |
+| 13.7 | `digital_delay_type` | Whether gates swallow short pulses | same |  |
 | 13.7 | `enable_noisy_r` | Noise of resistances that are expressions | same |  |
 | 13.7 | `measoutfile` | A file for measurements | missing | A warning |
 | 13.7 | `modelcard` | Another name for `.model` | missing | A warning |
