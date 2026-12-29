@@ -331,3 +331,18 @@ fn expressions_take_the_place_of_signals() {
     let (_, diagnostics) = run(&["tran m max par('v(a)*')"]);
     assert_eq!(diagnostics.len(), 1);
 }
+
+/// As in `.param`: ngspice 47 has these numbers, too.
+#[test]
+fn powers_are_those_of_parameters() {
+    for (text, expected) in [
+        ("param='(-vdd)**3'", 8.0),
+        ("param='(-2)^3'", 8.0),
+        ("param='pwr(-2,3)'", 8.0),
+        ("param='pow(-2,3)'", -8.0),
+        ("max par('(0-v(b))**3+vdd')", 2.0),
+        ("min par('(0-v(b))**3')", -8.0),
+    ] {
+        assert_eq!(value(text), Ok(expected), "{text}");
+    }
+}
