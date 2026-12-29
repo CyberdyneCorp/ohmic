@@ -14,9 +14,9 @@ and what becomes of its example netlists in [another list](ngspice-examples.md).
 | --- | --- | --- |
 | same | Both programs give the same results | 518 |
 | better | The results differ, or only Ohmic has some, for a reason that speaks for Ohmic | 31 |
-| different | They differ for another reason, or Ohmic wants it written in another way | 35 |
+| different | They differ for another reason, or Ohmic wants it written in another way | 36 |
 | missing | Ohmic does not have it, and says so with an error or a warning | 64 |
-| left out | The same, on purpose | 45 |
+| left out | The same, on purpose | 44 |
 | | | 693 |
 
 ## The netlist
@@ -918,7 +918,7 @@ and what becomes of its example netlists in [another list](ngspice-examples.md).
 | --- | --- | --- | --- | --- |
 | 12 | `-b`, `-o`, `-r` | A run without a terminal | different | `ohmic run` is that, and `--output` writes a file |
 | 12 | `-a -c -D -h -i -n -p -q -s -t -v` | Other options | different | `ohmic --help` lists those of Ohmic; there is no pipe mode, but a server |
-| 12 | `spinit .spiceinit` | Files read at the start | left out | A netlist means the same on every computer; `--dialect` and `.options dialect=` choose a mode |
+| 12 | `spinit .spiceinit` | Files read at the start | different | Only `set ngbehavior` of a `.spiceinit` beside the netlist counts, with a note. A netlist means the same on every computer |
 | 12 | `SPICE_LIB_DIR` and other variables of the environment | Where files are | left out | The same reason |
 | 12 | `ngbehavior`: `ps lt hs ki a spe` | Compatibility modes | different | `.options dialect=pspice`, `ltspice` and `hspice`; those of KiCad and Spectre are missing |
 | 12 | OpenMP, `num_threads` | Several cores | different | `--jobs` runs the points of a sweep beside each other |

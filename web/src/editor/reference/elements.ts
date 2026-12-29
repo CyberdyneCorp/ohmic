@@ -164,7 +164,7 @@ const ROWS: Row[] = [
     "D${1} ${anode} ${cathode} ${model}",
     2,
     "d",
-    "area pj w l m ic temp dtemp thermal",
+    "area pj w l m ic temp dtemp",
   ],
   [
     "q",

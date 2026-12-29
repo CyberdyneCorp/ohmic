@@ -63,3 +63,10 @@ fn transistors_without_sizes_take_those_of_the_options() {
     };
     assert_same(&format!("{}.option defw=20u defl=2u", netlist("")), &netlist("w=20u l=2u"));
 }
+
+#[test]
+fn zero_adds_nothing() {
+    let netlist = "v1 a 0 1\nr1 a b 1k\nr2 b 0 1k\n.op\n";
+    let none = ".option rshunt=0 cshunt=0 rseries=0 defad=0 defas=0";
+    assert_same(&format!("{netlist}{none}"), netlist);
+}

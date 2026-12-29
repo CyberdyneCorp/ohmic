@@ -1047,8 +1047,9 @@ fn a_script_warns_of_a_floating_part_once() {
     assert_eq!(ran.stderr.matches("nothing connects `x`").count(), 1, "{}", ran.stderr);
 }
 
-/// `pwr` tells the dialects apart: it keeps the sign in ngspice.
-const POWER: &str = "power\nR1 a 0 1\nI1 0 a {pwr(-2, 2)}\n.op\n.meas op square param=pwr(-3,2)\n";
+/// `pwr` of a source tells the dialects apart: it keeps the sign in ngspice.
+const POWER: &str =
+    "power\nR1 a 0 1\nB1 0 a i={pwr(-2, 2)}\n.op\n.meas op square param=pwr(-3,2)\n";
 
 #[test]
 fn the_dialect_is_an_option_of_every_command() {

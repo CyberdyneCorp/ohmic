@@ -123,7 +123,9 @@ impl Elaborator {
                 (!is_whole(number, 1.0, 1e9)).then_some("a whole number from 1")
             }
             // Without conductance across junctions the circuit may still be fine.
-            "gmin" | "cshunt" | "rseries" => (number < 0.0).then_some("zero or more"),
+            "gmin" | "rshunt" | "cshunt" | "rseries" | "defad" | "defas" => {
+                (number < 0.0).then_some("zero or more")
+            }
             "wnflag" => (!is_whole(number, 0.0, 1.0)).then_some("0 or 1"),
             _ => (number <= 0.0).then_some("greater than zero"),
         };

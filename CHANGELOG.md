@@ -13,12 +13,15 @@ the crates. All crates have the same version.
   `wrnodev`, `linearize np=`, the forms of `alter` and `altermod` without equal signs, and the variables `noclobber`, `sourcepath`, `measureprec`, `nosort` and
   `rawfile`.
 - Diodes that heat themselves, with a third node and `thermal`.
+- Inductors from the turns and the size of the coil in their model; `m`, `scale`, `temp`, `dtemp` and `ac` in models of R, L and C; `x\y`, a division
+  without a rest; and `E` and `G` with `table=(...)`.
 - `par('...')` in `.meas`, and with a name in `.print`, `.plot`, `.save` and `.four`.
 - The options `rshunt`, `cshunt`, `rseries`, `defl`, `defw`, `defad` and `defas`. They had no effect before.
 
 ### Changed
 
 - A `.print` without the name of an analysis is left out with a warning, as in ngspice, and is no longer an error.
+- In parameters `x**y`, `x^y` and `pwr(x,y)` are powers of the size of `x`, as in ngspice: `{(-2)**3}` is 8.
 - The dates of results of scripts say that they are in UTC.
 - Variables that change results in ngspice and nothing here give a warning in scripts.
 

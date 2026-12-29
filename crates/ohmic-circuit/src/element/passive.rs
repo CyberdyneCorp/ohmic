@@ -87,6 +87,12 @@ impl Elaborator {
         let around = self.parasitics(&mut parts, &["rser", "rpar", "cpar"])?;
         let Passive { ends, value, model, params } =
             self.passive(&mut parts, &["l", "inductance"], "l", &INDUCTOR)?;
+        let is_known =
+            value.is_some() || model.as_ref().is_some_and(|card| card.params.get("ind").is_some());
+        if is_known && params.get("nt").is_some() {
+            let message = "`nt` has no effect beside the value of the inductance";
+            self.scopes.warn(code::INFORMATION_IGNORED, message, parts.span);
+        }
         let of_model = || model.as_ref().and_then(|card| coil::inductance(card, &params));
         let Some(mut value) = value.or_else(of_model) else {
             self.no_inductance(&parts, model.as_deref());

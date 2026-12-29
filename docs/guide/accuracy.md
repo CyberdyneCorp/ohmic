@@ -15,7 +15,7 @@ A simulation stops improving a solution when it is within tolerance. `.options` 
 | `maxord` | 2 | Highest order of integration, up to 6 with `gear` |
 | `moscharge` | `meyer` | [Gate charge](#gate-charge) of MESFETs and of MOS levels 1 to 3, 6 and 9: `meyer` as in ngspice, or `conserving` |
 | `wnflag` | 0, or 1 in the hspice dialect | With 1, the [bin](netlist.md#models-in-bins) of a BSIM4 transistor follows from `w/nf` |
-| `rshunt`, `cshunt` | none | A resistor in ohms and a capacitor in farads from every node to ground |
+| `rshunt`, `cshunt` | none | A resistor in ohms and a capacitor in farads from every node to ground; 0 stands for none |
 | `rseries` | none | A resistor in ohms in series with every inductor |
 | `defw`, `defl`, `defad`, `defas` | those of the model | Sizes of MOSFETs that give none, except for the BSIM models |
 | `temp`, `tnom` | 27 °C | Circuit temperature, and the temperature at which model parameters hold |

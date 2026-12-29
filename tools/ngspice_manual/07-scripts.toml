@@ -354,7 +354,7 @@ title = "Starting the program"
 entries = [
   { name = "`-b`, `-o`, `-r`", verdict = "different", why = "`ohmic run` is that, and `--output` writes a file", unchecked = "options of the command line", what = "A run without a terminal" },
   { name = "`-a -c -D -h -i -n -p -q -s -t -v`", verdict = "different", why = "`ohmic --help` lists those of Ohmic; there is no pipe mode, but a server", unchecked = "options of the command line", what = "Other options" },
-  { name = "`spinit .spiceinit`", verdict = "left out", why = "A netlist means the same on every computer; `--dialect` and `.options dialect=` choose a mode", unchecked = "Ohmic reads no such files", what = "Files read at the start" },
+  { name = "`spinit .spiceinit`", verdict = "different", why = "Only `set ngbehavior` of a `.spiceinit` beside the netlist counts, with a note. A netlist means the same on every computer", unchecked = "the tests of the program cover it", what = "Files read at the start" },
   { name = "`SPICE_LIB_DIR` and other variables of the environment", verdict = "left out", why = "The same reason", unchecked = "Ohmic reads none of them", what = "Where files are" },
   { name = "`ngbehavior`: `ps lt hs ki a spe`", verdict = "different", why = "`.options dialect=pspice`, `ltspice` and `hspice`; those of KiCad and Spectre are missing", unchecked = "the [guide to dialects](guide/dialects.md) has its own tests", what = "Compatibility modes" },
   { name = "OpenMP, `num_threads`", verdict = "different", why = "`--jobs` runs the points of a sweep beside each other", unchecked = "it changes no results", what = "Several cores" },

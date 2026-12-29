@@ -67,6 +67,8 @@ fn coils_have_an_inductance_from_their_size() {
         assert!((value / henries - 1.0).abs() < 1e-6, "{card}: {value}");
     }
     assert_eq!(code("L1 a 0 lm nt=5\n.model lm l (mu=10)\nR1 a 0 1"), "E0602");
+    assert_eq!(code("L1 a 0 1u nt=5\nR1 a 0 1"), "W0601");
+    assert_eq!(code("L1 a 0 lm nt=5\n.model lm l (ind=1u)\nR1 a 0 1"), "W0601");
 }
 
 #[test]

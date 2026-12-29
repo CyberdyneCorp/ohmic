@@ -260,6 +260,13 @@ export const OPTIONS: [name: string, initial: string, summary: string][] = [
   ["temp", "27", "Circuit temperature in degrees Celsius"],
   ["tnom", "27", "Temperature at which model parameters hold"],
   ["wnflag", "0", "With 1, the bin of a BSIM4 transistor follows from w/nf"],
+  ["rshunt", "0", "A resistor in ohms from every node to ground; none at 0"],
+  ["cshunt", "0", "A capacitor in farads from every node to ground"],
+  ["rseries", "0", "A resistor in ohms in series with every inductor"],
+  ["defw", "1e-4", "Width of MOSFETs that give none, except for the BSIM models"],
+  ["defl", "1e-4", "Length of those MOSFETs"],
+  ["defad", "0", "Drain area of those MOSFETs"],
+  ["defas", "0", "Source area of those MOSFETs"],
   ["seed", "1", "What random values start from: a whole number"],
   ["dialect", "ngspice", "The language of the netlist: ngspice, hspice, pspice or ltspice"],
 ];
