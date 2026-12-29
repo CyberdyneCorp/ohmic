@@ -407,7 +407,11 @@ fn read_method(cards: &mut Sorted, is_plane: bool) -> Result<u32, Problem> {
     cards.each("method", |card| {
         let mut idle = card.without_effect(&["devtol", "frequency"]);
         if is_plane {
-            idle.extend(card.without_effect(&["onecarrier", "nomobderiv"]));
+            idle.extend(card.without_effect(&["nomobderiv"]));
+            // Turned off, it asks for what is done anyway.
+            if card.flag("onecarrier") == Some(true) {
+                idle.push("onecarrier");
+            }
         }
         match card.word("ac.analysis").as_deref() {
             None | Some("direct") => {}
