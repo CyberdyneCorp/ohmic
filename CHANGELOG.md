@@ -19,6 +19,12 @@ the crates. All crates have the same version.
 
 - For programs in Rust: `SimWarning::Failure`, `RemarkKind::Failure` and `Notice::Failure` are new, and so are cases to handle in a `match`.
 
+### Fixed
+
+- A Verilog task that disables itself ends all its calls, not only its own.
+- A call or a `disable` of a variable in a named block, such as `block.i;`, is an error. It let the program hang.
+- `%08.3f` fills a real number with zeros, not with spaces.
+
 ## 0.1.0
 
 The first version. It is an early one: check results that matter with a second simulator or a measurement. Ohmic has not been compared with
