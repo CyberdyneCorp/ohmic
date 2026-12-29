@@ -246,13 +246,13 @@ curve; the largest one is mostly at a steep edge:
 | `mos/charge`, `serial/charge` | 3.3 | 12.7 | 1.0e-3 | 4.7e-4 |
 | `mos/bootinv` | 8.7 | 14.2 | 5.8e-2 | 5.7e-3 |
 | `mos/pass`, `serial/pass`, `cider-gnuplot/*` | 0.3 | 0.4 | 0.10 | 3.6e-2 |
-| `mos/ringosc` | 278 | 110 | 0.18 | 2.8e-2 |
-| `parallel/ringosc.2u` | 240 | 152 | 5.9e-2 | 1.4e-3 |
+| `mos/ringosc` | 238 | 110 | 0.18 | 2.8e-2 |
+| `parallel/ringosc.2u` | 108 | 152 | 5.9e-2 | 1.4e-3 |
 | `parallel/eclinv` | 6.0 | 13.4 | 6.7e-4 | 2.6e-4 |
 | `parallel/ecpal` | 2.2 | 8.3 | 1.7e-3 | 1.2e-3 |
 | `parallel/ppef.2d` | 6.6 | 19 | 2.5e-3 | 8.7e-4 |
 | `parallel/gmamp` | 38 | 17.7 | 7.1e-2 at 100 GHz | 1.1e-4 |
-| `parallel/cmosamp` | 307 | 114 | 1.1e-2 | 1.1e-3 |
+| `parallel/cmosamp` | 193 | 114 | 1.1e-2 | 1.1e-3 |
 | `parallel/clkfeed` | 119 | 151 | 0.75 at one edge | 1e-5 |
 | `parallel/bicmpu` | 57 | 56 | 1.1e-2 | 2.7e-3 |
 | `parallel/bicmpd` | 94 | 92 | 4.7e-2 | 3e-5 |
