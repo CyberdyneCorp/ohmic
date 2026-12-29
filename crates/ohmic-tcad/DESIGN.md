@@ -267,8 +267,11 @@ curve; the largest one is mostly at a steep edge:
 The MOS decks ask for `onecarrier`. ngspice then solves one equation less for each node, and its fast
 currents differ from its own solution with both carriers. Without that word
 the current of the bulk in `pass` agrees with Ohmic within about 1e-3 in the fast part, and
-ngspice needs more than 250 s for `bootinv`. That the ring oscillators differ for this reason, too, was not shown.
-The difference of `gmamp` at 100 GHz has the same cause: `v(8)` is -0.69 + 1.89i here, 0.14 + 0.88i in ngspice, and
+ngspice needs more than 250 s for `bootinv`.
+The ring oscillators differ because of the time steps, whose errors add up in an oscillator. In the first 4 ns of `mos/ringosc` the largest
+difference is 4.4e-2 with the options of the deck and 2.7e-3 with `reltol=1e-4` and steps of at most 10 ps in both. There `onecarrier` changes ngspice by
+5.5e-3 only.
+That of `gmamp` at 100 GHz comes from `onecarrier`: `v(8)` is -0.69 + 1.89i here, 0.14 + 0.88i in ngspice, and
 -0.67 + 1.89i in ngspice without `onecarrier`, which then needs 93 s instead of 9 s for five frequencies.
 `parallel/ringosc.1u` ended in neither program: 840 s in ngspice, 915 s here.
 A time step that switches a CMOS gate often runs away and is given up after 20 iterations, which is

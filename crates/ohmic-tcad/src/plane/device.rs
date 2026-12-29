@@ -171,6 +171,13 @@ impl Inside {
     }
 }
 
+/// A place for the charge of all carriers of a type.
+fn store(layout: &mut dyn Layout, inside: &[Inside], carrier: usize) -> ChargeSlot {
+    let own = inside.iter().filter_map(|inside| inside.unknowns.get(carrier));
+    let controls: Vec<_> = own.map(|unknown| [*unknown, Unknown::GROUND]).collect();
+    layout.charge(&controls)
+}
+
 impl Probe {
     fn new(
         layout: &mut dyn Layout,
@@ -258,11 +265,7 @@ impl Device {
                 Probe::new(layout, &columns, &statics, [contact, kind.origin()], row)
             })
             .collect();
-        let stored = [ELECTRONS, HOLES].map(|carrier| {
-            let own = inside.iter().filter_map(|inside| inside.unknowns.get(carrier));
-            let controls: Vec<_> = own.map(|unknown| [*unknown, Unknown::GROUND]).collect();
-            layout.charge(&controls)
-        });
+        let stored = [ELECTRONS, HOLES].map(|carrier| store(layout, &inside, carrier));
         Ok(Self {
             name: spec.name.clone(),
             kind,
