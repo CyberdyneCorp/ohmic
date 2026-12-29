@@ -134,36 +134,48 @@ fn derivatives_are_those_of_the_equations() {
     };
     for entry in &entries {
         let (row, equation) = entry.equation;
-        let size = (found.slope(entry) * step_of(entry.unknown)).abs();
+        let size = (found.slope(network, entry) * step_of(entry.unknown)).abs();
         scale[row][equation] = scale[row][equation].max(size);
     }
-    // A potential may change a current by the step along an edge and by the field across it.
-    let mut slopes = std::collections::HashMap::new();
+    // A potential may change a current by the step along an edge and by the field across it. The
+    // slopes are sorted by the unknown, since each step needs all equations once more.
+    let mut slopes = std::collections::BTreeMap::new();
     for entry in &entries {
-        *slopes.entry((entry.equation, entry.unknown)).or_insert(0.0) += found.slope(entry);
+        let rows: &mut std::collections::BTreeMap<_, _> = slopes.entry(entry.unknown).or_default();
+        *rows.entry(entry.equation).or_insert(0.0) += found.slope(network, entry);
     }
-    for entry in &entries {
-        let ((row, equation), (node, unknown)) = (entry.equation, entry.unknown);
-        let step = step_of(entry.unknown);
-        let at = |way: f64| {
-            let mut points = state.points.clone();
-            points[node][unknown] += way * step;
-            network.equations(&points).values[row][equation]
-        };
-        // The avalanche begins with a kink, where one side has to do.
-        let sides = [at(1.0) - at(0.0), at(0.0) - at(-1.0)];
-        let expected = slopes[&(entry.equation, entry.unknown)] * step;
-        let errors = [sides[0], sides[1], f64::midpoint(sides[0], sides[1])]
-            .map(|change| (change - expected).abs());
-        let error = errors.into_iter().fold(f64::INFINITY, f64::min);
-        // Where holes come from the avalanche of electrons, they inherit the rounding errors.
-        let rounding = 1e-10 * scale[row][ELECTRONS].max(scale[row][HOLES]);
-        assert!(
-            error <= 1e-4 * scale[row][equation] + rounding,
-            "{entry:?} at {:?}: {sides:?} and {expected:e}, of {:e}",
-            state.points[node],
-            scale[row][equation]
-        );
+    for (&(node, unknown), rows) in &slopes {
+        // Where almost no current flows its direction changes fast, and with it the avalanche.
+        // Only short steps show the derivative there, but elsewhere they have rounding errors.
+        let steps = [1.0, 1e-1, 1e-2, 1e-3].map(|factor| {
+            let step = factor * step_of((node, unknown));
+            let sides = [1.0, -1.0].map(|way| {
+                let mut points = state.points.clone();
+                points[node][unknown] += way * step;
+                network.equations(&points).values
+            });
+            (factor, step, sides)
+        });
+        for (&(row, equation), &slope) in rows {
+            let here = found.values[row][equation];
+            let error_of = |(factor, step, [more, less]): &(f64, f64, [Vec<Point>; 2])| {
+                // The avalanche begins with a kink, where one side has to do.
+                let sides = [more[row][equation] - here, here - less[row][equation]];
+                [sides[0], sides[1], f64::midpoint(sides[0], sides[1])]
+                    .map(|change| (change - slope * step).abs() / factor)
+                    .into_iter()
+                    .fold(f64::INFINITY, f64::min)
+            };
+            let error = steps.iter().map(error_of).fold(f64::INFINITY, f64::min);
+            // Where holes come from the avalanche of electrons, they inherit the rounding errors.
+            let rounding = 1e-10 * scale[row][ELECTRONS].max(scale[row][HOLES]);
+            assert!(
+                error <= 1e-4 * scale[row][equation] + rounding,
+                "{row} {equation} by {node} {unknown} at {:?}: {slope:e} is wrong by {error:e} of {:e}",
+                state.points[node],
+                scale[row][equation]
+            );
+        }
     }
 }
 
@@ -187,6 +199,18 @@ fn currents_follow_the_voltages_as_the_answer_says() {
             assert!((slope - found).abs() < 1e-5 * largest, "{row} {contact}: {slope:e} {found:e}");
         }
     }
+}
+
+/// The field of the gate is above 1e5 V/cm in the channel, but across the current. Carriers that
+/// fall through 10 mV make no pairs, and those that fall through 6 V do.
+#[test]
+fn a_field_across_a_current_makes_no_pairs() {
+    let device = mosfet_with(3.0, &["models srh avalanche"]);
+    let currents = |drain: f64| device.currents(&at(&device, &[drain, 5.0, 0.0, 0.0]).points);
+    let [drain, _, _, bulk] = currents(0.01);
+    assert!(drain > 1e-2 && bulk.abs() < 1e-9 * drain, "{drain:e} {bulk:e}");
+    let [drain, _, _, bulk] = currents(6.0);
+    assert!(bulk < -1e-6 * drain, "{drain:e} {bulk:e}");
 }
 
 #[test]
@@ -368,6 +392,11 @@ const PLATE: f64 = 3.9 * 8.854e-14 / 20e-7;
 
 /// A MOSFET with a channel of so many um and constant mobilities.
 fn mosfet(length: f64) -> Statics {
+    mosfet_with(length, &[])
+}
+
+/// The same with more cards.
+fn mosfet_with(length: f64, more: &[&str]) -> Statics {
     let end = 1.0 + length;
     let cards = [
         "x.mesh loc=0 n=0".to_owned(),
@@ -395,7 +424,7 @@ fn mosfet(length: f64) -> Statics {
         "doping unif n.type conc=1e19 x.h=1 y.h=0.2".to_owned(),
         format!("doping unif n.type conc=1e19 x.l={end} y.h=0.2"),
     ];
-    plane(4, &cards.iter().map(String::as_str).collect::<Vec<_>>())
+    plane(4, &cards.iter().map(String::as_str).chain(more.iter().copied()).collect::<Vec<_>>())
 }
 
 /// The current of a MOSFET for steps through voltages of drain, gate and bulk. That of the gate

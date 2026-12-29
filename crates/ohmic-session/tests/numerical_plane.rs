@@ -381,6 +381,6 @@ fn a_diode_breaks_down_and_stays_there() {
     assert!(outcome.error.is_none(), "{:?}", outcome.error);
     let [before, at_break, beyond] = column(&outcome.tables[0], "v(c)") else { panic!() };
     close(*before, 20.0, 1e-6);
-    close(*at_break, 28.95, 5e-3);
+    close(*at_break, 28.68, 5e-3);
     assert!(beyond > at_break && beyond - at_break < 0.1, "{at_break} {beyond}");
 }

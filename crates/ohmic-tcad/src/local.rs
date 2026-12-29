@@ -84,10 +84,11 @@ pub(crate) struct Currents {
     pub(crate) pairs: f64,
     pub(crate) pairs_by_step: f64,
     pub(crate) pairs_by: [[f64; 2]; 2],
-    /// The derivatives of the two currents by the mobility of their carriers without a field,
-    /// and those of the pairs.
+    /// The field that drives each of them, in V/cm. It falls by one over the length for each volt
+    /// of the step.
+    pub(crate) fields: [f64; 2],
+    /// The derivatives of the two currents by the mobility of their carriers without a field.
     by_mobility: [f64; 2],
-    pairs_by_mobility: [f64; 2],
 }
 
 /// The materials of a device at one temperature.
@@ -277,6 +278,7 @@ impl Medium {
             // A step between two materials is none.
             let field = slope.abs() * volts / way.length;
             let sign = polarity * slope.signum();
+            found.fields[carrier] = -sign * field;
             let (mobility, slope) = if effects.mobility_by_field {
                 field::mobility(self.model, &self.saturation[carrier], free[carrier], field)
             } else {
@@ -294,7 +296,6 @@ impl Medium {
                 let direction = flux.value.signum();
                 let gain = rate * way.length * direction;
                 found.pairs += gain * flux.value;
-                found.pairs_by_mobility[carrier] = gain * found.by_mobility[carrier];
                 found.pairs_by_step += gain * flux.by_step + slope * sign * direction * flux.value;
                 found.pairs_by[0][carrier] = gain * flux.by_left;
                 found.pairs_by[1][carrier] = gain * flux.by_right;
@@ -332,18 +333,12 @@ impl Currents {
         self.add_parts(-width, width, value, slopes);
     }
 
-    /// The pairs without the currents that make them.
-    pub(crate) fn only_pairs(&self) -> Self {
-        Self { each: [Flux::default(); 2], ..*self }
-    }
-
     /// The derivatives by something that changes the mobilities without a field so much.
     pub(crate) fn by(&self, mobilities: [f64; 2]) -> Self {
         let [electrons, holes] = mobilities;
         let mut found = Self::default();
         found.each[0].value = self.by_mobility[0] * electrons;
         found.each[1].value = self.by_mobility[1] * holes;
-        found.pairs = self.pairs_by_mobility[0] * electrons + self.pairs_by_mobility[1] * holes;
         found
     }
 

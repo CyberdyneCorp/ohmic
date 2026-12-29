@@ -472,7 +472,7 @@ impl Device {
             }
         }
         for (entry, slot) in self.entries.iter().zip(&self.slots) {
-            out.add_g(*slot, factors[entry.equation.1] * equations.slope(entry));
+            out.add_g(*slot, factors[entry.equation.1] * equations.slope(network, entry));
         }
         self.stamp_charges(state, out);
         for probe in &self.probes {

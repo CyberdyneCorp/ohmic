@@ -142,7 +142,7 @@ impl System {
         self.values.fill(0.0);
         self.by_contact.clear();
         for (slot, entry) in self.slots.iter().zip(&*self.entries) {
-            let slope = equations.slope(entry);
+            let slope = equations.slope(network, entry);
             if let Some(value) = self.values.get_mut(*slot) {
                 *value += slope;
             } else if let Some(contact) = network.contact_of[entry.unknown.0] {

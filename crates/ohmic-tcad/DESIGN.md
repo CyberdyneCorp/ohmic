@@ -310,6 +310,12 @@ order that it finds itself. Each search starts from a copy of the factors at
 equilibrium, so that no result depends on what was solved before, nor on the
 number of threads.
 
+**Avalanche.** Only the field along a current gives its carriers energy (Mayaram, eq. 3.15), and one edge of
+the mesh does not tell the direction of the current. So each cell takes the means of its edges for the current and
+for the field, `along = F J / |J|`, and hands `a(along) |J|` times its area to its four corners. That is the sum over
+edges of one dimension where nothing changes along an axis. Taken edge by edge, the field of the gate made pairs in a
+channel with 10 mV from drain to source.
+
 **Wells.** Carriers below an insulator, or in a layer between two junctions, come and go
 only by recombination, which is far less than the terms of their fluxes. Their
 matrix is then singular to rounding. So the continuity equation of the node with most carriers of
@@ -371,6 +377,7 @@ about 3300 nodes. The devices made the module 165 kB larger, 63 kB with gzip.
   less, and 2.3 % in saturation. The slope below threshold is right within 0.5 %.
 - A depleted surface with traps has the current `q ni s A / 2` within 5 %.
 - All derivatives against finite differences, with every effect at once.
+- A channel in a strong field of the gate makes no pairs at a drain voltage of 10 mV.
 
 ### Against ngspice 47
 

@@ -7,6 +7,7 @@ use crate::description::Effects;
 use crate::local::{
     Block, Currents, ELECTRONS, HOLES, MICROMETRE, Materials, Medium, Node, POTENTIAL, Point, Way,
 };
+use crate::plane::avalanche::{self, Pairs, Square};
 use crate::plane::layers::{self, Fields};
 use crate::plane::section::Section;
 use crate::plane::wells::Well;
@@ -63,6 +64,11 @@ enum Place {
     /// Of the equations at an end of an edge in a layer, which has a number, by one of the
     /// potentials that its fields depend on: number, field, potential and end.
     Layer(usize, usize, usize, usize),
+    /// Of the pairs that a cell makes by the unknowns of one of its corners.
+    Pairs(usize, usize),
+    /// Of the same by one of the potentials that the mobility there depends on: cell, field and
+    /// potential.
+    PairsByField(usize, usize, usize),
 }
 
 /// A derivative that may differ from zero, of an equation of an inner node.
@@ -84,6 +90,8 @@ pub(crate) struct Equations {
     own: Vec<Block>,
     across: Vec<[Block; 2]>,
     in_layers: Vec<ByField>,
+    /// By cell.
+    pairs: Vec<Pairs>,
 }
 
 /// A device at one temperature.
@@ -93,7 +101,10 @@ pub(crate) struct Network {
     pub(crate) edges: Vec<Edge>,
     /// How many edges are in layers. One between two cells counts for each.
     layers: usize,
+    /// The cells where an avalanche may start: none unless the model asks for it.
+    squares: Vec<Square>,
     mediums: Vec<Medium>,
+    /// Those at a node and along an edge, which the avalanche is none of.
     effects: Effects,
     pub(crate) thermal_voltage: f64,
     /// The sum of the capacitances around each node, in F/cm.
@@ -117,12 +128,21 @@ pub(crate) struct Total {
     pub(crate) charge_slope: f64,
 }
 
-/// Which ends of an edge are in a well.
+/// What flows through a lane of an edge, per cm2.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Flow {
+    pub(crate) currents: Currents,
+    /// The length of the edge in cm.
+    pub(crate) length: f64,
+    /// In a layer, the derivatives by the two fields across it.
+    pub(crate) by_field: [Currents; 2],
+}
+
+/// Which end of an edge is in a well.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Side {
     First,
     Second,
-    Both,
 }
 
 /// The nodes and edges of a well.
@@ -130,7 +150,10 @@ enum Side {
 pub(crate) struct WellEdges {
     carrier: usize,
     pub(crate) nodes: Vec<usize>,
+    /// The ways out.
     edges: Vec<(usize, Side)>,
+    /// The cells whose pairs the well gets, and how many corners of each are inside.
+    squares: Vec<(usize, f64)>,
 }
 
 impl WellEdges {
@@ -139,7 +162,6 @@ impl WellEdges {
         well.nodes.iter().for_each(|node| is_inside[*node] = true);
         let side = |(index, edge): (usize, &Edge)| {
             let side = match edge.ends.map(|end| is_inside[end]) {
-                [true, true] if network.effects.avalanche => Side::Both,
                 [true, false] => Side::First,
                 [false, true] => Side::Second,
                 _ => return None,
@@ -147,7 +169,12 @@ impl WellEdges {
             edge.conducts().then_some((index, side))
         };
         let edges = network.edges.iter().enumerate().filter_map(side).collect();
-        Self { carrier: well.carrier, nodes: well.nodes.clone(), edges }
+        let squares = network.squares.iter().enumerate().filter_map(|(index, square)| {
+            let inside = square.corners.iter().filter(|node| is_inside[**node]).count();
+            (inside > 0).then_some((index, inside as f64))
+        });
+        let squares = squares.collect();
+        Self { carrier: well.carrier, nodes: well.nodes.clone(), edges, squares }
     }
 }
 
@@ -194,13 +221,17 @@ impl Network {
         let lanes = edges.iter_mut().flat_map(|edge| edge.lanes.iter_mut().flatten());
         let in_layers = lanes.filter_map(|lane| lane.layer.as_mut()).enumerate();
         let in_layers = in_layers.map(|(number, layer)| layer.number = number).count();
+        let has_avalanche = effects.avalanche;
+        let squares =
+            if has_avalanche { avalanche::squares(section, &numbers, &edges) } else { Vec::new() };
         let mut stiffness = vec![0.0; nodes.len()];
         for edge in &edges {
             edge.ends.iter().for_each(|end| stiffness[*end] += edge.capacitance);
         }
         Self {
             mediums: materials.mediums(),
-            effects,
+            effects: Effects { avalanche: false, ..effects },
+            squares,
             thermal_voltage: materials.thermal_voltage,
             stiffness,
             sheets: places.iter().map(|at| section.surfaces[*at].charge).collect(),
@@ -242,11 +273,10 @@ impl Network {
             let columns = if self.contact_of[column].is_some() { 1 } else { self.unknowns(column) };
             for equation in 0..self.unknowns(row) {
                 for unknown in 0..columns {
-                    // Only the avalanche joins electrons with the holes of a neighbour.
                     let is_used = match (equation, unknown) {
                         (_, POTENTIAL) => true,
                         (POTENTIAL, _) => is_own,
-                        _ => is_own || equation == unknown || self.effects.avalanche,
+                        _ => is_own || equation == unknown,
                     };
                     if is_used {
                         entries.push(Entry {
@@ -267,7 +297,30 @@ impl Network {
             add(Place::Across(index, 1), [b, a]);
         }
         self.add_layers(&mut entries);
+        self.add_squares(&mut entries);
         entries
+    }
+
+    /// Adds the derivatives of the pairs, which every corner of a cell gets.
+    fn add_squares(&self, entries: &mut Vec<Entry>) {
+        for (index, square) in self.squares.iter().enumerate() {
+            let mut add = |place: Place, unknown: (usize, usize)| {
+                for node in square.corners {
+                    let rows = (1..self.unknowns(node)).map(|equation| (node, equation));
+                    entries.extend(rows.map(|equation| Entry { place, equation, unknown }));
+                }
+            };
+            for (corner, node) in square.corners.into_iter().enumerate() {
+                // The carriers at a contact are constant.
+                let count = self.unknowns(node).max(1);
+                (0..count).for_each(|unknown| add(Place::Pairs(index, corner), (node, unknown)));
+            }
+            for (field, across) in square.layer.iter().flatten().enumerate() {
+                for (at, node) in across.nodes.into_iter().enumerate() {
+                    add(Place::PairsByField(index, field, at), (node, POTENTIAL));
+                }
+            }
+        }
     }
 
     /// Adds the derivatives by the fields across layers.
@@ -287,6 +340,39 @@ impl Network {
         }
     }
 
+    /// What flows through a lane that an edge has.
+    pub(crate) fn flow(&self, edge: usize, lane: usize, points: &[Point]) -> Flow {
+        let edge = &self.edges[edge];
+        let length = edge.way.length;
+        match &edge.lanes[lane] {
+            Some(lane) => self.through_lane(edge, lane, points),
+            None => Flow { currents: Currents::default(), length, by_field: Default::default() },
+        }
+    }
+
+    fn through_lane(&self, edge: &Edge, lane: &Lane, points: &[Point]) -> Flow {
+        let ends = edge.ends.map(|end| &points[end]);
+        let medium = &self.mediums[lane.medium];
+        let length = edge.way.length;
+        let currents =
+            |free| medium.currents(&edge.way, free, ends, self.effects, self.thermal_voltage);
+        let Some(layer) = lane.layer else {
+            return Flow { currents: currents(lane.free), length, by_field: Default::default() };
+        };
+        let fields = layer.fields.map(|field| field.of(points));
+        let mobilities = [0, 1].map(|carrier| {
+            let (value, slopes) = medium.at_surface[carrier].at(fields.map(f64::abs));
+            let scale = layer.scales[carrier];
+            (scale * value, slopes.map(|slope| scale * slope))
+        });
+        let currents = currents(mobilities.map(|(value, _)| value));
+        let by_field = [0, 1].map(|which| {
+            let slope = |(_, slopes): (f64, [f64; 2])| slopes[which] * fields[which].signum();
+            currents.by(mobilities.map(slope))
+        });
+        Flow { currents, length, by_field }
+    }
+
     /// Hands the currents through every lane of an edge, per cm2, with its width to `each`. If the
     /// lane is in a layer, their derivatives by the two fields across it come, too.
     fn through(
@@ -295,27 +381,9 @@ impl Network {
         points: &[Point],
         mut each: impl FnMut(&Currents, f64, Option<(InLayer, [Currents; 2])>),
     ) {
-        let ends = edge.ends.map(|end| &points[end]);
         for lane in edge.lanes.iter().flatten() {
-            let medium = &self.mediums[lane.medium];
-            let currents =
-                |free| medium.currents(&edge.way, free, ends, self.effects, self.thermal_voltage);
-            let Some(layer) = lane.layer else {
-                each(&currents(lane.free), lane.width, None);
-                continue;
-            };
-            let fields = layer.fields.map(|field| field.of(points));
-            let mobilities = [0, 1].map(|carrier| {
-                let (value, slopes) = medium.at_surface[carrier].at(fields.map(f64::abs));
-                let scale = layer.scales[carrier];
-                (scale * value, slopes.map(|slope| scale * slope))
-            });
-            let found = currents(mobilities.map(|(value, _)| value));
-            let by_field = [0, 1].map(|which| {
-                let slope = |(_, slopes): (f64, [f64; 2])| slopes[which] * fields[which].signum();
-                found.by(mobilities.map(slope))
-            });
-            each(&found, lane.width, Some((layer, by_field)));
+            let Flow { currents, by_field, .. } = self.through_lane(edge, lane, points);
+            each(&currents, lane.width, lane.layer.map(|layer| (layer, by_field)));
         }
     }
 
@@ -353,7 +421,14 @@ impl Network {
             own: vec![Block::default(); self.len()],
             across: vec![[Block::default(); 2]; self.edges.len()],
             in_layers: vec![ByField::default(); self.layers],
+            pairs: self.squares.iter().map(|square| square.pairs(self, points)).collect(),
         };
+        for (square, pairs) in self.squares.iter().zip(&found.pairs) {
+            for node in square.corners {
+                found.values[node][ELECTRONS] -= pairs.value;
+                found.values[node][HOLES] -= pairs.value;
+            }
+        }
         for (at, own) in found.own.iter_mut().enumerate() {
             own[POTENTIAL] = [1.0, -by_charge[at], by_charge[at]];
             let node = &self.nodes[at];
@@ -363,7 +438,7 @@ impl Network {
             let (rate, slopes) = node.recombination(&points[at], self.effects);
             let scale = node.unit_charge();
             for equation in [ELECTRONS, HOLES] {
-                found.values[at][equation] = scale * rate;
+                found.values[at][equation] += scale * rate;
                 own[equation] = [0.0, scale * slopes[0], scale * slopes[1]];
             }
         }
@@ -413,14 +488,11 @@ impl Network {
             let (mut value, mut left, mut right) =
                 (Point::default(), Block::default(), Block::default());
             self.through(edge, points, |currents, width, layer| {
-                let add = |currents: &Currents, value: &mut Point, slopes: [&mut Block; 2]| {
-                    match side {
+                let add =
+                    |currents: &Currents, value: &mut Point, slopes: [&mut Block; 2]| match side {
                         Side::First => currents.leave(width, value, slopes),
                         Side::Second => currents.enter(width, value, slopes),
-                        // Twice one half of the pairs, without what comes and goes.
-                        Side::Both => currents.only_pairs().leave(2.0 * width, value, slopes),
-                    }
-                };
+                    };
                 add(currents, &mut value, [&mut left, &mut right]);
                 let Some((layer, by_field)) = layer else { return };
                 for (field, currents) in layer.fields.into_iter().zip(by_field) {
@@ -436,6 +508,21 @@ impl Network {
             for (end, slopes) in edge.ends.into_iter().zip([left, right]) {
                 for (unknown, slope) in slopes[equation].into_iter().enumerate() {
                     each((end, unknown), slope);
+                }
+            }
+        }
+        for &(index, corners) in &well.squares {
+            let square = &self.squares[index];
+            let pairs = square.pairs(self, points);
+            sum -= corners * pairs.value;
+            for (node, slopes) in square.corners.into_iter().zip(pairs.by) {
+                for (unknown, slope) in slopes.into_iter().enumerate() {
+                    each((node, unknown), -corners * slope);
+                }
+            }
+            for (field, slope) in square.layer.iter().flatten().zip(pairs.by_fields) {
+                for (node, weight) in field.nodes.into_iter().zip(field.weights) {
+                    each((node, POTENTIAL), -corners * weight * slope);
                 }
             }
         }
@@ -515,6 +602,16 @@ impl Edge {
         Self { ends: numbered, way, capacitance, lanes }
     }
 
+    /// The lane that a cell beside it has: the first or the second, if there are still two.
+    pub(crate) fn lane(&self, cell: usize) -> usize {
+        if self.lanes[cell].is_some() { cell } else { 0 }
+    }
+
+    /// The fields that the mobility in a lane depends on.
+    pub(crate) fn fields(&self, lane: usize) -> Option<Fields> {
+        Some(self.lanes[lane]?.layer?.fields)
+    }
+
     /// Whether the mobility along it depends on a field across it.
     pub(crate) fn is_in_layer(&self) -> bool {
         self.lanes.iter().flatten().any(|lane| lane.layer.is_some())
@@ -539,12 +636,18 @@ fn conducting_sizes(section: &Section) -> Vec<f64> {
 }
 
 impl Equations {
-    pub(crate) fn slope(&self, entry: &Entry) -> f64 {
+    /// `network` is the one that they belong to.
+    pub(crate) fn slope(&self, network: &Network, entry: &Entry) -> f64 {
         let block = match entry.place {
             Place::Own(node) => &self.own[node],
             Place::Across(edge, side) => &self.across[edge][side],
             Place::Layer(number, field, corner, side) => {
                 return self.in_layers[number][field][corner][side][entry.equation.1];
+            }
+            Place::Pairs(cell, corner) => return -self.pairs[cell].by[corner][entry.unknown.1],
+            Place::PairsByField(cell, field, at) => {
+                let weight = network.squares[cell].layer.map_or(0.0, |own| own[field].weights[at]);
+                return -weight * self.pairs[cell].by_fields[field];
             }
         };
         block[entry.equation.1][entry.unknown.1]
