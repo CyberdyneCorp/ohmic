@@ -175,6 +175,8 @@ test("a result that comes late does not lead away from what somebody does", asyn
   // Numbers only, for which the page would turn to the results.
   const text = "Divider\nV1 in 0 10\nR1 in out 1k\nR2 out 0 1k\n.op\n.end\n";
   await page.goto("./#/simulator");
+  // The first circuit brings its own pane to the front when it opens.
+  await expect(page.locator(".sch-part").first()).toBeAttached();
   await page.getByRole("tab", { name: "Netlist", exact: true }).click();
   await write(page, text);
   await runWritten(page);
