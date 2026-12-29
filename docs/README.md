@@ -53,7 +53,7 @@ every error and warning of the run must be among them. A line `= help:` that the
 A block that starts with ` ```verilog file=diode.va ` or ` ```spice file=parts.lib ` is a file. A netlist of the same page that names it with `.hdl`, `.include` or
 `.lib` reads it, in the tests as on the page, and readers can change it there. A name may occur once on a page.
 
-On the page about [specifications](guide/specifications.md), ` ```text file=name.spec ` is a specification, and ` ```text output ` below it is all that `ohmic verify` prints for it.
+On the page about [specifications](guide/specifications.md), ` ```text file=name.spec ` is a specification, and ` ```text ` below it is all that `ohmic verify` prints for it.
 `just test` compares them.
 
 ## Numbers

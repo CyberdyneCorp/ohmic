@@ -34,7 +34,7 @@ The specification stands beside it and names it:
 
 `ohmic verify divider.spec` prints:
 
-```text output
+```text
 Sensor supply
   result  limit  required                worst      margin  where
   pass    level  3.2 V to 3.5 V      3.26667 V  66.6667 mV  condition 1 (supply=4.9, temper=-20)
@@ -101,7 +101,7 @@ for many such circuits:
 .samples 2000 seed=1
 ```
 
-```text output
+```text
 Sensor supply with resistors of 1 %
   result  limit  required                 worst       margin  where
   pass    level  3.2 V to 3.5 V       3.21706 V   17.0561 mV  sample 220, condition 1 (board: supply=4.9, spread=1)

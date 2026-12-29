@@ -174,7 +174,7 @@ fn a_point_without_convergence_is_named() {
     assert!(out.contains("  condition 1 (r=1): op: "), "{out}");
 }
 
-/// Every block `file=` of the guide is a file, and every block `text output` is what the program
+/// Every block `file=` of the guide is a file, and every block `text` is what the program
 /// prints for the specification above it.
 #[test]
 fn the_guide_shows_what_the_program_prints() {
@@ -188,7 +188,7 @@ fn the_guide_shows_what_the_program_prints() {
         if let Some((_, name)) = first.split_once(" file=") {
             std::fs::write(folder.join(name), format!("{content}\n")).unwrap();
             specification = name;
-        } else if first == "text output" {
+        } else if first == "text" {
             let program = Command::new(env!("CARGO_BIN_EXE_ohmic"))
                 .current_dir(&folder)
                 .args(["verify", specification])
