@@ -113,7 +113,8 @@ impl Tracer<'_> {
             let is_here = self.is_element(index, elements, at);
             let old = self.cells[start + at].clone();
             let joined = value.or(self.graph(), is_here, &old);
-            self.set(start + at, joined.ok_or_else(|| self.no_number(item))?);
+            let origin = self.origin(start + at);
+            self.set_from(start + at, joined.ok_or_else(|| self.no_number(item))?, origin);
         }
         Ok(())
     }

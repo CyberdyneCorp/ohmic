@@ -27,8 +27,8 @@ pub(crate) struct Kept {
     pub(crate) initial: Id,
     /// Its value after a point.
     pub(crate) next: Id,
-    /// It is a variable of the model, which changes by jumps.
-    pub(crate) is_variable: bool,
+    /// The variable of the model, which changes by jumps, if it is one.
+    pub(crate) variable: Option<VariableId>,
 }
 
 /// What an event waits for.
@@ -204,14 +204,14 @@ impl Tracer<'_> {
                     let next = self.out.memory.slots;
                     self.out.memory.exchanged.push((id, next));
                 }
-                self.keep_cells(self.cells_of_variable(id), variable.place)?;
+                self.keep_cells(id, variable.place)?;
             }
         }
         Ok(())
     }
 
-    fn keep_cells(&mut self, cells: std::ops::Range<usize>, place: Place) -> Checked<()> {
-        for at in cells {
+    fn keep_cells(&mut self, variable: VariableId, place: Place) -> Checked<()> {
+        for at in self.cells_of_variable(variable) {
             let initial = match self.cells[at].clone() {
                 Cell::Real(number) => self.plain(&number, None, place)?,
                 Cell::Whole(id) => id,
@@ -225,7 +225,12 @@ impl Tracer<'_> {
             };
             self.kept_cells.push(at);
             self.out.memory.keeps_variables = true;
-            self.out.memory.kept.push(Kept { slot, initial, next: value, is_variable: true });
+            self.out.memory.kept.push(Kept {
+                slot,
+                initial,
+                next: value,
+                variable: Some(variable),
+            });
         }
         Ok(())
     }
@@ -250,8 +255,9 @@ impl Tracer<'_> {
     /// The body of an event. Whatever it sets has to be kept, because it runs at some
     /// points only.
     ///
-    /// The exception is `initial_step` alone, as long as nothing in it depends on the
-    /// solution: then it calculates the same at every point, and is done every time.
+    /// The exception is `initial_step` alone. It is done every time, as most of it calculates
+    /// the same at every point. Only variables that change otherwise are kept: those that
+    /// depend on the solution, and those that other statements change, see `super::carried`.
     pub(super) fn at(&mut self, events: &[Event], body: &[Stmt], place: Place) -> Checked<()> {
         let mut begins = Id::ZERO;
         let mut fires = Id::ZERO;
@@ -268,8 +274,7 @@ impl Tracer<'_> {
             fires = self.graph().binary(Operation::Or, fires, flag);
         }
         let changed = self.changed_variables(body);
-        let is_kept = changed.iter().any(|variable| self.kept[variable.index()]);
-        if !is_kept && !events.iter().any(Event::is_monitored) {
+        if !events.iter().any(Event::is_monitored) {
             return self.set_up(begins, body, &changed, place);
         }
         self.keep(&changed);
@@ -296,6 +301,10 @@ impl Tracer<'_> {
             return Ok(());
         }
         let around = std::mem::replace(&mut self.is_setup, true);
+        let kept: Vec<usize> = (changed.iter().filter(|variable| self.kept[variable.index()]))
+            .flat_map(|variable| self.cells_of_variable(*variable))
+            .collect();
+        let before: Vec<Cell> = kept.iter().map(|at| self.cells[*at].clone()).collect();
         let result = if self.graph().decide(runs) == Some(true) {
             self.statements(body)
         } else {
@@ -303,18 +312,30 @@ impl Tracer<'_> {
         };
         self.is_setup = around;
         result?;
-        let mut ids = Vec::new();
-        for variable in changed {
-            ids.extend(self.cells_of_variable(*variable).filter_map(|at| self.cells[at].id()));
-        }
-        if self.moves(ids) {
-            self.keep(changed);
+        self.hold(&kept, before)?;
+        let moving = |variable: &&VariableId| {
+            let cells = self.cells_of_variable(**variable);
+            self.moves(cells.filter_map(|at| self.cells[at].id()).collect())
+        };
+        let moving = changed.iter().filter(moving).copied().collect();
+        self.keep(&moving);
+        self.carry_variables(changed);
+        Ok(())
+    }
+
+    /// Lets the first point only change these cells.
+    fn hold(&mut self, cells: &[usize], before: Vec<Cell>) -> Checked<()> {
+        for (at, old) in cells.iter().zip(before) {
+            let first = self.first();
+            if let Some(joined) = self.cells[*at].clone().or(self.graph(), first, &old) {
+                self.set(*at, joined);
+            }
         }
         Ok(())
     }
 
     /// Asks for another look at the model, in which these variables are kept.
-    fn keep(&mut self, variables: &BTreeSet<VariableId>) {
+    pub(super) fn keep(&mut self, variables: &BTreeSet<VariableId>) {
         for variable in variables {
             let is_text = self.module.variables[variable.index()].value_type == Type::Text;
             if !is_text && !self.kept[variable.index()] {
@@ -537,12 +558,7 @@ impl Tracer<'_> {
             self.watch_end(distance);
         }
         let result = self.in_time(limited, value);
-        self.out.memory.kept.push(Kept {
-            slot,
-            initial: Id::ZERO,
-            next: result,
-            is_variable: false,
-        });
+        self.out.memory.kept.push(Kept { slot, initial: Id::ZERO, next: result, variable: None });
         Ok(result)
     }
 
@@ -648,13 +664,8 @@ impl Tracer<'_> {
         let result = self.in_time(found, last);
         let never = self.graph().literal(-1.0);
         let memory = &mut self.out.memory;
-        memory.kept.push(Kept { slot: slots, initial: never, next: result, is_variable: false });
-        memory.kept.push(Kept {
-            slot: slots + 1,
-            initial: Id::ZERO,
-            next: value,
-            is_variable: false,
-        });
+        memory.kept.push(Kept { slot: slots, initial: never, next: result, variable: None });
+        memory.kept.push(Kept { slot: slots + 1, initial: Id::ZERO, next: value, variable: None });
         Ok(result)
     }
 }

@@ -7,6 +7,7 @@
 //! matters at the end, without any order of statements.
 
 mod arithmetic;
+mod carried;
 mod cell;
 mod expression;
 mod limit;
@@ -19,6 +20,8 @@ mod statement;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
+pub(crate) use carried::Keeping;
+use carried::{Carried, Former, Reliance};
 pub(crate) use cell::{Cell, Number};
 pub(crate) use memory::{Memory, NO_TOLERANCE, PAST, WATCHED, Watch, WatchKind};
 pub(crate) use statement::write;
@@ -173,6 +176,8 @@ pub(crate) struct Trace {
     pub(crate) memory: Memory,
     /// More variables have to be kept than the tracer was told.
     pub(crate) wants_memory: bool,
+    /// Variables that rely on their value from the last point, and are not known yet.
+    relied: BTreeMap<VariableId, Reliance>,
 }
 
 /// Follows a model.
@@ -189,7 +194,7 @@ pub(crate) struct Tracer<'a> {
     /// The variables of each function.
     locals: Vec<Vec<usize>>,
     /// For each open side of a condition: cells that have changed, as they were.
-    journals: Vec<BTreeMap<usize, Cell>>,
+    journals: Vec<BTreeMap<usize, Former>>,
     /// Functions that are being followed.
     calls: Vec<FunctionId>,
     /// Not zero if this place is reached at the solution.
@@ -200,10 +205,13 @@ pub(crate) struct Tracer<'a> {
     is_setup: bool,
     /// Within the body of an event that happens at some points only.
     at_event: bool,
+    /// What earlier looks at the model have found.
+    keeping: &'a Keeping,
     /// For each variable whether it keeps its value from point to point.
     kept: Vec<bool>,
     /// The cells of these variables.
     kept_cells: Vec<usize>,
+    carried: Carried,
     parameters: Vec<Vec<Cell>>,
     /// Axes by their names.
     axes: HashMap<[Option<Unknown>; 2], u32>,
@@ -230,7 +238,7 @@ impl<'a> Tracer<'a> {
         module: &'a Module,
         subject: &'a Subject,
         structure: Option<&'a Structure>,
-        (kept, keeps_zeros): (&[bool], bool),
+        (keeping, keeps_zeros): (&'a Keeping, bool),
     ) -> Self {
         let mut graph = Graph::new(subject.settings.clone());
         graph.keeps_zeros = keeps_zeros;
@@ -254,12 +262,15 @@ impl<'a> Tracer<'a> {
             live_loops: 0,
             is_setup: false,
             at_event: false,
-            kept: kept
+            keeping,
+            kept: keeping
+                .kept
                 .iter()
                 .zip(&module.variables)
                 .map(|(kept, variable)| *kept || variable.border == Some(Side::Shared))
                 .collect(),
             kept_cells: Vec::new(),
+            carried: Carried::default(),
             parameters: Vec::new(),
             axes: HashMap::new(),
             named: structure.map_or(Vec::new(), |structure| structure.named(module)),
@@ -284,6 +295,7 @@ impl<'a> Tracer<'a> {
                 checks: Vec::new(),
                 memory: Memory::default(),
                 wants_memory: false,
+                relied: BTreeMap::new(),
             },
         }
     }
@@ -297,7 +309,9 @@ impl<'a> Tracer<'a> {
         self.statements(&self.module.initial)?;
         self.is_setup = false;
         self.keep_variables()?;
+        self.carry_cells(self.cells.len() - 3 * self.module.branches.len());
         self.statements(&self.module.analog)?;
+        self.finish_carried();
         self.finish_kept()?;
         let module = self.module;
         for (index, variable) in module.variables.iter().enumerate() {
@@ -353,9 +367,16 @@ impl<'a> Tracer<'a> {
     /// Changes a cell. The open side of a condition remembers what it was.
     fn set(&mut self, at: usize, value: Cell) {
         let old = std::mem::replace(&mut self.cells[at], value);
+        let origin = self.exchange_origin(at, None);
         if let Some(journal) = self.journals.last_mut() {
-            journal.entry(at).or_insert(old);
+            journal.entry(at).or_insert((old, origin));
         }
+    }
+
+    /// Changes a cell to a value that in some cases is still the one of this origin.
+    fn set_from(&mut self, at: usize, value: Cell, origin: Option<usize>) {
+        self.set(at, value);
+        self.exchange_origin(at, origin);
     }
 
     /// Follows both sides of a condition that depends on the solution, and joins the
@@ -371,22 +392,23 @@ impl<'a> Tracer<'a> {
         let condition = self.graph().truth(condition);
         let opposite = self.graph().unary(Operation::Not, condition);
         self.path = self.graph().binary(Operation::And, around, condition);
-        let (first, changed) = self.one_side(yes)?;
+        let (first, changed) = self.one_side(|t| t.within((condition, true), yes))?;
         self.path = self.graph().binary(Operation::And, around, opposite);
-        let (second, others) = self.one_side(no)?;
+        let (second, others) = self.one_side(|t| t.within((condition, false), no))?;
         self.path = around;
         let mut slots: Vec<usize> = changed.keys().chain(others.keys()).copied().collect();
         slots.sort_unstable();
         slots.dedup();
         slots.retain(|at| self.is_visible(*at));
         for at in slots {
-            let now = &self.cells[at];
-            let sides = [changed.get(&at).unwrap_or(now), others.get(&at).unwrap_or(now)];
-            let joined = sides[0].or(&mut self.out.graph, condition, sides[1]);
+            let now = (self.cells[at].clone(), self.origin(at));
+            let sides = [changed.get(&at).unwrap_or(&now), others.get(&at).unwrap_or(&now)];
+            let joined = sides[0].0.or(&mut self.out.graph, condition, &sides[1].0);
+            let origin = sides[0].1.or(sides[1].1);
             let joined = joined.ok_or_else(|| {
                 Problem::unsupported(place, "a text variable that depends on the solution")
             })?;
-            self.set(at, joined);
+            self.set_from(at, joined, origin);
         }
         Ok((first, second))
     }
@@ -395,12 +417,13 @@ impl<'a> Tracer<'a> {
     fn one_side<T>(
         &mut self,
         side: impl FnOnce(&mut Self) -> Checked<T>,
-    ) -> Checked<(T, BTreeMap<usize, Cell>)> {
+    ) -> Checked<(T, BTreeMap<usize, Former>)> {
         self.journals.push(BTreeMap::new());
         let result = side(self)?;
         let mut journal = self.journals.pop().unwrap_or_default();
-        for (at, cell) in &mut journal {
+        for (at, (cell, origin)) in &mut journal {
             std::mem::swap(cell, &mut self.cells[*at]);
+            *origin = self.exchange_origin(*at, *origin);
         }
         Ok((result, journal))
     }

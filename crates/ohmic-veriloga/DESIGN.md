@@ -143,9 +143,17 @@ All are plain data without pointers, so that machine code or a shader could be m
 
 **No memory by default.** Variables that are read before they are set have their initial value in each evaluation, unless an event sets them or
 is what reads them. The manual needs the second case for its example of `last_crossing`.
-The checker warns if such a variable is set later in the text, and that `final_step` never comes. The body of an `initial_step` that
-follows from parameters belongs to the fixed values, but its messages come only at the first point. One that reads the solution or the time is
-an event like the others.
+The checker warns if such a variable is set later in the text, and that `final_step` never comes.
+
+**`initial_step`.** Its body runs in every evaluation, and what follows from parameters belongs to the fixed values. Its messages come only at the first
+point. A variable that it sets is kept if it depends on the solution or the time, or if ordinary statements change it in a way that
+matters. By the manual (3.2, 4.6.2, and `avar = avar; // hold value` in 7.3.2) every variable keeps its value. Doing that for all would take the periodic analyses from most
+published models, and derivatives of values that they set on one side of an `if` and read on the same side of another.
+
+`trace/carried.rs` finds what matters. Each read of a cell that may still have its value from before the point is noted, with the value
+that was assumed. If the variable has another value at the end, the model is followed once more with it kept, and only if its slot then reaches an
+equation, an event, a text or an output is it kept for good, or gets a warning when no event has to do with it. BSIM4 needs the last step:
+`dVth_dVd = 0` in its `initial_step` and `dVth_dVd = dVth_dVd - ...` later would count up from point to point, but no result reads it.
 
 **Limits of voltages.** `$limit` keeps the last value in the state of the device. The equations are linearised at the limited value and expressed at
 the real one, as the contract of devices asks. A curved model without `$limit` says so by `is_unlimited`, and the

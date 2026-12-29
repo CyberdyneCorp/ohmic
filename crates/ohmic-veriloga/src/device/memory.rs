@@ -109,7 +109,7 @@ impl MemoryPlan {
         let mut kept = Vec::new();
         for one in &memory.kept {
             let initial = table.place(one.initial) as usize;
-            let is_direct = one.is_variable && direct.contains(&Source::Memory(one.slot));
+            let is_direct = one.variable.is_some() && direct.contains(&Source::Memory(one.slot));
             let next = list(&[one.next]).start;
             kept.push(Keep { slot: one.slot as usize, initial, next, is_direct });
         }
