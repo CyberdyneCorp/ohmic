@@ -1,9 +1,13 @@
 //! The circuit linearised around a periodic solution, product by product.
 
+use std::borrow::Cow;
+
 use num_complex::Complex64;
+use ohmic_device::{Topology, UnknownSize};
 use ohmic_linalg::Pattern;
 use rayon::prelude::*;
 
+use super::newton::largest;
 use super::transform::Transform;
 use crate::circuit::{PeriodicCircuit, Sample};
 use crate::spectrum::Grid;
@@ -23,11 +27,24 @@ pub(super) struct Harmonics {
     pub(super) transform: Transform,
     /// Angular frequency of every product.
     pub(super) omegas: Vec<f64>,
+    /// The sizes of all signals, or nothing if they are the usual ones.
+    ///
+    /// Two signals share a transform, so each gets the rounding errors of the other. A
+    /// charge of 1e-15 C beside a voltage would have no digit left. In units of their sizes
+    /// both keep theirs.
+    sizes: Vec<UnknownSize>,
+    /// Whether each signal goes in the unit of its own largest value instead.
+    is_apart: bool,
 }
 
 impl Harmonics {
-    pub(super) fn new(grid: &Grid) -> Self {
-        let mut harmonics = Self { transform: Transform::new(grid), omegas: Vec::new() };
+    pub(super) fn new(grid: &Grid, topology: &Topology) -> Self {
+        let mut sizes: Vec<_> = topology.unknowns[1..].iter().map(|info| info.size).collect();
+        if sizes.iter().all(|size| *size == UnknownSize::USUAL) {
+            sizes.clear();
+        }
+        let transform = Transform::new(grid);
+        let mut harmonics = Self { transform, omegas: Vec::new(), sizes, is_apart: false };
         harmonics.retune(grid);
         harmonics
     }
@@ -36,6 +53,54 @@ impl Harmonics {
     pub(super) fn retune(&mut self, grid: &Grid) {
         let omega = |&product| std::f64::consts::TAU * grid.frequency(product);
         self.omegas = grid.products().iter().map(omega).collect();
+    }
+
+    /// Keeps signals that share a transform from giving each other rounding errors, whatever
+    /// their sizes are. An integral of 1e6 V/s next to a node without current needs this. It
+    /// changes the last digits of all results, so it is only for circuits that fail without.
+    pub(super) const fn keep_apart(&mut self) {
+        self.is_apart = true;
+    }
+
+    /// The units for signals of `length` numbers each, or nothing if all are 1.
+    fn units(&self, signals: &[f64], length: usize, of: fn(&UnknownSize) -> f64) -> Vec<f64> {
+        if !self.is_apart {
+            return self.sizes.iter().map(of).collect();
+        }
+        // In a tiny unit the rounding errors of the other signal vanish beside a zero.
+        let most = |signal: &[f64]| largest(signal).max(f64::MIN_POSITIVE);
+        signals.chunks_exact(length).map(most).collect()
+    }
+
+    /// Turns the components of all unknowns into their values.
+    pub(super) fn synthesise(&self, components: &[f64]) -> Vec<f64> {
+        let (from, to) = (self.transform.components(), self.transform.times());
+        let mut values = vec![0.0; components.len() / from * to];
+        let units = self.units(components, from, |size| size.value);
+        let units = units.iter().copied();
+        self.transform.synthesise(&in_units(components, from, units.clone()), &mut values);
+        multiply(&mut values, to, units);
+        values
+    }
+
+    /// Turns the values of all unknowns into their components.
+    pub(super) fn analyse(&self, values: &[f64]) -> Vec<f64> {
+        self.analyse_with(values, |size| size.value)
+    }
+
+    /// Turns what is left in all equations into its components.
+    pub(super) fn analyse_equations(&self, values: &[f64]) -> Vec<f64> {
+        self.analyse_with(values, |size| size.equation)
+    }
+
+    fn analyse_with(&self, values: &[f64], size_of: fn(&UnknownSize) -> f64) -> Vec<f64> {
+        let (from, to) = (self.transform.times(), self.transform.components());
+        let mut components = vec![0.0; values.len() / from * to];
+        let units = self.units(values, from, size_of);
+        let units = units.iter().copied();
+        self.transform.analyse(&in_units(values, from, units.clone()), &mut components);
+        multiply(&mut components, to, units);
+        components
     }
 
     /// Adds `d/dt` of the charges to the currents, both by component.
@@ -58,6 +123,29 @@ impl Harmonics {
         let mut rate = vec![0.0; charges.len()];
         self.add_rate(&mut rate, charges);
         rate
+    }
+}
+
+/// Signals of `length` numbers each in units of their sizes. Without sizes they stay as they are.
+fn in_units(signals: &[f64], length: usize, sizes: impl Iterator<Item = f64>) -> Cow<'_, [f64]> {
+    let mut signals = Cow::Borrowed(signals);
+    for (signal, size) in sizes.enumerate().filter(|(_, size)| *size != 1.0) {
+        let own = &mut signals.to_mut()[signal * length..][..length];
+        own.iter_mut().for_each(|value| *value /= size);
+    }
+    signals
+}
+
+/// The way back from [`in_units`].
+fn multiply<T: std::ops::MulAssign<f64>>(
+    signals: &mut [T],
+    length: usize,
+    sizes: impl Iterator<Item = f64>,
+) {
+    for (signal, size) in signals.chunks_exact_mut(length).zip(sizes) {
+        if size != 1.0 {
+            signal.iter_mut().for_each(|value| *value *= size);
+        }
     }
 }
 
@@ -185,12 +273,41 @@ impl Linearised {
         copy(&mut self.capacitances, |sample| &sample.capacitances);
     }
 
+    /// The two-sided series of the derivatives by current and by charge, one after the other
+    /// for the entries that vary.
+    pub(super) fn coefficients(&self) -> [Vec<Complex64>; 2] {
+        let transform = &self.harmonics.transform;
+        let times = transform.times();
+        let sizes = self.entry_sizes();
+        [&self.conductances, &self.capacitances].map(|values| {
+            let values = in_units(values, times, sizes.iter().copied());
+            let mut coefficients = transform.coefficients(&values);
+            multiply(&mut coefficients, times, sizes.iter().copied());
+            coefficients
+        })
+    }
+
+    /// How large the entries that vary usually are, or nothing if there are no sizes.
+    fn entry_sizes(&self) -> Vec<f64> {
+        let sizes = &self.harmonics.sizes;
+        if sizes.is_empty() {
+            return Vec::new();
+        }
+        let mut of_entries = vec![1.0; self.varying_count()];
+        for (row, places) in self.rows.iter().enumerate() {
+            for place in places {
+                if let Some(at) = self.varying[place.entry] {
+                    of_entries[at] = sizes[row].equation / sizes[place.column].value;
+                }
+            }
+        }
+        of_entries
+    }
+
     /// The product of the matrix with a vector of components.
     pub(super) fn apply(&self, components: &[f64]) -> Vec<f64> {
-        let transform = &self.harmonics.transform;
-        let (times, unknowns) = (transform.times(), self.pattern.size);
-        let mut values = vec![0.0; unknowns * times];
-        transform.synthesise(components, &mut values);
+        let (times, unknowns) = (self.harmonics.transform.times(), self.pattern.size);
+        let values = self.harmonics.synthesise(components);
         // Charges must not share a transform with currents: the rounding errors of
         // a current, times the frequency, would exceed the current itself.
         let mut currents = vec![0.0; unknowns * times];
@@ -208,13 +325,8 @@ impl Linearised {
             let rows = currents.par_chunks_mut(times).zip(charges.par_chunks_mut(times));
             rows.zip(&self.rows).for_each(work);
         }
-        let analyse = |values: &[f64]| {
-            let mut components = vec![0.0; self.size()];
-            transform.analyse(values, &mut components);
-            components
-        };
-        let mut result = analyse(&currents);
-        self.harmonics.add_rate(&mut result, &analyse(&charges));
+        let mut result = self.harmonics.analyse_equations(&currents);
+        self.harmonics.add_rate(&mut result, &self.harmonics.analyse_equations(&charges));
         self.add_dispersion(&mut result, components);
         result
     }

@@ -6,7 +6,7 @@
 use std::array::from_ref;
 use std::collections::BTreeMap;
 
-use ohmic_base::{SimError, SimResult};
+use ohmic_base::{PeriodicFailure, SimResult};
 use ohmic_device::{Circuit, DeviceBatch};
 use ohmic_engine::toolkit::{Evaluator, Surroundings};
 
@@ -194,14 +194,9 @@ impl<'a> Witness<'a> {
                 Conduct::Differs(row) => worst = row,
             }
         }
-        let frequencies: Vec<String> =
-            periods.iter().map(|period| format!("{} Hz", (1.0 / period) as f32)).collect();
-        Err(SimError::Request(format!(
-            "the source that acts on `{}` does not repeat with {} from {start:e} s on; every \
-             source must follow one of the frequencies asked for",
-            self.circuit.topology.unknowns[worst].name,
-            frequencies.join(" or ")
-        )))
+        let unknown = self.circuit.topology.unknowns[worst].name.clone();
+        let frequencies = periods.iter().map(|period| 1.0 / period).collect();
+        Err(PeriodicFailure::SourceNotPeriodic { unknown, frequencies, start }.into())
     }
 
     /// Whether a batch has other values at one time than at another.

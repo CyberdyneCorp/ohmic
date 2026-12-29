@@ -15,7 +15,7 @@
 use std::f64::consts::TAU;
 
 use num_complex::Complex64;
-use ohmic_device::NoiseSource;
+use ohmic_device::{Circuit, NoiseSource, Topology};
 
 use super::adjoint::charge_product;
 use super::samples::{Generator, Samples, transfer};
@@ -66,7 +66,7 @@ pub(super) fn density(
     samples: &Samples,
     course: &[Vec<Complex64>],
     folding: &Folding,
-    kelvin: f64,
+    circuit: &Circuit,
 ) -> Density {
     let mut parts = Vec::with_capacity(2 * samples.generators.len());
     let mut power = vec![0.0; course.len()];
@@ -94,9 +94,9 @@ pub(super) fn density(
         parts.push(if flickers { flicker(samples, generator, &paths, folding) } else { 0.0 });
     }
     let mut local = quadrature_errors(samples, &power);
-    let mut hidden = lost_energy(samples, course);
+    let mut hidden = lost_energy(samples, course, &circuit.topology);
     for (local, hidden) in local.iter_mut().zip(&mut hidden) {
-        *hidden *= 2.0 * BOLTZMANN * kelvin;
+        *hidden *= 2.0 * BOLTZMANN * circuit.options.temperature;
         *local += *hidden;
     }
     Density { parts, local, hidden }
@@ -266,14 +266,17 @@ fn quadrature_errors(samples: &Samples, power: &[f64]) -> Vec<f64> {
 ///
 /// In a circuit of resistors at the temperature `T`, `2 k T` times the loss is
 /// exactly the noise that they add in the step. If that happens in a small part
-/// of a step, no value within the step shows it.
-fn lost_energy(samples: &Samples, course: &[Vec<Complex64>]) -> Vec<f64> {
+/// of a step, no value within the step shows it. An unknown with a size of its own counts in
+/// this size, as nothing else makes it and its equation comparable to volts and amperes.
+fn lost_energy(samples: &Samples, course: &[Vec<Complex64>], topology: &Topology) -> Vec<f64> {
     let steps = samples.mesh.len();
     let energies: Vec<Vec<f64>> = (0..steps)
         .map(|step| {
             let values = &course[2 * step + 1];
             let charges = charge_product(samples, 2 * step + 1, values);
-            values.iter().zip(charges).map(|(p, q)| (p.conj() * q).re).collect()
+            let sizes = topology.unknowns[1..].iter().map(|info| info.size);
+            let pairs = values.iter().zip(charges).zip(sizes);
+            pairs.map(|((p, q), size)| (p.conj() * q).re * (size.value * size.equation)).collect()
         })
         .collect();
     let loss = |step: usize| -> f64 {

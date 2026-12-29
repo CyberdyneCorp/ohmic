@@ -1,10 +1,10 @@
 //! Allocation of unknowns, matrix entries and state.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
-use ohmic_base::{DriveSlot, MatrixSlot, StateSlot, Unknown};
+use ohmic_base::{DriveSlot, MatrixSlot, SimError, SimResult, StateSlot, Unknown};
 
-use crate::Groups;
+use crate::{Groups, Options};
 
 /// What an unknown measures.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -19,13 +19,66 @@ pub enum UnknownKind {
     Number,
 }
 
+/// How large an unknown and its equation usually are, for a device whose unknown is neither
+/// a voltage nor a current: see [`Layout::set_size`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct UnknownSize {
+    /// What counts for the unknown as 1 V does for a node, or 1 A for a branch.
+    pub value: f64,
+    /// What counts in its equation as 1 A does at a node, or 1 V for a branch.
+    pub equation: f64,
+}
+
+impl UnknownSize {
+    /// That of all unknowns whose device says nothing.
+    pub const USUAL: Self = Self { value: 1.0, equation: 1.0 };
+}
+
+impl Default for UnknownSize {
+    fn default() -> Self {
+        Self::USUAL
+    }
+}
+
 /// Name and kind of one unknown.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct UnknownInfo {
     /// A node name such as `x1.out`, or the name of the element that owns the branch.
     pub name: String,
     /// What the unknown measures.
     pub kind: UnknownKind,
+    /// How large it and its equation usually are.
+    pub size: UnknownSize,
+}
+
+impl UnknownInfo {
+    /// Creates one of the usual size.
+    #[must_use]
+    pub const fn new(name: String, kind: UnknownKind) -> Self {
+        Self { name, kind, size: UnknownSize::USUAL }
+    }
+
+    /// Whether it is a voltage in volts, so that its difference to another one has a meaning.
+    #[must_use]
+    pub fn is_voltage(&self) -> bool {
+        self.kind == UnknownKind::Voltage && self.size == UnknownSize::USUAL
+    }
+
+    /// The change that is always small enough: `vntol` of the size of a node, `abstol` of that
+    /// of a branch.
+    #[must_use]
+    pub fn floor(&self, options: &Options) -> f64 {
+        let floor = if self.kind == UnknownKind::Current { options.abstol } else { options.vntol };
+        floor * self.size.value
+    }
+
+    /// What may always remain in its equation: `abstol` of the size of a node, `vntol` of
+    /// that of a branch.
+    #[must_use]
+    pub fn equation_floor(&self, options: &Options) -> f64 {
+        let floor = if self.kind == UnknownKind::Current { options.vntol } else { options.abstol };
+        floor * self.size.equation
+    }
 }
 
 /// Where a device reports one charge that it stores.
@@ -38,13 +91,10 @@ pub struct ChargeSlot {
 
 /// The only way a device can create unknowns, matrix entries and state.
 ///
-/// Every unknown is a voltage or a current to the engine, and there are no tolerances of
-/// other kinds. A change of a node counts from `vntol`, 1 uV, and what is left in its equation
-/// from `abstol`, 1 pA; for a branch it is the other way round. A device with another
-/// quantity, such as a charge or a temperature, has to scale both the unknown and its equation
-/// to the size of volts and amperes. A charge of 1e-12 C as a node, for example, is lost
-/// in these tolerances, and the solution may be wrong or not converge. In units of 1 pC, with
-/// the equation in the same unit, it works.
+/// Every unknown is a voltage or a current to the engine. A change of a node counts from
+/// `vntol`, 1 uV, and what is left in its equation from `abstol`, 1 pA; for a branch it is the
+/// other way round. A charge of 1e-15 C as a node would be lost in these tolerances. A device
+/// with such a quantity says with [`set_size`](Self::set_size) how large it usually is.
 pub trait Layout {
     /// Says that a new device begins. Whatever follows belongs to it, so that
     /// [`Topology::connected`] can tell a path through one device from two
@@ -80,6 +130,20 @@ pub trait Layout {
     /// The branch current of an element. Any element may ask for the branch of
     /// another, before or after that element is set up.
     fn branch(&mut self, instance: &str) -> Unknown;
+
+    /// Says how large an unknown and its equation usually are, if the unknown is neither a
+    /// voltage nor a current. Both have to be positive.
+    ///
+    /// The tolerances for both are then `vntol` and `abstol` times these sizes, in every
+    /// analysis. With `value: 1e-15, equation: 1e-15` a charge counts from 1e-21 C on,
+    /// and its equation `q - q(v) = 0` has to be right to 1e-27 C, or to `reltol` of
+    /// its terms. The same factors hold for the largest step of an iteration and for the
+    /// error of a time step, where a charge in the equation counts from `chgtol` times
+    /// `equation` on. Results have the unknown in its own unit.
+    ///
+    /// This is for unknowns that belong to one device. Asked twice, the smaller sizes hold.
+    /// Ground has no size.
+    fn set_size(&mut self, unknown: Unknown, size: UnknownSize) -> SimResult<()>;
 
     /// The matrix entry for the derivative of equation `row` by unknown
     /// `column`. Asking twice gives the same slot.
@@ -117,7 +181,7 @@ pub trait Layout {
 }
 
 /// The finished structure of the equations.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Topology {
     /// Every unknown. The first is ground.
     pub unknowns: Vec<UnknownInfo>,
@@ -153,6 +217,16 @@ impl Topology {
     pub fn shown(&self) -> &[UnknownInfo] {
         &self.unknowns[..self.unknowns.len() - self.hidden]
     }
+
+    /// The [size](Layout::set_size) of every equation, or nothing if all have the usual one.
+    #[must_use]
+    pub fn equation_sizes(&self) -> Vec<f64> {
+        let sizes = || self.unknowns.iter().map(|info| info.size.equation);
+        if sizes().all(|size| size == UnknownSize::USUAL.equation) {
+            return Vec::new();
+        }
+        sizes().collect()
+    }
 }
 
 /// The [`Layout`] used to build circuits.
@@ -169,6 +243,8 @@ pub struct CircuitLayout {
     groups: Groups,
     /// The first unknown that no result shows, if there are any.
     first_hidden: Option<usize>,
+    /// The unknowns that a device gave a size, even the usual one.
+    sized: HashSet<Unknown>,
 }
 
 impl Default for CircuitLayout {
@@ -181,7 +257,7 @@ impl CircuitLayout {
     /// Creates a layout holding only ground, which is named `0`.
     #[must_use]
     pub fn new() -> Self {
-        let ground = UnknownInfo { name: "0".to_owned(), kind: UnknownKind::Voltage };
+        let ground = UnknownInfo::new("0".to_owned(), UnknownKind::Voltage);
         Self {
             topology: Topology {
                 unknowns: vec![ground],
@@ -203,6 +279,7 @@ impl CircuitLayout {
             asked: Vec::new(),
             groups: Groups::new(1),
             first_hidden: None,
+            sized: HashSet::new(),
         }
     }
 
@@ -255,7 +332,7 @@ impl CircuitLayout {
 
     fn push(&mut self, name: String, kind: UnknownKind) -> Unknown {
         let unknown = Unknown(self.topology.unknowns.len() as u32);
-        self.topology.unknowns.push(UnknownInfo { name, kind });
+        self.topology.unknowns.push(UnknownInfo::new(name, kind));
         self.groups.push();
         unknown
     }
@@ -289,6 +366,30 @@ impl Layout for CircuitLayout {
         let branch = self.push(instance.to_owned(), UnknownKind::Current);
         self.branches.insert(instance.to_owned(), branch);
         branch
+    }
+
+    fn set_size(&mut self, unknown: Unknown, size: UnknownSize) -> SimResult<()> {
+        let is_first = !self.sized.contains(&unknown);
+        let info = &mut self.topology.unknowns[unknown.index()];
+        let UnknownSize { value, equation } = size;
+        if [value, equation].iter().any(|size| !(size.is_normal() && *size > 0.0)) {
+            let message = format!(
+                "the size of an unknown and of its equation must be positive numbers, not \
+                 {value:e} and {equation:e}"
+            );
+            return Err(SimError::Device { instance: info.name.clone(), message });
+        }
+        if unknown.is_ground() {
+            return Ok(());
+        }
+        self.sized.insert(unknown);
+        let known = info.size;
+        info.size = if is_first {
+            size
+        } else {
+            UnknownSize { value: value.min(known.value), equation: equation.min(known.equation) }
+        };
+        Ok(())
     }
 
     fn entry(&mut self, row: Unknown, column: Unknown) -> MatrixSlot {
@@ -341,6 +442,8 @@ impl Layout for CircuitLayout {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::unwrap_used, reason = "a test fails by panicking")]
+
     use super::*;
 
     #[test]
@@ -353,6 +456,33 @@ mod tests {
         assert_eq!(layout.entry(a, b), slot);
         assert_ne!(layout.entry(b, a), slot);
         assert_eq!(layout.finish().entries.len(), 3);
+    }
+
+    #[test]
+    fn sizes_scale_the_tolerances_of_one_unknown() {
+        let mut layout = CircuitLayout::new();
+        let (a, b) = (layout.node("a"), layout.branch("b"));
+        assert!(layout.topology.equation_sizes().is_empty());
+        let size = |value, equation| UnknownSize { value, equation };
+        layout.set_size(b, size(1e3, 0.5)).unwrap();
+        layout.set_size(b, size(1e2, 2.0)).unwrap();
+        layout.set_size(Unknown::GROUND, size(7.0, 7.0)).unwrap();
+        // The usual size counts as well, although it changes nothing.
+        let c = layout.node("c");
+        layout.set_size(c, UnknownSize::USUAL).unwrap();
+        layout.set_size(c, size(1e3, 0.5)).unwrap();
+        assert_eq!(layout.topology.unknowns[c.index()].size, size(1.0, 0.5));
+        for bad in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+            assert!(layout.set_size(a, size(bad, 1.0)).is_err(), "{bad}");
+            assert!(layout.set_size(a, size(1.0, bad)).is_err(), "{bad}");
+        }
+        let topology = layout.finish();
+        assert_eq!(topology.equation_sizes(), [1.0, 1.0, 0.5, 0.5]);
+        let options = Options { vntol: 3.0, abstol: 5.0, ..Options::default() };
+        let of = |unknown: Unknown| &topology.unknowns[unknown.index()];
+        assert!(of(a).is_voltage() && !of(b).is_voltage());
+        assert_eq!((of(a).floor(&options), of(a).equation_floor(&options)), (3.0, 5.0));
+        assert_eq!((of(b).floor(&options), of(b).equation_floor(&options)), (500.0, 1.5));
     }
 
     #[test]

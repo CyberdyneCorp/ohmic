@@ -27,7 +27,7 @@ mod tests;
 use std::f64::consts::{PI, TAU};
 
 use num_complex::Complex64;
-use ohmic_base::{SimError, SimResult, SimWarning, Unknown};
+use ohmic_base::{PeriodicFailure, SimError, SimResult, SimWarning, Unknown};
 use ohmic_device::{Circuit, PeriodicNoiseRequest};
 use ohmic_engine::toolkit::{frequencies, input_pattern, power_law_area};
 use ohmic_results::{Progress, Run};
@@ -179,22 +179,13 @@ pub(crate) fn check_output(circuit: &Circuit, output: [Unknown; 2]) -> SimResult
 
 /// Whether the steady state is of the kind asked for, and noise stays close to it.
 fn check_state(steady: &Steady, request: &PeriodicNoiseRequest) -> SimResult<()> {
-    let message = match (steady.orbit.autonomous, request.oscillator) {
-        (true, false) => {
-            "`.pnoise`: the circuit oscillates by itself; name a node where that shows with `osc=` \
-             to get its phase noise"
-        }
-        (false, true) => {
-            "`.pnoise`: `osc=` is for circuits that oscillate by themselves, but a source changes \
-             with time here"
-        }
-        _ if steady.is_stable() == Some(false) => {
-            "`.pnoise`: the steady state is not stable, so that noise drives the circuit away from \
-             it; it may repeat only after several periods"
-        }
+    Err(match (steady.orbit.autonomous, request.oscillator) {
+        (true, false) => PeriodicFailure::NoSource,
+        (false, true) => PeriodicFailure::SourceChanges,
+        _ if steady.is_stable() == Some(false) => PeriodicFailure::Unstable,
         _ => return Ok(()),
-    };
-    Err(SimError::Request(message.to_owned()))
+    }
+    .into())
 }
 
 fn driven(
@@ -267,9 +258,7 @@ fn oscillator(
         parts.push(diffusions.iter().map(|part| power * factor * 0.5 * part).collect());
     }
     if relative.iter().any(|value| !value.is_finite()) {
-        return Err(SimError::Request(
-            "`.pnoise`: at the offset zero there is only the oscillation itself".to_owned(),
-        ));
+        return Err(PeriodicFailure::NoOffset.into());
     }
     if is_wide {
         run.observer.warning(&SimWarning::WideLine);

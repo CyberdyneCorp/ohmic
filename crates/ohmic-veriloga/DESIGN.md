@@ -53,9 +53,26 @@ models have code for one simulator only: VBIC 1.3 of the IHP kit uses `$limit` o
   `` `timescale ``, is a warning. Attributes other than `desc`, `units`, `type` and `multiplicity` are ignored, as the
   standard wants.
 
-**Not supported**, each refused by its name: `ac_stim`, the `zi_` filters, the event `absdelta`, modules inside modules, `genvar` and generated parts, vectors of nodes,
+**Not supported**, each refused by its name: `ac_stim`, the `zi_` filters, the event `absdelta`, arrays of modules, `genvar` and generated parts, vectors of nodes,
 arrays with several dimensions or as arguments, random numbers, files, tables from files, names in other scopes,
 `paramset`, and everything digital.
+
+### Modules inside modules
+
+`hierarchy` works on the tree, between the parser and the checker, which knows only flat modules:
+
+1. `Order` sorts the modules so that inner ones come first. It refuses loops, more than 50 levels, and more names than `Limits::values`, before
+   anything is copied: 40 levels of two instances each would be 10^12 modules.
+2. `name_nets` declares the nodes that only connect instances, and compares disciplines.
+3. The checker looks at each module alone, so a mistake is told once and with the names of its author.
+4. `write_out` copies each instance into the module around it. Names get a path (`x1.gain`), ports become the nodes outside, and parameters become local
+   ones with the value from outside. So the parameters of the outer module still decide about everything when a device is made, and are
+   not numbers as in the hierarchy of `ohmic-verilog`. `Item::Part` keeps unnamed branches of instances apart, as there.
+5. The flat module is checked and takes the place of the first one.
+
+Two ports of one instance at the same node stay two nodes, joined by a potential of 0. A branch between them is then legal, and the joined nodes cost
+nothing, as `structure` merges them. An undeclared type of a parameter follows its default, not the value from outside, if that default is real: `1` for a
+real `r` divides like a real number, as it does from a netlist.
 
 ### Decisions where the standard is open or models differ
 

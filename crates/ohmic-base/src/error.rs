@@ -4,6 +4,8 @@ use std::fmt;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use crate::periodic::PeriodicFailure;
+
 /// The result of a simulation step.
 pub type SimResult<T> = Result<T, SimError>;
 
@@ -44,6 +46,15 @@ pub enum SimError {
     },
     /// The request makes no sense for this circuit.
     Request(String),
+    /// There is no periodic steady state, or nothing that builds on one.
+    Periodic {
+        /// Why, to tell the cases apart.
+        failure: PeriodicFailure,
+        /// The message for the author of a netlist, which may name statements and their
+        /// settings. It is there only if a netlist asked for the analysis and the text
+        /// of `failure` does not say it as well.
+        advice: Option<String>,
+    },
     /// The caller asked to stop.
     Cancelled,
     /// Results could not be written.
@@ -77,7 +88,10 @@ impl fmt::Display for SimError {
                 write!(f, "time step too small at t = {time:e} s; worst at `{worst}`")
             }
             Self::Device { instance, message } => write!(f, "{instance}: {message}"),
-            Self::Request(message) => f.write_str(message),
+            Self::Request(message) | Self::Periodic { advice: Some(message), .. } => {
+                f.write_str(message)
+            }
+            Self::Periodic { failure, advice: None } => failure.fmt(f),
             Self::Cancelled => f.write_str("cancelled"),
             Self::Io(error) => write!(f, "cannot write results: {error}"),
         }
@@ -90,6 +104,12 @@ impl std::error::Error for SimError {
             Self::Io(error) => Some(error),
             _ => None,
         }
+    }
+}
+
+impl From<PeriodicFailure> for SimError {
+    fn from(failure: PeriodicFailure) -> Self {
+        Self::Periodic { failure, advice: None }
     }
 }
 

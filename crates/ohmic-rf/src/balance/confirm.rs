@@ -9,7 +9,7 @@
 use std::f64::consts::TAU;
 
 use num_complex::Complex64;
-use ohmic_base::{Lack, SimError, SimResult};
+use ohmic_base::{Lack, PeriodicFailure, SimResult};
 use ohmic_device::Probe;
 use ohmic_engine::toolkit::is_recoverable;
 
@@ -61,20 +61,9 @@ pub(super) fn confirm(balance: &Balance<'_>, state: &State) -> SimResult<Option<
     if difference < WRONG {
         return Ok(Some(Lack::Motion));
     }
-    let found = seen.map_or_else(
-        || "does not go on".to_owned(),
-        |seen| {
-            format!(
-                "goes over to {:.4e} Hz with an amplitude of {:.3e}",
-                seen.frequency, seen.amplitude
-            )
-        },
-    );
-    Err(SimError::Request(format!(
-        "harmonic balance found an oscillation of {:.4e} Hz with an amplitude of {:.3e}, but in a \
-         transient analysis it {found}; ask for more harmonics, or use `.pss`",
-        expected.frequency, expected.amplitude
-    )))
+    let numbers = |motion: Motion| [motion.frequency, motion.amplitude];
+    let (found, followed) = (numbers(expected), seen.map(numbers));
+    Err(PeriodicFailure::OtherOscillation { found, followed }.into())
 }
 
 /// The motion that follows from the first point of the solution. Returns nothing

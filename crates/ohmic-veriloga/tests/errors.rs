@@ -178,7 +178,7 @@ fn what_is_missing_is_refused_by_its_name() {
         ("genvar i;", "genvar"),
         ("generate endgenerate", "generate"),
         ("electrical [0:3] bus;", "vector"),
-        ("resistor #(.r(1)) r1(a, c);", "a module inside a module"),
+        ("resistor #(.r(1)) r1[0:3](a, c);", "an array of modules"),
         ("real x[0:1][0:1];", "several dimensions"),
         ("real x; analog x = 1 === 1;", "==="),
         ("real x; analog x = &3;", "all bits"),

@@ -68,7 +68,8 @@ DC, transient, AC, noise, pole-zero and harmonic balance. Models in Verilog-A us
 **Verilog-A.** `ohmic-veriloga` is a compiler of our own for the compact-model part of the Verilog-AMS standard 2.4,
 in safe Rust, so that it also works in the browser. Models come from their source text with `.hdl "file.va"`, and compiled `.osdi` files are refused, as they are machine
 code from others. BSIM4, PSP103 with its variants, JUNCAP200, MOSVAR, R3, VBIC 1.3, EKV 2.6 and the open models of the Compact Model
-Coalition [agree with ngspice](guide/verilog-a.md#checked-models). For each set of parameters that decides the structure of a device, the compiler makes one program over
+Coalition [agree with ngspice](guide/verilog-a.md#checked-models). Modules can
+[lie inside others](guide/verilog-a.md#modules-inside-modules); the hierarchy is written out as one module. For each set of parameters that decides the structure of a device, the compiler makes one program over
 batches of devices. It is plain data, so that machine code or a shader could be made of it later. The
 [design](../crates/ohmic-veriloga/DESIGN.md) describes all stages.
 
@@ -395,8 +396,11 @@ ngspice 47 has none of these, so the proof is theory, long transient analyses, a
 
 ### Devices from other crates
 
-Every unknown is a voltage or a current to the engine, so a device with a charge or a temperature has to scale it ([guide](library/devices.md)). Open: a
-size or a tolerance of its own for an unknown and its equation in `Layout` ([issue 54](https://github.com/CyberdyneCorp/ohmic/issues/54)).
+A device can give its unknowns and their equations a size of their own ([guide](library/devices.md#other-unknowns)). Open:
+
+- Natures of Verilog-A with an `abstol` of their own do not use it. Nor do the temperatures of the devices of Ohmic, which gain nothing: a power MOSFET, a
+  HiSIM_HV transistor and a diode that heat themselves took as many iterations with a size as without.
+- Direct solutions scale the rows of a large matrix and not its columns, so a tiny unknown gets rounding errors of the voltages in one solution. Newton's method removes them.
 
 ### Coverage of the ngspice manual
 

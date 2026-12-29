@@ -1,7 +1,7 @@
 //! Evaluation of a circuit at many time points at once.
 
 use num_complex::Complex64;
-use ohmic_base::{CancelToken, SimError, SimResult, SimWarning};
+use ohmic_base::{CancelToken, PeriodicFailure, SimError, SimResult, SimWarning};
 use ohmic_device::{Circuit, DeviceBatch};
 use ohmic_engine::toolkit::{Evaluator, Matrix, Point, Surroundings};
 use rayon::prelude::*;
@@ -289,11 +289,8 @@ impl Worker {
 
 /// The error about a source that rests at `time` and changes later.
 fn not_begun(circuit: &Circuit, change: Change, time: f64) -> SimError {
-    SimError::Request(format!(
-        "the source that acts on `{}` is still at rest at {time:e} s and begins to change at {:e} \
-         s; settle at least that long",
-        circuit.topology.unknowns[change.row].name, change.time
-    ))
+    let unknown = circuit.topology.unknowns[change.row].name.clone();
+    PeriodicFailure::SourceNotBegun { unknown, start: time, change: change.time }.into()
 }
 
 /// Waits longer and longer until every source has begun and repeats.
@@ -303,7 +300,7 @@ fn first_periodic(circuit: &Circuit, near: &[f64], periods: &[f64]) -> SimResult
     loop {
         let start = wait * period;
         match Parts::sort(circuit, near, periods, start) {
-            Err(SimError::Request(_)) if wait < LONGEST_WAIT => wait *= 2.0,
+            Err(SimError::Periodic { .. }) if wait < LONGEST_WAIT => wait *= 2.0,
             Ok(Parts { waiting: Some(_), .. }) if wait < LONGEST_WAIT => wait *= 2.0,
             Ok(Parts { waiting: Some(change), .. }) => {
                 return Err(not_begun(circuit, change, start));

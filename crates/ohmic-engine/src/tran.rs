@@ -138,7 +138,8 @@ impl<'a> Course<'a> {
         let spacing = CORNER_SPACING * limits.shortest;
         let derivatives = damped_derivatives(circuit);
         let march = March {
-            history: History::new(&solution.x, &charge, window.longest),
+            history: History::new(&solution.x, &charge, window.longest)
+                .with_sizes(circuit.topology.equation_sizes()),
             formula: Formula::new(
                 charge.len(),
                 derivatives.iter().map(|(row, _)| row.index()).collect(),

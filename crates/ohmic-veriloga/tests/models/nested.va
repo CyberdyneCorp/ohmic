@@ -1,0 +1,30 @@
+// Modules inside modules in every form that the compiler takes.
+`include "disciplines.vams"
+module part(p, n, c);
+    inout p, n, c; electrical p, n, c, mid; thermal hot; branch (p, mid) coil;
+    parameter real r = 1k from (0:inf) exclude 5; parameter integer count = 2; aliasparam also = r;
+    aliasparam mult = $mfactor; localparam real g = 1 / r; parameter real list[0:1] = '{1, 2};
+    (* desc = "Current", units = "A" *) real i; real v[0:1];
+    analog function real square; input x; real x; square = x * x; endfunction
+    analog begin : body
+        real i; integer k;
+        for (k = 0; k < 2; k = k + 1) v[k] = list[k] * V(p, mid);
+        case (count) 1: i = 0; default: i = g * square(v[0]) * mult; endcase
+        if ($param_given(r) && $port_connected(c)) I(c, n) <+ i;
+        V(coil) <+ ddt(1u * I(coil)) + r * I(coil);
+        I(mid, n) <+ $limit(V(mid, n), "pnjlim", $vt, 0.6) * g + white_noise(g, "thermal");
+        Pwr(hot) <+ Temp(hot) - i * v[1];
+    end
+endmodule
+module pair(a, b);
+    inout a, b; electrical a, b; parameter real r = 2k; ground gnd; electrical gnd;
+    part #(.also(r / 2), .count(3)) x1(a, m, ), x2(.p(m), .n(b), .c(gnd));
+    part #(r) x3(a, a, b);
+    defparam x2.r = 3 * r, x3.list = '{3, 4};
+endmodule
+module top(a, b);
+    inout a, b; electrical a, b; parameter real k = 1;
+    pair #(.r(k * 1k)) y1(a, z), y2(z, b);
+    defparam y2.x1.count = 1, y1.x3.also = 7;
+    analog I(a, b) <+ 1n * V(a, b);
+endmodule

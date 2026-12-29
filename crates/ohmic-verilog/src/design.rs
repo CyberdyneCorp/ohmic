@@ -1112,6 +1112,17 @@ impl Design {
         self.models.as_ref()
     }
 
+    /// Whether anything happens outside of the analog half. Without that the module is a device
+    /// like any other, and nobody has to run it.
+    #[must_use]
+    pub fn is_digital(&self) -> bool {
+        let has_pins = !(self.ports.is_empty() && self.heard.is_empty() && self.told.is_empty());
+        let has_code = !(self.processes.is_empty() && self.finals.is_empty());
+        let has_drivers = !(self.drivers.is_empty() && self.assigns.is_empty());
+        let has_parts = !(self.primitives.is_empty() && self.groups.is_empty());
+        self.models.is_none() || has_pins || has_code || has_drivers || has_parts
+    }
+
     /// How many terminals the analog half has.
     #[must_use]
     pub const fn terminals(&self) -> usize {

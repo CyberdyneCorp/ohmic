@@ -38,7 +38,7 @@ impl From<SimError> for Failure {
                 return Self::reported(SUCCESS);
             }
             SimError::Cancelled => INTERRUPTED,
-            SimError::Request(_) => INVALID,
+            SimError::Request(_) | SimError::Periodic { .. } => INVALID,
             _ => SIMULATION,
         };
         Self { code, message: Some(error.to_string()) }
@@ -62,6 +62,7 @@ mod tests {
         let code = |error: SimError| Failure::from(error).code;
         assert_eq!(code(SimError::Cancelled), 130);
         assert_eq!(code(SimError::Request(String::new())), 2);
+        assert_eq!(code(ohmic_base::PeriodicFailure::NoSource.into()), 2);
         assert_eq!(code(SimError::Singular { unknown: String::new() }), 1);
         assert_eq!(code(Error::from(ErrorKind::StorageFull).into()), 1);
         assert_eq!(Failure::from(Error::from(ErrorKind::BrokenPipe)), Failure::reported(0));

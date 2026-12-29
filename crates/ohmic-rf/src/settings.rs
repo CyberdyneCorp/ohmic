@@ -1,7 +1,7 @@
 //! Tolerances and limits that both methods share.
 
-use ohmic_base::{SimError, SimResult};
-use ohmic_device::{Circuit, GateChargeModel, Options, Recall, UnknownKind};
+use ohmic_base::{PeriodicFailure, PeriodicSize, SimResult};
+use ohmic_device::{Circuit, GateChargeModel, Options, Recall, UnknownInfo, UnknownKind};
 
 /// The tolerances inside a period as a share of those the user asks for.
 ///
@@ -30,26 +30,26 @@ impl Tolerances {
         Self { relative: options.reltol, voltage: options.vntol, current: options.abstol }
     }
 
-    /// The error allowed for an unknown whose largest value is `size`.
+    /// The error allowed for an unknown whose largest value is `most`.
     #[must_use]
-    pub fn of_unknown(&self, kind: UnknownKind, size: f64) -> f64 {
-        let floor = match kind {
+    pub fn of_unknown(&self, info: &UnknownInfo, most: f64) -> f64 {
+        let floor = match info.kind {
             UnknownKind::Voltage | UnknownKind::Digital | UnknownKind::Number => self.voltage,
             UnknownKind::Current => self.current,
         };
-        self.relative * size + floor
+        self.relative * most + floor * info.size.value
     }
 
     /// The error allowed in the equation of an unknown, where currents or
     /// voltages of the total size `flow` meet. The equation of a node sums
     /// currents, that of a branch voltages.
     #[must_use]
-    pub fn of_equation(&self, kind: UnknownKind, flow: f64) -> f64 {
-        let floor = match kind {
+    pub fn of_equation(&self, info: &UnknownInfo, flow: f64) -> f64 {
+        let floor = match info.kind {
             UnknownKind::Voltage | UnknownKind::Digital | UnknownKind::Number => self.current,
             UnknownKind::Current => self.voltage,
         };
-        self.relative * flow + floor
+        self.relative * flow + floor * info.size.equation
     }
 }
 
@@ -60,37 +60,28 @@ impl Tolerances {
 /// the present voltages alone. Circuits with parts that have events are refused.
 pub fn prepare(circuit: &Circuit) -> SimResult<Circuit> {
     if let Some(recall) = circuit.recalls().first() {
-        return Err(SimError::Request(refusal(recall.as_ref())));
+        return Err(refusal(recall.as_ref()).into());
     }
     prepare_equations(circuit)
 }
 
 /// Why a model that remembers is refused.
-fn refusal(recall: &dyn Recall) -> String {
-    let name = recall.name();
+fn refusal(recall: &dyn Recall) -> PeriodicFailure {
+    let instance = recall.name().to_owned();
     if recall.is_delay() {
-        return format!(
-            "`.pss` and `.pnoise` do not support `{name}`, whose model has an `absdelay`; `.hb` does"
-        );
+        PeriodicFailure::Delay { instance }
+    } else {
+        PeriodicFailure::Memory { instance }
     }
-    format!(
-        "`.pss`, `.pnoise` and `.hb` do not support `{name}`, whose model remembers the past, \
-         with events such as `cross` and `timer`, variables that keep their values, \
-         `transition`, `slew`, `last_crossing` or an `absdelay` that changes; `.tran` does"
-    )
 }
 
 /// [`prepare`] for a circuit whose devices may remember.
 fn prepare_equations(circuit: &Circuit) -> SimResult<Circuit> {
     if let Some(events) = &circuit.events {
-        let message = if events.is_linear() {
-            "`.pss` and `.pnoise` do not support transmission lines; `.hb` does"
-        } else {
-            "`.pss`, `.pnoise` and `.hb` do not support digital parts, bridges and code models \
-             that remember the past: `astate`, `delay`, `int` with limits, `memristor`, `oneshot`, \
-             `seegen`, `square` and `triangle`"
-        };
-        return Err(SimError::Request(message.to_owned()));
+        let is_linear = events.is_linear();
+        let failure =
+            if is_linear { PeriodicFailure::TransmissionLines } else { PeriodicFailure::Events };
+        return Err(failure.into());
     }
     ohmic_engine::toolkit::forbid_frequency(circuit, "a periodic steady state")?;
     ohmic_engine::toolkit::validate(circuit)?;
@@ -109,7 +100,7 @@ fn prepare_equations(circuit: &Circuit) -> SimResult<Circuit> {
 pub fn prepare_balance(circuit: &Circuit) -> SimResult<(Circuit, bool)> {
     let recalls = circuit.recalls();
     if let Some(recall) = recalls.iter().find(|recall| !recall.is_delay()) {
-        return Err(SimError::Request(refusal(recall.as_ref())));
+        return Err(refusal(recall.as_ref()).into());
     }
     let has_lines = circuit.events.as_ref().is_some_and(|events| events.is_linear());
     if !has_lines {
@@ -137,23 +128,27 @@ pub fn check_storage(circuit: &Circuit, points: usize) -> SimResult<()> {
     if points.checked_mul(each).is_some_and(|values| values <= MOST_VALUES) {
         return Ok(());
     }
-    Err(SimError::Request(format!(
-        "{points} points of a circuit with {} unknowns take too much memory; ask for fewer \
-         points or harmonics",
-        topology.unknowns.len() - 1
-    )))
+    let unknowns = topology.unknowns.len() - 1;
+    Err(PeriodicFailure::TooLarge(PeriodicSize::Waveforms { points, unknowns }).into())
 }
 
 #[cfg(test)]
 mod tests {
+    use ohmic_device::UnknownSize;
+
     use super::*;
 
     #[test]
     fn floors_follow_the_unit() {
         let tolerances = Tolerances { relative: 0.1, voltage: 2.0, current: 3.0 };
-        assert_eq!(tolerances.of_unknown(UnknownKind::Voltage, 10.0), 3.0);
-        assert_eq!(tolerances.of_unknown(UnknownKind::Current, 10.0), 4.0);
-        assert_eq!(tolerances.of_equation(UnknownKind::Voltage, 10.0), 4.0);
-        assert_eq!(tolerances.of_equation(UnknownKind::Current, 10.0), 3.0);
+        let mut node = UnknownInfo::new("a".to_owned(), UnknownKind::Voltage);
+        let branch = UnknownInfo::new("v1".to_owned(), UnknownKind::Current);
+        assert_eq!(tolerances.of_unknown(&node, 10.0), 3.0);
+        assert_eq!(tolerances.of_unknown(&branch, 10.0), 4.0);
+        assert_eq!(tolerances.of_equation(&node, 10.0), 4.0);
+        assert_eq!(tolerances.of_equation(&branch, 10.0), 3.0);
+        node.size = UnknownSize { value: 0.5, equation: 0.25 };
+        assert_eq!(tolerances.of_unknown(&node, 10.0), 2.0);
+        assert_eq!(tolerances.of_equation(&node, 10.0), 1.75);
     }
 }

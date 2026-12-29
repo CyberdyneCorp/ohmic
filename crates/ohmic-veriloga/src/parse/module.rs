@@ -87,7 +87,7 @@ impl Parser<'_> {
         Some(direction)
     }
 
-    fn no_vector(&self) -> Checked<()> {
+    pub(super) fn no_vector(&self) -> Checked<()> {
         if self.is_sign(Sign::OpenBracket) {
             return self.unsupported("a vector of nodes");
         }
@@ -144,6 +144,7 @@ impl Parser<'_> {
             keyword::BRANCH => items.push(self.branches()?),
             keyword::ALIASPARAM => items.push(self.alias()?),
             keyword::ANALOG => items.push(self.analog()?),
+            keyword::DEFPARAM => items.push(self.overrides()?),
             _ => match self.declaration(attributes)? {
                 Some(item) => items.push(item),
                 None => items.push(self.nodes()?),
@@ -161,7 +162,6 @@ impl Parser<'_> {
                 (keyword::FOR, "a loop that generates parts of a module"),
                 (keyword::IF, "a condition that generates parts of a module"),
                 (keyword::CASE, "a condition that generates parts of a module"),
-                (keyword::DEFPARAM, "`defparam`"),
                 (keyword::SPECPARAM, "`specparam`"),
                 (keyword::SPECIFY, "`specify`"),
                 (keyword::EVENT, "`event`"),
@@ -178,15 +178,15 @@ impl Parser<'_> {
                 return self.unsupported(what);
             }
         }
-        let start = self.place();
-        let discipline = self.word()?;
-        let is_instance = self.is_sign(Sign::Hash)
-            || matches!(self.token(), Token::Word(_))
-                && self.second() == Token::Sign(Sign::OpenParen);
-        if is_instance {
-            return Err(Problem::unsupported(start, "a module inside a module").into());
+        let word = self.word()?;
+        let is_named = matches!(self.token(), Token::Word(_));
+        if self.is_sign(Sign::Hash) || is_named && self.second() == Token::Sign(Sign::OpenParen) {
+            return self.instances(word).map(Item::Instances);
         }
-        Ok(Item::Nodes(discipline, self.node_names()?))
+        if is_named && self.is_array_of_modules() {
+            return self.unsupported("an array of modules");
+        }
+        Ok(Item::Nodes(word, self.node_names()?))
     }
 
     fn branches(&mut self) -> Checked<Item> {
@@ -316,7 +316,7 @@ impl Parser<'_> {
         loop {
             let is_allowed = self.is_word(keyword::FROM);
             if !is_allowed && !self.is_word(keyword::EXCLUDE) {
-                return Ok(Parameter { name, range, value, bounds });
+                return Ok(Parameter { name, range, value, bounds, inner: None });
             }
             self.advance();
             bounds.push(Bound { is_allowed, set: self.bound_set(is_allowed)? });

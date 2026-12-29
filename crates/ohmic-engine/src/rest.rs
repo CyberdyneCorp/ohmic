@@ -7,7 +7,7 @@
 
 use num_complex::Complex64;
 use ohmic_base::{CancelToken, SimError, SimResult};
-use ohmic_device::{Circuit, UnknownKind};
+use ohmic_device::Circuit;
 use ohmic_linalg::Pattern;
 
 use crate::blocks::{self, Entry};
@@ -48,9 +48,7 @@ impl Rest {
         let options = &circuit.options;
         let values = solution.x.iter().zip(&self.start);
         self.is_still = values.zip(&circuit.topology.unknowns).all(|((now, start), info)| {
-            let least =
-                if info.kind == UnknownKind::Current { options.abstol } else { options.vntol };
-            (now - start).abs() <= least + options.reltol * start.abs()
+            (now - start).abs() <= info.floor(options) + options.reltol * start.abs()
         });
     }
 
