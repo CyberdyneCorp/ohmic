@@ -1087,3 +1087,24 @@ fn results_of_probe_have_the_names_of_ngspice() {
         ],
     );
 }
+
+#[test]
+fn trace_prints_every_point() {
+    let (_, shown) = run(
+        PULSE,
+        "trace v(out)\nstatus\ntran 1u 5u\nprint length(time)\ndelete 1\nop\ntrace v(zz)\nop",
+    );
+    assert_eq!(shown.errors, [""; 0]);
+    assert!(shown.out.starts_with("1    trace v(out)\n"), "{}", shown.out);
+    let traced = shown.out.lines().filter(|line| line.starts_with("time: ")).count();
+    let count = shown.out.split("length(time) = ").nth(1).unwrap().lines().next().unwrap();
+    assert_eq!(traced as f64, count.parse::<f64>().unwrap());
+    assert!(shown.warnings.iter().any(|text| text.contains("no `v(zz)`")), "{:?}", shown.warnings);
+}
+
+#[test]
+fn autostop_works_in_scripts() {
+    let circuit = format!("{PULSE}.option autostop\n.meas tran half when v(out)=2.5 rise=1\n");
+    let (_, shown) = run(&circuit, "tran 10n 20u\nif time[length(time)-1] < 2u\necho early\nend");
+    assert_eq!(shown.out, "early\n");
+}

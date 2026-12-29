@@ -81,6 +81,7 @@ fn session(analyses: Vec<AnalysisSpec>, overrides: &[(&str, f64)]) -> Session {
         has_noise_sources: false,
         lines: std::collections::HashSet::new(),
         names: Vec::new(),
+        stops_when_measured: false,
         models: HashMap::new(),
     };
     let versions = Versions {

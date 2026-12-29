@@ -26,10 +26,10 @@ entries = [
   { name = "`rshunt`", item = "rshunt=5k", what = "A resistor from every node to ground" },
   { name = "`cshunt`", item = "cshunt=20p", what = "A capacitor from every node to ground" },
   { name = "`rseries`", item = "rseries=100", what = "A resistance in every coil" },
-  { name = "`xmu`", item = "xmu=0.4", verdict = "missing", why = "A warning. `method=gear` damps ringing, too", what = "Damping of the trapezoidal rule", tolerance = 1e-9 },
-  { name = "`interp`", item = "interp", verdict = "missing", why = "A warning. `linearize` puts results on equal steps", ohmic = "interp", what = "Results at equal steps" },
+  { name = "`xmu`", item = "xmu=0", what = "Damping of the trapezoidal rule", deck = "v1 a 0 pulse(0 1 0 1n 1n 1 1)\nr1 a b 1k\nc1 b 0 1u\n.options xmu=0 reltol=0.5 trtol=1e6\n.tran 1u 1m 0 20u", tolerance = 1e-3 },
+  { name = "`interp`", item = "interp", what = "Results at equal steps", deck = "v1 a 0 sin(0 1 1meg)\nr1 a b 1k\nc1 b 0 0.1n\n.options interp\n.tran 10n 1u 0 5n\n.control\nrun\nprint length(time) time[7]\n.endc" },
   { name = "`noopac`", item = "noopac", verdict = "different", why = "A warning. A linear circuit needs few operations for its operating point", ohmic = "noopac", what = "No operating point before `.ac`" },
-  { name = "`ramptime`", item = "ramptime=1u", verdict = "missing", why = "A warning", ohmic = "ramptime", what = "Sources that start slowly" },
+  { name = "`ramptime`", what = "Start values of code models that rise slowly", deck = "a1 c 0 cc\nr1 c 0 1k\n.model cc capacitoric (c=1000e-6 ic=1)\n.options ramptime=0.2\n.tran 0.01 0.5 0 0.001\n.control\nrun\nlinearize v(c)\nprint v(c)[10] v(c)[20] v(c)[50]\n.endc", tolerance = 0.03 },
 ]
 
 [[group]]
@@ -93,7 +93,7 @@ entries = [
   { name = "`keepopinfo noopiter`", item = "keepopinfo", verdict = "different", why = "A warning; `op` gives an operating point", ohmic = "keepopinfo", what = "Keeps the operating point" },
   { name = "`gminsteps srcsteps itl6`", item = "gminsteps=5", verdict = "different", why = "A warning; Ohmic chooses the steps itself", ohmic = "gminsteps", what = "Steps of the search for an operating point" },
   { name = "`pivrel pivtol`", item = "pivrel=0.01", verdict = "different", why = "A warning; the solver of Ohmic has other limits", ohmic = "pivrel", what = "Choice of pivots" },
-  { name = "`autostop`", verdict = "missing", why = "A warning; the results go on to the end", ohmic = "autostop", item = "autostop", what = "Ends `.tran` when all `.meas` are done" },
+  { name = "`autostop`", verdict = "same", deck = "v1 a 0 sin(0 1 1meg)\nr1 a b 1k\nc1 b 0 0.1n\n.options autostop\n.meas tran m find v(b) at=2u\n.tran 10n 10u\n.control\nrun\nprint time[length(time)-1] lt 2.2u\n.endc", ohmic = "2.2u = 1", ngspice = "2.2u = 1", what = "Ends `.tran` when all `.meas` are done" },
   { name = "`trytocompact`", item = "trytocompact", verdict = "different", why = "A warning; lines keep their whole past", ohmic = "trytocompact", what = "A shorter past of lines with losses" },
   { name = "`convstep convabsstep maxevtiter maxopalter noopalter`", item = "convstep=0.1", verdict = "different", why = "A warning; the limits belong to the solver of ngspice", ohmic = "convstep", what = "Limits for code models" },
 ]

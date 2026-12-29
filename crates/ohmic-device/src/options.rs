@@ -44,10 +44,17 @@ pub struct Options {
     pub itl4: u32,
     /// Integration method.
     pub method: Integration,
+    /// How much the trapezoidal rule relies on the last rate of change: 0.5 for its order 2, less
+    /// to damp ringing, 0 for backward Euler.
+    pub damping: f64,
     /// Highest integration order.
     pub max_order: u32,
     /// Gate charge of MESFETs and of MOS transistors of level 1 to 3.
     pub gate_charge: GateChargeModel,
+    /// Whether a transient analysis gives its results at even times instead of its own steps.
+    pub even_times: bool,
+    /// How long the `ic` of the code models `capacitoric` and `inductoric` rises from zero.
+    pub ramp_time: f64,
     /// Circuit temperature.
     pub temperature: f64,
     /// Temperature at which model parameters were measured.
@@ -67,8 +74,11 @@ impl Default for Options {
             itl2: 100,
             itl4: 100,
             method: Integration::Trapezoidal,
+            damping: 0.5,
             max_order: 2,
             gate_charge: GateChargeModel::Meyer,
+            even_times: false,
+            ramp_time: 0.0,
             temperature: 300.15,
             nominal_temperature: 300.15,
         }

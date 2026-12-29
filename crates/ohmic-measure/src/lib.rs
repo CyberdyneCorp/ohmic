@@ -48,5 +48,18 @@ pub fn evaluate(
     evaluate::evaluate(statements, table, parameters, dialect)
 }
 
+/// The measurements for `table`, whose analysis has not ended yet, or `None` as long as more rows
+/// could change one of them. That is so for one that did not happen yet, for the last event, and
+/// for a window without an end.
+#[must_use]
+pub fn finished(
+    statements: &[(String, Span)],
+    table: &Table,
+    parameters: &HashMap<String, f64>,
+    dialect: Dialect,
+) -> Option<Vec<Measurement>> {
+    evaluate::finished(statements, table, parameters, dialect)
+}
+
 #[cfg(test)]
 mod ngspice_tests;

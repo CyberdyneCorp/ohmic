@@ -517,7 +517,7 @@ impl<'a> Interpreter<'a> {
     fn known_but_unsupported(&mut self, keyword: &str) -> Option<Done> {
         const DRAWING: [&str; 7] =
             ["plot", "iplot", "gnuplot", "pyplot", "hardcopy", "asciiplot", "xgraph"];
-        const UNSUPPORTED: [&str; 12] = [
+        const UNSUPPORTED: [&str; 11] = [
             "ac_analysis",
             "aspice",
             "bug",
@@ -529,7 +529,6 @@ impl<'a> Interpreter<'a> {
             "snsave",
             "sysinfo",
             "where",
-            "trace",
         ];
         if DRAWING.contains(&keyword) {
             self.warn(&format!(

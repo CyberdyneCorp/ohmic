@@ -473,6 +473,12 @@ impl MemorySink {
         self.tables
     }
 
+    /// The last table with the rows that it has so far.
+    pub fn latest(&mut self) -> Option<&Table> {
+        self.sort_rows();
+        self.tables.last()
+    }
+
     /// Moves the gathered rows into the columns.
     fn sort_rows(&mut self) {
         let Some(table) = self.tables.last_mut() else { return };

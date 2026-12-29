@@ -21,8 +21,19 @@ use crate::stepper::Stepper;
 pub struct Pauses<'a> {
     /// Times at which the analysis takes a point.
     pub times: &'a [f64],
-    /// Says after each step whether to pause. Its row is in the sink then.
-    pub after_step: &'a mut dyn FnMut() -> bool,
+    /// Says after each step whether to go on. Its row is in the sink then.
+    pub after_step: &'a mut dyn FnMut() -> AfterStep,
+}
+
+/// What to do after a step of a transient analysis.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AfterStep {
+    /// Take the next one.
+    GoOn,
+    /// Wait for [`resume_transient`].
+    Pause,
+    /// End here, as at the stop time.
+    End,
 }
 
 /// A transient analysis that waits. It goes on with [`resume_transient`].

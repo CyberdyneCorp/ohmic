@@ -13,7 +13,8 @@ the crates. All crates have the same version.
   `wrnodev`, `linearize np=`, the forms of `alter` and `altermod` without equal signs, and the variables `noclobber`, `sourcepath`, `measureprec`, `nosort` and
   `rawfile`.
 - `i(r1)` for the current of any element with two terminals, and `.probe` for the current into every terminal of elements and subcircuits, voltages and powers.
-- Scripts: `show`, `showmod`, `devhelp` and `inventory`.
+- Scripts: `show`, `showmod`, `devhelp`, `inventory` and `trace`.
+- The options `autostop`, `interp`, `xmu` and `ramptime`.
 - Diodes that heat themselves, with a third node and `thermal`.
 - Inductors from the turns and the size of the coil in their model; `m`, `scale`, `temp`, `dtemp` and `ac` in models of R, L and C; `x\y`, a division
   without a rest; and `E` and `G` with `table=(...)`.
@@ -39,6 +40,7 @@ the crates. All crates have the same version.
 - In parameters `x**y`, `x^y` and `pwr(x,y)` are powers of the size of `x`, as in ngspice: `{(-2)**3}` is 8. So they are in the parameters of `.meas`.
 - The dates of results of scripts say that they are in UTC.
 - Variables that change results in ngspice and nothing here give a warning in scripts.
+- For programs in Rust: `Pauses::after_step` returns `AfterStep` in place of `bool`.
 - For programs in Rust: `SimWarning::Failure`, `RemarkKind::Failure` and `Notice::Failure` are new, and so are cases to handle in a `match`.
 - Digital modules save less at each step, only what has changed of the events that are planned.
 

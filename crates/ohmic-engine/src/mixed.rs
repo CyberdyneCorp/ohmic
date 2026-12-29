@@ -297,17 +297,58 @@ pub(crate) struct EventRows {
     /// Time and values of the last accepted point.
     time: f64,
     x: Vec<f64>,
+    grid: Option<Grid>,
+}
+
+/// The even times of `.option interp`: the start, a point after each output step, and the end.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Grid {
+    start: f64,
+    step: f64,
+    stop: f64,
+    /// How many points have their row.
+    done: u64,
+}
+
+impl Grid {
+    /// Points `step` apart from `start` to `stop`, of which the first `done` are left out.
+    pub(crate) const fn new([start, step, stop]: [f64; 3], done: u64) -> Self {
+        Self { start, step, stop, done }
+    }
+
+    /// The next point, unless all have their row.
+    fn next(&self) -> Option<f64> {
+        let at = (self.done as f64).mul_add(self.step, self.start);
+        // Rounding does not make a second point beside the end.
+        let is_inside = at < self.stop - 1e-6 * self.step;
+        let before = self.start + (self.done as f64 - 1.0) * self.step;
+        let is_last = self.done == 0 || before < self.stop - 1e-6 * self.step;
+        if is_inside { Some(at) } else { is_last.then_some(self.stop) }
+    }
 }
 
 impl EventRows {
     /// Starts at time zero.
-    pub(crate) fn new(topology: &Topology, x: &[f64]) -> Self {
+    pub(crate) fn new(topology: &Topology, x: &[f64], grid: Option<Grid>) -> Self {
         let unknowns = topology.unknowns.iter().enumerate();
         let digital = unknowns
             .filter(|(_, info)| matches!(info.kind, UnknownKind::Digital | UnknownKind::Number))
             .map(|(index, _)| index)
             .collect();
-        Self { digital, time: 0.0, x: x.to_vec() }
+        Self { digital, time: 0.0, x: x.to_vec(), grid }
+    }
+
+    /// Writes the row at time zero.
+    pub(crate) fn write_start(
+        &mut self,
+        run: &mut Run<'_>,
+        writer: &mut RowWriter,
+        x: &[f64],
+    ) -> SimResult<()> {
+        if let Some(grid) = &mut self.grid {
+            grid.done = 1;
+        }
+        writer.real(run, Some(0.0), x)
     }
 
     /// Says which nodes nothing drives, ahead of the rows. What happens before `start` counts as
@@ -337,6 +378,12 @@ impl EventRows {
         (time, x): (f64, &[f64]),
         changes: &[LevelChange],
     ) -> SimResult<()> {
+        if self.grid.is_some() {
+            self.write_even(run, writer, (time, x), changes)?;
+            self.time = time;
+            self.x.copy_from_slice(x);
+            return Ok(());
+        }
         if !changes.is_empty() {
             self.write_changes(run, writer, start, (time, x), changes)?;
         }
@@ -345,6 +392,35 @@ impl EventRows {
         }
         self.time = time;
         self.x.copy_from_slice(x);
+        Ok(())
+    }
+
+    /// Writes the rows of the even times up to `time`, on straight lines between the steps.
+    /// Digital nodes have the level that they have at that time.
+    fn write_even(
+        &mut self,
+        run: &mut Run<'_>,
+        writer: &mut RowWriter,
+        (time, x): (f64, &[f64]),
+        changes: &[LevelChange],
+    ) -> SimResult<()> {
+        while let Some(at) = self.grid.and_then(|grid| grid.next()).filter(|at| *at <= time) {
+            let mut row = x.to_vec();
+            if at < time {
+                let share = ((at - self.time) / (time - self.time)).clamp(0.0, 1.0);
+                for ((value, from), to) in row.iter_mut().zip(&self.x).zip(x) {
+                    *value = from + share * (to - from);
+                }
+                self.digital.iter().for_each(|&node| row[node] = self.x[node]);
+                for change in changes.iter().take_while(|change| change.time <= at) {
+                    row[change.node.index()] = change.level;
+                }
+            }
+            writer.real(run, Some(at), &row)?;
+            if let Some(grid) = &mut self.grid {
+                grid.done += 1;
+            }
+        }
         Ok(())
     }
 

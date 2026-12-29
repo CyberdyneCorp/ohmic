@@ -13,9 +13,8 @@ use crate::request::{StepTarget, TEMPERATURE};
 use crate::scope::ScopeId;
 
 /// Options of ngspice that have no counterpart here.
-const IGNORED: [&str; 39] = [
+const IGNORED: [&str; 38] = [
     "acct",
-    "autostop",
     "badmos3",
     "bypass",
     "chgtol2",
@@ -86,6 +85,11 @@ impl Elaborator {
         }
     }
 
+    /// Whether a switch is on: it stands alone, or its value is not 0.
+    fn is_on(&mut self, scope: ScopeId, values: &[Value]) -> bool {
+        values.first().is_none_or(|value| self.scopes.number(scope, value) != Some(0.0))
+    }
+
     fn set_option(&mut self, scope: ScopeId, name: &Word, values: &[Value]) {
         let option = name.text.as_str();
         match option {
@@ -97,7 +101,11 @@ impl Elaborator {
                 return self.set_hspice_option(name, values);
             }
             "reltol" | "abstol" | "vntol" | "chgtol" | "trtol" | "gmin" | "itl1" | "itl2"
-            | "itl4" | "maxord" | "temp" | "tnom" | "wnflag" | "scale" => {}
+            | "itl4" | "maxord" | "temp" | "tnom" | "wnflag" | "scale" | "xmu" | "ramptime" => {}
+            "interp" => return self.options.even_times = self.is_on(scope, values),
+            "autostop" => {
+                return self.requests.stops_when_measured = self.is_on(scope, values);
+            }
             _ if self.scopes.dialect == Dialect::Pspice && option.starts_with("dig") => {
                 return self.set_digital_option(scope, name, values);
             }
@@ -123,7 +131,8 @@ impl Elaborator {
                 (!is_whole(number, 1.0, 1e9)).then_some("a whole number from 1")
             }
             // Without conductance across junctions the circuit may still be fine.
-            "gmin" | "rshunt" | "cshunt" | "rseries" | "defad" | "defas" => {
+            "xmu" => (!(0.0..=0.5).contains(&number)).then_some("from 0 to 0.5"),
+            "gmin" | "ramptime" | "rshunt" | "cshunt" | "rseries" | "defad" | "defas" => {
                 (number < 0.0).then_some("zero or more")
             }
             "wnflag" => (!is_whole(number, 0.0, 1.0)).then_some("0 or 1"),
@@ -150,6 +159,8 @@ impl Elaborator {
             "itl1" => options.itl1 = number as u32,
             "itl2" => options.itl2 = number as u32,
             "itl4" => options.itl4 = number as u32,
+            "xmu" => options.damping = number,
+            "ramptime" => options.ramp_time = number,
             "maxord" => options.max_order = number as u32,
             "temp" => options.temperature = number + CELSIUS,
             _ => options.nominal_temperature = number + CELSIUS,

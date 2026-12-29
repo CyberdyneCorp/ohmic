@@ -47,6 +47,9 @@ These are errors that name the statement, unless noted.
 | BSIM4 `nf` above 100000 | Accepted. With `sa` and `sb` the time grows with `nf` | Error |
 | `alter` of `l` or `w` of a transistor with a [binned model](netlist.md#models-in-bins) | Changes to another bin, or goes on without a fitting one | Error when the size leaves the bin |
 | `agauss` or `gauss` with a negative `sigma` | The nominal value | Error |
+| `.option autostop` with a window such as `max v(a) from=1u to=3u`, or with `rise=last` | Goes on to the stop time for the window, and stops at the first event for `last` | Stops after the window, and goes on to the stop time for `last` |
+| `.option autostop` without `.meas` | Stops after two points | Has no effect |
+| `.option interp` with a start time | The first row is one step after the start | At the start |
 | `.options seed=random` | A seed from the clock | Error |
 | A parameter given twice in one statement, as in `D1 a 0 d area=1 area=2`, or a node given twice in `.ic` or `.nodeset` | The last value, silently | The last value, with a warning |
 | Two models with one name | Takes the first without a message | The same with a warning. An error in the other dialects |

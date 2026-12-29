@@ -147,6 +147,8 @@ pub(crate) struct Formula {
     fast: Vec<usize>,
     /// What multiplies `rate` there.
     share: f64,
+    /// See [`Options::damping`].
+    damping: f64,
 }
 
 impl Formula {
@@ -161,7 +163,14 @@ impl Formula {
             factor: 1.0,
             fast,
             share: 1.0,
+            damping: 0.5,
         }
+    }
+
+    /// The same with another weight of the last rate in the trapezoidal rule.
+    pub(crate) const fn damped(mut self, damping: f64) -> Self {
+        self.damping = damping;
+        self
     }
 
     /// What multiplies `rate` where charges settle fast.
@@ -209,11 +218,13 @@ impl Formula {
         self.is_trapezoidal = method == Integration::Trapezoidal && order == 2;
         if self.is_trapezoidal {
             let latest = &history.points[0];
-            self.rate = 2.0 / (time - latest.time);
+            let new = 1.0 - self.damping;
+            let last = self.damping / new;
+            self.rate = 1.0 / (new * (time - latest.time));
             for (term, (charge, rate)) in
                 self.history.iter_mut().zip(latest.charge.iter().zip(&latest.rate))
             {
-                *term = -self.rate * charge - rate;
+                *term = -self.rate * charge - last * rate;
             }
             self.differentiate(time, history);
             return;

@@ -55,7 +55,7 @@ When results go to standard output as data, the text of the script goes to stand
 | Devices | `show` lists quantities of devices at the last point, `show r1 m : gm id , #nm` those of `r1`, of all MOSFETs and of those with the model `nm`; after the colon stand names, `all`, or `+` for the usual ones and more. `showmod` does the same with the parameters that the netlist gives to models. `devhelp` lists the kinds of devices, `devhelp mosfet` what `show` knows of one, with `-csv` for a spreadsheet. `inventory` counts the devices |
 | Several circuits | `source file` and `circbyline line` add one, `setcirc` lists them and `setcirc 2` chooses one, `remcirc` removes the current one, `mc_source` builds it once more |
 | Blocks | `if` `else` `end`, `begin` `end` (always runs), `while`, `dowhile`, `repeat 5`, `foreach name a b c`, `break`, `continue`, `label name`, `goto name` |
-| Pauses | `stop`, `resume`, `step 5`, `status`, `delete 1`; see [below](#stopping-a-transient-analysis) |
+| Pauses | `stop`, `resume`, `step 5`, `status`, `delete 1`, `trace v(out)`; see [below](#stopping-a-transient-analysis) |
 | Variables | `set`, `unset` (`unset *` for all), `setseed`, `echo` (`-n` stays on the line), `alias name command` and `unalias name` (`unalias *` for all) |
 | Texts | `strcmp x a b`, `strstr x text part` (the place of the part, or -1), `strslice x text start length`, `shift list 2` |
 | Vectors | `let`, `unlet` (`unlet all` for all but the scale), `diff tran1 tran2 out` (where two plots differ; `diff_abstol`, `diff_vntol` and `diff_reltol` are the limits), `remzerovec` (removes vectors without values), `print`, `print line`, `print col`, `display`, `compose` (`start= stop=` with `step=`, `lin=`, `log=`, `dec=` or `oct=`, or one end with `step=` and `lin=`; `gauss= mean= sd=`; `unif= mean= span=`), `reshape`, `transpose`, `setscale`, `settype` |
@@ -67,7 +67,7 @@ When results go to standard output as data, the text of the script goes to stand
 | End | `quit`, `exit` |
 
 `plot`, `gnuplot`, `hardcopy` and similar commands draw nothing. They give a warning that points to
-`ohmic tui`. `esave` and `optran` have no effect and say so. Other commands of ngspice, such as `trace` and
+`ohmic tui`. `esave` and `optran` have no effect and say so. Other commands of ngspice, such as
 `snsave`, are errors that name the command. The [list of the manual](../ngspice-manual.md) has them all.
 
 File names are relative to the directory in which you start `ohmic`, or to the one chosen with `cd`.
@@ -90,6 +90,8 @@ in the folders of the list `sourcepath`, too.
 points. Several conditions with `when` in one `stop` hold together. `resume` goes on, with whatever `alter` and `altermod` have changed in the
 meantime, and `step 5` goes on for five points. The results go into the same plot. `status` lists the conditions and what `save` has
 chosen, and `delete 1` removes one of them.
+
+`trace v(out)` prints the result at every point of the analyses that follow, after each has ended or paused, until `delete` removes it.
 
 ```spice deck
 A load that a script switches on

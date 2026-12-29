@@ -9,8 +9,8 @@ use ohmic_base::{CancelToken, Diagnostic, Severity, SimResult, SimWarning};
 use ohmic_device::{AnalysisSpec, DcSweep};
 use ohmic_results::{FilePart, MemorySink, Notes, Observer, Progress, Run, Table};
 use ohmic_session::{
-    Changes, DeviceSetting, Dialect, LoadContext, Loaded, PausedTransient, Pauses, Session,
-    device_name,
+    AfterStep, Changes, DeviceSetting, Dialect, LoadContext, Loaded, PausedTransient, Pauses,
+    Session, device_name,
 };
 
 use crate::device;
@@ -395,7 +395,10 @@ fn run_one(
     let mut run = Run { sink: &mut sink, observer: &mut *run.observer, cancel: run.cancel };
     let mut pauses = Pauses {
         times: &pausing.times(),
-        after_step: &mut || is_due.swap(false, Ordering::Relaxed),
+        after_step: &mut || match is_due.swap(false, Ordering::Relaxed) {
+            true => AfterStep::Pause,
+            false => AfterStep::GoOn,
+        },
     };
     let paused = match from {
         Some(from) => session.resume_transient(analysis, from, &mut pauses, &mut run)?,

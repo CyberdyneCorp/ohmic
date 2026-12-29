@@ -25,6 +25,8 @@ pub(crate) struct Currents<'a> {
     parts: Vec<Unknown>,
     charges: Vec<f64>,
     rates: Vec<f64>,
+    /// See [`Options::damping`](ohmic_device::Options::damping).
+    damping: f64,
     /// Empty until a transient analysis begins.
     integration: Option<(History, Formula)>,
     values: Vec<f64>,
@@ -45,6 +47,7 @@ impl<'a> Currents<'a> {
             charges: Vec::with_capacity(parts.len()),
             rates: vec![0.0; parts.len()],
             parts,
+            damping: circuit.options.damping,
             integration: None,
             values: Vec::with_capacity(detached.terminals.len()),
         })
@@ -67,8 +70,10 @@ impl<'a> Currents<'a> {
     pub(crate) fn begin(&mut self, longest: f64) {
         self.read_charges();
         let history = History::new(&[], &self.charges, longest);
-        self.integration =
-            Some((history, Formula::new(self.charges.len(), Vec::new(), Vec::new())));
+        self.integration = Some((
+            history,
+            Formula::new(self.charges.len(), Vec::new(), Vec::new()).damped(self.damping),
+        ));
     }
 
     /// Starts one from given voltages. There are no currents before the first step.

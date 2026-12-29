@@ -56,6 +56,7 @@ mod documentation {
     mod sweeps {}
 }
 
+mod autostop;
 mod batch;
 mod derived;
 mod device;
@@ -70,6 +71,7 @@ mod variation;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
+use autostop::Watcher;
 use derived::{DerivedSink, SmallSignalSink};
 use hidden::{HidingSink, is_hidden};
 pub use ohmic_base::Dialect;
@@ -93,8 +95,8 @@ pub use ohmic_circuit::context::{
 };
 pub use ohmic_circuit::outline::{self, outline};
 pub use ohmic_circuit::{Changes, Loaded, Save, SourceFile, decode, device_name};
+pub use ohmic_engine::{AfterStep, PausedTransient, Pauses};
 pub use ohmic_engine::{DenseAnswers, DenseSolver, MAX_BATCH_EQUATIONS};
-pub use ohmic_engine::{PausedTransient, Pauses};
 pub use ohmic_measure::{Fourier, Harmonic, Measurement};
 pub use select::{Selection, replay, select};
 pub use variation::{
@@ -458,11 +460,37 @@ impl Session {
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn run(&mut self, analysis: &AnalysisSpec, run: &mut Run<'_>) -> SimResult<()> {
+        if self.deck.stops_when_measured && matches!(analysis, AnalysisSpec::Tran { .. }) {
+            let mut pauses = Pauses { times: &[], after_step: &mut || AfterStep::GoOn };
+            return self.begin_transient(analysis, &mut pauses, run).map(|_| ());
+        }
         self.with_outputs(analysis, run, |session, run| session.solve(analysis, run))
     }
 
     /// Runs a transient analysis until it ends or `pauses` says so. `None` means that it ended.
+    ///
+    /// With `.option autostop` it also ends when it has every measurement. After a pause that
+    /// no longer holds.
     pub fn begin_transient(
+        &mut self,
+        analysis: &AnalysisSpec,
+        pauses: &mut Pauses<'_>,
+        run: &mut Run<'_>,
+    ) -> SimResult<Option<PausedTransient>> {
+        let Some(watcher) = Watcher::new(&self.deck) else {
+            return self.start_transient(analysis, pauses, run);
+        };
+        let mut after_step = || match (pauses.after_step)() {
+            AfterStep::GoOn if watcher.is_done() => AfterStep::End,
+            next => next,
+        };
+        let mut pauses = Pauses { times: pauses.times, after_step: &mut after_step };
+        let mut sink = watcher.sink(&mut *run.sink);
+        let mut run = Run { sink: &mut sink, observer: &mut *run.observer, cancel: run.cancel };
+        self.start_transient(analysis, &mut pauses, &mut run)
+    }
+
+    fn start_transient(
         &mut self,
         analysis: &AnalysisSpec,
         pauses: &mut Pauses<'_>,

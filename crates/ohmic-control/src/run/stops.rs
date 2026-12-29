@@ -4,7 +4,11 @@
 use std::fmt::Write;
 
 use super::{Done, Interpreter};
+use crate::lexer::words;
 use crate::pausing::{Pausing, Stop};
+use crate::plot::{Plot, stored_name};
+use crate::print::element;
+use crate::value::Vector;
 
 /// What `status` lists.
 #[derive(Clone, Debug, PartialEq)]
@@ -12,6 +16,8 @@ pub(super) enum Request {
     /// A result to keep.
     Save(String),
     Stop(Stop),
+    /// Results to print at every point.
+    Trace(Vec<String>),
 }
 
 impl Interpreter<'_> {
@@ -24,12 +30,22 @@ impl Interpreter<'_> {
                     let _ = match request {
                         Request::Save(name) => writeln!(list, "{number:<4} save {name}"),
                         Request::Stop(stop) => writeln!(list, "{number:<4} {stop}"),
+                        Request::Trace(names) => {
+                            writeln!(list, "{number:<4} trace {}", names.join(" "))
+                        }
                     };
                 }
                 self.print(&list);
                 Ok(())
             }
             "delete" => self.delete(text),
+            "trace" => match &words(text)[..] {
+                [] => Err("name what to trace, as in `trace v(out)`".to_owned()),
+                names => {
+                    self.ask(Request::Trace(names.to_vec()));
+                    Ok(())
+                }
+            },
             "resume" if text.is_empty() => {
                 self.prepare_pauses(None);
                 let outcome = self.simulator.resume();
@@ -49,11 +65,50 @@ impl Interpreter<'_> {
         }
     }
 
+    /// Prints what `trace` asks for of new results.
+    pub(super) fn trace(&mut self, plot: &Plot) {
+        let wanted = self.requests.iter().filter_map(|(_, request)| match request {
+            Request::Trace(names) => Some(names.clone()),
+            _ => None,
+        });
+        for names in wanted.collect::<Vec<_>>() {
+            let mut columns: Vec<&Vector> = plot.vectors.first().into_iter().collect();
+            let mut unknown = Vec::new();
+            for name in &names {
+                if name == "all" {
+                    columns.extend(plot.vectors.iter().skip(1));
+                    continue;
+                }
+                let stored = stored_name(name);
+                match plot.vectors.iter().find(|vector| vector.name == stored) {
+                    Some(vector) => columns.push(vector),
+                    None => unknown.push(name.as_str()),
+                }
+            }
+            if !unknown.is_empty() {
+                self.warn(&format!("`trace`: there is no `{}` here", unknown.join("`, `")));
+            }
+            if columns.len() < 2 {
+                continue;
+            }
+            let mut out = "Execution trace (remove with the \"delete\" command)\n".to_owned();
+            let digits = self.page().digits;
+            for at in 0..columns[0].len() {
+                let cell = |vector: &&Vector| {
+                    format!("{}: {}", vector.name, element(vector, at, digits, ","))
+                };
+                let cells: Vec<String> = columns.iter().map(cell).collect();
+                let _ = writeln!(out, "{}", cells.join("  "));
+            }
+            self.print(&out);
+        }
+    }
+
     /// Tells the simulator where to pause next.
     pub(super) fn prepare_pauses(&mut self, steps: Option<usize>) {
         let stops = self.requests.iter().filter_map(|(_, request)| match request {
             Request::Stop(stop) => Some(stop.clone()),
-            Request::Save(_) => None,
+            Request::Save(_) | Request::Trace(_) => None,
         });
         self.simulator.pause_at(Pausing { stops: stops.collect(), steps });
     }

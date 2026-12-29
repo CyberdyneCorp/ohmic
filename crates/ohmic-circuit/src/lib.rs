@@ -83,6 +83,8 @@ pub struct Deck {
     pub analyses: Vec<AnalysisSpec>,
     /// `.meas` statements: the text after the keyword, and where it is.
     pub measures: Vec<(String, Span)>,
+    /// Whether a transient analysis ends once it has all these measurements: `.option autostop`.
+    pub stops_when_measured: bool,
     /// `.save`, `.print` and `.plot` variables. Empty means all.
     pub saves: Vec<Save>,
     /// Outputs among them, and among those of `.four`, to be computed from others.
@@ -299,16 +301,8 @@ fn build(
     let outside = elaborator.scopes.outside.clone();
     let mut allowance = elaborator.scopes.context.allowance();
     let built = outside.build(&specs, &options, &mut layout, &mut allowance, &mut warnings);
-    let mut batches = match built {
-        Ok(batches) => {
-            warn(elaborator, &warnings);
-            batches
-        }
-        Err(error) => {
-            reject(elaborator, &specs, &error);
-            return None;
-        }
-    };
+    let mut batches = built.map_err(|error| reject(elaborator, &specs, &error)).ok()?;
+    warn(elaborator, &warnings);
     let vectors = elaborator.primitives.buses();
     let events = build_code_models(elaborator, sources, &specs, &mut layout, &mut batches)?;
     let requests = std::mem::take(&mut elaborator.requests);
@@ -350,6 +344,7 @@ fn build(
         fourier: requests.fourier,
         steps: requests.steps,
         sweeps: requests.sweeps,
+        stops_when_measured: requests.stops_when_measured,
         alterations: sources.alterations(),
         parameters,
         dialect: sources.dialect,

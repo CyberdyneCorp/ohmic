@@ -213,7 +213,7 @@ entries = [
   { name = "`strstr`", item = "strstr f abcdef cd\necho $f", chapter = "13.5.95", what = "Finds a text" },
   { name = "`sysinfo`", item = "sysinfo", chapter = "13.5.96", verdict = "left out", why = "An error; a script of someone else need not know it", what = "The computer" },
   { name = "`tf`", item = "tf v(b) v1\nprint transfer_function", chapter = "13.5.97", what = "`.tf`" },
-  { name = "`trace`", item = "trace v(b)\nop", chapter = "13.5.98", verdict = "missing", why = "An error; `save` and `print` show them afterwards", what = "Prints every point during the run" },
+  { name = "`trace`", item = "trace v(b)\ntran 50n 0.1u", chapter = "13.5.98", verdict = "different", why = "It prints after the analysis, with one line for each point", ohmic = "time: .* b: ", ngspice = "Execution trace", what = "Prints every point during the run" },
   { name = "`tran`", item = "tran 10n 1u 0 10n\nprint length(time)", chapter = "13.5.99", tolerance = 0.03, what = "`.tran`" },
   { name = "`transpose`", item = "compose x values 1 2 3 4 5 6\nreshape x [2][3]\ntranspose x\nprint x[2][1]", chapter = "13.5.100", what = "Rows become columns" },
   { name = "`unalias`", item = "alias one print v(b)\nunalias one\nop\nprint v(b)", chapter = "13.5.101", what = "Forgets such a name" },

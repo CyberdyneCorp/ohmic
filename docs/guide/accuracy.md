@@ -13,6 +13,10 @@ A simulation stops improving a solution when it is within tolerance. `.options` 
 | `itl1`, `itl2`, `itl4` | 100 | Iterations for an operating point, a DC sweep point and a time step |
 | `method` | `trap` | Integration: `trap` or `gear` |
 | `maxord` | 2 | Highest order of integration, up to 6 with `gear` |
+| `xmu` | 0.5 | Weight of the last rate of change in `trap`. A little less, such as 0.495, damps ringing; 0 is backward Euler |
+| `interp` | off | The results of `.tran` at the even times of its step, on straight lines between the steps, and digital nodes with their level at that time. The steps themselves stay as they are. It saves memory; `.meas` then reads these rows, too |
+| `autostop` | off | `.tran` ends once every `.meas tran` of the netlist has its value. It waits for the end of a window from `from` to `to`, and goes on to the stop time for a measurement that the rest could still change: a window without `to`, the last event, one that never comes, and if there is a `.four`. No value differs from that of the whole analysis. A script that pauses the analysis turns it off |
+| `ramptime` | 0 s | As in ngspice, only the `ic` of the code models `capacitoric` and `inductoric` rises from zero over this time |
 | `moscharge` | `meyer` | [Gate charge](#gate-charge) of MESFETs and of MOS levels 1 to 3, 6 and 9: `meyer` as in ngspice, or `conserving` |
 | `wnflag` | 0, or 1 in the hspice dialect | With 1, the [bin](netlist.md#models-in-bins) of a BSIM4 transistor follows from `w/nf` |
 | `rshunt`, `cshunt` | none | A resistor in ohms and a capacitor in farads from every node of the netlist to ground, but not from those inside a device; 0 stands for none |
@@ -25,7 +29,6 @@ A simulation stops improving a solution when it is within tolerance. `.options` 
 The defaults are those of ngspice, which has no `moscharge` and no `dialect`. Other ngspice options have no effect and give a warning. Some of them are often used:
 
 - `gshunt`: take `rshunt`, its reciprocal.
-- `autostop`: the analysis goes on to its end.
 - `savecurrents`: name the currents with `.save`, as in [`@r1[i]`](netlist.md#quantities-of-devices).
 
 ## What to expect

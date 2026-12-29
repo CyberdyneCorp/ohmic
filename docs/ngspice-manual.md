@@ -12,10 +12,10 @@ and what becomes of its example netlists in [another list](ngspice-examples.md).
 
 | Verdict | Meaning | Items |
 | --- | --- | --- |
-| same | Both programs give the same results | 527 |
+| same | Both programs give the same results | 531 |
 | better | The results differ, or only Ohmic has some, for a reason that speaks for Ohmic | 35 |
-| different | They differ for another reason, or Ohmic wants it written in another way | 39 |
-| missing | Ohmic does not have it, and says so with an error or a warning | 54 |
+| different | They differ for another reason, or Ohmic wants it written in another way | 40 |
+| missing | Ohmic does not have it, and says so with an error or a warning | 49 |
 | left out | The same, on purpose | 45 |
 | all | | 700 |
 
@@ -522,10 +522,10 @@ and what becomes of its example netlists in [another list](ngspice-examples.md).
 | 11.1 | `rshunt` | A resistor from every node to ground | same |  |
 | 11.1 | `cshunt` | A capacitor from every node to ground | same |  |
 | 11.1 | `rseries` | A resistance in every coil | same |  |
-| 11.1 | `xmu` | Damping of the trapezoidal rule | missing | A warning. `method=gear` damps ringing, too |
-| 11.1 | `interp` | Results at equal steps | missing | A warning. `linearize` puts results on equal steps |
+| 11.1 | `xmu` | Damping of the trapezoidal rule | same |  |
+| 11.1 | `interp` | Results at equal steps | same |  |
 | 11.1 | `noopac` | No operating point before `.ac` | different | A warning. A linear circuit needs few operations for its operating point |
-| 11.1 | `ramptime` | Sources that start slowly | missing | A warning |
+| 11.1 | `ramptime` | Start values of code models that rise slowly | same |  |
 
 ## Options for devices
 
@@ -556,7 +556,7 @@ and what becomes of its example netlists in [another list](ngspice-examples.md).
 | 11.1 | `keepopinfo noopiter` | Keeps the operating point | different | A warning; `op` gives an operating point |
 | 11.1 | `gminsteps srcsteps itl6` | Steps of the search for an operating point | different | A warning; Ohmic chooses the steps itself |
 | 11.1 | `pivrel pivtol` | Choice of pivots | different | A warning; the solver of Ohmic has other limits |
-| 11.1 | `autostop` | Ends `.tran` when all `.meas` are done | missing | A warning; the results go on to the end |
+| 11.1 | `autostop` | Ends `.tran` when all `.meas` are done | same |  |
 | 11.1 | `trytocompact` | A shorter past of lines with losses | different | A warning; lines keep their whole past |
 | 11.1 | `convstep convabsstep maxevtiter maxopalter noopalter` | Limits for code models | different | A warning; the limits belong to the solver of ngspice |
 
@@ -802,7 +802,7 @@ and what becomes of its example netlists in [another list](ngspice-examples.md).
 | 13.5.95 | `strstr` | Finds a text | same |  |
 | 13.5.96 | `sysinfo` | The computer | left out | An error; a script of someone else need not know it |
 | 13.5.97 | `tf` | `.tf` | same |  |
-| 13.5.98 | `trace` | Prints every point during the run | missing | An error; `save` and `print` show them afterwards |
+| 13.5.98 | `trace` | Prints every point during the run | different | It prints after the analysis, with one line for each point |
 | 13.5.99 | `tran` | `.tran` | same |  |
 | 13.5.100 | `transpose` | Rows become columns | same |  |
 | 13.5.101 | `unalias` | Forgets such a name | same |  |

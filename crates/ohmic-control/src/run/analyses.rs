@@ -76,6 +76,7 @@ impl Interpreter<'_> {
             if is_noise && self.variables.contains_key("sqrnoise") {
                 square(&mut plot);
             }
+            self.trace(&plot);
             self.reduce(&mut plot);
             if let Some(waited) = waited.filter(|_| index == 0) {
                 self.plots.extend(waited, plot);
@@ -105,7 +106,7 @@ impl Interpreter<'_> {
         let mut kept: Vec<usize> = Vec::new();
         let saves = self.requests.iter().filter_map(|(_, request)| match request {
             Request::Save(name) => Some(name.clone()),
-            Request::Stop(_) => None,
+            Request::Stop(_) | Request::Trace(_) => None,
         });
         for name in saves.collect::<Vec<_>>() {
             let quantity = name

@@ -176,12 +176,29 @@ pub(crate) struct Store {
     initial: f64,
     /// Whether it holds a current instead of a voltage.
     inductive: bool,
+    /// How long the starting value rises from zero after the start of a transient analysis:
+    /// `.option ramptime`.
+    ramp: f64,
 }
 
 impl Store {
-    pub(crate) fn read(reader: &mut Reader<'_>, inductive: bool) -> SimResult<Self> {
+    pub(crate) fn read(reader: &mut Reader<'_>, inductive: bool, ramp: f64) -> SimResult<Self> {
         let name = if inductive { "l" } else { "c" };
-        Ok(Self { size: reader.required(name)?, initial: reader.number("ic", 0.0)?, inductive })
+        Ok(Self {
+            size: reader.required(name)?,
+            initial: reader.number("ic", 0.0)?,
+            inductive,
+            ramp,
+        })
+    }
+
+    /// The value that it is held at while it rises, or that it starts from.
+    fn target(&self, at: &At<'_>) -> f64 {
+        if at.cx.transient && self.ramp > 0.0 {
+            self.initial * (at.cx.time / self.ramp).min(1.0)
+        } else {
+            self.initial
+        }
     }
 }
 
@@ -191,12 +208,21 @@ impl Law for Store {
         out.slope(0, 1, 1.0);
         // The quantity that is stored, and the one that changes it.
         let (stored, driving) = if self.inductive { (1, 0) } else { (0, 1) };
+        let target = self.target(at);
         out.proportional_charge(at, 1, stored, -self.size);
         if at.cx.from_initial_conditions {
-            out.charge(1, -self.size * self.initial);
+            out.charge(1, -self.size * target);
+        }
+        let is_ramped = at.cx.transient && self.ramp > 0.0;
+        if is_ramped {
+            // Counted from the target, the charge adds nothing while the value follows it.
+            out.charge(1, -self.size * (at.columns[stored] - target));
         }
         if at.is_held() {
-            out.hold(at, 1, stored, self.initial);
+            out.hold(at, 1, stored, target);
+        } else if is_ramped && at.cx.time <= self.ramp {
+            out.value(1, target - at.columns[stored]);
+            out.slope(1, stored, -1.0);
         } else {
             out.hold(at, 1, driving, 0.0);
         }
@@ -382,7 +408,7 @@ mod tests {
             }
             bench.assert_slopes(&Winding { turns: 7.0 }, 2, &[2.0, 3.0], 1e-6);
             for inductive in [false, true] {
-                let store = Store { size: 2.0, initial: 1.0, inductive };
+                let store = Store { size: 2.0, initial: 1.0, inductive, ramp: 0.0 };
                 bench.assert_slopes(&store, 2, &[0.4, 0.7], 1e-6);
             }
             for shape in [Shape::Sine, Shape::Triangle(0.3)] {

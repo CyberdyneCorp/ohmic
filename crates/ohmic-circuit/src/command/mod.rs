@@ -35,6 +35,8 @@ pub(crate) struct Requests {
     initial_voltages: Option<Span>,
     pub(crate) analyses: Vec<AnalysisSpec>,
     pub(crate) measures: Vec<(String, Span)>,
+    /// `.option autostop`.
+    pub(crate) stops_when_measured: bool,
     pub(crate) saves: Vec<Save>,
     /// What saves and `.four` show besides unknowns.
     pub(crate) derived: Vec<Derived>,

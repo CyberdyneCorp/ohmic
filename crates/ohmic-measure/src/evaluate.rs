@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::ops::RangeInclusive;
 
-use ohmic_base::{Diagnostic, Dialect, Span};
+use ohmic_base::{Diagnostic, Dialect, Severity, Span};
 use ohmic_results::{Signal, Table};
 
 use crate::expression;
@@ -54,6 +54,35 @@ pub(crate) fn evaluate(
     parameters: &HashMap<String, f64>,
     dialect: Dialect,
 ) -> (Vec<Measurement>, Vec<Diagnostic>) {
+    let (results, diagnostics, _) = evaluate_all(statements, table, parameters, dialect);
+    (results, diagnostics)
+}
+
+pub(crate) fn finished(
+    statements: &[(String, Span)],
+    table: &Table,
+    parameters: &HashMap<String, f64>,
+    dialect: Dialect,
+) -> Option<Vec<Measurement>> {
+    let end = *table.columns.first()?.last()?;
+    let (results, diagnostics, kinds) = evaluate_all(statements, table, parameters, dialect);
+    // Parameters alone do not wait for anything.
+    let is_measured = kinds.iter().any(|kind| !matches!(kind, Kind::Parameter(_)));
+    let is_finished = is_measured
+        && kinds.iter().all(|kind| kind.is_settled(end))
+        && results.iter().all(|result| result.value.is_ok())
+        && diagnostics.iter().all(|found| found.severity != Severity::Error);
+    is_finished.then_some(results)
+}
+
+/// The same with what the statements measure.
+fn evaluate_all(
+    statements: &[(String, Span)],
+    table: &Table,
+    parameters: &HashMap<String, f64>,
+    dialect: Dialect,
+) -> (Vec<Measurement>, Vec<Diagnostic>, Vec<Kind>) {
+    let mut kinds = Vec::new();
     let mut scope = Scope::new(parameters, dialect);
     let mut data = Data { table, scale: None };
     let (mut results, mut diagnostics) = (Vec::new(), Vec::new());
@@ -68,8 +97,11 @@ pub(crate) fn evaluate(
             }
         };
         let (name, tokens) = (words.name, &words.rest);
-        let outcome = statement::parse(tokens, place, &scope, &mut diagnostics)
-            .and_then(|kind| data.measure(&kind, &scope, place, &mut diagnostics));
+        let outcome = statement::parse(tokens, place, &scope, &mut diagnostics).and_then(|kind| {
+            let value = data.measure(&kind, &scope, place, &mut diagnostics);
+            kinds.push(kind);
+            value
+        });
         scope.record(&name, outcome.as_ref().ok().copied());
         let value = match outcome {
             Ok(value) => Ok(value),
@@ -81,7 +113,7 @@ pub(crate) fn evaluate(
         };
         results.push(Measurement { name, value });
     }
-    (results, diagnostics)
+    (results, diagnostics, kinds)
 }
 
 /// The start of a statement, split from the rest.
