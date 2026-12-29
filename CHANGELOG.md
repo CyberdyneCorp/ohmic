@@ -53,9 +53,10 @@ the crates. All crates have the same version.
 - Models of the timer 555, in Verilog-A and with a digital latch in Verilog-AMS, and of the op-amp 741, with netlists and a test bench in `examples`. Two
   lessons build them, and the front page has them with knobs, formulas beside the simulated values.
 
-- For programs in Rust: circuits that run step by step beside another program. A source written with `external` follows the times and values of
-  `Session::drive`, with a resistance that `Session::set_resistance` changes, `Pauses::until` ends a slice at a time, and `Session::value` reads a voltage there. See
-  [the guide](docs/library/running.md#step-by-step-beside-another-program).
+- For programs in Rust and Python: circuits that run step by step beside another program. A source written with `external` follows the times and values of
+  `Session::drive`, with a resistance that `Session::set_resistance` changes, `Pauses::until` ends a slice at a time, and `Session::value` reads a voltage there. In Python all of this is
+  `Circuit.live`. See the guides for [Rust](docs/library/running.md#step-by-step-beside-another-program) and
+  [Python](docs/library/python.md#step-by-step-beside-your-program).
 
 ### Changed
 

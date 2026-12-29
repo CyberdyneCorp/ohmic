@@ -200,6 +200,15 @@ meeting of events and time steps. The steps, each useful on its own:
    user names. Missing: buses of signals inside a module that are at no pin (they are in the file of `$dumpvars`), and dumps
    of several points of a sweep.
 
+**Beside another program.** Done: a transient analysis goes on until a time that the program gives, sources written with `external` follow what it says
+about the next slice, and it reads voltages in between, in [Rust](library/running.md#step-by-step-beside-another-program) and
+[Python](library/python.md#step-by-step-beside-your-program). The end of a slice counts as a corner, since the program may change the slope there. Missing:
+
+- **The WebAssembly file.** A program in Rust that is compiled for the browser can do all of this, but `ohmic_wasm` offers only `simulate`, which returns at the end. It needs
+  a class beside it that holds a `Session` and a `PausedTransient`, applies the limits of the page to each slice, and hands out rows in the events that exist.
+- **Going back in time**, for a program that finds out within a slice that something happened earlier. Until then slices have to be short.
+- **Digital inputs.** A pin is a voltage, which reaches a module through a bridge. A digital node that the program sets would save the bridge.
+
 The source is the Verilog-AMS Language Reference Manual 2.4 of Accellera with the Verilog standard it extends. Other simulators
 serve for comparison only. The sources of RSpice, which has such a compiler, are not read or copied: its license reserves modified copies.
 

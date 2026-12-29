@@ -22,7 +22,7 @@ from ohmic._errors import (
     SimulationError,
     SimulationWarning,
 )
-from ohmic._ohmic import Analysis, Circuit, Diagnostic, Fourier, Result, Table, __version__
+from ohmic._ohmic import Analysis, Circuit, Diagnostic, Fourier, Live, Result, Table, __version__
 
 __all__ = [
     "Analysis",
@@ -31,6 +31,7 @@ __all__ = [
     "FailedTestWarning",
     "Fourier",
     "InternalError",
+    "Live",
     "NetlistError",
     "NetlistWarning",
     "OhmicError",
