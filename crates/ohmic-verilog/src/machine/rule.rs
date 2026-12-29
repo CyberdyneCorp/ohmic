@@ -27,8 +27,8 @@ struct Trail {
     reached: Option<Vec<u32>>,
 }
 
-/// The attempts of all assertions.
-pub(super) type Attempts = Arc<Vec<Vec<Attempt>>>;
+/// The attempts of each assertion. Without assertions a copy costs nothing.
+pub(super) type Attempts = Vec<Arc<Vec<Attempt>>>;
 
 impl Trail {
     /// Goes on by one event, and returns whether the end of the sequence is reached.
@@ -102,6 +102,8 @@ impl Attempt {
 
 impl State {
     /// Looks at the assertions of a clock whose event has come.
+    #[cold]
+    #[inline(never)]
     pub(super) fn check_rules(&mut self, design: &Design, clock: u32) {
         for number in &design.clocks[clock as usize].rules {
             let rule = &design.rules[*number as usize];
@@ -117,7 +119,7 @@ impl State {
                 };
                 rule.conditions.iter().map(truth).collect::<Vec<bool>>()
             });
-            let all = &mut Arc::make_mut(&mut self.attempts)[*number as usize];
+            let all = Arc::make_mut(&mut self.attempts[*number as usize]);
             let mut attempts = std::mem::take(all);
             let trails = rule.start.iter().map(|part| Trail { part: *part, reached: None });
             attempts.push(Attempt { start: self.now, is_real: false, trails: trails.collect() });
@@ -135,7 +137,7 @@ impl State {
                 let message = format!("{} from {ATTEMPTS} events on at once", rule.text);
                 self.fail(message.replace(" failed", " waits"), Place::START);
             }
-            Arc::make_mut(&mut self.attempts)[*number as usize] = attempts;
+            self.attempts[*number as usize] = Arc::new(attempts);
             for (holds, is_real, start) in results {
                 let is_wanted = if holds {
                     rule.pass.is_some() && (is_real || !rule.is_cover)
@@ -143,20 +145,24 @@ impl State {
                     !rule.is_cover
                 };
                 if is_wanted {
-                    self.reactive.push_back(Event::Act { rule: *number, holds, start });
+                    self.reactive.push_back(Event::Act(Box::new((*number, holds, start))));
                 }
             }
         }
     }
 
     /// Forgets all that an assertion follows.
+    #[cold]
+    #[inline(never)]
     pub(super) fn disarm(&mut self, rule: u32) {
         if !self.attempts[rule as usize].is_empty() {
-            Arc::make_mut(&mut self.attempts)[rule as usize].clear();
+            self.attempts[rule as usize] = Arc::default();
         }
     }
 
     /// Does what an assertion says for this result.
+    #[cold]
+    #[inline(never)]
     pub(super) fn act(&mut self, design: &Design, (rule, holds, start): (u32, bool, u64)) {
         let rule = &design.rules[rule as usize];
         let code = if holds { rule.pass } else { rule.fail };
@@ -178,6 +184,8 @@ impl State {
     }
 
     /// Keeps the values of this event for the next ones.
+    #[cold]
+    #[inline(never)]
     pub(super) fn keep_history(&mut self, design: &Design, clock: u32) {
         let mut found = Vec::new();
         for history in &design.clocks[clock as usize].histories {
@@ -204,6 +212,8 @@ impl State {
     }
 
     /// Before the first event, everything had the value of its declaration.
+    #[cold]
+    #[inline(never)]
     pub(super) fn begin_histories(&mut self, design: &Design) {
         for history in design.clocks.iter().flat_map(|clock| &clock.histories) {
             let value = self.eval(design, history.value);

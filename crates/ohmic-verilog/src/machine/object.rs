@@ -168,6 +168,7 @@ impl State {
         Waiter { thread, turn: self.threads[thread as usize].turn, wish }
     }
 
+    #[inline(never)]
     pub(super) fn request(
         &mut self,
         design: &Design,
@@ -447,12 +448,12 @@ impl State {
     /// The object of the present process, which is made when somebody asks for it first.
     fn own_process(&mut self) -> u64 {
         let own = self.running;
-        let Some(thread) = self.threads.get(own as usize) else { return 0 };
+        let Some(thread) = self.bonds.get(own as usize) else { return 0 };
         if let Some(handle) = thread.handle {
             return handle;
         }
         let number = self.enter_object(Object::Process(Fate::Alive(own), Queue::new()));
-        self.threads[own as usize].handle = Some(number);
+        self.bonds[own as usize].handle = Some(number);
         number
     }
 

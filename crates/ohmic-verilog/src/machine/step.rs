@@ -39,6 +39,7 @@ impl State {
     }
 
     /// Gives a fault that knows no place that of the step where it happened.
+    #[inline(never)]
     pub(super) fn locate_fault(&mut self, code: &Code, at: u32) {
         if let Some((_, place)) = &mut self.fault
             && *place == Place::START
@@ -134,6 +135,7 @@ impl State {
     }
 
     /// The steps that are about processes: `own` is the present one.
+    #[inline(never)]
     fn process_step(
         &mut self,
         design: &Design,
@@ -160,6 +162,7 @@ impl State {
     }
 
     /// The steps that write texts.
+    #[inline(never)]
     fn text_step(&mut self, design: &Design, op: &Op, place: Place) {
         match op {
             Op::Trigger(signal) => {
@@ -190,6 +193,7 @@ impl State {
         }
     }
 
+    #[inline(never)]
     fn later_at(
         &mut self,
         design: &Design,
@@ -225,23 +229,27 @@ impl State {
             return self.write(design, part.signal, start, value);
         }
         if target.parts.iter().any(|part| !part.hops.is_empty()) {
-            let mut low = target.width;
-            for part in &target.parts {
-                low -= part.width;
-                let bits = value.extract(low, part.width);
-                if part.hops.is_empty() {
-                    let own =
-                        Target { parts: vec![part.clone()], width: part.width, is_text: false };
-                    self.assign(design, &own, &bits);
-                } else {
-                    self.write_beyond(design, part, &bits);
-                }
-            }
-            return;
+            return self.assign_beyond(design, target, value);
         }
         self.each_part(design, target, value, |state, write| {
             state.write(design, write.signal, write.start, &write.bits);
         });
+    }
+
+    /// Writes a target of which some parts are in the pool.
+    #[inline(never)]
+    fn assign_beyond(&mut self, design: &Design, target: &Target, value: &Bits) {
+        let mut low = target.width;
+        for part in &target.parts {
+            low -= part.width;
+            let bits = value.extract(low, part.width);
+            if part.hops.is_empty() {
+                let own = Target { parts: vec![part.clone()], width: part.width, is_text: false };
+                self.assign(design, &own, &bits);
+            } else {
+                self.write_beyond(design, part, &bits);
+            }
+        }
     }
 
     /// Splits a value among the parts of a target. All places are found before anything is written.

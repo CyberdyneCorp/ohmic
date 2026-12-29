@@ -13,7 +13,7 @@ use crate::limits::{COPIES, WAITING};
 use crate::tree::Join;
 
 /// A process.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default)]
 pub(super) struct Thread {
     /// Its number in [`Design::processes`].
     kind: u32,
@@ -25,6 +25,15 @@ pub(super) struct Thread {
     pub(super) is_alive: bool,
     /// Whether it belongs to a program, and runs after all others.
     pub(super) is_reactive: bool,
+    /// Whether `suspend` holds it, and whether it would go on otherwise.
+    pub(super) is_held: bool,
+    pub(super) is_due: bool,
+}
+
+/// What ties a process to others. Only designs with a `fork` or objects change it, so that the others
+/// need not save it.
+#[derive(Clone, Debug, Default)]
+pub(super) struct Bond {
     /// The process that has started it, or the next one around that if it has ended.
     parent: Option<u32>,
     /// Whether the parent itself has started it, and with which of its forks.
@@ -40,9 +49,6 @@ pub(super) struct Thread {
     pub(super) lives: Vec<(u32, u32)>,
     /// The object of the class `process` that stands for it, if somebody has asked for that.
     pub(super) handle: Option<u64>,
-    /// Whether `suspend` holds it, and whether it would go on otherwise.
-    pub(super) is_held: bool,
-    pub(super) is_due: bool,
 }
 
 /// What a process waits for among those that it has started.
@@ -73,7 +79,7 @@ impl Thread {
 
     /// Lets it stand still at a step. What it waited for has no effect any more.
     fn halt(&mut self, at: u32) {
-        (self.at, self.waits_at, self.awaits) = (at, None, Awaits::Nothing);
+        (self.at, self.waits_at) = (at, None);
         self.turn = self.turn.wrapping_add(1);
     }
 }
@@ -86,6 +92,7 @@ impl State {
             ..Thread::new(design, kind as u32)
         };
         self.threads = design.processes.iter().enumerate().map(first).collect();
+        self.bonds = vec![Bond::default(); self.threads.len()];
         for (index, process) in design.processes.iter().enumerate() {
             if process.program.is_some() && process.parent.is_none() {
                 self.go_on(index as u32);
@@ -116,13 +123,14 @@ impl State {
         self.running = index;
         let kind = self.threads[place].kind as usize;
         let code = &design.codes[design.processes[kind].code.index()];
-        if !self.threads[place].lives.is_empty() {
+        if self.is_bench && !self.bonds[place].lives.is_empty() {
             self.load_lives(design, index);
         }
         let mut at = self.threads[place].at;
         let mut last = at;
+        let has_pool = self.has_pool;
         while self.fault.is_none() {
-            if self.pool.is_full() {
+            if has_pool && self.pool.is_full() {
                 self.tidy(design, false);
             }
             last = at;
@@ -188,44 +196,41 @@ impl State {
     }
 
     /// Ends a process. Those that it has started belong to its parent from now on.
+    #[inline(never)]
     fn leave(&mut self, design: &Design, index: u32, has_finished: bool) {
         let thread = &mut self.threads[index as usize];
         thread.halt(thread.at);
         (thread.is_alive, thread.is_held, thread.is_due) = (false, false, false);
-        let (parent, group, kin) = (thread.parent, thread.group, thread.kin);
-        let is_direct = std::mem::replace(&mut thread.is_direct, false);
-        (thread.kin, thread.children) = (0, 0);
-        let handle = thread.handle.take();
-        for life in std::mem::take(&mut thread.lives) {
+        let bond = std::mem::take(&mut self.bonds[index as usize]);
+        let (parent, group, kin) = (bond.parent, bond.group, bond.kin);
+        for life in bond.lives {
             self.end_life(life);
         }
-        if let Some(handle) = handle {
+        if let Some(handle) = bond.handle {
             self.close_process(design, handle, has_finished);
         }
         if kin > 0 {
             self.work += self.threads.len() as u64;
-            for thread in self.threads.iter_mut().filter(|one| one.parent == Some(index)) {
-                (thread.parent, thread.is_direct) = (parent, false);
+            for other in self.bonds.iter_mut().filter(|one| one.parent == Some(index)) {
+                (other.parent, other.is_direct) = (parent, false);
             }
         }
         if index as usize >= design.processes.len() {
             self.idle.push(index);
         }
-        self.threads[index as usize].parent = None;
         let Some(parent) = parent else { return };
-        let thread = &mut self.threads[parent as usize];
-        thread.kin = (thread.kin + kin).saturating_sub(1);
-        if !is_direct {
+        let above = &mut self.bonds[parent as usize];
+        above.kin = (above.kin + kin).saturating_sub(1);
+        if !bond.is_direct {
             return;
         }
-        thread.children = thread.children.saturating_sub(1);
-        match &mut thread.awaits {
-            Awaits::Fork(left) if thread.forks == group => *left = left.saturating_sub(1),
+        above.children = above.children.saturating_sub(1);
+        match &mut above.awaits {
+            Awaits::Fork(left) if above.forks == group => *left = left.saturating_sub(1),
             _ => {}
         }
-        if thread.awaits == Awaits::Fork(0) || thread.awaits == Awaits::All && thread.children == 0
-        {
-            thread.awaits = Awaits::Nothing;
+        if above.awaits == Awaits::Fork(0) || above.awaits == Awaits::All && above.children == 0 {
+            above.awaits = Awaits::Nothing;
             self.go_on(parent);
         }
     }
@@ -241,11 +246,13 @@ impl State {
         let is_free = self.threads.len() - design.processes.len() < COPIES;
         is_free.then(|| {
             self.threads.push(Thread::default());
+            self.bonds.push(Bond::default());
             self.threads.len() as u32 - 1
         })
     }
 
     /// Starts the parts of a `fork`, which run after the present process has paused.
+    #[inline(never)]
     pub(super) fn fork(
         &mut self,
         design: &Design,
@@ -253,35 +260,30 @@ impl State {
         (children, next, join): (&[u32], u32, Join),
         place: Place,
     ) -> Flow {
-        let group = self.threads[own as usize].forks.wrapping_add(1);
+        let group = self.bonds[own as usize].forks.wrapping_add(1);
         for kind in children {
             let Some(index) = self.free_thread(design, *kind) else {
                 self.fail(format!("more than {COPIES} processes run beside each other"), place);
                 return Flow::Gone;
             };
             let process = &design.processes[*kind as usize];
-            let lives = self.threads[own as usize].lives.clone();
+            let lives = self.bonds[own as usize].lives.clone();
             self.share_lives(&lives);
             let turn = self.threads[index as usize].turn;
-            self.threads[index as usize] = Thread {
-                turn,
-                is_alive: true,
-                parent: Some(own),
-                is_direct: true,
-                group,
-                lives,
-                ..Thread::new(design, *kind)
-            };
+            self.threads[index as usize] =
+                Thread { turn, is_alive: true, ..Thread::new(design, *kind) };
+            self.bonds[index as usize] =
+                Bond { parent: Some(own), is_direct: true, group, lives, ..Bond::default() };
             if let Some(frame) = process.frame {
                 self.begin_life(design, index, frame);
             }
             self.go_on(index);
         }
-        let (thread, count) = (&mut self.threads[own as usize], children.len() as u32);
-        thread.forks = group;
-        thread.kin += count;
-        thread.children += count;
-        thread.awaits = match join {
+        let (bond, count) = (&mut self.bonds[own as usize], children.len() as u32);
+        bond.forks = group;
+        bond.kin += count;
+        bond.children += count;
+        bond.awaits = match join {
             Join::All => Awaits::Fork(count),
             Join::Any => Awaits::Fork(1),
             Join::None => return Flow::Goto(next),
@@ -291,11 +293,11 @@ impl State {
 
     /// `wait fork`
     pub(super) fn wait_children(&mut self, own: u32, next: u32) -> Flow {
-        let thread = &mut self.threads[own as usize];
-        if thread.children == 0 {
+        let bond = &mut self.bonds[own as usize];
+        if bond.children == 0 {
             return Flow::Next;
         }
-        thread.awaits = Awaits::All;
+        bond.awaits = Awaits::All;
         Flow::Join(next)
     }
 
@@ -335,6 +337,7 @@ impl State {
         }
         self.stop_kin(design, index);
         self.threads[index as usize].halt(extent.end);
+        self.bonds[index as usize].awaits = Awaits::Nothing;
         if index != own {
             self.go_on(index);
         }
@@ -365,12 +368,11 @@ impl State {
     /// Stops everything that a process has started: `disable fork`.
     pub(super) fn stop_kin(&mut self, design: &Design, index: u32) {
         for other in 0..self.threads.len() {
-            if self.threads[index as usize].kin == 0 {
+            if self.bonds[index as usize].kin == 0 {
                 return;
             }
             self.work += 1;
-            let thread = &self.threads[other];
-            if thread.is_alive && thread.parent == Some(index) {
+            if self.threads[other].is_alive && self.bonds[other].parent == Some(index) {
                 self.stop(design, other as u32);
             }
         }

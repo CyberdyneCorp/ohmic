@@ -67,7 +67,7 @@ use pool::Pool;
 use rule::Attempts;
 use say::Report;
 use store::{Changed, Store};
-use thread::{Held, Thread};
+use thread::{Bond, Held, Thread};
 
 /// Between so many calculations the machine looks whether it was stopped.
 const WORK_BETWEEN_LOOKS: u64 = 1 << 16;
@@ -174,12 +174,7 @@ struct Saved {
     dice: u64,
     future: BTreeMap<u64, Vec<Event>>,
     threads: Vec<Thread>,
-    idle: Vec<u32>,
-    lives: Arc<Lives>,
-    objects: Arc<Objects>,
-    ticks: Vec<Ticks>,
-    attempts: Attempts,
-    programs: Vec<u32>,
+    bench: Option<Box<Bench>>,
     held: Vec<Held>,
     monitors: Arc<Monitors>,
     files: Arc<Files>,
@@ -190,6 +185,18 @@ struct Saved {
     has_ended: bool,
     waiting: usize,
     dump: Control,
+}
+
+/// What only test benches have.
+#[derive(Clone, Debug)]
+struct Bench {
+    bonds: Vec<Bond>,
+    idle: Vec<u32>,
+    lives: Arc<Lives>,
+    objects: Arc<Objects>,
+    ticks: Vec<Ticks>,
+    attempts: Attempts,
+    programs: Vec<u32>,
 }
 
 /// Something that will happen.
@@ -208,9 +215,9 @@ enum Event {
     /// A non-blocking assignment.
     Write(Write),
     /// The same from a program or for an output of a clocking block.
-    Late(Write),
+    Late(Box<Write>),
     /// An assertion about a property has a result, for an event at this time.
-    Act { rule: u32, holds: bool, start: u64 },
+    Act(Box<(u32, bool, u64)>),
 }
 
 #[derive(Clone, Debug)]
@@ -266,6 +273,11 @@ struct State {
     /// The weight of all events in `future` and `later`.
     waiting: usize,
     threads: Vec<Thread>,
+    /// Whether the design uses any of the next parts. Others need not save them.
+    is_bench: bool,
+    /// Whether the design makes texts, lists or maps while it runs.
+    has_pool: bool,
+    bonds: Vec<Bond>,
     /// The threads beside those of the text that are free.
     idle: Vec<u32>,
     lives: Arc<Lives>,
@@ -400,12 +412,14 @@ impl Machine {
         self.saved = None;
         state.store = Store::new(design);
         state.queued = vec![false; design.assigns.len() + design.holds.len() + design.groups.len()];
+        state.is_bench = design.is_bench();
+        state.has_pool = design.has_pool();
         state.told = Told::Assignments;
         state.ticks = vec![Ticks::default(); design.clocks.len()];
         state.programs.clone_from(&design.programs);
         state.set_up(design, 0);
         state.keep_values(design);
-        state.attempts = Attempts::new(vec![Vec::new(); design.rules.len()]);
+        state.attempts = vec![Arc::default(); design.rules.len()];
         state.begin_histories(design);
         state.arm(design);
         state.set_inputs(design, inputs);
@@ -548,6 +562,9 @@ impl State {
             future: BTreeMap::new(),
             waiting: 0,
             threads: Vec::new(),
+            is_bench: false,
+            has_pool: false,
+            bonds: Vec::new(),
             idle: Vec::new(),
             lives: Arc::default(),
             objects: Arc::default(),
@@ -586,12 +603,17 @@ impl State {
             dice: self.dice,
             future: self.future.clone(),
             threads: self.threads.clone(),
-            idle: self.idle.clone(),
-            lives: self.lives.clone(),
-            objects: self.objects.clone(),
-            ticks: self.ticks.clone(),
-            attempts: self.attempts.clone(),
-            programs: self.programs.clone(),
+            bench: self.is_bench.then(|| {
+                Box::new(Bench {
+                    bonds: self.bonds.clone(),
+                    idle: self.idle.clone(),
+                    lives: self.lives.clone(),
+                    objects: self.objects.clone(),
+                    ticks: self.ticks.clone(),
+                    attempts: self.attempts.clone(),
+                    programs: self.programs.clone(),
+                })
+            }),
             held: self.held.clone(),
             monitors: self.monitors.clone(),
             files: self.files.clone(),
@@ -610,8 +632,11 @@ impl State {
         (self.now, self.dice) = (saved.now, saved.dice);
         self.future = saved.future;
         self.threads = saved.threads;
-        (self.idle, self.lives, self.objects) = (saved.idle, saved.lives, saved.objects);
-        (self.ticks, self.attempts, self.programs) = (saved.ticks, saved.attempts, saved.programs);
+        if let Some(bench) = saved.bench {
+            (self.idle, self.lives, self.objects) = (bench.idle, bench.lives, bench.objects);
+            (self.ticks, self.attempts) = (bench.ticks, bench.attempts);
+            (self.bonds, self.programs) = (bench.bonds, bench.programs);
+        }
         self.held = saved.held;
         self.monitors = saved.monitors;
         self.files = saved.files;
@@ -627,9 +652,11 @@ impl State {
 
     fn commit(&mut self, design: &Design) {
         self.store.commit();
-        self.pool.commit();
-        if self.pool.is_full() {
-            self.tidy(design, true);
+        if self.has_pool {
+            self.pool.commit();
+            if self.pool.is_full() {
+                self.tidy(design, true);
+            }
         }
     }
 
@@ -667,11 +694,14 @@ impl State {
 
     /// Moves the events of a point of time to the active ones.
     fn release(&mut self, tick: u64) {
+        let has_programs = !self.programs.is_empty();
         for event in self.future.remove(&tick).unwrap_or_default() {
             match event {
                 Event::Write(write) => self.later.push(write),
-                Event::Late(write) => self.reactive_later.push(write),
-                Event::Resume(index, _) if self.threads[index as usize].is_reactive => {
+                Event::Late(write) => self.reactive_later.push(*write),
+                Event::Resume(index, _)
+                    if has_programs && self.threads[index as usize].is_reactive =>
+                {
                     self.waiting -= event.weight();
                     self.reactive.push_back(event);
                 }
@@ -683,16 +713,21 @@ impl State {
         }
     }
 
+    /// Whether an event belongs to a program.
+    #[inline(never)]
+    fn is_reactive(&self, event: &Event) -> bool {
+        let thread = match event {
+            Event::Resume(index, _) => *index,
+            Event::Write(_) => self.running,
+            _ => return false,
+        };
+        self.threads.get(thread as usize).is_some_and(|thread| thread.is_reactive)
+    }
+
     /// Lets an event happen after so many ticks. `place` is what asks for it.
     fn schedule(&mut self, ticks: u64, event: Event, place: Place) {
         let Some(at) = self.now.checked_add(ticks) else { return };
-        let is_reactive = match &event {
-            Event::Resume(index, _) => self.threads[*index as usize].is_reactive,
-            Event::Write(_) => {
-                self.threads.get(self.running as usize).is_some_and(|thread| thread.is_reactive)
-            }
-            _ => false,
-        };
+        let is_reactive = !self.programs.is_empty() && self.is_reactive(&event);
         if ticks == 0 && !matches!(event, Event::Write(_)) {
             let idle = if is_reactive { &mut self.reactive_idle } else { &mut self.inactive };
             return idle.push(event);
@@ -705,7 +740,7 @@ impl State {
             Event::Write(write) if ticks == 0 && is_reactive => self.reactive_later.push(write),
             Event::Write(write) if ticks == 0 => self.later.push(write),
             Event::Write(write) if is_reactive => {
-                self.future.entry(at).or_default().push(Event::Late(write));
+                self.future.entry(at).or_default().push(Event::Late(Box::new(write)));
             }
             event => self.future.entry(at).or_default().push(event),
         }
@@ -723,10 +758,8 @@ impl State {
                     self.waiting -= write.weight();
                     self.write(design, write.signal, write.start, &write.bits);
                 }
-            } else if !self.observed.is_empty() {
-                self.observe(design);
-            } else if self.is_reacting() {
-                self.react(design);
+            } else if self.is_bench && self.goes_on(design) {
+                // The regions behind those of Verilog had something to do.
             } else if self.reports.is_empty() || !self.show_settled() {
                 return;
             }
@@ -743,10 +776,9 @@ impl State {
             Event::Drive(id, count) => self.arrive(design, id, count),
             Event::Hold(index) => self.renew_hold(design, index),
             Event::Group(index) => self.solve_group(design, index),
-            Event::Act { rule, holds, start } => self.act(design, (rule, holds, start)),
-            Event::Write(write) | Event::Late(write) => {
-                self.write(design, write.signal, write.start, &write.bits)
-            }
+            Event::Act(result) => self.act(design, *result),
+            Event::Write(write) => self.write(design, write.signal, write.start, &write.bits),
+            Event::Late(write) => self.write(design, write.signal, write.start, &write.bits),
         }
     }
 

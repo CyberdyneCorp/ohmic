@@ -227,6 +227,7 @@ impl Pool {
 impl State {
     /// Forgets what no signal leads to. No expression may be under way.
     #[cold]
+    #[inline(never)]
     pub(super) fn tidy(&mut self, design: &Design, is_final: bool) {
         if is_final {
             // Nothing can come back, so old values stay only if something leads to them.
@@ -247,11 +248,14 @@ impl State {
         }
         // Values on their way to a signal. Only whole ones come here.
         let waiting = self.future.values().flatten().chain(&self.active).chain(&self.inactive);
+        let waiting = waiting.chain(&self.reactive).chain(&self.reactive_idle);
         let writes = waiting.filter_map(|event| match event {
             Event::Write(write) => Some(write),
+            Event::Late(write) => Some(&**write),
             _ => None,
         });
-        for write in writes.chain(&self.later).chain(self.held.iter().map(|held| &held.write)) {
+        let writes = writes.chain(&self.later).chain(&self.reactive_later);
+        for write in writes.chain(self.held.iter().map(|held| &held.write)) {
             if let Some((_, data)) = design.pooled.iter().find(|(id, _)| *id == write.signal) {
                 let mut bits = Bits::zero(design.signal(write.signal).width);
                 bits.insert(write.start, &write.bits);

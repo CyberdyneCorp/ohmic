@@ -111,7 +111,18 @@ impl State {
 
     /// The value of an operation with texts, lists or maps.
     #[inline(never)]
-    pub(super) fn pooled(&mut self, design: &Design, op: &Pooled, operands: &[ExprId]) -> Bits {
+    pub(super) fn pooled(
+        &mut self,
+        design: &Design,
+        op: &Pooled,
+        operands: &[ExprId],
+        width: u32,
+    ) -> Bits {
+        let bits = self.pooled_value(design, op, operands);
+        if bits.width() == width { bits } else { bits.resized(width, false) }
+    }
+
+    fn pooled_value(&mut self, design: &Design, op: &Pooled, operands: &[ExprId]) -> Bits {
         if let Some(found) = self.with_texts(design, op, operands) {
             return found;
         }

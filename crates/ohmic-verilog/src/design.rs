@@ -1128,6 +1128,23 @@ impl Design {
         })
     }
 
+    /// Whether it uses what the machine only has for test benches: a `fork`, objects, clocks, assertions over time and programs.
+    pub(crate) fn is_bench(&self) -> bool {
+        let is_object = |expr: &Expr| matches!(expr.node, Node::Effect(_));
+        let is_tie = |op: &Op| matches!(op, Op::Fork(..) | Op::Request(_));
+        self.has_loose_forks
+            || !(self.clocks.is_empty() && self.programs.is_empty() && self.frames.is_empty())
+            || self.pulse.is_some()
+            || self.codes.iter().any(|code| code.ops.iter().any(is_tie))
+            || self.exprs.iter().any(is_object)
+    }
+
+    /// Whether it makes texts, lists or maps while it runs.
+    pub(crate) fn has_pool(&self) -> bool {
+        !self.pooled.is_empty()
+            || self.exprs.iter().any(|expr| matches!(expr.node, Node::Pooled(..)))
+    }
+
     /// The pins for the netlist: every bit of every port, in the order of the ports and the highest
     /// bit of a vector first.
     pub fn pins(&self) -> impl Iterator<Item = Pin<'_>> {

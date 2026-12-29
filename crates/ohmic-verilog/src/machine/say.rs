@@ -29,6 +29,7 @@ impl State {
     }
 
     #[cold]
+    #[inline(never)]
     pub(super) fn say(&mut self, design: &Design, process: Option<u32>, say: &Say) {
         let own = self.text(design, &say.message);
         let text = if say.severity == Severity::Plain {
@@ -61,6 +62,7 @@ impl State {
     }
 
     #[cold]
+    #[inline(never)]
     pub(super) fn note_report(&mut self, design: &Design, process: Option<u32>, text: &Arc<str>) {
         self.reports.push(Report {
             process: process.unwrap_or(u32::MAX),
@@ -72,6 +74,7 @@ impl State {
 
     /// Takes back what a process has said, because it looks at its conditions again.
     #[cold]
+    #[inline(never)]
     pub(super) fn forget_reports(&mut self, index: u32) {
         self.reports.retain(|report| report.process != index);
     }
@@ -87,6 +90,7 @@ impl State {
     }
 
     #[cold]
+    #[inline(never)]
     pub(super) fn show_reports(&mut self) {
         for report in std::mem::take(&mut self.reports) {
             self.speak(report.severity, report.text);

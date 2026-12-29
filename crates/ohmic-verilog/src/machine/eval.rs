@@ -60,10 +60,7 @@ impl State {
                 Table::bit(outputs[index])
             }
             Node::Effect(effect) => self.effect(design, effect),
-            Node::Pooled(op, operands) => {
-                let bits = self.pooled(design, op, operands);
-                if bits.width() == expr.width { bits } else { bits.resized(expr.width, false) }
-            }
+            Node::Pooled(op, operands) => self.pooled(design, op, operands, expr.width),
             Node::Passed(input, gateway, level, strength) => {
                 self.passed(design, (*input, *gateway), *level, *strength)
             }

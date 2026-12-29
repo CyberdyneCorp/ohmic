@@ -110,7 +110,7 @@ impl State {
         if delay == 0 {
             self.reactive_later.push(write);
         } else if let Some(at) = self.now.checked_add(delay) {
-            self.future.entry(at).or_default().push(Event::Late(write));
+            self.future.entry(at).or_default().push(Event::Late(Box::new(write)));
         }
     }
 
@@ -138,7 +138,20 @@ impl State {
         });
     }
 
-    pub(super) fn is_reacting(&self) -> bool {
+    /// Runs the next region behind those of Verilog, and returns whether there was one.
+    #[inline(never)]
+    pub(super) fn goes_on(&mut self, design: &Design) -> bool {
+        if !self.observed.is_empty() {
+            self.observe(design);
+        } else if self.is_reacting() {
+            self.react(design);
+        } else {
+            return false;
+        }
+        true
+    }
+
+    fn is_reacting(&self) -> bool {
         !(self.reactive.is_empty()
             && self.reactive_idle.is_empty()
             && self.reactive_later.is_empty())

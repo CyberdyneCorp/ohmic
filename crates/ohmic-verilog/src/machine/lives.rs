@@ -55,7 +55,7 @@ impl State {
             self.work += 1;
             self.store.clear(design.signal(*signal));
         }
-        let own = &mut self.threads[index as usize].lives;
+        let own = &mut self.bonds[index as usize].lives;
         match own.iter_mut().find(|(known, _)| *known == frame) {
             Some(known) => {
                 let old = std::mem::replace(known, (frame, number));
@@ -77,9 +77,10 @@ impl State {
     }
 
     /// Puts the values that a process sees into the store.
+    #[inline(never)]
     pub(super) fn load_lives(&mut self, design: &Design, index: u32) {
-        for at in 0..self.threads[index as usize].lives.len() {
-            let (frame, number) = self.threads[index as usize].lives[at];
+        for at in 0..self.bonds[index as usize].lives.len() {
+            let (frame, number) = self.bonds[index as usize].lives[at];
             if self.lives.present.get(&frame) == Some(&number) {
                 continue;
             }
