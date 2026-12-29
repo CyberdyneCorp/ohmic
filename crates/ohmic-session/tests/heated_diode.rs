@@ -51,6 +51,29 @@ fn a_very_hot_diode_still_follows_its_laws() {
     }
 }
 
+/// `tikf` leaves no knee current 250 K above 27 °C, so the diode comes close to that and no further.
+#[test]
+fn a_falling_knee_current_is_followed_to_its_end() {
+    let result = run("v1 in 0 1\nr1 in a 0.2\nd1 a 0 tj dm thermal\n\
+         .model dm d(is=1e-12 n=1.2 rs=0.05 rth0=50 ikf=5 tikf=-0.004)\n.dc v1 1 2 0.1");
+    let table = &result.tables[0];
+    let column = |name: &str| {
+        &table.columns[table.info.variables.iter().position(|v| v.name == name).unwrap()]
+    };
+    let (rises, volts, currents) = (column("v(tj)"), column("v(a)"), column("i(v1)"));
+    assert_eq!(rises.len(), 11);
+    assert!(rises.is_sorted() && rises[10] < 250.0, "{rises:?}");
+    // Far above its knee the current is the root of an exponential times the knee current.
+    for ((rise, volts), current) in rises.iter().zip(volts).zip(currents) {
+        let kelvin = 300.15 + rise;
+        let vt = 1.2 * 1.380_649e-23 * kelvin / 1.602_176_634e-19;
+        let growth = 3.0 / 1.2 * (kelvin / 300.15).ln() + 1.11 / vt * (kelvin / 300.15 - 1.0);
+        let ideal = 1e-12 * ((volts + current * 0.05) / vt + growth).exp();
+        let expected = ideal / (1.0 + (ideal / (5.0 * (1.0 - 0.004 * rise))).sqrt());
+        assert!((expected / -current - 1.0).abs() < 2e-2, "{rise}: {current} {expected}");
+    }
+}
+
 /// The power flows into the thermal resistance and capacitance.
 #[test]
 fn heat_is_stored() {

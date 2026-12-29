@@ -34,6 +34,9 @@ const RANGE: [f64; 2] = [50.0, 5000.0];
 /// The steps of that search.
 const SEARCH: f64 = 25.0;
 
+/// How often the last step is halved, which finds the end to a millionth of a kelvin.
+const HALVINGS: usize = 25;
+
 /// A diode whose temperature is an unknown of the circuit.
 #[derive(Clone, Debug)]
 pub(crate) struct WarmDiode {
@@ -206,9 +209,25 @@ fn range_around(start: f64, holds: impl Fn(f64) -> bool) -> [f64; 2] {
     let last = |step: f64| {
         let path = (1..).map(|count| start + step * f64::from(count));
         let within = path.take_while(|kelvin| (RANGE[0]..RANGE[1]).contains(kelvin));
-        within.take_while(|kelvin| holds(*kelvin)).last().unwrap_or(start)
+        let mut last = start;
+        for kelvin in within {
+            if !holds(kelvin) {
+                return nearest_end(last, kelvin, &holds);
+            }
+            last = kelvin;
+        }
+        last
     };
     [last(-SEARCH), last(SEARCH)]
+}
+
+/// The end of what holds at `inside` and no longer at `outside`, on the side where it holds.
+fn nearest_end(mut inside: f64, mut outside: f64, holds: impl Fn(f64) -> bool) -> f64 {
+    for _ in 0..HALVINGS {
+        let middle = f64::midpoint(inside, outside);
+        *(if holds(middle) { &mut inside } else { &mut outside }) = middle;
+    }
+    inside
 }
 
 impl DeviceModel for WarmDiode {
