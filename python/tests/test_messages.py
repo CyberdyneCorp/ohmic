@@ -132,3 +132,17 @@ def test_deep_nesting_does_not_end_python() -> None:
             ohmic.Circuit(text).op()
         except ohmic.NetlistError:
             pass
+
+
+def test_a_failed_test_of_a_module_keeps_the_results(tmp_path: Path) -> None:
+    module = "module bench(input logic a);\ninitial #1 assert (a);\nendmodule\n"
+    (tmp_path / "bench.sv").write_text(module)
+    text = "t\n.hdl bench.sv\nV1 a 0 0\nR1 a 0 1k\nN1 a bench\n.tran 1n 5n\n"
+    (tmp_path / "bench.cir").write_text(text)
+    circuit = ohmic.Circuit.open(tmp_path / "bench.cir")
+    with pytest.warns(ohmic.FailedTestWarning, match="the assertion in `bench` failed"):
+        result = circuit.run()
+    [failure] = result["tran"].failures
+    assert "bench.sv:2:12" in failure
+    assert result.error is None
+    assert len(result["tran"]) > 0

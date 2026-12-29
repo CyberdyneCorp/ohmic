@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use super::scope::{ScopeId, Symbol};
 use super::{Elaborator, Value};
+use crate::tree::Form;
 
 /// How many opening parentheses an index can have.
 const MOST_PARENTHESES: usize = 50;
@@ -35,6 +36,12 @@ impl Elaborator<'_> {
         let name = parts.next_back()?;
         for part in parts {
             found = self.child(found, &self.with_index(scope, part)?)?;
+        }
+        let form =
+            |scope: ScopeId| self.around.modules[self.scope(self.module_around(scope)).module].form;
+        // Modules do not see what is in a program (24.4).
+        if form(found) == Form::Program && form(scope) != Form::Program {
+            return None;
         }
         self.scope(found).names.get(name).map(|symbol| (found, symbol))
     }

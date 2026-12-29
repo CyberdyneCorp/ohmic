@@ -374,7 +374,9 @@ a `SimulationError`. Its `results` has all that there is, also the rows before t
 `run` and `sweep` return the results, and `error` in a result and its analyses is a sentence or `None`.
 
 What you should know about a result that is there comes through the module `warnings`: a `NetlistWarning` about the text, a
-`SimulationWarning` about the result. Both are kinds of `OhmicWarning`. This makes errors of them:
+`SimulationWarning` about the result. Both are kinds of `OhmicWarning`. A `FailedTestWarning`, which is a kind of `SimulationWarning`, says that an
+assertion, `$error` or `$fatal` of a [test bench](../guide/systemverilog.md#test-benches) in SystemVerilog found something wrong; `failures` of the analysis lists
+these messages. This makes errors of them:
 
 ```python
 import warnings

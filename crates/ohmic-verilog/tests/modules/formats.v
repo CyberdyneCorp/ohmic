@@ -11,5 +11,6 @@ module top;
         $display("%e %f %g %g %g %0.3f %8.2f|", 1234.5678, 0.1, 1e10, 0.0001, 1.0/3, 3.14159, 2.5); $display("%0d %d", 2.5, 3.5); $display("%f %g", a, s); $display(1.5, 2.0,, -0.25);
         #7 $display("%t|%0t|%8t", $time, $time, $time); $display("%0d %0d", $time, $stime); $display("%0d %0d %0d", 5 - 8, 4'd5 - 4'd8, s >>> 1);
         $display("%b", 1 == 1.0); $display("%x %X %D %B", 255, 255, 7, 2'd2); $display("a", "b", 1'b1, "c"); $display; $display("%0d%0d", 1, 2, 3, 4'hf);
-    end
+      $display("%08.3f|%09.2f|%-08.2f|%010.3e|%08g|", 3.14159, -2.5, 2.5, 1.5, 0.25);
+  end
 endmodule

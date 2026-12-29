@@ -136,6 +136,7 @@ impl Module {
         let kind = match notice {
             Notice::Text(text) => RemarkKind::Text(text),
             Notice::Warning(text) => RemarkKind::Warning(text),
+            Notice::Failure(text) => RemarkKind::Failure(text),
             Notice::File(file) => {
                 let FileText { name, is_first, text } = file;
                 RemarkKind::File { name, is_first, text }

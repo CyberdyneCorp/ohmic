@@ -158,13 +158,12 @@ impl<'a> Elaborator<'a> {
             self.design.connections.push(Connection::Nodes { name, first, count });
             return self.enter(scope, word, Symbol::Node(net));
         }
-        if port.socket.is_some() || !port.arrays.is_empty() {
-            let what = "an interface or an array as a port of a module that a netlist uses";
+        if port.socket.is_some() {
+            let what = "an interface as a port of a module that a netlist uses";
             return Err(Problem::unsupported(word.place, what)
                 .with_help("a module around it can have a port for each signal")
                 .into());
         }
-        self.design.connections.push(Connection::Port(self.design.ports.len()));
         let mut view = self.outer_view(scope, word, port)?;
         let module = &self.around.modules[self.scope(scope).module];
         if port.direction == Direction::Output && has_path(&module.items, &word.text) {
@@ -185,26 +184,57 @@ impl<'a> Elaborator<'a> {
                 .with_help("a net with a real number has one driver: use `input` or `output`")
                 .into());
         }
+        // Real numbers have an order of their own.
+        if view.arrays.is_empty() || port.has_number() {
+            let (width, name) = (view.all_bits(), word.text.to_string());
+            self.outer_part(&view, (0, width), (name, port), drivers, word.place);
+            return Ok(());
+        }
+        let width = view.width();
+        for at in 0..view.all_bits() / width {
+            self.count(1, word.place)?;
+            // The leftmost element comes first.
+            let mut name = word.text.to_string();
+            let mut rest = i64::from(at);
+            for (nth, array) in view.arrays.iter().enumerate() {
+                let below = view.arrays[nth + 1..].iter().map(|inner| inner.count() as i64);
+                let below = below.product::<i64>();
+                let steps = rest / below;
+                rest %= below;
+                let index = if array.falls() { array.left - steps } else { array.left + steps };
+                name += &format!("[{index}]");
+            }
+            self.outer_part(&view, (at * width, width), (name, port), drivers, word.place);
+        }
+        Ok(())
+    }
+
+    /// Lets the netlist connect some bits of a signal.
+    fn outer_part(
+        &mut self,
+        view: &View,
+        (start, width): (u32, u32),
+        (name, port): (String, &PortType),
+        drivers: usize,
+        place: Place,
+    ) {
         let weak = crate::tree::Strength::Outside;
         let strengths = [Strengths::STRONG, Strengths { zero: weak, one: weak }];
         let inputs = strengths[..drivers]
             .iter()
-            .map(|strengths| {
-                let part = (view.signal, 0, view.all_bits());
-                self.driver(part, *strengths, word.place, true)
-            })
+            .map(|strengths| self.driver((view.signal, start, width), *strengths, place, true))
             .collect();
+        self.design.connections.push(Connection::Port(self.design.ports.len()));
         self.design.ports.push(Port {
-            name: word.text.to_string(),
+            name,
             signal: view.signal,
-            start: 0,
-            width: view.all_bits(),
+            start,
+            width,
             is_real: port.has_number(),
             range: view.vector.map(|vector| (vector.left, vector.right)),
             inputs,
             is_output: port.direction != Direction::Input,
         });
-        Ok(())
     }
 
     /// The signal behind a port of the module in the netlist. If its type has two states, what
@@ -219,7 +249,7 @@ impl<'a> Elaborator<'a> {
             kind: port.kind,
             signed: port.signed,
             vector: port.vector,
-            arrays: Vec::new(),
+            arrays: port.arrays.clone(),
             data: None,
         };
         let outside = self.shaped(&shape, word.place)?;
@@ -265,7 +295,8 @@ impl<'a> Elaborator<'a> {
         let mut ports = self.port_types(scope, declarations(&module.items));
         for word in &module.ports {
             if let Some(port) = ports.get_mut(&word.text) {
-                let result = self.number_port(scope, word, port);
+                let result = Self::no_changing_port(port.data.as_ref(), word)
+                    .and_then(|()| self.number_port(scope, word, port));
                 self.check(result);
             }
             if !ports.contains_key(&word.text) {
@@ -336,8 +367,14 @@ impl<'a> Elaborator<'a> {
             }
         }
         self.implicit_nets(scope, items);
-        let steps =
-            [Self::overriding, Self::interfaces, Self::analog, Self::generated, Self::instances];
+        let steps = [
+            Self::overriding,
+            Self::interfaces,
+            Self::analog,
+            Self::generated,
+            Self::instances,
+            Self::clocking,
+        ];
         for step in steps {
             self.scopes[scope.0].generated = 0;
             self.each_item(scope, items, step);
@@ -625,6 +662,10 @@ impl<'a> Elaborator<'a> {
             _ => return Ok(()),
         };
         self.state.present_scope = scope;
+        self.state.program = self.program_of(scope);
+        if let Some(program) = self.state.program {
+            self.design.programs[program as usize] += 1;
+        }
         self.begin_process();
         self.statement(scope, statement)?;
         let end = if repeats { Op::Jump(0) } else { Op::End };
@@ -656,11 +697,14 @@ impl<'a> Elaborator<'a> {
             return self.primitives(scope, primitive, (parameters, *strengths), instances);
         }
         let found = around.modules.iter().enumerate();
-        let is_placed = |module: &Module| matches!(module.form, Form::Module | Form::Interface);
+        let is_placed =
+            |module: &Module| matches!(module.form, Form::Module | Form::Interface | Form::Program);
         let mut found =
             found.filter(|(_, module)| module.name.text == word.text && is_placed(module));
         let found = found.next();
-        if found.is_some_and(|(_, module)| module.form != form)
+        let is_other =
+            |module: &Module| (module.form == Form::Interface) != (form == Form::Interface);
+        if found.is_some_and(|(_, module)| is_other(module))
             || found.is_none() && form == Form::Interface
         {
             return Ok(());

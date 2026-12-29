@@ -226,7 +226,11 @@ impl<'a> Report<'a> {
                     continue;
                 }
                 let name = analysis.spec.name();
-                self.console.warning_once(&format!("{place}{name}: "), &warning.to_string());
+                if warning.is_failure() {
+                    self.console.error(&format!("{place}{name}: {warning}"));
+                } else {
+                    self.console.warning_once(&format!("{place}{name}: "), &warning.to_string());
+                }
                 self.warnings.push(summary::warning(outcome.index, name, warning));
                 self.warned.push(warning.clone());
             }

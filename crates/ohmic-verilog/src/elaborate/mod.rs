@@ -7,6 +7,10 @@
 //! - `drive` has what drives nets: assignments, gates and pins, and `primitive` those with tables.
 //! - `expression`, `constant` and `location` turn expressions into nodes of the design.
 //! - `analog`, `border`, `nets`, `meet` and `flat` have the analog half of a mixed module.
+//! - `text` has strings, `list` queues and other arrays that change their size, and `search` the
+//!   methods that go through all elements.
+//! - `clock` has clocking blocks and programs, and `property` assertions about sequences in time.
+//! - `object` has mailboxes, semaphores and the objects of processes.
 //! - `wreal` joins ports and nets with real numbers.
 //! - `statement`, `routine` and `system` turn procedures into steps, `process` has those that run
 //!   beside each other, `hold` has `force`, `effect` system functions with files and random numbers, and `dump` finds
@@ -15,6 +19,8 @@
 mod analog;
 mod array;
 mod border;
+mod claim;
+mod clock;
 mod comb;
 mod constant;
 mod control;
@@ -25,23 +31,29 @@ mod dump;
 mod effect;
 mod expression;
 mod flat;
+mod foreach;
 mod hold;
+mod list;
 mod location;
 mod meet;
 mod module;
 mod nets;
+mod object;
 mod package;
 mod path;
 mod primitive;
 mod process;
+mod property;
 mod real;
 mod routine;
 mod scope;
+mod search;
 mod select;
 mod specify;
 mod statement;
 mod switch;
 mod system;
+mod text;
 mod typed;
 mod wreal;
 
@@ -53,17 +65,19 @@ use ohmic_veriloga::text::Token;
 use ohmic_veriloga::{Place, Problem, SourceFiles, Sources, code};
 
 use crate::bits::Bits;
-use crate::design::{Code, Delays, Design, Expr, ExprId, Extent, Fill, FunctionId, Node, SignalId};
+use crate::design::{
+    Code, CodeId, Delays, Design, Expr, ExprId, Extent, Fill, FunctionId, Node, SignalId,
+};
 use crate::limits::{LEVELS, Limits};
 use crate::machine::Evaluator;
 use crate::problem::Checked;
 use crate::tree::{Connect, Item, Module, NetKind, Primitive, Resolve, Special, Word};
 use analog::Half;
-use data::Data;
 use meet::Meeting;
 use scope::{Scope, ScopeId, Symbol, View};
 
 pub(crate) use constant::Value;
+pub(crate) use data::Data;
 pub(crate) use module::declarations;
 
 /// Errors that are collected before the compiler gives up, and warnings that are kept.
@@ -132,6 +146,7 @@ pub(crate) fn elaborate(
         blocks: Vec::new(),
         extents: HashMap::new(),
         disables: Vec::new(),
+        leaps: Vec::new(),
         seed: None,
         monitors: 0,
         outputs: HashMap::new(),
@@ -155,6 +170,7 @@ pub(crate) fn elaborate(
     elaborator.join_halves();
     elaborator.finish_bodies();
     elaborator.finish_disables();
+    elaborator.finish_frames();
     elaborator.finish_writes();
     let is_error = |problem: &Problem| problem.severity == Severity::Error;
     if !elaborator.problems.iter().any(is_error) {
@@ -201,6 +217,8 @@ struct State {
     /// The scope of what stands outside of modules, and those of packages.
     unit: Option<ScopeId>,
     package_scopes: HashMap<Arc<str>, ScopeId>,
+    /// The scope of the package `std`.
+    standard: Option<ScopeId>,
     /// Values for parameters that are declared among the other names.
     given_later: HashMap<ScopeId, module::Given>,
     /// The enumerations that have entered their names, by the place of their text.
@@ -212,6 +230,34 @@ struct State {
     unnamed_blocks: usize,
     /// Variables of blocks and routines, which only one process sees at a time.
     private: HashSet<SignalId>,
+    /// The signals of the present part of a `fork` that can run several times at once.
+    frame: Option<Vec<SignalId>>,
+    /// The frames of blocks.
+    block_frames: HashMap<ScopeId, u32>,
+    /// Events and the like that no variable of a frame can have.
+    timeless: Vec<(Vec<SignalId>, &'static str, Place)>,
+    /// The `ref` arguments so far, and how many of them stand outside of a `fork` that nobody waits
+    /// for.
+    references: Vec<(ScopeId, Arc<str>)>,
+    outside: usize,
+    /// The clocking blocks by their scopes, and those that are the default of a scope.
+    clocks: HashMap<ScopeId, u32>,
+    default_clocks: HashMap<ScopeId, u32>,
+    default_disables: HashMap<ScopeId, crate::tree::Expr>,
+    /// Functions without a result that are being written out, and those of them that call themselves.
+    open: Vec<(ScopeId, Arc<str>)>,
+    recursive: HashMap<(ScopeId, Arc<str>), FunctionId>,
+    /// The clock of the present property.
+    property: Option<u32>,
+    /// The signals with values from earlier events of a clock.
+    histories: HashSet<SignalId>,
+    /// The skews of the outputs of clocking blocks.
+    skews: HashMap<(ScopeId, Arc<str>), u64>,
+    /// See [`Design::shadows`].
+    shadows: HashMap<SignalId, SignalId>,
+    /// The numbers of the programs, and that of the present process.
+    programs: HashMap<ScopeId, u32>,
+    program: Option<u32>,
     /// Variables declared with `const`.
     constants: HashSet<SignalId>,
     /// Variables that something drives continuously.
@@ -232,6 +278,11 @@ struct State {
     /// The result of the present function.
     result: Option<View>,
     present_scope: ScopeId,
+    /// Where the lists are in whose brackets the present expression stands.
+    lasts: Vec<crate::design::Location>,
+    /// The elements of the methods with `with`, and the types of the expressions there.
+    iterators: HashMap<SignalId, search::Iterated>,
+    with_kinds: HashMap<(ScopeId, Place), Arc<Data>>,
 }
 
 /// The function or task whose text is being read.
@@ -245,6 +296,8 @@ enum Routine {
     },
     /// The code of a `final`, which cannot wait either.
     Final,
+    /// What an assertion about a property does.
+    Action,
 }
 
 impl Routine {
@@ -300,6 +353,8 @@ struct Elaborator<'a> {
     extents: HashMap<(ScopeId, Arc<str>), Vec<Extent>>,
     /// What every `disable` names that is no jump.
     disables: Vec<(ScopeId, Word)>,
+    /// The jumps of each `disable` to the end of a block around it, with that block.
+    leaps: Vec<(CodeId, usize, (ScopeId, Arc<str>))>,
     /// The seed of `$random` without one.
     seed: Option<SignalId>,
     /// How often `$monitor` stands in the text that is written out.
@@ -403,6 +458,7 @@ impl Elaborator<'_> {
         self.bits = total;
         let id = self.design.add_signal(width, fill, net);
         self.locals.push(id);
+        self.state.frame.iter_mut().for_each(|frame| frame.push(id));
         Ok(id)
     }
 
@@ -410,7 +466,7 @@ impl Elaborator<'_> {
     fn node(&mut self, node: Node, width: u32, signed: bool, place: Place) -> Checked<ExprId> {
         self.count(1, place)?;
         let height = self.design.height_of(&node);
-        self.design.exprs.push(Expr { node, width, signed, height });
+        self.design.exprs.push(Expr { node, width, signed, height, is_text: false });
         Ok(ExprId(self.design.exprs.len() as u32 - 1))
     }
 

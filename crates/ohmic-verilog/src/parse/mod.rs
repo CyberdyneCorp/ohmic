@@ -1,10 +1,13 @@
 //! The grammar. The first mistake ends the parser, because what follows one is rarely understood.
 
+mod claim;
+mod clock;
 mod declaration;
 mod expression;
 mod mixed;
 mod module;
 mod primitive;
+mod property;
 mod specify;
 mod statement;
 mod system;
@@ -133,6 +136,9 @@ struct Parser {
     has_header_parameters: bool,
     /// The arguments of the present routine that are other names for what is given.
     references: Vec<Arc<str>>,
+    /// The sequences and properties of the present module, and how long their uses are together.
+    templates: property::Templates,
+    expanded_tokens: usize,
 }
 
 /// Takes the directives out of the text.
@@ -205,6 +211,8 @@ impl Parser {
             is_automatic: false,
             has_header_parameters: false,
             references: Vec::new(),
+            templates: property::Templates::new(),
+            expanded_tokens: 0,
         }
     }
 

@@ -57,6 +57,9 @@ impl Elaborator<'_> {
                 }
                 _ => None,
             },
+            ExprKind::Call(word, _) if Self::kind_of_call(word).is_some() => {
+                Self::kind_of_call(word)
+            }
             ExprKind::Call(word, _) if self.is_user_function(scope, word) => {
                 let id = self.function(scope, word)?;
                 self.state.function_kinds.get(&id).map(|(_, result)| result.clone())
@@ -68,15 +71,43 @@ impl Elaborator<'_> {
             },
             ExprKind::Conditional(parts) => {
                 let (yes, no) = (self.kind_of(scope, &parts[1])?, self.kind_of(scope, &parts[2])?);
-                yes.filter(|yes| no.is_some_and(|no| *no == **yes))
-            }
-            ExprKind::Method(base, name, _) if self.scope_of(scope, base)?.is_none() => {
-                let data = self.kind_of(scope, base)?;
-                data.and_then(|data| match &*data {
-                    Data::Enum(_) if !matches!(&*name.text, "num" | "name") => Some(data),
-                    Data::Array { element, .. } => Some(element.clone()),
+                match (yes, no) {
+                    (Some(yes), Some(no)) if no == yes => Some(yes),
+                    (Some(text), _) | (_, Some(text)) if *text == Data::Text => Some(text),
                     _ => None,
-                })
+                }
+            }
+            ExprKind::Concat(parts) | ExprKind::Repeat(_, parts) => {
+                let mut found = None;
+                for part in parts {
+                    found =
+                        found.or(self.kind_of(scope, part)?.filter(|data| **data == Data::Text));
+                }
+                found
+            }
+            ExprKind::System(word, _) if super::text::is_format(&word.text) => {
+                Some(Arc::new(Data::Text))
+            }
+            ExprKind::With(call, with) => match &call.kind {
+                ExprKind::Method(base, name, arguments) => match self.kind_of(scope, base)? {
+                    Some(data) => {
+                        self.method_of_list(scope, &data, (name, arguments), Some(with))?
+                    }
+                    None => None,
+                },
+                _ => None,
+            },
+            ExprKind::Method(base, name, arguments) if self.scope_of(scope, base)?.is_none() => {
+                if let Some(index) = self.item_index(scope, base, name)? {
+                    return Ok(Some(self.data_of_view(&index)));
+                }
+                let Some(data) = self.kind_of(scope, base)? else { return Ok(None) };
+                match &*data {
+                    Data::Enum(_) if !matches!(&*name.text, "num" | "name") => Some(data),
+                    Data::Text => super::text::method_of_text(&name.text).map(Arc::new),
+                    Data::Handle(class) => self.method_of_object(class, &name.text),
+                    _ => self.method_of_list(scope, &data, (name, arguments), None)?,
+                }
             }
             ExprKind::Method(..) => match self.scoped_call(scope, expr)? {
                 Some(call) => self.kind_of(scope, &call)?,
@@ -161,6 +192,19 @@ impl Elaborator<'_> {
 
     fn for_data_inside(&mut self, scope: ScopeId, expr: &Expr, to: &Arc<Data>) -> Checked<ExprId> {
         let place = expr.place;
+        match &**to {
+            Data::Text => return self.text(scope, expr),
+            Data::Handle(class) if !matches!(expr.kind, ExprKind::Conditional(_)) => {
+                return self.handle(scope, expr, class);
+            }
+            Data::List { element, .. } if !matches!(expr.kind, ExprKind::Conditional(_)) => {
+                return self.list(scope, expr, (to, element));
+            }
+            Data::Map { key, element } if !matches!(expr.kind, ExprKind::Conditional(_)) => {
+                return self.map(scope, expr, (to, key, element));
+            }
+            _ => {}
+        }
         match &expr.kind {
             ExprKind::Pattern(pattern) => {
                 if let Some(kind) = &pattern.kind {
@@ -172,12 +216,15 @@ impl Elaborator<'_> {
                 }
                 return self.pattern(scope, pattern, to, place);
             }
-            ExprKind::Conditional(parts) if !to.is_single() => {
+            ExprKind::Conditional(parts) if !to.is_single() || matches!(**to, Data::Handle(_)) => {
                 let condition = self.condition(scope, &parts[0])?;
                 let yes = self.for_data(scope, &parts[1], to)?;
                 let no = self.for_data(scope, &parts[2], to)?;
                 let width = self.design.expr(yes).width;
-                return self.node(Node::Conditional([condition, yes, no]), width, false, place);
+                let node = Node::Conditional([condition, yes, no]);
+                let id = self.node(node, width, false, place)?;
+                let is_number = to.is_pooled() || matches!(**to, Data::Handle(_));
+                return if is_number { self.settled(id, place) } else { Ok(id) };
             }
             ExprKind::Stream(stream) if **to != Data::Real => {
                 let value = self.stream_for(scope, stream, to.width() as u32, place)?;
@@ -185,6 +232,9 @@ impl Elaborator<'_> {
                 return if to.settles() { self.settled(value, place) } else { Ok(value) };
             }
             _ => {}
+        }
+        if let Some(id) = self.array_of_list(scope, expr, to)? {
+            return Ok(id);
         }
         if !to.is_single() {
             return match self.kind_of(scope, expr)? {
@@ -217,7 +267,7 @@ impl Elaborator<'_> {
     }
 
     /// The bits of an array or a structure as they lie in the store.
-    fn raw(&mut self, scope: ScopeId, expr: &Expr) -> Checked<ExprId> {
+    pub(super) fn raw(&mut self, scope: ScopeId, expr: &Expr) -> Checked<ExprId> {
         if let Some(other) = self.named(scope, expr)? {
             return self.raw(scope, &other);
         }
@@ -226,8 +276,9 @@ impl Elaborator<'_> {
             ExprKind::Call(word, arguments) => self.call(scope, word, arguments, expr.place),
             ExprKind::Method(..) => match self.scoped_call(scope, expr)? {
                 Some(call) => self.raw(scope, &call),
-                None => Err(Problem::unsupported(expr.place, "this value").into()),
+                None => self.typed_value(scope, expr),
             },
+            ExprKind::With(..) => self.typed_value(scope, expr),
             ExprKind::Cast(Cast::To(to), value) => {
                 let to = self.type_of(scope, to)?;
                 self.cast(scope, &to, value, expr.place)
@@ -243,14 +294,14 @@ impl Elaborator<'_> {
         &mut self,
         scope: ScopeId,
         operands: &[Expr; 2],
-    ) -> Checked<Option<(ExprId, ExprId)>> {
+    ) -> Checked<Option<(ExprId, ExprId, Arc<Data>)>> {
         let mut kinds = [None, None];
         for (kind, operand) in kinds.iter_mut().zip(operands) {
             *kind = self.kind_of(scope, operand)?.filter(|data| !data.is_single());
         }
         let ([Some(data), _] | [None, Some(data)]) = kinds else { return Ok(None) };
         let a = self.for_data(scope, &operands[0], &data)?;
-        Ok(Some((a, self.for_data(scope, &operands[1], &data)?)))
+        Ok(Some((a, self.for_data(scope, &operands[1], &data)?, data)))
     }
 
     /// `'{...}` for a type.
@@ -292,7 +343,11 @@ impl Elaborator<'_> {
     }
 
     /// The values that stand in a pattern without a key, written out.
-    fn in_order<'e>(&mut self, scope: ScopeId, pattern: &'e Pattern) -> Checked<Vec<&'e Expr>> {
+    pub(super) fn in_order<'e>(
+        &mut self,
+        scope: ScopeId,
+        pattern: &'e Pattern,
+    ) -> Checked<Vec<&'e Expr>> {
         let values: Vec<&Expr> = pattern
             .items
             .iter()
@@ -485,14 +540,39 @@ impl Elaborator<'_> {
                 if let Some(call) = self.scoped_call(scope, expr)? {
                     return self.size(scope, &call);
                 }
+                if let Some(data) = self.kind_of(scope, expr)? {
+                    return Self::size_of_data(&data, place);
+                }
                 let data = self.data_with_methods(scope, base, name)?;
                 match (&*data, &*name.text) {
                     (Data::Enum(_), "num") => Ok(Size::WHOLE),
                     (Data::Enum(names), "name") => Self::name_width(names, place),
-                    (Data::Array { element, .. }, _) => Self::size_of_data(element, place),
+                    (Data::Text | Data::List { .. } | Data::Map { .. } | Data::Array { .. }, _) => {
+                        Err(Self::no_method(name, &data))
+                    }
+                    (Data::Handle(class), _) => {
+                        // It is no function, and the message says that.
+                        self.object_method(scope, (base, class), (name, &[])).map(|_| Size::BIT)
+                    }
                     (data, _) => Self::size_of_data(data, place),
                 }
             }
+            ExprKind::With(call, _) => match self.kind_of(scope, expr)? {
+                Some(data) => Self::size_of_data(&data, place),
+                None => {
+                    let message = "`with` belongs to a method that goes through a list or an array";
+                    Err(Problem::error(code::SYNTAX, call.place, message).into())
+                }
+            },
+            ExprKind::New(..) => {
+                let message = "`new` belongs on the right side of an assignment to a dynamic array";
+                Err(Problem::error(code::NOT_HERE, place, message).into())
+            }
+            ExprKind::Null | ExprKind::Create(_) => {
+                let message = "`null` and `new` belong to a mailbox, a semaphore or a process";
+                Err(Problem::error(code::NOT_HERE, place, message).into())
+            }
+            ExprKind::Last => Ok(Size::WHOLE),
             ExprKind::Pattern(_) => match self.kind_of(scope, expr)? {
                 Some(data) => Self::size_of_data(&data, place),
                 None => {
@@ -520,6 +600,18 @@ impl Elaborator<'_> {
         }
         if *data == Data::Real {
             return Ok(Size::REAL);
+        }
+        if let Data::Handle(class) = data {
+            let message = format!("{} cannot be a part of a calculation", class.name());
+            return Err(Problem::error(code::WRONG_TYPE, place, message)
+                .with_help("compare it with `null`, or use its methods")
+                .into());
+        }
+        if *data == Data::Text {
+            let message = "a string cannot be a part of a calculation";
+            return Err(Problem::error(code::WRONG_TYPE, place, message)
+                .with_help("`atoi` and its relatives read a number, and `len` counts characters")
+                .into());
         }
         Ok(Size { width: data.width() as u32, signed: data.signed(), is_real: false })
     }
@@ -562,6 +654,14 @@ impl Elaborator<'_> {
                 }
                 self.method(scope, base, name, arguments, place)
             }
+            ExprKind::With(call, with) => {
+                let ExprKind::Method(base, name, arguments) = &call.kind else {
+                    return Err(Problem::unsupported(place, "this expression").into());
+                };
+                let data = self.type_of(scope, base)?;
+                self.list_method(scope, (base, &data), (name, arguments), Some(with))
+            }
+            ExprKind::Last => self.last_index(place),
             ExprKind::Pattern(pattern) => match self.kind_of(scope, expr)? {
                 Some(data) => self.pattern(scope, pattern, &data, place),
                 None => Err(Problem::unsupported(place, "a pattern without a type").into()),
@@ -578,6 +678,9 @@ impl Elaborator<'_> {
         value: &Expr,
         place: Place,
     ) -> Checked<ExprId> {
+        if to.is_pooled() {
+            return self.for_data(scope, value, to);
+        }
         let own = self.kind_of(scope, value)?;
         let is_whole = own.as_ref().is_some_and(|own| !own.is_single());
         if matches!(value.kind, ExprKind::Pattern(_)) && own.is_none() {
@@ -737,6 +840,9 @@ impl Elaborator<'_> {
         set: &[Choice],
         place: Place,
     ) -> Checked<ExprId> {
+        if self.is_text(scope, value)? {
+            return self.inside_texts(scope, value, set, place);
+        }
         let mut size = self.size(scope, value)?;
         let mut members = Vec::new();
         for choice in set {
@@ -746,7 +852,8 @@ impl Elaborator<'_> {
                     match data {
                         None => size = size.with(self.size(scope, expr)?),
                         Some(data) => {
-                            let Data::Array { element, .. } = &*data else {
+                            let (Data::Array { element, .. } | Data::List { element, .. }) = &*data
+                            else {
                                 return Err(Self::wrong_type(expr.place, &data, &Data::BIT));
                             };
                             size = size.with(Self::size_of_data(element, expr.place)?);
@@ -781,6 +888,10 @@ impl Elaborator<'_> {
         match choice {
             Choice::One(expr) => {
                 let data = self.kind_of(scope, expr)?;
+                if let Some(Data::List { element, .. }) = data.as_deref() {
+                    found.push(self.is_in_list(scope, value, expr, element, place)?);
+                    return Ok(());
+                }
                 let mut items = Vec::new();
                 match data.as_deref() {
                     Some(Data::Array { extent, element }) if element.is_single() => {
@@ -807,6 +918,41 @@ impl Elaborator<'_> {
             _ => return Err(Problem::unsupported(place, "this member of a set").into()),
         }
         Ok(())
+    }
+
+    /// The same for a text, which can be one of others, between two of them, or in a list.
+    fn inside_texts(
+        &mut self,
+        scope: ScopeId,
+        value: &Expr,
+        set: &[Choice],
+        place: Place,
+    ) -> Checked<ExprId> {
+        let id = self.text(scope, value)?;
+        let text = Arc::new(Data::Text);
+        let mut found = Vec::new();
+        for choice in set {
+            match choice {
+                Choice::One(expr)
+                    if self.kind_of(scope, expr)?.is_some_and(|data| !data.is_single()) =>
+                {
+                    found.push(self.is_in_list(scope, id, expr, &text, place)?);
+                }
+                Choice::One(expr) => {
+                    let other = self.text(scope, expr)?;
+                    found.push(self.binary(Binary::Equal, id, other, false, place)?);
+                }
+                Choice::Range(low, high) => {
+                    let pair = [value.clone(), low.clone()];
+                    let above = self.comparison(scope, Binary::GreaterEqual, &pair, place)?;
+                    let pair = [value.clone(), high.clone()];
+                    let below = self.comparison(scope, Binary::LessEqual, &pair, place)?;
+                    found.push(self.binary(Binary::AndAlso, above, below, false, place)?);
+                }
+                _ => return Err(Problem::unsupported(place, "this member of a set").into()),
+            }
+        }
+        self.balanced(Binary::OrElse, found, place)
     }
 
     fn compared(
@@ -922,17 +1068,21 @@ impl Elaborator<'_> {
             Some(Data::Enum(_)) => {
                 matches!(&*name.text, "first" | "last" | "next" | "prev" | "num" | "name")
             }
-            Some(Data::Array { element, .. }) => {
-                reduction(&name.text).is_some() && element.is_single()
-            }
+            Some(
+                Data::Array { .. }
+                | Data::List { .. }
+                | Data::Map { .. }
+                | Data::Text
+                | Data::Handle(_),
+            ) => true,
             _ => false,
         };
         data.filter(|_| fits).ok_or_else(|| {
             let message = format!("there is no function `{}` for this", name.text);
             Problem::error(code::UNKNOWN_NAME, name.place, message)
                 .with_help(
-                    "an enumeration has `first`, `last`, `next`, `prev`, `num` and `name`; an \
-                     array has `sum`, `product`, `and`, `or` and `xor`",
+                    "an enumeration has `first`, `last`, `next`, `prev`, `num` and `name`, and \
+                     strings and arrays have functions too",
                 )
                 .into()
         })
@@ -946,8 +1096,27 @@ impl Elaborator<'_> {
         arguments: &[Expr],
         place: Place,
     ) -> Checked<ExprId> {
+        if let Some(index) = self.item_index(scope, base, name)? {
+            let (data, part) = (self.data_of_view(&index), Self::whole_target(&index));
+            let location = part.parts.into_iter().next();
+            let location = location.ok_or_else(|| Problem::unsupported(place, "this index"))?;
+            return self.value_at(location, &data, place);
+        }
         let data = self.data_with_methods(scope, base, name)?;
         let is_step = matches!(&*name.text, "next" | "prev") && matches!(*data, Data::Enum(_));
+        // The elements of an array have fixed places, which needs no list.
+        let is_simple = matches!(&*data, Data::Array { element, .. }
+            if element.is_bits() && arguments.is_empty() && reduction(&name.text).is_some());
+        match &*data {
+            Data::Text => return self.text_method(scope, base, name, arguments),
+            Data::Handle(class) => {
+                return self.object_method(scope, (base, class), (name, arguments));
+            }
+            Data::List { .. } | Data::Map { .. } | Data::Array { .. } if !is_simple => {
+                return self.list_method(scope, (base, &data), (name, arguments), None);
+            }
+            _ => {}
+        }
         if arguments.len() > usize::from(is_step) {
             let message = format!("`{}` takes fewer arguments", name.text);
             return Err(Problem::error(code::BAD_ARGUMENTS, name.place, message).into());
@@ -958,10 +1127,6 @@ impl Elaborator<'_> {
                 let array = self.raw(scope, base)?;
                 let width = element.width() as u32;
                 let operator = reduction(&name.text).unwrap_or(Binary::Add);
-                if **element == Data::Real {
-                    let what = "a function of all real numbers in an array";
-                    return Err(Problem::unsupported(place, what).into());
-                }
                 let mut parts = Vec::new();
                 for at in 0..extent.count() as u32 {
                     parts.push(self.cut(array, at * width, width, place)?);
@@ -1103,6 +1268,10 @@ impl Elaborator<'_> {
         match &*word.text {
             "$bits" => {
                 let data = self.type_of(scope, value)?;
+                if data.is_pooled() {
+                    let what = format!("`$bits` of {}", data.name());
+                    return Err(Problem::unsupported(place, what).into());
+                }
                 return number(self, data.width() as i64);
             }
             "$countones" | "$onehot" | "$onehot0" => {
@@ -1125,6 +1294,13 @@ impl Elaborator<'_> {
             _ => {}
         }
         let data = self.type_of(scope, value)?;
+        if matches!(*data, Data::List { .. }) && arguments.len() == 1 {
+            return self.list_query(scope, word, value);
+        }
+        if data.is_pooled() && !matches!(*data, Data::Array { .. }) {
+            let what = format!("`{}` of {}", word.text, data.name());
+            return Err(Problem::unsupported(place, what).into());
+        }
         let (extents, unpacked) = Self::dimensions(&data);
         match &*word.text {
             "$dimensions" => return number(self, extents.len() as i64),
@@ -1148,13 +1324,7 @@ impl Elaborator<'_> {
                 "$right" => right,
                 "$low" => left.min(right),
                 "$high" => left.max(right),
-                "$increment" => {
-                    if left >= right {
-                        1
-                    } else {
-                        -1
-                    }
-                }
+                "$increment" => i64::from(left >= right) * 2 - 1,
                 _ => extent.count() as i64,
             },
         )

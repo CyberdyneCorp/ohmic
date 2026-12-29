@@ -1,0 +1,13 @@
+0 data x valid 0
+7 data 10 valid 1
+15 back x ready 0
+17 data 20 valid 1
+25 back 11 ready 1
+35 back 21
+45 back 21
+47 data 30 valid 1
+55 back 21
+65 back 31
+68 now
+77 data 40 valid 1
+95 back 41

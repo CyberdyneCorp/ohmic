@@ -11,7 +11,7 @@ use crate::number::Literal;
 use crate::problem::Checked;
 use crate::tree::{
     Declaration, Declared, Direction, Enum, EnumMember, Expr, ExprKind, Item, Kind, NetKind,
-    Preset, Range, Record, Shape, Strengths, Type, Word,
+    Preset, Range, RangeForm, Record, Shape, Strengths, Type, Word,
 };
 
 /// Words that begin a type, beside names.
@@ -110,11 +110,35 @@ impl Parser {
         Ok(Word { text: words.join("::").into(), place: place.to(self.last_place()) })
     }
 
+    /// Whether `mailbox #(type)` comes next, and not an instance of a module with that name.
+    fn is_mailbox(&self) -> bool {
+        let is = |at: usize, word: &str| matches!(self.ahead(at), Token::Word(found) if &**found == word);
+        let start = if is(0, "std") && self.is_sign_ahead(1, "::") { 2 } else { 0 };
+        if !is(start, "mailbox") || !self.is_sign_ahead(start + 1, "#") {
+            return false;
+        }
+        let (mut at, mut depth) = (start + 2, 0_usize);
+        loop {
+            match self.ahead(at) {
+                Token::Sign("(" | "'(") => depth += 1,
+                Token::Sign(")") => depth = depth.saturating_sub(1),
+                Token::End => return false,
+                _ => {}
+            }
+            at += 1;
+            if depth == 0 {
+                break;
+            }
+        }
+        // An instance has its connections behind its name.
+        !self.is_sign_ahead(at + 1, "(")
+    }
+
     /// Whether a declaration of a variable or net begins here, and not an instance of a module.
     fn is_declaration(&self) -> bool {
         let is_word =
             |words: &[&str]| matches!(self.kind(), Token::Word(word) if words.contains(&&**word));
-        if self.is_type_word() || is_word(&MODIFIERS) {
+        if self.is_type_word() || is_word(&MODIFIERS) || self.is_mailbox() {
             return true;
         }
         if !self.is_named_type() {
@@ -145,6 +169,16 @@ impl Parser {
             let value = self.expression()?;
             self.expect(")")?;
             Some(Shape::Of(Arc::new(value)))
+        } else if self.is_mailbox() {
+            self.at += if self.is_sign_ahead(1, "::") { 5 } else { 3 };
+            let kind = self.nested(Self::data_type)?;
+            if kind.kind.is_none() {
+                return Err(self.expected("the type of the messages"));
+            }
+            self.expect(")")?;
+            Some(Shape::Mailbox(Arc::new(kind)))
+        } else if self.accept_word("string") {
+            Some(Shape::Text)
         } else if let Some(width) = self.two_states() {
             kind.signed = width.is_some();
             Some(Shape::Bits { width, is_two_state: true })
@@ -159,7 +193,10 @@ impl Parser {
             kind.signed = false;
         }
         let ranges = self.packed_ranges()?;
-        let is_fixed = matches!(shape, Some(Shape::Bits { width: Some(_), .. }));
+        let is_fixed = matches!(
+            shape,
+            Some(Shape::Text | Shape::Mailbox(_) | Shape::Bits { width: Some(_), .. })
+        );
         if is_fixed && let Some(range) = ranges.first() {
             let message = "this type has its own width, and takes no range in front of the name";
             return Err(Problem::error(code::SYNTAX, range.left.place, message).into());
@@ -182,7 +219,7 @@ impl Parser {
             "time" => (Kind::Time, 64),
             "event" => (Kind::Event, 0),
             "real" | "realtime" => (Kind::Real, 0),
-            "shortreal" | "string" | "chandle" => return self.unsupported(),
+            "shortreal" | "chandle" => return self.unsupported(),
             _ => return Ok(None),
         };
         self.at += 1;
@@ -289,15 +326,34 @@ impl Parser {
     fn array_ranges(&mut self) -> Checked<Vec<Range>> {
         let mut ranges = Vec::new();
         while self.is_sign("[") {
-            if matches!(self.ahead(1), Token::Sign("]" | "*" | "$")) {
-                let what = "an array that changes its size";
-                return Err(Problem::unsupported(self.place(), what)
-                    .with_help("give it a fixed number of elements, as in `[16]`")
-                    .into());
-            }
-            ranges.push(self.array_range_or_length()?);
+            let range = match self.ahead(1) {
+                Token::Sign("]" | "$") => self.open_range()?,
+                Token::Sign("*") => {
+                    let what = "an associative array with keys of any type, `[*]`";
+                    return Err(Problem::unsupported(self.place(), what)
+                        .with_help("name the type of its keys, as in `[int]`")
+                        .into());
+                }
+                _ => self.array_range_or_length()?,
+            };
+            ranges.push(range);
         }
         Ok(ranges)
+    }
+
+    /// `[]`, `[$]` or `[$:9]`
+    fn open_range(&mut self) -> Checked<Range> {
+        let place = self.place();
+        self.expect("[")?;
+        let nothing = self.node(ExprKind::Last, place, 0)?;
+        if self.accept("]") {
+            return Ok(Range { left: nothing.clone(), right: nothing, form: RangeForm::Open });
+        }
+        self.expect("$")?;
+        let is_bounded = self.accept(":");
+        let right = if is_bounded { self.expression()? } else { nothing.clone() };
+        self.expect("]")?;
+        Ok(Range { left: nothing, right, form: RangeForm::Queue { is_bounded } })
     }
 
     /// `[0:3]`, or `[4]` for the same.
@@ -306,7 +362,7 @@ impl Parser {
         let place = self.place();
         let first = self.expression()?;
         let range = if self.accept(":") {
-            Range { left: first, right: self.expression()?, is_length: false }
+            Range { left: first, right: self.expression()?, form: RangeForm::Ends }
         } else {
             let number = |value| -> Checked<Expr> {
                 let bits = crate::bits::Bits::number(32, value);
@@ -316,7 +372,7 @@ impl Parser {
             let (zero, one) = (number(0)?, number(1)?);
             let below = first.height;
             let kind = ExprKind::Binary(crate::tree::Binary::Subtract, Box::new([first, one]));
-            Range { left: zero, right: self.node(kind, place, below)?, is_length: true }
+            Range { left: zero, right: self.node(kind, place, below)?, form: RangeForm::Length }
         };
         self.expect("]")?;
         Ok(range)
@@ -330,7 +386,7 @@ impl Parser {
         Ok(Some(match &*word {
             "typedef" => self.typedef()?,
             "import" => self.import()?,
-            "export" | "let" | "string" | "chandle" | "class" => return self.unsupported(),
+            "export" | "let" | "chandle" | "class" => return self.unsupported(),
             "parameter" | "localparam" | "specparam" => {
                 self.at += 1;
                 let is_local = &*word != "parameter" || self.has_header_parameters;
@@ -416,10 +472,6 @@ impl Parser {
     }
 
     fn system_parameter_type(&mut self) -> Checked<Type> {
-        // A text is a vector here, with the bits that its value has.
-        if self.accept_word("string") {
-            return Ok(Type::default());
-        }
         let has_type = self.is_type_word()
             || self.is_named_type()
             || self.is_sign("[")
@@ -564,6 +616,7 @@ impl Parser {
     /// Whether a type stands here in front of a name.
     fn has_type(&self) -> bool {
         self.is_type_word()
+            || self.is_mailbox()
             || self.is_named_type()
             || self.is_sign("[")
             || self.is_word("signed")

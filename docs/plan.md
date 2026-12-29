@@ -167,12 +167,16 @@ meeting of events and time steps. The steps, each useful on its own:
    The design language of SystemVerilog, IEEE 1800-2017, is done too, for files that end in `.sv`: types, packages, interfaces, the three kinds of `always`,
    `unique` and `priority`, and the statements of loops ([guide](guide/systemverilog.md), [design](../crates/ohmic-verilog/DESIGN.md#systemverilog)). References: Icarus Verilog 12 and Verilator 5.020.
    Open in it, each an error that names it: `chandle`, `shortreal`, tagged unions, `let`, `bind`, `alias`, `export`, `checker`, functions of other languages,
-   texts from arguments of macros (`` `" ``), `++` and assignments inside expressions, a `typedef` before its type, `%p`, `$` in sets, real members of structures,
-   patterns for unions and as targets, virtual interfaces, expressions in a `modport`, arrays of interfaces as one port, interfaces and unpacked arrays as ports that the netlist connects,
+   texts from arguments of macros (`` `" ``), `++` and assignments inside expressions, a `typedef` before its type, `$` in sets, real members of structures,
+   patterns for unions and as targets, virtual interfaces, expressions in a `modport`, arrays of interfaces as one port, interfaces as ports that the netlist connects,
    unpacked arrays as ports of arrays of instances, modules inside modules, unpacked arrays as parameters that an instance can set, `ref` for an element whose number is not constant,
    slices of unpacked arrays at places that are not constant, unpacked arrays in a stream that is assigned to, arguments of routines in a `modport`, and
-   functions with `output`, `inout` or `ref` arguments inside expressions. Next: its test benches, with `string`, classes, queues and dynamic and associative arrays,
-   `program`, `clocking`, assertions, coverage, `join_any` and `join_none`, `wait fork`, `->>`, `$error` and `$urandom_range`.
+   functions with `output`, `inout` or `ref` arguments inside expressions.
+   Its language for test benches is done but for classes: immediate and concurrent assertions, `string`, queues, dynamic and associative arrays, `join_any`, `join_none`,
+   `mailbox`, `semaphore`, `process`, `clocking` and `program` ([guide](guide/systemverilog.md#test-benches)). `examples/converter_bench.cir` checks an analog voltage with it.
+   Open, each an error that names it: `covergroup`, `->>`, tasks that call themselves, functions that do so and give something back by their arguments,
+   `ref` for an element whose number is not constant, and in assertions `intersect`, `within`, `first_match`, `until`, `strong` and `s_eventually`, variables in
+   sequences, several clocks, and assertions inside procedures. [Classes and random values](#classes-and-random-values-in-systemverilog) need a decision.
 2. Events and waveforms in analog blocks: `cross`, `above`, `timer`, `transition`, `slew`, `absdelay` and `last_crossing`. Done
    ([guide](guide/verilog-a.md#events-and-waveforms), [design](../crates/ohmic-veriloga/DESIGN.md#memory-and-events)). Open:
    `final_step`, `ac_stim`, the `zi_` filters, and models that keep values in `.pss`, `.hb`, `.pnoise` and `.sens`.
@@ -324,6 +328,41 @@ a run with one that was kept, and the page has a layout for phones.
 The lessons of the [tutorial](tutorial/README.md) run on their pages by themselves, with sliders, steps to try, questions that the
 simulation checks, and voltages and charges on the drawings. Comments in the Markdown describe all of these, and the tests run them.
 
+### Classes and random values in SystemVerilog
+
+A study for a decision, from December 2026. Nothing of it is built: `class`, `rand`, `constraint`, `virtual` and `randomize` are errors that name themselves.
+
+*Who needs it.* A search in the test benches of seven open projects, by file. OpenTitan is apart, since it has most of the files, and three of four use UVM:
+
+| | Files | Without classes, UVM, random fields and `virtual` | `class` | UVM | `rand`, `randomize` | Virtual interfaces | `covergroup` |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| OpenTitan | 2769 | 587 | 1903 | 2166 | 747 | 271 | 81 |
+| Ibex, CVW, Caliptra, and `axi`, `common_cells` and `common_verification` of PULP | 595 | 279 | 228 | 276 | 78 | 35 | 12 |
+
+So about half of the files outside of OpenTitan ask for nothing more than what works now, as far as these words tell. Most of the rest wants UVM, whose
+library has 86,000 lines in its present version. No file was run: other gaps can stop those of the first group.
+
+*What it takes.* The first round of SystemVerilog, the language for designs, added 6800 lines to `ohmic-verilog/src`, and the round for test benches 8900. Measured by these:
+
+| Part | Changes | Lines, estimated | Rounds |
+| --- | --- | --- | --- |
+| Classes: fields, methods, inheritance, `virtual` methods, static members, parameters | The parser; types of handles in `elaborate/data.rs`; objects beside those of mailboxes, with a way to free cycles. Tasks are written out at each use today, so a `virtual` task that waits needs a stack of calls for each process, in `machine/thread.rs` and `step.rs`. That stack also gives tasks that call themselves | 5000 to 7000 | 1 |
+| Virtual interfaces | A signal that a value chooses, in `select.rs`, in events and in clocking blocks. Of little use without classes | 1000 | a part of the above |
+| `rand`, `constraint`, `randomize`, `dist` | A solver, see below, and expressions translated for it | 3000 to 4000 | 1 |
+| `covergroup` with bins and crosses | Counters, and a report | 1500 | a part of the above |
+| UVM | All of this, a macro processor and an elaboration fast enough for its size, `$cast`, `uvm_hdl` without C, and years of details on which it relies | open | 2 or more |
+
+*The solver.* The standard asks for every solution with the same probability. A SAT solver finds one, not a fair one. Decision diagrams count all solutions and
+so choose fairly, but grow without bound for products of wide numbers. Both exist in Rust on crates.io, last looked at in December 2026: `batsat`, `splr`
+and `varisat` for SAT (the last one unchanged since 2020), `oxidd` and `biodivine-lib-bdd` for diagrams. Their licences, their use of `unsafe` and their size in WebAssembly have not been checked.
+We found no solver for vectors of bits in pure Rust; `easy-smt` starts another program, which a page cannot. Ranges, `inside`, sums and comparisons of fields up to 32 bits fit into diagrams, and a
+product would become an error with a limit on their size.
+
+*Recommendation.* Stop here until a user has a test bench with classes and an analog circuit. Someone who writes a new bench for a circuit can do it with what there is: structures, queues,
+mailboxes, assertions and `$urandom_range`. If classes come, then as one round without random solving, with virtual interfaces and the stack of calls. Random
+values come after that, on diagrams. UVM should not be a goal: large benches of digital chips run in simulators that compile them, and an interpreter beside a SPICE matrix does not help them.
+The user decides.
+
 ### Coverage of the ngspice examples
 
 A survey of all 602 files in the examples and regression tests of ngspice 47 that end in `.cir`, `.sp`, `.net` or `.spice` or hold a
@@ -431,3 +470,4 @@ they stay out of distributions until their origin is confirmed.
 | HiSIM2 and HiSIM_HV 2.2.0 | Derived from the files of Hiroshima University and STARC under their terms, in `ohmic-hisim` |
 | HiSIM_HV 1.2.4, whose terms add a prescribed notice, duties on export and a promise about patents | Left out |
 | CIDER, SOI3, NDEV, Tcl, X11 plots | CIDER in rounds: diodes in one dimension are done, then transistors, two dimensions and MOS. The others left out |
+| Classes, random values and UVM in SystemVerilog | [Not built](#classes-and-random-values-in-systemverilog) until a user has a test bench that needs them |

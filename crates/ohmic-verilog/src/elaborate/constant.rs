@@ -11,7 +11,7 @@ use crate::bits::Bits;
 use crate::design::{Delay, Delays, Design, ExprId};
 use crate::limits::WIDEST;
 use crate::problem::Checked;
-use crate::tree::{Expr, Range};
+use crate::tree::{Expr, Range, RangeForm};
 
 /// The longest delay, in steps of the precision.
 const MOST_STEPS: u64 = 1_000_000_000_000_000_000;
@@ -67,6 +67,11 @@ impl Elaborator<'_> {
         {
             return Ok(Value::Type(data));
         }
+        if self.around.is_system && self.is_text(scope, expr)? {
+            // A parameter without a type has the characters as bits.
+            let text = self.constant_text(scope, expr)?;
+            return Ok(Value::Bits(Bits::text(&text), false));
+        }
         if self.size(scope, expr)?.is_real {
             return self.real_constant(scope, expr).map(Value::Real);
         }
@@ -106,7 +111,7 @@ impl Elaborator<'_> {
             left: self.whole_constant(scope, &range.left)?,
             right: self.whole_constant(scope, &range.right)?,
         };
-        if range.is_length && extent.right < 0 {
+        if range.form == RangeForm::Length && extent.right < 0 {
             let message = format!("an array cannot have {} elements", extent.right + 1);
             return Err(Problem::error(code::BAD_CONSTANT, range.left.place, message).into());
         }

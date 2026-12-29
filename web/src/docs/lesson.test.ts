@@ -7,7 +7,7 @@ import { mountLesson } from "./lesson";
 interface Call {
   text: string;
   begin: () => void;
-  end: (value?: number, status?: string) => Promise<void>;
+  end: (value?: number, status?: string, errors?: string[]) => Promise<void>;
 }
 
 const { calls, stop } = vi.hoisted(() => {
@@ -20,11 +20,11 @@ const settle = async () => {
   await vi.dynamicImportSettled();
 };
 
-const resultOf = (value: number, status = "done") =>
+const resultOf = (value: number, status = "done", errors: string[] = []) =>
   ({
     status,
     progress: { fraction: 1, text: "" },
-    diagnostics: [],
+    diagnostics: errors.map((message) => ({ severity: "error", code: "E", message, hint: null, place: null })),
     analyses: [{ name: "op", kind: "op" }],
     points: [{ index: 0, label: "", error: null, parameters: [], analyses: [{ name: "op", measurements: [], fourier: [], texts: [], error: null }] }],
     sets: [
@@ -38,7 +38,7 @@ vi.mock("./tools", async (original) => ({
     stop,
     run: ({ netlist }: SimulationRequest, _update: unknown, begin: () => void) =>
       new Promise<SimulationResult>((resolve) => {
-        const end = (value = 3, status = "done") => (resolve(resultOf(value, status)), settle());
+        const end = (value = 3, status = "done", errors: string[] = []) => (resolve(resultOf(value, status, errors)), settle());
         calls.push({ text: netlist.text, begin, end });
       }),
   },
@@ -192,6 +192,16 @@ test("a step changes the netlist, shows its lines and numbers, and is undone", a
   expect(document.querySelector(".circuit-result")?.textContent).toContain("3.000 V");
   expect(button(/^Try R2/)).toBeDefined();
   expect(calls).toHaveLength(2);
+});
+
+test("a step shows the tests that fail in a finished simulation", async () => {
+  await mount(`${figure(1)}<p>A ${note("try", 1, "with R2 out 0 2k")}</p>`);
+  button(/^Try/).click();
+  await settle();
+  await calls[0]!.end();
+  await calls[1]!.end(3, "done", ["the assertion failed"]);
+  expect(document.querySelector(".step-bar")?.textContent).toContain("a test has failed");
+  expect(document.querySelector(".step-errors")?.textContent).toBe("the assertion failed");
 });
 
 test("a second step takes the first one back", async () => {

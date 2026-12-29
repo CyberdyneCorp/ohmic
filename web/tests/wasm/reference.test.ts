@@ -379,12 +379,15 @@ test("functions and constants", () => {
 /** A file with what completion inserts, at a place where it belongs. */
 function systemFile({ words: [word], level, template }: LanguageReference): string {
   const text = template.replace(/\$\{([^{}]*)\}/g, "$1");
-  const inside = (here: string) => (level === here && word !== "modport" ? text : "");
+  // Three kinds have a place of their own: what waits, what looks back at a clock, and what gives a text.
+  const place = /^fork/.test(text) ? "process" : /^\$(past|rose|fell|stable|changed|sampled)/.test(text) ? "clock" : /^\$sformatf/.test(text) ? "text" : level;
+  const inside = (here: string) => (place === here && word !== "modport" ? text : "");
   return `package shared; endpackage
 ${inside("file")}
 interface bus; logic valid; logic [7:0] data; ${word === "modport" ? text : ""} endinterface
 module part(input logic a, clk, enable, d, output logic y, q);
 int count = 0, array [4]; logic [7:0] sum = 0;
+logic ready = 1, valid, request = 0, grant = 0; string line;
 ${inside("module")}
 function automatic int f(input int value);
 int n = 0, y = 0;
@@ -393,7 +396,10 @@ return y;
 endfunction
 initial count = f(0);
 localparam int n = 9; logic [7:0] value = 1;
-${level === "expression" ? `initial sum = ${text};` : ""}
+initial begin ${inside("process")} end
+${place === "expression" ? `initial sum = ${text};` : ""}
+${place === "clock" ? `assert property (@(posedge clk) ${text} == 1);` : ""}
+${place === "text" ? `initial line = ${text};` : ""}
 endmodule
 `;
 }

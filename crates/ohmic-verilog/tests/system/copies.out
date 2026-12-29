@@ -1,0 +1,30 @@
+28 copy of 3
+38 copy of 13
+48 copy of 23
+100 b
+100 any
+200 c
+300 a
+300 all
+300 none
+302 work 0 1
+303 work 1 11
+304 work 2 21
+305 work 3 31
+322 loop 0
+323 loop 1
+324 loop 2
+325 loop 3
+325 total 64
+327 start 1 101
+330 start 2 102
+333 start 3 103
+350 outer ends
+350 tick
+351 inner
+352 tick
+373 quiet
+383 got 1
+384 both put
+393 got 2
+393 end

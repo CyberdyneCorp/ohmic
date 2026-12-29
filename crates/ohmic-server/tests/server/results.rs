@@ -221,3 +221,15 @@ fn real_numbers_on_nets_reach_every_format() {
         text.lines().filter_map(|line| line.strip_prefix('r')?.split(' ').next()).collect();
     assert_eq!(sent, ["0.25", "1.75", "-0.5"]);
 }
+
+#[test]
+fn a_failed_test_of_a_module_is_an_error_of_a_job_that_is_done() {
+    let server = Running::new();
+    let module = "module bench(input logic a);\ninitial begin #1 assert (a); $warning(\"w\"); end\nendmodule";
+    let netlist = "t\n.hdl bench.sv\nV1 a 0 0\nR1 a 0 1k\nN1 a bench\n.tran 1n 5n\n.end\n";
+    let job = server.done(&json!({ "netlist": netlist, "files": { "bench.sv": module } }));
+    let warnings = server.get(&job).json()["warnings"].clone();
+    assert_eq!(warnings[0]["severity"], "error", "{warnings}");
+    assert!(warnings[0]["message"].as_str().unwrap().contains("the assertion"), "{warnings}");
+    assert_eq!(warnings[1]["severity"], "warning", "{warnings}");
+}

@@ -113,8 +113,23 @@ impl Parser {
                 self.node(kind, place, 0)
             }
             Kind::Sign("'{") => self.pattern(None),
+            Kind::Sign("$") => {
+                self.at += 1;
+                self.node(ExprKind::Last, place, 0)
+            }
+            Kind::Word(word) if &*word == "new" && self.is_sign_ahead(1, "[") => self.new_array(),
             Kind::Sign("{") if self.is_sign_ahead(1, "<<") || self.is_sign_ahead(1, ">>") => {
                 self.stream()
+            }
+            Kind::Word(word) if &*word == "new" => {
+                self.at += 1;
+                let arguments = if self.is_sign("(") { self.call_arguments()? } else { Vec::new() };
+                let below = highest(&arguments);
+                self.node(ExprKind::Create(arguments), place, below)
+            }
+            Kind::Word(word) if &*word == "null" => {
+                self.at += 1;
+                self.node(ExprKind::Null, place, 0)
             }
             Kind::Word(word) if matches!(&*word, "signed" | "unsigned") => {
                 self.at += 1;
@@ -141,6 +156,23 @@ impl Parser {
         }
     }
 
+    /// `new[count](old)`
+    fn new_array(&mut self) -> Checked<Expr> {
+        let place = self.place();
+        self.at += 2;
+        let count = self.expression()?;
+        self.expect("]")?;
+        let old = if self.accept("(") {
+            let old = self.expression()?;
+            self.expect(")")?;
+            Some(Box::new(old))
+        } else {
+            None
+        };
+        let below = old.as_ref().map_or(0, |old| old.height).max(count.height);
+        self.node(ExprKind::New(Box::new(count), old), place, below)
+    }
+
     /// `kind'(value)`, from the parenthesis on.
     fn cast(&mut self, to: Cast, place: Place) -> Checked<Expr> {
         self.expect("'(")?;
@@ -156,19 +188,27 @@ impl Parser {
         let place = word.place;
         if self.is_sign("(") {
             let arguments = self.call_arguments()?;
+            if self.is_sign(".") {
+                let what = format!("a member or method of what `{}` returns", word.text);
+                return Err(Problem::unsupported(self.place(), what)
+                    .with_help("use a variable in between")
+                    .into());
+            }
             let below = highest(&arguments);
             return self.node(ExprKind::Call(word, arguments), place, below);
         }
         let (mut choices, mut below) = (Vec::new(), 0);
         loop {
-            if self.accept("[") {
+            if self.is_repetition(0) {
+                break;
+            } else if self.accept("[") {
                 let choice = self.choice()?;
                 below = below.max(choice.height());
                 choices.push(choice);
             } else if self.is_sign(".") {
                 self.at += 1;
                 let field = self.part_name()?;
-                if self.is_sign("(") {
+                if self.is_sign("(") || self.is_word("with") {
                     let base = self.node(ExprKind::Name(word, choices), place, below)?;
                     return self.methods(base, field);
                 }
@@ -184,9 +224,17 @@ impl Parser {
     /// `state.next().name()`, from the first name of a method on.
     fn methods(&mut self, mut base: Expr, mut name: Word) -> Checked<Expr> {
         loop {
-            let arguments = self.call_arguments()?;
+            let arguments = if self.is_sign("(") { self.call_arguments()? } else { Vec::new() };
             let (place, below) = (base.place, highest(&arguments).max(base.height));
             base = self.node(ExprKind::Method(Box::new(base), name, arguments), place, below)?;
+            if self.accept_word("with") {
+                self.expect("(")?;
+                let with = self.nested(Self::expression)?;
+                self.expect(")")?;
+                let below = base.height.max(with.height);
+                let kind = ExprKind::With(Box::new(base), Box::new(with));
+                base = self.node(kind, place, below)?;
+            }
             if !self.accept(".") {
                 return Ok(base);
             }
@@ -262,6 +310,10 @@ impl Parser {
         let place = kind.as_ref().map_or(self.place(), |kind| kind.place);
         self.expect("'{")?;
         let (mut items, mut count) = (Vec::new(), None);
+        if self.accept("}") {
+            let pattern = Arc::new(Pattern { kind, count, items });
+            return self.node(ExprKind::Pattern(pattern), place, 0);
+        }
         self.nested(|parser| {
             loop {
                 if parser.accept_word("default") {

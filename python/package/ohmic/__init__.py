@@ -13,6 +13,7 @@ The guide is at https://cyberdynecorp.github.io/ohmic/docs/library/python/.
 """
 
 from ohmic._errors import (
+    FailedTestWarning,
     InternalError,
     NetlistError,
     NetlistWarning,
@@ -27,6 +28,7 @@ __all__ = [
     "Analysis",
     "Circuit",
     "Diagnostic",
+    "FailedTestWarning",
     "Fourier",
     "InternalError",
     "NetlistError",

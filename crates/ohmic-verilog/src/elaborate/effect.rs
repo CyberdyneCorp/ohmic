@@ -6,6 +6,7 @@ use ohmic_veriloga::{Place, Problem, code};
 
 use super::Elaborator;
 use super::scope::{Role, ScopeId};
+use crate::bits::Bits;
 use crate::design::{
     Effect, ExprId, Fill, Listing, Node, Op, OpenMode, ScanKind, ScanPiece, Scanned, SignalId,
     Style, Target,
@@ -34,7 +35,12 @@ pub(super) fn is_effect(name: &str) -> bool {
             | "$rewind"
             | "$ferror"
     );
-    is_about_files || Distribution::of(name).is_some()
+    is_about_files || is_urandom(name) || Distribution::of(name).is_some()
+}
+
+/// The random numbers of SystemVerilog, which have no sign.
+pub(super) fn is_urandom(name: &str) -> bool {
+    matches!(name, "$urandom" | "$urandom_range")
 }
 
 impl Elaborator<'_> {
@@ -50,8 +56,17 @@ impl Elaborator<'_> {
             self.random(scope, word, (kind, count), arguments)?
         } else {
             match (name, arguments) {
-                ("$fopen", [file]) => Effect::Open(self.alone(scope, file)?, OpenMode::Many),
+                ("$fopen", [file]) => Effect::Open(self.characters(scope, file)?, OpenMode::Many),
                 ("$fopen", [file, mode]) => self.open(scope, file, mode)?,
+                ("$urandom", []) => Effect::Dice(None),
+                ("$urandom", [seed]) => Effect::Dice(Some(self.alone(scope, seed)?)),
+                ("$urandom_range", [end]) => {
+                    let zero = self.constant(Bits::zero(INTEGER), false, place)?;
+                    Effect::DiceBetween(self.unsigned(scope, end)?, zero)
+                }
+                ("$urandom_range", [a, b]) => {
+                    Effect::DiceBetween(self.unsigned(scope, a)?, self.unsigned(scope, b)?)
+                }
                 ("$fgetc", [file]) => Effect::Character(self.alone(scope, file)?),
                 ("$feof", [file]) => Effect::IsAtEnd(self.alone(scope, file)?),
                 ("$ftell", [file]) => Effect::Position(self.alone(scope, file)?),
@@ -70,17 +85,21 @@ impl Elaborator<'_> {
                     Effect::Error(self.alone(scope, file)?, self.text_target(scope, text)?)
                 }
                 ("$fscanf" | "$sscanf", [source, format, targets @ ..]) => {
-                    let source = self.alone(scope, source)?;
                     let source = match name {
-                        "$fscanf" => Scanned::File(source),
-                        _ => Scanned::Text(source),
+                        "$fscanf" => Scanned::File(self.alone(scope, source)?),
+                        _ => Scanned::Text(self.characters(scope, source)?),
                     };
                     Effect::Scan(source, self.scan_pieces(scope, word, format, targets)?)
                 }
                 _ => return Err(Self::other_count(word)),
             }
         };
-        self.node(Node::Effect(Arc::new(effect)), INTEGER, true, place)
+        self.node(Node::Effect(Arc::new(effect)), INTEGER, !is_urandom(name), place)
+    }
+
+    /// 32 bits without a sign.
+    fn unsigned(&mut self, scope: ScopeId, expr: &Expr) -> Checked<ExprId> {
+        self.for_target(scope, expr, super::real::Goal { width: INTEGER, is_real: false })
     }
 
     /// Uses a function like a task. Its result is lost.
@@ -149,7 +168,7 @@ impl Elaborator<'_> {
 
     fn open(&mut self, scope: ScopeId, file: &Expr, mode: &Expr) -> Checked<Effect> {
         let how = self.constant_text(scope, mode)?;
-        let name = self.alone(scope, file)?;
+        let name = self.characters(scope, file)?;
         let mode = match &*how {
             "w" | "wb" => OpenMode::Write,
             "r" | "rb" => {
@@ -178,8 +197,13 @@ impl Elaborator<'_> {
         if let ExprKind::Text(text) = &expr.kind {
             return Ok(text.to_string());
         }
-        let bits = self.constant_bits(scope, expr)?.0;
-        let codes = crate::machine::text_of(&bits);
+        let codes = if self.is_text(scope, expr)? {
+            let id = self.text(scope, expr)?;
+            let bits = self.value_of(id, expr.place)?;
+            self.characters_of(&bits).to_vec()
+        } else {
+            crate::machine::text_of(&self.constant_bits(scope, expr)?.0)
+        };
         String::from_utf8(codes).map_err(|_| {
             let message = "this is not a text";
             Problem::error(code::BAD_ARGUMENTS, expr.place, message).into()
@@ -276,7 +300,7 @@ impl Elaborator<'_> {
         arguments: &[Option<Expr>],
     ) -> Checked<Listing> {
         let (file, view, range) = self.memory_of(scope, task, arguments)?;
-        let name = self.alone(scope, file)?;
+        let name = self.characters(scope, file)?;
         let array = view.arrays[0];
         let (low, high) = (array.left.min(array.right), array.left.max(array.right));
         let mut ends = [low, high];

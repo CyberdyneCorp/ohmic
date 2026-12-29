@@ -11,7 +11,7 @@ use crate::bits::Bits;
 use crate::design::{Contents, Format, Message, Op, Piece, Shown, Style, TimeFormat, Watch};
 use crate::number::{Literal, parse};
 use crate::problem::Checked;
-use crate::tree::{Expr, ExprKind, Word};
+use crate::tree::{Expr, ExprKind, Moment, Word};
 
 /// The greatest width that a format can ask for.
 const WIDEST_FIELD: usize = 1000;
@@ -32,6 +32,7 @@ impl Elaborator<'_> {
                 }
                 Op::Finish
             }
+            "$exit" if arguments.is_empty() => self.exit(place)?,
             "$readmemh" => Op::Load(Arc::new(self.contents(scope, word, 'h', arguments)?)),
             "$readmemb" => Op::Load(Arc::new(self.contents(scope, word, 'b', arguments)?)),
             "$writememh" => {
@@ -53,7 +54,10 @@ impl Elaborator<'_> {
             "$fflush" if arguments.len() <= 1 => return Ok(()),
             name if name.starts_with("$dump") => Op::Dump(self.dump_task(scope, word, arguments)?),
             name if is_effect(name) => self.effect_alone(scope, word, arguments, place)?,
-            _ => self.text_task(scope, word, arguments)?,
+            _ => match self.say(scope, word, arguments, Moment::Now)? {
+                Some(op) => op,
+                None => self.text_task(scope, word, arguments)?,
+            },
         };
         self.count(1, place)?;
         self.code.push(op, place);
@@ -87,6 +91,11 @@ impl Elaborator<'_> {
             waits: matches!(kind, "$strobe" | "$fstrobe"),
             to: None,
         };
+        if message.waits || kind.ends_with("monitor") {
+            let mut reads = Vec::new();
+            message.for_each_expr(&mut |id| self.design.reads(id, &mut reads));
+            self.note_event(reads, "`$strobe` or `$monitor` of", word.place);
+        }
         let Some(first) = first else {
             let message = Arc::new(message);
             return Ok(match kind {
@@ -151,7 +160,7 @@ impl Elaborator<'_> {
         })
     }
 
-    fn pieces(
+    pub(super) fn pieces(
         &mut self,
         scope: ScopeId,
         base: Style,
@@ -170,6 +179,7 @@ impl Elaborator<'_> {
             }
             let shown = self.shown(scope, expr)?;
             let style = match shown {
+                Shown::Text(_) | Shown::Pattern(..) => Style::Text,
                 Shown::Vector(_) if self.is_name(scope, expr)? => Style::Text,
                 Shown::Vector(_) => base,
                 _ => Style::Real(' '),
@@ -181,13 +191,16 @@ impl Elaborator<'_> {
     }
 
     /// Whether an argument is the name of a member of an enumeration, which has no blanks in front.
-    fn is_name(&mut self, scope: ScopeId, expr: &Expr) -> Checked<bool> {
+    pub(super) fn is_name(&mut self, scope: ScopeId, expr: &Expr) -> Checked<bool> {
         let other = self.named(scope, expr)?;
         let kind = &other.as_ref().unwrap_or(expr).kind;
         Ok(matches!(kind, ExprKind::Method(_, name, _) if &*name.text == "name"))
     }
 
     fn shown(&mut self, scope: ScopeId, expr: &Expr) -> Checked<Shown> {
+        if self.is_text(scope, expr)? {
+            return self.text(scope, expr).map(Shown::Text);
+        }
         if self.size(scope, expr)?.is_real {
             return self.real(scope, expr).map(Shown::Real);
         }
@@ -267,7 +280,18 @@ impl Elaborator<'_> {
                 let message = format!("there is no argument for `%{letter}`");
                 return Err(Problem::error(code::BAD_ARGUMENTS, place, message).into());
             };
+            if letter == 'p' {
+                let data = self.type_of(scope, argument)?;
+                let value = self.for_data(scope, argument, &data)?;
+                pieces.push(Piece::Value(Shown::Pattern(value, data), format));
+                pieces.push(Piece::Text(rest.to_owned()));
+                continue;
+            }
             let shown = self.shown(scope, argument)?;
+            if matches!(shown, Shown::Text(_)) && style != Style::Text {
+                let message = format!("`%{letter}` cannot write a string, and `%s` can");
+                return Err(Problem::error(code::BAD_ARGUMENTS, place, message).into());
+            }
             let is_short =
                 style == Style::Text && format.width.is_none() && self.is_name(scope, argument)?;
             let width = if is_short { Some(0) } else { format.width };
@@ -289,7 +313,7 @@ impl Elaborator<'_> {
             'o' => Style::Octal,
             'h' | 'x' => Style::Hexadecimal,
             'c' => Style::Character,
-            's' => Style::Text,
+            's' | 'p' => Style::Text,
             't' => Style::Time(self.unit(scope)),
             'e'..='g' => Style::Real(letter),
             _ => return None,

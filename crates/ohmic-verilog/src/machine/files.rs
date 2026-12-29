@@ -144,10 +144,6 @@ pub(crate) fn text_of(bits: &Bits) -> Vec<u8> {
     codes.filter(|code| *code != 0).collect()
 }
 
-fn name_of(bits: &Bits) -> String {
-    String::from_utf8_lossy(&text_of(bits)).into_owned()
-}
-
 /// Characters as a vector.
 pub(super) fn bits_of(bytes: &[u8], width: u32) -> Bits {
     let mut bits = Bits::zero(width);
@@ -161,6 +157,17 @@ pub(super) fn bits_of(bytes: &[u8], width: u32) -> Bits {
 }
 
 impl State {
+    /// A random number below `count`, from the generator of `$urandom`: SplitMix64, by G. Steele,
+    /// D. Lea and C. Flood, "Fast splittable pseudorandom number generators", OOPSLA 2014.
+    pub(super) const fn roll(&mut self, count: u64) -> u64 {
+        self.dice = self.dice.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut mixed = self.dice;
+        mixed = (mixed ^ (mixed >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        mixed = (mixed ^ (mixed >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        mixed ^= mixed >> 31;
+        ((mixed as u128 * count as u128) >> 64) as u64
+    }
+
     /// Writes a text to the files of a number. Returns whether the output of the simulation gets it, too.
     pub(super) fn write_files(&mut self, number: u32, text: &str) -> bool {
         let (names, is_output, is_wrong) = Arc::make_mut(&mut self.files).written(number);
@@ -197,7 +204,7 @@ impl State {
 
     /// `$writememh` and `$writememb`
     pub(super) fn list(&mut self, design: &Design, listing: &Listing) {
-        let name: Arc<str> = name_of(&self.eval(design, listing.name)).into();
+        let name: Arc<str> = Self::readable(&self.characters(design, listing.name)).into();
         self.work += listing.words.len() as u64;
         let signal = design.signal(listing.signal);
         let mut text = String::new();
@@ -222,7 +229,7 @@ impl State {
     pub(super) fn effect(&mut self, design: &Design, effect: &Effect) -> Bits {
         let value = match effect {
             Effect::Open(name, mode) => {
-                let name: Arc<str> = name_of(&self.eval(design, *name)).into();
+                let name: Arc<str> = Self::readable(&self.characters(design, *name)).into();
                 i64::from(self.open(name, mode))
             }
             Effect::Random(distribution, seed, start, numbers) => {
@@ -273,8 +280,25 @@ impl State {
             }
             Effect::Move(file, distance) => self.move_in(design, *file, *distance),
             Effect::Error(_, target) => {
-                self.assign(design, target, &Bits::zero(target.width));
+                self.assign_text(design, target, &[]);
                 0
+            }
+            Effect::Ticked(clock) => {
+                return Bits::number(1, u64::from(self.has_ticked(*clock)));
+            }
+            Effect::Inquire(inquiry) => return self.inquire(design, inquiry),
+            Effect::Pop(pop) => return self.pop(design, pop),
+            Effect::Walk(walk) => i64::from(self.walk(design, walk)),
+            Effect::Dice(seed) => {
+                if let Some(seed) = seed {
+                    self.dice = self.eval(design, *seed).to_u64().unwrap_or(0);
+                }
+                self.roll(1 << 32) as i64
+            }
+            Effect::DiceBetween(a, b) => {
+                let ends = [a, b].map(|id| self.eval(design, *id).to_u64().unwrap_or(0));
+                let (low, high) = (ends[0].min(ends[1]), ends[0].max(ends[1]));
+                (low + self.roll(high - low + 1)) as i64
             }
         };
         Bits::number(32, u64::from(value as u32))
@@ -297,7 +321,7 @@ impl State {
     /// `$fgets` reads up to the end of the line, but not more than there is room for.
     fn line_of(&mut self, design: &Design, file: crate::design::ExprId, target: &Target) -> i64 {
         let file = self.file(design, file);
-        let room = (target.width / 8) as usize;
+        let room = if target.is_text { TEXT } else { (target.width / 8) as usize };
         let Some(reader) = Arc::make_mut(&mut self.files).reader(file) else { return 0 };
         let mut line = Vec::new();
         while line.len() < room
@@ -310,7 +334,7 @@ impl State {
         }
         self.work += line.len() as u64;
         if !line.is_empty() {
-            self.assign(design, target, &bits_of(&line, target.width));
+            self.assign_text(design, target, &line);
         }
         line.len() as i64
     }
@@ -349,7 +373,7 @@ impl State {
                 };
                 (Some(file), reader.clone())
             }
-            Scanned::Text(text) => (None, Reader::new(text_of(&self.eval(design, text)).into())),
+            Scanned::Text(text) => (None, Reader::new(self.characters(design, text))),
         };
         let step = self
             .time_format
@@ -379,6 +403,11 @@ impl State {
                 break;
             };
             let ScanPiece::Value(kind, _, Some((target, is_real))) = piece else { continue };
+            if target.is_text {
+                self.assign_text(design, target, &found);
+                count += 1;
+                continue;
+            }
             let Some(bits) = value(&found, *kind, target.width, *is_real, step) else { break };
             self.assign(design, target, &bits);
             count += 1;

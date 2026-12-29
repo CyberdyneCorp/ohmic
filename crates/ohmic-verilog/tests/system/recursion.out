@@ -1,0 +1,20 @@
+disc 4 from 1 to 2 after 8
+disc 4 from 2 to 3 after 24
+31 moves, 2015077929
+ping 0 0
+pong 1 100
+ping 2 20
+pong 3 300
+ping 4 40
+ping 0 0
+pong 1 100
+ping 2 20
+pong 3 300
+2
+3
+7
+11
+12
+16
+17
+21

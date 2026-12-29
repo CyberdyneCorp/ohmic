@@ -4,9 +4,8 @@ use std::sync::Arc;
 
 use ohmic_veriloga::Place;
 
-use super::files::bits_of;
 use super::thread::Held;
-use super::{Event, Notice, State, Write};
+use super::{Event, State, Write};
 use crate::bits::Bits;
 use crate::design::{Case, Code, Delay, Design, ExprId, Op, SiteId, Target};
 use crate::tree::CaseKind;
@@ -27,13 +26,25 @@ pub(super) enum Flow {
 
 impl State {
     pub(super) fn run_function(&mut self, design: &Design, code: &Code) {
-        let mut at = 0;
+        let (mut at, mut last) = (0, 0);
         while self.fault.is_none() {
+            last = at;
             at = match self.step(design, code, at, None) {
                 Flow::Next => at + 1,
                 Flow::Goto(to) => to,
                 _ => return,
             };
+        }
+        self.locate_fault(code, last);
+    }
+
+    /// Gives a fault that knows no place that of the step where it happened.
+    #[inline(never)]
+    pub(super) fn locate_fault(&mut self, code: &Code, at: u32) {
+        if let Some((_, place)) = &mut self.fault
+            && *place == Place::START
+        {
+            *place = code.places.get(at as usize).copied().unwrap_or(Place::START);
         }
     }
 
@@ -84,25 +95,23 @@ impl State {
             Op::LaterAt(target, value, count, site) => {
                 self.later_at(design, (target, *value, *count, *site), place);
             }
-            Op::Fork(children, next) => {
+            Op::Fork(..)
+            | Op::WaitFork
+            | Op::DisableFork
+            | Op::Enter(_)
+            | Op::Request(_)
+            | Op::Exit(_)
+            | Op::Drive(_)
+            | Op::Tick(_)
+            | Op::Disarm(_)
+            | Op::Disable(_) => {
                 return process
-                    .map_or(Flow::End, |process| self.fork(design, process, children, *next));
-            }
-            Op::Disable(index) => {
-                return process.map_or(Flow::Next, |process| {
-                    self.disable(design, *index as usize, process, at + 1)
-                });
+                    .map_or(Flow::Next, |own| self.process_step(design, op, (own, at + 1), place));
             }
             Op::Hold(index) => self.begin_hold(design, *index),
             Op::Release(target, is_force) => self.release_hold(design, target, *is_force),
-            Op::Trigger(signal) => {
-                let flipped = self.store.whole(design.signal(*signal)).not();
-                self.write(design, *signal, 0, &flipped);
-            }
             Op::Finish => {
-                self.flush_line();
-                self.notices.push(Notice::Finish);
-                self.is_over = true;
+                self.finish();
                 return Flow::End;
             }
             Op::Load(contents) => {
@@ -112,16 +121,54 @@ impl State {
                 }
             }
             Op::Dump(task) => self.dump.ask(task),
-            Op::Report(text) => self.note_report(process, text),
+            Op::Report(text) => self.note_report(design, process, text),
+            Op::Say(say) => {
+                self.say(design, process, say);
+                if self.is_over && process.is_some() {
+                    return Flow::End;
+                }
+            }
             Op::End => return Flow::End,
             _ => self.text_step(design, op, place),
         }
         Flow::Next
     }
 
+    /// The steps that are about processes: `own` is the present one.
+    #[inline(never)]
+    fn process_step(
+        &mut self,
+        design: &Design,
+        op: &Op,
+        (own, next): (u32, u32),
+        place: Place,
+    ) -> Flow {
+        match op {
+            Op::Fork(children, end, join) => {
+                return self.fork(design, own, (children, *end, *join), place);
+            }
+            Op::WaitFork => return self.wait_children(own, next),
+            Op::DisableFork => self.stop_kin(design, own),
+            Op::Drive(drive) => self.drive_output(design, drive, place),
+            Op::Tick(clock) => self.tick(*clock),
+            Op::Disarm(rule) => self.disarm(*rule),
+            Op::Exit(program) => return self.exit(design, *program),
+            Op::Enter(frame) => self.begin_life(design, own, *frame),
+            Op::Request(request) => return self.request(design, (own, next), request, place),
+            Op::Disable(index) => return self.disable(design, *index as usize, own, next),
+            _ => {}
+        }
+        Flow::Next
+    }
+
     /// The steps that write texts.
+    #[inline(never)]
     fn text_step(&mut self, design: &Design, op: &Op, place: Place) {
         match op {
+            Op::Trigger(signal) => {
+                let flipped = self.store.whole(design.signal(*signal)).not();
+                self.write(design, *signal, 0, &flipped);
+            }
             Op::Display(message) if message.waits => self.postponed.push(message.clone()),
             Op::Display(message) => {
                 self.display(design, message);
@@ -133,9 +180,8 @@ impl State {
             Op::MonitorSwitch(is_on) => Arc::make_mut(&mut self.monitors).switch(*is_on),
             Op::Format(target, message) => {
                 let text = self.text(design, message);
-                let bits = bits_of(text.as_bytes(), target.width);
                 self.work += text.len() as u64;
-                self.assign(design, target, &bits);
+                self.assign_text(design, target, text.as_bytes());
             }
             Op::TimeFormat(format) => self.time_format = Some(format.clone()),
             Op::Close(number) => {
@@ -147,6 +193,7 @@ impl State {
         }
     }
 
+    #[inline(never)]
     fn later_at(
         &mut self,
         design: &Design,
@@ -175,19 +222,39 @@ impl State {
         }
     }
 
+    #[inline(always)]
     pub(super) fn assign(&mut self, design: &Design, target: &Target, value: &Bits) {
         if let [part] = &target.parts[..]
             && let Some(start) = part.fixed()
         {
             return self.write(design, part.signal, start, value);
         }
+        if target.parts.iter().any(|part| !part.hops.is_empty()) {
+            return self.assign_beyond(design, target, value);
+        }
         self.each_part(design, target, value, |state, write| {
             state.write(design, write.signal, write.start, &write.bits);
         });
     }
 
+    /// Writes a target of which some parts are in the pool.
+    #[inline(never)]
+    fn assign_beyond(&mut self, design: &Design, target: &Target, value: &Bits) {
+        let mut low = target.width;
+        for part in &target.parts {
+            low -= part.width;
+            let bits = value.extract(low, part.width);
+            if part.hops.is_empty() {
+                let own = Target { parts: vec![part.clone()], width: part.width, is_text: false };
+                self.assign(design, &own, &bits);
+            } else {
+                self.write_beyond(design, part, &bits);
+            }
+        }
+    }
+
     /// Splits a value among the parts of a target. All places are found before anything is written.
-    fn each_part(
+    pub(super) fn each_part(
         &mut self,
         design: &Design,
         target: &Target,

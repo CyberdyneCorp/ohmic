@@ -14,6 +14,7 @@ mod class {
     pyo3::import_exception!(ohmic, InternalError);
     pyo3::import_exception!(ohmic, NetlistWarning);
     pyo3::import_exception!(ohmic, SimulationWarning);
+    pyo3::import_exception!(ohmic, FailedTestWarning);
 }
 
 pub(crate) use class::{InternalError, NetlistError, SimulationError};
@@ -26,6 +27,11 @@ pub(crate) fn warn_netlist(py: Python<'_>, message: &str) -> PyResult<()> {
 /// About a result.
 pub(crate) fn warn_simulation(py: Python<'_>, message: &str) -> PyResult<()> {
     warn(&py.get_type::<class::SimulationWarning>(), message)
+}
+
+/// About a test in the circuit that has failed.
+pub(crate) fn warn_failure(py: Python<'_>, message: &str) -> PyResult<()> {
+    warn(&py.get_type::<class::FailedTestWarning>(), message)
 }
 
 /// Warns at the line of Python that called this module.

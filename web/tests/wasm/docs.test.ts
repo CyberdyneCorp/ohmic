@@ -60,7 +60,11 @@ function runner(): (netlist: string, files: Readonly<Record<string, string>>) =>
   };
 }
 
-const failures = (result: SimulationResult) => (result.status === "done" ? [] : messages(result));
+/** What went wrong. A finished simulation can have failed tests, which are errors, too. */
+const failures = (result: SimulationResult) =>
+  result.status === "done"
+    ? result.diagnostics.filter(({ severity }) => severity === "error").map(({ message }) => message)
+    : messages(result);
 
 function checkQuestion({ line, netlist, files, query, goal, tolerance }: Question, run: ReturnType<typeof runner>): void {
   const value = evaluate(run(netlist, files), query);

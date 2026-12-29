@@ -28,6 +28,9 @@ impl<'a> Elaborator<'a> {
     /// Writes out all packages, and what stands outside of modules, in the order of the text.
     pub(super) fn packages(&mut self) {
         let around = self.around;
+        if let Some(module) = around.modules.first().filter(|_| around.is_system) {
+            self.standard_package(module);
+        }
         for (number, module) in around.modules.iter().enumerate() {
             let scope = match (module.form, self.state.unit) {
                 (Form::Unit, Some(unit)) => unit,
@@ -251,7 +254,11 @@ impl<'a> Elaborator<'a> {
     pub(super) fn listed(&self, scope: ScopeId, word: &Word) -> Checked<Option<Direction>> {
         let Some((port, name)) = word.text.split_once('.') else { return Ok(None) };
         let Some(limits) = self.limits_of(scope, port) else { return Ok(None) };
-        let found = limits.names.iter().find(|(_, known)| *known.text == *name);
+        let found = limits.names.iter().find(|(direction, known)| {
+            // A clocking block brings what is in it.
+            let is_inside = |rest: &str| rest.starts_with('.') && direction.is_none();
+            name.strip_prefix(&*known.text).is_some_and(|rest| rest.is_empty() || is_inside(rest))
+        });
         found.map(|(direction, _)| *direction).ok_or_else(|| {
             let message = format!("`modport {}` does not have `{name}`", limits.name.text);
             Problem::error(code::WRONG_KIND, word.place, message).into()
