@@ -1,0 +1,12 @@
+RC low-pass filter with parts of 1 % and 2 %
+* Each run draws other parts from normal distributions, whose standard deviation is a third of
+* the last but one number: 1 % for R1 and 2 % for C1. filter_tolerances.spec says what the filter
+* must do.
+Vin in  0   dc 0 ac 1
+R1  in  out {agauss(1k, 30, 3)}
+C1  out 0   {agauss(100n, 6n, 3)}
+
+.ac dec 100 100 100k
+.meas ac corner when vm(out)=0.70710678
+.meas ac stop find vdb(out) at=10k
+.end

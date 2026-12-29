@@ -17,7 +17,7 @@ const ADDED: &str = "<script>";
 pub struct Messages {
     /// The messages. Each place refers to one of `sources`.
     pub diagnostics: Vec<Diagnostic>,
-    /// The specification, the netlist, and the files that it reads.
+    /// The specification, the netlist, and all files that it reads. One can be there twice.
     pub sources: Vec<SourceFile>,
 }
 
@@ -38,7 +38,9 @@ impl Messages {
         let Loaded { diagnostics, sources, .. } = loaded;
         let first = self.sources.len();
         let added = sources.iter().rposition(|source| source.path.as_os_str() == ADDED);
-        let mut is_new = false;
+        // Programs must know every file that was read, also when there is nothing to say about it.
+        let is_known = |file: &SourceFile| self.sources.iter().any(|own| own.path == file.path);
+        let mut is_new = !sources.iter().all(is_known);
         for mut diagnostic in diagnostics {
             // A specification runs no scripts, but the netlist may well have one.
             let source = diagnostic.span.source.0 as usize;

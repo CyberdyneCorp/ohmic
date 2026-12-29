@@ -127,18 +127,9 @@ struct Judged {
 
 impl<'a, 'b> Run<'a, 'b> {
     fn new(verification: &'a Verification, settings: VerifySettings<'b>) -> SimResult<Self> {
-        let Selection { condition, sample } = settings.selection;
+        verification.check(settings.selection)?;
+        let condition = settings.selection.condition;
         let count = verification.conditions.len();
-        let refuse = |message: String| Err(SimError::Request(message));
-        if condition.is_some_and(|condition| condition >= count) {
-            return refuse(format!("there are only {count} conditions"));
-        }
-        if sample == Some(0) {
-            return refuse("samples count from 1".to_owned());
-        }
-        if sample.is_some() && verification.sampling.is_none() {
-            return refuse("the specification has no `.samples`".to_owned());
-        }
         let applies = |at: usize| -> Vec<usize> {
             let limits = verification.requirements.iter().enumerate();
             limits.filter(|(_, limit)| limit.conditions.contains(&at)).map(|(n, _)| n).collect()
@@ -146,9 +137,6 @@ impl<'a, 'b> Run<'a, 'b> {
         let chosen = (0..count).filter(|at| condition.is_none_or(|only| only == *at));
         let (conditions, applying): (Vec<_>, Vec<_>) =
             chosen.map(|at| (at, applies(at))).filter(|(_, limits)| !limits.is_empty()).unzip();
-        if conditions.is_empty() {
-            return refuse("no limit applies under this condition".to_owned());
-        }
         let state = |limit: &Requirement| {
             let own = limit.conditions.iter().filter(|at| conditions.contains(at));
             LimitState { tallies: own.map(|at| (*at, Tally::default())).collect(), good: 0 }

@@ -97,7 +97,7 @@ fn show(
 }
 
 /// `1 error`, `2 errors`.
-fn counted(count: usize, what: &str) -> String {
+pub(crate) fn counted(count: usize, what: &str) -> String {
     format!("{count} {what}{}", if count == 1 { "" } else { "s" })
 }
 
@@ -265,13 +265,13 @@ fn interface<E: std::fmt::Display>(outcome: Result<(), E>) -> Result<u8, Failure
     })
 }
 
-fn unreadable(path: &Path, error: &std::io::Error) -> Failure {
+pub(crate) fn unreadable(path: &Path, error: &std::io::Error) -> Failure {
     Failure::usage(format!("cannot read `{}`: {error}", path.display()))
 }
 
 /// Makes Ctrl+C stop the simulation and keep the results so far. A second
 /// Ctrl+C ends the program at once.
-fn stop_on_interrupt(cancel: &CancelToken) -> Result<(), Failure> {
+pub(crate) fn stop_on_interrupt(cancel: &CancelToken) -> Result<(), Failure> {
     let token = cancel.clone();
     let handler = move || {
         if token.check().is_err() {

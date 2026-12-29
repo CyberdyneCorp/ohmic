@@ -18,6 +18,9 @@ mod serve;
 mod startup;
 mod summary;
 mod text;
+mod verify;
+mod verify_files;
+mod verify_text;
 
 use std::io::Write;
 use std::process::ExitCode;
@@ -35,6 +38,7 @@ fn main() -> ExitCode {
         Command::Run(args) => args.common.messages,
         Command::Sweep(args) => args.common.messages,
         Command::Check(args) => args.messages,
+        Command::Verify(args) => args.messages,
         Command::Tui { .. } | Command::Plot { .. } | Command::Version => {
             Messages { quiet: false, strict: false }
         }
@@ -56,6 +60,7 @@ fn dispatch(command: &Command, console: &mut Console) -> Result<u8, Failure> {
         Command::Run(args) => commands::run(args, console),
         Command::Check(args) => commands::check(args, console),
         Command::Sweep(args) => commands::sweep(args, console),
+        Command::Verify(args) => verify::verify(args, console),
         Command::Tui { deck } => commands::tui(deck.as_deref()),
         Command::Plot { raw } => commands::plot(raw),
         #[cfg(feature = "server")]

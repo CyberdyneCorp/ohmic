@@ -1,0 +1,12 @@
+Zener regulator with a resistor in series
+* The diode holds 5.1 V only while the resistor brings more current than the load takes.
+.param supply=12 load=1k
+Vin in 0 {supply}
+Rs in out 220
+D1 0 out zener
+Rload out 0 {load}
+.model zener d(bv=5.1 ibv=5m rs=2)
+.op
+.meas op output find v(out)
+.meas op power find par('v(in)*(v(in)-v(out))/220')
+.end

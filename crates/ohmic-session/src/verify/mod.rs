@@ -44,7 +44,7 @@ mod tally;
 
 use std::path::{Path, PathBuf};
 
-use ohmic_base::{Diagnostic, Span};
+use ohmic_base::{Diagnostic, SimError, SimResult, Span};
 
 pub use binomial::Interval;
 pub use limit::{Bounds, Finding, with_unit};
@@ -221,6 +221,26 @@ impl Verification {
     #[must_use]
     pub const fn sampling(&self) -> Option<&Sampling> {
         self.sampling.as_ref()
+    }
+
+    /// Fails if there is nothing to run in this part of the specification.
+    pub fn check(&self, selection: Selection) -> SimResult<()> {
+        let count = self.conditions.len();
+        let applies = |limit: &Requirement| {
+            selection.condition.is_none_or(|condition| limit.conditions.contains(&condition))
+        };
+        let problem = if selection.condition.is_some_and(|condition| condition >= count) {
+            format!("the specification has only {count} conditions")
+        } else if selection.sample == Some(0) {
+            "samples count from 1".to_owned()
+        } else if selection.sample.is_some() && self.sampling.is_none() {
+            "the specification has no `.samples`".to_owned()
+        } else if !self.requirements.iter().any(applies) {
+            "no limit applies under this condition".to_owned()
+        } else {
+            return Ok(());
+        };
+        Err(SimError::Request(problem))
     }
 
     /// The point of a sweep that stands for one sample under one condition.
