@@ -2,6 +2,13 @@ use ohmic_device::{ElementKind, SourceSpec, Waveform};
 
 use super::*;
 
+/// The code of the only problem of a netlist.
+fn code(body: &str) -> &'static str {
+    let problems = problems(body);
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    problems[0].0
+}
+
 #[test]
 fn passive_elements() {
     let deck = clean(
@@ -30,6 +37,45 @@ fn passive_elements() {
         matches!(deck.spec("c2").kind, ElementKind::Capacitor { value: Some(v) } if v == 1e-12)
     );
     assert!(matches!(deck.spec("l2").kind, ElementKind::Inductor { value } if value == 3e-3));
+}
+
+#[test]
+fn models_of_ngspice_have_parameters_of_their_elements() {
+    let deck = clean(
+        ".model rm r (r=1k scale=3 m=2 dtemp=10 ac=5)\n.model cm c (cap=1u m=4)\n\
+         .subckt two a\nC2 a 0 cm\n.ends\nX1 a two m=3\n\
+         R1 a 0 rm\nR2 a 0 rm m=5 temp=40\nC1 a 0 cm",
+    );
+    let params = |name: &str| show(&deck.spec(name).params);
+    assert_eq!(params("r1"), "m=2 scale=3 dtemp=10 ac=5");
+    assert_eq!(params("r2"), "m=5 temp=40 scale=3 ac=5");
+    assert_eq!(params("c1"), "m=4");
+    assert_eq!(params("x1.c2"), "m=12");
+}
+
+#[test]
+fn coils_have_an_inductance_from_their_size() {
+    // What ngspice 47 gives for these cards.
+    for (card, element, henries) in [
+        ("ind=3n", "", 3e-9),
+        ("dia=1e-2 length=5e-2 mu=10", "nt=100", 1.141_144e-3 / std::f64::consts::TAU),
+        ("csect=1e-4 length=5e-2 mu=10", "nt=100", 1.437_875e-3 / std::f64::consts::TAU),
+        ("dia=5e-2 length=1e-2 nt=10", "", 4.958_297e-5 / std::f64::consts::TAU),
+    ] {
+        let deck = clean(&format!("L1 a 0 lm {element}\n.model lm l ({card})\nR1 a 0 1"));
+        let ElementKind::Inductor { value } = deck.spec("l1").kind else { panic!() };
+        assert!((value / henries - 1.0).abs() < 1e-6, "{card}: {value}");
+    }
+    assert_eq!(code("L1 a 0 lm nt=5\n.model lm l (mu=10)\nR1 a 0 1"), "E0602");
+    assert_eq!(code("L1 a 0 1u nt=5\nR1 a 0 1"), "W0601");
+    assert_eq!(code("L1 a 0 lm nt=5\n.model lm l (ind=1u)\nR1 a 0 1"), "W0601");
+}
+
+#[test]
+fn tables_after_two_nodes_and_resistors_without_noise() {
+    let deck = clean("E1 b 0 a 0 table=(0, 0, 1, 1, 2, 4)\nR1 a b r={1+v(a)} noisy=0\nR2 a 0 1");
+    assert!(matches!(deck.spec("e1").kind, ElementKind::BehavioralVoltage(_)));
+    assert_eq!(code("R1 a 0 r={1+v(a)} noisy=1\nR2 a 0 1"), "E0613");
 }
 
 #[test]

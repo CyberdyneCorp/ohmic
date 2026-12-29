@@ -310,7 +310,9 @@ impl Inductance {
         let mut reader = Reader::instance(spec);
         let nominal = reader.number(&["l", "inductance"])?.unwrap_or(value);
         let trim = Trim::read(&mut reader)?;
-        reader.finish(&["nt"])?;
+        // The value follows from the size of the coil before the element gets here.
+        reader.number(&["nt"])?;
+        reader.finish(&[])?;
         let mut inductance = Self {
             name: spec.name.clone(),
             nominal,
@@ -327,7 +329,10 @@ impl Inductance {
             inductance.model_second = reader.or(&["tc2"], 0.0)?;
             inductance.tnom = reader.number(&["tnom", "tref"])?.map(|celsius| celsius + CELSIUS);
             inductance.curve = Curve::read(&mut reader, ["il1", "il2"])?;
-            reader.finish(&["ind", "csect", "dia", "length", "nt", "mu"])?;
+            for of_the_coil in ["ind", "csect", "dia", "length", "nt", "mu"] {
+                reader.number(&[of_the_coil])?;
+            }
+            reader.finish(&[])?;
         }
         Ok(inductance)
     }

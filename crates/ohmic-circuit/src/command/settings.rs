@@ -3,6 +3,7 @@
 use ohmic_device::{GateChargeModel, Integration};
 use ohmic_syntax::{Arg, Command, Dialect, Statement, Value, Word, parse_number};
 
+use super::additions;
 use crate::CELSIUS;
 use crate::args::Flat;
 use crate::code;
@@ -12,7 +13,7 @@ use crate::request::{StepTarget, TEMPERATURE};
 use crate::scope::ScopeId;
 
 /// Options of ngspice that have no counterpart here.
-const IGNORED: [&str; 45] = [
+const IGNORED: [&str; 39] = [
     "acct",
     "autostop",
     "badmos3",
@@ -20,12 +21,7 @@ const IGNORED: [&str; 45] = [
     "chgtol2",
     "convlimit",
     "cptime",
-    "cshunt",
-    "defad",
-    "defas",
-    "defl",
     "defm",
-    "defw",
     "dpolydegree",
     "gminsteps",
     "gshunt",
@@ -53,7 +49,6 @@ const IGNORED: [&str; 45] = [
     "opts",
     "pivrel",
     "pivtol",
-    "rshunt",
     "savecurrents",
     "seedinfo",
     "sparse",
@@ -106,6 +101,7 @@ impl Elaborator {
             _ if self.scopes.dialect == Dialect::Pspice && option.starts_with("dig") => {
                 return self.set_digital_option(scope, name, values);
             }
+            _ if additions::NAMES.contains(&option) => {}
             _ if IGNORED.contains(&option) => {
                 let message = format!("the option `{option}` has no effect here");
                 return self.scopes.warn(code::OPTION_IGNORED, message, name.span);
@@ -127,7 +123,9 @@ impl Elaborator {
                 (!is_whole(number, 1.0, 1e9)).then_some("a whole number from 1")
             }
             // Without conductance across junctions the circuit may still be fine.
-            "gmin" => (number < 0.0).then_some("zero or more"),
+            "gmin" | "rshunt" | "cshunt" | "rseries" | "defad" | "defas" => {
+                (number < 0.0).then_some("zero or more")
+            }
             "wnflag" => (!is_whole(number, 0.0, 1.0)).then_some("0 or 1"),
             _ => (number <= 0.0).then_some("greater than zero"),
         };
@@ -138,6 +136,7 @@ impl Elaborator {
         match option {
             "wnflag" => return self.bins_by_finger = Some(number != 0.0),
             "scale" => return self.scale = number,
+            _ if additions::NAMES.contains(&option) => return self.additions.set(option, number),
             _ => {}
         }
         let options = &mut self.options;

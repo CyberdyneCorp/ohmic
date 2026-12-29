@@ -176,6 +176,38 @@ pub(crate) fn transform(
     Ok((frequencies, spectra))
 }
 
+/// The spectrum at any frequencies, by the sum that defines it: `spec` of ngspice. The first sample
+/// stands for the time before it and does not count.
+pub(crate) fn transform_at(
+    frequencies: &[f64],
+    scale: &[f64],
+    signals: &[Vec<f64>],
+    window: Window,
+) -> Result<Vec<Vec<Complex64>>, String> {
+    let (Some(&first), Some(&last)) = (scale.first(), scale.last()) else {
+        return Err("a spectrum needs at least two points".to_owned());
+    };
+    let span = last - first;
+    if !(span > 0.0 && span.is_finite()) {
+        return Err("a spectrum needs a time scale that grows".to_owned());
+    }
+    let count = (scale.len() - 1) as f64;
+    let weights: Vec<f64> =
+        scale[1..].iter().map(|time| window.weight((last - time) / span)).collect();
+    let part = |frequency: f64, signal: &[f64]| -> Complex64 {
+        let samples = signal[1..].iter().zip(&weights).zip(&scale[1..]);
+        let sum: Complex64 = samples
+            .map(|((value, weight), time)| {
+                Complex64::cis(TAU * frequency * (time - first)) * (value * weight)
+            })
+            .sum();
+        // The half at the negative frequency belongs to it, except for the mean.
+        sum * if frequency == 0.0 { 1.0 } else { 2.0 } / count
+    };
+    let spectrum = |signal: &Vec<f64>| frequencies.iter().map(|&f| part(f, signal)).collect();
+    Ok(signals.iter().map(spectrum).collect())
+}
+
 /// What the times of samples say about their spectrum.
 struct Sampling {
     /// The number of samples, and the time they stand for.

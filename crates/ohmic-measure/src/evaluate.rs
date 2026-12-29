@@ -6,6 +6,7 @@ use std::ops::RangeInclusive;
 use ohmic_base::{Diagnostic, Dialect, Span};
 use ohmic_results::{Signal, Table};
 
+use crate::expression;
 use crate::scope::{Failure, Place, Scope};
 use crate::statement::{self, Event, Function, Kind, Level, Point, Range};
 use crate::token::{Token, complete, tokenize};
@@ -68,7 +69,7 @@ pub(crate) fn evaluate(
         };
         let (name, tokens) = (words.name, &words.rest);
         let outcome = statement::parse(tokens, place, &scope, &mut diagnostics)
-            .and_then(|kind| data.measure(&kind, place, &mut diagnostics));
+            .and_then(|kind| data.measure(&kind, &scope, place, &mut diagnostics));
         scope.record(&name, outcome.as_ref().ok().copied());
         let value = match outcome {
             Ok(value) => Ok(value),
@@ -126,6 +127,7 @@ impl Data<'_> {
     fn measure(
         &mut self,
         kind: &Kind,
+        scope: &Scope,
         place: Place<'_>,
         diagnostics: &mut Vec<Diagnostic>,
     ) -> Result<f64, Failure> {
@@ -133,7 +135,7 @@ impl Data<'_> {
             return Ok(*value);
         }
         if let Kind::Value(signal) = kind {
-            return self.only_value(signal, place);
+            return self.only_value(signal, scope, place);
         }
         if self.scale.is_none() {
             let Some(x) = self.table.scale() else {
@@ -144,7 +146,7 @@ impl Data<'_> {
             self.scale = Some(Scale::new(x));
         }
         let Some(scale) = &self.scale else { return Err(no_data()) };
-        let query = Query { table: self.table, scale };
+        let query = Query { table: self.table, scale, scope };
         let value = query.measure(kind, place, diagnostics)?;
         if value.is_finite() {
             return Ok(value);
@@ -153,9 +155,13 @@ impl Data<'_> {
     }
 
     /// The value of a signal when there is only one.
-    fn only_value(&self, signal: &str, place: Place<'_>) -> Result<f64, Failure> {
+    fn only_value(&self, signal: &str, scope: &Scope, place: Place<'_>) -> Result<f64, Failure> {
         if self.table.info.has_scale() || !POINTS.contains(&self.table.info.analysis) {
             return Err(place.malformed(NO_PLACE));
+        }
+        if let Some(text) = expression::inside(signal) {
+            let values = expression::values(text, self.table, scope, place)?;
+            return values.first().copied().ok_or_else(no_data);
         }
         let signal = Signal::resolve(&self.table.info, signal).map_err(Failure::Unmeasured)?;
         signal.values(self.table).first().copied().ok_or_else(no_data)
@@ -171,6 +177,7 @@ fn no_data() -> Failure {
 struct Query<'a> {
     table: &'a Table,
     scale: &'a Scale,
+    scope: &'a Scope,
 }
 
 impl Query<'_> {
@@ -189,12 +196,12 @@ impl Query<'_> {
             }
             Kind::When(event) => Ok(self.event(event, "the event", place, diagnostics)?.x),
             Kind::Find { signal, at } => {
-                let y = self.signal(signal)?;
+                let y = self.signal(signal, place)?;
                 self.warn_if_real_part(signal, place, diagnostics);
                 Ok(self.scale.value(&y, self.position(at, place, diagnostics)?))
             }
             Kind::Derivative { signal, at } => {
-                let y = self.signal(signal)?;
+                let y = self.signal(signal, place)?;
                 self.warn_if_real_part(signal, place, diagnostics);
                 let position = self.position(at, place, diagnostics)?;
                 self.scale
@@ -202,7 +209,7 @@ impl Query<'_> {
                     .ok_or_else(|| Failure::Unmeasured("a slope needs at least two samples".into()))
             }
             Kind::Window { function, signal, range } => {
-                let y = self.signal(signal)?;
+                let y = self.signal(signal, place)?;
                 self.warn_if_real_part(signal, place, diagnostics);
                 let mut window = self.window(range, place, diagnostics)?;
                 self.warn_if_clipped(range, place, diagnostics);
@@ -224,7 +231,10 @@ impl Query<'_> {
         }
     }
 
-    fn signal(self, name: &str) -> Result<Vec<f64>, Failure> {
+    fn signal(self, name: &str, place: Place<'_>) -> Result<Vec<f64>, Failure> {
+        if let Some(text) = expression::inside(name) {
+            return expression::values(text, self.table, self.scope, place);
+        }
         let signal = Signal::resolve(&self.table.info, name).map_err(Failure::Unmeasured)?;
         Ok(signal.values(self.table))
     }
@@ -267,13 +277,13 @@ impl Query<'_> {
         place: Place<'_>,
         diagnostics: &mut Vec<Diagnostic>,
     ) -> Result<Position, Failure> {
-        let mut difference = self.signal(&event.signal)?;
+        let mut difference = self.signal(&event.signal, place)?;
         self.warn_if_real_part(&event.signal, place, diagnostics);
         match &event.level {
             Level::Value(level) => difference.iter_mut().for_each(|value| *value -= level),
             Level::Signal(other) => {
                 self.warn_if_real_part(other, place, diagnostics);
-                let other = self.signal(other)?;
+                let other = self.signal(other, place)?;
                 difference.iter_mut().zip(other).for_each(|(value, other)| *value -= other);
             }
         }

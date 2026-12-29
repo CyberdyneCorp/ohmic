@@ -2,12 +2,17 @@
 
 use std::fmt::Write;
 
+use num_complex::Complex64;
+use ohmic_results::Quantity;
+
 use super::{Done, Interpreter};
 use crate::expr::parse_all;
 use crate::lexer::words;
+use crate::number::scientific;
 use crate::plot::{Plot, stored_name};
 use crate::print::{self, Page};
 use crate::value::{Data, Vector};
+use crate::variables::Setting;
 
 impl Interpreter<'_> {
     pub(super) fn vector_command(&mut self, keyword: &str, text: &str) -> Option<Done> {
@@ -15,6 +20,7 @@ impl Interpreter<'_> {
             "let" if !text.is_empty() => self.assign_vector(text),
             "let" | "display" => self.display(text),
             "unlet" => self.unlet(text),
+            "diff" => self.compare_plots(text),
             "remzerovec" => self.remove_empty(),
             "print" => self.print_vectors(text),
             "setplot" => self.set_plot(text),
@@ -129,7 +135,7 @@ impl Interpreter<'_> {
 
     fn display(&mut self, text: &str) -> Done {
         let out = if text.is_empty() {
-            print::listing(self.plots.current())
+            print::listing(self.plots.current(), !self.is_set("nosort"))
         } else {
             let scale = self.plots.current().scale().map(|scale| scale.name.clone());
             let vectors = self.vectors(text)?;
@@ -142,15 +148,79 @@ impl Interpreter<'_> {
 
     fn unlet(&mut self, text: &str) -> Done {
         for name in words(text) {
+            if name == "all" {
+                self.remove_all();
+                continue;
+            }
             let missing = || format!("there is no vector `{name}` to remove");
             let (plot, at) = self.plots.locate(&name).ok_or_else(missing)?;
             let plot = self.plots.get_mut(plot).ok_or_else(missing)?;
             if plot.scale == Some(at) {
-                return Err(format!("`{name}` is the scale of the plot and must stay"));
+                self.warn(&format!("`{name}` is the scale of the plot and stays"));
+                continue;
             }
             plot.vectors.remove(at);
             plot.scale = plot.scale.map(|scale| if scale > at { scale - 1 } else { scale });
         }
+        Ok(())
+    }
+
+    /// `unlet all`: leaves only the scale of the current plot. Nothing happens in ngspice.
+    fn remove_all(&mut self) {
+        if let Some(plot) = self.plots.current_mut() {
+            let scale = plot.scale.and_then(|at| plot.vectors.get(at).cloned());
+            plot.scale = scale.is_some().then_some(0);
+            plot.vectors = scale.into_iter().collect();
+        }
+    }
+
+    /// `diff plot plot vector ...`: shows where the vectors of two plots differ.
+    fn compare_plots(&mut self, text: &str) -> Done {
+        let words = words(text);
+        let [first, second, names @ ..] = &words[..] else {
+            return Err("expected `diff plot plot vector ...`".to_owned());
+        };
+        let limit = |name: &str, usual: f64| match self.variables.get(name) {
+            Some(Setting::Number(value)) => *value,
+            _ => usual,
+        };
+        let (share, volts, other) =
+            (limit("diff_reltol", 1e-3), limit("diff_vntol", 1e-6), limit("diff_abstol", 1e-12));
+        let plot = |id: &str| {
+            let found = self.plots.newest_first().find(|(_, plot)| plot.id == id);
+            found.map(|(_, plot)| plot).ok_or_else(|| format!("there is no plot `{id}`"))
+        };
+        let (a, b) = (plot(first)?, plot(second)?);
+        let is_wanted = |vector: &&Vector| {
+            names.is_empty() || names.iter().any(|n| stored_name(n) == vector.name)
+        };
+        let mut shown = String::new();
+        for (from, other, id) in [(a, b, second), (b, a, first)] {
+            let missing = from.vectors.iter().filter(is_wanted);
+            for vector in missing.filter(|vector| other.position(&vector.name).is_none()) {
+                let _ = writeln!(shown, "{} of {} is not in {id}", vector.name, from.id);
+            }
+        }
+        for x in a.vectors.iter().filter(is_wanted) {
+            let Some(at) = b.position(&x.name) else { continue };
+            let y = &b.vectors[at];
+            if x.len() != y.len() {
+                let (n, m) = (x.len(), y.len());
+                let _ = writeln!(shown, "{}: {n} values in {first}, {m} in {second}", x.name);
+            }
+            let floor = if x.quantity == Quantity::Voltage { volts } else { other };
+            for (row, (p, q)) in x.data.iter().zip(y.data.iter()).enumerate() {
+                if (p - q).norm() > share * p.norm().max(q.norm()) + floor {
+                    let (p, q) = (complex_text(p), complex_text(q));
+                    let name = &x.name;
+                    let _ = writeln!(
+                        shown,
+                        "{first}.{name}[{row}] = {p}    {second}.{name}[{row}] = {q}"
+                    );
+                }
+            }
+        }
+        self.print(&shown);
         Ok(())
     }
 
@@ -283,4 +353,12 @@ fn positions(vector: &Vector, ranges: &[(usize, usize)]) -> Result<Vec<usize>, S
 /// A vector of real numbers for the current plot.
 pub(super) fn real(values: Vec<f64>) -> Vector {
     Vector::new("", Data::Real(values))
+}
+
+/// A number, with its imaginary part if it has one.
+fn complex_text(value: Complex64) -> String {
+    match value.im {
+        0.0 => scientific(value.re, 6),
+        im => format!("{},{}", scientific(value.re, 6), scientific(im, 6)),
+    }
 }

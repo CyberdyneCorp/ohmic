@@ -162,8 +162,8 @@ relatives and `PATHPULSE$` in `specify`, and a `defparam` for a part that does n
 ## Files that a module reads and writes
 
 A file that a module opens to read is searched beside the Verilog file, as those of `$readmemh`. It is read when the netlist is
-loaded, so its name is constant. A module can write files with `$fopen("name.txt", "w")` or `$fopen("name.txt")`. As for the dumps below,
-only a transient analysis writes them, only `ohmic run` and scripts in the terminal interface do so, and never over a file with
+loaded, so its name is constant. A module can write files with `$fopen("name.txt", "w")` or `$fopen("name.txt")`. They are in the folder of the netlist or inside it, unless you pass
+[`--allow-write`](command-line.md#who-may-write-files). As for the dumps below, only a transient analysis writes them, only `ohmic run` and scripts in the terminal interface do so, and never over a file with
 the text of the netlist or of a module. A file with data, such as that of `$readmemh`, can be replaced. Elsewhere, in the
 browser too, a warning says that the file is not written.
 
@@ -179,7 +179,7 @@ all, and goes on with instances, named blocks and signals of the module where it
 - Memories, events, parameters, and the variables of functions and tasks are not in the file. Naming a memory or a part
   of a signal is an error.
 - Only a transient analysis writes the file. Another run or analysis begins it anew.
-- `ohmic run`, and scripts in the terminal interface, write the file, relative to the present directory. A file of the netlist
+- `ohmic run`, and scripts in the terminal interface, write the file, relative to the present directory, but only [in the folder of the netlist](command-line.md#who-may-write-files). A file of the netlist
   is never overwritten, a second instance cannot take the file of the first, and only the first point of a sweep writes.
 - `ohmic run --no-script`, the server, the browser, the Python package and the results in the terminal interface write no files that a netlist names.
   They say so in a warning.

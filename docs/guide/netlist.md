@@ -32,6 +32,9 @@ Some statements have a second name with the same meaning:
 `.lin`, `.ako` and `.savebias` ask for something that Ohmic cannot do, so they are errors; `.data`, `.alter` and `.del` work in [netlists for HSPICE](analyses.md#tables-and-sweeps-of-hspice). For a Fourier analysis use `.four`, and for
 random variations [`ohmic sweep`](command-line.md#sweeps) or a [script](scripts.md#random-circuits).
 
+A `.print` or `.plot` without the name of an analysis is left out with a warning, as in ngspice. `.print tran twice=par('2*v(out)')` gives an
+expression a name.
+
 If an element, an instance, a model or `.options` gives a parameter twice, or `.ic` or `.nodeset` a node, the last value counts, and a warning
 says so.
 
@@ -52,7 +55,8 @@ needs neither when it has no spaces: `r=rs*(l+dl)/w`, `r=max(a,b)*2`.
 - Operators, tightest first: `^` and `**` (grouping from the left); unary `-` `+` `!`; `*` `/` `%`; `+` `-`; `<` `<=` `>` `>=`;
   `==` `!=`; `&&`; `||`; `a ? b : c`.
 - Functions: `abs sqrt sqr exp ln log log10 sin cos tan asin acos atan atan2 sinh cosh tanh asinh acosh atanh min max pow
-  pwr sgn u u2 uramp floor ceil nint int limit if table pwl`. `log` is the natural logarithm. `eq0 ne0 gt0 lt0 ge0 le0`
+  pwr sgn u u2 uramp floor ceil nint int limit if table pwl`. `log` is the natural logarithm. In a parameter `x**y`,
+  `x^y` and `pwr(x,y)` are powers of the size of `x`, as in ngspice, and `pow(x,y)` is one of `x`. In a source only `pwr` differs: it has the sign of `x`. `eq0 ne0 gt0 lt0 ge0 le0`
   compare with zero and give 1 or 0.
 - Constants: `pi` and `e`. `temper` is the circuit temperature in degrees Celsius.
 
@@ -117,7 +121,7 @@ lists the parameters of each.
 | --- | --- |
 | Resistor | `R1 a b value [tc1= tc2= temp= m=]`. The value may be an expression of voltages, currents and `time`; then the resistor has no noise |
 | Capacitor | `C1 a b value [ic=]`. The value may be an expression of voltages, currents and `time`; then the current is that value times the slope of the voltage. `C1 a b q={expression}` gives the charge instead |
-| Inductor | `L1 a b value [ic=]`. The value may be an expression, too; then the voltage is that value times the slope of the current. `L1 a b flux={expression}` gives the flux instead. With `m=`, `i(L1)` in the expression of `L1` is the current of one of the copies. An inductor with an expression cannot be coupled |
+| Inductor | `L1 a b value [ic=]`. The value may be an expression, too; then the voltage is that value times the slope of the current. `L1 a b flux={expression}` gives the flux instead. `L1 a b coil nt=20` takes the value from the turns and from `length` and `dia` or `csect` of a `.model coil l(...)`. With `m=`, `i(L1)` in the expression of `L1` is the current of one of the copies. An inductor with an expression cannot be coupled |
 | Coupling | `K1 L1 L2 k`, with `k` from -1 to 1. Up to 1.1 there is only a warning, for measured values. Another warning tells when the coefficients of three or more inductors are not possible together, as when two of them are close to a third one but a `K` between them is missing, or when several `K` of one pair, which add, are beyond 1 |
 | Voltage source | `V1 + - [dc] value [ac magnitude [phase]] [waveform] [portnum n [z0 ohms] [pwr watts] [freq hertz]]`. With `portnum` it is a [port](analyses.md#s-parameters). `distof1` and `distof2`, each with a magnitude and a phase, are the tones of [`.disto`](analyses.md#distortion) |
 | Current source | `I1 from to ...`, with the current flowing through the source from the first node to the second |
@@ -126,7 +130,7 @@ lists the parameters of each.
 | Expression source | `B1 + - v={expression}` or `i={expression}` |
 | GaAs transistor of PSpice | `B1 d g s model [area] [m= temp= dtemp=]`, in [netlists for PSpice](dialects.md) only; see [GASFET](#gaas-transistors-of-pspice) |
 | Switch | `S1 a b c+ c- model [on\|off]`, `W1 a b Vname model [on\|off]`. The last word is the state it starts from, which counts between the two thresholds |
-| Diode | `D1 anode cathode model [area] [pj=]`; at level 3 also `w= l=`, which together give area and perimeter |
+| Diode | `D1 anode cathode model [area] [pj=]`; `D1 anode cathode tj model thermal` with `rth0` and `cth0` on the card heats itself, and `tj` is its rise in kelvin. Its junction capacitance stays as it is where heat has brought the built-in potential to zero, near 1100 K, and all its laws end at 5000 K. At level 3 also `w= l=`, which together give area and perimeter |
 | Bipolar transistor | `Q1 c b e [substrate [temperature]] model [area]` |
 | JFET | `J1 d g s model [area]` |
 | MESFET | `Z1 d g s model [area] [m= off ic=vds,vgs]`; at levels 2 to 4 `Z1 d g s model w= l= [m= ts= td= dtemp=]` |

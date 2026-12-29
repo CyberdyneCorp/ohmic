@@ -61,11 +61,25 @@ impl Elaborator {
     pub(super) fn varying_resistor(&mut self, mut parts: Parts<'_>, ohms: &Expr) -> Option<()> {
         let current = self.across(&parts)?.combine(Combine::Divide, ohms);
         let ends = self.nodes(&mut parts)?;
+        self.refuse_noise(&mut parts)?;
         let mut params = self.varying_params(&mut parts, &["r", "resistance"], &VARYING)?;
         // The temperature coefficients are those of the resistance.
         params.set("reciproctc", ParamValue::Number(1.0));
         self.multiply(&parts, &mut params)?;
         self.add_expression(parts, ends, Arc::new(current), Gives::Current, params)
+    }
+
+    /// `noisy=0` says what holds anyway, and there is no `noisy=1`.
+    fn refuse_noise(&mut self, parts: &mut Parts<'_>) -> Option<()> {
+        let Some((key, values)) = self.take(parts, &["noisy"]) else { return Some(()) };
+        if let [value] = values
+            && self.scopes.number(parts.scope, value)? == 0.0
+        {
+            return Some(());
+        }
+        let message = "a resistor whose value is an expression has no noise here";
+        self.scopes.error(code::UNSUPPORTED, message, key.name.span);
+        None
     }
 
     /// A capacitor with an expression as its value or charge. Gives the

@@ -7,13 +7,17 @@ use ohmic_session::{Dialect, LoadContext, Loaded, Session, decode};
 
 use crate::lexer::Line;
 use crate::model_files::ModelFiles;
-use crate::session::{Circuit, Draw, errors, is_empty, script_lines};
+use crate::pausing::Pausing;
+use crate::session::{Circuit, Draw, Waiting, errors, is_empty, script_lines};
 use crate::simulator::{Outcome, Simulator};
+use crate::write_access::WriteAccess;
 
 /// Runs scripts on the simulator of Ohmic.
 pub struct NetlistSimulator {
     /// The oldest one comes first.
     circuits: Vec<Circuit>,
+    /// What `remcirc` removed last, which `mc_source` can build again.
+    removed: Option<Circuit>,
     current: usize,
     /// The title of the netlist with the script, which may have no circuit.
     title: String,
@@ -24,7 +28,10 @@ pub struct NetlistSimulator {
     dialect: Option<Dialect>,
     /// Where models write their files.
     directory: PathBuf,
-    protected: Vec<PathBuf>,
+    writes: WriteAccess,
+    pausing: Pausing,
+    /// An analysis that waits, which belongs to the current circuit.
+    waiting: Option<Waiting>,
     cancel: CancelToken,
 }
 
@@ -39,10 +46,13 @@ impl NetlistSimulator {
             title: first.title(),
             files: first.files(),
             circuits: if is_empty(loaded) { Vec::new() } else { vec![first] },
+            removed: None,
             draw: Draw::default(),
             dialect: Some(loaded.dialect).filter(|dialect| *dialect != Dialect::Ngspice),
             directory: PathBuf::new(),
-            protected: Vec::new(),
+            writes: WriteAccess::default(),
+            pausing: Pausing::default(),
+            waiting: None,
             cancel: cancel.clone(),
         }
     }
@@ -61,11 +71,18 @@ impl NetlistSimulator {
     }
 
     /// Runs analyses with the files that models may write.
-    fn simulate(&mut self, run: impl FnOnce(&mut Circuit, &mut ModelFiles) -> Outcome) -> Outcome {
-        let mut files = ModelFiles::new([self.files(), self.protected.clone()].concat());
+    fn simulate(
+        &mut self,
+        run: impl FnOnce(&mut Circuit, &mut ModelFiles, &Pausing) -> (Outcome, Option<Waiting>),
+    ) -> Outcome {
+        let mut files = ModelFiles::new(self.writes.clone().except(self.files()));
         files.move_to(&self.directory);
-        let mut outcome =
-            self.circuit_mut().map_or_else(Outcome::failed, |circuit| run(circuit, &mut files));
+        let pausing = std::mem::take(&mut self.pausing);
+        let (mut outcome, waiting) = self.circuit_mut().map_or_else(
+            |error| (Outcome::failed(error), None),
+            |circuit| run(circuit, &mut files, &pausing),
+        );
+        self.waiting = waiting;
         if let Err(error) = files.finish() {
             outcome.error.get_or_insert(error);
         }
@@ -97,6 +114,7 @@ impl NetlistSimulator {
 
     /// Frees the memory of the current circuit before another one follows.
     fn leave(&mut self) {
+        self.waiting = None;
         if let Ok(circuit) = self.circuit_mut() {
             circuit.rest();
         }
@@ -146,19 +164,34 @@ impl Simulator for NetlistSimulator {
     }
 
     fn run_netlist(&mut self) -> Outcome {
-        self.simulate(Circuit::run_netlist)
+        self.simulate(|circuit, files, pausing| circuit.run(None, files, pausing))
     }
 
     fn analyze(&mut self, statement: &str) -> Outcome {
-        self.simulate(|circuit, files| circuit.analyze(statement, files))
+        self.simulate(|circuit, files, pausing| circuit.run(Some(statement), files, pausing))
+    }
+
+    fn pause_at(&mut self, pausing: Pausing) {
+        self.pausing = pausing;
+    }
+
+    fn is_waiting(&self) -> bool {
+        self.waiting.is_some()
+    }
+
+    fn resume(&mut self) -> Outcome {
+        let Some(waiting) = self.waiting.take() else {
+            return Outcome::failed("no analysis waits for `resume`");
+        };
+        self.simulate(|circuit, files, pausing| circuit.resume(waiting, files, pausing))
     }
 
     fn set_directory(&mut self, directory: &Path) {
         directory.clone_into(&mut self.directory);
     }
 
-    fn protect(&mut self, files: &[PathBuf]) {
-        self.protected.extend_from_slice(files);
+    fn set_write_access(&mut self, access: &WriteAccess) {
+        access.clone_into(&mut self.writes);
     }
 
     fn alter(
@@ -188,6 +221,7 @@ impl Simulator for NetlistSimulator {
 
     fn reset(&mut self) -> Result<(), String> {
         let draw = self.next_draw();
+        self.waiting = None;
         self.circuit_mut()?.reset(draw)
     }
 
@@ -234,7 +268,10 @@ impl Simulator for NetlistSimulator {
 
     fn copy_circuit(&mut self) -> Result<(), String> {
         self.leave();
-        let copy = self.circuit()?.clone();
+        let copy = match (self.circuit(), &self.removed) {
+            (Err(_), Some(removed)) => removed.clone(),
+            (circuit, _) => circuit?.clone(),
+        };
         self.add(copy)
     }
 
@@ -255,7 +292,8 @@ impl Simulator for NetlistSimulator {
 
     fn remove_circuit(&mut self) -> Result<(), String> {
         self.circuit()?;
-        self.circuits.remove(self.current);
+        self.waiting = None;
+        self.removed = Some(self.circuits.remove(self.current));
         self.current = self.circuits.len().saturating_sub(1);
         Ok(())
     }

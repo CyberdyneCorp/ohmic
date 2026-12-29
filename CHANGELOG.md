@@ -7,6 +7,16 @@ the crates. All crates have the same version.
 
 ### Added
 
+- The [manual of ngspice, item by item](docs/ngspice-manual.md): what Ohmic does with each element, statement, command, variable and code model, checked by
+  small netlists in both programs.
+- Scripts: `stop`, `resume`, `step`, `status` and `delete` for transient analyses; `spec`, `diff`, `alias`, `begin`, `strstr`, `strslice`, `shift`,
+  `wrnodev`, `linearize np=`, the forms of `alter` and `altermod` without equal signs, and the variables `noclobber`, `sourcepath`, `measureprec`, `nosort` and
+  `rawfile`.
+- Diodes that heat themselves, with a third node and `thermal`.
+- Inductors from the turns and the size of the coil in their model; `m`, `scale`, `temp`, `dtemp` and `ac` in models of R, L and C; `x\y`, a division
+  without a rest; and `E` and `G` with `table=(...)`.
+- `par('...')` in `.meas`, and with a name in `.print`, `.plot`, `.save` and `.four`.
+- The options `rshunt`, `cshunt`, `rseries`, `defl`, `defw`, `defad` and `defas`. They had no effect before.
 - The language for test benches in SystemVerilog, see [the guide](docs/guide/systemverilog.md#test-benches):
   - Immediate assertions, `$info`, `$warning`, `$error` and `$fatal`. A failed test gives exit code 1, and entries of `warnings` in JSON have a `severity`.
   - `string` with its methods, `$sformatf` and `$sformat`; dynamic arrays, queues and associative arrays with their methods.
@@ -21,11 +31,19 @@ the crates. All crates have the same version.
 
 ### Changed
 
+- Scripts and Verilog modules write files only in the folder of their netlist and those inside it. `--allow-write` of `ohmic run` and `ohmic sweep` allows
+  every place, as before. In `ohmic-control`, `Permissions` has `writes` in place of `protected`.
+- A `.print` without the name of an analysis is left out with a warning, as in ngspice, and is no longer an error.
+- In parameters `x**y`, `x^y` and `pwr(x,y)` are powers of the size of `x`, as in ngspice: `{(-2)**3}` is 8. So they are in the parameters of `.meas`.
+- The dates of results of scripts say that they are in UTC.
+- Variables that change results in ngspice and nothing here give a warning in scripts.
 - For programs in Rust: `SimWarning::Failure`, `RemarkKind::Failure` and `Notice::Failure` are new, and so are cases to handle in a `match`.
 - Digital modules save less at each step, only what has changed of the events that are planned.
 
 ### Fixed
 
+- A transient analysis could stop with "time step too small" when a large gain made the last digit of a voltage larger than `abstol` allows, as in some
+  models of operational amplifiers.
 - A Verilog task that disables itself ends all its calls, not only its own.
 - A call or a `disable` of a variable in a named block, such as `block.i;`, is an error. It let the program hang.
 - `%08.3f` fills a real number with zeros, not with spaces.

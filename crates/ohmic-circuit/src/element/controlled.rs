@@ -268,14 +268,14 @@ impl Elaborator {
         Some(Expr::call("table", std::iter::once(input).chain(numbers), form.span))
     }
 
-    /// `table=(x1, y1, x2, y2, ...)` of `LTspice`, which follows the controls.
+    /// `table=(x1, y1, x2, y2, ...)` of `LTspice` and ngspice, which follows the controls.
     #[allow(clippy::option_option, reason = "the outer level is an error that was reported")]
     fn table_of_control(
         &mut self,
         parts: &mut Parts<'_>,
         control: &[Value],
     ) -> Option<Option<Arc<Expr>>> {
-        if self.scopes.dialect != Dialect::Ltspice {
+        if !matches!(self.scopes.dialect, Dialect::Ltspice | Dialect::Ngspice) {
             return Some(None);
         }
         let Some((_, values)) = self.take(parts, &["table"]) else { return Some(None) };

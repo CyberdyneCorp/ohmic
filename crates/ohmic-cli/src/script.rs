@@ -61,10 +61,8 @@ impl ScriptRun {
             cancel: cancel.clone(),
             closed: false,
         };
-        let permissions = Permissions {
-            programs: args.allow_shell,
-            protected: args.common.output.iter().cloned().collect(),
-        };
+        let permissions =
+            Permissions { programs: args.allow_shell, writes: args.common.write_access() };
         let report = Interpreter::new(&mut self.simulator, &mut output, cancel, permissions)
             .run(&self.script);
         if output.closed {

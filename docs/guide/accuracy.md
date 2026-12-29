@@ -15,15 +15,18 @@ A simulation stops improving a solution when it is within tolerance. `.options` 
 | `maxord` | 2 | Highest order of integration, up to 6 with `gear` |
 | `moscharge` | `meyer` | [Gate charge](#gate-charge) of MESFETs and of MOS levels 1 to 3, 6 and 9: `meyer` as in ngspice, or `conserving` |
 | `wnflag` | 0, or 1 in the hspice dialect | With 1, the [bin](netlist.md#models-in-bins) of a BSIM4 transistor follows from `w/nf` |
+| `rshunt`, `cshunt` | none | A resistor in ohms and a capacitor in farads from every node of the netlist to ground, but not from those inside a device; 0 stands for none |
+| `rseries` | none | A resistor in ohms in series with every inductor |
+| `defw`, `defl`, `defad`, `defas` | those of the model | Sizes of MOSFETs that give none, except for the BSIM models |
 | `temp`, `tnom` | 27 °C | Circuit temperature, and the temperature at which model parameters hold |
 | `dialect` | `ngspice` | The [language](dialects.md) of the netlist: `ngspice`, `hspice`, `pspice` or `ltspice` |
 | `seed` | 1 | What [random values](netlist.md#random-values) start from: a whole number |
 
 The defaults are those of ngspice, which has no `moscharge` and no `dialect`. Other ngspice options have no effect and give a warning. Some of them are often used:
 
-- `rshunt`, `gshunt` and `cshunt`: put a large resistor or a small capacitor from the node to ground where you need one.
+- `gshunt`: take `rshunt`, its reciprocal.
+- `autostop`: the analysis goes on to its end.
 - `savecurrents`: name the currents with `.save`, as in [`@r1[i]`](netlist.md#quantities-of-devices).
-- `defw`, `defl`, `defad`, `defas`: give the sizes on each transistor.
 
 ## What to expect
 

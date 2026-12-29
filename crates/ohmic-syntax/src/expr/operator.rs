@@ -77,6 +77,8 @@ pub(crate) enum Binary {
     Divide,
     /// The remainder with the sign of the dividend.
     Remainder,
+    /// `x \ y` of ngspice: the quotient without its fraction.
+    Quotient,
     /// `x^y`. While simulating, a negative base with a fractional exponent gives 0.
     Power,
     /// `pwr(x, y)`: `|x|^y` with the sign of `x`.
@@ -297,6 +299,7 @@ impl Binary {
             Self::Multiply => a * b,
             Self::Divide => a / b,
             Self::Remainder => a % b,
+            Self::Quotient => (a / b).trunc(),
             Self::Power => a.powf(b),
             Self::SignedPower => a.abs().powf(b) * if a < 0.0 { -1.0 } else { 1.0 },
             Self::AbsolutePower => a.abs().powf(b),
@@ -329,6 +332,7 @@ impl Binary {
         match self {
             Self::Divide => a / away_from_zero(b),
             Self::Remainder => a % away_from_zero(b),
+            Self::Quotient => (a / away_from_zero(b)).trunc(),
             Self::Power if a < 0.0 && b.fract() != 0.0 => 0.0,
             Self::Power | Self::SignedPower | Self::AbsolutePower | Self::RealPower
                 if a == 0.0 && b < 0.0 =>
@@ -382,7 +386,8 @@ impl Binary {
             | Self::NotEqual
             | Self::And
             | Self::Or
-            | Self::Xor => (0.0, 0.0),
+            | Self::Xor
+            | Self::Quotient => (0.0, 0.0),
         }
     }
 

@@ -6,7 +6,7 @@
 use ohmic_base::CancelToken;
 use ohmic_control::{
     Console, Ending, Interpreter, NetlistSimulator, Permissions, Report, Script, Simulator,
-    script_lines,
+    WriteAccess, script_lines,
 };
 use ohmic_session::Session;
 
@@ -49,6 +49,11 @@ R1 in out 1k
 C1 out 0 1n
 ";
 
+/// Lets scripts write their files into the folders of the tests.
+fn anywhere() -> Permissions {
+    Permissions { writes: WriteAccess::anywhere(), ..Permissions::default() }
+}
+
 fn run(circuit: &str, script: &str) -> (Report, Shown) {
     let text = format!("{circuit}.control\n{script}\n.endc\n.end\n");
     let (_, loaded) = Session::parse("test.cir".into(), text, &[]);
@@ -56,8 +61,7 @@ fn run(circuit: &str, script: &str) -> (Report, Shown) {
     let mut simulator = NetlistSimulator::new(&loaded, &[], &cancel);
     let mut shown = Shown::default();
     let script = Script::parse(&script_lines(&loaded));
-    let report =
-        Interpreter::new(&mut simulator, &mut shown, &cancel, Permissions::default()).run(&script);
+    let report = Interpreter::new(&mut simulator, &mut shown, &cancel, anywhere()).run(&script);
     (report, shown)
 }
 
@@ -796,4 +800,170 @@ fn loading_machine_code_is_refused_with_advice() {
         let (_, shown) = run(DIODE, command);
         assert!(shown.errors[0].contains(".hdl"), "{:?}", shown.errors);
     }
+}
+
+/// The numbers are those of ngspice 47, which goes through the same times here.
+#[test]
+fn an_analysis_waits_while_the_circuit_changes() {
+    let circuit = "Charge\nv1 a 0 1\nr1 a b 1k\nc1 b 0 1n\n";
+    let script = "stop when time = 1u
+stop when time = 2u
+tran 10n 5u uic 
+echo = $&time[length(time)-1]
+echo = $&v(b)[length(time)-1]
+alter v1 = 3
+resume
+echo = $&time[length(time)-1]
+echo = $&v(b)[length(time)-1]
+alter r1 = 2k
+resume
+echo = $&time[length(time)-1]
+echo = $&v(b)[length(time)-1]
+echo = $&vecmin(vecd(time))";
+    let one = 1.0 - (-1.0_f64).exp();
+    let two = 3.0 - (3.0 - one) * (-1.0_f64).exp();
+    let three = 3.0 - (3.0 - two) * (-1.5_f64).exp();
+    let script = script.replace("5u uic ", "5u 0 10n uic");
+    let (_, shown) = run(circuit, &format!("set csnumprec=12\n{script}"));
+    assert_eq!((&shown.errors, &shown.warnings), (&vec![], &vec![]));
+    let found: Vec<f64> =
+        shown.out.lines().map(|line| line.trim_start_matches("= ").parse().unwrap()).collect();
+    for (value, expected) in found.iter().zip([1e-6, one, 2e-6, two, 5e-6, three]) {
+        assert!((value - expected).abs() < 1e-4 * expected, "{value} {expected}");
+    }
+    assert!(found[6] > 0.0, "time goes back");
+}
+
+#[test]
+fn steps_and_stops_are_listed_and_counted() {
+    let script = "stop after 7 when time > 0
+stop when nowhere > 1
+save v(out)
+status
+delete 3
+step 5
+echo $&length(time)
+step
+echo $&length(time)
+resume
+echo $&length(time)
+delete all
+status
+dc v1 0 1 1
+delete 1";
+    let (report, shown) = run(&format!("{PULSE}.tran 0.1u 5u\n"), script);
+    let expected = "1    stop after 7 when time > 0
+2    stop when nowhere > 1
+3    save out
+5
+6
+7
+";
+    assert_eq!(shown.out, expected);
+    assert_eq!(shown.errors.len(), 1, "{:?}", shown.errors);
+    assert!(shown.warnings[0].contains("no result `nowhere`"), "{:?}", shown.warnings);
+    assert_eq!(report.errors, 1);
+}
+
+/// A step of nothing but time gives what the analysis gives without a pause.
+#[test]
+fn a_pause_changes_nothing_by_itself() {
+    let plain = "tran 0.1u 5u\necho = $&length(time)\necho = $&mean(v(out))";
+    let paused = "stop when v(out) > 1\nstop when v(out) > 2\ntran 0.1u 5u\nresume\nresume
+delete all\nresume\necho = $&length(time)\necho = $&mean(v(out))";
+    assert_eq!(run(PULSE, plain).1.out, run(PULSE, paused).1.out);
+}
+
+#[test]
+fn a_script_may_end_while_an_analysis_waits() {
+    let (_, shown) = run(PULSE, "stop when time = 1u\ntran 0.1u 5u");
+    assert!(shown.warnings[0].contains("still waits at 1e-6 s"), "{:?}", shown.warnings);
+    let (_, shown) = run(PULSE, "resume");
+    assert!(shown.errors[0].contains("no analysis waits"), "{:?}", shown.errors);
+}
+
+/// `step` then begins anew, as in ngspice.
+#[test]
+fn a_reset_ends_what_waits() {
+    let circuit = format!("{PULSE}.tran 0.1u 5u\n");
+    let (_, shown) = run(&circuit, "stop when time = 1u\nrun\nreset\nstep 3\necho $&length(time)");
+    assert!(shown.out.ends_with("\n3\n"), "{}", shown.out);
+    assert_eq!(shown.errors, [""; 0]);
+    let (_, shown) = run(&circuit, "stop when time = 1u\nrun\nreset");
+    assert!(!shown.warnings.iter().any(|text| text.contains("waits")), "{:?}", shown.warnings);
+}
+
+/// The numbers are those of ngspice 47, which moves the first frequency to a multiple of the step
+/// and is wrong if the time is no multiple of `1/step`.
+#[test]
+fn a_spectrum_at_chosen_frequencies() {
+    let circuit = "Wave\nv1 a 0 sin(0.5 1 1meg)\nr1 a 0 1k\n";
+    let script = "tran 10n 4u 0 10n\nlinearize a\nlet r = time/4u\nset specwindow=none
+spec 0 3meg 0.5meg a r
+echo $&mag(a[0]) $&mag(a[2]) $&ph(a[2]) $&mag(r[0]) $&mag(r[2]) $&ph(r[2])
+setplot tran2\nset specwindow=hanning\nspec 0 3meg 0.5meg a r
+echo $&mag(a[0]) $&mag(a[2]) $&mag(r[0]) $&mag(r[1]) $&mag(r[3]) $&length(r)
+setplot tran2\nspec 0 90meg 0.5meg a\nspec 0 3meg 1k a\nspec 1 2";
+    let (_, shown) = run(circuit, script);
+    let found: Vec<f64> = shown.out.split_whitespace().map(|word| word.parse().unwrap()).collect();
+    let expected = [
+        0.5,
+        0.9996021,
+        1.570793,
+        0.50125,
+        0.07959056,
+        -1.53938,
+        0.5,
+        0.9996021,
+        0.5,
+        0.05305165,
+        0.001515761,
+        7.0,
+    ];
+    assert_eq!(found.len(), expected.len());
+    for (value, expected) in found.iter().zip(expected) {
+        assert!((value - expected).abs() < 1e-4 * expected.abs(), "{value} {expected}");
+    }
+    assert_eq!(shown.errors.len(), 3, "{:?}", shown.errors);
+}
+
+#[test]
+fn node_voltages_become_initial_conditions() {
+    let folder = std::env::temp_dir().join(format!("ohmic-wrnodev-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let file = folder.join("Start.txt");
+    let script = format!("op\nwrnodev {}\nac dec 1 1 10\nwrnodev x.txt", file.display());
+    let (_, shown) = run("Divider\nv1 in 0 4\nr1 in out 1k\nr2 out 0 1k\n", &script);
+    let text = std::fs::read_to_string(&file).unwrap();
+    std::fs::remove_dir_all(&folder).unwrap();
+    assert!(text.ends_with(".ic v(in) = 4e0\n.ic v(out) = 2e0\n"), "{text}");
+    assert!(shown.errors[0].contains("needs `op` or `tran`"), "{:?}", shown.errors);
+}
+
+#[test]
+fn a_removed_circuit_can_be_built_again() {
+    let script = "remcirc\nmc_source\nop\necho $&v(b)\nremcirc\nop";
+    let (_, shown) = run("Divider\nv1 a 0 4\nr1 a b 1k\nr2 b 0 1k\n", script);
+    assert_eq!((shown.out.as_str(), shown.errors.len()), ("2\n", 1), "{:?}", shown.errors);
+}
+
+/// ngspice reads these without quotes, too.
+#[test]
+fn a_choice_needs_no_quotes_as_a_resistance() {
+    let circuit = "Choice\n.param p=1k\nv1 a 0 1\nr1 a b 1k
+r2 b 0 R = (time<1 ? {p} : time<2 ? {p/2} : {2*p})\nr3 a c 1k\nr4 c 0 r = v(a) > 2 ? 1k : {3*p}\n";
+    let (_, shown) = run(circuit, "op\necho $&v(b) $&v(c)");
+    assert_eq!(shown.out, "0.5 0.75\n", "{:?}", shown.errors);
+}
+
+#[test]
+fn a_script_finds_files_in_the_folders_of_sourcepath() {
+    let folder = std::env::temp_dir().join(format!("ohmic-sourcepath-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("more.txt"), "*ng_script\n.control\necho found\n.endc\n").unwrap();
+    let script =
+        format!("setcs sourcepath = ( $sourcepath {} )\nsource more.txt", folder.display());
+    let (_, shown) = run(PULSE, &script);
+    std::fs::remove_dir_all(&folder).unwrap();
+    assert_eq!(shown.out, "found\n", "{:?}", shown.errors);
 }

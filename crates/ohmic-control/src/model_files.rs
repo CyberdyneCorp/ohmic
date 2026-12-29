@@ -1,29 +1,31 @@
 //! Files that the models of a netlist write, as with `$dumpvars` in Verilog.
 
 use std::collections::HashMap;
-use std::fs::{File, OpenOptions};
+use std::fs::File;
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 
 use ohmic_results::FilePart;
 
+use crate::write_access::{WriteAccess, is_one_of};
+
 /// Most files that are open at one time.
 const MOST_FILES: usize = 100;
 
 /// Writes the files that models name. Names count from the present directory, or from the one that
-/// a script has changed to. Files of the netlist are never overwritten.
+/// a script has changed to.
 #[derive(Default)]
 pub struct ModelFiles {
     directory: PathBuf,
-    protected: Vec<PathBuf>,
+    access: WriteAccess,
     open: HashMap<PathBuf, (String, BufWriter<File>)>,
 }
 
 impl ModelFiles {
-    /// Writes files, but none of `protected`.
+    /// Writes files where `access` allows it.
     #[must_use]
-    pub fn new(protected: Vec<PathBuf>) -> Self {
-        Self { protected, ..Self::default() }
+    pub fn new(access: WriteAccess) -> Self {
+        Self { access, ..Self::default() }
     }
 
     pub(crate) fn move_to(&mut self, directory: &Path) {
@@ -56,12 +58,7 @@ impl ModelFiles {
         if self.open.len() >= MOST_FILES {
             return Err(format!("only {MOST_FILES} files can be open"));
         }
-        if is_one_of(path, &self.protected) {
-            return Err("that would destroy the netlist or the results".to_owned());
-        }
-        let mut options = OpenOptions::new();
-        options.create(true).write(true).truncate(true);
-        options.open(path).map_err(|error| error.to_string())
+        self.access.open(path, false)
     }
 
     /// Writes what is held back and closes all files.
@@ -74,13 +71,6 @@ impl ModelFiles {
         }
         result
     }
-}
-
-/// Whether the path leads to one of these files, by whatever name.
-pub(crate) fn is_one_of(path: &Path, files: &[PathBuf]) -> bool {
-    path.canonicalize().is_ok_and(|path| {
-        files.iter().any(|file| file.canonicalize().is_ok_and(|file| file == path))
-    })
 }
 
 #[cfg(test)]
@@ -97,7 +87,7 @@ mod tests {
         std::fs::create_dir_all(&directory).unwrap();
         let netlist = directory.join("a.cir");
         std::fs::write(&netlist, "title").unwrap();
-        let mut files = ModelFiles::new(vec![netlist.clone()]);
+        let mut files = ModelFiles::new(WriteAccess::beside(&netlist).except([netlist.clone()]));
         files.move_to(&directory);
         assert_eq!(files.take(&part("n1", "x.vcd", true, "a")), Ok(()));
         assert_eq!(files.take(&part("n1", "x.vcd", false, "b")), Ok(()));
@@ -105,6 +95,7 @@ mod tests {
         assert!(files.take(&part("n2", "./x.vcd", true, "c")).unwrap_err().contains("`n1`"));
         assert!(files.take(&part("n2", "./a.cir", true, "c")).unwrap_err().contains("destroy"));
         assert!(files.take(&part("n2", "none/x.vcd", true, "c")).is_err());
+        assert!(files.take(&part("n2", "../x.vcd", true, "c")).unwrap_err().contains("outside"));
         files.finish().unwrap();
         assert_eq!(std::fs::read_to_string(directory.join("x.vcd")).unwrap(), "ab");
         assert_eq!(std::fs::read_to_string(&netlist).unwrap(), "title");

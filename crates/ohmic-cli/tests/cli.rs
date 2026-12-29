@@ -999,6 +999,27 @@ fn a_script_cannot_replace_its_netlist_or_start_programs() {
 }
 
 #[test]
+fn a_script_writes_outside_the_folder_of_its_netlist_only_with_permission() {
+    let folder = PathBuf::from(scratch("write_access"));
+    std::fs::create_dir_all(folder.join("own")).unwrap();
+    let _ = std::fs::remove_file(folder.join("out.txt"));
+    let deck = folder.join("own/deck.cir").display().to_string();
+    let own = folder.join("own");
+    let commands = format!("op\ncd {}\necho x > inside.txt\necho x > ../out.txt", own.display());
+    std::fs::write(&deck, scripted("", &commands)).unwrap();
+    let ran = ohmic(&["run", &deck]);
+    assert_eq!(ran.code, 1, "{}", ran.stderr);
+    assert!(ran.stderr.contains("cannot write `../out.txt`"), "{}", ran.stderr);
+    assert!(ran.stderr.contains("--allow-write"), "{}", ran.stderr);
+    assert!(own.join("inside.txt").exists() && !folder.join("out.txt").exists());
+    let ran = ohmic(&["run", &deck, "--allow-write"]);
+    assert_eq!(ran.code, 0, "{}", ran.stderr);
+    assert!(folder.join("out.txt").exists());
+    let ran = ohmic(&["run", &deck, "--allow-write", "--no-script"]);
+    assert_eq!(ran.code, 2, "{}", ran.stderr);
+}
+
+#[test]
 fn check_finds_mistakes_in_the_blocks_of_a_script() {
     let ran = with_deck(&["check", "-"], &scripted("", "if 1\nop"));
     assert_eq!(ran.code, 2);
@@ -1058,8 +1079,9 @@ fn a_script_warns_of_a_floating_part_once() {
     assert_eq!(ran.stderr.matches("nothing connects `x`").count(), 1, "{}", ran.stderr);
 }
 
-/// `pwr` tells the dialects apart: it keeps the sign in ngspice.
-const POWER: &str = "power\nR1 a 0 1\nI1 0 a {pwr(-2, 2)}\n.op\n.meas op square param=pwr(-3,2)\n";
+/// `pwr` of a source tells the dialects apart: it keeps the sign in ngspice.
+const POWER: &str =
+    "power\nR1 a 0 1\nB1 0 a i={pwr(-2, 2)}\n.op\n.meas op square param=pwr(-3,2)\n";
 
 #[test]
 fn the_dialect_is_an_option_of_every_command() {

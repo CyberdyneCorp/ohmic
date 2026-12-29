@@ -39,6 +39,7 @@ line and the script goes on. The exit code is then 1, unless `quit` gives anothe
 | Option | Meaning |
 | --- | --- |
 | `--no-script` | Leave the script out, and let nothing in the netlist write a file: `$dumpfile` of a Verilog module becomes a warning |
+| `--allow-write` | Let the script and the modules write files outside the folder of the netlist. Without it that is [an error](command-line.md#who-may-write-files) |
 | `--allow-shell` | Let `shell` and `system` start other programs. Without it they are errors |
 
 `ohmic check` finds `if` and loops without `end`. `ohmic sweep` does not run scripts and says so.
@@ -50,24 +51,29 @@ When results go to standard output as data, the text of the script goes to stand
 | Subject | Commands |
 | --- | --- |
 | Analyses | `op`, `dc`, `ac`, `tran`, `noise`, `tf`, `sens`, `pz`, `sp`, `disto`, `pss`, `hb`, `pnoise`, `loadpull` with the arguments of the dot statement; `run` |
-| Circuit | `alter r1 = 2k`, `alter v1 dc = 3`, `alter t1 z0 = 60`, `alter k1 = 0.9`, `alter @v1[pulse] = [ 0 5 0 1n 1n 5u 10u ]`, `altermod dm is = 1e-15`, `altermod r2 r = 2k` (the model of a device; the level and a parameter without effect on the model are errors), `alterparam x = 2` and `alterparam sub x = 2` for a parameter of a subcircuit (need `reset`), `reset` (takes back `alter`, `altermod` and `option`), `option reltol = 1e-5`, `listing` |
+| Circuit | `alter r1 = 2k`, `alter v1 dc = 3`, `alter t1 z0 = 60`, `alter k1 = 0.9`, `alter @v1[pulse] = [ 0 5 0 1n 1n 5u 10u ]`, `altermod dm is = 1e-15`, `altermod r2 r = 2k` (the model of a device; the level and a parameter without effect on the model are errors), `alter v1 dc 3 ac 1` without equal signs for several parameters at once, `alterparam x = 2` and `alterparam sub x = 2` for a parameter of a subcircuit (need `reset`), `reset` (takes back `alter`, `altermod` and `option`), `option reltol = 1e-5`, `listing` |
 | Several circuits | `source file` and `circbyline line` add one, `setcirc` lists them and `setcirc 2` chooses one, `remcirc` removes the current one, `mc_source` builds it once more |
-| Blocks | `if` `else` `end`, `while`, `dowhile`, `repeat 5`, `foreach name a b c`, `break`, `continue`, `label name`, `goto name` |
-| Variables | `set`, `unset`, `setseed`, `strcmp`, `echo` (`-n` stays on the line) |
-| Vectors | `let`, `unlet`, `remzerovec` (removes vectors without values), `print`, `print line`, `print col`, `display`, `compose` (`start= stop=` with `step=`, `lin=`, `log=`, `dec=` or `oct=`, or one end with `step=` and `lin=`; `gauss= mean= sd=`; `unif= mean= span=`), `reshape`, `transpose`, `setscale`, `settype` |
+| Blocks | `if` `else` `end`, `begin` `end` (always runs), `while`, `dowhile`, `repeat 5`, `foreach name a b c`, `break`, `continue`, `label name`, `goto name` |
+| Pauses | `stop`, `resume`, `step 5`, `status`, `delete 1`; see [below](#stopping-a-transient-analysis) |
+| Variables | `set`, `unset` (`unset *` for all), `setseed`, `echo` (`-n` stays on the line), `alias name command` and `unalias name` (`unalias *` for all) |
+| Texts | `strcmp x a b`, `strstr x text part` (the place of the part, or -1), `strslice x text start length`, `shift list 2` |
+| Vectors | `let`, `unlet` (`unlet all` for all but the scale), `diff tran1 tran2 out` (where two plots differ; `diff_abstol`, `diff_vntol` and `diff_reltol` are the limits), `remzerovec` (removes vectors without values), `print`, `print line`, `print col`, `display`, `compose` (`start= stop=` with `step=`, `lin=`, `log=`, `dec=` or `oct=`, or one end with `step=` and `lin=`; `gauss= mean= sd=`; `unif= mean= span=`), `reshape`, `transpose`, `setscale`, `settype` |
 | Functions | `define f(a,b) a+b`, `undefine` |
-| Plots | `setplot`, `destroy`, `linearize`, `fft`, `psd 5 v(out)` (the power density in V²/Hz, smoothed over 5 frequencies; it prints the total, too), `cutout` (the transient between the vectors `cut-tstart` and `cut-tstop`) |
+| Plots | `setplot`, `destroy`, `linearize` (`np=1000` for that many points, `np=auto2n` for a power of two; before or after the vectors), `fft`, `spec 0 1meg 10k v(out)` (the spectrum at the frequencies from start to stop with this step), `psd 5 v(out)` (the power density in V²/Hz, smoothed over 5 frequencies; it prints the total, too), `cutout` (the transient between the vectors `cut-tstart` and `cut-tstop`) |
 | Measurements | `meas` with the arguments of `.meas` (`meas sp` measures the spectra of `fft`, `pss` and `hb`; expressions as in `print` work without quotes), `fourier 1k v(out)` |
 | Digital nodes | `eprint a b`: their levels after every change; `edisplay`: how often each one changes; `eprvcd a b > file.vcd`: for waveform viewers. Analog nodes in it have a value at every change of a digital one, or with `-a` at every time step. `-t 1p` sets the time unit, in which only the last value counts; without it a femtosecond. After `linearize`, `fft` and the like they show the analysis itself |
-| Files | `wrs2p file`: the vectors `s_1_1` to `s_2_2` as a Touchstone file; `write`, `wrdata`, `load`, `cd`, `getcwd`; `print` and `echo` take `> file` and `>> file` |
+| Files | `wrs2p file`: the vectors `s_1_1` to `s_2_2` as a Touchstone file; `write`, `wrdata`, `wrnodev file` (the node voltages as `.ic` statements), `load`, `cd`, `getcwd`; `print` and `echo` take `> file` and `>> file` |
 | End | `quit`, `exit` |
 
 `plot`, `gnuplot`, `hardcopy` and similar commands draw nothing. They give a warning that points to
-`ohmic tui`. `esave` and `optran` have no effect and say so. Other commands of ngspice, such as `show`, `stop` and
-`alias`, are errors that name the command.
+`ohmic tui`. `esave` and `optran` have no effect and say so. Other commands of ngspice, such as `show`, `trace` and
+`snsave`, are errors that name the command. The [list of the manual](../ngspice-manual.md) has them all.
 
 File names are relative to the directory in which you start `ohmic`, or to the one chosen with `cd`.
-Existing files are replaced, but never the netlist or a file it includes.
+Files are written only in the folder of the netlist and those inside it, unless you pass `--allow-write`. Existing files are replaced, but never
+the netlist or a file it includes. After `set noclobber`, `>` and `>>` leave them alone, too; `write`, `wrdata` and `wrnodev` still replace them, as
+in ngspice. `source` looks for a file
+in the folders of the list `sourcepath`, too.
 
 `set ngbehavior=ps`, `lt` or `hs`, also with an `a` behind it, sets the [dialect](dialects.md) of the netlists that
 `source` and `circbyline` load after it. The netlist that has the script keeps its own.
@@ -76,6 +82,32 @@ Existing files are replaced, but never the netlist or a file it includes.
 
 `circbyline` takes a netlist line by line, with the values of variables in it. The first line is the title, and
 `.end` completes the circuit. The newest circuit has the number 1, as in the list of `setcirc`.
+
+## Stopping a transient analysis
+
+`stop when time = 1m` and `stop when v(out) > 2` make the next `tran` or `run` pause there, and `stop after 500` after so many
+points. Several conditions with `when` in one `stop` hold together. `resume` goes on, with whatever `alter` and `altermod` have changed in the
+meantime, and `step 5` goes on for five points. The results go into the same plot. `status` lists the conditions and what `save` has
+chosen, and `delete 1` removes one of them.
+
+```spice deck
+A load that a script switches on
+V1 in  0   dc 5
+R1 in  out 100
+C1 out 0   1u
+R2 out 0   1meg
+.control
+stop when time = 1m
+tran 1u 2m
+alter r2 = 100
+resume
+meas tran before find v(out) at=0.9m
+meas tran after find v(out) at=2m
+.endc
+.end
+```
+
+A new analysis, `reset` or another circuit ends the paused one.
 
 ## Random circuits
 
@@ -114,8 +146,8 @@ shown once in a script, however many analyses give it.
 number, and `$?name` is 1 if the variable exists. `$&name` is the value of a vector or an
 expression: `$&v(out)`, `$&vecmax(v(out))`. Of complex values it is the real part. `{$name}` separates a name from the text after it.
 Variables that ngspice reads work too, among them `numdgt`, `csnumprec`, `width`, `height`,
-`inputdir` (the folder of the netlist), `units=degrees`, `filetype=ascii`, `wr_singlescale`, `wr_vecnames`, `specwindow` and `nfreqs`.
-After `set sqrnoise`, `noise` gives V²/Hz and V² in place of V/√Hz and V.
+`inputdir` (the folder of the netlist), `measureprec`, `nosort`, `rawfile`, `units=degrees`, `filetype=ascii`, `wr_singlescale`, `wr_vecnames`, `specwindow` and `nfreqs`.
+Those that change something in ngspice and nothing here give a warning. After `set sqrnoise`, `noise` gives V²/Hz and V² in place of V/√Hz and V.
 
 Every analysis makes a plot, named `tran1`, `ac2` and so on, with the vectors of its results. Names
 refer to the current plot, which is the newest one unless `setplot` chooses another.

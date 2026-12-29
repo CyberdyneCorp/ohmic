@@ -1,0 +1,371 @@
+# Chapters 12 and 13 of the manual: starting the program, functions, commands and variables of scripts.
+
+[[group]]
+chapter = "13.2"
+title = "Functions of vectors"
+deck = '''
+v1 a 0 dc 1 ac 1 sin(0.2 1 1meg)
+r1 a b 1k
+c1 b 0 0.1n
+.control
+tran 20n 1u
+linearize
+let x=v(b)
+let y=ITEM
+print y[3] y[20] length(y)
+.endc'''
+entries = [
+  { name = "`mag`", item = "mag(x)", what = "Size" },
+  { name = "`abs`", item = "abs(x-0.3)", what = "The same" },
+  { name = "`log`", item = "log(x+2)", what = "Natural logarithm" },
+  { name = "`ln`", item = "ln(x+2)", what = "The same" },
+  { name = "`log10`", item = "log10(x+2)", what = "Decimal logarithm" },
+  { name = "`exp`", item = "exp(x)", what = "Exponential" },
+  { name = "`sqrt`", item = "sqrt(x+2)", what = "Root" },
+  { name = "`sin`", item = "sin(x)", what = "Sine" },
+  { name = "`cos`", item = "cos(x)", what = "Cosine" },
+  { name = "`tan`", item = "tan(x)", what = "Tangent" },
+  { name = "`atan`", item = "atan(x)", what = "Inverse tangent" },
+  { name = "`sinh`", item = "sinh(x)", what = "Hyperbolic sine" },
+  { name = "`cosh`", item = "cosh(x)", what = "Hyperbolic cosine" },
+  { name = "`tanh`", item = "tanh(x)", what = "Hyperbolic tangent" },
+  { name = "`atanh`", item = "atanh(x/3)", what = "Its inverse" },
+  { name = "`floor`", item = "floor(10*x)", what = "Next whole number below" },
+  { name = "`ceil`", item = "ceil(10*x)", what = "Next whole number above" },
+  { name = "`norm`", item = "norm(x)", what = "Largest value becomes 1" },
+  { name = "`mean`", item = "mean(x)", what = "Mean" },
+  { name = "`avg`", item = "avg(x)", what = "Mean of all values so far" },
+  { name = "`stddev`", item = "stddev(x)", what = "Spread" },
+  { name = "`integ`", item = "integ(x)", what = "Integral over the scale" },
+  { name = "`deriv`", item = "deriv(x)", what = "Slope over the scale" },
+  { name = "`vecd`", item = "vecd(x)", what = "Differences" },
+  { name = "`vecmin`", item = "vecmin(x)", what = "Smallest value" },
+  { name = "`minimum`", item = "minimum(x)", what = "The same" },
+  { name = "`vecmax`", item = "vecmax(x)", what = "Largest value" },
+  { name = "`maximum`", item = "maximum(x)", what = "The same" },
+  { name = "`sortorder`", item = "sortorder(x)", what = "Order of the values" },
+  { name = "`m3avg`", item = "m3avg(x)", what = "Mean of three neighbours" },
+  { name = "`unitvec`", item = "unitvec(5)", what = "Ones" },
+  { name = "`vector`", item = "vector(5)", what = "0, 1, 2 and so on" },
+  { name = "`length`", item = "length(x)", what = "Number of values" },
+  { name = "`interpolate`", item = "interpolate(tran1.v(b))", what = "Values on the scale of the current plot" },
+  { name = "`pos`", item = "pos(x-0.3)", what = "1 where it is positive" },
+  { name = "`mtimeavg`", item = "mtimeavg(x)", deck = "v1 a 0 dc 1 ac 1 sin(0.2 1 1meg)\nr1 a b 1k\nc1 b 0 0.1n\n.control\ntran 20n 1u\nlinearize\nset mtimeavgwindow=100n\nlet y=mtimeavg(v(b))\nprint y[20]\n.endc", verdict = "better", why = "The mean of ngspice is larger than every value", tolerance = 0.05, what = "Mean over a moving window" },
+  { name = "`fft ifft`", item = "0", deck = "v1 a 0 dc 1 ac 1 sin(0.2 1 1meg)\nr1 a b 1k\nc1 b 0 0.1n\n.control\ntran 20n 1.27u 0 20n\nlinearize\nlet f=fft(v(b))\nlet g=ifft(f)\nprint mag(f)[1] g[7]\n.endc", verdict = "better", why = "ngspice gives the real signal an imaginary part when it comes back", what = "Fourier transform and back" },
+]
+
+[[group]]
+chapter = "13.2"
+title = "Functions of complex and random vectors"
+deck = '''
+v1 a 0 dc 1 ac 1 sin(0.2 1 1meg)
+r1 a b 1k
+c1 b 0 0.1n
+.control
+ac dec 3 100k 10meg
+let y=ITEM
+print y[2]
+.endc'''
+entries = [
+  { name = "`ph phase`", item = "ph(v(b))", what = "Phase" },
+  { name = "`cph cphase`", item = "cph(v(b)^2)", what = "Phase without jumps" },
+  { name = "`unwrap`", item = "unwrap(ph(v(b)))", what = "Phase without jumps, from a phase" },
+  { name = "`real re`", item = "real(v(b))", what = "Real part" },
+  { name = "`imag im`", item = "imag(v(b))", what = "Imaginary part" },
+  { name = "`conj`", item = "imag(conj(v(b)))", what = "Conjugate" },
+  { name = "`j`", item = "mag(j(v(b)))", what = "Times the imaginary unit" },
+  { name = "`db`", item = "db(v(b))", what = "Decibels" },
+  { name = "`group_delay`", item = "group_delay(v(b))", tolerance = 0.02, what = "Delay of a group of waves" },
+  { name = "`rnd sgauss sunif poisson exponential`", item = "0*(rnd(5)+sgauss(0)+sunif(0)+poisson(3)+exponential(2))", what = "Random numbers, which are others than those of ngspice" },
+]
+
+[[group]]
+chapter = "13.2"
+title = "Operators and constants"
+deck = '''
+v1 a 0 dc 1 ac 1 sin(0.2 1 1meg)
+r1 a b 1k
+c1 b 0 0.1n
+.control
+op
+let x=3
+let y=ITEM
+print y
+.endc'''
+entries = [
+  { name = "`+ - * / ^ %`", item = "(x+1)*2/5-x^2+7%4", what = "Arithmetic" },
+  { name = "`> < >= <= = <>`", item = "(x gt 2)+(x<2)+(x ge 3)+(x eq 3)+(x<>3)", what = "Comparisons, also as words" },
+  { name = "`& |`, `not`", item = "(x>1 & x<5) + (x>5 | x<1) + (not (x=3))", what = "Logic" },
+  { name = "`? :`", item = "(x>2) ? 10 : 20", what = "Choice" },
+  { name = "`,`", item = "mag((3,4))", what = "A complex number" },
+  { name = "`[ ]`", item = "v(b)[0]", what = "A value of a vector" },
+  { name = "`pi e c echarge boltz planck kelvin`", item = "pi+e+c/1e9+kelvin+echarge*1e19+boltz*1e23+planck*1e34", tolerance = 0.0001, what = "Constants" },
+  { name = "`yes no true false`", item = "yes+true*2+no+false", what = "Truth" },
+]
+
+[[group]]
+chapter = "13.5"
+title = "Commands"
+deck = '''
+v1 a 0 dc 1 ac 1 sin(0.2 1 1meg)
+r1 a b 1k
+c1 b 0 0.1n
+.control
+ITEM
+.endc'''
+entries = [
+  { name = "`ac`", item = "ac dec 2 1k 1meg\nprint mag(v(b))[3]", chapter = "13.5.1", what = "`.ac`" },
+  { name = "`alias`", item = "alias one print v(b)\nop\none", chapter = "13.5.2", what = "Another name for a command" },
+  { name = "`alter dev = value`", item = "alter r1 = 2k\nac lin 1 1meg 1meg\nprint mag(v(b))", chapter = "13.5.3", what = "Changes an element" },
+  { name = "`alter dev param = value`", item = "alter v1 dc = 3\nop\nprint v(b)", chapter = "13.5.3", what = "Changes a parameter" },
+  { name = "`alter @dev[param] = value`", item = "alter @v1[dc] = 3\nop\nprint v(b)", chapter = "13.5.3", what = "The same" },
+  { name = "`alter dev value`", item = "alter r1 2k\nac lin 1 1meg 1meg\nprint mag(v(b))", chapter = "13.5.3", what = "The old style" },
+  { name = "`alter dev param value param value`", item = "alter v1 dc 3\nop\nprint v(b)", chapter = "13.5.3", what = "The old style; Ohmic takes several pairs, too" },
+  { name = "`alter dev param = [ ... ]`", item = "alter @v1[sin] = [ 1 2 2meg ]\ntran 10n 1u 0 10n\nlinearize\nprint v(a)[10]", chapter = "13.5.3", what = "Changes the numbers of a waveform" },
+  { name = "`alterparam`", chapter = "13.5.5", deck = "v1 a 0 dc 1\nr1 a b 1k\nr2 b 0 {r}\n.param r=1k\n.control\nalterparam r = 3k\nreset\nop\nprint v(b)\n.endc", what = "Changes a parameter of the netlist" },
+  { name = "`altermod`", chapter = "13.5.4", deck = "v1 a 0 1\nr1 a b 1k\nd1 b 0 dm\n.model dm d(is=1e-14)\n.control\naltermod dm is = 1e-12\nop\nprint v(b)\naltermod @dm[is] = 1e-10\nop\nprint v(b)\n.endc", what = "Changes a model" },
+  { name = "`altermod mod file=`", chapter = "13.5.4", verdict = "missing", why = "An error", deck = "v1 a 0 1\nr1 a b 1k\nd1 b 0 dm\n.model dm d(is=1e-14)\n.control\naltermod dm file = more.txt\n.endc", what = "Takes the parameters of models from a file" },
+  { name = "`asciiplot`", item = "op\nasciiplot v(b)", chapter = "13.5.6", verdict = "different", why = "A warning; `ohmic tui` draws in the terminal", ohmic = "ohmic tui", what = "A drawing of letters" },
+  { name = "`aspice`", item = "aspice a.cir", chapter = "13.5.7", verdict = "left out", why = "An error; a script starts no programs without `--allow-shell`", what = "Another process of ngspice" },
+  { name = "`bg_ctrl bg_halt bg_run`", chapter = "13.5.8", verdict = "different", why = "`ohmic-session` runs in any thread and can be cancelled", unchecked = "only a program with the library can call them", what = "Runs beside a program that has ngspice as a library" },
+  { name = "`bug`", item = "bug", chapter = "13.5.11", verdict = "left out", why = "An error; it belongs to ngspice", what = "The address for reports" },
+  { name = "`cd`", item = "cd .\nop\nprint v(b)", chapter = "13.5.12", what = "Another folder" },
+  { name = "`cdump`", item = "cdump", chapter = "13.5.13", verdict = "missing", why = "An error", what = "Shows the blocks of the script" },
+  { name = "`circbyline`", item = "circbyline Typed\ncircbyline v1 a 0 2\ncircbyline r1 a 0 1k\ncircbyline .end\nop\nprint v(a)", chapter = "13.5.14", what = "A circuit from a script" },
+  { name = "`codemodel`", item = "codemodel some.cm", chapter = "13.5.15", verdict = "left out", why = "An error; the code models are built in, and compiled code of others is not run", what = "Loads compiled code models" },
+  { name = "`compose name values`", item = "compose x values 1 2 3\nprint x[1] length(x)", chapter = "13.5.16", what = "A vector from numbers" },
+  { name = "`compose name start= stop= step=`", item = "compose x start=1 stop=2 step=0.25\nprint x[1] length(x)", chapter = "13.5.16", what = "A vector of equal steps" },
+  { name = "`compose name lin= start= stop=`", item = "compose x lin=5 start=1 stop=3\nprint x[1] length(x)", chapter = "13.5.16", what = "The same by the number" },
+  { name = "`cutout`", item = "tran 10n 1u 0 10n\nlet cut-tstart=0.2u\nlet cut-tstop=0.5u\ncutout\nprint length(time)", chapter = "13.5.17", tolerance = 0.05, what = "A part of the results over time" },
+  { name = "`dc`", item = "dc v1 0 2 0.5\nprint v(b)[3]", chapter = "13.5.18", what = "`.dc`" },
+  { name = "`define`", item = "define twice(x) 2*x\nop\nprint twice(v(b))", chapter = "13.5.19", what = "A function" },
+  { name = "`deftype`", item = "deftype v apples ap", chapter = "13.5.20", verdict = "missing", why = "An error", what = "A new type of vector" },
+  { name = "`delete`", item = "stop when time=1u\nstop when time=2u\ndelete 1\nstatus", chapter = "13.5.21", what = "Removes what `status` lists" },
+  { name = "`destroy`", item = "op\nop\ndestroy op1\nprint v(b)", chapter = "13.5.22", what = "Forgets a plot" },
+  { name = "`devhelp`", item = "devhelp resistor", chapter = "13.5.23", verdict = "missing", why = "An error; the guide lists them", what = "Parameters of devices" },
+  { name = "`diff`", item = "op\nalter v1 dc = 2\nop\ndiff op1 op2 b", chapter = "13.5.24", what = "Compares two plots" },
+  { name = "`display`", item = "op\ndisplay v(b)", chapter = "13.5.25", ohmic = "voltage, real, 1 long", ngspice = "voltage, real, 1 long", what = "Lists vectors" },
+  { name = "`echo`", item = "echo a b $curplot", chapter = "13.5.26", what = "Prints text" },
+  { name = "`edit`", chapter = "13.5.27", verdict = "left out", why = "It starts a program", unchecked = "it needs a terminal", what = "Opens an editor" },
+  { name = "`fopen fread fclose`", item = "fopen h a.txt r", chapter = "13.5.32", verdict = "left out", why = "An error; a script of someone else could read any file with it", what = "Reads a file line by line" },
+  { name = "`fft`", item = "tran 20n 1.27u 0 20n\nlinearize\nset specwindow=none\nfft v(b)\nprint mag(v(b))[1]", chapter = "13.5.33", tolerance = 0.01, what = "Spectrum" },
+  { name = "`fourier`", item = "tran 10n 4u 0 10n\nfourier 1meg v(b)", chapter = "13.5.35", ohmic = "THD", ngspice = "THD", what = "Harmonics" },
+  { name = "`getcwd`", item = "getcwd", chapter = "13.5.37", ohmic = "Current directory", ngspice = "Current directory", what = "The folder" },
+  { name = "`gnuplot hardcopy iplot plot pyplot xgraph`", item = "op\nplot v(b)", chapter = "13.5.38", verdict = "different", why = "A warning; `ohmic tui` and the web page draw", ohmic = "ohmic tui", what = "Drawings" },
+  { name = "`help`", item = "help", chapter = "13.5.40", verdict = "missing", why = "An error; the guide is on the web", what = "Help" },
+  { name = "`history`", item = "history", chapter = "13.5.41", verdict = "missing", why = "An error; it belongs to the terminal or the drawing windows of ngspice", what = "Earlier commands" },
+  { name = "`inventory`", item = "inventory", chapter = "13.5.42", verdict = "missing", why = "An error", what = "Counts the devices" },
+  { name = "`let`", item = "op\nlet x=2*v(b)\nprint x", chapter = "13.5.44", what = "A vector" },
+  { name = "`linearize`", item = "tran 20n 1u\nlinearize\nprint v(b)[7] length(time)", chapter = "13.5.45", what = "Equal steps" },
+  { name = "`linearize np=`", item = "tran 20n 1u\nlinearize np=16 b\nprint length(time) b[7]", chapter = "13.5.45", what = "A number of steps" },
+  { name = "`linearize np=auto2n`", item = "tran 20n 1u\nlinearize b np=auto2n\nprint length(time) b[7]", chapter = "13.5.45", what = "A number of steps that is a power of 2" },
+  { name = "`listing`", item = "listing", chapter = "13.5.46", ohmic = "r1 a b 1k", ngspice = "r1 a b 1k", what = "The netlist" },
+  { name = "`listing expand` and other arguments", item = "listing expand", chapter = "13.5.46", verdict = "different", why = "The netlist is as written", ohmic = "r1 a b 1k", ngspice = "r1 a b 1k", what = "The netlist without subcircuits" },
+  { name = "`load`", item = "op\nwrite a.raw v(b)\nload a.raw\nprint v(b)", chapter = "13.5.47", ohmic = "v.b. = 1.0+e.00", ngspice = "v.b. = 1.0+e.00", what = "Reads a raw file" },
+  { name = "`mc_source`", item = "mc_source\nop\nprint v(b)", chapter = "13.5.48", what = "Builds the circuit again" },
+  { name = "`meas`", item = "tran 10n 1u 0 10n\nmeas tran m max v(b) from=0.2u to=0.8u\nprint m > out.txt", written = "out.txt", ohmic = "m +=", ngspice = "m +=", chapter = "13.5.49", what = "Measurements" },
+  { name = "`mdump mrdump`", item = "op\nmdump", chapter = "13.5.50", verdict = "missing", why = "An error; the matrix of Ohmic is another one", what = "The matrix of the solver" },
+  { name = "`noise`", item = "noise v(b) v1 dec 2 1k 1meg\nsetplot noise1\nprint onoise_spectrum[2]", chapter = "13.5.52", verdict = "different", why = "Both have the curves in the plot before the totals", ohmic = "onoise_spectrum", ngspice = "onoise_spectrum", what = "`.noise`" },
+  { name = "`op`", item = "op\nprint all", chapter = "13.5.53", what = "Operating point" },
+  { name = "`option`", item = "option reltol=1e-6\nop\nprint v(b)", chapter = "13.5.54", what = "Options" },
+  { name = "`pre_` before a command", item = "pre_set a=1\nop\nprint v(b)", chapter = "13.5.56", what = "Before the netlist is read" },
+  { name = "`pre_osdi osdi`", item = "osdi some.osdi", chapter = "13.5.57", verdict = "left out", why = "An error; Ohmic compiles the Verilog-A source itself and runs no compiled code of others", what = "Compiled Verilog-A" },
+  { name = "`print`", item = "op\nprint v(b) 2*v(b)", chapter = "13.5.58", what = "Prints" },
+  { name = "`print line`, `print col`", item = "op\nprint line v(b)", chapter = "13.5.58", what = "Side by side or below each other" },
+  { name = "`psd`", item = "tran 20n 1.27u 0 20n\nlinearize\npsd 1 v(b)\nprint length(v(b))", chapter = "13.5.59", verdict = "different", why = "The density of Ohmic is that of a unit of frequency and adds up to the mean square", ohmic = "Total", ngspice = "(?i)total", what = "Power density" },
+  { name = "`quit`", item = "op\nprint v(b)\nquit 0\nprint v(a)", chapter = "13.5.61", what = "Ends the script" },
+  { name = "`rehash`", item = "rehash", chapter = "13.5.62", verdict = "left out", why = "An error; it belongs to the terminal or the drawing windows of ngspice", what = "Forgets where programs are" },
+  { name = "`remcirc`", item = "remcirc\nmc_source\nop\nprint v(b)", chapter = "13.5.63", what = "Forgets the circuit" },
+  { name = "`remzerovec`", item = "op\nremzerovec\nprint v(b)", chapter = "13.5.64", what = "Removes empty vectors" },
+  { name = "`reset`", item = "alter v1 dc = 5\nreset\nop\nprint v(b)", chapter = "13.5.65", what = "The netlist again" },
+  { name = "`reshape`", item = "compose x values 1 2 3 4 5 6\nreshape x [2][3]\nprint x[1][2]", chapter = "13.5.66", what = "Rows and columns" },
+  { name = "`resume`", item = "stop when time=0.5u\ntran 10n 1u 0 10n\nalter v1 dc = 1\nresume\nprint time[length(time)-1]", chapter = "13.5.67", what = "Goes on after `stop`" },
+  { name = "`run`", chapter = "13.5.68", deck = "v1 a 0 1\nr1 a b 1k\nr2 b 0 1k\n.op\n.control\nrun\nprint v(b)\n.endc", ohmic = "v.b. = 5.0+e-01", ngspice = "v.b. = 5.0+e-01", what = "The analyses of the netlist" },
+  { name = "`rusage`", item = "rusage time", chapter = "13.5.69", verdict = "missing", why = "A warning", ohmic = "rusage", what = "Time and memory" },
+  { name = "`save`", item = "save v(b)\ntran 10n 1u 0 10n\nprint length(b)\ndisplay", chapter = "13.5.70", ohmic = "b +: voltage", ngspice = "b +: voltage", what = "What to keep" },
+  { name = "`save @dev[param]`", item = "save @r1[i] v(b)\nop\nprint @r1[i]", chapter = "13.5.70", what = "Quantities of devices" },
+  { name = "`sens`", item = "sens v(b)\nprint r1", chapter = "13.5.71", tolerance = 0.01, what = "`.sens`" },
+  { name = "`set`", item = "set x=5\necho $x", chapter = "13.5.72", what = "A variable" },
+  { name = "`set x = ( ... )`", item = "set x = ( a b c )\necho $x[2] $#x $x[2-3]", chapter = "13.5.72", what = "A list" },
+  { name = "`setcs`", item = "setcs x=ABC\necho $x", chapter = "13.5.73", what = "A variable with capitals" },
+  { name = "`setcirc`", item = "setcirc 1\nop\nprint v(b)", chapter = "13.5.74", ohmic = "v.b. = 1.0+e.00", ngspice = "v.b. = 1.0+e.00", what = "Another circuit" },
+  { name = "`setplot`", item = "op\nop\nsetplot op1\necho $curplot", chapter = "13.5.75", what = "Another plot" },
+  { name = "`setscale`", item = "tran 10n 1u 0 10n\nsetscale v(a)\nprint length(v(a))", chapter = "13.5.76", what = "Another scale" },
+  { name = "`setseed`", item = "setseed 3\nop\nprint v(b)", chapter = "13.5.77", what = "Start of the random numbers" },
+  { name = "`settype`", item = "op\nlet x=1\nsettype current x\ndisplay x", chapter = "13.5.78", ohmic = "current, real", ngspice = "current, real", what = "Type of a vector" },
+  { name = "`shell`", item = "shell ls", chapter = "13.5.79", verdict = "different", why = "An error without `--allow-shell`, since a netlist may come from someone else", what = "Starts a program" },
+  { name = "`shift`", item = "set x = ( a b c )\nshift x 2\necho $x", chapter = "13.5.80", what = "Drops the first words of a list" },
+  { name = "`show`", item = "op\nshow r1", chapter = "13.5.81", verdict = "missing", why = "An error; `print @r1[p]` shows one of them", what = "Quantities of devices as a table" },
+  { name = "`showmod`", item = "op\nshowmod r1", chapter = "13.5.82", verdict = "missing", why = "An error", what = "Parameters of models" },
+  { name = "`sndparam sndprint`", item = "sndparam a.wav", chapter = "13.5.83", verdict = "missing", why = "An error; `wrdata` writes the samples as text", what = "Sound files" },
+  { name = "`snload snsave`", item = "tran 10n 1u\nsnsave a.snap", chapter = "13.5.85", verdict = "missing", why = "An error; `stop` and `resume` work within a script", what = "A run that goes on another day" },
+  { name = "`source`", chapter = "13.5.87", deck = "v1 a 0 1\nr1 a 0 1k\n.control\nsource other.cir\nop\nprint v(q)\n.endc", files = { "other.cir" = "Other\nv1 q 0 3\nr1 q 0 1k\n.end\n" }, what = "Another file" },
+  { name = "`sp`", chapter = "13.5.88", deck = "v1 a 0 dc 0 ac 1 portnum 1 z0 50\nv2 b 0 dc 0 ac 0 portnum 2 z0 50\nr1 a b 30\nc1 b 0 1p\n.control\nsp dec 2 1meg 1g\nprint mag(s_2_1)[3]\n.endc", what = "Scattering parameters" },
+  { name = "`spec`", item = "tran 10n 4u 0 10n\nlinearize b\nset specwindow=none\nspec 0 3meg 0.5meg b\nprint mag(b)[2]", chapter = "13.5.89", tolerance = 0.01, what = "Spectrum at chosen frequencies" },
+  { name = "`spec` from a frequency that is no multiple of the step", item = "tran 10n 4.3u 1.13u\nlinearize a\nset specwindow=blackman\nspec 0.3meg 3meg 0.5meg a\nprint mag(a)[1]", chapter = "13.5.89", verdict = "better", why = "ngspice moves the first frequency and spreads the rest over another time", what = "The same" },
+  { name = "`status`", item = "save v(b)\nstop after 5 when time > 1n\nstatus", chapter = "13.5.90", what = "Lists what `save` and `stop` ask for" },
+  { name = "`step`", item = "stop when time=0.2u\ntran 10n 1u 0 10n\nstep 3\nprint length(time)", chapter = "13.5.91", tolerance = 0.1, what = "Goes on for some points" },
+  { name = "`stop when`", item = "stop when time=0.2u\ntran 10n 1u 0 10n\nprint time[length(time)-1]", chapter = "13.5.92", what = "Pauses at a moment" },
+  { name = "`stop when v > x`", item = "stop when v(b) > 0.5\ntran 10n 1u 0 10n\nprint time[length(time)-1]", chapter = "13.5.92", tolerance = 0.1, what = "Pauses at a condition" },
+  { name = "`stop after`", item = "stop after 9\ntran 10n 1u 0 10n\nprint length(time)", chapter = "13.5.92", what = "Pauses after some points" },
+  { name = "`strcmp`", item = "strcmp f abc abc\necho $f", chapter = "13.5.93", what = "Compares texts" },
+  { name = "`strslice`", item = "strslice f abcdef 2 3\necho $f", chapter = "13.5.94", what = "A part of a text" },
+  { name = "`strstr`", item = "strstr f abcdef cd\necho $f", chapter = "13.5.95", what = "Finds a text" },
+  { name = "`sysinfo`", item = "sysinfo", chapter = "13.5.96", verdict = "left out", why = "An error; a script of someone else need not know it", what = "The computer" },
+  { name = "`tf`", item = "tf v(b) v1\nprint transfer_function", chapter = "13.5.97", what = "`.tf`" },
+  { name = "`trace`", item = "trace v(b)\nop", chapter = "13.5.98", verdict = "missing", why = "An error; `save` and `print` show them afterwards", what = "Prints every point during the run" },
+  { name = "`tran`", item = "tran 10n 1u 0 10n\nprint length(time)", chapter = "13.5.99", tolerance = 0.03, what = "`.tran`" },
+  { name = "`transpose`", item = "compose x values 1 2 3 4 5 6\nreshape x [2][3]\ntranspose x\nprint x[2][1]", chapter = "13.5.100", what = "Rows become columns" },
+  { name = "`unalias`", item = "alias one print v(b)\nunalias one\nop\nprint v(b)", chapter = "13.5.101", what = "Forgets such a name" },
+  { name = "`undefine`", item = "define f(x) 2*x\nundefine f\nop\nprint v(b)", chapter = "13.5.102", what = "Forgets a function" },
+  { name = "`unlet`", item = "op\nlet x=1\nunlet x\nprint v(b)", chapter = "13.5.103", what = "Forgets a vector" },
+  { name = "`unset`", item = "set x=1\nunset x\nop\nprint v(b)", chapter = "13.5.104", what = "Forgets a variable" },
+  { name = "`unset *`", item = "set x=1\nunset *\necho $?x", chapter = "13.5.104", what = "Forgets all variables" },
+  { name = "`version`", item = "version", chapter = "13.5.105", ohmic = "ohmic", ngspice = "ngspice", what = "The version" },
+  { name = "`where`", item = "op\nwhere", chapter = "13.5.106", verdict = "missing", why = "An error; a failed analysis names the node itself", what = "The node with trouble" },
+  { name = "`wrdata`", item = "dc v1 0 1 0.5\nwrdata out.data v(b)", chapter = "13.5.107", written = "out.data", what = "Numbers as text" },
+  { name = "`write`", item = "op\nwrite out.raw v(b)\nload out.raw\nprint v(b)", chapter = "13.5.108", ohmic = "v.b. = 1.0+e.00", ngspice = "v.b. = 1.0+e.00", what = "A raw file" },
+  { name = "`wrnodev`", item = "op\nwrnodev out.txt", chapter = "13.5.109", verdict = "different", why = "The same statements below another comment", written = "out.txt", what = "Voltages as `.ic` statements" },
+  { name = "`wrs2p`", chapter = "13.5.110", deck = "v1 a 0 dc 0 ac 1 portnum 1 z0 50\nv2 b 0 dc 0 ac 0 portnum 2 z0 50\nr1 a b 30\n.control\nsp lin 2 1meg 2meg\nwrs2p out.s2p\nprint mag(s_2_1)[0]\n.endc", what = "A Touchstone file" },
+]
+
+[[group]]
+chapter = "13.6, 13.8"
+title = "Blocks and text"
+deck = '''
+v1 a 0 dc 1 ac 1 sin(0.2 1 1meg)
+r1 a b 1k
+c1 b 0 0.1n
+.control
+ITEM
+.endc'''
+entries = [
+  { name = "`while`", item = "let i=0\nwhile i < 3\nlet i=i+1\nend\nprint i", what = "As long as a condition holds" },
+  { name = "`repeat`", item = "let i=0\nrepeat 4\nlet i=i+1\nend\nprint i", what = "A number of times" },
+  { name = "`dowhile`", item = "let i=5\ndowhile i < 3\nlet i=i+1\nend\nprint i", what = "At least once" },
+  { name = "`foreach`", item = "foreach x 1 2 q\necho $x\nend", what = "For every word" },
+  { name = "`if else`", item = "let i=2\nif i=1\necho one\nelse if i=2\necho two\nelse\necho more\nend\nend", verdict = "different", why = "ngspice forgets the `if` after `else` and shows the last text", ohmic = "two", ngspice = "more", what = "A choice" },
+  { name = "`if else end`", item = "let i=2\nif i=1\necho one\nelse\necho two\nend", what = "A choice between two" },
+  { name = "`begin`", item = "begin\necho in\nend", what = "A block that always runs" },
+  { name = "`endif endwhile endrepeat enddowhile endforeach`", item = "repeat 2\nif 1\necho in\nendif\nendrepeat", what = "Other names of `end`" },
+  { name = "`label goto`", item = "let i=0\nlabel again\nlet i=i+1\nif i<3\ngoto again\nend\nprint i", what = "A jump" },
+  { name = "`continue`", item = "foreach x 1 2 3\nif $x=2\ncontinue\nend\necho $x\nend", what = "The next round" },
+  { name = "`break`", item = "foreach x 1 2 3\nif $x=2\nbreak\nend\necho $x\nend", what = "Leaves a loop" },
+  { name = "`$x $&v $?x`", item = "set x=5\nlet v=7\necho $x $&v $?x $?y", what = "Values in the text of a command" },
+  { name = "`> file`, `>> file`", item = "echo a > out.txt\necho b >> out.txt", written = "out.txt", what = "Output into a file" },
+  { name = "Text in backquotes", item = "echo `ls`", verdict = "left out", why = "An error; it starts a program", what = "Output of a program" },
+]
+
+[[group]]
+chapter = "13.7"
+title = "Variables that change something"
+deck = '''
+v1 a 0 dc 1 ac 1 sin(0.2 1 1meg)
+r1 a b 1k
+c1 b 0 0.1n
+.control
+ITEM
+.endc'''
+entries = [
+  { name = "`appendwrite`", item = "op\nset appendwrite\nwrite a.raw v(b)\nwrite a.raw v(b)\nload a.raw\necho $curplot", ohmic = "op", ngspice = "op", what = "`write` adds to a file" },
+  { name = "`csnumprec`", item = "set csnumprec=3\nlet x=pi\necho $&x", what = "Digits of `$&`" },
+  { name = "`curplot curplotname curplottitle`", item = "op\necho $curplot $curplotname", what = "The current plot" },
+  { name = "`curplotdate`", item = "op\nset curplotdate=now\necho $curplotdate", what = "Its date" },
+  { name = "`diff_abstol diff_reltol diff_vntol`", item = "op\nalter v1 dc = 2\nop\nset diff_reltol=1\ndiff op1 op2 b\necho done", what = "Limits of `diff`" },
+  { name = "`filetype`", item = "set filetype=ascii\nop\nwrite a.raw v(b)\nload a.raw\nprint v(b)", ohmic = "v.b. = 1.0+e.00", ngspice = "v.b. = 1.0+e.00", what = "Kind of raw file" },
+  { name = "`nfreqs fourgridsize polydegree nperiods`", item = "set nfreqs=3\ntran 10n 4u 0 10n\nfourier 1meg v(b)", ohmic = "THD", ngspice = "THD", what = "How `fourier` works" },
+  { name = "`inputdir`", item = "op\nprint v(b)", what = "The folder of the netlist" },
+  { name = "`measureprec`", item = "tran 10n 1u 0 10n\nset measureprec=3\nmeas tran m max v(b)", ohmic = "m +=  \\d\\.\\d{3}e", ngspice = "m +=  \\d\\.\\d{3}e", what = "Digits of `meas`" },
+  { name = "`mtimeavgwindow`", item = "op\nprint v(b)", what = "The window of `mtimeavg`" },
+  { name = "`noclobber`", item = "set noclobber\necho a > out.txt\necho b > out.txt", ohmic = "exists", ngspice = "exists", written = "out.txt", what = "`>` and `>>` leave existing files alone" },
+  { name = "`noprintscale nobreak height width numdgt`", item = "set numdgt=3\ndc v1 0 1 0.5\nprint v(b)", ohmic = "1.000e\\+00", ngspice = "1.000e\\+00", what = "Shape of tables" },
+  { name = "`nosort`", item = "op\nset nosort\ndisplay", ohmic = "voltage", ngspice = "voltage", what = "Order of `display`" },
+  { name = "`oscompiled`", item = "echo $oscompiled", what = "The system" },
+  { name = "`rawfile`", item = "op\nset rawfile=q.raw\nwrite\nload q.raw\nprint v(b)", ohmic = "v.b. = 1.0+e.00", ngspice = "v.b. = 1.0+e.00", what = "The usual name of a raw file" },
+  { name = "`rndseed`", item = "op\nprint v(b)", what = "Start of random numbers" },
+  { name = "`shellstatus`", item = "shell false\necho $shellstatus", verdict = "different", why = "It needs `--allow-shell`; Ohmic then gives the exit code itself, ngspice 256 times it", what = "How a program ended" },
+  { name = "`sim_status`", item = "op\necho $sim_status", what = "Whether the last analysis failed" },
+  { name = "`sourcepath`", item = "setcs sourcepath = ( . )\necho $sourcepath", what = "Folders for `source`" },
+  { name = "`specwindow`", item = "tran 20n 1.27u 0 20n\nlinearize\nset specwindow=blackman\nfft v(b)\nprint mag(v(b))[1]", tolerance = 0.02, what = "Window of a spectrum" },
+  { name = "`specwindow=gaussian`, `specwindoworder`", item = "tran 20n 1.27u 0 20n\nlinearize\nset specwindow=gaussian\nfft v(b)", verdict = "missing", why = "An error", what = "Another window" },
+  { name = "`sqrnoise`", item = "set sqrnoise\nnoise v(b) v1 dec 2 1k 1meg\nsetplot noise1\nprint onoise_spectrum[2]", ohmic = "e-1[5-9]", ngspice = "e-1[5-9]", what = "Squares of noise" },
+  { name = "`units`", item = "set units=degrees\nlet x=sin(30)\nprint x", what = "Angles in degrees" },
+  { name = "`wr_singlescale wr_vecnames`", item = "set wr_singlescale\nset wr_vecnames\ndc v1 0 1 0.5\nwrdata out.data v(b) v(a)", written = "out.data", what = "Shape of `wrdata`" },
+  { name = "`auto_bridge`", item = "set auto_bridge=1", verdict = "missing", why = "A warning", ohmic = "auto_bridge", what = "Bridges between analog and digital parts" },
+  { name = "`digital_delay_type`", item = "set digital_delay_type=1", verdict = "missing", why = "A warning", ohmic = "digital_delay_type", what = "Kind of digital delays" },
+  { name = "`enable_noisy_r`", item = "set enable_noisy_r=1", verdict = "missing", why = "A warning", ohmic = "enable_noisy_r", what = "Noise of resistances that are expressions" },
+  { name = "`measoutfile`", item = "set measoutfile=1", verdict = "missing", why = "A warning", ohmic = "measoutfile", what = "A file for measurements" },
+  { name = "`modelcard`", item = "set modelcard=1", verdict = "missing", why = "A warning", ohmic = "modelcard", what = "Another name for `.model`" },
+  { name = "`no_auto_gnd`", item = "set no_auto_gnd=1", verdict = "missing", why = "A warning", ohmic = "no_auto_gnd", what = "`gnd` is no longer ground" },
+  { name = "`nopadding`", item = "set nopadding=1", verdict = "missing", why = "A warning", ohmic = "nopadding", what = "Raw files without filling" },
+  { name = "`noparse`", item = "set noparse=1", verdict = "missing", why = "A warning", ohmic = "noparse", what = "A netlist that is only read" },
+  { name = "`nosavecurrents`", item = "set nosavecurrents=1", verdict = "missing", why = "A warning", ohmic = "nosavecurrents", what = "No currents of devices" },
+  { name = "`nostepsizelimit`", item = "set nostepsizelimit=1", verdict = "missing", why = "A warning", ohmic = "nostepsizelimit", what = "Longer steps" },
+  { name = "`nosubckt`", item = "set nosubckt=1", verdict = "missing", why = "A warning", ohmic = "nosubckt", what = "Subcircuits stay as they are" },
+  { name = "`notrnoise`", item = "set notrnoise=1", verdict = "missing", why = "A warning", ohmic = "notrnoise", what = "No noise over time" },
+  { name = "`plainlet`", item = "set plainlet=1", verdict = "missing", why = "A warning", ohmic = "plainlet", what = "`let` without expressions" },
+  { name = "`plainwrite`", item = "set plainwrite=1", verdict = "missing", why = "A warning", ohmic = "plainwrite", what = "`write` without expressions" },
+  { name = "`rsdiode`", item = "set rsdiode=1", verdict = "missing", why = "A warning", ohmic = "rsdiode", what = "A resistance for all diodes" },
+  { name = "`strict_errorhandling`", item = "set strict_errorhandling=1", verdict = "missing", why = "A warning", ohmic = "strict_errorhandling", what = "Ends at the first error" },
+  { name = "`subend`", item = "set subend=1", verdict = "missing", why = "A warning", ohmic = "subend", what = "Another name for `.ends`" },
+  { name = "`subinvoke`", item = "set subinvoke=1", verdict = "missing", why = "A warning", ohmic = "subinvoke", what = "Another letter for `x`" },
+  { name = "`substart`", item = "set substart=1", verdict = "missing", why = "A warning", ohmic = "substart", what = "Another name for `.subckt`" },
+  { name = "`wr_onespace`", item = "set wr_onespace=1", verdict = "missing", why = "A warning", ohmic = "wr_onespace", what = "One space between numbers" },
+  { name = "`xtrtol`", item = "set xtrtol=1", verdict = "missing", why = "A warning", ohmic = "xtrtol", what = "`trtol` with code models" },
+]
+
+[[group]]
+chapter = "13.7"
+title = "Variables of the terminal and of drawings"
+entries = [
+  { name = "`altshow`", verdict = "left out", why = "It belongs to the terminal or the drawing windows of ngspice", unchecked = "nothing of it is in the results", what = "How ngspice looks or talks" },
+  { name = "`askquit`", verdict = "left out", why = "It belongs to the terminal or the drawing windows of ngspice", unchecked = "nothing of it is in the results", what = "How ngspice looks or talks" },
+  { name = "`brief`", verdict = "left out", why = "It belongs to the terminal or the drawing windows of ngspice", unchecked = "nothing of it is in the results", what = "How ngspice looks or talks" },
+  { name = "`cpdebug`", verdict = "left out", why = "It belongs to the terminal or the drawing windows of ngspice", unchecked = "nothing of it is in the results", what = "How ngspice looks or talks" },
+  { name = "`debug`", verdict = "left out", why = "It belongs to the terminal or the drawing windows of ngspice", unchecked = "nothing of it is in the results", what = "How ngspice looks or talks" },
+  { name = "`device`", verdict = "left out", why = "It belongs to the terminal or the drawing windows of ngspice", unchecked = "nothing of it is in the results", what = "How ngspice looks or talks" },
+  { name = "`echo`", verdict = "left out", why = "It belongs to the terminal or the drawing windows of ngspice", unchecked = "nothing of it is in the results", what = "How ngspice looks or talks" },
+  { name = "`editor`", verdict = "left out", why = "It belongs to the terminal or the drawing windows of ngspice", unchecked = "nothing of it is in the results", what = "How ngspice looks or talks" },
+  { name = "`gridsize gridstyle`", verdict = "left out", why = "It belongs to the terminal or the drawing windows of ngspice", unchecked = "nothing of it is in the results", what = "How ngspice looks or talks" },
+  { name = "`hcopydev hcopydevtype hcopyfont hcopyfontsize hcopyscale hcopywidth hcopyheight hcopypscolor hcopypstxcolor`", verdict = "left out", why = "It belongs to the terminal or the drawing windows of ngspice", unchecked = "nothing of it is in the results", what = "How ngspice looks or talks" },
+  { name = "`history histsubst`", verdict = "left out", why = "It belongs to the terminal or the drawing windows of ngspice", unchecked = "nothing of it is in the results", what = "How ngspice looks or talks" },
+  { name = "`interactive batchmode sharedmode program`", verdict = "left out", why = "It belongs to the terminal or the drawing windows of ngspice", unchecked = "nothing of it is in the results", what = "How ngspice looks or talks" },
+  { name = "`lprplot5 lprps`", verdict = "left out", why = "It belongs to the terminal or the drawing windows of ngspice", unchecked = "nothing of it is in the results", what = "How ngspice looks or talks" },
+  { name = "`moremode`", verdict = "left out", why = "It belongs to the terminal or the drawing windows of ngspice", unchecked = "nothing of it is in the results", what = "How ngspice looks or talks" },
+  { name = "`ngdebug nginfo noisyxspice`", verdict = "left out", why = "It belongs to the terminal or the drawing windows of ngspice", unchecked = "nothing of it is in the results", what = "How ngspice looks or talks" },
+  { name = "`noasciiplotvalue nolegend nounits`", verdict = "left out", why = "It belongs to the terminal or the drawing windows of ngspice", unchecked = "nothing of it is in the results", what = "How ngspice looks or talks" },
+  { name = "`noglob nonomatch`", verdict = "left out", why = "It belongs to the terminal or the drawing windows of ngspice", unchecked = "nothing of it is in the results", what = "How ngspice looks or talks" },
+  { name = "`num_threads`", verdict = "left out", why = "It belongs to the terminal or the drawing windows of ngspice", unchecked = "nothing of it is in the results", what = "How ngspice looks or talks" },
+  { name = "`osdi_enabled xspice_enabled`", verdict = "left out", why = "It belongs to the terminal or the drawing windows of ngspice", unchecked = "nothing of it is in the results", what = "How ngspice looks or talks" },
+  { name = "`plainplot plotstyle pointchars polysteps`", verdict = "left out", why = "It belongs to the terminal or the drawing windows of ngspice", unchecked = "nothing of it is in the results", what = "How ngspice looks or talks" },
+  { name = "`prompt`", verdict = "left out", why = "It belongs to the terminal or the drawing windows of ngspice", unchecked = "nothing of it is in the results", what = "How ngspice looks or talks" },
+  { name = "`remote_shell rhost rprogram spicepath`", verdict = "left out", why = "It belongs to the terminal or the drawing windows of ngspice", unchecked = "nothing of it is in the results", what = "How ngspice looks or talks" },
+  { name = "`renumber`", verdict = "left out", why = "It belongs to the terminal or the drawing windows of ngspice", unchecked = "nothing of it is in the results", what = "How ngspice looks or talks" },
+  { name = "`silent_fileio`", verdict = "left out", why = "It belongs to the terminal or the drawing windows of ngspice", unchecked = "nothing of it is in the results", what = "How ngspice looks or talks" },
+  { name = "`term`", verdict = "left out", why = "It belongs to the terminal or the drawing windows of ngspice", unchecked = "nothing of it is in the results", what = "How ngspice looks or talks" },
+  { name = "`ticchar ticmarks ticlist`", verdict = "left out", why = "It belongs to the terminal or the drawing windows of ngspice", unchecked = "nothing of it is in the results", what = "How ngspice looks or talks" },
+  { name = "`unixcom`", verdict = "left out", why = "It belongs to the terminal or the drawing windows of ngspice", unchecked = "nothing of it is in the results", what = "How ngspice looks or talks" },
+  { name = "`wfont wfont_size win_console x11lineararcs xbrushwidth xgridwidth xfont xfont_size`", verdict = "left out", why = "It belongs to the terminal or the drawing windows of ngspice", unchecked = "nothing of it is in the results", what = "How ngspice looks or talks" },
+]
+
+[[group]]
+chapter = "12"
+title = "Starting the program"
+entries = [
+  { name = "`-b`, `-o`, `-r`", verdict = "different", why = "`ohmic run` is that, and `--output` writes a file", unchecked = "options of the command line", what = "A run without a terminal" },
+  { name = "`-a -c -D -h -i -n -p -q -s -t -v`", verdict = "different", why = "`ohmic --help` lists those of Ohmic; there is no pipe mode, but a server", unchecked = "options of the command line", what = "Other options" },
+  { name = "`spinit .spiceinit`", verdict = "different", why = "Only `set ngbehavior` of a `.spiceinit` beside the netlist counts, with a note. A netlist means the same on every computer", unchecked = "the tests of the program cover it", what = "Files read at the start" },
+  { name = "`SPICE_LIB_DIR` and other variables of the environment", verdict = "left out", why = "The same reason", unchecked = "Ohmic reads none of them", what = "Where files are" },
+  { name = "`ngbehavior`: `ps lt hs ki a spe`", verdict = "different", why = "`.options dialect=pspice`, `ltspice` and `hspice`; those of KiCad and Spectre are missing", unchecked = "the [guide to dialects](guide/dialects.md) has its own tests", what = "Compatibility modes" },
+  { name = "OpenMP, `num_threads`", verdict = "different", why = "`--jobs` runs the points of a sweep beside each other", unchecked = "it changes no results", what = "Several cores" },
+]
+
+[[group]]
+chapter = "14, 15, 16"
+title = "Windows, files and libraries"
+entries = [
+  { name = "Windows of 14.1 to 14.4, SVG, PostScript and PNG", verdict = "different", why = "The web page and `ohmic tui` draw", unchecked = "drawings", what = "Drawings" },
+  { name = "`ngSpice_...` functions of the shared library", verdict = "different", why = "The crates of Ohmic, the Python package and the server have other functions", unchecked = "only a program can call them", what = "ngspice in another program" },
+  { name = "TCLspice", verdict = "left out", why = "The Python package is in its place", unchecked = "another program", what = "Commands for Tcl" },
+  { name = "Integration in KiCad, Xschem, Qucs-S and others", verdict = "missing", why = "They call ngspice by its library or its command line", unchecked = "other programs", what = "Drawings of circuits" },
+]

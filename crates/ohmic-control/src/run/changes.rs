@@ -25,6 +25,13 @@ impl Interpreter<'_> {
     /// `alter device value`, `alter device parameter = value` or
     /// `alter @device[parameter] = value`.
     fn alter(&mut self, text: &str) -> Done {
+        if let Some((device, pairs)) = old_pairs(text) {
+            let pairs = pairs.into_iter().map(|(name, value)| Ok((name, self.number(&value)?)));
+            for (name, value) in pairs.collect::<Result<Vec<_>, String>>()? {
+                self.simulator.alter(&device, Some(&name), &[value])?;
+            }
+            return Ok(());
+        }
         let (device, parameter, value) = target(text)?;
         let values = self.numbers(value)?;
         self.simulator.alter(&device, parameter.as_deref(), &values)
@@ -32,7 +39,22 @@ impl Interpreter<'_> {
 
     /// Like `alter`, for one or more models: `altermod m1 m2 vto = 0.7`.
     fn alter_model(&mut self, text: &str) -> Done {
-        let (left, value) = text.split_once('=').ok_or(MODEL_USAGE)?;
+        let Some((left, value)) = text.split_once('=') else {
+            // The old style: `altermod qm bf 200`.
+            let (model, pairs) = old_pairs(text).ok_or(MODEL_USAGE)?;
+            let pairs = pairs.into_iter().map(|(name, value)| Ok((name, self.number(&value)?)));
+            let pairs = pairs.collect::<Result<Vec<_>, String>>()?;
+            return pairs
+                .iter()
+                .try_for_each(|(name, value)| self.simulator.alter_model(&model, name, *value));
+        };
+        if words(left).last().is_some_and(|word| word == "file") {
+            return Err(
+                "`altermod ... file=` is not supported; `source` a netlist with the other \
+                        models"
+                    .to_owned(),
+            );
+        }
         let value = self.number(value)?;
         let mut names = Vec::new();
         let parameter = if let Some((model, parameter)) = bracketed(left.trim()) {
@@ -76,6 +98,21 @@ impl Interpreter<'_> {
 }
 
 const MODEL_USAGE: &str = "expected `altermod model parameter = value`";
+
+/// Splits `device name value name value`, the old style without `=`.
+fn old_pairs(text: &str) -> Option<(String, Vec<(String, String)>)> {
+    if text.contains(['=', '[', '(']) {
+        return None;
+    }
+    let words = words(text);
+    let (device, rest) = words.split_first()?;
+    let (pairs, []) = rest.as_chunks::<2>() else { return None };
+    let is_name = |name: &str| name.starts_with(char::is_alphabetic);
+    let is_list = !pairs.is_empty() && pairs.iter().all(|[name, _]| is_name(name));
+    is_list.then(|| {
+        (device.clone(), pairs.iter().map(|[name, value]| (name.clone(), value.clone())).collect())
+    })
+}
 
 /// Splits `@device[parameter]`.
 fn bracketed(text: &str) -> Option<(&str, &str)> {

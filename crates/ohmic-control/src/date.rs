@@ -10,7 +10,7 @@ const MONTHS: [&str; 12] =
 /// without a further dependency.
 pub(crate) fn now() -> String {
     let elapsed = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
-    format(elapsed.as_secs())
+    format!("{} UTC", format(elapsed.as_secs()))
 }
 
 /// Seconds since 1970 as `Fri Dec 25 17:48:07  2026`.

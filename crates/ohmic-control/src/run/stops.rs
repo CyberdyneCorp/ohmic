@@ -1,0 +1,93 @@
+//! Commands that pause analyses and go on with them: `stop`, `step`, `resume`, and `status` and
+//! `delete`, which list and remove what `stop` and `save` ask for.
+
+use std::fmt::Write;
+
+use super::{Done, Interpreter};
+use crate::pausing::{Pausing, Stop};
+
+/// What `status` lists.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum Request {
+    /// A result to keep.
+    Save(String),
+    Stop(Stop),
+}
+
+impl Interpreter<'_> {
+    pub(super) fn stop_command(&mut self, keyword: &str, text: &str) -> Option<Done> {
+        Some(match keyword {
+            "stop" => Stop::parse(text).map(|stop| self.ask(Request::Stop(stop))),
+            "status" => {
+                let mut list = String::new();
+                for (number, request) in &self.requests {
+                    let _ = match request {
+                        Request::Save(name) => writeln!(list, "{number:<4} save {name}"),
+                        Request::Stop(stop) => writeln!(list, "{number:<4} {stop}"),
+                    };
+                }
+                self.print(&list);
+                Ok(())
+            }
+            "delete" => self.delete(text),
+            "resume" if text.is_empty() => {
+                self.prepare_pauses(None);
+                let outcome = self.simulator.resume();
+                self.keep(outcome)
+            }
+            "resume" => Err("`resume` takes nothing".to_owned()),
+            "step" => self.step(text),
+            _ => return None,
+        })
+    }
+
+    /// Adds to what `status` lists, unless it is there.
+    pub(super) fn ask(&mut self, request: Request) {
+        if self.requests.iter().all(|(_, known)| *known != request) {
+            self.request_count += 1;
+            self.requests.push((self.request_count, request));
+        }
+    }
+
+    /// Tells the simulator where to pause next.
+    pub(super) fn prepare_pauses(&mut self, steps: Option<usize>) {
+        let stops = self.requests.iter().filter_map(|(_, request)| match request {
+            Request::Stop(stop) => Some(stop.clone()),
+            Request::Save(_) => None,
+        });
+        self.simulator.pause_at(Pausing { stops: stops.collect(), steps });
+    }
+
+    /// `step 3`: goes on for some points, or starts the analyses of the netlist.
+    fn step(&mut self, text: &str) -> Done {
+        let count = if text.is_empty() { Some(1) } else { text.parse().ok() };
+        let count = count.filter(|count| *count > 0);
+        let count = count.ok_or_else(|| format!("`{text}` is not a number of points"))?;
+        self.prepare_pauses(Some(count));
+        let outcome = if self.simulator.is_waiting() {
+            self.simulator.resume()
+        } else {
+            self.simulator.run_netlist()
+        };
+        self.keep(outcome)
+    }
+
+    /// `delete 1 2` or `delete all`.
+    fn delete(&mut self, text: &str) -> Done {
+        if text == "all" {
+            self.requests.clear();
+            return Ok(());
+        }
+        if text.is_empty() {
+            return Err("name the numbers that `status` shows, or `all`".to_owned());
+        }
+        for word in text.split_whitespace() {
+            let before = self.requests.len();
+            self.requests.retain(|(number, _)| word.parse() != Ok(*number));
+            if self.requests.len() == before {
+                return Err(format!("`status` shows no number {word}"));
+            }
+        }
+        Ok(())
+    }
+}

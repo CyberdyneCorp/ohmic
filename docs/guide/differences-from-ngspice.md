@@ -1,13 +1,13 @@
 # Differences from ngspice
 
 Most netlists for the supported elements and analyses run unchanged. This page lists what does not. Another one shows what becomes of
-each of the [example netlists of ngspice](../ngspice-examples.md).
+each of the [example netlists of ngspice](../ngspice-examples.md), and a third one goes through [its manual](../ngspice-manual.md) item by item.
 
 ## Not supported
 
 These are errors that name the statement, unless noted.
 
-- In [scripts](scripts.md): drawing, text in backquotes, and less common commands.
+- In [scripts](scripts.md): drawing, text in backquotes, and less common commands, such as `show`, `trace`, `snsave` and `snload`.
 - The XSPICE code models `d_process`, which starts another program, and `d_cosim`, which loads machine code. A
   [digital module in Verilog](verilog.md) needs neither. Ohmic has the [others](mixed-signal.md), without
   `model=1` of `mlin`, `model=2` and `3` of `cpmlin` and `msopen_model=2`, which have no published meaning there.
@@ -281,8 +281,12 @@ These are errors that name the statement, unless noted.
 | Flicker noise of a `vdmos` with `m` and `af` other than 1 | `kf` times the current of all `m` transistors to the power `af` | `m` times the noise of one transistor, as for transistors drawn one by one: 4.3 % more voltage noise at one test point |
 | Breakdown of the body diode of a `vdmos` | `ibv` is that of all `m` transistors, and is missed when the saturation current is not small | `ibv` flows at `bv` in each |
 | Reverse operation of a `vdmos` with `lambda` | The channel generates power beyond `-1/lambda` volts | Its current stops at zero |
+| `rshunt` | Also from the nodes inside devices, as behind the `rs` of a diode | From the nodes of the netlist, like `cshunt` in both programs |
+| `m` in a `.model` of `R`, `C` or `L` | No effect, although its manual lets a model have the parameters of its elements | Holds for every element that gives no `m` |
 | `dtemp` of a `vdmos` with `thermal` | Has no effect | Raises the ambient behind `rthca`, as `temp` does in both programs |
 | Heat of a `vdmos` | Without that of `rds`; none at all if `rthjc` is not given | With it; `rthjc` is 1 by default |
+| Recombination in a diode (`isr`) | `.ac` does not have the slope of `.dc`: 5 % too much at 0.6 V in one diode. In reverse the current does not grow with the depletion layer | The derivative, and a current that grows |
+| A diode with `thermal` in `.ac` | Leaves out `cth0`: the temperature follows at once at any frequency | It follows as in `.tran` |
 | `ibvl`, `nbvl`, `tikf` and `tbv2` of a diode | No effect, with a warning | They act, as in PSpice |
 | Quasi-saturation (`rco`) of a bipolar transistor with `area` | The layer does not get the size of the transistor | It does |
 | Quasi-saturation with a current out of the collector | `rco` is a plain resistor | The same equation in both directions |
@@ -348,12 +352,16 @@ they start depends on the time steps, in ngspice as well. These differ:
 | --- | --- | --- |
 | Exit code after a command failed | 0 | 1, unless `quit` gives another |
 | `shell` | Starts the program | Error without `--allow-shell` |
+| Files outside the folder of the netlist, by a script or a Verilog module | Writes them | Error without `--allow-write` |
 | `write` over the netlist | Replaces it | Error |
 | `print a b` when `a` has no value | Prints nothing | Prints `b` |
 | `foreach x ( 1 2 )` | The parentheses are values too | They are left out |
 | `log10` of a complex number | The imaginary part is that of `ln` | Both parts divided by ln 10 |
 | `unwrap` with `units=degrees` | The first value stays in radians | Degrees |
 | `ifft(fft(x))` | Mixes in an imaginary part | `x`, as real numbers |
+| `spec` | Moves the first frequency to a multiple of the step, and is wrong when the time is no multiple of 1/step | The frequencies asked for |
+| `linearize` beyond the last time | Values without meaning | The last value, with a warning |
+| `shellstatus` | 256 for a program that ends with 1 | 1 |
 | `mtimeavg(x)` | Not a mean: a constant 1 gave 1.4 with the usual window, and 2.2 with half of it | The mean over the window |
 | `psd` | Its total counts the window: 1.5 times too much for white noise with the usual one. It also counts the zeros that fill the samples up to a power of two: 1.28 times too much for 401 samples | The density of the signal. Both agree without a window and with a power of two |
 | `cutout` | Leaves out the last row | Keeps every row up to `cut-tstop` |
@@ -369,6 +377,7 @@ they start depends on the time steps, in ngspice as well. These differ:
 | `circbyline` without `.end` | Nothing happens | Error |
 | `wrs2p` | Seven digits | All digits |
 | Titles | In lower case | As written |
+| Dates | Local time | UTC, and they say so |
 
 `==`, `!=`, `&&`, `||` and `**` also work in the expressions of scripts, where ngspice reports an error.
 

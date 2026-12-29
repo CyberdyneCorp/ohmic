@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use ohmic_base::{CancelToken, Dialect};
 use ohmic_control::{
     Console, Ending, Interpreter, Line, Outcome, Permissions, Place, Report, Script, Simulator,
+    WriteAccess,
 };
 use ohmic_results::{Openings, Quantity, Table, TableInfo, Variable};
 
@@ -34,8 +35,8 @@ impl Notes {
         let columns = vec![vec![0.0, 1.0, 2.0, 3.0], vec![0.0, 1.0, 4.0, 9.0]];
         Outcome {
             tables: vec![Table { info, columns, complete: true, openings: Openings::default() }],
-            error: None,
             transient: Some([0.5, 0.0, 3.0]),
+            ..Outcome::default()
         }
     }
 }
@@ -183,6 +184,11 @@ fn lines(text: &str) -> Vec<Line> {
         .collect()
 }
 
+/// Lets scripts write their files into the folders of the tests.
+fn anywhere() -> Permissions {
+    Permissions { writes: WriteAccess::anywhere(), ..Permissions::default() }
+}
+
 fn run_on(notes: &mut Notes, text: &str, permissions: Permissions) -> (Report, Shown) {
     let mut shown = Shown::default();
     let cancel = CancelToken::default();
@@ -192,7 +198,7 @@ fn run_on(notes: &mut Notes, text: &str, permissions: Permissions) -> (Report, S
 }
 
 fn run(text: &str) -> (Report, Shown) {
-    run_on(&mut Notes::default(), text, Permissions::default())
+    run_on(&mut Notes::default(), text, anywhere())
 }
 
 /// The output of a script that must have no errors.
@@ -298,7 +304,7 @@ fn results_become_plots_and_print_shows_the_scale() {
     let mut notes = Notes::default();
     let text = "tran 1 3\nprint v(out)\nprint out[2] @r1[i]\nrun\necho $curplot $plots\n\
                 setplot tran1\necho $curplot $&tran2.out[3]";
-    let (report, shown) = run_on(&mut notes, text, Permissions::default());
+    let (report, shown) = run_on(&mut notes, text, anywhere());
     assert_eq!(shown.errors, [""; 0]);
     assert!(report.simulated);
     assert_eq!(notes.asked, ["tran 1 3", "run"]);
@@ -313,7 +319,7 @@ fn results_become_plots_and_print_shows_the_scale() {
 fn a_warning_about_results_appears_once() {
     let mut notes = Notes { trouble: Some("`a` floats".to_owned()), ..Notes::default() };
     let text = "foreach x 1 2 3\ntran 1 3\nend\nprint @r1[i]\nop";
-    let (report, shown) = run_on(&mut notes, text, Permissions::default());
+    let (report, shown) = run_on(&mut notes, text, anywhere());
     assert_eq!((report.errors, &shown.warnings[..]), (0, &["`a` floats".to_owned()][..]));
 }
 
@@ -322,7 +328,7 @@ fn changes_reach_the_simulator() {
     let mut notes = Notes::default();
     let text = "let r = 2k\nalter R1 = r\nalter @r1[tc1] = 0.1\nalter v1 dc = 5\naltermod dm is = 1f\n\
                 alterparam x = 3\nalter @v1[pulse] = [ 0 1 2n ]\nreset";
-    let (_, shown) = run_on(&mut notes, text, Permissions::default());
+    let (_, shown) = run_on(&mut notes, text, anywhere());
     assert_eq!(shown.errors, [""; 0]);
     let asked = [
         "alter r1 None [2000.0]",
@@ -344,7 +350,7 @@ fn errors_name_the_line_and_the_script_goes_on() {
         "s:1: there is no command `nosuch`",
         "s:2: there is no vector `nothing`",
         "s:3: it is bad",
-        "s:4: the command `show` of ngspice is not supported",
+        "s:4: `show` is not supported; `print @r1[p]` shows a quantity of a device",
         "s:5: there is no variable `nope`",
     ];
     assert_eq!(shown.errors, expected);
@@ -378,7 +384,7 @@ fn programs_start_only_with_permission() {
     }
     let (_, shown) = run("echo `echo hi`");
     assert!(shown.errors[0].contains("backquotes"), "{:?}", shown.errors);
-    let permissions = Permissions { programs: true, ..Permissions::default() };
+    let permissions = Permissions { programs: true, ..anywhere() };
     let (_, shown) = run_on(&mut Notes::default(), "shell exit 3", permissions);
     assert_eq!(shown.errors.len(), 1, "{:?}", shown.errors);
 }
@@ -399,7 +405,7 @@ fn files_are_written_but_never_over_the_netlist() {
         data = at("data.txt"),
         raw = at("out.raw"),
     );
-    let (_, shown) = run_on(&mut notes, &text, Permissions::default());
+    let (_, shown) = run_on(&mut notes, &text, anywhere());
     assert_eq!(shown.errors.len(), 3, "{:?}", shown.errors);
     assert_eq!(std::fs::read_to_string(&deck).unwrap(), "the deck");
     assert_eq!(std::fs::read_to_string(folder.join("out.txt")).unwrap(), "first\nsecond\n");
@@ -444,8 +450,7 @@ fn an_endless_loop_can_be_interrupted() {
         other.cancel();
     });
     let script = Script::parse(&lines("while 1\nend"));
-    let report =
-        Interpreter::new(&mut notes, &mut shown, &cancel, Permissions::default()).run(&script);
+    let report = Interpreter::new(&mut notes, &mut shown, &cancel, anywhere()).run(&script);
     stopper.join().unwrap();
     assert_eq!(report.ending, Ending::Interrupted);
 }
@@ -494,7 +499,7 @@ fn transpose_swaps_rows_and_columns() {
 fn alter_takes_a_waveform_with_or_without_an_equals_sign() {
     let mut notes = Notes::default();
     let text = "alter @v1[sin] = [ 0 3 1k ]\nalter @V1[sin] [ 0 3 1k ]";
-    let (_, shown) = run_on(&mut notes, text, Permissions::default());
+    let (_, shown) = run_on(&mut notes, text, anywhere());
     assert_eq!(shown.errors, [""; 0]);
     assert_eq!(notes.asked, ["alter v1 Some(\"sin\") [0.0, 3.0, 1000.0]"; 2]);
 }
@@ -525,7 +530,7 @@ fn circuits_are_listed_chosen_copied_and_typed() {
     let text = "setcirc\nsetcirc 1\nsetcirc 0\nsetcirc two\nsetseed 5\nmc_source\nremcirc\n\
                 set r = 2k\ncircbyline A Title\ncircbyline B1 a 0 v={1>0}\ncircbyline R1 a 0 $r\n\
                 circbyline .END\ncircbyline left";
-    let (_, shown) = run_on(&mut notes, text, Permissions::default());
+    let (_, shown) = run_on(&mut notes, text, anywhere());
     assert_eq!(shown.out, "List of circuits loaded:\n\t1\tNew\nCurrent\t2\tFake\n");
     assert_eq!(shown.errors.len(), 3, "{:?}", shown.errors);
     assert!(shown.errors[2].contains(".end"), "{:?}", shown.errors);
@@ -606,4 +611,109 @@ fn a_moving_mean_has_a_window() {
         output("tran 1 3\nset mtimeavgwindow=100\nlet a = mtimeavg(v(out))\nprint a[0] mean(a)");
     let values: Vec<&str> = shown.lines().filter_map(|line| line.split(" = ").nth(1)).collect();
     assert_eq!(values[0], values[1], "{shown}");
+}
+
+/// The numbers are those of ngspice 47.
+#[test]
+fn texts_are_searched_and_cut() {
+    let text = "strstr r hello \"\"\necho $r\nstrstr r hello xx\necho $r\nstrstr r hello lo\necho $r\n\
+                strslice s hello 3 9\necho $s\nstrslice s hello -4 2\necho $s\n\
+                set l = ( a b c d )\nshift l\necho $l\nshift l 2\necho $l\nset argv = ( x y )\n\
+                shift\necho $argv\nstrcmp f a b\necho $f";
+    assert_eq!(output(text), "5\n-1\n3\nlo\nel\nb c d\nd\ny\n-1\n");
+    for wrong in ["strstr r", "strslice s ab 3 1", "strslice s ab -3 1", "shift nothing"] {
+        assert_eq!(run(wrong).1.errors.len(), 1, "{wrong}");
+    }
+}
+
+#[test]
+fn aliases_stand_for_commands() {
+    let text = "alias say echo so\nsay A B\nalias say\nalias both alterparam P =\nboth 3";
+    let mut notes = Notes::default();
+    let (_, shown) = run_on(&mut notes, text, anywhere());
+    assert_eq!((shown.out.as_str(), shown.errors.len()), ("so a b\nsay\techo so\n", 0));
+    assert_eq!(notes.asked, ["alterparam p 3"]);
+    let (_, shown) = run("alias say echo so\nunalias say other\nsay a\nalias echo echo x\necho y");
+    assert_eq!((shown.out.as_str(), shown.errors.len()), ("x y\n", 1));
+}
+
+/// ngspice 47 prints the same line and has an error for the loop.
+#[test]
+fn aliases_may_stand_for_aliases() {
+    let text = "alias p q 1\nalias q r 2\nalias r echo r\np 3\nalias x y\nalias y x\nx\necho on";
+    let (_, shown) = run(text);
+    assert_eq!(shown.out, "r 2 1 3\non\n");
+    assert_eq!(shown.errors.len(), 1);
+    assert!(shown.errors[0].contains("leads back to itself"), "{:?}", shown.errors);
+    let (_, shown) = run("alias p echo p\nunalias *\np\nalias");
+    assert_eq!((shown.out.as_str(), shown.errors.len()), ("", 1));
+}
+
+#[test]
+fn the_old_style_changes_several_parameters() {
+    let mut notes = Notes::default();
+    let text = "alter q1 area 2 temp 30\naltermod qm bf 200 is 1f\naltermod qm file = more.txt";
+    let (_, shown) = run_on(&mut notes, text, anywhere());
+    let expected = [
+        "alter q1 Some(\"area\") [2.0]",
+        "alter q1 Some(\"temp\") [30.0]",
+        "altermod qm bf 200",
+        "altermod qm is 0.000000000000001",
+    ];
+    assert_eq!(notes.asked, expected);
+    assert!(shown.errors[0].contains("`altermod ... file=` is not supported"));
+}
+
+#[test]
+fn plots_are_compared_and_emptied() {
+    let text = "tran 1\ntran 1\ndiff tran1 tran2\nlet out[2] = 5\nlet more = 1\ndiff tran1 tran2\n\
+                diff tran1 tran2 time\nunlet all\ndisplay";
+    let out = output(text);
+    assert!(out.starts_with(
+        "more of tran2 is not in tran1\ntran1.out[2] = 4.000000e+00    tran2.out[2] = 5.000000e+00\n"
+    ));
+    assert!(out.contains("time ") && !out.contains("    out "), "{out}");
+}
+
+#[test]
+fn linearize_takes_a_number_of_points() {
+    let text = "tran 1\nlinearize np=4\necho $&length(time) $&time[3]\nsetplot tran1\n\
+                linearize np=auto2n out\necho $&length(time) $&time[7] $&out[7]";
+    let (_, shown) = run(text);
+    assert_eq!(shown.out, "4 1.5\n8 3.5 9\n");
+    assert!(shown.warnings[0].contains("after the end of the results"), "{:?}", shown.warnings);
+}
+
+#[test]
+fn the_number_of_points_may_follow_the_vectors() {
+    let text = "tran 1\nlinearize out np=4\necho $&length(time)\nsetplot tran1\n\
+                linearize out np = auto2n\necho $&length(time) $&out[7]";
+    let (_, shown) = run(text);
+    assert_eq!((shown.out.as_str(), shown.errors.len()), ("4\n8 9\n", 0));
+}
+
+#[test]
+fn variables_change_how_results_are_shown() {
+    let listed = output("tran 1\nset nosort\ndisplay");
+    assert!(listed.find("time ") < listed.find("out "), "{listed}");
+    let listed = output("tran 1\ndisplay");
+    assert!(listed.find("time ") > listed.find("out "), "{listed}");
+    let measured = output("tran 1\nset measureprec=2\nmeas tran top max v(out)");
+    assert_eq!(measured.trim_end(), "top                 =  9.00e+00");
+    assert_eq!(output("set x=1\nunset *\necho $?x"), "0\n");
+    let (_, shown) = run("set xtrtol=7\nset mine=7");
+    assert_eq!(shown.warnings, ["`set xtrtol` has no effect"]);
+}
+
+#[test]
+fn noclobber_protects_files() {
+    let folder = std::env::temp_dir().join(format!("ohmic-noclobber-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let file = folder.join("a.txt");
+    let name = file.display();
+    let text = format!("echo a > {name}\nset noclobber\necho b > {name}\necho c >> {name}");
+    let (_, shown) = run(&text);
+    let kept = std::fs::read_to_string(&file).unwrap();
+    std::fs::remove_dir_all(&folder).unwrap();
+    assert_eq!((kept.as_str(), shown.errors.len()), ("a\n", 2));
 }

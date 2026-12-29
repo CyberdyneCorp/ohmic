@@ -1,5 +1,6 @@
 //! Statements that start with a dot, other than definitions.
 
+mod additions;
 mod analysis;
 mod output;
 mod periodic;
@@ -14,6 +15,8 @@ use std::sync::Arc;
 use ohmic_base::{Dialect, Span, Unknown};
 use ohmic_device::AnalysisSpec;
 use ohmic_syntax::{Command, Statement, Value};
+
+pub(crate) use additions::Additions;
 
 use crate::args::Flat;
 use crate::code;

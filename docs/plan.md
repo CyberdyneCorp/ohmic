@@ -328,6 +328,23 @@ a run with one that was kept, and the page has a layout for phones.
 The lessons of the [tutorial](tutorial/README.md) run on their pages by themselves, with sliders, steps to try, questions that the
 simulation checks, and voltages and charges on the drawings. Comments in the Markdown describe all of these, and the tests run them.
 
+### Devices from other crates
+
+Every unknown is a voltage or a current to the engine, so a device with a charge or a temperature has to scale it ([guide](library/devices.md)). Open: a
+size or a tolerance of its own for an unknown and its equation in `Layout` ([issue 54](https://github.com/CyberdyneCorp/ohmic/issues/54)).
+
+### Coverage of the ngspice manual
+
+[The manual of ngspice, item by item](ngspice-manual.md) has a verdict for each of its elements, statements, commands and variables, and small netlists in both
+programs decide on it. `just ngspice-manual check` runs them again. What Ohmic lacks is an error or a warning there. Still open, the most useful first:
+
+- Statements: `.option autostop` and `interp`, `.probe` of currents, voltages and powers of devices, `.incpslt`, and `var` and `vec` in parameters.
+- Scripts: `show` and `showmod`, `snsave` and `snload`, `altermod ... file=`, `trace`, and `set auto_bridge` with other bridges.
+- Devices: soft recovery of diodes (`vp`), noise of resistors whose value is an expression, and ratings (`warn`).
+- Sound files as sources and results.
+
+The rest are statistics, help, messages, and variables of the terminal, the drawing windows and the raw files of ngspice.
+
 ### Classes and random values in SystemVerilog
 
 A study for a decision, from December 2026. Nothing of it is built: `class`, `rand`, `constraint`, `virtual` and `randomize` are errors that name themselves.
@@ -372,21 +389,21 @@ Ohmic at the first counts.
 
 | Outcome | First count | Second count | Third count | Fourth count | Now | ngspice |
 | --- | --- | --- | --- | --- | --- | --- |
-| Runs, of 602 | 109 | 119 | 235 | 284 | 368 | 358 |
-| Stopped after the time limit | 1 | 1 | 25 | 30 | 11 | 23 |
+| Runs, of 602 | 109 | 119 | 235 | 284 | 377 | 358 |
+| Stopped after the time limit | 1 | 1 | 25 | 30 | 13 | 21 |
 
-Both run 316 of the netlists, Ohmic alone 52, and ngspice alone 42. The machine was busy, so numbers near the time limit vary by about five.
+Both run 320 of the netlists, Ohmic alone 57, and ngspice alone 38. The machine was busy, so numbers near the time limit vary by about five.
 
-379 netlists give results that `tools/compare_decks.py` can compare, also some that end with an error message in one program.
-234 of them agree within 1 % of the range of each signal, and 145 differ. The causes of these, and of what cannot be compared:
+386 netlists give results that `tools/compare_decks.py` can compare, also some that end with an error message in one program.
+241 of them agree within 1 % of the range of each signal, and 145 differ. The causes of these, and of what cannot be compared:
 
 - Faults of Ohmic: 8, in 14 netlists. All are repaired; the page lists them.
-- ngspice, in 86 netlists: transmission lines, the time at which bridges and `d_osc` switch, delays of PSpice logic, totals of noise, `.sens` of bipolar transistors,
+- ngspice, in 87 netlists: transmission lines, the time at which bridges and `d_osc` switch, delays of PSpice logic, totals of noise, `.sens` of bipolar transistors,
   and transistors on an insulator, MESFETs and HFETs.
-- Both are right in 54: random numbers, the phase of oscillators, circuits with several operating points, and time steps, with
+- Both are right in 57: random numbers, the phase of oscillators, circuits with several operating points, and time steps, with
   tighter tolerances as the proof. In two of them the supply currents of both swing from step to step after a corner with the trapezoidal rule. Ohmic ends
   only swings about zero so far.
-- Ohmic lacks something in 26, and says so. One of them, a transimpedance amplifier with `abstol=1e-11`, stops with "time step too small".
+- Ohmic lacks something in 15, and says so. Eight of them load machine code with `d_cosim`.
 
 `just ngspice-examples` repeats all of this with an unpacked source archive. It takes more than an hour, because ngspice needs up to 15 minutes for one of the
 large circuits, and copies the netlists to a temporary folder. `just survey-ngspice` only counts what runs, in about six minutes. A first survey, of
@@ -411,7 +428,7 @@ The first error of the 342 netlists that failed in Ohmic at the third count, by 
 Since then Ohmic takes nodes that are digital and analog, models of the same name, texts and words without `=` in models, and names of files in
 another case. Of the 82 netlists that only ngspice ran at the fourth count, 40 needed a transistor model that was missing: BSIM-SOI 19, HICUM 10, MESA 7, HFET 2, BSIM1 and
 BSIM2 2. All of them load since. The others start programs with `shell`, use `stop`, `resume` and `snsave`, `d_cosim`, `.probe` of powers, diodes with a
-thermal node, or oscillators that `.pss` does not solve here.
+thermal node, or oscillators that `.pss` does not solve here. `stop`, `resume` and those diodes work since.
 
 ## Parallel work
 

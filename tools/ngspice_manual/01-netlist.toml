@@ -1,0 +1,382 @@
+# Chapter 2 of the manual: how a netlist is written. `tools/ngspice_manual.py` tells what the keys mean.
+
+[[group]]
+chapter = "2.1"
+title = "The netlist"
+entries = [
+  { name = "Leading spaces and empty lines", what = "They have no meaning", deck = '''
+  v1 a 0 2
+
+    r1 a 0 1k
+.op''' },
+  { name = "A wrong character at the start of a line", verdict = "different", why = "An error, because the line may be a mistake", what = "`=[]?()&%$\"!:` there make the line a comment, with a warning", deck = '''
+v1 a 0 2
+r1 a 0 1k
+?r2 a 0 1k
+.op''' },
+  { name = "Separators", what = "Commas, equal signs and parentheses separate fields as spaces do", deck = '''
+v1 a 0 dc=2
+r1 (a,b) 1k
+r2 b,0,1k
+.op''' },
+  { name = "`+`", what = "Goes on with the line before", deck = '''
+v1 a 0
++ 2
+* a comment between
++ ac 1
+r1 a 0
++1k
+.op''' },
+  { name = "Two backslashes at the end", what = "Go on with the next line", deck = '''
+v1 a 0 \\
+2
+r1 a 0 1k
+.op''' },
+  { name = "`*`", what = "A line of comment", deck = '''
+* v1 a 0 1
+v1 a 0 2
+r1 a 0 1k
+.op''' },
+  { name = "`$ `, `;` and `//`", what = "A comment up to the end of the line", deck = '''
+v1 a 0 2 $ 3
+r1 a b 1k ; 4k
+r2 b 0 3k // 5k
+.op''' },
+  { name = "Scale factors", what = "`t g meg k mil m u n p f a` after a number", deck = '''
+v1 a 0 1
+r1 a 1 1k
+r2 1 2 1meg
+r3 2 3 1g
+r4 3 4 1t
+r5 4 5 1000mil
+r6 5 6 1m
+r7 6 7 1000u
+r8 7 8 1e6n
+r9 8 9 1e9p
+r10 9 10 1e12f
+r11 10 0 1e15a
+.control
+print @r1[resistance] @r2[resistance] @r3[resistance] @r4[resistance] @r5[resistance] @r6[resistance]
+print @r7[resistance] @r8[resistance] @r9[resistance] @r10[resistance] @r11[resistance]
+.endc''' },
+  { name = "Letters after a number", what = "Have no meaning: `10Volts`, `1kHz`, `1uF`", deck = '''
+v1 a 0 10Volts
+r1 a b 1kOhm
+r2 b 0 3KOHMS
+.op''' },
+  { name = "Names of nodes", what = "Any text, without regard to upper and lower case", deck = '''
+v1 In+ 0 2
+r1 iN+ net-_u1-pad2_ 1k
+r2 Net-_U1-Pad2_ 0 1k
+.op''' },
+  { name = "`00` and `0`", what = "Two different nodes", deck = '''
+v1 a 0 2
+r1 a 00 1k
+r2 00 0 1k
+.op''' },
+  { name = "`gnd`", what = "Another name for node 0", deck = '''
+v1 a gnd 2
+r1 a b 1k
+r2 b 0 1k
+.op''' },
+  { name = "A file that is not UTF-8", what = "ngspice stops at characters that are none", verdict = "better", why = "Ohmic reads the file. Old netlists often have a `µ` in another coding", deck = '''
+v1 a 0 2
+r1 a 0 1k
+.op''', unchecked = "The table is text itself" },
+]
+
+[[group]]
+chapter = "2.4"
+title = "Titles, models and subcircuits"
+entries = [
+  { name = "Title", what = "The first line, which is never an element", deck = '''
+v1 a 0 2
+r1 a 0 1k
+.control
+op
+echo $curplottitle
+.endc''' },
+  { name = "`.title`", what = "Gives the title anywhere", deck = '''
+v1 a 0 2
+r1 a 0 1k
+.title another name
+.control
+op
+echo $curplottitle
+.endc''' },
+  { name = "`.end`", what = "The end of the netlist", deck = '''
+v1 a 0 2
+r1 a 0 1k
+.op''' },
+  { name = "`.model`", what = "Parameters that several elements share", deck = '''
+v1 a 0 2
+r1 a b 1k
+d1 b 0 dm
+d2 b 0 dm
+.model dm d (is=1e-14 n=1.2)
+.op''' },
+  { name = "`.model` with `ako:`", what = "A model like another one, apart from what it gives itself", init = "set ngbehavior=psa", dialect = "pspice", deck = '''
+v1 a 0 2
+r1 a b 1k
+d1 b 0 dn
+.model dm d (is=1e-14 n=1.2)
+.model dn ako:dm d (n=2)
+.op''' },
+  { name = "`.subckt`, `.ends`, `X`", what = "A circuit of its own and its use", deck = '''
+v1 a 0 2
+x1 a b divide
+x2 b c divide
+.subckt divide 1 2
+r1 1 2 10k
+r2 2 0 5k
+.ends divide
+.op''' },
+  { name = "Subcircuits in subcircuits", what = "Definitions inside others hold only there", deck = '''
+v1 a 0 2
+x1 a b outer
+.subckt outer 1 2
+x1 1 2 inner
+.subckt inner 1 2
+r1 1 2 10k
+r2 2 0 5k
+.ends
+.ends
+.op''' },
+  { name = "Models in subcircuits", what = "Hold only there", deck = '''
+v1 a 0 2
+r1 a b 1k
+r2 a c 1k
+x1 b part
+d1 c 0 dm
+.model dm d (is=1e-14)
+.subckt part 1
+d1 1 0 dm
+.model dm d (is=1e-10)
+.ends
+.op''' },
+  { name = "`.global`", what = "Nodes that subcircuits share with the outside", deck = '''
+v1 vcc 0 2
+x1 b part
+r2 b 0 1k
+.global vcc
+.subckt part 1
+r1 vcc 1 1k
+.ends
+.op''' },
+  { name = "`m=` of `X`", verdict = "better", why = "ngspice loses the `m` of the element inside", what = "Several of a subcircuit in parallel", deck = '''
+i1 0 a 1
+x1 a part m=5
+.subckt part 1
+r1 1 0 1k m=2
+c1 1 0 1u
+.ends
+.op''' },
+]
+
+[[group]]
+chapter = "2.8"
+title = "Files"
+entries = [
+  { name = "`.include`", what = "Puts another file in place of the line", files = { "part.inc" = "r1 a 0 1k\n" }, deck = '''
+v1 a 0 2
+.include part.inc
+.op''' },
+  { name = "`.inc` with quotes", what = "The same for a name with spaces", files = { "a part.inc" = "r1 a 0 1k\n" }, deck = '''
+v1 a 0 2
+.inc "a part.inc"
+.op''' },
+  { name = "`.incpslt`", verdict = "missing", why = "A netlist and its files have one dialect; convert the file, or choose the dialect for all", what = "The same for a file in the dialects of PSpice and LTspice, whatever the netlist has", files = { "part.lib" = ".subckt part a b\nr1 a b 4k7\nd1 a b dd 2\n.model dd d(is=1e-14)\n.ends\n" }, deck = '''
+v1 a 0 2
+r1 a b 1k
+x1 b 0 part
+.incpslt part.lib
+.op''' },
+  { name = "`.lib file name`", what = "One section of a library", files = { "part.lib" = ".lib tt\n.param rx=1k\n.endl\n.lib ss\n.param rx=3k\n.endl ss\n" }, deck = '''
+v1 a 0 2
+r1 a b 1k
+r2 b 0 {rx}
+.lib part.lib ss
+.op''' },
+  { name = "`.lib file`", what = "The whole file, in the dialect of PSpice", init = "set ngbehavior=psa", dialect = "pspice", files = { "part.lib" = ".model dm d(is=1e-14 n=2)\n" }, deck = '''
+v1 a 0 2
+r1 a b 1k
+d1 b 0 dm
+.lib part.lib
+.op''' },
+]
+
+[[group]]
+chapter = "2.11"
+title = "Parameters"
+entries = [
+  { name = "`.param`", what = "Names for values, also from expressions", deck = '''
+.param pippo=5
+.param po=6 pp=7.8
+.param pippp={pippo + pp}
+.param pop='pp+po'
+v1 a 0 {pippp}
+v2 b 0 'pop*2'
+r1 a b 1k
+.op''' },
+  { name = "`.param` without braces", what = "Expressions without spaces need none", deck = '''
+.param b=2
+.param c = b+123
+.param d = sqrt(16)*b
+v1 a 0 c
+v2 b 0 {d}
+r1 a b 1k
+.op''' },
+  { name = "`.param` later than its use", what = "The order of the lines does not matter", deck = '''
+v1 a 0 {x}
+r1 a 0 1k
+.param x={y*2}
+.param y=3
+.op''' },
+  { name = "Text in parameters", what = "Such as names of files", files = { "in.txt" = "0 0\n1 1\n" }, deck = '''
+.param str1="first" str2="second"
+.param where="in.txt"
+v1 a 0 2
+r1 a 0 1k
+a1 %v([b]) src
+.model src filesource (file={where} amploffset=[0] amplscale=[2])
+r2 b 0 1k
+.tran 10m 1''' },
+  { name = "Parameters of subcircuits", what = "With defaults that each use can change", deck = '''
+.param amplitude=1V
+.subckt myfilter in out rval=100k cval=100nF
+ra in p1 {2*rval}
+rb p1 out {2*rval}
+c1 p1 0 {2*cval}
+ca in p2 {cval}
+cb p2 out {cval}
+r1 p2 0 {rval}
+.ends myfilter
+x1 input output myfilter rval=1k cval=1n
+v1 input 0 ac {amplitude}
+.ac dec 5 1 1meg''' },
+  { name = "`params:`", what = "A word before the parameters of a subcircuit", deck = '''
+v1 a 0 2
+x1 a b part params: x=2k
+.subckt part 1 2 params: x=1k y=3k
+r1 1 2 {x}
+r2 2 0 {y}
+.ends
+.op''' },
+  { name = "`.param` in a subcircuit", what = "Holds only there and hides that of the outside", deck = '''
+.param x=1
+v1 a 0 {x}
+x1 a part
+.subckt part 1
+.param x=2
+v2 2 0 {x}
+r1 1 2 1k
+.ends
+.op''' },
+  { name = "`.func`", what = "Functions of one's own", deck = '''
+.func icos(x) {cos(x) - 1}
+.func f(x,y) {x*y}
+.func foo(a,b) = {a + b}
+v1 a 0 {icos(1)}
+v2 b 0 {f(2,3)}
+v3 c 0 {foo(2,f(2,2))}
+r1 a b 1k
+r2 b c 1k
+.op''' },
+  { name = "`.param f(x)=...`", what = "The same with `.param`", deck = '''
+.param f(x) = {x*2}
+v1 a 0 {f(3)}
+r1 a 0 1k
+.op''' },
+  { name = "`.csparam`", what = "Gives the value of a parameter to scripts", deck = '''
+.param temps=27
+.csparam newt = {3*temps}
+.csparam mytemp = '2 + temps'
+v1 a 0 1
+r1 a 0 1k
+.control
+echo $&newt $&mytemp
+.endc''' },
+  { name = "`.temp`", what = "The temperature of the circuit", deck = '''
+.temp 100
+v1 a 0 2
+r1 a b 1k
+d1 b 0 dm
+.model dm d
+.op''' },
+  { name = "`.if`, `.elseif`, `.else`, `.endif`", what = "Parts of the netlist by the values of parameters", deck = '''
+.param ok=0 ok2=1
+v1 1 0 1
+r1 1 2 2
+.if (ok && ok2)
+r11 2 0 2
+.elseif (ok2 == 2)
+r11 2 0 1
+.else
+r11 2 0 0.5
+.endif
+.op''' },
+  { name = "`.if` in `.if`", what = "Also in several levels", deck = '''
+.param n=2 k=1
+v1 1 0 1
+.if (n == 2)
+.if (k > 1)
+r1 1 0 1
+.else
+r1 1 0 2
+.endif
+.endif
+.op''' },
+]
+
+[[group]]
+chapter = "2.11.5"
+title = "Expressions of parameters"
+deck = '''
+.param x=3 y=-2.5 n=7
+v1 a 0 {ITEM}
+r1 a 0 1k
+.op'''
+entries = [
+  { name = "`+ - * /`", item = "x+n*y-n/x", what = "The usual operations" },
+  { name = "`**` and `^`", item = "x**2+2^x", what = "Powers" },
+  { name = "`**` of a negative number", item = "(-2)**3+10*(-2)^3", what = "The power of its size; only `pow` keeps the sign" },
+  { name = "`**` in a row", item = "2**3**2", what = "Which of two powers comes first" },
+  { name = "`-x**2`", item = "-x**2", what = "Whether the sign or the power comes first" },
+  { name = "`%`", item = "n%x", what = "What remains of a division" },
+  { name = "Several kinds of comparison in a row", item = "3==2<1", verdict = "better", why = "`<` before `==`, as in C and in the `B` sources of ngspice itself", what = "Which one comes first" },
+  { name = "`\\`", item = "n\\x", what = "A division without the rest" },
+  { name = "`==` and `!=`", item = "(x==3)+2*(x!=3)", what = "Whether two values are equal" },
+  { name = "`<>`", item = "(x<>3)+4", what = "Another way to write `!=`" },
+  { name = "`< <= > >=`", item = "(x<3)+2*(x<=3)+4*(x>3)+8*(x>=3)", what = "Comparisons" },
+  { name = "`&&`, `||`, `!`", item = "(x&&0)+2*(x||0)+4*!0", what = "Logic" },
+  { name = "`? :`", item = "x>2 ? 5 : 6", what = "One of two values" },
+  { name = "`sqrt`", item = "sqrt(x)", what = "Square root" },
+  { name = "`sin cos tan`", item = "sin(x)+cos(x)*tan(x)", what = "Of an angle in radians" },
+  { name = "`sinh cosh tanh`", item = "sinh(x)+cosh(x)*tanh(x)", what = "Hyperbolic functions" },
+  { name = "`asin acos atan`", item = "asin(0.3)+2*acos(0.3)+4*atan(x)", what = "The angles of these values" },
+  { name = "`asinh acosh atanh`", item = "asinh(x)+2*acosh(x)+4*atanh(0.3)", what = "The inverse of the hyperbolic functions" },
+  { name = "`arctan`", item = "arctan(x)", what = "Another name for `atan`" },
+  { name = "`exp`", item = "exp(y)", what = "The power of e" },
+  { name = "`ln` and `log`", item = "ln(x)+10*log(x)", what = "The natural logarithm" },
+  { name = "`log10`", item = "log10(x)", what = "The logarithm to the base 10" },
+  { name = "`abs`", item = "abs(y)", what = "Without the sign" },
+  { name = "`nint`", item = "nint(y)+10*nint(3.5)+100*nint(3.4)", what = "The next whole number, and the even one of two" },
+  { name = "`int`", item = "int(y)+10*int(3.7)", what = "The whole number towards zero" },
+  { name = "`floor` and `ceil`", item = "floor(y)+10*ceil(y)", what = "The whole number below and above" },
+  { name = "`pow`", item = "pow(x,2)+pow(y,3)", what = "Power" },
+  { name = "`pwr`", item = "pwr(y,3)", what = "Power of the size of a number" },
+  { name = "`min` and `max`", item = "min(x,y)+10*max(x,y)", what = "The smaller and the larger of two" },
+  { name = "`sgn`", item = "sgn(y)+10*sgn(x)+100*sgn(0)", what = "The sign" },
+  { name = "`sqr`", item = "sqr(y)", what = "The square" },
+  { name = "`ternary_fcn`", item = "ternary_fcn(x>2,5,6)", what = "One of two values" },
+  { name = "`var`", verdict = "missing", why = "Give the value with `.param`; scripts read parameters by `.csparam`", item = "var(oscompiled)", what = "The value of a variable of scripts" },
+  { name = "`vec`", verdict = "missing", why = "Give the value with `.param`; scripts read parameters by `.csparam`", item = "vec(pi)", what = "The value of a vector of scripts" },
+  { name = "`defined`", item = "defined(x)+2*defined(zz)", ohmic = "no function `defined`", ngspice = "Undefined parameter .defined", what = "A reserved word without a function" },
+  { name = "`gauss`", item = "gauss(5,0,1)", what = "A normal distribution with a relative width" },
+  { name = "`agauss`", item = "agauss(5,0,1)", what = "A normal distribution" },
+  { name = "`unif`", item = "unif(5,0)", what = "An even distribution with a relative width" },
+  { name = "`aunif`", item = "aunif(5,0)", what = "An even distribution" },
+  { name = "`limit` with two values", item = "abs(limit(5,1)-5)", what = "One of two values by chance" },
+  { name = "`not and or div mod`", item = "(n mod x)+10*(n div x)+100*(x and 0)+100*(x or 0)", ohmic = "error", ngspice = "Undefined parameter .mod", what = "Reserved words, which are no operators in either program" },
+  { name = "Scale factors in expressions", item = "1meg/1k+2m*1k", what = "As in other numbers" },
+]

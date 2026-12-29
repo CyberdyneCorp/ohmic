@@ -10,8 +10,9 @@ fn table(analysis: &'static str) -> Table {
         vec![0.0, 2.0, 0.0, 2.0, 0.0],
         vec![0.0, 0.5, 1.0, 1.5, 2.0],
     ];
-    let names = ["time", "v(a)", "v(b)"];
-    let variables = names.map(|name| Variable { name: name.into(), quantity: Quantity::Voltage });
+    let variables =
+        [("time", Quantity::Time), ("v(a)", Quantity::Voltage), ("v(b)", Quantity::Voltage)]
+            .map(|(name, quantity)| Variable { name: name.into(), quantity });
     let info =
         TableInfo { analysis, title: String::new(), complex: false, variables: variables.into() };
     Table { info, columns, complete: true, openings: Openings::default() }
@@ -312,4 +313,36 @@ fn a_peak_is_a_line_of_the_spectrum() {
     let text = "sp m max mag(v(a)) from=2.25 to=2.75";
     let found = run_on(&spectrum(), &[text]).0.remove(0).value;
     assert!(found.unwrap_err().contains("no frequency"));
+}
+
+/// ngspice 47 has these with `par`, too.
+#[test]
+fn expressions_take_the_place_of_signals() {
+    for (text, expected) in [
+        ("find par('v(a)*v(b)+vdd') at=1", 3.0),
+        ("max PAR('v(b) + time')", 6.0),
+        ("when par(\"v(a)-v(b)\")=0 cross=1", 1.6),
+        ("when v(b)=par('v(a)-0.5') cross=1", 1.0 / 3.0),
+    ] {
+        let found = value(text).unwrap();
+        assert!((found - expected).abs() < 1e-12, "{text}: {found}");
+    }
+    assert!(value("max par('v(zz)*2')").unwrap_err().contains("there is no `v(zz)`"));
+    let (_, diagnostics) = run(&["tran m max par('v(a)*')"]);
+    assert_eq!(diagnostics.len(), 1);
+}
+
+/// As in `.param`: ngspice 47 has these numbers, too.
+#[test]
+fn powers_are_those_of_parameters() {
+    for (text, expected) in [
+        ("param='(-vdd)**3'", 8.0),
+        ("param='(-2)^3'", 8.0),
+        ("param='pwr(-2,3)'", 8.0),
+        ("param='pow(-2,3)'", -8.0),
+        ("max par('(0-v(b))**3+vdd')", 2.0),
+        ("min par('(0-v(b))**3')", -8.0),
+    ] {
+        assert_eq!(value(text), Ok(expected), "{text}");
+    }
 }
