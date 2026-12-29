@@ -26,6 +26,7 @@ impl Parser {
         };
         let setting = self.setting();
         let outer = (self.units, self.is_automatic);
+        let templates = std::mem::take(&mut self.templates);
         if self.is_system {
             self.is_automatic = self.lifetime() == Some(true);
         }
@@ -63,6 +64,7 @@ impl Parser {
         }
         let timescale = self.units.unwrap_or(setting.timescale);
         (self.units, self.is_automatic) = outer;
+        self.templates = templates;
         self.has_header_parameters = false;
         Ok(Module {
             name,

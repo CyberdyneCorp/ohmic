@@ -180,6 +180,11 @@ Its older parts take the paths that they always took, so that a `.v` file cannot
 - **Values from before the present time.** Each signal that a sample reads has a shadow. When time goes on, the shadows get the
   values of the time that ends. To calculate a sample the machine puts the old values into the signals for a moment. So any expression can be
   sampled, and only signals that are asked for cost something.
+- **Assertions over time.** The parser keeps the text of a `sequence` or `property` and reads it again at each use with the arguments in place
+  (`parse/property.rs`). A sequence becomes a graph whose points stand for one event each, with the conditions that have to be true there
+  (`rule.rs`, `elaborate/property.rs`). `##0` joins two points into one. Points that lead to no end are cut off, so an attempt fails at the first event after which nothing
+  can be found any more. The machine follows each attempt with the set of points it can be at (`machine/rule.rs`), and saves attempts with
+  the rest of its state. `tools/check_properties.py` calculates the same by brute force from annex F of the standard.
 
 ## What is left out
 

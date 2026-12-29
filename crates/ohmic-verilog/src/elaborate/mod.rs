@@ -9,7 +9,7 @@
 //! - `analog`, `border`, `nets`, `meet` and `flat` have the analog half of a mixed module.
 //! - `text` has strings, `list` queues and other arrays that change their size, and `search` the
 //!   methods that go through all elements.
-//! - `clock` has clocking blocks and programs.
+//! - `clock` has clocking blocks and programs, and `property` assertions about sequences in time.
 //! - `object` has mailboxes, semaphores and the objects of processes.
 //! - `wreal` joins ports and nets with real numbers.
 //! - `statement`, `routine` and `system` turn procedures into steps, `process` has those that run
@@ -43,6 +43,7 @@ mod package;
 mod path;
 mod primitive;
 mod process;
+mod property;
 mod real;
 mod routine;
 mod scope;
@@ -239,6 +240,14 @@ struct State {
     /// The clocking blocks by their scopes, and those that are the default of a scope.
     clocks: HashMap<ScopeId, u32>,
     default_clocks: HashMap<ScopeId, u32>,
+    default_disables: HashMap<ScopeId, crate::tree::Expr>,
+    /// Functions without a result that are being written out, and those of them that call themselves.
+    open: Vec<(ScopeId, Arc<str>)>,
+    recursive: HashMap<(ScopeId, Arc<str>), FunctionId>,
+    /// The clock of the present property.
+    property: Option<u32>,
+    /// The signals with values from earlier events of a clock.
+    histories: HashSet<SignalId>,
     /// The skews of the outputs of clocking blocks.
     skews: HashMap<(ScopeId, Arc<str>), u64>,
     /// See [`Design::shadows`].
@@ -284,6 +293,8 @@ enum Routine {
     },
     /// The code of a `final`, which cannot wait either.
     Final,
+    /// What an assertion about a property does.
+    Action,
 }
 
 impl Routine {

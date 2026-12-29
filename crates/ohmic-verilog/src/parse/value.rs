@@ -193,7 +193,9 @@ impl Parser {
         }
         let (mut choices, mut below) = (Vec::new(), 0);
         loop {
-            if self.accept("[") {
+            if self.is_repetition(0) {
+                break;
+            } else if self.accept("[") {
                 let choice = self.choice()?;
                 below = below.max(choice.height());
                 choices.push(choice);

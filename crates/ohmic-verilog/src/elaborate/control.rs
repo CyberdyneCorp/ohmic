@@ -89,7 +89,7 @@ impl Elaborator<'_> {
     fn returns(&mut self, scope: ScopeId, value: Option<&Expr>, place: Place) -> Checked<()> {
         let result = self.state.result.clone();
         match (self.routine, &result, value) {
-            (None | Some(super::Routine::Final), ..) => {
+            (None | Some(super::Routine::Final | super::Routine::Action), ..) => {
                 let message = "`return` belongs into a function or task";
                 return Err(Problem::error(code::NOT_HERE, place, message).into());
             }

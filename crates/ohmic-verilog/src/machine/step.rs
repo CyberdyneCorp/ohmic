@@ -102,16 +102,13 @@ impl State {
             | Op::Exit(_)
             | Op::Drive(_)
             | Op::Tick(_)
+            | Op::Disarm(_)
             | Op::Disable(_) => {
                 return process
                     .map_or(Flow::Next, |own| self.process_step(design, op, (own, at + 1), place));
             }
             Op::Hold(index) => self.begin_hold(design, *index),
             Op::Release(target, is_force) => self.release_hold(design, target, *is_force),
-            Op::Trigger(signal) => {
-                let flipped = self.store.whole(design.signal(*signal)).not();
-                self.write(design, *signal, 0, &flipped);
-            }
             Op::Finish => {
                 self.finish();
                 return Flow::End;
@@ -152,6 +149,7 @@ impl State {
             Op::DisableFork => self.stop_kin(design, own),
             Op::Drive(drive) => self.drive_output(design, drive, place),
             Op::Tick(clock) => self.tick(*clock),
+            Op::Disarm(rule) => self.disarm(*rule),
             Op::Exit(program) => return self.exit(design, *program),
             Op::Enter(frame) => self.begin_life(design, own, *frame),
             Op::Request(request) => return self.request(design, (own, next), request, place),
@@ -164,6 +162,10 @@ impl State {
     /// The steps that write texts.
     fn text_step(&mut self, design: &Design, op: &Op, place: Place) {
         match op {
+            Op::Trigger(signal) => {
+                let flipped = self.store.whole(design.signal(*signal)).not();
+                self.write(design, *signal, 0, &flipped);
+            }
             Op::Display(message) if message.waits => self.postponed.push(message.clone()),
             Op::Display(message) => {
                 self.display(design, message);

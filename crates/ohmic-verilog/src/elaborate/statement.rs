@@ -426,8 +426,11 @@ impl Elaborator<'_> {
 
     pub(super) fn no_function(&self, place: Place, what: &str) -> Checked<()> {
         if self.routine.is_some_and(|routine| !routine.can_wait()) {
-            let around =
-                if self.routine == Some(Routine::Final) { "`final`" } else { "a function" };
+            let around = match self.routine {
+                Some(Routine::Final) => "`final`",
+                Some(Routine::Action) => "the action of an assertion",
+                _ => "a function",
+            };
             let message = format!("{around} cannot have {what}");
             return Err(Problem::error(code::NOT_HERE, place, message).into());
         }

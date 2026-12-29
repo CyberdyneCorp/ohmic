@@ -32,7 +32,15 @@ impl<'a> Elaborator<'a> {
                 };
                 self.default_clock(scope, number, word.place)
             }
+            Item::Sequence(name) => self.enter(scope, name, Symbol::Sequence),
             Item::Clocking(clocking) => self.clocking_block(scope, clocking),
+            Item::DefaultDisable(condition) => {
+                if self.state.default_disables.insert(scope, condition.clone()).is_some() {
+                    let message = "there is a `default disable iff` already";
+                    return Err(Problem::error(code::NAME_TAKEN, condition.place, message).into());
+                }
+                Ok(())
+            }
             _ => Ok(()),
         }
     }
@@ -98,7 +106,12 @@ impl<'a> Elaborator<'a> {
     ) -> Checked<u32> {
         let number = self.design.clocks.len() as u32;
         let event = self.signal(1, Fill::Zero, None, place)?;
-        self.design.clocks.push(Clock { event, samples: Vec::new() });
+        self.design.clocks.push(Clock {
+            event,
+            samples: Vec::new(),
+            rules: Vec::new(),
+            histories: Vec::new(),
+        });
         self.state.program = None;
         self.begin_process();
         self.wait(scope, &Timing::Events(events.to_vec()), place)?;

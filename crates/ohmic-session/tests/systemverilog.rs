@@ -29,6 +29,12 @@ module counter import shapes::*; (input bit clk, input mode_t mode, output halve
         endcase
     final $display("count %0d", count);
 endmodule
+module spread(input bit [1:0] in [0:1], output logic [1:0] out [3:2], output real level [0:1]);
+    assign out[3] = in[1];
+    assign out[2] = ~in[0];
+    assign level[0] = in[0];
+    assign level[1] = in[1] + 10;
+endmodule
 module scale #(parameter real K = 2)(input real in, output real out);
     assign out = K * in;
 endmodule
@@ -112,6 +118,26 @@ fn ports_can_be_enumerations_and_structures_of_an_included_size() {
     // Up at 5, 15, 25 and 35 ns, down at 45 and 55 ns.
     assert_eq!(outcome.texts, ["count 2"]);
     assert!(last(&outcome, "v(q1)") > 4.0 && last(&outcome, "v(q0)") < 0.1);
+}
+
+/// Each element is a list of nodes, from the left.
+#[test]
+fn ports_can_be_arrays() {
+    let deck = |nodes: &str| {
+        format!(
+            "test\n.hdl own.sv\nV1 h 0 5\nN1 {nodes} [l0 l1] spread\nR1 x1 0 1k\nR2 x0 0 1k\n\
+             R3 y1 0 1k\nR4 y0 0 1k\nR5 l0 0 1k\nR6 l1 0 1k\n.op\n.end\n"
+        )
+    };
+    // in[0] is 2 and in[1] is 0.
+    let outcome = run(&deck("[h 0] [0 0] [x1 x0] [y1 y0]"));
+    let found = ["v(x1)", "v(x0)", "v(y1)", "v(y0)", "v(l0)", "v(l1)"].map(|n| last(&outcome, n));
+    let expected = [0.0, 0.0, 0.0, 4.76, 2.0, 10.0];
+    let is_near = found.iter().zip(expected).all(|(a, b)| (a - b).abs() < 0.01);
+    assert!(is_near, "{found:?}");
+    let loaded = load(&deck("[h 0 0 0] [x1 x0] [y1 y0]")).1;
+    let message = &loaded.diagnostics[0].message;
+    assert!(message.contains("`in[1]` with 2 bits, `out[3]` with 2 bits"), "{message}");
 }
 
 #[test]

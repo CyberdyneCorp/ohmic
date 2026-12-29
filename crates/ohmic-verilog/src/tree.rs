@@ -300,6 +300,74 @@ pub(crate) enum StatementKind {
     Claim(Box<Claim>),
 }
 
+/// An assertion about a property.
+#[derive(Clone, Debug)]
+pub(crate) struct Rule {
+    /// Its kind, its name and what it does. The condition means nothing.
+    pub(crate) claim: Claim,
+    /// Its clock, or nothing if that is the default one.
+    pub(crate) events: Option<Vec<EventTerm>>,
+    /// `disable iff (condition)`
+    pub(crate) disable: Option<Expr>,
+    pub(crate) property: Property,
+    pub(crate) place: Place,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) enum Property {
+    /// The sequence is found from here on.
+    Sequence(Sequence),
+    /// It is never found from here on.
+    Not(Sequence),
+    /// `a |-> b`, or `a |=> b` if it does not overlap.
+    Implies(Sequence, bool, Box<Self>),
+    And(Vec<Self>),
+    If(Expr, Box<Self>, Option<Box<Self>>),
+}
+
+#[derive(Clone, Debug)]
+pub(crate) enum Sequence {
+    Value(Expr),
+    /// `a ##1 b ##2 c`
+    Chain(Option<Box<Self>>, Vec<(Span, Self)>),
+    Repeat(Box<Self>, Repetition, Span),
+    Throughout(Expr, Box<Self>),
+    Or(Vec<Self>),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Repetition {
+    /// `[*n]`
+    Straight,
+    /// `[->n]`
+    Goto,
+    /// `[=n]`
+    Loose,
+}
+
+/// `2:3` in the brackets of a sequence.
+#[derive(Clone, Debug)]
+pub(crate) struct Span {
+    pub(crate) least: Least,
+    pub(crate) most: SpanEnd,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) enum Least {
+    Zero,
+    One,
+    Value(Expr),
+}
+
+#[derive(Clone, Debug)]
+pub(crate) enum SpanEnd {
+    /// There is one number alone.
+    Same,
+    Value(Expr),
+    /// `$`
+    Open,
+}
+
 /// `clocking name @(posedge clk); ... endclocking`
 #[derive(Clone, Debug)]
 pub(crate) struct Clocking {
@@ -810,8 +878,14 @@ pub(crate) enum Item {
     /// `always_comb` and its relatives, and `final`.
     Special(Special, Statement),
     Clocking(Box<Clocking>),
+    /// The name of a `sequence` or `property`. Its text stands where it is used.
+    Sequence(Word),
     /// `default clocking name;`
     DefaultClocking(Word),
+    /// `default disable iff (condition);`
+    DefaultDisable(Expr),
+    /// `assert property (...)`
+    Rule(Box<Rule>),
     /// The views of an interface.
     Modports(Vec<Modport>),
     Function(Arc<Routine>),

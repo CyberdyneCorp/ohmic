@@ -29,9 +29,7 @@ const CHANGES: [(&str, Binary); 12] = [
 ];
 
 /// The words of a test bench, which come in a later version, and of parts that no design has.
-const LATER: [&str; 21] = [
-    "property",
-    "sequence",
+const LATER: [&str; 19] = [
     "restrict",
     "expect",
     "covergroup",
@@ -81,6 +79,7 @@ impl Parser {
                 _ => {
                     let mut items = Vec::new();
                     self.item(&mut items)?;
+                    self.no_templates()?;
                     if !items.iter().all(is_declaration) {
                         self.at -= 1;
                         return Err(
@@ -129,6 +128,7 @@ impl Parser {
             }
         }
         self.end_label(Some(&name))?;
+        self.no_templates()?;
         let mut package = self.group(name.text.clone(), items, Form::Package);
         package.name = name;
         self.units = outer;
@@ -172,6 +172,11 @@ impl Parser {
             items.push(Item::Special(Special::Message, self.statement()?));
             return Ok(true);
         }
+        let has_name = self.is_name() && self.is_sign_ahead(1, ":");
+        if self.is_rule(if has_name { 2 } else { 0 }) {
+            items.push(self.rule()?);
+            return Ok(true);
+        }
         let claims = |kind: &Kind| matches!(kind, Kind::Word(word) if ["assert", "assume", "cover"].contains(&&**word));
         if self.is_name() && self.is_sign_ahead(1, ":") && claims(self.ahead(2)) {
             items.push(Item::Special(Special::Combinational, self.statement()?));
@@ -194,6 +199,11 @@ impl Parser {
             }
             "task" => {
                 items.push(self.system_task_text()?);
+                return Ok(true);
+            }
+            "property" | "sequence" => {
+                let item = self.template()?;
+                items.push(item);
                 return Ok(true);
             }
             "clocking" | "default" => {
@@ -361,7 +371,6 @@ impl Parser {
 
     /// A statement that Verilog does not have, or has in another form.
     pub(super) fn system_statement(&mut self) -> Checked<Option<StatementKind>> {
-        let place = self.place();
         let word = match self.kind().clone() {
             Kind::Sign("->") => {
                 self.at += 1;
@@ -370,9 +379,7 @@ impl Parser {
                 return Ok(Some(StatementKind::Trigger(event)));
             }
             Kind::Sign("##") => return self.cycle_statement().map(Some),
-            Kind::Sign("->>") => {
-                return Err(Problem::unsupported(place, "`->>`").into());
-            }
+            Kind::Sign("->>") => return self.unsupported(),
             Kind::Sign("++" | "--") => {
                 let change = self.change()?;
                 self.expect(";")?;
@@ -380,11 +387,14 @@ impl Parser {
             }
             // A target, or a pattern of targets.
             Kind::Sign("{" | "'{") => return self.changing_statement().map(Some),
-            Kind::Word(word) => word,
-            Kind::Escaped(word) => word,
+            Kind::Word(word) | Kind::Escaped(word) => word,
             _ => return Ok(None),
         };
-        if self.is_name() && self.is_sign_ahead(1, ":") {
+        let has_name = self.is_name() && self.is_sign_ahead(1, ":");
+        if self.is_rule(if has_name { 2 } else { 0 }) {
+            return self.no_rule_here();
+        }
+        if has_name {
             return self.labelled().map(Some);
         }
         if let Some(kind) = self.claim_kind() {

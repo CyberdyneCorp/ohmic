@@ -15,6 +15,7 @@ use crate::objects::{Inquiry, Request};
 use crate::pooled::{Hop, Pooled, Pop, Texts, Walk};
 use crate::primitive::Table;
 use crate::random::Distribution;
+use crate::rule::{History, Rule};
 use crate::tree::{Binary, CaseKind, Edge, Join, Moment, NetKind, Strength, Strengths, Unary};
 
 /// Makes a type of indices into one of the lists of a [`Design`].
@@ -426,6 +427,8 @@ pub(crate) enum Op {
     Tick(u32),
     /// A value for an output of a clocking block.
     Drive(Box<Drive>),
+    /// The assertion with this number forgets what it follows.
+    Disarm(u32),
     /// Ends the program with this number.
     Exit(u32),
     /// Ends all processes in a block or task with this number in [`Design::extents`].
@@ -543,6 +546,9 @@ pub(crate) struct Clock {
     /// Changes when the event has come and the samples are taken.
     pub(crate) event: SignalId,
     pub(crate) samples: Vec<Sample>,
+    /// The numbers of the assertions that it leads.
+    pub(crate) rules: Vec<u32>,
+    pub(crate) histories: Vec<History>,
 }
 
 /// An input of a clocking block.
@@ -916,6 +922,7 @@ pub struct Design {
     /// Whether there is a `join_any` or `join_none`.
     pub(crate) has_loose_forks: bool,
     pub(crate) clocks: Vec<Clock>,
+    pub(crate) rules: Vec<Rule>,
     /// Signals, each with one that has its value from before the present time.
     pub(crate) shadows: Vec<(SignalId, SignalId)>,
     /// How many `initial` each program has.
@@ -1173,7 +1180,7 @@ impl Op {
             Self::Display(message) | Self::Monitor(message, _) => message.for_each_expr(&mut visit),
             Self::Jump(_) | Self::Wait(_) | Self::Await(_) | Self::Trigger(_) => {}
             Self::WaitFork | Self::DisableFork | Self::Enter(_) => {}
-            Self::Tick(_) | Self::Exit(_) => {}
+            Self::Tick(_) | Self::Exit(_) | Self::Disarm(_) => {}
             Self::Drive(drive) => {
                 visit(drive.value);
                 drive.cycles.iter().for_each(|cycles| visit(*cycles));

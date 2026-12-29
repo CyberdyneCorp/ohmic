@@ -9,8 +9,7 @@ use ohmic_veriloga::Place;
 
 use super::step::Flow;
 use super::{Event, Notice, State, Write};
-use crate::bits::Bits;
-use crate::design::{Design, Drive, ExprId, SignalId};
+use crate::design::{Design, Drive, SignalId};
 use crate::limits::WAITING;
 
 /// What a clock remembers.
@@ -33,13 +32,13 @@ impl State {
         }
     }
 
-    /// The value that an expression had before the present time.
-    pub(super) fn value_before(
+    /// Runs `work` while signals have the values from before the present time.
+    pub(super) fn with_values_before<T>(
         &mut self,
         design: &Design,
-        value: ExprId,
         before: &[(SignalId, SignalId)],
-    ) -> Bits {
+        work: impl FnOnce(&mut Self) -> T,
+    ) -> T {
         // The signals have their old values for a moment, and nobody hears of it.
         let mut present = Vec::with_capacity(before.len());
         for (signal, shadow) in before {
@@ -50,11 +49,11 @@ impl State {
                 present.push((*signal, bits));
             }
         }
-        let value = self.eval(design, value);
+        let result = work(self);
         for (signal, bits) in present {
             self.store.write(design.signal(signal), 0, &bits);
         }
-        value
+        result
     }
 
     /// The event of a clock has come.
@@ -74,12 +73,20 @@ impl State {
             let clock = &design.clocks[number as usize];
             let mut samples = Vec::with_capacity(clock.samples.len());
             for sample in &clock.samples {
-                samples.push(self.value_before(design, sample.value, &sample.before));
+                samples.push(self.with_values_before(design, &sample.before, |state| {
+                    state.eval(design, sample.value)
+                }));
             }
             for (sample, bits) in clock.samples.iter().zip(&samples) {
                 self.assign(design, &sample.target, bits);
             }
             self.ticks[number as usize].last = Some(self.now);
+            if !clock.rules.is_empty() {
+                self.check_rules(design, number);
+            }
+            if !clock.histories.is_empty() {
+                self.keep_history(design, number);
+            }
             let waiting = std::mem::take(&mut self.ticks[number as usize].waiting);
             for (left, delay, write) in waiting {
                 if left > 1 {

@@ -94,6 +94,8 @@ pub(super) enum Symbol {
     Parameter(Value),
     Type(Arc<Data>),
     Genvar,
+    /// A sequence or property of assertions.
+    Sequence,
     /// A function, and its number after its first use.
     Function(Arc<Routine>, Option<FunctionId>),
     /// A task, and after its first use the scope of its variables unless it is automatic.
@@ -250,6 +252,11 @@ impl Elaborator<'_> {
         Problem::error(code::WRONG_KIND, place, message).into()
     }
 
+    fn lone_sequence(place: Place, name: &str) -> Box<Problem> {
+        let what = format!("the sequence `{name}` outside of an assertion");
+        Problem::unsupported(place, what).into()
+    }
+
     /// The signal behind a name.
     pub(super) fn view(&self, scope: ScopeId, word: &Word) -> Checked<View> {
         match self.find(scope, &word.text) {
@@ -261,8 +268,16 @@ impl Elaborator<'_> {
                 let what = "a digital signal; `V(...)` reads an analog net";
                 Err(Self::wrong_kind(word.place, &word.text, what))
             }
+            Some((_, Symbol::Sequence)) => Err(Self::lone_sequence(word.place, &word.text)),
             Some(_) => Err(Self::wrong_kind(word.place, &word.text, "a signal")),
-            None => Err(Self::unknown_name(word)),
+            None => match word.text.split_once('.') {
+                Some((first, _))
+                    if matches!(self.find(scope, first), Some((_, Symbol::Sequence))) =>
+                {
+                    Err(Self::lone_sequence(word.place, first))
+                }
+                _ => Err(Self::unknown_name(word)),
+            },
         }
     }
 }

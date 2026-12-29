@@ -1,0 +1,19 @@
+45000 top.l stays: 9 after 6
+45000 both
+75000 top.l stays: 7 after 4
+75000 both
+85000 top.l stays: 10 after 7
+125000 top.l stays: 0 after 8
+125000 quick 1
+125000 long
+125000 if
+135000 top.l stays: 3 after 0
+135000 quick 1
+145000 top.l stays: 6 after 3
+155000 both
+185000 top.l stays: 7 after 4
+185000 quick 1
+185000 both
+195000 top.l stays: 10 after 7
+225000 top.l stays: 8 after 5
+4 hits

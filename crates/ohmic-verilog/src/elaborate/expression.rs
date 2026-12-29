@@ -6,6 +6,7 @@
 use ohmic_veriloga::{Place, Problem, code};
 
 use super::effect::{is_effect, is_urandom};
+use super::property::is_sampled;
 use super::real::{Goal, OPEN_NUMBER, UNKNOWN_NUMBER};
 use super::scope::{ScopeId, Symbol};
 use super::{Elaborator, Value};
@@ -246,6 +247,12 @@ impl Elaborator<'_> {
             return Ok(size);
         }
         match (&*word.text, arguments) {
+            ("$rose" | "$fell" | "$stable" | "$changed", [_]) if self.around.is_system => {
+                Ok(Size::BIT)
+            }
+            ("$past" | "$sampled", [value, ..]) if self.around.is_system => {
+                self.vector_size(scope, value)
+            }
             ("$signed", [value]) => Ok(Size { signed: true, ..self.vector_size(scope, value)? }),
             ("$unsigned", [value]) => Ok(Size { signed: false, ..self.vector_size(scope, value)? }),
             ("$clog2" | "$rtoi", [_]) => Ok(Size::WHOLE),
@@ -560,6 +567,9 @@ impl Elaborator<'_> {
         let size = self.system_size(scope, word, arguments)?;
         if self.around.is_system && Self::query_size(&word.text, arguments).is_some() {
             return self.query(scope, word, arguments, place);
+        }
+        if self.around.is_system && is_sampled(&word.text) {
+            return self.sampled_value(scope, word, arguments, place);
         }
         if is_effect(&word.text) {
             return self.effect(scope, word, arguments, place);

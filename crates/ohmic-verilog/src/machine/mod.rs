@@ -6,7 +6,7 @@
 //! - `eval` the values of expressions, and functions,
 //! - `step` the steps of procedures,
 //! - `thread` processes that start, end and wait for each other,
-//! - `clock` clocking blocks and programs,
+//! - `clock` clocking blocks and programs, and `rule` assertions about properties,
 //! - `lives` the variables that several processes have at the same time,
 //! - `object` mailboxes, semaphores and the objects of processes,
 //! - `files` the files that a module opens,
@@ -37,6 +37,7 @@ mod object;
 mod path;
 mod pool;
 mod primitive;
+mod rule;
 mod say;
 mod step;
 mod store;
@@ -63,6 +64,7 @@ use lives::Lives;
 use monitor::Monitors;
 use object::Objects;
 use pool::Pool;
+use rule::Attempts;
 use say::Report;
 use store::{Changed, Store};
 use thread::{Held, Thread};
@@ -176,6 +178,7 @@ struct Saved {
     lives: Arc<Lives>,
     objects: Arc<Objects>,
     ticks: Vec<Ticks>,
+    attempts: Attempts,
     programs: Vec<u32>,
     held: Vec<Held>,
     monitors: Arc<Monitors>,
@@ -206,6 +209,8 @@ enum Event {
     Write(Write),
     /// The same from a program or for an output of a clocking block.
     Late(Write),
+    /// An assertion about a property has a result, for an event at this time.
+    Act { rule: u32, holds: bool, start: u64 },
 }
 
 #[derive(Clone, Debug)]
@@ -267,6 +272,7 @@ struct State {
     objects: Arc<Objects>,
     /// The clocks, and those whose events have come at this time.
     ticks: Vec<Ticks>,
+    attempts: Attempts,
     observed: Vec<u32>,
     /// The regions of programs: like `active`, `inactive` and `later`.
     reactive: VecDeque<Event>,
@@ -399,6 +405,8 @@ impl Machine {
         state.programs.clone_from(&design.programs);
         state.set_up(design, 0);
         state.keep_values(design);
+        state.attempts = Attempts::new(vec![Vec::new(); design.rules.len()]);
+        state.begin_histories(design);
         state.arm(design);
         state.set_inputs(design, inputs);
         state.set_heard(design, &self.heard, false);
@@ -544,6 +552,7 @@ impl State {
             lives: Arc::default(),
             objects: Arc::default(),
             ticks: Vec::new(),
+            attempts: Attempts::default(),
             observed: Vec::new(),
             reactive: VecDeque::new(),
             reactive_idle: Vec::new(),
@@ -581,6 +590,7 @@ impl State {
             lives: self.lives.clone(),
             objects: self.objects.clone(),
             ticks: self.ticks.clone(),
+            attempts: self.attempts.clone(),
             programs: self.programs.clone(),
             held: self.held.clone(),
             monitors: self.monitors.clone(),
@@ -601,7 +611,7 @@ impl State {
         self.future = saved.future;
         self.threads = saved.threads;
         (self.idle, self.lives, self.objects) = (saved.idle, saved.lives, saved.objects);
-        (self.ticks, self.programs) = (saved.ticks, saved.programs);
+        (self.ticks, self.attempts, self.programs) = (saved.ticks, saved.attempts, saved.programs);
         self.held = saved.held;
         self.monitors = saved.monitors;
         self.files = saved.files;
@@ -733,6 +743,7 @@ impl State {
             Event::Drive(id, count) => self.arrive(design, id, count),
             Event::Hold(index) => self.renew_hold(design, index),
             Event::Group(index) => self.solve_group(design, index),
+            Event::Act { rule, holds, start } => self.act(design, (rule, holds, start)),
             Event::Write(write) | Event::Late(write) => {
                 self.write(design, write.signal, write.start, &write.bits)
             }

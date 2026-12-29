@@ -80,6 +80,24 @@ fn an_assertion_says_where_and_when_it_fails() {
 }
 
 #[test]
+fn an_assertion_about_a_property_says_when_it_began() {
+    // Every step is taken twice, and what is undone leaves no attempt behind.
+    let found = run("`timescale 1ns/1ns\nmodule top; logic c = 0, a = 1;\n\
+         next: assert property (@(posedge c) a |-> ##2 !a);\n\
+         now: assert property (@(posedge c) !a) else $error(\"a was %b\", $sampled(a));\n\
+         cover property (@(posedge c) a ##1 a);\n\
+         initial repeat (3) begin #5 c = 1; #1 a = 1; #4 c = 0; end\nendmodule");
+    let expected = [
+        "E t.sv:4:45: `$error` in `top` at 5e-9 s: a was 1",
+        "E t.sv:4:45: `$error` in `top` at 1.5e-8 s: a was 1",
+        "E t.sv:3:1: the assertion `next` of `top` failed at 2.5e-8 s, which began at 5e-9 s",
+        "E t.sv:4:45: `$error` in `top` at 2.5e-8 s: a was 1",
+        "t.sv:5:1: the cover in `top` was true 2 times",
+    ];
+    assert_eq!(found, expected);
+}
+
+#[test]
 fn covers_are_counted() {
     let found =
         initial("repeat (3) begin i++; c: cover (i > 1); cover (i == 2) $display(\"two\"); end");

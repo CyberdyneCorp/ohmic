@@ -19,8 +19,12 @@ pub(super) struct Report {
 impl State {
     /// The present time in seconds.
     fn moment(&self, design: &Design) -> String {
+        Self::moment_of(design, self.now)
+    }
+
+    pub(super) fn moment_of(design: &Design, tick: u64) -> String {
         // Powers above 1 are exact, so 3 ns is written as 3e-9.
-        let seconds = self.now as f64 / 10_f64.powi(-design.precision);
+        let seconds = tick as f64 / 10_f64.powi(-design.precision);
         format!("at {seconds:e} s")
     }
 
@@ -43,7 +47,7 @@ impl State {
         self.reports.push(Report { process, when: say.when, severity: say.severity, text });
     }
 
-    fn speak(&mut self, severity: Severity, text: String) {
+    pub(super) fn speak(&mut self, severity: Severity, text: String) {
         self.notices.push(match severity {
             Severity::Plain | Severity::Info => Notice::Text(text),
             Severity::Warning => Notice::Warning(text),

@@ -96,7 +96,7 @@ const WRONG_ITEMS: &[(&str, &str)] = &[
     ("initial v = i++;", "5: `++` inside an expression is not supported"),
     (
         "initial assert property (@(posedge clk) l);",
-        "5: an assertion about a sequence in time is not supported",
+        "5: an assertion about a property inside a procedure is not supported",
     ),
     ("event ev; initial ->> ev;", "5: `->>` is not supported"),
     ("initial begin v = 1; break; end", "5: `break` belongs into a loop"),
@@ -272,12 +272,66 @@ const WRONG_ITEMS: &[(&str, &str)] = &[
     ),
     ("initial i <= ##1 1;", "5: `<= ##n` belongs to an output of a clocking block"),
     ("default clocking zz;", "5: `zz` is not a clocking block"),
-    ("default disable iff (l);", "5: `disable` is not supported"),
+    (
+        "task automatic t(int n); if (n > 0) t(n - 1); endtask initial t(3);",
+        "5: a task that calls itself is not supported",
+    ),
+    (
+        "function automatic void f(int n, output int x); if (n > 0) f(n - 1, x); endfunction initial f(3, i);",
+        "5: a function that calls itself, and is static or gives something back by its arguments is not supported",
+    ),
     ("initial $exit;", "5: `$exit` ends a `program`, and this is none"),
     ("initial begin end : wrong", "5: this ends `wrong`, but what ends here has no name"),
     ("initial begin : right end : wrong", "5: this ends `wrong`, but what ends here is `right`"),
     ("covergroup g; endgroup", "5: `covergroup` is not supported"),
-    ("property x; endproperty", "5: `property` is not supported"),
+    (
+        "assert property (l |-> i);",
+        "5: this property has no clock, and there is no `default clocking` here",
+    ),
+    (
+        "assert property (@(posedge l) l |-> @(negedge l) i);",
+        "5: a second clock in a property is not supported",
+    ),
+    ("assert property (@(posedge l) l until i);", "5: `until` is not supported"),
+    ("assert property (@(posedge l) strong(l));", "5: `strong` is not supported"),
+    ("assert property (@(posedge l) l intersect i);", "5: `intersect` is not supported"),
+    (
+        "assert property (@(posedge l) l[*0:2]);",
+        "5: a property whose sequence can be found without any event, such as `a[*0:2]` is not supported",
+    ),
+    (
+        "assert property (@(posedge l) l ##[3:1] l);",
+        "5: the end of this range is less than its start",
+    ),
+    (
+        "assert property (@(posedge l) l[*1000][*1000]);",
+        "5: a sequence can have at most 4096 events",
+    ),
+    (
+        "assert property (@(posedge l) not (l |-> i));",
+        "5: a property that is no plain sequence behind `not` is not supported",
+    ),
+    (
+        "sequence a; int x; (l, x = 1); endsequence",
+        "5: a variable in a sequence or property is not supported",
+    ),
+    ("sequence a; (l, i = 1); endsequence", "5: a statement in a sequence is not supported"),
+    (
+        "sequence a(x); x ##1 l; endsequence assert property (@(posedge l) a);",
+        "5: the argument `x` is missing",
+    ),
+    (
+        "sequence a; l; endsequence initial if (a.triggered) i = 1;",
+        "5: the sequence `a` outside of an assertion is not supported",
+    ),
+    (
+        "assert property (@(posedge l) l) #1 i = 1;",
+        "5: the action of an assertion cannot have a delay",
+    ),
+    ("restrict property (@(posedge l) l);", "5: `restrict` is not supported"),
+    ("cover sequence (@(posedge l) l);", "5: `cover sequence` is not supported"),
+    ("initial if ($rose(l)) i = 1;", "5: `$rose` belongs into an assertion about a property"),
+    ("assert property (@(posedge l) $past(l, 0));", "5: `$past` looks back by 1 to 4096 events"),
     ("initial i = 5'd3 'd4;", "5: expected `;`, found `'d4`"),
     ("enum logic [1:0] {D = 5} x;", "5: this value does not fit into the 2 bits"),
     (
@@ -367,11 +421,7 @@ const WRONG_FILES: &[(&str, &str)] = &[
     (
         "interface i; logic a; endinterface\n\
          module m(i b); endmodule",
-        "2: an interface or an array as a port of a module that a netlist uses is not supported",
-    ),
-    (
-        "module m(input logic [3:0] b [2]); endmodule",
-        "1: an interface or an array as a port of a module that a netlist uses is not supported",
+        "2: an interface as a port of a module that a netlist uses is not supported",
     ),
     (
         "module k(input logic a, b); endmodule\n\

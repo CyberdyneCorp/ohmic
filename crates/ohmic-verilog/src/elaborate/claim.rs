@@ -59,7 +59,7 @@ impl Elaborator<'_> {
     }
 
     /// The place in the text, and what speaks there in which part of the design.
-    fn speaker(&mut self, scope: ScopeId, what: &str, place: Place) -> Checked<String> {
+    pub(super) fn speaker(&mut self, scope: ScopeId, what: &str, place: Place) -> Checked<String> {
         let around = self.around.sources.describe(place.span);
         let text = format!("{around}: {what} `{}`", self.scope(scope).path);
         self.count_text(text.len(), place)?;
@@ -169,7 +169,7 @@ impl Elaborator<'_> {
     }
 
     /// Counts how often a `cover` was true. The end of the simulation shows the number.
-    fn hit(&mut self, scope: ScopeId, name: Option<&Word>, place: Place) -> Checked<()> {
+    pub(super) fn hit(&mut self, scope: ScopeId, name: Option<&Word>, place: Place) -> Checked<()> {
         let what = match name {
             Some(name) => format!("the cover `{}` of", name.text),
             None => "the cover in".to_owned(),

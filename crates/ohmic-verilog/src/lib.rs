@@ -18,6 +18,7 @@ mod pooled;
 mod primitive;
 mod problem;
 mod random;
+mod rule;
 mod sequence;
 mod strength;
 mod tree;

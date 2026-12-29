@@ -62,8 +62,8 @@ impl Parser {
     pub(super) fn clocking(&mut self) -> Checked<Item> {
         let place = self.place();
         let is_default = self.accept_word("default");
-        if is_default && !self.is_word("clocking") {
-            return self.unsupported();
+        if is_default && self.is_word("disable") {
+            return self.usual_disable();
         }
         self.expect_word("clocking")?;
         let name = if self.is_name() { Some(self.name()?) } else { None };

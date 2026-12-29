@@ -75,7 +75,9 @@ What the guide to Verilog says about [bridges and levels](verilog.md#where-digit
   packed structures, enumerations and `int` with its 32 bits. The first member of a packed structure has the highest bits.
 - A port of type `real` has one node, whose voltage is the number, as a [`wreal`](verilog-ams.md#nets-with-real-numbers) port has.
 - An input with two states, such as `input bit a`, reads an unknown level as 0.
-- An unpacked array or an interface cannot be a port of the module that the netlist places, only of modules inside.
+- An unpacked array has one list of nodes for each element, the leftmost first: `N1 [a1 a0] [b1 b0] part` for `input logic [1:0] x [0:1]`. An array of
+  real numbers has one list with a node for each.
+- An interface cannot be a port of the module that the netlist places, only of modules inside.
 - A parameter that is a type keeps its default, as the netlist can only give numbers.
 - `.hdl` files do not see each other. A package comes with `` `include `` into the file that needs it; such files often end in `.svh`, and
   the page takes them as tabs too.
@@ -230,7 +232,42 @@ end
 - The processes of a program run when the modules have settled, so `@(posedge clk)` in a program sees what the edge has changed.
 - The simulation ends when every `initial` of every program has ended. What they have started with `fork` ends with them.
 - Modules cannot read what is in a program. A program has no `always`, no instances, and here also no `assign`.
-- A clocking block with an edge as its skew, `input posedge #1 x`, `global clocking` and `default disable iff` are errors.
+- A clocking block with an edge as its skew, `input posedge #1 x`, and `global clocking` are errors.
+
+### Assertions over time
+
+`assert property` checks something at every event of a clock, beside all processes:
+
+```verilog
+default clocking @(posedge clk); endclocking
+default disable iff (reset);
+
+property answered(most);
+    request && !grant |-> ##[1:most] grant;
+endproperty
+
+in_time: assert property (answered(3)) else $error("no grant for %0d", $sampled(id));
+stays:   assert property (valid && !ready |=> valid && $stable(data));
+cover property (request ##1 request);
+```
+
+| Subject | Supported |
+| --- | --- |
+| Statements | `assert property`, `assume property` (checked like `assert`) and `cover property`, with a name and actions, in modules, interfaces, programs and `generate` |
+| Clock | One event at the start, `@(posedge clk)` or a clocking block, or the `default clocking` |
+| Turned off by | `disable iff (condition)`, `default disable iff` |
+| Properties | A sequence, `a \|-> p`, `a \|=> p`, `not` in front of a sequence, `p and q`, `if (c) p else q`, `weak(...)` |
+| Sequences | A condition, `##n`, `##[m:n]`, `##[m:$]`, `##[*]`, `##[+]`, `[*n]`, `[*m:n]`, `[*m:$]`, `[*]`, `[+]`, `[->n]`, `[=n]` also with ranges, `c throughout s`, `s or t` |
+| Names | `sequence` and `property` with arguments, declared before their use in the same module |
+| Values from before | `$past(x)`, `$past(x, n)`, `$past(x, n, condition)`, `$rose`, `$fell`, `$stable`, `$changed`, `$sampled` |
+
+- Conditions see the values from just before the clock's event, except that inputs of the clocking block that is the clock have their sampled values.
+  An action runs after the design has settled and sees present values. `$sampled(x)` gives there what the assertion has seen.
+- An action cannot wait. `$rose` and its relatives work only in assertions and their actions.
+- `disable iff` looks at present values, also between two events. What it turns off neither holds nor fails, so no action runs.
+- An implication whose left side is not found holds. For `assert` its first action runs then too, and `cover` does not count it.
+- A sequence that waits for ever, as in `##[1:$] ready`, does not fail at the end of the simulation. `strong` and `s_eventually`, which would, are errors.
+- One sequence can have 4096 events, and one assertion can follow 65536 starts at once. More is an error.
 
 ## Checks that Verilog does not have
 
@@ -254,8 +291,11 @@ These are warnings:
 
 These are errors that name the statement and its place:
 
-- What test benches need: classes, `covergroup`, `property`, `sequence`, `assert property`,
+- What test benches need: classes, `covergroup`,
   `->>`, `rand`, `$cast`, and functions of other languages by `import "DPI-C"`.
+- In assertions: `intersect`, `within`, `first_match`, `until`, `nexttime`, `always`, `s_eventually`, `strong`, `implies`, `iff`, `case`, `accept_on` and their
+  relatives; variables and statements in a sequence; a second clock; `or` and `not` for what is no plain sequence; a sequence that can be found without any
+  event, `a[*0:2]`; `assert property` inside a procedure, `expect`, `restrict`, `cover sequence`; `triggered` and `matched`; sequences and properties in packages.
 - Associative arrays with keys of any type, `[*]`; `srandom`, `get_randstate` and `set_randstate` of a process.
 - `chandle`, `shortreal`, `tagged` unions, `let`, `bind`, `export`, `alias`, `checker`, and `extern`.
 - `++` and `--` inside expressions, and assignments there: write them as statements.
@@ -269,7 +309,7 @@ These are errors that name the statement and its place:
 - Modules inside modules.
 - Parameters that are unpacked arrays. A `localparam` can be one, but only the running simulation reads it, not a width or a `generate`.
 - Texts made from the arguments of a macro, `` `"x`" ``.
-- Functions with `output`, `inout` or `ref` arguments inside expressions, `ref` for an element whose number is not constant, and tasks and functions without a result that call themselves.
+- Functions with `output`, `inout` or `ref` arguments inside expressions, `ref` for an element whose number is not constant, tasks that call themselves, and functions that do so and give something back by their arguments.
 - What [Verilog](verilog.md#what-does-not) does not have either.
 
 An `interface` or a package that is in none of the files is an error too, of course: Ohmic does not search folders.

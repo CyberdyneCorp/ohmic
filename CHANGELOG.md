@@ -12,6 +12,8 @@ the crates. All crates have the same version.
   - `string` with its methods, `$sformatf` and `$sformat`; dynamic arrays, queues and associative arrays with their methods.
   - `join_any`, `join_none`, `wait fork` and `disable fork`; `mailbox`, `semaphore` and `process`; `$urandom_range`.
   - `clocking` blocks, `##n`, and `program`.
+  - `assert`, `assume` and `cover property` with sequences, `|->` and `|=>`, `disable iff`, `$past`, `$rose`, `$fell` and `$stable`.
+  - Functions without a result can call themselves, and an unpacked array can be a port of a module in the netlist.
 
 ### Changed
 

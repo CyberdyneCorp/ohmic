@@ -56,7 +56,7 @@ impl<'a> Elaborator<'a> {
     /// Notes who writes to a variable.
     pub(super) fn note_write(&mut self, location: &Location, word: &Word) {
         let is_noted = self.around.is_system
-            && self.routine != Some(Routine::Final)
+            && !matches!(self.routine, Some(Routine::Final | Routine::Action))
             && !self.routine.is_some_and(Routine::is_in_function)
             && !self.state.private.contains(&location.signal);
         if is_noted {
@@ -71,6 +71,9 @@ impl<'a> Elaborator<'a> {
     }
 
     pub(super) fn special(&mut self, scope: ScopeId, item: &'a Item) -> Checked<()> {
+        if let Item::Rule(rule) = item {
+            return self.rule(scope, rule);
+        }
         let Item::Special(special, statement) = item else { return Ok(()) };
         self.state.special = Some(*special);
         self.state.program = None;
