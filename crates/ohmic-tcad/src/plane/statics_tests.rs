@@ -22,9 +22,8 @@ fn at(device: &Statics, volts: &[f64]) -> Bias {
     let mut wanted = [0.0; MOST_CONTACTS];
     wanted[..volts.len()].copy_from_slice(volts);
     let start = device.equilibrium.clone();
-    let (state, is_wanted) =
-        device.approach(&mut device.system(), start, wanted, free(f64::INFINITY));
-    assert!(is_wanted, "stopped at {:?}", state.volts);
+    let (state, end) = device.approach(&mut device.system(), start, wanted, free(f64::INFINITY));
+    assert_eq!(end, End::Wanted, "stopped at {:?}", state.volts);
     state
 }
 
@@ -410,9 +409,8 @@ fn drain_currents(device: &Statics, voltages: &[[f64; 3]]) -> Vec<f64> {
     let current = |&[drain, gate, bulk]: &[f64; 3]| {
         let wanted = [drain, gate + flat, 0.0, bulk];
         let start = state.clone();
-        let (next, is_wanted) =
-            device.approach(&mut device.system(), start, wanted, free(f64::INFINITY));
-        assert!(is_wanted);
+        let (next, end) = device.approach(&mut device.system(), start, wanted, free(f64::INFINITY));
+        assert_eq!(end, End::Wanted);
         state = next;
         let currents = device.currents(&state.points);
         assert!(currents.iter().sum::<f64>().abs() < 1e-9 * currents[0], "{currents:?}");

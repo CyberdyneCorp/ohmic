@@ -117,6 +117,17 @@ fn find_equilibrium(network: &Network) -> Option<Bias> {
     None
 }
 
+/// How a search for the state at some voltages ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum End {
+    /// There.
+    Wanted,
+    /// Where more current than allowed would flow.
+    Limited,
+    /// Where no step leads on, however short it is.
+    Nowhere,
+}
+
 impl Statics {
     /// Nothing if there is no equilibrium.
     pub(crate) fn new(network: Network) -> Option<Self> {
@@ -195,12 +206,12 @@ impl Statics {
         start: Bias,
         volts: Contacts,
         limits: Limits,
-    ) -> (Bias, bool) {
+    ) -> (Bias, End) {
         let begin = start.volts;
         let mut reached = start;
         let length = largest(&along(volts, -1.0, begin));
         if length == 0.0 {
-            return (reached, true);
+            return (reached, End::Wanted);
         }
         let direction = along(volts, -1.0, begin).map(|part| part / length);
         // Where there is too much current, and how long the next step may be.
@@ -217,16 +228,16 @@ impl Statics {
                 Some(_) => ceiling = next,
                 None if next - way < SMALLEST_BIAS => {
                     system.is_settled = false;
-                    return (reached, false);
+                    return (reached, End::Nowhere);
                 }
                 None => step = (next - way) / 4.0,
             }
             if ceiling - way < CLOSE_BIAS {
                 system.is_settled = false;
-                return (reached, false);
+                return (reached, End::Limited);
             }
         }
-        (reached, true)
+        (reached, End::Wanted)
     }
 
     /// The static state at some voltages from that at others close to them.

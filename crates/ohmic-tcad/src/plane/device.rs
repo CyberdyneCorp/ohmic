@@ -17,7 +17,7 @@ use crate::plane::kind::{Kind, Quantity};
 use crate::plane::memory::{CAUTION, MEMORY, Memory};
 use crate::plane::network::{Contacts, Entry, MOST_CONTACTS, Network};
 use crate::plane::section::Section;
-use crate::plane::statics::{Answer, Bias, Limits, Statics};
+use crate::plane::statics::{Answer, Bias, End, Limits, Statics};
 use crate::plane::system::System;
 
 /// Zero degrees Celsius in kelvin.
@@ -339,7 +339,7 @@ impl Device {
 
     /// The static solution at the present voltages, or at the closest ones that were found
     /// and do not need far more current than the last solution makes one expect.
-    fn at_rest(&self, cx: &EvalContext<'_>, system: &mut System) -> (Bias, bool) {
+    fn at_rest(&self, cx: &EvalContext<'_>, system: &mut System) -> (Bias, End) {
         let statics = &*self.statics;
         let iterations = self.section.common.iterations;
         let present = self.present(cx);
@@ -349,10 +349,11 @@ impl Device {
         if !is_free {
             limits.currents = self.remembered(cx).allowed(wanted);
         }
-        if !cx.first_iteration && !statics.lacks_carriers(&present) {
+        let is_hopeless = !is_free && self.remembered(cx).is_hopeless(wanted);
+        if !(cx.first_iteration || is_hopeless || statics.lacks_carriers(&present)) {
             let mut state = present;
             if statics.settle(system, &mut state, iterations) && statics.is_within(&state, limits) {
-                return (state, false);
+                return (state, End::Wanted);
             }
         }
         let start = if cx.first_iteration {
@@ -369,8 +370,10 @@ impl Device {
             }
             if statics.lacks_carriers(&state) { statics.unbiased() } else { state }
         };
-        let (state, is_wanted) = statics.approach(system, start, wanted, limits);
-        (state, !is_wanted)
+        if is_hopeless {
+            return (start, End::Nowhere);
+        }
+        statics.approach(system, start, wanted, limits)
     }
 
     /// Keeps what [`at_rest`](Self::at_rest) needs next time.
@@ -378,12 +381,16 @@ impl Device {
         &self,
         cx: &EvalContext<'_>,
         state: &Bias,
+        end: End,
         conductances: [Contacts; MOST_CONTACTS],
         out: &mut Stamps<'_>,
     ) {
         let wanted = self.relative(self.volts(cx));
-        let patience =
-            if cx.first_iteration { CAUTION } else { self.remembered(cx).patience(wanted) };
+        let patience = match end {
+            End::Nowhere => f64::INFINITY,
+            _ if cx.first_iteration => CAUTION,
+            _ => self.remembered(cx).patience(wanted),
+        };
         let currents = self.statics.currents(&state.points);
         let memory = Memory { volts: state.volts, currents, conductances, wanted, patience };
         for (slot, value) in self.memory.into_iter().zip(memory.to_array()) {
@@ -565,13 +572,13 @@ impl DeviceModel for Device {
             return;
         }
         let mut system = self.statics.system();
-        let (state, is_limited) = self.at_rest(cx, &mut system);
-        out.limited |= is_limited;
+        let (state, end) = self.at_rest(cx, &mut system);
+        out.limited |= end != End::Wanted;
         if cx.at_rest {
             // Without an answer the circuit gets currents that do not depend on it.
             let answer = self.statics.answer(&mut system, &state).unwrap_or_default();
             out.limited |= answer.steps.is_empty();
-            self.remember(cx, &state, answer.conductances, out);
+            self.remember(cx, &state, end, answer.conductances, out);
             self.stamp_rest(cx, &state, &answer, out);
         } else {
             self.stamp_moving(cx, &state, out);
@@ -624,8 +631,9 @@ impl DeviceModel for Device {
         let iterations = self.section.common.iterations;
         let limits = Limits { iterations, currents: [f64::INFINITY; MOST_CONTACTS] };
         let start = self.statics.unbiased();
-        let (state, is_wanted) = self.statics.approach(&mut system, start, volts, limits);
-        let value = is_wanted.then(|| self.quantity(quantity, &state, &mut system)).flatten();
+        let (state, end) = self.statics.approach(&mut system, start, volts, limits);
+        let value =
+            (end == End::Wanted).then(|| self.quantity(quantity, &state, &mut system)).flatten();
         Some(value.unwrap_or(f64::NAN))
     }
 }
