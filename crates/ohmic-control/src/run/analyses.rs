@@ -1,11 +1,12 @@
 //! Commands that simulate, and those that compute new plots from results.
 
+use num_complex::Complex64;
 use ohmic_results::raw::INTEGRATED_NOISE;
 use ohmic_results::{BALANCE, LOAD_PULL, PERIODIC_NOISE, Quantity, SHOOTING};
 
 use super::stops::Request;
 use super::{Done, Interpreter};
-use crate::expr::{Window, densities, interpolated, smoothed, transform};
+use crate::expr::{Window, densities, interpolated, smoothed, transform, transform_at};
 use crate::lexer::words;
 use crate::plot::{Plot, stored_name};
 use crate::simulator::Outcome;
@@ -51,6 +52,7 @@ impl Interpreter<'_> {
             "linearize" => self.linearize(text),
             "cutout" => self.cut_out(text),
             "fft" => self.spectrum(text),
+            "spec" => self.spectrum_at(text),
             "psd" => self.power_density(text),
             _ => return None,
         })
@@ -93,7 +95,7 @@ impl Interpreter<'_> {
     /// `save v(out) @m1[gm]`: what to keep from the next analyses.
     fn save(&mut self, text: &str) -> Done {
         for name in words(text) {
-            self.ask(Request::Save(name));
+            self.ask(Request::Save(stored_name(&name)));
         }
         if text.is_empty() { Err("name what to save".to_owned()) } else { Ok(()) }
     }
@@ -143,6 +145,13 @@ impl Interpreter<'_> {
 
     /// Moves transient results to equal time steps, in a new plot.
     fn linearize(&mut self, text: &str) -> Done {
+        let (points, text) = match text.strip_prefix("np=") {
+            Some(rest) => {
+                let (count, text) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
+                (Some(count), text.trim_start())
+            }
+            None => (None, text),
+        };
         let plot = self.plots.current();
         if !plot.kind.starts_with("Transient Analysis") {
             let kind = &plot.kind;
@@ -160,7 +169,17 @@ impl Interpreter<'_> {
                 *value = given;
             }
         }
-        let count = ((stop - start) / step + 1.5).floor();
+        let mut count = ((stop - start) / step + 1.5).floor();
+        if let Some(points) = points {
+            count = match points {
+                "auto2n" if count <= MAX_POINTS => (count as usize).next_power_of_two() as f64,
+                "auto2n" => count,
+                _ => self.number(points)?,
+            };
+            if start + step * (count - 1.0) > stop + step / 2.0 {
+                self.warn("`linearize` goes on after the end of the results with their last value");
+            }
+        }
         if !(2.0..=MAX_POINTS).contains(&count) {
             return Err(format!("steps of {step} from {start} to {stop} give no useful scale"));
         }
@@ -230,13 +249,58 @@ impl Interpreter<'_> {
         let window = self.window(Window::Hanning)?;
         let (vectors, signals) = self.signals(text, scale.len())?;
         let (frequencies, spectra) = transform(&scale, &signals, window)?;
-        let mut plot = spectral_plot(&title, "Spectrum", frequencies);
+        self.keep_spectra(&title, frequencies, vectors, spectra);
+        Ok(())
+    }
+
+    /// `spec start stop step vector ...`: amplitudes at these frequencies in a new plot.
+    fn spectrum_at(&mut self, text: &str) -> Done {
+        let usage = "expected `spec start stop step vector ...`";
+        let (limits, text) = first_words::<3>(text).ok_or(usage)?;
+        let [start, stop, step] = limits.map(|word| self.number(word));
+        let (start, stop, step) = (start?, stop?, step?);
+        if !(start >= 0.0 && stop > start && step > 0.0) {
+            return Err("the frequencies of `spec` must grow from 0 or more".to_owned());
+        }
+        let plot = self.plots.current();
+        let title = plot.title.clone();
+        let scale = plot.scale().ok_or("the plot has no scale")?.data.reals();
+        let span = scale.last().zip(scale.first()).map_or(0.0, |(last, first)| last - first);
+        let highest = scale.len().saturating_sub(1) as f64 / span / 2.0;
+        if stop > highest {
+            return Err(format!("{} points show no more than {highest:e} Hz", scale.len()));
+        }
+        if step * span < 1.0 - 1e-9 {
+            return Err(format!("{span:e} s cannot tell frequencies {step:e} Hz apart"));
+        }
+        let count = ((stop - start) / step + 1e-9).floor() as usize;
+        let frequencies: Vec<f64> = (0..=count).map(|at| start + step * at as f64).collect();
+        let is_even = |pair: &[f64]| ((pair[1] - pair[0]) * highest * 2.0 - 1.0).abs() < 1e-3;
+        if !scale.windows(2).all(is_even) {
+            self.warn(
+                "the points are not equally far apart, so `spec` is wrong without `linearize`",
+            );
+        }
+        let window = self.window(Window::Hanning)?;
+        let (vectors, signals) = self.signals(text, scale.len())?;
+        let spectra = transform_at(&frequencies, &scale, &signals, window)?;
+        self.keep_spectra(&title, frequencies, vectors, spectra);
+        Ok(())
+    }
+
+    fn keep_spectra(
+        &mut self,
+        title: &str,
+        frequencies: Vec<f64>,
+        vectors: Vec<Vector>,
+        spectra: Vec<Vec<Complex64>>,
+    ) {
+        let mut plot = spectral_plot(title, "Spectrum", frequencies);
         for (vector, spectrum) in vectors.into_iter().zip(spectra) {
             let result = Vector::new(vector.name, Data::Complex(spectrum));
             plot.vectors.push(Vector { quantity: vector.quantity, ..result });
         }
         self.plots.add_derived(plot);
-        Ok(())
     }
 
     /// `psd width vector ...`: power densities in a new plot, smoothed over `width` frequencies.
@@ -286,6 +350,17 @@ impl Interpreter<'_> {
             Some(_) => Err("`specwindow` must be the name of a window".to_owned()),
         }
     }
+}
+
+/// The first words, and the text after them.
+fn first_words<const N: usize>(text: &str) -> Option<([&str; N], &str)> {
+    let mut rest = text.trim_start();
+    let mut found = [""; N];
+    for word in &mut found {
+        let (first, others) = rest.split_once(char::is_whitespace)?;
+        (*word, rest) = (first, others.trim_start());
+    }
+    Some((found, rest))
 }
 
 /// A plot with these frequencies as its scale.

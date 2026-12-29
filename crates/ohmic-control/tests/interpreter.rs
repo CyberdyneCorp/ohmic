@@ -344,7 +344,7 @@ fn errors_name_the_line_and_the_script_goes_on() {
         "s:1: there is no command `nosuch`",
         "s:2: there is no vector `nothing`",
         "s:3: it is bad",
-        "s:4: the command `show` of ngspice is not supported",
+        "s:4: `show` is not supported; `print @r1[p]` shows a quantity of a device",
         "s:5: there is no variable `nope`",
     ];
     assert_eq!(shown.errors, expected);
@@ -606,4 +606,89 @@ fn a_moving_mean_has_a_window() {
         output("tran 1 3\nset mtimeavgwindow=100\nlet a = mtimeavg(v(out))\nprint a[0] mean(a)");
     let values: Vec<&str> = shown.lines().filter_map(|line| line.split(" = ").nth(1)).collect();
     assert_eq!(values[0], values[1], "{shown}");
+}
+
+/// The numbers are those of ngspice 47.
+#[test]
+fn texts_are_searched_and_cut() {
+    let text = "strstr r hello \"\"\necho $r\nstrstr r hello xx\necho $r\nstrstr r hello lo\necho $r\n\
+                strslice s hello 3 9\necho $s\nstrslice s hello -4 2\necho $s\n\
+                set l = ( a b c d )\nshift l\necho $l\nshift l 2\necho $l\nset argv = ( x y )\n\
+                shift\necho $argv\nstrcmp f a b\necho $f";
+    assert_eq!(output(text), "5\n-1\n3\nlo\nel\nb c d\nd\ny\n-1\n");
+    for wrong in ["strstr r", "strslice s ab 3 1", "strslice s ab -3 1", "shift nothing"] {
+        assert_eq!(run(wrong).1.errors.len(), 1, "{wrong}");
+    }
+}
+
+#[test]
+fn aliases_stand_for_commands() {
+    let text = "alias say echo so\nsay A B\nalias say\nalias both alterparam P =\nboth 3";
+    let mut notes = Notes::default();
+    let (_, shown) = run_on(&mut notes, text, Permissions::default());
+    assert_eq!((shown.out.as_str(), shown.errors.len()), ("so a b\nsay\techo so\n", 0));
+    assert_eq!(notes.asked, ["alterparam p 3"]);
+    let (_, shown) = run("alias say echo so\nunalias say other\nsay a\nalias echo echo x\necho y");
+    assert_eq!((shown.out.as_str(), shown.errors.len()), ("x y\n", 1));
+}
+
+#[test]
+fn the_old_style_changes_several_parameters() {
+    let mut notes = Notes::default();
+    let text = "alter q1 area 2 temp 30\naltermod qm bf 200 is 1f\naltermod qm file = more.txt";
+    let (_, shown) = run_on(&mut notes, text, Permissions::default());
+    let expected = [
+        "alter q1 Some(\"area\") [2.0]",
+        "alter q1 Some(\"temp\") [30.0]",
+        "altermod qm bf 200",
+        "altermod qm is 0.000000000000001",
+    ];
+    assert_eq!(notes.asked, expected);
+    assert!(shown.errors[0].contains("`altermod ... file=` is not supported"));
+}
+
+#[test]
+fn plots_are_compared_and_emptied() {
+    let text = "tran 1\ntran 1\ndiff tran1 tran2\nlet out[2] = 5\nlet more = 1\ndiff tran1 tran2\n\
+                diff tran1 tran2 time\nunlet all\ndisplay";
+    let out = output(text);
+    assert!(out.starts_with(
+        "more of tran2 is not in tran1\ntran1.out[2] = 4.000000e+00    tran2.out[2] = 5.000000e+00\n"
+    ));
+    assert!(out.contains("time ") && !out.contains("    out "), "{out}");
+}
+
+#[test]
+fn linearize_takes_a_number_of_points() {
+    let text = "tran 1\nlinearize np=4\necho $&length(time) $&time[3]\nsetplot tran1\n\
+                linearize np=auto2n out\necho $&length(time) $&time[7] $&out[7]";
+    let (_, shown) = run(text);
+    assert_eq!(shown.out, "4 1.5\n8 3.5 9\n");
+    assert!(shown.warnings[0].contains("after the end of the results"), "{:?}", shown.warnings);
+}
+
+#[test]
+fn variables_change_how_results_are_shown() {
+    let listed = output("tran 1\nset nosort\ndisplay");
+    assert!(listed.find("time ") < listed.find("out "), "{listed}");
+    let listed = output("tran 1\ndisplay");
+    assert!(listed.find("time ") > listed.find("out "), "{listed}");
+    let measured = output("tran 1\nset measureprec=2\nmeas tran top max v(out)");
+    assert_eq!(measured.trim_end(), "top                 =  9.00e+00");
+    assert_eq!(output("set x=1\nunset *\necho $?x"), "0\n");
+    let (_, shown) = run("set xtrtol=7\nset mine=7");
+    assert_eq!(shown.warnings, ["`set xtrtol` has no effect"]);
+}
+
+#[test]
+fn noclobber_protects_files() {
+    let folder = std::env::temp_dir().join(format!("ohmic-noclobber-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let file = folder.join("a.txt");
+    let name = file.display();
+    let text = format!("echo a > {name}\nset noclobber\necho b > {name}\necho c >> {name}");
+    let (_, shown) = run(&text);
+    let kept = std::fs::read_to_string(&file).unwrap();
+    std::fs::remove_dir_all(&folder).unwrap();
+    assert_eq!((kept.as_str(), shown.errors.len()), ("a\n", 2));
 }

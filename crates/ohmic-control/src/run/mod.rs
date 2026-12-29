@@ -9,9 +9,11 @@ mod files;
 mod measures;
 mod settings;
 mod stops;
+mod texts;
 mod values;
 mod vectors;
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use ohmic_base::CancelToken;
@@ -19,7 +21,7 @@ use ohmic_session::Random;
 
 use self::stops::Request;
 use crate::expr::Definitions;
-use crate::lexer::{Line, Redirect, redirect, unquoted, words};
+use crate::lexer::{Line, Redirect, clean, redirect, unquoted, words};
 use crate::plot::Plots;
 use crate::simulator::{Console, Simulator};
 use crate::tree::{Node, Script};
@@ -29,7 +31,8 @@ use crate::variables::{Setting, Variables, enclosed, substitute};
 const MAX_SOURCES: usize = 20;
 
 /// Commands in which `>` does not send the output to a file.
-const KEEPS_ARROWS: [&str; 7] = ["let", "define", "set", "shell", "system", "circbyline", "stop"];
+const KEEPS_ARROWS: [&str; 8] =
+    ["let", "define", "set", "shell", "system", "circbyline", "stop", "alias"];
 
 /// How a script may use the computer.
 #[derive(Clone, Debug, Default)]
@@ -88,6 +91,8 @@ pub struct Interpreter<'a> {
     variables: Variables,
     definitions: Definitions,
     random: Random,
+    /// What the names of `alias` stand for.
+    aliases: BTreeMap<String, String>,
     /// What `save` and `stop` ask for, with the numbers that `status` shows.
     requests: Vec<(usize, Request)>,
     request_count: usize,
@@ -131,9 +136,13 @@ impl<'a> Interpreter<'a> {
             cancel,
             permissions,
             plots: Plots::default(),
-            variables: Variables::from([("oscompiled".to_owned(), operating_system())]),
+            variables: Variables::from([
+                ("oscompiled".to_owned(), operating_system()),
+                ("sourcepath".to_owned(), Setting::List(vec![".".to_owned()])),
+            ]),
             definitions: Definitions::new(),
             random: Random::new(1),
+            aliases: BTreeMap::new(),
             requests: Vec::new(),
             request_count: 0,
             waiting: None,
@@ -403,7 +412,15 @@ impl<'a> Interpreter<'a> {
         substitute(text, self)
     }
 
+    /// Runs a command after putting what an alias stands for in its place.
     fn command(&mut self, line: &Line) -> Flow {
+        let Some(meaning) = self.aliases.get(line.keyword()) else { return self.execute(line) };
+        let text = format!("{meaning} {}", line.arguments());
+        let meant = Line { text, place: line.place.clone() };
+        clean(&[meant]).first().map_or(Flow::Next, |line| self.execute(line))
+    }
+
+    fn execute(&mut self, line: &Line) -> Flow {
         let keyword = line.keyword().to_owned();
         let (text, errors) = self.fill(line.arguments());
         for error in &errors {
@@ -429,7 +446,7 @@ impl<'a> Interpreter<'a> {
         let captured = self.captured.take();
         let result = match (result, target, captured) {
             (Ok(flow), Some(Redirect { path, append }), Some(captured)) => {
-                self.write_text(&path, &captured, append).map(|()| flow)
+                self.redirect_to(&path, &captured, append).map(|()| flow)
             }
             (result, ..) => result,
         };
@@ -466,6 +483,7 @@ impl<'a> Interpreter<'a> {
             .or_else(|| self.circuit_command(keyword, text))
             .or_else(|| self.event_command(keyword, text))
             .or_else(|| self.measure_command(keyword, text))
+            .or_else(|| self.text_command(keyword, text))
             .or_else(|| self.setting_command(keyword, text))
             .or_else(|| self.file_command(keyword, text))
             .or_else(|| self.known_but_unsupported(keyword));
@@ -477,9 +495,8 @@ impl<'a> Interpreter<'a> {
     fn known_but_unsupported(&mut self, keyword: &str) -> Option<Done> {
         const DRAWING: [&str; 7] =
             ["plot", "iplot", "gnuplot", "pyplot", "hardcopy", "asciiplot", "xgraph"];
-        const UNSUPPORTED: [&str; 15] = [
+        const UNSUPPORTED: [&str; 14] = [
             "ac_analysis",
-            "alias",
             "aspice",
             "bug",
             "check_ifparm",
@@ -488,10 +505,10 @@ impl<'a> Interpreter<'a> {
             "history",
             "inventory",
             "iprint",
-            "psd",
-            "show",
-            "showmod",
-            "spec",
+            "snload",
+            "snsave",
+            "sysinfo",
+            "where",
             "trace",
         ];
         if DRAWING.contains(&keyword) {
@@ -504,6 +521,11 @@ impl<'a> Interpreter<'a> {
             return Some(Err(format!(
                 "`{keyword}` loads compiled code, which Ohmic does not run; give the Verilog-A \
                  source of the model with `.hdl \"file.va\"` in the netlist"
+            )));
+        }
+        if matches!(keyword, "show" | "showmod") {
+            return Some(Err(format!(
+                "`{keyword}` is not supported; `print @r1[p]` shows a quantity of a device"
             )));
         }
         let known = UNSUPPORTED.contains(&keyword);

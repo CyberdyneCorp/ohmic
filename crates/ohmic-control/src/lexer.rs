@@ -4,7 +4,9 @@ use std::fmt;
 use std::rc::Rc;
 
 /// Commands whose arguments keep their capitals: file names and free text.
-const KEEPS_CASE: [&str; 14] = [
+const KEEPS_CASE: [&str; 16] = [
+    "alias",
+    "wrnodev",
     "echo",
     "write",
     "wrdata",

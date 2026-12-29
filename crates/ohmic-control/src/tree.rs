@@ -46,6 +46,14 @@ impl Script {
     }
 }
 
+/// The names of the ends of blocks. ngspice has all of them for `end`.
+const ENDS: [&str; 6] = ["end", "endif", "endwhile", "enddowhile", "endrepeat", "endforeach"];
+
+/// Whether a block ends before this line.
+fn is_end(line: &Line) -> bool {
+    line.keyword() == "else" || ENDS.contains(&line.keyword())
+}
+
 /// Deepest nesting of blocks, which keeps recursion within the stack.
 const MAX_DEPTH: usize = 200;
 
@@ -60,9 +68,7 @@ impl Parser {
     /// The commands up to the `end` or `else` that closes the block.
     fn block(&mut self) -> Vec<Node> {
         let mut nodes = Vec::new();
-        while let Some(line) =
-            self.lines.next_if(|line| !matches!(line.keyword(), "end" | "endif" | "else"))
-        {
+        while let Some(line) = self.lines.next_if(|line| !is_end(line)) {
             if self.loops == MAX_DEPTH {
                 let message = format!("blocks nest more than {MAX_DEPTH} levels deep");
                 self.mistakes.push((line, message));
@@ -79,6 +85,11 @@ impl Parser {
     fn node(&mut self, line: Line) -> Node {
         match line.keyword() {
             "if" => self.conditional(line),
+            // A block that always runs.
+            "begin" => {
+                let body = self.block();
+                self.close(&line, |_| Node::If(Vec::new(), body))
+            }
             "while" => self.looped(line, Node::While),
             "dowhile" => self.looped(line, Node::DoWhile),
             "repeat" => self.looped(line, Node::Repeat),
@@ -174,6 +185,9 @@ mod tests {
         let script = parse("a\nif x\nb\nelse if y\nc\nelse\nwhile z\nbreak\nend\nend\nd");
         assert_eq!(show(&script.nodes), "a;if x{b}if y{c}else{while z{break}};d");
         assert!(script.mistakes.is_empty());
+        let script = parse("begin\na\nrepeat 2\nb\nendrepeat\nend\nc");
+        assert_eq!(show(&script.nodes), "else{a;repeat 2{b}};c");
+        assert!(script.mistakes.is_empty());
     }
 
     #[test]
@@ -185,6 +199,7 @@ mod tests {
         assert_eq!(places("else\na"), [1]);
         assert_eq!(places("while x\na"), [1]);
         assert_eq!(places("if x\nelse\nelse\nend"), [3]);
+        assert_eq!(places("begin\na"), [1]);
         assert_eq!(places(&"repeat\n".repeat(300)).len(), 300);
     }
 }

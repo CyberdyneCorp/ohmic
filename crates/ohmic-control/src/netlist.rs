@@ -15,6 +15,8 @@ use crate::simulator::{Outcome, Simulator};
 pub struct NetlistSimulator {
     /// The oldest one comes first.
     circuits: Vec<Circuit>,
+    /// What `remcirc` removed last, which `mc_source` can build again.
+    removed: Option<Circuit>,
     current: usize,
     /// The title of the netlist with the script, which may have no circuit.
     title: String,
@@ -43,6 +45,7 @@ impl NetlistSimulator {
             title: first.title(),
             files: first.files(),
             circuits: if is_empty(loaded) { Vec::new() } else { vec![first] },
+            removed: None,
             draw: Draw::default(),
             dialect: Some(loaded.dialect).filter(|dialect| *dialect != Dialect::Ngspice),
             directory: PathBuf::new(),
@@ -256,7 +259,10 @@ impl Simulator for NetlistSimulator {
 
     fn copy_circuit(&mut self) -> Result<(), String> {
         self.leave();
-        let copy = self.circuit()?.clone();
+        let copy = match (self.circuit(), &self.removed) {
+            (Err(_), Some(removed)) => removed.clone(),
+            (circuit, _) => circuit?.clone(),
+        };
         self.add(copy)
     }
 
@@ -278,7 +284,7 @@ impl Simulator for NetlistSimulator {
     fn remove_circuit(&mut self) -> Result<(), String> {
         self.circuit()?;
         self.waiting = None;
-        self.circuits.remove(self.current);
+        self.removed = Some(self.circuits.remove(self.current));
         self.current = self.circuits.len().saturating_sub(1);
         Ok(())
     }

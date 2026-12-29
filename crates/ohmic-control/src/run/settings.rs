@@ -15,6 +15,32 @@ const OPTIONS: [&str; 14] = [
     "tnom", "trtol", "vntol", "itl3",
 ];
 
+/// Variables that change results or output in ngspice, but nothing here.
+const WITHOUT_EFFECT: [&str; 22] = [
+    "auto_bridge",
+    "digital_delay_type",
+    "enable_noisy_r",
+    "modelcard",
+    "no_auto_gnd",
+    "nopadding",
+    "noparse",
+    "nosavecurrents",
+    "nostepsizelimit",
+    "nosubckt",
+    "notrnoise",
+    "plainlet",
+    "plainwrite",
+    "measoutfile",
+    "rsdiode",
+    "specwindoworder",
+    "strict_errorhandling",
+    "subend",
+    "subinvoke",
+    "substart",
+    "wr_onespace",
+    "xtrtol",
+];
+
 impl Interpreter<'_> {
     pub(super) fn setting_command(&mut self, keyword: &str, text: &str) -> Option<Done> {
         Some(match keyword {
@@ -29,7 +55,6 @@ impl Interpreter<'_> {
             "set" | "setcs" | "pre_set" => self.set(text),
             "unset" => self.unset(text),
             "setseed" => self.seed(text),
-            "strcmp" => self.compare_texts(text),
             "option" | "options" => self.option(text),
             "define" => self.define(text),
             "undefine" => self.undefine(text),
@@ -110,6 +135,9 @@ impl Interpreter<'_> {
             },
             _ => {}
         }
+        if WITHOUT_EFFECT.contains(&name) {
+            self.warn(&format!("`set {name}` has no effect"));
+        }
         if OPTIONS.contains(&name) {
             let value = (value != Setting::Flag).then(|| exact(&value));
             self.simulator_option(name, value.as_deref())?;
@@ -122,6 +150,10 @@ impl Interpreter<'_> {
         if text.is_empty() {
             return Err("name the variables to remove".to_owned());
         }
+        if text == "*" {
+            self.variables.clear();
+            return Ok(());
+        }
         for name in words(text) {
             if OPTIONS.contains(&name.as_str()) && self.is_set(&name) {
                 self.warn(&format!("the option `{name}` keeps its value"));
@@ -129,17 +161,6 @@ impl Interpreter<'_> {
             // Removing what is not there is harmless, and scripts do it.
             self.variables.remove(&name);
         }
-        Ok(())
-    }
-
-    /// `strcmp result a b`: 0 when the texts are equal, else which is larger.
-    fn compare_texts(&mut self, text: &str) -> Done {
-        let words = words(text);
-        let [name, a, b] = &words[..] else {
-            return Err("expected `strcmp variable text text`".to_owned());
-        };
-        let order = unquoted(a).cmp(unquoted(b)) as i8;
-        self.variables.insert(name.clone(), Setting::Number(f64::from(order)));
         Ok(())
     }
 
