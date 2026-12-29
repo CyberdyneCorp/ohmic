@@ -390,7 +390,6 @@ impl Edge {
     ) -> Self {
         let places = ends.map(|end| section.grid.place(end));
         let length = places[1][0] - places[0][0] + places[1][1] - places[0][1];
-        let doping = f64::midpoint(section.doping[ends[0]].total, section.doping[ends[1]].total);
         let mut lanes = [None; 2];
         let mut capacitance = 0.0;
         for ((cell, width), lane) in section.beside(ends).zip(&mut lanes) {
@@ -398,13 +397,14 @@ impl Edge {
             // Both lengths are in um.
             capacitance += material.permittivity * width / length;
             if !material.is_insulator() {
-                let free = materials.free(cell.medium, doping);
+                let free = materials.free(cell.medium, section.mean_doping(&cell));
                 *lane = Some(Lane { medium: cell.medium, width: width * MICROMETRE, free });
             }
         }
-        // Of the same material there is one lane, which saves half of the work.
+        // If both are alike there is one lane, which saves half of the work.
         if let [Some(a), Some(b)] = &mut lanes
             && a.medium == b.medium
+            && a.free == b.free
         {
             a.width += b.width;
             lanes[1] = None;
@@ -421,21 +421,15 @@ impl Edge {
 
 /// The part of the box of each node where there are carriers, in cm2.
 fn conducting_sizes(section: &Section) -> Vec<f64> {
-    let [x, y] = &section.grid.lines;
     let mut sizes = vec![0.0; section.of_nodes.len()];
-    for (at, cell) in section.cells.iter().enumerate() {
-        let is_conducting =
-            cell.is_some_and(|cell| !section.mediums[cell.medium].material.is_insulator());
-        if !is_conducting {
+    for cell in section.cells.iter().flatten() {
+        if section.mediums[cell.medium].material.is_insulator() {
             continue;
         }
-        let (column, row) = (at % (x.len() - 1), at / (x.len() - 1));
-        let quarter = (x[column + 1] - x[column]) * MICROMETRE / 2.0
-            * ((y[row + 1] - y[row]) * MICROMETRE / 2.0);
-        let corner = section.grid.node(column, row);
-        for node in [corner, corner + 1, corner + x.len(), corner + x.len() + 1] {
-            sizes[node] += quarter;
-        }
+        let corners = cell.corners(&section.grid);
+        let [low, high] = [corners[0], corners[3]].map(|node| section.grid.place(node));
+        let half = |axis: usize| (high[axis] - low[axis]) * MICROMETRE / 2.0;
+        corners.iter().for_each(|node| sizes[*node] += half(0) * half(1));
     }
     sizes
 }

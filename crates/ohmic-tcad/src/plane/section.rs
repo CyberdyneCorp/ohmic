@@ -19,6 +19,16 @@ pub(crate) struct Cell {
     /// The number of its domain, and which card said so.
     domain: u32,
     card: usize,
+    /// Its node with the smallest coordinates.
+    corner: usize,
+}
+
+impl Cell {
+    /// The nodes at its corners.
+    pub(crate) fn corners(&self, grid: &Grid) -> [usize; 4] {
+        let next = self.corner + grid.lines[0].len();
+        [self.corner, self.corner + 1, next, next + 1]
+    }
 }
 
 /// Nodes that a wire connects.
@@ -106,6 +116,11 @@ impl Section {
     /// it in um.
     pub(crate) fn beside(&self, ends: [usize; 2]) -> impl Iterator<Item = (Cell, f64)> {
         beside(&self.grid, &self.cells, ends)
+    }
+
+    /// The mean doping of a cell, whatever its sign.
+    pub(crate) fn mean_doping(&self, cell: &Cell) -> f64 {
+        cell.corners(&self.grid).iter().map(|node| self.doping[*node].total).sum::<f64>() / 4.0
     }
 
     /// The pairs of neighbours, first those along x.
@@ -232,7 +247,7 @@ fn read_cells(cards: &mut Sorted, grid: &Grid) -> Result<Filled, Problem> {
             medium.ok_or_else(|| whole(format!("no `material` card has the number {material}")))?;
         for (at, cell) in cells.iter_mut().enumerate() {
             if lines.has_cell(at % (width - 1), at / (width - 1)) {
-                *cell = Some(Cell { medium, domain, card });
+                *cell = Some(Cell { medium, domain, card, corner: at + at / (width - 1) });
             }
         }
     }
@@ -242,13 +257,10 @@ fn read_cells(cards: &mut Sorted, grid: &Grid) -> Result<Filled, Problem> {
 /// The cell that each node belongs to: of those around it the one of the last domain, but of
 /// semiconductors first.
 fn find_owners(grid: &Grid, mediums: &[Medium], cells: &[Option<Cell>]) -> Vec<Option<Cell>> {
-    let width = grid.lines[0].len();
     let mut owners: Vec<Option<Cell>> = vec![None; grid.count()];
     let rank = |cell: &Cell| (!mediums[cell.medium].material.is_insulator(), cell.card);
-    for (at, cell) in cells.iter().enumerate() {
-        let Some(cell) = cell else { continue };
-        let corner = at + at / (width - 1);
-        for node in [corner, corner + 1, corner + width, corner + width + 1] {
+    for cell in cells.iter().flatten() {
+        for node in cell.corners(grid) {
             if owners[node].is_none_or(|owner| rank(&owner) < rank(cell)) {
                 owners[node] = Some(*cell);
             }

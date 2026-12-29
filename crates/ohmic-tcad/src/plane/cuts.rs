@@ -10,11 +10,9 @@ use std::collections::VecDeque;
 use crate::local::Point;
 use crate::plane::network::Network;
 
-/// The capacity of an edge without carriers, so that the line around a gate is short. In the
-/// units of the others, where 1e-6 is that of the intrinsic concentration.
-const EMPTY: f64 = 1e-12;
-/// A capacity that is left counts as zero below this share of the whole.
-const ROUNDING: f64 = 1e-12;
+/// The largest capacity. All are whole numbers, since the algorithm may not end if it has to
+/// round. This leaves 30 digits for the concentrations, and room to add up all edges.
+const LARGEST: f64 = 1e30;
 
 /// The edges around a contact, each with 1 if it leads away from there and -1 otherwise.
 pub(crate) type Cut = Vec<(usize, f64)>;
@@ -22,8 +20,7 @@ pub(crate) type Cut = Vec<(usize, f64)>;
 struct Flow<'a> {
     network: &'a Network,
     /// What is left of each edge from its first to its second end, and back.
-    left: Vec<[f64; 2]>,
-    whole: Vec<f64>,
+    left: Vec<[u128; 2]>,
     /// The edges of each node.
     around: Vec<Vec<usize>>,
     levels: Vec<usize>,
@@ -34,7 +31,7 @@ impl Flow<'_> {
     fn follow(&self, edge: usize, from: usize) -> Option<(usize, usize)> {
         let ends = self.network.edges[edge].ends;
         let way = usize::from(ends[1] == from);
-        (self.left[edge][way] > ROUNDING * self.whole[edge]).then_some((ends[1 - way], way))
+        (self.left[edge][way] > 0).then_some((ends[1 - way], way))
     }
 
     /// Finds the distance of every node from the source.
@@ -67,7 +64,7 @@ impl Flow<'_> {
         loop {
             if self.network.contact_of[node].is_some_and(|contact| contact != source) {
                 let left = |&(edge, way): &(usize, usize)| self.left[edge][way];
-                let most = path.iter().map(left).fold(f64::INFINITY, f64::min);
+                let most = path.iter().map(left).min().unwrap_or(0);
                 for (edge, way) in path.drain(..) {
                     self.left[edge][way] -= most;
                     self.left[edge][1 - way] += most;
@@ -97,14 +94,16 @@ impl Flow<'_> {
 
 /// The line around the contact `source` that crosses the fewest carriers of the state `points`.
 pub(crate) fn around(network: &Network, points: &[Point], source: usize) -> Cut {
-    let whole: Vec<f64> =
-        network.edges.iter().map(|edge| network.conductance(edge, points) + EMPTY).collect();
+    let conductances: Vec<f64> =
+        network.edges.iter().map(|edge| network.conductance(edge, points)).collect();
+    let scale = LARGEST / conductances.iter().copied().fold(f64::MIN_POSITIVE, f64::max);
+    // An edge without carriers counts a little, so that the line around a gate is short.
+    let left = conductances.iter().map(|value| [(value * scale) as u128 + 1; 2]).collect();
     let mut around = vec![Vec::new(); network.len()];
     for (index, edge) in network.edges.iter().enumerate() {
         edge.ends.iter().for_each(|end| around[*end].push(index));
     }
-    let left = whole.iter().map(|whole| [*whole; 2]).collect();
-    let mut flow = Flow { network, left, whole, around, levels: vec![0; network.len()] };
+    let mut flow = Flow { network, left, around, levels: vec![0; network.len()] };
     let is_other = |contact: &Option<usize>| contact.is_some_and(|contact| contact != source);
     loop {
         flow.measure(source);
