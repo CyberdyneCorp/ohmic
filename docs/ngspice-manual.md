@@ -17,7 +17,7 @@ and what becomes of its example netlists in [another list](ngspice-examples.md).
 | different | They differ for another reason, or Ohmic wants it written in another way | 36 |
 | missing | Ohmic does not have it, and says so with an error or a warning | 63 |
 | left out | The same, on purpose | 44 |
-| | | 696 |
+| all | | 696 |
 
 ## The netlist
 

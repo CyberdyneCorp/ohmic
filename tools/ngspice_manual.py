@@ -295,7 +295,7 @@ def page(found):
         "| Verdict | Meaning | Items |",
         "| --- | --- | --- |",
         *(f"| {verdict} | {meaning} | {total[verdict]} |" for verdict, meaning in VERDICTS.items()),
-        f"| | | {len(found)} |",
+        f"| all | | {len(found)} |",
         "",
     ]
     by_title = {}

@@ -21,7 +21,7 @@ the crates. All crates have the same version.
 ### Changed
 
 - A `.print` without the name of an analysis is left out with a warning, as in ngspice, and is no longer an error.
-- In parameters `x**y`, `x^y` and `pwr(x,y)` are powers of the size of `x`, as in ngspice: `{(-2)**3}` is 8.
+- In parameters `x**y`, `x^y` and `pwr(x,y)` are powers of the size of `x`, as in ngspice: `{(-2)**3}` is 8. So they are in the parameters of `.meas`.
 - The dates of results of scripts say that they are in UTC.
 - Variables that change results in ngspice and nothing here give a warning in scripts.
 
