@@ -7,11 +7,15 @@ use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use ohmic_base::CancelToken;
+use ohmic_base::{CancelToken, SimWarning};
+
 use ohmic_session::{AnalysisOutcome, BatchSettings, LoadContext, Loaded, NetlistFiles, Session};
 
 const METER: &str = include_str!("../../../examples/dual_slope.sv");
 const METER_DECK: &str = include_str!("../../../examples/dual_slope.cir");
+
+const BENCH: &str = include_str!("../../../examples/converter_bench.sv");
+const BENCH_DECK: &str = include_str!("../../../examples/converter_bench.cir");
 
 const OWN: &str = r#"
 `timescale 1ns/1ps
@@ -71,6 +75,7 @@ fn load(text: &str) -> (Option<Session>, Loaded) {
         ),
         ("wrong.sv", "module wrong(input logic a);\n    always_comb begin a = 1; end\nendmodule\n"),
         ("dual_slope.sv", METER),
+        ("converter_bench.sv", BENCH),
     ];
     let files = files.map(|(name, text)| (PathBuf::from(name), text.to_owned()));
     let context = LoadContext { files: Arc::new(Memory(files.into())), ..LoadContext::default() };
@@ -105,6 +110,35 @@ fn the_voltmeter_of_the_examples_shows_its_input() {
     );
     let lowest = outcome.measurements[0].value.as_ref().unwrap();
     assert!((lowest + 3.085).abs() < 1e-3, "{lowest}");
+}
+
+/// The bench reads the voltage that its own design makes with resistors: 5 V times the byte / 256.
+#[test]
+fn a_test_bench_checks_an_analog_voltage_and_finds_a_fault() {
+    let good = run(BENCH_DECK);
+    let expected = [
+        "1650 ns: 80 gives 2.500 V",
+        "4150 ns: 33 gives 0.996 V",
+        "6050 ns: 08 gives 0.156 V",
+        "7 bytes, 0 mistakes",
+    ];
+    assert_eq!(good.texts[..4], expected);
+    let is_failure = |outcome: &AnalysisOutcome| {
+        outcome
+            .warnings
+            .iter()
+            .filter_map(|w| match w {
+                SimWarning::Failure { message, .. } => Some(message.clone()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    assert!(is_failure(&good).is_empty());
+    let bad = run(&BENCH_DECK.replace(".param fault=0", ".param fault=1"));
+    assert_eq!(bad.texts[2], "7 bytes, 1 mistakes");
+    let failures = is_failure(&bad);
+    assert_eq!(failures.len(), 1, "{failures:?}");
+    assert!(failures[0].contains("08 gives 0.078 V and not 0.156 V"), "{failures:?}");
 }
 
 /// The clock is an analog node, and `mode` comes from two sources. Six edges count, the last one
