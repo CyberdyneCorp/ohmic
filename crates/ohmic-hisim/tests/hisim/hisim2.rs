@@ -273,7 +273,9 @@ fn a_switch_of_the_element_makes_parameters_of_the_card_count() {
     assert_eq!(warnings("corg=1 corbnet=1"), Vec::<String>::new());
     let found = warnings("");
     assert!(found.len() == 2 && found[0].contains("`rshg`") && found[1].contains("`rbpb`"));
-    for (instance, name) in [("rbps=5", "`rbps`"), ("nsubcdfm=2e17", "`nsubcdfm`")] {
+    for (instance, name) in
+        [("rbps=5", "`rbps`"), ("nsubcdfm=2e17", "`nsubcdfm`"), ("corg=1 ngcon=2", "`ngcon`")]
+    {
         let found = Transistor::warnings(&format!("{SIZE} {instance}"), "nmos level=68");
         assert!(found.len() == 1 && found[0].contains(name), "{instance}: {found:?}");
     }

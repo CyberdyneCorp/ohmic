@@ -66,8 +66,10 @@ fn elements(name: &str) -> &'static [&'static str] {
             "m1 a a 0 0 m @\n.model m nmos(level=4 tox=0.02 pb=1 pbsw=1)",
             "m1 a a 0 0 m @\n.model m nmos(level=5 tox=0.02 pb=1 pbsw=1 vbb=-5)",
         ],
-        "HiSIM2" => &["m1 a a 0 0 m @\n.model m nmos(level=68 codfm=1)"],
-        "HiSIM_HV" => &["m1 a a 0 0 m @\n.model m nmos(level=73 codfm=1 xldld=0.1u)"],
+        "HiSIM2" => &["m1 a a 0 0 m @\n.model m nmos(level=68 codfm=1 corg=1 rshg=1 corbnet=1)"],
+        "HiSIM_HV" => {
+            &["m1 a a 0 0 m @\n.model m nmos(level=73 codfm=1 corg=1 rshg=1 corbnet=1 xldld=0.1u)"]
+        }
         "BSIMSOI, levels 10 and 58" => &["m1 a a 0 0 m @\n.model m nmos(level=58)"],
         "BSIMSOI" => &[
             "m1 a a 0 0 m\n.model m nmos(level=58)",

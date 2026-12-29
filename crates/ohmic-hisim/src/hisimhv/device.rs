@@ -161,7 +161,10 @@ impl Transistor {
     pub(super) fn switches(&self) -> [bool; 4] {
         let parts = &self.parts;
         let has_substrate_node = self.nodes.substrate.is_some();
-        [parts.gate > 0.0, parts.substrate.is_some(), parts.law.heats, has_substrate_node]
+        let choices = &self.card.choices;
+        let has_gate = self.instance.gate_resistance.map_or(choices.gate_resistance, |on| on == 1)
+            && self.parts.law.size.gate_resistance != 0.0;
+        [has_gate, parts.substrate.is_some(), parts.law.heats, has_substrate_node]
     }
 
     /// Parameters of the element that have no effect.
