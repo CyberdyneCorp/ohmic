@@ -141,6 +141,7 @@ Rules for the GPU path:
 | **M6 Mixed-signal** | Event engine, digital and analog code models | XSPICE example decks match |
 | **M7 Full ngspice list** | C API, periodic noise and quasi-periodic RF, remaining models, CIDER | Parity table has no open row |
 | **M8 Verilog-AMS** | Digital Verilog, modules with analog and digital parts, connect modules, `wreal` | An 8-bit SAR converter of Verilog logic, a Verilog-A comparator and a SPICE capacitor array gives the right codes, also in the browser |
+| **M9 Boards** | Schematics of KiCad, IBIS files of the pins of digital chips | A schematic drawn in KiCad runs without a change by hand, and an IBIS driver on a line gives the waveforms that its file contains |
 
 M0 and M1 are done. The terminal interface also edits netlists beside their results and runs their scripts. Of the later milestones, these parts exist: the shaders and probe of M2 and
 batches of operating points whose linear systems a GPU solves, with `--device gpu`, the Verilog-A compiler, BSIM3, BSIM4 and binning of M3,
@@ -328,6 +329,34 @@ a run with one that was kept, and the page has a layout for phones.
 The lessons of the [tutorial](tutorial/README.md) run on their pages by themselves, with sliders, steps to try, questions that the
 simulation checks, and voltages and charges on the drawings. Comments in the Markdown describe all of these, and the tests run them.
 
+### KiCad and IBIS
+
+Milestone M9. Nothing of it is built. Each step is useful without the next one.
+
+*KiCad.* Its simulator uses ngspice as a library, so whoever draws a board there cannot choose Ohmic. The source of KiCad is under the GPL and is not read; the
+documents of its file formats and its programs are enough.
+
+1. The netlists that KiCad exports for SPICE run as they are: a dialect `kicad`, with `/gnd` as ground and its names of nets, and the models that its symbols
+   bring along. Tested with schematics of our own, for each kind of model that the symbol editor of KiCad offers.
+2. `ohmic run board.kicad_sch` reads the schematic itself, with its sheets, the simulation fields of its symbols and the analyses in its texts. Messages name
+   the symbol and the sheet. What cannot be simulated is an error or a warning. The page in the browser opens such files, too.
+3. Results at the place where the board is drawn. To study first: what a plugin of KiCad can do, and whether Ohmic can start from there.
+4. Ohmic in place of the ngspice library inside KiCad. This needs an interface for C, thus a crate with `unsafe`, which the owner has not decided. Xschem and
+   Qucs-S would gain from it, too.
+
+*IBIS.* Makers of digital chips describe their pins with tables of currents and waveforms, not with transistors. Reflections, crosstalk and ringing on a board
+need them. The specification is public. ngspice does not read these files.
+
+1. A reader for `.ibs` files that treats them as untrusted, with places in its messages: components, pins, packages, models and model selectors, for typical,
+   weak and strong parts.
+2. Inputs, outputs, three-state and open-drain buffers as elements of a netlist: tables of the transistors and the clamps, `C_comp`, the package, and the
+   switching from the waveforms of the file. The syntax follows the `B` elements of HSPICE as far as its manual describes them.
+3. Tests: the waveforms in a file come back at the loads for which they are given, and buffers made of transistors, whose tables we compute, behave like
+   these transistors on lines. An example and a lesson with a driver, a line and a receiver.
+4. Later: differential pins, `[External Model]` in SPICE and Verilog-A, packages with coupling. The compiled models of IBIS-AMI are machine code and stay out.
+
+The order: the first step of KiCad, then IBIS, then the other steps of KiCad.
+
 ### Devices from other crates
 
 Every unknown is a voltage or a current to the engine, so a device with a charge or a temperature has to scale it ([guide](library/devices.md)). Open: a
@@ -485,6 +514,7 @@ they stay out of distributions until their origin is confirmed.
 | Load compiled Verilog-A models | No. Their source is compiled by our own `ohmic-veriloga` |
 | BSIM1 to BSIM4 and BSIMSOI | Derived from Berkeley's code under its terms, all in `ohmic-bsim` |
 | HiSIM2 and HiSIM_HV 2.2.0 | Derived from the files of Hiroshima University and STARC under their terms, in `ohmic-hisim` |
+| An interface for C, which KiCad needs to use Ohmic in place of ngspice | Not built. It needs a crate with `unsafe` |
 | HiSIM_HV 1.2.4, whose terms add a prescribed notice, duties on export and a promise about patents | Left out |
 | CIDER, SOI3, NDEV, Tcl, X11 plots | CIDER in rounds: diodes in one dimension are done, then transistors, two dimensions and MOS. The others left out |
 | Classes, random values and UVM in SystemVerilog | [Not built](#classes-and-random-values-in-systemverilog) until a user has a test bench that needs them |
