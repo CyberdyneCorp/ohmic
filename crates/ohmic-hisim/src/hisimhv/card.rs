@@ -371,7 +371,13 @@ fn note_idle(remarks: &mut Remarks, params: &ParamSet, choices: &Choices) {
     };
     add(true, (UNUSED, "the results do not depend on it"));
     let is_drift = choices.resistances == Resistances::Drift;
-    add(choices.depletion, ("coisti coign ibpc1", "only with `codep` = 0"));
+    add(
+        choices.depletion,
+        (
+            "coisti coign ibpc1 ibpc1l ibpc1lp ibpc2 clm2 clm3 clm5 clm6 ndep ndepl ndeplp",
+            "only with `codep` = 0",
+        ),
+    );
     add(
         !choices.depletion,
         (
@@ -419,10 +425,14 @@ fn note_idle(remarks: &mut Remarks, params: &ParamSet, choices: &Choices) {
     );
     // Without `cordrift` the resistances depend on them.
     add(!choices.adds_overlap && is_drift, ("loverld lovers", "only with `coadov` = 1"));
-    let [at_source, at_drain] = choices.overlaps.map(|solves| solves || !choices.adds_overlap);
-    add(!at_source, ("novers", "only with `coovlps` = 1"));
-    add(!at_drain, ("qovadd", "only with `coovlp` = 1"));
-    add(!choices.overlaps[1] && is_drift, ("rdrqover", "only with `coovlp` = 1"));
+    let [at_source, at_drain] = choices.overlaps;
+    let is_linear = !at_source && !at_drain;
+    let either = "only with `coovlp` = 1 or `coovlps` = 1";
+    add(is_linear, ("vfbover", either));
+    add(is_linear && choices.adds_overlap, ("cvdsover", either));
+    add(!at_source && choices.adds_overlap, ("novers", "only with `coovlps` = 1"));
+    add(!at_drain && choices.adds_overlap, ("qovadd", "only with `coovlp` = 1"));
+    add(!at_drain && is_drift, ("rdrqover", "only with `coovlp` = 1"));
 }
 
 impl Card {

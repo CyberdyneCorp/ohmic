@@ -317,6 +317,8 @@ fn only_parameters_without_an_effect_give_a_warning() {
         ("", "cordrift=0 rsh=10", "`rd` or `rs` above zero"),
         ("", "cordrift=0 rd=1e-3 corsrd=1 rd22=-1", "`corsrd` = 2 or 3"),
         ("", "novers=1e17", "`coovlps` = 1"),
+        ("", "coovlp=0 cvdsover=0.2", "`coovlp` = 1 or"),
+        ("", "codep=1 clm2=1 ndep=0.5", "`clm2`, `ndep`"),
         ("", "nsubsub=1e16", "a node for the substrate"),
         ("", "nover=0", "`nover` = 0 leaves out"),
         ("", "rdrcx=2", "it is set to 1"),

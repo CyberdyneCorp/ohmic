@@ -207,7 +207,13 @@ fn note_idle(remarks: &mut Remarks, params: &ParamSet, choices: &Choices) {
         ("coiprv copprv bypass byptol info noise show depvtmp", "the results do not depend on it"),
     );
     add(choices.reciprocal, ("sc2 scp2 sc4 coqy bs1 bs2", "only with `corecip` = 0"));
-    add(choices.depletion, ("corecip coisti cothrml coign ibpc1", "only with `codep` = 0"));
+    add(
+        choices.depletion,
+        (
+            "corecip coisti cothrml coign ibpc1 ibpc2 clm2 clm3 clm5 clm6 ndep ndepl ndeplp ndepw ndepwp gleak5",
+            "only with `codep` = 0",
+        ),
+    );
     add(
         !choices.depletion,
         (

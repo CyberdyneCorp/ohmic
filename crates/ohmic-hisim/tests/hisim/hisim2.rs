@@ -240,6 +240,7 @@ fn only_parameters_without_an_effect_give_a_warning() {
         ("rs=1e-4", "`corsrd` = 1, 2 or -1"),
         ("xqy=2e-8 corecip=0", "`coqy` = 1"),
         ("codep=1 depbb=2 coisub=1 ibpc1=1", "`ibpc1`"),
+        ("codep=1 clm2=1 ndep=0.5", "`clm2`, `ndep`"),
     ] {
         let found = warnings(card);
         assert!(found.len() == 1 && found[0].contains(name), "{card}: {found:?}");
