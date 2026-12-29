@@ -361,3 +361,144 @@ fn what_a_step_costs() {
         );
     }
 }
+
+const ACCEPTORS: f64 = 1e16;
+/// Of a gate, in F/cm2.
+const PLATE: f64 = 3.9 * 8.854e-14 / 20e-7;
+
+/// A MOSFET with a channel of so many um and constant mobilities.
+fn mosfet(length: f64) -> Statics {
+    let end = 1.0 + length;
+    let cards = [
+        "x.mesh loc=0 n=0".to_owned(),
+        "x.mesh loc=0.8 n=1".to_owned(),
+        "x.mesh loc=1.2 n=5".to_owned(),
+        format!("x.mesh loc={} n=12", end - 2.0),
+        format!("x.mesh loc={} n=18", end - 0.2),
+        format!("x.mesh loc={} n=22", end + 0.2),
+        format!("x.mesh loc={} n=23", end + 1.0),
+        "y.mesh loc=-0.02 n=0".to_owned(),
+        "y.mesh loc=0 n=1".to_owned(),
+        "y.mesh loc=0.004 n=6".to_owned(),
+        "y.mesh loc=0.02 n=11".to_owned(),
+        "y.mesh loc=0.4 n=23".to_owned(),
+        "y.mesh loc=2 n=26".to_owned(),
+        "domain num=1 material=1 y.h=0".to_owned(),
+        "domain num=2 material=2 y.l=0".to_owned(),
+        "material num=1 oxide".to_owned(),
+        "material num=2 silicon".to_owned(),
+        format!("electrode num=1 x.l={} y.l=0 y.h=0", end + 0.5),
+        format!("electrode num=2 x.l=0.8 x.h={} y.h=-0.02", end + 0.2),
+        "electrode num=3 x.h=0.5 y.l=0 y.h=0".to_owned(),
+        "electrode num=4 y.l=2".to_owned(),
+        "doping unif p.type conc=1e16".to_owned(),
+        "doping unif n.type conc=1e19 x.h=1 y.h=0.2".to_owned(),
+        format!("doping unif n.type conc=1e19 x.l={end} y.h=0.2"),
+    ];
+    plane(4, &cards.iter().map(String::as_str).collect::<Vec<_>>())
+}
+
+/// The current of a MOSFET for steps through voltages of drain, gate and bulk. That of the gate
+/// counts from the one at which it has the potential of the bulk.
+fn drain_currents(device: &Statics, voltages: &[[f64; 3]]) -> Vec<f64> {
+    let potential = |contact: usize| {
+        let node = device.network.contact_of.iter().position(|own| *own == Some(contact)).unwrap();
+        device.equilibrium.points[node][POTENTIAL]
+    };
+    let flat = potential(3) - potential(1);
+    let mut state = device.unbiased();
+    let current = |&[drain, gate, bulk]: &[f64; 3]| {
+        let wanted = [drain, gate + flat, 0.0, bulk];
+        let start = state.clone();
+        let (next, is_wanted) =
+            device.approach(&mut device.system(), start, wanted, free(f64::INFINITY));
+        assert!(is_wanted);
+        state = next;
+        let currents = device.currents(&state.points);
+        assert!(currents.iter().sum::<f64>().abs() < 1e-9 * currents[0], "{currents:?}");
+        currents[0]
+    };
+    voltages.iter().map(current).collect()
+}
+
+/// The charge of the electrons of a channel in C/cm2, where it has a voltage from the bulk.
+fn channel_charge(gate: f64, channel: f64, volts: f64) -> f64 {
+    let permittivity = 1.0359e-12;
+    let few = (1.1376e10_f64.powi(2) / ACCEPTORS) * (-channel / volts).exp();
+    let field = |potential: f64| {
+        let bend = potential / volts;
+        let sum = ACCEPTORS * ((-bend).exp() + bend - 1.0) + few * (bend.exp() - 1.0);
+        (2.0 * 1.602_18e-19 * volts / permittivity * sum).sqrt()
+    };
+    let (mut low, mut high) = (0.0, gate);
+    for _ in 0..80 {
+        let middle = f64::midpoint(low, high);
+        let needed = middle + permittivity * field(middle) / PLATE;
+        *(if needed > gate { &mut high } else { &mut low }) = middle;
+    }
+    let step = low / 2000.0;
+    let places = (0..2000).map(|place| (f64::from(place) + 0.5) * step);
+    let electrons = places.map(|potential| few * (potential / volts).exp() / field(potential));
+    1.602_18e-19 * step * electrons.sum::<f64>()
+}
+
+/// The current of a long channel of 20 um: H. C. Pao and C. T. Sah, Solid-State Electronics 9,
+/// 927 (1966).
+fn long_channel([drain, gate, bulk]: [f64; 3], volts: f64) -> f64 {
+    let step = drain / 200.0;
+    let places = (0..200).map(|place| (f64::from(place) + 0.5) * step - bulk);
+    let charge: f64 = places.map(|channel| channel_charge(gate - bulk, channel, volts)).sum();
+    1340.0 * charge * step / 20e-4
+}
+
+/// Below the threshold, above it, close to saturation, and with a voltage at the bulk.
+#[test]
+fn a_long_channel_has_the_current_of_the_theory() {
+    let voltages =
+        [[0.1, 0.7, 0.0], [0.1, 0.8, 0.0], [0.05, 2.0, 0.0], [1.0, 3.0, 0.0], [1.0, 3.0, -2.0]];
+    // On a mesh of four times as many nodes the errors are 1.4 %, 1.4 %, 0.05 %, 0.6 % and 0.8 %.
+    let tolerances = [0.09, 0.09, 5e-3, 0.05, 0.03];
+    let [short, long] = [20.0, 40.0].map(|length| drain_currents(&mosfet(length), &voltages));
+    let volts = ohmic_models::kit::thermal_voltage(KELVIN);
+    // The junctions make both channels shorter by the same length.
+    let found = short.iter().zip(&long).map(|(short, long)| 1.0 / (1.0 / long - 1.0 / short));
+    let found: Vec<f64> = found.collect();
+    let expected = voltages.map(|state| long_channel(state, volts));
+    for ((found, expected), tolerance) in found.iter().zip(expected).zip(tolerances) {
+        close(*found, expected, tolerance);
+    }
+    // Volts of the gate per decade of current.
+    let slope = |currents: &[f64]| 0.1 / (currents[1] / currents[0]).log10();
+    close(slope(&found), slope(&expected), 5e-3);
+}
+
+/// Traps at the surface of a depleted layer give half of the intrinsic carriers times their
+/// velocity: A. S. Grove and D. J. Fitzgerald, Solid-State Electronics 9, 783 (1966).
+#[test]
+fn a_depleted_surface_gives_the_current_of_its_traps() {
+    let current = |more: &str| {
+        let cards = [
+            "x.mesh loc=0 n=1",
+            "x.mesh loc=2 n=41",
+            "y.mesh loc=0 n=1",
+            "y.mesh loc=1 n=6",
+            "domain num=1 material=1",
+            "domain num=2 material=2 y.h=0.2",
+            "material num=1 silicon tn=1e-3 tp=1e-3",
+            "material num=2 oxide",
+            "electrode num=1 x.h=0 y.l=0.2",
+            "electrode num=2 x.l=2 y.l=0.2",
+            "doping unif p.type conc=1e18 x.h=0.3",
+            "doping unif n.type conc=1e18 x.l=1.7",
+            "doping unif n.type conc=1e13",
+            "models srh",
+            more,
+        ];
+        let device = plane(2, &cards);
+        device.currents(&at(&device, &[-20.0]).points)[0]
+    };
+    let [bare, trapping] = ["title", "interface dom=1 nei=2 sn=1e4 sp=3e4"].map(current);
+    // Between the two sides lie 1.4 um. Velocities of 1e4 and 3e4 cm/s act as 0.75e4.
+    let expected = -1.602_18e-19 * 1.1376e10 * 0.75e4 * 1.4e-4;
+    close(trapping - bare, expected, 0.05);
+}
