@@ -1,7 +1,7 @@
 //! Powers, gains and efficiencies from the amplitudes of a steady state.
 
 use num_complex::Complex64;
-use ohmic_base::{SimError, SimResult};
+use ohmic_base::{PeriodicFailure, SimError, SimResult};
 use ohmic_device::{Circuit, PullRequest, UnknownKind};
 use ohmic_results::Run;
 
@@ -29,9 +29,7 @@ impl Branch {
         let found = unknowns
             .iter()
             .position(|info| info.kind == UnknownKind::Current && info.name == *name)
-            .ok_or_else(|| {
-                SimError::Request(format!("`.loadpull`: there is no voltage source `{name}`"))
-            })?;
+            .ok_or_else(|| PeriodicFailure::NoSupply { name: name.to_owned() })?;
         let row = found - 1;
         let pattern = circuit.matrix().pattern();
         let (mut own, mut nodes) = (None, Vec::new());
@@ -139,9 +137,8 @@ impl Meters {
 fn impedance(circuit: &Circuit, name: &str) -> SimResult<f64> {
     let ports = circuit.batches.iter().flat_map(|batch| batch.ports());
     let found = ports.into_iter().find(|port| port.name == name);
-    found.map(|port| port.impedance).ok_or_else(|| {
-        SimError::Request(format!("`.loadpull`: `{name}` is not a voltage source with `portnum`"))
-    })
+    let missing = || PeriodicFailure::NoPort { name: name.to_owned() }.into();
+    found.map(|port| port.impedance).ok_or_else(missing)
 }
 
 /// What a steady state gives, in watts and amperes.

@@ -272,8 +272,9 @@ impl Elaborator<'_> {
             ExprKind::Cast(_, value) => self.real(scope, value),
             ExprKind::Method(..) => match self.scoped_call(scope, expr)? {
                 Some(call) => self.real(scope, &call),
-                None => Err(Self::not_for_reals(place)),
+                None => self.typed_value(scope, expr),
             },
+            ExprKind::With(..) => self.typed_value(scope, expr),
             _ => Err(Self::not_for_reals(place)),
         }
     }

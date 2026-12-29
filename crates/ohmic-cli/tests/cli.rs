@@ -81,6 +81,16 @@ fn examples_of_foundry_and_compound_transistors_give_the_results_they_state() {
         ("soi_kink", "contacted_low", 537.669e-6, 1e-5),
         ("soi_kink", "floating", 937.606e-6, 1e-5),
         ("soi_kink", "contacted", 591.756e-6, 1e-5),
+        // ngspice: 0.571753 V, 6.51472 (16.2779 dB), 15.0502 ps and 16.3236 ps.
+        ("hisim2_inverter", "vm", 0.571_753, 1e-4),
+        ("hisim2_inverter", "gain", 16.2779, 1e-3),
+        ("hisim2_inverter", "tphl", 15.0502e-12, 2e-3),
+        ("hisim2_inverter", "tplh", 16.3236e-12, 2e-3),
+        // ngspice: 0.596339 V, 22.3689 dB, 3.22099 ns and 3.65500 ns.
+        ("hisimhv_switch", "von", 0.596_339, 1e-5),
+        ("hisimhv_switch", "gain", 22.3689, 1e-5),
+        ("hisimhv_switch", "fall", 3.220_99e-9, 1e-3),
+        ("hisimhv_switch", "rise", 3.655e-9, 1e-3),
         // ngspice: 1.916093, 26.19023 and 6.228638.
         ("hicum_speed", "gain_low", 1.916_09, 1e-4),
         ("hicum_speed", "gain_best", 26.1902, 1e-4),
@@ -183,6 +193,7 @@ fn examples_give_the_results_they_state() {
         ("binned_transistor", "id3", -683.154e-6, 1e-5),
         ("oscillators/bsim3_ring", "period", 666.967e-12, 1e-4),
         ("oscillators/bsim4_ring", "period", 188.004e-12, 1e-4),
+        ("oscillators/hisim2_ring", "period", 108.119e-12, 1e-4),
         // ngspice: 0.96059 V and 0.31692 V; 2.5107 V.
         ("envelope_detector", "high", 0.960_59, 1e-3),
         ("envelope_detector", "low", 0.316_92, 1e-3),
@@ -206,6 +217,10 @@ fn examples_of_transistor_models_give_the_results_they_state() {
         // By hand: the control voltage times 12 V * 2 / 2.01.
         ("pulse_modulator", "low", 3.283_582, 1e-4),
         ("pulse_modulator", "high", 5.970_149, 1e-4),
+        // By hand: 50 / 110, 10 MHz, and 10 MHz sqrt(1 + 20 fF / 5 pF).
+        ("crystal", "passes", 0.454_545, 1e-4),
+        ("crystal", "series", 1.0e7, 1e-6),
+        ("crystal", "parallel", 1.001_998e7, 3e-6),
         // The code of 2.5 V + 2 V sin(2 pi 20 kHz 12.0505 us) is 230, and 5 V * 230 / 256.
         ("mixed_converter", "sampled", 4.492_187_5, 1e-6),
         // The mean of 64 values that are 1 or -1, for an input with a mean of 0.499 V.
@@ -991,6 +1006,27 @@ fn a_script_cannot_replace_its_netlist_or_start_programs() {
 }
 
 #[test]
+fn a_script_writes_outside_the_folder_of_its_netlist_only_with_permission() {
+    let folder = PathBuf::from(scratch("write_access"));
+    std::fs::create_dir_all(folder.join("own")).unwrap();
+    let _ = std::fs::remove_file(folder.join("out.txt"));
+    let deck = folder.join("own/deck.cir").display().to_string();
+    let own = folder.join("own");
+    let commands = format!("op\ncd {}\necho x > inside.txt\necho x > ../out.txt", own.display());
+    std::fs::write(&deck, scripted("", &commands)).unwrap();
+    let ran = ohmic(&["run", &deck]);
+    assert_eq!(ran.code, 1, "{}", ran.stderr);
+    assert!(ran.stderr.contains("cannot write `../out.txt`"), "{}", ran.stderr);
+    assert!(ran.stderr.contains("--allow-write"), "{}", ran.stderr);
+    assert!(own.join("inside.txt").exists() && !folder.join("out.txt").exists());
+    let ran = ohmic(&["run", &deck, "--allow-write"]);
+    assert_eq!(ran.code, 0, "{}", ran.stderr);
+    assert!(folder.join("out.txt").exists());
+    let ran = ohmic(&["run", &deck, "--allow-write", "--no-script"]);
+    assert_eq!(ran.code, 2, "{}", ran.stderr);
+}
+
+#[test]
 fn check_finds_mistakes_in_the_blocks_of_a_script() {
     let ran = with_deck(&["check", "-"], &scripted("", "if 1\nop"));
     assert_eq!(ran.code, 2);
@@ -1050,8 +1086,9 @@ fn a_script_warns_of_a_floating_part_once() {
     assert_eq!(ran.stderr.matches("nothing connects `x`").count(), 1, "{}", ran.stderr);
 }
 
-/// `pwr` tells the dialects apart: it keeps the sign in ngspice.
-const POWER: &str = "power\nR1 a 0 1\nI1 0 a {pwr(-2, 2)}\n.op\n.meas op square param=pwr(-3,2)\n";
+/// `pwr` of a source tells the dialects apart: it keeps the sign in ngspice.
+const POWER: &str =
+    "power\nR1 a 0 1\nB1 0 a i={pwr(-2, 2)}\n.op\n.meas op square param=pwr(-3,2)\n";
 
 #[test]
 fn the_dialect_is_an_option_of_every_command() {

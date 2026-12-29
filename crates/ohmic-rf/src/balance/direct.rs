@@ -103,8 +103,7 @@ impl Direct {
     fn fill(&mut self, linearised: &Linearised, border: &Border) {
         let circuit = &linearised.pattern;
         let transform = &linearised.harmonics.transform;
-        let conductances = transform.coefficients(&linearised.conductances);
-        let capacitances = transform.coefficients(&linearised.capacitances);
+        let [conductances, capacitances] = linearised.coefficients();
         let (size, times) = (transform.components(), transform.times());
         let omegas = &linearised.harmonics.omegas;
         let mut dispersion = vec![Complex64::ZERO; circuit.entry_count() * omegas.len()];

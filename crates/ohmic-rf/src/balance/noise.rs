@@ -228,7 +228,9 @@ struct Folding<'a> {
 
 impl<'a> Folding<'a> {
     fn new(scene: &'a Scene<'a>, samples: &[Sample], grid: Grid) -> SimResult<Self> {
-        let mut linearised = Linearised::new(&scene.prepared.circuit, Harmonics::new(&grid));
+        let circuit = &scene.prepared.circuit;
+        let harmonics = Harmonics::new(&grid, &circuit.circuit().topology);
+        let mut linearised = Linearised::new(circuit, harmonics);
         linearised.load(samples);
         let conversion = Conversion::new(&linearised, &grid)?;
         let transform = linearised.harmonics.transform;
@@ -360,7 +362,8 @@ impl<'a> Folding<'a> {
                 let own = path(at, [source.from, source.to]) * source.white.sqrt();
                 let (other, delay) =
                     source.induced.as_ref().map_or((Complex64::ZERO, 0.0), |one| {
-                        (path(at, [one.from, one.to]) * one.white.sqrt(), one.delay)
+                        let paths = one.paths().map(|(ends, share)| path(at, ends) * share);
+                        ((paths[0] + paths[1]) * one.white.sqrt(), one.delay)
                     });
                 Some((at, own, other, delay))
             })

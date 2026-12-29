@@ -111,8 +111,11 @@ struct Parser<'a> {
     in_braces: bool,
 }
 
+/// A division without a rest, which only ngspice has.
+const QUOTIENT: &str = "\\";
+
 /// Binary operators with their precedence. Longer symbols come first.
-const OPERATORS: [(&str, u8, Binary); 15] = [
+const OPERATORS: [(&str, u8, Binary); 16] = [
     ("||", 1, Binary::Or),
     ("&&", 2, Binary::And),
     ("==", 3, Binary::Equal),
@@ -128,6 +131,7 @@ const OPERATORS: [(&str, u8, Binary); 15] = [
     ("*", 6, Binary::Multiply),
     ("/", 6, Binary::Divide),
     ("%", 6, Binary::Remainder),
+    (QUOTIENT, 6, Binary::Quotient),
 ];
 
 type Parsed = Result<NodeId, Diagnostic>;
@@ -182,7 +186,10 @@ impl<'a> Parser<'a> {
     fn peek_operator(&self) -> Option<(&'static str, u8, Binary)> {
         let own = self.own_operators().iter().copied();
         let mut all = OPERATORS.into_iter().chain(own);
-        let known = all.find(|(symbol, ..)| self.rest().starts_with(symbol));
+        let is_ngspice = self.dialect == Dialect::Ngspice;
+        let known = all
+            .find(|(symbol, ..)| self.rest().starts_with(symbol))
+            .filter(|(symbol, ..)| *symbol != QUOTIENT || is_ngspice);
         let equals = self.purpose == Purpose::Condition && self.rest().starts_with('=');
         known.or(equals.then_some(("=", 3, Binary::Equal)))
     }

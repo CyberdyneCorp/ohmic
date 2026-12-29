@@ -164,6 +164,45 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 A table of an analysis that failed keeps the rows computed so far, and `table.complete` is false.
 
+### No periodic steady state
+
+`SimError::Periodic` is the failure of `.pss`, `.hb`, `.pnoise` or `.loadpull`. Its `failure` is a `PeriodicFailure`, an enum with a case for each
+reason, and with the data of the case. A program that calls the solvers of `ohmic-rf` itself, such as `ohmic_rf::balance::solve`, gets the same type. The
+text of a `PeriodicFailure` names no statement of a netlist. If a netlist asked for the analysis, `advice` has the message for its author, and
+printing the error shows that one.
+
+```rust
+use ohmic_base::{CancelToken, PeriodicFailure, SimError};
+use ohmic_session::{BatchSettings, Session};
+
+const NETLIST: &str = "An amplifier without a signal
+V1 in  0   1
+R1 in  out 1k
+C1 out 0   1u
+.hb 1k 5
+.end
+";
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let (session, _) = Session::parse("quiet.cir".into(), NETLIST.to_owned(), &[]);
+    let session = session.ok_or("the netlist has errors")?;
+    let cancel = CancelToken::default();
+    let mut points = session.run_all(&BatchSettings::new(&cancel))?;
+    let error = points.remove(0).analyses.remove(0).error.ok_or("a result")?;
+
+    // For the author of the netlist.
+    assert!(error.to_string().contains("name a node where it shows with `osc=` of `.hb`"));
+    match error {
+        SimError::Periodic { failure: PeriodicFailure::NoSource, .. } => {}
+        SimError::Periodic { failure: PeriodicFailure::Rounding { unknown, .. }, .. } => {
+            println!("a resistance to ground may help at {unknown:?}");
+        }
+        other => return Err(other.into()),
+    }
+    Ok(())
+}
+```
+
 ## Rows while they are computed
 
 `Session::run` performs one analysis and sends its rows to a **sink**. An **observer** gets progress and warnings. Use it for long

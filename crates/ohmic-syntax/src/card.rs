@@ -157,7 +157,7 @@ struct Splitter {
     script: Option<Span>,
     /// How many cards precede `.end`.
     end: Option<usize>,
-    /// Whether a backslash at the end of the last line continues it, as in HSPICE.
+    /// Whether backslashes at the end of the last line continue it, as in HSPICE and ngspice.
     joins: bool,
     /// Where the open `.data` block of HSPICE started.
     table: Option<Span>,
@@ -202,7 +202,13 @@ impl Splitter {
             return;
         }
         let continues = std::mem::take(&mut self.joins);
-        if self.dialect == Dialect::Hspice && content.ends_with('\\') {
+        let continues_below = match self.dialect {
+            Dialect::Hspice => content.ends_with('\\'),
+            // Two of them, as one also divides.
+            Dialect::Ngspice => content.ends_with("\\\\"),
+            Dialect::Pspice | Dialect::Ltspice => false,
+        };
+        if continues_below {
             content = content.trim_end_matches('\\').trim_end();
             self.joins = true;
         }
@@ -391,6 +397,8 @@ mod tests {
         }
         let joined = "t\n.param x='1 + \\\\\n* note\n 2' y=3 \\ $ note\n+ z=4\nR1 a 0 1\n";
         assert_eq!(texts(joined, Dialect::Hspice), [".param x='1 + 2' y=3 z=4", "R1 a 0 1"]);
+        let joined = "t\nR1 a 0 \\\\\n* note\n1k\nR2 a 0 1\n";
+        assert_eq!(texts(joined, Dialect::Ngspice), ["R1 a 0 1k", "R2 a 0 1"]);
     }
 
     #[test]

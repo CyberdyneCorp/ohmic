@@ -48,9 +48,15 @@ text = "A model from a compiled file that is not in the archive"
 files = ["examples/osdi/*"]
 
 [[cause]]
-verdict = "ohmic lacks"
-text = "An expression without braces: `R = (time<12ms ? ...)`. With braces the output voltages agree to four digits"
+verdict = "both"
+text = "Steps of up to 5 ns, which the netlist sets, at edges that need shorter ones: 22 % at `i(b2)` and 3 % at `v(cx)`. With steps of 0.1 ns and `reltol=1e-5` both agree within 0.9 % over the first 0.1 ms, where each of them is 18 % off its own results with 5 ns"
 files = ["examples/vdmos/dcdc.sp"]
+
+[[cause]]
+verdict = "agree"
+always = true
+text = "The script also reads ratings of the model, such as `@dmod[pd_max]`, which Ohmic does not have. It says so"
+files = ["examples/soa/diode-soa-sh.cir"]
 
 # --- Random numbers ---
 
@@ -385,24 +391,14 @@ text = "`autostop`, with a warning, so that Ohmic goes on to 4 ns and ngspice to
 files = ["examples/measure/inv-meas-tran-auto.sp"]
 
 [[cause]]
-verdict = "ohmic lacks"
-text = "`linearize` with a word that is no vector, `np=65536`, is an error. The transient analysis agrees"
-files = ["examples/pss/hartley_osc_pss_ctrl.cir"]
-
-[[cause]]
-verdict = "ohmic lacks"
-text = "Ohmic stops after 1 ps with \"time step too small\". With `abstol=1e-9` in place of 1e-11 it runs, and with `reltol=1e-6` `vout2` then agrees"
+verdict = "ngspice"
+text = "Node `xu200.3` lies between two equal resistors of 5e11 ohms, so it is half of `v(11)`. In ngspice it is that only at the start, because their currents are below `abstol`; the same holds for others of 21 inner nodes. `v(vout2)` agrees within 0.2 %, and within 3e-5 with `reltol=1e-6` and steps of 5 ps"
 files = ["examples/TransImpedanceAmp/output.net"]
 
 [[cause]]
 verdict = "ngspice"
 text = "Finds no operating point and stops after 26 ms of 10 s"
 files = ["examples/probe/Dual-NMOS-amp.cir"]
-
-[[cause]]
-verdict = "ohmic lacks"
-text = "`stop` and `resume`, with an error message. The run goes on without the changes that they make room for"
-files = ["tests/regression/misc/resume-1.cir", "examples/xspice/pll/pll-xspice-fstep.cir"]
 
 [[cause]]
 verdict = "ngspice"
@@ -458,11 +454,6 @@ files = ["tests/mesa/mesosc.cir"]
 verdict = "both"
 text = "With the trapezoidal rule the currents of the supplies swing from step to step after a corner, in both programs. The voltages agree. With `method=gear` and steps of 0.05 ps the currents of `inv_tr.sp` agree to four digits, too"
 files = ["examples/soi/inv_tr.sp", "examples/soi/Inv_chain.sp"]
-
-[[cause]]
-verdict = "ohmic lacks"
-text = "`.print` without the name of an analysis is an error"
-files = ["tests/mesa/mesa13.cir", "tests/mesa/mesa21.cir"]
 
 [[cause]]
 verdict = "both"
@@ -555,13 +546,13 @@ text = "Loads a circuit from a path on a drive `D:`"
 files = ["examples/Monte_Carlo/MC_2_control.sp"]
 
 [[cause]]
-verdict = "ohmic lacks"
-text = "`begin` without a condition in a script. The ring is that of `MC_ring.sp`"
+verdict = "both"
+text = "Random transistors. 31 rings swing at 80.0 MHz on average in Ohmic and 79.8 MHz in ngspice, with a deviation of 1.5 and 1.4 MHz; the error of such a mean is 0.3 MHz"
 files = ["examples/Monte_Carlo/MC_ring_ts.sp"]
 
 [[cause]]
-verdict = "ohmic lacks"
-text = "`unlet` of the vector that is the scale of a plot. The ring is that of `MC_ring.sp`"
+verdict = "both"
+text = "Random transistors, those of `MC_ring_ts.sp`. 11 rings swing at 78.9 MHz on average in Ohmic and 79.7 MHz in ngspice; the error of such a mean is 0.3 MHz"
 files = ["examples/Monte_Carlo/mc_ring_lib_complete_actual.cir"]
 
 [[cause]]
@@ -611,8 +602,13 @@ files = ["examples/xspice/verilator/*.shared"]
 
 [[cause]]
 verdict = "ngspice lacks"
-text = "Finds no end within 900 s; Ohmic wants the analysis in `.print`"
-files = ["tests/mesa/mesa-12.cir", "tests/mesa/mesa12.cir"]
+text = "Finds no end within 900 s. Ohmic runs it"
+files = ["tests/mesa/mesa-12.cir"]
+
+[[cause]]
+verdict = "ngspice lacks"
+text = "Finds no end within 900 s; an empty `.print` is an error in Ohmic"
+files = ["tests/mesa/mesa12.cir"]
 
 [[reason]]
 ngspice = "unknown subckt"

@@ -1,7 +1,7 @@
 //! Newton iteration on the residual of the circuit equations.
 
 use ohmic_base::{CancelToken, SimError, SimResult, Unknown};
-use ohmic_device::{Circuit, Detail, EvalContext, Topology, UnknownKind};
+use ohmic_device::{Circuit, Detail, EvalContext, Topology, UnknownInfo, UnknownKind};
 use ohmic_linalg::{Extended, LinalgError, SparseLu};
 use ohmic_results::Work;
 
@@ -207,6 +207,24 @@ impl Worst {
     }
 }
 
+/// What the present solution leaves in the equations.
+#[derive(Clone, Copy, Debug)]
+enum Remainder {
+    /// Rounding errors in every row. No other solution fits the equations better.
+    Rounding,
+    /// In every row at most its tolerance, or rounding errors.
+    Small,
+    /// More than that.
+    Large,
+}
+
+impl Remainder {
+    /// What `residual` says without regard to rounding errors.
+    fn of(residual: Worst) -> Self {
+        if residual.ratio <= 1.0 { Self::Small } else { Self::Large }
+    }
+}
+
 /// The work space of Newton iteration for one circuit.
 pub(crate) struct Newton {
     /// The last device evaluation.
@@ -244,8 +262,8 @@ pub(crate) struct Newton {
     fast: Vec<(usize, usize)>,
     /// The constant parts of a linear circuit in transient analysis.
     parts: Option<LinearParts>,
-    /// The unknowns that have to converge, and whether each is a voltage.
-    analog: Vec<(usize, bool)>,
+    /// The unknowns that have to converge.
+    analog: Vec<usize>,
     /// The digital nodes, whose values are given.
     levels: Vec<Unknown>,
 }
@@ -281,11 +299,9 @@ impl Newton {
             terms: vec![0.0; topology.unknowns.len()],
             fast: map.stamps_in(topology, &topology.fast),
             parts: None,
-            analog: of_kinds(topology, [UnknownKind::Voltage, UnknownKind::Current])
-                .map(|(row, kind)| (row, kind == UnknownKind::Voltage))
-                .collect(),
+            analog: of_kinds(topology, [UnknownKind::Voltage, UnknownKind::Current]).collect(),
             levels: of_kinds(topology, [UnknownKind::Digital; 2])
-                .map(|(row, _)| Unknown(row as u32))
+                .map(|row| Unknown(row as u32))
                 .collect(),
             map,
         })
@@ -400,10 +416,14 @@ impl Newton {
                 return Ok(Converged { solution, iterations });
             }
             let residual = self.worst_residual(circuit);
-            let is_exact = iterations > USUAL_ITERATIONS
-                && problem.charge.is_some_and(|term| self.is_rounding(&term, &solution.x));
+            let remainder = match &problem.charge {
+                Some(term) if iterations > USUAL_ITERATIONS => {
+                    self.beside_rounding(circuit, term, &solution.x)
+                }
+                _ => Remainder::of(residual),
+            };
             self.compute_update(circuit, problem, (&solution, first), keep_factors)?;
-            let (arrived, update) = self.take_update(circuit, &mut solution, residual, is_exact);
+            let (arrived, update) = self.take_update(circuit, &mut solution, remainder);
             if arrived && !first {
                 let is_due = problem.charge.is_none_or(|term| self.checks.is_due(term.rate));
                 if is_due && self.gives_up_rounding(circuit, &solution.x) {
@@ -458,21 +478,23 @@ impl Newton {
         }
     }
 
-    /// Adds the update to the solution, whose residual was `residual`. Returns
+    /// Adds the update to the solution, which left `remainder`. Returns
     /// whether both were small enough to stop, and the size of the update.
     fn take_update(
         &mut self,
         circuit: &Circuit,
         solution: &mut Solution,
-        residual: Worst,
-        is_exact: bool,
+        remainder: Remainder,
     ) -> (bool, Worst) {
         let update = self.worst_update(circuit, &solution.x);
         let is_shorter = self.is_unlimited && self.shorten_update(circuit, &solution.x);
         add(&mut solution.x, &self.residual);
         solution.state.copy_from_slice(&self.evaluation.next_state);
-        let settled = is_exact
-            || update.ratio <= 1.0 && (residual.ratio <= 1.0 || update.ratio <= NEGLIGIBLE_UPDATE);
+        let settled = match remainder {
+            Remainder::Rounding => true,
+            Remainder::Small => update.ratio <= 1.0,
+            Remainder::Large => update.ratio <= NEGLIGIBLE_UPDATE,
+        };
         (settled && !self.evaluation.limited && !is_shorter, update)
     }
 
@@ -483,7 +505,9 @@ impl Newton {
         let largest = |values: &[f64]| {
             let nodes = values.iter().zip(unknowns).skip(1);
             let voltages = nodes.filter(|(_, info)| info.kind == UnknownKind::Voltage);
-            voltages.fold(0.0, |largest: f64, (value, _)| largest.max(value.abs()))
+            // Something that is no voltage counts by its size.
+            voltages
+                .fold(0.0, |largest: f64, (value, info)| largest.max(value.abs() / info.size.value))
         };
         let (longest, step) = (largest(x).max(LONGEST_STEP), largest(&self.residual));
         if step <= longest {
@@ -528,7 +552,8 @@ impl Newton {
         step: &[f64],
     ) -> bool {
         self.residual[1..].copy_from_slice(step);
-        let (arrived, _) = self.take_update(circuit, solution, residual, self.linear);
+        let remainder = if self.linear { Remainder::Rounding } else { Remainder::of(residual) };
+        let (arrived, _) = self.take_update(circuit, solution, remainder);
         arrived && !first
     }
 
@@ -553,18 +578,21 @@ impl Newton {
     /// carry milliamperes has 1e-18 A, though nothing in its own equation is as large.
     pub(crate) fn is_at_rest(&self, circuit: &Circuit, share: f64) -> bool {
         let unknowns = &circuit.topology.unknowns;
-        let rows = || unknowns.iter().map(|info| info.kind).zip(&self.scale).zip(&self.residual);
+        let rows = || {
+            let numbers = self.scale.iter().zip(&self.residual);
+            unknowns.iter().zip(numbers).map(|(info, (scale, residual))| {
+                (info.kind, scale / info.size.equation, residual / info.size.equation)
+            })
+        };
         let largest = |of: UnknownKind| {
-            rows()
-                .filter(|((kind, _), _)| *kind == of)
-                .fold(0.0, |most, ((_, scale), _)| scale.max(most))
+            rows().filter(|(kind, ..)| *kind == of).fold(0.0, |most, (_, scale, _)| scale.max(most))
         };
         let options = &circuit.options;
         let limits = [
             (UnknownKind::Voltage, options.abstol, largest(UnknownKind::Voltage)),
             (UnknownKind::Current, options.vntol, largest(UnknownKind::Current)),
         ];
-        rows().skip(1).all(|((kind, scale), residual)| {
+        rows().skip(1).all(|(kind, scale, residual)| {
             limits.iter().filter(|(of, ..)| *of == kind).all(|(_, floor, largest)| {
                 let rounding = (ROUNDING * largest).min(MOST_ROUNDING * floor);
                 residual.abs() <= share * (options.reltol * scale + floor) + rounding
@@ -727,13 +755,16 @@ impl Newton {
 
     fn currents_lack_digits(&mut self, circuit: &Circuit, x: &[f64]) -> bool {
         let topology = &circuit.topology;
-        let is_node = |unknown: usize| topology.unknowns[unknown].kind == UnknownKind::Voltage;
-        self.sample_rounding(x, is_node);
+        let unknowns = &topology.unknowns;
+        self.sample_rounding(x, |unknown| unknowns[unknown].is_voltage());
         self.solver.solve(&mut self.terms[1..]);
         let floor = LARGEST_ROUNDING_AT_ZERO.max(LARGEST_ROUNDING_IN_VNTOL * circuit.options.vntol);
         let mut errors = x.iter().zip(&self.terms).enumerate().skip(1);
-        errors
-            .any(|(at, (x, error))| is_node(at) && error.abs() > LARGEST_ROUNDING * x.abs() + floor)
+        errors.any(|(at, (x, error))| {
+            let UnknownInfo { kind, size, .. } = &unknowns[at];
+            let allowed = LARGEST_ROUNDING * x.abs() + floor * size.value;
+            *kind == UnknownKind::Voltage && error.abs() > allowed
+        })
     }
 
     /// Writes errors of the size that rounding leaves in the equations at `x`
@@ -797,24 +828,34 @@ impl Newton {
     }
 
     fn worst_residual(&self, circuit: &Circuit) -> Worst {
-        let options = &circuit.options;
         let mut worst = Worst::default();
         // The level of a digital node is given, so one iteration is exact.
-        for &(row, is_node) in &self.analog {
-            // The equation of a node sums currents, that of a branch voltages.
-            let floor = if is_node { options.abstol } else { options.vntol };
-            worst.compare(self.residual[row].abs(), options.reltol * self.scale[row] + floor, row);
+        for &row in &self.analog {
+            worst.compare(self.residual[row].abs(), self.tolerance(circuit, row), row);
         }
         worst
     }
 
-    /// Whether the residual consists of rounding errors in every row. No other
-    /// solution then fits the equations better.
+    /// What may remain in an equation. That of a node sums currents, that of a branch voltages.
+    fn tolerance(&self, circuit: &Circuit, row: usize) -> f64 {
+        let options = &circuit.options;
+        let floor = circuit.topology.unknowns[row].equation_floor(options);
+        options.reltol * self.scale[row] + floor
+    }
+
+    /// What is left in the equations when rounding errors do not count.
     ///
     /// Over a very short time step, the last digit of a charge is a current far
     /// above any tolerance. Iteration would go back and forth between two
-    /// neighbouring numbers, and a shorter step would only make it worse.
-    fn is_rounding(&mut self, term: &ChargeTerm<'_>, x: &[f64]) -> bool {
+    /// neighbouring numbers, and a shorter step would only make it worse. The last
+    /// digit of a voltage does the same behind a large gain and a large conductance.
+    /// It then also reaches rows whose own numbers are small.
+    fn beside_rounding(
+        &mut self,
+        circuit: &Circuit,
+        term: &ChargeTerm<'_>,
+        x: &[f64],
+    ) -> Remainder {
         // Charges reported one by one come after the rows, and drop out here.
         let charges = self.evaluation.q.iter().zip(term.history);
         for (terms, (q, history)) in self.terms.iter_mut().zip(charges) {
@@ -828,14 +869,22 @@ impl Newton {
             }
         }
         let rows = self.residual.iter().zip(&self.terms).skip(1);
-        rows.into_iter().all(|(residual, terms)| residual.abs() <= ROUNDING * terms)
+        let is_rounding = |(residual, terms): (&f64, &f64)| residual.abs() <= ROUNDING * terms;
+        if rows.into_iter().all(is_rounding) {
+            return Remainder::Rounding;
+        }
+        let is_small = |&row: &usize| {
+            is_rounding((&self.residual[row], &self.terms[row]))
+                || self.residual[row].abs() <= self.tolerance(circuit, row)
+        };
+        if self.analog.iter().all(is_small) { Remainder::Small } else { Remainder::Large }
     }
 
     fn worst_update(&self, circuit: &Circuit, x: &[f64]) -> Worst {
         let options = &circuit.options;
         let mut worst = Worst::default();
-        for &(row, is_node) in &self.analog {
-            let floor = if is_node { options.vntol } else { options.abstol };
+        for &row in &self.analog {
+            let floor = circuit.topology.unknowns[row].floor(options);
             let step = self.residual[row];
             let magnitude = x[row].abs().max((x[row] + step).abs());
             worst.compare(step.abs(), options.reltol * magnitude + floor, row);
@@ -862,12 +911,9 @@ impl Newton {
 }
 
 /// The unknowns of two kinds, without ground.
-fn of_kinds(
-    topology: &Topology,
-    kinds: [UnknownKind; 2],
-) -> impl Iterator<Item = (usize, UnknownKind)> {
+fn of_kinds(topology: &Topology, kinds: [UnknownKind; 2]) -> impl Iterator<Item = usize> {
     let unknowns = topology.unknowns.iter().map(|info| info.kind).enumerate().skip(1);
-    unknowns.filter(move |(_, kind)| kinds.contains(kind))
+    unknowns.filter(move |(_, kind)| kinds.contains(kind)).map(|(row, _)| row)
 }
 
 fn add(x: &mut [f64], update: &[f64]) {

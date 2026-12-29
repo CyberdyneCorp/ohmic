@@ -7,11 +7,15 @@ use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use ohmic_base::CancelToken;
+use ohmic_base::{CancelToken, SimWarning};
+
 use ohmic_session::{AnalysisOutcome, BatchSettings, LoadContext, Loaded, NetlistFiles, Session};
 
 const METER: &str = include_str!("../../../examples/dual_slope.sv");
 const METER_DECK: &str = include_str!("../../../examples/dual_slope.cir");
+
+const BENCH: &str = include_str!("../../../examples/converter_bench.sv");
+const BENCH_DECK: &str = include_str!("../../../examples/converter_bench.cir");
 
 const OWN: &str = r#"
 `timescale 1ns/1ps
@@ -28,6 +32,12 @@ module counter import shapes::*; (input bit clk, input mode_t mode, output halve
             HOLD: ;
         endcase
     final $display("count %0d", count);
+endmodule
+module spread(input bit [1:0] in [0:1], output logic [1:0] out [3:2], output real level [0:1]);
+    assign out[3] = in[1];
+    assign out[2] = ~in[0];
+    assign level[0] = in[0];
+    assign level[1] = in[1] + 10;
 endmodule
 module scale #(parameter real K = 2)(input real in, output real out);
     assign out = K * in;
@@ -65,6 +75,7 @@ fn load(text: &str) -> (Option<Session>, Loaded) {
         ),
         ("wrong.sv", "module wrong(input logic a);\n    always_comb begin a = 1; end\nendmodule\n"),
         ("dual_slope.sv", METER),
+        ("converter_bench.sv", BENCH),
     ];
     let files = files.map(|(name, text)| (PathBuf::from(name), text.to_owned()));
     let context = LoadContext { files: Arc::new(Memory(files.into())), ..LoadContext::default() };
@@ -101,6 +112,35 @@ fn the_voltmeter_of_the_examples_shows_its_input() {
     assert!((lowest + 3.085).abs() < 1e-3, "{lowest}");
 }
 
+/// The bench reads the voltage that its own design makes with resistors: 5 V times the byte / 256.
+#[test]
+fn a_test_bench_checks_an_analog_voltage_and_finds_a_fault() {
+    let good = run(BENCH_DECK);
+    let expected = [
+        "1650 ns: 80 gives 2.500 V",
+        "4150 ns: 33 gives 0.996 V",
+        "6050 ns: 08 gives 0.156 V",
+        "7 bytes, 0 mistakes",
+    ];
+    assert_eq!(good.texts[..4], expected);
+    let is_failure = |outcome: &AnalysisOutcome| {
+        outcome
+            .warnings
+            .iter()
+            .filter_map(|w| match w {
+                SimWarning::Failure { message, .. } => Some(message.clone()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    assert!(is_failure(&good).is_empty());
+    let bad = run(&BENCH_DECK.replace(".param fault=0", ".param fault=1"));
+    assert_eq!(bad.texts[2], "7 bytes, 1 mistakes");
+    let failures = is_failure(&bad);
+    assert_eq!(failures.len(), 1, "{failures:?}");
+    assert!(failures[0].contains("08 gives 0.078 V and not 0.156 V"), "{failures:?}");
+}
+
 /// The clock is an analog node, and `mode` comes from two sources. Six edges count, the last one
 /// with the count held.
 #[test]
@@ -112,6 +152,26 @@ fn ports_can_be_enumerations_and_structures_of_an_included_size() {
     // Up at 5, 15, 25 and 35 ns, down at 45 and 55 ns.
     assert_eq!(outcome.texts, ["count 2"]);
     assert!(last(&outcome, "v(q1)") > 4.0 && last(&outcome, "v(q0)") < 0.1);
+}
+
+/// Each element is a list of nodes, from the left.
+#[test]
+fn ports_can_be_arrays() {
+    let deck = |nodes: &str| {
+        format!(
+            "test\n.hdl own.sv\nV1 h 0 5\nN1 {nodes} [l0 l1] spread\nR1 x1 0 1k\nR2 x0 0 1k\n\
+             R3 y1 0 1k\nR4 y0 0 1k\nR5 l0 0 1k\nR6 l1 0 1k\n.op\n.end\n"
+        )
+    };
+    // in[0] is 2 and in[1] is 0.
+    let outcome = run(&deck("[h 0] [0 0] [x1 x0] [y1 y0]"));
+    let found = ["v(x1)", "v(x0)", "v(y1)", "v(y0)", "v(l0)", "v(l1)"].map(|n| last(&outcome, n));
+    let expected = [0.0, 0.0, 0.0, 4.76, 2.0, 10.0];
+    let is_near = found.iter().zip(expected).all(|(a, b)| (a - b).abs() < 0.01);
+    assert!(is_near, "{found:?}");
+    let loaded = load(&deck("[h 0 0 0] [x1 x0] [y1 y0]")).1;
+    let message = &loaded.diagnostics[0].message;
+    assert!(message.contains("`in[1]` with 2 bits, `out[3]` with 2 bits"), "{message}");
 }
 
 #[test]

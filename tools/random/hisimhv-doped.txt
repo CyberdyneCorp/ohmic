@@ -1,0 +1,334 @@
+# HiSIM_HV 2.2.0 with a channel that is doped like source and drain.
+kind nmos pmos
+letter m
+pins d g s b
+fixed level=73
+temp -50 150
+charges g qg if corg=None
+volts d -20 20
+volts g -5 10
+volts s -0.2 0.2
+volts b -3 0.4 above d s
+element l 0.5e-6 5e-6 log
+element w 1e-6 50e-6 log
+element ad 1e-13 1e-11 log
+element as 1e-13 1e-11 log
+element pd 1e-6 2e-5 log
+element ps 1e-6 2e-5 log
+element nrd 0 5
+element nrs 0 5
+choose nf - - 1 2 3
+choose m - - 2
+choose sa - - - 2e-6
+choose sb - - - 1.5e-6
+choose sd - - - 1e-6
+choose nsubcdfm - - - 2e17
+choose rbpb - - 100
+choose rbpd - - 200
+choose ngcon - - - 2
+choose xgw - - 1e-7
+choose loverld - - 5e-7
+choose lover - - 5e-8
+choose ldrift1 - - 5e-7
+choose ldrift2 - - 2e-6
+choose subld1 - - - 0.5
+fixed codep=1
+base lp 0
+base nsubc 5e16
+base tox 1.2e-8
+base xldld 1e-7
+base rth0 0
+pick corsrd 0 1 2 3
+pick cordrift 0 1
+pick coddlt 0 1
+pick coisub 1
+pick coiigs 1
+pick cogidl 1
+pick coovlp 0 1
+pick coovlps 0 1
+pick coadov 1 0
+pick coqovsm 0 1 2
+pick cosym 0 1
+pick cotemp 0 1 2 3
+pick conqs 1
+pick coflick 1
+pick cothrml 1
+pick codfm 1
+# A `corg` of the element alone leaves the gate of ngspice open.
+pick corg 1
+pick corbnet 1
+pick bb 1 1.5 2
+vary tnom 0 60
+vary tox 5e-9 3e-8
+vary xld 0 5e-8
+vary ddltmax 1 12
+vary ddltslp 0 10
+vary ddltict 0 10
+vary lover 1e-8 1e-7
+vary lovers 1e-8 1e-7
+vary loverld 1e-7 2e-6
+vary ldrift1 1e-7 2e-6
+vary ldrift2 1e-7 5e-6
+vary ldrift1s 1e-7 1e-6
+vary ldrift2s 1e-7 2e-6
+vary xldld 1e-8 3e-7
+vary xwd 0 1e-8
+vary xwdc 0 1e-8
+vary xwdld 0 1e-8
+vary xl -5e-9 5e-9
+vary xw -5e-9 5e-9
+vary saref 5e-7 2e-6
+vary sbref 5e-7 2e-6
+vary wl1 -7e-9 7e-9
+vary wl1p 0.5 1.5
+vary wl2p 0.5 1.5
+vary xqy 1e-9 5e-8
+vary xqy1 0 1e-15
+vary xqy2 1 3
+vary rsh 1 20
+vary rshg 1 20
+vary vbi 0.9 1.2
+vary parl2 0 2e-8
+vary lpext 1e-8 1e-7
+vary bs1 0 0.02
+vary bs2 0.9 1.2
+vary sc4 0 0.1
+vary pgd2 0.5 1.5
+vary pgd4 0 0.5
+vary ndepl 0 0.3
+vary ndeplp 0.5 1.5
+vary ninvd 0 0.03
+vary ninvdw 0 0.3
+vary ninvdwp 0.5 1.5
+vary ninvdt1 0 1e-3
+vary ninvdt2 0 1e-6
+vary mueph0 0.28 0.32
+vary muephw 0 0.3
+vary muepwp 0.1 1
+vary muephl -0.1 0.1
+vary mueplp 0.5 1.5
+vary muephs -0.05 0.08
+vary muesr0 1.8 2.2
+vary muesrl -0.001 0.001
+vary muesrw -0.001 0.001
+vary svbsl 0 0.01
+vary slg 1e-8 1e-7
+vary slgl 0 0.01
+vary sub1l 0 0.005
+vary sub2l 0 3e-6
+vary svgsl 0 0.01
+vary svgsw 0 1e-6
+vary wstil 0 0.1
+vary wstiw 0 0.1
+vary vdsti 0 0.02
+vary clm5 0.5 1.5
+vary clm6 0 0.3
+vary voverp 0.1 1
+vary vovers 0 0.05
+vary voversp 0.5 1.5
+vary nsubp0 0 0.3
+vary nsubwp 0.5 1.5
+vary nsubcw 0 0.1
+vary nsubcwp 0.5 1.5
+vary qme1 0 1e-10
+vary qme2 1 3
+vary qme3 0 1e-10
+vary vmaxt1 0 1e-3
+vary vmaxt2 0 1e-6
+vary gidl3 0.5 1
+vary gidl4 0 0.3
+vary gidl5 0 0.3
+vary gleak4 0 5
+vary gleak5 1e3 1e4
+vary gleak7 1e-7 1e-5
+vary glpart1 0 1
+vary glksd3 -2e3 0
+vary glkb3 -0.2 0.2
+vary egig 0 0.2
+vary igtemp2 -10 10
+vary vzadd0 0.005 0.02
+vary pzadd0 0.002 0.01
+vary cit 0 1e-7
+vary kappa 3.5 4.5
+vary dly1 1e-11 1e-10
+vary dly2 0.5 1
+vary dly3 5e-7 1e-6
+vary ovslp 1e-7 3e-7
+vary ovmag 0.3 1
+vary gbmin 1e-12 1e-10
+vary ptl 0 0.05
+vary ptp 2 4
+vary pt2 0 0.1
+vary ptlp 0.5 1.5
+vary gdl 0 0.01
+vary gdlp 0 0.5
+vary gdld 0 0.2
+vary pt4 0 0.1
+vary pt4p 0.5 1.5
+vary gdsleak 0 1e-10
+vary rd20 0 5
+vary rd21 0.5 1.5
+vary rd22d 0 1
+vary rd25 0 1
+vary rdvg12 50 200
+vary rdov11 0 1
+vary rdov12 0.5 2
+vary rdslp2 0.5 1.5
+vary rdict2 0 0.5
+vary rdvdl 0 0.3
+vary rdvds 0 0.3
+vary rd23l 0 0.3
+vary rd23s 0 0.3
+vary rds 0 0.3
+vary rdtemp1 0 5e-3
+vary rdtemp2 0 1e-5
+vary rdvdtemp1 0 2e-3
+vary rdvdtemp2 0 1e-6
+vary rdrmue 500 1500
+vary rdrvmax 1e7 1e8
+vary rdrmuetmp 0 2
+vary rdrvtmp 0 0.5
+vary rdrdjunc 5e-7 2e-6
+vary rdrcx 0 0.8
+vary rdrcar 1e-9 5e-8
+vary rdrdl1 0 1e-7
+vary rdrdl2 0 1e-7
+vary rdrvmaxw 0 0.3
+vary rdrvmaxl 0 0.3
+vary rdrmuel 0 0.3
+vary rdrqover 0 1e5
+vary rdrbb 0.8 2
+vary rdrbbtmp 0 1e-3
+vary qovadd 0 1e-5
+vary subld1 0 1
+vary subld1l 0 0.1
+vary subld2 0 1e5
+vary xpdv 0 0.05
+vary xpvdth 0 3
+vary xpvdthg 0 0.05
+vary tcjbd -1e-3 1e-3
+vary tcjbs -1e-3 1e-3
+vary tcjbdsw -1e-3 1e-3
+vary tcjbdswg -1e-3 1e-3
+vary tcjbssw -1e-3 1e-3
+vary tcjbsswg -1e-3 1e-3
+vary njsw 1 1.2
+vary xti 1 4
+vary xti2 0 3
+vary cj 2e-4 1e-3
+vary cjsw 2e-10 1e-9
+vary cjswg 2e-10 1e-9
+vary mj 0.3 0.6
+vary mjsw 0.2 0.5
+vary mjswg 0.2 0.5
+vary pb 0.7 1.1
+vary pbsw 0.7 1.1
+vary pbswg 0.7 1.1
+vary cisb 0 1
+vary ctemp 0 0.1
+vary cvb -0.1 0.1
+vary divx 0 1e-3
+vary cjd 2e-4 1e-3
+vary mjs 0.3 0.6
+vary pbs 0.7 1.1
+vary xtid 1 4
+vary cisbs 0 1
+sized wl2 0 6e-4
+sized vmax 3e6 2e7
+sized bgtmp1 8e-5 1e-4
+sized bgtmp2 0 2e-7
+sized eg0 1.1 1.2
+sized vfbover -1 0
+sized nover 5e15 1e17
+sized novers 1e16 2e17
+sized rs 0 5e-3
+sized rd 0 0.02
+sized rdvd 0 0.1
+sized rdvb 0 0.05
+sized rdvg11 0 0.5
+sized rd22 0 0.001
+sized rd23 0 0.01
+sized rd24 0 0.01
+sized rdov13 0.5 1.5
+sized rdslp1 0 1
+sized rdict1 0 1
+sized scp1 0 10
+sized scp2 0 0.5
+sized scp3 0 1e-8
+sized sc1 0 10
+sized sc2 0 0.5
+sized sc3 0 1e-8
+sized pgd1 0 0.02
+sized ndep 0.5 1.2
+sized ninv 0.3 0.7
+sized muecb0 200 2000
+sized muecb1 20 300
+sized mueph1 5e3 3e4
+sized vtmp -0.5 0.5
+sized wvth0 0 0.05
+sized muesr1 1e14 2e15
+sized muetmp 1 2
+sized sub1 1 20
+sized sub2 15 40
+sized svgs 0.5 1
+sized svbs 0.2 0.8
+sized svds 0.5 1
+sized scsti1 0 5
+sized scsti2 0 0.5
+sized vthsti -0.2 0.2
+sized muesti1 0 1e-7
+sized muesti2 0 0.5
+sized muesti3 0.5 1.5
+sized nsubpsti1 0 1e-7
+sized nsubpsti2 0 0.5
+sized nsubpsti3 0.5 1.5
+sized npext 1e17 1e18
+sized cgbo 0 1e-10
+sized clm1 0 1
+sized clm2 0.5 3
+sized clm3 0.5 3
+sized vover 0 0.3
+sized wfc 0 1e-15
+sized gidl1 1 10
+sized gidl2 5e6 4e7
+sized gleak1 10 100
+sized gleak2 5e6 2e7
+sized gleak3 0 0.2
+sized gleak6 0.1 1
+sized glksd1 1e-16 1e-14
+sized glksd2 500 2000
+sized glkb1 1e-16 1e-15
+sized glkb2 0.5 2
+sized nftrp 1e9 1e11
+sized nfalp 1e-20 1e-17
+sized falph 0.8 1.2
+sized cgso 0 3e-10
+sized cgdo 0 3e-10
+sized cvdsover 0 0.5
+sized js0 1e-8 1e-5
+sized js0sw 1e-15 1e-13
+sized nj 1 1.2
+sized cisbk 0 1e-12
+sized vdiffj 1e-4 1e-3
+sized js0d 1e-8 1e-5
+sized njs 1 1.2
+sized vfbc -0.6 0
+sized nsubc 3e16 1e17
+vary ndepm 5e16 1.5e17
+vary tndep 1.5e-7 4e-7
+vary depmue0 200 2000
+vary depmue1 0 100
+vary depmueback0 50 500
+vary depmueback1 0 50
+vary depleak 0 1
+vary depeta 0 0.05
+vary depvmax 1e7 1e8
+vary depvdsef1 0.5 3
+vary depvdsef2 0.3 1
+vary depmueph0 0.2 0.4
+vary depmueph1 2e3 1e4
+vary depbb 0.8 2
+vary depvtmp 0 0.5
+vary depmuetmp 1 2
+# ngspice has no noise of the sheet resistance of the source with `cordrift=1`.
+drop rsh if cothrml=1

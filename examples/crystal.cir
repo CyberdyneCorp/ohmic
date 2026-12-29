@@ -1,0 +1,29 @@
+A quartz crystal of modules inside a module
+* The model stands in crystal.va, beside this netlist. The crystal there places
+* the module of a vibration twice, with values of its own.
+*
+* Between a source and a load of 50 ohm, the crystal lets its own frequency
+* pass. There the coil and the capacitor cancel, and 10 ohm are left:
+*   50 / (50 + 50 + 10) = 0.4545 at 10 MHz
+* A little above, the vibration is a coil that resonates with the electrodes,
+* and nearly nothing passes:
+*   10 MHz sqrt(1 + 20 fF / 5 pF) = 10.02 MHz
+*
+* Expected: 0.4545 at 10 MHz, and the least at 10.02 MHz.
+*
+* Try: ohmic run examples/crystal.cir
+
+.hdl "crystal.va"
+.model quartz crystal f=10meg
+
+V1 src 0  dc 0 ac 1
+Rs src in 50
+N1 in out quartz
+RL out 0  50
+
+.ac lin 4001 9.99meg 10.03meg
+.meas ac passes    max    vm(out)
+.meas ac series    max_at vm(out)
+.meas ac parallel  min_at vm(out)
+.save v(out)
+.end

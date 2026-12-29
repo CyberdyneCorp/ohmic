@@ -1,0 +1,14 @@
+5 q 1
+7 loop
+14 loop
+20 other
+21 loop
+25 q 3
+k 0
+k 5
+28 loop
+30 second
+40 other
+55 exit
+test ends
+55 final

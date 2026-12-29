@@ -192,6 +192,10 @@ class Analysis:
     def messages(self) -> tuple[str, ...]:
         """What the models of devices write, such as with $strobe in Verilog-A."""
     @property
+    def failures(self) -> tuple[str, ...]:
+        """The tests in the circuit that have failed: assertions, $error and $fatal of modules in
+        SystemVerilog. The results are there all the same."""
+    @property
     def error(self) -> str | None:
         """Why the analysis stopped early, or None."""
     @property

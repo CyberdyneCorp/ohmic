@@ -1,0 +1,9 @@
+245: word 6 is c0 and not 28
+fault 0: 65 sent, 65 received, 0 left, 0 broken rules, right
+    both: 41
+    empty: 60
+    full: 31
+fault 1: 70 sent, 64 received, 6 left, 0 broken rules, WRONG
+    both: 41
+    empty: 64
+    full: 25

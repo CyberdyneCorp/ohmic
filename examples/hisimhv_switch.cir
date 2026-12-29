@@ -1,0 +1,42 @@
+High-voltage switch with a HiSIM_HV transistor
+* An LDMOS transistor (level 73) switches a load of 200 ohm and 1 uH at 40 V. Most of
+* the voltage falls across its drift region of 1 um beside the gate, and the
+* transistor heats itself: the node t carries the rise in kelvin as a voltage.
+* The diode takes the current of the coil when the transistor turns off.
+*
+* Expected: 193 mA through the switch with 5 V at the gate, which leaves 1.4 V at the drain.
+*
+* Try: ohmic run examples/hisimhv_switch.cir
+
+.param supply=40 drive=5
+
+Vdd vdd  0  {supply}
+Vg  in   0  dc 1.2 ac 1 pulse(0 {drive} 20n 20n 20n 200n 500n)
+Rg  in   g  50
+Rl  vdd  a  200
+Ll  a    d  1u
+Dc  d    vdd clamp
+M1  d g 0 0 t ld w=800u l=1u nf=20 ad=0.8n as=0.8n pd=0.85m ps=0.85m
+
+.options reltol=1e-5
+.op
+.dc vg 0 {drive} {drive/200}
+.ac dec 5 10k 1g
+.noise v(d) vg dec 5 100 100meg
+.tran 0.1n 500n 0 0.1n
+
+.meas dc   von  find v(d) at={drive}
+.meas ac   gain find vdb(d) at=10k
+.meas tran fall trig v(d) val={0.9*supply} fall=1 targ v(d) val={0.1*supply} fall=1
+.meas tran rise trig v(d) val={0.1*supply} rise=1 targ v(d) val={0.9*supply} rise=1
+.save v(in) v(g) v(d) v(t) i(vdd)
+
+* The card was made up for this example, in the range of a 40 V process. It is not
+* that of any foundry, and is free to use under the licence of Ohmic.
+.model ld nmos level=73 version=2.20 tox=12n nsubc=1.2e17 xld=0.05u xldld=0.3u vfbc=-0.9
++ mueph1=25e3 muesr1=2e15 vmax=1e7 sc1=1 clm1=0.7 clm2=2 clm3=1 pgd1=0.01
++ lover=0.1u loverld=0.4u ldrift1=0.4u ldrift2=0.6u nover=1.5e17 rdrvmax=6e7
++ coselfheat=1 rth0=2 cth0=1e-7 coisub=1 sub1=0.01 sub2=100 cothrml=1 coflick=1
++ cj=0.3m cjsw=0.2n cjswg=0.2n js0=0.1u
+.model clamp d is=1n rs=0.1 cjo=20p
+.end

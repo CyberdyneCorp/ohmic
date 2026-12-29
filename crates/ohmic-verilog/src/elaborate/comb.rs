@@ -33,6 +33,9 @@ fn reach(location: &Location) -> Bits {
         return (location.signal, start, location.width);
     }
     let rest: u32 = location.elements.iter().map(|one| (one.count - 1) * one.stride).sum();
+    if !location.hops.is_empty() {
+        return (location.signal, location.start, rest + location.vector);
+    }
     let is_still = location.select.is_none() && location.shift >= 0;
     let (shift, width) = match is_still {
         true => (location.shift.min(i64::from(location.vector)) as u32, location.width),
@@ -53,7 +56,7 @@ impl<'a> Elaborator<'a> {
     /// Notes who writes to a variable.
     pub(super) fn note_write(&mut self, location: &Location, word: &Word) {
         let is_noted = self.around.is_system
-            && self.routine != Some(Routine::Final)
+            && !matches!(self.routine, Some(Routine::Final | Routine::Action))
             && !self.routine.is_some_and(Routine::is_in_function)
             && !self.state.private.contains(&location.signal);
         if is_noted {
@@ -68,13 +71,18 @@ impl<'a> Elaborator<'a> {
     }
 
     pub(super) fn special(&mut self, scope: ScopeId, item: &'a Item) -> Checked<()> {
+        if let Item::Rule(rule) = item {
+            return self.rule(scope, rule);
+        }
         let Item::Special(special, statement) = item else { return Ok(()) };
         self.state.special = Some(*special);
+        self.state.program = None;
         self.state.present_scope = scope;
         let result = match special {
             Special::Combinational | Special::Latch => self.logic(scope, *special, statement),
             Special::Registers => self.registers(scope, statement),
             Special::Final => self.last_words(scope, statement),
+            Special::Message => self.early_message(scope, statement),
         };
         self.state.special = None;
         result
@@ -93,8 +101,17 @@ impl<'a> Elaborator<'a> {
 
     /// The first step that waits.
     fn first_wait(&self, from: usize) -> Option<Place> {
-        let is_wait =
-            |op: &Op| matches!(op, Op::Wait(_) | Op::Await(_) | Op::Fork(..) | Op::LaterAt(..));
+        let is_wait = |op: &Op| {
+            matches!(
+                op,
+                Op::Wait(_)
+                    | Op::Await(_)
+                    | Op::Fork(..)
+                    | Op::WaitFork
+                    | Op::LaterAt(..)
+                    | Op::Request(_)
+            )
+        };
         let at = self.code.ops[from..].iter().position(is_wait)?;
         self.code.places.get(from + at).copied()
     }

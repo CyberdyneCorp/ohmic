@@ -19,6 +19,9 @@ const NOT_FOUND: &str = "W1102";
 /// An analysis gave a result, and a warning about it.
 const DOUBTFUL: &str = "W1103";
 
+/// An analysis gave a result, but a test in the circuit has failed.
+const FAILED_TEST: &str = "E1104";
+
 /// The program around a simulation. It is asked from inside of analyses, so it
 /// must answer quickly.
 pub trait Host: Sync {
@@ -74,6 +77,15 @@ fn missing(plan: &Plan, ledger: &Ledger) -> Vec<Message> {
 /// A warning that belongs to no particular text.
 fn warning(code: &'static str, message: String) -> Message {
     Message::general(&Diagnostic::warning(code, message, Span::new(SourceId(0), 0, 0)))
+}
+
+/// What an analysis says about its result.
+fn doubt(found: &SimWarning) -> Message {
+    if !found.is_failure() {
+        return warning(DOUBTFUL, found.to_string());
+    }
+    let nowhere = Span::new(SourceId(0), 0, 0);
+    Message::general(&Diagnostic::error(FAILED_TEST, found.to_string(), nowhere))
 }
 
 struct Runner<'a> {
@@ -170,8 +182,7 @@ impl Runner<'_> {
             return result;
         }
         let (measurements, malformed) = session.measure(&tables);
-        let doubts =
-            watcher.notes.warnings.0.iter().map(|found| warning(DOUBTFUL, found.to_string()));
+        let doubts = watcher.notes.warnings.0.iter().map(doubt);
         let diagnostics = doubts.chain(messages(&malformed, sources)).collect();
         let complete = tables.iter().filter(|table: &&Table| table.complete);
         let fourier = complete.flat_map(|table| session.fourier(table));

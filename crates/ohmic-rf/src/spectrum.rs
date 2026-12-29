@@ -3,7 +3,7 @@
 use std::f64::consts::TAU;
 
 use num_complex::Complex64;
-use ohmic_base::{SimError, SimResult};
+use ohmic_base::{PeriodicFailure, PeriodicSize, SimError, SimResult};
 use ohmic_device::{Probe, Tone};
 
 /// The time that each tone sees at one point. The sources of a tone read its
@@ -48,7 +48,7 @@ impl Grid {
     pub fn new(tones: &[Tone], order: u32, points: Option<u32>, start: f64) -> SimResult<Self> {
         let reject = |message: String| Err(SimError::Request(message));
         if !(1..=2).contains(&tones.len()) {
-            return reject(format!("`.hb` takes one tone or two, not {}", tones.len()));
+            return reject(format!("harmonic balance takes one tone or two, not {}", tones.len()));
         }
         for tone in tones {
             if !(tone.frequency.is_finite() && tone.frequency > 0.0) {
@@ -67,10 +67,7 @@ impl Grid {
         };
         let counts = [count(&tones[0]), tones.get(1).map_or(1, count)];
         if counts[0].saturating_mul(counts[1]) > MOST_TIMES {
-            let [first, second] = counts;
-            return reject(format!(
-                "{first} by {second} times are too many; ask for fewer harmonics or points"
-            ));
+            return Err(PeriodicFailure::TooLarge(PeriodicSize::Times(counts)).into());
         }
         let mut grid = Self {
             frequencies: tones.iter().map(|tone| tone.frequency).collect(),
@@ -111,11 +108,7 @@ impl Grid {
             self.frequency(pair[1]) - self.frequency(pair[0]) <= SAME_FREQUENCY * smallest
         });
         let Some([a, b]) = same.map(|pair| [pair[0], pair[1]]) else { return Ok(()) };
-        Err(SimError::Request(format!(
-            "the products {} f1 + {} f2 and {} f1 + {} f2 have the same frequency; use one tone at \
-             the common divisor of the frequencies, or fewer harmonics",
-            a[0], a[1], b[0], b[1]
-        )))
+        Err(PeriodicFailure::SameFrequency { products: [a, b] }.into())
     }
 
     /// The products, in ascending order of frequency, the constant part first.

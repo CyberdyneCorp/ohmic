@@ -326,8 +326,13 @@ impl Checker<'_> {
     ) -> Checked<()> {
         let word = parameter.name;
         let array = self.elements(parameter.range)?;
-        let (value_type, defaults) =
-            self.initial_values(parameter.value, group.kind.map(Type::from), array)?;
+        let mut value_type = group.kind.map(Type::from);
+        if let (None, Some(inner)) = (value_type, parameter.inner.filter(|inner| inner.is_given)) {
+            // A whole number for a real parameter of an instance leaves it real, as in a netlist.
+            let (usual, _) = self.initial_values(inner.usual, None, array)?;
+            value_type = (usual == Type::Real).then_some(usual);
+        }
+        let (value_type, defaults) = self.initial_values(parameter.value, value_type, array)?;
         let mut allowed = Vec::new();
         for bound in &parameter.bounds {
             let set = self.allowed(&bound.set, value_type)?;
@@ -335,6 +340,7 @@ impl Checker<'_> {
         }
         let id = ParameterId::new(self.module.parameters.len());
         self.declare(word, Entity::Parameter(id))?;
+        self.given.extend(parameter.inner.map(|inner| (id, inner.is_given)));
         self.module.parameters.push(Parameter {
             name: self.full_name(word),
             aliases: Vec::new(),

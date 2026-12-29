@@ -316,7 +316,7 @@ const FORMS: Record<string, string[]> = {
     `${PSPICE}\nZ2 a 0 0 x $\n.model x nigbt`,
   ],
   MOSFET: [
-    ...["", "(level=8)", "(level=14)", "(level=58)", "(level=4 tox=0.02)"].map((level) => `M2 a a 0 0 x $\n.model x nmos${level}`),
+    ...["", "(level=8)", "(level=14)", "(level=58)", "(level=4 tox=0.02)", "(level=68 codfm=1 corg=1 rshg=1 corbnet=1)", "(level=73 codfm=1 corg=1 rshg=1 corbnet=1 xldld=0.1u)"].map((level) => `M2 a a 0 0 x $\n.model x nmos${level}`),
     "M2 a a 0 x $\n.model x vdmos",
   ],
   "Lossless transmission line": ["T2 a 0 b 0 z0=50 $", "T2 a 0 b 0 td=1n $", "T2 a 0 b 0 z0=50 f=1g $"],
@@ -337,7 +337,7 @@ const FORMS: Record<string, string[]> = {
 };
 const ELEMENT_VALUES: Record<string, string> = {
   ...{ value: "{v(a)}", vol: "{v(a)}", cur: "{v(a)}", v: "{v(a)}", i: "{v(a)}", q: "{v(a)}", flux: "{i(L2)}" },
-  ...{ dgtlnet: "y i", data: "B$01$", file: "rom.hex", is: "0", agd: "1e-6", wb: "9e-5" },
+  ...{ dgtlnet: "y i", data: "B$01$", file: "rom.hex", is: "0", agd: "1e-6", wb: "9e-5", nsubcdfm: "1e17" },
 };
 /** Accepted, but not offered, by the letter of the element: other names for the value, for `noisy` and `dtemp`,
  * `tc=1,2` for both coefficients, and the words of `SOURCE_WORDS`. */
@@ -347,7 +347,7 @@ const OTHER_NAMES: Record<string, string> = {
 };
 /** Every short text in quotes in the simulator, which has all names that an element may read. */
 function namesInSource(): string[] {
-  const crates = ["circuit", "device", "models", "bsim", "event"].map((name) => join(root, `crates/ohmic-${name}/src`));
+  const crates = ["circuit", "device", "models", "bsim", "hisim", "event"].map((name) => join(root, `crates/ohmic-${name}/src`));
   const files = crates.flatMap((crate) =>
     readdirSync(crate, { recursive: true }).map((name) => join(crate, String(name))).filter((name) => name.endsWith(".rs")),
   );
@@ -419,12 +419,15 @@ test("functions and constants", () => {
 /** A file with what completion inserts, at a place where it belongs. */
 function systemFile({ words: [word], level, template }: LanguageReference): string {
   const text = template.replace(/\$\{([^{}]*)\}/g, "$1");
-  const inside = (here: string) => (level === here && word !== "modport" ? text : "");
+  // Three kinds have a place of their own: what waits, what looks back at a clock, and what gives a text.
+  const place = /^fork/.test(text) ? "process" : /^\$(past|rose|fell|stable|changed|sampled)/.test(text) ? "clock" : /^\$sformatf/.test(text) ? "text" : level;
+  const inside = (here: string) => (place === here && word !== "modport" ? text : "");
   return `package shared; endpackage
 ${inside("file")}
 interface bus; logic valid; logic [7:0] data; ${word === "modport" ? text : ""} endinterface
 module part(input logic a, clk, enable, d, output logic y, q);
 int count = 0, array [4]; logic [7:0] sum = 0;
+logic ready = 1, valid, request = 0, grant = 0; string line;
 ${inside("module")}
 function automatic int f(input int value);
 int n = 0, y = 0;
@@ -433,7 +436,10 @@ return y;
 endfunction
 initial count = f(0);
 localparam int n = 9; logic [7:0] value = 1;
-${level === "expression" ? `initial sum = ${text};` : ""}
+initial begin ${inside("process")} end
+${place === "expression" ? `initial sum = ${text};` : ""}
+${place === "clock" ? `assert property (@(posedge clk) ${text} == 1);` : ""}
+${place === "text" ? `initial line = ${text};` : ""}
 endmodule
 `;
 }

@@ -14,9 +14,7 @@ use crate::bits::Bits;
 use crate::design::{Contents, Fill, Op, SignalId, Target};
 use crate::number::INTEGER;
 use crate::problem::Checked;
-use crate::tree::{
-    Declaration, Declared, Direction, Expr, Kind, NetKind, Preset, Range, Type, Word,
-};
+use crate::tree::{Declaration, Declared, Direction, Expr, Kind, NetKind, Preset, Type, Word};
 
 /// What the declarations of a port say together. A port may be declared as `output` and again as `reg`.
 #[derive(Clone, Debug)]
@@ -172,6 +170,15 @@ impl Elaborator<'_> {
                 (Some(Value::Bits(bits, signed)), Some(data)) if **data == Data::Real => {
                     Value::Real(bits.settled().to_f64(signed).unwrap_or(0.0))
                 }
+                (Some(Value::Bits(bits, _)), Some(data)) if **data == Data::Text => {
+                    let text = crate::machine::text_of(&bits);
+                    let number = self.design.texts.enter(&text);
+                    Value::Bits(Bits::number(data.width() as u32, number), false)
+                }
+                (Some(_), Some(data)) if data.is_pooled() => {
+                    let what = format!("{} as a parameter", data.name());
+                    return Err(Problem::unsupported(word.place, what).into());
+                }
                 (Some(Value::Bits(bits, own)), Some(data)) => {
                     let bits = bits.resized(data.width() as u32, own);
                     let bits = if data.settles() { bits.settled() } else { bits };
@@ -185,6 +192,7 @@ impl Elaborator<'_> {
                 (None, Some(data)) => {
                     let id = self.for_data(scope, expr, data)?;
                     let bits = self.value_of(id, expr.place)?;
+                    let bits = self.lasting(data, bits, expr.place)?;
                     if **data == Data::Real {
                         Value::Real(bits.to_real())
                     } else {
@@ -228,6 +236,12 @@ impl Elaborator<'_> {
         let signal = self.signal(width, shape.fill(), net, place)?;
         self.design.signals[signal.index()].is_real = matches!(shape.kind, Kind::Real | NUMBER);
         if let Some(data) = &shape.data {
+            if data.is_pooled() {
+                let whole = shape.arrays.iter().rev().fold(data.clone(), |element, extent| {
+                    Arc::new(Data::Array { extent: *extent, element })
+                });
+                self.design.pooled.push((signal, whole));
+            }
             self.design.signals[signal.index()].settles = data.settles();
             if data.has_own_start() {
                 let (part, bits) = (data.width() as u32, data.first_bits());
@@ -257,12 +271,13 @@ impl Elaborator<'_> {
     ) -> Checked<Option<View>> {
         let is_constant = kind.is_constant;
         let kind = &*self.net_type(scope, kind, &declared.name)?;
-        let typed = self.typed(scope, kind)?;
+        let own = declared.array.len();
+        let typed = self.declared_type(scope, kind, &declared.array)?;
         let (signed, vector, data) = (typed.signed, typed.vector, typed.data);
-        let arrays = declared.array.iter().map(|range: &Range| self.extent(scope, range));
-        let mut arrays = arrays.collect::<Checked<Vec<Extent>>>()?;
-        arrays.extend(self.elements_of(scope, kind)?);
-        arrays.extend(typed.arrays);
+        let mut arrays = typed.arrays;
+        if let Some(elements) = self.elements_of(scope, kind)? {
+            arrays.insert(own.min(arrays.len()), elements);
+        }
         let kind = typed.kind.unwrap_or(Kind::Reg);
         if kind == Kind::Event && !(arrays.is_empty() && declared.value.is_none()) {
             return Err(Problem::unsupported(declared.name.place, "an array of events").into());
@@ -326,8 +341,10 @@ impl Elaborator<'_> {
             shift: 0,
             select: None,
             width: view.all_bits(),
+            hops: Vec::new(),
         };
-        Target { width: part.width, parts: vec![part] }
+        let is_text = view.arrays.is_empty() && view.data.as_deref() == Some(&Data::Text);
+        Target { width: part.width, parts: vec![part], is_text }
     }
 
     /// A signal with a value that nothing changes.
@@ -335,7 +352,7 @@ impl Elaborator<'_> {
         let width = bits.width();
         // It keeps its value between calls of a function.
         let outer = std::mem::take(&mut self.locals);
-        let signal = self.signal(u64::from(width), Fill::Unknown, None, place);
+        let signal = self.apart(|this| this.signal(u64::from(width), Fill::Unknown, None, place));
         self.locals = outer;
         let signal = signal?;
         let value = self.constant(bits, false, place)?;
@@ -405,10 +422,8 @@ impl Elaborator<'_> {
             ports.insert(word.text.clone(), port);
             return Ok(());
         }
-        let Typed { kind: base, signed, vector, arrays: inner, data } = self.typed(scope, kind)?;
-        let arrays = declared.array.iter().map(|range: &Range| self.extent(scope, range));
-        let mut arrays = arrays.collect::<Checked<Vec<Extent>>>()?;
-        arrays.extend(inner);
+        let Typed { kind: base, signed, vector, arrays, data } =
+            self.declared_type(scope, kind, &declared.array)?;
         let elements = self.elements_of(scope, kind)?;
         let Some(known) = ports.get_mut(&word.text) else {
             let port = PortType {

@@ -25,7 +25,7 @@ mod settle;
 mod system;
 
 use num_complex::Complex64;
-use ohmic_base::{CancelToken, SimError, SimResult};
+use ohmic_base::{CancelToken, PeriodicFailure, SimError, SimResult};
 use ohmic_device::{Circuit, PeriodicRequest, Topology};
 use ohmic_engine::toolkit::{Evaluator, Point, Surroundings, is_recoverable};
 use ohmic_results::{Progress, Run};
@@ -78,11 +78,6 @@ const APART: f64 = 0.1;
 /// What a correction may do to an oscillator that switches fast.
 const AT_REST: &str = "the corrections lead to the state of rest, although the circuit oscillates; \
                        more points may help";
-
-/// Why there may be no single answer.
-const CONSERVED: &str = "`.pss`: some charge or flux stays whatever it is at the start, so there is no \
-                         single steady state; look for an inductor across a voltage source or a node \
-                         that only capacitors reach";
 
 /// A periodic steady state with what is known about its quality.
 #[derive(Clone, Debug, PartialEq)]
@@ -270,32 +265,22 @@ impl<'a> Shooter<'a> {
         };
         settings::check_storage(circuit, shooter.mesh.len())?;
         if autonomous && !shooter.moves(swing, shooter.probe_size()) {
-            return Err(shooter.at_rest());
+            return Err(PeriodicFailure::NoOscillation.into());
         }
         Ok(shooter)
     }
 
     /// Whether a swing of the observed quantity is more than its tolerance.
     fn moves(&self, swing: f64, size: f64) -> bool {
-        let floor = match self.request.observed {
-            ohmic_device::Probe::Voltage(_) => self.accuracy.voltage,
-            ohmic_device::Probe::Current(_) => self.accuracy.current,
+        let row = match self.request.observed {
+            ohmic_device::Probe::Voltage([plus, minus]) if plus.is_ground() => minus,
+            ohmic_device::Probe::Voltage([node, _]) | ohmic_device::Probe::Current(node) => node,
         };
-        swing > 10.0 * (self.accuracy.relative * size + floor)
+        swing > 10.0 * self.accuracy.of_unknown(&self.circuit.topology.unknowns[row.index()], size)
     }
 
     fn probe_size(&self) -> f64 {
         probed(self.request.observed, &self.origin.point.x).abs()
-    }
-
-    fn at_rest(&self) -> SimError {
-        SimError::Request(
-            "`.pss`: no source changes with time, and the quantity observed does not oscillate at \
-             the end of the settling time. An operating point is a state of rest: start the \
-             oscillation with a pulse or with `uic` and initial values, settle for longer, or \
-             observe another node"
-                .to_owned(),
-        )
     }
 
     /// Takes one period of time steps from the present start.
@@ -312,10 +297,8 @@ impl<'a> Shooter<'a> {
     /// Counts an iteration, and fails after the last one.
     fn count(&mut self, run: &mut Run<'_>) -> SimResult<()> {
         if self.iterations == self.request.iterations {
-            return Err(SimError::Request(format!(
-                "`.pss` did not converge in {} iterations: {}",
-                self.iterations, self.trouble
-            )));
+            let (iterations, trouble) = (self.iterations, self.trouble.clone());
+            return Err(PeriodicFailure::NotConverged { iterations, trouble }.into());
         }
         self.iterations += 1;
         // Nobody knows how many iterations there will be. Each takes a fifth
@@ -360,12 +343,14 @@ impl<'a> Shooter<'a> {
             if self.autonomous && !self.has_motion(&trace) {
                 // Only the circuit itself can come to rest, not a correction.
                 last = None;
-                let Some((from, period)) = self.trusted.take() else { return Err(died_out()) };
+                let Some((from, period)) = self.trusted.take() else {
+                    return Err(PeriodicFailure::DiesOut.into());
+                };
                 AT_REST.clone_into(&mut self.trouble);
                 self.go_on(from, period, run)?;
                 continue;
             }
-            let Some(end) = trace.end() else { return Err(self.at_rest()) };
+            let Some(end) = trace.end() else { return Err(PeriodicFailure::NoOscillation.into()) };
             if self.has_new_states() {
                 self.origin = end;
                 last = None;
@@ -395,9 +380,9 @@ impl<'a> Shooter<'a> {
             let Some(system) = system else {
                 singular += 1;
                 if singular == MOST_SINGULAR {
-                    return Err(SimError::Request(CONSERVED.to_owned()));
+                    return Err(PeriodicFailure::Conserved.into());
                 }
-                self.trouble = CONSERVED.to_owned();
+                self.trouble = PeriodicFailure::Conserved.to_string();
                 self.go_on(end, self.span.period, run)?;
                 continue;
             };
@@ -441,11 +426,11 @@ impl<'a> Shooter<'a> {
             }
         };
         for (row, info) in self.circuit.topology.unknowns.iter().enumerate().skip(1) {
-            let allowed = self.closure.of_unknown(info.kind, sizes.unknowns[row]);
+            let allowed = self.closure.of_unknown(info, sizes.unknowns[row]);
             consider(row, correction.end[row].abs() / allowed);
         }
         for (&row, scale) in self.states.rows.iter().zip(&self.states.scale) {
-            let floor = self.closure.of_unknown(self.circuit.topology.unknowns[row].kind, 0.0);
+            let floor = self.closure.of_unknown(&self.circuit.topology.unknowns[row], 0.0);
             let allowed = self.closure.relative * sizes.charges[row] + scale * floor;
             consider(row, correction.charges[row].abs() / allowed);
         }
@@ -497,7 +482,9 @@ impl<'a> Shooter<'a> {
             let trace = self.march(&mut Cargo::default(), run)?;
             if self.autonomous && !self.has_motion(&trace) {
                 // This is the circuit itself, unless a correction led here.
-                let Some((from, period)) = self.trusted.take() else { return Err(died_out()) };
+                let Some((from, period)) = self.trusted.take() else {
+                    return Err(PeriodicFailure::DiesOut.into());
+                };
                 return self.go_on(from, period, run);
             }
             let times = self.mesh.starts().into_iter().skip(1).chain([1.0]);
@@ -586,7 +573,7 @@ impl<'a> Shooter<'a> {
         let unknowns = self.circuit.topology.unknowns.iter();
         let allowed: Vec<f64> = unknowns
             .zip(&sizes.unknowns)
-            .map(|(info, &size)| self.accuracy.of_unknown(info.kind, size))
+            .map(|(info, &size)| self.accuracy.of_unknown(info, size))
             .collect();
         let mut start: Option<[Column; 2]> = None;
         for _ in 0..LIGHT_PERIODS {
@@ -642,7 +629,7 @@ impl<'a> Shooter<'a> {
             return Ok(());
         }
         let name = if unknown == 0 { "" } else { &self.circuit.topology.unknowns[unknown].name };
-        Err(rounding::refusal(".pss", name, effect))
+        Err(rounding::refusal(name, effect))
     }
 
     /// The largest error of the time steps in units of its tolerance, and the
@@ -681,7 +668,7 @@ impl<'a> Shooter<'a> {
         let sizes = trace.sizes();
         let unknowns = self.circuit.topology.unknowns.iter().enumerate().skip(1);
         let others = unknowns.filter_map(|(at, info)| {
-            let floor = self.accuracy.of_unknown(info.kind, sizes.unknowns[at]);
+            let floor = self.accuracy.of_unknown(info, sizes.unknowns[at]);
             common_harmonic(&spectrum, |row| row[at].norm(), floor)
         });
         Ok(others.chain(observed).reduce(common_divisor).filter(|&parts| parts > 1))
@@ -695,16 +682,13 @@ impl<'a> Shooter<'a> {
         self.last_excess = found.excess;
         let refined = self.mesh.refined(&found.local, found.excess, fewest);
         if count > REFINEMENTS || refined.len() > MOST_STEPS {
-            let worst = match found.worst {
-                0 => "the period".to_owned(),
-                row => format!("`{}`", self.circuit.topology.unknowns[row].name),
-            };
-            return Err(SimError::Request(format!(
-                "`.pss`: {} time steps per period leave an error of {:.1e} in {worst}, above \
-                 `reltol`; the waveform may jump, or `reltol` may be too small",
-                self.mesh.len(),
-                found.excess * self.accuracy.relative
-            )));
+            let unknowns = &self.circuit.topology.unknowns;
+            return Err(PeriodicFailure::TooFewSteps {
+                steps: self.mesh.len(),
+                error: found.excess * self.accuracy.relative,
+                unknown: (found.worst != 0).then(|| unknowns[found.worst].name.clone()),
+            }
+            .into());
         }
         settings::check_storage(self.circuit, refined.len())?;
         self.mesh = refined;
@@ -731,14 +715,6 @@ impl<'a> Shooter<'a> {
     }
 }
 
-fn died_out() -> SimError {
-    SimError::Request(
-        "`.pss`: the oscillation dies out, so the only steady state found is that of rest; settle \
-         for longer to see whether the circuit oscillates"
-            .to_owned(),
-    )
-}
-
 /// How far each step of a period takes an unknown, as a share of its swing, and
 /// the unknown that moves the most. `points` has the ends of the steps.
 fn moves(topology: &Topology, accuracy: &Tolerances, points: &[Point]) -> Vec<(f64, usize)> {
@@ -748,7 +724,7 @@ fn moves(topology: &Topology, accuracy: &Tolerances, points: &[Point]) -> Vec<(f
         let least = values(unknown).fold(f64::INFINITY, f64::min);
         let most = values(unknown).fold(f64::NEG_INFINITY, f64::max);
         // A smaller swing is none.
-        let floor = accuracy.of_unknown(info.kind, least.abs().max(most.abs()));
+        let floor = accuracy.of_unknown(info, least.abs().max(most.abs()));
         let swing = (most - least).max(10.0 * floor);
         let before = values(unknown).next_back().into_iter().chain(values(unknown));
         for (largest, (value, before)) in moves.iter_mut().zip(values(unknown).zip(before)) {

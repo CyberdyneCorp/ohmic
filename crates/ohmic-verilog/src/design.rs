@@ -10,9 +10,13 @@ use ohmic_base::vcd::Declaration;
 use ohmic_veriloga::{Models, Place};
 
 use crate::bits::{Bits, LIMB, limbs};
+use crate::elaborate::Data;
+use crate::objects::{Inquiry, Request};
+use crate::pooled::{Hop, Pooled, Pop, Texts, Walk};
 use crate::primitive::Table;
 use crate::random::Distribution;
-use crate::tree::{Binary, CaseKind, Edge, NetKind, Strength, Strengths, Unary};
+use crate::rule::{History, Rule};
+use crate::tree::{Binary, CaseKind, Edge, Join, Moment, NetKind, Strength, Strengths, Unary};
 
 /// Makes a type of indices into one of the lists of a [`Design`].
 macro_rules! index {
@@ -58,6 +62,8 @@ pub(crate) enum Node {
     Table(Arc<[u8]>, Box<[ExprId]>),
     /// A system function that does more than to calculate.
     Effect(Arc<Effect>),
+    /// Something with texts, lists and maps.
+    Pooled(Box<Pooled>, Box<[ExprId]>),
     /// A buffer with an enable.
     Switched {
         data: ExprId,
@@ -141,6 +147,18 @@ pub(crate) enum Effect {
     Move(ExprId, Option<(ExprId, ExprId)>),
     /// `$ferror`, which clears a text, because nothing is known about errors.
     Error(ExprId, Target),
+    /// `pop_front` and `pop_back`, whose result has the width of the element.
+    Pop(Pop),
+    /// `first`, `last`, `next` and `prev` of a map.
+    Walk(Walk),
+    /// `$urandom`, perhaps with a new seed.
+    Dice(Option<ExprId>),
+    /// `$urandom_range`: the two ends.
+    DiceBetween(ExprId, ExprId),
+    /// A function of a mailbox, a semaphore or a process.
+    Inquire(Inquiry),
+    /// Whether the event of a clock has come at this time.
+    Ticked(u32),
 }
 
 #[derive(Clone, Debug)]
@@ -201,6 +219,8 @@ pub(crate) struct Expr {
     pub(crate) signed: bool,
     /// The number of nodes below each other.
     pub(crate) height: u32,
+    /// Whether it is the number of a text in the pool.
+    pub(crate) is_text: bool,
 }
 
 /// An index into an array.
@@ -229,26 +249,28 @@ pub(crate) struct Location {
     pub(crate) shift: i64,
     pub(crate) select: Option<(ExprId, bool)>,
     pub(crate) width: u32,
+    /// The way from here on, if a number in the pool is here. The width is that of its end.
+    pub(crate) hops: Vec<Hop>,
 }
 
 impl Location {
     /// One bit of a signal.
     pub(crate) fn bit(signal: SignalId, vector: u32, bit: u32) -> Self {
-        let (elements, select) = (Vec::new(), None);
-        Self { signal, start: 0, elements, vector, shift: i64::from(bit), select, width: 1 }
+        Self { vector, shift: i64::from(bit), width: 1, ..Self::whole(signal, 1) }
     }
 
     /// The first bits of a signal.
     pub(crate) fn whole(signal: SignalId, width: u32) -> Self {
         let (elements, select) = (Vec::new(), None);
-        Self { signal, start: 0, elements, vector: width, shift: 0, select, width }
+        let hops = Vec::new();
+        Self { signal, start: 0, elements, vector: width, shift: 0, select, width, hops }
     }
 
     /// The first bit in the signal, if that is known and the whole part lies in the vector.
     pub(crate) fn fixed(&self) -> Option<u32> {
         let is_inside =
             self.shift >= 0 && self.shift + i64::from(self.width) <= i64::from(self.vector);
-        (self.elements.is_empty() && self.select.is_none() && is_inside)
+        (self.elements.is_empty() && self.select.is_none() && is_inside && self.hops.is_empty())
             .then(|| self.start + self.shift as u32)
     }
 
@@ -256,6 +278,10 @@ impl Location {
     fn for_each_index(&self, visit: &mut impl FnMut(ExprId)) {
         self.elements.iter().for_each(|element| visit(element.index));
         self.select.iter().for_each(|(index, _)| visit(*index));
+        for hop in &self.hops {
+            visit(hop.index);
+            hop.inside.for_each_index(visit);
+        }
     }
 }
 
@@ -264,6 +290,8 @@ impl Location {
 pub(crate) struct Target {
     pub(crate) parts: Vec<Location>,
     pub(crate) width: u32,
+    /// Whether it is a text in the pool.
+    pub(crate) is_text: bool,
 }
 
 /// What a signal is before anything has set it.
@@ -386,8 +414,23 @@ pub(crate) enum Op {
     Release(Box<Target>, bool),
     /// Lets a named event happen.
     Trigger(SignalId),
-    /// Starts the processes of a `fork`, and goes on at the step when all of them have ended.
-    Fork(Box<[u32]>, u32),
+    /// Starts the processes of a `fork`, and goes on at the step when enough of them have ended.
+    Fork(Box<[u32]>, u32, Join),
+    /// `wait fork` and `disable fork`
+    WaitFork,
+    DisableFork,
+    /// Begins a life of the variables with this number in [`Design::frames`].
+    Enter(u32),
+    /// Something with a mailbox, a semaphore or a process that can take time.
+    Request(Box<Request>),
+    /// The event of a clock has come.
+    Tick(u32),
+    /// A value for an output of a clocking block.
+    Drive(Box<Drive>),
+    /// The assertion with this number forgets what it follows.
+    Disarm(u32),
+    /// Ends the program with this number.
+    Exit(u32),
     /// Ends all processes in a block or task with this number in [`Design::extents`].
     Disable(u32),
     Display(Arc<Message>),
@@ -409,6 +452,8 @@ pub(crate) enum Op {
     Dump(DumpTask),
     /// Says that no branch fits, or more than one, unless the process runs again at this time.
     Report(Arc<str>),
+    /// `$info` and its relatives, and what an assertion says.
+    Say(Arc<Say>),
     /// The end of a function, or of a process that runs once.
     End,
 }
@@ -489,6 +534,43 @@ pub(crate) struct Process {
     pub(crate) start: u32,
     /// The process whose `fork` starts it. Others begin at time zero.
     pub(crate) parent: Option<u32>,
+    /// Its own variables, if it can run several times at once.
+    pub(crate) frame: Option<u32>,
+    /// The program that it belongs to.
+    pub(crate) program: Option<u32>,
+}
+
+/// An event that clocking blocks and properties count.
+#[derive(Clone, Debug)]
+pub(crate) struct Clock {
+    /// Changes when the event has come and the samples are taken.
+    pub(crate) event: SignalId,
+    pub(crate) samples: Vec<Sample>,
+    /// The numbers of the assertions that it leads.
+    pub(crate) rules: Vec<u32>,
+    pub(crate) histories: Vec<History>,
+}
+
+/// An input of a clocking block.
+#[derive(Clone, Debug)]
+pub(crate) struct Sample {
+    pub(crate) target: Target,
+    pub(crate) value: ExprId,
+    /// The signals that it reads with those that have their values from before the present time, or
+    /// nothing if it is about the present.
+    pub(crate) before: Arc<[(SignalId, SignalId)]>,
+}
+
+/// A value for an output of a clocking block.
+#[derive(Clone, Debug)]
+pub(crate) struct Drive {
+    pub(crate) clock: u32,
+    pub(crate) target: Target,
+    pub(crate) value: ExprId,
+    /// After so many events.
+    pub(crate) cycles: Option<ExprId>,
+    /// The skew in ticks.
+    pub(crate) delay: u64,
 }
 
 /// The steps of a named block or a task in one process, without the last one.
@@ -506,6 +588,8 @@ pub(crate) struct Site {
     pub(crate) process: u32,
     /// Whether not the process waits, but values of [`Op::LaterAt`].
     pub(crate) holds_values: bool,
+    /// Whether it belongs to `wait (condition)`, which looks again, and not to an event control.
+    pub(crate) is_condition: bool,
     pub(crate) terms: Vec<Term>,
     /// Terms that count only while a value is true.
     pub(crate) conditions: Vec<(u32, ExprId)>,
@@ -635,11 +719,36 @@ pub(crate) struct Message {
     pub(crate) to: Option<ExprId>,
 }
 
+/// How bad something is that a module says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Severity {
+    /// A text without a place, as that of `$display`.
+    Plain,
+    Info,
+    Warning,
+    Error,
+    /// This also ends the simulation.
+    Fatal,
+}
+
+/// A message with its place and time.
+#[derive(Clone, Debug)]
+pub(crate) struct Say {
+    pub(crate) severity: Severity,
+    /// The place in the text, and what speaks there.
+    pub(crate) before: String,
+    pub(crate) message: Message,
+    pub(crate) when: Moment,
+}
+
 impl Message {
     pub(crate) fn for_each_expr(&self, visit: &mut impl FnMut(ExprId)) {
         self.to.iter().for_each(|to| visit(*to));
         for piece in &self.pieces {
-            if let Piece::Value(Shown::Vector(id) | Shown::Real(id), _) = piece {
+            let Piece::Value(shown, _) = piece else { continue };
+            if let Shown::Vector(id) | Shown::Real(id) | Shown::Text(id) | Shown::Pattern(id, _) =
+                shown
+            {
                 visit(*id);
             }
         }
@@ -674,10 +783,14 @@ pub(crate) enum Piece {
 }
 
 /// A value in a text.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub(crate) enum Shown {
     Vector(ExprId),
     Real(ExprId),
+    /// A text in the pool.
+    Text(ExprId),
+    /// Anything, as `%p` shows it.
+    Pattern(ExprId, Arc<Data>),
     /// One bit of a signal with its strength.
     Strength(SignalId, u32),
 }
@@ -791,6 +904,9 @@ pub struct Design {
     /// The precision of time, as a power of ten of a second.
     pub(crate) precision: i32,
     pub(crate) signals: Vec<Signal>,
+    /// Those with numbers in the pool, and their types.
+    pub(crate) pooled: Vec<(SignalId, Arc<Data>)>,
+    pub(crate) texts: Texts,
     /// The size of the store.
     pub(crate) limbs: usize,
     pub(crate) exprs: Vec<Expr>,
@@ -799,8 +915,25 @@ pub struct Design {
     pub(crate) processes: Vec<Process>,
     /// What runs at the end of the simulation.
     pub(crate) finals: Vec<CodeId>,
+    /// The text for each `cover`, and the signal that counts how often it was true.
+    pub(crate) covers: Vec<(String, SignalId)>,
     /// What each [`Op::Disable`] ends.
     pub(crate) extents: Vec<Vec<Extent>>,
+    /// The variables that several processes have at the same time, each for itself.
+    pub(crate) frames: Vec<Vec<SignalId>>,
+    /// Whether there is a `join_any` or `join_none`.
+    pub(crate) has_loose_forks: bool,
+    pub(crate) clocks: Vec<Clock>,
+    pub(crate) rules: Vec<Rule>,
+    /// Signals, each with one that has its value from before the present time.
+    pub(crate) shadows: Vec<(SignalId, SignalId)>,
+    /// How many `initial` each program has.
+    pub(crate) programs: Vec<u32>,
+    /// Changes with every mailbox and process, for those that wait for the value of a function of
+    /// them.
+    pub(crate) pulse: Option<SignalId>,
+    /// The types of messages in mailboxes.
+    pub(crate) kinds: Vec<Arc<Data>>,
     pub(crate) holds: Vec<Hold>,
     pub(crate) primitives: Vec<Sequential>,
     pub(crate) groups: Vec<Group>,
@@ -864,6 +997,9 @@ impl Design {
             Node::Signal(signal) => found.push(*signal),
             Node::Read(location) => found.push(location.signal),
             Node::Passed(Source::Net(signal, _), ..) => found.push(*signal),
+            Node::Effect(effect) if matches!(**effect, Effect::Inquire(_)) => {
+                found.extend(self.pulse);
+            }
             _ => {}
         }
         for_each_operand(&self.expr(id).node, |operand| self.reads(operand, found));
@@ -881,6 +1017,7 @@ impl Design {
         let node = &self.expr(id).node;
         let mut found = match node {
             Node::Time(_) | Node::Real(RealOp::Time(_), _) | Node::Effect(_) => true,
+            Node::Pooled(op, _) if matches!(**op, Pooled::Shuffle | Pooled::Search(_)) => true,
             Node::Signal(signal) => is_outside(*signal),
             Node::Read(location) => is_outside(location.signal),
             Node::Call(function, _) if inside.is_some_and(|(own, _)| own == *function) => false,
@@ -975,6 +1112,17 @@ impl Design {
         self.models.as_ref()
     }
 
+    /// Whether anything happens outside of the analog half. Without that the module is a device
+    /// like any other, and nobody has to run it.
+    #[must_use]
+    pub fn is_digital(&self) -> bool {
+        let has_pins = !(self.ports.is_empty() && self.heard.is_empty() && self.told.is_empty());
+        let has_code = !(self.processes.is_empty() && self.finals.is_empty());
+        let has_drivers = !(self.drivers.is_empty() && self.assigns.is_empty());
+        let has_parts = !(self.primitives.is_empty() && self.groups.is_empty());
+        self.models.is_none() || has_pins || has_code || has_drivers || has_parts
+    }
+
     /// How many terminals the analog half has.
     #[must_use]
     pub const fn terminals(&self) -> usize {
@@ -991,6 +1139,23 @@ impl Design {
             let range = port.range.filter(|_| port.pins() > 1 && !port.is_real)?;
             Some((&*port.name, start..end, range))
         })
+    }
+
+    /// Whether it uses what the machine only has for test benches: a `fork`, objects, clocks, assertions over time and programs.
+    pub(crate) fn is_bench(&self) -> bool {
+        let is_object = |expr: &Expr| matches!(expr.node, Node::Effect(_));
+        let is_tie = |op: &Op| matches!(op, Op::Fork(..) | Op::Request(_));
+        self.has_loose_forks
+            || !(self.clocks.is_empty() && self.programs.is_empty() && self.frames.is_empty())
+            || self.pulse.is_some()
+            || self.codes.iter().any(|code| code.ops.iter().any(is_tie))
+            || self.exprs.iter().any(is_object)
+    }
+
+    /// Whether it makes texts, lists or maps while it runs.
+    pub(crate) fn has_pool(&self) -> bool {
+        !self.pooled.is_empty()
+            || self.exprs.iter().any(|expr| matches!(expr.node, Node::Pooled(..)))
     }
 
     /// The pins for the netlist: every bit of every port, in the order of the ports and the highest
@@ -1044,6 +1209,14 @@ impl Op {
             Self::Wait(Delay::Scaled(delay, _)) => visit(*delay),
             Self::Display(message) | Self::Monitor(message, _) => message.for_each_expr(&mut visit),
             Self::Jump(_) | Self::Wait(_) | Self::Await(_) | Self::Trigger(_) => {}
+            Self::WaitFork | Self::DisableFork | Self::Enter(_) => {}
+            Self::Tick(_) | Self::Exit(_) | Self::Disarm(_) => {}
+            Self::Drive(drive) => {
+                visit(drive.value);
+                drive.cycles.iter().for_each(|cycles| visit(*cycles));
+                drive.target.for_each_index(&mut visit);
+            }
+            Self::Request(request) => request.for_each_expr(&mut visit),
             Self::Format(target, message) => {
                 target.for_each_index(&mut visit);
                 message.for_each_expr(&mut visit);
@@ -1053,13 +1226,14 @@ impl Op {
             Self::TimeFormat(_) => {}
             Self::Release(target, _) => target.for_each_index(&mut visit),
             Self::Hold(_) | Self::Fork(..) | Self::Disable(_) | Self::MonitorSwitch(_) => {}
+            Self::Say(say) => say.message.for_each_expr(&mut visit),
             Self::Finish | Self::Load(_) | Self::Dump(_) | Self::Report(_) | Self::End => {}
         }
     }
 }
 
 impl Target {
-    fn for_each_index(&self, visit: &mut impl FnMut(ExprId)) {
+    pub(crate) fn for_each_index(&self, visit: &mut impl FnMut(ExprId)) {
         self.parts.iter().for_each(|part| part.for_each_index(visit));
     }
 }
@@ -1088,6 +1262,19 @@ impl Effect {
                 visit(*id);
                 distance.iter().for_each(|(a, b)| [a, b].into_iter().for_each(|id| visit(*id)));
             }
+            Self::Pop(pop) => {
+                visit(pop.queue);
+                pop.target.for_each_index(visit);
+            }
+            Self::Walk(walk) => {
+                visit(walk.map);
+                visit(walk.from);
+                walk.target.for_each_index(visit);
+            }
+            Self::Dice(seed) => seed.iter().for_each(|seed| visit(*seed)),
+            Self::Ticked(_) => {}
+            Self::Inquire(inquiry) => inquiry.for_each_expr(visit),
+            Self::DiceBetween(a, b) => [a, b].into_iter().for_each(|id| visit(*id)),
         }
     }
 }
@@ -1111,6 +1298,14 @@ pub(crate) fn for_each_operand(node: &Node, mut visit: impl FnMut(ExprId)) {
             gateway.enable.iter().for_each(|(enable, _)| visit(*enable));
         }
         Node::Switched { data, enable, .. } => [data, enable].into_iter().for_each(|id| visit(*id)),
+        Node::Pooled(op, all) => {
+            all.iter().for_each(|id| visit(*id));
+            match &**op {
+                Pooled::Format(message) => message.for_each_expr(&mut visit),
+                Pooled::Search(search) => search.with.iter().for_each(|id| visit(*id)),
+                _ => {}
+            }
+        }
     }
 }
 

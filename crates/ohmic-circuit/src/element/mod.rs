@@ -2,6 +2,7 @@
 
 mod auto_bridge;
 mod code_model;
+mod coil;
 mod controlled;
 mod digital;
 mod hspice_line;

@@ -7,7 +7,7 @@
 use std::collections::HashMap;
 
 use num_complex::Complex64;
-use ohmic_base::{CancelToken, SimError, SimResult};
+use ohmic_base::{CancelToken, PeriodicFailure, SimResult};
 use ohmic_device::PeriodicNoiseRequest;
 
 use super::adjoint::{Adjoint, Observed, phase_errors};
@@ -103,7 +103,7 @@ impl Level {
         let omega = std::f64::consts::TAU * folding.output;
         let observed = Observed { output: &task.output, turns };
         let course = adjoint.transfers(samples, &circuit.topology, omega, observed, cancel)?;
-        let found = density(samples, &course, folding, circuit.options.temperature);
+        let found = density(samples, &course, folding, circuit);
         let (gain, largest_gain) = task.input.as_ref().map_or((0.0, 0.0), |input| {
             let harmonic = task.request.input_harmonic - folding.harmonic as i32;
             (gain(samples, &course, input, harmonic), largest_gain(samples, &course, input))
@@ -124,7 +124,7 @@ impl Level {
         let errors = phase_errors(samples, &course);
         let at = |&output: &f64| {
             let folding = Folding { output, fundamental: task.fundamental, harmonic: 0, slowest };
-            let mut found = density(samples, &course, &folding, circuit.options.temperature);
+            let mut found = density(samples, &course, &folding, circuit);
             // The noise is in proportion to the square of the vector.
             let total = found.total();
             found
@@ -211,14 +211,10 @@ impl<'a> Levels<'a> {
                 return Ok((fine, error));
             }
             if self.jump.is_some() && has_lost_phase(&coarse, &fine) {
-                return Err(lost_phase());
+                return Err(PeriodicFailure::NoiseJump.into());
             }
             if refinement == REFINEMENTS || !excess.is_finite() {
-                return Err(SimError::Request(format!(
-                    "`.pnoise`: the noise still changes by {:.1} % when the time steps are \
-                     halved; more points may help",
-                    100.0 * error
-                )));
+                return Err(PeriodicFailure::NoiseNotConverged { change: error }.into());
             }
             refinement += 1;
             // Long steps may also be wrong about how noise reaches the output
@@ -271,15 +267,6 @@ fn numbered(samples: &Samples) -> Vec<(String, usize)> {
 /// change nothing about this. Without a jump that is an accident.
 fn has_lost_phase(coarse: &Reading, fine: &Reading) -> bool {
     fine.drift > LOST && (fine.drift - coarse.drift).abs() < LOST * fine.drift
-}
-
-fn lost_phase() -> SimError {
-    SimError::Request(
-        "`.pnoise`: the derivatives of the circuit do not tell how noise shifts the oscillation, \
-         because something jumps at a moment that a voltage or current decides, such as an `if` \
-         in an expression; give it a steep but smooth slope"
-            .to_owned(),
-    )
 }
 
 /// The largest relative difference of two readings, the same in units of the

@@ -92,6 +92,7 @@ pub use ohmic_circuit::context::{
 pub use ohmic_circuit::outline::{self, outline};
 pub use ohmic_circuit::{Changes, Loaded, Save, SourceFile, decode, device_name};
 pub use ohmic_engine::{DenseAnswers, DenseSolver, MAX_BATCH_EQUATIONS};
+pub use ohmic_engine::{PausedTransient, Pauses};
 pub use ohmic_measure::{Fourier, Harmonic, Measurement};
 pub use select::{Selection, replay, select};
 pub use variation::{
@@ -456,6 +457,40 @@ impl Session {
     /// ```
     pub fn run(&mut self, analysis: &AnalysisSpec, run: &mut Run<'_>) -> SimResult<()> {
         self.with_derived(analysis, run, |session, run| session.solve(analysis, run))
+    }
+
+    /// Runs a transient analysis until it ends or `pauses` says so. `None` means that it ended.
+    pub fn begin_transient(
+        &mut self,
+        analysis: &AnalysisSpec,
+        pauses: &mut Pauses<'_>,
+        run: &mut Run<'_>,
+    ) -> SimResult<Option<PausedTransient>> {
+        let mut paused = None;
+        self.with_derived(analysis, run, |session, run| {
+            let circuit = &session.deck.circuit;
+            paused = ohmic_engine::begin_transient(circuit, analysis, pauses, run)?;
+            Ok(())
+        })?;
+        Ok(paused)
+    }
+
+    /// Goes on with an analysis that paused. The flag beside it says whether the circuit has
+    /// changed since. The rows that follow are in a new table.
+    pub fn resume_transient(
+        &mut self,
+        analysis: &AnalysisSpec,
+        waiting: (PausedTransient, bool),
+        pauses: &mut Pauses<'_>,
+        run: &mut Run<'_>,
+    ) -> SimResult<Option<PausedTransient>> {
+        let mut paused = None;
+        self.with_derived(analysis, run, |session, run| {
+            let circuit = &session.deck.circuit;
+            paused = ohmic_engine::resume_transient(circuit, waiting, pauses, run)?;
+            Ok(())
+        })?;
+        Ok(paused)
     }
 
     /// Lets `work` write the results of `analysis`, and adds the outputs in

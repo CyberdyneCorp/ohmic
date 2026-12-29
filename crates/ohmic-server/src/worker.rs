@@ -187,11 +187,12 @@ impl Observer for Watcher<'_> {
 
     fn warning(&mut self, warning: &SimWarning) {
         let message = warning.to_string();
+        let severity = if warning.is_failure() { "error" } else { "warning" };
         self.job.update(|record| {
             // Every point of a sweep may repeat it.
             if record.warnings.iter().all(|known| known.message != message) {
                 let (point, analysis) = (self.point + 1, self.analysis);
-                record.warnings.push(Warning { message, point, analysis });
+                record.warnings.push(Warning { severity, message, point, analysis });
             }
         });
     }

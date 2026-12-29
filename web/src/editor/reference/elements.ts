@@ -159,8 +159,8 @@ const ROWS: Row[] = [
   [
     "d",
     "Diode",
-    "D1 anode cathode model [area]",
-    "A junction diode. w and l count with a model of level 3 only, where they give area and pj. With a model of type numd it is simulated from its doping, and takes area, m, temp and dtemp, and w in two dimensions.",
+    "D1 anode cathode [tj] model [area] [thermal]",
+    "A junction diode. With thermal it heats itself, and tj is the rise in kelvin. w and l count with a model of level 3 only, where they give area and pj. With a model of type numd it is simulated from its doping, and takes area, m, temp and dtemp, and w in two dimensions.",
     "D${1} ${anode} ${cathode} ${model}",
     2,
     "d",
@@ -200,14 +200,14 @@ const ROWS: Row[] = [
     "m",
     "MOSFET",
     "M1 d g s b [contact [body [temperature]]] model w= l= [ad= as= pd= ps= m=]",
-    "Of type nmos or pmos: levels 1 to 3, 6 and 9, or BSIM1 to BSIM4 and BSIMSOI. Only BSIMSOI has more than four nodes, and b is the substrate there. A model of type vdmos has no node b. With a model of type numos it is simulated from its geometry and doping: w, area, m, temp and dtemp then multiply a width of the model or set the temperature, and l means nothing. The parameters from delvto on belong to these models: nqsmod and geo to BSIM3, and those from soimod on to BSIMSOI.",
+    "Of type nmos or pmos: levels 1 to 3, 6 and 9, BSIM1 to BSIM4, HiSIM2, HiSIM_HV and BSIMSOI. Only BSIMSOI, whose b is the substrate, and HiSIM_HV, with [substrate [temperature]] after b, have more than four nodes. A model of type vdmos has no node b. With a model of type numos it is simulated from its geometry and doping: w, area, m, temp and dtemp then multiply a width of the model or set the temperature, and l means nothing. The parameters from delvto on belong to these models: nqsmod and geo to BSIM3, and those from soimod on to BSIMSOI. xgl, nsubcdfm, corg and corbnet belong to HiSIM2 and HiSIM_HV, mphdfm to HiSIM2, and those from coselfheat on to HiSIM_HV.",
     "M${1} ${d} ${g} ${s} ${b} ${model} w=${10u} l=${1u}",
     4,
     "nmos pmos numos",
     "w l ad as pd ps nrd nrs m ic icvds icvgs icvbs temp dtemp delvto mulu0 acnqsmod nqsmod geo " +
       "nf min sa sb sd sca scb scc sc rbdb rbsb rbpb rbps rbpd xgw ngcon trnqsmod rbodymod rgatemod geomod rgeomod " +
-      "delvt0 wnflag mult_i mult_q mult_fn soimod bjtoff nbc nseg pdbcp psbcp agbcp agbcp2 agbcpd aebcp " +
-      "nrb frbody rth0 cth0 icves vbsusr",
+      "delvt0 wnflag mult_i mult_q mult_fn xgl nsubcdfm mphdfm corg corbnet soimod bjtoff nbc nseg pdbcp psbcp agbcp agbcp2 agbcpd aebcp " +
+      "nrb frbody rth0 cth0 icves vbsusr coselfheat cosubnode lover lovers loverld ldrift1 ldrift2 ldrift1s ldrift2s",
   ],
   [
     "t",

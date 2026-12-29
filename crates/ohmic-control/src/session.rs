@@ -1,16 +1,22 @@
 //! One circuit of a script, on the simulator of Ohmic.
 
+use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
-use ohmic_base::{CancelToken, Diagnostic, Severity, SimWarning};
+use ohmic_base::{CancelToken, Diagnostic, Severity, SimResult, SimWarning};
 use ohmic_device::{AnalysisSpec, DcSweep};
 use ohmic_results::{FilePart, MemorySink, Notes, Observer, Progress, Run, Table};
-use ohmic_session::{Changes, DeviceSetting, Dialect, LoadContext, Loaded, Session, device_name};
+use ohmic_session::{
+    Changes, DeviceSetting, Dialect, LoadContext, Loaded, PausedTransient, Pauses, Session,
+    device_name,
+};
 
 use crate::device;
 use crate::lexer::{Line, Place};
 use crate::model_files::ModelFiles;
+use crate::pausing::{Pausing, Watch};
 use crate::simulator::Outcome;
 
 /// The code of the warning that a script is not run.
@@ -65,6 +71,8 @@ pub(crate) struct Circuit {
     /// The dialect of the netlist.
     dialect: Dialect,
     settings: Vec<DeviceSetting>,
+    /// How often anything changed.
+    edits: usize,
     /// The circuit for a statement, until something changes.
     compiled: Option<(Option<String>, Session)>,
     /// The last results that devices can be evaluated at, and the sweeps that
@@ -76,6 +84,8 @@ pub(crate) struct Circuit {
     known: Vec<String>,
     /// The same that came up with the statement of a script and nobody has read yet.
     news: Vec<String>,
+    /// Tests in the circuit that have failed.
+    failures: Vec<String>,
     cancel: CancelToken,
 }
 
@@ -120,11 +130,13 @@ impl Circuit {
             changes: Changes::default(),
             dialect: loaded.dialect,
             settings: Vec::new(),
+            edits: 0,
             compiled: None,
             last: None,
             notes: Notes::default(),
             known: remarks(loaded).collect(),
             news: Vec::new(),
+            failures: Vec::new(),
             cancel: cancel.clone(),
         }
     }
@@ -194,35 +206,77 @@ impl Circuit {
         Ok((session, loaded))
     }
 
-    /// Runs the analyses that are part of the compiled netlist.
-    fn run(&mut self, statement: Option<&str>, files: &mut ModelFiles) -> Outcome {
-        self.last = None;
+    /// Runs `statement`, or the analyses that are part of the netlist.
+    pub(crate) fn run(
+        &mut self,
+        statement: Option<&str>,
+        files: &mut ModelFiles,
+        pausing: &Pausing,
+    ) -> (Outcome, Option<Waiting>) {
         if self.was_random {
             // The next analysis takes new random values.
             self.noise_run += 1;
             self.changed();
         }
-        let cancel = self.cancel.clone();
-        let mut scribe = Scribe { notes: Notes::default(), files };
         let session = match self.compile(statement) {
             Ok(session) => session,
-            Err(error) => return Outcome::failed(error),
+            Err(error) => return (Outcome::failed(error), None),
         };
-        let is_random = session.deck().has_noise_sources;
         let mut analyses = session.analyses().to_vec();
         analyses.sort_by_key(|analysis| {
             ORDER.iter().position(|name| *name == analysis.name()).unwrap_or(ORDER.len())
         });
         if analyses.is_empty() {
             self.news.push("the netlist asks for no analysis, so `run` has no effect".to_owned());
-            return Outcome::default();
+            return (Outcome::default(), None);
         }
+        let statement = statement.map(ToOwned::to_owned);
+        let plan = Plan { statement, analyses: analyses.into(), points: 0 };
+        self.carry_out(plan, None, files, pausing)
+    }
+
+    /// Goes on with an analysis that paused, and with those after it.
+    pub(crate) fn resume(
+        &mut self,
+        Waiting { plan, transient, edits }: Waiting,
+        files: &mut ModelFiles,
+        pausing: &Pausing,
+    ) -> (Outcome, Option<Waiting>) {
+        let from = (transient, edits != self.edits);
+        let (mut outcome, waiting) = self.carry_out(plan, Some(from), files, pausing);
+        outcome.continues = true;
+        (outcome, waiting)
+    }
+
+    /// Runs analyses in turn. The first one may go on from where it paused.
+    fn carry_out(
+        &mut self,
+        mut plan: Plan,
+        mut from: Option<(PausedTransient, bool)>,
+        files: &mut ModelFiles,
+        pausing: &Pausing,
+    ) -> (Outcome, Option<Waiting>) {
+        self.last = None;
+        let edits = self.edits;
+        let cancel = self.cancel.clone();
+        let mut scribe = Scribe { notes: Notes::default(), files };
+        let session = match self.compile(plan.statement.as_deref()) {
+            Ok(session) => session,
+            Err(error) => return (Outcome::failed(error), None),
+        };
+        let is_random = session.deck().has_noise_sources;
         let mut outcome = Outcome::default();
+        let mut news = Vec::new();
+        let mut transient = None;
         let mut sweeps = Vec::new();
-        for analysis in analyses {
+        while let Some(analysis) = plan.analyses.front().cloned() {
             let mut sink = MemorySink::default();
             let mut run = Run { sink: &mut sink, observer: &mut scribe, cancel: &cancel };
-            let result = session.run(&analysis, &mut run);
+            if from.is_none() {
+                plan.points = 0;
+            }
+            let result =
+                run_one(session, &analysis, from.take(), (pausing, &mut plan.points), &mut run);
             if let AnalysisSpec::Tran { step, start, stop, .. } = analysis {
                 outcome.transient = Some([step, start, stop]);
             }
@@ -231,18 +285,30 @@ impl Circuit {
                 _ => Vec::new(),
             };
             outcome.tables.append(&mut sink.into_tables());
-            if let Err(error) = result {
-                outcome.error = Some(format!("`{}` failed: {error}", analysis.name()));
+            match result {
+                Ok((paused, unknown)) => {
+                    news.extend(unknown);
+                    transient = paused;
+                }
+                Err(error) => {
+                    outcome.error = Some(format!("`{}` failed: {error}", analysis.name()));
+                    break;
+                }
+            }
+            if transient.is_some() {
                 break;
             }
+            plan.analyses.pop_front();
         }
+        self.news.append(&mut news);
         self.was_random = is_random;
         self.notes = scribe.notes;
         let usable = |table: &&Table| {
             matches!(table.info.analysis, "op" | "dc" | "tran") && table.rows() > 0
         };
         self.last = outcome.tables.last().filter(usable).map(|table| (table.clone(), sweeps));
-        outcome
+        outcome.waits_at = transient.as_ref().map(PausedTransient::time);
+        (outcome, transient.map(|transient| Waiting { plan, transient, edits }))
     }
 
     /// Changes an inductor or a coupling before the netlist is compiled, so that the
@@ -285,8 +351,58 @@ impl Circuit {
 
     /// Forgets the compiled circuit, because it is no longer right.
     fn changed(&mut self) {
+        self.edits += 1;
         self.compiled = None;
     }
+}
+
+/// Analyses that are still to run.
+struct Plan {
+    /// The one that the script gave, or none for those of the netlist.
+    statement: Option<String>,
+    analyses: VecDeque<AnalysisSpec>,
+    /// How many points the first one has computed.
+    points: usize,
+}
+
+/// A transient analysis that waits for `resume`, and what comes after it.
+pub(crate) struct Waiting {
+    plan: Plan,
+    transient: PausedTransient,
+    /// How often the circuit had changed by then.
+    edits: usize,
+}
+
+/// Runs one analysis, or goes on with it. Returns where it paused, and what there is to say about
+/// `stop`.
+fn run_one(
+    session: &mut Session,
+    analysis: &AnalysisSpec,
+    from: Option<(PausedTransient, bool)>,
+    (pausing, points): (&Pausing, &mut usize),
+    run: &mut Run<'_>,
+) -> SimResult<(Option<PausedTransient>, Vec<String>)> {
+    let has_pauses = !pausing.stops.is_empty() || pausing.steps.is_some();
+    if !matches!(analysis, AnalysisSpec::Tran { .. }) || !(has_pauses || from.is_some()) {
+        session.run(analysis, run)?;
+        let name = analysis.name();
+        let message =
+            || format!("`stop` and `step` only interrupt `tran`, so `{name}` ran to its end");
+        return Ok((None, has_pauses.then(message).into_iter().collect()));
+    }
+    let is_due = AtomicBool::new(false);
+    let mut sink = Watch::new(&mut *run.sink, pausing, &is_due, points);
+    let mut run = Run { sink: &mut sink, observer: &mut *run.observer, cancel: run.cancel };
+    let mut pauses = Pauses {
+        times: &pausing.times(),
+        after_step: &mut || is_due.swap(false, Ordering::Relaxed),
+    };
+    let paused = match from {
+        Some(from) => session.resume_transient(analysis, from, &mut pauses, &mut run)?,
+        None => session.begin_transient(analysis, &mut pauses, &mut run)?,
+    };
+    let message = |name| format!("`stop`: the analysis has no result `{name}`");
+    Ok((paused, sink.unknown.into_iter().map(message).collect()))
 }
 
 /// Keeps what an analysis says, and writes the files of its models.
@@ -398,14 +514,6 @@ impl Circuit {
             .collect()
     }
 
-    pub(crate) fn run_netlist(&mut self, files: &mut ModelFiles) -> Outcome {
-        self.run(None, files)
-    }
-
-    pub(crate) fn analyze(&mut self, statement: &str, files: &mut ModelFiles) -> Outcome {
-        self.run(Some(statement), files)
-    }
-
     pub(crate) fn alter(
         &mut self,
         device: &str,
@@ -455,6 +563,7 @@ impl Circuit {
             known.instance != setting.instance || known.parameter != setting.parameter
         });
         self.settings.push(setting);
+        self.edits += 1;
         Ok(())
     }
 
@@ -587,7 +696,15 @@ impl Circuit {
     pub(crate) fn take_warnings(&mut self) -> Vec<String> {
         let mut warnings = std::mem::take(&mut self.news);
         let of_analyses = std::mem::take(&mut self.notes.warnings).0;
-        warnings.extend(of_analyses.iter().map(ToString::to_string));
+        let (failures, others): (Vec<_>, Vec<_>) =
+            of_analyses.iter().partition(|warning| warning.is_failure());
+        warnings.extend(others.iter().map(ToString::to_string));
+        self.failures.extend(failures.iter().map(ToString::to_string));
         warnings
+    }
+
+    /// Takes the tests in the circuit that have failed, after [`Self::take_warnings`].
+    pub(crate) fn take_failures(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.failures)
     }
 }

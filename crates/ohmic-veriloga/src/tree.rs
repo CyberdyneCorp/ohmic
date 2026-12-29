@@ -84,7 +84,7 @@ pub(crate) struct Discipline {
     pub(crate) is_discrete: bool,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Module {
     pub(crate) name: Word,
     pub(crate) ports: Vec<Word>,
@@ -107,7 +107,7 @@ pub(crate) enum TypeWord {
 }
 
 /// Something in a module, or in a function or block that declares it.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) enum Item {
     Ports(Direction, Vec<Word>),
     Nodes(Word, Vec<Word>),
@@ -117,6 +117,9 @@ pub(crate) enum Item {
     Alias(Word, AliasTarget),
     Variables(Variables),
     Function(Function),
+    Instances(Instances),
+    /// `defparam a.b = value, ...;`
+    Overrides(Vec<(Vec<Word>, NodeId)>),
     Analog(Statement),
     AnalogInitial(Statement),
     /// The statements after this belong to an instance with this name.
@@ -137,7 +140,7 @@ pub(crate) enum Ends {
     Port(Word),
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Parameters {
     pub(crate) attributes: Vec<Attribute>,
     pub(crate) is_local: bool,
@@ -145,26 +148,61 @@ pub(crate) struct Parameters {
     pub(crate) list: Vec<Parameter>,
 }
 
+/// `module #(parameters) name (ports), ...;`
+#[derive(Clone, Debug)]
+pub(crate) struct Instances {
+    pub(crate) module: Word,
+    pub(crate) parameters: Links<NodeId>,
+    pub(crate) list: Vec<Instance>,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct Instance {
+    pub(crate) name: Word,
+    pub(crate) ports: Links<Word>,
+}
+
+/// What the parameters or ports of an instance get. Any of them may be left open.
+#[derive(Clone, Debug)]
+pub(crate) enum Links<T> {
+    Ordered(Vec<Option<T>>),
+    /// `.name(value)`
+    Named(Vec<(Word, Option<T>)>),
+}
+
 /// `[first:last]`
 pub(crate) type Range = (NodeId, NodeId);
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Parameter {
     pub(crate) name: Word,
     pub(crate) range: Option<Range>,
     pub(crate) value: NodeId,
     pub(crate) bounds: Vec<Bound>,
+    /// Set for the parameter of an instance inside the module.
+    pub(crate) inner: Option<Inner>,
+}
+
+/// What the parameter of an instance was in its own module.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Inner {
+    /// Whether it can be set from outside.
+    pub(crate) is_open: bool,
+    /// Whether it was set from outside.
+    pub(crate) is_given: bool,
+    /// The value that it would have otherwise, which decides its type.
+    pub(crate) usual: NodeId,
 }
 
 /// `from [a:b)` and the like.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Bound {
     /// `from`, not `exclude`.
     pub(crate) is_allowed: bool,
     pub(crate) set: BoundSet,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) enum BoundSet {
     Interval { low: BoundEnd, high: BoundEnd },
     Values(Vec<NodeId>),
@@ -177,21 +215,21 @@ pub(crate) struct BoundEnd {
     pub(crate) is_included: bool,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Variables {
     pub(crate) attributes: Vec<Attribute>,
     pub(crate) kind: TypeWord,
     pub(crate) list: Vec<Variable>,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Variable {
     pub(crate) name: Word,
     pub(crate) range: Option<Range>,
     pub(crate) value: Option<NodeId>,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Function {
     pub(crate) name: Word,
     pub(crate) kind: TypeWord,
@@ -199,13 +237,13 @@ pub(crate) struct Function {
     pub(crate) body: Statement,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Statement {
     pub(crate) kind: StatementKind,
     pub(crate) place: Place,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) enum StatementKind {
     Empty,
     Block(Block),
@@ -225,7 +263,7 @@ pub(crate) enum StatementKind {
     Task(NodeId),
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Block {
     pub(crate) name: Option<Word>,
     pub(crate) items: Vec<Item>,
@@ -233,7 +271,7 @@ pub(crate) struct Block {
 }
 
 /// Statements for some values. Without values, for all others.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Arm {
     pub(crate) labels: Vec<NodeId>,
     pub(crate) place: Place,

@@ -73,6 +73,12 @@ ngspice-examples *args:
     cargo build --locked --release -p ohmic
     python3 tools/ngspice_examples.py {{ args }}
 
+# Check what Ohmic does with every item of the manual of ngspice, or write the page about it: see `tools/ngspice_manual.py`.
+[group('test')]
+ngspice-manual *args:
+    cargo build --locked --release -p ohmic
+    python3 tools/ngspice_manual.py {{ args }}
+
 # Compare the BSIM models with ngspice, e.g. `just compare-bsim ngspice-47/tests/bsim4 --filter nmos`.
 [group('test')]
 compare-bsim *args:

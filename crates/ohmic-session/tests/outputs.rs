@@ -239,3 +239,13 @@ fn parts_of_the_noise_are_outputs_and_values_of_measurements() {
     let expected = 2.0 * column(&tables[1], "onoise_total_r1")[0];
     close(*values[0].value.as_ref().unwrap(), expected, 1e-12);
 }
+
+#[test]
+fn a_computed_output_can_have_a_name() {
+    let tables = run(&format!(
+        "{AMPLIFIER}\n.op\n.print op twice=par('v(d)*2') par('v(d)+1') other = par('v(d)-1')"
+    ));
+    for (name, expected) in [("twice", 10.0), ("v(d)+1", 6.0), ("other", 4.0)] {
+        close(column(&tables[0], name)[0], expected, 1e-9);
+    }
+}

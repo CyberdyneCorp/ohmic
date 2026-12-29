@@ -1,17 +1,16 @@
 //! Commands that read and write files or start programs.
 
 use std::fmt::Write as _;
-use std::fs::{File, OpenOptions};
+use std::fs::File;
 use std::io::{BufReader, BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use ohmic_results::{RawEncoding, RawWriter, read_raw, write_touchstone};
+use ohmic_results::{Quantity, RawEncoding, RawWriter, read_raw, write_touchstone};
 use ohmic_session::replay;
 
 use super::{Done, Flow, Interpreter, MAX_SOURCES};
 use crate::lexer::{Line, Place, unquoted};
-use crate::model_files::is_one_of;
 use crate::number::scientific;
 use crate::plot::{Plot, stored_name};
 use crate::tree::Script;
@@ -25,6 +24,7 @@ impl Interpreter<'_> {
     pub(super) fn file_command(&mut self, keyword: &str, text: &str) -> Option<Done> {
         Some(match keyword {
             "write" => self.write_raw(text),
+            "wrnodev" => self.write_nodes(text),
             "wrdata" => self.write_data(text),
             "load" => self.load_raw(text),
             "cd" => self.change_directory(text),
@@ -67,6 +67,8 @@ impl Interpreter<'_> {
             command.current_dir(&self.directory);
         }
         let output = command.output().map_err(|error| format!("cannot start `{text}`: {error}"))?;
+        let code = output.status.code().map_or(-1.0, f64::from);
+        self.variables.insert("shellstatus".to_owned(), Setting::Number(code));
         self.print(&String::from_utf8_lossy(&output.stdout));
         let errors = String::from_utf8_lossy(&output.stderr);
         if !errors.trim().is_empty() {
@@ -79,22 +81,48 @@ impl Interpreter<'_> {
         }
     }
 
+    /// `wrnodev file`: the last voltages of the current plot as initial conditions for a netlist.
+    fn write_nodes(&mut self, text: &str) -> Done {
+        let name = unquoted(text);
+        if name.is_empty() {
+            return Err("name the file to write, as in `wrnodev start.txt`".to_owned());
+        }
+        let plot = self.plots.current();
+        let is_transient = plot.kind.starts_with("Transient Analysis");
+        if !is_transient && !plot.kind.starts_with("Operating Point") {
+            return Err(format!("`wrnodev` needs `op` or `tran`, not `{}`", plot.kind));
+        }
+        let last = |vector: &Vector| vector.data.extended(vector.len()).re;
+        let time = plot.scale().filter(|_| is_transient).map_or(0.0, last);
+        let mut lines = format!("* {}\n* Node voltages at {time} s\n", plot.title);
+        // An internal node cannot be named in a netlist.
+        let is_node = |vector: &&Vector| {
+            vector.quantity == Quantity::Voltage && !vector.name.contains('#') && vector.len() > 0
+        };
+        for vector in plot.vectors.iter().filter(is_node) {
+            let _ = writeln!(lines, ".ic v({}) = {:e}", vector.name, last(vector));
+        }
+        self.write_text(name, &lines, false)
+    }
+
     /// The place of a file, relative to the present directory.
     pub(super) fn path(&self, name: &str) -> PathBuf {
         self.directory.join(name)
     }
 
-    /// Opens a file for writing, unless it is one of the netlist.
+    /// Opens a file for writing, if the script may do so. Files of the netlist stay as they are.
     fn create(&self, name: &str, append: bool) -> Result<File, String> {
-        let path = self.path(name);
-        let mut protected = self.simulator.files();
-        protected.extend_from_slice(&self.permissions.protected);
-        if is_one_of(&path, &protected) {
-            return Err(format!("writing `{name}` would destroy the netlist"));
+        let access = self.permissions.writes.clone().except(self.simulator.files());
+        let file = access.open(&self.path(name), append);
+        file.map_err(|error| format!("cannot write `{name}`: {error}"))
+    }
+
+    /// Writes the output of a command after `>`.
+    pub(super) fn redirect_to(&self, name: &str, text: &str, append: bool) -> Done {
+        if self.is_set("noclobber") && self.path(name).exists() {
+            return Err(format!("`{name}` exists, and `set noclobber` protects it"));
         }
-        let mut options = OpenOptions::new();
-        options.create(true).write(true).append(append).truncate(!append);
-        options.open(&path).map_err(|error| format!("cannot write `{name}`: {error}"))
+        self.write_text(name, text, append)
     }
 
     pub(super) fn write_text(&self, name: &str, text: &str, append: bool) -> Done {
@@ -107,7 +135,11 @@ impl Interpreter<'_> {
     /// plots stay apart, since they have different scales.
     fn write_raw(&mut self, text: &str) -> Done {
         let (name, rest) = split_name(text);
-        let name = if name.is_empty() { "rawspice.raw" } else { name };
+        let usual = match self.variables.get("rawfile") {
+            Some(Setting::Text(name)) => name.clone(),
+            _ => "rawspice.raw".to_owned(),
+        };
+        let name = if name.is_empty() { &usual } else { name };
         let rest = rest.to_ascii_lowercase();
         let mut groups: Vec<(usize, Vec<Vector>)> = Vec::new();
         for vector in self.vectors(if rest.is_empty() { "all" } else { &rest })? {
@@ -222,7 +254,7 @@ impl Interpreter<'_> {
         if name.is_empty() || !rest.is_empty() {
             return Err("expected `source file`".to_owned());
         }
-        let path = self.path(name);
+        let path = self.source_path(name);
         let content =
             std::fs::read(&path).map_err(|error| format!("cannot read `{name}`: {error}"))?;
         let content = String::from_utf8_lossy(&content);
@@ -234,6 +266,18 @@ impl Interpreter<'_> {
             lines
         };
         Ok(self.nested(&Script::parse(&lines)))
+    }
+
+    /// The place of a file for `source`: where its name says, or else in a folder of
+    /// `sourcepath`.
+    fn source_path(&self, name: &str) -> PathBuf {
+        let path = self.path(name);
+        if path.exists() {
+            return path;
+        }
+        let folders = self.variables.get("sourcepath").map(Setting::words).unwrap_or_default();
+        let mut others = folders.iter().map(|folder| self.path(folder).join(name));
+        others.find(|other| other.exists()).unwrap_or(path)
     }
 
     /// Fails when a script inside others would go too deep, as when a file

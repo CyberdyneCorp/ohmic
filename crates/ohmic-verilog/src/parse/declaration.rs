@@ -7,8 +7,8 @@ use super::Parser;
 use super::words::{net, strength};
 use crate::problem::Checked;
 use crate::tree::{
-    Declaration, Declared, Direction, Kind, NetKind, Preset, Range, Shape, Strength, Strengths,
-    Type,
+    Declaration, Declared, Direction, Kind, NetKind, Preset, Range, RangeForm, Shape, Strength,
+    Strengths, Type,
 };
 
 impl Parser {
@@ -146,7 +146,7 @@ impl Parser {
         self.expect(":")?;
         let right = self.expression()?;
         self.expect("]")?;
-        Ok(Range { left, right, is_length: false })
+        Ok(Range { left, right, form: RangeForm::Ends })
     }
 
     pub(super) fn signals(&mut self) -> Checked<Declaration> {

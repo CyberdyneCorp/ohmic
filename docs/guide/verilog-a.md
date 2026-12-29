@@ -72,7 +72,7 @@ Operating point
 
 `examples/varistor.cir` with `examples/varistor.va` is a complete example: a varistor that stops a surge on the mains.
 `examples/pulse_modulator.cir` with `examples/pulse_modulator.va` shows events: a buck converter whose pulses a timer begins
-and a crossing ends.
+and a crossing ends. `examples/crystal.cir` with `examples/crystal.va` places modules inside a module.
 In the [simulator](https://cyberdynecorp.github.io/ohmic/#/simulator), drop the `.va` file into the page, beside the
 netlist that names it.
 
@@ -112,8 +112,42 @@ This is the part of the Verilog-AMS standard 2.4 for compact models:
 | Control | `$finish`, `$stop`, `$bound_step`, `$discontinuity` |
 | Preprocessor | Macros with arguments, `` `ifdef ``, `` `include `` |
 
-Refused by name: `ac_stim`, the `zi_` filters, the event `absdelta`, modules inside modules, `genvar`, vectors of nodes,
+Refused by name: `ac_stim`, the `zi_` filters, the event `absdelta`, `genvar`, `generate`, vectors of nodes, arrays of modules,
 arrays with several dimensions, random numbers, files, and everything digital.
+
+## Modules inside modules
+
+A module can place others of the same file, or of the files that it includes:
+
+```verilog
+module divider(top, out, bottom);
+    inout top, out, bottom;
+    electrical top, out, bottom;
+    parameter real r = 10k;
+
+    resistor #(.r(r))     upper(top, out);
+    resistor #(.r(r / 2)) lower(.p(out), .n(bottom));
+endmodule
+```
+
+- **Parameters** go by name, `#(.r(1k))`, or by order, `#(1k)`. A value can depend on the parameters of the module around, and follows them in sweeps,
+  in `.sens` and with `alter`. `defparam lower.r = 2k;` wins over it. Bounds with `from` hold for the value that arrives. An
+  override that finds no parameter is an error.
+- **Ports** go by name or by order. An empty or missing one gets a node of its own; `$port_connected` is 0 there. `$param_given` is 1 for
+  what the module around or `defparam` sets.
+- **Nodes** that only connect instances need no declaration: they take the discipline of the ports. A name at one port alone gives a warning,
+  since it is often a typing error.
+- **Names** in results have a path: `v(n1#lower.mid)` is the node `mid` in `lower` of the element `N1`, and `i(n1#flow(lower.coil))` the current of a branch.
+  `%m` in a text of `$strobe` writes `n1.lower`. Noise sources with the same name count as one in `.noise`, also those of different instances.
+- **Everything** that works in one module works inside others, in all analyses. The compiler writes the hierarchy out as one module, so the
+  results are those of the parts as separate elements. `m` at the element counts all of it.
+- At most 50 modules lie inside each other. A module that places itself is an error. The compiler sees one large module, so its time and memory grow
+  faster than the number of parts: 40 transistors of PSP103 in one module took 4 s and 0.5 GB. Build a large circuit of such models from elements and `.subckt`.
+
+These are errors: arrays of modules, `$mfactor` for a single instance, and `I(<p>)` for a port `p` of an instance, whose current has no single
+branch. Put a branch with `V(a, b) <+ 0` in series and read its current.
+
+Values from the netlist reach only the parameters of the outer module.
 
 ## Events and waveforms
 
@@ -294,7 +328,7 @@ Berkeley publishes results of other simulators with some of its models. With the
   noise agree with HSPICE in all four digits that are printed. The period of a ring oscillator of 17 stages is 106.4 ps, not
   107.7 ps. With steps of 1 ps, as HSPICE had there, Ohmic gives 107.2 or 108.9 ps, depending on the method.
 
-Not checked, because the source needs a registration, a questionnaire or a member of the coalition: HiSIM2, HiSIM_HV, HICUM/L0,
+Not checked, because the source needs a registration, a questionnaire or a member of the coalition: HiSIM2 (which is [built in](netlist.md#hisim2)), HiSIM_HV (of which [2.2.0 is built in](netlist.md#hisim_hv)), HICUM/L0,
 HICUM/L2 from 2.4 on, MVSG_CMC, and the newest versions of PSP (104.1), L-UTSOI (102.9), MEXTRAM (from 505.3) and ASM-HEMT
 (from 101.4). The checked cards are our own; none is that of a real process.
 

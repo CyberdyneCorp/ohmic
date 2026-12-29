@@ -15,6 +15,8 @@ use crate::bits::Bits;
 use crate::design::SignalId;
 use crate::limits::WIDEST;
 use crate::number::INTEGER;
+use crate::objects::Class;
+use crate::pooled::{Keys, NUMBER_WIDTH};
 use crate::problem::Checked;
 use crate::tree::{Enum, Kind, NetKind, Range, Record, Shape, Type, Word};
 
@@ -41,6 +43,20 @@ pub(crate) enum Data {
         extent: Extent,
         element: Arc<Data>,
     },
+    /// `string`
+    Text,
+    /// A dynamic array or a queue. A queue can have a greatest number of elements.
+    List {
+        element: Arc<Data>,
+        queue: Option<Option<u32>>,
+    },
+    /// An associative array.
+    Map {
+        key: Arc<Data>,
+        element: Arc<Data>,
+    },
+    /// The number of a mailbox, a semaphore or a process.
+    Handle(Class),
 }
 
 /// A structure or a union.
@@ -79,6 +95,16 @@ pub(crate) struct Names {
 impl Data {
     pub(crate) const BIT: Self = Self::Bits { extent: None, signed: false, settles: false };
 
+    /// An enumeration of `int` that no text declares.
+    pub(super) fn names(names: impl Iterator<Item = (&'static str, u64)>) -> Self {
+        let members = names.map(|(name, value)| (name.into(), Bits::number(INTEGER, value)));
+        Self::Enum(Names {
+            place: Place::START,
+            base: Arc::new(Self::int()),
+            members: members.collect(),
+        })
+    }
+
     /// So many bits without a sign.
     pub(crate) fn vector(width: u32, settles: bool) -> Self {
         let extent = Extent { left: i64::from(width) - 1, right: 0 };
@@ -95,6 +121,9 @@ impl Data {
             }
             Self::Record(members) => members.width,
             Self::Enum(names) => names.base.width(),
+            Self::Text | Self::List { .. } | Self::Map { .. } | Self::Handle(_) => {
+                u64::from(NUMBER_WIDTH)
+            }
         }
     }
 
@@ -104,7 +133,7 @@ impl Data {
             Self::Real => true,
             Self::Record(members) => members.signed,
             Self::Enum(names) => names.base.signed(),
-            Self::Array { .. } => false,
+            _ => false,
         }
     }
 
@@ -116,15 +145,39 @@ impl Data {
             Self::Packed { element, .. } | Self::Array { element, .. } => element.settles(),
             Self::Record(members) => members.fields.iter().all(|field| field.data.settles()),
             Self::Enum(names) => names.base.settles(),
+            Self::Text | Self::List { .. } | Self::Map { .. } | Self::Handle(_) => true,
         }
     }
 
     /// Whether it is a single value, and not an unpacked array or structure.
     pub(crate) fn is_single(&self) -> bool {
         match self {
-            Self::Array { .. } => false,
+            Self::Array { .. } | Self::List { .. } | Self::Map { .. } => false,
             Self::Record(members) => members.is_packed,
             _ => true,
+        }
+    }
+
+    /// Whether it is nothing but bits, as an operand of a calculation is.
+    pub(crate) fn is_bits(&self) -> bool {
+        self.is_single() && !matches!(self, Self::Real | Self::Text | Self::Handle(_))
+    }
+
+    /// Whether a value has numbers of the pool in it.
+    pub(crate) fn is_pooled(&self) -> bool {
+        match self {
+            Self::Text | Self::List { .. } | Self::Map { .. } => true,
+            Self::Array { element, .. } => element.is_pooled(),
+            Self::Record(members) => members.fields.iter().any(|field| field.data.is_pooled()),
+            _ => false,
+        }
+    }
+
+    /// How a map with keys of this type keeps them.
+    pub(crate) fn keys(&self) -> Keys {
+        match self {
+            Self::Text => Keys::Text,
+            _ => Keys::Number { width: self.width() as u32, signed: self.signed() },
         }
     }
 
@@ -147,14 +200,31 @@ impl Data {
             (Self::Record(a), Self::Record(b)) if !a.is_packed || !b.is_packed => {
                 a.place == b.place && a.width == b.width
             }
-            (Self::Real, Self::Real) => true,
-            (Self::Array { .. } | Self::Real, _) | (_, Self::Array { .. } | Self::Real) => false,
+            (Self::Real, Self::Real) | (Self::Text, Self::Text) => true,
+            (Self::Handle(a), Self::Handle(b)) => a == b,
+            (Self::List { element, .. }, Self::List { element: part, .. }) => element.fits(part),
+            (Self::Map { key, element }, Self::Map { key: other, element: part }) => {
+                key.fits(other) && element.fits(part)
+            }
+            (a, b) if a.is_own_kind() || b.is_own_kind() => false,
             (a, b) => {
                 a.is_single() == b.is_single()
                     && a.width() == b.width()
                     && a.settles() == b.settles()
             }
         }
+    }
+
+    const fn is_own_kind(&self) -> bool {
+        matches!(
+            self,
+            Self::Array { .. }
+                | Self::Real
+                | Self::Text
+                | Self::List { .. }
+                | Self::Map { .. }
+                | Self::Handle(_)
+        )
     }
 
     /// The value of a variable that nothing has set: that of its declaration, or `x`, or 0 where
@@ -208,6 +278,11 @@ impl Data {
             Self::Record(_) => "a structure",
             Self::Enum(_) => "an enumeration",
             Self::Array { .. } => "an array",
+            Self::Text => "a string",
+            Self::List { queue: None, .. } => "a dynamic array",
+            Self::List { .. } => "a queue",
+            Self::Map { .. } => "an associative array",
+            Self::Handle(class) => class.name(),
         }
     }
 }
@@ -238,23 +313,26 @@ impl Elaborator<'_> {
             let (signed, vector) = self.vector_of(scope, kind)?;
             return Ok(Typed { kind: kind.kind, signed, vector, arrays: Vec::new(), data: None });
         }
-        let mut data = self.data(scope, kind)?;
+        let data = self.data(scope, kind)?;
+        Self::typed_data(data, kind.kind)
+    }
+
+    /// What a declaration needs of a type that is known in full.
+    pub(super) fn typed_data(mut data: Arc<Data>, kind: Option<Kind>) -> Checked<Typed> {
         let mut arrays = Vec::new();
         while let Data::Array { extent, element } = &*data {
             arrays.push(*extent);
             data = element.clone();
         }
-        let is_net = matches!(kind.kind, Some(Kind::Net(_)));
+        let is_net = matches!(kind, Some(Kind::Net(_)));
         let signed = data.signed();
         let (kind, vector, data) = match &*data {
             Data::Real => (Some(if is_net { NUMBER } else { Kind::Real }), Some(BITS), None),
-            Data::Bits { extent, settles, .. } => {
-                (kind.kind, *extent, settles.then(|| data.clone()))
-            }
+            Data::Bits { extent, settles, .. } => (kind, *extent, settles.then(|| data.clone())),
             data_kind => {
                 let width = Self::checked_data_width(data_kind, Place::START)?;
                 let extent = Extent { left: i64::from(width) - 1, right: 0 };
-                (kind.kind, Some(extent), Some(data.clone()))
+                (kind, Some(extent), Some(data.clone()))
             }
         };
         Ok(Typed { kind, signed, vector, arrays, data })
@@ -286,6 +364,11 @@ impl Elaborator<'_> {
             Shape::Record(record) => self.record(scope, record, kind.signed)?,
             Shape::Enum(list) => self.enumeration(scope, list)?,
             Shape::Of(value) => self.type_of(scope, value)?,
+            Shape::Text => Arc::new(Data::Text),
+            Shape::Mailbox(kind) => {
+                let element = self.data(scope, kind)?;
+                Arc::new(Data::Handle(Class::Mailbox(Some(element))))
+            }
             Shape::Interface(name, _) => {
                 let place = name.as_ref().map_or(Place::START, |name| name.place);
                 let what = "an interface anywhere but among the ports of a module";
@@ -293,7 +376,7 @@ impl Elaborator<'_> {
             }
         };
         if let Some(place) = place
-            && (!data.is_single() || *data == Data::Real)
+            && !data.is_bits()
         {
             let message = format!("{} cannot be the element of a packed array", data.name());
             return Err(Problem::error(code::WRONG_TYPE, place, message).into());
@@ -363,7 +446,7 @@ impl Elaborator<'_> {
                     return Err(Problem::error(code::NAME_TAKEN, word.place, message).into());
                 }
                 let data = self.arrayed(scope, &declared.array, data.clone())?;
-                if record.is_packed && (!data.is_single() || *data == Data::Real) {
+                if record.is_packed && !data.is_bits() {
                     let message = format!("a packed structure cannot have {}", data.name());
                     return Err(Problem::error(code::WRONG_TYPE, word.place, message).into());
                 }
@@ -376,7 +459,8 @@ impl Elaborator<'_> {
                 let first = match &declared.value {
                     Some(value) => {
                         let id = self.for_data(scope, value, &data)?;
-                        Some(self.value_of(id, value.place)?)
+                        let bits = self.value_of(id, value.place)?;
+                        Some(self.lasting(&data, bits, value.place)?)
                     }
                     None => None,
                 };
@@ -414,9 +498,32 @@ impl Elaborator<'_> {
         mut data: Arc<Data>,
     ) -> Checked<Arc<Data>> {
         for range in ranges.iter().rev() {
-            data = Arc::new(Data::Array { extent: self.extent(scope, range)?, element: data });
+            data = Arc::new(self.array_of(scope, range, data)?);
         }
         Ok(data)
+    }
+
+    /// The type of a declared name, whose own ranges are `ranges`.
+    pub(super) fn declared_type(
+        &mut self,
+        scope: ScopeId,
+        kind: &Type,
+        ranges: &[Range],
+    ) -> Checked<Typed> {
+        let mut is_dynamic = false;
+        for range in ranges {
+            is_dynamic = is_dynamic || self.is_dynamic(scope, range)?;
+        }
+        if is_dynamic {
+            let data = self.data(scope, kind)?;
+            let data = self.arrayed(scope, ranges, data)?;
+            return Self::typed_data(data, kind.kind.filter(|kind| matches!(kind, Kind::Net(_))));
+        }
+        let mut typed = self.typed(scope, kind)?;
+        let arrays = ranges.iter().map(|range| self.extent(scope, range));
+        let arrays = arrays.collect::<Checked<Vec<Extent>>>()?;
+        typed.arrays.splice(0..0, arrays);
+        Ok(typed)
     }
 
     /// An enumeration, whose names are entered where it is declared.

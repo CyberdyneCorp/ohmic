@@ -1351,6 +1351,14 @@
       "items": {
        "type": "object",
        "properties": {
+        "severity": {
+         "type": "string",
+         "enum": [
+          "warning",
+          "error"
+         ],
+         "description": "`error` says that a test in the circuit has failed: an assertion, `$error` or `$fatal` of a module in SystemVerilog. The job is still `done`, and the results are there."
+        },
         "message": {
          "type": "string"
         },
@@ -1363,6 +1371,7 @@
         }
        },
        "required": [
+        "severity",
         "message",
         "point",
         "analysis"

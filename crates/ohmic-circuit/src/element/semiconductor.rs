@@ -29,12 +29,12 @@ fn shape(letter: char, dialect: Dialect) -> Shape {
     match letter {
         'd' => Shape {
             kind: ElementKind::Diode,
-            nodes: (2, 2),
+            nodes: (2, 3),
             models: &["d", "numd"],
             accepted: Accepted {
                 numbers: &["area", "pj", "w", "l", "m", "ic", "temp", "dtemp"],
                 lists: &[],
-                flags: &["off"],
+                flags: &["off", "thermal"],
             },
             has_area: true,
         },
@@ -170,8 +170,8 @@ fn is_power(model: &ModelCard) -> bool {
 
 /// Whether an element has diffusions with a number of squares.
 fn has_squares(letter: char, model: &ModelCard) -> bool {
-    let is_other = is_power(model) || ohmic_tcad::is_numerical(model);
-    letter == 'm' && !is_other && ohmic_bsim::instance_names(model).is_none()
+    let is_foreign = ohmic_bsim::instance_names(model).is_some() || ohmic_hisim::is_hisim(model);
+    letter == 'm' && !is_foreign && !is_power(model) && !ohmic_tcad::is_numerical(model)
 }
 
 /// The levels of a bipolar transistor whose temperature can be a node: VBIC and HICUM.
@@ -185,6 +185,9 @@ const SWITCH: Accepted = Accepted { numbers: &[], lists: &[], flags: &["on", "of
 /// The parameters that an element takes with its model, where `usual` are
 /// those of its letter.
 fn accepted_with(model: &ModelCard, usual: Accepted) -> Accepted {
+    if let Some(names) = ohmic_hisim::instance_names(model) {
+        return Accepted { numbers: names.numbers, lists: names.lists, flags: names.flags };
+    }
     match ohmic_bsim::instance_names(model) {
         Some(names) => Accepted { numbers: names.numbers, lists: names.lists, flags: names.flags },
         None if is_power(model) => POWER,
@@ -198,6 +201,15 @@ fn accepted_with(model: &ModelCard, usual: Accepted) -> Accepted {
         None if model.kind == "nbjt" => NUMERICAL_TRANSISTOR,
         None => usual,
     }
+}
+
+/// Whether an element has the word `thermal`, for nodes with temperatures.
+fn is_thermal(parts: &Parts<'_>) -> bool {
+    parts
+        .args
+        .positional
+        .iter()
+        .any(|value| matches!(value, ohmic_syntax::Value::Word(word) if word.text == "thermal"))
 }
 
 impl Elaborator {
@@ -250,6 +262,7 @@ impl Elaborator {
         }
         if has_squares(parts.letter, &model) {
             self.scopes.set_squares(&mut params);
+            self.additions.size(&mut params, &model.params);
         }
         if let Some(area) = area {
             if params.get("area").is_some() {
@@ -264,28 +277,6 @@ impl Elaborator {
         self.finish(parts, kind, &terminals, Some(model), params, Link::None)
     }
 
-    /// Whether an element has the nodes that its model needs.
-    fn check_terminals(
-        &mut self,
-        parts: &Parts<'_>,
-        terminals: &mut Vec<Unknown>,
-        model: &ModelCard,
-    ) -> Option<()> {
-        if parts.letter == 'm' {
-            self.drop_bulk(parts, terminals, model)?;
-            return self.check_nodes(parts, terminals.len(), model);
-        }
-        if model.kind == "nbjt" && terminals.len() != 3 {
-            let message = "a numerical transistor has three nodes: collector, base and emitter";
-            self.scopes.error(code::INCOMPLETE_ELEMENT, message, parts.span);
-            return None;
-        }
-        if parts.letter == 'q' && terminals.len() == 5 {
-            self.check_temperature_node(parts, model)?;
-        }
-        Some(())
-    }
-
     /// How many nodes come before the model. When several names in question
     /// are models, the last one is meant: a node may share the name of a model.
     fn count_nodes(&self, parts: &Parts<'_>, (fewest, most): (usize, usize)) -> usize {
@@ -297,6 +288,29 @@ impl Elaborator {
         // that is where a model that is missing or in bins should be.
         let usual = if parts.letter == 'm' && parts.args.positional.len() > 4 { 4 } else { fewest };
         (fewest..=most).rev().find(is_model).unwrap_or(usual)
+    }
+
+    /// Reports an element whose number of nodes does not fit its model.
+    fn check_terminals(
+        &mut self,
+        parts: &Parts<'_>,
+        terminals: &mut Vec<Unknown>,
+        model: &ModelCard,
+    ) -> Option<()> {
+        match parts.letter {
+            'm' => {
+                self.drop_bulk(parts, terminals, model)?;
+                self.check_nodes(parts, terminals.len(), model)
+            }
+            'd' => self.check_heated_diode(parts, terminals.len(), model),
+            _ if model.kind == "nbjt" && terminals.len() != 3 => {
+                let message = "a numerical transistor has three nodes: collector, base and emitter";
+                self.scopes.error(code::INCOMPLETE_ELEMENT, message, parts.span);
+                None
+            }
+            'q' if terminals.len() == 5 => self.check_temperature_node(parts, model),
+            _ => Some(()),
+        }
     }
 
     /// Removes the fourth node that `LTspice` writes for a power MOSFET, too.
@@ -322,10 +336,10 @@ impl Elaborator {
 
     /// Reports an `M` element whose number of nodes does not fit its model.
     fn check_nodes(&mut self, parts: &Parts<'_>, count: usize, model: &ModelCard) -> Option<()> {
-        let is_thermal = parts.args.positional.iter().any(
-            |value| matches!(value, ohmic_syntax::Value::Word(word) if word.text == "thermal"),
-        );
-        if ohmic_bsim::is_on_insulator(model) && (4..=7).contains(&count) {
+        let is_thermal = is_thermal(parts);
+        let has_fitting_count = (ohmic_bsim::is_on_insulator(model) && (4..=7).contains(&count))
+            || (ohmic_hisim::is_high_voltage(model) && (4..=6).contains(&count));
+        if has_fitting_count {
             return Some(());
         }
         let needs = match (is_power(model), is_thermal) {
@@ -333,6 +347,9 @@ impl Elaborator {
             (false, _) if ohmic_bsim::is_on_insulator(model) => {
                 "four to seven nodes: drain, gate, source, substrate, contact of the body, body \
                  and temperature"
+            }
+            (false, _) if ohmic_hisim::is_high_voltage(model) => {
+                "four to six nodes: drain, gate, source, bulk, substrate and temperature"
             }
             (false, _) => "four nodes: drain, gate, source and bulk",
             (true, false) if count == 3 => return Some(()),
@@ -348,6 +365,25 @@ impl Elaborator {
         };
         let kind = if is_power(model) { "vdmos" } else { &model.kind };
         let message = format!("a transistor of type `{kind}` needs {needs}");
+        self.scopes.error(code::INCOMPLETE_ELEMENT, message, parts.span);
+        None
+    }
+
+    /// Reports a diode with a node for its temperature but without `thermal`,
+    /// or the other way round.
+    fn check_heated_diode(
+        &mut self,
+        parts: &Parts<'_>,
+        count: usize,
+        model: &ModelCard,
+    ) -> Option<()> {
+        let message = match (count, is_thermal(parts)) {
+            (3, true) if model.kind == "d" => return Some(()),
+            (3, true) => "a numerical diode has two nodes",
+            (3, false) => "a third node, for the temperature, needs the word `thermal`",
+            (_, true) => "a diode with `thermal` needs a third node, for its temperature",
+            (_, false) => return Some(()),
+        };
         self.scopes.error(code::INCOMPLETE_ELEMENT, message, parts.span);
         None
     }

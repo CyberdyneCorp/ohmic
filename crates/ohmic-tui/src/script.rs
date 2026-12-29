@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use ohmic_base::{CancelToken, Dialect, SimError, SimResult};
 use ohmic_control::{
     Console, Ending, Interpreter, Line, NetlistSimulator, Outcome, Permissions, SCRIPT_SKIPPED,
-    Script, Simulator, script_lines,
+    Script, Simulator, WriteAccess, script_lines,
 };
 use ohmic_results::Table;
 use ohmic_session::{Loaded, Session};
@@ -23,10 +23,11 @@ pub(crate) fn take(loaded: &mut Loaded) -> Option<Script> {
     (!lines.is_empty()).then(|| Script::parse(&lines))
 }
 
-/// Runs a script as `ohmic run` does. Returns the circuit as the script left
+/// Runs a script of the netlist `path` as `ohmic run` does. Returns the circuit as the script left
 /// it when the analyses of the netlist follow. It fails only when cancelled.
 pub(crate) fn run(
     script: &Script,
+    path: &Path,
     loaded: &Loaded,
     reporter: &Reporter,
     cancel: &CancelToken,
@@ -35,7 +36,7 @@ pub(crate) fn run(
     let netlist = NetlistSimulator::new(loaded, &[], cancel);
     let mut simulator = Shown { netlist, reporter, names: Vec::new() };
     let mut output = Output { reporter, line: String::new() };
-    let permissions = Permissions { programs: false, protected: Vec::new() };
+    let permissions = Permissions { programs: false, writes: WriteAccess::beside(path) };
     let report = Interpreter::new(&mut simulator, &mut output, cancel, permissions).run(script);
     output.flush();
     let hidden = simulator.names.len().saturating_sub(MOST_TABLES);
@@ -121,8 +122,8 @@ impl Simulator for Shown<'_> {
         self.netlist.set_directory(directory);
     }
 
-    fn protect(&mut self, files: &[PathBuf]) {
-        self.netlist.protect(files);
+    fn set_write_access(&mut self, access: &WriteAccess) {
+        self.netlist.set_write_access(access);
     }
 
     fn listing(&self) -> Vec<String> {
@@ -193,6 +194,10 @@ impl Simulator for Shown<'_> {
         // The analyses that may follow the script need not repeat them.
         warnings.retain(|warning| self.reporter.is_new(warning));
         warnings
+    }
+
+    fn take_failures(&mut self) -> Vec<String> {
+        self.netlist.take_failures()
     }
 
     fn set_dialect(&mut self, dialect: Dialect) {

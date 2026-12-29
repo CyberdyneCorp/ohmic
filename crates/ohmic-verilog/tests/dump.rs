@@ -27,7 +27,9 @@ fn run(text: &str) -> (Vec<FileText>, String) {
     loop {
         for notice in machine.take_notices() {
             match notice {
-                Notice::Text(line) | Notice::Warning(line) => out += &(line + "\n"),
+                Notice::Text(line) | Notice::Warning(line) | Notice::Failure(line) => {
+                    out += &(line + "\n")
+                }
                 Notice::File(file) => files.push(file),
                 Notice::Finish => is_over = true,
                 Notice::Fault(message, _) => panic!("{message}"),

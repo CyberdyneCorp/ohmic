@@ -98,6 +98,12 @@ pub trait Environment {
         Err(no_memory(name, span))
     }
 
+    /// Whether this evaluates parameters, where ngspice gives some operators and functions another
+    /// meaning than in the expressions of elements.
+    fn is_parameter(&self) -> bool {
+        false
+    }
+
     /// Where random functions such as `agauss` take their numbers from. By
     /// default there are none.
     fn random(&mut self) -> Option<&mut Random> {
@@ -193,7 +199,8 @@ impl Compiler<'_> {
                 }
                 NodeKind::Unary(function, a) => self.unary(*function, get(*a), node.span),
                 NodeKind::Binary(operator, a, b) => {
-                    self.binary(*operator, get(*a), get(*b), node.span)
+                    let operator = self.power_of(expr.dialect, "**", *operator);
+                    self.binary(operator, get(*a), get(*b), node.span)
                 }
                 NodeKind::Ternary(a, b, c) => self.select(get(*a), get(*b), get(*c)),
                 NodeKind::Call(name, ids) => match self.environment.function(name) {
@@ -213,7 +220,7 @@ impl Compiler<'_> {
                         let values: Vec<Operand> = ids.iter().map(|id| get(*id)).collect();
                         match self.dialect_call(expr.dialect, name, &values, node.span) {
                             Some(result) => result?,
-                            None => self.call(name, values, node.span)?,
+                            None => self.call(expr.dialect, name, values, node.span)?,
                         }
                     }
                 },
@@ -313,7 +320,24 @@ impl Compiler<'_> {
         }
     }
 
-    fn call(&mut self, name: &str, arguments: Vec<Operand>, span: Span) -> Compiled {
+    /// `operator` as `name` means it here. In the parameters of ngspice, `x ** y`, `x ^ y` and
+    /// `pwr(x, y)` are powers of the size of `x`, and only `pow(x, y)` is that of `x`.
+    fn power_of(&self, dialect: Dialect, name: &str, operator: Binary) -> Binary {
+        let is_power = matches!(operator, Binary::Power | Binary::SignedPower) && name != "pow";
+        if is_power && dialect == Dialect::Ngspice && self.environment.is_parameter() {
+            Binary::AbsolutePower
+        } else {
+            operator
+        }
+    }
+
+    fn call(
+        &mut self,
+        dialect: Dialect,
+        name: &str,
+        arguments: Vec<Operand>,
+        span: Span,
+    ) -> Compiled {
         if let Some(draw) = Draw::from_name(name, arguments.len()) {
             return self.draw(draw, name, &arguments, span);
         }
@@ -327,6 +351,7 @@ impl Compiler<'_> {
         }
         if let Some(operator) = Binary::from_name(name) {
             let [a, b] = exactly(name, arguments, span)?;
+            let operator = self.power_of(dialect, name, operator);
             return Ok(self.binary(operator, a, b, span));
         }
         match name {

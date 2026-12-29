@@ -65,6 +65,8 @@ const NETLISTS = [
   "level3_inverter.cir",
   "soi_kink.cir",
   "hicum_speed.cir",
+  "hisim2_inverter.cir",
+  "hisimhv_switch.cir",
   "hfet_logic.cir",
   "oscillators/wien_bridge.cir",
   "amplifiers/mesfet_common_source.cir",
@@ -189,7 +191,7 @@ const SILENT = /^[aoptuy]/i;
 
 /** Whether an element is a module with digital pins, with bridges like those of `A` and `U`. */
 const hasModule = (line: string, text: string): boolean =>
-  /^n/i.test(line) && /^\.hdl\s+"?[^\s"]+\.v(ams)?"?\s*$/im.test(text);
+  /^n/i.test(line) && /^\.hdl\s+"?[^\s"]+\.(v|sv|vams)"?\s*$/im.test(text);
 
 /** Whether an instance contains such a part, by the last word of its line. */
 function isSilentInside(instance: string, text: string): boolean {

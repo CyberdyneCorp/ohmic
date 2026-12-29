@@ -37,7 +37,8 @@ impl Interpreter<'_> {
         };
         let (name, value, warnings) = measured?;
         warnings.iter().for_each(|warning| self.warn(warning));
-        self.print(&format!("{name:<20}=  {}\n", scientific(value, 5)));
+        let digits = self.count("measureprec").map_or(5, |digits| digits.clamp(1, 17));
+        self.print(&format!("{name:<20}=  {}\n", scientific(value, digits)));
         self.store(&name, real(vec![value]))
     }
 

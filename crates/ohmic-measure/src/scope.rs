@@ -1,9 +1,10 @@
 //! The names a statement can use, and the values of its expressions.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use ohmic_base::{Diagnostic, Dialect, Span};
-use ohmic_syntax::Expr;
+use ohmic_syntax::{Environment, Expr, Function, Symbol};
 
 use crate::code;
 use crate::token::Token;
@@ -26,9 +27,9 @@ impl From<Diagnostic> for Failure {
 /// Parameters and the results of earlier statements, by lower-case name.
 /// A result hides a parameter with the same name.
 pub(crate) struct Scope {
-    values: HashMap<String, f64>,
+    pub(crate) values: HashMap<String, f64>,
     failed: Vec<String>,
-    dialect: Dialect,
+    pub(crate) dialect: Dialect,
 }
 
 impl Scope {
@@ -63,13 +64,30 @@ impl Scope {
         {
             return Err(Failure::Unmeasured(format!("it depends on `{name}`, which has no value")));
         }
-        Ok(expression.eval(|name| self.values.get(&name.to_lowercase()).copied())?)
+        Ok(expression.eval_in(&mut Parameters(&self.values))?)
     }
 
     /// Evaluates one word: a number, a quoted expression or an unquoted one.
     pub(crate) fn value(&self, token: Token<'_>, place: Place<'_>) -> Result<f64, Failure> {
         let (text, quoted) = token.unquoted();
         self.evaluate(text, place.within(token.start + usize::from(quoted), text.len()))
+    }
+}
+
+/// The names of a scope for expressions that mean the same as in `.param`.
+struct Parameters<'a>(&'a HashMap<String, f64>);
+
+impl Environment for Parameters<'_> {
+    fn name(&mut self, name: &str) -> Option<Symbol> {
+        self.0.get(&name.to_lowercase()).copied().map(Symbol::Constant)
+    }
+
+    fn function(&mut self, _: &str) -> Option<Arc<Function>> {
+        None
+    }
+
+    fn is_parameter(&self) -> bool {
+        true
     }
 }
 

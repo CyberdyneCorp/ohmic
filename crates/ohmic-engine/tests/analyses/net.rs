@@ -23,7 +23,7 @@ impl Net {
         self
     }
 
-    pub(crate) fn nodes(&mut self, names: [&str; 2]) -> [Unknown; 2] {
+    pub(crate) fn nodes<const N: usize>(&mut self, names: [&str; N]) -> [Unknown; N] {
         names.map(|name| self.layout.node(name))
     }
 

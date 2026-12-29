@@ -51,6 +51,7 @@ Dependencies point down only.
 | 6 | `ohmic-measure` | `.meas`, Fourier, vector maths |
 | 2 | `ohmic-event` | Digital parts, bridges, code models of XSPICE, and the past of transmission lines |
 | 3 | `ohmic-veriloga` | Verilog-A models from source text, compiled to programs over batches of devices |
+| 3 | `ohmic-hisim` | HiSIM2 and HiSIM_HV, on the parts that `ohmic_models::kit` shares |
 | 4 | `ohmic-hicum` | HICUM Level 2: the Verilog-A file of the model, compiled when a circuit needs it |
 | 3 | `ohmic-verilog` | Digital Verilog, and modules with analog and digital parts, from source text; run by a machine that `ohmic-event` keeps in step |
 | 7 | `ohmic-session` | Load, run, sweep, alter: the public library API |
@@ -67,7 +68,8 @@ DC, transient, AC, noise, pole-zero and harmonic balance. Models in Verilog-A us
 **Verilog-A.** `ohmic-veriloga` is a compiler of our own for the compact-model part of the Verilog-AMS standard 2.4,
 in safe Rust, so that it also works in the browser. Models come from their source text with `.hdl "file.va"`, and compiled `.osdi` files are refused, as they are machine
 code from others. BSIM4, PSP103 with its variants, JUNCAP200, MOSVAR, R3, VBIC 1.3, EKV 2.6 and the open models of the Compact Model
-Coalition [agree with ngspice](guide/verilog-a.md#checked-models). For each set of parameters that decides the structure of a device, the compiler makes one program over
+Coalition [agree with ngspice](guide/verilog-a.md#checked-models). Modules can
+[lie inside others](guide/verilog-a.md#modules-inside-modules); the hierarchy is written out as one module. For each set of parameters that decides the structure of a device, the compiler makes one program over
 batches of devices. It is plain data, so that machine code or a shader could be made of it later. The
 [design](../crates/ohmic-veriloga/DESIGN.md) describes all stages.
 
@@ -140,6 +142,10 @@ Rules for the GPU path:
 | **M6 Mixed-signal** | Event engine, digital and analog code models | XSPICE example decks match |
 | **M7 Full ngspice list** | C API, periodic noise and quasi-periodic RF, remaining models, CIDER | Parity table has no open row |
 | **M8 Verilog-AMS** | Digital Verilog, modules with analog and digital parts, connect modules, `wreal` | An 8-bit SAR converter of Verilog logic, a Verilog-A comparator and a SPICE capacitor array gives the right codes, also in the browser |
+| **M9 Boards** | Schematics of KiCad, IBIS files of the pins of digital chips | A schematic drawn in KiCad runs without a change by hand, and an IBIS driver on a line gives the waveforms that its file contains |
+| **M10 RF** | Small signals around a periodic state, load-pull with two tones, lines in every periodic analysis, modulated signals | A power amplifier with a modulated signal and a mixer over its band give the results of a long transient analysis |
+| **M11 Specifications** | A file with limits for measurements, checked over corners, temperatures and random variations, with the yield | One command says for a design whether it passes, and where it fails; its exit code serves a CI |
+| **M12 Layout and cells** | Netlists with parasitics, large circuits, characterising logic cells | An open PDK block extracted from its layout runs as fast as in ngspice, and a Liberty file made by Ohmic works in OpenROAD |
 
 M0 and M1 are done. The terminal interface also edits netlists beside their results and runs their scripts. Of the later milestones, these parts exist: the shaders and probe of M2 and
 batches of operating points whose linear systems a GPU solves, with `--device gpu`, the Verilog-A compiler, BSIM3, BSIM4 and binning of M3,
@@ -148,9 +154,9 @@ S-parameters, Touchstone files, PSS, HB, load-pull and the Python package of M4,
 errors that say so.
 Of the remaining devices of M7, MOS levels 2, 3, 6 and 9, the MESFET `Z` of Statz, the bipolar transistor VBIC, the JFET of
 Parker and Skellern, the IGBT and the GaAs transistor of PSpice and the transmission lines `T`, `O`, `Y`, `P` and `U` are done, and so are the MESFETs and
-HFETs of Shur (levels 2 to 6 of `Z`), BSIM1, BSIM2, BSIM3 from 3.0 on, BSIMSOI 4.4 with BSIM3SOI PD, DD and FD, and HICUM Level 2. BSIM-BULK, BSIM-CMG, BSIM-IMG, BSIM-SOI, PSP104, L-UTSOI, HICUM/L2, MEXTRAM, ASM-HEMT and MVSG-RF run from their
-published Verilog-A source ([what was checked](guide/verilog-a.md#open-models-of-the-compact-model-coalition)). HiSIM2, HiSIM_HV and
-MVSG_CMC are open, because their source needs a registration.
+HFETs of Shur (levels 2 to 6 of `Z`), BSIM1, BSIM2, BSIM3 from 3.0 on, BSIMSOI 4.4 with BSIM3SOI PD, DD and FD, HiSIM2 2.8.0, HiSIM_HV 2.2.0, and HICUM Level 2. BSIM-BULK, BSIM-CMG, BSIM-IMG, BSIM-SOI, PSP104, L-UTSOI, HICUM/L2, MEXTRAM, ASM-HEMT and MVSG-RF run from their
+published Verilog-A source ([what was checked](guide/verilog-a.md#open-models-of-the-compact-model-coalition)). Open are
+MVSG_CMC, whose source needs a registration, and [HiSIM_HV 1.2.4](#decisions-for-the-owner).
 
 **Verilog-AMS (M8, done but for what each step names).** Digital logic, analog equations and SPICE elements in one simulation, read from `.v`, `.sv`, `.va` and `.vams` files.
 It builds on the Verilog-A compiler of M3, for the syntax and the analog blocks, and on `ohmic-event`, for the time queue and the
@@ -166,12 +172,16 @@ meeting of events and time steps. The steps, each useful on its own:
    The design language of SystemVerilog, IEEE 1800-2017, is done too, for files that end in `.sv`: types, packages, interfaces, the three kinds of `always`,
    `unique` and `priority`, and the statements of loops ([guide](guide/systemverilog.md), [design](../crates/ohmic-verilog/DESIGN.md#systemverilog)). References: Icarus Verilog 12 and Verilator 5.020.
    Open in it, each an error that names it: `chandle`, `shortreal`, tagged unions, `let`, `bind`, `alias`, `export`, `checker`, functions of other languages,
-   texts from arguments of macros (`` `" ``), `++` and assignments inside expressions, a `typedef` before its type, `%p`, `$` in sets, real members of structures,
-   patterns for unions and as targets, virtual interfaces, expressions in a `modport`, arrays of interfaces as one port, interfaces and unpacked arrays as ports that the netlist connects,
+   texts from arguments of macros (`` `" ``), `++` and assignments inside expressions, a `typedef` before its type, `$` in sets, real members of structures,
+   patterns for unions and as targets, virtual interfaces, expressions in a `modport`, arrays of interfaces as one port, interfaces as ports that the netlist connects,
    unpacked arrays as ports of arrays of instances, modules inside modules, unpacked arrays as parameters that an instance can set, `ref` for an element whose number is not constant,
    slices of unpacked arrays at places that are not constant, unpacked arrays in a stream that is assigned to, arguments of routines in a `modport`, and
-   functions with `output`, `inout` or `ref` arguments inside expressions. Next: its test benches, with `string`, classes, queues and dynamic and associative arrays,
-   `program`, `clocking`, assertions, coverage, `join_any` and `join_none`, `wait fork`, `->>`, `$error` and `$urandom_range`.
+   functions with `output`, `inout` or `ref` arguments inside expressions.
+   Its language for test benches is done but for classes: immediate and concurrent assertions, `string`, queues, dynamic and associative arrays, `join_any`, `join_none`,
+   `mailbox`, `semaphore`, `process`, `clocking` and `program` ([guide](guide/systemverilog.md#test-benches)). `examples/converter_bench.cir` checks an analog voltage with it.
+   Open, each an error that names it: `covergroup`, `->>`, tasks that call themselves, functions that do so and give something back by their arguments,
+   `ref` for an element whose number is not constant, and in assertions `intersect`, `within`, `first_match`, `until`, `strong` and `s_eventually`, variables in
+   sequences, several clocks, and assertions inside procedures. [Classes and random values](#classes-and-random-values-in-systemverilog) need a decision.
 2. Events and waveforms in analog blocks: `cross`, `above`, `timer`, `transition`, `slew`, `absdelay` and `last_crossing`. Done
    ([guide](guide/verilog-a.md#events-and-waveforms), [design](../crates/ohmic-veriloga/DESIGN.md#memory-and-events)). Open:
    `final_step`, `ac_stim`, the `zi_` filters, and models that keep values in `.pss`, `.hb`, `.pnoise` and `.sens`.
@@ -263,6 +273,10 @@ SG13G2 [does so too](guide/pdk.md#ihp-sg13g2), with its models in Verilog-A.
 charges, is behind the trait `Law`. Level 57 is a card for the equations of BSIMSOI 4.4 with the differences of the older release; 55 and 56 have
 equations of their own.
 
+**HiSIM2 and HiSIM_HV.** The equations are those of the files of Hiroshima University and STARC that ship with ngspice, with derivatives by dual numbers and the
+steps of the original smoothed. HiSIM_HV 2.2.0 has the same terms and shares the surface potential, the noise and other parts. Its own are a
+drift region, self-heating and a substrate node. Version 1.2.4 has [other terms](#decisions-for-the-owner).
+
 **HICUM Level 2** is Verilog-A. The authors publish the source of 2.34 under free terms; the step to 2.4.0 follows their release notes and their
 manual. It gives the results that they publish for 2.4.0. Open are quantities such as `@q1[ic]`.
 
@@ -319,6 +333,122 @@ a run with one that was kept, and the page has a layout for phones.
 The lessons of the [tutorial](tutorial/README.md) run on their pages by themselves, with sliders, steps to try, questions that the
 simulation checks, and voltages and charges on the drawings. Comments in the Markdown describe all of these, and the tests run them.
 
+### KiCad and IBIS
+
+Milestone M9. Nothing of it is built. Each step is useful without the next one.
+
+*KiCad.* Its simulator uses ngspice as a library, so whoever draws a board there cannot choose Ohmic. The source of KiCad is under the GPL and is not read; the
+documents of its file formats and its programs are enough.
+
+1. The netlists that KiCad exports for SPICE run as they are: a dialect `kicad`, with `/gnd` as ground and its names of nets, and the models that its symbols
+   bring along. Tested with schematics of our own, for each kind of model that the symbol editor of KiCad offers.
+2. `ohmic run board.kicad_sch` reads the schematic itself, with its sheets, the simulation fields of its symbols and the analyses in its texts. Messages name
+   the symbol and the sheet. What cannot be simulated is an error or a warning. The page in the browser opens such files, too.
+3. Results at the place where the board is drawn. To study first: what a plugin of KiCad can do, and whether Ohmic can start from there.
+4. Ohmic in place of the ngspice library inside KiCad. This needs an interface for C, thus a crate with `unsafe`, which the owner has not decided. Xschem and
+   Qucs-S would gain from it, too.
+
+*IBIS.* Makers of digital chips describe their pins with tables of currents and waveforms, not with transistors. Reflections, crosstalk and ringing on a board
+need them. The specification is public. ngspice does not read these files.
+
+1. A reader for `.ibs` files that treats them as untrusted, with places in its messages: components, pins, packages, models and model selectors, for typical,
+   weak and strong parts.
+2. Inputs, outputs, three-state and open-drain buffers as elements of a netlist: tables of the transistors and the clamps, `C_comp`, the package, and the
+   switching from the waveforms of the file. The syntax follows the `B` elements of HSPICE as far as its manual describes them.
+3. Tests: the waveforms in a file come back at the loads for which they are given, and buffers made of transistors, whose tables we compute, behave like
+   these transistors on lines. An example and a lesson with a driver, a line and a receiver.
+4. Later: differential pins, `[External Model]` in SPICE and Verilog-A, packages with coupling. The compiled models of IBIS-AMI are machine code and stay out.
+
+The first step of KiCad comes first; [the order of the next rounds](#order-of-the-next-rounds) says what lies between it and IBIS. The other steps of KiCad follow.
+
+### Order of the next rounds
+
+Decided in December 2026. The goal is a simulator that open tools for boards and chips can build on: KiCad and Xschem draw, KLayout and Magic do the layout,
+OpenROAD builds digital chips, and Ohmic simulates. It is connected to them and does not replace them.
+
+1. **Specifications with corners and yield** (M11). A text file names measurements with their limits, such as a gain above 60 dB, and the corners, temperatures
+   and random variations in which they must hold. The answer is pass or fail for each, the worst case, the yield with its uncertainty, and an exit code. It
+   builds on [`ohmic sweep`](guide/command-line.md#sweeps), and helps boards and chips alike.
+2. **Netlists of KiCad and Xschem** ([M9](#kicad-and-ibis)). Xschem is the usual editor for SKY130 and IHP. Its netlists run as they are, with a test for each PDK.
+3. **Parasitics from the layout, and speed on large circuits** (M12). Netlists that Magic, KLayout and OpenRCX extract, also as DSPF and SPEF, a reduction of
+   their resistors and capacitors with a known error, and loading and solving that keep up with ngspice at their size.
+4. **Characterising logic cells** (M12). Delays, slopes, energy and setup and hold times of a cell over loads and slopes, written as a Liberty file and compared
+   with those that the open PDKs ship.
+5. **IBIS** ([M9](#kicad-and-ibis)), then an **optimiser** that finds values of components for a specification file, then **RF** ([M10](#harmonic-balance-and-load-pull-what-is-open)).
+
+Later, without an order: safe operating areas and losses of every device, loop gain in one statement, the sensitivity of every measurement, noise in transient
+analyses for the jitter of clocks, aging, voltage drop and electromigration. Comparisons with measured circuits fit in at any time, as soon as there are measurements.
+
+### Harmonic balance and load-pull: what is open
+
+`.hb` with one and two tones, `.pss`, `.pnoise` and load-pull work ([design](../crates/ohmic-rf/DESIGN.md)). Milestone M10 has what they lack, in this order:
+
+1. Transfer functions between harmonics, `.pac` and `.pxf`: the gain of a mixer over the frequency, and how much of a supply reaches the output. The
+   equations for noise have them already.
+2. Load-pull with two tones, for intermodulation, and tuners whose S-parameters come from files.
+3. Transmission lines in `.pss`, `.pnoise` and oscillators, and in noise with two tones.
+4. Harmonic balance for circuits with sharp edges in many places, such as dividers and long chains of inverters. Its linear solver needs a preconditioner
+   that knows how the matrix changes over time. Shooting for circuits with thousands of charges belongs here, too.
+5. Two tones in oscillators, and more than two tones. Whether a state found by `.hb` is stable.
+6. Modulated signals: harmonics whose size changes slowly, so that a radio signal needs no step for each period of its carrier.
+
+ngspice 47 has none of these, so the proof is theory, long transient analyses, and both methods against each other.
+
+### Devices from other crates
+
+A device can give its unknowns and their equations a size of their own ([guide](library/devices.md#other-unknowns)). Open:
+
+- Natures of Verilog-A with an `abstol` of their own do not use it. Nor do the temperatures of the devices of Ohmic, which gain nothing: a power MOSFET, a
+  HiSIM_HV transistor and a diode that heat themselves took as many iterations with a size as without.
+- Direct solutions scale the rows of a large matrix and not its columns, so a tiny unknown gets rounding errors of the voltages in one solution. Newton's method removes them.
+
+### Coverage of the ngspice manual
+
+[The manual of ngspice, item by item](ngspice-manual.md) has a verdict for each of its elements, statements, commands and variables, and small netlists in both
+programs decide on it. `just ngspice-manual check` runs them again. What Ohmic lacks is an error or a warning there. Still open, the most useful first:
+
+- Statements: `.option autostop` and `interp`, `.probe` of currents, voltages and powers of devices, `.incpslt`, and `var` and `vec` in parameters.
+- Scripts: `show` and `showmod`, `snsave` and `snload`, `altermod ... file=`, `trace`, and `set auto_bridge` with other bridges.
+- Devices: soft recovery of diodes (`vp`), noise of resistors whose value is an expression, and ratings (`warn`).
+- Sound files as sources and results.
+
+The rest are statistics, help, messages, and variables of the terminal, the drawing windows and the raw files of ngspice.
+
+### Classes and random values in SystemVerilog
+
+A study for a decision, from December 2026. Nothing of it is built: `class`, `rand`, `constraint`, `virtual` and `randomize` are errors that name themselves.
+
+*Who needs it.* A search in the test benches of seven open projects, by file. OpenTitan is apart, since it has most of the files, and three of four use UVM:
+
+| | Files | Without classes, UVM, random fields and `virtual` | `class` | UVM | `rand`, `randomize` | Virtual interfaces | `covergroup` |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| OpenTitan | 2769 | 587 | 1903 | 2166 | 747 | 271 | 81 |
+| Ibex, CVW, Caliptra, and `axi`, `common_cells` and `common_verification` of PULP | 595 | 279 | 228 | 276 | 78 | 35 | 12 |
+
+So about half of the files outside of OpenTitan ask for nothing more than what works now, as far as these words tell. Most of the rest wants UVM, whose
+library has 86,000 lines in its present version. No file was run: other gaps can stop those of the first group.
+
+*What it takes.* The first round of SystemVerilog, the language for designs, added 6800 lines to `ohmic-verilog/src`, and the round for test benches 8900. Measured by these:
+
+| Part | Changes | Lines, estimated | Rounds |
+| --- | --- | --- | --- |
+| Classes: fields, methods, inheritance, `virtual` methods, static members, parameters | The parser; types of handles in `elaborate/data.rs`; objects beside those of mailboxes, with a way to free cycles. Tasks are written out at each use today, so a `virtual` task that waits needs a stack of calls for each process, in `machine/thread.rs` and `step.rs`. That stack also gives tasks that call themselves | 5000 to 7000 | 1 |
+| Virtual interfaces | A signal that a value chooses, in `select.rs`, in events and in clocking blocks. Of little use without classes | 1000 | a part of the above |
+| `rand`, `constraint`, `randomize`, `dist` | A solver, see below, and expressions translated for it | 3000 to 4000 | 1 |
+| `covergroup` with bins and crosses | Counters, and a report | 1500 | a part of the above |
+| UVM | All of this, a macro processor and an elaboration fast enough for its size, `$cast`, `uvm_hdl` without C, and years of details on which it relies | open | 2 or more |
+
+*The solver.* The standard asks for every solution with the same probability. A SAT solver finds one, not a fair one. Decision diagrams count all solutions and
+so choose fairly, but grow without bound for products of wide numbers. Both exist in Rust on crates.io, last looked at in December 2026: `batsat`, `splr`
+and `varisat` for SAT (the last one unchanged since 2020), `oxidd` and `biodivine-lib-bdd` for diagrams. Their licences, their use of `unsafe` and their size in WebAssembly have not been checked.
+We found no solver for vectors of bits in pure Rust; `easy-smt` starts another program, which a page cannot. Ranges, `inside`, sums and comparisons of fields up to 32 bits fit into diagrams, and a
+product would become an error with a limit on their size.
+
+*Recommendation.* Stop here until a user has a test bench with classes and an analog circuit. Someone who writes a new bench for a circuit can do it with what there is: structures, queues,
+mailboxes, assertions and `$urandom_range`. If classes come, then as one round without random solving, with virtual interfaces and the stack of calls. Random
+values come after that, on diagrams. UVM should not be a goal: large benches of digital chips run in simulators that compile them, and an interpreter beside a SPICE matrix does not help them.
+The user decides.
+
 ### Coverage of the ngspice examples
 
 A survey of all 602 files in the examples and regression tests of ngspice 47 that end in `.cir`, `.sp`, `.net` or `.spice` or hold a
@@ -328,21 +458,21 @@ Ohmic at the first counts.
 
 | Outcome | First count | Second count | Third count | Fourth count | Now | ngspice |
 | --- | --- | --- | --- | --- | --- | --- |
-| Runs, of 602 | 109 | 119 | 235 | 284 | 368 | 358 |
-| Stopped after the time limit | 1 | 1 | 25 | 30 | 11 | 23 |
+| Runs, of 602 | 109 | 119 | 235 | 284 | 377 | 358 |
+| Stopped after the time limit | 1 | 1 | 25 | 30 | 13 | 21 |
 
-Both run 316 of the netlists, Ohmic alone 52, and ngspice alone 42. The machine was busy, so numbers near the time limit vary by about five.
+Both run 320 of the netlists, Ohmic alone 57, and ngspice alone 38. The machine was busy, so numbers near the time limit vary by about five.
 
-379 netlists give results that `tools/compare_decks.py` can compare, also some that end with an error message in one program.
-234 of them agree within 1 % of the range of each signal, and 145 differ. The causes of these, and of what cannot be compared:
+386 netlists give results that `tools/compare_decks.py` can compare, also some that end with an error message in one program.
+241 of them agree within 1 % of the range of each signal, and 145 differ. The causes of these, and of what cannot be compared:
 
 - Faults of Ohmic: 8, in 14 netlists. All are repaired; the page lists them.
-- ngspice, in 86 netlists: transmission lines, the time at which bridges and `d_osc` switch, delays of PSpice logic, totals of noise, `.sens` of bipolar transistors,
+- ngspice, in 87 netlists: transmission lines, the time at which bridges and `d_osc` switch, delays of PSpice logic, totals of noise, `.sens` of bipolar transistors,
   and transistors on an insulator, MESFETs and HFETs.
-- Both are right in 54: random numbers, the phase of oscillators, circuits with several operating points, and time steps, with
+- Both are right in 57: random numbers, the phase of oscillators, circuits with several operating points, and time steps, with
   tighter tolerances as the proof. In two of them the supply currents of both swing from step to step after a corner with the trapezoidal rule. Ohmic ends
   only swings about zero so far.
-- Ohmic lacks something in 26, and says so. One of them, a transimpedance amplifier with `abstol=1e-11`, stops with "time step too small".
+- Ohmic lacks something in 15, and says so. Eight of them load machine code with `d_cosim`.
 
 `just ngspice-examples` repeats all of this with an unpacked source archive. It takes more than an hour, because ngspice needs up to 15 minutes for one of the
 large circuits, and copies the netlists to a temporary folder. `just survey-ngspice` only counts what runs, in about six minutes. A first survey, of
@@ -367,7 +497,7 @@ The first error of the 342 netlists that failed in Ohmic at the third count, by 
 Since then Ohmic takes nodes that are digital and analog, models of the same name, texts and words without `=` in models, and names of files in
 another case. Of the 82 netlists that only ngspice ran at the fourth count, 40 needed a transistor model that was missing: BSIM-SOI 19, HICUM 10, MESA 7, HFET 2, BSIM1 and
 BSIM2 2. All of them load since. The others start programs with `shell`, use `stop`, `resume` and `snsave`, `d_cosim`, `.probe` of powers, diodes with a
-thermal node, or oscillators that `.pss` does not solve here.
+thermal node, or oscillators that `.pss` does not solve here. `stop`, `resume` and those diodes work since.
 
 ## Parallel work
 
@@ -423,5 +553,8 @@ they stay out of distributions until their origin is confirmed.
 | Licence | MIT OR Apache-2.0, as in Termite |
 | Load compiled Verilog-A models | No. Their source is compiled by our own `ohmic-veriloga` |
 | BSIM1 to BSIM4 and BSIMSOI | Derived from Berkeley's code under its terms, all in `ohmic-bsim` |
-| HiSIM licence terms, which a direct translation may inherit | Verilog-A route. The source needs a registration, so it was not tried |
+| HiSIM2 and HiSIM_HV 2.2.0 | Derived from the files of Hiroshima University and STARC under their terms, in `ohmic-hisim` |
+| An interface for C, which KiCad needs to use Ohmic in place of ngspice | Not built. It needs a crate with `unsafe` |
+| HiSIM_HV 1.2.4, whose terms add a prescribed notice, duties on export and a promise about patents | Left out |
 | CIDER, SOI3, NDEV, Tcl, X11 plots | CIDER in rounds: one dimension, two dimensions and MOS are done, files with the inside of devices are left. The others left out |
+| Classes, random values and UVM in SystemVerilog | [Not built](#classes-and-random-values-in-systemverilog) until a user has a test bench that needs them |

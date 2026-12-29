@@ -42,6 +42,17 @@ impl Elaborator<'_> {
             }
             StatementKind::Checked(check, inner) => self.checked(scope, *check, inner),
             StatementKind::Discard(value) => self.discarded(scope, value),
+            StatementKind::Method(call, word) => {
+                if self.method_statement(scope, call)? {
+                    return Ok(());
+                }
+                let arguments = match &call.kind {
+                    ExprKind::Method(_, _, arguments) => &arguments[..],
+                    _ => &[],
+                };
+                self.task(scope, word, arguments)
+            }
+            StatementKind::Claim(claim) => self.claim(scope, claim, place),
             _ => Err(Problem::unsupported(place, "this statement").into()),
         }
     }
@@ -78,7 +89,7 @@ impl Elaborator<'_> {
     fn returns(&mut self, scope: ScopeId, value: Option<&Expr>, place: Place) -> Checked<()> {
         let result = self.state.result.clone();
         match (self.routine, &result, value) {
-            (None | Some(super::Routine::Final), ..) => {
+            (None | Some(super::Routine::Final | super::Routine::Action), ..) => {
                 let message = "`return` belongs into a function or task";
                 return Err(Problem::error(code::NOT_HERE, place, message).into());
             }
@@ -110,7 +121,7 @@ impl Elaborator<'_> {
     pub(super) fn unnamed_scope(
         &mut self,
         scope: ScopeId,
-        declarations: &[Declaration],
+        (declarations, is_shared): (&[Declaration], bool),
         place: Place,
     ) -> Checked<ScopeId> {
         if let Some(known) = self.state.unnamed.get(&(scope, place)) {
@@ -123,7 +134,7 @@ impl Elaborator<'_> {
         let name = format!("unnamedblk{}", self.state.unnamed_blocks);
         let inner = self.inner_scope(scope, &name, place)?;
         self.state.unnamed.insert((scope, place), inner);
-        self.local_variables(inner, declarations, false)?;
+        self.block_variables(inner, declarations, is_shared)?;
         Ok(inner)
     }
 
@@ -131,7 +142,10 @@ impl Elaborator<'_> {
         let inner = if parts.declarations.is_empty() {
             scope
         } else {
-            self.unnamed_scope(scope, &parts.declarations, place)?
+            {
+                let is_shared = parts.body.has_loose_fork();
+                self.unnamed_scope(scope, (&parts.declarations, is_shared), place)?
+            }
         };
         parts.first.iter().try_for_each(|first| self.statement(inner, first))?;
         self.breakable(|this| {
@@ -179,13 +193,16 @@ impl Elaborator<'_> {
         place: Place,
     ) -> Checked<()> {
         let data = self.type_of(scope, array)?;
+        if data.is_pooled() {
+            return self.for_each_changing(scope, (array, &data), names, body, place);
+        }
         let (extents, _) = Self::dimensions(&data);
         if extents.len() < names.len() {
             let message =
                 format!("there are {} names for {} dimensions", names.len(), extents.len());
             return Err(Problem::error(code::BAD_ARGUMENTS, place, message).into());
         }
-        let inner = self.unnamed_scope(scope, &[], place)?;
+        let inner = self.unnamed_scope(scope, (&[], false), place)?;
         let mut loops = Vec::new();
         for (name, extent) in names.iter().zip(extents) {
             let Some(name) = name else { continue };
@@ -252,6 +269,11 @@ impl Elaborator<'_> {
         if let ExprKind::System(word, arguments) = &value.kind {
             let arguments: Vec<_> = arguments.iter().cloned().map(Some).collect();
             return self.system_task(scope, word, &arguments, value.place);
+        }
+        if matches!(value.kind, ExprKind::Method(..) | ExprKind::With(..) | ExprKind::Name(..))
+            && self.method_statement(scope, value)?
+        {
+            return Ok(());
         }
         let call = self.scoped_call(scope, value)?;
         let ExprKind::Call(word, arguments) = &call.as_ref().unwrap_or(value).kind else {
@@ -517,8 +539,9 @@ impl Elaborator<'_> {
         }
         if let Some(to) = &to {
             let is_enum = matches!(**to, Data::Enum(_));
-            if (!to.is_single() || !from.is_single()) && !from.fits(to) || is_enum && *from != **to
-            {
+            let is_whole =
+                !to.is_single() || !from.is_single() || to.is_pooled() || from.is_pooled();
+            if is_whole && !from.fits(to) || is_enum && *from != **to {
                 return Err(Self::wrong_type(place, &from, to));
             }
         }

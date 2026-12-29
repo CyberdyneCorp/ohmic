@@ -80,6 +80,8 @@ pub(crate) struct Failure {
 /// A warning about results, with the first point and analysis that gave it.
 #[derive(Clone, Debug, Serialize)]
 pub(crate) struct Warning {
+    /// `error` for a test in the circuit that has failed, otherwise `warning`.
+    pub(crate) severity: &'static str,
     pub(crate) message: String,
     /// Counted from 1.
     pub(crate) point: usize,

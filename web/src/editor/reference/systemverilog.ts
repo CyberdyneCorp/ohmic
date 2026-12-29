@@ -28,6 +28,12 @@ const FILE: Row[] = [
     "Signals that belong together, with their functions and processes. Modules get all of them by one port.",
     "interface ${name}(input logic ${clk});\n    ${logic valid;}\nendinterface",
   ],
+  [
+    "program endprogram",
+    "program name(ports); ... endprogram",
+    "A test bench whose processes run when the design has settled. The simulation ends when all of its initial blocks have ended.",
+    "program ${name}(input logic ${clk});\n    initial begin\n        ${@(posedge clk);}\n    end\nendprogram",
+  ],
 ];
 
 const MODULE: Row[] = [
@@ -91,6 +97,30 @@ const MODULE: Row[] = [
     "What one side of an interface can do with its signals. A port of the type interface.name is limited to it.",
     "modport ${sink}(input ${valid}, ${data});",
   ],
+  [
+    "clocking endclocking",
+    "default clocking name @(posedge clk); input a; output b; endclocking",
+    "Looks at its inputs just before a clock and drives its outputs behind it: name.b <= value. With default, ##n waits for n clocks.",
+    "default clocking ${cb} @(posedge ${clk});\n    input ${ready};\n    output ${valid};\nendclocking",
+  ],
+  [
+    "property endproperty",
+    "property name(arguments); a |-> ##[1:3] b; endproperty",
+    "A rule over several clocks for assert property. |-> means that the right side has to follow, and |=> one clock later. disable iff (reset) turns it off.",
+    "property ${name};\n    ${request} |-> ##[${1}:${3}] ${grant};\nendproperty",
+  ],
+  [
+    "cover",
+    "cover property (@(posedge clk) a ##1 b);",
+    "Counts how often something happens, and says so at the end.",
+    "cover property (@(posedge ${clk}) ${request});",
+  ],
+  [
+    "sequence endsequence",
+    "sequence name(arguments); a ##1 b[*2]; endsequence",
+    "Conditions one after the other: ##n waits for n clocks, [*n] repeats, and [->n] waits for the n-th time.",
+    "sequence ${name};\n    ${request} ##${1} ${grant};\nendsequence",
+  ],
 ];
 
 const TYPES: Row[] = [
@@ -106,6 +136,24 @@ const TYPES: Row[] = [
     "int name = value;",
     "Whole numbers with a sign and two states: byte has 8 bits, shortint 16, int 32 and longint 64.",
     "int ${name} = ${0};",
+  ],
+  [
+    "string",
+    'string name = "text";',
+    "A text of any length, with len(), substr(first, last), toupper(), atoi() and others. $sformatf makes one from values.",
+    'string ${name} = "${text}";',
+  ],
+  [
+    "mailbox",
+    "mailbox #(type) name = new();",
+    "Hands values from one process to another. put() adds one, and get() waits until there is one.",
+    "mailbox #(${int}) ${name} = new();",
+  ],
+  [
+    "semaphore",
+    "semaphore name = new(keys);",
+    "Keys that processes share. get() waits for one, and put() gives it back.",
+    "semaphore ${name} = new(${1});",
   ],
 ];
 
@@ -129,6 +177,18 @@ const STATEMENTS: Row[] = [
     "do\n    ${n}++;\nwhile (${n} < ${10});",
   ],
   ["return", "return value;", "Leaves a function with its result, or a task.", "return ${value};"],
+  [
+    "assert assume",
+    "assert (condition) else $error(...);  or  assert property (@(posedge clk) a |-> b);",
+    "Says when something is wrong, and the run fails. With property it checks a rule at every clock, outside of processes.",
+    'assert (${ready}) else $error("${text}");',
+  ],
+  [
+    "join_none join_any",
+    "fork ... join_any  or  fork ... join_none",
+    "Goes on when the first part has ended, or at once. wait fork waits for the rest, and disable fork ends it.",
+    "fork\n    ${count++;}\njoin_none",
+  ],
   ["break", "break;", "Leaves the loop.", "break;"],
   ["continue", "continue;", "Goes on with the next round of the loop.", "continue;"],
 ];
@@ -140,6 +200,20 @@ const EXPRESSIONS: Row[] = [
     "Whether a value is one of these, or in a range.",
     "${value} inside {${0}, [${3}:${7}]}",
   ],
+  [
+    "$past $rose $fell $stable $changed $sampled",
+    "$past(value, clocks)",
+    "In assert property: the value some clocks before, or how a value compares with the last clock.",
+    "$past(${value})",
+  ],
+  [
+    "$urandom_range",
+    "$urandom_range(high, low)",
+    "A random number between two others, the same in each run.",
+    "$urandom_range(${9}, ${0})",
+  ],
+  ["$urandom", "$urandom(seed)", "A random number of 32 bits, the same in each run. A seed begins a new row of them.", "$urandom()"],
+  ["$sformatf", "$sformatf(format, values)", "A text made like that of $display.", '$sformatf("${%0d}", ${value})'],
   ["$bits", "$bits(type or value)", "How many bits it has.", "$bits(${value})"],
   ["$clog2", "$clog2(n)", "The bits that n different values need: 3 for 8, and 4 for 9.", "$clog2(${n})"],
   ["$countones", "$countones(value)", "How many bits are 1.", "$countones(${value})"],

@@ -35,12 +35,20 @@ impl Elaborator {
         let mut args = &command.args[..];
         let mut analysis = None;
         if command.name.text != "save" {
-            let Some((Arg::Value(Value::Word(word)), rest)) = args.split_first() else {
-                return self.bad_command(command, "analysis variable ...");
+            let (word, rest) = match args.split_first() {
+                Some((Arg::Value(Value::Word(word)), rest)) => (word, rest),
+                Some((Arg::Group(Group { name: Some(name), .. }), rest)) => (name, rest),
+                _ => return self.bad_command(command, "analysis variable ..."),
             };
             analysis = ANALYSES.into_iter().chain(OWN_NAMES).find(|name| *name == word.text);
             if analysis.is_none() {
-                return self.bad_command(command, "analysis variable ...");
+                // ngspice leaves it out, too.
+                let message = format!(
+                    "`.{}` starts with the name of an analysis, not with `{}`, so it is left out",
+                    command.name.text, word.text
+                );
+                self.scopes.warn(code::UNKNOWN_OUTPUT, message, word.span);
+                return Some(());
             }
             args = rest;
         }

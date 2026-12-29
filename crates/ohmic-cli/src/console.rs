@@ -2,12 +2,11 @@
 
 use std::collections::HashSet;
 use std::io::{IsTerminal, Write};
-use std::path::PathBuf;
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use ohmic_base::{Diagnostic, Severity};
-use ohmic_control::ModelFiles;
+use ohmic_control::{ModelFiles, WriteAccess};
 use ohmic_results::{FilePart, NO_FILES, Progress};
 use ohmic_session::{BatchObserver, SourceFile};
 
@@ -94,11 +93,11 @@ impl Console {
     }
 
     /// Progress is for people: only on a terminal, and not with `--quiet`.
-    /// Files that models write are those of the first point, and never one of `protected`.
+    /// Files that models write are those of the first point, where `writes` allows it.
     /// `None` lets them write nothing.
-    pub(crate) fn progress(&self, protected: Option<Vec<PathBuf>>) -> ProgressLine {
+    pub(crate) fn progress(&self, writes: Option<WriteAccess>) -> ProgressLine {
         let enabled = !self.quiet && std::io::stderr().is_terminal();
-        let files = protected.map(|protected| Mutex::new(ModelFiles::new(protected)));
+        let files = writes.map(|writes| Mutex::new(ModelFiles::new(writes)));
         ProgressLine { enabled, last: Mutex::new(None), files }
     }
 }

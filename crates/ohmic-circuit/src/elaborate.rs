@@ -11,6 +11,7 @@ use ohmic_event::{CodeInstance, LineInstance, LineTables};
 use ohmic_syntax::{Definition, Element, Node, Statement, Subcircuit, Value, Word};
 
 use crate::code;
+use crate::command::Additions;
 use crate::command::Requests;
 use crate::coupled::Pair;
 use crate::detach::Port;
@@ -38,6 +39,13 @@ pub(crate) struct ElementInfo {
     pub(crate) inductance: Option<f64>,
     /// How many parallel copies the subcircuits around it stand for.
     pub(crate) copies: f64,
+}
+
+impl ElementInfo {
+    /// For an element that the netlist does not have.
+    pub(crate) const fn hidden(span: Span) -> Self {
+        Self { span, letter: 'g', branch: None, inductance: None, copies: 1.0 }
+    }
 }
 
 /// An element that is complete except for references to other elements.
@@ -96,6 +104,7 @@ pub(crate) struct Elaborator {
     pub(crate) has_noise_sources: bool,
     /// What sizes on elements are multiplied by: `.option scale`.
     pub(crate) scale: f64,
+    pub(crate) additions: Additions,
     /// Whether the bin of a BSIM4 transistor follows from the width of one
     /// finger: `.options wnflag`. The dialect decides without it.
     pub(crate) bins_by_finger: Option<bool>,
@@ -147,6 +156,7 @@ impl Elaborator {
             transient: None,
             has_noise_sources: false,
             scale: 1.0,
+            additions: Additions::default(),
             bins_by_finger: None,
             has_global_parameters: false,
             written: HashMap::new(),
@@ -205,6 +215,7 @@ impl Elaborator {
         self.statements(top, &active);
         self.finish_digital();
         self.check_digital_nodes();
+        self.add_shunts(start);
         self.link_elements();
         self.hold_unused_nodes();
         self.check_requests();
@@ -568,8 +579,7 @@ impl Elaborator {
         let mut names = Vec::new();
         for node in unused {
             let name = self.layout.name(node).to_owned();
-            let info =
-                ElementInfo { span, letter: 'g', branch: None, inductance: None, copies: 1.0 };
+            let info = ElementInfo::hidden(span);
             let ends = [node, Unknown::GROUND];
             let spec = ElementSpec {
                 name: format!("{name}{HOLDER}"),

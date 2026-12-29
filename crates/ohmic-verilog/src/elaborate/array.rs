@@ -148,8 +148,9 @@ pub(super) fn slice_of(target: &Target, low: u32, width: u32) -> Option<Target> 
                 shift: 0,
                 select,
                 width,
+                hops: Vec::new(),
             });
         }
     }
-    Some(Target { parts, width })
+    Some(Target { parts, width, is_text: false })
 }

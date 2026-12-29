@@ -1,7 +1,7 @@
 //! Newton's method for the amplitudes of all unknowns at once.
 
 use ohmic_base::{CancelToken, Lack, SimError, SimResult, SimWarning, Unknown};
-use ohmic_device::{Probe, UnknownKind};
+use ohmic_device::Probe;
 use ohmic_engine::toolkit::Point;
 
 use super::drives::Drives;
@@ -102,7 +102,10 @@ impl<'a> Balance<'a> {
         }
         Self {
             instants: grid.instants(),
-            linearised: Linearised::new(circuit, Harmonics::new(&grid)),
+            linearised: Linearised::new(
+                circuit,
+                Harmonics::new(&grid, &circuit.circuit().topology),
+            ),
             solver: Solver::new(grid.products()),
             samples: Vec::new(),
             rate: Vec::new(),
@@ -124,8 +127,7 @@ impl<'a> Balance<'a> {
         for unknown in 1..=signals {
             values.extend(points.iter().map(|point| point.x[unknown]));
         }
-        let mut components = vec![0.0; self.linearised.size()];
-        self.linearised.harmonics.transform.analyse(&values, &mut components);
+        let components = self.linearised.harmonics.analyse(&values);
         State { components, points, frequency, support: 0.0 }
     }
 
@@ -178,8 +180,7 @@ impl<'a> Balance<'a> {
     /// the largest value of every unknown.
     fn fill_points(&self, state: &mut State) -> Vec<f64> {
         let times = state.points.len();
-        let mut values = vec![0.0; self.linearised.pattern.size * times];
-        self.linearised.harmonics.transform.synthesise(&state.components, &mut values);
+        let values = self.linearised.harmonics.synthesise(&state.components);
         let signals = values.chunks_exact(times).enumerate();
         let fill = |(signal, values): (usize, &[f64])| {
             let mut size = 0.0;
@@ -218,8 +219,7 @@ impl<'a> Balance<'a> {
         for (signal, info) in self.circuit.circuit().topology.unknowns[1..].iter().enumerate() {
             let range = signal * size..(signal + 1) * size;
             let flow = samples.iter().map(|sample| sample.flow[signal + 1]).fold(0.0, f64::max);
-            let allowed =
-                self.tolerances.of_equation(info.kind, flow + largest(&rate[range.clone()]));
+            let allowed = self.tolerances.of_equation(info, flow + largest(&rate[range.clone()]));
             worst.compare(largest(&residual[range]) / allowed, signal);
         }
         self.rate = rate;
@@ -345,7 +345,7 @@ impl<'a> Balance<'a> {
         let unknowns = self.circuit.circuit().topology.unknowns[1..].iter().zip(sizes);
         let mut weights: Vec<f64> = unknowns
             .flat_map(|(info, largest)| {
-                std::iter::repeat_n(self.tolerances.of_unknown(info.kind, *largest), size)
+                std::iter::repeat_n(self.tolerances.of_unknown(info, *largest), size)
             })
             .collect();
         if self.oscillator.is_some() {
@@ -353,7 +353,7 @@ impl<'a> Balance<'a> {
         }
         if self.held.is_some() {
             let rate = largest(&self.rate);
-            weights.push(self.tolerances.of_equation(UnknownKind::Voltage, rate));
+            weights.push(self.tolerances.relative * rate + self.tolerances.current);
         }
         weights
     }
@@ -367,9 +367,7 @@ pub(super) fn residual(harmonics: &Harmonics, samples: &[Sample]) -> (Vec<f64>, 
         for unknown in 1..=signals {
             values.extend(samples.iter().map(|sample| value(sample)[unknown]));
         }
-        let mut components = vec![0.0; signals * harmonics.transform.components()];
-        harmonics.transform.analyse(&values, &mut components);
-        components
+        harmonics.analyse_equations(&values)
     };
     let mut residual = analyse(|sample| &sample.currents);
     let charges = analyse(|sample| &sample.charges);

@@ -272,3 +272,20 @@ fn shooting_refuses_a_floating_circuit() {
         assert!(outcome.error.is_some(), "a result{start}");
     }
 }
+
+/// The last digit of `v(23)`, a million times larger, is a current in `c4` that no solution
+/// gets rid of. Time steps were given up for it, in a model of an operational amplifier down to
+/// "time step too small". The digits of `v(p)` go through an entry of the matrix that is zero.
+#[test]
+fn rounding_behind_a_large_gain_shortens_no_time_step() {
+    let outcome = run("v1 in 0 sin(-0.055 100u 1k)\nr0 in 23 1k\nc3 23 98 1n\n\
+        e3 26 98 23 98 1e6\nr9 26 27 1\nc4 26 27 39.75n\nr10 27 98 1u\n\
+        g5 98 32 27 98 1\nr14 32 98 1\n\
+        vdd p 0 150\nr17 34 p 400\ng8 34 p p 32 2.5m\nr18 34 0 400\n\
+        v4 34 36 4.4\nd10 36 32 dx\nvref 98 0 2.5m\n.model dx d(is=1e-15)\n\
+        .options abstol=1e-11\n.tran 1p 1n");
+    assert!(outcome.error.is_none(), "{:?}", outcome.error);
+    let points = outcome.tables[0].rows();
+    // 1000 steps of 1 ps, and the short ones at the start.
+    assert!(points < 1050, "{points} points");
+}

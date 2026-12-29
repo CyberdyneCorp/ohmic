@@ -62,6 +62,15 @@ pub(crate) enum ExprKind {
     Stream(Arc<Stream>),
     /// `state.next(2)`: a name, and a function of its type or of the scope that it names.
     Method(Box<Expr>, Word, Vec<Expr>),
+    /// `list.find with (item > 3)`: a method, and what follows it.
+    With(Box<Expr>, Box<Expr>),
+    /// `new[count]`, perhaps with an old array in parentheses.
+    New(Box<Expr>, Option<Box<Expr>>),
+    /// `new(...)`, which makes an object.
+    Create(Vec<Expr>),
+    Null,
+    /// `$` in the index of a queue: its last element.
+    Last,
     /// `.name(value)` among the arguments of a function, or an argument that is left out.
     Argument(Option<Word>, Option<Box<Expr>>),
 }
@@ -180,6 +189,8 @@ pub(crate) enum Timing {
     Reads,
     /// `repeat (n) @(...)` on the right side of an assignment.
     Repeat(Box<Expr>, Box<Self>),
+    /// `##n`
+    Cycles(Box<Expr>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -229,8 +240,8 @@ pub(crate) struct CaseItem {
 pub(crate) enum StatementKind {
     Empty,
     Block(Option<Word>, Vec<Declaration>, Vec<Statement>),
-    /// `fork ... join`
-    Fork(Option<Word>, Vec<Declaration>, Vec<Statement>),
+    /// `fork ... join` and its relatives.
+    Fork(Option<Word>, Vec<Declaration>, Vec<Statement>, Join),
     /// `=` or `<=`, with the timing on its right side.
     Assign {
         assignment: Assignment,
@@ -254,6 +265,10 @@ pub(crate) enum StatementKind {
     /// `$name(...)`, where an argument can be empty.
     System(Word, Vec<Option<Expr>>),
     Disable(Word),
+    /// `disable fork`
+    DisableFork,
+    /// `wait fork`
+    WaitFork,
     /// `force` or the procedural `assign`.
     Hold {
         assignment: Assignment,
@@ -279,6 +294,193 @@ pub(crate) enum StatementKind {
     Checked(Check, Box<Statement>),
     /// `void'(f(x));`
     Discard(Expr),
+    /// The function of a value or of a scope alone, with its name in the text.
+    Method(Box<Expr>, Word),
+    /// `assert (condition) ... else ...`
+    Claim(Box<Claim>),
+}
+
+/// An assertion about a property.
+#[derive(Clone, Debug)]
+pub(crate) struct Rule {
+    /// Its kind, its name and what it does. The condition means nothing.
+    pub(crate) claim: Claim,
+    /// Its clock, or nothing if that is the default one.
+    pub(crate) events: Option<Vec<EventTerm>>,
+    /// `disable iff (condition)`
+    pub(crate) disable: Option<Expr>,
+    pub(crate) property: Property,
+    pub(crate) place: Place,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) enum Property {
+    /// The sequence is found from here on.
+    Sequence(Sequence),
+    /// It is never found from here on.
+    Not(Sequence),
+    /// `a |-> b`, or `a |=> b` if it does not overlap.
+    Implies(Sequence, bool, Box<Self>),
+    And(Vec<Self>),
+    If(Expr, Box<Self>, Option<Box<Self>>),
+}
+
+#[derive(Clone, Debug)]
+pub(crate) enum Sequence {
+    Value(Expr),
+    /// `a ##1 b ##2 c`
+    Chain(Option<Box<Self>>, Vec<(Span, Self)>),
+    Repeat(Box<Self>, Repetition, Span),
+    Throughout(Expr, Box<Self>),
+    Or(Vec<Self>),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Repetition {
+    /// `[*n]`
+    Straight,
+    /// `[->n]`
+    Goto,
+    /// `[=n]`
+    Loose,
+}
+
+/// `2:3` in the brackets of a sequence.
+#[derive(Clone, Debug)]
+pub(crate) struct Span {
+    pub(crate) least: Least,
+    pub(crate) most: SpanEnd,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) enum Least {
+    Zero,
+    One,
+    Value(Expr),
+}
+
+#[derive(Clone, Debug)]
+pub(crate) enum SpanEnd {
+    /// There is one number alone.
+    Same,
+    Value(Expr),
+    /// `$`
+    Open,
+}
+
+/// `clocking name @(posedge clk); ... endclocking`
+#[derive(Clone, Debug)]
+pub(crate) struct Clocking {
+    pub(crate) name: Option<Word>,
+    pub(crate) is_default: bool,
+    pub(crate) events: Vec<EventTerm>,
+    pub(crate) members: Vec<ClockMember>,
+    pub(crate) place: Place,
+}
+
+/// A signal of a clocking block.
+#[derive(Clone, Debug)]
+pub(crate) struct ClockMember {
+    pub(crate) direction: Direction,
+    pub(crate) input: Option<Skew>,
+    pub(crate) output: Option<Skew>,
+    pub(crate) name: Word,
+    /// What it stands for, if that has another name.
+    pub(crate) value: Option<Expr>,
+}
+
+/// How long before or after its event a clocking block looks or drives.
+#[derive(Clone, Debug)]
+pub(crate) enum Skew {
+    /// `#1step`: the value from before the present time.
+    Step,
+    Delay(Expr),
+}
+
+/// What a `fork` waits for: the end of all its parts, of the first one, or nothing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Join {
+    All,
+    Any,
+    None,
+}
+
+impl Statement {
+    /// The statements inside of it.
+    fn for_each_part<'s>(&'s self, visit: &mut impl FnMut(&'s Self)) {
+        match &self.kind {
+            StatementKind::Block(_, _, all) | StatementKind::Fork(_, _, all, _) => {
+                all.iter().for_each(visit);
+            }
+            StatementKind::If(_, yes, no) => {
+                visit(yes);
+                no.iter().for_each(|no| visit(no));
+            }
+            StatementKind::Case(_, _, items) => items.iter().for_each(|item| visit(&item.body)),
+            StatementKind::CaseInside(_, items) => items.iter().for_each(|(_, body)| visit(body)),
+            StatementKind::For { body, .. }
+            | StatementKind::While(_, body)
+            | StatementKind::Repeat(_, body)
+            | StatementKind::Forever(body)
+            | StatementKind::Timed(_, body)
+            | StatementKind::Wait(_, body)
+            | StatementKind::DoWhile(body, _)
+            | StatementKind::Foreach(_, _, body)
+            | StatementKind::Checked(_, body) => visit(body),
+            StatementKind::Loop(parts) => visit(&parts.body),
+            StatementKind::Claim(claim) => {
+                claim.pass.iter().chain(&claim.fail).for_each(visit);
+            }
+            _ => {}
+        }
+    }
+
+    /// Whether a `fork` is in it whose parts can still run when the statement has ended.
+    pub(crate) fn has_loose_fork(&self) -> bool {
+        let mut found = matches!(&self.kind, StatementKind::Fork(.., join) if *join != Join::All);
+        self.for_each_part(&mut |part| found = found || part.has_loose_fork());
+        found
+    }
+}
+
+/// An immediate assertion.
+#[derive(Clone, Debug)]
+pub(crate) struct Claim {
+    pub(crate) kind: ClaimKind,
+    pub(crate) when: Moment,
+    pub(crate) name: Option<Word>,
+    pub(crate) condition: Expr,
+    /// What happens if the condition is true, and if not.
+    pub(crate) pass: Option<Statement>,
+    pub(crate) fail: Option<Statement>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ClaimKind {
+    Assert,
+    Assume,
+    Cover,
+}
+
+impl ClaimKind {
+    /// What a message calls it.
+    pub(crate) const fn name(self) -> &'static str {
+        match self {
+            Self::Assert => "assertion",
+            Self::Assume => "assumption",
+            Self::Cover => "cover",
+        }
+    }
+}
+
+/// When a message about something counts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Moment {
+    Now,
+    /// When all signals have settled: `#0`.
+    Settled,
+    /// At the end of the point of time: `final`.
+    AtEnd,
 }
 
 /// The parts of a `for` statement.
@@ -317,8 +519,21 @@ impl Check {
 pub(crate) struct Range {
     pub(crate) left: Expr,
     pub(crate) right: Expr,
-    /// Whether the text has only a number of elements, as `[4]` for `[0:3]`.
-    pub(crate) is_length: bool,
+    pub(crate) form: RangeForm,
+}
+
+/// What stands in the brackets of a range.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum RangeForm {
+    /// Two ends.
+    Ends,
+    /// Only a number of elements, as `[4]` for `[0:3]`, or a type, which the keys of a map have.
+    /// The left end has what is there, and the right end one less.
+    Length,
+    /// `[]`
+    Open,
+    /// `[$]`, or `[$:9]` with the greatest index in the right end.
+    Queue { is_bounded: bool },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -395,6 +610,10 @@ pub(crate) enum Shape {
     Interface(Option<Word>, Option<Word>),
     Record(Arc<Record>),
     Enum(Arc<Enum>),
+    /// `string`
+    Text,
+    /// `mailbox #(type)`
+    Mailbox(Arc<Type>),
     /// `type(value)`
     Of(Arc<Expr>),
 }
@@ -658,6 +877,15 @@ pub(crate) enum Item {
     Initial(Statement),
     /// `always_comb` and its relatives, and `final`.
     Special(Special, Statement),
+    Clocking(Box<Clocking>),
+    /// The name of a `sequence` or `property`. Its text stands where it is used.
+    Sequence(Word),
+    /// `default clocking name;`
+    DefaultClocking(Word),
+    /// `default disable iff (condition);`
+    DefaultDisable(Expr),
+    /// `assert property (...)`
+    Rule(Box<Rule>),
     /// The views of an interface.
     Modports(Vec<Modport>),
     Function(Arc<Routine>),
@@ -707,6 +935,8 @@ pub(crate) enum Special {
     Latch,
     Registers,
     Final,
+    /// `$error(...);` outside of procedures, which speaks while the design is built.
+    Message,
 }
 
 impl Special {
@@ -716,6 +946,7 @@ impl Special {
             Self::Latch => "always_latch",
             Self::Registers => "always_ff",
             Self::Final => "final",
+            Self::Message => "a message",
         }
     }
 }
@@ -781,6 +1012,7 @@ pub(crate) struct Module {
 pub(crate) enum Form {
     Module,
     Interface,
+    Program,
     Package,
     /// Declarations outside of everything else.
     Unit,

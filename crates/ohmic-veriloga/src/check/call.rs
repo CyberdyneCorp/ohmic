@@ -484,7 +484,10 @@ impl Checker<'_> {
         }
         let word = self.plain_name(argument, "a parameter")?;
         match self.find(word)? {
-            Entity::Parameter(id) => Ok(ExprKind::IsGiven(id)),
+            Entity::Parameter(id) => Ok(match self.given.get(&id) {
+                Some(is_given) => ExprKind::Integer((*is_given).into()),
+                None => ExprKind::IsGiven(id),
+            }),
             other => Err(self.wrong_kind(word, other, "a parameter")),
         }
     }

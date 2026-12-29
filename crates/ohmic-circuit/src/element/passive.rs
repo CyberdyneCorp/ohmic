@@ -6,7 +6,7 @@ use ohmic_base::{Dialect, Span, Unknown};
 use ohmic_device::{ElementKind, ModelCard, ParamSet, ParamValue};
 use ohmic_syntax::{Value, Word};
 
-use super::{Accepted, NOTHING, Parts};
+use super::{Accepted, NOTHING, Parts, coil};
 use crate::code;
 use crate::elaborate::Elaborator;
 use crate::link::Link;
@@ -87,8 +87,15 @@ impl Elaborator {
         let around = self.parasitics(&mut parts, &["rser", "rpar", "cpar"])?;
         let Passive { ends, value, model, params } =
             self.passive(&mut parts, &["l", "inductance"], "l", &INDUCTOR)?;
-        let Some(mut value) = value else {
-            self.too_short(&parts);
+        let is_known =
+            value.is_some() || model.as_ref().is_some_and(|card| card.params.get("ind").is_some());
+        if is_known && params.get("nt").is_some() {
+            let message = "`nt` has no effect beside the value of the inductance";
+            self.scopes.warn(code::INFORMATION_IGNORED, message, parts.span);
+        }
+        let of_model = || model.as_ref().and_then(|card| coil::inductance(card, &params));
+        let Some(mut value) = value.or_else(of_model) else {
+            self.no_inductance(&parts, model.as_deref());
             return None;
         };
         let of_this = |change: &mut (String, f64)| change.0 == parts.name;
@@ -97,6 +104,16 @@ impl Elaborator {
         }
         let ends = self.add_parasitics(&parts, ends, &around, params.number("m"))?;
         self.finish(parts, ElementKind::Inductor { value }, &ends, model, params, Link::None)
+    }
+
+    fn no_inductance(&mut self, parts: &Parts<'_>, model: Option<&ModelCard>) {
+        let Some(card) = model else { return self.too_short(parts) };
+        let message = format!(
+            "neither this element nor its model `{}` gives an inductance: `ind`, or `nt`, `length` \
+             and `dia` or `csect`",
+            card.name
+        );
+        self.scopes.error(code::INCOMPLETE_ELEMENT, message, parts.span);
     }
 
     /// Reports the magnetic core that `LTspice` lets an inductor have.
@@ -177,6 +194,11 @@ impl Elaborator {
         }
         for (name, coefficient) in ["tc1", "tc2"].into_iter().zip(coefficients) {
             params.set(name, ParamValue::Number(coefficient));
+        }
+        if let Some(card) = &model
+            && let Some(defaults) = self.scopes.card_defaults.get(&card.name)
+        {
+            defaults.apply_own(&mut params);
         }
         self.multiply(parts, &mut params)?;
         Some(Passive { ends, value, model, params })

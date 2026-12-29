@@ -106,15 +106,20 @@ export class Step {
   }
 }
 
-function newsOf({ status }: SimulationResult): string {
-  if (status === "done") return "Finished";
-  if (status === "unloaded") return UNLOADED;
+/** Errors of a finished simulation are what test benches in it found. */
+const errorsOf = ({ diagnostics }: SimulationResult) => diagnostics.filter(({ severity }) => severity === "error").map(({ message }) => message);
+
+function newsOf(result: SimulationResult): string {
+  if (result.status === "done") return errorsOf(result).length > 0 ? "Finished, and a test has failed" : "Finished";
+  if (result.status === "unloaded") return UNLOADED;
   return "The simulation ended with an error";
 }
 
-function messagesOf({ status, diagnostics, points, message }: SimulationResult): string[] {
-  if (status === "done" || status === "unloaded") return [];
-  const told = diagnostics.filter(({ severity }) => severity === "error").map(({ message }) => message);
+function messagesOf(result: SimulationResult): string[] {
+  const { status, points, message } = result;
+  const told = errorsOf(result);
+  if (status === "done") return told;
+  if (status === "unloaded") return [];
   const failed = points.flatMap(({ error, analyses }) => [error, ...analyses.map(({ error }) => error)]);
   return [...told, ...failed, message].filter((text) => typeof text === "string" && text !== "") as string[];
 }

@@ -1,0 +1,268 @@
+# Chapters 4 and 5 of the manual: sources.
+
+[[group]]
+chapter = "4.1"
+title = "Independent sources"
+deck = '''
+v1 a 0 ITEM
+r1 a 0 1k
+i1 0 b ITEM
+r2 b 0 1
+.tran 10u 5m'''
+entries = [
+  { name = "`dc`", item = "dc 2", what = "A constant value" },
+  { name = "`ac` with size and phase", what = "The signal of `.ac`", deck = '''
+v1 a 0 1 ac 0.333 45
+i1 0 b ac 2 -30
+r1 a b 1k
+.ac dec 3 1 10''' },
+  { name = "`ac` alone", what = "Has the size 1", deck = '''
+v1 a 0 1 ac
+r1 a 0 1k
+.ac dec 3 1 10''' },
+  { name = "`distof1`, `distof2`", what = "The signals of `.disto`", deck = '''
+v1 a 0 0.6 distof1 0.1 -90 distof2 0.01
+r1 a b 1k
+d1 b 0 dm
+.model dm d(is=1e-14 cjo=1p)
+.disto dec 2 1k 100k 0.9''' },
+  { name = "`pulse`", item = "pulse(-1 1 100u 10u 20u 500u 1m)", what = "Pulses again and again" },
+  { name = "`pulse` with fewer numbers", item = "pulse(0 1)", what = "The rest follows from the step and the end of `.tran`" },
+  { name = "`pulse` with the number of pulses", item = "pulse(-1 1 100u 10u 20u 500u 1m 2)", what = "Ends after so many" },
+  { name = "`sin`", item = "sin(0.1 1 1k 200u 300 45)", what = "With delay, damping and phase" },
+  { name = "`sin` with fewer numbers", item = "sin(0 1)", what = "One period up to the end" },
+  { name = "`exp`", item = "exp(-4 -1 200u 300u 2m 400u)", what = "Rises and falls with time constants" },
+  { name = "`exp` with fewer numbers", what = "The rest follows from the step", tolerance = 0.03, deck = '''
+v1 a 0 exp(0 1)
+r1 a 0 1k
+.tran 10u 100u 0 0.2u''' },
+  { name = "`pwl`", item = "pwl(0 -7 1m -7 1.1m -3 1.7m -3 1.8m -7 5m -7)", what = "Straight lines between points" },
+  { name = "`pwl` with `r=` and `td=`", tolerance = 0.03, what = "Repeats from a point on, and starts later", deck = '''
+v1 a 0 pwl(0 0 0.5m 1 1m 0.5 1.2m 0) r=0.5m td=0.3m
+r1 a 0 1k
+.tran 10u 5m''' },
+  { name = "`r=` and `td=` of a current source", tolerance = 0.03, what = "The manual has them for voltage sources only", deck = '''
+i1 0 a pwl(0 0 0.5m 1 1m 0.5 1.2m 0) r=0.5m td=0.3m
+r1 a 0 1
+.tran 10u 5m''' },
+  { name = "`sffm`", item = "sffm(0.2 2 2k 3 400 0.5m 10 20)", what = "A sine whose frequency is modulated" },
+  { name = "`am`", item = "am(0.5 2 1.8 200 3k 1m 10 20)", what = "A sine whose size is modulated" },
+  { name = "`trnoise`", deck = '''
+v1 a 0 dc 1 trnoise(1m 10u 0 0)
+r1 a 0 1k
+.tran 10u 5m''', what = "Noise over time: white, `1/f` and random telegraph signals. The numbers are random" },
+  { name = "`trrandom`", tolerance = 0.03, item = "trrandom(1 100u 0 0 0.5)", what = "Steps to random values of a given distribution" },
+  { name = "`external`", item = "dc 0 external", verdict = "left out", why = "A value from the program that has ngspice as a library. The Rust and Python interfaces of Ohmic change sources instead", what = "Takes the value from the calling program" },
+  { name = "Phase of `pulse`", verdict = "different", why = "The eighth number is always the number of pulses, as in ngspice without this mode", init = "set ngbehavior=xs", item = "pulse(-1 1 0 10u 10u 500u 1m 45)", what = "The eighth number is an angle in the dialect of XSPICE" },
+  { name = "`portnum`, `z0`", what = "A port for S-parameters, with its impedance in series", deck = '''
+v1 a 0 dc 0 ac 1 portnum 1 z0 100
+v2 b 0 dc 0 ac 0 portnum 2
+r1 a b 30
+c1 b 0 1n
+.sp dec 3 1meg 100meg''' },
+  { name = "`file= snd`", verdict = "missing", why = "Convert the file to numbers for `filesource`", item = "dc 0 file in.wav snd(0 0 0.5 0 0 32)", what = "The waveform of a sound file" },
+]
+
+[[group]]
+chapter = "4.2"
+title = "Controlled sources"
+entries = [
+  { name = "`G`", what = "A current from a voltage", deck = '''
+v1 a 0 2 ac 1
+g1 0 b a 0 0.1 m=2
+r1 b 0 10
+.op''' },
+  { name = "`E`", what = "A voltage from a voltage", deck = '''
+v1 a 0 2
+e1 b 0 a 0 3
+r1 b 0 10
+.op''' },
+  { name = "`F`", what = "A current from a current", deck = '''
+v1 a 0 2
+r1 a c 1k
+vs c 0 0
+f1 0 b vs 5 m=2
+r2 b 0 10
+.op''' },
+  { name = "`H`", what = "A voltage from a current", deck = '''
+v1 a 0 2
+r1 a c 1k
+vs c 0 0
+h1 b 0 vs 0.5k
+r2 b 0 10
+.op''' },
+  { name = "`poly` of `E` and `G`", what = "Polynomials of one or more voltages", deck = '''
+v1 a 0 2
+v2 b 0 3
+e1 c 0 poly(2) a 0 b 0 0 1 2 0.5 0.3 0.1
+g1 0 d poly(1) a 0 1 2 3
+r1 c 0 10
+r2 d 0 10
+.op''' },
+  { name = "`poly` of `F` and `H`", what = "The same for currents", deck = '''
+v1 a 0 2
+r1 a 0 1
+f1 0 c poly(1) v1 1 2 3
+h1 d 0 poly(2) v1 v1 0 1 2 0.5
+r2 c 0 10
+r3 d 0 10
+.op''' },
+]
+
+[[group]]
+chapter = "5.1"
+title = "Behavioural sources"
+entries = [
+  { name = "`B` with `v=`", what = "A voltage from an expression", deck = '''
+v1 a 0 2
+b1 b 0 v=v(a)^2+v(a,0)*3
+r1 b 0 10
+.op''' },
+  { name = "`B` with `i=`", what = "A current from an expression", deck = '''
+v1 a 0 2
+r2 a 0 1k
+b1 0 b i=1m*v(a)+i(v1)
+r1 b 0 10
+.op''' },
+  { name = "`tc1= tc2= temp= dtemp=`", what = "How it changes with the temperature", deck = '''
+v1 a 0 2
+b1 b 0 v=v(a) tc1=1m tc2=100u dtemp=50
+r1 b 0 10
+.op''' },
+  { name = "`m=`", what = "Several of it", deck = '''
+v1 a 0 2
+b1 0 b i=1m*v(a) m=3
+r1 b 0 10
+.op''' },
+  { name = "`time`", what = "The time of `.tran`", deck = '''
+b1 b 0 v=sin(6283*time)
+r1 b 0 10
+.tran 10u 1m''' },
+  { name = "`temper`", what = "The temperature", deck = '''
+b1 b 0 v=temper
+r1 b 0 10
+.temp 60
+.op''' },
+  { name = "`hertz`", what = "The frequency of `.ac`", deck = '''
+v1 a 0 dc 0 ac 1
+b1 b 0 v=hertz*v(a)
+b3 c 0 v=6.283e3/(hertz+6.283e3)*v(a)
+r1 b 0 10
+r2 c 0 10
+.ac lin 10 100 1k''' },
+  { name = "`i(device)`", verdict = "missing", why = "Put a voltage source of 0 V in series", what = "The current of any element, not only of voltage sources", deck = '''
+v1 a 0 2
+r2 a 0 1k
+b1 b 0 v=1k*i(r2)
+r1 b 0 10
+.op''' },
+  { name = "`pwl(...)`", what = "Straight lines between points, which go on at both ends", deck = '''
+v1 a 0 0
+b1 b 0 v=pwl(v(a), -4,0, -2,2, 2,4, 4,5, 6,5)
+r1 b 0 10
+.dc v1 -6 8 0.5''' },
+  { name = "`pwl(time, ...)`", what = "The same over time, also in a resistor", deck = '''
+v1 a 0 9
+r1 a 0 r=pwl(time, 0,1, 7m,1, 8m,1.19, 14m,1.19, 15m,1, 15.1m,1)
+.tran 100u 20m''' },
+  { name = "`ddt(x)`", what = "The derivative by time", verdict = "better", why = "In ngspice a difference that lags by a step", deck = '''
+v1 a 0 sin(0 1 1k)
+b1 b 0 v=ddt(v(a))/6283
+r1 b 0 10
+.tran 50u 2m''' },
+]
+
+[[group]]
+chapter = "5.1.1"
+title = "Functions in behavioural sources"
+deck = '''
+v1 x 0 0
+v2 y 0 1.5
+b1 out 0 v=ITEM
+r1 out 0 1k
+.dc v1 -2.5 2.5 0.25'''
+entries = [
+  { name = "`+ - * /`", item = "v(x)+v(y)*2-v(x)/v(y)", what = "The usual operations" },
+  { name = "`sin cos tan`", item = "sin(v(x))+cos(v(x))*tan(v(y))", what = "Of an angle in radians" },
+  { name = "`asin acos atan`", item = "asin(v(x)/3)+2*acos(v(x)/3)+4*atan(v(x))", what = "The angles of these values" },
+  { name = "`sinh cosh tanh`", item = "sinh(v(x))+2*cosh(v(x))+4*tanh(v(x))", what = "Hyperbolic functions" },
+  { name = "`asinh acosh atanh`", item = "asinh(v(x))+2*acosh(4+v(x))+4*atanh(v(x)/3)", what = "Their inverse" },
+  { name = "`exp`", item = "exp(v(x))", what = "The power of e" },
+  { name = "`exp` above 14", item = "exp(8*v(x))", what = "Goes on in a straight line, so that no number gets too large" },
+  { name = "`ln`, `log`, `log10`", item = "ln(3+v(x))+10*log(3+v(x))+100*log10(3+v(x))", what = "Logarithms" },
+  { name = "`ln` of a negative number", item = "ln(v(x)+0.1)", ohmic = "error", ngspice = "out of range for ln", what = "Neither program finds a solution" },
+  { name = "`sqrt` of a negative number", item = "sqrt(v(x))", ohmic = "error", ngspice = "out of range for sqrt", what = "Neither program finds a solution" },
+  { name = "`abs`", item = "abs(v(x))", what = "Without the sign" },
+  { name = "`u`", item = "u(v(x))", what = "0 below zero, 0.5 at zero and 1 above" },
+  { name = "`u2`", item = "u2(v(x))", what = "The number itself between 0 and 1" },
+  { name = "`uramp`", item = "uramp(v(x))", what = "0 below zero, and the number itself above" },
+  { name = "`floor`, `ceil`", item = "floor(v(x)+0.1)+10*ceil(v(x)+0.1)", what = "The whole number below and above" },
+  { name = "`int`", verdict = "better", why = "ngspice 47 does not know it", item = "int(v(x)+0.1)", what = "The whole number towards zero" },
+  { name = "`nint`", item = "nint(v(x)+0.1)", what = "The next whole number" },
+  { name = "`min`, `max`", item = "min(v(x),v(y))+10*max(v(x),v(y))", what = "The smaller and the larger of two" },
+  { name = "`sgn`", item = "sgn(v(x))", what = "The sign" },
+  { name = "`pow`", item = "pow(v(x),3)", what = "The power of the size of a number" },
+  { name = "`**` and `^`", item = "v(x)**3+v(x)^2", what = "The same" },
+  { name = "`pwr`", item = "pwr(v(x),3)", what = "The power with the sign of the number" },
+  { name = "`limit`", verdict = "better", why = "ngspice gives 0", item = "limit(v(x),-1,1)", what = "Keeps a number between two others" },
+  { name = "`= <> != < <= > >=`", item = "(v(x)==1)+2*(v(x)!=1)+4*(v(x)<1)+8*(v(x)<=1)+16*(v(x)>1)+32*(v(x)>=1)", what = "Comparisons" },
+  { name = "`&& || !`", item = "((v(x)>1)&&(v(y)>1))+2*((v(x)>1)||(v(x)<0))+4*(!(v(x)>1))", what = "Logic" },
+  { name = "`? :`", item = "v(x)>1 ? 5 : v(x)<0 ? 3 : 4", what = "One of several values" },
+  { name = "`-` before a power", item = "-v(x)^2", what = "Whether the sign or the power comes first" },
+  { name = "`pi`, `e`, `boltz` and others", item = "pi+e*v(x)", what = "Constants" },
+]
+
+[[group]]
+chapter = "5.2"
+title = "E and G with expressions"
+entries = [
+  { name = "`vol='expression'` of `E`", what = "As `B` with `v=`", deck = '''
+v1 a 0 2
+e1 b 0 vol='v(a)*v(a)-1'
+r1 b 0 10
+.op''' },
+  { name = "`value={expression}`", what = "The same, also without `=`", deck = '''
+v1 a 0 2
+e1 b 0 value={v(a)*v(a)-1}
+e2 c 0 value {v(a)*3}
+g1 0 d value={v(a)*1m}
+r1 b 0 10
+r2 c 0 10
+r3 d 0 10
+.op''' },
+  { name = "`cur='expression'` of `G`", what = "As `B` with `i=`", deck = '''
+v1 a 0 2
+g1 0 b cur='v(a)*v(a)-1' m=2
+r1 b 0 10
+.op''' },
+  { name = "`table {x} = (x,y) ...`", what = "Straight lines between points, and constant outside", deck = '''
+v1 a 0 0
+e1 b 0 table {v(a)} = (-1,0) (0,2) (1,3)
+g1 0 c table {v(a)} = (-1,0) (0,2) (1,3)
+r1 b 0 10
+r2 c 0 10
+.dc v1 -2 2 0.1''', tolerance = 0.03 },
+  { name = "`table=` after two nodes", what = "The same with the voltage between these", deck = '''
+v1 a 0 0
+e1 b 0 a 0 table=(0, 0, 1, 1, 2, 4)
+r1 b 0 10
+.dc v1 -1 3 0.25''', tolerance = 0.03 },
+  { name = "`laplace {x} {ratio}`", verdict = "better", why = "ngspice wants the code model `s_xfer` in its place", what = "A transfer function, which ngspice has only as `s_xfer`", deck = '''
+v1 a 0 dc 0 ac 1
+e1 b 0 laplace {v(a)} {5*(s/100+1)/(s^2/42000+s/60+1)}
+r1 b 0 10
+.ac dec 5 1 1k''' },
+  { name = "`freq {x} = ...`", verdict = "better", why = "ngspice 47 stops with an error at this form", what = "A transfer function from a table over frequency", deck = '''
+v1 a 0 dc 0 ac 1
+e1 b 0 freq {v(a,0)}= db (1,0,0) (1k,-20,-90) (1meg,-60,-180)
+r1 b 0 10
+.ac dec 1 1 1meg''' },
+  { name = "`and(n) or(n) nand(n) nor(n)`", what = "Tables whose input is the smallest or largest of some voltages", deck = '''
+v1 a 0 0
+v2 b 0 2
+e1 c 0 and(2) a 0 b 0 (0.5,0) (2.5,5)
+e2 d 0 or(2) a 0 b 0 (0.5,0) (2.5,5)
+r1 c 0 10
+r2 d 0 10
+.dc v1 -1 4 0.1''' },
+]

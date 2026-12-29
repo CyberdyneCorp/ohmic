@@ -41,7 +41,7 @@ A job is `queued`, `running`, and then one of these:
 
 | State | Meaning |
 | --- | --- |
-| `done` | Every analysis finished. `warnings` lists what to know about the results, such as [voltages that nothing decides](accuracy.md#parts-without-a-path-to-ground) |
+| `done` | Every analysis finished. `warnings` lists what to know about the results, such as [voltages that nothing decides](accuracy.md#parts-without-a-path-to-ground). One with `"severity": "error"` says that a [test bench](systemverilog.md#assertions-and-messages) found an error |
 | `failed` | An analysis failed, or the job reached a limit. `error` and `failures` say why |
 | `invalid` | The netlist has errors, which `diagnostics` lists |
 | `cancelled` | A client or the end of the server stopped it |

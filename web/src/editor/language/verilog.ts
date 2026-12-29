@@ -15,7 +15,7 @@ const KINDS: Record<string, Kind> = { v: "digital", vams: "mixed", sv: "system",
 const SHARED =
   "begin case default else end endcase endfunction endmodule for function if inout input integer localparam module " +
   "output parameter repeat while";
-const ANALOG = "aliasparam analog branch electrical exclude from ground inf or real string";
+const ANALOG = "aliasparam analog branch defparam electrical exclude from ground inf or real string";
 const DIGITAL =
   "always and assign automatic buf bufif0 bufif1 casex casez cmos deassign defparam disable edge endgenerate " +
   "endprimitive endspecify endtable endtask event force forever fork generate genvar highz0 highz1 ifnone initial " +

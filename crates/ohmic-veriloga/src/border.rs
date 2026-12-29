@@ -22,7 +22,8 @@ pub const CHANGE: &str = "a change of";
 pub const MOVED: &str = "a move of";
 
 /// A module inside of the module begins: this, its name and a semicolon. Statements up to the
-/// next one of these have unnamed branches of their own.
+/// next one of these have unnamed branches of their own. `%m` in a text writes the name after
+/// that of the element, up to ` #`, behind which a number may keep equal names apart.
 pub const PART: &str = "a part";
 
 /// The variables that both halves use.
@@ -48,7 +49,7 @@ pub fn compile_tokens(
     let mut problems: Vec<Problem> = Vec::new();
     let lexemes: Vec<Lexeme> = tokens.iter().map(|token| lexeme(token, &mut names)).collect();
     let mut modules = match parse::parse(&lexemes, &names) {
-        Ok(tree) => check::check(&tree, &names, limits, border, &mut problems),
+        Ok(tree) => check::check(tree, &mut names, limits, border, &mut problems),
         Err(problem) => {
             problems.push(*problem);
             Vec::new()

@@ -159,7 +159,7 @@ fn set(out: &mut String, plot: &Plot, vectors: &[Vector], page: Page) {
 }
 
 /// The list of vectors of a plot.
-pub(crate) fn listing(plot: &Plot) -> String {
+pub(crate) fn listing(plot: &Plot, by_name: bool) -> String {
     if plot.vectors.is_empty() {
         return "There are no vectors currently active.\n".to_owned();
     }
@@ -168,7 +168,8 @@ pub(crate) fn listing(plot: &Plot) -> String {
         plot.title, plot.id, plot.kind, plot.date
     );
     let scale = plot.scale().map(|scale| scale.name.as_str());
-    for vector in plot.sorted() {
+    let vectors = if by_name { plot.sorted() } else { plot.vectors.iter().collect() };
+    for vector in vectors {
         out.push_str(&described(vector, scale == Some(&vector.name)));
     }
     out

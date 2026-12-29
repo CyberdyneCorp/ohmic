@@ -256,7 +256,10 @@ pub(crate) fn induced_transfer(
     let induced = generator.induced.as_ref()?;
     let turn = TAU * frequency * induced.delay;
     let share = turn / turn.hypot(1.0);
-    let transfer = adjoint[induced.to.index()] - adjoint[induced.from.index()];
+    let [first, second] = induced
+        .paths()
+        .map(|([from, to], share)| (adjoint[to.index()] - adjoint[from.index()]) * share);
+    let transfer = first + second;
     Some(transfer * Complex64::new(0.0, share * induced.white.sqrt()))
 }
 

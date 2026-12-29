@@ -4,8 +4,8 @@
 //! turns the error of a large current or charge into a large voltage. The
 //! iterations cannot see this, as they may repeat the same error.
 
-use ohmic_base::SimError;
-use ohmic_device::{Topology, UnknownKind, scatter};
+use ohmic_base::{PeriodicFailure, SimError};
+use ohmic_device::{Topology, scatter};
 
 /// The largest effect of rounding errors on an unknown, in units of its
 /// tolerance. The estimate is one of the usual size, not a bound, but takes each
@@ -16,7 +16,7 @@ pub(crate) const LARGEST_EFFECT: f64 = 1.0;
 /// between two nodes follows from the difference of their voltages, and only
 /// this product has a rounding error that counts.
 pub(crate) fn factor(topology: &Topology, x: &[f64], (row, column): (usize, usize)) -> f64 {
-    let is_node = |unknown: usize| topology.unknowns[unknown].kind == UnknownKind::Voltage;
+    let is_node = |unknown: usize| topology.unknowns[unknown].is_voltage();
     if is_node(row) && is_node(column) { x[column] - x[row] } else { x[column] }
 }
 
@@ -28,12 +28,7 @@ pub(crate) fn digit(key: usize) -> f64 {
 
 /// The refusal of a result with such an `effect` on `unknown`. An empty name
 /// stands for the frequency.
-pub(crate) fn refusal(statement: &str, unknown: &str, effect: f64) -> SimError {
-    let quantity =
-        if unknown.is_empty() { "the frequency".to_owned() } else { format!("`{unknown}`") };
-    SimError::Request(format!(
-        "`{statement}`: rounding errors decide {quantity}: they are worth about {effect:.1e} \
-         times its tolerance. Something holds it too weakly next to the large currents or \
-         charges around it; a resistance to ground helps"
-    ))
+pub(crate) fn refusal(unknown: &str, effect: f64) -> SimError {
+    let unknown = (!unknown.is_empty()).then(|| unknown.to_owned());
+    PeriodicFailure::Rounding { unknown, effect }.into()
 }

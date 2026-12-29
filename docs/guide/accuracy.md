@@ -15,15 +15,18 @@ A simulation stops improving a solution when it is within tolerance. `.options` 
 | `maxord` | 2 | Highest order of integration, up to 6 with `gear` |
 | `moscharge` | `meyer` | [Gate charge](#gate-charge) of MESFETs and of MOS levels 1 to 3, 6 and 9: `meyer` as in ngspice, or `conserving` |
 | `wnflag` | 0, or 1 in the hspice dialect | With 1, the [bin](netlist.md#models-in-bins) of a BSIM4 transistor follows from `w/nf` |
+| `rshunt`, `cshunt` | none | A resistor in ohms and a capacitor in farads from every node of the netlist to ground, but not from those inside a device; 0 stands for none |
+| `rseries` | none | A resistor in ohms in series with every inductor |
+| `defw`, `defl`, `defad`, `defas` | those of the model | Sizes of MOSFETs that give none, except for the BSIM models |
 | `temp`, `tnom` | 27 °C | Circuit temperature, and the temperature at which model parameters hold |
 | `dialect` | `ngspice` | The [language](dialects.md) of the netlist: `ngspice`, `hspice`, `pspice` or `ltspice` |
 | `seed` | 1 | What [random values](netlist.md#random-values) start from: a whole number |
 
 The defaults are those of ngspice, which has no `moscharge` and no `dialect`. Other ngspice options have no effect and give a warning. Some of them are often used:
 
-- `rshunt`, `gshunt` and `cshunt`: put a large resistor or a small capacitor from the node to ground where you need one.
+- `gshunt`: take `rshunt`, its reciprocal.
+- `autostop`: the analysis goes on to its end.
 - `savecurrents`: name the currents with `.save`, as in [`@r1[i]`](netlist.md#quantities-of-devices).
-- `defw`, `defl`, `defad`, `defas`: give the sizes on each transistor.
 
 ## What to expect
 
@@ -156,12 +159,33 @@ every pin, temperature from -50 to 150 °C and size, of both polarities. `tools/
 | BSIM3SOI PD, level 57 | 1,350 | 2e-5 |
 | BSIM3SOI DD, level 56 | 1,800 | 1e-7, and 2.5e-4 on cards with a negative `rdsw` |
 | BSIM3SOI FD, level 55 | 1,500 | 7e-7 |
+| HiSIM2, level 68 | 2,000 | 4e-7 on 1,000 cards with one parameter in twenty changed, 1e-3 on 1,000 with one in three, but for one gate current of 48 pA in place of 39 pA |
+| HiSIM2 with a doped channel | 2,000 | 5e-5 and 2e-4, in the same way |
+| HiSIM_HV 2.2.0, level 73 | 1,991 | 3e-6 on 1,000 cards with one parameter in twenty changed. On 991 with one in three 1e-3, but for three currents below 5 pA with up to 6e-3, and two cards with more than one operating point |
+| HiSIM_HV with a doped channel | 1,962 | 1e-3, but for six currents below 2 nA with up to 1.2e-2 |
+| HiSIM_HV that heats itself, with a substrate node | 1,992 | 1e-6 and 1e-3, in the same way, but for one gate current of 31 pA with 2e-3 |
 | HICUM Level 2 | 1,200 | 1e-3, but for some ten cards in avalanche breakdown, where the two programs may find different solutions |
 | MESFET, levels 2 to 4 | 1,400 | 2e-4 |
 | HFET, levels 5 and 6 | 1,100 | 2e-5, but for one card with amperes at the gate |
 
 - **Conductances, capacitances and noise** differ more often, on 1 to 84 % of the cards, and on all of levels 55 and 56 for the
   substrate. Where that was followed up, the currents of ngspice itself, over a small step of a voltage or during a ramp, agreed with Ohmic: see [differences](differences-from-ngspice.md#different-results).
+- **HiSIM2** was also compared with ngspice on the 120 cases of its test suite, with version 2.8.0 on their cards. Currents agree within
+  4.3e-12 and noise within 3.5e-7. In 109 cases everything agrees. In three ngspice finds no operating point, and in eight its conductances or
+  capacitances by the bulk or at the gate differ, by up to 0.6 for the smallest. The reference values of the suite are of version 2.7.0, and ngspice departs
+  from them itself. On the random cards 0.4 to 6 % have a conductance, a capacitance, noise or, during a ramp, a current that differs by more than
+  1e-3 (1e-2 for the ramp), mostly far below the largest of the card. Another 7 to 35 % differ only where the conductances or capacitances of ngspice are not
+  the slopes of its own currents and charges. Ohmic stops in 7 of the 4,000 ramps, at tolerances of 1e-7, and ngspice gives no ramp or no noise for 1,206 of them.
+  The inverter and ring oscillator of the examples agree to 2e-4 of the signal range and to 7e-6 of the period.
+- **HiSIM_HV** was also compared on the 106 cases of the test suite for version 2 in ngspice, with 2.2.0 on their cards. In 103 cases everything agrees: currents within
+  2.6e-5, capacitances within 3.6e-5. In two, `coign=1` is on, whose noise [does not reach the gate](differences-from-ngspice.md#different-results) in ngspice, and in one a
+  conductance of 0.08 pS differs. The reference values are of version 2.1.0: both programs differ from them by the same amounts, up to 1 % for most drain currents and 7 % with `coisti=1`,
+  and more for conductances and for currents below 1 pA. In 14 cases the table has another number of rows, and was not compared.
+  On the random cards 0.5 to 13 % have a conductance, a capacitance, noise or a current during a ramp that differs, by the same limits as for HiSIM2. Another 5 to 46 % differ only where
+  the conductances or capacitances of ngspice are not the slopes of its own currents and charges. Those with large differences that were followed up had a cause in the list of
+  [differences](differences-from-ngspice.md#different-results), several operating points, or ramps that came together with smaller steps; not all were. With tolerances of 1e-7 Ohmic stops in
+  14 ramps that ngspice finishes, and finds no operating point for one card that ngspice solves. With a `reltol` of 1e-3 or 1e-5 it finishes them all. ngspice gives no ramp or no noise for 844 of the cards.
+  The 40 V switch of the examples agrees to 6e-7 of the signal range in `.dc`, 1e-9 in `.ac`, 2e-8 in `.noise`, and 4e-4 in `.tran`, with tight tolerances.
 - **HICUM** was also compared with the results that its authors publish for version 2.4.0. With their physical constants currents agree to
   8e-8, small-signal values to 1e-9 and noise to 3e-11; with those of Ohmic, which are newer, to 0.3 %.
 - **Transistors on an insulator** with a floating body, with six or seven nodes, and with `rbodymod=1` in reverse were compared on some 200 cards each:

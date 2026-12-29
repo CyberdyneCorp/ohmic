@@ -51,6 +51,7 @@ pub use batch::{
     solve_operating_points, write_operating_point,
 };
 pub use dc::Recompile;
+pub use tran::paused::{PausedTransient, Pauses, begin_transient, resume_transient};
 
 /// Whether `.noise` over these frequencies has totals, which takes two of them.
 #[must_use]
@@ -77,7 +78,7 @@ pub fn has_noise_totals(sweep: &FrequencySweep) -> bool {
 /// `run.observer` gets each warning once, even if many points give it.
 pub fn run(circuit: &mut Circuit, spec: &AnalysisSpec, run: &mut Run<'_>) -> SimResult<()> {
     validate(circuit)?;
-    let mut observer = Once { observer: &mut *run.observer, seen: Vec::new() };
+    let mut observer = Once::new(&mut *run.observer);
     let run = &mut Run { sink: &mut *run.sink, observer: &mut observer, cancel: run.cancel };
     match spec {
         AnalysisSpec::Op => op::run(circuit, run),
@@ -115,7 +116,7 @@ pub fn run_dc_with(
     run: &mut Run<'_>,
 ) -> SimResult<()> {
     validate(circuit)?;
-    let mut observer = Once { observer: &mut *run.observer, seen: Vec::new() };
+    let mut observer = Once::new(&mut *run.observer);
     let mut run = Run { sink: &mut *run.sink, observer: &mut observer, cancel: run.cancel };
     dc::run(circuit, sweeps, Some(recompile), &mut run)
 }
@@ -131,6 +132,12 @@ pub fn transient_table(circuit: &Circuit) -> TableInfo {
 struct Once<'a> {
     observer: &'a mut dyn Observer,
     seen: Vec<SimWarning>,
+}
+
+impl<'a> Once<'a> {
+    fn new(observer: &'a mut dyn Observer) -> Self {
+        Self { observer, seen: Vec::new() }
+    }
 }
 
 impl Observer for Once<'_> {

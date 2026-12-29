@@ -101,6 +101,10 @@ impl<'a> Scanner<'a> {
             return Some(inside);
         }
         self.at = start;
+        if let Some(named) = self.named_output() {
+            return Some(named);
+        }
+        self.at = start;
         let word = self.word();
         if word.is_some() && self.card.text()[..self.at].ends_with(char::is_whitespace) {
             // `all (v(a)+v(b))` is no call.
@@ -114,6 +118,21 @@ impl<'a> Scanner<'a> {
         // `+v(a)` and `(v(a))` do not name a signal.
         let is_signal = expr.is_signal() && !text.starts_with(['+', '(']);
         (expr.has_probes() && !is_signal).then(|| Arg::Output(Arc::new(expr), text))
+    }
+
+    /// `name=par('expression')` gives the result a name.
+    fn named_output(&mut self) -> Option<Arg> {
+        let name = self.word()?;
+        if !self.take('=') {
+            return None;
+        }
+        let start = self.at;
+        let is_wrapped = self.word().is_some_and(|word| word.text == "par");
+        self.at = start;
+        match self.quoted_output().filter(|_| is_wrapped)? {
+            Arg::Output(expr, _) => Some(Arg::Output(expr, name.text)),
+            _ => None,
+        }
     }
 
     /// `{expression}`, `'expression'` or `par('expression')`.
@@ -409,6 +428,9 @@ impl<'a> Scanner<'a> {
             let expr = self.expression()?;
             return Ok(Arg::Assign(key, vec![Value::Expr(Arc::new(expr))]));
         }
+        if let Some(choice) = self.unquoted_choice(&key) {
+            return Ok(Arg::Assign(key, vec![choice]));
+        }
         let mut values = Vec::new();
         if self.take('[') {
             while !self.take(']') {
@@ -443,6 +465,22 @@ impl<'a> Scanner<'a> {
                 return Ok(Arg::Assign(key, values));
             }
         }
+    }
+
+    /// The value of `r = (time<1m ? {a} : b)`, which ngspice reads without quotes.
+    fn unquoted_choice(&mut self, key: &Key) -> Option<Value> {
+        let is_value = matches!(key.name.text.as_str(), "r" | "c") && key.arguments.is_empty();
+        if !is_value || !self.rest().contains('?') {
+            return None;
+        }
+        let start = self.at;
+        let expr = self.expression().ok();
+        let text = &self.card.text()[start..self.at];
+        let found = expr.filter(|_| text.contains('?') && !text.starts_with(['{', '\'', '"']));
+        if found.is_none() {
+            self.at = start;
+        }
+        found.map(|expr| Value::Expr(Arc::new(expr)))
     }
 
     /// The rest of `(1meg 2.5 -0.5)`, a row of a table.

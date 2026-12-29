@@ -133,7 +133,7 @@ events that goes back and forth at time 0 counts with its result only.
 | `.op`, `.dc`, `.tran` | Both halves run |
 | `.ac`, `.noise`, `.tf`, `.disto`, `.sp`, `.pz` | Small signals of the analog half, with the digital one as the operating point left it |
 | `.sens` | Error if a variable is kept for an event or for the other half |
-| `.pss`, `.pnoise`, `.hb` | Error |
+| `.pss`, `.pnoise`, `.hb` | Error if there is a digital half. Without one, as [in Verilog-A](verilog-a.md#modules-inside-modules) |
 
 ## Hierarchy
 
@@ -142,6 +142,10 @@ and in `generate` loops. The whole hierarchy becomes one device: nets that are c
 
 A net without a discipline that only connects instances gets that of the ports at it, and is analog as soon as one of them is. Other
 disciplines than `electrical` and `logic` can be declared. Continuous ones need one discipline on both sides of a port, or a rule for it.
+
+If nothing in the hierarchy is digital, the element is an ordinary analog device, and periodic analyses work. In a `.va` file the same modules can also be
+[placed with a `.model`](verilog-a.md#modules-inside-modules), and `.step`, `.sens` and `alter` reach their parameters. Two ports of an instance may be at one
+node there, and `aliasparam` works.
 
 ## Where a digital port meets an analog net
 
