@@ -668,6 +668,14 @@ fn linearize_takes_a_number_of_points() {
 }
 
 #[test]
+fn the_number_of_points_may_follow_the_vectors() {
+    let text = "tran 1\nlinearize out np=4\necho $&length(time)\nsetplot tran1\n\
+                linearize out np = auto2n\necho $&length(time) $&out[7]";
+    let (_, shown) = run(text);
+    assert_eq!((shown.out.as_str(), shown.errors.len()), ("4\n8 9\n", 0));
+}
+
+#[test]
 fn variables_change_how_results_are_shown() {
     let listed = output("tran 1\nset nosort\ndisplay");
     assert!(listed.find("time ") < listed.find("out "), "{listed}");

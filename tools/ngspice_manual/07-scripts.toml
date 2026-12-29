@@ -158,7 +158,7 @@ entries = [
   { name = "`let`", item = "op\nlet x=2*v(b)\nprint x", chapter = "13.5.44", what = "A vector" },
   { name = "`linearize`", item = "tran 20n 1u\nlinearize\nprint v(b)[7] length(time)", chapter = "13.5.45", what = "Equal steps" },
   { name = "`linearize np=`", item = "tran 20n 1u\nlinearize np=16 b\nprint length(time) b[7]", chapter = "13.5.45", what = "A number of steps" },
-  { name = "`linearize np=auto2n`", item = "tran 20n 1u\nlinearize np=auto2n b\nprint length(time) b[7]", chapter = "13.5.45", what = "A number of steps that is a power of 2" },
+  { name = "`linearize np=auto2n`", item = "tran 20n 1u\nlinearize b np=auto2n\nprint length(time) b[7]", chapter = "13.5.45", what = "A number of steps that is a power of 2" },
   { name = "`listing`", item = "listing", chapter = "13.5.46", ohmic = "r1 a b 1k", ngspice = "r1 a b 1k", what = "The netlist" },
   { name = "`listing expand` and other arguments", item = "listing expand", chapter = "13.5.46", verdict = "different", why = "The netlist is as written", ohmic = "r1 a b 1k", ngspice = "r1 a b 1k", what = "The netlist without subcircuits" },
   { name = "`load`", item = "op\nwrite a.raw v(b)\nload a.raw\nprint v(b)", chapter = "13.5.47", ohmic = "v.b. = 1.0+e.00", ngspice = "v.b. = 1.0+e.00", what = "Reads a raw file" },
