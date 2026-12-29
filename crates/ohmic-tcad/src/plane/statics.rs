@@ -16,6 +16,9 @@ const SMALLEST_BIAS: f64 = 1e-3;
 /// How close to a state with too much current the steps end, in volts.
 const CLOSE_BIAS: f64 = 5e-3;
 
+/// An iteration whose steps are so many times longer than those it may take leads nowhere.
+const RUNAWAY: f64 = 10.0;
+
 /// A static state.
 #[derive(Clone, Debug)]
 pub(crate) struct Bias {
@@ -153,6 +156,9 @@ impl Statics {
     /// a solution was found, which then replaces the guess.
     pub(crate) fn settle(&self, system: &mut System, state: &mut Bias, limit: u32) -> bool {
         let longest = longest_step(&state.volts);
+        if !system.prepare(&self.network, &state.points) {
+            return false;
+        }
         for _ in 0..limit {
             let Some(mut steps) = system.factor(&self.network, &state.points) else {
                 return false;
@@ -161,6 +167,10 @@ impl Statics {
                 return false;
             }
             let steps = system.by_node(&self.network, &steps, [0.0; MOST_CONTACTS]);
+            let most = steps.iter().map(|step| step[POTENTIAL].abs()).fold(0.0, f64::max);
+            if most > RUNAWAY * longest {
+                return false;
+            }
             let mut has_arrived = true;
             for (at, (point, step)) in state.points.iter_mut().zip(&steps).enumerate() {
                 if self.network.contact_of[at].is_none() {
@@ -190,9 +200,10 @@ impl Statics {
             return (reached, true);
         }
         let direction = along(volts, -1.0, begin).map(|part| part / length);
-        let (mut way, mut step) = (0.0, FIRST_BIAS);
+        // Where there is too much current, and how long the next step may be.
+        let (mut way, mut ceiling, mut step) = (0.0, f64::INFINITY, FIRST_BIAS);
         while way < length {
-            let next = if length - way <= step { length } else { way + step };
+            let next = (way + step).min(f64::midpoint(way, ceiling)).min(length);
             let wanted = if next == length { volts } else { along(begin, next, direction) };
             match self.at_voltages(system, &reached, wanted, limits.iterations) {
                 Some(state) if self.is_within(&state, limits) => {
@@ -200,9 +211,12 @@ impl Statics {
                     way = next;
                     step *= 2.0;
                 }
-                Some(_) if step < CLOSE_BIAS => return (reached, false),
-                None if step < SMALLEST_BIAS => return (reached, false),
-                _ => step /= 4.0,
+                Some(_) => ceiling = next,
+                None if next - way < SMALLEST_BIAS => return (reached, false),
+                None => step = (next - way) / 4.0,
+            }
+            if ceiling - way < CLOSE_BIAS {
+                return (reached, false);
             }
         }
         (reached, true)
@@ -217,6 +231,9 @@ impl Statics {
         iterations: u32,
     ) -> Option<Bias> {
         let step = along(volts, -1.0, from.volts);
+        if !system.prepare(&self.network, &from.points) {
+            return None;
+        }
         system.factor(&self.network, &from.points)?;
         let steps = system.follow(step)?;
         let steps = system.by_node(&self.network, &steps, step);
@@ -273,6 +290,9 @@ impl Statics {
     /// The answer of a static state to its voltages, or nothing if the matrix is singular there.
     pub(crate) fn answer(&self, system: &mut System, state: &Bias) -> Option<Answer> {
         let count = self.network.contacts;
+        if !system.prepare(&self.network, &state.points) {
+            return None;
+        }
         system.factor(&self.network, &state.points)?;
         let mut answer =
             Answer { steps: Vec::with_capacity(count), conductances: Default::default() };

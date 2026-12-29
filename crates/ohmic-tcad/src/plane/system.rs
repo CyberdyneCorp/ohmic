@@ -119,14 +119,21 @@ impl System {
         })
     }
 
+    /// Finds the wells of a state, which the equations of others close to it use, too. Returns
+    /// whether there is a matrix for them.
+    pub(crate) fn prepare(&mut self, network: &Network, points: &[Point]) -> bool {
+        let mut wells = wells::find(network, points, ELECTRONS);
+        wells.extend(wells::find(network, points, HOLES));
+        if wells == self.wells {
+            return true;
+        }
+        let next = Self::with(network, wells, self.numbers.clone(), self.entries.clone());
+        next.map(|next| *self = next).is_some()
+    }
+
     /// Takes the derivatives at some points, and returns what is missing in the equations
     /// there, or nothing if the matrix is singular.
     pub(crate) fn factor(&mut self, network: &Network, points: &[Point]) -> Option<Vec<f64>> {
-        let mut wells = wells::find(network, points, ELECTRONS);
-        wells.extend(wells::find(network, points, HOLES));
-        if wells != self.wells {
-            *self = Self::with(network, wells, self.numbers.clone(), self.entries.clone())?;
-        }
         let equations = network.equations(points);
         self.values.fill(0.0);
         self.by_contact.clear();
