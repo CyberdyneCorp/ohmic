@@ -1,6 +1,6 @@
 //! Tolerances and limits that both methods share.
 
-use ohmic_base::{SimError, SimResult};
+use ohmic_base::{PeriodicFailure, PeriodicSize, SimResult};
 use ohmic_device::{Circuit, GateChargeModel, Options, Recall, UnknownKind};
 
 /// The tolerances inside a period as a share of those the user asks for.
@@ -60,37 +60,28 @@ impl Tolerances {
 /// the present voltages alone. Circuits with parts that have events are refused.
 pub fn prepare(circuit: &Circuit) -> SimResult<Circuit> {
     if let Some(recall) = circuit.recalls().first() {
-        return Err(SimError::Request(refusal(recall.as_ref())));
+        return Err(refusal(recall.as_ref()).into());
     }
     prepare_equations(circuit)
 }
 
 /// Why a model that remembers is refused.
-fn refusal(recall: &dyn Recall) -> String {
-    let name = recall.name();
+fn refusal(recall: &dyn Recall) -> PeriodicFailure {
+    let instance = recall.name().to_owned();
     if recall.is_delay() {
-        return format!(
-            "`.pss` and `.pnoise` do not support `{name}`, whose model has an `absdelay`; `.hb` does"
-        );
+        PeriodicFailure::Delay { instance }
+    } else {
+        PeriodicFailure::Memory { instance }
     }
-    format!(
-        "`.pss`, `.pnoise` and `.hb` do not support `{name}`, whose model remembers the past, \
-         with events such as `cross` and `timer`, variables that keep their values, \
-         `transition`, `slew`, `last_crossing` or an `absdelay` that changes; `.tran` does"
-    )
 }
 
 /// [`prepare`] for a circuit whose devices may remember.
 fn prepare_equations(circuit: &Circuit) -> SimResult<Circuit> {
     if let Some(events) = &circuit.events {
-        let message = if events.is_linear() {
-            "`.pss` and `.pnoise` do not support transmission lines; `.hb` does"
-        } else {
-            "`.pss`, `.pnoise` and `.hb` do not support digital parts, bridges and code models \
-             that remember the past: `astate`, `delay`, `int` with limits, `memristor`, `oneshot`, \
-             `seegen`, `square` and `triangle`"
-        };
-        return Err(SimError::Request(message.to_owned()));
+        let is_linear = events.is_linear();
+        let failure =
+            if is_linear { PeriodicFailure::TransmissionLines } else { PeriodicFailure::Events };
+        return Err(failure.into());
     }
     ohmic_engine::toolkit::forbid_frequency(circuit, "a periodic steady state")?;
     ohmic_engine::toolkit::validate(circuit)?;
@@ -109,7 +100,7 @@ fn prepare_equations(circuit: &Circuit) -> SimResult<Circuit> {
 pub fn prepare_balance(circuit: &Circuit) -> SimResult<(Circuit, bool)> {
     let recalls = circuit.recalls();
     if let Some(recall) = recalls.iter().find(|recall| !recall.is_delay()) {
-        return Err(SimError::Request(refusal(recall.as_ref())));
+        return Err(refusal(recall.as_ref()).into());
     }
     let has_lines = circuit.events.as_ref().is_some_and(|events| events.is_linear());
     if !has_lines {
@@ -137,11 +128,8 @@ pub fn check_storage(circuit: &Circuit, points: usize) -> SimResult<()> {
     if points.checked_mul(each).is_some_and(|values| values <= MOST_VALUES) {
         return Ok(());
     }
-    Err(SimError::Request(format!(
-        "{points} points of a circuit with {} unknowns take too much memory; ask for fewer \
-         points or harmonics",
-        topology.unknowns.len() - 1
-    )))
+    let unknowns = topology.unknowns.len() - 1;
+    Err(PeriodicFailure::TooLarge(PeriodicSize::Waveforms { points, unknowns }).into())
 }
 
 #[cfg(test)]

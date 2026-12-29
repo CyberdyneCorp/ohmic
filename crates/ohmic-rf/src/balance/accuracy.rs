@@ -171,7 +171,7 @@ pub(super) fn check_digits(balance: &mut Balance<'_>, state: &State) -> SimResul
     }
     let (effect, unknown) = worst;
     if effect.is_nan() || effect > rounding::LARGEST_EFFECT {
-        return Err(rounding::refusal(".hb", unknown, effect));
+        return Err(rounding::refusal(unknown, effect));
     }
     Ok(())
 }

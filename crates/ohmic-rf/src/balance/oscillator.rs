@@ -2,7 +2,7 @@
 
 use std::f64::consts::TAU;
 
-use ohmic_base::{CancelToken, SimError, SimResult};
+use ohmic_base::{CancelToken, PeriodicFailure, SimResult};
 use ohmic_device::{Circuit, Probe, UnknownKind};
 use ohmic_engine::toolkit::Point;
 
@@ -87,7 +87,7 @@ pub(super) fn follow(
                 }
                 let seen = Oscillation { times, points, period, start, is_steady };
                 if is_steady && seen.takes_two_periods() {
-                    return Err(only_even());
+                    return Err(PeriodicFailure::EvenHarmonics.into());
                 }
                 last = Some(seen);
                 if is_steady {
@@ -100,12 +100,6 @@ pub(super) fn follow(
         }
     }
     Ok(last)
-}
-
-fn only_even() -> SimError {
-    let message = "the node after `osc=` repeats twice in each period of the circuit, so it shows \
-                   only even harmonics; name a node where the fundamental shows";
-    SimError::Request(message.to_owned())
 }
 
 /// Moves all node voltages away from the operating point, which is a solution

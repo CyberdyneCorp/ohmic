@@ -22,7 +22,7 @@ mod solver;
 mod transform;
 
 use num_complex::Complex64;
-use ohmic_base::{Lack, SimError, SimResult, SimWarning};
+use ohmic_base::{Lack, PeriodicFailure, SimError, SimResult, SimWarning};
 use ohmic_device::{BalanceRequest, Circuit, Tone};
 use ohmic_engine::toolkit::{Point, is_recoverable, operating_point};
 use ohmic_results::{Observer, Progress, Run};
@@ -101,9 +101,7 @@ impl Prepared {
     fn new(circuit: &Circuit, request: &BalanceRequest, run: &mut Run<'_>) -> SimResult<Self> {
         let (circuit, has_lines) = prepare_balance(circuit)?;
         if has_lines && request.oscillator.is_some() {
-            let message = "`.hb` finds no oscillation in circuits with transmission lines, as its \
-                           search needs a transient analysis; use `.tran`";
-            return Err(SimError::Request(message.to_owned()));
+            return Err(PeriodicFailure::TransmissionLines.into());
         }
         let grid = |start| Grid::new(&request.tones, request.order, request.points, start);
         check_storage(&circuit, grid(0.0)?.len())?;
@@ -192,18 +190,11 @@ fn rest(circuit: &Circuit, run: &mut Run<'_>) -> SimResult<Point> {
 
 /// Whether the circuit is driven or not has to agree with the request.
 fn check_kind(circuit: &PeriodicCircuit, request: &BalanceRequest) -> SimResult<()> {
-    let message = match (circuit.is_autonomous(), request.oscillator) {
-        (true, None) => {
-            "no source changes with time; to find an oscillation, name a node where it shows with \
-             `osc=` of `.hb`"
-        }
-        (false, Some(_)) => {
-            "`osc=` is for circuits that oscillate by themselves, but a source changes with time \
-             here"
-        }
-        _ => return Ok(()),
-    };
-    Err(SimError::Request(message.to_owned()))
+    match (circuit.is_autonomous(), request.oscillator) {
+        (true, None) => Err(PeriodicFailure::NoSource.into()),
+        (false, Some(_)) => Err(PeriodicFailure::SourceChanges.into()),
+        _ => Ok(()),
+    }
 }
 
 /// Finds the steady state of a driven circuit.
@@ -413,9 +404,7 @@ fn find_amplitude(balance: &mut Balance<'_>, first: State) -> SimResult<Option<S
 }
 
 fn no_amplitude() -> SimError {
-    let message = "no amplitude was found at which the circuit oscillates by itself; check the \
-                   bias, the frequency and the node after `osc=`";
-    SimError::Request(message.to_owned())
+    PeriodicFailure::NoOscillation.into()
 }
 
 /// The solution with the fundamental of the observed quantity held at `size`,

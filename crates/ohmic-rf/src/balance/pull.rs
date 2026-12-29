@@ -19,7 +19,7 @@ mod report;
 use std::sync::Arc;
 
 use num_complex::Complex64;
-use ohmic_base::{CancelToken, SimError, SimResult, SimWarning};
+use ohmic_base::{CancelToken, PeriodicFailure, SimError, SimResult, SimWarning};
 use ohmic_device::{BalanceRequest, Circuit, PullRequest, PulledPort, Tone};
 use ohmic_engine::toolkit::is_recoverable;
 use ohmic_results::{Observer, Progress, Run};
@@ -107,8 +107,7 @@ pub fn solve(circuit: &Circuit, request: &PullRequest, run: &mut Run<'_>) -> Sim
     let region = Region::new(request);
     let points = region.points();
     if points.is_empty() {
-        let message = "`.loadpull`: no point of the grid belongs to a passive impedance";
-        return Err(SimError::Request(message.to_owned()));
+        return Err(PeriodicFailure::NoPassivePoint.into());
     }
     let (bench, first) = Bench::new(circuit, request, run, run.cancel)?;
     let mut survey = Survey { bench: &bench, best: vec![None; Goal::ALL.len()], worst: None };
@@ -220,9 +219,7 @@ impl<'a> Bench<'a> {
         if let Some(source) = &bench.meters.source {
             bench.signal = bench.emitted(source, &state);
             if bench.signal[0] == Complex64::ZERO {
-                let message = "`.loadpull`: the source port has no signal at the frequency given; \
-                               add `pwr` and `freq`, or `sin(...)`";
-                return Err(SimError::Request(message.to_owned()));
+                return Err(PeriodicFailure::NoSignal.into());
             }
         }
         let place = Place { reflection: Complex64::ZERO, fixed: 0.0 };
@@ -261,11 +258,7 @@ impl<'a> Bench<'a> {
         if signals.iter().all(|signal| signal.norm() <= tolerance) {
             return Ok(());
         }
-        Err(SimError::Request(format!(
-            "`.loadpull`: the load `{}` has a signal of its own; the port with the signal comes \
-             second",
-            self.request.load
-        )))
+        Err(PeriodicFailure::LoadHasSignal { name: self.request.load.clone() }.into())
     }
 
     fn available(&self) -> Option<f64> {

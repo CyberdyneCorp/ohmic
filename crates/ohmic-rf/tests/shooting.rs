@@ -266,7 +266,7 @@ fn an_oscillator_is_found_from_a_poor_guess() {
 #[test]
 fn a_state_of_rest_is_no_oscillation() {
     let rest = "V1 a 0 1\nR1 a b 1k\nC1 b 0 1u\n.pss 1k 0 b 64 4";
-    assert!(error(rest).contains("does not oscillate at the end of the settling time"));
+    assert!(error(rest).contains("no oscillation of the circuit itself"));
     let dying = "L1 a 0 1u ic=1\nC1 a 0 1u\nR1 a 0 10\n.pss 159k 20u a 64 4 uic";
     assert!(error(dying).contains("the oscillation dies out"), "{}", error(dying));
 }
@@ -281,7 +281,7 @@ fn failures_say_why() {
                  .pss 1k 0 b 64 4 1";
     let message = error(short);
     assert!(
-        message.contains("did not converge in 1 iterations: `b` still changes by"),
+        message.contains("no steady state after 1 iterations: `b` still changes by"),
         "{message}"
     );
 }

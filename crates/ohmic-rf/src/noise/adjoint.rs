@@ -19,7 +19,7 @@
 use std::f64::consts::TAU;
 
 use num_complex::Complex64;
-use ohmic_base::{CancelToken, SimError, SimResult};
+use ohmic_base::{CancelToken, PeriodicFailure, SimResult};
 use ohmic_device::Topology;
 use ohmic_engine::toolkit::{lacks_digits, solver, solver_error};
 use ohmic_linalg::SparseLu;
@@ -130,7 +130,7 @@ impl Adjoint {
                 return Ok((course, drift));
             }
         }
-        Err(no_solution())
+        Err(PeriodicFailure::NoiseUndamped.into())
     }
 
     fn factor(
@@ -154,11 +154,7 @@ impl Adjoint {
             if longest == Some(at)
                 && lacks_digits(solver.as_mut(), &samples.matrix, &values, LARGEST_LOSS)
             {
-                return Err(SimError::Request(
-                    "rounding decides how noise reaches the output: some node is held by next to \
-                     nothing beside large conductances"
-                        .to_owned(),
-                ));
+                return Err(PeriodicFailure::NoiseRounding.into());
             }
         }
         Ok(())
@@ -270,19 +266,11 @@ impl Backwards<'_> {
         }
         let remaining = reached?.remaining;
         if remaining.is_nan() || remaining > WORST {
-            return Err(no_solution());
+            return Err(PeriodicFailure::NoiseUndamped.into());
         }
         vector.copy_from_slice(&from_parts(&parts));
         Ok(())
     }
-}
-
-fn no_solution() -> SimError {
-    SimError::Request(
-        "the equations for noise around the periodic state have no solution that rounding does not \
-         decide; a disturbance may live on for ever, as in an ideal resonator"
-            .to_owned(),
-    )
 }
 
 /// `C^T values` at a stage.
@@ -333,7 +321,7 @@ fn along(vector: &[Complex64], flow: &[f64]) -> Complex64 {
 fn normalise(vector: &mut [Complex64], flow: &[f64]) -> SimResult<f64> {
     let product = along(vector, flow);
     if !(product.norm() > 0.0 && product.is_finite()) {
-        return Err(no_solution());
+        return Err(PeriodicFailure::NoiseUndamped.into());
     }
     vector.iter_mut().for_each(|value| *value /= product);
     Ok(product.norm())
@@ -346,7 +334,7 @@ fn scale_to_rates(course: &mut [Vec<Complex64>], samples: &Samples) -> SimResult
     let mean: Complex64 =
         products.map(|(values, stage)| along(values, &stage.flow) * stage.weight).sum();
     if !(mean.norm() > 0.0 && mean.is_finite()) {
-        return Err(no_solution());
+        return Err(PeriodicFailure::NoiseUndamped.into());
     }
     course.iter_mut().flatten().for_each(|value| *value /= mean);
     Ok(())

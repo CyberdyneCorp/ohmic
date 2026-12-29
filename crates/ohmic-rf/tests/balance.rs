@@ -272,7 +272,7 @@ fn a_chain_of_inverters_converges() {
 fn the_statement_has_to_fit_the_circuit() {
     let tank = "Tank\nC1 v 0 1n\nL1 v 0 1u\nR1 v 0 1k\n";
     let message = error_of(&format!("{tank}.hb 5meg 5\n.end\n"));
-    assert!(message.contains("`osc=`"), "{message}");
+    assert!(message.contains("no source changes with time"), "{message}");
     let message = error_of(&format!("{tank}I1 0 v sin(0 1m 5meg)\n.hb 5meg 5 osc=v\n.end\n"));
     assert!(message.contains("a source changes with time"), "{message}");
     // Nothing keeps this one going. The state of rest is not an oscillation.

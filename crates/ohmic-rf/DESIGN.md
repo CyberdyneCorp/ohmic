@@ -539,3 +539,9 @@ cargo test --release -p ohmic-rf --test references -- --ignored --nocapture
   it, but next to the harmonic they are singular.
 - Digital parts.
 - Transmission lines in `.pss` and `.pnoise`, and in oscillators.
+
+## Failures
+
+Solvers fail with a `PeriodicFailure` of `ohmic-base`: a case for each reason, with its data and a text that any program can show. They do not know
+who asked. `run` knows the statement of the netlist, and `netlist.rs` adds what its author can change there, with the names of statements and settings.
+`tests/failures.rs` compares both. A singular matrix, a time step that is too small and no convergence keep their own cases of `SimError`.
