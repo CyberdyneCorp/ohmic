@@ -9,7 +9,7 @@ use crate::lexer::Line;
 use crate::model_files::ModelFiles;
 use crate::pausing::Pausing;
 use crate::session::{Circuit, Draw, Waiting, errors, is_empty, script_lines};
-use crate::simulator::{Outcome, Simulator};
+use crate::simulator::{DeviceInfo, Outcome, Simulator};
 use crate::write_access::WriteAccess;
 
 /// Runs scripts on the simulator of Ohmic.
@@ -235,6 +235,17 @@ impl Simulator for NetlistSimulator {
 
     fn device(&mut self, device: &str, quantity: &str) -> Result<Vec<f64>, String> {
         self.circuit_mut()?.device(device, quantity)
+    }
+
+    fn device_values(
+        &mut self,
+        wanted: &[(String, Vec<String>)],
+    ) -> Result<Vec<Vec<Option<f64>>>, String> {
+        self.circuit_mut()?.device_values(wanted)
+    }
+
+    fn devices(&mut self) -> Result<Vec<DeviceInfo>, String> {
+        self.circuit_mut()?.devices()
     }
 
     fn take_texts(&mut self) -> Vec<String> {

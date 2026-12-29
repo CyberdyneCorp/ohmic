@@ -184,9 +184,82 @@ entries = [
   { name = "`.plot`", item = ".plot tran v(b)", verdict = "different", why = "Ohmic prints the numbers as `.print` does; `ohmic tui` draws them", ohmic = "v\\(b\\)", ngspice = "v\\(b\\)", what = "A drawing of letters" },
   { name = "`.save`", item = ".save v(b)\n.print tran v(b)", ohmic = "^  [vx]", ngspice = "(?m)^0\\s+0", what = "What to keep" },
   { name = "`.four`", item = ".four 1meg v(b)", ohmic = "Fourier analysis", ngspice = "Fourier analysis", what = "Harmonics" },
-  { name = "`.probe alli`, `.probe i(r1)`", item = ".probe alli\n.print tran v(b)", verdict = "missing", why = "A warning; `@r1[i]` gives the current of a device", ohmic = "probe", what = "Currents into devices" },
-  { name = "`.probe vd(r1)`", item = ".probe vd(r1)\n.print tran v(b)", verdict = "missing", why = "A warning; `v(a,b)` gives the voltage", ohmic = "probe", what = "Voltages across devices" },
-  { name = "`.probe p(r1)`", item = ".probe p(r1)\n.print tran v(b)", verdict = "missing", why = "A warning; `@r1[p]` gives the power", ohmic = "probe", what = "Power of a device" },
+  { name = "`.probe alli`", what = "The current into every terminal of the devices of the main circuit", deck = '''
+v1 a 0 dc 1 ac 1 sin(0 1 1meg)
+r1 a b 1k
+m1 b a 0 0 nm
+.model nm nmos vto=0.3 kp=1e-4
+x1 b 0 sub
+.subckt sub p q
+r1 p q 1k
+.ends
+.probe alli
+.control
+op
+print r1#branch m1:d#branch m1:g#branch m1:s#branch m1:b_tj#branch x1#branch
+ac lin 1 1k 1k
+print r1#branch
+.endc''' },
+  { name = "`.probe i(r1)`", what = "The current into one device, one of its terminals or a subcircuit", deck = '''
+v1 a 0 dc 1 ac 1 sin(0 1 1meg)
+r1 a b 1k
+m1 b a 0 0 nm
+.model nm nmos vto=0.3 kp=1e-4
+x1 b 0 sub
+.subckt sub p q
+r1 p q 1k
+.ends
+.probe i(r1) i(m1,d) i(m1,3) i(x1,1)
+.control
+op
+print r1#branch m1:d#branch m1:s#branch x1:p#branch
+.endc''' },
+  { name = "`.probe vd(r1)`", what = "Voltages across devices, or between terminals", deck = '''
+v1 a 0 dc 1 ac 1 sin(0 1 1meg)
+r1 a b 1k
+m1 b a 0 0 nm
+.model nm nmos vto=0.3 kp=1e-4
+x1 b 0 sub
+.subckt sub p q
+r1 p q 1k
+.ends
+.probe vd(r1) vd(m1:d:g) vd(m1:1:0) vd(m1:1, m1:2)
+.control
+op
+print vd_r1
+print vd_m1:d:g
+print vd_m1:d:0
+.endc''' },
+  { name = "`.probe p(r1)`", what = "The power of a device or a subcircuit", deck = '''
+v1 a 0 dc 1 ac 1 sin(0 1 1meg)
+r1 a b 1k
+m1 b a 0 0 nm
+.model nm nmos vto=0.3 kp=1e-4
+x1 b 0 sub
+.subckt sub p q
+r1 p q 1k
+.ends
+.probe p(r1) p(m1) p(x1)
+.control
+op
+print r1:power
+print m1:power
+print x1:power
+.endc''' },
+  { name = "`.probe i(x1.r1)`", verdict = "better", why = "ngspice ignores devices within subcircuits, with a warning", ohmic = "x1.r1#branch = 4.88", what = "The current of a device in a subcircuit", deck = '''
+v1 a 0 dc 1 ac 1 sin(0 1 1meg)
+r1 a b 1k
+m1 b a 0 0 nm
+.model nm nmos vto=0.3 kp=1e-4
+x1 b 0 sub
+.subckt sub p q
+r1 p q 1k
+.ends
+.probe i(x1.r1)
+.control
+op
+print x1.r1#branch
+.endc''' },
   { name = "`.width`", item = ".width out=256\n.print tran v(b)", verdict = "different", why = "A warning; tables have the width that they need", ohmic = "width", ngspice = "(?s).", what = "Width of tables" },
   { name = "`.sndparam .sndprint`", item = ".sndparam a.wav 48000\n.sndprint tran v(b)", verdict = "missing", why = "An error; `wrdata` writes the samples as text", what = "Sound files" },
 ]

@@ -967,3 +967,123 @@ fn a_script_finds_files_in_the_folders_of_sourcepath() {
     std::fs::remove_dir_all(&folder).unwrap();
     assert_eq!(shown.out, "found\n", "{:?}", shown.errors);
 }
+
+const STAGE: &str = "Stage
+V1 d 0 5
+V2 g 0 1.5
+.model nm nmos level=1 vto=0.5
+.model rm r rsh=10
+R1 d o 1k
+M1 o g 0 0 nm w=10u l=1u
+X1 d o sub
+.subckt sub p q
+Rs p q rm l=5u w=1u
+.ends
+";
+
+/// What `show` prints: the values behind each name, table by table.
+fn rows(text: &str) -> Vec<(String, Vec<String>)> {
+    let row = |line: &str| {
+        let mut words = line.split_whitespace().map(str::to_owned);
+        Some((words.next()?, words.collect()))
+    };
+    text.lines()
+        .filter(|line| line.starts_with("  ") || line.starts_with(" r"))
+        .filter_map(row)
+        .collect()
+}
+
+fn row(text: &str, name: &str) -> Vec<String> {
+    let found = rows(text).into_iter().find(|(known, _)| known == name);
+    found.unwrap_or_else(|| panic!("no `{name}` in\n{text}")).1
+}
+
+#[test]
+fn show_lists_quantities_of_devices() {
+    let (_, shown) = run(STAGE, "op\nshow r : resistance p\nprint @r1[p]");
+    assert_eq!(shown.errors, [""; 0]);
+    assert_eq!(row(&shown.out, "device"), ["r1", "x1.rs"]);
+    assert_eq!(row(&shown.out, "model"), ["-", "rm"]);
+    assert_eq!(row(&shown.out, "resistance"), ["1000", "50"]);
+    let power = shown.out.split("@r1[p] = ").nth(1).unwrap().trim().parse::<f64>().unwrap();
+    let listed = row(&shown.out, "p")[0].parse::<f64>().unwrap();
+    assert!((listed / power - 1.0).abs() < 1e-5);
+}
+
+#[test]
+fn show_chooses_devices_by_letter_name_and_model() {
+    let devices = |what: &str| {
+        let (_, shown) = run(STAGE, &format!("op\nshow {what}"));
+        assert_eq!(shown.errors, [""; 0], "{what}");
+        let named = rows(&shown.out).into_iter().filter(|(name, _)| name == "device");
+        named.flat_map(|(_, devices)| devices).collect::<Vec<_>>()
+    };
+    assert_eq!(devices("m1"), ["m1"]);
+    assert_eq!(devices("#rm"), ["x1.rs"]);
+    assert_eq!(devices("r.x1.rs"), ["x1.rs"]);
+    assert_eq!(devices("v m"), ["m1", "v1", "v2"]);
+    assert_eq!(devices(""), ["m1", "r1", "x1.rs", "v1", "v2"]);
+    assert_eq!(devices("all"), devices(""));
+    assert_eq!(devices("m1 : gm , r1 : i"), ["m1", "r1"]);
+}
+
+#[test]
+fn show_tells_what_a_device_does_not_have() {
+    let (_, shown) = run(STAGE, "op\nshow r1 : gm\nshow r1 : + v\nshow r7");
+    assert_eq!(row(&shown.out, "gm"), ["?????????"]);
+    assert_eq!(row(&shown.out, "v").len(), 1);
+    assert!(shown.errors[0].contains("no device or model fits `r7`"), "{:?}", shown.errors);
+}
+
+#[test]
+fn showmod_lists_the_parameters_of_the_netlist() {
+    let (_, shown) = run(STAGE, "altermod nm vto = 0.6\nop\nshowmod m1\nshowmod #rm : rsh");
+    assert_eq!(shown.errors, [""; 0]);
+    assert_eq!(row(&shown.out, "vto"), ["0.6"]);
+    assert_eq!(row(&shown.out, "type"), ["nmos"]);
+    assert_eq!(row(&shown.out, "rsh"), ["10"]);
+}
+
+#[test]
+fn inventory_counts_devices() {
+    let (_, shown) = run(STAGE, "inventory");
+    assert_eq!(
+        shown.out,
+        "Circuit Inventory\nMOSFET, level 1: 1\nResistor: 2\nVoltage source: 2\n"
+    );
+}
+
+/// Every quantity that `devhelp` lists for these devices is one that `show` knows.
+#[test]
+fn devhelp_lists_what_show_knows() {
+    let (_, shown) =
+        run(STAGE, "devhelp\ndevhelp -csv resistor\ndevhelp m gm\ndevhelp zz\ndevhelp r q");
+    assert!(shown.out.contains("mosfet       MOSFET\n"), "{}", shown.out);
+    assert!(shown.out.contains("gm           Transconductance\n"), "{}", shown.out);
+    assert_eq!(shown.errors.len(), 2, "{:?}", shown.errors);
+    let names = shown.out.split("resistor,Resistor\n").nth(1).unwrap().lines();
+    for name in names.filter_map(|line| line.split_once(',')).map(|(name, _)| name) {
+        let (_, shown) = run(&STAGE.replace("o 1k", "o 1k ac=2"), &format!("op\nshow r1 : {name}"));
+        assert_ne!(row(&shown.out, name), ["?????????"], "{name}");
+    }
+}
+
+/// `print` finds what `.probe` adds by the names of ngspice.
+#[test]
+fn results_of_probe_have_the_names_of_ngspice() {
+    let circuit = "Probes\nV1 a 0 1\nR1 a b 1k\nR2 b 0 1k\nM1 a b 0 0 nm\n\
+                   .model nm nmos vto=0.3\n.probe i(r1) i(m1,d) p(r1) vd(r1) vd(m1:d:g)\n";
+    compare(
+        circuit,
+        "op\necho = $&r1#branch\nlet x=m1:d#branch\necho = $&x\nlet x=r1:power\necho = $&x\n\
+         echo = $&vd_r1\nlet x=vd_m1:d:g\necho = $&x\nlet x=i(m1,d)\necho = $&x",
+        &[
+            (5e-4, 1e-9),
+            (4.00001e-7, 1e-6),
+            (2.5e-4, 1e-9),
+            (0.5, 1e-9),
+            (0.5, 1e-9),
+            (4.00001e-7, 1e-6),
+        ],
+    );
+}

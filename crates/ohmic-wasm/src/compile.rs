@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use ohmic_base::{Diagnostic, SimError, SourceId, Span};
-use ohmic_device::UnknownKind;
+use ohmic_device::{PROBE, UnknownKind};
 use ohmic_session::{
     LoadContext, LoadLimits, Loaded, ModelLimits, ModuleLimits, PlacedAnalysis, Session,
     SourceFile, Variation,
@@ -257,6 +257,8 @@ fn describe(plan: &Plan, report: &mut CheckReport) {
     report.requested = deck.saves.iter().map(|save| save.signal.clone()).collect();
     // The first unknown is ground.
     let unknowns = deck.circuit.topology.shown().iter().skip(1);
+    // Nodes that only measure a current are in no result.
+    let unknowns = unknowns.filter(|info| !info.name.contains(PROBE));
     let signal = |kind, name| match kind {
         UnknownKind::Current => format!("i({name})"),
         _ => format!("v({name})"),

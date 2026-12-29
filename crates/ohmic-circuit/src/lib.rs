@@ -30,6 +30,7 @@ mod numerical;
 pub mod outline;
 mod outside;
 mod parsed;
+mod probe;
 mod report;
 mod request;
 mod scale;
@@ -108,6 +109,9 @@ pub struct Deck {
     pub has_noise_sources: bool,
     /// The length that sizes on elements count in, in metres: `.option scale`.
     pub scale: f64,
+    /// The full names of all elements in the order of the netlist, those of subcircuits where
+    /// their definition is.
+    pub names: Vec<String>,
     /// The full name of the model of every element that has one.
     pub models: HashMap<String, String>,
     /// The full names of all transmission lines. Their parameters change by
@@ -334,8 +338,7 @@ fn build(
         detached: detached.map(Box::new),
     };
     let (derived, missing) = known(elaborator, &circuit, requests.derived);
-    let mut saves = requests.saves;
-    saves.retain(|save| !missing.contains(&save.signal));
+    let saves = requests.saves.into_iter().filter(|save| !missing.contains(&save.signal));
     Some(Deck {
         circuit,
         main,
@@ -343,7 +346,7 @@ fn build(
         derived,
         analyses: requests.analyses,
         measures: requests.measures,
-        saves,
+        saves: saves.collect(),
         fourier: requests.fourier,
         steps: requests.steps,
         sweeps: requests.sweeps,
@@ -353,6 +356,7 @@ fn build(
         uses_temperature: elaborator.scopes.used_temperature,
         has_noise_sources: elaborator.has_noise_sources,
         scale: elaborator.scale,
+        names: element_names(elaborator),
         models,
         lines,
         cards,
@@ -405,6 +409,14 @@ fn lines(elaborator: &mut Elaborator) -> HashSet<String> {
     };
     let named = elaborator.elements.iter().filter_map(of_letter);
     named.chain(elaborator.lines.iter().map(|line| line.name.clone())).collect()
+}
+
+/// The elements that the netlist has, without the parts that are made for others.
+fn element_names(elaborator: &Elaborator) -> Vec<String> {
+    let own = elaborator.elements.iter().filter(|(name, _)| !name.contains('#'));
+    let mut names: Vec<(&Span, &String)> = own.map(|(name, info)| (&info.span, name)).collect();
+    names.sort_by_key(|(span, name)| (span.source.0, span.start, *name));
+    names.into_iter().map(|(_, name)| name.clone()).collect()
 }
 
 fn cards_in_use(specs: &[ElementSpec]) -> HashMap<String, Arc<ModelCard>> {

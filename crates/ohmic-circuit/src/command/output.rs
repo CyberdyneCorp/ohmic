@@ -176,7 +176,7 @@ impl Elaborator {
     }
 
     /// A word on its own: `all`, `v1#branch`, a noise result or a node.
-    fn plain_output(&self, scope: ScopeId, word: &Word) -> Result<String, Diagnostic> {
+    fn plain_output(&mut self, scope: ScopeId, word: &Word) -> Result<String, Diagnostic> {
         let text = word.text.as_str();
         if text == "all" {
             return Ok(text.to_owned());
@@ -211,7 +211,7 @@ impl Elaborator {
 
     /// `v(a)`, `v(a,b)`, `vdb(a)`, `i(v1)` or a function around one of them.
     /// `d(a)` of `PSpice` is the level of a digital node, which `v(a)` is here.
-    fn output(&self, scope: ScopeId, group: &Group) -> Result<String, Diagnostic> {
+    fn output(&mut self, scope: ScopeId, group: &Group) -> Result<String, Diagnostic> {
         let Some(name) = &group.name else {
             return Err(unsupported("plot limits are", group.span));
         };
@@ -324,13 +324,13 @@ impl Elaborator {
     }
 
     fn current(
-        &self,
+        &mut self,
         scope: ScopeId,
         function: &str,
         element: &str,
         span: Span,
     ) -> Result<String, Diagnostic> {
-        match self.branch(scope, element, span) {
+        match self.measured(scope, element, span) {
             Ok(_) => Ok(format!("{function}({element})")),
             Err(Diagnostic { message, help, .. }) => {
                 let message = format!("{message}, so this is left out");

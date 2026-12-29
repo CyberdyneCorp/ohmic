@@ -124,6 +124,12 @@ const RESULTS: Row[] = [
     ".print ${tran} v(${out})",
   ],
   ["plot", ".plot analysis v(out) ...", "The same as .print.", ".plot ${tran} v(${out})"],
+  [
+    "probe",
+    ".probe alli i(r1) i(m1,g) vd(m1:d:s) p(x1) ...",
+    "Adds currents into terminals, voltages between them and powers to the results.",
+    ".probe i(${r1})",
+  ],
 ];
 
 const DEFINITIONS: Row[] = [
@@ -238,7 +244,7 @@ export function findCommand(name: string): CommandReference | undefined {
 }
 
 /** Statements that are read and only cause a warning. */
-export const WITHOUT_EFFECT = new Set(["width", "probe", "backanno", "wave"]);
+export const WITHOUT_EFFECT = new Set(["width", "backanno", "wave"]);
 
 export const ANALYSIS_NAMES = ANALYSES.map(([name]) => name).filter((name) => name !== "step");
 

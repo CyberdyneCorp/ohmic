@@ -1,8 +1,10 @@
 //! What a script needs from the simulator.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use ohmic_base::Dialect;
+use ohmic_device::ModelCard;
 use ohmic_results::Table;
 
 use crate::lexer::Line;
@@ -31,6 +33,15 @@ impl Outcome {
     pub fn failed(error: impl Into<String>) -> Self {
         Self { error: Some(error.into()), ..Self::default() }
     }
+}
+
+/// An element of a circuit, for the tables of `show` and `showmod`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DeviceInfo {
+    /// Its name with the path of its subcircuit, as in `x1.r2`.
+    pub name: String,
+    /// Its model.
+    pub model: Option<Arc<ModelCard>>,
 }
 
 /// A circuit that scripts can simulate and change. Every error is a sentence.
@@ -108,6 +119,20 @@ pub trait Simulator {
     /// A quantity of a device, such as `gm`, at every point of the last
     /// operating point, DC or transient results.
     fn device(&mut self, device: &str, quantity: &str) -> Result<Vec<f64>, String>;
+
+    /// Several quantities of several devices at the last point of these results. `None` stands
+    /// for one that a device does not have.
+    fn device_values(
+        &mut self,
+        _wanted: &[(String, Vec<String>)],
+    ) -> Result<Vec<Vec<Option<f64>>>, String> {
+        Err("this simulator does not list the values of devices".to_owned())
+    }
+
+    /// All elements of the circuit.
+    fn devices(&mut self) -> Result<Vec<DeviceInfo>, String> {
+        Err("this simulator does not list its devices".to_owned())
+    }
 
     /// Takes what the models of devices have written since the last call, such as with
     /// `$strobe` in Verilog-A.

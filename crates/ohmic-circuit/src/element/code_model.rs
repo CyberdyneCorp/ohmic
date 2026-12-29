@@ -148,6 +148,7 @@ impl Elaborator {
             branch: None,
             inductance: None,
             copies: self.scopes[parts.scope].multiplier,
+            terminals: 0,
         };
         let is_current = |connection: &Connection| {
             use Connection::{Conductance, Current, Resistance};

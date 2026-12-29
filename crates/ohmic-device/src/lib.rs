@@ -40,8 +40,8 @@ pub use circuit::{
 };
 pub use detached::{Detached, Terminal};
 pub use element::{
-    BoundExpression, ElementKind, ElementSpec, ExpressionInputs, HOLDER, ModelCard, ParamSet,
-    ParamValue, PortSpec, SizeBin, SourceSpec, Waveform,
+    BoundExpression, ElementKind, ElementSpec, ExpressionInputs, HOLDER, ModelCard, PROBE,
+    ParamSet, ParamValue, PortSpec, SizeBin, SourceSpec, Waveform,
 };
 pub use event::{EventSide, LevelChange, Opening, Restless};
 pub use groups::Groups;

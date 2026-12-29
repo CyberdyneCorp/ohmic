@@ -74,8 +74,14 @@ impl Elaborator {
             }
         }
         for Remembered { name, kind, result, .. } in memories {
-            let info =
-                ElementInfo { span, letter: 'b', branch: None, inductance: None, copies: 1.0 };
+            let info = ElementInfo {
+                span,
+                letter: 'b',
+                branch: None,
+                inductance: None,
+                copies: 1.0,
+                terminals: 0,
+            };
             let (terminals, params) = (vec![result], params.clone());
             let spec = ElementSpec { name, kind, terminals, model: None, params };
             // A failure was reported, and errors prevent the use of the result.

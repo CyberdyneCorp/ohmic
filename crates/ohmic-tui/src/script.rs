@@ -4,8 +4,8 @@ use std::path::{Path, PathBuf};
 
 use ohmic_base::{CancelToken, Dialect, SimError, SimResult};
 use ohmic_control::{
-    Console, Ending, Interpreter, Line, NetlistSimulator, Outcome, Permissions, SCRIPT_SKIPPED,
-    Script, Simulator, WriteAccess, script_lines,
+    Console, DeviceInfo, Ending, Interpreter, Line, NetlistSimulator, Outcome, Permissions,
+    SCRIPT_SKIPPED, Script, Simulator, WriteAccess, script_lines,
 };
 use ohmic_results::Table;
 use ohmic_session::{Loaded, Session};
@@ -183,6 +183,17 @@ impl Simulator for Shown<'_> {
 
     fn device(&mut self, device: &str, quantity: &str) -> Result<Vec<f64>, String> {
         self.netlist.device(device, quantity)
+    }
+
+    fn device_values(
+        &mut self,
+        wanted: &[(String, Vec<String>)],
+    ) -> Result<Vec<Vec<Option<f64>>>, String> {
+        self.netlist.device_values(wanted)
+    }
+
+    fn devices(&mut self) -> Result<Vec<DeviceInfo>, String> {
+        self.netlist.devices()
     }
 
     fn take_texts(&mut self) -> Vec<String> {

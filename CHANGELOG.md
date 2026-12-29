@@ -12,6 +12,8 @@ the crates. All crates have the same version.
 - Scripts: `stop`, `resume`, `step`, `status` and `delete` for transient analyses; `spec`, `diff`, `alias`, `begin`, `strstr`, `strslice`, `shift`,
   `wrnodev`, `linearize np=`, the forms of `alter` and `altermod` without equal signs, and the variables `noclobber`, `sourcepath`, `measureprec`, `nosort` and
   `rawfile`.
+- `i(r1)` for the current of any element with two terminals, and `.probe` for the current into every terminal of elements and subcircuits, voltages and powers.
+- Scripts: `show`, `showmod`, `devhelp` and `inventory`.
 - Diodes that heat themselves, with a third node and `thermal`.
 - Inductors from the turns and the size of the coil in their model; `m`, `scale`, `temp`, `dtemp` and `ac` in models of R, L and C; `x\y`, a division
   without a rest; and `E` and `G` with `table=(...)`.

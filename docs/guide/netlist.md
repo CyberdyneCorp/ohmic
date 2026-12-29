@@ -28,7 +28,7 @@ Some statements have a second name with the same meaning:
 | `.options` | `.option`, `.opt` |
 | `.meas` | `.measure` |
 
-`.width`, `.probe`, `.backanno` and `.wave` have no effect and give a warning. `.fft`, `.fourier`, `.mc`, `.wcase`, `.data`, `.alter`, `.del`,
+`.width`, `.backanno` and `.wave` have no effect and give a warning. `.fft`, `.fourier`, `.mc`, `.wcase`, `.data`, `.alter`, `.del`,
 `.lin`, `.ako` and `.savebias` ask for something that Ohmic cannot do, so they are errors; `.data`, `.alter` and `.del` work in [netlists for HSPICE](analyses.md#tables-and-sweeps-of-hspice). For a Fourier analysis use `.four`, and for
 random variations [`ohmic sweep`](command-line.md#sweeps) or a [script](scripts.md#random-circuits).
 
@@ -253,6 +253,26 @@ R2 a 0 1k tc1=4m m=2
 ```
 
 `R1` is 50 degrees warmer than `tnom`, so it has 1.2 kΩ and takes 833 uA<!-- = op @r1[i] -->. `R2` stands for two resistors, which take 2 mA<!-- = op @r2[i] -->.
+
+### Currents, voltages and powers
+
+`i(r1)` is the current through any element with two terminals, from its first to its second one: in `.print`, `.save`, `.four`, `.meas`, `.tf`, and in
+the expression of a source, as in `B1 a 0 v=100*i(r1)`. `.probe` adds more to the results, for elements and instances of subcircuits, also within others:
+
+| Statement | Results |
+| --- | --- |
+| `.probe alli` | The current into every terminal of all elements and instances of the main circuit |
+| `.probe i(r1) i(x1.r2)` | `i(r1)`, in scripts also `r1#branch` |
+| `.probe i(m1)` | `i(m1:d)`, `i(m1:g)`, `i(m1:s)`, `i(m1:b_tj)`: the current into each terminal |
+| `.probe i(m1,g) i(x1,out)` | One of them, by its name or number; for an instance by the name in `.subckt` |
+| `.probe vd(r1) vd(m1:d:s) vd(m1:1:0) vd(m1:d, m2:s)` | The voltage across an element, between two of its terminals, to ground, or between two elements: `vd_r1`, `vd_m1:d:s`, `vd_m1:d:0`, `vd_m1:d_m2:s` |
+| `.probe p(m1) p(x1)` | `m1:power`, the power that goes into the element or instance |
+| `.probe v(out)` | Keeps a voltage beside those that `.save` names |
+
+The terminals are `d g s b_tj` of a MOSFET, `c b e s` of a bipolar transistor, `d g s` of a JFET or MESFET, `a c` of a diode, and `n1`, `n2` and so on of all others. If there is a
+`.save`, the results of `.probe` join it; without one all results are kept anyway. As in ngspice a source of 0 V measures each current, so there is one more
+equation for each. The currents of an instance within another one, and of one with digital parts or code models at its nodes, are not measured, and a warning says so. In `.ac` a power
+is the product of the complex amplitudes. `F`, `H`, `W` and `%vnam` still need a voltage source or an inductor.
 
 ### Quantities of devices
 

@@ -144,7 +144,14 @@ impl Elaborator {
         };
         let model = ModelCard { name: name.clone(), kind: kind.to_owned(), params, bin: None };
         let instance = CodeInstance { name, model: Arc::new(model), ports };
-        let info = ElementInfo { span, letter: 'a', branch: None, inductance: None, copies: 1.0 };
+        let info = ElementInfo {
+            span,
+            letter: 'a',
+            branch: None,
+            inductance: None,
+            copies: 1.0,
+            terminals: 0,
+        };
         let draft = CodeDraft { instance, scope: ScopeId::MAIN, sources: Vec::new() };
         self.add_code_model(info, draft);
         node

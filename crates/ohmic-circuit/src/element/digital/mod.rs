@@ -108,6 +108,17 @@ impl Default for Options {
 }
 
 impl Digital {
+    /// Whether any device has a name that starts with this path.
+    pub(crate) fn is_inside(&self, path: &str) -> bool {
+        let devices = self.devices.iter().map(|device| &device.name);
+        let modules = self.modules.iter().map(|module| &module.name);
+        let numbers = self.numbers.iter().map(|number| &number.name);
+        let inputs = self.inputs.iter().map(|input| &input.name);
+        let outputs = self.outputs.iter().map(|output| &output.name);
+        let mut names = devices.chain(modules).chain(numbers).chain(inputs).chain(outputs);
+        names.any(|name| name.starts_with(path))
+    }
+
     /// Everything that the network is built from.
     pub(crate) fn take(&mut self) -> Primitives {
         Primitives {
@@ -293,6 +304,7 @@ impl Elaborator {
             branch: None,
             inductance: None,
             copies: self.scopes[place.scope].multiplier,
+            terminals: 0,
         };
         // An array of gates is as much work as that many elements.
         self.states += device.nodes.len() / PINS_PER_ELEMENT;
@@ -545,6 +557,7 @@ impl Elaborator {
             branch: Some(self.layout.branch(name)),
             inductance: None,
             copies: 1.0,
+            terminals: 0,
         };
         let spec = ElementSpec {
             name: name.to_owned(),

@@ -8,6 +8,7 @@ mod events;
 mod files;
 mod measures;
 mod settings;
+mod show;
 mod stops;
 mod texts;
 mod values;
@@ -501,6 +502,7 @@ impl<'a> Interpreter<'a> {
             .or_else(|| self.stop_command(keyword, text))
             .or_else(|| self.change_command(keyword, text))
             .or_else(|| self.circuit_command(keyword, text))
+            .or_else(|| self.show_command(keyword, text))
             .or_else(|| self.event_command(keyword, text))
             .or_else(|| self.measure_command(keyword, text))
             .or_else(|| self.text_command(keyword, text))
@@ -515,15 +517,13 @@ impl<'a> Interpreter<'a> {
     fn known_but_unsupported(&mut self, keyword: &str) -> Option<Done> {
         const DRAWING: [&str; 7] =
             ["plot", "iplot", "gnuplot", "pyplot", "hardcopy", "asciiplot", "xgraph"];
-        const UNSUPPORTED: [&str; 14] = [
+        const UNSUPPORTED: [&str; 12] = [
             "ac_analysis",
             "aspice",
             "bug",
             "check_ifparm",
             "codemodel",
-            "devhelp",
             "history",
-            "inventory",
             "iprint",
             "snload",
             "snsave",
@@ -541,11 +541,6 @@ impl<'a> Interpreter<'a> {
             return Some(Err(format!(
                 "`{keyword}` loads compiled code, which Ohmic does not run; give the Verilog-A \
                  source of the model with `.hdl \"file.va\"` in the netlist"
-            )));
-        }
-        if matches!(keyword, "show" | "showmod") {
-            return Some(Err(format!(
-                "`{keyword}` is not supported; `print @r1[p]` shows a quantity of a device"
             )));
         }
         let known = UNSUPPORTED.contains(&keyword);

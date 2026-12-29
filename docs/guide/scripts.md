@@ -52,6 +52,7 @@ When results go to standard output as data, the text of the script goes to stand
 | --- | --- |
 | Analyses | `op`, `dc`, `ac`, `tran`, `noise`, `tf`, `sens`, `pz`, `sp`, `disto`, `pss`, `hb`, `pnoise`, `loadpull` with the arguments of the dot statement; `run` |
 | Circuit | `alter r1 = 2k`, `alter v1 dc = 3`, `alter t1 z0 = 60`, `alter k1 = 0.9`, `alter @v1[pulse] = [ 0 5 0 1n 1n 5u 10u ]`, `altermod dm is = 1e-15`, `altermod r2 r = 2k` (the model of a device; the level and a parameter without effect on the model are errors), `alter v1 dc 3 ac 1` without equal signs for several parameters at once, `alterparam x = 2` and `alterparam sub x = 2` for a parameter of a subcircuit (need `reset`), `reset` (takes back `alter`, `altermod` and `option`), `option reltol = 1e-5`, `listing` |
+| Devices | `show` lists quantities of devices at the last point, `show r1 m : gm id , #nm` those of `r1`, of all MOSFETs and of those with the model `nm`; after the colon stand names, `all`, or `+` for the usual ones and more. `showmod` does the same with the parameters that the netlist gives to models. `devhelp` lists the kinds of devices, `devhelp mosfet` what `show` knows of one, with `-csv` for a spreadsheet. `inventory` counts the devices |
 | Several circuits | `source file` and `circbyline line` add one, `setcirc` lists them and `setcirc 2` chooses one, `remcirc` removes the current one, `mc_source` builds it once more |
 | Blocks | `if` `else` `end`, `begin` `end` (always runs), `while`, `dowhile`, `repeat 5`, `foreach name a b c`, `break`, `continue`, `label name`, `goto name` |
 | Pauses | `stop`, `resume`, `step 5`, `status`, `delete 1`; see [below](#stopping-a-transient-analysis) |
@@ -66,7 +67,7 @@ When results go to standard output as data, the text of the script goes to stand
 | End | `quit`, `exit` |
 
 `plot`, `gnuplot`, `hardcopy` and similar commands draw nothing. They give a warning that points to
-`ohmic tui`. `esave` and `optran` have no effect and say so. Other commands of ngspice, such as `show`, `trace` and
+`ohmic tui`. `esave` and `optran` have no effect and say so. Other commands of ngspice, such as `trace` and
 `snsave`, are errors that name the command. The [list of the manual](../ngspice-manual.md) has them all.
 
 File names are relative to the directory in which you start `ohmic`, or to the one chosen with `cd`.

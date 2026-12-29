@@ -17,7 +17,7 @@ use crate::device;
 use crate::lexer::{Line, Place};
 use crate::model_files::ModelFiles;
 use crate::pausing::{Pausing, Watch};
-use crate::simulator::Outcome;
+use crate::simulator::{DeviceInfo, Outcome};
 
 /// The code of the warning that a script is not run.
 pub const SCRIPT_SKIPPED: &str = "W0101";
@@ -669,6 +669,25 @@ impl Circuit {
 
     pub(crate) fn device(&mut self, device: &str, quantity: &str) -> Result<Vec<f64>, String> {
         let device = device_name(device).to_owned();
+        self.with_results(|session, sweeps, table| {
+            device::quantity(session, sweeps, &device, quantity, table)
+        })
+    }
+
+    pub(crate) fn device_values(
+        &mut self,
+        wanted: &[(String, Vec<String>)],
+    ) -> Result<Vec<Vec<Option<f64>>>, String> {
+        self.with_results(|session, sweeps, table| {
+            device::last_quantities(session, sweeps, wanted, table)
+        })
+    }
+
+    /// Reads the last results, or an operating point if there are none.
+    fn with_results<T>(
+        &mut self,
+        read: impl FnOnce(&Session, &[DcSweep], &Table) -> Result<T, String>,
+    ) -> Result<T, String> {
         let last = self.last.take();
         let cancel = self.cancel.clone();
         let statement = self.compiled.as_ref().and_then(|(statement, _)| statement.clone());
@@ -680,13 +699,24 @@ impl Circuit {
                 .map(|table| (table, Vec::new())),
         };
         let found = results.map(|(table, sweeps)| {
-            let values = device::quantity(session, &sweeps, &device, quantity, &table);
+            let values = read(session, &sweeps, &table);
             (values, (table, sweeps))
         });
         self.notes = notes;
         let (values, last) = found?;
         self.last = Some(last);
         values
+    }
+
+    /// The elements in the order of the netlist, with their models.
+    pub(crate) fn devices(&mut self) -> Result<Vec<DeviceInfo>, String> {
+        let statement = self.compiled.as_ref().and_then(|(statement, _)| statement.clone());
+        let deck = self.compile(statement.as_deref())?.deck();
+        let of = |name: &String| {
+            let card = deck.models.get(name).and_then(|model| deck.cards.get(model));
+            DeviceInfo { name: name.clone(), model: card.cloned() }
+        };
+        Ok(deck.names.iter().map(of).collect())
     }
 
     pub(crate) fn take_texts(&mut self) -> Vec<String> {

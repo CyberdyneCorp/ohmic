@@ -12,12 +12,12 @@ and what becomes of its example netlists in [another list](ngspice-examples.md).
 
 | Verdict | Meaning | Items |
 | --- | --- | --- |
-| same | Both programs give the same results | 521 |
-| better | The results differ, or only Ohmic has some, for a reason that speaks for Ohmic | 34 |
-| different | They differ for another reason, or Ohmic wants it written in another way | 36 |
-| missing | Ohmic does not have it, and says so with an error or a warning | 62 |
+| same | Both programs give the same results | 527 |
+| better | The results differ, or only Ohmic has some, for a reason that speaks for Ohmic | 35 |
+| different | They differ for another reason, or Ohmic wants it written in another way | 39 |
+| missing | Ohmic does not have it, and says so with an error or a warning | 54 |
 | left out | The same, on purpose | 45 |
-| all | | 698 |
+| all | | 700 |
 
 ## The netlist
 
@@ -245,7 +245,7 @@ and what becomes of its example netlists in [another list](ngspice-examples.md).
 | 5.1 | `time` | The time of `.tran` | same |  |
 | 5.1 | `temper` | The temperature | same |  |
 | 5.1 | `hertz` | The frequency of `.ac` | same |  |
-| 5.1 | `i(device)` | The current of any element, not only of voltage sources | missing | Put a voltage source of 0 V in series |
+| 5.1 | `i(device)` | The current of any element, not only of voltage sources | same |  |
 | 5.1 | `pwl(...)` | Straight lines between points, which go on at both ends | same |  |
 | 5.1 | `pwl(time, ...)` | The same over time, also in a resistor | same |  |
 | 5.1 | `ddt(x)` | The derivative by time | better | In ngspice a difference that lags by a step |
@@ -621,9 +621,11 @@ and what becomes of its example netlists in [another list](ngspice-examples.md).
 | 11.6 | `.plot` | A drawing of letters | different | Ohmic prints the numbers as `.print` does; `ohmic tui` draws them |
 | 11.6 | `.save` | What to keep | same |  |
 | 11.6 | `.four` | Harmonics | same |  |
-| 11.6 | `.probe alli`, `.probe i(r1)` | Currents into devices | missing | A warning; `@r1[i]` gives the current of a device |
-| 11.6 | `.probe vd(r1)` | Voltages across devices | missing | A warning; `v(a,b)` gives the voltage |
-| 11.6 | `.probe p(r1)` | Power of a device | missing | A warning; `@r1[p]` gives the power |
+| 11.6 | `.probe alli` | The current into every terminal of the devices of the main circuit | same |  |
+| 11.6 | `.probe i(r1)` | The current into one device, one of its terminals or a subcircuit | same |  |
+| 11.6 | `.probe vd(r1)` | Voltages across devices, or between terminals | same |  |
+| 11.6 | `.probe p(r1)` | The power of a device or a subcircuit | same |  |
+| 11.6 | `.probe i(x1.r1)` | The current of a device in a subcircuit | better | ngspice ignores devices within subcircuits, with a warning |
 | 11.6 | `.width` | Width of tables | different | A warning; tables have the width that they need |
 | 11.6 | `.sndparam .sndprint` | Sound files | missing | An error; `wrdata` writes the samples as text |
 
@@ -729,7 +731,7 @@ and what becomes of its example netlists in [another list](ngspice-examples.md).
 | 13.5.20 | `deftype` | A new type of vector | missing | An error |
 | 13.5.21 | `delete` | Removes what `status` lists | same |  |
 | 13.5.22 | `destroy` | Forgets a plot | same |  |
-| 13.5.23 | `devhelp` | Parameters of devices | missing | An error; the guide lists them |
+| 13.5.23 | `devhelp` | Quantities of devices | different | Ohmic lists what `show` knows, with descriptions of its own; the guide has the parameters of models |
 | 13.5.24 | `diff` | Compares two plots | same |  |
 | 13.5.25 | `display` | Lists vectors | same |  |
 | 13.5.26 | `echo` | Prints text | same |  |
@@ -741,7 +743,7 @@ and what becomes of its example netlists in [another list](ngspice-examples.md).
 | 13.5.38 | `gnuplot hardcopy iplot plot pyplot xgraph` | Drawings | different | A warning; `ohmic tui` and the web page draw |
 | 13.5.40 | `help` | Help | missing | An error; the guide is on the web |
 | 13.5.41 | `history` | Earlier commands | missing | An error; it belongs to the terminal or the drawing windows of ngspice |
-| 13.5.42 | `inventory` | Counts the devices | missing | An error |
+| 13.5.42 | `inventory` | Counts the devices | different | The kinds of devices have other names |
 | 13.5.44 | `let` | A vector | same |  |
 | 13.5.45 | `linearize` | Equal steps | same |  |
 | 13.5.45 | `linearize np=` | A number of steps | same |  |
@@ -782,8 +784,8 @@ and what becomes of its example netlists in [another list](ngspice-examples.md).
 | 13.5.78 | `settype` | Type of a vector | same |  |
 | 13.5.79 | `shell` | Starts a program | different | An error without `--allow-shell`, since a netlist may come from someone else |
 | 13.5.80 | `shift` | Drops the first words of a list | same |  |
-| 13.5.81 | `show` | Quantities of devices as a table | missing | An error; `print @r1[p]` shows one of them |
-| 13.5.82 | `showmod` | Parameters of models | missing | An error |
+| 13.5.81 | `show` | Quantities of devices as a table | same |  |
+| 13.5.82 | `showmod` | Parameters of models | different | Without names Ohmic lists only the parameters that the netlist gives |
 | 13.5.83 | `sndparam sndprint` | Sound files | missing | An error; `wrdata` writes the samples as text |
 | 13.5.85 | `snload snsave` | A run that goes on another day | missing | An error; `stop` and `resume` work within a script |
 | 13.5.87 | `source` | Another file | same |  |

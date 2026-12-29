@@ -7,6 +7,7 @@ use ohmic_results::{MemorySink, Quantity, ResultSink, Run, Silent, TableInfo, Va
 
 use ohmic_base::{CancelToken, SimError, SimResult};
 
+use crate::hidden::is_hidden;
 use crate::{DeviceSetting, Session};
 
 /// Zero degrees Celsius in kelvin.
@@ -48,9 +49,30 @@ impl RowReader {
     }
 
     /// Goes to a row: `point` says which one it is, by its time or the values
-    /// of the sweeps, and `unknowns` are the values of the unknowns but ground.
-    /// What follows them does not matter.
+    /// of the sweeps, and `unknowns` are the values of the unknowns that results show, but
+    /// ground. What follows them does not matter.
     pub fn go_to(
+        &mut self,
+        point: &[f64],
+        unknowns: impl IntoIterator<Item = f64>,
+        is_transient: bool,
+    ) -> SimResult<()> {
+        let topology = &self.session.deck().circuit.topology;
+        let meters = topology.meters.clone();
+        let mut unknowns = unknowns.into_iter();
+        let all: Vec<f64> = topology.shown()[1..]
+            .iter()
+            .map_while(|info| if is_hidden(&info.name) { Some(0.0) } else { unknowns.next() })
+            .collect();
+        self.go_to_all(point, all, is_transient)?;
+        for (inner, outer) in meters {
+            self.x[inner.index()] = self.x[outer.index()];
+        }
+        Ok(())
+    }
+
+    /// The same with the values of the nodes that results hide.
+    fn go_to_all(
         &mut self,
         point: &[f64],
         unknowns: impl IntoIterator<Item = f64>,
@@ -138,7 +160,7 @@ impl ResultSink for DerivedSink<'_> {
 
     fn row(&mut self, row: &[f64]) -> SimResult<()> {
         let (point, unknowns) = row.split_at(self.points.min(row.len()));
-        self.reader.go_to(point, unknowns.iter().copied(), self.is_transient)?;
+        self.reader.go_to_all(point, unknowns.iter().copied(), self.is_transient)?;
         self.row.clear();
         self.row.extend_from_slice(row);
         self.row.extend(self.reader.derived());
@@ -195,7 +217,7 @@ impl<'a> SmallSignalSink<'a> {
         }
         let mut reader = RowReader::new(session, &[]);
         if outputs.iter().any(|output| !output.value.quantities().is_empty()) {
-            reader.go_to(&[], operating_point(session, cancel)?, false)?;
+            reader.go_to_all(&[], operating_point(session, cancel)?, false)?;
         }
         let with_quantities =
             |output: &Derived| (output.clone(), reader.quantities_of(&output.value));

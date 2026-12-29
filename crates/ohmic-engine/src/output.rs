@@ -2,7 +2,7 @@
 
 use num_complex::Complex64;
 use ohmic_base::SimResult;
-use ohmic_device::{Circuit, UnknownKind};
+use ohmic_device::{Circuit, PROBE, UnknownKind};
 use ohmic_results::{Progress, Quantity, Run, TableInfo, Variable};
 
 /// Smallest advance worth telling the observer about.
@@ -18,6 +18,13 @@ pub(crate) fn scale(name: &str, quantity: Quantity) -> Variable {
 pub(crate) fn has_branch(circuit: &Circuit, instance: &str) -> bool {
     let mut unknowns = circuit.topology.unknowns.iter();
     unknowns.any(|info| info.kind == UnknownKind::Current && info.name == instance)
+        && !is_measured(circuit, instance)
+}
+
+/// Whether the current with the name of an element is that of a source beside it.
+fn is_measured(circuit: &Circuit, instance: &str) -> bool {
+    let is_behind = |name: &str| name.strip_suffix(PROBE) == Some(instance);
+    circuit.topology.unknowns.iter().any(|info| is_behind(&info.name))
 }
 
 /// Describes a table with the unknowns that the circuit shows after `leading` columns.

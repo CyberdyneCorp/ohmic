@@ -167,6 +167,7 @@ impl Elaborator {
             branch: None,
             inductance: None,
             copies: device.copies,
+            terminals: 0,
         };
         self.add(info('s'), switch, Link::None);
         for (label, ends, load) in [
