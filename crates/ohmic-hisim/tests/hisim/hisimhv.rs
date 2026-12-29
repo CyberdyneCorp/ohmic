@@ -174,12 +174,45 @@ fn a_multiplier_is_like_transistors_in_parallel() {
 }
 
 /// Nothing may jump where a formula takes over from another one: at the start of
-/// inversion, at the flat bands and at zero drain voltage. In the original the charge
-/// of `xqy1` jumps from one end to the other there.
+/// inversion, at the flat bands and at zero drain voltage. Only the charge of `xqy1`
+/// changes ends there, which is tiny in these cards.
 #[test]
 fn currents_and_charges_are_continuous() {
     for variant in VARIANTS {
         assert_continuous(&load(variant), &[1.5, 2.0], 5.0, &format!("{variant:?}"));
+    }
+}
+
+/// The flicker noise follows the whole current: after the resistance in the formula for
+/// it, and with those of the edge at the isolation and of `gdsleak`.
+#[test]
+fn flicker_noise_is_that_of_ngspice() {
+    // Noise of the drain current at 10 Hz in A/sqrt(Hz), by ngspice 47.
+    for (more, expected) in [
+        ("rs=5e-3 corsrd=2", 4.303_023_7e-5),
+        ("coisti=1 wsti=1e-6 vthsti=-1", 4.408_357_8e-5),
+        ("gdsleak=1e-4", 9.608_235_2e-5),
+        ("xwdc=1u", 4.404_618_1e-5),
+    ] {
+        let card = "nmos level=73 xldld=0.1u tox=12n nsubc=1e17 cordrift=0 coflick=1 nfalp=1e-16";
+        let transistor = Transistor::load("w=20u l=1u", &format!("{card} {more}")).unwrap();
+        let sources = transistor.noise([5.0, 5.0, 0.0, 0.0]);
+        let density: f64 =
+            sources.iter().map(|source| source.flicker / 10_f64.powf(source.exponent)).sum();
+        assert_near(&format!("noise with {more}"), density.sqrt(), expected, 2e-6, 0.0);
+    }
+}
+
+/// The charge of `xqy1` belongs to the end that acts as the drain, so it changes ends at
+/// zero drain voltage. A smooth way between them would give the drain a negative
+/// capacitance there, with which no transient gets past.
+#[test]
+fn the_charge_at_the_drain_edge_leaves_no_negative_capacitance() {
+    let card = "nmos level=73 xldld=0.1u tox=12n nsubc=1e17 xqy1=1e-13";
+    let transistor = Transistor::load("w=20u l=1u", card).unwrap();
+    for drain in [-50e-3, -20e-3, -1e-3, 1e-3, 20e-3, 50e-3] {
+        let response = transistor.response(&[drain, 3.0, 0.0, 0.0], 1, 1.0);
+        assert!(response[0][1] > 1e-14, "{:e} F at {drain} V", response[0][1]);
     }
 }
 
@@ -243,7 +276,7 @@ fn what_cannot_work_is_an_error() {
         ("w=1u l=1u", "pbswd=0", "the junctions must be greater than zero"),
         ("w=1u l=1u xx=3", "", "xx"),
     ] {
-        let message = Transistor::load(instance, &format!("nmos level=73 xldld=0 {card}")).err();
+        let message = Transistor::load(instance, &format!("nmos level=73 xldld=0.1u {card}")).err();
         let message = message.expect("this must be refused");
         assert!(message.contains(expected), "{card}: {message}");
     }
@@ -256,8 +289,10 @@ fn only_parameters_without_an_effect_give_a_warning() {
         Transistor::warnings(&format!("{SIZE} {instance}"), &card)
     };
     assert_eq!(warnings("", "nsubc=1e17 cogidl=1 gidl1=2 rdrcx=0.1"), Vec::<String>::new());
+    assert_eq!(warnings("", "coselfheat=1 rth0=0.1 cth0=1e-7"), Vec::<String>::new());
     for (instance, card, name) in [
         ("", "scp22=0.1", "`scp22`"),
+        ("", "rth0=0.1", "`coselfheat` = 1"),
         ("", "rd=1e-3", "`rd`"),
         ("", "nonsense=3", "nonsense"),
         ("subld1=1", "", "`subld1`"),

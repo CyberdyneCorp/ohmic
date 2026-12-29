@@ -8,6 +8,7 @@ use ohmic_models::kit::Dual;
 use super::card::Card;
 use super::channel::Channel;
 use super::law::{CORE, HEAT, Law};
+use super::leakage::LEAST_OVERDRIVE;
 use super::overlap::{Overlap, Side, Warmth};
 use super::thermal::Heat;
 use super::threshold::Frame;
@@ -179,7 +180,7 @@ impl Law {
             threshold: self.plain_threshold(frame.heat.bulk_potential.value, frame.bulk.value)
                 - channel.surface.shift.total.value,
             saturation: Self::saturation(frame, channel),
-            noise: self.noise(card, frame, channel),
+            noise: self.noise(card, frame, channel, current.value),
         }
     }
 
@@ -244,11 +245,10 @@ impl Law {
             rows.outer[end] = rows.outer[end] + charges.outer;
         }
         let to_bulk = self.p.cgbo * self.size.gate_length * (place.gate - place.bulk);
-        let [at_source, at_drain] = self.lateral(card, frame, channel).map(seen);
-        rows.gate = rows.gate + to_bulk + at_source + at_drain;
+        let at_drain = seen(self.lateral(card, frame, channel));
+        rows.gate = rows.gate + to_bulk + at_drain;
         let acting = usize::from(!is_reversed);
         rows.inner[acting] = rows.inner[acting] - at_drain;
-        rows.inner[1 - acting] = rows.inner[1 - acting] - at_source;
         rows
     }
 
@@ -298,7 +298,7 @@ impl Law {
     /// `vdsat`, for results.
     fn saturation<const N: usize>(frame: &Frame<N>, channel: &Channel<N>) -> f64 {
         let Some([source, _]) = &channel.surface.layers else { return 0.0 };
-        if !channel.conducts || channel.overdrive.value <= 1e-12 {
+        if !channel.conducts || channel.overdrive.value <= LEAST_OVERDRIVE {
             return 0.0;
         }
         let heat = &frame.heat;

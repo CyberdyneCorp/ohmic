@@ -355,6 +355,7 @@ fn idle(card: &ModelCard, choices: &Choices) -> Vec<(&'static str, &'static str)
         &["ndepm", "tndep", "depmue0", "depmueph1", "depvmax", "depleak", "depeta"],
         "it only counts with `codep` = 1",
     );
+    add(!choices.heats, &["rth0", "cth0"], "it only counts with `coselfheat` = 1");
     add(choices.induced && !choices.thermal, &["coign"], "it only counts with `cothrml` = 1");
     idle
 }

@@ -1,7 +1,7 @@
 //! What a crate with more transistor models builds on: the same dual numbers,
 //! parameter rules, limiting and stamping as the models here.
 
-pub use crate::build::{Shared, note_ignored, push, terminals};
+pub use crate::build::{Shared, note_ignored, note_unread, push, terminals};
 pub use crate::dual::Dual;
 pub use crate::junction::Depletion;
 pub use crate::notes::{Notes, Told};

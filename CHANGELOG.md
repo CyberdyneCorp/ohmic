@@ -6,7 +6,9 @@ the crates. All crates have the same version.
 ## Unreleased
 
 - MOSFETs of level 68: HiSIM2 2.8.0 of Hiroshima University and STARC, with bins, a doped channel, non-quasi-static charges, gate and substrate
-  networks and noise, in the new crate `ohmic-hisim`. HiSIM_HV is still missing.
+  networks and noise, in the new crate `ohmic-hisim`.
+- MOSFETs of level 73: HiSIM_HV 2.2.0 of the same authors, for high voltages, with the drift region, self-heating, and nodes for the substrate and the
+  temperature. Version 1.2.4 is left out for its terms.
 
 ## 0.1.0
 

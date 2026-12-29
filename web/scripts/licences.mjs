@@ -69,7 +69,7 @@ const hicum = {
 const hisimFolder = join(root, "crates/ohmic-hisim");
 const hisimTerms = readdirSync(join(hisimFolder, "LICENSES")).sort();
 const hisim = {
-  name: "HiSIM2 in Ohmic",
+  name: "HiSIM2 and HiSIM_HV in Ohmic",
   version: "",
   license: "Terms of Hiroshima University and STARC",
   texts: ["NOTICE.md", ...hisimTerms.map((file) => join("LICENSES", file))].map((file) =>

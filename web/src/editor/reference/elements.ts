@@ -200,7 +200,7 @@ const ROWS: Row[] = [
     "m",
     "MOSFET",
     "M1 d g s b [contact [body [temperature]]] model w= l= [ad= as= pd= ps= m=]",
-    "Of type nmos or pmos: levels 1 to 3, 6 and 9, BSIM1 to BSIM4, HiSIM2 and BSIMSOI. Only BSIMSOI has more than four nodes, and b is the substrate there. A model of type vdmos has no node b. The parameters from delvto on belong to these models: nqsmod and geo to BSIM3, and those from soimod on to BSIMSOI. xgl, nsubcdfm, mphdfm, corg and corbnet belong to HiSIM2.",
+    "Of type nmos or pmos: levels 1 to 3, 6 and 9, BSIM1 to BSIM4, HiSIM2, HiSIM_HV and BSIMSOI. Only BSIMSOI, whose b is the substrate, and HiSIM_HV, with [substrate [temperature]] after b, have more than four nodes. A model of type vdmos has no node b. The parameters from delvto on belong to these models: nqsmod and geo to BSIM3, and those from soimod on to BSIMSOI. xgl, nsubcdfm, corg and corbnet belong to HiSIM2 and HiSIM_HV, mphdfm to HiSIM2 only.",
     "M${1} ${d} ${g} ${s} ${b} ${model} w=${10u} l=${1u}",
     4,
     "nmos pmos",

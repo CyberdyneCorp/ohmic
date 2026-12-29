@@ -223,6 +223,7 @@ Besides what the table of elements shows, these can follow as `name=value`:
 | MOSFET, levels 1 to 3, 6 and 9 | `w l ad as pd ps nrd nrs m temp dtemp icvds icvgs icvbs` |
 | BSIM1 and BSIM2 | `w l ad as pd ps nrd nrs m icvds icvgs icvbs` |
 | HiSIM2 | `w l ad as pd ps nrd nrs m temp dtemp nf ngcon xgw xgl sa sb sd sca scb scc nsubcdfm mphdfm corg corbnet rbpb rbpd rbps rbdb rbsb icvds icvgs icvbs` |
+| HiSIM_HV | `w l ad as pd ps nrd nrs m temp dtemp nf ngcon xgw xgl sa sb sd nsubcdfm corg corbnet coselfheat cosubnode rbpb rbpd rbps lover lovers loverld ldrift1 ldrift2 ldrift1s ldrift2s icvds icvgs icvbs` |
 | BSIMSOI, levels 10 and 58 | `w l ad as pd ps nrd nrs m temp dtemp nf sa sb sd nbc nseg pdbcp psbcp agbcp agbcp2 agbcpd aebcp nrb frbody rbsb rbdb rth0 cth0 delvto bjtoff soimod rgatemod rbodymod icvds icvgs icvbs icves` |
 
 - **`m`** is the number of equal elements in parallel. **`scale`** multiplies the value of a passive element.
@@ -273,6 +274,7 @@ R2 a 0 1k tc1=4m m=2
 | MOSFET, levels 1 to 3, 6 and 9 | `id ig ib is ibs ibd vgs vds vbs vbd vth vdsat gm gds gmbs gbs gbd cgs cgd cgb cbs cbd rd rs p w l ad as pd ps nrd nrs m temp` |
 | BSIM1 and BSIM2 | `id ibs ibd vgs vds vbs vbd vth vdsat gm gds gmbs gbs gbd qg qd qb` |
 | HiSIM2 | `id isub igidl igisl igs igd igb ibs ibd vgs vds vbs vbd vth vdsat gm gds gmbs gbs gbd qg qd qs qb cgg cgd cgs cgb capbs capbd` |
+| HiSIM_HV | `id isub isubld idsibpc igidl igisl igs igd igb ibs ibd vgs vds vbs vbd deltemp vth vdsat rs rd gm gds gmbs gbs gbd qg qd qs qb cgg cgd cgs cgb capbs capbd` |
 | BSIMSOI | `id ic isub igidl igisl igs igd igb ibs ibd vgs vds vbs vbd ves deltemp vth vdsat gm gds gmbs gme gbs gbd` |
 | Power MOSFET | `id ig is idio vgs vds vth gm gds cgs cgd cds qgs qgd qdio rd rs p m temp` |
 
@@ -373,7 +375,7 @@ instead, and have an effect only in `.tran`. Their values belong to the name of 
 | `nhfet`, `phfet` | [HFET](#mesfets-and-hfets-of-shur) of Shur, levels 5, which is the default, and 6. `nmf` and `pmf` with these levels mean the same |
 | `gasfet` | [GaAs transistor](#gaas-transistors-of-pspice) of PSpice, levels 1 to 5 |
 | `nigbt` | [IGBT](#igbts) of PSpice and LTspice, after Hefner |
-| `nmos`, `pmos` | [Levels 1 to 3 and 9](#mos-levels-1-to-3-and-9), of which 1 is the default, [level 6](#mos-level-6), [BSIM1 and BSIM2](#bsim1-and-bsim2), levels 4 and 5, [BSIM3 and BSIM4](#bsim3-and-bsim4), [HiSIM2](#hisim2), level 68, and [BSIMSOI](#transistors-on-an-insulator), levels 10 and 55 to 58 |
+| `nmos`, `pmos` | [Levels 1 to 3 and 9](#mos-levels-1-to-3-and-9), of which 1 is the default, [level 6](#mos-level-6), [BSIM1 and BSIM2](#bsim1-and-bsim2), levels 4 and 5, [BSIM3 and BSIM4](#bsim3-and-bsim4), [HiSIM2](#hisim2), level 68, [HiSIM_HV](#hisim_hv), level 73, and [BSIMSOI](#transistors-on-an-insulator), levels 10 and 55 to 58 |
 | `vdmos`, `vdmosn`, `vdmosp` | [Vertical power MOSFET](#power-mosfets) with its body diode |
 | `sw`, `csw` | Switches: `vt`, `vh` or `it`, `ih`, and `ron`, `roff` |
 | `vswitch`, `iswitch` | Switches of PSpice for `S` and `W`, whose resistance moves smoothly from `roff` (1e6) at `voff` (0) to `ron` (1) at `von` (1). `ioff` (0) and `ion` (1m) for `W` |
@@ -386,7 +388,7 @@ temperature of its elements, unless they set their own: `t_abs` in degrees, `t_r
 circuit, or `t_rel_local` as that from the `ako` model. `t_measured` is another name for `tnom`.
 
 The [reference](https://cyberdynecorp.github.io/ohmic/docs/reference/models/) lists the parameters of each type with their defaults, except those of the BSIM models. Another level, or a parameter that the model does not have, is an error that names it. Ratings (`..._max`),
-`rth0`, `cth0` and data sheet entries such as `mfg` or `vceo` have no effect and give a warning.
+`rth0` and `cth0` of a model that does not heat itself, and data sheet entries such as `mfg` or `vceo`, have no effect and give a warning.
 
 Of the diode parameters, `ibvl` and `nbvl` (1) add a second exponential to the breakdown, `ibvl` at `bv`, by which the
 current rises early. `tikf` changes `ikf` with the temperature, and `tbv2` changes `bv` with its square. All follow the PSpice
@@ -1032,7 +1034,39 @@ A card selects its equations with these parameters. Any other value is an error:
 A parameter that has no effect with the switches of the card gives a warning, as does one that the model does not have. No kind of noise is on
 by default. The examples `examples/hisim2_inverter.cir` and `examples/oscillators/hisim2_ring.cir` have cards to begin with.
 
-The high-voltage model HiSIM_HV, level 73, is an error.
+### HiSIM_HV
+
+```spice
+M1 d g s b ld w=800u l=1u nf=20
+M2 d g s b sub temp ldsub w=800u l=1u nf=20
+.model ld nmos level=73 version=2.20 tox=12n nsubc=1.2e17 xldld=0.3u nover=1.5e17 ...
+```
+
+`level=73` is HiSIM_HV 2.2.0, for transistors that hold tens or hundreds of volts, such as LDMOS. Hiroshima University and STARC developed it on
+the ground of HiSIM2. A region of low doping between channel and drain takes most of the voltage; its resistance depends on all the voltages.
+Without `version` the card is 2.2.0, and any other `version` is an error. `xldld` of the card must be above zero.
+
+- **Nodes.** Drain, gate, source and bulk. With `cosubnode=1` the fifth is the substrate, which narrows the drift region. With `coselfheat=1` and `rth0`
+  above zero the last one can be the temperature: its voltage is the rise in kelvin. Without that node the transistor heats itself all the same.
+- **Self-heating.** `rth0` is in K·cm/W and `cth0` in W·s/(K·cm), both for the width of the transistor.
+- **`lover`, `lovers`, `loverld`, `ldrift1`, `ldrift2`, `ldrift1s` and `ldrift2s`** on the element replace those of the card. `subld1`, `subld2`, `rbdb` and `rbsb`
+  have no effect there, as in the original, and give a warning.
+
+A card selects its equations with these parameters. Any other value is an error:
+
+| Parameter | Values |
+| --- | --- |
+| `cordrift` | 1 (default): the resistance of the drift region follows from its doping `nover` and its size. 0: `corsrd` chooses the resistances |
+| `corsrd` | With `cordrift=0`: 0 or -1 none, 1 `rs` and `rd` with nodes of their own, 2 `rd` by a formula, 3 (default) both |
+| `cosym` | 1 gives the source what the card says of the drain, where it says nothing of the source. 0 is the default |
+| `coselfheat`, `cosubnode` | Self-heating, and the node of the substrate: 0 (default), 1; also on the element |
+| `cotemp` | Which parts follow the heat: 0 (default), 1, 2, 3 |
+| `coovlp`, `coovlps`, `coqovsm`, `coadov` | Charges where the gate lies over drain and source: 1 (default), 0; `coovlps` is 0 without `cosym`; `coqovsm` also 2 |
+| `coisub`, `coiigs`, `cogidl`, `coflick`, `cothrml`, `coign`, `conqs`, `corg`, `corbnet`, `coisti`, `codfm`, `codep` | As in [HiSIM2](#hisim2) |
+| `coddlt` | 1 (default), 0 |
+
+The example `examples/hisimhv_switch.cir` has a card to begin with. The older HiSIM_HV 1.2.4 is
+[left out for its terms](differences-from-ngspice.md#not-supported).
 
 ### Transistors on an insulator
 
@@ -1079,7 +1113,7 @@ The example `examples/soi_kink.cir` compares a floating body with one that has a
 
 ### Models in bins
 
-An `M` element can name a BSIM model of level 8, 14, 49, 54 or on an insulator, or a HiSIM2 model, that is only defined in parts, each for a range of sizes:
+An `M` element can name a BSIM model of level 8, 14, 49, 54 or on an insulator, or a HiSIM model, that is only defined in parts, each for a range of sizes:
 
 ```spice
 M1 d g 0 0 nch w=2u l=0.5u

@@ -25,7 +25,7 @@ use ohmic_device::{BuildWarning, ElementSpec, ModelCard};
 pub(crate) use ohmic_models::kit::{
     Adjustable, Channel, Field, InitialVoltages, Junctions, Notes, Told, magnitude, switch,
 };
-use ohmic_models::kit::{Reader, note_ignored};
+use ohmic_models::kit::{Reader, note_unread};
 
 use crate::version::Family;
 
@@ -56,7 +56,7 @@ pub(crate) fn note_card(
     reader: &Reader<'_>,
     warnings: &mut Vec<BuildWarning>,
 ) {
-    note_ignored(spec, Some(&card.name), &card.params, warnings);
+    note_unread(spec, card, reader, warnings);
     note_unknown(spec, card, &reader.leftover(), warnings);
     let release = Family::of(card).and_then(|family| family.other_release(card));
     warnings.extend(release.map(|message| BuildWarning {

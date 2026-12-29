@@ -37,7 +37,7 @@ base xldld 1e-7
 base tox 1.2e-8
 base nsubc 1e17
 base rth0 1e-3
-# The heat follows at once: ngspice contradicts itself in its conductances to it.
+# The heat follows at once, so that conductances are those at the settled temperature.
 base cth0 1e-12
 pick corsrd 0 1 2 3
 pick cordrift 0 1
@@ -341,8 +341,8 @@ vary vbisub 0.5 0.9
 vary nsubsub 1e14 1e16
 sized rth0 1e-4 0.01
 sized powrat 0 1
-# The heat of ngspice has a wrong slope with the drain voltage, which its conductances
-# show against its own currents. The capacitances have the same error; see the ramps.
+# With `cosubnode=1` and the drain below the source, the slopes of ngspice by drain and
+# source are not those of its own currents. The capacitances have the same error.
 skip c(d,d)
 skip c(g,d)
 skip c(s,d)

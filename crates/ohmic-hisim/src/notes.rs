@@ -1,7 +1,7 @@
 //! Warnings about model cards.
 
 use ohmic_device::{BuildWarning, ElementSpec, ModelCard};
-use ohmic_models::kit::{Reader, note_ignored};
+use ohmic_models::kit::{Reader, note_unread};
 
 /// Adds the warnings about one card: parameters that the model does not have, and
 /// those without an effect. `reader` has read the whole card.
@@ -12,7 +12,7 @@ pub(crate) fn note_card(
     idle: &[(&'static str, &'static str)],
     warnings: &mut Vec<BuildWarning>,
 ) {
-    note_ignored(spec, Some(&card.name), &card.params, warnings);
+    note_unread(spec, card, reader, warnings);
     let mut add = |name: &str, message: String| {
         warnings.push(BuildWarning {
             instance: spec.name.clone(),

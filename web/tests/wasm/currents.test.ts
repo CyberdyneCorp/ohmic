@@ -66,6 +66,7 @@ const NETLISTS = [
   "soi_kink.cir",
   "hicum_speed.cir",
   "hisim2_inverter.cir",
+  "hisimhv_switch.cir",
   "hfet_logic.cir",
   "oscillators/wien_bridge.cir",
   "amplifiers/mesfet_common_source.cir",

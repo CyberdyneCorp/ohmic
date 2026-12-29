@@ -15,7 +15,7 @@ These are errors that name the statement, unless noted.
 - `.sens` by the matrices of a coupled line `P`, which gives a warning.
 - `.osdi` and `pre_osdi`, which load compiled models. `.hdl` reads [models in Verilog-A](verilog-a.md) from their source, for
   the same `N` elements.
-- The MOSFET levels 60, SOI3, which is left out for its licence, and 73, HiSIM_HV. Its version 1.2.4 has other terms than HiSIM2, among them duties
+- The MOSFET levels 60, SOI3, which is left out for its licence, and 73 with a `version` of 1.x. HiSIM_HV 1.2.4 has other terms than HiSIM2, among them duties
   on export and patents. Newer versions of BSIMSOI and
   [other open models](verilog-a.md#open-models-of-the-compact-model-coalition) run from their Verilog-A source. In the other direction, ngspice has neither the
   [IGBT](netlist.md#igbts) nor the [GaAs transistor `B`](netlist.md#gaas-transistors-of-pspice) of PSpice, which Ohmic has.
@@ -133,6 +133,14 @@ These are errors that name the statement, unless noted.
 | HiSIM2 with `codep=1` and `coqy=1` | One end of the channel has a potential of zero, so that the charge has no meaning: 3.1 fC in place of 5.9 fC | The potential where the channel ends |
 | HiSIM2 with `codep=1`, `coiigs=1` and `coflick=1` | The gate current changes a number that flicker noise needs, up to a factor of 350 | Flicker noise does not depend on `coiigs` |
 | HiSIM2 whose `muephl` or `muephw` makes the phonon mobility negative for a size, with a fractional `bb` | No result, with messages about floating-point exceptions | An error that names them |
+| `version` of HiSIM_HV | 1.1 and 1.2 are release 1.2.4; 2.0 to 2.2 become 2.2.0 | An error; only 2.2.0 |
+| HiSIM_HV with `cosubnode=1` and the drain below the source | Conductances and capacitances by drain and source are not the slopes of its own currents and charges: -2.70 uS in place of 1.44 uS at the source of one transistor. With tight tolerances the currents agree | The derivatives |
+| HiSIM_HV with `subld1` in `.ac` | The currents of the four terminals do not add up to zero: 26 uS are missing from 3.9 mS at the source of one transistor, and noise differs with them | They do |
+| `lfalph`, `wfalph` and `pfalph` of HiSIM_HV | No effect | The exponent of flicker noise follows the size |
+| HiSIM_HV with `corg=1` on the element alone | The card alone decides on the conductance, so that the gate is open: no operating point, or no current | The element counts, as with `corg=1` on the card |
+| `coign=1` of HiSIM_HV | None of the noise that the channel induces reaches the gate | It is a current of the gate, as in HiSIM2 |
+| Noise of `rsh` of HiSIM_HV with `cordrift=1` | None from the resistance of the source: 3.15 pA/√Hz at the source of a transistor with 250 Ω there | Of that resistance, too: 3.99 pA/√Hz |
+| HiSIM_HV with `codep=1` that is off | A channel current below 1 pA is the rest of rounding errors, and scatters by 10 % from one voltage to the next | It is smooth |
 | HICUM of type `pnp` | Only the current of `gmin`, or no operating point | The mirror of `npn` |
 | `area` and `m` of HICUM | `area` scales a part of the model. `m` does not multiply the substrate, and is wrong with `ich` | Both are the number of transistors, with a warning for `area` |
 | HICUM that heats itself without `cth` | Counts with 1 pJ/K, so that the heat lags by `rth` times that | The default of the authors, 0: the heat follows at once |

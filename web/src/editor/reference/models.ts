@@ -541,7 +541,7 @@ const MOSFET = read(`
   af 1 Flicker noise exponent
   nlev 2 Which noise equations hold, 0 to 3
   tnom - Temperature at which the parameters hold
-  level 1 Shichman-Hodges, 2 geometry-based, 3 or 9 semi-empirical, 6 Sakurai-Newton; 8 or 49 is BSIM3, 14 or 54 is BSIM4, 68 is HiSIM2; their other parameters are not listed here
+  level 1 Shichman-Hodges, 2 geometry-based, 3 or 9 semi-empirical, 6 Sakurai-Newton; 8 or 49 is BSIM3, 14 or 54 is BSIM4, 68 is HiSIM2, 73 is HiSIM_HV; their other parameters are not listed here
   version - Version of the BSIM equations, such as 3.3 or 4.8
 `);
 

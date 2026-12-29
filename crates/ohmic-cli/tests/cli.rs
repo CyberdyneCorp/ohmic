@@ -86,6 +86,11 @@ fn examples_of_foundry_and_compound_transistors_give_the_results_they_state() {
         ("hisim2_inverter", "gain", 16.2779, 1e-3),
         ("hisim2_inverter", "tphl", 15.0502e-12, 2e-3),
         ("hisim2_inverter", "tplh", 16.3236e-12, 2e-3),
+        // ngspice: 0.596339 V, 22.3689 dB, 3.22099 ns and 3.65500 ns.
+        ("hisimhv_switch", "von", 0.596_339, 1e-5),
+        ("hisimhv_switch", "gain", 22.3689, 1e-5),
+        ("hisimhv_switch", "fall", 3.220_99e-9, 1e-3),
+        ("hisimhv_switch", "rise", 3.655e-9, 1e-3),
         // ngspice: 1.916093, 26.19023 and 6.228638.
         ("hicum_speed", "gain_low", 1.916_09, 1e-4),
         ("hicum_speed", "gain_best", 26.1902, 1e-4),

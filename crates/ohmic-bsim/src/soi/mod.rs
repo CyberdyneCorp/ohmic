@@ -97,11 +97,7 @@ impl<L: Law> Group<L> {
         if is_new {
             let mut reader = Reader::model(&spec.name, source);
             L::parse(&mut reader, source)?;
-            let mut remarks = Vec::new();
-            note_card(spec, source, &reader, &mut remarks);
-            // Unlike other models these ones heat themselves.
-            remarks.retain(|remark| !matches!(remark.parameter.as_str(), "rth0" | "cth0"));
-            warnings.append(&mut remarks);
+            note_card(spec, source, &reader, warnings);
         }
         notes.warn(spec, source, &mut self.told, warnings);
         self.transistors.push(transistor);

@@ -17,7 +17,7 @@ use crate::common::tunnelling::{Through, cubic_onset, to_diffusion, tunnelled};
 use crate::common::{SMALL, above_zero, balanced};
 
 /// Lowest voltage across the oxide that a charge makes: `VgVt_small`.
-const LEAST_OVERDRIVE: f64 = 1e-12;
+pub(super) const LEAST_OVERDRIVE: f64 = 1e-12;
 
 /// How far the voltage of drain and source counts for the leakage at the surface:
 /// `Vdsp`, which is nearly the voltage itself above some millivolts.
@@ -244,29 +244,23 @@ impl Law {
         ]
     }
 
-    /// The charges of the ends, source first as the channel sees them, that the field
-    /// along the channel induces in the gate: `Qy`.
+    /// The charge that the field along the channel induces in the gate at the end that
+    /// acts as the drain: `Qy`.
     pub(super) fn lateral<const N: usize>(
         &self,
         card: &Card,
         frame: &Frame<N>,
         channel: &Channel<N>,
-    ) -> [Dual<N>; 2] {
-        /// Volts within which the charge of `xqy1` moves from one end to the other. In
-        /// the original it jumps at a drain voltage of zero.
-        const MOVES: f64 = 5e-3;
+    ) -> Dual<N> {
         let (plain, size) = (&card.plain, &self.size);
-        let by_bulk = size.lateral * frame.volts.given;
-        let faded = (-frame.volts.drain / MOVES).exp();
-        let rest = by_bulk * faded / (1.0 + faded);
-        let mut charge = by_bulk - rest;
+        let mut charge = size.lateral * frame.volts.given;
         if plain.xqy != 0.0 {
             let gradient = channel.gradient(frame.heat.volts);
             let beyond = (1.0 - self.p.clm1) * (frame.volts.drain - gradient);
             let depth = size.charge_width * size.depletion * 1.3;
             charge = charge - SILICON * depth / plain.xqy * beyond;
         }
-        [rest, charge]
+        charge
     }
 
     /// The addition to a voltage of a drift region that makes it symmetric.
