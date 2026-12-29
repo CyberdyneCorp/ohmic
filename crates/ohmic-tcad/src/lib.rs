@@ -14,6 +14,7 @@ mod device;
 mod doping;
 mod field;
 mod flux;
+mod local;
 mod material;
 mod mesh;
 mod mobility;
