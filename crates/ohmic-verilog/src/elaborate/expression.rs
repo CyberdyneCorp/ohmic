@@ -275,6 +275,9 @@ impl Elaborator<'_> {
                 Err(Problem::unsupported(word.place, format!("`{name}` in Verilog")).into())
             }
             (name, _) if is_effect(name) => Ok(Size::WHOLE),
+            (name, _) if self.around.is_system && super::text::is_format(name) => {
+                Self::size_of_data(&super::data::Data::Text, word.place)
+            }
             (name, _) => match self.math_size(scope, word, arguments)? {
                 Some(size) if name.starts_with('$') => Ok(size),
                 _ => Err(Problem::unsupported(word.place, format!("`{name}`")).into()),

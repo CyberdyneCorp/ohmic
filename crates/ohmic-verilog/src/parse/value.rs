@@ -188,6 +188,12 @@ impl Parser {
         let place = word.place;
         if self.is_sign("(") {
             let arguments = self.call_arguments()?;
+            if self.is_sign(".") {
+                let what = format!("a member or method of what `{}` returns", word.text);
+                return Err(Problem::unsupported(self.place(), what)
+                    .with_help("use a variable in between")
+                    .into());
+            }
             let below = highest(&arguments);
             return self.node(ExprKind::Call(word, arguments), place, below);
         }

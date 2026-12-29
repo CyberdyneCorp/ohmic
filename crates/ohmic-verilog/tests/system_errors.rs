@@ -99,6 +99,17 @@ const WRONG_ITEMS: &[(&str, &str)] = &[
         "5: an assertion about a property inside a procedure is not supported",
     ),
     ("event ev; initial ->> ev;", "5: `->>` is not supported"),
+    (
+        "event ev; initial wait (ev.triggered);",
+        "5: the event `ev` as a value, or `triggered` of it is not supported",
+    ),
+    (
+        "initial process::self().srandom(3);",
+        "5: a member or method of what `process::self` returns is not supported",
+    ),
+    ("initial if (v matches 1) i = 1;", "5: `matches` is not supported"),
+    ("initial if ((i = v) > 1) l = 1;", "5: an assignment inside an expression is not supported"),
+    ("initial i = $sformatf(\"5\");", "5: a string cannot be a part of a calculation"),
     ("initial begin v = 1; break; end", "5: `break` belongs into a loop"),
     ("initial return;", "5: `return` belongs into a function or task"),
     (

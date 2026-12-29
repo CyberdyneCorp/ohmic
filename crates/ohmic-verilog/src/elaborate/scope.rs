@@ -268,6 +268,10 @@ impl Elaborator<'_> {
                 let what = "a digital signal; `V(...)` reads an analog net";
                 Err(Self::wrong_kind(word.place, &word.text, what))
             }
+            Some((_, Symbol::Event(_))) => {
+                let what = format!("the event `{}` as a value, or `triggered` of it", word.text);
+                Err(Problem::unsupported(word.place, what).into())
+            }
             Some((_, Symbol::Sequence)) => Err(Self::lone_sequence(word.place, &word.text)),
             Some(_) => Err(Self::wrong_kind(word.place, &word.text, "a signal")),
             None => match word.text.split_once('.') {
