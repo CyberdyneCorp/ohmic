@@ -65,8 +65,9 @@ impl Profile {
         let factors: Vec<Fall> =
             falls.into_iter().filter(is_chosen).map(|(_, fall)| fall).collect();
         let beside = match &factors[..] {
-            [] => Beside::Rotated,
-            [fall] if !is_rotated => Beside::Factor(fall.clone()),
+            [] if is_rotated => Some(Beside::Rotated),
+            [] => None,
+            [fall] if !is_rotated => Some(Beside::Factor(fall.clone())),
             _ => return Err("a doping profile has only one lateral shape".to_owned()),
         };
         let along = ["x.axis", "y.axis"].map(|name| card.flag(name) == Some(true));
@@ -75,6 +76,11 @@ impl Profile {
         }
         let ratio = card.positive("ratio.lat")?.unwrap_or(1.0);
         let (profile, idle) = Self::read_first(card, 2)?;
+        // Without a lateral shape it is the same as along the axis.
+        let beside = beside.unwrap_or_else(|| match &profile.fall {
+            Fall::Points(_) => Beside::Rotated,
+            fall => Beside::Factor(fall.clone()),
+        });
         Ok((Self { beside, axis: usize::from(!along[0]), ratio, ..profile }, idle))
     }
 
@@ -136,29 +142,34 @@ impl Profile {
 
     /// The concentration at `x`, negative for acceptors, on a mesh from `start` to `end`.
     pub(crate) fn at(&self, x: f64, ends: [f64; 2]) -> f64 {
-        let outside = distance(x, self.limits[0], ends, &self.fall);
+        let outside = distance(x, self.limits[0], ends, self.fall == Fall::Uniform);
         self.peak * self.fall.share(outside, self.location, self.length)
     }
 
     /// The same at a point of a plane, on a mesh with these ends along each axis.
     pub(crate) fn at_point(&self, point: [f64; 2], ends: [[f64; 2]; 2]) -> f64 {
-        let (along, beside) = (self.axis, 1 - self.axis);
-        let outside =
-            |axis: usize, fall: &Fall| distance(point[axis], self.limits[axis], ends[axis], fall);
         let Self { fall, location, length, ratio, .. } = self;
+        let across = match &self.beside {
+            Beside::Rotated => fall,
+            Beside::Factor(factor) => factor,
+        };
+        let outside = |axis: usize, fall: &Fall| {
+            distance(point[axis], self.limits[axis], ends[axis], *fall == Fall::Uniform)
+        };
+        let (along, beside) = (outside(self.axis, fall), outside(1 - self.axis, across));
         let share = match &self.beside {
             // The distance of a uniform profile is a yes or no along each axis.
             Beside::Rotated if *fall == Fall::Uniform => {
-                fall.share(outside(along, fall), *location, *length)
-                    * fall.share(outside(beside, fall), location * ratio, *length)
+                fall.share(along, *location, *length)
+                    * fall.share(beside, location * ratio, *length)
             }
             Beside::Rotated => {
-                let distance = outside(along, fall).hypot(outside(beside, fall) / ratio);
+                let distance = along.hypot(beside / ratio);
                 fall.share(distance, *location, *length)
             }
             Beside::Factor(factor) => {
-                fall.share(outside(along, fall), *location, *length)
-                    * factor.share(outside(beside, factor), location * ratio, length * ratio)
+                fall.share(along, *location, *length)
+                    * factor.share(beside, location * ratio, length * ratio)
             }
         };
         self.peak * share
@@ -168,9 +179,10 @@ impl Profile {
 /// The names of the ends of the constant part along x and along y.
 const LIMITS: [[&str; 2]; 2] = [["x.low", "x.high"], ["y.low", "y.high"]];
 
-/// How far a place lies outside the constant part of a profile that falls off as `fall` says.
-fn distance(x: f64, [low, high]: [Option<f64>; 2], [start, end]: [f64; 2], fall: &Fall) -> f64 {
-    let (low, high) = if *fall == Fall::Uniform {
+/// How far a place lies outside the constant part of a profile, which `fills` the mesh or not
+/// where it has no end.
+fn distance(x: f64, [low, high]: [Option<f64>; 2], [start, end]: [f64; 2], fills: bool) -> f64 {
+    let (low, high) = if fills {
         (low.unwrap_or(start), high.unwrap_or(end))
     } else {
         // Without one end, the constant part is a point, and without both the centre.
@@ -348,6 +360,51 @@ mod tests {
             (4.0, 1.541_726e-8),
         ] {
             assert!((erfc(x) / expected - 1.0).abs() < 1e-6, "{x}: {:e}", erfc(x));
+        }
+    }
+
+    /// ngspice 47 wrote these to its files for a mesh from 0 to 1 um in both directions.
+    #[test]
+    fn a_profile_in_a_plane_falls_off_to_the_side_as_the_card_says() {
+        let share = |text: &str, x: f64, y: f64| {
+            let card = format!("doping {text} n.type conc=1");
+            let (profile, idle) = Profile::read_plane(&mut Card::parse(&card).unwrap()).unwrap();
+            assert!(idle.is_empty());
+            profile.at_point([x, y], [[0.0, 1.0]; 2])
+        };
+        let corner = "x.l=0 x.h=0.4 y.l=0 y.h=0 char.l=0.3";
+        for (shape, x, y, expected) in [
+            // The same shape beside the profile, or the distance from the constant part.
+            ("exp", 0.8, 0.4, (-0.8_f64 / 0.3).exp()),
+            ("exp lat.rotate", 0.8, 0.3, (-0.5_f64 / 0.3).exp()),
+            ("gauss ratio=0.5", 0.5, 0.0, (-(0.2_f64 / 0.3).powi(2)).exp()),
+            ("lin", 0.5, 0.15, 0.5 * 2.0 / 3.0),
+            ("exp lat.unif", 0.4, 0.6, (-2.0_f64).exp()),
+            ("exp lat.unif", 0.6, 0.0, 0.0),
+            ("gauss lat.exp x.axis", 0.7, 0.3, (-2.0_f64).exp()),
+            ("gauss lat.gauss", 0.7, 0.3, (-2.0_f64).exp()),
+        ] {
+            let found = share(&format!("{shape} {corner}"), x, y);
+            assert!((found - expected).abs() < 1e-9, "{shape}: {found} is not {expected}");
+        }
+        // Ends that are missing are those of the mesh along the axis of a uniform shape, and
+        // elsewhere the constant part is a line.
+        let edge = "y.l=0.2 y.h=0.4 x.l=0.6 char.l=0.1";
+        assert_eq!(share(&format!("unif {edge}"), 1.0, 0.3), 1.0);
+        assert_eq!(share(&format!("gauss lat.unif {edge}"), 1.0, 0.3), 1.0);
+        assert!(share(&format!("unif lat.gauss {edge}"), 1.0, 0.3) < 1e-6);
+    }
+
+    #[test]
+    fn a_profile_has_one_lateral_shape_and_one_axis() {
+        for (text, message) in [
+            ("lat.unif lat.gauss", "a doping profile has only one lateral shape"),
+            ("lat.rotate lat.gauss", "a doping profile has only one lateral shape"),
+            ("x.axis y.axis", "a doping profile has only one axis"),
+        ] {
+            let card = format!("doping gauss conc=1 {text}");
+            let error = Profile::read_plane(&mut Card::parse(&card).unwrap()).unwrap_err();
+            assert_eq!(error, message);
         }
     }
 }
