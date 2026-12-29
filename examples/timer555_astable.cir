@@ -1,0 +1,30 @@
+A timer 555 swings between two thresholds
+* timer555.va has the timer. The capacitor charges through Ra and Rb, and discharges through Rb,
+* between 1/3 and 2/3 of the supply. The supply rises from 0 V, and the timer starts by itself.
+*
+* Expected, with a switch without resistance:
+*   period     = ln 2 (Ra + 2 Rb) C      = 2.079 ms
+*   duty cycle = (Ra + Rb) / (Ra + 2 Rb) = 0.667
+*   capacitor from 1.667 V to 3.333 V
+*
+* Try: ohmic run examples/timer555_astable.cir
+
+.hdl "timer555.va"
+.model m555 timer555
+
+Vcc   vcc   0     pwl(0 0 1u 5)
+Ra    vcc   disch 10k
+Rb    disch cap   10k
+Ctime cap   0     100n
+Ccont cont  0     10n
+*  gnd trig out rst cont thrs disch vcc
+N1 0   cap  out vcc cont cap  disch vcc m555
+
+.tran 10u 10m
+.meas tran period trig v(out) val=2.5 rise=2 targ v(out) val=2.5 rise=3
+.meas tran high   trig v(out) val=2.5 rise=2 targ v(out) val=2.5 fall=2
+.meas tran duty   param='high/period'
+.meas tran low_end  min v(cap) from=4m to=10m
+.meas tran high_end max v(cap) from=4m to=10m
+.print tran v(cap) v(out)
+.end
