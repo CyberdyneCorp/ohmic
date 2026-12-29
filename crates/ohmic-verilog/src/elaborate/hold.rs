@@ -23,7 +23,8 @@ impl Elaborator<'_> {
         }
         let value = self.value_for(scope, &assignment.target, &target, &assignment.value)?;
         let index = self.design.holds.len() as u32;
-        let mine = self.signal(u64::from(target.width), Fill::Zero, None, place)?;
+        let mine =
+            self.apart(|this| this.signal(u64::from(target.width), Fill::Zero, None, place))?;
         let mut low = target.width;
         let mut parts = Vec::new();
         for (at, part) in target.parts.iter().enumerate() {
@@ -38,6 +39,7 @@ impl Elaborator<'_> {
         self.design.holds.push(Hold { parts, value, is_force, mine });
         let mut reads = Vec::new();
         self.design.reads(value, &mut reads);
+        self.note_event(reads.clone(), "`force` or `assign` with", place);
         reads.into_iter().for_each(|signal| self.watch(signal, Watch::Hold(index)));
         self.push(Op::Hold(index), place).map(drop)
     }

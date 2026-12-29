@@ -283,6 +283,7 @@ impl State {
                 self.assign_text(design, target, &[]);
                 0
             }
+            Effect::Inquire(inquiry) => return self.inquire(design, inquiry),
             Effect::Pop(pop) => return self.pop(design, pop),
             Effect::Walk(walk) => i64::from(self.walk(design, walk)),
             Effect::Dice(seed) => {

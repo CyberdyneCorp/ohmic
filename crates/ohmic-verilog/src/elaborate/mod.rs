@@ -9,6 +9,7 @@
 //! - `analog`, `border`, `nets`, `meet` and `flat` have the analog half of a mixed module.
 //! - `text` has strings, `list` queues and other arrays that change their size, and `search` the
 //!   methods that go through all elements.
+//! - `object` has mailboxes, semaphores and the objects of processes.
 //! - `wreal` joins ports and nets with real numbers.
 //! - `statement`, `routine` and `system` turn procedures into steps, `process` has those that run
 //!   beside each other, `hold` has `force`, `effect` system functions with files and random numbers, and `dump` finds
@@ -35,6 +36,7 @@ mod location;
 mod meet;
 mod module;
 mod nets;
+mod object;
 mod package;
 mod path;
 mod primitive;
@@ -162,6 +164,7 @@ pub(crate) fn elaborate(
     elaborator.join_halves();
     elaborator.finish_bodies();
     elaborator.finish_disables();
+    elaborator.finish_frames();
     elaborator.finish_writes();
     let is_error = |problem: &Problem| problem.severity == Severity::Error;
     if !elaborator.problems.iter().any(is_error) {
@@ -208,6 +211,8 @@ struct State {
     /// The scope of what stands outside of modules, and those of packages.
     unit: Option<ScopeId>,
     package_scopes: HashMap<Arc<str>, ScopeId>,
+    /// The scope of the package `std`.
+    standard: Option<ScopeId>,
     /// Values for parameters that are declared among the other names.
     given_later: HashMap<ScopeId, module::Given>,
     /// The enumerations that have entered their names, by the place of their text.
@@ -219,6 +224,16 @@ struct State {
     unnamed_blocks: usize,
     /// Variables of blocks and routines, which only one process sees at a time.
     private: HashSet<SignalId>,
+    /// The signals of the present part of a `fork` that can run several times at once.
+    frame: Option<Vec<SignalId>>,
+    /// The frames of blocks.
+    block_frames: HashMap<ScopeId, u32>,
+    /// Events and the like that no variable of a frame can have.
+    timeless: Vec<(Vec<SignalId>, &'static str, Place)>,
+    /// The `ref` arguments so far, and how many of them stand outside of a `fork` that nobody waits
+    /// for.
+    references: Vec<(ScopeId, Arc<str>)>,
+    outside: usize,
     /// Variables declared with `const`.
     constants: HashSet<SignalId>,
     /// Variables that something drives continuously.
@@ -415,6 +430,7 @@ impl Elaborator<'_> {
         self.bits = total;
         let id = self.design.add_signal(width, fill, net);
         self.locals.push(id);
+        self.state.frame.iter_mut().for_each(|frame| frame.push(id));
         Ok(id)
     }
 

@@ -6,7 +6,7 @@ use ohmic_veriloga::{Problem, code};
 use super::Parser;
 use crate::problem::Checked;
 use crate::tree::{
-    Assignment, CaseItem, CaseKind, Declaration, Edge, EventTerm, Expr, ExprKind, Statement,
+    Assignment, CaseItem, CaseKind, Declaration, Edge, EventTerm, Expr, ExprKind, Join, Statement,
     StatementKind, Timing, Word,
 };
 
@@ -62,7 +62,12 @@ impl Parser {
                 "casez" => self.case(CaseKind::Open),
                 "casex" => self.case(CaseKind::Unknown),
                 "wait" | "disable" if self.is_system && self.is_fork_ahead() => {
-                    Err(Problem::unsupported(self.place(), format!("`{word} fork`")).into())
+                    self.at += 2;
+                    self.expect(";")?;
+                    Ok(match &*word {
+                        "wait" => StatementKind::WaitFork,
+                        _ => StatementKind::DisableFork,
+                    })
                 }
                 "for" | "while" | "repeat" | "forever" | "wait" => self.repetition(&word),
                 "disable" => {
@@ -169,17 +174,23 @@ impl Parser {
             return Err(Problem::error(code::SYNTAX, self.place(), message).into());
         }
         let mut statements = Vec::new();
+        let mut join = Join::All;
         while !self.accept_word(end) {
             // SystemVerilog ends a `fork` in other ways, too.
             if self.is_word("join_any") || self.is_word("join_none") {
-                return self.unsupported();
+                if !self.is_system || end != "join" {
+                    return self.unsupported();
+                }
+                join = if self.is_word("join_any") { Join::Any } else { Join::None };
+                self.at += 1;
+                break;
             }
             statements.push(self.statement()?);
         }
         self.end_label(name.as_ref())?;
         Ok(match end {
             "end" => StatementKind::Block(name, declarations, statements),
-            _ => StatementKind::Fork(name, declarations, statements),
+            _ => StatementKind::Fork(name, declarations, statements, join),
         })
     }
 

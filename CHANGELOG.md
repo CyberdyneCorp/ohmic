@@ -9,6 +9,8 @@ the crates. All crates have the same version.
 
 - The language for test benches in SystemVerilog, see [the guide](docs/guide/systemverilog.md#test-benches):
   - Immediate assertions, `$info`, `$warning`, `$error` and `$fatal`. A failed test gives exit code 1, and entries of `warnings` in JSON have a `severity`.
+  - `string` with its methods, `$sformatf` and `$sformat`; dynamic arrays, queues and associative arrays with their methods.
+  - `join_any`, `join_none`, `wait fork` and `disable fork`; `mailbox`, `semaphore` and `process`; `$urandom_range`.
 
 ### Changed
 

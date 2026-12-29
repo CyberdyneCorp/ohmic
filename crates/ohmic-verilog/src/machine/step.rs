@@ -94,14 +94,14 @@ impl State {
             Op::LaterAt(target, value, count, site) => {
                 self.later_at(design, (target, *value, *count, *site), place);
             }
-            Op::Fork(children, next) => {
+            Op::Fork(..)
+            | Op::WaitFork
+            | Op::DisableFork
+            | Op::Enter(_)
+            | Op::Request(_)
+            | Op::Disable(_) => {
                 return process
-                    .map_or(Flow::End, |process| self.fork(design, process, children, *next));
-            }
-            Op::Disable(index) => {
-                return process.map_or(Flow::Next, |process| {
-                    self.disable(design, *index as usize, process, at + 1)
-                });
+                    .map_or(Flow::Next, |own| self.process_step(design, op, (own, at + 1), place));
             }
             Op::Hold(index) => self.begin_hold(design, *index),
             Op::Release(target, is_force) => self.release_hold(design, target, *is_force),
@@ -131,6 +131,28 @@ impl State {
             }
             Op::End => return Flow::End,
             _ => self.text_step(design, op, place),
+        }
+        Flow::Next
+    }
+
+    /// The steps that are about processes: `own` is the present one.
+    fn process_step(
+        &mut self,
+        design: &Design,
+        op: &Op,
+        (own, next): (u32, u32),
+        place: Place,
+    ) -> Flow {
+        match op {
+            Op::Fork(children, end, join) => {
+                return self.fork(design, own, (children, *end, *join), place);
+            }
+            Op::WaitFork => return self.wait_children(own, next),
+            Op::DisableFork => self.stop_kin(design, own),
+            Op::Enter(frame) => self.begin_life(design, own, *frame),
+            Op::Request(request) => return self.request(design, (own, next), request, place),
+            Op::Disable(index) => return self.disable(design, *index as usize, own, next),
+            _ => {}
         }
         Flow::Next
     }

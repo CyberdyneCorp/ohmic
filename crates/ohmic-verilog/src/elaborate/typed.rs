@@ -57,6 +57,9 @@ impl Elaborator<'_> {
                 }
                 _ => None,
             },
+            ExprKind::Call(word, _) if Self::kind_of_call(word).is_some() => {
+                Self::kind_of_call(word)
+            }
             ExprKind::Call(word, _) if self.is_user_function(scope, word) => {
                 let id = self.function(scope, word)?;
                 self.state.function_kinds.get(&id).map(|(_, result)| result.clone())
@@ -102,6 +105,7 @@ impl Elaborator<'_> {
                 match &*data {
                     Data::Enum(_) if !matches!(&*name.text, "num" | "name") => Some(data),
                     Data::Text => super::text::method_of_text(&name.text).map(Arc::new),
+                    Data::Handle(class) => self.method_of_object(class, &name.text),
                     _ => self.method_of_list(scope, &data, (name, arguments), None)?,
                 }
             }
@@ -190,6 +194,9 @@ impl Elaborator<'_> {
         let place = expr.place;
         match &**to {
             Data::Text => return self.text(scope, expr),
+            Data::Handle(class) if !matches!(expr.kind, ExprKind::Conditional(_)) => {
+                return self.handle(scope, expr, class);
+            }
             Data::List { element, .. } if !matches!(expr.kind, ExprKind::Conditional(_)) => {
                 return self.list(scope, expr, (to, element));
             }
@@ -209,14 +216,15 @@ impl Elaborator<'_> {
                 }
                 return self.pattern(scope, pattern, to, place);
             }
-            ExprKind::Conditional(parts) if !to.is_single() => {
+            ExprKind::Conditional(parts) if !to.is_single() || matches!(**to, Data::Handle(_)) => {
                 let condition = self.condition(scope, &parts[0])?;
                 let yes = self.for_data(scope, &parts[1], to)?;
                 let no = self.for_data(scope, &parts[2], to)?;
                 let width = self.design.expr(yes).width;
                 let node = Node::Conditional([condition, yes, no]);
                 let id = self.node(node, width, false, place)?;
-                return if to.is_pooled() { self.settled(id, place) } else { Ok(id) };
+                let is_number = to.is_pooled() || matches!(**to, Data::Handle(_));
+                return if is_number { self.settled(id, place) } else { Ok(id) };
             }
             ExprKind::Stream(stream) if **to != Data::Real => {
                 let value = self.stream_for(scope, stream, to.width() as u32, place)?;
@@ -542,6 +550,10 @@ impl Elaborator<'_> {
                     (Data::Text | Data::List { .. } | Data::Map { .. } | Data::Array { .. }, _) => {
                         Err(Self::no_method(name, &data))
                     }
+                    (Data::Handle(class), _) => {
+                        // It is no function, and the message says that.
+                        self.object_method(scope, (base, class), (name, &[])).map(|_| Size::BIT)
+                    }
                     (data, _) => Self::size_of_data(data, place),
                 }
             }
@@ -554,6 +566,10 @@ impl Elaborator<'_> {
             },
             ExprKind::New(..) => {
                 let message = "`new` belongs on the right side of an assignment to a dynamic array";
+                Err(Problem::error(code::NOT_HERE, place, message).into())
+            }
+            ExprKind::Null | ExprKind::Create(_) => {
+                let message = "`null` and `new` belong to a mailbox, a semaphore or a process";
                 Err(Problem::error(code::NOT_HERE, place, message).into())
             }
             ExprKind::Last => Ok(Size::WHOLE),
@@ -584,6 +600,12 @@ impl Elaborator<'_> {
         }
         if *data == Data::Real {
             return Ok(Size::REAL);
+        }
+        if let Data::Handle(class) = data {
+            let message = format!("{} cannot be a part of a calculation", class.name());
+            return Err(Problem::error(code::WRONG_TYPE, place, message)
+                .with_help("compare it with `null`, or use its methods")
+                .into());
         }
         if *data == Data::Text {
             let message = "a string cannot be a part of a calculation";
@@ -1046,7 +1068,13 @@ impl Elaborator<'_> {
             Some(Data::Enum(_)) => {
                 matches!(&*name.text, "first" | "last" | "next" | "prev" | "num" | "name")
             }
-            Some(Data::Array { .. } | Data::List { .. } | Data::Map { .. } | Data::Text) => true,
+            Some(
+                Data::Array { .. }
+                | Data::List { .. }
+                | Data::Map { .. }
+                | Data::Text
+                | Data::Handle(_),
+            ) => true,
             _ => false,
         };
         data.filter(|_| fits).ok_or_else(|| {
@@ -1081,6 +1109,9 @@ impl Elaborator<'_> {
             if element.is_bits() && arguments.is_empty() && reduction(&name.text).is_some());
         match &*data {
             Data::Text => return self.text_method(scope, base, name, arguments),
+            Data::Handle(class) => {
+                return self.object_method(scope, (base, class), (name, arguments));
+            }
             Data::List { .. } | Data::Map { .. } | Data::Array { .. } if !is_simple => {
                 return self.list_method(scope, (base, &data), (name, arguments), None);
             }

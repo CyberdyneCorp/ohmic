@@ -121,6 +121,16 @@ impl Parser {
             Kind::Sign("{") if self.is_sign_ahead(1, "<<") || self.is_sign_ahead(1, ">>") => {
                 self.stream()
             }
+            Kind::Word(word) if &*word == "new" => {
+                self.at += 1;
+                let arguments = if self.is_sign("(") { self.call_arguments()? } else { Vec::new() };
+                let below = highest(&arguments);
+                self.node(ExprKind::Create(arguments), place, below)
+            }
+            Kind::Word(word) if &*word == "null" => {
+                self.at += 1;
+                self.node(ExprKind::Null, place, 0)
+            }
             Kind::Word(word) if matches!(&*word, "signed" | "unsigned") => {
                 self.at += 1;
                 self.cast(Cast::Signed(&*word == "signed"), place)

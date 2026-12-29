@@ -97,8 +97,17 @@ impl<'a> Elaborator<'a> {
 
     /// The first step that waits.
     fn first_wait(&self, from: usize) -> Option<Place> {
-        let is_wait =
-            |op: &Op| matches!(op, Op::Wait(_) | Op::Await(_) | Op::Fork(..) | Op::LaterAt(..));
+        let is_wait = |op: &Op| {
+            matches!(
+                op,
+                Op::Wait(_)
+                    | Op::Await(_)
+                    | Op::Fork(..)
+                    | Op::WaitFork
+                    | Op::LaterAt(..)
+                    | Op::Request(_)
+            )
+        };
         let at = self.code.ops[from..].iter().position(is_wait)?;
         self.code.places.get(from + at).copied()
     }

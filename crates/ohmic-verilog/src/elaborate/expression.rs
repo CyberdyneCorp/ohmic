@@ -455,6 +455,9 @@ impl Elaborator<'_> {
         if let Some(id) = self.text_comparison(scope, operator, operands, place)? {
             return Ok(id);
         }
+        if let Some(id) = self.object_comparison(scope, operator, operands, place)? {
+            return Ok(id);
+        }
         if matches!(operator, Binary::Equal | Binary::NotEqual | Binary::Same | Binary::NotSame)
             && let Some((a, b, data)) = self.raw_pair(scope, operands)?
         {

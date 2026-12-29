@@ -352,7 +352,7 @@ impl Elaborator<'_> {
         let width = bits.width();
         // It keeps its value between calls of a function.
         let outer = std::mem::take(&mut self.locals);
-        let signal = self.signal(u64::from(width), Fill::Unknown, None, place);
+        let signal = self.apart(|this| this.signal(u64::from(width), Fill::Unknown, None, place));
         self.locals = outer;
         let signal = signal?;
         let value = self.constant(bits, false, place)?;

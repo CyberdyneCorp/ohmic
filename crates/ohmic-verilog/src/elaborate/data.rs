@@ -15,6 +15,7 @@ use crate::bits::Bits;
 use crate::design::SignalId;
 use crate::limits::WIDEST;
 use crate::number::INTEGER;
+use crate::objects::Class;
 use crate::pooled::{Keys, NUMBER_WIDTH};
 use crate::problem::Checked;
 use crate::tree::{Enum, Kind, NetKind, Range, Record, Shape, Type, Word};
@@ -54,6 +55,8 @@ pub(crate) enum Data {
         key: Arc<Data>,
         element: Arc<Data>,
     },
+    /// The number of a mailbox, a semaphore or a process.
+    Handle(Class),
 }
 
 /// A structure or a union.
@@ -92,6 +95,16 @@ pub(crate) struct Names {
 impl Data {
     pub(crate) const BIT: Self = Self::Bits { extent: None, signed: false, settles: false };
 
+    /// An enumeration of `int` that no text declares.
+    pub(super) fn names(names: impl Iterator<Item = (&'static str, u64)>) -> Self {
+        let members = names.map(|(name, value)| (name.into(), Bits::number(INTEGER, value)));
+        Self::Enum(Names {
+            place: Place::START,
+            base: Arc::new(Self::int()),
+            members: members.collect(),
+        })
+    }
+
     /// So many bits without a sign.
     pub(crate) fn vector(width: u32, settles: bool) -> Self {
         let extent = Extent { left: i64::from(width) - 1, right: 0 };
@@ -108,7 +121,9 @@ impl Data {
             }
             Self::Record(members) => members.width,
             Self::Enum(names) => names.base.width(),
-            Self::Text | Self::List { .. } | Self::Map { .. } => u64::from(NUMBER_WIDTH),
+            Self::Text | Self::List { .. } | Self::Map { .. } | Self::Handle(_) => {
+                u64::from(NUMBER_WIDTH)
+            }
         }
     }
 
@@ -118,7 +133,7 @@ impl Data {
             Self::Real => true,
             Self::Record(members) => members.signed,
             Self::Enum(names) => names.base.signed(),
-            Self::Array { .. } | Self::Text | Self::List { .. } | Self::Map { .. } => false,
+            _ => false,
         }
     }
 
@@ -130,7 +145,7 @@ impl Data {
             Self::Packed { element, .. } | Self::Array { element, .. } => element.settles(),
             Self::Record(members) => members.fields.iter().all(|field| field.data.settles()),
             Self::Enum(names) => names.base.settles(),
-            Self::Text | Self::List { .. } | Self::Map { .. } => true,
+            Self::Text | Self::List { .. } | Self::Map { .. } | Self::Handle(_) => true,
         }
     }
 
@@ -145,7 +160,7 @@ impl Data {
 
     /// Whether it is nothing but bits, as an operand of a calculation is.
     pub(crate) fn is_bits(&self) -> bool {
-        self.is_single() && !matches!(self, Self::Real | Self::Text)
+        self.is_single() && !matches!(self, Self::Real | Self::Text | Self::Handle(_))
     }
 
     /// Whether a value has numbers of the pool in it.
@@ -186,6 +201,7 @@ impl Data {
                 a.place == b.place && a.width == b.width
             }
             (Self::Real, Self::Real) | (Self::Text, Self::Text) => true,
+            (Self::Handle(a), Self::Handle(b)) => a == b,
             (Self::List { element, .. }, Self::List { element: part, .. }) => element.fits(part),
             (Self::Map { key, element }, Self::Map { key: other, element: part }) => {
                 key.fits(other) && element.fits(part)
@@ -202,7 +218,12 @@ impl Data {
     const fn is_own_kind(&self) -> bool {
         matches!(
             self,
-            Self::Array { .. } | Self::Real | Self::Text | Self::List { .. } | Self::Map { .. }
+            Self::Array { .. }
+                | Self::Real
+                | Self::Text
+                | Self::List { .. }
+                | Self::Map { .. }
+                | Self::Handle(_)
         )
     }
 
@@ -261,6 +282,7 @@ impl Data {
             Self::List { queue: None, .. } => "a dynamic array",
             Self::List { .. } => "a queue",
             Self::Map { .. } => "an associative array",
+            Self::Handle(class) => class.name(),
         }
     }
 }
@@ -343,6 +365,10 @@ impl Elaborator<'_> {
             Shape::Enum(list) => self.enumeration(scope, list)?,
             Shape::Of(value) => self.type_of(scope, value)?,
             Shape::Text => Arc::new(Data::Text),
+            Shape::Mailbox(kind) => {
+                let element = self.data(scope, kind)?;
+                Arc::new(Data::Handle(Class::Mailbox(Some(element))))
+            }
             Shape::Interface(name, _) => {
                 let place = name.as_ref().map_or(Place::START, |name| name.place);
                 let what = "an interface anywhere but among the ports of a module";

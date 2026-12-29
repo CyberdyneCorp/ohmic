@@ -90,6 +90,11 @@ impl Elaborator<'_> {
             waits: matches!(kind, "$strobe" | "$fstrobe"),
             to: None,
         };
+        if message.waits || kind.ends_with("monitor") {
+            let mut reads = Vec::new();
+            message.for_each_expr(&mut |id| self.design.reads(id, &mut reads));
+            self.note_event(reads, "`$strobe` or `$monitor` of", word.place);
+        }
         let Some(first) = first else {
             let message = Arc::new(message);
             return Ok(match kind {

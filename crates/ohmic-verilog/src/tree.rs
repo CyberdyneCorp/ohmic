@@ -66,6 +66,9 @@ pub(crate) enum ExprKind {
     With(Box<Expr>, Box<Expr>),
     /// `new[count]`, perhaps with an old array in parentheses.
     New(Box<Expr>, Option<Box<Expr>>),
+    /// `new(...)`, which makes an object.
+    Create(Vec<Expr>),
+    Null,
     /// `$` in the index of a queue: its last element.
     Last,
     /// `.name(value)` among the arguments of a function, or an argument that is left out.
@@ -235,8 +238,8 @@ pub(crate) struct CaseItem {
 pub(crate) enum StatementKind {
     Empty,
     Block(Option<Word>, Vec<Declaration>, Vec<Statement>),
-    /// `fork ... join`
-    Fork(Option<Word>, Vec<Declaration>, Vec<Statement>),
+    /// `fork ... join` and its relatives.
+    Fork(Option<Word>, Vec<Declaration>, Vec<Statement>, Join),
     /// `=` or `<=`, with the timing on its right side.
     Assign {
         assignment: Assignment,
@@ -260,6 +263,10 @@ pub(crate) enum StatementKind {
     /// `$name(...)`, where an argument can be empty.
     System(Word, Vec<Option<Expr>>),
     Disable(Word),
+    /// `disable fork`
+    DisableFork,
+    /// `wait fork`
+    WaitFork,
     /// `force` or the procedural `assign`.
     Hold {
         assignment: Assignment,
@@ -289,6 +296,52 @@ pub(crate) enum StatementKind {
     Method(Box<Expr>, Word),
     /// `assert (condition) ... else ...`
     Claim(Box<Claim>),
+}
+
+/// What a `fork` waits for: the end of all its parts, of the first one, or nothing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Join {
+    All,
+    Any,
+    None,
+}
+
+impl Statement {
+    /// The statements inside of it.
+    fn for_each_part<'s>(&'s self, visit: &mut impl FnMut(&'s Self)) {
+        match &self.kind {
+            StatementKind::Block(_, _, all) | StatementKind::Fork(_, _, all, _) => {
+                all.iter().for_each(visit);
+            }
+            StatementKind::If(_, yes, no) => {
+                visit(yes);
+                no.iter().for_each(|no| visit(no));
+            }
+            StatementKind::Case(_, _, items) => items.iter().for_each(|item| visit(&item.body)),
+            StatementKind::CaseInside(_, items) => items.iter().for_each(|(_, body)| visit(body)),
+            StatementKind::For { body, .. }
+            | StatementKind::While(_, body)
+            | StatementKind::Repeat(_, body)
+            | StatementKind::Forever(body)
+            | StatementKind::Timed(_, body)
+            | StatementKind::Wait(_, body)
+            | StatementKind::DoWhile(body, _)
+            | StatementKind::Foreach(_, _, body)
+            | StatementKind::Checked(_, body) => visit(body),
+            StatementKind::Loop(parts) => visit(&parts.body),
+            StatementKind::Claim(claim) => {
+                claim.pass.iter().chain(&claim.fail).for_each(visit);
+            }
+            _ => {}
+        }
+    }
+
+    /// Whether a `fork` is in it whose parts can still run when the statement has ended.
+    pub(crate) fn has_loose_fork(&self) -> bool {
+        let mut found = matches!(&self.kind, StatementKind::Fork(.., join) if *join != Join::All);
+        self.for_each_part(&mut |part| found = found || part.has_loose_fork());
+        found
+    }
 }
 
 /// An immediate assertion.
@@ -460,6 +513,8 @@ pub(crate) enum Shape {
     Enum(Arc<Enum>),
     /// `string`
     Text,
+    /// `mailbox #(type)`
+    Mailbox(Arc<Type>),
     /// `type(value)`
     Of(Arc<Expr>),
 }

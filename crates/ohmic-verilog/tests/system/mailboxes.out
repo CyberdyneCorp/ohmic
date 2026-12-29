@@ -1,0 +1,32 @@
+0 put 0, 1 inside
+0 put 1, 2 inside
+5 got 0
+5 put 4, 2 inside
+7 item 42 record X
+10 got 1
+10 put 9, 2 inside
+15 got 4
+15 put 16, 2 inside
+20 got 9
+20 put 25, 2 inside
+25 got 16
+30 got 25
+30 empty
+try_put
+peek 7 of 1
+still 1
+40 bus to 0
+42 bus to 1
+45 bus to 2
+49 keys 1
+no key 0
+keys 0 1
+null
+made
+50 text hello
+none
+job 1 own 1
+70 job done
+70 after 1
+72 killed 1
+102 sum 55

@@ -1,15 +1,16 @@
 //! Processes, those that `fork` starts, and `disable`, which stops them.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use ohmic_veriloga::{Place, Problem, code};
 
 use super::path::last;
 use super::scope::{ScopeId, Symbol};
-use super::{Elaborator, Leave};
-use crate::design::{Code, CodeId, Extent, Op, Process};
+use super::{Elaborator, Leave, Routine};
+use crate::design::{Code, CodeId, Extent, Op, Process, SignalId};
 use crate::problem::Checked;
-use crate::tree::{Statement, Word};
+use crate::tree::{Declaration, Join, Statement, Word};
 
 impl Elaborator<'_> {
     /// Begins the code of a process that starts at time zero.
@@ -19,7 +20,7 @@ impl Elaborator<'_> {
         let code = CodeId(self.design.codes.len() as u32 - 1);
         self.present = self.design.processes.len() as u32;
         self.state.owner = self.present;
-        self.design.processes.push(Process { code, start: 0, parent: None });
+        self.design.processes.push(Process { code, start: 0, parent: None, frame: None });
     }
 
     pub(super) fn end_process(&mut self) {
@@ -28,17 +29,104 @@ impl Elaborator<'_> {
         self.design.codes[process.code.index()] = code;
     }
 
+    /// Runs `work` for signals that belong to no process alone.
+    pub(super) fn apart<T>(&mut self, work: impl FnOnce(&mut Self) -> T) -> T {
+        let outer = self.state.frame.take();
+        let result = work(self);
+        self.state.frame = outer;
+        result
+    }
+
+    /// Collects the signals that `work` makes, for a frame.
+    pub(super) fn collected<T>(
+        &mut self,
+        work: impl FnOnce(&mut Self) -> Checked<T>,
+    ) -> Checked<(T, Vec<SignalId>)> {
+        let outer = self.state.frame.replace(Vec::new());
+        let result = work(self);
+        let signals = std::mem::replace(&mut self.state.frame, outer).unwrap_or_default();
+        Ok((result?, signals))
+    }
+
+    /// Runs `work`, which declares variables. If `is_shared`, several processes can have them at the
+    /// same time, and each time the process comes here, they begin a new life.
+    pub(super) fn framed(
+        &mut self,
+        is_shared: bool,
+        place: Place,
+        work: impl FnOnce(&mut Self) -> Checked<()>,
+    ) -> Checked<Option<u32>> {
+        if !is_shared || self.routine.is_some_and(|routine| !routine.can_wait()) {
+            return work(self).map(|()| None);
+        }
+        let frame = self.design.frames.len() as u32;
+        self.design.frames.push(Vec::new());
+        self.push(Op::Enter(frame), place)?;
+        self.design.frames[frame as usize] = self.collected(work)?.1;
+        Ok(Some(frame))
+    }
+
+    /// The variables of a block, whose statements have a `fork` that nobody waits for if `is_shared`.
+    pub(super) fn block_variables(
+        &mut self,
+        scope: ScopeId,
+        declarations: &[Declaration],
+        is_shared: bool,
+    ) -> Checked<()> {
+        let is_automatic = |declaration: &Declaration| matches!(declaration, Declaration::Signals { kind, .. } if kind.is_automatic == Some(true));
+        // The uses of a static task share its variables, also those of its blocks.
+        let is_static = self.routine == Some(Routine::Task) && self.state.automatic.is_none();
+        let is_shared = !declarations.is_empty()
+            && (is_shared || is_static && declarations.iter().any(is_automatic));
+        let frame = self.framed(is_shared && self.around.is_system, Place::START, |this| {
+            this.local_variables(scope, declarations, false)
+        })?;
+        if let Some(frame) = frame {
+            self.state.block_frames.insert(scope, frame);
+        }
+        Ok(())
+    }
+
+    /// Notes something that an automatic variable of several processes cannot do.
+    pub(super) fn note_event(&mut self, signals: Vec<SignalId>, what: &'static str, place: Place) {
+        if self.around.is_system && !signals.is_empty() {
+            self.state.timeless.push((signals, what, place));
+        }
+    }
+
+    /// Refuses what [`Elaborator::note_event`] has found, once all frames are known.
+    pub(super) fn finish_frames(&mut self) {
+        let framed: HashSet<SignalId> = self.design.frames.iter().flatten().copied().collect();
+        for (signals, what, place) in std::mem::take(&mut self.state.timeless) {
+            if signals.iter().any(|signal| framed.contains(signal)) {
+                let what = format!("{what} an automatic variable that several processes have");
+                self.report(
+                    Problem::unsupported(place, what)
+                        .with_help("a `static` variable, or one of the module, can do that"),
+                );
+            }
+        }
+    }
+
     /// Every statement of a `fork` becomes a process, whose steps lie among those around it.
     pub(super) fn fork(
         &mut self,
         scope: ScopeId,
         statements: &[Statement],
+        join: Join,
         place: Place,
     ) -> Checked<()> {
         self.no_function(place, "a `fork`")?;
         if statements.is_empty() {
             return Ok(());
         }
+        self.design.has_loose_forks |= join != Join::All;
+        let outside = self.state.outside;
+        if join != Join::All {
+            self.state.outside = self.state.references.len();
+        }
+        // What runs in a copy starts copies.
+        let is_shared = join != Join::All || self.state.frame.is_some();
         let parent = self.present;
         let code = self.design.processes[parent as usize].code;
         let fork = self.push(Op::Jump(0), place)?;
@@ -48,13 +136,21 @@ impl Elaborator<'_> {
         for statement in statements {
             self.present = self.design.processes.len() as u32;
             children.push(self.present);
-            let process = Process { code, start: self.code.next(), parent: Some(parent) };
+            let process =
+                Process { code, start: self.code.next(), parent: Some(parent), frame: None };
             self.design.processes.push(process);
-            self.statement(scope, statement)?;
+            if is_shared {
+                let frame = self.collected(|this| this.statement(scope, statement))?.1;
+                self.design.processes[self.present as usize].frame =
+                    Some(self.design.frames.len() as u32);
+                self.design.frames.push(frame);
+            } else {
+                self.statement(scope, statement)?;
+            }
             self.push(Op::End, statement.place)?;
         }
-        (self.present, self.blocks) = (parent, blocks);
-        self.code.ops[fork] = Op::Fork(children.into(), self.code.next());
+        (self.present, self.blocks, self.state.outside) = (parent, blocks, outside);
+        self.code.ops[fork] = Op::Fork(children.into(), self.code.next(), join);
         Ok(())
     }
 

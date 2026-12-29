@@ -121,7 +121,7 @@ impl Elaborator<'_> {
     pub(super) fn unnamed_scope(
         &mut self,
         scope: ScopeId,
-        declarations: &[Declaration],
+        (declarations, is_shared): (&[Declaration], bool),
         place: Place,
     ) -> Checked<ScopeId> {
         if let Some(known) = self.state.unnamed.get(&(scope, place)) {
@@ -134,7 +134,7 @@ impl Elaborator<'_> {
         let name = format!("unnamedblk{}", self.state.unnamed_blocks);
         let inner = self.inner_scope(scope, &name, place)?;
         self.state.unnamed.insert((scope, place), inner);
-        self.local_variables(inner, declarations, false)?;
+        self.block_variables(inner, declarations, is_shared)?;
         Ok(inner)
     }
 
@@ -142,7 +142,10 @@ impl Elaborator<'_> {
         let inner = if parts.declarations.is_empty() {
             scope
         } else {
-            self.unnamed_scope(scope, &parts.declarations, place)?
+            {
+                let is_shared = parts.body.has_loose_fork();
+                self.unnamed_scope(scope, (&parts.declarations, is_shared), place)?
+            }
         };
         parts.first.iter().try_for_each(|first| self.statement(inner, first))?;
         self.breakable(|this| {
@@ -199,7 +202,7 @@ impl Elaborator<'_> {
                 format!("there are {} names for {} dimensions", names.len(), extents.len());
             return Err(Problem::error(code::BAD_ARGUMENTS, place, message).into());
         }
-        let inner = self.unnamed_scope(scope, &[], place)?;
+        let inner = self.unnamed_scope(scope, (&[], false), place)?;
         let mut loops = Vec::new();
         for (name, extent) in names.iter().zip(extents) {
             let Some(name) = name else { continue };

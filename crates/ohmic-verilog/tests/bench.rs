@@ -155,3 +155,43 @@ fn memory_for_lists_has_a_bound() {
     let found = run("q = '{1, 2}; forever q = {q, q};");
     assert!(found[0].starts_with("fault: "), "{found:?}");
 }
+
+/// The numbers come from Ohmic's own generator, so only their rows can be compared.
+#[test]
+fn random_numbers_can_be_repeated() {
+    let text = "i = $urandom(5); $display(\"%0d\", $urandom); $display(\"%0d\", $urandom);\
+                i = $urandom(5); $display(\"%0d\", $urandom); $display(\"%0d\", $urandom_range(9, 3));\
+                i = $urandom(6); $display(\"%0d\", $urandom);";
+    let found = initial(text);
+    assert_eq!(found[0], found[2]);
+    assert_ne!(found[0], found[1]);
+    assert_ne!(found[0], found[4]);
+    assert!((3..=9).contains(&found[3].parse().unwrap()));
+    assert_eq!(found, initial(text));
+}
+
+#[test]
+fn objects_that_do_not_fit_stop_the_run() {
+    let objects = |text: &str| {
+        run(&format!(
+            "module top; int i; string s; mailbox m; semaphore k; process p; initial begin {text} end endmodule"
+        ))
+    };
+    for (text, message) in [
+        ("m.put(3);", "this variable is `null`; it needs an object from `new`"),
+        (
+            "m = new; m.put(3); m.get(s);",
+            "the next message is bits, and not of the type of this variable, a string",
+        ),
+        ("k = new(-1);", "a semaphore counts keys, whose number is not negative"),
+        ("p = process::self(); p.await();", "a process cannot wait for its own end"),
+        ("forever fork #1; join_none", "more than 65536 processes run beside each other"),
+    ] {
+        assert_eq!(objects(text), [format!("fault: {message}")]);
+    }
+    // A function of an object wakes those that wait for its value.
+    let found = objects(
+        "m = new; fork #1 m.put(4); join_none wait (m.num() > 0); $display(\"%0t\", $time);",
+    );
+    assert_eq!(found, ["1000"]);
+}

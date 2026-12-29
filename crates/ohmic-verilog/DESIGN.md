@@ -162,6 +162,18 @@ Its older parts take the paths that they always took, so that a `.v` file cannot
 - **`unique` and `priority`** do not report at once. An `always_comb` can run several times at one time, with values that do not count. The report belongs to
   the process and is dropped when it runs again, so only the last one of a time is shown (12.4.2.1).
 - **`final`** runs at `$finish` or when the engine says that a transient analysis is over. That step is never taken back.
+- **Strings, lists and maps** are numbers in their signals. The number leads to a value in a pool of the machine. Values never change:
+  who writes an element gets a new list that shares nearly all of the old one, a balanced tree. So assigning a list costs nothing, and
+  saving and taking back a step work as before. When the pool has grown enough, all that no signal names any more goes.
+- **Processes of a loose `fork`.** The text of each part exists once. A part that several processes run at once has a *frame*: the list of
+  signals that each of them needs for itself, with those that the elaborator made. The signals hold the values of the process
+  that ran last. When another one goes on, its values are exchanged with theirs (`machine/lives.rs`). A design without such
+  a `fork` has no frames and pays nothing.
+- Because of that, nothing outside of the process may look at a signal of a frame: events, `<=`, `force` and `$strobe` are errors,
+  found when all frames are known. `wait` looks again itself.
+- **Objects.** A mailbox, a semaphore or a process is a number too, which leads to a list in the machine (`machine/object.rs`). A message has the
+  number of its type. `get` runs a second time when its message has come, so only one place writes to its target. For
+  `wait (box.num() > 0)` there is one signal that changes with every object.
 
 ## What is left out
 

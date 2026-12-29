@@ -1,0 +1,23 @@
+100 b
+100 any
+200 c
+300 a
+300 all
+300 none
+303 work 1 11
+322 loose 1
+323 loose 2
+324 loose 3
+324 total 11
+326 start 1 101
+339 start 2 102
+352 start 3 103
+379 outer ends
+379 tick
+380 inner
+381 tick
+402 quiet
+412 got 1
+413 both put
+422 got 2
+422 end

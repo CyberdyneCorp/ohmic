@@ -6,6 +6,8 @@
 //! - `eval` the values of expressions, and functions,
 //! - `step` the steps of procedures,
 //! - `thread` processes that start, end and wait for each other,
+//! - `lives` the variables that several processes have at the same time,
+//! - `object` mailboxes, semaphores and the objects of processes,
 //! - `files` the files that a module opens,
 //! - `hold` what `force` does,
 //! - `monitor` the texts of `$monitor`,
@@ -26,8 +28,10 @@ mod files;
 mod format;
 mod hold;
 mod list;
+mod lives;
 mod monitor;
 mod net;
+mod object;
 mod path;
 mod pool;
 mod primitive;
@@ -52,7 +56,9 @@ use crate::tree::{Edge, NetKind, Strength};
 use dump::{Control, Dumper};
 use files::Files;
 pub(crate) use files::text_of;
+use lives::Lives;
 use monitor::Monitors;
+use object::Objects;
 use pool::Pool;
 use say::Report;
 use store::{Changed, Store};
@@ -163,6 +169,9 @@ struct Saved {
     dice: u64,
     future: BTreeMap<u64, Vec<Event>>,
     threads: Vec<Thread>,
+    idle: Vec<u32>,
+    lives: Arc<Lives>,
+    objects: Arc<Objects>,
     held: Vec<Held>,
     monitors: Arc<Monitors>,
     files: Arc<Files>,
@@ -245,6 +254,12 @@ struct State {
     /// The weight of all events in `future` and `later`.
     waiting: usize,
     threads: Vec<Thread>,
+    /// The threads beside those of the text that are free.
+    idle: Vec<u32>,
+    lives: Arc<Lives>,
+    objects: Arc<Objects>,
+    /// The thread that runs.
+    running: u32,
     /// Values that wait for an event.
     held: Vec<Held>,
     monitors: Arc<Monitors>,
@@ -506,6 +521,10 @@ impl State {
             future: BTreeMap::new(),
             waiting: 0,
             threads: Vec::new(),
+            idle: Vec::new(),
+            lives: Arc::default(),
+            objects: Arc::default(),
+            running: 0,
             held: Vec::new(),
             monitors: Arc::default(),
             files: Arc::default(),
@@ -533,6 +552,9 @@ impl State {
             dice: self.dice,
             future: self.future.clone(),
             threads: self.threads.clone(),
+            idle: self.idle.clone(),
+            lives: self.lives.clone(),
+            objects: self.objects.clone(),
             held: self.held.clone(),
             monitors: self.monitors.clone(),
             files: self.files.clone(),
@@ -551,6 +573,7 @@ impl State {
         (self.now, self.dice) = (saved.now, saved.dice);
         self.future = saved.future;
         self.threads = saved.threads;
+        (self.idle, self.lives, self.objects) = (saved.idle, saved.lives, saved.objects);
         self.held = saved.held;
         self.monitors = saved.monitors;
         self.files = saved.files;
@@ -830,7 +853,7 @@ impl State {
                     if is_hit && site.holds_values {
                         self.release_held(id);
                     } else if is_hit {
-                        self.wake(site.process, id);
+                        self.wake(design, site.process, id);
                     }
                 }
             }

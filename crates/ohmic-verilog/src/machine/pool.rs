@@ -237,6 +237,14 @@ impl State {
             let bits = self.store.whole(design.signal(*signal));
             pool.mark(data, &bits);
         }
+        for (signal, bits) in self.lives.kept(design) {
+            if let Some((_, data)) = design.pooled.iter().find(|(id, _)| *id == signal) {
+                pool.mark(data, bits);
+            }
+        }
+        for (data, bits) in self.letters(design) {
+            pool.mark(data, bits);
+        }
         // Values on their way to a signal. Only whole ones come here.
         let waiting = self.future.values().flatten().chain(&self.active).chain(&self.inactive);
         let writes = waiting.filter_map(|event| match event {

@@ -206,6 +206,8 @@ impl Elaborator<'_> {
             at = self.scope(id).parent;
         }
         let around = self.state.unit.and_then(|unit| self.find_in(unit, name));
+        let around = around
+            .or_else(|| self.state.standard.and_then(|standard| self.find_in(standard, name)));
         if around.is_none() && name.contains('.') { self.find_path(scope, name) } else { around }
     }
 
@@ -251,7 +253,10 @@ impl Elaborator<'_> {
     /// The signal behind a name.
     pub(super) fn view(&self, scope: ScopeId, word: &Word) -> Checked<View> {
         match self.find(scope, &word.text) {
-            Some((_, Symbol::Signal(view))) => self.limited(scope, word, view.clone()),
+            Some((own, Symbol::Signal(view))) => {
+                self.can_refer(own, word)?;
+                self.limited(scope, word, view.clone())
+            }
             Some((_, Symbol::Node(_))) => {
                 let what = "a digital signal; `V(...)` reads an analog net";
                 Err(Self::wrong_kind(word.place, &word.text, what))

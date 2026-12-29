@@ -469,8 +469,8 @@ impl Parser {
             StatementKind::Block(None, declarations, statements) => {
                 StatementKind::Block(Some(name), declarations, statements)
             }
-            StatementKind::Fork(None, declarations, statements) => {
-                StatementKind::Fork(Some(name), declarations, statements)
+            StatementKind::Fork(None, declarations, statements, join) => {
+                StatementKind::Fork(Some(name), declarations, statements, join)
             }
             StatementKind::Block(..) | StatementKind::Fork(..) => {
                 let message = "a block has one name, in front of `begin` or behind it";

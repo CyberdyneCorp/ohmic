@@ -152,6 +152,53 @@ Who asks learns of a failed test:
 
 An analysis shows at most 1000 failed tests and 1000 warnings.
 
+### Strings, lists and maps
+
+| Subject | Supported |
+| --- | --- |
+| `string` | Assigning, joining, repeating, comparing, `s[i]`, `s.len()`; `getc`, `putc`, `substr`, `toupper`, `tolower`, `compare`, `icompare`, `atoi`, `atohex`, `atooct`, `atobin`, `atoreal`, `itoa`, `hextoa`, `octtoa`, `bintoa`, `realtoa`; `$sformatf`, `$sformat` |
+| Dynamic arrays | `int d[]`, `new[n]`, `new[n](old)`, `size`, `delete` |
+| Queues | `int q[$]`, `int q[$:7]`; `q[$]`, `q[1:$]`, `{q, x}`; `push_back`, `push_front`, `pop_back`, `pop_front`, `insert`, `delete`, `size` |
+| Associative arrays | `int m[string]`, `int m[int]` or another type of integers, but not `[*]`; `num`, `size`, `exists`, `delete`, `first`, `last`, `next`, `prev`; patterns with `default` |
+| Methods of all of them | `find`, `find_index`, `find_first`, `find_last` and their `_index`, `min`, `max`, `unique`, `unique_index`, `sort`, `rsort`, `reverse`, `shuffle`, `sum`, `product`, `and`, `or`, `xor`, with `with (item > 3)` |
+| Loops | `foreach` over each of them, also nested |
+
+They can be elements and members of each other, and arguments of functions and tasks. Reading an element that is not there gives the
+usual value of its type, writing one beyond the end of a queue changes nothing. Neither gives a warning.
+`wait (q.size() > 0)` waits for a list. An event such as `@(q)` cannot, and neither can they be a port of the module that the netlist places.
+One list has at most 4194304 elements.
+
+### Processes
+
+| Subject | Supported |
+| --- | --- |
+| `fork` | `join`, `join_any`, `join_none`; `wait fork`, `disable fork`, `disable` of a named `fork` |
+| `mailbox`, `mailbox #(type)` | `new(size)`, `put`, `get`, `peek`, `try_put`, `try_get`, `try_peek`, `num` |
+| `semaphore` | `new(keys)`, `put`, `get`, `try_get` |
+| `process` | `process::self()`, `status`, `kill`, `await`, `suspend`, `resume` |
+| Random numbers | `$urandom`, `$urandom(seed)`, `$urandom_range(most, least)`, and those of [Verilog](verilog.md) |
+
+What a `join_none` starts runs when the process that started it waits or ends, not before. Each copy of a process has its own
+`automatic` variables, so a loop hands its number over like this:
+
+```verilog
+for (int i = 0; i < 3; i++) begin
+    automatic int k = i;
+    fork
+        #(k + 1) $display("part %0d", k);
+    join_none
+end
+wait fork;
+```
+
+- An `automatic` variable that several processes have can stand in `wait (...)`, but not in an event `@(...)`, on the left of `<=`, in `force`, `$strobe`
+  or `$monitor`. These are errors. A `static` variable, or one of the module, can do all that.
+- `join_any` and `join_none` cannot use a `ref` argument of the task around them, as the standard says.
+- `get` of a mailbox without a type ends the run with an error if the message has another type. Numbers of the same width fit each other.
+- A semaphore serves its processes in the order in which they came. One that wants many keys is not passed by one that wants few.
+- At most 65536 copies of processes run at once, and a run makes at most 1048576 objects.
+- Each run of a netlist has the same random numbers. `$urandom(seed)` begins the row that belongs to this seed. The numbers are not those of other simulators.
+
 ## Checks that Verilog does not have
 
 These are errors:
@@ -174,8 +221,9 @@ These are warnings:
 
 These are errors that name the statement and its place:
 
-- What test benches need: classes, `string`, dynamic arrays, queues and associative arrays, `program`, `clocking`, `covergroup`, `property`, `sequence`, `assert property`,
-  `join_any`, `join_none`, `wait fork`, `disable fork`, `->>`, mailboxes, `rand`, `$urandom_range`, `$cast`, and functions of other languages by `import "DPI-C"`.
+- What test benches need: classes, `program`, `clocking`, `covergroup`, `property`, `sequence`, `assert property`,
+  `->>`, `rand`, `$cast`, and functions of other languages by `import "DPI-C"`.
+- Associative arrays with keys of any type, `[*]`; `srandom`, `get_randstate` and `set_randstate` of a process.
 - `chandle`, `shortreal`, `tagged` unions, `let`, `bind`, `export`, `alias`, `checker`, and `extern`.
 - `++` and `--` inside expressions, and assignments there: write them as statements.
 - A `typedef` before the type is known, `$` in a range of `inside`, and the format `%p`.
@@ -183,7 +231,7 @@ These are errors that name the statement and its place:
 - Patterns for unions, and patterns as the target of an assignment.
 - Slices of unpacked arrays that begin at a place which is not constant, `a[i+:2]`; unpacked arrays and structures in a stream that is assigned to; and `{a, b}` for an unpacked array: write `'{a, b}`.
 - `next` and `prev` with a number of steps that is not constant, and members or methods of what a function returns, `f(x).name()`: use a variable in between.
-- `$sformatf`, `$countbits`, `$typename`, and `triggered` of an event.
+- `$countbits`, `$typename`, and `triggered` of an event.
 - `virtual` interfaces, names for expressions and lists of arguments in a `modport` (`import read` works, `import task read(...)` does not), arrays of interfaces as one port, and unpacked arrays as ports of arrays of instances.
 - Modules inside modules.
 - Parameters that are unpacked arrays. A `localparam` can be one, but only the running simulation reads it, not a width or a `generate`.

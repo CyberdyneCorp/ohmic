@@ -15,7 +15,9 @@ use super::{Elaborator, Routine as RoutineKind};
 use crate::design::{Code, CodeId, ExprId, Fill, Function, FunctionId, Node, Op};
 use crate::limits::WIDEST;
 use crate::problem::Checked;
-use crate::tree::{Declaration, Declared, Direction, Expr, ExprKind, Kind, Routine, Type, Word};
+use crate::tree::{
+    Declaration, Declared, Direction, Expr, ExprKind, Kind, Routine, Statement, Type, Word,
+};
 
 /// What a call needs of the stack, in operators.
 pub(super) const CALL: u32 = 10;
@@ -30,7 +32,8 @@ impl Elaborator<'_> {
             _ => return Err(Self::wrong_kind(word.place, &word.text, "a function")),
         };
         let outer_locals = std::mem::take(&mut self.locals);
-        let result = self.deeper(word.place, |this| this.write_function(home, &routine));
+        let result =
+            self.apart(|this| this.deeper(word.place, |this| this.write_function(home, &routine)));
         self.locals = outer_locals;
         result
     }
@@ -218,7 +221,8 @@ impl Elaborator<'_> {
         if let Some(known) = key.and_then(|key| self.state.kept.get(&key)).cloned() {
             return self.enter(scope, name, known);
         }
-        let Some(view) = self.declare(scope, kind, declared)? else { return Ok(()) };
+        let view = self.apart(|this| this.declare(scope, kind, declared))?;
+        let Some(view) = view else { return Ok(()) };
         self.state.private.insert(view.signal);
         // Calls of an automatic function do not begin it anew.
         self.locals.retain(|local| *local != view.signal);
@@ -264,6 +268,9 @@ impl Elaborator<'_> {
         scope: ScopeId,
         declarations: &[Declaration],
     ) -> Checked<()> {
+        if let Some(frame) = self.state.block_frames.get(&scope) {
+            self.push(Op::Enter(*frame), Place::START)?;
+        }
         for declaration in declarations {
             let Declaration::Signals { kind, names, .. } = declaration else { continue };
             let is_automatic = kind.is_automatic.unwrap_or(self.state.automatic.is_some());
@@ -328,6 +335,9 @@ impl Elaborator<'_> {
         arguments: &[Expr],
         place: Place,
     ) -> Checked<ExprId> {
+        if let Some(id) = self.own_process(word, arguments)? {
+            return Ok(id);
+        }
         let id = self.function(scope, word)?;
         if self.around.is_system {
             return self.typed_call(scope, (word, id), arguments, place);
@@ -449,7 +459,39 @@ impl Elaborator<'_> {
         let role = if is_constant { Role::ReadOnly } else { Role::Variable };
         let alias = Self::view_as(view.signal, start, &picked.data, role);
         self.scopes[scope.0].names.insert(word.text.clone(), Symbol::Signal(alias));
+        self.state.references.push((scope, word.text.clone()));
         Ok(())
+    }
+
+    /// Refuses a `ref` argument in a `fork` whose parts can run when the task has ended (9.3.2).
+    pub(super) fn can_refer(&self, scope: ScopeId, word: &Word) -> Checked<()> {
+        let mut outside = self.state.references.iter().take(self.state.outside);
+        if !outside.any(|(own, name)| *own == scope && *name == word.text) {
+            return Ok(());
+        }
+        let message = format!("`{}` is a `ref`, and this process can live longer", word.text);
+        Err(Problem::error(code::NOT_HERE, word.place, message)
+            .with_help("give its value to a variable at the start of the `fork`")
+            .into())
+    }
+
+    /// The scope of a new use of a task, with its arguments, and their frame if they need one.
+    fn task_scope(&mut self, home: ScopeId, routine: &Routine) -> Checked<(ScopeId, Option<u32>)> {
+        let is_system = self.around.is_system;
+        let place = routine.name.place;
+        let scope = self.inner_scope(home, &routine.name.text, place)?;
+        let formals = |this: &mut Self| this.formals(scope, routine).map(drop);
+        let frame = if routine.is_automatic {
+            let is_shared = is_system && routine.body.iter().any(Statement::has_loose_fork);
+            self.framed(is_shared, place, formals)?
+        } else {
+            self.apart(formals)?;
+            None
+        };
+        if !is_system {
+            self.local_variables(scope, &routine.declarations, routine.is_automatic)?;
+        }
+        Ok((scope, frame))
     }
 
     fn write_task(
@@ -464,18 +506,17 @@ impl Elaborator<'_> {
         // A void function is a task without a result.
         let has_result =
             matches!(self.scope(home).names.get(&routine.name.text), Some(Symbol::Function(..)));
-        let scope = match shared {
-            Some(scope) => scope,
-            None => {
-                let scope = self.inner_scope(home, &routine.name.text, routine.name.place)?;
-                self.formals(scope, routine)?;
-                if !is_system {
-                    self.local_variables(scope, &routine.declarations, routine.is_automatic)?;
-                }
-                scope
-            }
+        let (scope, frame) = match shared {
+            Some(scope) => (scope, None),
+            None => self.task_scope(home, routine)?,
         };
-        let result = if has_result { Some(self.result_of(scope, routine)?) } else { None };
+        let result = if !has_result {
+            None
+        } else if routine.is_automatic {
+            Some(self.result_of(scope, routine)?)
+        } else {
+            Some(self.apart(|this| this.result_of(scope, routine))?)
+        };
         if !routine.is_automatic && !has_result {
             let symbol = Symbol::Task(routine.clone(), Some(scope));
             self.scopes[home.0].names.insert(routine.name.text.clone(), symbol);
@@ -515,7 +556,7 @@ impl Elaborator<'_> {
         let automatic = routine.is_automatic.then_some(scope);
         let outer_scope = std::mem::replace(&mut self.state.automatic, automatic);
         let outer_home = self.state.home.replace(home);
-        let written = self.inlined(scope, routine, shared.is_some());
+        let written = self.inlined(scope, routine, (shared.is_some(), frame));
         (self.state.result, self.state.automatic) = (outer_result, outer_scope);
         self.state.home = outer_home;
         (self.blocks, self.routine) = outer;
@@ -547,13 +588,25 @@ impl Elaborator<'_> {
     }
 
     /// The variables and statements of a routine that is written out where it is used.
-    fn inlined(&mut self, scope: ScopeId, routine: &Routine, is_known: bool) -> Checked<()> {
-        if self.around.is_system {
-            if is_known {
-                self.enter_again(scope, &routine.declarations)?;
-            } else {
-                self.local_variables(scope, &routine.declarations, routine.is_automatic)?;
-            }
+    fn inlined(
+        &mut self,
+        scope: ScopeId,
+        routine: &Routine,
+        (is_known, frame): (bool, Option<u32>),
+    ) -> Checked<()> {
+        let declarations = &routine.declarations;
+        if !self.around.is_system {
+            // They came with the arguments.
+        } else if is_known {
+            self.enter_again(scope, declarations)?;
+        } else if let Some(frame) = frame {
+            let own = self.collected(|this| this.local_variables(scope, declarations, true))?.1;
+            self.design.frames[frame as usize].extend(own);
+        } else if routine.is_automatic {
+            self.local_variables(scope, declarations, true)?;
+        } else {
+            let is_shared = routine.body.iter().any(Statement::has_loose_fork);
+            self.block_variables(scope, declarations, is_shared)?;
         }
         self.routine_statements(scope, routine)
     }

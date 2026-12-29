@@ -294,12 +294,57 @@ class Generator:
             lines.append(f"        {self.change()} show();")
         return "\n".join(lines + ["        $finish;", "    end", "endmodule", ""])
 
+    def tag(self):
+        self.tags = getattr(self, "tags", 0) + 1
+        return f'$display("%0t p{self.tags}", $time);'
+
+    def pause(self):
+        """A delay so long that two things hardly happen at the same time."""
+        return self.random.randrange(1, 100000)
+
+    def process(self, depth):
+        """The statements of a process that starts others and may stop them."""
+        lines = []
+        for _ in range(self.random.randrange(1, 5)):
+            kind = self.random.random() if depth > 0 else self.random.random() * 0.5
+            if kind < 0.3:
+                lines.append(f"#{self.pause()} {self.tag()}")
+            elif kind < 0.4:
+                lines.append(f"work({self.random.randrange(100)}, {self.pause()});")
+            elif kind < 0.5:
+                lines.append(f"box.put({self.random.randrange(100)});")
+            elif kind < 0.62:
+                # Verilator lets all copies of a loop have the last value of a variable, so nothing asks for it.
+                for _ in range(self.random.randrange(1, 5)):
+                    lines.append(f"fork begin #{self.pause()} {self.tag()} #{self.pause()} {self.tag()} end join_none")
+            elif kind < 0.7:
+                lines.append(f"wait fork; {self.tag()}")
+            elif kind < 0.76:
+                # Verilator starts the parts of a `join_none` at once, and not when the process waits.
+                lines.append(f"#{self.pause()} disable fork; {self.tag()}")
+            else:
+                parts = [f"begin\n{self.process(depth - 1)}\nend" for _ in range(self.random.randrange(1, 4))]
+                lines += ["fork", *parts, f"{self.pick(['join', 'join_any', 'join_none'])} {self.tag()}"]
+        return "\n".join(lines)
+
+    def forks(self):
+        """Processes that start, wait for and stop each other, and send messages."""
+        lines = ["`timescale 1ns/1ns", "module top;", "    mailbox #(int) box = new();", "    task automatic work(int id, int pause);",
+                 "        int own = id * 3;", '        #(pause) own += id; $display("%0t work %0d %0d", $time, id, own);', "    endtask",
+                 '    initial forever begin int n; box.get(n); $display("%0t got %0d", $time, n); end']
+        for _ in range(3):
+            lines.append(f"    initial begin\n{self.process(3)}\n    end")
+        return "\n".join(lines + ["    initial #3000000 $finish;", "endmodule", ""])
+
 
 def check_random(path, folder):
     """Says where a generated module gives other results in Verilator."""
     ours, theirs = own(path), verilator(path, folder)
     if theirs is None:
         return [f"{path.name}: Verilator does not run it"]
+    if "_forks_" in path.name:
+        # The standard leaves the order open in which processes go on at one time.
+        ours, theirs = ("\n".join(sorted(text.splitlines())) for text in (ours, theirs))
     difference = first_difference(ours, theirs)
     return [f"{path.name}, verilator: {difference}"] if difference else []
 
@@ -318,7 +363,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--random", type=int, default=0, metavar="N", help="compare N generated modules")
     parser.add_argument("--seed", type=int, default=1, help="where the generated modules begin")
-    parser.add_argument("--kind", choices=["values", "machine", "lists"], help="only modules of this kind")
+    parser.add_argument("--kind", choices=["values", "machine", "lists", "forks"], help="only modules of this kind")
     parser.add_argument("--write", type=Path, metavar="FOLDER", help="keep the generated modules there")
     parser.add_argument("--update", action="store_true", help="write what Ohmic prints")
     parser.add_argument("--jobs", type=int, default=4, help="how many modules to run at once")

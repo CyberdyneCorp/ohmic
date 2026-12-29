@@ -28,6 +28,9 @@ impl<'a> Elaborator<'a> {
     /// Writes out all packages, and what stands outside of modules, in the order of the text.
     pub(super) fn packages(&mut self) {
         let around = self.around;
+        if let Some(module) = around.modules.first().filter(|_| around.is_system) {
+            self.standard_package(module);
+        }
         for (number, module) in around.modules.iter().enumerate() {
             let scope = match (module.form, self.state.unit) {
                 (Form::Unit, Some(unit)) => unit,

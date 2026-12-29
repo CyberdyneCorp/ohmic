@@ -29,7 +29,7 @@ impl Elaborator<'_> {
             let what = "`foreach` through something that is no variable";
             return Err(Problem::unsupported(array.place, what).into());
         }
-        let inner = self.unnamed_scope(scope, &[], place)?;
+        let inner = self.unnamed_scope(scope, (&[], false), place)?;
         self.breakable(|this| this.one_dimension(inner, (array, data), names, body, place))
     }
 

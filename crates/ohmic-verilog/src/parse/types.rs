@@ -110,11 +110,35 @@ impl Parser {
         Ok(Word { text: words.join("::").into(), place: place.to(self.last_place()) })
     }
 
+    /// Whether `mailbox #(type)` comes next, and not an instance of a module with that name.
+    fn is_mailbox(&self) -> bool {
+        let is = |at: usize, word: &str| matches!(self.ahead(at), Token::Word(found) if &**found == word);
+        let start = if is(0, "std") && self.is_sign_ahead(1, "::") { 2 } else { 0 };
+        if !is(start, "mailbox") || !self.is_sign_ahead(start + 1, "#") {
+            return false;
+        }
+        let (mut at, mut depth) = (start + 2, 0_usize);
+        loop {
+            match self.ahead(at) {
+                Token::Sign("(" | "'(") => depth += 1,
+                Token::Sign(")") => depth = depth.saturating_sub(1),
+                Token::End => return false,
+                _ => {}
+            }
+            at += 1;
+            if depth == 0 {
+                break;
+            }
+        }
+        // An instance has its connections behind its name.
+        !self.is_sign_ahead(at + 1, "(")
+    }
+
     /// Whether a declaration of a variable or net begins here, and not an instance of a module.
     fn is_declaration(&self) -> bool {
         let is_word =
             |words: &[&str]| matches!(self.kind(), Token::Word(word) if words.contains(&&**word));
-        if self.is_type_word() || is_word(&MODIFIERS) {
+        if self.is_type_word() || is_word(&MODIFIERS) || self.is_mailbox() {
             return true;
         }
         if !self.is_named_type() {
@@ -145,6 +169,14 @@ impl Parser {
             let value = self.expression()?;
             self.expect(")")?;
             Some(Shape::Of(Arc::new(value)))
+        } else if self.is_mailbox() {
+            self.at += if self.is_sign_ahead(1, "::") { 5 } else { 3 };
+            let kind = self.nested(Self::data_type)?;
+            if kind.kind.is_none() {
+                return Err(self.expected("the type of the messages"));
+            }
+            self.expect(")")?;
+            Some(Shape::Mailbox(Arc::new(kind)))
         } else if self.accept_word("string") {
             Some(Shape::Text)
         } else if let Some(width) = self.two_states() {
@@ -161,7 +193,10 @@ impl Parser {
             kind.signed = false;
         }
         let ranges = self.packed_ranges()?;
-        let is_fixed = matches!(shape, Some(Shape::Text | Shape::Bits { width: Some(_), .. }));
+        let is_fixed = matches!(
+            shape,
+            Some(Shape::Text | Shape::Mailbox(_) | Shape::Bits { width: Some(_), .. })
+        );
         if is_fixed && let Some(range) = ranges.first() {
             let message = "this type has its own width, and takes no range in front of the name";
             return Err(Problem::error(code::SYNTAX, range.left.place, message).into());
@@ -581,6 +616,7 @@ impl Parser {
     /// Whether a type stands here in front of a name.
     fn has_type(&self) -> bool {
         self.is_type_word()
+            || self.is_mailbox()
             || self.is_named_type()
             || self.is_sign("[")
             || self.is_word("signed")

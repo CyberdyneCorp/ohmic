@@ -524,6 +524,11 @@ impl Elaborator<'_> {
         let place = name.place;
         match &*data {
             Data::Text if self.changed_text(scope, base, name, arguments)? => return Ok(true),
+            Data::Handle(class)
+                if self.object_statement(scope, (base, class), (name, arguments))? =>
+            {
+                return Ok(true);
+            }
             Data::List { .. } | Data::Map { .. } | Data::Array { .. } => {
                 if let Some((value, target)) =
                     self.changed(scope, (base, &data), (name, arguments), with)?

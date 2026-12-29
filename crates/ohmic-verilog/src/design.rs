@@ -11,10 +11,11 @@ use ohmic_veriloga::{Models, Place};
 
 use crate::bits::{Bits, LIMB, limbs};
 use crate::elaborate::Data;
+use crate::objects::{Inquiry, Request};
 use crate::pooled::{Hop, Pooled, Pop, Texts, Walk};
 use crate::primitive::Table;
 use crate::random::Distribution;
-use crate::tree::{Binary, CaseKind, Edge, Moment, NetKind, Strength, Strengths, Unary};
+use crate::tree::{Binary, CaseKind, Edge, Join, Moment, NetKind, Strength, Strengths, Unary};
 
 /// Makes a type of indices into one of the lists of a [`Design`].
 macro_rules! index {
@@ -153,6 +154,8 @@ pub(crate) enum Effect {
     Dice(Option<ExprId>),
     /// `$urandom_range`: the two ends.
     DiceBetween(ExprId, ExprId),
+    /// A function of a mailbox, a semaphore or a process.
+    Inquire(Inquiry),
 }
 
 #[derive(Clone, Debug)]
@@ -408,8 +411,15 @@ pub(crate) enum Op {
     Release(Box<Target>, bool),
     /// Lets a named event happen.
     Trigger(SignalId),
-    /// Starts the processes of a `fork`, and goes on at the step when all of them have ended.
-    Fork(Box<[u32]>, u32),
+    /// Starts the processes of a `fork`, and goes on at the step when enough of them have ended.
+    Fork(Box<[u32]>, u32, Join),
+    /// `wait fork` and `disable fork`
+    WaitFork,
+    DisableFork,
+    /// Begins a life of the variables with this number in [`Design::frames`].
+    Enter(u32),
+    /// Something with a mailbox, a semaphore or a process that can take time.
+    Request(Box<Request>),
     /// Ends all processes in a block or task with this number in [`Design::extents`].
     Disable(u32),
     Display(Arc<Message>),
@@ -513,6 +523,8 @@ pub(crate) struct Process {
     pub(crate) start: u32,
     /// The process whose `fork` starts it. Others begin at time zero.
     pub(crate) parent: Option<u32>,
+    /// Its own variables, if it can run several times at once.
+    pub(crate) frame: Option<u32>,
 }
 
 /// The steps of a named block or a task in one process, without the last one.
@@ -859,6 +871,15 @@ pub struct Design {
     pub(crate) covers: Vec<(String, SignalId)>,
     /// What each [`Op::Disable`] ends.
     pub(crate) extents: Vec<Vec<Extent>>,
+    /// The variables that several processes have at the same time, each for itself.
+    pub(crate) frames: Vec<Vec<SignalId>>,
+    /// Whether there is a `join_any` or `join_none`.
+    pub(crate) has_loose_forks: bool,
+    /// Changes with every mailbox and process, for those that wait for the value of a function of
+    /// them.
+    pub(crate) pulse: Option<SignalId>,
+    /// The types of messages in mailboxes.
+    pub(crate) kinds: Vec<Arc<Data>>,
     pub(crate) holds: Vec<Hold>,
     pub(crate) primitives: Vec<Sequential>,
     pub(crate) groups: Vec<Group>,
@@ -922,6 +943,9 @@ impl Design {
             Node::Signal(signal) => found.push(*signal),
             Node::Read(location) => found.push(location.signal),
             Node::Passed(Source::Net(signal, _), ..) => found.push(*signal),
+            Node::Effect(effect) if matches!(**effect, Effect::Inquire(_)) => {
+                found.extend(self.pulse);
+            }
             _ => {}
         }
         for_each_operand(&self.expr(id).node, |operand| self.reads(operand, found));
@@ -1103,6 +1127,8 @@ impl Op {
             Self::Wait(Delay::Scaled(delay, _)) => visit(*delay),
             Self::Display(message) | Self::Monitor(message, _) => message.for_each_expr(&mut visit),
             Self::Jump(_) | Self::Wait(_) | Self::Await(_) | Self::Trigger(_) => {}
+            Self::WaitFork | Self::DisableFork | Self::Enter(_) => {}
+            Self::Request(request) => request.for_each_expr(&mut visit),
             Self::Format(target, message) => {
                 target.for_each_index(&mut visit);
                 message.for_each_expr(&mut visit);
@@ -1119,7 +1145,7 @@ impl Op {
 }
 
 impl Target {
-    fn for_each_index(&self, visit: &mut impl FnMut(ExprId)) {
+    pub(crate) fn for_each_index(&self, visit: &mut impl FnMut(ExprId)) {
         self.parts.iter().for_each(|part| part.for_each_index(visit));
     }
 }
@@ -1158,6 +1184,7 @@ impl Effect {
                 walk.target.for_each_index(visit);
             }
             Self::Dice(seed) => seed.iter().for_each(|seed| visit(*seed)),
+            Self::Inquire(inquiry) => inquiry.for_each_expr(visit),
             Self::DiceBetween(a, b) => [a, b].into_iter().for_each(|id| visit(*id)),
         }
     }
