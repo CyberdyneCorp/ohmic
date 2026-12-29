@@ -559,8 +559,8 @@ The time grows faster than the mesh. On one core it takes about:
 | 3000 | 43 ms | 0.7 s | 17 MB |
 | 6000 | 120 ms | 1.9 s | 40 MB |
 
-A mesh of more than 10 000 nodes is an error, also in the browser. In the browser a device should have less than about 1000, or a transient
-analysis takes minutes. `.pz` makes a dense matrix of all inner unknowns and is an error for more than about 500 nodes in all.
+A mesh of more than 10 000 nodes is an error. The simulator in the browser is about as fast, but its page allows 10 000 unknowns for the whole
+circuit, and each node of a semiconductor has three: about 3300 nodes. A transient analysis with several devices takes minutes there as well. `.pz` makes a dense matrix of all inner unknowns and is an error for more than about 500 nodes in all.
 
 A device that snaps back, as in latch-up, can have no static state that a voltage reaches step by step. `.op` then ends with "no convergence", after up to half a minute.
 

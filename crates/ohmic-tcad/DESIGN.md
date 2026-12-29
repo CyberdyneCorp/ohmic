@@ -355,6 +355,10 @@ Release build, one core, a diode with rectangular meshes (`what_a_step_costs`):
 An entry takes 16 bytes. 10 000 nodes, the most that a mesh may have, needed 360 MB in all and
 57 s for a sweep of nine points. No ordering of our own is needed.
 
+WebAssembly needs the same time: 3.0 s of processor time for a sweep of nine points with 1000 nodes,
+and 2.8 s natively. The page in the browser refuses circuits of more than 10 000 unknowns, which is
+about 3300 nodes. The devices made the module 165 kB larger, 63 kB with gzip.
+
 ### Tests against theory
 
 - What is the same along one axis gives the numbers of one dimension within 1e-7.
