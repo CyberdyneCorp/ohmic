@@ -70,18 +70,80 @@ fn mistakes_are_shown_at_their_card() {
 }
 
 #[test]
-fn other_kinds_and_levels_are_not_there_yet() {
-    let two = diode("").replace("level=1", "level=2");
-    let found = compile(&two);
-    assert_eq!(found.problems()[0].0, "E0614");
-    assert!(found.diagnostics[0].message.contains("level"), "{:?}", found.diagnostics);
-    let found = compile(&diode("").replace("numd", "numos"));
-    let message = &found.diagnostics[0].message;
-    assert!(message.contains("numos") && message.contains("not"), "{message}");
+fn a_level_has_its_dimensions() {
+    let message = |deck: &str| compile(deck).diagnostics[0].message.clone();
+    let three = message(&diode("").replace("level=1", "level=3"));
+    assert!(three.contains("1 for one dimension or 2 for two"), "{three}");
+    // Such cards have no meaning along a line, and a plane cannot do without them.
+    let line = message(&diode("+ y.mesh loc=0 n=1"));
+    assert!(line.contains("`y.mesh` needs two dimensions"), "{line}");
+    for deck in [diode("").replace("level=1", "level=2"), diode("").replace("numd", "numos")] {
+        let plane = message(&deck);
+        assert!(plane.contains("y.mesh"), "{plane}");
+    }
     // A transistor cannot be a diode, and this one has no junctions.
-    let found = compile(&diode("").replace("numd", "nbjt"));
-    assert!(found.diagnostics[0].message.contains("two junctions"), "{:?}", found.diagnostics);
+    let junctions = message(&diode("").replace("numd", "nbjt"));
+    assert!(junctions.contains("two junctions"), "{junctions}");
     assert_eq!(problems(&diode("").replace("level=1", "is=1f"))[0].0, "E0604");
+}
+
+/// A square of silicon with contacts at its sides.
+fn square(element: &str, model: &str, contacts: usize) -> String {
+    let electrodes: String = (1..=contacts)
+        .map(|number| format!("+ electrode num={number} ix.l={number} ix.h={number} iy.h=1\n"))
+        .collect();
+    format!(
+        "V1 a 0 1\n{element}\n.model m {model}
++ x.mesh loc=0 n=1\n+ x.mesh loc=1 n=5\n+ y.mesh loc=0 n=1\n+ y.mesh loc=1 n=3
++ material num=1 silicon\n+ domain num=1 material=1\n+ doping unif n.type conc=1e16
+{electrodes}"
+    )
+}
+
+#[test]
+fn devices_in_two_dimensions_have_their_own_parameters() {
+    clean(&square("D1 a 0 m w=2 area=3 m=4 ic=0.1 temp=50", "numd level=2", 2));
+    clean(&square("Q1 a a 0 m w=2 ic=0.1,0.2", "nbjt level=2", 3));
+    clean(&square("M1 a a 0 0 m l=1u w=2 m=3 ic=1,2,0", "numos", 4));
+    // As in ngspice, a level of this type means nothing.
+    clean(&square("M1 a a 0 0 m", "numos level=2", 4));
+    for (element, model, contacts, code) in [
+        ("M1 a a 0 m", "numos", 4, "E0602"),
+        ("M1 a a 0 0 m ad=1p", "numos", 4, "E0603"),
+        ("D1 a 0 m l=1u", "numd level=2", 2, "E0603"),
+        ("Q1 a 0 m", "nbjt level=2", 3, "E0602"),
+        ("M1 a a 0 0 m", "numd level=2", 2, "E0607"),
+        ("D1 a 0 m", "numd level=2", 1, "E0614"),
+        ("D1 a 0 m", "numd level=2", 3, "E0614"),
+    ] {
+        let found = problems(&square(element, model, contacts));
+        assert_eq!(found[0].0, code, "{element} {model}: {found:?}");
+    }
+}
+
+/// A card about something that is not there changes nothing, which would look like a result.
+#[test]
+fn cards_without_a_place_in_the_plane_are_remarks() {
+    let deck = square("D1 a 0 m", "numd level=2", 2);
+    for (card, part) in [
+        ("interface dom=7 nei=1 qf=1e-7", "the domains 7 and 1 has no effect"),
+        ("interface dom=1 nei=1 qf=1e-7", "the domains 1 and 1 has no effect"),
+        ("interface dom=1 nei=2 sn=10", "`sn` of the card"),
+        ("method onecarrier", "`onecarrier` of the card"),
+        ("contact num=1 workf=5", "`workfunction` of the contact 1 has no effect"),
+        ("models surfmob", "`surfmob` has no effect without"),
+        ("domain num=2 material=1 x.l=3 x.h=4", "the domain 2 covers no part"),
+        ("options defl=1u", "`defl` has no effect without `defa`"),
+        ("options defa=1p defw=1u", "no effect beside `defw`"),
+    ] {
+        let found = compile(&format!("{deck}+ {card}\n")).diagnostics;
+        assert_eq!(found.len(), 1, "{card}: {found:?}");
+        assert!(found[0].message.contains(part), "{card}: {}", found[0].message);
+    }
+    clean(&format!("{deck}+ method ^onecarrier\n"));
+    let deck = format!("{deck}+ models srh surfmob\n+ interface dom=1 layer.width=0\n");
+    let found = compile(&deck).diagnostics;
+    assert!(found[0].message.contains("`layer.width` of an interface"), "{found:?}");
 }
 
 /// A transistor whose model has some more cards.

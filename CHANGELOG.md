@@ -7,6 +7,9 @@ the crates. All crates have the same version.
 
 ### Added
 
+- Devices from their doping have two dimensions: diodes and bipolar transistors with `numd` and `nbjt` of level 2, and MOSFETs with `numos`, in the format of
+  CIDER. They have electrodes, insulators with a charge at their surface, recombination at surfaces, and the mobility of an inversion layer, in every
+  analysis but noise. See [the guide](docs/guide/netlist.md#devices-in-two-dimensions).
 - The [manual of ngspice, item by item](docs/ngspice-manual.md): what Ohmic does with each element, statement, command, variable and code model, checked by
   small netlists in both programs.
 - Scripts: `stop`, `resume`, `step`, `status` and `delete` for transient analyses; `spec`, `diff`, `alias`, `begin`, `strstr`, `strslice`, `shift`,
@@ -71,6 +74,7 @@ the crates. All crates have the same version.
   models of operational amplifiers.
 - `.hb` did not converge for circuits with several integrals of Verilog-A models, `idt`, because of rounding errors.
 - `%m` in a text of a module inside others in a `.vams` file left out the names of the inner instances.
+- The first example of the simulator, when it arrived late, led away from a part of the page that somebody had chosen on a phone.
 - A Verilog task that disables itself ends all its calls, not only its own.
 - A call or a `disable` of a variable in a named block, such as `block.i;`, is an error. It let the program hang.
 - `%08.3f` fills a real number with zeros, not with spaces.

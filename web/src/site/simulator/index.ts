@@ -45,7 +45,12 @@ export class SimulatorView {
 
   constructor(mountWorkbench: SiteOptions["mountWorkbench"]) {
     const keys = createKeys();
-    this.#bench = mountWorkbench(this.#panes.contract);
+    this.#bench = mountWorkbench({
+      ...this.#panes.contract,
+      show: (name) => {
+        if (!this.#staysPut) this.#panes.show(name);
+      },
+    });
     const skip = button("Skip to the circuit", () => this.#panes.focusCircuit(), "skip");
     const tools = h(
       "header",

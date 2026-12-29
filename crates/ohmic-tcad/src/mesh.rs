@@ -4,9 +4,9 @@ use crate::card::Card;
 use crate::spacing::{self, Grading};
 
 /// The most nodes that a mesh may have.
-const MOST_NODES: usize = 10_000;
+pub(crate) const MOST_NODES: usize = 10_000;
 
-/// Collects the `x.mesh` cards, each of which adds a line and steps up to it.
+/// Collects the `x.mesh` or the `y.mesh` cards, each of which adds a line and steps up to it.
 #[derive(Debug, Default)]
 pub(crate) struct MeshCards {
     /// Positions in um.
@@ -85,10 +85,11 @@ impl MeshCards {
         Ok(())
     }
 
-    /// The positions in um.
-    pub(crate) fn finish(self) -> Result<Vec<f64>, String> {
-        if self.nodes.len() < 3 {
-            return Err("the mesh needs at least three nodes; add `x.mesh` cards".to_owned());
+    /// The positions in um. The cards have a `name`, and there must be at least so many nodes.
+    pub(crate) fn finish(self, name: &str, least: usize) -> Result<Vec<f64>, String> {
+        if self.nodes.len() < least {
+            let least = if least == 2 { "two lines" } else { "three nodes" };
+            return Err(format!("the mesh needs at least {least}; add `{name}` cards"));
         }
         Ok(self.nodes)
     }
@@ -123,7 +124,7 @@ mod tests {
         for card in cards {
             mesh.add(&mut Card::parse(card).unwrap())?;
         }
-        mesh.finish()
+        mesh.finish("x.mesh", 3)
     }
 
     /// The expected nodes are those that ngspice 47 writes to its files.

@@ -101,6 +101,55 @@ pub(crate) struct Saturation {
     pub(crate) onset: f64,
 }
 
+/// The mobility in a layer below an interface, which falls with the field across it: D. A. Gates,
+/// Memorandum UCB/ERL M90/96 (1990), equations 4.2 and D.7.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Roughness {
+    /// Without a field, in cm2/Vs.
+    most: f64,
+    /// The field in V/cm that halves it, and the square of another that would.
+    first: f64,
+    second: f64,
+    /// How much the field at a place counts for that of the whole layer. The rest is the field
+    /// at the interface.
+    own: f64,
+}
+
+impl Roughness {
+    pub(crate) fn without_field(&self) -> f64 {
+        self.most
+    }
+
+    /// The mobility of all carriers of a layer in their mean field in V/cm, and its first two
+    /// derivatives.
+    fn of_layer(&self, field: f64) -> [f64; 3] {
+        let Self { most, first, second, .. } = *self;
+        let sum = 1.0 + field / first + field * field / second;
+        let slope = 1.0 / first + 2.0 * field / second;
+        let mobility = most / sum;
+        let change = -mobility / sum * slope;
+        [mobility, change, -2.0 * (change * slope + mobility / second) / sum]
+    }
+
+    /// The mobility for the field at the interface and that at a place, both in V/cm, and its
+    /// derivatives by them. Its mean over the layer is that of the mean field.
+    pub(crate) fn at(&self, [surface, here]: [f64; 2]) -> (f64, [f64; 2]) {
+        let Self { own, .. } = *self;
+        let mean = own * here + (1.0 - own) * surface;
+        let [mobility, slope, bend] = self.of_layer(mean);
+        let less = own * (surface - here);
+        let by_mean = slope - less * bend;
+        let slopes = [(1.0 - own) * by_mean - own * slope, own * by_mean + own * slope];
+        (mobility - less * slope, slopes)
+    }
+}
+
+/// The defaults for electrons and holes.
+const ROUGHNESS: [Roughness; 2] = [
+    Roughness { most: 991.0, first: 1.0 / 2.67e-6, second: 1.0 / 4.18e-14, own: 1.0 / 2.0 },
+    Roughness { most: 240.0, first: 1.0 / 3.07e-6, second: f64::INFINITY, own: 2.0 / 3.0 },
+];
+
 /// The mobilities of electrons and holes.
 ///
 /// As in ngspice, a device in one dimension has the electrons of n-type and the holes of
@@ -111,6 +160,7 @@ pub(crate) struct Mobility {
     by_doping: DopingModel,
     pub(crate) saturation: [Saturation; 2],
     pub(crate) model: FieldModel,
+    pub(crate) at_surface: [Roughness; 2],
     /// Which constants `initialize` takes: places in the two lists of sets.
     sets: [usize; 2],
 }
@@ -134,6 +184,7 @@ impl Mobility {
                 scattering: [scattering(5000.0, 50.0), scattering(400.0, 40.0)],
                 saturation: [saturation(2.0, 8.8), saturation(1.0, 1.6)],
                 model: FieldModel::Overshoot,
+                at_surface: ROUGHNESS,
             };
         }
         let factor = if slow { POLYSILICON } else { 1.0 };
@@ -155,7 +206,18 @@ impl Mobility {
                 Saturation { velocity: 9e6, warm: 2.928e6, exponent: 1.0, onset: 1.6 },
             ],
             model: FieldModel::Silicon,
+            at_surface: ROUGHNESS,
         }
+    }
+
+    /// Changes what a `mobility` card says about carriers at surfaces.
+    pub(crate) fn change_surface(&mut self, card: &mut Card) -> Result<(), String> {
+        let carrier = usize::from(card.flag("hole") == Some(true));
+        let Roughness { most, first, second, .. } = &mut self.at_surface[carrier];
+        for (name, place) in [("mus", most), ("ec.a", first), ("ec.b", second)] {
+            *place = card.positive(name)?.unwrap_or(*place);
+        }
+        Ok(())
     }
 
     /// Changes what a `mobility` card says. Returns the parameters without effect.
@@ -285,6 +347,32 @@ mod tests {
         assert_eq!(mobility.low_field(1e20, false), [1340.0, 500.0]);
         close(Mobility::of(Substance::Gaas).low_field(1e17, true)[0], 2525.0);
         close(Mobility::of(Substance::Polysilicon).low_field(1e16, true)[1], 34.8922);
+    }
+
+    /// Films of silicon below a gate in ngspice 47: `mus` alone, and the field of a layer.
+    #[test]
+    fn fields_across_a_layer_lower_the_mobility() {
+        for carrier in ROUGHNESS {
+            for fields in [[5e5, 5e5], [5e5, 1e5], [3e5, 0.0]] {
+                let (_, slopes) = carrier.at(fields);
+                for (which, slope) in slopes.into_iter().enumerate() {
+                    let moved = |step: f64| {
+                        let mut fields = fields;
+                        fields[which] += step;
+                        carrier.at(fields).0
+                    };
+                    let expected = (moved(1.0) - moved(-1.0)) / 2.0;
+                    assert!((slope - expected).abs() < 1e-7 * carrier.most / 1e5, "{fields:?}");
+                }
+            }
+            // Many places with the same number of carriers per field have the mobility of the
+            // mean field.
+            let (surface, count) = (6e5, 1000);
+            let places = (0..count).map(|at| surface * (f64::from(at) + 0.5) / f64::from(count));
+            let mean = places.map(|here| carrier.at([surface, here]).0).sum::<f64>();
+            let whole = carrier.of_layer((1.0 - carrier.own) * surface)[0];
+            close(mean / f64::from(count), whole);
+        }
     }
 
     #[test]
