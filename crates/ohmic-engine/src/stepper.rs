@@ -116,6 +116,14 @@ impl Stepper {
         self.time
     }
 
+    /// Looks for the next corner again, because there may be other ones after a pause. One that is
+    /// no farther than `spacing` stays: the search would take it for the present point.
+    pub(crate) fn look_again(&mut self, spacing: f64) {
+        if self.corner - self.time > spacing {
+            self.corner = self.time;
+        }
+    }
+
     /// Accepted points since the last corner, which is included. A formula
     /// must not reach further back than that.
     pub(crate) const fn smooth_points(&self) -> u32 {

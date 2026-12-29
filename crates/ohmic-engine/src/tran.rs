@@ -194,6 +194,7 @@ impl<'a> Course<'a> {
         let mut extra = extra.concat();
         extra.extend(Some(circuit.options.ramp_time).filter(|time| *time > 0.0));
         let breakpoints = Breakpoints::new(circuit, window.stop, &extra, self.spacing);
+        march.stepper.look_again(breakpoints.spacing_at(march.stepper.time()));
         let mut writer = RowWriter::of_unknowns(circuit);
         while march.stepper.time() < window.stop && !self.has_ended {
             march.advance(&breakpoints, run)?;

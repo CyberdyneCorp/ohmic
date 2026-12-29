@@ -10,6 +10,8 @@ mod net;
 #[cfg(test)]
 mod op;
 #[cfg(test)]
+mod pauses;
+#[cfg(test)]
 mod small_signal;
 #[cfg(test)]
 mod transient;
