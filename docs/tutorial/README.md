@@ -131,13 +131,14 @@ which introduce gates and Verilog:
 11. [A complete converter](verilog-ams/converter.md): successive approximation, buses, and counting the codes
 12. [When a mixed circuit fails](verilog-ams/mixed-faults.md): unknown levels, loops, coarse steps, and their messages
 
-### Two famous chips
+### Three chips
 
 Everything together, from a block diagram to a model with a test. The first half of the timer and all of the op-amp need only
 Verilog-A:
 
 13. [A timer 555 from its blocks](verilog-ams/timer-555.md): a latch, an oscillator, and a test bench that checks itself
 14. [The op-amp 741 and its limits](verilog-ams/opamp-741.md): bandwidth, slew rate, and where a limit belongs
+15. [How good is a converter?](verilog-ams/sar-adc.md): a SAR converter with ten bits, its random errors, and what a ramp and a sine tell about it
 
 All that works is in the guides to [Verilog-A](../guide/verilog-a.md), [Verilog](../guide/verilog.md) and
 [Verilog-AMS](../guide/verilog-ams.md).

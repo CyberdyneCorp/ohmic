@@ -239,5 +239,5 @@ and the time no longer depends on the rest. The lesson about [events across the 
 
 </details>
 
-You can now describe a part by its equations and logic by its behaviour, and let both work in one circuit. The last two lessons do so with
+You can now describe a part by its equations and logic by its behaviour, and let both work in one circuit. The next two lessons do so with
 two chips that everybody knows, first the [timer 555](timer-555.md).
