@@ -140,7 +140,7 @@ def test_a_failed_test_of_a_module_keeps_the_results(tmp_path: Path) -> None:
     text = "t\n.hdl bench.sv\nV1 a 0 0\nR1 a 0 1k\nN1 a bench\n.tran 1n 5n\n"
     (tmp_path / "bench.cir").write_text(text)
     circuit = ohmic.Circuit.open(tmp_path / "bench.cir")
-    with pytest.warns(ohmic.FailedTestWarning, match="the assertion of `bench` failed"):
+    with pytest.warns(ohmic.FailedTestWarning, match="the assertion in `bench` failed"):
         result = circuit.run()
     [failure] = result["tran"].failures
     assert "bench.sv:2:12" in failure
