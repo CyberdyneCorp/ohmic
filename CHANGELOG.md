@@ -57,6 +57,7 @@ the crates. All crates have the same version.
   models of operational amplifiers.
 - `.hb` did not converge for circuits with several integrals of Verilog-A models, `idt`, because of rounding errors.
 - `%m` in a text of a module inside others in a `.vams` file left out the names of the inner instances.
+- The first example of the simulator, when it arrived late, led away from a part of the page that somebody had chosen on a phone.
 - A Verilog task that disables itself ends all its calls, not only its own.
 - A call or a `disable` of a variable in a named block, such as `block.i;`, is an error. It let the program hang.
 - `%08.3f` fills a real number with zeros, not with spaces.

@@ -228,9 +228,15 @@ test("the first example does not lead away from a tab that somebody chose while 
   for (const hasChosen of [false, true]) {
     localStorage.clear();
     const { bench, events } = fakeBench();
-    bench.open.mockImplementation(() => events.emit("run", null));
     let connect = () => {};
-    const view = new SimulatorView(() => new Promise((resolve) => (connect = () => resolve(bench))));
+    const view = new SimulatorView((panes) => {
+      // As the workbench does, which shows what it opens.
+      bench.open.mockImplementation(() => {
+        panes.show("schematic");
+        events.emit("run", null);
+      });
+      return new Promise((resolve) => (connect = () => resolve(bench)));
+    });
     const followed = view.follow(new URLSearchParams());
     const tab = [...view.element.querySelectorAll<HTMLElement>("[role=tab]")].find(({ textContent }) => textContent === "Netlist");
     if (hasChosen) {
