@@ -55,11 +55,15 @@ function languageWords(language: readonly LanguageReference[], text: string, pos
   if (/^\d/.test(typed) || /[`.']$/.test(before.slice(0, position - typed.length))) return null;
   // All that is known of Verilog-A begins with a dollar sign. It should not hide between other names.
   if (language === VERILOG_A && !typed.startsWith("$")) return null;
-  const options = language.map(({ words: [label = ""], level, syntax, summary, template }) =>
-    snippetCompletion(numberFields(template), {
-      ...{ label, type: level === "expression" ? "function" : "keyword", detail: LEVELS[level], info: `${syntax}\n${summary}` },
-    }),
-  );
+  const options = language.flatMap(({ words: [first = "", ...others], level, syntax, summary, template }) => {
+    // Functions that share an entry take the same arguments.
+    const labels = template.startsWith(`${first}(`) ? [first, ...others] : [first];
+    return labels.map((label) =>
+      snippetCompletion(numberFields(template.replace(first, () => label)), {
+        ...{ label, type: level === "expression" ? "function" : "keyword", detail: LEVELS[level], info: `${syntax}\n${summary}` },
+      }),
+    );
+  });
   return { from: position - typed.length, options };
 }
 

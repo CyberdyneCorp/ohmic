@@ -119,6 +119,7 @@ describe("SystemVerilog", () => {
       expect(labels("analog x = $rd|", file)).toMatchObject({ from: 11, labels: expect.arrayContaining(["$rdist_normal", "$random"]) });
       expect(labels("analog // $rd|", file)).toBeNull();
     }
+    expect(labels("x = $di|", "m.va")?.labels).toEqual(expect.arrayContaining(["$dist_normal", "$dist_t", "$arandom"]));
     expect(labels("x = $rd|", "m.va")?.labels).not.toContain("$clog2");
     expect(labels("x = $rd|", "m.v")).toBeNull();
   });
