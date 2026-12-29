@@ -67,7 +67,7 @@ impl Version {
                 None | Some("2.2" | "2.20" | "2.2.0") => Ok(Self::HisimHv),
                 Some(other) => {
                     let why = if other.starts_with('1') {
-                        ", because the terms of the older releases do not allow it"
+                        "; the terms of the older releases differ, so they are left out"
                     } else {
                         ""
                     };

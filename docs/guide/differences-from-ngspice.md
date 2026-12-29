@@ -136,6 +136,8 @@ These are errors that name the statement, unless noted.
 | `version` of HiSIM_HV | 1.1 and 1.2 are release 1.2.4; 2.0 to 2.2 become 2.2.0 | An error; only 2.2.0 |
 | HiSIM_HV with `cosubnode=1` and the drain below the source | Conductances and capacitances by drain and source are not the slopes of its own currents and charges: -2.70 uS in place of 1.44 uS at the source of one transistor. With tight tolerances the currents agree | The derivatives |
 | HiSIM_HV with `subld1` in `.ac` | The currents of the four terminals do not add up to zero: 26 uS are missing from 3.9 mS at the source of one transistor, and noise differs with them | They do |
+| HiSIM_HV that heats itself, with a current through its junctions | Conductances and noise leave out that the heat changes the junction currents: 17.4 uS from gate to bulk, where its own currents have a slope of 6.17 uS | The derivatives: 6.17 uS |
+| HiSIM_HV with `xqy`, where strong inversion begins | The charge by the field along the channel jumps: by 1.3 fC of 676 fC at the drain of one transistor | It moves smoothly |
 | `lfalph`, `wfalph` and `pfalph` of HiSIM_HV | No effect | The exponent of flicker noise follows the size |
 | HiSIM_HV with `corg=1` on the element alone | The card alone decides on the conductance, so that the gate is open: no operating point, or no current | The element counts, as with `corg=1` on the card |
 | `coign=1` of HiSIM_HV | None of the noise that the channel induces reaches the gate | It is a current of the gate, as in HiSIM2 |
