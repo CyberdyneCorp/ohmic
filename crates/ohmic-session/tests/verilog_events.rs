@@ -784,6 +784,23 @@ fn a_value_that_is_not_kept_gives_a_warning() {
     assert_near(last(&table(&own, TRIANGLE), "v(b)"), 0.7, 0.02);
 }
 
+/// Nothing in the text reads the variable, but the user does.
+#[test]
+fn a_quantity_of_a_device_shows_no_forgotten_value() {
+    let own = |first: &str| {
+        let body =
+            format!("{first}\nif (V(a) > 0.7) q = 1; else if (V(a) < 0.3) q = 0;\nV(b) <+ V(a);");
+        module("(* desc = \"state\" *) integer q;", &body)
+    };
+    let forgets = own("");
+    assert_eq!(lost_values(&forgets, TRIANGLE), 1);
+    // Quantities that depend on kept values do not exist.
+    let keeps = own("@(initial_step) q = 0;");
+    assert_eq!(lost_values(&keeps, TRIANGLE), 0);
+    let loaded = load(&keeps, &format!("{TRIANGLE}\n.save @n1[q]")).1;
+    assert!(loaded.diagnostics.iter().any(|one| one.code == "W0704"), "{:?}", loaded.diagnostics);
+}
+
 /// `uic` begins at the given voltages.
 #[test]
 fn events_begin_with_given_voltages() {

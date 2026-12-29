@@ -282,9 +282,20 @@ impl Tracer<'_> {
         }
     }
 
+    /// Notes that the user reads the quantities of the device at the end of each point.
+    fn note_outputs(&mut self) {
+        let module = self.module;
+        for (index, variable) in module.variables.iter().enumerate() {
+            if variable.is_output && variable.elements.is_none() {
+                self.note_read(VariableId::new(index), self.starts[index], variable.place);
+            }
+        }
+    }
+
     /// Finds the variables that rely on their value from the last point, and warns of those
     /// that do not get it.
     pub(super) fn finish_carried(&mut self) {
+        self.note_outputs();
         for ((at, origin), place) in &self.carried.reads {
             let variable = VariableId::new(self.starts.partition_point(|start| start <= at) - 1);
             let has_changed = self.cells[*at] != self.carried.assumed[*origin];
