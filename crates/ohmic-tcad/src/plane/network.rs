@@ -8,7 +8,7 @@ use crate::local::{
     Block, Currents, ELECTRONS, HOLES, MICROMETRE, Materials, Medium, Node, POTENTIAL, Point, Way,
 };
 use crate::plane::avalanche::{self, Pairs, Square};
-use crate::plane::layers::{self, Fields};
+use crate::plane::layers::{self, Across, Fields, Reached};
 use crate::plane::section::Section;
 use crate::plane::wells::Well;
 
@@ -33,6 +33,8 @@ struct Lane {
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct InLayer {
     fields: Fields,
+    /// Whether the layer reaches so far at this temperature. If not, nothing depends on them.
+    is_inside: bool,
     /// The mobilities without a field relative to those at a surface.
     scales: [f64; 2],
     /// Its place in [`Equations::in_layers`].
@@ -117,7 +119,7 @@ pub(crate) struct Network {
 }
 
 /// What flows through one edge from its first to its second end.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(crate) struct Total {
     /// In A/cm.
     pub(crate) current: f64,
@@ -126,6 +128,8 @@ pub(crate) struct Total {
     /// the potential of the first end; that by the second is the opposite.
     pub(crate) charge: f64,
     pub(crate) charge_slope: f64,
+    /// In layers, the fields that the current depends on, with its derivatives.
+    pub(crate) by_fields: Vec<(Across, f64)>,
 }
 
 /// What flows through a lane of an edge, per cm2.
@@ -205,8 +209,10 @@ impl Network {
                 }
             }
         }
-        let mut layers = layers::find(section, materials.thermal_voltage);
-        let of_layers = layers.iter_mut().flatten().flatten().flat_map(|across| &mut across.nodes);
+        let mut layers = layers::find(section, kelvin);
+        let of_layers = layers.iter_mut().flatten();
+        let of_layers =
+            of_layers.flat_map(|layer| &mut layer.fields).flat_map(|field| &mut field.nodes);
         of_layers.for_each(|node| *node = numbers[*node]);
         let mut edges: Vec<Edge> = section
             .ways()
@@ -356,7 +362,7 @@ impl Network {
         let length = edge.way.length;
         let currents =
             |free| medium.currents(&edge.way, free, ends, self.effects, self.thermal_voltage);
-        let Some(layer) = lane.layer else {
+        let Some(layer) = lane.layer.filter(|layer| layer.is_inside) else {
             return Flow { currents: currents(lane.free), length, by_field: Default::default() };
         };
         let fields = layer.fields.map(|field| field.of(points));
@@ -529,8 +535,7 @@ impl Network {
         sum
     }
 
-    /// Everything that flows through an edge. In a layer, the derivatives by the field across it
-    /// are missing.
+    /// Everything that flows through an edge.
     pub(crate) fn total(&self, edge: usize, points: &[Point]) -> Total {
         let edge = &self.edges[edge];
         let [a, b] = edge.ends;
@@ -539,7 +544,13 @@ impl Network {
             charge_slope: edge.capacitance,
             ..Total::default()
         };
-        self.through(edge, points, |currents, width, _| {
+        self.through(edge, points, |currents, width, layer| {
+            for (field, currents) in
+                layer.iter().flat_map(|(layer, by)| layer.fields.iter().zip(by))
+            {
+                let slope: f64 = currents.each.iter().map(|flux| flux.value).sum();
+                total.by_fields.push((*field, width * slope));
+            }
             for (carrier, flux) in currents.each.iter().enumerate() {
                 total.current += width * flux.value;
                 total.current_by[0][POTENTIAL] -= width * flux.by_step;
@@ -563,7 +574,7 @@ impl Edge {
     fn new(
         section: &Section,
         materials: &Materials<'_>,
-        layers: &[Option<Fields>],
+        layers: &[Option<Reached>],
         ends: [usize; 2],
         numbered: [usize; 2],
         [left, right]: [&Node; 2],
@@ -578,12 +589,18 @@ impl Edge {
             capacitance += material.permittivity * width / length;
             if !material.is_insulator() {
                 let bulk = materials.free(cell.medium, section.mean_doping(at));
-                let is_bulk = layers[at].is_none() || materials.effects.mobility_matched;
+                let is_inside = layers[at].is_some_and(|layer| layer.is_inside);
+                let is_bulk = !is_inside || materials.effects.mobility_matched;
                 let at_surface = materials.at_surface(cell.medium);
                 let free = if is_bulk { bulk } else { at_surface };
                 let scales = [0, 1].map(|carrier| free[carrier] / at_surface[carrier]);
                 let layer = layers[at].filter(|_| materials.effects.mobility_across_layers);
-                let layer = layer.map(|fields| InLayer { fields, scales, number: 0 });
+                let layer = layer.map(|Reached { fields, is_inside, .. }| InLayer {
+                    fields,
+                    is_inside,
+                    scales,
+                    number: 0,
+                });
                 let width = width * MICROMETRE;
                 *lane = Some(Lane { medium: cell.medium, width, free, layer });
             }
@@ -612,9 +629,9 @@ impl Edge {
         Some(self.lanes[lane]?.layer?.fields)
     }
 
-    /// Whether the mobility along it depends on a field across it.
-    pub(crate) fn is_in_layer(&self) -> bool {
-        self.lanes.iter().flatten().any(|lane| lane.layer.is_some())
+    /// The fields that [`Total::by_fields`] of it are about, in the same order.
+    pub(crate) fn all_fields(&self) -> impl Iterator<Item = Across> {
+        self.lanes.iter().flatten().filter_map(|lane| lane.layer).flat_map(|layer| layer.fields)
     }
 
     /// Whether carriers can move along it.

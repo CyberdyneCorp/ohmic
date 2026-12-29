@@ -349,7 +349,8 @@ the layer has `m(E) = mus / (1 + E ec.a + E^2 ec.b)` in its mean field, taken as
 `E = a E_here + (1 - a) E_surface`, with `a` = 1/2 for electrons and 2/3 for holes, and
 the cell `m(E) - a (E_surface - E_here) m'(E)`. The field at the surface is that in the insulator times the ratio
 of the permittivities. A cell belongs to the layer if it begins within its
-depth and touches no contact. The formula for the field along the channel comes last, edge by edge.
+depth and touches no contact. The Debye length grows with the temperature, so
+the matrix has places for all cells within twice its length at 300 K, and a layer reaches no further. The formula for the field along the channel comes last, edge by edge.
 
 ### Costs
 

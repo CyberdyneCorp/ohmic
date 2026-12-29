@@ -5,7 +5,7 @@
 
 use ohmic_base::CancelToken;
 use ohmic_results::Table;
-use ohmic_session::{AnalysisOutcome, BatchSettings, Session};
+use ohmic_session::{AnalysisOutcome, BatchSettings, DeviceSetting, Session};
 
 /// A diode with a contact on a part of its surface, a planar transistor and a MOSFET of 1 um.
 const MODELS: &str = "\
@@ -324,6 +324,72 @@ M1 d g 0 b quiet
     );
     close(column(&found, "i(vd)")[0], -11.466_524_26, 1e-3);
     close(column(&found, "i(vb)")[0], 3.951_724_281e-10, 2e-3);
+}
+
+/// The currents of a transistor that is off once had the rounding errors of its diffusions, a third
+/// of their value: with `transmob`, no line around a contact could pass below the gate.
+#[test]
+fn the_currents_of_a_transistor_that_is_off_have_no_rounding() {
+    let found = table(
+        "\
+.options gmin=1e-20 abstol=1e-13
+VD d 0 2
+VG g 0 0.7
+VB b 0 -1
+M1 d g 0 b leaking
+.op
+.model leaking numos
++ x.mesh l=0 n=1
++ x.mesh l=0.6 n=4
++ x.mesh l=1 n=8
++ x.mesh l=3.05 n=14
++ x.mesh l=3.45 n=18
++ x.mesh l=4.05 n=21
++ y.mesh l=-0.0307 n=1
++ y.mesh l=0 n=3
++ y.mesh l=0.008 n=8
++ y.mesh l=0.08 n=14
++ y.mesh l=1.2 n=21
++ domain num=1 material=1 y.h=0
++ domain num=2 material=2 y.l=0
++ material num=1 oxide
++ material num=2 silicon tn=1e-6 tp=1e-7
++ electrode num=1 x.l=3.55 x.h=4.05 y.l=0 y.h=0
++ electrode num=2 x.l=0.7 x.h=3.35 iy.l=1 iy.h=1
++ electrode num=3 x.l=0 x.h=0.5 y.l=0 y.h=0
++ electrode num=4 y.l=1.2 y.h=1.2
++ contact num=2 workf=4.1
++ doping unif p.type conc=5.224e+16
++ doping gauss n.type conc=1e20 x.l=0 x.h=0.7 y.l=0 y.h=0 char.l=0.129 ratio=0.6
++ doping gauss n.type conc=1e20 x.l=3.35 x.h=4.05 y.l=0 y.h=0 char.l=0.129 ratio=0.6
++ interface dom=2 nei=1 x.l=0.80 x.h=3.25 layer.width=0
++ models auger transmob srh surfmob",
+    );
+    close(column(&found, "i(vd)")[0], -4.853_310_772e-10, 2e-3);
+    close(column(&found, "i(vb)")[0], 6.618_456_489e-10, 2e-3);
+}
+
+/// The temperature changes the Debye length, and with it how far a surface layer reaches. The
+/// derivatives in the circuit once stayed those of the first layer.
+#[test]
+fn a_changed_temperature_is_as_good_as_the_first_one() {
+    let current = |of_element: &str, changed: Option<f64>| {
+        let deck = format!(
+            "test\nVD d 0 1\nVG g 0 2 ac 1\nVB b 0 -1\nM1 d g 0 b gated {of_element}
+.ac lin 1 10g 10g\n{MODELS}\n.end\n"
+        );
+        let (session, loaded) = Session::parse("deck.cir".into(), deck, &[]);
+        let mut session = session.unwrap_or_else(|| panic!("{:?}", loaded.diagnostics));
+        if let Some(value) = changed {
+            let setting = DeviceSetting { instance: "m1".into(), parameter: "temp".into(), value };
+            session.alter(&setting).unwrap();
+        }
+        let cancel = CancelToken::default();
+        let points = session.run_all(&BatchSettings::new(&cancel)).unwrap();
+        let wave = column(&points[0].analyses[0].tables[0], "i(vd)");
+        [wave[0], wave[1]]
+    };
+    all_close(&current("", Some(150.0)), &current("temp=150", None), 1e-9);
 }
 
 /// Few holes beside 1e20 electrons in a cubic centimetre have more rounding errors than such an

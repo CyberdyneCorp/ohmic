@@ -300,7 +300,9 @@ impl Statics {
         let current = |edge: usize| {
             let total = network.total(edge, points);
             let ends = network.edges[edge].ends.into_iter().zip(total.current_by);
-            ends.map(|(end, slopes)| crate::solve::dot(&slopes, &steps[end])).sum()
+            let along: f64 = ends.map(|(end, by)| crate::solve::dot(&by, &steps[end])).sum();
+            let across = total.by_fields.iter().map(|(field, slope)| slope * field.of(steps));
+            along + across.sum::<f64>()
         };
         let charge = |edge: usize| {
             let [a, b] = network.edges[edge].ends;

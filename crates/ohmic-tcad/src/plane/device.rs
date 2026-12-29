@@ -14,6 +14,7 @@ use ohmic_models::kit::{InstanceTemperature, Reader, above_zero, device_error, m
 
 use crate::local::{ELECTRONS, HOLES, POTENTIAL};
 use crate::plane::kind::{Kind, Quantity};
+use crate::plane::layers::Across;
 use crate::plane::memory::{CAUTION, MEMORY, Memory};
 use crate::plane::network::{Contacts, Entry, MOST_CONTACTS, Network};
 use crate::plane::section::Section;
@@ -58,6 +59,8 @@ struct Probe {
     /// For each edge of the cut and each of its ends the entries by the unknowns there, in the
     /// equations of the contact and of the origin, and by the potential in its own.
     edges: Vec<[EndSlots; 2]>,
+    /// The same for each edge by the four potentials of every field that its mobility depends on.
+    fields: Vec<Vec<[[MatrixSlot; 4]; 2]>>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -196,12 +199,20 @@ impl Probe {
         let ends = |edge: usize| statics.network.edges[edge].ends;
         let edges =
             statics.cuts[contact].iter().map(|(edge, _)| ends(*edge).map(&mut end)).collect();
+        let mut by_field = |field: Across| {
+            rows.map(|row| field.nodes.map(|node| columns.entry(layout, row, (node, POTENTIAL))))
+        };
+        let of_edge = |(edge, _): &(usize, f64)| {
+            statics.network.edges[*edge].all_fields().map(&mut by_field).collect()
+        };
+        let fields = statics.cuts[contact].iter().map(of_edge).collect();
         Self {
             contact,
             displacement,
             by_itself: layout.entry(displacement, displacement),
             at_contacts: rows.map(|row| layout.entry(row, displacement)),
             edges,
+            fields,
         }
     }
 }
@@ -506,11 +517,19 @@ impl Device {
         let rows = [probe.contact, self.kind.origin()].map(|contact| self.terminals[contact]);
         let mut current = displacement;
         let mut charge = 0.0;
-        for (&(edge, sign), slots) in self.statics.cuts[probe.contact].iter().zip(&probe.edges) {
+        let own = probe.edges.iter().zip(&probe.fields);
+        for (&(edge, sign), (slots, fields)) in self.statics.cuts[probe.contact].iter().zip(own) {
             let total = self.statics.network.total(edge, &state.points);
             let factor = sign * self.width();
             current += factor * total.current;
             charge += factor * total.charge;
+            for ((field, slope), slots) in total.by_fields.iter().zip(fields) {
+                for (slots, sign) in slots.iter().zip([factor, -factor]) {
+                    for (slot, weight) in slots.iter().zip(field.weights) {
+                        out.add_g(*slot, sign * slope * weight);
+                    }
+                }
+            }
             let slopes = total.current_by.iter().zip([total.charge_slope, -total.charge_slope]);
             for (slots, (current_by, charge_slope)) in slots.iter().zip(slopes) {
                 for (slots, sign) in slots.currents.iter().zip([factor, -factor]) {
