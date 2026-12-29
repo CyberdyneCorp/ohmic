@@ -127,8 +127,13 @@ pub(crate) fn read(request: &Request) -> Result<Read, String> {
         repeated_bytes: 1 << 25,
     };
     let terminal_currents = request.currents;
-    let context =
-        LoadContext { files: Arc::new(files), limits, terminal_currents, ..LoadContext::default() };
+    let context = LoadContext {
+        files: Arc::new(files),
+        limits,
+        terminal_currents,
+        shows_statistics: false,
+        ..LoadContext::default()
+    };
     let given = request.parameters.iter();
     let overrides: Vec<(String, f64)> =
         given.map(|(name, value)| (name.trim().to_lowercase(), *value)).collect();

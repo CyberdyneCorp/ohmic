@@ -289,7 +289,12 @@ impl Circuit {
             PyValueError::new_err::<String>(message)
         })?;
         let cancel = CancelToken::default();
-        let context = LoadContext { dialect, cancel: cancel.clone(), ..LoadContext::default() };
+        let context = LoadContext {
+            dialect,
+            cancel: cancel.clone(),
+            shows_statistics: false,
+            ..LoadContext::default()
+        };
         let name = path.clone();
         let (session, loaded) =
             task::run(py, &cancel, || Session::parse_in(name, text, &given, context))?;

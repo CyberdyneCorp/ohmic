@@ -90,7 +90,12 @@ impl Elaborator {
 
     fn set_option(&mut self, scope: ScopeId, name: &Word, values: &[Value]) {
         let option = name.text.as_str();
+        let is_statistic = matches!(option, "acct" | "seedinfo");
         match option {
+            _ if is_statistic && !self.scopes.context.shows_statistics => {
+                let message = format!("the option `{option}` only has an effect in `ohmic run`");
+                return self.scopes.warn(code::OPTION_IGNORED, message, name.span);
+            }
             // It was set before any expression was evaluated.
             "seed" => return,
             "dialect" => return self.check_dialect(name, values),

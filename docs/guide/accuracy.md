@@ -25,6 +25,7 @@ A simulation stops improving a solution when it is within tolerance. `.options` 
 | `defw`, `defl`, `defad`, `defas` | those of the model | Sizes of MOSFETs that give none, except for the BSIM models |
 | `temp`, `tnom` | 27 °C | Circuit temperature, and the temperature at which model parameters hold |
 | `dialect` | `ngspice` | The [language](dialects.md) of the netlist: `ngspice`, `hspice`, `pspice` or `ltspice` |
+| `acct`, `seedinfo` | off | `ohmic run` also shows the time of the analyses and the number of equations, or the seed. Elsewhere they give a warning |
 | `seed` | 1 | What [random values](netlist.md#random-values) start from: a whole number |
 
 The defaults are those of ngspice, which has no `moscharge` and no `dialect`. Other ngspice options have no effect and give a warning. Some of them are often used:

@@ -515,3 +515,9 @@ fn a_failed_test_of_a_module_is_an_error_beside_its_results() {
     assert!(said.contains("severity: \"error\", code: \"E1104\""), "{said}");
     assert!(tables(&events)[0].complete, "{said}");
 }
+
+#[test]
+fn options_that_only_the_command_line_shows_give_a_warning() {
+    let report = check(&request("t\nV1 a 0 1\nR1 a 0 1\n.options acct seedinfo\n.op\n"));
+    assert_eq!((report.runnable, report.diagnostics.len()), (true, 2), "{report:?}");
+}

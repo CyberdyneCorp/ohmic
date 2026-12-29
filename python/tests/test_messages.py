@@ -59,6 +59,11 @@ def test_warnings_point_at_the_caller() -> None:
     circuit.ac("dec", 1, 1, 10)
 
 
+def test_options_of_the_command_line_give_a_warning() -> None:
+    with pytest.warns(ohmic.NetlistWarning, match="only has an effect in `ohmic run`"):
+        ohmic.Circuit(FILTER + ".options acct\n.op\n")
+
+
 def test_warnings_can_be_errors() -> None:
     with warnings.catch_warnings():
         warnings.simplefilter("error", ohmic.OhmicWarning)
