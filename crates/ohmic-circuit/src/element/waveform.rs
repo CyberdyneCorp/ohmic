@@ -27,7 +27,13 @@ impl Elaborator {
                 return None;
             }
         };
-        let numbers = &part.numbers[..];
+        let mut numbers = &part.numbers[..];
+        // KiCad writes the magnitude of `.ac` as a seventh value, too, and ngspice skips it.
+        if most == 6 && numbers.len() == 7 && keyword != "exp" && self.scopes.dialect.is_ngspice() {
+            let message = format!("`{keyword}` takes 2 to 6 values, so the seventh is left out");
+            self.scopes.warn(code::WAVEFORM_ADJUSTED, message, part.keyword.span);
+            numbers = &numbers[..6];
+        }
         if numbers.len() < 2 || numbers.len() > most {
             let message = format!("`{keyword}` takes 2 to {most} values, not {}", numbers.len());
             self.scopes.error(code::BAD_VALUE, message, part.keyword.span);

@@ -85,7 +85,7 @@ impl Elaborator {
         let by_finger = by_finger
             .map(|flag| flag != 0.0)
             .or(self.bins_by_finger)
-            .unwrap_or(self.scopes.dialect == Dialect::Hspice);
+            .unwrap_or(matches!(self.scopes.dialect, Dialect::Hspice | Dialect::NgspiceHs));
         let width = if by_finger { width / fingers } else { width };
         Some([length * self.scale, width * self.scale])
     }

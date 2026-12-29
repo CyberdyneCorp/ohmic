@@ -492,6 +492,11 @@ impl Elaborator {
         }
     }
 
+    /// Shows a result beside the choice of `.save`.
+    pub(crate) fn show(&mut self, name: String) {
+        self.shown.0.push(name);
+    }
+
     /// Shows what `.probe` asks for beside the choice of `.save`. Without one all results are
     /// shown anyway.
     pub(crate) fn save_probes(&mut self) {

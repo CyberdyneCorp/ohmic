@@ -17,10 +17,12 @@ mod coupled;
 mod declare;
 mod derived;
 mod detach;
+mod drawing;
 mod draws;
 mod early;
 mod elaborate;
 mod element;
+mod given;
 mod identity;
 mod link;
 mod matrices;
@@ -191,6 +193,8 @@ pub struct Loaded {
     pub shows_results: bool,
     /// The dialect that the netlist was read in.
     pub dialect: Dialect,
+    /// How it was read, for a program that reads it again after a change.
+    pub context: LoadContext,
 }
 
 /// Parses and compiles a netlist. `overrides` replace top-level `.param`
@@ -225,7 +229,8 @@ pub fn load_in(
         Parsed::read(path, text, changes, context);
     let (deck, diagnostics) = compile(&sources, reports, tree, overrides, changes, context);
     let source::Sources { files, script, dialect, .. } = sources;
-    Loaded { deck, diagnostics, sources: files, script, shows_results, dialect }
+    let context = context.clone();
+    Loaded { deck, diagnostics, sources: files, script, shows_results, dialect, context }
 }
 
 /// The type and the numbers of a model that a file with nothing else describes. As in every netlist
@@ -310,6 +315,7 @@ fn elaborate(
     elaborator.scopes.context = context.clone();
     sources.folder().clone_into(&mut elaborator.scopes.folder);
     elaborator.scopes.dialect = sources.dialect;
+    elaborator.is_from_kicad = sources.is_from_kicad;
     elaborator.early = sources.early.clone();
     let parameters = elaborator.main(nodes, overrides);
     Ok((elaborator, parameters))

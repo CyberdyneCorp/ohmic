@@ -22,7 +22,7 @@ const LTSPICE: Operators = &[("|", 1, Binary::Or), ("^", 1, Binary::Xor), ("&", 
 /// The operators that a dialect has in addition to the common ones.
 pub(super) fn operators(dialect: Dialect) -> Operators {
     match dialect {
-        Dialect::Ngspice | Dialect::Hspice => &[],
+        Dialect::Ngspice | Dialect::NgspiceHs | Dialect::Hspice => &[],
         Dialect::Pspice => PSPICE,
         Dialect::Ltspice => LTSPICE,
     }
@@ -32,6 +32,7 @@ pub(super) fn operators(dialect: Dialect) -> Operators {
 pub(super) fn power(dialect: Dialect) -> Binary {
     match dialect {
         Dialect::Ngspice | Dialect::Hspice | Dialect::Pspice => Binary::Power,
+        Dialect::NgspiceHs => Binary::RoundedPower,
         Dialect::Ltspice => Binary::RealPower,
     }
 }
@@ -53,7 +54,7 @@ impl Compiler<'_> {
         span: Span,
     ) -> Option<Compiled> {
         match dialect {
-            Dialect::Ngspice => None,
+            Dialect::Ngspice | Dialect::NgspiceHs => None,
             Dialect::Hspice => self.hspice_call(name, arguments, span),
             Dialect::Pspice => self.pspice_call(name, arguments, span),
             Dialect::Ltspice => self.ltspice_call(name, arguments, span),

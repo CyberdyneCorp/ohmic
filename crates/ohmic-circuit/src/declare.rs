@@ -3,7 +3,6 @@
 
 use std::sync::Arc;
 
-use ohmic_base::Dialect;
 use ohmic_syntax::{Command, Conditional, Definition, Node, Statement, Word};
 
 use crate::code;
@@ -88,7 +87,7 @@ impl Scopes {
             let message = "expected `.model name type (parameters)`";
             return self.error(code::BAD_COMMAND, message, command.name.span);
         };
-        if self.dialect == Dialect::Ngspice && self.keeps_first(scope, &name) {
+        if self.dialect.is_ngspice() && self.keeps_first(scope, &name) {
             return;
         }
         if let Some(family) = crate::bins::family(&name.text) {

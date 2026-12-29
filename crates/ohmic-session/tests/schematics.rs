@@ -1,0 +1,280 @@
+//! Netlists as programs for schematics write them, with numbers from ngspice 47. In
+//! `files/schematics`, Xschem wrote its netlists from drawings of our own. That of KiCad was
+//! written by hand in the form that its documents and published netlists have.
+
+#![allow(clippy::unwrap_used, clippy::panic, reason = "a test fails by panicking")]
+
+use std::path::PathBuf;
+
+use ohmic_base::{CancelToken, Diagnostic};
+use ohmic_results::{MemorySink, Run, Silent, Table};
+use ohmic_session::{Changes, Dialect, LoadContext, Session};
+
+const ELEMENTS: &str = include_str!("files/schematics/xschem_elements.spice");
+const KICAD: &str = include_str!("files/schematics/kicad_board.spice");
+const HIERARCHY: &str = include_str!("files/schematics/xschem_hierarchy.spice");
+
+fn load(text: &str, dialect: Dialect) -> (Option<Session>, Vec<Diagnostic>) {
+    let context = LoadContext { usual_dialect: dialect, ..LoadContext::default() };
+    let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/files/schematics");
+    let path = PathBuf::from(folder).join("drawing.spice");
+    let changes = Changes::default();
+    let (session, loaded) =
+        Session::parse_changed_in(path, text.to_owned(), &[], &changes, context);
+    (session, loaded.diagnostics)
+}
+
+/// The first table of a netlist without any message.
+#[track_caller]
+fn run_in(text: &str, dialect: Dialect) -> (Session, Table) {
+    let (session, diagnostics) = load(text, dialect);
+    assert!(diagnostics.is_empty(), "{diagnostics:#?}");
+    let mut session = session.unwrap();
+    let table = simulate(&mut session);
+    (session, table)
+}
+
+fn simulate(session: &mut Session) -> Table {
+    let analysis = session.analyses()[0].clone();
+    let mut sink = MemorySink::default();
+    let cancel = CancelToken::default();
+    let mut run = Run { sink: &mut sink, observer: &mut Silent, cancel: &cancel };
+    session.run(&analysis, &mut run).unwrap();
+    sink.into_tables().remove(0)
+}
+
+fn last(table: &Table, name: &str) -> f64 {
+    let index = table.info.variables.iter().position(|variable| variable.name == name);
+    *table.columns[index.unwrap_or_else(|| panic!("no `{name}`"))].last().unwrap()
+}
+
+#[track_caller]
+fn compare(table: &Table, expected: &[(&str, f64)], tolerance: f64) {
+    for (name, value) in expected {
+        let found = last(table, name);
+        let size = value.abs().max(1e-6);
+        assert!((found - value).abs() < tolerance * size, "{name}: {found}, not {value}");
+    }
+}
+
+#[test]
+fn every_element_that_xschem_writes() {
+    let (_, table) = run_in(ELEMENTS, Dialect::Ngspice);
+    let expected = [
+        ("v(a)", 0.39968),
+        ("v(e)", 0.6377),
+        ("v(f)", 0.63769),
+        ("v(g)", 2.24205),
+        ("v(h)", 0.39968),
+        ("v(i)", 3.9968),
+        ("v(j)", 0.379675),
+        ("v(k)", 1.19904),
+        ("v(l)", 0.39968),
+        ("v(m)", 0.799361),
+        ("v(o)", 0.039968),
+        ("v(r)", 5.0),
+        ("v(t)", 4.97261),
+        ("v(u)", 4.6),
+        ("v(v)", 4.995),
+        ("v(w)", 3.0),
+        ("v(y)", 39.968),
+        ("i(vmeas)", 0.00039968),
+        ("i(v3)", -0.00548501),
+    ];
+    compare(&table, &expected, 2e-5);
+}
+
+#[test]
+fn a_hierarchy_with_buses_and_statements_inside() {
+    let (session, table) = run_in(HIERARCHY, Dialect::Ngspice);
+    let expected = [
+        ("v(d[1])", 3.0),
+        ("v(d[0])", 3.0),
+        ("v(q1)", 3.0),
+        ("v(zn)", 3.0),
+        ("@r.x5.r1[i]", 0.0006),
+        ("i(v1)", -0.0006),
+    ];
+    compare(&table, &expected, 1e-5);
+    // The ammeter inside `filt` is saved by the subcircuit itself.
+    let saves: Vec<&str> = session.deck().saves.iter().map(|save| save.signal.as_str()).collect();
+    assert!(saves.contains(&"i(x3.vm)"), "{saves:?}");
+    assert!(saves.contains(&"@m.x4.x1.m1[id]"), "{saves:?}");
+}
+
+#[test]
+fn savecurrents_names_the_currents_of_every_device_as_ngspice_does() {
+    let netlist = "* drawing\n.options savecurrents\n.tran 10n 1u\nV1 in 0 pwl(0 0 1u 1)\n\
+        x1 in s\n.subckt s a\nR1 a 0 1k\nC1 a 0 2n m=2\n.ends\nQ1 c in 0 0 qn\nR2 in c 1k\n\
+        .model qn npn(iss=1e-15)\nI1 0 k 1m\nR3 k 0 1k\nM1 in in 0 0 mn\n.model mn nmos\n\
+        J1 in 0 0 jn\n.model jn njf\nD1 0 in dd\n.model dd d\n.end\n";
+    let (_, table) = run_in(netlist, Dialect::Ngspice);
+    // The current of both capacitors is C dv/dt.
+    let expected =
+        [("@r.x1.r1[i]", 1e-3), ("@c.x1.c1[i]", 4e-3), ("@i1[current]", 1e-3), ("@r3[i]", 1e-3)];
+    compare(&table, &expected, 1e-3);
+    let sum = |device: &str, parts: &[&str]| {
+        parts.iter().map(|part| last(&table, &format!("@{device}[{part}]"))).sum::<f64>()
+    };
+    assert!(sum("q1", &["ic", "ib", "ie", "is"]).abs() < 1e-15);
+    assert!(sum("m1", &["id", "ig", "is", "ib"]).abs() < 1e-9);
+    assert!(sum("j1", &["id", "ig", "is"]).abs() < 1e-9);
+    assert!(last(&table, "@d1[id]") < 0.0);
+    // Without the option there are none.
+    let (_, table) = run_in(&netlist.replace(".options savecurrents", ""), Dialect::Ngspice);
+    assert!(table.info.variables.iter().all(|variable| !variable.name.starts_with('@')));
+}
+
+/// A transistor of a design kit as its symbol writes it, with a stand-in for the model.
+const SIZES: &str = "* drawing
+.param w=100
+XM1 d g 0 0 kit_nfet L=0.15 W=6 nf=3 ad='int((nf+1)/2) * W/nf * 0.29' pd='2*int((nf+1)/2) * (W/nf + 0.29)'
++ nrd='0.29 / W' sa=0 mult=1 m='nf-1'
+.subckt kit_nfet d g s b  l=1 w=1 nf=1 ad=0 pd=0 nrd=0 sa=0 mult=1
+R1 d s {ad}
+R2 d s {pd}
+R3 d s {nrd}
+R4 g 0 1
+.ends
+V1 d 0 1
+V2 g 0 1
+.op
+.end
+";
+
+#[test]
+fn sizes_of_design_kits_read_the_other_parameters_of_their_element() {
+    // Measured in ngspice, where `w` is that of the transistor and not that of the drawing.
+    let (_, table) = run_in(SIZES, Dialect::Ngspice);
+    let conductance = 1.0 / (2.0 * 2.0 * 0.29) + 1.0 / (4.0 * 2.29) + 6.0 / 0.29;
+    let expected = [("i(v1)", -2.0 * conductance), ("i(v2)", -2.0)];
+    compare(&table, &expected, 1e-9);
+    // The kit of SkyWater defines them inside.
+    let inside = SIZES.replace("s b  l=1 w=1 nf=1", "s b\n.param l=1 w=1 nf=1");
+    let (_, table) = run_in(&inside, Dialect::NgspiceHs);
+    compare(&table, &expected, 1e-9);
+}
+
+#[test]
+fn powers_of_negative_numbers_follow_the_behavior_for_design_kits() {
+    let netlist = "* drawing\n.param a='(0-2)**0.4' b='(0-2)**0.6' c='(0-2)**3.5'\n\
+        V1 x 0 'a'\nV2 y 0 'b'\nV3 z 0 'c'\nV4 n 0 -2\nB1 p 0 v=v(n)**2.5\nR1 p 0 1\n\
+        B2 q 0 v=v(n)**2.4\nB3 r 0 v=v(0)**0\nR2 q r 1\n.op\n.end\n";
+    // Of ngspice 47 with and without `set ngbehavior=hsa`.
+    let kits = [("v(x)", 1.0), ("v(y)", -2.0), ("v(z)", 16.0), ("v(p)", -8.0), ("v(q)", 4.0)];
+    let usual = [("v(x)", 1.31951), ("v(y)", 1.51572), ("v(z)", 11.3137), ("v(p)", 0.0)];
+    compare(&run_in(netlist, Dialect::NgspiceHs).1, &kits, 1e-9);
+    compare(&run_in(netlist, Dialect::Ngspice).1, &usual, 1e-5);
+}
+
+#[test]
+fn statements_of_a_subcircuit_say_how_to_keep_them_out() {
+    let netlist = "* drawing\nx1 a s\nV1 a 0 1\n.subckt s a\nR1 a 0 1k\n.tran 1n 1u\n.ends\n.end\n";
+    let (session, diagnostics) = load(netlist, Dialect::Ngspice);
+    assert!(session.is_none());
+    let help = diagnostics[0].help.as_deref().unwrap();
+    assert!(help.contains("only_toplevel=true"), "{help}");
+}
+
+#[test]
+fn every_model_that_kicad_offers() {
+    let expected = [
+        ("v(net-_q1-c_)", 3.27276),
+        ("v(net-_q1-e_)", 1.82961),
+        ("v(net-_d2-k_)", 1.37609),
+        ("v(net-_s1-pad3_)", 11.9978),
+        ("v(net-_s2-pad3_)", 3.2967),
+        ("v(/wiper)", 9.0),
+        ("v(/drain)", 0.0174062),
+        ("v(/jd)", 9.75),
+        ("v(/b1)", 8.3),
+        ("v(/tl)", 2.5),
+        ("v(/ol)", 2.47528),
+        ("v(/k1)", 2.49648),
+        ("v(/amp)", 11.988),
+        ("v(/~reset)", 1.65),
+        ("i(r1)", 0.00185686),
+        ("i(q1:b)", 8.46549e-6),
+        ("i(xu1:out)", -0.00119867),
+        ("r1:power", 0.0162053),
+        ("i(v3)", -0.0032967),
+    ];
+    // The behavior that KiCad sets for models written for PSpice and LTspice.
+    for dialect in [Dialect::Ngspice, Dialect::from_behavior("kiltpsa").unwrap()] {
+        let (session, diagnostics) = load(KICAD, dialect);
+        let mut session = session.unwrap();
+        let [message] = &diagnostics[..] else { panic!("{diagnostics:#?}") };
+        assert_eq!(
+            message.message,
+            "the currents of `arv1` cannot be measured, so this is left out"
+        );
+        let table = simulate(&mut session);
+        assert_eq!(session.deck().circuit.title, "KiCad schematic");
+        compare(&table, &expected, 1e-3);
+    }
+}
+
+#[test]
+fn a_label_for_the_ground_only_is_the_ground_in_kicad() {
+    let circuit = "V1 a /gnd 5\nR1 a /gnd 1k\nR2 /sub/gnd 0 1k\nI1 0 /sub/gnd 1m\n.op\n.end\n";
+    let (_, table) = run_in(&format!(".title KiCad schematic\n{circuit}"), Dialect::Ngspice);
+    compare(&table, &[("v(a)", 5.0), ("v(/sub/gnd)", 1.0)], 1e-9);
+    // Elsewhere it is a node like others.
+    let grounded = circuit.replace(".op", "R3 /gnd 0 1\nI2 0 /gnd 1\n.op");
+    let (_, table) = run_in(&format!("other\n{grounded}"), Dialect::Ngspice);
+    compare(&table, &[("v(/gnd)", 1.0), ("v(a)", 6.0)], 1e-9);
+}
+
+#[test]
+fn a_seventh_value_of_a_sine_is_left_out() {
+    let netlist = |more: &str| {
+        format!(
+            ".title KiCad schematic\nV1 a 0 DC 0 SIN( 0 5 1k 0 0 0 {more}) AC 5\nR1 a 0 1\n\
+                 .tran 1u 0.25m\n.end\n"
+        )
+    };
+    let (session, diagnostics) = load(&netlist("5 "), Dialect::Ngspice);
+    assert!(session.is_some());
+    assert!(diagnostics[0].message.contains("the seventh is left out"), "{diagnostics:?}");
+    // It is a number of cycles in LTspice.
+    assert!(load(&netlist("5 "), Dialect::Ltspice).0.is_none());
+    compare(&run_in(&netlist(""), Dialect::Ngspice).1, &[("v(a)", 5.0)], 1e-6);
+}
+
+/// The first error of a drawing with this element, with its help.
+fn mistake(element: &str) -> (String, String) {
+    let netlist = format!(".title KiCad schematic\nV1 a 0 1\n{element}\n.op\n.end\n");
+    let (session, diagnostics) = load(&netlist, Dialect::Ngspice);
+    assert!(session.is_none(), "{element}");
+    (diagnostics[0].message.clone(), diagnostics[0].help.clone().unwrap_or_default())
+}
+
+#[test]
+fn mistakes_of_a_drawing_say_what_to_change_there() {
+    for (element, message, help) in [
+        ("U1 __U1", "the symbol `u1` has no model", "Exclude from simulation"),
+        ("R1 a 0 4k7", "`4k7` is neither", "write `4.7k`"),
+        ("C1 a 0 4u7", "`4u7` is neither", "write `4.7u`"),
+        ("R1 a 0 2M2", "`2m2` is neither", "`2.2meg` for millions"),
+        ("R1 a 0 DNP", "`dnp` is not a number", "leave this part out"),
+        ("R1 a 0 R", "`r` is not a number", "needs a number as its value"),
+        ("C1 a 0 10uF 25V", "this argument is not expected", "fields of their own"),
+        ("C1 a 0 0.47 uF", "this argument is not expected", "without spaces"),
+        (
+            "Q1 a a 0 BC547",
+            "the model `bc547` is not defined",
+            "the simulation model of the symbol",
+        ),
+        ("XU1 a 0 LM358", "the subcircuit `lm358` is not defined", "a code block in Xschem"),
+        ("2N1 a 0 D", "there is no element type `2`", "the reference of the part"),
+        (
+            "R1 /a{slash}b 0 1k",
+            "an expression cannot be part of a name",
+            "another name with a label",
+        ),
+        ("R1 \"/a b\" 0 1k", "expected the name of a node", "names of nodes have no spaces"),
+    ] {
+        let found = mistake(element);
+        assert!(found.0.contains(message) && found.1.contains(help), "{element}: {found:?}");
+    }
+}

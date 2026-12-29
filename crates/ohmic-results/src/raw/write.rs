@@ -6,7 +6,7 @@ use std::path::Path;
 use ohmic_base::{SimError, SimResult};
 
 use super::{plot_name, type_name};
-use crate::{Quantity, ResultSink, Table, TableInfo};
+use crate::{Quantity, ResultSink, Table, TableInfo, Variable};
 
 /// Width of the field that holds the point count until it is known. Every
 /// 64-bit count fits.
@@ -167,6 +167,37 @@ impl<W: Write + Seek> Drop for RawWriter<W> {
     }
 }
 
+/// The name and the kind of a column by the rules of ngspice, so that programs which know its
+/// files find what they look for: a device in a subcircuit has its letter in front of the path,
+/// as in `i(v.x1.v1)`, and the current of one is `i(@m.x1.m1[id])`.
+fn known_name(variable: &Variable) -> (String, Quantity) {
+    let Variable { name, quantity } = variable;
+    if let Some((function, element)) = name.strip_suffix(')').and_then(|name| name.split_once('('))
+        && matches!(function, "i" | "I")
+        && !element.contains(['@', '(', ')'])
+    {
+        return (format!("{function}({})", with_letter(element)), *quantity);
+    }
+    let parts = name.strip_prefix('@').and_then(|name| name.strip_suffix(']')?.rsplit_once('['));
+    let Some((device, wanted)) = parts else { return (name.clone(), *quantity) };
+    let name = format!("@{}[{wanted}]", with_letter(device));
+    match wanted.chars().next() {
+        _ if wanted.contains([']', '@']) => (variable.name.clone(), *quantity),
+        Some('i') => (format!("i({name})"), Quantity::Current),
+        Some('v') => (format!("v({name})"), Quantity::Voltage),
+        _ if wanted == "current" => (format!("i({name})"), Quantity::Current),
+        _ => (name, *quantity),
+    }
+}
+
+/// `x1.r1` as `r.x1.r1`.
+fn with_letter(name: &str) -> String {
+    let Some((path, own)) = name.rsplit_once('.') else { return name.to_owned() };
+    let Some(letter) = own.chars().next() else { return name.to_owned() };
+    let has_letter = path.split_once('.').is_some_and(|(first, _)| first.chars().eq([letter]));
+    if has_letter { name.to_owned() } else { format!("{letter}.{name}") }
+}
+
 /// The header text before and after the point count.
 fn header(info: &TableInfo, encoding: RawEncoding) -> SimResult<(String, String)> {
     let one_line = |text: &str| text.replace(['\n', '\r'], " ");
@@ -182,13 +213,13 @@ fn header(info: &TableInfo, encoding: RawEncoding) -> SimResult<(String, String)
     );
     let mut after = String::from("\nVariables:\n");
     for (index, variable) in info.variables.iter().enumerate() {
-        let name = &variable.name;
+        let (name, measured) = known_name(variable);
         if name.is_empty() || name.contains(char::is_whitespace) {
             let message = format!("a raw file cannot hold a variable named `{name}`");
             return Err(SimError::Request(message));
         }
         let is_scale = index == 0 && info.has_scale();
-        let kind = type_name(variable.quantity, is_scale);
+        let kind = type_name(measured, is_scale);
         // ngspice marks a frequency scale for plotting on a logarithmic axis.
         let grid =
             if is_scale && variable.quantity == Quantity::Frequency { "\tgrid=3" } else { "" };

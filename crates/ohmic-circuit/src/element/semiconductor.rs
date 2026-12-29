@@ -251,7 +251,7 @@ impl Elaborator {
         }
         let accepted = accepted_with(&model, accepted);
         let mut params = self.params(&mut parts, &accepted)?;
-        if self.scopes.dialect == Dialect::Ngspice
+        if self.scopes.dialect.is_ngspice()
             && let Some(defaults) = self.scopes.card_defaults.get(&model.name)
         {
             // There `.option scale` counts for the sizes on the card, too.

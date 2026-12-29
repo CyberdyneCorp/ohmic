@@ -110,7 +110,9 @@ impl Sum {
             (Binary::Multiply, Some(factor), _) => Some(other.scaled(factor)),
             (Binary::Multiply, _, Some(factor)) => Some(self.scaled(factor)),
             (Binary::Divide, _, Some(divisor)) => Some(self.scaled(1.0 / divisor)),
-            (Binary::Power | Binary::RealPower, None, Some(0.5)) => self.root(),
+            (Binary::Power | Binary::RealPower | Binary::RoundedPower, None, Some(0.5)) => {
+                self.root()
+            }
             (_, Some(a), Some(b)) => Some(Self::of(operator.value(a, b))),
             _ => None,
         }

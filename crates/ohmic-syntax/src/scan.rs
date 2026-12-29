@@ -252,7 +252,7 @@ impl<'a> Scanner<'a> {
     /// The value of a parameter of ngspice that is text: `"0110"`, or the texts of others
     /// as in `first{second}`.
     fn text_definition(&mut self) -> Scanned<Option<Expr>> {
-        if self.card.dialect() != Dialect::Ngspice {
+        if !self.card.dialect().is_ngspice() {
             return Ok(None);
         }
         if self.peek() == Some('"') {
@@ -413,7 +413,12 @@ impl<'a> Scanner<'a> {
             }
             Some('{' | '\'' | '"') if glued => Err(self
                 .error(code::GLUED_EXPRESSION, "an expression cannot be part of a name")
-                .with_help("separate it from the word before it with a space")),
+                .with_help(if word.text.starts_with(['/', '~']) {
+                    "names of nodes have no braces or quotes; in a schematic, give the net another \
+                     name with a label"
+                } else {
+                    "separate it from the word before it with a space"
+                })),
             Some('=') => self.assignment(Key { name: word, arguments: Vec::new() }, expressions),
             _ => Ok(Arg::Value(Value::Word(word))),
         }

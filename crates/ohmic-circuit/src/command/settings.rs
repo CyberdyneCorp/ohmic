@@ -13,7 +13,7 @@ use crate::request::{StepTarget, TEMPERATURE};
 use crate::scope::ScopeId;
 
 /// Options of ngspice that have no counterpart here.
-const IGNORED: [&str; 36] = [
+const IGNORED: [&str; 35] = [
     "badmos3",
     "bypass",
     "chgtol2",
@@ -47,7 +47,6 @@ const IGNORED: [&str; 36] = [
     "opts",
     "pivrel",
     "pivtol",
-    "savecurrents",
     "sparse",
     "srcsteps",
 ];
@@ -88,10 +87,14 @@ impl Elaborator {
         values.first().is_none_or(|value| self.scopes.number(scope, value) != Some(0.0))
     }
 
-    /// `acct` and `seedinfo`, which not every program shows.
-    fn set_statistic(&mut self, scope: ScopeId, name: &Word, values: &[Value]) {
+    /// Options that show more results: `savecurrents`, and `acct` and `seedinfo`, which not every
+    /// program has.
+    fn set_shown(&mut self, scope: ScopeId, name: &Word, values: &[Value]) {
         let is_on = self.is_on(scope, values);
         let option = name.text.as_str();
+        if option == "savecurrents" {
+            return self.requests.current_option = is_on.then_some(name.span);
+        }
         if !self.scopes.context.shows_statistics {
             let message = format!("the option `{option}` only has an effect in `ohmic run`");
             return self.scopes.warn(code::OPTION_IGNORED, message, name.span);
@@ -115,7 +118,7 @@ impl Elaborator {
             "reltol" | "abstol" | "vntol" | "chgtol" | "trtol" | "gmin" | "itl1" | "itl2"
             | "itl4" | "maxord" | "temp" | "tnom" | "wnflag" | "scale" | "xmu" | "ramptime" => {}
             "interp" => return self.options.even_times = self.is_on(scope, values),
-            "acct" | "seedinfo" => return self.set_statistic(scope, name, values),
+            "acct" | "seedinfo" | "savecurrents" => return self.set_shown(scope, name, values),
             "autostop" => {
                 return self.requests.stops_when_measured = self.is_on(scope, values);
             }
@@ -281,7 +284,7 @@ impl Elaborator {
     fn set_temperature(&mut self, scope: ScopeId, command: &Command) {
         let mut flat = Flat::new(&command.args);
         let is_list = flat.positional.len() > 1 && flat.assigned.is_empty();
-        if is_list && self.scopes.dialect != Dialect::Ngspice {
+        if is_list && !self.scopes.dialect.is_ngspice() {
             return self.step_temperature(scope, command, flat);
         }
         if is_list {

@@ -2,6 +2,7 @@
 
 mod additions;
 mod analysis;
+mod currents;
 mod output;
 mod periodic;
 mod pull;
@@ -12,7 +13,7 @@ mod sweep;
 
 use std::sync::Arc;
 
-use ohmic_base::{Dialect, Span, Unknown};
+use ohmic_base::{Diagnostic, Dialect, Span, Unknown};
 use ohmic_device::AnalysisSpec;
 use ohmic_syntax::{Command, Statement, Value};
 
@@ -37,6 +38,8 @@ pub(crate) struct Requests {
     pub(crate) measures: Vec<(String, Span)>,
     /// `.option autostop`.
     pub(crate) stops_when_measured: bool,
+    /// Where `.option savecurrents` is.
+    current_option: Option<Span>,
     /// `.option seedinfo` and `acct`.
     pub(crate) shows_seed: bool,
     pub(crate) shows_usage: bool,
@@ -68,6 +71,10 @@ const COSMETIC: [&str; 3] = ["width", "backanno", "wave"];
 
 /// Statements of HSPICE that hide a part of the netlist from its listing.
 const LISTING: [&str; 4] = ["protect", "prot", "unprotect", "unprot"];
+
+/// How to keep the statements of a schematic out of its subcircuit.
+const ONLY_TOPLEVEL: &str = "move it out of the `.subckt`; if Xschem wrote this netlist, set \
+                             `only_toplevel=true` in the code symbol that has the statement";
 
 /// The analyses that a `.meas` can name.
 const MEASURED: [&str; 9] = ["op", "dc", "ac", "tran", "noise", "tf", "sens", "pz", "sp"];
@@ -109,9 +116,10 @@ impl Elaborator {
                 return self.scopes.error(code::UNKNOWN_COMMAND, message, command.name.span);
             }
         }
-        if !is_main && !matches!(name, "ic" | "nodeset") {
+        if !is_main && !matches!(name, "ic" | "nodeset" | "save" | "print" | "plot") {
             let message = format!("`.{name}` belongs in the main circuit, not in a subcircuit");
-            return self.scopes.error(code::BAD_COMMAND, message, command.name.span);
+            let error = Diagnostic::error(code::BAD_COMMAND, message, command.name.span);
+            return self.scopes.reports.push(error.with_help(ONLY_TOPLEVEL));
         }
         self.requests.waiting.push((scope, Arc::new(command.clone())));
     }
@@ -147,6 +155,7 @@ impl Elaborator {
                 }
             };
         }
+        self.save_currents();
         self.save_probes();
         self.check_sweeps();
         self.complete_measures();
@@ -155,8 +164,9 @@ impl Elaborator {
     }
 
     /// `.probe`. In other programs it says what to write into a file, where everything is here.
+    /// KiCad writes that of ngspice, also for models in the language of another program.
     fn probe_command(&mut self, command: &Command) {
-        if self.scopes.dialect == Dialect::Ngspice {
+        if self.scopes.dialect.is_ngspice() || self.is_from_kicad {
             return self.probe_results(&command.text, command.text_span);
         }
         let message = "`.probe` has no effect";

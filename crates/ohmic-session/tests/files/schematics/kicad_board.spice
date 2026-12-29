@@ -1,0 +1,63 @@
+.title KiCad schematic
+.include "models/board.lib"
+.save all
+.probe alli
+.probe p(R1)
+.model __D2 D( is=1e-14 n=1.05 rs=0.5 cjo=4p m=0.4 tt=8n bv=100 ibv=0.0001 )
+.model __Q1 NPN VAF=74 BF=200 IS=1e-14 CJC=8p CJE=25p TF=400p
+.model __S1 SW( vt=2.5 vh=0.2 ron=0.1 roff=1Meg )
+.model __S2 CSW( it=1m ih=0.1m ron=1 roff=10Meg )
+.model __RV1 potentiometer( r=10k position=0.25 )
+.model __M1 VDMOS NCHAN vto=2.1 kp=0.4 rd=1 rs=0.2 cgs=30p
+.model __J1 NJF vto=-1.5 beta=1m
+.model __T2 LTRA( r=0.5 l=250n c=100p len=1 )
+
+V1 +12V GND DC 12 AC 1 
+V2 /in GND DC 2 SIN( 2 0.5 10k 0 0 0 ) AC 1 
+V3 /Supply/3V3 /gnd DC 3.3 
+R1 +12V Net-_Q1-C_ 4.7k
+R2 Net-_Q1-E_ GND 1k
+Q1 Net-_Q1-C_ /in Net-_Q1-E_ __Q1
+C1 Net-_Q1-E_ GND 10n
+L1 /out Net-_Q1-C_ 100u
+R3 /out GND 100k
+D1 /in Net-_D1-K_ __D2
+D2 Net-_D1-K_ Net-_D2-K_ DSTD
+R4 Net-_D2-K_ GND 10k
+S1 +12V Net-_S1-Pad3_ /Supply/3V3 GND __S1
+R5 Net-_S1-Pad3_ GND 1.2k
+WS2 /Supply/3V3 Net-_S2-Pad3_ V4 __S2
+R6 Net-_S2-Pad3_ GND 1k
+V4 Net-_S1-Pad3_ /sense 0
+R7 /sense GND 1k
+ARV1 +12V /wiper GND __RV1
+M1 /drain +12V GND __M1
+R8 +12V /drain 1k
+J1 /jd GND GND __J1
+R9 +12V /jd 1k
+E1 /e1 GND /in GND 3
+G1 GND /g1 /in GND 1m
+R10 /g1 GND 1k
+F1 GND /f1 V4 0.1
+R11 /f1 GND 100
+H1 /h1 GND V4 50
+B1 /b1 GND V=V(/in)*2+V(/Supply/3V3)
+B2 GND /b2 I=1m*V(/in)
+R12 /b2 GND 1k
+T1 /in GND /tl GND z0=50 td=5n
+R13 /tl GND 50
+OT2 /in GND /ol GND __T2
+R14 /ol GND 50
+L2 /in /k1 1m
+L3 /k2 GND 1m
+K1 L2 L3 0.9
+R15 /k1 GND 1k
+R16 /k2 GND 1k
+XU1 /in Net-_U1-+_ +12V GND /amp opamp gain=100k
+R17 /amp Net-_U1-+_ 9k
+R18 Net-_U1-+_ GND 1k
+R19 /~RESET +3.3VA 1Meg
+V5 +3.3VA GND DC 3.3 
+R20 /~RESET GND 1MEG
+.tran 1u 25u
+.end

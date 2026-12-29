@@ -161,10 +161,12 @@ impl Scopes {
                 raise_breakdown(params, share.unwrap_or(0.0));
                 Some(share.is_some())
             }
-            (Dialect::Ngspice, "nmos" | "pmos", _) if SIZES.contains(&text) => {
+            (Dialect::Ngspice | Dialect::NgspiceHs, "nmos" | "pmos", _)
+                if SIZES.contains(&text) =>
+            {
                 self.set_size(scope, name, values, defaults)
             }
-            (Dialect::Ngspice, "r" | "c" | "l", _) if OWN.contains(&text) => {
+            (Dialect::Ngspice | Dialect::NgspiceHs, "r" | "c" | "l", _) if OWN.contains(&text) => {
                 if text == "ac" && kind != "r" {
                     return None;
                 }
@@ -172,7 +174,7 @@ impl Scopes {
                 defaults.own[index] = self.single_number(scope, name, values);
                 Some(defaults.own[index].is_some())
             }
-            (Dialect::Ngspice, ..) => None,
+            (Dialect::Ngspice | Dialect::NgspiceHs, ..) => None,
             (_, "nmos" | "pmos", "level") => self.check_level(scope, kind, name, values),
             (Dialect::Pspice, "npn" | "pnp", "level")
             | (Dialect::Hspice, "njf" | "pjf", "level") => {
