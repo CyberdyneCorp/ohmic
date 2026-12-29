@@ -198,6 +198,7 @@ wait fork;
 
 - An `automatic` variable that several processes have can stand in `wait (...)`, but not in an event `@(...)`, on the left of `<=`, in `force`, `$strobe`
   or `$monitor`. These are errors. A `static` variable, or one of the module, can do all that.
+- `disable` of a block or task ends all that run in it, with what a `fork` in it has started.
 - `join_any` and `join_none` cannot use a `ref` argument of the task around them, as the standard says.
 - `get` of a mailbox without a type ends the run with an error if the message has another type. Numbers of the same width fit each other.
 - A semaphore serves its processes in the order in which they came. One that wants many keys is not passed by one that wants few.
@@ -324,7 +325,7 @@ only 0 and 1. So each comparison is with those that know what a module uses. `to
 
 | Comparison | Result |
 | --- | --- |
-| 47 modules kept with the tests, each for a part of the language | 2 like both programs, 4 like Icarus Verilog, 25 like Verilator, 16 calculated by hand or, for `properties_random.sv`, by a script |
+| 49 modules kept with the tests, each for a part of the language | 2 like both programs, 5 like Icarus Verilog, 25 like Verilator, 17 calculated by hand or, for `properties_random.sv`, by a script |
 | Random modules with integers, structures, arrays, enumerations, functions and state machines, 840 beside Verilator | The same text for 837. In the other three, Verilator loses bits in a cast of a shifted part: `20'(p >> 1)` for `48'h4ff98f3b8f3b` is `dc79d`, and it gives `5c79d`; `byte'(p[0] >>> 12)` for `16'hb5b0` is 11, and it gives 0 |
 | 200 random modules with queues, arrays and strings, beside Verilator | The same text for 196. Verilator stops with an internal error at the other four, where two equal texts are joined, `{"k0", "k0"}` |
 | 200 random modules with forks, beside Verilator | The same lines at each time for all |

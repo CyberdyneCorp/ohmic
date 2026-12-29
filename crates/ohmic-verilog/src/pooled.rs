@@ -86,7 +86,7 @@ pub(crate) enum Pooled {
     OfArray(ArrayShape),
     ToArray(ArrayShape),
     /// Whether two values of a type are the same, with everything in their lists.
-    Same(Arc<Data>),
+    Same(Arc<Data>, Match),
     /// A list, a place and a new element.
     Insert,
     /// A list and a new last element.
@@ -99,6 +99,15 @@ pub(crate) enum Pooled {
     /// The same elements in a random order.
     Shuffle,
     Search(Arc<Search>),
+}
+
+/// How a comparison takes unknown bits.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Match {
+    /// `==` is unknown if they matter.
+    Known,
+    /// `===` takes them as values.
+    Exact,
 }
 
 /// The elements of an array in the order of their indices.

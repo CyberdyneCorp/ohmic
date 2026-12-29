@@ -10,7 +10,7 @@ use super::scope::{Extent, Role, ScopeId};
 use crate::bits::Bits;
 use crate::design::{ExprId, Format, Message, Node, Op, Piece, Shown, Style};
 use crate::number::INTEGER;
-use crate::pooled::{NUMBER_WIDTH, Pooled};
+use crate::pooled::{Match, NUMBER_WIDTH, Pooled};
 use crate::problem::Checked;
 use crate::tree::{Binary, Cast, Expr, ExprKind, Unary, Word};
 
@@ -351,7 +351,9 @@ impl Elaborator<'_> {
         if !data.is_pooled() {
             return self.binary(operator, a, b, false, place);
         }
-        let same = self.pooled(Pooled::Same(data.clone()), vec![a, b], (1, false), place)?;
+        let is_exact = matches!(operator, Binary::Same | Binary::NotSame);
+        let mode = if is_exact { Match::Exact } else { Match::Known };
+        let same = self.pooled(Pooled::Same(data.clone(), mode), vec![a, b], (1, false), place)?;
         if matches!(operator, Binary::NotEqual | Binary::NotSame) {
             return self.unary(Unary::Not, same, place);
         }

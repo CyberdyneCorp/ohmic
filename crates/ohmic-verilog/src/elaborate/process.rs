@@ -188,7 +188,12 @@ impl Elaborator<'_> {
         let is_meant = |block: &Leave| block.name == word.text && Some(block.home) == home;
         if let Some(at) = self.blocks.iter().rposition(is_meant) {
             let jump = self.push(Op::Jump(0), place)?;
+            let block = (self.blocks[at].home, self.blocks[at].name.clone());
             self.blocks[at].jumps.push(jump);
+            if self.routine.is_none_or(Routine::can_wait) {
+                let code = self.design.processes[self.present as usize].code;
+                self.leaps.push((code, jump, block));
+            }
             return Ok(());
         }
         self.no_function(place, "a `disable` for anything but a block around it")?;
@@ -209,6 +214,22 @@ impl Elaborator<'_> {
                 }
             };
             self.design.extents.push(extents);
+        }
+        self.finish_leaps();
+    }
+
+    /// A process that disables the block or task around it jumps to its end. That is not enough if
+    /// others can be in there too, or if a `fork` in it has started something that nobody waits for.
+    fn finish_leaps(&mut self) {
+        for (code, at, block) in std::mem::take(&mut self.leaps) {
+            let Some(extents) = self.extents.get(&block) else { continue };
+            if extents.len() > 1 || self.design.has_loose_forks {
+                let number = self.design.extents.len() as u32;
+                if let Some(op) = self.design.codes[code.index()].ops.get_mut(at) {
+                    *op = Op::Disable(number);
+                }
+                self.design.extents.push(extents.clone());
+            }
         }
     }
 

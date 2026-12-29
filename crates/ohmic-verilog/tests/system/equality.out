@@ -1,0 +1,9 @@
+the same: x x 1 0
+perhaps:  x x 0 1
+differs:  0 1 0 1
+shorter:  0 1
+record:   x 1
+text:     0 0
+map:      x 0
+keys:     0 0
+zeros:    1

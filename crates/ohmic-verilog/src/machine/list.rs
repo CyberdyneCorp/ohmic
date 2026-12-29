@@ -1,20 +1,21 @@
 //! Dynamic arrays, queues and associative arrays, IEEE 1800-2017, 7.5 to 7.12.
 
 use std::cmp::Ordering;
+use std::ops::ControlFlow;
 use std::sync::Arc;
 
 use ohmic_veriloga::Place;
 
 use super::State;
-use super::pool::{Entry, Map};
+use super::pool::Map;
 use crate::bits::Bits;
 use crate::design::{Design, ExprId, Location};
 use crate::elaborate::Data;
 use crate::limits::TEXT;
 use crate::number::INTEGER;
 use crate::pooled::{
-    ArrayShape, Hop, HopKind, Keys, NUMBER_WIDTH, Order, Pooled, Pop, Search, SearchKind, Step,
-    Walk,
+    ArrayShape, Hop, HopKind, Keys, Match, NUMBER_WIDTH, Order, Pooled, Pop, Search, SearchKind,
+    Step, Walk,
 };
 use crate::sequence::Sequence;
 
@@ -140,10 +141,10 @@ impl State {
                 self.whole_list((0..*count).map(|at| bits.extract(at * width, *width)).collect())
             }
             Pooled::Sized(missing) => self.sized(design, (*first, rest.first()), missing),
-            Pooled::Same(data) => {
+            Pooled::Same(data, mode) => {
                 let a = self.eval(design, *first);
                 let b = rest.first().map_or_else(|| a.clone(), |id| self.eval(design, *id));
-                Bits::flag(self.is_same(data, &a, &b))
+                Bits::truth(self.is_same(data, (&a, &b), *mode))
             }
             Pooled::Has(keys) => {
                 let map = self.number_of(design, *first);
@@ -320,36 +321,45 @@ impl State {
         self.whole_list(values.collect())
     }
 
-    /// Whether two values of a type are the same.
-    fn is_same(&self, data: &Data, a: &Bits, b: &Bits) -> bool {
+    /// Whether two values of a type are the same, if the known bits tell.
+    fn is_same(&self, data: &Data, (a, b): (&Bits, &Bits), mode: Match) -> Option<bool> {
         // A number stands for one value, and a text has one number.
-        if a == b {
-            return true;
+        if mode == Match::Exact && a == b {
+            return Some(true);
         }
         let number = |bits: &Bits| bits.to_u64().unwrap_or(0);
         match data {
+            Data::Text => Some(a == b),
+            Data::Real => Some(a.to_real() == b.to_real()),
             Data::List { element, .. } => {
                 let (a, b) = (self.pool.list(number(a)), self.pool.list(number(b)));
-                a.len() == b.len()
-                    && a.iter().zip(b.iter()).all(|(a, b)| self.is_same(element, a, b))
+                let has_size = a.len() == b.len();
+                let pairs = a.iter().zip(b.iter());
+                every(has_size, pairs.map(|pair| self.is_same(element, pair, mode)))
             }
             Data::Map { element, .. } => {
                 let (a, b) = (self.pool.map(number(a)).entries, self.pool.map(number(b)).entries);
-                let is_equal =
-                    |(a, b): (&Entry, &Entry)| a.0 == b.0 && self.is_same(element, &a.1, &b.1);
-                a.len() == b.len() && a.iter().zip(b.iter()).all(is_equal)
+                let has_keys =
+                    a.len() == b.len() && a.iter().zip(b.iter()).all(|(a, b)| a.0 == b.0);
+                let pairs = a.iter().zip(b.iter());
+                every(has_keys, pairs.map(|(a, b)| self.is_same(element, (&a.1, &b.1), mode)))
             }
             Data::Array { element, .. } if element.is_pooled() => {
                 let width = element.width() as u32;
                 let part = |bits: &Bits, at: u32| bits.extract(at * width, width);
-                (0..a.width() / width.max(1))
-                    .all(|at| self.is_same(element, &part(a, at), &part(b, at)))
+                let places = 0..a.width() / width.max(1);
+                let pairs = places.map(|at| (part(a, at), part(b, at)));
+                every(true, pairs.map(|(a, b)| self.is_same(element, (&a, &b), mode)))
             }
-            Data::Record(members) if data.is_pooled() => members.fields.iter().all(|field| {
-                let part = |bits: &Bits| bits.extract(field.start, field.data.width() as u32);
-                self.is_same(&field.data, &part(a), &part(b))
-            }),
-            _ => false,
+            Data::Record(members) if data.is_pooled() => {
+                let fields = members.fields.iter().map(|field| {
+                    let part = |bits: &Bits| bits.extract(field.start, field.data.width() as u32);
+                    self.is_same(&field.data, (&part(a), &part(b)), mode)
+                });
+                every(true, fields)
+            }
+            _ if mode == Match::Exact => Some(false),
+            _ => a.equals(b),
         }
     }
 
@@ -684,6 +694,22 @@ impl State {
         self.work += 1;
         self.written += part.map_or(0, String::len);
         self.written <= TEXT
+    }
+}
+
+/// Whether all parts are the same: one that differs decides, also beside unknown ones.
+fn every(has_shape: bool, mut parts: impl Iterator<Item = Option<bool>>) -> Option<bool> {
+    let both = |all: Option<bool>, part| match part {
+        Some(false) => ControlFlow::Break(()),
+        Some(true) => ControlFlow::Continue(all),
+        None => ControlFlow::Continue(None),
+    };
+    if !has_shape {
+        return Some(false);
+    }
+    match parts.try_fold(Some(true), both) {
+        ControlFlow::Continue(all) => all,
+        ControlFlow::Break(()) => Some(false),
     }
 }
 

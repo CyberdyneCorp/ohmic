@@ -335,7 +335,10 @@ impl State {
         if !thread.is_alive || thread.at <= extent.start || thread.at > extent.end {
             return;
         }
-        self.stop_kin(design, index);
+        // Otherwise it may have started some before it came here, and `stop_inside` knows which.
+        if !design.has_loose_forks {
+            self.stop_kin(design, index);
+        }
         self.threads[index as usize].halt(extent.end);
         self.bonds[index as usize].awaits = Awaits::Nothing;
         if index != own {

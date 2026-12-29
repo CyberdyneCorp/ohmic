@@ -65,7 +65,9 @@ use ohmic_veriloga::text::Token;
 use ohmic_veriloga::{Place, Problem, SourceFiles, Sources, code};
 
 use crate::bits::Bits;
-use crate::design::{Code, Delays, Design, Expr, ExprId, Extent, Fill, FunctionId, Node, SignalId};
+use crate::design::{
+    Code, CodeId, Delays, Design, Expr, ExprId, Extent, Fill, FunctionId, Node, SignalId,
+};
 use crate::limits::{LEVELS, Limits};
 use crate::machine::Evaluator;
 use crate::problem::Checked;
@@ -144,6 +146,7 @@ pub(crate) fn elaborate(
         blocks: Vec::new(),
         extents: HashMap::new(),
         disables: Vec::new(),
+        leaps: Vec::new(),
         seed: None,
         monitors: 0,
         outputs: HashMap::new(),
@@ -350,6 +353,8 @@ struct Elaborator<'a> {
     extents: HashMap<(ScopeId, Arc<str>), Vec<Extent>>,
     /// What every `disable` names that is no jump.
     disables: Vec<(ScopeId, Word)>,
+    /// The jumps of each `disable` to the end of a block around it, with that block.
+    leaps: Vec<(CodeId, usize, (ScopeId, Arc<str>))>,
     /// The seed of `$random` without one.
     seed: Option<SignalId>,
     /// How often `$monitor` stands in the text that is written out.
