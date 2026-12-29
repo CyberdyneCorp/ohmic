@@ -58,6 +58,9 @@ the crates. All crates have the same version.
 
 ### Fixed
 
+- At an operating point, two `@(above(...))` in digital code of a `.vams` file that set the same variable one after the other left the value of the one that stands
+  last in the text. Now the last event counts. An oscillator could so rest in a state that does not exist, without an error.
+- `@n1[q]` showed the initial value of a variable that a model sets in some cases only and never reads. There is a warning now, or no such quantity if the variable keeps its value.
 - In a `.dc` sweep, `@(above(...))` in digital code of a `.vams` file also acted at points where only an earlier one had the event.
 - The schematic editor asked for a ground when a circuit was only a test bench without pins.
 - `.print` and `.save` did not know the internal nodes of an element, such as `v(n1#mid)`, although the results have them.

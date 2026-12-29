@@ -98,6 +98,10 @@ N1 0   cap  out vcc cont cap  disch vcc m555
 <!-- slide: Rb disch cap [2k to 40k] -->
 <!-- slide: Ctime cap 0 [20n to 200n] -->
 
+The supply rises from 0 V within 1 us, as on a real board. If it had its 5 V from the beginning, the simulator would first look for a state
+in which everything rests. An oscillator [has none](mixed-faults.md#no-operating-point), and you would get an error.
+<!-- try to fail: circuit 1: with Vcc vcc 0 5 -->
+
 ### By hand
 
 While the output is high, the switch is open, and the capacitor charges through `Ra` and `Rb` towards 5 V. It goes from

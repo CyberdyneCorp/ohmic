@@ -130,8 +130,8 @@ What analog code sets is 0 before the first operating point. `always @(x)` there
 - Halves that wake each other without an end at one time stop the analysis with an error.
 
 An operating point alternates between the halves until neither changes the other. If that never happens, as with
-`assign d = ~(V(a) > 1)` and `V(a) <+ d ? 2 : 0`, the analysis ends and says so. In each round the digital half begins anew, so a chain of
-events that goes back and forth at time 0 counts with its result only.
+`assign d = ~(V(a) > 1)` and `V(a) <+ d ? 2 : 0`, the analysis ends and says so. In each round the digital half begins anew, and the
+events that the analog half has found so far happen in their order. So a chain of events that goes back and forth at time 0 counts with its result only.
 
 | Analysis | With mixed modules |
 | --- | --- |

@@ -478,6 +478,29 @@ fn a_digital_net_drives_ports_of_two_disciplines() {
     assert_close(last(&outcome, "v(n1#h1.p)"), 3.75, 1e-6);
 }
 
+/// `b` is high at first and falls when the first module switches. What happens last counts, wherever
+/// it stands in the text.
+#[test]
+fn events_at_an_operating_point_follow_each_other() {
+    let module = |events: &str| {
+        format!(
+            "module m(a, d); inout a, d; electrical a, d; reg q;\ninitial q = 0;\n{events}\n\
+             analog V(d) <+ transition(q, 0, 1n);\nendmodule"
+        )
+    };
+    let rise = "always @(above(V(a) - 0.5)) q = 1;";
+    let fall = "always @(above(0.5 - V(a))) q = 0;";
+    let circle = ".hdl own.vams\nN1 a x m\nB1 a 0 v=1-v(x)\n.op";
+    for own in [module(&format!("{rise}\n{fall}")), module(&format!("{fall}\n{rise}"))] {
+        let deck = ".hdl own.vams\nV1 in 0 1\nN1 in x m\nB1 b 0 v=1-v(x)\nN2 b y m\n.op";
+        let found = run(&own, deck);
+        assert_eq!([last(&found, "v(b)"), last(&found, "v(y)")], [0.0, 0.0], "{own}");
+        assert!(failure(&own, circle).contains("no operating point"), "{own}");
+    }
+    // An event stays, although its effect takes away the cause.
+    assert_eq!(last(&run(&module(rise), circle), "v(x)"), 1.0);
+}
+
 #[test]
 fn both_halves_come_to_rest_at_an_operating_point() {
     let own = "module m(a, d); inout a; output d; electrical a; wire d;\n\

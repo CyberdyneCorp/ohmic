@@ -63,6 +63,7 @@ simulation with an error. The clocks differ: digital code sees the last tick bef
 
 At an operating point both halves alternate until nothing changes, as LRM 8.4 asks. The digital one starts again in each round with the newest
 numbers of the analog one. On the way it may count edges that are none in the end, so the analog half looks at counters only when everything else rests.
+The other way, the machine repeats the events of `cross`, `above` and `timer` in the order in which they came, as the last of two that set one variable has to win.
 The price is that a chain of events which crosses the border several times at time zero shows only its last state.
 
 ## Where a digital port meets an analog net
