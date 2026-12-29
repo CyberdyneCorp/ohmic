@@ -3,7 +3,7 @@
 use std::fmt;
 use std::io::{Read, Write};
 
-use ohmic_base::{CancelToken, SimError, SimResult, Unknown};
+use ohmic_base::{CancelToken, SimError, SimResult, SimWarning, Unknown};
 use ohmic_device::{AnalysisSpec, Circuit, Integration, Topology};
 use ohmic_results::Run;
 
@@ -68,6 +68,8 @@ pub struct PausedTransient {
     rates: Vec<f64>,
     solution: Solution,
     listener: Listener,
+    /// The warnings so far, none of which comes twice.
+    warnings: Vec<SimWarning>,
     shape: [usize; 5],
 }
 
@@ -82,6 +84,12 @@ impl PausedTransient {
     #[must_use]
     pub fn time(&self) -> f64 {
         self.stepper.time()
+    }
+
+    /// The values of all unknowns of the circuit at the last point, ground included.
+    #[must_use]
+    pub fn unknowns(&self) -> &[f64] {
+        &self.solution.x
     }
 
     fn new(course: Course<'_>) -> Self {
@@ -102,6 +110,7 @@ impl PausedTransient {
             rates: march.rates,
             solution: march.solution,
             listener: march.listener,
+            warnings: Vec::new(),
         }
     }
 
@@ -217,23 +226,25 @@ pub fn begin_transient(
     let run = &mut Run { sink: &mut *run.sink, observer: &mut observer, cancel: run.cancel };
     let (window, uic) = window_of(spec)?;
     let course = Course::begin(circuit, &window, uic, Listener::with_files(), run)?;
-    go_on(course, pauses, run)
+    let paused = go_on(course, pauses, run)?;
+    Ok(paused.map(|paused| PausedTransient { warnings: observer.seen, ..paused }))
 }
 
 /// Goes on with an analysis on the same circuit. `has_changed` says whether any value in it is
 /// another one now. The rows that follow are in a new table.
 pub fn resume_transient(
     circuit: &Circuit,
-    (paused, has_changed): (PausedTransient, bool),
+    (mut paused, has_changed): (PausedTransient, bool),
     pauses: &mut Pauses<'_>,
     run: &mut Run<'_>,
 ) -> SimResult<Option<PausedTransient>> {
     crate::validate(circuit)?;
-    let mut observer = Once::new(&mut *run.observer);
+    let mut observer = Once::after(&mut *run.observer, std::mem::take(&mut paused.warnings));
     let run = &mut Run { sink: &mut *run.sink, observer: &mut observer, cancel: run.cancel };
     let course = paused.on(circuit, has_changed)?;
     run.sink.begin(&crate::transient_table(circuit))?;
-    go_on(course, pauses, run)
+    let paused = go_on(course, pauses, run)?;
+    Ok(paused.map(|paused| PausedTransient { warnings: observer.seen, ..paused }))
 }
 
 fn go_on(

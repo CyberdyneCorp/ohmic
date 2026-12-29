@@ -187,14 +187,15 @@ pub(crate) fn structure(circuit: &Circuit) -> u64 {
 }
 
 /// What the netlist gives to the elements, and what the devices make of it at a solution, and at
-/// other times up to `stop` for the sake of the sources. The latter finds changes after the netlist
+/// other times from then on up to `stop` for the sake of the sources. The latter finds changes after the netlist
 /// was read, and devices that compute something else now.
 pub(crate) fn values(circuit: &Circuit, solution: &Solution, (time, stop): (f64, f64)) -> u64 {
     let mut sum = Sum::default();
     sum.add(circuit.identity);
     let mut evaluation = Evaluation::new(&circuit.topology);
-    let samples = (0..=SAMPLES).map(|index| stop * f64::from(index) / f64::from(SAMPLES));
-    for time in std::iter::once(time).chain(samples) {
+    let begin = time;
+    let sample = |index| begin + (stop - begin) * f64::from(index) / f64::from(SAMPLES);
+    for time in (0..=SAMPLES).map(sample) {
         let conditions = Conditions { time, ..Conditions::new(circuit, true) };
         evaluation.run(&circuit.batches, &conditions.at(solution, false));
         for values in [&evaluation.f, &evaluation.q, &evaluation.g, &evaluation.c] {

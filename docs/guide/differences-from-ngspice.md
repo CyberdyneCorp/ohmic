@@ -176,6 +176,7 @@ These are errors that name the statement, unless noted.
 | `gatemod=1` of an HFET | Leaves out `ggr`, and `a1` in reverse | Has both |
 | `lambdahf` of a MESFET | Changes the output conductance twice as much, and the transconductance half as much, as the same `lambda` would | Like `lambda` |
 | `trnoise`, `trrandom` | Other values in every run | The same values every time `ohmic` runs, other ones in every analysis of a script. At all `.step` points they are the same |
+| `external` sources | ngspice asks the calling program for the value at each step, which it may repeat with a shorter one | The program sets [times and values ahead](../library/running.md#step-by-step-beside-another-program), and the time steps end at each of them. Without a program a source keeps its DC value, with a warning |
 | `agauss()` and other random functions | Other values in every run, unless `.options seed` is given | The same values every time, from seed 1. The numbers differ from those of ngspice for the same seed |
 | `.func f(n) {v(n)}` called as `f(out)` | Reads the node `n` | Reads the node `out`. Reads `n` when the argument is a value, as in `f(3)`, and there is a node `n` |
 | `limit(x, low, high)` | In a parameter another number: 4 for `limit(1,1,3)`. In a `B` source 0, without a message | `x` kept between `low` and `high` |

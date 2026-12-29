@@ -137,7 +137,12 @@ struct Once<'a> {
 
 impl<'a> Once<'a> {
     fn new(observer: &'a mut dyn Observer) -> Self {
-        Self { observer, seen: Vec::new() }
+        Self::after(observer, Vec::new())
+    }
+
+    /// For an analysis that goes on, with the warnings that it gave before.
+    fn after(observer: &'a mut dyn Observer, seen: Vec<SimWarning>) -> Self {
+        Self { observer, seen }
     }
 }
 

@@ -28,6 +28,8 @@
 //! | Run everything and keep the results | [`Session::run_all`] |
 //! | Get every row as soon as it is computed | [`Session::run`] |
 //! | Change a value | [`Session::at`], [`Session::alter`] |
+//! | Pause a transient analysis and go on | [`Session::begin_transient`], [`Session::resume_transient`] |
+//! | Set the value of a source meanwhile | [`Session::drive`], [`Session::set_resistance`] |
 //! | Change values or analyses for good | [`Session::reload`] |
 //! | Run many variants on several cores | [`Session::run_points`] with [`grid`] or [`monte_carlo`] |
 //! | Keep only what `.save` and `.print` name | [`select`] |
@@ -60,6 +62,7 @@ mod autostop;
 mod batch;
 mod derived;
 mod device;
+mod driven;
 mod fourier;
 mod hidden;
 mod keep;
@@ -73,6 +76,7 @@ use std::sync::{Arc, OnceLock};
 
 use autostop::Watcher;
 use derived::{DerivedSink, SmallSignalSink};
+use driven::Drives;
 use hidden::{HidingSink, is_hidden};
 pub use ohmic_base::Dialect;
 pub use ohmic_base::Random;
@@ -82,7 +86,7 @@ use ohmic_base::{
 use ohmic_circuit::code::CIRCUIT_LIMIT;
 use ohmic_circuit::{Deck, Parsed, StepTarget, TEMPERATURE};
 use ohmic_device::{AnalysisSpec, DcSweep};
-use ohmic_results::{Bus, FilePart, Notes, Observer, Progress, Run, TableInfo};
+use ohmic_results::{Bus, FilePart, Notes, Observer, Progress, Run, Signal, TableInfo};
 
 use device::Solved;
 use keep::{KeepSink, Names};
@@ -128,6 +132,8 @@ pub struct Session {
     context: LoadContext,
     /// What [`alter`](Self::alter) changed since then.
     altered: Vec<DeviceSetting>,
+    /// What [`drive`](Self::drive) set since then.
+    drives: Drives,
     /// See [`Variation::analyses`].
     only: Option<Vec<usize>>,
     versions: Arc<Versions>,
@@ -289,6 +295,7 @@ impl Session {
             changes,
             context,
             altered: Vec::new(),
+            drives: Drives::default(),
             only: None,
             versions: Arc::default(),
         });
@@ -392,7 +399,7 @@ impl Session {
         let session =
             session.ok_or_else(|| SimError::Request("the changed netlist has errors".to_owned()));
         let altered = session.and_then(|mut session| {
-            self.altered.iter().try_for_each(|setting| session.alter(setting))?;
+            self.repeat_changes(&mut session)?;
             Ok(session)
         });
         (altered, loaded)
@@ -460,6 +467,7 @@ impl Session {
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn run(&mut self, analysis: &AnalysisSpec, run: &mut Run<'_>) -> SimResult<()> {
+        self.drives.warn_about_others(&self.deck, run.observer);
         if self.deck.stops_when_measured && matches!(analysis, AnalysisSpec::Tran { .. }) {
             return self.begin_transient(analysis, &mut Pauses::default(), run).map(|_| ());
         }
@@ -470,6 +478,9 @@ impl Session {
     ///
     /// With `.option autostop` it also ends when it has every measurement. After a pause that
     /// no longer holds.
+    ///
+    /// The [guide](https://cyberdynecorp.github.io/ohmic/docs/library/running/#step-by-step-beside-another-program)
+    /// has a program that runs a circuit in slices.
     pub fn begin_transient(
         &mut self,
         analysis: &AnalysisSpec,
@@ -502,25 +513,93 @@ impl Session {
             paused = ohmic_engine::begin_transient(circuit, analysis, pauses, run)?;
             Ok(())
         })?;
+        self.drives.has_changed = false;
+        self.drives.pause_at(paused.as_ref());
         Ok(paused)
     }
 
-    /// Goes on with an analysis that paused. The flag beside it says whether the circuit has
-    /// changed since. The rows that follow are in a new table.
+    /// Goes on with an analysis that paused. The rows that follow are in a new table.
+    ///
+    /// The flag beside the analysis says whether the circuit has changed since. What
+    /// [`alter`](Self::alter), [`drive`](Self::drive) and [`set_resistance`](Self::set_resistance)
+    /// have changed in this session counts anyway, so it can be false after them.
     pub fn resume_transient(
         &mut self,
         analysis: &AnalysisSpec,
-        waiting: (PausedTransient, bool),
+        (waiting, has_changed): (PausedTransient, bool),
         pauses: &mut Pauses<'_>,
         run: &mut Run<'_>,
     ) -> SimResult<Option<PausedTransient>> {
+        let waiting = (waiting, has_changed || self.drives.has_changed);
         let mut paused = None;
         self.with_outputs(analysis, run, |session, run| {
             let circuit = &session.deck.circuit;
             paused = ohmic_engine::resume_transient(circuit, waiting, pauses, run)?;
             Ok(())
         })?;
+        self.drives.has_changed = false;
+        self.drives.pause_at(paused.as_ref());
         Ok(paused)
+    }
+
+    /// Lets a source written with `external`, as in `V1 a 0 external`, follow these times and values
+    /// from the first of them on, with straight lines between them. Two values at one time are a
+    /// jump. After the last time the source keeps its value, and before the first one it does what it
+    /// was told before. In the beginning that is its DC value.
+    ///
+    /// Call it before an analysis, or while one waits. Every time is hit exactly. The points of the
+    /// past only count for what follows. An analysis that begins again needs all points again.
+    ///
+    /// ```
+    /// use ohmic_base::CancelToken;
+    /// use ohmic_results::{MemorySink, Run, Silent};
+    /// use ohmic_session::{Pauses, Session};
+    ///
+    /// let netlist = "Pin\nVpin a 0 external\nR1 a b 1k\nC1 b 0 1u\n.tran 10u 1\n.end\n".to_owned();
+    /// let (session, _) = Session::parse("pin.cir".into(), netlist, &[]);
+    /// let mut session = session.ok_or("the netlist has errors")?;
+    /// let analysis = session.analyses()[0].clone();
+    /// let (mut sink, cancel) = (MemorySink::default(), CancelToken::default());
+    /// let mut run = Run { sink: &mut sink, observer: &mut Silent, cancel: &cancel };
+    ///
+    /// // From 0 to 5 V within 1 us at 2 ms.
+    /// session.drive("vpin", &[(2e-3, 0.0), (2.001e-3, 5.0)])?;
+    /// let mut pauses = Pauses { until: Some(3e-3), ..Pauses::default() };
+    /// let paused = session.begin_transient(&analysis, &mut pauses, &mut run)?.ok_or("it ended")?;
+    /// let level = session.value(&paused, "v(b)")?;
+    /// assert!((level - 5.0 * (1.0 - (-1.0f64).exp())).abs() < 0.01);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    pub fn drive(&mut self, source: &str, points: &[(f64, f64)]) -> SimResult<()> {
+        self.drives.add(&mut self.deck, source, points)
+    }
+
+    /// Changes the resistance in series with a voltage source written with `external`, which is
+    /// that of `rser=` in the netlist or 0. `f64::INFINITY` disconnects the source.
+    pub fn set_resistance(&mut self, source: &str, ohms: f64) -> SimResult<()> {
+        self.alter(&driven::resistance(source, ohms))
+    }
+
+    /// A result where an analysis waits, such as `v(out)`, `v(a,b)` or `i(v1)`.
+    pub fn value(&self, paused: &PausedTransient, name: &str) -> SimResult<f64> {
+        let signal = Signal::resolve(&self.transient_table(), name).map_err(SimError::Request)?;
+        Ok(signal.at(&self.last_row(paused))[0])
+    }
+
+    /// All results where an analysis waits, as a row of [`transient_table`](Self::transient_table).
+    /// To read many of them often, resolve each [`Signal`] once for that table.
+    #[must_use]
+    pub fn last_row(&self, paused: &PausedTransient) -> Vec<f64> {
+        let unknowns = self.deck.circuit.topology.shown().iter().zip(paused.unknowns()).skip(1);
+        let shown = unknowns.filter(|(info, _)| !is_hidden(&info.name)).map(|(_, value)| *value);
+        std::iter::once(paused.time()).chain(shown).collect()
+    }
+
+    /// Makes the changes to devices again in a session that was compiled anew.
+    fn repeat_changes(&self, session: &mut Self) -> SimResult<()> {
+        self.altered.iter().try_for_each(|setting| session.alter(setting))?;
+        session.drives = self.drives.clone();
+        session.drives.repeat(&mut session.deck)
     }
 
     /// Lets `work` write the results of `analysis`, adds the outputs in
@@ -640,6 +719,7 @@ impl Session {
                 }
                 self.altered.retain(|old| (&old.instance, &old.parameter) != (instance, parameter));
                 self.altered.push(setting.clone());
+                self.drives.has_changed = true;
                 return Ok(());
             }
         }
@@ -669,6 +749,9 @@ impl Session {
         let is_other =
             |known: &DeviceSetting| (&known.instance, &known.parameter) != (instance, parameter);
         session.altered.extend(lines.into_iter().filter(is_other).chain([setting.clone()]));
+        session.drives = self.drives.clone();
+        session.drives.repeat(&mut session.deck)?;
+        session.drives.has_changed = true;
         *self = session;
         Ok(())
     }
@@ -699,6 +782,7 @@ impl Session {
                 changes,
                 context: self.context.clone(),
                 altered: Vec::new(),
+                drives: Drives::default(),
                 only: None,
                 versions: Arc::clone(&self.versions),
             };
@@ -708,7 +792,7 @@ impl Session {
         let result = result.and_then(|mut session| {
             // One that is not new has these already.
             if session.altered.is_empty() {
-                self.altered.iter().try_for_each(|setting| session.alter(setting))?;
+                self.repeat_changes(&mut session)?;
             }
             session.only.clone_from(&variation.analyses);
             variation.devices.iter().try_for_each(|setting| session.alter(setting))?;

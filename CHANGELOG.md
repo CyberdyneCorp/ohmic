@@ -53,6 +53,10 @@ the crates. All crates have the same version.
 - Models of the timer 555, in Verilog-A and with a digital latch in Verilog-AMS, and of the op-amp 741, with netlists and a test bench in `examples`. Two
   lessons build them, and the front page has them with knobs, formulas beside the simulated values.
 
+- For programs in Rust: circuits that run step by step beside another program. A source written with `external` follows the times and values of
+  `Session::drive`, with a resistance that `Session::set_resistance` changes, `Pauses::until` ends a slice at a time, and `Session::value` reads a voltage there. See
+  [the guide](docs/library/running.md#step-by-step-beside-another-program).
+
 ### Changed
 
 - `$error` in Verilog-A no longer ends the analysis. The run fails with exit code 1, as after an `$error` in SystemVerilog.
@@ -75,6 +79,7 @@ the crates. All crates have the same version.
 ### Fixed
 
 - After a pause of a transient analysis between two corners, a corner that a source has since then, or a new `stop when time = ...`, was stepped over.
+- After each pause of a transient analysis, warnings that it had given before came again.
 - At an operating point, two `@(above(...))` in digital code of a `.vams` file that set the same variable one after the other left the value of the one that stands
   last in the text. Now the last event counts. An oscillator could so rest in a state that does not exist, without an error.
 - `@n1[q]` showed the initial value of a variable that a model sets in some cases only and never reads. There is a warning now, or no such quantity if the variable keeps its value.

@@ -289,6 +289,112 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 tables that a `MemorySink` kept, and `session.step_points()` has the points of the last. `ohmic-results` has more sinks, for
 [files](files.md) and for several places at once.
 
+## Step by step beside another program
+
+A circuit can run beside a program that does not know its own future: the software of a microcontroller, a model of a motor, a page
+with a switch to press. They take turns. The program says what its pins do in the next slice of time, the circuit goes on until the end of that
+slice, and the program reads the new voltages. All of it runs in one thread, also in WebAssembly, and digital modules take part.
+
+- A source written with `external` is a pin of the program: `Vpin a 0 external rser=30`, with 30 Ω in series.
+- `session.drive` tells it times and values, with straight lines between them. Every one of these times is hit exactly.
+- `session.set_resistance` changes its resistance between two slices. `f64::INFINITY` makes it an open pin.
+- `Pauses { until: Some(time), ..Pauses::default() }` lets the analysis go on until exactly that time.
+- `session.value` reads a result there, such as `v(out)`, `v(a,b)`, `i(vpin)` or the level of a digital node.
+
+Here the program keeps the voltage of a capacitor near 2.5 V. It looks at the voltage once in a millisecond and turns its pin on or off:
+
+```rust
+use ohmic_base::CancelToken;
+use ohmic_results::{MemorySink, Run, Warnings};
+use ohmic_session::{Pauses, Session};
+
+const NETLIST: &str = "A program charges a capacitor
+Vpin pin 0   external rser=30
+R1   pin out 10k
+C1   out 0   1u
+R2   out 0   100k
+.tran 100u 3600
+.end
+";
+
+/// How long the pin takes to change its level.
+const EDGE: f64 = 1e-6;
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let (session, _) = Session::parse("pin.cir".into(), NETLIST.to_owned(), &[]);
+    let mut session = session.ok_or("the netlist has errors")?;
+    let analysis = session.analyses()[0].clone();
+    let (mut warnings, cancel) = (Warnings::default(), CancelToken::default());
+
+    let mut waiting = None;
+    let mut level = 0.0;
+    // Time and v(out) of all slices.
+    let mut waveform: Vec<(f64, f64)> = Vec::new();
+
+    for slice in 0..=200 {
+        // The first slice ends at time zero, with the operating point.
+        let until = f64::from(slice) * 1e-3;
+        let mut pauses = Pauses { until: Some(until), ..Pauses::default() };
+        let mut sink = MemorySink::default();
+        let mut run = Run { sink: &mut sink, observer: &mut warnings, cancel: &cancel };
+        let paused = match waiting.take() {
+            None => session.begin_transient(&analysis, &mut pauses, &mut run)?,
+            // The session itself knows what it has changed. The flag is for other changes.
+            Some(paused) => {
+                session.resume_transient(&analysis, (paused, false), &mut pauses, &mut run)?
+            }
+        };
+        let paused = paused.ok_or("the stop time has come")?;
+
+        // Each slice has a table of its own. It begins after the last point of the one before.
+        for table in sink.into_tables() {
+            let output = table.info.variables.iter().position(|column| column.name == "v(out)");
+            let output = &table.columns[output.ok_or("no v(out)")?];
+            waveform.extend(table.columns[0].iter().copied().zip(output.iter().copied()));
+        }
+
+        // The program: it reads a voltage, and says what its pin does in the next slice.
+        let next = if session.value(&paused, "v(out)")? < 2.5 { 5.0 } else { 0.0 };
+        if next != level {
+            session.drive("vpin", &[(until, level), (until + EDGE, next)])?;
+            level = next;
+        }
+        waiting = Some(paused);
+    }
+
+    assert!(warnings.0.is_empty());
+    assert!(waveform.windows(2).all(|pair| pair[0].0 < pair[1].0));
+    // Within one slice the voltage changes by less than 0.3 V.
+    assert!(waveform.iter().filter(|(time, _)| *time > 0.02).all(|(_, v)| (2.2..2.8).contains(v)));
+    Ok(())
+}
+```
+
+What to know about it:
+
+- **Edges.** Give an edge with its start and its end, also when the end lies in the next slice. A single point is a jump: `drive("vpin", &[(time, 5.0)])`. A
+  short ramp is safer, as for every source. New points replace those that were given for later times, and points in the past only count
+  for what follows.
+- **Delay.** The program sees a voltage at the end of a slice, and its answer takes effect in the next one. Make the slices as short as the delay that you
+  can accept.
+- **Stop time.** `.tran` needs one, and a circuit that runs for as long as somebody watches has none. Choose one that surely suffices, such as an
+  hour or a day. Three things follow from it. The shortest step is 9e-16 of the stop time: 3 ps for an hour, 77 ps for a day. Corners closer than about
+  thirty of these are one, so edges have to be much longer. And without a fourth value of `.tran` the longest step is the first value or a fiftieth of
+  the stop time, whichever is less; the program above gets 100 µs.
+- **A time that has come already** ends the slice at once, without a step. At the stop time or later the analysis ends as usual: the result is `None`, and the last
+  values are in the last row of the table.
+- **Tables.** Each slice begins a new table, whose first row is the first step of the slice. Joined one after the other, as above, they are the table of the whole
+  analysis. A [sink](#rows-while-they-are-computed) of your own can do that, too, or keep only the newest rows. `.option interp` writes rows at even times, not at the
+  ends of slices, but `session.value` reads there all the same.
+- **Warnings** come once in an analysis, not once in a slice. Models can write up to 1000 texts and as many warnings in one analysis, however long it is.
+- **A slice that takes too long** can end earlier: `after_step` in `Pauses` is asked after every step, and `AfterStep::Pause` ends the slice there. So a page stays alive. Go on with the
+  same `until` later, or with another one.
+- **Many results.** `session.value` looks for the name each time. For a large circuit, resolve a `Signal` once for `session.transient_table()`, and
+  read it from `session.last_row(&paused)`.
+
+A slice gives the accuracy of a run in one go, since its end is a corner like those of a source. It costs a few more points, see
+[the measurements](../performance.md#slices-of-a-transient-analysis).
+
 ## Stop a simulation
 
 Copies of a `CancelToken` belong together. Calling `cancel` on one of them, from any thread, ends the simulation soon after, with the error

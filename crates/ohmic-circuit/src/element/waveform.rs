@@ -21,6 +21,14 @@ impl Elaborator {
             "sin" | "sine" | "exp" => 6,
             "trnoise" | "trrandom" => return self.random_waveform(parts, part),
             "pwl" => return self.piecewise(parts, part),
+            "external" if part.numbers.is_empty() => {
+                return Some(Waveform::External { points: [].into() });
+            }
+            "external" => {
+                let message = "`external` takes no values: a program sets them";
+                self.scopes.error(code::BAD_VALUE, message, part.keyword.span);
+                return None;
+            }
             _ => {
                 let message = format!("the source function `{keyword}` is not supported");
                 self.scopes.error(code::UNSUPPORTED, message, part.keyword.span);
