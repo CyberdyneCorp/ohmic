@@ -64,9 +64,10 @@ impl Interpreter<'_> {
         let count = count.filter(|count| *count > 0);
         let count = count.ok_or_else(|| format!("`{text}` is not a number of points"))?;
         self.prepare_pauses(Some(count));
-        let outcome = match self.waiting {
-            Some(_) => self.simulator.resume(),
-            None => self.simulator.run_netlist(),
+        let outcome = if self.simulator.is_waiting() {
+            self.simulator.resume()
+        } else {
+            self.simulator.run_netlist()
         };
         self.keep(outcome)
     }

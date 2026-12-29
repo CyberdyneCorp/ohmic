@@ -174,6 +174,10 @@ impl Simulator for NetlistSimulator {
         self.pausing = pausing;
     }
 
+    fn is_waiting(&self) -> bool {
+        self.waiting.is_some()
+    }
+
     fn resume(&mut self) -> Outcome {
         let Some(waiting) = self.waiting.take() else {
             return Outcome::failed("no analysis waits for `resume`");

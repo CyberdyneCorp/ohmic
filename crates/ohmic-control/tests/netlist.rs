@@ -878,6 +878,17 @@ fn a_script_may_end_while_an_analysis_waits() {
     assert!(shown.errors[0].contains("no analysis waits"), "{:?}", shown.errors);
 }
 
+/// `step` then begins anew, as in ngspice.
+#[test]
+fn a_reset_ends_what_waits() {
+    let circuit = format!("{PULSE}.tran 0.1u 5u\n");
+    let (_, shown) = run(&circuit, "stop when time = 1u\nrun\nreset\nstep 3\necho $&length(time)");
+    assert!(shown.out.ends_with("\n3\n"), "{}", shown.out);
+    assert_eq!(shown.errors, [""; 0]);
+    let (_, shown) = run(&circuit, "stop when time = 1u\nrun\nreset");
+    assert!(!shown.warnings.iter().any(|text| text.contains("waits")), "{:?}", shown.warnings);
+}
+
 /// The numbers are those of ngspice 47, which moves the first frequency to a multiple of the step
 /// and is wrong if the time is no multiple of `1/step`.
 #[test]

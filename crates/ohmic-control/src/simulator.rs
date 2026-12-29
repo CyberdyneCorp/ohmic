@@ -57,6 +57,11 @@ pub trait Simulator {
     /// their end.
     fn pause_at(&mut self, _pausing: Pausing) {}
 
+    /// Whether an analysis waits for [`resume`](Self::resume). A change of the circuit can end it.
+    fn is_waiting(&self) -> bool {
+        false
+    }
+
     /// Goes on with the analysis that paused, and with those after it.
     fn resume(&mut self) -> Outcome {
         Outcome::failed("there is no analysis to go on with")

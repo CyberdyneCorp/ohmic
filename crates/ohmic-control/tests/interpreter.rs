@@ -632,6 +632,16 @@ fn aliases_stand_for_commands() {
     assert_eq!((shown.out.as_str(), shown.errors.len()), ("x y\n", 1));
 }
 
+/// ngspice 47 prints the same line and has an error for the loop.
+#[test]
+fn aliases_may_stand_for_aliases() {
+    let text = "alias p q 1\nalias q r 2\nalias r echo r\np 3\nalias x y\nalias y x\nx\necho on";
+    let (_, shown) = run(text);
+    assert_eq!(shown.out, "r 2 1 3\non\n");
+    assert_eq!(shown.errors.len(), 1);
+    assert!(shown.errors[0].contains("leads back to itself"), "{:?}", shown.errors);
+}
+
 #[test]
 fn the_old_style_changes_several_parameters() {
     let mut notes = Notes::default();
