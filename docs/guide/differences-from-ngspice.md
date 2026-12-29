@@ -257,6 +257,7 @@ These are errors that name the statement, unless noted.
 | Flicker noise of a `vdmos` with `m` and `af` other than 1 | `kf` times the current of all `m` transistors to the power `af` | `m` times the noise of one transistor, as for transistors drawn one by one: 4.3 % more voltage noise at one test point |
 | Breakdown of the body diode of a `vdmos` | `ibv` is that of all `m` transistors, and is missed when the saturation current is not small | `ibv` flows at `bv` in each |
 | Reverse operation of a `vdmos` with `lambda` | The channel generates power beyond `-1/lambda` volts | Its current stops at zero |
+| `rshunt` | Also from the nodes inside devices, as behind the `rs` of a diode | From the nodes of the netlist, like `cshunt` in both programs |
 | `m` in a `.model` of `R`, `C` or `L` | No effect, although its manual lets a model have the parameters of its elements | Holds for every element that gives no `m` |
 | `dtemp` of a `vdmos` with `thermal` | Has no effect | Raises the ambient behind `rthca`, as `temp` does in both programs |
 | Heat of a `vdmos` | Without that of `rds`; none at all if `rthjc` is not given | With it; `rthjc` is 1 by default |
