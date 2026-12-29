@@ -1,8 +1,8 @@
 # Digital modules in SystemVerilog
 
 A file that ends in `.sv` is read as SystemVerilog, the language of IEEE 1800-2017: the part of it in which designs are
-written. All that [Verilog](verilog.md) has works in it too. In a file that ends in `.v`, the new words stay plain names, so
-older designs that call a signal `logic` or `do` still work.
+written, and the one for [test benches](#test-benches) without classes. All that [Verilog](verilog.md) has works in it too.
+In a file that ends in `.v`, the new words stay plain names, so older designs that call a signal `logic` or `do` still work.
 
 The program needs no other one, and `.sv` files work on the command line, on the [server](server.md), in Python and in the
 [browser](browser.md). The [tutorial](../tutorial/systemverilog.md) has a lesson about them, and the

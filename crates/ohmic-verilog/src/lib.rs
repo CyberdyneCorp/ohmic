@@ -1,5 +1,5 @@
-//! Digital Verilog, IEEE 1364-2005, the design language of SystemVerilog, IEEE 1800-2017, and modules
-//! of Verilog-AMS, for a netlist.
+//! Digital Verilog, IEEE 1364-2005, the language of SystemVerilog for designs and test benches,
+//! IEEE 1800-2017, and modules of Verilog-AMS, for a netlist.
 //!
 //! [`Library::parse`] reads a file, [`Library::build`] writes one module out with everything inside
 //! it, and a [`Machine`] runs that. `DESIGN.md` beside this crate has the reasons for its design.
