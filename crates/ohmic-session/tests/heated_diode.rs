@@ -44,7 +44,7 @@ fn a_very_hot_diode_still_follows_its_laws() {
             "v1 1 0 0.8\nd1 1 0 tj dm thermal\nrtj tj 0 100\n\
              .model dm d(rs=200m rth0=1e6 cjo={capacitance})\n.dc v1 0.8 2 0.02"
         ));
-        for (name, expected) in [("v(tj)", 1999.572_50), ("i(v1)", -9.999_862_71)] {
+        for (name, expected) in [("v(tj)", 1_999.572_5), ("i(v1)", -9.999_862_71)] {
             let value = last(&result, name);
             assert!((value - expected).abs() < 1e-3 * expected.abs(), "{name}: {value}");
         }
