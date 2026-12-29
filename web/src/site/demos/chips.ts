@@ -9,6 +9,8 @@ import type { RecordingName } from "../records";
 import { measured, table, trace } from "./read";
 
 import opampModel from "../../../../examples/opamp741.va?raw";
+import converterModel from "../../../../examples/sar_adc_10b.vams?raw";
+import converterBench from "../../../../examples/tb_sar_adc_10b.vams?raw";
 import timerModel from "../../../../examples/timer555.va?raw";
 
 type Setting = Omit<KnobOptions, "onChange">;
@@ -33,12 +35,16 @@ export interface ChipDemo {
   picture: (result: SimulationResult, values: Values) => Picture;
   compare: (result: SimulationResult, values: Values) => Comparison[];
   /** What to notice with these values. */
-  remark: (values: Values) => string;
+  remark: (values: Values, result: SimulationResult) => string;
+  /** Takes longer than a knob should wait, so it runs when the knob is let go. */
+  isSlow?: boolean;
 }
 
 export const CHIP_FILES: Readonly<Record<string, string>> = {
   "timer555.va": timerModel,
   "opamp741.va": opampModel,
+  "sar_adc_10b.vams": converterModel,
+  "tb_sar_adc_10b.vams": converterBench,
 };
 
 const unit = (name: string, digits: number) => (value: number) => engineering(value, name, digits);

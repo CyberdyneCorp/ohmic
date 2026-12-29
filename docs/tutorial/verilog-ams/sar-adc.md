@@ -363,8 +363,9 @@ decided, and the last ones have to make up for it. They cannot, as together they
 
 ## Try it
 
-- Give the first netlist an input of 1.65 V, exactly half of the reference. Which bits stay?
-  <!-- try: circuit 1: with Vin in 0 1.65 -->
+- Give the first netlist an input of 1.652 V, just above half of the reference. Only the largest bit stays. At 1.648 V, just below, all
+  the others stay: the two codes have no bit in common.
+  <!-- try: circuit 1: with Vin in 0 1.652 --> <!-- try: circuit 1: with Vin in 0 1.648 -->
 - Double the hold capacitor in the last netlist: add `c=4p`. The droop halves, but the closed switch needs twice the time to charge it.
   <!-- try: circuit 4: with N1 in ref clk [c9 c8 c7 c6 c5 c4 c3 c2 c1 c0] done adc r_off={open} c=4p -->
 - Take `bits=8` for the sine. The formula says 7.97 effective bits.

@@ -9,6 +9,6 @@
 <text x="60" y="20" text-anchor="middle" font-weight="700">code</text>
 <text x="440" y="250" text-anchor="end" font-weight="700">input, in steps of one LSB</text>
 <text x="230" y="190" font-size="11">code 2 is too wide: DNL 0.6</text>
-<text x="240" y="150" font-size="11">code 5 never comes: DNL −1</text>
+<text x="262" y="152" font-size="11">code 5 never comes: DNL −1</text>
 <text x="330" y="132" text-anchor="middle" font-size="11">DNL 1</text>
 </svg>

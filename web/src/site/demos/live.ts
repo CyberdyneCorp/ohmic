@@ -67,6 +67,11 @@ export class Live {
     this.#light("live", `Live: simulated in this page in ${Math.max(1, Math.round(milliseconds))} ms`);
   }
 
+  /** Says that something has to happen before the next simulation. */
+  wait(text: string): void {
+    this.#light("waiting", text);
+  }
+
   async #playBack(request: number, netlist: string, recording: RecordingName): Promise<void> {
     const result = await loadRecording(recording);
     if (request !== this.#asked || this.#shown === request) return;
@@ -74,7 +79,7 @@ export class Live {
     if (this.works) this.#light("recorded", "Recorded result, until the simulator has loaded");
   }
 
-  #light(state: "recorded" | "live", text: string): void {
+  #light(state: "waiting" | "recorded" | "live", text: string): void {
     this.status.dataset["state"] = state;
     this.status.textContent = text;
   }

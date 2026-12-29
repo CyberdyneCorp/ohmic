@@ -21,6 +21,7 @@ export type RecordingName =
   | "timer-astable"
   | "timer-oneshot"
   | "opamp-sine"
+  | `converter-${"search" | "stairs" | "spectrum"}`
   | `check-${"divider" | "step" | "resonance" | "poles" | "ports" | "noise" | "distortion"}`;
 
 const FILES = import.meta.glob<{ default: unknown }>("./*.json");

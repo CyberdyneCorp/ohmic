@@ -119,10 +119,58 @@ test("the op-amp 741 says what limits it", async ({ page }) => {
   check();
 });
 
+test("the converter finds its code, and loses bits to its weights and its switch", async ({ page }) => {
+  test.slow();
+  const check = await open(page, "./");
+  const demo = page.locator('[data-demo="converter"]');
+  const lamp = demo.locator(".lamp");
+  const row = (name: RegExp) => demo.getByRole("row", { name });
+  const knob = (name: string) => demo.getByRole("slider", { name });
+  await demo.scrollIntoViewIfNeeded();
+  await expect(lamp).toHaveAttribute("data-state", "live");
+  await knob("Mismatch").press("Home");
+  await knob("Input").press("Home");
+  await expect(row(/^Code/)).toContainText("rounded down00");
+  // Slow views wait for the end of a turn. A press of a key is a whole turn.
+  await demo.getByRole("radio", { name: "Staircase" }).check();
+  await knob("Mismatch").press("Home");
+  await expect(row(/Width of code 511/)).toContainText(/1\.00 LSB(0\.99|1\.\d+) LSB/);
+  await demo.getByRole("radio", { name: "Spectrum" }).check();
+  await expect(row(/Effective number/)).toContainText(/9\.97(9\.[89]|10\.)\d+/);
+  await knob("Frequency").press("End");
+  await knob("R open").press("Home");
+  await expect(demo.locator(".chip-remark")).toContainText("The open switch leaks");
+  await expect(row(/Effective number/)).toContainText(/9\.97[1-6]\.\d+/);
+  await expect(lamp).toHaveAttribute("data-state", "live");
+  await demo.getByRole("link", { name: "Open in the simulator" }).click();
+  await expect(status(page)).toHaveText("Finished");
+  check();
+});
+
+test("a slow view waits until its knob is let go", async ({ page, isMobile }) => {
+  test.skip(isMobile, "turns the knob with a mouse");
+  const check = await open(page, "./");
+  const demo = page.locator('[data-demo="converter"]');
+  const lamp = demo.locator(".lamp");
+  await demo.scrollIntoViewIfNeeded();
+  await demo.getByRole("radio", { name: "Spectrum" }).check();
+  await expect(lamp).toHaveAttribute("data-state", "live");
+  const dial = demo.locator(".knob-dial").nth(1);
+  await dial.scrollIntoViewIfNeeded();
+  const { x, y, width, height } = (await dial.boundingBox())!;
+  await page.mouse.move(x + width / 2, y + height / 2);
+  await page.mouse.down();
+  await page.mouse.move(x + width / 2 + 40, y + height / 2, { steps: 5 });
+  await expect(lamp).toHaveText("Let go of the knob to simulate");
+  await page.mouse.up();
+  await expect(lamp).toHaveText(/in \d+ ms$/);
+  check();
+});
+
 test("on a phone the screen and the knobs of a chip are in view together", async ({ page, isMobile }) => {
   test.skip(!isMobile, "about phones");
   await open(page, "./");
-  const demo = page.locator('[data-demo="timer"]');
+  const demo = page.locator('[data-demo="converter"]');
   await demo.scrollIntoViewIfNeeded();
   await expect(demo.locator(".lamp")).toHaveAttribute("data-state", "live");
   const screen = (await demo.locator(".tube").boundingBox())!;
