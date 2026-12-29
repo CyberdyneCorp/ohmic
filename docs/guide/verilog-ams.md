@@ -87,6 +87,8 @@ begins 55 ns after 5 µs, as the clock needs 5 ns to its middle and the ramp has
 `examples/mixed_converter.cir` with `examples/mixed_converter.vams` is a larger example: a converter with 8 bits, made of a comparator with both
 halves, digital logic and an analog output, around a capacitor array of SPICE elements. The
 [second half of the course on Verilog-AMS](../tutorial/verilog-ams/mixed-simulation.md) teaches all this step by step.
+The lesson on the [timer 555](../tutorial/verilog-ams/timer-555.md) gives a model in Verilog-A a digital latch, and a test bench without ports that
+checks it. `examples/timer555_bench.cir` runs the full one.
 
 ## Which half owns what
 

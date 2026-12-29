@@ -34,9 +34,10 @@ the crates. All crates have the same version.
   networks and noise, in the new crate `ohmic-hisim`.
 - MOSFETs of level 73: HiSIM_HV 2.2.0 of the same authors, for high voltages, with the drift region, self-heating, and nodes for the substrate and the
   temperature. Version 1.2.4 is left out for its terms.
-
 - `$info`, `$warning`, `$error` and `$fatal` in the digital half of a `.vams` file, as in SystemVerilog.
 - Modules without ports, such as test benches, can stand in a netlist: `N1 testbench`.
+- Models of the timer 555, in Verilog-A and with a digital latch in Verilog-AMS, and of the op-amp 741, with netlists and a test bench in `examples`. Two
+  lessons build them, and the front page has them with knobs, formulas beside the simulated values.
 
 ### Changed
 
@@ -58,6 +59,7 @@ the crates. All crates have the same version.
 ### Fixed
 
 - In a `.dc` sweep, `@(above(...))` in digital code of a `.vams` file also acted at points where only an earlier one had the event.
+- The schematic editor asked for a ground when a circuit was only a test bench without pins.
 - `.print` and `.save` did not know the internal nodes of an element, such as `v(n1#mid)`, although the results have them.
 - A variable of a Verilog-A model that `@(initial_step)` and ordinary statements set forgot its value from point to point, against the guide. It keeps it
   now. A variable that no event sets still begins anew at each point, and there is a warning if that changes a result, see

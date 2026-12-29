@@ -74,6 +74,8 @@ Operating point
 `examples/varistor.cir` with `examples/varistor.va` is a complete example: a varistor that stops a surge on the mains.
 `examples/pulse_modulator.cir` with `examples/pulse_modulator.va` shows events: a buck converter whose pulses a timer begins
 and a crossing ends. `examples/crystal.cir` with `examples/crystal.va` places modules inside a module.
+Two lessons build models of well-known chips from nothing, with sliders: the [timer 555](../tutorial/verilog-ams/timer-555.md) and the
+[op-amp 741](../tutorial/verilog-ams/opamp-741.md). The full models are `examples/timer555.va` and `examples/opamp741.va`.
 In the [simulator](https://cyberdynecorp.github.io/ohmic/#/simulator), drop the `.va` file into the page, beside the
 netlist that names it.
 
