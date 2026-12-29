@@ -158,7 +158,7 @@ entries = [
   { name = "`d_xnor`", item = "a1 [da db dc] do m\n.model m d_xnor(rise_delay=5n fall_delay=3n)", what = "Its opposite" },
   { name = "`d_tristate`, `d_pullup`, `d_pulldown`", item = "a1 da db do m\n.model m d_tristate(delay=5n)\na2 do p\n.model p d_pullup(load=1p)\na3 da dc x m\na4 x q\n.model q d_pulldown(load=1p)", what = "Outputs that let go, and weak levels" },
   { name = "`inertial_delay`", item = "a1 da do m\n.model m d_buffer(rise_delay=250n fall_delay=3n inertial_delay=true)", what = "Swallows short pulses" },
-  { name = "`d_dff`", item = "a1 da dc d0 d0 do dn m\n.model m d_dff(clk_delay=13n set_delay=25n reset_delay=27n ic=0 rise_delay=10n fall_delay=3n)", what = "A flip-flop D" },
+  { name = "`d_dff`", item = "a1 db da d0 d0 do dn m\n.model m d_dff(clk_delay=13n set_delay=25n reset_delay=27n ic=0 rise_delay=10n fall_delay=3n)", what = "A flip-flop D" },
   { name = "`d_jkff`", item = "a1 db db da d0 d0 do dn m\n.model m d_jkff(clk_delay=13n set_delay=25n reset_delay=27n ic=0 rise_delay=10n fall_delay=3n)", what = "A flip-flop JK" },
   { name = "`d_tff`", item = "a1 db da d0 d0 do dn m\n.model m d_tff(clk_delay=13n set_delay=25n reset_delay=27n ic=0 rise_delay=10n fall_delay=3n)", what = "A flip-flop T" },
   { name = "`d_srff`", item = "a1 db dc da d0 d0 do dn m\n.model m d_srff(clk_delay=13n set_delay=25n reset_delay=27n ic=0 rise_delay=10n fall_delay=3n)", what = "A flip-flop SR" },

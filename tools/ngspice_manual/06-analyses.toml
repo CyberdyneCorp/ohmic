@@ -23,7 +23,7 @@ entries = [
   { name = "`method=gear`", item = "method=gear", what = "Another way to integrate" },
   { name = "`maxord`", item = "method=gear maxord=3", what = "Order of the integration" },
   { name = "`itl1 itl2 itl4`", item = "itl1=200 itl2=200 itl4=50", what = "Limits of the iterations" },
-  { name = "`rshunt`", item = "rshunt=1meg", what = "A resistor from every node to ground" },
+  { name = "`rshunt`", item = "rshunt=5k", what = "A resistor from every node to ground" },
   { name = "`cshunt`", item = "cshunt=20p", what = "A capacitor from every node to ground" },
   { name = "`rseries`", item = "rseries=100", what = "A resistance in every coil" },
   { name = "`xmu`", item = "xmu=0.4", verdict = "missing", why = "A warning. `method=gear` damps ringing, too", what = "Damping of the trapezoidal rule", tolerance = 1e-9 },
@@ -158,12 +158,12 @@ entries = [
   { name = "`max_at min_at`", item = ".meas tran m1 max_at v(b)\n.meas tran m2 min_at v(b)", what = "Where they are" },
   { name = "`rms`", item = ".meas tran m1 rms v(b) from=0 to=2u", what = "Root of the mean square" },
   { name = "`integ`", item = ".meas tran m1 integ v(b) from=0 to=1u", what = "Area" },
-  { name = "`param=`", item = ".meas tran m1 max v(b)\n.meas tran m2 param='2*m1+1'", what = "From other measurements" },
+  { name = "`param=`", item = ".meas tran m1 max v(b)\n.meas tran m2 param='2*m1+1'\n.meas tran m3 param='(-m2)**3'", what = "From other measurements" },
   { name = "`par('...')`", item = ".meas tran m1 find par('v(a)*v(b)') at=1.3u", what = "An expression" },
   { name = "`deriv`", item = ".meas tran m1 deriv v(b) at=1u", verdict = "better", why = "ngspice prints nothing", ohmic = "m1  2.9", what = "Slope" },
   { name = "`ac` with `vm vdb`", deck = "v1 a 0 sin(0 1 1meg) ac 1\nr1 a b 1k\nc1 b 0 0.1n\n.ac dec 10 1k 100meg\n.print ac v(b)\n.meas ac m1 when vdb(b)=-3 fall=1\n.meas ac m2 find vm(b) at=1meg", what = "Over the frequency" },
   { name = "`dc`", deck = "v1 a 0 sin(0 1 1meg) ac 1\nr1 a b 1k\nc1 b 0 0.1n\n.dc v1 0 1 0.1\n.print dc v(b)\n.meas dc m1 find v(b) at=0.55", what = "Over a sweep" },
-  { name = "`sp`", item = ".meas sp m1 max v(b)", verdict = "missing", why = "An error; `meas sp` of a script works on a spectrum", what = "Over a spectrum" },
+  { name = "`sp`", item = ".meas sp m1 max v(b)", verdict = "missing", why = "A warning; `meas sp` of a script works on a spectrum", what = "Over a spectrum" },
 ]
 
 [[group]]
@@ -178,7 +178,7 @@ r2 b 0 1k
 ITEM'''
 entries = [
   { name = "`.print tran`", item = ".print tran v(b) i(v1)", ohmic = "^  [vx]", ngspice = "(?m)^0\\s+0", what = "A table" },
-  { name = "`.print` without an analysis", item = ".print v(b)", verdict = "missing", why = "An error that asks for the analysis", what = "A table for every analysis" },
+  { name = "`.print` without an analysis", item = ".print v(b)", ohmic = "left out", ngspice = "no nodes given", what = "Left out, with a warning" },
   { name = "`.print v(a,b)`", item = ".print tran v(a,b)", ohmic = "^  [vx]", ngspice = "(?m)^0\\s+0", what = "A difference" },
   { name = "`.print par('...')`", item = ".print tran x=par('v(a)*v(b)')", ohmic = "^  [vx]", ngspice = "(?m)^0\\s+0", what = "An expression" },
   { name = "`.plot`", item = ".plot tran v(b)", verdict = "different", why = "Ohmic prints the numbers as `.print` does; `ohmic tui` draws them", ohmic = "v\\(b\\)", ngspice = "v\\(b\\)", what = "A drawing of letters" },

@@ -126,7 +126,7 @@ r1 b 0 10
 .op''' },
   { name = "`tc1= tc2= temp= dtemp=`", what = "How it changes with the temperature", deck = '''
 v1 a 0 2
-b1 b 0 v=v(a) tc1=1m tc2=1u dtemp=50
+b1 b 0 v=v(a) tc1=1m tc2=100u dtemp=50
 r1 b 0 10
 .op''' },
   { name = "`m=`", what = "Several of it", deck = '''

@@ -23,7 +23,7 @@ the crates. All crates have the same version.
 - Scripts and Verilog modules write files only in the folder of their netlist and those inside it. `--allow-write` of `ohmic run` and `ohmic sweep` allows
   every place, as before. In `ohmic-control`, `Permissions` has `writes` in place of `protected`.
 - A `.print` without the name of an analysis is left out with a warning, as in ngspice, and is no longer an error.
-- In parameters `x**y`, `x^y` and `pwr(x,y)` are powers of the size of `x`, as in ngspice: `{(-2)**3}` is 8.
+- In parameters `x**y`, `x^y` and `pwr(x,y)` are powers of the size of `x`, as in ngspice: `{(-2)**3}` is 8. So they are in the parameters of `.meas`.
 - The dates of results of scripts say that they are in UTC.
 - Variables that change results in ngspice and nothing here give a warning in scripts.
 

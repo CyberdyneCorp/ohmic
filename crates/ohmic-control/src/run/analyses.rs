@@ -145,13 +145,11 @@ impl Interpreter<'_> {
 
     /// Moves transient results to equal time steps, in a new plot.
     fn linearize(&mut self, text: &str) -> Done {
-        let (points, text) = match text.strip_prefix("np=") {
-            Some(rest) => {
-                let (count, text) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
-                (Some(count), text.trim_start())
-            }
-            None => (None, text),
+        let (points, text) = match points_and_rest(text) {
+            Some((count, rest)) => (Some(count), rest),
+            None => (None, text.to_owned()),
         };
+        let text = text.trim();
         let plot = self.plots.current();
         if !plot.kind.starts_with("Transient Analysis") {
             let kind = &plot.kind;
@@ -350,6 +348,16 @@ impl Interpreter<'_> {
             Some(_) => Err("`specwindow` must be the name of a window".to_owned()),
         }
     }
+}
+
+/// The number in `np=1024`, which can stand anywhere in `text`, and the text without it.
+fn points_and_rest(text: &str) -> Option<(&str, String)> {
+    let is_word = |at: usize| text[..at].chars().next_back().is_none_or(char::is_whitespace);
+    text.match_indices("np").filter(|(at, _)| is_word(*at)).find_map(|(at, name)| {
+        let value = text[at + name.len()..].trim_start().strip_prefix('=')?.trim_start();
+        let (count, rest) = value.split_once(char::is_whitespace).unwrap_or((value, ""));
+        Some((count, format!("{}{rest}", &text[..at])))
+    })
 }
 
 /// The first words, and the text after them.

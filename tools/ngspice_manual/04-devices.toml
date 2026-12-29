@@ -11,7 +11,7 @@ r2 c 0 75
 .tran 0.05n 20n 0 0.05n'''
 entries = [
   { name = "`T` with `td=`", item = "t1 b 0 c 0 z0=50 td=2n", tolerance = 0.03, what = "A line without losses" },
-  { name = "`T` with `f=` and `nl=`", item = "t1 b 0 c 0 z0=50 f=125meg nl=0.25", tolerance = 0.03, what = "The same by its length in waves" },
+  { name = "`T` with `f=` and `nl=`", item = "t1 b 0 c 0 z0=50 f=200meg nl=0.4", tolerance = 0.03, what = "The same by its length in waves" },
   { name = "`O` with a model `ltra`", item = "o1 b 0 c 0 lm\n.model lm ltra(r=10 l=100n c=40p len=1)", tolerance = 0.03, what = "A line with losses" },
   { name = "`U` with a model `urc`", item = "u1 b c 0 um l=50\n.model um urc(k=2 fmax=6.5g rperl=10 cperl=1p)", tolerance = 0.03, what = "A line of resistance and capacitance" },
   { name = "`Y` with a model `txl`", item = "y1 b 0 c 0 ym len=1\n.model ym txl(r=10 l=100n g=0 c=40p length=1)", tolerance = 0.05, what = "One line with losses, by convolution" },
@@ -37,12 +37,12 @@ d1 b 0 ITEM
 .ac dec 2 1k 1g'''
 entries = [
   { name = "`D` of level 1", item = "dm area=2\n.model dm d(is=1e-14 n=1.1 rs=2 cjo=1p vj=0.8 m=0.4 tt=1n bv=5 ibv=1m)", what = "The usual diode" },
-  { name = "`pj=`, `jsw cjsw mjsw`", item = "dm area=2 pj=3\n.model dm d(is=1e-14 jsw=1e-15 cjo=1p cjsw=0.2p mjsw=0.3 php=0.7)", what = "The edge of the junction" },
+  { name = "`pj=`, `jsw cjsw mjsw`", item = "dm area=2 pj=3\n.model dm d(is=1e-14 jsw=1e-15 cjo=1p cjsw=20p mjsw=0.2 php=0.6)", what = "The edge of the junction" },
   { name = "`ikf ikr`", item = "dm\n.model dm d(is=1e-12 ikf=1m)", what = "Large currents" },
-  { name = "`isr nr`", item = "dm\n.model dm d(is=1e-14 isr=1e-11 nr=2)", what = "Recombination" },
+  { name = "`isr nr`", deck = "v1 a 0 0.6 ac 1\nd1 a 0 dm\n.model dm d(is=1e-16 isr=1e-9 nr=2 m=0.4 vj=0.8)\n.dc v1 -5 -1 0.5\n.ac dec 2 1 100", what = "Recombination", verdict = "better", why = "In `.ac` ngspice does not have the slope of its own `.dc`, and in reverse its current does not grow with the depletion layer" },
   { name = "`eg xti` with a temperature", item = "dm temp=80\n.model dm d(is=1e-14 eg=1.2 xti=3.5 cjo=1p tnom=25)", what = "How the current follows the temperature" },
-  { name = "`jtun jtunsw ntun`", item = "dm\n.model dm d(is=1e-14 jtun=1e-12 ntun=30)", what = "Tunnelling" },
-  { name = "`tlev tlevc trs1 tm1`", item = "dm temp=80\n.model dm d(is=1e-14 rs=5 trs1=2m tlev=1 tlevc=1 cta=1m cjo=1p)", what = "Other laws for the temperature" },
+  { name = "`jtun jtunsw ntun`", item = "dm\n.model dm d(is=1e-14 jtun=1e-6 ntun=30)", what = "Tunnelling" },
+  { name = "`tlev tlevc trs1 tm1`", item = "dm temp=80\n.model dm d(is=1e-14 rs=50 trs1=5m tlev=2 gap1=4e-4 tlevc=1 cta=5m cjo=100p tm1=2m)", what = "Other laws for the temperature" },
   { name = "Level 3 with `w= l=`", item = "dm w=2u l=3u\n.model dm d(level=3 is=1e-7 cjo=1e-3 jsw=1e-13)", what = "A junction with its size" },
   { name = "`thermal`, `rth0 cth0`", deck = '''
 v1 a 0 2
@@ -52,6 +52,18 @@ r2 tj 0 1meg
 c2 tj 0 1u
 .model dm d(is=1e-14 rs=0.5 rth0=20 cth0=1m)
 .dc v1 0.1 3 0.1''', what = "A diode that heats itself, with a node for its temperature" },
+  { name = "`cth0`", deck = '''
+v1 a 0 pulse(1 2 0 1u 1u 10m 40m)
+r1 a b 1
+d1 b 0 tj dm thermal
+.model dm d(is=1e-14 rs=0.5 rth0=20 cth0=0.1m)
+.tran 50u 20m''', what = "How slowly such a diode becomes warm", tolerance = 0.03 },
+  { name = "`thermal` in `.ac`", deck = '''
+v1 a 0 2 ac 1
+r1 a b 1
+d1 b 0 tj dm thermal
+.model dm d(is=1e-14 rs=0.5 rth0=20 cth0=0.1m)
+.ac dec 5 1 100k''', what = "The response of a diode whose temperature follows", verdict = "better", why = "ngspice leaves out `cth0`, so the temperature follows at once at any frequency" },
   { name = "Soft recovery, `vp`", verdict = "missing", why = "An error; the charge of such a diode is that of its current", deck = '''
 v1 a 0 pulse(1 -5 100n 10n 10n 1u 2u)
 r1 a b 10
@@ -75,9 +87,10 @@ entries = [
   { name = "A substrate, `iss cjs`", deck = '''
 vc c 0 3
 vb b 0 0.7 ac 1
-vs s 0 -1
+vs s 0 3.6
 q1 c b 0 s qm
-.model qm npn(is=1e-15 cjs=1p iss=1e-16 subs=1)
+.model qm npn(is=1e-15 cjs=10p iss=1e-14 subs=1)
+.dc vs -1 3.7 0.1
 .ac dec 2 1k 1g''', what = "The fourth node" },
   { name = "`rco vo gamma qco`", verdict = "better", why = "With a current out of the collector `rco` is a plain resistor in ngspice", item = "qm\n.model qm npn(is=1e-15 bf=100 rco=100 vo=5 gamma=1e-9 qco=1e-12)", what = "Quasi-saturation" },
   { name = "`tlev`, `tbf1` and others", item = "qm temp=80\n.model qm npn(is=1e-15 bf=100 tbf1=5m rb=10 trb1=2m)", what = "Laws for the temperature" },
@@ -202,12 +215,12 @@ vd d 0 10
 vg g 0 2
 m1 d g 0 vm
 .model vm vdmos(vto=2.5 kp=20 ksubthres=0.1)
-.dc vg 1 3 0.1''' },
+.dc vg 1 2.4 0.1''' },
   { name = "`thermal`, `rthjc cthj rthca`", what = "Two more nodes for the heat of the junction and the case", tolerance = 0.03, deck = '''
 vd d 0 10
-vg g 0 3
+vg g 0 pulse(0 3 0 1u 1u 1 2)
 m1 d g 0 tj tc vm thermal
 rc tc 0 1
 .model vm vdmos(vto=2.5 kp=2 rthjc=0.5 cthj=1m rthca=1000 mu=-1.3 texp0=1.5)
-.op''' },
+.tran 5u 2m''' },
 ]

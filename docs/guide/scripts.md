@@ -55,11 +55,11 @@ When results go to standard output as data, the text of the script goes to stand
 | Several circuits | `source file` and `circbyline line` add one, `setcirc` lists them and `setcirc 2` chooses one, `remcirc` removes the current one, `mc_source` builds it once more |
 | Blocks | `if` `else` `end`, `begin` `end` (always runs), `while`, `dowhile`, `repeat 5`, `foreach name a b c`, `break`, `continue`, `label name`, `goto name` |
 | Pauses | `stop`, `resume`, `step 5`, `status`, `delete 1`; see [below](#stopping-a-transient-analysis) |
-| Variables | `set`, `unset` (`unset *` for all), `setseed`, `echo` (`-n` stays on the line), `alias name command` and `unalias` |
+| Variables | `set`, `unset` (`unset *` for all), `setseed`, `echo` (`-n` stays on the line), `alias name command` and `unalias name` (`unalias *` for all) |
 | Texts | `strcmp x a b`, `strstr x text part` (the place of the part, or -1), `strslice x text start length`, `shift list 2` |
 | Vectors | `let`, `unlet` (`unlet all` for all but the scale), `diff tran1 tran2 out` (where two plots differ; `diff_abstol`, `diff_vntol` and `diff_reltol` are the limits), `remzerovec` (removes vectors without values), `print`, `print line`, `print col`, `display`, `compose` (`start= stop=` with `step=`, `lin=`, `log=`, `dec=` or `oct=`, or one end with `step=` and `lin=`; `gauss= mean= sd=`; `unif= mean= span=`), `reshape`, `transpose`, `setscale`, `settype` |
 | Functions | `define f(a,b) a+b`, `undefine` |
-| Plots | `setplot`, `destroy`, `linearize` (`np=1000` for that many points, `np=auto2n` for a power of two), `fft`, `spec 0 1meg 10k v(out)` (the spectrum at the frequencies from start to stop with this step), `psd 5 v(out)` (the power density in V²/Hz, smoothed over 5 frequencies; it prints the total, too), `cutout` (the transient between the vectors `cut-tstart` and `cut-tstop`) |
+| Plots | `setplot`, `destroy`, `linearize` (`np=1000` for that many points, `np=auto2n` for a power of two; before or after the vectors), `fft`, `spec 0 1meg 10k v(out)` (the spectrum at the frequencies from start to stop with this step), `psd 5 v(out)` (the power density in V²/Hz, smoothed over 5 frequencies; it prints the total, too), `cutout` (the transient between the vectors `cut-tstart` and `cut-tstop`) |
 | Measurements | `meas` with the arguments of `.meas` (`meas sp` measures the spectra of `fft`, `pss` and `hb`; expressions as in `print` work without quotes), `fourier 1k v(out)` |
 | Digital nodes | `eprint a b`: their levels after every change; `edisplay`: how often each one changes; `eprvcd a b > file.vcd`: for waveform viewers. Analog nodes in it have a value at every change of a digital one, or with `-a` at every time step. `-t 1p` sets the time unit, in which only the last value counts; without it a femtosecond. After `linearize`, `fft` and the like they show the analysis itself |
 | Files | `wrs2p file`: the vectors `s_1_1` to `s_2_2` as a Touchstone file; `write`, `wrdata`, `wrnodev file` (the node voltages as `.ic` statements), `load`, `cd`, `getcwd`; `print` and `echo` take `> file` and `>> file` |
@@ -70,7 +70,9 @@ When results go to standard output as data, the text of the script goes to stand
 `snsave`, are errors that name the command. The [list of the manual](../ngspice-manual.md) has them all.
 
 File names are relative to the directory in which you start `ohmic`, or to the one chosen with `cd`.
-Files are written only in the folder of the netlist and those inside it, unless you pass `--allow-write`. Existing files are replaced, unless `noclobber` is set, but never the netlist or a file it includes. `source` looks for a file
+Files are written only in the folder of the netlist and those inside it, unless you pass `--allow-write`. Existing files are replaced, but never
+the netlist or a file it includes. After `set noclobber`, `>` and `>>` leave them alone, too; `write`, `wrdata` and `wrnodev` still replace them, as
+in ngspice. `source` looks for a file
 in the folders of the list `sourcepath`, too.
 
 `set ngbehavior=ps`, `lt` or `hs`, also with an `a` behind it, sets the [dialect](dialects.md) of the netlists that

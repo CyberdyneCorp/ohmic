@@ -637,6 +637,18 @@ fn aliases_stand_for_commands() {
     assert_eq!((shown.out.as_str(), shown.errors.len()), ("x y\n", 1));
 }
 
+/// ngspice 47 prints the same line and has an error for the loop.
+#[test]
+fn aliases_may_stand_for_aliases() {
+    let text = "alias p q 1\nalias q r 2\nalias r echo r\np 3\nalias x y\nalias y x\nx\necho on";
+    let (_, shown) = run(text);
+    assert_eq!(shown.out, "r 2 1 3\non\n");
+    assert_eq!(shown.errors.len(), 1);
+    assert!(shown.errors[0].contains("leads back to itself"), "{:?}", shown.errors);
+    let (_, shown) = run("alias p echo p\nunalias *\np\nalias");
+    assert_eq!((shown.out.as_str(), shown.errors.len()), ("", 1));
+}
+
 #[test]
 fn the_old_style_changes_several_parameters() {
     let mut notes = Notes::default();
@@ -670,6 +682,14 @@ fn linearize_takes_a_number_of_points() {
     let (_, shown) = run(text);
     assert_eq!(shown.out, "4 1.5\n8 3.5 9\n");
     assert!(shown.warnings[0].contains("after the end of the results"), "{:?}", shown.warnings);
+}
+
+#[test]
+fn the_number_of_points_may_follow_the_vectors() {
+    let text = "tran 1\nlinearize out np=4\necho $&length(time)\nsetplot tran1\n\
+                linearize out np = auto2n\necho $&length(time) $&out[7]";
+    let (_, shown) = run(text);
+    assert_eq!((shown.out.as_str(), shown.errors.len()), ("4\n8 9\n", 0));
 }
 
 #[test]

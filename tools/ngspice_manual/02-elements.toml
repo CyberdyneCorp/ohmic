@@ -11,14 +11,22 @@ d1 b 0 dm m=10
 .model dm d
 .op''' },
   { name = "Parameters of an element on its model", what = "Hold for each element that does not give them itself", deck = '''
-v1 a 0 2
+v1 a 0 2 ac 1
 r1 a b 1k
-l1 b c ind1 1u
+l1 b c lm
 r2 c 0 1k
 c1 c 0 cm
-.model ind1 l tc1=0.001 m=3
-.model cm c cap=3n m=2
-.tran 1n 5u''' },
+r3 a 0 rm
+.model lm l(ind=100u tc1=1m scale=2 dtemp=20)
+.model cm c(cap=3n tc1=1m scale=0.5 temp=80)
+.model rm r(r=1k ac=500)
+.ac dec 5 1k 10meg''' },
+  { name = "`m=` on a model of `R`, `C` or `L`", what = "The same for the number of equal elements", verdict = "better", why = "No effect in ngspice, although its manual lets a model have the parameters of its elements", deck = '''
+v1 a 0 2
+r1 a b 1k
+r2 b 0 rm
+.model rm r(r=1k m=2)
+.op''' },
   { name = "Bins", what = "Models with `lmin lmax wmin wmax`, of which the size chooses one", deck = '''
 v1 d 0 2
 v2 g 0 1.5
@@ -128,9 +136,9 @@ r2 b 0 rn
 .op''' },
   { name = "`kf= af= ef= wf= lf=` of the model", what = "Flicker noise", deck = '''
 v1 a 0 2 ac 1
-r1 a b 1k rm l=10u w=1u
+r1 a b 1k rm l=10u w=2u
 r2 b 0 1k
-.model rm r (kf=1e-12 af=2 ef=1 wf=1 lf=1)
+.model rm r (kf=1e-12 af=1.5 ef=1.3 wf=2 lf=0.5)
 .noise v(b) v1 dec 2 1 100k''' },
   { name = "`r='expression'`", what = "A value that follows voltages, currents, `time` and `temper`", deck = '''
 .param vt=0.5 r0=1k
@@ -169,7 +177,7 @@ c2 b 0 c=0.5u
   { name = "`m= scale= tc1= tc2= temp= dtemp=`", what = "As for a resistor", deck = '''
 v1 a 0 ac 1
 r1 a b 1k
-c1 b 0 1u m=2 scale=1.5 tc1=1m tc2=1u dtemp=30
+c1 b 0 1u m=2 scale=1.5 tc1=1m tc2=100u dtemp=30
 .ac dec 5 1 1k''' },
   { name = "`c` model", what = "The value from areas and edges", deck = '''
 v1 a 0 ac 1
@@ -211,7 +219,7 @@ l1 b 0 1mH
   { name = "`m= scale= tc1= tc2= temp= dtemp=`", what = "As for a resistor", deck = '''
 v1 a 0 ac 1
 r1 a b 1
-l1 b 0 1m m=2 scale=1.5 tc1=1m tc2=1u dtemp=30
+l1 b 0 1m m=2 scale=1.5 tc1=1m tc2=100u dtemp=30
 .ac dec 5 1 10k''' },
   { name = "`ind=` of the model", what = "The value of inductors that give none", deck = '''
 v1 a 0 ac 1

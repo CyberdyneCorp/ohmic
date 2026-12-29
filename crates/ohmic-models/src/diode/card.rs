@@ -220,7 +220,20 @@ impl DiodeCard {
         temperature: &InstanceTemperature,
         size: Size,
     ) -> SimResult<DiodeLaw> {
+        self.with_layers_at(name, temperature, temperature.kelvin(), size)
+    }
+
+    /// The same with the depletion layers at a temperature of their own, in kelvin. A hot junction
+    /// still conducts where the formula of its built-in potential has come to zero.
+    pub(super) fn with_layers_at(
+        &self,
+        name: &str,
+        temperature: &InstanceTemperature,
+        layers: f64,
+        size: Size,
+    ) -> SimResult<DiodeLaw> {
         let heating = temperature.heating(name, self.tnom)?;
+        let of_layers = Heating { actual: layers, ..heating };
         let vt = thermal_voltage(heating.actual);
         let area = size.area * size.multiplier;
         let edge = size.perimeter * size.multiplier;
@@ -264,8 +277,8 @@ impl DiodeCard {
             breakdown,
             early_breakdown,
             layers: [
-                self.layer(name, heating, self.bottom_layer, area)?,
-                self.layer(name, heating, self.side_layer, edge)?,
+                self.layer(name, of_layers, self.bottom_layer, area)?,
+                self.layer(name, of_layers, self.side_layer, edge)?,
             ],
             // A negative transit time would make the diode generate power.
             transit: self.transit * heating.polynomial(first, second).max(1e-3),

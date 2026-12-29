@@ -12,12 +12,12 @@ and what becomes of its example netlists in [another list](ngspice-examples.md).
 
 | Verdict | Meaning | Items |
 | --- | --- | --- |
-| same | Both programs give the same results | 518 |
-| better | The results differ, or only Ohmic has some, for a reason that speaks for Ohmic | 31 |
+| same | Both programs give the same results | 519 |
+| better | The results differ, or only Ohmic has some, for a reason that speaks for Ohmic | 34 |
 | different | They differ for another reason, or Ohmic wants it written in another way | 36 |
-| missing | Ohmic does not have it, and says so with an error or a warning | 64 |
+| missing | Ohmic does not have it, and says so with an error or a warning | 63 |
 | left out | The same, on purpose | 44 |
-| | | 693 |
+| all | | 696 |
 
 ## The netlist
 
@@ -133,6 +133,7 @@ and what becomes of its example netlists in [another list](ngspice-examples.md).
 | --- | --- | --- | --- | --- |
 | 3.2 | `m=` | The number of equal elements in parallel | same |  |
 | 3.2 | Parameters of an element on its model | Hold for each element that does not give them itself | same |  |
+| 3.2 | `m=` on a model of `R`, `C` or `L` | The same for the number of equal elements | better | No effect in ngspice, although its manual lets a model have the parameters of its elements |
 | 3.2 | Bins | Models with `lmin lmax wmin wmax`, of which the size chooses one | same |  |
 | 3.2 | `binoutermax` | Accepts a size on the outer edge of the last bin | same |  |
 | 3.2 | `off` | Starts the search for the operating point without current in the element | same |  |
@@ -313,12 +314,14 @@ and what becomes of its example netlists in [another list](ngspice-examples.md).
 | 7.2 | `D` of level 1 | The usual diode | same |  |
 | 7.2 | `pj=`, `jsw cjsw mjsw` | The edge of the junction | same |  |
 | 7.2 | `ikf ikr` | Large currents | same |  |
-| 7.2 | `isr nr` | Recombination | same |  |
+| 7.2 | `isr nr` | Recombination | better | In `.ac` ngspice does not have the slope of its own `.dc`, and in reverse its current does not grow with the depletion layer |
 | 7.2 | `eg xti` with a temperature | How the current follows the temperature | same |  |
 | 7.2 | `jtun jtunsw ntun` | Tunnelling | same |  |
 | 7.2 | `tlev tlevc trs1 tm1` | Other laws for the temperature | same |  |
 | 7.2 | Level 3 with `w= l=` | A junction with its size | same |  |
 | 7.2 | `thermal`, `rth0 cth0` | A diode that heats itself, with a node for its temperature | same |  |
+| 7.2 | `cth0` | How slowly such a diode becomes warm | same |  |
+| 7.2 | `thermal` in `.ac` | The response of a diode whose temperature follows | better | ngspice leaves out `cth0`, so the temperature follows at once at any frequency |
 | 7.2 | Soft recovery, `vp` | How gently the current of a switched diode ends | missing | An error; the charge of such a diode is that of its current |
 
 ## Bipolar transistors
@@ -603,14 +606,14 @@ and what becomes of its example netlists in [another list](ngspice-examples.md).
 | 11.4 | `deriv` | Slope | better | ngspice prints nothing |
 | 11.4 | `ac` with `vm vdb` | Over the frequency | same |  |
 | 11.4 | `dc` | Over a sweep | same |  |
-| 11.4 | `sp` | Over a spectrum | missing | An error; `meas sp` of a script works on a spectrum |
+| 11.4 | `sp` | Over a spectrum | missing | A warning; `meas sp` of a script works on a spectrum |
 
 ## Output of a batch run
 
 | Chapter | Item | What it does | Ohmic | Remark |
 | --- | --- | --- | --- | --- |
 | 11.6 | `.print tran` | A table | same |  |
-| 11.6 | `.print` without an analysis | A table for every analysis | missing | An error that asks for the analysis |
+| 11.6 | `.print` without an analysis | Left out, with a warning | same |  |
 | 11.6 | `.print v(a,b)` | A difference | same |  |
 | 11.6 | `.print par('...')` | An expression | same |  |
 | 11.6 | `.plot` | A drawing of letters | different | Ohmic prints the numbers as `.print` does; `ohmic tui` draws them |
@@ -843,7 +846,7 @@ and what becomes of its example netlists in [another list](ngspice-examples.md).
 | 13.7 | `inputdir` | The folder of the netlist | same |  |
 | 13.7 | `measureprec` | Digits of `meas` | same |  |
 | 13.7 | `mtimeavgwindow` | The window of `mtimeavg` | same |  |
-| 13.7 | `noclobber` | Files are not written over | same |  |
+| 13.7 | `noclobber` | `>` and `>>` leave existing files alone | same |  |
 | 13.7 | `noprintscale nobreak height width numdgt` | Shape of tables | same |  |
 | 13.7 | `nosort` | Order of `display` | same |  |
 | 13.7 | `oscompiled` | The system | same |  |

@@ -182,7 +182,7 @@ impl<'a> Interpreter<'a> {
             self.errors += 1;
             self.console.error("the circuit of `circbyline` has no `.end`, so it was not read");
         }
-        if let Some((_, time)) = self.waiting {
+        if let Some((_, time)) = self.waiting.filter(|_| self.simulator.is_waiting()) {
             self.warn(&format!(
                 "a transient analysis still waits at {time:e} s; `resume` goes on with it"
             ));
@@ -416,10 +416,21 @@ impl<'a> Interpreter<'a> {
 
     /// Runs a command after putting what an alias stands for in its place.
     fn command(&mut self, line: &Line) -> Flow {
-        let Some(meaning) = self.aliases.get(line.keyword()) else { return self.execute(line) };
-        let text = format!("{meaning} {}", line.arguments());
-        let meant = Line { text, place: line.place.clone() };
-        clean(&[meant]).first().map_or(Flow::Next, |line| self.execute(line))
+        let mut line = line.clone();
+        // A meaning may begin with another alias, or with the command that has its name.
+        for _ in 0..=self.aliases.len() {
+            let keyword = line.keyword().to_owned();
+            let Some(meaning) = self.aliases.get(&keyword) else { return self.execute(&line) };
+            let text = format!("{meaning} {}", line.arguments());
+            let meant = Line { text, place: line.place.clone() };
+            let Some(meant) = clean(&[meant]).pop() else { return Flow::Next };
+            line = meant;
+            if line.keyword() == keyword {
+                return self.execute(&line);
+            }
+        }
+        self.fail(&line, "the alias leads back to itself");
+        Flow::Next
     }
 
     fn execute(&mut self, line: &Line) -> Flow {
