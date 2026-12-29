@@ -137,6 +137,12 @@ fn every_outcome_has_its_exit_code() {
         assert_eq!(code("usage", ".limit x min=1", more).0, 2, "{more:?}");
     }
     assert_eq!(verify(&["missing.spec"]).0, 2);
+    // A measurement with the name of a column.
+    let path = files("names", ".limit corner min=1", &netlist.replace(" x ", " corner "));
+    let points = scratch("names.csv").display().to_string();
+    assert_eq!(verify(&[&path, "--points", &points]).0, 0);
+    let text = std::fs::read_to_string(points).unwrap();
+    assert!(text.starts_with("sample,condition,corner,meas(corner),good\n"), "{text}");
     // Files that were read stay as they are.
     let path = files("kept", ".limit x min=1", netlist);
     let deck = scratch("kept.cir").display().to_string();

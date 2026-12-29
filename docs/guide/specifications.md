@@ -160,7 +160,7 @@ Without `.samples`, a netlist with random functions gives one random circuit und
 | --- | --- |
 | `-o`, `--output FILE` | Write the results to a `.json` file, a `.csv` file with a row for each limit under each condition, or an `.xml` file in the format of JUnit, which CI servers show. Repeat it for several files |
 | `--json` | Print the JSON in place of the text |
-| `--points FILE` | Write a CSV file with the measured values of every point, for a histogram |
+| `--points FILE` | Write a CSV file with the measured values of every point, for a histogram. A measurement with the name of another column appears as `meas(name)` |
 | `--waveforms FILE` | Write a [raw file](command-line.md#output-files) with the waveforms of every point. It is large with many points |
 | `--condition N`, `--sample N` | Run only this condition or this sample |
 | `--seed N` | Take another seed |

@@ -346,7 +346,14 @@ impl PointColumns {
 
     pub(crate) fn head(&self, out: &mut dyn Write) -> SimResult<()> {
         let mut cells = ["sample", "condition", "corner"].map(str::to_owned).to_vec();
-        cells.extend(self.values.iter().chain(&self.measurements).cloned());
+        cells.extend(self.values.iter().cloned());
+        // A measurement may have the name of a parameter, or of a column of ours.
+        let name = |name: &String| {
+            let is_taken = name == "good" || cells.contains(name);
+            if is_taken { format!("meas({name})") } else { name.clone() }
+        };
+        let measurements: Vec<String> = self.measurements.iter().map(name).collect();
+        cells.extend(measurements);
         cells.push("good".to_owned());
         line(out, &cells)
     }

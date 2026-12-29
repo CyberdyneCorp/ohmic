@@ -8,6 +8,6 @@ R1  in  out {agauss(1k, 30*spread, 3)}
 C1  out 0   {agauss(100n, 6n*spread, 3)}
 
 .ac dec 100 100 100k
-.meas ac corner when vm(out)=0.70710678
+.meas ac cutoff when vm(out)=0.70710678
 .meas ac stop find vdb(out) at=10k
 .end
