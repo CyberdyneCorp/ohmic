@@ -88,14 +88,23 @@ impl Elaborator {
         values.first().is_none_or(|value| self.scopes.number(scope, value) != Some(0.0))
     }
 
+    /// `acct` and `seedinfo`, which not every program shows.
+    fn set_statistic(&mut self, scope: ScopeId, name: &Word, values: &[Value]) {
+        let is_on = self.is_on(scope, values);
+        let option = name.text.as_str();
+        if !self.scopes.context.shows_statistics {
+            let message = format!("the option `{option}` only has an effect in `ohmic run`");
+            return self.scopes.warn(code::OPTION_IGNORED, message, name.span);
+        }
+        match option {
+            "acct" => self.requests.shows_usage = is_on,
+            _ => self.requests.shows_seed = is_on,
+        }
+    }
+
     fn set_option(&mut self, scope: ScopeId, name: &Word, values: &[Value]) {
         let option = name.text.as_str();
-        let is_statistic = matches!(option, "acct" | "seedinfo");
         match option {
-            _ if is_statistic && !self.scopes.context.shows_statistics => {
-                let message = format!("the option `{option}` only has an effect in `ohmic run`");
-                return self.scopes.warn(code::OPTION_IGNORED, message, name.span);
-            }
             // It was set before any expression was evaluated.
             "seed" => return,
             "dialect" => return self.check_dialect(name, values),
@@ -106,8 +115,7 @@ impl Elaborator {
             "reltol" | "abstol" | "vntol" | "chgtol" | "trtol" | "gmin" | "itl1" | "itl2"
             | "itl4" | "maxord" | "temp" | "tnom" | "wnflag" | "scale" | "xmu" | "ramptime" => {}
             "interp" => return self.options.even_times = self.is_on(scope, values),
-            "acct" => return self.requests.shows_usage = self.is_on(scope, values),
-            "seedinfo" => return self.requests.shows_seed = self.is_on(scope, values),
+            "acct" | "seedinfo" => return self.set_statistic(scope, name, values),
             "autostop" => {
                 return self.requests.stops_when_measured = self.is_on(scope, values);
             }
