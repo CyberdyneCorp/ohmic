@@ -727,7 +727,8 @@ fn deep_and_large_hierarchies_end() {
     assert!(found[0].starts_with("VA005 the modules inside each other are too large"), "{found:?}");
     assert!(start.elapsed() < std::time::Duration::from_secs(10), "{:?}", start.elapsed());
     // Few names with much code. The message shows an instance and not the code inside it.
-    let long = "V(p, n) / r;\n".to_owned() + &"analog I(p, n) <+ 0 * V(p, n);\n".repeat(1000);
+    let more = "I(p, n) <+ 0 * V(p, n);\n".repeat(1000);
+    let long = format!("V(p, n) / r;\nanalog begin\n{more}end\n");
     let own = chain(12, 2).replace("V(p, n) / r;\n", &long);
     let found = problems(&own, &netlist(12));
     let line = found[0].strip_prefix("VA005 the modules inside each other are too large own.va:");
