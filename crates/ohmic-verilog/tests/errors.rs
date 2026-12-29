@@ -116,6 +116,9 @@ fn mistakes_have_a_place_and_a_reason() {
         ("wire begin;", "VA006", "reserved"),
         ("foo f(r);", "VA008", "no module `foo`"),
         ("initial foo(r);", "VA008", "no function or task"),
+        // The search for these once went around in a circle.
+        ("initial begin : b reg q; b.q; end", "VA008", "no function or task `b.q`"),
+        ("initial begin : b reg q; disable b.q; end", "VA008", "no block or task `b.q`"),
         ("reg [r:0] x;", "VA015", "constant"),
         ("reg [70000:0] x;", "VA005", "65536"),
         ("initial v[1:3] = 0;", "VA015", "wrong way"),

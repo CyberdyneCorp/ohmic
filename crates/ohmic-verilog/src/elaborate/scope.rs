@@ -221,7 +221,8 @@ impl Elaborator<'_> {
                 self.listed(scope, word)?;
                 return Ok((id, symbol.clone()));
             }
-            at = self.scope(id).parent;
+            // A path such as `block.i` leads down, so go on above where the search began.
+            at = at.and_then(|at| self.scope(at).parent);
         }
         let message = format!("there is no function or task `{}` here", word.text);
         Err(Problem::error(code::UNKNOWN_NAME, word.place, message).into())

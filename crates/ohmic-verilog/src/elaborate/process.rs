@@ -243,7 +243,8 @@ impl Elaborator<'_> {
                 // Nobody uses this task.
                 return Ok(Vec::new());
             }
-            at = self.scope(home).parent;
+            // As in `find_routine`.
+            at = at.and_then(|at| self.scope(at).parent);
         }
         let message = format!("there is no block or task `{}` here", word.text);
         Err(Problem::error(code::UNKNOWN_NAME, word.place, message).into())
