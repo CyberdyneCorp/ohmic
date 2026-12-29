@@ -102,6 +102,7 @@ impl Material {
                 gap_slope: 5.405e-4,
                 gap_reference: 204.0,
                 lifetime: [1e-7, 1e-7],
+                lifetime_reference: [5e16, 5e16],
                 auger: [2.8e-31, 9.9e-32],
                 ..silicon
             },

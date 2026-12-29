@@ -30,6 +30,7 @@ export const EXAMPLE_GROUPS: [ExampleGroup, Entry[]][] = [
       ["common_emitter.cir", "Bias point and frequency response of a transistor stage."],
       ["doped_diode.cir", "A diode from its doping alone, and the charge that leaves it when it turns off."],
       ["doped_transistor.cir", "The gain of a bipolar transistor from its doping, and how it falls at large currents."],
+      ["doped_mosfet.cir", "The current of a MOSFET from its oxide and doping in two dimensions, below and above threshold."],
       ["cmos_inverter.cir", "Transfer curve, switching point and delays of two MOSFETs."],
       ["level3_inverter.cir", "An inverter with transistors of level 3, as in most vendor libraries."],
       ["bsim2_inverter.cir", "An inverter with BSIM2 transistors, for old cards of about 1 um."],

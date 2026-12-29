@@ -21,9 +21,9 @@ These are errors that name the statement, unless noted.
   [IGBT](netlist.md#igbts) nor the [GaAs transistor `B`](netlist.md#gaas-transistors-of-pspice) of PSpice, which Ohmic has.
   Diodes have levels 1 and 3, the latter without metal and polysilicon over the junction: `lm lp wm wp xm xp xw` must
   be zero.
-- Device simulation of CIDER in two dimensions: `numd` and `nbjt` of level 2, and `numos`. [Diodes](netlist.md#diodes-from-their-doping) and
-  [bipolar transistors](netlist.md#transistors-from-their-doping) in one dimension work, but without files: doping from SUPREM-3 is an error, and
-  `save`, `print` and `ic.file` give a warning.
+- The files of CIDER. [Diodes](netlist.md#diodes-from-their-doping), [bipolar transistors](netlist.md#transistors-from-their-doping) and
+  [MOSFETs](netlist.md#devices-in-two-dimensions) from their doping work, but doping from SUPREM-3 is an error, and
+  `save`, `print` and `ic.file` give a warning. `onecarrier` gives a warning, too: both carriers are always solved.
 - [Transfer functions](netlist.md#transfer-functions) other than ratios of polynomials with a delay.
 - Device quantities such as `@m1[gm]`, and expressions, in the results of `.tf`, `.sens`, `.pz`, `.sp`, `.pss`, `.hb`,
   `.pnoise` and `.loadpull`, and expressions of noise results, as in `onoise_spectrum*2`. These give a warning.
@@ -321,7 +321,7 @@ not row by row.
 
 ### Diodes and transistors from their doping
 
-ngspice has `numd` and `nbjt` only in builds with `--enable-cider`. All 21 examples in one dimension run. Voltages of its logic gates agree within
+ngspice has `numd`, `nbjt` and `numos` only in builds with `--enable-cider`. All 21 examples in one dimension run. Voltages of its logic gates agree within
 1e-3 for most of the time and 4e-2 where they switch, and `.ac` within 4e-4. Of 389 random transistors, half of the currents above 1 pA agree within
 5e-4 and 99 of 100 within 1.2e-2, with the same constants, mesh and equations. The oscillators have the same amplitude and period; when
 they start depends on the time steps, in ngspice as well. These differ:
@@ -345,6 +345,32 @@ they start depends on the time steps, in ngspice as well. These differ:
 | Mobility of `majority` holes and `minority` electrons | Not used in one dimension, silently | The same, with a warning if a card sets it |
 | Files of `output` | Written | Not written, with a warning. `save` of an element is an error |
 | `@d1[id]` during `.tran` | The present value | None, with a warning |
+
+### Devices in two dimensions
+
+All examples of CIDER with `numd` and `nbjt` of level 2 and with `numos` run, except `parallel/ringosc.1u.cir`, which came to no end in 14 minutes in
+either program; the [design](../../crates/ohmic-tcad/DESIGN.md#the-examples-of-ngspice) lists the times and
+differences. Of 150 random diodes and bipolar transistors, half of the currents agree within 1e-5 and 90 of 100 within 1.4e-3; of 50 random MOSFETs, within 3e-4 and 2.3e-3.
+One structure that snaps back at 3 V has a state in ngspice and "no convergence" here. These differ:
+
+| Subject | ngspice | Ohmic |
+| --- | --- | --- |
+| `onecarrier`, in most MOS examples | The majority carriers of the bulk have no equation, which saves time. Fast currents then differ from its own solution with both: the current of the bulk by a factor of 3 in the first picosecond of `passq.cir` | Always both carriers, with a warning. Agrees with ngspice without `onecarrier` within about 1e-3 |
+| Conductance of the base of an `nbjt` in `.ac` | Disagrees with the difference of its own `.dc` | Agrees with its `.dc` |
+| Recombination at a surface, `sn` and `sp` | Half of what theory gives, and only where `domain` and `neighbor` come in one order | That of theory, in either order |
+| `layer.width` | In cm, although its manual says um. Multiply by 1e4 for Ohmic | In um |
+| Surface mobility `mus` | Only in the first analysis. A second `op` uses the mobility of the bulk | In every analysis |
+| Cells of a surface layer beside a contact | Belong to the layer | Keep the mobility of the bulk. Up to 2.3 % of the current in a test |
+| `fieldmob` in a surface layer below its first cell | Up to 1 % more current for holes, and 0.1 % for electrons | By the field along each edge |
+| A layer with the depth 0, where the doping varies along it | Up to 1 % less or more current | The Debye length of each column |
+| A contact whose last node touches an oxide beside it | That node hardly conducts: 6 % less current than a network of resistors in one film | Within 0.1 % of the network |
+| An edge of a profile or contact exactly on a line of the mesh | The last bit decides, and `0.600` is another number than `0.6` | The last bit decides, as for `0.6` |
+| `avalanche` where the mesh is coarse | Fewer pairs: at the drain of a MOSFET with steps of 0.12 um a hundredth at 3 V and a sixth at 6 V, at a collector with steps of 0.05 um 19 % less. With steps of 0.01 um at the drain both programs agree within 3 % | More, but still an eighth of those on the finer mesh at 3 V |
+| Avalanche breakdown behind a resistor, in one test | No convergence | The voltage stays at 29 V up to a source of 60 V |
+| `qf` at an interface | No effect | A charge that moves the threshold |
+| `lat.lin` | Constant beside the box | Falls off to zero |
+| `lat.erfc` beside a Gaussian profile | Cut off at some distance | Goes on |
+| `ascii` profiles | Cannot be read | Read |
 
 ## Scripts
 

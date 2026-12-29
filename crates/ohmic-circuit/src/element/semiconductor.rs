@@ -92,7 +92,7 @@ fn shape(letter: char, dialect: Dialect) -> Shape {
         _ => Shape {
             kind: ElementKind::Mosfet,
             nodes: (3, 7),
-            models: &["nmos", "pmos", "vdmosn", "vdmosp"],
+            models: &["nmos", "pmos", "vdmosn", "vdmosp", "numos"],
             accepted: Accepted {
                 numbers: &[
                     "l", "w", "ad", "as", "pd", "ps", "nrd", "nrs", "m", "icvds", "icvgs", "icvbs",
@@ -145,9 +145,33 @@ const NUMERICAL_TRANSISTOR: Accepted = Accepted {
     flags: &["off"],
 };
 
+/// The same in two dimensions, where a device has a width.
+const PLANE_DIODE: Accepted =
+    Accepted { numbers: &["area", "w", "m", "ic", "temp", "dtemp"], ..NUMERICAL_DIODE };
+const PLANE_TRANSISTOR: Accepted = Accepted {
+    numbers: &["area", "w", "m", "icvbe", "icvce", "temp", "dtemp"],
+    ..NUMERICAL_TRANSISTOR
+};
+
+const PLANE_MOSFET: Accepted = Accepted {
+    numbers: &["l", "w", "area", "m", "icvds", "icvgs", "icvbs", "temp", "dtemp"],
+    ..NUMERICAL_TRANSISTOR
+};
+
+/// Whether the model has more than one dimension.
+fn is_plane(model: &ModelCard) -> bool {
+    model.params.number("level").is_some_and(|level| level != 1.0)
+}
+
 /// Whether the model is a vertical power MOSFET.
 fn is_power(model: &ModelCard) -> bool {
     matches!(model.kind.as_str(), "vdmosn" | "vdmosp")
+}
+
+/// Whether an element has diffusions with a number of squares.
+fn has_squares(letter: char, model: &ModelCard) -> bool {
+    let is_foreign = ohmic_bsim::instance_names(model).is_some() || ohmic_hisim::is_hisim(model);
+    letter == 'm' && !is_foreign && !is_power(model) && !ohmic_tcad::is_numerical(model)
 }
 
 /// The levels of a bipolar transistor whose temperature can be a node: VBIC and HICUM.
@@ -170,6 +194,9 @@ fn accepted_with(model: &ModelCard, usual: Accepted) -> Accepted {
         None if ohmic_hicum::is_hicum(model) => Accepted { numbers: ohmic_hicum::NUMBERS, ..usual },
         None if model.kind == "nigbt" => IGBT,
         None if is_unified(model) => UNIFIED,
+        None if model.kind == "numos" => PLANE_MOSFET,
+        None if model.kind == "numd" && is_plane(model) => PLANE_DIODE,
+        None if model.kind == "nbjt" && is_plane(model) => PLANE_TRANSISTOR,
         None if model.kind == "numd" => NUMERICAL_DIODE,
         None if model.kind == "nbjt" => NUMERICAL_TRANSISTOR,
         None => usual,
@@ -230,10 +257,10 @@ impl Elaborator {
             // There `.option scale` counts for the sizes on the card, too.
             defaults.apply_sizes(&mut params);
         }
-        to_metres(parts.letter, &mut params, self.scale);
-        let is_foreign =
-            ohmic_bsim::instance_names(&model).is_some() || ohmic_hisim::is_hisim(&model);
-        if parts.letter == 'm' && !is_power(&model) && !is_foreign {
+        if !ohmic_tcad::is_numerical(&model) {
+            to_metres(parts.letter, &mut params, self.scale);
+        }
+        if has_squares(parts.letter, &model) {
             self.scopes.set_squares(&mut params);
             self.additions.size(&mut params, &model.params);
         }
@@ -277,8 +304,7 @@ impl Elaborator {
             }
             'd' => self.check_heated_diode(parts, terminals.len(), model),
             _ if model.kind == "nbjt" && terminals.len() != 3 => {
-                let message = "a numerical transistor in one dimension has three nodes: \
-                               collector, base and emitter";
+                let message = "a numerical transistor has three nodes: collector, base and emitter";
                 self.scopes.error(code::INCOMPLETE_ELEMENT, message, parts.span);
                 None
             }

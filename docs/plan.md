@@ -44,7 +44,7 @@ Dependencies point down only.
 | 1 | `ohmic-device` | The device trait, stamps, parameter descriptors, conformance tests |
 | 2 | `ohmic-models` | Built-in devices |
 | 3 | `ohmic-bsim` | BSIM1 to BSIM4 and BSIMSOI, on the parts that `ohmic_models::kit` shares |
-| 3 | `ohmic-tcad` | Devices simulated from their doping, as in CIDER: [design](../crates/ohmic-tcad/DESIGN.md). Diodes and bipolar transistors in one dimension so far |
+| 3 | `ohmic-tcad` | Devices simulated from their doping, as in CIDER: [design](../crates/ohmic-tcad/DESIGN.md). Diodes and bipolar transistors in one and two dimensions, and MOSFETs |
 | 4 | `ohmic-circuit` | Parameters, subcircuits, model lookup, compiled circuit |
 | 5 | `ohmic-engine` | Newton, integration, analyses |
 | 6 | `ohmic-rf` | Periodic steady state by shooting and by harmonic balance |
@@ -482,7 +482,7 @@ The first error of the 342 netlists that failed in Ohmic at the third count, by 
 
 | Reason | Netlists | Of these ngspice runs |
 | --- | --- | --- |
-| Device simulation of CIDER: `nbjt`, `numos`, `numd`. The 21 with diodes and bipolar transistors in one dimension run since | 57 | 0 |
+| Device simulation of CIDER: `nbjt`, `numos`, `numd`. All run since, except where the [design](../crates/ohmic-tcad/DESIGN.md#the-examples-of-ngspice) says otherwise | 57 | 0 |
 | An `N` or `A` element whose compiled model is loaded elsewhere, or not at all | 40 | 0 |
 | A model that Ohmic does not have: BSIM-SOI, BSIM1, BSIM2 and HICUM built in, MESA and HFET | 38 | 32 |
 | Nothing to simulate: a part of a netlist, or a script without an analysis | 35 | 3 |
@@ -556,5 +556,5 @@ they stay out of distributions until their origin is confirmed.
 | HiSIM2 and HiSIM_HV 2.2.0 | Derived from the files of Hiroshima University and STARC under their terms, in `ohmic-hisim` |
 | An interface for C, which KiCad needs to use Ohmic in place of ngspice | Not built. It needs a crate with `unsafe` |
 | HiSIM_HV 1.2.4, whose terms add a prescribed notice, duties on export and a promise about patents | Left out |
-| CIDER, SOI3, NDEV, Tcl, X11 plots | CIDER in rounds: diodes in one dimension are done, then transistors, two dimensions and MOS. The others left out |
+| CIDER, SOI3, NDEV, Tcl, X11 plots | CIDER in rounds: one dimension, two dimensions and MOS are done, files with the inside of devices are left. The others left out |
 | Classes, random values and UVM in SystemVerilog | [Not built](#classes-and-random-values-in-systemverilog) until a user has a test bench that needs them |

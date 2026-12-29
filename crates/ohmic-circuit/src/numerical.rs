@@ -33,7 +33,8 @@ pub(crate) fn build(
 }
 
 /// Quantities that do not depend on the unknowns within a device.
-const ALWAYS_KNOWN: [&str; 4] = ["area", "m", "temp", "vd"];
+const ALWAYS_KNOWN: [&str; 10] =
+    ["area", "m", "temp", "vd", "vbe", "vce", "vbc", "vds", "vgs", "vbs"];
 
 /// Whether results of an analysis contain noise.
 fn has_noise(analysis: &AnalysisSpec) -> bool {
