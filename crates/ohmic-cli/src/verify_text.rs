@@ -166,6 +166,12 @@ fn spread(verification: &Verification, report: &Report, sampling: &Sampling) -> 
         rows.push(row);
     }
     let mut out = format!("\nSpread of the samples\n{}", table(&rows, &[2, 4, 5, 6]));
+    let mut tallies = report.limits.iter().flat_map(|limit| &limit.tallies);
+    if tallies.all(|(_, tally)| tally.count > 1 && tally.deviation() == Some(0.0)) {
+        out.push_str(
+            "  Every sample gave the same values. Does the netlist use functions such as agauss?\n",
+        );
+    }
     if left_out > 0 {
         out.push_str(
             "  Samples without a value count as failed. They are not in mean, std dev and Cpk.\n",

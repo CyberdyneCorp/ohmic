@@ -155,3 +155,29 @@ fn a_point_without_convergence_is_named() {
     assert!(out.contains("1 of 2 points gave no results, and counts as failed:"), "{out}");
     assert!(out.contains("  condition 1 (r=1): op: "), "{out}");
 }
+
+/// Every block `file=` of the guide is a file, and every block `output=` is what the program prints
+/// for a specification among them.
+#[test]
+fn the_guide_shows_what_the_program_prints() {
+    let page = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/guide/specifications.md");
+    let text = std::fs::read_to_string(page).unwrap();
+    let mut shown = 0;
+    let folder = scratch("guide");
+    std::fs::create_dir_all(&folder).unwrap();
+    for block in text.split("\n```").filter(|block| !block.starts_with('\n')) {
+        let (first, content) = block.split_once('\n').unwrap_or_default();
+        if let Some((_, name)) = first.split_once(" file=") {
+            std::fs::write(folder.join(name), format!("{content}\n")).unwrap();
+        } else if let Some((_, name)) = first.split_once(" output=") {
+            let program = Command::new(env!("CARGO_BIN_EXE_ohmic"))
+                .current_dir(&folder)
+                .args(["verify", name])
+                .output()
+                .unwrap();
+            assert_eq!(String::from_utf8_lossy(&program.stdout), format!("{content}\n"), "{name}");
+            shown += 1;
+        }
+    }
+    assert_eq!(shown, 2);
+}

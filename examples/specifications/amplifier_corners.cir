@@ -2,7 +2,7 @@ Two-stage CMOS amplifier, measured without feedback
 * L1 closes the loop for the operating point only, and C1 grounds the other input for signals, so
 * that v(out) is the gain of the amplifier alone. amplifier_corners.spec has its limits.
 .param supply=3.3
-.lib process.lib tt
+.lib "process.lib" tt
 
 Vdd vdd 0 {supply}
 Vin in 0 dc {supply/2} ac 1

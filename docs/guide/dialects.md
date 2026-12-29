@@ -234,7 +234,7 @@ is `SMODEL`, a line from S-parameters.
 | Ideal diode: `Ron`, `Roff`, `Vfwd`, `Vrev`, `Rrev`, `Epsilon`, `Revepsilon` | – | – | Yes |
 | Ideal diode with `Ilimit`, `Revilimit` | – | – | Error |
 | `AKO:name` | – | Yes | Yes |
-| `DEV` and `LOT` tolerances | – | Warning; the nominal values are used | The same |
+| `DEV` and `LOT` tolerances | – | Warning; the nominal values are used. For a [yield](specifications.md#yield), write random functions into the parameters | The same |
 | `T_MEASURED`, `T_ABS`, `T_REL_GLOBAL`, `T_REL_LOCAL` | – | Yes | Yes |
 | `L` and `W` on the card of a MOSFET | Yes | Yes | Yes |
 | Bin of a BSIM4 transistor by the width of one finger, `wnflag=1` | The default | – | – |

@@ -7,6 +7,10 @@ the crates. All crates have the same version.
 
 ### Added
 
+- `ohmic verify` for specification files: limits for measurements over corners, temperatures and other values, and the yield of random circuits with its confidence
+  interval, see [the guide](docs/guide/specifications.md). It writes text, JSON, CSV and JUnit, and has exit code 3 for a missed limit. The same in Rust as
+  `ohmic_session::verify` and in Python as `ohmic.verify`.
+- `Variation::sections` and `Variation::sample` for programs in Rust: other sections of the libraries, and random circuits, as points of a sweep.
 - The [manual of ngspice, item by item](docs/ngspice-manual.md): what Ohmic does with each element, statement, command, variable and code model, checked by
   small netlists in both programs.
 - Scripts: `stop`, `resume`, `step`, `status` and `delete` for transient analyses; `spec`, `diff`, `alias`, `begin`, `strstr`, `strslice`, `shift`,

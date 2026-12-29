@@ -111,6 +111,8 @@ A new analysis, `reset` or another circuit ends the paused one.
 
 ## Random circuits
 
+For the share of random circuits that keep some limits, a [specification](specifications.md#yield) needs no script.
+
 `reset` and `mc_source` give the [random functions](netlist.md#random-values) of the netlist new values, and so does
 `source`. After `setseed 5` the values start again from that seed, at the next of these commands. With
 `.options seed=5` in the netlist they are always the same.
