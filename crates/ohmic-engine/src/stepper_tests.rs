@@ -1,5 +1,7 @@
 use ohmic_device::{Batch, Circuit, DeviceModel};
-use ohmic_device::{CircuitLayout, DeviceBatch, EvalContext, NoiseSource, Options, Stamps};
+use ohmic_device::{
+    CircuitLayout, DeviceBatch, EvalContext, NoiseSource, Options, Ratings, Stamps,
+};
 
 use super::*;
 
@@ -29,6 +31,8 @@ fn circuit(corners: &[f64]) -> Circuit {
         initial_conditions: Vec::new(),
         events: None,
         detached: None,
+        ratings: Ratings::default(),
+        identity: 0,
     }
 }
 

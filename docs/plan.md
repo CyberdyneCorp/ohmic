@@ -408,12 +408,11 @@ A device can give its unknowns and their equations a size of their own ([guide](
 [The manual of ngspice, item by item](ngspice-manual.md) has a verdict for each of its elements, statements, commands and variables, and small netlists in both
 programs decide on it. `just ngspice-manual check` runs them again. What Ohmic lacks is an error or a warning there. Still open, the most useful first:
 
-- Statements: `.option autostop` and `interp`, `.probe` of currents, voltages and powers of devices, `.incpslt`, and `var` and `vec` in parameters.
-- Scripts: `show` and `showmod`, `snsave` and `snload`, `altermod ... file=`, `trace`, and `set auto_bridge` with other bridges.
-- Devices: soft recovery of diodes (`vp`), noise of resistors whose value is an expression, and ratings (`warn`).
-- Sound files as sources and results.
+- Devices: soft recovery of diodes (`vp`).
 
-The rest are statistics, help, messages, and variables of the terminal, the drawing windows and the raw files of ngspice.
+Left out for now: `.incpslt`, because subcircuits, expressions and models all follow the one dialect of a netlist, and sound files.
+
+The rest are messages and variables of the terminal, the drawing windows and the raw files of ngspice.
 
 ### Classes and random values in SystemVerilog
 

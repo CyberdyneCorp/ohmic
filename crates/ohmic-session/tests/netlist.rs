@@ -3,7 +3,7 @@
 #![allow(clippy::unwrap_used, clippy::panic, reason = "a test fails by panicking")]
 
 use ohmic_base::{CancelToken, SimError};
-use ohmic_results::Table;
+use ohmic_results::{MemorySink, Run, Silent, Table};
 use ohmic_session::{BatchSettings, DeviceSetting, PointOutcome, Session, Variation, select};
 
 const DIVIDER: &str = "\
@@ -416,4 +416,23 @@ fn columns_without_a_name_can_be_left_out_of_memory() {
     assert_eq!((&few.measurements, &few.fourier), (&all.measurements, &all.fourier));
     let saves = &session.deck().saves;
     assert_eq!(select(&few.tables[0], saves).unwrap(), select(&all.tables[0], saves).unwrap());
+}
+
+/// ngspice 47 has `f` in `par`, too: 2.99969.
+#[test]
+fn measurements_use_the_functions_of_the_netlist() {
+    let text = "test\n.func f(x,y) {x*y+p}\n.param p=1\nV1 a 0 sin(0 1 1meg)\nR1 a 0 1k\n\
+                .meas tran m max par('f(v(a),2)')\n.meas tran n param='f(m,3)'\n.tran 10n 2u\n.end\n";
+    let (session, loaded) = Session::parse("test.cir".into(), text.to_owned(), &[]);
+    assert_eq!(loaded.diagnostics, []);
+    let mut session = session.unwrap();
+    let mut sink = MemorySink::default();
+    let cancel = CancelToken::default();
+    let mut run = Run { sink: &mut sink, observer: &mut Silent, cancel: &cancel };
+    let analysis = session.analyses()[0].clone();
+    session.run(&analysis, &mut run).unwrap();
+    let (measured, _) = session.measure(&sink.into_tables());
+    let m = measured[0].value.clone().unwrap();
+    assert!((m - 2.99969).abs() < 1e-3, "{m}");
+    assert_eq!(measured[1].value, Ok(3.0 * m + 1.0));
 }

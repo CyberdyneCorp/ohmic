@@ -60,7 +60,7 @@ v2 b 0 dc 0 ac 0 portnum 2
 r1 a b 30
 c1 b 0 1n
 .sp dec 3 1meg 100meg''' },
-  { name = "`file= snd`", verdict = "missing", why = "Convert the file to numbers for `filesource`", item = "dc 0 file in.wav snd(0 0 0.5 0 0 32)", what = "The waveform of a sound file" },
+  { name = "`file= snd`", verdict = "left out", why = "Sound files need a reader of their formats, and few circuits use them; convert the file to numbers for `filesource`", item = "dc 0 file in.wav snd(0 0 0.5 0 0 32)", what = "The waveform of a sound file" },
 ]
 
 [[group]]
@@ -150,7 +150,7 @@ b3 c 0 v=6.283e3/(hertz+6.283e3)*v(a)
 r1 b 0 10
 r2 c 0 10
 .ac lin 10 100 1k''' },
-  { name = "`i(device)`", verdict = "missing", why = "Put a voltage source of 0 V in series", what = "The current of any element, not only of voltage sources", deck = '''
+  { name = "`i(device)`", what = "The current of any element, not only of voltage sources", deck = '''
 v1 a 0 2
 r2 a 0 1k
 b1 b 0 v=1k*i(r2)

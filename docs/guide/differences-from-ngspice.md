@@ -7,7 +7,7 @@ each of the [example netlists of ngspice](../ngspice-examples.md), and a third o
 
 These are errors that name the statement, unless noted.
 
-- In [scripts](scripts.md): drawing, text in backquotes, and less common commands, such as `show`, `trace`, `snsave` and `snload`.
+- In [scripts](scripts.md): drawing, text in backquotes, and less common commands, such as `iprint` and `aspice`.
 - The XSPICE code models `d_process`, which starts another program, and `d_cosim`, which loads machine code. A
   [digital module in Verilog](verilog.md) needs neither. Ohmic has the [others](mixed-signal.md), without
   `model=1` of `mlin`, `model=2` and `3` of `cpmlin` and `msopen_model=2`, which have no published meaning there.
@@ -33,8 +33,10 @@ These are errors that name the statement, unless noted.
 | Input | ngspice | Ohmic |
 | --- | --- | --- |
 | `1k5` | Reads 1k | Error |
-| Unknown model or instance parameter | Often a warning | Error. Ratings such as `vds_max`, `rth0`, and data sheet entries such as `mfg` give a warning, since they cannot change the result |
-| `pre_set auto_bridge_...` and files with bridges for a `family` | Choose other [bridges between digital and analog nodes](mixed-signal.md#ports) | No effect, with a warning: write the bridges as `A` elements |
+| Unknown model or instance parameter | Often a warning | Error. Ratings such as `vds_max` without [`.option warn=1`](accuracy.md#ratings-of-devices), `rth0`, and data sheet entries such as `mfg` give a warning, since they cannot change the result |
+| `auto_bridge_parm_d` | Does not find the parameter, and takes 3.3 V | The parameter gives the voltage of a 1 at [automatic bridges](mixed-signal.md#ports) |
+| Digital node that gates and a source such as `E` read, with nothing analog there | A `bidi_bridge` with a singular matrix at the operating point, and 0 V | A `dac_bridge` |
+| `family` in the `.model` of a gate, with `auto_bridge_...` | Crashed in both trials | Chooses the bridge |
 | `adc_bridge` and so on at a node that is digital and analog, without a parameter `vcc` | 3.3 V, silently | 3.3 V, with a warning |
 | The same in subcircuits with different values of `vcc` | All bridges of one kind have the voltage of the first | Each has that of the first element at its node |
 | A node that only the ports of subcircuits name | Left out of the results | 0 V, with a warning |
@@ -47,6 +49,15 @@ These are errors that name the statement, unless noted.
 | BSIM4 `nf` above 100000 | Accepted. With `sa` and `sb` the time grows with `nf` | Error |
 | `alter` of `l` or `w` of a transistor with a [binned model](netlist.md#models-in-bins) | Changes to another bin, or goes on without a fitting one | Error when the size leaves the bin |
 | `agauss` or `gauss` with a negative `sigma` | The nominal value | Error |
+| `.option autostop` with a window such as `max v(a) from=1u to=3u`, or with `rise=last` | Goes on to the stop time for the window, and stops at the first event for `last` | Stops after the window, and goes on to the stop time for `last` |
+| `.option autostop` without `.meas` | Stops after two points | Has no effect |
+| `.option warn=1` with parallel diodes, or `rth0` in a diode | Compares the current of all diodes with the rating of one; the power is shown as `inf` | Each diode has its share, and the power is a number |
+| `.probe p(x1)` of a subcircuit some of whose current goes to ground inside | Measures the voltages from their mean, which is wrong when the currents do not add up to zero | Measures them from ground |
+| `altermod dm file = name` | Leaves the first parameter of the card out | Takes all |
+| `.meas sp` in a netlist | Prints no result | Measures the results of `.sp` |
+| `unset notrnoise` | The sources stay without noise | They have noise again, as in the manual |
+| `.option interp` with a start time | The first row is one step after the start | At the start |
+| `snsave` with a circuit that has code models or lines | A file that `snload` cannot use, by its manual | Error |
 | `.options seed=random` | A seed from the clock | Error |
 | A parameter given twice in one statement, as in `D1 a 0 d area=1 area=2`, or a node given twice in `.ic` or `.nodeset` | The last value, silently | The last value, with a warning |
 | Two models with one name | Takes the first without a message | The same with a warning. An error in the other dialects |
@@ -384,6 +395,8 @@ One structure that snaps back at 3 V has a state in ngspice and "no convergence"
 | `foreach x ( 1 2 )` | The parentheses are values too | They are left out |
 | `log10` of a complex number | The imaginary part is that of `ln` | Both parts divided by ln 10 |
 | `unwrap` with `units=degrees` | The first value stays in radians | Degrees |
+| `specwindow=gaussian` | A wave of 1 V has 0.993 V with the order 2 and 1.04 V with 4 | 1 V |
+| `wr_onespace` | Changes only the line with the names | One space between all columns, as in its manual |
 | `ifft(fft(x))` | Mixes in an imaginary part | `x`, as real numbers |
 | `spec` | Moves the first frequency to a multiple of the step, and is wrong when the time is no multiple of 1/step | The frequencies asked for |
 | `linearize` beyond the last time | Values without meaning | The last value, with a warning |

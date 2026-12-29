@@ -328,6 +328,21 @@ pub struct Work {
     pub failed_steps: u64,
 }
 
+impl Work {
+    /// The work of two analyses together.
+    #[must_use]
+    pub const fn plus(self, other: &Self) -> Self {
+        Self {
+            start_iterations: self.start_iterations + other.start_iterations,
+            iterations: self.iterations + other.iterations,
+            factorizations: self.factorizations + other.factorizations,
+            accepted_steps: self.accepted_steps + other.accepted_steps,
+            rejected_steps: self.rejected_steps + other.rejected_steps,
+            failed_steps: self.failed_steps + other.failed_steps,
+        }
+    }
+}
+
 /// Watches a running analysis. It must return quickly.
 pub trait Observer: Send {
     /// Called as the analysis advances.
@@ -471,6 +486,12 @@ impl MemorySink {
     pub fn into_tables(mut self) -> Vec<Table> {
         self.sort_rows();
         self.tables
+    }
+
+    /// The last table with the rows that it has so far.
+    pub fn latest(&mut self) -> Option<&Table> {
+        self.sort_rows();
+        self.tables.last()
     }
 
     /// Moves the gathered rows into the columns.

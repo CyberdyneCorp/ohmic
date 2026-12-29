@@ -16,6 +16,9 @@ pub struct Derived {
     pub name: String,
     /// What it shows.
     pub value: DerivedValue,
+    /// Whether it is the power of `.probe p(...)`. In `.ac` that is how it changes at the operating
+    /// point, and `.disto` has none.
+    pub is_power: bool,
     /// Where the netlist asks for it first.
     pub span: Span,
 }
@@ -75,6 +78,18 @@ impl DerivedValue {
         let unknowns = self.unknowns.iter().map(|(at, scale)| x[at.index()] * scale);
         let values: Vec<f64> = unknowns.chain(quantities.iter().copied()).collect();
         self.program.eval(&Inputs { values: &values, time, temperature, frequency: 0.0 })
+    }
+
+    /// How the value changes with each of the [unknowns](Self::unknowns) at the point of
+    /// [`eval`](Self::eval).
+    #[must_use]
+    pub fn slopes(&self, x: &[f64], quantities: &[f64], temperature: f64) -> Vec<f64> {
+        let unknowns = self.unknowns.iter().map(|(at, scale)| x[at.index()] * scale);
+        let values: Vec<f64> = unknowns.chain(quantities.iter().copied()).collect();
+        let mut slopes = vec![0.0; values.len()];
+        let inputs = Inputs { values: &values, time: 0.0, temperature, frequency: 0.0 };
+        self.program.eval_with_derivatives(&inputs, &mut slopes);
+        slopes.iter().zip(&self.unknowns).map(|(slope, (_, scale))| slope * scale).collect()
     }
 
     /// The value where the unknowns have the small signals `x`. The quantities

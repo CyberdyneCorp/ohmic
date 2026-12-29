@@ -287,6 +287,7 @@ impl Elaborator {
             branch: None,
             inductance: None,
             copies,
+            terminals: 0,
         };
         self.register(info(letter), &new.name);
         let farads = new.io.params.number(capacitance).unwrap_or(0.0);

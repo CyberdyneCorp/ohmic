@@ -14,7 +14,7 @@
 use ohmic_base::Diagnostic;
 
 use crate::code;
-use crate::options::{Occurrence, Options};
+use crate::options::{Count, Occurrence, Options};
 use crate::scope::{Failure, Place, Scope};
 use crate::token::Token;
 
@@ -37,11 +37,34 @@ pub(crate) enum Kind {
     Window { function: Function, signal: String, range: Range },
 }
 
+impl Kind {
+    /// Whether the values up to `end` decide the result, if there is one.
+    pub(crate) fn is_settled(&self, end: f64) -> bool {
+        match self {
+            Self::Parameter(_) => true,
+            Self::Value(_) => false,
+            Self::When(event) => event.is_settled(),
+            Self::Delay { trigger, target } => trigger.is_settled(end) && target.is_settled(end),
+            Self::Find { at, .. } | Self::Derivative { at, .. } => at.is_settled(end),
+            Self::Window { range, .. } => range.to.is_some_and(|to| to < end),
+        }
+    }
+}
+
 /// A place on the scale.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Point {
     At(f64),
     Event(Event),
+}
+
+impl Point {
+    fn is_settled(&self, end: f64) -> bool {
+        match self {
+            Self::At(at) => *at < end,
+            Self::Event(event) => event.is_settled(),
+        }
+    }
 }
 
 /// A signal meeting a level.
@@ -51,6 +74,13 @@ pub(crate) struct Event {
     pub(crate) level: Level,
     pub(crate) range: Range,
     pub(crate) occurrence: Occurrence,
+}
+
+impl Event {
+    /// A counted event stays where it is, but there can always be a later last one.
+    fn is_settled(&self) -> bool {
+        self.occurrence.count != Count::Last
+    }
 }
 
 /// What a signal is compared with.

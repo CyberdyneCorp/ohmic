@@ -52,12 +52,6 @@ verdict = "both"
 text = "Steps of up to 5 ns, which the netlist sets, at edges that need shorter ones: 22 % at `i(b2)` and 3 % at `v(cx)`. With steps of 0.1 ns and `reltol=1e-5` both agree within 0.9 % over the first 0.1 ms, where each of them is 18 % off its own results with 5 ns"
 files = ["examples/vdmos/dcdc.sp"]
 
-[[cause]]
-verdict = "agree"
-always = true
-text = "The script also reads ratings of the model, such as `@dmod[pd_max]`, which Ohmic does not have. It says so"
-files = ["examples/soa/diode-soa-sh.cir"]
-
 # --- Random numbers ---
 
 [[cause]]
@@ -284,11 +278,6 @@ text = "A bridge switches at the end of a time step: at 1.50 ns, where the ramp 
 files = ["examples/digital/compare/adder_Xspice.cir"]
 
 [[cause]]
-verdict = "ohmic lacks"
-text = "`pre_set auto_bridge`, with a warning. With the bridges written as elements both agree within 2e-16"
-files = ["examples/digital/auto_bridge/adder_family.cir"]
-
-[[cause]]
 verdict = "ngspice"
 text = "The edges of `d_osc` are up to half a period off. In Ohmic they are at the phase of the integrated frequency"
 files = ["examples/xspice/state/state-machine.cir", "examples/xspice/pwm-osc/fmcw-dosc.cir"]
@@ -386,8 +375,8 @@ text = "Stops after 23.7 us of the transient analysis: \"timestep too small\". U
 files = ["examples/xspice/pll/pll-xspice.cir", "examples/xspice/pll/pll-digital-iplot.cir"]
 
 [[cause]]
-verdict = "ohmic lacks"
-text = "`autostop`, with a warning, so that Ohmic goes on to 4 ns and ngspice to 2.13 ns. Up to there both agree"
+verdict = "ngspice"
+text = "`autostop` ends the run at 2.13 ns, though `skew4` asks for the last fall of `v(out)`, which is at 3.44 ns and not at 1.44 ns. Ohmic goes on to 4 ns for it. Up to 2.13 ns both agree"
 files = ["examples/measure/inv-meas-tran-auto.sp"]
 
 [[cause]]
@@ -587,7 +576,7 @@ files = ["examples/plot/combplot.cir", "examples/p-to-n-examples/remcirc-test.ci
 
 [[cause]]
 verdict = "ngspice lacks"
-text = "Needs a state that another run saved, and a folder on a drive `D:`; Ohmic does not have `snload`"
+text = "Needs a state that another run saved, and a folder on a drive `D:`. The two programs keep such states in different formats"
 files = ["examples/snapshot/adder_snload.script"]
 
 [[cause]]
@@ -607,7 +596,7 @@ files = ["tests/mesa/mesa-12.cir"]
 
 [[cause]]
 verdict = "ngspice lacks"
-text = "Finds no end within 900 s; an empty `.print` is an error in Ohmic"
+text = "Finds no end within 900 s"
 files = ["tests/mesa/mesa12.cir"]
 
 [[reason]]

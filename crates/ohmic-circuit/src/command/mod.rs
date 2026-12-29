@@ -35,6 +35,13 @@ pub(crate) struct Requests {
     initial_voltages: Option<Span>,
     pub(crate) analyses: Vec<AnalysisSpec>,
     pub(crate) measures: Vec<(String, Span)>,
+    /// `.option autostop`.
+    pub(crate) stops_when_measured: bool,
+    /// `.option seedinfo` and `acct`.
+    pub(crate) shows_seed: bool,
+    pub(crate) shows_usage: bool,
+    /// How often the rating of a device is reported.
+    pub(crate) most_warnings: Option<usize>,
     pub(crate) saves: Vec<Save>,
     /// What saves and `.four` show besides unknowns.
     pub(crate) derived: Vec<Derived>,
@@ -57,7 +64,7 @@ const UNSUPPORTED: [&str; 10] =
     ["fourier", "fft", "mc", "wcase", "data", "alter", "del", "lin", "ako", "savebias"];
 
 /// Statements that only affect how results are shown.
-const COSMETIC: [&str; 4] = ["width", "probe", "backanno", "wave"];
+const COSMETIC: [&str; 3] = ["width", "backanno", "wave"];
 
 /// Statements of HSPICE that hide a part of the netlist from its listing.
 const LISTING: [&str; 4] = ["protect", "prot", "unprotect", "unprot"];
@@ -85,7 +92,7 @@ impl Elaborator {
             // These were read before the elements.
             "options" | "option" | "opt" | "temp" | "global" if is_main => return,
             "op" | "dc" | "tran" | "ac" | "noise" | "meas" | "measure" | "save" | "print"
-            | "plot" | "four" | "step" | "title" => {}
+            | "plot" | "probe" | "four" | "step" | "title" => {}
             "tf" | "sens" | "pz" | "sp" | "disto" | "pss" | "hb" | "pnoise" | "loadpull" => {}
             "options" | "option" | "opt" | "temp" | "global" => {}
             "data" if self.scopes.dialect == Dialect::Hspice => {}
@@ -123,6 +130,10 @@ impl Elaborator {
                 "pss" | "hb" | "pnoise" | "loadpull" => self.periodic(scope, &command),
                 "step" => self.step(scope, &command),
                 "data" => Some(()),
+                "probe" => {
+                    self.probe_command(&command);
+                    Some(())
+                }
                 "four" => self.fourier(scope, &command),
                 "save" | "print" | "plot" => self.save(scope, &command),
                 "title" => {
@@ -130,15 +141,26 @@ impl Elaborator {
                     Some(())
                 }
                 _ => {
+                    self.measure_names(&command.text, command.text_span);
                     self.requests.measures.push((command.text.clone(), command.text_span));
                     Some(())
                 }
             };
         }
+        self.save_probes();
         self.check_sweeps();
         self.complete_measures();
         self.warn_of_initial_voltages();
         self.check_needs();
+    }
+
+    /// `.probe`. In other programs it says what to write into a file, where everything is here.
+    fn probe_command(&mut self, command: &Command) {
+        if self.scopes.dialect == Dialect::Ngspice {
+            return self.probe_results(&command.text, command.text_span);
+        }
+        let message = "`.probe` has no effect";
+        self.scopes.warn(code::COMMAND_IGNORED, message, command.name.span);
     }
 
     /// Adds the analysis that `LTspice` and HSPICE let a `.meas` leave out: the

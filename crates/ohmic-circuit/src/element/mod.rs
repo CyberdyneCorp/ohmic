@@ -329,6 +329,7 @@ impl Elaborator {
                 _ => None,
             },
             copies: self.scopes[parts.scope].multiplier,
+            terminals: 0,
         };
         let terminals = terminals.to_vec();
         self.add(info, ElementSpec { name: parts.name, kind, terminals, model, params }, link)

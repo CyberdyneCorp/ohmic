@@ -287,7 +287,7 @@ holds for level 1, too.
 | `.option scale`, the [unit of sizes](netlist.md#settings) | Yes | Yes | Yes |
 | `.option scalm` other than 1 | Error | – | – |
 | `.protect`, `.unprotect` | Yes | – | – |
-| `.probe`, `.backanno`, `.wave` | Warning | Warning | Warning |
+| `.probe`, `.backanno`, `.wave` | Warning, as all results are kept | Warning | Warning |
 | `.four frequency harmonics v(out)` | – | Yes | Yes; the number of periods may follow, but not -1 |
 | `.noise v(out) V1` with the frequencies of the first `.ac` | Yes | Yes | – |
 | Last number of `.noise`: [the noise of each element](analyses.md#noise-of-each-element) | At every frequency | At every frequency | At every so many, as in ngspice |

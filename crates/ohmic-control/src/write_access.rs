@@ -50,7 +50,7 @@ impl WriteAccess {
     }
 
     /// Opens a file for writing, if that is allowed.
-    pub(crate) fn open(&self, path: &Path, append: bool) -> Result<File, String> {
+    pub fn open(&self, path: &Path, append: bool) -> Result<File, String> {
         self.check(path)?;
         let mut options = OpenOptions::new();
         options.create(true).write(true).append(append).truncate(!append);

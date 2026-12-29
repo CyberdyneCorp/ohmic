@@ -8,6 +8,7 @@
 use ohmic_base::SimResult;
 
 use crate::breakpoints::Breakpoints;
+use crate::snapshot::{Tape, damaged};
 
 /// Share of the previous step, or of the way to the next corner, that the
 /// first step after a corner may take.
@@ -87,6 +88,27 @@ impl Stepper {
             order: 1,
             smooth_points: 1,
         }
+    }
+
+    /// Exchanges everything but the limits, for an analysis that goes on until `stop`.
+    pub(crate) fn exchange(&mut self, tape: &mut Tape<'_>, stop: f64) -> SimResult<()> {
+        const STATES: [State; 4] = [State::Initial, State::Corner, State::Smooth, State::Retry];
+        let mut state = STATES.iter().position(|state| *state == self.state).unwrap_or(0) as u64;
+        tape.count(&mut state, STATES.len() as u64 - 1)?;
+        self.state = STATES[state as usize];
+        for value in [&mut self.time, &mut self.corner, &mut self.step, &mut self.uncut] {
+            tape.number(value)?;
+        }
+        let [mut order, mut smooth] = [self.order, self.smooth_points].map(u64::from);
+        tape.count(&mut order, 6)?;
+        tape.count(&mut smooth, u64::from(u32::MAX))?;
+        (self.order, self.smooth_points) = (order as u32, smooth as u32);
+        let is_sound = (0.0..stop).contains(&self.time)
+            && (0.0..=stop).contains(&self.corner)
+            && self.step > 0.0
+            && self.uncut > 0.0
+            && self.order > 0;
+        if is_sound { Ok(()) } else { Err(damaged("its times make no sense")) }
     }
 
     /// The last accepted time.

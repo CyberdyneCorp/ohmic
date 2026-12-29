@@ -1,7 +1,9 @@
 //! Collects the outcomes of a run and writes them as asked.
 
 use std::collections::BTreeMap;
+use std::fs::File;
 use std::io::Write;
+use std::time::Instant;
 
 use ohmic_base::{Diagnostic, SimError, SimResult, SimWarning};
 use ohmic_results::Table;
@@ -41,6 +43,8 @@ pub(crate) struct Report<'a> {
     warnings: Vec<Json>,
     cancelled: bool,
     invalid: bool,
+    /// Where the results of `.meas` go, too.
+    measures: Option<File>,
 }
 
 impl<'a> Report<'a> {
@@ -85,7 +89,28 @@ impl<'a> Report<'a> {
             warnings: Vec::new(),
             cancelled: false,
             invalid: false,
+            measures: None,
         })
+    }
+
+    /// Writes the results of `.meas` also to a file, which `set measoutfile` names.
+    pub(crate) fn also_measure_to(&mut self, file: Option<File>) {
+        self.measures = file;
+    }
+
+    /// Says what `.option acct` and `seedinfo` ask for.
+    pub(crate) fn account(&self, session: &Session, begun: Instant) {
+        let deck = session.deck();
+        if let Some(seed) = deck.shown_seed {
+            self.console.note(&format!("random values start from the seed {seed}"));
+        }
+        if deck.shows_usage {
+            let seconds = begun.elapsed().as_secs_f64();
+            let equations = deck.circuit.topology.unknowns.len();
+            self.console.note(&format!(
+                "the analyses took {seconds:.6} s for a circuit with {equations} equations"
+            ));
+        }
     }
 
     /// Takes in one point.
@@ -145,6 +170,11 @@ impl<'a> Report<'a> {
     /// Writes what was worked out from the tables of one analysis. In a sweep it
     /// belongs into the row of the point instead.
     fn write_analysed(&mut self, analysis: &AnalysisOutcome) -> SimResult<()> {
+        if let Some(file) = &mut self.measures {
+            for (name, value) in summary::measured(&analysis.measurements) {
+                writeln!(file, "{name:<20}=  {value:e}")?;
+            }
+        }
         let (Some(text), false) = (&mut self.text, self.sweep) else { return Ok(()) };
         if !analysis.measurements.is_empty() {
             let row = |(name, value)| vec![name, text::bare(value)];

@@ -4,8 +4,8 @@ use std::path::{Path, PathBuf};
 
 use ohmic_base::{CancelToken, Dialect, SimError, SimResult};
 use ohmic_control::{
-    Console, Ending, Interpreter, Line, NetlistSimulator, Outcome, Permissions, SCRIPT_SKIPPED,
-    Script, Simulator, WriteAccess, script_lines,
+    Console, DeviceInfo, Ending, Interpreter, Line, NetlistSimulator, Outcome, Permissions,
+    SCRIPT_SKIPPED, Script, Simulator, WriteAccess, script_lines,
 };
 use ohmic_results::Table;
 use ohmic_session::{Loaded, Session};
@@ -37,7 +37,11 @@ pub(crate) fn run(
     let mut simulator = Shown { netlist, reporter, names: Vec::new() };
     let mut output = Output { reporter, line: String::new() };
     let permissions = Permissions { programs: false, writes: WriteAccess::beside(path) };
-    let report = Interpreter::new(&mut simulator, &mut output, cancel, permissions).run(script);
+    let mut interpreter = Interpreter::new(&mut simulator, &mut output, cancel, permissions);
+    let report = interpreter.run(script);
+    if interpreter.measure_file().is_some() {
+        output.warning("`measoutfile` works only in `ohmic run`");
+    }
     output.flush();
     let hidden = simulator.names.len().saturating_sub(MOST_TABLES);
     if hidden > 0 {
@@ -183,6 +187,17 @@ impl Simulator for Shown<'_> {
 
     fn device(&mut self, device: &str, quantity: &str) -> Result<Vec<f64>, String> {
         self.netlist.device(device, quantity)
+    }
+
+    fn device_values(
+        &mut self,
+        wanted: &[(String, Vec<String>)],
+    ) -> Result<Vec<Vec<Option<f64>>>, String> {
+        self.netlist.device_values(wanted)
+    }
+
+    fn devices(&mut self) -> Result<Vec<DeviceInfo>, String> {
+        self.netlist.devices()
     }
 
     fn take_texts(&mut self) -> Vec<String> {

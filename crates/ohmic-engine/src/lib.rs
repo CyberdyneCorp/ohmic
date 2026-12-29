@@ -34,6 +34,7 @@ mod refined;
 mod remarks;
 mod rest;
 mod sens;
+mod snapshot;
 mod solver;
 mod sp;
 mod stepper;
@@ -51,7 +52,7 @@ pub use batch::{
     solve_operating_points, write_operating_point,
 };
 pub use dc::Recompile;
-pub use tran::paused::{PausedTransient, Pauses, begin_transient, resume_transient};
+pub use tran::paused::{AfterStep, PausedTransient, Pauses, begin_transient, resume_transient};
 
 /// Whether `.noise` over these frequencies has totals, which takes two of them.
 #[must_use]

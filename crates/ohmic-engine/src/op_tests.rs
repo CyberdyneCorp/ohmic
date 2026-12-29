@@ -1,7 +1,9 @@
 use std::sync::{Arc, Mutex};
 
 use ohmic_base::MatrixSlot;
-use ohmic_device::{Batch, CircuitLayout, DeviceModel, EvalContext, Layout, Options, Stamps};
+use ohmic_device::{
+    Batch, CircuitLayout, DeviceModel, EvalContext, Layout, Options, Ratings, Stamps,
+};
 
 use super::*;
 use crate::newton::ChargeTerm;
@@ -42,6 +44,8 @@ fn circuit() -> Circuit {
         initial_conditions: vec![(node, 0.25)],
         events: None,
         detached: None,
+        ratings: Ratings::default(),
+        identity: 0,
     }
 }
 

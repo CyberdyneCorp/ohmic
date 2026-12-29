@@ -35,6 +35,9 @@ impl Elaborator {
         let mut args = &command.args[..];
         let mut analysis = None;
         if command.name.text != "save" {
+            if args.is_empty() {
+                return self.leave_out_output(command);
+            }
             let (word, rest) = match args.split_first() {
                 Some((Arg::Value(Value::Word(word)), rest)) => (word, rest),
                 Some((Arg::Group(Group { name: Some(name), .. }), rest)) => (name, rest),
@@ -53,7 +56,10 @@ impl Elaborator {
             args = rest;
         }
         if args.is_empty() {
-            return self.bad_command(command, "variable ...");
+            if command.name.text == "save" {
+                return self.bad_command(command, "variable ...");
+            }
+            return self.leave_out_output(command);
         }
         if let Some(analysis) = analysis {
             self.requests.needs.push((analysis, command.name.span));
@@ -69,6 +75,13 @@ impl Elaborator {
                 self.requests.saves.push(save);
             }
         }
+        Some(())
+    }
+
+    /// Warns about a `.print` or `.plot` without results, which ngspice leaves out, too.
+    fn leave_out_output(&mut self, command: &Command) -> Option<()> {
+        let message = format!("`.{}` names no results, so it is left out", command.name.text);
+        self.scopes.warn(code::UNKNOWN_OUTPUT, message, command.name.span);
         Some(())
     }
 
@@ -176,7 +189,7 @@ impl Elaborator {
     }
 
     /// A word on its own: `all`, `v1#branch`, a noise result or a node.
-    fn plain_output(&self, scope: ScopeId, word: &Word) -> Result<String, Diagnostic> {
+    fn plain_output(&mut self, scope: ScopeId, word: &Word) -> Result<String, Diagnostic> {
         let text = word.text.as_str();
         if text == "all" {
             return Ok(text.to_owned());
@@ -211,7 +224,7 @@ impl Elaborator {
 
     /// `v(a)`, `v(a,b)`, `vdb(a)`, `i(v1)` or a function around one of them.
     /// `d(a)` of `PSpice` is the level of a digital node, which `v(a)` is here.
-    fn output(&self, scope: ScopeId, group: &Group) -> Result<String, Diagnostic> {
+    fn output(&mut self, scope: ScopeId, group: &Group) -> Result<String, Diagnostic> {
         let Some(name) = &group.name else {
             return Err(unsupported("plot limits are", group.span));
         };
@@ -302,7 +315,12 @@ impl Elaborator {
         }
         let name: String = text.chars().filter(|letter| !letter.is_whitespace()).collect();
         if !self.requests.derived.iter().any(|known| known.name == name) {
-            self.requests.derived.push(Derived { name: name.clone(), value, span });
+            self.requests.derived.push(Derived {
+                name: name.clone(),
+                value,
+                is_power: false,
+                span,
+            });
         }
         Ok(name)
     }
@@ -332,13 +350,13 @@ impl Elaborator {
     }
 
     fn current(
-        &self,
+        &mut self,
         scope: ScopeId,
         function: &str,
         element: &str,
         span: Span,
     ) -> Result<String, Diagnostic> {
-        match self.branch(scope, element, span) {
+        match self.measured(scope, element, span) {
             Ok(_) => Ok(format!("{function}({element})")),
             Err(Diagnostic { message, help, .. }) => {
                 let message = format!("{message}, so this is left out");

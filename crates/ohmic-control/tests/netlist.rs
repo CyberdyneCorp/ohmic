@@ -306,7 +306,7 @@ fn the_type_of_all_vectors_can_be_set() {
     let kinds: Vec<&str> = shown.out.lines().filter(|line| line.contains("real, ")).collect();
     assert_eq!(kinds.len(), 4, "{kinds:?}");
     for line in kinds {
-        assert_eq!(line.contains("notype"), !line.trim().starts_with("time "), "{line}");
+        assert_eq!(line.contains("decibel"), !line.trim().starts_with("time "), "{line}");
     }
 }
 
@@ -966,4 +966,353 @@ fn a_script_finds_files_in_the_folders_of_sourcepath() {
     let (_, shown) = run(PULSE, &script);
     std::fs::remove_dir_all(&folder).unwrap();
     assert_eq!(shown.out, "found\n", "{:?}", shown.errors);
+}
+
+const STAGE: &str = "Stage
+V1 d 0 5
+V2 g 0 1.5
+.model nm nmos level=1 vto=0.5
+.model rm r rsh=10
+R1 d o 1k
+M1 o g 0 0 nm w=10u l=1u
+X1 d o sub
+.subckt sub p q
+Rs p q rm l=5u w=1u
+.ends
+";
+
+/// What `show` prints: the values behind each name, table by table.
+fn rows(text: &str) -> Vec<(String, Vec<String>)> {
+    let row = |line: &str| {
+        let mut words = line.split_whitespace().map(str::to_owned);
+        Some((words.next()?, words.collect()))
+    };
+    text.lines()
+        .filter(|line| line.starts_with("  ") || line.starts_with(" r"))
+        .filter_map(row)
+        .collect()
+}
+
+fn row(text: &str, name: &str) -> Vec<String> {
+    let found = rows(text).into_iter().find(|(known, _)| known == name);
+    found.unwrap_or_else(|| panic!("no `{name}` in\n{text}")).1
+}
+
+#[test]
+fn show_lists_quantities_of_devices() {
+    let (_, shown) = run(STAGE, "op\nshow r : resistance p\nprint @r1[p]");
+    assert_eq!(shown.errors, [""; 0]);
+    assert_eq!(row(&shown.out, "device"), ["r1", "x1.rs"]);
+    assert_eq!(row(&shown.out, "model"), ["-", "rm"]);
+    assert_eq!(row(&shown.out, "resistance"), ["1000", "50"]);
+    let power = shown.out.split("@r1[p] = ").nth(1).unwrap().trim().parse::<f64>().unwrap();
+    let listed = row(&shown.out, "p")[0].parse::<f64>().unwrap();
+    assert!((listed / power - 1.0).abs() < 1e-5);
+}
+
+#[test]
+fn show_chooses_devices_by_letter_name_and_model() {
+    let devices = |what: &str| {
+        let (_, shown) = run(STAGE, &format!("op\nshow {what}"));
+        assert_eq!(shown.errors, [""; 0], "{what}");
+        let named = rows(&shown.out).into_iter().filter(|(name, _)| name == "device");
+        named.flat_map(|(_, devices)| devices).collect::<Vec<_>>()
+    };
+    assert_eq!(devices("m1"), ["m1"]);
+    assert_eq!(devices("#rm"), ["x1.rs"]);
+    assert_eq!(devices("r.x1.rs"), ["x1.rs"]);
+    assert_eq!(devices("v m"), ["m1", "v1", "v2"]);
+    assert_eq!(devices(""), ["m1", "r1", "x1.rs", "v1", "v2"]);
+    assert_eq!(devices("all"), devices(""));
+    assert_eq!(devices("m1 : gm , r1 : i"), ["m1", "r1"]);
+}
+
+#[test]
+fn show_tells_what_a_device_does_not_have() {
+    let (_, shown) = run(STAGE, "op\nshow r1 : gm\nshow r1 : + v\nshow r7");
+    assert_eq!(row(&shown.out, "gm"), ["?????????"]);
+    assert_eq!(row(&shown.out, "v").len(), 1);
+    assert!(shown.errors[0].contains("no device or model fits `r7`"), "{:?}", shown.errors);
+}
+
+#[test]
+fn showmod_lists_the_parameters_of_the_netlist() {
+    let (_, shown) = run(STAGE, "altermod nm vto = 0.6\nop\nshowmod m1\nshowmod #rm : rsh");
+    assert_eq!(shown.errors, [""; 0]);
+    assert_eq!(row(&shown.out, "vto"), ["0.6"]);
+    assert_eq!(row(&shown.out, "type"), ["nmos"]);
+    assert_eq!(row(&shown.out, "rsh"), ["10"]);
+}
+
+#[test]
+fn inventory_counts_devices() {
+    let (_, shown) = run(STAGE, "inventory");
+    assert_eq!(
+        shown.out,
+        "Circuit Inventory\nMOSFET, level 1: 1\nResistor: 2\nVoltage source: 2\n"
+    );
+}
+
+/// Every quantity that `devhelp` lists for these devices is one that `show` knows.
+#[test]
+fn devhelp_lists_what_show_knows() {
+    let (_, shown) =
+        run(STAGE, "devhelp\ndevhelp -csv resistor\ndevhelp m gm\ndevhelp zz\ndevhelp r q");
+    assert!(shown.out.contains("mosfet       MOSFET\n"), "{}", shown.out);
+    assert!(shown.out.contains("gm           Transconductance\n"), "{}", shown.out);
+    assert_eq!(shown.errors.len(), 2, "{:?}", shown.errors);
+    let names = shown.out.split("resistor,Resistor\n").nth(1).unwrap().lines();
+    for name in names.filter_map(|line| line.split_once(',')).map(|(name, _)| name) {
+        let (_, shown) = run(&STAGE.replace("o 1k", "o 1k ac=2"), &format!("op\nshow r1 : {name}"));
+        assert_ne!(row(&shown.out, name), ["?????????"], "{name}");
+    }
+}
+
+/// `print` finds what `.probe` adds by the names of ngspice.
+#[test]
+fn results_of_probe_have_the_names_of_ngspice() {
+    let circuit = "Probes\nV1 a 0 1\nR1 a b 1k\nR2 b 0 1k\nM1 a b 0 0 nm\n\
+                   .model nm nmos vto=0.3\n.probe i(r1) i(m1,d) p(r1) vd(r1) vd(m1:d:g)\n";
+    compare(
+        circuit,
+        "op\necho = $&r1#branch\nlet x=m1:d#branch\necho = $&x\nlet x=r1:power\necho = $&x\n\
+         echo = $&vd_r1\nlet x=vd_m1:d:g\necho = $&x\nlet x=i(m1,d)\necho = $&x",
+        &[
+            (5e-4, 1e-9),
+            (4.00001e-7, 1e-6),
+            (2.5e-4, 1e-9),
+            (0.5, 1e-9),
+            (0.5, 1e-9),
+            (4.00001e-7, 1e-6),
+        ],
+    );
+}
+
+#[test]
+fn trace_prints_every_point() {
+    let (_, shown) = run(
+        PULSE,
+        "trace v(out)\nstatus\ntran 1u 5u\nprint length(time)\ndelete 1\nop\ntrace v(zz)\nop",
+    );
+    assert_eq!(shown.errors, [""; 0]);
+    assert!(shown.out.starts_with("1    trace v(out)\n"), "{}", shown.out);
+    let traced = shown.out.lines().filter(|line| line.starts_with("time: ")).count();
+    let count = shown.out.split("length(time) = ").nth(1).unwrap().lines().next().unwrap();
+    assert_eq!(traced as f64, count.parse::<f64>().unwrap());
+    assert!(shown.warnings.iter().any(|text| text.contains("no `v(zz)`")), "{:?}", shown.warnings);
+}
+
+#[test]
+fn autostop_works_in_scripts() {
+    let circuit = format!("{PULSE}.option autostop\n.meas tran half when v(out)=2.5 rise=1\n");
+    let (_, shown) = run(&circuit, "tran 10n 20u\nif time[length(time)-1] < 2u\necho early\nend");
+    assert_eq!(shown.out, "early\n");
+}
+
+/// A script that saves an analysis, and another one, as in another process, that goes on with it.
+#[test]
+fn a_snapshot_goes_on_in_another_script() {
+    let folder = std::env::temp_dir().join(format!("ohmic-snapshot-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let netlist = folder.join("circuit.cir");
+    std::fs::write(&netlist, format!("{PULSE}.tran 1u 40u\n.end\n")).unwrap();
+    let place = folder.display();
+    let circuit = format!("{PULSE}.tran 1u 40u\n");
+    let show = "print length(time) v(out)[length(time)-1]\n";
+    let (_, first) = run(
+        &circuit,
+        &format!(
+            "set numdgt=16\ncd {place}\nstop when time > 5u\nrun\nsnsave a.snap\nprint length(time)\ndelete all\nresume\n{show}"
+        ),
+    );
+    assert_eq!(first.errors, [""; 0]);
+    let load = format!("set numdgt=16\ncd {place}\nsnload circuit.cir a.snap\n");
+    let (_, second) = run("test\n", &format!("{load}resume\n{show}"));
+    assert_eq!(second.errors, [""; 0]);
+    let value = |text: &str| text.lines().last().unwrap().to_owned();
+    assert_eq!(value(&first.out), value(&second.out));
+    let counts: Vec<f64> = [&first.out, &second.out]
+        .iter()
+        .flat_map(|text| text.lines().filter_map(|line| line.strip_prefix("length(time) = ")))
+        .map(|count| count.parse().unwrap())
+        .collect();
+    assert_eq!(counts[0] + counts[2], counts[1], "{counts:?}");
+
+    let (_, both) = run(
+        &circuit,
+        &format!(
+            "cd {place}\nstop after 9\nrun\ndelete all\nsnload circuit.cir a.snap\nresume\nprint time[0] gt 5u"
+        ),
+    );
+    assert_eq!((both.out.as_str(), both.errors.len()), ("time[0] gt 5u = 1.000000e+00\n", 0));
+
+    // Also an analysis of the script.
+    let (_, shown) = run(&circuit, &format!("cd {place}\nstop after 9\ntran 1u 9u\nsnsave b.snap"));
+    assert_eq!(shown.errors, [""; 0]);
+    let (_, shown) = run(
+        "test\n",
+        &format!("{load}snload circuit.cir b.snap\nresume\nprint time[length(time)-1]"),
+    );
+    assert_eq!(shown.errors, [""; 0]);
+    assert!(shown.out.contains("9.0000"), "{}", shown.out);
+
+    for (text, problem) in [
+        ("snsave c.snap".to_owned(), "pause it first"),
+        ("snload circuit.cir circuit.cir\nresume".to_owned(), "no snapshot"),
+        ("snload circuit.cir none".to_owned(), "cannot read"),
+        ("snload circuit.cir".to_owned(), "expected"),
+        ("stop after 5\nrun\nalter r1=5\nsnsave c.snap".to_owned(), "has changed"),
+        ("alter r1=5\nstop after 5\nrun\nsnsave c.snap".to_owned(), "`alter` changed `r1`"),
+        ("stop after 5\nrun\nsnsave circuit.cir/x".to_owned(), "cannot write"),
+    ] {
+        let (_, shown) = run(&circuit, &format!("cd {place}\n{text}"));
+        assert!(shown.errors.iter().any(|e| e.contains(problem)), "{text}: {:?}", shown.errors);
+    }
+    assert!(!folder.join("c.snap").exists());
+    let bytes = std::fs::read(folder.join("a.snap")).unwrap();
+    let end = bytes.iter().position(|byte| *byte == b'\n').unwrap();
+    let first = format!("Ohmic transient analysis 1 {} ", usize::MAX);
+    std::fs::write(folder.join("many.snap"), [first.as_bytes(), &bytes[end..]].concat()).unwrap();
+    let (_, shown) =
+        run("test\n", &format!("cd {place}\nsnload circuit.cir many.snap\nstop after 5\nresume"));
+    assert_eq!(shown.errors, [""; 0]);
+    for line in [
+        "",
+        "Ohmic transient analysis 1 5 \n",
+        "Ohmic transient analysis 9 5 \n",
+        "Ohmic transient analysis 99999999999999999999 5 \n",
+        "Ohmic transient analysis 1 5 op\n",
+        "Ohmic transient analysis 1 5 tran\n",
+        "Ohmic transient analysis 1 5 tran 1u\n",
+    ] {
+        std::fs::write(folder.join("bad.snap"), line).unwrap();
+        let script = format!("cd {place}\nsnload circuit.cir bad.snap\nresume");
+        let (_, shown) = run(&circuit, &script);
+        assert_eq!(shown.errors.len(), 2, "{line}: {:?}", shown.errors);
+    }
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+/// Noise of `R1`, whose value is 2 kOhm at the operating point, against that of a plain resistor.
+#[test]
+fn resistors_given_by_expressions_can_have_noise() {
+    let noise = |r1: &str, before: &str| {
+        let circuit = format!("Noise\nv1 a 0 dc 1 ac 1\n{r1}\nr2 b 0 1k noisy=0\n");
+        let script =
+            format!("{before}\nnoise v(b) v1 dec 1 1k 1k\nsetplot noise1\necho $&onoise_spectrum");
+        let (_, shown) = run(&circuit, &script);
+        assert_eq!(shown.errors, [""; 0], "{r1}");
+        shown.out.trim().parse::<f64>().unwrap()
+    };
+    let plain = noise("r1 a b 2k", "");
+    let near = |value: f64| (value - plain).abs() < 1e-3 * plain;
+    let varying = "r1 a b r='1k*(1+v(a))'";
+    assert_eq!(noise(varying, ""), 0.0);
+    assert!(near(noise(&format!("{varying} noisy=1"), "")));
+    assert!(near(noise(varying, "set enable_noisy_r")));
+    assert_eq!(noise(varying, "set enable_noisy_r\nunset enable_noisy_r"), 0.0);
+    assert_eq!(noise(&format!("{varying} noisy=0"), "set enable_noisy_r"), 0.0);
+    // One that depends on the frequency, and one without a voltage.
+    assert!(near(noise("r1 a b r='1k*(1+v(a)*hertz/1000)' noisy=1", "")));
+    assert!(near(noise(&format!("{varying} noisy=1\nv3 c 0 -1"), "alter v1 dc = 1")));
+    let quiet = "r1 a b r='2k+v(a)' noisy=1";
+    assert!(near(noise(quiet, "alter v1 dc = 0")));
+}
+
+#[test]
+fn noise_over_time_can_be_switched_off() {
+    let script = "tran 1n 20n\necho $&maximum(a)\nset notrnoise\ntran 1n 20n\necho $&maximum(a)
+source_is_kept = 1\nunset notrnoise\ntran 1n 20n\necho $&maximum(a)";
+    let script = script.replace("source_is_kept = 1\n", "");
+    let (_, shown) = run("Noise\nv1 a 0 dc 1 trnoise(1 1n 0 0)\nr1 a 0 1k\n", &script);
+    assert_eq!(shown.errors, [""; 0]);
+    let values: Vec<f64> = shown.out.lines().map(|line| line.parse().unwrap()).collect();
+    assert!(values[0] > 1.5 && values[1] == 1.0 && values[2] > 1.5, "{values:?}");
+}
+
+#[test]
+fn models_can_come_from_a_file() {
+    let folder = std::env::temp_dir().join(format!("ohmic-altermod-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let text = "title .model dm d(is=1)\n.param zz=2e-13\n.model dm d(is=1e-12)\n\
+                .model dn d(is=zz\n+ n=1.1)\n.model dw npn(bf=3)\n.model dl d(level=3)\n";
+    std::fs::write(folder.join("More.txt"), text).unwrap();
+    let circuit = "Models\nv1 a 0 1\nd1 a 0 dm\nd2 a 0 dn\nd3 a 0 dw\nd4 a 0 dl\nx1 a s
+.subckt s a\nd1 a 0 dn\n.model dn d(is=5e-15)\n.ends\n.model dm d(is=1e-14 n=1.2)
+.model dn d(is=1e-15)\n.model dw d\n.model dl d\n";
+    let place = folder.display();
+    let script = format!(
+        "cd {place}\naltermod dm dn file = More.txt\nop
+echo $&@dm[is] $&@dm[n] $&@dn[is] $&@dn[n]\naltermod x1:dn file More.txt\nop\necho $&@d.x1.d1[i]
+reset\necho $&@dm[is]"
+    );
+    let (_, shown) = run(circuit, &script);
+    assert_eq!(shown.errors, [""; 0]);
+    let lines: Vec<&str> = shown.out.lines().collect();
+    assert_eq!(lines[0], "1E-12 1.2 2E-13 1.1");
+    assert!(lines[1].parse::<f64>().unwrap() > 0.0);
+    assert_eq!(*lines.last().unwrap(), "1E-14");
+    for (model, problem) in [
+        ("dw file More.txt", "another type"),
+        ("dl file More.txt", "another type or level"),
+        ("dq file More.txt", "no element uses"),
+        ("dm file none.txt", "cannot read"),
+    ] {
+        let (_, shown) = run(circuit, &format!("cd {place}\naltermod {model}"));
+        assert!(shown.errors[0].contains(problem), "{model}: {:?}", shown.errors);
+    }
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
+fn rusage_counts_the_work_of_the_analyses() {
+    let script = "tran 1u 20u\nrusage equations accept totiter temp\nrusage space time";
+    let (_, shown) = run(PULSE, script);
+    let number = |name: &str| -> f64 {
+        let line = shown.out.lines().find_map(|line| line.strip_prefix(name)?.strip_prefix(" = "));
+        line.unwrap_or_else(|| panic!("no {name} in {}", shown.out)).parse().unwrap()
+    };
+    assert!(number("Circuit equations") >= 3.0);
+    assert!(number("Accepted timepoints") > 20.0);
+    assert!((number("Operating temperature") - 27.0).abs() < 1e-9);
+    assert!(number("Total analysis time (seconds)") > 0.0);
+    assert_eq!(shown.errors, [""; 0]);
+    assert!(shown.warnings.iter().any(|warning| warning.contains("rusage totiter")));
+    let (_, shown) = run(PULSE, "rusage nonsense");
+    assert!(shown.errors[0].contains("nonsense"), "{:?}", shown.errors);
+}
+
+#[test]
+fn deftype_adds_a_type_for_settype() {
+    let script = "op\ndeftype v apples ap\nlet c = 1\nsettype apples c\ndisplay c";
+    let (_, shown) = run(PULSE, script);
+    assert_eq!(shown.errors, [""; 0]);
+    assert!(shown.out.contains(": apples, real, 1 long"), "{}", shown.out);
+    let (_, shown) = run(PULSE, "deftype p mine tran*");
+    assert_eq!(shown.errors.len(), 1);
+}
+
+#[test]
+fn a_gaussian_window_takes_its_order() {
+    let script = "tran 20n 10.22u 0 20n\nlinearize\nset specwindow=gaussian\n\
+                  set specwindoworder=ORDER\nfft v(in)\nlet m = mag(v(in))[3]\necho = $&m";
+    let at = |order: &str| {
+        let (_, shown) = run(DIODE, &script.replace("ORDER", order));
+        (shown.out, shown.errors)
+    };
+    let ((narrow, none), (wide, _)) = (at("2"), at("6"));
+    assert_eq!(none, [""; 0]);
+    assert_ne!(narrow, wide);
+    assert!(at("9").1[0].contains("from 2 to 8"));
+}
+
+#[test]
+fn wrdata_can_put_one_space_between_columns() {
+    let path = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("onespace.data");
+    let script = format!("set wr_onespace\ndc v1 0 1 0.5\nwrdata {} v(in)", path.display());
+    let (_, shown) = run(PULSE, &script);
+    assert_eq!(shown.errors, [""; 0]);
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert_eq!(text.lines().count(), 3, "{text}");
+    assert!(text.lines().all(|line| line.split(' ').count() == 2), "{text}");
 }

@@ -1,5 +1,7 @@
 //! Vectors of real or complex numbers.
 
+use std::sync::Arc;
+
 use num_complex::Complex64;
 use ohmic_results::Quantity;
 
@@ -80,6 +82,8 @@ pub(crate) struct Vector {
     pub(crate) name: String,
     pub(crate) data: Data,
     pub(crate) quantity: Quantity,
+    /// The type that `settype` gave it, where `quantity` has none of that name.
+    pub(crate) kind: Option<Arc<str>>,
     /// Lengths of the dimensions, outermost first. Empty for a plain vector.
     pub(crate) dims: Vec<usize>,
     /// Number of the plot it came from. Values that depend on no plot have none.
@@ -88,7 +92,14 @@ pub(crate) struct Vector {
 
 impl Vector {
     pub(crate) fn new(name: impl Into<String>, data: Data) -> Self {
-        Self { name: name.into(), data, quantity: Quantity::Other, dims: Vec::new(), plot: None }
+        Self {
+            name: name.into(),
+            data,
+            quantity: Quantity::Other,
+            kind: None,
+            dims: Vec::new(),
+            plot: None,
+        }
     }
 
     pub(crate) fn real(values: Vec<f64>) -> Self {
@@ -106,7 +117,14 @@ impl Vector {
     /// The same vector with other numbers, which have no unit.
     pub(crate) fn with(&self, data: Data) -> Self {
         let dims = if data.len() == self.len() { self.dims.clone() } else { Vec::new() };
-        Self { name: String::new(), data, quantity: Quantity::Other, dims, plot: self.plot }
+        Self {
+            name: String::new(),
+            data,
+            quantity: Quantity::Other,
+            kind: None,
+            dims,
+            plot: self.plot,
+        }
     }
 
     /// The only value, as one real number.

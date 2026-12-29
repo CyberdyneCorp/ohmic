@@ -57,28 +57,30 @@ impl Elaborator {
     }
 
     /// A resistor whose value is an expression: the current is the voltage
-    /// over that value. As in ngspice, it has no noise.
+    /// over that value. As in ngspice, it has noise only if `noisy=1` or the script asks for it.
     pub(super) fn varying_resistor(&mut self, mut parts: Parts<'_>, ohms: &Expr) -> Option<()> {
         let current = self.across(&parts)?.combine(Combine::Divide, ohms);
         let ends = self.nodes(&mut parts)?;
-        self.refuse_noise(&mut parts)?;
+        let is_noisy = self.is_noisy(&mut parts)?;
         let mut params = self.varying_params(&mut parts, &["r", "resistance"], &VARYING)?;
         // The temperature coefficients are those of the resistance.
         params.set("reciproctc", ParamValue::Number(1.0));
+        if is_noisy {
+            params.set("noisy", ParamValue::Number(1.0));
+        }
         self.multiply(&parts, &mut params)?;
         self.add_expression(parts, ends, Arc::new(current), Gives::Current, params)
     }
 
-    /// `noisy=0` says what holds anyway, and there is no `noisy=1`.
-    fn refuse_noise(&mut self, parts: &mut Parts<'_>) -> Option<()> {
-        let Some((key, values)) = self.take(parts, &["noisy"]) else { return Some(()) };
-        if let [value] = values
-            && self.scopes.number(parts.scope, value)? == 0.0
-        {
-            return Some(());
+    /// Whether such a resistor has noise.
+    fn is_noisy(&mut self, parts: &mut Parts<'_>) -> Option<bool> {
+        let Some((key, values)) = self.take(parts, &["noisy"]) else {
+            return Some(self.scopes.changes.noisy_expressions);
+        };
+        if let [value] = values {
+            return Some(self.scopes.number(parts.scope, value)? != 0.0);
         }
-        let message = "a resistor whose value is an expression has no noise here";
-        self.scopes.error(code::UNSUPPORTED, message, key.name.span);
+        self.scopes.error(code::BAD_VALUE, "`noisy` is one number", key.name.span);
         None
     }
 

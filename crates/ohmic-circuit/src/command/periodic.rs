@@ -414,7 +414,7 @@ impl Elaborator {
             return None;
         };
         if let Some(element) = word.text.strip_suffix("#branch") {
-            return match self.branch(scope, element, word.span) {
+            return match self.measured(scope, element, word.span) {
                 Ok((branch, _)) => Some(Probe::Current(branch)),
                 Err(error) => {
                     self.missing(error);

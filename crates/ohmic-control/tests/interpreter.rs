@@ -344,13 +344,13 @@ fn changes_reach_the_simulator() {
 
 #[test]
 fn errors_name_the_line_and_the_script_goes_on() {
-    let (report, shown) = run("nosuch\nprint nothing\ntran bad\nshow 1\necho $nope on\n\
+    let (report, shown) = run("nosuch\nprint nothing\ntran bad\niprint 1\necho $nope on\n\
                                quit 7\necho never");
     let expected = [
         "s:1: there is no command `nosuch`",
         "s:2: there is no vector `nothing`",
         "s:3: it is bad",
-        "s:4: `show` is not supported; `print @r1[p]` shows a quantity of a device",
+        "s:4: the command `iprint` of ngspice is not supported",
         "s:5: there is no variable `nope`",
     ];
     assert_eq!(shown.errors, expected);
@@ -661,7 +661,7 @@ fn the_old_style_changes_several_parameters() {
         "altermod qm is 0.000000000000001",
     ];
     assert_eq!(notes.asked, expected);
-    assert!(shown.errors[0].contains("`altermod ... file=` is not supported"));
+    assert!(shown.errors[0].contains("does not take models from files"));
 }
 
 #[test]

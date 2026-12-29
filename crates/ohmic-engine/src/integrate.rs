@@ -2,7 +2,10 @@
 
 use std::collections::VecDeque;
 
+use ohmic_base::SimResult;
 use ohmic_device::{Integration, Options};
+
+use crate::snapshot::{Tape, damaged};
 
 /// The highest order of any method.
 const HIGHEST_ORDER: usize = 6;
@@ -61,6 +64,20 @@ impl History {
 
     fn size(&self, row: usize) -> f64 {
         self.sizes.get(row).copied().unwrap_or(1.0)
+    }
+
+    /// Exchanges all points, the last of which is at `time`.
+    pub(crate) fn exchange(&mut self, tape: &mut Tape<'_>, time: f64) -> SimResult<()> {
+        for point in &mut self.points {
+            tape.number(&mut point.time)?;
+            for values in [&mut point.x, &mut point.charge, &mut point.rate] {
+                tape.numbers(values)?;
+            }
+        }
+        let times = || self.points.iter().map(|point| point.time);
+        let is_sound =
+            times().next() == Some(time) && times().zip(times().skip(1)).all(|(a, b)| a > b);
+        if is_sound { Ok(()) } else { Err(damaged("its times are not in order")) }
     }
 
     /// Adds an accepted point and forgets the oldest one.
@@ -164,6 +181,8 @@ pub(crate) struct Formula {
     fast: Vec<usize>,
     /// What multiplies `rate` there.
     share: f64,
+    /// See [`Options::damping`].
+    damping: f64,
 }
 
 impl Formula {
@@ -178,7 +197,14 @@ impl Formula {
             factor: 1.0,
             fast,
             share: 1.0,
+            damping: 0.5,
         }
+    }
+
+    /// The same with another weight of the last rate in the trapezoidal rule.
+    pub(crate) const fn damped(mut self, damping: f64) -> Self {
+        self.damping = damping;
+        self
     }
 
     /// What multiplies `rate` where charges settle fast.
@@ -226,11 +252,13 @@ impl Formula {
         self.is_trapezoidal = method == Integration::Trapezoidal && order == 2;
         if self.is_trapezoidal {
             let latest = &history.points[0];
-            self.rate = 2.0 / (time - latest.time);
+            let new = 1.0 - self.damping;
+            let last = self.damping / new;
+            self.rate = 1.0 / (new * (time - latest.time));
             for (term, (charge, rate)) in
                 self.history.iter_mut().zip(latest.charge.iter().zip(&latest.rate))
             {
-                *term = -self.rate * charge - rate;
+                *term = -self.rate * charge - last * rate;
             }
             self.differentiate(time, history);
             return;

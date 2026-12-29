@@ -186,6 +186,9 @@ pub struct LoadContext {
     /// Whether to prepare for reporting the current into every terminal. This
     /// takes one more evaluation of the devices for every time point.
     pub terminal_currents: bool,
+    /// Whether the program shows what `.option acct` and `seedinfo` ask for. If not, they give a
+    /// warning.
+    pub shows_statistics: bool,
     /// The Verilog files that were compiled before. Clones of a context share them.
     pub models: ModelCache,
 }
@@ -216,6 +219,7 @@ impl Default for LoadContext {
             dialect: None,
             usual_dialect: Dialect::default(),
             terminal_currents: false,
+            shows_statistics: true,
             models: ModelCache::default(),
         }
     }

@@ -47,6 +47,11 @@ fn names_and_indices() {
     assert_eq!(parsed("a[1][0:2]"), "a[1][0 2]");
     assert_eq!(parsed("a[[1,2]]"), "a[[1]]");
     assert_eq!(parsed("v1#branch"), "v1#branch");
+    assert_eq!(parsed("m1:g#branch*2"), "(Multiply m1:g#branch 2)");
+    assert_eq!(parsed("i(m1, g)"), "i(m1:g)");
+    assert_eq!(parsed("vd_m1:d:s"), "vd_m1:d:s");
+    assert_eq!(parsed("a?b:c"), parsed("a ? b : c"));
+    assert_eq!(parsed("a[b:c]"), "a[b c]");
     assert_eq!(parsed("max(x, mean(y))"), "max<x mean<y>>");
     assert_eq!(parsed("1.5meg+2volts+.5"), "(Add (Add 1500000 2) 0.5)");
     assert_eq!(parsed("order"), "order");

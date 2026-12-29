@@ -164,6 +164,7 @@ impl Elaborator {
             branch: None,
             inductance: None,
             copies: 1.0,
+            terminals: 0,
         };
         self.register(info, &name);
         self.primitives.numbers.push(NumberOutput { name, net, node });

@@ -56,6 +56,8 @@ pub struct Lu<T> {
     work: Vec<T>,
     full_factorizations: u64,
     refactorizations: u64,
+    /// See [`SparseLu::pivot_values`].
+    pivot_values: Vec<T>,
 }
 
 #[derive(Clone, Debug)]
@@ -126,6 +128,7 @@ impl<T: Scalar> Lu<T> {
             entries: pattern.entry_count(),
             state,
             work: vec![T::ZERO; pattern.size],
+            pivot_values: Vec::new(),
             full_factorizations: 0,
             refactorizations: 0,
         })
@@ -156,6 +159,7 @@ impl<T: Scalar> Lu<T> {
     pub fn forget_pivots(&mut self) {
         if let State::Ready(solver) = &mut self.state {
             solver.has_pivots = false;
+            self.pivot_values.clear();
         }
     }
 
@@ -289,10 +293,16 @@ impl<T: Scalar> SparseLu<T> for Lu<T> {
             self.refactorizations += 1;
         } else {
             self.full_factorizations += 1;
+            self.pivot_values.clear();
             solver.factor_fully(values, &mut self.work)?;
+            self.pivot_values.extend_from_slice(values);
         }
         solver.is_factored = true;
         Ok(())
+    }
+
+    fn pivot_values(&self) -> &[T] {
+        &self.pivot_values
     }
 
     /// See [`SparseLu::solve`]. Without factors ([`Lu::is_factored`]), or if
