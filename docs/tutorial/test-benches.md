@@ -58,7 +58,7 @@ R1 pressed 0 10k
 ```
 
 ```text output
-note: checker.sv:8:5: the cover in `watch` was true 1 time
+note: checker.sv:7:5: the cover in `watch` was true 1 time
 ```
 
 **By hand:** the button closes for good at 8.05 us. The clock looks at 8.5, 9.5 and 10.5 us, and the third time it believes it. So
@@ -67,7 +67,7 @@ pressed once, and not three times.
 
 Now make a mistake in the design:
 
-- Let it believe two clocks. The curve still looks right, but the checker finds that the first bounce came through at 7.5 us, and names the
+- Let it believe two clocks. The curve still looks right, but the checker finds at 7.5 us that the first bounce came through, and names the
   rule by its place in the file.
   <!-- try to fail: circuit 1: in button.sv: count == 2 -> count == 1 -->
 - Let it wait for one clock more. Then the other rule is broken, `follows`. It has no `else`, so the message is one that Ohmic writes, with
