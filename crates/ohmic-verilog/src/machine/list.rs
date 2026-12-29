@@ -147,15 +147,15 @@ impl State {
                 Bits::truth(self.is_same(data, (&a, &b), *mode))
             }
             Pooled::Has(keys) => {
-                let map = self.number_of(design, *first);
                 let key = rest.first().map(|key| self.eval(design, *key));
+                let map = self.number_of(design, *first);
                 let key = key.and_then(|key| self.key(design, &key, *keys));
                 let has = key.is_some_and(|key| self.pool.map(map).find(&key).1);
                 Bits::number(INTEGER, u64::from(has))
             }
             Pooled::Forget(keys) => {
-                let number = self.number_of(design, *first);
                 let key = rest.first().map(|key| self.eval(design, *key));
+                let number = self.number_of(design, *first);
                 let mut map = self.pool.map(number);
                 match key.and_then(|key| self.key(design, &key, *keys)).map(|key| map.find(&key)) {
                     Some((at, true)) => {
@@ -179,18 +179,21 @@ impl State {
 
     /// The operations that make another list from one.
     fn with_list(&mut self, design: &Design, op: &Pooled, id: ExprId, rest: &[ExprId]) -> Bits {
+        // An argument can change the list itself, as in `q.push_back(q.pop_front())`.
+        let values = [0, 1].map(|at| rest.get(at).map(|id| self.eval(design, *id)));
+        let place = |at: usize| {
+            let is_signed = rest.get(at).is_some_and(|id| design.expr(*id).signed);
+            values[at].as_ref().and_then(|bits| bits.to_i64(is_signed))
+        };
         let number = self.number_of(design, id);
         let list = self.pool.list(number);
         let same = Bits::number(NUMBER_WIDTH, number);
         let (length, weight) = (list.len() as i64, few(&list));
-        let place = |state: &mut Self, at: usize| {
-            rest.get(at).and_then(|id| state.signed_number(design, *id))
-        };
         match op {
             Pooled::Limit(most) if list.len() > *most as usize => {
                 self.new_list(list.part(0, *most as usize), weight)
             }
-            Pooled::Slice => match (place(self, 0), place(self, 1)) {
+            Pooled::Slice => match (place(0), place(1)) {
                 (Some(from), Some(to)) => {
                     let (from, to) = (from.max(0), to.min(length - 1));
                     if from > to {
@@ -214,10 +217,8 @@ impl State {
                 bits
             }
             Pooled::Insert => {
-                let at = place(self, 0);
-                let Some(value) = rest.get(1) else { return same };
-                let value = self.eval(design, *value);
-                match at {
+                let Some(value) = values[1].clone() else { return same };
+                match place(0) {
                     Some(at) if (0..=length).contains(&at) => {
                         self.new_list(list.inserted(at as usize, value), weight)
                     }
@@ -225,11 +226,10 @@ impl State {
                 }
             }
             Pooled::Push => {
-                let Some(value) = rest.first() else { return same };
-                let value = self.eval(design, *value);
+                let Some(value) = values[0].clone() else { return same };
                 self.new_list(list.inserted(list.len(), value), weight)
             }
-            Pooled::Remove => match place(self, 0) {
+            Pooled::Remove => match place(0) {
                 Some(at) if (0..length).contains(&at) => {
                     self.new_list(list.without(at as usize, at as usize + 1), weight)
                 }
@@ -490,11 +490,10 @@ impl State {
         values.fold(first, |all, value| crate::operate::binary(operator, all, &value, false, false))
     }
 
-    /// The element that a hop leads to.
-    fn element(&mut self, design: &Design, number: u64, hop: &Hop) -> Option<Bits> {
-        let index = self.eval(design, hop.index);
+    /// The element that a hop with this index leads to.
+    fn element(&mut self, design: &Design, number: u64, hop: &Hop, index: &Bits) -> Option<Bits> {
         if let HopKind::Map(keys) = hop.kind {
-            let key = self.key(design, &index, keys)?;
+            let key = self.key(design, index, keys)?;
             let map = self.pool.map(number);
             return match map.find(&key) {
                 (at, true) => map.entries.get(at).map(|(_, bits)| bits.clone()),
@@ -512,6 +511,8 @@ impl State {
     /// Reads something behind a number in the pool.
     #[inline(never)]
     pub(super) fn read_beyond(&mut self, design: &Design, location: &Location) -> Bits {
+        // An index can change the list, as in `q[q.pop_front()]`, and comes first.
+        let mut index = self.first_index(design, &location.hops);
         let mut number = match self.place(design, location) {
             Some((start, _)) => {
                 let bits = self.store.read(design.signal(location.signal), start, NUMBER_WIDTH);
@@ -520,8 +521,9 @@ impl State {
             None => 0,
         };
         let mut found = Bits::unknown(location.width);
-        for hop in &location.hops {
-            let element = self.element(design, number, hop).unwrap_or_else(|| hop.missing.clone());
+        for (at, hop) in location.hops.iter().enumerate() {
+            let element = self.element(design, number, hop, &index);
+            let element = element.unwrap_or_else(|| hop.missing.clone());
             found = Bits::unknown(hop.inside.width);
             let place = self.place(design, &hop.inside);
             if let Some((start, before, width)) =
@@ -530,20 +532,24 @@ impl State {
                 found.insert(before, &element.extract(start, width));
             }
             number = found.to_u64().unwrap_or(0);
+            index = self.first_index(design, &location.hops[at + 1..]);
         }
         found
+    }
+
+    fn first_index(&mut self, design: &Design, hops: &[Hop]) -> Bits {
+        hops.first().map_or_else(|| Bits::zero(1), |hop| self.eval(design, hop.index))
     }
 
     /// The number of what comes from a value by a change behind some hops, if anything changes.
     fn changed(
         &mut self,
         design: &Design,
-        number: u64,
+        (number, index): (u64, &Bits),
         hops: &[Hop],
         value: &Bits,
     ) -> Option<Bits> {
         let (hop, rest) = hops.split_first()?;
-        let index = self.eval(design, hop.index);
         let place = self.place(design, &hop.inside);
         let (start, before, width) = place.and_then(|place| Self::visible(&hop.inside, place))?;
         let edit = |state: &mut Self, mut element: Bits| {
@@ -551,13 +557,14 @@ impl State {
                 value.extract(before, width)
             } else {
                 let inner = element.extract(start, width).to_u64().unwrap_or(0);
-                state.changed(design, inner, rest, value)?
+                let index = state.first_index(design, rest);
+                state.changed(design, (inner, &index), rest, value)?
             };
             element.insert(start, &part);
             Some(element)
         };
         if let HopKind::Map(keys) = hop.kind {
-            let key = self.key(design, &index, keys)?;
+            let key = self.key(design, index, keys)?;
             let map = self.pool.map(number);
             let old = match map.find(&key) {
                 (at, true) => map.entries.get(at).map(|(_, bits)| bits.clone()),
@@ -594,10 +601,11 @@ impl State {
     /// Writes to something behind a number in the pool.
     #[inline(never)]
     pub(super) fn write_beyond(&mut self, design: &Design, location: &Location, value: &Bits) {
+        let index = self.first_index(design, &location.hops);
         let Some((start, _)) = self.place(design, location) else { return };
         let bits = self.store.read(design.signal(location.signal), start, NUMBER_WIDTH);
         let number = bits.to_u64().unwrap_or(0);
-        if let Some(bits) = self.changed(design, number, &location.hops, value) {
+        if let Some(bits) = self.changed(design, (number, &index), &location.hops, value) {
             self.write(design, location.signal, start, &bits);
         }
     }

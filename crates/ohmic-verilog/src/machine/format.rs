@@ -238,7 +238,8 @@ fn real(value: f64, format: Format) -> String {
         // Other formats show the nearest whole number.
         _ => format!("{:.0}", value.round()),
     };
-    pad(&text, format.width.unwrap_or(0), format, ' ')
+    let fills = format.fills_with_zeros && value.is_finite();
+    pad(&text, format.width.unwrap_or(0), format, if fills { '0' } else { ' ' })
 }
 
 /// Like C: the exponent has a sign and two digits at least.

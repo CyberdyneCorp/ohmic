@@ -166,18 +166,22 @@ impl State {
 
     /// Lets a process go on that waits at a site, with all of its copies.
     pub(super) fn wake(&mut self, design: &Design, process: u32, site: SiteId) {
-        self.wake_one(process, site);
+        self.wake_one(design, process, site);
         for index in design.processes.len()..self.threads.len() {
             self.work += 1;
             if self.threads[index].kind == process {
-                self.wake_one(index as u32, site);
+                self.wake_one(design, index as u32, site);
             }
         }
     }
 
-    fn wake_one(&mut self, index: u32, site: SiteId) {
+    fn wake_one(&mut self, design: &Design, index: u32, site: SiteId) {
         let thread = &mut self.threads[index as usize];
         if thread.waits_at == Some(site) {
+            if thread.is_held && !design.sites[site.index()].is_condition {
+                // Who is suspended misses the event, and `resume` lets it wait for the next one.
+                return;
+            }
             thread.waits_at = None;
             self.go_on(index);
         }

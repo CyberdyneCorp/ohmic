@@ -611,6 +611,7 @@ impl Elaborator<'_> {
 
     fn wait_until(&mut self, scope: ScopeId, condition: &Expr, place: Place) -> Checked<()> {
         let site = self.site(place)?;
+        self.design.sites[site.index()].is_condition = true;
         let id = self.condition(scope, condition)?;
         let start = self.code.next();
         let not_yet = self.push(Op::Unless(id, 0), place)?;

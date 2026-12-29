@@ -588,6 +588,8 @@ pub(crate) struct Site {
     pub(crate) process: u32,
     /// Whether not the process waits, but values of [`Op::LaterAt`].
     pub(crate) holds_values: bool,
+    /// Whether it belongs to `wait (condition)`, which looks again, and not to an event control.
+    pub(crate) is_condition: bool,
     pub(crate) terms: Vec<Term>,
     /// Terms that count only while a value is true.
     pub(crate) conditions: Vec<(u32, ExprId)>,
