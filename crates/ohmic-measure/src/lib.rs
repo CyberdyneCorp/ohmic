@@ -15,6 +15,7 @@ use ohmic_results::Table;
 
 pub mod code;
 mod evaluate;
+mod expression;
 mod fourier;
 mod options;
 mod scope;

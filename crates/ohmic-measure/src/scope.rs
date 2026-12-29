@@ -26,9 +26,9 @@ impl From<Diagnostic> for Failure {
 /// Parameters and the results of earlier statements, by lower-case name.
 /// A result hides a parameter with the same name.
 pub(crate) struct Scope {
-    values: HashMap<String, f64>,
+    pub(crate) values: HashMap<String, f64>,
     failed: Vec<String>,
-    dialect: Dialect,
+    pub(crate) dialect: Dialect,
 }
 
 impl Scope {
