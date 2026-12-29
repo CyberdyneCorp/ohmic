@@ -101,7 +101,8 @@ export class LiveDrawing {
   /** Finds places for the voltages, with room for long ones, as `scripts/docs/drawings/picture.ts` does. */
   #place(): void {
     this.#placed = this.#circuit;
-    const { readings } = this.#circuit ? arrange(this.#circuit, new Map(), longVoltage) : { readings: [] };
+    const boxes = this.#drawing.blocks.map(({ box }) => box);
+    const { readings } = this.#circuit ? arrange(this.#circuit, new Map(), longVoltage, boxes) : { readings: [] };
     this.#plates.replaceChildren(...readings.map(({ text, signal, ...at }) => drawReading(text, signal, at)));
   }
 

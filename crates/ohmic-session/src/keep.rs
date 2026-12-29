@@ -21,6 +21,11 @@ impl KeepSink {
         Self { memory: MemorySink::default(), names, kept: None, width: 1, row: Vec::new() }
     }
 
+    /// The present table with its rows so far.
+    pub(crate) fn latest(&mut self) -> Option<&Table> {
+        self.memory.latest()
+    }
+
     pub(crate) fn into_tables(self) -> Vec<Table> {
         self.memory.into_tables()
     }
@@ -66,6 +71,8 @@ pub(crate) struct Names {
     saves: Vec<Save>,
     /// The other statements that name signals.
     texts: Vec<String>,
+    /// Whether everything stays unless `.save` names something.
+    needs_saves: bool,
 }
 
 impl Names {
@@ -73,7 +80,13 @@ impl Names {
         let measures = deck.measures.iter().map(|(text, _)| text);
         let harmonics = deck.fourier.iter().flat_map(|four| &four.signals);
         let texts = measures.chain(harmonics).map(|text| plain(text)).collect();
-        Self { saves: deck.saves.clone(), texts }
+        Self { saves: deck.saves.clone(), texts, needs_saves: true }
+    }
+
+    /// Only what `.meas` names.
+    pub(crate) fn of_measures(deck: &Deck) -> Self {
+        let texts: Vec<String> = deck.measures.iter().map(|(text, _)| plain(text)).collect();
+        Self { saves: Vec::new(), texts, needs_saves: false }
     }
 
     /// The named columns in order, or nothing if all have to stay: without `.save`, with `all`,
@@ -82,7 +95,9 @@ impl Names {
         let saves = self.saves.iter().filter(|save| save.applies_to(info.requested_as()));
         let saves: Vec<String> = saves.map(|save| plain(&save.signal)).collect();
         let is_known = |name: &String| Signal::resolve(info, name).is_ok();
-        if saves.iter().any(|name| name == "all") || !saves.iter().any(is_known) {
+        if self.needs_saves
+            && (saves.iter().any(|name| name == "all") || !saves.iter().any(is_known))
+        {
             return None;
         }
         let is_named = |column: &usize| {
@@ -119,7 +134,8 @@ mod tests {
         let info = TableInfo { analysis: "tran", title: String::new(), complex: false, variables };
         let save = |name: &&str| Save { analysis: None, signal: (*name).to_owned() };
         let saves = saves.iter().map(save).collect();
-        Names { saves, texts: texts.iter().map(|text| plain(text)).collect() }.wanted(&info)
+        let texts = texts.iter().map(|text| plain(text)).collect();
+        Names { saves, texts, needs_saves: true }.wanted(&info)
     }
 
     #[test]

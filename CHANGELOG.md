@@ -11,11 +11,25 @@ the crates. All crates have the same version.
   interval, see [the guide](docs/guide/specifications.md). It writes text, JSON, CSV and JUnit, and has exit code 3 for a missed limit. The same in Rust as
   `ohmic_session::verify` and in Python as `ohmic.verify`.
 - `Variation::sections` and `Variation::sample` for programs in Rust: other sections of the libraries, and random circuits, as points of a sweep.
+- Devices from their doping have two dimensions: diodes and bipolar transistors with `numd` and `nbjt` of level 2, and MOSFETs with `numos`, in the format of
+  CIDER. They have electrodes, insulators with a charge at their surface, recombination at surfaces, and the mobility of an inversion layer, in every
+  analysis but noise. See [the guide](docs/guide/netlist.md#devices-in-two-dimensions).
 - The [manual of ngspice, item by item](docs/ngspice-manual.md): what Ohmic does with each element, statement, command, variable and code model, checked by
   small netlists in both programs.
 - Scripts: `stop`, `resume`, `step`, `status` and `delete` for transient analyses; `spec`, `diff`, `alias`, `begin`, `strstr`, `strslice`, `shift`,
   `wrnodev`, `linearize np=`, the forms of `alter` and `altermod` without equal signs, and the variables `noclobber`, `sourcepath`, `measureprec`, `nosort` and
   `rawfile`.
+- `i(r1)` for the current of any element with two terminals, and `.probe` for the current into every terminal of elements and subcircuits, voltages and powers.
+- Scripts: `show`, `showmod`, `devhelp`, `inventory` and `trace`.
+- Scripts: `snsave` and `snload`, to go on with a transient analysis in another process with the same results, bit by bit.
+- The options `autostop`, `interp`, `xmu` and `ramptime`.
+- `.option warn=1` reports devices that leave their ratings, such as `vds_max`, `ic_max` and `pd_max`, and `maxwarns` how often.
+- Noise of resistors whose value is an expression, with `noisy=1` or `set enable_noisy_r`; `set notrnoise`.
+- `pre_set auto_bridge_...`, `auto_bridge_parm_d` and `family` choose the bridges between digital and analog nodes, and `digital_delay_type` the kind of
+  delays. `B`, `E` and `G` can read digital nodes of `A` elements.
+- Scripts: `rusage`, `deftype v`, `specwindow=gaussian` with `specwindoworder`, `wr_onespace` and `measoutfile`; the options `acct` and `seedinfo` for
+  `ohmic run`. `display` names every type that `settype` gave.
+- `altermod mod file=name`, and functions of `.func` in `par('...')` and `param=` of `.meas`.
 - Diodes that heat themselves, with a third node and `thermal`.
 - Inductors from the turns and the size of the coil in their model; `m`, `scale`, `temp`, `dtemp` and `ac` in models of R, L and C; `x\y`, a division
   without a rest; and `E` and `G` with `table=(...)`.
@@ -38,15 +52,21 @@ the crates. All crates have the same version.
   networks and noise, in the new crate `ohmic-hisim`.
 - MOSFETs of level 73: HiSIM_HV 2.2.0 of the same authors, for high voltages, with the drift region, self-heating, and nodes for the substrate and the
   temperature. Version 1.2.4 is left out for its terms.
+- `$info`, `$warning`, `$error` and `$fatal` in the digital half of a `.vams` file, as in SystemVerilog.
+- Modules without ports, such as test benches, can stand in a netlist: `N1 testbench`.
+- Models of the timer 555, in Verilog-A and with a digital latch in Verilog-AMS, and of the op-amp 741, with netlists and a test bench in `examples`. Two
+  lessons build them, and the front page has them with knobs, formulas beside the simulated values.
 
 ### Changed
 
+- `$error` in Verilog-A no longer ends the analysis. The run fails with exit code 1, as after an `$error` in SystemVerilog.
 - Scripts and Verilog modules write files only in the folder of their netlist and those inside it. `--allow-write` of `ohmic run` and `ohmic sweep` allows
   every place, as before. In `ohmic-control`, `Permissions` has `writes` in place of `protected`.
-- A `.print` without the name of an analysis is left out with a warning, as in ngspice, and is no longer an error.
+- A `.print` or `.plot` without results or without the name of an analysis is left out with a warning, as in ngspice, and is no longer an error.
 - In parameters `x**y`, `x^y` and `pwr(x,y)` are powers of the size of `x`, as in ngspice: `{(-2)**3}` is 8. So they are in the parameters of `.meas`.
 - The dates of results of scripts say that they are in UTC.
 - Variables that change results in ngspice and nothing here give a warning in scripts.
+- For programs in Rust: `Pauses::after_step` returns `AfterStep` in place of `bool`.
 - For programs in Rust: a failure of a periodic steady state, its noise or load-pull is `SimError::Periodic` with a `PeriodicFailure`, an enum with a case
   for each reason. It was `SimError::Request` with a text. Code that looked for words in that text matches on the case now. The solvers of
   `ohmic-rf` name no statements of a netlist any more; messages for netlists are as before.
@@ -57,6 +77,15 @@ the crates. All crates have the same version.
 
 ### Fixed
 
+- At an operating point, two `@(above(...))` in digital code of a `.vams` file that set the same variable one after the other left the value of the one that stands
+  last in the text. Now the last event counts. An oscillator could so rest in a state that does not exist, without an error.
+- `@n1[q]` showed the initial value of a variable that a model sets in some cases only and never reads. There is a warning now, or no such quantity if the variable keeps its value.
+- In a `.dc` sweep, `@(above(...))` in digital code of a `.vams` file also acted at points where only an earlier one had the event.
+- The schematic editor asked for a ground when a circuit was only a test bench without pins.
+- `.print` and `.save` did not know the internal nodes of an element, such as `v(n1#mid)`, although the results have them.
+- A variable of a Verilog-A model that `@(initial_step)` and ordinary statements set forgot its value from point to point, against the guide. It keeps it
+  now. A variable that no event sets still begins anew at each point, and there is a warning if that changes a result, see
+  [the guide](docs/guide/verilog-a.md#variables-with-a-memory).
 - A transient analysis could stop with "time step too small" when a large gain made the last digit of a voltage larger than `abstol` allows, as in some
   models of operational amplifiers.
 - `.hb` did not converge for circuits with several integrals of Verilog-A models, `idt`, because of rounding errors.

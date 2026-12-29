@@ -67,7 +67,7 @@ pub(crate) fn parse(text: &str) -> Result<Expr, String> {
 /// Reads expressions separated by spaces, as `print` takes them. As in
 /// ngspice `a -b` is one expression, a difference.
 pub(crate) fn parse_all(text: &str) -> Result<Vec<Parsed>, String> {
-    let mut parser = Parser { text, at: 0, depth: 0, operators: 0 };
+    let mut parser = Parser { text, at: 0, depth: 0, operators: 0, open: 0 };
     let mut found = Vec::new();
     loop {
         // Commas may separate the expressions too.
@@ -100,6 +100,8 @@ struct Parser<'a> {
     at: usize,
     depth: usize,
     operators: usize,
+    /// How many `?` and `[` wait for what may be a `:`, which is then no part of a name.
+    open: usize,
 }
 
 type Parse = Result<Expr, String>;
@@ -177,7 +179,9 @@ impl Parser<'_> {
         }
         let condition = self.disjunction()?;
         let result = if self.eat("?") {
+            self.open += 1;
             let yes = self.expression()?;
+            self.open -= 1;
             self.expect(":")?;
             let no = self.expression()?;
             Expr::Choose(Box::new(condition), Box::new(yes), Box::new(no))
@@ -287,7 +291,9 @@ impl Parser<'_> {
             }
             let double = self.rest().starts_with("[[");
             self.at += if double { 2 } else { 1 };
+            self.open += 1;
             let from = Box::new(self.expression()?);
+            self.open -= 1;
             let to = if self.eat(",") || self.eat(":") {
                 Some(Box::new(self.expression()?))
             } else {
@@ -398,6 +404,13 @@ impl Parser<'_> {
     fn name(&mut self) -> Parse {
         let rest = self.rest();
         let mut length = rest.find(|c: char| !in_name(c)).unwrap_or(rest.len());
+        // `m1:power` and `m1:g#branch` are results of `.probe`.
+        while self.open == 0
+            && rest[length..].strip_prefix(':').is_some_and(|t| t.starts_with(in_name))
+        {
+            let after = &rest[length + 1..];
+            length += 1 + after.find(|c: char| !in_name(c)).unwrap_or(after.len());
+        }
         // `tran1.@m1[gm]` names a device quantity in a plot.
         if let Some(at) = rest[..length].find(".@") {
             let end = rest[at..].find(']').ok_or_else(|| format!("expected `]` after `{rest}`"))?;
@@ -453,6 +466,10 @@ impl Parser<'_> {
         self.at += length + 2;
         let name = |node: &str| Expr::Name(format!("{function}({})", node.trim()));
         match inside.split_once(',') {
+            // The current into a terminal.
+            Some((device, terminal)) if function.ends_with('i') => {
+                Ok(name(&format!("{}:{}", device.trim(), terminal.trim())))
+            }
             Some((plus, minus)) => Ok(binary(Operator::Subtract, name(plus), name(minus))),
             None if inside.trim().is_empty() => Err(format!("`{function}()` names nothing")),
             None => Ok(name(&inside)),

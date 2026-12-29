@@ -209,6 +209,9 @@ pub struct Topology {
     pub connected: Vec<Unknown>,
     /// How many of the last unknowns no result shows.
     pub hidden: usize,
+    /// The nodes behind the sources of 0 V that measure currents, and the node that each of
+    /// these has the voltage of. Their names end with [`PROBE`](crate::PROBE).
+    pub meters: Vec<(Unknown, Unknown)>,
 }
 
 impl Topology {
@@ -271,6 +274,7 @@ impl CircuitLayout {
                 fast: Vec::new(),
                 connected: Vec::new(),
                 hidden: 0,
+                meters: Vec::new(),
             },
             nodes: HashMap::from([("0".to_owned(), Unknown::GROUND)]),
             branches: HashMap::new(),
@@ -291,6 +295,16 @@ impl CircuitLayout {
         let node = self.push(name.to_owned(), UnknownKind::Voltage);
         self.nodes.insert(name.to_owned(), node);
         node
+    }
+
+    /// Gives an unknown another name in the results. It is still found by the old one.
+    pub fn rename(&mut self, unknown: Unknown, name: &str) {
+        name.clone_into(&mut self.topology.unknowns[unknown.index()].name);
+    }
+
+    /// Says that a source of 0 V holds the node `inner` at the voltage of `outer`.
+    pub fn add_meter(&mut self, inner: Unknown, outer: Unknown) {
+        self.topology.meters.push((inner, outer));
     }
 
     /// Turns a node into a digital one.

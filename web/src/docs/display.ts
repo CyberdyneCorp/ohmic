@@ -10,6 +10,8 @@ import { SlideRows } from "./slide-rows";
 
 /** The netlist to which it belongs. */
 export interface Subject {
+  /** The first line of the netlist on the page. */
+  readonly title: string;
   text: string;
   /** Whether the last simulation had the netlist as it is now. */
   readonly isCurrent: boolean;
@@ -21,9 +23,10 @@ export class Display {
   readonly slides: Slides | null = null;
   readonly #rows: SlideRows | null = null;
   readonly #screen = new Screen();
-  readonly #readings = new Readings(() => []);
+  readonly #readings: Readings;
 
   constructor(place: HTMLElement, slides: Slide[], subject: Subject) {
+    this.#readings = new Readings(() => [], subject.title);
     if (slides.length > 0) {
       const runner = {
         start: () => void subject.run("slider"),

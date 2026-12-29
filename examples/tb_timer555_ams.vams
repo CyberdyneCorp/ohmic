@@ -1,0 +1,60 @@
+`timescale 1ns/1ps
+`include "disciplines.vams"
+`include "timer555_ams.vams"
+
+// Astable 555 that checks its own frequency and duty cycle. It has no ports: the netlist only places it.
+// After an $error the run fails, and `ohmic run` ends with exit code 1
+module tb_timer555_ams;
+    electrical gnd, vcc, out, trig, cont, disch;
+    ground gnd;
+
+    parameter real V_SUP  = 5.0;
+    parameter real T_RAMP = 1.0u;   // The supply starts at 0 V, as on a real board
+    parameter real R_A    = 10.0k;
+    parameter real R_B    = 10.0k;
+    parameter real C_TIME = 100.0n;
+    parameter real C_CONT = 10.0n;
+
+    integer rises, failures;
+    real rise, fall, period, duty, period_expected, duty_expected;
+
+    timer555_ams #(.r_div(5.0k), .r_on(10.0), .r_off(10.0M), .r_out(50.0), .voh_drop(0.0), .vol(0.0),
+        .td(100n), .tr(100n), .tf(100n)) dut (.gnd(gnd), .trig(trig), .out(out), .rst(vcc), .cont(cont),
+        .thrs(trig), .disch(disch), .vcc(vcc));
+
+    analog begin
+        @(timer(T_RAMP)) ;
+        V(vcc, gnd)    <+ V_SUP * min($abstime / T_RAMP, 1.0);
+        I(vcc, disch)  <+ V(vcc, disch) / R_A;
+        I(disch, trig) <+ V(disch, trig) / R_B;
+        I(trig, gnd)   <+ C_TIME * ddt(V(trig, gnd));
+        I(cont, gnd)   <+ C_CONT * ddt(V(cont, gnd));
+    end
+
+    initial begin
+        rises    = 0;
+        failures = 0;
+        period_expected = ln(2.0) * (R_A + 2.0 * R_B) * C_TIME;
+        duty_expected   = (R_A + R_B) / (R_A + 2.0 * R_B);
+        #10_000_000;    // 10 ms
+        if (rises < 4) failures = failures + 1;
+        if (failures == 0) $display("PASS: %0d cycles", rises);
+        else $error("%0d checks failed in %0d cycles", failures, rises);
+        $finish;
+    end
+
+    always @(cross(V(out, gnd) - V_SUP / 2.0, -1)) fall = $abstime;
+
+    // The first cycle is longer, because the capacitor starts at 0 V
+    always @(cross(V(out, gnd) - V_SUP / 2.0, +1)) begin
+        rises = rises + 1;
+        if (rises > 2) begin
+            period = $abstime - rise;
+            duty   = (fall - rise) / period;
+            $display("t = %e s: period %e s, duty cycle %f", $abstime, period, duty);
+            if (abs(period / period_expected - 1.0) > 0.01) failures = failures + 1;
+            if (abs(duty - duty_expected) > 0.01) failures = failures + 1;
+        end
+        rise = $abstime;
+    end
+endmodule

@@ -3,6 +3,8 @@
 use ohmic_base::{SimError, SimResult};
 use ohmic_device::{Circuit, Details, DeviceBatch, EvalContext, Stamps, Topology};
 
+use crate::snapshot::Tape;
+
 /// A solution with the device state that belongs to it.
 #[derive(Clone, Debug)]
 pub(crate) struct Solution {
@@ -20,6 +22,11 @@ impl Solution {
         self.x.clone_from(&other.x);
         self.state.clone_from(&other.state);
         self.drives.clone_from(&other.drives);
+    }
+
+    pub(crate) fn exchange(&mut self, tape: &mut Tape<'_>) -> SimResult<()> {
+        tape.numbers(&mut self.x)?;
+        tape.numbers(&mut self.state)
     }
 
     /// The circuit at rest.

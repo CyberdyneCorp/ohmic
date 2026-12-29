@@ -54,13 +54,16 @@ const WIRE = 0.2;
 /** Overlaps up to this area do not show. */
 const TOUCH = 0.05;
 
+/** `taken` is what else stands on the sheet. */
 export function arrange(
   circuit: Circuit,
   signals: ReadonlyMap<string, string>,
   show: Show,
+  taken: readonly Box[] = [],
 ): Arrangement {
   const { components, wires } = circuit.document;
   const room = new Room();
+  for (const box of taken) room.take(box);
   for (const wire of wires) room.take(boxOfWire(wire), wire.id);
   for (const component of components) {
     for (const box of fixedBoxes(component, signals.get(component.id) ?? "")) {

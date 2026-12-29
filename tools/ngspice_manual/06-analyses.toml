@@ -26,10 +26,10 @@ entries = [
   { name = "`rshunt`", item = "rshunt=5k", what = "A resistor from every node to ground" },
   { name = "`cshunt`", item = "cshunt=20p", what = "A capacitor from every node to ground" },
   { name = "`rseries`", item = "rseries=100", what = "A resistance in every coil" },
-  { name = "`xmu`", item = "xmu=0.4", verdict = "missing", why = "A warning. `method=gear` damps ringing, too", what = "Damping of the trapezoidal rule", tolerance = 1e-9 },
-  { name = "`interp`", item = "interp", verdict = "missing", why = "A warning. `linearize` puts results on equal steps", ohmic = "interp", what = "Results at equal steps" },
+  { name = "`xmu`", item = "xmu=0", what = "Damping of the trapezoidal rule", deck = "v1 a 0 pulse(0 1 0 1n 1n 1 1)\nr1 a b 1k\nc1 b 0 1u\n.options xmu=0 reltol=0.5 trtol=1e6\n.tran 1u 1m 0 20u", tolerance = 1e-3 },
+  { name = "`interp`", item = "interp", what = "Results at equal steps", deck = "v1 a 0 sin(0 1 1meg)\nr1 a b 1k\nc1 b 0 0.1n\n.options interp\n.tran 10n 1u 0 5n\n.control\nrun\nprint length(time) time[7]\n.endc" },
   { name = "`noopac`", item = "noopac", verdict = "different", why = "A warning. A linear circuit needs few operations for its operating point", ohmic = "noopac", what = "No operating point before `.ac`" },
-  { name = "`ramptime`", item = "ramptime=1u", verdict = "missing", why = "A warning", ohmic = "ramptime", what = "Sources that start slowly" },
+  { name = "`ramptime`", what = "Start values of code models that rise slowly", deck = "a1 c 0 cc\nr1 c 0 1k\n.model cc capacitoric (c=1000e-6 ic=1)\n.options ramptime=0.2\n.tran 0.01 0.5 0 0.001\n.control\nrun\nlinearize v(c)\nprint v(c)[10] v(c)[20] v(c)[50]\n.endc", tolerance = 0.03 },
 ]
 
 [[group]]
@@ -68,7 +68,7 @@ m1 d g 0 0 nm w=5 l=2 ad=10
   { name = "`temp tnom`", item = "temp=80 tnom=20", what = "Temperatures of the circuit and of the models" },
   { name = "`badmos3`", item = "badmos3", verdict = "missing", why = "A warning. The older level 3 has a jump in its current", ohmic = "badmos3", what = "An older transistor of level 3" },
   { name = "`diode_cj0 diode_rser`", verdict = "missing", why = "A warning. They have no effect in ngspice 47 either", item = "diode_cj0=20p", ohmic = "diode_cj0", what = "Values for diodes without their own" },
-  { name = "`warn maxwarns`", verdict = "missing", why = "A warning; ratings of devices are not checked", item = "warn=1", ohmic = "warn", what = "Messages when a device leaves its ratings (11.5)" },
+  { name = "`warn maxwarns`", verdict = "different", why = "The same ratings are found, in other words and with voltages between the terminals of the device. Parallel devices share current and power, which ngspice compares as one", deck = "v1 a 0 5\nr1 a b 1k\nd1 b 0 dm\n.model dm d(is=1e-14 id_max=1m)\n.options warn=1 maxwarns=2\n.op\n.print op v(b)", ohmic = "exceed the rating `id_max`", ngspice = "has exceeded Id_max", what = "Messages when a device leaves its ratings (11.5)" },
 ]
 
 [[group]]
@@ -84,16 +84,16 @@ d1 b 0 dm
 entries = [
   { name = "`sparse`", item = "sparse", verdict = "different", why = "A warning; Ohmic chooses its solver itself", ohmic = "sparse", what = "One of two solvers" },
   { name = "`klu`", item = "klu", verdict = "different", why = "A warning; Ohmic chooses its solver itself", ohmic = "klu", what = "The other solver" },
-  { name = "`acct noacct`", item = "acct", verdict = "missing", why = "A warning", ohmic = "acct", what = "Statistics" },
+  { name = "`acct noacct`", run = "plain", deck = "v1 a 0 1\nr1 a b 1k\nr2 b 0 1k\n.options acct\n.dc v1 0 1 0.5\n.print dc v(b)", verdict = "different", why = "`ohmic run` shows the time of the analyses and the number of equations", ohmic = "a circuit with [0-9]+ equations", what = "Statistics" },
   { name = "`list node opts nomod nopage noinit`", item = "list node opts nomod nopage noinit", verdict = "missing", why = "Warnings. `listing` shows the netlist", ohmic = "noinit", what = "What to print beside the results" },
   { name = "`norefvalue`", item = "norefvalue", verdict = "different", why = "A warning; no such values are printed", ohmic = "norefvalue", what = "No progress" },
   { name = "`seed`", item = "seed=5", what = "Where random numbers start" },
-  { name = "`seedinfo`", item = "seedinfo", verdict = "missing", why = "A warning", ohmic = "seedinfo", what = "Prints the seed" },
+  { name = "`seedinfo`", run = "plain", deck = "v1 a 0 1\nr1 a b 1k\nr2 b 0 1k\n.options seed=5 seedinfo\n.dc v1 0 1 0.5\n.print dc v(b)", verdict = "better", why = "`ohmic run` shows it, as in the manual; ngspice 47 shows nothing", ohmic = "from the seed 5", what = "Prints the seed" },
   { name = "`savecurrents`", item = "savecurrents", verdict = "different", why = "A warning. Any `@r1[i]` can be printed without it", ohmic = "savecurrents", what = "Currents of devices" },
   { name = "`keepopinfo noopiter`", item = "keepopinfo", verdict = "different", why = "A warning; `op` gives an operating point", ohmic = "keepopinfo", what = "Keeps the operating point" },
   { name = "`gminsteps srcsteps itl6`", item = "gminsteps=5", verdict = "different", why = "A warning; Ohmic chooses the steps itself", ohmic = "gminsteps", what = "Steps of the search for an operating point" },
   { name = "`pivrel pivtol`", item = "pivrel=0.01", verdict = "different", why = "A warning; the solver of Ohmic has other limits", ohmic = "pivrel", what = "Choice of pivots" },
-  { name = "`autostop`", verdict = "missing", why = "A warning; the results go on to the end", ohmic = "autostop", item = "autostop", what = "Ends `.tran` when all `.meas` are done" },
+  { name = "`autostop`", verdict = "same", deck = "v1 a 0 sin(0 1 1meg)\nr1 a b 1k\nc1 b 0 0.1n\n.options autostop\n.meas tran m find v(b) at=2u\n.tran 10n 10u\n.control\nrun\nprint time[length(time)-1] lt 2.2u\n.endc", ohmic = "2.2u = 1", ngspice = "2.2u = 1", what = "Ends `.tran` when all `.meas` are done" },
   { name = "`trytocompact`", item = "trytocompact", verdict = "different", why = "A warning; lines keep their whole past", ohmic = "trytocompact", what = "A shorter past of lines with losses" },
   { name = "`convstep convabsstep maxevtiter maxopalter noopalter`", item = "convstep=0.1", verdict = "different", why = "A warning; the limits belong to the solver of ngspice", ohmic = "convstep", what = "Limits for code models" },
 ]
@@ -160,10 +160,11 @@ entries = [
   { name = "`integ`", item = ".meas tran m1 integ v(b) from=0 to=1u", what = "Area" },
   { name = "`param=`", item = ".meas tran m1 max v(b)\n.meas tran m2 param='2*m1+1'\n.meas tran m3 param='(-m2)**3'", what = "From other measurements" },
   { name = "`par('...')`", item = ".meas tran m1 find par('v(a)*v(b)') at=1.3u", what = "An expression" },
+  { name = "`par('...')` with a function", item = ".func f(x,y) {x*y+2}\n.meas tran m1 find par('f(v(a),v(b))') at=1.3u", what = "An expression with functions of the netlist" },
   { name = "`deriv`", item = ".meas tran m1 deriv v(b) at=1u", verdict = "better", why = "ngspice prints nothing", ohmic = "m1  2.9", what = "Slope" },
   { name = "`ac` with `vm vdb`", deck = "v1 a 0 sin(0 1 1meg) ac 1\nr1 a b 1k\nc1 b 0 0.1n\n.ac dec 10 1k 100meg\n.print ac v(b)\n.meas ac m1 when vdb(b)=-3 fall=1\n.meas ac m2 find vm(b) at=1meg", what = "Over the frequency" },
   { name = "`dc`", deck = "v1 a 0 sin(0 1 1meg) ac 1\nr1 a b 1k\nc1 b 0 0.1n\n.dc v1 0 1 0.1\n.print dc v(b)\n.meas dc m1 find v(b) at=0.55", what = "Over a sweep" },
-  { name = "`sp`", item = ".meas sp m1 max v(b)", verdict = "missing", why = "A warning; `meas sp` of a script works on a spectrum", what = "Over a spectrum" },
+  { name = "`sp`", deck = "v1 a 0 dc 0 ac 1 portnum 1 z0 50\nr1 a b 100\nc1 b 0 1n\nv2 b 0 dc 0 ac 0 portnum 2 z0 50\n.sp dec 5 100k 100meg\n.meas sp m1 max mag(s_2_1)", verdict = "better", why = "ngspice does no `.meas sp` of a netlist; a spectrum is measured by `meas sp` of a script in both", ohmic = "m1  499.8", what = "Over scattering parameters" },
 ]
 
 [[group]]
@@ -184,9 +185,85 @@ entries = [
   { name = "`.plot`", item = ".plot tran v(b)", verdict = "different", why = "Ohmic prints the numbers as `.print` does; `ohmic tui` draws them", ohmic = "v\\(b\\)", ngspice = "v\\(b\\)", what = "A drawing of letters" },
   { name = "`.save`", item = ".save v(b)\n.print tran v(b)", ohmic = "^  [vx]", ngspice = "(?m)^0\\s+0", what = "What to keep" },
   { name = "`.four`", item = ".four 1meg v(b)", ohmic = "Fourier analysis", ngspice = "Fourier analysis", what = "Harmonics" },
-  { name = "`.probe alli`, `.probe i(r1)`", item = ".probe alli\n.print tran v(b)", verdict = "missing", why = "A warning; `@r1[i]` gives the current of a device", ohmic = "probe", what = "Currents into devices" },
-  { name = "`.probe vd(r1)`", item = ".probe vd(r1)\n.print tran v(b)", verdict = "missing", why = "A warning; `v(a,b)` gives the voltage", ohmic = "probe", what = "Voltages across devices" },
-  { name = "`.probe p(r1)`", item = ".probe p(r1)\n.print tran v(b)", verdict = "missing", why = "A warning; `@r1[p]` gives the power", ohmic = "probe", what = "Power of a device" },
+  { name = "`.probe alli`", what = "The current into every terminal of the devices of the main circuit", deck = '''
+v1 a 0 dc 1 ac 1 sin(0 1 1meg)
+r1 a b 1k
+m1 b a 0 0 nm
+.model nm nmos vto=0.3 kp=1e-4
+x1 b 0 sub
+.subckt sub p q
+r1 p q 1k
+.ends
+.probe alli
+.control
+op
+print r1#branch m1:d#branch m1:g#branch m1:s#branch m1:b_tj#branch x1#branch
+ac lin 1 1k 1k
+print r1#branch
+.endc''' },
+  { name = "`.probe i(r1)`", what = "The current into one device, one of its terminals or a subcircuit", deck = '''
+v1 a 0 dc 1 ac 1 sin(0 1 1meg)
+r1 a b 1k
+m1 b a 0 0 nm
+.model nm nmos vto=0.3 kp=1e-4
+x1 b 0 sub
+.subckt sub p q
+r1 p q 1k
+.ends
+.probe i(r1) i(m1,d) i(m1,3) i(x1,1)
+.control
+op
+print r1#branch m1:d#branch m1:s#branch x1:p#branch
+.endc''' },
+  { name = "`.probe vd(r1)`", what = "Voltages across devices, or between terminals", deck = '''
+v1 a 0 dc 1 ac 1 sin(0 1 1meg)
+r1 a b 1k
+m1 b a 0 0 nm
+.model nm nmos vto=0.3 kp=1e-4
+x1 b 0 sub
+.subckt sub p q
+r1 p q 1k
+.ends
+.probe vd(r1) vd(m1:d:g) vd(m1:1:0) vd(m1:1, m1:2)
+.control
+op
+print vd_r1
+print vd_m1:d:g
+print vd_m1:d:0
+.endc''' },
+  { name = "`.probe p(r1)`", what = "The power of a device or a subcircuit", deck = '''
+v1 a 0 dc 1 ac 1 sin(0 1 1meg)
+r1 a b 1k
+m1 b a 0 0 nm
+.model nm nmos vto=0.3 kp=1e-4
+x1 b 0 sub
+.subckt sub p q
+r1 p q 1k
+.ends
+.probe p(r1) p(m1) p(x1)
+.control
+op
+print r1:power
+print m1:power
+print x1:power
+ac lin 1 1k 1k
+print r1:power
+print m1:power
+.endc''' },
+  { name = "`.probe i(x1.r1)`", verdict = "better", why = "ngspice ignores devices within subcircuits, with a warning", ohmic = "x1.r1#branch = 4.88", what = "The current of a device in a subcircuit", deck = '''
+v1 a 0 dc 1 ac 1 sin(0 1 1meg)
+r1 a b 1k
+m1 b a 0 0 nm
+.model nm nmos vto=0.3 kp=1e-4
+x1 b 0 sub
+.subckt sub p q
+r1 p q 1k
+.ends
+.probe i(x1.r1)
+.control
+op
+print x1.r1#branch
+.endc''' },
   { name = "`.width`", item = ".width out=256\n.print tran v(b)", verdict = "different", why = "A warning; tables have the width that they need", ohmic = "width", ngspice = "(?s).", what = "Width of tables" },
-  { name = "`.sndparam .sndprint`", item = ".sndparam a.wav 48000\n.sndprint tran v(b)", verdict = "missing", why = "An error; `wrdata` writes the samples as text", what = "Sound files" },
+  { name = "`.sndparam .sndprint`", item = ".sndparam a.wav 48000\n.sndprint tran v(b)", verdict = "left out", why = "An error. Sound files need a reader and a writer of their formats, and few circuits use them; `wrdata` writes the samples as text", what = "Sound files" },
 ]

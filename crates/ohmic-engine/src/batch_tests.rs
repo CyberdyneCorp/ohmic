@@ -1,5 +1,7 @@
 use ohmic_base::{MatrixSlot, Unknown};
-use ohmic_device::{Batch, CircuitLayout, DeviceModel, EvalContext, Layout, Options, Stamps};
+use ohmic_device::{
+    Batch, CircuitLayout, DeviceModel, EvalContext, Layout, Options, Ratings, Stamps,
+};
 use ohmic_results::{MemorySink, Silent};
 
 use super::*;
@@ -45,6 +47,8 @@ fn circuit(currents: &[f64], saturation: f64) -> Circuit {
         initial_conditions: Vec::new(),
         events: None,
         detached: None,
+        ratings: Ratings::default(),
+        identity: 0,
     }
 }
 

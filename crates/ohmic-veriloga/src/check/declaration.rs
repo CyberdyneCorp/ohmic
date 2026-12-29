@@ -543,6 +543,7 @@ impl Checker<'_> {
             initial,
             is_output: is_module && notes.is_described,
             is_recalled: false,
+            is_early: false,
             description: notes.description.clone(),
             units: notes.units.clone(),
             multiplicity: notes.multiplicity,
@@ -556,6 +557,9 @@ impl Checker<'_> {
     fn side_of(&self, name: &str) -> Option<Side> {
         if self.border.outside.contains(name) {
             return Some(Side::Outside);
+        }
+        if self.border.counters.contains(name) {
+            return Some(Side::Counter);
         }
         self.border.shared.contains(name).then_some(Side::Shared)
     }

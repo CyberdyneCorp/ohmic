@@ -178,6 +178,8 @@ circuit and the results.
   deflated, in base64url, at most 8,000 letters and 1 MB unpacked. `link.ts` checks every field. A small circuit
   runs by itself for at most 10 seconds, a large one waits for Run. A page of the documentation leaves a longer one in the
   local storage, under `ohmic.handed-over`, and opens `?handed-over=`.
+- `demos/chips.ts` has the timer 555 and the op-amp 741. Their models are the files in `examples`, and each formula of their tables
+  is tested against the simulation at both ends of all knobs.
 - Every live example shows a recorded result first and says so. Those of the browser are made by
   `npm run fixtures`, those of the command line by `npm run record`; `npm run test:wasm` compares both with the
   simulator, except the drawing of the terminal interface and the answers of the server.

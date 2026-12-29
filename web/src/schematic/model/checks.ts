@@ -75,8 +75,8 @@ function nodesAt(circuit: Circuit, component: SchematicComponent, pin: string): 
 }
 
 function missingGround(circuit: Circuit, elements: SchematicComponent[]): SchematicProblem[] {
-  // Digital parts among themselves have no voltages.
-  if (elements.every(({ kind }) => isLogic(kind))) return [];
+  // Digital parts among themselves have no voltages, and a test bench without pins has its own ground inside.
+  if (elements.every((component) => isLogic(component.kind) || shapeOf(component).pins.length === 0)) return [];
   const isZero = (net: Net) => circuit.names.get(net) === "0";
   if (!circuit.nets.some(isZero)) {
     return [problem("error", "The circuit has no ground. Put one where the voltage is 0.")];

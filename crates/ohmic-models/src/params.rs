@@ -13,7 +13,9 @@ pub(crate) fn why_ignored(name: &str) -> Option<&'static str> {
         "scalm" => Some("the sizes on model cards are in metres"),
         "dcap" => Some("there is only one formula of the junction capacitances"),
         "rth0" | "cth0" => Some("self-heating is not simulated"),
-        name if name.ends_with("_max") => Some("ratings are not checked"),
+        name if name.ends_with("_max") => {
+            Some("only some ratings are checked, and only with `.option warn=1`")
+        }
         _ => None,
     }
 }

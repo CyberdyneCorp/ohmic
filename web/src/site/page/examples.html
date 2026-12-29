@@ -115,6 +115,54 @@
   </div>
 </section>
 
+<section class="chapter" id="chips" aria-labelledby="chips-title">
+  <div class="chapter-text">
+    <h2 id="chips-title">Two chips, modelled in Verilog-A</h2>
+    <p>The timer 555 and the op-amp 741 are a page of Verilog-A each. Turn the knobs, and compare what the page simulates with what the formulas of the data sheet say.</p>
+  </div>
+  <div class="chip" data-demo="timer">
+    <div class="chip-front">
+      <h3>Timer 555</h3>
+      <p>As an oscillator it charges the capacitor through RA and RB, and discharges it through RB. As a one-shot it gives one pulse for each trigger. <a href="docs/tutorial/verilog-ams/timer-555/">Build it in a lesson</a></p>
+      <div data-slot="choice"></div>
+    </div>
+    <div class="chip-screen">
+      <div data-slot="tube"></div>
+      <div class="demo-foot"><div data-slot="status"></div><a href="#/simulator" data-open>Open in the simulator</a></div>
+    </div>
+    <div class="chip-panel">
+      <div class="chip-knobs" data-slot="knobs"></div>
+      <table class="chip-table">
+        <thead>
+          <tr><th scope="col">Quantity and formula</th><th scope="col">By hand</th><th scope="col">Ohmic</th></tr>
+        </thead>
+        <tbody data-slot="readings"></tbody>
+      </table>
+      <p class="chip-remark" data-slot="remark" aria-live="polite"></p>
+    </div>
+  </div>
+  <div class="chip" data-demo="opamp">
+    <div class="chip-front">
+      <h3>Op-amp 741</h3>
+      <p>What ends a large or a fast signal: the bandwidth, the slew rate or the supply? One curve is the output, the other one is what it should be. <a href="docs/tutorial/verilog-ams/opamp-741/">Find each limit in the model</a></p>
+    </div>
+    <div class="chip-screen">
+      <div data-slot="tube"></div>
+      <div class="demo-foot"><div data-slot="status"></div><a href="#/simulator" data-open>Open in the simulator</a></div>
+    </div>
+    <div class="chip-panel">
+      <div class="chip-knobs" data-slot="knobs"></div>
+      <table class="chip-table">
+        <thead>
+          <tr><th scope="col">Quantity and formula</th><th scope="col">By hand</th><th scope="col">Ohmic</th></tr>
+        </thead>
+        <tbody data-slot="readings"></tbody>
+      </table>
+      <p class="chip-remark" data-slot="remark" aria-live="polite"></p>
+    </div>
+  </div>
+</section>
+
 <section class="chapter" id="ports" aria-labelledby="ports-title">
   <div class="ports" data-demo="ports">
     <div class="ports-text">

@@ -11,6 +11,9 @@ own circuits, with models that you wrote. You need to know what voltage, current
 | Want to read and write any netlist | [The SPICE language](#the-spice-language), which goes through the language step by step |
 | Want to write models of your own | [Verilog-A and Verilog-AMS](#verilog-a-and-verilog-ams), after one of the other two |
 
+To see first where this leads, play with the [timer 555](verilog-ams/timer-555.md) and the
+[op-amp 741](verilog-ams/opamp-741.md): both lessons have sliders.
+
 The two courses about SPICE can be read in either order. Learn SPICE is the easier start. Verilog-A builds on them:
 its modules are placed in a netlist. Verilog-AMS is the larger language around Verilog-A, so it comes last.
 
@@ -103,7 +106,7 @@ All statements and elements are in the [netlist reference](../guide/netlist.md).
 ## Verilog-A and Verilog-AMS
 
 SPICE connects parts. Verilog-A describes new ones by their equations: a sensor, a transistor, a whole amplifier. It
-is the analog part of a larger language, Verilog-AMS, which has digital logic too. Twelve lessons teach both.
+is the analog part of a larger language, Verilog-AMS, which has digital logic too. Fourteen lessons teach both.
 
 ### Analog models
 
@@ -127,6 +130,14 @@ which introduce gates and Verilog:
 10. [Where the halves meet](verilog-ams/bridges.md): levels, thresholds, and connect modules of your own
 11. [A complete converter](verilog-ams/converter.md): successive approximation, buses, and counting the codes
 12. [When a mixed circuit fails](verilog-ams/mixed-faults.md): unknown levels, loops, coarse steps, and their messages
+
+### Two famous chips
+
+Everything together, from a block diagram to a model with a test. The first half of the timer and all of the op-amp need only
+Verilog-A:
+
+13. [A timer 555 from its blocks](verilog-ams/timer-555.md): a latch, an oscillator, and a test bench that checks itself
+14. [The op-amp 741 and its limits](verilog-ams/opamp-741.md): bandwidth, slew rate, and where a limit belongs
 
 All that works is in the guides to [Verilog-A](../guide/verilog-a.md), [Verilog](../guide/verilog.md) and
 [Verilog-AMS](../guide/verilog-ams.md).

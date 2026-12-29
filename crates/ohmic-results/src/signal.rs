@@ -232,7 +232,9 @@ fn split_call(name: &str) -> Option<(&str, &str)> {
     Some((function, rest.strip_suffix(')')?))
 }
 
+/// The current of a device, or into one of its terminals as in `i(m1,g)`.
 fn current(info: &TableInfo, device: &str) -> Option<Signal> {
+    let device = &device.replacen(',', ":", 1);
     let index = find_column(info, &format!("i({device})"))
         .or_else(|| find_column(info, &format!("{device}#branch")))?;
     Signal::column(info, index)

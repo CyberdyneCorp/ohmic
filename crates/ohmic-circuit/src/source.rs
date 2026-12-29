@@ -1,6 +1,6 @@
 //! Reads the netlist with its includes and library sections.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
@@ -14,6 +14,7 @@ use crate::SourceFile;
 use crate::alter::{Block, Place};
 use crate::code;
 use crate::context::{LoadContext, LoadLimits, MAX_BYTES};
+use crate::early::{self, Early};
 use crate::modules::{ModuleFile, is_digital, is_mixed};
 use crate::outside::ModelFile;
 use crate::report::Reports;
@@ -45,6 +46,8 @@ pub(crate) struct Sources {
     blocks: Vec<Block>,
     pub(crate) context: LoadContext,
     pub(crate) dialect: Dialect,
+    /// What scripts set before.
+    pub(crate) early: Early,
 }
 
 /// Counts how much code models read again and again. One file can have many
@@ -215,6 +218,7 @@ pub(crate) fn read(
                 .dialect
                 .or_else(|| written_dialect(&text))
                 .unwrap_or(context.usual_dialect),
+            early: Early::default(),
         },
         known: HashMap::new(),
         open: Vec::new(),
@@ -235,6 +239,7 @@ pub(crate) fn read(
     }
     let main = reader.add(path, identity, text, true);
     reader.expand(main, None);
+    reader.early_commands();
     reader.sources
 }
 
@@ -257,6 +262,50 @@ struct Reader<'a> {
 }
 
 impl Reader<'_> {
+    /// Reads what scripts set before the netlist, and adds the bridges that they describe.
+    fn early_commands(&mut self) {
+        let (mut early, mut texts, problems) = Early::read(&self.sources.script);
+        for (message, span) in problems {
+            self.error(code::BAD_VALUE, &message, span);
+        }
+        for family in self.families() {
+            for direction in ["in", "out", "inout"] {
+                let name = early::bridge_name(Some(&family), direction);
+                let file = format!("{}.subcir", early::file_bridge(&family, direction));
+                let path = self.sources.folder().join(file);
+                if !early.bridges.contains_key(&name)
+                    && self.sources.context.files.locate(&path).is_ok()
+                {
+                    texts.push(early.bridge_from(&family, direction));
+                }
+            }
+        }
+        self.sources.early = early;
+        for early::Written { name, text } in texts {
+            let path = self.sources.folder().join(format!("<{name}>"));
+            let file = self.add(path.clone(), path, text, false);
+            self.expand(file, None);
+        }
+    }
+
+    /// The values of `family=name` in the statements.
+    fn families(&self) -> BTreeSet<String> {
+        let mut found = BTreeSet::new();
+        for card in self.sources.cards() {
+            let text = card.text().to_ascii_lowercase();
+            for (_, rest) in
+                text.match_indices("family").map(|(at, word)| text.split_at(at + word.len()))
+            {
+                let Some(value) = rest.trim_start().strip_prefix('=') else { continue };
+                let is_part = |c: char| c.is_ascii_alphanumeric() || "_-".contains(c);
+                let value = value.trim_start().trim_start_matches(['"', '\'']);
+                let value = value.split(|c| !is_part(c)).next().unwrap_or_default();
+                found.extend((!value.is_empty()).then(|| value.to_owned()));
+            }
+        }
+        found
+    }
+
     fn add(&mut self, path: PathBuf, identity: PathBuf, text: String, is_main: bool) -> usize {
         let index = self.sources.files.len();
         let split = split_cards(SourceId(index as u32), &text, is_main, self.sources.dialect);

@@ -44,7 +44,13 @@ impl Seed {
         })
     }
 
-    const fn fixed(seed: u64) -> Self {
+    /// The seed itself.
+    pub(crate) const fn number(self) -> u64 {
+        self.seed
+    }
+
+    /// A seed for every run.
+    pub(crate) const fn fixed(seed: u64) -> Self {
         Self { seed, run: 0 }
     }
 

@@ -7,7 +7,7 @@ each of the [example netlists of ngspice](../ngspice-examples.md), and a third o
 
 These are errors that name the statement, unless noted.
 
-- In [scripts](scripts.md): drawing, text in backquotes, and less common commands, such as `show`, `trace`, `snsave` and `snload`.
+- In [scripts](scripts.md): drawing, text in backquotes, and less common commands, such as `iprint` and `aspice`.
 - The XSPICE code models `d_process`, which starts another program, and `d_cosim`, which loads machine code. A
   [digital module in Verilog](verilog.md) needs neither. Ohmic has the [others](mixed-signal.md), without
   `model=1` of `mlin`, `model=2` and `3` of `cpmlin` and `msopen_model=2`, which have no published meaning there.
@@ -21,9 +21,9 @@ These are errors that name the statement, unless noted.
   [IGBT](netlist.md#igbts) nor the [GaAs transistor `B`](netlist.md#gaas-transistors-of-pspice) of PSpice, which Ohmic has.
   Diodes have levels 1 and 3, the latter without metal and polysilicon over the junction: `lm lp wm wp xm xp xw` must
   be zero.
-- Device simulation of CIDER in two dimensions: `numd` and `nbjt` of level 2, and `numos`. [Diodes](netlist.md#diodes-from-their-doping) and
-  [bipolar transistors](netlist.md#transistors-from-their-doping) in one dimension work, but without files: doping from SUPREM-3 is an error, and
-  `save`, `print` and `ic.file` give a warning.
+- The files of CIDER. [Diodes](netlist.md#diodes-from-their-doping), [bipolar transistors](netlist.md#transistors-from-their-doping) and
+  [MOSFETs](netlist.md#devices-in-two-dimensions) from their doping work, but doping from SUPREM-3 is an error, and
+  `save`, `print` and `ic.file` give a warning. `onecarrier` gives a warning, too: both carriers are always solved.
 - [Transfer functions](netlist.md#transfer-functions) other than ratios of polynomials with a delay.
 - Device quantities such as `@m1[gm]`, and expressions, in the results of `.tf`, `.sens`, `.pz`, `.sp`, `.pss`, `.hb`,
   `.pnoise` and `.loadpull`, and expressions of noise results, as in `onoise_spectrum*2`. These give a warning.
@@ -33,8 +33,10 @@ These are errors that name the statement, unless noted.
 | Input | ngspice | Ohmic |
 | --- | --- | --- |
 | `1k5` | Reads 1k | Error |
-| Unknown model or instance parameter | Often a warning | Error. Ratings such as `vds_max`, `rth0`, and data sheet entries such as `mfg` give a warning, since they cannot change the result |
-| `pre_set auto_bridge_...` and files with bridges for a `family` | Choose other [bridges between digital and analog nodes](mixed-signal.md#ports) | No effect, with a warning: write the bridges as `A` elements |
+| Unknown model or instance parameter | Often a warning | Error. Ratings such as `vds_max` without [`.option warn=1`](accuracy.md#ratings-of-devices), `rth0`, and data sheet entries such as `mfg` give a warning, since they cannot change the result |
+| `auto_bridge_parm_d` | Does not find the parameter, and takes 3.3 V | The parameter gives the voltage of a 1 at [automatic bridges](mixed-signal.md#ports) |
+| Digital node that gates and a source such as `E` read, with nothing analog there | A `bidi_bridge` with a singular matrix at the operating point, and 0 V | A `dac_bridge` |
+| `family` in the `.model` of a gate, with `auto_bridge_...` | Crashed in both trials | Chooses the bridge |
 | `adc_bridge` and so on at a node that is digital and analog, without a parameter `vcc` | 3.3 V, silently | 3.3 V, with a warning |
 | The same in subcircuits with different values of `vcc` | All bridges of one kind have the voltage of the first | Each has that of the first element at its node |
 | A node that only the ports of subcircuits name | Left out of the results | 0 V, with a warning |
@@ -47,6 +49,15 @@ These are errors that name the statement, unless noted.
 | BSIM4 `nf` above 100000 | Accepted. With `sa` and `sb` the time grows with `nf` | Error |
 | `alter` of `l` or `w` of a transistor with a [binned model](netlist.md#models-in-bins) | Changes to another bin, or goes on without a fitting one | Error when the size leaves the bin |
 | `agauss` or `gauss` with a negative `sigma` | The nominal value | Error |
+| `.option autostop` with a window such as `max v(a) from=1u to=3u`, or with `rise=last` | Goes on to the stop time for the window, and stops at the first event for `last` | Stops after the window, and goes on to the stop time for `last` |
+| `.option autostop` without `.meas` | Stops after two points | Has no effect |
+| `.option warn=1` with parallel diodes, or `rth0` in a diode | Compares the current of all diodes with the rating of one; the power is shown as `inf` | Each diode has its share, and the power is a number |
+| `.probe p(x1)` of a subcircuit some of whose current goes to ground inside | Measures the voltages from their mean, which is wrong when the currents do not add up to zero | Measures them from ground |
+| `altermod dm file = name` | Leaves the first parameter of the card out | Takes all |
+| `.meas sp` in a netlist | Prints no result | Measures the results of `.sp` |
+| `unset notrnoise` | The sources stay without noise | They have noise again, as in the manual |
+| `.option interp` with a start time | The first row is one step after the start | At the start |
+| `snsave` with a circuit that has code models or lines | A file that `snload` cannot use, by its manual | Error |
 | `.options seed=random` | A seed from the clock | Error |
 | A parameter given twice in one statement, as in `D1 a 0 d area=1 area=2`, or a node given twice in `.ic` or `.nodeset` | The last value, silently | The last value, with a warning |
 | Two models with one name | Takes the first without a message | The same with a warning. An error in the other dialects |
@@ -321,7 +332,7 @@ not row by row.
 
 ### Diodes and transistors from their doping
 
-ngspice has `numd` and `nbjt` only in builds with `--enable-cider`. All 21 examples in one dimension run. Voltages of its logic gates agree within
+ngspice has `numd`, `nbjt` and `numos` only in builds with `--enable-cider`. All 21 examples in one dimension run. Voltages of its logic gates agree within
 1e-3 for most of the time and 4e-2 where they switch, and `.ac` within 4e-4. Of 389 random transistors, half of the currents above 1 pA agree within
 5e-4 and 99 of 100 within 1.2e-2, with the same constants, mesh and equations. The oscillators have the same amplitude and period; when
 they start depends on the time steps, in ngspice as well. These differ:
@@ -346,6 +357,32 @@ they start depends on the time steps, in ngspice as well. These differ:
 | Files of `output` | Written | Not written, with a warning. `save` of an element is an error |
 | `@d1[id]` during `.tran` | The present value | None, with a warning |
 
+### Devices in two dimensions
+
+All examples of CIDER with `numd` and `nbjt` of level 2 and with `numos` run, except `parallel/ringosc.1u.cir`, which came to no end in 14 minutes in
+either program; the [design](../../crates/ohmic-tcad/DESIGN.md#the-examples-of-ngspice) lists the times and
+differences. Of 150 random diodes and bipolar transistors, half of the currents agree within 1e-5 and 90 of 100 within 1.4e-3; of 50 random MOSFETs, within 3e-4 and 2.3e-3.
+One structure that snaps back at 3 V has a state in ngspice and "no convergence" here. These differ:
+
+| Subject | ngspice | Ohmic |
+| --- | --- | --- |
+| `onecarrier`, in most MOS examples | The majority carriers of the bulk have no equation, which saves time. Fast currents then differ from its own solution with both: the current of the bulk by a factor of 3 in the first picosecond of `passq.cir` | Always both carriers, with a warning. Agrees with ngspice without `onecarrier` within about 1e-3 |
+| Conductance of the base of an `nbjt` in `.ac` | Disagrees with the difference of its own `.dc` | Agrees with its `.dc` |
+| Recombination at a surface, `sn` and `sp` | Half of what theory gives, and only where `domain` and `neighbor` come in one order | That of theory, in either order |
+| `layer.width` | In cm, although its manual says um. Multiply by 1e4 for Ohmic | In um |
+| Surface mobility `mus` | Only in the first analysis. A second `op` uses the mobility of the bulk | In every analysis |
+| Cells of a surface layer beside a contact | Belong to the layer | Keep the mobility of the bulk. Up to 2.3 % of the current in a test |
+| `fieldmob` in a surface layer below its first cell | Up to 1 % more current for holes, and 0.1 % for electrons | By the field along each edge |
+| A layer with the depth 0, where the doping varies along it | Up to 1 % less or more current | The Debye length of each column |
+| A contact whose last node touches an oxide beside it | That node hardly conducts: 6 % less current than a network of resistors in one film | Within 0.1 % of the network |
+| An edge of a profile or contact exactly on a line of the mesh | The last bit decides, and `0.600` is another number than `0.6` | The last bit decides, as for `0.6` |
+| `avalanche` where the mesh is coarse | Fewer pairs: at the drain of a MOSFET with steps of 0.12 um a hundredth at 3 V and a sixth at 6 V, at a collector with steps of 0.05 um 19 % less. With steps of 0.01 um at the drain both programs agree within 3 % | More, but still an eighth of those on the finer mesh at 3 V |
+| Avalanche breakdown behind a resistor, in one test | No convergence | The voltage stays at 29 V up to a source of 60 V |
+| `qf` at an interface | No effect | A charge that moves the threshold |
+| `lat.lin` | Constant beside the box | Falls off to zero |
+| `lat.erfc` beside a Gaussian profile | Cut off at some distance | Goes on |
+| `ascii` profiles | Cannot be read | Read |
+
 ## Scripts
 
 | Subject | ngspice | Ohmic |
@@ -358,6 +395,8 @@ they start depends on the time steps, in ngspice as well. These differ:
 | `foreach x ( 1 2 )` | The parentheses are values too | They are left out |
 | `log10` of a complex number | The imaginary part is that of `ln` | Both parts divided by ln 10 |
 | `unwrap` with `units=degrees` | The first value stays in radians | Degrees |
+| `specwindow=gaussian` | A wave of 1 V has 0.993 V with the order 2 and 1.04 V with 4 | 1 V |
+| `wr_onespace` | Changes only the line with the names | One space between all columns, as in its manual |
 | `ifft(fft(x))` | Mixes in an imaginary part | `x`, as real numbers |
 | `spec` | Moves the first frequency to a multiple of the step, and is wrong when the time is no multiple of 1/step | The frequencies asked for |
 | `linearize` beyond the last time | Values without meaning | The last value, with a warning |

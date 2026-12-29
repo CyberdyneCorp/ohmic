@@ -158,8 +158,10 @@ enum Part {
 enum Within {
     /// It runs at every evaluation.
     Block,
-    /// Only at the first or last point of an analysis.
-    Step,
+    /// At the first point of an analysis. Variables keep what they get there, too.
+    First,
+    /// Only at the last point.
+    Last,
     /// At an event that is looked for. Variables keep what they get there.
     Monitored,
 }

@@ -553,6 +553,9 @@ impl Recall for Recorder {
         for device in &mut self.devices {
             let end = device.first + device.slots.len();
             device.slots.copy_from_slice(&drives[device.first..end]);
+            // The digital half begins anew, and has to hear what is so at this point.
+            let counting = device.variant.memory.iter().flat_map(|plan| &plan.counting);
+            counting.for_each(|slot| device.slots[*slot] = 0.0);
         }
     }
 

@@ -1,11 +1,12 @@
 //! Evaluates `.meas` statements, and checks them before a simulation.
 
 use std::borrow::Borrow;
+use std::collections::HashMap;
 
 use ohmic_base::Diagnostic;
 use ohmic_circuit::Deck;
 use ohmic_device::AnalysisSpec;
-use ohmic_measure::Measurement;
+use ohmic_measure::{Measurement, Names};
 use ohmic_results::raw::INTEGRATED_NOISE;
 use ohmic_results::{
     BALANCE, DISTORTION, LOAD_PULL, Openings, PERIODIC_NOISE, SHOOTING, Table, TableInfo,
@@ -47,6 +48,11 @@ const TOTALS: [&str; 2] = ["onoise_total", "inoise_total"];
 /// The code of the warning about a measurement without its analysis.
 const NO_ANALYSIS: &str = "W0901";
 
+/// What measurements can use: parameters and the functions of the netlist.
+fn names<'a>(deck: &'a Deck, parameters: &'a HashMap<String, f64>) -> Names<'a> {
+    Names { parameters, functions: &deck.functions, dialect: deck.dialect }
+}
+
 impl Session {
     /// Evaluates the `.meas` statements that apply to the tables of one
     /// analysis, and reports malformed ones. Partial tables are left out,
@@ -66,7 +72,7 @@ impl Session {
         let (mut measurements, mut diagnostics) = (Vec::new(), Vec::new());
         for table in complete().filter(|table| !is_total(table)) {
             let (values, found) =
-                ohmic_measure::evaluate(&self.deck.measures, table, &known, self.deck.dialect);
+                ohmic_measure::evaluate_in(&self.deck.measures, table, names(&self.deck, &known));
             measurements.extend(values);
             diagnostics.extend(found);
         }
@@ -137,7 +143,8 @@ pub(crate) fn check(deck: &Deck) -> Vec<Diagnostic> {
             let words = deck.measures.iter().flat_map(|(text, _)| words(text));
             known.extend(words.filter(|word| is_part(word)).map(|word| (word, 1.0)));
         }
-        for diagnostic in ohmic_measure::evaluate(&deck.measures, &table, &known, deck.dialect).1 {
+        for diagnostic in ohmic_measure::evaluate_in(&deck.measures, &table, names(deck, &known)).1
+        {
             if !found.contains(&diagnostic) {
                 found.push(diagnostic);
             }

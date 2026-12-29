@@ -1,0 +1,26 @@
+An op-amp 741 comes back from its limit
+* With an input of 10 V and a gain of 2, the output should be 20 V. The amplifier
+* ends at 13 V, 2 V below the supply, and its output resistance takes 0.1 V of it with this load.
+* The limit holds the capacitor of the amplifier itself, so the way back begins at once:
+*   3 V at 0.5 V/us = 6 us
+*
+* Try: ohmic run examples/opamp741_recovery.cir
+
+.hdl "opamp741.va"
+.model m741 opamp741
+
+Vcc vcc 0   15
+Vee vee 0   -15
+Vin in  0   pulse(0 10 10u 100n 100n 90u 1m)
+Rf  out inm 10k
+Rg  inm 0   10k
+Rl  out 0   10k
+N1  in inm out vcc vee m741
+
+.tran 0.2u 150u 0 0.2u
+.meas tran limit    max v(out)
+* The input falls from 100.1 us on
+.meas tran back     when v(out)=10 fall=1
+.meas tran recovery param='back-100.1u'
+.print tran v(in) v(out)
+.end

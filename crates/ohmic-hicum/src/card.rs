@@ -98,7 +98,10 @@ fn translate(
             _ if name != "dt" && names.parameters.iter().any(|known| known == name) => {
                 params.set(name, value.clone());
             }
-            _ if name.ends_with("_max") => warn(name, "has no effect: ratings are not checked"),
+            _ if name.ends_with("_max") => warn(
+                name,
+                "has no effect: only some ratings are checked, and only with `.option warn=1`",
+            ),
             _ if is_informational(name) => {
                 warn(name, "has no effect: it describes the part and not the model")
             }

@@ -1,9 +1,8 @@
 //! Runs parsed statements on a table.
 
-use std::collections::HashMap;
 use std::ops::RangeInclusive;
 
-use ohmic_base::{Diagnostic, Dialect, SourceId, Span};
+use ohmic_base::{Diagnostic, Dialect, Severity, SourceId, Span};
 use ohmic_results::{Signal, Table};
 
 use crate::expression;
@@ -11,7 +10,7 @@ use crate::scope::{Failure, Place, Scope};
 use crate::statement::{self, Event, Function, Kind, Level, Point, Range};
 use crate::token::{Token, complete, tokenize};
 use crate::wave::{Position, ROUNDING, Scale, Summary};
-use crate::{Measurement, code};
+use crate::{Measurement, Names, code};
 
 /// The analyses a statement can name.
 const ANALYSES: [&str; 24] = [
@@ -51,15 +50,41 @@ const POINTS: [&str; 8] =
 pub(crate) fn evaluate(
     statements: &[(String, Span)],
     table: &Table,
-    parameters: &HashMap<String, f64>,
-    dialect: Dialect,
+    names: Names<'_>,
 ) -> (Vec<Measurement>, Vec<Diagnostic>) {
-    let mut scope = Scope::new(parameters, dialect);
+    let (results, diagnostics, _) = evaluate_all(statements, table, names);
+    (results, diagnostics)
+}
+
+pub(crate) fn finished(
+    statements: &[(String, Span)],
+    table: &Table,
+    names: Names<'_>,
+) -> Option<Vec<Measurement>> {
+    let end = *table.columns.first()?.last()?;
+    let (results, diagnostics, kinds) = evaluate_all(statements, table, names);
+    // Parameters alone do not wait for anything.
+    let is_measured = kinds.iter().any(|kind| !matches!(kind, Kind::Parameter(_)));
+    let is_finished = is_measured
+        && kinds.iter().all(|kind| kind.is_settled(end))
+        && results.iter().all(|result| result.value.is_ok())
+        && diagnostics.iter().all(|found| found.severity != Severity::Error);
+    is_finished.then_some(results)
+}
+
+/// The same with what the statements measure.
+fn evaluate_all(
+    statements: &[(String, Span)],
+    table: &Table,
+    names: Names<'_>,
+) -> (Vec<Measurement>, Vec<Diagnostic>, Vec<Kind>) {
+    let mut kinds = Vec::new();
+    let mut scope = Scope::new(names);
     let mut data = Data { table, scale: None };
     let (mut results, mut diagnostics) = (Vec::new(), Vec::new());
     for (text, span) in statements {
         let place = Place { text, span: *span };
-        let words = match Words::read(place, dialect) {
+        let words = match Words::read(place, names.dialect) {
             Ok(words) if words.analysis != table.info.analysis => continue,
             Ok(words) => words,
             Err(diagnostic) => {
@@ -68,8 +93,11 @@ pub(crate) fn evaluate(
             }
         };
         let (name, tokens) = (words.name, &words.rest);
-        let outcome = statement::parse(tokens, place, &scope, &mut diagnostics)
-            .and_then(|kind| data.measure(&kind, &scope, place, &mut diagnostics));
+        let outcome = statement::parse(tokens, place, &scope, &mut diagnostics).and_then(|kind| {
+            let value = data.measure(&kind, &scope, place, &mut diagnostics);
+            kinds.push(kind);
+            value
+        });
         scope.record(&name, outcome.as_ref().ok().copied());
         let value = match outcome {
             Ok(value) => Ok(value),
@@ -81,7 +109,7 @@ pub(crate) fn evaluate(
         };
         results.push(Measurement { name, value });
     }
-    (results, diagnostics)
+    (results, diagnostics, kinds)
 }
 
 pub(crate) fn subject(text: &str, dialect: Dialect) -> Option<(&'static str, String)> {

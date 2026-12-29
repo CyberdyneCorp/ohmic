@@ -108,8 +108,6 @@ fn mistakes_are_located() {
         ("A1 [~a] [q] ad", "E0609", "~"),
         ("A1 [u] [%vnam v1] da", "E0609", "%vnam"),
         ("A1 [%vnam v9] [q] ad", "E0610", "v9"),
-        ("A1 [d e] q and\nB1 b 0 v=v(q)", "E0609", "v"),
-        ("A1 [d e] q and\nE1 b 0 q 0 2", "E0609", "q"),
         ("A1 [d e] q and m=2", "E0603", "m"),
         ("A1 a %v a b sw", "E0609", "%v"),
         ("A1 %g a (a b) sw", "E0609", "%g"),

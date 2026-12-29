@@ -10,6 +10,7 @@ use ohmic_results::{Quantity, RawEncoding, RawWriter, read_raw, write_touchstone
 use ohmic_session::replay;
 
 use super::{Done, Flow, Interpreter, MAX_SOURCES};
+use crate::WriteAccess;
 use crate::lexer::{Line, Place, unquoted};
 use crate::number::scientific;
 use crate::plot::{Plot, stored_name};
@@ -27,6 +28,8 @@ impl Interpreter<'_> {
             "wrnodev" => self.write_nodes(text),
             "wrdata" => self.write_data(text),
             "load" => self.load_raw(text),
+            "snsave" => self.save_snapshot(text),
+            "snload" => self.load_snapshot(text),
             "cd" => self.change_directory(text),
             "getcwd" => {
                 let path = std::env::current_dir().unwrap_or_default().join(&self.directory);
@@ -42,10 +45,7 @@ impl Interpreter<'_> {
                 self.print(&list);
                 Ok(())
             }
-            "rusage" => {
-                self.warn("`rusage` is not supported: times and memory are not measured");
-                Ok(())
-            }
+            "rusage" => self.show_usage(text),
             "shell" | "system" => self.start(text),
             _ => {
                 let first = keyword.strip_prefix('!')?;
@@ -125,6 +125,13 @@ impl Interpreter<'_> {
         self.write_text(name, text, append)
     }
 
+    /// Where `set measoutfile` puts the results of `.meas` in the netlist, and which files may be
+    /// written. The analyses of the netlist run after the script, so the caller writes them.
+    pub fn measure_file(&self) -> Option<(WriteAccess, PathBuf)> {
+        let Setting::Text(name) = self.variables.get("measoutfile")? else { return None };
+        Some((self.permissions.writes.clone().except(self.simulator.files()), self.path(name)))
+    }
+
     pub(super) fn write_text(&self, name: &str, text: &str, append: bool) -> Done {
         let mut file = self.create(name, append)?;
         file.write_all(text.as_bytes()).map_err(|error| format!("cannot write `{name}`: {error}"))
@@ -182,6 +189,7 @@ impl Interpreter<'_> {
             digits,
             one_scale: self.is_set("wr_singlescale"),
             names: self.is_set("wr_vecnames"),
+            is_dense: self.is_set("wr_onespace"),
         };
         let mut columns = Vec::new();
         for vector in vectors {
@@ -266,6 +274,36 @@ impl Interpreter<'_> {
             lines
         };
         Ok(self.nested(&Script::parse(&lines)))
+    }
+
+    /// `snsave file`: keeps the transient analysis that waits.
+    fn save_snapshot(&mut self, text: &str) -> Done {
+        let (name, rest) = split_name(text);
+        if name.is_empty() || !rest.is_empty() {
+            return Err("expected `snsave file`".to_owned());
+        }
+        let bytes = self.simulator.write_snapshot()?;
+        let mut file = self.create(name, false)?;
+        file.write_all(&bytes).map_err(|error| format!("cannot write `{name}`: {error}"))
+    }
+
+    /// `snload netlist file`: reads a netlist and an analysis of it, for `resume`.
+    fn load_snapshot(&mut self, text: &str) -> Done {
+        let (netlist, rest) = split_name(text);
+        let (name, rest) = split_name(rest);
+        if name.is_empty() || !rest.is_empty() {
+            return Err("expected `snload netlist file`".to_owned());
+        }
+        let mut file = File::open(self.path(name))
+            .map_err(|error| format!("cannot read `{name}`: {error}"))?;
+        let script = self.simulator.load(&self.source_path(netlist))?;
+        self.take_constants();
+        if !script.is_empty() {
+            self.warn(&format!("the script in `{netlist}` does not run"));
+        }
+        // What follows is not the rest of a plot that is here.
+        self.waiting = None;
+        self.simulator.read_snapshot(&mut file).map_err(|error| format!("`{name}`: {error}"))
     }
 
     /// The place of a file for `source`: where its name says, or else in a folder of
@@ -355,11 +393,13 @@ struct DataLayout {
     one_scale: bool,
     /// Start with a line of names.
     names: bool,
+    /// Put one space between columns, which then have no fixed width.
+    is_dense: bool,
 }
 
 /// The text of a data file. Each vector comes with its scale.
 fn data_text(columns: &[(Vector, Vector)], layout: &DataLayout) -> Result<String, String> {
-    let DataLayout { digits, one_scale, names } = *layout;
+    let DataLayout { digits, one_scale, names, is_dense } = *layout;
     let rows = columns.iter().map(|(scale, _)| scale.len()).max().unwrap_or(0);
     if one_scale && columns.iter().any(|(scale, _)| scale.len() != rows) {
         return Err("with `wr_singlescale` all vectors need scales of one length".to_owned());
@@ -399,6 +439,10 @@ fn data_text(columns: &[(Vector, Vector)], layout: &DataLayout) -> Result<String
             }
         }
         out.push('\n');
+    }
+    if is_dense {
+        let dense = |line: &str| line.split_whitespace().collect::<Vec<_>>().join(" ") + "\n";
+        out = out.lines().map(dense).collect();
     }
     Ok(out)
 }

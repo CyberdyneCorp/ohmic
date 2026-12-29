@@ -75,7 +75,7 @@ fn coils_have_an_inductance_from_their_size() {
 fn tables_after_two_nodes_and_resistors_without_noise() {
     let deck = clean("E1 b 0 a 0 table=(0, 0, 1, 1, 2, 4)\nR1 a b r={1+v(a)} noisy=0\nR2 a 0 1");
     assert!(matches!(deck.spec("e1").kind, ElementKind::BehavioralVoltage(_)));
-    assert_eq!(code("R1 a 0 r={1+v(a)} noisy=1\nR2 a 0 1"), "E0613");
+    clean("V1 a 0 1\nR1 a 0 r={1+v(a)} noisy=1\nR2 a 0 1");
 }
 
 #[test]

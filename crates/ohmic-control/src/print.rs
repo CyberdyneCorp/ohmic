@@ -64,7 +64,7 @@ pub(crate) fn lines(vectors: &[Vector], plots: &Plots, page: Page) -> String {
 }
 
 /// One value: two numbers with `comma` between them when it is complex.
-fn element(vector: &Vector, at: usize, digits: usize, comma: &str) -> String {
+pub(crate) fn element(vector: &Vector, at: usize, digits: usize, comma: &str) -> String {
     let value = vector.data.extended(at);
     if vector.data.is_complex() && !is_frequency(vector) {
         format!("{}{comma}{}", printed(value.re, digits), printed(value.im, digits))
@@ -184,7 +184,7 @@ pub(crate) fn described(vector: &Vector, is_scale: bool) -> String {
     let mut line = format!(
         "    {:20}: {}, {kind}, {} long",
         vector.name,
-        quantity_name(vector.quantity),
+        vector.kind.as_deref().unwrap_or_else(|| quantity_name(vector.quantity)),
         vector.len()
     );
     if vector.quantity == Quantity::Frequency {

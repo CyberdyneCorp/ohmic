@@ -25,6 +25,11 @@ pub struct Changes {
     pub subcircuits: Vec<(String, String, f64)>,
     /// Which random values the noise sources `trnoise` and `trrandom` take.
     pub noise_run: u64,
+    /// Whether the noise sources `trnoise` are silent: `set notrnoise`.
+    pub no_noise_over_time: bool,
+    /// Whether resistors whose value is an expression have noise, unless `noisy=0` says otherwise:
+    /// `set enable_noisy_r`.
+    pub noisy_expressions: bool,
     /// The seed of random functions such as `agauss`. An `.options seed` of the
     /// netlist goes first.
     pub seed: Option<u64>,

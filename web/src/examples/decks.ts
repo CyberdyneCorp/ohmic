@@ -20,12 +20,19 @@ export function openDeck(path: string): NetlistDocument | null {
   const text = Object.hasOwn(DECKS, path) ? DECKS[path] : undefined;
   if (text === undefined) return null;
   const folder = path.slice(0, path.lastIndexOf("/") + 1);
-  const beside = TEXTS.flatMap(([other, content]) => {
-    const name = other.slice(folder.length);
-    const isUsed = !other.endsWith(".cir") && other.startsWith(folder) && text.includes(`"${name}"`);
-    return isUsed ? [[name, content] as const] : [];
-  });
-  return { text, files: Object.fromEntries(beside) };
+  const beside = TEXTS.filter(([other]) => !other.endsWith(".cir") && other.startsWith(folder));
+  const files: Record<string, string> = {};
+  // A file may name others.
+  const read = [text];
+  for (const content of read) {
+    for (const [other, own] of beside) {
+      const name = other.slice(folder.length);
+      if (name in files || !content.includes(`"${name}"`)) continue;
+      files[name] = own;
+      read.push(own);
+    }
+  }
+  return { text, files };
 }
 
 export interface Example {

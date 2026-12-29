@@ -42,6 +42,12 @@ pub trait ModelLibrary: Send + Sync {
     /// The types that a `.model` statement can name, in lower case.
     fn kinds(&self) -> Vec<String>;
 
+    /// Whether a type of these has nodes that a netlist can connect. An element of one that has
+    /// none is written without nodes.
+    fn has_terminals(&self, _kind: &str) -> bool {
+        true
+    }
+
     /// Builds elements whose model cards have one of these types, and sets
     /// their temperature. Multiplies each by its [`COPIES`], if it has them. Everything the models do not accept is an error that
     /// names the element.

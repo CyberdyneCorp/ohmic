@@ -78,8 +78,8 @@ impl Environment for Signals<'_> {
         self.scope.values.get(name).map(|value| Symbol::Constant(*value))
     }
 
-    fn function(&mut self, _: &str) -> Option<Arc<Function>> {
-        None
+    fn function(&mut self, name: &str) -> Option<Arc<Function>> {
+        self.scope.function(name)
     }
 
     fn voltage(&mut self, node: &str, span: Span) -> Result<Symbol, Diagnostic> {

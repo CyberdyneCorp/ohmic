@@ -364,14 +364,18 @@ fn models_can_warn_fail_and_end_an_analysis() {
     let warnings: Vec<String> = outcome.warnings.iter().map(ToString::to_string).collect();
     assert_eq!(warnings, ["`n1`: high"]);
 
-    for task in ["$error", "$fatal"] {
-        let arguments = if task == "$fatal" { "0, " } else { "" };
-        let body = format!("if (V(p, n) > 2.5) {task}({arguments}\"too high\");");
-        let outcome = run_one(&module("", &body), &format!("{OWN}V1 a 0 2\n.dc v1 0 4 1"));
-        let error = outcome.error.unwrap().to_string();
-        assert!(error.contains("n1") && error.contains("too high"), "{error}");
-        assert_eq!(outcome.tables[0].rows(), 4, "{task}");
-    }
+    let own = module("", "if (V(p, n) > 2.5) $error(\"too high\");");
+    let outcome = run_one(&own, &format!("{OWN}V1 a 0 2\n.dc v1 0 4 1"));
+    // The same text is not told twice.
+    let failures = outcome.warnings.iter().filter(|warning| warning.is_failure());
+    assert_eq!((failures.count(), outcome.tables[0].rows()), (1, 5));
+    assert!(outcome.error.is_none(), "{:?}", outcome.error);
+
+    let own = module("", "if (V(p, n) > 2.5) $fatal(0, \"too high\");");
+    let outcome = run_one(&own, &format!("{OWN}V1 a 0 2\n.dc v1 0 4 1"));
+    let error = outcome.error.unwrap().to_string();
+    assert!(error.contains("n1") && error.contains("too high"), "{error}");
+    assert_eq!(outcome.tables[0].rows(), 4);
 
     let own = module("", "if (V(p, n) > 2.5) $finish;");
     let outcome = run_one(&own, &format!("{OWN}V1 a 0 2\n.dc v1 0 9 1"));
@@ -634,15 +638,16 @@ fn a_model_that_needs_a_memory_gets_a_warning() {
 module own(a);
     inout a;
     electrical a;
-    integer n, twice;
+    integer n, m, twice;
     real scratch;
     analog begin
         @(initial_step) begin
-            n = 0;
+            m = 0;
             scratch = 2;
             twice = scratch;
         end
         n = n + 1;
+        m = m + 1;
         scratch = twice * V(a);
         @(final_step) $strobe(\"%g\", scratch);
         I(a) <+ scratch * n;
@@ -655,7 +660,7 @@ endmodule";
     assert_eq!(more[0], limit);
     let expected = [
         "VA101 `n` does not keep its value from one evaluation to the next own.va:13:13",
-        "VA101 `final_step` never comes, so this has no effect own.va:15:11",
+        "VA101 `final_step` never comes, so this has no effect own.va:16:11",
     ];
     assert_eq!(found, expected);
 }

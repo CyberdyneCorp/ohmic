@@ -13,6 +13,11 @@ use crate::response::FrequencyTable;
 /// to it. They are not in the netlist, so no result shows them.
 pub const HOLDER: &str = "#unused";
 
+/// The end of the names of sources of 0 V that measure a current, and of the nodes behind them.
+/// The netlist has neither, so no result shows these nodes. The current is an unknown with the
+/// rest of the name, such as `r1` or `m1:g`.
+pub const PROBE: &str = "#probe";
+
 /// The value of a parameter.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ParamValue {

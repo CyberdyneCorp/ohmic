@@ -57,10 +57,12 @@ mod documentation {
     mod sweeps {}
 }
 
+mod autostop;
 mod batch;
 mod derived;
 mod device;
 mod fourier;
+mod hidden;
 mod keep;
 mod measures;
 mod points;
@@ -71,7 +73,9 @@ pub mod verify;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
+use autostop::Watcher;
 use derived::{DerivedSink, SmallSignalSink};
+use hidden::{HidingSink, is_hidden};
 pub use ohmic_base::Dialect;
 pub use ohmic_base::Random;
 use ohmic_base::{
@@ -93,8 +97,8 @@ pub use ohmic_circuit::context::{
 };
 pub use ohmic_circuit::outline::{self, outline};
 pub use ohmic_circuit::{Changes, Loaded, Sample, Save, SourceFile, decode, device_name};
+pub use ohmic_engine::{AfterStep, PausedTransient, Pauses};
 pub use ohmic_engine::{DenseAnswers, DenseSolver, MAX_BATCH_EQUATIONS};
-pub use ohmic_engine::{PausedTransient, Pauses};
 pub use ohmic_measure::{Fourier, Harmonic, Measurement};
 pub use select::{Selection, replay, select};
 pub use variation::{
@@ -492,18 +496,44 @@ impl Session {
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn run(&mut self, analysis: &AnalysisSpec, run: &mut Run<'_>) -> SimResult<()> {
-        self.with_derived(analysis, run, |session, run| session.solve(analysis, run))
+        if self.deck.stops_when_measured && matches!(analysis, AnalysisSpec::Tran { .. }) {
+            let mut pauses = Pauses { times: &[], after_step: &mut || AfterStep::GoOn };
+            return self.begin_transient(analysis, &mut pauses, run).map(|_| ());
+        }
+        self.with_outputs(analysis, run, |session, run| session.solve(analysis, run))
     }
 
     /// Runs a transient analysis until it ends or `pauses` says so. `None` means that it ended.
+    ///
+    /// With `.option autostop` it also ends when it has every measurement. After a pause that
+    /// no longer holds.
     pub fn begin_transient(
         &mut self,
         analysis: &AnalysisSpec,
         pauses: &mut Pauses<'_>,
         run: &mut Run<'_>,
     ) -> SimResult<Option<PausedTransient>> {
+        let Some(watcher) = Watcher::new(&self.deck) else {
+            return self.start_transient(analysis, pauses, run);
+        };
+        let mut after_step = || match (pauses.after_step)() {
+            AfterStep::GoOn if watcher.is_done() => AfterStep::End,
+            next => next,
+        };
+        let mut pauses = Pauses { times: pauses.times, after_step: &mut after_step };
+        let mut sink = watcher.sink(&mut *run.sink);
+        let mut run = Run { sink: &mut sink, observer: &mut *run.observer, cancel: run.cancel };
+        self.start_transient(analysis, &mut pauses, &mut run)
+    }
+
+    fn start_transient(
+        &mut self,
+        analysis: &AnalysisSpec,
+        pauses: &mut Pauses<'_>,
+        run: &mut Run<'_>,
+    ) -> SimResult<Option<PausedTransient>> {
         let mut paused = None;
-        self.with_derived(analysis, run, |session, run| {
+        self.with_outputs(analysis, run, |session, run| {
             let circuit = &session.deck.circuit;
             paused = ohmic_engine::begin_transient(circuit, analysis, pauses, run)?;
             Ok(())
@@ -521,7 +551,7 @@ impl Session {
         run: &mut Run<'_>,
     ) -> SimResult<Option<PausedTransient>> {
         let mut paused = None;
-        self.with_derived(analysis, run, |session, run| {
+        self.with_outputs(analysis, run, |session, run| {
             let circuit = &session.deck.circuit;
             paused = ohmic_engine::resume_transient(circuit, waiting, pauses, run)?;
             Ok(())
@@ -529,8 +559,22 @@ impl Session {
         Ok(paused)
     }
 
-    /// Lets `work` write the results of `analysis`, and adds the outputs in
-    /// [`Deck::derived`] to them.
+    /// Lets `work` write the results of `analysis`, adds the outputs in
+    /// [`Deck::derived`] to them and hides the nodes that measure currents.
+    fn with_outputs(
+        &mut self,
+        analysis: &AnalysisSpec,
+        run: &mut Run<'_>,
+        work: impl FnOnce(&mut Self, &mut Run<'_>) -> SimResult<()>,
+    ) -> SimResult<()> {
+        if self.deck.circuit.topology.meters.is_empty() {
+            return self.with_derived(analysis, run, work);
+        }
+        let mut sink = HidingSink::new(&mut *run.sink);
+        let mut run = Run { sink: &mut sink, observer: &mut *run.observer, cancel: run.cancel };
+        self.with_derived(analysis, &mut run, work)
+    }
+
     fn with_derived(
         &mut self,
         analysis: &AnalysisSpec,
@@ -588,7 +632,9 @@ impl Session {
     /// names of signals. Outputs that the netlist derives from others are not in it.
     #[must_use]
     pub fn transient_table(&self) -> TableInfo {
-        ohmic_engine::transient_table(&self.deck.circuit)
+        let mut info = ohmic_engine::transient_table(&self.deck.circuit);
+        info.variables.retain(|variable| !is_hidden(&variable.name));
+        info
     }
 
     /// Finds `.meas` statements that are malformed or that no analysis in the
@@ -915,7 +961,7 @@ impl Session {
             let mut run = Run { sink: &mut sink, observer: &mut observer, cancel: settings.cancel };
             let solved = solved.as_ref().filter(|_| matches!(spec, AnalysisSpec::Op));
             let result = match solved {
-                Some(Solved { point, .. }) => self.with_derived(&spec, &mut run, |session, run| {
+                Some(Solved { point, .. }) => self.with_outputs(&spec, &mut run, |session, run| {
                     ohmic_engine::write_operating_point(&session.deck.circuit, point, run)
                 }),
                 None => self.run(&spec, &mut run),

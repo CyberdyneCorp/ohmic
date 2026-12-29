@@ -95,6 +95,11 @@ impl OutsideModels {
         self.kinds().iter().any(|known| known == kind)
     }
 
+    /// Whether a netlist has nodes to connect to an element of this type.
+    pub(crate) fn has_terminals(&self, kind: &str) -> bool {
+        self.libraries.iter().all(|library| library.has_terminals(kind))
+    }
+
     /// The types of all files that no built-in type hides.
     pub(crate) fn kinds(&self) -> Vec<String> {
         let kinds = self.libraries.iter().flat_map(|library| library.kinds());

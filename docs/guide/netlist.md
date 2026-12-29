@@ -28,7 +28,7 @@ Some statements have a second name with the same meaning:
 | `.options` | `.option`, `.opt` |
 | `.meas` | `.measure` |
 
-`.width`, `.probe`, `.backanno` and `.wave` have no effect and give a warning. `.fft`, `.fourier`, `.mc`, `.wcase`, `.data`, `.alter`, `.del`,
+`.width`, `.backanno` and `.wave` have no effect and give a warning. `.fft`, `.fourier`, `.mc`, `.wcase`, `.data`, `.alter`, `.del`,
 `.lin`, `.ako` and `.savebias` ask for something that Ohmic cannot do, so they are errors; `.data`, `.alter` and `.del` work in [netlists for HSPICE](analyses.md#tables-and-sweeps-of-hspice). For a Fourier analysis use `.four`, and for
 random variations [`ohmic sweep`](command-line.md#sweeps) or a [script](scripts.md#random-circuits).
 
@@ -235,6 +235,8 @@ Besides what the table of elements shows, these can follow as `name=value`:
 - **`tc1`** and **`tc2`** multiply the value by `1 + tc1 d + tc2 d²`, where `d` is the distance from `tnom`. A resistor with
   **`tce`** has the factor `1.01^(tce d)` instead.
 - **`ac`** is another resistance for small-signal analyses. **`noisy=0`** makes a resistor without noise.
+  A resistor whose value is an expression has noise only with **`noisy=1`**, or after `set enable_noisy_r` in a script: white
+  noise of the resistance at the operating point.
 - **`l`** and **`w`** of resistors and capacitors need a [model](#passive-elements-by-size).
 - **`area`** scales a junction, and **`pj`** is its perimeter. `areab` and `areac` are the areas of base and collector.
 - **`ad as pd ps`** are the areas and perimeters of drain and source, and **`nrd nrs`** their lengths in squares, for `rsh` of the model.
@@ -253,6 +255,26 @@ R2 a 0 1k tc1=4m m=2
 ```
 
 `R1` is 50 degrees warmer than `tnom`, so it has 1.2 kΩ and takes 833 uA<!-- = op @r1[i] -->. `R2` stands for two resistors, which take 2 mA<!-- = op @r2[i] -->.
+
+### Currents, voltages and powers
+
+`i(r1)` is the current through any element with two terminals, from its first to its second one: in `.print`, `.save`, `.four`, `.meas`, `.tf`, and in
+the expression of a source, as in `B1 a 0 v=100*i(r1)`. `.probe` adds more to the results, for elements and instances of subcircuits, also within others:
+
+| Statement | Results |
+| --- | --- |
+| `.probe alli` | The current into every terminal of all elements and instances of the main circuit |
+| `.probe i(r1) i(x1.r2)` | `i(r1)`, in scripts also `r1#branch` |
+| `.probe i(m1)` | `i(m1:d)`, `i(m1:g)`, `i(m1:s)`, `i(m1:b_tj)`: the current into each terminal |
+| `.probe i(m1,g) i(x1,out)` | One of them, by its name or number; for an instance by the name in `.subckt` |
+| `.probe vd(r1) vd(m1:d:s) vd(m1:1:0) vd(m1:d, m2:s)` | The voltage across an element, between two of its terminals, to ground, or between two elements: `vd_r1`, `vd_m1:d:s`, `vd_m1:d:0`, `vd_m1:d_m2:s` |
+| `.probe p(m1) p(x1)` | `m1:power`, the power that goes into the element or instance |
+| `.probe v(out)` | Keeps a voltage beside those that `.save` names |
+
+The terminals are `d g s b_tj` of a MOSFET, `c b e s` of a bipolar transistor, `d g s` of a JFET or MESFET, `a c` of a diode, and `n1`, `n2` and so on of all others. If there is a
+`.save`, the results of `.probe` join it; without one all results are kept anyway. As in ngspice a source of 0 V measures each current, so there is one more
+equation for each. The currents of an instance within another one, and of one with digital parts or code models at its nodes, are not measured, and a warning says so. In `.ac` a power
+is how it changes at the operating point, `V*i + I*v`, as in ngspice; `.disto` and the periodic analyses have none. `F`, `H`, `W` and `%vnam` still need a voltage source or an inductor.
 
 ### Quantities of devices
 
@@ -371,8 +393,9 @@ instead, and have an effect only in `.tran`. Their values belong to the name of 
 | Type | Model |
 | --- | --- |
 | `d` | Junction diode, level 1 or 3. Level 3 has no metal and polysilicon capacitances |
-| `numd` | [Diode from its doping](#diodes-from-their-doping), level 1 |
-| `nbjt` | [Bipolar transistor from its doping](#transistors-from-their-doping), level 1 |
+| `numd` | [Diode from its doping](#diodes-from-their-doping), level 1 for one dimension and 2 for [two](#devices-in-two-dimensions) |
+| `nbjt` | [Bipolar transistor from its doping](#transistors-from-their-doping), level 1 for one dimension and 2 for [two](#devices-in-two-dimensions) |
+| `numos` | [MOSFET from its geometry and doping](#devices-in-two-dimensions) |
 | `npn`, `pnp` | Gummel-Poon, level 1, with [quasi-saturation](#quasi-saturation), [VBIC](#vbic), level 4 or 9, and [HICUM](#hicum-level-2), level 8 |
 | `njf`, `pjf` | Shichman-Hodges, level 1, and [Parker-Skellern](#jfets-of-level-2), level 2 |
 | `nmf`, `pmf` | [MESFET](#mesfets) of Statz, level 1, and [of Shur](#mesfets-and-hfets-of-shur), levels 2 to 4 |
@@ -432,7 +455,7 @@ volts and seconds. The first terminal is at the lowest `x`.
 | `mobility` | `material`; `concmodel` (`ct`, `ar`, `uf`, `sg`, `ga`), `fieldmodel` (`ct`, `ar`, `sg`, `ga`), `init`, which takes all constants of these models as well, and constants such as `mumax`, `mumin`, `vsat` for `electron` or `hole` and `majority` or `minority` carriers. Without these words a card is for majority electrons, and `vsat` holds for majority and minority carriers |
 | `method` | `itlim`, the iterations within the device, at least 20 |
 
-Cards for two dimensions, `output` files and whatever else is missing are errors that name the card, or warnings if they cannot change the
+Cards for [two dimensions](#devices-in-two-dimensions) need `level=2`. `output` files and whatever else is missing are errors that name the card, or warnings if they cannot change the
 result. The element accepts `area`, `m`, `temp`, `dtemp` and `off`; the last has no effect and gives a warning.
 
 At rest `@d1[id]`, `@d1[gd]` and `@d1[cd]` are the current, the conductance and the capacitance, also as `g11` to `g22` and `c11` to `c22`.
@@ -496,6 +519,85 @@ Keep `base.depth` away from the junctions, too: where the collector has emptied 
 
 `.pz` finds the poles and zeros with every inner node as an unknown. That is exact, but takes a minute for a transistor of 400 nodes, is an
 error for more than about 500 nodes in all, and most of the poles belong to the silicon. `.ac` is quick.
+
+### Devices in two dimensions
+
+With `level=2`, `numd` and `nbjt` have a cross section with `x` along the surface and `y` downwards, and every contact has its place on it. A model of
+the type `numos` is a MOSFET, always of this kind. The example `examples/doped_mosfet.cir` shows how the current of one follows from its oxide
+and its doping.
+
+```spice
+M1 d g s b surface w=2
+.model surface numos
++ options defw=10u
++ x.mesh loc=0   n=1
++ x.mesh loc=0.8 n=5
++ x.mesh loc=2.2 n=17
++ x.mesh loc=3   n=21
++ y.mesh loc=-0.02 n=1
++ y.mesh loc=0     n=3
++ y.mesh loc=0.01  n=7
++ y.mesh loc=0.25  n=15
++ y.mesh loc=1.5   n=22
++ domain num=1 material=1 y.h=0
++ domain num=2 material=2 y.l=0
++ material num=1 oxide
++ material num=2 silicon
++ electrode num=1 x.l=2.4 y.l=0 y.h=0
++ electrode num=2 x.l=0.8 x.h=2.2 y.h=-0.02
++ electrode num=3 x.h=0.6 y.l=0 y.h=0
++ electrode num=4 y.l=1.5
++ contact num=2 workf=4.1
++ doping unif p.type conc=3e16
++ doping gauss n.type conc=1e20 x.l=0   x.h=0.9 y.l=0 y.h=0 char.l=0.08 ratio=0.8
++ doping gauss n.type conc=1e20 x.l=2.1 x.h=3   y.l=0 y.h=0 char.l=0.08 ratio=0.8
++ interface domain=2 neighbor=1 x.l=0.8 x.h=2.2 layer.width=0
++ models srh auger conctau concmob fieldmob surfmob transmob
+```
+
+The cards of one dimension mean the same here, and `x.low` and `x.high` have the partners `y.low` and `y.high`. These are new:
+
+| Card | Parameters |
+| --- | --- |
+| `options` | `defw`, the width of the device in m; without it `defa` / `defl`, and without these 1 m. `base.depth`, `base.area` and `base.length` have no effect, because the base has a contact like the others |
+| `y.mesh` | The lines across the others, as for `x.mesh` |
+| `electrode` | `number`, and the box of its nodes in um with `x.low`, `x.high`, `y.low` and `y.high`, or in lines with `ix.low` to `iy.high`. Ends move to the closest line of the mesh. The numbers follow the nodes of the element: `d g s b`, `c b e` or anode and cathode. Several cards of one number make one contact |
+| `contact` | `number` and `workfunction` (4.1 V), for a contact on an insulator |
+| `interface` | `domain` and `neighbor`; a box; `qf`, a charge between them in C/cm²; `sn` and `sp`, the speeds at which electrons and holes recombine there, in cm/s, which need `srh`; `layer.width` |
+| `boundary` | The same between `domain` and whatever is beside it |
+| `doping` | Beside its box a profile falls off by `ratio` times `char.length`, with the same shape or with `lat.unif`, `lat.lin`, `lat.gauss`, `lat.erfc` or `lat.exp` |
+| `models` | `surfmob` gives the carriers of a surface layer a lower mobility, `transmob` lets it fall with the field across the layer, and `matchmob` starts from the mobility of the bulk |
+| `mobility` | `mus`, `ec.a` and `ec.b` of a surface layer, by `electron` or `hole` |
+
+An interface, a domain or a work function that has no place on the mesh gives a warning.
+
+A surface layer exists only below an `interface` or `boundary` with `layer.width`, its depth in um. At 0 the depth is the Debye length of the doping. The whole
+cell of the mesh counts in which it begins, except beside a contact. Put a few lines into the first 10 nm below an oxide, where the
+carriers of the channel are, and some more into the layer below that the gate empties.
+
+The element accepts `area`, `w` and `m`, which all multiply the width, then `temp`, `dtemp`, and the initial voltages `ic` or `icvds`, `icvgs`, `icvbs` and `icvbe`, `icvce`
+for `uic`. So `w` is a number without a unit here, unlike that of `nmos`, and `.option scale` does not change it. `off`, `l` and the `level` of `numos` have no effect;
+`l` and `off` give a warning.
+
+At rest a `numos` has `@m1[id]`, `ig`, `is`, `ib`, `gm`, `gds`, and all derivatives between its contacts as `g11` to `g44` and `c11` to `c44`, with 1 to 4 for `d g s b`.
+Each value solves the device once more, so save only what you need.
+
+The time grows faster than the mesh. On one core it takes about:
+
+| Nodes | One iteration | From zero to 0.7 V | Memory for the matrix |
+| --- | --- | --- | --- |
+| 500 | 2 ms | 0.05 s | 1.4 MB |
+| 1000 | 10 ms | 0.16 s | 3.6 MB |
+| 3000 | 43 ms | 0.7 s | 17 MB |
+| 6000 | 120 ms | 1.9 s | 40 MB |
+
+With `avalanche` an iteration takes about twice as long and the matrix twice the memory. An operating point beyond the breakdown needs many iterations:
+in a test 1.5 minutes with 870 nodes, and 1.8 minutes with 3400.
+
+A mesh of more than 10 000 nodes is an error. The simulator in the browser is about as fast, but its page allows 10 000 unknowns for the whole
+circuit, and each node of a semiconductor has three: about 3300 nodes. A transient analysis with several devices takes minutes there as well. `.pz` makes a dense matrix of all inner unknowns and is an error for more than about 500 nodes in all.
+
+A device that snaps back, as in latch-up, can have no static state that a voltage reaches step by step. `.op` then ends with "no convergence", after up to half a minute.
 
 ### Quasi-saturation
 
@@ -661,7 +763,7 @@ Give `avc2` together with `avc1`. Without it the avalanche has a gain of about `
 above a gain of one a circuit can have several solutions, of which one is reported.
 
 `vrt`, the depletion of the whole collector, is an error unless it is zero. `ebbe`, which follows from `vbbe` and `nbbe`, `vers`,
-`vref` and ratings such as `bvce` have no effect and give a warning; `vers=1.2` does not.
+`vref`, and [ratings](accuracy.md#ratings-of-devices) such as `bvce` without `.option warn=1`, have no effect and give a warning; `vers=1.2` does not.
 
 ### MOS levels 1 to 3 and 9
 

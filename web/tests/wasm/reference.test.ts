@@ -205,22 +205,62 @@ const BASE = [
   "doping unif n.type conc=1e19 x.l=0 x.h=0.3",
 ];
 
+/** What only two dimensions have. */
+const PLANE: Record<string, string> = {
+  "y.mesh": "y.mesh loc=1 n=5",
+  electrode: "electrode num=1 ix.l=1 ix.h=1 iy.h=1",
+  contact: "contact num=1 workf=4.1",
+  interface: "interface domain=1 neighbor=2 sn=1 sp=1",
+  boundary: "boundary domain=1 sn=1 sp=1",
+};
+
+const cardNames = (type: string) =>
+  MODELS.find(({ types }) => types.includes(type))?.parameters.map(({ name }) => name) ?? [];
+const deviceMessages = (element: string, model: string, cards: readonly string[]) =>
+  messages(...BIAS, element, `.model x ${model}`, ...cards.map((card) => `+ ${card}`));
+
 test.each([
   ["numd", "D1 a 0 x", []],
   ["nbjt", "Q1 a a 0 x", BASE],
 ] as const)("cards of a device from its doping: %s", (type, element, base) => {
-  const names = MODELS.find(({ types }) => types.includes(type))?.parameters.map(({ name }) => name) ?? [];
-  expect(names).toEqual(["level", ...Object.keys(CARDS)]);
-  const said = (...more: string[]) => {
-    const cards = ["x.mesh loc=0 n=1", ...Object.values(CARDS), ...base, ...more].map((card) => `+ ${card}`);
-    return messages(...BIAS, element, `.model x ${type} level=1`, ...cards);
-  };
+  expect(cardNames(type)).toEqual(["level", ...Object.keys(CARDS), ...Object.keys(PLANE)]);
+  const said = (...more: string[]) =>
+    deviceMessages(element, `${type} level=1`, ["x.mesh loc=0 n=1", ...Object.values(CARDS), ...base, ...more]);
   expect(said()).toBe("");
+  expect(said("bogus num=1")).toContain("there is no card `bogus`");
+  for (const card of Object.values(PLANE)) expect(said(card)).toContain("needs two dimensions");
+});
+
+test.each([
+  ["numd level=2", "D1 a 0 x w=2", 2],
+  ["nbjt level=2", "Q1 a a 0 x w=2", 3],
+  ["numos", "M1 a a 0 0 x w=2", 4],
+] as const)("cards of a device in two dimensions: %s", (model, element, contacts) => {
+  if (model === "numos") {
+    expect(cardNames(model)).toEqual([...Object.keys(CARDS), ...Object.keys(PLANE)]);
+  }
+  const others = Array.from({ length: contacts - 1 }, (_, index) => index + 2);
+  const electrodes = others.map((number) => `electrode num=${number} ix.l=${number} ix.h=${number} iy.h=1`);
+  const own = { ...CARDS, options: "options defw=10u" };
+  // The gate and the interface of these cards need an insulator.
+  const corner = ["domain num=2 material=2 ix.h=2 iy.h=2", "material num=2 oxide"];
+  const said = (...more: string[]) =>
+    deviceMessages(element, model, [
+      "x.mesh loc=0 n=1",
+      "y.mesh loc=0 n=1",
+      ...Object.values(own),
+      ...Object.values(PLANE),
+      ...corner,
+      ...electrodes,
+      ...more,
+    ]);
+  expect(said()).toBe("");
+  expect(said("models surfmob transmob matchmob", "interface domain=1 neighbor=2 layer.width=0")).toBe("");
   expect(said("bogus num=1")).toContain("there is no card `bogus`");
 });
 
 describe("model parameters", () => {
-  const cases = MODELS.filter(({ types }) => !types.some((type) => ["numd", "nbjt"].includes(type))).flatMap(({ types, levels = [""], parameters }) => {
+  const cases = MODELS.filter(({ types }) => !types.some((type) => ["numd", "nbjt", "numos"].includes(type))).flatMap(({ types, levels = [""], parameters }) => {
     // Some that PSpice checks have no effect, and the reference says so.
     const checked = parameters.filter(({ summary }) => !summary.includes("not checked"));
     const names = checked.flatMap(({ name, aliases }) => [name, ...aliases]);

@@ -16,21 +16,21 @@ What differs in general is in the [differences from ngspice](guide/differences-f
 
 | Runs in | Netlists |
 | --- | --- |
-| both | 320 |
-| Ohmic only | 57 |
-| ngspice only | 38 |
-| neither | 187 |
+| both | 324 |
+| Ohmic only | 61 |
+| ngspice only | 36 |
+| neither | 181 |
 
-Of those that do not run, 13 reach the time limit in Ohmic and 21 in ngspice.
+Of those that do not run, 10 reach the time limit in Ohmic and 17 in ngspice.
 
 | Results | Meaning | Netlists |
 | --- | --- | --- |
-| agree | The results agree within 1 % | 241 |
+| agree | The results agree within 1 % | 242 |
 | agree by hand | The results agree, compared in another way than by this tool | 11 |
-| ngspice | They differ, and those of ngspice are wrong or less exact | 87 |
+| ngspice | They differ, and those of ngspice are wrong or less exact | 88 |
 | both | They differ, and both are right: random numbers, oscillators, more than one solution | 57 |
 | ohmic | They differ, and those of Ohmic are wrong | 0 |
-| ohmic lacks | Ohmic does not have something, or finds no solution, and says so | 15 |
+| ohmic lacks | Ohmic does not have something, or finds no solution, and says so | 13 |
 | ngspice lacks | ngspice gives no results: a missing file or model, another program, or a time limit | 134 |
 | nothing | Neither has something to simulate: parts of netlists, and tests of messages | 57 |
 | open | The cause is not known | 0 |
@@ -66,7 +66,7 @@ All of these are repaired, and the tables below show the results after that.
 | --- | --- | --- | --- | --- |
 | `MC_2_circ.sp` | no | no | nothing | A part of a netlist, a script without a circuit, or a test of messages |
 | `MC_2_control.sp` | yes | yes | nothing | Loads a circuit from a path on a drive `D:` |
-| `MC_ring.sp` | yes | too slow | both | Random transistors. 31 rings swing at 447 MHz on average in Ohmic and 444 MHz in ngspice, with a deviation of 16 and 15 MHz; the error of such a mean is 3 MHz |
+| `MC_ring.sp` | yes | no | both | Random transistors. 31 rings swing at 447 MHz on average in Ohmic and 444 MHz in ngspice, with a deviation of 16 and 15 MHz; the error of such a mean is 3 MHz |
 | `MC_ring_ts.sp` | too slow | too slow | both | Random transistors. 31 rings swing at 80.0 MHz on average in Ohmic and 79.8 MHz in ngspice, with a deviation of 1.5 and 1.4 MHz; the error of such a mean is 0.3 MHz |
 | `MonteCarlo.sp` | yes | yes | both | Random numbers. The distributions of `sunif`, `sgauss`, `agauss`, `gauss`, `aunif`, `unif`, `limit` and `trrandom` agree within the error of 800 to 4000 samples |
 | `OpWien.sp` | yes | yes | both | Random numbers. The distributions of `sunif`, `sgauss`, `agauss`, `gauss`, `aunif`, `unif`, `limit` and `trrandom` agree within the error of 800 to 4000 samples |
@@ -117,63 +117,63 @@ All of these are repaired, and the tables below show the results after that.
 
 | Netlist | Ohmic | ngspice | Results | Cause |
 | --- | --- | --- | --- | --- |
-| `bicmos/bicmpd.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
-| `bjt/astable.cir` | yes | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
-| `bjt/colposc.cir` | yes | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
-| `bjt/ecp.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
-| `bjt/invchain.cir` | yes | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
-| `bjt/meclgate.cir` | yes | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
-| `bjt/pz.cir` | yes | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
-| `bjt/pz1.cir` | yes | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
-| `bjt/rtlinv.cir` | yes | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
-| `bjt/vco.cir` | yes | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
-| `cider-gnuplot/passq.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
-| `cider-gnuplot/passq1.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
-| `cider-gnuplot/winq.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
-| `cider-gnuplot/winq1.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
-| `diode/diode.cir` | yes | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
-| `diode/diotran.cir` | yes | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
-| `diode/pd1.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
-| `diode/pindiode.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
-| `jfet/jfet.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
-| `mos/bootinv.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
-| `mos/charge.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
-| `mos/cmosinv.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
-| `mos/nmosinv.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
-| `mos/pass.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
-| `mos/ringosc.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
-| `parallel/bicmpd.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
-| `parallel/bicmpu.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
-| `parallel/clkfeed.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
-| `parallel/cmosamp.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
-| `parallel/eclinv.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
-| `parallel/ecpal.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
-| `parallel/gmamp.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
-| `parallel/latch.cir` | yes | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
-| `parallel/ppef.1d.cir` | yes | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
-| `parallel/ppef.2d.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
-| `parallel/ringosc.1u.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
-| `parallel/ringosc.2u.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
-| `resistor/gaasres.cir` | yes | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
-| `resistor/sires.cir` | yes | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
-| `serial/astable.cir` | yes | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
-| `serial/charge.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
-| `serial/colposc.cir` | yes | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
-| `serial/dbridge.cir` | yes | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
-| `serial/invchain.cir` | yes | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
-| `serial/meclgate.cir` | yes | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
-| `serial/nmosinv.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
-| `serial/pass.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
-| `serial/pullup.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
-| `serial/recovery.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
-| `serial/rtlinv.cir` | yes | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
-| `serial/vco.cir` | yes | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
-| `surfmob/Tbicmpd1.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
-| `surfmob/Tbicmpd1xy.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
-| `surfmob/Tbicmpu1.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
-| `surfmob/Tbicmpu1xy.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
-| `surfmob/cd4007n_200402idvg.net` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
-| `surfmob/cdxy.net` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice, and Ohmic does not have `nbjt`, `numd` and `numos` |
+| `bicmos/bicmpd.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice. Ohmic has it since; with a build that has it the results are compared in the [differences from ngspice](guide/differences-from-ngspice.md#devices-in-two-dimensions) |
+| `bjt/astable.cir` | yes | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice. Ohmic has it since; with a build that has it the results are compared in the [differences from ngspice](guide/differences-from-ngspice.md#devices-in-two-dimensions) |
+| `bjt/colposc.cir` | yes | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice. Ohmic has it since; with a build that has it the results are compared in the [differences from ngspice](guide/differences-from-ngspice.md#devices-in-two-dimensions) |
+| `bjt/ecp.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice. Ohmic has it since; with a build that has it the results are compared in the [differences from ngspice](guide/differences-from-ngspice.md#devices-in-two-dimensions) |
+| `bjt/invchain.cir` | yes | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice. Ohmic has it since; with a build that has it the results are compared in the [differences from ngspice](guide/differences-from-ngspice.md#devices-in-two-dimensions) |
+| `bjt/meclgate.cir` | yes | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice. Ohmic has it since; with a build that has it the results are compared in the [differences from ngspice](guide/differences-from-ngspice.md#devices-in-two-dimensions) |
+| `bjt/pz.cir` | yes | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice. Ohmic has it since; with a build that has it the results are compared in the [differences from ngspice](guide/differences-from-ngspice.md#devices-in-two-dimensions) |
+| `bjt/pz1.cir` | yes | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice. Ohmic has it since; with a build that has it the results are compared in the [differences from ngspice](guide/differences-from-ngspice.md#devices-in-two-dimensions) |
+| `bjt/rtlinv.cir` | yes | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice. Ohmic has it since; with a build that has it the results are compared in the [differences from ngspice](guide/differences-from-ngspice.md#devices-in-two-dimensions) |
+| `bjt/vco.cir` | yes | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice. Ohmic has it since; with a build that has it the results are compared in the [differences from ngspice](guide/differences-from-ngspice.md#devices-in-two-dimensions) |
+| `cider-gnuplot/passq.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice. Ohmic has it since; with a build that has it the results are compared in the [differences from ngspice](guide/differences-from-ngspice.md#devices-in-two-dimensions) |
+| `cider-gnuplot/passq1.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice. Ohmic has it since; with a build that has it the results are compared in the [differences from ngspice](guide/differences-from-ngspice.md#devices-in-two-dimensions) |
+| `cider-gnuplot/winq.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice. Ohmic has it since; with a build that has it the results are compared in the [differences from ngspice](guide/differences-from-ngspice.md#devices-in-two-dimensions) |
+| `cider-gnuplot/winq1.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice. Ohmic has it since; with a build that has it the results are compared in the [differences from ngspice](guide/differences-from-ngspice.md#devices-in-two-dimensions) |
+| `diode/diode.cir` | yes | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice. Ohmic has it since; with a build that has it the results are compared in the [differences from ngspice](guide/differences-from-ngspice.md#devices-in-two-dimensions) |
+| `diode/diotran.cir` | yes | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice. Ohmic has it since; with a build that has it the results are compared in the [differences from ngspice](guide/differences-from-ngspice.md#devices-in-two-dimensions) |
+| `diode/pd1.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice. Ohmic has it since; with a build that has it the results are compared in the [differences from ngspice](guide/differences-from-ngspice.md#devices-in-two-dimensions) |
+| `diode/pindiode.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice. Ohmic has it since; with a build that has it the results are compared in the [differences from ngspice](guide/differences-from-ngspice.md#devices-in-two-dimensions) |
+| `jfet/jfet.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice. Ohmic has it since; with a build that has it the results are compared in the [differences from ngspice](guide/differences-from-ngspice.md#devices-in-two-dimensions) |
+| `mos/bootinv.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice. Ohmic has it since; with a build that has it the results are compared in the [differences from ngspice](guide/differences-from-ngspice.md#devices-in-two-dimensions) |
+| `mos/charge.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice. Ohmic has it since; with a build that has it the results are compared in the [differences from ngspice](guide/differences-from-ngspice.md#devices-in-two-dimensions) |
+| `mos/cmosinv.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice. Ohmic has it since; with a build that has it the results are compared in the [differences from ngspice](guide/differences-from-ngspice.md#devices-in-two-dimensions) |
+| `mos/nmosinv.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice. Ohmic has it since; with a build that has it the results are compared in the [differences from ngspice](guide/differences-from-ngspice.md#devices-in-two-dimensions) |
+| `mos/pass.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice. Ohmic has it since; with a build that has it the results are compared in the [differences from ngspice](guide/differences-from-ngspice.md#devices-in-two-dimensions) |
+| `mos/ringosc.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice. Ohmic has it since; with a build that has it the results are compared in the [differences from ngspice](guide/differences-from-ngspice.md#devices-in-two-dimensions) |
+| `parallel/bicmpd.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice. Ohmic has it since; with a build that has it the results are compared in the [differences from ngspice](guide/differences-from-ngspice.md#devices-in-two-dimensions) |
+| `parallel/bicmpu.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice. Ohmic has it since; with a build that has it the results are compared in the [differences from ngspice](guide/differences-from-ngspice.md#devices-in-two-dimensions) |
+| `parallel/clkfeed.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice. Ohmic has it since; with a build that has it the results are compared in the [differences from ngspice](guide/differences-from-ngspice.md#devices-in-two-dimensions) |
+| `parallel/cmosamp.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice. Ohmic has it since; with a build that has it the results are compared in the [differences from ngspice](guide/differences-from-ngspice.md#devices-in-two-dimensions) |
+| `parallel/eclinv.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice. Ohmic has it since; with a build that has it the results are compared in the [differences from ngspice](guide/differences-from-ngspice.md#devices-in-two-dimensions) |
+| `parallel/ecpal.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice. Ohmic has it since; with a build that has it the results are compared in the [differences from ngspice](guide/differences-from-ngspice.md#devices-in-two-dimensions) |
+| `parallel/gmamp.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice. Ohmic has it since; with a build that has it the results are compared in the [differences from ngspice](guide/differences-from-ngspice.md#devices-in-two-dimensions) |
+| `parallel/latch.cir` | yes | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice. Ohmic has it since; with a build that has it the results are compared in the [differences from ngspice](guide/differences-from-ngspice.md#devices-in-two-dimensions) |
+| `parallel/ppef.1d.cir` | yes | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice. Ohmic has it since; with a build that has it the results are compared in the [differences from ngspice](guide/differences-from-ngspice.md#devices-in-two-dimensions) |
+| `parallel/ppef.2d.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice. Ohmic has it since; with a build that has it the results are compared in the [differences from ngspice](guide/differences-from-ngspice.md#devices-in-two-dimensions) |
+| `parallel/ringosc.1u.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice. Ohmic has it since; with a build that has it the results are compared in the [differences from ngspice](guide/differences-from-ngspice.md#devices-in-two-dimensions) |
+| `parallel/ringosc.2u.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice. Ohmic has it since; with a build that has it the results are compared in the [differences from ngspice](guide/differences-from-ngspice.md#devices-in-two-dimensions) |
+| `resistor/gaasres.cir` | yes | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice. Ohmic has it since; with a build that has it the results are compared in the [differences from ngspice](guide/differences-from-ngspice.md#devices-in-two-dimensions) |
+| `resistor/sires.cir` | yes | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice. Ohmic has it since; with a build that has it the results are compared in the [differences from ngspice](guide/differences-from-ngspice.md#devices-in-two-dimensions) |
+| `serial/astable.cir` | yes | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice. Ohmic has it since; with a build that has it the results are compared in the [differences from ngspice](guide/differences-from-ngspice.md#devices-in-two-dimensions) |
+| `serial/charge.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice. Ohmic has it since; with a build that has it the results are compared in the [differences from ngspice](guide/differences-from-ngspice.md#devices-in-two-dimensions) |
+| `serial/colposc.cir` | yes | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice. Ohmic has it since; with a build that has it the results are compared in the [differences from ngspice](guide/differences-from-ngspice.md#devices-in-two-dimensions) |
+| `serial/dbridge.cir` | yes | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice. Ohmic has it since; with a build that has it the results are compared in the [differences from ngspice](guide/differences-from-ngspice.md#devices-in-two-dimensions) |
+| `serial/invchain.cir` | yes | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice. Ohmic has it since; with a build that has it the results are compared in the [differences from ngspice](guide/differences-from-ngspice.md#devices-in-two-dimensions) |
+| `serial/meclgate.cir` | yes | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice. Ohmic has it since; with a build that has it the results are compared in the [differences from ngspice](guide/differences-from-ngspice.md#devices-in-two-dimensions) |
+| `serial/nmosinv.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice. Ohmic has it since; with a build that has it the results are compared in the [differences from ngspice](guide/differences-from-ngspice.md#devices-in-two-dimensions) |
+| `serial/pass.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice. Ohmic has it since; with a build that has it the results are compared in the [differences from ngspice](guide/differences-from-ngspice.md#devices-in-two-dimensions) |
+| `serial/pullup.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice. Ohmic has it since; with a build that has it the results are compared in the [differences from ngspice](guide/differences-from-ngspice.md#devices-in-two-dimensions) |
+| `serial/recovery.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice. Ohmic has it since; with a build that has it the results are compared in the [differences from ngspice](guide/differences-from-ngspice.md#devices-in-two-dimensions) |
+| `serial/rtlinv.cir` | yes | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice. Ohmic has it since; with a build that has it the results are compared in the [differences from ngspice](guide/differences-from-ngspice.md#devices-in-two-dimensions) |
+| `serial/vco.cir` | yes | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice. Ohmic has it since; with a build that has it the results are compared in the [differences from ngspice](guide/differences-from-ngspice.md#devices-in-two-dimensions) |
+| `surfmob/Tbicmpd1.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice. Ohmic has it since; with a build that has it the results are compared in the [differences from ngspice](guide/differences-from-ngspice.md#devices-in-two-dimensions) |
+| `surfmob/Tbicmpd1xy.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice. Ohmic has it since; with a build that has it the results are compared in the [differences from ngspice](guide/differences-from-ngspice.md#devices-in-two-dimensions) |
+| `surfmob/Tbicmpu1.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice. Ohmic has it since; with a build that has it the results are compared in the [differences from ngspice](guide/differences-from-ngspice.md#devices-in-two-dimensions) |
+| `surfmob/Tbicmpu1xy.cir` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice. Ohmic has it since; with a build that has it the results are compared in the [differences from ngspice](guide/differences-from-ngspice.md#devices-in-two-dimensions) |
+| `surfmob/cd4007n_200402idvg.net` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice. Ohmic has it since; with a build that has it the results are compared in the [differences from ngspice](guide/differences-from-ngspice.md#devices-in-two-dimensions) |
+| `surfmob/cdxy.net` | no | no | ngspice lacks | The device simulator CIDER is not compiled into this ngspice. Ohmic has it since; with a build that has it the results are compared in the [differences from ngspice](guide/differences-from-ngspice.md#devices-in-two-dimensions) |
 
 ## examples/control_structs
 
@@ -204,7 +204,7 @@ All of these are repaired, and the tables below show the results after that.
 | `auto_bridge/adder_bidi.cir` | yes | yes | ngspice | All outputs jump from 0 to 3 V at the start, though no input changes, and come back after 6.3 to 6.5 ns. After that both agree |
 | `auto_bridge/adder_bidi2.cir` | yes | yes | ngspice | All outputs jump from 0 to 3 V at the start, though no input changes, and come back after 6.3 to 6.5 ns. After that both agree |
 | `auto_bridge/adder_bidi3.cir` | yes | yes | ngspice | All outputs jump from 0 to 3 V at the start, though no input changes, and come back after 6.3 to 6.5 ns. After that both agree |
-| `auto_bridge/adder_family.cir` | yes | yes | ohmic lacks | `pre_set auto_bridge`, with a warning. With the bridges written as elements both agree within 2e-16 |
+| `auto_bridge/adder_family.cir` | yes | yes | agree |  |
 | `auto_bridge/shared_line.cir` | yes | yes | agree |  |
 | `auto_bridge/vcc.cir` | yes | yes | ngspice | A bridge switches at the end of a time step instead of at the threshold |
 | `compare/adder_Xspice.cir` | no | yes | ngspice | A bridge switches at the end of a time step: at 1.50 ns, where the ramp of the input and the delay give 1.333 ns, as in Ohmic. The levels are the same |
@@ -258,7 +258,7 @@ All of these are repaired, and the tables below show the results after that.
 | `Circuits/85/c1355/c1355_ann.net` | yes | too slow | agree |  |
 | `Circuits/85/c1908/c1908.net` | yes | too slow | agree |  |
 | `Circuits/85/c1908/c1908_ann.net` | too slow | too slow | agree |  |
-| `Circuits/85/c2670/c2670.net` | too slow | too slow | both | Steps of 1 ps, which the netlist sets, at edges of 100 ps. With steps of 0.25 ps all 2904 signals of `c2670.net` agree within 0.03 % |
+| `Circuits/85/c2670/c2670.net` | yes | too slow | both | Steps of 1 ps, which the netlist sets, at edges of 100 ps. With steps of 0.25 ps all 2904 signals of `c2670.net` agree within 0.03 % |
 | `Circuits/85/c2670/c2670_ann.net` | too slow | too slow | agree |  |
 | `Circuits/85/c3540/c3540.net` | too slow | too slow | agree |  |
 | `Circuits/85/c3540/c3540_ann.net` | too slow | too slow | agree |  |
@@ -268,7 +268,7 @@ All of these are repaired, and the tables below show the results after that.
 | `Circuits/85/c499/c499_ann.net` | yes | yes | agree |  |
 | `Circuits/85/c5315/c5315.net` | too slow | too slow | both | Steps of 1 ps, which the netlist sets, at edges of 100 ps. With steps of 0.25 ps all 2904 signals of `c2670.net` agree within 0.03 % |
 | `Circuits/85/c5315/c5315_ann.net` | too slow | too slow | both | Steps of 1 ps, which the netlist sets, at edges of 100 ps. With steps of 0.25 ps all 2904 signals of `c2670.net` agree within 0.03 % |
-| `Circuits/85/c6288/c6288.net` | too slow | too slow | agree |  |
+| `Circuits/85/c6288/c6288.net` | yes | too slow | agree |  |
 | `Circuits/85/c6288/c6288_ann.net` | too slow | too slow | agree |  |
 | `Circuits/85/c7552/c7552.net` | too slow | too slow | both | Steps of 1 ps, which the netlist sets, at edges of 100 ps. With steps of 0.25 ps all 2904 signals of `c2670.net` agree within 0.03 % |
 | `Circuits/85/c880/c880.net` | yes | yes | agree |  |
@@ -294,7 +294,7 @@ All of these are repaired, and the tables below show the results after that.
 | --- | --- | --- | --- | --- |
 | `buggy-meas-tran.sp` | no | no | agree by hand | Most of its measurements have mistakes on purpose, and Ohmic stops at them. The 18 correct ones agree within 4e-4, but for `avg`, which is wrong in ngspice |
 | `func_cap.sp` | no | no | nothing | A part of a netlist, a script without a circuit, or a test of messages |
-| `inv-meas-tran-auto.sp` | yes | no | ohmic lacks | `autostop`, with a warning, so that Ohmic goes on to 4 ns and ngspice to 2.13 ns. Up to there both agree |
+| `inv-meas-tran-auto.sp` | yes | no | ngspice | `autostop` ends the run at 2.13 ns, though `skew4` asks for the last fall of `v(out)`, which is at 3.44 ns and not at 1.44 ns. Ohmic goes on to 4 ns for it. Up to 2.13 ns both agree |
 | `inv-meas-tran-control.sp` | yes | yes | agree |  |
 | `inv-meas-tran.sp` | yes | no | agree |  |
 | `meas_expression.cir` | yes | yes | agree |  |
@@ -429,9 +429,9 @@ All of these are repaired, and the tables below show the results after that.
 | Netlist | Ohmic | ngspice | Results | Cause |
 | --- | --- | --- | --- | --- |
 | `555-timer-2.cir` | no | no | both | Time steps of an oscillator. With `reltol=1e-5` the curves agree within 8e-5 |
-| `Dual-NMOS-amp.cir` | no | no | ngspice | Finds no operating point and stops after 26 ms of 10 s |
-| `F5TurboV2-Probe.cir` | no | yes | agree |  |
-| `ac-test.cir` | no | yes | agree |  |
+| `Dual-NMOS-amp.cir` | yes | no | ngspice | Finds no operating point and stops after 26 ms of 10 s |
+| `F5TurboV2-Probe.cir` | yes | yes | agree |  |
+| `ac-test.cir` | yes | yes | agree |  |
 | `cntrl-sources.cir` | yes | yes | agree |  |
 | `mos-test.cir` | yes | yes | agree |  |
 | `probe-i-dev.cir` | yes | yes | agree |  |
@@ -467,14 +467,14 @@ All of these are repaired, and the tables below show the results after that.
 | --- | --- | --- | --- | --- |
 | `adder_mos.cir` | no | yes | both | Time steps at steep edges. With `reltol=1e-5` or steps of a fifth both agree within 1 % |
 | `adder_mos_circ.cir` | yes | no | both | Time steps at steep edges. With `reltol=1e-5` or steps of a fifth both agree within 1 % |
-| `adder_snload.script` | no | no | ngspice lacks | Needs a state that another run saved, and a folder on a drive `D:`; Ohmic does not have `snload` |
+| `adder_snload.script` | no | no | ngspice lacks | Needs a state that another run saved, and a folder on a drive `D:`. The two programs keep such states in different formats |
 
 ## examples/soa
 
 | Netlist | Ohmic | ngspice | Results | Cause |
 | --- | --- | --- | --- | --- |
 | `bjt-soa.cir` | no | no | ohmic lacks | A lone `.00` in a model card is an error. Without it both agree within 9e-4 |
-| `diode-soa-sh.cir` | no | yes | agree | The script also reads ratings of the model, such as `@dmod[pd_max]`, which Ohmic does not have. It says so |
+| `diode-soa-sh.cir` | yes | yes | agree |  |
 | `diode-soa-simple.cir` | yes | yes | agree |  |
 | `nic_soa.cir` | yes | yes | both | Time steps at steep edges. With `reltol=1e-5` or steps of a fifth both agree within 1 % |
 
@@ -524,7 +524,7 @@ All of these are repaired, and the tables below show the results after that.
 
 | Netlist | Ohmic | ngspice | Results | Cause |
 | --- | --- | --- | --- | --- |
-| `noi-ring51-demo.cir` | too slow | too slow | both | Random noise in two of its runs. Those without noise agree within 3e-4 |
+| `noi-ring51-demo.cir` | too slow | yes | both | Random noise in two of its runs. Those without noise agree within 3e-4 |
 | `noi-sc-tr.cir` | yes | yes | both | Random noise. The effective values, the slopes of the spectra and the times of random telegraph noise agree within the error of the samples |
 | `noise_vnoi.cir` | yes | yes | both | Random noise. The effective values, the slopes of the spectra and the times of random telegraph noise agree within the error of the samples |
 | `rts-1.cir` | yes | yes | both | Random noise. The effective values, the slopes of the spectra and the times of random telegraph noise agree within the error of the samples |
@@ -611,7 +611,7 @@ All of these are repaired, and the tables below show the results after that.
 | `IXTP6N100D2-n-weak-inv.sp` | yes | yes | agree |  |
 | `VDMOS-DIO.sp` | yes | yes | agree |  |
 | `crss_coss_ciss.sp` | yes | yes | agree |  |
-| `dcdc.sp` | too slow | too slow | both | Steps of up to 5 ns, which the netlist sets, at edges that need shorter ones: 22 % at `i(b2)` and 3 % at `v(cx)`. With steps of 0.1 ns and `reltol=1e-5` both agree within 0.9 % over the first 0.1 ms, where each of them is 18 % off its own results with 5 ns |
+| `dcdc.sp` | yes | yes | both | Steps of up to 5 ns, which the netlist sets, at edges that need shorter ones: 22 % at `i(b2)` and 3 % at `v(cx)`. With steps of 0.1 ns and `reltol=1e-5` both agree within 0.9 % over the first 0.1 ms, where each of them is 18 % off its own results with 5 ns |
 | `inv_vdmos.sp` | yes | yes | both | Time steps at steep edges. With `reltol=1e-5` or steps of a fifth both agree within 1 % |
 | `mtriode_nch.sp` | yes | yes | agree |  |
 | `ro_11_vdmos.sp` | yes | yes | agree |  |
@@ -665,7 +665,7 @@ All of these are repaired, and the tables below show the results after that.
 | `pll/f-p-det-d-sub.cir` | no | no | nothing | A part of a netlist, a script without a circuit, or a test of messages |
 | `pll/loop-filter-2.cir` | no | no | nothing | A part of a netlist, a script without a circuit, or a test of messages |
 | `pll/loop-filter.cir` | no | no | nothing | A part of a netlist, a script without a circuit, or a test of messages |
-| `pll/pll-digital-iplot.cir` | yes | too slow | ngspice | Stops after 23.7 us of the transient analysis: "timestep too small". Up to there both agree within 1 % |
+| `pll/pll-digital-iplot.cir` | yes | no | ngspice | Stops after 23.7 us of the transient analysis: "timestep too small". Up to there both agree within 1 % |
 | `pll/pll-xspice-fstep.cir` | yes | yes | agree |  |
 | `pll/pll-xspice.cir` | yes | no | ngspice | Stops after 23.7 us of the transient analysis: "timestep too small". Up to there both agree within 1 % |
 | `pll/shared-pll-xspice.cir` | no | no | nothing | A part of a netlist, a script without a circuit, or a test of messages |
@@ -820,7 +820,7 @@ All of these are repaired, and the tables below show the results after that.
 | `mesa-12.cir` | yes | too slow | ngspice lacks | Finds no end within 900 s. Ohmic runs it |
 | `mesa.cir` | yes | yes | agree |  |
 | `mesa11.cir` | yes | yes | agree |  |
-| `mesa12.cir` | no | too slow | ngspice lacks | Finds no end within 900 s; an empty `.print` is an error in Ohmic |
+| `mesa12.cir` | yes | too slow | ngspice lacks | Finds no end within 900 s |
 | `mesa13.cir` | yes | no | agree |  |
 | `mesa14.cir` | yes | yes | agree |  |
 | `mesa15.cir` | yes | yes | agree |  |

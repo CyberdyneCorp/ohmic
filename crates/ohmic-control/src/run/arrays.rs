@@ -1,6 +1,8 @@
 //! Commands that make and arrange vectors: `compose`, `reshape`,
 //! `transpose`, `settype`.
 
+use std::sync::Arc;
+
 use ohmic_results::Quantity;
 
 use super::vectors::real;
@@ -23,6 +25,7 @@ impl Interpreter<'_> {
             "reshape" => self.reshape(text),
             "transpose" => self.transpose(text),
             "settype" => self.set_type(text),
+            "deftype" => self.define_type(text),
             "setscale" => self.set_scale(text),
             _ => return None,
         })
@@ -129,6 +132,21 @@ impl Interpreter<'_> {
         Ok(())
     }
 
+    /// `deftype v name unit`: a type for `settype`. The unit would label the axis of a drawing.
+    fn define_type(&mut self, text: &str) -> Done {
+        match &words(text)[..] {
+            [kind, name, _] if kind == "v" => {
+                self.types.push(name.clone());
+                Ok(())
+            }
+            [kind, _, _, ..] if kind == "p" => {
+                Err("`deftype p` is not supported: plots have the names of their analyses"
+                    .to_owned())
+            }
+            _ => Err("expected `deftype v name unit`".to_owned()),
+        }
+    }
+
     fn set_type(&mut self, text: &str) -> Done {
         let words = words(text);
         let (kind, names) = words.split_first().ok_or("expected `settype type vector ...`")?;
@@ -144,8 +162,11 @@ impl Interpreter<'_> {
             | "power" | "phase" | "decibel" | "res-sweep" | "s-param" | "pole" | "zero" => {
                 Quantity::Other
             }
+            _ if self.types.contains(kind) => Quantity::Other,
             _ => return Err(format!("there is no type `{kind}` of vectors")),
         };
+        let has_own = matches!(quantity, Quantity::Other) && kind != "notype";
+        let own: Option<Arc<str>> = has_own.then(|| kind.as_str().into());
         for name in names {
             let missing = || format!("there is no vector `{name}`");
             let places = match self.plots.group(name) {
@@ -158,7 +179,9 @@ impl Interpreter<'_> {
                 None => vec![self.plots.locate(name).ok_or_else(missing)?],
             };
             for (plot, at) in places {
-                self.plots.get_mut(plot).ok_or_else(missing)?.vectors[at].quantity = quantity;
+                let vector = &mut self.plots.get_mut(plot).ok_or_else(missing)?.vectors[at];
+                vector.quantity = quantity;
+                vector.kind = own.clone();
             }
         }
         Ok(())

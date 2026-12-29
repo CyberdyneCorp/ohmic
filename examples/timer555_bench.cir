@@ -1,0 +1,15 @@
+A test bench in Verilog-AMS checks a timer 555
+* tb_timer555_ams.vams has the supply, the resistors and the capacitors, and places the timer of
+* timer555_ams.vams, whose latch is digital. It compares every cycle with
+*   period     = ln 2 (R_A + 2 R_B) C_TIME       = 2.079 ms
+*   duty cycle = (R_A + R_B) / (R_A + 2 R_B) = 0.667
+* and says PASS, or fails the run.
+*
+* Try: ohmic run examples/timer555_bench.cir
+
+.hdl "tb_timer555_ams.vams"
+N1 tb_timer555_ams
+
+.tran 10u 11m
+.print tran v(n1#trig) v(n1#out)
+.end

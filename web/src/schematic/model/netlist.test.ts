@@ -233,6 +233,12 @@ describe("problems", () => {
     expect(messages(document)[0]).toContain("no ground");
   });
 
+  test("a test bench without pins needs no ground", () => {
+    const bench = part("block", "N1", 0, 0, { statement: "$1 bench", pins: "" });
+    expect(messages(drawing([bench]))).toEqual([]);
+    expect(messages(drawing([bench, ...complete.slice(0, 2)], loop))[0]).toContain("no ground");
+  });
+
   test("an island without a way to ground is an error, once", () => {
     const island = [part("resistor", "R8", 20, 0), part("resistor", "R9", 20, 0)];
     expect(messages(drawing([...complete, ...island], loop))).toEqual([

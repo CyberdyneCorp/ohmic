@@ -18,6 +18,12 @@ impl Machine {
             let has_watch = !self.design.signal(link.signal).watches.is_empty();
             has_watch || self.state.dump.watches(link.signal)
         });
+        self.round += 1;
+        for ((turn, old), new) in self.turns.iter_mut().zip(&self.heard).zip(numbers) {
+            if old != new {
+                *turn = self.round;
+            }
+        }
         self.heard.clear();
         self.heard.extend_from_slice(numbers);
         is_awaited
@@ -27,6 +33,25 @@ impl Machine {
     #[must_use]
     pub fn has_heard(&self, numbers: &[f64]) -> bool {
         self.heard == numbers
+    }
+
+    /// Lets the events of an operating point happen one after another, as the analog half has found
+    /// them, and not in the order of the text.
+    pub(super) fn repeat_events(&mut self) {
+        let design = &*self.design;
+        let mut turns = self.turns.clone();
+        turns.sort_unstable();
+        turns.dedup();
+        let mut heard = vec![0.0; self.heard.len()];
+        for turn in turns {
+            for (at, number) in self.heard.iter().enumerate() {
+                if self.turns[at] == turn {
+                    heard[at] = *number;
+                }
+            }
+            self.state.set_heard(design, &heard, true);
+            self.state.settle(design);
+        }
     }
 
     /// The numbers for the analog half, in the order of [`Design::told`].

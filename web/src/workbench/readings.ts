@@ -40,17 +40,20 @@ export class Readings {
   readonly #save = h("button", { class: "button", type: "button" }, "Save as CSV");
   readonly #export = h("div", { class: "readings-export", hidden: true }, this.#choice, this.#save);
   readonly #linksTo: (place: Place) => Link[];
+  readonly #of: string;
   #exports: Export[] = [];
 
-  constructor(linksTo: (place: Place) => Link[]) {
+  /** `circuit` tells the parts of several readings on one page apart, for screen readers. */
+  constructor(linksTo: (place: Place) => Link[], circuit = "") {
     this.#linksTo = linksTo;
+    this.#of = circuit && ` of ${circuit}`;
     this.#save.addEventListener("click", () => {
       const chosen = this.#exports[this.#choice.selectedIndex];
       if (chosen) saveCsv(chosen.name, chosen.text());
     });
     this.element = h(
       "section",
-      { class: "readings", "aria-label": "Readings" },
+      { class: "readings", "aria-label": `Readings${this.#of}` },
       h("h2", { class: "visually-hidden" }, "Readings"),
       h("div", { class: "readings-bar" }, this.#status, this.#export),
       ...[this.#meter, this.#messages, this.#values],
@@ -80,7 +83,7 @@ export class Readings {
     this.showMessages(result.diagnostics);
     this.#messages.append(...failures(result), ...texts(result));
     const tables = readings(result);
-    this.#values.replaceChildren(...tables.map(tableElement));
+    this.#values.replaceChildren(...tables.map((table) => tableElement(table, this.#of)));
     this.#offer(exportsOf(result, tables));
   }
 
@@ -124,14 +127,14 @@ function failures({ points, analyses }: SimulationResult): HTMLElement[] {
   ]);
 }
 
-function tableElement({ title, head, shown }: Reading): HTMLElement {
+function tableElement({ title, head, shown }: Reading, of: string): HTMLElement {
   const columns = head.map((name) => h("th", { scope: "col" }, name));
   const rows = shown.map(([name = "", ...values]) =>
     h("tr", {}, h("th", { scope: "row" }, name), ...values.map((value) => h("td", {}, value))),
   );
   const table = h("table", {}, h("thead", {}, h("tr", {}, ...columns)), h("tbody", {}, ...rows));
   // Long tables scroll, so they must be reachable by keyboard.
-  const frame = { class: "readings-table", role: "region", tabindex: 0, "aria-label": title };
+  const frame = { class: "readings-table", role: "region", tabindex: 0, "aria-label": `${title}${of}` };
   return h("div", { class: "readings-reading" }, h("h3", {}, title), h("div", frame, table));
 }
 

@@ -1,0 +1,23 @@
+A timer 555 makes one pulse for each trigger
+* A short low level at `trig` starts the pulse. It ends when the capacitor has 2/3 of the supply:
+*   width = ln 3 R C = 1.0986 ms
+*
+* Try: ohmic run examples/timer555_oneshot.cir
+
+.hdl "timer555.va"
+.model m555 timer555
+
+Vcc   vcc  0   5
+Vtrig trig 0   pulse(5 0 1m 1u 1u 50u 20m)
+R1    vcc  cap 10k
+Ctime cap  0   100n
+Ccont cont 0   10n
+*  gnd trig out rst cont thrs disch vcc
+N1 0   trig out vcc cont cap  cap   vcc m555
+
+.tran 10u 4m
+.meas tran before max v(out) to=0.9m
+.meas tran width  trig v(out) val=2.5 rise=1 targ v(out) val=2.5 fall=1
+.meas tran after  max v(out) from=2.5m
+.print tran v(trig) v(cap) v(out)
+.end

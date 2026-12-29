@@ -82,7 +82,12 @@ impl Checker<'_> {
                 self.needs_every_time(place, "an event")?;
                 let events = self.events(events)?;
                 let is_monitored = events.iter().any(Event::is_monitored);
-                self.within = if is_monitored { Within::Monitored } else { Within::Step };
+                let is_first = |event: &Event| matches!(event, Event::InitialStep(_));
+                self.within = match events.iter().any(is_first) {
+                    _ if is_monitored => Within::Monitored,
+                    true => Within::First,
+                    false => Within::Last,
+                };
                 let body = self.body(body);
                 self.within = Within::Block;
                 StmtKind::At(events, body)

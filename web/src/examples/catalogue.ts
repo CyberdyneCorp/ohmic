@@ -8,6 +8,7 @@ export type ExampleGroup =
   | "Devices"
   | "Analyses"
   | "Amplifiers"
+  | "Known chips"
   | "Periodic steady states"
   | "Oscillators"
   | "Limits and yield"
@@ -31,6 +32,7 @@ export const EXAMPLE_GROUPS: [ExampleGroup, Entry[]][] = [
       ["common_emitter.cir", "Bias point and frequency response of a transistor stage."],
       ["doped_diode.cir", "A diode from its doping alone, and the charge that leaves it when it turns off."],
       ["doped_transistor.cir", "The gain of a bipolar transistor from its doping, and how it falls at large currents."],
+      ["doped_mosfet.cir", "The current of a MOSFET from its oxide and doping in two dimensions, below and above threshold."],
       ["cmos_inverter.cir", "Transfer curve, switching point and delays of two MOSFETs."],
       ["level3_inverter.cir", "An inverter with transistors of level 3, as in most vendor libraries."],
       ["bsim2_inverter.cir", "An inverter with BSIM2 transistors, for old cards of about 1 um."],
@@ -95,6 +97,19 @@ export const EXAMPLE_GROUPS: [ExampleGroup, Entry[]][] = [
       ["amplifiers/mesfet_common_source.cir", "A GaAs transistor that amplifies up to some gigahertz."],
       ["amplifiers/bipolar_opamp.cir", "Three stages from ten transistors, closed to a gain of -10."],
       ["amplifiers/cmos_two_stage_opamp.cir", "Eight MOSFETs with Miller compensation, as a follower."],
+    ],
+  ],
+  [
+    "Known chips",
+    [
+      ["timer555_astable.cir", "The timer 555 in Verilog-A swings between 1/3 and 2/3 of its supply."],
+      ["timer555_oneshot.cir", "The same timer makes one pulse for each trigger."],
+      ["timer555_reset.cir", "Its reset wins over the trigger, and lets it go on afterwards."],
+      ["timer555_priority.cir", "Its trigger wins over the threshold when both are active."],
+      ["timer555_bench.cir", "A test bench in Verilog-AMS measures a 555 with a digital latch, and says PASS or fails."],
+      ["opamp741_amplifier.cir", "The op-amp 741 in Verilog-A with a gain of 2: offset, slew rate and bandwidth."],
+      ["opamp741_recovery.cir", "How fast the 741 comes back when its output was at the limit."],
+      ["opamp741_open_loop.cir", "The gain of the 741 without feedback, from 0.1 Hz to 100 MHz."],
     ],
   ],
   [

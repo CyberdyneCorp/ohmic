@@ -286,7 +286,12 @@ impl Circuit {
         let given = values::parameters(params)?;
         let dialect = dialect.map(dialect_of).transpose()?;
         let cancel = CancelToken::default();
-        let context = LoadContext { dialect, cancel: cancel.clone(), ..LoadContext::default() };
+        let context = LoadContext {
+            dialect,
+            cancel: cancel.clone(),
+            shows_statistics: false,
+            ..LoadContext::default()
+        };
         let name = path.clone();
         let (session, loaded) =
             task::run(py, &cancel, || Session::parse_in(name, text, &given, context))?;

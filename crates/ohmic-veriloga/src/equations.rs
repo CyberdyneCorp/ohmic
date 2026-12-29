@@ -8,7 +8,7 @@ use crate::graph::{Graph, Id, Operation, Source};
 use crate::problem::{Checked, Problem, code};
 use crate::source::Place;
 use crate::structure::{Extra, Structure};
-use crate::trace::{Number, Subject, Trace, Tracer, Unknown, drive};
+use crate::trace::{Keeping, Number, Subject, Trace, Tracer, Unknown, drive};
 
 /// One equation.
 #[derive(Clone, Copy, Debug)]
@@ -79,11 +79,11 @@ pub(crate) struct Equations {
 impl Equations {
     /// Follows a model for a device.
     pub(crate) fn new(module: &Module, subject: &Subject) -> Checked<Self> {
-        let (first, kept, mut work) = first_look(module, subject)?;
+        let (first, keeping, mut work) = Keeping::find(module, subject)?;
         let structure = Structure::new(module, subject, &first);
         drop(first);
         let builder = |keeps_zeros| -> Checked<Builder<'_>> {
-            let tracer = Tracer::new(module, subject, Some(&structure), (&kept, keeps_zeros));
+            let tracer = Tracer::new(module, subject, Some(&structure), (&keeping, keeps_zeros));
             let trace = tracer.run()?.0;
             let sums = BTreeMap::new();
             Ok(Builder { module, structure: &structure, connected: subject.connected, trace, sums })
@@ -93,26 +93,6 @@ impl Equations {
         let mut found = builder(false)?.build(structure.clone(), pattern, subject.largest)?;
         found.work = work + found.trace.cost();
         Ok(found)
-    }
-}
-
-/// Follows a model without knowing its structure, again and again until it is known which
-/// variables keep their value. Returns that too, and what it cost.
-fn first_look(module: &Module, subject: &Subject) -> Checked<(Trace, Vec<bool>, usize)> {
-    let mut kept = vec![false; module.variables.len()];
-    let mut work = 0;
-    loop {
-        // Every round but the last one adds a variable.
-        let (trace, more) = Tracer::new(module, subject, None, (&kept, true)).run()?;
-        work += trace.cost();
-        kept = more;
-        if !trace.wants_memory {
-            return Ok((trace, kept, work));
-        }
-        if work > subject.largest {
-            let message = "the model takes too much work for these parameters";
-            return Err(Box::new(Problem::error(code::TOO_LARGE, module.place, message)));
-        }
     }
 }
 

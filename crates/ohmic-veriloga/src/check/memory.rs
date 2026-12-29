@@ -2,7 +2,8 @@
 //!
 //! In standard Verilog-A every variable has such a memory. Here only those have it that an
 //! event sets, or reads before the text sets them. All others begin each evaluation with
-//! their initial values, so that a result depends only on the solution.
+//! their initial values, so that a result depends only on the solution. This finds those that
+//! the text reads too early; `crate::trace` finds the ones that are set in some cases only.
 
 use std::collections::{HashMap, HashSet};
 
@@ -18,7 +19,7 @@ pub(super) struct Memory {
     set: HashSet<VariableId>,
     /// Those that the body of an event has set. That counts only in such a body.
     set_by_event: HashSet<VariableId>,
-    /// Those that keep their value, because of an event that is looked for.
+    /// Those that keep their value, because of an event.
     kept: HashSet<VariableId>,
     /// Those that such an event has read before every evaluation set them.
     awaited: HashSet<VariableId>,
@@ -47,7 +48,7 @@ impl Checker<'_> {
         if self.part != Part::Analog {
             return;
         }
-        if self.within == Within::Monitored {
+        if matches!(self.within, Within::Monitored | Within::First) {
             self.memory.kept.insert(variable);
         }
         if self.within != Within::Block {
@@ -73,11 +74,13 @@ impl Checker<'_> {
             if is_kept {
                 continue;
             }
-            let name = &self.module.variables[variable.index()].name;
+            let known = &mut self.module.variables[variable.index()];
+            known.is_early = true;
+            let name = &known.name;
             let message =
                 format!("`{name}` does not keep its value from one evaluation to the next");
             let help = "it is read here before it is set, and then has its initial value; a variable \
-                        that is set or needed at an event such as `cross` or `timer` keeps its value";
+                        that is set or needed at an event such as `initial_step` or `cross` keeps its value";
             warn(self.problems, Problem::warning(code::NO_EFFECT, place, message).with_help(help));
         }
     }

@@ -113,18 +113,27 @@ fn bits<'a>(values: impl IntoIterator<Item = &'a f64>) -> Vec<u64> {
     values.into_iter().map(|value| value.to_bits()).collect()
 }
 
-/// The models that stand beside a deck and are named in it.
+/// The models that stand beside a deck and are named in it, or in one of these models.
 fn models_beside(path: &Path, text: &str) -> BTreeMap<String, String> {
     let beside = path.parent().unwrap().read_dir().unwrap().map(|entry| entry.unwrap().path());
-    beside
+    let mut others: Vec<(String, PathBuf)> = beside
         .filter(|path| {
             path.extension()
                 .is_some_and(|kind| ["va", "v", "vams", "sv", "svh"].iter().any(|one| kind == *one))
         })
         .map(|path| (path.file_name().unwrap().to_str().unwrap().to_owned(), path))
-        .filter(|(name, _)| text.contains(&format!("\"{name}\"")))
-        .map(|(name, path)| (name, std::fs::read_to_string(path).unwrap()))
-        .collect()
+        .collect();
+    let mut models = BTreeMap::new();
+    let mut unread = vec![text.to_owned()];
+    while let Some(text) = unread.pop() {
+        let is_named = |(name, _): &(String, PathBuf)| text.contains(&format!("\"{name}\""));
+        for (name, path) in others.extract_if(.., |other| is_named(other)) {
+            let model = std::fs::read_to_string(path).unwrap();
+            unread.push(model.clone());
+            models.insert(name, model);
+        }
+    }
+    models
 }
 
 /// Runs a deck both ways and compares everything exactly.
@@ -514,4 +523,10 @@ fn a_failed_test_of_a_module_is_an_error_beside_its_results() {
     let said = format!("{events:?}");
     assert!(said.contains("severity: \"error\", code: \"E1104\""), "{said}");
     assert!(tables(&events)[0].complete, "{said}");
+}
+
+#[test]
+fn options_that_only_the_command_line_shows_give_a_warning() {
+    let report = check(&request("t\nV1 a 0 1\nR1 a 0 1\n.options acct seedinfo\n.op\n"));
+    assert_eq!((report.runnable, report.diagnostics.len()), (true, 2), "{report:?}");
 }

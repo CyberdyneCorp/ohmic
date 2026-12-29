@@ -1,0 +1,113 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-53 -32 468 215" width="702" height="322.5" color="#64798a" fill="currentColor" font-family="sans-serif" font-size="11">
+<line class="sch-wire" x1="0" y1="30" x2="60" y2="30" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+<line class="sch-wire" x1="40" y1="60" x2="60" y2="60" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+<line class="sch-wire" x1="40" y1="60" x2="40" y2="110" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+<line class="sch-wire" x1="40" y1="110" x2="80" y2="110" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+<line class="sch-wire" x1="120" y1="110" x2="200" y2="110" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+<line class="sch-wire" x1="200" y1="40" x2="200" y2="110" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+<line class="sch-wire" x1="140" y1="40" x2="200" y2="40" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+<line class="sch-wire" x1="230" y1="40" x2="230" y2="60" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+<line class="sch-wire" x1="140" y1="10" x2="150" y2="10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+<line class="sch-wire" x1="140" y1="70" x2="150" y2="70" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+<line class="sch-wire" x1="40" y1="110" x2="40" y2="120" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+<line class="sch-wire" x1="200" y1="40" x2="230" y2="40" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+<circle class="sch-junction" cx="0" cy="30" r="2.4" fill="currentColor"/>
+<circle class="sch-junction" cx="40" cy="110" r="2.4" fill="currentColor"/>
+<circle class="sch-junction" cx="200" cy="40" r="2.4" fill="currentColor"/>
+<circle class="sch-junction" cx="230" cy="40" r="2.4" fill="currentColor"/>
+<g>
+<g transform="translate(0 30) rotate(90)">
+<path class="sch-lines" d="M10 0a10 10 0 1 0 20 0a10 10 0 1 0 -20 0ZM0 0H10M30 0H40M13 0H18M15.5 -2.5V2.5M24.5 -2.5V2.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+</g>
+<text class="sch-name" x="-14" y="43.25" text-anchor="end" dominant-baseline="central" font-weight="700">Vin</text>
+<text class="sch-value" x="-14" y="56.75000000000001" text-anchor="end" dominant-baseline="central" data-part="Vin">0 / 5 V</text>
+</g>
+<g>
+<g transform="translate(120 110) rotate(180)">
+<path class="sch-lines" d="M0 0H10L11.7 -5L15 5L18.3 -5L21.7 5L25 -5L28.3 5L30 0H40" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+</g>
+<text class="sch-name" x="100" y="96" text-anchor="middle" dominant-baseline="central" font-weight="700">Rf</text>
+<text class="sch-value" x="100" y="125" text-anchor="middle" dominant-baseline="central" data-part="Rf">10 kΩ</text>
+</g>
+<g>
+<g transform="translate(40 120) rotate(90)">
+<path class="sch-lines" d="M0 0H10L11.7 -5L15 5L18.3 -5L21.7 5L25 -5L28.3 5L30 0H40" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+</g>
+<text class="sch-name" x="52" y="133.25" text-anchor="start" dominant-baseline="central" font-weight="700">Rg</text>
+<text class="sch-value" x="52" y="146.75" text-anchor="start" dominant-baseline="central" data-part="Rg">10 kΩ</text>
+</g>
+<g>
+<g transform="translate(230 60) rotate(90)">
+<path class="sch-lines" d="M0 0H10L11.7 -5L15 5L18.3 -5L21.7 5L25 -5L28.3 5L30 0H40" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+</g>
+<text class="sch-name" x="242" y="73.25" text-anchor="start" dominant-baseline="central" font-weight="700">Rl</text>
+<text class="sch-value" x="242" y="86.75" text-anchor="start" dominant-baseline="central" data-part="Rl">10 kΩ</text>
+</g>
+<g>
+<g transform="translate(310 10) rotate(90)">
+<path class="sch-lines" d="M10 0a10 10 0 1 0 20 0a10 10 0 1 0 -20 0ZM0 0H10M30 0H40M13 0H18M15.5 -2.5V2.5M24.5 -2.5V2.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+</g>
+<text class="sch-name" x="324" y="23.25" text-anchor="start" dominant-baseline="central" font-weight="700">Vcc</text>
+<text class="sch-value" x="324" y="36.75" text-anchor="start" dominant-baseline="central" data-part="Vcc">15 V</text>
+</g>
+<g>
+<g transform="translate(370 10) rotate(90)">
+<path class="sch-lines" d="M10 0a10 10 0 1 0 20 0a10 10 0 1 0 -20 0ZM0 0H10M30 0H40M13 0H18M15.5 -2.5V2.5M24.5 -2.5V2.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+</g>
+<text class="sch-name" x="384" y="23.25" text-anchor="start" dominant-baseline="central" font-weight="700">Vee</text>
+<text class="sch-value" x="384" y="36.75" text-anchor="start" dominant-baseline="central" data-part="Vee">-15 V</text>
+</g>
+<g transform="translate(0 70) rotate(0)">
+<path class="sch-lines" d="M0 0V7M-8 7H8M-5 11H5M-2 15H2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+</g>
+<g transform="translate(40 160) rotate(0)">
+<path class="sch-lines" d="M0 0V7M-8 7H8M-5 11H5M-2 15H2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+</g>
+<g transform="translate(230 100) rotate(0)">
+<path class="sch-lines" d="M0 0V7M-8 7H8M-5 11H5M-2 15H2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+</g>
+<g transform="translate(310 50) rotate(0)">
+<path class="sch-lines" d="M0 0V7M-8 7H8M-5 11H5M-2 15H2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+</g>
+<g transform="translate(370 50) rotate(0)">
+<path class="sch-lines" d="M0 0V7M-8 7H8M-5 11H5M-2 15H2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+</g>
+<g transform="translate(0 30)">
+<path class="sch-flag" d="M0 0L-5 -6H-10.379999999999999V-22H10.379999999999999V-6H5Z" fill="none" stroke="currentColor" stroke-width="1.2"/>
+<text class="sch-flag-text" x="0" y="-13.5" text-anchor="middle" dominant-baseline="central">in</text>
+</g>
+<g transform="translate(40 110)">
+<path class="sch-flag" d="M0 0L-6 -8H-33.14V8H-6Z" fill="none" stroke="currentColor" stroke-width="1.2"/>
+<text class="sch-flag-text" x="-19.57" y="0.5" text-anchor="middle" dominant-baseline="central">inm</text>
+</g>
+<g transform="translate(230 40)">
+<path class="sch-flag" d="M0 0L6 -8H33.14V8H6Z" fill="none" stroke="currentColor" stroke-width="1.2"/>
+<text class="sch-flag-text" x="19.57" y="0.5" text-anchor="middle" dominant-baseline="central">out</text>
+</g>
+<g transform="translate(150 10)">
+<path class="sch-flag" d="M0 0L6 -8H33.14V8H6Z" fill="none" stroke="currentColor" stroke-width="1.2"/>
+<text class="sch-flag-text" x="19.57" y="0.5" text-anchor="middle" dominant-baseline="central">vcc</text>
+</g>
+<g transform="translate(150 70)">
+<path class="sch-flag" d="M0 0L6 -8H33.14V8H6Z" fill="none" stroke="currentColor" stroke-width="1.2"/>
+<text class="sch-flag-text" x="19.57" y="0.5" text-anchor="middle" dominant-baseline="central">vee</text>
+</g>
+<g transform="translate(310 10)">
+<path class="sch-flag" d="M0 0L-5 -6H-13.569999999999999V-22H13.569999999999999V-6H5Z" fill="none" stroke="currentColor" stroke-width="1.2"/>
+<text class="sch-flag-text" x="0" y="-13.5" text-anchor="middle" dominant-baseline="central">vcc</text>
+</g>
+<g transform="translate(370 10)">
+<path class="sch-flag" d="M0 0L-5 -6H-13.569999999999999V-22H13.569999999999999V-6H5Z" fill="none" stroke="currentColor" stroke-width="1.2"/>
+<text class="sch-flag-text" x="0" y="-13.5" text-anchor="middle" dominant-baseline="central">vee</text>
+</g>
+<g>
+<rect class="sch-lines" x="60" y="-5" width="80" height="90" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>
+<text class="sch-name" x="100" text-anchor="middle" dominant-baseline="central" y="33" font-weight="700">N1</text>
+<text class="sch-value" x="100" text-anchor="middle" dominant-baseline="central" y="47">741</text>
+<text class="sch-value" x="64" y="30" text-anchor="start" dominant-baseline="central">+</text>
+<text class="sch-value" x="64" y="60" text-anchor="start" dominant-baseline="central">−</text>
+<text class="sch-value" x="136" y="40" text-anchor="end" dominant-baseline="central">out</text>
+<text class="sch-value" x="136" y="10" text-anchor="end" dominant-baseline="central">vcc</text>
+<text class="sch-value" x="136" y="70" text-anchor="end" dominant-baseline="central">vee</text>
+</g>
+</svg>

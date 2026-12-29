@@ -44,7 +44,7 @@ Dependencies point down only.
 | 1 | `ohmic-device` | The device trait, stamps, parameter descriptors, conformance tests |
 | 2 | `ohmic-models` | Built-in devices |
 | 3 | `ohmic-bsim` | BSIM1 to BSIM4 and BSIMSOI, on the parts that `ohmic_models::kit` shares |
-| 3 | `ohmic-tcad` | Devices simulated from their doping, as in CIDER: [design](../crates/ohmic-tcad/DESIGN.md). Diodes and bipolar transistors in one dimension so far |
+| 3 | `ohmic-tcad` | Devices simulated from their doping, as in CIDER: [design](../crates/ohmic-tcad/DESIGN.md). Diodes and bipolar transistors in one and two dimensions, and MOSFETs |
 | 4 | `ohmic-circuit` | Parameters, subcircuits, model lookup, compiled circuit |
 | 5 | `ohmic-engine` | Newton, integration, analyses |
 | 6 | `ohmic-rf` | Periodic steady state by shooting and by harmonic balance |
@@ -188,7 +188,8 @@ meeting of events and time steps. The steps, each useful on its own:
 3. Modules with analog and digital parts, disciplines, and connect modules that are inserted where the two meet. Done
    ([guide](guide/verilog-ams.md), [design](../crates/ohmic-verilog/MIXED.md)). With `examples/mixed_converter.cir` the goal of the
    milestone is reached: all 256 codes are right, natively and with the WebAssembly file under Node.js; the example also runs in the browser. Six lessons of the
-   [tutorial](tutorial/README.md#analog-and-digital-together) teach it. Open: access to drivers, `paramset`, and names in other modules from analog code.
+   [tutorial](tutorial/README.md#analog-and-digital-together) teach it, and two more
+   build a timer 555 and an op-amp 741 with a test bench that checks itself; the front page has both with knobs. Open: access to drivers, `paramset`, and names in other modules from analog code.
 4. Real numbers on nets. Done: `wreal`, `nettype real name`, `absdelta`, and bridges to analog nodes in both directions
    ([guide](guide/verilog-ams.md#nets-with-real-numbers), [design](../crates/ohmic-verilog/MIXED.md#nets-with-real-numbers)). Missing: a `nettype` with a
    resolution function. It takes a dynamic array of drivers, so it needs those arrays and `foreach` first, and the public documents do not say when such a function
@@ -407,12 +408,11 @@ A device can give its unknowns and their equations a size of their own ([guide](
 [The manual of ngspice, item by item](ngspice-manual.md) has a verdict for each of its elements, statements, commands and variables, and small netlists in both
 programs decide on it. `just ngspice-manual check` runs them again. What Ohmic lacks is an error or a warning there. Still open, the most useful first:
 
-- Statements: `.option autostop` and `interp`, `.probe` of currents, voltages and powers of devices, `.incpslt`, and `var` and `vec` in parameters.
-- Scripts: `show` and `showmod`, `snsave` and `snload`, `altermod ... file=`, `trace`, and `set auto_bridge` with other bridges.
-- Devices: soft recovery of diodes (`vp`), noise of resistors whose value is an expression, and ratings (`warn`).
-- Sound files as sources and results.
+- Devices: soft recovery of diodes (`vp`).
 
-The rest are statistics, help, messages, and variables of the terminal, the drawing windows and the raw files of ngspice.
+Left out for now: `.incpslt`, because subcircuits, expressions and models all follow the one dialect of a netlist, and sound files.
+
+The rest are messages and variables of the terminal, the drawing windows and the raw files of ngspice.
 
 ### Classes and random values in SystemVerilog
 
@@ -482,7 +482,7 @@ The first error of the 342 netlists that failed in Ohmic at the third count, by 
 
 | Reason | Netlists | Of these ngspice runs |
 | --- | --- | --- |
-| Device simulation of CIDER: `nbjt`, `numos`, `numd`. The 21 with diodes and bipolar transistors in one dimension run since | 57 | 0 |
+| Device simulation of CIDER: `nbjt`, `numos`, `numd`. All run since, except where the [design](../crates/ohmic-tcad/DESIGN.md#the-examples-of-ngspice) says otherwise | 57 | 0 |
 | An `N` or `A` element whose compiled model is loaded elsewhere, or not at all | 40 | 0 |
 | A model that Ohmic does not have: BSIM-SOI, BSIM1, BSIM2 and HICUM built in, MESA and HFET | 38 | 32 |
 | Nothing to simulate: a part of a netlist, or a script without an analysis | 35 | 3 |
@@ -556,5 +556,5 @@ they stay out of distributions until their origin is confirmed.
 | HiSIM2 and HiSIM_HV 2.2.0 | Derived from the files of Hiroshima University and STARC under their terms, in `ohmic-hisim` |
 | An interface for C, which KiCad needs to use Ohmic in place of ngspice | Not built. It needs a crate with `unsafe` |
 | HiSIM_HV 1.2.4, whose terms add a prescribed notice, duties on export and a promise about patents | Left out |
-| CIDER, SOI3, NDEV, Tcl, X11 plots | CIDER in rounds: diodes in one dimension are done, then transistors, two dimensions and MOS. The others left out |
+| CIDER, SOI3, NDEV, Tcl, X11 plots | CIDER in rounds: one dimension, two dimensions and MOS are done, files with the inside of devices are left. The others left out |
 | Classes, random values and UVM in SystemVerilog | [Not built](#classes-and-random-values-in-systemverilog) until a user has a test bench that needs them |

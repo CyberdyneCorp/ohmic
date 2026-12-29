@@ -67,7 +67,7 @@ test("a recording is shown first, and says so", async () => {
   expect(example.status.dataset["state"]).toBe("recorded");
   running[0]?.end(good);
   await settle();
-  expect(show).toHaveBeenLastCalledWith(good);
+  expect(show).toHaveBeenLastCalledWith(good, "deck");
   expect(example.status.dataset["state"]).toBe("live");
 });
 

@@ -12,7 +12,7 @@ use ohmic_results::raw::INTEGRATED_NOISE;
 use ohmic_results::{
     MemorySink, Observer, Progress, ResultSink, Run, Table, TableInfo, engineering_with_unit,
 };
-use ohmic_session::Session;
+use ohmic_session::{LoadContext, Session};
 
 use crate::event::{Event, FileChange, Measured};
 use crate::script;
@@ -361,7 +361,9 @@ pub(crate) struct Netlist {
 
 impl Simulator for Netlist {
     fn simulate(&self, reporter: &Reporter, cancel: &CancelToken) -> SimResult<()> {
-        let (session, mut loaded) = Session::parse(self.path.clone(), self.text.clone(), &[]);
+        let context = LoadContext { shows_statistics: false, ..LoadContext::default() };
+        let (session, mut loaded) =
+            Session::parse_in(self.path.clone(), self.text.clone(), &[], context);
         let script = script::take(&mut loaded);
         // A script can do without a circuit, but not with a wrong one.
         let ready = session.is_some() || script.is_some() && ohmic_control::is_empty(&loaded);

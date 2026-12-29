@@ -13,6 +13,11 @@ A simulation stops improving a solution when it is within tolerance. `.options` 
 | `itl1`, `itl2`, `itl4` | 100 | Iterations for an operating point, a DC sweep point and a time step |
 | `method` | `trap` | Integration: `trap` or `gear` |
 | `maxord` | 2 | Highest order of integration, up to 6 with `gear` |
+| `xmu` | 0.5 | Weight of the last rate of change in `trap`. A little less, such as 0.495, damps ringing; 0 is backward Euler |
+| `interp` | off | The results of `.tran` at the even times of its step, on straight lines between the steps, and digital nodes with their level at that time. The steps themselves stay as they are. It saves memory; `.meas` then reads these rows, too |
+| `autostop` | off | `.tran` ends once every `.meas tran` of the netlist has its value. It waits for the end of a window from `from` to `to`, and goes on to the stop time for a measurement that the rest could still change: a window without `to`, the last event, one that never comes, and if there is a `.four`. No value differs from that of the whole analysis. A script that pauses the analysis turns it off |
+| `warn`, `maxwarns` | 0, 5 | Reports devices that leave their [ratings](#ratings-of-devices), and how often each in one analysis |
+| `ramptime` | 0 s | As in ngspice, only the `ic` of the code models `capacitoric` and `inductoric` rises from zero over this time |
 | `moscharge` | `meyer` | [Gate charge](#gate-charge) of MESFETs and of MOS levels 1 to 3, 6 and 9: `meyer` as in ngspice, or `conserving` |
 | `wnflag` | 0, or 1 in the hspice dialect | With 1, the [bin](netlist.md#models-in-bins) of a BSIM4 transistor follows from `w/nf` |
 | `rshunt`, `cshunt` | none | A resistor in ohms and a capacitor in farads from every node of the netlist to ground, but not from those inside a device; 0 stands for none |
@@ -20,13 +25,32 @@ A simulation stops improving a solution when it is within tolerance. `.options` 
 | `defw`, `defl`, `defad`, `defas` | those of the model | Sizes of MOSFETs that give none, except for the BSIM models |
 | `temp`, `tnom` | 27 °C | Circuit temperature, and the temperature at which model parameters hold |
 | `dialect` | `ngspice` | The [language](dialects.md) of the netlist: `ngspice`, `hspice`, `pspice` or `ltspice` |
+| `acct`, `seedinfo` | off | `ohmic run` also shows the time of the analyses and the number of equations, or the seed. Elsewhere they give a warning |
 | `seed` | 1 | What [random values](netlist.md#random-values) start from: a whole number |
 
 The defaults are those of ngspice, which has no `moscharge` and no `dialect`. Other ngspice options have no effect and give a warning. Some of them are often used:
 
 - `gshunt`: take `rshunt`, its reciprocal.
-- `autostop`: the analysis goes on to its end.
 - `savecurrents`: name the currents with `.save`, as in [`@r1[i]`](netlist.md#quantities-of-devices).
+
+## Ratings of devices
+
+With `.option warn=1`, the points of `.op`, `.dc` and `.tran` are compared with the ratings that models have, as in chapter 11.5 of the manual of
+ngspice. Each excess is a warning with the device, the value, the rating and the time. The results do not change.
+
+| Model | Ratings |
+|---|---|
+| `r`, `c` | `bv_max`, also on the element, which then counts alone |
+| `d` | `bv_max`, `fv_max` forward, `id_max`, `pd_max`, and `te_max` in degrees Celsius with `thermal` |
+| `npn`, `pnp` | `vbe_max`, `vbc_max`, `vce_max`, `vcs_max`, `ic_max`, `ib_max`, `pd_max`. VBIC also has `bvbe`, `bvbc`, `bvce` and `bvsub`; HICUM only voltages |
+| `nmos`, `pmos` | `vgs_max`, `vgd_max`, `vgb_max`, `vds_max`, `vbs_max`, `vbd_max` |
+| `vdmos` | `vgs_max`, `vgd_max`, `vds_max`, `id_max`, `pd_max`, and `vgsr_max` and `vgdr_max` for the reverse direction |
+
+- Voltages are those between the terminals, and count in both directions.
+- Of `m` devices in parallel, each has its share of current and power.
+- With `rth0` and `tnom` in the model, `pd_max` holds up to `tnom` and falls by `1/rth0` watts for each kelvin above it.
+- Each rating of each device is reported `maxwarns` times in one analysis. The transient analyses within `.pss` and `.hb` report nothing.
+- Without the option, a model with ratings gives one warning for each, as they then do nothing.
 
 ## What to expect
 
@@ -55,6 +79,20 @@ The defaults are those of ngspice, which has no `moscharge` and no `dialect`. Ot
   errors that cancel, so that `.pss` also refuses some right results where charges differ by more than about 1e12.
   In the examples the estimate is below a millionth of that. `.hb` often fails earlier, because its
   iteration does not converge or finds no unique solution.
+
+## Devices from their doping
+
+A device that is [simulated from its doping](netlist.md#diodes-from-their-doping) is as good as its mesh, not as `reltol`. Halve the steps and compare. In two dimensions:
+
+- A structure that is the same everywhere along one axis gives the results of one dimension within rounding.
+- The current of a MOSFET with a channel of 40 um was compared with the integral of Pao and Sah. On the mesh of the test it is off by up to 8 %
+  near threshold and 4 % above. With four times as many nodes it is 1.4 % or less, and 2.3 % in saturation. The slope below threshold is right within 0.5 % in both.
+- A profile or an electrode that ends exactly on a line of the mesh is a tie: the last bit of a coordinate then decides whether the nodes there count,
+  which changed currents by up to 1 % in tests. End them between two lines.
+- The currents into all contacts add up to zero. Each small one is found on its own, so the bulk current of a transistor has no rounding of its drain current.
+- Pairs of an `avalanche` depend on the largest field, and so on the mesh more than anything else. The bulk current of a MOSFET at 3 V was 1.5 uA
+  with steps of 0.12 um along the channel and 12 uA with 0.01 um at the drain.
+- Leakage of a reverse junction can be smaller than `abstol`. Set `gmin=1e-20 abstol=1e-15` to see it.
 
 ## Transmission lines
 

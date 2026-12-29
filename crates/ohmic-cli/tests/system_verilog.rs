@@ -54,6 +54,48 @@ fn json_says_that_a_test_has_failed() {
     assert!(stdout.contains("\"severity\":\"warning\"") && stdout.contains("\"status\":\"ok\""));
 }
 
+/// The same tasks in the other two languages.
+#[test]
+fn a_failed_test_in_verilog_a_and_verilog_ams_fails_the_run() {
+    let analog = "`include \"disciplines.vams\"\nmodule own(a);\ninout a;\nelectrical a;\nanalog begin\n\
+                  I(a) <+ V(a) / 1k;\n@(timer(10n)) TASK\nend\nendmodule\n";
+    let mixed = "`include \"disciplines.vams\"\n`timescale 1ns/1ns\nmodule own(a);\ninout a;\n\
+                 electrical a;\nanalog I(a) <+ V(a) / 1k;\ninitial #10 TASK\nendmodule\n";
+    for (file, text) in [("own.va", analog), ("own.vams", mixed)] {
+        for (task, expected) in [
+            ("$info(\"say\");", (0, "note: ", true)),
+            ("$warning(\"say\");", (0, "warning: tran", true)),
+            ("$error(\"say\");", (1, "error: tran", true)),
+            ("$fatal(1, \"say\");", (1, "error: tran", true)),
+        ] {
+            let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("say");
+            std::fs::create_dir_all(&folder).unwrap();
+            std::fs::write(folder.join(file), text.replace("TASK", task)).unwrap();
+            let deck =
+                format!("t\n.hdl {file}\n.model m own\nV1 a 0 5\nN1 a m\n.tran 1n 50n\n.end\n");
+            let (code, stdout, stderr) = ohmic("say", "", &deck, &[]);
+            let found = (code, expected.1, stdout.contains("v(a)"));
+            assert_eq!(found, expected, "{file} {task}: {stderr}");
+            assert!(stderr.contains(expected.1) && stderr.contains("say"), "{stderr}");
+        }
+    }
+}
+
+/// Nodes inside of an element are chosen like others, and a wrong name is told after the run.
+#[test]
+fn nodes_inside_of_a_model_can_be_chosen() {
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("inside");
+    std::fs::create_dir_all(&folder).unwrap();
+    let model = "`include \"disciplines.vams\"\nmodule own;\nelectrical a, mid, b;\nground b;\n\
+                 analog begin V(a, b) <+ 2; I(a, mid) <+ V(a, mid); I(mid, b) <+ V(mid, b); end\n\
+                 endmodule\n";
+    std::fs::write(folder.join("own.va"), model).unwrap();
+    let deck = "t\n.hdl own.va\n.model m own\nN1 m\n.op\n.print op v(n1#mid) v(n1#none)\n.end\n";
+    let (code, stdout, stderr) = ohmic("inside", "", deck, &["-f", "csv"]);
+    assert_eq!((code, stdout.lines().next()), (0, Some("v(n1#mid)")), "{stdout}{stderr}");
+    assert!(stderr.contains("no analysis has the saved variable `v(n1#none)`"), "{stderr}");
+}
+
 /// `$fatal` ends the analysis like `$finish`.
 #[test]
 fn a_script_goes_on_after_a_failed_test_and_fails_at_its_end() {
