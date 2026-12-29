@@ -103,6 +103,8 @@ test.for(decks())("$name", ({ name, path, text, files }) => {
   const allowed = isSteep(name) || hasFreePhase(name, "pss") ? 1e-4 : TOLERANCE;
   measured(found).forEach(({ name, value }, index) => {
     const other = expected[index]?.value ?? NaN;
+    // Zero may be exact.
+    if (value === other) return;
     expect(Math.abs((value ?? NaN) - other) / Math.abs(other), name).toBeLessThan(allowed);
   });
 });
