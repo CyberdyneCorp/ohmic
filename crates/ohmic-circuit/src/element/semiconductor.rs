@@ -161,6 +161,9 @@ const SWITCH: Accepted = Accepted { numbers: &[], lists: &[], flags: &["on", "of
 /// The parameters that an element takes with its model, where `usual` are
 /// those of its letter.
 fn accepted_with(model: &ModelCard, usual: Accepted) -> Accepted {
+    if let Some(names) = ohmic_hisim::instance_names(model) {
+        return Accepted { numbers: names.numbers, lists: names.lists, flags: names.flags };
+    }
     match ohmic_bsim::instance_names(model) {
         Some(names) => Accepted { numbers: names.numbers, lists: names.lists, flags: names.flags },
         None if is_power(model) => POWER,
@@ -229,8 +232,9 @@ impl Elaborator {
             defaults.apply_sizes(&mut params);
         }
         to_metres(parts.letter, &mut params, self.scale);
-        if parts.letter == 'm' && !is_power(&model) && ohmic_bsim::instance_names(&model).is_none()
-        {
+        let is_foreign =
+            ohmic_bsim::instance_names(&model).is_some() || ohmic_hisim::is_hisim(&model);
+        if parts.letter == 'm' && !is_power(&model) && !is_foreign {
             self.scopes.set_squares(&mut params);
         }
         if let Some(area) = area {
@@ -285,7 +289,9 @@ impl Elaborator {
         let is_thermal = parts.args.positional.iter().any(
             |value| matches!(value, ohmic_syntax::Value::Word(word) if word.text == "thermal"),
         );
-        if ohmic_bsim::is_on_insulator(model) && (4..=7).contains(&count) {
+        let has_fitting_count = (ohmic_bsim::is_on_insulator(model) && (4..=7).contains(&count))
+            || (ohmic_hisim::is_high_voltage(model) && (4..=6).contains(&count));
+        if has_fitting_count {
             return Some(());
         }
         let needs = match (is_power(model), is_thermal) {
@@ -293,6 +299,9 @@ impl Elaborator {
             (false, _) if ohmic_bsim::is_on_insulator(model) => {
                 "four to seven nodes: drain, gate, source, substrate, contact of the body, body \
                  and temperature"
+            }
+            (false, _) if ohmic_hisim::is_high_voltage(model) => {
+                "four to six nodes: drain, gate, source, bulk, substrate and temperature"
             }
             (false, _) => "four nodes: drain, gate, source and bulk",
             (true, false) if count == 3 => return Some(()),

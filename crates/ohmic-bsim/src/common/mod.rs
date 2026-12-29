@@ -2,10 +2,8 @@
 
 mod charge;
 mod gate;
-mod instance;
 mod maths;
 mod mode;
-mod notes;
 mod saturation;
 mod scaled;
 mod table;
@@ -14,21 +12,20 @@ pub(crate) use charge::{
     Charges, LightlyDoped, Partition, Regions, SMOOTHNESS, depletion, inversion,
 };
 pub(crate) use gate::Polysilicon;
-pub(crate) use instance::{
-    Adjustable, Channel, Field, InitialVoltages, Junctions, magnitude, switch,
-};
 pub(crate) use maths::{
     LARGEST, LARGEST_EXPONENT, SMALLEST, above_a_tenth, above_a_twentieth, above_three_eighths,
     exp_clamped, exp_continued, keep_above, saturate, smooth_max,
 };
 pub(crate) use mode::{BULK, DRAIN, GATE, Mode, bulk_voltages, from_bulk, from_drain, lift};
-pub(crate) use notes::{Notes, Told};
 pub(crate) use saturation::{Saturating, saturated_share};
 pub(crate) use scaled::{InverseSize, Scaled, names_of};
 pub(crate) use table::parameter_table;
 
 use ohmic_device::{BuildWarning, ElementSpec, ModelCard};
-use ohmic_models::kit::{Reader, note_ignored};
+pub(crate) use ohmic_models::kit::{
+    Adjustable, Channel, Field, InitialVoltages, Junctions, Notes, Told, magnitude, switch,
+};
+use ohmic_models::kit::{Reader, note_unread};
 
 use crate::version::Family;
 
@@ -59,7 +56,7 @@ pub(crate) fn note_card(
     reader: &Reader<'_>,
     warnings: &mut Vec<BuildWarning>,
 ) {
-    note_ignored(spec, Some(&card.name), &card.params, warnings);
+    note_unread(spec, card, reader, warnings);
     note_unknown(spec, card, &reader.leftover(), warnings);
     let release = Family::of(card).and_then(|family| family.other_release(card));
     warnings.extend(release.map(|message| BuildWarning {

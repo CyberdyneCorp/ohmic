@@ -294,7 +294,7 @@ Berkeley publishes results of other simulators with some of its models. With the
   noise agree with HSPICE in all four digits that are printed. The period of a ring oscillator of 17 stages is 106.4 ps, not
   107.7 ps. With steps of 1 ps, as HSPICE had there, Ohmic gives 107.2 or 108.9 ps, depending on the method.
 
-Not checked, because the source needs a registration, a questionnaire or a member of the coalition: HiSIM2, HiSIM_HV, HICUM/L0,
+Not checked, because the source needs a registration, a questionnaire or a member of the coalition: HiSIM2 (which is [built in](netlist.md#hisim2)), HiSIM_HV (of which [2.2.0 is built in](netlist.md#hisim_hv)), HICUM/L0,
 HICUM/L2 from 2.4 on, MVSG_CMC, and the newest versions of PSP (104.1), L-UTSOI (102.9), MEXTRAM (from 505.3) and ASM-HEMT
 (from 101.4). The checked cards are our own; none is that of a real process.
 

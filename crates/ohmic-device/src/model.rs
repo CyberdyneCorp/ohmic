@@ -241,10 +241,21 @@ pub struct InducedNoise {
     pub from: Unknown,
     /// The node the current enters.
     pub to: Unknown,
+    /// Another node that a part of the current leaves instead, and that part.
+    pub beside: Option<(Unknown, f64)>,
     /// Density at high frequencies in A²/Hz.
     pub white: f64,
     /// Time constant in seconds.
     pub delay: f64,
+}
+
+impl InducedNoise {
+    /// The ways of the current, from one node to another, and the share of each.
+    #[must_use]
+    pub fn paths(&self) -> [([Unknown; 2], f64); 2] {
+        let (other, share) = self.beside.unwrap_or((self.from, 0.0));
+        [([self.from, self.to], 1.0 - share), ([other, self.to], share)]
+    }
 }
 
 /// A parameter that `.sens` can differentiate by.

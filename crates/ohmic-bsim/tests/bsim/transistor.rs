@@ -29,6 +29,8 @@ pub(crate) struct Loads {
 pub(crate) struct Transistor {
     circuit: Circuit,
     terminals: usize,
+    /// Rounding error of the currents in ampere that the finite differences allow.
+    pub(crate) rounding: f64,
 }
 
 impl Transistor {
@@ -54,7 +56,7 @@ impl Transistor {
         let terminals = nodes.split_whitespace().count();
         let loaded = ohmic_circuit::load(PathBuf::from("/nowhere/test.cir"), text, &[]);
         match loaded.deck {
-            Some(deck) => Ok(Self { circuit: deck.circuit, terminals }),
+            Some(deck) => Ok(Self { circuit: deck.circuit, terminals, rounding: 0.0 }),
             None => Err(loaded.diagnostics.first().map_or(String::new(), |d| d.message.clone())),
         }
     }
@@ -285,6 +287,9 @@ impl Transistor {
             // The node of the temperature exchanges with ground alone.
             let nodes =
                 nodes.filter(|(unknown, _)| !heated || !is_heat(unknown) && unknown.name != "0");
+            // Delayed charges that are unknowns have equations of their own.
+            let is_charge = |name: &str| ["m1#channel", "m1#bulk"].contains(&name);
+            let nodes = nodes.filter(|(unknown, _)| !is_charge(&unknown.name));
             let (sum, size) = nodes.fold((0.0, 0.0), |(sum, size): (f64, f64), (_, value)| {
                 (sum + value, size + value.abs())
             });
@@ -311,7 +316,8 @@ impl Transistor {
                 let estimate = slope(points.each_ref().map(|loads| values(loads)[row]));
                 let corner = bend(points.each_ref().map(|loads| matrix(loads)[row][column]));
                 let largest = line.iter().fold(0.0, |most: f64, value| most.max(value.abs()));
-                let noise = 1e-13 * values(here)[row].abs() / STEP;
+                let rounding = if what == "f" { self.rounding } else { 0.0 };
+                let noise = (1e-13 * values(here)[row].abs() + rounding) / STEP;
                 let allowed = noise + 1e-5 * largest + corner + least;
                 assert!(
                     (line[column] - estimate).abs() <= allowed,
