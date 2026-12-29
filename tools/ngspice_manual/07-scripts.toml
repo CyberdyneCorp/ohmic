@@ -277,7 +277,7 @@ entries = [
   { name = "`inputdir`", item = "op\nprint v(b)", what = "The folder of the netlist" },
   { name = "`measureprec`", item = "tran 10n 1u 0 10n\nset measureprec=3\nmeas tran m max v(b)", ohmic = "m +=  \\d\\.\\d{3}e", ngspice = "m +=  \\d\\.\\d{3}e", what = "Digits of `meas`" },
   { name = "`mtimeavgwindow`", item = "op\nprint v(b)", what = "The window of `mtimeavg`" },
-  { name = "`noclobber`", item = "set noclobber\necho a > out.txt\necho b > out.txt", ohmic = "exists", ngspice = "exists", written = "out.txt", what = "Files are not written over" },
+  { name = "`noclobber`", item = "set noclobber\necho a > out.txt\necho b > out.txt", ohmic = "exists", ngspice = "exists", written = "out.txt", what = "`>` and `>>` leave existing files alone" },
   { name = "`noprintscale nobreak height width numdgt`", item = "set numdgt=3\ndc v1 0 1 0.5\nprint v(b)", ohmic = "1.000e\\+00", ngspice = "1.000e\\+00", what = "Shape of tables" },
   { name = "`nosort`", item = "op\nset nosort\ndisplay", ohmic = "voltage", ngspice = "voltage", what = "Order of `display`" },
   { name = "`oscompiled`", item = "echo $oscompiled", what = "The system" },

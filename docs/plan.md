@@ -319,6 +319,18 @@ a run with one that was kept, and the page has a layout for phones.
 The lessons of the [tutorial](tutorial/README.md) run on their pages by themselves, with sliders, steps to try, questions that the
 simulation checks, and voltages and charges on the drawings. Comments in the Markdown describe all of these, and the tests run them.
 
+### Coverage of the ngspice manual
+
+[The manual of ngspice, item by item](ngspice-manual.md) has a verdict for each of its elements, statements, commands and variables, and small netlists in both
+programs decide on it. `just ngspice-manual check` runs them again. What Ohmic lacks is an error or a warning there. Still open, the most useful first:
+
+- Statements: `.option autostop` and `interp`, `.probe` of currents, voltages and powers of devices, `.incpslt`, and `var` and `vec` in parameters.
+- Scripts: `show` and `showmod`, `snsave` and `snload`, `altermod ... file=`, `trace`, and `set auto_bridge` with other bridges.
+- Devices: soft recovery of diodes (`vp`), noise of resistors whose value is an expression, ratings (`warn`), and HiSIM, which is separate work.
+- Sound files as sources and results.
+
+The rest are statistics, help, messages, and variables of the terminal, the drawing windows and the raw files of ngspice.
+
 ### Coverage of the ngspice examples
 
 A survey of all 602 files in the examples and regression tests of ngspice 47 that end in `.cir`, `.sp`, `.net` or `.spice` or hold a

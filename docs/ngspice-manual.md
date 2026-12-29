@@ -12,10 +12,10 @@ and what becomes of its example netlists in [another list](ngspice-examples.md).
 
 | Verdict | Meaning | Items |
 | --- | --- | --- |
-| same | Both programs give the same results | 518 |
+| same | Both programs give the same results | 519 |
 | better | The results differ, or only Ohmic has some, for a reason that speaks for Ohmic | 31 |
 | different | They differ for another reason, or Ohmic wants it written in another way | 36 |
-| missing | Ohmic does not have it, and says so with an error or a warning | 64 |
+| missing | Ohmic does not have it, and says so with an error or a warning | 63 |
 | left out | The same, on purpose | 44 |
 | | | 693 |
 
@@ -603,14 +603,14 @@ and what becomes of its example netlists in [another list](ngspice-examples.md).
 | 11.4 | `deriv` | Slope | better | ngspice prints nothing |
 | 11.4 | `ac` with `vm vdb` | Over the frequency | same |  |
 | 11.4 | `dc` | Over a sweep | same |  |
-| 11.4 | `sp` | Over a spectrum | missing | An error; `meas sp` of a script works on a spectrum |
+| 11.4 | `sp` | Over a spectrum | missing | A warning; `meas sp` of a script works on a spectrum |
 
 ## Output of a batch run
 
 | Chapter | Item | What it does | Ohmic | Remark |
 | --- | --- | --- | --- | --- |
 | 11.6 | `.print tran` | A table | same |  |
-| 11.6 | `.print` without an analysis | A table for every analysis | missing | An error that asks for the analysis |
+| 11.6 | `.print` without an analysis | Left out, with a warning | same |  |
 | 11.6 | `.print v(a,b)` | A difference | same |  |
 | 11.6 | `.print par('...')` | An expression | same |  |
 | 11.6 | `.plot` | A drawing of letters | different | Ohmic prints the numbers as `.print` does; `ohmic tui` draws them |
@@ -843,7 +843,7 @@ and what becomes of its example netlists in [another list](ngspice-examples.md).
 | 13.7 | `inputdir` | The folder of the netlist | same |  |
 | 13.7 | `measureprec` | Digits of `meas` | same |  |
 | 13.7 | `mtimeavgwindow` | The window of `mtimeavg` | same |  |
-| 13.7 | `noclobber` | Files are not written over | same |  |
+| 13.7 | `noclobber` | `>` and `>>` leave existing files alone | same |  |
 | 13.7 | `noprintscale nobreak height width numdgt` | Shape of tables | same |  |
 | 13.7 | `nosort` | Order of `display` | same |  |
 | 13.7 | `oscompiled` | The system | same |  |

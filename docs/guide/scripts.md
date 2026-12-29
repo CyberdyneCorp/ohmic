@@ -69,7 +69,8 @@ When results go to standard output as data, the text of the script goes to stand
 `snsave`, are errors that name the command. The [list of the manual](../ngspice-manual.md) has them all.
 
 File names are relative to the directory in which you start `ohmic`, or to the one chosen with `cd`.
-Existing files are replaced, unless `noclobber` is set, but never the netlist or a file it includes. `source` looks for a file
+Existing files are replaced, but never the netlist or a file it includes. After `set noclobber`, `>` and `>>` leave them alone, too;
+`write`, `wrdata` and `wrnodev` still replace them, as in ngspice. `source` looks for a file
 in the folders of the list `sourcepath`, too.
 
 `set ngbehavior=ps`, `lt` or `hs`, also with an `a` behind it, sets the [dialect](dialects.md) of the netlists that
