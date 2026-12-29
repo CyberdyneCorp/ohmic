@@ -387,11 +387,13 @@ test("options", () => {
   expect(OPTIONS.filter(([name, initial]) => said(`${name}=${initial}`) !== "")).toEqual([]);
 });
 
+const NO_PROGRAM = "`v1`: the source is `external`, but no program has set its value, so it keeps its DC value";
+
 test("waveforms and words of sources", () => {
   const values: Record<string, string> = { trnoise: "(1 1u)", trrandom: "(1 1u)", external: "", sffm: "(0 1 1meg 2 1k)" };
   for (const [name] of WAVEFORMS) {
     const wave = `${name}${values[name] ?? "(0 1 1 2)"}`;
-    expect([name, messages(`V1 a 0 ${wave}`, "R1 a 0 1", ".tran 1u 10u")]).toEqual([name, ""]);
+    expect([name, messages(`V1 a 0 ${wave}`, "R1 a 0 1", ".tran 1u 10u")]).toEqual([name, name === "external" ? NO_PROGRAM : ""]);
   }
   for (const [name] of SOURCE_WORDS) {
     const port = ["z0", "pwr", "freq"].includes(name) ? "portnum 1 " : "";
