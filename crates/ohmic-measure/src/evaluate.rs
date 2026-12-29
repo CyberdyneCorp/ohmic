@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::ops::RangeInclusive;
 
-use ohmic_base::{Diagnostic, Dialect, Span};
+use ohmic_base::{Diagnostic, Dialect, SourceId, Span};
 use ohmic_results::{Signal, Table};
 
 use crate::expression;
@@ -82,6 +82,11 @@ pub(crate) fn evaluate(
         results.push(Measurement { name, value });
     }
     (results, diagnostics)
+}
+
+pub(crate) fn subject(text: &str, dialect: Dialect) -> Option<(&'static str, String)> {
+    let place = Place { text, span: Span::new(SourceId(0), 0, 0) };
+    Words::read(place, dialect).ok().map(|words| (words.analysis, words.name))
 }
 
 /// The start of a statement, split from the rest.

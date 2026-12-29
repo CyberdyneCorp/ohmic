@@ -289,7 +289,6 @@ fn build(
     let (specs, ports): (Vec<ElementSpec>, Vec<_>) =
         drafts.into_iter().map(|draft| (draft.spec, draft.ports)).unzip();
     let main = main_elements(&specs, elaborator);
-    let models = model_names(&specs, &elaborator.lines);
     let lines = lines(elaborator);
     let cards = cards_in_use(&specs);
     let mut layout = elaborator.layout.clone();
@@ -356,7 +355,7 @@ fn build(
         uses_temperature: elaborator.scopes.used_temperature,
         has_noise_sources: elaborator.has_noise_sources,
         scale: elaborator.scale,
-        models,
+        models: model_names(&specs, &elaborator.lines),
         lines,
         cards,
         waveforms: std::mem::take(&mut elaborator.written),

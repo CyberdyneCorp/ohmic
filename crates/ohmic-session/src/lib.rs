@@ -30,6 +30,7 @@
 //! | Change a value | [`Session::at`], [`Session::alter`] |
 //! | Change values or analyses for good | [`Session::reload`] |
 //! | Run many variants on several cores | [`Session::run_points`] with [`grid`] or [`monte_carlo`] |
+//! | Check limits over conditions and random samples | [`verify`] |
 //! | Keep only what `.save` and `.print` name | [`select`] |
 //! | Write a table to a file | [`replay`] with a writer of `ohmic_results` |
 //!
@@ -65,6 +66,7 @@ mod measures;
 mod points;
 mod select;
 mod variation;
+pub mod verify;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
@@ -785,9 +787,8 @@ impl Session {
 
     /// Another section in place of one that the netlist does not read would change nothing.
     fn check_sections(&self, points: &[Variation]) -> SimResult<()> {
-        let known = |name: &String| self.decks().any(|deck| deck.sections.contains(name));
         let mut names = points.iter().flat_map(|point| &point.sections);
-        match names.find(|(name, _)| !known(name)) {
+        match names.find(|(name, _)| !self.has_section(name)) {
             Some((name, _)) => Err(SimError::Request(format!(
                 "no `.lib` statement of the netlist reads a section `{name}`"
             ))),
@@ -795,8 +796,13 @@ impl Session {
         }
     }
 
-    /// A parameter that the netlist does not define would change nothing.
-    fn check_parameters(&self, points: &[Variation]) -> SimResult<()> {
+    /// Whether a `.lib` statement of the netlist, or of one of its `.alter` blocks, reads it.
+    fn has_section(&self, name: &str) -> bool {
+        self.decks().any(|deck| deck.sections.iter().any(|section| section == name))
+    }
+
+    /// Whether the netlist, or one of its `.alter` blocks, defines or steps it.
+    fn has_parameter(&self, name: &str) -> bool {
         let is_stepped = |deck: &Deck, name: &str| {
             let steps = deck.steps.iter().map(|step| &step.target);
             let sweeps = deck.sweeps.iter().flat_map(|sweep| &sweep.targets);
@@ -804,11 +810,13 @@ impl Session {
                 .chain(sweeps)
                 .any(|target| matches!(target, StepTarget::Parameter(step) if step == name))
         };
-        let known = |name: &str| {
-            self.decks().any(|deck| deck.parameters.contains_key(name) || is_stepped(deck, name))
-        };
+        self.decks().any(|deck| deck.parameters.contains_key(name) || is_stepped(deck, name))
+    }
+
+    /// A parameter that the netlist does not define would change nothing.
+    fn check_parameters(&self, points: &[Variation]) -> SimResult<()> {
         let mut names = points.iter().flat_map(|point| &point.parameters);
-        match names.find(|(name, _)| !known(name)) {
+        match names.find(|(name, _)| !self.has_parameter(name)) {
             Some((name, _)) => {
                 Err(SimError::Request(format!("the netlist has no parameter `{name}`")))
             }

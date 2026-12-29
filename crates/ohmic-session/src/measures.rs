@@ -85,19 +85,24 @@ fn is_part(name: &str) -> bool {
     TOTALS.iter().any(|total| name.strip_prefix(total).is_some_and(|rest| rest.starts_with('_')))
 }
 
+/// The statement that makes the table `name`. One `.disto`, `.pss`, `.hb`, `.pnoise` or
+/// `.loadpull` makes several.
+pub(crate) fn statement_of(name: &str) -> &str {
+    match name {
+        name if DISTORTION.contains(&name) => "disto",
+        name if SHOOTING.contains(&name) => SHOOTING[0],
+        name if BALANCE.contains(&name) => BALANCE[0],
+        name if PERIODIC_NOISE.contains(&name) => PERIODIC_NOISE[0],
+        name if LOAD_PULL.contains(&name) => LOAD_PULL[0],
+        name => name,
+    }
+}
+
 /// Reports malformed statements and statements for an analysis that the
 /// netlist does not request, which would otherwise vanish without a word.
 pub(crate) fn check(deck: &Deck) -> Vec<Diagnostic> {
     let requested = |name: &str| {
-        // One `.disto`, `.pss`, `.hb`, `.pnoise` or `.loadpull` makes several tables.
-        let name = match name {
-            name if DISTORTION.contains(&name) => "disto",
-            name if SHOOTING.contains(&name) => SHOOTING[0],
-            name if BALANCE.contains(&name) => BALANCE[0],
-            name if PERIODIC_NOISE.contains(&name) => PERIODIC_NOISE[0],
-            name if LOAD_PULL.contains(&name) => LOAD_PULL[0],
-            name => name,
-        };
+        let name = statement_of(name);
         deck.analyses.iter().any(|spec| spec.name() == name)
     };
     let mut found = Vec::new();

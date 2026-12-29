@@ -1,0 +1,81 @@
+//! What there is to say about a specification and its netlist.
+
+use std::path::PathBuf;
+
+use ohmic_base::{Diagnostic, Severity, SourceId, Span};
+use ohmic_circuit::{Loaded, SourceFile};
+use ohmic_syntax::Card;
+
+use super::file::SPECIFICATION;
+
+/// The name that the compiler gives to statements which are added to a netlist.
+const ADDED: &str = "<script>";
+
+/// Errors and warnings, with the texts that they are about. The first text is the
+/// specification.
+#[derive(Clone, Debug, Default)]
+pub struct Messages {
+    /// The messages. Each place refers to one of `sources`.
+    pub diagnostics: Vec<Diagnostic>,
+    /// The specification, the netlist, and the files that it reads.
+    pub sources: Vec<SourceFile>,
+}
+
+impl Messages {
+    pub(super) fn new(path: PathBuf, text: String, diagnostics: Vec<Diagnostic>) -> Self {
+        Self { diagnostics, sources: vec![SourceFile { path, text }] }
+    }
+
+    /// Whether there is an error among them.
+    #[must_use]
+    pub fn has_errors(&self) -> bool {
+        self.diagnostics.iter().any(|found| found.severity == Severity::Error)
+    }
+
+    /// Adds what was said about the netlist, unless it is known already. `measures` are the
+    /// statements that the specification has added to it.
+    pub(super) fn add(&mut self, loaded: Loaded, measures: &[Card]) {
+        let Loaded { diagnostics, sources, .. } = loaded;
+        let first = self.sources.len();
+        let added = sources.iter().rposition(|source| source.path.as_os_str() == ADDED);
+        let mut is_new = false;
+        for mut diagnostic in diagnostics {
+            // A specification runs no scripts, but the netlist may well have one.
+            let source = diagnostic.span.source.0 as usize;
+            if added == Some(source) {
+                diagnostic.span = place_in(measures, &sources[source].text, diagnostic.span);
+            } else {
+                diagnostic.span.source = SourceId((source + first) as u32);
+            }
+            let path = |source: &SourceFile| source.path.clone();
+            let place = sources.get(source).map(path);
+            let same = |known: &&Diagnostic| {
+                let known_place = self.sources.get(known.span.source.0 as usize).map(path);
+                known.code == diagnostic.code
+                    && known.message == diagnostic.message
+                    && (known.span.start, known_place) == (diagnostic.span.start, place.clone())
+            };
+            if self.diagnostics.iter().find(same).is_none() {
+                self.diagnostics.push(diagnostic);
+                is_new = true;
+            }
+        }
+        if is_new {
+            self.sources.extend(sources);
+        }
+    }
+}
+
+/// Where a place in the added statements, one on each line, is in the specification.
+fn place_in(measures: &[Card], text: &str, span: Span) -> Span {
+    let mut start = 0;
+    for (line, card) in text.split('\n').zip(measures) {
+        let end = start + line.len();
+        if (span.start as usize) <= end {
+            let within = |at: u32| (at as usize).clamp(start, end) - start;
+            return card.span(within(span.start)..within(span.end));
+        }
+        start = end + 1;
+    }
+    Span::new(SPECIFICATION, 0, 0)
+}

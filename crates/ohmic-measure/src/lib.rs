@@ -48,5 +48,18 @@ pub fn evaluate(
     evaluate::evaluate(statements, table, parameters, dialect)
 }
 
+/// The analysis that a `.meas` statement is about, and the name of its result. `None` if the
+/// statement does not begin with both.
+///
+/// ```
+/// use ohmic_base::Dialect;
+/// let subject = ohmic_measure::subject("tran rise when v(out)=1", Dialect::Ngspice);
+/// assert_eq!(subject, Some(("tran", "rise".to_owned())));
+/// ```
+#[must_use]
+pub fn subject(statement: &str, dialect: Dialect) -> Option<(&'static str, String)> {
+    evaluate::subject(statement, dialect)
+}
+
 #[cfg(test)]
 mod ngspice_tests;
