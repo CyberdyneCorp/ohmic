@@ -561,6 +561,9 @@ The time grows faster than the mesh. On one core it takes about:
 | 3000 | 43 ms | 0.7 s | 17 MB |
 | 6000 | 120 ms | 1.9 s | 40 MB |
 
+With `avalanche` an iteration takes about twice as long and the matrix twice the memory. An operating point beyond the breakdown needs many iterations:
+in a test 1.5 minutes with 870 nodes, and 1.8 minutes with 3400.
+
 A mesh of more than 10 000 nodes is an error. The simulator in the browser is about as fast, but its page allows 10 000 unknowns for the whole
 circuit, and each node of a semiconductor has three: about 3300 nodes. A transient analysis with several devices takes minutes there as well. `.pz` makes a dense matrix of all inner unknowns and is an error for more than about 500 nodes in all.
 

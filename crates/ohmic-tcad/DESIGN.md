@@ -362,7 +362,8 @@ Release build, one core, a diode with rectangular meshes (`what_a_step_costs`):
 | 3000 | 1 069 424 | 43 ms | 64 ms | 710 ms |
 | 6000 | 2 525 710 | 119 ms | 87 ms | 1.9 s |
 
-An entry takes 16 bytes. 10 000 nodes, the most that a mesh may have, needed 360 MB in all and
+With `avalanche` every node also depends on its diagonal neighbours: 1 939 973 entries for 3000 nodes, and about twice the time for an
+iteration. An entry takes 16 bytes. 10 000 nodes, the most that a mesh may have, needed 360 MB in all and
 57 s for a sweep of nine points. No ordering of our own is needed.
 
 WebAssembly needs the same time: 3.0 s of processor time for a sweep of nine points with 1000 nodes,
