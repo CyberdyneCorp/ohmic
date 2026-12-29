@@ -141,7 +141,8 @@ endmodule
   `%m` in a text of `$strobe` writes `n1.lower`. Noise sources with the same name count as one in `.noise`, also those of different instances.
 - **Everything** that works in one module works inside others, in all analyses. The compiler writes the hierarchy out as one module, so the
   results are those of the parts as separate elements. `m` at the element counts all of it.
-- At most 50 modules lie inside each other. A module that places itself is an error.
+- At most 50 modules lie inside each other. A module that places itself is an error. The compiler sees one large module, so its time and memory grow
+  faster than the number of parts: 40 transistors of PSP103 in one module took 4 s and 0.5 GB. Build a large circuit of such models from elements and `.subckt`.
 
 These are errors: arrays of modules, `$mfactor` for a single instance, and `I(<p>)` for a port `p` of an instance, whose current has no single
 branch. Put a branch with `V(a, b) <+ 0` in series and read its current.

@@ -131,7 +131,7 @@ impl<'a> Copier<'a> {
         }
         out.push(Item::Part(self.instance.name));
         for item in &module.items {
-            self.spend(self.instance.place)?;
+            self.spend(1)?;
             let copied = match item {
                 Item::Nodes(discipline, words) => {
                     let mut words = words.clone();
@@ -165,7 +165,7 @@ impl<'a> Copier<'a> {
         let zero = self.add(Node { kind: NodeKind::Real(0.0), place, depth: 1 });
         out.push(Item::Part(owner));
         out.push(Item::Analog(Statement { kind: StatementKind::Contribute(access, zero), place }));
-        self.spend(place)
+        self.spend(1)
     }
 
     fn add(&mut self, node: Node) -> NodeId {
@@ -173,12 +173,9 @@ impl<'a> Copier<'a> {
         NodeId(self.exprs.len() as u32 - 1)
     }
 
-    /// Counts a part.
-    fn spend(&mut self, place: Place) -> Checked<()> {
-        self.spend_many(1, place)
-    }
-
-    fn spend_many(&mut self, count: usize, place: Place) -> Checked<()> {
+    /// Counts parts. If there are too many, the instance is the place to look at.
+    fn spend(&mut self, count: usize) -> Checked<()> {
+        let place = self.instance.place;
         *self.left = self.left.checked_sub(count).ok_or_else(|| too_large(place))?;
         Ok(())
     }
@@ -187,7 +184,7 @@ impl<'a> Copier<'a> {
     fn inside(&mut self, name: Name) -> Checked<Name> {
         let text = format!("{}.{}", self.names.text(self.instance.name), self.names.text(name));
         // A name may be as long as the file.
-        self.spend_many(text.len() / NAME, self.instance.place)?;
+        self.spend(text.len() / NAME)?;
         Ok(self.names.enter(&text))
     }
 
@@ -335,7 +332,7 @@ impl<'a> Copier<'a> {
 
     fn statement(&mut self, statement: &Statement) -> Checked<Statement> {
         use StatementKind as Kind;
-        self.spend(statement.place)?;
+        self.spend(1)?;
         let kind = match &statement.kind {
             Kind::Empty => Kind::Empty,
             Kind::Block(block) => Kind::Block(self.block(block)?),
@@ -383,7 +380,7 @@ impl<'a> Copier<'a> {
 
     fn expr(&mut self, id: NodeId) -> Checked<NodeId> {
         let Node { kind, place, depth } = self.exprs[id.0 as usize].clone();
-        self.spend(place)?;
+        self.spend(1)?;
         let kind = match kind {
             NodeKind::Name(name) => match self.meaning(name)? {
                 Meaning::To(name) => NodeKind::Name(name),

@@ -726,6 +726,14 @@ fn deep_and_large_hierarchies_end() {
     let found = problems(&chain(40, 2), &netlist(40));
     assert!(found[0].starts_with("VA005 the modules inside each other are too large"), "{found:?}");
     assert!(start.elapsed() < std::time::Duration::from_secs(10), "{:?}", start.elapsed());
+    // Few names with much code. The message shows an instance and not the code inside it.
+    let long = "V(p, n) / r;\n".to_owned() + &"analog I(p, n) <+ 0 * V(p, n);\n".repeat(1000);
+    let own = chain(12, 2).replace("V(p, n) / r;\n", &long);
+    let found = problems(&own, &netlist(12));
+    let line = found[0].strip_prefix("VA005 the modules inside each other are too large own.va:");
+    let line = line.unwrap_or_else(|| panic!("{found:?}"));
+    let line = own.lines().nth(line.parse::<usize>().unwrap() - 1).unwrap();
+    assert!(line.contains(" x0(") || line.contains(" x1("), "{line:.60}");
 }
 
 /// Files of Verilog-AMS with digital parts say what is wrong with them for these analyses.
