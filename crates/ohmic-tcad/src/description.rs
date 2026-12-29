@@ -62,6 +62,15 @@ pub(crate) struct Description {
     pub(crate) iterations: u32,
 }
 
+/// What descriptions in one and in two dimensions share.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Common {
+    pub(crate) effects: Effects,
+    /// Where the constants were measured, in kelvin.
+    pub(crate) nominal: Option<f64>,
+    pub(crate) iterations: u32,
+}
+
 /// The cards of a description, sorted by what they are about.
 pub(crate) struct Sorted {
     cards: Vec<Option<(usize, Card)>>,
@@ -69,7 +78,7 @@ pub(crate) struct Sorted {
 }
 
 impl Sorted {
-    fn new<'a>(texts: impl Iterator<Item = &'a str>) -> Result<Self, Problem> {
+    pub(crate) fn new<'a>(texts: impl Iterator<Item = &'a str>) -> Result<Self, Problem> {
         let mut cards = Vec::new();
         for (index, text) in texts.enumerate() {
             let card =
@@ -100,8 +109,22 @@ impl Sorted {
         Ok(())
     }
 
+    /// Shows every card of a type to `read`, and leaves it for another reader.
+    pub(crate) fn peek(
+        &mut self,
+        name: &str,
+        mut read: impl FnMut(&mut Card) -> Result<(), String>,
+    ) -> Result<(), Problem> {
+        for (index, card) in self.cards.iter_mut().flatten() {
+            if card.name() == name {
+                read(card).map_err(|message| Problem { card: Some(*index), message })?;
+            }
+        }
+        Ok(())
+    }
+
     /// Reports the first card that nobody read.
-    fn finish(self) -> Result<Vec<Problem>, Problem> {
+    pub(crate) fn finish(self) -> Result<Vec<Problem>, Problem> {
         match self.cards.into_iter().flatten().next() {
             Some((index, card)) => Err(Problem {
                 card: Some(index),
@@ -136,11 +159,11 @@ impl Description {
         let general = read_options(&mut cards, shape)?;
         let mut mesh = MeshCards::default();
         cards.each("x.mesh", |card| mesh.add(card))?;
-        let nodes = mesh.finish().map_err(whole)?;
+        let nodes = mesh.finish("x.mesh", 3).map_err(whole)?;
         let regions = Regions::read(&mut cards, &nodes)?;
         regions.check_contacts()?;
         let effects = read_effects(&mut cards)?;
-        let iterations = read_method(&mut cards)?;
+        let iterations = read_method(&mut cards, false)?;
         let (net, total) = read_doping(&mut cards, &nodes, &regions)?;
         cards.each("output", |card| Ok(card.without_effect(&OUTPUTS)))?;
         let remarks = cards.finish()?;
@@ -221,7 +244,7 @@ const NOMINAL: f64 = 300.15;
 const PLATEAU: f64 = 1e-10;
 
 /// What an `output` card asks for: files and tables that are not written.
-const OUTPUTS: [&str; 28] = [
+pub(crate) const OUTPUTS: [&str; 28] = [
     "all.debug",
     "op.debug",
     "dc.debug",
@@ -272,12 +295,7 @@ fn read_options(cards: &mut Sorted, shape: Shape) -> Result<General, Problem> {
         if let Some(area) = card.positive("defa")? {
             general.area = area * PER_SQUARE_METRE;
         }
-        if let Some(celsius) = card.number("tnom") {
-            if celsius <= -CELSIUS {
-                return Err(format!("`tnom` = {celsius} is below absolute zero"));
-            }
-            general.nominal = Some(celsius + CELSIUS);
-        }
+        general.nominal = read_nominal(card)?.or(general.nominal);
         // Files with a state are neither read nor written: a device finds its own.
         let mut idle = card.without_effect(&["ic.file", "unique"]);
         if shape == Shape::Diode {
@@ -290,6 +308,36 @@ fn read_options(cards: &mut Sorted, shape: Shape) -> Result<General, Problem> {
         Ok(idle)
     })?;
     Ok(general)
+}
+
+/// Reads the cards that are the same in two dimensions, apart from the size of the device.
+pub(crate) fn read_common(cards: &mut Sorted) -> Result<Common, Problem> {
+    cards.each("title", |_| Ok(Vec::new()))?;
+    let mut nominal = None;
+    cards.each("options", |card| {
+        // They only choose how ngspice limits voltages, which is not needed here.
+        for name in
+            ["resistor", "capacitor", "diode", "bipolar", "moscap", "mosfet", "jfet", "mesfet"]
+        {
+            card.flag(name);
+        }
+        nominal = read_nominal(card)?.or(nominal);
+        Ok(card.without_effect(&["ic.file", "unique", "base.area", "base.length", "base.depth"]))
+    })?;
+    let effects = read_effects(cards)?;
+    let iterations = read_method(cards, true)?;
+    cards.each("output", |card| Ok(card.without_effect(&OUTPUTS)))?;
+    Ok(Common { effects, nominal, iterations })
+}
+
+/// The nominal temperature in kelvin.
+fn read_nominal(card: &mut Card) -> Result<Option<f64>, String> {
+    match card.number("tnom") {
+        Some(celsius) if celsius <= -CELSIUS => {
+            Err(format!("`tnom` = {celsius} is below absolute zero"))
+        }
+        celsius => Ok(celsius.map(|celsius| celsius + CELSIUS)),
+    }
 }
 
 fn read_effects(cards: &mut Sorted) -> Result<Effects, Problem> {
@@ -317,10 +365,14 @@ fn read_effects(cards: &mut Sorted) -> Result<Effects, Problem> {
     Ok(effects)
 }
 
-fn read_method(cards: &mut Sorted) -> Result<u32, Problem> {
+/// The largest number of iterations. In a plane, `onecarrier` is only a remark.
+fn read_method(cards: &mut Sorted, is_plane: bool) -> Result<u32, Problem> {
     let mut iterations = ITERATIONS;
     cards.each("method", |card| {
         let mut idle = card.without_effect(&["devtol", "frequency"]);
+        if is_plane {
+            idle.extend(card.without_effect(&["onecarrier", "nomobderiv"]));
+        }
         match card.word("ac.analysis").as_deref() {
             None | Some("direct") => {}
             Some("sor") => idle.push("ac.analysis"),

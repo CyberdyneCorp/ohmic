@@ -15,25 +15,71 @@ enum Fall {
     Points(Vec<[f64; 2]>),
 }
 
+/// How a profile goes on beside the constant part, in two dimensions.
+#[derive(Clone, Debug, PartialEq)]
+enum Beside {
+    /// The same at every point with the same distance from the constant part.
+    Rotated,
+    /// This factor.
+    Factor(Fall),
+}
+
 /// One `doping` card. Lengths are in um and concentrations in 1/cm3.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Profile {
     fall: Fall,
+    beside: Beside,
     /// Positive for donors.
     peak: f64,
-    /// Where it is constant. Missing ends of a uniform profile are those of the mesh.
-    low: Option<f64>,
-    high: Option<f64>,
+    /// Where it is constant, along x and along y. A missing end of a uniform profile is that of
+    /// the mesh.
+    limits: [[Option<f64>; 2]; 2],
     /// How far outside the constant part the peak is.
     location: f64,
     length: f64,
+    /// The axis of the profile, 0 for x, and the ratio of the lengths beside it.
+    axis: usize,
+    ratio: f64,
     /// The domains it is for, if not all.
     pub(crate) domains: Option<Vec<f64>>,
 }
 
 impl Profile {
-    /// Reads a `doping` card. Returns also what has no effect.
+    /// Reads a `doping` card in one dimension. Returns also what has no effect.
     pub(crate) fn read(card: &mut Card) -> Result<(Self, Vec<&'static str>), String> {
+        card.flag("x.axis");
+        Self::read_first(card, 1)
+    }
+
+    /// Reads a `doping` card in two dimensions. Returns also what has no effect.
+    pub(crate) fn read_plane(card: &mut Card) -> Result<(Self, Vec<&'static str>), String> {
+        let falls = [
+            ("lat.unif", Fall::Uniform),
+            ("lat.lin", Fall::Linear),
+            ("lat.gauss", Fall::Gaussian),
+            ("lat.erfc", Fall::ErrorFunction),
+            ("lat.exp", Fall::Exponential),
+        ];
+        let is_rotated = card.flag("lat.rotate") == Some(true);
+        let is_chosen = |(name, _): &(&'static str, Fall)| card.flag(name) == Some(true);
+        let factors: Vec<Fall> =
+            falls.into_iter().filter(is_chosen).map(|(_, fall)| fall).collect();
+        let beside = match &factors[..] {
+            [] => Beside::Rotated,
+            [fall] if !is_rotated => Beside::Factor(fall.clone()),
+            _ => return Err("a doping profile has only one lateral shape".to_owned()),
+        };
+        let along = ["x.axis", "y.axis"].map(|name| card.flag(name) == Some(true));
+        if along == [true, true] {
+            return Err("a doping profile has only one axis".to_owned());
+        }
+        let ratio = card.positive("ratio.lat")?.unwrap_or(1.0);
+        let (profile, idle) = Self::read_first(card, 2)?;
+        Ok((Self { beside, axis: usize::from(!along[0]), ratio, ..profile }, idle))
+    }
+
+    /// Reads all that does not depend on the second dimension.
+    fn read_first(card: &mut Card, dimensions: usize) -> Result<(Self, Vec<&'static str>), String> {
         let falls = [
             ("uniform", Fall::Uniform),
             ("linear", Fall::Linear),
@@ -61,49 +107,91 @@ impl Profile {
         if card.flag("n.type") == Some(true) && is_acceptor {
             return Err("a doping profile is either `n.type` or `p.type`".to_owned());
         }
-        card.flag("x.axis");
         // The type gives the sign, whatever sign is written.
         let peak =
             if matches!(fall, Fall::Points(_)) { Some(1.0) } else { card.number("concentration") };
         let peak = peak.ok_or("a doping profile needs `concentration`")?.abs();
-        let [low, high] = ["x.low", "x.high"].map(|name| card.place(name));
-        if let (Some(low), Some(high)) = (low, high)
-            && low > high
-        {
-            return Err(format!("`x.low` = {low} is above `x.high` = {high}"));
+        let mut limits = [[None; 2]; 2];
+        for (names, limits) in LIMITS.iter().zip(&mut limits).take(dimensions) {
+            *limits = names.map(|name| card.place(name));
+            if let [Some(low), Some(high)] = *limits
+                && low > high
+            {
+                return Err(format!("`{}` = {low} is above `{}` = {high}", names[0], names[1]));
+            }
         }
         let profile = Self {
             fall,
+            beside: Beside::Rotated,
             peak: if is_acceptor { -peak } else { peak },
-            low,
-            high,
+            limits,
             location: card.number("location").unwrap_or(0.0),
             length: card.positive("char.length")?.unwrap_or(1.0),
+            axis: 0,
+            ratio: 1.0,
             domains: card.list("domains"),
         };
         Ok((profile, idle))
     }
 
     /// The concentration at `x`, negative for acceptors, on a mesh from `start` to `end`.
-    pub(crate) fn at(&self, x: f64, [start, end]: [f64; 2]) -> f64 {
-        let (low, high) = if self.fall == Fall::Uniform {
-            (self.low.unwrap_or(start), self.high.unwrap_or(end))
-        } else {
-            // Without one end, the constant part is a point, and without both the centre.
-            let low = self.low.or(self.high).unwrap_or((start + end) / 2.0);
-            (low, self.high.unwrap_or(low))
-        };
-        let outside = (low - x).max(x - high).max(0.0);
-        let distance = (outside - self.location) / self.length;
-        let share = match &self.fall {
-            Fall::Uniform => f64::from(u8::from(outside <= self.location.max(0.0))),
-            Fall::Linear => (1.0 - distance.abs()).max(0.0),
-            Fall::Gaussian => (-distance * distance).exp(),
-            Fall::Exponential => (-distance.abs()).exp(),
-            Fall::ErrorFunction => erfc(distance.abs()),
-            Fall::Points(points) => interpolate(points, distance.abs()),
+    pub(crate) fn at(&self, x: f64, ends: [f64; 2]) -> f64 {
+        let outside = distance(x, self.limits[0], ends, &self.fall);
+        self.peak * self.fall.share(outside, self.location, self.length)
+    }
+
+    /// The same at a point of a plane, on a mesh with these ends along each axis.
+    pub(crate) fn at_point(&self, point: [f64; 2], ends: [[f64; 2]; 2]) -> f64 {
+        let (along, beside) = (self.axis, 1 - self.axis);
+        let outside =
+            |axis: usize, fall: &Fall| distance(point[axis], self.limits[axis], ends[axis], fall);
+        let Self { fall, location, length, ratio, .. } = self;
+        let share = match &self.beside {
+            // The distance of a uniform profile is a yes or no along each axis.
+            Beside::Rotated if *fall == Fall::Uniform => {
+                fall.share(outside(along, fall), *location, *length)
+                    * fall.share(outside(beside, fall), location * ratio, *length)
+            }
+            Beside::Rotated => {
+                let distance = outside(along, fall).hypot(outside(beside, fall) / ratio);
+                fall.share(distance, *location, *length)
+            }
+            Beside::Factor(factor) => {
+                fall.share(outside(along, fall), *location, *length)
+                    * factor.share(outside(beside, factor), location * ratio, length * ratio)
+            }
         };
         self.peak * share
+    }
+}
+
+/// The names of the ends of the constant part along x and along y.
+const LIMITS: [[&str; 2]; 2] = [["x.low", "x.high"], ["y.low", "y.high"]];
+
+/// How far a place lies outside the constant part of a profile that falls off as `fall` says.
+fn distance(x: f64, [low, high]: [Option<f64>; 2], [start, end]: [f64; 2], fall: &Fall) -> f64 {
+    let (low, high) = if *fall == Fall::Uniform {
+        (low.unwrap_or(start), high.unwrap_or(end))
+    } else {
+        // Without one end, the constant part is a point, and without both the centre.
+        let first = low.or(high).unwrap_or((start + end) / 2.0);
+        (first, high.unwrap_or(first))
+    };
+    (low - x).max(x - high).max(0.0)
+}
+
+impl Fall {
+    /// The part of the peak at a distance from the constant part.
+    fn share(&self, outside: f64, location: f64, length: f64) -> f64 {
+        let distance = (outside - location) / length;
+        match self {
+            Self::Uniform => f64::from(u8::from(outside <= location.max(0.0))),
+            Self::Linear => (1.0 - distance.abs()).max(0.0),
+            Self::Gaussian => (-distance * distance).exp(),
+            Self::Exponential => (-distance.abs()).exp(),
+            Self::ErrorFunction => erfc(distance.abs()),
+            Self::Points(points) => interpolate(points, distance.abs()),
+        }
     }
 }
 

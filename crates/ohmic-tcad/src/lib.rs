@@ -19,6 +19,7 @@ mod material;
 mod mesh;
 mod mobility;
 mod names;
+mod plane;
 mod regions;
 mod solve;
 mod spacing;

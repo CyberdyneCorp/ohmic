@@ -200,6 +200,16 @@ impl Node {
         !self.is_insulator && (point[ELECTRONS] <= 0.0 || point[HOLES] <= 0.0)
     }
 
+    /// Adds traps at an interface. `strength` is the length of the interface times the velocities
+    /// of recombination there, in cm2/s.
+    pub(crate) fn add_traps(&mut self, strength: [f64; 2]) {
+        if self.size > 0.0 {
+            for (lifetime, strength) in self.lifetimes.iter_mut().zip(strength) {
+                *lifetime = 1.0 / (1.0 / *lifetime + strength / self.size);
+            }
+        }
+    }
+
     /// Charge of one unit of carriers in the box: in C/cm2, or in C/cm for two dimensions.
     pub(crate) fn unit_charge(&self) -> f64 {
         CHARGE * UNIT * self.size
@@ -282,7 +292,29 @@ impl Medium {
 impl Currents {
     /// Adds the currents to the equations of a node that they leave (`sign` 1) or enter
     /// (`sign` -1). `slopes` are the derivatives of these by the left and the right end.
-    pub(crate) fn add(&self, sign: f64, value: &mut Point, [left, right]: [&mut Block; 2]) {
+    pub(crate) fn add(&self, sign: f64, value: &mut Point, slopes: [&mut Block; 2]) {
+        self.add_parts(sign, 1.0, value, slopes);
+    }
+
+    /// Adds the currents through something of this `width` to the equations of the node that
+    /// they leave.
+    pub(crate) fn leave(&self, width: f64, value: &mut Point, slopes: [&mut Block; 2]) {
+        self.add_parts(width, width, value, slopes);
+    }
+
+    /// The same for the node that they enter.
+    pub(crate) fn enter(&self, width: f64, value: &mut Point, slopes: [&mut Block; 2]) {
+        self.add_parts(-width, width, value, slopes);
+    }
+
+    /// The pairs without the currents that make them.
+    pub(crate) fn only_pairs(&self) -> Self {
+        Self { each: [Flux::default(); 2], ..*self }
+    }
+
+    fn add_parts(&self, sign: f64, width: f64, value: &mut Point, [left, right]: [&mut Block; 2]) {
+        // Each end gets one half of the pairs.
+        let share = 0.5 * width;
         for (carrier, flux) in self.each.iter().enumerate() {
             let equation = 1 + carrier;
             // The electrons that leave are a current that enters.
@@ -292,13 +324,12 @@ impl Currents {
             right[equation][POTENTIAL] += sign * flux.by_step;
             left[equation][equation] += sign * flux.by_left;
             right[equation][equation] += sign * flux.by_right;
-            // Each end gets one half of the pairs.
-            value[equation] -= 0.5 * self.pairs;
-            left[equation][POTENTIAL] += 0.5 * self.pairs_by_step;
-            right[equation][POTENTIAL] -= 0.5 * self.pairs_by_step;
+            value[equation] -= share * self.pairs;
+            left[equation][POTENTIAL] += share * self.pairs_by_step;
+            right[equation][POTENTIAL] -= share * self.pairs_by_step;
             for (block, slopes) in [&mut *left, &mut *right].into_iter().zip(self.pairs_by) {
-                block[equation][ELECTRONS] -= 0.5 * slopes[0];
-                block[equation][HOLES] -= 0.5 * slopes[1];
+                block[equation][ELECTRONS] -= share * slopes[0];
+                block[equation][HOLES] -= share * slopes[1];
             }
         }
     }

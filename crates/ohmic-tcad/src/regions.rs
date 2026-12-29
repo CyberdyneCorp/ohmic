@@ -57,8 +57,8 @@ fn read_domains(cards: &mut Sorted) -> Result<Vec<Domain>, Problem> {
     Ok(domains)
 }
 
-/// The materials with their numbers.
-fn read_mediums(cards: &mut Sorted) -> Result<Vec<(u32, Medium)>, Problem> {
+/// Reads the materials with their numbers.
+pub(crate) fn read_mediums(cards: &mut Sorted) -> Result<Vec<(u32, Medium)>, Problem> {
     let mut mediums: Vec<(u32, Medium)> = Vec::new();
     cards.each("material", |card| {
         let number = card.count("number")?.ok_or("a material needs its `number`")?;
