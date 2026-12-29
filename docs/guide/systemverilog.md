@@ -64,7 +64,9 @@ Transient: 256 points, time from 0 s to 60 ns
 ```
 
 `examples/dual_slope.cir` with `examples/dual_slope.sv` is a complete example: a voltmeter whose integrator, switches and
-comparator are SPICE elements, and whose counter, states and digits are SystemVerilog.
+comparator are SPICE elements, and whose counter, states and digits are SystemVerilog. `examples/converter_bench.cir` with
+`examples/converter_bench.sv` is a test bench: it sends bytes over a bus, checks the rules of the bus, and compares the voltage of a
+ladder of resistors with what it has sent.
 
 ## In a netlist
 
@@ -164,6 +166,7 @@ An analysis shows at most 1000 failed tests and 1000 warnings.
 | Associative arrays | `int m[string]`, `int m[int]` or another type of integers, but not `[*]`; `num`, `size`, `exists`, `delete`, `first`, `last`, `next`, `prev`; patterns with `default` |
 | Methods of all of them | `find`, `find_index`, `find_first`, `find_last` and their `_index`, `min`, `max`, `unique`, `unique_index`, `sort`, `rsort`, `reverse`, `shuffle`, `sum`, `product`, `and`, `or`, `xor`, with `with (item > 3)` |
 | Loops | `foreach` over each of them, also nested |
+| `%p` | Shows a value of any type as a pattern: `'{1, 2}`, `'{"a":5}`, `'{a:0, b:-3}` |
 
 They can be elements and members of each other, and arguments of functions and tasks. Reading an element that is not there gives the
 usual value of its type, writing one beyond the end of a queue changes nothing. Neither gives a warning.
@@ -299,7 +302,7 @@ These are errors that name the statement and its place:
 - Associative arrays with keys of any type, `[*]`; `srandom`, `get_randstate` and `set_randstate` of a process.
 - `chandle`, `shortreal`, `tagged` unions, `let`, `bind`, `export`, `alias`, `checker`, and `extern`.
 - `++` and `--` inside expressions, and assignments there: write them as statements.
-- A `typedef` before the type is known, `$` in a range of `inside`, and the format `%p`.
+- A `typedef` before the type is known, and `$` in a range of `inside`.
 - Real numbers as members of structures.
 - Patterns for unions, and patterns as the target of an assignment.
 - Slices of unpacked arrays that begin at a place which is not constant, `a[i+:2]`; unpacked arrays and structures in a stream that is assigned to; and `{a, b}` for an unpacked array: write `'{a, b}`.
@@ -321,8 +324,11 @@ only 0 and 1. So each comparison is with those that know what a module uses. `to
 
 | Comparison | Result |
 | --- | --- |
-| 28 modules kept with the tests, each for a part of the language | 2 like both programs, 3 like Icarus Verilog, 19 like Verilator, 4 calculated by hand |
-| 720 random modules with integers, structures, arrays, enumerations, functions and state machines, beside Verilator | The same text for 718. In the other two, Verilator loses bits in a cast of a shifted part: `20'(p >> 1)` for `48'h4ff98f3b8f3b` is `dc79d`, and it gives `5c79d`; `byte'(p[0] >>> 12)` for `16'hb5b0` is 11, and it gives 0 |
+| 47 modules kept with the tests, each for a part of the language | 2 like both programs, 4 like Icarus Verilog, 25 like Verilator, 16 calculated by hand or, for `properties_random.sv`, by a script |
+| Random modules with integers, structures, arrays, enumerations, functions and state machines, 720 beside Verilator | The same text for 718. In the other two, Verilator loses bits in a cast of a shifted part: `20'(p >> 1)` for `48'h4ff98f3b8f3b` is `dc79d`, and it gives `5c79d`; `byte'(p[0] >>> 12)` for `16'hb5b0` is 11, and it gives 0 |
+| 100 random modules with queues, arrays and strings, beside Verilator | The same text for all |
+| 200 random modules with forks, beside Verilator | The same lines at each time for all |
+| 6000 random properties, beside their definition in annex F of the standard, calculated by `tools/check_properties.py` | The same 134441 results, of which 50836 are failures |
 
 The first lines of each module say with which programs it agrees, and why not with the others. Where the programs differ, the text of the
 standard decided:
@@ -336,6 +342,13 @@ standard decided:
 | `$time` between two ticks | Rounds (20.3.1) | Verilator cuts |
 | The delay in `y <= #2ns 1` | Counts (9.4.5) | Verilator ignores it |
 | A member with two states in a packed structure that also has four-state members | Reads as 0 where it was never set (7.2.1) | Icarus Verilog gives `x` |
+| Keys of a map with a sign, and `sort` of negative numbers | In the order of the numbers (7.8, 7.12.2) | Verilator takes them as numbers without a sign |
+| Parts of a `join_none` | Begin when the parent waits or ends (9.3.2) | Verilator starts them at once |
+| A process that `fork` starts in a loop, with an `automatic` variable of the block | Has the variable of its own round (6.21) | Verilator shares one among all |
+| Two processes that wait for the only key of a `semaphore` | One gets it (15.3) | Verilator gives it to both |
+| Two `automatic` functions that call each other | Each call has its own variables (13.4.2) | Verilator mixes them up |
+| `program` | Runs behind the design, and ends the simulation (24) | Verilator takes it as a module |
+| `disable iff` | No action runs for what is turned off (16.12) | Verilator runs the one for success |
 | `5 + 4'b10xz` in an `int` | All bits unknown, so 0 (11.4.3) | Icarus Verilog keeps the known upper bits |
 
 Things that only follow from the text of the standard, such as `x` and `z` in nets of a type of one's own, were calculated by hand.
