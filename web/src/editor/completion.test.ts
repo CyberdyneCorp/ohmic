@@ -114,6 +114,15 @@ describe("SystemVerilog", () => {
     expect(labels("x = $cl|", "a.svh")?.from).toBe(4);
   });
 
+  test("offers the random functions in analog code", () => {
+    for (const file of ["m.va", "m.vams"]) {
+      expect(labels("analog x = $rd|", file)).toMatchObject({ from: 11, labels: expect.arrayContaining(["$rdist_normal", "$random"]) });
+      expect(labels("analog // $rd|", file)).toBeNull();
+    }
+    expect(labels("x = $rd|", "m.va")?.labels).not.toContain("$clog2");
+    expect(labels("x = $rd|", "m.v")).toBeNull();
+  });
+
   test("offers nothing in comments, texts, numbers and other languages", () => {
     for (const text of ["// alw|", "/* a\n alw|", '$display("alw|', "8|", "4'b|", "`d|", "bus.v|"]) expect(labels(text)).toBeNull();
     expect(labels("/* a */ al|")).not.toBeNull();

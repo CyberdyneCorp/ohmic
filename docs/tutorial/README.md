@@ -11,8 +11,8 @@ own circuits, with models that you wrote. You need to know what voltage, current
 | Want to read and write any netlist | [The SPICE language](#the-spice-language), which goes through the language step by step |
 | Want to write models of your own | [Verilog-A and Verilog-AMS](#verilog-a-and-verilog-ams), after one of the other two |
 
-To see first where this leads, play with the [timer 555](verilog-ams/timer-555.md) and the
-[op-amp 741](verilog-ams/opamp-741.md): both lessons have sliders.
+To see first where this leads, play with the [timer 555](verilog-ams/timer-555.md), the
+[op-amp 741](verilog-ams/opamp-741.md) and the [converter](verilog-ams/sar-adc.md): these lessons have sliders.
 
 The two courses about SPICE can be read in either order. Learn SPICE is the easier start. Verilog-A builds on them:
 its modules are placed in a netlist. Verilog-AMS is the larger language around Verilog-A, so it comes last.

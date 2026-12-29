@@ -180,6 +180,8 @@ circuit and the results.
   local storage, under `ohmic.handed-over`, and opens `?handed-over=`.
 - `demos/chips.ts` has the timer 555 and the op-amp 741. Their models are the files in `examples`, and each formula of their tables
   is tested against the simulation at both ends of all knobs.
+- `demos/converter.ts` has the SAR converter. It reads the codes from the messages of its test bench. A demo with `isSlow` simulates
+  when a knob is let go, not while it turns.
 - Every live example shows a recorded result first and says so. Those of the browser are made by
   `npm run fixtures`, those of the command line by `npm run record`; `npm run test:wasm` compares both with the
   simulator, except the drawing of the terminal interface and the answers of the server.
