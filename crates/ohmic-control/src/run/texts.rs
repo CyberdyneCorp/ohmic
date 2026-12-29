@@ -10,6 +10,10 @@ impl Interpreter<'_> {
     pub(super) fn text_command(&mut self, keyword: &str, text: &str) -> Option<Done> {
         Some(match keyword {
             "alias" => self.alias(text),
+            "unalias" if text == "*" => {
+                self.aliases.clear();
+                Ok(())
+            }
             "unalias" => {
                 for name in words(text) {
                     self.aliases.remove(&name);

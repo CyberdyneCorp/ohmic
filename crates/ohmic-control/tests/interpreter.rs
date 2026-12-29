@@ -640,6 +640,8 @@ fn aliases_may_stand_for_aliases() {
     assert_eq!(shown.out, "r 2 1 3\non\n");
     assert_eq!(shown.errors.len(), 1);
     assert!(shown.errors[0].contains("leads back to itself"), "{:?}", shown.errors);
+    let (_, shown) = run("alias p echo p\nunalias *\np\nalias");
+    assert_eq!((shown.out.as_str(), shown.errors.len()), ("", 1));
 }
 
 #[test]
