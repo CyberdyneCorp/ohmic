@@ -2,6 +2,7 @@
 //! rarely understood.
 
 mod expression;
+mod instance;
 mod module;
 mod nature;
 mod statement;

@@ -140,7 +140,7 @@ impl Disciplines {
 }
 
 /// An error about a name that is declared again.
-pub(super) fn taken(word: Word, names: &Names) -> Box<Problem> {
+pub(crate) fn taken(word: Word, names: &Names) -> Box<Problem> {
     let message = format!("`{}` is declared twice", names.text(word.name));
     Problem::error(code::NAME_TAKEN, word.place, message).into()
 }

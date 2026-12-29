@@ -123,7 +123,7 @@ fn sentence(failure: &PeriodicFailure, spec: &AnalysisSpec) -> Option<&'static s
         PeriodicFailure::Events => {
             "`.pss`, `.pnoise` and `.hb` do not support digital parts, bridges and code models \
              that remember the past: `astate`, `delay`, `int` with limits, `memristor`, `oneshot`, \
-             `seegen`, `square` and `triangle`"
+             `seegen`, `square` and `triangle`; `.tran` does"
         }
         PeriodicFailure::TooLarge(PeriodicSize::Products) => {
             "`.pnoise`: the two tones have too many products for this circuit; ask for fewer \

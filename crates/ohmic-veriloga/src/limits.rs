@@ -36,6 +36,8 @@ pub(crate) const INCLUDE_DEPTH: usize = 32;
 pub(crate) const TEXT_DEPTH: usize = 100;
 /// How deep functions may call each other.
 pub(crate) const CALL_DEPTH: usize = 64;
+/// How deep modules may lie in each other, as in the digital languages.
+pub(crate) const HIERARCHY: usize = 50;
 /// How deep statements and parentheses may be nested. Everything that walks a
 /// model may recurse, because of this and [`TREE_DEPTH`].
 pub(crate) const NESTING: usize = 128;

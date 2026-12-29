@@ -216,7 +216,7 @@ which side of the border.
 ## What Ohmic does not have
 
 - **Some analyses.** `.op`, `.dc` and `.tran` run both halves. `.ac` and `.noise` keep the digital half as the operating
-  point left it. `.pss` and `.hb` refuse modules with both halves.
+  point left it. `.pss` and `.hb` refuse modules with both halves; `.tran` over many periods is the way there.
 - **Parts of the language**, among them names inside other modules, such as `x1.gain`.
 
 This course left out one thing that works: nets that carry a [real number](../../guide/verilog-ams.md#nets-with-real-numbers)

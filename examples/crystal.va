@@ -1,0 +1,34 @@
+// A quartz crystal: each of its vibrations acts like a coil, a capacitor and a
+// resistor in series. One module describes a vibration, and the crystal has two of them.
+
+`include "constants.vams"
+`include "disciplines.vams"
+
+module vibration(p, n);
+    inout p, n;
+    electrical p, n, l, c;
+
+    parameter real f = 10M from (0:inf);       // Frequency, Hz
+    parameter real cm = 20f from (0:inf);      // Motional capacitance, F
+    parameter real rm = 10 from [0:inf);       // Losses, ohm
+
+    analog begin
+        V(p, l) <+ ddt(I(p, l) / (pow(2 * `M_PI * f, 2) * cm));
+        I(l, c) <+ ddt(cm * V(l, c));
+        V(c, n) <+ rm * I(c, n);
+    end
+endmodule
+
+module crystal(p, n);
+    inout p, n;
+    electrical p, n;
+
+    parameter real f = 10M from (0:inf);       // Frequency, Hz
+    parameter real c0 = 5p from [0:inf);       // Capacitance of the electrodes, F
+
+    vibration #(.f(f)) first(p, n);
+    vibration #(.f(3.003 * f), .cm(2f), .rm(40)) third(p, n);
+
+    analog
+        I(p, n) <+ ddt(c0 * V(p, n));
+endmodule

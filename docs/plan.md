@@ -68,7 +68,8 @@ DC, transient, AC, noise, pole-zero and harmonic balance. Models in Verilog-A us
 **Verilog-A.** `ohmic-veriloga` is a compiler of our own for the compact-model part of the Verilog-AMS standard 2.4,
 in safe Rust, so that it also works in the browser. Models come from their source text with `.hdl "file.va"`, and compiled `.osdi` files are refused, as they are machine
 code from others. BSIM4, PSP103 with its variants, JUNCAP200, MOSVAR, R3, VBIC 1.3, EKV 2.6 and the open models of the Compact Model
-Coalition [agree with ngspice](guide/verilog-a.md#checked-models). For each set of parameters that decides the structure of a device, the compiler makes one program over
+Coalition [agree with ngspice](guide/verilog-a.md#checked-models). Modules can
+[lie inside others](guide/verilog-a.md#modules-inside-modules); the hierarchy is written out as one module. For each set of parameters that decides the structure of a device, the compiler makes one program over
 batches of devices. It is plain data, so that machine code or a shader could be made of it later. The
 [design](../crates/ohmic-veriloga/DESIGN.md) describes all stages.
 

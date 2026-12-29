@@ -48,7 +48,7 @@ pub fn compile_tokens(
     let mut problems: Vec<Problem> = Vec::new();
     let lexemes: Vec<Lexeme> = tokens.iter().map(|token| lexeme(token, &mut names)).collect();
     let mut modules = match parse::parse(&lexemes, &names) {
-        Ok(tree) => check::check(&tree, &names, limits, border, &mut problems),
+        Ok(tree) => check::check(tree, &mut names, limits, border, &mut problems),
         Err(problem) => {
             problems.push(*problem);
             Vec::new()

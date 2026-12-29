@@ -15,26 +15,40 @@ mod statement;
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 
+use ohmic_base::Severity;
+
 use crate::border::Border;
 use crate::form::{
     BranchId, DisciplineId, ExprId, FunctionId, Module, NodeId, ParameterId, VariableId,
 };
+use crate::hierarchy::{self, Order};
 use crate::limits::{Limits, PROBLEMS};
 use crate::names::{Name, Names};
 use crate::problem::{Checked, Problem, code};
 use crate::source::Place;
 use crate::tree::{self, Tree, Word};
-use discipline::{Disciplines, taken};
+use discipline::Disciplines;
+pub(crate) use discipline::taken;
 
 /// Checks a whole file. Errors and warnings go to `problems`.
+///
+/// A module with others inside is checked alone first, so that its own mistakes have the names
+/// that its author knows. Then it is written out and checked once more.
 pub(crate) fn check(
-    tree: &Tree,
-    names: &Names,
+    mut tree: Tree,
+    names: &mut Names,
     limits: &Limits,
     border: &Border,
     problems: &mut Vec<Problem>,
 ) -> Vec<Module> {
-    let disciplines = Disciplines::read(tree, names, problems);
+    let disciplines = Disciplines::read(&tree, names, problems);
+    let order = match order_modules(&mut tree, names, limits, &disciplines, problems) {
+        Ok(order) => order,
+        Err(problem) => {
+            problems.push(*problem);
+            return Vec::new();
+        }
+    };
     let mut elements = limits.elements;
     let mut modules: Vec<Module> = Vec::new();
     let mut known = HashSet::new();
@@ -43,7 +57,7 @@ pub(crate) fn check(
             problems.push(*taken(module.name, names));
         }
         let mut checker = Checker::new(
-            (tree, names, border),
+            (&tree, names, border),
             &disciplines,
             module,
             &mut elements,
@@ -56,7 +70,49 @@ pub(crate) fn check(
         let message = "the file has no module";
         problems.push(Problem::error(code::SYNTAX, Place::START, message));
     }
+    let Some(order) = order.filter(|_| !has_error(problems)) else { return modules };
+    let flat = match hierarchy::write_out(&mut tree, names, &order, limits.values) {
+        Ok(flat) => flat,
+        Err(problem) => {
+            problems.push(*problem);
+            return modules;
+        }
+    };
+    for (index, module) in &flat {
+        let mut found = Vec::new();
+        let around = (&tree, &*names, border);
+        let mut checker = Checker::new(around, &disciplines, module, &mut elements, &mut found);
+        checker.module(module);
+        modules[*index] = checker.module;
+        // What is wrong in an inner module itself was said before.
+        let is_known = |new: &Problem| {
+            problems.iter().any(|old| (old.code, old.place) == (new.code, new.place))
+        };
+        found.retain(|new| !is_known(new));
+        problems.append(&mut found);
+    }
     modules
+}
+
+/// Finds the order of modules inside each other and their nodes, if there are any.
+fn order_modules(
+    tree: &mut Tree,
+    names: &Names,
+    limits: &Limits,
+    disciplines: &Disciplines,
+    problems: &mut Vec<Problem>,
+) -> Checked<Option<Order>> {
+    if !tree.modules.iter().any(hierarchy::has_instances) {
+        return Ok(None);
+    }
+    let order = Order::new(tree, names, limits.values)?;
+    let find = |name| disciplines.entries.get(&name).map(|entry| &entry.discipline);
+    hierarchy::name_nets(tree, names, &order, find, problems)?;
+    Ok(Some(order))
+}
+
+fn has_error(problems: &[Problem]) -> bool {
+    problems.iter().any(|problem| problem.severity == Severity::Error)
 }
 
 /// What a name stands for.
@@ -137,6 +193,8 @@ struct Checker<'a> {
     in_loop: bool,
     within: Within,
     memory: memory::Memory,
+    /// Whether the parameters of instances were set from outside.
+    given: HashMap<ParameterId, bool>,
 }
 
 impl<'a> Checker<'a> {
@@ -179,6 +237,7 @@ impl<'a> Checker<'a> {
             in_loop: false,
             within: Within::Block,
             memory: memory::Memory::default(),
+            given: HashMap::new(),
             border,
         }
     }
@@ -204,7 +263,7 @@ impl<'a> Checker<'a> {
     }
 
     fn count_errors(&self) -> usize {
-        let is_error = |problem: &&Problem| problem.severity == ohmic_base::Severity::Error;
+        let is_error = |problem: &&Problem| problem.severity == Severity::Error;
         self.problems.iter().filter(is_error).count()
     }
 

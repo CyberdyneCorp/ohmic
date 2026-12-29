@@ -1,7 +1,8 @@
 # Sources, noise and behaviour
 
 A model need not describe a part of silicon. It can also describe what a block *does*, long before anybody knows its
-transistors. After this lesson you can write such a block: an amplifier with a gain, a bandwidth, limits and noise.
+transistors. After this lesson you can write such a block, an amplifier with a gain, a bandwidth, limits and noise, and
+build larger blocks from it.
 
 ## An amplifier
 
@@ -87,6 +88,47 @@ Look at the order of the lines. The filter acts on `V(in)`, and the noise is add
 amplifier does *not* fall above 100 kHz. In most real amplifiers it does. To change that, add the noise to an internal
 node `a` with `V(a) <+ V(in) + white_noise(en * en);`, and let the filter begin there with `gain * V(a)`. A model says
 exactly what is written, and only you know whether you meant it.
+
+## Modules inside modules
+
+A large block is easier to write from small ones. A module can place others, with a name for each. This one puts
+two stages behind each other:
+
+```verilog file=chain.va
+`include "amplifier.va"
+
+module chain(in, out);
+    input in;
+    output out;
+    electrical in, out;
+    parameter real gain = 20;                   // Of both stages together
+
+    amplifier #(.gain(4), .pole(200k))        first(in, middle);
+    amplifier #(.gain(gain / 4), .pole(200k)) second(.in(middle), .out(out));
+endmodule
+```
+
+- `#(.gain(4))` sets a parameter of the stage. A value may depend on the parameters of the module around it.
+- The nodes in parentheses belong to the ports in their order. `.in(middle)` names the port instead.
+- `middle` connects the stages. It needs no declaration, as the ports there say that it is `electrical`.
+
+```spice deck
+Two stages in one module
+.hdl "chain.va"
+.model two chain gain=20
+V1 in  0   dc 0 ac 1
+N1 in  out two
+R1 out 0   10k
+.ac dec 50 10 10meg
+.meas ac first     find vm(n1#middle) at=100
+.meas ac both      find vm(out) at=100
+.meas ac bandwidth when vm(out)=14.1421
+.end
+```
+
+The first stage makes 4.000 V<!-- = first --> of 1 V and both together 20.00 V<!-- = both -->. The small signals of `.ac`
+know no limit of 5 V. Each stage alone would reach 200 kHz. Two of them lose 3 dB together at 200 kHz · √(√2 − 1), which
+is 128.7 kHz<!-- = bandwidth -->. In results, `n1#middle` is the node `middle` inside `N1`. A node inside the first stage would be `n1#first.name`.
 
 ## Try it
 

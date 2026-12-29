@@ -353,6 +353,7 @@ impl Elaborator {
         let sources = self.scopes.modules.sources(module);
         let (scope, span) = (parts.scope, parts.span);
         let models = design.models().cloned();
+        let is_digital = design.is_digital();
         let instance = VerilogInstance { name: parts.name.clone(), design, sources, pins };
         if let Some(models) = models {
             let terminals: Vec<Unknown> = terminals.into_iter().flatten().collect();
@@ -360,7 +361,9 @@ impl Elaborator {
         } else {
             self.register(self.module_info(&parts), &parts.name)?;
         }
-        self.add_module(instance, span, scope, behind);
+        if is_digital {
+            self.add_module(instance, span, scope, behind);
+        }
         Some(())
     }
 
