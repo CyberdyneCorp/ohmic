@@ -98,10 +98,7 @@ impl Source {
 
     /// The DC value, which defaults to the start of the waveform.
     fn dc(&self) -> f64 {
-        match self.spec.waveform {
-            Some(Waveform::External { .. }) => self.at(0.0),
-            _ => self.spec.dc.unwrap_or_else(|| self.at(0.0)),
-        }
+        self.spec.dc.unwrap_or_else(|| self.at(0.0))
     }
 
     fn ac_magnitude(&self) -> f64 {

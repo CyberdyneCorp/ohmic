@@ -894,6 +894,21 @@ let far = vecmin(abs(time - 23.4567u))\necho $&far $&time[length(time)-1]"
     }
 }
 
+/// No program sets a source while a script runs, whether the analysis pauses or not.
+#[test]
+fn a_script_hears_of_external_sources() {
+    let circuit = "Pin\nv1 a 0 dc 2 external\nr1 a 0 1k\n";
+    for script in [
+        "tran 1u 10u",
+        "stop when time = 5u\ntran 1u 10u",
+        "stop when time = 5u\ntran 1u 10u\nresume",
+    ] {
+        let (_, shown) = run(circuit, script);
+        let count = shown.warnings.iter().filter(|text| text.contains("no program")).count();
+        assert_eq!(count, 1, "{script}: {:?}", shown.warnings);
+    }
+}
+
 #[test]
 fn a_script_may_end_while_an_analysis_waits() {
     let (_, shown) = run(PULSE, "stop when time = 1u\ntran 0.1u 5u");

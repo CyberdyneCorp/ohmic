@@ -524,7 +524,10 @@ fn run_one(
         Pauses { times: &pausing.times(), after_step: Some(&mut after_step), ..Pauses::default() };
     let paused = match from {
         Some(from) => session.resume_transient(analysis, from, &mut pauses, &mut run)?,
-        None => session.begin_transient(analysis, &mut pauses, &mut run)?,
+        None => {
+            session.warn_about_external(run.observer);
+            session.begin_transient(analysis, &mut pauses, &mut run)?
+        }
     };
     let message = |name| format!("`stop`: the analysis has no result `{name}`");
     Ok((paused, sink.unknown.into_iter().map(message).collect()))

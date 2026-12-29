@@ -190,7 +190,7 @@ impl<'a> Course<'a> {
         extra.extend(Some(circuit.options.ramp_time).filter(|time| *time > 0.0));
         let whole = Breakpoints::new(circuit, window.stop, &extra, self.spacing);
         let until = whole.end(pauses.until)?;
-        let breakpoints = Breakpoints::new(circuit, until, &extra, self.spacing);
+        let breakpoints = whole.pausing_at(until);
         let spacing = breakpoints.spacing_at(march.stepper.time());
         if until < window.stop && until - march.stepper.time() <= spacing && !self.has_ended {
             run.sink.end()?;

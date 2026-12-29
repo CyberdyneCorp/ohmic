@@ -41,6 +41,9 @@ impl Drives {
         let old = self.points.get(source).map_or(&[][..], |points| points);
         let points: Points = joined(old, new, self.now).into();
         follow(deck, source, &points)?;
+        if new.is_empty() {
+            return Ok(());
+        }
         self.points.insert(source.to_owned(), points);
         self.has_changed = true;
         Ok(())

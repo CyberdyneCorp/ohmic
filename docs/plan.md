@@ -202,7 +202,7 @@ meeting of events and time steps. The steps, each useful on its own:
 
 **Beside another program.** Done: a transient analysis goes on until a time that the program gives, sources written with `external` follow what it says
 about the next slice, and it reads voltages in between, in [Rust](library/running.md#step-by-step-beside-another-program) and
-[Python](library/python.md#step-by-step-beside-your-program). The end of a slice counts as a corner, since the program may change the slope there. Missing:
+[Python](library/python.md#step-by-step-beside-your-program). The end of a slice counts as a corner only if the program has changed something there. Missing:
 
 - **The WebAssembly file.** A program in Rust that is compiled for the browser can do all of this, but `ohmic_wasm` offers only `simulate`, which returns at the end. It needs
   a class beside it that holds a `Session` and a `PausedTransient`, applies the limits of the page to each slice, and hands out rows in the events that exist.

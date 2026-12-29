@@ -260,6 +260,26 @@ fn a_pause_without_a_change_is_as_accurate() {
     }
 }
 
+/// Neither does a resonance lose energy by them, as it would if each one were a corner, nor does a
+/// call that tells nothing count as a change.
+#[test]
+fn pauses_do_not_damp_a_resonance() {
+    let circuit = "I1 0 a pulse(0 1m 0 1n 1n 1u 1)\nV1 b 0 external\nR2 b 0 1k\nL1 a 0 1m\n\
+                   C1 a 0 1u\nR1 a 0 100k\n.tran 2u 20m";
+    let size = |slices: &Slices| {
+        let rows = slices.column("time").into_iter().zip(slices.column("v(a)"));
+        rows.filter(|(time, _)| *time > 18e-3).map(|(_, value)| value.abs()).fold(0.0, f64::max)
+    };
+    let known = size(&whole(circuit));
+    let mut slices = Slices::new(circuit);
+    for index in 1..=1000 {
+        slices.session.drive("v1", &[]).unwrap();
+        slices.go_until(f64::from(index) * 20e-6);
+    }
+    assert!(slices.waiting.is_none());
+    assert!((size(&slices) / known - 1.0).abs() < 1e-3, "{} of {known}", size(&slices));
+}
+
 #[test]
 fn a_program_disconnects_a_pin_and_connects_it_again() {
     let mut slices = Slices::new("Vpin a 0 dc 5 external\nR1 a 0 10k\nC1 a 0 1u\n.tran 10u 100m");
@@ -398,6 +418,25 @@ fn a_source_that_nobody_sets_gives_a_warning() {
         let table = sink.into_tables().remove(0);
         assert!((table.columns[1].last().unwrap() - level).abs() < 1e-9);
         session.drive("v1", &[(0.0, 3.0)]).unwrap();
+    }
+}
+
+/// A DC value counts more than what a program has set, as with every other waveform.
+#[test]
+fn a_driven_source_can_be_swept() {
+    let mut session = load("V1 a 0 external\nR1 a 0 1k\n.op\n.dc v1 0 3 1");
+    session.drive("v1", &[(0.0, 5.0)]).unwrap();
+    for (analysis, expected) in
+        session.analyses().to_vec().iter().zip([&[5.0][..], &[0.0, 1.0, 2.0, 3.0]])
+    {
+        let (mut sink, cancel) = (MemorySink::default(), CancelToken::default());
+        let mut warnings = Heard::default();
+        let mut run = Run { sink: &mut sink, observer: &mut warnings, cancel: &cancel };
+        session.run(analysis, &mut run).unwrap();
+        let table = sink.into_tables().remove(0);
+        let found = Signal::resolve(&table.info, "v(a)").unwrap().values(&table);
+        assert_eq!(found.len(), expected.len());
+        assert!(found.iter().zip(expected).all(|(a, b)| (a - b).abs() < 1e-9), "{found:?}");
     }
 }
 

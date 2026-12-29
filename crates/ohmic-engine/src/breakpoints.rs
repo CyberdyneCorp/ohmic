@@ -16,6 +16,8 @@ pub(crate) struct Breakpoints<'a> {
     extra: &'a [f64],
     /// Corners closer together than this are one.
     spacing: f64,
+    /// Whether the analysis only pauses at `stop`, which is no corner then.
+    pauses: bool,
 }
 
 impl<'a> Breakpoints<'a> {
@@ -26,7 +28,18 @@ impl<'a> Breakpoints<'a> {
         extra: &'a [f64],
         spacing: f64,
     ) -> Self {
-        Self { circuit, stop, extra, spacing }
+        Self { circuit, stop, extra, spacing, pauses: false }
+    }
+
+    /// The same corners for an analysis that pauses at `until`.
+    pub(crate) const fn pausing_at(self, until: f64) -> Self {
+        Self { stop: until, pauses: until < self.stop, ..self }
+    }
+
+    /// Whether `time`, which [`after`](Self::after) gave, is more than a pause.
+    pub(crate) fn is_corner(&self, time: f64) -> SimResult<bool> {
+        let spacing = self.spacing_at(time);
+        Ok(!self.pauses || time < self.stop || self.next(time - spacing)? <= time + spacing)
     }
 
     /// Where an analysis that pauses at `until` comes to: this time, or the end, which a time next
@@ -49,8 +62,14 @@ impl<'a> Breakpoints<'a> {
 
     /// The first corner that is distinctly after `time`, or `stop`.
     pub(crate) fn after(&self, time: f64) -> SimResult<f64> {
-        let distinct = time + self.spacing_at(time);
-        let mut next = self.stop;
+        let next = self.next(time + self.spacing_at(time))?.min(self.stop);
+        // A corner next to the end would leave a step too short to take.
+        Ok(if self.stop - next <= self.spacing_at(next) { self.stop } else { next })
+    }
+
+    /// The first corner after `distinct`, or infinity.
+    fn next(&self, distinct: f64) -> SimResult<f64> {
+        let mut next = f64::INFINITY;
         for extra in self.extra.iter().filter(|&&extra| extra > distinct) {
             next = next.min(*extra);
         }
@@ -67,7 +86,6 @@ impl<'a> Breakpoints<'a> {
             }
             next = next.min(corner);
         }
-        // A corner next to the end would leave a step too short to take.
-        Ok(if self.stop - next <= self.spacing_at(next) { self.stop } else { next })
+        Ok(next)
     }
 }

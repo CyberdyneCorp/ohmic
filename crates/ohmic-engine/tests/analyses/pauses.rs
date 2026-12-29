@@ -194,6 +194,29 @@ fn another_time_replaces_the_last_one() {
     assert!(!column(&rest, "time").contains(&0.05));
 }
 
+/// A pause at a corner, or so close to one that they count as the same, is a corner.
+#[test]
+fn a_pause_at_a_corner_changes_no_bit() {
+    let circuit = charge(&[0.0, 1e-3, 0.02, 0.021, 0.07, 0.0701]);
+    let (whole, _) = go(&circuit, None, &[], f64::INFINITY);
+    let (first, paused) = go_until(&circuit, None, 0.02).unwrap();
+    let (rest, _) = go_until(&circuit, paused, STOP).unwrap();
+    let joined: Vec<Vec<f64>> =
+        first.columns.iter().zip(rest.columns).map(|(a, b)| [&a[..], &b].concat()).collect();
+    assert!(joined == whole.columns);
+
+    let step_after = |until: f64| {
+        let paused = go_until(&circuit, None, until).unwrap().1;
+        let (rest, _) = go_until(&circuit, paused, STOP).unwrap();
+        column(&rest, "time")[0] - until
+    };
+    let at_corner = step_after(0.02);
+    for near in [0.02 * (1.0 - 1e-15), 0.02 * (1.0 + 1e-15)] {
+        assert!((step_after(near) / at_corner - 1.0).abs() < 1e-6, "{near}");
+    }
+    assert!(step_after(0.05) > 5.0 * at_corner);
+}
+
 #[test]
 fn pauses_between_corners_change_no_bit() {
     let circuit = charge(&[0.0, 1e-3, 0.02, 0.021, 0.07, 0.0701]);

@@ -296,7 +296,7 @@ with a switch to press. They take turns. The program says what its pins do in th
 slice, and the program reads the new voltages. All of it runs in one thread, also in WebAssembly, and digital modules take part.
 
 - A source written with `external` is a pin of the program: `Vpin a 0 external rser=30`, with 30 Ω in series.
-- `session.drive` tells it times and values, with straight lines between them. Every one of these times is hit exactly.
+- `session.drive` tells it times and values under its name in lower case, with straight lines between them. Every one of these times is hit exactly.
 - `session.set_resistance` changes its resistance between two slices. `f64::INFINITY` makes it an open pin.
 - `Pauses { until: Some(time), ..Pauses::default() }` lets the analysis go on until exactly that time.
 - `session.value` reads a result there, such as `v(out)`, `v(a,b)`, `i(vpin)` or the level of a digital node.
@@ -392,7 +392,8 @@ What to know about it:
 - **Many results.** `session.value` looks for the name each time. For a large circuit, resolve a `Signal` once for `session.transient_table()`, and
   read it from `session.last_row(&paused)`.
 
-A slice gives the accuracy of a run in one go, since its end is a corner like those of a source. It costs a few more points, see
+A slice gives the accuracy of a run in one go, and costs hardly more points. Where the program has changed something, by `drive` for instance, the time steps
+begin small again, as at a corner of a source. So call `drive` when a pin changes, not in every slice. See
 [the measurements](../performance.md#slices-of-a-transient-analysis).
 
 ## Stop a simulation

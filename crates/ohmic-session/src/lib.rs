@@ -467,7 +467,7 @@ impl Session {
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn run(&mut self, analysis: &AnalysisSpec, run: &mut Run<'_>) -> SimResult<()> {
-        self.drives.warn_about_others(&self.deck, run.observer);
+        self.warn_about_external(run.observer);
         if self.deck.stops_when_measured && matches!(analysis, AnalysisSpec::Tran { .. }) {
             return self.begin_transient(analysis, &mut Pauses::default(), run).map(|_| ());
         }
@@ -548,7 +548,8 @@ impl Session {
     /// was told before. In the beginning that is its DC value.
     ///
     /// Call it before an analysis, or while one waits. Every time is hit exactly. The points of the
-    /// past only count for what follows. An analysis that begins again needs all points again.
+    /// past only count for what follows. An analysis that begins again needs all points again, and
+    /// only one analysis of a session can wait: a second one needs a copy of the session.
     ///
     /// ```
     /// use ohmic_base::CancelToken;
@@ -572,6 +573,12 @@ impl Session {
     /// ```
     pub fn drive(&mut self, source: &str, points: &[(f64, f64)]) -> SimResult<()> {
         self.drives.add(&mut self.deck, source, points)
+    }
+
+    /// Warns about each source written with `external` that no program has set. [`run`](Self::run)
+    /// does so itself, but [`begin_transient`](Self::begin_transient) leaves time for it.
+    pub fn warn_about_external(&self, observer: &mut dyn Observer) {
+        self.drives.warn_about_others(&self.deck, observer);
     }
 
     /// Changes the resistance in series with a voltage source written with `external`, which is

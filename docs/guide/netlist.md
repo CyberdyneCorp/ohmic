@@ -384,7 +384,7 @@ response in time that begins after its cause. Use `laplace` with a function of `
 | `am(vo vmo vma fm fc td phasem phasec)` | Amplitude modulation: `vo + (vmo + vma sin(fm)) sin(fc)`. Zero until `td` |
 | `trnoise(na ts nalpha namp rtsam rtscapt rtsemt)` | Noise with a new value every `ts`: white with deviation `na`, `1/f^nalpha` of size `namp`, and jumps of height `rtsam` with mean times `rtscapt` off and `rtsemt` on |
 | `trrandom(type ts td p1 p2)` | A value held for `ts`. Type 1 is even between `p2-p1` and `p2+p1`, 2 Gaussian with deviation `p1` and mean `p2`, 3 exponential with mean `p1`, 4 Poisson with mean `p1`; 3 and 4 add `p2` |
-| `external` | A program that has Ohmic as a library sets the value while the analysis waits, see [Step by step beside another program](../library/running.md#step-by-step-beside-another-program). Until then, and in `ohmic run`, the source has its DC value. A voltage source takes a resistance in series: `rser=30` |
+| `external` | A program that has Ohmic as a library sets the value while the analysis waits, see [Step by step beside another program](../library/running.md#step-by-step-beside-another-program). Until then, and in `ohmic run`, the source has its DC value. A voltage source takes a resistance in series, without noise: `rser=30` |
 
 A source without a DC value uses its waveform at time zero. `trnoise` and `trrandom` add to the DC value
 instead, and have an effect only in `.tran`. Their values belong to the name of the source, so results repeat.
