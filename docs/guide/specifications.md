@@ -34,7 +34,7 @@ The specification stands beside it and names it:
 
 `ohmic verify divider.spec` prints:
 
-```text output=divider.spec
+```text output
 Sensor supply
   result  limit  required                worst      margin  where
   pass    level  3.2 V to 3.5 V      3.26667 V  66.6667 mV  condition 1 (supply=4.9, temper=-20)
@@ -101,7 +101,7 @@ for many such circuits:
 .samples 2000 seed=1
 ```
 
-```text output=yield.spec
+```text output
 Sensor supply with resistors of 1 %
   result  limit  required                 worst       margin  where
   pass    level  3.2 V to 3.5 V       3.21706 V   17.0561 mV  sample 220, condition 1 (board: supply=4.9, spread=1)
@@ -161,7 +161,7 @@ Without `.samples`, a netlist with random functions gives one random circuit und
 | `-o`, `--output FILE` | Write the results to a `.json` file, a `.csv` file with a row for each limit under each condition, or an `.xml` file in the format of JUnit, which CI servers show. Repeat it for several files |
 | `--json` | Print the JSON in place of the text |
 | `--points FILE` | Write a CSV file with the measured values of every point, for a histogram. A measurement with the name of another column appears as `meas(name)` |
-| `--waveforms FILE` | Write a [raw file](command-line.md#output-files) with the waveforms of every point. It is large with many points |
+| `--waveforms FILE` | Write a [raw file](command-line.md#output) with the waveforms of every point. It is large with many points |
 | `--condition N`, `--sample N` | Run only this condition or this sample |
 | `--seed N` | Take another seed |
 | `-j`, `--jobs N` | Threads. 0, the default, uses every core. The results do not depend on it |

@@ -1,7 +1,6 @@
 //! The answer to a specification as text for people.
 
 use std::fmt::Write as _;
-use std::path::Path;
 
 use ohmic_session::verify::{
     Finding, LimitReport, Report, Requirement, Sampling, Stop, Tally, Verdict, Verification, Yield,
@@ -72,7 +71,9 @@ fn table(rows: &[Vec<String>], right: &[usize]) -> String {
 }
 
 /// Everything that `ohmic verify` prints.
-pub(crate) fn report(path: &Path, verification: &Verification, report: &Report) -> String {
+///
+/// `again` is the specification, with the options that its results depend on, as in a command.
+pub(crate) fn report(again: &str, verification: &Verification, report: &Report) -> String {
     let title = verification.title().trim();
     let mut out = String::new();
     if !title.is_empty() {
@@ -96,7 +97,7 @@ pub(crate) fn report(path: &Path, verification: &Verification, report: &Report) 
     let missed = tested().filter(|(_, _, verdict)| *verdict == Verdict::Miss).count();
     out.push_str(&colored(&conclusion(report, missed, tested().count())));
     if report.verdict == Verdict::Miss {
-        out.push_str(&advice(path, report));
+        out.push_str(&advice(again, report));
     }
     out
 }
@@ -258,15 +259,13 @@ fn conclusion(report: &Report, missed: usize, tested: usize) -> String {
 }
 
 /// How to look at the worst point of the first missed limit.
-fn advice(path: &Path, report: &Report) -> String {
+fn advice(again: &str, report: &Report) -> String {
     let missed = report.limits.iter().filter(|limit| limit.verdict == Some(Verdict::Miss));
     let Some(worst) = missed.filter_map(LimitReport::worst).next() else { return String::new() };
     let sample = worst.sample.map_or_else(String::new, |sample| format!(" --sample {sample}"));
     let number = worst.condition + 1;
-    let path = path.display().to_string();
-    let path = if path.contains(char::is_whitespace) { format!("\"{path}\"") } else { path };
     format!(
-        "To look at the worst point: ohmic verify {path} --condition {number}{sample} --waveforms worst.raw\n"
+        "To look at the worst point: ohmic verify {again} --condition {number}{sample} --waveforms worst.raw\n"
     )
 }
 

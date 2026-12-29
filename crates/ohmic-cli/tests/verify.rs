@@ -50,6 +50,18 @@ fn a_filter_has_the_yield_of_its_calculation() {
     assert!(low < 97.4213 && 97.4213 < high && high - low < 1.1, "{line:?}");
     assert_eq!(verify(&[FILTER, "--jobs", "1"]).1, out);
     assert_ne!(verify(&[FILTER, "--seed", "2"]).1, out);
+    // The worst sample can be run again, with the same seed.
+    let path = files(
+        "seeded",
+        ".samples 50\n.limit x min=1",
+        "V1 a 0 {agauss(1, 1, 1)}\n.op\n.meas op x find v(a)",
+    );
+    let out = verify(&[&path, "--seed", "2"]).1;
+    let worst = words(&out, "MISSED  x")[4..].join(" ");
+    let hint = words(&out, "To look at the worst point: ohmic verify");
+    let (command, _) = hint[8..].split_at(hint.len() - 10);
+    let again = verify(command).1;
+    assert_eq!(words(&again, "MISSED  x")[4..].join(" "), worst, "{command:?}");
 }
 
 #[test]
@@ -162,26 +174,27 @@ fn a_point_without_convergence_is_named() {
     assert!(out.contains("  condition 1 (r=1): op: "), "{out}");
 }
 
-/// Every block `file=` of the guide is a file, and every block `output=` is what the program prints
-/// for a specification among them.
+/// Every block `file=` of the guide is a file, and every block `text output` is what the program
+/// prints for the specification above it.
 #[test]
 fn the_guide_shows_what_the_program_prints() {
     let page = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/guide/specifications.md");
     let text = std::fs::read_to_string(page).unwrap();
-    let mut shown = 0;
+    let (mut shown, mut specification) = (0, "");
     let folder = scratch("guide");
     std::fs::create_dir_all(&folder).unwrap();
     for block in text.split("\n```").filter(|block| !block.starts_with('\n')) {
         let (first, content) = block.split_once('\n').unwrap_or_default();
         if let Some((_, name)) = first.split_once(" file=") {
             std::fs::write(folder.join(name), format!("{content}\n")).unwrap();
-        } else if let Some((_, name)) = first.split_once(" output=") {
+            specification = name;
+        } else if first == "text output" {
             let program = Command::new(env!("CARGO_BIN_EXE_ohmic"))
                 .current_dir(&folder)
-                .args(["verify", name])
+                .args(["verify", specification])
                 .output()
                 .unwrap();
-            assert_eq!(String::from_utf8_lossy(&program.stdout), format!("{content}\n"), "{name}");
+            assert_eq!(String::from_utf8_lossy(&program.stdout), format!("{content}\n"));
             shown += 1;
         }
     }
