@@ -192,7 +192,7 @@ endmodule
 A ramp counts the codes
 .hdl "ramp.vams"
 N1 ramp sigma=0.02 seed=3
-.tran 100n 1m
+.tran 100n 10m
 .print tran v(n1#dut.hold) v(n1#dut.dac)
 .end
 ```

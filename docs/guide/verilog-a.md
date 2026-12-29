@@ -281,7 +281,8 @@ end
 - **Draw at an event.** What `@(initial_step)`, `analog initial` or a declaration draws stays for the whole analysis, and works in all of them.
   In a declaration the seed must be a parameter or a constant. An event such as `timer` draws one number each time, whatever the steps around it are.
 - **Outside of an event** each point in time has a new number, and Ohmic warns: how often that is depends on the time steps, so it is no noise with a known
-  spectrum. Operating points, `.dc` and small signals use up none and share the first. A seed that is calculated from the solution is an error there.
+  spectrum. Operating points, `.dc` and small signals use up none and share the first, unless the model
+  itself assigns to the seed there, as in `s = $random(s)`. A seed that is calculated from the solution is an error there.
 - **Limits.** `start` lies below `end`, and means, degrees and stages above zero, as the standard asks. A mean of `$rdist_poisson` and the stages end at 500, and
   degrees of freedom at 10000. The last argument `"global"` or `"instance"` is for a `paramset`, which is not supported.
 
