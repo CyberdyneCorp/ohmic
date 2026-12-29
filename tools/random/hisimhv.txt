@@ -23,7 +23,6 @@ choose sa - - - 2e-6
 choose sb - - - 1.5e-6
 choose sd - - - 1e-6
 choose nsubcdfm - - - 2e17
-choose corg - - - 1
 choose rbpb - - 100
 choose rbpd - - 200
 choose ngcon - - - 2
@@ -55,6 +54,8 @@ pick coflick 1
 pick cothrml 1
 pick coign 1
 pick codfm 1
+# A `corg` of the element alone leaves the gate of ngspice open.
+pick corg 1
 pick corbnet 1
 pick bb 1 1.5 2
 vary tnom 0 60

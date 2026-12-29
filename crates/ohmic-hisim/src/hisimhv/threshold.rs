@@ -108,7 +108,13 @@ impl Law {
         let least = Dual::constant(2.0 * threshold.abs());
         let other = self.p.vfbc - volts.given - threshold + plain.qme2;
         let least = if other.value > least.value { other } else { least };
-        let inverse = upper((above + SMALL).recip(), least.recip(), THICKNESS_BEND);
+        // Far above the limit the slope would be the product of rounding errors and of
+        // the square of a huge number.
+        let inverse = if above.value * least.value < 1e-6 {
+            least.recip()
+        } else {
+            upper((above + SMALL).recip(), least.recip(), THICKNESS_BEND)
+        };
         let added = plain.qme1 * inverse + plain.qme3;
         if added.value * 1e12 < plain.tox {
             return Dual::constant(size.oxide);

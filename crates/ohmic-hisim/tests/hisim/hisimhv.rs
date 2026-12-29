@@ -141,6 +141,19 @@ fn matrices_are_the_derivatives_of_currents_and_charges() {
     }
 }
 
+/// The formula for the thickness of the layer divides by a voltage that is nearly zero
+/// here, and its slope was the rounding error of that: 12 pF in place of 22 fF.
+#[test]
+fn the_capacitance_of_an_empty_channel_is_no_rounding_error() {
+    let card = "nmos level=73 xldld=0.1u tox=12n nsubc=1e17 qme1=5e-12";
+    let transistor = Transistor::load("w=3.2u l=2u", card).unwrap();
+    for step in 0..200 {
+        let (_, loads) = transistor.solve([14.6, -5.0 + 1e-2 * f64::from(step), -0.1, -2.0]);
+        let farads = loads.c[2][2];
+        assert!((5e-15..1e-13).contains(&farads), "{farads:e} F at step {step}");
+    }
+}
+
 #[test]
 fn everything_stays_finite_at_extreme_bias() {
     for variant in VARIANTS {
