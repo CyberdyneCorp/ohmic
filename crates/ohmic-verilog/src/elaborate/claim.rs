@@ -36,7 +36,8 @@ impl Elaborator<'_> {
         arguments: &[Option<Expr>],
         when: Moment,
     ) -> Checked<Option<Op>> {
-        let Some(severity) = severity(&word.text).filter(|_| self.around.is_system) else {
+        let has_severities = self.around.is_system || self.around.is_mixed;
+        let Some(severity) = severity(&word.text).filter(|_| has_severities) else {
             return Ok(None);
         };
         let mut arguments = arguments;

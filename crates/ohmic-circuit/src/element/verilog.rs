@@ -246,8 +246,9 @@ impl Elaborator {
             _ => format!("`{name}` with {width} bits"),
         };
         let all = || ports.iter().map(shown).collect::<Vec<_>>().join(", ");
-        if count == 0 {
-            let message = format!("the module `{}` has no ports", design.name());
+        if count == 0 && !nodes.words.is_empty() {
+            let message =
+                format!("the module `{}` has no ports, so no nodes belong here", design.name());
             self.scopes.error(code::WRONG_PORTS, message, parts.span);
             return None;
         }

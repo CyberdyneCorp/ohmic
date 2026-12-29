@@ -80,6 +80,9 @@ begins 55 ns after 5 µs, as the clock needs 5 ns to its middle and the ramp has
 - A `.vams` file with nothing but analog modules is read as Verilog-A, whose modules need a `.model`. Analog code that waits for
   `posedge` or `negedge`, or a port of `logic` or another discrete discipline, is enough to make a module mixed.
 - `m` other than 1 is an error for these modules. Place several.
+- A module without ports takes no nodes: `N1 testbench`. Its inner nodes have the names `v(n1#node)`.
+- `$info`, `$warning`, `$error` and `$fatal` work in both halves. After an `$error` the run has failed, and `ohmic run` ends with exit code 1, as
+  [in SystemVerilog](systemverilog.md#test-benches). So a test bench can report its result to a script.
 
 `examples/mixed_converter.cir` with `examples/mixed_converter.vams` is a larger example: a converter with 8 bits, made of a comparator with both
 halves, digital logic and an analog output, around a capacitor array of SPICE elements. The

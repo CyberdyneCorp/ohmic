@@ -35,8 +35,12 @@ the crates. All crates have the same version.
 - MOSFETs of level 73: HiSIM_HV 2.2.0 of the same authors, for high voltages, with the drift region, self-heating, and nodes for the substrate and the
   temperature. Version 1.2.4 is left out for its terms.
 
+- `$info`, `$warning`, `$error` and `$fatal` in the digital half of a `.vams` file, as in SystemVerilog.
+- Modules without ports, such as test benches, can stand in a netlist: `N1 testbench`.
+
 ### Changed
 
+- `$error` in Verilog-A no longer ends the analysis. The run fails with exit code 1, as after an `$error` in SystemVerilog.
 - Scripts and Verilog modules write files only in the folder of their netlist and those inside it. `--allow-write` of `ohmic run` and `ohmic sweep` allows
   every place, as before. In `ohmic-control`, `Permissions` has `writes` in place of `protected`.
 - A `.print` without the name of an analysis is left out with a warning, as in ngspice, and is no longer an error.
@@ -53,6 +57,9 @@ the crates. All crates have the same version.
 
 ### Fixed
 
+- A variable of a Verilog-A model that `@(initial_step)` and ordinary statements set forgot its value from point to point, against the guide. It keeps it
+  now. A variable that no event sets still begins anew at each point, and there is a warning if that changes a result, see
+  [the guide](docs/guide/verilog-a.md#variables-with-a-memory).
 - A transient analysis could stop with "time step too small" when a large gain made the last digit of a voltage larger than `abstol` allows, as in some
   models of operational amplifiers.
 - `.hb` did not converge for circuits with several integrals of Verilog-A models, `idt`, because of rounding errors.

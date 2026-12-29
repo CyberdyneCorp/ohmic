@@ -341,6 +341,35 @@ fn a_variable_belongs_to_one_half() {
     assert_eq!(problems(own), expected);
 }
 
+/// A test bench has no ports, and an ordinary module may have none either.
+#[test]
+fn a_module_without_ports_can_be_placed() {
+    let bench = "module bench; electrical a; ground g; electrical g; reg d; real seen;
+        analog begin V(a, g) <+ transition(d, 0, 1n); end
+        initial begin d = 0; #100 d = 1; #100 seen = V(a, g);
+            if (seen != 1) $error(\"%g\", seen); $warning(\"checked\"); $info(\"done\"); $finish; end
+        endmodule";
+    let found = run(bench, ".hdl own.vams\nN1 bench\n.tran 10n 1u");
+    let texts: Vec<_> = found.warnings.iter().map(ToString::to_string).collect();
+    assert!(texts.len() == 1 && texts[0].contains("checked"), "{texts:?}");
+    assert_close(last(&found, "v(n1#a)"), 1.0, 1e-9);
+    assert_eq!(*found.tables[0].columns[0].last().unwrap(), 200e-9);
+    let found = run(&bench.replace("d = 1", "d = 0"), ".hdl own.vams\nN1 bench\n.tran 10n 1u");
+    assert!(found.warnings[0].is_failure(), "{:?}", found.warnings);
+
+    let analog = "module alone; electrical a; ground g; electrical g;
+        analog V(a, g) <+ 2; endmodule";
+    assert_eq!(last(&run(analog, ".hdl own.vams\n.model m alone\nN1 m\n.op"), "v(n1#a)"), 2.0);
+    // Terminals of others may be left out, but not all of them.
+    let open = analog.replace("alone;", "alone(b); inout b; electrical b;");
+    let deck = |nodes: &str| {
+        format!("test\n.hdl own.vams\n.model m alone\nR1 a 0 1k\nN1 {nodes} m\n.op\n.end\n")
+    };
+    // Both have a warning about the `timescale of the head.
+    assert_eq!(problems_of(&load(&open, deck("a")).1).len(), 1);
+    assert_eq!(problems_of(&load(&open, deck("")).1).len(), 2);
+}
+
 #[test]
 fn wrong_modules_have_messages_with_a_place() {
     let head = "module m(a, d); inout a; output d; electrical a; reg d; initial d = 0;\n";

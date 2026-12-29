@@ -440,7 +440,10 @@ fn mistakes_have_their_place() {
             "E0603 `vhigh` is a voltage of the pins here, so the parameter \
                            `vhigh` of the module cannot be set deck.cir:4:18",
         ),
-        ("N1 closed", "E0609 the module `closed` has no ports deck.cir:4:1"),
+        (
+            "N1 a closed",
+            "E0609 the module `closed` has no ports, so no nodes belong here deck.cir:4:1",
+        ),
         (
             "N1 a b inverter",
             "E0606 the files of `.hdl` have several modules `inverter`; netlists \
