@@ -120,7 +120,7 @@ const RESULTS: Row[] = [
   [
     "print",
     ".print analysis v(out) ...",
-    "Marks signals of one analysis as the wanted ones. Also vm, vdb, vp, vr and vi of complex values, and expressions such as db(v(a)/v(b)) or @m1[gm]*2.",
+    "Marks signals of one analysis as the wanted ones. Also vm, vdb, vp, vr and vi of complex values, and expressions such as db(v(a)/v(b)), @m1[gm]*2 or name=par('2*v(a)').",
     ".print ${tran} v(${out})",
   ],
   ["plot", ".plot analysis v(out) ...", "The same as .print.", ".plot ${tran} v(${out})"],

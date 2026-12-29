@@ -32,6 +32,9 @@ Some statements have a second name with the same meaning:
 `.lin`, `.ako` and `.savebias` ask for something that Ohmic cannot do, so they are errors; `.data`, `.alter` and `.del` work in [netlists for HSPICE](analyses.md#tables-and-sweeps-of-hspice). For a Fourier analysis use `.four`, and for
 random variations [`ohmic sweep`](command-line.md#sweeps) or a [script](scripts.md#random-circuits).
 
+A `.print` or `.plot` without the name of an analysis is left out with a warning, as in ngspice. `.print tran twice=par('2*v(out)')` gives an
+expression a name.
+
 If an element, an instance, a model or `.options` gives a parameter twice, or `.ic` or `.nodeset` a node, the last value counts, and a warning
 says so.
 
@@ -126,7 +129,7 @@ lists the parameters of each.
 | Expression source | `B1 + - v={expression}` or `i={expression}` |
 | GaAs transistor of PSpice | `B1 d g s model [area] [m= temp= dtemp=]`, in [netlists for PSpice](dialects.md) only; see [GASFET](#gaas-transistors-of-pspice) |
 | Switch | `S1 a b c+ c- model [on\|off]`, `W1 a b Vname model [on\|off]`. The last word is the state it starts from, which counts between the two thresholds |
-| Diode | `D1 anode cathode model [area] [pj=]`; at level 3 also `w= l=`, which together give area and perimeter |
+| Diode | `D1 anode cathode model [area] [pj=]`; `D1 anode cathode tj model thermal` with `rth0` and `cth0` on the card heats itself, and `tj` is its rise in kelvin; at level 3 also `w= l=`, which together give area and perimeter |
 | Bipolar transistor | `Q1 c b e [substrate [temperature]] model [area]` |
 | JFET | `J1 d g s model [area]` |
 | MESFET | `Z1 d g s model [area] [m= off ic=vds,vgs]`; at levels 2 to 4 `Z1 d g s model w= l= [m= ts= td= dtemp=]` |

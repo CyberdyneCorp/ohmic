@@ -1,13 +1,13 @@
 # Differences from ngspice
 
 Most netlists for the supported elements and analyses run unchanged. This page lists what does not. Another one shows what becomes of
-each of the [example netlists of ngspice](../ngspice-examples.md).
+each of the [example netlists of ngspice](../ngspice-examples.md), and a third one goes through [its manual](../ngspice-manual.md) item by item.
 
 ## Not supported
 
 These are errors that name the statement, unless noted.
 
-- In [scripts](scripts.md): drawing, text in backquotes, and less common commands.
+- In [scripts](scripts.md): drawing, text in backquotes, and less common commands, such as `show`, `trace`, `snsave` and `snload`.
 - The XSPICE code models `d_process`, which starts another program, and `d_cosim`, which loads machine code. A
   [digital module in Verilog](verilog.md) needs neither. Ohmic has the [others](mixed-signal.md), without
   `model=1` of `mlin`, `model=2` and `3` of `cpmlin` and `msopen_model=2`, which have no published meaning there.
@@ -330,6 +330,9 @@ they start depends on the time steps, in ngspice as well. These differ:
 | `log10` of a complex number | The imaginary part is that of `ln` | Both parts divided by ln 10 |
 | `unwrap` with `units=degrees` | The first value stays in radians | Degrees |
 | `ifft(fft(x))` | Mixes in an imaginary part | `x`, as real numbers |
+| `spec` | Moves the first frequency to a multiple of the step, and is wrong when the time is no multiple of 1/step | The frequencies asked for |
+| `linearize` beyond the last time | Values without meaning | The last value, with a warning |
+| `shellstatus` | 256 for a program that ends with 1 | 1 |
 | `mtimeavg(x)` | Not a mean: a constant 1 gave 1.4 with the usual window, and 2.2 with half of it | The mean over the window |
 | `psd` | Its total counts the window: 1.5 times too much for white noise with the usual one. It also counts the zeros that fill the samples up to a power of two: 1.28 times too much for 401 samples | The density of the signal. Both agree without a window and with a power of two |
 | `cutout` | Leaves out the last row | Keeps every row up to `cut-tstop` |
@@ -345,6 +348,7 @@ they start depends on the time steps, in ngspice as well. These differ:
 | `circbyline` without `.end` | Nothing happens | Error |
 | `wrs2p` | Seven digits | All digits |
 | Titles | In lower case | As written |
+| Dates | Local time | UTC, and they say so |
 
 `==`, `!=`, `&&`, `||` and `**` also work in the expressions of scripts, where ngspice reports an error.
 

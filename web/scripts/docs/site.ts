@@ -48,6 +48,7 @@ const PROJECT: [file: string, short: string][] = [
   ["performance.md", "Performance"],
   ["gpu.md", "GPU"],
   ["ngspice-examples.md", "The examples of ngspice"],
+  ["ngspice-manual.md", "The manual of ngspice"],
   ["plan.md", "Plan and roadmap"],
 ];
 

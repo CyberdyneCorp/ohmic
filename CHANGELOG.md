@@ -3,6 +3,30 @@
 Versions follow [semantic versioning](https://semver.org). Before 1.0 a change of the second number, as from 0.1 to 0.2, may break programs that use
 the crates. All crates have the same version.
 
+## Unreleased
+
+### Added
+
+- The [manual of ngspice, item by item](docs/ngspice-manual.md): what Ohmic does with each element, statement, command, variable and code model, checked by
+  small netlists in both programs.
+- Scripts: `stop`, `resume`, `step`, `status` and `delete` for transient analyses; `spec`, `diff`, `alias`, `begin`, `strstr`, `strslice`, `shift`,
+  `wrnodev`, `linearize np=`, the forms of `alter` and `altermod` without equal signs, and the variables `noclobber`, `sourcepath`, `measureprec`, `nosort` and
+  `rawfile`.
+- Diodes that heat themselves, with a third node and `thermal`.
+- `par('...')` in `.meas`, and with a name in `.print`, `.plot`, `.save` and `.four`.
+- The options `rshunt`, `cshunt`, `rseries`, `defl`, `defw`, `defad` and `defas`. They had no effect before.
+
+### Changed
+
+- A `.print` without the name of an analysis is left out with a warning, as in ngspice, and is no longer an error.
+- The dates of results of scripts say that they are in UTC.
+- Variables that change results in ngspice and nothing here give a warning in scripts.
+
+### Fixed
+
+- A transient analysis could stop with "time step too small" when a large gain made the last digit of a voltage larger than `abstol` allows, as in some
+  models of operational amplifiers.
+
 ## 0.1.0
 
 The first version. It is an early one: check results that matter with a second simulator or a measurement. Ohmic has not been compared with

@@ -159,12 +159,12 @@ const ROWS: Row[] = [
   [
     "d",
     "Diode",
-    "D1 anode cathode model [area]",
-    "A junction diode. w and l count with a model of level 3 only, where they give area and pj. With a model of type numd it is simulated from its doping, and takes area, m, temp and dtemp.",
+    "D1 anode cathode [tj] model [area] [thermal]",
+    "A junction diode. With thermal it heats itself, and tj is the rise in kelvin. w and l count with a model of level 3 only, where they give area and pj. With a model of type numd it is simulated from its doping, and takes area, m, temp and dtemp.",
     "D${1} ${anode} ${cathode} ${model}",
     2,
     "d",
-    "area pj w l m ic temp dtemp",
+    "area pj w l m ic temp dtemp thermal",
   ],
   [
     "q",
