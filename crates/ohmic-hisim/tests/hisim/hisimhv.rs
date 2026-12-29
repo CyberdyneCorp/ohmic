@@ -302,6 +302,8 @@ fn only_parameters_without_an_effect_give_a_warning() {
     assert_eq!(warnings("", "nsubc=1e17 cogidl=1 gidl1=2 rdrcx=0.1"), Vec::<String>::new());
     assert_eq!(warnings("", "coselfheat=1 rth0=0.1 cth0=1e-7"), Vec::<String>::new());
     assert_eq!(warnings("coselfheat=1", "rth0=0.1 cth0=1e-7"), Vec::<String>::new());
+    assert_eq!(warnings("", "pzadd0=0.02"), Vec::<String>::new());
+    assert_eq!(warnings("", "cordrift=0 coadov=0 rd=1e-3 loverld=2e-6"), Vec::<String>::new());
     assert_eq!(warnings("", "cordrift=0 rd=1e-3 rd22=-1 rsh=10"), Vec::<String>::new());
     for (instance, card, name) in [
         ("", "scp22=0.1", "`scp22`"),

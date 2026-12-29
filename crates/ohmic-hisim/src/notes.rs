@@ -5,8 +5,9 @@ use std::collections::{HashMap, HashSet};
 use ohmic_device::{BuildWarning, ElementSpec, ModelCard, ParamSet, ParamValue};
 use ohmic_models::kit::{Reader, note_unread};
 
-/// Parameters that only count with some switch, and that switch in words.
-pub(crate) type Group = (&'static [&'static str], &'static str);
+/// Parameters that only count with some switch, with spaces between, and that switch in
+/// words.
+pub(crate) type Group = (&'static str, &'static str);
 
 /// What a user is told about the values of a card or an element: the name of a
 /// parameter, and a sentence.
@@ -19,17 +20,17 @@ fn belongs(given: &str, name: &str) -> bool {
 }
 
 /// Those of `names` that `params` give for any size, but for zeros.
-fn given<'a>(params: &'a ParamSet, names: &[&str]) -> Vec<&'a str> {
+fn given<'a>(params: &'a ParamSet, names: &str) -> Vec<&'a str> {
     params
         .iter()
         .filter(|(_, value)| **value != ParamValue::Number(0.0))
         .map(|(given, _)| given)
-        .filter(|given| names.iter().any(|name| belongs(given, name)))
+        .filter(|given| names.split_whitespace().any(|name| belongs(given, name)))
         .collect()
 }
 
 /// Whether `params` give one of `names` for any size, but for zeros.
-pub(crate) fn gives_any(params: &ParamSet, names: &[&str]) -> bool {
+pub(crate) fn gives_any(params: &ParamSet, names: &str) -> bool {
     !given(params, names).is_empty()
 }
 
@@ -93,12 +94,12 @@ pub(crate) fn idle_on_element(
     has_gate: bool,
     has_substrate: bool,
     varies: bool,
-    substrate: &'static [&'static str],
+    substrate: &'static str,
 ) -> Vec<Group> {
     let groups: [(bool, Group); 3] = [
-        (has_gate, (&["ngcon", "xgw", "xgl"], "only with `corg` = 1 and `rshg` above zero")),
+        (has_gate, ("ngcon xgw xgl", "only with `corg` = 1 and `rshg` above zero")),
         (has_substrate, (substrate, "only with `corbnet` = 1")),
-        (varies, (&["nsubcdfm", "mphdfm"], "only with `codfm` = 1")),
+        (varies, ("nsubcdfm mphdfm", "only with `codfm` = 1")),
     ];
     groups.into_iter().filter(|(counts, _)| !counts).map(|(_, group)| group).collect()
 }

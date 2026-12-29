@@ -168,7 +168,7 @@ impl Transistor {
     pub(super) fn idle_on_element(&self) -> Vec<Group> {
         let [has_gate, has_substrate, ..] = self.switches();
         let mut idle =
-            idle_on_element(has_gate, has_substrate, self.card.choices.variation, &SUBSTRATE);
+            idle_on_element(has_gate, has_substrate, self.card.choices.variation, "rbpb rbpd rbps");
         idle.extend(IDLE);
         idle
     }

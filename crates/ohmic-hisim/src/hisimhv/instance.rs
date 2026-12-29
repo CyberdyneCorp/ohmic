@@ -59,8 +59,8 @@ pub(super) const OWN: [&str; 7] =
 
 /// Parameters of an element that the model has, but does not use.
 pub(super) const IDLE: [Group; 2] = [
-    (&["subld1", "subld2"], "only those of the model card count"),
-    (&["rbdb", "rbsb"], "the model has no such resistances"),
+    ("subld1 subld2", "only those of the model card count"),
+    ("rbdb rbsb", "the model has no such resistances"),
 ];
 
 /// `l` in metres when the element does not give it.
@@ -107,8 +107,8 @@ impl Instance {
         for (value, name) in own.iter_mut().zip(OWN) {
             *value = r.number(&[name])?;
         }
-        for name in IDLE.iter().flat_map(|(names, _)| *names) {
-            r.number(&[*name])?;
+        for name in IDLE.iter().flat_map(|(names, _)| names.split_whitespace()) {
+            r.number(&[name])?;
         }
         let mut channel = Channel::bare(r)?;
         if r.number(&["l"])?.is_none() {

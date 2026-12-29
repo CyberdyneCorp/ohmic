@@ -181,7 +181,12 @@ impl Transistor {
     /// Parameters of the element that have no effect.
     pub(super) fn idle_on_element(&self) -> Vec<Group> {
         let [has_gate, has_substrate] = self.switches();
-        idle_on_element(has_gate, has_substrate, self.card.choices.variation, &SUBSTRATE)
+        idle_on_element(
+            has_gate,
+            has_substrate,
+            self.card.choices.variation,
+            "rbpb rbpd rbps rbdb rbsb",
+        )
     }
 
     fn refresh(&mut self) -> SimResult<()> {

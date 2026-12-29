@@ -191,35 +191,76 @@ fn sized_in_metres(p: &mut Sized) {
 /// Parameters that count with a switch that the element may set, too: `corg` and
 /// `corbnet`.
 pub(super) const BY_ELEMENT: [Group; 2] = [
-    (&["rshg"], "only with `corg` = 1"),
-    (&["rbpb", "rbpd", "rbps", "rbdb", "rbsb", "gbmin"], "only with `corbnet` = 1"),
+    ("rshg", "only with `corg` = 1"),
+    ("rbpb rbpd rbps rbdb rbsb gbmin", "only with `corbnet` = 1"),
 ];
 
 /// What has no effect with these switches, and why.
-#[rustfmt::skip]
 fn note_idle(remarks: &mut Remarks, params: &ParamSet, choices: &Choices) {
     let mut add = |applies: bool, group: Group| {
         if applies {
             remarks.idle(params, group);
         }
     };
-    add(true, (&["coiprv", "copprv", "bypass", "byptol", "info", "noise", "show", "depvtmp"], "the results do not depend on it"));
-    add(choices.reciprocal, (&["sc2", "scp2", "sc4", "coqy", "bs1", "bs2"], "only with `corecip` = 0"));
-    add(choices.depletion, (&["corecip", "coisti", "cothrml", "coign", "ibpc1"], "only with `codep` = 0"));
-    add(!choices.depletion, (&["ndepm", "ndepml", "ndepmlp", "tndep", "depleak", "depleakl", "depleaklp", "depeta", "depmue0", "depmue0l", "depmue0lp", "depmue1", "depmue1l", "depmue1lp", "depmueback0", "depmueback0l", "depmueback0lp", "depmueback1", "depmueback1l", "depmueback1lp", "depmueph0", "depmueph1", "depvmax", "depvmaxl", "depvmaxlp", "depvdsef1", "depvdsef1l", "depvdsef1lp", "depvdsef2", "depvdsef2l", "depvdsef2lp", "depbb", "depmuetmp"], "only with `codep` = 1"));
-    add(choices.induced && !choices.thermal, (&["coign"], "only with `cothrml` = 1"));
-    add(choices.resistances == Resistances::None, (&["rs", "rd", "rsh"], "only with `corsrd` = 1, 2 or -1"));
-    add(!choices.impact, (&["sub1", "sub1l", "sub1lp", "sub2", "sub2l", "svds", "svgs", "svgsl", "svgslp", "svgsw", "svgswp", "svbs", "svbsl", "svbslp", "slg", "slgl", "slglp", "ibpc1", "ibpc2"], "only with `coisub` = 1"));
-    add(!choices.tunnelling, (&["gleak1", "gleak2", "gleak3", "gleak4", "gleak5", "gleak6", "gleak7", "glksd1", "glksd2", "glksd3", "glkb1", "glkb2", "glkb3", "pzadd0"], "only with `coiigs` = 1"));
-    add(!choices.surface_leakage, (&["gidl1", "gidl2", "gidl3", "gidl4", "gidl5", "gidl6", "gidl7"], "only with `cogidl` = 1"));
-    add(!choices.tunnelling && !choices.surface_leakage, (&["egig", "igtemp2", "igtemp3"], "only with `coiigs` = 1 or `cogidl` = 1"));
-    add(!choices.flicker, (&["cit", "falph", "nfalp", "nftrp"], "only with `coflick` = 1"));
-    add(!choices.isolation, (&["nsti", "scsti1", "scsti2", "vdsti", "vthsti", "wsti", "wstil", "wstilp", "wstiw", "wstiwp", "wl1", "wl1p"], "only with `coisti` = 1"));
-    add(!choices.variation, (&["mphdfm"], "only with `codfm` = 1"));
-    add(!choices.lags, (&["dly1", "dly2", "dly3"], "only with `conqs` = 1"));
-    add(!choices.lateral, (&["xqy", "xqy1", "xqy2", "qyrat"], "only with `coqy` = 1 and `corecip` = 0"));
-    add(!choices.adds_overlap, (&["cgbo", "cgdo", "cgso", "lover", "nover", "vfbover", "tpoly"], "only with `coadov` = 1"));
-    add(choices.adds_overlap && !choices.overlap, (&["nover", "vfbover"], "only with `coovlp` = 1"));
+    add(
+        true,
+        ("coiprv copprv bypass byptol info noise show depvtmp", "the results do not depend on it"),
+    );
+    add(choices.reciprocal, ("sc2 scp2 sc4 coqy bs1 bs2", "only with `corecip` = 0"));
+    add(choices.depletion, ("corecip coisti cothrml coign ibpc1", "only with `codep` = 0"));
+    add(
+        !choices.depletion,
+        (
+            "ndepm ndepml ndepmlp tndep depleak depleakl depleaklp depeta depmue0 depmue0l \
+             depmue0lp depmue1 depmue1l depmue1lp depmueback0 depmueback0l depmueback0lp \
+             depmueback1 depmueback1l depmueback1lp depmueph0 depmueph1 depvmax depvmaxl \
+             depvmaxlp depvdsef1 depvdsef1l depvdsef1lp depvdsef2 depvdsef2l depvdsef2lp \
+             depbb depmuetmp",
+            "only with `codep` = 1",
+        ),
+    );
+    add(choices.induced && !choices.thermal, ("coign", "only with `cothrml` = 1"));
+    add(choices.resistances == Resistances::None, ("rs rd rsh", "only with `corsrd` = 1, 2 or -1"));
+    add(
+        !choices.impact,
+        (
+            "sub1 sub1l sub1lp sub2 sub2l svds svgs svgsl svgslp svgsw svgswp svbs svbsl \
+             svbslp slg slgl slglp ibpc1 ibpc2",
+            "only with `coisub` = 1",
+        ),
+    );
+    add(
+        !choices.tunnelling,
+        (
+            "gleak1 gleak2 gleak3 gleak4 gleak5 gleak6 gleak7 glksd1 glksd2 glksd3 glkb1 \
+             glkb2 glkb3",
+            "only with `coiigs` = 1",
+        ),
+    );
+    add(
+        !choices.surface_leakage,
+        ("gidl1 gidl2 gidl3 gidl4 gidl5 gidl6 gidl7", "only with `cogidl` = 1"),
+    );
+    add(
+        !choices.tunnelling && !choices.surface_leakage,
+        ("egig igtemp2 igtemp3", "only with `coiigs` = 1 or `cogidl` = 1"),
+    );
+    add(!choices.flicker, ("cit falph nfalp nftrp", "only with `coflick` = 1"));
+    add(
+        !choices.isolation,
+        (
+            "nsti scsti1 scsti2 vdsti vthsti wsti wstil wstilp wstiw wstiwp wl1 wl1p",
+            "only with `coisti` = 1",
+        ),
+    );
+    add(!choices.variation, ("mphdfm", "only with `codfm` = 1"));
+    add(!choices.lags, ("dly1 dly2 dly3", "only with `conqs` = 1"));
+    add(!choices.lateral, ("xqy xqy1 xqy2 qyrat", "only with `coqy` = 1 and `corecip` = 0"));
+    add(
+        !choices.adds_overlap,
+        ("cgbo cgdo cgso lover nover vfbover tpoly", "only with `coadov` = 1"),
+    );
+    add(choices.adds_overlap && !choices.overlap, ("nover vfbover", "only with `coovlp` = 1"));
 }
 
 impl Card {

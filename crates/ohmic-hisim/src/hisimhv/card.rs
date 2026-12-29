@@ -305,45 +305,64 @@ fn sized_in_metres(p: &mut Sized) {
 }
 
 /// Parameters that the original reads and does not use.
-#[rustfmt::skip]
-const UNUSED: &[&str] = &["scp21", "scp22", "coiprv", "copprv", "coldrift", "coerrrep", "info", "noise", "show", "qdftvd", "isbreak", "rwell", "rth0r", "dlyov", "pthrou", "qovsm", "pgd3", "cvbk", "cvbkd", "cvbks", "vbsmin", "rdrvmaxt1", "rdrvmaxt2", "rbdb", "rbsb", "bypass", "byptol"];
+const UNUSED: &str = "\
+    scp21 scp22 coiprv copprv coldrift coerrrep info noise show qdftvd isbreak rwell rth0r \
+    dlyov pthrou qovsm pgd3 cvbk cvbkd cvbks vbsmin rdrvmaxt1 rdrvmaxt2 rbdb rbsb bypass \
+    byptol";
 
 /// Those of the resistances with `cordrift=0`: in the formula for the current, and at
 /// nodes of the circuit.
-#[rustfmt::skip]
-const INSIDE: &[&str] = &["rd20", "rd21", "rd22", "rd22d", "rd23", "rd23l", "rd23lp", "rd23s", "rd23sp", "rd24", "rd25"];
-#[rustfmt::skip]
-const OUTSIDE: &[&str] = &["rdvd", "rdvdl", "rdvdlp", "rdvds", "rdvdsp", "rdvg11", "rdvg12", "rdvb", "rds", "rdsp", "rdov11", "rdov12", "rdov13", "rdslp1", "rdslp2", "rdict1", "rdict2", "rdtemp1", "rdtemp2", "rdvdtemp1", "rdvdtemp2"];
+const INSIDE: &str = "rd20 rd21 rd22 rd22d rd23 rd23l rd23lp rd23s rd23sp rd24 rd25";
+const OUTSIDE: &str = "\
+    rdvd rdvdl rdvdlp rdvds rdvdsp rdvg11 rdvg12 rdvb rds rdsp rdov11 rdov12 rdov13 rdslp1 \
+    rdslp2 rdict1 rdict2 rdtemp1 rdtemp2 rdvdtemp1 rdvdtemp2";
 
 /// Parameters that count with a switch that the element may set, too: `corg`,
 /// `corbnet`, `coselfheat` and `cosubnode`.
 pub(super) const BY_ELEMENT: [Group; 4] = [
-    (&["rshg"], "only with `corg` = 1"),
-    (&["rbpb", "rbpd", "rbps", "gbmin"], "only with `corbnet` = 1"),
+    ("rshg", "only with `corg` = 1"),
+    ("rbpb rbpd rbps gbmin", "only with `corbnet` = 1"),
     (
-        &[
-            "rth0",
-            "cth0",
-            "rth0w",
-            "rth0wp",
-            "rth0nf",
-            "rthtemp1",
-            "rthtemp2",
-            "powrat",
-            "prattemp1",
-            "prattemp2",
-            "shemax",
-        ],
+        "rth0 cth0 rth0w rth0wp rth0nf rthtemp1 rthtemp2 powrat prattemp1 prattemp2 \
+         shemax",
         "only with `coselfheat` = 1 and `rth0` above zero",
     ),
     (
-        &["rdvsub", "rdvdsub", "ddrift", "vbisub", "nsubsub"],
+        "rdvsub rdvdsub ddrift vbisub nsubsub",
         "only with `cosubnode` = 1 and a node for the substrate",
     ),
 ];
 
-/// What has no effect with these switches, and why.
-#[rustfmt::skip]
+/// Which parameters of the resistances have no effect, and why.
+fn note_idle_resistances(remarks: &mut Remarks, params: &ParamSet, resistances: Resistances) {
+    let mut add = |applies: bool, group: Group| {
+        if applies {
+            remarks.idle(params, group);
+        }
+    };
+    let is_drift = resistances == Resistances::Drift;
+    for names in ["corsrd rd rs", OUTSIDE, INSIDE] {
+        add(is_drift, (names, "only with `cordrift` = 0"));
+    }
+    add(
+        !is_drift,
+        (
+            "rdrbb rdrbbtmp rdrcar rdrcx rdrdjunc rdrdl1 rdrdl2 rdrmue rdrmuel rdrmuelp \
+             rdrmuetmp rdrqover rdrvmax rdrvmaxl rdrvmaxlp rdrvmaxw rdrvmaxwp rdrvtmp",
+            "only with `cordrift` = 1",
+        ),
+    );
+    let has_any = gives_any(params, "rd rs");
+    let missing = "only with `rd` or `rs` above zero";
+    add(!is_drift && !resistances.are_outer(), (OUTSIDE, "only with `corsrd` = 1 or 3"));
+    add(resistances.are_outer() && !has_any, (OUTSIDE, missing));
+    add(!is_drift && !resistances.are_inside(), (INSIDE, "only with `corsrd` = 2 or 3"));
+    add(resistances.are_inside() && !has_any, (INSIDE, missing));
+    add(resistances == Resistances::None, ("rd rs rsh", "only with `corsrd` = 1, 2 or 3"));
+    add(resistances.are_outer() && !has_any, ("rsh", missing));
+}
+
+/// What else has no effect with these switches, and why.
 fn note_idle(remarks: &mut Remarks, params: &ParamSet, choices: &Choices) {
     let mut add = |applies: bool, group: Group| {
         if applies {
@@ -352,34 +371,58 @@ fn note_idle(remarks: &mut Remarks, params: &ParamSet, choices: &Choices) {
     };
     add(true, (UNUSED, "the results do not depend on it"));
     let is_drift = choices.resistances == Resistances::Drift;
-    for names in [&["corsrd", "rd", "rs"], OUTSIDE, INSIDE] {
-        add(is_drift, (names, "only with `cordrift` = 0"));
-    }
-    add(!is_drift, (&["rdrbb", "rdrbbtmp", "rdrcar", "rdrcx", "rdrdjunc", "rdrdl1", "rdrdl2", "rdrmue", "rdrmuel", "rdrmuelp", "rdrmuetmp", "rdrqover", "rdrvmax", "rdrvmaxl", "rdrvmaxlp", "rdrvmaxw", "rdrvmaxwp", "rdrvtmp"], "only with `cordrift` = 1"));
-    let has_any = gives_any(params, &["rd", "rs"]);
-    let missing = "only with `rd` or `rs` above zero";
-    add(!is_drift && !choices.resistances.are_outer(), (OUTSIDE, "only with `corsrd` = 1 or 3"));
-    add(choices.resistances.are_outer() && !has_any, (OUTSIDE, missing));
-    add(!is_drift && !choices.resistances.are_inside(), (INSIDE, "only with `corsrd` = 2 or 3"));
-    add(choices.resistances.are_inside() && !has_any, (INSIDE, missing));
-    add(choices.resistances == Resistances::None, (&["rd", "rs", "rsh"], "only with `corsrd` = 1, 2 or 3"));
-    add(choices.resistances.are_outer() && !has_any, (&["rsh"], missing));
-    add(choices.depletion, (&["coisti", "coign", "ibpc1"], "only with `codep` = 0"));
-    add(!choices.depletion, (&["ndepm", "tndep", "depleak", "depeta", "depmue0", "depmue1", "depmueback0", "depmueback1", "depmueph0", "depmueph1", "depvmax", "depvdsef1", "depvdsef2", "depbb", "depvtmp", "depmuetmp"], "only with `codep` = 1"));
-    add(choices.induced && !choices.thermal, (&["coign"], "only with `cothrml` = 1"));
-    add(!choices.impact, (&["sub1", "sub1l", "sub1lp", "sub2", "sub2l", "svds", "svgs", "svgsl", "svgslp", "svgsw", "svgswp", "svbs", "svbsl", "svbslp", "slg", "slgl", "slglp", "ibpc1", "ibpc1l", "ibpc1lp", "ibpc2", "subld1", "subld1l", "subld1lp", "subld2", "xpdv", "xpvdth", "xpvdthg"], "only with `coisub` = 1"));
-    add(!choices.tunnelling, (&["gleak1", "gleak2", "gleak3", "gleak4", "gleak5", "gleak6", "gleak7", "glksd1", "glksd2", "glksd3", "glkb1", "glkb2", "glkb3", "glpart1", "fn1", "fn2", "fn3", "fvbs", "pzadd0"], "only with `coiigs` = 1"));
-    add(!choices.surface_leakage, (&["gidl1", "gidl2", "gidl3", "gidl4", "gidl5"], "only with `cogidl` = 1"));
-    add(!choices.tunnelling && !choices.surface_leakage, (&["egig", "igtemp2", "igtemp3"], "only with `coiigs` = 1 or `cogidl` = 1"));
-    add(!choices.flicker, (&["cit", "falph", "nfalp", "nftrp"], "only with `coflick` = 1"));
-    add(!choices.isolation, (&["nsti", "scsti1", "scsti2", "vdsti", "vthsti", "wsti", "wstil", "wstilp", "wstiw", "wstiwp", "wl1", "wl1p"], "only with `coisti` = 1"));
-    add(!choices.variation, (&["mphdfm"], "only with `codfm` = 1"));
-    add(!choices.lags, (&["dly1", "dly2", "dly3"], "only with `conqs` = 1"));
-    add(!choices.adds_overlap, (&["cgbo", "cgdo", "cgso", "cvdsover", "loverld", "lovers", "novers", "qovadd", "tpoly", "xqy", "xqy1", "xqy2"], "only with `coadov` = 1"));
+    add(choices.depletion, ("coisti coign ibpc1", "only with `codep` = 0"));
+    add(
+        !choices.depletion,
+        (
+            "ndepm tndep depleak depeta depmue0 depmue1 depmueback0 depmueback1 depmueph0 \
+             depmueph1 depvmax depvdsef1 depvdsef2 depbb depvtmp depmuetmp",
+            "only with `codep` = 1",
+        ),
+    );
+    add(choices.induced && !choices.thermal, ("coign", "only with `cothrml` = 1"));
+    add(
+        !choices.impact,
+        (
+            "sub1 sub1l sub1lp sub2 sub2l svds svgs svgsl svgslp svgsw svgswp svbs svbsl \
+             svbslp slg slgl slglp ibpc1 ibpc1l ibpc1lp ibpc2 subld1 subld1l subld1lp subld2 \
+             xpdv xpvdth xpvdthg",
+            "only with `coisub` = 1",
+        ),
+    );
+    add(
+        !choices.tunnelling,
+        (
+            "gleak1 gleak2 gleak3 gleak4 gleak5 gleak6 gleak7 glksd1 glksd2 glksd3 glkb1 \
+             glkb2 glkb3 glpart1 fn1 fn2 fn3 fvbs",
+            "only with `coiigs` = 1",
+        ),
+    );
+    add(!choices.surface_leakage, ("gidl1 gidl2 gidl3 gidl4 gidl5", "only with `cogidl` = 1"));
+    add(
+        !choices.tunnelling && !choices.surface_leakage,
+        ("egig igtemp2 igtemp3", "only with `coiigs` = 1 or `cogidl` = 1"),
+    );
+    add(!choices.flicker, ("cit falph nfalp nftrp", "only with `coflick` = 1"));
+    add(
+        !choices.isolation,
+        (
+            "nsti scsti1 scsti2 vdsti vthsti wsti wstil wstilp wstiw wstiwp wl1 wl1p",
+            "only with `coisti` = 1",
+        ),
+    );
+    add(!choices.variation, ("mphdfm", "only with `codfm` = 1"));
+    add(!choices.lags, ("dly1 dly2 dly3", "only with `conqs` = 1"));
+    add(
+        !choices.adds_overlap,
+        ("cgbo cgdo cgso cvdsover novers qovadd tpoly xqy xqy1 xqy2", "only with `coadov` = 1"),
+    );
+    // Without `cordrift` the resistances depend on them.
+    add(!choices.adds_overlap && is_drift, ("loverld lovers", "only with `coadov` = 1"));
     let [at_source, at_drain] = choices.overlaps.map(|solves| solves || !choices.adds_overlap);
-    add(!at_source, (&["novers"], "only with `coovlps` = 1"));
-    add(!at_drain, (&["qovadd"], "only with `coovlp` = 1"));
-    add(!choices.overlaps[1] && is_drift, (&["rdrqover"], "only with `coovlp` = 1"));
+    add(!at_source, ("novers", "only with `coovlps` = 1"));
+    add(!at_drain, ("qovadd", "only with `coovlp` = 1"));
+    add(!choices.overlaps[1] && is_drift, ("rdrqover", "only with `coovlp` = 1"));
 }
 
 impl Card {
@@ -398,7 +441,9 @@ impl Card {
         // The choice of the model has used it, and it may be a text such as 2.2.0.
         let _ = reader.number(&["version"]);
         reader.ignore(&["level", "lmin", "lmax", "wmin", "wmax"])?;
-        reader.ignore(UNUSED)?;
+        for name in UNUSED.split_whitespace() {
+            reader.number(&[name])?;
+        }
         let nominal = reader.or(&["tnom"], 27.0)? + CELSIUS;
         let gives = |name: &str| card.params.number(name).is_some();
         fill(&mut plain, &mut scales, choices.symmetric, gives);
@@ -410,6 +455,7 @@ impl Card {
         remarks.confine("tndep", &mut plain.tndep, [1e-7, 1e-6]);
         remarks.confine("depmue0", &mut plain.depmue0, [1.0, 1e5]);
         remarks.confine("xpdv", &mut plain.xpdv, [f64::NEG_INFINITY, 1.0 / plain.xldld]);
+        note_idle_resistances(&mut remarks, &card.params, choices.resistances);
         note_idle(&mut remarks, &card.params, &choices);
         if choices.resistances == Resistances::Drift && scales.nover == Scaled::fixed(0.0) {
             let message = "`nover` = 0 leaves out the resistance of the drift region";

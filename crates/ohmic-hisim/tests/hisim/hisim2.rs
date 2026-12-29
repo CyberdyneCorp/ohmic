@@ -259,6 +259,8 @@ fn a_value_that_is_replaced_gives_a_warning() {
         assert!(found.len() == 1 && found[0].contains(message), "{card}: {found:?}");
     }
     assert!(Transistor::warnings(SIZE, "nmos level=68 nsubpfac=0.5").is_empty());
+    // It counts for the charge of the channel, too, not only for tunnelling.
+    assert!(Transistor::warnings(SIZE, "nmos level=68 pzadd0=0.05").is_empty());
 }
 
 /// `corg` and `corbnet` are on the card or on the element.
