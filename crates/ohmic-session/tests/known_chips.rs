@@ -61,11 +61,9 @@ impl Models {
     }
 
     fn run(&self, deck: &str) -> Vec<AnalysisOutcome> {
-        // Only the program writes files, so the bench shows its lines instead.
-        let converter_bench = CONVERTER_BENCH.replace("$fdisplay(fd, ", "$display(");
         let files = [
             ("sar_adc_10b.vams", &self.converter[..]),
-            ("tb_sar_adc_10b.vams", &converter_bench),
+            ("tb_sar_adc_10b.vams", CONVERTER_BENCH),
             ("timer555.va", &self.timer),
             ("timer555_ams.vams", &self.mixed_timer),
             ("tb_timer555_ams.vams", BENCH),
@@ -333,7 +331,7 @@ impl Conversions {
         let deck = faulty(
             CONVERTER_DECK,
             &format!("{place}\n"),
-            &format!("{place} N_BITS={bits} {parameters}\n"),
+            &format!("{place} N_BITS={bits} SHOW=1 {parameters}\n"),
         );
         let [outcome] = &models.run(&deck)[..] else { panic!("one analysis") };
         assert!(outcome.error.is_none(), "{:?}", outcome.error);
@@ -496,7 +494,7 @@ fn the_converter_does_what_the_table_says() {
 #[test]
 fn faults_of_the_converter_are_found() {
     let faults = [
-        ("+ v_os >=", "+ v_os + 2m >=", "8 bits"),
+        ("+ v_os >= 0.0", "+ v_os >= -2m", "8 bits"),
         ("1.0 / r_on : 1.0 / r_off", "1.0 / r_off : 1.0 / r_on", "8 bits"),
         ("{sar_reg[N_BITS-1:1], keep}", "sar_reg", "8 bits"),
         ("V(vref, gnd) / (1 << N_BITS)", "V(vref, gnd) / 1024", "8 bits"),

@@ -9,12 +9,15 @@ module tb_sar_adc_10b;
     parameter integer N_BITS = 10;
     parameter real    V_REF  = 3.3;
     parameter integer N_RAMP = 256;
+    parameter real    V_FROM = 0.0;     // The ramp. Between two close voltages it shows single codes
+    parameter real    V_TO   = V_REF;
     parameter integer N_SINE = 256;     // A power of two
     parameter integer CYCLES = 7;       // Odd, so that the sine is sampled coherently
     parameter real    SIGMA  = 0.0;
     parameter integer SEED   = 42;
     parameter real    R_OFF  = 1.0T;
     parameter real    LIMIT  = 0.51;    // The largest error in LSB, measured from the middle of a code
+    parameter integer SHOW   = 0;       // 1 writes every conversion as a message, and no file
 
     localparam real T_CONV = (N_BITS + 2) * 50.0n;    // Two clocks for the sample, and one for each bit
 
@@ -50,7 +53,10 @@ module tb_sar_adc_10b;
             error = dout + 0.5 - v_sampled / lsb;
             if (abs(error) > worst) worst = abs(error);
             if (abs(error) > LIMIT) failures = failures + 1;
-            $fdisplay(fd, "%s,%0d,%.9f,%0d,%0d,%.4f", is_sine ? "SINE" : "RAMP", sample, v_sampled, ideal, dout, error);
+            if (!SHOW)
+                $fdisplay(fd, "%s,%0d,%.9f,%0d,%0d,%.4f", is_sine ? "SINE" : "RAMP", sample, v_sampled, ideal, dout, error);
+            else
+                $display("%s,%0d,%.9f,%0d,%0d,%.4f", is_sine ? "SINE" : "RAMP", sample, v_sampled, ideal, dout, error);
         end
     endtask
 
@@ -59,12 +65,14 @@ module tb_sar_adc_10b;
         failures = 0; worst = 0.0;
         lsb = V_REF / (1 << N_BITS);
         v_ramp = 0.0;
-        fd = $fopen("sar_adc_results.csv", "w");
-        $fdisplay(fd, "phase,sample,vin_v,ideal,dout,error_lsb");
+        if (!SHOW) begin
+            fd = $fopen("sar_adc_results.csv", "w");
+            $fdisplay(fd, "phase,sample,vin_v,ideal,dout,error_lsb");
+        end
         #60 rst_n = 1;
         for (i = 0; i < N_RAMP; i = i + 1) begin
             // One more than N_RAMP, so that the samples lie everywhere between the edges of the codes
-            v_ramp = (i + 0.5) * V_REF / (N_RAMP + 1);
+            v_ramp = V_FROM + (i + 0.5) * (V_TO - V_FROM) / (N_RAMP + 1);
             convert(i);
         end
         $display("ramp: largest error %.3f LSB", worst);
@@ -72,7 +80,7 @@ module tb_sar_adc_10b;
         is_sine = 1;
         for (i = 0; i < N_SINE; i = i + 1) convert(i);
         $display("sine: largest error %.3f LSB", worst);
-        $fclose(fd);
+        if (!SHOW) $fclose(fd);
         if (failures == 0) $display("PASS: %0d conversions", N_RAMP + N_SINE);
         else $error("%0d of %0d conversions are more than %.2f LSB off", failures, N_RAMP + N_SINE, LIMIT);
         $finish;

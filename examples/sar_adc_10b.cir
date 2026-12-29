@@ -20,5 +20,5 @@ A test bench in Verilog-AMS checks a SAR converter with 10 bits
 N1 tb_sar_adc_10b
 
 .tran 100n 20m
-.save v(n1#vin) v(n1#dut.n_hold)
+.save v(n1#vin) v(n1#dut.n_hold) v(n1#dut.n_dac)
 .end

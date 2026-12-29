@@ -12,6 +12,7 @@ module sar_adc_10b (vin, vref, gnd, clk, rst_n, start, eoc, dout);
     output reg [N_BITS-1:0] dout;
 
     electrical n_hold;      // The hold capacitor
+    electrical n_dac;       // What the comparator compares with it
 
     parameter real v_os   = 0.0;                // Offset of the comparator
     parameter real td_dac = 1n    from [0:inf); // Delay of the DAC
@@ -33,7 +34,7 @@ module sar_adc_10b (vin, vref, gnd, clk, rst_n, start, eoc, dout);
     reg keep;                   // The comparator, at the clock edge
     integer bit_idx;
 
-    real g_sw, v_dac, code_sum;
+    real g_sw, code_sum;
     real bit_w[0:N_BITS-1];
     integer k, rng_seed;
 
@@ -54,7 +55,7 @@ module sar_adc_10b (vin, vref, gnd, clk, rst_n, start, eoc, dout);
         for (k = 0; k < N_BITS; k = k + 1)
             if (sar_reg[k] == 1'b1) code_sum = code_sum + bit_w[k];
         // The delay is on the code, so that the DAC follows the reference at once
-        v_dac = transition(code_sum, td_dac, tr_dac, tf_dac) * V(vref, gnd) / (1 << N_BITS);
+        V(n_dac, gnd) <+ transition(code_sum, td_dac, tr_dac, tf_dac) * V(vref, gnd) / (1 << N_BITS);
     end
 
     always @(posedge clk or negedge rst_n) begin
@@ -83,7 +84,7 @@ module sar_adc_10b (vin, vref, gnd, clk, rst_n, start, eoc, dout);
                 end
                 ST_CONVERT: begin
                     // The comparator decides at the clock edge, as a latched one does
-                    keep = V(n_hold, gnd) + v_os >= v_dac;
+                    keep = V(n_hold, n_dac) + v_os >= 0.0;
                     sar_reg[bit_idx] <= keep;
                     if (bit_idx == 0) begin
                         dout  <= {sar_reg[N_BITS-1:1], keep};
