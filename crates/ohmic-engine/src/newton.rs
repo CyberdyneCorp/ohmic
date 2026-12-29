@@ -207,6 +207,24 @@ impl Worst {
     }
 }
 
+/// What the present solution leaves in the equations.
+#[derive(Clone, Copy, Debug)]
+enum Remainder {
+    /// Rounding errors in every row. No other solution fits the equations better.
+    Rounding,
+    /// In every row at most its tolerance, or rounding errors.
+    Small,
+    /// More than that.
+    Large,
+}
+
+impl Remainder {
+    /// What `residual` says without regard to rounding errors.
+    fn of(residual: Worst) -> Self {
+        if residual.ratio <= 1.0 { Self::Small } else { Self::Large }
+    }
+}
+
 /// The work space of Newton iteration for one circuit.
 pub(crate) struct Newton {
     /// The last device evaluation.
@@ -400,10 +418,14 @@ impl Newton {
                 return Ok(Converged { solution, iterations });
             }
             let residual = self.worst_residual(circuit);
-            let is_exact = iterations > USUAL_ITERATIONS
-                && problem.charge.is_some_and(|term| self.is_rounding(&term, &solution.x));
+            let remainder = match &problem.charge {
+                Some(term) if iterations > USUAL_ITERATIONS => {
+                    self.beside_rounding(circuit, term, &solution.x)
+                }
+                _ => Remainder::of(residual),
+            };
             self.compute_update(circuit, problem, (&solution, first), keep_factors)?;
-            let (arrived, update) = self.take_update(circuit, &mut solution, residual, is_exact);
+            let (arrived, update) = self.take_update(circuit, &mut solution, remainder);
             if arrived && !first {
                 let is_due = problem.charge.is_none_or(|term| self.checks.is_due(term.rate));
                 if is_due && self.gives_up_rounding(circuit, &solution.x) {
@@ -458,21 +480,23 @@ impl Newton {
         }
     }
 
-    /// Adds the update to the solution, whose residual was `residual`. Returns
+    /// Adds the update to the solution, which left `remainder`. Returns
     /// whether both were small enough to stop, and the size of the update.
     fn take_update(
         &mut self,
         circuit: &Circuit,
         solution: &mut Solution,
-        residual: Worst,
-        is_exact: bool,
+        remainder: Remainder,
     ) -> (bool, Worst) {
         let update = self.worst_update(circuit, &solution.x);
         let is_shorter = self.is_unlimited && self.shorten_update(circuit, &solution.x);
         add(&mut solution.x, &self.residual);
         solution.state.copy_from_slice(&self.evaluation.next_state);
-        let settled = is_exact
-            || update.ratio <= 1.0 && (residual.ratio <= 1.0 || update.ratio <= NEGLIGIBLE_UPDATE);
+        let settled = match remainder {
+            Remainder::Rounding => true,
+            Remainder::Small => update.ratio <= 1.0,
+            Remainder::Large => update.ratio <= NEGLIGIBLE_UPDATE,
+        };
         (settled && !self.evaluation.limited && !is_shorter, update)
     }
 
@@ -528,7 +552,8 @@ impl Newton {
         step: &[f64],
     ) -> bool {
         self.residual[1..].copy_from_slice(step);
-        let (arrived, _) = self.take_update(circuit, solution, residual, self.linear);
+        let remainder = if self.linear { Remainder::Rounding } else { Remainder::of(residual) };
+        let (arrived, _) = self.take_update(circuit, solution, remainder);
         arrived && !first
     }
 
@@ -797,24 +822,34 @@ impl Newton {
     }
 
     fn worst_residual(&self, circuit: &Circuit) -> Worst {
-        let options = &circuit.options;
         let mut worst = Worst::default();
         // The level of a digital node is given, so one iteration is exact.
         for &(row, is_node) in &self.analog {
-            // The equation of a node sums currents, that of a branch voltages.
-            let floor = if is_node { options.abstol } else { options.vntol };
-            worst.compare(self.residual[row].abs(), options.reltol * self.scale[row] + floor, row);
+            worst.compare(self.residual[row].abs(), self.tolerance(circuit, row, is_node), row);
         }
         worst
     }
 
-    /// Whether the residual consists of rounding errors in every row. No other
-    /// solution then fits the equations better.
+    /// What may remain in an equation. That of a node sums currents, that of a branch voltages.
+    fn tolerance(&self, circuit: &Circuit, row: usize, is_node: bool) -> f64 {
+        let options = &circuit.options;
+        let floor = if is_node { options.abstol } else { options.vntol };
+        options.reltol * self.scale[row] + floor
+    }
+
+    /// What is left in the equations when rounding errors do not count.
     ///
     /// Over a very short time step, the last digit of a charge is a current far
     /// above any tolerance. Iteration would go back and forth between two
-    /// neighbouring numbers, and a shorter step would only make it worse.
-    fn is_rounding(&mut self, term: &ChargeTerm<'_>, x: &[f64]) -> bool {
+    /// neighbouring numbers, and a shorter step would only make it worse. The last
+    /// digit of a voltage does the same behind a large gain and a large conductance.
+    /// It then also reaches rows whose own numbers are small.
+    fn beside_rounding(
+        &mut self,
+        circuit: &Circuit,
+        term: &ChargeTerm<'_>,
+        x: &[f64],
+    ) -> Remainder {
         // Charges reported one by one come after the rows, and drop out here.
         let charges = self.evaluation.q.iter().zip(term.history);
         for (terms, (q, history)) in self.terms.iter_mut().zip(charges) {
@@ -828,7 +863,15 @@ impl Newton {
             }
         }
         let rows = self.residual.iter().zip(&self.terms).skip(1);
-        rows.into_iter().all(|(residual, terms)| residual.abs() <= ROUNDING * terms)
+        let is_rounding = |(residual, terms): (&f64, &f64)| residual.abs() <= ROUNDING * terms;
+        if rows.into_iter().all(is_rounding) {
+            return Remainder::Rounding;
+        }
+        let is_small = |&(row, is_node): &(usize, bool)| {
+            is_rounding((&self.residual[row], &self.terms[row]))
+                || self.residual[row].abs() <= self.tolerance(circuit, row, is_node)
+        };
+        if self.analog.iter().all(is_small) { Remainder::Small } else { Remainder::Large }
     }
 
     fn worst_update(&self, circuit: &Circuit, x: &[f64]) -> Worst {
