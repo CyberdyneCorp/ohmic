@@ -44,14 +44,15 @@ struct Inside {
 /// Where the current into a contact goes.
 #[derive(Clone, Debug)]
 struct Probe {
+    contact: usize,
     /// The displacement current into the contact in amperes. As an unknown inside the device it
     /// is integrated like the charges there, whose sum it completes.
     displacement: Unknown,
     by_itself: MatrixSlot,
-    /// Its entries in the equations of the contact and of the last one.
+    /// Its entries in the equations of the contact and of the origin.
     at_contacts: [MatrixSlot; 2],
     /// For each edge of the cut and each of its ends the entries by the unknowns there, in the
-    /// equations of the contact and of the last one, and by the potential in its own.
+    /// equations of the contact and of the origin, and by the potential in its own.
     edges: Vec<[EndSlots; 2]>,
 }
 
@@ -171,11 +172,10 @@ impl Probe {
         layout: &mut dyn Layout,
         columns: &Columns<'_>,
         statics: &Statics,
-        contact: usize,
+        [contact, origin]: [usize; 2],
         displacement: Unknown,
     ) -> Self {
-        let last = columns.terminals.len() - 1;
-        let rows = [columns.terminals[contact], columns.terminals[last]];
+        let rows = [contact, origin].map(|contact| columns.terminals[contact]);
         let mut end = |node: usize| EndSlots {
             currents: rows.map(|row| {
                 std::array::from_fn(|unknown| columns.entry(layout, row, (node, unknown)))
@@ -186,6 +186,7 @@ impl Probe {
         let edges =
             statics.cuts[contact].iter().map(|(edge, _)| ends(*edge).map(&mut end)).collect();
         Self {
+            contact,
             displacement,
             by_itself: layout.entry(displacement, displacement),
             at_contacts: rows.map(|row| layout.entry(row, displacement)),
@@ -248,8 +249,10 @@ impl Device {
             .collect();
         let probes = displacements
             .into_iter()
-            .enumerate()
-            .map(|(contact, row)| Probe::new(layout, &columns, &statics, contact, row))
+            .zip((0..terminals.len()).filter(|contact| *contact != kind.origin()))
+            .map(|(row, contact)| {
+                Probe::new(layout, &columns, &statics, [contact, kind.origin()], row)
+            })
             .collect();
         let stored = [ELECTRONS, HOLES].map(|carrier| {
             let own = inside.iter().filter_map(|inside| inside.unknowns.get(carrier));
@@ -465,8 +468,8 @@ impl Device {
             out.add_g(*slot, factors[entry.equation.1] * equations.slope(entry));
         }
         self.stamp_charges(state, out);
-        for (contact, probe) in self.probes.iter().enumerate() {
-            self.stamp_probe(contact, probe, state, cx.at(probe.displacement), out);
+        for probe in &self.probes {
+            self.stamp_probe(probe, state, cx.at(probe.displacement), out);
         }
     }
 
@@ -488,19 +491,12 @@ impl Device {
         }
     }
 
-    /// Adds the current into a contact, which leaves through the last one.
-    fn stamp_probe(
-        &self,
-        contact: usize,
-        probe: &Probe,
-        state: &Bias,
-        displacement: f64,
-        out: &mut Stamps<'_>,
-    ) {
-        let rows = [self.terminals[contact], self.terminals[self.probes.len()]];
+    /// Adds the current into a contact, which leaves through the origin.
+    fn stamp_probe(&self, probe: &Probe, state: &Bias, displacement: f64, out: &mut Stamps<'_>) {
+        let rows = [probe.contact, self.kind.origin()].map(|contact| self.terminals[contact]);
         let mut current = displacement;
         let mut charge = 0.0;
-        for (&(edge, sign), slots) in self.statics.cuts[contact].iter().zip(&probe.edges) {
+        for (&(edge, sign), slots) in self.statics.cuts[probe.contact].iter().zip(&probe.edges) {
             let total = self.statics.network.total(edge, &state.points);
             let factor = sign * self.width();
             current += factor * total.current;

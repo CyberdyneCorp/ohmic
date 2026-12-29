@@ -32,8 +32,7 @@ pub(crate) struct Statics {
     pub(crate) network: Network,
     /// The state without any voltage.
     pub(crate) equilibrium: Bias,
-    /// Where the current into each contact is found. That into the last one follows from the
-    /// others.
+    /// Where the current into each contact is found.
     pub(crate) cuts: Vec<Cut>,
     /// The matrix with its factors at equilibrium. Every search starts with a copy of it, so that no
     /// result depends on what was solved before.
@@ -133,7 +132,7 @@ impl Statics {
     pub(crate) fn new(network: Network) -> Option<Self> {
         let equilibrium = find_equilibrium(&network)?;
         let cut = |contact| cuts::around(&network, &equilibrium.points, contact);
-        let cuts = (0..network.contacts - 1).map(cut).collect();
+        let cuts = (0..network.contacts).map(cut).collect();
         let mut system = System::new(&network, Vec::new())?;
         // A search is faster if it knows good pivots. It finds others where these are not.
         system.factor(&network, &equilibrium.points);
@@ -274,13 +273,18 @@ impl Statics {
         self.into_contacts(|edge| self.network.total(edge, points).current)
     }
 
-    /// What enters the contacts if so much goes through each edge.
+    /// What enters the contacts if so much goes through each edge. The largest part follows from
+    /// the others: their sum is zero to rounding, and the rounding of a large current would hide
+    /// a small one, such as that of the bulk of a transistor.
     fn into_contacts(&self, through: impl Fn(usize) -> f64) -> Contacts {
         let mut found = [0.0; MOST_CONTACTS];
         for (contact, cut) in self.cuts.iter().enumerate() {
             found[contact] = cut.iter().map(|(edge, sign)| sign * through(*edge)).sum();
         }
-        found[self.cuts.len()] = -found[..self.cuts.len()].iter().sum::<f64>();
+        let largest = (1..found.len())
+            .fold(0, |most, at| if found[at].abs() > found[most].abs() { at } else { most });
+        found[largest] = 0.0;
+        found[largest] = -found.iter().sum::<f64>();
         found
     }
 

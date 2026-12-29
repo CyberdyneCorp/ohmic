@@ -283,3 +283,45 @@ fn threads_do_not_change_results() {
     assert_eq!(one.len(), 4);
     assert_eq!(voltages(4), one);
 }
+
+/// The bulk has ten digits less current than source and drain, whose rounding must not reach it.
+/// It once followed from the others, and the iteration never came within `abstol`.
+#[test]
+fn a_small_current_has_no_rounding_of_the_large_ones() {
+    let found = table(
+        "\
+VD d 0 0.1
+VG g 0 3
+VB b 0 0
+M1 d g 0 b quiet
+.op
+.model quiet numos
++ x.mesh l=0 n=1
++ x.mesh l=0.600 n=4
++ x.mesh l=1.000 n=8
++ x.mesh l=2.510 n=14
++ x.mesh l=2.910 n=18
++ x.mesh l=3.51 n=21
++ y.mesh l=-0.0198 n=1
++ y.mesh l=0 n=3
++ y.mesh l=0.008 n=8
++ y.mesh l=0.08 n=14
++ y.mesh l=1.2 n=21
++ domain num=1 material=1 y.h=0
++ domain num=2 material=2 y.l=0
++ material num=1 oxide
++ material num=2 silicon tn=1e-7 tp=1e-7
++ electrode num=1 x.l=3.010 x.h=3.51 y.l=0 y.h=0
++ electrode num=2 x.l=0.700 x.h=2.810 iy.l=1 iy.h=1
++ electrode num=3 x.l=0 x.h=0.500 y.l=0 y.h=0
++ electrode num=4 y.l=1.2 y.h=1.2
++ contact num=2 workf=4.1
++ doping unif p.type conc=3.864e+16
++ doping gauss n.type conc=1e20 x.l=0 x.h=0.700 y.l=0 y.h=0 char.l=0.113 ratio=0.6
++ doping gauss n.type conc=1e20 x.l=2.810 x.h=3.51 y.l=0 y.h=0 char.l=0.113 ratio=0.8
++ interface dom=2 nei=1 x.l=0.80 x.h=2.71 layer.width=0
++ models bgn srh conctau fieldmob transmob surfmob",
+    );
+    close(column(&found, "i(vd)")[0], -11.466_524_26, 1e-3);
+    close(column(&found, "i(vb)")[0], 3.951_724_281e-10, 2e-3);
+}
