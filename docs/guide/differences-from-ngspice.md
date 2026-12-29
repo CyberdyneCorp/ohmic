@@ -336,6 +336,7 @@ One structure that snaps back at 3 V has a state in ngspice and "no convergence"
 | A layer with the depth 0, where the doping varies along it | Up to 1 % less or more current | The Debye length of each column |
 | A contact whose last node touches an oxide beside it | That node hardly conducts: 6 % less current than a network of resistors in one film | Within 0.1 % of the network |
 | An edge of a profile or contact exactly on a line of the mesh | The last bit decides, and `0.600` is another number than `0.6` | The last bit decides, as for `0.6` |
+| Avalanche breakdown behind a resistor, in one test | No convergence | The voltage stays at 29 V up to a source of 60 V |
 | `qf` at an interface | No effect | A charge that moves the threshold |
 | `lat.lin` | Constant beside the box | Falls off to zero |
 | `lat.erfc` beside a Gaussian profile | Cut off at some distance | Goes on |

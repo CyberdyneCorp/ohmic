@@ -230,35 +230,35 @@ All 21 of rounds 1 and 2 run. User time in seconds, on one core of a busy machin
 | `ppef.1d` | 2.3 | 0.29 |
 | `pz` | 13.6 | 0.03 |
 
-The decks of rounds 3 and 4. Differences are relative to the largest value of the
+The decks of rounds 3 and 4, with the user time of the best of a few runs here and of one run of ngspice. Differences are relative to the largest value of the
 curve; the largest one is mostly at a steep edge:
 
 | Deck | Ohmic, s | ngspice 47, s | Largest difference | Median |
 | --- | --- | --- | --- | --- |
-| `diode/pd1` | 1.0 | 0.5 | 5.5e-4 | |
+| `diode/pd1`, only `.op` | 0.03 | 0.5 | 5.5e-4 with its `.tran` | |
 | `diode/pindiode` | 4.8 | 124 | 3.2e-3 | 7e-5 |
-| `serial/recovery` | 1.6 | 34 | 4.7e-3 | 4e-5 |
-| `serial/pullup` | 4.4 | 33 | 7.3e-3 | 2.8e-3 |
-| `bjt/ecp` | 13.5 | 73 | 3.8e-5 | 7e-6 |
-| `jfet/jfet` | 1.2 | 5.8 | 6.2e-4 | 3e-5 |
+| `serial/recovery` | 1.1 | 34 | 4.7e-3 | 4e-5 |
+| `serial/pullup` | 2.3 | 33 | 7.3e-3 | 2.8e-3 |
+| `bjt/ecp` | 8.3 | 73 | 3.8e-5 | 7e-6 |
+| `jfet/jfet` | 0.7 | 5.8 | 6.2e-4 | 3e-5 |
 | `mos/nmosinv`, `serial/nmosinv` | 0.7 | 2.2 | 5.0e-4 | 4e-6 |
 | `mos/cmosinv` | 4.4 | 3.3 | 5.2e-4 | 1e-7 |
-| `mos/charge`, `serial/charge` | 5.1 | 12.7 | 1.0e-3 | 4.7e-4 |
+| `mos/charge`, `serial/charge` | 3.3 | 12.7 | 1.0e-3 | 4.7e-4 |
 | `mos/bootinv` | 8.7 | 14.2 | 5.8e-2 | 5.7e-3 |
-| `mos/pass`, `serial/pass`, `cider-gnuplot/*` | 0.4 | 0.4 | 0.10 | 3.6e-2 |
+| `mos/pass`, `serial/pass`, `cider-gnuplot/*` | 0.3 | 0.4 | 0.10 | 3.6e-2 |
 | `mos/ringosc` | 278 | 110 | 0.18 | 2.8e-2 |
 | `parallel/ringosc.2u` | 240 | 152 | 5.9e-2 | 1.4e-3 |
 | `parallel/eclinv` | 6.0 | 13.4 | 6.7e-4 | 2.6e-4 |
 | `parallel/ecpal` | 2.2 | 8.3 | 1.7e-3 | 1.2e-3 |
-| `parallel/ppef.2d` | 6.8 | 19 | 2.5e-3 | 8.7e-4 |
+| `parallel/ppef.2d` | 6.6 | 19 | 2.5e-3 | 8.7e-4 |
 | `parallel/gmamp` | 38 | 17.7 | 7.1e-2 at 100 GHz | 1.1e-4 |
 | `parallel/cmosamp` | 307 | 114 | 1.1e-2 | 1.1e-3 |
-| `parallel/clkfeed` | 171 | 151 | 0.75 at one edge | 1e-5 |
-| `parallel/bicmpu` | 75 | 56 | 1.1e-2 | 2.7e-3 |
-| `parallel/bicmpd` | 112 | 92 | 4.7e-2 | 3e-5 |
+| `parallel/clkfeed` | 119 | 151 | 0.75 at one edge | 1e-5 |
+| `parallel/bicmpu` | 57 | 56 | 1.1e-2 | 2.7e-3 |
+| `parallel/bicmpd` | 94 | 92 | 4.7e-2 | 3e-5 |
 | `bicmos/bicmpd` | 60 | 595 | 7.3e-2 | 2e-6 |
-| `surfmob/Tbicmpu1` | 36 | 68 | 1.1e-2 | 2.6e-3 |
-| `surfmob/Tbicmpd1` | 21 | 17 | 1.9e-2 | 1.0e-2 |
+| `surfmob/Tbicmpu1` | 17 | 68 | 1.1e-2 | 2.6e-3 |
+| `surfmob/Tbicmpd1` | 10 | 17 | 1.9e-2 | 1.0e-2 |
 | `surfmob/Tbicmpu1xy` | 25 | 118 | 1.1e-2 | 2.6e-3 |
 | `surfmob/Tbicmpd1xy` | 2.9 | 35 | 3.6e-2 | 5.2e-3 |
 | `surfmob/cdxy`, three points | 0.9 | 24 | 2.0e-4 | |
@@ -269,9 +269,9 @@ currents differ from its own solution with both carriers. Without that word
 the current of the bulk in `pass` agrees with Ohmic within about 1e-3 in the fast part, and
 ngspice needs more than 250 s for `bootinv`. That the ring oscillators differ for this reason, too, was not shown.
 The difference of `gmamp` at 100 GHz has no explanation yet.
-`parallel/ringosc.1u` ended in neither program: 840 s in ngspice, RINGOHMIC here.
+`parallel/ringosc.1u` ended in neither program: 840 s in ngspice, 915 s here.
 A time step that switches a CMOS gate often runs away and is given up after 20 iterations, which is
-a third of the iterations of `ringosc`.
+a third of the iterations of `ringosc` in its first 5 ns.
 
 `ppef.1d` is slow at its operating point, which takes many attempts. `.pz` makes
 a dense matrix of all inner unknowns; ngspice reduces the device to a few
