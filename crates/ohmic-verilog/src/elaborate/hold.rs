@@ -36,7 +36,7 @@ impl Elaborator<'_> {
             }
             parts.push(HoldPart { signal: part.signal, start, width: part.width, low });
         }
-        self.design.holds.push(Hold { parts, value, is_force, mine });
+        self.design.holds.push(Hold { parts, value, is_force, place, mine });
         let mut reads = Vec::new();
         self.design.reads(value, &mut reads);
         self.note_event(reads.clone(), "`force` or `assign` with", place);

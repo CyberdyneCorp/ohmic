@@ -9,7 +9,8 @@ fn altered(folder: &Folder, main: &str, count: usize) -> (Vec<String>, Vec<&'sta
     let mut reports = Reports::default();
     let context = LoadContext { dialect: Some(Dialect::Hspice), ..LoadContext::default() };
     let text = format!("title\n{main}\n");
-    let mut sources = source::read(folder.path().join("main.sp"), text, &context, &mut reports);
+    let mut sources =
+        source::read(folder.path().join("main.sp"), text, &[], &context, &mut reports);
     sources.alter(count);
     let cards = sources.cards().map(|card| card.text().to_owned()).collect();
     (cards, reports.finish().iter().map(|found| found.code).collect())

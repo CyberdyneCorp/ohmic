@@ -435,4 +435,4 @@ One structure that snaps back at 3 V has a state in ngspice and "no convergence"
   `onoise.m1.id`. An element in a subcircuit is `onoise_x1.r1` instead of `onoise_r.x1.r1`.
 - `sqrt(v(a))` of a small signal is the principal root. ngspice often shows the other one, but the principal one for `v(a)^0.5`.
 - In a sweep every point is its own plot in the raw file.
-- `.step`, `sweep` after an analysis and `ohmic sweep` have no counterpart in ngspice, where a script does this.
+- `.step`, `sweep` after an analysis, `ohmic sweep` and [`ohmic verify`](specifications.md) have no counterpart in ngspice, where a script does this.

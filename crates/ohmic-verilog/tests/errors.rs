@@ -346,6 +346,8 @@ fn models_without_an_end_are_stopped() {
         "initial begin #1 r = 0; end always @(r) r <= #0 !r;",
         "reg a = 0, b = 0; always @(a) b = #0 ~a; always @(b) a = #0 b; initial #1 a = 1;",
         "always #0 r = 1;",
+        "initial begin v = 0; assign v = v + 1; end",
+        "initial begin v = 0; #1 force v = v + 1; end",
         "function f(input a); while (1) f = a; endfunction initial r = f(1);",
     ] {
         let text = format!("module m;\nreg r; reg [7:0] v; wire w; integer i;\n{text}\nendmodule");

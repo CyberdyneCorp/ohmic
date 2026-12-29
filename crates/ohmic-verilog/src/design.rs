@@ -379,6 +379,7 @@ pub(crate) struct Hold {
     pub(crate) parts: Vec<HoldPart>,
     pub(crate) value: ExprId,
     pub(crate) is_force: bool,
+    pub(crate) place: Place,
     /// Ones for the bits of the value that it holds at present.
     pub(crate) mine: SignalId,
 }

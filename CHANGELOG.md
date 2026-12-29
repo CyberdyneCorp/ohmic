@@ -7,6 +7,10 @@ the crates. All crates have the same version.
 
 ### Added
 
+- `ohmic verify` for specification files: limits for measurements over corners, temperatures and other values, and the yield of random circuits with its confidence
+  interval, see [the guide](docs/guide/specifications.md). It writes text, JSON, CSV and JUnit, and has exit code 3 for a missed limit. The same in Rust as
+  `ohmic_session::verify` and in Python as `ohmic.verify`.
+- `Variation::sections` and `Variation::sample` for programs in Rust: other sections of the libraries, and random circuits, as points of a sweep.
 - Devices from their doping have two dimensions: diodes and bipolar transistors with `numd` and `nbjt` of level 2, and MOSFETs with `numos`, in the format of
   CIDER. They have electrodes, insulators with a charge at their surface, recombination at surfaces, and the mobility of an inversion layer, in every
   analysis but noise. See [the guide](docs/guide/netlist.md#devices-in-two-dimensions).
@@ -87,6 +91,7 @@ the crates. All crates have the same version.
 - `.hb` did not converge for circuits with several integrals of Verilog-A models, `idt`, because of rounding errors.
 - `%m` in a text of a module inside others in a `.vams` file left out the names of the inner instances.
 - The first example of the simulator, when it arrived late, led away from a part of the page that somebody had chosen on a phone.
+- `force` or a procedural `assign` in Verilog whose value depends on itself, as in `assign n = n + 1;`, is an error. It let the program hang.
 - A Verilog task that disables itself ends all its calls, not only its own.
 - A call or a `disable` of a variable in a named block, such as `block.i;`, is an error. It let the program hang.
 - `%08.3f` fills a real number with zeros, not with spaces.

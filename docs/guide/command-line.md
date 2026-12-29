@@ -5,13 +5,14 @@
 | `ohmic run <deck>` | Runs the [script](scripts.md) and the analyses in the netlist, at every point of `.step`, and of [`sweep` and `.alter`](analyses.md#tables-and-sweeps-of-hspice) |
 | `ohmic check <deck>` | Reports errors and warnings without simulating |
 | `ohmic sweep <deck>` | Runs over parameter values, corners or random variations |
+| `ohmic verify <specification>` | Checks [limits over corners, values and random samples](specifications.md), and tells the yield |
 | `ohmic tui [deck]` | Writes and simulates a netlist in the [terminal interface](terminal-interface.md). Without a deck, or if there is no such file, it starts a new one |
 | `ohmic plot <raw file>` | Opens a raw file of Ohmic or ngspice in the interface |
 | `ohmic serve` | Answers simulation requests over HTTP; see [Simulation server](server.md) |
 | `ohmic version` | Prints the version |
 
-`ohmic <command> --help` lists every option. `run`, `check` and `sweep` read standard input when the
-deck is `-`. Numbers take SPICE suffixes, such as `4.7k`.
+`ohmic <command> --help` lists every option. `run`, `check`, `sweep` and `verify` read standard input when the
+file is `-`. Numbers take SPICE suffixes, such as `4.7k`.
 
 ## Options of `run` and `sweep`
 
@@ -60,6 +61,7 @@ ohmic sweep examples/monte_carlo_filter.cir --monte-carlo 500 --vary r=gauss:1% 
   independently a parameter each.
 - A Gaussian spread has no limits. A wide one can make a resistance negative.
 - A sweep has at most 1,000,000 points.
+- To compare the results with limits, write a [specification](specifications.md).
 
 The text report has one line for each point, with the operating point, noise totals, measurements
 and the distortion from `.four`, and for random runs a table of statistics.
@@ -156,6 +158,7 @@ code is 1.
 | 0 | Success |
 | 1 | An analysis or a command of a script failed, a [test bench](systemverilog.md#assertions-and-messages) found an error, results could not be written, or `--strict` met a warning while running |
 | 2 | Wrong options, or errors in the netlist (with `--strict` also warnings) |
+| 3 | `ohmic verify`: a [limit](specifications.md#options-of-the-command) is missed, or it is not clear whether the yield is high enough |
 | 130 | Interrupted |
 
 `quit` in a script can set any other code.

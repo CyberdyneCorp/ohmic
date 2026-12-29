@@ -7,7 +7,22 @@ from typing import Any, Literal, SupportsFloat, SupportsIndex, TypeAlias, final
 import numpy as np
 from numpy.typing import NDArray
 
-__all__ = ["Analysis", "Circuit", "Diagnostic", "Fourier", "Result", "Table", "__version__"]
+__all__ = [
+    "Analysis",
+    "Circuit",
+    "Condition",
+    "Diagnostic",
+    "Fourier",
+    "Limit",
+    "Report",
+    "Result",
+    "Spread",
+    "Table",
+    "Worst",
+    "Yield",
+    "__version__",
+    "verify",
+]
 
 __version__: str
 
@@ -17,6 +32,7 @@ _Path: TypeAlias = str | PathLike[str]
 _Dialect: TypeAlias = Literal["ngspice", "hspice", "pspice", "ltspice"]
 _Spacing: TypeAlias = Literal["dec", "oct", "lin"]
 _Progress: TypeAlias = Callable[[float], object]
+_Status: TypeAlias = Literal["pass", "missed", "undecided"]
 _Floats: TypeAlias = NDArray[np.float64]
 
 @final
@@ -309,3 +325,164 @@ class Diagnostic:
     @property
     def help(self) -> str | None:
         """How to correct it, if that is known."""
+
+@final
+class Report:
+    """The answer to a specification."""
+    @property
+    def title(self) -> str:
+        """The title of the specification or its netlist."""
+    @property
+    def status(self) -> _Status:
+        """'pass', 'missed' or 'undecided'."""
+    @property
+    def limits(self) -> list[Limit]:
+        """The limits in the order of the specification."""
+    @property
+    def yield_(self) -> Yield | None:
+        """The share of samples within all limits, if there are random samples."""
+    @property
+    def conditions(self) -> list[Condition]:
+        """Every combination of corners and values."""
+    @property
+    def points(self) -> int:
+        """How many points were simulated."""
+    @property
+    def failed_points(self) -> int:
+        """How many of them gave no results. They count as failed for every limit."""
+    @property
+    def passed(self) -> bool:
+        """Whether everything is within its limits, or the yield is high enough."""
+
+@final
+class Limit:
+    """A limit and what was found."""
+    @property
+    def measurement(self) -> str:
+        """The name of the measurement."""
+    @property
+    def line(self) -> int:
+        """The line of the specification."""
+    @property
+    def min(self) -> float | None:
+        """The least value, if there is one."""
+    @property
+    def max(self) -> float | None:
+        """The largest value, if there is one."""
+    @property
+    def unit(self) -> str:
+        """The unit."""
+    @property
+    def status(self) -> _Status | None:
+        """'pass', 'missed' or 'undecided', or None if no condition that was run has this limit."""
+    @property
+    def yield_(self) -> Yield | None:
+        """The yield if this were the only limit."""
+    @property
+    def worst(self) -> Worst | None:
+        """The worst result of all."""
+    @property
+    def conditions(self) -> list[Spread]:
+        """The results under each condition where the limit applies."""
+
+@final
+class Spread:
+    """The results of a limit under one condition."""
+    @property
+    def condition(self) -> int:
+        """The number of the condition."""
+    @property
+    def points(self) -> int:
+        """How many points were simulated."""
+    @property
+    def missed(self) -> int:
+        """How many of them are outside the limit or have no value."""
+    @property
+    def mean(self) -> float | None:
+        """The mean of the values."""
+    @property
+    def std_dev(self) -> float | None:
+        """The standard deviation of the values."""
+    @property
+    def cpk(self) -> float | None:
+        """The distance from the mean to the nearest limit in units of three standard deviations. It
+        tells the yield only for a normal distribution.
+        """
+    @property
+    def worst(self) -> Worst | None:
+        """The worst result."""
+
+@final
+class Worst:
+    """The worst result of a limit."""
+    @property
+    def condition(self) -> int:
+        """The number of its condition."""
+    @property
+    def sample(self) -> int | None:
+        """The number of its random sample, if there are any."""
+    @property
+    def value(self) -> float | None:
+        """The value, or None if there is none."""
+    @property
+    def margin(self) -> float | None:
+        """How far the value is inside the limit. It is negative outside."""
+    @property
+    def reason(self) -> str | None:
+        """Why there is no value."""
+
+@final
+class Yield:
+    """The share of good samples."""
+    @property
+    def good(self) -> int:
+        """How many samples are good."""
+    @property
+    def samples(self) -> int:
+        """How many there are."""
+    @property
+    def share(self) -> float:
+        """The first divided by the second. An early stop biases it slightly."""
+    @property
+    def low(self) -> float:
+        """The lower end of the confidence interval."""
+    @property
+    def high(self) -> float:
+        """The upper end of the confidence interval."""
+    @property
+    def stopped(self) -> Literal["narrow", "missed", "reached"] | None:
+        """Why the run ended early: 'narrow', 'missed' or 'reached'."""
+
+@final
+class Condition:
+    """One combination of a corner and other values."""
+    @property
+    def number(self) -> int:
+        """Its number, from 1."""
+    @property
+    def corner(self) -> str | None:
+        """The name of the corner, if the specification has corners."""
+    @property
+    def values(self) -> dict[str, float]:
+        """The values that differ from the netlist."""
+
+def verify(
+    path: _Path,
+    *,
+    dialect: _Dialect | None = None,
+    condition: int | None = None,
+    sample: int | None = None,
+    seed: int | None = None,
+    jobs: int = 0,
+    progress: _Progress | None = None,
+) -> Report:
+    """Check the limits in a specification file, and return a Report.
+
+    The file names a netlist, measurements with their limits, corners, other values and random
+    samples. condition and sample run only the condition or the sample with this number, from 1.
+    seed takes the place of that in the file. jobs is the number of threads, and 0 uses every core;
+    the results do not depend on it. progress is called with the part that is done, from 0 to 1.
+
+    A mistake in the file or its netlist is a NetlistError. A missed limit, or a point that does
+    not converge, is no exception: look at passed.
+    """

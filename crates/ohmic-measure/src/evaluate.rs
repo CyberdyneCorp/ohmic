@@ -2,7 +2,7 @@
 
 use std::ops::RangeInclusive;
 
-use ohmic_base::{Diagnostic, Dialect, Severity, Span};
+use ohmic_base::{Diagnostic, Dialect, Severity, SourceId, Span};
 use ohmic_results::{Signal, Table};
 
 use crate::expression;
@@ -110,6 +110,11 @@ fn evaluate_all(
         results.push(Measurement { name, value });
     }
     (results, diagnostics, kinds)
+}
+
+pub(crate) fn subject(text: &str, dialect: Dialect) -> Option<(&'static str, String)> {
+    let place = Place { text, span: Span::new(SourceId(0), 0, 0) };
+    Words::read(place, dialect).ok().map(|words| (words.analysis, words.name))
 }
 
 /// The start of a statement, split from the rest.

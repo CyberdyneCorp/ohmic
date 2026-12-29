@@ -1,0 +1,10 @@
+* Three corners of a simple CMOS process: typical, slow and fast.
+.lib tt
+.param vthn=0.6 vthp=-0.7 kpn=170u kpp=60u
+.endl
+.lib ss
+.param vthn=0.7 vthp=-0.8 kpn=145u kpp=51u
+.endl
+.lib ff
+.param vthn=0.5 vthp=-0.6 kpn=195u kpp=69u
+.endl

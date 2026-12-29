@@ -271,6 +271,7 @@ dependencies = [
  "ohmic-measure",
  "ohmic-results",
  "ohmic-rf",
+ "ohmic-syntax",
  "rayon",
 ]
 

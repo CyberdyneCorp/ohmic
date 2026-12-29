@@ -35,11 +35,11 @@ pub struct Parsed {
 impl Parsed {
     /// Reads the text of a netlist, which came from `path`, and the files that it includes. Of
     /// `changes`, those that change statements count here: `alteration`,
-    /// `replace_analyses` and `statements`.
+    /// `replace_analyses`, `sections` and `statements`.
     #[must_use]
     pub fn read(path: PathBuf, text: String, changes: &Changes, context: &LoadContext) -> Self {
         let mut reports = Reports::default();
-        let mut sources = source::read(path, text, context, &mut reports);
+        let mut sources = source::read(path, text, &changes.sections, context, &mut reports);
         let shows_results = sources.shows_results();
         sources.alter(changes.alteration);
         if changes.replace_analyses {
