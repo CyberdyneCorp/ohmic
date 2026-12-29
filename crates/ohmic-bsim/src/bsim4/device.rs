@@ -488,8 +488,13 @@ impl Transistor {
             return list.white("thermal_channel", [drain, source], channel);
         };
         let ends = if mode == Mode::Forward { [drain, source] } else { [source, drain] };
-        let into_gate =
-            InducedNoise { from: gate, to: ends[1], white: channel, delay: induced.delay };
+        let into_gate = InducedNoise {
+            from: gate,
+            to: ends[1],
+            beside: None,
+            white: channel,
+            delay: induced.delay,
+        };
         list.white("thermal_channel", ends, channel * (1.0 - induced.share));
         list.inducing("thermal_induced", ends, channel * induced.share, into_gate);
     }

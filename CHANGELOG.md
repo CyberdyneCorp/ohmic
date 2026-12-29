@@ -14,6 +14,10 @@ the crates. All crates have the same version.
   - `clocking` blocks, `##n`, and `program`.
   - `assert`, `assume` and `cover property` with sequences, `|->` and `|=>`, `disable iff`, `$past`, `$rose`, `$fell` and `$stable`.
   - Functions without a result can call themselves, and an unpacked array can be a port of a module in the netlist.
+- MOSFETs of level 68: HiSIM2 2.8.0 of Hiroshima University and STARC, with bins, a doped channel, non-quasi-static charges, gate and substrate
+  networks and noise, in the new crate `ohmic-hisim`.
+- MOSFETs of level 73: HiSIM_HV 2.2.0 of the same authors, for high voltages, with the drift region, self-heating, and nodes for the substrate and the
+  temperature. Version 1.2.4 is left out for its terms.
 
 ### Changed
 

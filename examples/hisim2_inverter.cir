@@ -1,0 +1,42 @@
+CMOS inverter with HiSIM2 transistors
+* HiSIM2 (level 68) finds the potential at the surface of the silicon first, and
+* takes current and charges from it, without a threshold voltage as a parameter.
+* The PMOS is 2.4 times wider than the NMOS.
+*
+* Expected: v(out) crosses v(in) at 0.572 V, a little below half the supply because
+* the PMOS is the weaker one. The gain is 6.5 (16 dB) for an input of 0.55 V. The
+* output falls 15.1 ps and rises 16.3 ps after the input.
+*
+* Try: ohmic run examples/hisim2_inverter.cir
+
+.param supply=1.2 wn=0.5u wp={2.4*wn}
+
+Vdd vdd 0 {supply}
+Vin in  0 dc 0.55 ac 1 pulse(0 {supply} 0.1n 20p 20p 0.4n 1n)
+Mp  out in vdd vdd pch w={wp} l=90n ad={wp*0.25u} as={wp*0.25u} pd={2*wp+0.5u} ps={2*wp+0.5u}
+Mn  out in 0   0   nch w={wn} l=90n ad={wn*0.25u} as={wn*0.25u} pd={2*wn+0.5u} ps={2*wn+0.5u}
+Cl  out 0 5f
+
+.op
+.dc vin 0 {supply} {supply/200}
+.ac dec 5 1meg 100g
+.noise v(out) vin dec 5 1k 1g
+.tran 0.5p {0.1n+1n} 0 0.5p
+
+.meas dc   vm   when v(out)=v(in)
+.meas ac   gain find vdb(out) at=1meg
+.meas tran tphl trig v(in) val={supply/2} rise=1 targ v(out) val={supply/2} fall=1
+.meas tran tplh trig v(in) val={supply/2} fall=1 targ v(out) val={supply/2} rise=1
+.save v(in) v(out) i(vdd)
+
+* The cards were made up for this example, in the range of a 90 nm process. They
+* are not those of any foundry, and are free to use under the licence of Ohmic.
+.model nch nmos level=68 version=280 tox=2.2n xld=8n lover=15n vfbc=-0.95 nsubc=4e17 nsubp=1.2e18
++ lp=20n lpext=50n vmax=1.1e7 sc1=1 sc3=1e-9 scp1=1 pgd1=0.01 clm1=0.7 clm2=1.5 clm3=1
++ mueph1=25e3 muesr1=2e15 corsrd=1 rs=40u rd=40u coisub=1 coiigs=1 cogidl=1 coflick=1 cothrml=1
++ cj=1.1m cjsw=60p cjswg=0.2n js0=1u
+.model pch pmos level=68 version=280 tox=2.3n xld=8n lover=15n vfbc=-0.95 nsubc=4e17 nsubp=1.2e18
++ lp=20n lpext=50n vmax=0.8e7 sc1=1 sc3=1e-9 scp1=1 pgd1=0.01 clm1=0.7 clm2=1.5 clm3=1
++ mueph1=8e3 muesr1=2e15 corsrd=1 rs=100u rd=100u coisub=1 coiigs=1 cogidl=1 coflick=1 cothrml=1
++ cj=1.2m cjsw=70p cjswg=0.2n js0=1u
+.end
