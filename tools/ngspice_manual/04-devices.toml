@@ -1,0 +1,213 @@
+# Chapters 6 and 7 of the manual: lines and semiconductors.
+
+[[group]]
+chapter = "6"
+title = "Transmission lines"
+deck = '''
+v1 a 0 pulse(0 1 1n 0.2n 0.2n 8n 40n) ac 1
+r1 a b 50
+ITEM
+r2 c 0 75
+.tran 0.05n 20n 0 0.05n'''
+entries = [
+  { name = "`T` with `td=`", item = "t1 b 0 c 0 z0=50 td=2n", tolerance = 0.03, what = "A line without losses" },
+  { name = "`T` with `f=` and `nl=`", item = "t1 b 0 c 0 z0=50 f=125meg nl=0.25", tolerance = 0.03, what = "The same by its length in waves" },
+  { name = "`O` with a model `ltra`", item = "o1 b 0 c 0 lm\n.model lm ltra(r=10 l=100n c=40p len=1)", tolerance = 0.03, what = "A line with losses" },
+  { name = "`U` with a model `urc`", item = "u1 b c 0 um l=50\n.model um urc(k=2 fmax=6.5g rperl=10 cperl=1p)", tolerance = 0.03, what = "A line of resistance and capacitance" },
+  { name = "`Y` with a model `txl`", item = "y1 b 0 c 0 ym len=1\n.model ym txl(r=10 l=100n g=0 c=40p length=1)", tolerance = 0.05, what = "One line with losses, by convolution" },
+  { name = "`P` with a model `cpl`", deck = '''
+v1 a 0 pulse(0 1 1n 0.2n 0.2n 8n 40n)
+r1 a b 50
+r3 d 0 50
+p1 b d 0 c e 0 pm
+.model pm cpl(r=2 0 2 l=250n 50n 250n g=0 0 0 c=100p -10p 100p length=1)
+r2 c 0 50
+r4 e 0 50
+.tran 0.05n 20n 0 0.05n''', tolerance = 0.06, what = "Coupled lines" },
+]
+
+[[group]]
+chapter = "7.2"
+title = "Diodes"
+deck = '''
+v1 a 0 0.6 ac 1
+r1 a b 10
+d1 b 0 ITEM
+.dc v1 -3 1 0.1
+.ac dec 2 1k 1g'''
+entries = [
+  { name = "`D` of level 1", item = "dm area=2\n.model dm d(is=1e-14 n=1.1 rs=2 cjo=1p vj=0.8 m=0.4 tt=1n bv=5 ibv=1m)", what = "The usual diode" },
+  { name = "`pj=`, `jsw cjsw mjsw`", item = "dm area=2 pj=3\n.model dm d(is=1e-14 jsw=1e-15 cjo=1p cjsw=0.2p mjsw=0.3 php=0.7)", what = "The edge of the junction" },
+  { name = "`ikf ikr`", item = "dm\n.model dm d(is=1e-12 ikf=1m)", what = "Large currents" },
+  { name = "`isr nr`", item = "dm\n.model dm d(is=1e-14 isr=1e-11 nr=2)", what = "Recombination" },
+  { name = "`eg xti` with a temperature", item = "dm temp=80\n.model dm d(is=1e-14 eg=1.2 xti=3.5 cjo=1p tnom=25)", what = "How the current follows the temperature" },
+  { name = "`jtun jtunsw ntun`", item = "dm\n.model dm d(is=1e-14 jtun=1e-12 ntun=30)", what = "Tunnelling" },
+  { name = "`tlev tlevc trs1 tm1`", item = "dm temp=80\n.model dm d(is=1e-14 rs=5 trs1=2m tlev=1 tlevc=1 cta=1m cjo=1p)", what = "Other laws for the temperature" },
+  { name = "Level 3 with `w= l=`", item = "dm w=2u l=3u\n.model dm d(level=3 is=1e-7 cjo=1e-3 jsw=1e-13)", what = "A junction with its size" },
+  { name = "`thermal`, `rth0 cth0`", deck = '''
+v1 a 0 2
+r1 a b 1
+d1 b 0 tj dm thermal
+r2 tj 0 1meg
+c2 tj 0 1u
+.model dm d(is=1e-14 rs=0.5 rth0=20 cth0=1m)
+.dc v1 0.1 3 0.1''', what = "A diode that heats itself, with a node for its temperature" },
+  { name = "Soft recovery, `vp`", verdict = "missing", why = "An error; the charge of such a diode is that of its current", deck = '''
+v1 a 0 pulse(1 -5 100n 10n 10n 1u 2u)
+r1 a b 10
+d1 b 0 dm
+.model dm d(is=1e-12 tt=50n vp=0.5)
+.tran 1n 400n 0 1n''', tolerance = 0.03, what = "How gently the current of a switched diode ends" },
+]
+
+[[group]]
+chapter = "7.3"
+title = "Bipolar transistors"
+deck = '''
+vc c 0 3 ac 0
+vb b 0 0.7 ac 1
+q1 c b 0 ITEM
+.dc vc 0 3 0.25 vb 0.6 0.8 0.05
+.ac dec 2 1k 1g'''
+entries = [
+  { name = "`Q` of level 1", item = "qm\n.model qm npn(is=1e-15 bf=120 vaf=60 ikf=20m ise=1e-13 rb=50 rc=5 re=1 cje=1p cjc=0.5p tf=0.1n)", what = "The model of Gummel and Poon" },
+  { name = "`area areab areac m`", verdict = "better", why = "With `area` alone ngspice multiplies the current of the junction to the collector twice, so that a transistor without a collector voltage gives current", item = "qm area=2 m=3\n.model qm npn(is=1e-15 bf=120 rb=50 cje=1p)", what = "Sizes" },
+  { name = "A substrate, `iss cjs`", deck = '''
+vc c 0 3
+vb b 0 0.7 ac 1
+vs s 0 -1
+q1 c b 0 s qm
+.model qm npn(is=1e-15 cjs=1p iss=1e-16 subs=1)
+.ac dec 2 1k 1g''', what = "The fourth node" },
+  { name = "`rco vo gamma qco`", verdict = "better", why = "With a current out of the collector `rco` is a plain resistor in ngspice", item = "qm\n.model qm npn(is=1e-15 bf=100 rco=100 vo=5 gamma=1e-9 qco=1e-12)", what = "Quasi-saturation" },
+  { name = "`tlev`, `tbf1` and others", item = "qm temp=80\n.model qm npn(is=1e-15 bf=100 tbf1=5m rb=10 trb1=2m)", what = "Laws for the temperature" },
+  { name = "VBIC, level 4", item = "qm\n.model qm npn(level=4 is=1e-16 ibei=1e-18 iben=5e-15 rcx=10 rbx=20 re=1 cje=1f cjc=1f tf=1p)", what = "A newer model", tolerance = 0.02 },
+  { name = "HICUM Level 2, level 8", item = "qm\n.model qm npn(level=8 c10=2e-30 qp0=2e-14 ibeis=1e-18 ireis=1e-16 mrei=2 cjei0=8e-15 vdei=0.9 t0=0.2p)", what = "A model for fast transistors", tolerance = 0.02, deck = '''
+vc c 0 3
+vb b 0 0.7
+q1 c b 0 ITEM
+.save i(vc) i(vb)
+.dc vc 0 3 0.25 vb 0.6 0.8 0.05''' },
+  { name = "Shot and flicker noise", deck = '''
+vc c 0 3
+rc c d 1k
+vb b 0 0.7 ac 1
+q1 d b 0 qm
+.model qm npn(is=1e-15 bf=100 rb=100 kf=1e-14 af=1)
+.noise v(d) vb dec 2 1 100k''', what = "Of the currents and resistances" },
+]
+
+[[group]]
+chapter = "7.4"
+title = "JFETs and MESFETs"
+deck = '''
+vd d 0 3
+vg g 0 -0.5 ac 1
+ITEM
+.dc vd 0 5 0.25 vg -1 0 0.5
+.ac dec 2 1k 1g'''
+entries = [
+  { name = "`J` of level 1", item = "j1 d g 0 jm area=2\n.model jm njf(vto=-2 beta=1m lambda=0.01 rd=5 rs=5 cgs=2p cgd=1p b=0.6)", what = "The model of Shichman and Hodges, with a doping tail" },
+  { name = "`J` of level 2", item = "j1 d g 0 jm\n.model jm njf(level=2 vto=-2 beta=1m lambda=0.01 cgs=2p cgd=1p)", what = "The model of Parker and Skellern" },
+  { name = "`pjf`", deck = "vd d 0 -3\nvg g 0 0.5\nj1 d g 0 jm\n.model jm pjf(vto=-2 beta=1m)\n.dc vd 0 -5 -0.25", what = "The other polarity" },
+  { name = "`Z` of level 1", item = "z1 d g 0 zm\n.model zm nmf(vto=-2 beta=1m b=0.3 alpha=2 lambda=0.01 cgs=1p cgd=0.2p)", what = "The model of Statz" },
+  { name = "`Z` of levels 2 to 4", item = "z1 d g 0 zm l=1u w=20u\n.model zm nmf(level=2 vto=-1.3 lambda=0.03 rs=30 rd=30)", what = "The models of Ytterdal, Lee, Shur and Fjeldly", tolerance = 0.03 },
+  { name = "`Z` of levels 5 and 6", deck = '''
+vd d 0 1
+vg g 0 0.4
+z1 d g 0 zm l=1u w=10u
+.model zm nhfet(level=5 rd=60 rs=60 m=2.57 lambda=0.17 vs=1.5e5 mu=0.385 vto=0.13 eta=1.32)
+.dc vd 0 1 0.1 vg 0.2 0.8 0.2''', what = "Transistors of layered semiconductors", tolerance = 0.03 },
+]
+
+[[group]]
+chapter = "7.6"
+title = "MOSFETs"
+deck = '''
+vd d 0 2
+vg g 0 1.5 ac 1
+vb b 0 -0.5
+m1 d g 0 b mm w=10u l=1u ad=10p as=10p pd=12u ps=12u
+.model mm nmos(ITEM)
+.dc vd 0 3 0.25 vg 1 2 0.5
+.ac dec 2 1k 1g'''
+entries = [
+  { name = "Level 1", item = "level=1 vto=0.7 kp=100u gamma=0.5 lambda=0.02 tox=20n cgso=1e-10 cgdo=1e-10 cj=1e-4", what = "Shichman and Hodges" },
+  { name = "Level 2", item = "level=2 vto=0.7 uo=600 tox=20n nsub=1e16 vmax=5e4 delta=1", what = "From the geometry", tolerance = 0.03 },
+  { name = "Level 3", verdict = "better", why = "The small signals of ngspice are up to 8 % away from the slopes of its own currents", item = "level=3 vto=0.7 uo=600 tox=20n nsub=1e16 theta=0.05 kappa=0.5 eta=0.1 vmax=1e5", what = "Semi-empirical", tolerance = 0.03 },
+  { name = "Level 4", item = "level=4 vfb=-0.8 phi=0.7 k1=0.6 muz=600 tox=0.02 temp=27 vdd=5 mus=650 x2ms=0 x3ms=0 u0=0.05 u1=0.05 n0=1", what = "BSIM1", tolerance = 0.05 },
+  { name = "Level 5", item = "level=5 vfb=-0.8 phi=0.7 k1=0.6 mu0=500 tox=0.02 temp=27 vdd=5 vgg=5 vbb=-5 mus0=550 n0=1", what = "BSIM2", tolerance = 0.05 },
+  { name = "Level 6", item = "level=6 vto=0.7 kc=4e-5 nc=1.2 kv=0.9 nv=0.6 tox=20n", what = "Powers of the voltage" , deck = '''
+vd d 0 2
+vg g 0 1.5
+m1 d g 0 0 mm w=10u l=1u
+.model mm nmos(level=6 vto=0.7 kc=4e-5 nc=1.2 kv=0.9 nv=0.6 tox=20n)
+.dc vd 0 3 0.25 vg 1 2 0.5''' },
+  { name = "Level 9", item = "level=9 vto=0.7 uo=600 tox=20n nsub=1e16 theta=0.05 kappa=0.5 vmax=1e5", what = "A smoother level 3", tolerance = 0.03, deck = '''
+vd d 0 2
+vg g 0 1.5
+m1 d g 0 0 mm w=10u l=2u
+.model mm nmos(level=9 vto=0.7 uo=600 tox=20n nsub=1e16 theta=0.05 kappa=0.5 vmax=1e5)
+.dc vd 0 3 0.25 vg 1 2 0.5''' },
+  { name = "Levels 8 and 49", item = "level=8 version=3.3.0 tox=10n vth0=0.6 u0=500 vsat=9e4 cj=1e-3", what = "BSIM3, version 3.3", tolerance = 0.03 },
+  { name = "BSIM3 of earlier versions", item = "level=8 version=3.2.4 tox=10n vth0=0.6 u0=500 vsat=9e4 cj=1e-3", what = "3.0, 3.1 and 3.2", tolerance = 0.03 },
+  { name = "Levels 14 and 54", item = "level=54 version=4.8.2 toxe=3n vth0=0.5 u0=0.05 vsat=9e4 cjs=1e-3", what = "BSIM4, version 4.8", tolerance = 0.03 },
+  { name = "BSIM4 of earlier versions", item = "level=54 version=4.5 toxe=3n vth0=0.5 u0=0.05 vsat=9e4", what = "4.5, 4.6 and 4.7", tolerance = 0.03 },
+  { name = "Levels 10 and 58", what = "BSIMSOI 4", tolerance = 0.04, deck = '''
+vd d 0 1
+vg g 0 0.9
+ve e 0 0
+m1 d g 0 e mm w=5u l=0.2u
+.model mm nmos(level=10 version=4.4 soimod=0 tox=3n vth0=0.4 u0=400 tsi=100n tbox=200n nch=5e17)
+.dc vd 0 1.5 0.25''' },
+  { name = "Levels 55, 56 and 57", what = "Transistors on an insulator, earlier models", tolerance = 0.04, deck = '''
+vd d 0 1
+vg g 0 0.9
+ve e 0 0
+m1 d g 0 e mm w=5u l=0.2u
+.model mm nmos(level=57 version=3.2 soimod=0 tox=3n vth0=0.4 u0=400 tsi=100n tbox=200n nch=5e17)
+.dc vd 0 1.5 0.25''' },
+  { name = "Level 60", item = "level=60 vt0=0.7", verdict = "left out", why = "The licence of SOI3; use BSIMSOI", what = "SOI3" },
+  { name = "Levels 61, 62, 68 and 73", item = "level=68", verdict = "missing", why = "HiSIM is being added in its own work", what = "HiSIM2 and HiSIM_HV" },
+  { name = "`nrd nrs rsh`, `ad as pd ps`", item = "level=1 vto=0.7 kp=100u rsh=100 cj=1e-4 cjsw=1e-10 js=1e-6", what = "Sizes of drain and source" },
+  { name = "`ic=vds,vgs,vbs`", what = "Voltages at the start with `uic`", tolerance = 0.03, deck = '''
+vg g 0 2
+rd d 0 1k
+cd d 0 1p
+m1 d g 0 0 mm w=10u l=1u ic=1,2,0
+.model mm nmos(level=1 vto=0.7 kp=100u)
+.ic v(d)=1
+.tran 1p 1n uic''' },
+]
+
+[[group]]
+chapter = "7.7"
+title = "Power MOSFETs"
+entries = [
+  { name = "`M` with a model `vdmos`", what = "A transistor with its body diode, and capacitances that follow the voltage", deck = '''
+vd d 0 10
+vg g 0 5 ac 1
+m1 d g 0 vm
+.model vm vdmos(rg=3 vto=2.5 rd=10m rs=5m rb=20m kp=20 lambda=0.01 cgdmax=1n cgdmin=0.1n cgs=1n cjo=0.5n is=1p mtriode=1.2)
+.dc vd 0 10 1 vg 3 5 1
+.ac dec 2 1k 10meg''' },
+  { name = "`pchan`", what = "The other polarity", deck = '''
+vd d 0 -10
+vg g 0 -5
+m1 d g 0 vm
+.model vm vdmos(pchan vto=-2.5 rd=10m rs=5m kp=20)
+.dc vd 0 -10 -1''' },
+  { name = "`ksubthres`", what = "The current below the threshold", deck = '''
+vd d 0 10
+vg g 0 2
+m1 d g 0 vm
+.model vm vdmos(vto=2.5 kp=20 ksubthres=0.1)
+.dc vg 1 3 0.1''' },
+  { name = "`thermal`, `rthjc cthj rthca`", what = "Two more nodes for the heat of the junction and the case", tolerance = 0.03, deck = '''
+vd d 0 10
+vg g 0 3
+m1 d g 0 tj tc vm thermal
+rc tc 0 1
+.model vm vdmos(vto=2.5 kp=2 rthjc=0.5 cthj=1m rthca=1000 mu=-1.3 texp0=1.5)
+.op''' },
+]

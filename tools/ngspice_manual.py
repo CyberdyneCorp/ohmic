@@ -56,11 +56,16 @@ KEYS = {"name", "item", "deck", "what", "verdict", "why", "run", "ohmic", "ngspi
 NOISE = re.compile(
     r"^(Note|Warning|Circuit|Doing analysis|Using |No\. of Data Rows|Reset re-loads|Initial Transient|Node +Voltage|-+$|-+ +-+|Date:|Reducing|"
     r"Trying|Supplies|Transient op|Original line|Simulation interrupted|binary raw file|ASCII raw file|Total |Index  |\*+$|"
-    r"Reading|Loading|\s*$)|scale vector|^ .* v ?s? .*$",
+    r"Reading|Loading|done\.|ngspice-\d+ done|Current directory|I?FFT:|\s*$)|scale vector|^ .* v ?s? .*$",
     re.IGNORECASE,
 )
+# The operating point before a transient analysis, which ngspice prints without being asked.
+START = re.compile(r"Initial Transient Solution\n-+\n\nNode +Voltage\n-+ +-+\n(?:.+\n)*")
 FAILURE = re.compile(r"\b(error|fatal|unknown|unrecogni[sz]ed|no such|not found|not available|can't|cannot|undefined|aborted|syntax)\b", re.IGNORECASE)
 NUMBER = re.compile(r"[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?")
+# A measurement as `ohmic run` shows it, such as `  delay  520.604n`.
+MEASURED = re.compile(r"^  ([\w.]+) +([-+]?\d[\d.]*)(T|G|Meg|k|m|u|n|p|f|a)?(?: \S+)?$")
+SCALES = {None: 1, "T": 1e12, "G": 1e9, "Meg": 1e6, "k": 1e3, "m": 1e-3, "u": 1e-6, "n": 1e-9, "p": 1e-12, "f": 1e-15, "a": 1e-18}
 VALUE = re.compile(r"^\s*([\w.#@()\[\]]+)\s*=\s*([-+]?\d[\d.]*(?:[eE][-+]?\d+)?)")
 
 
@@ -140,12 +145,16 @@ def execute(entry, command, is_ohmic, home):
 
 def words(text):
     """The words and numbers of what a script printed, without what the programs say about their work."""
-    lines = [line for line in text.splitlines() if not NOISE.search(line)]
+    lines = [line for line in START.sub("", text).splitlines() if not NOISE.search(line)]
     return [word for line in lines for word in line.replace(",", " ").split()]
 
 
 def values(text):
-    return {name.lower(): float(value) for name, value in (found.groups() for found in map(VALUE.match, text.splitlines()) if found)}
+    found = {name.lower(): float(value) for name, value in (line.groups() for line in map(VALUE.match, text.splitlines()) if line)}
+    measured = text.partition("\nMeasurements\n")[2].splitlines()
+    for name, value, scale in (line.groups() for line in map(MEASURED.match, measured) if line):
+        found[name.lower()] = float(value) * SCALES[scale]
+    return {name: value for name, value in found.items() if name != "stack"}
 
 
 def same_word(ours, theirs, entry):

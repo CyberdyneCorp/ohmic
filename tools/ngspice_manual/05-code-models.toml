@@ -1,0 +1,248 @@
+# Chapters 8 to 10 of the manual: code models, digital parts and Verilog-A.
+
+[[group]]
+chapter = "8.1"
+title = "Elements with code models"
+entries = [
+  { name = "`A` with `%v %vd %i %id %vnam %g %gd %h %hd`", what = "Kinds of ports", deck = '''
+v1 a 0 dc 2 sin(2 1 1k)
+r1 a b 1k
+v2 b 0 0
+a1 %vd(a b) %v(c) m1
+a2 %vnam(v2) %vd(d 0) m1
+a3 %v(a) %i(e) m2
+a4 %i(f) %v(g) m1
+i4 0 f 1m
+.model m1 gain(gain=2)
+.model m2 gain(gain=1m)
+r2 c 0 1k
+r3 d 0 1k
+r4 e 0 1k
+r5 g 0 1k
+.op''' },
+  { name = "`null`", what = "A port that nothing connects to", deck = '''
+v1 a 0 2
+a1 a null null null b m1
+.model m1 gain(gain=2)
+r1 b 0 1k
+.op''', ohmic = "error|warning", ngspice = "(?i)error|warning" },
+  { name = "`~` before a digital node", what = "Its opposite", deck = '''
+v1 a 0 pulse(0 5 1u 1n 1n 1u 3u)
+abr [a] [da] adc
+.model adc adc_bridge(in_low=1 in_high=4)
+a1 [~da] [db] buf
+.model buf d_and(rise_delay=1n fall_delay=1n)
+a2 [~da ~da] db2 buf
+abo [db2] [b] dac
+.model dac dac_bridge(out_low=0 out_high=5)
+r1 b 0 1k
+.tran 10n 6u''', ohmic = "error|warning", ngspice = "(?i)error|warning" },
+  { name = "Automatic bridges", what = "Connect digital and analog elements at one node", tolerance = 0.03, deck = '''
+v1 a 0 pulse(0 3.3 1u 1n 1n 1u 3u)
+a1 a b inv
+.model inv d_inverter(rise_delay=10n fall_delay=10n)
+r1 b 0 1k
+.tran 10n 6u 0 2n''' },
+  { name = "`auto_bridge_...`", what = "Variables that choose other automatic bridges", verdict = "missing", why = "Write the bridge as an `A` element", deck = '''
+v1 a 0 pulse(0 3.3 1u 1n 1n 1u 3u)
+a1 a b inv
+.model inv d_inverter(rise_delay=10n fall_delay=10n)
+r1 b 0 1k
+.control
+pre_set auto_bridge_d_out = ( ".model auto_dac dac_bridge(out_low = 0 out_high = 7)" "auto_bridge%d [ %s ] [ %s ] auto_dac" )
+tran 10n 6u
+print vecmax(v(b))
+.endc''' },
+]
+
+[[group]]
+chapter = "8.2"
+title = "Analog code models"
+deck = '''
+v1 a 0 dc 0.5 ac 1 sin(0.5 1 1k)
+v2 b 0 dc 0.7
+r1 out 0 1k
+ITEM
+.dc v1 -2 2 0.1
+.ac dec 3 10 100k
+.tran 5u 2m 0 5u'''
+entries = [
+  { name = "`gain`", item = "a1 a out m\n.model m gain(in_offset=0.1 gain=5 out_offset=-0.01)", what = "Multiplies" },
+  { name = "`summer`", item = "a1 [a b] out m\n.model m summer(in_offset=[0.1 -0.2] in_gain=[2 1] out_gain=5 out_offset=-0.01)", what = "Adds" },
+  { name = "`mult`", item = "a1 [a b] out m\n.model m mult(in_offset=[0.1 -0.1] in_gain=[10 10] out_gain=5 out_offset=0.05)", what = "Multiplies several inputs" },
+  { name = "`divide`", item = "a1 a b out m\n.model m divide(num_offset=0.1 num_gain=2.5 den_offset=-0.1 den_gain=5 den_lower_limit=1e-5 den_domain=1e-6 fraction=false out_gain=1 out_offset=0)", what = "Divides" },
+  { name = "`limit`", item = "a1 a out m\n.model m limit(in_offset=0.1 gain=2.5 out_lower_limit=-2 out_upper_limit=2 limit_range=0.1 fraction=false)", what = "Keeps the output between two values" },
+  { name = "`climit`", item = "v3 c 0 1\nv4 d 0 -1\na1 a c d out m\n.model m climit(in_offset=0.1 gain=2.5 upper_delta=0 lower_delta=0 limit_range=0.1 fraction=false)", what = "The same with limits from other nodes" },
+  { name = "`pwl`", item = "a1 a out m\n.model m pwl(x_array=[-2 -1 0.5 1 2] y_array=[0 0.2 0.3 1 1.5] input_domain=0.05 fraction=true)", what = "Straight lines between points, with round corners", tolerance = 0.03 },
+  { name = "`pwlts`", item = "a1 out m\n.model m pwlts(x_array=[0 0.5m 1m 2m] y_array=[0 1 0.2 3])", what = "A table over time", tolerance = 0.03 },
+  { name = "`filesource`", item = "a1 %vd([out 0]) m\n.model m filesource(file=\"in.txt\" amploffset=[0] amplscale=[1] timeoffset=0 timescale=1 timerelative=false amplstep=false)", files = { "in.txt" = "0 0\n1m 1\n2m 0.5\n" }, tolerance = 0.03, what = "Values from a file over time" },
+  { name = "`multi_input_pwl`", item = "a1 [a b] out m\n.model m multi_input_pwl(x=[-2 0 2] y=[0 1 5] model=\"and\")", verdict = "better", why = "In `.ac` ngspice gives no output", what = "A table of the smallest or largest input" },
+  { name = "`aswitch`", item = "a1 a (b out) m\n.model m aswitch(cntl_off=0 cntl_on=1 r_off=1e6 r_on=10 log=true)", verdict = "better", why = "In `.ac` the effect of the control has the wrong sign in ngspice", what = "A resistor that a control changes" },
+  { name = "`pswitch`", item = "a1 a (b out) m\n.model m pswitch(cntl_off=0 cntl_on=1 r_off=1e6 r_on=10 log=true)", verdict = "better", why = "As with `aswitch`", what = "The same without a jump of the slope" },
+  { name = "`zener`", item = "r9 a out 100\na1 %vd(0 out) %id(0 out) m\n.model m zener(v_breakdown=1 i_breakdown=1m r_breakdown=1 i_rev=1u i_sat=1e-12 n_forward=1)", tolerance = 0.03, what = "A diode with breakdown", ohmic = "", ngspice = "" },
+  { name = "`ilimit`", item = "v3 vp 0 5\nv4 vn 0 -5\na1 a vp vn out m\n.model m ilimit(in_offset=0 gain=2 r_out_source=1 r_out_sink=1 i_limit_source=1m i_limit_sink=1m v_pwr_range=0.2 i_source_range=1e-5 i_sink_range=1e-5 r_out_domain=1e-6)", what = "An amplifier with a limited current", tolerance = 0.05 },
+  { name = "`hyst`", item = "a1 a out m\n.model m hyst(in_low=-0.5 in_high=0.5 hyst=0.1 out_lower_limit=0 out_upper_limit=1 input_domain=0.01 fraction=true)", what = "Hysteresis", tolerance = 0.15 },
+  { name = "`d_dt`", item = "a1 a out m\n.model m d_dt(gain=1e-4 out_offset=0 out_lower_limit=-10 out_upper_limit=10 limit_range=1e-6)", what = "The derivative by time", tolerance = 0.05 },
+  { name = "`int`", item = "a1 a out m\n.model m int(in_offset=0 gain=1000 out_lower_limit=-10 out_upper_limit=10 limit_range=1e-6 out_ic=0)", what = "The integral over time", tolerance = 0.05 },
+  { name = "`s_xfer`", item = "a1 a out m\n.model m s_xfer(in_offset=0 gain=1 num_coeff=[1] den_coeff=[1.6e-4 1] int_ic=[0] denormalized_freq=1)", what = "A ratio of polynomials of `s`", tolerance = 0.03 },
+  { name = "`xfer`", item = "a1 a out m\n.model m xfer(table=[1 0 0 1e3 0 -45 1e6 -60 -90] db=true)", deck = "v1 a 0 dc 0 ac 1\nr1 out 0 1k\nITEM\n.ac dec 3 10 100k", what = "A table over frequency", tolerance = 0.03 },
+  { name = "`slew`", item = "a1 a out m\n.model m slew(rise_slope=2000 fall_slope=1000)", what = "Limits how fast the output changes", tolerance = 0.05 },
+  { name = "`lcouple` and `core`", deck = '''
+v1 a 0 sin(0 5 1k)
+r1 a b 10
+a1 (b 0) (x 0) lc
+a2 (x 0) co
+.model lc lcouple(num_turns=100)
+.model co core(H_array=[-1000 -500 -50 50 500 1000] B_array=[-1.1 -1 -0.4 0.4 1 1.1] area=1e-4 length=0.05)
+.tran 5u 2m 0 5u''', what = "A coil on a magnetic core", tolerance = 0.05 },
+  { name = "`sine`", item = "a1 a out m\n.model m sine(cntl_array=[-1 0 5 6] freq_array=[1k 1k 2k 2k] out_low=-1 out_high=1)", deck = "v1 a 0 1\nr1 out 0 1k\nITEM\n.tran 5u 2m 0 5u", what = "A sine whose frequency follows a voltage", tolerance = 0.05 },
+  { name = "`triangle`", item = "a1 a out m\n.model m triangle(cntl_array=[-1 0 5 6] freq_array=[1k 1k 2k 2k] out_low=-1 out_high=1 duty_cycle=0.3)", deck = "v1 a 0 0\nr1 out 0 1k\nITEM\n.tran 5u 2m 0 1u", what = "A triangle", tolerance = 0.05 },
+  { name = "`square`", item = "a1 a out m\n.model m square(cntl_array=[-1 0 5 6] freq_array=[1k 1k 2k 2k] out_low=0 out_high=1 duty_cycle=0.4 rise_time=10u fall_time=10u)", deck = "v1 a 0 0\nr1 out 0 1k\nITEM\n.tran 5u 2m 0 1u", what = "A rectangle", tolerance = 0.05 },
+  { name = "`oneshot`", item = "a1 a c %vd(z 0) out m\nvc c 0 1\nvz z 0 0\n.model m oneshot(cntl_array=[0 1 2] pw_array=[1m 0.2m 0.1m] clk_trig=0.8 pos_edge_trig=true out_low=0 out_high=1 rise_delay=10u rise_time=10u fall_time=10u fall_delay=10u)", deck = "v1 a 0 pulse(0 1 0.3m 1u 1u 0.5m 2m)\nr1 out 0 1k\nITEM\n.tran 5u 1m 0 1u", what = "One pulse", tolerance = 0.05 },
+  { name = "`cmeter`", item = "c9 a 0 2n\na1 a out m\n.model m cmeter(gain=1e9)", what = "The capacitance at a node" },
+  { name = "`lmeter`", item = "l9 z 0 2m\nr9 a z 1k\na1 z out m\n.model m lmeter(gain=1000)", what = "The inductance at a node" },
+  { name = "`memristor`", item = "a1 %gd(a 0) m\n.model m memristor(rmin=1k rmax=10k rinit=7k alpha=0 beta=2e5 vt=0.6)", deck = "v1 a 0 dc 0.5 sin(0.5 1 1k)\nr1 out 0 1k\nITEM\n.tran 5u 2m 0 5u", what = "A resistor that remembers", tolerance = 0.05 },
+  { name = "`table2D`", item = "a1 %v(a) %v(b) %i(out) m\n.model m table2D(offset=0 gain=1m order=2 file=\"t.table\")", files = { "t.table" = "* t\n5\n4\n-2 -1 0 1 2\n0 0.5 1 1.5\n0 1 2 3 4\n1 2 3 4 5\n2 3 4 5 6\n3 4 5 6 7\n" }, deck = "v1 a 0 0.5\nv2 b 0 0.7\nr1 out 0 1k\nITEM\n.dc v1 -2 2 0.25", what = "A table over two voltages", tolerance = 0.03 },
+  { name = "`table3D`", what = "A table over three voltages", item = "a1 %v(a) %v(b) %v(b) %i(out) m\n.model m table3D(offset=0 gain=1m order=2 file=\"t.table\")", files = { "t.table" = "* t\n3\n3\n3\n-2 0 2\n0 1 2\n0 1 2\n*z0\n0 1 2\n1 2 3\n2 3 4\n*z1\n1 2 3\n2 3 4\n3 4 5\n*z2\n2 3 4\n3 4 5\n4 5 6\n" }, deck = "v1 a 0 0.5\nv2 b 0 0.7\nr1 out 0 1k\nITEM\n.dc v1 -2 2 0.25", tolerance = 0.03 },
+  { name = "`sidiode`", item = "a1 a out m\n.model m sidiode(ron=1 roff=1e6 vfwd=0.6 vrev=5 rrev=2 epsilon=0.1 revepsilon=0.2 ilimit=7 revilimit=7)", what = "An ideal diode", tolerance = 0.03 },
+  { name = "`delay`", item = "a1 a out null m\n.model m delay(delay=100u buffer_size=1024)", deck = "v1 a 0 dc 0.5 sin(0.5 1 1k)\nr1 out 0 1k\nITEM\n.tran 5u 2m 0 5u", what = "The input some time later", tolerance = 0.05 },
+  { name = "`potentiometer`", item = "a1 a out b m\n.model m potentiometer(position=0.3 r=1k log=false)", what = "Two resistors with a tap" },
+  { name = "`astate`", item = "a1 a out m\n.model m astate(astate_no=1)", deck = "v1 a 0 dc 0.5 sin(0.5 1 1k)\nr1 out 0 1k\nITEM\n.tran 5u 2m 0 5u", what = "The value of an earlier time step", tolerance = 0.06 },
+  { name = "`ota`", item = "a1 a out m\n.model m ota(gm=1m in_offset=0 out_offset=0 rin=1e6 rout=1e6 en=1n)", what = "A transconductance with noise", ohmic = "", ngspice = "" },
+]
+
+[[group]]
+chapter = "8.3"
+title = "Code models between analog and digital nodes"
+deck = '''
+v1 a 0 dc 0.5 sin(0.5 1 1k)
+v2 d 0 dc 0 pulse(0 5 0.2m 1u 1u 0.3m 0.7m)
+abr [d] [dd] adc
+.model adc adc_bridge(in_low=2 in_high=3)
+ITEM
+r1 out 0 1k
+.tran 5u 2m 0 1u'''
+entries = [
+  { name = "`dac_bridge`", item = "a1 [dd] [out] m\n.model m dac_bridge(out_low=0.2 out_high=3 out_undef=1.5 input_load=5p t_rise=20u t_fall=30u)", tolerance = 0.05, what = "From a digital to an analog node" },
+  { name = "`adc_bridge`", item = "a1 [a] [da] m\n.model m adc_bridge(in_low=0.3 in_high=0.6 rise_delay=1u fall_delay=1u)\na2 [da] [out] n\n.model n dac_bridge", tolerance = 0.05, what = "From an analog to a digital node" },
+  { name = "`bidi_bridge`", item = "a1 [out] [dd] null m\n.model m bidi_bridge(direction=0 out_high=3.3)\n.control\ntran 5u 2m 0 1u\nlet a=vecmax(v(out))\nprint v(out)[300] v(out)[700] v(out)[900]\n.endc\n*", tolerance = 0.05, what = "In both directions" },
+  { name = "`d_osc`", item = "a1 a do m\n.model m d_osc(cntl_array=[-1 0 1 2] freq_array=[5k 5k 5k 5k] duty_cycle=0.4 init_phase=0)\na2 [do] [out] n\n.model n dac_bridge", what = "A digital oscillator", tolerance = 0.05 },
+  { name = "`d_pwm`", item = "a1 a do m\n.model m d_pwm(cntl_array=[-1 0 1 2] dc_array=[0.1 0.3 0.6 0.9] frequency=5k init_phase=0)\na2 [do] [out] n\n.model n dac_bridge", verdict = "better", why = "As with `d_osc`", what = "Pulses whose width follows a voltage" },
+  { name = "`d_to_real`, `real_gain`, `real_to_v`", item = "aen [en] [den] adc\nven en 0 5\na1 dd den r1 m\n.model m d_to_real(zero=0 one=2 delay=1n)\na2 r1 r2 g\n.model g real_gain(gain=1.5 out_offset=0.1 delay=1u)\na3 r2 out v\n.model v real_to_v(gain=1 transition_time=1u)", what = "Nodes with real numbers", tolerance = 0.05 },
+  { name = "`real_delay`", item = "aen [en] [den] adc\nven en 0 5\na1 dd den r1 m\n.model m d_to_real(zero=0 one=2 delay=1n)\nac2 [a] [da] adc\na2 r1 da r2 g\n.model g real_delay(delay=1u)\na3 r2 out v\n.model v real_to_v(gain=1 transition_time=1u)", what = "Keeps a number until the next clock", tolerance = 0.05 },
+]
+
+[[group]]
+chapter = "8.4"
+title = "Digital code models"
+deck = '''
+v1 a 0 pulse(0 5 0.1u 1n 1n 0.2u 0.4u)
+v2 b 0 pulse(0 5 0.2u 1n 1n 0.4u 0.8u)
+v3 c 0 pulse(0 5 0.37u 1n 1n 0.8u 1.6u)
+abr [a b c 0] [da db dc d0] adc
+.model adc adc_bridge(in_low=1 in_high=4)
+ITEM
+abo [do] [out] dac
+.model dac dac_bridge(out_low=0 out_high=5 out_undef=2.5)
+r1 out 0 1k
+.tran 2n 3u 0 2n'''
+tolerance = 0.05
+entries = [
+  { name = "`d_buffer`", item = "a1 da do m\n.model m d_buffer(rise_delay=5n fall_delay=3n input_load=0.5p)", what = "A buffer" },
+  { name = "`d_inverter`", item = "a1 da do m\n.model m d_inverter(rise_delay=5n fall_delay=3n)", what = "An inverter" },
+  { name = "`d_and`", item = "a1 [da db dc] do m\n.model m d_and(rise_delay=5n fall_delay=3n)", what = "And" },
+  { name = "`d_nand`", item = "a1 [da db dc] do m\n.model m d_nand(rise_delay=5n fall_delay=3n)", what = "Not and" },
+  { name = "`d_or`", item = "a1 [da db dc] do m\n.model m d_or(rise_delay=5n fall_delay=3n)", what = "Or" },
+  { name = "`d_nor`", item = "a1 [da db dc] do m\n.model m d_nor(rise_delay=5n fall_delay=3n)", what = "Not or" },
+  { name = "`d_xor`", item = "a1 [da db dc] do m\n.model m d_xor(rise_delay=5n fall_delay=3n)", what = "Exclusive or" },
+  { name = "`d_xnor`", item = "a1 [da db dc] do m\n.model m d_xnor(rise_delay=5n fall_delay=3n)", what = "Its opposite" },
+  { name = "`d_tristate`, `d_pullup`, `d_pulldown`", item = "a1 da db do m\n.model m d_tristate(delay=5n)\na2 do p\n.model p d_pullup(load=1p)\na3 da dc x m\na4 x q\n.model q d_pulldown(load=1p)", what = "Outputs that let go, and weak levels" },
+  { name = "`inertial_delay`", item = "a1 da do m\n.model m d_buffer(rise_delay=250n fall_delay=3n inertial_delay=true)", what = "Swallows short pulses" },
+  { name = "`d_dff`", item = "a1 da dc d0 d0 do dn m\n.model m d_dff(clk_delay=13n set_delay=25n reset_delay=27n ic=0 rise_delay=10n fall_delay=3n)", what = "A flip-flop D" },
+  { name = "`d_jkff`", item = "a1 db db da d0 d0 do dn m\n.model m d_jkff(clk_delay=13n set_delay=25n reset_delay=27n ic=0 rise_delay=10n fall_delay=3n)", what = "A flip-flop JK" },
+  { name = "`d_tff`", item = "a1 db da d0 d0 do dn m\n.model m d_tff(clk_delay=13n set_delay=25n reset_delay=27n ic=0 rise_delay=10n fall_delay=3n)", what = "A flip-flop T" },
+  { name = "`d_srff`", item = "a1 db dc da d0 d0 do dn m\n.model m d_srff(clk_delay=13n set_delay=25n reset_delay=27n ic=0 rise_delay=10n fall_delay=3n)", what = "A flip-flop SR" },
+  { name = "`d_dlatch`", item = "a1 da db d0 d0 do dn m\n.model m d_dlatch(data_delay=13n enable_delay=22n set_delay=25n reset_delay=27n ic=1 rise_delay=10n fall_delay=3n)", what = "A latch D" },
+  { name = "`d_srlatch`", item = "a1 da dc db d0 d0 do dn m\n.model m d_srlatch(sr_delay=13n enable_delay=22n set_delay=25n reset_delay=27n ic=1 rise_delay=10n fall_delay=3n)", what = "A latch SR" },
+  { name = "`d_state`", item = "a1 [db] da d0 [do d2] m\n.model m d_state(clk_delay=13n reset_delay=27n state_file=\"s.in\" reset_state=0)", files = { "s.in" = "0 0s 0s 0 -> 0\n 1 -> 1\n1 1s 0s 0 -> 0\n 1 -> 2\n2 0s 1s 0 -> 1\n 1 -> 0\n" }, what = "A machine with states from a file" },
+  { name = "`d_fdiv`", item = "a1 da do m\n.model m d_fdiv(div_factor=3 high_cycles=1 i_count=0 rise_delay=10n fall_delay=3n)", what = "Divides a frequency" },
+  { name = "`d_ram`", item = "a1 [da] [do] [db] dc [dc] m\n.model m d_ram(select_value=1 ic=0 read_delay=10n)", verdict = "better", why = "ngspice does not write at time zero, and drives its outputs when it is not selected", what = "A memory" },
+  { name = "`d_source`", item = "a1 [do d2] m\n.model m d_source(input_file=\"s.in\")", files = { "s.in" = "0 0s 1s\n1u 1s 0s\n1.5u Us 0s\n2u 0s 1s\n" }, what = "Levels from a file" },
+  { name = "`d_lut`", item = "a1 [da db dc] do m\n.model m d_lut(rise_delay=5n fall_delay=3n table_values=\"01101001\")", what = "Any function of its inputs, as a table" },
+  { name = "`d_genlut`", item = "a1 [da db] [do d2] m\n.model m d_genlut(rise_delay=[5n 5n] fall_delay=[3n 3n] input_load=[1p 1p] table_values=\"01101001\")", what = "The same with several outputs" },
+  { name = "`d_process`", item = "a1 [da] db d0 [do] m\n.model m d_process(clk_delay=1n process_file=\"none\")", verdict = "left out", why = "It starts another program. A module in Verilog can do the same", what = "Another program gives the levels" },
+  { name = "`d_cosim`", item = "a1 [da] [do] null m\n.model m d_cosim(simulation=\"none.so\")", verdict = "left out", why = "It loads machine code; Ohmic reads the Verilog source with `.hdl`", what = "A module that another simulator has compiled" },
+]
+
+[[group]]
+chapter = "8.5"
+title = "Lines as code models"
+deck = '''
+v1 a 0 dc 0 ac 1
+r1 a b 50
+ITEM
+r2 c 0 50
+.ac lin 11 100meg 2g'''
+entries = [
+  { name = "`tline`", item = "a1 %hd(b 0) %hd(c 0) %vd(b 0) %vd(c 0) m\n.model m tline(l=20m z=70 a=0)", what = "A line", tolerance = 0.02 },
+  { name = "`cpline`", item = "a1 %hd(b 0) %hd(c 0) %hd(d 0) %hd(e 0) %vd(b 0) %vd(c 0) %vd(d 0) %vd(e 0) m\n.model m cpline(ze=60 zo=40 l=20m ere=2 ero=1.8 ao=0 ae=0)\nr3 d 0 50\nr4 e 0 50", what = "Two coupled lines", tolerance = 0.03 },
+  { name = "`mlin`", item = "a1 %hd(b 0) %hd(c 0) %vd(b 0) %vd(c 0) m\n.model m mlin(w=0.6m l=20m er=9.8 h=0.5m t=35u tand=2m rho=0.022u d=0.15u model=0 disp=0)", what = "A strip on a board", tolerance = 0.02 },
+  { name = "`cpmlin`", item = "a1 %hd(b 0) %hd(c 0) %hd(d 0) %hd(e 0) %vd(b 0) %vd(c 0) %vd(d 0) %vd(e 0) m\n.model m cpmlin(w=0.5m l=20m s=0.2m er=4.4 h=0.8m t=0 tand=0 rho=0 d=0 model=1 disp=0)\nr3 d 0 50\nr4 e 0 50", what = "Two strips", tolerance = 0.03 },
+  { name = "`msopen`", item = "a1 %gd(b 0) m\n.model m msopen(w=0.5m er=4.4 h=0.8m t=35u msopen_model=0)\nr9 b c 1", what = "The open end of a strip", tolerance = 0.02 },
+]
+
+[[group]]
+chapter = "8.6"
+title = "Kinds of digital nodes"
+entries = [
+  { name = "Digital nodes", what = "12 states: 0, 1 and unknown, each strong, weak, open or undetermined", verdict = "different", why = "Scripts show the level without its strength", deck = '''
+v1 a 0 pulse(0 5 1u 1n 1n 1u 3u)
+abr [a] [da] adc
+.model adc adc_bridge(in_low=1 in_high=4)
+.control
+tran 10n 6u
+eprint da
+.endc''' },
+  { name = "Nodes with real numbers", what = "For models of signals", unchecked = "The code models for them have lines of their own above" },
+  { name = "Nodes with whole numbers", what = "For models that somebody writes in C", verdict = "missing", why = "No model of ngspice itself uses them. SystemVerilog modules have such ports", unchecked = "No model" },
+]
+
+[[group]]
+chapter = "9"
+title = "Verilog-A"
+entries = [
+  { name = "`.osdi`, `pre_osdi`", what = "Loads a model that OpenVAF has compiled", verdict = "left out", why = "It is machine code. `.hdl` reads the source of the model", ohmic = "hdl", deck = '''
+v1 a 0 1
+r1 a 0 1k
+.control
+pre_osdi none.osdi
+op
+.endc''' },
+  { name = "`N`", what = "An element with such a model", verdict = "better", why = "Ohmic compiles the source itself", files = { "r.va" = "`include \"disciplines.vams\"\nmodule res(p, n);\n inout p, n;\n electrical p, n;\n parameter real r = 1k;\n analog I(p, n) <+ V(p, n) / r;\nendmodule\n" }, deck = '''
+.hdl "r.va"
+v1 a 0 1
+n1 a 0 rm
+.model rm res(r=500)
+.op''' },
+]
+
+[[group]]
+chapter = "10"
+title = "Digital devices of PSpice"
+init = "set ngbehavior=psa"
+dialect = "pspice"
+tolerance = 0.05
+deck = '''
+v1 a 0 pulse(0 5 0.1u 1n 1n 0.2u 0.4u)
+v2 b 0 pulse(0 5 0.2u 1n 1n 0.4u 0.8u)
+v3 c 0 pulse(0 5 0.3u 1n 1n 0.8u 1.6u)
+ITEM
+r1 out 0 10k
+.model io uio
+.tran 2n 3u 0 2n'''
+entries = [
+  { name = "`U` with gates", item = "u1 and(2) $g_dpwr $g_dgnd a b out t io\n.model t ugate(tplhty=5n tphlty=5n)", what = "`buf inv and nand or nor xor nxor` and their arrays", verdict = "better", why = "Ohmic has the levels, thresholds and strengths of the I/O model at analog nodes" },
+  { name = "`U` with flip-flops and latches", item = "u1 dff(1) $g_dpwr $g_dgnd $d_hi $d_hi a b out x t io\nr9 x 0 10k\n.model t ueff(tpclkqlhty=5n tpclkqhlty=5n)", what = "`dff jkff dltch srff`", verdict = "better", why = "As with the gates" },
+  { name = "`U` with `pindly` and `logicexp`", item = "u1 logicexp(2,1) $g_dpwr $g_dgnd a b out t io\n+ logic: out = {a & b}\n.model t ugate(tplhty=5n tphlty=5n)", what = "Expressions and delays, as in libraries of the series 74", verdict = "better", why = "ngspice wants a `d0_gate` for the timing of `logicexp`" },
+  { name = "`U` with `constraint`, memories, converters and `stim`", item = "u1 stim(1,1) $g_dpwr $g_dgnd out io 0 0 1u 1 2u 0", what = "Other devices of PSpice, which ngspice does not have", verdict = "better", why = "Only Ohmic has them" },
+]
