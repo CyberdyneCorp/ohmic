@@ -86,6 +86,14 @@ fn ports_of_subcircuits_have_currents_and_powers() {
     close(at(&table, "x1.r1:power"), 9e-3);
 }
 
+/// 1 V and 1 mA at rest, and half as much of the signal.
+#[test]
+fn the_power_in_ac_is_the_change_at_the_operating_point() {
+    let table = run("V1 a 0 dc 2 ac 1\nR1 a b 1k\nR2 b 0 1k\n.ac lin 1 1k 1k\n.probe p(r1) vd(r1)");
+    close(at(&table, "vd_r1"), 0.5);
+    close(at(&table, "r1:power"), 1.0 * 0.5e-3 + 1e-3 * 0.5);
+}
+
 #[test]
 fn one_port_can_be_measured_twice() {
     let table = run("V1 a 0 5\nX1 a 0 sub\n.subckt sub p q\nR1 p q 1k\n.ends\n.op\n\

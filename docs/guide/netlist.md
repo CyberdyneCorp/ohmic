@@ -274,7 +274,7 @@ the expression of a source, as in `B1 a 0 v=100*i(r1)`. `.probe` adds more to th
 The terminals are `d g s b_tj` of a MOSFET, `c b e s` of a bipolar transistor, `d g s` of a JFET or MESFET, `a c` of a diode, and `n1`, `n2` and so on of all others. If there is a
 `.save`, the results of `.probe` join it; without one all results are kept anyway. As in ngspice a source of 0 V measures each current, so there is one more
 equation for each. The currents of an instance within another one, and of one with digital parts or code models at its nodes, are not measured, and a warning says so. In `.ac` a power
-is the product of the complex amplitudes. `F`, `H`, `W` and `%vnam` still need a voltage source or an inductor.
+is how it changes at the operating point, `V*i + I*v`, as in ngspice; `.disto` and the periodic analyses have none. `F`, `H`, `W` and `%vnam` still need a voltage source or an inductor.
 
 ### Quantities of devices
 

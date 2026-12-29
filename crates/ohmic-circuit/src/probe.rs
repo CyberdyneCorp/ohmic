@@ -289,7 +289,7 @@ impl Elaborator {
             }
         };
         let value = self.difference(ends, span);
-        self.show_value(name, &value, span)
+        self.show_value(name, &value, false, span)
     }
 
     /// `vd(m1:d, m2:s)`.
@@ -305,7 +305,7 @@ impl Elaborator {
         let (first, a) = end(first)?;
         let (second, b) = end(second)?;
         let value = self.difference([a, b], span);
-        self.show_value(format!("vd_{first}_{second}"), &value, span)
+        self.show_value(format!("vd_{first}_{second}"), &value, false, span)
     }
 
     fn difference(&self, ends: [Unknown; 2], span: Span) -> Expr {
@@ -350,14 +350,20 @@ impl Elaborator {
             }
         }
         let zero = || Expr::number(0.0, span);
-        self.show_value(format!("{}:power", device.name), &sum.unwrap_or_else(zero), span)
+        self.show_value(format!("{}:power", device.name), &sum.unwrap_or_else(zero), true, span)
     }
 
-    fn show_value(&mut self, name: String, value: &Expr, span: Span) -> Result<(), String> {
+    fn show_value(
+        &mut self,
+        name: String,
+        value: &Expr,
+        is_power: bool,
+        span: Span,
+    ) -> Result<(), String> {
         let value = self.derived_value(ScopeId::MAIN, value).map_err(|error| error.message)?;
         let Some(value) = value else { return Ok(()) };
         if !self.requests.derived.iter().any(|known| known.name == name) {
-            self.requests.derived.push(Derived { name: name.clone(), value, span });
+            self.requests.derived.push(Derived { name: name.clone(), value, is_power, span });
         }
         self.shown.0.push(name);
         Ok(())

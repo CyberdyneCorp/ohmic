@@ -246,6 +246,9 @@ op
 print r1:power
 print m1:power
 print x1:power
+ac lin 1 1k 1k
+print r1:power
+print m1:power
 .endc''' },
   { name = "`.probe i(x1.r1)`", verdict = "better", why = "ngspice ignores devices within subcircuits, with a warning", ohmic = "x1.r1#branch = 4.88", what = "The current of a device in a subcircuit", deck = '''
 v1 a 0 dc 1 ac 1 sin(0 1 1meg)

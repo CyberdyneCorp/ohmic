@@ -315,7 +315,12 @@ impl Elaborator {
         }
         let name: String = text.chars().filter(|letter| !letter.is_whitespace()).collect();
         if !self.requests.derived.iter().any(|known| known.name == name) {
-            self.requests.derived.push(Derived { name: name.clone(), value, span });
+            self.requests.derived.push(Derived {
+                name: name.clone(),
+                value,
+                is_power: false,
+                span,
+            });
         }
         Ok(name)
     }
