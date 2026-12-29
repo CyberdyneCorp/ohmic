@@ -218,7 +218,7 @@ devices can use up a number. The generator is `Distribution` in `ohmic-base`, th
   Copies from a `genvar` loop have the same place, and share it. All calls without a seed share one that begins at 0.
 - In a parameter or before the first point the draw is a fixed number, and costs nothing afterwards.
 - Outside of events, a seed that is kept gives a new number at each point, with a warning. A seed that moves with the solution is an error: the number would
-  jump between two iterations. `Operation::Advance` holds the seeds after and before the draw. Points at rest take the second one, so that `.ac`
+  jump between two iterations. So is a kept seed in a loop that ends by the solution, and one that cannot be kept for another reason. `Operation::Advance` holds the seeds after and before the draw. Points at rest take the second one, so that `.ac`
   sees the number of its operating point.
 
 ## Limits against hostile text

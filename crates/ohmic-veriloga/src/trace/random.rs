@@ -238,6 +238,9 @@ impl Tracer<'_> {
                 Node::Apply(operation, operands) => {
                     waiting.extend(&operands[..operation.arity()]);
                 }
+                Node::Carried(which, index) | Node::Final(which, index) => {
+                    waiting.extend(graph.find_loop(which).carried[index as usize]);
+                }
                 _ => {}
             }
         }

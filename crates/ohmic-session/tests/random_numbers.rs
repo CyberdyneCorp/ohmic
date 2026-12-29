@@ -364,6 +364,28 @@ fn wrong_arguments_have_a_message() {
     assert!(found.contains("the seed of a random number changes with the solution"), "{found}");
 }
 
+/// How often a loop draws may depend on the solution, but not the seed that is kept for the next point.
+#[test]
+fn a_loop_that_follows_the_solution_does_not_hide_a_kept_seed() {
+    let own = |first: &str, after: &str| {
+        let body = "x = 0; n = 0; while (x < V(a) && n < 9) begin \
+                    x = x + $rdist_uniform(s, 0, 1); n = n + 1; end";
+        module("integer s = 5; integer n; real x;", &format!("{first} {body} {after} V(b) <+ x;"))
+    };
+    let found = problems(&own("", ""));
+    assert!(found.contains("a random number for every point in a loop"), "{found}");
+    // With a seed of its own, each evaluation has the same numbers, in the loop and after it.
+    let numbers = standard(Distribution::Uniform, 5, 0.0, 9);
+    let mut sum = 0.0;
+    let count = numbers.iter().take_while(|number| (sum < 2.0, sum += *number).0).count();
+    let after = own("s = 5;", "x = x + 10 * $rdist_uniform(s, 0, 1);");
+    let outcome = outcomes(&after, "V1 a 0 2\nN1 a b own\nR2 b 0 1k\n.tran 1n 2n").remove(0);
+    assert_eq!(warnings(&outcome), "");
+    let expected = numbers[..count].iter().sum::<f64>() + 10.0 * numbers[count];
+    let table = table_of(outcome);
+    assert!(column(&table, "v(b)").iter().all(|value| (value - expected).abs() < 1e-9));
+}
+
 /// Arguments that turn wrong during a simulation end it.
 #[test]
 fn a_mean_that_becomes_negative_ends_the_analysis() {
