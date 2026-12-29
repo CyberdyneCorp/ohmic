@@ -1,5 +1,7 @@
 //! What a device implements and what the engine stores.
 
+use std::sync::Arc;
+
 use num_complex::Complex64;
 use ohmic_base::{MatrixSlot, SimResult, StateSlot, Unknown};
 
@@ -400,6 +402,12 @@ pub trait DeviceModel: Send + Sync + Clone + 'static {
         Ok(false)
     }
 
+    /// Lets a source written with `external` follow these times and values. Returns false for
+    /// every other device.
+    fn drive(&mut self, _points: &Arc<[(f64, f64)]>) -> bool {
+        false
+    }
+
     /// The parameters that `.sens` differentiates by, with their values.
     fn tunables(&self) -> Vec<Tunable> {
         Vec::new()
@@ -490,6 +498,10 @@ pub trait DeviceBatch: Send + Sync {
     /// Sets a parameter of the named instance. Returns false when the batch
     /// has no such instance or parameter.
     fn set_parameter(&mut self, instance: &str, name: &str, value: f64) -> SimResult<bool>;
+    /// See [`DeviceModel::drive`]. Returns false when the batch has no such instance.
+    fn drive(&mut self, _instance: &str, _points: &Arc<[(f64, f64)]>) -> bool {
+        false
+    }
     /// The name of every instance with [`DeviceModel::tunables`], and these.
     fn tunables(&self) -> Vec<(String, Vec<Tunable>)> {
         Vec::new()
@@ -613,6 +625,11 @@ impl<M: DeviceModel> DeviceBatch for Batch<M> {
             Some(device) => device.set_parameter(name, value),
             None => Ok(false),
         }
+    }
+
+    fn drive(&mut self, instance: &str, points: &Arc<[(f64, f64)]>) -> bool {
+        let device = self.0.iter_mut().find(|device| device.name() == instance);
+        device.is_some_and(|device| device.drive(points))
     }
 
     fn tunables(&self) -> Vec<(String, Vec<Tunable>)> {

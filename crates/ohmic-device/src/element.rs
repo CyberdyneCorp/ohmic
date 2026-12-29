@@ -130,6 +130,10 @@ pub enum Waveform {
     /// `trnoise` and `trrandom`: random values that add to the DC value, as
     /// times that never decrease and values with straight lines between them.
     Random { points: Arc<[(f64, f64)]> },
+    /// `external`: a program sets the value with [`DeviceModel::drive`](crate::DeviceModel::drive).
+    /// The points are as those of `Random`. Before the first one, unless that is at time zero or
+    /// earlier, the source has its DC value.
+    External { points: Arc<[(f64, f64)]> },
 }
 
 /// What makes a voltage source a port of `.sp`.

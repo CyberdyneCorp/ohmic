@@ -214,6 +214,21 @@ fn piecewise_linear_sources() {
     }
 }
 
+/// A program sets the values later, and can change the resistance.
+#[test]
+fn external_sources() {
+    let empty = Some(Waveform::External { points: [].into() });
+    let spec = source("V1 a 0 dc 2 external rser=30");
+    assert_eq!((spec.waveform, spec.dc), (empty.clone(), Some(2.0)));
+    assert_eq!(show(&clean("V1 a 0 external rser=30\nR1 a 0 1").spec("v1").params), "rser=30");
+    let deck = clean("I1 a 0 external\nR1 a 0 1");
+    let ElementKind::CurrentSource(spec) = &deck.spec("i1").kind else { panic!() };
+    assert_eq!(spec.waveform, empty);
+    for wrong in ["V1 a 0 external 5", "I1 a 0 external rser=30", "V1 a 0 5 rser=30"] {
+        assert_eq!(problems(&format!("{wrong}\nR1 a 0 1")).len(), 1, "{wrong}");
+    }
+}
+
 #[test]
 fn linear_controlled_sources() {
     let deck =

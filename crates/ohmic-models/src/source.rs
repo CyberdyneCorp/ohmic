@@ -1,6 +1,7 @@
 //! `V` and `I`: independent sources.
 
 use std::f64::consts::TAU;
+use std::sync::Arc;
 
 use num_complex::Complex64;
 use ohmic_base::{MatrixSlot, SimResult, Unknown};
@@ -21,6 +22,9 @@ enum Output {
     /// A voltage behind the impedance of a port. The slot is the derivative of
     /// the branch equation by the current.
     Port(VoltageBranch, PortSpec, MatrixSlot),
+    /// A voltage behind a resistance that a program sets, infinite for an open pin. The slot is
+    /// that of `Port`.
+    External(VoltageBranch, f64, MatrixSlot),
     /// Current from the first node through the source to the second.
     Current([Unknown; 2]),
 }
@@ -42,9 +46,17 @@ impl Source {
         source: &SourceSpec,
         layout: &mut dyn Layout,
     ) -> SimResult<Self> {
-        Reader::instance(spec).finish(&[])?;
+        let mut reader = Reader::instance(spec);
+        let is_external = matches!(source.waveform, Some(Waveform::External { .. }));
+        let resistance = if is_external { reader.number(&["rser"])? } else { None };
+        reader.finish(&[])?;
         let branch = VoltageBranch::new(layout, &spec.name, ends);
         let output = match source.port {
+            None if is_external => {
+                let resistance = series_resistance(&spec.name, resistance.unwrap_or(0.0))?;
+                let diagonal = layout.entry(branch.current, branch.current);
+                Output::External(branch, resistance, diagonal)
+            }
             None => Output::Voltage(branch),
             Some(port) => {
                 above_zero(&spec.name, "z0", port.impedance)?;
@@ -99,6 +111,11 @@ impl Source {
             Some(waveform @ Waveform::Random { .. }) => {
                 self.spec.dc.unwrap_or(0.0) + waveform::value(waveform, time)
             }
+            Some(Waveform::External { points })
+                if points.first().is_none_or(|(first, _)| time <= *first && *first > 0.0) =>
+            {
+                self.spec.dc.unwrap_or(0.0)
+            }
             Some(waveform) => waveform::value(waveform, time),
             None => self.spec.dc.unwrap_or(0.0),
         }
@@ -122,7 +139,7 @@ impl Source {
     fn excite(&self, [magnitude, phase]: [f64; 2], rhs: &mut [Complex64]) {
         let phasor = Complex64::from_polar(magnitude * self.multiplier, phase.to_radians());
         match &self.output {
-            Output::Voltage(branch) | Output::Port(branch, ..) => {
+            Output::Voltage(branch) | Output::Port(branch, ..) | Output::External(branch, ..) => {
                 rhs[branch.current.index()] += phasor;
             }
             Output::Current([from, to]) => {
@@ -131,6 +148,14 @@ impl Source {
             }
         }
     }
+}
+
+/// Checks the resistance of an `external` source, which may be infinite.
+fn series_resistance(name: &str, value: f64) -> SimResult<f64> {
+    if value >= 0.0 {
+        return Ok(value);
+    }
+    Err(device_error(name, format!("`rser` = {value} cannot be negative")))
 }
 
 impl DeviceModel for Source {
@@ -154,6 +179,18 @@ impl DeviceModel for Source {
                 out.add_f(branch.current, -value - port.impedance * cx.at(branch.current));
                 out.add_g(*diagonal, -port.impedance);
             }
+            // Without a connection the equation is `-1 ohm * i = 0`.
+            Output::External(branch, resistance, diagonal) if resistance.is_infinite() => {
+                let current = cx.at(branch.current);
+                branch.stamp_current(cx, out);
+                out.add_f(branch.current, -current);
+                out.add_g(*diagonal, -1.0);
+            }
+            Output::External(branch, resistance, diagonal) => {
+                branch.stamp(cx, out);
+                out.add_f(branch.current, -value - resistance * cx.at(branch.current));
+                out.add_g(*diagonal, -resistance);
+            }
             Output::Current([from, to]) => {
                 out.add_f(*from, value);
                 out.add_f(*to, -value);
@@ -175,7 +212,19 @@ impl DeviceModel for Source {
         waveform::next_corner(self.spec.waveform.as_ref()?, time)
     }
 
+    fn drive(&mut self, points: &Arc<[(f64, f64)]>) -> bool {
+        let Some(Waveform::External { points: own }) = &mut self.spec.waveform else {
+            return false;
+        };
+        *own = Arc::clone(points);
+        true
+    }
+
     fn set_parameter(&mut self, name: &str, value: f64) -> SimResult<bool> {
+        if let (Output::External(_, resistance, _), "rser") = (&mut self.output, name) {
+            *resistance = series_resistance(&self.name, value)?;
+            return Ok(true);
+        }
         let value = finite(&self.name, name, value)?;
         if let (Output::Port(_, port, _), "z0") = (&mut self.output, name) {
             port.impedance = above_zero(&self.name, name, value)?;
@@ -202,6 +251,9 @@ impl DeviceModel for Source {
         }
         match &self.output {
             Output::Voltage(_) => {}
+            Output::External(_, resistance, _)
+                if *resistance == 0.0 || resistance.is_infinite() => {}
+            Output::External(_, resistance, _) => list.push(Tunable::new("rser", *resistance)),
             Output::Port(_, port, _) => list.push(Tunable::new("z0", port.impedance)),
             Output::Current(_) => list.extend(multiplier(self.multiplier)),
         }
@@ -211,7 +263,9 @@ impl DeviceModel for Source {
     fn signal_branch(&self) -> Option<Unknown> {
         self.spec.ac_magnitude?;
         match &self.output {
-            Output::Voltage(branch) | Output::Port(branch, ..) => Some(branch.current),
+            Output::Voltage(branch) | Output::Port(branch, ..) | Output::External(branch, ..) => {
+                Some(branch.current)
+            }
             Output::Current(_) => None,
         }
     }
@@ -228,7 +282,7 @@ impl DeviceModel for Source {
 
     fn query(&self, name: &str, cx: &EvalContext<'_>) -> Option<f64> {
         let (voltage, current) = match &self.output {
-            Output::Voltage(branch) | Output::Port(branch, ..) => {
+            Output::Voltage(branch) | Output::Port(branch, ..) | Output::External(branch, ..) => {
                 (branch.voltage(cx), cx.at(branch.current))
             }
             Output::Current([from, to]) => (cx.across(*from, *to), self.present(cx)),
@@ -241,6 +295,10 @@ impl DeviceModel for Source {
             "i" | "current" => Some(current),
             "p" => Some(voltage * current),
             "portnum" => self.port().map(|port| f64::from(port.number)),
+            "rser" => match &self.output {
+                Output::External(_, resistance, _) => Some(*resistance),
+                _ => None,
+            },
             "z0" => self.port().map(|port| port.impedance),
             _ => None,
         }

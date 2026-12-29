@@ -3,7 +3,7 @@
 use std::fmt;
 use std::io::{Read, Write};
 
-use ohmic_base::{CancelToken, SimError, SimResult, Unknown};
+use ohmic_base::{CancelToken, SimError, SimResult, SimWarning, Unknown};
 use ohmic_device::{AnalysisSpec, Circuit, Integration, Topology};
 use ohmic_results::Run;
 
@@ -19,12 +19,26 @@ use crate::rest::Rest;
 use crate::snapshot::{self, File, Tape};
 use crate::stepper::Stepper;
 
-/// When a transient analysis pauses.
+/// When a transient analysis pauses. The default is never.
+#[derive(Default)]
 pub struct Pauses<'a> {
-    /// Times at which the analysis takes a point.
+    /// The time at which the analysis takes a point and pauses.
+    ///
+    /// If the last point is already there, or beyond, the analysis pauses at once and takes no
+    /// step. So 0 pauses it at its start. From its stop time on it ends as usual. A value that is
+    /// not a number is an error.
+    pub until: Option<f64>,
+    /// More times at which the analysis takes a point. It does not pause there.
     pub times: &'a [f64],
-    /// Says after each step whether to go on. Its row is in the sink then.
-    pub after_step: &'a mut dyn FnMut() -> AfterStep,
+    /// Says after each step whether to go on, also before `until`. Its row is in the sink then.
+    pub after_step: Option<&'a mut dyn FnMut() -> AfterStep>,
+}
+
+impl fmt::Debug for Pauses<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Self { until, times, .. } = self;
+        f.debug_struct("Pauses").field("until", until).field("times", times).finish_non_exhaustive()
+    }
 }
 
 /// What to do after a step of a transient analysis.
@@ -54,6 +68,8 @@ pub struct PausedTransient {
     rates: Vec<f64>,
     solution: Solution,
     listener: Listener,
+    /// The warnings so far, none of which comes twice.
+    warnings: Vec<SimWarning>,
     shape: [usize; 5],
 }
 
@@ -68,6 +84,12 @@ impl PausedTransient {
     #[must_use]
     pub fn time(&self) -> f64 {
         self.stepper.time()
+    }
+
+    /// The values of all unknowns of the circuit at the last point, ground included.
+    #[must_use]
+    pub fn unknowns(&self) -> &[f64] {
+        &self.solution.x
     }
 
     fn new(course: Course<'_>) -> Self {
@@ -88,6 +110,7 @@ impl PausedTransient {
             rates: march.rates,
             solution: march.solution,
             listener: march.listener,
+            warnings: Vec::new(),
         }
     }
 
@@ -147,8 +170,10 @@ impl PausedTransient {
         let conditions = Conditions { time: self.stepper.time(), ..Conditions::new(circuit, true) };
         if has_changed {
             self.newton.begin_steps(circuit, &conditions);
-            // It may be a jump, which no polynomial follows.
-            self.stepper.turn();
+            // It may be a jump, which no polynomial follows. The start is a corner anyway.
+            if !self.stepper.is_first() {
+                self.stepper.turn();
+            }
         }
         // The currents in the elements begin anew, because their history is that of the old values.
         let currents = Currents::new(circuit).and_then(|mut currents| {
@@ -201,23 +226,25 @@ pub fn begin_transient(
     let run = &mut Run { sink: &mut *run.sink, observer: &mut observer, cancel: run.cancel };
     let (window, uic) = window_of(spec)?;
     let course = Course::begin(circuit, &window, uic, Listener::with_files(), run)?;
-    go_on(course, pauses, run)
+    let paused = go_on(course, pauses, run)?;
+    Ok(paused.map(|paused| PausedTransient { warnings: observer.seen, ..paused }))
 }
 
 /// Goes on with an analysis on the same circuit. `has_changed` says whether any value in it is
 /// another one now. The rows that follow are in a new table.
 pub fn resume_transient(
     circuit: &Circuit,
-    (paused, has_changed): (PausedTransient, bool),
+    (mut paused, has_changed): (PausedTransient, bool),
     pauses: &mut Pauses<'_>,
     run: &mut Run<'_>,
 ) -> SimResult<Option<PausedTransient>> {
     crate::validate(circuit)?;
-    let mut observer = Once::new(&mut *run.observer);
+    let mut observer = Once::after(&mut *run.observer, std::mem::take(&mut paused.warnings));
     let run = &mut Run { sink: &mut *run.sink, observer: &mut observer, cancel: run.cancel };
     let course = paused.on(circuit, has_changed)?;
     run.sink.begin(&crate::transient_table(circuit))?;
-    go_on(course, pauses, run)
+    let paused = go_on(course, pauses, run)?;
+    Ok(paused.map(|paused| PausedTransient { warnings: observer.seen, ..paused }))
 }
 
 fn go_on(
@@ -225,6 +252,6 @@ fn go_on(
     pauses: &mut Pauses<'_>,
     run: &mut Run<'_>,
 ) -> SimResult<Option<PausedTransient>> {
-    let has_ended = course.go_on(pauses.times, pauses.after_step, run)?;
+    let has_ended = course.go_on(pauses, run)?;
     Ok(if has_ended { None } else { Some(PausedTransient::new(course)) })
 }

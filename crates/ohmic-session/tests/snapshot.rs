@@ -29,7 +29,7 @@ fn go(
         count.set(count.get() + 1);
         if count.get() == points { AfterStep::Pause } else { AfterStep::GoOn }
     };
-    let mut pauses = Pauses { times: &[], after_step: &mut after_step };
+    let mut pauses = Pauses { after_step: Some(&mut after_step), ..Pauses::default() };
     let paused = match from {
         Some(from) => session.resume_transient(&analysis, (from, false), &mut pauses, &mut run)?,
         None => session.begin_transient(&analysis, &mut pauses, &mut run)?,

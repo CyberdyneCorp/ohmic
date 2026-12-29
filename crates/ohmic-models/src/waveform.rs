@@ -35,6 +35,9 @@ pub(crate) fn check(waveform: &Waveform) -> Result<(), String> {
             (vec![*vo, *vmo, *vma, *fm, *fc, *td, *a, *b], vec![])
         }
         Waveform::Random { points } => return check_pwl(points, None, 0.0),
+        // Without points until a program sets them.
+        Waveform::External { points } if points.is_empty() => return Ok(()),
+        Waveform::External { points } => return check_pwl(points, None, 0.0),
         Waveform::Pwl { points, repeat, delay } => return check_pwl(points, *repeat, *delay),
     };
     if finite.iter().any(|value| !value.is_finite()) {
@@ -106,7 +109,7 @@ pub(crate) fn value(waveform: &Waveform, time: f64) -> f64 {
             let [signal, carrier] = phases.map(f64::to_radians);
             vo + (vmo + vma * (fm * t + signal).sin()) * (fc * t + carrier).sin()
         }
-        Waveform::Random { points } => pwl(points, None, time),
+        Waveform::Random { points } | Waveform::External { points } => pwl(points, None, time),
     }
 }
 
@@ -170,7 +173,9 @@ pub(crate) fn next_corner(waveform: &Waveform, time: f64) -> Option<f64> {
             first_after(time, given.chain(later).chain(joins))
         }
         Waveform::Sffm { td, .. } | Waveform::Am { td, .. } => first_after(time, [*td]),
-        Waveform::Random { points } => next_point(points, time, 0.0),
+        Waveform::Random { points } | Waveform::External { points } => {
+            next_point(points, time, 0.0)
+        }
     }
 }
 

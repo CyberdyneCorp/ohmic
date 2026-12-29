@@ -874,6 +874,41 @@ delete all\nresume\necho = $&length(time)\necho = $&mean(v(out))";
     assert_eq!(run(PULSE, plain).1.out, run(PULSE, paused).1.out);
 }
 
+/// A `stop` that is new after a pause, and corners of a source that has changed since. The pause is
+/// at a point (`after`), where the analysis has the next corner in mind already, or at a time.
+#[test]
+fn what_a_script_adds_during_a_pause_is_hit() {
+    let circuit = "Charge\nv1 a 0 pulse(0 1 40u 1u 1u 100u 200u)\nr1 a b 1k\nc1 b 0 1n\n";
+    for first in ["stop after 20", "stop when time = 10u"] {
+        let script = format!(
+            "set csnumprec=12\n{first}\ntran 1u 60u\nlet begun = time[length(time)-1]
+alter @v1[pulse] = [ 0 1 23.4567u 1u 1u 100u 200u ]
+stop when time = 17.6543u\nresume\necho $&time[length(time)-1]\ndelete all\nresume
+let far = vecmin(abs(time - 23.4567u))\necho $&far $&time[length(time)-1]"
+        );
+        let (_, shown) = run(circuit, &script);
+        assert_eq!((&shown.errors, &shown.warnings), (&vec![], &vec![]), "{first}");
+        let found: Vec<f64> = shown.out.split_whitespace().map(|v| v.parse().unwrap()).collect();
+        assert_eq!(found[0], 17.6543e-6, "{first}: {found:?}");
+        assert!(found[1] < 1e-15 && found[2] == 60e-6, "{first}: {found:?}");
+    }
+}
+
+/// No program sets a source while a script runs, whether the analysis pauses or not.
+#[test]
+fn a_script_hears_of_external_sources() {
+    let circuit = "Pin\nv1 a 0 dc 2 external\nr1 a 0 1k\n";
+    for script in [
+        "tran 1u 10u",
+        "stop when time = 5u\ntran 1u 10u",
+        "stop when time = 5u\ntran 1u 10u\nresume",
+    ] {
+        let (_, shown) = run(circuit, script);
+        let count = shown.warnings.iter().filter(|text| text.contains("no program")).count();
+        assert_eq!(count, 1, "{script}: {:?}", shown.warnings);
+    }
+}
+
 #[test]
 fn a_script_may_end_while_an_analysis_waits() {
     let (_, shown) = run(PULSE, "stop when time = 1u\ntran 0.1u 5u");
