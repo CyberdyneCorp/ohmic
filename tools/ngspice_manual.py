@@ -225,7 +225,7 @@ def check(entry, options, home):
         return "", ""
     if "deck" not in entry:
         return "it has no netlist", ""
-    ours = execute(entry, [options.ohmic, "run"], True, home)
+    ours = execute(entry, [options.ohmic, "run", "--allow-write"], True, home)
     theirs = execute(entry, [options.ngspice, "-b"], False, home)
     patterns = [(name, entry[name], ran) for name, ran in (("ohmic", ours), ("ngspice", theirs)) if name in entry]
     for name, pattern, ran in patterns:
