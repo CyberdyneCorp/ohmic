@@ -531,13 +531,15 @@ The cards of one dimension mean the same here, and `x.low` and `x.high` have the
 | --- | --- |
 | `options` | `defw`, the width of the device in m; without it `defa` / `defl`, and without these 1 m. `base.depth`, `base.area` and `base.length` have no effect, because the base has a contact like the others |
 | `y.mesh` | The lines across the others, as for `x.mesh` |
-| `electrode` | `number`, and the box of its nodes in um with `x.low`, `x.high`, `y.low` and `y.high`, or in lines with `ix.low` to `iy.high`. The numbers follow the nodes of the element: `d g s b`, `c b e` or anode and cathode. Several cards of one number make one contact |
+| `electrode` | `number`, and the box of its nodes in um with `x.low`, `x.high`, `y.low` and `y.high`, or in lines with `ix.low` to `iy.high`. Ends move to the closest line of the mesh. The numbers follow the nodes of the element: `d g s b`, `c b e` or anode and cathode. Several cards of one number make one contact |
 | `contact` | `number` and `workfunction` (4.1 V), for a contact on an insulator |
 | `interface` | `domain` and `neighbor`; a box; `qf`, a charge between them in C/cm²; `sn` and `sp`, the speeds at which electrons and holes recombine there, in cm/s, which need `srh`; `layer.width` |
 | `boundary` | The same between `domain` and whatever is beside it |
 | `doping` | Beside its box a profile falls off by `ratio` times `char.length`, with the same shape or with `lat.unif`, `lat.lin`, `lat.gauss`, `lat.erfc` or `lat.exp` |
 | `models` | `surfmob` gives the carriers of a surface layer a lower mobility, `transmob` lets it fall with the field across the layer, and `matchmob` starts from the mobility of the bulk |
 | `mobility` | `mus`, `ec.a` and `ec.b` of a surface layer, by `electron` or `hole` |
+
+An interface, a domain or a work function that has no place on the mesh gives a warning.
 
 A surface layer exists only below an `interface` or `boundary` with `layer.width`, its depth in um. At 0 the depth is the Debye length of the doping. The whole
 cell of the mesh counts in which it begins, except beside a contact. Put a few lines into the first 10 nm below an oxide, where the

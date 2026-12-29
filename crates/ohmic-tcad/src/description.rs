@@ -131,6 +131,11 @@ impl Sorted {
         Ok(())
     }
 
+    /// Notes something about the whole description that has no effect.
+    pub(crate) fn remark(&mut self, message: String) {
+        self.remarks.push(Problem { card: None, message });
+    }
+
     /// Reports the first card that nobody read. Those are for two dimensions only.
     pub(crate) fn finish(self) -> Result<Vec<Problem>, Problem> {
         match self.cards.into_iter().flatten().next() {
@@ -387,13 +392,11 @@ fn read_effects(cards: &mut Sorted, is_plane: bool) -> Result<Effects, Problem> 
         [("transmob", effects.mobility_across_layers), ("matchmob", effects.mobility_matched)];
     for (name, is_on) in of_surfaces {
         if is_on && !effects.mobility_at_surfaces {
-            let message = format!("`{name}` has no effect without `surfmob`");
-            cards.remarks.push(Problem { card: None, message });
+            cards.remark(format!("`{name}` has no effect without `surfmob`"));
         }
     }
     if effects.lifetime_by_doping && !effects.traps {
-        let message = "`conctau` has no effect without `srh`".to_owned();
-        cards.remarks.push(Problem { card: None, message });
+        cards.remark("`conctau` has no effect without `srh`".to_owned());
     }
     Ok(effects)
 }

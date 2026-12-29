@@ -6,7 +6,7 @@ use crate::description::{Common, Effects, Sorted, read_common};
 use crate::doping::Profile;
 use crate::local::{Doping, WORK_FUNCTION};
 use crate::plane::grid::{Grid, Lines};
-use crate::plane::layers::Layer;
+use crate::plane::layers::{self, Layer};
 use crate::regions::{Medium, read_mediums};
 
 /// Centimetres in a metre.
@@ -29,6 +29,8 @@ pub(crate) struct Contact {
     /// The potential of its metal below that of the vacuum, in volts, where it lies on an
     /// insulator.
     pub(crate) work_function: f64,
+    /// Whether a card says so.
+    is_known: bool,
 }
 
 /// What lies between two domains: a fixed charge and traps.
@@ -93,7 +95,7 @@ impl Section {
         let doping = read_doping(&mut cards, &grid, &mediums, &owners)?;
         let (surfaces, layers) = read_surfaces(&mut cards, &grid, &cells, common.effects)?;
         let contacts = read_contacts(&mut cards, &grid, &of_nodes, contacts)?;
-        let remarks = cards.finish()?;
+        let mut remarks = cards.finish()?;
         let section = Self {
             grid,
             mediums,
@@ -107,7 +109,33 @@ impl Section {
             width,
         };
         section.check_contacts()?;
+        remarks.extend(section.idle().into_iter().map(whole));
         Ok((section, remarks))
+    }
+
+    /// What the cards say about surfaces that are not there.
+    fn idle(&self) -> Vec<String> {
+        let mut found = Vec::new();
+        for (at, contact) in self.contacts.iter().enumerate() {
+            if contact.is_known && contact.nodes.iter().all(|node| self.conducts(*node)) {
+                found.push(format!(
+                    "`workfunction` of the contact {} has no effect, because it touches only a \
+                     semiconductor, where every contact is ohmic",
+                    at + 1
+                ));
+            }
+        }
+        for layer in self.layers.iter().filter(|layer| !layers::has_place(self, layer)) {
+            found.push(format!(
+                "`layer.width` of an interface of the domain {} has no effect, because no \
+                 semiconductor meets an insulator there",
+                layer.domain
+            ));
+        }
+        if self.common.effects.mobility_at_surfaces && self.layers.is_empty() {
+            found.push("`surfmob` has no effect without an interface with `layer.width`".into());
+        }
+        found
     }
 
     /// Whether a node is within or at the edge of a semiconductor.
@@ -217,17 +245,21 @@ fn beside(
 
 /// The width of a device from the `options` cards, in cm.
 fn read_width(cards: &mut Sorted) -> Result<f64, Problem> {
-    let (mut width, mut area, mut length) = (None, 1.0, 1.0);
+    let (mut width, mut area, mut length) = (None, None, None);
     cards.peek("options", |card| {
         width = card.positive("defw")?.or(width);
-        area = card.positive("defa")?.unwrap_or(area);
-        length = card.positive("defl")?.unwrap_or(length);
+        area = card.positive("defa")?.or(area);
+        length = card.positive("defl")?.or(length);
         Ok(())
     })?;
+    if width.is_some() && area.or(length).is_some() {
+        cards.remark("`defa` and `defl` have no effect beside `defw`".to_owned());
+    } else if length.is_some() && area.is_none() {
+        cards.remark("`defl` has no effect without `defa`".to_owned());
+    }
     // As in ngspice, a length alone has no effect.
-    let is_known = area != 1.0;
-    let width = width.unwrap_or(if is_known { area / length } else { 1.0 });
-    Ok(width * PER_METRE)
+    let of_area = area.map(|area| area / length.unwrap_or(1.0));
+    Ok(width.or(of_area).unwrap_or(1.0) * PER_METRE)
 }
 
 type Filled = (Vec<Medium>, Vec<Option<Cell>>);
@@ -255,6 +287,9 @@ fn read_cells(cards: &mut Sorted, grid: &Grid, has_surfaces: bool) -> Result<Fil
             if lines.has_cell(at % (width - 1), at / (width - 1)) {
                 *cell = Some(Cell { medium, domain, card });
             }
+        }
+        if lines.0.iter().any(|[low, high]| low == high) {
+            cards.remark(format!("the domain {domain} covers no part of the mesh"));
         }
     }
     Ok((mediums.into_iter().map(|(_, medium)| medium).collect(), cells))
@@ -331,13 +366,14 @@ fn read_surfaces(
 ) -> Result<(Vec<Surface>, Vec<Layer>), Problem> {
     let (mut interfaces, mut layers) = (Vec::new(), Vec::new());
     cards.each("boundary", |card| {
-        let interface = read_interface(card, grid)?;
-        interfaces.push(interface);
+        let mut interface = read_interface(card, grid)?;
         let mut idle = Vec::new();
         // They shorten the lifetimes, which only `srh` uses. So it is in ngspice.
         if !effects.traps && interface.velocities != [0.0; 2] {
             idle.extend(card.without_effect(&["sn", "sp"]));
+            interface.velocities = [0.0; 2];
         }
+        interfaces.push(interface);
         if !effects.mobility_at_surfaces {
             idle.extend(card.without_effect(&["layer.width"]));
         } else if let Some(depth) = card.number("layer.width") {
@@ -347,13 +383,14 @@ fn read_surfaces(
         Ok(idle)
     })?;
     let mut surfaces = vec![Surface::default(); grid.count()];
+    let mut is_found = vec![false; interfaces.len()];
     for ends in ways(grid) {
         let across = usize::from(ends[1] == ends[0] + 1);
         let place = |node: usize| grid.place(node)[1 - across];
         let half = (place(ends[1]) - place(ends[0])) / 2.0 * crate::local::MICROMETRE;
         let sides: Vec<f64> =
             beside(grid, cells, ends).map(|(_, cell, _)| f64::from(cell.domain)).collect();
-        for interface in &interfaces {
+        for (interface, is_found) in interfaces.iter().zip(&mut is_found) {
             let Interface { domain, neighbor, lines, charge, velocities } = *interface;
             let is_other = |side: &f64| match neighbor {
                 Some(neighbor) => *side == neighbor && neighbor != domain,
@@ -364,12 +401,24 @@ fn read_surfaces(
             if !is_inside || !sides.contains(&domain) || !has_other {
                 continue;
             }
+            *is_found = true;
             for node in ends {
                 surfaces[node].charge += charge * half;
                 for (traps, velocity) in surfaces[node].traps.iter_mut().zip(velocities) {
                     *traps += velocity * half;
                 }
             }
+        }
+    }
+    for (Interface { domain, neighbor, charge, velocities, .. }, _) in
+        interfaces.iter().zip(is_found).filter(|(_, is_found)| !is_found)
+    {
+        if *charge != 0.0 || *velocities != [0.0; 2] {
+            let other = neighbor.map_or("any other".to_owned(), |other| other.to_string());
+            cards.remark(format!(
+                "an interface between the domains {domain} and {other} has no effect, because \
+                 they do not meet in its box"
+            ));
         }
     }
     Ok((surfaces, layers))
@@ -382,7 +431,8 @@ fn read_contacts(
     of_nodes: &[Option<usize>],
     count: usize,
 ) -> Result<Vec<Contact>, Problem> {
-    let mut contacts = vec![Contact { nodes: Vec::new(), work_function: WORK_FUNCTION }; count];
+    let mut contacts =
+        vec![Contact { nodes: Vec::new(), work_function: WORK_FUNCTION, is_known: false }; count];
     let place = |number: u32| {
         (number as usize)
             .checked_sub(1)
@@ -419,8 +469,31 @@ fn read_contacts(
     cards.each("contact", |card| {
         let number = card.count("number")?.ok_or("a contact needs its `number`")?;
         let contact = &mut contacts[place(number)?];
-        contact.work_function = card.number("workfunction").unwrap_or(contact.work_function);
+        if let Some(work_function) = card.number("workfunction") {
+            (contact.work_function, contact.is_known) = (work_function, true);
+        }
         Ok(Vec::new())
     })?;
     Ok(contacts)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_width_is_that_of_the_card_or_the_area_over_the_length() {
+        for (options, expected) in [
+            ("defw=3e-6", 3e-4),
+            ("defa=2e-12 defl=1e-6", 2e-4),
+            ("defa=1 defl=2", 50.0),
+            ("defa=2", 200.0),
+            ("tnom=27", 100.0),
+        ] {
+            let card = format!("options {options}");
+            let mut cards = Sorted::new([card.as_str()].into_iter()).unwrap();
+            let width = read_width(&mut cards).unwrap();
+            assert!((width / expected - 1.0).abs() < 1e-12, "{options}: {width}");
+        }
+    }
 }

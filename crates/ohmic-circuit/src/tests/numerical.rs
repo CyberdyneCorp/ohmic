@@ -121,6 +121,28 @@ fn devices_in_two_dimensions_have_their_own_parameters() {
     }
 }
 
+/// A card about something that is not there changes nothing, which would look like a result.
+#[test]
+fn cards_without_a_place_in_the_plane_are_remarks() {
+    let deck = square("D1 a 0 m", "numd level=2", 2);
+    for (card, part) in [
+        ("interface dom=7 nei=1 qf=1e-7", "the domains 7 and 1 has no effect"),
+        ("interface dom=1 nei=1 sn=10", "the domains 1 and 1 has no effect"),
+        ("contact num=1 workf=5", "`workfunction` of the contact 1 has no effect"),
+        ("models surfmob", "`surfmob` has no effect without"),
+        ("domain num=2 material=1 x.l=3 x.h=4", "the domain 2 covers no part"),
+        ("options defl=1u", "`defl` has no effect without `defa`"),
+        ("options defa=1p defw=1u", "no effect beside `defw`"),
+    ] {
+        let found = compile(&format!("{deck}+ {card}\n")).diagnostics;
+        assert_eq!(found.len(), 1, "{card}: {found:?}");
+        assert!(found[0].message.contains(part), "{card}: {}", found[0].message);
+    }
+    let deck = format!("{deck}+ models srh surfmob\n+ interface dom=1 layer.width=0\n");
+    let found = compile(&deck).diagnostics;
+    assert!(found[0].message.contains("`layer.width` of an interface"), "{found:?}");
+}
+
 /// A transistor whose model has some more cards.
 fn transistor(element: &str, cards: &str) -> String {
     format!(

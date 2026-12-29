@@ -62,6 +62,11 @@ pub(crate) fn find(section: &Section, volts: f64) -> Vec<Option<Fields>> {
     found
 }
 
+/// Whether a layer has a place: where a semiconductor meets an insulator.
+pub(crate) fn has_place(section: &Section, layer: &Layer) -> bool {
+    section.ways().into_iter().any(|ends| Start::new(section, layer, ends).is_some())
+}
+
 /// Where an edge of the mesh is at the interface of a layer.
 struct Start {
     ends: [usize; 2],
