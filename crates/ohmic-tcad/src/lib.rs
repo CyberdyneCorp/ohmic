@@ -1,7 +1,7 @@
 //! Physical simulation of semiconductor devices.
 //!
-//! A `.model` of the type `numd` describes a diode or a resistor, and one of the type
-//! `nbjt` a bipolar transistor, by its mesh, its doping and its materials, in the format of
+//! A `.model` of the type `numd` describes a diode or a resistor, one of the type `nbjt` a
+//! bipolar transistor, and one of the type `numos` a MOSFET, by its mesh, its doping and its materials, in the format of
 //! CIDER, in one or in two dimensions. The equations of its inside are solved with those of
 //! the circuit. `DESIGN.md` has the equations, the decisions
 //! and what is still missing.
@@ -78,6 +78,12 @@ pub fn check(card: &ModelCard) -> Result<Vec<Problem>, Problem> {
     read(card).map(|(_, remarks)| remarks)
 }
 
+/// Parameters of elements that change nothing, and why.
+const WITHOUT_EFFECT: [(&str, &str); 2] = [
+    ("off", "a numerical device always starts at equilibrium"),
+    ("l", "the mesh of the model has the length of the channel"),
+];
+
 /// A device that a card describes.
 #[derive(Clone)]
 enum Reading {
@@ -89,23 +95,20 @@ enum Reading {
 fn read(card: &ModelCard) -> Result<(Reading, Vec<Problem>), Problem> {
     let whole = |message: String| Problem { card: None, message };
     let (shape, kind) = match card.kind.as_str() {
-        "numd" => (Shape::Diode, Kind::Diode),
-        "nbjt" => (Shape::Transistor, Kind::Transistor),
-        kind => {
-            return Err(whole(format!(
-                "numerical models of the type `{kind}` are not supported yet"
-            )));
-        }
+        "numd" => (Some(Shape::Diode), Kind::Diode),
+        "nbjt" => (Some(Shape::Transistor), Kind::Transistor),
+        _ => (None, Kind::FieldEffect),
     };
     let texts = card.params.iter().filter_map(|(_, value)| match value {
         ParamValue::Text(text) => Some(text.as_str()),
         _ => None,
     });
     let level = card.params.number("level").unwrap_or(1.0);
-    if level == 1.0 {
+    // A MOSFET always has two dimensions. As in ngspice, its level is of no interest.
+    if let Some(shape) = shape.filter(|_| level == 1.0) {
         let (description, remarks) = Description::read(shape, texts)?;
         Ok((Reading::Line(shape, Arc::new(description)), remarks))
-    } else if level == 2.0 {
+    } else if shape.is_none() || level == 2.0 {
         let (section, remarks) = Section::read(kind.contacts(), texts)?;
         Ok((Reading::Plane(kind, Arc::new(section)), remarks))
     } else {
@@ -145,14 +148,15 @@ pub fn build(
             known.insert(Arc::as_ptr(card), reading.clone());
             reading
         };
-        if spec.params.get("off").is_some() {
-            warnings.push(BuildWarning {
-                instance: spec.name.clone(),
-                model: None,
-                parameter: "off".to_owned(),
-                message: "`off` has no effect: a numerical device always starts at equilibrium"
-                    .to_owned(),
-            });
+        for (name, reason) in WITHOUT_EFFECT {
+            if spec.params.get(name).is_some() {
+                warnings.push(BuildWarning {
+                    instance: spec.name.clone(),
+                    model: None,
+                    parameter: name.to_owned(),
+                    message: format!("`{name}` has no effect: {reason}"),
+                });
+            }
         }
         match reading {
             Reading::Line(shape, description) => {

@@ -7,6 +7,8 @@ pub(crate) enum Kind {
     Diode,
     /// `Q`: collector, base and emitter.
     Transistor,
+    /// `M`: drain, gate, source and bulk.
+    FieldEffect,
 }
 
 /// A quantity that the element line of a circuit can be asked for.
@@ -24,13 +26,14 @@ pub(crate) enum Quantity {
 }
 
 /// The numbers of contacts in the names of quantities such as `g12`.
-const DIGITS: &str = "123";
+const DIGITS: &str = "1234";
 
 impl Kind {
     pub(crate) fn contacts(self) -> usize {
         match self {
             Self::Diode => 2,
             Self::Transistor => 3,
+            Self::FieldEffect => 4,
         }
     }
 
@@ -38,7 +41,7 @@ impl Kind {
     pub(crate) fn origin(self) -> usize {
         match self {
             Self::Diode => 1,
-            Self::Transistor => 2,
+            Self::Transistor | Self::FieldEffect => 2,
         }
     }
 
@@ -47,6 +50,7 @@ impl Kind {
         match self {
             Self::Diode => &[],
             Self::Transistor => &[("icvbe", 0, 1), ("icvce", 1, 0)],
+            Self::FieldEffect => &[("icvds", 0, 0), ("icvgs", 1, 1), ("icvbs", 2, 3)],
         }
     }
 
@@ -69,6 +73,17 @@ impl Kind {
                 ("ib", Quantity::Current(1)),
                 ("ie", Quantity::Current(2)),
             ],
+            Self::FieldEffect => &[
+                ("vds", Quantity::Voltage(0, 2)),
+                ("vgs", Quantity::Voltage(1, 2)),
+                ("vbs", Quantity::Voltage(3, 2)),
+                ("id", Quantity::Current(0)),
+                ("ig", Quantity::Current(1)),
+                ("is", Quantity::Current(2)),
+                ("ib", Quantity::Current(3)),
+                ("gm", Quantity::Conductance(0, 1)),
+                ("gds", Quantity::Conductance(0, 0)),
+            ],
         };
         if name == "p" {
             return Some(Quantity::Power);
@@ -85,5 +100,20 @@ impl Kind {
             ('c', None) => Some(Quantity::Capacitance(row, column)),
             _ => None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_of_quantities_count_the_contacts() {
+        assert_eq!(Kind::FieldEffect.quantity("g41"), Some(Quantity::Conductance(3, 0)));
+        assert_eq!(Kind::Transistor.quantity("c13"), Some(Quantity::Capacitance(0, 2)));
+        assert_eq!(Kind::Transistor.quantity("c14"), None);
+        assert_eq!(Kind::Diode.quantity("g111"), None);
+        assert_eq!(Kind::Diode.quantity("gd"), Some(Quantity::Conductance(0, 0)));
+        assert_eq!(Kind::Diode.quantity("p"), Some(Quantity::Power));
     }
 }

@@ -92,7 +92,7 @@ fn shape(letter: char, dialect: Dialect) -> Shape {
         _ => Shape {
             kind: ElementKind::Mosfet,
             nodes: (3, 7),
-            models: &["nmos", "pmos", "vdmosn", "vdmosp"],
+            models: &["nmos", "pmos", "vdmosn", "vdmosp", "numos"],
             accepted: Accepted {
                 numbers: &[
                     "l", "w", "ad", "as", "pd", "ps", "nrd", "nrs", "m", "icvds", "icvgs", "icvbs",
@@ -153,6 +153,11 @@ const PLANE_TRANSISTOR: Accepted = Accepted {
     ..NUMERICAL_TRANSISTOR
 };
 
+const PLANE_MOSFET: Accepted = Accepted {
+    numbers: &["l", "w", "area", "m", "icvds", "icvgs", "icvbs", "temp", "dtemp"],
+    ..NUMERICAL_TRANSISTOR
+};
+
 /// Whether the model has more than one dimension.
 fn is_plane(model: &ModelCard) -> bool {
     model.params.number("level").is_some_and(|level| level != 1.0)
@@ -161,6 +166,12 @@ fn is_plane(model: &ModelCard) -> bool {
 /// Whether the model is a vertical power MOSFET.
 fn is_power(model: &ModelCard) -> bool {
     matches!(model.kind.as_str(), "vdmosn" | "vdmosp")
+}
+
+/// Whether an element has diffusions with a number of squares.
+fn has_squares(letter: char, model: &ModelCard) -> bool {
+    let is_other = is_power(model) || ohmic_tcad::is_numerical(model);
+    letter == 'm' && !is_other && ohmic_bsim::instance_names(model).is_none()
 }
 
 /// The levels of a bipolar transistor whose temperature can be a node: VBIC and HICUM.
@@ -180,6 +191,7 @@ fn accepted_with(model: &ModelCard, usual: Accepted) -> Accepted {
         None if ohmic_hicum::is_hicum(model) => Accepted { numbers: ohmic_hicum::NUMBERS, ..usual },
         None if model.kind == "nigbt" => IGBT,
         None if is_unified(model) => UNIFIED,
+        None if model.kind == "numos" => PLANE_MOSFET,
         None if model.kind == "numd" && is_plane(model) => PLANE_DIODE,
         None if model.kind == "nbjt" && is_plane(model) => PLANE_TRANSISTOR,
         None if model.kind == "numd" => NUMERICAL_DIODE,
@@ -245,8 +257,7 @@ impl Elaborator {
         if !ohmic_tcad::is_numerical(&model) {
             to_metres(parts.letter, &mut params, self.scale);
         }
-        if parts.letter == 'm' && !is_power(&model) && ohmic_bsim::instance_names(&model).is_none()
-        {
+        if has_squares(parts.letter, &model) {
             self.scopes.set_squares(&mut params);
         }
         if let Some(area) = area {

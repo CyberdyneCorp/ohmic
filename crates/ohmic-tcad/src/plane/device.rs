@@ -208,6 +208,9 @@ impl Device {
         let width = reader.positive(&["w"], 1.0)?;
         let multiplier = reader.positive(&["m"], 1.0)?;
         reader.flag("off")?;
+        if kind == Kind::FieldEffect {
+            reader.number(&["l"])?;
+        }
         let mut temperature = InstanceTemperature::read(&mut reader)?;
         reader.finish(&[])?;
         temperature.update(&spec.name, options)?;
