@@ -13,11 +13,11 @@ and what becomes of its example netlists in [another list](ngspice-examples.md).
 | Verdict | Meaning | Items |
 | --- | --- | --- |
 | same | Both programs give the same results | 519 |
-| better | The results differ, or only Ohmic has some, for a reason that speaks for Ohmic | 31 |
+| better | The results differ, or only Ohmic has some, for a reason that speaks for Ohmic | 34 |
 | different | They differ for another reason, or Ohmic wants it written in another way | 36 |
 | missing | Ohmic does not have it, and says so with an error or a warning | 63 |
 | left out | The same, on purpose | 44 |
-| | | 693 |
+| | | 696 |
 
 ## The netlist
 
@@ -133,6 +133,7 @@ and what becomes of its example netlists in [another list](ngspice-examples.md).
 | --- | --- | --- | --- | --- |
 | 3.2 | `m=` | The number of equal elements in parallel | same |  |
 | 3.2 | Parameters of an element on its model | Hold for each element that does not give them itself | same |  |
+| 3.2 | `m=` on a model of `R`, `C` or `L` | The same for the number of equal elements | better | No effect in ngspice, although its manual lets a model have the parameters of its elements |
 | 3.2 | Bins | Models with `lmin lmax wmin wmax`, of which the size chooses one | same |  |
 | 3.2 | `binoutermax` | Accepts a size on the outer edge of the last bin | same |  |
 | 3.2 | `off` | Starts the search for the operating point without current in the element | same |  |
@@ -313,12 +314,14 @@ and what becomes of its example netlists in [another list](ngspice-examples.md).
 | 7.2 | `D` of level 1 | The usual diode | same |  |
 | 7.2 | `pj=`, `jsw cjsw mjsw` | The edge of the junction | same |  |
 | 7.2 | `ikf ikr` | Large currents | same |  |
-| 7.2 | `isr nr` | Recombination | same |  |
+| 7.2 | `isr nr` | Recombination | better | In `.ac` ngspice does not have the slope of its own `.dc`, and in reverse its current does not grow with the depletion layer |
 | 7.2 | `eg xti` with a temperature | How the current follows the temperature | same |  |
 | 7.2 | `jtun jtunsw ntun` | Tunnelling | same |  |
 | 7.2 | `tlev tlevc trs1 tm1` | Other laws for the temperature | same |  |
 | 7.2 | Level 3 with `w= l=` | A junction with its size | same |  |
 | 7.2 | `thermal`, `rth0 cth0` | A diode that heats itself, with a node for its temperature | same |  |
+| 7.2 | `cth0` | How slowly such a diode becomes warm | same |  |
+| 7.2 | `thermal` in `.ac` | The response of a diode whose temperature follows | better | ngspice leaves out `cth0`, so the temperature follows at once at any frequency |
 | 7.2 | Soft recovery, `vp` | How gently the current of a switched diode ends | missing | An error; the charge of such a diode is that of its current |
 
 ## Bipolar transistors

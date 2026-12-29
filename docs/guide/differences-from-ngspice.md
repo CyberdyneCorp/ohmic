@@ -257,8 +257,11 @@ These are errors that name the statement, unless noted.
 | Flicker noise of a `vdmos` with `m` and `af` other than 1 | `kf` times the current of all `m` transistors to the power `af` | `m` times the noise of one transistor, as for transistors drawn one by one: 4.3 % more voltage noise at one test point |
 | Breakdown of the body diode of a `vdmos` | `ibv` is that of all `m` transistors, and is missed when the saturation current is not small | `ibv` flows at `bv` in each |
 | Reverse operation of a `vdmos` with `lambda` | The channel generates power beyond `-1/lambda` volts | Its current stops at zero |
+| `m` in a `.model` of `R`, `C` or `L` | No effect, although its manual lets a model have the parameters of its elements | Holds for every element that gives no `m` |
 | `dtemp` of a `vdmos` with `thermal` | Has no effect | Raises the ambient behind `rthca`, as `temp` does in both programs |
 | Heat of a `vdmos` | Without that of `rds`; none at all if `rthjc` is not given | With it; `rthjc` is 1 by default |
+| Recombination in a diode (`isr`) | `.ac` does not have the slope of `.dc`: 5 % too much at 0.6 V in one diode. In reverse the current does not grow with the depletion layer | The derivative, and a current that grows |
+| A diode with `thermal` in `.ac` | Leaves out `cth0`: the temperature follows at once at any frequency | It follows as in `.tran` |
 | `ibvl`, `nbvl`, `tikf` and `tbv2` of a diode | No effect, with a warning | They act, as in PSpice |
 | Quasi-saturation (`rco`) of a bipolar transistor with `area` | The layer does not get the size of the transistor | It does |
 | Quasi-saturation with a current out of the collector | `rco` is a plain resistor | The same equation in both directions |
