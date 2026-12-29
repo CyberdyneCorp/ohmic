@@ -9,10 +9,10 @@ import { type Slide, valueIn, withValue } from "./lesson/slide";
 export class SlideRows {
   readonly element: HTMLElement;
   readonly #note = h("p", { class: "sliders-note", role: "status" });
-  readonly #subject: { text: string };
+  readonly #subject: { text: string; title: string };
   readonly #rows: { slide: Slide; line: SliderLine; element: HTMLElement }[];
 
-  constructor(slides: Slide[], subject: { text: string }, timing: Slides) {
+  constructor(slides: Slide[], subject: { text: string; title: string }, timing: Slides) {
     this.#subject = subject;
     this.#rows = slides.map((slide) => {
       const set = (text: string) => {
@@ -31,7 +31,7 @@ export class SlideRows {
       return { slide, line, element: h("li", { class: "slider" }, line.element, line.mistake) };
     });
     const list = h("ul", { class: "sliders-list" }, ...this.#rows.map(({ element }) => element));
-    this.element = h("section", { class: "circuit-sliders", "aria-label": "Sliders" }, list, this.#note);
+    this.element = h("section", { class: "circuit-sliders", "aria-label": `Sliders of ${subject.title}` }, list, this.#note);
     this.refresh();
   }
 

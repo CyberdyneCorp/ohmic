@@ -55,6 +55,30 @@ test("a step into a mistake shows what the test bench of the lesson says", async
   check();
 });
 
+for (const [name, address, count, found] of [
+  ["timer 555", "docs/tutorial/verilog-ams/timer-555/", 4, /period\s*2\.084 m/],
+  ["op-amp 741", "docs/tutorial/verilog-ams/opamp-741/", 3, /speed\s*494\.1 m/],
+] as const) {
+  test(`the lesson on the ${name} runs, with its sliders and its steps`, async ({ page }) => {
+    test.slow();
+    const check = await open(page, address);
+    await expect(page.locator("[data-circuit]")).toHaveCount(count);
+    for (let index = 0; index < count; index++) {
+      await see(page, index);
+      await expect(result(page, index).getByText("Finished")).toBeVisible();
+    }
+    await expect(result(page)).toContainText(found);
+    const slider = circuit(page).getByRole("slider").first();
+    await slider.press("End");
+    await expect(result(page)).not.toContainText(found);
+    const step = page.locator(".step").first();
+    await step.getByRole("button").click();
+    await expect(step.getByRole("button", { name: "Undo" })).toBeVisible();
+    await expectGoodPage(page);
+    check();
+  });
+}
+
 test("Run pressed on several netlists runs them all, one after another", async ({ page }) => {
   const release = await hold(page);
   const check = await open(page, "docs/tutorial/rectifiers/");

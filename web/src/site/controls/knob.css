@@ -39,6 +39,12 @@
 .knob-ring[data-ring="4"] {
   fill: var(--channel-4);
 }
+.knob-ring[data-ring="5"] {
+  fill: var(--channel-5);
+}
+.knob-ring[data-ring="6"] {
+  fill: var(--channel-6);
+}
 
 .knob-cap {
   fill: var(--screen-edge);

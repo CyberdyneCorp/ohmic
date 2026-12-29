@@ -13,6 +13,7 @@ export interface Answer {
 
 interface Job {
   netlist: string;
+  files: Readonly<Record<string, string>>;
   resolve: (answer: Answer | null) => void;
 }
 
@@ -33,10 +34,10 @@ export class SimulationQueue {
   }
 
   /** Gives `null` if a newer netlist with the same key comes before this one starts. */
-  run(key: string, netlist: string): Promise<Answer | null> {
+  run(key: string, netlist: string, files: Job["files"] = {}): Promise<Answer | null> {
     return new Promise((resolve) => {
       this.#jobs.get(key)?.resolve(null);
-      this.#jobs.set(key, { netlist, resolve });
+      this.#jobs.set(key, { netlist, files, resolve });
       void this.#next();
     });
   }
@@ -61,7 +62,7 @@ export class SimulationQueue {
     this.#busy = true;
     let start = performance.now();
     const begin = () => (start = performance.now());
-    const result = await this.#simulator.run({ netlist: { text: job.netlist, files: {} } }, undefined, begin);
+    const result = await this.#simulator.run({ netlist: { text: job.netlist, files: { ...job.files } } }, undefined, begin);
     const milliseconds = performance.now() - start;
     this.#busy = false;
     this.#loaded = !["crashed", "stopped", "unloaded"].includes(result.status);
