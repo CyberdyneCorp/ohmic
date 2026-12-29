@@ -57,6 +57,7 @@ the crates. All crates have the same version.
 
 ### Fixed
 
+- `.print` and `.save` did not know the internal nodes of an element, such as `v(n1#mid)`, although the results have them.
 - A variable of a Verilog-A model that `@(initial_step)` and ordinary statements set forgot its value from point to point, against the guide. It keeps it
   now. A variable that no event sets still begins anew at each point, and there is a warning if that changes a result, see
   [the guide](docs/guide/verilog-a.md#variables-with-a-memory).

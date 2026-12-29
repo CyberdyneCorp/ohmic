@@ -67,7 +67,7 @@ Operating point
   counts devices unless the module declares it with `(* type="instance" *)`.
 - A parameter of an element can also stand in `.model`, where it is the default.
 - Variables of the module with `desc` or `units` are quantities of the device, such as `@n1[g]`.
-- Internal nodes are named `v(n1#node)`, and internal currents `i(n1#flow(branch))`.
+- Internal nodes are named `v(n1#node)`, also in `.print` and `.save`, and internal currents `i(n1#flow(branch))`.
 - Scripts can change parameters with `alter` and `altermod`. A value that adds or removes an internal node must stand in the
   netlist.
 
