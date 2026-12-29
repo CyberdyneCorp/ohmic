@@ -131,7 +131,7 @@ pub(super) fn sampling(reader: &Reader<'_>) -> Read<Sampling> {
             "seed" => sampling.seed = Some(whole(word, 0.0, 1e15)? as u64),
             "confidence" => sampling.confidence = between(word, 1.0 - 1e-9)?,
             "yield" => sampling.required = Some(between(word, 1.0 - 1e-9)?),
-            "width" => sampling.width = Some(between(word, 1.0)?),
+            "width" => sampling.width = Some(between(word, 1.0 - 1e-9)?),
             "stop" if word.text == "decided" => sampling.stops_when_decided = true,
             "stop" => {
                 return Err(Diagnostic::error(BAD_VALUE, "only `stop=decided` exists", word.span));

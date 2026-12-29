@@ -49,6 +49,7 @@ The **margin** is the distance to the nearest limit. It is negative outside. `wh
 
 The file has the form of a netlist without a first line for the title: one statement on each line, `*` for comments, `;` or `$ ` for a comment at the end of a line, and
 `+` at the start of a line that continues the one before. Capital letters do not matter, and numbers take SPICE suffixes. A unit after a number, as in `5V`, is ignored as in a netlist.
+Only `tol`, `yield`, `confidence` and `width` take a percentage. A name or unit with other signs needs quotes, as in `corner="slow-hot"` and `unit="V/us"`.
 
 | Statement | Meaning |
 | --- | --- |
@@ -81,7 +82,7 @@ Everything else is an error, and so is a name that the netlist does not have. Me
 | `target=5 tol=2%`, `target=5 tol=0.1` | It is within 2 % or 0.1 of 5 |
 
 `unit=dB` is only for the report. `when corner=slow,fast temper=27` limits the limit to these conditions; all of the words must fit. A measurement can have several
-`.limit` statements, for example a tight one for typical conditions.
+`.limit` statements, for example a tight one for typical conditions. If several analyses have a measurement of this name, the worst value counts.
 
 Nothing without a number passes. A measurement that finds nothing counts as missed, with the reason in the report. An analysis that fails, for example without
 convergence, misses every limit that applies under this condition, also those of other analyses.

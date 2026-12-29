@@ -222,11 +222,15 @@ impl Plan<'_> {
                     let message = format!("no condition gives a value to `{name}`");
                     return Err(error(message, *span));
                 }
+                let own = self.conditions.iter().filter_map(|condition| own_value(condition, name));
+                let largest = own.map(f64::abs).fold(0.0, f64::max);
                 for (value, span) in values {
+                    // A range that passes zero misses it by rounding.
+                    let rounding = 1e-9 * value.abs() + 1e-15 * largest;
                     let usual = self.session.deck().parameters.get(name).copied();
                     let is_same = |condition: &Condition| {
                         let own = own_value(condition, name).or(usual);
-                        own.is_some_and(|own| (own - value).abs() <= 1e-9 * value.abs())
+                        own.is_some_and(|own| (own - value).abs() <= rounding)
                     };
                     mark(format!("no condition has this value of `{name}`"), *span, &is_same)?;
                 }

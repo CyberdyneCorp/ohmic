@@ -40,9 +40,14 @@ const fn word(verdict: Verdict) -> &'static str {
     }
 }
 
-/// A share with as many digits as tell high yields apart.
+/// A share with as many digits as tell high yields apart. Only all shows as 100 %, and only
+/// none as 0 %.
 pub(crate) fn percent(share: f64) -> String {
-    let text = format!("{:.3}", 100.0 * share);
+    let show = |digits: usize| format!("{:.digits$}", 100.0 * share);
+    let is_rounded = |text: &String| {
+        (share < 1.0 && text.starts_with("100")) || (share > 0.0 && text.parse() == Ok(0.0))
+    };
+    let text = (3..15).map(show).find(|text| !is_rounded(text)).unwrap_or_else(|| show(3));
     format!("{} %", text.trim_end_matches('0').trim_end_matches('.'))
 }
 
@@ -294,6 +299,8 @@ mod tests {
     fn shares_keep_the_digits_of_high_yields() {
         let shown = [1.0, 0.999_87, 0.95, 0.5, 0.0].map(percent);
         assert_eq!(shown, ["100 %", "99.987 %", "95 %", "50 %", "0 %"]);
+        // One failure among many is not none.
+        assert_eq!([0.999_999_6, 2e-7].map(percent), ["99.99996 %", "0.00002 %"]);
     }
 
     #[test]

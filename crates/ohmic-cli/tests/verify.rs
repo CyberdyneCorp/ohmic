@@ -155,6 +155,11 @@ fn every_outcome_has_its_exit_code() {
     assert_eq!(verify(&[&path, "--points", &points]).0, 0);
     let text = std::fs::read_to_string(points).unwrap();
     assert!(text.starts_with("sample,condition,corner,meas(corner),good\n"), "{text}");
+    // Two kinds of results do not fit into one file.
+    let path = files("twice", ".limit x min=1", netlist);
+    let both = scratch("twice.csv").display().to_string();
+    let (code, _, err) = verify(&[&path, "-o", &both, "--points", &both]);
+    assert!(code == 2 && err.contains("is named twice"), "{code}: {err}");
     // Files that were read stay as they are.
     let path = files("kept", ".limit x min=1", netlist);
     let deck = scratch("kept.cir").display().to_string();

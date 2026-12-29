@@ -214,14 +214,14 @@ impl Reader<'_> {
         let mut corner = Corner { name, span, parameters: Vec::new(), sections: Vec::new() };
         for (name, values) in assignments(parameters)? {
             let value = number(single(name, values)?)?;
-            add(&mut corner.parameters, name, value)?;
+            corner.parameters.push(setting(name, value));
         }
         if let Some(sections) = sections {
             if sections.is_empty() {
                 return refuse("`lib` needs `section=section` after it", span);
             }
             for (name, values) in assignments(sections)? {
-                add(&mut corner.sections, name, single(name, values)?.text.clone())?;
+                corner.sections.push(setting(name, single(name, values)?.text.clone()));
             }
         }
         Ok(corner)
@@ -234,7 +234,7 @@ impl Reader<'_> {
                 [Value::Word(word)] if word.text.contains(':') => range(word)?,
                 _ => numbers(values)?.into_iter().map(|(value, _)| value).collect(),
             };
-            add(&mut axes, name, values)?;
+            axes.push(setting(name, values));
         }
         if axes.is_empty() {
             return refuse("expected `parameter=value,value,...`", self.command.name.span);
@@ -315,19 +315,17 @@ fn complete(bounds: &mut Bounds, tolerance: Option<&Word>, span: Span) -> Read<(
 fn filter((name, values): (&Word, &[Value])) -> Read<Filter> {
     if name.text != "corner" {
         let value = numbers(values)?;
-        return Ok(Filter::Parameter(Setting { name: name.text.clone(), value, span: name.span }));
+        return Ok(Filter::Parameter(setting(name, value)));
     }
-    let corner = |value: &Value| word(value).map(|word| (word.text.clone(), word.span));
+    let corner = |value: &Value| match value {
+        Value::Text(text, span) => Ok((text.clone(), *span)),
+        other => word(other).map(|word| (word.text.clone(), word.span)),
+    };
     values.iter().map(corner).collect::<Read<_>>().map(Filter::Corner)
 }
 
-/// Adds a value unless its name is there already.
-fn add<T>(settings: &mut Vec<Setting<T>>, name: &Word, value: T) -> Read<()> {
-    if settings.iter().any(|known| known.name == name.text) {
-        return refuse(format!("`{}` appears twice", name.text), name.span);
-    }
-    settings.push(Setting { name: name.text.clone(), value, span: name.span });
-    Ok(())
+fn setting<T>(name: &Word, value: T) -> Setting<T> {
+    Setting { name: name.text.clone(), value, span: name.span }
 }
 
 /// The arguments before a keyword, and those after it if it is there.
@@ -340,19 +338,29 @@ fn divided<'a>(args: &'a [Arg], keyword: &str) -> Read<(&'a [Arg], Option<&'a [A
     })
 }
 
-/// `name=value` or `name=value,value` for every argument.
+/// `name=value` or `name=value,value` for every argument, each name once.
 pub(super) fn assignments<'a>(args: &'a [Arg]) -> Read<Vec<(&'a Word, &'a [Value])>> {
-    let assignment = |arg: &'a Arg| match arg {
-        Arg::Assign(key, values) if key.arguments.is_empty() => Ok((&key.name, &values[..])),
-        other => refuse("expected `name=value` here", other.span()),
-    };
-    args.iter().map(assignment).collect()
+    let mut found: Vec<(&Word, &[Value])> = Vec::new();
+    for arg in args {
+        let (name, values) = match arg {
+            Arg::Assign(key, values) if key.arguments.is_empty() => (&key.name, &values[..]),
+            other => return refuse("expected `name=value` here", other.span()),
+        };
+        if found.iter().any(|(known, _)| known.text == name.text) {
+            return refuse(format!("`{}` appears twice", name.text), name.span);
+        }
+        found.push((name, values));
+    }
+    Ok(found)
 }
 
 fn word(value: &Value) -> Read<&Word> {
     match value {
         Value::Word(word) => Ok(word),
-        other => refuse("expected a plain number or name", other.span()),
+        other => {
+            let message = "expected a plain number, or a name; one with other signs needs quotes";
+            refuse(message, other.span())
+        }
     }
 }
 
@@ -365,6 +373,11 @@ pub(super) fn single<'a>(name: &Word, values: &'a [Value]) -> Read<&'a Word> {
 }
 
 pub(super) fn number(word: &Word) -> Read<f64> {
+    // In a netlist this would be a unit, and `50%` would be 50.
+    if word.text.contains('%') {
+        let message = "a percentage is only for `tol`, `yield`, `confidence` and `width`";
+        return Err(Diagnostic::error(BAD_VALUE, message, word.span));
+    }
     let message = || format!("`{}` is not a number", word.text);
     parse_number(&word.text).ok_or_else(|| Diagnostic::error(BAD_VALUE, message(), word.span))
 }

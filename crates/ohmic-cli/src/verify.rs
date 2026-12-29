@@ -123,6 +123,7 @@ pub(crate) fn verify(args: &VerifyArgs, console: &mut Console) -> Result<u8, Fai
         condition: args.condition.map(|number| number as usize - 1),
         sample: args.sample,
     };
+    check_outputs(args)?;
     // Files are only opened for a request that makes sense.
     verification.check(selection)?;
     let inputs: Vec<&Path> = found.sources.iter().map(|source| source.path.as_path()).collect();
@@ -189,6 +190,22 @@ fn load(
     }
     let (verification, found) = specification.load(context);
     Ok((verification, found, netlist))
+}
+
+/// Refuses to write two kinds of results to one file.
+fn check_outputs(args: &VerifyArgs) -> Result<(), Failure> {
+    let mut known = Vec::new();
+    for path in args.output.iter().chain(&args.points).chain(&args.waveforms) {
+        // A new file has no place yet, but its folder has.
+        let folder = path.parent().filter(|folder| !folder.as_os_str().is_empty());
+        let folder = folder.unwrap_or(Path::new(".")).canonicalize().unwrap_or_default();
+        let place = (folder, path.file_name());
+        if known.contains(&place) {
+            return Err(Failure::usage(format!("`{}` is named twice", path.display())));
+        }
+        known.push(place);
+    }
+    Ok(())
 }
 
 type Out = BufWriter<File>;

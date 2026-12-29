@@ -105,6 +105,17 @@ fn a_missed_limit_names_its_worst_condition() {
 }
 
 #[test]
+fn limits_find_their_conditions() {
+    // Rounding makes 5.6e-17 of the zero in this range.
+    let text = ".corner \"Slow-hot one\" r=3k\n.corner other\n.condition v=-0.3:0.3:0.1\n\
+                .limit level max=9 when corner=\"slow-hot One\" v=0,0.3";
+    assert_eq!(ready(DIVIDER, text).requirements()[0].conditions, [3, 6]);
+    // A small value is not the zero beside it.
+    let text = ".condition v=0,1n,1\n.limit level max=9 when v=0";
+    assert_eq!(ready(DIVIDER, text).requirements()[0].conditions, [0]);
+}
+
+#[test]
 fn a_specification_adds_measurements_and_uses_the_steps_of_the_netlist() {
     let netlist = format!("{DIVIDER}\n.step param v list 5 10\n.step param r list 1k 3k");
     let text = ".meas op half param='level/2'\n.condition r=1k\n.limit half max=2.6 when v=10,5";
@@ -153,6 +164,12 @@ fn mistakes_point_at_their_place() {
         (&format!("{limit}\n.samples 0"), "expected a whole number", "0", 2),
         (&format!("{limit}\n.samples 10 yield=100%"), "expected a share", "100%", 2),
         (&format!("{limit}\n.samples 10 stop=early"), "only `stop=decided`", "early", 2),
+        (&format!("{limit} max=8"), "`max` appears twice", "max", 1),
+        (&format!("{limit} when v=1 v=2"), "`v` appears twice", "v", 1),
+        (&format!("{limit}\n.samples 10 seed=1 seed=2"), "`seed` appears twice", "seed", 2),
+        (&format!("{limit}\n.samples 10 width=100%"), "expected a share", "100%", 2),
+        (".limit level max=90%", "a percentage is only for", "90%", 1),
+        (&format!("{limit}\n.condition v=1,10%"), "a percentage is only for", "10%", 2),
         (&format!("{limit}\n.netlist b.cir"), "there is a `.netlist` already", ".netlist", 2),
         (
             &format!("{limit}\n.end\n.limit level min=1"),
@@ -271,7 +288,7 @@ fn results_do_not_depend_on_threads_and_single_samples_can_be_repeated() {
     assert!(alone.overall.is_none());
     let cold = run(1, Selection { condition: Some(0), sample: None });
     assert_eq!((cold.points, cold.limits[1].verdict), (150, None));
-    for (condition, sample) in [(Some(2), None), (None, Some(0))] {
+    for (condition, sample) in [(Some(2), None), (None, Some(0)), (None, Some(151))] {
         let selection = Selection { condition, sample };
         let settings = VerifySettings { selection, ..VerifySettings::new(&cancel) };
         assert!(verification.run(settings).is_err());

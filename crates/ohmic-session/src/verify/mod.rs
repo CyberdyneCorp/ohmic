@@ -235,6 +235,10 @@ impl Verification {
             "samples count from 1".to_owned()
         } else if selection.sample.is_some() && self.sampling.is_none() {
             "the specification has no `.samples`".to_owned()
+        } else if let Some(sampling) = self.sampling
+            && selection.sample.is_some_and(|sample| sample > sampling.count as u64)
+        {
+            format!("the specification has only {} samples", sampling.count)
         } else if !self.requirements.iter().any(applies) {
             "no limit applies under this condition".to_owned()
         } else {

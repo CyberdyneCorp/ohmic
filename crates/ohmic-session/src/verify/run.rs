@@ -97,7 +97,8 @@ impl Verification {
 struct Run<'a, 'b> {
     verification: &'a Verification,
     settings: VerifySettings<'b>,
-    /// The conditions to simulate: those where a limit applies.
+    /// The conditions to simulate: those where a limit applies. This list, like every one of
+    /// conditions, is in ascending order.
     conditions: Vec<usize>,
     /// What applies under each of them.
     applying: Vec<Vec<usize>>,
@@ -132,13 +133,14 @@ impl<'a, 'b> Run<'a, 'b> {
         let count = verification.conditions.len();
         let applies = |at: usize| -> Vec<usize> {
             let limits = verification.requirements.iter().enumerate();
-            limits.filter(|(_, limit)| limit.conditions.contains(&at)).map(|(n, _)| n).collect()
+            let own = limits.filter(|(_, limit)| limit.conditions.binary_search(&at).is_ok());
+            own.map(|(n, _)| n).collect()
         };
         let chosen = (0..count).filter(|at| condition.is_none_or(|only| only == *at));
         let (conditions, applying): (Vec<_>, Vec<_>) =
             chosen.map(|at| (at, applies(at))).filter(|(_, limits)| !limits.is_empty()).unzip();
         let state = |limit: &Requirement| {
-            let own = limit.conditions.iter().filter(|at| conditions.contains(at));
+            let own = limit.conditions.iter().filter(|at| conditions.binary_search(at).is_ok());
             LimitState { tallies: own.map(|at| (*at, Tally::default())).collect(), good: 0 }
         };
         Ok(Self {
@@ -259,8 +261,8 @@ impl<'a, 'b> Run<'a, 'b> {
             for (limit, finding) in findings {
                 holds[*limit] &= finding.holds();
                 let tallies = &mut self.limits[*limit].tallies;
-                if let Some((_, tally)) = tallies.iter_mut().find(|(at, _)| at == condition) {
-                    tally.add(finding, number);
+                if let Ok(place) = tallies.binary_search_by_key(condition, |(at, _)| *at) {
+                    tallies[place].1.add(finding, number);
                 }
             }
         }
