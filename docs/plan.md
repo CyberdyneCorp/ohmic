@@ -319,6 +319,11 @@ a run with one that was kept, and the page has a layout for phones.
 The lessons of the [tutorial](tutorial/README.md) run on their pages by themselves, with sliders, steps to try, questions that the
 simulation checks, and voltages and charges on the drawings. Comments in the Markdown describe all of these, and the tests run them.
 
+### Devices from other crates
+
+Every unknown is a voltage or a current to the engine, so a device with a charge or a temperature has to scale it ([guide](library/devices.md)). Open: a
+size or a tolerance of its own for an unknown and its equation in `Layout` ([issue 54](https://github.com/CyberdyneCorp/ohmic/issues/54)).
+
 ### Coverage of the ngspice examples
 
 A survey of all 602 files in the examples and regression tests of ngspice 47 that end in `.cir`, `.sp`, `.net` or `.spice` or hold a

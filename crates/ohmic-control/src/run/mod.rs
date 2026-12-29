@@ -26,6 +26,7 @@ use crate::plot::Plots;
 use crate::simulator::{Console, Simulator};
 use crate::tree::{Node, Script};
 use crate::variables::{Setting, Variables, enclosed, substitute};
+use crate::write_access::WriteAccess;
 
 /// Deepest nesting of files that `source` each other.
 const MAX_SOURCES: usize = 20;
@@ -39,8 +40,9 @@ const KEEPS_ARROWS: [&str; 8] =
 pub struct Permissions {
     /// Whether `shell` and similar commands may start programs.
     pub programs: bool,
-    /// Files that the script must not write, besides those of the circuit.
-    pub protected: Vec<PathBuf>,
+    /// Where the script and the models of the circuit may write files. Those of the circuit
+    /// itself are never written.
+    pub writes: WriteAccess,
 }
 
 /// How a script ended.
@@ -129,7 +131,7 @@ impl<'a> Interpreter<'a> {
         cancel: &'a CancelToken,
         permissions: Permissions,
     ) -> Self {
-        simulator.protect(&permissions.protected);
+        simulator.set_write_access(&permissions.writes);
         let mut interpreter = Self {
             simulator,
             console,

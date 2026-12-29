@@ -1,7 +1,7 @@
 //! Commands that read and write files or start programs.
 
 use std::fmt::Write as _;
-use std::fs::{File, OpenOptions};
+use std::fs::File;
 use std::io::{BufReader, BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -11,7 +11,6 @@ use ohmic_session::replay;
 
 use super::{Done, Flow, Interpreter, MAX_SOURCES};
 use crate::lexer::{Line, Place, unquoted};
-use crate::model_files::is_one_of;
 use crate::number::scientific;
 use crate::plot::{Plot, stored_name};
 use crate::tree::Script;
@@ -111,17 +110,11 @@ impl Interpreter<'_> {
         self.directory.join(name)
     }
 
-    /// Opens a file for writing, unless it is one of the netlist.
+    /// Opens a file for writing, if the script may do so. Files of the netlist stay as they are.
     fn create(&self, name: &str, append: bool) -> Result<File, String> {
-        let path = self.path(name);
-        let mut protected = self.simulator.files();
-        protected.extend_from_slice(&self.permissions.protected);
-        if is_one_of(&path, &protected) {
-            return Err(format!("writing `{name}` would destroy the netlist"));
-        }
-        let mut options = OpenOptions::new();
-        options.create(true).write(true).append(append).truncate(!append);
-        options.open(&path).map_err(|error| format!("cannot write `{name}`: {error}"))
+        let access = self.permissions.writes.clone().except(self.simulator.files());
+        let file = access.open(&self.path(name), append);
+        file.map_err(|error| format!("cannot write `{name}`: {error}"))
     }
 
     /// Writes the output of a command after `>`.

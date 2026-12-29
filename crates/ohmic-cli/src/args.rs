@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use ohmic_base::{Dialect, parse_number};
+use ohmic_control::WriteAccess;
 use ohmic_session::linear_values;
 
 /// A circuit simulator for SPICE netlists.
@@ -104,10 +105,26 @@ pub(crate) struct Common {
     /// Print a summary in JSON on standard output instead of text.
     #[arg(long)]
     pub(crate) json: bool,
+    /// Let the netlist, with its script and its Verilog modules, write files in every folder,
+    /// and not only in its own.
+    #[arg(long)]
+    pub(crate) allow_write: bool,
     #[command(flatten)]
     pub(crate) language: Language,
     #[command(flatten)]
     pub(crate) messages: Messages,
+}
+
+impl Common {
+    /// Where the netlist may write files. The results that the user asks for stay as they are.
+    pub(crate) fn write_access(&self) -> WriteAccess {
+        let access = if self.allow_write {
+            WriteAccess::anywhere()
+        } else {
+            WriteAccess::beside(&self.deck)
+        };
+        access.except(self.output.clone())
+    }
 }
 
 /// How the netlist is read.
@@ -140,7 +157,7 @@ pub(crate) struct RunArgs {
     pub(crate) param: Vec<(String, f64)>,
     /// Do not run the `.control` script of the netlist, and let nothing in the netlist
     /// write a file, such as `$dumpfile` of Verilog. Only `--output` writes one.
-    #[arg(long)]
+    #[arg(long, conflicts_with = "allow_write")]
     pub(crate) no_script: bool,
     /// Let the `.control` script start other programs, with `shell`.
     #[arg(long, conflicts_with = "no_script")]

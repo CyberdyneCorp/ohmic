@@ -342,7 +342,7 @@ def compare(deck, options, home):
     if not ran or not (ran[0] or ran[1]):
         return [f"skip  {deck}: ngspice {'wrote no plots' if ran else 'took too long'}"], None
     theirs, their_levels, _ = ran
-    ran = with_levels([options.ohmic, "run", "-q"], deck, options, home)
+    ran = with_levels([options.ohmic, "run", "-q", "--allow-write"], deck, options, home)
     if not ran or not (ran[0] or ran[1]):
         return [f"skip  {deck}: Ohmic {'wrote no plots' if ran else 'took too long'}"], None
     ours, our_levels, _ = ran

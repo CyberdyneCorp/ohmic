@@ -181,8 +181,8 @@ fn simulate(
     }
     let solver = device::open(common.device)?;
     let sources = netlist.sources.iter().map(|source| source.path.clone());
-    let protected = sources.chain(common.output.clone()).collect();
-    let progress = console.progress(writes_files.then_some(protected));
+    let writes = common.write_access().except(sources);
+    let progress = console.progress(writes_files.then_some(writes));
     let settings = BatchSettings {
         jobs: common.jobs,
         analyses: &analyses,

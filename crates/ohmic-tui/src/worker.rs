@@ -387,7 +387,7 @@ impl Simulator for Netlist {
             return Ok(());
         }
         let session = match script {
-            Some(script) => script::run(&script, &loaded, reporter, cancel)?,
+            Some(script) => script::run(&script, &self.path, &loaded, reporter, cancel)?,
             None => session,
         };
         session.map_or(Ok(()), |session| run_points(&session, reporter, cancel))

@@ -39,6 +39,7 @@ line and the script goes on. The exit code is then 1, unless `quit` gives anothe
 | Option | Meaning |
 | --- | --- |
 | `--no-script` | Leave the script out, and let nothing in the netlist write a file: `$dumpfile` of a Verilog module becomes a warning |
+| `--allow-write` | Let the script and the modules write files outside the folder of the netlist. Without it that is [an error](command-line.md#who-may-write-files) |
 | `--allow-shell` | Let `shell` and `system` start other programs. Without it they are errors |
 
 `ohmic check` finds `if` and loops without `end`. `ohmic sweep` does not run scripts and says so.
@@ -69,7 +70,7 @@ When results go to standard output as data, the text of the script goes to stand
 `snsave`, are errors that name the command. The [list of the manual](../ngspice-manual.md) has them all.
 
 File names are relative to the directory in which you start `ohmic`, or to the one chosen with `cd`.
-Existing files are replaced, unless `noclobber` is set, but never the netlist or a file it includes. `source` looks for a file
+Files are written only in the folder of the netlist and those inside it, unless you pass `--allow-write`. Existing files are replaced, unless `noclobber` is set, but never the netlist or a file it includes. `source` looks for a file
 in the folders of the list `sourcepath`, too.
 
 `set ngbehavior=ps`, `lt` or `hs`, also with an `a` behind it, sets the [dialect](dialects.md) of the netlists that

@@ -6,7 +6,7 @@
 use ohmic_base::CancelToken;
 use ohmic_control::{
     Console, Ending, Interpreter, NetlistSimulator, Permissions, Report, Script, Simulator,
-    script_lines,
+    WriteAccess, script_lines,
 };
 use ohmic_session::Session;
 
@@ -49,6 +49,11 @@ R1 in out 1k
 C1 out 0 1n
 ";
 
+/// Lets scripts write their files into the folders of the tests.
+fn anywhere() -> Permissions {
+    Permissions { writes: WriteAccess::anywhere(), ..Permissions::default() }
+}
+
 fn run(circuit: &str, script: &str) -> (Report, Shown) {
     let text = format!("{circuit}.control\n{script}\n.endc\n.end\n");
     let (_, loaded) = Session::parse("test.cir".into(), text, &[]);
@@ -56,8 +61,7 @@ fn run(circuit: &str, script: &str) -> (Report, Shown) {
     let mut simulator = NetlistSimulator::new(&loaded, &[], &cancel);
     let mut shown = Shown::default();
     let script = Script::parse(&script_lines(&loaded));
-    let report =
-        Interpreter::new(&mut simulator, &mut shown, &cancel, Permissions::default()).run(&script);
+    let report = Interpreter::new(&mut simulator, &mut shown, &cancel, anywhere()).run(&script);
     (report, shown)
 }
 

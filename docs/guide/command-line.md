@@ -33,7 +33,7 @@ deck is `-`. Numbers take SPICE suffixes, such as `4.7k`.
 
 `run` and `check` also take `-p`, `--param NAME=VALUE`, which replaces a top-level `.param`. A
 `.step` over that parameter is then left out. The name `temper` stands for the circuit temperature in
-degrees Celsius, here and in the options of `sweep`. `run` also takes `--no-script` and `--allow-shell`, which
+degrees Celsius, here and in the options of `sweep`. `run` also takes `--no-script` and `--allow-shell`, and with `sweep` `--allow-write`, which
 [Scripts](scripts.md) explains.
 
 Threads speed up sweeps, and `.hb` and `.pss` in large circuits. Otherwise a single point runs on one thread. Results are the same for any
@@ -135,9 +135,19 @@ A module can write its own file with [`$dumpvars`](verilog.md#files-with-the-sig
 ### Who may write files
 
 `-o` writes one file with the name that you give. A netlist can write others: a script with `write`, `wrdata`, `eprvcd`,
-`print > file` and the like, and a Verilog module with `$dumpfile`. They may name any path that you may write to, but never a file of the netlist.
-`ohmic run --no-script` allows neither, so that a netlist that you do not trust writes nothing. `ohmic sweep` runs no scripts, but the
-first point writes the files of its modules. Reading is not restricted: `.include`, `.lib` and `.hdl` find every file that you may read.
+`print > file` and the like, and a Verilog module with `$dumpfile`. They reach
+only the folder of the netlist and those inside it, or the present directory for a netlist from standard input. Links that lead out of it do not
+help, and a file of the netlist itself is never written.
+
+- `--allow-write`, for `run` and `sweep`, lets them name any path that you may write to.
+- `ohmic run --no-script` lets them write nothing. That is the choice for a netlist that you do not trust: in its own folder it could still
+  replace other files of yours.
+
+Names in a script and of modules count from the directory in which you start `ohmic`, and not from the netlist. `ohmic run sub/a.cir` with `write out.raw`
+is therefore an error that names `--allow-write`; write `sub/out.raw`, use `cd` in the script, or start `ohmic` in `sub`. A script goes on after such an error, and the exit
+code is 1.
+
+`ohmic sweep` runs no scripts, but the first point writes the files of its modules. Reading is not restricted: `.include`, `.lib` and `.hdl` find every file that you may read.
 
 ## Exit codes
 

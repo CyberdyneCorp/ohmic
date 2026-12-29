@@ -10,6 +10,7 @@ use crate::model_files::ModelFiles;
 use crate::pausing::Pausing;
 use crate::session::{Circuit, Draw, Waiting, errors, is_empty, script_lines};
 use crate::simulator::{Outcome, Simulator};
+use crate::write_access::WriteAccess;
 
 /// Runs scripts on the simulator of Ohmic.
 pub struct NetlistSimulator {
@@ -27,7 +28,7 @@ pub struct NetlistSimulator {
     dialect: Option<Dialect>,
     /// Where models write their files.
     directory: PathBuf,
-    protected: Vec<PathBuf>,
+    writes: WriteAccess,
     pausing: Pausing,
     /// An analysis that waits, which belongs to the current circuit.
     waiting: Option<Waiting>,
@@ -49,7 +50,7 @@ impl NetlistSimulator {
             draw: Draw::default(),
             dialect: Some(loaded.dialect).filter(|dialect| *dialect != Dialect::Ngspice),
             directory: PathBuf::new(),
-            protected: Vec::new(),
+            writes: WriteAccess::default(),
             pausing: Pausing::default(),
             waiting: None,
             cancel: cancel.clone(),
@@ -74,7 +75,7 @@ impl NetlistSimulator {
         &mut self,
         run: impl FnOnce(&mut Circuit, &mut ModelFiles, &Pausing) -> (Outcome, Option<Waiting>),
     ) -> Outcome {
-        let mut files = ModelFiles::new([self.files(), self.protected.clone()].concat());
+        let mut files = ModelFiles::new(self.writes.clone().except(self.files()));
         files.move_to(&self.directory);
         let pausing = std::mem::take(&mut self.pausing);
         let (mut outcome, waiting) = self.circuit_mut().map_or_else(
@@ -185,8 +186,8 @@ impl Simulator for NetlistSimulator {
         directory.clone_into(&mut self.directory);
     }
 
-    fn protect(&mut self, files: &[PathBuf]) {
-        self.protected.extend_from_slice(files);
+    fn set_write_access(&mut self, access: &WriteAccess) {
+        access.clone_into(&mut self.writes);
     }
 
     fn alter(

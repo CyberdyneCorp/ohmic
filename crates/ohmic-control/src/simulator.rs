@@ -7,6 +7,7 @@ use ohmic_results::Table;
 
 use crate::lexer::Line;
 use crate::pausing::Pausing;
+use crate::write_access::WriteAccess;
 
 /// The results of a run.
 #[derive(Clone, Debug, Default)]
@@ -112,8 +113,8 @@ pub trait Simulator {
     /// Where the files are that models write from now on.
     fn set_directory(&mut self, _directory: &Path) {}
 
-    /// Files that models must not overwrite, besides those of the circuits.
-    fn protect(&mut self, _files: &[PathBuf]) {}
+    /// Where models may write files, besides those of the circuits, which stay as they are.
+    fn set_write_access(&mut self, _access: &WriteAccess) {}
 
     /// Takes the warnings about results computed since the last call.
     fn take_warnings(&mut self) -> Vec<String>;

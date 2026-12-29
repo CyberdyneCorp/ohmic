@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use ohmic_base::{CancelToken, Dialect};
 use ohmic_control::{
     Console, Ending, Interpreter, Line, Outcome, Permissions, Place, Report, Script, Simulator,
+    WriteAccess,
 };
 use ohmic_results::{Openings, Quantity, Table, TableInfo, Variable};
 
@@ -183,6 +184,11 @@ fn lines(text: &str) -> Vec<Line> {
         .collect()
 }
 
+/// Lets scripts write their files into the folders of the tests.
+fn anywhere() -> Permissions {
+    Permissions { writes: WriteAccess::anywhere(), ..Permissions::default() }
+}
+
 fn run_on(notes: &mut Notes, text: &str, permissions: Permissions) -> (Report, Shown) {
     let mut shown = Shown::default();
     let cancel = CancelToken::default();
@@ -192,7 +198,7 @@ fn run_on(notes: &mut Notes, text: &str, permissions: Permissions) -> (Report, S
 }
 
 fn run(text: &str) -> (Report, Shown) {
-    run_on(&mut Notes::default(), text, Permissions::default())
+    run_on(&mut Notes::default(), text, anywhere())
 }
 
 /// The output of a script that must have no errors.
@@ -298,7 +304,7 @@ fn results_become_plots_and_print_shows_the_scale() {
     let mut notes = Notes::default();
     let text = "tran 1 3\nprint v(out)\nprint out[2] @r1[i]\nrun\necho $curplot $plots\n\
                 setplot tran1\necho $curplot $&tran2.out[3]";
-    let (report, shown) = run_on(&mut notes, text, Permissions::default());
+    let (report, shown) = run_on(&mut notes, text, anywhere());
     assert_eq!(shown.errors, [""; 0]);
     assert!(report.simulated);
     assert_eq!(notes.asked, ["tran 1 3", "run"]);
@@ -313,7 +319,7 @@ fn results_become_plots_and_print_shows_the_scale() {
 fn a_warning_about_results_appears_once() {
     let mut notes = Notes { trouble: Some("`a` floats".to_owned()), ..Notes::default() };
     let text = "foreach x 1 2 3\ntran 1 3\nend\nprint @r1[i]\nop";
-    let (report, shown) = run_on(&mut notes, text, Permissions::default());
+    let (report, shown) = run_on(&mut notes, text, anywhere());
     assert_eq!((report.errors, &shown.warnings[..]), (0, &["`a` floats".to_owned()][..]));
 }
 
@@ -322,7 +328,7 @@ fn changes_reach_the_simulator() {
     let mut notes = Notes::default();
     let text = "let r = 2k\nalter R1 = r\nalter @r1[tc1] = 0.1\nalter v1 dc = 5\naltermod dm is = 1f\n\
                 alterparam x = 3\nalter @v1[pulse] = [ 0 1 2n ]\nreset";
-    let (_, shown) = run_on(&mut notes, text, Permissions::default());
+    let (_, shown) = run_on(&mut notes, text, anywhere());
     assert_eq!(shown.errors, [""; 0]);
     let asked = [
         "alter r1 None [2000.0]",
@@ -378,7 +384,7 @@ fn programs_start_only_with_permission() {
     }
     let (_, shown) = run("echo `echo hi`");
     assert!(shown.errors[0].contains("backquotes"), "{:?}", shown.errors);
-    let permissions = Permissions { programs: true, ..Permissions::default() };
+    let permissions = Permissions { programs: true, ..anywhere() };
     let (_, shown) = run_on(&mut Notes::default(), "shell exit 3", permissions);
     assert_eq!(shown.errors.len(), 1, "{:?}", shown.errors);
 }
@@ -399,7 +405,7 @@ fn files_are_written_but_never_over_the_netlist() {
         data = at("data.txt"),
         raw = at("out.raw"),
     );
-    let (_, shown) = run_on(&mut notes, &text, Permissions::default());
+    let (_, shown) = run_on(&mut notes, &text, anywhere());
     assert_eq!(shown.errors.len(), 3, "{:?}", shown.errors);
     assert_eq!(std::fs::read_to_string(&deck).unwrap(), "the deck");
     assert_eq!(std::fs::read_to_string(folder.join("out.txt")).unwrap(), "first\nsecond\n");
@@ -444,8 +450,7 @@ fn an_endless_loop_can_be_interrupted() {
         other.cancel();
     });
     let script = Script::parse(&lines("while 1\nend"));
-    let report =
-        Interpreter::new(&mut notes, &mut shown, &cancel, Permissions::default()).run(&script);
+    let report = Interpreter::new(&mut notes, &mut shown, &cancel, anywhere()).run(&script);
     stopper.join().unwrap();
     assert_eq!(report.ending, Ending::Interrupted);
 }
@@ -494,7 +499,7 @@ fn transpose_swaps_rows_and_columns() {
 fn alter_takes_a_waveform_with_or_without_an_equals_sign() {
     let mut notes = Notes::default();
     let text = "alter @v1[sin] = [ 0 3 1k ]\nalter @V1[sin] [ 0 3 1k ]";
-    let (_, shown) = run_on(&mut notes, text, Permissions::default());
+    let (_, shown) = run_on(&mut notes, text, anywhere());
     assert_eq!(shown.errors, [""; 0]);
     assert_eq!(notes.asked, ["alter v1 Some(\"sin\") [0.0, 3.0, 1000.0]"; 2]);
 }
@@ -525,7 +530,7 @@ fn circuits_are_listed_chosen_copied_and_typed() {
     let text = "setcirc\nsetcirc 1\nsetcirc 0\nsetcirc two\nsetseed 5\nmc_source\nremcirc\n\
                 set r = 2k\ncircbyline A Title\ncircbyline B1 a 0 v={1>0}\ncircbyline R1 a 0 $r\n\
                 circbyline .END\ncircbyline left";
-    let (_, shown) = run_on(&mut notes, text, Permissions::default());
+    let (_, shown) = run_on(&mut notes, text, anywhere());
     assert_eq!(shown.out, "List of circuits loaded:\n\t1\tNew\nCurrent\t2\tFake\n");
     assert_eq!(shown.errors.len(), 3, "{:?}", shown.errors);
     assert!(shown.errors[2].contains(".end"), "{:?}", shown.errors);
@@ -625,7 +630,7 @@ fn texts_are_searched_and_cut() {
 fn aliases_stand_for_commands() {
     let text = "alias say echo so\nsay A B\nalias say\nalias both alterparam P =\nboth 3";
     let mut notes = Notes::default();
-    let (_, shown) = run_on(&mut notes, text, Permissions::default());
+    let (_, shown) = run_on(&mut notes, text, anywhere());
     assert_eq!((shown.out.as_str(), shown.errors.len()), ("so a b\nsay\techo so\n", 0));
     assert_eq!(notes.asked, ["alterparam p 3"]);
     let (_, shown) = run("alias say echo so\nunalias say other\nsay a\nalias echo echo x\necho y");
@@ -636,7 +641,7 @@ fn aliases_stand_for_commands() {
 fn the_old_style_changes_several_parameters() {
     let mut notes = Notes::default();
     let text = "alter q1 area 2 temp 30\naltermod qm bf 200 is 1f\naltermod qm file = more.txt";
-    let (_, shown) = run_on(&mut notes, text, Permissions::default());
+    let (_, shown) = run_on(&mut notes, text, anywhere());
     let expected = [
         "alter q1 Some(\"area\") [2.0]",
         "alter q1 Some(\"temp\") [30.0]",

@@ -22,6 +22,7 @@ mod simulator;
 mod tree;
 mod value;
 mod variables;
+mod write_access;
 
 pub use lexer::{Line, Place};
 pub use model_files::ModelFiles;
@@ -31,3 +32,4 @@ pub use run::{Ending, Interpreter, Permissions, Report};
 pub use session::{SCRIPT_SKIPPED, is_empty, script_lines};
 pub use simulator::{Console, Outcome, Simulator};
 pub use tree::Script;
+pub use write_access::WriteAccess;

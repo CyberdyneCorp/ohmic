@@ -324,6 +324,7 @@ they start depends on the time steps, in ngspice as well. These differ:
 | --- | --- | --- |
 | Exit code after a command failed | 0 | 1, unless `quit` gives another |
 | `shell` | Starts the program | Error without `--allow-shell` |
+| Files outside the folder of the netlist, by a script or a Verilog module | Writes them | Error without `--allow-write` |
 | `write` over the netlist | Replaces it | Error |
 | `print a b` when `a` has no value | Prints nothing | Prints `b` |
 | `foreach x ( 1 2 )` | The parentheses are values too | They are left out |

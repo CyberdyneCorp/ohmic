@@ -111,6 +111,30 @@ fn a_module_writes_a_value_change_dump() {
     assert_eq!(std::fs::read_to_string(written("verilog_dump", "counter.vcd")).unwrap(), text);
 }
 
+#[test]
+fn a_module_writes_outside_the_folder_of_the_netlist_only_with_permission() {
+    let [module, deck] = dumping("../verilog_outside.vcd");
+    let outside = Path::new(env!("CARGO_TARGET_TMPDIR")).join("verilog_outside.vcd");
+    let _ = std::fs::remove_file(&outside);
+    let (_, _, stderr) = ohmic("verilog_access", &module, &deck);
+    assert!(stderr.contains("--allow-write"), "{stderr}");
+    assert!(!outside.exists());
+    for command in ["run", "sweep"] {
+        let mut program = Command::new(env!("CARGO_BIN_EXE_ohmic"));
+        program.current_dir(outside.with_file_name("verilog_access"));
+        program.args([command, "deck.cir"]);
+        if command == "sweep" {
+            program.args(["--corner", "same:none=1"]);
+        }
+        let output = program.arg("--allow-write").output().unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(!stderr.contains("--allow-write"), "{command}: {stderr}");
+        if command == "run" {
+            assert!(outside.exists(), "{stderr}");
+        }
+    }
+}
+
 /// `--no-script` promises that a netlist writes nothing.
 #[test]
 fn without_scripts_a_netlist_writes_no_file() {
