@@ -14,8 +14,8 @@ and what becomes of its example netlists in [another list](ngspice-examples.md).
 | --- | --- | --- |
 | same | Both programs give the same results | 531 |
 | better | The results differ, or only Ohmic has some, for a reason that speaks for Ohmic | 35 |
-| different | They differ for another reason, or Ohmic wants it written in another way | 40 |
-| missing | Ohmic does not have it, and says so with an error or a warning | 49 |
+| different | They differ for another reason, or Ohmic wants it written in another way | 41 |
+| missing | Ohmic does not have it, and says so with an error or a warning | 48 |
 | left out | The same, on purpose | 45 |
 | all | | 700 |
 
@@ -787,7 +787,7 @@ and what becomes of its example netlists in [another list](ngspice-examples.md).
 | 13.5.81 | `show` | Quantities of devices as a table | same |  |
 | 13.5.82 | `showmod` | Parameters of models | different | Without names Ohmic lists only the parameters that the netlist gives |
 | 13.5.83 | `sndparam sndprint` | Sound files | missing | An error; `wrdata` writes the samples as text |
-| 13.5.85 | `snload snsave` | A run that goes on another day | missing | An error; `stop` and `resume` work within a script |
+| 13.5.85 | `snload snsave` | A run that goes on another day | different | The file has another format, and digital parts, lines and Verilog are errors. ngspice loads one only before any other circuit |
 | 13.5.87 | `source` | Another file | same |  |
 | 13.5.88 | `sp` | Scattering parameters | same |  |
 | 13.5.89 | `spec` | Spectrum at chosen frequencies | same |  |

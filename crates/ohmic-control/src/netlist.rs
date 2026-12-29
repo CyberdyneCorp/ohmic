@@ -1,5 +1,6 @@
 //! The circuits of a script, on the simulator of Ohmic.
 
+use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use ohmic_base::CancelToken;
@@ -184,6 +185,18 @@ impl Simulator for NetlistSimulator {
             return Outcome::failed("no analysis waits for `resume`");
         };
         self.simulate(|circuit, files, pausing| circuit.resume(waiting, files, pausing))
+    }
+
+    fn write_snapshot(&mut self) -> Result<Vec<u8>, String> {
+        let circuit = self.circuits.get_mut(self.current).ok_or(NO_CIRCUIT)?;
+        let waiting = self.waiting.as_mut().ok_or("no transient analysis waits; pause it first")?;
+        circuit.write_snapshot(waiting)
+    }
+
+    fn read_snapshot(&mut self, file: &mut dyn Read) -> Result<(), String> {
+        self.waiting = None;
+        self.waiting = Some(self.circuit_mut()?.read_snapshot(file)?);
+        Ok(())
     }
 
     fn set_directory(&mut self, directory: &Path) {

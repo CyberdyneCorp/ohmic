@@ -56,6 +56,11 @@ impl Listener {
         Self { takes_files: true, ..Self::default() }
     }
 
+    /// Goes on with an analysis whose start was heard before.
+    pub(crate) const fn go_on(&mut self) {
+        self.has_begun = true;
+    }
+
     /// Whether the analysis is one of its own and not a part of another.
     pub(crate) const fn is_on_its_own(&self) -> bool {
         !self.is_deaf

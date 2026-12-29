@@ -2,7 +2,10 @@
 
 use std::collections::VecDeque;
 
+use ohmic_base::SimResult;
 use ohmic_device::{Integration, Options};
+
+use crate::snapshot::{Tape, damaged};
 
 /// The highest order of any method.
 const HIGHEST_ORDER: usize = 6;
@@ -45,6 +48,20 @@ impl History {
             rate: vec![0.0; charge.len()],
         };
         Self { points: (0..DEPTH).map(point).collect() }
+    }
+
+    /// Exchanges all points, the last of which is at `time`.
+    pub(crate) fn exchange(&mut self, tape: &mut Tape<'_>, time: f64) -> SimResult<()> {
+        for point in &mut self.points {
+            tape.number(&mut point.time)?;
+            for values in [&mut point.x, &mut point.charge, &mut point.rate] {
+                tape.numbers(values)?;
+            }
+        }
+        let times = || self.points.iter().map(|point| point.time);
+        let is_sound =
+            times().next() == Some(time) && times().zip(times().skip(1)).all(|(a, b)| a > b);
+        if is_sound { Ok(()) } else { Err(damaged("its times are not in order")) }
     }
 
     /// Adds an accepted point and forgets the oldest one.

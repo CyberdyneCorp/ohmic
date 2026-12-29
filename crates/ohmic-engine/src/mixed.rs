@@ -14,6 +14,7 @@ use crate::evaluate::{Conditions, Solution};
 use crate::newton::{Newton, Problem, Start, is_recoverable, name};
 use crate::op::Search;
 use crate::output::RowWriter;
+use crate::snapshot::Tape;
 
 /// Rounds of the operating point beyond those that a signal needs to pass
 /// every bridge.
@@ -336,6 +337,17 @@ impl EventRows {
             .map(|(index, _)| index)
             .collect();
         Self { digital, time: 0.0, x: x.to_vec(), grid }
+    }
+
+    /// Exchanges the last point and how many of the even times are done.
+    pub(crate) fn exchange(&mut self, tape: &mut Tape<'_>) -> SimResult<()> {
+        tape.number(&mut self.time)?;
+        tape.numbers(&mut self.x)?;
+        match &mut self.grid {
+            // Far more points than fit into memory.
+            Some(grid) => tape.count(&mut grid.done, 1 << 50),
+            None => Ok(()),
+        }
     }
 
     /// Writes the row at time zero.

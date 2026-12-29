@@ -34,6 +34,7 @@ mod refined;
 mod remarks;
 mod rest;
 mod sens;
+mod snapshot;
 mod solver;
 mod sp;
 mod stepper;

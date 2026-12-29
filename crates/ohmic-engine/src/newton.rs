@@ -10,6 +10,7 @@ use crate::exact::{Checks, Derivatives, Digits, ExactSolver, lacks_digits};
 use crate::linear::LinearParts;
 use crate::matrix::MatrixMap;
 use crate::mixed::{self, Events};
+use crate::snapshot::{Tape, damaged};
 use crate::solver;
 use crate::thermostat::Runaway;
 
@@ -318,6 +319,47 @@ impl Newton {
         if self.linear {
             self.parts = Some(LinearParts::new(circuit, conditions, &mut self.evaluation));
         }
+    }
+
+    /// Exchanges how the next matrix is solved: the pivots, the present factors, and what is
+    /// known of their digits. When reading, [`begin_steps`](Self::begin_steps) comes before.
+    pub(crate) fn exchange(&mut self, circuit: &Circuit, tape: &mut Tape<'_>) -> SimResult<()> {
+        let length = self.map.len();
+        for flag in [&mut self.is_exact, &mut self.is_imprecise] {
+            tape.flag(flag)?;
+        }
+        let mut pivots = self.solver.pivot_values().to_vec();
+        tape.list(&mut pivots, length)?;
+        tape.list(&mut self.factored, length)?;
+        if tape.reads() {
+            // The usual solver could not factor the present matrix if the exact one has.
+            let present = (!self.is_exact).then_some(&self.factored);
+            let both = std::iter::once(&pivots).chain(present);
+            for values in both.filter(|values| !values.is_empty()) {
+                self.solver.factor(values).map_err(|_| damaged("its matrix is singular"))?;
+            }
+        }
+        let mut digits = self.lacks_digits.map_or(2, u64::from);
+        tape.count(&mut digits, 2)?;
+        self.lacks_digits = (digits < 2).then_some(digits == 1);
+        self.checks.exchange(tape)?;
+        let mut is_exact = self.exact.is_some();
+        tape.flag(&mut is_exact)?;
+        if is_exact {
+            self.prepare_exact(circuit);
+        }
+        if is_exact != self.exact.is_some() || self.is_exact && !is_exact {
+            return Err(damaged("this circuit has no exact solver"));
+        }
+        if let Some(exact) = &mut self.exact {
+            exact.exchange(tape, length)?;
+        }
+        let mut rate = self.parts.as_ref().and_then(|parts| parts.factored_rate).unwrap_or(0.0);
+        tape.number(&mut rate)?;
+        if let Some(parts) = &mut self.parts {
+            parts.factored_rate = Some(rate).filter(|rate| *rate > 0.0);
+        }
+        Ok(())
     }
 
     /// Solves a time step of a linear circuit in one go, starting from the

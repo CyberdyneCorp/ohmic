@@ -27,6 +27,8 @@ impl Interpreter<'_> {
             "wrnodev" => self.write_nodes(text),
             "wrdata" => self.write_data(text),
             "load" => self.load_raw(text),
+            "snsave" => self.save_snapshot(text),
+            "snload" => self.load_snapshot(text),
             "cd" => self.change_directory(text),
             "getcwd" => {
                 let path = std::env::current_dir().unwrap_or_default().join(&self.directory);
@@ -266,6 +268,36 @@ impl Interpreter<'_> {
             lines
         };
         Ok(self.nested(&Script::parse(&lines)))
+    }
+
+    /// `snsave file`: keeps the transient analysis that waits.
+    fn save_snapshot(&mut self, text: &str) -> Done {
+        let (name, rest) = split_name(text);
+        if name.is_empty() || !rest.is_empty() {
+            return Err("expected `snsave file`".to_owned());
+        }
+        let bytes = self.simulator.write_snapshot()?;
+        let mut file = self.create(name, false)?;
+        file.write_all(&bytes).map_err(|error| format!("cannot write `{name}`: {error}"))
+    }
+
+    /// `snload netlist file`: reads a netlist and an analysis of it, for `resume`.
+    fn load_snapshot(&mut self, text: &str) -> Done {
+        let (netlist, rest) = split_name(text);
+        let (name, rest) = split_name(rest);
+        if name.is_empty() || !rest.is_empty() {
+            return Err("expected `snload netlist file`".to_owned());
+        }
+        let mut file = File::open(self.path(name))
+            .map_err(|error| format!("cannot read `{name}`: {error}"))?;
+        let script = self.simulator.load(&self.source_path(netlist))?;
+        self.take_constants();
+        if !script.is_empty() {
+            self.warn(&format!("the script in `{netlist}` does not run"));
+        }
+        // What follows is not the rest of a plot that is here.
+        self.waiting = None;
+        self.simulator.read_snapshot(&mut file).map_err(|error| format!("`{name}`: {error}"))
     }
 
     /// The place of a file for `source`: where its name says, or else in a folder of

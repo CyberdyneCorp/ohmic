@@ -1,5 +1,6 @@
 //! What a script needs from the simulator.
 
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -77,6 +78,16 @@ pub trait Simulator {
     /// Goes on with the analysis that paused, and with those after it.
     fn resume(&mut self) -> Outcome {
         Outcome::failed("there is no analysis to go on with")
+    }
+
+    /// The bytes of a file with which another process can go on with the analysis that waits.
+    fn write_snapshot(&mut self) -> Result<Vec<u8>, String> {
+        Err("this simulator does not write snapshots".to_owned())
+    }
+
+    /// Reads an analysis of the current circuit from such a file, for [`resume`](Self::resume).
+    fn read_snapshot(&mut self, _file: &mut dyn Read) -> Result<(), String> {
+        Err("this simulator does not read snapshots".to_owned())
     }
 
     /// Changes a parameter of a device. Without a parameter its main value

@@ -14,6 +14,7 @@ the crates. All crates have the same version.
   `rawfile`.
 - `i(r1)` for the current of any element with two terminals, and `.probe` for the current into every terminal of elements and subcircuits, voltages and powers.
 - Scripts: `show`, `showmod`, `devhelp`, `inventory` and `trace`.
+- Scripts: `snsave` and `snload`, to go on with a transient analysis in another process with the same results, bit by bit.
 - The options `autostop`, `interp`, `xmu` and `ramptime`.
 - Diodes that heat themselves, with a third node and `thermal`.
 - Inductors from the turns and the size of the coil in their model; `m`, `scale`, `temp`, `dtemp` and `ac` in models of R, L and C; `x\y`, a division

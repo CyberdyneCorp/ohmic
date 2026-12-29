@@ -118,6 +118,25 @@ struct Course<'a> {
 }
 
 impl<'a> Course<'a> {
+    /// The analysis with `march` at its start.
+    fn new(march: March<'a>, window: &Window, uic: bool) -> Self {
+        let circuit = march.circuit;
+        let grid = circuit.options.even_times.then(|| {
+            // With `uic` there is no row at time zero.
+            let skipped = u64::from(uic && window.start <= 0.0);
+            Grid::new([window.start, window.step, window.stop], skipped)
+        });
+        Self {
+            rest: Rest::new(&march.solution),
+            rows: EventRows::new(&circuit.topology, &march.solution.x, grid),
+            window: *window,
+            uic,
+            spacing: march.spacing,
+            march,
+            has_ended: false,
+        }
+    }
+
     /// Solves the start and writes the first row.
     fn begin(
         circuit: &'a Circuit,
@@ -136,39 +155,9 @@ impl<'a> Course<'a> {
             events.begin(&Conditions::new(circuit, true).at(&solution, false), uic);
         }
         run.sink.begin(&crate::transient_table(circuit))?;
-        let limits = window.limits();
-        let spacing = CORNER_SPACING * limits.shortest;
-        let derivatives = damped_derivatives(circuit);
-        let march = March {
-            history: History::new(&solution.x, &charge, window.longest),
-            formula: Formula::new(
-                charge.len(),
-                derivatives.iter().map(|(row, _)| row.index()).collect(),
-                circuit.topology.fast.iter().map(|row| row.index()).collect(),
-            )
-            .damped(circuit.options.damping),
-            method: circuit.options.method,
-            derivatives,
-            rates: Vec::with_capacity(charge.len()),
-            stepper: Stepper::new(limits),
-            longest: window.longest,
-            spacing,
-            circuit,
-            newton,
-            solution,
-            spare: None,
-            currents,
-            listener,
-        };
-        let rest = Rest::new(&march.solution);
-        let grid = circuit.options.even_times.then(|| {
-            // With `uic` there is no row at time zero.
-            let skipped = u64::from(uic && window.start <= 0.0);
-            Grid::new([window.start, window.step, window.stop], skipped)
-        });
-        let rows = EventRows::new(&circuit.topology, &march.solution.x, grid);
-        let mut course =
-            Self { march, window: *window, uic, spacing, rest, rows, has_ended: false };
+        let mut march = March::new(circuit, window, newton, (solution, charge, currents));
+        march.listener = listener;
+        let mut course = Self::new(march, window, uic);
         let writer = RowWriter::of_unknowns(circuit);
         course.march.write_openings(run, &writer, window.start)?;
         course.write_start(writer, run)?;
@@ -364,6 +353,40 @@ struct March<'a> {
     /// The currents into the terminals at that point, if somebody wants them.
     currents: Option<Currents<'a>>,
     listener: Listener,
+}
+
+impl<'a> March<'a> {
+    /// Before the first step, at a solution with its charges and the currents in the elements.
+    fn new(
+        circuit: &'a Circuit,
+        window: &Window,
+        newton: Newton,
+        (solution, charge, currents): (Solution, Vec<f64>, Option<Currents<'a>>),
+    ) -> Self {
+        let limits = window.limits();
+        let derivatives = damped_derivatives(circuit);
+        Self {
+            history: History::new(&solution.x, &charge, window.longest),
+            formula: Formula::new(
+                charge.len(),
+                derivatives.iter().map(|(row, _)| row.index()).collect(),
+                circuit.topology.fast.iter().map(|row| row.index()).collect(),
+            )
+            .damped(circuit.options.damping),
+            method: circuit.options.method,
+            derivatives,
+            rates: Vec::with_capacity(charge.len()),
+            stepper: Stepper::new(limits),
+            longest: window.longest,
+            spacing: CORNER_SPACING * limits.shortest,
+            circuit,
+            newton,
+            solution,
+            spare: None,
+            currents,
+            listener: Listener::with_files(),
+        }
+    }
 }
 
 impl March<'_> {

@@ -163,6 +163,13 @@ pub trait SparseLu<T: Scalar>: Send {
     /// accurate and choosing a new one otherwise.
     fn factor(&mut self, values: &[T]) -> Result<(), LinalgError>;
 
+    /// The values for which it last chose a pivot order. Another solver that factors them, and
+    /// then those of the present matrix, rounds in the same way from there on. Empty if there
+    /// is no order, or if the solver does not tell.
+    fn pivot_values(&self) -> &[T] {
+        &[]
+    }
+
     /// Solves `A x = b` in place.
     fn solve(&mut self, rhs: &mut [T]);
 

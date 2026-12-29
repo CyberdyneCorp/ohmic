@@ -1,6 +1,7 @@
 //! One circuit of a script, on the simulator of Ohmic.
 
 use std::collections::VecDeque;
+use std::io::{BufRead, BufReader, Read};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -222,10 +223,7 @@ impl Circuit {
             Ok(session) => session,
             Err(error) => return (Outcome::failed(error), None),
         };
-        let mut analyses = session.analyses().to_vec();
-        analyses.sort_by_key(|analysis| {
-            ORDER.iter().position(|name| *name == analysis.name()).unwrap_or(ORDER.len())
-        });
+        let analyses = in_order(session);
         if analyses.is_empty() {
             self.news.push("the netlist asks for no analysis, so `run` has no effect".to_owned());
             return (Outcome::default(), None);
@@ -246,6 +244,51 @@ impl Circuit {
         let (mut outcome, waiting) = self.carry_out(plan, Some(from), files, pausing);
         outcome.continues = true;
         (outcome, waiting)
+    }
+
+    /// The bytes of a file with which an analysis goes on later.
+    pub(crate) fn write_snapshot(&mut self, waiting: &mut Waiting) -> Result<Vec<u8>, String> {
+        if waiting.edits != self.edits {
+            return Err("the circuit has changed since the analysis paused; `resume` first".into());
+        }
+        let Plan { statement, analyses, points } = &waiting.plan;
+        let text = statement.clone().unwrap_or_default();
+        let mut bytes = format!("{SNAPSHOT}{} {points} {text}\n", analyses.len()).into_bytes();
+        let session = self.compile(statement.as_deref())?;
+        let written = waiting.transient.write(&session.deck().circuit, &mut bytes);
+        written.map(|()| bytes).map_err(|error| error.to_string())
+    }
+
+    /// Reads an analysis of this circuit from such a file, which can hold anything.
+    pub(crate) fn read_snapshot(&mut self, file: &mut dyn Read) -> Result<Waiting, String> {
+        let mut file = BufReader::new(file);
+        let mut line = Vec::new();
+        let first = file.by_ref().take(LONGEST_LINE).read_until(b'\n', &mut line);
+        first.map_err(|error| error.to_string())?;
+        let (count, points, statement) = std::str::from_utf8(&line)
+            .ok()
+            .and_then(|line| line.strip_prefix(SNAPSHOT)?.strip_suffix('\n'))
+            .and_then(|line| {
+                let mut parts = line.splitn(3, ' ');
+                let mut number = || parts.next()?.parse::<usize>().ok();
+                Some((number()?, number()?, parts.next()?.to_owned()))
+            })
+            .ok_or("this is no snapshot of Ohmic")?;
+        let statement = Some(statement).filter(|statement| !statement.is_empty());
+        if statement.as_ref().is_some_and(|statement| !statement.starts_with("tran ")) {
+            return Err("the snapshot is damaged: it belongs to no transient analysis".to_owned());
+        }
+        let session = self.compile(statement.as_deref())?;
+        let mut analyses: VecDeque<AnalysisSpec> = in_order(session).into();
+        while analyses.len() > count {
+            analyses.pop_front();
+        }
+        let first = analyses.front().filter(|_| analyses.len() == count);
+        let first = first.ok_or("the snapshot belongs to a netlist with other analyses")?;
+        let transient = PausedTransient::read(&session.deck().circuit, first, &mut file)
+            .map_err(|error| error.to_string())?;
+        let plan = Plan { statement, analyses, points };
+        Ok(Waiting { plan, transient, edits: self.edits })
     }
 
     /// Runs analyses in turn. The first one may go on from where it paused.
@@ -355,6 +398,23 @@ impl Circuit {
         self.compiled = None;
     }
 }
+
+/// The analyses in the order in which `run` takes them.
+fn in_order(session: &Session) -> Vec<AnalysisSpec> {
+    let mut analyses = session.analyses().to_vec();
+    analyses.sort_by_key(|analysis| {
+        ORDER.iter().position(|name| *name == analysis.name()).unwrap_or(ORDER.len())
+    });
+    analyses
+}
+
+/// How a snapshot begins. The rest of its first line are the number of analyses that are left, that of
+/// the points so far, and the statement of the script, if there is one. The engine writes what
+/// follows.
+const SNAPSHOT: &str = "Ohmic transient analysis ";
+
+/// Bytes in that line.
+const LONGEST_LINE: u64 = 4096;
 
 /// Analyses that are still to run.
 struct Plan {

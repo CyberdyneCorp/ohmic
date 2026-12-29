@@ -1108,3 +1108,79 @@ fn autostop_works_in_scripts() {
     let (_, shown) = run(&circuit, "tran 10n 20u\nif time[length(time)-1] < 2u\necho early\nend");
     assert_eq!(shown.out, "early\n");
 }
+
+/// A script that saves an analysis, and another one, as in another process, that goes on with it.
+#[test]
+fn a_snapshot_goes_on_in_another_script() {
+    let folder = std::env::temp_dir().join(format!("ohmic-snapshot-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let netlist = folder.join("circuit.cir");
+    std::fs::write(&netlist, format!("{PULSE}.tran 1u 40u\n.end\n")).unwrap();
+    let place = folder.display();
+    let circuit = format!("{PULSE}.tran 1u 40u\n");
+    let show = "print length(time) v(out)[length(time)-1]\n";
+    let (_, first) = run(
+        &circuit,
+        &format!(
+            "set numdgt=16\ncd {place}\nstop when time > 5u\nrun\nsnsave a.snap\nprint length(time)\ndelete all\nresume\n{show}"
+        ),
+    );
+    assert_eq!(first.errors, [""; 0]);
+    let load = format!("set numdgt=16\ncd {place}\nsnload circuit.cir a.snap\n");
+    let (_, second) = run("test\n", &format!("{load}resume\n{show}"));
+    assert_eq!(second.errors, [""; 0]);
+    let value = |text: &str| text.lines().last().unwrap().to_owned();
+    assert_eq!(value(&first.out), value(&second.out));
+    let counts: Vec<f64> = [&first.out, &second.out]
+        .iter()
+        .flat_map(|text| text.lines().filter_map(|line| line.strip_prefix("length(time) = ")))
+        .map(|count| count.parse().unwrap())
+        .collect();
+    assert_eq!(counts[0] + counts[2], counts[1], "{counts:?}");
+
+    let (_, both) = run(
+        &circuit,
+        &format!(
+            "cd {place}\nstop after 9\nrun\ndelete all\nsnload circuit.cir a.snap\nresume\nprint time[0] gt 5u"
+        ),
+    );
+    assert_eq!((both.out.as_str(), both.errors.len()), ("time[0] gt 5u = 1.000000e+00\n", 0));
+
+    // Also an analysis of the script.
+    let (_, shown) = run(&circuit, &format!("cd {place}\nstop after 9\ntran 1u 9u\nsnsave b.snap"));
+    assert_eq!(shown.errors, [""; 0]);
+    let (_, shown) = run(
+        "test\n",
+        &format!("{load}snload circuit.cir b.snap\nresume\nprint time[length(time)-1]"),
+    );
+    assert_eq!(shown.errors, [""; 0]);
+    assert!(shown.out.contains("9.0000"), "{}", shown.out);
+
+    for (text, problem) in [
+        ("snsave c.snap".to_owned(), "pause it first"),
+        ("snload circuit.cir circuit.cir\nresume".to_owned(), "no snapshot"),
+        ("snload circuit.cir none".to_owned(), "cannot read"),
+        ("snload circuit.cir".to_owned(), "expected"),
+        ("stop after 5\nrun\nalter r1=5\nsnsave c.snap".to_owned(), "has changed"),
+        ("stop after 5\nrun\nsnsave circuit.cir/x".to_owned(), "cannot write"),
+    ] {
+        let (_, shown) = run(&circuit, &format!("cd {place}\n{text}"));
+        assert!(shown.errors.iter().any(|e| e.contains(problem)), "{text}: {:?}", shown.errors);
+    }
+    assert!(!folder.join("c.snap").exists());
+    for line in [
+        "",
+        "Ohmic transient analysis 1 5 \n",
+        "Ohmic transient analysis 9 5 \n",
+        "Ohmic transient analysis 99999999999999999999 5 \n",
+        "Ohmic transient analysis 1 5 op\n",
+        "Ohmic transient analysis 1 5 tran\n",
+        "Ohmic transient analysis 1 5 tran 1u\n",
+    ] {
+        std::fs::write(folder.join("bad.snap"), line).unwrap();
+        let script = format!("cd {place}\nsnload circuit.cir bad.snap\nresume");
+        let (_, shown) = run(&circuit, &script);
+        assert_eq!(shown.errors.len(), 2, "{line}: {:?}", shown.errors);
+    }
+    std::fs::remove_dir_all(&folder).unwrap();
+}

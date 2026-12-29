@@ -7,7 +7,7 @@ each of the [example netlists of ngspice](../ngspice-examples.md), and a third o
 
 These are errors that name the statement, unless noted.
 
-- In [scripts](scripts.md): drawing, text in backquotes, and less common commands, such as `show`, `trace`, `snsave` and `snload`.
+- In [scripts](scripts.md): drawing, text in backquotes, and less common commands, such as `iprint` and `aspice`.
 - The XSPICE code models `d_process`, which starts another program, and `d_cosim`, which loads machine code. A
   [digital module in Verilog](verilog.md) needs neither. Ohmic has the [others](mixed-signal.md), without
   `model=1` of `mlin`, `model=2` and `3` of `cpmlin` and `msopen_model=2`, which have no published meaning there.
@@ -50,6 +50,7 @@ These are errors that name the statement, unless noted.
 | `.option autostop` with a window such as `max v(a) from=1u to=3u`, or with `rise=last` | Goes on to the stop time for the window, and stops at the first event for `last` | Stops after the window, and goes on to the stop time for `last` |
 | `.option autostop` without `.meas` | Stops after two points | Has no effect |
 | `.option interp` with a start time | The first row is one step after the start | At the start |
+| `snsave` with a circuit that has code models or lines | A file that `snload` cannot use, by its manual | Error |
 | `.options seed=random` | A seed from the clock | Error |
 | A parameter given twice in one statement, as in `D1 a 0 d area=1 area=2`, or a node given twice in `.ic` or `.nodeset` | The last value, silently | The last value, with a warning |
 | Two models with one name | Takes the first without a message | The same with a warning. An error in the other dialects |
