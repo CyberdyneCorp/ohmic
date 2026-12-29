@@ -6,33 +6,48 @@
 //! - `eval` the values of expressions, and functions,
 //! - `step` the steps of procedures,
 //! - `thread` processes that start, end and wait for each other,
+//! - `clock` clocking blocks and programs, and `rule` assertions about properties,
+//! - `lives` the variables that several processes have at the same time,
+//! - `object` mailboxes, semaphores and the objects of processes,
 //! - `files` the files that a module opens,
 //! - `hold` what `force` does,
+//! - `future` what is planned for later times, with its undo,
 //! - `monitor` the texts of `$monitor`,
+//! - `say` messages with a place, such as those of assertions,
 //! - `primitive` primitives with a state,
 //! - `path` the delays of paths through a module,
 //! - `net` assignments, drivers and pins,
 //! - `switch` strengths of single bits, and switches,
+//! - `pool` texts, lists and maps, `list` and `text` what is done with them,
 //! - `store` the memory of all signals, with its undo,
 //! - `format` the texts of `$display`,
 //! - `dump` the file of `$dumpvars`.
 
 mod border;
+mod clock;
 mod dump;
 mod eval;
 mod files;
 mod format;
+mod future;
 mod hold;
+mod list;
+mod lives;
 mod monitor;
 mod net;
+mod object;
 mod path;
+mod pool;
 mod primitive;
+mod rule;
+mod say;
 mod step;
 mod store;
 mod switch;
+mod text;
 mod thread;
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::VecDeque;
 use std::sync::Arc;
 
 use ohmic_base::CancelToken;
@@ -43,12 +58,19 @@ use crate::design::{AssignId, Design, ExprId, Fill, Message, SignalId, Term, Tim
 use crate::limits::{TEXT, WAITING};
 use crate::operate::edges;
 use crate::tree::{Edge, NetKind, Strength};
+use clock::Ticks;
 use dump::{Control, Dumper};
 use files::Files;
 pub(crate) use files::text_of;
+use future::Future;
+use lives::Lives;
 use monitor::Monitors;
+use object::Objects;
+use pool::Pool;
+use rule::Attempts;
+use say::Report;
 use store::{Changed, Store};
-use thread::{Held, Thread};
+use thread::{Bond, Held, Thread};
 
 /// Between so many calculations the machine looks whether it was stopped.
 const WORK_BETWEEN_LOOKS: u64 = 1 << 16;
@@ -116,6 +138,8 @@ pub enum Notice {
     Text(String),
     /// A task that has no effect.
     Warning(String),
+    /// An assertion that does not hold, `$error` or `$fatal`. The module goes on, but the run has failed.
+    Failure(String),
     /// The next part of the file of `$dumpfile`.
     File(FileText),
     /// `$finish` or `$stop`
@@ -142,16 +166,19 @@ pub struct Machine {
     state: State,
     /// The numbers of the analog half that it got last.
     heard: Vec<f64>,
-    /// What was there before the present step, except for the store.
+    /// What was there before the present step, except for the store and the plan.
     saved: Option<Box<Saved>>,
+    /// The last one of these that is not needed any more. Its memory is used again.
+    spare: Option<Box<Saved>>,
 }
 
 /// The part of the state that is copied, because it is small.
 #[derive(Clone, Debug, Default)]
 struct Saved {
     now: u64,
-    future: BTreeMap<u64, Vec<Event>>,
+    dice: u64,
     threads: Vec<Thread>,
+    bench: Option<Box<Bench>>,
     held: Vec<Held>,
     monitors: Arc<Monitors>,
     files: Arc<Files>,
@@ -162,6 +189,18 @@ struct Saved {
     has_ended: bool,
     waiting: usize,
     dump: Control,
+}
+
+/// What only test benches have.
+#[derive(Clone, Debug)]
+struct Bench {
+    bonds: Vec<Bond>,
+    idle: Vec<u32>,
+    lives: Arc<Lives>,
+    objects: Arc<Objects>,
+    ticks: Vec<Ticks>,
+    attempts: Attempts,
+    programs: Vec<u32>,
 }
 
 /// Something that will happen.
@@ -179,6 +218,10 @@ enum Event {
     Group(u32),
     /// A non-blocking assignment.
     Write(Write),
+    /// The same from a program or for an output of a clocking block.
+    Late(Box<Write>),
+    /// An assertion about a property has a result, for an event at this time.
+    Act(Box<(u32, bool, u64)>),
 }
 
 #[derive(Clone, Debug)]
@@ -217,20 +260,44 @@ enum Told {
 #[derive(Clone, Debug)]
 struct State {
     store: Store,
+    pool: Pool,
+    /// Where the random numbers of `$urandom` are.
+    dice: u64,
     now: u64,
     active: VecDeque<Event>,
     /// After `#0`.
     inactive: Vec<Event>,
     later: Vec<Write>,
     postponed: Vec<Arc<Message>>,
-    /// Branches that did not fit, with the processes that found this.
-    reports: Vec<(u32, Arc<str>)>,
+    /// Messages that their processes can still take back at this time.
+    reports: Vec<Report>,
     /// Nets with real numbers that had two drivers for a moment, see [`State::check_drivers`].
     disputed: Vec<SignalId>,
-    future: BTreeMap<u64, Vec<Event>>,
+    future: Future<Event>,
     /// The weight of all events in `future` and `later`.
     waiting: usize,
     threads: Vec<Thread>,
+    /// Whether the design uses any of the next parts. Others need not save them.
+    is_bench: bool,
+    /// Whether the design makes texts, lists or maps while it runs.
+    has_pool: bool,
+    bonds: Vec<Bond>,
+    /// The threads beside those of the text that are free.
+    idle: Vec<u32>,
+    lives: Arc<Lives>,
+    objects: Arc<Objects>,
+    /// The clocks, and those whose events have come at this time.
+    ticks: Vec<Ticks>,
+    attempts: Attempts,
+    observed: Vec<u32>,
+    /// The regions of programs: like `active`, `inactive` and `later`.
+    reactive: VecDeque<Event>,
+    reactive_idle: Vec<Event>,
+    reactive_later: Vec<Write>,
+    /// How many `initial` of each program have not ended.
+    programs: Vec<u32>,
+    /// The thread that runs.
+    running: u32,
     /// Values that wait for an event.
     held: Vec<Held>,
     monitors: Arc<Monitors>,
@@ -277,21 +344,46 @@ impl Evaluator {
 
     /// The value of an expression that depends on no signal.
     pub(crate) fn value(&mut self, design: &Design, id: ExprId) -> Result<Bits, String> {
-        if design.calls(id) {
+        let is_large = design.calls(id);
+        self.found(design, is_large, |state| state.eval(design, id))
+    }
+
+    /// The characters of a text that [`Evaluator::value`] has found.
+    pub(crate) fn characters(&self, design: &Design, bits: &Bits) -> Arc<[u8]> {
+        self.state.pool.text(design, bits.to_u64().unwrap_or(0))
+    }
+
+    /// The text of a message whose values depend on no signal.
+    pub(crate) fn text(&mut self, design: &Design, message: &Message) -> Result<String, String> {
+        self.found(design, true, |state| state.text(design, message))
+    }
+
+    /// The result of `find`, which may need signals.
+    fn found<T>(
+        &mut self,
+        design: &Design,
+        needs_signals: bool,
+        find: impl FnOnce(&mut State) -> T,
+    ) -> Result<T, String> {
+        if self.state.pool.is_full() {
+            self.state.pool.commit();
+            self.state.tidy(design, true);
+        }
+        if needs_signals {
             self.state.store.extend(design, self.signals);
             self.signals = design.signals.len();
             self.state.set_up(design, self.steps);
             self.steps = design.setup.next();
             self.state.store.commit();
         }
-        let bits = self.state.eval(design, id);
+        let found = find(&mut self.state);
         self.state.store.rollback();
         self.state.start_work();
         self.state.notices.clear();
         self.state.line.clear();
         match self.state.fault.take() {
             Some((message, _)) => Err(message),
-            None => Ok(bits),
+            None => Ok(found),
         }
     }
 }
@@ -301,7 +393,8 @@ impl Machine {
     #[must_use]
     pub fn new(design: Arc<Design>) -> Self {
         let heard = vec![0.0; design.heard.len()];
-        Self { design, state: State::new(CancelToken::default()), heard, saved: None }
+        let state = State::new(CancelToken::default());
+        Self { design, state, heard, saved: None, spare: None }
     }
 
     /// Lets `token` stop the machine.
@@ -324,8 +417,15 @@ impl Machine {
         self.saved = None;
         state.store = Store::new(design);
         state.queued = vec![false; design.assigns.len() + design.holds.len() + design.groups.len()];
+        state.is_bench = design.is_bench();
+        state.has_pool = design.has_pool();
         state.told = Told::Assignments;
+        state.ticks = vec![Ticks::default(); design.clocks.len()];
+        state.programs.clone_from(&design.programs);
         state.set_up(design, 0);
+        state.keep_values(design);
+        state.attempts = vec![Arc::default(); design.rules.len()];
+        state.begin_histories(design);
         state.arm(design);
         state.set_inputs(design, inputs);
         state.set_heard(design, &self.heard, false);
@@ -353,7 +453,7 @@ impl Machine {
         state.set_heard(design, &self.heard, true);
         state.settle(design);
         state.end_instant(design);
-        state.store.commit();
+        state.commit(design);
     }
 
     /// Runs up to `tick`, where the inputs become `inputs`. Ticks are steps of
@@ -362,13 +462,13 @@ impl Machine {
         let design = &*self.design;
         let state = &mut self.state;
         if self.saved.is_none() {
-            self.saved = Some(Box::new(state.save()));
+            self.saved = Some(state.save(self.spare.take()));
         }
-        while let Some((&at, _)) = state.future.first_key_value()
+        while let Some(at) = state.future.next()
             && at <= tick
             && !state.is_over
         {
-            state.now = at;
+            state.go_to(design, at);
             state.release(at);
             if at == tick {
                 break;
@@ -379,7 +479,7 @@ impl Machine {
         if state.is_over {
             return;
         }
-        state.now = state.now.max(tick);
+        state.go_to(design, tick);
         state.set_inputs(design, inputs);
         for events in [false, true] {
             state.set_heard(design, &self.heard, events);
@@ -391,7 +491,7 @@ impl Machine {
     /// Runs what the module has in `final`, because the simulation ends here. That cannot be undone.
     pub fn end(&mut self) {
         if self.saved.is_none() {
-            self.saved = Some(Box::new(self.state.save()));
+            self.saved = Some(self.state.save(self.spare.take()));
         }
         self.state.last_words(&self.design);
         self.state.flush_line();
@@ -410,7 +510,7 @@ impl Machine {
         if self.state.is_over {
             return None;
         }
-        self.state.future.first_key_value().map(|(tick, _)| *tick)
+        self.state.future.next()
     }
 
     /// Whether the module has ended the simulation, or cannot go on.
@@ -429,8 +529,8 @@ impl Machine {
 
     /// Makes everything since the last call final.
     pub fn commit(&mut self) {
-        self.state.store.commit();
-        self.saved = None;
+        self.state.commit(&self.design);
+        self.spare = self.saved.take().or(self.spare.take());
     }
 
     /// Goes back to the last [`Machine::commit`].
@@ -450,10 +550,19 @@ impl Machine {
     }
 }
 
+/// Makes `kept` the same as `now`. Most of the time it is already.
+fn keep<T>(kept: &mut Arc<T>, now: &Arc<T>) {
+    if !Arc::ptr_eq(kept, now) {
+        kept.clone_from(now);
+    }
+}
+
 impl State {
     fn new(cancel: CancelToken) -> Self {
         Self {
             store: Store::default(),
+            pool: Pool::default(),
+            dice: 0,
             now: 0,
             active: VecDeque::new(),
             inactive: Vec::new(),
@@ -462,9 +571,23 @@ impl State {
             reports: Vec::new(),
             has_ended: false,
             disputed: Vec::new(),
-            future: BTreeMap::new(),
+            future: Future::default(),
             waiting: 0,
             threads: Vec::new(),
+            is_bench: false,
+            has_pool: false,
+            bonds: Vec::new(),
+            idle: Vec::new(),
+            lives: Arc::default(),
+            objects: Arc::default(),
+            ticks: Vec::new(),
+            attempts: Attempts::default(),
+            observed: Vec::new(),
+            reactive: VecDeque::new(),
+            reactive_idle: Vec::new(),
+            reactive_later: Vec::new(),
+            programs: Vec::new(),
+            running: 0,
             held: Vec::new(),
             monitors: Arc::default(),
             files: Arc::default(),
@@ -485,30 +608,62 @@ impl State {
         }
     }
 
-    fn save(&mut self) -> Saved {
+    /// What [`State::restore`] needs. `spare` is an old one whose memory is used again.
+    fn save(&mut self, spare: Option<Box<Saved>>) -> Box<Saved> {
         self.kept_notices = self.notices.len();
-        Saved {
-            now: self.now,
-            future: self.future.clone(),
-            threads: self.threads.clone(),
-            held: self.held.clone(),
-            monitors: self.monitors.clone(),
-            files: self.files.clone(),
-            time_format: self.time_format.clone(),
-            line: self.line.clone(),
-            notices: self.notices.len(),
-            is_over: self.is_over,
-            has_ended: self.has_ended,
-            waiting: self.waiting,
-            dump: self.dump.control.clone(),
-        }
+        let mut saved = spare.unwrap_or_default();
+        // Every field by its name, so that none can be forgotten.
+        let Saved {
+            now,
+            dice,
+            threads,
+            bench,
+            held,
+            monitors,
+            files,
+            time_format,
+            line,
+            notices,
+            is_over,
+            has_ended,
+            waiting,
+            dump,
+        } = &mut *saved;
+        (*now, *dice, *waiting) = (self.now, self.dice, self.waiting);
+        (*notices, *is_over, *has_ended) = (self.notices.len(), self.is_over, self.has_ended);
+        threads.clone_from(&self.threads);
+        *bench = self.is_bench.then(|| self.save_bench());
+        held.clone_from(&self.held);
+        keep(monitors, &self.monitors);
+        keep(files, &self.files);
+        time_format.clone_from(&self.time_format);
+        line.clone_from(&self.line);
+        dump.clone_from(&self.dump.control);
+        saved
+    }
+
+    fn save_bench(&self) -> Box<Bench> {
+        Box::new(Bench {
+            bonds: self.bonds.clone(),
+            idle: self.idle.clone(),
+            lives: self.lives.clone(),
+            objects: self.objects.clone(),
+            ticks: self.ticks.clone(),
+            attempts: self.attempts.clone(),
+            programs: self.programs.clone(),
+        })
     }
 
     fn restore(&mut self, saved: Saved) {
         self.store.rollback();
-        self.now = saved.now;
-        self.future = saved.future;
+        self.future.rollback();
+        (self.now, self.dice) = (saved.now, saved.dice);
         self.threads = saved.threads;
+        if let Some(bench) = saved.bench {
+            (self.idle, self.lives, self.objects) = (bench.idle, bench.lives, bench.objects);
+            (self.ticks, self.attempts) = (bench.ticks, bench.attempts);
+            (self.bonds, self.programs) = (bench.bonds, bench.programs);
+        }
         self.held = saved.held;
         self.monitors = saved.monitors;
         self.files = saved.files;
@@ -520,6 +675,17 @@ impl State {
         self.waiting = saved.waiting;
         self.dump.control = saved.dump;
         self.fault = None;
+    }
+
+    fn commit(&mut self, design: &Design) {
+        self.store.commit();
+        self.future.commit();
+        if self.has_pool {
+            self.pool.commit();
+            if self.pool.is_full() {
+                self.tidy(design, true);
+            }
+        }
     }
 
     /// Counts work. A model without an end has used it up at some time.
@@ -544,11 +710,29 @@ impl State {
         }
     }
 
+    /// Lets time pass up to a tick.
+    fn go_to(&mut self, design: &Design, tick: u64) {
+        if tick > self.now {
+            if !design.shadows.is_empty() {
+                self.keep_values(design);
+            }
+            self.now = tick;
+        }
+    }
+
     /// Moves the events of a point of time to the active ones.
     fn release(&mut self, tick: u64) {
-        for event in self.future.remove(&tick).unwrap_or_default() {
+        let has_programs = !self.programs.is_empty();
+        for event in self.future.take(tick) {
             match event {
                 Event::Write(write) => self.later.push(write),
+                Event::Late(write) => self.reactive_later.push(*write),
+                Event::Resume(index, _)
+                    if has_programs && self.threads[index as usize].is_reactive =>
+                {
+                    self.waiting -= event.weight();
+                    self.reactive.push_back(event);
+                }
                 event => {
                     self.waiting -= event.weight();
                     self.active.push_back(event);
@@ -557,19 +741,36 @@ impl State {
         }
     }
 
+    /// Whether an event belongs to a program.
+    #[inline(never)]
+    fn is_reactive(&self, event: &Event) -> bool {
+        let thread = match event {
+            Event::Resume(index, _) => *index,
+            Event::Write(_) => self.running,
+            _ => return false,
+        };
+        self.threads.get(thread as usize).is_some_and(|thread| thread.is_reactive)
+    }
+
     /// Lets an event happen after so many ticks. `place` is what asks for it.
     fn schedule(&mut self, ticks: u64, event: Event, place: Place) {
         let Some(at) = self.now.checked_add(ticks) else { return };
+        let is_reactive = !self.programs.is_empty() && self.is_reactive(&event);
         if ticks == 0 && !matches!(event, Event::Write(_)) {
-            return self.inactive.push(event);
+            let idle = if is_reactive { &mut self.reactive_idle } else { &mut self.inactive };
+            return idle.push(event);
         }
         if self.waiting + event.weight() > WAITING {
             return self.fail("too many delayed assignments wait at the same time", place);
         }
         self.waiting += event.weight();
         match event {
+            Event::Write(write) if ticks == 0 && is_reactive => self.reactive_later.push(write),
             Event::Write(write) if ticks == 0 => self.later.push(write),
-            event => self.future.entry(at).or_default().push(event),
+            Event::Write(write) if is_reactive => {
+                self.future.add(at, Event::Late(Box::new(write)));
+            }
+            event => self.future.add(at, event),
         }
     }
 
@@ -585,12 +786,15 @@ impl State {
                     self.waiting -= write.weight();
                     self.write(design, write.signal, write.start, &write.bits);
                 }
-            } else {
+            } else if self.is_bench && self.goes_on(design) {
+                // The regions behind those of Verilog had something to do.
+            } else if self.reports.is_empty() || !self.show_settled() {
                 return;
             }
         }
     }
 
+    #[inline(always)]
     fn happen(&mut self, design: &Design, event: Event) {
         match event {
             Event::Resume(process, turn) => self.resume(design, process, turn),
@@ -601,7 +805,9 @@ impl State {
             Event::Drive(id, count) => self.arrive(design, id, count),
             Event::Hold(index) => self.renew_hold(design, index),
             Event::Group(index) => self.solve_group(design, index),
+            Event::Act(result) => self.act(design, *result),
             Event::Write(write) => self.write(design, write.signal, write.start, &write.bits),
+            Event::Late(write) => self.write(design, write.signal, write.start, &write.bits),
         }
     }
 
@@ -612,7 +818,7 @@ impl State {
             self.display(design, &message);
         }
         if !self.reports.is_empty() {
-            self.show_reports(design);
+            self.show_reports();
         }
         self.check_drivers(design);
         let texts = self.dump.end_instant(design, &self.store, self.now);
@@ -629,6 +835,11 @@ impl State {
             self.active.clear();
             self.inactive.clear();
             self.later.clear();
+            self.observed.clear();
+            self.reactive.clear();
+            self.reactive_idle.clear();
+            self.reactive_later.clear();
+            self.ticks.iter_mut().for_each(|clock| *clock = Ticks::default());
             self.future.clear();
             self.waiting = 0;
             self.queued.fill(false);
@@ -636,25 +847,6 @@ impl State {
             self.flush_line();
         }
         self.start_work();
-    }
-
-    #[cold]
-    fn note_report(&mut self, process: Option<u32>, text: &Arc<str>) {
-        self.reports.push((process.unwrap_or(u32::MAX), text.clone()));
-    }
-
-    #[cold]
-    fn forget_reports(&mut self, index: u32) {
-        self.reports.retain(|(process, _)| *process != index);
-    }
-
-    #[cold]
-    fn show_reports(&mut self, design: &Design) {
-        // Powers above 1 are exact, so 3 ns is written as 3e-9.
-        let seconds = self.now as f64 / 10_f64.powi(-design.precision);
-        for (_, text) in std::mem::take(&mut self.reports) {
-            self.notices.push(Notice::Warning(format!("{text} at {seconds:e} s")));
-        }
     }
 
     /// Runs the code of `final`.
@@ -666,6 +858,8 @@ impl State {
         for id in &design.finals {
             self.run_function(design, &design.codes[id.index()]);
         }
+        self.show_reports();
+        self.show_covers(design);
         if let Some((message, place)) = self.fault.clone() {
             self.notices.push(Notice::Fault(message, place));
         }
@@ -684,12 +878,19 @@ impl State {
         }
     }
 
+    /// Whether a text of this length may still be written at this time.
+    fn has_room(&mut self, length: usize) -> bool {
+        self.written += length + 1;
+        if self.written > TEXT {
+            self.fail("the module writes too much text at one time", Place::START);
+        }
+        self.written <= TEXT
+    }
+
     /// Writes a text of a display task.
     fn display(&mut self, design: &Design, message: &Message) {
         let text = self.text(design, message);
-        self.written += text.len() + 1;
-        if self.written > TEXT {
-            self.fail("the module writes too much text at one time", Place::START);
+        if !self.has_room(text.len()) {
             return;
         }
         if let Some(to) = message.to {
@@ -790,7 +991,7 @@ impl State {
                     if is_hit && site.holds_values {
                         self.release_held(id);
                     } else if is_hit {
-                        self.wake(site.process, id);
+                        self.wake(design, site.process, id);
                     }
                 }
             }

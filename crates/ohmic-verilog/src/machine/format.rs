@@ -12,7 +12,16 @@ impl State {
             match piece {
                 Piece::Text(part) => text.push_str(part),
                 Piece::Value(shown, format) => {
-                    let part = match *shown {
+                    let part = match shown.clone() {
+                        Shown::Text(id) => {
+                            let text = Self::readable(&self.characters(design, id));
+                            pad(&text, format.width.unwrap_or(0), *format, ' ')
+                        }
+                        Shown::Pattern(id, data) => {
+                            let bits = self.eval(design, id);
+                            let text = self.as_pattern(design, &data, &bits);
+                            pad(&text, format.width.unwrap_or(0), *format, ' ')
+                        }
                         Shown::Vector(id) => {
                             let bits = self.eval(design, id);
                             self.shown(&bits, design.precision, design.expr(id).signed, *format)
@@ -105,6 +114,15 @@ fn pad(text: &str, width: usize, format: Format, fill: char) -> String {
         Some(digits) => format!("-{fill}{digits}"),
         None => format!("{fill}{text}"),
     }
+}
+
+/// A whole number without blanks.
+pub(super) fn plain(bits: &Bits, signed: bool) -> String {
+    decimal(bits, signed)
+}
+
+pub(super) fn plain_real(value: f64) -> String {
+    real(value, Format::plain(Style::Real(' ')))
 }
 
 /// The digits of a word in a file for `$readmemh`.
@@ -220,7 +238,8 @@ fn real(value: f64, format: Format) -> String {
         // Other formats show the nearest whole number.
         _ => format!("{:.0}", value.round()),
     };
-    pad(&text, format.width.unwrap_or(0), format, ' ')
+    let fills = format.fills_with_zeros && value.is_finite();
+    pad(&text, format.width.unwrap_or(0), format, if fills { '0' } else { ' ' })
 }
 
 /// Like C: the exponent has a sign and two digits at least.

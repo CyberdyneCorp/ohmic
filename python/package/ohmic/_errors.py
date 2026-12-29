@@ -63,3 +63,9 @@ class SimulationWarning(OhmicWarning):
     """Something to know about a result that is there all the same."""
 
     __module__ = "ohmic"
+
+
+class FailedTestWarning(SimulationWarning):
+    """An assertion, $error or $fatal of a module in SystemVerilog says that a test has failed."""
+
+    __module__ = "ohmic"

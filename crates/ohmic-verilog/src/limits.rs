@@ -36,6 +36,12 @@ pub(crate) const TEXT: usize = 1 << 20;
 /// How much may wait for a later time in one instance: events, and as much again for each 64 bits of
 /// the values that they bring.
 pub(crate) const WAITING: usize = 1 << 20;
+/// How many parts of `fork` may run in one instance beside the first one of each.
+pub(crate) const COPIES: usize = 1 << 16;
+/// How many events one assertion may follow at the same time.
+pub(crate) const ATTEMPTS: usize = 1 << 16;
+/// How many mailboxes, semaphores and objects of processes one instance may make.
+pub(crate) const OBJECTS: usize = 1 << 20;
 /// How deep statements, expressions and the functions and tasks that they use may lie in each other,
 /// all together. This bounds the stack of the compiler.
 pub(crate) const LEVELS: usize = 700;

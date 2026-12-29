@@ -218,6 +218,13 @@ impl<'a> Interpreter<'a> {
                 self.warned.push(warning);
             }
         }
+        for failure in self.simulator.take_failures() {
+            if !self.warned.contains(&failure) {
+                self.errors += 1;
+                self.console.error(&failure);
+                self.warned.push(failure);
+            }
+        }
     }
 
     fn print(&mut self, text: &str) {

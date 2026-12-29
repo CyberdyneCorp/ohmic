@@ -129,7 +129,7 @@ fn an_induced_current_adds_to_the_output_with_its_phase() {
     let mut net = Net::default();
     let [to, from] = net.nodes(["b", "0"]);
     let mut resistor = net.make_resistor("ra", ["a", "0"], ra);
-    resistor.induced = Some(InducedNoise { from, to, white, delay });
+    resistor.induced = Some(InducedNoise { from, to, beside: None, white, delay });
     net.add(resistor).resistor("rb", ["b", "0"], rb).capacitor("c1", ["b", "0"], c).current(
         "i1",
         ["0", "a"],
@@ -147,6 +147,31 @@ fn an_induced_current_adds_to_the_output_with_its_phase() {
         // The noise of a resistor flows from its first node to its second.
         let first = -ra * thermal(ra).sqrt() - load * induced;
         let expected = first.norm_sqr() + load.norm_sqr() * thermal(rb);
+        assert_close(*density, expected.sqrt(), 1e-12);
+    }
+}
+
+#[test]
+fn a_part_of_an_induced_current_can_leave_another_node() {
+    let (share, white, delay) = (0.3, 5e-23, 3e-7);
+    let mut net = Net::default();
+    let [to, from, other] = net.nodes(["b", "0", "c"]);
+    let mut resistor = net.make_resistor("ra", ["a", "0"], 1e3);
+    let beside = Some((other, share));
+    resistor.induced = Some(InducedNoise { from, to, beside, white, delay });
+    net.add(resistor).resistor("rb", ["b", "0"], 2e3).resistor("rc", ["c", "0"], 5e3).current(
+        "i1",
+        ["0", "a"],
+        0.0,
+        1.0,
+    );
+    let thermal = |resistance: f64| 4.0 * BOLTZMANN * KELVIN / resistance;
+    let spec = noise(&mut net, "i1", ["b", "c"]);
+    let table = net.table(&spec);
+    for (hertz, density) in table.columns[0].iter().zip(&table.columns[1]) {
+        let x = TAU * hertz * delay;
+        let induced = white * x * x / (1.0 + x * x) * (2e3 + share * 5e3).powi(2);
+        let expected = induced + thermal(2e3) * 4e6 + thermal(5e3) * 25e6;
         assert_close(*density, expected.sqrt(), 1e-12);
     }
 }

@@ -45,6 +45,16 @@ test("the guide loads the simulator only for a click, and so does a lesson that 
   await expect(result(page).getByRole("row", { name: /v\(out\)/ })).toContainText("3.000 V");
 });
 
+test("a step into a mistake shows what the test bench of the lesson says", async ({ page }) => {
+  const check = await open(page, "docs/tutorial/test-benches/");
+  const step = page.locator(".step").first();
+  await step.getByRole("button").click();
+  await expect(step).toContainText("a test has failed");
+  await expect(step.locator(".step-errors")).toContainText("nobody held the button that long");
+  await expectGoodPage(page);
+  check();
+});
+
 test("Run pressed on several netlists runs them all, one after another", async ({ page }) => {
   const release = await hold(page);
   const check = await open(page, "docs/tutorial/rectifiers/");

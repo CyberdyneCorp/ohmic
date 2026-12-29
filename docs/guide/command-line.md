@@ -103,8 +103,8 @@ output file is replaced without asking, but never when it is the netlist itself.
 
 The JSON object has the members `deck`, `title`, `diagnostics`, `warnings`, `status` and `points`. `status` is
 `ok`, `failed`, `invalid` or `interrupted`. When the netlist is invalid, `title` is left out and `points` is
-empty. `diagnostics` are about the netlist, `warnings` about the results: each has a `message` and the first `point`
-and `analysis` that gave it. Like the text on standard error it appears once, however many points share it. Each point has its `parameters` (with stepped elements), `corner` and `error`, and for each analysis the
+empty. `diagnostics` are about the netlist, `warnings` about the results: each has a `message`, a `severity` and the first `point`
+and `analysis` that gave it. The severity is `error` for a failed test of a module in SystemVerilog, and otherwise `warning`. Like the text on standard error it appears once, however many points share it. Each point has its `parameters` (with stepped elements), `corner` and `error`, and for each analysis the
 `device` that solved it, the `tables`, the `values` of single-point results, the `measurements` and the `fourier` results of `.four`. A number that is infinite or undefined is
 `null`.
 
@@ -154,7 +154,7 @@ code is 1.
 | Code | Meaning |
 | --- | --- |
 | 0 | Success |
-| 1 | An analysis or a command of a script failed, results could not be written, or `--strict` met a warning while running |
+| 1 | An analysis or a command of a script failed, a [test bench](systemverilog.md#assertions-and-messages) found an error, results could not be written, or `--strict` met a warning while running |
 | 2 | Wrong options, or errors in the netlist (with `--strict` also warnings) |
 | 130 | Interrupted |
 

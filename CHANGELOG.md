@@ -17,6 +17,17 @@ the crates. All crates have the same version.
   without a rest; and `E` and `G` with `table=(...)`.
 - `par('...')` in `.meas`, and with a name in `.print`, `.plot`, `.save` and `.four`.
 - The options `rshunt`, `cshunt`, `rseries`, `defl`, `defw`, `defad` and `defas`. They had no effect before.
+- The language for test benches in SystemVerilog, see [the guide](docs/guide/systemverilog.md#test-benches):
+  - Immediate assertions, `$info`, `$warning`, `$error` and `$fatal`. A failed test gives exit code 1, and entries of `warnings` in JSON have a `severity`.
+  - `string` with its methods, `$sformatf` and `$sformat`; dynamic arrays, queues and associative arrays with their methods.
+  - `join_any`, `join_none`, `wait fork` and `disable fork`; `mailbox`, `semaphore` and `process`; `$urandom_range`.
+  - `clocking` blocks, `##n`, and `program`.
+  - `assert`, `assume` and `cover property` with sequences, `|->` and `|=>`, `disable iff`, `$past`, `$rose`, `$fell` and `$stable`.
+  - Functions without a result can call themselves, and an unpacked array can be a port of a module in the netlist.
+- MOSFETs of level 68: HiSIM2 2.8.0 of Hiroshima University and STARC, with bins, a doped channel, non-quasi-static charges, gate and substrate
+  networks and noise, in the new crate `ohmic-hisim`.
+- MOSFETs of level 73: HiSIM_HV 2.2.0 of the same authors, for high voltages, with the drift region, self-heating, and nodes for the substrate and the
+  temperature. Version 1.2.4 is left out for its terms.
 
 ### Changed
 
@@ -26,11 +37,16 @@ the crates. All crates have the same version.
 - In parameters `x**y`, `x^y` and `pwr(x,y)` are powers of the size of `x`, as in ngspice: `{(-2)**3}` is 8. So they are in the parameters of `.meas`.
 - The dates of results of scripts say that they are in UTC.
 - Variables that change results in ngspice and nothing here give a warning in scripts.
+- For programs in Rust: `SimWarning::Failure`, `RemarkKind::Failure` and `Notice::Failure` are new, and so are cases to handle in a `match`.
+- Digital modules save less at each step, only what has changed of the events that are planned.
 
 ### Fixed
 
 - A transient analysis could stop with "time step too small" when a large gain made the last digit of a voltage larger than `abstol` allows, as in some
   models of operational amplifiers.
+- A Verilog task that disables itself ends all its calls, not only its own.
+- A call or a `disable` of a variable in a named block, such as `block.i;`, is an error. It let the program hang.
+- `%08.3f` fills a real number with zeros, not with spaces.
 
 ## 0.1.0
 

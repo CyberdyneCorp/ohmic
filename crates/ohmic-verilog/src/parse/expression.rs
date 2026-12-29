@@ -98,6 +98,9 @@ impl Parser {
                 left = self.inside_set(left, start)?;
                 continue;
             }
+            if self.is_system && self.is_word("matches") {
+                return self.unsupported();
+            }
             // `+:` and `-:` belong to a range.
             let Kind::Sign(sign) = self.kind() else { return Ok(left) };
             let found = OPERATORS.iter().find(|(text, _, rank)| text == sign && *rank >= least);
@@ -148,6 +151,12 @@ impl Parser {
             Kind::Sign("(") => {
                 self.at += 1;
                 let inner = self.typical()?;
+                if self.is_system && self.is_sign("=") {
+                    let what = "an assignment inside an expression";
+                    return Err(Problem::unsupported(self.place(), what)
+                        .with_help("write it as a statement of its own")
+                        .into());
+                }
                 self.expect(")")?;
                 Ok(inner)
             }
@@ -218,6 +227,9 @@ impl Parser {
     pub(super) fn concat(&mut self) -> Checked<Expr> {
         let place = self.place();
         self.expect("{")?;
+        if self.is_system && self.accept("}") {
+            return self.node(ExprKind::Concat(Vec::new()), place, 0);
+        }
         let first = self.expression()?;
         if self.accept("{") {
             let parts = self.list(Self::expression)?;

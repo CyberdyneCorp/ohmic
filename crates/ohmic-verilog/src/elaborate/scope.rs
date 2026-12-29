@@ -25,7 +25,7 @@ impl Extent {
     /// One bit without brackets.
     pub(super) const BIT: Self = Self { left: 0, right: 0 };
 
-    pub(super) const fn count(self) -> u64 {
+    pub(crate) const fn count(self) -> u64 {
         self.left.abs_diff(self.right) + 1
     }
 
@@ -94,6 +94,8 @@ pub(super) enum Symbol {
     Parameter(Value),
     Type(Arc<Data>),
     Genvar,
+    /// A sequence or property of assertions.
+    Sequence,
     /// A function, and its number after its first use.
     Function(Arc<Routine>, Option<FunctionId>),
     /// A task, and after its first use the scope of its variables unless it is automatic.
@@ -206,6 +208,8 @@ impl Elaborator<'_> {
             at = self.scope(id).parent;
         }
         let around = self.state.unit.and_then(|unit| self.find_in(unit, name));
+        let around = around
+            .or_else(|| self.state.standard.and_then(|standard| self.find_in(standard, name)));
         if around.is_none() && name.contains('.') { self.find_path(scope, name) } else { around }
     }
 
@@ -217,7 +221,8 @@ impl Elaborator<'_> {
                 self.listed(scope, word)?;
                 return Ok((id, symbol.clone()));
             }
-            at = self.scope(id).parent;
+            // A path such as `block.i` leads down, so go on above where the search began.
+            at = at.and_then(|at| self.scope(at).parent);
         }
         let message = format!("there is no function or task `{}` here", word.text);
         Err(Problem::error(code::UNKNOWN_NAME, word.place, message).into())
@@ -248,16 +253,36 @@ impl Elaborator<'_> {
         Problem::error(code::WRONG_KIND, place, message).into()
     }
 
+    fn lone_sequence(place: Place, name: &str) -> Box<Problem> {
+        let what = format!("the sequence `{name}` outside of an assertion");
+        Problem::unsupported(place, what).into()
+    }
+
     /// The signal behind a name.
     pub(super) fn view(&self, scope: ScopeId, word: &Word) -> Checked<View> {
         match self.find(scope, &word.text) {
-            Some((_, Symbol::Signal(view))) => self.limited(scope, word, view.clone()),
+            Some((own, Symbol::Signal(view))) => {
+                self.can_refer(own, word)?;
+                self.limited(scope, word, view.clone())
+            }
             Some((_, Symbol::Node(_))) => {
                 let what = "a digital signal; `V(...)` reads an analog net";
                 Err(Self::wrong_kind(word.place, &word.text, what))
             }
+            Some((_, Symbol::Event(_))) => {
+                let what = format!("the event `{}` as a value, or `triggered` of it", word.text);
+                Err(Problem::unsupported(word.place, what).into())
+            }
+            Some((_, Symbol::Sequence)) => Err(Self::lone_sequence(word.place, &word.text)),
             Some(_) => Err(Self::wrong_kind(word.place, &word.text, "a signal")),
-            None => Err(Self::unknown_name(word)),
+            None => match word.text.split_once('.') {
+                Some((first, _))
+                    if matches!(self.find(scope, first), Some((_, Symbol::Sequence))) =>
+                {
+                    Err(Self::lone_sequence(word.place, first))
+                }
+                _ => Err(Self::unknown_name(word)),
+            },
         }
     }
 }

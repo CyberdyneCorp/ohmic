@@ -1,0 +1,31 @@
+A test bench in SystemVerilog checks a digital-to-analog converter
+* The bench sends bytes over a bus to a register. Its eight outputs drive a ladder of resistors, and the
+* bench reads the voltage behind it. HAS_FAULT=1 swaps two lines of the register: the bench finds it.
+.param fault=0
+.hdl "converter_bench.sv"
+N1 [d7 d6 d5 d4 d3 d2 d1 d0] out bench HAS_FAULT={fault}
+
+* The ladder: R along the top, 2R to each bit
+Rend n0 0 200k
+R0 d0 n0 200k
+R1 d1 n1 200k
+R2 d2 n2 200k
+R3 d3 n3 200k
+R4 d4 n4 200k
+R5 d5 n5 200k
+R6 d6 n6 200k
+R7 d7 n7 200k
+Ra n0 n1 100k
+Rb n1 n2 100k
+Rc n2 n3 100k
+Rd n3 n4 100k
+Re n4 n5 100k
+Rf n5 n6 100k
+Rg n6 n7 100k
+* What the ladder has to charge
+Rload n7 out 100
+Cload out 0 1p
+
+.tran 10n 10u
+.print tran v(out)
+.end

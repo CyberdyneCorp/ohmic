@@ -62,7 +62,7 @@ It prints:
 - The values of an operating point are in `analyses[0]["values"]`, as in `{"v(out)": 3.0}`.
 - `warnings` and `diagnostics` in the object say what to know about the results and the netlist. A measurement without a value has
   `null`, and an `error` that says why.
-- The exit code is 0 for success, 1 if an analysis failed, and 2 for mistakes in the netlist or the options. With 1 there is still an object, with
+- The exit code is 0 for success, 1 if an analysis failed or a test bench found an error, and 2 for mistakes in the netlist or the options. With 1 there is still an object, with
   the results that worked. This function gives up instead.
 - Add `--no-script` for netlists whose `.control` scripts you do not want to run. Scripts and Verilog modules can write files in the folder of the netlist; with this option nothing in a netlist can.
 

@@ -81,6 +81,16 @@ fn examples_of_foundry_and_compound_transistors_give_the_results_they_state() {
         ("soi_kink", "contacted_low", 537.669e-6, 1e-5),
         ("soi_kink", "floating", 937.606e-6, 1e-5),
         ("soi_kink", "contacted", 591.756e-6, 1e-5),
+        // ngspice: 0.571753 V, 6.51472 (16.2779 dB), 15.0502 ps and 16.3236 ps.
+        ("hisim2_inverter", "vm", 0.571_753, 1e-4),
+        ("hisim2_inverter", "gain", 16.2779, 1e-3),
+        ("hisim2_inverter", "tphl", 15.0502e-12, 2e-3),
+        ("hisim2_inverter", "tplh", 16.3236e-12, 2e-3),
+        // ngspice: 0.596339 V, 22.3689 dB, 3.22099 ns and 3.65500 ns.
+        ("hisimhv_switch", "von", 0.596_339, 1e-5),
+        ("hisimhv_switch", "gain", 22.3689, 1e-5),
+        ("hisimhv_switch", "fall", 3.220_99e-9, 1e-3),
+        ("hisimhv_switch", "rise", 3.655e-9, 1e-3),
         // ngspice: 1.916093, 26.19023 and 6.228638.
         ("hicum_speed", "gain_low", 1.916_09, 1e-4),
         ("hicum_speed", "gain_best", 26.1902, 1e-4),
@@ -183,6 +193,7 @@ fn examples_give_the_results_they_state() {
         ("binned_transistor", "id3", -683.154e-6, 1e-5),
         ("oscillators/bsim3_ring", "period", 666.967e-12, 1e-4),
         ("oscillators/bsim4_ring", "period", 188.004e-12, 1e-4),
+        ("oscillators/hisim2_ring", "period", 108.119e-12, 1e-4),
         // ngspice: 0.96059 V and 0.31692 V; 2.5107 V.
         ("envelope_detector", "high", 0.960_59, 1e-3),
         ("envelope_detector", "low", 0.316_92, 1e-3),

@@ -360,7 +360,8 @@ impl<'a> Folding<'a> {
                 let own = path(at, [source.from, source.to]) * source.white.sqrt();
                 let (other, delay) =
                     source.induced.as_ref().map_or((Complex64::ZERO, 0.0), |one| {
-                        (path(at, [one.from, one.to]) * one.white.sqrt(), one.delay)
+                        let paths = one.paths().map(|(ends, share)| path(at, ends) * share);
+                        ((paths[0] + paths[1]) * one.white.sqrt(), one.delay)
                     });
                 Some((at, own, other, delay))
             })

@@ -22,6 +22,10 @@ FAMILY names a file in `tools/random`, which says how to make a card. Its lines 
     drop NAME if A=B         what ngspice has wrong with another parameter
     skip c(g,e) if A=B       a result that ngspice has wrong, without `if` always
     join c(g,e) c(g,p)       results of which ngspice has only the sum right
+    charges d qd g qg if A=B C=D
+                             names of the charges at some pins that ngspice shows: where a
+                             capacitance differs, their differences are taken like those of
+                             the currents
     alone                    a simulation for each transistor, for models that ngspice gets
                              wrong when there are several
     ngspice d g s e b t p    the nodes in ngspice where they differ; those that are no pins
@@ -33,7 +37,8 @@ capacitance from every pin to every other one and, with --noise, the noise of th
 current at each pin, and with --ramp the currents while all voltages go to other
 values within a nanosecond, which shows the charges themselves. Where a conductance
 differs, that of ngspice is replaced by the difference of its currents, because some
-of its derivatives are wrong: those are counted apart. An error is relative to the value, or to a small share (--share)
+of its derivatives are wrong: those are counted apart. With `charges` the same holds for
+the capacitances. An error is relative to the value, or to a small share (--share)
 of the largest one of the same kind at that transistor where the value is smaller:
 sums of large values that cancel are not known better than that.
 """
@@ -214,6 +219,34 @@ def differences(transistor, run, last):
     return row
 
 
+def charge_differences(transistor, run, last):
+    """Capacitances from the charges of two operating points."""
+    names = {}
+    for line in transistor.family.all("charges"):
+        words, conditions = (line[: line.index("if")], line[line.index("if") + 1 :]) if "if" in line else (line, [])
+        if all(map(transistor.has, conditions)):
+            names |= dict(zip(words[::2], words[1::2]))
+    if not names:
+        return {}
+    step, row, volts = 1e-4, {}, dict(transistor.volts)
+    sign = -1 if transistor.kind.startswith("p") else 1
+    saved = ".save " + " ".join(f"@m0[{name}]" for name in names.values())
+    for excited in volts:
+        sides = []
+        for change in (step, -step):
+            transistor.volts = volts | {excited: volts[excited] + change}
+            try:
+                sides.append(run("\n".join(["difference", *transistor.lines(0, excited), saved, ".op", *last])))
+            except Refused:
+                return {}
+            finally:
+                transistor.volts = volts
+        for pin, name in names.items():
+            first, second = (side[f"@m0[{name}]"][0] for side in sides)
+            row[f"c({pin},{excited})"] = sign * (first - second) / (2 * step)
+    return row
+
+
 def run_ramp(transistor, run, last):
     """Currents at some times while the voltages change."""
     pins = transistor.family.pins
@@ -274,8 +307,11 @@ def measure(transistors, run, last, more):
         return [row for half in halves for row in measure(half, run, last, more)]
 
 
-def errors(row, right, share, skipped):
-    """The largest error of each kind: {kind: (error, name, ours, theirs)}."""
+def errors(row, right, share, skipped, rounding=0.0):
+    """The largest error of each kind: {kind: (error, name, ours, theirs)}.
+
+    `rounding` is how far off a conductance of `right` can be.
+    """
     worst = {}
     largest = {}
     for name, value in right.items():
@@ -286,12 +322,23 @@ def errors(row, right, share, skipped):
         if name in skipped:
             continue
         kind = name[0]
-        distance = max(abs(row[name] - value) - (2 * rest if kind == "i" else 0), 0)
+        allowed = {"i": 2 * rest, "g": rounding}.get(kind, 0.0)
+        distance = max(abs(row[name] - value) - allowed, 0.0)
         error = distance / max(abs(value), FLOORS[kind], share * largest[kind])
         error = error if math.isfinite(error) else math.inf
         if error >= worst.get(kind, (0.0,))[0]:
             worst[kind] = error, name, row[name], value
     return worst
+
+
+def nearer(row, right, own):
+    """`right` with those results of `own` that are nearer to `row`."""
+    near = {
+        name: value
+        for name, value in own.items()
+        if name not in right or abs(row[name] - value) < abs(row[name] - right[name])
+    }
+    return right | near
 
 
 def main():
@@ -330,7 +377,7 @@ def main():
     programs = {"ohmic": str(Path(args.ohmic).resolve()), "ngspice": ngspice}
     more = [run for run, wanted in ((run_noise, args.noise), (run_ramp, args.ramp)) if wanted]
     failed = {"ohmic": 0, "ngspice": 0}
-    refused, differ, worst, good, wrong = {"ohmic": 0, "ngspice": 0}, 0, {}, 0, 0
+    refused, differ, worst, good, wrong, wrong_charges = {"ohmic": 0, "ngspice": 0}, 0, {}, 0, 0, 0
     with tempfile.TemporaryDirectory() as folder, ThreadPoolExecutor(args.jobs) as pool:
 
         def runner(name):
@@ -346,26 +393,36 @@ def main():
 
         def report(index, transistor, last, row, right):
             """What is worth a line about one transistor."""
-            nonlocal good, differ, wrong
+            nonlocal good, differ, wrong, wrong_charges
             missing = [(name, result) for name, result in zip(programs, (row, right)) if isinstance(result, str)]
             if missing:
                 for name, _ in missing:
                     refused[name] += 1
                 return [f"{name}: {result[-120:]}" for name, result in missing] if len(missing) == 1 else []
             good += 1
+            what = []
             for extra in (run.__name__ for run in more):
-                stops = [name for name, result in zip(programs, (row, right)) if result.pop(extra, None)]
+                reasons = [result.pop(extra, None) for result in (row, right)]
+                stops = [name for name, reason in zip(programs, reasons) if reason]
                 for name in stops:
                     failed[name] += 1
+                if stops == ["ohmic"]:
+                    what.append(f"{extra} only without ohmic: {reasons[0][-120:]}")
                 if stops:
                     right = {name: value for name, value in right.items() if name in row}
             found = errors(row, right, args.share, transistor.skipped())
             if found["g"][0] > args.limit:
-                again = right | joined(differences(transistor, runner("ngspice"), last), family.all("join"))
-                repaired = errors(row, again, args.share, transistor.skipped())
+                own = joined(differences(transistor, runner("ngspice"), last), family.all("join"))
+                again = nearer(row, right, own)
+                repaired = errors(row, again, args.share, transistor.skipped(), rounding=2e-12)
                 wrong += repaired["g"][0] <= args.limit
                 found["g"] = min(found["g"], repaired["g"])
-            what = []
+            if family.all("charges") and found["c"][0] > args.limit:
+                own = charge_differences(transistor, runner("ngspice"), last)
+                repaired = errors(row, nearer(row, right, own), args.share, transistor.skipped() | (set(right) - set(own)))
+                if repaired and repaired["c"][0] <= args.limit:
+                    wrong_charges += 1
+                    found["c"] = repaired["c"]
             for kind, (error, name, mine, value) in found.items():
                 worst[kind] = max(worst.get(kind, (0.0, 0)), (error, index))
                 if error > args.limit * (10 if kind == "r" else 1):
@@ -389,6 +446,8 @@ def main():
                             (args.show / f"{index}{suffix}.cir").write_text(text)
     print(f"{args.cards} cards, {good} compared, {differ} differ by more than {args.limit:g}, refused: {refused}")
     print(f"{wrong} more have conductances in ngspice that differ from its own currents")
+    if family.all("charges"):
+        print(f"{wrong_charges} more have capacitances in ngspice that differ from its own charges")
     if more:
         print(f"ramps and noises without a result: {failed}")
     for kind, (error, index) in sorted(worst.items()):

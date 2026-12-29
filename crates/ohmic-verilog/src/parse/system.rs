@@ -29,17 +29,10 @@ const CHANGES: [(&str, Binary); 12] = [
 ];
 
 /// The words of a test bench, which come in a later version, and of parts that no design has.
-const LATER: [&str; 27] = [
-    "assert",
-    "assume",
-    "cover",
-    "property",
-    "sequence",
+const LATER: [&str; 19] = [
     "restrict",
     "expect",
-    "clocking",
     "covergroup",
-    "program",
     "class",
     "checker",
     "bind",
@@ -48,7 +41,6 @@ const LATER: [&str; 27] = [
     "randcase",
     "randsequence",
     "wait_order",
-    "default",
     "global",
     "export",
     "extern",
@@ -80,11 +72,14 @@ impl Parser {
                     let primitive = self.primitive()?;
                     file.primitives.push(primitive);
                 }
-                "module" | "macromodule" | "interface" => file.modules.push(self.module()?),
+                "module" | "macromodule" | "interface" | "program" => {
+                    file.modules.push(self.module()?)
+                }
                 "package" => file.modules.push(self.package()?),
                 _ => {
                     let mut items = Vec::new();
                     self.item(&mut items)?;
+                    self.no_templates()?;
                     if !items.iter().all(is_declaration) {
                         self.at -= 1;
                         return Err(
@@ -133,6 +128,7 @@ impl Parser {
             }
         }
         self.end_label(Some(&name))?;
+        self.no_templates()?;
         let mut package = self.group(name.text.clone(), items, Form::Package);
         package.name = name;
         self.units = outer;
@@ -168,6 +164,24 @@ impl Parser {
 
     /// An item that Verilog does not have. Returns whether there was one.
     pub(super) fn system_item(&mut self, items: &mut Vec<Item>) -> Checked<bool> {
+        let is_message = |kind: &Kind| {
+            matches!(kind, Kind::System(name)
+                if ["$info", "$warning", "$error", "$fatal"].contains(&&**name))
+        };
+        if is_message(self.kind()) {
+            items.push(Item::Special(Special::Message, self.statement()?));
+            return Ok(true);
+        }
+        let has_name = self.is_name() && self.is_sign_ahead(1, ":");
+        if self.is_rule(if has_name { 2 } else { 0 }) {
+            items.push(self.rule()?);
+            return Ok(true);
+        }
+        let claims = |kind: &Kind| matches!(kind, Kind::Word(word) if ["assert", "assume", "cover"].contains(&&**word));
+        if self.is_name() && self.is_sign_ahead(1, ":") && claims(self.ahead(2)) {
+            items.push(Item::Special(Special::Combinational, self.statement()?));
+            return Ok(true);
+        }
         let Kind::Word(word) = self.kind().clone() else { return Ok(false) };
         let special = match &*word {
             "always_comb" => Special::Combinational,
@@ -187,8 +201,21 @@ impl Parser {
                 items.push(self.system_task_text()?);
                 return Ok(true);
             }
+            "property" | "sequence" => {
+                let item = self.template()?;
+                items.push(item);
+                return Ok(true);
+            }
+            "clocking" | "default" => {
+                items.push(self.clocking()?);
+                return Ok(true);
+            }
+            "assert" | "assume" | "cover" => {
+                items.push(Item::Special(Special::Combinational, self.statement()?));
+                return Ok(true);
+            }
             word if LATER.contains(&word) => return self.unsupported(),
-            "interface" | "module" | "package" => {
+            "interface" | "module" | "package" | "program" => {
                 let what = format!("a `{word}` inside another part");
                 return Err(Problem::unsupported(self.place(), what).into());
             }
@@ -243,8 +270,15 @@ impl Parser {
             let mut names = Vec::new();
             let mut direction = None;
             loop {
-                if parser.is_word("clocking") || parser.is_word("export") {
+                if parser.is_word("export") {
                     return parser.unsupported();
+                }
+                if parser.accept_word("clocking") {
+                    names.push((None, parser.name()?));
+                    if !parser.accept(",") {
+                        break;
+                    }
+                    continue;
                 }
                 if parser.accept_word("import") {
                     direction = Some(None);
@@ -337,7 +371,6 @@ impl Parser {
 
     /// A statement that Verilog does not have, or has in another form.
     pub(super) fn system_statement(&mut self) -> Checked<Option<StatementKind>> {
-        let place = self.place();
         let word = match self.kind().clone() {
             Kind::Sign("->") => {
                 self.at += 1;
@@ -345,9 +378,8 @@ impl Parser {
                 self.expect(";")?;
                 return Ok(Some(StatementKind::Trigger(event)));
             }
-            Kind::Sign("->>") => {
-                return Err(Problem::unsupported(place, "`->>`").into());
-            }
+            Kind::Sign("##") => return self.cycle_statement().map(Some),
+            Kind::Sign("->>") => return self.unsupported(),
             Kind::Sign("++" | "--") => {
                 let change = self.change()?;
                 self.expect(";")?;
@@ -355,12 +387,18 @@ impl Parser {
             }
             // A target, or a pattern of targets.
             Kind::Sign("{" | "'{") => return self.changing_statement().map(Some),
-            Kind::Word(word) => word,
-            Kind::Escaped(word) => word,
+            Kind::Word(word) | Kind::Escaped(word) => word,
             _ => return Ok(None),
         };
-        if self.is_name() && self.is_sign_ahead(1, ":") {
+        let has_name = self.is_name() && self.is_sign_ahead(1, ":");
+        if self.is_rule(if has_name { 2 } else { 0 }) {
+            return self.no_rule_here();
+        }
+        if has_name {
             return self.labelled().map(Some);
+        }
+        if let Some(kind) = self.claim_kind() {
+            return self.claim(kind, None).map(Some);
         }
         Ok(Some(match &*word {
             "unique" | "unique0" | "priority" => {
@@ -443,14 +481,17 @@ impl Parser {
     fn labelled(&mut self) -> Checked<StatementKind> {
         let name = self.name()?;
         self.expect(":")?;
+        if let Some(kind) = self.claim_kind() {
+            return self.claim(kind, Some(name));
+        }
         let place = self.place();
         let statement = self.statement()?;
         Ok(match statement.kind {
             StatementKind::Block(None, declarations, statements) => {
                 StatementKind::Block(Some(name), declarations, statements)
             }
-            StatementKind::Fork(None, declarations, statements) => {
-                StatementKind::Fork(Some(name), declarations, statements)
+            StatementKind::Fork(None, declarations, statements, join) => {
+                StatementKind::Fork(Some(name), declarations, statements, join)
             }
             StatementKind::Block(..) | StatementKind::Fork(..) => {
                 let message = "a block has one name, in front of `begin` or behind it";
@@ -496,12 +537,19 @@ impl Parser {
             ExprKind::Call(word, arguments) => {
                 Ok(StatementKind::Task(word.clone(), arguments.clone()))
             }
-            ExprKind::Method(_, name, arguments) => {
+            ExprKind::Method(_, name, _) => {
                 let is_name = |at: &usize| self.tokens[*at].place == name.place;
                 let at = (start..end).find(is_name).unwrap_or(end - 1);
-                Ok(StatementKind::Task(name_until(self, at + 1), arguments.clone()))
+                let word = name_until(self, at + 1);
+                Ok(StatementKind::Method(Box::new(value), word))
             }
-            ExprKind::Name(..) => Ok(StatementKind::Task(name_until(self, end), Vec::new())),
+            ExprKind::Name(_, choices) if choices.is_empty() => {
+                Ok(StatementKind::Task(name_until(self, end), Vec::new()))
+            }
+            ExprKind::Name(..) | ExprKind::With(..) => {
+                let word = name_until(self, end);
+                Ok(StatementKind::Method(Box::new(value), word))
+            }
             _ => Err(self.expected("`=` or `<=`")),
         }
     }

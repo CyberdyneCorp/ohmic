@@ -155,7 +155,7 @@ impl Elaborator<'_> {
         let kind = crate::tree::NetKind::Wire;
         let width = inside.all_bits();
         let signal = self.signal(u64::from(width), Fill::Open, Some(kind), place)?;
-        let target = Target { width, parts: vec![Location::whole(signal, width)] };
+        let target = Target { width, parts: vec![Location::whole(signal, width)], is_text: false };
         self.path_output(inside, target, place);
         Ok(View { signal, role: Role::Net, ..inside.clone() })
     }

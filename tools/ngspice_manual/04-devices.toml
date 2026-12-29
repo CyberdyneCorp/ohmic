@@ -181,7 +181,9 @@ m1 d g 0 e mm w=5u l=0.2u
 .model mm nmos(level=57 version=3.2 soimod=0 tox=3n vth0=0.4 u0=400 tsi=100n tbox=200n nch=5e17)
 .dc vd 0 1.5 0.25''' },
   { name = "Level 60", item = "level=60 vt0=0.7", verdict = "left out", why = "The licence of SOI3; use BSIMSOI", what = "SOI3" },
-  { name = "Levels 61, 62, 68 and 73", item = "level=68", verdict = "missing", why = "HiSIM is being added in its own work", what = "HiSIM2 and HiSIM_HV" },
+  { name = "Levels 61 and 68", item = "level=68 version=2.80 tox=3n nsubc=3e17 xld=10n", what = "HiSIM2. ngspice has it as 68 only, and Ohmic says so for 61", tolerance = 0.03 },
+  { name = "Levels 62 and 73", item = "level=73 version=2.20 tox=12n nsubc=1e17 xldld=0.1u", what = "HiSIM_HV. ngspice has it as 73 only, and Ohmic says so for 62", tolerance = 0.03 },
+  { name = "Level 73, version 1", item = "level=73 version=1.24", verdict = "left out", why = "The further terms of its authors; use version 2", what = "HiSIM_HV 1.2.4" },
   { name = "`nrd nrs rsh`, `ad as pd ps`", item = "level=1 vto=0.7 kp=100u rsh=100 cj=1e-4 cjsw=1e-10 js=1e-6", what = "Sizes of drain and source" },
   { name = "`ic=vds,vgs,vbs`", what = "Voltages at the start with `uic`", tolerance = 0.03, deck = '''
 vg g 0 2

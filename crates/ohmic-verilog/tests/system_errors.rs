@@ -30,7 +30,9 @@ fn run(text: &str) -> Result<String, String> {
     for _ in 0..1000 {
         for notice in machine.take_notices() {
             match notice {
-                Notice::Text(text) | Notice::Warning(text) => out.push_str(&(text + ";")),
+                Notice::Text(text) | Notice::Warning(text) | Notice::Failure(text) => {
+                    out.push_str(&(text + ";"))
+                }
                 Notice::File(file) => out.push_str(&file.text),
                 Notice::Finish => return Ok(out),
                 Notice::Fault(message, _) => return Err(format!("fault: {message}")),
@@ -61,17 +63,53 @@ fn items(items: &str) -> Result<String, String> {
 
 /// Items of a module, and what is wrong with them.
 const WRONG_ITEMS: &[(&str, &str)] = &[
-    ("string s;", "5: `string` is not supported"),
     ("class c; endclass", "5: `class` is not supported"),
-    ("int q [$];", "5: an array that changes its size is not supported"),
-    ("int q [string];", "5: `string` is not supported"),
-    ("int q [];", "5: an array that changes its size is not supported"),
+    ("int q [*];", "5: an associative array with keys of any type, `[*]` is not supported"),
+    ("string s; initial s = 5;", "5: a string belongs here, and this is none"),
+    ("string s; initial i = s + 1;", "5: a string cannot be a part of a calculation"),
+    ("string s; initial i = s.size();", "5: a string has no method `size`"),
+    ("string s; initial $display(\"%d\", s);", "5: `%d` cannot write a string, and `%s` can"),
+    (
+        "string s; always @(s) i = 1;",
+        "5: an event of a string or of something whose size changes is not supported",
+    ),
+    ("int q [$]; initial q = 3;", "5: this is a single value, and a queue belongs here"),
+    ("int q [$]; initial i = q;", "5: a queue cannot be a part of a calculation"),
+    (
+        "int q [$]; initial q[0] <= 1;",
+        "5: an element of something whose size changes gets its value at once",
+    ),
+    ("int q [$]; initial i = q.exists(1);", "5: a queue has no method `exists`"),
+    ("int q [$]; initial i = $;", "5: `$` is the last element in the index of a queue"),
+    ("int q [$:-1];", "5: the greatest index of a queue is a number from 0 to 4194303"),
+    ("int d []; initial d.push_back(1);", "5: a dynamic array has no method `push_back`"),
+    ("int m [string]; initial m[1] = 1;", "5: a string belongs here, and this is none"),
+    ("int m [real];", "5: an associative array whose keys are a real number is not supported"),
+    ("int d []; initial d = new[-1];", "a list has 0 to 4194304 elements"),
+    ("int q [$] = '{1, 2}; initial u = q;", "5: this is a queue, and an array belongs here"),
+    (
+        "int a [3], q [$] = '{1, 2}; initial a = q;",
+        "an array of 3 elements gets a list with 2 elements",
+    ),
     ("shortreal x;", "5: `shortreal` is not supported"),
     ("chandle x;", "5: `chandle` is not supported"),
     ("initial v = i++;", "5: `++` inside an expression is not supported"),
-    ("initial assert (l);", "5: `assert` is not supported"),
-    ("initial $error(\"no\");", "5: `$error` is not supported"),
+    (
+        "initial assert property (@(posedge clk) l);",
+        "5: an assertion about a property inside a procedure is not supported",
+    ),
     ("event ev; initial ->> ev;", "5: `->>` is not supported"),
+    (
+        "event ev; initial wait (ev.triggered);",
+        "5: the event `ev` as a value, or `triggered` of it is not supported",
+    ),
+    (
+        "initial process::self().srandom(3);",
+        "5: a member or method of what `process::self` returns is not supported",
+    ),
+    ("initial if (v matches 1) i = 1;", "5: `matches` is not supported"),
+    ("initial if ((i = v) > 1) l = 1;", "5: an assignment inside an expression is not supported"),
+    ("initial i = $sformatf(\"5\");", "5: a string cannot be a part of a calculation"),
     ("initial begin v = 1; break; end", "5: `break` belongs into a loop"),
     ("initial return;", "5: `return` belongs into a function or task"),
     (
@@ -125,7 +163,6 @@ const WRONG_ITEMS: &[(&str, &str)] = &[
     ("import nothing::*;", "5: there is no package `nothing` before this"),
     ("initial v = nothing::x;", "5: there is no `nothing::x` here"),
     ("initial i = $bits(nothing);", "5: there is no `nothing` here"),
-    ("initial $display(\"%p\", p);", "5: the format `%p` is not supported"),
     ("initial begin int x; x = 5; static int y = 3; end", "5: `static` is a reserved word"),
     (
         "function automatic void swap(ref int a); a = 1; endfunction\n\
@@ -182,19 +219,131 @@ const WRONG_ITEMS: &[(&str, &str)] = &[
     ("wire logic [3:0] n; initial n = 1;", "5: `n` is a net, and a procedure cannot assign to it"),
     ("wire int n;", "5: a net needs a type with four states, such as `logic` or `integer`"),
     ("automatic int n = 1;", "5: an `automatic` variable belongs into a block, function or task"),
-    ("initial fork begin int k; k = 1; end join_any", "5: `join_any` is not supported"),
     (
-        "initial begin fork #1 i = 1; #2 i = 2; join_none $display(\"%0d\", i); #3 $display(\"%0d\", i); end",
-        "5: `join_none` is not supported",
+        "initial begin automatic int k = 1; fork #1 k = 2; join_none @(k) i++; end",
+        "5: an event of an automatic variable that several processes have is not supported",
     ),
-    ("initial wait fork;", "5: `wait fork` is not supported"),
-    ("program x; endprogram", "5: `program` is not supported"),
+    (
+        "initial begin automatic int k = 1; fork #1 k = 2; join_none k <= 3; end",
+        "5: `<=` for an automatic variable that several processes have is not supported",
+    ),
+    (
+        "initial begin automatic int k = 1; fork #1 k = 2; join_none $strobe(\"%0d\", k); end",
+        "5: `$strobe` or `$monitor` of an automatic variable that several processes have is not supported",
+    ),
+    (
+        "task automatic t(ref int x); fork #1 x = 1; join_none endtask initial t(i);",
+        "5: `x` is a `ref`, and this process can live longer",
+    ),
+    (
+        "function void f(); fork i = 1; join_any endfunction initial f();",
+        "5: a function cannot have a `fork`",
+    ),
+    ("mailbox m = new; string s; initial s = m;", "5: a string belongs here, and this is none"),
+    ("mailbox m = new; initial m = 3;", "5: a mailbox or `null` belongs here"),
+    ("mailbox m = new; initial m.push(1);", "5: a mailbox has no method `push`"),
+    ("mailbox m = new; initial i = m.put(1);", "5: `put` has no value, and is a statement"),
+    ("mailbox m = new; initial i = m + 1;", "5: a mailbox cannot be a part of a calculation"),
+    (
+        "mailbox #(int) m = new; string s; initial m.get(s);",
+        "5: this is a string, and bits belongs here",
+    ),
+    ("process own = new;", "5: `new` makes no process"),
+    ("process own; initial own.srandom(3);", "5: `srandom` of a process is not supported"),
+    ("initial i = null;", "5: `null` and `new` belong to a mailbox, a semaphore or a process"),
+    ("initial if (i == null) i = 1;", "5: only an object can be compared with `null`"),
+    ("program x; endprogram", "5: a `program` inside another part is not supported"),
+    (
+        "clocking cb @(posedge l); input v; output i; endclocking initial cb.i = 3;",
+        "5: an output of a clocking block gets its value with `<=`",
+    ),
+    (
+        "clocking cb @(posedge l); input v; output i; endclocking initial cb.v <= 3;",
+        "5: `v` is no output of `cb`",
+    ),
+    (
+        "clocking cb @(posedge l); output i; endclocking initial cb.i <= #3 3;",
+        "5: an output of a clocking block waits for cycles, as in `<= ##2 x`",
+    ),
+    (
+        "clocking cb @(posedge l); input posedge #1 v; endclocking",
+        "5: an edge as the skew of a clocking block is not supported",
+    ),
+    (
+        "clocking cb @(posedge l); output #1step i; endclocking",
+        "5: `1step` is the skew of an input",
+    ),
+    (
+        "clocking cb @(posedge l); input #i v; endclocking",
+        "5: the skew of a clocking block is constant",
+    ),
+    (
+        "initial ##1 i = 1;",
+        "5: `##` counts the events of a `default clocking`, and there is none here",
+    ),
+    ("initial i <= ##1 1;", "5: `<= ##n` belongs to an output of a clocking block"),
+    ("default clocking zz;", "5: `zz` is not a clocking block"),
+    (
+        "task automatic t(int n); if (n > 0) t(n - 1); endtask initial t(3);",
+        "5: a task that calls itself is not supported",
+    ),
+    (
+        "function automatic void f(int n, output int x); if (n > 0) f(n - 1, x); endfunction initial f(3, i);",
+        "5: a function that calls itself, and is static or gives something back by its arguments is not supported",
+    ),
+    ("initial $exit;", "5: `$exit` ends a `program`, and this is none"),
     ("initial begin end : wrong", "5: this ends `wrong`, but what ends here has no name"),
     ("initial begin : right end : wrong", "5: this ends `wrong`, but what ends here is `right`"),
     ("covergroup g; endgroup", "5: `covergroup` is not supported"),
-    ("property x; endproperty", "5: `property` is not supported"),
+    (
+        "assert property (l |-> i);",
+        "5: this property has no clock, and there is no `default clocking` here",
+    ),
+    (
+        "assert property (@(posedge l) l |-> @(negedge l) i);",
+        "5: a second clock in a property is not supported",
+    ),
+    ("assert property (@(posedge l) l until i);", "5: `until` is not supported"),
+    ("assert property (@(posedge l) strong(l));", "5: `strong` is not supported"),
+    ("assert property (@(posedge l) l intersect i);", "5: `intersect` is not supported"),
+    (
+        "assert property (@(posedge l) l[*0:2]);",
+        "5: a property whose sequence can be found without any event, such as `a[*0:2]` is not supported",
+    ),
+    (
+        "assert property (@(posedge l) l ##[3:1] l);",
+        "5: the end of this range is less than its start",
+    ),
+    (
+        "assert property (@(posedge l) l[*1000][*1000]);",
+        "5: a sequence can have at most 4096 events",
+    ),
+    (
+        "assert property (@(posedge l) not (l |-> i));",
+        "5: a property that is no plain sequence behind `not` is not supported",
+    ),
+    (
+        "sequence a; int x; (l, x = 1); endsequence",
+        "5: a variable in a sequence or property is not supported",
+    ),
+    ("sequence a; (l, i = 1); endsequence", "5: a statement in a sequence is not supported"),
+    (
+        "sequence a(x); x ##1 l; endsequence assert property (@(posedge l) a);",
+        "5: the argument `x` is missing",
+    ),
+    (
+        "sequence a; l; endsequence initial if (a.triggered) i = 1;",
+        "5: the sequence `a` outside of an assertion is not supported",
+    ),
+    (
+        "assert property (@(posedge l) l) #1 i = 1;",
+        "5: the action of an assertion cannot have a delay",
+    ),
+    ("restrict property (@(posedge l) l);", "5: `restrict` is not supported"),
+    ("cover sequence (@(posedge l) l);", "5: `cover sequence` is not supported"),
+    ("initial if ($rose(l)) i = 1;", "5: `$rose` belongs into an assertion about a property"),
+    ("assert property (@(posedge l) $past(l, 0));", "5: `$past` looks back by 1 to 4096 events"),
     ("initial i = 5'd3 'd4;", "5: expected `;`, found `'d4`"),
-    ("initial v = $urandom_range(3);", "5: `$urandom_range` is not supported"),
     ("enum logic [1:0] {D = 5} x;", "5: this value does not fit into the 2 bits"),
     (
         "enum bit [1:0] {D = 2'b1x} x;",
@@ -231,6 +380,15 @@ const WRONG_ITEMS: &[(&str, &str)] = &[
 
 /// Whole files, and what is wrong with them.
 const WRONG_FILES: &[(&str, &str)] = &[
+    ("program p; always #1; endprogram", "1: a `program` cannot have an `always`"),
+    (
+        "program p; int x; endprogram module top; p a(); initial $display(a.x); endmodule",
+        "1: there is no `a.x` here",
+    ),
+    (
+        "program p; wire x; assign x = 1; endprogram",
+        "1: a continuous assignment in a `program` is not supported",
+    ),
     (
         "`define S(x) `\"x`\"\nmodule m; initial $display(`S(a)); endmodule",
         "1: a text made from the arguments of a macro is not supported",
@@ -274,11 +432,7 @@ const WRONG_FILES: &[(&str, &str)] = &[
     (
         "interface i; logic a; endinterface\n\
          module m(i b); endmodule",
-        "2: an interface or an array as a port of a module that a netlist uses is not supported",
-    ),
-    (
-        "module m(input logic [3:0] b [2]); endmodule",
-        "1: an interface or an array as a port of a module that a netlist uses is not supported",
+        "2: an interface as a port of a module that a netlist uses is not supported",
     ),
     (
         "module k(input logic a, b); endmodule\n\

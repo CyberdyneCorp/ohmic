@@ -12,12 +12,12 @@ and what becomes of its example netlists in [another list](ngspice-examples.md).
 
 | Verdict | Meaning | Items |
 | --- | --- | --- |
-| same | Both programs give the same results | 519 |
+| same | Both programs give the same results | 521 |
 | better | The results differ, or only Ohmic has some, for a reason that speaks for Ohmic | 34 |
 | different | They differ for another reason, or Ohmic wants it written in another way | 36 |
-| missing | Ohmic does not have it, and says so with an error or a warning | 63 |
-| left out | The same, on purpose | 44 |
-| all | | 696 |
+| missing | Ohmic does not have it, and says so with an error or a warning | 62 |
+| left out | The same, on purpose | 45 |
+| all | | 698 |
 
 ## The netlist
 
@@ -366,7 +366,9 @@ and what becomes of its example netlists in [another list](ngspice-examples.md).
 | 7.6 | Levels 10 and 58 | BSIMSOI 4 | same |  |
 | 7.6 | Levels 55, 56 and 57 | Transistors on an insulator, earlier models | same |  |
 | 7.6 | Level 60 | SOI3 | left out | The licence of SOI3; use BSIMSOI |
-| 7.6 | Levels 61, 62, 68 and 73 | HiSIM2 and HiSIM_HV | missing | HiSIM is being added in its own work |
+| 7.6 | Levels 61 and 68 | HiSIM2. ngspice has it as 68 only, and Ohmic says so for 61 | same |  |
+| 7.6 | Levels 62 and 73 | HiSIM_HV. ngspice has it as 73 only, and Ohmic says so for 62 | same |  |
+| 7.6 | Level 73, version 1 | HiSIM_HV 1.2.4 | left out | The further terms of its authors; use version 2 |
 | 7.6 | `nrd nrs rsh`, `ad as pd ps` | Sizes of drain and source | same |  |
 | 7.6 | `ic=vds,vgs,vbs` | Voltages at the start with `uic` | same |  |
 

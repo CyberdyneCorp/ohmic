@@ -158,6 +158,11 @@ impl<'a> Reader<'a> {
         Err(self.error(format!("`{}` = {value} must be {rule}", names[0])))
     }
 
+    /// Whether the model has asked for this parameter.
+    pub(crate) fn was_asked_for(&self, name: &str) -> bool {
+        self.known.contains(&name)
+    }
+
     /// The parameters that were not asked for, for a model that only warns
     /// about them. Those without an effect are not among them.
     pub fn leftover(&self) -> Vec<&'a str> {

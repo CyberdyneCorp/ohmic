@@ -60,6 +60,14 @@ pub enum SimWarning {
         /// What the model says.
         message: String,
     },
+    /// A module that tests something found a fault: an assertion does not hold, or it calls
+    /// `$error` or `$fatal`. The results are there, but the run counts as failed.
+    Failure {
+        /// The element.
+        instance: String,
+        /// What the module says.
+        message: String,
+    },
     /// Points of a load-pull without a steady state.
     LeftOut {
         /// Their reflection coefficients, but no more than a message can hold.
@@ -146,6 +154,13 @@ impl Lack {
 }
 
 impl SimWarning {
+    /// Whether it says that a test in the circuit has failed. Programs should then count the run
+    /// as failed, as `ohmic run` does with its exit code.
+    #[must_use]
+    pub const fn is_failure(&self) -> bool {
+        matches!(self, Self::Failure { .. })
+    }
+
     /// The warning about parts of the circuit that float, given a node of each.
     #[must_use]
     pub fn floating(nodes: Vec<String>) -> Self {
@@ -233,7 +248,9 @@ impl fmt::Display for SimWarning {
                  result lacks the noise that shifts this moment; a steep but smooth slope, such as \
                  that of `tanh`, has it"
             ),
-            Self::Model { instance, message } => write!(f, "`{instance}`: {message}"),
+            Self::Model { instance, message } | Self::Failure { instance, message } => {
+                write!(f, "`{instance}`: {message}")
+            }
             Self::WideLine => f.write_str(
                 "flicker noise makes the spectral line of the oscillator wider than the smallest \
                  offsets; the phase noise there is wrong, and holds only well beyond the line",

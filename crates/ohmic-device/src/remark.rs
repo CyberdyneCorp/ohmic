@@ -29,6 +29,8 @@ pub enum RemarkKind {
     },
     /// Something that may be wrong.
     Warning(String),
+    /// A test in the model has failed. The analysis goes on, but the run counts as failed.
+    Failure(String),
     /// Something is so wrong that the analysis has to end.
     Error(String),
     /// The analysis can end here, with all results until now.

@@ -145,6 +145,8 @@ pub(crate) struct Analysis {
     measurements: Vec<Measurement>,
     fourier: Vec<Py<Fourier>>,
     messages: Vec<String>,
+    /// Tests in the circuit that have failed.
+    failures: Vec<String>,
     /// Why the analysis stopped early, or None.
     #[pyo3(get)]
     error: Option<String>,
@@ -180,6 +182,13 @@ impl Analysis {
     #[getter]
     fn messages<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyTuple>> {
         PyTuple::new(py, &self.messages)
+    }
+
+    /// The tests in the circuit that have failed: assertions, $error and $fatal of modules in
+    /// SystemVerilog. The results are there all the same.
+    #[getter]
+    fn failures<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyTuple>> {
+        PyTuple::new(py, &self.failures)
     }
 
     /// The time, frequency or swept value that the signals depend on, or None for single values.
@@ -248,7 +257,8 @@ impl Analysis {
         origin: Option<&Arc<Origin>>,
         vectors: &Arc<[BusSpec]>,
     ) -> PyResult<Self> {
-        let AnalysisOutcome { spec, tables, measurements, fourier, texts, error, .. } = outcome;
+        let AnalysisOutcome { spec, tables, measurements, fourier, texts, warnings, error, .. } =
+            outcome;
         let table = |table| {
             let (origin, vectors) = (origin.map(Arc::clone), Arc::clone(vectors));
             Py::new(py, Table::new(py, table, &spec, origin, vectors)?)
@@ -260,6 +270,11 @@ impl Analysis {
             measurements,
             fourier: fourier.collect::<PyResult<_>>()?,
             messages: texts,
+            failures: warnings
+                .iter()
+                .filter(|warning| warning.is_failure())
+                .map(ToString::to_string)
+                .collect(),
             error: error.map(|error| error.to_string()),
         })
     }

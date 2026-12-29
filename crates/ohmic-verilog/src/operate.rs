@@ -36,6 +36,7 @@ fn compare_with_holes(operator: Binary, a: &Bits, b: &Bits) -> Bits {
 
 /// Joins two values. `signed` is about both, except for shifts and powers, where it is about the
 /// first one, and `counts_down` about the exponent.
+#[inline(always)]
 pub(crate) fn binary(operator: Binary, a: Bits, b: &Bits, signed: bool, counts_down: bool) -> Bits {
     match operator {
         Binary::Add => a.plus(b, false),

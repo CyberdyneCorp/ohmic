@@ -43,7 +43,7 @@ When you look for one fact and not for a lesson, use the [guide](../guide/README
 
 ## Learn SPICE
 
-Circuits and their simulation, in 23 short lessons.
+Circuits and their simulation, in 24 short lessons.
 
 ### First steps
 
@@ -75,16 +75,17 @@ Circuits and their simulation, in 23 short lessons.
 17. [Digital circuits](digital.md): gates, delays, unknown levels, and where digital meets analog
 18. [Verilog](verilog.md): a counter and a state machine beside analog parts
 19. [SystemVerilog](systemverilog.md): types and blocks that say what you mean, and warnings when it is not so
+20. [Test benches](test-benches.md): modules that check a circuit at every clock and remember what they sent
 
 ### High frequencies
 
-20. [Lines and reflections](lines.md): a cable, its echoes, and how to end it
-21. [S-parameters and matching](s-parameters.md): ports, the Smith chart, and a coupler on a circuit board
-22. [Steady states](steady-states.md): `.pss` and `.hb`, for circuits that would take too long to settle
+21. [Lines and reflections](lines.md): a cable, its echoes, and how to end it
+22. [S-parameters and matching](s-parameters.md): ports, the Smith chart, and a coupler on a circuit board
+23. [Steady states](steady-states.md): `.pss` and `.hb`, for circuits that would take too long to settle
 
 ### The end
 
-23. [Where to go next](next-steps.md): what Ohmic does not have, and how to go on
+24. [Where to go next](next-steps.md): what Ohmic does not have, and how to go on
 
 ## The SPICE language
 

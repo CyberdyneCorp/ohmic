@@ -196,6 +196,10 @@ impl Simulator for Shown<'_> {
         warnings
     }
 
+    fn take_failures(&mut self) -> Vec<String> {
+        self.netlist.take_failures()
+    }
+
     fn set_dialect(&mut self, dialect: Dialect) {
         self.netlist.set_dialect(dialect);
     }

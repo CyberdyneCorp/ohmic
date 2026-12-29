@@ -504,3 +504,14 @@ fn vectors_of_modules_and_open_nodes_reach_the_page() {
         assert!((time - expected).abs() < 0.1e-9, "{times:?}");
     }
 }
+
+#[test]
+fn a_failed_test_of_a_module_is_an_error_beside_its_results() {
+    let module = "module bench(input logic a);\ninitial #1 assert (a);\nendmodule\n";
+    let netlist = "t\n.hdl bench.sv\nV1 a 0 0\nR1 a 0 1k\nN1 a bench\n.tran 1n 5n\n.end\n";
+    let files = BTreeMap::from([("bench.sv".to_owned(), module.to_owned())]);
+    let events = run_with(&Request { files, ..request(netlist) }, 1.0);
+    let said = format!("{events:?}");
+    assert!(said.contains("severity: \"error\", code: \"E1104\""), "{said}");
+    assert!(tables(&events)[0].complete, "{said}");
+}

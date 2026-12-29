@@ -11,7 +11,7 @@ use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::{PyMapping, PyString};
 
-use crate::errors::{SimulationError, refused, warn_simulation};
+use crate::errors::{SimulationError, refused, warn_failure, warn_simulation};
 use crate::messages::Diagnostic;
 use crate::request::sweeps_of;
 use crate::results::{Origin, Result};
@@ -230,7 +230,8 @@ fn show_warnings(py: Python<'_>, outcomes: &[PointOutcome], known: &[Diagnostic]
             let place = place(outcome, analysis.spec.name());
             for warning in analysis.warnings.iter() {
                 if !warned.contains(&warning) {
-                    warn_simulation(py, &format!("{place}: {warning}"))?;
+                    let warn = if warning.is_failure() { warn_failure } else { warn_simulation };
+                    warn(py, &format!("{place}: {warning}"))?;
                     warned.push(warning);
                 }
             }

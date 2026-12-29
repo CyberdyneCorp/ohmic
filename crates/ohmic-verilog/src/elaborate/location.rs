@@ -8,6 +8,7 @@ use super::{Elaborator, Value};
 use crate::bits::{Bits, Limb};
 use crate::design::{Element, ExprId, Location, Node, SignalId, Target};
 use crate::limits::WIDEST;
+use crate::pooled::NUMBER_WIDTH;
 use crate::problem::Checked;
 use crate::tree::{Choice, Expr, ExprKind, NetKind, Word};
 
@@ -137,6 +138,7 @@ impl Elaborator<'_> {
             shift: part.shift,
             select: part.select,
             width: part.width,
+            hops: Vec::new(),
         };
         let mut stride = view.arrays.iter().map(|array| array.count()).product::<u64>();
         for (array, choice) in view.arrays.iter().zip(choices) {
@@ -247,14 +249,16 @@ impl Elaborator<'_> {
             shift,
             select: Some((index, false)),
             width,
+            hops: Vec::new(),
         };
         self.node(Node::Read(Box::new(location)), width, false, place)
     }
 
     /// The bits that an assignment changes. `role` says what may be assigned to.
     pub(super) fn target(&mut self, scope: ScopeId, expr: &Expr, role: Role) -> Checked<Target> {
-        let mut target = Target { parts: Vec::new(), width: 0 };
+        let mut target = Target { parts: Vec::new(), width: 0, is_text: false };
         self.target_parts(scope, expr, role, &mut target)?;
+        target.is_text = target.width == NUMBER_WIDTH && self.is_text(scope, expr)?;
         Ok(target)
     }
 
@@ -300,6 +304,13 @@ impl Elaborator<'_> {
                     return Err(Problem::error(code::WRONG_KIND, word.place, message).into());
                 }
                 let location = self.location(scope, &view, word, choices)?;
+                if becomes_net && view.data.as_ref().is_some_and(|data| data.is_pooled()) {
+                    let what = "a continuous assignment to a string or to something whose size \
+                                changes";
+                    return Err(Problem::unsupported(word.place, what)
+                        .with_help("assign it in a procedure, such as `always_comb`")
+                        .into());
+                }
                 if becomes_net {
                     self.drive_variable(view.signal, word);
                 } else if role == Role::Variable {

@@ -27,10 +27,10 @@ WIDTHS = [1, 2, 3, 5, 8, 13, 16, 24, 31, 32, 33, 48, 64, 70]
 
 
 def run(command, folder, limit=300):
-    """The status of a program and what it writes."""
-    try:
-        done = subprocess.run(command, capture_output=True, timeout=limit, cwd=folder)
-    except subprocess.TimeoutExpired:
+    """The status of a program and what it writes. `timeout` also ends what the program started."""
+    command = ["timeout", "-k", "2", str(limit), *command]
+    done = subprocess.run(command, capture_output=True, cwd=folder)
+    if done.returncode in (124, 137):
         return None, "it did not end\n"
     return done.returncode, done.stdout.decode("latin-1")
 
@@ -41,7 +41,7 @@ def icarus(path, folder):
     status, _ = run(["iverilog", "-g2012", "-o", compiled, str(path)], folder)
     if status != 0:
         return None
-    status, text = run(["vvp", "-n", compiled], folder)
+    status, text = run(["vvp", "-n", compiled], folder, 20)
     return re.sub(r".*\$finish called.*\n", "", text) if status == 0 else None
 
 
@@ -49,11 +49,11 @@ def verilator(path, folder):
     """What Verilator prints, or nothing if it does not know the language of the file."""
     build = str(Path(folder) / path.stem)
     flags = ["-Wno-fatal", "-Wno-lint", "-Wno-style", "--x-initial", "0", "-O0", "-CFLAGS", "-O0"]
-    command = ["verilator", "--binary", "--timing", *flags, "-Mdir", build, "--top-module", "top"]
+    command = ["verilator", "--binary", "--timing", "--assert", *flags, "-Mdir", build, "--top-module", "top"]
     status, _ = run([*command, str(path)], folder)
     if status != 0:
         return None
-    status, text = run([f"{build}/Vtop"], folder, 60)
+    status, text = run([f"{build}/Vtop"], folder, 20)
     return re.sub(r"^- .*\n", "", text, flags=re.M) if status == 0 else None
 
 
@@ -61,7 +61,9 @@ PROGRAMS = {"icarus": icarus, "verilator": verilator}
 
 
 def own(path):
-    return run([str(OWN), str(path)], ROOT)[1]
+    """What Ohmic prints, without the numbers of `cover`, which the others keep to themselves."""
+    text = run([str(OWN), str(path)], ROOT)[1]
+    return re.sub(r".*: the cover .* was true \d+ times?\n", "", text)
 
 
 def first_difference(ours, theirs):
@@ -243,12 +245,106 @@ class Generator:
         lines.append('            #1 $display("%0d %h %h %h", state, sum[0], sum[1], sum[2]);')
         return "\n".join(lines + ["        end", "    end", "endmodule", ""])
 
+    def number(self):
+        """A calculation with the integers of the module with lists. Verilator reads foreign memory for elements
+        that are not there, so nothing asks for them."""
+        choices = ["a", "b", "q.size()", "(q.size() > 0 ? q[0] : 3)", "(q.size() > 0 ? q[$] : 4)", "s.len()", "m.num()", 'm.exists("k1")', "n.exists(3)", "t.size()",
+                   "q.sum()", "q.xor()", "s.atoi()", '(s.compare("k2") < 0)', "d[1]", "d.size()",
+                   str(self.random.randrange(-9, 99))]
+        first = self.pick(choices)
+        return first if self.random.random() < 0.5 else f"({first} {self.pick(['+', '-', '*', '^'])} {self.pick(choices)})"
+
+    def text(self):
+        parts = ["s", "t[0]", f'"k{self.random.randrange(4)}"', "s.toupper()", "s.substr(1, 3)", '$sformatf("%0d", a)',
+                 '$sformatf("%h-%s", b, s.tolower())']
+        first = self.pick(parts)
+        return first if self.random.random() < 0.6 else f"{{{first}, {self.pick(parts)}}}"
+
+    def change(self):
+        """A statement that changes a list, a map or a text."""
+        number, text, key = self.number(), self.text(), f'"k{self.random.randrange(4)}"'
+        place = self.random.randrange(4)
+        # Verilator sorts numbers with a sign as if they had none.
+        signed = "with (item ^ 32'h8000_0000)"
+        return self.pick([
+            f"q.push_back({number});", f"q.push_back({number});", f"q.push_front({number});",
+            f"if (q.size() > {place}) q.insert({place}, {number});", f"if (q.size() > {place}) q.delete({place});",
+            "if (q.size() > 0) a = q.pop_front();", "if (q.size() > 0) b = q.pop_back();",
+            f"if (q.size() > {place}) q[{place}] = {number};", f"q = {{q, {number}, {number}}};",
+            f"if (q.size() > {place}) q = q[{place}:$];", f"q.sort() {signed};", f"q.rsort() {signed};", "q.reverse();",
+            f"q = q.find with (item > {number});", "f = q.find_first_index with (item < 5); a = f.size();",
+            f"d = new[{place + 2}](d); d[{place}] = {number};", "foreach (d[i]) d[i] += i;", f"a = {number};", f"b = {number};", "a = q.sum() with (item & 7);", "f = q.unique; b = f.size();",
+            f"m[{key}] = {number};", f"m[{key}] += {place};", f"m.delete({key});", "foreach (m[i]) a += m[i];",
+            f"n[{place}] = {number};", f"n.delete({place});", "foreach (n[i]) b ^= n[i] + i;", f"t.push_back({text});",
+            f"s = {text};", f"if (s.len() > 40) s = {key};", "t.sort();", "if (t.size() > 3) t.delete();",
+            f"if ({text} < {text}) a++; else b--;", "foreach (q[i]) if (q[i] < 0) q[i] = -q[i];", "if (s.len() > 1) s[1] = \"x\";",
+        ])
+
+    def lists(self):
+        """Queues, dynamic and associative arrays and strings, all of which are shown after each change."""
+        lines = ["`timescale 1ns/1ns", "module top;", "    int q[$], f[$], d[], m[string], n[int unsigned], a = 1, b = 2;"]
+        lines.append('    string s = "k0", t[$];')
+        lines += ["    task show();", '        $write("%0d %0d %s %0d:", a, b, s, q.size());',
+                  '        foreach (q[i]) $write(" %0d", q[i]);', '        $write(" |"); foreach (d[i]) $write(" %0d", d[i]);',
+                  '        $write(" |"); foreach (m[i]) $write(" %s=%0d", i, m[i]);',
+                  '        $write(" |"); foreach (n[i]) $write(" %0d=%0d", i, n[i]);',
+                  '        $write(" |"); foreach (t[i]) $write(" %s", t[i]);', '        $display("");', "    endtask"]
+        lines.append("    initial begin\n        d = new[3];")
+        for _ in range(60):
+            lines.append(f"        {self.change()} show();")
+        return "\n".join(lines + ["        $finish;", "    end", "endmodule", ""])
+
+    def tag(self):
+        self.tags = getattr(self, "tags", 0) + 1
+        return f'$display("%0t p{self.tags}", $time);'
+
+    def pause(self):
+        """A delay so long that two things hardly happen at the same time."""
+        return self.random.randrange(1, 100000)
+
+    def process(self, depth):
+        """The statements of a process that starts others and may stop them."""
+        lines = []
+        for _ in range(self.random.randrange(1, 5)):
+            kind = self.random.random() if depth > 0 else self.random.random() * 0.5
+            if kind < 0.3:
+                lines.append(f"#{self.pause()} {self.tag()}")
+            elif kind < 0.4:
+                lines.append(f"work({self.random.randrange(100)}, {self.pause()});")
+            elif kind < 0.5:
+                lines.append(f"box.put({self.random.randrange(100)});")
+            elif kind < 0.62:
+                # Verilator lets all copies of a loop have the last value of a variable, so nothing asks for it.
+                for _ in range(self.random.randrange(1, 5)):
+                    lines.append(f"fork begin #{self.pause()} {self.tag()} #{self.pause()} {self.tag()} end join_none")
+            elif kind < 0.7:
+                lines.append(f"wait fork; {self.tag()}")
+            elif kind < 0.76:
+                # Verilator starts the parts of a `join_none` at once, and not when the process waits.
+                lines.append(f"#{self.pause()} disable fork; {self.tag()}")
+            else:
+                parts = [f"begin\n{self.process(depth - 1)}\nend" for _ in range(self.random.randrange(1, 4))]
+                lines += ["fork", *parts, f"{self.pick(['join', 'join_any', 'join_none'])} {self.tag()}"]
+        return "\n".join(lines)
+
+    def forks(self):
+        """Processes that start, wait for and stop each other, and send messages."""
+        lines = ["`timescale 1ns/1ns", "module top;", "    mailbox #(int) box = new();", "    task automatic work(int id, int pause);",
+                 "        int own = id * 3;", '        #(pause) own += id; $display("%0t work %0d %0d", $time, id, own);', "    endtask",
+                 '    initial forever begin int n; box.get(n); $display("%0t got %0d", $time, n); end']
+        for _ in range(3):
+            lines.append(f"    initial begin\n{self.process(3)}\n    end")
+        return "\n".join(lines + ["    initial #3000000 $finish;", "endmodule", ""])
+
 
 def check_random(path, folder):
     """Says where a generated module gives other results in Verilator."""
     ours, theirs = own(path), verilator(path, folder)
     if theirs is None:
         return [f"{path.name}: Verilator does not run it"]
+    if "_forks_" in path.name:
+        # The standard leaves the order open in which processes go on at one time.
+        ours, theirs = ("\n".join(sorted(text.splitlines())) for text in (ours, theirs))
     difference = first_difference(ours, theirs)
     return [f"{path.name}, verilator: {difference}"] if difference else []
 
@@ -257,7 +353,7 @@ def generated(options, folder):
     target = (options.write or Path(folder)).resolve()
     target.mkdir(parents=True, exist_ok=True)
     for seed in range(options.seed, options.seed + options.random):
-        kind = "values" if seed % 2 else "machine"
+        kind = options.kind or ("values" if seed % 2 else "machine")
         path = target / f"random_{kind}_{seed}.sv"
         path.write_text(getattr(Generator(seed), kind)())
         yield path
@@ -267,6 +363,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--random", type=int, default=0, metavar="N", help="compare N generated modules")
     parser.add_argument("--seed", type=int, default=1, help="where the generated modules begin")
+    parser.add_argument("--kind", choices=["values", "machine", "lists", "forks"], help="only modules of this kind")
     parser.add_argument("--write", type=Path, metavar="FOLDER", help="keep the generated modules there")
     parser.add_argument("--update", action="store_true", help="write what Ohmic prints")
     parser.add_argument("--jobs", type=int, default=4, help="how many modules to run at once")

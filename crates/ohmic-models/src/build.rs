@@ -21,7 +21,7 @@ use crate::laplace::Laplace;
 use crate::memory::Memory;
 use crate::mesfet::{self, Mesfet, MesfetCard};
 use crate::mosfet::{self, MosCard, Mosfet};
-use crate::params::{check_kind, device_error, forbid_card, required_card, why_ignored};
+use crate::params::{Reader, check_kind, device_error, forbid_card, required_card, why_ignored};
 use crate::parker::{self, Parker, ParkerCard, is_parker};
 use crate::resistor::{Resistor, ResistorModel};
 use crate::response::Response;
@@ -125,6 +125,19 @@ pub fn note_ignored(
             message: format!("`{name}` has no effect: {reason}"),
         });
     }
+}
+
+/// [`note_ignored`] for a card that `reader` has read. What it was asked for has an
+/// effect: some models heat themselves.
+pub fn note_unread(
+    spec: &ElementSpec,
+    card: &ModelCard,
+    reader: &Reader<'_>,
+    warnings: &mut Vec<BuildWarning>,
+) {
+    let mut ignored = Vec::new();
+    note_ignored(spec, Some(&card.name), &card.params, &mut ignored);
+    warnings.extend(ignored.into_iter().filter(|note| !reader.was_asked_for(&note.parameter)));
 }
 
 /// Whether the element names a model of a vertical power MOSFET.

@@ -292,7 +292,7 @@ impl Elaborator<'_> {
             }
             let value = self.node(Node::Signal(hidden), width, false, place)?;
             let part = crate::design::Location::whole(net, width);
-            let target = Target { width, parts: vec![part] };
+            let target = Target { width, parts: vec![part], is_text: false };
             self.drive_with(&target, value, (Strengths::STRONG, Some(delays)), place)?;
         }
         Ok(())
