@@ -291,6 +291,7 @@ const verilogA = () =>
   page(
     "# Random functions of Verilog-A",
     "For analog code in `.va` and `.vams` files. The [guide](../guide/verilog-a.md#random-numbers) says where to draw such a number and what a seed is, and lists [what else](../guide/verilog-a.md#what-a-model-may-use) the language has.",
+    "## In expressions",
     ...VERILOG_A.map(languageSection),
   );
 

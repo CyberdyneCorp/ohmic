@@ -167,17 +167,19 @@ test("a slow view waits until its knob is let go", async ({ page, isMobile }) =>
   check();
 });
 
-test("on a phone the screen and the knobs of a chip are in view together", async ({ page, isMobile }) => {
-  test.skip(!isMobile, "about phones");
-  await open(page, "./");
-  const demo = page.locator('[data-demo="converter"]');
-  await demo.scrollIntoViewIfNeeded();
-  await expect(demo.locator(".lamp")).toHaveAttribute("data-state", "live");
-  const screen = (await demo.locator(".tube").boundingBox())!;
-  const knobs = (await demo.locator(".chip-knobs").boundingBox())!;
-  expect(knobs.y + knobs.height - screen.y).toBeLessThan(page.viewportSize()!.height);
-  expect(knobs.y).toBeGreaterThan(screen.y + screen.height);
-});
+for (const chip of ["timer", "converter"]) {
+  test(`on a phone the screen and the knobs of the ${chip} are in view together`, async ({ page, isMobile }) => {
+    test.skip(!isMobile, "about phones");
+    await open(page, "./");
+    const demo = page.locator(`[data-demo="${chip}"]`);
+    await demo.scrollIntoViewIfNeeded();
+    await expect(demo.locator(".lamp")).toHaveAttribute("data-state", "live");
+    const screen = (await demo.locator(".tube").boundingBox())!;
+    const knobs = (await demo.locator(".chip-knobs").boundingBox())!;
+    expect(knobs.y + knobs.height - screen.y).toBeLessThan(page.viewportSize()!.height);
+    expect(knobs.y).toBeGreaterThan(screen.y + screen.height);
+  });
+}
 
 test("an example opens in the simulator, and the way back leads to the page", async ({ page }) => {
   const check = await open(page, "./");
