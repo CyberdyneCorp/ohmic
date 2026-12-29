@@ -86,6 +86,10 @@ pub struct Deck {
     pub analyses: Vec<AnalysisSpec>,
     /// `.meas` statements: the text after the keyword, and where it is.
     pub measures: Vec<(String, Span)>,
+    /// The seed of random values, if `.option seedinfo` asks to show it.
+    pub shown_seed: Option<u64>,
+    /// Whether `.option acct` asks for the time and the size of the analyses.
+    pub shows_usage: bool,
     /// The functions that `.func` defines outside of subcircuits, by name.
     pub functions: HashMap<String, Arc<Function>>,
     /// Whether a transient analysis ends once it has all these measurements: `.option autostop`.
@@ -383,6 +387,8 @@ fn build(
         fourier: requests.fourier,
         steps: requests.steps,
         sweeps: requests.sweeps,
+        shown_seed: requests.shows_seed.then(|| elaborator.scopes.seed.number()),
+        shows_usage: requests.shows_usage,
         functions: elaborator.scopes.functions(),
         stops_when_measured: requests.stops_when_measured,
         alterations: sources.alterations(),

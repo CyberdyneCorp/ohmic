@@ -11,6 +11,7 @@ mod settings;
 mod show;
 mod stops;
 mod texts;
+mod usage;
 mod values;
 mod vectors;
 
@@ -122,6 +123,9 @@ pub struct Interpreter<'a> {
     typed: String,
     /// Warnings about results that were shown. A loop would repeat them.
     warned: Vec<String>,
+    /// The types of vectors that `deftype` added.
+    types: Vec<String>,
+    meter: usage::Meter,
 }
 
 impl<'a> Interpreter<'a> {
@@ -161,6 +165,8 @@ impl<'a> Interpreter<'a> {
             target: String::new(),
             typed: String::new(),
             warned: Vec::new(),
+            types: Vec::new(),
+            meter: usage::Meter::new(),
         };
         interpreter.take_constants();
         interpreter

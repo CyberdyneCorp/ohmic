@@ -306,7 +306,7 @@ fn the_type_of_all_vectors_can_be_set() {
     let kinds: Vec<&str> = shown.out.lines().filter(|line| line.contains("real, ")).collect();
     assert_eq!(kinds.len(), 4, "{kinds:?}");
     for line in kinds {
-        assert_eq!(line.contains("notype"), !line.trim().starts_with("time "), "{line}");
+        assert_eq!(line.contains("decibel"), !line.trim().starts_with("time "), "{line}");
     }
 }
 
@@ -1254,4 +1254,57 @@ reset\necho $&@dm[is]"
         assert!(shown.errors[0].contains(problem), "{model}: {:?}", shown.errors);
     }
     std::fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
+fn rusage_counts_the_work_of_the_analyses() {
+    let script = "tran 1u 20u\nrusage equations accept totiter temp\nrusage space time";
+    let (_, shown) = run(PULSE, script);
+    let number = |name: &str| -> f64 {
+        let line = shown.out.lines().find_map(|line| line.strip_prefix(name)?.strip_prefix(" = "));
+        line.unwrap_or_else(|| panic!("no {name} in {}", shown.out)).parse().unwrap()
+    };
+    assert!(number("Circuit equations") >= 3.0);
+    assert!(number("Accepted timepoints") > 20.0);
+    assert!((number("Operating temperature") - 27.0).abs() < 1e-9);
+    assert!(number("Total analysis time (seconds)") > 0.0);
+    assert_eq!(shown.errors, [""; 0]);
+    assert!(shown.warnings.iter().any(|warning| warning.contains("rusage totiter")));
+    let (_, shown) = run(PULSE, "rusage nonsense");
+    assert!(shown.errors[0].contains("nonsense"), "{:?}", shown.errors);
+}
+
+#[test]
+fn deftype_adds_a_type_for_settype() {
+    let script = "op\ndeftype v apples ap\nlet c = 1\nsettype apples c\ndisplay c";
+    let (_, shown) = run(PULSE, script);
+    assert_eq!(shown.errors, [""; 0]);
+    assert!(shown.out.contains(": apples, real, 1 long"), "{}", shown.out);
+    let (_, shown) = run(PULSE, "deftype p mine tran*");
+    assert_eq!(shown.errors.len(), 1);
+}
+
+#[test]
+fn a_gaussian_window_takes_its_order() {
+    let script = "tran 20n 10.22u 0 20n\nlinearize\nset specwindow=gaussian\n\
+                  set specwindoworder=ORDER\nfft v(in)\nlet m = mag(v(in))[3]\necho = $&m";
+    let at = |order: &str| {
+        let (_, shown) = run(DIODE, &script.replace("ORDER", order));
+        (shown.out, shown.errors)
+    };
+    let ((narrow, none), (wide, _)) = (at("2"), at("6"));
+    assert_eq!(none, [""; 0]);
+    assert_ne!(narrow, wide);
+    assert!(at("9").1[0].contains("from 2 to 8"));
+}
+
+#[test]
+fn wrdata_can_put_one_space_between_columns() {
+    let path = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("onespace.data");
+    let script = format!("set wr_onespace\ndc v1 0 1 0.5\nwrdata {} v(in)", path.display());
+    let (_, shown) = run(PULSE, &script);
+    assert_eq!(shown.errors, [""; 0]);
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert_eq!(text.lines().count(), 3, "{text}");
+    assert!(text.lines().all(|line| line.split(' ').count() == 2), "{text}");
 }

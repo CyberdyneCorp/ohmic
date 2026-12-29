@@ -118,7 +118,6 @@ fn commands() {
         (".noise v(zz) v1 dec 1 1 10", "E0615", "v(zz)"),
         (".noise v(a) v1 dec 1 1 10 1.5", "E0605", "1.5"),
         (".options foo=1", "W0702", "foo"),
-        (".options acct", "W0703", "acct"),
         (".options reltol=-1", "E0605", "-1"),
         (".options method=euler", "E0605", "method"),
         (".options moscharge=2", "E0605", "moscharge"),

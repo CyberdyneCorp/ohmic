@@ -1,10 +1,12 @@
 //! Runs the `.control` script of a netlist, as `ngspice -b` does.
 
+use std::fs::File;
 use std::io::Write;
+use std::path::PathBuf;
 
 use ohmic_base::CancelToken;
 use ohmic_control::{
-    Ending, Interpreter, Line, NetlistSimulator, Permissions, Script, script_lines,
+    Ending, Interpreter, Line, NetlistSimulator, Permissions, Script, WriteAccess, script_lines,
 };
 use ohmic_session::{Loaded, Session};
 
@@ -23,7 +25,8 @@ pub(crate) fn take(loaded: &mut Loaded) -> Vec<Line> {
 pub(crate) enum After {
     /// Run the analyses of the netlist on the circuit as the script left it,
     /// and end with at least this exit code.
-    Analyses(Box<Session>, u8),
+    /// The results of `.meas` also go into the file.
+    Analyses(Box<Session>, u8, Option<File>),
     /// Everything is done.
     Stop(u8),
 }
@@ -63,8 +66,10 @@ impl ScriptRun {
         };
         let permissions =
             Permissions { programs: args.allow_shell, writes: args.common.write_access() };
-        let report = Interpreter::new(&mut self.simulator, &mut output, cancel, permissions)
-            .run(&self.script);
+        let mut interpreter =
+            Interpreter::new(&mut self.simulator, &mut output, cancel, permissions);
+        let report = interpreter.run(&self.script);
+        let measures = interpreter.measure_file();
         if output.closed {
             return Ok(After::Stop(SUCCESS));
         }
@@ -102,7 +107,17 @@ impl ScriptRun {
         }
         if follows {
             let session = self.simulator.session().map_err(Failure::usage)?;
-            return Ok(After::Analyses(Box::new(session), failed));
+            let open = |(access, path): (WriteAccess, PathBuf)| {
+                let failed = |error| format!("cannot write `{}`: {error}", path.display());
+                access.open(&path, false).map_err(failed)
+            };
+            let measures = measures.map(open).transpose().map_err(Failure::usage)?;
+            return Ok(After::Analyses(Box::new(session), failed, measures));
+        }
+        if measures.is_some() {
+            console.warning(
+                "`measoutfile` has no effect: the analyses of the netlist do not run after the script",
+            );
         }
         if !report.simulated {
             console.error(

@@ -184,7 +184,7 @@ pub(crate) fn described(vector: &Vector, is_scale: bool) -> String {
     let mut line = format!(
         "    {:20}: {}, {kind}, {} long",
         vector.name,
-        quantity_name(vector.quantity),
+        vector.kind.as_deref().unwrap_or_else(|| quantity_name(vector.quantity)),
         vector.len()
     );
     if vector.quantity == Quantity::Frequency {

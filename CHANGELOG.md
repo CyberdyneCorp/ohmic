@@ -20,6 +20,8 @@ the crates. All crates have the same version.
 - Noise of resistors whose value is an expression, with `noisy=1` or `set enable_noisy_r`; `set notrnoise`.
 - `pre_set auto_bridge_...`, `auto_bridge_parm_d` and `family` choose the bridges between digital and analog nodes, and `digital_delay_type` the kind of
   delays. `B`, `E` and `G` can read digital nodes of `A` elements.
+- Scripts: `rusage`, `deftype v`, `specwindow=gaussian` with `specwindoworder`, `wr_onespace` and `measoutfile`; the options `acct` and `seedinfo` for
+  `ohmic run`. `display` names every type that `settype` gave.
 - `altermod mod file=name`, and functions of `.func` in `par('...')` and `param=` of `.meas`.
 - Diodes that heat themselves, with a third node and `thermal`.
 - Inductors from the turns and the size of the coil in their model; `m`, `scale`, `temp`, `dtemp` and `ac` in models of R, L and C; `x\y`, a division

@@ -185,7 +185,7 @@ v1 a 0 2
 v1 a 0 2
 .inc "a part.inc"
 .op''' },
-  { name = "`.incpslt`", verdict = "missing", why = "An error. Subcircuits, expressions and models follow the one dialect of the netlist; convert the file, or choose the dialect for all", what = "The same for a file in the dialects of PSpice and LTspice, whatever the netlist has", files = { "part.lib" = ".subckt part a b\nr1 a b 4k7\nd1 a b dd 2\n.model dd d(is=1e-14)\n.ends\n" }, deck = '''
+  { name = "`.incpslt`", verdict = "left out", why = "An error. Subcircuits, expressions and models follow the one dialect of the netlist; convert the file, or choose the dialect for all", what = "The same for a file in the dialects of PSpice and LTspice, whatever the netlist has", files = { "part.lib" = ".subckt part a b\nr1 a b 4k7\nd1 a b dd 2\n.model dd d(is=1e-14)\n.ends\n" }, deck = '''
 v1 a 0 2
 r1 a b 1k
 x1 b 0 part

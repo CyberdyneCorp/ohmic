@@ -5,10 +5,11 @@ use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Instant;
 
 use ohmic_base::{CancelToken, Diagnostic, Severity, SimResult, SimWarning};
-use ohmic_device::{AnalysisSpec, DcSweep};
-use ohmic_results::{FilePart, MemorySink, Notes, Observer, Progress, Run, Table};
+use ohmic_device::{AnalysisSpec, DcSweep, Options};
+use ohmic_results::{FilePart, MemorySink, Notes, Observer, Progress, Run, Table, Work};
 use ohmic_session::{
     AfterStep, Changes, DeviceSetting, Dialect, LoadContext, Loaded, PausedTransient, Pauses,
     Session, decode, device_name,
@@ -18,7 +19,7 @@ use crate::device;
 use crate::lexer::{Line, Place};
 use crate::model_files::ModelFiles;
 use crate::pausing::{Pausing, Watch};
-use crate::simulator::{DeviceInfo, Outcome, Switch};
+use crate::simulator::{DeviceInfo, Outcome, Switch, Usage};
 
 /// The code of the warning that a script is not run.
 pub const SCRIPT_SKIPPED: &str = "W0101";
@@ -306,12 +307,13 @@ impl Circuit {
         self.last = None;
         let edits = self.edits;
         let cancel = self.cancel.clone();
-        let mut scribe = Scribe { notes: Notes::default(), files };
+        let mut scribe = Scribe { notes: Notes::default(), work: Work::default(), files };
         let session = match self.compile(plan.statement.as_deref()) {
             Ok(session) => session,
             Err(error) => return (Outcome::failed(error), None),
         };
         let is_random = session.deck().has_noise_sources;
+        let begun = Instant::now();
         let mut outcome = Outcome::default();
         let mut news = Vec::new();
         let mut transient = None;
@@ -347,6 +349,7 @@ impl Circuit {
             }
             plan.analyses.pop_front();
         }
+        outcome.usage = usage(session, begun, scribe.work);
         self.news.append(&mut news);
         self.was_random = is_random;
         self.notes = scribe.notes;
@@ -522,14 +525,30 @@ fn run_one(
     Ok((paused, sink.unknown.into_iter().map(message).collect()))
 }
 
+/// What a run has taken since it began.
+fn usage(session: &Session, begun: Instant, work: Work) -> Usage {
+    let circuit = &session.deck().circuit;
+    let Options { temperature, nominal_temperature, .. } = circuit.options;
+    Usage {
+        seconds: begun.elapsed().as_secs_f64(),
+        work,
+        equations: circuit.topology.unknowns.len(),
+        temperatures: [temperature, nominal_temperature].map(|kelvin| kelvin - 273.15),
+    }
+}
+
 /// Keeps what an analysis says, and writes the files of its models.
 struct Scribe<'a> {
     notes: Notes,
+    work: Work,
     files: &'a mut ModelFiles,
 }
 
 impl Observer for Scribe<'_> {
     fn progress(&mut self, progress: &Progress) {
+        if let Progress::Finished(work) = progress {
+            self.work = self.work.plus(work);
+        }
         self.notes.progress(progress);
     }
 

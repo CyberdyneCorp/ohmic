@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use ohmic_base::Dialect;
 use ohmic_device::ModelCard;
-use ohmic_results::Table;
+use ohmic_results::{Table, Work};
 
 use crate::lexer::Line;
 use crate::pausing::Pausing;
@@ -26,6 +26,21 @@ pub struct Outcome {
     pub waits_at: Option<f64>,
     /// Whether the first table goes on with the results of the analysis that waited.
     pub continues: bool,
+    /// What the run took.
+    pub usage: Usage,
+}
+
+/// How much a run took, for `rusage`.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Usage {
+    /// The time of its analyses.
+    pub seconds: f64,
+    /// The work of its transient analyses.
+    pub work: Work,
+    /// The number of unknowns of the circuit.
+    pub equations: usize,
+    /// The temperature of the circuit and that of its models, in degrees Celsius.
+    pub temperatures: [f64; 2],
 }
 
 impl Outcome {

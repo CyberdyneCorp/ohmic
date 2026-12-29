@@ -156,8 +156,10 @@ shown once in a script, however many analyses give it.
 number, and `$?name` is 1 if the variable exists. `$&name` is the value of a vector or an
 expression: `$&v(out)`, `$&vecmax(v(out))`. Of complex values it is the real part. `{$name}` separates a name from the text after it.
 Variables that ngspice reads work too, among them `numdgt`, `csnumprec`, `width`, `height`,
-`inputdir` (the folder of the netlist), `measureprec`, `nosort`, `rawfile`, `units=degrees`, `filetype=ascii`, `wr_singlescale`, `wr_vecnames`, `specwindow` and `nfreqs`. `enable_noisy_r` gives
+`inputdir` (the folder of the netlist), `measureprec`, `nosort`, `rawfile`, `units=degrees`, `filetype=ascii`, `wr_singlescale`, `wr_vecnames`, `wr_onespace` (one space between columns), `specwindow`, `specwindoworder` (2 to 8, for `gaussian`) and `nfreqs`.
+`set measoutfile=name` makes `ohmic run` write the results of `.meas` in the netlist also to a file, one line each. `enable_noisy_r` gives
 [resistors with expressions](netlist.md) their noise, and `notrnoise` takes that of `trnoise` away, both from the next analysis on.
+`rusage` shows the time, `rusage all` also the steps, iterations, equations, temperatures and memory. `deftype v apples ap` makes a type that `settype` can give.
 Those that change something in ngspice and nothing here give a warning. After `set sqrnoise`, `noise` gives V²/Hz and V² in place of V/√Hz and V.
 
 Every analysis makes a plot, named `tran1`, `ac2` and so on, with the vectors of its results. Names

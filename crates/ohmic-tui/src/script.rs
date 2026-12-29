@@ -37,7 +37,11 @@ pub(crate) fn run(
     let mut simulator = Shown { netlist, reporter, names: Vec::new() };
     let mut output = Output { reporter, line: String::new() };
     let permissions = Permissions { programs: false, writes: WriteAccess::beside(path) };
-    let report = Interpreter::new(&mut simulator, &mut output, cancel, permissions).run(script);
+    let mut interpreter = Interpreter::new(&mut simulator, &mut output, cancel, permissions);
+    let report = interpreter.run(script);
+    if interpreter.measure_file().is_some() {
+        output.warning("`measoutfile` works only in `ohmic run`");
+    }
     output.flush();
     let hidden = simulator.names.len().saturating_sub(MOST_TABLES);
     if hidden > 0 {

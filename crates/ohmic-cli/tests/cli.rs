@@ -1136,3 +1136,44 @@ fn scripts_keep_the_dialect_and_set_that_of_other_netlists() {
         assert!(said.contains(&expected), "{}", ran.stdout);
     }
 }
+
+/// A netlist with a script and a measurement of its own.
+const MEASURED: &str = "Measured
+v1 a 0 dc 1 ac 1
+r1 a b 1k
+r2 b 0 1k
+.options acct seed=5 seedinfo
+.tran 1u 10u
+.meas tran half find v(b) at=5u
+.control
+set measoutfile=NAME
+op
+.endc
+.end
+";
+
+#[test]
+fn results_of_meas_also_go_to_the_file_of_a_script() {
+    let (deck, name) = (scratch("measured.cir"), scratch("measured.txt"));
+    std::fs::write(&deck, MEASURED.replace("NAME", &name)).unwrap();
+    let ran = ohmic(&["run", &deck]);
+    assert_eq!(ran.code, 0, "{}", ran.stderr);
+    let text = std::fs::read_to_string(&name).unwrap();
+    let value = text.trim().strip_prefix("half").unwrap().trim_start().strip_prefix('=').unwrap();
+    assert!((value.trim().parse::<f64>().unwrap() - 0.5).abs() < 1e-9, "{text}");
+    assert!(ran.stderr.contains("the seed 5"), "{}", ran.stderr);
+    assert!(ran.stderr.contains("equations"), "{}", ran.stderr);
+}
+
+#[test]
+fn a_file_for_measurements_needs_analyses_and_permission() {
+    let deck = scratch("unmeasured.cir");
+    std::fs::write(&deck, MEASURED.replace("NAME", "/no-such-folder/a.txt")).unwrap();
+    let ran = ohmic(&["run", &deck]);
+    assert_ne!(ran.code, 0);
+    assert!(ran.stderr.contains("cannot write"), "{}", ran.stderr);
+    let alone = MEASURED.replace(".meas", "*").replace("NAME", &scratch("never.txt"));
+    std::fs::write(&deck, alone).unwrap();
+    let ran = ohmic(&["run", &deck]);
+    assert!(ran.stderr.contains("`measoutfile` has no effect"), "{}", ran.stderr);
+}

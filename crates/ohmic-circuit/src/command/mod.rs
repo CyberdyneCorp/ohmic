@@ -37,6 +37,9 @@ pub(crate) struct Requests {
     pub(crate) measures: Vec<(String, Span)>,
     /// `.option autostop`.
     pub(crate) stops_when_measured: bool,
+    /// `.option seedinfo` and `acct`.
+    pub(crate) shows_seed: bool,
+    pub(crate) shows_usage: bool,
     /// How often the rating of a device is reported.
     pub(crate) most_warnings: Option<usize>,
     pub(crate) saves: Vec<Save>,

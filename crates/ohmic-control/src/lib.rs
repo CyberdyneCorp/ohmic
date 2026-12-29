@@ -30,6 +30,6 @@ pub use netlist::NetlistSimulator;
 pub use pausing::{Pausing, Stop};
 pub use run::{Ending, Interpreter, Permissions, Report};
 pub use session::{SCRIPT_SKIPPED, is_empty, script_lines};
-pub use simulator::{Console, DeviceInfo, Outcome, Simulator, Switch};
+pub use simulator::{Console, DeviceInfo, Outcome, Simulator, Switch, Usage};
 pub use tree::Script;
 pub use write_access::WriteAccess;

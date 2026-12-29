@@ -3,6 +3,7 @@
 use std::fs::File;
 use std::io::{BufReader, IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
+use std::time::Instant;
 
 use ohmic_base::{CancelToken, Diagnostic, Severity};
 use ohmic_results::read_raw;
@@ -106,7 +107,7 @@ pub(crate) fn run(args: &RunArgs, console: &mut Console) -> Result<u8, Failure> 
     let mut opened = open(&common.deck, &args.param, common.language, console)?;
     let cancel = CancelToken::default();
     stop_on_interrupt(&cancel)?;
-    let choices = Choices { is_random: false, writes_files: !args.no_script };
+    let choices = Choices { is_random: false, writes_files: !args.no_script, measures: None };
     let Some(script) = ScriptRun::prepare(&mut opened.1, args, &cancel) else {
         let netlist = show(opened, &common.deck, common.json, console)?;
         let points = netlist.session.step_points()?;
@@ -124,12 +125,13 @@ pub(crate) fn run(args: &RunArgs, console: &mut Console) -> Result<u8, Failure> 
         Some(show(opened, &common.deck, common.json, console)?)
     };
     match (script.run(args, &cancel, console)?, netlist) {
-        (After::Analyses(session, code), Some(netlist)) => {
+        (After::Analyses(session, code, measures), Some(netlist)) => {
+            let choices = Choices { measures, ..choices };
             let netlist = Netlist { session: *session, ..netlist };
             let points = netlist.session.step_points()?;
             Ok(simulate(common, &netlist, points, choices, &cancel, console)?.max(code))
         }
-        (After::Analyses(_, code) | After::Stop(code), _) => Ok(code),
+        (After::Analyses(_, code, _) | After::Stop(code), _) => Ok(code),
     }
 }
 
@@ -138,24 +140,26 @@ pub(crate) fn sweep(args: &SweepArgs, console: &mut Console) -> Result<u8, Failu
     let points = points::build(args, &netlist.session)?;
     let cancel = CancelToken::default();
     stop_on_interrupt(&cancel)?;
-    let choices = Choices { is_random: args.monte_carlo.is_some(), writes_files: true };
+    let choices =
+        Choices { is_random: args.monte_carlo.is_some(), writes_files: true, measures: None };
     simulate(&args.common, &netlist, points, choices, &cancel, console)
 }
 
 /// What the two commands that simulate do in different ways.
-#[derive(Clone, Copy)]
 struct Choices {
     /// Whether the points are drawn at random.
     is_random: bool,
     /// Whether modules in Verilog may write the files that they name.
     writes_files: bool,
+    /// Where the results of `.meas` go, too.
+    measures: Option<File>,
 }
 
 fn simulate(
     common: &Common,
     netlist: &Netlist,
     mut points: Vec<Variation>,
-    Choices { is_random, writes_files }: Choices,
+    Choices { is_random, writes_files, measures }: Choices,
     cancel: &CancelToken,
     console: &mut Console,
 ) -> Result<u8, Failure> {
@@ -200,12 +204,15 @@ fn simulate(
         session,
         sweep,
     )?;
+    report.also_measure_to(measures);
+    let begun = Instant::now();
     let finished = session.run_points(&points, &settings, |outcome| {
         progress.clear();
         report.add(outcome)
     });
     progress.clear();
     finished?;
+    report.account(session, begun);
     progress.finish()?;
     let head = vec![
         ("deck".to_owned(), Json::optional(Some(common.deck.display()))),

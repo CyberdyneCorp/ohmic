@@ -17,7 +17,7 @@ const OPTIONS: [&str; 14] = [
 ];
 
 /// Variables that change results or output in ngspice, but nothing here.
-const WITHOUT_EFFECT: [&str; 18] = [
+const WITHOUT_EFFECT: [&str; 14] = [
     "modelcard",
     "no_auto_gnd",
     "nopadding",
@@ -27,14 +27,10 @@ const WITHOUT_EFFECT: [&str; 18] = [
     "nosubckt",
     "plainlet",
     "plainwrite",
-    "measoutfile",
     "rsdiode",
-    "specwindoworder",
-    "strict_errorhandling",
     "subend",
     "subinvoke",
     "substart",
-    "wr_onespace",
     "xtrtol",
 ];
 

@@ -32,6 +32,11 @@ impl Seed {
         Self { seed: changes.seed.unwrap_or(DEFAULT_SEED), run: changes.random_run }
     }
 
+    /// The seed itself.
+    pub(crate) const fn number(self) -> u64 {
+        self.seed
+    }
+
     /// The seed that `.options seed` fixes for every run.
     pub(crate) const fn fixed(seed: u64) -> Self {
         Self { seed, run: 0 }

@@ -13,8 +13,7 @@ use crate::request::{StepTarget, TEMPERATURE};
 use crate::scope::ScopeId;
 
 /// Options of ngspice that have no counterpart here.
-const IGNORED: [&str; 38] = [
-    "acct",
+const IGNORED: [&str; 36] = [
     "badmos3",
     "bypass",
     "chgtol2",
@@ -49,7 +48,6 @@ const IGNORED: [&str; 38] = [
     "pivrel",
     "pivtol",
     "savecurrents",
-    "seedinfo",
     "sparse",
     "srcsteps",
 ];
@@ -103,6 +101,8 @@ impl Elaborator {
             "reltol" | "abstol" | "vntol" | "chgtol" | "trtol" | "gmin" | "itl1" | "itl2"
             | "itl4" | "maxord" | "temp" | "tnom" | "wnflag" | "scale" | "xmu" | "ramptime" => {}
             "interp" => return self.options.even_times = self.is_on(scope, values),
+            "acct" => return self.requests.shows_usage = self.is_on(scope, values),
+            "seedinfo" => return self.requests.shows_seed = self.is_on(scope, values),
             "autostop" => {
                 return self.requests.stops_when_measured = self.is_on(scope, values);
             }

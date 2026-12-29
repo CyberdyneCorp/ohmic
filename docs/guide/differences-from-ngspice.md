@@ -368,6 +368,8 @@ they start depends on the time steps, in ngspice as well. These differ:
 | `foreach x ( 1 2 )` | The parentheses are values too | They are left out |
 | `log10` of a complex number | The imaginary part is that of `ln` | Both parts divided by ln 10 |
 | `unwrap` with `units=degrees` | The first value stays in radians | Degrees |
+| `specwindow=gaussian` | A wave of 1 V has 0.993 V with the order 2 and 1.04 V with 4 | 1 V |
+| `wr_onespace` | Changes only the line with the names | One space between all columns, as in its manual |
 | `ifft(fft(x))` | Mixes in an imaginary part | `x`, as real numbers |
 | `spec` | Moves the first frequency to a multiple of the step, and is wrong when the time is no multiple of 1/step | The frequencies asked for |
 | `linearize` beyond the last time | Values without meaning | The last value, with a warning |

@@ -84,11 +84,11 @@ d1 b 0 dm
 entries = [
   { name = "`sparse`", item = "sparse", verdict = "different", why = "A warning; Ohmic chooses its solver itself", ohmic = "sparse", what = "One of two solvers" },
   { name = "`klu`", item = "klu", verdict = "different", why = "A warning; Ohmic chooses its solver itself", ohmic = "klu", what = "The other solver" },
-  { name = "`acct noacct`", item = "acct", verdict = "missing", why = "A warning", ohmic = "acct", what = "Statistics" },
+  { name = "`acct noacct`", run = "plain", deck = "v1 a 0 1\nr1 a b 1k\nr2 b 0 1k\n.options acct\n.dc v1 0 1 0.5\n.print dc v(b)", verdict = "different", why = "`ohmic run` shows the time of the analyses and the number of equations", ohmic = "a circuit with [0-9]+ equations", what = "Statistics" },
   { name = "`list node opts nomod nopage noinit`", item = "list node opts nomod nopage noinit", verdict = "missing", why = "Warnings. `listing` shows the netlist", ohmic = "noinit", what = "What to print beside the results" },
   { name = "`norefvalue`", item = "norefvalue", verdict = "different", why = "A warning; no such values are printed", ohmic = "norefvalue", what = "No progress" },
   { name = "`seed`", item = "seed=5", what = "Where random numbers start" },
-  { name = "`seedinfo`", item = "seedinfo", verdict = "missing", why = "A warning", ohmic = "seedinfo", what = "Prints the seed" },
+  { name = "`seedinfo`", run = "plain", deck = "v1 a 0 1\nr1 a b 1k\nr2 b 0 1k\n.options seed=5 seedinfo\n.dc v1 0 1 0.5\n.print dc v(b)", verdict = "better", why = "`ohmic run` shows it, as in the manual; ngspice 47 shows nothing", ohmic = "from the seed 5", what = "Prints the seed" },
   { name = "`savecurrents`", item = "savecurrents", verdict = "different", why = "A warning. Any `@r1[i]` can be printed without it", ohmic = "savecurrents", what = "Currents of devices" },
   { name = "`keepopinfo noopiter`", item = "keepopinfo", verdict = "different", why = "A warning; `op` gives an operating point", ohmic = "keepopinfo", what = "Keeps the operating point" },
   { name = "`gminsteps srcsteps itl6`", item = "gminsteps=5", verdict = "different", why = "A warning; Ohmic chooses the steps itself", ohmic = "gminsteps", what = "Steps of the search for an operating point" },
@@ -262,5 +262,5 @@ op
 print x1.r1#branch
 .endc''' },
   { name = "`.width`", item = ".width out=256\n.print tran v(b)", verdict = "different", why = "A warning; tables have the width that they need", ohmic = "width", ngspice = "(?s).", what = "Width of tables" },
-  { name = "`.sndparam .sndprint`", item = ".sndparam a.wav 48000\n.sndprint tran v(b)", verdict = "missing", why = "An error; `wrdata` writes the samples as text", what = "Sound files" },
+  { name = "`.sndparam .sndprint`", item = ".sndparam a.wav 48000\n.sndprint tran v(b)", verdict = "left out", why = "An error. Sound files need a reader and a writer of their formats, and few circuits use them; `wrdata` writes the samples as text", what = "Sound files" },
 ]

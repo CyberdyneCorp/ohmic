@@ -12,11 +12,11 @@ and what becomes of its example netlists in [another list](ngspice-examples.md).
 
 | Verdict | Meaning | Items |
 | --- | --- | --- |
-| same | Both programs give the same results | 539 |
-| better | The results differ, or only Ohmic has some, for a reason that speaks for Ohmic | 38 |
-| different | They differ for another reason, or Ohmic wants it written in another way | 42 |
-| missing | Ohmic does not have it, and says so with an error or a warning | 36 |
-| left out | The same, on purpose | 48 |
+| same | Both programs give the same results | 540 |
+| better | The results differ, or only Ohmic has some, for a reason that speaks for Ohmic | 41 |
+| different | They differ for another reason, or Ohmic wants it written in another way | 46 |
+| missing | Ohmic does not have it, and says so with an error or a warning | 17 |
+| left out | The same, on purpose | 59 |
 | all | | 703 |
 
 ## The netlist
@@ -58,7 +58,7 @@ and what becomes of its example netlists in [another list](ngspice-examples.md).
 | --- | --- | --- | --- | --- |
 | 2.8 | `.include` | Puts another file in place of the line | same |  |
 | 2.8 | `.inc` with quotes | The same for a name with spaces | same |  |
-| 2.8 | `.incpslt` | The same for a file in the dialects of PSpice and LTspice, whatever the netlist has | missing | An error. Subcircuits, expressions and models follow the one dialect of the netlist; convert the file, or choose the dialect for all |
+| 2.8 | `.incpslt` | The same for a file in the dialects of PSpice and LTspice, whatever the netlist has | left out | An error. Subcircuits, expressions and models follow the one dialect of the netlist; convert the file, or choose the dialect for all |
 | 2.8 | `.lib file name` | One section of a library | same |  |
 | 2.8 | `.lib file` | The whole file, in the dialect of PSpice | same |  |
 
@@ -221,7 +221,7 @@ and what becomes of its example netlists in [another list](ngspice-examples.md).
 | 4.1 | `external` | Takes the value from the calling program | left out | A value from the program that has ngspice as a library. The Rust and Python interfaces of Ohmic change sources instead |
 | 4.1 | Phase of `pulse` | The eighth number is an angle in the dialect of XSPICE | different | The eighth number is always the number of pulses, as in ngspice without this mode |
 | 4.1 | `portnum`, `z0` | A port for S-parameters, with its impedance in series | same |  |
-| 4.1 | `file= snd` | The waveform of a sound file | missing | Convert the file to numbers for `filesource` |
+| 4.1 | `file= snd` | The waveform of a sound file | left out | Sound files need a reader of their formats, and few circuits use them; convert the file to numbers for `filesource` |
 
 ## Controlled sources
 
@@ -549,11 +549,11 @@ and what becomes of its example netlists in [another list](ngspice-examples.md).
 | --- | --- | --- | --- | --- |
 | 11.1 | `sparse` | One of two solvers | different | A warning; Ohmic chooses its solver itself |
 | 11.1 | `klu` | The other solver | different | A warning; Ohmic chooses its solver itself |
-| 11.1 | `acct noacct` | Statistics | missing | A warning |
+| 11.1 | `acct noacct` | Statistics | different | `ohmic run` shows the time of the analyses and the number of equations |
 | 11.1 | `list node opts nomod nopage noinit` | What to print beside the results | missing | Warnings. `listing` shows the netlist |
 | 11.1 | `norefvalue` | No progress | different | A warning; no such values are printed |
 | 11.1 | `seed` | Where random numbers start | same |  |
-| 11.1 | `seedinfo` | Prints the seed | missing | A warning |
+| 11.1 | `seedinfo` | Prints the seed | better | `ohmic run` shows it, as in the manual; ngspice 47 shows nothing |
 | 11.1 | `savecurrents` | Currents of devices | different | A warning. Any `@r1[i]` can be printed without it |
 | 11.1 | `keepopinfo noopiter` | Keeps the operating point | different | A warning; `op` gives an operating point |
 | 11.1 | `gminsteps srcsteps itl6` | Steps of the search for an operating point | different | A warning; Ohmic chooses the steps itself |
@@ -630,7 +630,7 @@ and what becomes of its example netlists in [another list](ngspice-examples.md).
 | 11.6 | `.probe p(r1)` | The power of a device or a subcircuit | same |  |
 | 11.6 | `.probe i(x1.r1)` | The current of a device in a subcircuit | better | ngspice ignores devices within subcircuits, with a warning |
 | 11.6 | `.width` | Width of tables | different | A warning; tables have the width that they need |
-| 11.6 | `.sndparam .sndprint` | Sound files | missing | An error; `wrdata` writes the samples as text |
+| 11.6 | `.sndparam .sndprint` | Sound files | left out | An error. Sound files need a reader and a writer of their formats, and few circuits use them; `wrdata` writes the samples as text |
 
 ## Functions of vectors
 
@@ -731,7 +731,7 @@ and what becomes of its example netlists in [another list](ngspice-examples.md).
 | 13.5.17 | `cutout` | A part of the results over time | same |  |
 | 13.5.18 | `dc` | `.dc` | same |  |
 | 13.5.19 | `define` | A function | same |  |
-| 13.5.20 | `deftype` | A new type of vector | missing | An error |
+| 13.5.20 | `deftype` | A new type of vector. `deftype p`, for plots, is an error | same |  |
 | 13.5.21 | `delete` | Removes what `status` lists | same |  |
 | 13.5.22 | `destroy` | Forgets a plot | same |  |
 | 13.5.23 | `devhelp` | Quantities of devices | different | Ohmic lists what `show` knows, with descriptions of its own; the guide has the parameters of models |
@@ -744,8 +744,8 @@ and what becomes of its example netlists in [another list](ngspice-examples.md).
 | 13.5.35 | `fourier` | Harmonics | same |  |
 | 13.5.37 | `getcwd` | The folder | same |  |
 | 13.5.38 | `gnuplot hardcopy iplot plot pyplot xgraph` | Drawings | different | A warning; `ohmic tui` and the web page draw |
-| 13.5.40 | `help` | Help | missing | An error; the guide is on the web |
-| 13.5.41 | `history` | Earlier commands | missing | An error; it belongs to the terminal or the drawing windows of ngspice |
+| 13.5.40 | `help` | Help | left out | An error; the guide is on the web |
+| 13.5.41 | `history` | Earlier commands | left out | An error; the shell and the terminal interface keep their own |
 | 13.5.42 | `inventory` | Counts the devices | different | The kinds of devices have other names |
 | 13.5.44 | `let` | A vector | same |  |
 | 13.5.45 | `linearize` | Equal steps | same |  |
@@ -756,7 +756,7 @@ and what becomes of its example netlists in [another list](ngspice-examples.md).
 | 13.5.47 | `load` | Reads a raw file | same |  |
 | 13.5.48 | `mc_source` | Builds the circuit again | same |  |
 | 13.5.49 | `meas` | Measurements | same |  |
-| 13.5.50 | `mdump mrdump` | The matrix of the solver | missing | An error; the matrix of Ohmic is another one |
+| 13.5.50 | `mdump mrdump` | The matrix of the solver | left out | An error; the matrix of Ohmic is another one, with other rows and scales |
 | 13.5.52 | `noise` | `.noise` | different | Both have the curves in the plot before the totals |
 | 13.5.53 | `op` | Operating point | same |  |
 | 13.5.54 | `option` | Options | same |  |
@@ -773,7 +773,7 @@ and what becomes of its example netlists in [another list](ngspice-examples.md).
 | 13.5.66 | `reshape` | Rows and columns | same |  |
 | 13.5.67 | `resume` | Goes on after `stop` | same |  |
 | 13.5.68 | `run` | The analyses of the netlist | same |  |
-| 13.5.69 | `rusage` | Time and memory | missing | A warning |
+| 13.5.69 | `rusage` | Time, memory and work of the analyses | different | Counts of its own; those that Ohmic does not measure give a warning |
 | 13.5.70 | `save` | What to keep | same |  |
 | 13.5.70 | `save @dev[param]` | Quantities of devices | same |  |
 | 13.5.71 | `sens` | `.sens` | same |  |
@@ -789,7 +789,7 @@ and what becomes of its example netlists in [another list](ngspice-examples.md).
 | 13.5.80 | `shift` | Drops the first words of a list | same |  |
 | 13.5.81 | `show` | Quantities of devices as a table | same |  |
 | 13.5.82 | `showmod` | Parameters of models | different | Without names Ohmic lists only the parameters that the netlist gives |
-| 13.5.83 | `sndparam sndprint` | Sound files | missing | An error; `wrdata` writes the samples as text |
+| 13.5.83 | `sndparam sndprint` | Sound files | left out | An error. Sound files need a reader and a writer of their formats, and few circuits use them; `wrdata` writes the samples as text |
 | 13.5.85 | `snload snsave` | A run that goes on another day | different | The file has another format, and digital parts, lines and Verilog are errors. ngspice loads one only before any other circuit |
 | 13.5.87 | `source` | Another file | same |  |
 | 13.5.88 | `sp` | Scattering parameters | same |  |
@@ -863,15 +863,15 @@ and what becomes of its example netlists in [another list](ngspice-examples.md).
 | 13.7 | `sim_status` | Whether the last analysis failed | same |  |
 | 13.7 | `sourcepath` | Folders for `source` | same |  |
 | 13.7 | `specwindow` | Window of a spectrum | same |  |
-| 13.7 | `specwindow=gaussian`, `specwindoworder` | Another window | missing | An error |
+| 13.7 | `specwindow=gaussian`, `specwindoworder` | A window with the shape of a normal distribution | better | A wave keeps its amplitude; ngspice is wrong by 0.7 % for the order 2 and by 4 % for 4, and by other factors in `spec` |
 | 13.7 | `sqrnoise` | Squares of noise | same |  |
 | 13.7 | `units` | Angles in degrees | same |  |
 | 13.7 | `wr_singlescale wr_vecnames` | Shape of `wrdata` | same |  |
 | 13.7 | `auto_bridge` | 0 takes the bridges between analog and digital parts away, so that such a node is an error | same |  |
 | 13.7 | `digital_delay_type` | Whether gates swallow short pulses | same |  |
 | 13.7 | `enable_noisy_r` | Noise of resistances that are expressions | same |  |
-| 13.7 | `measoutfile` | A file for measurements | missing | A warning |
-| 13.7 | `modelcard` | Another name for `.model` | missing | A warning |
+| 13.7 | `measoutfile` | A file for the results of `.meas` in the netlist | different | The file has only a line for each result |
+| 13.7 | `modelcard` | Another name for `.model` | left out | A warning. A netlist with statements of other names would be readable for no other program |
 | 13.7 | `no_auto_gnd` | `gnd` is no longer ground | left out | A warning. ngspice obeys it only in its file `.spiceinit`, before a netlist is read, and Ohmic reads no such file. Give the node another name |
 | 13.7 | `nopadding` | Raw files without filling | missing | A warning |
 | 13.7 | `noparse` | A netlist that is only read | missing | A warning |
@@ -882,11 +882,11 @@ and what becomes of its example netlists in [another list](ngspice-examples.md).
 | 13.7 | `plainlet` | `let` without expressions | missing | A warning |
 | 13.7 | `plainwrite` | `write` without expressions | missing | A warning |
 | 13.7 | `rsdiode` | A resistance for all diodes | missing | A warning |
-| 13.7 | `strict_errorhandling` | Ends at the first error | missing | A warning |
-| 13.7 | `subend` | Another name for `.ends` | missing | A warning |
-| 13.7 | `subinvoke` | Another letter for `x` | missing | A warning |
-| 13.7 | `substart` | Another name for `.subckt` | missing | A warning |
-| 13.7 | `wr_onespace` | One space between numbers | missing | A warning |
+| 13.7 | `strict_errorhandling` | Ends at the first error | different | Always so: Ohmic runs no netlist with an error, and ends with the exit code 2 |
+| 13.7 | `subend` | Another name for `.ends` | left out | A warning. A netlist with statements of other names would be readable for no other program |
+| 13.7 | `subinvoke` | Another letter for `x` | left out | A warning. A netlist with statements of other names would be readable for no other program |
+| 13.7 | `substart` | Another name for `.subckt` | left out | A warning. A netlist with statements of other names would be readable for no other program |
+| 13.7 | `wr_onespace` | One space between numbers | better | As in the manual, between all columns; ngspice changes only the line with the names |
 | 13.7 | `xtrtol` | `trtol` with code models | missing | A warning |
 
 ## Variables of the terminal and of drawings
