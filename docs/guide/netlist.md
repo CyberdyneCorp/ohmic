@@ -130,7 +130,7 @@ lists the parameters of each.
 | Expression source | `B1 + - v={expression}` or `i={expression}` |
 | GaAs transistor of PSpice | `B1 d g s model [area] [m= temp= dtemp=]`, in [netlists for PSpice](dialects.md) only; see [GASFET](#gaas-transistors-of-pspice) |
 | Switch | `S1 a b c+ c- model [on\|off]`, `W1 a b Vname model [on\|off]`. The last word is the state it starts from, which counts between the two thresholds |
-| Diode | `D1 anode cathode model [area] [pj=]`; `D1 anode cathode tj model thermal` with `rth0` and `cth0` on the card heats itself, and `tj` is its rise in kelvin; at level 3 also `w= l=`, which together give area and perimeter |
+| Diode | `D1 anode cathode model [area] [pj=]`; `D1 anode cathode tj model thermal` with `rth0` and `cth0` on the card heats itself, and `tj` is its rise in kelvin. Its junction capacitance stays as it is where heat has brought the built-in potential to zero, near 1100 K. At level 3 also `w= l=`, which together give area and perimeter |
 | Bipolar transistor | `Q1 c b e [substrate [temperature]] model [area]` |
 | JFET | `J1 d g s model [area]` |
 | MESFET | `Z1 d g s model [area] [m= off ic=vds,vgs]`; at levels 2 to 4 `Z1 d g s model w= l= [m= ts= td= dtemp=]` |

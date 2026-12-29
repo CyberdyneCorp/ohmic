@@ -35,6 +35,22 @@ fn a_diode_heats_itself() {
     }
 }
 
+/// Above about 1080 K the built-in potential of the junction would be negative, but it still
+/// conducts. The numbers are those of ngspice 47 in the manner of `examples/soa`.
+#[test]
+fn a_very_hot_diode_still_follows_its_laws() {
+    for capacitance in ["0", "100p"] {
+        let result = run(&format!(
+            "v1 1 0 0.8\nd1 1 0 tj dm thermal\nrtj tj 0 100\n\
+             .model dm d(rs=200m rth0=1e6 cjo={capacitance})\n.dc v1 0.8 2 0.02"
+        ));
+        for (name, expected) in [("v(tj)", 1999.572_50), ("i(v1)", -9.999_862_71)] {
+            let value = last(&result, name);
+            assert!((value - expected).abs() < 1e-3 * expected.abs(), "{name}: {value}");
+        }
+    }
+}
+
 /// The power flows into the thermal resistance and capacitance.
 #[test]
 fn heat_is_stored() {

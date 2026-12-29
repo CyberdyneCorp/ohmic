@@ -29,7 +29,7 @@ const STEP: f64 = 0.01;
 const WARMING: f64 = 1.05;
 
 /// How far the search for the range of the laws goes, in kelvin.
-const RANGE: [f64; 2] = [50.0, 2000.0];
+const RANGE: [f64; 2] = [50.0, 5000.0];
 
 /// The steps of that search.
 const SEARCH: f64 = 25.0;
@@ -48,6 +48,8 @@ pub(crate) struct WarmDiode {
     lead: Option<Lead>,
     /// Temperatures between which the parameters of the card make sense.
     range: [f64; 2],
+    /// The same for the depletion layers, which end earlier. Beyond that they stay as they are.
+    range_of_layers: [f64; 2],
 }
 
 /// The series resistance.
@@ -116,34 +118,36 @@ impl WarmDiode {
             leak: Flow::storing(layout, rise, &[rise]),
             lead,
             range: [0.0; 2],
+            range_of_layers: [0.0; 2],
             cold,
         };
         diode.refresh()?;
         Ok(diode)
     }
 
-    /// Finds the range of temperatures around that of the element.
+    /// Finds the ranges of temperatures around that of the element.
     fn refresh(&mut self) -> SimResult<()> {
         if self.cold.card.heat_resistance <= 0.0 {
             let message = "a diode with `thermal` needs `rth0` above zero in its model";
             return Err(device_error(&self.cold.name, message));
         }
         self.cold.refresh()?;
-        let start = self.cold.temperature.kelvin();
-        let holds =
-            |kelvin: &f64| (RANGE[0]..RANGE[1]).contains(kelvin) && self.law_at(*kelvin).is_ok();
-        let last = |step: f64| {
-            let path = (1..).map(|count| start + step * f64::from(count));
-            path.take_while(holds).last().unwrap_or(start)
-        };
-        self.range = [last(-SEARCH), last(SEARCH)];
+        let own = self.cold.temperature.kelvin();
+        self.range_of_layers = range_around(own, |kelvin| self.law_with(own, kelvin).is_ok());
+        self.range = range_around(own, |kelvin| self.law_at(kelvin).is_ok());
         Ok(())
     }
 
     fn law_at(&self, kelvin: f64) -> SimResult<DiodeLaw> {
+        let [least, most] = self.range_of_layers;
+        self.law_with(kelvin, kelvin.clamp(least, most))
+    }
+
+    /// The equations with the depletion layers at a temperature of their own.
+    fn law_with(&self, kelvin: f64, layers: f64) -> SimResult<DiodeLaw> {
         let mut temperature = self.cold.temperature;
         temperature.set("temp", kelvin - CELSIUS);
-        self.cold.card.at(&self.cold.name, &temperature, self.cold.size)
+        self.cold.card.with_layers_at(&self.cold.name, &temperature, layers, self.cold.size)
     }
 
     /// The equations when the junction is `rise` above the element.
@@ -195,6 +199,16 @@ impl WarmDiode {
         let lead = self.lead_at(cx, &laws, rise).map_or(0.0, |[_, power]| power.value);
         current.value * volts + lead
     }
+}
+
+/// How far from `start` something holds in both directions.
+fn range_around(start: f64, holds: impl Fn(f64) -> bool) -> [f64; 2] {
+    let last = |step: f64| {
+        let path = (1..).map(|count| start + step * f64::from(count));
+        let within = path.take_while(|kelvin| (RANGE[0]..RANGE[1]).contains(kelvin));
+        within.take_while(|kelvin| holds(*kelvin)).last().unwrap_or(start)
+    };
+    [last(-SEARCH), last(SEARCH)]
 }
 
 impl DeviceModel for WarmDiode {
