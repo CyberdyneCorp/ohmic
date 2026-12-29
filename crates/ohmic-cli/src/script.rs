@@ -114,11 +114,7 @@ impl ScriptRun {
             let measures = measures.map(open).transpose().map_err(Failure::usage)?;
             return Ok(After::Analyses(Box::new(session), failed, measures));
         }
-        if measures.is_some() {
-            console.warning(
-                "`measoutfile` has no effect: the analyses of the netlist do not run after the script",
-            );
-        }
+        self.warn_of_idle_settings(measures.is_some(), console);
         if !report.simulated {
             console.error(
                 "the script ran no simulation, and the netlist has no `.print` or similar \
@@ -133,6 +129,20 @@ impl ScriptRun {
             );
         }
         Ok(After::Stop(failed))
+    }
+
+    /// Names the settings for analyses of the netlist, which do not run after this script.
+    fn warn_of_idle_settings(&mut self, has_measure_file: bool, console: &mut Console) {
+        let tells =
+            |session: Session| session.deck().shows_usage || session.deck().shown_seed.is_some();
+        let reason = "the analyses of the netlist do not run after the script";
+        if self.simulator.session().is_ok_and(tells) {
+            let hint = "`rusage` shows what those of the script took";
+            console.warning(&format!("`acct` and `seedinfo` have no effect: {reason}; {hint}"));
+        }
+        if has_measure_file {
+            console.warning(&format!("`measoutfile` has no effect: {reason}"));
+        }
     }
 }
 

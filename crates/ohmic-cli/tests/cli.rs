@@ -1176,4 +1176,5 @@ fn a_file_for_measurements_needs_analyses_and_permission() {
     std::fs::write(&deck, alone).unwrap();
     let ran = ohmic(&["run", &deck]);
     assert!(ran.stderr.contains("`measoutfile` has no effect"), "{}", ran.stderr);
+    assert!(ran.stderr.contains("`acct` and `seedinfo` have no effect"), "{}", ran.stderr);
 }
