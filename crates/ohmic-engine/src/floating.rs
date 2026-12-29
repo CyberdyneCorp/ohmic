@@ -57,7 +57,7 @@ pub(crate) fn find(
     ties.look(circuit, conditions, solution);
     let mut nudged = solution.clone();
     for &node in parts.iter().flatten() {
-        nudged.x[node] += NUDGE;
+        nudged.x[node] += NUDGE * topology.unknowns[node].size.value;
     }
     ties.look(circuit, conditions, &nudged);
     if ties.floating(&parts).is_empty() {

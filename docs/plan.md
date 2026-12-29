@@ -331,8 +331,11 @@ simulation checks, and voltages and charges on the drawings. Comments in the Mar
 
 ### Devices from other crates
 
-Every unknown is a voltage or a current to the engine, so a device with a charge or a temperature has to scale it ([guide](library/devices.md)). Open: a
-size or a tolerance of its own for an unknown and its equation in `Layout` ([issue 54](https://github.com/CyberdyneCorp/ohmic/issues/54)).
+A device can give its unknowns and their equations a size of their own ([guide](library/devices.md#other-unknowns)). Open:
+
+- Natures of Verilog-A with an `abstol` of their own do not use it. Nor do the temperatures of the devices of Ohmic, which gain nothing: a power MOSFET, a
+  HiSIM_HV transistor and a diode that heat themselves took as many iterations with a size as without.
+- Direct solutions scale the rows of a large matrix and not its columns, so a tiny unknown gets rounding errors of the voltages in one solution. Newton's method removes them.
 
 ### Coverage of the ngspice manual
 

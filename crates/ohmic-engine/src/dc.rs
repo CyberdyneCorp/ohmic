@@ -60,14 +60,12 @@ impl Trail {
         };
         let options = &circuit.options;
         let is_smooth = circuit.topology.unknowns.iter().enumerate().skip(1).all(|(row, info)| {
-            let floor = match info.kind {
-                UnknownKind::Voltage => options.vntol,
-                UnknownKind::Current => options.abstol,
-                UnknownKind::Digital | UnknownKind::Number => return false,
-            };
+            if matches!(info.kind, UnknownKind::Digital | UnknownKind::Number) {
+                return false;
+            }
             let (change, before) = (a[row] - b[row], b[row] - c[row]);
             (change - before).abs()
-                <= SMOOTH_BEND * change.abs() + options.reltol * a[row].abs() + floor
+                <= SMOOTH_BEND * change.abs() + options.reltol * a[row].abs() + info.floor(options)
         });
         if is_smooth {
             for (value, ((a, b), c)) in x.iter_mut().zip(a.iter().zip(b).zip(c)) {

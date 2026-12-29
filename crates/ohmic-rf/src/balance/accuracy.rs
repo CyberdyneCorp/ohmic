@@ -75,7 +75,7 @@ pub(super) fn estimate(
     state: &State,
     fine: &Grid,
 ) -> SimResult<Accuracy> {
-    let harmonics = Harmonics::new(fine);
+    let harmonics = Harmonics::new(fine, &balance.circuit.circuit().topology);
     let kept = Kept::new(balance, fine);
     let samples = sample(balance, state, fine, &harmonics, &kept)?;
     let mut linearised = Linearised::new(balance.circuit, harmonics);
@@ -149,7 +149,7 @@ pub(super) fn check_digits(balance: &mut Balance<'_>, state: &State) -> SimResul
     let allowed: Vec<f64> = (1..topology.unknowns.len())
         .map(|unknown| {
             let values = state.points.iter().map(|point| point.x[unknown].abs());
-            tolerances.of_unknown(topology.unknowns[unknown].kind, values.fold(0.0, f64::max))
+            tolerances.of_unknown(&topology.unknowns[unknown], values.fold(0.0, f64::max))
         })
         .collect();
     let (mut errors, _) = residual(&balance.linearised.harmonics, &samples);
@@ -200,8 +200,8 @@ fn scales(balance: &Balance<'_>, state: &State) -> Vec<f64> {
         let values = || state.points.iter().map(|point| point.x[unknown]);
         let swing =
             values().fold(f64::NEG_INFINITY, f64::max) - values().fold(f64::INFINITY, f64::min);
-        let kind = circuit.topology.unknowns[unknown].kind;
-        tolerances.of_unknown(kind, 0.5 * swing) / tolerances.relative
+        let info = &circuit.topology.unknowns[unknown];
+        tolerances.of_unknown(info, 0.5 * swing) / tolerances.relative
     };
     (1..circuit.topology.unknowns.len()).map(scale).collect()
 }
@@ -226,9 +226,7 @@ fn sample(
     harmonics: &Harmonics,
     kept: &Kept,
 ) -> SimResult<Vec<Sample>> {
-    let signals = balance.linearised.pattern.size;
-    let mut values = vec![0.0; signals * fine.len()];
-    harmonics.transform.synthesise(&kept.embed(&state.components), &mut values);
+    let values = harmonics.synthesise(&kept.embed(&state.components));
     let [first, second] = fine.counts();
     let coarse = balance.grid.counts()[0];
     let mut points = Vec::with_capacity(fine.len());

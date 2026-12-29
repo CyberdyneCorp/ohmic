@@ -272,11 +272,11 @@ impl<'a> Shooter<'a> {
 
     /// Whether a swing of the observed quantity is more than its tolerance.
     fn moves(&self, swing: f64, size: f64) -> bool {
-        let floor = match self.request.observed {
-            ohmic_device::Probe::Voltage(_) => self.accuracy.voltage,
-            ohmic_device::Probe::Current(_) => self.accuracy.current,
+        let row = match self.request.observed {
+            ohmic_device::Probe::Voltage([plus, minus]) if plus.is_ground() => minus,
+            ohmic_device::Probe::Voltage([node, _]) | ohmic_device::Probe::Current(node) => node,
         };
-        swing > 10.0 * (self.accuracy.relative * size + floor)
+        swing > 10.0 * self.accuracy.of_unknown(&self.circuit.topology.unknowns[row.index()], size)
     }
 
     fn probe_size(&self) -> f64 {
@@ -426,11 +426,11 @@ impl<'a> Shooter<'a> {
             }
         };
         for (row, info) in self.circuit.topology.unknowns.iter().enumerate().skip(1) {
-            let allowed = self.closure.of_unknown(info.kind, sizes.unknowns[row]);
+            let allowed = self.closure.of_unknown(info, sizes.unknowns[row]);
             consider(row, correction.end[row].abs() / allowed);
         }
         for (&row, scale) in self.states.rows.iter().zip(&self.states.scale) {
-            let floor = self.closure.of_unknown(self.circuit.topology.unknowns[row].kind, 0.0);
+            let floor = self.closure.of_unknown(&self.circuit.topology.unknowns[row], 0.0);
             let allowed = self.closure.relative * sizes.charges[row] + scale * floor;
             consider(row, correction.charges[row].abs() / allowed);
         }
@@ -573,7 +573,7 @@ impl<'a> Shooter<'a> {
         let unknowns = self.circuit.topology.unknowns.iter();
         let allowed: Vec<f64> = unknowns
             .zip(&sizes.unknowns)
-            .map(|(info, &size)| self.accuracy.of_unknown(info.kind, size))
+            .map(|(info, &size)| self.accuracy.of_unknown(info, size))
             .collect();
         let mut start: Option<[Column; 2]> = None;
         for _ in 0..LIGHT_PERIODS {
@@ -668,7 +668,7 @@ impl<'a> Shooter<'a> {
         let sizes = trace.sizes();
         let unknowns = self.circuit.topology.unknowns.iter().enumerate().skip(1);
         let others = unknowns.filter_map(|(at, info)| {
-            let floor = self.accuracy.of_unknown(info.kind, sizes.unknowns[at]);
+            let floor = self.accuracy.of_unknown(info, sizes.unknowns[at]);
             common_harmonic(&spectrum, |row| row[at].norm(), floor)
         });
         Ok(others.chain(observed).reduce(common_divisor).filter(|&parts| parts > 1))
@@ -724,7 +724,7 @@ fn moves(topology: &Topology, accuracy: &Tolerances, points: &[Point]) -> Vec<(f
         let least = values(unknown).fold(f64::INFINITY, f64::min);
         let most = values(unknown).fold(f64::NEG_INFINITY, f64::max);
         // A smaller swing is none.
-        let floor = accuracy.of_unknown(info.kind, least.abs().max(most.abs()));
+        let floor = accuracy.of_unknown(info, least.abs().max(most.abs()));
         let swing = (most - least).max(10.0 * floor);
         let before = values(unknown).next_back().into_iter().chain(values(unknown));
         for (largest, (value, before)) in moves.iter_mut().zip(values(unknown).zip(before)) {

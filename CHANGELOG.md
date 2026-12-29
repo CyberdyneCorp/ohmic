@@ -28,6 +28,8 @@ the crates. All crates have the same version.
   [the guide](docs/guide/verilog-a.md#modules-inside-modules). They work in all analyses, and `.step`, `.sens` and `alter` reach their parameters through the
   module around them.
 - `.pss`, `.hb` and `.pnoise` for elements of a `.vams` file with modules inside modules, if nothing in them is digital.
+- For programs in Rust: `Layout::set_size` says how large an unknown and its equation usually are, for devices whose unknown is a charge or a temperature. All
+  tolerances follow, see [the guide](docs/library/devices.md#other-unknowns).
 - MOSFETs of level 68: HiSIM2 2.8.0 of Hiroshima University and STARC, with bins, a doped channel, non-quasi-static charges, gate and substrate
   networks and noise, in the new crate `ohmic-hisim`.
 - MOSFETs of level 73: HiSIM_HV 2.2.0 of the same authors, for high voltages, with the drift region, self-heating, and nodes for the substrate and the
@@ -45,6 +47,8 @@ the crates. All crates have the same version.
   for each reason. It was `SimError::Request` with a text. Code that looked for words in that text matches on the case now. The solvers of
   `ohmic-rf` name no statements of a netlist any more; messages for netlists are as before.
 - For programs in Rust: `SimWarning::Failure`, `RemarkKind::Failure` and `Notice::Failure` are new, and so are cases to handle in a `match`.
+- For programs in Rust: `UnknownInfo` has a field `size`, and `UnknownInfo::new` makes one of the usual size. It and `Topology` are no longer `Eq`. A type that
+  implements `Layout` needs `set_size`. `Tolerances::of_unknown` and `of_equation` of `ohmic-rf` take the `UnknownInfo` in place of its kind.
 - Digital modules save less at each step, only what has changed of the events that are planned.
 
 ### Fixed

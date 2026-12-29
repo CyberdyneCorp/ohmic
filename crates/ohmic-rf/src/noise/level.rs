@@ -103,7 +103,7 @@ impl Level {
         let omega = std::f64::consts::TAU * folding.output;
         let observed = Observed { output: &task.output, turns };
         let course = adjoint.transfers(samples, &circuit.topology, omega, observed, cancel)?;
-        let found = density(samples, &course, folding, circuit.options.temperature);
+        let found = density(samples, &course, folding, circuit);
         let (gain, largest_gain) = task.input.as_ref().map_or((0.0, 0.0), |input| {
             let harmonic = task.request.input_harmonic - folding.harmonic as i32;
             (gain(samples, &course, input, harmonic), largest_gain(samples, &course, input))
@@ -124,7 +124,7 @@ impl Level {
         let errors = phase_errors(samples, &course);
         let at = |&output: &f64| {
             let folding = Folding { output, fundamental: task.fundamental, harmonic: 0, slowest };
-            let mut found = density(samples, &course, &folding, circuit.options.temperature);
+            let mut found = density(samples, &course, &folding, circuit);
             // The noise is in proportion to the square of the vector.
             let total = found.total();
             found

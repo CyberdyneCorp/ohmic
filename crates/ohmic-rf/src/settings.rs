@@ -1,7 +1,7 @@
 //! Tolerances and limits that both methods share.
 
 use ohmic_base::{PeriodicFailure, PeriodicSize, SimResult};
-use ohmic_device::{Circuit, GateChargeModel, Options, Recall, UnknownKind};
+use ohmic_device::{Circuit, GateChargeModel, Options, Recall, UnknownInfo, UnknownKind};
 
 /// The tolerances inside a period as a share of those the user asks for.
 ///
@@ -30,26 +30,26 @@ impl Tolerances {
         Self { relative: options.reltol, voltage: options.vntol, current: options.abstol }
     }
 
-    /// The error allowed for an unknown whose largest value is `size`.
+    /// The error allowed for an unknown whose largest value is `most`.
     #[must_use]
-    pub fn of_unknown(&self, kind: UnknownKind, size: f64) -> f64 {
-        let floor = match kind {
+    pub fn of_unknown(&self, info: &UnknownInfo, most: f64) -> f64 {
+        let floor = match info.kind {
             UnknownKind::Voltage | UnknownKind::Digital | UnknownKind::Number => self.voltage,
             UnknownKind::Current => self.current,
         };
-        self.relative * size + floor
+        self.relative * most + floor * info.size.value
     }
 
     /// The error allowed in the equation of an unknown, where currents or
     /// voltages of the total size `flow` meet. The equation of a node sums
     /// currents, that of a branch voltages.
     #[must_use]
-    pub fn of_equation(&self, kind: UnknownKind, flow: f64) -> f64 {
-        let floor = match kind {
+    pub fn of_equation(&self, info: &UnknownInfo, flow: f64) -> f64 {
+        let floor = match info.kind {
             UnknownKind::Voltage | UnknownKind::Digital | UnknownKind::Number => self.current,
             UnknownKind::Current => self.voltage,
         };
-        self.relative * flow + floor
+        self.relative * flow + floor * info.size.equation
     }
 }
 
@@ -134,14 +134,21 @@ pub fn check_storage(circuit: &Circuit, points: usize) -> SimResult<()> {
 
 #[cfg(test)]
 mod tests {
+    use ohmic_device::UnknownSize;
+
     use super::*;
 
     #[test]
     fn floors_follow_the_unit() {
         let tolerances = Tolerances { relative: 0.1, voltage: 2.0, current: 3.0 };
-        assert_eq!(tolerances.of_unknown(UnknownKind::Voltage, 10.0), 3.0);
-        assert_eq!(tolerances.of_unknown(UnknownKind::Current, 10.0), 4.0);
-        assert_eq!(tolerances.of_equation(UnknownKind::Voltage, 10.0), 4.0);
-        assert_eq!(tolerances.of_equation(UnknownKind::Current, 10.0), 3.0);
+        let mut node = UnknownInfo::new("a".to_owned(), UnknownKind::Voltage);
+        let branch = UnknownInfo::new("v1".to_owned(), UnknownKind::Current);
+        assert_eq!(tolerances.of_unknown(&node, 10.0), 3.0);
+        assert_eq!(tolerances.of_unknown(&branch, 10.0), 4.0);
+        assert_eq!(tolerances.of_equation(&node, 10.0), 4.0);
+        assert_eq!(tolerances.of_equation(&branch, 10.0), 3.0);
+        node.size = UnknownSize { value: 0.5, equation: 0.25 };
+        assert_eq!(tolerances.of_unknown(&node, 10.0), 2.0);
+        assert_eq!(tolerances.of_equation(&node, 10.0), 1.75);
     }
 }

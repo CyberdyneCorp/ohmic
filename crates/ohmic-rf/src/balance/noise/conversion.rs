@@ -47,8 +47,7 @@ impl Conversion {
         }
         let transform = &linearised.harmonics.transform;
         let times = transform.times();
-        let [currents, charges] = [&linearised.conductances, &linearised.capacitances]
-            .map(|values| transform.coefficients(values));
+        let [currents, charges] = linearised.coefficients();
         let entry = |(varying, means): (&Option<usize>, &[f64; 2])| match varying {
             Some(at) => Entry::Varying(
                 [&currents, &charges].map(|values| values[at * times..][..times].to_vec()),

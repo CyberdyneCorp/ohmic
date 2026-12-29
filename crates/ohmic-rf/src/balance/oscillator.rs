@@ -107,9 +107,10 @@ pub(super) fn follow(
 fn push(circuit: &Circuit, rest: &mut Point) {
     let unknowns = &circuit.topology.unknowns;
     let voltages = || (1..unknowns.len()).filter(|&k| unknowns[k].kind == UnknownKind::Voltage);
-    let largest = voltages().map(|k| rest.x[k].abs()).fold(1.0, f64::max);
+    let size = |k: usize| unknowns[k].size.value;
+    let largest = voltages().map(|k| rest.x[k].abs() / size(k)).fold(1.0, f64::max);
     for k in voltages() {
-        rest.x[k] += PUSH * largest * (2.0 * (k as f64 * GOLDEN).fract() - 1.0);
+        rest.x[k] += size(k) * (PUSH * largest * (2.0 * (k as f64 * GOLDEN).fract() - 1.0));
     }
 }
 

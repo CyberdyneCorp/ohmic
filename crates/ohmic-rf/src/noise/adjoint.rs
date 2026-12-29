@@ -88,7 +88,7 @@ impl Adjoint {
         let mut run = Backwards { samples, solvers: &mut self.solvers, cancel };
         let zero = vec![Complex64::ZERO; observed.output.len()];
         let first = run.period(&zero, Some(observed))?;
-        let sizes = sizes(&first);
+        let sizes = sizes(&first, topology);
         let mut end = last(first);
         run.close(&mut end, &sizes)?;
         run.period(&end, Some(observed))
@@ -114,7 +114,7 @@ impl Adjoint {
         // of what else is in this guess dies out.
         let guess: Vec<Complex64> = flow.iter().map(|&rate| rate.into()).collect();
         let first = run.period(&guess, None)?;
-        let mut sizes = sizes(&first);
+        let mut sizes = sizes(&first, topology);
         let mut vector = last(first);
         let product = normalise(&mut vector, flow)?;
         // In other units the condition on the product would hide the rest of the
@@ -294,12 +294,17 @@ fn last(mut course: Vec<Vec<Complex64>>) -> Vec<Complex64> {
 }
 
 /// The largest size of every unknown over the period.
-fn sizes(course: &[Vec<Complex64>]) -> Vec<f64> {
+///
+/// A transfer belongs to an equation. What is little beside others shows in the unit of
+/// this equation: one in units of 1e-15 has transfers that are 1e15 times larger.
+fn sizes(course: &[Vec<Complex64>], topology: &Topology) -> Vec<f64> {
     let count = course.first().map_or(0, Vec::len);
     let size = |at: usize| course.iter().map(|values| values[at].norm()).fold(0.0, f64::max);
-    let sizes: Vec<f64> = (0..count).map(size).collect();
+    let unit = |at: usize| topology.unknowns[at + 1].size.equation;
+    let sizes: Vec<f64> = (0..count).map(|at| size(at) * unit(at)).collect();
     let largest = sizes.iter().copied().fold(f64::MIN_POSITIVE, f64::max);
-    sizes.into_iter().map(|size| size.max(FLOOR * largest)).collect()
+    let sizes = sizes.into_iter().enumerate();
+    sizes.map(|(at, size)| size.max(FLOOR * largest) / unit(at)).collect()
 }
 
 /// How much the product of the phase vector with the rates of the charges, which
