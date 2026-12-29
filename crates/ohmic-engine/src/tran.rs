@@ -366,7 +366,8 @@ impl<'a> March<'a> {
         let limits = window.limits();
         let derivatives = damped_derivatives(circuit);
         Self {
-            history: History::new(&solution.x, &charge, window.longest),
+            history: History::new(&solution.x, &charge, window.longest)
+                .with_sizes(circuit.topology.equation_sizes()),
             formula: Formula::new(
                 charge.len(),
                 derivatives.iter().map(|(row, _)| row.index()).collect(),

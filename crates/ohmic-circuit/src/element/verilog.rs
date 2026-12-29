@@ -246,8 +246,9 @@ impl Elaborator {
             _ => format!("`{name}` with {width} bits"),
         };
         let all = || ports.iter().map(shown).collect::<Vec<_>>().join(", ");
-        if count == 0 {
-            let message = format!("the module `{}` has no ports", design.name());
+        if count == 0 && !nodes.words.is_empty() {
+            let message =
+                format!("the module `{}` has no ports, so no nodes belong here", design.name());
             self.scopes.error(code::WRONG_PORTS, message, parts.span);
             return None;
         }
@@ -353,6 +354,7 @@ impl Elaborator {
         let sources = self.scopes.modules.sources(module);
         let (scope, span) = (parts.scope, parts.span);
         let models = design.models().cloned();
+        let is_digital = design.is_digital();
         let instance = VerilogInstance { name: parts.name.clone(), design, sources, pins };
         if let Some(models) = models {
             let terminals: Vec<Unknown> = terminals.into_iter().flatten().collect();
@@ -360,7 +362,9 @@ impl Elaborator {
         } else {
             self.register(self.module_info(&parts), &parts.name)?;
         }
-        self.add_module(instance, span, scope, behind);
+        if is_digital {
+            self.add_module(instance, span, scope, behind);
+        }
         Some(())
     }
 

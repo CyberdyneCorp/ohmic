@@ -1,0 +1,34 @@
+An op-amp 741 with a gain of 2, limited by its slew rate
+* opamp741.va has the amplifier. A step of 5 V asks for more than it can follow, and a small
+* signal shows its bandwidth.
+*
+* Expected:
+*   offset       = 2 * 1 mV      = 2 mV at the output, while the input is 0 V
+*   output       = 2 * 5 V       = 10 V, and the offset
+*   slew rate    = 0.5 V/us, so that 2 V to 8 V take 12 us
+*   bandwidth    = 1 MHz / 2     = 0.5 MHz
+*
+* Try: ohmic run examples/opamp741_amplifier.cir
+
+.hdl "opamp741.va"
+.model m741 opamp741
+
+Vcc vcc 0   15
+Vee vee 0   -15
+Vin in  0   pulse(0 5 10u 100n 100n 60u 140u) ac 1
+Rf  out inm 10k
+Rg  inm 0   10k
+Rl  out 0   10k
+N1  in inm out vcc vee m741
+
+.tran 0.2u 140u 0 0.2u
+.ac dec 50 1 100meg
+.meas tran offset find v(out) at=5u
+.meas tran top    find v(out) at=65u
+.meas tran t_up   trig v(out) val=2 rise=1 targ v(out) val=8 rise=1
+.meas tran t_down trig v(out) val=8 fall=1 targ v(out) val=2 fall=1
+.meas tran slew   param='6/t_up'
+.meas ac bandwidth when vdb(out)=3.0103 fall=1
+.print tran v(in) v(out)
+.print ac v(out)
+.end

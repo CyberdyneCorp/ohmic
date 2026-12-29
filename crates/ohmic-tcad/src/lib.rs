@@ -1,8 +1,9 @@
 //! Physical simulation of semiconductor devices.
 //!
-//! A `.model` of the type `numd` describes a diode or a resistor, and one of the type
-//! `nbjt` a bipolar transistor, by its mesh, its doping and its materials, in the format of CIDER. The equations of its inside are
-//! solved with those of the circuit. `DESIGN.md` has the equations, the decisions
+//! A `.model` of the type `numd` describes a diode or a resistor, one of the type `nbjt` a
+//! bipolar transistor, and one of the type `numos` a MOSFET, by its mesh, its doping and its materials, in the format of
+//! CIDER, in one or in two dimensions. The equations of its inside are solved with those of
+//! the circuit. `DESIGN.md` has the equations, the decisions
 //! and what is still missing.
 //!
 //! The crate lies above [`ohmic_models`]. [`KINDS`] are the types of model cards
@@ -14,10 +15,12 @@ mod device;
 mod doping;
 mod field;
 mod flux;
+mod local;
 mod material;
 mod mesh;
 mod mobility;
 mod names;
+mod plane;
 mod regions;
 mod solve;
 mod spacing;
@@ -36,6 +39,7 @@ use card::Card;
 use description::{Description, Shape};
 use device::Device;
 use names::FILE_NUMBERS;
+use plane::{Kind, Section};
 
 /// The types of model cards with a physical description.
 pub const KINDS: [&str; 3] = ["numd", "nbjt", "numos"];
@@ -71,40 +75,48 @@ pub fn with_file(card: &str, numbers: &[f64]) -> String {
 /// Reads a card with a physical description. Every parameter whose value is a text is
 /// one card of it, in order. Returns what has no effect.
 pub fn check(card: &ModelCard) -> Result<Vec<Problem>, Problem> {
-    read(card).map(|reading| reading.remarks)
+    read(card).map(|(_, remarks)| remarks)
 }
 
-/// What a card says.
-struct Reading {
-    shape: Shape,
-    description: Description,
-    /// What has no effect.
-    remarks: Vec<Problem>,
+/// Parameters of elements that change nothing, and why.
+const WITHOUT_EFFECT: [(&str, &str); 2] = [
+    ("off", "a numerical device always starts at equilibrium"),
+    ("l", "the mesh of the model has the length of the channel"),
+];
+
+/// A device that a card describes.
+#[derive(Clone)]
+enum Reading {
+    Line(Shape, Arc<Description>),
+    Plane(Kind, Arc<Section>),
 }
 
-fn read(card: &ModelCard) -> Result<Reading, Problem> {
+/// Returns also what has no effect.
+fn read(card: &ModelCard) -> Result<(Reading, Vec<Problem>), Problem> {
     let whole = |message: String| Problem { card: None, message };
-    let shape = match card.kind.as_str() {
-        "numd" => Shape::Diode,
-        "nbjt" => Shape::Transistor,
-        kind => {
-            return Err(whole(format!(
-                "numerical models of the type `{kind}` are not supported yet"
-            )));
-        }
+    let (shape, kind) = match card.kind.as_str() {
+        "numd" => (Some(Shape::Diode), Kind::Diode),
+        "nbjt" => (Some(Shape::Transistor), Kind::Transistor),
+        _ => (None, Kind::FieldEffect),
     };
-    if let Some(level) = card.params.number("level").filter(|level| *level != 1.0) {
-        return Err(whole(format!(
-            "`level` = {level} is not supported yet; a `{}` has one dimension, which is level 1",
-            card.kind
-        )));
-    }
     let texts = card.params.iter().filter_map(|(_, value)| match value {
         ParamValue::Text(text) => Some(text.as_str()),
         _ => None,
     });
-    let (description, remarks) = Description::read(shape, texts)?;
-    Ok(Reading { shape, description, remarks })
+    let level = card.params.number("level").unwrap_or(1.0);
+    // A MOSFET always has two dimensions. As in ngspice, its level is of no interest.
+    if let Some(shape) = shape.filter(|_| level == 1.0) {
+        let (description, remarks) = Description::read(shape, texts)?;
+        Ok((Reading::Line(shape, Arc::new(description)), remarks))
+    } else if shape.is_none() || level == 2.0 {
+        let (section, remarks) = Section::read(kind.contacts(), texts)?;
+        Ok((Reading::Plane(kind, Arc::new(section)), remarks))
+    } else {
+        Err(whole(format!(
+            "`level` = {level} is not supported; a `{}` has level 1 for one dimension or 2 for two",
+            card.kind
+        )))
+    }
 }
 
 /// Builds elements whose card [`is_numerical`], and sets their temperature.
@@ -121,32 +133,46 @@ pub fn build(
         return Ok(Vec::new());
     }
     layout.hide_the_rest();
-    let mut known: HashMap<*const ModelCard, (Shape, Arc<Description>)> = HashMap::new();
-    let mut devices = Vec::with_capacity(elements.len());
+    let mut known: HashMap<*const ModelCard, Reading> = HashMap::new();
+    let (mut lines, mut planes) = (Vec::new(), Vec::new());
     for spec in elements {
         layout.begin_device();
         let card = required_card(spec, &KINDS)?;
-        let (shape, description) = if let Some(known) = known.get(&Arc::as_ptr(card)) {
+        let reading = if let Some(known) = known.get(&Arc::as_ptr(card)) {
             known.clone()
         } else {
             let fail = |problem: Problem| {
                 device_error(&spec.name, format!("model `{}`: {}", card.name, problem.message))
             };
-            let Reading { shape, description, .. } = read(card).map_err(fail)?;
-            let read = (shape, Arc::new(description));
-            known.insert(Arc::as_ptr(card), read.clone());
-            read
+            let (reading, _) = read(card).map_err(fail)?;
+            known.insert(Arc::as_ptr(card), reading.clone());
+            reading
         };
-        if spec.params.get("off").is_some() {
-            warnings.push(BuildWarning {
-                instance: spec.name.clone(),
-                model: None,
-                parameter: "off".to_owned(),
-                message: "`off` has no effect: a numerical device always starts at equilibrium"
-                    .to_owned(),
-            });
+        for (name, reason) in WITHOUT_EFFECT {
+            if spec.params.get(name).is_some() {
+                warnings.push(BuildWarning {
+                    instance: spec.name.clone(),
+                    model: None,
+                    parameter: name.to_owned(),
+                    message: format!("`{name}` has no effect: {reason}"),
+                });
+            }
         }
-        devices.push(Device::new(spec, shape, description, options, layout)?);
+        match reading {
+            Reading::Line(shape, description) => {
+                lines.push(Device::new(spec, shape, description, options, layout)?);
+            }
+            Reading::Plane(kind, section) => {
+                planes.push(plane::Device::new(spec, kind, section, options, layout)?);
+            }
+        }
     }
-    Ok(vec![Box::new(Batch(devices))])
+    let mut batches: Vec<Box<dyn DeviceBatch>> = Vec::new();
+    if !lines.is_empty() {
+        batches.push(Box::new(Batch(lines)));
+    }
+    if !planes.is_empty() {
+        batches.push(Box::new(Batch(planes)));
+    }
+    Ok(batches)
 }

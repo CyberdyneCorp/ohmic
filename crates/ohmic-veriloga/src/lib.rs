@@ -13,6 +13,7 @@ mod environment;
 mod equations;
 pub mod form;
 mod graph;
+mod hierarchy;
 mod lexer;
 mod library;
 mod limits;
@@ -90,7 +91,10 @@ pub fn compile(
         .run(name, text, &options.defines)
         .and_then(|tokens| parse::parse(&tokens, &names));
     let modules = match tree {
-        Ok(tree) => check::check(&tree, &names, &options.limits, &Border::default(), &mut problems),
+        Ok(tree) => {
+            let border = Border::default();
+            check::check(tree, &mut names, &options.limits, &border, &mut problems)
+        }
         Err(problem) => {
             problems.push(*problem);
             Vec::new()

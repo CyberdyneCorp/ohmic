@@ -79,6 +79,58 @@ test("all ten analyses give a result", async ({ page }) => {
   check();
 });
 
+test("the timer 555 follows its knobs and its formulas, by keyboard and as one pulse", async ({ page }) => {
+  const check = await open(page, "./");
+  const demo = page.locator('[data-demo="timer"]');
+  await demo.scrollIntoViewIfNeeded();
+  await expect(demo.locator(".lamp")).toHaveAttribute("data-state", "live");
+  const row = (name: RegExp) => demo.getByRole("row", { name });
+  await expect(row(/Frequency/)).toContainText("480.9 Hz479.8 Hz");
+  await expect(row(/Duty cycle/)).toContainText("66.7 %66.6 %");
+  // The supply is in no formula, and the capacitor is.
+  await demo.getByRole("slider", { name: "Supply" }).press("End");
+  await expect(demo.getByRole("slider", { name: "Supply" })).toHaveAttribute("aria-valuetext", "16 V");
+  await demo.getByRole("slider", { name: "C", exact: true }).press("End");
+  await expect(row(/Frequency/)).toContainText(/48\.09 Hz4[78]\.\d+ Hz/);
+  await demo.getByRole("radio", { name: "One pulse" }).check();
+  await expect(row(/Length of the pulse/)).toContainText(/1\.099 ms1\.\d+ ms/);
+  await demo.getByRole("link", { name: "Open in the simulator" }).click();
+  await expect(status(page)).toHaveText("Finished");
+  check();
+});
+
+test("the op-amp 741 says what limits it", async ({ page }) => {
+  const check = await open(page, "./");
+  const demo = page.locator('[data-demo="opamp"]');
+  await demo.scrollIntoViewIfNeeded();
+  const remark = demo.locator(".chip-remark");
+  await expect(demo.locator(".lamp")).toHaveAttribute("data-state", "live");
+  await expect(remark).toContainText("The slew rate limits");
+  await expect(demo.getByRole("row", { name: /Peak/ })).toContainText(/6\.25 V6\.\d+ V/);
+  await demo.getByRole("slider", { name: "Input" }).press("Home");
+  await expect(remark).toContainText("Nothing limits");
+  await demo.getByRole("slider", { name: "Gain" }).press("End");
+  await expect(remark).toContainText("The bandwidth limits");
+  await demo.getByRole("slider", { name: "Input" }).press("End");
+  await demo.getByRole("slider", { name: "Slew rate" }).press("End");
+  await demo.getByRole("slider", { name: "Frequency" }).press("Home");
+  await expect(remark).toContainText("The supply limits");
+  await expect(demo.getByText("Live: simulated")).toBeVisible();
+  check();
+});
+
+test("on a phone the screen and the knobs of a chip are in view together", async ({ page, isMobile }) => {
+  test.skip(!isMobile, "about phones");
+  await open(page, "./");
+  const demo = page.locator('[data-demo="timer"]');
+  await demo.scrollIntoViewIfNeeded();
+  await expect(demo.locator(".lamp")).toHaveAttribute("data-state", "live");
+  const screen = (await demo.locator(".tube").boundingBox())!;
+  const knobs = (await demo.locator(".chip-knobs").boundingBox())!;
+  expect(knobs.y + knobs.height - screen.y).toBeLessThan(page.viewportSize()!.height);
+  expect(knobs.y).toBeGreaterThan(screen.y + screen.height);
+});
+
 test("an example opens in the simulator, and the way back leads to the page", async ({ page }) => {
   const check = await open(page, "./");
   await page.getByRole("link", { name: "Edit this circuit" }).click();

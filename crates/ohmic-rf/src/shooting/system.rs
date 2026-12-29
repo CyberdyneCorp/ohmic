@@ -1,7 +1,7 @@
 //! The equations for a better start of the period.
 
 use num_complex::Complex64;
-use ohmic_base::{CancelToken, SimError, SimResult};
+use ohmic_base::{CancelToken, PeriodicFailure, PeriodicSize, SimResult};
 use ohmic_device::Topology;
 use ohmic_engine::toolkit::eigenvalues;
 
@@ -71,11 +71,7 @@ impl States {
         if count.saturating_mul(4 * unknowns + 4 * count) <= MOST_VALUES {
             return Ok(());
         }
-        Err(SimError::Request(format!(
-            "`.pss` cannot shoot with {} charges, because the matrix between the ends of the \
-             period would take too much memory; use `.tran` until the circuit has settled",
-            self.rows.len()
-        )))
+        Err(PeriodicFailure::TooLarge(PeriodicSize::Charges(self.rows.len())).into())
     }
 }
 

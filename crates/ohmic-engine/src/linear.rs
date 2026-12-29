@@ -4,7 +4,7 @@
 //! Only the independent sources change from step to step, and the matrix
 //! `G + rate C` stays the same as long as the step and the order do.
 
-use ohmic_device::{Circuit, DeviceBatch, Stamps, Topology, UnknownKind};
+use ohmic_device::{Circuit, DeviceBatch, Stamps, Topology};
 
 use crate::evaluate::{Conditions, Evaluation, Solution};
 
@@ -35,7 +35,7 @@ impl Product {
     /// Rewrites the matrix of `values`, given its product with one volt at
     /// every node. That product holds what each row has beside differences.
     fn new(topology: &Topology, values: &[f64], at_one_volt: &[f64]) -> Self {
-        let is_node = |unknown: usize| topology.unknowns[unknown].kind == UnknownKind::Voltage;
+        let is_node = |unknown: usize| topology.unknowns[unknown].is_voltage();
         let entries = topology.entries.iter().zip(values).filter(|&(_, &factor)| factor != 0.0);
         let mut terms: Vec<Term> = entries
             .filter(|((row, column), _)| !row.is_ground() && !column.is_ground())
@@ -91,7 +91,7 @@ impl LinearParts {
         let zero = Solution::zero(topology);
         let mut one = zero.clone();
         for (value, info) in one.x.iter_mut().zip(&topology.unknowns).skip(1) {
-            *value = if info.kind == UnknownKind::Voltage { 1.0 } else { 0.0 };
+            *value = if info.is_voltage() { 1.0 } else { 0.0 };
         }
         let conditions = Conditions { source_scale: 0.0, ..*conditions };
         // The scale does not reach a constant current or charge in a model of the user.

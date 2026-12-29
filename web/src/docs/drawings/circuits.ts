@@ -456,7 +456,95 @@ const matching = drawing(
   { captions: { V1: "port, 50 Ω" } },
 );
 
+const timer = drawing(
+  "timer",
+  [
+    part("voltage-source", "Vcc", 0, 6, custom("pwl(0 0 1u 5)")),
+    part("resistor", "Ra", 9, 0, { value: "10k" }, DOWN),
+    part("resistor", "Rb", 9, 7, { value: "10k" }, DOWN),
+    part("capacitor", "Ctime", 9, 12, { value: "100n" }, DOWN),
+    part("capacitor", "Ccont", 31, 10, { value: "10n" }, DOWN),
+    ground(0, 16),
+    label("vcc", 0, 0, 270),
+    label("disch", 9, 6, 180),
+    label("cap", 9, 12, 180),
+    label("cont", 31, 10, 0),
+    label("out", 29, 8, 0),
+  ],
+  [
+    [0, 6, 0, 0, 31, 0, 31, 6, 25, 6],
+    [31, 4, 25, 4],
+    [9, 4, 9, 7],
+    [9, 6, 15, 6],
+    [9, 11, 9, 12, 15, 12],
+    [15, 9, 13, 9, 13, 12],
+    [25, 8, 29, 8],
+    [25, 10, 31, 10],
+    [25, 12, 29, 12, 29, 16],
+    [0, 10, 0, 16, 31, 16, 31, 14],
+  ],
+  {
+    captions: { Vcc: "5 V" },
+    blocks: [
+      {
+        ...{ name: "N1", text: "timer 555", box: { left: 15, top: 2, right: 25, bottom: 14 } },
+        pins: [
+          [25, 12, "gnd"],
+          [15, 12, "trig"],
+          [25, 8, "out"],
+          [25, 6, "rst"],
+          [25, 10, "cont"],
+          [15, 9, "thrs"],
+          [15, 6, "disch"],
+          [25, 4, "vcc"],
+        ],
+      },
+    ],
+  },
+);
+
+const gainOfTwo = drawing(
+  "gain-of-two",
+  [
+    part("voltage-source", "Vin", 0, 3, custom("pulse(0 5 10u 100n 100n 60u 1m)")),
+    part("resistor", "Rf", 12, 11, { value: "10k" }, LEFT),
+    part("resistor", "Rg", 4, 12, { value: "10k" }, DOWN),
+    part("resistor", "Rl", 23, 6, { value: "10k" }, DOWN),
+    part("voltage-source", "Vcc", 31, 1, { value: "15" }),
+    part("voltage-source", "Vee", 37, 1, { value: "-15" }),
+    ...[ground(0, 7), ground(4, 16), ground(23, 10), ground(31, 5), ground(37, 5)],
+    label("in", 0, 3, 270),
+    label("inm", 4, 11, 180),
+    label("out", 23, 4, 0),
+    ...[label("vcc", 15, 1, 0), label("vee", 15, 7, 0), label("vcc", 31, 1, 270), label("vee", 37, 1, 270)],
+  ],
+  [
+    [0, 3, 6, 3],
+    [6, 6, 4, 6, 4, 12],
+    [4, 11, 8, 11],
+    [12, 11, 20, 11, 20, 4],
+    [14, 4, 23, 4, 23, 6],
+    [14, 1, 15, 1],
+    [14, 7, 15, 7],
+  ],
+  {
+    captions: { Vin: "0 / 5 V" },
+    blocks: [
+      {
+        ...{ name: "N1", text: "741", box: { left: 6, top: -0.5, right: 14, bottom: 8.5 } },
+        pins: [
+          [6, 3, "+"],
+          [6, 6, "−"],
+          [14, 4, "out"],
+          [14, 1, "vcc"],
+          [14, 7, "vee"],
+        ],
+      },
+    ],
+  },
+);
+
 export const DRAWINGS: Drawing[] = [
   ...[divider, bridge, sources, charging, ringing, lowPass, diode, halfWave, fullWave, amplifier, inverter],
-  ...[feedback, load, clipper, floating, zener, cable, counter, matching],
+  ...[feedback, load, clipper, floating, zener, cable, counter, matching, timer, gainOfTwo],
 ];

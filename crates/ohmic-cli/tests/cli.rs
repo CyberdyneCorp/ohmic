@@ -217,6 +217,10 @@ fn examples_of_transistor_models_give_the_results_they_state() {
         // By hand: the control voltage times 12 V * 2 / 2.01.
         ("pulse_modulator", "low", 3.283_582, 1e-4),
         ("pulse_modulator", "high", 5.970_149, 1e-4),
+        // By hand: 50 / 110, 10 MHz, and 10 MHz sqrt(1 + 20 fF / 5 pF).
+        ("crystal", "passes", 0.454_545, 1e-4),
+        ("crystal", "series", 1.0e7, 1e-6),
+        ("crystal", "parallel", 1.001_998e7, 3e-6),
         // The code of 2.5 V + 2 V sin(2 pi 20 kHz 12.0505 us) is 230, and 5 V * 230 / 256.
         ("mixed_converter", "sampled", 4.492_187_5, 1e-6),
         // The mean of 64 values that are 1 or -1, for an input with a mean of 0.499 V.
@@ -236,6 +240,9 @@ fn examples_of_transistor_models_give_the_results_they_state() {
         ("doped_transistor", "decades", 0.983_903, 1e-4),
         ("doped_transistor", "gain", 81.2265, 1e-4),
         ("doped_transistor", "full", 9.379_16, 1e-4),
+        // ngspice 47 with CIDER: 84.6070 mV and 151.486 uA.
+        ("doped_mosfet", "swing", 84.607e-3, 1e-4),
+        ("doped_mosfet", "on2", -151.486e-6, 1e-3),
         // ngspice with tight tolerances: 10.9628 K, 4.37528 mA and 3.29072 mA.
         ("hot_bipolar", "rise", 10.9628, 1e-4),
         ("hot_bipolar", "warm", 4.375_28e-3, 1e-4),

@@ -22,6 +22,10 @@ and `$realtime` becomes `$abstime` in the unit of the module. `$param_given` is 
 Why flat? The analog compiler knows no hierarchy, and Newton's method gains nothing from one. Nets that meet are one node by their
 name, so no matrix has more unknowns than needed. The digital side is flat already.
 
+A design without anything digital (`Design::is_digital`) gets no machine. Its element is a device alone, so the circuit has no events, and the
+periodic analyses take it. A `.va` file writes its hierarchy out in the analog compiler itself, where parameters stay variable
+([design](../ohmic-veriloga/DESIGN.md#modules-inside-modules)).
+
 `.v` files are digital Verilog. All others go to the analog compiler, except `.vams` files with `always`, `initial`, `assign`, `reg`,
 `wire`, `posedge`, `negedge`, instances, `connectmodule`, `connectrules`, or a net of a discrete discipline such as `logic`. The rule is about
 what Verilog-A does not have, so no file changes its meaning. A variable may still be called `logic`, which is not a reserved word.
@@ -59,6 +63,7 @@ simulation with an error. The clocks differ: digital code sees the last tick bef
 
 At an operating point both halves alternate until nothing changes, as LRM 8.4 asks. The digital one starts again in each round with the newest
 numbers of the analog one. On the way it may count edges that are none in the end, so the analog half looks at counters only when everything else rests.
+The other way, the machine repeats the events of `cross`, `above` and `timer` in the order in which they came, as the last of two that set one variable has to win.
 The price is that a chain of events which crosses the border several times at time zero shows only its last state.
 
 ## Where a digital port meets an analog net

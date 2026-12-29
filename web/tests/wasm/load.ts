@@ -56,8 +56,16 @@ export function decks(): Deck[] {
 }
 
 function filesBeside(path: string, text: string): Record<string, string> {
-  const names = readdirSync(dirname(path)).filter((name) => /\.v(a|ams)?$/.test(name) && text.includes(`"${name}"`));
-  return Object.fromEntries(names.map((name) => [name, readFileSync(join(dirname(path), name), "utf8")]));
+  const beside = readdirSync(dirname(path)).filter((name) => /\.v(a|ams)?$/.test(name));
+  const files: Record<string, string> = {};
+  const read = [text];
+  for (const content of read) {
+    for (const name of beside.filter((name) => !(name in files) && content.includes(`"${name}"`))) {
+      files[name] = readFileSync(join(dirname(path), name), "utf8");
+      read.push(files[name]);
+    }
+  }
+  return files;
 }
 
 export function example(name: string): string {

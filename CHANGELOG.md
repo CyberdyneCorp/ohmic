@@ -7,6 +7,9 @@ the crates. All crates have the same version.
 
 ### Added
 
+- Devices from their doping have two dimensions: diodes and bipolar transistors with `numd` and `nbjt` of level 2, and MOSFETs with `numos`, in the format of
+  CIDER. They have electrodes, insulators with a charge at their surface, recombination at surfaces, and the mobility of an inversion layer, in every
+  analysis but noise. See [the guide](docs/guide/netlist.md#devices-in-two-dimensions).
 - The [manual of ngspice, item by item](docs/ngspice-manual.md): what Ohmic does with each element, statement, command, variable and code model, checked by
   small netlists in both programs.
 - Scripts: `stop`, `resume`, `step`, `status` and `delete` for transient analyses; `spec`, `diff`, `alias`, `begin`, `strstr`, `strslice`, `shift`,
@@ -35,13 +38,24 @@ the crates. All crates have the same version.
   - `clocking` blocks, `##n`, and `program`.
   - `assert`, `assume` and `cover property` with sequences, `|->` and `|=>`, `disable iff`, `$past`, `$rose`, `$fell` and `$stable`.
   - Functions without a result can call themselves, and an unpacked array can be a port of a module in the netlist.
+- Modules inside modules in Verilog-A, with parameters and ports by name or by order, `defparam`, and up to 50 levels, see
+  [the guide](docs/guide/verilog-a.md#modules-inside-modules). They work in all analyses, and `.step`, `.sens` and `alter` reach their parameters through the
+  module around them.
+- `.pss`, `.hb` and `.pnoise` for elements of a `.vams` file with modules inside modules, if nothing in them is digital.
+- For programs in Rust: `Layout::set_size` says how large an unknown and its equation usually are, for devices whose unknown is a charge or a temperature. All
+  tolerances follow, see [the guide](docs/library/devices.md#other-unknowns).
 - MOSFETs of level 68: HiSIM2 2.8.0 of Hiroshima University and STARC, with bins, a doped channel, non-quasi-static charges, gate and substrate
   networks and noise, in the new crate `ohmic-hisim`.
 - MOSFETs of level 73: HiSIM_HV 2.2.0 of the same authors, for high voltages, with the drift region, self-heating, and nodes for the substrate and the
   temperature. Version 1.2.4 is left out for its terms.
+- `$info`, `$warning`, `$error` and `$fatal` in the digital half of a `.vams` file, as in SystemVerilog.
+- Modules without ports, such as test benches, can stand in a netlist: `N1 testbench`.
+- Models of the timer 555, in Verilog-A and with a digital latch in Verilog-AMS, and of the op-amp 741, with netlists and a test bench in `examples`. Two
+  lessons build them, and the front page has them with knobs, formulas beside the simulated values.
 
 ### Changed
 
+- `$error` in Verilog-A no longer ends the analysis. The run fails with exit code 1, as after an `$error` in SystemVerilog.
 - Scripts and Verilog modules write files only in the folder of their netlist and those inside it. `--allow-write` of `ohmic run` and `ohmic sweep` allows
   every place, as before. In `ohmic-control`, `Permissions` has `writes` in place of `protected`.
 - A `.print` or `.plot` without results or without the name of an analysis is left out with a warning, as in ngspice, and is no longer an error.
@@ -49,13 +63,30 @@ the crates. All crates have the same version.
 - The dates of results of scripts say that they are in UTC.
 - Variables that change results in ngspice and nothing here give a warning in scripts.
 - For programs in Rust: `Pauses::after_step` returns `AfterStep` in place of `bool`.
+- For programs in Rust: a failure of a periodic steady state, its noise or load-pull is `SimError::Periodic` with a `PeriodicFailure`, an enum with a case
+  for each reason. It was `SimError::Request` with a text. Code that looked for words in that text matches on the case now. The solvers of
+  `ohmic-rf` name no statements of a netlist any more; messages for netlists are as before.
 - For programs in Rust: `SimWarning::Failure`, `RemarkKind::Failure` and `Notice::Failure` are new, and so are cases to handle in a `match`.
+- For programs in Rust: `UnknownInfo` has a field `size`, and `UnknownInfo::new` makes one of the usual size. It and `Topology` are no longer `Eq`. A type that
+  implements `Layout` needs `set_size`. `Tolerances::of_unknown` and `of_equation` of `ohmic-rf` take the `UnknownInfo` in place of its kind.
 - Digital modules save less at each step, only what has changed of the events that are planned.
 
 ### Fixed
 
+- At an operating point, two `@(above(...))` in digital code of a `.vams` file that set the same variable one after the other left the value of the one that stands
+  last in the text. Now the last event counts. An oscillator could so rest in a state that does not exist, without an error.
+- `@n1[q]` showed the initial value of a variable that a model sets in some cases only and never reads. There is a warning now, or no such quantity if the variable keeps its value.
+- In a `.dc` sweep, `@(above(...))` in digital code of a `.vams` file also acted at points where only an earlier one had the event.
+- The schematic editor asked for a ground when a circuit was only a test bench without pins.
+- `.print` and `.save` did not know the internal nodes of an element, such as `v(n1#mid)`, although the results have them.
+- A variable of a Verilog-A model that `@(initial_step)` and ordinary statements set forgot its value from point to point, against the guide. It keeps it
+  now. A variable that no event sets still begins anew at each point, and there is a warning if that changes a result, see
+  [the guide](docs/guide/verilog-a.md#variables-with-a-memory).
 - A transient analysis could stop with "time step too small" when a large gain made the last digit of a voltage larger than `abstol` allows, as in some
   models of operational amplifiers.
+- `.hb` did not converge for circuits with several integrals of Verilog-A models, `idt`, because of rounding errors.
+- `%m` in a text of a module inside others in a `.vams` file left out the names of the inner instances.
+- The first example of the simulator, when it arrived late, led away from a part of the page that somebody had chosen on a phone.
 - A Verilog task that disables itself ends all its calls, not only its own.
 - A call or a `disable` of a variable in a named block, such as `block.i;`, is an error. It let the program hang.
 - `%08.3f` fills a real number with zeros, not with spaces.

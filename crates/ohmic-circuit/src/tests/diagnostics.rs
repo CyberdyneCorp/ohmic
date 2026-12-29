@@ -127,6 +127,7 @@ fn commands() {
         (".ic a=1", "E0703", ".ic"),
         (".save v(zz)", "W0704", "v(zz)"),
         (".save i(r9)", "W0704", "i(r9)"),
+        (".save v(zz#mid)", "W0704", "v(zz#mid)"),
         (".op\n.print v(a)", "W0704", "v"),
         (".save @m1[gm", "W0704", "@m1[gm"),
         (".tran 1 2\n.print tran v(a)*v(zz)", "W0704", "v"),

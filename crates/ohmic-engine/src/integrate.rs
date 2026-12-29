@@ -35,6 +35,8 @@ struct Point {
 #[derive(Clone, Debug)]
 pub(crate) struct History {
     points: VecDeque<Point>,
+    /// The size of each equation, or nothing if all have the usual one.
+    sizes: Vec<f64>,
 }
 
 impl History {
@@ -47,7 +49,21 @@ impl History {
             charge: charge.to_vec(),
             rate: vec![0.0; charge.len()],
         };
-        Self { points: (0..DEPTH).map(point).collect() }
+        Self { points: (0..DEPTH).map(point).collect(), sizes: Vec::new() }
+    }
+
+    /// The same with the [sizes](ohmic_device::Topology::equation_sizes) of the first equations.
+    pub(crate) fn with_sizes(mut self, mut sizes: Vec<f64>) -> Self {
+        if !sizes.is_empty() {
+            // The charges that devices report one by one are in coulombs.
+            sizes.resize(self.points[0].charge.len(), 1.0);
+        }
+        self.sizes = sizes;
+        self
+    }
+
+    fn size(&self, row: usize) -> f64 {
+        self.sizes.get(row).copied().unwrap_or(1.0)
     }
 
     /// Exchanges all points, the last of which is at `time`.
@@ -93,11 +109,12 @@ impl History {
         let step = latest.time - before.time;
         let turns = |new: f64, old: f64| -new * old > RINGING * larger(new * new, old * old);
         let rates = latest.rate.iter().zip(&before.rate).zip(&oldest.rate);
-        let mut nodes = rates.zip(&latest.charge).take(latest.x.len());
-        nodes.any(|(((&new, &middle), &old), &charge)| {
-            turns(new, middle)
-                && turns(middle, old)
-                && new.abs() > options.trtol * current_tolerance(options, new, charge, step)
+        let mut nodes = rates.zip(&latest.charge).take(latest.x.len()).enumerate();
+        nodes.any(|(row, (((&new, &middle), &old), &charge))| {
+            turns(new, middle) && turns(middle, old) && {
+                let floors = Floors::new(options, self.size(row));
+                new.abs() > options.trtol * floors.of_current(options.reltol, new, charge, step)
+            }
         })
     }
 
@@ -380,19 +397,28 @@ impl<'a> Truncation<'a> {
     /// Most steps are limited by something else, and this is much faster than
     /// [`Self::limit`]: it divides nothing, and the loop suits vector registers.
     pub(crate) fn allows(&self, step: f64) -> bool {
-        match self.order {
-            1 => self.excess::<2>(step),
-            2 => self.excess::<3>(step),
-            3 => self.excess::<4>(step),
-            4 => self.excess::<5>(step),
-            5 => self.excess::<6>(step),
-            _ => self.excess::<DEPTH>(step),
+        if self.history.sizes.is_empty() {
+            self.allows_with(step, |_| 1.0)
+        } else {
+            self.allows_with(step, |row| self.history.sizes[row])
         }
     }
 
-    /// [`Self::allows`] for a method that looks at `N` earlier points.
-    fn excess<const N: usize>(&self, step: f64) -> bool {
-        let Options { abstol, reltol, chgtol, trtol, .. } = *self.options;
+    /// [`Self::allows`] with the size of each equation.
+    fn allows_with(&self, step: f64, size_of: impl Fn(usize) -> f64) -> bool {
+        match self.order {
+            1 => self.excess::<2>(step, size_of),
+            2 => self.excess::<3>(step, size_of),
+            3 => self.excess::<4>(step, size_of),
+            4 => self.excess::<5>(step, size_of),
+            5 => self.excess::<6>(step, size_of),
+            _ => self.excess::<DEPTH>(step, size_of),
+        }
+    }
+
+    /// The same for a method that looks at `N` earlier points.
+    fn excess<const N: usize>(&self, step: f64, size_of: impl Fn(usize) -> f64) -> bool {
+        let Options { reltol, trtol, .. } = *self.options;
         let charge = self.candidate.charge;
         let size = charge.len();
         let rate = &self.candidate.rate[..size];
@@ -405,6 +431,8 @@ impl<'a> Truncation<'a> {
         let mut worst = 0.0;
         for row in 1..size {
             let new = charge[row];
+            let Floors { current: abstol, charge: chgtol } =
+                Floors::new(self.options, size_of(row));
             let mut error = 0.0;
             for (weight, old) in weights.iter().zip(&earlier) {
                 error += weight * (old[row] - new);
@@ -419,7 +447,7 @@ impl<'a> Truncation<'a> {
 
     /// Finds the step for which the error would just be acceptable.
     pub(crate) fn limit(&self) -> ErrorLimit {
-        let Options { abstol, trtol, .. } = *self.options;
+        let Options { reltol, trtol, .. } = *self.options;
         let latest = &self.history.points[0];
         // The largest step is a power of this ratio, which is the same for all rows.
         let (mut ratio, mut worst) = (f64::INFINITY, 1);
@@ -429,8 +457,9 @@ impl<'a> Truncation<'a> {
             let error: f64 = terms.map(|(point, weight)| weight * (point.charge[row] - new)).sum();
             let current = self.candidate.rate[row].abs().max(latest.rate[row].abs());
             let largest = new.abs().max(latest.charge[row].abs());
-            let tolerance = current_tolerance(self.options, current, largest, self.step);
-            let allowed = trtol * tolerance / error.abs().max(abstol);
+            let floors = Floors::new(self.options, self.history.size(row));
+            let tolerance = floors.of_current(reltol, current, largest, self.step);
+            let allowed = trtol * tolerance / error.abs().max(floors.current);
             if allowed < ratio {
                 (ratio, worst) = (allowed, row);
             }
@@ -439,10 +468,24 @@ impl<'a> Truncation<'a> {
     }
 }
 
-/// The error that a current may have, which moves `charge` in steps of length `step`.
-fn current_tolerance(options: &Options, current: f64, charge: f64, step: f64) -> f64 {
-    let Options { abstol, reltol, chgtol, .. } = *options;
-    (abstol + reltol * current.abs()).max(reltol * charge.abs().max(chgtol) / step)
+/// The current and the charge that never matter in an equation.
+#[derive(Clone, Copy, Debug)]
+struct Floors {
+    current: f64,
+    charge: f64,
+}
+
+impl Floors {
+    /// Those of an equation of this size.
+    #[inline]
+    fn new(options: &Options, size: f64) -> Self {
+        Self { current: options.abstol * size, charge: options.chgtol * size }
+    }
+
+    /// The error that a current may have, which moves `charge` in steps of length `step`.
+    fn of_current(self, reltol: f64, current: f64, charge: f64, step: f64) -> f64 {
+        (self.current + reltol * current.abs()).max(reltol * charge.abs().max(self.charge) / step)
+    }
 }
 
 /// The larger of two numbers. Unlike [`f64::max`] it is a single instruction.

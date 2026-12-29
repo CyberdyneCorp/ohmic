@@ -59,20 +59,23 @@ Operating point
 - `.hdl file` reads all modules of a file. One that ends in `.v` is [digital Verilog](verilog.md). A relative path starts at the file that contains the line. As with
   `.include`, an `.if` around the line has no effect.
 - `.model name module` sets parameters of the module called `module`.
-- `N1 nodes model [name=value ...]` places one. Terminals left out at the end are not connected.
+- `N1 nodes model [name=value ...]` places one. Terminals left out at the end are not connected. A module without ports, such as a test
+  bench, has no nodes: `N1 model`.
 - Names are not case-sensitive. A list is written `name=(1,2,3)`, a text in double quotes.
 - `m` is the multiplier, called `$mfactor` in Verilog-A. `temp` or `dtemp` sets the temperature of one element. If a
   module has a parameter `m` of its own, such as the grading of a junction, set it in `.model`: at an element, `m`
   counts devices unless the module declares it with `(* type="instance" *)`.
 - A parameter of an element can also stand in `.model`, where it is the default.
 - Variables of the module with `desc` or `units` are quantities of the device, such as `@n1[g]`.
-- Internal nodes are named `v(n1#node)`, and internal currents `i(n1#flow(branch))`.
+- Internal nodes are named `v(n1#node)`, also in `.print` and `.save`, and internal currents `i(n1#flow(branch))`.
 - Scripts can change parameters with `alter` and `altermod`. A value that adds or removes an internal node must stand in the
   netlist.
 
 `examples/varistor.cir` with `examples/varistor.va` is a complete example: a varistor that stops a surge on the mains.
 `examples/pulse_modulator.cir` with `examples/pulse_modulator.va` shows events: a buck converter whose pulses a timer begins
-and a crossing ends.
+and a crossing ends. `examples/crystal.cir` with `examples/crystal.va` places modules inside a module.
+Two lessons build models of well-known chips from nothing, with sliders: the [timer 555](../tutorial/verilog-ams/timer-555.md) and the
+[op-amp 741](../tutorial/verilog-ams/opamp-741.md). The full models are `examples/timer555.va` and `examples/opamp741.va`.
 In the [simulator](https://cyberdynecorp.github.io/ohmic/#/simulator), drop the `.va` file into the page, beside the
 netlist that names it.
 
@@ -112,8 +115,42 @@ This is the part of the Verilog-AMS standard 2.4 for compact models:
 | Control | `$finish`, `$stop`, `$bound_step`, `$discontinuity` |
 | Preprocessor | Macros with arguments, `` `ifdef ``, `` `include `` |
 
-Refused by name: `ac_stim`, the `zi_` filters, the event `absdelta`, modules inside modules, `genvar`, vectors of nodes,
+Refused by name: `ac_stim`, the `zi_` filters, the event `absdelta`, `genvar`, `generate`, vectors of nodes, arrays of modules,
 arrays with several dimensions, random numbers, files, and everything digital.
+
+## Modules inside modules
+
+A module can place others of the same file, or of the files that it includes:
+
+```verilog
+module divider(top, out, bottom);
+    inout top, out, bottom;
+    electrical top, out, bottom;
+    parameter real r = 10k;
+
+    resistor #(.r(r))     upper(top, out);
+    resistor #(.r(r / 2)) lower(.p(out), .n(bottom));
+endmodule
+```
+
+- **Parameters** go by name, `#(.r(1k))`, or by order, `#(1k)`. A value can depend on the parameters of the module around, and follows them in sweeps,
+  in `.sens` and with `alter`. `defparam lower.r = 2k;` wins over it. Bounds with `from` hold for the value that arrives. An
+  override that finds no parameter is an error.
+- **Ports** go by name or by order. An empty or missing one gets a node of its own; `$port_connected` is 0 there. `$param_given` is 1 for
+  what the module around or `defparam` sets.
+- **Nodes** that only connect instances need no declaration: they take the discipline of the ports. A name at one port alone gives a warning,
+  since it is often a typing error.
+- **Names** in results have a path: `v(n1#lower.mid)` is the node `mid` in `lower` of the element `N1`, and `i(n1#flow(lower.coil))` the current of a branch.
+  `%m` in a text of `$strobe` writes `n1.lower`. Noise sources with the same name count as one in `.noise`, also those of different instances.
+- **Everything** that works in one module works inside others, in all analyses. The compiler writes the hierarchy out as one module, so the
+  results are those of the parts as separate elements. `m` at the element counts all of it.
+- At most 50 modules lie inside each other. A module that places itself is an error. The compiler sees one large module, so its time and memory grow
+  faster than the number of parts: 40 transistors of PSP103 in one module took 4 s and 0.5 GB. Build a large circuit of such models from elements and `.subckt`.
+
+These are errors: arrays of modules, `$mfactor` for a single instance, and `I(<p>)` for a port `p` of an instance, whose current has no single
+branch. Put a branch with `V(a, b) <+ 0` in series and read its current.
+
+Values from the netlist reach only the parameters of the outer module.
 
 ## Events and waveforms
 
@@ -134,7 +171,8 @@ V(out) <+ transition(up, 0, 10n);
 - **Accuracy.** A time step ends on the crossing or just after it, at most `time_tol` late and with `x` at most `expr_tol` from zero.
   Without tolerances the time is right within a millionth of the longest time step. A looser `time_tol` saves steps.
 - **What is kept.** A variable that some event sets keeps its value from point to point, and so does one that an event reads before the text
-  sets it: the event then gets the value of the point before. Only finished points change it: a time step that is taken back, or an
+  sets it: the event then gets the value of the point before. `@(initial_step)` is such an event, see [below](#variables-with-a-memory).
+  Only finished points change it: a time step that is taken back, or an
   iteration, leaves no trace. All other variables begin anew in each evaluation. Texts are not kept: an event cannot set them.
 - **When it shows.** The point of the event itself still has the values from before; the next one, at most a tenth of a usual time step later, has
   the new ones. In an operating point the new values count at once. `$strobe` inside the event writes the new ones.
@@ -173,6 +211,34 @@ Without times, `transition` changes within the next, very short time step. An `x
 `transition`, `slew`, `absdelay`, `last_crossing` and events cannot stand behind a condition that depends on the solution, because they
 must see every point. Set a variable behind the condition and use it outside. Conditions on parameters are fine.
 
+### Variables with a memory
+
+This switch has a memory: it closes above 0.7 V and opens below 0.3 V, and in between it stays as it was.
+
+```verilog
+integer closed;
+analog begin
+    @(initial_step) closed = 0;
+    if (V(a) > 0.7) closed = 1;
+    else if (V(a) < 0.3) closed = 0;
+    V(o) <+ closed;
+end
+```
+
+`@(initial_step)` sets `closed`, so it keeps its value where neither condition holds. Each point begins with the value that the point before it
+ended with.
+
+- **The rule.** In the Verilog-AMS standard every variable keeps its value (3.2, with examples in 7.3). Ohmic keeps those that an event sets, `initial_step`
+  included, and those that an event reads. A model says with it that it has a memory. All others begin anew in each evaluation, because a result that depends on
+  the solution alone can be used in every analysis.
+- **The warning.** Without the line with `@(initial_step)`, the model above gives 0 between the two voltages, and Ohmic warns that `closed` does not keep its value.
+  The warning comes only if the old value would reach a result.
+- **Only where it matters.** If the statements always set a variable before they read it, or its old value reaches no result, it is not kept, and the model
+  works in all analyses.
+- **A counter** such as `n = n + 1` outside of an event counts the points of the analysis, and their number depends on the time steps. Count at events.
+- **The time of a change** is the first point at which the condition holds, up to a time step late. `@(cross(V(a) - 0.7)) ;` with an empty statement puts a
+  point there.
+
 A model that fires again and again without time in between stops the analysis with a message, and so do more than a million edges that wait in the
 `transition` functions of all devices of one module, or 4 million points in their `absdelay` functions. A delay that changes remembers
 as much as its `maxdelay` allows.
@@ -180,15 +246,17 @@ as much as its `maxdelay` allows.
 ## What to know
 
 - **Memory only through events.** A variable that no [event](#events-and-waveforms) sets or needs does not keep its value from one
-  evaluation to the next. A model that counts in such a variable gets a warning. If it is set on one side of an `if` only, it has its initial value on
-  the other side, without a warning. Other state belongs into `ddt` and `idt`.
+  evaluation to the next. If a model relies on that, there is a warning, see [Variables with a memory](#variables-with-a-memory). Other
+  state belongs into `ddt` and `idt`.
 - **Quantities such as `@n1[x]`** do not exist for variables that depend on kept values. Contribute them to a node to see them.
 - **The search begins at 0 V.** A model without a finite value there, such as `ln(V(a))`, ends the analysis, and `.nodeset`
   does not help. Keep the argument away from zero, as in `ln(max(V(a), 1u))`.
 - **Whole numbers.** A fraction for an integer parameter is rounded, with a warning, as the standard asks.
 - **Noise** with a negative power counts with its magnitude, as in ngspice.
 - **Messages** belong to finished points and are shown as notes. An analysis shows at most 1000. A `$warning`
-  is a warning. `$error` and `$fatal` end the analysis, or refuse the netlist if they follow from parameters alone.
+  is a warning. After `$error` the analysis goes on, but the run has failed: `ohmic run` ends with exit code 1, and
+  [other interfaces](systemverilog.md#test-benches) say so in their way. `$fatal` ends the analysis, with exit code 1 as well. Both refuse the netlist
+  if they follow from parameters alone.
   Of `.pss` and `.hb` only the operating point is heard.
 - **`@(final_step)`** never comes, with a warning.
 - **`$bound_step`** has no effect on the first step of `.tran ... uic`.

@@ -1371,6 +1371,7 @@ version = "0.1.0"
 dependencies = [
  "ohmic-base",
  "ohmic-device",
+ "ohmic-linalg",
  "ohmic-models",
 ]
 

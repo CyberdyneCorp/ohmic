@@ -18,6 +18,9 @@ export type RecordingName =
   | "inverter"
   | "mixed"
   | "ports"
+  | "timer-astable"
+  | "timer-oneshot"
+  | "opamp-sine"
   | `check-${"divider" | "step" | "resonance" | "poles" | "ports" | "noise" | "distortion"}`;
 
 const FILES = import.meta.glob<{ default: unknown }>("./*.json");

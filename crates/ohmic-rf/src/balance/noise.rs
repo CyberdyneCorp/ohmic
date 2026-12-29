@@ -228,7 +228,9 @@ struct Folding<'a> {
 
 impl<'a> Folding<'a> {
     fn new(scene: &'a Scene<'a>, samples: &[Sample], grid: Grid) -> SimResult<Self> {
-        let mut linearised = Linearised::new(&scene.prepared.circuit, Harmonics::new(&grid));
+        let circuit = &scene.prepared.circuit;
+        let harmonics = Harmonics::new(&grid, &circuit.circuit().topology);
+        let mut linearised = Linearised::new(circuit, harmonics);
         linearised.load(samples);
         let conversion = Conversion::new(&linearised, &grid)?;
         let transform = linearised.harmonics.transform;

@@ -226,10 +226,13 @@ fn a_tuned_circuit_has_the_phase_noise_of_theory() {
 fn what_does_not_fit_is_refused() {
     let driven = "V1 a 0 sin(0 1 1k)\nR1 a b 1k\nC1 b 0 1u\n";
     for (netlist, part) in [
-        (format!("{TANK}.pnoise v(a) dec 1 1 1k fund=5meg settle=20u uic"), "osc="),
+        (format!("{TANK}.pnoise v(a) dec 1 1 1k fund=5meg settle=20u uic"), "no source changes"),
         (format!("{driven}.pnoise v(b) dec 1 1 1k fund=1k osc=b"), "a source changes"),
         (format!("{driven}.pnoise v(b,b) dec 1 1 1k fund=1k"), "itself"),
-        ("I1 0 a sin(0 1m 1k)\nC1 a 0 1u\n.pnoise v(a) dec 1 1 1k fund=1k".to_owned(), ".pss"),
+        (
+            "I1 0 a sin(0 1m 1k)\nC1 a 0 1u\n.pnoise v(a) dec 1 1 1k fund=1k".to_owned(),
+            "some charge or flux stays",
+        ),
     ] {
         let message = error(&netlist);
         assert!(message.contains(part), "{message}");

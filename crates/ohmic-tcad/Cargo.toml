@@ -17,4 +17,5 @@ workspace = true
 [dependencies]
 ohmic-base.workspace = true
 ohmic-device.workspace = true
+ohmic-linalg.workspace = true
 ohmic-models.workspace = true

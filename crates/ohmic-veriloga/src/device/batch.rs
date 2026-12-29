@@ -349,7 +349,8 @@ pub(super) fn remarks(
                     PrintKind::Write => RemarkKind::Text(text),
                     PrintKind::Monitor => RemarkKind::Change(number, text),
                     PrintKind::Warning => RemarkKind::Warning(text),
-                    PrintKind::Error | PrintKind::Fatal => RemarkKind::Error(text),
+                    PrintKind::Error => RemarkKind::Failure(text),
+                    PrintKind::Fatal => RemarkKind::Error(text),
                 }
             }
         };

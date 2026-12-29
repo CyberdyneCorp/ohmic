@@ -6,6 +6,7 @@ import { beforeAll, expect, test } from "vitest";
 import type { SimulationResult, Waveform, WaveformSet } from "../../src/contracts";
 import { ANALYSES, stage } from "../../src/site/demos/analyses";
 import { CHECK_DECKS, CHECKS } from "../../src/site/demos/checks";
+import { CHIP_FILES, limitsOf, OPAMPS, TIMERS } from "../../src/site/demos/chips";
 import { CIRCUITS } from "../../src/site/demos/circuits";
 import { CURVES } from "../../src/site/demos/curves";
 import { CENTRE, inverterDeck, LOAD, mixedDeck, portsDeck, sweepDeck } from "../../src/site/demos/more";
@@ -20,6 +21,7 @@ const DECKS = Object.fromEntries([
   ["inverter", inverterDeck(LOAD)],
   ["mixed", mixedDeck],
   ["ports", portsDeck(CENTRE)],
+  ...[...TIMERS, ...OPAMPS].map(({ id, deck, knobs }) => [id, deck(knobs.map(({ value }) => value))]),
   ...Object.entries(CHECK_DECKS),
 ]) as Record<RecordingName, string>;
 
@@ -69,7 +71,7 @@ const largest = ({ waves }: WaveformSet) =>
   waves.map(({ real }) => real.reduce((most, value) => Math.max(most, Math.abs(value)), 0));
 
 test.for(Object.keys(DECKS) as RecordingName[])("%s", (name) => {
-  const result = simulate(DECKS[name]);
+  const result = simulate(DECKS[name], { files: CHIP_FILES });
   expect(result.status).toBe("done");
   expect(result.diagnostics).toEqual([]);
   const file = join(root, "web/src/site/records", `${name}.json`);
@@ -109,4 +111,34 @@ test.for(turned)("knobs at their ends: %s", ([, deck]) => {
 test.for(CHECKS)("theory agrees: $what", ({ deck, expected, read }) => {
   const found = read(simulate(CHECK_DECKS[deck]));
   expect(Math.abs(found / expected - 1)).toBeLessThan(2e-4);
+});
+
+/** Every combination of the ends and the middle of all knobs. */
+const corners = [...TIMERS, ...OPAMPS].flatMap((chip) => {
+  const all = chip.knobs.reduce<number[][]>(
+    (sofar, { from, to, value }) => sofar.flatMap((values) => [from, value, to].map((one) => [...values, one])),
+    [[]],
+  );
+  return all.map((values): [string, typeof chip, number[]] => [`${chip.title} ${values.join(" ")}`, chip, values]);
+});
+
+/** Close to the slew rate the current of the input stage bends slowly, and an output at the supply is no sine. */
+function isBetween(values: number[]): boolean {
+  const { steepness, wanted } = limitsOf(values);
+  const ratio = steepness / (values[1] ?? NaN);
+  return (ratio > 0.2 && ratio < 5) || wanted > 13;
+}
+
+test("the chips agree with their formulas wherever their knobs are", { timeout: 60_000 }, () => {
+  const far: string[] = [];
+  for (const [name, chip, values] of corners) {
+    const result = simulate(chip.deck(values), { files: CHIP_FILES });
+    if (result.status !== "done" || result.diagnostics.length > 0) far.push(`${name}: ${JSON.stringify(result.diagnostics)}`);
+    for (const { what, expected, found } of chip.compare(result, values)) {
+      const ratio = found / expected;
+      const least = what.endsWith("at most") && isBetween(values) ? 0.4 : 0.95;
+      if (!(ratio > least && ratio < 1.02)) far.push(`${name}: ${what} ${found} / ${expected} = ${ratio.toFixed(3)}`);
+    }
+  }
+  expect(far).toEqual([]);
 });

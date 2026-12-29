@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 470 270" width="705" height="405" color="#64798a" fill="currentColor" font-family="sans-serif" font-size="12">
+<g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round">
+<path d="M60 30V45M60 85V115M60 155V185M60 225V245"/>
+<path d="M54 45H66V85H54ZM54 115H66V155H54ZM54 185H66V225H54Z"/>
+<path d="M50 30H70M50 245H70"/>
+<path d="M60 100H150M60 170H150M110 80H150M110 190H150"/>
+<path d="M150 65L190 90L150 115ZM150 155L190 180L150 205Z"/>
+<path d="M190 90H240M190 180H240M265 225V245"/>
+<path d="M240 65H290V225H240Z"/>
+<path d="M290 110H330M330 92L365 110L330 128ZM365 110H400"/>
+<path d="M310 110V195H330M330 177H365V213H330ZM365 195H400"/>
+</g>
+<circle cx="60" cy="100" r="2.4"/><circle cx="60" cy="170" r="2.4"/><circle cx="310" cy="110" r="2.4"/>
+<text x="60" y="22" text-anchor="middle" font-weight="700">vcc</text>
+<text x="60" y="261" text-anchor="middle" font-weight="700">gnd</text>
+<text x="48" y="69" text-anchor="end">5 kΩ</text><text x="48" y="139" text-anchor="end">5 kΩ</text><text x="48" y="209" text-anchor="end">5 kΩ</text>
+<text x="68" y="95">2/3</text><text x="68" y="165">1/3</text>
+<text x="48" y="104" text-anchor="end" font-weight="700">cont</text>
+<text x="106" y="84" text-anchor="end" font-weight="700">thrs</text>
+<text x="106" y="194" text-anchor="end" font-weight="700">trig</text>
+<text x="154" y="85">+</text><text x="154" y="105">−</text><text x="154" y="175">+</text><text x="154" y="195">−</text>
+<text x="215" y="84" text-anchor="middle" font-size="11">off</text><text x="215" y="174" text-anchor="middle" font-size="11">on</text>
+<text x="265" y="149" text-anchor="middle" font-weight="700">latch</text>
+<text x="265" y="261" text-anchor="middle" font-weight="700">rst</text>
+<text x="404" y="114" font-weight="700">out</text>
+<text x="347" y="199" text-anchor="middle" font-size="11">switch</text>
+<text x="404" y="199" font-weight="700">disch</text>
+</svg>

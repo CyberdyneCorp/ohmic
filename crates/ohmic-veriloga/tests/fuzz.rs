@@ -13,6 +13,7 @@ use ohmic_veriloga::{Library, Limits, Models, NoFiles, Options, compile};
 use proptest::prelude::*;
 
 const EVERYTHING: &str = include_str!("models/everything.va");
+const NESTED: &str = include_str!("models/nested.va");
 
 /// Compiles with small limits, and checks that it is over soon and that every message
 /// can be shown.
@@ -104,7 +105,8 @@ fn parts(text: &str) -> Vec<&str> {
 }
 
 fn word() -> impl Strategy<Value = String> {
-    let words: Vec<String> = parts(EVERYTHING).into_iter().map(str::to_owned).collect();
+    let words = [EVERYTHING, NESTED].into_iter().flat_map(parts);
+    let words: Vec<String> = words.map(str::to_owned).collect();
     prop_oneof![
         8 => proptest::sample::select(words),
         1 => "[(){}\\[\\]<>+*/%$`'\"\\\\,;:@#=!~&|^?. \n-]{1,4}",
@@ -130,9 +132,10 @@ proptest! {
     /// A complete model with a few changes gets far into the checker.
     #[test]
     fn a_changed_model_survives(
+        model in proptest::sample::select(vec![EVERYTHING, NESTED]),
         changes in proptest::collection::vec((any::<prop::sample::Index>(), 0..4, word()), 1..6)
     ) {
-        let mut words: Vec<String> = parts(EVERYTHING).into_iter().map(str::to_owned).collect();
+        let mut words: Vec<String> = parts(model).into_iter().map(str::to_owned).collect();
         for (at, kind, word) in changes {
             let at = at.index(words.len());
             match kind {
@@ -160,10 +163,35 @@ fn long_models_are_quick() {
         many(&|at| format!("module m{at}; endmodule\n")),
         many(&|at| format!("`define M{at} 1\n`line\n")),
         many(&|_| "`ifdef A\n".into()),
+        format!("module m; {} endmodule module n; endmodule", many(&|at| format!("n x{at}();"))),
+        format!(
+            "module m; n x({}a); endmodule module n({}a); endmodule",
+            many(&|at| format!("a{at},")),
+            many(&|at| format!("p{at},"))
+        ),
+        format!(
+            "module m; n x(); {} endmodule module n; {} endmodule",
+            many(&|at| format!("defparam x.r{at} = 1;")),
+            many(&|at| format!("parameter r{at} = 0;"))
+        ),
+        // Together these would be far too large.
+        format!(
+            "module m; {} endmodule module n; {} endmodule",
+            many(&|at| format!("n x{at}();")),
+            many(&|at| format!("real r{at};"))
+        ),
     ];
     let start = Instant::now();
     for text in texts {
         let _ = compile("long.va", &text, &NoFiles, &Options::default());
     }
     assert!(start.elapsed() < Duration::from_secs(20), "{:?}", start.elapsed());
+}
+
+/// The model that the changes start from is a good one.
+#[test]
+fn the_nested_model_compiles() {
+    let library = compile("nested.va", NESTED, &NoFiles, &Options::default()).unwrap();
+    assert!(library.warnings.is_empty(), "{:?}", library.warnings);
+    build(library, &Limits::default());
 }

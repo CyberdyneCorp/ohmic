@@ -3,7 +3,7 @@
 use std::f64::consts::TAU;
 
 use num_complex::Complex64;
-use ohmic_base::{SimError, SimResult, Unknown};
+use ohmic_base::{PeriodicFailure, PeriodicSize, SimResult, Unknown};
 use ohmic_device::Topology;
 use ohmic_engine::toolkit::{solver, solver_error};
 use ohmic_linalg::{LinalgError, Pattern};
@@ -43,14 +43,11 @@ impl Conversion {
         let varying = linearised.varying_count();
         let fixed = linearised.pattern.entry_count() - varying;
         if varying.saturating_mul(size * size) + fixed * size > MOST_ENTRIES {
-            let message = "`.pnoise`: the two tones have too many products for this circuit; ask \
-                           for fewer `harmonics` or a lower `order`";
-            return Err(SimError::Request(message.to_owned()));
+            return Err(PeriodicFailure::TooLarge(PeriodicSize::Products).into());
         }
         let transform = &linearised.harmonics.transform;
         let times = transform.times();
-        let [currents, charges] = [&linearised.conductances, &linearised.capacitances]
-            .map(|values| transform.coefficients(values));
+        let [currents, charges] = linearised.coefficients();
         let entry = |(varying, means): (&Option<usize>, &[f64; 2])| match varying {
             Some(at) => Entry::Varying(
                 [&currents, &charges].map(|values| values[at * times..][..times].to_vec()),

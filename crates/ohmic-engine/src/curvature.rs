@@ -84,7 +84,8 @@ impl Curvature {
         for side in [-PROBE, PROBE] {
             for (index, (x, center)) in moved.x.iter_mut().zip(&center.x).enumerate().skip(1) {
                 // Unequal moves, so that no difference of two voltages stays.
-                *x = side.mul_add(1.0 + (index as f64 * 0.618_034).fract(), *center);
+                let probe = side * topology.unknowns[index].size.value;
+                *x = probe.mul_add(1.0 + (index as f64 * 0.618_034).fract(), *center);
             }
             other.run(&circuit.batches, &conditions.at(&moved, false));
             for (slot, (_, column)) in topology.entries.iter().enumerate() {
@@ -120,7 +121,9 @@ impl Curvature {
         };
         let largest = |bending: bool, voltage: bool| {
             let unknowns = self.voltages.iter().zip(&self.bends);
-            let sizes = direction.iter().zip(unknowns).skip(1);
+            let infos = &circuit.topology.unknowns;
+            let sizes = direction.iter().zip(infos).map(|(value, info)| value / info.size.value);
+            let sizes = sizes.zip(unknowns).skip(1);
             sizes
                 .filter(|(_, (is_voltage, bends))| {
                     (**bends || !bending) && (**is_voltage || !voltage)

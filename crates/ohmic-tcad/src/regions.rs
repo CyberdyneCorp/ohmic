@@ -57,8 +57,13 @@ fn read_domains(cards: &mut Sorted) -> Result<Vec<Domain>, Problem> {
     Ok(domains)
 }
 
-/// The materials with their numbers.
-fn read_mediums(cards: &mut Sorted) -> Result<Vec<(u32, Medium)>, Problem> {
+/// Reads the materials with their numbers.
+///
+/// Carriers have another mobility at surfaces if `has_surfaces`.
+pub(crate) fn read_mediums(
+    cards: &mut Sorted,
+    has_surfaces: bool,
+) -> Result<Vec<(u32, Medium)>, Problem> {
     let mut mediums: Vec<(u32, Medium)> = Vec::new();
     cards.each("material", |card| {
         let number = card.count("number")?.ok_or("a material needs its `number`")?;
@@ -82,7 +87,14 @@ fn read_mediums(cards: &mut Sorted) -> Result<Vec<(u32, Medium)>, Problem> {
         if medium.material.substance == Substance::Insulator {
             return Err(format!("the material {number} is an insulator without a mobility"));
         }
-        medium.mobility.change(card)
+        if has_surfaces {
+            medium.mobility.change_surface(card)?;
+        }
+        let mut idle = medium.mobility.change(card)?;
+        if !has_surfaces {
+            idle.extend(card.without_effect(&["mus", "ec.a", "ec.b"]));
+        }
+        Ok(idle)
     })?;
     Ok(mediums)
 }
@@ -91,7 +103,7 @@ impl Regions {
     /// Reads the cards about domains and materials for a mesh with these nodes in um.
     pub(crate) fn read(cards: &mut Sorted, nodes: &[f64]) -> Result<Self, Problem> {
         let domains = read_domains(cards)?;
-        let mediums = read_mediums(cards)?;
+        let mediums = read_mediums(cards, false)?;
         // The last card counts.
         let at = |x: f64| {
             let holds = |domain: &&Domain| (domain.low..=domain.high).contains(&x);

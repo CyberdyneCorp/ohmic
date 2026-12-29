@@ -22,7 +22,8 @@ pub const CHANGE: &str = "a change of";
 pub const MOVED: &str = "a move of";
 
 /// A module inside of the module begins: this, its name and a semicolon. Statements up to the
-/// next one of these have unnamed branches of their own.
+/// next one of these have unnamed branches of their own. `%m` in a text writes the name after
+/// that of the element, up to ` #`, behind which a number may keep equal names apart.
 pub const PART: &str = "a part";
 
 /// The variables that both halves use.
@@ -32,6 +33,8 @@ pub struct Border {
     pub outside: HashSet<String>,
     /// Those that it reads. They keep their value from point to point.
     pub shared: HashSet<String>,
+    /// Those that count events for it. They begin anew at each point of a sweep, as it does.
+    pub counters: HashSet<String>,
 }
 
 /// Stands for a number with unknown bits in a variable from [`Border::outside`].
@@ -48,7 +51,7 @@ pub fn compile_tokens(
     let mut problems: Vec<Problem> = Vec::new();
     let lexemes: Vec<Lexeme> = tokens.iter().map(|token| lexeme(token, &mut names)).collect();
     let mut modules = match parse::parse(&lexemes, &names) {
-        Ok(tree) => check::check(&tree, &names, limits, border, &mut problems),
+        Ok(tree) => check::check(tree, &mut names, limits, border, &mut problems),
         Err(problem) => {
             problems.push(*problem);
             Vec::new()

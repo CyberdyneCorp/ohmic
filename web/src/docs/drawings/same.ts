@@ -38,6 +38,8 @@ function readElement(statement: string): [string, Element] {
     const nodes = words.slice(1, -1).map((word) => word.replace(/[[\]]/g, ""));
     return [words[0] ?? "", { nodes: nodes.filter((node) => node !== "null"), value: "" }];
   }
+  // How many nodes a module has is known to its file only. The model behind them does no harm.
+  if (letter === "N") return [words[0] ?? "", { nodes: words.slice(1), value: "" }];
   const count = NODES[letter];
   // No drawing has such a part, so nothing more is compared.
   if (count === undefined) return [words[0] ?? "", { nodes: [], value: "" }];

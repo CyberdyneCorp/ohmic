@@ -3,6 +3,7 @@
 pub mod balance;
 pub mod circuit;
 mod gmres;
+mod netlist;
 pub mod noise;
 pub mod orbit;
 pub mod progress;
@@ -45,7 +46,14 @@ pub const fn handles(spec: &AnalysisSpec) -> bool {
 /// and `pnoiseinfo`, single values. `.loadpull` makes `loadpull`, the results by
 /// impedance, and `loadpullinfo`, the best of them. Nothing is written before the solution is known, so
 /// an analysis that fails leaves no table behind. The circuit is not changed.
+///
+/// The text of an error is for the author of the netlist with `spec`, and may name its
+/// statements. That of the solvers, such as [`balance::solve`], does not.
 pub fn run(circuit: &Circuit, spec: &AnalysisSpec, run: &mut Run<'_>) -> SimResult<()> {
+    analyse(circuit, spec, run).map_err(|error| netlist::advise(error, spec))
+}
+
+fn analyse(circuit: &Circuit, spec: &AnalysisSpec, run: &mut Run<'_>) -> SimResult<()> {
     match spec {
         AnalysisSpec::PeriodicSteadyState(request) => {
             let steady = shooting::solve(circuit, request, run)?;

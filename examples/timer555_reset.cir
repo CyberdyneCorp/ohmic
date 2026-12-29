@@ -1,0 +1,26 @@
+The reset of a timer 555 wins over its trigger
+* The trigger is low from 1 ms on. The reset is low from 2 ms to 3 ms.
+*
+* Expected: the output is high from 1 ms, low during the reset, and high again after it,
+* although nothing happens at the trigger then. The latch looks at levels, not at edges.
+*
+* Try: ohmic run examples/timer555_reset.cir
+
+.hdl "timer555.va"
+.model m555 timer555
+
+Vcc   vcc  0     5
+Vtrig trig 0     pwl(0 5 1m 5 1.001m 0)
+Vrst  rst  0     pwl(0 5 2m 5 2.001m 0 3m 0 3.001m 5)
+Rd    vcc  disch 10k
+Ccont cont 0     10n
+*  gnd trig out rst cont thrs disch vcc
+N1 0   trig out rst cont 0    disch vcc m555
+
+.tran 10u 4m
+.meas tran idle     find v(out) at=0.9m
+.meas tran set      find v(out) at=1.5m
+.meas tran in_reset find v(out) at=2.5m
+.meas tran released find v(out) at=3.5m
+.print tran v(trig) v(rst) v(out)
+.end

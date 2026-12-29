@@ -501,7 +501,7 @@ files = ["tests/vbic/diffamp.cir"]
 
 [[cause]]
 verdict = "ngspice lacks"
-text = "The device simulator CIDER is not compiled into this ngspice. Ohmic has these devices in one dimension, and those in two are being built"
+text = "The device simulator CIDER is not compiled into this ngspice. Ohmic has it since; with a build that has it the results are compared in the [differences from ngspice](guide/differences-from-ngspice.md#devices-in-two-dimensions)"
 files = ["examples/cider/*"]
 
 [[cause]]

@@ -313,7 +313,9 @@ impl<'a> Elaborator<'a> {
             && let Some(first) = code.first()
         {
             let place = first.place;
-            let name = format!("{} #{}", self.scope(owner).path, owner.0);
+            // The path begins with the module of the element.
+            let path = self.scope(owner).path.split_once('.').map_or("", |(_, path)| path);
+            let name = format!("{path} #{}", owner.0);
             let word = |text: &str| Token { kind: Kind::Word(text.into()), place };
             let end = Token { kind: Kind::Sign(";"), place };
             self.half.code.extend([word(PART), word(&name), end]);

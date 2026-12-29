@@ -78,7 +78,9 @@ impl Tracer<'_> {
         }
         let (which, now) = self.graph().begin_loop(&first);
         self.live_loops += 1;
-        self.replace(&slots, &now[1..]);
+        // Without a pass, the cells stay as they are.
+        let origins: Vec<_> = slots.iter().map(|at| self.origin(*at)).collect();
+        self.replace(&slots, &now[1..], &origins);
         let begin: Vec<Cell> = slots.iter().map(|at| self.cells[*at].clone()).collect();
         let is_running = condition(self, now[0])?;
         if slots.iter().zip(&begin).any(|(at, cell)| self.cells[*at] != *cell) {
@@ -96,7 +98,7 @@ impl Tracer<'_> {
         }
         self.live_loops -= 1;
         let last = self.graph().end_loop(which, is_running, &next);
-        self.replace(&slots, &last[1..]);
+        self.replace(&slots, &last[1..], &origins);
         Ok(())
     }
 
@@ -112,13 +114,13 @@ impl Tracer<'_> {
         Err(Box::new(Problem::unsupported(place, what)))
     }
 
-    fn replace(&mut self, slots: &[usize], ids: &[Id]) {
-        for (at, id) in slots.iter().zip(ids) {
+    fn replace(&mut self, slots: &[usize], ids: &[Id], origins: &[Option<usize>]) {
+        for ((at, id), origin) in slots.iter().zip(ids).zip(origins) {
             let cell = match self.cells[*at] {
                 Cell::Whole(_) => Cell::Whole(*id),
                 _ => Cell::Real(Number::plain(*id)),
             };
-            self.set(*at, cell);
+            self.set_from(*at, cell, *origin);
         }
     }
 

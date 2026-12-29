@@ -80,6 +80,20 @@ ngspice. Each excess is a warning with the device, the value, the rating and the
   In the examples the estimate is below a millionth of that. `.hb` often fails earlier, because its
   iteration does not converge or finds no unique solution.
 
+## Devices from their doping
+
+A device that is [simulated from its doping](netlist.md#diodes-from-their-doping) is as good as its mesh, not as `reltol`. Halve the steps and compare. In two dimensions:
+
+- A structure that is the same everywhere along one axis gives the results of one dimension within rounding.
+- The current of a MOSFET with a channel of 40 um was compared with the integral of Pao and Sah. On the mesh of the test it is off by up to 8 %
+  near threshold and 4 % above. With four times as many nodes it is 1.4 % or less, and 2.3 % in saturation. The slope below threshold is right within 0.5 % in both.
+- A profile or an electrode that ends exactly on a line of the mesh is a tie: the last bit of a coordinate then decides whether the nodes there count,
+  which changed currents by up to 1 % in tests. End them between two lines.
+- The currents into all contacts add up to zero. Each small one is found on its own, so the bulk current of a transistor has no rounding of its drain current.
+- Pairs of an `avalanche` depend on the largest field, and so on the mesh more than anything else. The bulk current of a MOSFET at 3 V was 1.5 uA
+  with steps of 0.12 um along the channel and 12 uA with 0.01 um at the drain.
+- Leakage of a reverse junction can be smaller than `abstol`. Set `gmin=1e-20 abstol=1e-15` to see it.
+
 ## Transmission lines
 
 Operating points, `.ac` and `.sp` of a [line](netlist.md#transmission-lines) are exact. In `.tran` the waveforms at both ends

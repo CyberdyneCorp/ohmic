@@ -341,6 +341,35 @@ fn a_variable_belongs_to_one_half() {
     assert_eq!(problems(own), expected);
 }
 
+/// A test bench has no ports, and an ordinary module may have none either.
+#[test]
+fn a_module_without_ports_can_be_placed() {
+    let bench = "module bench; electrical a; ground g; electrical g; reg d; real seen;
+        analog begin V(a, g) <+ transition(d, 0, 1n); end
+        initial begin d = 0; #100 d = 1; #100 seen = V(a, g);
+            if (seen != 1) $error(\"%g\", seen); $warning(\"checked\"); $info(\"done\"); $finish; end
+        endmodule";
+    let found = run(bench, ".hdl own.vams\nN1 bench\n.tran 10n 1u");
+    let texts: Vec<_> = found.warnings.iter().map(ToString::to_string).collect();
+    assert!(texts.len() == 1 && texts[0].contains("checked"), "{texts:?}");
+    assert_close(last(&found, "v(n1#a)"), 1.0, 1e-9);
+    assert_eq!(*found.tables[0].columns[0].last().unwrap(), 200e-9);
+    let found = run(&bench.replace("d = 1", "d = 0"), ".hdl own.vams\nN1 bench\n.tran 10n 1u");
+    assert!(found.warnings[0].is_failure(), "{:?}", found.warnings);
+
+    let analog = "module alone; electrical a; ground g; electrical g;
+        analog V(a, g) <+ 2; endmodule";
+    assert_eq!(last(&run(analog, ".hdl own.vams\n.model m alone\nN1 m\n.op"), "v(n1#a)"), 2.0);
+    // Terminals of others may be left out, but not all of them.
+    let open = analog.replace("alone;", "alone(b); inout b; electrical b;");
+    let deck = |nodes: &str| {
+        format!("test\n.hdl own.vams\n.model m alone\nR1 a 0 1k\nN1 {nodes} m\n.op\n.end\n")
+    };
+    // Both have a warning about the `timescale of the head.
+    assert_eq!(problems_of(&load(&open, deck("a")).1).len(), 1);
+    assert_eq!(problems_of(&load(&open, deck("")).1).len(), 2);
+}
+
 #[test]
 fn wrong_modules_have_messages_with_a_place() {
     let head = "module m(a, d); inout a; output d; electrical a; reg d; initial d = 0;\n";
@@ -449,6 +478,29 @@ fn a_digital_net_drives_ports_of_two_disciplines() {
     assert_close(last(&outcome, "v(n1#h1.p)"), 3.75, 1e-6);
 }
 
+/// `b` is high at first and falls when the first module switches. What happens last counts, wherever
+/// it stands in the text.
+#[test]
+fn events_at_an_operating_point_follow_each_other() {
+    let module = |events: &str| {
+        format!(
+            "module m(a, d); inout a, d; electrical a, d; reg q;\ninitial q = 0;\n{events}\n\
+             analog V(d) <+ transition(q, 0, 1n);\nendmodule"
+        )
+    };
+    let rise = "always @(above(V(a) - 0.5)) q = 1;";
+    let fall = "always @(above(0.5 - V(a))) q = 0;";
+    let circle = ".hdl own.vams\nN1 a x m\nB1 a 0 v=1-v(x)\n.op";
+    for own in [module(&format!("{rise}\n{fall}")), module(&format!("{fall}\n{rise}"))] {
+        let deck = ".hdl own.vams\nV1 in 0 1\nN1 in x m\nB1 b 0 v=1-v(x)\nN2 b y m\n.op";
+        let found = run(&own, deck);
+        assert_eq!([last(&found, "v(b)"), last(&found, "v(y)")], [0.0, 0.0], "{own}");
+        assert!(failure(&own, circle).contains("no operating point"), "{own}");
+    }
+    // An event stays, although its effect takes away the cause.
+    assert_eq!(last(&run(&module(rise), circle), "v(x)"), 1.0);
+}
+
 #[test]
 fn both_halves_come_to_rest_at_an_operating_point() {
     let own = "module m(a, d); inout a; output d; electrical a; wire d;\n\
@@ -465,6 +517,29 @@ fn both_halves_come_to_rest_at_an_operating_point() {
     }
     let ac = run(own, ".hdl own.vams\nVa b 0 0 ac 1\nR1 a b 1k\nN1 a d m\n.ac lin 1 1k 1k");
     assert_close(column(&ac.tables[0], "v(a)")[0], 0.5, 1e-9);
+}
+
+/// Digital code begins anew at each point of a sweep, and hears what is so there and not what was
+/// so at the point before.
+#[test]
+fn a_sweep_has_the_events_of_each_point() {
+    let own = "module m(a, y); inout a, y; electrical a, y; reg is_high; integer n;
+        initial is_high = 0;
+        always @(above(2.5 - V(a))) is_high = 0;
+        always @(above(V(a) - 2.5)) is_high = 1;
+        analog begin @(initial_step) n = 0; @(above(V(a) - 2.5)) n = n + 1;
+            V(y) <+ transition(is_high, 0, 1n) + 10 * n; end
+        endmodule";
+    // Analog code goes on from the point before: its event happens once in each way up.
+    let deck = |sweep: &str| format!(".hdl own.vams\nVa a 0 0\nN1 a y m\n.dc Va {sweep}");
+    for own in
+        [own.to_owned(), own.replace("2.5 - V(a))) is_high = 0", "2.5 - V(a))) is_high <= 0")]
+    {
+        let up = run(&own, &deck("0 4 1"));
+        assert_eq!(column(&up.tables[0], "v(y)"), [0.0, 0.0, 0.0, 11.0, 11.0]);
+        let down = run(&own, &deck("4 0 -1"));
+        assert_eq!(column(&down.tables[0], "v(y)"), [11.0, 11.0, 10.0, 10.0, 10.0]);
+    }
 }
 
 /// Analog code that reads a digital port makes a module mixed, even if it has no digital code.

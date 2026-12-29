@@ -46,7 +46,9 @@ pub use element::{
 };
 pub use event::{EventSide, LevelChange, Opening, Restless};
 pub use groups::Groups;
-pub use layout::{ChargeSlot, CircuitLayout, Layout, Topology, UnknownInfo, UnknownKind};
+pub use layout::{
+    ChargeSlot, CircuitLayout, Layout, Topology, UnknownInfo, UnknownKind, UnknownSize,
+};
 pub use model::{
     Batch, Detail, Details, DeviceBatch, DeviceModel, EvalContext, InducedNoise, NoiseSource, Port,
     Stamps, Tunable, scatter,

@@ -333,12 +333,20 @@ impl Elaborator {
         span: Span,
     ) -> Result<String, Diagnostic> {
         for node in nodes {
-            if self.locate(scope, node).is_err() {
+            if self.locate(scope, node).is_err() && !self.is_inside_element(scope, node) {
                 let message = format!("there is no node `{node}`, so this is left out");
                 return Err(Diagnostic::warning(code::UNKNOWN_OUTPUT, message, span));
             }
         }
         Ok(format!("{function}({})", nodes.join(",")))
+    }
+
+    /// Whether a name such as `n1#mid` can be a node inside of an element. Which ones
+    /// there are is known once the element is built, so a wrong one is found after the run.
+    fn is_inside_element(&self, scope: ScopeId, node: &str) -> bool {
+        let path = &self.scopes[scope].path;
+        node.split_once('#')
+            .is_some_and(|(element, _)| self.elements.contains_key(&format!("{path}{element}")))
     }
 
     fn current(

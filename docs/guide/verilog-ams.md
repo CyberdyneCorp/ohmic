@@ -80,10 +80,15 @@ begins 55 ns after 5 µs, as the clock needs 5 ns to its middle and the ramp has
 - A `.vams` file with nothing but analog modules is read as Verilog-A, whose modules need a `.model`. Analog code that waits for
   `posedge` or `negedge`, or a port of `logic` or another discrete discipline, is enough to make a module mixed.
 - `m` other than 1 is an error for these modules. Place several.
+- A module without ports takes no nodes: `N1 testbench`. `.print`, `.save` and `.meas` name its nodes `v(n1#node)`.
+- `$info`, `$warning`, `$error` and `$fatal` work in both halves. After an `$error` the run has failed, and `ohmic run` ends with exit code 1, as
+  [in SystemVerilog](systemverilog.md#test-benches). So a test bench can report its result to a script.
 
 `examples/mixed_converter.cir` with `examples/mixed_converter.vams` is a larger example: a converter with 8 bits, made of a comparator with both
 halves, digital logic and an analog output, around a capacitor array of SPICE elements. The
 [second half of the course on Verilog-AMS](../tutorial/verilog-ams/mixed-simulation.md) teaches all this step by step.
+The lesson on the [timer 555](../tutorial/verilog-ams/timer-555.md) gives a model in Verilog-A a digital latch, and a test bench without ports that
+checks it. `examples/timer555_bench.cir` runs the full one.
 
 ## Which half owns what
 
@@ -125,15 +130,16 @@ What analog code sets is 0 before the first operating point. `always @(x)` there
 - Halves that wake each other without an end at one time stop the analysis with an error.
 
 An operating point alternates between the halves until neither changes the other. If that never happens, as with
-`assign d = ~(V(a) > 1)` and `V(a) <+ d ? 2 : 0`, the analysis ends and says so. In each round the digital half begins anew, so a chain of
-events that goes back and forth at time 0 counts with its result only.
+`assign d = ~(V(a) > 1)` and `V(a) <+ d ? 2 : 0`, the analysis ends and says so. In each round the digital half begins anew, and the
+events that the analog half has found so far happen in their order. So a chain of events that goes back and forth at time 0 counts with its result only.
 
 | Analysis | With mixed modules |
 | --- | --- |
-| `.op`, `.dc`, `.tran` | Both halves run |
+| `.op`, `.tran` | Both halves run |
+| `.dc` | Both halves run. The digital one begins anew at each point, so it does not know the points before |
 | `.ac`, `.noise`, `.tf`, `.disto`, `.sp`, `.pz` | Small signals of the analog half, with the digital one as the operating point left it |
 | `.sens` | Error if a variable is kept for an event or for the other half |
-| `.pss`, `.pnoise`, `.hb` | Error |
+| `.pss`, `.pnoise`, `.hb` | Error if there is a digital half. Without one, as [in Verilog-A](verilog-a.md#modules-inside-modules) |
 
 ## Hierarchy
 
@@ -142,6 +148,10 @@ and in `generate` loops. The whole hierarchy becomes one device: nets that are c
 
 A net without a discipline that only connects instances gets that of the ports at it, and is analog as soon as one of them is. Other
 disciplines than `electrical` and `logic` can be declared. Continuous ones need one discipline on both sides of a port, or a rule for it.
+
+If nothing in the hierarchy is digital, the element is an ordinary analog device, and periodic analyses work. In a `.va` file the same modules can also be
+[placed with a `.model`](verilog-a.md#modules-inside-modules), and `.step`, `.sens` and `alter` reach their parameters. Two ports of an instance may be at one
+node there, and `aliasparam` works.
 
 ## Where a digital port meets an analog net
 

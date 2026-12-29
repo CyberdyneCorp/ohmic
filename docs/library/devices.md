@@ -284,13 +284,37 @@ The two functions work for any device without state.
 | --- | --- |
 | Have inner nodes, as for a series resistance | `layout.node_behind(...)` |
 | Have a current as an unknown, as a voltage source does | `layout.branch(...)` |
-| Have another unknown, such as a charge or a temperature | `layout.internal_node(...)`, with the unknown and its equation scaled to the size of volts and amperes: they have the tolerances `vntol` and `abstol` of a node. A charge in coulombs would be lost in these, one in picocoulombs is not |
+| Have another unknown, such as a charge or a temperature | `layout.internal_node(...)`, and `layout.set_size(...)` with how large it and the terms of its equation usually are, see [below](#other-unknowns) |
 | Depend on temperature | `set_temperature`, which is called before the first evaluation. `ModelLibrary::build` has to call it, as `ohmic_models::kit::push` does |
 | Have noise | `noise`, which lists currents with their density |
 | Show quantities as `@n1[gm]` | `query` |
 | Have corners in time, as sources do | `next_breakpoint` |
 | Hold steep curves in check, such as an exponential | A limited voltage, state from `layout.state()`, and `Stamps::limited`; or `is_unlimited`, which makes the engine take shorter steps |
 | Keep the time steps short enough for its charge | `layout.charge(...)` and `Stamps::store`, in addition to `add_q` |
+
+### Other unknowns
+
+To the engine an unknown is a voltage or a current: a change of a node counts from `vntol`, 1 uV, and what is left in its equation from `abstol`, 1 pA. A charge of
+1e-15 C would be lost in that, and in the rounding errors of the voltages beside it. A device says how large such a quantity is, once, where it asks for the node:
+
+```rust
+use ohmic_base::{SimResult, Unknown};
+use ohmic_device::{Layout, UnknownSize};
+
+fn own_unknowns(name: &str, layout: &mut dyn Layout) -> SimResult<[Unknown; 2]> {
+    // About 1 fC. The equation is `q - q(v) = 0`, in coulombs as well.
+    let charge = layout.internal_node(name, "charge");
+    layout.set_size(charge, UnknownSize { value: 1e-15, equation: 1e-15 })?;
+    // About 1000 K. The heat in its equation is about 1 uW.
+    let temperature = layout.internal_node(name, "temperature");
+    layout.set_size(temperature, UnknownSize { value: 1e3, equation: 1e-6 })?;
+    Ok([charge, temperature])
+}
+```
+
+Every analysis then multiplies the tolerances of this unknown by `value` and those of its equation by `equation`, and results are what they would be if you had
+divided both by these numbers in the device. The order of magnitude is enough. Results show the unknown in its own unit. Without a call both numbers are 1.
+Without them the charge above lets `.hb` and `.pss` fail, and the temperature makes `.disto` wrong.
 
 An exponential without a limit grows beyond every number in a few iterations. `ohmic_models::limit::junction` is the usual rule for a
 junction. `ohmic_models::kit` has more tools of the built-in models: `Dual` numbers, which carry their derivatives along, so that you do not write

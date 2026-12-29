@@ -1,0 +1,57 @@
+A MOSFET from its geometry and doping
+* No parameter of a compact model is here: only an oxide of 20 nm over a channel of
+* 1 um between two diffusions, and the doping of the silicon.
+*
+* Expected: below threshold the current grows tenfold for each 85 mV at the gate. The
+* oxide and the layer without carriers below the channel divide the gate voltage, and
+* with their capacitances theory gives 60 mV (1 + 71 nF/173 nF) = 84 mV. Above
+* threshold the current rises less and less, because the field of the gate presses the
+* electrons against the oxide, where they scatter.
+*
+* Try: ohmic run examples/doped_mosfet.cir
+
+VD d 0 0.1
+VG g 0 0
+M1 d g 0 0 surface
+
+.model surface numos
++ options defw=10u
+* From source to drain, with closer lines at the two junctions.
++ x.mesh loc=0   n=1
++ x.mesh loc=0.8 n=5
++ x.mesh loc=1.2 n=9
++ x.mesh loc=1.8 n=13
++ x.mesh loc=2.2 n=17
++ x.mesh loc=3   n=21
+* Downwards: the oxide lies above zero, the channel is a few nm thick, and the
+* layer without carriers below it 0.15 um.
++ y.mesh loc=-0.02 n=1
++ y.mesh loc=0     n=3
++ y.mesh loc=0.01  n=7
++ y.mesh loc=0.25  n=15
++ y.mesh loc=1.5   n=22
++ domain num=1 material=1 y.h=0
++ domain num=2 material=2 y.l=0
++ material num=1 oxide
++ material num=2 silicon tn=0.1u tp=0.1u
+* Drain, gate, source and bulk, in the order of the terminals.
++ electrode num=1 x.l=2.4 y.l=0 y.h=0
++ electrode num=2 x.l=0.8 x.h=2.2 y.h=-0.02
++ electrode num=3 x.h=0.6 y.l=0 y.h=0
++ electrode num=4 y.l=1.5
++ contact num=2 workf=4.1
++ doping unif p.type conc=3e16
++ doping gauss n.type conc=1e20 x.l=0   x.h=0.9 y.l=0 y.h=0 char.l=0.08 ratio=0.8
++ doping gauss n.type conc=1e20 x.l=2.1 x.h=3   y.l=0 y.h=0 char.l=0.08 ratio=0.8
+* The carriers of the channel scatter at the interface.
++ interface domain=2 neighbor=1 x.l=0.8 x.h=2.2 layer.width=0
++ models srh auger conctau concmob fieldmob surfmob transmob
+
+.dc vg 0 4 0.05
+.meas dc small  find i(vd) at=0.1
+.meas dc larger find i(vd) at=0.2
+.meas dc swing  param='0.1/log10(larger/small)'
+.meas dc on2 find i(vd) at=2
+.meas dc on4 find i(vd) at=4
+.save i(vd)
+.end

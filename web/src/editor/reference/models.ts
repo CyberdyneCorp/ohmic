@@ -939,22 +939,32 @@ const HICUM = read(`
   flsh 0 Self-heating: 1 by the main power, 2 by every part
 `);
 
-/** The cards of CIDER for one dimension. Their own parameters are in the guide. */
+/** The cards of CIDER. Their own parameters are in the guide. */
 const DOPED = `
   x.mesh - Card: a line of the mesh, by location or width in um, and number, node, or the first and last step h.start and h.end
   domain - Card: num and material of a part of the device
   material - Card: silicon, polysilicon, gaas, oxide, nitride or insulator, with its constants
   doping - Card: unif, lin, gauss, erfc, exp or the file of ascii; n.type or p.type; conc in 1/cm3; its place in um
-  models - Card: the effects bgn, srh, conctau, auger, avalanche, concmob, fieldmob and tempmob
+  models - Card: the effects bgn, srh, conctau, auger, avalanche, concmob, fieldmob and tempmob; in two dimensions also surfmob, transmob and matchmob
   mobility - Card: the formulas and constants of the mobility
   method - Card: itlim, the iterations within the device
 `;
+/** The cards that only two dimensions have. */
+const PLANE = `\
+  y.mesh - Card: a line of the mesh across the others, as x.mesh; y grows downwards
+  electrode - Card: num of a contact in the order of the nodes, and its place in um
+  contact - Card: num and workf, the work function of a gate
+  interface - Card: domain and neighbor, with qf, the charge between them, sn and sp, and layer.width of a surface layer
+  boundary - Card: the same at the edges of a domain
+`;
 const DOPED_DIODE = read(`
-  level 1 One dimension; the only one so far
-  options - Card: defa, the cross section, and tnom${DOPED}`);
+  level 1 1 for one dimension, 2 for two
+  options - Card: defa, the cross section, or with level 2 defw, the width; tnom${DOPED}${PLANE}`);
 const DOPED_TRANSISTOR = read(`
-  level 1 One dimension; the only one so far
-  options - Card: defa, the cross section; base.depth in um, base.area and base.length of the base contact; tnom${DOPED}`);
+  level 1 1 for one dimension, 2 for two
+  options - Card: defa, the cross section; base.depth in um, base.area and base.length of the base contact; with level 2 only defw, the width; tnom${DOPED}${PLANE}`);
+const DOPED_MOSFET = read(`
+  options - Card: defw, the width, and tnom${DOPED}${PLANE}`);
 
 const GATE = read(`
   rise_delay 1n Delay to 1
@@ -979,6 +989,7 @@ export const DEVICE_MODELS: readonly ModelReference[] = [
     title: "Bipolar transistor from its doping; each line after the first is a card",
     parameters: DOPED_TRANSISTOR,
   },
+  { types: ["numos"], title: "MOSFET from its geometry and doping; each line after the first is a card", parameters: DOPED_MOSFET },
   { types: ["npn", "pnp"], title: "Bipolar transistor, Gummel-Poon", parameters: BIPOLAR },
   { types: ["npn", "pnp"], levels: ["4", "9"], title: "Bipolar transistor, VBIC", parameters: VBIC },
   { types: ["npn", "pnp"], levels: ["8"], title: "Bipolar transistor, HICUM Level 2", parameters: HICUM },

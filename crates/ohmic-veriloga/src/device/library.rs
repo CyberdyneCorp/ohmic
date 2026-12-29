@@ -34,6 +34,11 @@ impl ModelLibrary for Models {
         self.0.iter().map(|model| model.module().name.to_lowercase()).collect()
     }
 
+    fn has_terminals(&self, kind: &str) -> bool {
+        let mut modules = self.0.iter().map(|model| model.module());
+        modules.all(|module| module.terminals > 0 || module.name.to_lowercase() != kind)
+    }
+
     fn build(
         &self,
         elements: &[ElementSpec],

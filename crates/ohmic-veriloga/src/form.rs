@@ -270,6 +270,8 @@ pub struct Variable {
     pub is_output: bool,
     /// An event reads it before the text sets it, and gets the value of the last point.
     pub is_recalled: bool,
+    /// It is read before any statement sets it, and no event has to do with it.
+    pub is_early: bool,
     /// What the digital half of the module does with it, if it does anything.
     pub border: Option<Side>,
     /// What it means.
@@ -289,6 +291,8 @@ pub enum Side {
     Outside,
     /// It reads the variable, which keeps its value from point to point.
     Shared,
+    /// The same for the number of times that an event has happened.
+    Counter,
 }
 
 /// How a value depends on the number of parallel devices.

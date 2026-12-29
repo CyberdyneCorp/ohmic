@@ -1,6 +1,6 @@
 //! Chooses how the linear systems are solved.
 
-use ohmic_base::{CancelToken, SimError, SimResult};
+use ohmic_base::{CancelToken, PeriodicFailure, PeriodicSize, SimResult};
 use ohmic_device::Topology;
 use ohmic_engine::toolkit;
 use ohmic_linalg::LinalgError;
@@ -70,9 +70,7 @@ impl Solver {
         border: &Border,
     ) -> SimResult<()> {
         if direct::entry_count(linearised) > MOST_ENTRIES {
-            let message = "the equations of harmonic balance are too many to solve directly, and \
-                           iteration does not converge; ask for fewer harmonics";
-            return Err(SimError::Request(message.to_owned()));
+            return Err(PeriodicFailure::TooLarge(PeriodicSize::Equations).into());
         }
         let size = linearised.harmonics.transform.components();
         // A column belongs to an unknown, the last one to the frequency.

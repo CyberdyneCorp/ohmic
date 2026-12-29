@@ -7,7 +7,7 @@ use crate::structure::{
 
 /// Steps of the potential in volts below which a solution has been reached. The next step
 /// would be smaller by many digits, since Newton iteration converges quadratically.
-const SETTLED: f64 = 1e-9;
+pub(crate) const SETTLED: f64 = 1e-9;
 /// The same for a concentration, relative to it and in units of `UNIT`.
 const SETTLED_CARRIERS: f64 = 1e-6;
 const FEW_CARRIERS: f64 = 1e-13;
@@ -65,8 +65,8 @@ pub(crate) fn largest(values: &[f64]) -> f64 {
     values.iter().fold(0.0, |most: f64, value| most.max(value.abs()))
 }
 
-fn longest_step(volts: Contacts) -> f64 {
-    LONGEST_STEP.max(LONGEST_SHARE * largest(&volts))
+pub(crate) fn longest_step(volts: &[f64]) -> f64 {
+    LONGEST_STEP.max(LONGEST_SHARE * largest(volts))
 }
 
 /// `from + factor * step`.
@@ -207,7 +207,7 @@ impl Structure {
             }
             let mut has_arrived = true;
             for (point, step) in state.points[1..].iter_mut().zip(&steps) {
-                has_arrived &= take_step(point, step, longest_step(state.volts));
+                has_arrived &= take_step(point, step, longest_step(&state.volts));
             }
             if has_arrived {
                 return true;
@@ -315,7 +315,7 @@ impl Structure {
         let step = along(volts, -1.0, from.volts);
         let mut state = from.clone();
         for (point, step) in state.points.iter_mut().zip(self.change(&rows, from, step)?.points) {
-            take_step(point, &step, longest_step(volts));
+            take_step(point, &step, longest_step(&volts));
         }
         // The contacts take their steps as a whole.
         let last = state.points.len() - 1;
@@ -403,7 +403,7 @@ impl Structure {
             if !rise.is_finite() {
                 return None;
             }
-            let longest = longest_step(state.volts);
+            let longest = longest_step(&state.volts);
             let rise = rise.clamp(-longest, longest);
             state.volts = along(state.volts, rise, by_way.volts);
             let mut has_arrived = rise.abs() <= SETTLED;
@@ -489,7 +489,7 @@ pub(crate) fn dot(a: &Point, b: &Point) -> f64 {
 
 /// Adds a step to the unknowns of a node, shortened if the potential moves more than `longest`. Returns whether it
 /// was so small that a solution has been reached.
-fn take_step(point: &mut Point, step: &Point, longest: f64) -> bool {
+pub(crate) fn take_step(point: &mut Point, step: &Point, longest: f64) -> bool {
     let mut is_small = step[POTENTIAL].abs() <= SETTLED;
     point[POTENTIAL] += step[POTENTIAL].clamp(-longest, longest);
     for carrier in [ELECTRONS, HOLES] {
