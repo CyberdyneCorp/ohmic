@@ -244,15 +244,15 @@ each millisecond: the one run knows this from `pwl`, and the slices are told by 
 
 | Circuit | One run | 1000 slices | Rows, one run | Rows, slices |
 | --- | ---: | ---: | ---: | ---: |
-| Pin changes: R and C | 7.1 ms | 10.6 ms | 18,010 | 18,010 |
-| A rectifier with a sine | 14.6 ms | 18.7 ms | 18,060 | 18,060 |
-| 200 sections of R, C and a diode | 1.33 s | 1.39 s | 26,543 | 26,543 |
-| Pin at rest: R and C | 0.3 ms | 3.4 ms | 1,008 | 5,004 |
-| A rectifier with a sine | 1.6 ms | 7.5 ms | 1,010 | 5,004 |
-| 200 sections of R, C and a diode | 21 ms | 135 ms | 1,008 | 5,004 |
+| Pin changes: R and C | 6.1 ms | 8.8 ms | 18,010 | 18,010 |
+| A rectifier with a sine | 12.9 ms | 16.3 ms | 18,060 | 18,060 |
+| 200 sections of R, C and a diode | 1.23 s | 1.29 s | 26,543 | 26,543 |
+| Pin at rest: R and C | 0.2 ms | 1.5 ms | 1,008 | 1,009 |
+| A rectifier with a sine | 1.4 ms | 3.2 ms | 1,010 | 1,012 |
+| 200 sections of R, C and a diode | 19 ms | 46 ms | 1,008 | 1,009 |
 
-A slice itself costs about 4 µs in the small circuits and 70 µs in the large one. The end of a slice is a corner, after which the steps begin
-small again. Where the source has a corner there anyway, no point is added. Elsewhere there are four more for each slice.
+A slice itself costs 1 to 4 µs in the small circuits and 30 to 60 µs in the large one. The end of a slice adds no points unless the program has changed
+something. Then it is a corner, after which the steps begin small again.
 
 ## Parameter sweep
 
