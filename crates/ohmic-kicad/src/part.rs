@@ -445,8 +445,10 @@ impl Part {
         } else {
             format!("{kind}{}", self.reference)
         };
-        let model = field(&self.fields, "Spice_Model").unwrap_or(self.value());
-        let model = raw_value(kind, model.to_owned());
+        let model = match field(&self.fields, "Spice_Model") {
+            Some(model) => raw_value(kind, model.to_owned()),
+            None => raw_value(kind, value::without_thousands(self.value())),
+        };
         lines.lines.push(format!("{name} {} {model}", pins.join(" ")));
         Ok(lines)
     }

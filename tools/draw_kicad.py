@@ -264,7 +264,7 @@ def parts(folder):
     boxes.place("F2", "x", ["w3", "0"], sim("F", params="gain=3 control=V19"))
     boxes.place("H2", "x", ["w4", "0"], sim("H", params="gain=50 control=V19"))
     boxes.place("R41", "x", ["w1", "0"], {"Sim.Device": "SPICE", "Sim.Params": 'type="R" model="1M"'})
-    boxes.place("R42", "1M", ["w2", "0"], {"Spice_Primitive": "R", "Spice_Netlist_Enabled": "Y"})
+    boxes.place("R42", "1,000k", ["w2", "0"], {"Spice_Primitive": "R", "Spice_Netlist_Enabled": "Y"})
     boxes.place("R43", "10,000", ["w3", "0"])
     boxes.place("R44", "1k", ["w4", "0"])
     # The third pin has no node in the model.
