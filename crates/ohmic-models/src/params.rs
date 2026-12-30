@@ -7,9 +7,8 @@ use ohmic_device::{ElementSpec, ModelCard, ParamSet, ParamValue};
 /// `None` when it is not such a parameter.
 pub(crate) fn why_ignored(name: &str) -> Option<&'static str> {
     match name {
-        "mfg" | "vendor" | "type" | "icrating" | "vceo" | "vds" | "qg" | "iave" | "vpk" => {
-            Some("it describes the part and not the model")
-        }
+        "mfg" | "vendor" | "type" | "icrating" | "vceo" | "vds" | "qg" | "iave" | "vpk"
+        | "bvcbo" | "bvceo" | "bvebo" | "bvbe" => Some("it describes the part and not the model"),
         "scalm" => Some("the sizes on model cards are in metres"),
         "dcap" => Some("there is only one formula of the junction capacitances"),
         "rth0" | "cth0" => Some("self-heating is not simulated"),
