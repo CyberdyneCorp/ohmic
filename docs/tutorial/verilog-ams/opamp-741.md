@@ -215,5 +215,4 @@ up to 318 kHz with the same signal.
 
 </details>
 
-This is the end of the course. The [examples](https://cyberdynecorp.github.io/ohmic/#/simulator) of the simulator are a good place to
-go on: take one, and change it.
+The last lesson measures a part with both halves: [how good is a converter?](sar-adc.md)

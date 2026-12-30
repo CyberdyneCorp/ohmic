@@ -44,6 +44,7 @@ impl Tracer<'_> {
             }
             ExprKind::Math(function, value) => self.math(*function, *value),
             ExprKind::Call { function, arguments } => self.call(*function, arguments),
+            ExprKind::Random(random) => self.random(id, random),
             _ => self.surroundings(id),
         }
     }
@@ -137,7 +138,7 @@ impl Tracer<'_> {
         (self.starts[index], self.module.variables[index].elements)
     }
 
-    fn variable(&mut self, target: Target, place: Place) -> Checked<Cell> {
+    pub(super) fn variable(&mut self, target: Target, place: Place) -> Checked<Cell> {
         if let Some(number) = self.outside_number(target, place)? {
             return Ok(number);
         }

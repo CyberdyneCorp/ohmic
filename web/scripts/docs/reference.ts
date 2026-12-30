@@ -19,6 +19,7 @@ import {
 import { CONSTANTS, FUNCTIONS, RANDOM_FUNCTIONS } from "../../src/editor/reference/functions.ts";
 import { CODE_MODELS, DEVICE_MODELS, MODELS, type ModelReference } from "../../src/editor/reference/models.ts";
 import { type LanguageReference, type Level, SYSTEM_VERILOG } from "../../src/editor/reference/systemverilog.ts";
+import { VERILOG_A } from "../../src/editor/reference/veriloga.ts";
 import { slug } from "../../src/docs/slug.ts";
 import { ANALYSES, stage } from "../../src/site/demos/analyses.ts";
 import { encodeCircuit } from "../../src/site/simulator/link.ts";
@@ -286,6 +287,14 @@ const systemVerilog = () =>
     ]),
   );
 
+const verilogA = () =>
+  page(
+    "# Random functions of Verilog-A",
+    "For analog code in `.va` and `.vams` files. The [guide](../guide/verilog-a.md#random-numbers) says where to draw such a number and what a seed is, and lists [what else](../guide/verilog-a.md#what-a-model-may-use) the language has.",
+    "## In expressions",
+    ...VERILOG_A.map(languageSection),
+  );
+
 const PAGES: [name: string, short: string, about: string, make: () => string | Promise<string>][] = [
   ["analyses", "Analyses", "What can be computed: operating point, waveforms, frequency response and more", analyses],
   ["statements", "Statements", "Everything else that starts with a dot", statements],
@@ -296,6 +305,7 @@ const PAGES: [name: string, short: string, about: string, make: () => string | P
   ["options", "Options", "Tolerances, iteration limits, integration and temperature", options],
   ["functions", "Functions", "What expressions can compute", functions],
   ["systemverilog", "SystemVerilog", "Types, processes and statements of modules in `.sv` files", systemVerilog],
+  ["verilog-a", "Random functions of Verilog-A", "Distributions for analog code in `.va` and `.vams` files", verilogA],
 ];
 
 const overview = () =>

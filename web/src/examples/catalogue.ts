@@ -110,6 +110,7 @@ export const EXAMPLE_GROUPS: [ExampleGroup, Entry[]][] = [
       ["opamp741_amplifier.cir", "The op-amp 741 in Verilog-A with a gain of 2: offset, slew rate and bandwidth."],
       ["opamp741_recovery.cir", "How fast the 741 comes back when its output was at the limit."],
       ["opamp741_open_loop.cir", "The gain of the 741 without feedback, from 0.1 Hz to 100 MHz."],
+      ["sar_adc_10b.cir", "A SAR converter with 10 bits in Verilog-AMS. Its bench checks a ramp and a sine, code by code."],
     ],
   ],
   [

@@ -66,6 +66,13 @@ impl Checker<'_> {
         }
     }
 
+    /// Notes that a random number changes this variable, its seed. It is the memory of the
+    /// generator, and always keeps its value.
+    pub(super) fn note_seed(&mut self, variable: VariableId) {
+        self.memory.kept.insert(variable);
+        self.note_change(variable);
+    }
+
     /// Warns of variables that were read before they were set, unless they keep their value.
     pub(super) fn warn_of_lost_values(&mut self) {
         for (variable, place) in std::mem::take(&mut self.memory.lost) {

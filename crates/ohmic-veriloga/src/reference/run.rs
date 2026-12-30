@@ -7,9 +7,12 @@ use super::{
     Constraint, Device, Drive, Dual, Integral, NoisePower, Number, Outcome, Point, Stopped,
     Unknown, Value,
 };
+use ohmic_base::Distribution;
+use ohmic_base::distribution::whole_between;
+
 use crate::form::{
     Analysis, Binary, Event, ExprId, ExprKind, FunctionId, Math, Module, NoiseId, Passed, Piece,
-    PrintKind, Quantity, Spectrum, Stmt, StmtKind, Target, Type, Unary, Variable,
+    PrintKind, Quantity, Random, Seed, Spectrum, Stmt, StmtKind, Target, Type, Unary, Variable,
 };
 use crate::numbers;
 use crate::source::Place;
@@ -322,6 +325,7 @@ impl<'a> Run<'a> {
                 _ => return Err(self.nonlinear(id)),
             },
             ExprKind::Call { function, arguments } => self.call(*function, arguments)?,
+            ExprKind::Random(random) => self.random(random, expr.value_type)?,
             ExprKind::PartialDerivative { value, by } => {
                 let unknown = self.device.unknown(match by {
                     Quantity::Potential(node) => Unknown::Potential(*node),
@@ -498,6 +502,55 @@ impl<'a> Run<'a> {
             }
             _ => Err(self.nonlinear(left)),
         }
+    }
+
+    /// A random number, whose seed changes at once: this knows one evaluation only.
+    fn random(&mut self, random: &Random, value_type: Type) -> Done<Cell> {
+        let mut numbers = [0.0; 2];
+        for (number, id) in numbers.iter_mut().zip(random.arguments) {
+            let Some(id) = id else { continue };
+            *number = match self.eval(id)? {
+                Cell::Integer(value) => f64::from(value),
+                Cell::Real(number) => number.still.value,
+                Cell::Text(_) => return Err(self.nonlinear(id)),
+            };
+        }
+        let seed = match random.seed {
+            Seed::Value(id) => self.integer(id)?,
+            Seed::Variable(target) => {
+                let index = target.variable.index();
+                let at = self.item(target.item, self.module.variables[index].elements)?;
+                let Cell::Integer(seed) = self.variables[index][at] else {
+                    return Ok(Cell::real(0.0));
+                };
+                seed
+            }
+        };
+        let [a, b] = numbers;
+        let (value, next) = match random.distribution {
+            Distribution::Uniform if value_type == Type::Integer => {
+                let (value, next) = whole_between(seed, a as i32, b as i32);
+                (f64::from(value), next)
+            }
+            kind => {
+                let (unit, next) = kind.standard(seed, a);
+                let value = match kind {
+                    Distribution::Uniform => (b - a) * unit + a,
+                    Distribution::Normal => unit * b + a,
+                    Distribution::Exponential => unit * a,
+                    Distribution::Erlang => b * unit / a,
+                    _ => unit,
+                };
+                (value, next)
+            }
+        };
+        if let Seed::Variable(target) = random.seed {
+            self.assign(target, Cell::Integer(next))?;
+        }
+        Ok(match value_type {
+            Type::Integer => Cell::Integer(numbers::round(value)),
+            _ => Cell::real(value),
+        })
     }
 
     fn call(&mut self, function: FunctionId, passed: &[Passed]) -> Done<Cell> {

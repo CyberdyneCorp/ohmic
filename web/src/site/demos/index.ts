@@ -11,6 +11,7 @@ import { ANALYSES, stage } from "./analyses";
 import { CHECK_DECKS, CHECKS } from "./checks";
 import { CHIP_FILES, type ChipDemo, type Comparison, OPAMPS, TIMERS } from "./chips";
 import { CIRCUITS } from "./circuits";
+import { CONVERTERS } from "./converter";
 import { CURVES } from "./curves";
 import { Live, type LiveOptions, whenNear } from "./live";
 import { Loop } from "./loop";
@@ -79,8 +80,19 @@ class Demo {
   }
 }
 
-const namedFiles = (deck: string, files: Readonly<Record<string, string>>): Record<string, string> =>
-  Object.fromEntries(Object.entries(files).filter(([name]) => deck.includes(`"${name}"`)));
+/** The files that a netlist reads, and those that these read. */
+function namedFiles(deck: string, files: Readonly<Record<string, string>>): Record<string, string> {
+  const named: Record<string, string> = {};
+  const read = [deck];
+  for (const text of read) {
+    for (const [name, content] of Object.entries(files)) {
+      if (name in named || !text.includes(`"${name}"`)) continue;
+      named[name] = content;
+      read.push(content);
+    }
+  }
+  return named;
+}
 
 function mountInstrument(demo: Demo): void {
   let circuit = CIRCUITS[0];
@@ -240,7 +252,7 @@ function mountChip(demo: Demo, circuits: readonly ChipDemo[]): void {
     }
     tube.draw(circuit.picture(result, values));
     demo.slot("readings").replaceChildren(...circuit.compare(result, values).map(comparison));
-    demo.slot("remark").textContent = circuit.remark(values);
+    demo.slot("remark").textContent = circuit.remark(values, result);
   }, deck, CHIP_FILES);
   const run = (recording?: ChipDemo["id"]) => {
     const netlist = deck();
@@ -253,7 +265,10 @@ function mountChip(demo: Demo, circuits: readonly ChipDemo[]): void {
     if (!circuit) return;
     asked.clear();
     tube.describe(circuit.label);
-    knobs = circuit.knobs.map((options) => new Knob({ ...options, onChange: () => run() }));
+    const turning = circuit.isSlow
+      ? { onChange: () => live.wait("Let go of the knob to simulate"), onRelease: () => run() }
+      : { onChange: () => run() };
+    knobs = circuit.knobs.map((options) => new Knob({ ...options, ...turning }));
     for (const knob of knobs) knob.disabled = !live.works;
     demo.slot("knobs").replaceChildren(...knobs.map(({ element }) => element));
     run(circuit.id);
@@ -299,6 +314,7 @@ const DEMOS: Record<string, (demo: Demo) => void> = {
   ports: mountPorts,
   timer: (demo) => mountChip(demo, TIMERS),
   opamp: (demo) => mountChip(demo, OPAMPS),
+  converter: (demo) => mountChip(demo, CONVERTERS),
   checks: mountChecks,
 };
 

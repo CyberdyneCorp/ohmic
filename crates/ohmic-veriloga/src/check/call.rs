@@ -464,6 +464,9 @@ impl Checker<'_> {
             }
             "$limit" => return self.limit(name, arguments, place),
             _ => {
+                if let Some((distribution, is_real)) = super::random::find(text) {
+                    return self.random((distribution, is_real), name, arguments, place);
+                }
                 if let Some(builtin) = text.strip_prefix('$').and_then(builtin::math) {
                     return self.builtin(builtin, name, arguments, place);
                 }

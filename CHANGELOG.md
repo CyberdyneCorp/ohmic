@@ -56,6 +56,10 @@ the crates. All crates have the same version.
 - Modules without ports, such as test benches, can stand in a netlist: `N1 testbench`.
 - Models of the timer 555, in Verilog-A and with a digital latch in Verilog-AMS, and of the op-amp 741, with netlists and a test bench in `examples`. Two
   lessons build them, and the front page has them with knobs, formulas beside the simulated values.
+- Random numbers in analog code: `$rdist_normal` and its relatives, `$dist_normal` and so on, `$random` and `$arandom`, see
+  [the guide](docs/guide/verilog-a.md#random-numbers). The editor completes and explains them.
+- A SAR converter with 10 bits in Verilog-AMS, `examples/sar_adc_10b.cir`: random errors of its weights, a switch that leaks, a bench that checks each code,
+  and a program in Python for DNL, INL and effective bits. A lesson measures them, and the front page has it with knobs.
 
 - For programs in Rust and Python: circuits that run step by step beside another program. A source written with `external` follows the times and values of
   `Session::drive`, with a resistance that `Session::set_resistance` changes, `Pauses::until` ends a slice at a time, and `Session::value` reads a voltage there. In Python all of this is

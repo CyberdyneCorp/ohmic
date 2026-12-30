@@ -14,6 +14,7 @@ mod limit;
 mod live;
 mod memory;
 mod parameter;
+mod random;
 mod repeat;
 mod statement;
 
@@ -212,6 +213,8 @@ pub(crate) struct Tracer<'a> {
     /// The cells of these variables.
     kept_cells: Vec<usize>,
     carried: Carried,
+    /// A random number is drawn at every point.
+    draws_always: bool,
     parameters: Vec<Vec<Cell>>,
     /// Axes by their names.
     axes: HashMap<[Option<Unknown>; 2], u32>,
@@ -273,6 +276,7 @@ impl<'a> Tracer<'a> {
                 .collect(),
             kept_cells: Vec::new(),
             carried: Carried::default(),
+            draws_always: false,
             parameters: Vec::new(),
             axes: HashMap::new(),
             named: structure.map_or(Vec::new(), |structure| structure.named(module)),

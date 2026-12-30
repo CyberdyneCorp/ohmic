@@ -51,6 +51,25 @@ test("a knob turns by keyboard and says its value", () => {
   expect(input.getAttribute("aria-valuetext")).toBe("100 F");
 });
 
+test("a knob says once that it was let go, and only after a turn", () => {
+  const onRelease = vi.fn();
+  const knob = new Knob({ ...options, onRelease });
+  const input = knob.element.querySelector("input") as HTMLInputElement;
+  const dial = knob.element.querySelector("svg") as SVGElement;
+  input.dispatchEvent(new Event("change"));
+  expect(onRelease).not.toHaveBeenCalled();
+  for (const place of ["60", "70"]) {
+    input.value = place;
+    input.dispatchEvent(new Event("input"));
+  }
+  expect(onRelease).not.toHaveBeenCalled();
+  input.dispatchEvent(new Event("change"));
+  expect(onRelease).toHaveBeenCalledOnce();
+  dial.dispatchEvent(new Event("dblclick"));
+  expect(knob.value).toBe(10);
+  expect(onRelease).toHaveBeenCalledTimes(2);
+});
+
 test("places of a knob and their values belong together", () => {
   for (const at of [0, 0.25, 0.5, 1]) expect(position(options, valueAt(options, at))).toBeCloseTo(at, 1);
 });

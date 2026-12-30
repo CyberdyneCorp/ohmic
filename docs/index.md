@@ -24,7 +24,7 @@ On the web page you can press **Run**, and the voltages appear below the netlist
 | --- | --- |
 | Learn SPICE from the beginning | [Learn SPICE](tutorial/README.md) |
 | Read and write any netlist | [The SPICE language](tutorial/README.md#the-spice-language), a course in six lessons |
-| Write models of your own | [Verilog-A and Verilog-AMS](tutorial/README.md#verilog-a-and-verilog-ams), a course in fourteen lessons |
+| Write models of your own | [Verilog-A and Verilog-AMS](tutorial/README.md#verilog-a-and-verilog-ams), a course in fifteen lessons |
 | Simulate analog and digital parts together | [Analog and digital together](tutorial/verilog-ams/mixed-simulation.md), the second half of that course |
 | Know how Ohmic does something | [Guide](guide/README.md) |
 | Look up a statement, an element or a model | [Reference](https://cyberdynecorp.github.io/ohmic/docs/reference/) |

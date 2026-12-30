@@ -6,7 +6,7 @@
 import { type Completion, type CompletionSource, snippetCompletion } from "@codemirror/autocomplete";
 import type { NetlistDocument } from "../contracts";
 import { commentStart, isCommentLine, readLines, type Word, words } from "./language/lines";
-import { isVerilog, kindOf } from "./language/verilog";
+import { isVerilog, type Kind, kindOf } from "./language/verilog";
 import {
   type DocumentSymbols,
   documentSymbols,
@@ -19,7 +19,8 @@ import { ANALYSIS_NAMES, COMMANDS, OPTIONS } from "./reference/commands";
 import { ELEMENTS, findElement, SOURCE_WORDS, WAVEFORMS } from "./reference/elements";
 import { CONSTANTS, FUNCTIONS, RANDOM_FUNCTIONS } from "./reference/functions";
 import { findModel, MODELS } from "./reference/models";
-import { SYSTEM_VERILOG } from "./reference/systemverilog";
+import { type LanguageReference, SYSTEM_VERILOG } from "./reference/systemverilog";
+import { VERILOG_A } from "./reference/veriloga";
 
 export interface Suggestions {
   /** Where the word starts that a suggestion replaces. */
@@ -38,8 +39,13 @@ export interface Place {
 
 const LEVELS = { file: "Outside of modules", module: "In a module", statement: "Statement", expression: "In an expression" };
 
-/** What SystemVerilog has beside Verilog, except in comments and texts. */
-function systemWords(text: string, position: number): Suggestions | null {
+/** What the editor offers in files of modules. */
+const LANGUAGES: Partial<Record<Kind, readonly LanguageReference[]>> = {
+  ...{ system: SYSTEM_VERILOG, analog: VERILOG_A, mixed: VERILOG_A },
+};
+
+/** Words of a language of modules, except in comments and texts. */
+function languageWords(language: readonly LanguageReference[], text: string, position: number): Suggestions | null {
   const before = text.slice(0, position);
   const isHidden = /\/\/[^\n]*$/.test(before) || before.lastIndexOf("/*") > before.lastIndexOf("*/");
   const line = before.slice(before.lastIndexOf("\n") + 1);
@@ -47,11 +53,17 @@ function systemWords(text: string, position: number): Suggestions | null {
   const typed = /\$?\w*$/.exec(before)?.[0] ?? "";
   // A number, a macro and a member of something are not words of the language.
   if (/^\d/.test(typed) || /[`.']$/.test(before.slice(0, position - typed.length))) return null;
-  const options = SYSTEM_VERILOG.map(({ words: [label = ""], level, syntax, summary, template }) =>
-    snippetCompletion(numberFields(template), {
-      ...{ label, type: level === "expression" ? "function" : "keyword", detail: LEVELS[level], info: `${syntax}\n${summary}` },
-    }),
-  );
+  // All that is known of Verilog-A begins with a dollar sign. It should not hide between other names.
+  if (language === VERILOG_A && !typed.startsWith("$")) return null;
+  const options = language.flatMap(({ words: [first = "", ...others], level, syntax, summary, template }) => {
+    // Functions that share an entry take the same arguments.
+    const labels = template.startsWith(`${first}(`) ? [first, ...others] : [first];
+    return labels.map((label) =>
+      snippetCompletion(numberFields(template.replace(first, () => label)), {
+        ...{ label, type: level === "expression" ? "function" : "keyword", detail: LEVELS[level], info: `${syntax}\n${summary}` },
+      }),
+    );
+  });
   return { from: position - typed.length, options };
 }
 
@@ -64,7 +76,10 @@ interface Before {
 }
 
 export function suggest({ document, file, position, signals }: Place): Suggestions | null {
-  if (isVerilog(file)) return kindOf(file) === "system" ? systemWords(document.files[file ?? ""] ?? "", position) : null;
+  if (isVerilog(file)) {
+    const language = LANGUAGES[kindOf(file)];
+    return language ? languageWords(language, document.files[file ?? ""] ?? "", position) : null;
+  }
   const text = file === null ? document.text : (document.files[file] ?? "");
   const before = statementBefore(text, position, file === null);
   if (!before) return null;

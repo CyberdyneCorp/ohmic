@@ -60,6 +60,20 @@ test("a pause stops the simulation, which runs again afterwards", async () => {
   expect((await answer)?.result).toBe(good);
 });
 
+test("a result that comes while a knob is held does not call itself live", async () => {
+  const example = live();
+  void example.run("deck");
+  example.wait("Let go");
+  running[0]?.end(good);
+  await settle();
+  expect(show).toHaveBeenLastCalledWith(good, "deck");
+  expect(example.status.textContent).toBe("Let go");
+  void example.run("new deck");
+  running[1]?.end(good);
+  await settle();
+  expect(example.status.dataset["state"]).toBe("live");
+});
+
 test("a recording is shown first, and says so", async () => {
   const example = live();
   void example.run("deck", "ringing");

@@ -220,3 +220,39 @@ fn a_dump_holds_the_variables_of_both_halves() {
         }
     }
 }
+
+/// The test bench of the converter writes its codes beside the netlist without a permission, and
+/// its result decides about the exit code.
+#[test]
+fn the_bench_of_the_converter_writes_its_codes() {
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("sar_adc");
+    std::fs::create_dir_all(&folder).unwrap();
+    let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+    for name in ["sar_adc_10b.vams", "tb_sar_adc_10b.vams"] {
+        std::fs::copy(examples.join(name), folder.join(name)).unwrap();
+    }
+    let deck = std::fs::read_to_string(examples.join("sar_adc_10b.cir")).unwrap();
+    let run = |place: &str, parameters: &str| {
+        let line = "\nN1 tb_sar_adc_10b";
+        assert_eq!(deck.matches(&format!("{line}\n")).count(), 1);
+        let deck = deck.replace(line, &format!("{line} N_RAMP=4 N_SINE=32 CYCLES=1 {parameters}"));
+        std::fs::write(folder.join("sar_adc_10b.cir"), deck).unwrap();
+        let mut program = Command::new(env!("CARGO_BIN_EXE_ohmic"));
+        let path = folder.join("sar_adc_10b.cir");
+        let output = program.arg("run").arg(path).current_dir(folder.join(place)).output().unwrap();
+        (output.status.code().unwrap(), String::from_utf8_lossy(&output.stderr).into_owned())
+    };
+    let (code, stderr) = run("", "");
+    assert!(code == 0 && stderr.contains("PASS: 36 conversions"), "{stderr}");
+    let codes = std::fs::read_to_string(folder.join("sar_adc_results.csv")).unwrap();
+    let lines: Vec<&str> = codes.lines().collect();
+    assert_eq!(lines[0], "phase,sample,vin_v,ideal,dout,error_lsb");
+    assert!(lines.len() == 37 && lines[36].starts_with("SINE,31,"), "{codes}");
+
+    let (code, stderr) = run("", "v_off=1");
+    assert!(code == 2 && stderr.contains("v_off"), "{stderr}");
+    let (code, stderr) = run("", "SIGMA=0.1");
+    assert!(code == 1 && stderr.contains("conversions are more than 0.51 LSB off"), "{stderr}");
+    let (code, stderr) = run("..", "");
+    assert!(code == 0 && stderr.contains("needs `ohmic run --allow-write`"), "{stderr}");
+}

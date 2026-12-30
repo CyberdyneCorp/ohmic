@@ -35,6 +35,8 @@ pub(crate) struct Reliance {
     place: Place,
     /// The model says that the variable has a memory.
     is_wanted: bool,
+    /// It is the memory of a random generator, which has to keep its value.
+    is_seed: bool,
 }
 
 /// What the present look at the model finds.
@@ -48,6 +50,8 @@ pub(super) struct Carried {
     reads: BTreeMap<(usize, usize), Place>,
     /// Variables that `@(initial_step)` sets, or that an event reads.
     wanted: BTreeSet<VariableId>,
+    /// Variables that a random number has changed.
+    seeds: BTreeSet<VariableId>,
     /// The conditions around the present statement, and whether each is true.
     around: Vec<(Id, bool)>,
 }
@@ -78,6 +82,9 @@ impl Keeping {
                         return Ok((trace, keeping, work));
                     }
                     continue;
+                }
+                (Err(problem), Some((.., relied))) if relied.values().any(|one| one.is_seed) => {
+                    return Err(problem);
                 }
                 // The model needs a fixed value there.
                 (Err(_), Some((_, before, relied))) => {
@@ -282,6 +289,12 @@ impl Tracer<'_> {
         }
     }
 
+    /// Notes that a variable is the memory of a random generator, and keeps its value.
+    pub(super) fn note_seed(&mut self, variable: VariableId) {
+        self.carried.wanted.insert(variable);
+        self.carried.seeds.insert(variable);
+    }
+
     /// Notes that the user reads the quantities of the device at the end of each point.
     fn note_outputs(&mut self) {
         let module = self.module;
@@ -303,7 +316,8 @@ impl Tracer<'_> {
             let is_known = self.keeping.knows(variable) || self.kept[variable.index()];
             if has_changed && !is_known && !self.module.variables[variable.index()].is_early {
                 let is_wanted = self.carried.wanted.contains(&variable);
-                let reliance = Reliance { place: *place, is_wanted };
+                let is_seed = self.carried.seeds.contains(&variable);
+                let reliance = Reliance { place: *place, is_wanted, is_seed };
                 self.out.relied.entry(variable).or_insert(reliance);
             }
         }

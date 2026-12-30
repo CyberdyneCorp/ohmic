@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use super::{Cell, Number, Tracer};
-use crate::form::{ExprId, ExprKind, Stmt, StmtKind, Target, VariableId};
+use crate::form::{ExprId, ExprKind, FunctionId, Random, Seed, Stmt, StmtKind, Target, VariableId};
 use crate::graph::{Id, Operation};
 use crate::problem::{Checked, Problem};
 use crate::source::Place;
@@ -148,12 +148,30 @@ impl Tracer<'_> {
         targets.into_iter().map(|target| target.variable).collect()
     }
 
-    /// Variables that get the results of functions in an expression.
+    /// Variables that get the results of functions in an expression, or the seed for the next
+    /// random number.
     fn changed_in(&self, id: ExprId, targets: &mut Vec<Target>) {
         let kind = &self.module.expr(id).kind;
-        if let ExprKind::Call { arguments, .. } = kind {
-            targets.extend(arguments.iter().filter_map(|passed| passed.target));
+        match kind {
+            ExprKind::Call { function, arguments } => {
+                targets.extend(arguments.iter().filter_map(|passed| passed.target));
+                self.seeds_in(*function, targets);
+            }
+            ExprKind::Random(Random { seed: Seed::Variable(target), .. }) => targets.push(*target),
+            _ => {}
         }
         kind.for_each_operand(&mut |operand| self.changed_in(operand, targets));
+    }
+
+    /// The seeds that belong to the module, although a function draws the numbers. Nothing else
+    /// outlives a call.
+    fn seeds_in(&self, function: FunctionId, targets: &mut Vec<Target>) {
+        let mut inner = Vec::new();
+        for stmt in &self.module.functions[function.index()].body {
+            stmt.walk(&mut |stmt| stmt.for_each_expr(&mut |id| self.changed_in(id, &mut inner)));
+        }
+        let is_outside =
+            |target: &Target| self.module.variables[target.variable.index()].function.is_none();
+        targets.extend(inner.into_iter().filter(is_outside));
     }
 }

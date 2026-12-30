@@ -40,6 +40,17 @@ test("the statement at the cursor, also from a continuation line", () => {
   expect(explainLine(text, 0, true)).toBeNull();
 });
 
+test("the random functions are explained in analog code", () => {
+  const content = "analog x = $rdist_normal(s, 0, 1) + $dist_t(s, 3); // $random";
+  const files = { "m.va": content, "m.vams": content, "m.v": content, "m.sv": content };
+  const about = (file: string, word: string) => explainAt({ text, files }, file, content.indexOf(word) + 1);
+  expect(about("m.va", "$rdist_normal")).toMatchObject({ title: "$rdist_normal", syntax: "$rdist_normal(seed, mean, deviation)" });
+  expect(about("m.vams", "$dist_t")?.address).toMatch(/docs\/reference\/verilog-a\/#rdist_t$/);
+  expect(about("m.va", "$random")).toBeNull();
+  expect(about("m.v", "$rdist_normal")).toBeNull();
+  expect(about("m.sv", "$rdist_normal")).toBeNull();
+});
+
 test("words of SystemVerilog are explained in its files alone", () => {
   const content = "module m; // int\n  always_ff @(posedge clk) q <= $bits(q);\n  int always_ffs;\nendmodule";
   const files = { "m.sv": content, "m.v": content };

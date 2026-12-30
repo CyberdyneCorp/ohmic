@@ -8,6 +8,7 @@ import { ANALYSES, stage } from "../../src/site/demos/analyses";
 import { CHECK_DECKS, CHECKS } from "../../src/site/demos/checks";
 import { CHIP_FILES, limitsOf, OPAMPS, TIMERS } from "../../src/site/demos/chips";
 import { CIRCUITS } from "../../src/site/demos/circuits";
+import { CONVERTERS } from "../../src/site/demos/converter";
 import { CURVES } from "../../src/site/demos/curves";
 import { CENTRE, inverterDeck, LOAD, mixedDeck, portsDeck, sweepDeck } from "../../src/site/demos/more";
 import type { RecordingName } from "../../src/site/records";
@@ -21,7 +22,7 @@ const DECKS = Object.fromEntries([
   ["inverter", inverterDeck(LOAD)],
   ["mixed", mixedDeck],
   ["ports", portsDeck(CENTRE)],
-  ...[...TIMERS, ...OPAMPS].map(({ id, deck, knobs }) => [id, deck(knobs.map(({ value }) => value))]),
+  ...[...TIMERS, ...OPAMPS, ...CONVERTERS].map(({ id, deck, knobs }) => [id, deck(knobs.map(({ value }) => value))]),
   ...Object.entries(CHECK_DECKS),
 ]) as Record<RecordingName, string>;
 
@@ -128,6 +129,46 @@ function isBetween(values: number[]): boolean {
   const ratio = steepness / (values[1] ?? NaN);
   return (ratio > 0.2 && ratio < 5) || wanted > 13;
 }
+
+/** What a view of the converter compares, with these values of its knobs. */
+const compareConverter = (index: number, values: number[]) => {
+  const demo = CONVERTERS[index]!;
+  const result = simulate(demo.deck(values), { files: CHIP_FILES });
+  expect(result.status).toBe("done");
+  expect(result.diagnostics).toEqual([]);
+  return demo.compare(result, values);
+};
+
+test("the search finds the code that the formula says, from 0 V to the reference", () => {
+  const { from, to } = CONVERTERS[0]!.knobs[0]!;
+  const inputs = Array.from({ length: 101 }, (_, place) => from + (place / 100) * (to - from));
+  for (const input of [...inputs, 3.3]) {
+    const [code, error] = compareConverter(0, [input, 0, 1]);
+    expect(code?.found, `${input} V`).toBe(code?.expected);
+    // At the reference itself the error is that of the last code.
+    expect(error?.found).toBeLessThanOrEqual(0.505);
+  }
+});
+
+test("the staircase is even without mismatch, and not with it", () => {
+  const [even] = compareConverter(1, [0, 7]);
+  expect(Math.abs((even?.found ?? NaN) - 1)).toBeLessThan(0.13);
+  const errors = [1, 2, 3, 4, 5, 6, 7, 8].map((chip) => compareConverter(1, [0.002, chip])[1]!);
+  const rms = Math.sqrt(errors.reduce((sum, { found }) => sum + found ** 2, 0) / errors.length);
+  expect(rms / errors[0]!.expected).toBeGreaterThan(0.5);
+  expect(rms / errors[0]!.expected).toBeLessThan(1.6);
+});
+
+test("the spectrum has the effective bits of the formula until the switch leaks or the weights are off", { timeout: 60_000 }, () => {
+  const line = 1 / (256 * 600e-9);
+  const bits = (values: number[]) => compareConverter(2, values)[1]!;
+  for (const cycles of [1, 7, 101, 127]) {
+    const { expected, found } = bits([cycles * line, 0, 1e12]);
+    expect(Math.abs(found - expected), `${cycles} cycles`).toBeLessThan(0.15);
+  }
+  expect(bits([101 * line, 0, 10e6]).found).toBeLessThan(8);
+  expect(bits([7 * line, 0.005, 1e12]).found).toBeLessThan(9.5);
+});
 
 test("the chips agree with their formulas wherever their knobs are", { timeout: 60_000 }, () => {
   const far: string[] = [];

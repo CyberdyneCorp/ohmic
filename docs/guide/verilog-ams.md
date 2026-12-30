@@ -89,6 +89,8 @@ halves, digital logic and an analog output, around a capacitor array of SPICE el
 [second half of the course on Verilog-AMS](../tutorial/verilog-ams/mixed-simulation.md) teaches all this step by step.
 The lesson on the [timer 555](../tutorial/verilog-ams/timer-555.md) gives a model in Verilog-A a digital latch, and a test bench without ports that
 checks it. `examples/timer555_bench.cir` runs the full one.
+The lesson on [how good a converter is](../tutorial/verilog-ams/sar-adc.md) has a model with ten bits and random errors, and benches that calculate its
+nonlinearity and effective bits. `examples/sar_adc_10b.cir` runs the full one, and `examples/sar_adc_analysis.py` reads the file that it writes.
 
 ## Which half owns what
 
