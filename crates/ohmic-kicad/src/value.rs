@@ -1,7 +1,7 @@
 //! Values as KiCad reads them: `4k7`, `10uF`, `1M` for a million.
 
 /// The prefixes, with the case that KiCad needs, and what they are in a netlist.
-const PREFIXES: [(char, &str); 14] = [
+const PREFIXES: [(char, &str); 15] = [
     ('a', "a"),
     ('f', "f"),
     ('p', "p"),
@@ -15,7 +15,8 @@ const PREFIXES: [(char, &str); 14] = [
     ('M', "Meg"),
     ('G', "G"),
     ('T', "T"),
-    // The next one, P, has no letter in a netlist.
+    // A netlist has no letter for it, and reads this one as a trillionth.
+    ('P', "e15"),
     ('R', ""),
 ];
 
@@ -48,13 +49,34 @@ pub(crate) fn in_netlist(text: &str) -> Option<String> {
     } else {
         digits(rest)
     };
-    if !UNITS.contains(&rest.trim()) {
+    let has_two_powers = !exponent.is_empty() && prefix == Some("e15");
+    if !UNITS.contains(&rest.trim()) || has_two_powers {
         return None;
     }
     let fraction = if after.is_empty() { fraction } else { after };
     let whole = if whole.is_empty() { "0" } else { whole };
     let point = if fraction.is_empty() { "" } else { "." };
     Some(format!("{sign}{whole}{point}{fraction}{exponent}{}", prefix.unwrap_or_default()))
+}
+
+/// The value of a symbol without the signs between its thousands: `10,000` and `1.000,5`. In
+/// `Sim.Params`, KiCad takes such a comma for the point.
+pub(crate) fn without_thousands(text: &str) -> String {
+    let text = text.trim();
+    for (sign, point) in [(',', '.'), ('.', ',')] {
+        let end = text.find(|c: char| !c.is_ascii_digit() && c != sign).unwrap_or(text.len());
+        let (number, rest) = text.split_at(end);
+        let (first, groups) = number.split_once(sign).unwrap_or((number, ""));
+        let is_grouped = (1..=3).contains(&first.len())
+            && !first.starts_with('0')
+            && groups.split(sign).all(|group| group.len() == 3);
+        // `1.000` is one, and `1,000` a thousand.
+        let is_sure = sign == ',' || groups.contains(sign) || rest.starts_with(point);
+        if is_grouped && is_sure {
+            return number.replace(sign, "") + &rest.replacen(point, ".", 1);
+        }
+    }
+    text.to_owned()
 }
 
 fn digits(text: &str) -> (&str, &str) {
@@ -143,12 +165,35 @@ mod tests {
             (".5", "0.5"),
             ("3.3V", "3.3"),
             ("5k6;1W", "5.6k"),
+            ("1P", "1e15"),
+            ("2P2", "2.2e15"),
         ] {
             assert_eq!(in_netlist(text).as_deref(), Some(expected), "{text}");
         }
-        for text in ["", "DNP", "R", "10uF 25V", "1k/1%", "{Rx}", "1meg", "1.5k7", "1k5k", "-", "."]
+        for text in ["", "DNP", "R", "10uF 25V", "1k/1%", "{Rx}", "1meg", "1.5k7", "1k5k", "-", ".", "1e3P"]
         {
             assert_eq!(in_netlist(text), None, "{text}");
+        }
+    }
+
+    /// Measured in KiCad 9, too.
+    #[test]
+    fn signs_between_thousands() {
+        for (text, expected) in [
+            ("10,000", "10000"),
+            ("2,200k", "2200k"),
+            ("1,000,000", "1000000"),
+            ("1.000.000", "1000000"),
+            ("1,000.5", "1000.5"),
+            ("1.000,5", "1000.5"),
+            ("1.000", "1.000"),
+            ("0,001", "0,001"),
+            ("4,70k", "4,70k"),
+            ("1,2345", "1,2345"),
+            ("10uF,16V", "10uF,16V"),
+            ("4k7", "4k7"),
+        ] {
+            assert_eq!(without_thousands(text), expected, "{text}");
         }
     }
 

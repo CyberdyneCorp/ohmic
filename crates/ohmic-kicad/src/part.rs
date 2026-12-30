@@ -107,7 +107,8 @@ impl Part {
         if text.is_empty() || text == "~" {
             return Err(Trouble::new("the symbol has no value"));
         }
-        Ok(value::in_netlist(text).unwrap_or_else(|| text.to_owned()))
+        let number = value::in_netlist(&value::without_thousands(text));
+        Ok(number.unwrap_or_else(|| text.to_owned()))
     }
 
     /// The name of the element, which begins with the letter of its kind.

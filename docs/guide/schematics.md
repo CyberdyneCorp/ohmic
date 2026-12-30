@@ -142,7 +142,7 @@ KiCad's export leaves the workbook out. A netlist exported from such a drawing h
 | Symbols that are turned or mirrored, or have several units | One part |
 | `Sim.Device`, `Sim.Type`, `Sim.Params`, `Sim.Pins` | The element, its model, and the order of its nodes |
 | `Sim.Library`, `Sim.Name` | `.include`, and the model or subcircuit |
-| `R`, `C` and `L` without a simulation model | Their value: `4k7` is 4.7 kΩ, `100n`, `10uF` and `5R6` work, and what follows `;` is a note |
+| `R`, `C`, `L`, `V` and `I` without a simulation model | Their value: `4k7` is 4.7 kΩ, `100n`, `10uF` and `5R6` work, so do `10,000` and `1.000,5` for thousands, and what follows `;` is a note |
 | *Exclude from simulation* | No part |
 | *Do not populate* | The part, as in KiCad, with a warning |
 | A symbol without a model | An error that names it |
@@ -160,7 +160,7 @@ A drawing from somebody else is read like any other netlist from them: it can in
 `tools/compare_kicad.py` exports a drawing with KiCad and compares parts, nodes, values, models, statements and nets with what Ohmic makes of the same file. Run it again with a newer KiCad. With KiCad 9.0.7:
 
 - **All 36 drawings that KiCad brings along as demos have the same nets** with the same names, the largest 1800 of them. 18 are made for the simulation. In 17 of these the parts are the same, too. In `Q17ng`, KiCad cannot read the
-  library of some transistors writes the pins of two of them in the wrong order, and leaves the value `5k6;1W`, of which ngspice reads 5 kΩ.
+  library of some transistors, writes the pins of two of them in the wrong order, and leaves the value `5k6;1W`, of which ngspice reads 5 kΩ.
 - **Nine drawings of our own**, written by `tools/draw_kicad.py`, have every kind of transistor, source, switch, line and other part of the symbol editor, and every kind of
   connection, in the formats of KiCad 7, 8 and 9. Their netlists are the same. HiSIM_HV 1 is left out, because Ohmic has only version 2.
 
