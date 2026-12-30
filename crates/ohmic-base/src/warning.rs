@@ -44,6 +44,8 @@ pub enum SimWarning {
     /// At some offsets the noise of an oscillator is not that of its phase, which
     /// is all that the analysis gives.
     BesidePhase,
+    /// Harmonic balance stands in for shooting, because of transmission lines or delays.
+    NotShooting,
     /// The offsets of phase noise begin within the line that flicker noise makes,
     /// where its formula does not hold.
     WideLine,
@@ -107,6 +109,8 @@ pub enum Lack {
     Check,
     /// Agreement with the oscillation that the circuit shows over time.
     Motion,
+    /// Any check over time, as the circuit has transmission lines or delays.
+    Lines,
 }
 
 impl Lack {
@@ -142,6 +146,12 @@ impl Lack {
                 f,
                 "the oscillation of `{unknown}` could not be checked, because a transient analysis \
                  from this result on fails"
+            ),
+            Self::Lines => write!(
+                f,
+                "the oscillation of `{unknown}` was not checked over time, as the circuit has \
+                 transmission lines or delays, and others may exist; a transient analysis shows \
+                 whether the circuit takes this one"
             ),
             Self::Motion => write!(
                 f,
@@ -251,6 +261,11 @@ impl fmt::Display for SimWarning {
             Self::Model { instance, message } | Self::Failure { instance, message } => {
                 write!(f, "`{instance}`: {message}")
             }
+            Self::NotShooting => f.write_str(
+                "transmission lines and delays need harmonic balance, which is used here: the time \
+                 to settle, initial values and the tolerance do not count, and nothing is known \
+                 about the stability of the state",
+            ),
             Self::WideLine => f.write_str(
                 "flicker noise makes the spectral line of the oscillator wider than the smallest \
                  offsets; the phase noise there is wrong, and holds only well beyond the line",

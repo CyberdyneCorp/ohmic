@@ -110,6 +110,34 @@ fn examples_of_foundry_and_compound_transistors_give_the_results_they_state() {
 
 /// The values each example states in its comments.
 #[test]
+fn periodic_examples_give_the_results_they_state() {
+    examples_give(&[
+        // Transient analyses of ngspice 47 until the circuits have settled:
+        // 10.5390 V, 1.32377 V, 11.2095 MHz, 4.47294 V and 3.95126 V.
+        ("periodic/slow_bias", "swing", 10.539, 1e-4),
+        ("periodic/slow_bias", "swing_hb", 10.539, 1e-4),
+        ("periodic/slow_bias", "emitter", 1.32377, 1e-5),
+        ("periodic/slow_bias", "steady", 1.0, 0.0),
+        ("periodic/tuned_oscillator", "f", 11.2095e6, 2e-5),
+        ("periodic/tuned_oscillator", "f_hb", 11.2095e6, 2e-5),
+        ("periodic/tuned_oscillator", "swing", 4.47294, 1e-3),
+        ("periodic/tuned_oscillator", "swing_hb", 4.47294, 1e-3),
+        ("periodic/compression", "fund", 3.95126, 1e-4),
+        ("periodic/mixer", "if", 8.223e-3, 2e-3),
+        // Theory: k T / (R C^2 V^2 (2 pi f)^2), and k T / C held for half a period.
+        ("periodic/phase_noise", "l1k", -131.038, 1e-4),
+        ("periodic/sampled_noise", "low", 45.80e-9, 2e-3),
+        ("periodic/sampled_noise", "total", 62.06e-6, 5e-3),
+        ("periodic/iq_modulator", "first", 1.0, 1e-3),
+        ("periodic/iq_modulator", "turned", std::f64::consts::FRAC_PI_2, 1e-3),
+        // The first is that of `mixer`, the second half of the change of the carrier in `.hb`.
+        ("periodic/conversion_gain", "gain", 8.223e-3 / 20e-3, 2e-3),
+        ("periodic/conversion_gain", "back", 8.223e-3 / 20e-3, 2e-3),
+        ("periodic/supply_ripple", "slow", 0.32182, 1e-3),
+    ]);
+}
+
+#[test]
 fn examples_give_the_results_they_state() {
     examples_give(&[
         ("rc_step", "vtau", 0.632_120_6, 1e-3),
@@ -167,22 +195,6 @@ fn examples_give_the_results_they_state() {
         ("dialects/pspice_waveform", "swing", 4.6875, 1e-4),
         ("dialects/pspice_waveform", "mean", 2.5, 1e-3),
         ("dialects/pspice_waveform", "wave", 4.49, 5e-3),
-        // Transient analyses of ngspice 47 until the circuits have settled:
-        // 10.5390 V, 1.32377 V, 11.2095 MHz, 4.47294 V and 3.95126 V.
-        ("periodic/slow_bias", "swing", 10.539, 1e-4),
-        ("periodic/slow_bias", "swing_hb", 10.539, 1e-4),
-        ("periodic/slow_bias", "emitter", 1.32377, 1e-5),
-        ("periodic/slow_bias", "steady", 1.0, 0.0),
-        ("periodic/tuned_oscillator", "f", 11.2095e6, 2e-5),
-        ("periodic/tuned_oscillator", "f_hb", 11.2095e6, 2e-5),
-        ("periodic/tuned_oscillator", "swing", 4.47294, 1e-3),
-        ("periodic/tuned_oscillator", "swing_hb", 4.47294, 1e-3),
-        ("periodic/compression", "fund", 3.95126, 1e-4),
-        ("periodic/mixer", "if", 8.223e-3, 2e-3),
-        // Theory: k T / (R C^2 V^2 (2 pi f)^2), and k T / C held for half a period.
-        ("periodic/phase_noise", "l1k", -131.038, 1e-4),
-        ("periodic/sampled_noise", "low", 45.80e-9, 2e-3),
-        ("periodic/sampled_noise", "total", 62.06e-6, 5e-3),
         // The values that ngspice 47 prints.
         ("bsim3_inverter", "tphl", 136.362e-12, 1e-3),
         ("bsim3_inverter", "tplh", 109.114e-12, 1e-3),

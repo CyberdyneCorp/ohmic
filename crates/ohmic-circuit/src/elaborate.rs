@@ -364,7 +364,7 @@ impl Elaborator {
         };
         let Some((enclosing, definition)) = self.find_subcircuit(caller, &name.text) else {
             let message = format!("the subcircuit `{}` is not defined", name.text);
-            let help = Some(drawing::MISSING_LIBRARY.to_owned());
+            let help = Some(drawing::help_for_missing(&name.text));
             self.scopes.error_with_help(code::UNKNOWN_SUBCIRCUIT, message, name.span, help);
             return None;
         };

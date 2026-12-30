@@ -95,6 +95,9 @@ pub struct Steady {
     /// amplitude relative to the largest value of its unknown, or that of the
     /// frequency if it is larger.
     pub error: f64,
+    /// Whether the multipliers are known. Harmonic balance, which stands in for circuits with
+    /// transmission lines, does not have them.
+    pub is_examined: bool,
 }
 
 impl Steady {
@@ -102,9 +105,13 @@ impl Steady {
     /// Only then can a real circuit or a transient analysis show it.
     ///
     /// Returns `None` for an oscillator with a multiplier so close to 1 that the
-    /// error of the derivatives, as the phase shows it, could decide.
+    /// error of the derivatives, as the phase shows it, could decide, and where the
+    /// multipliers are not known.
     #[must_use]
     pub fn is_stable(&self) -> Option<bool> {
+        if !self.is_examined {
+            return None;
+        }
         let error = self.phase.map_or(0.0, |phase| (phase - 1.0).abs());
         let largest = self.multipliers.first().map_or(0.0, |multiplier| multiplier.norm());
         // Where the phase is far off, multipliers near zero still mean something:
@@ -709,6 +716,7 @@ impl<'a> Shooter<'a> {
         Ok(Steady {
             orbit: self.orbit(&found.trace)?,
             multipliers: found.system.multipliers(run.cancel)?,
+            is_examined: true,
             phase: found.system.phase(),
             error: found.excess * self.accuracy.relative,
         })

@@ -15,8 +15,8 @@ const EXTERNAL: Accepted = Accepted { numbers: &["rser"], lists: &[], flags: &[]
 const CURRENT: Accepted = Accepted { numbers: &["m"], lists: &[], flags: &[] };
 
 /// Words that start a new part of a source.
-const KEYWORDS: [&str; 19] = [
-    "dc", "ac", "pulse", "sin", "sine", "exp", "pwl", "sffm", "am", "trnoise", "trrandom",
+const KEYWORDS: [&str; 20] = [
+    "dc", "ac", "pulse", "sin", "sine", "exp", "pwl", "sffm", "am", "vmrf", "trnoise", "trrandom",
     "external", "sound", "distof1", "distof2", "portnum", "z0", "pwr", "freq",
 ];
 
@@ -32,6 +32,12 @@ pub(super) struct Part {
 impl Elaborator {
     pub(super) fn source(&mut self, mut parts: Parts<'_>, element: &Element) -> Option<()> {
         let ends: [Unknown; 2] = self.nodes(&mut parts)?;
+        // KiCad writes `DC` before a value that has one already.
+        let mut follows_dc = false;
+        parts.args.positional.retain(|value| {
+            let is_dc = matches!(value, Value::Word(word) if word.text == "dc");
+            !(std::mem::replace(&mut follows_dc, is_dc) && is_dc)
+        });
         let is_word = |value: &Value| matches!(value, Value::Word(word) if word.text == "external");
         let is_external = parts.args.positional.iter().any(is_word);
         let parasitics = match parts.letter {

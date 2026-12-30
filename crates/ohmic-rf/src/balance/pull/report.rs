@@ -6,7 +6,7 @@ use ohmic_device::{Circuit, PullRequest};
 use ohmic_results::{LOAD_PULL, Quantity, Run, TableInfo, Variable};
 
 use super::chart::is_same;
-use super::{Goal, Pulled, Reading};
+use super::{Goal, Intermodulation, Pulled, Reading};
 
 /// A column with its value for one point.
 type Cell = (String, Quantity, f64);
@@ -72,7 +72,32 @@ fn cells(number: usize, reading: &Reading, request: &PullRequest, found: &Pulled
     for (name, current) in request.supplies.iter().zip(&figures.currents) {
         cells.push((format!("idc_{name}"), Quantity::Current, *current));
     }
+    if let Some(found) = &figures.intermodulation {
+        cells.extend(intermodulation(found));
+    }
     cells.push(("error".to_owned(), Quantity::Other, reading.error));
+    cells
+}
+
+/// The columns of two tones: the powers in dBm, and the products relative to the tones.
+fn intermodulation(found: &Intermodulation) -> Vec<Cell> {
+    let mut cells = Vec::new();
+    let mut add = |name: String, value: f64| cells.push((name, Quantity::Other, value));
+    let absolute = |power: f64| decibels(1e3 * power);
+    for (name, power) in ["low", "high"].into_iter().zip(found.tones) {
+        add(format!("p{name}_dbm"), absolute(power));
+    }
+    for (at, pair) in found.products.iter().enumerate() {
+        let order = 2 * at + 3;
+        for (name, power) in ["low", "high"].into_iter().zip(*pair) {
+            add(format!("im{order}{name}_dbm"), absolute(power));
+        }
+        let suppression = found.suppression(at).unwrap_or(f64::NAN);
+        add(format!("im{order}"), -decibels(suppression));
+    }
+    if !found.products.is_empty() {
+        add("oip3_dbm".to_owned(), absolute(found.intercept().unwrap_or(f64::NAN)));
+    }
     cells
 }
 
@@ -108,16 +133,21 @@ pub(super) fn optima(
         other("failed", found.failed.len() as f64),
         other("z0", found.impedance),
     ];
+    let second = request.second.map(|tone| tone.frequency);
+    cells.extend(second.map(|value| ("frequency2".to_owned(), Quantity::Frequency, value)));
     cells.extend(found.available.map(|power| other("pavs", power)));
     for optimum in &found.optima {
         let best = optimum.reading.figures.value(optimum.goal).unwrap_or(f64::NAN);
-        let (name, value) = match optimum.goal {
-            Goal::Output => ("pout", best),
-            Goal::PowerGain => ("power_gain", decibels(best)),
-            Goal::Efficiency => ("efficiency", 100.0 * best),
-            Goal::AddedEfficiency => ("pae", 100.0 * best),
+        let (name, ending, value) = match optimum.goal {
+            Goal::Output => ("pout", "max", best),
+            Goal::PowerGain => ("power_gain", "max", decibels(best)),
+            Goal::Efficiency => ("efficiency", "max", 100.0 * best),
+            Goal::AddedEfficiency => ("pae", "max", 100.0 * best),
+            // Seen from the tones, the least is the best.
+            Goal::ThirdOrder => ("im3", "min", -decibels(best)),
+            Goal::FifthOrder => ("im5", "min", -decibels(best)),
         };
-        cells.push(other(&format!("{name}_max"), value));
+        cells.push(other(&format!("{name}_{ending}"), value));
         cells.extend(place(&format!("{name}_"), optimum.reading.reflection, found.impedance));
         cells.push(other(&format!("{name}_edge"), f64::from(u8::from(optimum.is_at_edge))));
     }

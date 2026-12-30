@@ -120,7 +120,7 @@ impl ScriptRun {
         if !report.simulated {
             console.error(
                 "the script ran no simulation, and the netlist has no `.print` or similar \
-                 statement that asks for one",
+                 statement that asks for one; `--analysis` or `--output` runs its analyses",
             );
             return Ok(After::Stop(SIMULATION));
         }

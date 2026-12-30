@@ -6,7 +6,7 @@
 //! from all frequencies a whole number of fundamentals away. The generators
 //! themselves are as strong as the bias makes them at each time.
 //!
-//! With two tones, `balance::noise` does the same by frequency.
+//! With two tones or transmission lines, `balance::noise` does the same by frequency.
 //!
 //! | Part | Module |
 //! | --- | --- |
@@ -28,14 +28,19 @@ use std::f64::consts::{PI, TAU};
 
 use num_complex::Complex64;
 use ohmic_base::{PeriodicFailure, SimError, SimResult, SimWarning, Unknown};
-use ohmic_device::{Circuit, PeriodicNoiseRequest};
+use ohmic_device::{
+    BalanceRequest, Circuit, PeriodicNoiseRequest, PeriodicRequest, Tone, ToneNoiseRequest,
+};
 use ohmic_engine::toolkit::{frequencies, input_pattern, power_law_area};
 use ohmic_results::{Progress, Run};
 
 use self::density::Folding;
+pub(crate) use self::level::Diffusion;
 use self::level::{Levels, Task};
 pub(crate) use self::samples::{Generator, sort, transfer};
+use crate::balance::{self, harmonics_for};
 use crate::progress::Stage;
+use crate::settings::needs_balance;
 use crate::shooting::{self, Steady};
 
 /// Share of the progress that the steady state takes.
@@ -115,9 +120,35 @@ pub(crate) fn run(
     request: &PeriodicNoiseRequest,
     run: &mut Run<'_>,
 ) -> SimResult<()> {
-    let found = solve(circuit, request, run)?;
+    let found = if needs_balance(circuit) {
+        run.observer.warning(&SimWarning::NotShooting);
+        balance::noise::solve(circuit, &by_balance(request), run)?
+    } else {
+        solve(circuit, request, run)?
+    };
     report::densities(circuit, &found, run)?;
     report::summary(circuit, &found, request.source.as_deref(), run)
+}
+
+/// The same request to harmonic balance, for circuits that only this takes.
+fn by_balance(request: &PeriodicNoiseRequest) -> ToneNoiseRequest {
+    let PeriodicRequest { frequency, observed, points, iterations, .. } = request.steady;
+    let harmonics =
+        harmonics_for(points, request.harmonic.max(request.input_harmonic.unsigned_abs()));
+    ToneNoiseRequest {
+        output: request.output,
+        source: request.source.clone(),
+        sweep: request.sweep,
+        product: [request.harmonic as i32, 0],
+        input_product: [request.input_harmonic, 0],
+        steady: BalanceRequest {
+            tones: vec![Tone { frequency, harmonics }],
+            order: harmonics,
+            points: Some(points),
+            iterations,
+            oscillator: request.oscillator.then_some(observed),
+        },
+    }
 }
 
 /// Finds the noise around the steady state of a driven circuit, or the phase noise
@@ -224,9 +255,6 @@ fn driven(
     })
 }
 
-/// The spectrum around a harmonic of an oscillator whose phase performs a random
-/// walk (Demir, Mehrotra and Roychowdhury, 2000; Demir, ICCAD 1998, for noise that
-/// is not white).
 fn oscillator(
     levels: &mut Levels<'_>,
     steady: &Steady,
@@ -238,16 +266,47 @@ fn oscillator(
     let spectrum = steady.orbit.harmonics(harmonic, run.cancel)?;
     let row = &spectrum.amplitudes[harmonic as usize];
     let amplitude = (row[request.output[0].index()] - row[request.output[1].index()]).norm();
-    let found = levels.phase(&offsets)?;
+    let diffusion = levels.phase(&offsets)?;
+    let names = levels.names();
+    let slowest = slowest(&offsets, [fundamental]);
+    let total = |offset| levels.total(offset, slowest);
+    phase_noise(
+        Carrier { fundamental, harmonic, amplitude },
+        (diffusion, &names),
+        offsets,
+        total,
+        run,
+    )
+}
+
+/// The harmonic of an oscillator that its phase noise lies around.
+pub(crate) struct Carrier {
+    pub(crate) fundamental: f64,
+    pub(crate) harmonic: u32,
+    /// The peak amplitude at the output.
+    pub(crate) amplitude: f64,
+}
+
+/// The spectrum around a harmonic of an oscillator whose phase performs a random
+/// walk (Demir, Mehrotra and Roychowdhury, 2000; Demir, ICCAD 1998, for noise that
+/// is not white). `total` gives all noise at an offset, from equations that know
+/// nothing about the width of the line.
+pub(crate) fn phase_noise(
+    carrier: Carrier,
+    (found, names): (Diffusion, &[String]),
+    offsets: Vec<f64>,
+    total: impl FnMut(f64) -> SimResult<f64>,
+    run: &mut Run<'_>,
+) -> SimResult<PeriodicNoise> {
+    let Carrier { fundamental, harmonic, amplitude } = carrier;
     let carrier = f64::from(harmonic) * fundamental;
     let power = 0.5 * amplitude * amplitude;
     let (mut parts, mut relative) = (Vec::<Vec<f64>>::new(), Vec::new());
     // What the phase would add if the line had no width.
     let mut sides = Vec::new();
     let mut is_wide = false;
-    let names = levels.names();
     for (offset, diffusions) in offsets.iter().zip(&found.parts) {
-        check_densities(diffusions, &names, *offset)?;
+        check_densities(diffusions, names, *offset)?;
         // The densities have one side, the diffusion counts both.
         let diffusion = 0.5 * diffusions.iter().sum::<f64>();
         let corner = PI * carrier * carrier * diffusion;
@@ -263,7 +322,7 @@ fn oscillator(
     if is_wide {
         run.observer.warning(&SimWarning::WideLine);
     }
-    let limit = phase_limit(levels, &offsets, &sides, found.drift)?;
+    let limit = phase_limit(total, &offsets, &sides, found.drift * fundamental)?;
     if offsets.last().is_some_and(|last| limit < *last) {
         run.observer.warning(&SimWarning::BesidePhase);
     }
@@ -273,7 +332,7 @@ fn oscillator(
         second: None,
         output: parts.iter().map(|parts| parts.iter().sum()).collect(),
         gain: None,
-        elements: by_element(&names, &parts),
+        elements: by_element(names, &parts),
         frequencies: offsets,
         error: found.error,
         totals: None,
@@ -287,18 +346,16 @@ fn oscillator(
 /// some of the phase noise, as both have the same origin.
 ///
 /// The equations for driven circuits have all of it. Next to the harmonic they
-/// give too little if their steps lose the phase by the share `drift` in a period.
+/// give too little if they lose the phase at the rate `drift`, in 1/s.
 fn phase_limit(
-    levels: &mut Levels<'_>,
+    mut total: impl FnMut(f64) -> SimResult<f64>,
     offsets: &[f64],
     sides: &[f64],
     drift: f64,
 ) -> SimResult<f64> {
-    let fundamental = levels.task.fundamental;
-    let slowest = slowest(offsets, [fundamental]);
-    let mut differs = |at: usize| match levels.total(offsets[at], slowest) {
+    let mut differs = |at: usize| match total(offsets[at]) {
         Ok(total) => {
-            let is_clear = TAU * offsets[at] > 10.0 * drift * fundamental;
+            let is_clear = TAU * offsets[at] > 10.0 * drift;
             let is_less = is_clear && MOST_BESIDE_PHASE * total < sides[at];
             Ok(is_less || total > MOST_BESIDE_PHASE * sides[at])
         }

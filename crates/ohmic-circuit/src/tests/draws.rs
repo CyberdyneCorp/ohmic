@@ -22,6 +22,7 @@ fn sources(text: &str, changes: &Changes) -> HashMap<String, f64> {
         accepted: None,
         drives: &drives,
         time: 0.0,
+        slow_time: None,
         transient: false,
         first_iteration: false,
         from_initial_conditions: false,

@@ -85,15 +85,33 @@ const ANALYSES: Row[] = [
   ],
   [
     "pnoise",
-    ".pnoise v(out[,ref]) [V1] dec|oct|lin points start stop fund= [settle=] [points=] [iterations=] [tolerance=] [harmonic=] [input=] [osc=node] [uic]  or, for two tones, fund= f2= harmonics= [harmonics2=] [order=] [points=] [iterations=] [harmonic=] [harmonic2=] [input=] [input2=]",
+    ".pnoise v(out[,ref]) [V1] dec|oct|lin points start stop fund= [settle=] [points=] [iterations=] [tolerance=] [harmonic=] [input=] [osc=node] [uic]  or, by harmonic balance, fund= harmonics= [osc=node] [f2=] [harmonics2=] [order=] [points=] [iterations=] [harmonic=] [harmonic2=] [input=] [input2=]",
     "Noise around a periodic steady state, folded from all harmonics or from the products of two tones, or the phase noise of an oscillator with osc.",
     ".pnoise v(${out}) dec ${10} ${1k} ${1meg} fund=${1meg}",
   ],
   [
+    "pac",
+    ".pac dec|oct|lin points start stop fund= harmonics= [harmonic=] [input=] [points=] [iterations=] [f2=] [harmonics2=] [order=] [harmonic2=] [input2=]",
+    "Small signals around a periodic steady state: what the ac values of the sources, next to the harmonic given by input, become next to that given by harmonic. This is the gain of a mixer over the frequency.",
+    ".pac dec ${10} ${1k} ${1meg} fund=${10meg} harmonics=${10} input=${1}",
+  ],
+  [
+    "pxf",
+    ".pxf v(out[,ref]) dec|oct|lin points start stop fund= harmonics= [harmonic=] [input=] [points=] [iterations=] [f2=] [harmonics2=] [order=] [harmonic2=] [input2=]",
+    "How much of every source reaches an output around a periodic steady state, such as the ripple of a supply beside a carrier.",
+    ".pxf v(${out}) dec ${10} ${1k} ${1meg} fund=${10meg} harmonics=${10} harmonic=${1} input=${0}",
+  ],
+  [
     "loadpull",
-    ".loadpull load [source] polar|rect points start stop points start stop fund= [pull=load|source] [harmonics=] [points=] [iterations=] [gamma2=(mag,deg)] [gammah=(mag,deg)] [other=(mag,deg)] [supply=(source,...)] [search=]",
-    "Output power, gain and efficiency by the reflection coefficient at a port with portnum, and the best impedances.",
+    ".loadpull load [source] polar|rect points start stop points start stop fund= [f2=] [level2=dB] [harmonics2=] [order=] [pull=load|source] [harmonics=] [points=] [iterations=] [gamma2=(mag,deg)] [gammah=(mag,deg)] [gamma0=(mag,deg)] [tuner=file] [other=(mag,deg)] [supply=(source,...)] [search=]",
+    "Output power, gain and efficiency by the reflection coefficient at a port with portnum, and the best impedances. With f2 also the products of two tones. files=(file,...) in place of the grid takes the positions of a measured tuner.",
     ".loadpull ${V2} ${V1} polar 10 0 0.9 24 0 345 fund=${1g}",
+  ],
+  [
+    "env",
+    ".env tones=f1 [f2] nharms=n1 [n2] env_step= env_stop= [intmodmax=] [points=] [iterations=] [harmonic=] [harmonic2=] [from=] [window=hann|rect] [out=node|(node,ref)] [load=] [channel=] [spacing=] [signal=source] [ref=node rate=]",
+    "How the harmonics of a carrier with a slow signal change, by harmonic balance. With out also the power, that of the neighbouring channels and the error of the symbols.",
+    ".env tones=${1g} nharms=${7} env_step=${25n} env_stop=${10u} out=${out}",
   ],
   [
     "step",

@@ -20,10 +20,11 @@ import { Edits, mergeDiagnostics } from "./diagnostics";
 import "./editor.css";
 import { type Draft, Drafts } from "./files/drafts";
 import { NameForm } from "./files/name-form";
-import { fileNameFromTitle, placeFiles } from "./files/names";
+import { fileNameFromTitle, type OpenedFile, placeFiles } from "./files/names";
 import { FileTabs } from "./files/tabs";
 import { normalized, readFile, saveFile } from "./files/transfer";
 import { explainLine } from "./hover";
+import { convertDrawing, hasSchematic } from "./kicad";
 import { Menu, type MenuItem } from "./menu";
 import { Problems } from "./problems";
 import { readMore } from "./setup";
@@ -212,9 +213,10 @@ class NetlistEditor implements EditorHandle {
 
   async #read(files: File[]): Promise<void> {
     try {
-      const opened = await Promise.all(files.map(readFile));
+      const read = await Promise.all(files.map(readFile));
+      if (hasSchematic(read)) return await this.#openDrawing(read);
       const before = this.getDocument();
-      const next = placeFiles(opened, before);
+      const next = placeFiles(read, before);
       if (next.text !== before.text) return this.#open(next);
       for (const name of Object.keys(next.files)) {
         if (next.files[name] !== before.files[name]) this.#workspace.add(name, next.files[name] ?? "");
@@ -222,8 +224,20 @@ class NetlistEditor implements EditorHandle {
       this.#filesChanged();
     } catch (error) {
       const text = error instanceof Error ? error.message : String(error);
-      this.#notice.replaceChildren(h("p", { class: "error" }, text));
+      this.#tell(text.split("\n"), "error");
     }
+  }
+
+  /** Opens the netlist of a schematic of KiCad. */
+  async #openDrawing(read: OpenedFile[]): Promise<void> {
+    this.#tell(["Reading the schematic…"]);
+    const { files, warnings } = await convertDrawing(read);
+    this.#open(placeFiles(files, { text: "", files: {} }));
+    this.#tell(["This is the netlist of the schematic. Changes here do not go back to KiCad.", ...warnings]);
+  }
+
+  #tell(lines: string[], kind = ""): void {
+    this.#notice.replaceChildren(...lines.map((line) => h("p", { class: kind }, line)));
   }
 
   #save(name: string): void {

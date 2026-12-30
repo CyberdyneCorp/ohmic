@@ -1,0 +1,95 @@
+.title KiCad schematic
+.options reltol=1e-5
+.op
+.tran 1n 600n
+.model __M1 NMOS
+M1 /out1 /g1 GND GND __M1 w=10u l=5u
+.model __M2 NMOS level=2
+M2 /out2 /g2 GND GND __M2 w=10u l=5u
+.model __M3 NMOS level=3
+M3 /out3 /g3 GND GND __M3 w=10u l=5u
+.model __M4 NMOS level=4 tox=0.03 vfb=-0.8 phi=0.7 k1=0.5 vdd=5 muz=600 mus=650
+M4 /out4 /g4 GND GND __M4 w=10u l=5u
+.model __M5 NMOS level=5 tox=0.03 vfb=-0.8 phi=0.7 k1=0.5 vdd=5 mu0=600
+M5 /out5 /g5 GND GND __M5 w=10u l=5u
+.model __M6 NMOS level=6
+M6 /out6 /g6 GND GND __M6 w=10u l=5u
+.model __M7 NMOS level=8
+M7 /out7 /g7 GND GND __M7 w=10u l=5u
+.model __M8 NMOS level=9
+M8 /out8 /g8 GND GND __M8 w=10u l=5u
+.model __M9 NMOS level=10
+M9 /out9 /g9 GND GND __M9 w=10u l=5u
+.model __M10 NMOS level=14
+M10 /out10 /g10 GND GND __M10 w=10u l=5u
+.model __M11 NMOS level=55
+M11 /out11 /g11 GND GND __M11 w=10u l=5u
+.model __M12 NMOS level=56
+M12 /out12 /g12 GND GND __M12 w=10u l=5u
+.model __M13 NMOS level=57
+M13 /out13 /g13 GND GND __M13 w=10u l=5u
+.model __M14 NMOS level=68
+M14 /out14 /g14 GND GND __M14 w=10u l=5u
+.model __M15 NMOS level=73 version=2.2.0
+M15 /out15 /g15 GND GND __M15 w=10u l=5u
+.model __M16 VDMOS NCHAN vto=0.5 kp=0.1
+M16 /out16 /g16 GND __M16
+.model __M17 PMOS
+M17 /out17 /g17 GND GND __M17 w=10u l=5u
+.model __M18 PMOS level=8
+M18 /out18 /g18 GND GND __M18 w=10u l=5u
+.model __M19 PMOS level=14
+M19 /out19 /g19 GND GND __M19 w=10u l=5u
+.model __M20 PMOS level=68
+M20 /out20 /g20 GND GND __M20 w=10u l=5u
+.model __M21 VDMOS PCHAN vto=-0.5 kp=0.1
+M21 /out21 /g21 GND __M21
+R1 /in GND 1k
+R2 /ip GND 1k
+RD1 /vdd /out1 10k
+RD2 /vdd /out2 10k
+RD3 /vdd /out3 10k
+RD4 /vdd /out4 10k
+RD5 /vdd /out5 10k
+RD6 /vdd /out6 10k
+RD7 /vdd /out7 10k
+RD8 /vdd /out8 10k
+RD9 /vdd /out9 10k
+RD10 /vdd /out10 10k
+RD11 /vdd /out11 10k
+RD12 /vdd /out12 10k
+RD13 /vdd /out13 10k
+RD14 /vdd /out14 10k
+RD15 /vdd /out15 10k
+RD16 /vdd /out16 10k
+RD17 /vss /out17 10k
+RD18 /vss /out18 10k
+RD19 /vss /out19 10k
+RD20 /vss /out20 10k
+RD21 /vss /out21 10k
+RG1 /in /g1 100
+RG2 /in /g2 100
+RG3 /in /g3 100
+RG4 /in /g4 100
+RG5 /in /g5 100
+RG6 /in /g6 100
+RG7 /in /g7 100
+RG8 /in /g8 100
+RG9 /in /g9 100
+RG10 /in /g10 100
+RG11 /in /g11 100
+RG12 /in /g12 100
+RG13 /in /g13 100
+RG14 /in /g14 100
+RG15 /in /g15 100
+RG16 /in /g16 100
+RG17 /ip /g17 100
+RG18 /ip /g18 100
+RG19 /ip /g19 100
+RG20 /ip /g20 100
+RG21 /ip /g21 100
+V1 /in GND PULSE( 0.2 1 10n 50n 50n 200n 500n )
+V2 /ip GND PULSE( -0.2 -1 10n 50n 50n 200n 500n )
+Vvdd /vdd GND DC 3
+Vvss /vss GND DC -3
+.end

@@ -7,6 +7,52 @@ the crates. All crates have the same version.
 
 ### Added
 
+- Schematics of KiCad 7, 8 and 9 without an export: `ohmic run`, `check` and `sweep` take `board.kicad_sch` with its sheets, buses, simulation models, texts and the
+  analyses of its workbook, and `ohmic netlist` writes the netlist. Messages name the symbol and the sheet. The page in the browser opens these files, too. See
+  [the guide](docs/guide/schematics.md#kicad).
+- `--add STATEMENT` adds a line such as `.tran 1u 10m` to a netlist, for `run`, `check` and `sweep`.
+- `drive=off` keeps an output of an IBIS file off.
+- For programs in Rust: the crate `ohmic-kicad`, and `ohmic_session::schematic`. In a page, `convertSchematic` makes the netlist of a schematic.
+- `.loadpull` with two tones (`f2`): the products of the third and fifth order beside them, the intercept, and the load with the least products, also with a load of its own
+  at the difference of the tones (`gamma0`). Tuners from Touchstone files, for the harmonics (`tuner`) or as measured positions (`files`). See
+  [the guide](docs/guide/analyses.md#two-tones).
+- Transmission lines and models with `absdelay` in `.pss`, `.pnoise` and `.hb` with `osc`, by harmonic balance, and in `.pnoise` with two tones. The noise of lossy lines counts.
+- `.pnoise` with `harmonics` and one tone finds the steady state by harmonic balance, also for oscillators.
+- `.pac` and `.pxf` find small signals around a steady state by harmonic balance: the gain of a mixer over the frequency, and how much of every source, such as a supply, reaches an output.
+  See [the guide](docs/guide/analyses.md#small-signals-around-a-steady-state).
+- `.env` follows the envelopes of modulated signals by harmonic balance, without a step for each period of the carrier: the envelope of each harmonic, the spectrum
+  around the carrier, the power in the neighbouring channels and the error of the symbols. See [the guide](docs/guide/analyses.md#modulated-signals).
+- The source `vmrf` makes a carrier with BPSK or QPSK and the usual filters, in every analysis over time. See [the guide](docs/guide/netlist.md#digital-modulation).
+- Circuits with 200 or more transistors of BSIM or HiSIM at work evaluate them on several threads, as many as `--jobs` says or
+  `ohmic_session::set_threads`. Results have the same bits for any number of threads.
+- `.options bypass` leaves out transistors of BSIM3, BSIM4 and BSIMSOI at rest in transient analyses of circuits with 64 or more. It is on; `bypass=0` turns it
+  off. It had no effect before. See [the guide](docs/guide/accuracy.md#transistors-at-rest).
+
+### Changed
+
+- A voltage or current source with the word `DC` twice, as KiCad writes `DC dc 0`, runs. Messages explain other lines that KiCad exports wrongly.
+- MOSFETs of level 7 are BSIM3 in the dialect `pspice`.
+- For programs in Rust: `Steady` of shooting has the field `is_examined`, which tells whether its multipliers are known.
+- For programs in Rust: `AnalysisSpec` has the cases `Envelope`, `PeriodicAc` and `PeriodicTransfer`, `Waveform` the case `Modulated`, `PeriodicFailure` the cases `SignalTooFast` and `NoSmallSignal`, and `EvalContext` the field `slow_time`.
+- For programs in Rust: `PullRequest` has `places` in place of `chart`, `first` and `second`, and its new field `second` is the second tone.
+- Large circuits need less time and memory, see [the measurements](docs/performance.md#large-circuits). Files that `snsave` wrote before are of another version, and `snload` says so.
+- For programs in Rust: `ohmic_engine::run` takes `&Circuit`. `Session::deck` is no longer `const`, because points share the netlist until one changes it.
+  `ElementKind::VoltageSource` and `CurrentSource` hold a `Box`. A `DeviceModel` that takes long can be evaluated on several threads: `is_slow`, `record` and `can_rest`.
+
+### Fixed
+
+- An error in one element no longer gives further errors about the couplings of its coils.
+
+## 0.2.0
+
+For boards and chips: limits with corners and yield, drawings of Xschem and KiCad, the pins of chips from IBIS files, the parasitics of a layout, and Liberty files of
+logic cells. It is still an early version: check results that matter with a second simulator or a measurement. Ohmic has not been compared with measured boards or
+chips.
+
+Programs that use the crates have to change in some places, see [Changed](#changed).
+
+### Added
+
 - Pins of digital chips from IBIS files: `B1 vdd 0 out in file=chip.ibs pin=2` with the package, the corners and the waveforms of the file, for inputs, outputs,
   three-state and open-drain buffers. `ohmic check chip.ibs` lists what a file has. See [the guide](docs/guide/ibis.md) and the
   [lesson](docs/tutorial/board-signals.md).
@@ -14,7 +60,7 @@ the crates. All crates have the same version.
   reports every net and pin that does not fit. See [the guide](docs/guide/layout.md).
 - `.option rcfreq=f` with `rcerror=e` takes resistors and capacitors out of the circuit that change the admittance of its wires by at most `e` up to the
   frequency `f`. `ohmic run` says how many. `Deck::reduction` has the same for programs.
-- Netlists that Xschem and KiCad write run as they are, see [the guide](docs/guide/schematics.md): parameters of an instance that read each other, `.save`, `.print` and
+- Netlists that Xschem writes run as they are, and many of KiCad, see [the guide](docs/guide/schematics.md): parameters of an instance that read each other, `.save`, `.print` and
   `.plot` in subcircuits, `/gnd` and names of nets of KiCad, and messages that say what to change in the drawing.
 - `.option savecurrents`, and raw files with the names that ngspice gives to elements in subcircuits, so that Xschem shows them in the drawing.
 - The dialect `ngspice-hs`, which is `set ngbehavior=hsa` of ngspice.
@@ -24,6 +70,8 @@ the crates. All crates have the same version.
 - `ohmic verify` for specification files: limits for measurements over corners, temperatures and other values, and the yield of random circuits with its confidence
   interval, see [the guide](docs/guide/specifications.md). It writes text, JSON, CSV and JUnit, and has exit code 3 for a missed limit. The same in Rust as
   `ohmic_session::verify` and in Python as `ohmic.verify`.
+- `ohmic characterize` simulates logic cells and writes a Liberty file with their delays, slopes, energies, capacitances, leakage, setup, hold, recovery and removal times
+  and shortest pulses. `ohmic compare-lib` compares two such files table by table. See [the guide](docs/guide/characterization.md). The same in Rust is the crate `ohmic-liberty`.
 - `Variation::sections` and `Variation::sample` for programs in Rust: other sections of the libraries, and random circuits, as points of a sweep.
 - Devices from their doping have two dimensions: diodes and bipolar transistors with `numd` and `nbjt` of level 2, and MOSFETs with `numos`, in the format of
   CIDER. They have electrodes, insulators with a charge at their surface, recombination at surfaces, and the mobility of an inversion layer, in every
@@ -80,15 +128,10 @@ the crates. All crates have the same version.
   diodes. `buck_averaged.cir` has its loop for `.ac`, `buck_loop.cir` measures it, and `buck_fast.cir` runs without a clock. Tests compare ripple, duty cycle, losses and phase margin
   with theory. A lesson builds it, and the front page has it with knobs.
 - Digital code of a `.vams` file reads voltages inside other modules, such as `V(dut.n_sw)`.
-
 - For programs in Rust and Python: circuits that run step by step beside another program. A source written with `external` follows the times and values of
   `Session::drive`, with a resistance that `Session::set_resistance` changes, `Pauses::until` ends a slice at a time, and `Session::value` reads a voltage there. In Python all of this is
   `Circuit.live`. See the guides for [Rust](docs/library/running.md#step-by-step-beside-another-program) and
   [Python](docs/library/python.md#step-by-step-beside-your-program).
-- Circuits with 200 or more transistors of BSIM or HiSIM at work evaluate them on several threads, as many as `--jobs` says or
-  `ohmic_session::set_threads`. Results have the same bits for any number of threads.
-- `.options bypass` leaves out transistors of BSIM3, BSIM4 and BSIMSOI at rest in transient analyses of circuits with 64 or more. It is on; `bypass=0` turns it
-  off. It had no effect before. See [the guide](docs/guide/accuracy.md#transistors-at-rest).
 
 ### Changed
 
@@ -111,9 +154,6 @@ the crates. All crates have the same version.
 - For programs in Rust: `UnknownInfo` has a field `size`, and `UnknownInfo::new` makes one of the usual size. It and `Topology` are no longer `Eq`. A type that
   implements `Layout` needs `set_size`. `Tolerances::of_unknown` and `of_equation` of `ohmic-rf` take the `UnknownInfo` in place of its kind.
 - Digital modules save less at each step, only what has changed of the events that are planned.
-- Large circuits need less time and memory, see [the measurements](docs/performance.md#large-circuits). Files that `snsave` wrote before are of another version, and `snload` says so.
-- For programs in Rust: `ohmic_engine::run` takes `&Circuit`. `Session::deck` is no longer `const`, because points share the netlist until one changes it.
-  `ElementKind::VoltageSource` and `CurrentSource` hold a `Box`. A `DeviceModel` that takes long can be evaluated on several threads: `is_slow`, `record` and `can_rest`.
 
 ### Fixed
 
@@ -143,6 +183,25 @@ the crates. All crates have the same version.
 - `%08.3f` fills a real number with zeros, not with spaces.
 - A node that only capacitors of 0 F reach, as Magic writes them for `0.00fF`, stays at 0 V with a warning. The circuit had no unique solution before.
 - A second `.option scale` with another value gives a warning: the last one holds for the whole circuit, in a netlist from a layout as in the models.
+
+### Known limits
+
+- SOI3 and HiSIM_HV 1.2.4 are left out for their licences.
+- The readers of DSPF, SPEF and IBIS files were tried with files of our own and, for IBIS, 17 published ones, but with none of OpenRCX or a commercial extractor. No Liberty
+  file was read by OpenROAD.
+- KiCad: of the 18 demonstrations for simulation that KiCad 9.0.7 exports, 6 run as they are. Most others name no analysis or no output, and some stop at statements that Ohmic
+  does not read yet, such as `temp` in an expression. This is the next step of the [plan](docs/plan.md#kicad-and-ibis).
+- IBIS: no differential pins, `[External Model]`, coupled packages or IBIS-AMI. Liberty: no current source models, noise or variation tables.
+- `cross` can still miss crossings near the very top of a wave or of products of oscillators, see [the guide](docs/guide/verilog-a.md#oscillators-and-the-time-step).
+- SystemVerilog has no classes, constraints or UVM.
+- Circuits with 100 000 parts need more memory than in ngspice, 347 MB beside 140 MB in our example.
+- Programs and compiled models (`d_process`, `d_cosim`, `osdi`) are not loaded. There is no interface for C, and the Python package is not on PyPI.
+
+The page on [differences from ngspice](docs/guide/differences-from-ngspice.md) lists what netlists meet in detail.
+
+### Licences
+
+MIT or Apache-2.0. The crates `ohmic-bsim`, `ohmic-hicum` and `ohmic-hisim` also carry the terms of the authors of their models; see the notice in each.
 
 ## 0.1.0
 

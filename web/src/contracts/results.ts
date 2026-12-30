@@ -56,7 +56,10 @@ export type AnalysisName =
   | "pss"
   | "hb"
   | "pnoise"
-  | "loadpull";
+  | "pac"
+  | "pxf"
+  | "loadpull"
+  | "env";
 
 export type Quantity =
   | "time"

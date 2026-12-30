@@ -1,4 +1,4 @@
-use ohmic_device::{ElementKind, SourceSpec, Waveform};
+use ohmic_device::{ElementKind, Modulation, PulseFilter, SourceSpec, Waveform};
 
 use super::*;
 
@@ -211,6 +211,60 @@ fn piecewise_linear_sources() {
     ] {
         let expected = Waveform::Pwl { points: points.clone(), repeat, delay };
         assert_eq!(source(&format!("V1 a 0 {text}")).waveform, Some(expected), "{text}");
+    }
+}
+
+/// The settings of HSPICE, with patterns by name and as digits.
+#[test]
+fn modulated_sources() {
+    let found = |text: &str| match source(&format!("V1 a 0 {text}")).waveform {
+        Some(Waveform::Modulated(modulation)) => (*modulation).clone(),
+        other => panic!("{text}: {other:?}"),
+    };
+    let half = std::f64::consts::FRAC_1_SQRT_2;
+    let expected = Modulation {
+        amplitude: 0.5,
+        frequency: 1e9,
+        phase: 45.0,
+        symbol: 2e-7,
+        delay: 0.0,
+        symbols: vec![[half, -half], [half, half]],
+        filter: PulseFilter::Cosine(0.22),
+    };
+    for text in [
+        "vmrf(amp=0.5 freq=1g phase=45 mod=QPSK filter=cos filcoef=0.22 rate=10meg bitstream=1011b)",
+        "VMRF amp=0.5 freq=1g phase=45 filter=COS filcoef=0.22 rate=10meg bitstream=bh",
+        "dc 1 vmrf (amp=0.5 freq=1g phase=45 filter=cos filcoef=0.22 rate=10meg bitstream=1011b) ac 1",
+    ] {
+        assert_eq!(found(text), expected, "{text}");
+    }
+    let plain = found("vmrf(freq=1g rate=10meg mod=bpsk bitstream=100b td=1u)");
+    assert_eq!(plain.symbols, [[1.0, 0.0], [-1.0, 0.0], [-1.0, 0.0]]);
+    assert_eq!((plain.symbol, plain.delay, plain.filter), (1e-7, 1e-6, PulseFilter::Hold));
+    assert_eq!(found("vmrf(freq=1g rate=1 filter=gauss)").filter, PulseFilter::Gauss(0.3));
+    assert_eq!(found("vmrf(freq=1g rate=1 filter=rcos)").filter, PulseFilter::RootCosine(0.35));
+    // A register runs through all its states but zero, so it has one more 1 than 0.
+    for (name, length) in [("prbs7", 127), ("prbs9", 511), ("prbs11", 2047), ("prbs15", 32767)] {
+        let signal = found(&format!("vmrf(freq=1g rate=1 mod=bpsk bitstream={name})"));
+        let sum: f64 = signal.symbols.iter().map(|symbol| symbol[0]).sum();
+        assert_eq!((signal.symbols.len(), sum), (length, 1.0), "{name}");
+        let pairs = found(&format!("vmrf(freq=1g rate=1 bitstream={name})"));
+        assert_eq!(pairs.symbols.len(), length);
+    }
+    for wrong in [
+        "vmrf(1 1g)",
+        "vmrf(freq=1g)",
+        "vmrf(rate=1meg)",
+        "vmrf(freq=1g rate=1meg mod=qam)",
+        "vmrf(freq=1g rate=1meg filter=boxcar)",
+        "vmrf(freq=1g rate=1meg filter=cos filcoef=2)",
+        "vmrf(freq=1g rate=1meg filcoef=0.3)",
+        "vmrf(freq=1g rate=1meg filter=none filcoef=0.3)",
+        "vmrf(freq=1g rate=1meg bitstream=0120b)",
+        "vmrf(freq=1g rate=0)",
+        "vmrf(freq=1g rate=1meg colour=red)",
+    ] {
+        assert_eq!(problems(&format!("V1 a 0 {wrong}\nR1 a 0 1")).len(), 1, "{wrong}");
     }
 }
 

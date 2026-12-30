@@ -98,15 +98,16 @@ impl Source {
 
     /// The DC value, which defaults to the start of the waveform.
     fn dc(&self) -> f64 {
-        self.spec.dc.unwrap_or_else(|| self.at(0.0))
+        self.spec.dc.unwrap_or_else(|| self.at(0.0, 0.0))
     }
 
     fn ac_magnitude(&self) -> f64 {
         self.spec.ac_magnitude.unwrap_or(0.0)
     }
 
-    /// The value at `time` in a transient analysis.
-    fn at(&self, time: f64) -> f64 {
+    /// The value at `time` in a transient analysis, where a modulated carrier has the signal of
+    /// the time `slow`.
+    fn at(&self, time: f64, slow: f64) -> f64 {
         match &self.spec.waveform {
             Some(waveform @ Waveform::Random { .. }) => {
                 self.spec.dc.unwrap_or(0.0) + waveform::value(waveform, time)
@@ -116,14 +117,18 @@ impl Source {
             {
                 self.spec.dc.unwrap_or(0.0)
             }
-            Some(waveform) => waveform::value(waveform, time),
+            Some(waveform) => waveform::modulated(waveform, time, slow),
             None => self.spec.dc.unwrap_or(0.0),
         }
     }
 
     /// The value that applies in `cx`, with source ramping and multiplier.
     fn present(&self, cx: &EvalContext<'_>) -> f64 {
-        let mut value = if cx.transient { self.at(cx.time) } else { self.dc() };
+        let mut value = if cx.transient {
+            self.at(cx.time, cx.slow_time.unwrap_or(cx.time))
+        } else {
+            self.dc()
+        };
         if let (true, Output::Port(_, port, _)) = (cx.transient, &self.output)
             && port.power > 0.0
         {

@@ -19,7 +19,7 @@ use crate::task::{self, Meter};
 use crate::values::{items, named, point};
 
 /// Analyses that use several threads even at a single point.
-const PARALLEL: [&str; 4] = ["pss", "hb", "pnoise", "loadpull"];
+const PARALLEL: [&str; 7] = ["pss", "hb", "pnoise", "pac", "pxf", "loadpull", "env"];
 
 /// How many values are read for a sweep: enough to see that there are too many, even if they never
 /// end.

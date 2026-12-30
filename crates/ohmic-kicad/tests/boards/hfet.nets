@@ -1,0 +1,7 @@
+/g1	RG1.2 Z1.2
+/in	R1.1 RG1.1 V1.1
+/ip	R2.1 V2.1
+/out1	RD1.2 Z1.1
+/vdd	RD1.1 Vvdd.1
+/vss	Vvss.1
+GND	R1.2 R2.2 V1.2 V2.2 Vvdd.2 Vvss.2 Z1.3

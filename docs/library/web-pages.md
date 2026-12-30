@@ -18,7 +18,7 @@ npm --prefix web run wasm
 ls web/src/wasm
 ```
 
-Copy two of these files next to your page: `ohmic_wasm.js` and `ohmic_wasm_bg.wasm`. The second one has 9.0 MB, or 3.6 MB when your
+Copy two of these files next to your page: `ohmic_wasm.js` and `ohmic_wasm_bg.wasm`. The second one has 9.4 MB, or 3.7 MB when your
 server compresses it with gzip.
 
 ## Functions
@@ -27,6 +27,7 @@ server compresses it with gzip.
 | --- | --- |
 | `start()`, the default export | Loads the module. Wait for it before anything else |
 | `check(request)` | Compiles a netlist and returns a report with errors and warnings, without running it |
+| `convertSchematic({ files })` | Makes the netlist of a schematic of KiCad. `files` has the texts of the drawing, its sheets, the project and the libraries by name. Returns `{ netlist, sheet, diagnostics }`, where `netlist` is `null` if there are errors and `sheet` is the name of the first sheet |
 | `simulate(request, listener)` | Runs a netlist and calls `listener` with one event after the other. Returns when all is done |
 | `version()` | The version as text |
 

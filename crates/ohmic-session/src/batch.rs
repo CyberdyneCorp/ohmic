@@ -245,6 +245,39 @@ fn in_turn(
     points.iter().enumerate().try_for_each(|point| deliver(vec![compute(point)]))
 }
 
+/// Does the same work for many items on `jobs` threads, or on one for each CPU core if that is
+/// zero. WebAssembly always has one. The results are in the order of the items, and the first
+/// item with an error gives the error, so nothing depends on the number of threads.
+///
+/// ```
+/// use ohmic_base::CancelToken;
+/// use ohmic_session::in_parallel;
+///
+/// let squares = in_parallel(&[1, 2, 3], 2, &CancelToken::default(), |k| Ok(k * k))?;
+/// assert_eq!(squares, [1, 4, 9]);
+/// # Ok::<(), ohmic_base::SimError>(())
+/// ```
+pub fn in_parallel<T: Sync, R: Send>(
+    items: &[T],
+    jobs: usize,
+    cancel: &CancelToken,
+    work: impl Fn(&T) -> SimResult<R> + Sync,
+) -> SimResult<Vec<R>> {
+    let work = |item: &T| cancel.check().and_then(|()| work(item));
+    #[cfg(target_family = "wasm")]
+    {
+        let _ = jobs;
+        items.iter().map(work).collect()
+    }
+    #[cfg(not(target_family = "wasm"))]
+    {
+        // Not the first error in time.
+        let results: Vec<SimResult<R>> = pool(jobs, items.len())?
+            .install(|| items.par_iter().with_max_len(1).map(work).collect());
+        results.into_iter().collect()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::sync::Mutex;
@@ -272,6 +305,18 @@ mod tests {
     fn slow_start(index: usize, variation: &Variation) -> PointOutcome {
         std::thread::sleep(Duration::from_micros(if index.is_multiple_of(8) { 2000 } else { 10 }));
         PointOutcome::new(index, variation.clone())
+    }
+
+    #[test]
+    fn the_first_error_in_order_counts() {
+        let work = |item: &u64| {
+            std::thread::sleep(Duration::from_millis(5 - item));
+            if *item < 2 { Ok(*item) } else { Err(SimError::Request(item.to_string())) }
+        };
+        for jobs in [1, 4] {
+            let result = in_parallel(&[0, 1, 2, 3, 4], jobs, &CancelToken::default(), work);
+            assert_eq!(result.unwrap_err().to_string(), "2");
+        }
     }
 
     #[test]

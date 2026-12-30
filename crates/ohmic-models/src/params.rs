@@ -7,9 +7,8 @@ use ohmic_device::{ElementSpec, ModelCard, ParamSet, ParamValue};
 /// `None` when it is not such a parameter.
 pub(crate) fn why_ignored(name: &str) -> Option<&'static str> {
     match name {
-        "mfg" | "vendor" | "type" | "icrating" | "vceo" | "vds" | "qg" | "iave" | "vpk" => {
-            Some("it describes the part and not the model")
-        }
+        "mfg" | "vendor" | "type" | "icrating" | "vceo" | "vds" | "qg" | "iave" | "vpk"
+        | "bvcbo" | "bvceo" | "bvebo" | "bvbe" => Some("it describes the part and not the model"),
         "scalm" => Some("the sizes on model cards are in metres"),
         "dcap" => Some("there is only one formula of the junction capacitances"),
         "rth0" | "cth0" => Some("self-heating is not simulated"),
@@ -186,8 +185,10 @@ impl<'a> Reader<'a> {
     /// known to SPICE and get a message that says so. Parameters without an
     /// effect pass, because [`crate::build`] warns about them.
     pub fn finish(self, unsupported: &[&str]) -> SimResult<()> {
-        // A diode with a node for its temperature uses these two.
-        let is_unused = |name: &&str| is_informational(name) && !matches!(*name, "rth0" | "cth0");
+        // A diode with a node for its temperature uses the first two. VBIC has a warning of its
+        // own for the last one.
+        let has_use = |name: &str| matches!(name, "rth0" | "cth0" | "bvbe");
+        let is_unused = |name: &&str| is_informational(name) && !has_use(name);
         debug_assert!(!self.known.iter().any(is_unused), "this one is used");
         for (name, _) in self.params.iter() {
             if is_informational(name) {

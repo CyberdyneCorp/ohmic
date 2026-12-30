@@ -1,7 +1,7 @@
 # Schematics from Xschem and KiCad
 
-[Xschem](https://xschem.sourceforge.io) draws chips and [KiCad](https://www.kicad.org) draws boards. Both write a netlist for ngspice, and `ohmic run` takes it as
-it is, with its analyses, its `.control` block and its models.
+[Xschem](https://xschem.sourceforge.io) draws chips and [KiCad](https://www.kicad.org) draws boards. `ohmic run` reads the drawings of
+KiCad themselves, and the netlists for ngspice that both programs write, with their analyses, their `.control` block and their models.
 
 ## Xschem
 
@@ -94,21 +94,104 @@ ohmic run examples/schematics/xschem_amplifier.cir
 
 ## KiCad
 
-### Exporting and running
+`ohmic run` reads a schematic of KiCad itself, without KiCad and without an export:
 
-*File → Export → Netlist...* of the schematic editor has a page for SPICE. The command line of KiCad does the same:
+```text
+ohmic run board.kicad_sch -o board.raw
+ohmic check board.kicad_sch
+ohmic netlist board.kicad_sch -o board.cir
+```
+
+The first command simulates the drawing. The second one only lists errors and warnings. The third one writes the netlist that Ohmic makes of it, without `-o` on the screen.
+In another folder than the drawing, the netlist names the libraries of symbols by their whole path. Files that a text of the drawing includes keep the name that they have there.
+`ohmic sweep` takes a drawing, too. Give the file of the first sheet, which has the name of the project. Look at the results with `ohmic plot board.raw`, in another program
+for raw files of ngspice, or as a table with `-o board.csv`.
+
+The page in the browser opens a drawing [as it opens a netlist](browser.md): choose or drop the `.kicad_sch` files of all sheets together with the `.kicad_pro` file and the
+libraries. The editor then shows the netlist. Changes there do not go back to KiCad.
+
+### Which files
+
+Files of **KiCad 7, 8 and 9** are read, which are those with a `version` from 20230121 to 20250114 on their first line. Others are an error: open an older one in one of these and save it. We had KiCad 9.0.7 to
+compare with, so the files of KiCad 10 wait for a comparison, too. Beside the drawing Ohmic reads
+
+- the files of the sheets that it names, and the libraries of models and IBIS files,
+- the project (`.kicad_pro`) for its text variables, and for the setting that says whose models the drawing has, which chooses the [dialect](dialects.md),
+- the workbook (`.wbk`) of the simulator, if the project names one.
+
+A library in `${KICAD9_SYMBOL_DIR}` or the like is found by the variable of the environment, by that of another version, or in the usual folders of Linux. For other folders set the
+variable that the message names.
+
+### Where the analysis comes from
+
+- A **text in the drawing** such as `.tran 1u 10m`. Texts whose lines begin with a dot are statements, and so are blocks from `.control` to `.endc` and from `.subckt` to `.ends`, and `K1 L1 L2 0.9`.
+- The **workbook**. What you choose in the window of KiCad's simulator is there, and not in the drawing. Ohmic takes the analysis of each tab if the drawing has none.
+- The **command line**: `-a op`, or `--add ".tran 1u 10m"` for any statement.
+
+If the drawing has a `.control` block that only sets options, `ohmic run` does as ngspice: it runs the block, and the analyses only if something asks for their results. `-o FILE` does, and so do
+`-a tran` and a `.print`.
+
+KiCad's export leaves the workbook out. A netlist exported from such a drawing has no analysis, and the last way is the one that is left.
+
+### What is read
+
+| In the drawing | In the netlist |
+| --- | --- |
+| Wires, junctions, labels, global and hierarchical labels, power symbols | Nets with the names that KiCad gives them, such as `/out`, `/amplifier/in`, `+5V` and `Net-_R1-Pad1_`. Signs that a netlist cannot have become `_` |
+| Buses, `D[0..7]`, `USB{DP DM}`, and their short names | One net for each member |
+| Sheets in sheets, also the same one several times | The parts of each use, with its own references and nets |
+| Symbols that are turned or mirrored, or have several units | One part |
+| `Sim.Device`, `Sim.Type`, `Sim.Params`, `Sim.Pins` | The element, its model, and the order of its nodes |
+| `Sim.Library`, `Sim.Name` | `.include`, and the model or subcircuit |
+| `R`, `C`, `L`, `V` and `I` without a simulation model | Their value: `4k7` is 4.7 kΩ, `100n`, `10uF` and `5R6` work, so do `10,000` and `1.000,5` for thousands, and what follows `;` is a note |
+| *Exclude from simulation* | No part |
+| *Do not populate* | The part, as in KiCad, with a warning |
+| A symbol without a model | An error that names it |
+
+Messages name the symbol and the sheet and show the place in the file, also for mistakes that only the simulation finds:
+
+```text
+error[E1507]: the symbol `D1` on the sheet `/`: the library `models.lib` has no model or subcircuit `slow`
+```
+
+A drawing from somebody else is read like any other netlist from them: it can include files, and a `.control` block in it is a [script](scripts.md).
+
+### How it was compared
+
+`tools/compare_kicad.py` exports a drawing with KiCad and compares parts, nodes, values, models, statements and nets with what Ohmic makes of the same file. Run it again with a newer KiCad. With KiCad 9.0.7:
+
+- **All 36 drawings that KiCad brings along as demos have the same nets** with the same names, the largest 1800 of them. 18 are made for the simulation. In 17 of these the parts are the same, too. In `Q17ng`, KiCad cannot read the
+  library of some transistors, writes the pins of two of them in the wrong order, and leaves the value `5k6;1W`, of which ngspice reads 5 kΩ.
+- **Nine drawings of our own**, written by `tools/draw_kicad.py`, have every kind of transistor, source, switch, line and other part of the symbol editor, and every kind of
+  connection, in the formats of KiCad 7, 8 and 9. Their netlists are the same. HiSIM_HV 1 is left out, because Ohmic has only version 2.
+
+All 18 demos for the simulation run in Ohmic. The numbers are compared with ngspice 47, for the same netlist in both programs and 1 % of the range of each signal:
+
+| Drawings | Result |
+| --- | --- |
+| Nine of our own, 363 signals | Within 0.15 %, but for the supply current at an operating point with bipolar transistors that are off, 21 pA here and 24 pA there |
+| Demos `a-multi`, `generic_opamp_bip`, `ibis`, `laser_driver`, `mainsheet`, `mult_vca810`, `pspice`, `rectifier`, `sallen_key` | Agree |
+| `buck_conv` | Agrees with `reltol=1e-5` |
+| `Q17ng` | Agrees but for 24 currents that are zero in Ohmic and below 0.2 nA in ngspice. It has the netlist of Ohmic, since that of KiCad does not run, and takes 50 s |
+| `v_i_sources` | Agrees but for six sources of random noise |
+| `up-down-c`, `smps-com` | Agree but for short pulses of current and digital edges, which are a little earlier or later |
+| `power_supply` | Agrees but for currents and voltages of leakage, below 4 mA for an instant and 15 µV |
+| `Class-D`, `royer1` | Oscillate by themselves, so that their edges drift apart |
+| `hv_converter` | 17 % in the currents of the gate, because of [`exp()` in ngspice](differences-from-ngspice.md#different-results). With the same function in both, 0.013 %. The whole demo of 120 ms takes 16 minutes, and the comparison has its first 2 ms |
+
+For `ibis`, KiCad makes models of its own from the IBIS file and exports their names. This netlist runs in Ohmic only on a computer where KiCad has just simulated the drawing. `ohmic run ibis.kicad_sch` reads
+the IBIS file itself instead.
+
+### Exporting from KiCad
+
+*File → Export → Netlist...* of the schematic editor has a page for SPICE. The command line of KiCad does the same, and Ohmic runs the result as it is:
 
 ```text
 kicad-cli sch export netlist --format spice -o board.cir board.kicad_sch
 ohmic run board.cir -o board.raw
 ```
 
-The netlist contains the analyses and other statements that stand as text in the drawing. If it has none, name one: `ohmic run -a op board.cir`.
-
-Look at the results with `ohmic plot board.raw`, in another program for raw files of ngspice, or as a table with `-o board.csv`. KiCad has no way to show them, and its simulator always uses
-ngspice.
-
-### What the netlists can have
+The page also has a box for an external simulator. According to the manual of KiCad, `ohmic run "%I" -o "%I.raw"` there simulates the netlist after each export. We did not try this one.
 
 | In the netlist | Meaning |
 | --- | --- |
@@ -120,23 +203,26 @@ ngspice.
 | `ARV1 a w b __RV1`, `WS2`, `OT2`, `XU1` | Symbols whose reference does not begin with the letter of their element, such as `RV1` and `U1` |
 | `.control` | Runs as a [script](scripts.md) |
 
-No dialect is needed, and there is none for KiCad: apart from its ground, the netlist is one for ngspice. If the models of a board are for PSpice or LTspice, choose that
-[dialect](dialects.md) with `-d pspice` or `-d ltspice`. `set ngbehavior=kiltpsa`, which KiCad has for this in ngspice, also works. What makes `/gnd` the ground is the title, and not the `ki` in this setting.
+If the models of a board are for PSpice or LTspice, choose that [dialect](dialects.md) with `-d pspice` or `-d ltspice`: the export does not say so, while the drawing does. `set ngbehavior=kiltpsa`, which KiCad
+has for this in ngspice, also works. What makes `/gnd` the ground is the title, and not the `ki` in this setting.
 
-### What was tested
+Some exports of KiCad 9 cannot run in any program. Read the drawing itself then:
 
-KiCad was not at hand, so nobody has yet pressed its export button for these tests. Two sources took its place:
+- The law of a resistor, capacitor or inductor stands there without braces.
+- The source that measures the current for a switch has no name.
+- `Sim.Device=R` without a value in its parameters loses the value.
+- An unknown parameter gives a line without a meaning.
 
-- **Netlists that others published**, with the title of KiCad. We ran 223 of them that need no other file, without their scripts. 63 run in Ohmic and 70 in ngspice 47. Most of the others are boards whose symbols have no
-  models, and fail in both. Of the seven that only ngspice runs, two have no parts, two have a node with no definite voltage, one starts a switch both `on` and `off`, and two have a value that
-  is no number. This covers names of nets, `.save all`, `.probe alli`, `.probe p(...)`, models `__X` for `D`, `Q` (NPN), `M`, `S` and `T`, the potentiometer, and the sources
-  `SIN PULSE EXP PWL AM SFFM TRNOISE TRRANDOM`. They are not in the repository, since they belong to others.
-- **A netlist written by hand after the documents of KiCad**, which is a test of Ohmic. Only this one covers `/gnd` in a circuit that runs, current-controlled switches `WS2`,
-  sources `F` and `H`, JFETs, PNP transistors, and `.include` with quotes.
+### Examples
 
-### Example
+[`kicad_preamplifier.kicad_sch`](../../examples/schematics/kicad_preamplifier.kicad_sch) is a preamplifier for two channels, which both use the sheet
+[`kicad_channel.kicad_sch`](../../examples/schematics/kicad_channel.kicad_sch). [`kicad_preamplifier.cir`](../../examples/schematics/kicad_preamplifier.cir) is the netlist that Ohmic makes of it.
 
-[`kicad_relay_driver.cir`](../../examples/schematics/kicad_relay_driver.cir) is a transistor that switches a relay, written by hand in the form of KiCad.
+```text
+ohmic run examples/schematics/kicad_preamplifier.kicad_sch
+```
+
+[`kicad_relay_driver.cir`](../../examples/schematics/kicad_relay_driver.cir) is a transistor that switches a relay, written by hand in the form of KiCad's export.
 
 ## Mistakes in the drawing
 
@@ -153,8 +239,15 @@ The messages name the part and say what to change in the drawing.
 
 ## What does not work
 
-- `ohmic run board.kicad_sch`: Ohmic reads netlists and not the drawings themselves. Neither does it read `.sch` files of Xschem.
-- Results inside KiCad.
-- The IBIS models that symbols of KiCad name. The files themselves work [in a netlist](ibis.md).
+- Files of KiCad 6 and older, and of KiCad 10 and newer.
+- Libraries and other files that are stored inside the drawing (`kicad-embed://`). Name the file itself.
+- Differential pins of an IBIS file. They are an error, as they are [in a netlist](ibis.md).
+- Nets with two names, such as a global label beside a power symbol, can differ from KiCad when they go through several sheets. Ohmic joins all places of a power symbol or a global
+  label, and nothing without one of them, a wire or a local label. KiCad sometimes joins such a net to the pin of a sheet that has only its second name, or leaves a power symbol apart whose net
+  has another name on the sheet above. Its *Electrical Rules Checker* warns of nets with two names.
+- HiSIM_HV of version 1, symbols with the device `XSPICE`, and the kinds of models that Ohmic does not have.
+- Results inside KiCad. The [plan](../plan.md#kicad-and-ibis) says what a plugin could do.
+- The schematic editor of the page does not show the drawing of KiCad, only its netlist. `ohmic tui` opens netlists only.
+- Drawings of Xschem (`.sch`). Ohmic reads its netlists.
 - Compiled models (`.osdi`) without their Verilog-A source.
 - `.probe` of the currents of instances with digital parts, as the [reference](netlist.md#currents-voltages-and-powers) says.

@@ -1,0 +1,13 @@
+/g1	J1.2 RG1.2
+/g2	J2.2 RG2.2
+/g3	J3.2 RG3.2
+/g4	J4.2 RG4.2
+/in	R1.1 RG1.1 RG2.1 V1.1
+/ip	R2.1 RG3.1 RG4.1 V2.1
+/out1	J1.1 RD1.2
+/out2	J2.1 RD2.2
+/out3	J3.1 RD3.2
+/out4	J4.1 RD4.2
+/vdd	RD1.1 RD2.1 Vvdd.1
+/vss	RD3.1 RD4.1 Vvss.1
+GND	J1.3 J2.3 J3.3 J4.3 R1.2 R2.2 V1.2 V2.2 Vvdd.2 Vvss.2

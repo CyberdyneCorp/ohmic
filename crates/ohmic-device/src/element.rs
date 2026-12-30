@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use ohmic_base::{Rational, Unknown};
 
+use crate::modulation::Modulation;
 use crate::response::FrequencyTable;
 
 /// The end of the names of elements that hold a node at zero because nothing else is connected
@@ -127,6 +128,8 @@ pub enum Waveform {
     Sffm { vo: f64, va: f64, fc: f64, mdi: f64, fs: f64, td: f64, phases: [f64; 2] },
     /// `am(vo vmo vma fm fc td phasem phasec)`.
     Am { vo: f64, vmo: f64, vma: f64, fm: f64, fc: f64, td: f64, phases: [f64; 2] },
+    /// `vmrf`: a carrier that bits modulate.
+    Modulated(Arc<Modulation>),
     /// `trnoise` and `trrandom`: random values that add to the DC value, as
     /// times that never decrease and values with straight lines between them.
     Random { points: Arc<[(f64, f64)]> },

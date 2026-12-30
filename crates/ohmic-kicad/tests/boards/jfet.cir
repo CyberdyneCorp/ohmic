@@ -1,0 +1,27 @@
+.title KiCad schematic
+.options reltol=1e-5
+.op
+.tran 1n 600n
+.model __J1 NJF vto=-2
+J1 /out1 /g1 GND __J1
+.model __J2 NJF level=2 vto=-2
+J2 /out2 /g2 GND __J2
+.model __J3 PJF vto=-2
+J3 /out3 /g3 GND __J3
+.model __J4 PJF level=2 vto=-2
+J4 /out4 /g4 GND __J4
+R1 /in GND 1k
+R2 /ip GND 1k
+RD1 /vdd /out1 10k
+RD2 /vdd /out2 10k
+RD3 /vss /out3 10k
+RD4 /vss /out4 10k
+RG1 /in /g1 100
+RG2 /in /g2 100
+RG3 /ip /g3 100
+RG4 /ip /g4 100
+V1 /in GND PULSE( 0.2 1 10n 50n 50n 200n 500n )
+V2 /ip GND PULSE( -0.2 -1 10n 50n 50n 200n 500n )
+Vvdd /vdd GND DC 3
+Vvss /vss GND DC -3
+.end

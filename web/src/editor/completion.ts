@@ -242,6 +242,19 @@ const PNOISE_SETTINGS = [
   assign("harmonic2", "number", "The multiple of f2 next to which the noise is"),
   assign("input2", "number", "The multiple of f2 next to which the input is"),
 ];
+const CONVERSION_SETTINGS = [
+  assign("fund", "frequency", "The fundamental"),
+  assign("harmonics", "count", "The highest harmonic"),
+  assign("harmonic", "number", "The harmonic next to which the output is"),
+  assign("input", "number", "The harmonic next to which the small signals are"),
+  assign("points", "count", "Least number of times per period"),
+  assign("iterations", "count", "Limit on the iterations for the steady state"),
+  assign("f2", "frequency", "A second tone"),
+  assign("harmonics2", "count", "The highest harmonic of f2"),
+  assign("order", "count", "The highest order of a product, with f2"),
+  assign("harmonic2", "number", "The multiple of f2 next to which the output is"),
+  assign("input2", "number", "The multiple of f2 next to which the small signals are"),
+];
 const PULL_ARGUMENTS = [
   word("polar", "Magnitude, then phase in degrees"),
   word("rect", "Real, then imaginary part"),
@@ -250,11 +263,37 @@ const PULL_ARGUMENTS = [
   assign("points", "count", "Least number of times per period"),
   assign("iterations", "count", "Limit on the iterations at each impedance"),
   assign("pull", "port", "load or source: the port that is pulled"),
+  assign("f2", "frequency", "A second tone, for intermodulation"),
+  assign("level2", "decibels", "The second tone of the source, relative to the first"),
+  assign("harmonics2", "count", "The highest harmonic of the second tone"),
+  assign("order", "count", "The highest order of the products of two tones"),
+  assign("gamma0", "(magnitude,degrees)", "Reflection coefficient at the difference of two tones"),
+  assign("tuner", "file", "Touchstone file for all frequencies away from the fundamental"),
+  assign("files", "(file,...)", "Touchstone files of a measured tuner, in place of a grid"),
   assign("gamma2", "(magnitude,degrees)", "Reflection coefficient at the second harmonic"),
   assign("gammah", "(magnitude,degrees)", "Reflection coefficient at the other harmonics"),
   assign("other", "(magnitude,degrees)", "Reflection coefficient of the other port"),
   assign("supply", "(source,...)", "Sources that count for the efficiency"),
   assign("search", "step", "Last step of the search for an optimum"),
+];
+
+const ENVELOPE_SETTINGS = [
+  assign("tones", "f1 [f2]", "The carrier, and a second one"),
+  assign("nharms", "n1 [n2]", "The highest harmonic of each carrier"),
+  assign("env_step", "seconds", "The time between two results, and the longest step"),
+  assign("env_stop", "seconds", "The end"),
+  assign("intmodmax", "count", "The highest order of the products of two carriers"),
+  assign("harmonic", "number", "The multiple of the first carrier that the results are about"),
+  assign("harmonic2", "number", "The multiple of the second carrier"),
+  assign("from", "seconds", "Where the spectrum and the summary begin"),
+  assign("window", "hann|rect", "The window of the spectrum"),
+  assign("out", "node|(node,node)", "The voltage whose power and symbols count"),
+  assign("load", "ohms", "The resistance for the power, 50 unless given"),
+  assign("channel", "hertz", "The width of a channel"),
+  assign("spacing", "hertz", "The distance of the neighbouring channels"),
+  assign("signal", "source", "The source with vmrf that the output should follow"),
+  assign("ref", "node", "A voltage that the output should follow, with rate"),
+  assign("rate", "hertz", "The symbols per second, with ref"),
 ];
 
 type CommandArguments = (before: Before, known: Known) => Completion[];
@@ -271,7 +310,10 @@ const COMMAND_ARGUMENTS: Record<string, CommandArguments> = {
     text.endsWith(") ") ? known.elements("vi") : text.includes(")") ? SWEEPS : SIGNALS.slice(0, 1),
   pnoise: ({ text }, known) =>
     /[)=]/.test(text) ? [...SWEEPS, ...known.elements("vi"), ...PNOISE_SETTINGS] : SIGNALS.slice(0, 1),
+  pac: ({ parts }) => (parts.length === 1 ? SWEEPS : CONVERSION_SETTINGS),
+  pxf: ({ text }) => (/[)=]/.test(text) ? [...SWEEPS, ...CONVERSION_SETTINGS] : SIGNALS.slice(0, 1)),
   loadpull: (_before, known) => [...known.elements("v"), ...PULL_ARGUMENTS],
+  env: () => ENVELOPE_SETTINGS,
   tf: ({ text }, known) => (text.includes(")") ? known.elements("vi") : SIGNALS.slice(0, 2)),
   sens: ({ text }) =>
     text.includes(")") ? [word("ac", "Over frequency"), ...SWEEPS] : SIGNALS.slice(0, 2),

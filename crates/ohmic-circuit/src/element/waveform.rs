@@ -21,6 +21,7 @@ impl Elaborator {
             "sin" | "sine" | "exp" => 6,
             "trnoise" | "trrandom" => return self.random_waveform(parts, part),
             "pwl" => return self.piecewise(parts, part),
+            "vmrf" => return self.modulated(parts, part),
             "external" if part.numbers.is_empty() => {
                 return Some(Waveform::External { points: [].into() });
             }
@@ -37,7 +38,11 @@ impl Elaborator {
         };
         let mut numbers = &part.numbers[..];
         // KiCad writes the magnitude of `.ac` as a seventh value, too, and ngspice skips it.
-        if most == 6 && numbers.len() == 7 && keyword != "exp" && self.scopes.dialect.is_ngspice() {
+        let has_seventh = most == 6 && numbers.len() == 7 && keyword != "exp";
+        if has_seventh && !is_hspice && numbers[6] == 0.0 {
+            // No number of cycles in `LTspice`, where the sine then goes on.
+            numbers = &numbers[..6];
+        } else if has_seventh && self.scopes.dialect.is_ngspice() {
             let message = format!("`{keyword}` takes 2 to 6 values, so the seventh is left out");
             self.scopes.warn(code::WAVEFORM_ADJUSTED, message, part.keyword.span);
             numbers = &numbers[..6];
@@ -108,7 +113,7 @@ impl Elaborator {
 
     /// An optional number written as `name=value`.
     #[allow(clippy::option_option, reason = "the outer level is an error that was reported")]
-    fn setting(&mut self, parts: &mut Parts<'_>, name: &str) -> Option<Option<f64>> {
+    pub(super) fn setting(&mut self, parts: &mut Parts<'_>, name: &str) -> Option<Option<f64>> {
         match self.take(parts, &[name]) {
             None => Some(None),
             Some((_, [value])) => self.scopes.number(parts.scope, value).map(Some),

@@ -26,7 +26,7 @@ These are errors that name the statement, unless noted.
   `save`, `print` and `ic.file` give a warning. `onecarrier` gives a warning, too: both carriers are always solved.
 - [Transfer functions](netlist.md#transfer-functions) other than ratios of polynomials with a delay.
 - Device quantities such as `@m1[gm]`, and expressions, in the results of `.tf`, `.sens`, `.pz`, `.sp`, `.pss`, `.hb`,
-  `.pnoise` and `.loadpull`, and expressions of noise results, as in `onoise_spectrum*2`. These give a warning.
+  `.pnoise`, `.pxf`, `.loadpull` and `.env`, and expressions of noise results, as in `onoise_spectrum*2`. These give a warning.
 
 ## Stricter
 
@@ -91,12 +91,15 @@ These are errors that name the statement, unless noted.
 | --- | --- | --- |
 | `.pss` | Only in builds with `--enable-pss`, and only for oscillators. Goes on with a transient until the ends of the period nearly meet, and may then report a wrong frequency | Newton's method, also for driven circuits, with an error estimate and [stability](analyses.md#shooting). Amplitudes are complex, not magnitudes. An unknown node is an error |
 | `.hb` | Not in release 47 | [Harmonic balance](analyses.md#periodic-steady-state) for one or two tones and for oscillators |
-| `.pnoise` | Not in release 47 | [Noise around a periodic steady state](analyses.md#noise-around-a-steady-state), and phase noise of oscillators. The form of the statement is that of `.noise` with further settings by name, and not that of another simulator. With `f2` it covers [two tones](analyses.md#noise-with-two-tones) |
-| `.loadpull` | No such statement | [Load-pull and source-pull](analyses.md#load-pull) by harmonic balance, in a form of its own. The browser draws its [contours](browser.md#contours-of-a-load-pull) |
+| `.pnoise` | Not in release 47 | [Noise around a periodic steady state](analyses.md#noise-around-a-steady-state), and phase noise of oscillators. The form of the statement is that of `.noise` with further settings by name, and not that of another simulator. With `f2` it covers [two tones](analyses.md#noise-with-two-tones), and it takes transmission lines |
+| `.loadpull` | No such statement | [Load-pull and source-pull](analyses.md#load-pull) by harmonic balance, with one or two tones and tuners from files, in a form of its own. The browser draws its [contours](browser.md#contours-of-a-load-pull) |
+| `.pac`, `.pxf` | No such statements | [Small signals around a steady state](analyses.md#small-signals-around-a-steady-state), from one product of the tones to another |
+| `.env`, `vmrf` | No such statement and no such source | [Envelopes of modulated signals](analyses.md#modulated-signals) by harmonic balance, with the names of HSPICE where it has them |
 | `.param` in a branch of `.if` that is not taken | Still applies | Has no effect |
 | `.ends` with the name of another subcircuit | Accepted | Accepted, with a warning |
 | `dtemp`, `tc1` and `tc2` on a resistor, capacitor or inductor whose value is an expression | Have no effect | Applied |
 | `r = v(1) > 0.5 ? 1k : 2k`, an expression without braces or quotes | 1 Ω, without a message; in parentheses as a whole it works | Error. Write `r = {...}` |
+| `exp(x)` in an expression, with `ps` in `ngbehavior` | For `x` above 14, the straight line that goes on from there, so that `ln(exp(18))` is 15.6. A library for PSpice with charges such as `ln(1+exp(8*(v-0.9)))` loses most of its capacitance there: 14 % to 19 % in the gate currents of the demo `hv_converter` of KiCad | `exp(x)`. With a power of e in its place, the two agree within 0.013 % |
 | `m` on a capacitor whose value is an expression | Makes the current far too small | That of `m` capacitors |
 | An oscillator that nothing starts, such as a ring of equal inverters | Swings up from what its tolerances leave at the operating point | Can rest at the unstable operating point, and a [warning](analyses.md) says so. Start it with `.ic`; the periods then agree |
 | `.ic` with `uic` at a capacitor given by an expression | The node starts at 0 V: the copy of its voltage that ngspice adds starts there | Starts from the given voltage |
@@ -452,5 +455,7 @@ One structure that snaps back at 3 V has a state in ngspice and "no convergence"
 - Quantities of devices such as `@m1[ig]` in `.ac`: Ohmic has their value at the operating point. In ngspice many of those from `savecurrents` are 0 there, some have the value of
   another one, and `@m1[gm]` got an imaginary part of 2e-5 that is a current.
 - `/gnd` is ground in a [netlist of KiCad](schematics.md#kicad), whose first line is `.title`. ngspice needs `set ngbehavior=ki` for it.
+- [Schematics of KiCad](schematics.md#kicad) run without an export. ngspice reads only the netlist that KiCad writes, and KiCad has ngspice built in.
 - [Pins of chips from IBIS files](ibis.md), `B` with `file=`, have no counterpart in ngspice.
-- `.step`, `sweep` after an analysis, `ohmic sweep` and [`ohmic verify`](specifications.md) have no counterpart in ngspice, where a script does this.
+- `.step`, `sweep` after an analysis, `ohmic sweep` and [`ohmic verify`](specifications.md) and
+  [`ohmic characterize`](characterization.md) have no counterpart in ngspice, where a script does this.

@@ -12,9 +12,9 @@ The crates are on [crates.io](https://crates.io/crates/ohmic-session):
 
 ```toml
 [dependencies]
-ohmic-base = "0.1"
-ohmic-session = "0.1"
-ohmic-results = "0.1"
+ohmic-base = "0.2"
+ohmic-session = "0.2"
+ohmic-results = "0.2"
 ```
 
 They need Rust 1.88 or later, and neither a C compiler nor other libraries. The interface is young and may change
@@ -32,6 +32,7 @@ Simulations are many times slower in a debug build. Use `cargo run --release` fo
 | Read waveforms by name, write and read files | `ohmic-results` |
 | Write a [device model](devices.md) | `ohmic-device`, and `ohmic-models` for its tools |
 | Run `.control` [scripts](../guide/scripts.md) | `ohmic-control` |
+| [Characterize logic cells](../guide/characterization.md), read, write and compare Liberty files | `ohmic-liberty` |
 | Put the [HTTP server](../guide/server.md) into your program | `ohmic-server` |
 | Compile [Verilog-A](../guide/verilog-a.md) without a netlist | `ohmic-veriloga` |
 | Compile and run [digital Verilog](../guide/verilog.md) without a netlist | `ohmic-verilog` |
