@@ -8,8 +8,8 @@ use ohmic_kicad::{Files, Netlist};
 use proptest::prelude::*;
 
 const FOLDER: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/boards");
-const BOARDS: [&str; 9] =
-    ["bjt", "hfet", "jfet", "mes", "models", "mos", "parts", "sheets", "symbols"];
+const BOARDS: [&str; 10] =
+    ["bjt", "hfet", "jfet", "mes", "models", "mos", "pairs", "parts", "sheets", "symbols"];
 
 struct Disk;
 

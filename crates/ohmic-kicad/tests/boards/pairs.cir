@@ -1,0 +1,12 @@
+.title KiCad schematic
+.tran 20p 25n
+R1 /a /b 100
+R2 /low /high 100
+T1 /p GND /a GND z0=50 td=1n
+T2 /n GND /b GND z0=50 td=1n
+V__U1_in __U1_in 0 PWL( 0 0 1e-9 0 1.0010000000000002e-9 1 6e-9 1 6.001e-9 0 1.1e-8 0 1.1000999999999999e-8 1 1.5999999999999998e-8 1 1.6001e-8 0 )
+BU1 NC-U1-VCC GND /p /n __U1_in file="pairs.ibs" component="Pairs" pair="1" model="OUT" typ=typ
+BU2 NC-U2-VCC GND /a /b __U2_level file="pairs.ibs" component="Pairs" pair="3" model="IN" typ=typ drive=off
+V__U3_in __U3_in 0 1
+BU3 NC-U3-VCC GND /high /low __U3_in file="pairs.ibs" component="Pairs" pair="1" model="OUT" typ=min
+.end

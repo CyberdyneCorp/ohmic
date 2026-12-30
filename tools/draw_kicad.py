@@ -437,6 +437,27 @@ def symbols(folder):
     save(sheet, folder)
 
 
+def pairs(folder):
+    """Pairs of pins of an IBIS file, as the symbols of KiCad for them are: a driver, a line and a receiver."""
+    boxes = Boxes(Sheet("pairs"))
+    chip = {"Sim.Library": "pairs.ibs", "Sim.Name": "Pairs", "Sim.Device": "IBIS", "Sim.Ibis.Diff": "1"}
+    sends = {"Sim.Ibis.Pin": "1", "Sim.Ibis.Model": "OUT", "Sim.Type": "RECTDRIVER", "Sim.Params": "ton=5n toff=5n td=1n n=2"}
+    hears = {"Sim.Ibis.Pin": "3", "Sim.Ibis.Model": "IN", "Sim.Type": "DEVICE"}
+    rests = {"Sim.Ibis.Pin": "1", "Sim.Ibis.Model": "OUT", "Sim.Type": "DCDRIVER", "Sim.Params": "dc=high vcc=MIN rpin=MIN lpin=MIN cpin=MIN"}
+    names = ["REF", "+", "-"]
+    boxes.place("U1", "IBIS_DRIVER_DIFF", ["0", "p", "n"], {**chip, **sends, "Sim.Pins": "1=GND 2=+ 3=-"}, names)
+    for reference, ends in (("T1", ["p", "0", "a", "0"]), ("T2", ["n", "0", "b", "0"])):
+        fields = {"Sim.Device": "TLINE", "Sim.Params": "z0=50 td=1n", "Sim.Pins": "1=1+ 2=1- 3=2+ 4=2-"}
+        boxes.place(reference, "line", ends, fields)
+    boxes.place("R1", "100", ["a", "b"])
+    boxes.place("U2", "IBIS_DEVICE_DIFF", ["0", "a", "b"], {**chip, **hears, "Sim.Pins": "1=1 2=2 3=3"}, names)
+    # Its pins are numbered the other way round.
+    boxes.place("U3", "IBIS_DRIVER_DIFF", ["0", "low", "high"], {**chip, **rests, "Sim.Pins": "1=GND 2=- 3=+"}, names)
+    boxes.place("R2", "100", ["low", "high"])
+    boxes.sheet.text(".tran 20p 25n")
+    save(boxes.sheet, folder)
+
+
 def save(sheet, folder, is_root=True):
     sheet.write(folder / f"{sheet.name}.kicad_sch", is_root)
     if is_root:
@@ -448,7 +469,7 @@ def main():
         sys.exit(__doc__)
     folder = Path(sys.argv[1])
     folder.mkdir(parents=True, exist_ok=True)
-    for draw in (transistors, parts, models, sheets, symbols):
+    for draw in (transistors, parts, models, sheets, symbols, pairs):
         draw(folder)
 
 
