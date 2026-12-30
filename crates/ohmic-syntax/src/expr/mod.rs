@@ -286,6 +286,14 @@ impl Expr {
             .flatten()
     }
 
+    /// The elements whose currents or quantities the expression reads, with repetitions.
+    pub fn devices(&self) -> impl Iterator<Item = &str> {
+        self.nodes.iter().filter_map(|node| match &node.kind {
+            NodeKind::Current(name) | NodeKind::Quantity(name, _) => Some(name.as_str()),
+            _ => None,
+        })
+    }
+
     /// The names of the functions the expression calls, with repetitions.
     pub fn calls(&self) -> impl Iterator<Item = &str> {
         self.nodes.iter().filter_map(|node| match &node.kind {

@@ -24,6 +24,7 @@ use crate::probe::{Meters, Shown};
 use crate::report::Reports;
 use crate::request::TEMPERATURE;
 use crate::scope::{Constant, Ports, Scope, ScopeId, Scopes};
+use crate::shrink::Shrink;
 
 /// Deepest nesting of subcircuit instances.
 const MAX_DEPTH: usize = 100;
@@ -143,6 +144,8 @@ pub(crate) struct Elaborator {
     pub(crate) shown: Shown,
     /// The files with the parasitics of a layout.
     pub(crate) overlays: Overlays,
+    /// The resistors and capacitors that a reduction may take away.
+    pub(crate) shrink: Shrink,
     depth: usize,
     instances: usize,
     /// Set when a limit is reached; expansion stops.
@@ -194,6 +197,7 @@ impl Elaborator {
             meters: Meters::default(),
             shown: Shown::default(),
             overlays: Overlays::default(),
+            shrink: Shrink::default(),
             depth: 0,
             instances: 0,
             aborted: false,
@@ -247,8 +251,10 @@ impl Elaborator {
             matches!(statement, Statement::Command(command) if command.name.text == "probe")
         });
         self.follows_ports = has_probes || self.scopes.context.terminal_currents;
+        self.check_shrink(start);
         self.statements(top, &active);
         self.finish_laying();
+        self.finish_waiting();
         self.idle.retain(|node| !self.connected.contains(node));
         self.connected.extend(&self.idle);
         self.finish_digital();

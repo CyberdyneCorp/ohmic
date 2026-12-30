@@ -79,6 +79,13 @@ pub(crate) fn is_measured(word: &str) -> bool {
     MEASURED.contains(&word) || MEASURED_TABLES.iter().any(|name| word.starts_with(name))
 }
 
+impl Requests {
+    /// The statements that wait until every node is known.
+    pub(crate) fn waiting(&self) -> &[(ScopeId, Arc<Command>)] {
+        &self.waiting
+    }
+}
+
 impl Elaborator {
     /// Takes note of a statement, or reports that it is not known.
     pub(crate) fn command(&mut self, scope: ScopeId, command: &Command) {

@@ -77,3 +77,13 @@ fn a_chain_from_klayout_runs() {
     let models = "X1 vdd 0 chain\nR3 in x1.\\$3 1m";
     assert_near(delays("klayout.spice", models, "x1.\\$2"), [58.4966, 63.7389]);
 }
+
+/// Extracted resistors without capacitors at their nodes join without an error.
+#[test]
+fn a_reduction_keeps_the_delays_of_an_extracted_chain() {
+    let instance = ".option scale=1u rcfreq=50g rcerror=0.02\nX1 in out 0 vdd 0 chain\n\
+                    V3 x1.VPWR.n2 vdd 0";
+    assert_near(delays("magic_rc.spice", instance, "out"), [58.7147, 65.8209]);
+    let instance = ".option scale=1u rcfreq=50g rcerror=0.02\nX1 in out 0 vdd chain";
+    assert_near(delays("magic_c.spice", instance, "out"), [82.2591, 88.3532]);
+}

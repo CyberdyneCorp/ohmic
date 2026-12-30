@@ -127,7 +127,8 @@ impl Elaborator {
                 return self.set_hspice_option(name, values);
             }
             "reltol" | "abstol" | "vntol" | "chgtol" | "trtol" | "gmin" | "itl1" | "itl2"
-            | "itl4" | "maxord" | "temp" | "tnom" | "wnflag" | "scale" | "xmu" | "ramptime" => {}
+            | "itl4" | "maxord" | "temp" | "tnom" | "wnflag" | "scale" | "xmu" | "ramptime"
+            | "rcfreq" | "rcerror" => {}
             "interp" => return self.options.even_times = self.is_on(scope, values),
             "acct" | "seedinfo" => return self.set_statistic(scope, name, values),
             "autostop" => {
@@ -164,6 +165,7 @@ impl Elaborator {
             "gmin" | "ramptime" | "rshunt" | "cshunt" | "rseries" | "defad" | "defas" => {
                 (number < 0.0).then_some("zero or more")
             }
+            "rcerror" => (!(0.0..=1.0).contains(&number)).then_some("from 0 to 1"),
             "wnflag" | "warn" => (!is_whole(number, 0.0, 1.0)).then_some("0 or 1"),
             "maxwarns" => (!is_whole(number, 0.0, 1e9)).then_some("a whole number"),
             _ => (number <= 0.0).then_some("greater than zero"),
@@ -175,6 +177,8 @@ impl Elaborator {
         match option {
             "wnflag" => return self.bins_by_finger = Some(number != 0.0),
             "scale" => return self.set_scale(number, value.span()),
+            "rcfreq" => return self.shrink.frequency = Some(number),
+            "rcerror" => return self.shrink.error = Some(number),
             "warn" => return self.scopes.checks_ratings = number != 0.0,
             "maxwarns" => return self.requests.most_warnings = Some(number as usize),
             _ if additions::NAMES.contains(&option) => return self.additions.set(option, number),

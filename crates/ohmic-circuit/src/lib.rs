@@ -39,6 +39,7 @@ mod report;
 mod request;
 mod scale;
 mod scope;
+mod shrink;
 mod source;
 mod vendor_model;
 
@@ -69,6 +70,7 @@ use report::Reports;
 use scope::ScopeId;
 
 pub use derived::{Derived, DerivedValue, DeviceQuantity};
+pub use shrink::Reduction;
 pub use source::decode;
 
 pub use request::{FourierRequest, Save, Step, StepTarget, Sweep, TEMPERATURE, device_name};
@@ -111,6 +113,8 @@ pub struct Deck {
     /// The titles of the `.alter` blocks of HSPICE, see
     /// [`Changes::alteration`].
     pub alterations: Vec<String>,
+    /// What `.option rcfreq` took out of the circuit.
+    pub reduction: Option<Reduction>,
     /// Top-level parameters after evaluation, for measurements, and the
     /// circuit temperature as [`TEMPERATURE`].
     pub parameters: HashMap<String, f64>,
@@ -313,6 +317,7 @@ fn elaborate(
     sources.folder().clone_into(&mut elaborator.scopes.folder);
     elaborator.scopes.dialect = sources.dialect;
     elaborator.early = sources.early.clone();
+    elaborator.shrink.script = sources.script.iter().map(|(line, _)| line.clone()).collect();
     elaborator.overlays = Overlays::new(&sources.parasitics);
     let parameters = elaborator.main(nodes, overrides);
     Ok((elaborator, parameters))
@@ -400,6 +405,7 @@ fn build(
         functions: elaborator.scopes.functions(),
         stops_when_measured: requests.stops_when_measured,
         alterations: sources.alterations(),
+        reduction: elaborator.shrink.outcome,
         parameters,
         dialect: sources.dialect,
         uses_temperature: elaborator.scopes.used_temperature,

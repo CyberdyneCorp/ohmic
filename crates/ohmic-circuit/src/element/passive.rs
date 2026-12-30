@@ -8,7 +8,7 @@ use ohmic_syntax::{Value, Word};
 
 use super::{Accepted, NOTHING, Parts, coil};
 use crate::code;
-use crate::elaborate::Elaborator;
+use crate::elaborate::{Elaborator, ElementInfo};
 use crate::link::Link;
 use crate::scale::to_metres;
 
@@ -48,7 +48,19 @@ struct Passive {
 }
 
 impl Elaborator {
+    /// Whether this is no more than two nodes and a number, and waits for a reduction.
+    fn waits(&mut self, parts: &Parts<'_>) -> Option<bool> {
+        if !parts.args.assigned.is_empty() {
+            return Some(false);
+        }
+        let info = ElementInfo { letter: parts.letter, ..ElementInfo::hidden(parts.span) };
+        self.let_wait(parts.scope, (&parts.name, info), &parts.args.positional)
+    }
+
     pub(super) fn resistor(&mut self, mut parts: Parts<'_>) -> Option<()> {
+        if self.waits(&parts)? {
+            return Some(());
+        }
         if let Some(ohms) = self.varying_value(&parts, &["r", "resistance"]) {
             return self.varying_resistor(parts, &ohms);
         }
@@ -59,6 +71,9 @@ impl Elaborator {
     }
 
     pub(super) fn capacitor(&mut self, parts: Parts<'_>) -> Option<()> {
+        if self.waits(&parts)? {
+            return Some(());
+        }
         let mut parts = match self.polynomial_storage(parts)? {
             Ok(()) => return Some(()),
             Err(parts) => match self.varying_capacitor(parts)? {

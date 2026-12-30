@@ -308,30 +308,36 @@ impl Elaborator {
             || self.overlays.ports.get(&name) == Some(&node)
     }
 
-    /// The node of the circuit for one of a file, whose net was found.
-    fn laid_node(&mut self, file: usize, node: NodeId) -> Unknown {
+    /// The node of the circuit for one of a file, whose net was found, or the name that it
+    /// is going to have.
+    fn laid_name(&self, file: usize, node: NodeId) -> Result<Unknown, String> {
         let overlay = &self.overlays.list[file];
         let node = overlay.roots[node.index()];
-        let net = overlay.file.network.net_of(node);
-        if let Some(net) = net
-            && overlay.anchors[net] == node
-            && let Some(ideal) = overlay.ideals[net]
-        {
-            return ideal;
-        }
-        if let Some(&made) = overlay.made.get(&node) {
-            return made;
+        let is_anchor = |net: &usize| overlay.anchors[*net] == node;
+        let net = overlay.file.network.net_of(node).filter(is_anchor);
+        let known = net.and_then(|net| overlay.ideals[net]);
+        if let Some(known) = known.or_else(|| overlay.made.get(&node).copied()) {
+            return Ok(known);
         }
         let mut name = overlay.name(node);
         // The netlist can have a node of this name that is something else.
         while self.nodes.contains_key(&name) {
             name.push('\'');
         }
-        let made = self.layout.node(&name);
-        self.nodes.insert(name, made);
-        self.connected.insert(made);
-        self.overlays.list[file].made.insert(node, made);
-        made
+        Err(name)
+    }
+
+    /// The node of the circuit for one of a file, whose net was found.
+    fn laid_node(&mut self, file: usize, node: NodeId) -> Unknown {
+        self.laid_name(file, node).unwrap_or_else(|name| {
+            let made = self.layout.node(&name);
+            self.nodes.insert(name, made);
+            self.connected.insert(made);
+            let overlay = &mut self.overlays.list[file];
+            let node = overlay.roots[node.index()];
+            overlay.made.insert(node, made);
+            made
+        })
     }
 
     /// Notes the ports of an instance before it is expanded, and how many copies there are.
@@ -518,45 +524,68 @@ impl Elaborator {
     fn add_parts(&mut self, file: usize) {
         let network = Arc::clone(&self.overlays.list[file].file.network);
         let prefix = self.overlays.list[file].prefix.clone();
-        let parts = [("r", &network.resistors), ("c", &network.capacitors)];
         let mut outside: HashMap<NodeId, Unknown> = HashMap::new();
-        for (letter, list) in parts {
+        for (letter, list) in [('r', &network.resistors), ('c', &network.capacitors)] {
             for (index, branch) in list.iter().enumerate() {
-                let mut ends = [Unknown::GROUND; 2];
-                let mut is_lost = true;
-                for (end, node) in ends.iter_mut().zip(branch.ends) {
-                    let net = network.net_of(node);
-                    let is_known =
-                        net.is_some_and(|net| self.overlays.list[file].ideals[net].is_some());
-                    is_lost &= !is_known;
-                    if is_known {
-                        *end = self.laid_node(file, node);
-                    } else if net.is_none() {
+                let is_known = branch.ends.map(|node| self.has_ideal(file, &network, node));
+                let mut far = [Unknown::GROUND; 2];
+                for (far, node) in far.iter_mut().zip(branch.ends) {
+                    if network.net_of(node).is_none() {
                         let known = outside.get(&node).copied();
-                        *end = known.unwrap_or_else(|| self.outside_node(file, node));
-                        outside.insert(node, *end);
-                        is_lost &= end.is_ground();
+                        *far = known.unwrap_or_else(|| self.outside_node(file, node));
+                        outside.insert(node, *far);
                     }
                 }
-                if is_lost || ends[0] == ends[1] {
+                if !is_known.contains(&true) && far.iter().any(|node| node.is_ground()) {
+                    // The message about the net says so.
                     continue;
                 }
-                let value = Some(branch.value);
-                let kind = match letter {
-                    "r" => ElementKind::Resistor { value },
-                    _ => ElementKind::Capacitor { value },
-                };
                 // Another file can be for the same instance.
                 let name = format!("{prefix}{letter}#{file}#{}", index + 1);
-                let info = ElementInfo::hidden(self.overlays.list[file].file.span);
-                let terminals = ends.to_vec();
-                let spec =
-                    ElementSpec { name, kind, terminals, model: None, params: ParamSet::default() };
-                if self.add(info, spec, Link::None).is_none() {
+                let ends = [0, 1].map(|end| (branch.ends[end], is_known[end], far[end]));
+                if self.add_part(file, name, letter, ends, branch.value).is_none() {
                     return;
                 }
             }
         }
+    }
+
+    fn has_ideal(&self, file: usize, network: &Network, node: NodeId) -> bool {
+        let ideals = &self.overlays.list[file].ideals;
+        network.net_of(node).is_some_and(|net| ideals[net].is_some())
+    }
+
+    /// Adds one of them between nodes of known nets or others. `None` means that a limit is
+    /// reached.
+    fn add_part(
+        &mut self,
+        file: usize,
+        name: String,
+        letter: char,
+        ends: [(NodeId, bool, Unknown); 2],
+        value: f64,
+    ) -> Option<()> {
+        let info = ElementInfo::hidden(self.overlays.list[file].file.span);
+        if self.shrink.is_on() && (value > 0.0 || letter == 'c' && value == 0.0) {
+            let ends = ends.map(
+                |(node, is_known, far)| {
+                    if is_known { self.laid_name(file, node) } else { Ok(far) }
+                },
+            );
+            return self.let_part_wait(name, ends, value, ElementInfo { letter, ..info });
+        }
+        let ends = ends
+            .map(|(node, is_known, far)| if is_known { self.laid_node(file, node) } else { far });
+        if ends[0] == ends[1] {
+            return Some(());
+        }
+        let value = Some(value);
+        let kind = match letter {
+            'r' => ElementKind::Resistor { value },
+            _ => ElementKind::Capacitor { value },
+        };
+        let (terminals, params) = (ends.to_vec(), ParamSet::default());
+        self.add(info, ElementSpec { name, kind, terminals, model: None, params }, Link::None)
     }
 
     /// The node at the far end of a capacitor whose net the file does not describe: ground, or

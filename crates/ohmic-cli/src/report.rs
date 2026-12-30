@@ -98,11 +98,22 @@ impl<'a> Report<'a> {
         self.measures = file;
     }
 
-    /// Says what `.option acct` and `seedinfo` ask for.
+    /// Says what `.option acct` and `seedinfo` ask for, and what `rcfreq` did.
     pub(crate) fn account(&self, session: &Session, begun: Instant) {
         let deck = session.deck();
         if let Some(seed) = deck.shown_seed {
             self.console.note(&format!("random values start from the seed {seed}"));
+        }
+        if let Some(done) = deck.reduction {
+            self.console.note(&format!(
+                "`rcfreq` leaves {} of {} resistors and capacitors, without {} nodes; the error is \
+                 at most {:.2} % up to {:.4e} Hz",
+                done.after,
+                done.before,
+                done.nodes,
+                100.0 * done.error,
+                done.frequency
+            ));
         }
         if deck.shows_usage {
             let seconds = begun.elapsed().as_secs_f64();

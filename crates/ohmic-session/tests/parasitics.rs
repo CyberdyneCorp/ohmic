@@ -118,3 +118,69 @@ fn a_flat_netlist_and_both_formats_agree() {
         }
     }
 }
+
+/// A comb of two lines with couplings, between a driver and three loads.
+fn comb(pieces: usize) -> String {
+    let mut text = String::new();
+    for line in ["p", "q"] {
+        for index in 0..pieces {
+            let to = index + 1;
+            text +=
+                &format!("R{line}{to} {line}{index} {line}{to} 8\nC{line}{to} {line}{to} 0 0.2f\n");
+        }
+    }
+    for index in (1..=pieces).step_by(3) {
+        text += &format!("Cx{index} p{index} q{index} 0.15f\n");
+    }
+    text
+}
+
+/// The voltage of a node over the frequencies, as pairs.
+fn phasors(outcome: &AnalysisOutcome, name: &str) -> Vec<(f64, f64)> {
+    column(outcome, name).chunks(2).map(|pair| (pair[0], pair[1])).collect()
+}
+
+#[test]
+fn a_reduced_circuit_gives_nearly_the_same_results() {
+    let cells = "V1 p0 0 dc 0 ac 1 pulse(0 1 10p 20p 20p 200p)\nRq q0 0 50 tc1=0\n\
+                 M1 0 p60 0 0 n w=2u l=1u\nM2 0 q60 0 0 n w=2u l=1u\n\
+                 .model n nmos level=1 vto=0.5 tox=10n cgso=0.1n cgdo=0.1n\n";
+    for error in ["0.02", "0.1"] {
+        let option = format!(".option rcfreq=20g rcerror={error}");
+        let ac = format!("{cells}{}.ac dec 5 1meg 20g", comb(60));
+        let (full, less) = (run(&ac, ""), run(&format!("{ac}\n{option}"), ""));
+        let limit: f64 = error.parse().unwrap();
+        for name in ["v(p60)", "v(q60)"] {
+            for (a, b) in phasors(&full, name).iter().zip(phasors(&less, name)) {
+                let difference = (a.0 - b.0).hypot(a.1 - b.1);
+                assert!(difference < limit, "{name}: {a:?} {b:?}");
+            }
+        }
+        let tran = format!("{cells}{}.tran 0.5p 400p 0 0.5p", comb(60));
+        let (full, less) = (run(&tran, ""), run(&format!("{tran}\n{option}"), ""));
+        assert!(less.tables[0].columns.len() < full.tables[0].columns.len() / 2);
+        for name in ["v(p60)", "v(q60)"] {
+            for step in 1..400 {
+                let time = f64::from(step) * 1e-12;
+                let (a, b) = (value_at(&full, name, time), value_at(&less, name, time));
+                assert!((a - b).abs() < limit, "{name} at {time:e}: {a} and {b}");
+            }
+        }
+    }
+}
+
+/// The parts of a file are reduced as well, and the pins stay.
+#[test]
+fn a_laid_file_can_be_reduced() {
+    let rest = format!("{CELLS}.option reltol=1e-5\n.tran 0.1p 100p 0 0.1p");
+    let full = run(&format!("{SCHEMATIC}{rest}"), SPEF);
+    let less = run(&format!("{SCHEMATIC}{rest}\n.option rcfreq=2g"), SPEF);
+    assert!(less.tables[0].columns.len() < full.tables[0].columns.len());
+    for name in ["v(x1:i)", "v(x2:i)", "v(x3:i)"] {
+        for step in 1..100 {
+            let time = f64::from(step) * 1e-12;
+            let (a, b) = (value_at(&full, name, time), value_at(&less, name, time));
+            assert!((a - b).abs() < 0.05, "{name} at {time:e}: {a} and {b}");
+        }
+    }
+}

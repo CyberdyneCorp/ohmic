@@ -9,6 +9,8 @@ the crates. All crates have the same version.
 
 - `.parasitics file [instance=name] [corner=min|typ|max]` lays the resistors and capacitors of a layout from a DSPF or SPEF file on the nets of a netlist, and
   reports every net and pin that does not fit. See [the guide](docs/guide/layout.md).
+- `.option rcfreq=f` with `rcerror=e` takes resistors and capacitors out of the circuit that change the admittance of its wires by at most `e` up to the
+  frequency `f`. `ohmic run` says how many. `Deck::reduction` has the same for programs.
 - `ohmic verify` for specification files: limits for measurements over corners, temperatures and other values, and the yield of random circuits with its confidence
   interval, see [the guide](docs/guide/specifications.md). It writes text, JSON, CSV and JUnit, and has exit code 3 for a missed limit. The same in Rust as
   `ohmic_session::verify` and in Python as `ohmic.verify`.
