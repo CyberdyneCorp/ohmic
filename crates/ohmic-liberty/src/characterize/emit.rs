@@ -115,9 +115,10 @@ pub(super) fn library(
     }
     library.set("slew_derate_from_library", number(derate));
     library.set("default_max_transition", number(header.max_transition * NANO));
+    // Limits of fanout count each input as one.
+    library.set("default_fanout_load", number(1.0));
     for name in [
         "default_cell_leakage_power",
-        "default_fanout_load",
         "default_inout_pin_cap",
         "default_input_pin_cap",
         "default_output_pin_cap",
@@ -155,6 +156,7 @@ pub(super) fn library(
 }
 
 /// How an arc is called in the file.
+#[derive(Clone, Copy, PartialEq)]
 struct Kind {
     sense: &'static str,
     timing: Option<&'static str>,
@@ -298,8 +300,8 @@ impl Job<'_> {
     }
 
     /// The events of an input for the energies that count at it: none if each switches an output.
-    /// If only some do, every state has its group, those with zeros too, because tools add a group
-    /// without `when` to the energy of the output in each state that has none of its own.
+    /// Several states have a group each, with zeros where an output switches, and there is none
+    /// without `when`: OpenSTA adds that to the group of the state, and so counts twice.
     fn hidden<'a>(&self, readings: &'a Readings, input: usize) -> Vec<Arc<'a>> {
         let own = |own: &&Measured| own.event.input == input;
         if !readings.quiet.iter().any(|event| own(&event)) {
@@ -307,9 +309,7 @@ impl Job<'_> {
         }
         let is_quiet = !readings.active.iter().any(|event| own(&event));
         let mut arcs = self.states(readings.quiet.iter().chain(&readings.active).filter(own));
-        if arcs.len() > 1 || !is_quiet {
-            arcs.insert(0, together(&self.states(readings.quiet.iter().filter(own))));
-        } else {
+        if arcs.len() == 1 && is_quiet {
             arcs.iter_mut().for_each(|arc| arc.when = None);
         }
         arcs
@@ -340,11 +340,13 @@ impl Job<'_> {
                     if let Some(kind) = kind.timing {
                         timing.set("timing_type", Value::word(kind));
                     }
-                    self.timings(&mut timing, arc, at, kind.timing);
+                    self.timings(&mut timing, arc, at, kind);
                     pin.push(timing);
                 }
             }
-            for arc in &arcs {
+            // The first of several arcs is for any state. OpenSTA takes the mean of it and the one
+            // for the state, so energies have only the latter.
+            for arc in &arcs[usize::from(arcs.len() > 1)..] {
                 let mut power = Group::new("internal_power", "");
                 power.set("related_pin", Value::quoted(name.as_str()));
                 if let Some(when) = &arc.when {
@@ -415,50 +417,40 @@ impl Job<'_> {
         groups
     }
 
-    /// What tools have to know about the arcs of a group. Clear and preset have one each.
+    /// What tools have to know about the arcs of a group. Clear and preset have one each, and so has
+    /// each direction of an exclusive or: a tool that follows an edge must not take the delay of
+    /// the state in which the output goes the other way.
     fn kinds(&self, arc: &Arc<'_>, output: usize) -> Vec<Kind> {
-        let model = &self.cell.model;
-        let goes_high = |own: &&Measured| model.levels(own.event.after)[output] == Some(true);
-        let events = || arc.rise.iter().chain(&arc.fall).copied();
-        let follows = events().any(|own| own.event.rises() == goes_high(&own));
-        let opposes = events().any(|own| own.event.rises() != goes_high(&own));
-        let sense = match (follows, opposes) {
-            (true, false) => "positive_unate",
-            (false, true) => "negative_unate",
-            _ => "non_unate",
-        };
         let mut kinds = Vec::new();
-        for own in events() {
-            let timing = self.kind_of(own, goes_high(&own));
-            let sense = if matches!(timing, Some("rising_edge" | "falling_edge")) {
-                "non_unate"
-            } else {
-                sense
-            };
-            if !kinds.iter().any(|known: &Kind| known.timing == timing) {
-                kinds.push(Kind { sense, timing });
+        for own in arc.rise.iter().chain(&arc.fall) {
+            let kind = self.kind_of(own, output);
+            if !kinds.contains(&kind) {
+                kinds.push(kind);
             }
         }
         kinds
     }
 
-    fn kind_of(&self, own: &Measured, goes_high: bool) -> Option<&'static str> {
+    fn kind_of(&self, own: &Measured, output: usize) -> Kind {
         let model = &self.cell.model;
         let event = own.event;
+        let goes_high = model.levels(event.after)[output] == Some(true);
+        let sense = if event.rises() == goes_high { "positive_unate" } else { "negative_unate" };
         let [before, after] = [event.before, event.after].map(|place| model.forced(place.inputs));
         if model.storage.is_none() {
-            None
+            Kind { sense, timing: None }
         } else if before != after {
-            Some(if goes_high { "preset" } else { "clear" })
+            Kind { sense, timing: Some(if goes_high { "preset" } else { "clear" }) }
         } else if !model.is_open(event.before.inputs) && model.is_open(event.after.inputs) {
-            Some(if event.rises() { "rising_edge" } else { "falling_edge" })
+            let edge = if event.rises() { "rising_edge" } else { "falling_edge" };
+            Kind { sense: "non_unate", timing: Some(edge) }
         } else {
-            None
+            Kind { sense, timing: None }
         }
     }
 
     /// The worst delay and slope at each point, for each edge of the output.
-    fn timings(&self, group: &mut Group, arc: &Arc<'_>, output: usize, kind: Option<&str>) {
+    fn timings(&self, group: &mut Group, arc: &Arc<'_>, output: usize, kind: Kind) {
         let model = &self.cell.model;
         let name = format!("delay_{}x{}", self.slopes.len(), self.cell.loads.len());
         for (edge, level) in [("rise", true), ("fall", false)] {
@@ -467,7 +459,7 @@ impl Job<'_> {
                 .iter()
                 .chain(&arc.fall)
                 .filter(|own| model.levels(own.event.after)[output] == Some(level))
-                .filter(|own| self.kind_of(own, level) == kind)
+                .filter(|own| self.kind_of(own, output) == kind)
                 .collect();
             if own.is_empty() {
                 continue;

@@ -10,8 +10,11 @@ with NGSPICE or have it on PATH.
     layout    synthesis, placement, clock tree, routing, and extraction with OpenRCX
     nets      `.parasitics` with the file of OpenRCX: messages, and the capacitance and
               resistances of each net
-    delays    the counter with transistors and wires, against the paths of OpenSTA
     characterize  a Liberty file from `ohmic characterize` for the cells of the design and others
+    delays    the counter with transistors and wires, against the paths of OpenSTA with the
+              shipped library and with that of Ohmic
+    power     the same for the power, with the edges of the simulation as activity
+    library   the whole flow once more with the library of Ohmic
 
 Each step needs the ones before it. Everything is kept in the folder --work.
 """
@@ -748,7 +751,7 @@ def characterisation(args, kinds):
                     checked = checked or points(table, templates, 1)
                 continue
             outputs.append(f'{pin}="{value(inside, "function")}"')
-            most.append(float(value(inside, "max_capacitance")))
+            most.append(float(value(inside, "max_capacitance") or 0.3))
             for table in groups(inside, "cell_rise"):
                 loads = loads or points(table, templates, 2)
                 slopes = slopes or points(table, templates, 1)
@@ -792,6 +795,87 @@ def characterize(args):
         sys.exit(done.stderr[-3000:])
 
 
+# --- Power, and the flow with our library -----------------------------------
+
+
+def busy():
+    """The cycles over which power is measured, from before the first edge that counts."""
+    start = FIRST + PERIOD - 0.1e-9
+    return start, start + (len(STEPS_OF_INPUTS) - 1) * PERIOD
+
+
+def write_vcd(path, waves, parts):
+    """The edges of all nets, pulses that cross half of the supply included, in femtoseconds."""
+    start, end = busy()
+    names = {net.name: f"n{index}" for index, net in enumerate(parts.values())}
+    lines = ["$timescale 1fs $end", "$scope module counter $end"]
+    lines += [f"$var wire 1 {code} {name} $end" for name, code in names.items()]
+    lines += ["$upscope $end", "$enddefinitions $end", "#0"]
+    events = []
+    for net in parts.values():
+        node, code = anchor(net), names[net.name]
+        at = bisect.bisect_left(waves.time, start)
+        lines.append(f"{int(waves.levels[node][at] > waves.supply / 2)}{code}")
+        events += [(round((time - start) * 1e15), int(rises), code) for time, rises in waves.within(node, start, end)]
+    for time, level, code in sorted(events):
+        lines += [f"#{time}", f"{level}{code}"]
+    path.write_text("\n".join([*lines, f"#{round((end - start) * 1e15)}", ""]))
+
+
+def supply_power(waves):
+    """The mean power from the supply over the same cycles."""
+    start, end = busy()
+    charge = 0.0
+    for at in range(1, len(waves.time)):
+        a, b = waves.time[at - 1], waves.time[at]
+        if start <= a and b <= end:
+            charge -= (b - a) * (waves.current[at - 1] + waves.current[at]) / 2
+    return charge * waves.supply / (end - start)
+
+
+def read_power(path):
+    """The groups of a power report: internal, switching, leakage and total, in watts."""
+    rows = re.findall(r"^(\w+)((?:\s+[-+.\de]+){4})\s+[\d.]+%$", path.read_text(), re.M)
+    return {name: [float(word) for word in numbers.split()] for name, numbers in rows}
+
+
+def power(args):
+    """Power of OpenSTA for the edges of the simulation, against the supply current in it."""
+    spef, shipped = args.work / "layout/wires.spef", args.work / "layout/shipped.lib"
+    limits, parts = thresholds(shipped), read_spef(spef)
+    laid = waves(args, "laid", with_file(args, parts, limits, spef), limits)
+    vcd = args.work / "timing/waves.vcd"
+    vcd.parent.mkdir(exist_ok=True)
+    write_vcd(vcd, laid, parts)
+    print(f"transistors: {supply_power(laid) * 1e6:.2f} uW")
+    for name, library in (("shipped", shipped), ("ohmic", args.work / "ohmic.lib")):
+        folder = timing(args, f"power_{name}", library, spef, vcd)
+        print(f"{name}, in uW: internal, switching, leakage, total")
+        for group, numbers in read_power(folder / f"power_{name}.power").items():
+            if numbers[-1]:
+                print(f"  {group}: {', '.join(f'{number * 1e6:.4g}' for number in numbers)}")
+
+
+def library(args):
+    """The flow from synthesis on, with the library of Ohmic in place of the shipped one."""
+    out = args.work / "layout_ohmic"
+    text, old = flow(args, out, args.work / "ohmic.lib"), (args.work / "layout/flow.log").read_text()
+    before = messages(old)
+    for line, count in messages(text).items():
+        if line not in before:
+            print(f"  not with the shipped file: {count} x {line}")
+    for name, folder in (("shipped", args.work / "layout"), ("ohmic", out)):
+        report = (folder / "reports/6_finish.rpt").read_text()
+        cells = re.findall(r"^ (\w+) (\S+)\s*\(\.", (folder / "6_final.v").read_text(), re.M)
+        slack = re.search(r"worst slack max (\S+)", report)[1]
+        shortest = re.search(r"period_min = (\S+)", report)[1]
+        watts = read_power(folder / "reports/6_finish.rpt").get("Total") or ["?"]
+        print(
+            f"{name}: {len(cells)} cells of {len({kind for kind, _ in cells})} kinds, slack {slack} ns, "
+            f"shortest period {shortest} ns, power {watts[-1]} W"
+        )
+
+
 def main():
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -814,7 +898,7 @@ def main():
         STEPS[step](args)
 
 
-STEPS = {"layout": layout, "nets": nets, "delays": delays, "characterize": characterize}
+STEPS = {"layout": layout, "nets": nets, "delays": delays, "characterize": characterize, "power": power, "library": library}
 
 if __name__ == "__main__":
     main()

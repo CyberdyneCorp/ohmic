@@ -96,10 +96,11 @@ fn each_input_of_a_nand_has_its_arc() {
         .groups("internal_power")
         .map(|power| (power.text("when"), values(power, "rise_power"), values(power, "fall_power")))
         .collect();
+    // OpenSTA adds a group for any state to that of the state, so there must be none.
     let states: Vec<_> = powers.iter().map(|(when, ..)| *when).collect();
-    assert_eq!(states, [None, Some("!B"), Some("B")]);
-    assert_eq!((powers[0].1.len(), &powers[0].1), (2, &powers[1].1));
-    assert_eq!((&powers[2].1[..], &powers[2].2[..]), (&[0.0][..], &[0.0][..]));
+    assert_eq!(states, [Some("!B"), Some("B")]);
+    assert_eq!(powers[0].1.len(), 2);
+    assert_eq!((&powers[1].1[..], &powers[1].2[..]), (&[0.0][..], &[0.0][..]));
     // Every edge of an inverter switches its output.
     let inverter = self::cell(".cell INV out Y=\"!A\"\n");
     assert_eq!(pin(&inverter, "A").groups("internal_power").count(), 0);
@@ -114,14 +115,28 @@ fn arcs_of_an_exclusive_or_depend_on_the_state() {
         .filter(|arc| arc.text("related_pin") == Some("A"))
         .map(|arc| (arc.text("when"), arc.text("timing_sense").unwrap()))
         .collect();
+    let (follows, opposes) = ("positive_unate", "negative_unate");
     assert_eq!(
         arcs,
-        [(None, "non_unate"), (Some("!B"), "positive_unate"), (Some("B"), "negative_unate"),]
+        [(None, follows), (None, opposes), (Some("!B"), follows), (Some("B"), opposes)]
     );
-    let of = |when| output.groups("timing").find(|arc| arc.text("when") == when).unwrap();
-    let states = [Some("!B"), Some("B")].map(|when| values(of(when), "cell_rise"));
-    let worst: Vec<f64> = states[0].iter().zip(&states[1]).map(|(a, b)| a.max(*b)).collect();
-    assert_near(&values(of(None), "cell_rise"), &worst, 1e-6);
+    // Without a state each direction has its own delays, not the worst of both.
+    let of = |when, sense| {
+        let is_it =
+            |arc: &&Group| arc.text("when") == when && arc.text("timing_sense") == Some(sense);
+        output.groups("timing").find(is_it).unwrap()
+    };
+    for (state, sense) in [("!B", follows), ("B", opposes)] {
+        for table in ["cell_rise", "cell_fall", "rise_transition", "fall_transition"] {
+            let expected = values(of(Some(state), sense), table);
+            assert_near(&values(of(None, sense), table), &expected, 1e-12);
+        }
+    }
+    // The energies have a group for each state and none beside them for any state.
+    let powers = output.groups("internal_power").map(|power| power.text("when"));
+    assert_eq!(powers.collect::<Vec<_>>(), ["!B", "B", "!A", "A"].map(Some));
+    let rises = [follows, opposes].map(|sense| values(of(None, sense), "cell_rise"));
+    assert!(rises[0].iter().zip(&rises[1]).any(|(a, b)| (a / b - 1.0).abs() > 0.05), "{rises:?}");
 }
 
 #[test]

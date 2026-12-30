@@ -1,5 +1,6 @@
 //! Compares two libraries table by table.
 
+use std::borrow::Cow;
 use std::fmt;
 
 use crate::library::{Arc, Axis, Cell, Condition, Library, Pin, STORED, Table};
@@ -276,7 +277,9 @@ impl CellComparison {
             self.missing.push(place);
             return;
         };
-        if !new.is_same_state(reference) {
+        if matches!(&new, Cow::Owned(_)) && quantity == Quantity::Energy {
+            place = format!("{place} (new: mean of the states)");
+        } else if !new.is_same_state(reference) {
             let state = new.when.as_ref().map_or("any state", |when| &when.text);
             place = format!("{place} (new: {state})");
         }
@@ -299,7 +302,7 @@ impl CellComparison {
             (rise.axes == fall.axes)
                 .then(|| Table { axes: rise.axes.clone(), values: values.collect() })
         };
-        if let (Some(own), Some(other)) = (sum(new), sum(reference)) {
+        if let (Some(own), Some(other)) = (sum(&new), sum(reference)) {
             self.tables(&place, "rise_power + fall_power", quantity, &own, &other);
         }
     }
@@ -330,15 +333,62 @@ impl CellComparison {
 }
 
 /// The arc that says the same as this one, or else what a timing tool would take for it.
-fn counterpart<'a>(reference: &Arc, new: &'a [Arc]) -> Option<&'a Arc> {
+fn counterpart<'a>(reference: &Arc, new: &'a [Arc]) -> Option<Cow<'a, Arc>> {
     let is_sense = |own: &&Arc| own.sense == reference.sense;
     let events = || new.iter().filter(|own| own.is_same_event(reference));
     let same = || events().filter(|own| own.is_same_state(reference));
     // Some files tell the two senses of an exclusive or apart, and others the states with them.
     let mut others = events().filter(is_sense);
     let only = others.next().filter(|_| !reference.sense.is_empty() && others.next().is_none());
-    let any = || events().find(|own| own.when.is_none());
-    same().find(is_sense).or(only).or_else(|| same().next()).or_else(any)
+    let any = || {
+        let own = || events().filter(|own| own.when.is_none());
+        own().find(is_sense).or_else(|| own().next())
+    };
+    if let Some(own) = same().find(is_sense).or(only) {
+        return Some(Cow::Borrowed(own));
+    }
+    if reference.sense == "non_unate" && same().count() > 1 {
+        return worst(same());
+    }
+    let found = same().next().or_else(any).map(Cow::Borrowed);
+    let is_energy_of_any = reference.kind.is_empty() && reference.when.is_none();
+    found.or_else(|| is_energy_of_any.then(|| mean(events())).flatten())
+}
+
+/// One arc for any state with the mean energies of those that have one. Zeros stand for states
+/// whose energy counts elsewhere.
+fn mean<'a>(arcs: impl Iterator<Item = &'a Arc> + Clone) -> Option<Cow<'a, Arc>> {
+    let first = arcs.clone().next()?;
+    let mut tables: Vec<(String, Table)> = Vec::new();
+    for name in ["rise_power", "fall_power"] {
+        let has_energy = |table: &&Table| table.values.iter().any(|value| *value != 0.0);
+        let mut own = arcs.clone().filter_map(|arc| arc.table(name)).filter(has_energy);
+        let Some(mut sum) = own.next().cloned() else { continue };
+        let mut count = 1.0;
+        for table in own.filter(|own| own.axes == sum.axes).collect::<Vec<_>>() {
+            sum.values.iter_mut().zip(&table.values).for_each(|(sum, value)| *sum += value);
+            count += 1.0;
+        }
+        sum.values.iter_mut().for_each(|value| *value /= count);
+        tables.push((name.to_owned(), sum));
+    }
+    Some(Cow::Owned(Arc { when: None, tables, ..first.clone() }))
+}
+
+/// One arc with the largest values of several, as `non_unate` stands for both senses.
+fn worst<'a>(mut arcs: impl Iterator<Item = &'a Arc>) -> Option<Cow<'a, Arc>> {
+    let mut result = arcs.next()?.clone();
+    for (name, table) in arcs.flat_map(|arc| &arc.tables) {
+        match result.tables.iter_mut().find(|(own, _)| own == name) {
+            Some((_, own)) if own.axes == table.axes => {
+                let pairs = own.values.iter_mut().zip(&table.values);
+                pairs.for_each(|(own, other)| *own = own.max(*other));
+            }
+            Some(_) => {}
+            None => result.tables.push((name.clone(), table.clone())),
+        }
+    }
+    Some(Cow::Owned(result))
 }
 
 /// Whether a function is that of a stored bit. A library can store a bit or its inverse, so that
@@ -493,6 +543,30 @@ mod tests {
     }
 
     #[test]
+    fn energies_of_states_have_a_mean_for_any_state() {
+        let energy = |when: &str, value: &str| {
+            format!(
+                "internal_power () {{ related_pin : B; {when}\n\
+                 rise_power (scalar) {{ values (\"{value}\"); }} }}\n"
+            )
+        };
+        let delays = "values (\"1, 2\", \"3, 4\");";
+        let states = energy("when : \"!A\";", "1") + &energy("when : \"A\";", "3");
+        let compared = |new: &str, reference: &str| {
+            compare(&library(delays, new), &library(delays, reference)).cells.remove(0)
+        };
+        let cell = compared(&states, &energy("", "2"));
+        assert!(cell.missing.is_empty(), "{:?}", cell.missing);
+        let last = cell.comparisons.last().unwrap();
+        assert_eq!((&*last.name, last.typical() < 1e-9), ("rise_power", true));
+        assert_eq!(last.place, "B -> Y (new: mean of the states)");
+        // Zeros say that the energy counts at another pin.
+        let zero = energy("when : \"A\";", "0");
+        let cell = compared(&(energy("when : \"!A\";", "2") + &zero), &energy("", "2"));
+        assert!(cell.comparisons.last().unwrap().typical() < 1e-9);
+    }
+
+    #[test]
     fn arcs_of_both_senses_are_told_apart() {
         let arc = |sense: &str, when: &str, delay: &str| {
             format!(
@@ -510,6 +584,16 @@ mod tests {
         let places: Vec<_> =
             report.cells[0].comparisons[3..].iter().map(|own| own.place.as_str()).collect();
         assert_eq!(places, ["B -> Y, negative_unate (new: A)", "B -> Y, positive_unate (new: !A)"]);
+        assert!(report.passes(&Allowance::default()));
+        // One arc for both senses has the worst of them.
+        let one = arc("non_unate", "", "2");
+        let report = compare(&library(delays, &senses), &library(delays, &one));
+        assert!(report.passes(&Allowance::default()));
+        assert_eq!(report.cells[0].comparisons.last().unwrap().pairs[0].new, 2e-9);
+        // For a state that the new file lacks, the arc of the same sense counts.
+        let state = arc(positive, "when : \"!A\";", "1");
+        let report =
+            compare(&library(delays, &(senses.clone() + &senses)), &library(delays, &state));
         assert!(report.passes(&Allowance::default()));
     }
 }
