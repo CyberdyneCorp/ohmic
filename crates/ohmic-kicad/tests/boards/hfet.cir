@@ -1,0 +1,15 @@
+.title KiCad schematic
+.options reltol=1e-5
+.op
+.dc V1 0 1 0.02
+R1 /in GND 1k
+R2 /ip GND 1k
+RD1 /vdd /out1 10k
+RG1 /in /g1 100
+V1 /in GND PULSE( 0.2 1 10n 50n 50n 200n 500n )
+V2 /ip GND PULSE( -0.2 -1 10n 50n 50n 200n 500n )
+Vvdd /vdd GND DC 3
+Vvss /vss GND DC -3
+.model __Z1 NMF level=5
+Z1 /out1 /g1 GND __Z1
+.end

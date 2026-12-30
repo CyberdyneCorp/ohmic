@@ -7,6 +7,12 @@ the crates. All crates have the same version.
 
 ### Added
 
+- Schematics of KiCad 7, 8 and 9 without an export: `ohmic run`, `check` and `sweep` take `board.kicad_sch` with its sheets, buses, simulation models, texts and the
+  analyses of its workbook, and `ohmic netlist` writes the netlist. Messages name the symbol and the sheet. The page in the browser opens these files, too. See
+  [the guide](docs/guide/schematics.md#kicad).
+- `--add STATEMENT` adds a line such as `.tran 1u 10m` to a netlist, for `run`, `check` and `sweep`.
+- `drive=off` keeps an output of an IBIS file off.
+- For programs in Rust: the crate `ohmic-kicad`, and `ohmic_session::schematic`. In a page, `convertSchematic` makes the netlist of a schematic.
 - `.loadpull` with two tones (`f2`): the products of the third and fifth order beside them, the intercept, and the load with the least products, also with a load of its own
   at the difference of the tones (`gamma0`). Tuners from Touchstone files, for the harmonics (`tuner`) or as measured positions (`files`). See
   [the guide](docs/guide/analyses.md#two-tones).
@@ -20,9 +26,15 @@ the crates. All crates have the same version.
 
 ### Changed
 
+- A voltage or current source with the word `DC` twice, as KiCad writes `DC dc 0`, runs. Messages explain other lines that KiCad exports wrongly.
+- MOSFETs of level 7 are BSIM3 in the dialect `pspice`.
 - For programs in Rust: `Steady` of shooting has the field `is_examined`, which tells whether its multipliers are known.
 - For programs in Rust: `AnalysisSpec` has the cases `Envelope`, `PeriodicAc` and `PeriodicTransfer`, `Waveform` the case `Modulated`, `PeriodicFailure` the cases `SignalTooFast` and `NoSmallSignal`, and `EvalContext` the field `slow_time`.
 - For programs in Rust: `PullRequest` has `places` in place of `chart`, `first` and `second`, and its new field `second` is the second tone.
+
+### Fixed
+
+- An error in one element no longer gives further errors about the couplings of its coils.
 
 ## 0.2.0
 

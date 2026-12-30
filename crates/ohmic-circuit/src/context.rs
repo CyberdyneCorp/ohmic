@@ -186,6 +186,8 @@ pub struct LoadContext {
     /// Where files are looked for that are not beside the one that names them: `sourcepath` of
     /// ngspice.
     pub folders: Vec<PathBuf>,
+    /// Statements to read as if they ended the main netlist, such as `.tran 1u 1m`.
+    pub statements: Vec<String>,
     /// Files with Verilog-A, each read as with `.hdl` if a `.model` needs one of its modules.
     pub models_at_hand: Vec<PathBuf>,
     /// The variables that the names of files may have, as in `$PDK_ROOT/models.lib`. There are
@@ -247,6 +249,7 @@ impl Default for LoadContext {
             dialect: None,
             usual_dialect: Dialect::default(),
             folders: Vec::new(),
+            statements: Vec::new(),
             models_at_hand: Vec::new(),
             variable: |_| None,
             terminal_currents: false,

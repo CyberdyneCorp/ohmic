@@ -98,6 +98,7 @@ These are errors that name the statement, unless noted.
 | `.ends` with the name of another subcircuit | Accepted | Accepted, with a warning |
 | `dtemp`, `tc1` and `tc2` on a resistor, capacitor or inductor whose value is an expression | Have no effect | Applied |
 | `r = v(1) > 0.5 ? 1k : 2k`, an expression without braces or quotes | 1 Ω, without a message; in parentheses as a whole it works | Error. Write `r = {...}` |
+| `exp(x)` in an expression, with `ps` in `ngbehavior` | For `x` above 14, the straight line that goes on from there, so that `ln(exp(18))` is 15.6. A library for PSpice with charges such as `ln(1+exp(8*(v-0.9)))` loses most of its capacitance there: 14 % to 19 % in the gate currents of the demo `hv_converter` of KiCad | `exp(x)`. With a power of e in its place, the two agree within 0.013 % |
 | `m` on a capacitor whose value is an expression | Makes the current far too small | That of `m` capacitors |
 | An oscillator that nothing starts, such as a ring of equal inverters | Swings up from what its tolerances leave at the operating point | Can rest at the unstable operating point, and a [warning](analyses.md) says so. Start it with `.ic`; the periods then agree |
 | `.ic` with `uic` at a capacitor given by an expression | The node starts at 0 V: the copy of its voltage that ngspice adds starts there | Starts from the given voltage |
@@ -453,6 +454,7 @@ One structure that snaps back at 3 V has a state in ngspice and "no convergence"
 - Quantities of devices such as `@m1[ig]` in `.ac`: Ohmic has their value at the operating point. In ngspice many of those from `savecurrents` are 0 there, some have the value of
   another one, and `@m1[gm]` got an imaginary part of 2e-5 that is a current.
 - `/gnd` is ground in a [netlist of KiCad](schematics.md#kicad), whose first line is `.title`. ngspice needs `set ngbehavior=ki` for it.
+- [Schematics of KiCad](schematics.md#kicad) run without an export. ngspice reads only the netlist that KiCad writes, and KiCad has ngspice built in.
 - [Pins of chips from IBIS files](ibis.md), `B` with `file=`, have no counterpart in ngspice.
 - `.step`, `sweep` after an analysis, `ohmic sweep` and [`ohmic verify`](specifications.md) and
   [`ohmic characterize`](characterization.md) have no counterpart in ngspice, where a script does this.

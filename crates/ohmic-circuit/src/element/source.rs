@@ -32,6 +32,12 @@ pub(super) struct Part {
 impl Elaborator {
     pub(super) fn source(&mut self, mut parts: Parts<'_>, element: &Element) -> Option<()> {
         let ends: [Unknown; 2] = self.nodes(&mut parts)?;
+        // KiCad writes `DC` before a value that has one already.
+        let mut follows_dc = false;
+        parts.args.positional.retain(|value| {
+            let is_dc = matches!(value, Value::Word(word) if word.text == "dc");
+            !(std::mem::replace(&mut follows_dc, is_dc) && is_dc)
+        });
         let is_word = |value: &Value| matches!(value, Value::Word(word) if word.text == "external");
         let is_external = parts.args.positional.iter().any(is_word);
         let parasitics = match parts.letter {

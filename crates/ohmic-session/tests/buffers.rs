@@ -164,6 +164,25 @@ fn an_output_that_is_switched_off_lets_go() {
 }
 
 #[test]
+fn an_output_that_stays_off_only_has_its_clamps_and_capacitance() {
+    let pad = |buffer: &str| {
+        run(&format!(
+            "B1 vdd 0 pad {buffer}\nV1 a 0 pwl(0 0 1n 1 5n 8)\nR1 a pad 100\n.tran 10p 6n"
+        ))
+    };
+    let off = pad("level file=io_cell.ibs model=IO drive=off");
+    let switched_off = pad("0 0 core file=io_cell.ibs model=IO");
+    assert!(difference(&off, &switched_off, "v(pad)", 0.0) < 1e-3);
+    // A clamp holds it far below the source.
+    let end = last(&off, "v(pad)");
+    assert!(end > 2.0 && end < 6.0, "{end}");
+    assert!((last(&off, "v(level)") - 1.0).abs() < 1e-6);
+    // An output without an enable has no other way.
+    let output = pad("level file=io_cell.ibs model=OUT drive=off");
+    assert!(last(&output, "v(pad)") > 2.0);
+}
+
+#[test]
 fn a_receiver_has_two_thresholds() {
     // Vinl is 0.8 V and Vinh 2 V. The ramp has 1 V/ns up to 3 V, and falls after that.
     let table =

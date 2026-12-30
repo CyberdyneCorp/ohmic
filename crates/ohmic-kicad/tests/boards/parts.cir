@@ -1,0 +1,85 @@
+.title KiCad schematic
+.options reltol=1e-5
+.op
+.ac dec 5 1k 100Meg
+.tran 0.1n 600n 0 0.1n
+C1 /a GND 100p
+C2 /in /c 1n
+C3 /d GND C={10p}
+.model __D1 D is=1f n=1.1 rs=1 cjo=2p
+D1 /in /e __D1
+.model __D2 D is=1f bv=5
+D2 /e GND __D2
+E1 /s GND /in GND 2
+E2 /w1 GND /in GND 2
+F2 /w3 GND V19 3
+G2 /w2 GND /in GND 1m
+H2 /w4 GND V19 50
+I11 GND /i1 DC 1 SIN( 1 2m 1Meg 100n 100k 30 ) AC 1 20
+I12 GND /i2 PULSE( 0 1 100n 10n 20n 200n 500n )
+I13 GND /i3 EXP( 0 1 100n 50n 500n 100n )
+I14 GND /i4 AM( 1 0.5 1 1Meg 10Meg 50n )
+I15 GND /i5 SFFM( 0 1 5Meg 2 1Meg )
+I16 GND /i6 PWL( 0 0 100n 1 200n 1 300n -1 )
+I17 GND /i7 DC 2.5 AC 1
+K1 L2 L3 0.8
+L1 /in /b 10u
+L2 /in /h 1u
+L3 /k GND 2u
+.model __O1 LTRA len=2 r=1 l=250n g=0 c=100p
+O1 /in GND /r GND __O1
+R1 /in /a 4.7k
+R2 /b GND 0.1k
+R3 /c GND 50 tc1=1m
+R4 /c /d R={1k+100*v(/in)}
+R5 /e GND 1k
+R6 /h GND 100
+R7 /k GND 100
+R8 /in /m 1k
+R9 /in /n 1k
+R10 /in /p 1k
+R11 /q GND 75
+R12 /r GND 75
+R13 /s GND 1k
+R21 /v1 GND 1k
+R22 /v2 GND 1k
+R23 /v3 GND 1k
+R24 /v4 GND 1k
+R25 /v5 GND 1k
+R26 /v6 GND 1k
+R27 /v7 GND 1k
+R28 /v8 GND 1k
+R29 /v9 GND 1k
+R31 /i1 GND 1k
+R32 /i2 GND 1k
+R33 /i3 GND 1k
+R34 /i4 GND 1k
+R35 /i5 GND 1k
+R36 /i6 GND 1k
+R37 /i7 GND 1k
+R41 /w1 GND 1Meg
+R42 /w2 GND 1000k
+R43 /w3 GND 10000
+R44 /w4 GND 1k
+R45 /w5 GND 1k
+R46 /w6 GND 1k
+.model __RV1 potentiometer( r=10k position=0.3 )
+ARV1 GND /f /in __RV1
+.model __S1 SW vt=1 vh=0.1 ron=10 roff=1Meg
+S1 /m GND /in GND __S1
+.model __S2 CSW it=1m ih=0.1m ron=10 roff=1Meg
+V__S2 /n GND 0
+WS2 /p GND V__S2 __S2
+T1 /in GND /q GND z0=50 td=20n
+V1 /in GND PULSE( 0 2 10n 20n 20n 200n 500n ) AC 1
+V11 /v1 GND DC 1 SIN( 1 2 1Meg 100n 100k 30 ) AC 1 20
+V12 /v2 GND PULSE( 0 1 100n 10n 20n 200n 500n )
+V13 /v3 GND EXP( 0 1 100n 50n 500n 100n )
+V14 /v4 GND AM( 1 0.5 1 1Meg 10Meg 50n )
+V15 /v5 GND SFFM( 0 1 5Meg 2 1Meg )
+V16 /v6 GND PWL( 0 0 100n 1 200n 1 300n -1 )
+V17 /v7 GND DC 2.5 AC 1
+BV18 /v8 GND V=v(/in)*2+1
+V19 /v9 GND DC 3.3
+V20 /w5 /w6 PWL( 0 0 100n 1 1Meg 1 )
+.end

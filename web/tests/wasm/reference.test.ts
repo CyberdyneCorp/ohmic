@@ -369,7 +369,7 @@ const FORMS: Record<string, string[]> = {
 const ELEMENT_VALUES: Record<string, string> = {
   ...{ value: "{v(a)}", vol: "{v(a)}", cur: "{v(a)}", v: "{v(a)}", i: "{v(a)}", q: "{v(a)}", flux: "{i(L2)}" },
   ...{ dgtlnet: "y i", data: "B$01$", file: "rom.hex", is: "0", agd: "1e-6", wb: "9e-5", nsubcdfm: "1e17" },
-  ...{ "b file": "chip.ibs", "b model": "OUT", "b component": "Chip", "b typ": "typ", "b power": "on", "b buffer": "Output", xv_pu: "up", xv_pd: "down" },
+  ...{ "b file": "chip.ibs", "b model": "OUT", "b component": "Chip", "b typ": "typ", "b power": "on", "b drive": "off", "b buffer": "Output", xv_pu: "up", xv_pd: "down" },
 };
 /** Accepted, but not offered, by the letter of the element: other names for the value, for `noisy` and `dtemp`,
  * `tc=1,2` for both coefficients, and the words of `SOURCE_WORDS`. */

@@ -41,6 +41,7 @@ mod ratings;
 mod report;
 mod request;
 mod scale;
+pub mod schematic;
 mod scope;
 mod shrink;
 mod source;
@@ -56,8 +57,8 @@ use std::sync::Arc;
 use lay::Overlays;
 use ohmic_base::{BusSpec, Diagnostic, Dialect, Severity, SimError, SourceId, Span};
 use ohmic_device::{
-    AnalysisSpec, BuildWarning, Circuit, CircuitLayout, DeviceBatch, ElementSpec, EvalContext,
-    EventSide, ModelCard, ParamValue, Ratings,
+    AnalysisSpec, BuildWarning, Circuit, CircuitLayout, DeviceBatch, ElementKind, ElementSpec,
+    EvalContext, EventSide, ModelCard, ParamValue, Ratings,
 };
 use ohmic_event::{CodeInstance, LineInstance, LineLaw, Primitives, Surroundings};
 use ohmic_syntax::{Function, Tree};
@@ -729,7 +730,8 @@ fn warn(elaborator: &mut Elaborator, warnings: &[BuildWarning]) {
 
 /// Reports the errors of the device models at the elements they name. The
 /// models stop at the first one, so each element is tried alone, as long as all of them
-/// together take no more work than a circuit may. A mistake in a model is reported only
+/// together take no more work than a circuit may. A coupling is nothing without its inductors.
+/// A mistake in a model is reported only
 /// at the first element that uses it.
 fn reject(elaborator: &mut Elaborator, specs: &[ElementSpec], first: &SimError) {
     let mut layout = std::mem::take(&mut elaborator.layout);
@@ -737,7 +739,8 @@ fn reject(elaborator: &mut Elaborator, specs: &[ElementSpec], first: &SimError) 
     let mut errors = Vec::new();
     let mut warnings = Vec::new();
     let mut allowance = elaborator.scopes.context.allowance();
-    for spec in specs {
+    let is_coupling = |spec: &&ElementSpec| matches!(spec.kind, ElementKind::Coupling { .. });
+    for spec in specs.iter().filter(|spec| !is_coupling(spec)) {
         if elaborator.scopes.is_stopped() {
             return;
         }

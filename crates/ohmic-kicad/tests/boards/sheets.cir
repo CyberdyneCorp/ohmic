@@ -1,0 +1,52 @@
+.title KiCad schematic
+.param r=1
+.options reltol=1e-4
+.op
+R1 /vin /mid 1k
+R2 /mid /second_one/OUT 1k
+R3 everywhere /vin 1k
+R4 VCC /root/first/loc 1k
+R5 VCC /_RESET 1k
+R6 GND /mid 1k
+R7 /one5 /vin 1k
+R8 /a/b_c /vin 1k
+R9 /first/NC /vin 1k
+R20 /one4 /vin 1k
+R21 /one6 /vin 1k
+R22 /one.DP /vin 1k
+R23 /one.DM /vin 1k
+R40 /two4 /vin 1k
+R41 /two6 /vin 1k
+R42 /two.DP /vin 1k
+R43 /two.DM /vin 1k
+R50 Net-_R50-Pad1_ /vin 1k
+R51 /vin /vin 1k
+R52 Net-_R50-Pad1_ /vin 1k
+R56 Net-_R56-Pad1_ /vin 1k
+R57 /vin Net-_R56-Pad1_ 1k
+R58 Net-_R56-Pad1_ /vin 1k
+R110 /vin /first/loc 1k
+R111 /first/loc /mid 1k
+R112 everywhere /first/NC 1k
+R113 GND /first/VCC 1k
+R120 /one4 /first/loc 1k
+R121 /one5 /first/loc 1k
+R122 /one6 /first/loc 1k
+R123 /one.DP /first/loc 1k
+R124 /one.DM /first/loc 1k
+R130 /first/loc /first/low 1k
+R131 /first/low /first/deep/inside 1k
+R210 /mid /second_one/loc 1k
+R211 /second_one/loc /second_one/OUT 1k
+R212 everywhere /second_one/NC 1k
+R213 GND /second_one/VCC 1k
+R220 /two4 /second_one/loc 1k
+R221 /two5 /second_one/loc 1k
+R222 /two6 /second_one/loc 1k
+R223 /two.DP /second_one/loc 1k
+R224 /two.DM /second_one/loc 1k
+R230 /second_one/loc /second_one/low 1k
+R231 /second_one/low /second_one/deep/inside 1k
+V1 VCC /mid DC 5
+V2 /vin GND DC 3.3
+.end

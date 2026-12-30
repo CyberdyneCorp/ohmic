@@ -103,6 +103,7 @@ pub use ohmic_circuit::context::{
     with_variables,
 };
 pub use ohmic_circuit::outline::{self, outline};
+pub use ohmic_circuit::schematic;
 pub use ohmic_circuit::{
     Changes, Loaded, Sample, Save, SourceFile, TEMPERATURE, decode, device_name,
 };

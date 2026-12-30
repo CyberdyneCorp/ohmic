@@ -1,0 +1,31 @@
+.title KiCad schematic
+.options reltol=1e-5
+.op
+.tran 1n 600n
+.model __Q1 NPN is=1e-15 bf=80
+Q1 /out1 /g1 GND __Q1
+.model __Q2 NPN level=4
+Q2 /out2 /g2 GND __Q2
+.model __Q3 NPN level=8
+Q3 /out3 /g3 GND GND /heat __Q3
+.model __Q4 PNP is=1e-15 bf=80
+Q4 /out4 /g4 GND __Q4
+.model __Q5 PNP level=4
+Q5 /out5 /g5 GND __Q5
+R1 /in GND 1k
+R2 /ip GND 1k
+RD1 /vdd /out1 10k
+RD2 /vdd /out2 10k
+RD3 /vdd /out3 10k
+RD4 /vss /out4 10k
+RD5 /vss /out5 10k
+RG1 /in /g1 10k
+RG2 /in /g2 10k
+RG3 /in /g3 10k
+RG4 /ip /g4 10k
+RG5 /ip /g5 10k
+V1 /in GND PULSE( 0.2 1 10n 50n 50n 200n 500n )
+V2 /ip GND PULSE( -0.2 -1 10n 50n 50n 200n 500n )
+Vvdd /vdd GND DC 3
+Vvss /vss GND DC -3
+.end

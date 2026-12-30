@@ -1,5 +1,6 @@
 //! `B` with `file=`: buffers of chips after an IBIS file.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -7,7 +8,8 @@ use ohmic_base::{Diagnostic, Severity, Span, Unknown};
 use ohmic_device::outside::COPIES;
 use ohmic_device::{ElementKind, Layout, ModelCard, ParamSet, ParamValue};
 use ohmic_ibis::{
-    Behaviour, Buffers, Choice, Component, Corner, DOUBTFUL, Edges, File, Model, Nodes, Terminal,
+    Behaviour, Buffers, Choice, Component, Corner, DOUBTFUL, Edges, File, Model, Nodes, Role,
+    Terminal,
 };
 use ohmic_syntax::{Value, Word};
 
@@ -33,9 +35,20 @@ pub(crate) struct Supply {
 
 /// The part of a file that an element uses.
 struct Part<'a> {
-    model: &'a Model,
+    model: Cow<'a, Model>,
     /// The package of the pin, if the element names one.
     package: [f64; 3],
+}
+
+/// A model whose output stays off: like an input it has clamps and a capacitance.
+fn silent(model: Cow<'_, Model>, is_off: bool) -> Cow<'_, Model> {
+    if !is_off || !model.kind.drives() {
+        return model;
+    }
+    let mut model = model.into_owned();
+    model.kind.role = Role::Input;
+    model.name += " (off)";
+    Cow::Owned(model)
 }
 
 impl Elaborator {
@@ -58,8 +71,10 @@ impl Elaborator {
             falling: self.edges(&mut parts, "ramp_fwf")?,
             has_moving_rails: !has_supplies,
         };
+        let is_off = self.word(&mut parts, "drive", &["on", "off"])? == Some(1);
         let part = self.part(&mut parts, &chip, choice.corner)?;
-        let behaviour = self.behaviour(&chip, part.model, choice, parts.span)?;
+        let part = Part { model: silent(part.model, is_off), ..part };
+        let behaviour = self.behaviour(&chip, &part.model, choice, parts.span)?;
         self.check_type(&mut parts, &behaviour)?;
         let shows = ["xv_pu", "xv_pd"].map(|name| self.shown_node(&mut parts, name));
         let [shows_up, shows_down] = [shows[0].clone()?, shows[1].clone()?];
@@ -203,7 +218,7 @@ impl Elaborator {
         match (component, pin, model) {
             (None, None, Some((name, span))) => {
                 let model = self.chosen(file, &name, None, span)?;
-                Some(Part { model, package: [0.0; 3] })
+                Some(Part { model: Cow::Borrowed(model), package: [0.0; 3] })
             }
             (component, Some((pin, span)), model) => {
                 let component = self.component(chip, component, span)?;
@@ -226,7 +241,10 @@ impl Elaborator {
                     return None;
                 }
                 let model = self.chosen(file, &pin.model, model, span)?;
-                Some(Part { model, package: component.package_of(pin, corner.column()) })
+                Some(Part {
+                    model: Cow::Borrowed(model),
+                    package: component.package_of(pin, corner.column()),
+                })
             }
             (component, None, _) => {
                 let what = if component.is_some() { "`pin=`" } else { "`model=` or `pin=`" };

@@ -1,0 +1,17 @@
+.title KiCad schematic
+.include "models.lib"
+.op
+.tran 1n 600n
+D1 /in /k fast
+M1 /d /in GND GND weak w=20u l=1u
+Q1 /c /b GND small
+R1 /in /b 10k
+R2 /in /c 1k
+R3 /k GND 1k
+R4 /in /d 10k
+R5 /out GND 1k
+R6 /out2 GND 1k
+XU1 /in /k /out amp
+XU2 /k /in /out2 amp gain=3
+V1 /in GND PULSE( 0 2 10n 20n 20n 200n 500n )
+.end

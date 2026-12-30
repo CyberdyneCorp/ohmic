@@ -134,7 +134,7 @@ const ROWS: Row[] = [
     "B${1} ${out} 0 v={${v(in)*2}}",
     2,
     "gasfet",
-    "v i tc1 tc2 temp dtemp m area file component pin model typ power buffer xv_pu xv_pd ramp_rwf ramp_fwf",
+    "v i tc1 tc2 temp dtemp m area file component pin model typ power drive buffer xv_pu xv_pd ramp_rwf ramp_fwf",
   ],
   [
     "s",

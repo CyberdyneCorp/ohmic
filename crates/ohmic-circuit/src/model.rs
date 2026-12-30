@@ -145,7 +145,7 @@ impl Scopes {
     ) -> Option<Arc<ModelCard>> {
         let Some(id) = self.model_scope(scope, &word.text) else {
             let message = format!("the model `{}` is not defined", word.text);
-            let help = Some(drawing::MISSING_LIBRARY.to_owned());
+            let help = Some(drawing::help_for_missing(&word.text));
             self.error_with_help(code::UNKNOWN_MODEL, message, word.span, help);
             return None;
         };

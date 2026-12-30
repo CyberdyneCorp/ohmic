@@ -40,13 +40,16 @@ impl Parsed {
     pub fn read(path: PathBuf, text: String, changes: &Changes, context: &LoadContext) -> Self {
         let mut reports = Reports::default();
         let mut sources = source::read(path, text, &changes.sections, context, &mut reports);
+        if !context.statements.is_empty() {
+            sources.append("<added>", &context.statements, &mut reports);
+        }
         let shows_results = sources.shows_results();
         sources.alter(changes.alteration);
         if changes.replace_analyses {
             sources.remove_analyses();
         }
         if !changes.statements.is_empty() {
-            sources.append(&changes.statements, &mut reports);
+            sources.append("<script>", &changes.statements, &mut reports);
         }
         let tree = parse_blocks(sources.cards());
         Self { sources, reports, tree, shows_results }

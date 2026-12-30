@@ -15,6 +15,7 @@ mod liberty;
 mod output;
 mod points;
 mod report;
+mod schematic;
 mod script;
 #[cfg(feature = "server")]
 mod serve;
@@ -41,6 +42,7 @@ fn main() -> ExitCode {
         Command::Run(args) => args.common.messages,
         Command::Sweep(args) => args.common.messages,
         Command::Check(args) => args.messages,
+        Command::Netlist(args) => args.messages,
         Command::Verify(args) => args.messages,
         Command::Characterize(args) => args.messages,
         Command::Tui { .. } | Command::Plot { .. } | Command::CompareLib(_) | Command::Version => {
@@ -63,6 +65,7 @@ fn dispatch(command: &Command, console: &mut Console) -> Result<u8, Failure> {
     match command {
         Command::Run(args) => commands::run(args, console),
         Command::Check(args) => commands::check(args, console),
+        Command::Netlist(args) => schematic::netlist(args, console),
         Command::Sweep(args) => commands::sweep(args, console),
         Command::Verify(args) => verify::verify(args, console),
         Command::Characterize(args) => liberty::characterize(args, console),
