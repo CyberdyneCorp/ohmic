@@ -331,3 +331,71 @@ fn an_input_at_the_supply_does_not_miss_the_pins_of_the_supply() {
     let compiled = deck("in", &file.replace("1:a", "1:b"));
     assert!(messages(&compiled).iter().any(|one| one.starts_with("the pin `a` of `xdut.x1`")));
 }
+
+/// The form of OpenRCX: a map with escaped brackets and dollars, coupling in both nets, and
+/// places of the pins and nodes.
+#[test]
+fn names_and_places_of_openrcx_fit() {
+    let file = r#"*SPEF "ieee 1481-1999"
+*DESIGN "count"
+*VENDOR "The OpenROAD Project"
+*PROGRAM "OpenROAD"
+*DESIGN_FLOW "NAME_SCOPE LOCAL" "PIN_CAP NONE"
+*DIVIDER /
+*DELIMITER :
+*BUS_DELIMITER []
+*T_UNIT 1 NS
+*C_UNIT 1 PF
+*R_UNIT 1 OHM
+*L_UNIT 1 HENRY
+
+*NAME_MAP
+*1 count\[0\]
+*2 mid
+*3 count\[0\]\$_DFF_
+*4 _12_
+
+*PORTS
+*1 O
+
+*D_NET *2 0.005
+*CONN
+*I *3:z O *C 1.5 2.5 *D inv
+*I *4:a I *C 3.5 2.5 *D inv
+*N *2:1 *C 2.5 2.5
+*CAP
+1 *3:z 0.001
+2 *4:a 0.002
+3 *2:1 *1:1 0.002
+*RES
+1 *3:z *2:1 10
+2 *2:1 *4:a 20
+*END
+
+*D_NET *1 0.003
+*CONN
+*P *1 O *C 9 2
+*I *4:z O *C 4 2 *D inv
+*N *1:1 *C 5 2
+*CAP
+1 *1 0.001
+2 *1:1 *2:1 0.002
+*RES
+1 *4:z *1:1 30
+2 *1:1 *1 40
+*END
+"#;
+    let compiled = lay(
+        "V1 vdd 0 1\nV2 in 0 1\nXdut in out vdd count\n.subckt count d count[0] vp\n\
+         Xcount[0]$_DFF_ d mid vp inv\nX_12_ mid count[0] vp inv\n.ends\n\
+         .subckt inv a z vp\nMp z a vp vp p\nMn z a 0 0 n\n.ends\n.model n nmos\n\
+         .model p pmos\n.parasitics net instance=xdut",
+        file,
+    );
+    assert_eq!(messages(&compiled), [""; 0]);
+    let parts = parts(&compiled);
+    // The coupling is in both nets and counts once.
+    assert_eq!(parts.iter().filter(|part| part.starts_with('c')).count(), 4, "{parts:#?}");
+    assert_eq!(parts.iter().filter(|part| part.starts_with('r')).count(), 4, "{parts:#?}");
+    assert_ne!(compiled.terminals("xdut.x_12_.mp")[1], "xdut.mid");
+}
