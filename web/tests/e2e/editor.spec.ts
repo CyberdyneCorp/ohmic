@@ -172,6 +172,28 @@ test("files are opened, dropped and saved", async ({ page }) => {
   expect(await readFile(await download.path(), "utf8")).toBe(DIVIDER);
 });
 
+/** A drawing of the tests of the reader. */
+async function board(name: string): Promise<{ name: string; mimeType: string; buffer: Buffer }> {
+  const buffer = await readFile(new URL(`../../../crates/ohmic-kicad/tests/boards/${name}`, import.meta.url));
+  return { name, mimeType: "text/plain", buffer };
+}
+
+test("a schematic of KiCad becomes a netlist with its library", async ({ page }) => {
+  const input = page.getByLabel("Files", { exact: true }).and(page.locator("input"));
+  await input.setInputFiles([await board("sheets.kicad_sch")]);
+  await expect(page.locator(".editor-notice")).toContainText("sheets_inner.kicad_sch");
+  await expect(page.locator(".editor-notice")).toContainText("open it together with the drawing");
+
+  const names = ["models.kicad_sch", "models.kicad_pro", "models.lib"];
+  await input.setInputFiles(await Promise.all(names.map(board)));
+  await expect(page.locator(".cm-line").first()).toHaveText(".title KiCad schematic");
+  await expect(page.locator(".editor-notice")).toContainText("the netlist of the schematic");
+  await expect(page.getByRole("tab", { name: "models.lib" })).toBeVisible();
+  await expect(page.getByRole("tab", { name: /kicad/ })).toHaveCount(0);
+  await run(page);
+  await finished(page);
+});
+
 test("a model in Verilog-A is dropped beside the netlist that names it", async ({ page }) => {
   await write(page, 'Own model\n.hdl "double.va"\n.model m double\nI1 0 a 1m\nN1 a 0 m r=3k\n.op\n.end\n');
   const data = await page.evaluateHandle(() => {
