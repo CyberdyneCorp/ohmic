@@ -134,7 +134,7 @@ const ROWS: Row[] = [
     "B${1} ${out} 0 v={${v(in)*2}}",
     2,
     "gasfet",
-    "v i tc1 tc2 temp dtemp m area file component pin model typ power buffer xv_pu xv_pd ramp_rwf ramp_fwf",
+    "v i tc1 tc2 temp dtemp m area file component pin model typ power drive buffer xv_pu xv_pd ramp_rwf ramp_fwf",
   ],
   [
     "s",
@@ -326,6 +326,11 @@ export const WAVEFORMS: [name: string, syntax: string, summary: string][] = [
   ["pwl", "pwl(t1 v1 t2 v2 ...) [r=] [td=]", "Straight lines between points"],
   ["sffm", "sffm(offset amplitude carrier index signal)", "Frequency modulation"],
   ["am", "am(offset modulation_offset modulation signal carrier)", "Amplitude modulation"],
+  [
+    "vmrf",
+    "vmrf(amp= freq= phase= mod=qpsk|bpsk filter=none|cos|rcos|gauss filcoef= rate= bitstream=...b|...h|prbs7|prbs9|prbs11|prbs15 td=)",
+    "A carrier with digital modulation; the rate is in bits per second",
+  ],
   ["trnoise", "trnoise(deviation step exponent size)", "Noise with a new value every step"],
   ["trrandom", "trrandom(type step delay p1 p2)", "A random value held for a step"],
   ["external", "external [rser=]", "A value that a program with Ohmic as a library sets"],

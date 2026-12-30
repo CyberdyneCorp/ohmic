@@ -113,6 +113,11 @@ fn mistakes_say_what_the_file_has() {
         (format!("vdd 0 y in {file} component=x"), "this buffer needs `pin=`"),
         (format!("vdd 0 y in 0 {file} model=OUT power=1"), "`power` is one of `on`, `off`"),
         (
+            format!("vdd 0 y in 0 {file} model=OUT drive=off"),
+            "the model `OUT (off)` of the type `3-state` has 4 nodes, not 5: the rail of the clamp to \
+             the supply, the rail of the clamp to ground, the pin, the level of the pin",
+        ),
+        (
             format!("vdd 0 y in 0 {file} model=OUT buffer=1"),
             "the model `OUT` has the type `3-state`",
         ),

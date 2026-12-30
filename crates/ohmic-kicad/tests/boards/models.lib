@@ -1,0 +1,9 @@
+* Models for models.kicad_sch.
+.model small NPN(is=1e-15 bf=100)
+.model fast D(is=1e-14 cjo=1p)
+.model weak NMOS(vto=0.7 kp=100u)
+.model close SW(vt=1 vh=0.1 ron=10 roff=1Meg)
+.subckt amp inp inn out params: gain=10
+E1 out 0 inp inn {gain}
+R1 inp inn 1Meg
+.ends

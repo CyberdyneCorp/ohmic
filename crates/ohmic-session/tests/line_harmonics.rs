@@ -109,17 +109,21 @@ fn nonlinear_ends_agree_with_a_settled_transient() {
     }
 }
 
+/// `.pss` goes over to harmonic balance, with a quarter of its points as harmonics.
 #[test]
-fn other_periodic_analyses_refuse_lines() {
+fn other_periodic_analyses_know_lines() {
     let circuit = format!("V1 in 0 sin(0 1 100meg)\n{ENDS}{LINES}");
-    for (analysis, message) in [
-        (".pss 100meg 0 e 64 5", "`.hb` does"),
-        (".pnoise v(e) lin 1 1meg 1meg fund=100meg", "`.hb` does"),
-        (".hb 100meg 5 osc=e", "no oscillation in circuits with transmission lines"),
-    ] {
-        let error = run(&format!("{circuit}{analysis}")).unwrap_err();
-        assert!(error.contains(message), "{analysis}: {error}");
+    let shot = run(&format!("{circuit}.pss 100meg 0 e 64 5")).unwrap();
+    let balanced = run(&format!("{circuit}.hb 100meg 16")).unwrap();
+    assert_eq!(shot[1].info.analysis, "pssfreq");
+    for harmonic in 0..5 {
+        let [found, expected] = [&shot[1], &balanced[0]].map(|t| amplitude(t, "v(e)", harmonic));
+        assert!((found - expected).norm() < 1e-9, "{harmonic}: {found} is not {expected}");
     }
+    let noise = run(&format!("{circuit}.pnoise v(e) lin 1 1meg 1meg fund=100meg")).unwrap();
+    assert!(column(&noise[0], "onoise_spectrum")[0] > 0.0);
+    let error = run(&format!("{circuit}.hb 100meg 5 osc=e")).unwrap_err();
+    assert!(error.contains("a source changes with time"), "{error}");
 }
 
 /// This once ended the program.

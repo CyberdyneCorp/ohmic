@@ -6,9 +6,43 @@ use ohmic_syntax::{Arg, Element, Value};
 
 use crate::code;
 
-/// How to give the file of a model or subcircuit that a netlist lacks.
-pub(crate) const MISSING_LIBRARY: &str = "read its file with `.include` or `.lib`; in a schematic, \
-     the simulation model of the symbol in KiCad does it, or a code block in Xschem";
+/// How to give the file of the model or subcircuit `name` that a netlist lacks.
+pub(crate) fn help_for_missing(name: &str) -> String {
+    if let Some((reference, model)) = name.split_once('.')
+        && is_reference(reference)
+    {
+        return format!(
+            "KiCad writes this name when it cannot read the library of `{reference}`; its own \
+             message says why. Ohmic can read the drawing itself, `ohmic run board.kicad_sch`, or \
+             read the library with `.include` and write `{model}` here"
+        );
+    }
+    "read its file with `.include` or `.lib`; in a schematic, the simulation model of the symbol \
+     in KiCad does it, or a code block in Xschem"
+        .to_owned()
+}
+
+/// Whether this looks like the name of a part, such as `q12`.
+fn is_reference(text: &str) -> bool {
+    let digits = text.trim_start_matches(|c: char| c.is_ascii_alphabetic());
+    digits.len() < text.len() && !digits.is_empty() && digits.bytes().all(|c| c.is_ascii_digit())
+}
+
+/// What helps when an element begins with a sign that is no letter.
+pub(crate) fn help_for_type(letter: char) -> Option<&'static str> {
+    match letter {
+        '0'..='9' => Some(
+            "the first letter of a name says what the element is; in a schematic, change the \
+             reference of the part, for instance `4001` to `D4001`",
+        ),
+        '/' => Some(
+            "KiCad leaves out the name of the source that measures the current of a switch; write \
+             the name that the next line has, such as `V__S1`, before the nodes, or let Ohmic read \
+             the drawing itself: `ohmic run board.kicad_sch`",
+        ),
+        _ => None,
+    }
+}
 
 /// What helps when the name of a node needs quotes.
 pub(crate) const PLAIN_NAME: &str =

@@ -12,6 +12,7 @@ mod ideal_diode;
 mod laplace;
 mod line;
 mod line_table;
+mod modulated;
 mod outside;
 mod parasitic;
 mod passive;
@@ -33,6 +34,7 @@ use ohmic_syntax::{Element, Key, Value, Word};
 
 use crate::args::Flat;
 use crate::code;
+use crate::drawing;
 use crate::elaborate::{Elaborator, ElementInfo};
 use crate::link::{Gives, Link};
 use crate::scope::ScopeId;
@@ -160,9 +162,7 @@ impl Elaborator {
     fn no_type(&mut self, element: &Element) {
         let letter = element.letter();
         let message = format!("there is no element type `{letter}`");
-        let help = "the first letter of a name says what the element is; in a schematic, change \
-                    the reference of the part, for instance `4001` to `D4001`";
-        let help = letter.is_ascii_digit().then(|| help.to_owned());
+        let help = drawing::help_for_type(letter).map(str::to_owned);
         self.scopes.error_with_help(code::UNKNOWN_ELEMENT, message, element.name.span, help);
     }
 

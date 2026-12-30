@@ -5,7 +5,9 @@ use std::num::NonZeroU32;
 use ohmic_base::Unknown;
 
 use crate::ratings::Ratings;
-use crate::{Detached, DeviceBatch, EventSide, Options, PullRequest, Recall, Topology};
+use crate::{
+    Detached, DeviceBatch, EnvelopeRequest, EventSide, Options, PullRequest, Recall, Topology,
+};
 
 /// A circuit the engine can solve.
 #[derive(Clone)]
@@ -163,8 +165,14 @@ pub enum AnalysisSpec {
     PeriodicNoise(PeriodicNoiseRequest),
     /// `.pnoise` with `f2`: the noise around a steady state of two tones.
     ToneNoise(ToneNoiseRequest),
+    /// `.pac`: small signals around a steady state, at every product of its tones.
+    PeriodicAc(ConversionRequest),
+    /// `.pxf`: the transfer of small signals from every source to an output.
+    PeriodicTransfer(TransferRequest),
     /// `.loadpull`: harmonic balance for many impedances at a port.
     LoadPull(PullRequest),
+    /// `.env`: harmonic balance whose amplitudes change slowly.
+    Envelope(EnvelopeRequest),
 }
 
 /// The settings of `.pss`.
@@ -257,6 +265,31 @@ pub struct ToneNoiseRequest {
     pub steady: BalanceRequest,
 }
 
+/// The settings of `.pac`, and what `.pxf` has in common with it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ConversionRequest {
+    /// Frequencies, counted from the products below.
+    pub sweep: FrequencySweep,
+    /// The outputs are observed next to the product `a f1 + b f2`, given by `a` and `b`. Next to a product
+    /// below zero, the amplitude is that of a signal with a negative frequency.
+    pub product: [i32; 2],
+    /// The same for the small signals of the sources.
+    pub input: [i32; 2],
+    /// How to find the steady state.
+    pub steady: BalanceRequest,
+}
+
+/// The settings of `.pxf`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TransferRequest {
+    /// The output voltage is measured from the first node to the second.
+    pub output: [Unknown; 2],
+    /// The voltage and current sources whose way to the output is of interest.
+    pub sources: Vec<String>,
+    /// Frequencies, products and the steady state.
+    pub conversion: ConversionRequest,
+}
+
 /// A quantity that an analysis observes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Probe {
@@ -294,7 +327,10 @@ impl AnalysisSpec {
             Self::PeriodicSteadyState(_) => "pss",
             Self::HarmonicBalance(_) => "hb",
             Self::PeriodicNoise(_) | Self::ToneNoise(_) => "pnoise",
+            Self::PeriodicAc(_) => "pac",
+            Self::PeriodicTransfer(_) => "pxf",
             Self::LoadPull(_) => "loadpull",
+            Self::Envelope(_) => "env",
         }
     }
 }

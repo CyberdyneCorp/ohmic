@@ -369,7 +369,7 @@ const FORMS: Record<string, string[]> = {
 const ELEMENT_VALUES: Record<string, string> = {
   ...{ value: "{v(a)}", vol: "{v(a)}", cur: "{v(a)}", v: "{v(a)}", i: "{v(a)}", q: "{v(a)}", flux: "{i(L2)}" },
   ...{ dgtlnet: "y i", data: "B$01$", file: "rom.hex", is: "0", agd: "1e-6", wb: "9e-5", nsubcdfm: "1e17" },
-  ...{ "b file": "chip.ibs", "b model": "OUT", "b component": "Chip", "b typ": "typ", "b power": "on", "b buffer": "Output", xv_pu: "up", xv_pd: "down" },
+  ...{ "b file": "chip.ibs", "b model": "OUT", "b component": "Chip", "b typ": "typ", "b power": "on", "b drive": "off", "b buffer": "Output", xv_pu: "up", xv_pd: "down" },
 };
 /** Accepted, but not offered, by the letter of the element: other names for the value, for `noisy` and `dtemp`,
  * `tc=1,2` for both coefficients, and the words of `SOURCE_WORDS`. */
@@ -410,7 +410,7 @@ test("statements", () => {
   // `.endl` alone ends nothing, and the simulator says just that.
   const names = COMMANDS.flatMap(({ name, aliases }) => [name, ...aliases]).filter((n) => n !== "endl");
   expect(names.filter((name) => !known(name))).toEqual([]);
-  expect(ANALYSIS_NAMES).toHaveLength(14);
+  expect(ANALYSIS_NAMES).toHaveLength(17);
 });
 
 test("options", () => {
@@ -424,7 +424,7 @@ test("options", () => {
 const NO_PROGRAM = "`v1`: the source is `external`, but no program has set its value, so it keeps its DC value";
 
 test("waveforms and words of sources", () => {
-  const values: Record<string, string> = { trnoise: "(1 1u)", trrandom: "(1 1u)", external: "", sffm: "(0 1 1meg 2 1k)" };
+  const values: Record<string, string> = { trnoise: "(1 1u)", trrandom: "(1 1u)", external: "", sffm: "(0 1 1meg 2 1k)", vmrf: "(freq=1meg rate=100k)" };
   for (const [name] of WAVEFORMS) {
     const wave = `${name}${values[name] ?? "(0 1 1 2)"}`;
     expect([name, messages(`V1 a 0 ${wave}`, "R1 a 0 1", ".tran 1u 10u")]).toEqual([name, name === "external" ? NO_PROGRAM : ""]);

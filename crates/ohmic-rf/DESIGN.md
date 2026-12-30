@@ -8,14 +8,15 @@ This crate finds the steady state of circuits whose sources repeat, and of oscil
 | Harmonic balance, one or two tones | `.hb` | `balance` | Done |
 
 `.pnoise`, in `noise`, finds the noise around a state that shooting found, and with two tones, in `balance::noise`, around one
-of harmonic balance. `.loadpull`, in `balance::pull`, finds a state for every impedance at a port.
+of harmonic balance. `.loadpull`, in `balance::pull`, finds a state for every impedance at a port, `.env`, in
+`balance::envelope`, lets the amplitudes change with time, and `.pac` and `.pxf`, in `balance::transfers`, find what small signals do around a state.
 
 Everything around the two methods exists and is tested: statements, script commands, sources, evaluation at many
 times, transforms, results and test circuits.
 
 ## Layers
 
-`ohmic-rf` stands on `ohmic-engine` and below `ohmic-session`, which sends `.pss`, `.hb`, `.pnoise` and `.loadpull` to `run` and all else to
+`ohmic-rf` stands on `ohmic-engine` and below `ohmic-session`, which sends `.pss`, `.hb`, `.pnoise`, `.pac`, `.pxf`, `.loadpull` and `.env` to `run` and all else to
 the engine. The requests, `PeriodicRequest` and `BalanceRequest`, live in `ohmic-device` with the other analyses.
 
 Devices know nothing of these analyses. They return `f`, `q`, `G` and `C` at a time, as for `.tran`.
@@ -264,8 +265,19 @@ it were a charge, is 1e-7 of the current at 1 GHz.
 
 A line is linear, so its equations at rest stay in the samples, and `Linearised::add_dispersion` adds the rest for each product: the terms
 that `.ac` adds at that frequency (`DeviceBatch::dispersion`). They are part of the residual, both ways to solve, and the error estimate.
-Shooting cannot do this, because its state after a period would have to include all waves on the lines. There is no search for
-oscillations either: it starts from a transient analysis, and the derivative by the frequency is missing.
+Shooting cannot do this, because its state after a period would have to include all waves on the lines. `run` therefore gives `.pss` and `.pnoise` of such circuits
+to harmonic balance (`balance::steady`, `noise::by_balance`), with a warning. `shooting::solve` itself refuses them.
+
+In an oscillator the lines change with the frequency: `Linearised::retune` asks for their terms again, and `add_dispersion_rate` gives the derivative by the logarithm
+of the frequency from a difference. The transient analyses before and after the search need the past of the lines and are left out, so the search for the amplitude starts from a
+trace of 1 mV at the frequency given.
+
+| Circuit | Reference and difference |
+| --- | --- |
+| Shorted line of 50 ohms and 0.2 ns with 2 pF, 0.5 % more energy than the loss | `w C = cot(w T) / Z`: 2e-6 of the frequency |
+| The same with 10 %, whose harmonics move the frequency by 1.8e-4 | Transient analysis over 200 ns: below 1e-5 |
+| The same line, phase noise from the resistor | `S / (4 (C w A)^2)` with the energy of the line: 2e-4 |
+| Lossy line between resistors, one tone and two | `.noise`: 1e-9 |
 
 ### Convergence
 
@@ -441,10 +453,19 @@ Comparisons with noise in transient analyses, by scripts outside the repository:
 ### Two tones
 
 `balance/noise.rs` takes the steady state of harmonic balance and solves the same equations by frequency. The unknowns are small
-signals at `f + a f1 + b f2` for every product of both signs, and `balance/noise/conversion.rs` holds their matrix, with
+signals at `f + a f1 + b f2` for every product of both signs, and `balance/conversion.rs` holds their matrix, with
 `G(k - l) + j w(k) C(k - l)` at the products `k` and `l`. One solution of the transposed equations gives the transfer from everywhere to the output.
 Turned into functions of both times on the grid of harmonic balance, it goes through the same table as above: a mean over the grid for
 white noise, and the coefficients of all products that the grid can tell apart for flicker noise.
+
+Transmission lines add their terms where both products are the same, at the signed frequency with its offset; that of a negative frequency is the conjugate. The noise of their losses follows
+no power law, so it is asked for at each product (`toolkit::linear_noise`).
+
+**One tone and oscillators.** All of this holds for one tone. In an oscillator the equations at the offset zero have the solution `dx/dt` without any source, and the transposed ones
+have the perturbation projection vector as theirs. `Conversion::phase` finds it by inverse iteration and scales it with the derivative of the equations by the frequency, which has that of the
+lines in it. The noise that moves the phase is then the sum of the table above with this vector in place of the transfer to the output, and `noise::phase_noise` makes the spectrum of it for both
+methods. A clipped tank with flicker noise gives the same by both within 0.01 dB, with 50 harmonics and 1000 steps. With
+200 steps shooting is 0.2 dB off where flicker noise counts, as its `error` compares the noise and not the steady state.
 
 The matrix is factored for each offset, several at a time on different cores. It has one dense block, of all products by all products,
 for each entry of the circuit that varies. Above 10 million entries the analysis is refused.
@@ -468,8 +489,13 @@ One more offset of that example takes 22 ms on one core of an i9-12900H, with 8 
 
 **The tuner.** A port is the equation `v - z0 i = E`. With a reflection coefficient `R` it becomes `v - z0 i = R (v + z0 i) + E sqrt(1 - |R|^2)`.
 `tuner.rs` adds the term with `R` to the entries of the matrix at each product, by the same path as transmission lines, so devices and circuit
-stay as they are. An impedance or an admittance in its place would have a pole at an open or a short circuit. The root keeps the power that
+stay as they are. `pull/places.rs` has one `R` for each port and product, those of the error estimate included. It comes from the grid, from a file by frequency, or from
+the zone `a + b` of the product. An impedance or an admittance in its place would have a pole at an open or a short circuit. The root keeps the power that
 the source can give. At zero frequency nothing is added.
+
+**Two tones.** The netlist has the first tone only. The tuner of the source adds the second one to the residual, where it also takes away what
+its reflection leaves of the first. So the first solution, with the reference impedances, has one tone, and the second grows on the way to the
+center of the grid, together with the fixed reflections.
 
 **The order.** Each point follows its nearest neighbour among those closer to the center (`chart.rs`). This is a tree whose levels are solved one after
 the other, and the points of a level side by side. Each point has a circuit, a solver and vectors of its own, made anew, since a factorisation
@@ -487,9 +513,61 @@ A direction that leads out of the grid ends at the closest place in it, or else 
 | Class A amplifier with sharp limits: S. C. Cripps, IEEE MTT-S Digest 1983 | `I^2 R / 2` within 1e-4 where the current limits, `V^2 G / 2` within 1 % where the voltage does. The limit there has a slope of 200 S |
 | Bipolar amplifier with a coil and a resistor as the load against `.hb` | 1e-6 |
 | The same against 400 ns of ngspice 47, amplitude of the current at three loads | 7e-5, 1.4e-4, 9e-5 |
+| Two tones into `g1 v + g3 v^3 + g5 v^5`: tones and products of the third and fifth order at 9 loads | Binomial theorem within 1e-6 |
+| `k v v(out)`, which mixes the difference and the second harmonics down again, with reactive loads there | Formula within 1e-3; what this leaves out is of that size |
+| Two tones of 1 and 1.1 GHz in a bipolar amplifier against a transient analysis over exactly 10 ns, 10 harmonics: tones, third, fifth order | 6e-5, 9e-4, 7e-3 of the power. With 8 harmonics 8e-5, 1.8e-3, 8e-3 |
+| Tuner from a file with the values of a coil and a resistor, two tones, against `.hb` with these elements | 1e-6 |
 
 A point of a bipolar amplifier with about 15 unknowns takes 2.1 ms with 10 harmonics and 7.4 ms with 28 on one core of an i9-12900H,
 its error estimate included. On 8 threads 145 points take 0.08 s and not 0.32 s.
+
+## Small signals
+
+`balance/transfers.rs` solves the equations of noise with two tones, in `balance/conversion.rs`, for one signal in place of all (R. Telichevesky, K. Kundert and J. White, "Efficient AC and
+noise analysis of two-tone RF circuits", DAC 1996). `.pac` has the `ac` values of the sources at one product on the right side and gives all unknowns at all products. `.pxf` solves the transposed
+equations once for each offset and gives the ways from all sources at all products to one output. The grid starts at a time of its own (`Grid::first_turn`), so an amplitude turns by that of its
+product on the way in and out.
+
+An amplitude belongs to `e^(j 2 pi (f + k) t)`, also below zero. The usual way of turning those around would make the gain jump where `f + k` changes its sign.
+The error is found as that of the noise, from the same equations with half as many harmonics again.
+
+| Check (`tests/transfers.rs`) | Result |
+| --- | --- |
+| Pole and ideal multiplier with a delayed pump, both sidebands | Formula within 1e-9, with its phase, by `.pac` and `.pxf` |
+| Bipolar amplifier with a line, whose only tone is in another part of the circuit | `.ac` within 1e-7, from the input and the supply |
+| Two multipliers with two tones | 1/4 within 1e-9 |
+| Diode mixer: gain by `.pxf` with 20 harmonics, and that in `.pnoise` by shooting with 800 steps | 1e-3 |
+| The same: tone of 0.2 mV in a transient analysis, from the input and from the bias, at 1, 9 and 11 MHz | 2e-6 to 8e-4 |
+| Amplifier of `examples/periodic/supply_ripple.cir`: ripple at 10 kHz, and half of the change of the carrier in `.hb` between 4.99 and 5.01 V | 5e-4 |
+
+## Envelopes
+
+With `x(t) = sum of Re(X_k(t) e^(j w_k t))` and amplitudes that change slowly, the equation of each product becomes `F_k + j w_k Q_k + dQ_k/dt = 0` (E. Ngoya and R. Larcheveque,
+IEEE MTT-S Digest 1996; H. G. Brachtendorf and others, Electrical Engineering 79, 1996). Nothing is left out of it: slow only means that the steps can be long.
+
+**The equations.** A formula of integration gives `dQ_k/dt = g Q_k + history`. So a step is a harmonic balance whose charges count with `j w_k + g` in place of `j w_k`, and
+with one more constant term. `Harmonics::growth` and `Balance::before` are all that the solvers know of it, so both of them serve.
+
+**The steps** (`envelope/steps.rs`) are those of R. Alexander's method with two stages (SIAM J. Numer. Anal. 14, 1977): second order, stable for stiff circuits, and without a
+look at the start of a step, where a signal may jump. The third divided differences of the amplitudes tell the error. After a corner of a signal it is not known, so a step of
+1/64 of the longest follows, and shorter ones if it turns out to have been too long. The solution at the start is steady, with the signals `1e-9` of a step after time zero, as `am` is 0 at zero.
+
+**The sources** (`signals.rs`). Each source is asked for its values over some periods. One that repeats with the tones is part of the harmonic balance. One that changes slowly
+is evaluated at the slow time only. `am`, `sffm` and `vmrf` get both times: the carrier follows the fast one, the signal the slow one (`EvalContext::slow_time`). All others see the sum of both,
+which is right where an expression has the carrier and nodes have the signal. A slow signal is refused if it bends more within one period than a slow signal can.
+
+**The figures** (`envelope/figures.rs`) come from the envelope of one product. The spectrum is a discrete transform with a window, and powers are sums over its lines. The error of the symbols is what is left after the factor of
+least squares and the best delay of up to four symbols.
+
+| Check | Result |
+| --- | --- |
+| AM and FM through a resonator: carrier and sidebands | Transfer function times the known sidebands: 3e-4 and 1e-3 of the carrier, with Bessel functions for FM |
+| Step of the carrier into a resonator that is 1 % off: envelope over time | Formula of the free oscillation within 2e-3, but for its part that turns against the carrier, 1/(4 Q) of it, which the steps leave out |
+| QPSK through `g1 v + g3 v^3` | `g1 a + 3/4 g3 a abs(a)^2` within 1e-6 |
+| QPSK without distortion | Error of the symbols 1e-10 %, neighbours at -58 to -67 dB over a whole period of the bits, which is where the pulses end |
+| Signal at 1 GHz times a sine at 0.9 GHz, at 0.1 GHz | Half of it within 1e-7 |
+| Bipolar power amplifier, 2 Mbit/s of QPSK for 10 us, 16 harmonics against a transient analysis with 200 steps per period | 1.1e-3 at most and 4e-4 in the mean, of the largest value. 0.54 s against 10.6 s. With 50 steps the transient analysis is off by 5e-3 and takes 3.5 s |
+| The same with 20 Mbit/s for 1 us, where a symbol has 100 periods | 4e-4 in the mean; 0.7 s against 1.5 s with 200 steps |
 
 ## Test circuits
 
@@ -536,13 +614,13 @@ cargo test --release -p ohmic-rf --test references -- --ignored --nocapture
 - Whether a steady state found by harmonic balance is stable. Shooting tells.
 - Cancelling during a direct factorisation of harmonic balance; it is noticed after it.
 - Two tones in oscillators, more than two tones, and shooting for two tones.
-- Small signals around a periodic state: transfer functions between harmonics (`.pac`, `.pxf`). The equations for noise have them all.
-- Load-pull with two tones, for intermodulation, and tuners for S-parameters from files.
-- Transmission lines in noise with two tones. The conversion matrix could take them at every product as `.hb` does.
+- Small signals around an oscillation, whose phase they move without a limit, and S-parameters between harmonics.
+- The losses of a tuner from a file, and values between two of its positions.
 - Noise of oscillators far from the harmonic, where that of the amplitude counts. The equations for driven circuits have
   it, but next to the harmonic they are singular.
 - Digital parts.
-- Transmission lines in `.pss` and `.pnoise`, and in oscillators.
+- `.env` for oscillators, whose frequency would change with time, and with transmission lines, whose delay needs the past of the envelopes. Noise around such a state.
+- Which of several oscillations a circuit with transmission lines takes. A transient analysis with the past of the lines would tell.
 
 ## Failures
 

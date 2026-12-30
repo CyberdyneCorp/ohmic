@@ -750,7 +750,7 @@ fn levels_that_mean_another_model_are_errors() {
     for (dialect, level) in [(Ltspice, "6"), (Ngspice, "6"), (Ngspice, "9")] {
         assert!(codes(dialect, level).is_empty(), "{dialect} {level}");
     }
-    for (dialect, level) in [(Ltspice, "8"), (Hspice, "49"), (Pspice, "1"), (Ngspice, "8")] {
+    for (dialect, level) in [(Ltspice, "8"), (Hspice, "49"), (Pspice, "7"), (Ngspice, "8")] {
         assert!(codes(dialect, level).is_empty(), "{dialect} {level}");
     }
     let bipolar =

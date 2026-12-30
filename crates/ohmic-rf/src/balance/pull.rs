@@ -1,7 +1,7 @@
 //! Load-pull and source-pull: `.loadpull`.
 //!
-//! A tuner at a port gives it a reflection coefficient at the fundamental, and
-//! fixed ones at the harmonics. Every point of a grid is a steady state of its own
+//! A tuner at a port gives it a reflection coefficient at the fundamental, or next to
+//! two tones, and fixed ones at the harmonics. Every point of a grid is a steady state of its own
 //! by harmonic balance, which starts from that of a neighbour. Then a search
 //! around the best points finds the optimum between them, which is a steady state
 //! too and not an interpolation.
@@ -9,11 +9,13 @@
 //! | Part | Module |
 //! | --- | --- |
 //! | The grid, and what each point starts from | `chart` |
-//! | Powers and efficiencies | `figures` |
+//! | What the tuners do at every product of the tones | `places` |
+//! | Powers, efficiencies and intermodulation | `figures` |
 //! | The tables | `report` |
 
 mod chart;
 mod figures;
+mod places;
 mod report;
 
 use std::sync::Arc;
@@ -25,17 +27,19 @@ use ohmic_engine::toolkit::is_recoverable;
 use ohmic_results::{Observer, Progress, Run};
 use rayon::prelude::*;
 
-use self::chart::{Order, Region, value};
+use self::chart::{Order, Region};
 use self::figures::{Meters, PortBranch};
+use self::places::{Place, Setting, Spot};
 use super::accuracy::{self, Accuracy};
 use super::drives::Drives;
 use super::newton::{Balance, State};
 use super::transform::Transform;
 use super::{Prepared, judge};
 use crate::progress::Stage;
-use crate::tuner::Tuner;
+use crate::spectrum::Product;
+use crate::tuner::{Tuner, passed};
 
-pub use self::figures::{Figures, Goal};
+pub use self::figures::{Figures, Goal, Intermodulation};
 
 /// The smallest part of the way from one point to the next.
 const SMALLEST_STEP: f64 = 1e-2;
@@ -104,8 +108,7 @@ pub(crate) fn run(circuit: &Circuit, request: &PullRequest, run: &mut Run<'_>) -
 ///
 /// Reports progress to `run.observer` and writes nothing to `run.sink`.
 pub fn solve(circuit: &Circuit, request: &PullRequest, run: &mut Run<'_>) -> SimResult<Pulled> {
-    let region = Region::new(request);
-    let points = region.points();
+    let (points, region) = places::spots(request);
     if points.is_empty() {
         return Err(PeriodicFailure::NoPassivePoint.into());
     }
@@ -119,7 +122,7 @@ pub fn solve(circuit: &Circuit, request: &PullRequest, run: &mut Run<'_>) -> Sim
         match result {
             Ok(reading) => solved.push((at + 1, reading)),
             Err(reason) => {
-                failed.push(points[at]);
+                failed.push(points[at].clone());
                 error.get_or_insert(reason);
             }
         }
@@ -128,9 +131,9 @@ pub fn solve(circuit: &Circuit, request: &PullRequest, run: &mut Run<'_>) -> Sim
         return Err(error);
     }
     let mut stage = Stage::new(run.observer, STAGES[1], 1.0);
-    let optima = survey.search(&region, &mut stage)?;
+    let optima = survey.search(region.as_ref(), &mut stage)?;
     if !failed.is_empty() {
-        let names = failed.iter().map(|&point| name(point)).collect();
+        let names = failed.iter().map(Spot::name).collect();
         run.observer.warning(&SimWarning::left_out(names));
     }
     if let Some(warning) = survey.worst.as_ref().and_then(Accuracy::warning) {
@@ -141,14 +144,9 @@ pub fn solve(circuit: &Circuit, request: &PullRequest, run: &mut Run<'_>) -> Sim
         available: bench.available(),
         size: points.len(),
         points: solved,
-        failed,
+        failed: failed.iter().map(|spot| spot.reflection).collect(),
         optima,
     })
-}
-
-/// How messages call a point.
-fn name(point: Complex64) -> String {
-    format!("{:.4} at {:.2} deg", point.norm(), point.arg().to_degrees())
 }
 
 /// A solution from which others start.
@@ -159,24 +157,6 @@ struct Solved {
     reading: Reading,
 }
 
-/// The settings of all tuners.
-#[derive(Clone, Copy, Debug)]
-struct Place {
-    /// The reflection coefficient of the pulled port.
-    reflection: Complex64,
-    /// How much of the fixed reflection coefficients is there, from 0 to 1.
-    fixed: f64,
-}
-
-impl Place {
-    fn towards(&self, other: &Self, share: f64) -> Self {
-        Self {
-            reflection: self.reflection * (1.0 - share) + other.reflection * share,
-            fixed: self.fixed * (1.0 - share) + other.fixed * share,
-        }
-    }
-}
-
 /// The circuit between its tuners.
 struct Bench<'a> {
     prepared: Prepared,
@@ -184,9 +164,11 @@ struct Bench<'a> {
     /// The same request for a single steady state.
     balance: BalanceRequest,
     meters: Meters,
-    /// The source by harmonic from the fundamental on, behind its reference
-    /// impedance.
-    signal: Vec<Complex64>,
+    setting: Setting,
+    /// The source by product, behind its reference impedance.
+    signal: Vec<(Product, Complex64)>,
+    /// The same for the second tone, which only the tuner adds.
+    second: Complex64,
     cancel: &'a CancelToken,
 }
 
@@ -198,10 +180,15 @@ impl<'a> Bench<'a> {
         run: &mut Run<'_>,
         cancel: &'a CancelToken,
     ) -> SimResult<(Self, Solved)> {
-        let tone = Tone { frequency: request.frequency, harmonics: request.harmonics };
+        let mut tones = vec![Tone { frequency: request.frequency, harmonics: request.harmonics }];
+        tones.extend(
+            request
+                .second
+                .map(|second| Tone { frequency: second.frequency, harmonics: second.harmonics }),
+        );
         let balance = BalanceRequest {
-            tones: vec![tone],
-            order: request.harmonics,
+            tones,
+            order: request.second.map_or(request.harmonics, |second| second.order),
             points: request.points,
             iterations: request.iterations,
             oscillator: None,
@@ -210,20 +197,29 @@ impl<'a> Bench<'a> {
         let mut stage = Stage::new(&mut *run.observer, 0.0, STAGES[0]);
         let mut inner = Run { sink: &mut *run.sink, observer: &mut stage, cancel: run.cancel };
         let mut prepared = Prepared::new(circuit, &balance, &mut inner)?;
+        let has_second = prepared.circuit.driven().get(1).is_none_or(|tone| !tone.is_empty());
+        if request.source.is_none() && !has_second {
+            return Err(PeriodicFailure::NoSecondTone.into());
+        }
         // How exact this solution is does not matter.
         inner.observer = &mut silent;
         let (state, accuracy) = prepared.solve(&balance, &mut inner)?;
-        let meters = Meters::new(&mut prepared.circuit, request, run)?;
-        let mut bench = Self { prepared, request, balance, meters, signal: Vec::new(), cancel };
+        let meters = Meters::new(&mut prepared.circuit, &prepared.grid, request, run)?;
+        let setting = Setting::new(&prepared.grid, &balance.tones, balance.order);
+        let (signal, second) = (Vec::new(), Complex64::ZERO);
+        let mut bench =
+            Self { prepared, request, balance, meters, setting, signal, second, cancel };
         bench.check_load(&state)?;
         if let Some(source) = &bench.meters.source {
             bench.signal = bench.emitted(source, &state);
-            if bench.signal[0] == Complex64::ZERO {
+            let first = bench.signal.iter().find(|(product, _)| *product == [1, 0]);
+            let Some(&(_, first)) = first else {
                 return Err(PeriodicFailure::NoSignal.into());
-            }
+            };
+            bench.second = first * request.second.map_or(0.0, |second| second.level);
         }
-        let place = Place { reflection: Complex64::ZERO, fixed: 0.0 };
-        let reading = bench.reading(place, &state, accuracy.as_ref());
+        let place = bench.setting.matched();
+        let reading = bench.reading(&place, &state, accuracy.as_ref());
         Ok((bench, Solved { place, state, accuracy, reading }))
     }
 
@@ -238,24 +234,26 @@ impl<'a> Bench<'a> {
         }
     }
 
-    /// The waves that a port sends without any reflection, from the fundamental
-    /// on. Those that are only rounding are zero.
-    fn emitted(&self, port: &PortBranch, state: &State) -> Vec<Complex64> {
-        let parts: Vec<[Complex64; 2]> = (0..self.prepared.grid.products().len())
-            .map(|harmonic| port.branch.amplitudes(state, self.size(), harmonic))
+    /// The waves that a port sends without any reflection, but for the constant part
+    /// and for those that are only rounding.
+    fn emitted(&self, port: &PortBranch, state: &State) -> Vec<(Product, Complex64)> {
+        let products = self.prepared.grid.products();
+        let parts: Vec<[Complex64; 2]> = (0..products.len())
+            .map(|product| port.branch.amplitudes(state, self.size(), product))
             .map(|[voltage, current]| [voltage, port.impedance * current])
             .collect();
         let sizes = parts.iter().map(|[voltage, drop]| voltage.norm() + drop.norm());
         let least = QUIET * sizes.fold(0.0, f64::max);
-        let waves = parts[1..].iter().map(|[voltage, drop]| voltage - drop);
-        waves.map(|wave| if wave.norm() > least { wave } else { Complex64::ZERO }).collect()
+        let waves = parts.iter().map(|[voltage, drop]| voltage - drop);
+        let waves = products.iter().copied().zip(waves).skip(1);
+        waves.filter(|(_, wave)| wave.norm() > least).collect()
     }
 
     /// A load with a signal of its own is no load.
     fn check_load(&self, state: &State) -> SimResult<()> {
         let tolerance = self.prepared.circuit.circuit().options.vntol;
         let signals = self.emitted(&self.meters.load, state);
-        if signals.iter().all(|signal| signal.norm() <= tolerance) {
+        if signals.iter().all(|(_, signal)| signal.norm() <= tolerance) {
             return Ok(());
         }
         Err(PeriodicFailure::LoadHasSignal { name: self.request.load.clone() }.into())
@@ -263,49 +261,49 @@ impl<'a> Bench<'a> {
 
     fn available(&self) -> Option<f64> {
         let source = self.meters.source.as_ref()?;
-        Some(self.signal.first()?.norm_sqr() / (8.0 * source.impedance))
+        let (_, first) = self.signal.iter().find(|(product, _)| *product == [1, 0])?;
+        Some((first.norm_sqr() + self.second.norm_sqr()) / (8.0 * source.impedance))
     }
 
     /// The tuners at a place.
     fn tuners(&self, place: &Place) -> Vec<Tuner> {
-        let request = self.request;
-        let fixed = |reflection| value(reflection) * place.fixed;
-        let tuner = |port: &PortBranch, source: Vec<Complex64>, is_pulled: bool| {
+        let tuner = |port: &PortBranch, is_pulled: bool| {
             let own = port.branch.own.map(|entry| (entry, port.impedance));
             let nodes = port.branch.nodes.iter().map(|&(entry, _, factor)| (entry, factor));
-            let mut reflections = vec![fixed(request.other)];
-            if is_pulled {
-                let last = request.at_harmonics.iter().map(|(harmonic, _)| *harmonic).max();
-                reflections = vec![fixed(request.beyond); last.unwrap_or(1) as usize];
-                reflections[0] = place.reflection;
-                for &(harmonic, reflection) in &request.at_harmonics {
-                    reflections[harmonic as usize - 1] = fixed(reflection);
-                }
-            }
             Tuner {
                 row: port.branch.row,
                 arriving: nodes.chain(own).collect(),
-                fundamental: request.frequency,
-                source,
-                reflections,
-                beyond: if is_pulled { fixed(request.beyond) } else { Complex64::ZERO },
+                places: Arc::clone(&self.setting.order),
+                reflections: place.ports[usize::from(!is_pulled)].clone(),
+                lost_source: Vec::new(),
             }
         };
-        let is_load = request.pulled == PulledPort::Load;
-        let mut tuners = vec![tuner(&self.meters.load, Vec::new(), is_load)];
-        let sources = self.meters.source.iter();
-        tuners.extend(sources.map(|port| tuner(port, self.signal.clone(), !is_load)));
+        let is_load = self.request.pulled == PulledPort::Load;
+        let mut tuners = vec![tuner(&self.meters.load, is_load)];
+        tuners.extend(self.meters.source.iter().map(|port| {
+            let mut tuner = tuner(port, !is_load);
+            let passed = |product: Product| passed(tuner.reflections[self.setting.order[&product]]);
+            let lost =
+                |&(product, wave): &(Product, Complex64)| (product, wave * (1.0 - passed(product)));
+            let mut losses: Vec<_> = self.signal.iter().map(lost).collect();
+            if self.request.second.is_some() {
+                // The circuit has nothing of this tone, so what it "loses" is negative.
+                losses.push(([0, 1], -self.second * place.second * passed([0, 1])));
+            }
+            tuner.lost_source = losses;
+            tuner
+        }));
         tuners
     }
 
     /// Solves the circuit at a place, starting from the solution at another one.
     /// If that is too far, over places in between.
-    fn solve(&self, place: Place, from: &Solved) -> SimResult<Solved> {
+    fn solve(&self, place: &Place, from: &Solved) -> SimResult<Solved> {
         let mut state = from.state.clone();
         let (mut done, mut step) = (0.0, 1.0);
         loop {
             let next = f64::min(done + step, 1.0);
-            let near = from.place.towards(&place, next);
+            let near = from.place.towards(place, next);
             let mut circuit = self.prepared.circuit.with_tuners(self.tuners(&near));
             // Everything is new for each place, so that no result depends on what
             // a thread did before.
@@ -316,7 +314,7 @@ impl<'a> Bench<'a> {
             balance.drives = drives;
             let mut trial = state.clone();
             match balance.solve(&mut trial, &balance.circuit.full()) {
-                Ok(_) if next >= 1.0 => return self.finish(&mut balance, place, trial),
+                Ok(_) if next >= 1.0 => return self.finish(&mut balance, place.clone(), trial),
                 Ok(_) => {
                     (done, state) = (next, trial);
                     step *= 2.0;
@@ -335,11 +333,11 @@ impl<'a> Bench<'a> {
     fn finish(&self, balance: &mut Balance<'_>, place: Place, state: State) -> SimResult<Solved> {
         accuracy::check_digits(balance, &state)?;
         let accuracy = judge(balance, &state, &self.balance)?;
-        let reading = self.reading(place, &state, accuracy.as_ref());
+        let reading = self.reading(&place, &state, accuracy.as_ref());
         Ok(Solved { place, state, accuracy, reading })
     }
 
-    fn reading(&self, place: Place, state: &State, accuracy: Option<&Accuracy>) -> Reading {
+    fn reading(&self, place: &Place, state: &State, accuracy: Option<&Accuracy>) -> Reading {
         Reading {
             reflection: place.reflection,
             figures: self.meters.read(state, self.size()),
@@ -348,9 +346,9 @@ impl<'a> Bench<'a> {
     }
 
     /// Solves several places side by side. The results are in their order.
-    fn solve_all(&self, tasks: &[(Complex64, Arc<Solved>)]) -> Vec<SimResult<Solved>> {
-        let place = |reflection| Place { reflection, fixed: 1.0 };
-        tasks.par_iter().map(|(reflection, from)| self.solve(place(*reflection), from)).collect()
+    fn solve_all(&self, tasks: &[(Spot, Arc<Solved>)]) -> Vec<SimResult<Solved>> {
+        let place = |spot| self.setting.place(self.request, spot);
+        tasks.par_iter().map(|(spot, from)| self.solve(&place(spot), from)).collect()
     }
 }
 
@@ -373,8 +371,8 @@ impl Survey<'_> {
     /// The solution that the grid starts from: a match at the fundamental, with
     /// the fixed reflections if that can be solved.
     fn center(&self, first: Solved) -> SimResult<Arc<Solved>> {
-        let place = Place { reflection: Complex64::ZERO, fixed: 1.0 };
-        match self.bench.solve(place, &first) {
+        let place = self.bench.setting.place(self.bench.request, &Spot::new(Complex64::ZERO));
+        match self.bench.solve(&place, &first) {
             Ok(center) => Ok(Arc::new(center)),
             Err(SimError::Cancelled) => Err(SimError::Cancelled),
             Err(_) => Ok(Arc::new(first)),
@@ -384,11 +382,12 @@ impl Survey<'_> {
     /// Solves the points of the grid.
     fn grid(
         &mut self,
-        points: &[Complex64],
+        points: &[Spot],
         start: &Arc<Solved>,
         observer: &mut dyn Observer,
     ) -> SimResult<Vec<SimResult<Reading>>> {
-        let order = Order::new(points);
+        let places: Vec<Complex64> = points.iter().map(|spot| spot.reflection).collect();
+        let order = Order::new(&places);
         let mut results: Vec<Option<SimResult<Reading>>> = points.iter().map(|_| None).collect();
         let mut done = 0;
         // What the next group starts from: the solution of a point, or where it
@@ -399,7 +398,7 @@ impl Survey<'_> {
             for part in group.chunks(TOGETHER * rayon::current_num_threads().max(1)) {
                 let from = |at: usize| {
                     let parent = order.parents[at].and_then(|parent| last[parent].clone());
-                    (points[at], parent.unwrap_or_else(|| Arc::clone(start)))
+                    (points[at].clone(), parent.unwrap_or_else(|| Arc::clone(start)))
                 };
                 let tasks: Vec<_> = part.iter().map(|&at| from(at)).collect();
                 let solved = self.bench.solve_all(&tasks);
@@ -444,51 +443,65 @@ impl Survey<'_> {
     /// directions and with smaller and smaller steps. This needs no derivatives,
     /// which the output power of an amplifier does not have where the limit
     /// changes from that of the current to that of the voltage.
-    fn search(&mut self, region: &Region, observer: &mut dyn Observer) -> SimResult<Vec<Optimum>> {
-        let last = self.bench.request.search;
+    ///
+    /// The positions of a measured tuner have nothing between them, so the best of them
+    /// counts.
+    fn search(
+        &mut self,
+        region: Option<&Region>,
+        observer: &mut dyn Observer,
+    ) -> SimResult<Vec<Optimum>> {
         let mut found = Vec::new();
         for (at, goal) in Goal::ALL.into_iter().enumerate() {
-            let mut step = match &self.best[at] {
-                Some(best) => region.half_step(best.place.reflection),
-                None => continue,
+            let is_at_edge = match region {
+                Some(region) => self.improve(at, region)?,
+                None => false,
             };
-            let mut is_at_edge = false;
-            for _ in 0..MOST_ROUNDS {
-                let Some(best) = self.best[at].clone() else { break };
-                let here = best.place.reflection;
-                let around = |k: usize| {
-                    let turn = std::f64::consts::TAU * k as f64 / DIRECTIONS as f64;
-                    here + Complex64::from_polar(step, turn)
-                };
-                let mut places: Vec<Complex64> = (0..DIRECTIONS).map(around).collect();
-                is_at_edge = places.iter().any(|&place| !region.contains(place));
-                // Beyond the ends of the grid the search goes along them.
-                places.iter_mut().for_each(|place| *place = region.nearest(*place));
-                places.retain(|&place| region.contains(place) && !chart::is_same(place, here));
-                if last == 0.0 || step < last {
-                    break;
-                }
-                let tasks: Vec<_> =
-                    places.into_iter().map(|place| (place, Arc::clone(&best))).collect();
-                for result in self.bench.solve_all(&tasks) {
-                    match result {
-                        Ok(solved) => self.compare(&Arc::new(solved)),
-                        Err(SimError::Cancelled) => return Err(SimError::Cancelled),
-                        // The best point is one that has a steady state.
-                        Err(_) => {}
-                    }
-                }
-                let has_moved = self.best[at].as_ref().is_some_and(|now| !Arc::ptr_eq(now, &best));
-                if !has_moved {
-                    step *= 0.5;
-                }
-            }
             if let Some(best) = &self.best[at] {
                 found.push(Optimum { goal, reading: best.reading.clone(), is_at_edge });
             }
             observer.progress(&Progress::Fraction((at + 1) as f64 / Goal::ALL.len() as f64));
         }
         Ok(found)
+    }
+
+    /// The search for one goal. Returns whether it ends at the end of the grid.
+    fn improve(&mut self, goal: usize, region: &Region) -> SimResult<bool> {
+        let last = self.bench.request.search;
+        let mut is_at_edge = false;
+        let Some(best) = &self.best[goal] else { return Ok(false) };
+        let mut step = region.half_step(best.place.reflection);
+        for _ in 0..MOST_ROUNDS {
+            let Some(best) = self.best[goal].clone() else { break };
+            let here = best.place.reflection;
+            let around = |k: usize| {
+                let turn = std::f64::consts::TAU * k as f64 / DIRECTIONS as f64;
+                here + Complex64::from_polar(step, turn)
+            };
+            let mut places: Vec<Complex64> = (0..DIRECTIONS).map(around).collect();
+            is_at_edge = places.iter().any(|&place| !region.contains(place));
+            // Beyond the ends of the grid the search goes along them.
+            places.iter_mut().for_each(|place| *place = region.nearest(*place));
+            places.retain(|&place| region.contains(place) && !chart::is_same(place, here));
+            if last == 0.0 || step < last {
+                break;
+            }
+            let tasks: Vec<_> =
+                places.into_iter().map(|place| (Spot::new(place), Arc::clone(&best))).collect();
+            for result in self.bench.solve_all(&tasks) {
+                match result {
+                    Ok(solved) => self.compare(&Arc::new(solved)),
+                    Err(SimError::Cancelled) => return Err(SimError::Cancelled),
+                    // The best point is one that has a steady state.
+                    Err(_) => {}
+                }
+            }
+            let has_moved = self.best[goal].as_ref().is_some_and(|now| !Arc::ptr_eq(now, &best));
+            if !has_moved {
+                step *= 0.5;
+            }
+        }
+        Ok(is_at_edge)
     }
 }
 

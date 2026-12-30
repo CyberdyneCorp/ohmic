@@ -15,6 +15,8 @@ export interface Quantity {
   unit: string;
   /** What names its best place in the table `loadpullinfo`. */
   best: string;
+  /** Whether the lowest value is the best, as for what two tones make beside them. */
+  isLowestBest?: boolean;
 }
 
 /** The gain is best where the power is, as the source could always give the same. */
@@ -24,6 +26,9 @@ export const QUANTITIES: readonly Quantity[] = [
   { column: "power_gain", title: "Power gain", unit: "dB", best: "power_gain" },
   { column: "efficiency", title: "Efficiency", unit: "%", best: "efficiency" },
   { column: "pae", title: "Power-added efficiency", unit: "%", best: "pae" },
+  { column: "im3", title: "Third-order products", unit: "dBc", best: "im3", isLowestBest: true },
+  { column: "im5", title: "Fifth-order products", unit: "dBc", best: "im5", isLowestBest: true },
+  { column: "oip3_dbm", title: "Third-order intercept", unit: "dBm", best: "oip3" },
 ];
 
 /** Whether there are places on the chart; `.save` may have left them out. */
@@ -106,14 +111,19 @@ export interface Contour {
   lines: Line[];
 }
 
-/** Lines at round levels. All steps on the screen have the same levels. */
+/** 1, or -1 where low values are the good ones. */
+const signOf = ({ isLowestBest }: Quantity) => (isLowestBest ? -1 : 1);
+
+/** Lines at round levels from the best value on. All steps on the screen have the same levels. */
 export function contoursOf(scene: Scene, quantity: Quantity): { step: number; contours: Contour[] } {
   const { curves, curve, state } = scene;
-  const values = curves.flatMap((curve) => [...shownValues(curve, quantity)]);
+  const sign = signOf(quantity);
+  const values = curves.flatMap((curve) => Array.from(shownValues(curve, quantity), (value) => sign * value));
   const { step, levels } = levelsFor(values, state.smith.steps[quantity.unit === "%" ? "percent" : "decibel"]);
   const samples = samplesFor(curve, quantity);
   if (!samples?.surface.isDetermined) return { step, contours: [] };
-  const contours = levels.map((level) => {
+  const contours = levels.map((good) => {
+    const level = sign * good;
     const lines = curve.once(`contour ${quantity.column} ${level} ${failuresOf(curve)}`, () => contoursAt(samples, linear(quantity, level)));
     return { level, lines };
   });
@@ -169,7 +179,7 @@ export interface Optimum {
 export function optimumOf(curve: Curve, quantity: Quantity): Optimum | null {
   const { best } = quantity;
   const [re, im] = [summary(curve, `${best}_re`), summary(curve, `${best}_im`)];
-  const most = summary(curve, `${best}_max`);
+  const most = summary(curve, `${best}_${quantity.isLowestBest ? "min" : "max"}`);
   const available = summary(curve, "pavs");
   if (re !== null && im !== null && most !== null) {
     const levels: Record<string, number> = {
@@ -182,9 +192,11 @@ export function optimumOf(curve: Curve, quantity: Quantity): Optimum | null {
     }
   }
   const values = shownValues(curve, quantity);
-  const highest = values.reduce((most, value) => (value > most ? value : most), -Infinity);
-  const place = placesOf(curve)[values.indexOf(highest)];
-  return place && Number.isFinite(highest) ? { value: highest, place, isAtEdge: false, isSearched: false } : null;
+  const sign = signOf(quantity);
+  const highest = values.reduce((most, value) => (sign * value > most ? sign * value : most), -Infinity);
+  const value = sign * highest;
+  const place = placesOf(curve)[values.indexOf(value)];
+  return place && Number.isFinite(value) ? { value, place, isAtEdge: false, isSearched: false } : null;
 }
 
 /** The best place of another step, on the chart of the measured one. */

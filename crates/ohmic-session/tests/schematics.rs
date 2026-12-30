@@ -242,6 +242,24 @@ fn a_label_for_the_ground_only_is_the_ground_in_kicad() {
 }
 
 #[test]
+fn dc_can_stand_before_a_value_that_has_one() {
+    // KiCad makes `DC dc 3 SIN(...)` from the value `dc 3 SIN(...)`. Measured in ngspice.
+    let netlist = ".title KiCad schematic\nV1 a 0 DC dc 3 SIN(0 1 1k)\nR1 a 0 1\n.op\n.end\n";
+    let (_, table) = run_in(netlist, Dialect::Ngspice);
+    compare(&table, &[("v(a)", 3.0)], 1e-9);
+}
+
+#[test]
+fn statements_can_come_from_outside_of_the_netlist() {
+    let netlist = ".title KiCad schematic\nV1 a 0 1\nR1 a 0 {r}\n.end\n".to_owned();
+    let statements = vec![".param r=2".to_owned(), ".op".to_owned()];
+    let context = LoadContext { statements, ..LoadContext::default() };
+    let (session, loaded) = Session::parse_in("board.cir".into(), netlist, &[], context);
+    assert!(loaded.diagnostics.is_empty(), "{:?}", loaded.diagnostics);
+    compare(&simulate(&mut session.unwrap()), &[("i(v1)", -0.5)], 1e-9);
+}
+
+#[test]
 fn a_seventh_value_of_a_sine_is_left_out() {
     let netlist = |more: &str| {
         format!(
@@ -255,6 +273,8 @@ fn a_seventh_value_of_a_sine_is_left_out() {
     // It is a number of cycles in LTspice.
     assert!(load(&netlist("5 "), Dialect::Ltspice).0.is_none());
     compare(&run_in(&netlist(""), Dialect::Ngspice).1, &[("v(a)", 5.0)], 1e-6);
+    // Without a number of cycles the sine goes on.
+    compare(&run_in(&netlist("0 "), Dialect::Pspice).1, &[("v(a)", 5.0)], 1e-6);
 }
 
 /// The first error of a drawing with this element, with its help.
@@ -281,6 +301,12 @@ fn mistakes_of_a_drawing_say_what_to_change_there() {
             "the model `bc547` is not defined",
             "the simulation model of the symbol",
         ),
+        (
+            "Q1 a a 0 Q1.BC547",
+            "the model `q1.bc547` is not defined",
+            "KiCad writes this name when it cannot read the library of `q1`",
+        ),
+        ("/a /b 0", "there is no element type `/`", "such as `V__S1`"),
         ("XU1 a 0 LM358", "the subcircuit `lm358` is not defined", "a code block in Xschem"),
         ("2N1 a 0 D", "there is no element type `2`", "the reference of the part"),
         (

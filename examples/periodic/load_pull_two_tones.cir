@@ -1,0 +1,32 @@
+Load-pull with two tones
+* The amplifier of `load_pull.cir` with two weak tones, 10 MHz apart. Beside them it makes
+* products of the third order, at 990 MHz and 1.02 GHz, which fall into the channels of
+* others. For each of 25 loads harmonic balance finds the power, the efficiency and these
+* products. All harmonics and the difference of 10 MHz are shorted at the output.
+*
+* Expected: the most power of these loads, 32 mW, with 58 + j 18 ohms, but the least products,
+* 47 dB below the tones, with 185 - j 59 ohms.
+*
+* Try: ohmic run examples/periodic/load_pull_two_tones.cir
+* The simulator in the browser draws the contours; choose "Third-order products" there.
+
+V1 in 0 portnum 1 z0 50 pwr 0.5m freq 1g
+Cin in x 100p
+Lb x bias 100n
+Vbb bias 0 0.78
+Rb x b 5
+Q1 c b 0 power
+.model power npn(is=5e-16 bf=120 vaf=60 rb=3 rc=1 re=0.3 cje=1.5p cjc=0.6p
++ tf=8p itf=0.3 xtf=2 ikf=0.3 tr=20p)
+Lc vcc c 100n
+Vcc vcc 0 5
+Cout c out 100p
+V2 out 0 portnum 2 z0 50
+
+.loadpull V2 V1 rect 5 -0.4 0.6 5 -0.6 0.4 fund=1g f2=1.01g harmonics=7 gammah=(1,180)
++ gamma0=(1,180) search=0
+.meas loadpullinfo power find pout_max
+.meas loadpullinfo products find im3_min
+.meas loadpullinfo resistance find im3_r
+.meas loadpullinfo reactance find im3_x
+.end

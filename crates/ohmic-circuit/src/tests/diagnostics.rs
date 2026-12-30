@@ -350,6 +350,23 @@ fn every_element_that_the_models_reject_is_reported() {
 }
 
 #[test]
+fn a_rejected_transistor_does_not_blame_the_coils() {
+    let found = |model: &str| -> Vec<(&str, String)> {
+        let text = format!(
+            "title\nK1 L1 L2 0.9\nL1 a 0 1m\nL2 b 0 1m\nR1 b 0 1\nV1 a 0 1\nQ1 a a 0 q\n\
+             .model q npn({model})\n"
+        );
+        let loaded = load(PathBuf::from("x.cir"), text.clone(), &[]);
+        let marked = |span: Span| text[span.start as usize..span.end as usize].to_owned();
+        loaded.diagnostics.iter().map(|found| (found.code, marked(found.span))).collect()
+    };
+    assert_eq!(found("bogus=1"), [("E0614", "Q1 a a 0 q".to_owned())]);
+    // What the data sheet of a transistor says has no effect.
+    let ignored = ["bvcbo", "bvbe"].map(|name| ("W0601", name.to_owned()));
+    assert_eq!(found("bvcbo=50 bvbe=5"), ignored);
+}
+
+#[test]
 fn ratings_and_data_sheet_entries_are_warnings_where_they_stand() {
     let text = "title\nV1 a 0 1\nX1 a sub\nX2 a sub\nC1 a 0 1n bv_max=16\n.subckt sub a\n\
                 D1 a 0 dx\n.model dx d(is=1e-14 mfg=OnSemi rth0=3 bv_max=60)\n.ends\n\

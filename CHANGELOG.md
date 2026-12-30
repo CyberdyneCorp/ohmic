@@ -7,17 +7,39 @@ the crates. All crates have the same version.
 
 ### Added
 
+- Schematics of KiCad 7, 8 and 9 without an export: `ohmic run`, `check` and `sweep` take `board.kicad_sch` with its sheets, buses, simulation models, texts and the
+  analyses of its workbook, and `ohmic netlist` writes the netlist. Messages name the symbol and the sheet. The page in the browser opens these files, too. See
+  [the guide](docs/guide/schematics.md#kicad).
+- `--add STATEMENT` adds a line such as `.tran 1u 10m` to a netlist, for `run`, `check` and `sweep`.
+- `drive=off` keeps an output of an IBIS file off.
+- For programs in Rust: the crate `ohmic-kicad`, and `ohmic_session::schematic`. In a page, `convertSchematic` makes the netlist of a schematic.
+- `.loadpull` with two tones (`f2`): the products of the third and fifth order beside them, the intercept, and the load with the least products, also with a load of its own
+  at the difference of the tones (`gamma0`). Tuners from Touchstone files, for the harmonics (`tuner`) or as measured positions (`files`). See
+  [the guide](docs/guide/analyses.md#two-tones).
+- Transmission lines and models with `absdelay` in `.pss`, `.pnoise` and `.hb` with `osc`, by harmonic balance, and in `.pnoise` with two tones. The noise of lossy lines counts.
+- `.pnoise` with `harmonics` and one tone finds the steady state by harmonic balance, also for oscillators.
+- `.pac` and `.pxf` find small signals around a steady state by harmonic balance: the gain of a mixer over the frequency, and how much of every source, such as a supply, reaches an output.
+  See [the guide](docs/guide/analyses.md#small-signals-around-a-steady-state).
+- `.env` follows the envelopes of modulated signals by harmonic balance, without a step for each period of the carrier: the envelope of each harmonic, the spectrum
+  around the carrier, the power in the neighbouring channels and the error of the symbols. See [the guide](docs/guide/analyses.md#modulated-signals).
+- The source `vmrf` makes a carrier with BPSK or QPSK and the usual filters, in every analysis over time. See [the guide](docs/guide/netlist.md#digital-modulation).
 - `.cell` of `ohmic characterize` has `footprint=`, and tie cells, which have no inputs, can be characterized.
 - `tools/compare_openroad.py` takes a counter through OpenROAD and compares wires, delays and power. See [layout](docs/guide/layout.md#a-file-from-openrcx) and
   [cells](docs/guide/characterization.md#in-openroad).
 
 ### Changed
 
+- A voltage or current source with the word `DC` twice, as KiCad writes `DC dc 0`, runs. Messages explain other lines that KiCad exports wrongly.
+- MOSFETs of level 7 are BSIM3 in the dialect `pspice`.
+- For programs in Rust: `Steady` of shooting has the field `is_examined`, which tells whether its multipliers are known.
+- For programs in Rust: `AnalysisSpec` has the cases `Envelope`, `PeriodicAc` and `PeriodicTransfer`, `Waveform` the case `Modulated`, `PeriodicFailure` the cases `SignalTooFast` and `NoSmallSignal`, and `EvalContext` the field `slow_time`.
+- For programs in Rust: `PullRequest` has `places` in place of `chart`, `first` and `second`, and its new field `second` is the second tone.
 - Energies in Liberty files that depend on the state have no table for any state beside them. OpenSTA added it, which gave a flip-flop at rest with a running clock more than twice its power.
 - `ohmic compare-lib` compares a table for both directions, for any state or for a state that the new file divides with what the tables of single states give.
 
 ### Fixed
 
+- An error in one element no longer gives further errors about the couplings of its coils.
 - The delays of an exclusive or for any state have a table for each direction in Liberty files. With one for both, OpenSTA gave edges the delay of the slower direction.
 - `default_fanout_load` of Liberty files is 1. OpenSTA warned about 0.
 - `.parasitics` no longer reports every supply pin when the test bench ties an input of the block to the supply or the supply is a `.global` node, nor transistors and instances outside of `instance`.

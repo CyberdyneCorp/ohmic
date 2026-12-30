@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use ohmic_base::{CancelToken, SimError, SimResult};
 use ohmic_session::{BatchSettings, Session};
@@ -186,7 +187,17 @@ fn compare(path: &Path) {
 fn the_examples_give_what_the_session_computes() {
     let decks = examples();
     assert!(decks.len() > 10);
-    decks.iter().for_each(|deck| compare(deck));
+    // A few decks take minutes in a debug build, so that several run at the same time.
+    let next = AtomicUsize::new(0);
+    std::thread::scope(|scope| {
+        for _ in 0..4 {
+            scope.spawn(|| {
+                while let Some(deck) = decks.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    compare(deck);
+                }
+            });
+        }
+    });
 }
 
 #[test]

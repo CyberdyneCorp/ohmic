@@ -47,6 +47,7 @@ Dependencies point down only.
 | 3 | `ohmic-tcad` | Devices simulated from their doping, as in CIDER: [design](../crates/ohmic-tcad/DESIGN.md). Diodes and bipolar transistors in one and two dimensions, and MOSFETs |
 | 4 | `ohmic-parasitics` | Resistors and capacitors of a layout from DSPF and SPEF, and their reduction |
 | 3 | `ohmic-ibis` | IBIS files of digital chips, and the buffers behind their pins: [design](../crates/ohmic-ibis/DESIGN.md) |
+| 3 | `ohmic-kicad` | Schematics of KiCad, turned into netlists: [design](../crates/ohmic-kicad/DESIGN.md) |
 | 4 | `ohmic-circuit` | Parameters, subcircuits, model lookup, compiled circuit |
 | 5 | `ohmic-engine` | Newton, integration, analyses |
 | 6 | `ohmic-rf` | Periodic steady state by shooting and by harmonic balance |
@@ -351,17 +352,24 @@ simulation checks, and voltages and charges on the drawings. Comments in the Mar
 
 ### KiCad and IBIS
 
-Milestone M9. The first step of KiCad is built, together with [netlists of Xschem](guide/schematics.md). Each step is useful without the next one.
+Milestone M9. The first two steps of KiCad are built, see [the guide](guide/schematics.md#kicad). Each step is useful without the next one.
 
 *KiCad.* Its simulator uses ngspice as a library, so whoever draws a board there cannot choose Ohmic. The source of KiCad is under the GPL and is not read; the
 documents of its file formats and its programs are enough.
 
 1. Done: the netlists that KiCad exports for SPICE run as they are, with `/gnd` as ground, its names of nets, and the models that its symbols
-   bring along. They need no dialect of their own: they are netlists for ngspice, and the title on the first line tells them apart. Tested with netlists that others
-   published and one written by hand. Open: a test with drawings of our own for each kind of model that the symbol editor offers, which needs KiCad.
-2. `ohmic run board.kicad_sch` reads the schematic itself, with its sheets, the simulation fields of its symbols and the analyses in its texts. Messages name
-   the symbol and the sheet. What cannot be simulated is an error or a warning. The page in the browser opens such files, too.
-3. Results at the place where the board is drawn. To study first: what a plugin of KiCad can do, and whether Ohmic can start from there.
+   bring along. They need no dialect of their own: they are netlists for ngspice, and the title on the first line tells them apart. The demos of KiCad 9.0.7 and drawings of our own
+   for each kind of model of the symbol editor were [exported and compared](guide/schematics.md#how-it-was-compared) with ngspice 47.
+2. Done: `ohmic run board.kicad_sch` reads the schematic itself, with its sheets, the simulation fields of its symbols, and the analyses in its texts and in the workbook. Messages name
+   the symbol and the sheet. What cannot be simulated is an error or a warning. The page in the browser opens such files, too. `tools/compare_kicad.py` checks the netlists against
+   those of KiCad and is to be repeated with KiCad 10. Open: libraries inside the drawing, and differential pins of IBIS files.
+3. Results at the place where the board is drawn. Studied, not built:
+   - Plugins of KiCad 9 and 10 speak to the running program through its [IPC interface](https://dev-docs.kicad.org/en/apis-and-binding/ipc-api/for-addon-developers/), which has only the board editor there. The documents promise the
+     schematic editor for KiCad 11. A plugin is a Python package or any program with a `plugin.json`, so `ohmic` could be one.
+   - KiCad can show voltages and currents on the drawing, but only those of the operating point of its own simulator. We found no documented way to hand it other numbers.
+   - What works today: the schematic editor starts an external simulator after an export of the netlist (`ohmic run "%I"`), and a list of parts can start any program. Neither gets an answer back into the drawing.
+   - So the next step is outside KiCad: `ohmic` or the page in the browser watches the saved `.kicad_sch`, simulates after each save, and shows the results with the names of the nets. A plugin
+     that writes voltages beside the wires has to wait for KiCad 11.
 4. Ohmic in place of the ngspice library inside KiCad. This needs an interface for C, thus a crate with `unsafe`, which the owner has not decided. Xschem and
    Qucs-S would gain from it, too.
 
@@ -391,7 +399,7 @@ OpenROAD builds digital chips, and Ohmic simulates. It is connected to them and 
    the test drawings of three PDKs. Open: the diode parameter `rsw` of IHP, and `reset` in scripts, which reads the models of a PDK again each time.
 3. **Parasitics from the layout, and speed on large circuits** (M12). Netlists that Magic and KLayout extract, files in DSPF and SPEF, and a reduction of
    their resistors and capacitors with a known error are [done](guide/layout.md) ([design](../crates/ohmic-parasitics/DESIGN.md)). A counter of 72 cells with its wires from OpenRCX takes
-   Ohmic about four times as long as ngspice, so M12 is not reached. Open: loading and solving with
+   Ohmic about four times as long as ngspice, and its time steps alone more than six times, so M12 is not reached. Open: loading and solving with
    less time and memory at 100 000 parts, [where the time goes](performance.md#parasitics-of-a-layout), and what the
    [guide](guide/layout.md#what-is-missing) lists.
 4. **Characterising logic cells** (M12, [done](guide/characterization.md)). Delays, slopes, energy and setup and hold times of a cell over loads and slopes, written as a Liberty file and compared
@@ -405,16 +413,17 @@ analyses for the jitter of clocks, aging, voltage drop and electromigration. Com
 
 ### Harmonic balance and load-pull: what is open
 
-`.hb` with one and two tones, `.pss`, `.pnoise` and load-pull work ([design](../crates/ohmic-rf/DESIGN.md)). Milestone M10 has what they lack, in this order:
+`.hb` with one and two tones, `.pss`, `.pnoise`, load-pull, small signals between harmonics and modulated signals work ([design](../crates/ohmic-rf/DESIGN.md)). Milestone M10 has what they lack, in this order:
 
-1. Transfer functions between harmonics, `.pac` and `.pxf`: the gain of a mixer over the frequency, and how much of a supply reaches the output. The
-   equations for noise have them already.
-2. Load-pull with two tones, for intermodulation, and tuners whose S-parameters come from files.
-3. Transmission lines in `.pss`, `.pnoise` and oscillators, and in noise with two tones.
+1. Transfer functions between harmonics, `.pac` and `.pxf`, are done ([guide](guide/analyses.md#small-signals-around-a-steady-state)). Open: oscillators, and S-parameters between harmonics.
+2. Load-pull with two tones and tuners from files are done ([guide](guide/analyses.md#two-tones)). Open: the losses of a tuner and values between two measured tuner positions.
+3. Transmission lines in `.pss`, `.pnoise` and oscillators, and in noise with two tones, are done by harmonic balance ([guide](guide/analyses.md#noise-by-harmonic-balance)). Open:
+   the stability of such a state.
 4. Harmonic balance for circuits with sharp edges in many places, such as dividers and long chains of inverters. Its linear solver needs a preconditioner
    that knows how the matrix changes over time. Shooting for circuits with thousands of charges belongs here, too.
 5. Two tones in oscillators, and more than two tones. Whether a state found by `.hb` is stable.
-6. Modulated signals: harmonics whose size changes slowly, so that a radio signal needs no step for each period of its carrier.
+6. Modulated signals are done ([guide](guide/analyses.md#modulated-signals)). Open: other kinds of modulation than BPSK and QPSK, oscillators whose frequency a slow signal moves,
+   transmission lines, and noise.
 
 ngspice 47 has none of these, so the proof is theory, long transient analyses, and both methods against each other.
 

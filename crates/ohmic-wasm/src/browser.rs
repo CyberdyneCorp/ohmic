@@ -9,7 +9,7 @@ use serde::Serialize;
 use serde_wasm_bindgen::Serializer;
 use wasm_bindgen::prelude::*;
 
-use crate::{Column, Event, Host, Request};
+use crate::{Column, Drawing, Event, Host, Request};
 
 #[wasm_bindgen]
 extern "C" {
@@ -51,6 +51,13 @@ pub fn check(request: JsValue) -> Result<JsValue, JsError> {
 pub fn outline(request: JsValue) -> Result<JsValue, JsError> {
     let request: Request = serde_wasm_bindgen::from_value(request)?;
     Ok(plain(&crate::outline(&request))?)
+}
+
+/// Makes the netlist of a schematic of `KiCad`. Takes `{ files }` and returns a conversion.
+#[wasm_bindgen(js_name = convertSchematic)]
+pub fn convert_schematic(drawing: JsValue) -> Result<JsValue, JsError> {
+    let drawing: Drawing = serde_wasm_bindgen::from_value(drawing)?;
+    Ok(plain(&crate::convert(&drawing))?)
 }
 
 /// Runs a netlist and calls `listener` with every event.

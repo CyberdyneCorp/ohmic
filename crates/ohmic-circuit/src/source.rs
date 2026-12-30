@@ -21,6 +21,7 @@ use crate::lay::Extracted;
 use crate::modules::{ModuleFile, is_digital, is_mixed};
 use crate::outside::ModelFile;
 use crate::report::Reports;
+use crate::schematic;
 use crate::verilog;
 
 /// What to do instead of loading compiled models.
@@ -134,8 +135,8 @@ impl Sources {
         self.files.first().and_then(|main| main.path.parent()).unwrap_or(Path::new(""))
     }
 
-    /// Adds statements that a script gave, as if they ended the netlist.
-    pub(crate) fn append(&mut self, statements: &[String], reports: &mut Reports) {
+    /// Adds statements as if they ended the netlist. `name` says where they come from.
+    pub(crate) fn append(&mut self, name: &str, statements: &[String], reports: &mut Reports) {
         let file = self.files.len();
         let text = statements.join("\n");
         let split = split_cards(SourceId(file as u32), &text, false, self.dialect);
@@ -143,7 +144,7 @@ impl Sources {
         let places = 0..split.cards.len();
         self.order.extend(places.map(|card| Place { file, card, library: None }));
         self.contents.push(Contents { cards: split.cards, ..Contents::default() });
-        self.files.push(SourceFile { path: PathBuf::from("<script>"), text });
+        self.files.push(SourceFile { path: PathBuf::from(name), text });
     }
 
     /// Drops the statements that ask for an analysis.
@@ -167,6 +168,7 @@ impl Sources {
                     | ".hb"
                     | ".pnoise"
                     | ".loadpull"
+                    | ".env"
             )
         });
     }
@@ -210,6 +212,14 @@ pub(crate) fn read(
     context: &LoadContext,
     reports: &mut Reports,
 ) -> Sources {
+    let is_drawing = schematic::is_schematic(&path) && text.len() as u64 <= MAX_BYTES;
+    let (path, text, drawing) = if is_drawing {
+        let mut drawing = schematic::netlist(&path, text, context, false);
+        let text = std::mem::take(&mut drawing.text);
+        (schematic::name_of_netlist(&path), text, Some(drawing))
+    } else {
+        (path, text, None)
+    };
     let mut reader = Reader {
         reports,
         sources: Sources {
@@ -229,6 +239,7 @@ pub(crate) fn read(
             dialect: context
                 .dialect
                 .or_else(|| written_dialect(&text))
+                .or_else(|| drawing.as_ref()?.dialect)
                 .unwrap_or(context.usual_dialect),
             early: Early::default(),
         },
@@ -250,7 +261,13 @@ pub(crate) fn read(
         reader.sources.files.push(SourceFile { path, text: String::new() });
         return reader.sources;
     }
+    if let Some(drawing) = &drawing {
+        reader.reports.set_origins(drawing.origins.clone());
+    }
     let main = reader.add(path, identity, text, true);
+    if let Some(drawing) = drawing {
+        reader.drawing(drawing);
+    }
     reader.expand(main, None);
     reader.models_at_hand();
     reader.early_commands();
@@ -278,6 +295,18 @@ struct Reader<'a> {
 }
 
 impl Reader<'_> {
+    /// Adds the files of a drawing, whose netlist was added before, and what there is to say
+    /// about them.
+    fn drawing(&mut self, drawing: schematic::Netlist) {
+        for file in schematic::sources(drawing.files) {
+            self.sources.files.push(file);
+            self.sources.contents.push(Contents::default());
+        }
+        drawing.diagnostics.into_iter().for_each(|diagnostic| self.reports.push(diagnostic));
+        // Names can be missing because their symbols are.
+        self.reports.ignore_missing_names |= self.reports.has_errors();
+    }
+
     /// Reads what scripts set before the netlist, and adds the bridges that they describe.
     fn early_commands(&mut self) {
         let (mut early, mut texts, problems) = Early::read(&self.sources.script);

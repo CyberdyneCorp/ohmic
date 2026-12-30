@@ -123,6 +123,11 @@ impl Grid {
         self.frequencies.iter().zip(product).map(|(f, factor)| f * f64::from(factor)).sum()
     }
 
+    /// The frequency of each tone.
+    pub(crate) fn tones(&self) -> impl Iterator<Item = f64> {
+        self.frequencies.iter().copied()
+    }
+
     /// How many times each tone has. A single tone has one of the second.
     #[must_use]
     pub const fn counts(&self) -> [usize; 2] {

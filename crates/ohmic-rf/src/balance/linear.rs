@@ -10,11 +10,13 @@ use rayon::prelude::*;
 use super::newton::largest;
 use super::transform::Transform;
 use crate::circuit::{PeriodicCircuit, Sample};
-use crate::spectrum::Grid;
+use crate::spectrum::{Grid, Product};
 
 /// A change of a derivative over time that counts, as a share of its size. An
 /// entry that does not change couples no two products.
 const VARIES: f64 = 1e-14;
+/// The step of a frequency, as a share of it, for the derivative of a line.
+const FREQUENCY_STEP: f64 = 1e-4;
 /// Products of entries and times above which several threads help.
 const WORTH_SHARING: usize = 1 << 15;
 
@@ -25,8 +27,11 @@ const WORTH_SHARING: usize = 1 << 15;
 #[derive(Clone, Debug)]
 pub(super) struct Harmonics {
     pub(super) transform: Transform,
+    pub(super) products: Vec<Product>,
     /// Angular frequency of every product.
     pub(super) omegas: Vec<f64>,
+    /// What `d/dt` of the amplitudes adds for each charge, in 1/s, where they change slowly.
+    pub(super) growth: f64,
     /// The sizes of all signals, or nothing if they are the usual ones.
     ///
     /// Two signals share a transform, so each gets the rounding errors of the other. A
@@ -44,7 +49,14 @@ impl Harmonics {
             sizes.clear();
         }
         let transform = Transform::new(grid);
-        let mut harmonics = Self { transform, omegas: Vec::new(), sizes, is_apart: false };
+        let mut harmonics = Self {
+            transform,
+            products: grid.products().to_vec(),
+            omegas: Vec::new(),
+            growth: 0.0,
+            sizes,
+            is_apart: false,
+        };
         harmonics.retune(grid);
         harmonics
     }
@@ -106,6 +118,10 @@ impl Harmonics {
     /// Adds `d/dt` of the charges to the currents, both by component.
     pub(super) fn add_rate(&self, currents: &mut [f64], charges: &[f64]) {
         let size = self.transform.components();
+        if self.growth != 0.0 {
+            let each = currents.iter_mut().zip(charges);
+            each.for_each(|(current, charge)| *current += self.growth * charge);
+        }
         let signals = currents.chunks_exact_mut(size).zip(charges.chunks_exact(size));
         for (currents, charges) in signals {
             let pairs = currents[1..].as_chunks_mut::<2>().0.iter_mut();
@@ -176,7 +192,27 @@ pub(super) struct Linearised {
     /// Those of the charge.
     pub(super) capacitances: Vec<f64>,
     /// What transmission lines add to entries, for each product.
-    pub(super) dispersion: Vec<Vec<(Place, Complex64)>>,
+    pub(super) dispersion: Vec<Added>,
+}
+
+/// What is added to entries of the matrix at one product.
+type Added = Vec<(Place, Complex64)>;
+
+/// What transmission lines add for each product, at its frequency after `shifted`.
+fn dispersion(
+    circuit: &PeriodicCircuit,
+    harmonics: &Harmonics,
+    shifted: impl Fn(f64) -> f64,
+) -> Vec<Added> {
+    let starts = &circuit.matrix().pattern().column_starts;
+    let place = |(entry, value)| {
+        let column = starts.partition_point(|&start| start <= entry) - 1;
+        (Place { entry, column }, value)
+    };
+    let of_product = |(&product, &omega): (&Product, &f64)| {
+        circuit.dispersion(product, shifted(omega)).into_iter().map(place).collect()
+    };
+    harmonics.products.iter().zip(&harmonics.omegas).map(of_product).collect()
 }
 
 impl Linearised {
@@ -188,15 +224,8 @@ impl Linearised {
                 rows[pattern.rows[entry] as usize].push(Place { entry, column });
             }
         }
-        let of_product = |&omega: &f64| {
-            let place = |(entry, value)| {
-                let column = pattern.column_starts.partition_point(|&start| start <= entry) - 1;
-                (Place { entry, column }, value)
-            };
-            circuit.dispersion(omega).into_iter().map(place).collect()
-        };
         Self {
-            dispersion: harmonics.omegas.iter().map(of_product).collect(),
+            dispersion: dispersion(circuit, &harmonics, |omega| omega),
             harmonics,
             rows,
             varying: vec![None; pattern.entry_count()],
@@ -204,6 +233,30 @@ impl Linearised {
             conductances: Vec::new(),
             capacitances: Vec::new(),
             pattern: pattern.clone(),
+        }
+    }
+
+    /// Takes over the frequencies of the grid, also for transmission lines.
+    pub(super) fn retune(&mut self, circuit: &PeriodicCircuit, grid: &Grid) {
+        self.harmonics.retune(grid);
+        if self.has_dispersion() {
+            self.dispersion = dispersion(circuit, &self.harmonics, |omega| omega);
+        }
+    }
+
+    /// Adds the derivative of [`add_dispersion`](Self::add_dispersion) by the logarithm of the
+    /// only fundamental frequency.
+    pub(super) fn add_dispersion_rate(
+        &self,
+        circuit: &PeriodicCircuit,
+        rate: &mut [f64],
+        components: &[f64],
+    ) {
+        for (side, factor) in [(1.0, 0.5 / FREQUENCY_STEP), (-1.0, -0.5 / FREQUENCY_STEP)] {
+            let shifted = |omega| omega * (1.0 + side * FREQUENCY_STEP);
+            let mut added = dispersion(circuit, &self.harmonics, shifted);
+            added.iter_mut().flatten().for_each(|(_, value)| *value *= factor);
+            self.add_entries(&added, rate, components);
         }
     }
 
@@ -215,9 +268,13 @@ impl Linearised {
     /// Adds what transmission lines do beyond their equations at rest to the
     /// currents of `components`.
     pub(super) fn add_dispersion(&self, currents: &mut [f64], components: &[f64]) {
+        self.add_entries(&self.dispersion, currents, components);
+    }
+
+    fn add_entries(&self, added: &[Added], currents: &mut [f64], components: &[f64]) {
         let size = self.harmonics.transform.components();
         // Nothing is added to the constant part.
-        for (product, entries) in self.dispersion.iter().enumerate().skip(1) {
+        for (product, entries) in added.iter().enumerate().skip(1) {
             let at = 2 * product - 1;
             for &(Place { entry, column }, factor) in entries {
                 let signal = &components[column * size + at..];

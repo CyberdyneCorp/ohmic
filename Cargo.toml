@@ -27,6 +27,7 @@ ohmic-tcad = { version = "0.2.0", path = "crates/ohmic-tcad" }
 ohmic-syntax = { version = "0.2.0", path = "crates/ohmic-syntax" }
 ohmic-parasitics = { version = "0.2.0", path = "crates/ohmic-parasitics" }
 ohmic-ibis = { version = "0.2.0", path = "crates/ohmic-ibis" }
+ohmic-kicad = { version = "0.2.0", path = "crates/ohmic-kicad" }
 ohmic-circuit = { version = "0.2.0", path = "crates/ohmic-circuit" }
 ohmic-engine = { version = "0.2.0", path = "crates/ohmic-engine" }
 ohmic-rf = { version = "0.2.0", path = "crates/ohmic-rf" }

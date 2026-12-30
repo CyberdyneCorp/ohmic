@@ -1191,6 +1191,7 @@ dependencies = [
  "ohmic-hicum",
  "ohmic-hisim",
  "ohmic-ibis",
+ "ohmic-kicad",
  "ohmic-models",
  "ohmic-parasitics",
  "ohmic-syntax",
@@ -1287,6 +1288,15 @@ dependencies = [
  "ohmic-device",
  "ohmic-models",
  "proptest",
+]
+
+[[package]]
+name = "ohmic-kicad"
+version = "0.2.0"
+dependencies = [
+ "ohmic-base",
+ "proptest",
+ "serde_json",
 ]
 
 [[package]]

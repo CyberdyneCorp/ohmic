@@ -1,0 +1,28 @@
+.title KiCad schematic
+.tran 5u 4m
+.ac dec 20 10 1Meg
+.meas ac gain max vm(/left)
+.print tran v(/left) v(/right)
+.print ac vdb(/left)
+C101 /left/in Net-_Q101-B_ 1u
+C102 Net-_Q101-C_ /left 10u
+C201 /right/in Net-_Q201-B_ 1u
+C202 Net-_Q201-C_ /right 10u
+.model __Q101 NPN is=2e-14 bf=300 vaf=80 rb=100 cje=10p cjc=4p tf=0.4n
+Q101 Net-_Q101-C_ Net-_Q101-B_ Net-_Q101-E_ __Q101
+.model __Q201 NPN is=2e-14 bf=300 vaf=80 rb=100 cje=10p cjc=4p tf=0.4n
+Q201 Net-_Q201-C_ Net-_Q201-B_ Net-_Q201-E_ __Q201
+R101 +12V Net-_Q101-B_ 68k
+R102 Net-_Q101-B_ GND 12k
+R103 +12V Net-_Q101-C_ 4.7k
+R104 Net-_Q101-E_ GND 1k
+R105 /left GND 10k
+R201 +12V Net-_Q201-B_ 68k
+R202 Net-_Q201-B_ GND 12k
+R203 +12V Net-_Q201-C_ 4.7k
+R204 Net-_Q201-E_ GND 1k
+R205 /right GND 10k
+V1 +12V GND DC 12
+V2 /left/in GND DC 0 SIN( 0 100m 1k ) AC 1
+V3 /right/in GND DC 0 SIN( 0 50m 3k )
+.end

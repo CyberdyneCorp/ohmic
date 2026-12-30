@@ -83,6 +83,7 @@
 
 .editor-notice p {
   flex: 1 1 14rem;
+  overflow-wrap: anywhere;
 }
 
 /* Tabs are cut from the same paper as the text. */

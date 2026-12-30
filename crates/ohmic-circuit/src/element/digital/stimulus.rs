@@ -127,7 +127,7 @@ impl Elaborator {
             _ => None,
         };
         let message = match words {
-            Some((width, format)) if width == format.iter().sum() && width <= WIDEST => {
+            Some((width, format)) if width == format.iter().sum::<usize>() && width <= WIDEST => {
                 return Some((Format(format), rest));
             }
             Some((width, _)) if width > WIDEST => {

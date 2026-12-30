@@ -1,0 +1,25 @@
+Ripple of a supply beside a carrier
+* An amplifier for 100 MHz, driven hard. Ripple of its supply changes the size of the carrier,
+* and so stands on both sides of it. .pxf finds how much of each source reaches the output
+* beside the first harmonic: input=0 is the ripple itself, at the frequency of the table.
+*
+* Expected: 1 V of slow ripple on Vcc makes 0.322 V beside the carrier. This is half of what .hb
+* finds for the change of the carrier per volt, 0.644, as each side has a half. The bias
+* reaches the carrier with 10.5, over 30 times as much.
+*
+* Try: ohmic run examples/periodic/supply_ripple.cir
+
+Vcc vcc 0 5
+Vbias vb 0 0.7
+Vin in vb sin(0 0.25 100meg)
+Rb in b 50
+Q1 c b 0 power
+.model power npn(is=1f bf=80 vaf=60 rb=5 rc=0.5 cje=4p cjc=1p tf=20p)
+Lc vcc c 100n
+Cc c 0 24.33p
+Rl c 0 200
+.pxf v(c) dec 10 10k 100meg fund=100meg harmonics=12 harmonic=1 input=0
+.print pxf tf_vcc tf_vbias
+.meas pxf slow find mag(tf_vcc) at=10k
+.meas pxf bias find mag(tf_vbias) at=10k
+.end

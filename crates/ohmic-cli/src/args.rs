@@ -24,6 +24,8 @@ pub(crate) enum Command {
     Run(RunArgs),
     /// Report errors and warnings in a netlist without simulating it.
     Check(CheckArgs),
+    /// Write the netlist of a schematic of KiCad (`.kicad_sch`).
+    Netlist(NetlistArgs),
     /// Run a netlist over parameter values, corners or random variations.
     Sweep(SweepArgs),
     /// Check the limits of a specification over corners, other values and random samples.
@@ -76,6 +78,22 @@ pub(crate) enum Device {
     Gpu,
     /// Whatever benchmarks have shown to be faster.
     Auto,
+}
+
+/// Options of `netlist`.
+#[derive(Debug, Args)]
+pub(crate) struct NetlistArgs {
+    /// First sheet of the schematic, a `.kicad_sch` file.
+    pub(crate) schematic: PathBuf,
+    /// Write to this file. In another folder than the schematic it names libraries by their whole
+    /// path.
+    #[arg(short, long, value_name = "FILE")]
+    pub(crate) output: Option<PathBuf>,
+    /// List the nets with the pins of all symbols instead, also of those without a model.
+    #[arg(long)]
+    pub(crate) nets: bool,
+    #[command(flatten)]
+    pub(crate) messages: Messages,
 }
 
 /// Options that `run` and `sweep` share.
@@ -145,6 +163,10 @@ pub(crate) struct Language {
     /// needs [default: `.spiceinit` beside the netlist, if there is one].
     #[arg(long, value_name = "FILE")]
     pub(crate) spiceinit: Option<PathBuf>,
+    /// Add a statement at the end of the netlist, such as `--add ".tran 1u 10m"`. Repeat for each
+    /// one.
+    #[arg(long, value_name = "STATEMENT")]
+    pub(crate) add: Vec<String>,
 }
 
 /// Options about warnings.
@@ -243,8 +265,14 @@ pub(crate) enum Analysis {
     Hb,
     /// Noise around a periodic steady state.
     Pnoise,
+    /// Small signals around a periodic steady state.
+    Pac,
+    /// Transfer of small signals from every source around a periodic steady state.
+    Pxf,
     /// Load-pull and source-pull.
     Loadpull,
+    /// Envelopes of modulated signals.
+    Env,
 }
 
 impl Analysis {
@@ -264,7 +292,10 @@ impl Analysis {
             Self::Pss => "pss",
             Self::Hb => "hb",
             Self::Pnoise => "pnoise",
+            Self::Pac => "pac",
+            Self::Pxf => "pxf",
             Self::Loadpull => "loadpull",
+            Self::Env => "env",
         }
     }
 }
