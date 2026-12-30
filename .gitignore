@@ -8,3 +8,6 @@ __pycache__/
 
 # ngspice writes these beside its BSIM models.
 /b*check.log
+
+# The test bench of the SAR converter writes this.
+/examples/sar_adc_results.csv

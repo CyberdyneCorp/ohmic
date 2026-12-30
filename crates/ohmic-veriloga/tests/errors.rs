@@ -172,7 +172,7 @@ fn what_is_missing_is_refused_by_its_name() {
         ("real x; analog x = zi_nd(1);", "zi_nd"),
         ("real x; analog x = ac_stim(\"ac\");", "ac_stim"),
         ("real x; analog @(absdelta(V(a), 1)) x = 1;", "absdelta"),
-        ("real x; analog x = $random;", "$random"),
+        ("real x; analog x = $urandom;", "$urandom"),
         ("analog $fopen(\"f\");", "$fopen"),
         ("real x; analog x = $table_model(1);", "$table_model"),
         ("genvar i;", "genvar"),

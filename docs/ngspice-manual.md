@@ -14,9 +14,9 @@ and what becomes of its example netlists in [another list](ngspice-examples.md).
 | --- | --- | --- |
 | same | Both programs give the same results | 540 |
 | better | The results differ, or only Ohmic has some, for a reason that speaks for Ohmic | 41 |
-| different | They differ for another reason, or Ohmic wants it written in another way | 46 |
+| different | They differ for another reason, or Ohmic wants it written in another way | 47 |
 | missing | Ohmic does not have it, and says so with an error or a warning | 17 |
-| left out | The same, on purpose | 59 |
+| left out | The same, on purpose | 58 |
 | all | | 703 |
 
 ## The netlist
@@ -218,7 +218,7 @@ and what becomes of its example netlists in [another list](ngspice-examples.md).
 | 4.1 | `am` | A sine whose size is modulated | same |  |
 | 4.1 | `trnoise` | Noise over time: white, `1/f` and random telegraph signals. The numbers are random | same |  |
 | 4.1 | `trrandom` | Steps to random values of a given distribution | same |  |
-| 4.1 | `external` | Takes the value from the calling program | left out | A value from the program that has ngspice as a library. The Rust and Python interfaces of Ohmic change sources instead |
+| 4.1 | `external` | Takes the value from the calling program | different | A program that has Ohmic as a library sets times and values ahead, for a slice of the analysis. Without one, the source keeps its DC value, with a warning |
 | 4.1 | Phase of `pulse` | The eighth number is an angle in the dialect of XSPICE | different | The eighth number is always the number of pulses, as in ngspice without this mode |
 | 4.1 | `portnum`, `z0` | A port for S-parameters, with its impedance in series | same |  |
 | 4.1 | `file= snd` | The waveform of a sound file | left out | Sound files need a reader of their formats, and few circuits use them; convert the file to numbers for `filesource` |

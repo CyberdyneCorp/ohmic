@@ -14,6 +14,7 @@ __all__ = [
     "Diagnostic",
     "Fourier",
     "Limit",
+    "Live",
     "Report",
     "Result",
     "Spread",
@@ -151,6 +152,20 @@ class Circuit:
         its own steps, at most max_step. With uic=True it starts from the given initial conditions
         in place of the operating point. The dialect of HSPICE has neither start nor max_step.
         """
+    def live(
+        self,
+        step: _Number,
+        stop: _Number,
+        max_step: _Number | None = None,
+        *,
+        uic: bool = False,
+    ) -> Live:
+        """Begin a transient analysis that runs beside your program, in slices.
+
+        It waits at time zero, at the operating point or with uic=True the given initial conditions.
+        The arguments are those of tran(). Without max_step the longest step is step or a fiftieth of
+        stop, whichever is less. If nobody knows the end, choose a stop that surely suffices, such as an hour.
+        """
     def noise(
         self,
         output: str,
@@ -164,6 +179,39 @@ class Circuit:
 
         source is the input that inoise_spectrum refers to. The rest is as for ac().
         """
+
+@final
+class Live:
+    """A transient analysis that runs beside your program, one slice of time after the other.
+
+    Circuit.live() begins one, and it waits at time zero. Before each go_on(), drive() says what the
+    sources written with external do, and afterwards live['v(out)'] is the present value of a signal,
+    with the names of a Table.
+    """
+    @property
+    def time(self) -> float:
+        """The present time in seconds."""
+    @property
+    def ended(self) -> bool:
+        """Whether the analysis has ended: at its stop time, or because a slice failed or was stopped."""
+    def drive(self, source: str, points: Sequence[tuple[_Number, _Number]]) -> None:
+        """Let a source written with external follow these pairs of time and value.
+
+        Between them are straight lines, and two values at one time are a jump. They replace what
+        the source was told for the time from the first of them on, and it keeps the last value.
+        """
+    def set_resistance(self, source: str, ohms: _Number) -> None:
+        """Change the resistance in series with a voltage source written with external.
+
+        math.inf disconnects the source.
+        """
+    def go_on(self, until: _Number) -> Table:
+        """Go on until a time in seconds, and return the rows of this slice.
+
+        The last row is at exactly this time, or at the stop time if that comes first. A time that
+        has passed adds no rows.
+        """
+    def __getitem__(self, signal: str, /) -> float: ...
 
 @final
 class Result:

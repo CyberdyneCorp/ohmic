@@ -11,6 +11,7 @@
 mod bus;
 pub mod diagnostic;
 mod dialect;
+pub mod distribution;
 pub mod error;
 pub mod id;
 pub mod number;
@@ -23,6 +24,7 @@ pub mod warning;
 pub use bus::BusSpec;
 pub use diagnostic::{Diagnostic, Severity, SourceId, Span};
 pub use dialect::Dialect;
+pub use distribution::Distribution;
 pub use error::{CancelToken, SimError, SimResult};
 pub use id::{DriveSlot, MatrixSlot, StateSlot, Unknown};
 pub use number::parse_number;

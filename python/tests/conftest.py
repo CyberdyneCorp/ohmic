@@ -37,7 +37,8 @@ def program() -> str:
     """The command line program: OHMIC, or what `just release` built."""
     given = os.environ.get("OHMIC")
     if given:
-        return given
+        # A test may run it in another folder.
+        return str(Path(shutil.which(given) or given).resolve())
     built = ROOT / "target" / "release" / "ohmic"
     found = str(built) if built.exists() else shutil.which("ohmic")
     if not found:

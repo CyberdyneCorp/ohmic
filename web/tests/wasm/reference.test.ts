@@ -8,6 +8,7 @@ import { ELEMENTS, SOURCE_WORDS, WAVEFORMS } from "../../src/editor/reference/el
 import { CONSTANTS, FUNCTIONS, RANDOM_FUNCTIONS } from "../../src/editor/reference/functions";
 import { MODELS } from "../../src/editor/reference/models";
 import { type LanguageReference, SYSTEM_VERILOG } from "../../src/editor/reference/systemverilog";
+import { VERILOG_A } from "../../src/editor/reference/veriloga";
 import { loadWasm, root, simulate } from "./load";
 
 beforeAll(async () => {
@@ -387,11 +388,13 @@ test("options", () => {
   expect(OPTIONS.filter(([name, initial]) => said(`${name}=${initial}`) !== "")).toEqual([]);
 });
 
+const NO_PROGRAM = "`v1`: the source is `external`, but no program has set its value, so it keeps its DC value";
+
 test("waveforms and words of sources", () => {
-  const values: Record<string, string> = { trnoise: "(1 1u)", trrandom: "(1 1u)", sffm: "(0 1 1meg 2 1k)" };
+  const values: Record<string, string> = { trnoise: "(1 1u)", trrandom: "(1 1u)", external: "", sffm: "(0 1 1meg 2 1k)" };
   for (const [name] of WAVEFORMS) {
     const wave = `${name}${values[name] ?? "(0 1 1 2)"}`;
-    expect([name, messages(`V1 a 0 ${wave}`, "R1 a 0 1", ".tran 1u 10u")]).toEqual([name, ""]);
+    expect([name, messages(`V1 a 0 ${wave}`, "R1 a 0 1", ".tran 1u 10u")]).toEqual([name, name === "external" ? NO_PROGRAM : ""]);
   }
   for (const [name] of SOURCE_WORDS) {
     const port = ["z0", "pwr", "freq"].includes(name) ? "portnum 1 " : "";
@@ -451,6 +454,26 @@ test("words of SystemVerilog", () => {
     for (const word of one.words.filter((word) => !/^(end.*|packed)$/.test(word))) {
       const template = one.template.replace(one.words[0] ?? "", () => word);
       expect([word, said(systemFile({ ...one, template }))]).toEqual([word, ""]);
+    }
+  }
+});
+
+test("random functions of Verilog-A", () => {
+  const module = (value: string) => `\`include "disciplines.vams"
+module part(a);
+inout a; electrical a;
+integer seed; real x;
+analog begin
+  @(initial_step) begin seed = 1; x = ${value}; end
+  I(a) <+ x;
+end
+endmodule`;
+  const said = (value: string, file: string) => messagesWith({ [file]: module(value) }, `.hdl ${file}`, ...BIAS, ".model m part", "N1 a m");
+  for (const file of ["part.va", "part.vams"]) {
+    expect(said("$rdist_nothing(seed, 1)", file)).toContain("$rdist_nothing");
+    for (const { words, template } of VERILOG_A) {
+      const value = template.replace(/\$\{([^{}]*)\}/g, "$1");
+      for (const word of words) expect([word, said(value.replace(words[0] ?? "", () => word), file)]).toEqual([word, ""]);
     }
   }
 });

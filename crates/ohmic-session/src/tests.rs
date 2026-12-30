@@ -107,6 +107,7 @@ fn session(analyses: Vec<AnalysisSpec>, overrides: &[(&str, f64)]) -> Session {
         versions: Arc::new(versions),
         context: LoadContext::default(),
         altered: Vec::new(),
+        drives: Drives::default(),
     }
 }
 

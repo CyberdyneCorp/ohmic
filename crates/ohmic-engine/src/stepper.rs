@@ -48,7 +48,7 @@ enum State {
 /// A point to try.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Proposal {
-    /// The new time. At a corner this is exactly the time of the corner.
+    /// The new time. At a corner or a pause this is exactly its time.
     pub(crate) time: f64,
     /// The distance from the last accepted time.
     pub(crate) step: f64,
@@ -116,6 +116,14 @@ impl Stepper {
         self.time
     }
 
+    /// Looks for the next corner again, because there may be other ones after a pause. One that is
+    /// no farther than `spacing` stays: the search would take it for the present point.
+    pub(crate) fn look_again(&mut self, spacing: f64) {
+        if self.corner - self.time > spacing {
+            self.corner = self.time;
+        }
+    }
+
     /// Accepted points since the last corner, which is included. A formula
     /// must not reach further back than that.
     pub(crate) const fn smooth_points(&self) -> u32 {
@@ -168,7 +176,7 @@ impl Stepper {
             time: if lands { corner } else { self.time + self.step },
             step: self.step,
             order: self.order,
-            corner: lands,
+            corner: lands && (corner < self.corner || breakpoints.is_corner(corner)?),
         })
     }
 

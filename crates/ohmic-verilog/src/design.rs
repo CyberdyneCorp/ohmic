@@ -6,6 +6,7 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
+use ohmic_base::Distribution;
 use ohmic_base::vcd::Declaration;
 use ohmic_veriloga::{Models, Place};
 
@@ -14,7 +15,6 @@ use crate::elaborate::Data;
 use crate::objects::{Inquiry, Request};
 use crate::pooled::{Hop, Pooled, Pop, Texts, Walk};
 use crate::primitive::Table;
-use crate::random::Distribution;
 use crate::rule::{History, Rule};
 use crate::tree::{Binary, CaseKind, Edge, Join, Moment, NetKind, Strength, Strengths, Unary};
 

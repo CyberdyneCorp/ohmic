@@ -874,6 +874,41 @@ delete all\nresume\necho = $&length(time)\necho = $&mean(v(out))";
     assert_eq!(run(PULSE, plain).1.out, run(PULSE, paused).1.out);
 }
 
+/// A `stop` that is new after a pause, and corners of a source that has changed since. The pause is
+/// at a point (`after`), where the analysis has the next corner in mind already, or at a time.
+#[test]
+fn what_a_script_adds_during_a_pause_is_hit() {
+    let circuit = "Charge\nv1 a 0 pulse(0 1 40u 1u 1u 100u 200u)\nr1 a b 1k\nc1 b 0 1n\n";
+    for first in ["stop after 20", "stop when time = 10u"] {
+        let script = format!(
+            "set csnumprec=12\n{first}\ntran 1u 60u\nlet begun = time[length(time)-1]
+alter @v1[pulse] = [ 0 1 23.4567u 1u 1u 100u 200u ]
+stop when time = 17.6543u\nresume\necho $&time[length(time)-1]\ndelete all\nresume
+let far = vecmin(abs(time - 23.4567u))\necho $&far $&time[length(time)-1]"
+        );
+        let (_, shown) = run(circuit, &script);
+        assert_eq!((&shown.errors, &shown.warnings), (&vec![], &vec![]), "{first}");
+        let found: Vec<f64> = shown.out.split_whitespace().map(|v| v.parse().unwrap()).collect();
+        assert_eq!(found[0], 17.6543e-6, "{first}: {found:?}");
+        assert!(found[1] < 1e-15 && found[2] == 60e-6, "{first}: {found:?}");
+    }
+}
+
+/// No program sets a source while a script runs, whether the analysis pauses or not.
+#[test]
+fn a_script_hears_of_external_sources() {
+    let circuit = "Pin\nv1 a 0 dc 2 external\nr1 a 0 1k\n";
+    for script in [
+        "tran 1u 10u",
+        "stop when time = 5u\ntran 1u 10u",
+        "stop when time = 5u\ntran 1u 10u\nresume",
+    ] {
+        let (_, shown) = run(circuit, script);
+        let count = shown.warnings.iter().filter(|text| text.contains("no program")).count();
+        assert_eq!(count, 1, "{script}: {:?}", shown.warnings);
+    }
+}
+
 #[test]
 fn a_script_may_end_while_an_analysis_waits() {
     let (_, shown) = run(PULSE, "stop when time = 1u\ntran 0.1u 5u");
@@ -966,6 +1001,31 @@ fn a_script_finds_files_in_the_folders_of_sourcepath() {
     let (_, shown) = run(PULSE, &script);
     std::fs::remove_dir_all(&folder).unwrap();
     assert_eq!(shown.out, "found\n", "{:?}", shown.errors);
+}
+
+/// A model that draws a random number each microsecond goes on with the next one after a pause.
+#[test]
+fn a_pause_uses_up_no_random_number() {
+    let model = "`include \"disciplines.vams\"\nmodule noisy(a);\ninout a;\nelectrical a;\n\
+                 integer s = 3; real x;\nanalog begin\n\
+                 @(timer(0, 1u)) x = $rdist_normal(s, 0, 1);\nV(a) <+ x;\nend\nendmodule\n";
+    let path = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("noisy.va");
+    std::fs::write(&path, model).unwrap();
+    let circuit =
+        format!("Noise\n.hdl \"{}\"\n.model own noisy\nN1 a own\nR1 a 0 1k\n", path.display());
+    let samples = "foreach at 0.5u 1.5u 2.5u 3.5u 4.5u\nmeas tran x find v(a) at=$at\n\
+                   echo = $&x\nend";
+    let whole = run(&circuit, &format!("tran 0.1u 5u\n{samples}")).1;
+    let paused = "stop when time = 1.23u\nstop when time = 3u\ntran 0.1u 5u\nresume\nresume";
+    let parts = run(&circuit, &format!("{paused}\n{samples}")).1;
+    let values = |shown: &Shown| -> Vec<String> {
+        assert_eq!(shown.errors, [""; 0]);
+        shown.out.lines().filter(|line| line.starts_with("= ")).map(str::to_owned).collect()
+    };
+    let mut different = values(&whole);
+    assert_eq!(different, values(&parts));
+    different.dedup();
+    assert_eq!(different.len(), 5, "{different:?}");
 }
 
 const STAGE: &str = "Stage

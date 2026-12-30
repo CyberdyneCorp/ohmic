@@ -2,7 +2,7 @@
 
 pub(crate) mod paused;
 
-use paused::AfterStep;
+use paused::{AfterStep, Pauses};
 
 use ohmic_base::{SimError, SimResult, SimWarning, Unknown};
 use ohmic_device::{Circuit, Integration, Options, UnknownKind};
@@ -101,7 +101,7 @@ pub(crate) fn run_to_end(
 ) -> SimResult<Solution> {
     let mut course = Course::begin(circuit, window, uic, listener, run)?;
     // Nobody asked for a pause, so this is the end.
-    course.go_on(&[], &mut || AfterStep::GoOn, run)?;
+    course.go_on(&mut Pauses::default(), run)?;
     Ok(course.march.solution)
 }
 
@@ -178,22 +178,25 @@ impl<'a> Course<'a> {
         Ok(())
     }
 
-    /// Takes steps until the end, or until `pauses` says so after a step. The points in `stops`
-    /// are corners. Returns whether it is the end.
-    fn go_on(
-        &mut self,
-        stops: &[f64],
-        pauses: &mut dyn FnMut() -> AfterStep,
-        run: &mut Run<'_>,
-    ) -> SimResult<bool> {
+    /// Takes steps until the end, or until `pauses` says so. Its times are corners. Returns
+    /// whether it is the end.
+    fn go_on(&mut self, pauses: &mut Pauses<'_>, run: &mut Run<'_>) -> SimResult<bool> {
         let Self { march, window, rest, rows, .. } = self;
         let circuit = march.circuit;
         // Starting from given voltages, currents jump at first. ngspice places a
         // corner at the first output step to damp the ringing this causes.
-        let extra = [stops, if self.uic { std::slice::from_ref(&window.step) } else { &[] }];
+        let extra = [pauses.times, if self.uic { std::slice::from_ref(&window.step) } else { &[] }];
         let mut extra = extra.concat();
         extra.extend(Some(circuit.options.ramp_time).filter(|time| *time > 0.0));
-        let breakpoints = Breakpoints::new(circuit, window.stop, &extra, self.spacing);
+        let whole = Breakpoints::new(circuit, window.stop, &extra, self.spacing);
+        let until = whole.end(pauses.until)?;
+        let breakpoints = whole.pausing_at(until);
+        let spacing = breakpoints.spacing_at(march.stepper.time());
+        if until < window.stop && until - march.stepper.time() <= spacing && !self.has_ended {
+            run.sink.end()?;
+            return Ok(false);
+        }
+        march.stepper.look_again(spacing);
         let mut writer = RowWriter::of_unknowns(circuit);
         while march.stepper.time() < window.stop && !self.has_ended {
             march.advance(&breakpoints, run)?;
@@ -209,17 +212,17 @@ impl<'a> Course<'a> {
             }
             writer.progress(run, time / window.stop);
             self.has_ended = march.hear(run)?;
-            let next = pauses();
+            let next = pauses.after_step.as_mut().map_or(AfterStep::GoOn, |choose| choose());
             if time >= window.stop || self.has_ended {
                 break;
             }
             match next {
-                AfterStep::GoOn => {}
-                AfterStep::Pause => {
+                AfterStep::End => break,
+                AfterStep::GoOn if time < until => {}
+                AfterStep::GoOn | AfterStep::Pause => {
                     run.sink.end()?;
                     return Ok(false);
                 }
-                AfterStep::End => break,
             }
         }
         self.finish(run)?;

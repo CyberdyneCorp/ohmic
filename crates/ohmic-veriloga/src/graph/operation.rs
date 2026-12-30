@@ -3,6 +3,9 @@
 //! Every value is a number of 64 bits, which holds whole numbers of 32 bits and the
 //! truth values 0 and 1 exactly. So one kind of register serves all of them.
 
+use ohmic_base::Distribution;
+use ohmic_base::distribution::whole_between;
+
 use crate::numbers;
 
 /// From here on `limexp` grows in a straight line.
@@ -61,6 +64,16 @@ fn truth(is_true: bool) -> f64 {
 /// An operation on whole numbers.
 fn whole(a: f64, b: f64, operation: impl FnOnce(i32, i32) -> i32) -> f64 {
     f64::from(operation(a as i32, b as i32))
+}
+
+/// A random number that follows from the seed, in the form of [`Distribution::standard`].
+fn drawn(kind: Distribution, seed: f64, shape: f64) -> f64 {
+    kind.standard(seed as i32, shape).0
+}
+
+/// The seed after such a number.
+fn seed_after(kind: Distribution, seed: f64, shape: f64) -> f64 {
+    f64::from(kind.standard(seed as i32, shape).1)
 }
 
 operations! {
@@ -134,6 +147,28 @@ operations! {
     ShiftLeft(a, b) = whole(a, b, numbers::shift_left);
     ShiftRight(a, b) = whole(a, b, numbers::shift_right);
     ShiftRightSigned(a, b) = whole(a, b, numbers::shift_right_signed);
+
+    /// `$dist_uniform`: a whole number from `low` to `high`. This and all below follow from the
+    /// seed alone, so that a repeated calculation has the same numbers.
+    RandomWhole(seed, low, high) =
+        f64::from(whole_between(seed as i32, low as i32, high as i32).0);
+    RandomUniform(seed) = drawn(Distribution::Uniform, seed, 0.0);
+    RandomNormal(seed) = drawn(Distribution::Normal, seed, 0.0);
+    RandomExponential(seed) = drawn(Distribution::Exponential, seed, 0.0);
+    RandomPoisson(seed, mean) = drawn(Distribution::Poisson, seed, mean);
+    RandomChiSquare(seed, degrees) = drawn(Distribution::ChiSquare, seed, degrees);
+    RandomStudent(seed, degrees) = drawn(Distribution::Student, seed, degrees);
+    RandomErlang(seed, stages) = drawn(Distribution::Erlang, seed, stages);
+    /// The seed after a distribution that takes one number of the generator
+    SeedAfterOne(seed) = seed_after(Distribution::Uniform, seed, 0.0);
+    SeedAfterNormal(seed) = seed_after(Distribution::Normal, seed, 0.0);
+    SeedAfterPoisson(seed, mean) = seed_after(Distribution::Poisson, seed, mean);
+    SeedAfterChiSquare(seed, degrees) = seed_after(Distribution::ChiSquare, seed, degrees);
+    SeedAfterStudent(seed, degrees) = seed_after(Distribution::Student, seed, degrees);
+    SeedAfterErlang(seed, stages) = seed_after(Distribution::Erlang, seed, stages);
+    /// The first of two seeds. The second one is that before the number, for the points at rest,
+    /// which use up none.
+    Advance(next, _before) = next;
 }
 
 impl Operation {
@@ -178,6 +213,29 @@ impl Operation {
                 | Self::ShiftRight
                 | Self::ShiftRightSigned
         ) && !self.is_truth()
+            && !self.is_random()
+    }
+
+    /// Whether the result is a random number, or the seed for the next one.
+    pub(crate) const fn is_random(self) -> bool {
+        matches!(
+            self,
+            Self::RandomWhole
+                | Self::RandomUniform
+                | Self::RandomNormal
+                | Self::RandomExponential
+                | Self::RandomPoisson
+                | Self::RandomChiSquare
+                | Self::RandomStudent
+                | Self::RandomErlang
+                | Self::SeedAfterOne
+                | Self::SeedAfterNormal
+                | Self::SeedAfterPoisson
+                | Self::SeedAfterChiSquare
+                | Self::SeedAfterStudent
+                | Self::SeedAfterErlang
+                | Self::Advance
+        )
     }
 
     /// Whether a slope can be infinite where the result is a number.
@@ -211,30 +269,31 @@ impl Operation {
 
     /// Whether it takes about as long as ten additions or longer.
     pub(crate) const fn is_slow(self) -> bool {
-        matches!(
-            self,
-            Self::Power
-                | Self::Angle
-                | Self::Hypotenuse
-                | Self::Exponential
-                | Self::LimitedExponential
-                | Self::LimitedSlope
-                | Self::Logarithm
-                | Self::Logarithm10
-                | Self::Remainder
-                | Self::Sine
-                | Self::Cosine
-                | Self::Tangent
-                | Self::ArcSine
-                | Self::ArcCosine
-                | Self::ArcTangent
-                | Self::HyperbolicSine
-                | Self::HyperbolicCosine
-                | Self::HyperbolicTangent
-                | Self::AreaSine
-                | Self::AreaCosine
-                | Self::AreaTangent
-        )
+        self.is_random()
+            || matches!(
+                self,
+                Self::Power
+                    | Self::Angle
+                    | Self::Hypotenuse
+                    | Self::Exponential
+                    | Self::LimitedExponential
+                    | Self::LimitedSlope
+                    | Self::Logarithm
+                    | Self::Logarithm10
+                    | Self::Remainder
+                    | Self::Sine
+                    | Self::Cosine
+                    | Self::Tangent
+                    | Self::ArcSine
+                    | Self::ArcCosine
+                    | Self::ArcTangent
+                    | Self::HyperbolicSine
+                    | Self::HyperbolicCosine
+                    | Self::HyperbolicTangent
+                    | Self::AreaSine
+                    | Self::AreaCosine
+                    | Self::AreaTangent
+            )
     }
 }
 

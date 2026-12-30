@@ -189,7 +189,8 @@ meeting of events and time steps. The steps, each useful on its own:
    ([guide](guide/verilog-ams.md), [design](../crates/ohmic-verilog/MIXED.md)). With `examples/mixed_converter.cir` the goal of the
    milestone is reached: all 256 codes are right, natively and with the WebAssembly file under Node.js; the example also runs in the browser. Six lessons of the
    [tutorial](tutorial/README.md#analog-and-digital-together) teach it, and two more
-   build a timer 555 and an op-amp 741 with a test bench that checks itself; the front page has both with knobs. Open: access to drivers, `paramset`, and names in other modules from analog code.
+   build a timer 555 and an op-amp 741 with a test bench that checks itself. A third one measures a converter with random errors, and the front page has all
+   three with knobs. Open: `$rdist_normal` and its relatives in digital code, access to drivers, `paramset`, and names in other modules from analog code.
 4. Real numbers on nets. Done: `wreal`, `nettype real name`, `absdelta`, and bridges to analog nodes in both directions
    ([guide](guide/verilog-ams.md#nets-with-real-numbers), [design](../crates/ohmic-verilog/MIXED.md#nets-with-real-numbers)). Missing: a `nettype` with a
    resolution function. It takes a dynamic array of drivers, so it needs those arrays and `foreach` first, and the public documents do not say when such a function
@@ -199,6 +200,15 @@ meeting of events and time steps. The steps, each useful on its own:
    Reference: the dumps of Icarus Verilog, with the same changes of every signal. Buses are the vectors of modules, or bits that the
    user names. Missing: buses of signals inside a module that are at no pin (they are in the file of `$dumpvars`), and dumps
    of several points of a sweep.
+
+**Beside another program.** Done: a transient analysis goes on until a time that the program gives, sources written with `external` follow what it says
+about the next slice, and it reads voltages in between, in [Rust](library/running.md#step-by-step-beside-another-program) and
+[Python](library/python.md#step-by-step-beside-your-program). The end of a slice counts as a corner only if the program has changed something there. Missing:
+
+- **The WebAssembly file.** A program in Rust that is compiled for the browser can do all of this, but `ohmic_wasm` offers only `simulate`, which returns at the end. It needs
+  a class beside it that holds a `Session` and a `PausedTransient`, applies the limits of the page to each slice, and hands out rows in the events that exist.
+- **Going back in time**, for a program that finds out within a slice that something happened earlier. Until then slices have to be short.
+- **Digital inputs.** A pin is a voltage, which reaches a module through a bridge. A digital node that the program sets would save the bridge.
 
 The source is the Verilog-AMS Language Reference Manual 2.4 of Accellera with the Verilog standard it extends. Other simulators
 serve for comparison only. The sources of RSpice, which has such a compiler, are not read or copied: its license reserves modified copies.

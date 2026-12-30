@@ -1,0 +1,25 @@
+A test bench in Verilog-AMS checks a SAR converter with 10 bits
+* tb_sar_adc_10b.vams has the reference, the input and the clock of 20 MHz, and places the converter
+* of sar_adc_10b.vams. It converts 256 steps of a ramp and 256 samples of a sine, compares every code
+* with the voltage at the switch, and writes all of them into the file sar_adc_results.csv. An ideal
+* converter is 0.5 LSB off at most, measured from the middle of a code. $finish ends the analysis,
+* long before the time in .tran, which leaves room for the longest ramps.
+*
+* Try, in this folder:
+*   ohmic run sar_adc_10b.cir
+*   python3 sar_adc_analysis.py
+* The file lies where the command runs. In the folder of the netlist that needs no permission,
+* elsewhere it needs `ohmic run --allow-write`.
+*
+* Add to N1, and the errors have a cause:
+*   SIGMA=0.002               each bit of the DAC is off by 0.2 % or so: 1.3 LSB
+*   CYCLES=101                the switch needs time to open, and a fast sine moves on: 0.67 LSB
+*   CYCLES=101 R_OFF=10meg    the open switch leaks: 10.5 LSB
+*   SIGMA=0.002 N_RAMP=8192   enough samples for DNL and INL
+
+.hdl "tb_sar_adc_10b.vams"
+N1 tb_sar_adc_10b
+
+.tran 100n 1
+.save v(n1#vin) v(n1#dut.n_hold) v(n1#dut.n_dac)
+.end

@@ -10,6 +10,7 @@ mod expression;
 mod memory;
 mod operator;
 mod print;
+mod random;
 mod statement;
 
 use std::collections::hash_map::Entry;
@@ -144,7 +145,7 @@ impl Entity {
 }
 
 /// The part of a module that is being checked.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Part {
     /// Values of declarations.
     Constant,
@@ -195,6 +196,8 @@ struct Checker<'a> {
     in_loop: bool,
     within: Within,
     memory: memory::Memory,
+    /// The variables behind random numbers whose seed is no variable of the text.
+    seeds: HashMap<random::Site, VariableId>,
     /// Whether the parameters of instances were set from outside.
     given: HashMap<ParameterId, bool>,
 }
@@ -239,6 +242,7 @@ impl<'a> Checker<'a> {
             in_loop: false,
             within: Within::Block,
             memory: memory::Memory::default(),
+            seeds: HashMap::new(),
             given: HashMap::new(),
             border,
         }

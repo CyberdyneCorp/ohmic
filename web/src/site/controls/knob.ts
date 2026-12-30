@@ -19,6 +19,8 @@ export interface KnobOptions {
   channel: 1 | 2 | 3 | 4 | 5 | 6;
   format: (value: number) => string;
   onChange: (value: number) => void;
+  /** Called once when a turn has ended, by whatever means. */
+  onRelease?: () => void;
 }
 
 /** From 0 to 1 along the knob, and back. */
@@ -38,6 +40,7 @@ export class Knob {
   readonly #pointer = svg("g", {}, svg("path", { class: "knob-pointer", d: "M0 -30V-14" }));
   readonly #reading = h("output", { class: "knob-reading" });
   #value: number;
+  #isTurning = false;
 
   constructor(options: KnobOptions) {
     this.#options = options;
@@ -55,8 +58,12 @@ export class Knob {
     const name = h("span", { class: "lettering", "aria-hidden": true }, options.label);
     this.element = h("div", { class: "knob" }, name, this.#input, dial, this.#reading);
     this.#input.addEventListener("input", () => this.#turn(Number(this.#input.value) / STEPS));
+    this.#input.addEventListener("change", () => this.#release());
     dial.addEventListener("pointerdown", (event) => this.#drag(dial, event));
-    dial.addEventListener("dblclick", () => this.#turn(position(options, options.value)));
+    dial.addEventListener("dblclick", () => {
+      this.#turn(position(options, options.value));
+      this.#release();
+    });
     this.#show();
   }
 
@@ -74,7 +81,14 @@ export class Knob {
     if (value === this.#value) return;
     this.#value = value;
     this.#show();
+    this.#isTurning = true;
     this.#options.onChange(value);
+  }
+
+  #release(): void {
+    if (!this.#isTurning) return;
+    this.#isTurning = false;
+    this.#options.onRelease?.();
   }
 
   #show(): void {
@@ -98,7 +112,11 @@ export class Knob {
     const move = ({ clientX, clientY }: PointerEvent) =>
       this.#turn(start + (clientX - down.clientX - (clientY - down.clientY)) / TRAVEL);
     dial.addEventListener("pointermove", move, { signal });
-    dial.addEventListener("lostpointercapture", () => ending.abort(), { signal });
+    const end = () => {
+      ending.abort();
+      this.#release();
+    };
+    dial.addEventListener("lostpointercapture", end, { signal });
   }
 }
 
