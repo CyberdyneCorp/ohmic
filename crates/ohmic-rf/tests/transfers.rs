@@ -26,7 +26,7 @@ fn tables(netlist: &str) -> Vec<Table> {
     if ohmic_rf::handles(&analyses[0]) {
         ohmic_rf::run(&circuit, &analyses[0], &mut run).unwrap();
     } else {
-        ohmic_engine::run(&mut circuit, &analyses[0], &mut run).unwrap();
+        ohmic_engine::run(&circuit, &analyses[0], &mut run).unwrap();
     }
     sink.into_tables()
 }
