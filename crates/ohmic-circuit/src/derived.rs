@@ -19,6 +19,8 @@ pub struct Derived {
     /// Whether it is the power of `.probe p(...)`. In `.ac` that is how it changes at the operating
     /// point, and `.disto` has none.
     pub is_power: bool,
+    /// Whether `.option savecurrents` asks for it, for which a model may lack some currents.
+    pub is_of_option: bool,
     /// Where the netlist asks for it first.
     pub span: Span,
 }

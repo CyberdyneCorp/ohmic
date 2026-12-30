@@ -689,6 +689,11 @@ impl<'a> Scanner<'a> {
             Value::Expr(Arc::new(expr))
         };
         self.at = end;
+        // After a quote ngspice needs no space, as in `'vcc'500n`.
+        if self.card.dialect().is_ngspice() && rest.starts_with('\'') {
+            self.skip_space();
+            return Ok(value);
+        }
         if !self.at_end() && !self.rest().starts_with(|c| ends_word(c) || matches!(c, ')' | ']')) {
             return Err(self.error(code::GLUED_EXPRESSION, "a space is missing here"));
         }

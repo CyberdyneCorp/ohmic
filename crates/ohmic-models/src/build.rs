@@ -16,7 +16,7 @@ use crate::controlled::{Control, Controlled};
 use crate::diode::{self, Diode, DiodeCard, WarmDiode};
 use crate::gasfet::{self, Gasfet, GasfetCard};
 use crate::igbt::{self, Igbt, IgbtCard};
-use crate::jfet::{Jfet, JfetCard};
+use crate::jfet::{self, Jfet, JfetCard};
 use crate::laplace::Laplace;
 use crate::memory::Memory;
 use crate::mesfet::{self, Mesfet, MesfetCard};
@@ -102,6 +102,7 @@ pub fn note_ignored(
                 (ElementKind::Bjt, Some(_)) if is_vbic(card) => vbic::why_ignored(spec, card, name),
                 (ElementKind::Bjt, Some(_)) => bjt::why_ignored(card, name),
                 (ElementKind::Jfet, Some(_)) if is_parker(card) => parker::why_ignored(card, name),
+                (ElementKind::Jfet, Some(_)) => jfet::why_ignored(name),
                 (ElementKind::Mosfet, Some(_)) if is_vdmos(spec) => vdmos::why_ignored(card, name),
                 (ElementKind::Mosfet, Some(_)) => mosfet::why_ignored(card, name),
                 (ElementKind::Mesfet, Some(_)) if is_unified(card) => {

@@ -278,3 +278,43 @@ fn mistakes_of_a_drawing_say_what_to_change_there() {
         assert!(found.0.contains(message) && found.1.contains(help), "{element}: {found:?}");
     }
 }
+
+#[test]
+fn currents_that_a_model_lacks_give_one_warning() {
+    let netlist = "* drawing\n.option savecurrents\nV1 a 0 1\nM1 a a 0 0 mm w=2u l=1u\n\
+                   M2 a a 0 0 mm w=2u l=1u\n.model mm nmos level=8\n.op\n.end\n";
+    let (session, diagnostics) = load(netlist, Dialect::Ngspice);
+    let [warning] = &diagnostics[..] else { panic!("{diagnostics:#?}") };
+    assert!(warning.message.contains("6 currents are left out"), "{}", warning.message);
+    let table = simulate(&mut session.unwrap());
+    let sum = last(&table, "@m1[id]") + last(&table, "@m2[id]");
+    assert!((sum + last(&table, "i(v1)")).abs() < 1e-9);
+}
+
+#[test]
+fn a_number_can_follow_a_quote_at_once() {
+    let netlist = "* drawing\n.param high=2\nV1 a 0 pwl 0 0 1n 'high'500n 'high' 501n 0\n\
+                   R1 a 0 'high'm=2\n.tran 1n 400n\n.end\n";
+    let (_, table) = run_in(netlist, Dialect::Ngspice);
+    compare(&table, &[("v(a)", 2.0), ("i(v1)", -2.0)], 1e-9);
+}
+
+#[test]
+fn a_parameter_that_a_part_of_a_kit_lacks_gives_a_warning() {
+    let netlist = "* drawing\n.subckt res a b w=1\nR1 a b 1k\n.ends\nXR1 a 0 res w=2 mult=1\n\
+                   V1 a 0 1\n.op\n.end\n";
+    let (session, diagnostics) = load(netlist, Dialect::NgspiceHs);
+    assert!(session.is_some());
+    assert_eq!(diagnostics[0].message, "`res` has no parameter `mult`, so this has no effect");
+    assert!(load(netlist, Dialect::Hspice).0.is_none());
+}
+
+#[test]
+fn a_transistor_of_the_pspice_library_runs_without_the_leakage_of_its_gate() {
+    let netlist = "* drawing\nV1 d 0 5\nJ1 d 0 0 jx\n\
+                   .model jx njf(vto=-2 beta=1m isr=1p nr=2 alpha=1u vk=100 m=0.33)\n.op\n.end\n";
+    let (session, diagnostics) = load(netlist, Dialect::Ngspice);
+    assert_eq!(diagnostics.len(), 5, "{diagnostics:#?}");
+    assert!(diagnostics[0].message.contains("the recombination and the impact ionization"));
+    compare(&simulate(&mut session.unwrap()), &[("i(v1)", -4e-3)], 1e-6);
+}

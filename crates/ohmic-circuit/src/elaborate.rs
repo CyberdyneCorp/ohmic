@@ -478,6 +478,12 @@ impl Elaborator {
             let declared = values.has(name);
             if !declared && name != "m" {
                 let message = format!("`{}` has no parameter `{name}`", definition.name.text);
+                // Symbols of design kits give `mult` to all of their parts.
+                if self.scopes.dialect.is_ngspice() {
+                    let message = format!("{message}, so this has no effect");
+                    self.scopes.warn(code::INFORMATION_IGNORED, message, key.name.span);
+                    continue;
+                }
                 self.scopes.error(code::UNKNOWN_PARAMETER, message, key.name.span);
                 complete = false;
                 continue;

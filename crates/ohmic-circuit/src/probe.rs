@@ -363,7 +363,13 @@ impl Elaborator {
         let value = self.derived_value(ScopeId::MAIN, value).map_err(|error| error.message)?;
         let Some(value) = value else { return Ok(()) };
         if !self.requests.derived.iter().any(|known| known.name == name) {
-            self.requests.derived.push(Derived { name: name.clone(), value, is_power, span });
+            self.requests.derived.push(Derived {
+                name: name.clone(),
+                value,
+                is_power,
+                is_of_option: false,
+                span,
+            });
         }
         self.shown.0.push(name);
         Ok(())

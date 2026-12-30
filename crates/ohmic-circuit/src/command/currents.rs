@@ -62,6 +62,7 @@ impl Elaborator {
                 name: name.clone(),
                 value,
                 is_power: false,
+                is_of_option: true,
                 span,
             });
         }
