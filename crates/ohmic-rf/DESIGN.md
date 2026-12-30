@@ -563,7 +563,7 @@ least squares and the best delay of up to four symbols.
 | --- | --- |
 | AM and FM through a resonator: carrier and sidebands | Transfer function times the known sidebands: 3e-4 and 1e-3 of the carrier, with Bessel functions for FM |
 | Step of the carrier into a resonator that is 1 % off: envelope over time | Formula of the free oscillation within 2e-3, but for its part that turns against the carrier, 1/(4 Q) of it, which the steps leave out |
-| QPSK through `g1 v + g3 v^3` | `g1 a + 3/4 g3 a |a|^2` within 1e-6 |
+| QPSK through `g1 v + g3 v^3` | `g1 a + 3/4 g3 a abs(a)^2` within 1e-6 |
 | QPSK without distortion | Error of the symbols 1e-10 %, neighbours at -65 dB, which is where the pulses end |
 | Signal at 1 GHz times a sine at 0.9 GHz, at 0.1 GHz | Half of it within 1e-7 |
 | Bipolar power amplifier, 2 Mbit/s of QPSK for 10 us, 16 harmonics against a transient analysis with 200 steps per period | 1.1e-3 at most and 4e-4 in the mean, of the largest value. 0.54 s against 10.6 s. With 50 steps the transient analysis is off by 5e-3 and takes 3.5 s |

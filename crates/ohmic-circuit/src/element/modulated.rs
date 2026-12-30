@@ -142,6 +142,6 @@ fn quadrature(bits: &[bool]) -> Vec<[f64; 2]> {
         let bit = bits[place % bits.len()];
         if bit { FRAC_1_SQRT_2 } else { -FRAC_1_SQRT_2 }
     };
-    let count = if bits.len() % 2 == 0 { bits.len() / 2 } else { bits.len() };
+    let count = if bits.len().is_multiple_of(2) { bits.len() / 2 } else { bits.len() };
     (0..count).map(|k| [part(2 * k), part(2 * k + 1)]).collect()
 }
