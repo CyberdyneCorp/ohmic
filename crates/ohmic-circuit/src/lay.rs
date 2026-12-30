@@ -250,6 +250,26 @@ impl Overlays {
         })
     }
 
+    /// The nodes that ports lead to whose net is not in the file of their instance, such as a
+    /// supply. If the test bench ties an input to the same node, nothing tells whether a pin
+    /// there belongs to the input or to the supply.
+    fn nodes_of_other_ports(&self) -> HashSet<Unknown> {
+        let mut result = HashSet::new();
+        for overlay in self.list.iter().filter(|overlay| !overlay.prefix.is_empty()) {
+            let nets = &overlay.file.network.nets;
+            let known: HashSet<String> =
+                nets.iter().map(|net| without_letters(&overlay.name(net.node))).collect();
+            for (name, node) in &self.ports {
+                let is_own =
+                    name.strip_prefix(&*overlay.prefix).is_some_and(|port| !port.contains('.'));
+                if is_own && !known.contains(&without_letters(&plain(name))) {
+                    result.insert(*node);
+                }
+            }
+        }
+        result
+    }
+
     /// Whether the element is a part of an instance that has pins of its own.
     fn is_inside_cell(&self, name: &str) -> bool {
         name.match_indices('.').any(|(at, _)| self.cells.contains(&name[..at]))
@@ -543,11 +563,15 @@ impl Elaborator {
                 around.extend(name.match_indices('.').map(|(at, _)| &name[..at]));
             }
         }
+        let shared = self.overlays.nodes_of_other_ports();
         // Of an instance and what it contains, the instance comes first and is enough.
         let mut reported: HashSet<(&str, Unknown)> = HashSet::new();
         let mut left = Vec::new();
         for (instance, pin, node) in &missing {
-            let Some(place) = nets.get(node).filter(|_| !node.is_ground()) else { continue };
+            if node.is_ground() || shared.contains(node) {
+                continue;
+            }
+            let Some(place) = nets.get(node) else { continue };
             let mut outer = instance.match_indices('.').map(|(at, _)| &instance[..at]);
             let is_known = outer.any(|outer| reported.contains(&(outer, *node)));
             if !is_known && !around.contains(&**instance) {

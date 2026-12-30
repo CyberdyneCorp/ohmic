@@ -307,3 +307,27 @@ proptest::proptest! {
         lay(&format!("{INVERTERS}{option}"), &words.concat());
     }
 }
+
+/// OpenRCX writes no supplies, and a test bench can tie an input to one.
+#[test]
+fn an_input_at_the_supply_does_not_miss_the_pins_of_the_supply() {
+    let deck = |input: &str, file: &str| {
+        let circuit = "V1 vdd 0 1\nV2 in 0 1\nXdut INPUT out vdd pair\n\
+            .subckt pair a[0] z vp\nX1 a[0] mid vp inv\nX2 mid z vp inv\n.ends\n\
+            .subckt inv a z vp\nMp z a vp vp p\nMn z a 0 0 n\n.ends\n.model n nmos\n\
+            .model p pmos\n.parasitics net instance=xdut";
+        lay(&circuit.replace("INPUT", input), file)
+    };
+    let file = "*SPEF \"IEEE 1481-1998\"\n*DIVIDER /\n*DELIMITER :\n*C_UNIT 1 FF\n\
+        *R_UNIT 1 OHM\n*PORTS\na\\[0\\] I\n\
+        *D_NET a\\[0\\] 3\n*CONN\n*P a\\[0\\] I\n*I 1:a I\n*CAP\n1 1:a 3\n*RES\n\
+        1 a\\[0\\] 1:a 10\n*END\n";
+    for input in ["in", "vdd"] {
+        let compiled = deck(input, file);
+        assert_eq!(messages(&compiled), [""; 0], "{input}");
+        assert_eq!(parts(&compiled).len(), 2);
+    }
+    // At a node of its own a pin that the file lacks is still reported.
+    let compiled = deck("in", &file.replace("1:a", "1:b"));
+    assert!(messages(&compiled).iter().any(|one| one.starts_with("the pin `a` of `xdut.x1`")));
+}

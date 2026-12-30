@@ -300,8 +300,7 @@ impl Reader<'_> {
                 }
                 "loads" => cell.loads = rising(name, values)?,
                 _ => {
-                    let known =
-                        "a cell has area, footprint, loads and, after `out`, its functions";
+                    let known = "a cell has area, footprint, loads and, after `out`, its functions";
                     return refuse(known, name.span);
                 }
             }
