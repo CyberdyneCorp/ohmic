@@ -192,6 +192,16 @@ is kept, it looks again, as the new values may cause others. Each happens once p
 them do not drift. A new value counts from the next point: a jump is a steep line across the short step after a corner, not two values at one time.
 Both ends of it are corners, unless a `transition` alone reads the variable. Without the second one, the trapezoidal rule would let the current of a capacitor there change its sign from step to step.
 
+**What goes round.** A device is asked for the value of an event only at the ends of a step, so a step of a whole period hides two crossings. An oscillator of
+100 MHz with `.tran 100n` lost 1754 of 2000 of them, and a PLL with a divider never settled for 186 lost ones in 500,000 steps. `trace/turning.rs` finds how many turns a second
+everything takes: the integrand of an `idtmod` over its modulus, and, if the model has a `cross` or `above`, the rate of each angle under a sine, cosine or tangent.
+That rate is a value of the graph (`Graph::rate`): the derivative by time, where time itself moves with 1, an integral with its integrand, and voltages rest.
+The manual (9.17.2) leaves it to the model to bound the step. Here the next step takes `TURN` of a turn at most, by the way of `$bound_step`. If the rate at the
+end of the step shows that it took more than `MOST_TURN`, as where an oscillator starts, the step is taken back. That needs a memory, which every model with events has. Since a
+sine crosses zero twice in a turn, less than half a turn cannot hide a pair. A rate that is infinite or no number bounds nothing.
+A pair of crossings around a peak is found by the parabola through the last three points: if its peak lies on the other side of zero, the step ends there.
+Points that no such peak adds are where they were without the search, so other models have the same results to the last bit.
+
 **Small signals.** `transition` and `slew` have the gain 1, `absdelay` has `exp(-j w t)`, through `dispersion` as the transmission lines. Events do
 not happen, so kept values are constants. That is not true for `.sens` and the periodic analyses: these refuse.
 

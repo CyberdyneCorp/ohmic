@@ -120,6 +120,8 @@ What analog code sets is 0 before the first operating point. `always @(x)` there
 ## Time
 
 - An `always @(cross(...))` runs at the time of the crossing, as exactly as [in Verilog-A](verilog-a.md#events-and-waveforms).
+- An oscillator such as `always @(cross(sin(2.0 * 3.14159265 * phase), +1))` with `phase = idtmod(f, 0, 1)` in the analog half loses no period, however long the
+  steps of `.tran` are. The guide of Verilog-A says [what bounds the step](verilog-a.md#oscillators-and-the-time-step), and where it cannot.
 - A probe without such an event has the value of the last point that was calculated. `assign d = V(a) > 1` and `wait (V(a) > 1)` therefore notice
   a crossing at the next point after it, up to one time step late. Use `cross` or `above` where the time matters.
 - `always @(absdelta(V(a), 0.1))` runs at the first point where `V(a)` is more than 0.1 V from its value at the last such event. It makes no

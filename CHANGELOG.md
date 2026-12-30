@@ -87,6 +87,9 @@ the crates. All crates have the same version.
 
 ### Fixed
 
+- `@(cross(...))` and `@(above(...))` lost pairs of crossings, without a message, if a time step was longer than half a period of an oscillator such as
+  `sin(6.28 * idtmod(f, 0, 1))`, or if a peak passed the level between two points. The time step now
+  [follows what goes round](docs/guide/verilog-a.md#oscillators-and-the-time-step), and ends at such a peak.
 - After a pause of a transient analysis between two corners, a corner that a source has since then, or a new `stop when time = ...`, was stepped over.
 - After each pause of a transient analysis, warnings that it had given before came again.
 - At an operating point, two `@(above(...))` in digital code of a `.vams` file that set the same variable one after the other left the value of the one that stands

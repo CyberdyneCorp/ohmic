@@ -156,6 +156,8 @@ impl Tracer<'_> {
         let value = self.extra_axis(extra);
         let Some(modulus) = integral.modulus else { return Ok(value) };
         let modulus = self.real_number(modulus)?;
+        let turns = self.graph().divide(slope, modulus);
+        self.note_turning(turns);
         let offset = match integral.offset {
             Some(offset) => self.real_number(offset)?,
             None => Id::ZERO,

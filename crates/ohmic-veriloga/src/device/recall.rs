@@ -15,7 +15,7 @@ use super::lanes::Purpose;
 use super::memory::MemoryPlan;
 use super::past::Past;
 use super::watch::Watch;
-use crate::trace::{WATCHED, WatchKind};
+use crate::trace::{MOST_TURN, TURN, WATCHED, WatchKind};
 
 /// Events that may follow each other in no time. More are a mistake of the model.
 const MOST_IN_A_RUSH: u32 = 100_000;
@@ -299,6 +299,13 @@ fn watched(plan: &MemoryPlan, index: usize, results: &[f64]) -> [f64; WATCHED] {
     std::array::from_fn(|at| results[first + at])
 }
 
+/// An earlier end for a step in which something may have gone round and come back. `rates` are in
+/// turns per second at its end.
+fn turn_end(rates: &[f64], [last, time]: [f64; 2]) -> Option<f64> {
+    let fastest = rates.iter().copied().fold(0.0, f64::max);
+    (fastest * (time - last) > MOST_TURN).then_some(last + TURN / fastest)
+}
+
 impl Device {
     /// Notes the values of the watches at a point that stands.
     fn note_sides(&mut self, results: &[f64], at: (f64, f64), turns: bool) {
@@ -519,6 +526,7 @@ impl Recall for Recorder {
                 ends.extend(watch.inspect(planned.kind, side, &values, (cx.time, spacing)));
             }
             ends.extend(device.delay_end(plan, results, cx.time));
+            ends.extend(turn_end(&results[plan.turning.clone()], [self.time, cx.time]));
         }
         ends.into_iter().reduce(f64::min)
     }

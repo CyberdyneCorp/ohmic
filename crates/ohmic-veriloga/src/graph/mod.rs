@@ -17,6 +17,7 @@ mod derive;
 mod linear;
 mod loops;
 mod operation;
+mod rate;
 mod simplify;
 
 use std::collections::{HashMap, HashSet};

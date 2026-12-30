@@ -952,3 +952,101 @@ fn a_default_transition_time_is_not_silently_ignored() {
         "{found:?}"
     );
 }
+
+/// How often a model with 100 MHz counts something within 2 us, although the longest step
+/// takes a hundred periods.
+fn periods(declarations: &str, body: &str) -> f64 {
+    let declarations = format!("integer n;\nreal f, phase;\n{declarations}");
+    let body = format!("f = 100M;\n{body}\nV(b) <+ n;");
+    let deck = "N1 a b own\nR1 a 0 1g\nR2 b 0 1\n.tran 1u 2u 0 1u";
+    last(&table(&module(&declarations, &body), deck), "v(b)")
+}
+
+/// A step over a whole period would see the same side of zero at both ends.
+#[test]
+fn a_step_skips_no_period_of_an_oscillator() {
+    for wave in [
+        "sin(6.283185307179586 * idtmod(f, 0, 1))",
+        "cos(idtmod(6.283185307179586 * f, 0, 6.283185307179586))",
+        "sin(6.283185307179586 * idt(f, 0))",
+        "sin(6.283185307179586 * f * $abstime)",
+        "idtmod(f, 0, 1) - 0.5",
+    ] {
+        let direct = format!("@(cross({wave}, +1)) n = n + 1;");
+        let by_node = format!("V(a) <+ {wave};\n@(cross(V(a), +1)) n = n + 1;");
+        for body in [direct, by_node] {
+            let found = periods("", &body);
+            assert!((199.0..=200.0).contains(&found), "{body}: {found}");
+        }
+    }
+    let above = "@(above(sin(6.283185307179586 * idtmod(f, 0, 1)))) n = n + 1;";
+    assert_near(periods("", above), 200.0, 1.0);
+}
+
+/// The oscillator and the counter are elements of their own, and know nothing of each other.
+#[test]
+fn an_integral_that_wraps_around_bounds_the_steps_for_other_elements() {
+    let own = "`include \"disciplines.vams\"\nmodule m(a, b);\ninout a, b;\nelectrical a, b;\n\
+               analog V(a, b) <+ sin(6.283185307179586 * idtmod(100M, 0, 1));\nendmodule\n\
+               module counter(a, b);\ninout a, b;\nelectrical a, b;\ninteger n;\nanalog begin\n\
+               @(cross(V(a), +1)) n = n + 1;\nV(b) <+ n;\nend\nendmodule\n";
+    let netlist = ".model count counter\nN1 a 0 own\nN2 a b count\nR1 b 0 1\n.tran 1u 2u 0 1u";
+    assert_near(last(&table(own, netlist), "v(b)"), 199.5, 0.5);
+}
+
+/// The step after the jump was planned for the slow oscillator.
+#[test]
+fn an_oscillator_that_suddenly_runs_faster_loses_no_period() {
+    let body = "@(timer(1u)) fast = 1;\nphase = idtmod(fast ? f : 1, 0, 1);\n\
+                @(cross(phase - 0.5, +1)) n = n + 1;";
+    assert_near(periods("integer fast;", body), 100.0, 1.0);
+}
+
+/// The step was chosen while the wave rested, and the wave begins within it.
+#[test]
+fn a_wave_that_begins_within_a_step_loses_no_period() {
+    let body = "@(cross(sin(6.283185307179586 * f * max($abstime - 0.77u, 0)), -1)) n = n + 1;";
+    assert_near(periods("", body), 123.0, 0.5);
+}
+
+/// Events that switch each other on: a current charges a capacitor of 1 nF up to 1 V and down to 0.
+#[test]
+fn a_ring_of_events_keeps_its_period() {
+    let body = "@(cross(V(a) - 1, +1)) down = 1;\n@(cross(V(a), -1)) begin down = 0; n = n + 1; end\n\
+                I(a) <+ 1n * ddt(V(a)) + (down ? 0.2 : -0.2);\nV(b) <+ n;";
+    let deck = "N1 a b own\nR1 a 0 1g\nR2 b 0 1\n.ic v(a)=0.5\n.tran 1u 2u 0 1u uic";
+    // Up and down take 5 ns each. Each turn comes a little late, as its step ends behind it.
+    assert_near(last(&table(&module("integer n, down;", body), deck), "v(b)"), 200.0, 1.0);
+}
+
+/// A phase that needs longer than the analysis for one turn adds no points.
+#[test]
+fn a_slow_integral_that_wraps_around_costs_no_steps() {
+    let points = |integral: &str| {
+        let body = format!("V(b) <+ {integral};");
+        let deck = "V1 a 0 sin(0 1 1k)\nN1 a b own\nR1 b 0 1\n.tran 10u 2m";
+        table(&module("", &body), deck).columns[0].len()
+    };
+    assert_eq!(points("idtmod(1 + V(a), 0, 1)"), points("idt(1 + V(a), 0)"));
+}
+
+/// An infinite rate, or none, does not end the analysis.
+#[test]
+fn an_angle_without_a_finite_rate_bounds_no_step() {
+    let body = "@(cross(sin(sqrt($abstime)) - 2)) n = 1;\nV(b) <+ n + idtmod(0, 0, 1);";
+    let table = table(&module("integer n;", body), "V1 a 0 1\nN1 a b own\nR1 b 0 1\n.tran 1m 100m");
+    assert!(table.columns[0].len() < 300, "{}", table.columns[0].len());
+}
+
+/// Twenty peaks of a sine pass a level for a short time only, between two points.
+#[test]
+fn a_peak_between_two_points_passes_its_level() {
+    for (level, step) in [(0.99, "50u"), (0.99, "100u"), (0.999, "50u")] {
+        let count = |direction: &str| {
+            let body = format!("@(cross(V(a) - {level}{direction})) n = n + 1;\nV(b) <+ n;");
+            let deck = format!("V1 a 0 sin(0 1 1k)\nN1 a b own\nR1 b 0 1\n.tran {step} 20m");
+            last(&table(&module("integer n;", &body), &deck), "v(b)")
+        };
+        assert_eq!([", +1", ", -1", ""].map(count), [20.0, 20.0, 40.0], "{level} {step}");
+    }
+}
