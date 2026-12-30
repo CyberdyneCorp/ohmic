@@ -80,7 +80,7 @@ Ideal switches jump, unlike transistors. Netlists with them should set a smaller
 - **Leakage.** Power from all supplies and inputs at the operating point of a situation. Inputs count, as nothing else accounts for the current through gates. `cell_leakage_power` is the mean of
   all situations.
 - **`max_transition`** of an input is the largest slope of the table. **`max_capacitance`** of an output is the largest load at which no slope exceeds it, interpolated in the table.
-- **Setup.** The data come earlier and earlier until the delay from the clock to the output is only `degrade` (10 %) longer than with data that come long before. Bisection finds this time, for a pair of slopes, with the smallest load.
+- **Setup.** The data come later and later until the delay from the clock to the output is `degrade` (10 %) longer than with data that come long before. Bisection finds this time, for a pair of slopes, with the smallest load.
 - **Hold.** The same for the end of the data after the clock edge. The data come long before.
 - **Recovery** is a setup time of the inactive edge of `clear` or `preset`. **Removal** is the time after the clock edge until which it has to stay active: the output must not leave its level by more than 10 % of the supply.
 - **Latches.** Setup counts from the closing edge, with the delay from the data to the output. For hold, the output must keep its level as for removal.
@@ -97,6 +97,12 @@ of the jobs, so they are the same for any number of threads. Charges are summed 
 
 `format` reads a Liberty file into a tree of groups and attributes with their lines. It treats the text as untrusted: the tree has a limited depth, its size follows that of the text, and
 everything odd is an error with a line. `library` gives the tables a meaning, in SI units. Characterising writes the same tree.
+
+## Comparing
+
+`compare` takes each point of the reference and reads the new table there, with straight lines between its entries; points outside of it are counted. An arc is looked for in this order: the same pins, event
+(`timing_type`), state (`when`) and sense; the only one with the same sense, as SKY130 and GF180MCU tell the two directions of an exclusive or apart by sense and IHP by state; the same state; the one for any state. What a timing tool would
+use is thus what is compared. A table of zeros that the new file lacks is an edge that never happens, and not missing. States are the same if their functions have the same truth table.
 
 ## Left out
 

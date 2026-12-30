@@ -564,4 +564,25 @@ mod tests {
         assert_eq!(power.len(), 1);
         assert_eq!(power[0].table("rise_power").unwrap().values, [3e-12]);
     }
+
+    #[test]
+    fn damaged_files_are_errors_and_no_panics() {
+        let good = format!(
+            "{HEAD}cell (a) {{ pin (Y) {{ function : \"!A\"; timing () {{ related_pin : A;\n\
+             when : \"!B\"; cell_rise (t) {{ values (\"1, 2, 3\", \"4, 5, 6\"); }} }} }} }} }}"
+        );
+        let library = Library::parse(&good).unwrap();
+        assert_eq!(crate::compare::compare(&library, &library).cells.len(), 1);
+        for at in 0..good.len() {
+            assert!(Library::parse(&good[..at]).is_err(), "{at}");
+            for other in ["", "}", "{", "\"", "-", "9e999", "(", "\\", "\u{e9}"] {
+                let text = format!("{}{other}{}", &good[..at], &good[at + 1..]);
+                if let Ok(damaged) = Library::parse(&text) {
+                    let report = crate::compare::compare(&damaged, &library);
+                    let points = report.cells.iter().flat_map(|cell| &cell.comparisons);
+                    assert!(points.flat_map(|own| &own.pairs).all(|pair| pair.new.is_finite()));
+                }
+            }
+        }
+    }
 }
