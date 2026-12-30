@@ -117,10 +117,10 @@
 
 <section class="chapter" id="chips" aria-labelledby="chips-title">
   <div class="chapter-text">
-    <h2 id="chips-title">Four chips, from their models</h2>
-    <p>The timer 555 and the op-amp 741 are a page of Verilog-A each, and the converter and the PLL add logic in Verilog. Turn the knobs, and compare what the page simulates with what the formulas of the data sheet say.</p>
+    <h2 id="chips-title">Five circuits, from their models</h2>
+    <p>The <a href="#timer">timer 555</a> and the <a href="#opamp">op-amp 741</a> are a page of Verilog-A each. The <a href="#converter">SAR converter</a>, the <a href="#pll">PLL</a> and the <a href="#buck">buck converter</a> add logic in Verilog. Turn the knobs, and compare what the page simulates with the formulas.</p>
   </div>
-  <div class="chip" data-demo="timer">
+  <div class="chip" id="timer" data-demo="timer">
     <div class="chip-front">
       <h3>Timer 555</h3>
       <p>As an oscillator it charges the capacitor through RA and RB, and discharges it through RB. As a one-shot it gives one pulse for each trigger. <a href="docs/tutorial/verilog-ams/timer-555/">Build it in a lesson</a></p>
@@ -141,7 +141,7 @@
       <p class="chip-remark" data-slot="remark" aria-live="polite"></p>
     </div>
   </div>
-  <div class="chip" data-demo="opamp">
+  <div class="chip" id="opamp" data-demo="opamp">
     <div class="chip-front">
       <h3>Op-amp 741</h3>
       <p>What ends a large or a fast signal: the bandwidth, the slew rate or the supply? One curve is the output, the other one is what it should be. <a href="docs/tutorial/verilog-ams/opamp-741/">Find each limit in the model</a></p>
@@ -186,6 +186,27 @@
     <div class="chip-front">
       <h3>PLL with a charge pump</h3>
       <p>A loop makes a high frequency from a low one. Here its reference becomes 2 % faster, and the loop has to follow. This is the model of the example for 100 MHz, every edge included, but with a reference of 1 MHz, so that a run is short. <a href="docs/tutorial/verilog-ams/pll/">Build it in a lesson</a></p>
+    </div>
+    <div class="chip-screen">
+      <div data-slot="tube"></div>
+      <div class="demo-foot"><div data-slot="status"></div><a href="#/simulator" data-open>Open in the simulator</a></div>
+    </div>
+    <div class="chip-panel">
+      <div class="chip-knobs" data-slot="knobs"></div>
+      <table class="chip-table">
+        <thead>
+          <tr><th scope="col">Quantity and formula</th><th scope="col">By hand</th><th scope="col">Ohmic</th></tr>
+        </thead>
+        <tbody data-slot="readings"></tbody>
+      </table>
+      <p class="chip-remark" data-slot="remark" aria-live="polite"></p>
+    </div>
+  </div>
+  <div class="chip" id="buck" data-demo="buck">
+    <div class="chip-front">
+      <h3>Buck converter with digital control</h3>
+      <p>Two switches make 3.3 V from 12 V, and a PID controller sets their pulses 100,000 times a second. Change the load, the gains or the parts. The first two views simulate every edge when you let go of a knob. The third one averages them and follows at once. <a href="docs/tutorial/verilog-ams/buck-converter/">Build it in a lesson</a></p>
+      <div data-slot="choice"></div>
     </div>
     <div class="chip-screen">
       <div data-slot="tube"></div>

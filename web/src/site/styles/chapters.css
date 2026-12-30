@@ -438,6 +438,24 @@
     width: 4.5rem;
   }
 
+  /* Many knobs in two rows */
+  .chip-knobs:has(.knob:nth-child(7)) {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .chip-knobs:has(.knob:nth-child(7)) .knob {
+    gap: 0;
+  }
+
+  .chip-knobs:has(.knob:nth-child(7)) .knob-dial {
+    width: 3.75rem;
+  }
+
+  .chip-knobs:has(.knob:nth-child(7)) .lettering {
+    font-size: 0.75rem;
+    letter-spacing: 0;
+  }
+
   .chip-screen .tube-glass {
     aspect-ratio: 3 / 2;
   }

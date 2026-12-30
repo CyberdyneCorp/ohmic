@@ -13,7 +13,7 @@ use super::{Elaborator, Value};
 use crate::number::{Literal, parse as parse_number};
 use crate::parse;
 use crate::problem::Checked;
-use crate::tree::{Analog, AnalogKind, Item, Preset, Word};
+use crate::tree::{Analog, AnalogKind, ExprKind, Item, Preset, Word};
 
 /// The analog half while it is collected.
 #[derive(Default)]
@@ -87,6 +87,25 @@ impl<'t> Text<'t> {
             Some(Kind::Word(word)) => word,
             _ => "",
         }
+    }
+
+    /// Whether the token at `at` stands in `name(...)`, outside of any parentheses inside.
+    fn is_argument_of(&self, at: usize, name: &str) -> bool {
+        let opening =
+            (0..at).rev().find(|open| self.is_sign(*open, "(") && self.closes[*open] > at);
+        opening.is_some_and(|open| open > 0 && self.keyword(open - 1) == name)
+    }
+
+    /// The last word of a name with points that starts here, such as `x1.stage[0].out`.
+    fn end_of_path(&self, at: usize) -> usize {
+        let mut last = at;
+        while let Some(point) = self.end_of_operand(last)
+            && self.is_sign(point, ".")
+            && self.word(point + 1).is_some()
+        {
+            last = point + 1;
+        }
+        last
     }
 
     /// The end of the name, number or group that starts here, with the brackets after it.
@@ -415,22 +434,7 @@ impl<'a> Elaborator<'a> {
         let word = Word { text: name.clone(), place };
         let symbol = self.find(scope, name).map(|(_, symbol)| symbol.clone());
         match symbol {
-            Some(Symbol::Node(net)) => {
-                let end = text.end_of_operand(at).unwrap_or(at + 1);
-                let nodes = if end == at + 1 {
-                    net.nodes.to_vec()
-                } else {
-                    let expr = parsed(&text.tokens[at..end])?;
-                    self.nodes_of(scope, &expr)?.unwrap_or_default()
-                };
-                let [node] = &nodes[..] else {
-                    let message =
-                        format!("`{name}` is a vector; analog code uses one element of it");
-                    return Err(Problem::error(code::WRONG_KIND, place, message).into());
-                };
-                out.push(write(node));
-                Ok(end)
-            }
+            Some(Symbol::Node(_)) => self.node_name(scope, text, (at, at), out),
             Some(Symbol::Analog(flat)) => {
                 out.push(write(&flat));
                 Ok(at + 1)
@@ -454,8 +458,9 @@ impl<'a> Elaborator<'a> {
             Some(Symbol::Event(_)) => {
                 Err(Self::wrong_kind(place, name, "a value; an event stands behind `@`"))
             }
-            Some(Symbol::Block(..)) if text.is_sign(at + 1, ".") => {
-                Err(Problem::unsupported(place, "a name inside of another module").into())
+            // Analog blocks are written before the instances inside, whose names are still unknown.
+            Some(Symbol::Block(..)) | None if text.end_of_path(at) > at => {
+                self.node_name(scope, text, (at, text.end_of_path(at)), out)
             }
             Some(Symbol::Function(..)) if text.is_sign(at + 1, "(") => {
                 Err(Problem::unsupported(place, "a digital function in analog code")
@@ -467,6 +472,50 @@ impl<'a> Elaborator<'a> {
                 Ok(at + 1)
             }
         }
+    }
+
+    /// Writes a node, here or in another module, whose name goes from the token `first` to `last`.
+    fn node_name(
+        &mut self,
+        scope: ScopeId,
+        text: &Text<'_>,
+        (first, last): (usize, usize),
+        out: &mut Vec<Token>,
+    ) -> Checked<usize> {
+        let place = text.tokens[first].place;
+        let name = match text.word(first) {
+            Some(word) if first == last => word.clone(),
+            _ => match parsed(&text.tokens[first..=last])?.kind {
+                ExprKind::Name(word, _) => word.text,
+                _ => return Err(Self::name_elsewhere(place)),
+            },
+        };
+        let Some((_, Symbol::Node(net))) = self.find(scope, &name) else {
+            return Err(Self::name_elsewhere(place));
+        };
+        // Any other access could be a flow. Its branch would be a new one here, which is a short circuit.
+        if first < last && !text.is_argument_of(first, "V") {
+            return Err(Self::name_elsewhere(place));
+        }
+        let end = text.end_of_operand(last).unwrap_or(last + 1);
+        let nodes = if end == last + 1 {
+            net.nodes.to_vec()
+        } else {
+            let expr = parsed(&text.tokens[first..end])?;
+            self.nodes_of(scope, &expr)?.unwrap_or_default()
+        };
+        let [node] = &nodes[..] else {
+            let message = format!("`{name}` is a vector; analog code uses one element of it");
+            return Err(Problem::error(code::WRONG_KIND, place, message).into());
+        };
+        out.push(Token { kind: Kind::Word(node.clone()), place });
+        Ok(end)
+    }
+
+    fn name_elsewhere(place: Place) -> Box<Problem> {
+        Problem::unsupported(place, "a name inside of another module")
+            .with_help("digital code can read the voltage of a node there, as in `V(x1.out)`")
+            .into()
     }
 
     fn system_name(

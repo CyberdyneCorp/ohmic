@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { beforeAll, expect, test } from "vitest";
 import type { SimulationResult, Waveform, WaveformSet } from "../../src/contracts";
 import { ANALYSES, stage } from "../../src/site/demos/analyses";
+import { BUCKS, loopOf, partsOf as buckOf } from "../../src/site/demos/buck";
 import { CHECK_DECKS, CHECKS } from "../../src/site/demos/checks";
 import { CHIP_FILES, type ChipDemo, limitsOf, OPAMPS, TIMERS } from "../../src/site/demos/chips";
 import { CIRCUITS } from "../../src/site/demos/circuits";
@@ -23,7 +24,7 @@ const DECKS = Object.fromEntries([
   ["inverter", inverterDeck(LOAD)],
   ["mixed", mixedDeck],
   ["ports", portsDeck(CENTRE)],
-  ...[...TIMERS, ...OPAMPS, ...CONVERTERS, ...PLLS].map(({ id, deck, knobs }) => [id, deck(knobs.map(({ value }) => value))]),
+  ...[...TIMERS, ...OPAMPS, ...CONVERTERS, ...PLLS, ...BUCKS].map(({ id, deck, knobs }) => [id, deck(knobs.map(({ value }) => value))]),
   ...Object.entries(CHECK_DECKS),
 ]) as Record<RecordingName, string>;
 
@@ -210,4 +211,45 @@ test("the PLL locks when the averaged loop says so, wherever its knobs are", { t
     if (formulasOf(parts).damping > 0.75 || parts.c2 > parts.c1 / 40) continue;
     expect(Math.abs(damping!.found - damping!.expected), name).toBeLessThan(0.05);
   }
+});
+
+/** All ends of the knobs of the buck converter: 128 loops. */
+const loops = BUCKS[0]!.knobs.reduce<number[][]>(
+  (sofar, { from, to }) => sofar.flatMap((one) => [[...one, from], [...one, to]]),
+  [[]],
+);
+
+test("the averaged loop of the buck converter has the margin by hand, wherever its knobs are", () => {
+  const demo = BUCKS[2]!;
+  for (const values of [demo.knobs.map(({ value }) => value), ...loops]) {
+    const result = simulate(demo.deck(values), { files: CHIP_FILES });
+    expect(result.diagnostics, values.join(" ")).toEqual([]);
+    const [crossover, margin] = demo.compare(result, values);
+    expect(Math.abs(crossover!.found / crossover!.expected - 1), values.join(" ")).toBeLessThan(0.01);
+    expect(Math.abs(margin!.found - margin!.expected), values.join(" ")).toBeLessThan(1);
+  }
+});
+
+test("the buck converter runs wherever its knobs are, and comes to rest or swings as its margin says", { timeout: 60_000 }, () => {
+  const [step, period] = BUCKS;
+  const start = step!.knobs.map(({ value }) => value);
+  const without = start.with(3, 0);
+  // Each eleventh corner has both ends of every knob.
+  for (const values of [start, without, ...loops.filter((_, index) => index % 11 === 0)]) {
+    for (const demo of [step!, period!]) {
+      const result = simulate(demo.deck(values), { files: CHIP_FILES });
+      expect(result.status, values.join(" ")).toBe("done");
+      expect(result.diagnostics, values.join(" ")).toEqual([]);
+      const found = demo.compare(result, values).map(({ found }) => found);
+      expect(found.every(Number.isFinite), values.join(" ")).toBe(true);
+    }
+  }
+  const [margin, dip, ripple] = step!.compare(simulate(step!.deck(start), { files: CHIP_FILES }), start);
+  expect(margin!.found).toBeCloseTo(68.8, 0);
+  expect(dip!.found / dip!.expected).toBeGreaterThan(0.6);
+  expect(dip!.found).toBeLessThan(dip!.expected);
+  expect(Math.abs(ripple!.found / ripple!.expected - 1)).toBeLessThan(0.1);
+  const swinging = simulate(step!.deck(without), { files: CHIP_FILES });
+  expect(loopOf(buckOf(without)).margin).toBeLessThan(0);
+  expect(step!.compare(swinging, without)[1]!.found).toBeGreaterThan(3 * dip!.found);
 });

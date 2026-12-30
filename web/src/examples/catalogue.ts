@@ -114,6 +114,10 @@ export const EXAMPLE_GROUPS: [ExampleGroup, Entry[]][] = [
       ["opamp741_open_loop.cir", "The gain of the 741 without feedback, from 0.1 Hz to 100 MHz."],
       ["sar_adc_10b.cir", "A SAR converter with 10 bits in Verilog-AMS. Its bench checks a ramp and a sine, code by code."],
       ["pll_cp_intn.cir", "A PLL with a charge pump makes 100 MHz from 10 MHz. Its bench checks frequency, voltage and phase after a step."],
+      ["buck_sync_digital.cir", "A buck converter with a digital PID controller makes 3.3 V from 12 V. Its bench checks load steps, ripple and dead time."],
+      ["buck_averaged.cir", "The loop of that converter in small signals, with its crossover and phase margin, from an average over the PWM."],
+      ["buck_loop.cir", "The same loop measured in the switching converter, with a small sine at four frequencies."],
+      ["buck_fast.cir", "The same converter without a clock, which runs several times faster."],
     ],
   ],
   [

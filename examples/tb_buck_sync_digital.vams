@@ -1,0 +1,201 @@
+`timescale 1ns/1ps
+`include "constants.vams"
+`include "disciplines.vams"
+`include "buck_sync_digital.vams"
+
+// Starts the converter, changes the load from 0.5 A to 2 A and back, and compares the output with the theory. It has
+// no ports: the netlist only places it. After an $error the run fails, and `ohmic run` ends with exit code 1
+module tb_buck_sync_digital;
+    parameter real V_IN        = 12.0;
+    parameter real V_OUT       = 3.3;
+    parameter real I_LOAD_LOW  = 0.5;
+    parameter real I_LOAD_HIGH = 2.0;
+    parameter real TR_LOAD     = 1.0u;
+    parameter real L_VAL       = 47.0u;
+    parameter real C_VAL       = 100.0u;
+    parameter real R_DCR       = 80.0m;
+    parameter real R_ESR       = 20.0m;
+    parameter real R_ON        = 50.0m;     // Of both switches
+    parameter real T_CLK       = 100.0;     // In ns
+    parameter integer PWM_PERIOD = 100;     // In steps of the clock, as the dead time
+    parameter integer DEAD_STEPS = 2;
+    parameter integer SOFT_START = 100;     // In periods of the PWM
+    parameter integer DITHER     = 1;
+    parameter integer ADC_BITS   = 10;
+    parameter real KP          = 0.05;
+    parameter real KI          = 0.012;
+    parameter real KD          = 0.7;
+    parameter real T_START     = 1.5m;      // Until the output has to be at V_OUT
+    parameter real T_STEP      = 1.0m;      // To settle after a change of the load
+    parameter real T_STEADY    = 0.5m;      // To measure the settled output
+    parameter real MIN_DEAD    = 20.0;      // Shortest time between the two gates in ns. The switches need 5 ns
+    parameter real MIN_MARGIN  = 45.0;      // Smallest phase margin in degrees
+    parameter integer TRACE    = 1;         // 1 writes the output into buck_trace.csv, once in ten steps of the clock
+    parameter integer CHECK    = 1;         // 0 only measures, and never fails
+
+    electrical vin, vout, gnd;
+    ground gnd;
+    reg clk, rst_n, en, heavy_load, is_open;
+    wire pwm_hs, pwm_ls;
+
+    real i_load, v, least, most, sum, low, high, ripple;
+    real t_open, gap;                       // When both switches opened, and the shortest time for that
+    real f_cross, margin;
+    integer fd, steps, samples, periods, spikes, failures;
+
+    buck_sync_digital #(.v_target(V_OUT), .l_val(L_VAL), .c_val(C_VAL), .r_dcr(R_DCR), .r_esr(R_ESR), .r_on_hs(R_ON),
+        .r_on_ls(R_ON), .PWM_PERIOD(PWM_PERIOD), .DEAD_STEPS(DEAD_STEPS), .SOFT_START(SOFT_START), .DITHER(DITHER),
+        .ADC_BITS(ADC_BITS), .kp(KP), .ki(KI), .kd(KD)) dut (.vin(vin), .vout(vout), .gnd(gnd), .clk(clk),
+        .rst_n(rst_n), .en(en), .pwm_hs(pwm_hs), .pwm_ls(pwm_ls));
+
+    analog begin
+        V(vin, gnd) <+ V_IN;
+        // An electronic load takes no current from an output without a voltage
+        i_load = transition((heavy_load == 1'b1) ? I_LOAD_HIGH : I_LOAD_LOW, 0.0, TR_LOAD, TR_LOAD);
+        I(vout, gnd) <+ i_load * min(max(V(vout, gnd) / 0.5, 0.0), 1.0);
+    end
+
+    always #(T_CLK / 2.0) clk = ~clk;
+
+    always @(posedge clk) begin
+        v = V(vout, gnd);
+        least = min(least, v);
+        most  = max(most, v);
+        sum   = sum + v;
+        samples = samples + 1;
+        // The ripple is that of single periods, without the slow changes from one to the next
+        low  = min(low, v);
+        high = max(high, v);
+        steps = steps + 1;
+        if (steps % PWM_PERIOD == 0) begin
+            ripple = ripple + high - low;
+            periods = periods + 1;
+            low = v;
+            high = v;
+        end
+        if (TRACE && steps % 10 == 0) $fdisplay(fd, "%e,%f,%f,%0d,%0d", $abstime, v, i_load, pwm_hs, pwm_ls);
+    end
+
+    // Between the two gate signals both switches have to be open
+    always @(pwm_hs or pwm_ls) begin
+        if (pwm_hs | pwm_ls) gap = min(gap, is_open ? $realtime - t_open : 0.0);
+        else t_open = $realtime;
+        is_open = !(pwm_hs | pwm_ls);
+    end
+
+    // While both are open, the body diodes hold the node between the switches within a volt of the supply and of ground.
+    // Without them the inductor makes kilovolts there, for less time than a step of the clock
+    always @(cross(V(dut.n_sw, gnd) - (V_IN + 1.5), +1) or cross(V(dut.n_sw, gnd) + 1.5, -1)) spikes = spikes + 1;
+
+    // The ripple of one period: the resistance of the capacitor times the current in the inductor, and what the
+    // capacitor adds where its voltage has the extreme value between the edges
+    function real expected_ripple(input real t_on, input real t_off);
+        real tau, swing, add_on, add_off;
+        begin
+            tau = R_ESR * C_VAL;
+            swing = V_OUT * t_off / L_VAL;
+            add_on  = max(t_on / 2.0 - tau, 0.0);
+            add_off = max(t_off / 2.0 - tau, 0.0);
+            expected_ripple = swing * (R_ESR + (add_on * add_on / t_on + add_off * add_off / t_off) / (2.0 * C_VAL));
+        end
+    endfunction
+
+    // Crossover frequency and phase margin of the averaged loop: PID, delay from the sample to the end of the pulse,
+    // and output filter. The load takes a constant current, so it does not damp
+    task calculate_loop;
+        real f, w, period, delay, re, im, x, r, gain, before, angle;
+        begin
+            period = PWM_PERIOD * T_CLK * 1.0e-9;
+            delay  = (V_OUT / V_IN + 1.0 * DEAD_STEPS / PWM_PERIOD) * period;
+            r = R_ON + R_DCR + R_ESR;
+            f_cross = 0.0;
+            margin = 180.0;
+            before = 2.0;
+            for (f = 100.0; f < 0.5 / period; f = f * 1.002) begin
+                w  = 2.0 * `M_PI * f;
+                re = KP + KI / 2.0 + KD * (1.0 - cos(w * period));
+                im = KD * sin(w * period) - KI / 2.0 / tan(w * period / 2.0);
+                x  = -1.0 / (w * C_VAL);
+                gain = hypot(re, im) * hypot(R_ESR, x) / hypot(r, w * L_VAL + x)
+                     * V_IN / PWM_PERIOD * (1 << ADC_BITS) / 6.6;
+                if (gain < 1.0 && before >= 1.0) begin
+                    angle = atan2(im, re) + atan2(x, R_ESR) - atan2(w * L_VAL + x, r) - w * delay;
+                    f_cross = f;
+                    margin = min(margin, 180.0 + angle * 180.0 / `M_PI);
+                end
+                before = gain;
+            end
+        end
+    endtask
+
+    task clear;
+        begin
+            least = 1.0e9; most = -1.0e9; sum = 0.0; samples = 0;
+            low = 1.0e9; high = -1.0e9; ripple = 0.0; periods = 0;
+        end
+    endtask
+
+    // Ends the line of a check
+    task judge(input integer is_right);
+        begin
+            if (is_right) $display(": right");
+            else begin
+                $display(": WRONG");
+                failures = failures + 1;
+            end
+        end
+    endtask
+
+    // The output has to stay within a share of V_OUT until now, and to end near it
+    task check_limits(input real down, input real up);
+        begin
+            $write("t = %.2f ms: %.4f V to %.4f V", $abstime * 1.0e3, least, most);
+            judge(least >= V_OUT * (1.0 - down) && most <= V_OUT * (1.0 + up) && abs(v / V_OUT - 1.0) <= 0.05);
+            clear;
+        end
+    endtask
+
+    // The settled output
+    task check_steady(input real load);
+        real expected, t_on;
+        begin
+            $write("%.2f A: mean %.4f V, from %.4f V to %.4f V", load, sum / samples, least, most);
+            judge(abs(sum / samples / V_OUT - 1.0) <= 0.005 && least >= 0.98 * V_OUT && most <= 1.02 * V_OUT);
+            t_on = V_OUT / V_IN * PWM_PERIOD * T_CLK * 1.0e-9;
+            expected = expected_ripple(t_on, PWM_PERIOD * T_CLK * 1.0e-9 - t_on);
+            $write("%.2f A: ripple %.2f mV (expected %.2f mV)", load, ripple / periods * 1.0e3, expected * 1.0e3);
+            judge(abs(ripple / periods / expected - 1.0) <= 0.15);
+            clear;
+        end
+    endtask
+
+    initial begin
+        clk = 0; rst_n = 0; en = 0; heavy_load = 0; steps = 0; failures = 0;
+        spikes = 0; is_open = 1; t_open = 0.0; gap = 1.0e9;
+        clear;
+        if (TRACE) begin
+            fd = $fopen("buck_trace.csv", "w");
+            $fdisplay(fd, "time_s,vout_v,i_load_a,pwm_hs,pwm_ls");
+        end
+        calculate_loop;
+        $write("loop by hand: crossover at %.2f kHz, phase margin %.1f degrees", f_cross / 1.0e3, margin);
+        judge(f_cross > 0.0 && margin >= MIN_MARGIN);
+        #1_000 rst_n = 1; en = 1;
+        #(T_START * 1.0e9) check_limits(1.01, 0.05);
+        #(T_STEADY * 1.0e9) check_steady(I_LOAD_LOW);
+        heavy_load = 1;
+        #(T_STEP * 1.0e9) check_limits(0.15, 0.15);
+        #(T_STEADY * 1.0e9) check_steady(I_LOAD_HIGH);
+        heavy_load = 0;
+        #(T_STEP * 1.0e9) check_limits(0.15, 0.15);
+        #(T_STEADY * 1.0e9) check_steady(I_LOAD_LOW);
+        $write("shortest time with both switches open: %.0f ns", gap);
+        judge(gap >= MIN_DEAD);
+        $write("voltages between the switches that no body diode has stopped: %0d", spikes);
+        judge(spikes == 0);
+        if (TRACE) $fclose(fd);
+        if (failures == 0) $display("PASS");
+        else if (CHECK) $error("%0d of 12 checks failed", failures);
+        $finish;
+    end
+endmodule

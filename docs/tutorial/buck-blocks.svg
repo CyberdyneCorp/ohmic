@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 620 300" width="930" height="450" color="#64798a" fill="currentColor" font-family="sans-serif" font-size="12">
+<g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round">
+<path d="M50 40H190M190 40V54M190 86V130M190 54L202 82M190 130V144M190 176V220M190 144L202 172"/>
+<path d="M190 48H224V62M216 74H232L224 62ZM216 62H232M224 74V92H190M190 138H224V152M216 164H232L224 152ZM216 152H232M224 164V182H190"/>
+<path d="M190 110H290A8 8 0 0 1 306 110A8 8 0 0 1 322 110A8 8 0 0 1 338 110A8 8 0 0 1 354 110H540"/>
+<path d="M430 110V126L422 129L438 135L422 141L438 147L430 150V168M416 168H444M416 175H444M430 175V220"/>
+<path d="M510 110V140M494 140H526V182H494ZM510 182V220"/>
+<path d="M50 40V110M36 126A14 14 0 1 0 64 126A14 14 0 1 0 36 126M50 140V220H540"/>
+<path d="M290 220V228M280 228H300M284 232H296M288 236H292"/>
+<path d="M540 110H580V270H470M470 252H400V288H470ZM400 270H360M360 252H290V288H360ZM290 270H250M250 252H140V288H250Z"/>
+<path d="M140 262H100V70H176M140 278H84V160H176"/>
+</g>
+<circle cx="190" cy="110" r="2.4"/><circle cx="430" cy="110" r="2.4"/><circle cx="510" cy="110" r="2.4"/><circle cx="430" cy="220" r="2.4"/><circle cx="190" cy="220" r="2.4"/><circle cx="510" cy="220" r="2.4"/><circle cx="290" cy="220" r="2.4"/>
+<text x="26" y="130" text-anchor="end" font-size="11">12 V</text><text x="60" y="32" font-weight="700">vin</text>
+<text x="240" y="72" font-size="11">body diode</text><text x="240" y="162" font-size="11">body diode</text>
+<text x="180" y="106" text-anchor="end" font-weight="700">sw</text>
+<text x="112" y="62" font-weight="700">hs</text><text x="112" y="152" font-weight="700">ls</text>
+<text x="322" y="92" text-anchor="middle">L1</text><text x="410" y="176" text-anchor="end">C1</text>
+<text x="510" y="165" text-anchor="middle" font-size="11">load</text>
+<text x="545" y="102" font-weight="700">out</text>
+<text x="435" y="267" text-anchor="middle" font-weight="700">voltage</text><text x="435" y="281" text-anchor="middle" font-size="11">to number</text>
+<text x="325" y="274" text-anchor="middle" font-weight="700">PID</text>
+<text x="195" y="267" text-anchor="middle" font-weight="700">PWM</text><text x="195" y="281" text-anchor="middle" font-size="11">with dead time</text>
+</svg>
