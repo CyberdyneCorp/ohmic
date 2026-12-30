@@ -99,8 +99,8 @@ A file can say more, with a series element between the pins or an `[External Mod
 
 ### An eye diagram
 
-[`pair_line.cir`](../../examples/ibis/pair_line.cir) sends random bits. Its source `v(eye)` counts from 0 to 2 bits and starts again. In the browser, choose the XY view with `v(eye)` along the horizontal axis and
-`v(a,b)` over it: all bits lie above each other. `.meas` gives the least voltage in the middle of a bit.
+[`pair_line.cir`](../../examples/ibis/pair_line.cir) sends random bits. Its source `v(eye)` counts from 0 to 2 bits and starts again. In the browser, the XY view has `v(eye)` along the horizontal axis, so the bits in
+`v(a,b)` lie above each other. `.meas` gives the least voltage in the middle of a bit.
 
 ## How it switches
 
