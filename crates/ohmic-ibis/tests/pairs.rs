@@ -101,3 +101,41 @@ fn odd_lines_of_a_pair_are_told() {
     let found = changed("7      8             PARTS", "7      8");
     assert!(found.len() == 1 && found[0].2.contains("this line is left out"), "{found:?}");
 }
+
+/// Drawings of large chips have many pairs, and their mistakes must hide nothing else.
+#[test]
+fn mistakes_of_many_pairs_leave_the_rest_of_the_file_usable() {
+    let lines: String = (0..30).map(|n| format!("{n} 1{n} N/A NA\n")).collect();
+    let text = CHIP.replace("[Series Pin Mapping]", &format!("{lines}[Series Pin Mapping]"));
+    let text = text.replace("Model_type       Input\n", "");
+    let (file, messages) = parse(&text);
+    assert!(file.model("OUT").is_some());
+    assert!(messages.iter().all(|one| one.code == INCOMPLETE), "{messages:?}");
+    let told = |text: &str| messages.iter().filter(|one| one.message.contains(text)).count();
+    assert_eq!((told("`N/A` is no number"), told("the model `IN` has no")), (30, 1));
+}
+
+#[test]
+fn a_resistor_that_cannot_be_read_concerns_only_its_own_model() {
+    for values in ["100ohm", "lots NA NA"] {
+        let found = changed("100ohm      90ohm       NA", values);
+        assert!(found.len() == 1 && found[0].0 == INCOMPLETE && found[0].1 == 99, "{found:?}");
+    }
+}
+
+/// This part of a model was ignored before pairs were read, so files that worked must go on working.
+#[test]
+fn a_missing_threshold_of_a_pair_leaves_the_file_usable() {
+    let difference = |to: &str| {
+        let text = CHIP.replace("Vdiff_ac = 300mV", to);
+        let (file, messages) = parse(&text);
+        let messages: Vec<_> = messages.into_iter().map(|one| (one.code, one.message)).collect();
+        (file.model("IO").unwrap().difference, messages)
+    };
+    assert_eq!(difference("Vdiff_ac = -250mV"), (Some(0.25), Vec::new()));
+    assert_eq!(difference("Vdiff_ac = NA"), (None, Vec::new()));
+    let text = "expected a number after `Vdiff_ac`; `vdiff` of `[Diff Pin]` counts instead";
+    for to in ["Vdiff_ac =", "Vdiff_ac = high"] {
+        assert_eq!(difference(to), (None, vec![(LEFT_OUT, text.to_owned())]), "{to}");
+    }
+}

@@ -148,14 +148,20 @@ impl Reader {
         }
     }
 
-    /// The one threshold of `[Receiver Thresholds]` that a pair needs.
+    /// The one threshold of `[Receiver Thresholds]` that a pair needs. A mistake in it is no error,
+    /// since single pins do not use it.
     fn difference(&mut self, name: Word<'_>, values: &[Word<'_>]) {
         if !name.is("Vdiff_ac") {
             return;
         }
-        let value = self.single(name, values);
+        let value = values.first().and_then(|word| entry(word.text));
+        if value.is_none() {
+            let message =
+                "expected a number after `Vdiff_ac`; `vdiff` of `[Diff Pin]` counts instead";
+            self.report.warn(message, name.range());
+        }
         if let Some(model) = self.file.models.last_mut() {
-            model.difference = value.map(f64::abs);
+            model.difference = value.flatten().map(f64::abs);
         }
     }
 
@@ -294,7 +300,7 @@ impl Reader {
             return self.unknown(name);
         }
         let result = spread(values, slope);
-        let Some(values) = self.unless_fault(result, name) else { return };
+        let Some(values) = self.unless_fault(result, name, MALFORMED) else { return };
         if let Some(ramp) = self.file.models.last_mut().and_then(|model| model.ramp.as_mut()) {
             *(if rises { &mut ramp.rise } else { &mut ramp.fall }) = Some(values);
         }

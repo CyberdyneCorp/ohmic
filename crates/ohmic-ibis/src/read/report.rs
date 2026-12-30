@@ -8,16 +8,19 @@ use crate::{INCOMPLETE, LEFT_OUT, TOO_LARGE};
 
 /// After so many errors reading stops, so that a file of another kind does not give millions.
 const MOST_ERRORS: usize = 20;
+/// The same for errors that concern one part of the file. A large chip can have many pins with the
+/// same mistake, and whoever uses one of them has to know.
+const MOST_IN_PARTS: usize = 10_000;
 /// So many warnings are kept.
 const MOST_WARNINGS: usize = 200;
 
 pub(crate) struct Report {
     source: SourceId,
     messages: Vec<Diagnostic>,
+    /// Errors that concern the whole file, and those of one of its parts.
     errors: usize,
+    in_parts: usize,
     warnings: usize,
-    /// Whether an error concerns more than one part of the file.
-    is_damaged: bool,
     has_stopped: bool,
 }
 
@@ -27,8 +30,8 @@ impl Report {
             source,
             messages: Vec::new(),
             errors: 0,
+            in_parts: 0,
             warnings: 0,
-            is_damaged: false,
             has_stopped: false,
         };
         // Places are numbers of 32 bits.
@@ -47,8 +50,9 @@ impl Report {
         self.has_stopped
     }
 
+    /// Whether an error concerns more than one part of the file.
     pub(crate) const fn is_damaged(&self) -> bool {
-        self.is_damaged
+        self.errors > 0
     }
 
     /// Says that the rest of the file is of no use.
@@ -66,13 +70,17 @@ impl Report {
     }
 
     pub(crate) fn error_at(&mut self, code: &'static str, message: impl Into<String>, at: Span) {
-        self.errors += 1;
-        self.is_damaged |= code != INCOMPLETE;
-        if self.errors <= MOST_ERRORS {
+        let (count, most) = if code == INCOMPLETE {
+            (&mut self.in_parts, MOST_IN_PARTS)
+        } else {
+            (&mut self.errors, MOST_ERRORS)
+        };
+        *count += 1;
+        if *count <= most {
             self.messages.push(Diagnostic::error(code, message, at));
-        } else if self.errors == MOST_ERRORS + 1 {
+        } else if *count == most + 1 {
             let message = "there are more errors in this file; reading stops here";
-            self.messages.push(Diagnostic::error(code, message, at));
+            self.messages.push(Diagnostic::error(TOO_LARGE, message, at));
             self.stop();
         }
     }

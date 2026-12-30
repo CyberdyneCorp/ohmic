@@ -426,7 +426,10 @@ impl Reader {
 
     /// A keyword with three values in its line.
     fn values(&mut self, name: &str, rest: Line<'_>, word: Word<'_>) {
-        let Some(values) = self.spread(&rest.words(), word) else { return };
+        // Of a damaged resistor only those have to know whose pins it connects.
+        let code = if name == "r series" { INCOMPLETE } else { MALFORMED };
+        let result = spread(&rest.words(), entry);
+        let Some(values) = self.unless_fault(result, word, code) else { return };
         let Some(model) = self.file.models.last_mut() else { return };
         let target = match name {
             "voltage range" => &mut model.supply,
@@ -445,7 +448,7 @@ impl Reader {
     /// Reads three values that belong to `owner`.
     fn spread(&mut self, words: &[Word<'_>], owner: Word<'_>) -> Option<Spread> {
         let result = spread(words, entry);
-        self.unless_fault(result, owner)
+        self.unless_fault(result, owner, MALFORMED)
     }
 
     /// Reports what is wrong with three values.
@@ -453,6 +456,7 @@ impl Reader {
         &mut self,
         result: Result<Spread, Fault<'_>>,
         owner: Word<'_>,
+        code: &'static str,
     ) -> Option<Spread> {
         let (message, range) = match result {
             Ok(values) => return Some(values),
@@ -466,7 +470,7 @@ impl Reader {
             }
             Err(Fault::Typical) => ("the typical value is required".to_owned(), owner.range()),
         };
-        self.report.error(MALFORMED, message, range);
+        self.report.error(code, message, range);
         None
     }
 }
