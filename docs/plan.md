@@ -389,8 +389,8 @@ OpenROAD builds digital chips, and Ohmic simulates. It is connected to them and 
 2. **Netlists of KiCad and Xschem** ([M9](#kicad-and-ibis), [done](guide/schematics.md)). Xschem is the usual editor for SKY130 and IHP. Its netlists run as they are, tried with
    the test drawings of three PDKs. Open: the diode parameter `rsw` of IHP, and `reset` in scripts, which reads the models of a PDK again each time.
 3. **Parasitics from the layout, and speed on large circuits** (M12). Netlists that Magic and KLayout extract, files in DSPF and SPEF, and a reduction of
-   their resistors and capacitors with a known error are [done](guide/layout.md) ([design](../crates/ohmic-parasitics/DESIGN.md)). Open: loading and solving with
-   less time and memory at 100 000 parts, [where the time goes](performance.md#parasitics-of-a-layout), a file from OpenRCX itself, and what the
+   their resistors and capacitors with a known error are [done](guide/layout.md) ([design](../crates/ohmic-parasitics/DESIGN.md)). Loading and solving take
+   [less time and memory](performance.md#large-circuits) at 100 000 parts. Open: memory, still 1.5 times that of ngspice, a file from OpenRCX itself, and what the
    [guide](guide/layout.md#what-is-missing) lists.
 4. **Characterising logic cells** (M12). Delays, slopes, energy and setup and hold times of a cell over loads and slopes, written as a Liberty file and compared
    with those that the open PDKs ship.
@@ -561,7 +561,7 @@ they stay out of distributions until their origin is confirmed.
 | A GPU compiler reorders paired arithmetic | Prove it before building on it; otherwise single precision with CPU refinement |
 | Vendor-dialect parity has no end | A [parity table](guide/dialects.md); every row that says yes has a test |
 | Interfaces frozen too early | Prove them with a diode, a capacitor and MOS1 before fanning out |
-| BSIM with automatic derivatives is slow | [Measured](performance.md#bsim-transistors): as fast as ngspice on one thread, up to 2 times slower than its 8 threads |
+| BSIM with automatic derivatives is slow | [Measured](performance.md#bsim-transistors): as fast as ngspice on one thread, and [with several](performance.md#large-circuits) |
 | Model licences | Record source and terms for each model; never copy the GPL or LGPL parts of ngspice |
 
 ## Decisions for the owner
