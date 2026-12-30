@@ -983,6 +983,25 @@ fn a_step_skips_no_period_of_an_oscillator() {
     assert_near(periods("", above), 200.0, 1.0);
 }
 
+/// The top of the wave is above its level for a 7th to a 22nd of each period, less than between five points.
+#[test]
+fn the_top_of_an_oscillator_passes_its_level() {
+    for level in [0.9, 0.95, 0.99] {
+        let wave = format!("sin(6.283185307179586 * idtmod(f, 0, 1)) - {level}");
+        let found = periods("", &format!("@(cross({wave}, +1)) n = n + 1;"));
+        assert_near(found, 200.0, 1.0);
+    }
+}
+
+/// `last_crossing` waits for a crossing as an event does, and the last one is less than a period ago.
+#[test]
+fn last_crossing_follows_an_oscillator() {
+    let body = "phase = last_crossing(sin(6.283185307179586 * f * $abstime), +1);\n\
+                n = ($abstime - phase) * 1e9;";
+    let found = periods("", body);
+    assert!((0.0..=10.5).contains(&found), "{found} ns");
+}
+
 /// The oscillator and the counter are elements of their own, and know nothing of each other.
 #[test]
 fn an_integral_that_wraps_around_bounds_the_steps_for_other_elements() {

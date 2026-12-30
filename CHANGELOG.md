@@ -89,7 +89,7 @@ the crates. All crates have the same version.
 
 ### Fixed
 
-- `@(cross(...))` and `@(above(...))` lost pairs of crossings, without a message, if a time step was longer than half a period of an oscillator such as
+- `@(cross(...))`, `@(above(...))` and `last_crossing` lost pairs of crossings, without a message, if a time step was longer than half a period of an oscillator such as
   `sin(6.28 * idtmod(f, 0, 1))`, or if a peak passed the level between two points. The time step now
   [follows what goes round](docs/guide/verilog-a.md#oscillators-and-the-time-step), and ends at such a peak.
 - After a pause of a transient analysis between two corners, a corner that a source has since then, or a new `stop when time = ...`, was stepped over.

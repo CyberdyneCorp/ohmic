@@ -652,6 +652,7 @@ impl Tracer<'_> {
         place: Place,
     ) -> Checked<Id> {
         self.always(place, "`last_crossing`")?;
+        self.out.memory.awaits_zero = true;
         let value = self.real_number(value)?;
         let direction = self.number_or(direction, 0.0)?;
         let slots = self.out.memory.reserve(2);

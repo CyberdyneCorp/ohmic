@@ -7,8 +7,9 @@ use std::f64::consts::TAU;
 use super::{Event, Tracer};
 use crate::graph::{Id, Node, Operation, Source};
 
-/// The part of a turn that the next time step may take.
-pub(crate) const TURN: f64 = 0.2;
+/// The part of a turn that the next time step may take. With ten points in a turn, the parabola through
+/// three of them shows a peak of a sine up to 0.99 of its height. With five that ends at 0.94.
+pub(crate) const TURN: f64 = 0.1;
 /// The most that a step may have taken when its end is known. Below one half, a sine around zero
 /// crosses it once at most.
 pub(crate) const MOST_TURN: f64 = 0.4;

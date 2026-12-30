@@ -195,7 +195,7 @@ In a PLL such an error is worse than a wrong picture. For the divider the oscill
 and settles at a wrong frequency, or never.
 
 Inside a model, Ohmic sees that something goes round. `idtmod` and a sine beside a `cross` [bound the time step](../../guide/verilog-a.md#oscillators-and-the-time-step) to a
-fifth of a period, so the oscillator above needs no help. Other simulators need the line `$bound_step(0.1 / frequency);` in the analog
+tenth of a period, so the oscillator above needs no help. Other simulators need the line `$bound_step(0.1 / frequency);` in the analog
 block, and a model that you want to share should have it.
 
 ## The divider
