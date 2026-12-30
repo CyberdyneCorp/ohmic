@@ -185,8 +185,10 @@ impl<'a> Reader<'a> {
     /// known to SPICE and get a message that says so. Parameters without an
     /// effect pass, because [`crate::build`] warns about them.
     pub fn finish(self, unsupported: &[&str]) -> SimResult<()> {
-        // A diode with a node for its temperature uses these two.
-        let is_unused = |name: &&str| is_informational(name) && !matches!(*name, "rth0" | "cth0");
+        // A diode with a node for its temperature uses the first two. VBIC has a warning of its
+        // own for the last one.
+        let has_use = |name: &str| matches!(name, "rth0" | "cth0" | "bvbe");
+        let is_unused = |name: &&str| is_informational(name) && !has_use(name);
         debug_assert!(!self.known.iter().any(is_unused), "this one is used");
         for (name, _) in self.params.iter() {
             if is_informational(name) {
