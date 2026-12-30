@@ -602,6 +602,17 @@ fn monte_carlo_spreads_as_the_linear_estimate_says() {
 }
 
 #[test]
+fn many_saved_names_without_a_result_give_one_warning() {
+    let resistors: String = (1..=9).map(|at| format!("R{at} a 0 1k\n")).collect();
+    let deck =
+        format!("many\nV1 a 0 1\n{resistors}.option savecurrents\n.save v(a)\n.tf v(a) V1\n");
+    let ran = with_deck(&["run", "-"], &deck);
+    assert_eq!(ran.stderr.matches("no analysis has the saved").count(), 1, "{}", ran.stderr);
+    assert!(ran.stderr.contains("`v(a)`, `@r1[i]`, `@r2[i]`"), "{}", ran.stderr);
+    assert!(ran.stderr.contains("and 5 more"), "{}", ran.stderr);
+}
+
+#[test]
 fn raw_files_read_back() {
     for format in ["raw", "raw-ascii"] {
         let path = scratch(&format!("rc-{format}.raw"));

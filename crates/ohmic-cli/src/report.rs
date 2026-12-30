@@ -143,6 +143,7 @@ impl<'a> Report<'a> {
         }
         // A name may belong to an analysis that was left out or failed.
         if !self.selective && outcome.failure().is_none() {
+            let known = self.unsaved.len();
             for save in self.saves {
                 let mut lacking = tables
                     .iter()
@@ -152,10 +153,11 @@ impl<'a> Report<'a> {
                     .peekable();
                 let is_lost = lacking.peek().is_some() && lacking.all(|lacks| lacks);
                 if is_lost && !self.unsaved.contains(&save.signal) {
-                    let name = &save.signal;
-                    self.console.warning(&format!("no analysis has the saved variable `{name}`"));
-                    self.unsaved.push(name.clone());
+                    self.unsaved.push(save.signal.clone());
                 }
+            }
+            if let Some(message) = lost(&self.unsaved[known..]) {
+                self.console.warning(&message);
             }
         }
         if let Some(points) = &mut self.json {
@@ -318,4 +320,17 @@ impl<'a> Report<'a> {
             crate::failure::SUCCESS
         }
     }
+}
+
+/// What to say about saved names that no analysis has. `.option savecurrents` can ask for thousands.
+fn lost(names: &[String]) -> Option<String> {
+    const NAMED: usize = 5;
+    let shown: Vec<String> = names.iter().take(NAMED).map(|name| format!("`{name}`")).collect();
+    let more = match names.len().saturating_sub(NAMED) {
+        0 => String::new(),
+        count => format!(" and {count} more"),
+    };
+    let word = if names.len() == 1 { "variable" } else { "variables" };
+    (!names.is_empty())
+        .then(|| format!("no analysis has the saved {word} {}{more}", shown.join(", ")))
 }

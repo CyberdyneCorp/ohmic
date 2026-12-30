@@ -5,6 +5,7 @@
 .probe p(R1)
 .model __D2 D( is=1e-14 n=1.05 rs=0.5 cjo=4p m=0.4 tt=8n bv=100 ibv=0.0001 )
 .model __Q1 NPN VAF=74 BF=200 IS=1e-14 CJC=8p CJE=25p TF=400p
+.model __Q2 PNP( is=1e-14 bf=100 vaf=50 )
 .model __S1 SW( vt=2.5 vh=0.2 ron=0.1 roff=1Meg )
 .model __S2 CSW( it=1m ih=0.1m ron=1 roff=10Meg )
 .model __RV1 potentiometer( r=10k position=0.25 )
@@ -59,5 +60,8 @@ R18 Net-_U1-+_ GND 1k
 R19 /~RESET +3.3VA 1Meg
 V5 +3.3VA GND DC 3.3 
 R20 /~RESET GND 1MEG
+Q2 /pc /pb +12V __Q2
+R21 /pb GND 1Meg
+R22 /pc GND 1k
 .tran 1u 25u
 .end

@@ -110,6 +110,7 @@ These are errors that name the statement, unless noted.
 | `cta ctp tpb tphp` of a diode with `tlevc=1` | Count from 27 °C, whatever `tnom` or `tref` is | Count from `tnom` |
 | `jsw` of a diode without `ns` | `n` in the exponential, but 1 in the temperature law. 3 % of that current for `tref=30` | `n` in both |
 | Slope of `pow(x, 3)` and other odd powers of a negative number, for `.ac` | The wrong sign | The derivative |
+| Slope of `x**2.6` for a negative `x` in the dialect `ngspice-hs`, where the power is that of `x**3` | 0 | The derivative of `x**3` |
 | `.ac` of bipolar transistors, seen with `nkf` | Conductances not exactly the derivatives of its currents: up to 4 % off for those of GF180MCU | The derivatives |
 | `pwr` of a port in a transient | The voltage can contain that of the source before it in the netlist | Only that of the port |
 | `temp` and `dtemp` of a BSIM transistor | BSIM4 reads `dtemp` and does not use it; the others are errors | Applied |

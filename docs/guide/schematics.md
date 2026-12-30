@@ -15,12 +15,14 @@ it is, with its analyses, its `.control` block and its models.
 | Also write the results of its analyses, if the netlist has no `write` | `ohmic run "$N" -o "$n.raw"` | *Status* |
 
 Xschem puts the path of the netlist in place of `$N`, and the same without its extension in place of `$n`. Choose the command as the default and accept.
-*Netlist* and *Simulate* then work as with ngspice. In the file `~/.xschem/simrc` the same is, for the second command of the list:
+*Netlist* and *Simulate* then work as with ngspice. Xschem keeps the list in the file `~/.xschem/simrc`. There the same is, for the second command,
 
 ```text
 set sim(spice,1,cmd) {ohmic run "$N" -o "$n.raw"}
 set sim(spice,default) 1
 ```
+
+Change these lines in the file that Xschem wrote. A file with nothing but them stops *Simulate* with an error, because Xschem then lacks its other settings.
 
 ### Results in the drawing
 
@@ -38,12 +40,16 @@ set sim(spice,default) 1
 | `M` | `[id]`, `[ig]`, `[is]`, `[ib]`. Transistors of BSIM and other models from foundries have `[id]` only, and one warning says how many are left out. ngspice shows 0 for the others |
 | `J` | `[id]`, `[ig]`, `[is]`, `[igd]` |
 
+In `.ac`, `.noise` and `.disto` these are the currents at the operating point, which do not depend on the frequency, except those of capacitors, which are small signals
+(none in `.noise`). For the small signal in another branch, put an ammeter there or use `.probe i(r1)`.
+
 ### What the netlists can have
 
 - Hierarchy, buses such as `d[3:0]` with names like `x2[1]`, global nets, `code` symbols at the start and the end, and every element of the library `devices`.
 - Parameters of an instance that read each other, as the symbols of the design kits write them: in `ad='int((nf+1)/2) * W/nf * 0.29'`, `W` and `nf` are those of the
   transistor. As in ngspice, a name is that of the transistor if its value there is a plain number, or if it stands before `ad` in the subcircuit, and otherwise that of the drawing.
-- `.save`, `.print` and `.plot` inside a subcircuit, which the ammeters of Xschem write. They get the path of the instance.
+- `.save`, `.print` and `.plot` inside a subcircuit, which the ammeters of Xschem write. They get the path of the instance. `@m1[gm]` there is the
+  transistor of the instance; ngspice looks for `m1` in the main circuit.
 - Other statements inside a subcircuit, such as `.tran`, are an error, where ngspice runs them or not depending on the statement. Set `only_toplevel=true` in the `code` symbol of a cell that is also used in others.
 
 ### Design kits
@@ -57,7 +63,7 @@ netlist, or any other with `ohmic run "$N" --spiceinit "$PDK_ROOT/$PDK/libs.tech
 | `set sourcepath = ( $sourcepath folder )`, `setcs` | Folders for `.include` and `.lib` |
 | `osdi model.osdi`, `pre_osdi` | Compiled models are not loaded. In their place Ohmic reads the [Verilog-A source](verilog-a.md) with the same name, if it is beside the file or in a folder `verilog-a` of the kit, and if the netlist uses it. Otherwise a note says what is missing |
 | `set num_threads=8`, `set ng_nomodcheck` and the like | None, and a note names them |
-| Other commands | None, with a note |
+| Other commands, and all that stands between `if` or a loop and its `end` | None, with a note |
 
 `$NAME` in `.include` and `.lib` stands for a variable of the environment, such as `$PDK_ROOT`. The `.spiceinit` of the home folder is not read, so that a netlist
 means the same on every computer.
@@ -115,7 +121,7 @@ ngspice.
 | `.control` | Runs as a [script](scripts.md) |
 
 No dialect is needed, and there is none for KiCad: apart from its ground, the netlist is one for ngspice. If the models of a board are for PSpice or LTspice, choose that
-[dialect](dialects.md) with `-d pspice` or `-d ltspice`. `set ngbehavior=kiltpsa`, which KiCad has for this in ngspice, also works.
+[dialect](dialects.md) with `-d pspice` or `-d ltspice`. `set ngbehavior=kiltpsa`, which KiCad has for this in ngspice, also works. What makes `/gnd` the ground is the title, and not the `ki` in this setting.
 
 ### What was tested
 
@@ -126,7 +132,7 @@ KiCad was not at hand, so nobody has yet pressed its export button for these tes
   is no number. This covers names of nets, `.save all`, `.probe alli`, `.probe p(...)`, models `__X` for `D`, `Q` (NPN), `M`, `S` and `T`, the potentiometer, and the sources
   `SIN PULSE EXP PWL AM SFFM TRNOISE TRRANDOM`. They are not in the repository, since they belong to others.
 - **A netlist written by hand after the documents of KiCad**, which is a test of Ohmic. Only this one covers `/gnd` in a circuit that runs, current-controlled switches `WS2`,
-  sources `F` and `H`, JFETs, and `.include` with quotes. PNP transistors were in neither.
+  sources `F` and `H`, JFETs, PNP transistors, and `.include` with quotes.
 
 ### Example
 
