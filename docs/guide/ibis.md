@@ -78,7 +78,7 @@ The nodes are those of a single pin, with the second pin after the first: supply
 - The **delay** `tdelay` is that of the first pin behind the second one, also of the enable. `min` and `fast` take `tdelay_min`, `max` and `slow` take `tdelay_max`. Below zero the second pin waits.
 - The **level** of a receiver is 1 while the first pin is above the second one by `vdiff`, 0 while it is below by as much, and between them what it was. It compares the voltages at the dies, behind
   the packages. `vdiff` is 200 mV if the file has `NA`, and `Vdiff_ac` in `[Receiver Thresholds]` takes its place. `Vinl` and `Vinh` do not count, nor does the common voltage:
-  a real receiver has a range for it, which the data sheet gives.
+  a real receiver has a range for it, which the data sheet gives. In a `.dc` and at an operating point the level is 1 if the first pin is the higher one. A `vdiff` below 1 mV counts as 1 mV.
 - A resistor between the two pins inside the chip, a model of the type `Series` with `[R Series]` that `[Series Pin Mapping]` names, belongs to the pair. Then no resistor on the board is needed.
 - `typ=`, `power=`, `drive=off`, `ramp_rwf=`, `ramp_fwf=` and `buffer=` work as for one pin. `xv_pu=` and `xv_pd=` do not, as they would have to show two pins.
 
