@@ -328,6 +328,44 @@ The edges pass half of the supply within 15 ps of those of the transistors.
 - **A poorer file gives a poorer buffer.** With one waveform in place of two, loads that it does not describe were up to 90 % off, and with the
   `[Ramp]` alone 10 to 50 %, since this cell has a delay that a ramp does not know.
 
+### Pairs of pins
+
+A pair gives what two single pins with opposite inputs and the delay give, within 2 mV in all five corners. Two outputs of transistors were compared with [the pairs](ibis.md#two-pins-as-a-pair)
+that `tools/make_ibis.py` and `tools/make_pair_ibis.py` make of them. One has two of the cells above. The other one steers a current of 4 mA through its load, as LVDS does, with a loop that holds the
+middle of both pins at 1.2 V. Each of its pins was measured with 50 Ω from both to 1.2 V. The numbers are RMS over 40 ns at a clock of 50 MHz in the typical corner, with packages, at
+the far end of two coupled traces of 15 cm:
+
+| End | Two cells: difference (4.9 V) | Two cells: middle | One current: difference (0.8 V) | One current: middle |
+| --- | ---: | ---: | ---: | ---: |
+| 100 Ω | 20 mV | 22 mV | 17 mV | 74 mV |
+| 200 Ω | 23 mV | 18 mV | 164 mV | 115 mV |
+| 50 Ω | 11 mV | 14 mV | 51 mV | 144 mV |
+| Open | 18 mV | 4 mV | 910 mV | 360 mV |
+| 100 Ω, one of two single lines 0.2 ns longer | 22 mV | 16 mV | 85 mV | 128 mV |
+
+In brackets is the swing of the difference at 100 Ω. The two cells are within 1 % of their swing in all three corners. The largest difference, 0.15 V, stands on an edge.
+
+The output that steers a current is within 2.5 % at the load of its tables in all three corners, and wrong elsewhere. The transistors keep sending the same current when the other pin moves; a table takes the voltage at its own pin for the whole
+cause. So with 200 Ω the difference is a tenth or more too small, and it returns echoes that the chip would treat in another way. For the common voltage the two tables are two
+strong sources that meet somewhere, while the loop of the chip corrects it within some nanoseconds. No other choice of the load for the measurement helped: with waveforms at two voltages, or both pins moved together, nearly
+all numbers got worse.
+
+**Eyes** of 100 random bits at the end of two such traces with 100 Ω and 1 pF at each pin, in the typical corner, transistors first and then the pair:
+
+| Length of a bit | Two cells: height | Jitter | One current: height | Jitter |
+| --- | ---: | ---: | ---: | ---: |
+| 2 ns | 2.34, 2.33 V | 22, 20 ps | 0.350, 0.349 V | 20, 11 ps |
+| 1 ns | 2.18, 2.09 V | 22, 25 ps | 0.331, 0.344 V | 26, 13 ps |
+| 0.7 ns | 1.77, 1.73 V | 51, 36 ps | 0.267, 0.313 V | 19, 15 ps |
+| 0.5 ns | 1.18, 1.32 V | 72, 43 ps | 0.253, 0.275 V | 33, 25 ps |
+
+With bits as short as the edges a pair promises too much, up to a fifth more height, and nearly always too little jitter: up to half of it is missing.
+
+The files of six LVDS drivers and receivers, of a network chip and of a PECL part were read, as their makers publish them. The network chip has a pair on a pin without a connection, which is an error. Drivers of three gave 0.30 to 0.54 V between their pins at 100 Ω over their corners, with the middle at 1.1 to 1.4 V, and
+a driver, a line and a receiver of different files worked together. There was nothing to compare them with. The PECL output is an error, as this logic is not supported.
+
+### What this does not show
+
 These are the errors of the format and the method. Whether the file describes the chip is up to its maker. No chip was measured, and no other program that
 reads IBIS files was at hand for a comparison. 17 files of makers and other projects were read without an error, and the models in them simulated if their type is
 supported.

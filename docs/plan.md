@@ -362,7 +362,7 @@ documents of its file formats and its programs are enough.
    for each kind of model of the symbol editor were [exported and compared](guide/schematics.md#how-it-was-compared) with ngspice 47.
 2. Done: `ohmic run board.kicad_sch` reads the schematic itself, with its sheets, the simulation fields of its symbols, and the analyses in its texts and in the workbook. Messages name
    the symbol and the sheet. What cannot be simulated is an error or a warning. The page in the browser opens such files, too. `tools/compare_kicad.py` checks the netlists against
-   those of KiCad and is to be repeated with KiCad 10. Open: libraries inside the drawing, and differential pins of IBIS files.
+   those of KiCad and is to be repeated with KiCad 10. Open: libraries inside the drawing.
 3. Results at the place where the board is drawn. Studied, not built:
    - Plugins of KiCad 9 and 10 speak to the running program through its [IPC interface](https://dev-docs.kicad.org/en/apis-and-binding/ipc-api/for-addon-developers/), which has only the board editor there. The documents promise the
      schematic editor for KiCad 11. A plugin is a Python package or any program with a `plugin.json`, so `ohmic` could be one.
@@ -374,7 +374,7 @@ documents of its file formats and its programs are enough.
    Qucs-S would gain from it, too.
 
 *IBIS.* Makers of digital chips describe their pins with tables of currents and waveforms, not with transistors. Reflections, crosstalk and ringing on a board
-need them. The specification is public. ngspice does not read these files. The first three steps are done, see [the guide](guide/ibis.md).
+need them. The specification is public. ngspice does not read these files. The first four steps are done, see [the guide](guide/ibis.md).
 
 1. Done: a reader for `.ibs` files that treats them as untrusted, with places in its messages: components, pins, packages, models and model selectors, for typical,
    weak and strong parts.
@@ -382,7 +382,9 @@ need them. The specification is public. ngspice does not read these files. The f
    switching from the waveforms of the file. The syntax follows the `B` elements of HSPICE as far as its manual describes them.
 3. Done: the waveforms in a file come back at the loads for which they are given, and a buffer whose tables we compute from transistors behaves like
    these [on other loads and lines](guide/accuracy.md#buffers-from-ibis-files). Two examples, and a [lesson](tutorial/board-signals.md) with a driver, a line and a receiver.
-4. Later: differential pins, `[External Model]` in SPICE and Verilog-A, packages with coupling, submodels such as bus holds, driver schedules, and the current
+4. Done: [pairs of differential pins](guide/ibis.md#two-pins-as-a-pair) with their delay and a resistor between them, also from the symbols of KiCad. Against transistors, two separate outputs are
+   well described, and one that steers a current only [at its usual load](guide/accuracy.md#pairs-of-pins).
+5. Later: `[External Model]` in SPICE and Verilog-A, packages with coupling, submodels such as bus holds, driver schedules, and the current
    of the supply from `[Composite Current]`. The compiled models of IBIS-AMI are machine code and stay out.
 
 [The order of the next rounds](#order-of-the-next-rounds) says what lies between the first step of KiCad and IBIS. The other steps of KiCad follow.
@@ -404,7 +406,7 @@ OpenROAD builds digital chips, and Ohmic simulates. It is connected to them and 
 4. **Characterising logic cells** (M12, [done](guide/characterization.md)). Delays, slopes, energy and setup and hold times of a cell over loads and slopes, written as a Liberty file and compared
    with those that the open PDKs ship. Gates have the same delays in ngspice, so what differs lies in the netlists, which lack wires, or the models. Open: a library in OpenROAD, current source
    models, and cells with three states or several stored bits.
-5. **IBIS** ([M9](#kicad-and-ibis), [done](guide/ibis.md) for single pins), then an **optimiser** that finds values of components for a specification file, then **RF** ([M10](#harmonic-balance-and-load-pull-what-is-open)).
+5. **IBIS** ([M9](#kicad-and-ibis), [done](guide/ibis.md) for single pins and pairs), then an **optimiser** that finds values of components for a specification file, then **RF** ([M10](#harmonic-balance-and-load-pull-what-is-open)).
 
 Later, without an order: safe operating areas and losses of every device, loop gain in one statement, the sensitivity of every measurement, noise in transient
 analyses for the jitter of clocks, aging, voltage drop and electromigration. Comparisons with measured circuits fit in at any time, as soon as there are measurements.

@@ -187,7 +187,7 @@ A tenth drawing has the symbols for [pairs of pins](ibis.md#two-pins-as-a-pair),
 two drivers have the voltages that KiCad's own models have in ngspice, to the millivolt. Three things differ:
 
 - KiCad takes the pin of the symbol for both sides, whether the file has a pair or not. Ohmic takes the two pins of `[Diff Pin]` with their packages and their delay. The symbol must name the first one, which does not invert.
-- KiCad lets an edge of the `[Ramp]` last as long as the file gives for 60 % of it. In Ohmic it takes longer, as the standard says.
+- A file with a `[Ramp]` alone does not say what shape its edges have. Those of the test pass the middle 77 ps later than KiCad's, since each program guesses its own.
 - The model that KiCad writes for a receiving pair does not run in ngspice.
 
 The corner of an IBIS symbol is one for the whole file: set `vcc`, `rpin`, `lpin` and `cpin` to the same.

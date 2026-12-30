@@ -223,6 +223,8 @@ fn examples_with_chips_give_the_results_they_state() {
         ("ibis/tables_or_transistors", "swing", 5.81168, 1e-3),
         ("ibis/board_line", "peak1", 4.04529, 1e-3),
         ("ibis/board_line", "peak2", 3.43703, 1e-3),
+        ("ibis/pair_line", "opening", 0.2945, 0.02),
+        ("ibis/pair_line", "middle", 1.0829, 1e-3),
     ]);
 }
 
