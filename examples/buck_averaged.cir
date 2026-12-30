@@ -1,0 +1,31 @@
+The loop of the buck converter in small signals
+* buck_averaged.va is the converter of buck_sync_digital.vams without its switches: an average over one
+* period of the PWM, with the delay from the sample of the output to the end of the pulse.
+* Vtest breaks the loop between the output and the feedback converter. As its voltage is small, both
+* sides rest at 3.3 V, and the gain of the loop is -v(out) / v(sense).
+* By hand: 1 V at the output moves the duty cycle by the PID, that moves the input of the output filter by
+* 12 V times as much, and the filter passes a part of it. The gain is 1 at 5.07 kHz, and the phase there is
+* 69 degrees away from -180. That is the phase margin. The delay of 2.95 us costs 5.4 of them.
+*
+* Try, in this folder: ohmic run buck_averaged.cir
+* Change the parameters of the model:
+*   kp=0.08 ki=0.015 kd=0.02   a margin below zero: buck_sync_digital.cir swings with these gains
+*   t_delay=12.95u             a controller that needs a whole period to calculate: 51 degrees
+*   kd=0                       no derivative part: the margin is below zero, too
+* buck_loop.cir measures the same gain in the converter with its switches.
+
+.hdl "buck_averaged.va"
+.model converter buck_averaged
+
+Vin   vin 0 12
+N1    vin out 0 sense converter
+Vtest sense out dc 0 ac 1
+Iload out 0 2
+
+.ac dec 200 100 50k
+.meas ac f_cross   when vdb(out)=vdb(sense) cross=last
+.meas ac after     find vp(out)   when vdb(out)=vdb(sense) cross=last
+.meas ac before    find vp(sense) when vdb(out)=vdb(sense) cross=last
+.meas ac margin    param='(after-before)*57.29578'
+.print ac vdb(out) vdb(sense) vp(out) vp(sense)
+.end

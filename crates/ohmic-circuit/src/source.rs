@@ -8,13 +8,16 @@ use std::sync::Arc;
 
 use ohmic_base::{Diagnostic, Dialect, SourceId, Span};
 use ohmic_device::outside::{self, ModelLibrary};
+use ohmic_parasitics::Corner;
 use ohmic_syntax::{Card, split_cards};
 
 use crate::SourceFile;
 use crate::alter::{Block, Place};
+use crate::chips::{self, Chips};
 use crate::code;
 use crate::context::{LoadContext, LoadLimits, MAX_BYTES, with_variables};
 use crate::early::{self, Early};
+use crate::lay::Extracted;
 use crate::modules::{ModuleFile, is_digital, is_mixed};
 use crate::outside::ModelFile;
 use crate::report::Reports;
@@ -40,6 +43,10 @@ pub(crate) struct Sources {
     pub(crate) libraries: Vec<ModelFile>,
     /// The files with digital Verilog.
     pub(crate) modules: Vec<ModuleFile>,
+    /// The files with the parasitics of a layout.
+    pub(crate) parasitics: Vec<Extracted>,
+    /// The IBIS files of buffers.
+    pub(crate) chips: Chips,
     /// The sections that `.lib` statements outside of libraries name, as written.
     pub(crate) sections: Vec<String>,
     contents: Vec<Contents>,
@@ -212,6 +219,8 @@ pub(crate) fn read(
             script: Vec::new(),
             libraries: Vec::new(),
             modules: Vec::new(),
+            parasitics: Vec::new(),
+            chips: Chips::default(),
             sections: Vec::new(),
             contents: Vec::new(),
             order: Vec::new(),
@@ -227,6 +236,7 @@ pub(crate) fn read(
         open: Vec::new(),
         includes: 0,
         statements: 0,
+        depth: 0,
         calls: Vec::new(),
         library: None,
         replaced: sections,
@@ -257,6 +267,8 @@ struct Reader<'a> {
     includes: usize,
     /// Statements in the netlist and in every `.alter` block.
     statements: usize,
+    /// How many `.subckt` and `.if` are open.
+    depth: usize,
     /// The file and the section of every `.lib` outside other libraries.
     calls: Vec<(usize, Option<String>)>,
     /// The one being read.
@@ -398,6 +410,7 @@ impl Reader<'_> {
                     ".include" | ".inc" | ".incl" => self.include(file, index, false),
                     ".lib" => self.include(file, index, true),
                     ".hdl" => self.models(file, index),
+                    ".parasitics" => self.parasitics(file, index),
                     ".osdi" | ".pre_osdi" => self.compiled_models(file, index),
                     ".alter" if is_hspice => self.alteration(file, index),
                     ".del" if is_hspice => self.delete_library(file, index),
@@ -415,6 +428,14 @@ impl Reader<'_> {
                     }
                     _ => {
                         self.statements += 1;
+                        self.chip(file, index);
+                        match keyword.as_str() {
+                            ".subckt" | ".macro" | ".if" => self.depth += 1,
+                            ".ends" | ".eom" | ".endif" => {
+                                self.depth = self.depth.saturating_sub(1);
+                            }
+                            _ => {}
+                        }
                         let place = Place { file, card: index, library: self.library };
                         self.places().push(place);
                     }
@@ -672,6 +693,85 @@ impl Reader<'_> {
             },
         };
         self.sources.libraries.push(ModelFile { path, defines, library, span: name.span });
+    }
+
+    /// Reads the IBIS file of a buffer.
+    fn chip(&mut self, file: usize, index: usize) {
+        let card = &self.sources.contents[file].cards[index];
+        let Some((text, span)) = chips::file_of(card) else { return };
+        let name = Argument { text, span };
+        if self.sources.chips.get(span, &name.text).is_some() {
+            return;
+        }
+        let Some((path, identity)) = self.locate(file, &name) else { return };
+        if self.sources.chips.knows(span, &name.text, &identity) {
+            return;
+        }
+        self.includes += 1;
+        if self.includes > self.sources.context.limits.includes {
+            return self.error(code::INCLUDE_LIMIT, "the netlist reads too many files", span);
+        }
+        let text = match self.sources.context.files.read(&identity) {
+            Ok(bytes) => decode(bytes),
+            Err(error) => {
+                self.unreadable(&path, &error.to_string(), span);
+                return;
+            }
+        };
+        let source = SourceId(self.sources.files.len() as u32);
+        let messages = self.sources.chips.add((span, &name.text), identity, &text, source);
+        self.add_texts(&[SourceFile { path, text }]);
+        messages.into_iter().for_each(|message| self.reports.push(message));
+    }
+
+    /// Reads the file of `.parasitics file [instance=name] [corner=min|typ|max]`.
+    fn parasitics(&mut self, file: usize, index: usize) {
+        let card = &self.sources.contents[file].cards[index];
+        let (whole, words) = (card.whole(), arguments(card));
+        let Some((name, options)) = words.split_first() else {
+            let message = "expected `.parasitics file [instance=name] [corner=min|typ|max]`";
+            return self.error(code::BAD_INCLUDE, message, whole);
+        };
+        if !self.sources.blocks.is_empty() {
+            let message = "`.parasitics` cannot change in `.alter`; move it above";
+            return self.error(code::BAD_COMMAND, message, whole);
+        }
+        if self.depth > 0 {
+            let message = "`.parasitics` belongs in the main circuit, not in `.subckt` or `.if`; \
+                           `instance=name` lays a file on an instance";
+            return self.error(code::BAD_COMMAND, message, whole);
+        }
+        let (mut instance, mut corner) = (None, None);
+        for option in options {
+            let text = option.text.to_ascii_lowercase();
+            match text.split_once('=') {
+                Some(("instance", name)) if !name.is_empty() => instance = Some(name.to_owned()),
+                Some(("corner", name)) if name.parse::<Corner>().is_ok() => {
+                    corner = name.parse().ok().map(|corner| (corner, option.span));
+                }
+                _ => {
+                    let message = "after the file, only `instance=name` and `corner=min`, `typ` or \
+                                   `max` may follow, without spaces around the equal sign";
+                    return self.error(code::BAD_INCLUDE, message, option.span);
+                }
+            }
+        }
+        self.includes += 1;
+        if self.includes > self.sources.context.limits.includes {
+            return self.error(code::INCLUDE_LIMIT, "the netlist reads too many files", whole);
+        }
+        let Some((path, text)) = self.text_of(file, name) else { return };
+        let source = SourceId(self.sources.files.len() as u32);
+        let chosen = corner.map_or(Corner::default(), |(corner, _)| corner);
+        let (network, messages) = ohmic_parasitics::read(&text, source, chosen);
+        if let Some((_, span)) = corner.filter(|_| !network.is_spef) {
+            let message = "`corner` has no effect: only SPEF files have several values";
+            self.reports.push(Diagnostic::warning(code::COMMAND_IGNORED, message, span));
+        }
+        self.add_texts(&[SourceFile { path, text }]);
+        messages.into_iter().for_each(|message| self.reports.push(message));
+        let network = Arc::new(network);
+        self.sources.parasitics.push(Extracted { network, instance, span: whole });
     }
 
     /// Reads the files with Verilog-A that a `.model` of the netlist needs.

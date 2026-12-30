@@ -200,6 +200,45 @@ python3 tools/bench_compare.py --more --models models --repeat 7 --limit 300 --j
 
 RustSpice reads none of these circuits. Modules in Verilog are not among them, as ngspice needs those compiled by another program first.
 
+## Parasitics of a layout
+
+Chains of inverters of level 1, ten to a chain, whose wires are lines of 20 resistors with a capacitor at each node, and at about half of them one to the wire beside. `.tran 2p 0.5n`,
+one run each on a shared machine with other work, but the median of three for the two larger netlists in Ohmic in full and in ngspice with KLU, wall time and peak memory of the whole program. ngspice 47 reads the same netlist. The row with SPEF has 1047, 10 640 and 106 593 parts, and ngspice cannot read that file.
+
+| Resistors and capacitors | 971 | 9880 | 98 993 |
+| --- | ---: | ---: | ---: |
+| Ohmic | 0.03 s, 16 MB | 0.39 s, 46 MB | 6.5 s, 348 MB |
+| of which loading (`ohmic check`) | < 0.01 s | 0.04 s | 0.44 s, 229 MB |
+| Ohmic, `rcfreq=20g` | 0.02 s, 16 MB | 0.24 s, 38 MB | 3.4 s, 260 MB |
+| Ohmic, `rcfreq=2g` | 0.01 s, 15 MB | 0.11 s, 35 MB | 1.4 s, 235 MB |
+| Ohmic, the wires from SPEF | 0.04 s, 15 MB | 0.72 s, 39 MB | 11.6 s, 268 MB |
+| ngspice, Sparse | 0.05 s, 12 MB | 1.2 s, 23 MB | 50 s, 138 MB |
+| ngspice, KLU | 0.04 s, 12 MB | 0.56 s, 23 MB | 14.5 s, 141 MB |
+
+`rcfreq=20g` leaves 49 % of the parts and `rcfreq=2g` 21 %, both with the usual bound of 5 %. The delay of five inverters is 107.900 ps in full,
+107.909 ps with the first and 108.087 ps with the second: 0.01 % and 0.17 % more.
+
+On the same netlist Ohmic is faster than ngspice with KLU at each size, about twice at the largest, but takes 2.5 times the memory there. Of 135 samples of the stack in the full run with 98 993 parts, 52 % are in the
+factorisation of the matrix, 8 % in the solution with its factors, 20 % in the evaluation of devices and 4 % in loading. The operating point takes 23 % of the
+time. The file in SPEF has 7600 resistors more, of 1 milliohm between each wire and its pins. Beside the others, of 2 to 40 ohm, they make some
+factorisations go on in extended precision, which takes 7 % of that run, and new orders of the pivots another part.
+
+The next round can gain most in the factorisation: elimination of the capacitors and resistors before the matrix does, which `rcfreq` shows to be worth a
+factor of 2 to 5, and a factorisation that only repeats what changed.
+
+## Buffers from IBIS files
+
+The output cell with 16 transistors of level 1 in `examples/ibis` and the [buffer](guide/ibis.md) with the tables made from it, over 100 periods, on a
+shared machine:
+
+| Load | Transistors | Buffer |
+| --- | ---: | ---: |
+| 50 Ω | 24 208 points, 0.61 s | 33 508 points, 0.05 s |
+| Open line | 104 596 points, 2.77 s | 63 216 points, 0.18 s |
+| 10 pF | 24 308 points, 0.54 s | 33 808 points, 0.05 s |
+
+The buffer is 11 to 16 times as fast. It takes about 90 points for an edge, so that its shares change by a few per cent at each.
+
 ## Meshes of inductors
 
 Every inductor adds its current as an unknown. At rest its own entry on the diagonal is zero, so it can not be the pivot that

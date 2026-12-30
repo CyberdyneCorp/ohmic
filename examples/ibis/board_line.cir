@@ -1,0 +1,39 @@
+A clock from chip to chip over a trace of 15 cm
+* The driver and the receiver are pins of an IBIS file, as the makers of chips give them out:
+* tables of currents and edges instead of transistors, with the package around them.
+* The trace has 50 Ohm and 1 ns. Its receiver is nearly open, so the wave doubles there and
+* comes back, and the driver of some 23 Ohm sends part of the echo out again, turned round.
+* The second trace is the same, with a resistor of 27 Ohm beside the driver, which together
+* make about 50 Ohm and swallow the echo.
+*
+* Expected in the typical corner: 4.05 V at the first receiver, where its clamp begins to
+* conduct, and 3.44 V at the second, close to the supply of 3.3 V.
+*
+* Try: ohmic run examples/ibis/board_line.cir
+*      corner 1 has slow chips and a low supply, corner 2 fast chips and a high one
+
+.param corner=0
+.step param corner list 0 1 2
+
+Vclock clock 0 pulse(0 1 1n 0.1n 0.1n 12n 25n)
+
+* Straight from pin to pin
+B1 vdd 0 out1 clock  file="io_cell.ibs" component=Demo pin=2 typ={corner}
+T1 out1 0 in1 0      z0=50 td=1n
+B2 vdd 0 in1 level1  file="io_cell.ibs" component=Demo pin=3 typ={corner}
+
+* With a resistor at the source
+B3 vdd 0 out2 clock  file="io_cell.ibs" component=Demo pin=2 typ={corner}
+Rs out2 a            27
+T2 a 0 in2 0         z0=50 td=1n
+B4 vdd 0 in2 level2  file="io_cell.ibs" component=Demo pin=3 typ={corner}
+
+.tran 50p 25n
+.meas tran peak1 max v(in1)
+.meas tran low1  min v(in1)
+.meas tran peak2 max v(in2)
+.meas tran low2  min v(in2)
+.meas tran late1 trig v(clock) val=0.5 rise=1 targ v(level1) val=0.5 rise=1
+.meas tran late2 trig v(clock) val=0.5 rise=1 targ v(level2) val=0.5 rise=1
+.print tran v(in1) v(in2) v(level1) v(level2)
+.end

@@ -289,3 +289,37 @@ fn the_bench_of_the_pll_decides_about_the_exit_code() {
     let (code, stderr) = run("R_LP=100 TRACE=0");
     assert!(code == 1 && stderr.contains("of 8 checks failed"), "{stderr}");
 }
+
+/// The bench of the buck converter ends with exit code 1 if one of its checks fails, and writes the output into a
+/// file. The clock is a quarter of that of the example.
+#[test]
+fn the_bench_of_the_buck_converter_decides_about_the_exit_code() {
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("buck");
+    std::fs::create_dir_all(&folder).unwrap();
+    let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+    for name in ["buck_sync_digital.vams", "tb_buck_sync_digital.vams"] {
+        std::fs::copy(examples.join(name), folder.join(name)).unwrap();
+    }
+    let deck = std::fs::read_to_string(examples.join("buck_sync_digital.cir")).unwrap();
+    let run = |parameters: &str| {
+        let line = "\nN1 tb_buck_sync_digital";
+        assert_eq!(deck.matches(&format!("{line}\n")).count(), 1);
+        let coarse =
+            "PWM_PERIOD=25 T_CLK=400 DEAD_STEPS=1 KP=0.0125 KI=0.003 KD=0.175 SOFT_START=50";
+        let deck = deck.replace(line, &format!("{line} {coarse} {parameters}"));
+        std::fs::write(folder.join("buck_sync_digital.cir"), deck).unwrap();
+        let mut program = Command::new(env!("CARGO_BIN_EXE_ohmic"));
+        let output =
+            program.args(["run", "buck_sync_digital.cir"]).current_dir(&folder).output().unwrap();
+        (output.status.code().unwrap(), String::from_utf8_lossy(&output.stderr).into_owned())
+    };
+    let (code, stderr) = run("T_START=1m T_STEP=0.7m T_STEADY=0.2m");
+    assert!(code == 0 && stderr.contains("PASS"), "{stderr}");
+    let trace = std::fs::read_to_string(folder.join("buck_trace.csv")).unwrap();
+    let lines: Vec<&str> = trace.lines().collect();
+    assert_eq!(lines[0], "time_s,vout_v,i_load_a,pwm_hs,pwm_ls");
+    assert!(lines.len() > 700, "{}", lines.len());
+
+    let (code, stderr) = run("T_START=20u T_STEP=10u T_STEADY=20u TRACE=0");
+    assert!(code == 1 && stderr.contains("of 12 checks failed"), "{stderr}");
+}

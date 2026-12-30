@@ -9,6 +9,8 @@ import type { RecordingName } from "../records";
 import { measured, table, trace } from "./read";
 
 import opampModel from "../../../../examples/opamp741.va?raw";
+import buckAverage from "../../../../examples/buck_averaged.va?raw";
+import buckModel from "../../../../examples/buck_fast.vams?raw";
 import converterModel from "../../../../examples/sar_adc_10b.vams?raw";
 import converterBench from "../../../../examples/tb_sar_adc_10b.vams?raw";
 import pllModel from "../../../../examples/pll_cp_intn.vams?raw";
@@ -40,6 +42,8 @@ export interface ChipDemo {
   remark: (values: Values, result: SimulationResult) => string;
   /** Takes longer than a knob should wait, so it runs when the knob is let go. */
   isSlow?: boolean;
+  /** All views have the same knobs, which stay where they are when another view is chosen. */
+  sharesValues?: boolean;
 }
 
 export const CHIP_FILES: Readonly<Record<string, string>> = {
@@ -49,6 +53,8 @@ export const CHIP_FILES: Readonly<Record<string, string>> = {
   "tb_sar_adc_10b.vams": converterBench,
   "pll_cp_intn.vams": pllModel,
   "tb_pll_cp_intn.vams": pllBench,
+  "buck_fast.vams": buckModel,
+  "buck_averaged.va": buckAverage,
 };
 
 const unit = (name: string, digits: number) => (value: number) => engineering(value, name, digits);

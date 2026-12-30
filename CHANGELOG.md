@@ -7,6 +7,13 @@ the crates. All crates have the same version.
 
 ### Added
 
+- Pins of digital chips from IBIS files: `B1 vdd 0 out in file=chip.ibs pin=2` with the package, the corners and the waveforms of the file, for inputs, outputs,
+  three-state and open-drain buffers. `ohmic check chip.ibs` lists what a file has. See [the guide](docs/guide/ibis.md) and the
+  [lesson](docs/tutorial/board-signals.md).
+- `.parasitics file [instance=name] [corner=min|typ|max]` lays the resistors and capacitors of a layout from a DSPF or SPEF file on the nets of a netlist, and
+  reports every net and pin that does not fit. See [the guide](docs/guide/layout.md).
+- `.option rcfreq=f` with `rcerror=e` takes resistors and capacitors out of the circuit that change the admittance of its wires by at most `e` up to the
+  frequency `f`. `ohmic run` says how many. `Deck::reduction` has the same for programs.
 - Netlists that Xschem and KiCad write run as they are, see [the guide](docs/guide/schematics.md): parameters of an instance that read each other, `.save`, `.print` and
   `.plot` in subcircuits, `/gnd` and names of nets of KiCad, and messages that say what to change in the drawing.
 - `.option savecurrents`, and raw files with the names that ngspice gives to elements in subcircuits, so that Xschem shows them in the drawing.
@@ -71,6 +78,10 @@ the crates. All crates have the same version.
   and a program in Python for DNL, INL and effective bits. A lesson measures them, and the front page has it with knobs.
 - A PLL with a charge pump in Verilog-AMS, `examples/pll_cp_intn.cir`, that makes 100 MHz from 10 MHz. Its bench fails if the loop does not lock. Tests compare
   damping, overshoot, time to lock and the limit of stability with theory. A lesson builds it from its blocks, and the front page has it with knobs.
+- A buck converter with a digital PID controller in Verilog-AMS, `examples/buck_sync_digital.cir`, with a bench for load steps, ripple, dead time and body
+  diodes. `buck_averaged.cir` has its loop for `.ac`, `buck_loop.cir` measures it, and `buck_fast.cir` runs without a clock. Tests compare ripple, duty cycle, losses and phase margin
+  with theory. A lesson builds it, and the front page has it with knobs.
+- Digital code of a `.vams` file reads voltages inside other modules, such as `V(dut.n_sw)`.
 
 - For programs in Rust and Python: circuits that run step by step beside another program. A source written with `external` follows the times and values of
   `Session::drive`, with a resistance that `Session::set_resistance` changes, `Pauses::until` ends a slice at a time, and `Session::value` reads a voltage there. In Python all of this is
@@ -101,6 +112,7 @@ the crates. All crates have the same version.
 
 ### Fixed
 
+- On the front page, traces in a part of the screen named too small a value for each division.
 - `@(cross(...))`, `@(above(...))` and `last_crossing` lost pairs of crossings, without a message, if a time step was longer than half a period of an oscillator such as
   `sin(6.28 * idtmod(f, 0, 1))`, or if a peak passed the level between two points. The time step now
   [follows what goes round](docs/guide/verilog-a.md#oscillators-and-the-time-step), and ends at such a peak.
@@ -124,6 +136,8 @@ the crates. All crates have the same version.
 - A Verilog task that disables itself ends all its calls, not only its own.
 - A call or a `disable` of a variable in a named block, such as `block.i;`, is an error. It let the program hang.
 - `%08.3f` fills a real number with zeros, not with spaces.
+- A node that only capacitors of 0 F reach, as Magic writes them for `0.00fF`, stays at 0 V with a warning. The circuit had no unique solution before.
+- A second `.option scale` with another value gives a warning: the last one holds for the whole circuit, in a netlist from a layout as in the models.
 
 ## 0.1.0
 

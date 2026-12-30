@@ -45,6 +45,8 @@ Dependencies point down only.
 | 2 | `ohmic-models` | Built-in devices |
 | 3 | `ohmic-bsim` | BSIM1 to BSIM4 and BSIMSOI, on the parts that `ohmic_models::kit` shares |
 | 3 | `ohmic-tcad` | Devices simulated from their doping, as in CIDER: [design](../crates/ohmic-tcad/DESIGN.md). Diodes and bipolar transistors in one and two dimensions, and MOSFETs |
+| 4 | `ohmic-parasitics` | Resistors and capacitors of a layout from DSPF and SPEF, and their reduction |
+| 3 | `ohmic-ibis` | IBIS files of digital chips, and the buffers behind their pins: [design](../crates/ohmic-ibis/DESIGN.md) |
 | 4 | `ohmic-circuit` | Parameters, subcircuits, model lookup, compiled circuit |
 | 5 | `ohmic-engine` | Newton, integration, analyses |
 | 6 | `ohmic-rf` | Periodic steady state by shooting and by harmonic balance |
@@ -191,7 +193,8 @@ meeting of events and time steps. The steps, each useful on its own:
    milestone is reached: all 256 codes are right, natively and with the WebAssembly file under Node.js; the example also runs in the browser. Six lessons of the
    [tutorial](tutorial/README.md#analog-and-digital-together) teach it, and two more
    build a timer 555 and an op-amp 741 with a test bench that checks itself. A third one measures a converter with random errors, a fourth one builds a PLL,
-   and the front page has all four with knobs. The time step follows oscillators, so that `cross` loses no period
+   a fifth one a buck converter with a digital controller, and the front page has all five with knobs. Digital code reads voltages inside other modules. A
+   possible speed-up: after each digital event the solver takes a few short steps, also if nothing changed for the analog half, as at most edges of a clock. The time step follows oscillators, so that `cross` loses no period
    ([design](../crates/ohmic-veriloga/DESIGN.md#memory-and-events)); a wave from another element still needs `$bound_step`. Open: `$rdist_normal` and its relatives in digital code, access to drivers, `paramset`, and names in other modules from analog code.
 4. Real numbers on nets. Done: `wreal`, `nettype real name`, `absdelta`, and bridges to analog nodes in both directions
    ([guide](guide/verilog-ams.md#nets-with-real-numbers), [design](../crates/ohmic-verilog/MIXED.md#nets-with-real-numbers)). Missing: a `nettype` with a
@@ -363,15 +366,16 @@ documents of its file formats and its programs are enough.
    Qucs-S would gain from it, too.
 
 *IBIS.* Makers of digital chips describe their pins with tables of currents and waveforms, not with transistors. Reflections, crosstalk and ringing on a board
-need them. The specification is public. ngspice does not read these files.
+need them. The specification is public. ngspice does not read these files. The first three steps are done, see [the guide](guide/ibis.md).
 
-1. A reader for `.ibs` files that treats them as untrusted, with places in its messages: components, pins, packages, models and model selectors, for typical,
+1. Done: a reader for `.ibs` files that treats them as untrusted, with places in its messages: components, pins, packages, models and model selectors, for typical,
    weak and strong parts.
-2. Inputs, outputs, three-state and open-drain buffers as elements of a netlist: tables of the transistors and the clamps, `C_comp`, the package, and the
+2. Done: inputs, outputs, three-state and open-drain buffers as elements of a netlist: tables of the transistors and the clamps, `C_comp`, the package, and the
    switching from the waveforms of the file. The syntax follows the `B` elements of HSPICE as far as its manual describes them.
-3. Tests: the waveforms in a file come back at the loads for which they are given, and buffers made of transistors, whose tables we compute, behave like
-   these transistors on lines. An example and a lesson with a driver, a line and a receiver.
-4. Later: differential pins, `[External Model]` in SPICE and Verilog-A, packages with coupling. The compiled models of IBIS-AMI are machine code and stay out.
+3. Done: the waveforms in a file come back at the loads for which they are given, and a buffer whose tables we compute from transistors behaves like
+   these [on other loads and lines](guide/accuracy.md#buffers-from-ibis-files). Two examples, and a [lesson](tutorial/board-signals.md) with a driver, a line and a receiver.
+4. Later: differential pins, `[External Model]` in SPICE and Verilog-A, packages with coupling, submodels such as bus holds, driver schedules, and the current
+   of the supply from `[Composite Current]`. The compiled models of IBIS-AMI are machine code and stay out.
 
 [The order of the next rounds](#order-of-the-next-rounds) says what lies between the first step of KiCad and IBIS. The other steps of KiCad follow.
 
@@ -385,12 +389,14 @@ OpenROAD builds digital chips, and Ohmic simulates. It is connected to them and 
    builds on [`ohmic sweep`](guide/command-line.md#sweeps), and helps boards and chips alike.
 2. **Netlists of KiCad and Xschem** ([M9](#kicad-and-ibis), [done](guide/schematics.md)). Xschem is the usual editor for SKY130 and IHP. Its netlists run as they are, tried with
    the test drawings of three PDKs. Open: the diode parameter `rsw` of IHP, and `reset` in scripts, which reads the models of a PDK again each time.
-3. **Parasitics from the layout, and speed on large circuits** (M12). Netlists that Magic, KLayout and OpenRCX extract, also as DSPF and SPEF, a reduction of
-   their resistors and capacitors with a known error, and loading and solving that keep up with ngspice at their size.
+3. **Parasitics from the layout, and speed on large circuits** (M12). Netlists that Magic and KLayout extract, files in DSPF and SPEF, and a reduction of
+   their resistors and capacitors with a known error are [done](guide/layout.md) ([design](../crates/ohmic-parasitics/DESIGN.md)). Open: loading and solving with
+   less time and memory at 100 000 parts, [where the time goes](performance.md#parasitics-of-a-layout), a file from OpenRCX itself, and what the
+   [guide](guide/layout.md#what-is-missing) lists.
 4. **Characterising logic cells** (M12, [done](guide/characterization.md)). Delays, slopes, energy and setup and hold times of a cell over loads and slopes, written as a Liberty file and compared
-   with those that the open PDKs ship. The differences lie in the netlists, which lack wires, as ngspice gives the same numbers. Open: a library in OpenROAD, current source
+   with those that the open PDKs ship. Gates have the same delays in ngspice, so what differs lies in the netlists, which lack wires, or the models. Open: a library in OpenROAD, current source
    models, and cells with three states or several stored bits.
-5. **IBIS** ([M9](#kicad-and-ibis)), then an **optimiser** that finds values of components for a specification file, then **RF** ([M10](#harmonic-balance-and-load-pull-what-is-open)).
+5. **IBIS** ([M9](#kicad-and-ibis), [done](guide/ibis.md) for single pins), then an **optimiser** that finds values of components for a specification file, then **RF** ([M10](#harmonic-balance-and-load-pull-what-is-open)).
 
 Later, without an order: safe operating areas and losses of every device, loop gain in one statement, the sensitivity of every measurement, noise in transient
 analyses for the jitter of clocks, aging, voltage drop and electromigration. Comparisons with measured circuits fit in at any time, as soon as there are measurements.

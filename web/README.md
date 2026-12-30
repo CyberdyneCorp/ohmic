@@ -184,6 +184,8 @@ circuit and the results.
   when a knob is let go, not while it turns.
 - `demos/pll.ts` has the PLL, with the model of the 100 MHz example and a reference of 1 MHz. `linearLoop` is the averaged loop, which gives the
   time to lock by hand; `tests/wasm/recordings.test.ts` compares both at the ends of all knobs.
+- `demos/buck.ts` has the buck converter in three views, which share the values of their knobs (`sharesValues`). The load step and the period
+  simulate every edge, with `examples/buck_fast.vams`, when a knob is let go. The loop is an average, and says so; it follows the knobs at once.
 - Every live example shows a recorded result first and says so. Those of the browser are made by
   `npm run fixtures`, those of the command line by `npm run record`; `npm run test:wasm` compares both with the
   simulator, except the drawing of the terminal interface and the answers of the server.

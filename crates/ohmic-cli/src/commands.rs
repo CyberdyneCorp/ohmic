@@ -15,7 +15,7 @@ use crate::failure::{Failure, INVALID, SIMULATION, SUCCESS};
 use crate::json::Json;
 use crate::report::Report;
 use crate::script::{After, ScriptRun};
-use crate::{device, output, points, script, startup, summary};
+use crate::{chip, device, output, points, script, startup, summary};
 
 /// A netlist that compiled, with what was said about it.
 struct Netlist {
@@ -217,6 +217,9 @@ fn simulate(
 }
 
 pub(crate) fn check(args: &CheckArgs, console: &mut Console) -> Result<u8, Failure> {
+    if chip::is_chip(&args.deck) {
+        return chip::check(&args.deck, console);
+    }
     let mut opened = open(&args.deck, &args.param, &args.language, console)?;
     let script = script::take(&mut opened.1);
     let mistakes = ohmic_control::Script::parse(&script).mistakes;

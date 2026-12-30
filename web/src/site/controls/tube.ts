@@ -176,9 +176,10 @@ export class Tube {
   }
 }
 
-/** The name of a trace, with what one division is worth if it has its own axis. */
-function legend({ name, channel, axis }: Trace, picture: Picture): HTMLElement {
-  const division = axis && !picture.smith ? ` ${engineering((axis.to - axis.from) / ROWS, axis.unit, 2)}/div` : "";
+/** The name of a trace, with what one division is worth if it has its own axis with a unit. */
+function legend({ name, channel, axis, band: [top, bottom] = [0, 1] }: Trace, picture: Picture): HTMLElement {
+  const worth = axis?.unit && !picture.smith ? (axis.to - axis.from) / (ROWS * (bottom - top)) : null;
+  const division = worth === null ? "" : ` ${engineering(worth, axis?.unit ?? "", 2)}/div`;
   return h("li", { "data-channel": channel }, h("b", {}, name), division);
 }
 

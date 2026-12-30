@@ -171,6 +171,39 @@ test("the PLL locks when its formulas say so, and rings with little resistance",
   check();
 });
 
+test("the buck converter follows its load, and swings without a derivative part", async ({ page }) => {
+  test.slow();
+  const check = await open(page, "./");
+  const demo = page.locator('[data-demo="buck"]');
+  const lamp = demo.locator(".lamp");
+  const row = (name: RegExp) => demo.getByRole("row", { name });
+  const knob = (name: string) => demo.getByRole("slider", { name, exact: true });
+  const remark = demo.locator(".chip-remark");
+  await demo.scrollIntoViewIfNeeded();
+  await expect(lamp).toHaveAttribute("data-state", "live");
+  await expect(row(/^Phase margin/)).toContainText(/68\.9°68\.\d°/);
+  await expect(row(/^Ripple of the output/)).toContainText(/11\.1 mV1\d\.\d mV/);
+  await expect(remark).toContainText("comes to rest");
+  // Each press of a key is a whole turn, and simulates.
+  await knob("KD").press("Home");
+  await expect(remark).toContainText(/below zero.*The output goes from −\d/);
+  await expect(row(/^Phase margin/)).toContainText("−31.0°−31.0°");
+  // The averaged view keeps the values, and follows at once.
+  await demo.getByRole("radio", { name: "Loop, averaged" }).check();
+  await expect(remark).toContainText(/^Averaged: .*below zero/);
+  await expect(knob("KD")).toHaveAttribute("aria-valuetext", "0");
+  await knob("KD").press("End");
+  await expect(row(/^Phase margin/)).not.toContainText("−");
+  await demo.getByRole("radio", { name: "One period" }).check();
+  await expect(demo.locator(".tube-legend")).toContainText(/hs\s*ls\s*inductor/);
+  await knob("Dead time").press("Home");
+  await expect(remark).toContainText("No dead time");
+  await expect(lamp).toHaveAttribute("data-state", "live");
+  await demo.getByRole("link", { name: "Open in the simulator" }).click();
+  await expect(status(page)).toHaveText("Finished");
+  check();
+});
+
 test("a slow view waits until its knob is let go", async ({ page, isMobile }) => {
   test.skip(isMobile, "turns the knob with a mouse");
   const check = await open(page, "./");
@@ -191,7 +224,7 @@ test("a slow view waits until its knob is let go", async ({ page, isMobile }) =>
   check();
 });
 
-for (const chip of ["timer", "converter"]) {
+for (const chip of ["timer", "converter", "buck"]) {
   test(`on a phone the screen and the knobs of the ${chip} are in view together`, async ({ page, isMobile }) => {
     test.skip(!isMobile, "about phones");
     await open(page, "./");

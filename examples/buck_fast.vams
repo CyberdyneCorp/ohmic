@@ -1,0 +1,77 @@
+`timescale 1ns / 1ps
+`include "constants.vams"
+`include "disciplines.vams"
+
+// The converter of buck_sync_digital.vams for long runs. Its PWM waits from edge to edge and does not count a clock, so
+// there are four events in a period in place of two hundred. Inductor and capacitor are elements of the netlist
+
+// Two switches with their body diodes
+module buck_switches (vin, sw, gnd, pwm_hs, pwm_ls);
+    inout vin, sw, gnd;
+    electrical vin, sw, gnd;
+    input pwm_hs, pwm_ls;
+    wire pwm_hs, pwm_ls;
+
+    parameter real r_on    = 50.0m from (0:inf);    // Of both switches
+    parameter real r_off   = 1.0M  from (0:inf);
+    parameter real is_body = 1.0p  from (0:inf);    // Saturation current of the body diodes
+    parameter real t_edge  = 5.0n  from (0:inf);
+    real g_hs, g_ls;
+
+    analog begin
+        g_hs = transition(pwm_hs ? 1.0 / r_on : 1.0 / r_off, 0.0, t_edge);
+        g_ls = transition(pwm_ls ? 1.0 / r_on : 1.0 / r_off, 0.0, t_edge);
+        I(vin, sw) <+ V(vin, sw) * g_hs - is_body * (limexp(V(sw, vin) / $vt) - 1.0);
+        I(sw, gnd) <+ V(sw, gnd) * g_ls - is_body * (limexp(V(gnd, sw) / $vt) - 1.0);
+    end
+endmodule
+
+// Feedback converter, PID, and PWM with dead time
+module buck_controller (sense, gnd, pwm_hs, pwm_ls);
+    input sense, gnd;
+    electrical sense, gnd;
+    output reg pwm_hs, pwm_ls;
+
+    parameter real    t_period   = 10.0u from (0:inf);              // Of the PWM
+    parameter real    t_dead     = 200.0n from [0:t_period/2);      // Both switches are open
+    parameter integer PWM_PERIOD = 100 from [10:inf);               // Steps of the PWM in a period
+    parameter integer SOFT_START = 100 from [1:inf);                // Periods until the reference is at v_target
+    parameter integer DITHER     = 1   from [0:1];                  // Carries fractions of a step to the next period
+    parameter integer ADC_BITS   = 10  from [4:16];
+    parameter real    v_target   = 3.3 from (0:inf);
+    parameter real    v_adc_fs   = 6.6 from (0:inf);
+    parameter real    kp = 0.05;                                    // Steps of the PWM for each LSB of the converter
+    parameter real    ki = 0.012;
+    parameter real    kd = 0.7;
+
+    integer periods, duty, err, err_prev;
+    real step, dead, most, integ, wanted, rest;
+
+    function integer code(input real volts);
+        code = min(max($floor(volts / v_adc_fs * (1 << ADC_BITS)), 0), (1 << ADC_BITS) - 1);
+    endfunction
+
+    initial begin
+        pwm_hs = 1'b0; pwm_ls = 1'b0;
+        periods = 0; err_prev = 0; integ = 0.0; rest = 0.0;
+        dead = t_dead * 1.0e9;
+        step = t_period * 1.0e9 / PWM_PERIOD;
+        most = min(0.9 * PWM_PERIOD, $floor(PWM_PERIOD - 2.0 * dead / step));
+
+        // The first measurement comes after the operating point, which must not depend on what follows from it
+        #(step) forever begin
+            if (periods < SOFT_START) periods = periods + 1;
+            err    = code(v_target * periods / SOFT_START) - code(V(sense, gnd));
+            integ  = min(max(integ + ki * err, 0.0), most);
+            wanted = min(max(kp * err + integ + kd * (err - err_prev), 0.0), most);
+            err_prev = err;
+            duty = $floor(wanted + rest);
+            if (DITHER) rest = wanted + rest - duty;
+
+            #(dead) if (duty > 0) pwm_hs = 1'b1;
+            #(duty * step) pwm_hs = 1'b0;
+            #(dead) if ((PWM_PERIOD - duty) * step > 2.0 * dead) pwm_ls = 1'b1;
+            #((PWM_PERIOD - duty) * step - 2.0 * dead) pwm_ls = 1'b0;
+        end
+    end
+endmodule

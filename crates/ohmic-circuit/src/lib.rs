@@ -10,6 +10,7 @@ mod args;
 mod bind;
 mod bins;
 mod changes;
+mod chips;
 pub mod code;
 mod command;
 pub mod context;
@@ -24,6 +25,7 @@ mod elaborate;
 mod element;
 mod given;
 mod identity;
+mod lay;
 mod link;
 mod matrices;
 mod memory;
@@ -40,6 +42,7 @@ mod report;
 mod request;
 mod scale;
 mod scope;
+mod shrink;
 mod source;
 mod vendor_model;
 
@@ -49,6 +52,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use lay::Overlays;
 use ohmic_base::{BusSpec, Diagnostic, Dialect, Severity, SimError, SourceId, Span};
 use ohmic_device::{
     AnalysisSpec, BuildWarning, Circuit, CircuitLayout, DeviceBatch, ElementSpec, EvalContext,
@@ -69,6 +73,7 @@ use report::Reports;
 use scope::ScopeId;
 
 pub use derived::{Derived, DerivedValue, DeviceQuantity};
+pub use shrink::Reduction;
 pub use source::decode;
 
 pub use request::{FourierRequest, Save, Step, StepTarget, Sweep, TEMPERATURE, device_name};
@@ -111,6 +116,8 @@ pub struct Deck {
     /// The titles of the `.alter` blocks of HSPICE, see
     /// [`Changes::alteration`].
     pub alterations: Vec<String>,
+    /// What `.option rcfreq` took out of the circuit.
+    pub reduction: Option<Reduction>,
     /// Top-level parameters after evaluation, for measurements, and the
     /// circuit temperature as [`TEMPERATURE`].
     pub parameters: HashMap<String, f64>,
@@ -312,11 +319,14 @@ fn elaborate(
     elaborator.scopes.seed = Seed::of_script(changes);
     elaborator.scopes.outside = outside;
     elaborator.scopes.modules = Modules::new(&sources.modules, context);
+    elaborator.scopes.chips = sources.chips.clone();
     elaborator.scopes.context = context.clone();
     sources.folder().clone_into(&mut elaborator.scopes.folder);
     elaborator.scopes.dialect = sources.dialect;
     elaborator.is_from_kicad = sources.is_from_kicad;
     elaborator.early = sources.early.clone();
+    elaborator.shrink.script = sources.script.iter().map(|(line, _)| line.clone()).collect();
+    elaborator.overlays = Overlays::new(&sources.parasitics);
     let parameters = elaborator.main(nodes, overrides);
     Ok((elaborator, parameters))
 }
@@ -346,7 +356,6 @@ fn build(
     let lines = lines(elaborator);
     let cards = cards_in_use(&specs);
     let ratings = ratings(elaborator, &mut specs);
-    let identity = identity::of(&specs);
     let mut layout = elaborator.layout.clone();
     let options = elaborator.options.clone();
     let mut warnings = Vec::new();
@@ -383,7 +392,7 @@ fn build(
         events,
         detached: detached.map(Box::new),
         ratings,
-        identity,
+        identity: identity::of(&specs),
     };
     let (derived, missing) = known(elaborator, &circuit, requests.derived);
     let saves = requests.saves.into_iter().filter(|save| !missing.contains(&save.signal));
@@ -403,6 +412,7 @@ fn build(
         functions: elaborator.scopes.functions(),
         stops_when_measured: requests.stops_when_measured,
         alterations: sources.alterations(),
+        reduction: elaborator.shrink.outcome,
         parameters,
         dialect: sources.dialect,
         uses_temperature: elaborator.scopes.used_temperature,

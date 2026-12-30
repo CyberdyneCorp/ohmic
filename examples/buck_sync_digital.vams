@@ -1,0 +1,109 @@
+`include "constants.vams"
+`include "disciplines.vams"
+
+// Synchronous buck converter: power stage in the analog half, digital PID and PWM with dead time
+module buck_sync_digital (vin, vout, gnd, clk, rst_n, en, pwm_hs, pwm_ls);
+    inout vin, vout, gnd;
+    electrical vin, vout, gnd;
+    input clk, rst_n, en;
+    output reg pwm_hs, pwm_ls;
+
+    electrical n_sw;    // Between the two switches
+    electrical n_l;     // Between the inductor and its resistance
+    electrical n_c;     // Between the capacitor and its resistance
+
+    // Power stage
+    parameter real r_on_hs = 50.0m  from (0:inf);
+    parameter real r_on_ls = 50.0m  from (0:inf);
+    parameter real r_off   = 1.0M   from (0:inf);
+    parameter real is_body = 1.0p   from (0:inf);   // Saturation current of the body diodes
+    parameter real tr_sw   = 5.0n   from (0:inf);
+    parameter real tf_sw   = 5.0n   from (0:inf);
+    parameter real l_val   = 47.0u  from (0:inf);
+    parameter real r_dcr   = 80.0m  from [0:inf);
+    parameter real c_val   = 100.0u from (0:inf);
+    parameter real r_esr   = 20.0m  from [0:inf);
+
+    // Control. All times are in steps of clk
+    parameter integer PWM_PERIOD = 100 from [10:inf);
+    parameter integer DEAD_STEPS = 2   from [0:PWM_PERIOD/2);
+    parameter integer DUTY_MAX   = 90  from [1:inf);    // At most what the dead times leave of the period
+    parameter integer SOFT_START = 100 from [1:inf);    // Periods until the reference is at v_target
+    parameter integer DITHER     = 1   from [0:1];      // Carries fractions of a step to the next period
+    parameter integer ADC_BITS   = 10  from [4:16];
+    parameter real    v_target   = 3.3 from (0:inf);
+    parameter real    v_adc_fs   = 6.6 from (0:inf);
+    parameter real    kp = 0.05;                        // Steps of the PWM for each LSB of the converter
+    parameter real    ki = 0.012;
+    parameter real    kd = 0.7;
+
+    // A small sine that is added to the measured voltage. The gain of the loop at f_test is -v(vout) / (v(vout) + sine)
+    parameter real    v_test = 0.0;
+    parameter real    f_test = 5.0k    from (0:inf);
+
+    localparam integer MOST = (DUTY_MAX < PWM_PERIOD - 2 * DEAD_STEPS) ? DUTY_MAX : PWM_PERIOD - 2 * DEAD_STEPS;
+
+    real g_hs, g_ls;
+    integer pwm_cnt, duty, periods, err, err_prev;
+    real v_ref, integ, wanted, rest;
+
+    analog begin
+        g_hs = transition((pwm_hs == 1'b1) ? 1.0 / r_on_hs : 1.0 / r_off, 0.0, tr_sw, tf_sw);
+        g_ls = transition((pwm_ls == 1'b1) ? 1.0 / r_on_ls : 1.0 / r_off, 0.0, tr_sw, tf_sw);
+
+        // The body diodes carry the current of the inductor while both switches are open
+        I(vin, n_sw) <+ V(vin, n_sw) * g_hs;
+        I(n_sw, vin) <+ is_body * (limexp(V(n_sw, vin) / $vt) - 1.0);
+        I(n_sw, gnd) <+ V(n_sw, gnd) * g_ls;
+        I(gnd, n_sw) <+ is_body * (limexp(V(gnd, n_sw) / $vt) - 1.0);
+
+        V(n_sw, n_l) <+ l_val * ddt(I(n_sw, n_l));
+        V(n_l, vout) <+ r_dcr * I(n_l, vout);
+        V(vout, n_c) <+ r_esr * I(vout, n_c);
+        I(n_c, gnd)  <+ c_val * ddt(V(n_c, gnd));
+    end
+
+    // The output of the feedback converter
+    function integer code(input real volts);
+        begin
+            code = $floor(volts / v_adc_fs * (1 << ADC_BITS));
+            if (code < 0) code = 0;
+            if (code > (1 << ADC_BITS) - 1) code = (1 << ADC_BITS) - 1;
+        end
+    endfunction
+
+    // Without this a converter that never sees a reset would not start
+    initial begin
+        pwm_cnt = 0; duty = 0; periods = 0;
+        err_prev = 0; integ = 0.0; rest = 0.0;
+        pwm_hs = 1'b0;
+        pwm_ls = 1'b0;
+    end
+
+    always @(posedge clk or negedge rst_n) begin
+        if (!rst_n || !en) begin
+            pwm_cnt = 0; duty = 0; periods = 0;
+            err_prev = 0; integ = 0.0; rest = 0.0;
+            pwm_hs <= 1'b0;
+            pwm_ls <= 1'b0;
+        end else begin
+            pwm_cnt = pwm_cnt + 1;
+            if (pwm_cnt >= PWM_PERIOD) begin
+                pwm_cnt = 0;
+
+                // Once in each period: measure, and calculate the next duty cycle
+                if (periods < SOFT_START) periods = periods + 1;
+                v_ref = v_target * periods / SOFT_START;
+                err = code(v_ref) - code(V(vout, gnd) + v_test * sin(2.0 * `M_PI * f_test * $abstime));
+                integ = min(max(integ + ki * err, 0.0), MOST);
+                wanted = min(max(kp * err + integ + kd * (err - err_prev), 0.0), MOST);
+                err_prev = err;
+                duty = $floor(wanted + rest);
+                if (DITHER) rest = wanted + rest - duty;
+            end
+            // Both switches are open for DEAD_STEPS before and after the pulse
+            pwm_hs <= pwm_cnt >= DEAD_STEPS && pwm_cnt < DEAD_STEPS + duty;
+            pwm_ls <= pwm_cnt >= 2 * DEAD_STEPS + duty;
+        end
+    end
+endmodule

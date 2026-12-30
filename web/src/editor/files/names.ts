@@ -1,8 +1,8 @@
-/** Names of files that `.include`, `.hdl` and `.lib` can use. */
+/** Names of files that `.include`, `.hdl`, `.parasitics` and `.lib` can use, and `file=` of a buffer. */
 
 import type { NetlistDocument } from "../../contracts";
-import { readLines, words } from "../language/lines";
-import { isVerilog } from "../language/verilog";
+import { readLines, type Word, words } from "../language/lines";
+import { isNetlist } from "../language/ibis";
 
 /** What the simulator calls the netlist itself. */
 const RESERVED = "netlist.cir";
@@ -24,7 +24,7 @@ export function missingFiles({ text, files }: NetlistDocument): string[] {
   const sources: [string, boolean][] = [
     [text, true],
     ...Object.entries(files)
-      .filter(([name]) => !isVerilog(name))
+      .filter(([name]) => isNetlist(name))
       .map(([, content]): [string, boolean] => [content, false]),
   ];
   const wanted = sources.flatMap(([content, hasTitle]) => includedNames(content, hasTitle));
@@ -33,13 +33,20 @@ export function missingFiles({ text, files }: NetlistDocument): string[] {
 
 function includedNames(text: string, hasTitle: boolean): string[] {
   return readLines(text, hasTitle).statements.flatMap(({ keyword, text }) => {
-    const least = { ".include": 2, ".inc": 2, ".incl": 2, ".hdl": 2, ".lib": 3 }[keyword];
+    const least = { ".include": 2, ".inc": 2, ".incl": 2, ".hdl": 2, ".parasitics": 2, ".lib": 3 }[keyword];
     // `words` gives names in lower case, but the case of a file matters.
     const parts = words(text).filter(({ kind }) => kind !== "symbol");
-    const path = parts[1];
-    if (!least || !path || parts.length < least) return [];
+    const path = keyword.startsWith("b") ? chipOf(parts) : parts[1];
+    if (!path || (path === parts[1] && (!least || parts.length < least))) return [];
     return [text.slice(path.from, path.to).replace(/^["']|["']$/g, "").replace(/^(\.\/)+/, "")];
   });
+}
+
+/** The IBIS file of a buffer. A source with an expression has none. */
+function chipOf(parts: Word[]): Word | undefined {
+  const isSource = parts.some(({ kind, text }) => kind === "word" && (text === "v" || text === "i"));
+  const at = parts.findIndex(({ kind, text }) => kind === "word" && text === "file");
+  return isSource || at < 2 ? undefined : parts[at + 1];
 }
 
 const NETLIST_NAME = /\.(cir|ckt|net|sp|spi|spice|deck)$/i;

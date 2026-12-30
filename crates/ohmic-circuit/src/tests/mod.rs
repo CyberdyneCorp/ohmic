@@ -3,6 +3,7 @@
 
 mod alter;
 mod bins;
+mod buffers;
 mod changes;
 mod code_models;
 mod commands;
@@ -15,8 +16,10 @@ mod elements;
 mod files;
 mod numerical;
 mod outlines;
+mod parasitics;
 mod scale;
 mod scopes;
+mod shrink;
 
 use ohmic_base::Unknown;
 use ohmic_device::{BoundExpression, ExpressionInputs, ParamSet};

@@ -140,7 +140,7 @@ test("every circuit of the tutorial runs, and those made to fail say why", async
   const check = await open(page, "docs/tutorial/");
   const links = page.locator("article ol li > a:first-child, article ol li > p > a:first-child");
   const lessons = await links.evaluateAll((all) => all.map((link) => (link as HTMLAnchorElement).href));
-  expect(lessons.length).toBe(46);
+  expect(lessons.length).toBe(48);
   const failed: string[] = [];
   for (const address of lessons) {
     await page.goto(address);

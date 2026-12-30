@@ -20,6 +20,7 @@ A simulation stops improving a solution when it is within tolerance. `.options` 
 | `ramptime` | 0 s | As in ngspice, only the `ic` of the code models `capacitoric` and `inductoric` rises from zero over this time |
 | `moscharge` | `meyer` | [Gate charge](#gate-charge) of MESFETs and of MOS levels 1 to 3, 6 and 9: `meyer` as in ngspice, or `conserving` |
 | `wnflag` | 0, or 1 in the hspice dialect | With 1, the [bin](netlist.md#models-in-bins) of a BSIM4 transistor follows from `w/nf` |
+| `rcfreq`, `rcerror` | 0, 0.05 | Takes [resistors and capacitors](layout.md#fewer-resistors-and-capacitors) out of the circuit that hardly matter up to the frequency `rcfreq`, none at 0. `rcerror` is the bound of the error |
 | `rshunt`, `cshunt` | none | A resistor in ohms and a capacitor in farads from every node of the netlist to ground, but not from those inside a device; 0 stands for none |
 | `rseries` | none | A resistor in ohms in series with every inductor |
 | `defw`, `defl`, `defad`, `defas` | those of the model | Sizes of MOSFETs that give none, except for the BSIM models |
@@ -298,6 +299,38 @@ The published values are read from print. The currents are 8 to 16 % lower here,
 table of parameters in the paper has 5.0 V, which fits its figure even less, so the two cannot be compared more closely. The paper also counts
 the scattering between carriers and their charge in the depletion layer, for which the PSpice guide has no parameters. Solving the published
 equations with and without these two gives 0.4 to 3 % more current at these points. Steady gain, time constant of the tail and blocking capacitances follow the closed forms within 1 %.
+
+## Buffers from IBIS files
+
+The output cell in [`examples/ibis`](../../examples/ibis) has 16 transistors of level 1, and `tools/make_ibis.py` has made an IBIS file from it: tables in three
+corners, and waveforms at 50 Ω to ground and to the supply. Both were compared in the three corners, in per cent of the swing. The largest
+difference stands in the middle of an edge, where a few picoseconds are many millivolts.
+
+| Load | Largest | RMS |
+| --- | ---: | ---: |
+| The loads of the file: its waveforms come back | 0.9 % | 0.1 % |
+| 5 pF | 2.3 % | |
+| 20 pF | 1.3 % | |
+| Open line of 50 Ω | 1.2 % | 0.2 % |
+| 30 Ω and a line | 1.1 % | |
+| Two coupled lines: the driven one | 1.8 % | 0.4 % |
+| Two coupled lines: the quiet one | 2.7 % | 0.4 % |
+| 50 Ω to half the supply | 3.9 % | 0.6 % |
+
+The edges pass half of the supply within 15 ps of those of the transistors.
+
+- **`power=off`** allows no share below zero. The waveforms of the file then come back within 2.9 %. With 2 nH in the supply and 2 nH in the ground at 20 pF the pin
+  differed by 0.05 to 0.17 V. The bounce itself is a rough picture: the ground of the transistors rose to 0.43, 0.31 and 0.64 V, that of the buffer to
+  0.67, 0.32 and 1.20 V. A file without `[Composite Current]` and `[ISSO PD]` does not know the current of the stages before the output.
+- **50 Ω to half the supply** is the worst, because there both halves conduct during the edge at a voltage that no waveform of the file has.
+- **Pulses that end before the edge has** differ by up to 39 % for 0.4 ns: in the cell, the stages before the output have not switched fully, and the
+  file cannot say so.
+- **A poorer file gives a poorer buffer.** With one waveform in place of two, loads that it does not describe were up to 90 % off, and with the
+  `[Ramp]` alone 10 to 50 %, since this cell has a delay that a ramp does not know.
+
+These are the errors of the format and the method. Whether the file describes the chip is up to its maker. No chip was measured, and no other program that
+reads IBIS files was at hand for a comparison. 17 files of makers and other projects were read without an error, and the models in them simulated if their type is
+supported.
 
 ## Gate charge
 

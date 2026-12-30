@@ -243,6 +243,10 @@ def run_deck(source, ohmic, ngspice, folder):
     requests = (".op", ".dc", ".ac", ".tran", ".noise", ".tf", ".sens", ".pz", ".sp", ".disto")
     if any(line.lower().startswith(".hdl") for line in lines):
         return source.name, None, "ngspice cannot read Verilog; tools/compare_verilog.py compares models"
+    if any(line.lower().startswith(".parasitics") for line in lines):
+        return source.name, None, "ngspice has no `.parasitics`"
+    if any(line.lower().startswith("b") and ".ibs" in line.lower() for line in lines):
+        return source.name, None, "ngspice does not read IBIS files"
     if ".control" in map(str.lower, lines) and not any(line.lower().startswith(requests) for line in lines):
         return source.name, *script_error(source.resolve(), ohmic, ngspice, folder)
     # Decks in different directories may share a name.

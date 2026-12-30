@@ -343,5 +343,4 @@ it only works while the edges are apart: 15.0 ns<!-- = circuit 4: error adding R
 
 </details>
 
-This is the end of the course. The [examples](https://cyberdynecorp.github.io/ohmic/#/simulator) of the simulator are a good place to
-go on: take one, and change it.
+The last lesson closes a loop around a power stage: [a converter that regulates its output](buck-converter.md)

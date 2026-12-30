@@ -191,6 +191,40 @@ test("a model in Verilog-A is dropped beside the netlist that names it", async (
   await expect(readings(page).getByRole("region", { name: "Operating point" })).toContainText("6.000");
 });
 
+test("the IBIS file of a chip comes with an example or is dropped", async ({ page }) => {
+  await openExample(page, "A clock from chip to chip over a trace");
+  await show(page, "Netlist");
+  await page.getByRole("tab", { name: "io_cell.ibs" }).click();
+  await expect(page.locator(".cm-line").filter({ hasText: "[Component]" }).locator("span").first()).toHaveText("[Component]");
+  await expect(page.locator(".cm-content")).toHaveAttribute("spellcheck", "false");
+  await run(page);
+  await finished(page);
+
+  await show(page, "Netlist");
+  await page.getByRole("tab", { name: "Main file" }).click();
+  await write(page, 'Own chip\nV1 in 0 1\nB1 vdd 0 out in file="own.ibs" pin=7\nR1 out 0 100\n.op\n.end\n');
+  const data = await page.evaluateHandle(() => {
+    const table = (sign: string) => ["0 0 NA NA", `6 ${sign}60m NA NA`];
+    const lines = [
+      ...["[IBIS Ver] 4.2", "[File Name] own.ibs", "[Component] Own", "[Manufacturer] Me", "[Package]"],
+      ...["R_pkg 0 NA NA", "L_pkg 0 NA NA", "C_pkg 0 NA NA", "[Pin] signal model", "7 Q OUT"],
+      ...["[Model] OUT", "Model_type Output", "C_comp 1p NA NA", "[Voltage Range] 3 NA NA"],
+      ...["[Pulldown]", "-3 -30m NA NA", ...table(""), "[Pullup]", "-3 30m NA NA", ...table("-")],
+      ...["[Ramp]", "dV/dt_r 1/1n NA NA", "dV/dt_f 1/1n NA NA", "[End]", ""],
+    ];
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([lines.join("\n")], "own.ibs"));
+    return transfer;
+  });
+  await page.locator(".cm-content").dispatchEvent("drop", { dataTransfer: data });
+  await expect(page.getByRole("tab", { name: "own.ibs" })).toHaveAttribute("aria-selected", "true");
+  await run(page);
+  await finished(page);
+  await show(page, "Results");
+  // 100 ohms inside and 100 ohms outside share 3 V.
+  await expect(readings(page).getByRole("region", { name: "Operating point" })).toContainText("1.500");
+});
+
 test("an example brings its model in Verilog-A", async ({ page }) => {
   await openExample(page, "Varistor in Verilog-A");
   await show(page, "Netlist");

@@ -91,9 +91,17 @@ describe("completion", () => {
   });
 });
 
+test("a buffer offers files and parameters, and an IBIS file nothing", () => {
+  const files = { "chip.ibs": "[IBIS Ver] 4.2\n.model wrong npn\n" };
+  expect(at("B1 vdd 0 out in file=|", files).labels).toEqual(["chip.ibs"]);
+  expect(at("B1 vdd 0 out in file=chip.ibs p|", files).labels).toEqual(expect.arrayContaining(["pin", "typ"]));
+  expect(suggest({ document: { text: HEAD, files }, file: "chip.ibs", position: 3, signals: [] })).toBeNull();
+});
+
 test("a file in Verilog-A is not read as a netlist", () => {
   const files = { "res.va": "module res(p, n);\nR1 never 0 1\n.model wrong npn\nendmodule\n" };
   expect(at(".hdl |", files).labels).toEqual(["res.va"]);
+  expect(at(".parasitics |", files).labels).toEqual(["res.va"]);
   expect(at("Q1 a b c |", files).labels).toEqual(["qn"]);
   expect(at("R1 |", files).labels).not.toContain("never");
   expect(suggest({ document: { text: HEAD, files }, file: "res.va", position: 3, signals: [] })).toBeNull();

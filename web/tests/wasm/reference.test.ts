@@ -176,7 +176,36 @@ const PART = `\`include "disciplines.vams"
 module part(p, n); inout p, n; electrical p, n; analog I(p, n) <+ V(p, n); endmodule
 `;
 const DUMP = "$timescale 1 ns $end\n$var wire 2 ! d $end\n$enddefinitions $end\n#0\nb0 !\n#5\nb10 !\n";
+const CHIP = `[IBIS Ver] 4.2
+[File Name] chip.ibs
+[Component] Chip
+[Manufacturer] Nobody
+[Package]
+R_pkg 0.1 NA NA
+L_pkg 1n NA NA
+C_pkg 1p NA NA
+[Pin] signal model
+1 OUT OUT
+[Model] OUT
+Model_type Output
+C_comp 1p NA NA
+[Voltage Range] 3 NA NA
+[Pulldown]
+-3 -60m NA NA
+0 0 NA NA
+6 120m NA NA
+[Pullup]
+-3 60m NA NA
+0 0 NA NA
+6 -120m NA NA
+[Ramp]
+dV/dt_r 1.2/1n NA NA
+dV/dt_f 1.2/1n NA NA
+[End]
+`;
+
 const FILES = {
+  "chip.ibs": CHIP,
   "bits.vcd": DUMP,
   "part.va": PART,
   "both.vams": `\`include "disciplines.vams"
@@ -304,8 +333,9 @@ const FORMS: Record<string, string[]> = {
   "Voltage-controlled current source": ["G2 b 0 a 0 1 $", "G2 b 0 a 0 $", "G2 b 0 $"],
   "Current-controlled current source": ["F2 b 0 V1 1 $", "F2 b 0 V1 $"],
   "Current-controlled voltage source": ["H2 b 0 V1 1 $", "H2 b 0 V1 $"],
-  "Expression source, or GaAs transistor of PSpice": [
+  "Expression source, pin of an IBIS file, or GaAs transistor of PSpice": [
     ...["B2 b 0 v=1 $", "B2 b 0 i=1 $", "B2 b 0 $", `${PSPICE}\nB2 a 0 0 x $\n.model x gasfet`],
+    ...["file=chip.ibs pin=1", "file=chip.ibs", "pin=1"].map((chip) => `B2 vdd 0 b a ${chip} $`),
   ],
   "Voltage-controlled switch": ["S2 a b a 0 x $\n.model x sw"],
   "Current-controlled switch": ["W2 a b V1 x $\n.model x csw"],
@@ -339,6 +369,7 @@ const FORMS: Record<string, string[]> = {
 const ELEMENT_VALUES: Record<string, string> = {
   ...{ value: "{v(a)}", vol: "{v(a)}", cur: "{v(a)}", v: "{v(a)}", i: "{v(a)}", q: "{v(a)}", flux: "{i(L2)}" },
   ...{ dgtlnet: "y i", data: "B$01$", file: "rom.hex", is: "0", agd: "1e-6", wb: "9e-5", nsubcdfm: "1e17" },
+  ...{ "b file": "chip.ibs", "b model": "OUT", "b component": "Chip", "b typ": "typ", "b power": "on", "b buffer": "Output", xv_pu: "up", xv_pd: "down" },
 };
 /** Accepted, but not offered, by the letter of the element: other names for the value, for `noisy` and `dtemp`,
  * `tc=1,2` for both coefficients, and the words of `SOURCE_WORDS`. */
@@ -362,7 +393,7 @@ describe("parameters of elements", () => {
   test.each(cases)("$title", ({ letter, title, parameters }) => {
     const accepted = (name: string) =>
       FORMS[title]!.some((form) => {
-        const card = form.replace(/ \$(?!D_)/, () => ` ${name}=${ELEMENT_VALUES[name] ?? "1"}`);
+        const card = form.replace(/ \$(?!D_)/, () => ` ${name}=${ELEMENT_VALUES[`${letter} ${name}`] ?? ELEMENT_VALUES[name] ?? "1"}`);
         return messages(...BIAS, "R3 b 0 1", card) === "";
       });
     expect(accepted("bogus")).toBe(false);
@@ -383,7 +414,9 @@ test("statements", () => {
 });
 
 test("options", () => {
-  const said = (text: string) => messages(...BIAS, `.options ${text}`);
+  // The error of a reduction means nothing without its frequency.
+  const more = (text: string) => (text.startsWith("rcerror") ? " rcfreq=1g" : "");
+  const said = (text: string) => messages(...BIAS, `.options ${text}${more(text)}`);
   expect(said("bogus=1")).toMatch(UNKNOWN);
   expect(OPTIONS.filter(([name, initial]) => said(`${name}=${initial}`) !== "")).toEqual([]);
 });

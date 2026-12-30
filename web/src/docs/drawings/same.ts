@@ -40,6 +40,10 @@ function readElement(statement: string): [string, Element] {
   }
   // How many nodes a module has is known to its file only. The model behind them does no harm.
   if (letter === "N") return [words[0] ?? "", { nodes: words.slice(1), value: "" }];
+  // Nor has a chip a fixed number. Behind its nodes stands `file=`.
+  if (letter === "B" && statement.includes("file=")) {
+    return [words[0] ?? "", { nodes: words.slice(1, words.findIndex((word) => word.includes("="))), value: "" }];
+  }
   const count = NODES[letter];
   // No drawing has such a part, so nothing more is compared.
   if (count === undefined) return [words[0] ?? "", { nodes: [], value: "" }];

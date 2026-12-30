@@ -1,0 +1,35 @@
+* An inverter chain drawn for Ohmic, as Magic 8.3 extracts it with capacitors
+
+.subckt chain in out VGND VPWR
+X0 a_704_0# a_484_0# VPWR VPWR pcell ad=2.9e+11p pd=2.58e+06u as=1.45e+12p ps=1.29e+07u w=1e+06u l=150000u
+X1 a_484_0# a_264_0# VPWR VPWR pcell ad=2.9e+11p pd=2.58e+06u as=0p ps=0u w=1e+06u l=150000u
+X2 out a_704_0# VPWR VPWR pcell ad=2.9e+11p pd=2.58e+06u as=0p ps=0u w=1e+06u l=150000u
+X3 a_264_0# a_44_0# VPWR VPWR pcell ad=2.9e+11p pd=2.58e+06u as=0p ps=0u w=1e+06u l=150000u
+X4 a_44_0# in VPWR VPWR pcell ad=2.9e+11p pd=2.58e+06u as=0p ps=0u w=1e+06u l=150000u
+X5 out a_704_0# VGND VGND ncell ad=1.885e+11p pd=1.88e+06u as=9.425e+11p ps=9.4e+06u w=650000u l=150000u
+X6 a_44_0# in VGND VGND ncell ad=1.885e+11p pd=1.88e+06u as=0p ps=0u w=650000u l=150000u
+X7 a_264_0# a_44_0# VGND VGND ncell ad=1.885e+11p pd=1.88e+06u as=0p ps=0u w=650000u l=150000u
+X8 a_484_0# a_264_0# VGND VGND ncell ad=1.885e+11p pd=1.88e+06u as=0p ps=0u w=650000u l=150000u
+X9 a_704_0# a_484_0# VGND VGND ncell ad=1.885e+11p pd=1.88e+06u as=0p ps=0u w=650000u l=150000u
+C0 a_704_0# out 0.04fF
+C1 a_44_0# a_704_0# 0.15fF
+C2 VPWR a_704_0# 0.76fF
+C3 in a_264_0# 0.01fF
+C4 a_484_0# a_264_0# 0.55fF
+C5 in a_484_0# 0.00fF
+C6 a_264_0# out 0.01fF
+C7 a_44_0# a_264_0# 0.55fF
+C8 VPWR a_264_0# 0.76fF
+C9 a_44_0# in 0.03fF
+C10 in VPWR 0.07fF
+C11 a_484_0# out 0.01fF
+C12 a_44_0# a_484_0# 0.24fF
+C13 a_484_0# VPWR 0.76fF
+C14 a_44_0# out 0.00fF
+C15 VPWR out 0.20fF
+C16 a_704_0# a_264_0# 0.24fF
+C17 in a_704_0# 0.00fF
+C18 a_44_0# VPWR 0.75fF
+C19 a_484_0# a_704_0# 0.55fF
+.ends
+

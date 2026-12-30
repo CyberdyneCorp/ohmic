@@ -6,6 +6,7 @@
 import { type Completion, type CompletionSource, snippetCompletion } from "@codemirror/autocomplete";
 import type { NetlistDocument } from "../contracts";
 import { commentStart, isCommentLine, readLines, type Word, words } from "./language/lines";
+import { isIbis } from "./language/ibis";
 import { isVerilog, type Kind, kindOf } from "./language/verilog";
 import {
   type DocumentSymbols,
@@ -80,6 +81,7 @@ export function suggest({ document, file, position, signals }: Place): Suggestio
     const language = LANGUAGES[kindOf(file)];
     return language ? languageWords(language, document.files[file ?? ""] ?? "", position) : null;
   }
+  if (isIbis(file)) return null;
   const text = file === null ? document.text : (document.files[file] ?? "");
   const before = statementBefore(text, position, file === null);
   if (!before) return null;
@@ -115,6 +117,7 @@ function suggestions(before: Before, known: Known): Completion[] {
   const signal = insideSignal(text);
   if (signal) return signal === "v" ? known.voltages() : known.currents();
   const keyword = parts[0]?.text ?? "";
+  if (/^b.*\sfile\s*=\s*$/i.test(text)) return known.files();
   if (insideExpression(text, keyword)) return expressionWords(known);
   return keyword.startsWith(".")
     ? commandArguments(keyword, before, known)
@@ -137,6 +140,8 @@ function insideExpression(text: string, keyword: string): boolean {
   if (afterEquals === undefined) return false;
   // `.param a=1 b` starts another name.
   if (DEFINING.has(keyword) || keyword === ".func") return !/[\w)}']\s+$/.test(afterEquals);
+  // So does a buffer with an IBIS file. Another `B` has an expression.
+  if (/\sfile\s*=/i.test(text)) return /=\s*$/.test(afterEquals);
   return keyword.startsWith("b");
 }
 
@@ -283,6 +288,7 @@ const COMMAND_ARGUMENTS: Record<string, CommandArguments> = {
   global: (_before, known) => known.nodes(),
   include: ({ parts }, known) => (parts.length === 1 ? known.files() : []),
   hdl: ({ parts }, known) => (parts.length === 1 ? known.files() : []),
+  parasitics: ({ parts }, known) => (parts.length === 1 ? known.files() : []),
   lib: ({ parts }, known) => (parts.length === 1 ? known.files() : known.sections(parts[1]?.text ?? "")),
 };
 const SAME: Record<string, string> = {

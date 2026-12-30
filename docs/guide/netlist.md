@@ -93,6 +93,7 @@ They work in every expression: `.model n nmos vto=agauss(0.7, 0.1, 3)`.
 | `.include file` | Inserts a file. Relative paths start at the file that contains the line |
 | `.lib file section` | Inserts the part of a file from `.lib section` to `.endl` |
 | `.hdl file [define=NAME=value ...]` | Reads [models in Verilog-A](verilog-a.md), [digital modules](verilog.md) from a file that ends in `.v`, or `.sv` for [SystemVerilog](systemverilog.md), or [modules with both parts](verilog-ams.md) from one that ends in `.vams` |
+| `.parasitics file [instance=name] [corner=min\|typ\|max]` | Lays the [resistors and capacitors of a layout](layout.md) from a DSPF or SPEF file on the nets of the netlist |
 | `.global node ...` | Nodes that are the same inside every subcircuit |
 
 A node or element inside a subcircuit is named by its path: node `out` of `X1` is `x1.out`.
@@ -919,6 +920,10 @@ metres and per square or cubic metre.
 The equations are those of the book *Semiconductor Device Modeling for VLSI* (Prentice Hall 1993), as the AIM-Spice Reference Manual of
 its authors prints them. The manual does not say how the MESFETs store charge and has no level 4: both follow the other models of the
 manual and measurements of ngspice. The example `examples/hfet_logic.cir` has two logic stages with level 6.
+
+### Pins of chips
+
+`B1 vdd 0 out clock file="chip.ibs" pin=2` is an output or input of a digital chip, described by an [IBIS file](ibis.md).
 
 ### GaAs transistors of PSpice
 

@@ -70,6 +70,11 @@ export class Live {
     if (!this.#isWaiting) this.#light("live", `Live: simulated in this page in ${Math.max(1, Math.round(milliseconds))} ms`);
   }
 
+  /** From the next netlist on, results of earlier ones no longer count. */
+  forget(): void {
+    this.#since = this.#asked + 1;
+  }
+
   /** Says that something has to happen before the next simulation. */
   wait(text: string): void {
     this.#isWaiting = true;

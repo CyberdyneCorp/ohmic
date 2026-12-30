@@ -221,7 +221,7 @@ which side of the border.
 
 - **Some analyses.** `.op`, `.dc` and `.tran` run both halves. `.ac` and `.noise` keep the digital half as the operating
   point left it. `.pss` and `.hb` refuse modules with both halves; `.tran` over many periods is the way there.
-- **Parts of the language**, among them names inside other modules, such as `x1.gain`.
+- **Parts of the language**, among them names inside other modules, such as `x1.gain`, in analog code. Digital code can use them.
 
 This course left out one thing that works: nets that carry a [real number](../../guide/verilog-ams.md#nets-with-real-numbers)
 in place of a level, declared as `wreal`. A part of an analog system described with them needs no matrix, so it runs faster.

@@ -1157,6 +1157,7 @@ dependencies = [
  "ohmic-control",
  "ohmic-device",
  "ohmic-gpu",
+ "ohmic-ibis",
  "ohmic-liberty",
  "ohmic-results",
  "ohmic-server",
@@ -1189,11 +1190,14 @@ dependencies = [
  "ohmic-event",
  "ohmic-hicum",
  "ohmic-hisim",
+ "ohmic-ibis",
  "ohmic-models",
+ "ohmic-parasitics",
  "ohmic-syntax",
  "ohmic-tcad",
  "ohmic-verilog",
  "ohmic-veriloga",
+ "proptest",
 ]
 
 [[package]]
@@ -1275,6 +1279,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "ohmic-ibis"
+version = "0.1.0"
+dependencies = [
+ "num-complex",
+ "ohmic-base",
+ "ohmic-device",
+ "ohmic-models",
+ "proptest",
+]
+
+[[package]]
 name = "ohmic-liberty"
 version = "0.1.0"
 dependencies = [
@@ -1310,6 +1325,15 @@ dependencies = [
  "num-complex",
  "ohmic-base",
  "ohmic-device",
+ "proptest",
+]
+
+[[package]]
+name = "ohmic-parasitics"
+version = "0.1.0"
+dependencies = [
+ "num-complex",
+ "ohmic-base",
  "proptest",
 ]
 
