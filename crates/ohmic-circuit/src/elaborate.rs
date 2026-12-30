@@ -19,12 +19,14 @@ use crate::drawing;
 use crate::early::Early;
 use crate::element::{Digital, LineCoupling, is_supply};
 use crate::given::Given;
+use crate::lay::Overlays;
 use crate::link::Link;
 use crate::outline::MainElement;
 use crate::probe::{Meters, Shown};
 use crate::report::Reports;
 use crate::request::TEMPERATURE;
 use crate::scope::{Constant, Ports, Scope, ScopeId, Scopes};
+use crate::shrink::Shrink;
 
 /// Deepest nesting of subcircuit instances.
 const MAX_DEPTH: usize = 100;
@@ -79,6 +81,9 @@ pub(crate) struct Elaborator {
     pub(crate) nodes: HashMap<String, Unknown>,
     /// Nodes that are a terminal of some element.
     pub(crate) connected: HashSet<Unknown>,
+    /// Nodes that only capacitors of 0 F reach, which tools for extraction write. They are
+    /// among the connected ones only after the last statement.
+    idle: HashSet<Unknown>,
     /// Digital nodes, and where each was first used as one.
     pub(crate) digital: HashMap<Unknown, Span>,
     /// Those among them that have a number instead of a level.
@@ -116,6 +121,8 @@ pub(crate) struct Elaborator {
     pub(crate) is_from_kicad: bool,
     /// What sizes on elements are multiplied by: `.option scale`.
     pub(crate) scale: f64,
+    /// The value of the last one, to compare another one with.
+    pub(crate) given_scale: Option<f64>,
     pub(crate) additions: Additions,
     /// Whether the bin of a BSIM4 transistor follows from the width of one
     /// finger: `.options wnflag`. The dialect decides without it.
@@ -139,6 +146,10 @@ pub(crate) struct Elaborator {
     pub(crate) follows_ports: bool,
     pub(crate) meters: Meters,
     pub(crate) shown: Shown,
+    /// The files with the parasitics of a layout.
+    pub(crate) overlays: Overlays,
+    /// The resistors and capacitors that a reduction may take away.
+    pub(crate) shrink: Shrink,
     depth: usize,
     instances: usize,
     /// Set when a limit is reached; expansion stops.
@@ -155,6 +166,7 @@ impl Elaborator {
             layout: CircuitLayout::new(),
             nodes: HashMap::new(),
             connected: HashSet::new(),
+            idle: HashSet::new(),
             digital: HashMap::new(),
             numbers: HashSet::new(),
             globals: HashSet::new(),
@@ -177,6 +189,7 @@ impl Elaborator {
             has_noise_sources: false,
             is_from_kicad: false,
             scale: 1.0,
+            given_scale: None,
             additions: Additions::default(),
             bins_by_finger: None,
             has_global_parameters: false,
@@ -188,6 +201,8 @@ impl Elaborator {
             follows_ports: false,
             meters: Meters::default(),
             shown: Shown::default(),
+            overlays: Overlays::default(),
+            shrink: Shrink::default(),
             depth: 0,
             instances: 0,
             aborted: false,
@@ -237,11 +252,18 @@ impl Elaborator {
         let mut parameters = self.scopes.evaluate_all(top);
         parameters.extend(self.scopes.temperature.map(|value| (TEMPERATURE.to_owned(), value)));
         self.transient = self.transient_times(top, &active);
-        let has_probes = active.iter().any(|statement| {
-            matches!(statement, Statement::Command(command) if command.name.text == "probe")
-        });
-        self.follows_ports = has_probes || self.scopes.context.terminal_currents;
+        let has = |name: &str| {
+            active.iter().any(|statement| {
+                matches!(statement, Statement::Command(command) if command.name.text == name)
+            })
+        };
+        self.follows_ports = has("probe") || self.scopes.context.terminal_currents;
+        self.check_shrink(has("sens"), start);
         self.statements(top, &active);
+        self.finish_laying();
+        self.finish_waiting();
+        self.idle.retain(|node| !self.connected.contains(node));
+        self.connected.extend(&self.idle);
         self.finish_digital();
         self.check_digital_nodes();
         self.add_shunts(start);
@@ -355,6 +377,13 @@ impl Elaborator {
                 known.push((port.text.clone(), node));
             }
             self.name_ports(caller, &port.text);
+            if !self.overlays.is_empty()
+                && let Some(node) = ports.nodes.get_mut(&port.text)
+            {
+                let path = format!("{}{name}", self.scopes[caller].path);
+                let number = (index + 1).to_string();
+                *node = self.lay_pin((&path, 'x'), &[&port.text, &number], *node);
+            }
         }
         let (given, copies) = self.instance_values(caller, &definition, &flat.assigned)?;
         let multiplier = self.scopes[caller].multiplier * copies;
@@ -400,6 +429,7 @@ impl Elaborator {
             }
         }
         let path = format!("{}{name}.", self.scopes[caller].path);
+        self.note_ports(&path, ports.nodes.iter(), multiplier);
         let mut instance = Scope::instance(path, caller, enclosing);
         (instance.ports, instance.multiplier) = (ports, multiplier);
         let scope = self.scopes.add(instance);
@@ -518,7 +548,11 @@ impl Elaborator {
     /// Adds a finished element. `None` means that its name was taken.
     pub(crate) fn add(&mut self, info: ElementInfo, spec: ElementSpec, link: Link) -> Option<()> {
         self.register(ElementInfo { terminals: spec.terminals.len(), ..info }, &spec.name)?;
-        self.connected.extend(&spec.terminals);
+        if is_empty_capacitor(&spec) {
+            self.idle.extend(&spec.terminals);
+        } else {
+            self.connected.extend(&spec.terminals);
+        }
         let ports = self.ports_behind(&spec.terminals);
         self.drafts.push(Draft { spec, link, ports });
         Some(())
@@ -604,24 +638,39 @@ impl Elaborator {
         }
     }
 
-    /// Holds the nodes at zero that only the ports of subcircuits name, such as a pin without a
-    /// connection inside. Nothing else would decide their voltage. ngspice has no such nodes.
+    /// Holds the nodes at zero whose voltage nothing would decide: those that only the ports of
+    /// subcircuits name, such as a pin without a connection inside, which ngspice does not have,
+    /// and those with nothing but capacitors of 0 F.
     fn hold_unused_nodes(&mut self) {
-        let is_unused = |node: &Unknown| {
-            !node.is_ground()
-                && !self.connected.contains(node)
-                && !self.digital.contains_key(node)
-                && !self.is_fixed_level(*node)
-        };
-        let mut unused: Vec<Unknown> = self.nodes.values().copied().filter(is_unused).collect();
-        if unused.is_empty() || self.incomplete || self.scopes.reports.has_errors() {
+        if self.incomplete || self.scopes.reports.has_errors() {
             return;
         }
-        unused.sort_by_key(|node| node.0);
-        unused.dedup();
+        let is_free = |node: &Unknown| {
+            !node.is_ground() && !self.digital.contains_key(node) && !self.is_fixed_level(*node)
+        };
+        let is_unused = |node: &Unknown| is_free(node) && !self.connected.contains(node);
+        let unused = self.nodes.values().copied().filter(is_unused).collect();
+        // Bridges to digital devices can have reached such a node in the meantime.
+        let idle = self
+            .idle
+            .iter()
+            .copied()
+            .filter(|node| self.digital.is_empty() && is_free(node))
+            .collect();
+        self.hold(unused, "no element is connected to");
+        self.hold(idle, "only capacitors of 0 F are connected to");
+    }
+
+    /// Holds nodes at zero, and says why.
+    fn hold(&mut self, mut nodes: Vec<Unknown>, reason: &str) {
+        if nodes.is_empty() {
+            return;
+        }
+        nodes.sort_by_key(|node| node.0);
+        nodes.dedup();
         let span = Span::new(ohmic_base::SourceId(0), 0, 0);
         let mut names = Vec::new();
-        for node in unused {
+        for node in nodes {
             let name = self.layout.name(node).to_owned();
             let info = ElementInfo::hidden(span);
             let ends = [node, Unknown::GROUND];
@@ -641,10 +690,7 @@ impl Elaborator {
         let more = names.len().saturating_sub(MOST_NAMES);
         names.truncate(MOST_NAMES);
         let more = if more > 0 { format!(" and {more} more") } else { String::new() };
-        let message = format!(
-            "no element is connected to `{}`{more}, so {ending} at 0 V",
-            names.join("`, `")
-        );
+        let message = format!("{reason} `{}`{more}, so {ending} at 0 V", names.join("`, `"));
         self.scopes.warn(code::UNUSED_NODE, message, span);
     }
 
@@ -728,4 +774,8 @@ impl Elaborator {
         self.scopes.error(code::BAD_VALUE, message, span);
         None
     }
+}
+
+fn is_empty_capacitor(spec: &ElementSpec) -> bool {
+    matches!(spec.kind, ElementKind::Capacitor { value: Some(0.0) }) && spec.model.is_none()
 }

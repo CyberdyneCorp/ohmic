@@ -1,0 +1,22 @@
+[package]
+name = "ohmic-parasitics"
+description = "Reads the resistors and capacitors of a layout from DSPF and SPEF files, and reduces them"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+keywords.workspace = true
+categories.workspace = true
+readme = "README.md"
+
+[lints]
+workspace = true
+
+[dependencies]
+ohmic-base.workspace = true
+
+[dev-dependencies]
+num-complex.workspace = true
+proptest.workspace = true

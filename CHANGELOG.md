@@ -7,6 +7,10 @@ the crates. All crates have the same version.
 
 ### Added
 
+- `.parasitics file [instance=name] [corner=min|typ|max]` lays the resistors and capacitors of a layout from a DSPF or SPEF file on the nets of a netlist, and
+  reports every net and pin that does not fit. See [the guide](docs/guide/layout.md).
+- `.option rcfreq=f` with `rcerror=e` takes resistors and capacitors out of the circuit that change the admittance of its wires by at most `e` up to the
+  frequency `f`. `ohmic run` says how many. `Deck::reduction` has the same for programs.
 - Netlists that Xschem and KiCad write run as they are, see [the guide](docs/guide/schematics.md): parameters of an instance that read each other, `.save`, `.print` and
   `.plot` in subcircuits, `/gnd` and names of nets of KiCad, and messages that say what to change in the drawing.
 - `.option savecurrents`, and raw files with the names that ngspice gives to elements in subcircuits, so that Xschem shows them in the drawing.
@@ -122,6 +126,8 @@ the crates. All crates have the same version.
 - A Verilog task that disables itself ends all its calls, not only its own.
 - A call or a `disable` of a variable in a named block, such as `block.i;`, is an error. It let the program hang.
 - `%08.3f` fills a real number with zeros, not with spaces.
+- A node that only capacitors of 0 F reach, as Magic writes them for `0.00fF`, stays at 0 V with a warning. The circuit had no unique solution before.
+- A second `.option scale` with another value gives a warning: the last one holds for the whole circuit, in a netlist from a layout as in the models.
 
 ## 0.1.0
 

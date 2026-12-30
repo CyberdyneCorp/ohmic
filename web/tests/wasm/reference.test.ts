@@ -383,7 +383,9 @@ test("statements", () => {
 });
 
 test("options", () => {
-  const said = (text: string) => messages(...BIAS, `.options ${text}`);
+  // The error of a reduction means nothing without its frequency.
+  const more = (text: string) => (text.startsWith("rcerror") ? " rcfreq=1g" : "");
+  const said = (text: string) => messages(...BIAS, `.options ${text}${more(text)}`);
   expect(said("bogus=1")).toMatch(UNKNOWN);
   expect(OPTIONS.filter(([name, initial]) => said(`${name}=${initial}`) !== "")).toEqual([]);
 });

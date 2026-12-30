@@ -39,7 +39,7 @@ pub(crate) struct Requests {
     /// `.option autostop`.
     pub(crate) stops_when_measured: bool,
     /// Where `.option savecurrents` is.
-    current_option: Option<Span>,
+    pub(crate) current_option: Option<Span>,
     /// `.option seedinfo` and `acct`.
     pub(crate) shows_seed: bool,
     pub(crate) shows_usage: bool,
@@ -84,6 +84,13 @@ const MEASURED_TABLES: [&str; 5] = ["disto", "pss", "hb", "pnoise", "loadpull"];
 /// Whether a `.meas` can start with this word, and its name comes second.
 pub(crate) fn is_measured(word: &str) -> bool {
     MEASURED.contains(&word) || MEASURED_TABLES.iter().any(|name| word.starts_with(name))
+}
+
+impl Requests {
+    /// The statements that wait until every node is known.
+    pub(crate) fn waiting(&self) -> &[(ScopeId, Arc<Command>)] {
+        &self.waiting
+    }
 }
 
 impl Elaborator {

@@ -26,6 +26,11 @@ pub(crate) struct Additions {
 }
 
 impl Additions {
+    /// Whether something goes to every node.
+    pub(crate) fn has_shunts(&self) -> bool {
+        self.conductance > 0.0 || self.capacitance > 0.0
+    }
+
     /// Takes over an option whose value is above zero, or zero where that means nothing.
     pub(super) fn set(&mut self, option: &str, number: f64) {
         let given = Some(number).filter(|number| *number > 0.0);

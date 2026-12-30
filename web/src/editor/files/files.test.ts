@@ -72,6 +72,7 @@ test("damaged drafts are left out", () => {
 
 test("a digital module is no netlist either", () => {
   const files = { "logic.v": "module logic(a);\n.include missing.inc\nendmodule\n" };
+  expect(missingFiles({ text: "t\n.parasitics top.spef instance=x1\n", files })).toEqual(["top.spef"]);
   expect(missingFiles({ text: 't\n.hdl "logic.v"\n.hdl other.v\n', files })).toEqual(["other.v"]);
 });
 

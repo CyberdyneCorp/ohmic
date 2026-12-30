@@ -179,6 +179,12 @@ const FILES: Row[] = [
     "Reads models in Verilog-A, which may wait for events such as cross and timer, digital modules from a file that ends in .v, or in .sv for SystemVerilog, or modules with analog and digital parts from one that ends in .vams, for N elements. In the simulator of the page the file must be one of the tabs.",
     ".hdl ${file}",
   ],
+  [
+    "parasitics",
+    ".parasitics file [instance=name] [corner=min|typ|max]",
+    "Lays the resistors and capacitors of a layout, from a DSPF or SPEF file, on the nets of the netlist, or on those of one instance. corner chooses one of three values in SPEF. In the simulator of the page the file must be one of the tabs.",
+    ".parasitics ${file}",
+  ],
   ["endl", ".endl [section]", "Ends a library section.", ".endl"],
   ["end", ".end", "Ends the netlist. Later statements are not read.", ".end"],
 ];
@@ -272,6 +278,8 @@ export const OPTIONS: [name: string, initial: string, summary: string][] = [
   ["temp", "27", "Circuit temperature in degrees Celsius"],
   ["tnom", "27", "Temperature at which model parameters hold"],
   ["wnflag", "0", "With 1, the bin of a BSIM4 transistor follows from w/nf"],
+  ["rcfreq", "0", "Removes resistors and capacitors that hardly matter up to this frequency in hertz; none at 0"],
+  ["rcerror", "0.05", "The error that rcfreq may cause, over the admittance of the wires"],
   ["rshunt", "0", "A resistor in ohms from every node to ground; none at 0"],
   ["cshunt", "0", "A capacitor in farads from every node to ground"],
   ["rseries", "0", "A resistor in ohms in series with every inductor"],

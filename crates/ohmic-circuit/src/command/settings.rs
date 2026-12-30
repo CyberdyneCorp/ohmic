@@ -1,5 +1,6 @@
 //! `.options`, `.temp` and `.global`.
 
+use ohmic_base::Span;
 use ohmic_device::{GateChargeModel, Integration};
 use ohmic_syntax::{Arg, Command, Dialect, Statement, Value, Word, parse_number};
 
@@ -11,6 +12,7 @@ use crate::draws::Seed;
 use crate::elaborate::Elaborator;
 use crate::request::{StepTarget, TEMPERATURE};
 use crate::scope::ScopeId;
+use crate::shrink;
 
 /// Options of ngspice that have no counterpart here.
 const IGNORED: [&str; 35] = [
@@ -105,6 +107,19 @@ impl Elaborator {
         }
     }
 
+    /// Netlists from a layout often have a scale of their own beside that of the models.
+    fn set_scale(&mut self, scale: f64, span: Span) {
+        if let Some(before) = self.given_scale.filter(|before| *before != scale) {
+            let message = format!(
+                "this scale of {scale} replaces an earlier one of {before}, and there is only one \
+                 for the whole circuit"
+            );
+            self.scopes.warn(code::REPEATED_PARAMETER, message, span);
+        }
+        self.given_scale = Some(scale);
+        self.scale = scale;
+    }
+
     fn set_option(&mut self, scope: ScopeId, name: &Word, values: &[Value]) {
         let option = name.text.as_str();
         match option {
@@ -127,7 +142,7 @@ impl Elaborator {
             _ if self.scopes.dialect == Dialect::Pspice && option.starts_with("dig") => {
                 return self.set_digital_option(scope, name, values);
             }
-            _ if additions::NAMES.contains(&option) => {}
+            _ if additions::NAMES.contains(&option) || shrink::NAMES.contains(&option) => {}
             _ if IGNORED.contains(&option) => {
                 let message = format!("the option `{option}` has no effect here");
                 return self.scopes.warn(code::OPTION_IGNORED, message, name.span);
@@ -150,9 +165,9 @@ impl Elaborator {
             }
             // Without conductance across junctions the circuit may still be fine.
             "xmu" => (!(0.0..=0.5).contains(&number)).then_some("from 0 to 0.5"),
-            "gmin" | "ramptime" | "rshunt" | "cshunt" | "rseries" | "defad" | "defas" => {
-                (number < 0.0).then_some("zero or more")
-            }
+            "gmin" | "ramptime" | "rcfreq" | "rshunt" | "cshunt" | "rseries" | "defad"
+            | "defas" => (number < 0.0).then_some("zero or more"),
+            "rcerror" => (!(0.0..=1.0).contains(&number)).then_some("from 0 to 1"),
             "wnflag" | "warn" => (!is_whole(number, 0.0, 1.0)).then_some("0 or 1"),
             "maxwarns" => (!is_whole(number, 0.0, 1e9)).then_some("a whole number"),
             _ => (number <= 0.0).then_some("greater than zero"),
@@ -163,7 +178,8 @@ impl Elaborator {
         }
         match option {
             "wnflag" => return self.bins_by_finger = Some(number != 0.0),
-            "scale" => return self.scale = number,
+            "scale" => return self.set_scale(number, value.span()),
+            "rcfreq" | "rcerror" => return self.shrink.set(option, number),
             "warn" => return self.scopes.checks_ratings = number != 0.0,
             "maxwarns" => return self.requests.most_warnings = Some(number as usize),
             _ if additions::NAMES.contains(&option) => return self.additions.set(option, number),

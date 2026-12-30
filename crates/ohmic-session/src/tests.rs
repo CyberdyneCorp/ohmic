@@ -86,6 +86,7 @@ fn session(analyses: Vec<AnalysisSpec>, overrides: &[(&str, f64)]) -> Session {
         names: Vec::new(),
         stops_when_measured: false,
         functions: HashMap::new(),
+        reduction: None,
         shown_seed: None,
         shows_usage: false,
         models: HashMap::new(),
