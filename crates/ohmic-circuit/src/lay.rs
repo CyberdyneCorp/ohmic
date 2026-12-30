@@ -180,6 +180,26 @@ impl Overlay {
         }
     }
 
+    /// The nets of the file by their nodes in the circuit.
+    fn nets(&self) -> HashMap<Unknown, Span> {
+        let nets = self.ideals.iter().zip(&self.file.network.nets);
+        nets.filter_map(|(ideal, net)| Some(((*ideal)?, net.place))).collect()
+    }
+
+    /// The nodes that ports of the instance lead to whose net is not in the file, such as a
+    /// supply. If the test bench ties an input to the same node, nothing tells whether a pin
+    /// there belongs to the input or to the supply. A node of `.global` can be a supply, too.
+    fn other_ports(&self, ports: &HashMap<String, Unknown>) -> HashSet<Unknown> {
+        let nets = &self.file.network.nets;
+        let known: HashSet<String> =
+            nets.iter().map(|net| without_letters(&self.name(net.node))).collect();
+        let is_other = |name: &str| {
+            let port = name.strip_prefix(&*self.prefix).filter(|port| !port.contains('.'));
+            port.is_some() && !known.contains(&without_letters(&plain(name)))
+        };
+        ports.iter().filter(|(name, _)| is_other(name)).map(|(_, node)| *node).collect()
+    }
+
     /// The name of a net or node in the circuit.
     fn name(&self, node: NodeId) -> String {
         format!("{}{}", self.prefix, local(&self.file.network, self.file.network.name(node)))
@@ -525,15 +545,27 @@ impl Elaborator {
     /// Reports the pins of the netlist at a net of a file that does not have them.
     fn report_missing(&mut self) {
         let missing = std::mem::take(&mut self.overlays.missing);
-        let nets: HashMap<Unknown, Span> = self
+        let globals: HashSet<Unknown> =
+            self.globals.iter().filter_map(|name| self.nodes.get(name).copied()).collect();
+        let files: Vec<_> = self
             .overlays
             .list
             .iter()
-            .flat_map(|overlay| {
-                let nets = overlay.ideals.iter().zip(&overlay.file.network.nets);
-                nets.filter_map(|(ideal, net)| Some(((*ideal)?, net.place)))
+            .map(|overlay| {
+                let mut nets = overlay.nets();
+                nets.remove(&Unknown::GROUND);
+                if !overlay.prefix.is_empty() {
+                    let others = overlay.other_ports(&self.overlays.ports);
+                    nets.retain(|node, _| !others.contains(node) && !globals.contains(node));
+                }
+                (&*overlay.prefix, nets)
             })
             .collect();
+        // What is outside of the instance of a file belongs to the test bench.
+        let place_of = |instance: &str, node: &Unknown| {
+            let mut own = files.iter().filter(|(prefix, _)| instance.starts_with(prefix));
+            own.find_map(|(_, nets)| nets.get(node).copied())
+        };
         // A pin of an instance whose elements have theirs in the file is no pin of the layout.
         let mut around: HashSet<&str> = HashSet::new();
         for overlay in &self.overlays.list {
@@ -547,7 +579,7 @@ impl Elaborator {
         let mut reported: HashSet<(&str, Unknown)> = HashSet::new();
         let mut left = Vec::new();
         for (instance, pin, node) in &missing {
-            let Some(place) = nets.get(node).filter(|_| !node.is_ground()) else { continue };
+            let Some(place) = place_of(instance, node) else { continue };
             let mut outer = instance.match_indices('.').map(|(at, _)| &instance[..at]);
             let is_known = outer.any(|outer| reported.contains(&(outer, *node)));
             if !is_known && !around.contains(&**instance) {
@@ -557,7 +589,7 @@ impl Elaborator {
                     "the pin `{pin}` of `{instance}` is not in the file, and stays at the ideal \
                      node of `{net}`"
                 );
-                left.push((message, *place));
+                left.push((message, place));
             }
         }
         let count = left.len();
