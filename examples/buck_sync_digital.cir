@@ -1,0 +1,32 @@
+A test bench in Verilog-AMS checks a buck converter with digital control
+* tb_buck_sync_digital.vams has the supply, the clock and the load, and places the converter of
+* buck_sync_digital.vams: two switches with body diodes, an inductor and a capacitor in analog code, and a
+* PID controller and a PWM with dead time in digital code. It makes 3.3 V from 12 V at 100 kHz.
+* The bench starts it, changes the load from 0.5 A to 2 A and back, and compares with the formulas:
+*   ripple        (3.3 V * 7.25 us / 47 uH) * 20 mohm = 10.2 mV, and 0.9 mV from the capacitor itself
+*   loop          crossover at 5.07 kHz with a phase margin of 69 degrees, see buck_averaged.cir
+*   mean output   within 0.5 % of 3.3 V, although one step of the PWM is 120 mV
+* It says PASS, or fails the run, and writes the output once in a microsecond into the file
+* buck_trace.csv. $finish ends the analysis.
+*
+* Try, in this folder: ohmic run buck_sync_digital.cir
+* The file lies where the command runs. In the folder of the netlist that needs no permission,
+* elsewhere it needs `ohmic run --allow-write`.
+*
+* Add to N1:
+*   KP=0.08 KI=0.015 KD=0.02    a loop without a phase margin: the output swings from -4 V to 13 V
+*   DITHER=0                    whole steps of the PWM only: the output wanders by 44 mV and not by 19 mV
+*   SOFT_START=1                the reference jumps to 3.3 V, and the output goes to 4.1 V
+*   DEAD_STEPS=0                one switch opens while the other one closes: 60 A flow through both
+*   I_LOAD_HIGH=4               a step of the load that is too large for this capacitor
+*   PWM_PERIOD=50 T_CLK=200 DEAD_STEPS=1 KP=0.025 KI=0.006 KD=0.35
+*                               half the clock: the same converter with coarser steps, in half the time
+* If the converter is switched off and on again, the soft start begins at 0 V and first pulls the output down.
+* The current of the inductor is (v(n1#dut.n_l) - v(n1#vout)) / 80m.
+
+.hdl "tb_buck_sync_digital.vams"
+N1 tb_buck_sync_digital
+
+.tran 1u 20m
+.save v(n1#vout) v(n1#dut.n_sw) v(n1#dut.n_l)
+.end

@@ -1,0 +1,73 @@
+`timescale 1ns/1ps
+`include "constants.vams"
+`include "disciplines.vams"
+`include "buck_sync_digital.vams"
+
+// Measures the gain of the closed loop as a network analyser does: a small sine goes into the feedback, and what the
+// controller sees before and after it is compared. Only samples at the times of the controller count
+module tb_buck_loop;
+    parameter real F_TEST    = 5.0k;    // A whole number of periods of the PWM has to be a period of this
+    parameter real V_TEST    = 20.0m;
+    parameter integer CYCLES = 10;      // Of the sine, to measure
+    parameter real T_SETTLE  = 2.0m;    // Until the converter has started
+    parameter real I_LOAD    = 2.0;
+    parameter real V_IN      = 12.0;
+    parameter real L_VAL     = 47.0u;
+    parameter real C_VAL     = 100.0u;
+    parameter real T_CLK     = 100.0;   // In ns
+    parameter integer PWM_PERIOD = 100;
+    parameter integer DEAD_STEPS = 2;
+    parameter integer SOFT_START = 100;
+    parameter integer ADC_BITS   = 10;
+    parameter real KP        = 0.05;
+    parameter real KI        = 0.012;
+    parameter real KD        = 0.7;
+
+    electrical vin, vout, gnd;
+    ground gnd;
+    reg clk, en;
+    wire pwm_hs, pwm_ls;
+
+    integer steps, samples, most;
+    real angle, v, y_re, y_im, x_re, x_im, gain, phase;
+
+    buck_sync_digital #(.l_val(L_VAL), .c_val(C_VAL), .PWM_PERIOD(PWM_PERIOD), .DEAD_STEPS(DEAD_STEPS), .SOFT_START(SOFT_START),
+        .ADC_BITS(ADC_BITS), .kp(KP), .ki(KI), .kd(KD), .v_test(V_TEST), .f_test(F_TEST)) dut (.vin(vin), .vout(vout),
+        .gnd(gnd), .clk(clk), .rst_n(1'b1), .en(en), .pwm_hs(pwm_hs), .pwm_ls(pwm_ls));
+
+    analog begin
+        V(vin, gnd) <+ V_IN;
+        I(vout, gnd) <+ I_LOAD * min(max(V(vout, gnd) / 0.5, 0.0), 1.0);
+    end
+
+    always #(T_CLK / 2.0) clk = ~clk;
+
+    initial begin
+        clk = 0; en = 1; steps = 0; samples = 0;
+        y_re = 0.0; y_im = 0.0; x_re = 0.0; x_im = 0.0;
+        most = $rtoi(CYCLES / (F_TEST * PWM_PERIOD * T_CLK * 1.0e-9) + 0.5);
+    end
+
+    // The converter counts from the same edge, so it samples together with this. The mean value cancels over whole periods
+    always @(posedge clk) begin
+        steps = steps + 1;
+        if (steps % PWM_PERIOD == 0 && $abstime > T_SETTLE) begin
+            v = V(vout, gnd);
+            angle = 2.0 * `M_PI * F_TEST * $abstime;
+            y_re = y_re + v * cos(angle);
+            y_im = y_im - v * sin(angle);
+            v = v + V_TEST * sin(angle);
+            x_re = x_re + v * cos(angle);
+            x_im = x_im - v * sin(angle);
+            samples = samples + 1;
+            if (samples == most) begin
+                gain  = hypot(y_re, y_im) / hypot(x_re, x_im);
+                phase = (atan2(y_im, y_re) - atan2(x_im, x_re)) * 180.0 / `M_PI;
+                // The loop is -y / x, so this is what is left to -180 degrees
+                phase = phase - 360.0 * $floor((phase + 180.0) / 360.0);
+                $display("%.3f kHz: gain of the loop %.3f, %.1f degrees above -180", F_TEST / 1.0e3, gain, phase);
+                $finish;
+            end
+        end
+    end
+endmodule
