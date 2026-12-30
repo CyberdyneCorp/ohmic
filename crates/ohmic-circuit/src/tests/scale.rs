@@ -41,7 +41,7 @@ fn sizes_of_transistors_and_passives_are_scaled() {
 fn the_last_scale_holds_for_the_whole_circuit() {
     let width = |options: &str| {
         let netlist = format!("X1 a s\n.subckt s d\nM1 d d 0 0 n w=2 l=1\n.ends\n{options}");
-        let compiled = clean(&format!("{netlist}\n.model n nmos level=1"));
+        let compiled = compile(&format!("{netlist}\n.model n nmos level=1"));
         compiled.spec("x1.m1").params.number("w")
     };
     assert_eq!(width(""), Some(2.0));
@@ -93,4 +93,12 @@ fn expressions_after_an_equals_sign_need_no_braces() {
         let netlist = format!(".param a=2 b=3\nR1 x 0 r={value} tc1=0");
         assert_eq!(clean(&netlist).ohms("r1"), expected, "{value}");
     }
+}
+
+/// Magic writes one into its netlists, and the models of a foundry can have another.
+#[test]
+fn a_second_scale_with_another_value_is_reported() {
+    let netlist = "R1 a 0 1\nV1 a 0 1\n.option scale=1u\n.option scale=";
+    assert!(compile(&format!("{netlist}1e-6")).diagnostics.is_empty());
+    assert_eq!(problems(&format!("{netlist}10000u")), [("W0604", "10000u".to_owned())]);
 }

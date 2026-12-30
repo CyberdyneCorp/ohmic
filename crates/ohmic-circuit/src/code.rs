@@ -82,6 +82,9 @@ pub const UNUSED_NODE: &str = "W0605";
 /// Coupled inductors give more energy than they take.
 pub const GIVES_ENERGY: &str = "W0606";
 
+/// A net or pin of a file with parasitics does not fit the netlist, or the other way round.
+pub const PARASITICS_UNUSED: &str = "W0607";
+
 /// A statement with an unknown keyword.
 pub const UNKNOWN_COMMAND: &str = "E0701";
 /// A SPICE statement that is not supported.

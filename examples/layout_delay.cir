@@ -1,0 +1,35 @@
+What the wires of a layout add to the delay of three inverters
+* The file layout_delay.spef has the resistors and capacitors that a tool for extraction finds in
+* the metal between the gates. `.parasitics` lays them on the nets `one` and `two`, which are ideal
+* below: every pin moves to its own end of the wire. The wires are long and run side by side, so
+* the file also has capacitors between them.
+*
+* Expected: `delay` is 237 ps. Without the statement `.parasitics` it is 40 ps. By hand, the
+* Elmore delay of each wire is 0.1k * 87f + 0.4k * 67f + 0.4k * 27f = 46 ps, to which the
+* resistance of the transistors and their gates add the rest.
+*
+* Try: ohmic run examples/layout_delay.cir
+* and add corner=max behind the name of the file, for the largest values, 269 ps.
+
+.parasitics "layout_delay.spef"
+
+Vdd vdd 0 1.8
+Vin in 0 pulse(0 1.8 0.1n 20p 20p 2n 4n)
+
+X1 in  one vdd inverter
+X2 one two vdd inverter
+X3 two out vdd inverter
+Cload out 0 20f
+
+.subckt inverter a z vdd
+Mp z a vdd vdd pmos w=8u l=0.18u
+Mn z a 0   0   nmos w=4u l=0.18u
+.ends
+.model nmos nmos level=1 vto=0.45  kp=250u lambda=0.1 tox=4.1n cgso=0.3n cgdo=0.3n
+.model pmos pmos level=1 vto=-0.45 kp=70u  lambda=0.1 tox=4.1n cgso=0.3n cgdo=0.3n
+
+.tran 1p 2n
+.meas tran delay trig v(in) val=0.9 rise=1 targ v(out) val=0.9 fall=1
+* The far end of the first wire, at the gate of X2, beside its near end.
+.print tran v(in) v(one) v(x2:a) v(out)
+.end

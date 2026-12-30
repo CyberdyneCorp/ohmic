@@ -455,3 +455,18 @@ fn nodes_that_only_ports_name_are_held() {
         problems("V1 a 0 1\nX1 a b s\nE1 c 0 b 0 1\nR1 c 0 1\n.subckt s p q\nR1 p 0 1\n.ends");
     assert_eq!(found, [("E0615", "b".to_owned())]);
 }
+
+/// Magic writes capacitors of `0.00fF`, some of them at nodes that nothing else reaches.
+#[test]
+fn nodes_with_empty_capacitors_only_are_held() {
+    let warnings = |text: &str| -> Vec<_> {
+        compile(text).diagnostics.into_iter().map(|one| one.message).collect()
+    };
+    let text = "V1 a 0 1\nR1 a 0 1\nC1 a b 0.00fF\nC2 b c 0.00fF\nC3 c d 1f\nC4 e 0 1f";
+    assert_eq!(warnings(text), ["only capacitors of 0 F are connected to `b`, so it stays at 0 V"]);
+    let text = "V1 a 0 1\nC1 a b 0\nR1 b 0 1\nC2 b 0 0\n.print tran v(b)\n.tran 1n 1n";
+    assert!(warnings(text).is_empty());
+    // Such a node exists for a statement that reads it.
+    let text = "V1 a 0 1\nC1 a b 0\nB1 c 0 V=v(b)\nR1 c 0 1\n.print tran v(b)\n.tran 1n 1n";
+    assert_eq!(warnings(text).len(), 1);
+}

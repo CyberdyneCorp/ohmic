@@ -283,6 +283,7 @@ const COMMAND_ARGUMENTS: Record<string, CommandArguments> = {
   global: (_before, known) => known.nodes(),
   include: ({ parts }, known) => (parts.length === 1 ? known.files() : []),
   hdl: ({ parts }, known) => (parts.length === 1 ? known.files() : []),
+  parasitics: ({ parts }, known) => (parts.length === 1 ? known.files() : []),
   lib: ({ parts }, known) => (parts.length === 1 ? known.files() : known.sections(parts[1]?.text ?? "")),
 };
 const SAME: Record<string, string> = {

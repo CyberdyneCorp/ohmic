@@ -44,6 +44,11 @@ These are errors that name the statement, unless noted.
 | `adc_bridge` and so on at a node that is digital and analog, without a parameter `vcc` | 3.3 V, silently | 3.3 V, with a warning |
 | The same in subcircuits with different values of `vcc` | All bridges of one kind have the voltage of the first | Each has that of the first element at its node |
 | A node that only the ports of subcircuits name | Left out of the results | 0 V, with a warning |
+| A node that only capacitors of 0 F reach | A warning about a singular matrix, then other ways to an operating point | 0 V, with a warning |
+| Files in DSPF | Read by `.include` as a netlist: the lines with `*\|` are comments | The same, and `.parasitics` [lays them on a netlist](layout.md) |
+| Files in SPEF | Not read | `.parasitics` |
+| `.option rcfreq` | Not known | [Fewer resistors and capacitors](layout.md#fewer-resistors-and-capacitors) |
+| Two `.option scale` with different values | The last one holds, without a message | The same, with a warning |
 | A parenthesis in the middle of a statement that closes nothing | Ignored | Error. At the end of a statement it is a warning, like one that is never closed |
 | `T` without `td` and `f` | A delay of 0.25 ns | Error |
 | `T` with `z0` or `td` of zero or less | Negative values are accepted | Error |
