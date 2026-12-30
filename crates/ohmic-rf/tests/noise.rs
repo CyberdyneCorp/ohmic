@@ -37,7 +37,7 @@ fn error(netlist: &str) -> String {
 
 /// The tables of all analyses.
 fn tables(netlist: &str) -> Vec<Table> {
-    let (mut circuit, analyses) = load(netlist);
+    let (circuit, analyses) = load(netlist);
     let cancel = CancelToken::default();
     let mut sink = MemorySink::default();
     let mut run = Run { sink: &mut sink, observer: &mut Silent, cancel: &cancel };
@@ -45,7 +45,7 @@ fn tables(netlist: &str) -> Vec<Table> {
         if ohmic_rf::handles(spec) {
             ohmic_rf::run(&circuit, spec, &mut run).unwrap();
         } else {
-            ohmic_engine::run(&mut circuit, spec, &mut run).unwrap();
+            ohmic_engine::run(&circuit, spec, &mut run).unwrap();
         }
     }
     sink.into_tables()

@@ -101,7 +101,7 @@ impl Parser {
                 let voltage = words[0].starts_with('v');
                 let make =
                     if voltage { ElementKind::VoltageSource } else { ElementKind::CurrentSource };
-                (make(source), if words.get(4) == Some(&"ac") { 6 } else { 4 })
+                (make(Box::new(source)), if words.get(4) == Some(&"ac") { 6 } else { 4 })
             }
             b'e' => (ElementKind::Vcvs { control: pair(self), gain: last(5) }, 6),
             b'g' => (ElementKind::Vccs { control: pair(self), gain: last(5) }, 6),

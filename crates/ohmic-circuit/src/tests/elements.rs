@@ -134,7 +134,7 @@ fn couplings_that_are_not_possible_together() {
 
 fn source(text: &str) -> SourceSpec {
     match &clean(&format!("{text}\n.tran 1n 2u")).spec("v1").kind {
-        ElementKind::VoltageSource(spec) => spec.clone(),
+        ElementKind::VoltageSource(spec) => (**spec).clone(),
         other => panic!("{other:?}"),
     }
 }

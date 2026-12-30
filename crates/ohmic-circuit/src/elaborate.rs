@@ -343,6 +343,12 @@ impl Elaborator {
                 // Definitions were entered into the scope before.
                 Statement::Define(_) => {}
             }
+            // Most elements have two nodes, for which a list reserves four places.
+            if self.is_main(scope)
+                && let Some(element) = self.main.last_mut()
+            {
+                element.nodes.shrink_to_fit();
+            }
         }
     }
 

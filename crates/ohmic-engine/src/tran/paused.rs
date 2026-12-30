@@ -7,7 +7,7 @@ use ohmic_base::{CancelToken, SimError, SimResult, SimWarning, Unknown};
 use ohmic_device::{AnalysisSpec, Circuit, Integration, Topology};
 use ohmic_results::Run;
 
-use super::{Course, March, Window};
+use super::{Course, March, Window, highest_order};
 use crate::Once;
 use crate::currents::Currents;
 use crate::evaluate::{Conditions, Solution};
@@ -175,6 +175,8 @@ impl PausedTransient {
                 self.stepper.turn();
             }
         }
+        // `maxord` may be another one now.
+        self.history.deepen(self.window.longest, highest_order(&circuit.options));
         // The currents in the elements begin anew, because their history is that of the old values.
         let currents = Currents::new(circuit).and_then(|mut currents| {
             let begun = currents.begin_from(&conditions, &self.solution, self.window.longest);

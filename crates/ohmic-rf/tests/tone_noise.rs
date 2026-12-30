@@ -23,7 +23,7 @@ impl Observer for Notes {
 fn run(netlist: &str) -> SimResult<(Vec<Table>, Vec<SimWarning>)> {
     let text = format!("test\n{netlist}\n.end\n");
     let loaded = ohmic_circuit::load("test.cir".into(), text, &[]);
-    let Some(mut deck) = loaded.deck else { panic!("{:?}", loaded.diagnostics) };
+    let Some(deck) = loaded.deck else { panic!("{:?}", loaded.diagnostics) };
     let (cancel, mut sink, mut notes) =
         (CancelToken::default(), MemorySink::default(), Notes::default());
     let mut run = Run { sink: &mut sink, observer: &mut notes, cancel: &cancel };
@@ -31,7 +31,7 @@ fn run(netlist: &str) -> SimResult<(Vec<Table>, Vec<SimWarning>)> {
         if ohmic_rf::handles(spec) {
             ohmic_rf::run(&deck.circuit, spec, &mut run)?;
         } else {
-            ohmic_engine::run(&mut deck.circuit, spec, &mut run)?;
+            ohmic_engine::run(&deck.circuit, spec, &mut run)?;
         }
     }
     Ok((sink.into_tables(), notes.0))

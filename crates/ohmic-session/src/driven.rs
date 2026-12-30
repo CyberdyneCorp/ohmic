@@ -50,7 +50,11 @@ impl Drives {
     }
 
     /// Repeats everything in a circuit that was compiled again.
-    pub(crate) fn repeat(&self, deck: &mut Deck) -> SimResult<()> {
+    pub(crate) fn repeat(&self, deck: &mut Arc<Deck>) -> SimResult<()> {
+        if self.points.is_empty() {
+            return Ok(());
+        }
+        let deck = Arc::make_mut(deck);
         self.points.iter().try_for_each(|(source, points)| follow(deck, source, points))
     }
 

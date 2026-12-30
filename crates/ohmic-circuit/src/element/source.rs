@@ -90,10 +90,10 @@ impl Elaborator {
         };
         let mut params = self.params(&mut parts, accepted)?;
         let kind = if is_voltage {
-            ElementKind::VoltageSource(spec)
+            ElementKind::VoltageSource(Box::new(spec))
         } else {
             self.multiply(&parts, &mut params)?;
-            ElementKind::CurrentSource(spec)
+            ElementKind::CurrentSource(Box::new(spec))
         };
         let ends = self.add_parasitics(&parts, ends, &around, None)?;
         self.finish(parts, kind, &ends, None, params, Link::None)

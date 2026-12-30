@@ -4,12 +4,25 @@ use super::*;
 
 /// A history of `charge(t)` at `times`, latest first, with exact rates.
 fn history(times: &[f64], charge: impl Fn(f64) -> f64, rate: impl Fn(f64) -> f64) -> History {
-    let mut history = History::new(&[0.0; 2], &[0.0; 2], 1.0);
+    let mut history = History::new(&[0.0; 2], &[0.0; 2], 1.0, 6);
     for &time in times.iter().rev() {
         let (q, i) = (charge(time), rate(time));
         history.push(time, &[0.0, q], &mut vec![0.0, q], &mut vec![0.0, i]);
     }
     history
+}
+
+#[test]
+fn a_history_keeps_only_the_points_that_its_methods_need() {
+    let depth = |order| History::new(&[0.0], &[0.0], 1.0, order).points.len();
+    assert_eq!([1, 2, 3, 6].map(depth), [3, 3, 4, 7]);
+
+    let mut history = History::new(&[0.0], &[5.0], 1.0, 2);
+    history.push(0.5, &[0.0], &mut vec![7.0], &mut vec![4.0]);
+    history.deepen(1.0, 4);
+    let points: Vec<_> = history.points.iter().map(|p| (p.time, p.charge[0], p.rate[0])).collect();
+    let rest = [0.0, -1.0, -2.0, -3.0].map(|time| (time, 5.0, 0.0));
+    assert_eq!((points[0], &points[1..]), ((0.5, 7.0, 4.0), &rest[..]));
 }
 
 const UNEVEN: [f64; 7] = [1.0, 0.7, 0.55, 0.2, -0.1, -0.5, -0.6];

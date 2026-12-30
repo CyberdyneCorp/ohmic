@@ -98,7 +98,7 @@ fn session(analyses: Vec<AnalysisSpec>, overrides: &[(&str, f64)]) -> Session {
     let overrides = overrides.iter().map(|(name, value)| ((*name).to_owned(), *value)).collect();
     let source = Arc::new((PathBuf::new(), String::new()));
     Session {
-        deck,
+        deck: Arc::new(deck),
         source,
         parsed: Arc::default(),
         libraries: Arc::default(),
@@ -210,14 +210,25 @@ fn device_settings_change_one_point_and_not_the_session() {
 }
 
 #[test]
+fn a_point_shares_the_circuit_until_it_changes_it() {
+    let session = session(vec![AnalysisSpec::Op], &[]);
+    let (point, _) = session.at(&Variation::default());
+    let mut point = point.unwrap();
+    assert!(Arc::ptr_eq(&session.deck, &point.deck));
+    let (instance, parameter) = ("load".to_owned(), "g".to_owned());
+    point.alter(&DeviceSetting { instance, parameter, value: 2.0 }).unwrap();
+    assert!(!Arc::ptr_eq(&session.deck, &point.deck));
+}
+
+#[test]
 fn a_measurement_without_its_analysis_is_reported() {
     let mut session = session(vec![AnalysisSpec::Op], &[]);
     let span = Span::new(SourceId(0), 3, 9);
-    session.deck.measures = vec![("tran peak max v(a)".to_owned(), span)];
+    Arc::make_mut(&mut session.deck).measures = vec![("tran peak max v(a)".to_owned(), span)];
     let found = session.check_measures();
     assert_eq!(found.len(), 1, "{found:?}");
     assert_eq!((found[0].code, found[0].span), ("W0901", span));
-    session.deck.analyses.push(tran());
+    Arc::make_mut(&mut session.deck).analyses.push(tran());
     assert!(session.check_measures().is_empty());
 }
 
@@ -226,7 +237,7 @@ fn malformed_measurements_are_found_without_data() {
     let mut session = session(vec![tran()], &[]);
     let place = |start| Span::new(SourceId(0), start, start + 1);
     let add = |text: &str, start| (text.to_owned(), place(start));
-    session.deck.measures =
+    Arc::make_mut(&mut session.deck).measures =
         vec![add("tran m avg v(a) from=0 to=5", 0), add("tran peak maximum v(a)", 1)];
     let found = session.check_measures();
     assert_eq!(found.iter().map(|d| d.span).collect::<Vec<_>>(), [place(1)], "{found:?}");

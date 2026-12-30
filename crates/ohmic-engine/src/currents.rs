@@ -12,6 +12,7 @@ use ohmic_results::Run;
 use crate::evaluate::{Conditions, Evaluation, Solution};
 use crate::integrate::{Formula, History};
 use crate::stepper::Proposal;
+use crate::tran::highest_order;
 
 /// The currents of a circuit, point after point.
 pub(crate) struct Currents<'a> {
@@ -27,6 +28,8 @@ pub(crate) struct Currents<'a> {
     rates: Vec<f64>,
     /// See [`Options::damping`](ohmic_device::Options::damping).
     damping: f64,
+    /// The highest order that the method may use.
+    order: u32,
     /// Empty until a transient analysis begins.
     integration: Option<(History, Formula)>,
     values: Vec<f64>,
@@ -48,6 +51,7 @@ impl<'a> Currents<'a> {
             rates: vec![0.0; parts.len()],
             parts,
             damping: circuit.options.damping,
+            order: highest_order(&circuit.options),
             integration: None,
             values: Vec::with_capacity(detached.terminals.len()),
         })
@@ -69,7 +73,7 @@ impl<'a> Currents<'a> {
     /// [`at_rest`](Self::at_rest) was given.
     pub(crate) fn begin(&mut self, longest: f64) {
         self.read_charges();
-        let history = History::new(&[], &self.charges, longest);
+        let history = History::new(&[], &self.charges, longest, self.order);
         self.integration = Some((
             history,
             Formula::new(self.charges.len(), Vec::new(), Vec::new()).damped(self.damping),

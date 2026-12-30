@@ -304,7 +304,7 @@ impl<'a> SmallSignalSink<'a> {
 fn operating_point(session: &Session, cancel: &CancelToken) -> SimResult<Vec<f64>> {
     let mut sink = MemorySink::default();
     let mut run = Run { sink: &mut sink, observer: &mut Silent, cancel };
-    ohmic_engine::run(&mut session.deck().circuit.clone(), &AnalysisSpec::Op, &mut run)?;
+    ohmic_engine::run(&session.deck().circuit, &AnalysisSpec::Op, &mut run)?;
     let tables = sink.into_tables();
     Ok(tables.iter().flat_map(|table| &table.columns).filter_map(|c| c.first().copied()).collect())
 }

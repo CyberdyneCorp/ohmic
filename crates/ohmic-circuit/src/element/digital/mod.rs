@@ -561,7 +561,10 @@ impl Elaborator {
         };
         let spec = ElementSpec {
             name: name.to_owned(),
-            kind: ElementKind::VoltageSource(SourceSpec { dc: Some(volts), ..Default::default() }),
+            kind: ElementKind::VoltageSource(Box::new(SourceSpec {
+                dc: Some(volts),
+                ..Default::default()
+            })),
             terminals: vec![node, Unknown::GROUND],
             model: None,
             params: ParamSet::default(),

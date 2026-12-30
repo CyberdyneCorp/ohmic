@@ -121,7 +121,8 @@ pub type PlacedAnalysis = (Option<usize>, AnalysisSpec);
 /// run on another thread.
 #[derive(Clone)]
 pub struct Session {
-    deck: Deck,
+    /// Shared by all copies until one of them changes it: a large circuit has many bytes.
+    deck: Arc<Deck>,
     /// Path and text, kept because a parameter change compiles them again.
     source: Arc<(PathBuf, String)>,
     /// What the text says, once it is compiled for the second time. Many
@@ -168,7 +169,7 @@ impl Libraries {
 #[derive(Default)]
 struct Versions {
     /// The netlist after each block.
-    altered: Vec<Deck>,
+    altered: Vec<Arc<Deck>>,
     /// The kinds of analyses that any of them asks for, or the netlist itself.
     analyses: Vec<&'static str>,
 }
@@ -313,7 +314,7 @@ impl Session {
             }
         };
         let session = loaded.deck.take().map(|deck| Self {
-            deck,
+            deck: Arc::new(deck),
             source,
             parsed: parsed.unwrap_or_default(),
             libraries: Arc::default(),
@@ -460,7 +461,7 @@ impl Session {
 
     /// The netlist above the first `.alter`, and after each of them.
     fn decks(&self) -> impl Iterator<Item = &Deck> {
-        std::iter::once(&self.deck).chain(&self.versions.altered)
+        std::iter::once(&self.deck).chain(&self.versions.altered).map(|deck| &**deck)
     }
 
     /// The analyses the netlist asks for, in the order written. Pass one of them to
@@ -473,7 +474,7 @@ impl Session {
     /// The compiled netlist: its circuit, parameters, and the statements that ask
     /// for results.
     #[must_use]
-    pub const fn deck(&self) -> &Deck {
+    pub fn deck(&self) -> &Deck {
         &self.deck
     }
 
@@ -609,7 +610,7 @@ impl Session {
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn drive(&mut self, source: &str, points: &[(f64, f64)]) -> SimResult<()> {
-        self.drives.add(&mut self.deck, source, points)
+        self.drives.add(Arc::make_mut(&mut self.deck), source, points)
     }
 
     /// Warns about each source written with `external` that no program has set. [`run`](Self::run)
@@ -694,13 +695,16 @@ impl Session {
             && self.deck.uses_temperature
             && sweeps.iter().any(|sweep| sweep.target == "temp")
         {
-            let at = |celsius| self.at_temperature(celsius).map(|session| session.deck.circuit);
+            let at = |celsius| {
+                let session = self.at_temperature(celsius)?;
+                Ok(Arc::unwrap_or_clone(session.deck).circuit)
+            };
             return ohmic_engine::run_dc_with(&self.deck.circuit, sweeps, &at, run);
         }
         if ohmic_rf::handles(analysis) {
             return ohmic_rf::run(&self.deck.circuit, analysis, run);
         }
-        ohmic_engine::run(&mut self.deck.circuit, analysis, run)
+        ohmic_engine::run(&self.deck.circuit, analysis, run)
     }
 
     /// The session at another temperature in degrees Celsius. Expressions with
@@ -753,7 +757,7 @@ impl Session {
             return self.alter_line(setting);
         }
         let value = value * self.deck.size_factor(instance, parameter);
-        let circuit = &mut self.deck.circuit;
+        let circuit = &mut Arc::make_mut(&mut self.deck).circuit;
         for batch in &mut circuit.batches {
             if batch.set_parameter(instance, parameter, value)? {
                 // Values derived from temperature may depend on the parameter.
@@ -824,8 +828,8 @@ impl Session {
         } else {
             let deck = alteration.checked_sub(1).and_then(|block| self.versions.altered.get(block));
             let changes = Changes { alteration, ..self.changes.clone() };
-            let session = |deck: &Deck| Self {
-                deck: deck.clone(),
+            let session = |deck: &Arc<Deck>| Self {
+                deck: Arc::clone(deck),
                 source: Arc::clone(&self.source),
                 parsed: Arc::default(),
                 libraries: Arc::default(),

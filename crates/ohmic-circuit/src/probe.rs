@@ -469,10 +469,10 @@ impl Elaborator {
             self.layout.add_meter(inner, outer);
             let spec = ElementSpec {
                 name: format!("{}{PROBE}", meter.name),
-                kind: ElementKind::VoltageSource(SourceSpec {
+                kind: ElementKind::VoltageSource(Box::new(SourceSpec {
                     dc: Some(0.0),
                     ..SourceSpec::default()
-                }),
+                })),
                 terminals: vec![outer, inner],
                 model: None,
                 params: ParamSet::default(),
