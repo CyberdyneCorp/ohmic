@@ -115,13 +115,15 @@ impl Records {
         let evaluate = |(index, kept): (usize, &mut Kept)| {
             kept.update((index, batch), cx, reach, links);
         };
-        if is_alone {
-            kept.iter_mut().enumerate().for_each(evaluate);
-        } else {
+        if !is_alone {
             kept.par_iter_mut().enumerate().with_min_len(AT_A_TIME).for_each(evaluate);
         }
         *busy = 0;
-        for kept in kept {
+        for (index, kept) in kept.iter_mut().enumerate() {
+            if is_alone {
+                // The records together are larger than a cache, so each is added at once.
+                evaluate((index, kept));
+            }
             kept.record.replay(out);
             match kept.rest {
                 Rest::No => *busy += 1,
