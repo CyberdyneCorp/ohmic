@@ -109,8 +109,8 @@ fn mistakes_say_what_the_file_has() {
             format!("vdd 0 y in {file} pin=3 model=IN"),
             "the model `IN` is none of those of this pin",
         ),
-        (format!("vdd 0 y in {file}"), "this buffer needs `model=` or `pin=`"),
-        (format!("vdd 0 y in {file} component=x"), "this buffer needs `pin=`"),
+        (format!("vdd 0 y in {file}"), "this buffer needs `model=`, `pin=` or `pair=`"),
+        (format!("vdd 0 y in {file} component=x"), "this buffer needs `pin=` or `pair=`"),
         (format!("vdd 0 y in 0 {file} model=OUT power=1"), "`power` is one of `on`, `off`"),
         (
             format!("vdd 0 y in 0 {file} model=OUT drive=off"),
@@ -251,4 +251,104 @@ fn a_type_without_a_buffer_is_refused() {
         let found = messages(&compiled);
         assert!(found.iter().any(|text| text.contains(reason)), "{kind}: {found:?}");
     }
+}
+
+const PAIRS: &str = include_str!("../../../ohmic-ibis/tests/pairs.ibs");
+
+/// The errors of a buffer with a pair of the chip in `pairs.ibs`.
+fn pair_mistakes(buffer: &str, chip: &str) -> Vec<String> {
+    let compiled = place_with(&format!("B1 {buffer} file=parts/chip.ibs\nR1 vdd 0 1"), chip);
+    let is_error = |found: &&Diagnostic| found.severity == Severity::Error;
+    compiled.diagnostics.iter().filter(is_error).map(|found| found.message.clone()).collect()
+}
+
+#[test]
+fn a_pair_has_two_pins_and_one_input() {
+    for (nodes, more) in [
+        ("vdd 0 p n in", "pair=1"),
+        ("vdd 0 p n level", "pair=3 typ=slow"),
+        ("vdd 0 p n in en level", "pair=6"),
+        ("vdd 0 p n in en level vdd 0", "component=pairs pair=6 model=io"),
+        ("vdd 0 p n in", "pair=6 model=OUT"),
+        ("vdd 0 p n level", "pair=1 drive=off"),
+        ("v 0 p n in", "pair=1 power=off"),
+    ] {
+        assert_eq!(pair_mistakes(&format!("{nodes} {more}"), PAIRS), [""; 0], "{more}");
+    }
+}
+
+#[test]
+fn mistakes_about_pairs_say_what_to_do() {
+    for (buffer, expected) in [
+        ("vdd 0 p n in pair=2", "the pin `2` of `Pairs` inverts; `pair=1` names its pair"),
+        ("vdd 0 p n in pair=7", "`Pairs` has no pair with the first pin `7`"),
+        ("vdd 0 p n in pair=1 pin=1", "a buffer has one of `pin=` and `pair=`"),
+        (
+            "vdd 0 p in pair=1",
+            "a pair with the model `OUT` of the type `Output` has 5 nodes, not 4: the supply, the \
+             ground of the output, the pin, the pin that inverts, the input, and perhaps the \
+             rails of the two clamps",
+        ),
+        (
+            "vdd 0 p n in pair=1 xv_pu=a",
+            "`xv_pu` and `xv_pd` show the state of one output, and a pair has two",
+        ),
+        (
+            "vdd 0 p n in pair=9",
+            "the model `TRUE` is only described by `[External Model]`, a model in another \
+             language, which is not supported",
+        ),
+    ] {
+        assert_eq!(pair_mistakes(buffer, PAIRS), [expected], "{buffer}");
+    }
+}
+
+#[test]
+fn mistakes_of_a_file_reach_those_who_use_the_pair() {
+    let first = "1      2             NA      -50ps";
+    for (line, text) in [
+        ("1      22            NA      -50ps", "has no pin `22`"),
+        ("1      3             NA      -50ps", "cannot be a pair"),
+        ("1      2             NA      -50px5", "`-50px5` is no number of the standard"),
+    ] {
+        let chip = PAIRS.replace(first, line);
+        assert_ne!(chip, PAIRS);
+        let found = pair_mistakes("vdd 0 p n in pair=1", &chip);
+        assert!(found.iter().any(|message| message.contains(text)), "{found:?}");
+        // The pin alone and the other pairs do not depend on this line.
+        assert_eq!(pair_mistakes("vdd 0 p in pin=1", &chip), [""; 0]);
+        let other = pair_mistakes("vdd 0 p n in en level pair=6", &chip);
+        assert_eq!(other, [""; 0]);
+    }
+    let chip = PAIRS.replace("2      TX-           OUT ", "2      TX-           WEAK");
+    assert_eq!(pair_mistakes("vdd 0 p n in pair=1", &chip), [""; 0]);
+    let chip = chip.replace(
+        "[Voltage Range]  2.5V        2.3V        2.7V\n[Pulldown]\n-2.5             -50m",
+        "[Voltage Range]  3.3V NA NA\n[Pulldown]\n-2.5             -50m",
+    );
+    let found = pair_mistakes("vdd 0 p n in pair=1", &chip);
+    assert_eq!(found, ["the models `OUT` and `WEAK` cannot be a pair: their supplies differ"]);
+}
+
+#[test]
+fn a_connection_that_is_no_resistor_is_told_with_the_pair() {
+    let told = |chip: &str, pair: u8| {
+        let compiled = place_with(&format!("B1 vdd 0 p n l file=parts/chip.ibs pair={pair}"), chip);
+        messages(&compiled)
+    };
+    assert_eq!(told(PAIRS, 3), [""; 0]);
+    let parts = PAIRS.replace("3      4             R100", "3      4             PARTS");
+    assert_eq!(
+        told(&parts, 3),
+        [
+            "the chip connects the pins `3` and `4`, and this is missing here: the model `PARTS` has \
+          `[C Series]`"
+        ]
+    );
+    let several = PAIRS.replace("3      4             R100", "3      4             ODT").replace(
+        "[Model Selector] BUS",
+        "[Model Selector] ODT\nR100 on\nPARTS other\n[Model Selector] BUS",
+    );
+    let found = told(&several, 3);
+    assert!(found.len() == 1 && found[0].contains("the first one, `R100`, is used"), "{found:?}");
 }

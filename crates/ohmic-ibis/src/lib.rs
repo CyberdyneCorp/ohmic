@@ -13,7 +13,7 @@ mod file;
 mod pair;
 mod read;
 
-pub use buffer::{Behaviour, Buffers, Choice, Corner, Edges, Nodes, Shapes, Terminal};
+pub use buffer::{Behaviour, Buffers, Choice, Corner, Edges, Nodes, Shapes, Terminal, Twin};
 pub use file::{
     Column, Component, File, LeftOut, Model, ModelKind, Pin, Ramp, Role, Selector, Sides, Spread,
     Table, Waveform,

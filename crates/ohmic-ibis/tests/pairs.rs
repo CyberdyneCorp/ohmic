@@ -53,13 +53,13 @@ fn faults_of_a_pair_have_a_line_and_leave_the_file_usable() {
         (
             "3      4             150mV",
             "3      7             150mV",
-            24,
+            25,
             "the types `Input` and `Output` differ",
         ),
         (
             "3      4             150mV",
             "3      8             150mV",
-            24,
+            25,
             "`8` of this pair is `POWER`",
         ),
         ("3      4             150mV", "3      4             150mVx1", 25, "is no number"),
@@ -69,7 +69,7 @@ fn faults_of_a_pair_have_a_line_and_leave_the_file_usable() {
         (
             "3      4             R100",
             "3      4             IN",
-            28,
+            29,
             "the type `Input`, not `Series`",
         ),
         ("100ohm      90ohm", "0           90ohm", 96, "`[R Series]` above zero"),

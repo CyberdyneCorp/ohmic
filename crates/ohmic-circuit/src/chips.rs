@@ -115,6 +115,41 @@ impl Chip {
         );
         Diagnostic::warning(LEFT_OUT, message, joint.place).with_help(help.to_owned())
     }
+
+    /// The conductance between the pins of a pair in siemens, and what is said about parts of it
+    /// that are more than resistors.
+    pub(crate) fn between(
+        &self,
+        component: &Component,
+        pair: &Pair,
+        column: Column,
+    ) -> (f64, Vec<Diagnostic>) {
+        let mut siemens = 0.0;
+        let mut remarks = Vec::new();
+        for joint in component.joints_in(pair) {
+            match self.file.resistance(joint, column) {
+                Ok(ohms) => {
+                    siemens += 1.0 / ohms;
+                    remarks.extend(self.first_of_several(joint));
+                }
+                Err(_) => remarks.push(self.without_joint(joint)),
+            }
+        }
+        (siemens, remarks)
+    }
+
+    /// Says that a selector leaves open what lies between two pins.
+    fn first_of_several(&self, joint: &Joint) -> Option<Diagnostic> {
+        let selector = self.file.selector(&joint.model)?;
+        let is_open = self.file.model(&joint.model).is_none() && selector.choices.len() > 1;
+        let (first, _) = selector.choices.first().filter(|_| is_open)?;
+        let message = format!(
+            "between the pins `{}` and `{}` the chip can have several models; the first one, \
+             `{first}`, is used",
+            joint.pins[0], joint.pins[1]
+        );
+        Some(Diagnostic::warning(LEFT_OUT, message, joint.place))
+    }
 }
 
 const fn contains(place: Span, span: Span) -> bool {

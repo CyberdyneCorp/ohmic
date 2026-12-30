@@ -35,7 +35,7 @@ OUT    Always on
 |
 [Model]          OUT
 Model_type       Output
-C_comp           2pF         NA          NA
+C_comp           2pF         1.8pF       2.3pF
 [Voltage Range]  2.5V        2.3V        2.7V
 [Pulldown]
 -2.5             -100m       -80m        -120m
@@ -68,7 +68,7 @@ dV/dt_f          0.4/0.1n    NA          NA
 Model_type       I/O
 Vinl = 0.8V
 Vinh = 1.6V
-C_comp           2pF         NA          NA
+C_comp           2pF         1.8pF       2.3pF
 [Receiver Thresholds]
 Vcross_low = 0.9V
 Vcross_high = 1.5V
@@ -77,10 +77,10 @@ Vdiff_dc = 100mV
 Tdiffslew_ac = 0.5ns
 [Voltage Range]  2.5V        2.3V        2.7V
 [Pulldown]
--2.5             -100m       -80m        -120m
+-2.5             -50m        -40m        -60m
  5.0              100m        80m         120m
 [Pullup]
--2.5              100m        80m         120m
+-2.5              50m         40m         60m
  5.0             -100m       -80m        -120m
 [Ramp]
 dV/dt_r          0.6/0.1n    0.5/0.2n    0.7/0.08n
@@ -90,7 +90,7 @@ dV/dt_f          0.6/0.1n    0.5/0.2n    0.7/0.08n
 Model_type       Input
 Vinl = 0.8V
 Vinh = 1.6V
-C_comp           1pF         NA          NA
+C_comp           1pF         0.9pF       1.2pF
 [Voltage Range]  2.5V        2.3V        2.7V
 |
 [Model]          R100
