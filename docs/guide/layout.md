@@ -1,0 +1,150 @@
+# Simulation after layout
+
+The wires of a chip have resistance, and capacitance to everything around them. A tool for extraction finds both in the layout. Ohmic reads what it
+writes in three forms:
+
+| Form | From | In Ohmic |
+| --- | --- | --- |
+| A netlist with resistors and capacitors in it | Magic, KLayout and others | `.include` |
+| DSPF: such a netlist, with comments that say which net each node belongs to | Commercial tools | `.include`, or `.parasitics` on the netlist of the schematic |
+| SPEF: nets with their resistors and capacitors, but no transistors (IEEE 1481) | OpenRCX of OpenROAD, and others | `.parasitics` on the netlist of the schematic or of the cells |
+
+## Netlists from Magic
+
+In the console of Magic, with the cell loaded:
+
+```tcl
+extract all
+ext2spice lvs
+ext2spice scale off
+ext2spice subcircuit top on
+ext2spice cthresh 0
+ext2spice -o block.spice
+```
+
+`ext2spice lvs` chooses a netlist with subcircuits for the devices, as the open PDKs want it, and leaves out capacitors. `cthresh 0` brings them back; a
+larger number, in femtofarads, leaves out small ones. For the resistance of the wires, run this after `extract all`:
+
+```tcl
+ext2sim labels on
+ext2sim
+extresist tolerance 0.1
+extresist simplify off
+extresist all
+ext2spice lvs
+ext2spice scale off
+ext2spice cthresh 0
+ext2spice extresist on
+ext2spice -o block_rc.spice
+```
+
+Then put the netlist in place of that from the schematic. The order of its ports can differ:
+
+```spice
+.lib "sky130.lib.spice" tt
+.include "block.spice"
+X1 in out vdd 0 block
+```
+
+What to look for:
+
+- **The scale.** A PDK such as SKY130 sets `.option scale=1u`, and its sizes are in micrometres. `ext2spice scale off` writes sizes that fit it. With another `scale` in the netlist,
+  `.option scale=10000u` for instance, the last one holds for the whole circuit, models included. Ohmic warns of that.
+- **Capacitors of `0.00fF`.** Magic prints two digits. A node that has nothing else stays at 0 V, with a warning.
+- **Names** such as `a_44_0#`, `x1/out`, `out.t1` and `net[3]` can be used in `v(...)` as they are.
+- **Old versions.** Magic 8.3.105, which many systems install, was tried with a chain of inverters of our own in SKY130. It needs a changed technology file, crashes in
+  `extresist` when the supplies are ports, leaves the capacitors out of nets that it splits into resistors, and calls the bulk of
+  all transistors `error` there. Look at the netlist, and take a newer version if you can.
+
+## Netlists from KLayout
+
+`Tools / Netlist browser` and scripts for LVS write a netlist of the devices. In a script of Python or Ruby:
+
+```python
+writer = pya.NetlistSpiceWriter()
+writer.use_net_names = True
+l2n.netlist().write("block.cir", writer)
+```
+
+It has the areas and edges of the transistors but no resistance or capacitance of wires, unless the script extracts them as devices. Names without a label
+are `\$3`; write them with the backslash in `v(x1.\$3)`, too. The models are called as in the script, `NMOS` for instance, so the netlist needs a `.model` or
+`.subckt` of that name.
+
+## Parasitics on a netlist
+
+`.parasitics` takes the resistors and capacitors from a DSPF or SPEF file, and everything else from the netlist. Other programs call this back-annotation; HSPICE has
+the option `BA_FILE` for it.
+
+```spice
+.parasitics "block.spef"
+.parasitics "block.spef" instance=xdut
+.parasitics "block.spef" instance=xdut corner=max
+```
+
+- **`instance`** is the block that the file describes, when the netlist also has a test bench around it. Ports of the block are the nodes outside. An instance with `m=2` is an error.
+- **`corner`** chooses from three values such as `1.0:1.2:1.5` of SPEF: `min`, `typ` (the usual choice) or `max`. Of two values there is no typical one.
+
+A net of the netlist is one node. In the file it is many. The pin of each transistor or cell moves to the node that the file gives it, and the
+name of the net stays with its port, or else with the pin that drives it. The other nodes have the names of the file: `v(x2:a)` is the voltage at pin `a` of `x2`, and
+`v(xdut.x2:a)` with `instance=xdut`.
+
+`examples/layout_delay.cir` shows what the wires add to the delay of three inverters.
+
+### Names
+
+Names fit without regard to capitals, backslashes and the kind of brackets, `bus<3>` or `bus[3]`. `/`, or what the file calls its divider, separates levels as the dot does in Ohmic. The letter `X` that
+SPICE wants before an instance can be missing in the file. Pins of transistors can be called `d`, `drain` or `DRN` and so on.
+
+Every net and pin that the other side does not have gives a warning, up to 20 of a kind and then their number:
+
+| What | What happens |
+| --- | --- |
+| The netlist has no net of this name | Its parasitics are left out. Capacitors to it go to ground |
+| The netlist has no such pin | The branch of the net to it ends open |
+| The pin is at another net in the netlist | It stays there |
+| The file does not have a pin of the netlist | It stays at the node with the name of the net |
+| No resistor joins a pin with its net | It stays there, too |
+
+A transistor that the layout divides into fingers, with pins such as `M1@2:d`, does not fit the single one of the schematic. Such a file runs as a netlist of its own when it is DSPF.
+
+### What the files can have
+
+| | Read | Not read |
+| --- | --- | --- |
+| SPEF | `*D_NET` with `*CONN`, `*CAP` and `*RES`, the name map, units, divider and delimiter, `*GROUND_NETS`, comments | `*INDUC` is an error. `*R_NET` and `*D_PNET`, files for cells (`*DEFINE`) and variations (`*SC`) give a warning |
+| DSPF | `*\|NET`, `*\|P`, `*\|I`, `*\|S`, `*\|GROUND_NET`, `*\|DIVIDER`, `*\|DELIMITER`, and `R` and `C` with a number | Inductors are an error. Parameters behind a value, such as `tc1`, give a warning |
+
+SPEF lists a capacitor between two nets in both; it counts once. The transistors of a DSPF file are not read by `.parasitics`, as the netlist has them.
+
+## Fewer resistors and capacitors
+
+```spice
+.option rcfreq=20g rcerror=0.05
+```
+
+takes nodes out of the circuit whose resistors and capacitors are too quick to matter. Without `rcfreq` nothing is taken away. `ohmic run` says what happened:
+
+```text
+note: `rcfreq` leaves 48807 of 98993 resistors and capacitors, without 29992 nodes; the error is at most 5.00 % up to 2.0000e10 Hz
+```
+
+- **`rcfreq`** is the highest frequency that matters. An edge that rises in the time t has little above 0.35/t, so 20 ps need about 20 GHz.
+- **`rcerror`** is a bound, 0.05 without it, for the relative error of the admittance that transistors and sources see at the wires, for all voltages and all frequencies up to
+  `rcfreq`. [The proof](../../crates/ohmic-parasitics/DESIGN.md#the-bound) is short. Delays differ by much less as a rule, 0.01 % in the example above, but
+  the bound is not one for delays. Check a result that matters without the option.
+
+Resistance at DC, the total capacitance of a net and Elmore delays do not change at all, and the smaller network is as passive as the full one.
+
+These stay as they are: nodes of transistors, sources and every element but plain `R` and `C`; nodes and elements that `.print`, `.save`, `.meas`, `.ic` and
+other statements name, or expressions and scripts of the netlist; resistors and capacitors with a model, an expression in braces or parameters such as `tc1`; negative values. The results do not have the nodes that were taken out,
+so name in `.print` or `.save` what you want to see. Together with `.probe` the option has no effect.
+
+It works on every netlist, not only on parasitics from a file.
+
+[Notes on performance](../performance.md#parasitics-of-a-layout) have times and memory for up to 100 000 parts.
+
+## What is missing
+
+- No file from OpenRCX or a commercial tool was at hand. The readers follow public descriptions of the formats, and were tested with files of our own.
+- Inductors of wires, fingers of a transistor laid on a single one, and the parasitics inside of cells from files of their own.
+- Pins of elements from Verilog and Verilog-A files (`N`), of transmission lines and of code models (`A`). Those of an instance around them work.

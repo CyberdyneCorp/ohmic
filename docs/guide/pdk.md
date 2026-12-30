@@ -181,6 +181,10 @@ Other parts of the kit, run once in both programs for an operating point and `.a
 - **Do not run in Ohmic:** `isolbox`, whose diode has the parameter `rsw`, and `diodevdd_4kv` and `diodevss_4kv`, whose diodes
   have a breakdown voltage or current of zero (`ibv=0`).
 
+## After the layout
+
+Netlists that Magic and KLayout extract, and the files of OpenRCX, have [a page of their own](layout.md).
+
 ## Time
 
 One run each, on a desktop computer. The time contains the start of the program and the operating point:

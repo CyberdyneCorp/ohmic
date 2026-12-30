@@ -62,6 +62,7 @@ fn what_is_named_stays() {
     assert_eq!(with(".tran 1n 1n\n.meas tran x find V(N5) at=1n"), "a b n5");
     assert_eq!(with(".ic v(n6)=1"), "a b n6");
     assert_eq!(with("B1 0 b i=v(n7)*1u"), "a b n7");
+    assert_eq!(with(".func f(x)={v(x)}\nB1 0 b i=f(n7)*1u"), "a b n7");
     assert_eq!(with("E1 q 0 n3 0 2\nR99 q 0 1"), "a b n3 q");
     assert_eq!(with("D1 n2 0 d\n.model d d"), "a b n2");
     // Both nodes of an element, which keeps its name.

@@ -229,7 +229,8 @@ impl Elaborator {
         for draft in &self.drafts {
             if let Link::Expression { scope, expr, .. } = &draft.link {
                 let path = &self.scopes[*scope].path;
-                for name in expr.voltages().chain(expr.devices()) {
+                // The argument of a function can be the name of a node.
+                for name in expr.voltages().chain(expr.devices()).chain(expr.names()) {
                     words.insert(name.to_owned());
                     words.insert(format!("{path}{name}"));
                 }

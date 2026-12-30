@@ -56,6 +56,7 @@ export const EXAMPLE_GROUPS: [ExampleGroup, Entry[]][] = [
       ["crosstalk.cir", "An edge on one trace of a circuit board, and what the quiet one beside it hears."],
       ["lossy_trace.cir", "Fast bits on a long trace, which loses more the higher the frequency."],
       ["microstrip_coupler.cir", "Four strips on alumina split a wave of 5 GHz in halves, seen by its S-parameters."],
+      ["layout_delay.cir", "Three inverters with the wires of their layout, whose resistors and capacitors come from a SPEF file."],
       ["rc_line.cir", "A long wire on a chip, as an exact line and as sections of resistors and capacitors."],
       ["mixed_oscillator.cir", "A digital trigger, an inverter and a flip-flop around an analog RC."],
       ["sar_converter.cir", "An analog-to-digital converter: its logic is a module in Verilog, the rest is analog."],
