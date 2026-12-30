@@ -23,6 +23,9 @@ the crates. All crates have the same version.
 - `.env` follows the envelopes of modulated signals by harmonic balance, without a step for each period of the carrier: the envelope of each harmonic, the spectrum
   around the carrier, the power in the neighbouring channels and the error of the symbols. See [the guide](docs/guide/analyses.md#modulated-signals).
 - The source `vmrf` makes a carrier with BPSK or QPSK and the usual filters, in every analysis over time. See [the guide](docs/guide/netlist.md#digital-modulation).
+- `.cell` of `ohmic characterize` has `footprint=`, and tie cells, which have no inputs, can be characterized.
+- `tools/compare_openroad.py` takes a counter through OpenROAD and compares wires, delays and power. See [layout](docs/guide/layout.md#a-file-from-openrcx) and
+  [cells](docs/guide/characterization.md#in-openroad).
 
 ### Changed
 
@@ -31,10 +34,15 @@ the crates. All crates have the same version.
 - For programs in Rust: `Steady` of shooting has the field `is_examined`, which tells whether its multipliers are known.
 - For programs in Rust: `AnalysisSpec` has the cases `Envelope`, `PeriodicAc` and `PeriodicTransfer`, `Waveform` the case `Modulated`, `PeriodicFailure` the cases `SignalTooFast` and `NoSmallSignal`, and `EvalContext` the field `slow_time`.
 - For programs in Rust: `PullRequest` has `places` in place of `chart`, `first` and `second`, and its new field `second` is the second tone.
+- Energies in Liberty files that depend on the state have no table for any state beside them. OpenSTA added it, which gave a flip-flop at rest with a running clock more than twice its power.
+- `ohmic compare-lib` compares a table for both directions, for any state or for a state that the new file divides with what the tables of single states give.
 
 ### Fixed
 
 - An error in one element no longer gives further errors about the couplings of its coils.
+- The delays of an exclusive or for any state have a table for each direction in Liberty files. With one for both, OpenSTA gave edges the delay of the slower direction.
+- `default_fanout_load` of Liberty files is 1. OpenSTA warned about 0.
+- `.parasitics` no longer reports every supply pin when the test bench ties an input of the block to the supply or the supply is a `.global` node, nor transistors and instances outside of `instance`.
 
 ## 0.2.0
 

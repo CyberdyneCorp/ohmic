@@ -81,12 +81,14 @@ Each statement starts with a dot, as in a [specification](specifications.md). Li
 | `.waveform time=... level=...` | The shape of the input edges, instead of a straight ramp: times as multiples of the slope, and levels from 0 to 1 |
 | `.criteria degrade=10%` | How much longer a flip-flop may take before its setup or hold time counts as violated |
 | `.energy load=rise` | Which edge has the [energy of the load](#energy): `rise`, or half of it on each with `both` |
-| `.cell NAME [area=] [loads=] out PIN="FUNCTION" ... [ff ...] [latch ...]` | A cell. `loads` replaces those of `.table` |
+| `.cell NAME [area=] [footprint=NAME] [loads=] out PIN="FUNCTION" ... [ff ...] [latch ...]` | A cell. `loads` replaces those of `.table`. Cells with the same `footprint` can take each other's place in a layout program |
 
 Functions are written as in Liberty files: `!A` or `A'`, `A & B`, `A * B` or `A B`, `A | B` or `A + B`, `A ^ B`, `0`, `1` and parentheses.
 
 Every pin of the subcircuit must be a supply, an output or a name in a function; a forgotten one is an error. Before anything is measured, `ohmic` simulates every state of the
 inputs and compares the outputs with the functions. If the netlist does something else, that is an error with the state and the voltage.
+
+A cell that ties nets to a supply has no inputs: `.cell TIE area=3 out HI="1" LO="0"`. It gets its levels checked, its leakage, and the largest of `loads` as `max_capacitance`, but no other tables.
 
 ### Flip-flops and latches
 
@@ -104,7 +106,7 @@ The function of an output uses the stored bit `IQ`, or its inverse `IQN`:
 ## What is measured
 
 - **Delays and slopes** (`cell_rise`, `rise_transition` and the same for `fall`) of each arc from an input to an output. If they depend on the other inputs, there is a table for each state with `when`,
-  and one with the worst values for programs that do not know the state.
+  and one with the worst values for programs that do not know the state; an exclusive or has one of these for each direction.
 - **Capacitance** of each input: the charge of an edge divided by its voltage, as a mean over all states, slopes and loads.
 - **Leakage** of each state: the power from all supplies and inputs at rest.
 - **`max_transition`** is the largest slope of the table, and **`max_capacitance`** the largest load at which the output is not slower than this.
@@ -126,6 +128,7 @@ A slope is the time between the thresholds divided by `derate`. The input ramp o
 
 What an input edge drives into the cell is not in `internal_power`, as programs count it with the capacitance of the pin. Edges of an input that switch no output have a table at this input.
 In the states in which they do switch one, this input has zeros, because the energy is in the table of the output.
+Energies that depend on the state have no table for any state beside them, because OpenSTA would add it.
 If several outputs switch at once, each gets the same share.
 
 ## Options
@@ -195,7 +198,47 @@ So the differences lie in the netlists and models and not in the simulation:
 - **The latch of IHP** has the energy of its data in the table of the input, not in that of the output. Our input capacitances of the inverter and buffer are 31 and 24 % larger than the shipped ones, for a reason that
   we did not find.
 
-Yosys 0.33 maps a 4-bit counter to a library that Ohmic wrote for GF180MCU: 24 cells, with flip-flops with reset, and without warnings about the file. OpenROAD and OpenSTA were not tried.
+Yosys 0.33 maps a 4-bit counter to a library that Ohmic wrote for GF180MCU: 24 cells, with flip-flops with reset, and without warnings about the file.
+
+## In OpenROAD
+
+Tried with an 8-bit counter of 72 to 100 cells and OpenROAD 26Q4-4490 of the image `openroad/orfs:26Q4-928-ge6d1da77a`, for SKY130 (`sky130_fd_sc_hd`, 1.8 V) and IHP SG13G2 (1.2 V), at the typical corner.
+Ohmic characterized 31 and 24 cells, all that the counter uses and some for the tools to choose from, from the netlists of the PDKs. `tools/compare_openroad.py` repeats all of this.
+
+**OpenSTA and OpenROAD read the libraries without an error**, and the flow of OpenROAD-flow-scripts takes the counter from Verilog through synthesis, placement, clock tree and routing with them.
+What it says with them and not with the shipped files is that cells are absent: "master ... has signal pins but no liberty cell" for the cells of the LEF file that were not characterized, and "cell ... not found" for those on the list of
+cells not to use. To be rid of them, characterize every cell.
+
+| Flow with | SKY130, clock of 2 ns | SKY130, 1.2 ns | IHP, 2 ns | IHP, 0.8 ns |
+| --- | --- | --- | --- | --- |
+| the shipped file: cells, shortest period | 72, 1.79 ns | 90, 1.53 ns | 75, 1.39 ns | 100, 1.22 ns |
+| the file of Ohmic | 72, 1.44 ns | 81, 1.21 ns | 73, 1.37 ns | 94, 1.20 ns |
+
+**Delays.** One layout with the wires of OpenRCX, first in OpenSTA with both libraries, and then in Ohmic with all transistors, at the same slopes and loads.
+The table has the paths in which no other input switches at the same time, 32 for SKY130 and 34 for IHP, and how much longer they are in OpenSTA than with transistors:
+
+| OpenSTA with | SKY130 | IHP |
+| --- | --- | --- |
+| the shipped file | 11 to 54 %, median 41 % | 1.7 to 9.7 %, median 6.4 % |
+| the shipped file, no wires on either side | 13 to 60 %, median 45 % | 2.1 to 10.6 %, median 8.1 % |
+| the file of Ohmic | -1.8 to 2.5 %, median 0.1 % | -3.3 to 4.6 %, median 1.2 % |
+| the file of Ohmic, no wires on either side | -1.4 to 3.7 %, median 0.4 % | -2.4 to 5.4 %, median 1.9 % |
+
+- **Cells** make nearly all of the difference to the shipped files. It is as large without wires, and it goes away when the library comes from the same transistors. As above, these netlists lack
+  the wires inside of cells, and those of SKY130 the diffusion areas, so the shipped file may be nearer to a chip. That is a guess.
+- **What remains with the file of Ohmic** is about as large without wires, so wires are not its main cause. OpenSTA reads tables of edges with a fixed shape and puts a simpler load in place of the wires; how much each
+  of these does was not measured.
+- **ngspice** 47 gives the same edges as Ohmic, see [the layout guide](layout.md#a-file-from-openrcx).
+
+**Power**, with the edges of the simulation as activity (`read_vcd`), over the same cycles:
+
+| | SKY130 | IHP |
+| --- | --- | --- |
+| Transistors in Ohmic | 398 uW | 350 uW |
+| OpenSTA, the file of Ohmic | 414 uW | 366 uW |
+| OpenSTA, the shipped file | 559 uW | 529 uW |
+
+OpenSTA adds the energy of an input for any state to the one for its state. The file of IHP has both. Without the former OpenSTA gives 397 uW with it.
 
 ## Time
 
