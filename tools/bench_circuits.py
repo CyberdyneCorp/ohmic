@@ -9,6 +9,7 @@ equations, and no `.save`, which RustSpice ignores.
 """
 
 import random
+import re
 from collections import namedtuple
 from pathlib import Path
 
@@ -390,6 +391,56 @@ def bsim4_cells(rows, length, active):
     )
 
 
+def binned_cards(bins):
+    """The cards of `bsim4_cards` as those of a foundry are: one for each range of widths, a network
+    of resistances in the bulk, a law of noise that wants nodes at source and drain, and transistors
+    that leak little."""
+    pick = random.Random(3)
+    cards = []
+    for card in re.split(r"(?=\.model )", bsim4_cards())[1:]:
+        for k in range(bins):
+            shifted = re.sub(r"vth0=(\S+)", lambda m: f"vth0={float(m[1]) * pick.uniform(1.5, 1.6):.4f}", card)
+            shifted = shifted.replace("igcmod=1 igbmod=1", "igcmod=0 igbmod=0").replace("jss=1u", "jss=1n")
+            own = f" lmin=80n lmax=100n wmin={0.2 + 0.1 * k:.1f}u wmax={0.3 + 0.1 * k:.1f}u tnoimod=1 rbodymod=1\n"
+            cards.append(re.sub(r"(\.model \w+)( .*)", rf"\1.{k}\2", shifted, count=1).rstrip("\n") + "\n+" + own)
+    return "".join(cards)
+
+
+def extracted_cells(rows, length, bins):
+    """Rows of NAND gates of many widths, whose wires are chains of small resistors, as in the netlist
+    of a placed and routed block. Each row switches once, at a time of its own. In each cell, only
+    leakage holds the node between two transistors that are off."""
+    pick = random.Random(4)
+    lines = []
+
+    def size():
+        width = 0.25 + 0.1 * pick.randrange(bins)
+        area, edge = f"{0.2 * width:.3f}p", f"{2 * width + 0.4:.2f}u"
+        return f"w={width:.2f}u l=90n ad={area} as={area} pd={edge} ps={edge}"
+
+    for row in range(rows):
+        lines.append(f"v{row} i{row} 0 pulse(0 1.2 {0.05 + 0.9 * row / rows:.3f}n 20p 20p 2n 5n)")
+        for k in range(length):
+            here, source = f"{row}_{k}", f"w{row}_{k - 1}_5" if k else f"i{row}"
+            lines += [
+                f"mp1_{here} y{here} {source} vdd vdd pch {size()}",
+                f"mp2_{here} y{here} vdd vdd vdd pch {size()}",
+                f"mn1_{here} y{here} {source} m{here} 0 nch {size()}",
+                f"mn2_{here} m{here} vdd 0 0 nch {size()}",
+                f"mn3_{here} y{here} 0 h{here} 0 nch {size()}",
+                f"mn4_{here} h{here} 0 0 0 nch {size()}",
+                f"r{here}_0 y{here} w{here}_0 1m",
+            ]
+            for j in range(5):
+                lines.append(f"r{here}_{j + 1} w{here}_{j} w{here}_{j + 1} {pick.uniform(0.5, 30):.3f}")
+                lines.append(f"c{here}_{j + 1} w{here}_{j + 1} 0 {pick.uniform(0.05, 0.4):.4f}f")
+    body = "\n".join(lines)
+    return (
+        f"Cells with extracted wires\nvdd vdd 0 1.2\n{binned_cards(bins)}{body}\n"
+        ".save v(w0_7_5)\n.tran 5p 1n\n.end\n"
+    )
+
+
 LARGE = [
     Circuit("wired_chains_10k", "v(w4_20)", "wave", wired_chains(10_000)),
     Circuit("wired_chains_100k", "v(w4_20)", "wave", wired_chains(100_000)),
@@ -399,4 +450,5 @@ LARGE = [
     Circuit("diode_grid_100", "v(a3_3)", "wave", diode_grid(100).replace(".tran", ".save v(a3_3)\n.tran")),
     Circuit("bsim4_cells_busy", "v(g0_9)", "wave", bsim4_cells(50, 10, 50)),
     Circuit("bsim4_cells_resting", "v(g0_9)", "wave", bsim4_cells(100, 10, 2)),
+    Circuit("bsim4_extracted", "v(w0_7_5)", "wave", extracted_cells(20, 8, 16)),
 ]
