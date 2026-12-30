@@ -219,6 +219,58 @@ fn instances_do_not_share_the_branch_between_two_nodes() {
     assert_close(last(&outcome, "i(n1#flow(a))"), -9e-3, 1e-9);
 }
 
+/// Two dividers of 1 to 3 and 2 to 6 kilohms, the first one two levels down.
+const NESTED: &str = "module low(a, b); inout a, b; electrical a, b, mid; electrical [1:0] part;
+    parameter real r = 1k;
+    analog begin
+        I(a, mid) <+ V(a, mid) / r;
+        I(mid, b) <+ V(mid, b) / (3 * r);
+        V(part[0]) <+ 0.5 * V(mid);
+        V(part[1]) <+ 0.25 * V(mid);
+    end
+endmodule
+module middle(a); inout a; electrical a, g; ground g; low x(.a(a), .b(g)); endmodule
+";
+
+/// A probe with the name of a node inside adds no branch, so the voltages are those by hand.
+#[test]
+fn digital_code_reads_voltages_inside_of_other_modules() {
+    let own = format!(
+        "{NESTED}module m(a, o); inout a, o; electrical a, o;
+            middle m1(a);
+            low #(.r(2k)) m2(.a(a), .b(o));
+            integer rises;
+            initial begin
+                rises = 0;
+                #100 $display(\"%.6f %.6f %.6f %.6f %0d\", V(m1.x.mid), V(m1.x.part[1]),
+                    V(m2.mid, m1.x.mid), V(m2.a), rises);
+            end
+            always @(cross(V(m1.x.mid) - 1.5, +1)) rises = rises + 1;
+        endmodule"
+    );
+    let netlist = ".hdl own.vams\nV1 a 0 pwl(0 0 50n 4)\nN1 a o m\nV2 o 0 1\n.tran 1n 200n";
+    let outcome = run(&own, netlist);
+    // 3 V and 0.75 V, and 1 V + 3 V * 3 / 4 = 3.25 V in the other divider.
+    assert_eq!(outcome.texts, ["3.000000 0.750000 0.250000 4.000000 1"]);
+}
+
+/// A flow would need the branch of the other module: one between the same two nodes here is a short circuit.
+#[test]
+fn other_names_inside_of_other_modules_are_errors() {
+    let head = format!("{NESTED}module m(a); inout a; electrical a; real v; middle m1(a);\n");
+    let line = 3 + head.lines().count();
+    for (body, column) in [
+        ("always #1 v = I(m1.x.a, m1.x.mid);", 17),
+        ("always #1 v = V(m1.x.r);", 17),
+        ("always #1 v = V(m1.x.nothing);", 17),
+        ("analog I(a) <+ V(m1.x.mid);", 18),
+    ] {
+        let found = problems(&format!("{head}{body}\nendmodule"));
+        let place = format!("own.vams:{line}:{column}");
+        assert_eq!(found, [format!("a name inside of another module is not supported {place}")]);
+    }
+}
+
 const RULES: &str = include_str!("verilog/rules.vams");
 
 /// The rules without the lines that `load` adds.
