@@ -292,6 +292,8 @@ impl Elaborator {
             has_sensitivity || first_words.any(|word| word.eq_ignore_ascii_case("sens"));
         let reason = if self.follows_ports {
             Some("`.probe`, which needs the current of every element")
+        } else if self.requests.current_option.is_some() {
+            Some("`savecurrents`, which has a result for every element")
         } else if has_sensitivity {
             Some("`.sens`, which has a result for every element")
         } else if self.additions.has_shunts() {

@@ -110,12 +110,13 @@ fn the_options_are_checked() {
     assert_eq!(found(".option rcfreq=1g\nR1 a b 5")[0].0, code::DUPLICATE_ELEMENT);
 }
 
-/// A sensitivity has a result for each element, and shunts go to each node.
+/// A sensitivity and `savecurrents` have a result for each element, and shunts go to each node.
 #[test]
 fn some_statements_need_every_element_and_node() {
     let sensitivity = ".tran 1n 1n\n.sens v(b)";
     let script = ".control\nSENS v(b)\n.endc\n.op";
-    for more in [sensitivity, script, ".option cshunt=1f", ".option rshunt=1g"] {
+    let currents = ".option savecurrents";
+    for more in [sensitivity, script, currents, ".option cshunt=1f", ".option rshunt=1g"] {
         let compiled = compile(&format!("{}.option rcfreq=1g rcerror=0.1\n{more}", line()));
         let ignored = |found: &&Diagnostic| found.code == code::OPTION_IGNORED;
         assert_eq!(compiled.diagnostics.iter().filter(ignored).count(), 1, "{more}");

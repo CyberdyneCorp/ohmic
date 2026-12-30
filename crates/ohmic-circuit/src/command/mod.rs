@@ -39,7 +39,7 @@ pub(crate) struct Requests {
     /// `.option autostop`.
     pub(crate) stops_when_measured: bool,
     /// Where `.option savecurrents` is.
-    current_option: Option<Span>,
+    pub(crate) current_option: Option<Span>,
     /// `.option seedinfo` and `acct`.
     pub(crate) shows_seed: bool,
     pub(crate) shows_usage: bool,

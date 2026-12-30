@@ -142,7 +142,7 @@ Resistance at DC, the total capacitance of a net and Elmore delays do not change
 
 These stay as they are: nodes of transistors, sources and every element but plain `R` and `C`; nodes and elements that `.print`, `.save`, `.meas`, `.ic` and
 other statements name, or expressions and scripts of the netlist; resistors and capacitors with a model, an expression in braces or parameters such as `tc1`; negative values. The results do not have the nodes that were taken out,
-so name in `.print` or `.save` what you want to see. Together with `.probe`, `.sens`, `rshunt` or `cshunt` the option has no effect, with a warning.
+so name in `.print` or `.save` what you want to see. Together with `.probe`, `.sens`, `savecurrents`, `rshunt` or `cshunt` the option has no effect, with a warning.
 
 It works on every netlist, also without a file of `.parasitics`. With such a file only the resistors and capacitors of the file are reduced, not those of the netlist.
 
