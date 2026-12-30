@@ -256,3 +256,36 @@ fn the_bench_of_the_converter_writes_its_codes() {
     let (code, stderr) = run("..", "");
     assert!(code == 0 && stderr.contains("needs `ohmic run --allow-write`"), "{stderr}");
 }
+
+/// The bench of the PLL ends with exit code 1 if the loop does not lock, and writes each period into a file.
+/// The loop is faster than that of the example, and its VCO slower.
+#[test]
+fn the_bench_of_the_pll_decides_about_the_exit_code() {
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("pll");
+    std::fs::create_dir_all(&folder).unwrap();
+    let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+    for name in ["pll_cp_intn.vams", "tb_pll_cp_intn.vams"] {
+        std::fs::copy(examples.join(name), folder.join(name)).unwrap();
+    }
+    let deck = std::fs::read_to_string(examples.join("pll_cp_intn.cir")).unwrap();
+    let run = |parameters: &str| {
+        let line = "\nN1 tb_pll_cp_intn";
+        assert_eq!(deck.matches(&format!("{line}\n")).count(), 1);
+        let fast = "DIV_N=4 F_FREE=32meg K_VCO=8meg C1_LP=200p C2_LP=20p T_SETTLE=18u";
+        let deck = deck.replace(line, &format!("{line} {fast} {parameters}"));
+        std::fs::write(folder.join("pll_cp_intn.cir"), deck).unwrap();
+        let mut program = Command::new(env!("CARGO_BIN_EXE_ohmic"));
+        let output =
+            program.args(["run", "pll_cp_intn.cir"]).current_dir(&folder).output().unwrap();
+        (output.status.code().unwrap(), String::from_utf8_lossy(&output.stderr).into_owned())
+    };
+    let (code, stderr) = run("");
+    assert!(code == 0 && stderr.contains("PASS"), "{stderr}");
+    let trace = std::fs::read_to_string(folder.join("pll_trace.csv")).unwrap();
+    let lines: Vec<&str> = trace.lines().collect();
+    assert_eq!(lines[0], "time_s,vctrl_v,f_out_mhz,phase_error_ns,locked");
+    assert!(lines.len() > 300 && lines.last().unwrap().ends_with(",1"), "{}", lines.len());
+
+    let (code, stderr) = run("R_LP=100 TRACE=0");
+    assert!(code == 1 && stderr.contains("of 8 checks failed"), "{stderr}");
+}

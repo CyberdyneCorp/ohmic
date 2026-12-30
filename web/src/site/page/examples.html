@@ -117,8 +117,8 @@
 
 <section class="chapter" id="chips" aria-labelledby="chips-title">
   <div class="chapter-text">
-    <h2 id="chips-title">Three chips, from their models</h2>
-    <p>The timer 555 and the op-amp 741 are a page of Verilog-A each, and the converter adds logic in Verilog. Turn the knobs, and compare what the page simulates with what the formulas of the data sheet say.</p>
+    <h2 id="chips-title">Four chips, from their models</h2>
+    <p>The timer 555 and the op-amp 741 are a page of Verilog-A each, and the converter and the PLL add logic in Verilog. Turn the knobs, and compare what the page simulates with what the formulas of the data sheet say.</p>
   </div>
   <div class="chip" data-demo="timer">
     <div class="chip-front">
@@ -166,6 +166,26 @@
       <h3>SAR converter with ten bits</h3>
       <p>Its search finds one bit for each clock. Weights that are not equal bend the staircase, and an open switch that leaks spoils fast signals. Both cost effective bits. <a href="docs/tutorial/verilog-ams/sar-adc/">Measure them in a lesson</a></p>
       <div data-slot="choice"></div>
+    </div>
+    <div class="chip-screen">
+      <div data-slot="tube"></div>
+      <div class="demo-foot"><div data-slot="status"></div><a href="#/simulator" data-open>Open in the simulator</a></div>
+    </div>
+    <div class="chip-panel">
+      <div class="chip-knobs" data-slot="knobs"></div>
+      <table class="chip-table">
+        <thead>
+          <tr><th scope="col">Quantity and formula</th><th scope="col">By hand</th><th scope="col">Ohmic</th></tr>
+        </thead>
+        <tbody data-slot="readings"></tbody>
+      </table>
+      <p class="chip-remark" data-slot="remark" aria-live="polite"></p>
+    </div>
+  </div>
+  <div class="chip" id="pll" data-demo="pll">
+    <div class="chip-front">
+      <h3>PLL with a charge pump</h3>
+      <p>A loop makes a high frequency from a low one. Here its reference becomes 2 % faster, and the loop has to follow. This is the model of the example for 100 MHz, every edge included, but with a reference of 1 MHz, so that a run is short. <a href="docs/tutorial/verilog-ams/pll/">Build it in a lesson</a></p>
     </div>
     <div class="chip-screen">
       <div data-slot="tube"></div>

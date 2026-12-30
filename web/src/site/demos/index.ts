@@ -28,6 +28,7 @@ import {
   sweepDeck,
   sweepPicture,
 } from "./more";
+import { PLLS } from "./pll";
 import type { SimulationQueue } from "./queue";
 import { column, measured, table } from "./read";
 
@@ -315,6 +316,7 @@ const DEMOS: Record<string, (demo: Demo) => void> = {
   timer: (demo) => mountChip(demo, TIMERS),
   opamp: (demo) => mountChip(demo, OPAMPS),
   converter: (demo) => mountChip(demo, CONVERTERS),
+  pll: (demo) => mountChip(demo, PLLS),
   checks: mountChecks,
 };
 

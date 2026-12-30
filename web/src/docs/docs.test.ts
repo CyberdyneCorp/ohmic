@@ -46,8 +46,8 @@ describe("the site", () => {
     expect(language).toHaveLength(6);
     expect(verilog?.[0]).toBe("tutorial/verilog-ams/first-module");
     expect(verilog?.[6]).toBe("tutorial/verilog-ams/mixed-simulation");
-    expect(verilog?.at(-1)).toBe("tutorial/verilog-ams/sar-adc");
-    expect(verilog).toHaveLength(15);
+    expect(verilog?.at(-1)).toBe("tutorial/verilog-ams/pll");
+    expect(verilog).toHaveLength(16);
   });
 
   test("the main page links to pages and headings that exist", () => {

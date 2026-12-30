@@ -103,7 +103,7 @@ This is the part of the Verilog-AMS standard 2.4 for compact models:
 | --- | --- |
 | Contributions | `<+` to flows and potentials, also by turns, and equations `V(a) : I(b) == 0` |
 | Nodes and branches | Named branches, internal nodes, `ground`, flows into terminals `I(<a>)`. `V(a, b) <+ 0` joins two nodes |
-| Over time | `ddt`, `idt` with a starting value, `laplace_nd` and its relatives |
+| Over time | `ddt`, `idt` with a starting value, `idtmod`, `laplace_nd` and its relatives |
 | Waveforms | `transition`, `slew`, `absdelay`, `last_crossing` |
 | Events | `cross`, `above`, `timer`, `initial_step`, joined by `or` or a comma |
 | Derivatives | `ddx`. All derivatives for Newton's method are exact |
@@ -181,7 +181,8 @@ V(out) <+ transition(up, 0, 10n);
   stands in the text. Each event happens once at one point.
 - **`cross` at exactly zero.** Reaching zero counts, leaving it does not, and an `x` that begins there has not crossed it. So `cross(V(clk), +1)` never
   happens for pulses from 0 to 1 V: put the threshold between the levels.
-- **Two crossings within one time step** cancel and are not seen. Bound the step with `$bound_step` or `.tran` if `x` has short pulses.
+- **Two crossings within one time step** would cancel, so Ohmic looks for them in [two ways](#oscillators-and-the-time-step). What it cannot
+  find are pulses that begin and end between two points.
 - **A `timer`** whose start has passed goes on at the next multiple of its period. Without a positive period it does not fire any more.
   An event may set the start to `$abstime`, and the timer fires at once. Other new values of its arguments count from the next point on.
 
@@ -211,6 +212,29 @@ Without times, `transition` changes within the next, very short time step. An `x
 
 `transition`, `slew`, `absdelay`, `last_crossing` and events cannot stand behind a condition that depends on the solution, because they
 must see every point. Set a variable behind the condition and use it outside. Conditions on parameters are fine.
+
+### Oscillators and the time step
+
+A sine that goes through a whole period within one time step comes back to where it was, and nothing at the two ends shows that two crossings are
+missing. So the time step follows what goes round:
+
+- **`idtmod(x, start, modulus)`** wraps around at the modulus. A step takes a tenth of such a turn, also in models without events, and
+  at most four tenths if `x` grows meanwhile.
+- **`sin`, `cos` and `tan`** of an angle that grows with `$abstime`, `idt` or `idtmod` bound the step in the same way, if the same element has a
+  `cross`, an `above` or a `last_crossing`. Without one of these, only the shape of the wave suffers from long steps.
+- **A peak** that passes zero for a short time between two points shows in the curvature of `x`. The step then ends at the peak. This is for `cross` and
+  `above`; `last_crossing` does not look for peaks.
+
+`$bound_step` is therefore not needed for the crossings of an oscillator, as long as the level is within 0.99 of the amplitude of its sine.
+`$bound_step(0.05 / f)` still gives a smoother curve with 20 points in each period.
+A slow `idtmod`, whose turns take longer than the time steps, costs nothing.
+
+These crossings can still be lost without a message. Bound the step with `$bound_step`, or with the fourth number of `.tran`:
+
+- The wave comes from another element, such as a source with `sin(...)` or a model with `sin(2 * 3.14159 * f * $abstime)`, and its period is shorter than about five steps.
+- The level is closer to the top of the sine than that, or `x` is a product of sines, which can come back to zero after a much shorter time than each of them.
+- The angle is a voltage, such as `sin(V(phase))`, where `V(phase)` does not come from `idtmod`.
+- `x` has pulses or corners that are made of `$abstime` with `%`, `abs` or `floor`. A `timer` or `transition` puts points there.
 
 ### Variables with a memory
 

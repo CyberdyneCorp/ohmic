@@ -113,7 +113,7 @@ impl Watch {
         time >= self.next && (distance > delta || is_turn)
     }
 
-    /// An earlier end for a step that ends too long after a crossing.
+    /// An earlier end for a step that ends too long after a crossing, or that may have two of them.
     pub(super) fn inspect(
         &self,
         kind: WatchKind,
@@ -127,18 +127,25 @@ impl Watch {
         let last = self.last?;
         // An event itself may have moved the value to the other side.
         let was_moved = last[1] == 0.0 || (last[1] > 0.0) != (side > 0.0);
-        if was_moved || !passes(side, kind, values) {
+        if was_moved {
             return None;
         }
         let step = time - last[0];
-        let [_, _, time_tolerance, value_tolerance, _] = *values;
+        let [value, direction, time_tolerance, value_tolerance, enable] = *values;
         let latest = if time_tolerance == NO_TOLERANCE {
             USUAL_DELAY * spacing
         } else {
             time_tolerance.max(spacing)
         };
+        let new = [time, value];
+        if !passes(side, kind, values) {
+            // On the other side the curve may cross in the direction that counts.
+            let is_awaited = enable != 0.0 && [-1.0, 0.0, 1.0].contains(&direction);
+            let is_hidden = is_awaited && step > latest && value * side > 0.0;
+            return is_hidden.then(|| peak_beyond(self.earlier?, last, new)).flatten();
+        }
         let is_near = value_tolerance == NO_TOLERANCE || values[0].abs() <= value_tolerance;
-        let crossing = crossing(self.earlier, last, [time, values[0]]);
+        let crossing = crossing(self.earlier, last, new);
         if step <= spacing || is_near && time - crossing <= latest {
             return None;
         }
@@ -219,13 +226,30 @@ fn next_time([start, period]: [f64; 2], after: f64) -> f64 {
     if next > after { next } else { start + (count + 1.0) * period }
 }
 
+/// The slope between the last two points of a curve, and how much it bends if there is an earlier one:
+/// `last + (t - t_last) (chord + bend (t - t_new))` goes through all three.
+fn chord_and_bend(earlier: Option<Point>, last: Point, new: Point) -> [f64; 2] {
+    let slope = |a: Point, b: Point| (b[1] - a[1]) / (b[0] - a[0]);
+    let chord = slope(last, new);
+    let bend = |earlier: Point| (chord - slope(earlier, last)) / (new[0] - earlier[0]);
+    [chord, earlier.map_or(0.0, bend)]
+}
+
+/// Where a curve has a peak between its last two points, if both are on one side of zero and the
+/// peak is on the other.
+fn peak_beyond(earlier: Point, last: Point, new: Point) -> Option<f64> {
+    let [chord, bend] = chord_and_bend(Some(earlier), last, new);
+    let peak = f64::midpoint(last[0], new[0]) - 0.5 * chord / bend;
+    let height = last[1] + (peak - last[0]) * (chord + bend * (peak - new[0]));
+    let share = (peak - last[0]) / (new[0] - last[0]);
+    let is_inside = (NEXT_TRY[0]..=NEXT_TRY[1]).contains(&share);
+    (is_inside && height * last[1] < 0.0).then_some(peak)
+}
+
 /// Where a curve crosses zero between its last two points: on the parabola through them
 /// and an earlier one, if there is one.
 fn crossing(earlier: Option<Point>, last: Point, new: Point) -> f64 {
-    let slope = |a: Point, b: Point| (b[1] - a[1]) / (b[0] - a[0]);
-    let chord = slope(last, new);
-    let bend =
-        earlier.map_or(0.0, |earlier| (chord - slope(earlier, last)) / (new[0] - earlier[0]));
+    let [chord, bend] = chord_and_bend(earlier, last, new);
     if bend == 0.0 {
         return last[0] - last[1] / chord;
     }
@@ -268,6 +292,20 @@ mod tests {
         let curve = |time: f64| [time, time * time - 2.0];
         let found = crossing(Some(curve(0.5)), curve(1.0), curve(2.0));
         assert!((found - 2.0_f64.sqrt()).abs() < 1e-11, "{found}");
+    }
+
+    #[test]
+    fn a_peak_between_two_points_is_found_if_it_passes_zero() {
+        let curve = |level: f64| move |time: f64| [time, level - (time - 1.5) * (time - 1.5)];
+        let found = |level: f64, times: [f64; 3]| {
+            let [earlier, last, new] = times.map(curve(level));
+            peak_beyond(earlier, last, new)
+        };
+        assert!((found(0.1, [0.0, 1.0, 2.0]).unwrap() - 1.5).abs() < 1e-12);
+        assert_eq!(found(-0.1, [0.0, 1.0, 2.0]), None);
+        // The peak lies before the last two points, or there is none.
+        assert_eq!(found(0.1, [1.0, 2.0, 3.0]), None);
+        assert_eq!(peak_beyond([0.0, -1.0], [1.0, -1.0], [2.0, -1.0]), None);
     }
 
     #[test]

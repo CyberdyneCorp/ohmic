@@ -1,0 +1,87 @@
+`timescale 1ns/1ps
+`include "constants.vams"
+`include "disciplines.vams"
+
+// Charge-pump PLL with an integer divider: f_out = DIV_N * f_ref
+module pll_cp_intn (ref_clk, rst_n, out_clk, vctrl, gnd);
+    input ref_clk, rst_n;
+    output reg out_clk;
+    inout vctrl;
+    input gnd;
+    electrical vctrl, gnd;
+    electrical n_lp;        // Between r_lp and c1_lp
+
+    parameter integer DIV_N  = 10     from [2:inf);
+    parameter real    f_free = 80.0M  from (0:inf); // Frequency of the VCO in the middle of its range
+    parameter real    k_vco  = 20.0M  from (0:inf); // Gain of the VCO in Hz/V
+    parameter real    v_min  = 0.0;                 // Range of the control voltage
+    parameter real    v_max  = 3.3;
+    parameter real    i_cp   = 100.0u from (0:inf); // Current of the charge pump
+    parameter real    tr_cp  = 0.5n   from (0:inf); // Its rise and fall time
+    parameter real    t_rst  = 2.0    from [0:inf); // Delay of the reset of the detector in ns. Below tr_cp there is a dead zone
+    parameter real    r_lp   = 10.0k  from (0:inf); // Loop filter
+    parameter real    c1_lp  = 1.0n   from (0:inf);
+    parameter real    c2_lp  = 100.0p from (0:inf);
+    parameter real    r_leak = 1.0G   from (0:inf); // Leakage to v_start
+    parameter real    v_start = 0.0;                // Control voltage before the first edge
+
+    reg up, dn, fb_clk;
+    wire pfd_rst;
+    integer div_cnt;
+    real f_vco, phase, i_up, i_dn;
+
+    // The first reset comes after its delay
+    initial begin
+        up = 1'b0;
+        dn = 1'b0;
+        fb_clk = 1'b0;
+        div_cnt = 0;
+        out_clk = 1'b0;
+    end
+
+    // Phase-frequency detector. Both outputs are on for t_rst, so that the pump has no dead zone
+    assign #(t_rst) pfd_rst = (up & dn) | !rst_n;
+
+    always @(posedge ref_clk or posedge pfd_rst)
+        if (pfd_rst) up <= 1'b0; else up <= 1'b1;
+
+    always @(posedge fb_clk or posedge pfd_rst)
+        if (pfd_rst) dn <= 1'b0; else dn <= 1'b1;
+
+    // Divider
+    always @(posedge out_clk or negedge rst_n) begin
+        if (!rst_n) begin
+            div_cnt <= 0;
+            fb_clk  <= 1'b0;
+        end else begin
+            div_cnt <= (div_cnt >= DIV_N - 1) ? 0 : div_cnt + 1;
+            fb_clk  <= div_cnt < DIV_N / 2;
+        end
+    end
+
+    // Output of the VCO
+    always @(cross(sin(2.0 * `M_PI * phase), +1)) out_clk = 1'b1;
+    always @(cross(sin(2.0 * `M_PI * phase), -1)) out_clk = 1'b0;
+
+    analog begin
+        // Charge pump: two currents with slopes of their own, which cancel while both are on
+        i_up = transition((up == 1'b1) ? i_cp : 0.0, 0.0, tr_cp, tr_cp);
+        i_dn = transition((dn == 1'b1) ? i_cp : 0.0, 0.0, tr_cp, tr_cp);
+        // They fade out within the last 50 mV of the range. A sudden end would have no solution
+        i_up = i_up * min(max((v_max - V(vctrl, gnd)) / 50.0m, 0.0), 1.0);
+        i_dn = i_dn * min(max((V(vctrl, gnd) - v_min) / 50.0m, 0.0), 1.0);
+        I(gnd, vctrl) <+ i_up - i_dn;
+
+        // Loop filter: c2_lp beside r_lp and c1_lp in series
+        I(vctrl, gnd)  <+ c2_lp * ddt(V(vctrl, gnd)) + (V(vctrl, gnd) - v_start) / r_leak;
+        I(vctrl, n_lp) <+ V(vctrl, n_lp) / r_lp;
+        I(n_lp, gnd)   <+ c1_lp * ddt(V(n_lp, gnd));
+
+        // VCO
+        f_vco = f_free + k_vco * (min(max(V(vctrl, gnd), v_min), v_max) - 0.5 * (v_min + v_max));
+        f_vco = max(f_vco, 1.0);
+        phase = idtmod(f_vco, 0.0, 1.0, 0.0);
+        // Ohmic follows an idtmod by itself. The manual leaves the time step to the model, so other simulators need this
+        $bound_step(0.1 / f_vco);
+    end
+endmodule

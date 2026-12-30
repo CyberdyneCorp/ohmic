@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 270" width="780" height="405" color="#64798a" fill="currentColor" font-family="sans-serif" font-size="12">
+<g fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round">
+<path d="M60 130H470M260 20V240" stroke-width="1.2"/>
+<path d="M170 126V134M350 126V134" stroke-width="1.2"/>
+<path d="M80 230L440 30" stroke-width="1.6" stroke-dasharray="4 5"/>
+<path d="M80 230L84.5 227.5L89 225L93.5 222.5L98 220L102.5 217.5L107 215L111.5 212.5L116 210L120.5 207.5L125 205L129.5 202.5L134 200L138.5 197.5L143 195L147.5 192.5L152 190L156.5 187.5L161 185L165.5 182.5L170 180L174.5 175.125L179 170.5L183.5 166.125L188 162L192.5 158.125L197 154.5L201.5 151.125L206 148L210.5 145.125L215 142.5L219.5 140.125L224 138L228.5 136.125L233 134.5L237.5 133.125L242 132L246.5 131.125L251 130.5L255.5 130.125L260 130L264.5 129.875L269 129.5L273.5 128.875L278 128L282.5 126.875L287 125.5L291.5 123.875L296 122L300.5 119.875L305 117.5L309.5 114.875L314 112L318.5 108.875L323 105.5L327.5 101.875L332 98L336.5 93.875L341 89.5L345.5 84.875L350 80L354.5 77.5L359 75L363.5 72.5L368 70L372.5 67.5L377 65L381.5 62.5L386 60L390.5 57.5L395 55L399.5 52.5L404 50L408.5 47.5L413 45L417.5 42.5L422 40L426.5 37.5L431 35L435.5 32.5L440 30" stroke-width="2.6"/>
+</g>
+<text x="252" y="26" text-anchor="end" font-weight="700">charge</text>
+<text x="470" y="170" text-anchor="end" font-weight="700">time between the edges</text>
+<text x="350" y="148" text-anchor="middle" font-size="11">10 ns</text><text x="170" y="122" text-anchor="middle" font-size="11">−10 ns</text>
+<text x="268" y="72" text-anchor="start" font-size="11">with a delay</text>
+<text x="358" y="106" font-size="11">without one: a dead zone</text>
+</svg>

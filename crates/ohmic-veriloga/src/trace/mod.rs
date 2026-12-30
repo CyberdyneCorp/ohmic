@@ -17,6 +17,7 @@ mod parameter;
 mod random;
 mod repeat;
 mod statement;
+mod turning;
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
@@ -26,6 +27,7 @@ use carried::{Carried, Former, Reliance};
 pub(crate) use cell::{Cell, Number};
 pub(crate) use memory::{Memory, NO_TOLERANCE, PAST, WATCHED, Watch, WatchKind};
 pub(crate) use statement::write;
+pub(crate) use turning::{MOST_TURN, TURN};
 
 use crate::form::{
     BranchId, ExprId, FunctionId, Limiting, Module, NodeId, NoiseId, ParameterId, PrintKind, Side,
@@ -342,6 +344,7 @@ impl<'a> Tracer<'a> {
         }
         let real = |cells: &Vec<Cell>| cells.iter().filter_map(Cell::id).collect();
         self.out.parameters = self.parameters.iter().map(real).collect();
+        self.follow_angles();
         Ok((self.out, self.kept))
     }
 
