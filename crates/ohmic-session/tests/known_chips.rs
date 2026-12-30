@@ -645,6 +645,8 @@ fn faults_of_the_pll_are_found() {
         ("div_cnt >= DIV_N - 1", "div_cnt >= DIV_N"),
         ("<+ i_up - i_dn", "<+ i_up - i_dn - 2u"),
         ("V(vctrl, n_lp) / r_lp", "V(vctrl, n_lp)"),
+        // The output stays low, and no divided clock comes to measure.
+        ("+1)) out_clk = 1'b1;", "+1)) out_clk = 1'b0;"),
     ];
     let has_passed = |pll: String| {
         let models = Models { pll, ..Models::right() };

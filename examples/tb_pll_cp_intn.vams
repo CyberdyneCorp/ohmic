@@ -76,7 +76,13 @@ module tb_pll_cp_intn;
             lock_cnt = 0;
             #(T_SETTLE * 1.0e9);
             v_expected = 1.65 + (DIV_N * f_ref - F_FREE) / K_VCO;
-            @(posedge dut.fb_clk) #1;
+            if ($abstime - t_fb < 10.0 / f_ref) @(posedge dut.fb_clk) #1;
+            else begin
+                // Nothing would end a wait for a clock that has stopped
+                $display("the divided clock has stopped");
+                f_out = 0.0;
+                locked = 1'b0;
+            end
             $display("f_out = %.4f MHz, vctrl = %.4f V (expected %.4f V), phase error %.3f ns",
                      f_out / 1.0e6, V(vctrl, gnd), v_expected, skew * 1.0e9);
             if (!locked) failures = failures + 1;
