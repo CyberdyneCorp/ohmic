@@ -189,6 +189,10 @@ const compareRipple = (result: SimulationResult, values: Values): Comparison => 
 function advice(values: Values): string {
   const parts = partsOf(values);
   const { margin } = loopOf(parts);
+  // With small parts the gain falls to 1 near half the frequency of the PWM, where the delay costs more than KD gives.
+  if (margin < 30 && loopOf({ ...parts, kd: 0.9 * parts.kd }).margin > margin) {
+    return "KD is so large that the loop reacts to single periods of the PWM, and its delay leaves little phase margin. Less KD calms it.";
+  }
   if (margin < 0) return "The phase margin is below zero, so the loop feeds its own swing. More KD or less KP and KI calm it.";
   if (parts.dead === 0) {
     return "No dead time: at each edge both switches short the supply for some nanoseconds. Real ones may not survive it.";

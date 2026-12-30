@@ -4,7 +4,7 @@ import { BUCKS, currentRipple, fourDivisions, limits, loopOf, partsOf, voltageRi
 
 const [load, period, loop] = BUCKS;
 const START = load!.knobs.map(({ value }) => value);
-const [LOAD, KD, DEAD, CAPACITOR] = [0, 3, 4, 6];
+const [LOAD, KD, DEAD, INDUCTOR, CAPACITOR] = [0, 3, 4, 5, 6];
 
 test("the formulas have the values of the converter by hand", () => {
   const parts = partsOf(START);
@@ -65,6 +65,10 @@ test("the remark says what is wrong, and what to turn", async () => {
   expect(remark(START.with(KD, 0))).toMatch(/below zero.* More KD .* The output goes/);
   expect(remark(START.with(KD, 0.25))).toMatch(/^Little phase margin/);
   expect(remark(START.with(DEAD, 0))).toMatch(/^No dead time/);
+  // The margin falls with KD here: it is -11 degrees with 1.5, and 14 degrees with 1.
+  const fast = START.with(DEAD, 1e-6).with(INDUCTOR, 22e-6).with(CAPACITOR, 47e-6);
+  expect(loopOf(partsOf(fast.with(KD, 1))).margin).toBeGreaterThan(loopOf(partsOf(fast.with(KD, 1.5))).margin);
+  expect(remark(fast.with(KD, 1.5))).toMatch(/^KD is so large.* Less KD calms it\. The output goes/);
   expect(loop!.remark(START, result)).toMatch(/^Averaged/);
 });
 
