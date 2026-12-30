@@ -118,8 +118,9 @@ fn models_beside(path: &Path, text: &str) -> BTreeMap<String, String> {
     let beside = path.parent().unwrap().read_dir().unwrap().map(|entry| entry.unwrap().path());
     let mut others: Vec<(String, PathBuf)> = beside
         .filter(|path| {
-            path.extension()
-                .is_some_and(|kind| ["va", "v", "vams", "sv", "svh"].iter().any(|one| kind == *one))
+            path.extension().is_some_and(|kind| {
+                ["va", "v", "vams", "sv", "svh", "spef"].iter().any(|one| kind == *one)
+            })
         })
         .map(|path| (path.file_name().unwrap().to_str().unwrap().to_owned(), path))
         .collect();

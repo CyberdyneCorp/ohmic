@@ -13,7 +13,7 @@ writes in three forms:
 
 In the console of Magic, with the cell loaded:
 
-```tcl
+```text
 extract all
 ext2spice lvs
 ext2spice scale off
@@ -25,7 +25,7 @@ ext2spice -o block.spice
 `ext2spice lvs` chooses a netlist with subcircuits for the devices, as the open PDKs want it, and leaves out capacitors. `cthresh 0` brings them back; a
 larger number, in femtofarads, leaves out small ones. For the resistance of the wires, run this after `extract all`:
 
-```tcl
+```text
 ext2sim labels on
 ext2sim
 extresist tolerance 0.1
