@@ -28,7 +28,7 @@ and one `.subckt` for each cell, and nothing else.
 | `.thresholds delay=50% slew=20%,80% derate=1` | Where delays and slopes are measured |
 | `.table slopes=... loads=... [constraints=...]` | The points of the tables |
 | `.criteria degrade=10% ...` | When a constraint counts as violated |
-| `.cell NAME [area=] [loads=] out PIN="FUNCTION" [ff ...] [latch ...]` | A cell. The inputs are the names in its functions |
+| `.cell NAME [area=] [footprint=] [loads=] out PIN="FUNCTION" [ff ...] [latch ...]` | A cell. The inputs are the names in its functions |
 
 Every pin of the `.subckt` must be a supply, an input or an output, so a forgotten pin is an error.
 
@@ -38,13 +38,18 @@ Every pin of the `.subckt` must be a supply, an input or an output, so a forgott
 to another situation: this is an **event**. The model says for each event which outputs change. Everything follows from the list of events:
 
 - An event that changes an output gives a delay, a slope and an energy to the arc from this input to this output. Its `when` is the state of the other inputs.
-- An event that changes no output gives an energy to the input pin. If other events of this input change one, the pin has a group with zeros for their states, as in the files of IHP: a group
-  without `when` stands for all states that have none of their own, and tools would count it in addition to the energy of the output.
+- An event that changes no output gives an energy to the input pin. If other events of this input change one, the pin has a group with zeros for their states, as in the files of IHP.
 - Every situation gives a leakage.
 - For a flip-flop or a latch, the stored bit follows the usual rules of `clocked_on`, `next_state`, `enable`, `data_in`, `clear` and `preset`.
 
-An arc has a group for each `when` if there are several, and one without `when` that has the worst value of all at each point: static timing analysis takes it if it does not know the
-state. Clocked arcs only get the worst.
+An arc has a group for each `when` if there are several, and for each sense one without `when` that has the worst value of its states at each point: static timing analysis takes it if it does not
+know the state. The two directions of an exclusive or are apart, because a single `non_unate` group gives a rising output the delay of the slower one whatever its input does: in OpenSTA this made
+paths through the first bits of a counter up to 130 ps too long. Clocked arcs only get the worst.
+
+Energies with several states have no group without `when`. OpenSTA, measured with one flip-flop and one exclusive or whose groups were taken out in turn, adds that of an input to the group of the
+state, and takes the mean of both for an output. A flip-flop at rest with a running clock had 21.8 uW instead of 9.2 uW.
+
+A cell without inputs, which ties a net to a supply, has a constant output and no arcs. `loads` still gives its `max_capacitance`.
 
 **The netlist must do what the functions say.** Before anything is measured, each situation is simulated and the levels of the outputs are compared. For cells with
 storage this is a walk through all situations. A difference is an error with the situation, the expected and the found level.
@@ -102,7 +107,8 @@ everything odd is an error with a line. `library` gives the tables a meaning, in
 ## Comparing
 
 `compare` takes each point of the reference and reads the new table there, with straight lines between its entries; points outside of it are counted. An arc is looked for in this order: the same pins, event
-(`timing_type`), state (`when`) and sense; the only one with the same sense, as SKY130 and GF180MCU tell the two directions of an exclusive or apart by sense and IHP by state; the same state; the one for any state. What a timing tool would
+(`timing_type`), state (`when`) and sense; the only one with the same sense, as SKY130 and GF180MCU tell the two directions of an exclusive or apart by sense and IHP by state; the same state; the one for any state. If the reference has one `non_unate` table for
+a state and the new file two, the larger values count; if it has an energy for any state and the new file only some for single states, their mean does. What a timing tool would
 use is thus what is compared. A table of zeros that the new file lacks is an edge that never happens, and not missing. States are the same if their functions have the same truth table.
 
 ## Left out

@@ -878,9 +878,9 @@ def library(args):
                 told.setdefault(line, {}).setdefault(name, []).append(count)
             summary(f"{name}, {period:g} ns", out)
         for line, counts in told.items():
-            if "shipped" not in counts:
-                kinds, total = len(counts["ohmic"]), sum(counts["ohmic"])
-                print(f"  only with the library of Ohmic: {total} x, {kinds} different: {line}")
+            before, now = (len(counts.get(name, [])) for name in ("shipped", "ohmic"))
+            if now > before:
+                print(f"  for {now} cells or lines instead of {before} with the library of Ohmic: {line}")
 
 
 def summary(name, out):
@@ -889,41 +889,62 @@ def summary(name, out):
     slack = re.search(r"worst slack max (\S+)", report)[1]
     shortest = re.search(r"period_min = (\S+)", report)[1]
     watts = read_power(out / "reports/6_finish.rpt")["Total"][-1]
-    log = (out / "flow.log").read_text()
     print(
         f"{name}: {len(cells)} cells of {len({kind for kind, _ in cells})} kinds, slack {slack} ns, "
-        f"shortest period {shortest} ns, power {watts * 1e6:.0f} uW, "
-        f"{len(re.findall(r'^Swap|resized', log, re.M))} lines about new sizes"
+        f"shortest period {shortest} ns, power {watts * 1e6:.0f} uW"
     )
 
 
 # --- Corners, coupling and the reduction ------------------------------------
 
 
-def rewritten(path, spef, value):
-    """A copy of the file with other words for the values of capacitors and resistors."""
-    part, lines = "", []
+def sections(spef):
+    """Each line with its words, the part of the net that it is in, and the net."""
+    part = net = ""
     for line in spef.read_text().splitlines():
         words = line.split()
-        if words and words[0] in ("*CONN", "*CAP", "*RES", "*END"):
-            part = words[0]
-        elif words and part in ("*CAP", "*RES"):
-            line = value(part, words)
-        lines.append(line)
-    path.write_text("\n".join([*lines, ""]))
+        if words and words[0] in ("*D_NET", "*CONN", "*CAP", "*RES", "*END"):
+            part, net = words[0], words[1] if words[0] == "*D_NET" else net
+            yield line, [], "", net
+        else:
+            yield line, words, part, net
+
+
+def rewritten(path, spef, value):
+    """A copy of the file with other words for the values of capacitors and resistors."""
+    path.write_text(
+        "\n".join(
+            value(part, words, net) if words and part in ("*CAP", "*RES") else line
+            for line, words, part, net in sections(spef)
+        )
+        + "\n"
+    )
     return path
 
 
 def scaled(*factors):
-    def value(_, words):
+    def value(_part, words, _net):
         return " ".join([*words[:-1], ":".join(f"{float(words[-1]) * factor:.9g}" for factor in factors)])
 
     return value
 
 
-def to_ground(part, words):
-    is_coupling = part == "*CAP" and len(words) == 4
-    return " ".join([words[0], words[1], words[3]]) if is_coupling else " ".join(words)
+def to_ground(spef):
+    """Puts each capacitor between two nets from the node of its own net, which can be either."""
+    owners = {}
+    for _, words, part, net in sections(spef):
+        if part == "*CONN" and len(words) > 1:
+            owners[words[1]] = net
+        elif part == "*RES" and len(words) == 4:
+            owners.update({words[1]: net, words[2]: net})
+
+    def value(part, words, net):
+        if part != "*CAP" or len(words) != 4:
+            return " ".join(words)
+        own = words[1] if owners.get(words[1], words[1].split(":")[0]) == net else words[2]
+        return f"{words[0]} {own} {words[3]}"
+
+    return value
 
 
 def options(args):
@@ -950,7 +971,7 @@ def options(args):
         ours = run(f"corner_{corner}", three)
         compare_edges(f"corner={corner} against a file with these values", ours, run(f"plain_{corner}", plain))
         compare_edges(f"corner={corner} against the file of OpenRCX", ours, laid)
-    grounded = rewritten(folder / "grounded.spef", spef, to_ground)
+    grounded = rewritten(folder / "grounded.spef", spef, to_ground(spef))
     compare_edges("coupling to ground instead of the other net", run("grounded", grounded), laid)
     for frequency, error in (("20g", 0.05), ("100g", 0.05), ("20g", 0.5)):
         name = f"rcfreq_{frequency}_{error}"

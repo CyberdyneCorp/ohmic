@@ -81,7 +81,7 @@ Each statement starts with a dot, as in a [specification](specifications.md). Li
 | `.waveform time=... level=...` | The shape of the input edges, instead of a straight ramp: times as multiples of the slope, and levels from 0 to 1 |
 | `.criteria degrade=10%` | How much longer a flip-flop may take before its setup or hold time counts as violated |
 | `.energy load=rise` | Which edge has the [energy of the load](#energy): `rise`, or half of it on each with `both` |
-| `.cell NAME [area=] [loads=] out PIN="FUNCTION" ... [ff ...] [latch ...]` | A cell. `loads` replaces those of `.table` |
+| `.cell NAME [area=] [footprint=NAME] [loads=] out PIN="FUNCTION" ... [ff ...] [latch ...]` | A cell. `loads` replaces those of `.table`. Cells with the same `footprint` can take each other's place in a layout program |
 
 Functions are written as in Liberty files: `!A` or `A'`, `A & B`, `A * B` or `A B`, `A | B` or `A + B`, `A ^ B`, `0`, `1` and parentheses.
 
@@ -104,7 +104,7 @@ The function of an output uses the stored bit `IQ`, or its inverse `IQN`:
 ## What is measured
 
 - **Delays and slopes** (`cell_rise`, `rise_transition` and the same for `fall`) of each arc from an input to an output. If they depend on the other inputs, there is a table for each state with `when`,
-  and one with the worst values for programs that do not know the state.
+  and one with the worst values for programs that do not know the state; an exclusive or has one of these for each direction.
 - **Capacitance** of each input: the charge of an edge divided by its voltage, as a mean over all states, slopes and loads.
 - **Leakage** of each state: the power from all supplies and inputs at rest.
 - **`max_transition`** is the largest slope of the table, and **`max_capacitance`** the largest load at which the output is not slower than this.
@@ -126,6 +126,7 @@ A slope is the time between the thresholds divided by `derate`. The input ramp o
 
 What an input edge drives into the cell is not in `internal_power`, as programs count it with the capacitance of the pin. Edges of an input that switch no output have a table at this input.
 In the states in which they do switch one, this input has zeros, because the energy is in the table of the output.
+Energies that depend on the state have no table for any state beside them, because OpenSTA would add it.
 If several outputs switch at once, each gets the same share.
 
 ## Options
