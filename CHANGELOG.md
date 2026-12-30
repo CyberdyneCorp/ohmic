@@ -3,7 +3,13 @@
 Versions follow [semantic versioning](https://semver.org). Before 1.0 a change of the second number, as from 0.1 to 0.2, may break programs that use
 the crates. All crates have the same version.
 
-## Unreleased
+## 0.2.0
+
+For boards and chips: limits with corners and yield, drawings of Xschem and KiCad, the pins of chips from IBIS files, the parasitics of a layout, and Liberty files of
+logic cells. It is still an early version: check results that matter with a second simulator or a measurement. Ohmic has not been compared with measured boards or
+chips.
+
+Programs that use the crates have to change in some places, see [Changed](#changed).
 
 ### Added
 
@@ -82,7 +88,6 @@ the crates. All crates have the same version.
   diodes. `buck_averaged.cir` has its loop for `.ac`, `buck_loop.cir` measures it, and `buck_fast.cir` runs without a clock. Tests compare ripple, duty cycle, losses and phase margin
   with theory. A lesson builds it, and the front page has it with knobs.
 - Digital code of a `.vams` file reads voltages inside other modules, such as `V(dut.n_sw)`.
-
 - For programs in Rust and Python: circuits that run step by step beside another program. A source written with `external` follows the times and values of
   `Session::drive`, with a resistance that `Session::set_resistance` changes, `Pauses::until` ends a slice at a time, and `Session::value` reads a voltage there. In Python all of this is
   `Circuit.live`. See the guides for [Rust](docs/library/running.md#step-by-step-beside-another-program) and
@@ -138,6 +143,23 @@ the crates. All crates have the same version.
 - `%08.3f` fills a real number with zeros, not with spaces.
 - A node that only capacitors of 0 F reach, as Magic writes them for `0.00fF`, stays at 0 V with a warning. The circuit had no unique solution before.
 - A second `.option scale` with another value gives a warning: the last one holds for the whole circuit, in a netlist from a layout as in the models.
+
+### Known limits
+
+- SOI3 and HiSIM_HV 1.2.4 are left out for their licences.
+- The readers of DSPF, SPEF and IBIS files were tried with files of our own and, for IBIS, 17 published ones, but with none of OpenRCX or a commercial extractor. Nothing
+  was exported from KiCad itself to try its netlists, and no Liberty file was read by OpenROAD.
+- IBIS: no differential pins, `[External Model]`, coupled packages or IBIS-AMI. Liberty: no current source models, noise or variation tables.
+- `cross` can still miss crossings near the very top of a wave or of products of oscillators, see [the guide](docs/guide/verilog-a.md#oscillators-and-the-time-step).
+- SystemVerilog has no classes, constraints or UVM.
+- Circuits with 100 000 parts need more memory than in ngspice, 347 MB beside 140 MB in our example.
+- Programs and compiled models (`d_process`, `d_cosim`, `osdi`) are not loaded. There is no interface for C, and the Python package is not on PyPI.
+
+The page on [differences from ngspice](docs/guide/differences-from-ngspice.md) lists what netlists meet in detail.
+
+### Licences
+
+MIT or Apache-2.0. The crates `ohmic-bsim`, `ohmic-hicum` and `ohmic-hisim` also carry the terms of the authors of their models; see the notice in each.
 
 ## 0.1.0
 
