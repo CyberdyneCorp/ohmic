@@ -28,6 +28,10 @@ pub(crate) enum Command {
     Sweep(SweepArgs),
     /// Check the limits of a specification over corners, other values and random samples.
     Verify(crate::verify::VerifyArgs),
+    /// Simulate logic cells and write their delays, energies and constraints as a Liberty file.
+    Characterize(crate::liberty::CharacterizeArgs),
+    /// Compare a Liberty file with another one, table by table.
+    CompareLib(crate::compare_lib::CompareArgs),
     /// Write and simulate a netlist in the terminal interface.
     Tui {
         /// Netlist to open. Without one, or if there is no such file, a new

@@ -1,10 +1,12 @@
 //! How many random samples there are, and when they are enough.
 
 use ohmic_base::Diagnostic;
+use ohmic_syntax::settings::{
+    BAD_STATEMENT, BAD_VALUE, Line, Read, assignments, number, share, single,
+};
 use ohmic_syntax::{Arg, Value, Word};
 
 use super::binomial::Interval;
-use super::file::{BAD_STATEMENT, BAD_VALUE, Read, Reader, assignments, number, share, single};
 use crate::MAX_POINTS;
 
 /// The number of samples at which a run can stop for the first time.
@@ -111,7 +113,7 @@ impl Sampling {
 }
 
 /// Reads `.samples count seed=... confidence=... yield=... width=... stop=decided`.
-pub(super) fn sampling(reader: &Reader<'_>) -> Read<Sampling> {
+pub(super) fn sampling(reader: &Line<'_>) -> Read<Sampling> {
     let (_, span, rest) = reader.subject("the number of samples")?;
     let Some(Arg::Value(Value::Word(count))) = reader.command.args.first() else {
         return Err(Diagnostic::error(BAD_VALUE, "expected a number of samples", span));

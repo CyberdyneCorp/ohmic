@@ -1,45 +1,18 @@
 //! Reads the text of a specification: statements with a dot, as in a netlist.
 
-use ohmic_base::{Diagnostic, Dialect, Severity, SourceId, Span, parse_number};
-use ohmic_syntax::{Arg, Card, Command, Node, Statement, Value, Word, parse_blocks, split_cards};
+use ohmic_base::{Diagnostic, Dialect, Severity, Span, parse_number};
+use ohmic_syntax::settings::{
+    BAD_STATEMENT, BAD_VALUE, Corner, Line, MAIN_SOURCE, NetlistFile, Read, Setting, assignments,
+    command_of, divided, number, numbers, refuse, share, single, word,
+};
+use ohmic_syntax::{Card, Value, Word, split_cards};
 
 use super::limit::Bounds;
 use super::sampling::{Sampling, sampling};
 use crate::linear_values;
 
-/// A statement that is not known or not complete.
-pub(super) const BAD_STATEMENT: &str = "E1201";
-/// A value that is not a number, or out of its range.
-pub(super) const BAD_VALUE: &str = "E1202";
-/// A name that the netlist or the specification does not have.
-pub(super) const UNKNOWN_NAME: &str = "E1203";
-
-/// The specification itself is the first text that messages are about.
-pub(super) const SPECIFICATION: SourceId = SourceId(0);
-
 const STATEMENTS: &str =
     "the statements are .title, .netlist, .meas, .corner, .condition, .limit and .samples";
-
-pub(super) type Read<T> = Result<T, Diagnostic>;
-
-/// Some values of one parameter.
-#[derive(Clone, Debug)]
-pub(super) struct Setting<T> {
-    /// In lower case.
-    pub(super) name: String,
-    pub(super) value: T,
-    pub(super) span: Span,
-}
-
-/// `.corner name parameter=value ... lib section=section ...`
-#[derive(Clone, Debug)]
-pub(super) struct Corner {
-    /// As written.
-    pub(super) name: String,
-    pub(super) span: Span,
-    pub(super) parameters: Vec<Setting<f64>>,
-    pub(super) sections: Vec<Setting<String>>,
-}
 
 /// What `when` demands of a condition.
 #[derive(Clone, Debug)]
@@ -65,8 +38,7 @@ pub(super) struct Limit {
 #[derive(Clone, Debug, Default)]
 pub(super) struct Document {
     pub(super) title: Option<String>,
-    pub(super) netlist: Option<String>,
-    pub(super) dialect: Option<Dialect>,
+    pub(super) netlist: Option<NetlistFile>,
     /// `.meas` statements, which are for the netlist.
     pub(super) measures: Vec<Card>,
     pub(super) corners: Vec<Corner>,
@@ -77,7 +49,7 @@ pub(super) struct Document {
 
 /// Reads all statements. Every problem is an error, as a limit that is not read cannot fail.
 pub(super) fn read(text: &str) -> (Document, Vec<Diagnostic>) {
-    let split = split_cards(SPECIFICATION, text, false, Dialect::Ngspice);
+    let split = split_cards(MAIN_SOURCE, text, false, Dialect::Ngspice);
     let mut problems = split.diagnostics;
     let mut document = Document::default();
     for card in &split.cards {
@@ -85,20 +57,18 @@ pub(super) fn read(text: &str) -> (Document, Vec<Diagnostic>) {
             document.measures.push(card.clone());
             continue;
         }
-        let tree = parse_blocks([card]);
-        if !tree.diagnostics.is_empty() {
-            problems.extend(tree.diagnostics);
+        let (command, found) = command_of(card);
+        if !found.is_empty() {
+            problems.extend(found);
             continue;
         }
-        let result = match &tree.nodes[..] {
-            [Node::Statement(Statement::Command(command))] => {
-                Reader { text, command }.add_to(&mut document)
-            }
-            _ => Err(unknown(card.span(0..card.keyword().len()))),
+        let result = match &command {
+            Some(command) => Reader(Line { text, command }).add_to(&mut document),
+            None => Err(unknown(card.span(0..card.keyword().len()))),
         };
         problems.extend(result.err());
     }
-    let start = Span::new(SPECIFICATION, 0, 0);
+    let start = Span::new(MAIN_SOURCE, 0, 0);
     if problems.is_empty() {
         let missing = |what| Diagnostic::error(BAD_STATEMENT, what, start);
         if document.netlist.is_none() {
@@ -119,21 +89,13 @@ fn unknown(span: Span) -> Diagnostic {
         .with_help(STATEMENTS)
 }
 
-fn refuse<T>(message: impl Into<String>, span: Span) -> Read<T> {
-    Err(Diagnostic::error(BAD_STATEMENT, message, span))
-}
-
-/// One statement with a dot.
-pub(super) struct Reader<'a> {
-    /// The whole specification.
-    text: &'a str,
-    pub(super) command: &'a Command,
-}
+/// One statement of a specification.
+struct Reader<'a>(Line<'a>);
 
 impl Reader<'_> {
     fn add_to(&self, document: &mut Document) -> Read<()> {
-        let span = self.command.name.span;
-        let name = self.command.name.text.as_str();
+        let span = self.0.command.name.span;
+        let name = self.0.command.name.text.as_str();
         let is_repeated = match name {
             "title" => document.title.is_some(),
             "netlist" => document.netlist.is_some(),
@@ -144,10 +106,10 @@ impl Reader<'_> {
             return refuse(format!("there is a `.{name}` already"), span);
         }
         match name {
-            "title" => document.title = Some(self.command.text.clone()),
-            "netlist" => self.netlist(document)?,
+            "title" => document.title = Some(self.0.command.text.clone()),
+            "netlist" => document.netlist = Some(self.0.netlist()?),
             "corner" => {
-                let corner = self.corner()?;
+                let corner = self.0.corner()?;
                 let same = |known: &Corner| known.name.eq_ignore_ascii_case(&corner.name);
                 if document.corners.iter().any(same) {
                     return refuse("there is a corner of this name already", corner.span);
@@ -163,95 +125,37 @@ impl Reader<'_> {
                 }
             }
             "limit" => document.limits.push(self.limit()?),
-            "samples" => document.sampling = Some(sampling(self)?),
+            "samples" => document.sampling = Some(sampling(&self.0)?),
             _ => return Err(unknown(span)),
         }
         Ok(())
     }
 
-    /// The text at a place as written. Words are in lower case otherwise.
-    fn written(&self, span: Span) -> String {
-        self.text.get(span.start as usize..span.end as usize).unwrap_or_default().to_owned()
-    }
-
-    /// The first argument, which must be a name or a text in quotes, and those after it.
-    pub(super) fn subject(&self, what: &str) -> Read<(String, Span, &[Arg])> {
-        match self.command.args.split_first() {
-            Some((Arg::Value(Value::Word(word)), rest)) => {
-                Ok((self.written(word.span), word.span, rest))
-            }
-            Some((Arg::Value(Value::Text(text, span)), rest)) if !text.is_empty() => {
-                Ok((text.clone(), *span, rest))
-            }
-            Some((other, _)) => refuse(format!("{what} is missing here"), other.span()),
-            None => refuse(format!("{what} is missing"), self.command.name.span),
-        }
-    }
-
-    fn netlist(&self, document: &mut Document) -> Read<()> {
-        let (path, _, rest) = self.subject("the name of the netlist")?;
-        for (name, values) in assignments(rest)? {
-            let word = single(name, values)?;
-            if name.text != "dialect" {
-                return refuse("only `dialect=name` can follow the file", name.span);
-            }
-            let dialect = word.text.parse();
-            document.dialect = Some(
-                dialect
-                    .map_err(|message: String| Diagnostic::error(BAD_VALUE, message, word.span))?,
-            );
-        }
-        document.netlist = Some(path);
-        Ok(())
-    }
-
-    fn corner(&self) -> Read<Corner> {
-        let (name, span, rest) = self.subject("the name of the corner")?;
-        let (parameters, sections) = divided(rest, "lib")?;
-        if parameters.is_empty() && sections.is_none() && !rest.is_empty() {
-            return refuse("a corner has parameters `name=value`", rest[0].span());
-        }
-        let mut corner = Corner { name, span, parameters: Vec::new(), sections: Vec::new() };
-        for (name, values) in assignments(parameters)? {
-            let value = number(single(name, values)?)?;
-            corner.parameters.push(setting(name, value));
-        }
-        if let Some(sections) = sections {
-            if sections.is_empty() {
-                return refuse("`lib` needs `section=section` after it", span);
-            }
-            for (name, values) in assignments(sections)? {
-                corner.sections.push(setting(name, single(name, values)?.text.clone()));
-            }
-        }
-        Ok(corner)
-    }
-
     fn axes(&self) -> Read<Vec<Setting<Vec<f64>>>> {
         let mut axes = Vec::new();
-        for (name, values) in assignments(&self.command.args)? {
+        for (name, values) in assignments(&self.0.command.args)? {
             let values = match values {
                 [Value::Word(word)] if word.text.contains(':') => range(word)?,
                 _ => numbers(values)?.into_iter().map(|(value, _)| value).collect(),
             };
-            axes.push(setting(name, values));
+            axes.push(Setting::new(name, values));
         }
         if axes.is_empty() {
-            return refuse("expected `parameter=value,value,...`", self.command.name.span);
+            return refuse("expected `parameter=value,value,...`", self.0.command.name.span);
         }
         Ok(axes)
     }
 
     fn limit(&self) -> Read<Limit> {
-        let (name, span, rest) = self.subject("the name of the measurement")?;
-        let (own, when) = divided(rest, "when")?;
+        let (name, span, rest) = self.0.subject("the name of the measurement")?;
+        let (own, when) = divided(rest, "when");
         let mut bounds = Bounds::default();
         let (mut tolerance, mut unit) = (None, String::new());
         for (name, values) in assignments(own)? {
             if name.text == "unit" {
                 unit = match values {
                     [Value::Text(text, _)] => text.clone(),
-                    _ => self.written(single(name, values)?.span),
+                    _ => self.0.written(single(name, values)?.span),
                 };
                 continue;
             }
@@ -315,80 +219,13 @@ fn complete(bounds: &mut Bounds, tolerance: Option<&Word>, span: Span) -> Read<(
 fn filter((name, values): (&Word, &[Value])) -> Read<Filter> {
     if name.text != "corner" {
         let value = numbers(values)?;
-        return Ok(Filter::Parameter(setting(name, value)));
+        return Ok(Filter::Parameter(Setting::new(name, value)));
     }
     let corner = |value: &Value| match value {
         Value::Text(text, span) => Ok((text.clone(), *span)),
         other => word(other).map(|word| (word.text.clone(), word.span)),
     };
     values.iter().map(corner).collect::<Read<_>>().map(Filter::Corner)
-}
-
-fn setting<T>(name: &Word, value: T) -> Setting<T> {
-    Setting { name: name.text.clone(), value, span: name.span }
-}
-
-/// The arguments before a keyword, and those after it if it is there.
-fn divided<'a>(args: &'a [Arg], keyword: &str) -> Read<(&'a [Arg], Option<&'a [Arg]>)> {
-    let is_keyword =
-        |arg: &Arg| matches!(arg, Arg::Value(Value::Word(word)) if word.text == keyword);
-    Ok(match args.iter().position(is_keyword) {
-        Some(at) => (&args[..at], Some(&args[at + 1..])),
-        None => (args, None),
-    })
-}
-
-/// `name=value` or `name=value,value` for every argument, each name once.
-pub(super) fn assignments(args: &[Arg]) -> Read<Vec<(&Word, &[Value])>> {
-    let mut found: Vec<(&Word, &[Value])> = Vec::new();
-    for arg in args {
-        let (name, values) = match arg {
-            Arg::Assign(key, values) if key.arguments.is_empty() => (&key.name, &values[..]),
-            other => return refuse("expected `name=value` here", other.span()),
-        };
-        if found.iter().any(|(known, _)| known.text == name.text) {
-            return refuse(format!("`{}` appears twice", name.text), name.span);
-        }
-        found.push((name, values));
-    }
-    Ok(found)
-}
-
-fn word(value: &Value) -> Read<&Word> {
-    match value {
-        Value::Word(word) => Ok(word),
-        other => {
-            let message = "expected a plain number, or a name; one with other signs needs quotes";
-            refuse(message, other.span())
-        }
-    }
-}
-
-/// The only value of `name`.
-pub(super) fn single<'a>(name: &Word, values: &'a [Value]) -> Read<&'a Word> {
-    match values {
-        [value] => word(value),
-        _ => refuse(format!("`{}` takes one value", name.text), name.span),
-    }
-}
-
-pub(super) fn number(word: &Word) -> Read<f64> {
-    // In a netlist this would be a unit, and `50%` would be 50.
-    if word.text.contains('%') {
-        let message = "a percentage is only for `tol`, `yield`, `confidence` and `width`";
-        return Err(Diagnostic::error(BAD_VALUE, message, word.span));
-    }
-    let message = || format!("`{}` is not a number", word.text);
-    parse_number(&word.text).ok_or_else(|| Diagnostic::error(BAD_VALUE, message(), word.span))
-}
-
-/// `5%` as 0.05.
-pub(super) fn share(word: &Word) -> Option<f64> {
-    Some(parse_number(word.text.strip_suffix('%')?)? / 100.0)
-}
-
-fn numbers(values: &[Value]) -> Read<Vec<(f64, Span)>> {
-    values.iter().map(|value| word(value).and_then(|word| Ok((number(word)?, word.span)))).collect()
 }
 
 /// `start:stop:step`, as on the command line.

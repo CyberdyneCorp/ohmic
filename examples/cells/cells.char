@@ -1,0 +1,20 @@
+* A small library: an inverter, a NAND gate and a flip-flop, over three slopes and three loads.
+*
+* The load C of the inverter is charged through one transistor, so from one load to the next the
+* delay grows in proportion to C. The NAND gate has an arc for each input, and the flip-flop has
+* setup, hold, recovery and removal times and shortest pulses.
+*
+* Try: ohmic characterize examples/cells/cells.char --corner typical -o cells.lib
+.title Cells of a made-up 180 nm process
+.library ohmic_example
+.netlist cells.sub
+.supply VDD=1.8 VSS=0
+.corner typical
+.corner slow VDD=1.62 temper=125
+.thresholds delay=50% slew=20%,80%
+.table slopes=20p,100p,500p loads=2f,10f,50f constraints=20p,500p
+
+.cell INV area=4 out Y="!A"
+.cell NAND2 area=6 out Y="!(A & B)"
+.cell DFFR area=30 out Q="IQ"
++ ff clocked_on="CK" next_state="D" clear="!RN"

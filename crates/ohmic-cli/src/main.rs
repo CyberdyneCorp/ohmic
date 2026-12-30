@@ -5,11 +5,13 @@
 mod args;
 mod chip;
 mod commands;
+mod compare_lib;
 mod console;
 mod device;
 mod diagnostics;
 mod failure;
 mod json;
+mod liberty;
 mod output;
 mod points;
 mod report;
@@ -40,7 +42,8 @@ fn main() -> ExitCode {
         Command::Sweep(args) => args.common.messages,
         Command::Check(args) => args.messages,
         Command::Verify(args) => args.messages,
-        Command::Tui { .. } | Command::Plot { .. } | Command::Version => {
+        Command::Characterize(args) => args.messages,
+        Command::Tui { .. } | Command::Plot { .. } | Command::CompareLib(_) | Command::Version => {
             Messages { quiet: false, strict: false }
         }
         #[cfg(feature = "server")]
@@ -62,6 +65,8 @@ fn dispatch(command: &Command, console: &mut Console) -> Result<u8, Failure> {
         Command::Check(args) => commands::check(args, console),
         Command::Sweep(args) => commands::sweep(args, console),
         Command::Verify(args) => verify::verify(args, console),
+        Command::Characterize(args) => liberty::characterize(args, console),
+        Command::CompareLib(args) => compare_lib::compare_libraries(args, console),
         Command::Tui { deck } => commands::tui(deck.as_deref()),
         Command::Plot { raw } => commands::plot(raw),
         #[cfg(feature = "server")]

@@ -1,8 +1,9 @@
 //! Works out the conditions of a specification, and checks its names against the netlist.
 
 use ohmic_base::{Diagnostic, SimResult, Span};
+use ohmic_syntax::settings::{Setting, UNKNOWN_NAME};
 
-use super::file::{Document, Filter, Limit, Setting, UNKNOWN_NAME};
+use super::file::{Document, Filter, Limit};
 use super::limit::Bounds;
 use crate::measures::statement_of;
 use crate::{Session, Variation, grid, product};
@@ -45,7 +46,7 @@ pub(super) fn conditions(document: &Document, session: &Session) -> SimResult<Ve
     if !document.corners.is_empty() {
         points = product(
             &points,
-            &document.corners.iter().map(super::file::Corner::variation).collect::<Vec<_>>(),
+            &document.corners.iter().map(Variation::of_corner).collect::<Vec<_>>(),
         )?;
     }
     let corner = |at: usize| {
@@ -55,18 +56,6 @@ pub(super) fn conditions(document: &Document, session: &Session) -> SimResult<Ve
     let named = (0..points.len()).map(corner).collect::<Vec<_>>();
     let pairs = named.into_iter().zip(points);
     Ok(pairs.map(|(corner, variation)| Condition { corner, variation }).collect())
-}
-
-impl super::file::Corner {
-    pub(super) fn variation(&self) -> Variation {
-        let parameters = self.parameters.iter().map(|value| (value.name.clone(), value.value));
-        let sections = self.sections.iter().map(|value| (value.name.clone(), value.value.clone()));
-        Variation {
-            name: Some(self.name.clone()),
-            sections: sections.collect(),
-            ..Variation::of_parameters(parameters.collect())
-        }
-    }
 }
 
 /// Finds names of parameters and sections that the netlist does not have, and parameters that

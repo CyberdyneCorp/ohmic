@@ -1,0 +1,40 @@
+* Logic cells in a made-up 180 nm process with simple transistor models.
+* The transistors have diffusion areas, which count for the delay. Wires inside of the cells are left out.
+.model nch nmos(level=1 vto=0.45 kp=280u gamma=0.4 phi=0.8 lambda=0.08 tox=4.1n
++ cgso=0.35n cgdo=0.35n cj=1m mj=0.4 cjsw=0.2n mjsw=0.2 pb=0.8)
+.model pch pmos(level=1 vto=-0.45 kp=70u gamma=0.4 phi=0.8 lambda=0.1 tox=4.1n
++ cgso=0.35n cgdo=0.35n cj=1.1m mj=0.42 cjsw=0.2n mjsw=0.25 pb=0.8)
+
+.subckt INV A Y VDD VSS
+MN Y A VSS VSS nch w=0.6u l=0.18u ad=0.3p as=0.3p pd=2.2u ps=2.2u
+MP Y A VDD VDD pch w=1.5u l=0.18u ad=0.75p as=0.75p pd=4u ps=4u
+.ends
+
+.subckt NAND2 A B Y VDD VSS
+MN1 Y A x VSS nch w=0.9u l=0.18u ad=0.45p as=0.15p pd=2.8u ps=0.3u
+MN2 x B VSS VSS nch w=0.9u l=0.18u ad=0.15p as=0.45p pd=0.3u ps=2.8u
+MP1 Y A VDD VDD pch w=1.5u l=0.18u ad=0.4p as=0.75p pd=0.5u ps=4u
+MP2 Y B VDD VDD pch w=1.5u l=0.18u ad=0.4p as=0.75p pd=0.5u ps=4u
+.ends
+
+* A pass gate, on while C is high and CN is low.
+.subckt PASS a b C CN VDD VSS
+MN a C b VSS nch w=0.6u l=0.18u ad=0.15p as=0.15p pd=0.5u ps=0.5u
+MP a CN b VDD pch w=0.6u l=0.18u ad=0.15p as=0.15p pd=0.5u ps=0.5u
+.ends
+
+* A flip-flop of two latches, each a ring that a pass gate opens. RN low makes Q low.
+.subckt DFFR D CK RN Q VDD VSS
+XC1 CK cn VDD VSS INV
+XC2 cn c VDD VSS INV
+XD D dn VDD VSS INV
+XP1 dn m cn c VDD VSS PASS
+XM1 m mn VDD VSS INV
+XM2 mn RN mr VDD VSS NAND2
+XP2 mr m c cn VDD VSS PASS
+XP3 mn s c cn VDD VSS PASS
+XS1 s RN sn VDD VSS NAND2
+XS2 sn sr VDD VSS INV
+XP4 sr s cn c VDD VSS PASS
+XQ sn Q VDD VSS INV
+.ends

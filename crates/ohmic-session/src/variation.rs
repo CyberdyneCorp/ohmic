@@ -4,6 +4,7 @@ use std::fmt;
 
 use ohmic_base::{SimError, SimResult};
 use ohmic_circuit::Sample;
+use ohmic_syntax::settings::Corner;
 
 use crate::Random;
 
@@ -95,6 +96,19 @@ impl Variation {
     /// so many of them.
     pub(crate) fn version(&self) -> usize {
         self.alteration.unwrap_or(0)
+    }
+
+    /// The parameters and sections of a `.corner` statement, with its name.
+    #[must_use]
+    pub fn of_corner(corner: &Corner) -> Self {
+        let parameters = corner.parameters.iter().map(|value| (value.name.clone(), value.value));
+        let sections =
+            corner.sections.iter().map(|value| (value.name.clone(), value.value.clone()));
+        Self {
+            name: Some(corner.name.clone()),
+            sections: sections.collect(),
+            ..Self::of_parameters(parameters.collect())
+        }
     }
 
     /// Whether the analysis at `place` runs here. One that the netlist does not

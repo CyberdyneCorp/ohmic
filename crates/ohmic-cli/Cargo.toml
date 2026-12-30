@@ -27,6 +27,7 @@ ohmic-control.workspace = true
 ohmic-device.workspace = true
 ohmic-gpu = { workspace = true, optional = true }
 ohmic-ibis.workspace = true
+ohmic-liberty.workspace = true
 ohmic-results.workspace = true
 ohmic-server = { workspace = true, optional = true }
 ohmic-session.workspace = true
