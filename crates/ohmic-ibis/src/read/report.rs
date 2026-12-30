@@ -4,7 +4,7 @@ use std::ops::Range;
 
 use ohmic_base::{Diagnostic, Severity, SourceId, Span};
 
-use crate::{LEFT_OUT, TOO_LARGE};
+use crate::{INCOMPLETE, LEFT_OUT, TOO_LARGE};
 
 /// After so many errors reading stops, so that a file of another kind does not give millions.
 const MOST_ERRORS: usize = 20;
@@ -16,13 +16,21 @@ pub(crate) struct Report {
     messages: Vec<Diagnostic>,
     errors: usize,
     warnings: usize,
+    /// Whether an error concerns more than one part of the file.
+    is_damaged: bool,
     has_stopped: bool,
 }
 
 impl Report {
     pub(crate) fn new(text: &str, source: SourceId) -> Self {
-        let mut report =
-            Self { source, messages: Vec::new(), errors: 0, warnings: 0, has_stopped: false };
+        let mut report = Self {
+            source,
+            messages: Vec::new(),
+            errors: 0,
+            warnings: 0,
+            is_damaged: false,
+            has_stopped: false,
+        };
         // Places are numbers of 32 bits.
         if u32::try_from(text.len()).is_err() {
             report.error(TOO_LARGE, "the file is larger than 4 GiB", 0..0);
@@ -39,8 +47,8 @@ impl Report {
         self.has_stopped
     }
 
-    pub(crate) const fn has_errors(&self) -> bool {
-        self.errors > 0
+    pub(crate) const fn is_damaged(&self) -> bool {
+        self.is_damaged
     }
 
     /// Says that the rest of the file is of no use.
@@ -59,6 +67,7 @@ impl Report {
 
     pub(crate) fn error_at(&mut self, code: &'static str, message: impl Into<String>, at: Span) {
         self.errors += 1;
+        self.is_damaged |= code != INCOMPLETE;
         if self.errors <= MOST_ERRORS {
             self.messages.push(Diagnostic::error(code, message, at));
         } else if self.errors == MOST_ERRORS + 1 {

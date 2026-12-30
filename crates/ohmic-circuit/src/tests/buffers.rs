@@ -208,6 +208,27 @@ fn keywords_without_effect_are_told_once_to_those_who_use_them() {
 }
 
 #[test]
+fn a_connection_that_is_left_out_is_told_to_those_who_use_its_pins() {
+    let chip = include_str!("../../../ohmic-ibis/tests/pairs.ibs");
+    let told = |pin: u8| {
+        let compiled = place_with(&format!("B1 vdd 0 y l file=parts/chip.ibs pin={pin}"), chip);
+        messages(&compiled).into_iter().filter(|m| m.contains("missing here")).collect::<Vec<_>>()
+    };
+    assert_eq!(
+        told(3),
+        [
+            "the chip connects the pins `3` and `4`, and this is missing here: a resistor of 100 ohms"
+        ]
+    );
+    assert!(told(7)[0].ends_with("missing here: the model `PARTS` has `[C Series]`"));
+    assert_eq!(told(1), Vec::<String>::new());
+    // A mistake in the line of a pair is of no interest to those who use one pin.
+    let chip = chip.replace("3      4             150mV", "3      14            150mV");
+    let one = place_with("B1 vdd 0 y l file=parts/chip.ibs pin=3", &chip);
+    assert!(!one.diagnostics.iter().any(|found| found.severity == Severity::Error));
+}
+
+#[test]
 fn two_pins_with_one_name_are_an_error_for_those_who_use_them() {
     let chip = CHIP.replace("3      BUS", "2      BUS");
     let errors = |pin: u8| {
@@ -223,7 +244,7 @@ fn a_type_without_a_buffer_is_refused() {
         ("Output_ECL", "emitter-coupled logic is not supported"),
         ("Series", "connections between two pins are not supported"),
         ("Terminator", "write its resistors and capacitors into the netlist"),
-        ("I/O_diff", "differential models are not supported"),
+        ("I/O_diff", "has no `[External Model]`, which its type demands"),
     ] {
         let chip = CHIP.replace("Model_type       3-state", &format!("Model_type {kind}"));
         let compiled = place_with("B1 vdd 0 y in 0 file=parts/chip.ibs model=OUT", &chip);

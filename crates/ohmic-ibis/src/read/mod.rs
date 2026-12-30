@@ -51,10 +51,14 @@ enum Lines {
     /// The columns with resistance, inductance and capacitance.
     Pins([usize; 3]),
     Pairs,
+    /// Models between two pins.
+    Joints,
     Choices,
     /// Subparameters of a model.
     Model,
     Specification,
+    /// Thresholds, of which only that of a pair is used.
+    Thresholds,
     Capacitances,
     /// The table with this number.
     Table(usize),
@@ -138,7 +142,7 @@ impl Reader {
             self.report.error(MALFORMED, message, end..end);
         }
         // Of a damaged file they would only say what follows from the damage.
-        if !self.report.has_errors() {
+        if !self.report.is_damaged() {
             check::check(&self.file, &mut self.report);
         }
         (self.file, self.report.finish())
@@ -234,7 +238,11 @@ impl Reader {
         if unused.place == Place::File {
             self.part = Part::Other;
         }
-        self.lines = unused.end.map_or(Lines::Ignored, Lines::Until);
+        self.lines = match unused.end {
+            Some(end) => Lines::Until(end),
+            None if name == "receiver thresholds" && self.part == Part::Model => Lines::Thresholds,
+            None => Lines::Ignored,
+        };
         let place = self.report.span(&word.range());
         let left_out = LeftOut { keyword: word.text.to_owned(), effect: unused.effect, place };
         match self.part {
@@ -281,6 +289,7 @@ impl Reader {
             package: [None; 3],
             pins: Vec::new(),
             pairs: Vec::new(),
+            joints: Vec::new(),
             left_out: Vec::new(),
             title: self.report.span(&word.range()),
             place: self.report.span(&word.range()),
@@ -328,6 +337,7 @@ impl Reader {
             "package" => Lines::Package,
             "pin" => Lines::Pins(rows::pin_columns(&rest.words())),
             "diff pin" => Lines::Pairs,
+            "series pin mapping" => Lines::Joints,
             _ => return false,
         };
         let component = self.file.components.last_mut().filter(|_| self.part == Part::Component);
@@ -366,6 +376,7 @@ impl Reader {
             | "power clamp reference"
             | "gnd clamp reference"
             | "ttgnd"
+            | "r series"
             | "ttpower" => Lines::Model,
             _ => return false,
         };
@@ -425,6 +436,7 @@ impl Reader {
             "power clamp reference" => &mut model.references[Model::POWER_CLAMP],
             "gnd clamp reference" => &mut model.references[Model::GROUND_CLAMP],
             "ttpower" => &mut model.transit[0],
+            "r series" => &mut model.resistance,
             _ => &mut model.transit[1],
         };
         *target = Some(values);

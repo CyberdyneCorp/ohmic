@@ -10,6 +10,7 @@
 
 mod buffer;
 mod file;
+mod pair;
 mod read;
 
 pub use buffer::{Behaviour, Buffers, Choice, Corner, Edges, Nodes, Shapes, Terminal};
@@ -17,6 +18,7 @@ pub use file::{
     Column, Component, File, LeftOut, Model, ModelKind, Pin, Ramp, Role, Selector, Sides, Spread,
     Table, Waveform,
 };
+pub use pair::{Joint, Pair};
 pub use read::read;
 
 /// A file that does not have the form it should have.

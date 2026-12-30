@@ -1083,6 +1083,28 @@ fn check_lists_what_is_in_an_ibis_file() {
 }
 
 #[test]
+fn check_lists_the_pairs_of_an_ibis_file() {
+    let good = ohmic(&["check", "crates/ohmic-ibis/tests/pairs.ibs"]);
+    assert_eq!(good.code, 0, "{}", good.stderr);
+    let words: Vec<String> = good
+        .stdout
+        .lines()
+        .map(|line| line.split_whitespace().collect::<Vec<_>>().join(" "))
+        .collect();
+    for row in [
+        "Pairs of Pairs",
+        "1 2 Output - -50 ps 0 s -100 ps",
+        "3 4 Input 150 mV - - -",
+        // `Vdiff_ac` replaces `vdiff`.
+        "6 5 I/O 300 mV 0 s 0 s 0 s",
+        "3 4 R100 100 Ohm",
+        "7 8 PARTS not only a resistor",
+    ] {
+        assert!(words.iter().any(|line| line == row), "{row}\n{}", good.stdout);
+    }
+}
+
+#[test]
 fn check_finds_mistakes_in_the_blocks_of_a_script() {
     let ran = with_deck(&["check", "-"], &scripted("", "if 1\nop"));
     assert_eq!(ran.code, 2);

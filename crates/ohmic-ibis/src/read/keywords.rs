@@ -37,7 +37,7 @@ const fn of_file(name: &'static str, effect: &'static str) -> Unused {
     Unused { name, place: Place::File, end: None, effect }
 }
 
-const SERIES: &str = "connections between two pins are left out";
+const SERIES: &str = "this part of a connection between two pins is left out";
 const TERMINATOR: &str = "this resistor or capacitor at the pin is left out";
 const SUPPLY: &str = "each buffer has ideal supplies of its own or the nodes of the netlist";
 const COUPLED: &str = "each pin has the resistance, inductance and capacitance of `[Package]` and \
@@ -47,7 +47,7 @@ const EMI: &str = "it is no part of a simulation";
 const TESTS: &str = "it only describes a test";
 
 /// All of them, from the list of keywords of IBIS 7.2.
-const UNUSED: [Unused; 46] = [
+const UNUSED: [Unused; 44] = [
     block(
         Place::Inside,
         "external model",
@@ -68,7 +68,10 @@ const UNUSED: [Unused; 46] = [
     ),
     inside("add submodel", "bus hold, dynamic clamps and other submodels are left out"),
     inside("driver schedule", "all stages of the output switch at once"),
-    inside("receiver thresholds", "the receiver uses `Vinl` and `Vinh`"),
+    inside(
+        "receiver thresholds",
+        "the receiver uses `Vinl` and `Vinh`, and one of a pair `Vdiff_ac`",
+    ),
     inside("external reference", "its voltage is left out"),
     inside("isso pu", GATE),
     inside("isso pd", GATE),
@@ -79,7 +82,6 @@ const UNUSED: [Unused; 46] = [
     inside("cac", TERMINATOR),
     inside("on", SERIES),
     inside("off", SERIES),
-    inside("r series", SERIES),
     inside("l series", SERIES),
     inside("rl series", SERIES),
     inside("c series", SERIES),
@@ -96,8 +98,7 @@ const UNUSED: [Unused; 46] = [
     inside("die supply pads", SUPPLY),
     inside("clock pins", EMI),
     inside("repeater pin", "equalisers and clock recovery are left out"),
-    inside("series pin mapping", SERIES),
-    inside("series switch groups", SERIES),
+    inside("series switch groups", "switches between two pins are left out"),
     block(
         Place::Inside,
         "node declarations",

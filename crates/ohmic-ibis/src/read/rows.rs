@@ -4,7 +4,7 @@ use super::keywords::is_for_tests;
 use super::line::{Line, Word, entry, number, slope, spread};
 use super::{Lines, Part, Reader};
 use crate::file::{ModelKind, Pin, Spread, Table};
-use crate::{MALFORMED, TOO_LARGE};
+use crate::{INCOMPLETE, Joint, MALFORMED, Pair, TOO_LARGE};
 
 /// The resistor of `[Ramp]` if a file names none.
 pub(super) const RAMP_LOAD: f64 = 50.0;
@@ -48,9 +48,11 @@ impl Reader {
             }
             Lines::Package => self.package(*first, values),
             Lines::Pins(columns) => self.pin(&words, columns, line),
-            Lines::Pairs => self.pair(&words),
+            Lines::Pairs => self.pair(&words, line),
+            Lines::Joints => self.joint(&words, line),
             Lines::Choices => self.choice(line, *first),
             Lines::Model => self.model_line(*first, values),
+            Lines::Thresholds => self.difference(*first, values),
             Lines::Specification => self.specification(*first, values),
             Lines::Capacitances => self.capacitance(*first, values),
             Lines::Table(table) => self.table_row(table, *first, values),
@@ -104,10 +106,56 @@ impl Reader {
         }
     }
 
-    fn pair(&mut self, words: &[Word<'_>]) {
-        let [first, second, ..] = words else { return self.unknown(words[0]) };
+    /// A line of `[Diff Pin]`. Its mistakes concern only those who use the pair.
+    fn pair(&mut self, words: &[Word<'_>], line: Line<'_>) {
+        let [first, second, values @ ..] = words else {
+            let message = "expected two pins, `vdiff` and `tdelay_typ`; this line is left out";
+            return self.report.warn(message, line.range());
+        };
+        if !matches!(values.len(), 2 | 4) {
+            let message = "a line of `[Diff Pin]` has four or six columns: two pins, `vdiff`, \
+                           `tdelay_typ`, and perhaps `tdelay_min` and `tdelay_max`; missing \
+                           values count as `NA`, and more are left out";
+            self.report.warn(message, line.range());
+        }
+        let mut numbers = [None; 4];
+        for (number, word) in numbers.iter_mut().zip(values) {
+            let value = entry(word.text);
+            if value.is_none() {
+                let message = format!("`{}` is no number of the standard", word.text);
+                self.report.error(INCOMPLETE, message, word.range());
+            }
+            *number = value.flatten();
+        }
+        let place = self.report.span(&line.range());
         if let Some(component) = self.file.components.last_mut() {
-            component.pairs.push([first.text.to_owned(), second.text.to_owned()]);
+            let pins = [first, second].map(|pin| pin.text.to_owned());
+            component.pairs.push(Pair::new(pins, numbers, place));
+        }
+    }
+
+    /// A line of `[Series Pin Mapping]`. The group in its fourth column is only of use for
+    /// switches.
+    fn joint(&mut self, words: &[Word<'_>], line: Line<'_>) {
+        let [first, second, model, ..] = words else {
+            let message = "expected two pins and the name of a model; this line is left out";
+            return self.report.warn(message, line.range());
+        };
+        let place = self.report.span(&line.range());
+        if let Some(component) = self.file.components.last_mut() {
+            let pins = [first, second].map(|pin| pin.text.to_owned());
+            component.joints.push(Joint { pins, model: model.text.to_owned(), place });
+        }
+    }
+
+    /// The one threshold of `[Receiver Thresholds]` that a pair needs.
+    fn difference(&mut self, name: Word<'_>, values: &[Word<'_>]) {
+        if !name.is("Vdiff_ac") {
+            return;
+        }
+        let value = self.single(name, values);
+        if let Some(model) = self.file.models.last_mut() {
+            model.difference = value.map(f64::abs);
         }
     }
 

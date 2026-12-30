@@ -1,0 +1,118 @@
+|  A made-up chip with pairs of pins for the tests.
+[IBIS Ver]       5.0
+[File Name]      pairs.ibs
+[File Rev]       1.0
+[Component]      Pairs
+[Manufacturer]   Test House
+[Package]
+R_pkg            100m        NA          NA
+L_pkg            2nH         NA          NA
+C_pkg            1pF         NA          NA
+[Pin]  signal_name   model_name   R_pin   L_pin   C_pin
+1      TX+           OUT
+2      TX-           OUT          200m    3nH     2pF
+3      RX+           IN
+4      RX-           IN
+5      IO+           BUS
+6      IO-           BUS
+7      CLK           OUT
+8      VCC           POWER
+9      T+            TRUE
+10     T-            TRUE
+11     W             WEAK
+[Diff Pin] inv_pin   vdiff   tdelay_typ tdelay_min tdelay_max
+1      2             NA      -50ps      0ns        -0.1ns
+3      4             150mV   NA
+6      5             NA      NA         NA         NA
+9      10            0.1     NA
+[Series Pin Mapping] pin_2   model_name function_table_group
+3      4             R100
+5      6             R100
+7      8             PARTS
+[Model Selector] BUS
+IO     Both directions
+OUT    Always on
+|
+[Model]          OUT
+Model_type       Output
+C_comp           2pF         NA          NA
+[Voltage Range]  2.5V        2.3V        2.7V
+[Pulldown]
+-2.5             -100m       -80m        -120m
+ 0.0              0           0           0
+ 5.0              100m        80m         120m
+[Pullup]
+-2.5              100m        80m         120m
+ 0.0              0           0           0
+ 5.0             -100m       -80m        -120m
+[Ramp]
+dV/dt_r          0.6/0.1n    0.5/0.2n    0.7/0.08n
+dV/dt_f          0.6/0.1n    0.5/0.2n    0.7/0.08n
+|
+[Model]          WEAK
+Model_type       Output
+Polarity         Inverting
+C_comp           1pF         NA          NA
+[Voltage Range]  2.5V        2.3V        2.7V
+[Pulldown]
+-2.5             -50m        NA          NA
+ 5.0              100m       NA          NA
+[Pullup]
+-2.5              50m        NA          NA
+ 5.0             -100m       NA          NA
+[Ramp]
+dV/dt_r          0.4/0.1n    NA          NA
+dV/dt_f          0.4/0.1n    NA          NA
+|
+[Model]          IO
+Model_type       I/O
+Vinl = 0.8V
+Vinh = 1.6V
+C_comp           2pF         NA          NA
+[Receiver Thresholds]
+Vcross_low = 0.9V
+Vcross_high = 1.5V
+Vdiff_ac = 300mV
+Vdiff_dc = 100mV
+Tdiffslew_ac = 0.5ns
+[Voltage Range]  2.5V        2.3V        2.7V
+[Pulldown]
+-2.5             -100m       -80m        -120m
+ 5.0              100m        80m         120m
+[Pullup]
+-2.5              100m        80m         120m
+ 5.0             -100m       -80m        -120m
+[Ramp]
+dV/dt_r          0.6/0.1n    0.5/0.2n    0.7/0.08n
+dV/dt_f          0.6/0.1n    0.5/0.2n    0.7/0.08n
+|
+[Model]          IN
+Model_type       Input
+Vinl = 0.8V
+Vinh = 1.6V
+C_comp           1pF         NA          NA
+[Voltage Range]  2.5V        2.3V        2.7V
+|
+[Model]          R100
+Model_type       Series
+[Voltage Range]  2.5V        2.3V        2.7V
+[R Series]       100ohm      90ohm       NA
+|
+[Model]          PARTS
+Model_type       Series
+[Voltage Range]  2.5V        2.3V        2.7V
+[R Series]       100ohm      NA          NA
+[C Series]       5pF         NA          NA
+|
+[Model]          TRUE
+Model_type       Output_diff
+[Voltage Range]  2.5V        2.3V        2.7V
+[Ramp]
+dV/dt_r          0.6/0.1n    NA          NA
+dV/dt_f          0.6/0.1n    NA          NA
+[External Model]
+Language SPICE
+Corner Typ driver.spi driver
+Ports A_signal_pos A_signal_neg my_drive
+[End External Model]
+[End]

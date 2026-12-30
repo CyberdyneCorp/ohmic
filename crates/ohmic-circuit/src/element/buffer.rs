@@ -237,7 +237,7 @@ impl Elaborator {
                     self.scopes.error(code::UNKNOWN_MODEL, message, span);
                     return None;
                 }
-                if self.tell(chip.about_pin(component, pin)) {
+                if self.tell(chip.about_pins(component, &[pin], None)) {
                     return None;
                 }
                 let model = self.chosen(file, &pin.model, model, span)?;
