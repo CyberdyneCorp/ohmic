@@ -70,7 +70,7 @@ We ran the test drawings of the three kits, written as netlists by Xschem 3.4.4 
 | GF180MCU | 59 | 58 | 50 | One lacks models. Eight capacitors run only in Ohmic |
 | SKY130 | 77 | 20 | 23 | 51 are parts of a library without models, or need cells that our copy lacks, and fail in both programs. One has a misspelt `.opton`, and one its models after `.end`; ngspice runs both. Four took longer than a minute, three of them in both programs |
 
-Where both programs run, the results agree to about 1e-4 of the largest value of each, but for currents below a nanoampere and the
+Where both programs run, the results mostly agree to 1e-4 of the largest value of each, but for currents of a few nanoamperes and less and the
 [known differences](differences-from-ngspice.md#different-results) of some diodes and of transistors that heat themselves. The parameters `p2 q2 p3 q3 sw_et isnoisy` of the
 resistors of SKY130 and `mult` of some of its parts have no effect, as in ngspice, and give warnings.
 
