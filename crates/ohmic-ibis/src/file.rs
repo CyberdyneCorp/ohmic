@@ -1,6 +1,8 @@
 //! What an IBIS file contains, as far as it is used.
 
-use ohmic_base::Span;
+use ohmic_base::{Diagnostic, Span};
+
+use crate::LEFT_OUT;
 
 /// One of the three columns of values.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -33,6 +35,16 @@ impl Spread {
     #[must_use]
     pub const fn constant(value: f64) -> Self {
         Self { typical: value, minimum: None, maximum: None }
+    }
+
+    /// Whether a column has a value of its own.
+    #[must_use]
+    pub const fn has(&self, column: Column) -> bool {
+        match column {
+            Column::Typical => true,
+            Column::Minimum => self.minimum.is_some(),
+            Column::Maximum => self.maximum.is_some(),
+        }
     }
 
     /// The value in a column, or the typical one if that has none.
@@ -80,6 +92,15 @@ pub struct LeftOut {
     pub place: Span,
 }
 
+impl LeftOut {
+    /// Tells the user.
+    #[must_use]
+    pub fn warning(&self) -> Diagnostic {
+        let message = format!("`[{}]` is not used: {}", self.keyword, self.effect);
+        Diagnostic::warning(LEFT_OUT, message, self.place)
+    }
+}
+
 /// Everything in a file.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct File {
@@ -123,13 +144,15 @@ pub struct Component {
     /// Who makes it.
     pub manufacturer: String,
     /// Resistance, inductance and capacitance of a pin that has no values of its own.
-    pub package: [Spread; 3],
+    pub package: [Option<Spread>; 3],
     /// Its pins.
     pub pins: Vec<Pin>,
     /// Names of pins that belong together, with the one that inverts second.
     pub pairs: Vec<[String; 2]>,
     /// What is not used.
     pub left_out: Vec<LeftOut>,
+    /// Where the keyword is that begins it.
+    pub title: Span,
     /// From its first to its last line.
     pub place: Span,
 }
@@ -144,7 +167,7 @@ impl Component {
     /// Resistance, inductance and capacitance of a pin.
     #[must_use]
     pub fn package_of(&self, pin: &Pin, column: Column) -> [f64; 3] {
-        let default = self.package.map(|part| part.at(column));
+        let default = self.package.map(|part| part.map_or(0.0, |part| part.at(column)));
         std::array::from_fn(|part| pin.package[part].unwrap_or(default[part]))
     }
 }

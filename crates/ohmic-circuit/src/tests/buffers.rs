@@ -158,6 +158,18 @@ fn two_voltages_at_a_supply_are_an_error() {
     let source = place(&(buffer("1", "") + "V1 vdd 0 3.3"));
     let wrong = messages(&source);
     assert!(wrong.contains(&"both `b1` and the source `v1` hold the node `vdd`".to_owned()));
+    // Other sources hold a node, too, and so do several in a row.
+    for (sources, name) in [
+        ("E1 vdd 0 a 0 1\nR1 a 0 1", "e1"),
+        ("B2 vdd 0 v={2+time}", "b2"),
+        ("V1 vdd a 0\nV2 a 0 3.5", "v1"),
+    ] {
+        let wrong = messages(&place(&(buffer("1", "") + sources)));
+        let expected = format!("both `b1` and the source `{name}` hold the node `vdd`");
+        assert!(wrong.contains(&expected), "{sources}: {wrong:?}");
+    }
+    let meter = place(&(buffer("1", "") + "V1 vdd a 0\nR1 a 0 1"));
+    assert!(!meter.diagnostics.iter().any(|found| found.severity == Severity::Error));
     let off = place(&(buffer("1", "power=off") + "V1 vdd 0 3.3"));
     assert!(!off.diagnostics.iter().any(|found| found.severity == Severity::Error));
 }
@@ -174,6 +186,30 @@ fn only_the_part_in_use_is_reported() {
     assert_eq!(left_out(&used), 1, "{:?}", messages(&used));
     let other = place("B1 vdd 0 y l file=parts/chip.ibs model=IN");
     assert_eq!(left_out(&other), 0, "{:?}", messages(&other));
+}
+
+#[test]
+fn keywords_without_effect_are_told_once_to_those_who_use_them() {
+    let told = |compiled: &Compiled, keyword: &str| {
+        let start = format!("`[{keyword}]` is not used: ");
+        messages(compiled).iter().filter(|text| text.starts_with(&start)).count()
+    };
+    let model = "file=parts/chip.ibs model=OUT";
+    let both = place(&format!("B1 vdd 0 y in 0 {model}\nB2 v2 0 z in 0 {model} typ=min"));
+    assert_eq!((told(&both, "Add Submodel"), told(&both, "Pin Mapping")), (1, 0));
+    let pins =
+        place("B1 vdd 0 y l file=parts/chip.ibs pin=1\nB2 vdd 0 z l file=parts/chip.ibs pin=1");
+    assert_eq!((told(&pins, "Add Submodel"), told(&pins, "Pin Mapping")), (0, 1));
+}
+
+#[test]
+fn two_pins_with_one_name_are_an_error_for_those_who_use_them() {
+    let chip = CHIP.replace("3      BUS", "2      BUS");
+    let errors = |pin: u8| {
+        let compiled = place_with(&format!("B1 vdd 0 y l file=parts/chip.ibs pin={pin}"), &chip);
+        messages(&compiled).iter().filter(|text| text.contains("already a pin")).count()
+    };
+    assert_eq!((errors(1), errors(2)), (0, 1));
 }
 
 #[test]

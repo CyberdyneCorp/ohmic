@@ -52,9 +52,8 @@ fn unused(file: &File) -> Vec<Diagnostic> {
         }
     }
     let warnings = counts.into_iter().map(|(one, count)| {
-        let places = if count > 1 { format!(" in {count} places") } else { String::new() };
-        let message = format!("`[{}]` is not used{places}: {}", one.keyword, one.effect);
-        Diagnostic::warning(ohmic_ibis::LEFT_OUT, message, one.place)
+        let warning = one.warning();
+        if count == 1 { warning } else { warning.with_help(format!("it is there {count} times")) }
     });
     warnings.collect()
 }

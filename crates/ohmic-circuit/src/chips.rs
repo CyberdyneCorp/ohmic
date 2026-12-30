@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use ohmic_base::{Diagnostic, Severity, SourceId, Span};
-use ohmic_ibis::{Behaviour, Choice, File, INCOMPLETE};
+use ohmic_ibis::{Behaviour, Choice, Component, File, INCOMPLETE, LeftOut, Model, Pin};
 use ohmic_syntax::{Arg, Card, Element, Node, Statement, Value, parse_blocks};
 
 /// The parameter with the name of the file.
@@ -64,10 +64,29 @@ impl Chips {
 
 impl Chip {
     /// What the reader has said about a part.
-    pub(crate) fn remarks(&self, place: Span) -> impl Iterator<Item = &Diagnostic> {
-        let is_inside = move |span: Span| span.start >= place.start && span.end <= place.end;
-        self.remarks.iter().filter(move |remark| is_inside(remark.span))
+    fn remarks(&self, place: Span) -> impl Iterator<Item = &Diagnostic> {
+        self.remarks.iter().filter(move |remark| contains(place, remark.span))
     }
+
+    /// What those have to know who use a model.
+    pub(crate) fn about_model(&self, model: &Model) -> Vec<Diagnostic> {
+        let left_out = model.left_out.iter().map(LeftOut::warning);
+        self.remarks(model.place).cloned().chain(left_out).collect()
+    }
+
+    /// What those have to know who use a pin: nothing about the other pins.
+    pub(crate) fn about_pin(&self, component: &Component, pin: &Pin) -> Vec<Diagnostic> {
+        let is_other = |remark: &Diagnostic| {
+            let mut others = component.pins.iter().filter(|other| other.name != pin.name);
+            others.any(|other| contains(other.place, remark.span))
+        };
+        let own = self.remarks(component.place).filter(|remark| !is_other(remark));
+        own.cloned().chain(component.left_out.iter().map(LeftOut::warning)).collect()
+    }
+}
+
+const fn contains(place: Span, span: Span) -> bool {
+    span.start >= place.start && span.end <= place.end
 }
 
 /// The name of the IBIS file of a buffer, and its place.

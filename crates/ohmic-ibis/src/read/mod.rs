@@ -6,6 +6,7 @@ mod line;
 mod report;
 mod rows;
 
+use std::collections::HashSet;
 use std::ops::Range;
 
 use ohmic_base::{Diagnostic, SourceId};
@@ -65,6 +66,10 @@ enum Lines {
 struct Reader {
     report: Report,
     file: File,
+    /// The names of the components, and those of the models and selectors.
+    names: [HashSet<String>; 2],
+    /// The keywords of the present component or model that may stand there only once.
+    seen: HashSet<String>,
     comment: char,
     part: Part,
     lines: Lines,
@@ -97,6 +102,8 @@ pub fn read(text: &str, source: SourceId) -> (File, Vec<Diagnostic>) {
     let mut reader = Reader {
         report: Report::new(text, source),
         file: File::default(),
+        names: Default::default(),
+        seen: HashSet::new(),
         comment: '|',
         part: Part::File,
         lines: Lines::None,
@@ -265,27 +272,24 @@ impl Reader {
 
     fn component(&mut self, rest: Line<'_>, word: Word<'_>) {
         let name = self.name(rest, word);
-        if self.file.component(&name).is_some() {
-            self.twice("component", &name, word);
-        }
+        self.begin(0, "component", &name, word);
         self.part = Part::Component;
         self.lines = Lines::Model;
         self.file.components.push(Component {
             name,
             manufacturer: String::new(),
-            package: [Spread::default(); 3],
+            package: [None; 3],
             pins: Vec::new(),
             pairs: Vec::new(),
             left_out: Vec::new(),
+            title: self.report.span(&word.range()),
             place: self.report.span(&word.range()),
         });
     }
 
     fn selector(&mut self, rest: Line<'_>, word: Word<'_>) {
         let name = self.name(rest, word);
-        if self.file.selector(&name).is_some() || self.file.model(&name).is_some() {
-            self.twice("model or selector", &name, word);
-        }
+        self.begin(1, "model or selector", &name, word);
         self.part = Part::Selector;
         self.lines = Lines::Choices;
         let place = self.report.span(&word.range());
@@ -294,17 +298,27 @@ impl Reader {
 
     fn model(&mut self, rest: Line<'_>, word: Word<'_>) {
         let name = self.name(rest, word);
-        if self.file.model(&name).is_some() || self.file.selector(&name).is_some() {
-            self.twice("model or selector", &name, word);
-        }
+        self.begin(1, "model or selector", &name, word);
         self.part = Part::Model;
         self.lines = Lines::Model;
         self.file.models.push(Model::new(name, self.report.span(&word.range())));
     }
 
-    fn twice(&mut self, what: &str, name: &str, word: Word<'_>) {
-        let message = format!("there is already a {what} `{name}`; the first one is used");
-        self.report.error(INCOMPLETE, message, word.range());
+    /// Notes the name of a new part.
+    fn begin(&mut self, kind: usize, what: &str, name: &str, word: Word<'_>) {
+        self.seen.clear();
+        if !self.names[kind].insert(name.to_owned()) {
+            let message = format!("there is already a {what} `{name}`; the first one is used");
+            self.report.error(INCOMPLETE, message, word.range());
+        }
+    }
+
+    /// Reports a keyword that its part has already.
+    fn only_once(&mut self, name: &str, word: Word<'_>) {
+        if !self.seen.insert(name.to_owned()) {
+            let message = format!("there is a second `[{}]` here; the last one is used", word.text);
+            self.report.warn(message, word.range());
+        }
     }
 
     /// Begins what a keyword of a component announces. Returns whether it is one.
@@ -319,6 +333,7 @@ impl Reader {
         let component = self.file.components.last_mut().filter(|_| self.part == Part::Component);
         match component {
             None => self.misplaced(word, "[Component]"),
+            Some(_) if name == "package" => self.only_once(name, word),
             Some(component) if name == "manufacturer" => {
                 rest.whole().text.clone_into(&mut component.manufacturer);
             }
@@ -359,6 +374,9 @@ impl Reader {
         if self.part != Part::Model {
             self.misplaced(word, "[Model]");
             return true;
+        }
+        if !matches!(lines, Lines::Waveform(_)) {
+            self.only_once(name, word);
         }
         let place = self.report.span(&word.range());
         let Some(model) = self.file.models.last_mut() else { return true };

@@ -141,6 +141,31 @@ fn data_that_look_wrong_give_a_warning() {
 }
 
 #[test]
+fn a_package_that_is_missing_is_told() {
+    let (code, line, message) = changed("L_pkg            5.0nH       4.0nH       6.0nH\n", "");
+    assert_eq!((code, line), (DOUBTFUL, 7));
+    assert!(message.contains("lacks `L_pkg`"), "{message}");
+}
+
+#[test]
+fn a_keyword_stands_once_in_its_part() {
+    let twice = "[Voltage Range]  5V NA NA\n[Ramp]\n";
+    let (code, line, message) = changed("[Ramp]\n", twice);
+    assert_eq!((code, line), (LEFT_OUT, 69));
+    assert!(message.contains("a second `[Voltage Range]`"), "{message}");
+}
+
+#[test]
+fn many_models_are_read_in_a_short_time() {
+    // Looking through all names for each new one took minutes.
+    let models: String = (0..100_000).map(|index| format!("[Model] m{index}\n")).collect();
+    let start = std::time::Instant::now();
+    let (file, _) = parse(&format!("[IBIS Ver] 5.0\n{models}[End]\n"));
+    assert_eq!(file.models.len(), 100_000);
+    assert!(start.elapsed().as_secs() < 10, "{:?}", start.elapsed());
+}
+
+#[test]
 fn another_comment_character_holds_from_its_line_on() {
     let text = CHIP.replacen("[File Rev]       1.0", "[Comment Char] #_char\n[File Rev] 1 # no", 1);
     let text = text.replace("\n|", "\n#");

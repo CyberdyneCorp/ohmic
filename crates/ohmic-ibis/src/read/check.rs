@@ -40,6 +40,18 @@ fn component(component: &Component, is_known: impl Fn(&str) -> bool, report: &mu
         let message = format!("the component `{}` has no pins", component.name);
         report.error_at(INCOMPLETE, message, component.place);
     }
+    let parts = component.package.iter().zip(["`R_pkg`", "`L_pkg`", "`C_pkg`"]);
+    let without: Vec<&str> =
+        parts.filter(|(part, _)| part.is_none()).map(|(_, name)| name).collect();
+    if !without.is_empty() {
+        let message = format!(
+            "the `[Package]` of the component `{}` lacks {}; pins without a value of their own \
+             have zero",
+            component.name,
+            without.join(", ")
+        );
+        report.warn_at(DOUBTFUL, message, component.title);
+    }
     let mut names = HashSet::new();
     for pin in &component.pins {
         if !names.insert(pin.name.as_str()) {

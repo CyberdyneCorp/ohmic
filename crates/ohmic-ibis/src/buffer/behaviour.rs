@@ -115,7 +115,8 @@ impl Behaviour {
     pub fn new(model: &Model, choice: Choice) -> Result<Self, String> {
         refuse(model)?;
         let column = choice.corner.column();
-        let mut remarks = missing(model, column);
+        let size = if model.is_capacitance_by_corner { column } else { choice.corner.size() };
+        let mut remarks = missing(model, column, size);
         let mut rails = [0.0; 4];
         for (table, rail) in rails.iter_mut().enumerate() {
             *rail = model.reference(table, column).unwrap_or(0.0);
@@ -134,9 +135,10 @@ impl Behaviour {
         };
         let curves = std::array::from_fn(|table| {
             let rows = model.tables[table].as_ref().filter(|_| is_used(table))?.points(column);
-            Some(Curve::new(&rows, model.is_over_supply(table)))
+            let is_clamp = table == Model::POWER_CLAMP || table == Model::GROUND_CLAMP;
+            let curve = if is_clamp { Curve::clamp } else { Curve::new };
+            Some(curve(&rows, model.is_over_supply(table)))
         });
-        let size = if model.is_capacitance_by_corner { column } else { choice.corner.size() };
         let to_rails = model.capacitances.map(|part| part.map_or(0.0, |part| part.at(size)));
         let is_split = model.capacitances.iter().any(Option::is_some);
         let whole = model.capacitance.filter(|_| !is_split);
@@ -239,6 +241,13 @@ impl Behaviour {
                     self.name
                 ));
             };
+            if !speed.has(column) {
+                remarks.push(format!(
+                    "the model `{}` has no `[Ramp]` for a {name} edge in this corner; the typical \
+                     one is used",
+                    self.name
+                ));
+            }
             fixtures.push(edges::ramp(self, rises, speed.at(column), ramp.load));
         } else {
             edges::compare(self, rises, &fixtures, remarks);
@@ -295,16 +304,31 @@ fn refuse(model: &Model) -> Result<(), String> {
     Err(format!("the model `{name}` {reason}"))
 }
 
-/// Names the tables without values for a corner, for which the typical ones stand.
-fn missing(model: &Model, column: Column) -> Vec<String> {
+/// Names what has no values for a corner, for which the typical ones stand. `size` is the column
+/// of the capacitance.
+fn missing(model: &Model, column: Column, size: Column) -> Vec<String> {
     let names = ["[Pullup]", "[Pulldown]", "[POWER Clamp]", "[GND Clamp]"];
     let tables =
         model.tables.iter().zip(names).filter_map(|(table, name)| Some((table.as_ref()?, name)));
     let rising = model.rising.iter().map(|one| (&one.table, "[Rising Waveform]"));
     let falling = model.falling.iter().map(|one| (&one.table, "[Falling Waveform]"));
     let all = tables.chain(rising).chain(falling);
-    let mut without: Vec<&str> =
-        all.filter(|(table, _)| !table.has(column)).map(|(_, name)| name).collect();
+    let references = [
+        "[Pullup Reference]",
+        "[Pulldown Reference]",
+        "[POWER Clamp Reference]",
+        "[GND Clamp Reference]",
+    ];
+    let references = model.references.iter().zip(references);
+    let voltages = std::iter::once((&model.supply, "[Voltage Range]")).chain(references);
+    let voltages = voltages.map(|(values, name)| (values, name, column));
+    let capacitances = std::iter::once(&model.capacitance).chain(&model.capacitances);
+    let values = voltages.chain(capacitances.map(|values| (values, "C_comp", size)));
+    let values = values.filter(|(values, _, column)| values.is_some_and(|one| !one.has(*column)));
+    let mut without: Vec<&str> = values
+        .map(|(_, name, _)| name)
+        .chain(all.filter(|(table, _)| !table.has(column)).map(|(_, name)| name))
+        .collect();
     without.dedup();
     if without.is_empty() {
         return Vec::new();
@@ -314,4 +338,39 @@ fn missing(model: &Model, column: Column) -> Vec<String> {
         "the model `{}` has no values for this corner in {what}; the typical ones are used there",
         model.name
     )]
+}
+
+#[cfg(test)]
+mod tests {
+    use ohmic_base::SourceId;
+
+    use super::*;
+
+    const CHIP: &str = include_str!("../../tests/chip.ibs");
+
+    fn behaviour(model: &str, choice: Choice) -> Behaviour {
+        let (file, _) = crate::read(CHIP, SourceId(0));
+        Behaviour::new(file.model(model).unwrap(), choice).unwrap()
+    }
+
+    #[test]
+    fn an_input_takes_no_current_between_its_rails() {
+        // The tables of both clamps end at their rails, 14 mA/V before that.
+        let input = behaviour("IN", Choice::default());
+        for v in [0.0, 1.0, 3.3] {
+            assert!(input.clamps(v).value.abs() < 1e-12, "{v} V: {:?}", input.clamps(v));
+        }
+        assert!(input.clamps(4.0).value > 5e-3 && input.clamps(-0.7).value < -5e-3);
+    }
+
+    #[test]
+    fn typical_values_in_another_corner_are_told() {
+        let corner = |corner| Choice { corner, ..Choice::default() };
+        assert_eq!(behaviour("OUT2", Choice::default()).remarks, Vec::<String>::new());
+        let found = behaviour("OUT2", corner(Corner::Minimum)).remarks;
+        assert_eq!(found.len(), 3, "{found:?}");
+        assert!(found[0].contains("in `[Voltage Range]`, `C_comp`, `[Pulldown]`"), "{found:?}");
+        assert!(found[1].contains("no `[Ramp]` for a rising edge"), "{found:?}");
+        assert_eq!(behaviour("IN", corner(Corner::Typical)).remarks.len(), 0);
+    }
 }

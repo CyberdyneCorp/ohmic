@@ -151,6 +151,8 @@ pub(crate) struct Elaborator {
     pub(crate) overlays: Overlays,
     /// The models of IBIS files that elements use.
     pub(crate) behaviours: Behaviours,
+    /// What has been said about IBIS files.
+    pub(crate) told: HashSet<(Span, String)>,
     /// The nodes that buffers hold.
     pub(crate) supplies: Vec<Supply>,
     /// The resistors and capacitors that a reduction may take away.
@@ -208,6 +210,7 @@ impl Elaborator {
             shown: Shown::default(),
             overlays: Overlays::default(),
             behaviours: Behaviours::default(),
+            told: HashSet::new(),
             supplies: Vec::new(),
             shrink: Shrink::default(),
             depth: 0,

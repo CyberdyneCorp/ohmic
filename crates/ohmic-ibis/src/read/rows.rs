@@ -71,7 +71,7 @@ impl Reader {
         };
         let Some(values) = self.spread(values, name) else { return };
         if let Some(component) = self.file.components.last_mut() {
-            component.package[part] = values;
+            component.package[part] = Some(values);
         }
     }
 

@@ -1,8 +1,9 @@
 //! `B` with `file=`: buffers of chips after an IBIS file.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
-use ohmic_base::{Severity, Span, Unknown};
+use ohmic_base::{Diagnostic, Severity, Span, Unknown};
 use ohmic_device::outside::COPIES;
 use ohmic_device::{ElementKind, Layout, ModelCard, ParamSet, ParamValue};
 use ohmic_ibis::{
@@ -220,6 +221,9 @@ impl Elaborator {
                     self.scopes.error(code::UNKNOWN_MODEL, message, span);
                     return None;
                 }
+                if self.tell(chip.about_pin(component, pin)) {
+                    return None;
+                }
                 let model = self.chosen(file, &pin.model, model, span)?;
                 Some(Part { model, package: component.package_of(pin, corner.column()) })
             }
@@ -318,14 +322,7 @@ impl Elaborator {
         if let Some(known) = self.behaviours.get(&key) {
             return known.clone();
         }
-        let is_first =
-            !self.behaviours.keys().any(|(source, name, _)| (source, name) == (&key.0, &key.1));
-        let mut has_error = false;
-        for remark in chip.remarks(model.place).filter(|_| is_first) {
-            has_error |= remark.severity == Severity::Error;
-            self.scopes.reports.push(remark.clone());
-        }
-        let behaviour = if has_error {
+        let behaviour = if self.tell(chip.about_model(model)) {
             None
         } else {
             match Behaviour::new(model, choice) {
@@ -341,6 +338,17 @@ impl Elaborator {
         }
         self.behaviours.insert(key, behaviour.clone());
         behaviour
+    }
+
+    /// Reports what is said about a file, each message once. Returns whether there is an error.
+    fn tell(&mut self, remarks: Vec<Diagnostic>) -> bool {
+        let has_error = remarks.iter().any(|remark| remark.severity == Severity::Error);
+        for remark in remarks {
+            if self.told.insert((remark.span, remark.message.clone())) {
+                self.scopes.reports.push(remark);
+            }
+        }
+        has_error
     }
 
     /// Compares `buffer=type` with the type of the model.
@@ -427,8 +435,8 @@ impl Elaborator {
     pub(crate) fn check_supplies(&mut self) {
         const HELP: &str = "with `power=off` a buffer takes its supplies from the circuit";
         let supplies = std::mem::take(&mut self.supplies);
-        let mut first: std::collections::HashMap<Unknown, &Supply> =
-            std::collections::HashMap::new();
+        let sources = if supplies.is_empty() { HashMap::new() } else { self.held_by_sources() };
+        let mut first: HashMap<Unknown, &Supply> = HashMap::new();
         for supply in &supplies {
             let other = *first.entry(supply.node).or_insert(supply);
             let node = self.layout.name(supply.node).to_owned();
@@ -441,7 +449,7 @@ impl Elaborator {
                     "`{}` holds the node `{node}` at {} V, and `{}` at {} V",
                     supply.name, supply.volts, other.name, other.volts
                 )
-            } else if let Some(source) = self.source_at(supply.node) {
+            } else if let Some(source) = sources.get(&supply.node) {
                 format!("both `{}` and the source `{source}` hold the node `{node}`", supply.name)
             } else {
                 continue;
@@ -451,16 +459,42 @@ impl Elaborator {
         }
     }
 
-    /// A voltage source from a node to ground.
-    fn source_at(&self, node: Unknown) -> Option<&str> {
-        let is_source = |spec: &&ohmic_device::ElementSpec| {
-            matches!(spec.kind, ElementKind::VoltageSource(_))
-                && spec.terminals.contains(&node)
-                && spec.terminals.iter().any(|node| node.is_ground())
-        };
-        let mut specs = self.drafts.iter().map(|draft| &draft.spec);
-        specs.find(is_source).filter(|_| !node.is_ground()).map(|spec| spec.name.as_str())
+    /// The nodes that ideal sources connect with ground, directly or one after the other, each
+    /// with the name of a source at it.
+    fn held_by_sources(&self) -> HashMap<Unknown, String> {
+        let mut beside: HashMap<Unknown, Vec<(Unknown, &str)>> = HashMap::new();
+        for spec in
+            self.drafts.iter().map(|draft| &draft.spec).filter(|spec| sets_voltage(&spec.kind))
+        {
+            let [a, b, ..] = spec.terminals[..] else { continue };
+            beside.entry(a).or_default().push((b, &spec.name));
+            beside.entry(b).or_default().push((a, &spec.name));
+        }
+        let mut held = HashMap::new();
+        let mut open = vec![Unknown::GROUND];
+        while let Some(node) = open.pop() {
+            for (next, name) in beside.remove(&node).unwrap_or_default() {
+                if !next.is_ground() && !held.contains_key(&next) {
+                    held.insert(next, name.to_owned());
+                    open.push(next);
+                }
+            }
+        }
+        held
     }
+}
+
+/// Whether an element holds the voltage between its first two nodes.
+const fn sets_voltage(kind: &ElementKind) -> bool {
+    matches!(
+        kind,
+        ElementKind::VoltageSource(_)
+            | ElementKind::Vcvs { .. }
+            | ElementKind::Ccvs { .. }
+            | ElementKind::BehavioralVoltage(_)
+            | ElementKind::Response { current: false, .. }
+            | ElementKind::Laplace { current: false, .. }
+    )
 }
 
 /// The place of a name. Without an exact one, small and capital letters are the same, as in the

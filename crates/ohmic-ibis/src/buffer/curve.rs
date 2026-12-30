@@ -9,6 +9,8 @@ const APART: f64 = 1e-6;
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Curve {
     points: Vec<(f64, f64)>,
+    /// Whether the current stays the same below the first point, and above the last one.
+    is_flat: [bool; 2],
 }
 
 impl Curve {
@@ -28,7 +30,14 @@ impl Curve {
         } else {
             rows.iter().for_each(|(v, i)| add(*v, *i));
         }
-        Self { points }
+        Self { points, is_flat: [false; 2] }
+    }
+
+    /// The table of a clamp. The standard lets that of the supply end at its rail, where the
+    /// clamp blocks. The last line must not go on from there through the range of the signal, so
+    /// the current stays the same on this side.
+    pub(crate) fn clamp(rows: &[(f64, f64)], over_supply: bool) -> Self {
+        Self { is_flat: [over_supply, !over_supply], ..Self::new(rows, over_supply) }
     }
 
     /// The current with its derivative by the voltage. Beyond the table the last line goes on,
@@ -47,7 +56,8 @@ impl Curve {
         };
         let slope = (to.1 - from.1) / (to.0 - from.0);
         let is_outside = next == 0 || next > last;
-        if is_outside && slope < 0.0 {
+        let is_flat = self.is_flat[usize::from(next > 0)];
+        if is_outside && (slope < 0.0 || is_flat) {
             return Dual::constant(if next == 0 { from.1 } else { to.1 });
         }
         // From the nearer end, so that the current at a point is that of the table.
@@ -90,6 +100,17 @@ mod tests {
         let curve = Curve::new(&[(-1.0, 0.1), (0.0, 0.0), (1.0, -0.05)], true);
         assert_eq!(pair(&curve, -1.0), (-0.05, 0.05));
         assert_eq!(pair(&curve, 1.0), (0.1, 0.1));
+    }
+
+    #[test]
+    fn a_clamp_blocks_beyond_the_end_of_its_table() {
+        // From the rail to 1 V above it, as the standard demands for the clamp to the supply.
+        let power = Curve::clamp(&[(-1.0, 0.1), (-0.1, 0.002), (0.0, 0.0)], true);
+        assert_eq!(pair(&power, -3.3), (0.0, 0.0));
+        assert!((pair(&power, 0.05).0 - 0.001).abs() < 1e-12 && pair(&power, 2.0).0 > 0.2);
+        let ground = Curve::clamp(&[(-1.0, -0.1), (-0.1, -0.002), (0.0, 0.0)], false);
+        assert_eq!(pair(&ground, 3.3), (0.0, 0.0));
+        assert!(pair(&ground, -2.0).0 < -0.2);
     }
 
     #[test]
