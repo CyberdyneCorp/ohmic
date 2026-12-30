@@ -248,6 +248,30 @@ proptest! {
         check(&assemble(nodes, &elements, leakage))?;
     }
 
+    /// A refactorisation leaves out what has not changed. The solution has to have the same bits
+    /// as after one that computes everything, which the first one with new pivots does.
+    #[test]
+    fn unchanged_columns_stay_exact(
+        (nodes, elements) in circuit(),
+        changes in prop::collection::vec((any::<Index>(), 0.3..3.0_f64), 1..4),
+    ) {
+        let before = assemble(nodes, &elements, 1e-3);
+        let mut after = before.values.clone();
+        for (index, factor) in changes {
+            after[index.index(before.values.len())] *= factor;
+        }
+        let mut partial = Lu::new(&before.pattern).unwrap();
+        prop_assume!(partial.factor(&before.values).is_ok());
+        let mut complete = partial.clone();
+        partial.factor(&before.values).unwrap();
+        prop_assert_eq!(partial.factor(&after).is_ok(), complete.factor(&after).is_ok());
+        prop_assume!(partial.is_factored());
+        let [mut x, mut y] = [right_hand_side(before.pattern.size), right_hand_side(before.pattern.size)];
+        partial.solve(&mut x);
+        complete.solve(&mut y);
+        prop_assert_eq!(x, y);
+    }
+
     #[test]
     fn small_signal_circuits((nodes, elements) in circuit(), omega in 1e-3..1e6_f64) {
         check(&small_signal(nodes, &elements, omega))?;

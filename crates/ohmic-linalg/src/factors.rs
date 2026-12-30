@@ -10,6 +10,12 @@ use crate::symbolic::Symbolic;
 /// for which the ordering was computed.
 pub(crate) const PIVOT_THRESHOLD: f64 = 1e-3;
 
+/// The same for a pivot that a refactorisation finds in its place. With one limit for both, a
+/// pivot just above it would be given up at the next small change, and others taken that are no
+/// better. A node that a milliohm ties to its neighbour, itself behind ohms, has such pivots.
+/// [`GROWTH_LIMIT`] watches over the accuracy.
+const REUSE_THRESHOLD: f64 = 1e-4;
+
 /// How much larger than the original entries of a column the terms of its
 /// elimination may become before the factors are distrusted. Rounding errors
 /// grow by the same factor, so this gives up at most four of sixteen digits.
@@ -112,6 +118,60 @@ pub(crate) struct Factors<T> {
     pub(crate) scratch: Scratch<T>,
     /// Column growth above which a refactorisation is rejected.
     pub(crate) growth_limit: f64,
+    pub(crate) previous: Previous<T>,
+}
+
+/// What the last refactorisation was made of, so that the next one can leave out every column
+/// for which nothing has changed. Its results are the same to the last bit.
+#[derive(Clone, Debug)]
+pub(crate) struct Previous<T> {
+    /// The values of the matrix, or nothing if the factors come from elsewhere.
+    values: Vec<T>,
+    /// Whether the scale factor of a row is another one than then.
+    is_rescaled: Vec<bool>,
+    /// Whether this refactorisation has computed a column again.
+    is_new: Vec<bool>,
+    /// Columns that refactorisations have computed again.
+    pub(crate) recomputed: u64,
+}
+
+impl<T: Scalar> Previous<T> {
+    fn new(size: usize) -> Self {
+        Self {
+            values: Vec::new(),
+            is_rescaled: vec![false; size],
+            is_new: vec![false; size],
+            recomputed: 0,
+        }
+    }
+
+    /// Makes the next refactorisation compute all columns.
+    pub(crate) fn forget(&mut self) {
+        self.values.clear();
+    }
+
+    /// Decides whether a column has to be computed again: if one of its own entries, whose
+    /// rows are `rows`, has changed, or one of the columns that are applied to it, `sources`.
+    fn concerns(
+        &mut self,
+        column: usize,
+        input: Input<'_, T>,
+        rows: &[u32],
+        sources: &[u32],
+    ) -> bool {
+        let Input { symbolic, values } = input;
+        let inside = symbolic.inside_starts[column]..symbolic.entry_starts[column + 1];
+        let mut entries = symbolic.sources[inside.clone()].iter().zip(&rows[inside]);
+        let is_new = self.values.is_empty()
+            || entries.any(|(&source, &row)| {
+                values[source as usize] != self.values[source as usize]
+                    || self.is_rescaled[row as usize]
+            })
+            || sources.iter().any(|&source| self.is_new[source as usize]);
+        self.is_new[column] = is_new;
+        self.recomputed += u64::from(is_new);
+        is_new
+    }
 }
 
 impl<T: Scalar> Factors<T> {
@@ -131,6 +191,7 @@ impl<T: Scalar> Factors<T> {
             row_peaks: vec![0.0; size],
             scratch: Scratch::new(size),
             growth_limit: GROWTH_LIMIT,
+            previous: Previous::new(size),
         }
     }
 
@@ -151,8 +212,11 @@ impl<T: Scalar> Factors<T> {
             let entry = bad.unwrap_or(0);
             return Err(symbolic.entry_starts.partition_point(|&start| start <= entry) - 1);
         }
-        for (scale, &peak) in self.scale.iter_mut().zip(&self.row_peaks) {
-            *scale = power_of_two_reciprocal(peak);
+        let marks = self.previous.is_rescaled.iter_mut();
+        for ((scale, &peak), is_rescaled) in self.scale.iter_mut().zip(&self.row_peaks).zip(marks) {
+            let new = power_of_two_reciprocal(peak);
+            *is_rescaled = new != *scale;
+            *scale = new;
         }
         Ok(())
     }
@@ -160,13 +224,18 @@ impl<T: Scalar> Factors<T> {
     /// Recomputes the factors for new values with the stored pivots.
     ///
     /// `work` must be zero and is left zero. Returns whether the factors are
-    /// accurate; if not, they must not be used.
+    /// accurate; if not, they must not be used, and new pivots have to be chosen.
     pub(crate) fn refactor(&mut self, symbolic: &Symbolic, values: &[T], work: &mut [T]) -> bool {
+        let input = Input { symbolic, values };
         self.refresh_above(symbolic, values);
         for range in symbolic.block_starts.windows(2) {
             for column in range[0]..range[1] {
+                let sources = self.upper.starts[column]..self.upper.starts[column + 1];
+                let sources = &self.upper.rows[sources];
+                if !self.previous.concerns(column, input, &self.entry_rows, sources) {
+                    continue;
+                }
                 let mut original = 0.0;
-                let input = Input { symbolic, values };
                 for (row, value) in input.inside(column, &self.entry_rows, &self.scale) {
                     work[row] = value;
                     original = larger(original, magnitude(value));
@@ -174,7 +243,7 @@ impl<T: Scalar> Factors<T> {
                 let is_last = column + 1 == range[1];
                 let accepted = match self.eliminate(column, work, original, is_last) {
                     Pivot::Clear => true,
-                    Pivot::Suspicious => !self.pivot_is_noise(input, range[0], column),
+                    Pivot::Suspicious => !self.pivot_is_noise(input, column),
                     Pivot::Rejected => false,
                 };
                 if !accepted {
@@ -183,6 +252,8 @@ impl<T: Scalar> Factors<T> {
                 }
             }
         }
+        self.previous.values.clear();
+        self.previous.values.extend_from_slice(values);
         true
     }
 
@@ -210,7 +281,7 @@ impl<T: Scalar> Factors<T> {
         peak = larger(peak, candidates);
         // Written so that a NaN anywhere fails.
         let accepted = pivot_size >= f64::MIN_POSITIVE
-            && pivot_size >= PIVOT_THRESHOLD * candidates
+            && pivot_size >= REUSE_THRESHOLD * candidates
             && peak <= self.growth_limit * original;
         if !accepted {
             return Pivot::Rejected;
@@ -224,13 +295,13 @@ impl<T: Scalar> Factors<T> {
         if is_suspicious::<T>(pivot_size, peak, is_last) { Pivot::Suspicious } else { Pivot::Clear }
     }
 
-    fn pivot_is_noise(&mut self, input: Input<'_, T>, start: usize, column: usize) -> bool {
+    fn pivot_is_noise(&mut self, input: Input<'_, T>, column: usize) -> bool {
         let finished = Finished {
             lower: &self.lower,
             upper: &self.upper,
             inverse_pivots: &self.inverse_pivots,
-            start,
             row_of: |position| position,
+            pivot_in: |row| (row < column).then_some(row),
         };
         // Inverting back is exact enough here.
         let size = magnitude(self.inverse_pivots[column].inverse());

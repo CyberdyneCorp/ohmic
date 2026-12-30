@@ -183,8 +183,11 @@ impl<T: Scalar> Elimination<T> {
             lower: &factors.lower,
             upper: &factors.upper,
             inverse_pivots: &factors.inverse_pivots,
-            start: block.start,
             row_of: |position| self.pivot_row[position] as usize,
+            pivot_in: |row| {
+                let pivot = self.pivot_of[row];
+                (pivot != NONE).then_some(pivot as usize)
+            },
         };
         let (scratch, scale) = (&mut factors.scratch, &factors.scale);
         let noise = |row: u32| {

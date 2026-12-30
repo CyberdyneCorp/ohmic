@@ -29,6 +29,8 @@ pub struct LuStats {
     pub full_factorizations: u64,
     /// Factorisations that reused the previous pivots.
     pub refactorizations: u64,
+    /// Columns that these have computed. They leave out every column that would stay the same.
+    pub recomputed_columns: u64,
 }
 
 /// A sparse LU solver for one pattern.
@@ -173,6 +175,7 @@ impl<T: Scalar> Lu<T> {
         };
         if let State::Ready(solver) = &self.state {
             let starts = &solver.orders.diagonal.block_starts;
+            stats.recomputed_columns = solver.factors.previous.recomputed;
             stats.blocks = starts.len() - 1;
             stats.largest_block = starts.windows(2).map(|r| r[1] - r[0]).max().unwrap_or(0);
             let Factors { lower, upper, above, .. } = &solver.factors;
@@ -200,6 +203,7 @@ impl<T: Scalar> Solver<T> {
     /// Chooses new pivots.
     fn factor_fully(&mut self, values: &[T], work: &mut [T]) -> Result<(), LinalgError> {
         self.has_pivots = false;
+        self.factors.previous.forget();
         match self.choose_pivots(values, work) {
             Ok(growth) => {
                 let is_unavoidable = growth > GROWTH_LIMIT;
