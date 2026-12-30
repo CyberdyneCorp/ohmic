@@ -16,7 +16,7 @@ the crates. All crates have the same version.
 
 ### Changed
 
-- A voltage or current source with a second DC value, as KiCad writes `DC dc 0`, runs. Messages explain other lines that KiCad exports wrongly.
+- A voltage or current source with the word `DC` twice, as KiCad writes `DC dc 0`, runs. Messages explain other lines that KiCad exports wrongly.
 - MOSFETs of level 7 are BSIM3 in the dialect `pspice`.
 
 ### Fixed

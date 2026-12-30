@@ -103,6 +103,7 @@ ohmic netlist board.kicad_sch -o board.cir
 ```
 
 The first command simulates the drawing. The second one only lists errors and warnings. The third one writes the netlist that Ohmic makes of it, without `-o` on the screen.
+In another folder than the drawing, the netlist names the libraries of symbols by their whole path. Files that a text of the drawing includes keep the name that they have there.
 `ohmic sweep` takes a drawing, too. Give the file of the first sheet, which has the name of the project. Look at the results with `ohmic plot board.raw`, in another program
 for raw files of ngspice, or as a table with `-o board.csv`.
 
