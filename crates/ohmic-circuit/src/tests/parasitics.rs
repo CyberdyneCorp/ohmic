@@ -332,6 +332,35 @@ fn an_input_at_the_supply_does_not_miss_the_pins_of_the_supply() {
     assert!(messages(&compiled).iter().any(|one| one.starts_with("the pin `a` of `xdut.x1`")));
 }
 
+/// Each file is for its own instance: a net that one lacks can be in another, and what is outside
+/// of all instances belongs to the test bench.
+#[test]
+fn a_pin_is_missed_in_the_file_of_its_instance() {
+    let deck = "V1 vdd 0 1\nV2 in 0 1\nXa in link vdd pair\nXb link out vdd pair\n\
+        Xload link more vdd inv\nMload link link 0 0 n\n\
+        .subckt pair a z vp\nX1 a mid vp inv\nX2 mid z vp inv\n.ends\n\
+        .subckt inv a z vp\nMp z a vp vp p\nMn z a 0 0 n\n.ends\n.model n nmos\n\
+        .model p pmos\n.parasitics net instance=xa\n.parasitics net instance=xb";
+    let file = "*SPEF \"IEEE 1481-1998\"\n*DIVIDER /\n*DELIMITER :\n*C_UNIT 1 FF\n\
+        *R_UNIT 1 OHM\n*D_NET a 3\n*CONN\n*P a I\n*I 1:PIN I\n*CAP\n1 1:PIN 3\n*RES\n\
+        1 a 1:PIN 10\n*END\n";
+    assert_eq!(messages(&lay(deck, &file.replace("PIN", "a"))), [""; 0]);
+    let found = messages(&lay(deck, &file.replace("PIN", "b"))).join("\n");
+    for (instance, net) in [("xa", "in"), ("xb", "link")] {
+        let expected = format!(
+            "the pin `a` of `{instance}.x1` is not in the file, and stays at the ideal node of \
+             `{net}`"
+        );
+        assert!(found.contains(&expected), "{found}");
+    }
+    assert!(!found.contains("load"), "{found}");
+    // A global supply is in no file either.
+    let deck = "V1 vdd 0 1\n.global vdd\nXdut vdd out one\n.subckt one a z\nX1 a z vdd inv\n\
+        .ends\n.subckt inv a z vp\nMp z a vp vp p\nMn z a 0 0 n\n.ends\n.model n nmos\n\
+        .model p pmos\n.parasitics net instance=xdut";
+    assert_eq!(messages(&lay(deck, &file.replace("PIN", "a"))), [""; 0]);
+}
+
 /// The form of OpenRCX: a map with escaped brackets and dollars, coupling in both nets, and
 /// places of the pins and nodes.
 #[test]

@@ -20,7 +20,7 @@ the crates. All crates have the same version.
 
 - The delays of an exclusive or for any state have a table for each direction in Liberty files. With one for both, OpenSTA gave edges the delay of the slower direction.
 - `default_fanout_load` of Liberty files is 1. OpenSTA warned about 0.
-- `.parasitics` no longer reports every supply pin when the test bench ties an input of the block to the supply.
+- `.parasitics` no longer reports every supply pin when the test bench ties an input of the block to the supply or the supply is a `.global` node, nor transistors and instances outside of `instance`.
 
 ## 0.2.0
 

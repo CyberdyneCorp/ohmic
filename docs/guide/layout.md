@@ -110,7 +110,8 @@ and instances, and those of resistors, capacitors and inductors inside of instan
 | The file does not have a pin of the netlist | It stays at the node with the name of the net |
 | No resistor joins a pin with its net | It stays there, too |
 
-If the test bench ties an input of the block to a supply, pins at that node are not reported: files such as those of OpenRCX leave the supplies out, and nothing tells which of the two a pin belongs to.
+With `instance`, transistors and instances outside of the block belong to the test bench as well. Pins of the block at a node of `.global`, or at a port that is not in the file, are not reported,
+because files such as those of OpenRCX leave the supplies out. If the test bench ties an input to a supply, this holds for the pins of this input, too: nothing tells which of the two a pin belongs to.
 
 A transistor that the layout divides into fingers, with pins such as `M1@2:d`, does not fit the single one of the schematic. Such a file runs as a netlist of its own when it is DSPF.
 
