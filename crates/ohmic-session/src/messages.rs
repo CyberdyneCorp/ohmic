@@ -1,28 +1,29 @@
-//! What there is to say about a specification and its netlist.
+//! What there is to say about a file of statements, such as a specification, and its netlist.
 
 use std::path::PathBuf;
 
 use ohmic_base::{Diagnostic, Severity, SourceId, Span};
 use ohmic_circuit::{Loaded, SourceFile};
 use ohmic_syntax::Card;
-
-use super::file::SPECIFICATION;
+use ohmic_syntax::settings::MAIN_SOURCE;
 
 /// The name that the compiler gives to statements which are added to a netlist.
 const ADDED: &str = "<script>";
 
-/// Errors and warnings, with the texts that they are about. The first text is the
-/// specification.
+/// Errors and warnings, with the texts that they are about. The first text is
+/// the file itself, such as a specification.
 #[derive(Clone, Debug, Default)]
 pub struct Messages {
     /// The messages. Each place refers to one of `sources`.
     pub diagnostics: Vec<Diagnostic>,
-    /// The specification, the netlist, and all files that it reads. One can be there twice.
+    /// The file, its netlist, and all files that it reads. One can be there twice.
     pub sources: Vec<SourceFile>,
 }
 
 impl Messages {
-    pub(super) fn new(path: PathBuf, text: String, diagnostics: Vec<Diagnostic>) -> Self {
+    /// Messages about the file itself.
+    #[must_use]
+    pub fn new(path: PathBuf, text: String, diagnostics: Vec<Diagnostic>) -> Self {
         Self { diagnostics, sources: vec![SourceFile { path, text }] }
     }
 
@@ -33,8 +34,8 @@ impl Messages {
     }
 
     /// Adds what was said about the netlist, unless it is known already. `measures` are the
-    /// statements that the specification has added to it.
-    pub(super) fn add(&mut self, loaded: Loaded, measures: &[Card]) {
+    /// statements that the file has added to it.
+    pub fn add(&mut self, loaded: Loaded, measures: &[Card]) {
         let Loaded { diagnostics, sources, .. } = loaded;
         let first = self.sources.len();
         let added = sources.iter().rposition(|source| source.path.as_os_str() == ADDED);
@@ -79,5 +80,5 @@ fn place_in(measures: &[Card], text: &str, span: Span) -> Span {
         }
         start = end + 1;
     }
-    Span::new(SPECIFICATION, 0, 0)
+    Span::new(MAIN_SOURCE, 0, 0)
 }

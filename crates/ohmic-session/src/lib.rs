@@ -68,6 +68,7 @@ mod fourier;
 mod hidden;
 mod keep;
 mod measures;
+mod messages;
 mod points;
 mod select;
 mod variation;
@@ -96,6 +97,7 @@ use keep::{KeepSink, Names};
 pub use batch::{AnalysisOutcome, BatchObserver, BatchSettings, PointOutcome};
 pub use derived::RowReader;
 pub use fourier::FourierOutcome;
+pub use messages::Messages;
 pub use ohmic_circuit::context::{
     self, LoadContext, LoadLimits, ModelCache, ModelLimits, ModuleLimits, NetlistFiles,
     with_variables,

@@ -35,7 +35,6 @@
 mod binomial;
 mod file;
 mod limit;
-mod messages;
 mod plan;
 mod report;
 mod run;
@@ -45,10 +44,11 @@ mod tally;
 use std::path::{Path, PathBuf};
 
 use ohmic_base::{Diagnostic, SimError, SimResult, Span};
+use ohmic_syntax::settings::{BAD_STATEMENT, MAIN_SOURCE};
 
+pub use crate::messages::Messages;
 pub use binomial::Interval;
 pub use limit::{Bounds, Finding, with_unit};
-pub use messages::Messages;
 pub use plan::{Condition, Requirement};
 pub use report::{Failure, LimitReport, Report, WorstPoint, Yield};
 pub use run::{Point, Selection, VerifySettings, Watch};
@@ -56,7 +56,7 @@ pub use sampling::{Sampling, Stop, Verdict};
 pub use tally::{Tally, Worst};
 
 use crate::{Changes, LoadContext, Session, Variation, decode};
-use file::{BAD_STATEMENT, Document, SPECIFICATION};
+use file::Document;
 
 /// The text of a specification, read but not yet compared with its netlist.
 #[derive(Clone, Debug)]
@@ -82,7 +82,7 @@ impl Specification {
             return Err(Messages::new(path, text, problems));
         }
         let folder = path.parent().unwrap_or(Path::new(""));
-        let netlist = folder.join(document.netlist.as_deref().unwrap_or_default());
+        let netlist = folder.join(document.netlist.as_ref().map_or("", |file| &file.path));
         Ok(Self { path, text, document, netlist })
     }
 
@@ -119,7 +119,10 @@ impl Specification {
                 return refuse(messages, vec![at_start(message)]);
             }
         };
-        let context = LoadContext { dialect: context.dialect.or(document.dialect), ..context };
+        let context = LoadContext {
+            dialect: context.dialect.or(document.netlist.as_ref().and_then(|file| file.dialect)),
+            ..context
+        };
         let statements = document.measures.iter().map(|card| card.text().to_owned()).collect();
         let changes = Changes { statements, ..Changes::default() };
         let (session, mut loaded) =
@@ -162,7 +165,7 @@ fn check_corners(
 ) -> Vec<Diagnostic> {
     let mut problems = Vec::new();
     for corner in &document.corners {
-        let (compiled, loaded) = session.at(&corner.variation());
+        let (compiled, loaded) = session.at(&Variation::of_corner(corner));
         if let Err(error) = compiled {
             let message = format!("the corner `{}` does not work: {error}", corner.name);
             problems.push(Diagnostic::error(BAD_STATEMENT, message, corner.span));
@@ -175,7 +178,7 @@ fn check_corners(
 }
 
 fn at_start(message: String) -> Diagnostic {
-    Diagnostic::error(BAD_STATEMENT, message, Span::new(SPECIFICATION, 0, 0))
+    Diagnostic::error(BAD_STATEMENT, message, Span::new(MAIN_SOURCE, 0, 0))
 }
 
 fn refuse(mut messages: Messages, problems: Vec<Diagnostic>) -> (Option<Verification>, Messages) {

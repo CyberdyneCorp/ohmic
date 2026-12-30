@@ -15,6 +15,7 @@ pub mod code;
 pub mod expr;
 mod numerical;
 mod scan;
+pub mod settings;
 pub mod statement;
 pub mod tree;
 
