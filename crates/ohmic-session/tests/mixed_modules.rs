@@ -254,6 +254,26 @@ fn digital_code_reads_voltages_inside_of_other_modules() {
     assert_eq!(outcome.texts, ["3.000000 0.750000 0.250000 4.000000 1"]);
 }
 
+#[test]
+fn digital_code_reads_voltages_in_arrays_of_modules_and_in_generated_blocks() {
+    let own = format!(
+        "{NESTED}module m(a); inout a; electrical a, g; ground g;
+            parameter integer LAST = 1;
+            low x[1:0](.a(a), .b(g));
+            genvar i;
+            generate for (i = 0; i < 2; i = i + 1) begin : s
+                electrical own;
+                analog V(own) <+ i + 1;
+                low #(.r(1k * (i + 1))) x(.a(own), .b(g));
+            end endgenerate
+            initial #100 $display(\"%.3f %.3f %.3f %.3f\", V(x[0].mid), V(x[LAST].part[1]),
+                V(s[LAST].own), V(s[LAST - 1].x.mid, s[1].x.mid));
+        endmodule"
+    );
+    let outcome = run(&own, ".hdl own.vams\nV1 a 0 4\nN1 a m\n.tran 1n 200n");
+    assert_eq!(outcome.texts, ["3.000 0.750 2.000 -0.750"]);
+}
+
 /// A flow would need the branch of the other module: one between the same two nodes here is a short circuit.
 #[test]
 fn other_names_inside_of_other_modules_are_errors() {
