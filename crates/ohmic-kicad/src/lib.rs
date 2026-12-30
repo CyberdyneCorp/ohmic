@@ -103,6 +103,10 @@ pub fn read(path: &Path, text: String, files: &dyn Files, is_absolute: bool) -> 
     let mut reader = Reader::new(path, text, files);
     let mut writer = Writer::default();
     writer.text.push_str(".title KiCad schematic\n");
+    // Whoever reads the netlist without the project needs to know it, too.
+    if let Some(dialect) = reader.project.dialect.filter(|dialect| !dialect.is_ngspice()) {
+        writer.text += &format!(".options dialect={}\n", dialect.name());
+    }
     reader.libraries_and_parts(path, files, is_absolute, &mut writer);
     writer.text.push_str(".end\n");
     Netlist {
@@ -137,6 +141,18 @@ pub fn nets(path: &Path, text: String, files: &dyn Files) -> Result<Vec<Net>, Bo
     }
     let names = std::mem::take(&mut reader.nets).finish();
     Ok(symbols::nets(&reader.instances, &reader.wired, &names))
+}
+
+/// The files that the sheets in a drawing name, such as `power.kicad_sch`. A text that is no
+/// drawing has none.
+#[must_use]
+pub fn sheet_files(text: &str) -> Vec<String> {
+    let Ok(tree) = sexpr::Tree::read(text) else { return Vec::new() };
+    let fields = tree.root().lists("sheet").flat_map(|sheet| sheet.lists("property"));
+    let files = fields.filter(|field| {
+        field.value(0).is_some_and(|name| matches!(&*name, "Sheetfile" | "Sheet file"))
+    });
+    files.filter_map(|field| Some(field.value(1)?.into_owned())).collect()
 }
 
 /// The project beside the drawing. Without one there are no variables.

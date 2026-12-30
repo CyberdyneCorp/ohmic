@@ -14,6 +14,7 @@ snap cannot see hidden folders of the home folder. KiCad's own files are read wh
 Some differences are known and right, and are not reported:
 
 - KiCad does not write the analyses of its workbook, which Ohmic adds if the drawing has none.
+- KiCad does not write which program's models the project asks for. Ohmic adds `.options dialect=`.
 - KiCad forgets the name of the source that measures the current for a switch.
 - A pin that all units of a symbol share stands once for each unit in the nodes of a subcircuit.
 - The law of a resistor, capacitor or inductor has no braces, so that no program can read it.
@@ -158,6 +159,8 @@ def netlist(text, folder):
         if line.startswith("/") and index + 1 < len(lines):
             # KiCad forgets the name of the source that the next line, a switch, refers to.
             line = next((word for word in lines[index + 1].split() if word.startswith("V__")), "?") + " " + line
+        if line.startswith(".options dialect="):
+            continue
         # KiCad's symbol shows the parameters of the source as its value.
         if line[0].isalpha():
             line = line.partition(";")[0]

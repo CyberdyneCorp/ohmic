@@ -2,8 +2,8 @@
 //!
 //! A page has one thread for a simulation, no files and little patience, so
 //! this crate streams: [`check`] compiles a netlist, [`outline`] takes one
-//! apart for a drawing, and [`simulate`] runs it
-//! and hands every step to a [`Host`] as an [`Event`]. The numbers of a result
+//! apart for a drawing, [`convert`] makes one of a schematic of `KiCad`, and [`simulate`] runs
+//! it and hands every step to a [`Host`] as an [`Event`]. The numbers of a result
 //! travel as columns of doubles, never as text.
 //!
 //! Everything here also runs natively, which is how most of it is tested. Only
@@ -22,6 +22,7 @@ mod files;
 mod outline;
 mod plan;
 mod run;
+mod schematic;
 mod sink;
 
 pub use compile::{Limits, Request};
@@ -31,6 +32,7 @@ pub use event::{
 };
 pub use outline::{ElementText, HiddenElement, NodeText, Outline, outline};
 pub use run::{Host, simulate};
+pub use schematic::{Conversion, Drawing, convert};
 
 /// Compiles a netlist and reports what it asks for, without running it.
 #[must_use]

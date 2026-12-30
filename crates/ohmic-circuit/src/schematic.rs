@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use ohmic_kicad::Files;
-pub use ohmic_kicad::{Net, Netlist, Origin, is_schematic};
+pub use ohmic_kicad::{Net, Netlist, Origin, is_schematic, sheet_files};
 
 use crate::{LoadContext, SourceFile, decode};
 

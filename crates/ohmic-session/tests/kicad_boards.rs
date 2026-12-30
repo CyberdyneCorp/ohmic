@@ -104,3 +104,18 @@ fn sheets_and_libraries_come_only_from_the_allowed_files() {
     assert!(found.contains("sheets_inner.kicad_sch"), "{found}");
     assert!(found.contains("not allowed here"), "{found}");
 }
+
+#[test]
+fn the_netlist_says_whose_models_the_project_has() {
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("kicad_dialect");
+    std::fs::create_dir_all(&folder).unwrap();
+    let project = r#"{"schematic": {"ngspice": {"model_mode": 2}}}"#;
+    std::fs::write(folder.join("board.kicad_pro"), project).unwrap();
+    let text = std::fs::read_to_string(Path::new(FOLDER).join("jfet.kicad_sch")).unwrap();
+    let path = folder.join("board.kicad_sch");
+    let context = LoadContext::default();
+    let netlist = ohmic_session::schematic::netlist(&path, text, &context, false);
+    assert!(netlist.text.contains(".options dialect=pspice\n"), "{}", netlist.text);
+    let (session, _) = Session::parse_in("board.cir".into(), netlist.text, &[], context);
+    assert_eq!(session.unwrap().deck().dialect.name(), "pspice");
+}
