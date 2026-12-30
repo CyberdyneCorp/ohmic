@@ -73,20 +73,24 @@ pub(crate) struct Overlays {
     ports: HashMap<String, Unknown>,
     /// The paths of the instances with a pin in a file. What they contain is no part of it.
     cells: HashSet<String>,
+    /// All nodes and ports by their plain names without the letters of instances.
+    names: HashMap<String, Unknown>,
     /// The paths of instances with `m`, which stand for several.
     copied: Vec<String>,
     /// Pins of the netlist that no file has.
     missing: Vec<(String, String, Unknown)>,
 }
 
-/// A name without the differences between programs: backslashes, and the brackets of buses.
+/// A name without the differences between programs: backslashes, the brackets of buses, and the
+/// slashes that a flat netlist of a hierarchical design keeps in its names.
 fn plain(name: &str) -> Cow<'_, str> {
-    if !name.contains(['\\', '<', '>']) {
+    if !name.contains(['\\', '<', '>', '/']) {
         return Cow::Borrowed(name);
     }
     let same = |c| match c {
         '<' => '[',
         '>' => ']',
+        '/' => '.',
         c => c,
     };
     Cow::Owned(name.chars().filter(|c| *c != '\\').map(same).collect())
@@ -228,10 +232,10 @@ impl Overlays {
 
     /// The place of a pin in the files, whatever they call it.
     fn find(&self, instance: &str, letter: char, pins: &[&str]) -> Option<[usize; 3]> {
-        let instance = plain(instance);
-        let (path, own) = instance.rsplit_once('.').unwrap_or(("", &instance));
+        let (path, own) = instance.rsplit_once('.').unwrap_or(("", instance));
         let short = own.strip_prefix('x').filter(|rest| !rest.is_empty()).unwrap_or(own);
         let half = if path.is_empty() { short.to_owned() } else { format!("{path}.{short}") };
+        let (instance, half) = (plain(instance), plain(&half).into_owned());
         let more = pins.iter().flat_map(|pin| synonyms(letter, pin));
         let names: Vec<_> = pins.iter().chain(more).map(|name| plain(name)).collect();
         // The path of the instance under test comes from the statement, with its letter.
@@ -443,7 +447,9 @@ impl Elaborator {
     fn find_nets(&mut self) {
         let mut by_name: HashMap<String, Unknown> = HashMap::new();
         for (name, node) in self.nodes.iter().chain(&self.overlays.ports) {
-            by_name.insert(without_letters(&plain(name)), *node);
+            // Of two that only differ in such letters the older one counts.
+            let known = by_name.entry(without_letters(&plain(name))).or_insert(*node);
+            known.0 = known.0.min(node.0);
         }
         for overlay in &mut self.overlays.list {
             for net in 0..overlay.ideals.len() {
@@ -456,6 +462,7 @@ impl Elaborator {
                 }
             }
         }
+        self.overlays.names = by_name;
     }
 
     /// Reports the nets and pins of a file that the netlist does not have.
@@ -645,8 +652,7 @@ impl Elaborator {
         for name in [name, net] {
             let full = format!("{}{}", overlay.prefix, local(network, name));
             let found = self.nodes.get(&full).or_else(|| self.overlays.ports.get(&full));
-            // The netlist can write the brackets of a bus in the other way.
-            let other = || self.nodes.get(&full.replace('[', "<").replace(']', ">"));
+            let other = || self.overlays.names.get(&without_letters(&full));
             if let Some(found) = found.or_else(other) {
                 return *found;
             }

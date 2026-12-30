@@ -259,6 +259,18 @@ fn buses_fit_with_both_kinds_of_brackets() {
     assert_eq!(parts(&compiled)[..3], expected);
 }
 
+/// A flat netlist of a hierarchical design has names with slashes, which SPEF escapes.
+#[test]
+fn flat_names_can_have_slashes() {
+    let netlist = INVERTERS.replace("X2 mid", "Xu/x[2] u/mid").replace("in mid", "in u/mid");
+    let netlist = netlist.replace("u/mid out", "u/mid u/out");
+    let file = SPEF.replace("*3 x2", "*3 u\\/x\\[2\\]").replace("*1 mid", "*1 u\\/mid");
+    let compiled = lay(&netlist, &file.replace("2 *3:a 2\n", "2 *3:a u\\/out:4 2\n"));
+    assert!(compiled.diagnostics.is_empty(), "{:?}", messages(&compiled));
+    assert_eq!(compiled.terminals("xu/x[2].mp"), ["u/out", "u.x[2]:a", "vdd", "vdd"]);
+    assert!(parts(&compiled).contains(&"c u.x[2]:a u/out 2.000e-15".to_owned()));
+}
+
 /// A resistor inside of an instance is a part of the layout, one beside it is not.
 #[test]
 fn passive_parts_that_the_file_does_not_have_are_reported() {

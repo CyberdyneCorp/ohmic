@@ -95,7 +95,8 @@ name of the net stays with its port, or else with the pin that drives it. The ot
 
 ### Names
 
-Names fit without regard to capitals, backslashes and the kind of brackets, `bus<3>` or `bus[3]`. `/`, or what the file calls its divider, separates levels as the dot does in Ohmic. The letter `X` that
+Names fit without regard to capitals, backslashes and the kind of brackets, `bus<3>` or `bus[3]`. `/`, or what the file calls its divider, separates levels as the dot does in Ohmic, and `u1/x2` in the name of
+one instance or net of a flat netlist fits as well. The letter `X` that
 SPICE wants before an instance can be missing in the file. Pins of transistors can be called `d`, `drain` or `DRN` and so on.
 
 Every net and pin that the other side does not have gives a warning, up to 20 of a kind and then their number. Of the netlist these are the pins of transistors, diodes
