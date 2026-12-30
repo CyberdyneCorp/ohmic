@@ -11,7 +11,7 @@ with NGSPICE or have it on PATH.
     nets      `.parasitics` with the file of OpenRCX: messages, and the capacitance and
               resistances of each net
     delays    the counter with transistors and wires, against the paths of OpenSTA
-    library   `ohmic characterize` for the cells, and OpenROAD with the result
+    characterize  a Liberty file from `ohmic characterize` for the cells of the design and others
 
 Each step needs the ones before it. Everything is kept in the folder --work.
 """
@@ -48,6 +48,7 @@ class Platform:
     pins: dict  # what the supply pins of the cells are connected with
     energy: str
     models: str  # statements for the netlist, with {models}
+    ngspice: tuple  # what to replace in them for ngspice, and by what
     spare: tuple  # cells that the flow wants beside those of the design
     utilization: int  # percent; the power grid needs a minimum size
 
@@ -60,6 +61,7 @@ PLATFORMS = {
         {"VPWR": "VDD", "VPB": "VDD", "VGND": "VSS", "VNB": "VSS"},
         "both",
         '.lib "{models}/sky130.lib.spice" tt',
+        ("", ""),
         tuple(
             f"sky130_fd_sc_hd__{name}"
             for name in "conb_1 buf_1 buf_2 buf_4 buf_8 clkbuf_1 clkbuf_2 clkbuf_4 clkbuf_8 inv_1 inv_2 "
@@ -74,6 +76,7 @@ PLATFORMS = {
         {"VDD": "VDD", "VSS": "VSS"},
         "rise",
         '.hdl "{models}/../../verilog-a/psp103/psp103.va"\n.lib "{models}/cornerMOSlv.lib" mos_tt',
+        (r'\.hdl "(.*)/models/.*', r".control\npre_osdi \1/osdi/psp103.osdi\n.endc"),
         tuple(
             f"sg13g2_{name}"
             for name in "tiehi tielo buf_1 buf_2 buf_4 buf_8 inv_1 inv_2 nand2_1 nor2_1 and2_1 or2_1 "
@@ -199,15 +202,19 @@ def read_ports(path):
     return ports
 
 
-def read_design(work, cells):
-    """The netlist that OpenROAD writes, whose instances have their pins in the order of the PDK."""
+def read_design(args):
+    """The netlist that OpenROAD writes, without the cells that only fill gaps.
+
+    Its instances have their pins in the order of the netlists of the PDK.
+    """
+    work, cells, supplies = args.work, args.cells, set(args.platform.pins)
     ports = read_ports(cells)
     design = None
     for line in statements(work / "layout/6_final.cdl"):
         words = line.replace("\\", "").split()
         if words[0].upper() == ".SUBCKT":
             design = Design(words[2:])
-        elif words[0][0] == "X" and ports[words[-1]]:
+        elif words[0][0] == "X" and set(ports[words[-1]]) - supplies:
             pins = ports[words[-1]]
             if len(pins) != len(words) - 2:
                 sys.exit(f"{words[0]} has {len(words) - 2} pins, and {words[-1]} has {len(pins)}")
@@ -260,11 +267,15 @@ def simulate(args, deck, text, program="ohmic", minutes=30):
     folder = args.work / "decks"
     folder.mkdir(exist_ok=True)
     path, raw = folder / f"{deck}.cir", folder / f"{deck}.raw"
+    if args.reuse and raw.exists() and path.exists() and path.read_text() == text:
+        _, names, columns = next(iter(read_plots(raw)))
+        return "", dict(zip(names, columns))
     path.write_text(text)
     raw.unlink(missing_ok=True)
     if program == "ohmic":
         command = [args.ohmic, "run", path.name, "-o", raw.name]
     else:
+        path.write_text(re.sub(*args.platform.ngspice, text) if args.platform.ngspice[0] else text)
         command = [args.ngspice, "-b", "-r", raw.name, path.name]
     done = subprocess.run(
         command, cwd=folder, capture_output=True, text=True, errors="replace", timeout=60 * minutes
@@ -320,7 +331,7 @@ def wires_only(design, spef, nets, supplies, more):
 
 
 def nets(args):
-    design, supplies = read_design(args.work, args.cells), args.platform.pins
+    design, supplies = read_design(args), args.platform.pins
     for name in ("wires", "places", "single"):
         spef = args.work / f"layout/{name}.spef"
         parts = read_spef(spef)
@@ -447,7 +458,7 @@ def analysis(signals):
 
 def with_file(args, parts, limits, spef, options=()):
     """The netlist of OpenROAD as it is, with the parasitics that Ohmic lays on it."""
-    design = read_design(args.work, args.cells)
+    design = read_design(args)
     names = {}
     for net in parts.values():
         for node, _ in net.pins:
@@ -468,7 +479,7 @@ def with_file(args, parts, limits, spef, options=()):
 
 def flat(args, parts, limits, wires=True):
     """The same circuit as cells, resistors and capacitors, written by this script."""
-    design = read_design(args.work, args.cells)
+    design = read_design(args)
     nodes = {port: port for port in design.ports}
 
     def node(name):
@@ -657,7 +668,7 @@ def delays(args):
 
 def compare_paths(args, results, laid, bare, parts):
     """The arrival at the end of each path that the counting uses, from the clock or the input."""
-    design = read_design(args.work, args.cells)
+    design = read_design(args)
     known = set.intersection(*(set(paths) for paths in results.values()))
     print(f"{len(known)} paths of OpenSTA")
     columns = ["transistors", "without wires", *results]
@@ -693,6 +704,94 @@ def compare_paths(args, results, laid, bare, parts):
         )
 
 
+# --- A library of our own ---------------------------------------------------
+
+
+def groups(text, name):
+    """The groups `name (argument) { ... }` of a Liberty file, at any depth."""
+    for found in re.finditer(rf"\b{name}\s*\(([^)]*)\)\s*\{{", text):
+        depth, at = 1, found.end()
+        while depth:
+            brace = re.compile(r"[{}]").search(text, at)
+            depth, at = depth + (1 if brace[0] == "{" else -1), brace.end()
+        yield found[1].strip('" '), text[found.end() : at - 1]
+
+
+def value(text, name):
+    found = re.search(rf"\b{name}\s*:\s*\"?([^;\"]*)\"?\s*;", text)
+    return found[1].strip() if found else None
+
+
+def points(table, templates, index):
+    """The values of an axis, which stand in the table or in its template."""
+    name, body = table
+    for text in (body, templates.get(name, "")):
+        if found := re.search(rf"index_{index}\s*\(\s*\"([^\"]*)\"", text):
+            return [float(word) for word in re.split(r"[,\s]+", found[1].strip())]
+    return None
+
+
+def characterisation(args, kinds):
+    """The specification for `ohmic characterize`, with what the shipped file says about the cells."""
+    platform = args.platform
+    text = re.sub(r"/\*.*?\*/", "", (args.work / "layout/shipped.lib").read_text(), flags=re.S)
+    text = text.replace("\\\n", " ")
+    templates, cells = dict(groups(text, "lu_table_template")), dict(groups(text, "cell"))
+    limits = thresholds(args.work / "layout/shipped.lib")
+    slopes, checked, lines = None, None, []
+    for kind in kinds:
+        body = cells[kind]
+        loads, most, outputs = None, [], []
+        for pin, inside in groups(body, "pin"):
+            if value(inside, "direction") != "output":
+                for table in groups(inside, "rise_constraint"):
+                    checked = checked or points(table, templates, 1)
+                continue
+            outputs.append(f'{pin}="{value(inside, "function")}"')
+            most.append(float(value(inside, "max_capacitance")))
+            for table in groups(inside, "cell_rise"):
+                loads = loads or points(table, templates, 2)
+                slopes = slopes or points(table, templates, 1)
+        # The outputs of a tie cell have no tables.
+        sizes = ",".join(f"{load:.8g}p" for load in loads or [min(most)])
+        area = float(value(body, "area"))
+        lines.append(f".cell {kind} area={area:g} loads={sizes} out {' '.join(outputs)}")
+        for name, inside in groups(body, "ff"):
+            names = ("clocked_on", "next_state", "clear", "preset")
+            told = [f'{name}="{value(inside, name)}"' for name in names if value(inside, name)]
+            lines.append(f"+ ff {' '.join(told)}")
+    supplies = {pin: platform.supply if net == "VDD" else 0 for pin, net in platform.pins.items()}
+    wells = [f"{pin}={supplies.pop(pin)}" for pin in ("VPB", "VNB") if pin in supplies]
+    head = [
+        ".title Cells of the counter",
+        f".library {platform.name.replace('-', '_')}_ohmic",
+        ".netlist cells.cir",
+        ".corner typical temper=25",
+        f".supply {' '.join(f'{pin}={volts}' for pin, volts in supplies.items())}"
+        + (f" wells {' '.join(wells)}" if wells else ""),
+        f".thresholds delay=50% slew={limits.low:.0%},{limits.high:.0%} derate={limits.derate:g}",
+        f".energy load={platform.energy}",
+        f".table slopes={','.join(f'{slope:g}n' for slope in slopes)} "
+        f"constraints={','.join(f'{checked[at]:g}n' for at in (0, len(checked) // 2, -1))}",
+    ]
+    return "\n".join([*head, *lines, ""])
+
+
+def characterize(args):
+    kinds = {kind for kind, _ in read_design(args).cells.values()}
+    kinds = sorted(kinds | set(args.platform.spare))
+    models = args.platform.models.format(models=args.models.resolve())
+    netlist = f'* cells\n{models}\n.include "{args.cells.resolve()}"\n.end\n'
+    (args.work / "cells.cir").write_text(netlist)
+    (args.work / "cells.char").write_text(characterisation(args, kinds))
+    print(f"{len(kinds)} cells: {' '.join(kinds)}")
+    command = [args.ohmic, "characterize", "cells.char", "-j", "4", "-o", "ohmic.lib"]
+    done = subprocess.run(command, cwd=args.work, capture_output=True, text=True)
+    (args.work / "characterize.log").write_text(done.stdout + done.stderr)
+    if done.returncode:
+        sys.exit(done.stderr[-3000:])
+
+
 def main():
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -704,6 +803,7 @@ def main():
     parser.add_argument("--ngspice", default=os.environ.get("NGSPICE", "ngspice"))
     parser.add_argument("--models", type=Path, help="folder with the model library of the PDK")
     parser.add_argument("--cells", type=Path, help="SPICE netlists of the cells, from the PDK")
+    parser.add_argument("--reuse", action="store_true", help="keep simulations whose netlist is the same")
     args = parser.parse_args()
     args.platform = PLATFORMS[args.platform]
     args.work = (args.work / args.platform.name).resolve()
@@ -714,7 +814,7 @@ def main():
         STEPS[step](args)
 
 
-STEPS = {"layout": layout, "nets": nets, "delays": delays}
+STEPS = {"layout": layout, "nets": nets, "delays": delays, "characterize": characterize}
 
 if __name__ == "__main__":
     main()
