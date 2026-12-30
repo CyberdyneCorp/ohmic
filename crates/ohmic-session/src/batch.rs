@@ -170,6 +170,10 @@ fn cannot_start(error: &rayon::ThreadPoolBuildError) -> SimError {
 /// means one for each core, as without this call. It fails after the first analysis, or if it is
 /// called twice, because the threads run then.
 pub fn set_threads(jobs: usize) -> SimResult<()> {
+    if jobs == 0 {
+        // They start when a large circuit needs them.
+        return Ok(());
+    }
     builder(jobs, 1).build_global().map_err(|error| cannot_start(&error))
 }
 

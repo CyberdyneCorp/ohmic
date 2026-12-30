@@ -85,7 +85,8 @@ the crates. All crates have the same version.
   `Session::drive`, with a resistance that `Session::set_resistance` changes, `Pauses::until` ends a slice at a time, and `Session::value` reads a voltage there. In Python all of this is
   `Circuit.live`. See the guides for [Rust](docs/library/running.md#step-by-step-beside-another-program) and
   [Python](docs/library/python.md#step-by-step-beside-your-program).
-- Circuits with 200 or more transistors of BSIM or HiSIM at work evaluate them on several threads. Results have the same bits for any number of threads.
+- Circuits with 200 or more transistors of BSIM or HiSIM at work evaluate them on several threads, as many as `--jobs` says or
+  `ohmic_session::set_threads`. Results have the same bits for any number of threads.
 - `.options bypass` leaves out transistors of BSIM3, BSIM4 and BSIMSOI at rest in transient analyses of circuits with 64 or more. It is on; `bypass=0` turns it
   off. It had no effect before. See [the guide](docs/guide/accuracy.md#transistors-at-rest).
 
