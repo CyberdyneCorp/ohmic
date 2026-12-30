@@ -80,6 +80,7 @@ fn point_title(dataset: &Dataset) -> &'static str {
         "hberror" => "Frequency and estimated errors",
         "pnoiseinfo" => "Periodic noise, summary",
         "loadpullinfo" => "Load-pull, best impedances",
+        "envinfo" => "Modulated signal, summary",
         _ => "Values",
     }
 }

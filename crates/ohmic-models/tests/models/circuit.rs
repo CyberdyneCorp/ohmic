@@ -114,6 +114,7 @@ impl Circuit {
             x,
             state,
             time: moment.time,
+            slow_time: None,
             transient: moment.transient,
             first_iteration: moment.first_iteration,
             accepted: None,

@@ -1,0 +1,25 @@
+Modulator with tables for both envelopes
+* Vi and Vq hold the envelope in phase and in quadrature, here a step of the size
+* and later one of the phase. B1 puts them on a carrier of 100 MHz, and a resonator
+* with a quality of 50 follows.
+*
+* Expected: 1 V at the end of each part, after steps with a time constant of
+* 2 Q / w0 = 159 ns. At 2.5 us the phase is 0, at 5 us it is 90 degrees.
+* In between, at 3 us + 110 ns, the size falls to 0.707 V.
+*
+* Try: ohmic run examples/periodic/iq_modulator.cir
+
+Vi i 0 pwl(0 0 1u 0 1.001u 1 3u 1 3.001u 0)
+Vq q 0 pwl(0 0 3u 0 3.001u 1)
+B1 0 out i=1m*(v(i)*cos(2*pi*100meg*time)-v(q)*sin(2*pi*100meg*time))
+R1 out 0 1k
+L1 out 0 31.8309886n
+C1 out 0 79.5774715p
+
+.env tones=100meg nharms=1 env_step=20n env_stop=5u
+.print env v(out)
+.meas env first find vm(out) at=2.5u
+.meas env half find vm(out) at=1.1108u
+.meas env dip min vm(out) from=2.5u to=5u
+.meas env turned find vp(out) at=5u
+.end

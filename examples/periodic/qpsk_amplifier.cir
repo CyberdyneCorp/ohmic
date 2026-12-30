@@ -1,0 +1,36 @@
+Bipolar amplifier with a radio signal
+* A carrier of 1 GHz with five million symbols of QPSK in each second. The harmonics
+* of the carrier change slowly, so `.env` follows them with steps of some ns, where a
+* transient analysis needs some ps.
+*
+* Expected: 23.4 dBm at the output. The transistor bends the envelope, so the
+* neighbouring channels get a power 35 dB below that of the channel, and the
+* symbols are off by 1.4 %. With `level=0.7` these are 18.0 dBm, 41 dB and 0.6 %.
+*
+* Try: ohmic run examples/periodic/qpsk_amplifier.cir
+*      ohmic run examples/periodic/qpsk_amplifier.cir -o signal.csv
+* In the browser, `Spectrum around the carrier` shows the channels.
+
+.param level=1.4
+V1 in 0 vmrf(amp={level} freq=1g mod=qpsk filter=rcos filcoef=0.25 rate=10meg bitstream=prbs7)
+Rs in s 50
+Cin s x 100p
+Lb x bias 100n
+Vbb bias 0 0.78
+Rb x b 5
+Q1 c b 0 power
+.model power npn(is=5e-16 bf=120 vaf=60 rb=3 rc=1 re=0.3 cje=1.5p cjc=0.6p
++ tf=8p itf=0.3 xtf=2 ikf=0.3 tr=20p)
+Lc vcc c 100n
+Vcc vcc 0 5
+Cout c m 100p
+Lm m out 4.6n
+Cm out 0 3.18p
+Rl out 0 50
+
+.env tones=1g nharms=20 env_step=25n env_stop=12.8u out=out
+.print env v(out)
+.meas envinfo power find pout_dbm
+.meas envinfo neighbour find acpr_upper
+.meas envinfo error find evm
+.end

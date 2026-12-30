@@ -78,6 +78,10 @@ pub const PERIODIC_NOISE: [&str; 2] = ["pnoise", "pnoiseinfo"];
 /// single values.
 pub const LOAD_PULL: [&str; 2] = ["loadpull", "loadpullinfo"];
 
+/// The analysis names of the tables of `.env`: the envelopes of one product over time, those of all
+/// products, the spectrum around the one, and single values such as powers and errors.
+pub const ENVELOPE: [&str; 4] = ["env", "envharm", "envfft", "envinfo"];
+
 /// What a column measures, which sets its unit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
@@ -160,7 +164,9 @@ impl TableInfo {
         let Some(first) = self.variables.first() else { return false };
         match self.analysis {
             "op" | "tf" | "pz" | raw::INTEGRATED_NOISE => false,
-            name if [SHOOTING[2], BALANCE[2], PERIODIC_NOISE[1], LOAD_PULL[1]].contains(&name) => {
+            name if [SHOOTING[2], BALANCE[2], PERIODIC_NOISE[1], LOAD_PULL[1], ENVELOPE[3]]
+                .contains(&name) =>
+            {
                 false
             }
             "sens" => first.quantity == Quantity::Frequency,
@@ -178,6 +184,7 @@ impl TableInfo {
             name if BALANCE.contains(&name) => BALANCE[0],
             name if PERIODIC_NOISE.contains(&name) => PERIODIC_NOISE[0],
             name if LOAD_PULL.contains(&name) => LOAD_PULL[0],
+            name if ENVELOPE.contains(&name) => ENVELOPE[0],
             name => name,
         }
     }

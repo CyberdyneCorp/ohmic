@@ -30,6 +30,8 @@ pub(super) struct Harmonics {
     pub(super) products: Vec<Product>,
     /// Angular frequency of every product.
     pub(super) omegas: Vec<f64>,
+    /// What `d/dt` of the amplitudes adds for each charge, in 1/s, where they change slowly.
+    pub(super) growth: f64,
     /// The sizes of all signals, or nothing if they are the usual ones.
     ///
     /// Two signals share a transform, so each gets the rounding errors of the other. A
@@ -51,6 +53,7 @@ impl Harmonics {
             transform,
             products: grid.products().to_vec(),
             omegas: Vec::new(),
+            growth: 0.0,
             sizes,
             is_apart: false,
         };
@@ -115,6 +118,10 @@ impl Harmonics {
     /// Adds `d/dt` of the charges to the currents, both by component.
     pub(super) fn add_rate(&self, currents: &mut [f64], charges: &[f64]) {
         let size = self.transform.components();
+        if self.growth != 0.0 {
+            let each = currents.iter_mut().zip(charges);
+            each.for_each(|(current, charge)| *current += self.growth * charge);
+        }
         let signals = currents.chunks_exact_mut(size).zip(charges.chunks_exact(size));
         for (currents, charges) in signals {
             let pairs = currents[1..].as_chunks_mut::<2>().0.iter_mut();

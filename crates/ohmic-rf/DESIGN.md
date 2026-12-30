@@ -8,14 +8,15 @@ This crate finds the steady state of circuits whose sources repeat, and of oscil
 | Harmonic balance, one or two tones | `.hb` | `balance` | Done |
 
 `.pnoise`, in `noise`, finds the noise around a state that shooting found, and with two tones, in `balance::noise`, around one
-of harmonic balance. `.loadpull`, in `balance::pull`, finds a state for every impedance at a port.
+of harmonic balance. `.loadpull`, in `balance::pull`, finds a state for every impedance at a port, and `.env`, in
+`balance::envelope`, lets the amplitudes change with time.
 
 Everything around the two methods exists and is tested: statements, script commands, sources, evaluation at many
 times, transforms, results and test circuits.
 
 ## Layers
 
-`ohmic-rf` stands on `ohmic-engine` and below `ohmic-session`, which sends `.pss`, `.hb`, `.pnoise` and `.loadpull` to `run` and all else to
+`ohmic-rf` stands on `ohmic-engine` and below `ohmic-session`, which sends `.pss`, `.hb`, `.pnoise`, `.loadpull` and `.env` to `run` and all else to
 the engine. The requests, `PeriodicRequest` and `BalanceRequest`, live in `ohmic-device` with the other analyses.
 
 Devices know nothing of these analyses. They return `f`, `q`, `G` and `C` at a time, as for `.tran`.
@@ -520,6 +521,35 @@ A direction that leads out of the grid ends at the closest place in it, or else 
 A point of a bipolar amplifier with about 15 unknowns takes 2.1 ms with 10 harmonics and 7.4 ms with 28 on one core of an i9-12900H,
 its error estimate included. On 8 threads 145 points take 0.08 s and not 0.32 s.
 
+## Envelopes
+
+With `x(t) = sum of Re(X_k(t) e^(j w_k t))` and amplitudes that change slowly, the equation of each product becomes `F_k + j w_k Q_k + dQ_k/dt = 0` (E. Ngoya and R. Larcheveque,
+IEEE MTT-S Digest 1996; H. G. Brachtendorf and others, Electrical Engineering 79, 1996). Nothing is left out of it: slow only means that the steps can be long.
+
+**The equations.** A formula of integration gives `dQ_k/dt = g Q_k + history`. So a step is a harmonic balance whose charges count with `j w_k + g` in place of `j w_k`, and
+with one more constant term. `Harmonics::growth` and `Balance::before` are all that the solvers know of it, so both of them serve.
+
+**The steps** (`envelope/steps.rs`) are those of R. Alexander's method with two stages (SIAM J. Numer. Anal. 14, 1977): second order, stable for stiff circuits, and without a
+look at the start of a step, where a signal may jump. The third divided differences of the amplitudes tell the error. After a corner of a signal it is not known, so a step of
+1/64 of the longest follows, and shorter ones if it turns out to have been too long. The solution at the start is steady, with the signals `1e-9` of a step after time zero, as `am` is 0 at zero.
+
+**The sources** (`signals.rs`). Each source is asked for its values over some periods. One that repeats with the tones is part of the harmonic balance. One that changes slowly
+is evaluated at the slow time only. `am`, `sffm` and `vmrf` get both times: the carrier follows the fast one, the signal the slow one (`EvalContext::slow_time`). All others see the sum of both,
+which is right where an expression has the carrier and nodes have the signal. A slow signal is refused if it bends more within one period than a slow signal can.
+
+**The figures** (`envelope/figures.rs`) come from the envelope of one product. The spectrum is a discrete transform with a window, and powers are sums over its lines. The error of the symbols is what is left after the factor of
+least squares and the best delay of up to four symbols.
+
+| Check | Result |
+| --- | --- |
+| AM and FM through a resonator: carrier and sidebands | Transfer function times the known sidebands: 3e-4 and 1e-3 of the carrier, with Bessel functions for FM |
+| Step of the carrier into a resonator that is 1 % off: envelope over time | Formula of the free oscillation within 2e-3, but for its part that turns against the carrier, 1/(4 Q) of it, which the steps leave out |
+| QPSK through `g1 v + g3 v^3` | `g1 a + 3/4 g3 a |a|^2` within 1e-6 |
+| QPSK without distortion | Error of the symbols 1e-10 %, neighbours at -65 dB, which is where the pulses end |
+| Signal at 1 GHz times a sine at 0.9 GHz, at 0.1 GHz | Half of it within 1e-7 |
+| Bipolar power amplifier, 2 Mbit/s of QPSK for 10 us, 16 harmonics against a transient analysis with 200 steps per period | 1.1e-3 at most and 4e-4 in the mean, of the largest value. 0.54 s against 10.6 s. With 50 steps the transient analysis is off by 5e-3 and takes 3.5 s |
+| The same with 20 Mbit/s for 1 us, where a symbol has 100 periods | 4e-4 in the mean; 0.7 s against 1.5 s with 200 steps |
+
 ## Test circuits
 
 `tests/decks` holds netlists with the `.pss` and `.hb` statements a user would write, and `tests/common` their answers.
@@ -570,6 +600,7 @@ cargo test --release -p ohmic-rf --test references -- --ignored --nocapture
 - Noise of oscillators far from the harmonic, where that of the amplitude counts. The equations for driven circuits have
   it, but next to the harmonic they are singular.
 - Digital parts.
+- `.env` for oscillators, whose frequency would change with time, and with transmission lines, whose delay needs the past of the envelopes. Noise around such a state.
 - Which of several oscillations a circuit with transmission lines takes. A transient analysis with the past of the lines would tell.
 
 ## Failures

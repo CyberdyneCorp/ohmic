@@ -10,6 +10,7 @@ mod accuracy;
 mod confirm;
 mod direct;
 mod drives;
+pub mod envelope;
 mod fourier;
 mod krylov;
 mod linear;
@@ -245,13 +246,14 @@ fn check_kind(circuit: &PeriodicCircuit, request: &BalanceRequest) -> SimResult<
 
 /// Finds the steady state of a driven circuit.
 ///
-/// With one tone and no transmission lines, a short transient analysis comes close, and it leads to the
+/// With one tone, without transmission lines and slow signals, a short transient analysis comes close, and it leads to the
 /// solution that the circuit takes when there are several. With two, or if that
 /// fails, the operating point has to do, and then sources that grow from zero.
 fn drive(balance: &mut Balance<'_>, rest: Point, stage: &mut Stage<'_>) -> SimResult<State> {
     let circuit = balance.circuit.circuit();
     let is_linear = circuit.batches.iter().all(|batch| batch.is_linear());
-    if balance.grid.counts()[1] == 1 && !is_linear && !balance.linearised.has_dispersion() {
+    let is_simple = balance.grid.counts()[1] == 1 && !balance.circuit.has_signals();
+    if is_simple && !is_linear && !balance.linearised.has_dispersion() {
         match settle(balance, rest.clone()) {
             Err(error) if is_recoverable(&error) => {}
             result => return result,

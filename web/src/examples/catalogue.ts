@@ -133,6 +133,8 @@ export const EXAMPLE_GROUPS: [ExampleGroup, Entry[]][] = [
       ["periodic/blocked_mixer.cir", "The noise figure of a mixer beside a strong signal, by .pnoise."],
       ["periodic/load_pull.cir", "The best load of an amplifier for power and for efficiency, by .loadpull, with contours on a Smith chart."],
       ["periodic/load_pull_two_tones.cir", "The best load of an amplifier against the products of two tones, by .loadpull."],
+      ["periodic/qpsk_amplifier.cir", "What an amplifier does to a radio signal: output power, neighbouring channels and symbols, by .env."],
+      ["periodic/iq_modulator.cir", "A carrier with envelopes from tables, and how a resonator follows them, by .env."],
       ["periodic/stub_oscillator.cir", "An oscillator with a shorted line as its resonator, by .hb, with its phase noise."],
       ["periodic/phase_noise.cir", "The phase noise and jitter of an LC oscillator, by .pnoise."],
     ],

@@ -69,6 +69,7 @@ fn evaluate(batches: &[Box<dyn DeviceBatch>], topology: &Topology) {
         state: &state,
         accepted: None,
         time: 0.0,
+        slow_time: None,
         transient: true,
         first_iteration: true,
         from_initial_conditions: false,

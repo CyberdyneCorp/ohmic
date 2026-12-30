@@ -96,6 +96,12 @@ const ANALYSES: Row[] = [
     ".loadpull ${V2} ${V1} polar 10 0 0.9 24 0 345 fund=${1g}",
   ],
   [
+    "env",
+    ".env tones=f1 [f2] nharms=n1 [n2] env_step= env_stop= [intmodmax=] [points=] [iterations=] [harmonic=] [harmonic2=] [from=] [window=hann|rect] [out=node|(node,ref)] [load=] [channel=] [spacing=] [signal=source] [ref=node rate=]",
+    "How the harmonics of a carrier with a slow signal change, by harmonic balance. With out also the power, that of the neighbouring channels and the error of the symbols.",
+    ".env tones=${1g} nharms=${7} env_step=${25n} env_stop=${10u} out=${out}",
+  ],
+  [
     "step",
     ".step [dec|oct] param name start stop increment|points  or  param name list values",
     "Repeats all analyses for several values of a parameter, a source, R, C, L or temp.",

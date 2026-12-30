@@ -22,6 +22,7 @@ pub(crate) fn advise(error: SimError, spec: &AnalysisSpec) -> SimError {
 const fn method(spec: &AnalysisSpec) -> &'static str {
     match spec {
         AnalysisSpec::PeriodicSteadyState(_) | AnalysisSpec::PeriodicNoise(_) => "`.pss`",
+        AnalysisSpec::Envelope(_) => "`.env`",
         _ => "`.hb`",
     }
 }
@@ -56,6 +57,13 @@ fn advice(failure: &PeriodicFailure, spec: &AnalysisSpec) -> Option<String> {
         PeriodicFailure::NoPassivePoint | PeriodicFailure::NoSupply { .. } => {
             format!("`.loadpull`: {failure}")
         }
+        PeriodicFailure::SourceNotPeriodic { .. } => {
+            format!("{failure}; `.env` takes signals that change slowly on a carrier")
+        }
+        PeriodicFailure::SignalTooFast { .. } => format!("`.env`: {failure}"),
+        PeriodicFailure::Delay { instance } if matches!(spec, AnalysisSpec::Envelope(_)) => {
+            format!("`.env` does not support `{instance}`, which has a delay; `.tran` does")
+        }
         PeriodicFailure::NoPort { name } => {
             format!("`.loadpull`: `{name}` is not a voltage source with `portnum`")
         }
@@ -66,7 +74,7 @@ fn advice(failure: &PeriodicFailure, spec: &AnalysisSpec) -> Option<String> {
             failure.to_string().replace("or use shooting", "or use `.pss`")
         }
         PeriodicFailure::Memory { instance } => format!(
-            "`.pss`, `.pnoise` and `.hb` do not support `{instance}`, whose model remembers the \
+            "`.pss`, `.pnoise`, `.hb` and `.env` do not support `{instance}`, whose model remembers the \
              past, with events such as `cross` and `timer`, variables that keep their values, \
              `transition`, `slew`, `last_crossing` or an `absdelay` that changes; `.tran` does"
         ),
@@ -78,7 +86,15 @@ fn advice(failure: &PeriodicFailure, spec: &AnalysisSpec) -> Option<String> {
 fn sentence(failure: &PeriodicFailure, spec: &AnalysisSpec) -> Option<&'static str> {
     let is_noise = matches!(spec, AnalysisSpec::PeriodicNoise(_));
     let is_balance = method(spec) == "`.hb`";
+    let is_envelope = matches!(spec, AnalysisSpec::Envelope(_));
     Some(match failure {
+        PeriodicFailure::NoSource if is_envelope => {
+            "`.env`: no source follows the frequency after `tones=`, so there is no carrier"
+        }
+        PeriodicFailure::TransmissionLines if is_envelope => {
+            "`.env` does not support transmission lines, whose delay it cannot follow; use a ladder \
+             of inductors and capacitors, or `.tran`"
+        }
         PeriodicFailure::NoSource if is_noise => {
             "`.pnoise`: the circuit oscillates by itself; name a node where that shows with `osc=` \
              to get its phase noise"
@@ -110,8 +126,8 @@ fn sentence(failure: &PeriodicFailure, spec: &AnalysisSpec) -> Option<&'static s
              even harmonics; name a node where the fundamental shows"
         }
         PeriodicFailure::Events => {
-            "`.pss`, `.pnoise` and `.hb` do not support digital parts, bridges and code models \
-             that remember the past: `astate`, `delay`, `int` with limits, `memristor`, `oneshot`, \
+            "`.pss`, `.pnoise`, `.hb` and `.env` do not support digital parts, bridges and code \
+             models that remember the past: `astate`, `delay`, `int` with limits, `memristor`, `oneshot`, \
              `seegen`, `square` and `triangle`; `.tran` does"
         }
         PeriodicFailure::TooLarge(PeriodicSize::Products) => {

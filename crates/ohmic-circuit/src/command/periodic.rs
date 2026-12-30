@@ -1,4 +1,4 @@
-//! `.pss`, `.hb` and `.pnoise`. `.loadpull` is in `pull`.
+//! `.pss`, `.hb` and `.pnoise`. `.loadpull` is in `pull`, `.env` in `envelope`.
 
 use ohmic_base::{Span, Unknown};
 use ohmic_device::{
@@ -50,10 +50,19 @@ impl Elaborator {
             self.scopes.error(code::UNSUPPORTED_COMMAND, message, command.name.span);
             return None;
         }
+        if command.name.text != "env" && self.modulations().next().is_some() {
+            let name = &command.name.text;
+            let message = format!(
+                "`.{name}` needs sources that repeat, which `vmrf` does not; `.env` follows it"
+            );
+            self.scopes.error(code::UNSUPPORTED_COMMAND, message, command.name.span);
+            return None;
+        }
         let analysis = match command.name.text.as_str() {
             "pss" => AnalysisSpec::PeriodicSteadyState(self.shooting(scope, command)?),
             "pnoise" => self.periodic_noise(scope, command)?,
             "loadpull" => AnalysisSpec::LoadPull(self.load_pull(scope, command)?),
+            "env" => AnalysisSpec::Envelope(self.envelope(scope, command)?),
             _ => AnalysisSpec::HarmonicBalance(self.balance(scope, command)?),
         };
         self.note_gate_charge(command);
@@ -229,7 +238,8 @@ impl Elaborator {
             [None, None] => request.product,
             given => given.map(Option::unwrap_or_default),
         };
-        self.check_products(command, request)
+        let products = [request.product, request.input_product];
+        self.check_products_of(command, &request.steady, &products)
     }
 
     /// Reports what does not go with the phase noise of an oscillator.
@@ -252,16 +262,21 @@ impl Elaborator {
         None
     }
 
-    /// Reports products that the steady state does not hold.
-    fn check_products(&mut self, command: &Command, request: &ToneNoiseRequest) -> Option<()> {
-        let BalanceRequest { tones, order, .. } = &request.steady;
+    /// Reports products that the steady state does not hold. The first is that of the output.
+    pub(super) fn check_products_of(
+        &mut self,
+        command: &Command,
+        steady: &BalanceRequest,
+        products: &[[i32; 2]],
+    ) -> Option<()> {
+        let BalanceRequest { tones, order, .. } = steady;
         let is_kept = |[a, b]: [i32; 2]| {
             a.unsigned_abs() <= tones[0].harmonics
                 && b.unsigned_abs() <= tones.get(1).map_or(0, |tone| tone.harmonics)
                 && a.unsigned_abs() + b.unsigned_abs() <= *order
         };
-        let [a, b] = request.product.map(f64::from);
-        let message = if !is_kept(request.product) || !is_kept(request.input_product) {
+        let [a, b] = products.first()?.map(f64::from);
+        let message = if !products.iter().all(|&product| is_kept(product)) {
             "the product of the output or the input is not among those of the steady state; ask \
              for more `harmonics`, `harmonics2` or `order`"
         } else if a * tones[0].frequency + b * tones.get(1).map_or(0.0, |tone| tone.frequency) < 0.0
@@ -472,7 +487,7 @@ impl Elaborator {
         Some(Probe::Voltage([node, Unknown::GROUND]))
     }
 
-    fn settling_time(&mut self, scope: ScopeId, value: &Value) -> Option<f64> {
+    pub(super) fn settling_time(&mut self, scope: ScopeId, value: &Value) -> Option<f64> {
         let settle = self.scopes.number(scope, value)?;
         if settle.is_finite() && settle >= 0.0 {
             return Some(settle);
@@ -482,7 +497,7 @@ impl Elaborator {
         None
     }
 
-    fn signed_harmonic(&mut self, scope: ScopeId, value: &Value) -> Option<i32> {
+    pub(super) fn signed_harmonic(&mut self, scope: ScopeId, value: &Value) -> Option<i32> {
         let number = self.scopes.number(scope, value)?;
         if number.fract() == 0.0 && number.abs() <= MOST {
             return Some(number as i32);

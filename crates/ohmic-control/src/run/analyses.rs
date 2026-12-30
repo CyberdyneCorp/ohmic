@@ -2,7 +2,7 @@
 
 use num_complex::Complex64;
 use ohmic_results::raw::INTEGRATED_NOISE;
-use ohmic_results::{BALANCE, LOAD_PULL, PERIODIC_NOISE, Quantity, SHOOTING};
+use ohmic_results::{BALANCE, ENVELOPE, LOAD_PULL, PERIODIC_NOISE, Quantity, SHOOTING};
 
 use super::stops::Request;
 use super::{Done, Interpreter};
@@ -16,10 +16,18 @@ use crate::variables::Setting;
 /// Longest result of `linearize`.
 const MAX_POINTS: f64 = 1e8;
 /// Tables that follow the main one of an analysis: the harmonics of a periodic
-/// steady state, its noise, or a load-pull. That one stays the current plot, as after `pss` in
+/// steady state, its noise, a load-pull or envelopes. That one stays the current plot, as after `pss` in
 /// ngspice.
-const COMPANIONS: [&str; 5] =
-    [SHOOTING[2], BALANCE[1], BALANCE[2], PERIODIC_NOISE[1], LOAD_PULL[1]];
+const COMPANIONS: [&str; 8] = [
+    SHOOTING[2],
+    BALANCE[1],
+    BALANCE[2],
+    PERIODIC_NOISE[1],
+    LOAD_PULL[1],
+    ENVELOPE[1],
+    ENVELOPE[2],
+    ENVELOPE[3],
+];
 
 /// Turns noise in V or A into that in V^2 or A^2, as `set sqrnoise` asks for.
 fn square(plot: &mut Plot) {
@@ -43,7 +51,7 @@ impl Interpreter<'_> {
             }
             "run" => Err("`run` with a file name is not supported; use `write`".to_owned()),
             "op" | "dc" | "ac" | "tran" | "noise" | "tf" | "sens" | "pz" | "sp" | "disto"
-            | "pss" | "hb" | "pnoise" | "loadpull" => {
+            | "pss" | "hb" | "pnoise" | "loadpull" | "env" => {
                 self.prepare_pauses(None);
                 let outcome = self.simulator.analyze(format!("{keyword} {text}").trim_end());
                 self.keep(outcome)

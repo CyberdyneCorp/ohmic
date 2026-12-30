@@ -20,8 +20,8 @@ const LINE_SPECTRA = new Set(["hb", "pssfreq"]);
 export function views(result: SimulationResult, kept: SimulationResult | null = null): View[] {
   const groups = new Map<string, WaveformSet[]>();
   for (const set of result.sets) {
-    // The table of readings below has the operating point.
-    if (set.name === "op" || set.length === 0) continue;
+    // The table of readings below has the operating point, and `env` shows the most of `envharm`.
+    if (["op", "envharm"].includes(set.name) || set.length === 0) continue;
     const key = `${set.analysis} ${set.name}`;
     groups.set(key, [...(groups.get(key) ?? []), set]);
   }
@@ -101,6 +101,9 @@ function tracesViews(result: SimulationResult, sets: WaveformSet[], before: Befo
   };
   if (LINE_SPECTRA.has(name)) return [make(name, decibels)];
   if (!chosen(first).some(({ imaginary }) => imaginary)) return [make(name, itself)];
+  if (first.scale?.quantity === "time") {
+    return [make(`${name} magnitude`, (wave) => ({ values: size(wave), unit: wave.unit }))];
+  }
   return [make(`${name} magnitude`, decibels), make(`${name} phase`, degrees)];
 }
 

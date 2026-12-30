@@ -17,6 +17,7 @@ has an example of each to run.
 | `.disto dec\|oct\|lin points start stop [f2/f1]` | Harmonics of one tone, or the products of two |
 | `.pss`, `.hb` | The [periodic steady state](#periodic-steady-state) |
 | `.pnoise v(out[,ref]) [V1] dec\|oct\|lin points start stop fund=...` | [Noise around a periodic steady state](#noise-around-a-steady-state), and phase noise |
+| `.env tones=... nharms=... env_step=... env_stop=...` | [Modulated signals](#modulated-signals): envelopes, spectrum, neighbouring channels and errors of the symbols |
 | `.loadpull load [source] polar\|rect points start stop points start stop fund=...` | [Load-pull and source-pull](#load-pull): power, gain and efficiency by the impedance at a port |
 
 - `points` counts per decade or octave, or in total for `lin`.
@@ -168,7 +169,7 @@ These analyses find the state in which a circuit repeats itself, without waiting
 | `.hb f1 harmonics [points [iterations]] [f2=... [harmonics2=...] [order=...]] [osc=node]` | Harmonic balance |
 
 [`.pnoise`](#noise-around-a-steady-state) finds the noise around such a state, and [`.loadpull`](#load-pull) such a state for
-every impedance at a port.
+every impedance at a port. [`.env`](#modulated-signals) lets the state change slowly.
 
 - `.pss` has the form of ngspice. As there, `harmonics` counts the constant part: 6 means up to the fifth. In `.hb`
   it is the highest harmonic. `iterations` is 50 unless given, and `tolerance` 1e-3.
@@ -179,7 +180,7 @@ every impedance at a port.
   settling time of `.pss` ends before a source has started, this is an error. A warning tells of a source that
   was active before and changes again later, such as a supply that is switched off. The next kick of an oscillator needs none.
   Only the corners of `pulse`, `pwl`, `exp` and the delay of `sin` tell; a step made by an expression in `time` can escape.
-- `trnoise` and `trrandom` never repeat, so they are an error with these analyses.
+- `trnoise`, `trrandom` and `vmrf` never repeat, so they are an error with these analyses. [`.env`](#modulated-signals) follows `vmrf`.
 - Digital parts, bridges and code models that remember the past are an error too: `astate`, `delay`, `int` with limits,
   `memristor`, `oneshot`, `seegen`, `square` and `triangle`. So is `xfer`, which only says what happens at each frequency.
 - Harmonic balance takes [transmission lines](netlist.md#transmission-lines) and models with `absdelay` as `.ac` does, without any error of time steps. Shooting cannot, since
@@ -425,6 +426,91 @@ port has no noise in Ohmic outside `.sp`, so put a resistor there.
 - Whether the steady state is stable is not checked.
 - If both tones and the output have a common period, `.pnoise` with one tone at the common divisor gives the same by the other method.
 - Transmission lines work, with the noise of their losses.
+
+### Modulated signals
+
+A radio signal is a carrier whose size and phase change slowly. A transient analysis needs a hundred steps or more for every period of the carrier, and
+thousands of periods for a few symbols. `.env` finds the steady state by harmonic balance, lets its amplitudes change with time, and takes steps
+along these changes:
+
+```text
+.env tones=f1 [f2] nharms=n1 [n2] env_step=time env_stop=time
++    [intmodmax=order] [points=...] [iterations=50] [harmonic=1] [harmonic2=0]
++    [from=0] [window=hann|rect] [out=node or out=(node,reference)] [load=50]
++    [channel=width] [spacing=distance] [signal=source] [ref=node rate=...]
+```
+
+```spice deck
+QPSK through a limiter
+V1 in 0 vmrf(amp=1 freq=1g mod=qpsk filter=rcos filcoef=0.25 rate=2meg bitstream=prbs7)
+R1 in 0 50
+B1 0 out i=20m*tanh(v(in))
+R2 out 0 50
+.env tones=1g nharms=5 env_step=62.5n env_stop=64u out=out
+.meas envinfo neighbour find acpr_upper
+.meas envinfo error find evm
+.end
+```
+
+`tones`, `nharms`, `intmodmax`, `env_step` and `env_stop` have the names that the manual of HSPICE gives them. The others are those of Ohmic.
+
+| Setting | Meaning |
+| --- | --- |
+| `tones` | The frequency of the carrier, and that of a second one, such as the oscillator of a mixer |
+| `nharms`, `intmodmax` | The highest harmonic of each, and the highest order of their products, as `harmonics`, `harmonics2` and `order` of `.hb` |
+| `env_step` | The time between two results. It is also the longest step; shorter ones are taken where the envelope bends |
+| `env_stop` | The end |
+| `points=`, `iterations` | As in `.hb` |
+| `harmonic`, `harmonic2` | The results are about the product `harmonic f1 + harmonic2 f2` |
+| `from`, `window` | The spectrum and the single values leave out what is before `from`. The window is that of Hann, or none with `rect` |
+| `out`, `load` | The voltage for the single values, and the resistance that makes a power of it |
+| `channel`, `spacing` | The width of the channel around the carrier, and the distance to the middle of its neighbours. With one `vmrf` source both are the width of its spectrum: the symbol rate times 1 plus the roll-off |
+| `signal` | The `vmrf` source that says how the output should be. Not needed if there is only one |
+| `ref`, `rate` | In its place, a voltage of the circuit and the number of symbols in each second. The first symbol is at time zero |
+
+Four things can be the signal:
+
+- `vmrf(...)` makes [digital modulation](netlist.md#digital-modulation): BPSK or QPSK, with the filters that shape its pulses.
+- `am` and `sffm` modulate by a sine. Their carrier has to be one of the `tones`.
+- `sin`, `pulse` and `pwl` that follow no carrier are slow signals, such as a supply that rises or the input of a modulator.
+- An expression puts any envelope on a carrier: `B1 out 0 v=v(i)*cos(2*pi*1g*time)-v(q)*sin(2*pi*1g*time)`, with tables (`pwl`) at `i` for the part in phase
+  and at `q` for that in quadrature. See [`examples/periodic/iq_modulator.cir`](../../examples/periodic/iq_modulator.cir).
+
+There are four tables. An amplitude is a complex number `a`, and the voltage is the real part of `a e^(j 2 pi f t)`.
+
+| Table | Contents |
+| --- | --- |
+| `env` | Over time, the amplitude of each voltage and current at the chosen product. `.print env v(out)` gives both parts; `vm(out)` in `.meas` is the size, `vp(out)` the phase |
+| `envharm` | The same for every product, one after the other, with the frequency in the column `sweep(frequency)` |
+| `envfft` | The spectrum around the product, by frequency. A steady tone has its amplitude. Lines are `1/(env_stop - from)` apart and reach `1/(2 env_step)` to each side |
+| `envinfo` | Single values, for `.meas envinfo name find evm` |
+
+| Value of `envinfo` | Meaning |
+| --- | --- |
+| `frequency` | That of the product |
+| `pout`, `pout_dbm` | Mean power into `load`, inside the channel if there is one |
+| `papr` | The largest power of the envelope over the mean one, in dB |
+| `acpr_lower`, `acpr_upper` | The power in the channel below and above, relative to that in the channel, in dB |
+| `evm`, `evm_peak` | Error vector magnitude in percent: the root mean square, and the largest, of the distances from the ideal symbols, relative to these |
+| `gain`, `phase`, `delay` | The factor and the delay with which the output fits the ideal signal best. They do not count as an error |
+| `symbols` | How many symbols were compared |
+| `truncation`, `aliasing` | As in [`hberror`](#harmonic-balance-are-there-enough-harmonics), at the time of the largest envelope. Warnings tell when they are above 1 % |
+| `steps` | The time steps that were taken |
+
+- Before the comparison, a signal with the filter `rcos` goes through the same filter once more, as in a receiver. The others are taken as they are.
+  Symbols that would need times outside of the results are left out: 4 at the end for the delay, and with `rcos` 16 more at each end. Fewer than 4 symbols give no `evm`.
+- The pulses of `vmrf` end after 32 symbols on each side. So the neighbouring channels of a perfect amplifier are not empty but lie at about -65 dB.
+- The time steps have the relative tolerance `reltol`, and the spectrum lies above an error of about that size. For neighbours below -60 dB, use a smaller one.
+- The first state is the steady one with the signals as they are at time zero.
+- A source that follows none of the `tones` and changes much within a period of the carrier is an error, as are circuits that oscillate by themselves, transmission lines, `trnoise`,
+  `trrandom` and digital parts. Use `.tran` for them.
+- Without `.tran` in the netlist, the default edges of `pulse` are `env_step` long.
+- An envelope that is as fast as the carrier gains nothing. The time saved is about the ratio of the two.
+- Noise is not part of it, and neither is whether the steady state is stable.
+
+[`examples/periodic/qpsk_amplifier.cir`](../../examples/periodic/qpsk_amplifier.cir) has a bipolar power amplifier. 10 us of it, with two million bits in each second and 16
+harmonics, take 0.5 s and not 10.6 s of a transient analysis with 200 steps in each period of the carrier. The two envelopes differ by at most 0.11 % of the largest value. The
+transient analysis with 50 steps takes 3.5 s and is off by 0.5 %.
 
 ### Load-pull
 

@@ -30,7 +30,7 @@ impl Preconditioner {
         linearised: &Linearised,
         border: &Border,
     ) -> SimResult<Result<(), LinalgError>> {
-        let omegas = &linearised.harmonics.omegas;
+        let (omegas, growth) = (&linearised.harmonics.omegas, linearised.harmonics.growth);
         while self.factors.len() < omegas.len() {
             self.factors.push(toolkit::solver(&linearised.pattern)?);
         }
@@ -39,7 +39,9 @@ impl Preconditioner {
         let factor = |((solver, omega), dispersion): Task<'_>| {
             let means = linearised.means.iter();
             let mut values: Vec<Complex64> = means
-                .map(|[conductance, capacitance]| Complex64::new(*conductance, omega * capacitance))
+                .map(|[conductance, capacitance]| {
+                    Complex64::new(conductance + growth * capacitance, omega * capacitance)
+                })
                 .collect();
             dispersion.iter().for_each(|(place, value)| values[place.entry] += value);
             solver.factor(&values)

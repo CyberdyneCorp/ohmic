@@ -58,6 +58,9 @@ pub(super) struct Balance<'a> {
     pub(super) cancel: &'a CancelToken,
     /// What the samples of the sources get wrong.
     pub(super) drives: Drives,
+    /// The charges, by component, from which slow amplitudes grow: `d/dt` of the present ones is
+    /// `growth` times the difference. Empty where the amplitudes are constant.
+    pub(super) before: Vec<f64>,
     /// The circuit at the last iteration.
     pub(super) samples: Vec<Sample>,
     /// The derivative of the last residual by the logarithm of the frequency.
@@ -108,6 +111,7 @@ impl<'a> Balance<'a> {
             ),
             solver: Solver::new(grid.products()),
             samples: Vec::new(),
+            before: Vec::new(),
             rate: Vec::new(),
             tolerances,
             circuit,
@@ -176,6 +180,14 @@ impl<'a> Balance<'a> {
         Err(SimError::NoConvergence { iterations: self.limit, worst })
     }
 
+    /// The charges of a solution, by component.
+    pub(super) fn charges(&mut self, state: &State) -> SimResult<Vec<f64>> {
+        let full = self.circuit.full();
+        let (points, samples) = (&state.points, &mut self.samples);
+        self.circuit.evaluate(&self.instants, points, &full, samples, self.cancel)?;
+        Ok(residual(&self.linearised.harmonics, &self.samples).1)
+    }
+
     /// Brings the solution at every time in line with the components. Returns
     /// the largest value of every unknown.
     fn fill_points(&self, state: &mut State) -> Vec<f64> {
@@ -208,6 +220,10 @@ impl<'a> Balance<'a> {
         let (mut residual, charges) = residual(&self.linearised.harmonics, samples);
         self.linearised.add_dispersion(&mut residual, &state.components);
         self.drives.add(&mut residual, continuation.source_scale);
+        let growth = self.linearised.harmonics.growth;
+        for (residual, before) in residual.iter_mut().zip(&self.before) {
+            *residual -= growth * before;
+        }
         if self.held.is_some() {
             for (place, factor) in self.observed(COSINE) {
                 residual[place] -= factor * state.support;

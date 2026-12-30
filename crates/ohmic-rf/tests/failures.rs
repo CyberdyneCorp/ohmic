@@ -32,6 +32,7 @@ fn from_solver(circuit: &Circuit, spec: &AnalysisSpec, run: &mut Run<'_>) -> Sim
         AnalysisSpec::PeriodicNoise(request) => noise::solve(circuit, request, run).err(),
         AnalysisSpec::ToneNoise(request) => balance::noise::solve(circuit, request, run).err(),
         AnalysisSpec::LoadPull(request) => balance::pull::solve(circuit, request, run).err(),
+        AnalysisSpec::Envelope(request) => balance::envelope::solve(circuit, request, run).err(),
         other => panic!("{}", other.name()),
     }
     .unwrap()
@@ -162,6 +163,22 @@ fn what_a_method_does_not_take_has_a_type() {
     let digital = "A1 [b] [d] ad\n.model ad adc_bridge\nA2 [d] [q] da\n.model da dac_bridge\n\
                    R2 q 0 1k\n.hb 1k 3";
     assert_eq!(failure(&format!("{FILTER}{digital}")).0, Events);
+}
+
+#[test]
+fn envelopes_fail_with_a_type() {
+    let env = ".env tones=1k nharms=2 env_step=2m env_stop=20m";
+    let (found, text) = failure(&format!("V1 a 0 1\nR1 a 0 1k\n{env}"));
+    assert_eq!(found, NoSource);
+    assert!(text.contains("no source follows the frequency after `tones=`"), "{text}");
+    let (found, text) = failure(&format!("{FILTER}V2 c 0 sin(0 1 0.99k)\nR2 c b 1k\n{env}"));
+    let SignalTooFast { unknown, .. } = found else { panic!("{found:?}") };
+    assert_eq!(unknown, "v2");
+    assert!(text.starts_with("`.env`: "), "{text}");
+    let line = "T1 b 0 c 0 z0=50 td=1n\nR2 c 0 50\n";
+    let (found, text) = failure(&format!("{FILTER}{line}{env}"));
+    assert_eq!(found, TransmissionLines);
+    assert!(text.starts_with("`.env` does not support transmission lines"), "{text}");
 }
 
 #[test]

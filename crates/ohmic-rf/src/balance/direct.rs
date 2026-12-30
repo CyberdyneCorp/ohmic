@@ -99,20 +99,22 @@ impl Direct {
     /// With the coefficients `d(m)` of the two-sided series of a derivative, the
     /// amplitude `k` of its product with a signal is the sum over the amplitudes
     /// `X(l)` of `d(k - l) X(l) + d(k + l) conj(X(l))`, and `2 d(k) X(0)` for the
-    /// constant part. Charges contribute with the factor `j omega(k)`.
+    /// constant part. Charges contribute with the factor `j omega(k)`, to which slow changes of the
+    /// amplitudes add their rate.
     fn fill(&mut self, linearised: &Linearised, border: &Border) {
         let circuit = &linearised.pattern;
         let transform = &linearised.harmonics.transform;
         let [conductances, capacitances] = linearised.coefficients();
         let (size, times) = (transform.components(), transform.times());
         let omegas = &linearised.harmonics.omegas;
+        let growth = linearised.harmonics.growth;
         let mut dispersion = vec![Complex64::ZERO; circuit.entry_count() * omegas.len()];
         for (product, entries) in linearised.dispersion.iter().enumerate() {
             for (place, value) in entries {
                 dispersion[place.entry * omegas.len() + product] += value;
             }
         }
-        let couplings = Couplings::new(&self.products, |product| transform.place(product));
+        let couplings = Couplings::new(&self.products, growth, |product| transform.place(product));
         self.values.clear();
         for column in 0..circuit.size {
             for component in 0..size {
@@ -129,7 +131,8 @@ impl Direct {
                     } else {
                         let [current, charge] = linearised.means[entry];
                         self.values.extend(own(component).map(|_| 0.0));
-                        let value = Complex64::new(current, omegas[product] * charge);
+                        let value =
+                            Complex64::new(current + growth * charge, omegas[product] * charge);
                         add_own(component, value + added, &mut self.values[first..]);
                     }
                 }
@@ -175,10 +178,12 @@ struct Couplings {
     count: usize,
     /// For products `k` and `l`, the places of `k - l` and of `k + l`.
     places: Vec<[usize; 2]>,
+    /// That of [`Harmonics`](super::linear::Harmonics).
+    growth: f64,
 }
 
 impl Couplings {
-    fn new(products: &[Product], place: impl Fn(Product) -> usize) -> Self {
+    fn new(products: &[Product], growth: f64, place: impl Fn(Product) -> usize) -> Self {
         let mut places = Vec::with_capacity(products.len() * products.len());
         for &[from_a, from_b] in products {
             for &[to_a, to_b] in products {
@@ -188,7 +193,7 @@ impl Couplings {
                 ]);
             }
         }
-        Self { count: products.len(), places }
+        Self { count: products.len(), places, growth }
     }
 
     /// Adds the column of a component to the values, for an entry given by the
@@ -204,7 +209,9 @@ impl Couplings {
         for (to, (&[less, more], &omega)) in places.iter().zip(omegas).enumerate() {
             let value = |place: usize| {
                 let charge = capacitance[place];
-                conductance[place] + Complex64::new(-omega * charge.im, omega * charge.re)
+                conductance[place]
+                    + Complex64::new(-omega * charge.im, omega * charge.re)
+                    + self.growth * charge
             };
             // What a real and an imaginary amplitude contribute.
             let [direct, mirrored] = [value(less), value(more)];

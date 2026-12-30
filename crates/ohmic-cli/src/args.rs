@@ -245,6 +245,8 @@ pub(crate) enum Analysis {
     Pnoise,
     /// Load-pull and source-pull.
     Loadpull,
+    /// Envelopes of modulated signals.
+    Env,
 }
 
 impl Analysis {
@@ -265,6 +267,7 @@ impl Analysis {
             Self::Hb => "hb",
             Self::Pnoise => "pnoise",
             Self::Loadpull => "loadpull",
+            Self::Env => "env",
         }
     }
 }

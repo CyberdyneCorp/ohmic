@@ -410,7 +410,7 @@ test("statements", () => {
   // `.endl` alone ends nothing, and the simulator says just that.
   const names = COMMANDS.flatMap(({ name, aliases }) => [name, ...aliases]).filter((n) => n !== "endl");
   expect(names.filter((name) => !known(name))).toEqual([]);
-  expect(ANALYSIS_NAMES).toHaveLength(14);
+  expect(ANALYSIS_NAMES).toHaveLength(15);
 });
 
 test("options", () => {
@@ -424,7 +424,7 @@ test("options", () => {
 const NO_PROGRAM = "`v1`: the source is `external`, but no program has set its value, so it keeps its DC value";
 
 test("waveforms and words of sources", () => {
-  const values: Record<string, string> = { trnoise: "(1 1u)", trrandom: "(1 1u)", external: "", sffm: "(0 1 1meg 2 1k)" };
+  const values: Record<string, string> = { trnoise: "(1 1u)", trrandom: "(1 1u)", external: "", sffm: "(0 1 1meg 2 1k)", vmrf: "(freq=1meg rate=100k)" };
   for (const [name] of WAVEFORMS) {
     const wave = `${name}${values[name] ?? "(0 1 1 2)"}`;
     expect([name, messages(`V1 a 0 ${wave}`, "R1 a 0 1", ".tran 1u 10u")]).toEqual([name, name === "external" ? NO_PROGRAM : ""]);

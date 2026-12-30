@@ -403,7 +403,7 @@ analyses for the jitter of clocks, aging, voltage drop and electromigration. Com
 
 ### Harmonic balance and load-pull: what is open
 
-`.hb` with one and two tones, `.pss`, `.pnoise` and load-pull work ([design](../crates/ohmic-rf/DESIGN.md)). Milestone M10 has what they lack, in this order:
+`.hb` with one and two tones, `.pss`, `.pnoise`, load-pull and modulated signals work ([design](../crates/ohmic-rf/DESIGN.md)). Milestone M10 has what they lack, in this order:
 
 1. Transfer functions between harmonics, `.pac` and `.pxf`: the gain of a mixer over the frequency, and how much of a supply reaches the output. The
    equations for noise have them already.
@@ -413,7 +413,8 @@ analyses for the jitter of clocks, aging, voltage drop and electromigration. Com
 4. Harmonic balance for circuits with sharp edges in many places, such as dividers and long chains of inverters. Its linear solver needs a preconditioner
    that knows how the matrix changes over time. Shooting for circuits with thousands of charges belongs here, too.
 5. Two tones in oscillators, and more than two tones. Whether a state found by `.hb` is stable.
-6. Modulated signals: harmonics whose size changes slowly, so that a radio signal needs no step for each period of its carrier.
+6. Modulated signals are done ([guide](guide/analyses.md#modulated-signals)). Open: other kinds of modulation than BPSK and QPSK, oscillators whose frequency a slow signal moves,
+   transmission lines, and noise.
 
 ngspice 47 has none of these, so the proof is theory, long transient analyses, and both methods against each other.
 

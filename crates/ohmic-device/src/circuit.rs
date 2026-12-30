@@ -5,7 +5,9 @@ use std::num::NonZeroU32;
 use ohmic_base::Unknown;
 
 use crate::ratings::Ratings;
-use crate::{Detached, DeviceBatch, EventSide, Options, PullRequest, Recall, Topology};
+use crate::{
+    Detached, DeviceBatch, EnvelopeRequest, EventSide, Options, PullRequest, Recall, Topology,
+};
 
 /// A circuit the engine can solve.
 #[derive(Clone)]
@@ -165,6 +167,8 @@ pub enum AnalysisSpec {
     ToneNoise(ToneNoiseRequest),
     /// `.loadpull`: harmonic balance for many impedances at a port.
     LoadPull(PullRequest),
+    /// `.env`: harmonic balance whose amplitudes change slowly.
+    Envelope(EnvelopeRequest),
 }
 
 /// The settings of `.pss`.
@@ -295,6 +299,7 @@ impl AnalysisSpec {
             Self::HarmonicBalance(_) => "hb",
             Self::PeriodicNoise(_) | Self::ToneNoise(_) => "pnoise",
             Self::LoadPull(_) => "loadpull",
+            Self::Envelope(_) => "env",
         }
     }
 }

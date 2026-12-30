@@ -1,9 +1,10 @@
 use std::num::NonZeroU32;
 
 use ohmic_device::{
-    AnalysisSpec, BalanceRequest, Chart, DcSweep, Drive, FrequencySweep, GateChargeModel,
+    AnalysisSpec, BalanceRequest, Channel, Chart, DcSweep, Drive, FrequencySweep, GateChargeModel,
     Integration, PeriodicNoiseRequest, PeriodicRequest, Places, PortSpec, Probe, PullRequest,
-    PulledPort, Reflection, SecondTone, Spread, SweepScale, Tone, ToneNoiseRequest,
+    PulledPort, Reference, Reflection, SecondTone, Spread, SweepScale, Tone, ToneNoiseRequest,
+    Window,
 };
 
 use super::files::Folder;
@@ -479,6 +480,88 @@ fn noise_by_harmonic_balance_takes_one_tone_and_oscillators() {
         found.collect::<Vec<_>>(),
         [(1, [0, 0], false), (1, [1, 0], true), (1, [2, 0], true)]
     );
+}
+
+const SIGNAL: &str = "V1 in 0 vmrf(freq=1g rate=20meg filter=rcos filcoef=0.25)\n\
+                      R1 in out 1\nR2 out 0 1\n";
+
+#[test]
+fn an_envelope_analysis_is_read() {
+    let deck = clean(&format!(
+        "{SIGNAL}.env tones=1g nharms=5 env_step=10n env_stop=1u\n\
+         .env tones=1g 0.9g nharms=5 3 intmodmax=6 env_step=20n env_stop=2u points=64\n\
+         + iterations=9 harmonic=1 harmonic2=-1 from=0.5u window=rect out=(out,in) load=1\n\
+         + channel=10meg spacing=15meg ref=in rate=10meg\n\
+         .env tones=1g nharms=5 env_step=10n env_stop=1u out=out\n\
+         .print env v(out)"
+    ));
+    let [plain, full, short] = deck.elaborator.requests.analyses.as_slice() else { panic!() };
+    let [
+        AnalysisSpec::Envelope(plain),
+        AnalysisSpec::Envelope(full),
+        AnalysisSpec::Envelope(short),
+    ] = [plain, full, short]
+    else {
+        panic!()
+    };
+    let tone = |frequency, harmonics| Tone { frequency, harmonics };
+    assert_eq!((plain.step, plain.stop, plain.from), (1e-8, 1e-6, 0.0));
+    assert_eq!((plain.product, plain.window), ([1, 0], Window::Hann));
+    assert_eq!(plain.steady.tones, [tone(1e9, 5)]);
+    assert!(plain.output.is_none());
+
+    assert_eq!(full.steady.tones, [tone(1e9, 5), tone(0.9e9, 3)]);
+    assert_eq!((full.steady.order, full.steady.points, full.steady.iterations), (6, Some(64), 9));
+    assert_eq!((full.product, full.from), ([1, -1], 0.5e-6));
+    assert_eq!(full.window, Window::Rectangular);
+    let output = full.output.as_ref().unwrap();
+    let [out, inside] = [deck.node("out"), deck.node("in")];
+    assert_eq!((output.nodes, output.load), ([out, inside], 1.0));
+    assert_eq!(output.channel, Some(Channel { width: 1e7, spacing: 1.5e7 }));
+    let reference = Reference::Voltage { nodes: [inside, Unknown::GROUND], symbol: 1e-7 };
+    assert_eq!(output.reference, Some(reference));
+
+    // The only modulated source gives the reference and the width: 10 million symbols of two bits.
+    let output = short.output.as_ref().unwrap();
+    let Some(Reference::Source(signal)) = &output.reference else { panic!() };
+    assert_eq!((output.load, signal.symbol), (50.0, 1e-7));
+    let channel = output.channel.unwrap();
+    assert!((channel.width - 1.25e7).abs() < 1.0 && channel.spacing == channel.width);
+}
+
+#[test]
+fn an_envelope_analysis_refuses_what_does_not_fit() {
+    let good = "tones=1g nharms=5 env_step=10n env_stop=1u";
+    for (rest, code, marked) in [
+        (String::new(), code::BAD_COMMAND, ".env"),
+        ("1g nharms=5 env_step=10n env_stop=1u".to_owned(), code::BAD_COMMAND, ".env"),
+        ("tones=1g nharms=5 env_step=10n".to_owned(), code::BAD_COMMAND, ".env"),
+        ("tones=1g nharms=5 3 env_step=10n env_stop=1u".to_owned(), code::BAD_COMMAND, ".env"),
+        (format!("{good} intmodmax=4"), code::BAD_COMMAND, ".env"),
+        (format!("{good} window=blackman"), code::BAD_COMMAND, ".env"),
+        (format!("{good} colour=1"), code::BAD_COMMAND, ".env"),
+        (format!("{good} out=out signal=R1"), code::BAD_REFERENCE, "R1"),
+        (format!("{good} harmonic=6"), code::BAD_VALUE, ".env"),
+        (format!("{good} load=50"), code::BAD_VALUE, ".env"),
+        (format!("{good} out=out ref=in"), code::BAD_VALUE, ".env"),
+        (format!("{good} out=out ref=in rate=1meg signal=V1"), code::BAD_VALUE, ".env"),
+        (format!("{good} from=0.99u"), code::BAD_VALUE, ".env"),
+        (format!("{good} out=out channel=50meg"), code::BAD_VALUE, ".env"),
+        ("tones=1g nharms=5 env_step=0.5n env_stop=1u".to_owned(), code::BAD_VALUE, ".env"),
+        ("tones=1g nharms=5 env_step=2u env_stop=1u".to_owned(), code::BAD_VALUE, ".env"),
+    ] {
+        let found = problems(&format!("{SIGNAL}.env {rest}"));
+        assert_eq!(found, [(code, marked.to_owned())], "{rest}");
+    }
+}
+
+#[test]
+fn a_steady_state_needs_sources_that_repeat() {
+    for statement in [".hb 1g 3", ".pss 1g 0 out 50 3", ".pnoise v(out) dec 1 1 10 fund=1g"] {
+        let found = problems(&format!("{SIGNAL}{statement}"));
+        let name = statement.split(' ').next().unwrap();
+        assert_eq!(found, [(code::UNSUPPORTED_COMMAND, name.to_owned())], "{statement}");
+    }
 }
 
 const PORTS: &str = "V1 in 0 portnum 1 z0 50 pwr 1m freq 1k\nR1 in out 1\nVdd d 0 5\n\

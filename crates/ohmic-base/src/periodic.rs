@@ -55,6 +55,13 @@ pub enum PeriodicFailure {
         /// When it begins to change, in seconds.
         change: f64,
     },
+    /// A source neither repeats with a carrier nor changes slowly beside it.
+    SignalTooFast {
+        /// An unknown that it acts on.
+        unknown: String,
+        /// Where it changes too fast, in seconds.
+        time: f64,
+    },
     /// Two products of two tones have the same frequency.
     SameFrequency {
         /// The multiples of both tones for each of the two products.
@@ -251,6 +258,22 @@ fn quoted(unknown: Option<&String>, otherwise: &str) -> String {
     unknown.map_or_else(|| otherwise.to_owned(), |name| format!("`{name}`"))
 }
 
+impl PeriodicFailure {
+    /// Writes what is wrong with a port or a supply of a load-pull, or a sentence without data.
+    fn about_port(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::LoadHasSignal { name } => {
+                write!(f, "the load `{name}` has a signal of its own")
+            }
+            Self::NoPort { name } => {
+                write!(f, "`{name}` is not a voltage source that is a port")
+            }
+            Self::NoSupply { name } => write!(f, "there is no voltage source `{name}`"),
+            _ => f.write_str(self.sentence()),
+        }
+    }
+}
+
 impl fmt::Display for PeriodicFailure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -293,6 +316,12 @@ impl fmt::Display for PeriodicFailure {
                 "the source that acts on `{unknown}` is still at rest at {start:e} s and begins to \
                  change at {change:e} s; settle at least that long"
             ),
+            Self::SignalTooFast { unknown, time } => write!(
+                f,
+                "the source that acts on `{unknown}` changes within a period of the carrier at {time:e} s \
+                 and does not repeat with it; give the signal and its carrier a source each, or \
+                 check the frequency of the carrier"
+            ),
             Self::SameFrequency { products: [a, b] } => write!(
                 f,
                 "the products {} f1 + {} f2 and {} f1 + {} f2 have the same frequency; use one \
@@ -322,14 +351,7 @@ impl fmt::Display for PeriodicFailure {
                 f,
                 "`{instance}` remembers the past, which periodic steady states do not support"
             ),
-            Self::LoadHasSignal { name } => {
-                write!(f, "the load `{name}` has a signal of its own")
-            }
-            Self::NoPort { name } => {
-                write!(f, "`{name}` is not a voltage source that is a port")
-            }
-            Self::NoSupply { name } => write!(f, "there is no voltage source `{name}`"),
-            _ => f.write_str(self.sentence()),
+            _ => self.about_port(f),
         }
     }
 }
@@ -358,6 +380,7 @@ mod tests {
             NoiseRounding,
             SourceNotPeriodic { unknown: name(), frequencies: vec![1e3, 2e3], start: 0.0 },
             SourceNotBegun { unknown: name(), start: 0.0, change: 1.0 },
+            SignalTooFast { unknown: name(), time: 1.0 },
             SameFrequency { products: [[1, 0], [0, 1]] },
             TooLarge(PeriodicSize::Times([9, 9])),
             TooLarge(PeriodicSize::Waveforms { points: 9, unknowns: 9 }),

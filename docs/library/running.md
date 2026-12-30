@@ -117,7 +117,7 @@ Some analyses give several tables, or one without a scale. `table.info.analysis`
 | --- | --- |
 | `.op`, `.tf`, `.pz`, `.sens` at DC | One row without a scale |
 | `.noise` | `noise` over frequency, and one with the totals |
-| `.disto`, `.pss`, `.hb`, `.pnoise`, `.loadpull` | Several, whose names are in `ohmic_results::DISTORTION`, `SHOOTING`, `BALANCE`, `PERIODIC_NOISE` and `LOAD_PULL` |
+| `.disto`, `.pss`, `.hb`, `.pnoise`, `.loadpull`, `.env` | Several, whose names are in `ohmic_results::DISTORTION`, `SHOOTING`, `BALANCE`, `PERIODIC_NOISE`, `LOAD_PULL` and `ENVELOPE` |
 
 ## Warnings and errors
 
@@ -166,7 +166,7 @@ A table of an analysis that failed keeps the rows computed so far, and `table.co
 
 ### No periodic steady state
 
-`SimError::Periodic` is the failure of `.pss`, `.hb`, `.pnoise` or `.loadpull`. Its `failure` is a `PeriodicFailure`, an enum with a case for each
+`SimError::Periodic` is the failure of `.pss`, `.hb`, `.pnoise`, `.loadpull` or `.env`. Its `failure` is a `PeriodicFailure`, an enum with a case for each
 reason, and with the data of the case. A program that calls the solvers of `ohmic-rf` itself, such as `ohmic_rf::balance::solve`, gets the same type. The
 text of a `PeriodicFailure` names no statement of a netlist. If a netlist asked for the analysis, `advice` has the message for its author, and
 printing the error shows that one.

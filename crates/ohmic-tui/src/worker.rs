@@ -284,6 +284,9 @@ impl ResultSink for BatchSink<'_> {
             "hberror" => " errors",
             "pnoiseinfo" => " summary",
             "loadpullinfo" => " optimum",
+            "envharm" => " harmonics",
+            "envfft" => " spectrum",
+            "envinfo" => " summary",
             _ => "",
         };
         let label = format!("{}{extra}", self.label);

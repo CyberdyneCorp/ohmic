@@ -88,6 +88,9 @@ pub fn transient(circuit: &Circuit, range: &TimeRange, run: &mut Run<'_>) -> Sim
 pub struct Surroundings {
     /// Time in seconds.
     pub time: f64,
+    /// The time that the signal of a modulated source follows, if it is not `time`, which is
+    /// that of its carrier.
+    pub slow_time: Option<f64>,
     /// Conductance across every junction.
     pub gmin: f64,
     /// Factor on every independent source, for continuation.
@@ -98,7 +101,7 @@ impl Surroundings {
     /// Full sources, with the `gmin` of the circuit.
     #[must_use]
     pub const fn new(circuit: &Circuit, time: f64) -> Self {
-        Self { time, gmin: circuit.options.gmin, source_scale: 1.0 }
+        Self { time, slow_time: None, gmin: circuit.options.gmin, source_scale: 1.0 }
     }
 
     /// What the devices see during a transient analysis.
@@ -108,6 +111,7 @@ impl Surroundings {
             state,
             accepted: None,
             time: self.time,
+            slow_time: self.slow_time,
             transient: true,
             first_iteration: false,
             from_initial_conditions: false,

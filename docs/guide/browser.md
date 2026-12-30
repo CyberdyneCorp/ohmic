@@ -117,6 +117,8 @@ note says so.
 | Spectrogram | How the spectrum changes with time |
 | XY | One channel over another |
 | Bode, Nyquist | Results of `.ac` and `.sp` |
+| Time, for `.env` | The size `vm(out)` of an envelope, and its parts `vr(out)` in phase and `vi(out)` in quadrature. In the XY view the parts draw the way from symbol to symbol |
+| Bode, for `.env` | The spectrum around the carrier |
 | Smith chart | [Contours of a load-pull](#contours-of-a-load-pull), and the reflections `s_1_1`, `s_2_2`, ... of `.sp` over frequency |
 | Curves | Swept values, and the columns of `.loadpull` by the number of the point |
 

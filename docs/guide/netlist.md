@@ -386,12 +386,36 @@ response in time that begins after its cause. Use `laplace` with a function of `
 | `pwl(t1 v1 t2 v2 ...) [r=] [td=]` | Straight lines between points |
 | `sffm(vo va fc mdi fs td phasem phasec)` | Frequency modulation: carrier `fc`, signal `fs`. Zero until `td` |
 | `am(vo vmo vma fm fc td phasem phasec)` | Amplitude modulation: `vo + (vmo + vma sin(fm)) sin(fc)`. Zero until `td` |
+| `vmrf(amp=... freq=... rate=... ...)` | A carrier with [digital modulation](#digital-modulation) |
 | `trnoise(na ts nalpha namp rtsam rtscapt rtsemt)` | Noise with a new value every `ts`: white with deviation `na`, `1/f^nalpha` of size `namp`, and jumps of height `rtsam` with mean times `rtscapt` off and `rtsemt` on |
 | `trrandom(type ts td p1 p2)` | A value held for `ts`. Type 1 is even between `p2-p1` and `p2+p1`, 2 Gaussian with deviation `p1` and mean `p2`, 3 exponential with mean `p1`, 4 Poisson with mean `p1`; 3 and 4 add `p2` |
 | `external` | A program that has Ohmic as a library sets the value while the analysis waits, see [Step by step beside another program](../library/running.md#step-by-step-beside-another-program). Until then, and in `ohmic run`, the source has its DC value. A voltage source takes a resistance in series, without noise: `rser=30` |
 
 A source without a DC value uses its waveform at time zero. `trnoise` and `trrandom` add to the DC value
 instead, and have an effect only in `.tran`. Their values belong to the name of the source, so results repeat.
+
+### Digital modulation
+
+```spice
+V1 in 0 vmrf(amp=1 freq=1g phase=0 mod=qpsk filter=rcos filcoef=0.25 rate=10meg bitstream=prbs9 td=0)
+```
+
+The form is that of HSPICE. The voltage is `amp (I(t) cos(w t + phase) - Q(t) sin(w t + phase))`, in every analysis over time. [`.env`](analyses.md#modulated-signals) follows it
+without a step for each period of the carrier.
+
+| Setting | Meaning |
+| --- | --- |
+| `amp` | The peak voltage at a symbol, 1 unless given |
+| `freq`, `rate` | The carrier, and the number of bits in each second. Both are needed |
+| `phase` | The phase of the carrier in degrees |
+| `mod` | `bpsk` has one bit in each symbol, `qpsk`, the default, two: the first in phase, the second in quadrature. A 1 is positive |
+| `filter` | The shape of the pulses: `none` holds each symbol, `cos` is a raised cosine, `rcos` its root, and `gauss` a filter of Gauss |
+| `filcoef` | The roll-off of `cos` and `rcos`, from 0 to 1 (0.35), or the bandwidth of `gauss` times the length of a symbol (0.3) |
+| `bitstream` | The bits, which repeat: `1011b`, `2fh`, or `prbs7`, `prbs9`, `prbs11` or `prbs15` (`prbs9`), a sequence that repeats after `2^n - 1` bits |
+| `td` | A delay |
+
+- The symbols go on before time zero, so there is no start in the signal.
+- `cos` and `rcos` end smoothly 32 symbols from their middle.
 
 ## Models
 

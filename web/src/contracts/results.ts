@@ -56,7 +56,8 @@ export type AnalysisName =
   | "pss"
   | "hb"
   | "pnoise"
-  | "loadpull";
+  | "loadpull"
+  | "env";
 
 export type Quantity =
   | "time"

@@ -13,9 +13,14 @@ the crates. All crates have the same version.
 - Transmission lines and models with `absdelay` in `.pss`, `.pnoise` and `.hb` with `osc`, by harmonic balance, and in `.pnoise` with two tones. The noise of lossy lines counts.
 - `.pnoise` with `harmonics` and one tone finds the steady state by harmonic balance, also for oscillators.
 
+- `.env` follows the envelopes of modulated signals by harmonic balance, without a step for each period of the carrier: the envelope of each harmonic, the spectrum
+  around the carrier, the power in the neighbouring channels and the error of the symbols. See [the guide](docs/guide/analyses.md#modulated-signals).
+- The source `vmrf` makes a carrier with BPSK or QPSK and the usual filters, in every analysis over time. See [the guide](docs/guide/netlist.md#digital-modulation).
+
 ### Changed
 
 - For programs in Rust: `Steady` of shooting has the field `is_examined`, which tells whether its multipliers are known.
+- For programs in Rust: `AnalysisSpec` has the case `Envelope`, `Waveform` the case `Modulated`, `PeriodicFailure` the case `SignalTooFast`, and `EvalContext` the field `slow_time`.
 - For programs in Rust: `PullRequest` has `places` in place of `chart`, `first` and `second`, and its new field `second` is the second tone.
 
 ## 0.2.0

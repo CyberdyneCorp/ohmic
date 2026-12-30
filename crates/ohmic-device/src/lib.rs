@@ -22,10 +22,12 @@
 pub mod circuit;
 pub mod detached;
 pub mod element;
+mod envelope;
 pub mod event;
 pub mod groups;
 pub mod layout;
 pub mod model;
+mod modulation;
 pub mod options;
 pub mod outside;
 mod pull;
@@ -44,6 +46,7 @@ pub use element::{
     BoundExpression, ElementKind, ElementSpec, ExpressionInputs, HOLDER, ModelCard, PROBE,
     ParamSet, ParamValue, PortSpec, SizeBin, SourceSpec, Waveform,
 };
+pub use envelope::{Channel, EnvelopeOutput, EnvelopeRequest, Reference, Window};
 pub use event::{EventSide, LevelChange, Opening, Restless};
 pub use groups::Groups;
 pub use layout::{
@@ -53,6 +56,7 @@ pub use model::{
     Batch, Detail, Details, DeviceBatch, DeviceModel, EvalContext, InducedNoise, NoiseSource, Port,
     Stamps, Tunable, scatter,
 };
+pub use modulation::{Modulation, PulseFilter};
 pub use options::{GateChargeModel, Integration, Options};
 pub use pull::{Chart, Places, PullRequest, PulledPort, Reflection, SecondTone, Spread, Tuning};
 pub use ratings::{Derating, Rated, Rating, Ratings, Warmth};

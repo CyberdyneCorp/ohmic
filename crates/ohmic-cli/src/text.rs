@@ -68,6 +68,10 @@ fn heading(analysis: &str) -> &str {
         "pnoiseinfo" => "Periodic noise, summary",
         "loadpull" => "Load-pull",
         "loadpullinfo" => "Load-pull, best impedances",
+        "env" => "Envelopes",
+        "envharm" => "Envelopes of all harmonics",
+        "envfft" => "Spectrum around the carrier",
+        "envinfo" => "Modulated signal, summary",
         "integrated noise" => "Integrated noise",
         other => other,
     }

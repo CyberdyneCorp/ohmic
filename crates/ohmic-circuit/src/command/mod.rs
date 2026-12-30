@@ -3,6 +3,7 @@
 mod additions;
 mod analysis;
 mod currents;
+mod envelope;
 mod output;
 mod periodic;
 mod pull;
@@ -79,7 +80,7 @@ const ONLY_TOPLEVEL: &str = "move it out of the `.subckt`; if Xschem wrote this 
 /// The analyses that a `.meas` can name.
 const MEASURED: [&str; 9] = ["op", "dc", "ac", "tran", "noise", "tf", "sens", "pz", "sp"];
 /// Those with several tables, whose names begin alike, such as `pssinfo`.
-const MEASURED_TABLES: [&str; 5] = ["disto", "pss", "hb", "pnoise", "loadpull"];
+const MEASURED_TABLES: [&str; 6] = ["disto", "pss", "hb", "pnoise", "loadpull", "env"];
 
 /// Whether a `.meas` can start with this word, and its name comes second.
 pub(crate) fn is_measured(word: &str) -> bool {
@@ -107,7 +108,8 @@ impl Elaborator {
             "options" | "option" | "opt" | "temp" | "global" if is_main => return,
             "op" | "dc" | "tran" | "ac" | "noise" | "meas" | "measure" | "save" | "print"
             | "plot" | "probe" | "four" | "step" | "title" => {}
-            "tf" | "sens" | "pz" | "sp" | "disto" | "pss" | "hb" | "pnoise" | "loadpull" => {}
+            "tf" | "sens" | "pz" | "sp" | "disto" | "pss" | "hb" | "pnoise" | "loadpull"
+            | "env" => {}
             "options" | "option" | "opt" | "temp" | "global" => {}
             "data" if self.scopes.dialect == Dialect::Hspice => {}
             _ if UNSUPPORTED.contains(&name) => {
@@ -142,7 +144,7 @@ impl Elaborator {
                 "ic" | "nodeset" => self.initial_voltages(scope, &command),
                 "op" | "dc" | "tran" | "ac" | "noise" => self.analysis(scope, &command),
                 "tf" | "sens" | "pz" | "sp" | "disto" => self.small_signal(scope, &command),
-                "pss" | "hb" | "pnoise" | "loadpull" => self.periodic(scope, &command),
+                "pss" | "hb" | "pnoise" | "loadpull" | "env" => self.periodic(scope, &command),
                 "step" => self.step(scope, &command),
                 "data" => Some(()),
                 "probe" => {
@@ -263,7 +265,8 @@ impl Elaborator {
         Some(())
     }
 
-    /// Step and stop time of the first `.tran`. Waveform defaults use them.
+    /// Step and stop time of the first `.tran`, or else of the first `.env`. Waveform defaults use
+    /// them.
     pub(crate) fn transient_times(
         &mut self,
         scope: ScopeId,
@@ -273,9 +276,17 @@ impl Elaborator {
             Statement::Command(command) if command.name.text == "tran" => Some(command),
             _ => None,
         });
-        commands.into_iter().find_map(|command| match self.transient(scope, command)? {
-            AnalysisSpec::Tran { step, stop, .. } => Some((step, stop)),
-            _ => None,
+        let found =
+            commands.into_iter().find_map(|command| match self.transient(scope, command)? {
+                AnalysisSpec::Tran { step, stop, .. } => Some((step, stop)),
+                _ => None,
+            });
+        found.or_else(|| {
+            let commands = active.iter().filter_map(|statement| match statement {
+                Statement::Command(command) if command.name.text == "env" => Some(command),
+                _ => None,
+            });
+            commands.into_iter().find_map(|command| self.envelope_times(scope, command))
         })
     }
 

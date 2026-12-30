@@ -6,6 +6,7 @@ use ohmic_device::{Circuit, DeviceBatch};
 use ohmic_engine::toolkit::{Evaluator, Matrix, Point, Surroundings};
 use rayon::prelude::*;
 
+use crate::signals::{self, Signal};
 use crate::sources::{Change, Parts, Witness};
 use crate::spectrum::{Instant, Product};
 use crate::tuner::Tuner;
@@ -76,6 +77,16 @@ pub struct PeriodicCircuit {
     workers: Vec<Worker>,
     /// Ports that reflect waves, for the equations by frequency.
     tuners: Vec<Tuner>,
+    /// The time on which slow signals are, where the periods are those of carriers.
+    slow: Option<Slow>,
+}
+
+/// A moment of slow signals.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Slow {
+    time: f64,
+    /// Where the period of each tone that it lies in begins.
+    starts: Instant,
 }
 
 impl PeriodicCircuit {
@@ -105,7 +116,45 @@ impl PeriodicCircuit {
             near: near.x.clone(),
             circuit,
             tuners: Vec::new(),
+            slow: None,
         })
+    }
+
+    /// A circuit whose sources follow carriers with `periods`, or signals on them that change slowly
+    /// until the time `stop`. It stands at time zero.
+    pub(crate) fn with_signals(
+        circuit: Circuit,
+        near: &Point,
+        periods: &[f64],
+        stop: f64,
+    ) -> SimResult<(Self, Vec<Signal>)> {
+        let (parts, signals) = signals::sort(&circuit, &near.x, periods, stop)?;
+        let evaluator = Evaluator::new(&circuit.topology);
+        let found = Self {
+            matrix: Matrix::new(&circuit.topology),
+            is_autonomous: parts.is_autonomous(),
+            workers: vec![Worker { parts, evaluator }],
+            start: 0.0,
+            near: near.x.clone(),
+            circuit,
+            tuners: Vec::new(),
+            slow: Some(Slow { time: 0.0, starts: [0.0; 2] }),
+        };
+        Ok((found, signals))
+    }
+
+    /// Whether there may be slow signals.
+    pub(crate) const fn has_signals(&self) -> bool {
+        self.slow.is_some()
+    }
+
+    /// Moves the slow signals to `time`, for carriers with `periods`.
+    pub(crate) fn move_signals(&mut self, time: f64, periods: &[f64]) {
+        let mut starts = [0.0; 2];
+        for (start, period) in starts.iter_mut().zip(periods) {
+            *start = (time / period).floor() * period;
+        }
+        self.slow = Some(Slow { time, starts });
     }
 
     /// The same circuit for another thread, with other reflections at its ports.
@@ -119,6 +168,7 @@ impl PeriodicCircuit {
             is_autonomous: self.is_autonomous,
             workers: vec![Worker { parts: self.workers[0].parts.clone(), evaluator }],
             tuners,
+            slow: self.slow,
         }
     }
 
@@ -185,7 +235,9 @@ impl PeriodicCircuit {
 
     /// Watches single sources.
     pub(crate) fn witness(&self) -> Witness<'_> {
-        Witness::new(&self.circuit, &self.near)
+        let mut witness = Witness::new(&self.circuit, &self.near);
+        witness.slow = self.slow.map(|slow| slow.time);
+        witness
     }
 
     /// The circuit as it is.
@@ -213,12 +265,12 @@ impl PeriodicCircuit {
         samples.resize_with(points.len(), Sample::default);
         let workers = self.hire(points.len());
         let share = points.len().div_ceil(workers).max(1);
-        let (circuit, matrix) = (&self.circuit, &self.matrix);
+        let (circuit, matrix, slow) = (&self.circuit, &self.matrix, self.slow);
         let work = |(worker, ((instants, points), samples)): (&mut Worker, Task<'_>)| {
             let tasks = instants.iter().zip(points).zip(samples);
             for ((instant, point), sample) in tasks {
                 cancel.check()?;
-                worker.evaluate(circuit, matrix, instant, point, continuation, sample)?;
+                worker.evaluate((circuit, matrix), (instant, slow), point, continuation, sample)?;
             }
             Ok(())
         };
@@ -256,9 +308,8 @@ type Task<'a> = ((&'a [Instant], &'a [Point]), &'a mut [Sample]);
 impl Worker {
     fn evaluate(
         &mut self,
-        circuit: &Circuit,
-        matrix: &Matrix,
-        instant: &Instant,
+        (circuit, matrix): (&Circuit, &Matrix),
+        (instant, slow): (&Instant, Option<Slow>),
         point: &Point,
         continuation: &Continuation,
         sample: &mut Sample,
@@ -267,10 +318,13 @@ impl Worker {
         let guess = (&point.x[..], &point.state[..]);
         let evaluator = &mut self.evaluator;
         evaluator.begin(&point.state);
-        let at = |time: f64| Surroundings { time, gmin, source_scale };
-        evaluator.add(&self.parts.steady, &at(instant[0]), guess, false);
-        for (batches, &time) in self.parts.driven.iter().zip(instant) {
-            evaluator.add(batches, &at(time), guess, false);
+        let slow_time = slow.map(|slow| slow.time);
+        let at = |time: f64, slow_time| Surroundings { time, slow_time, gmin, source_scale };
+        let steady = slow_time.unwrap_or(instant[0]);
+        evaluator.add(&self.parts.steady, &at(steady, None), guess, false);
+        let starts = slow.map_or([0.0; 2], |slow| slow.starts);
+        for ((batches, &time), start) in self.parts.driven.iter().zip(instant).zip(starts) {
+            evaluator.add(batches, &at(start + time, slow_time), guess, false);
         }
         evaluator.check_finite(&circuit.topology)?;
         sample.currents.clear();
