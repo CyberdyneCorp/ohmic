@@ -125,7 +125,8 @@ No dialect is needed, and there is none for KiCad: apart from its ground, the ne
 
 ### What was tested
 
-KiCad was not at hand, so nobody has yet pressed its export button for these tests. Two sources took its place:
+Of the 18 demonstrations for simulation that KiCad 9.0.7 exports, 6 run as they are. Most others name no analysis or no output, which the simulator of KiCad asks for in its window: name
+an analysis with `-a`. Some stop at statements that Ohmic does not read yet, such as `temp` in an expression. The tests below were made before, without KiCad, from two sources:
 
 - **Netlists that others published**, with the title of KiCad. We ran 223 of them that need no other file, without their scripts. 63 run in Ohmic and 70 in ngspice 47. Most of the others are boards whose symbols have no
   models, and fail in both. Of the seven that only ngspice runs, two have no parts, two have a node with no definite voltage, one starts a switch both `on` and `off`, and two have a value that

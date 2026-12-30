@@ -18,7 +18,7 @@ env:
 jobs:
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 90
     # A newer push replaces the check of an older one, except on main.
     concurrency:
       group: pages-build-${{ github.ref }}

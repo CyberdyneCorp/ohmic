@@ -41,7 +41,7 @@ Programs that use the crates have to change in some places, see [Changed](#chang
   reports every net and pin that does not fit. See [the guide](docs/guide/layout.md).
 - `.option rcfreq=f` with `rcerror=e` takes resistors and capacitors out of the circuit that change the admittance of its wires by at most `e` up to the
   frequency `f`. `ohmic run` says how many. `Deck::reduction` has the same for programs.
-- Netlists that Xschem and KiCad write run as they are, see [the guide](docs/guide/schematics.md): parameters of an instance that read each other, `.save`, `.print` and
+- Netlists that Xschem writes run as they are, and many of KiCad, see [the guide](docs/guide/schematics.md): parameters of an instance that read each other, `.save`, `.print` and
   `.plot` in subcircuits, `/gnd` and names of nets of KiCad, and messages that say what to change in the drawing.
 - `.option savecurrents`, and raw files with the names that ngspice gives to elements in subcircuits, so that Xschem shows them in the drawing.
 - The dialect `ngspice-hs`, which is `set ngbehavior=hsa` of ngspice.
@@ -168,8 +168,10 @@ Programs that use the crates have to change in some places, see [Changed](#chang
 ### Known limits
 
 - SOI3 and HiSIM_HV 1.2.4 are left out for their licences.
-- The readers of DSPF, SPEF and IBIS files were tried with files of our own and, for IBIS, 17 published ones, but with none of OpenRCX or a commercial extractor. Nothing
-  was exported from KiCad itself to try its netlists, and no Liberty file was read by OpenROAD.
+- The readers of DSPF, SPEF and IBIS files were tried with files of our own and, for IBIS, 17 published ones, but with none of OpenRCX or a commercial extractor. No Liberty
+  file was read by OpenROAD.
+- KiCad: of the 18 demonstrations for simulation that KiCad 9.0.7 exports, 6 run as they are. Most others name no analysis or no output, and some stop at statements that Ohmic
+  does not read yet, such as `temp` in an expression. This is the next step of the [plan](docs/plan.md#kicad-and-ibis).
 - IBIS: no differential pins, `[External Model]`, coupled packages or IBIS-AMI. Liberty: no current source models, noise or variation tables.
 - `cross` can still miss crossings near the very top of a wave or of products of oscillators, see [the guide](docs/guide/verilog-a.md#oscillators-and-the-time-step).
 - SystemVerilog has no classes, constraints or UVM.
