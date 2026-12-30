@@ -192,7 +192,8 @@ meeting of events and time steps. The steps, each useful on its own:
    milestone is reached: all 256 codes are right, natively and with the WebAssembly file under Node.js; the example also runs in the browser. Six lessons of the
    [tutorial](tutorial/README.md#analog-and-digital-together) teach it, and two more
    build a timer 555 and an op-amp 741 with a test bench that checks itself. A third one measures a converter with random errors, a fourth one builds a PLL,
-   and the front page has all four with knobs. The time step follows oscillators, so that `cross` loses no period
+   a fifth one a buck converter with a digital controller, and the front page has all five with knobs. Digital code reads voltages inside other modules. A
+   possible speed-up: after each digital event the solver takes a few short steps, also if nothing changed for the analog half, as at most edges of a clock. The time step follows oscillators, so that `cross` loses no period
    ([design](../crates/ohmic-veriloga/DESIGN.md#memory-and-events)); a wave from another element still needs `$bound_step`. Open: `$rdist_normal` and its relatives in digital code, access to drivers, `paramset`, and names in other modules from analog code.
 4. Real numbers on nets. Done: `wreal`, `nettype real name`, `absdelta`, and bridges to analog nodes in both directions
    ([guide](guide/verilog-ams.md#nets-with-real-numbers), [design](../crates/ohmic-verilog/MIXED.md#nets-with-real-numbers)). Missing: a `nettype` with a

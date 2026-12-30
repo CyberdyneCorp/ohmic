@@ -93,6 +93,15 @@ The lesson on [how good a converter is](../tutorial/verilog-ams/sar-adc.md) has 
 nonlinearity and effective bits. `examples/sar_adc_10b.cir` runs the full one, and `examples/sar_adc_analysis.py` reads the file that it writes.
 The lesson on [a loop that locks](../tutorial/verilog-ams/pll.md) builds a PLL from a detector, a charge pump, a filter, an oscillator and a divider.
 `examples/pll_cp_intn.cir` has one for 100 MHz, whose bench fails if the loop does not lock.
+The lesson on [a converter that regulates its output](../tutorial/verilog-ams/buck-converter.md) gives a buck converter dead time, a digital PID controller
+and an averaged model for `.ac`. `examples/buck_sync_digital.cir` runs the full one with its bench, `examples/buck_averaged.cir` calculates its phase margin,
+and `examples/buck_loop.cir` measures it in the switching converter.
+
+The timer 555, the op-amp 741, the converter, the PLL and the buck converter belong together: each has a model and a bench or netlists in `examples`, a lesson,
+and a place with knobs on the [front page](https://cyberdynecorp.github.io/ohmic/#chips).
+
+A digital event ends a time step, and a few short steps follow it. So a PWM that counts a clock of 10 MHz costs much more time than one that waits
+from edge to edge with `#(duty * step)`: `examples/buck_fast.cir` is the buck converter in this form.
 
 ## Which half owns what
 
@@ -283,7 +292,8 @@ These are errors with the place, besides what [Verilog-A](verilog-a.md) and [dig
 - `nettype` with a function of its own (`with`) or of another type than `real`, and `interconnect`.
 - Parts of a `wreal` array at a port, unless they are one name with an index or a range, and numbers in `{a, b}`.
 - `paramset`, `aliasparam` and parameters that are strings, in files with digital parts.
-- Names inside other modules, such as `x1.gain`, in analog code, where digital code can use them, and the flow through a port, `I(<p>)`, of an instance inside.
+- Names inside other modules, such as `x1.gain`, in analog code. Digital code can use them, and read voltages there with `V(x1.out)`, but no flows.
+- The flow through a port, `I(<p>)`, of an instance inside.
 - A digital function in analog code; write `analog function`. A digital array with several analog indices, and `&`, `|`, `^` and `~` that mix values of both halves.
 - `initial_step` and `final_step` in digital code, where the manual does not allow them. Use `initial`.
 - Braces around analog and digital nets together at a port, and vectors as ports of a `connectmodule`.

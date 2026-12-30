@@ -71,6 +71,12 @@ export class Knob {
     return this.#value;
   }
 
+  /** Turns the knob without telling anybody. */
+  set(value: number): void {
+    this.#value = value;
+    this.#show();
+  }
+
   set disabled(disabled: boolean) {
     this.#input.disabled = disabled;
     this.element.classList.toggle("knob-disabled", disabled);

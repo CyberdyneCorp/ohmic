@@ -1,0 +1,44 @@
+`include "constants.vams"
+`include "disciplines.vams"
+
+// The converter of buck_sync_digital.vams for small signals. An average over a period of the PWM takes the place of
+// the switches, and the numbers of the controller are voltages. The names of the parameters are the same
+module buck_averaged (vin, vout, gnd, sense);
+    inout vin, vout, gnd;
+    input sense;                // What the feedback converter measures. Break the loop here
+    electrical vin, vout, gnd, sense;
+    electrical n_sw, n_l, n_c;
+    electrical error, integ;    // In LSB of the converter, and in steps of the PWM
+
+    parameter real r_on     = 50.0m  from (0:inf);  // Of both switches
+    parameter real l_val    = 47.0u  from (0:inf);
+    parameter real r_dcr    = 80.0m  from [0:inf);
+    parameter real c_val    = 100.0u from (0:inf);
+    parameter real r_esr    = 20.0m  from [0:inf);
+    parameter real t_period = 10.0u  from (0:inf);  // Of the PWM
+    parameter integer PWM_PERIOD = 100 from [10:inf);
+    parameter integer ADC_BITS   = 10  from [4:16];
+    parameter real v_target = 3.3    from (0:inf);
+    parameter real v_adc_fs = 6.6    from (0:inf);
+    parameter real kp = 0.05;
+    parameter real ki = 0.012;
+    parameter real kd = 0.7;
+    // From the sample to the end of the pulse, which is what the duty cycle moves: the dead time and the pulse
+    parameter real t_delay = 2.95u   from (0:inf);
+
+    real wanted;
+
+    analog begin
+        // PID. A value of the last period is one that is t_period old
+        V(error) <+ (v_target - V(sense, gnd)) / v_adc_fs * (1 << ADC_BITS);
+        V(integ) <+ absdelay(V(integ), t_period) + ki * V(error);
+        wanted = kp * V(error) + V(integ) + kd * (V(error) - absdelay(V(error), t_period));
+
+        // Power stage
+        V(n_sw, gnd)  <+ V(vin, gnd) * absdelay(wanted, t_delay) / PWM_PERIOD;
+        V(n_sw, n_l)  <+ l_val * ddt(I(n_sw, n_l));
+        V(n_l, vout)  <+ (r_on + r_dcr) * I(n_l, vout);
+        V(vout, n_c)  <+ r_esr * I(vout, n_c);
+        I(n_c, gnd)   <+ c_val * ddt(V(n_c, gnd));
+    end
+endmodule

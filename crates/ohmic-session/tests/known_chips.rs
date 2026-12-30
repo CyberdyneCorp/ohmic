@@ -3,14 +3,15 @@
 
 #![allow(clippy::unwrap_used, clippy::panic, reason = "a test fails by panicking")]
 
+mod chips;
+
 use std::collections::BTreeMap;
 use std::f64::consts::TAU;
-use std::io::{Error, ErrorKind, Result};
-use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
-use ohmic_base::{CancelToken, Distribution};
-use ohmic_session::{AnalysisOutcome, BatchSettings, LoadContext, NetlistFiles, Session};
+use ohmic_base::Distribution;
+use ohmic_session::AnalysisOutcome;
+
+use chips::{column, faulty};
 
 const TIMER: &str = include_str!("../../../examples/timer555.va");
 const MIXED_TIMER: &str = include_str!("../../../examples/timer555_ams.vams");
@@ -31,21 +32,6 @@ const RECOVERY: &str = include_str!("../../../examples/opamp741_recovery.cir");
 const OPEN_LOOP: &str = include_str!("../../../examples/opamp741_open_loop.cir");
 const CONVERTER_DECK: &str = include_str!("../../../examples/sar_adc_10b.cir");
 const PLL_DECK: &str = include_str!("../../../examples/pll_cp_intn.cir");
-
-/// Files in memory.
-#[derive(Debug)]
-struct Memory(BTreeMap<PathBuf, String>);
-
-impl NetlistFiles for Memory {
-    fn locate(&self, path: &Path) -> Result<PathBuf> {
-        let is_known = self.0.contains_key(path);
-        is_known.then(|| path.to_owned()).ok_or_else(|| Error::from(ErrorKind::NotFound))
-    }
-
-    fn read(&self, identity: &Path) -> Result<Vec<u8>> {
-        Ok(self.0[identity].clone().into_bytes())
-    }
-}
 
 /// The models under test.
 #[derive(Clone)]
@@ -76,14 +62,7 @@ impl Models {
             ("tb_pll_cp_intn.vams", PLL_BENCH),
             ("wobble.vams", WOBBLE),
         ];
-        let files = files.map(|(name, text)| (PathBuf::from(name), text.to_owned()));
-        let context =
-            LoadContext { files: Arc::new(Memory(files.into())), ..LoadContext::default() };
-        let (session, loaded) = Session::parse_in("deck.cir".into(), deck.to_owned(), &[], context);
-        assert!(loaded.diagnostics.is_empty(), "{:?}", loaded.diagnostics);
-        let cancel = CancelToken::default();
-        let mut points = session.unwrap().run_all(&BatchSettings::new(&cancel)).unwrap();
-        points.remove(0).analyses
+        chips::run(deck, &files)
     }
 
     /// What `.meas` finds. A measurement without a value is not a number.
@@ -188,12 +167,6 @@ fn check_opamp(models: &Models) -> Vec<String> {
     report.check("limit", found["limit"], 13.0 * share, 2e-3);
     report.check("recovery", found["recovery"], 3.0 / 0.5e6, 0.04);
     report.0
-}
-
-/// Puts a fault into a model.
-fn faulty(model: &str, from: &str, to: &str) -> String {
-    assert_eq!(model.matches(from).count(), 1, "{from}");
-    model.replace(from, to)
 }
 
 #[test]
@@ -537,12 +510,6 @@ const REFERENCE: f64 = 10e6;
 const DIVIDER: f64 = 4.0;
 const PUMP: f64 = 100e-6;
 const GAIN: f64 = 8e6;
-
-fn column(outcome: &AnalysisOutcome, name: &str) -> Vec<f64> {
-    let table = &outcome.tables[0];
-    let place = table.info.variables.iter().position(|variable| variable.name == name).unwrap();
-    table.columns[place].clone()
-}
 
 /// What the test bench of the PLL reports before and after the step of its reference.
 struct Lock {

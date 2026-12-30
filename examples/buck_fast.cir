@@ -1,0 +1,35 @@
+A buck converter follows steps of its load, without a clock
+* The converter of buck_sync_digital.cir, in a form that runs several times faster: its PWM waits from edge to
+* edge and does not count the steps of a clock. The inductor, the capacitor and the load are elements here.
+* The load takes 0.5 A, then 2 A from 2 ms to 3 ms.
+*
+* Try, in this folder: ohmic run buck_fast.cir
+* Change here:
+*   kd=0          no derivative part: the output swings by volts
+*   t_dead=1u     more dead time: the body diodes carry the current for longer, and get hot in real ones
+*   C1 220u       a larger capacitor: a smaller dip, but the gains no longer fit
+
+.hdl "buck_fast.vams"
+.param kp=0.05
+.param ki=0.012
+.param kd=0.7
+
+Vin   vin  0 12
+N1    out  0 hs ls buck_controller kp={kp} ki={ki} kd={kd} t_dead=200n
+N2    vin  sw 0 hs ls buck_switches
+L1    sw   1 47u
+Rdcr  1    out 80m
+C1    out  2 100u
+Resr  2    0 20m
+* An electronic load: at an output below 0.5 V it takes less
+Vload load 0 pulse(0.5 2 2m 1u 1u 1m 4m)
+Bload out  0 i={v(load)*min(max(v(out)/0.5,0),1)}
+
+.tran 1u 4m
+.meas tran highest max v(out) from=0  to=2m
+.meas tran mean    avg v(out) from=1.8m to=2m
+.meas tran dip     min v(out) from=2m to=3m
+.meas tran peak    max v(out) from=3m to=4m
+.meas tran ripple  pp  v(out) from=2.99m to=3m
+.print tran v(out) i(L1) v(load)
+.end
