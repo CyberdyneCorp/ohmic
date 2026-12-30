@@ -1,0 +1,399 @@
+//! Compares two libraries table by table.
+
+use std::fmt;
+
+use crate::library::{Arc, Axis, Cell, Condition, Library, Pin, Table};
+
+/// How much a value may differ: a share of the reference, and an amount in SI units on top, as
+/// small values differ by much without harm.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Allowance {
+    /// A share, such as 0.05.
+    pub share: f64,
+    /// Seconds.
+    pub time: f64,
+    /// Farads.
+    pub capacitance: f64,
+    /// Joules.
+    pub energy: f64,
+    /// Watts.
+    pub power: f64,
+}
+
+impl Default for Allowance {
+    fn default() -> Self {
+        Self { share: 0.05, time: 1e-12, capacitance: 1e-17, energy: 1e-16, power: 1e-12 }
+    }
+}
+
+/// What a value is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Quantity {
+    /// Delays, slopes and constraints.
+    Time,
+    /// Pins and loads.
+    Capacitance,
+    /// Internal energies.
+    Energy,
+    /// Leakage.
+    Power,
+}
+
+impl Quantity {
+    /// Its unit.
+    #[must_use]
+    pub const fn unit(self) -> &'static str {
+        match self {
+            Self::Time => "s",
+            Self::Capacitance => "F",
+            Self::Energy => "J",
+            Self::Power => "W",
+        }
+    }
+
+    const fn allowed(self, allowance: &Allowance) -> f64 {
+        match self {
+            Self::Time => allowance.time,
+            Self::Capacitance => allowance.capacitance,
+            Self::Energy => allowance.energy,
+            Self::Power => allowance.power,
+        }
+    }
+}
+
+/// Two values at one point.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Pair {
+    /// The point, in the order of `axes` of the comparison.
+    pub point: Vec<f64>,
+    /// The value of the new library.
+    pub new: f64,
+    /// That of the reference.
+    pub reference: f64,
+}
+
+impl Pair {
+    /// The difference as a share of the reference.
+    #[must_use]
+    pub fn share(&self) -> f64 {
+        if self.new == self.reference {
+            return 0.0;
+        }
+        (self.new - self.reference) / self.reference.abs()
+    }
+}
+
+/// One table or value that both libraries have.
+#[derive(Clone, Debug)]
+pub struct Comparison {
+    /// Where it is: `A -> Y rising_edge, B & !C`.
+    pub place: String,
+    /// Such as `cell_rise`.
+    pub name: String,
+    /// What it is.
+    pub quantity: Quantity,
+    /// What the numbers of the points are.
+    pub axes: Vec<Axis>,
+    /// All points of the reference that are within the new table.
+    pub pairs: Vec<Pair>,
+    /// Points that are outside of it.
+    pub outside: usize,
+}
+
+impl Comparison {
+    /// The pair that differs most in relation to what is allowed.
+    #[must_use]
+    pub fn worst(&self, allowance: &Allowance) -> Option<&Pair> {
+        self.pairs
+            .iter()
+            .max_by(|a, b| self.excess(a, allowance).total_cmp(&self.excess(b, allowance)))
+    }
+
+    /// The median of the differences without their signs, as a share.
+    #[must_use]
+    pub fn typical(&self) -> f64 {
+        let mut shares: Vec<f64> = self.pairs.iter().map(|pair| pair.share().abs()).collect();
+        shares.sort_by(f64::total_cmp);
+        shares.get(shares.len() / 2).copied().unwrap_or(0.0)
+    }
+
+    /// The mean difference with its sign, in SI units.
+    #[must_use]
+    pub fn mean(&self) -> f64 {
+        let sum: f64 = self.pairs.iter().map(|pair| pair.new - pair.reference).sum();
+        sum / self.pairs.len().max(1) as f64
+    }
+
+    /// The difference in units of what is allowed: above 1 is too much.
+    #[must_use]
+    pub fn excess(&self, pair: &Pair, allowance: &Allowance) -> f64 {
+        let allowed = allowance.share * pair.reference.abs() + self.quantity.allowed(allowance);
+        (pair.new - pair.reference).abs() / allowed.max(f64::MIN_POSITIVE)
+    }
+
+    /// Whether every point is within what is allowed.
+    #[must_use]
+    pub fn passes(&self, allowance: &Allowance) -> bool {
+        self.pairs.iter().all(|pair| self.excess(pair, allowance) <= 1.0)
+    }
+}
+
+/// A cell that both libraries have.
+#[derive(Clone, Debug)]
+pub struct CellComparison {
+    /// Its name.
+    pub name: String,
+    /// Every table and value that both have.
+    pub comparisons: Vec<Comparison>,
+    /// What only the reference has, or what is another function.
+    pub missing: Vec<String>,
+}
+
+/// Two libraries.
+#[derive(Clone, Debug)]
+pub struct Report {
+    /// Reasons why the numbers may not mean the same.
+    pub notes: Vec<String>,
+    /// The cells of both.
+    pub cells: Vec<CellComparison>,
+    /// Names of cells that only the new library has.
+    pub unknown: Vec<String>,
+    /// How many cells only the reference has.
+    pub left_out: usize,
+}
+
+impl Report {
+    /// Whether everything is there and within what is allowed.
+    #[must_use]
+    pub fn passes(&self, allowance: &Allowance) -> bool {
+        let good = |cell: &CellComparison| {
+            cell.missing.is_empty() && cell.comparisons.iter().all(|own| own.passes(allowance))
+        };
+        !self.cells.is_empty() && self.unknown.is_empty() && self.cells.iter().all(good)
+    }
+}
+
+/// Compares the cells that both have, at the points of the reference.
+///
+/// The energies of both edges are compared one by one and as a sum, `rise_power + fall_power`,
+/// because libraries split the energy of the load between the edges in different ways.
+#[must_use]
+pub fn compare(new: &Library, reference: &Library) -> Report {
+    let mut notes = Vec::new();
+    if new.thresholds != reference.thresholds {
+        notes.push("the libraries measure delays or slopes at different thresholds".to_owned());
+    }
+    let find =
+        |library: &'_ Library, name: &str| library.cells.iter().position(|own| own.name == name);
+    let mut report = Report { notes, cells: Vec::new(), unknown: Vec::new(), left_out: 0 };
+    for cell in &new.cells {
+        match find(reference, &cell.name) {
+            Some(at) => report.cells.push(compare_cells(cell, &reference.cells[at])),
+            None => report.unknown.push(cell.name.clone()),
+        }
+    }
+    report.left_out = reference.cells.iter().filter(|cell| find(new, &cell.name).is_none()).count();
+    report
+}
+
+fn compare_cells(new: &Cell, reference: &Cell) -> CellComparison {
+    let mut result =
+        CellComparison { name: new.name.clone(), comparisons: Vec::new(), missing: Vec::new() };
+    if let (Some(own), Some(other)) = (new.leakage, reference.leakage) {
+        result.single("cell", "cell_leakage_power", Quantity::Power, own, other);
+    }
+    for (when, value) in &reference.states {
+        // States with the outputs in them differ from those without, so nobody can expect all.
+        if let Some((_, own)) = new.states.iter().find(|(own, _)| own.is_same(when)) {
+            result.single(&when.text, "leakage_power", Quantity::Power, *own, *value);
+        }
+    }
+    for pin in &reference.pins {
+        match new.pins.iter().find(|own| own.name == pin.name) {
+            Some(own) => result.pins(own, pin),
+            None => result.missing.push(format!("pin `{}`", pin.name)),
+        }
+    }
+    result
+}
+
+impl CellComparison {
+    fn single(&mut self, place: &str, name: &str, quantity: Quantity, new: f64, reference: f64) {
+        self.comparisons.push(Comparison {
+            place: place.to_owned(),
+            name: name.to_owned(),
+            quantity,
+            axes: Vec::new(),
+            pairs: vec![Pair { point: Vec::new(), new, reference }],
+            outside: 0,
+        });
+    }
+
+    fn pins(&mut self, new: &Pin, reference: &Pin) {
+        if let (Some(own), Some(other)) = (&new.function, &reference.function)
+            && own.key() != other.key()
+            && !uses_storage(other)
+        {
+            self.missing.push(format!("`{}` has the function `{own}`, not `{other}`", new.name));
+        }
+        for (name, value) in &reference.values {
+            if let Some((_, own)) = new.values.iter().find(|(own, _)| own == name) {
+                let is_time = *name == "max_transition";
+                let quantity = if is_time { Quantity::Time } else { Quantity::Capacitance };
+                self.single(&new.name, name, quantity, *own, *value);
+            }
+        }
+        for arc in &reference.timing {
+            self.arcs(&new.name, arc, &new.timing, Quantity::Time);
+        }
+        for arc in &reference.power {
+            self.arcs(&new.name, arc, &new.power, Quantity::Energy);
+        }
+    }
+
+    fn arcs(&mut self, pin: &str, reference: &Arc, new: &[Arc], quantity: Quantity) {
+        let place = place(pin, reference);
+        let same = new.iter().find(|own| own.is_same(reference));
+        let Some(new) = same else {
+            self.missing.push(place);
+            return;
+        };
+        for (name, table) in &reference.tables {
+            match new.table(name) {
+                Some(own) => self.tables(&place, name, quantity, own, table),
+                None => self.missing.push(format!("{place}: {name}")),
+            }
+        }
+        let sum = |arc: &Arc| {
+            let (rise, fall) = (arc.table("rise_power")?, arc.table("fall_power")?);
+            let values = rise.values.iter().zip(&fall.values).map(|(rise, fall)| rise + fall);
+            (rise.axes == fall.axes)
+                .then(|| Table { axes: rise.axes.clone(), values: values.collect() })
+        };
+        if let (Some(own), Some(other)) = (sum(new), sum(reference)) {
+            self.tables(&place, "rise_power + fall_power", quantity, &own, &other);
+        }
+    }
+
+    fn tables(
+        &mut self,
+        place: &str,
+        name: &str,
+        quantity: Quantity,
+        new: &Table,
+        reference: &Table,
+    ) {
+        let axes: Vec<Axis> = reference.axes.iter().map(|(axis, _)| *axis).collect();
+        let Some(new) = new.along(&axes) else {
+            self.missing.push(format!("{place}: {name} over the same indexes"));
+            return;
+        };
+        let (mut pairs, mut outside) = (Vec::new(), 0);
+        for (point, reference) in reference.points() {
+            match new.at(&point) {
+                Some(new) => pairs.push(Pair { point, new, reference }),
+                None => outside += 1,
+            }
+        }
+        let (place, name) = (place.to_owned(), name.to_owned());
+        self.comparisons.push(Comparison { place, name, quantity, axes, pairs, outside });
+    }
+}
+
+/// Whether a function is that of a stored bit, whose name every library chooses itself.
+fn uses_storage(function: &crate::logic::Function) -> bool {
+    function.names().iter().any(|name| name.starts_with("IQ"))
+}
+
+fn place(pin: &str, arc: &Arc) -> String {
+    let when = arc.when.as_ref().map(|Condition { text, .. }| format!(", {text}"));
+    let from = if arc.related.is_empty() { pin } else { &arc.related };
+    let kind = match arc.kind.as_str() {
+        "" | "combinational" => String::new(),
+        kind => format!(" {kind}"),
+    };
+    format!("{from} -> {pin}{kind}{}", when.unwrap_or_default())
+}
+
+impl fmt::Display for Axis {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Slope => "slope",
+            Self::RelatedSlope => "slope of the clock",
+            Self::Load => "load",
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An inverter with one delay table over two slopes and two loads.
+    fn library(delays: &str, extra: &str) -> Library {
+        let text = format!(
+            "library (a) {{\n\
+             lu_table_template (t) {{ variable_1 : input_net_transition;\n\
+             variable_2 : total_output_net_capacitance; index_1 (\"0.1, 0.3\");\n\
+             index_2 (\"0.01, 0.02\"); }}\n\
+             cell (INV) {{ cell_leakage_power : 2;\n\
+             pin (A) {{ capacitance : 0.002; }}\n\
+             pin (Y) {{ function : \"!A\";\n\
+             timing () {{ related_pin : A; cell_rise (t) {{ {delays} }} }}\n{extra} }} }} }}"
+        );
+        Library::parse(&text).unwrap()
+    }
+
+    #[test]
+    fn the_same_library_has_no_difference() {
+        let own = library("values (\"1, 2\", \"3, 4\");", "");
+        let report = compare(&own, &own);
+        let strict = Allowance { share: 0.0, time: 0.0, capacitance: 0.0, energy: 0.0, power: 0.0 };
+        assert!(report.passes(&strict));
+        assert_eq!(report.cells[0].comparisons.len(), 3);
+    }
+
+    #[test]
+    fn differences_have_their_place() {
+        let reference = library("values (\"1, 2\", \"3, 4\");", "");
+        let new = library("values (\"1, 2.1\", \"3, 5\");", "");
+        let report = compare(&new, &reference);
+        let delays = &report.cells[0].comparisons[2];
+        assert_eq!((delays.place.as_str(), delays.name.as_str()), ("A -> Y", "cell_rise"));
+        let worst = delays.worst(&Allowance::default()).unwrap();
+        assert!((worst.share() - 0.25).abs() < 1e-12);
+        assert!((worst.point[0] - 3e-10).abs() < 1e-20 && (worst.point[1] - 2e-14).abs() < 1e-24);
+        assert!((delays.typical() - 0.05).abs() < 1e-9);
+        assert!((delays.mean() - 0.275e-9).abs() < 1e-18);
+        assert!(!report.passes(&Allowance { share: 0.2, ..Allowance::default() }));
+        assert!(report.passes(&Allowance { share: 0.26, ..Allowance::default() }));
+        // An amount helps where a share does not.
+        assert!(report.passes(&Allowance { time: 1e-9, ..Allowance::default() }));
+    }
+
+    #[test]
+    fn points_between_and_outside_are_told_apart() {
+        let reference = library("values (\"1, 2\", \"3, 4\");", "");
+        let new = library("index_1 (\"0.1, 0.2\"); values (\"1, 2\", \"2, 3\");", "");
+        let delays = &compare(&new, &reference).cells[0].comparisons[2];
+        assert_eq!((delays.pairs.len(), delays.outside), (2, 2));
+        let new = library("index_1 (\"0.05, 0.5\"); values (\"0.5, 1.5\", \"5, 6\");", "");
+        let delays = &compare(&new, &reference).cells[0].comparisons[2];
+        assert_eq!((delays.outside, delays.typical() < 1e-9), (0, true));
+    }
+
+    #[test]
+    fn what_is_missing_is_named() {
+        let states = "timing () { related_pin : A; when : \"!(B | C)\";\n\
+                      cell_rise (scalar) { values (\"1\"); } }";
+        let own = library("values (\"1, 2\", \"3, 4\");", "");
+        let other = library("values (\"1, 2\", \"3, 4\");", states);
+        let report = compare(&own, &other);
+        assert_eq!(report.cells[0].missing, ["A -> Y, !(B | C)"]);
+        assert!(!report.passes(&Allowance::default()));
+        // The same state in other words.
+        let words = library("values (\"1, 2\", \"3, 4\");", &states.replace("!(B | C)", "!C&!B"));
+        assert!(compare(&words, &other).passes(&Allowance::default()));
+        assert!(compare(&other, &own).passes(&Allowance::default()));
+    }
+}

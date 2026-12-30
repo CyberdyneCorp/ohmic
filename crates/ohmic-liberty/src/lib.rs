@@ -5,5 +5,7 @@
 //! `DESIGN.md` says what is measured, and how.
 
 pub mod characterize;
+pub mod compare;
 pub mod format;
+pub mod library;
 pub mod logic;
