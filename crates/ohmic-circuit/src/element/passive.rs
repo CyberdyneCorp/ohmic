@@ -8,6 +8,7 @@ use ohmic_syntax::{Value, Word};
 
 use super::{Accepted, NOTHING, Parts, coil};
 use crate::code;
+use crate::drawing;
 use crate::elaborate::{Elaborator, ElementInfo};
 use crate::link::Link;
 use crate::scale::to_metres;
@@ -225,7 +226,8 @@ impl Elaborator {
             && !self.scopes.is_numeric(parts.scope, value)
         {
             let message = format!("`{text}` is not a number, a parameter or a model");
-            self.scopes.error(code::UNKNOWN_MODEL, message, *span);
+            let help = drawing::help_for_value(text);
+            self.scopes.error_with_help(code::UNKNOWN_MODEL, message, *span, help);
             return None;
         }
         self.scopes.number(parts.scope, value)
@@ -249,7 +251,7 @@ impl Elaborator {
         if size <= 1.0 {
             return Some(());
         }
-        if self.scopes.dialect == Dialect::Ngspice && size <= HIGHEST_COUPLING {
+        if self.scopes.dialect.is_ngspice() && size <= HIGHEST_COUPLING {
             let message = format!(
                 "the coupling coefficient is {coefficient}, beyond 1: the inductors give energy, \
                  and the results of a transient analysis can grow without limit"

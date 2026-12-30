@@ -112,6 +112,10 @@ pub(crate) struct Memory {
     pub(crate) watches: Vec<Watch>,
     pub(crate) edges: Vec<Edges>,
     pub(crate) pasts: Vec<Past>,
+    /// Whether the model waits for something to cross zero.
+    pub(crate) awaits_zero: bool,
+    /// How many turns in a second what goes round takes.
+    pub(crate) turning: Vec<Id>,
     /// What happens at events, with the condition of each.
     pub(crate) reactions: Vec<(Id, Happening)>,
 }
@@ -439,6 +443,7 @@ impl Tracer<'_> {
     /// 1 while the event happens.
     fn watch(&mut self, event: &Event, place: Place) -> Checked<Id> {
         self.always(place, "an event")?;
+        self.out.memory.awaits_zero |= matches!(event, Event::Cross { .. } | Event::Above { .. });
         let (kind, values) = match event {
             Event::Cross { value, direction, tolerances, enable } => (
                 WatchKind::Cross,
@@ -647,6 +652,7 @@ impl Tracer<'_> {
         place: Place,
     ) -> Checked<Id> {
         self.always(place, "`last_crossing`")?;
+        self.out.memory.awaits_zero = true;
         let value = self.real_number(value)?;
         let direction = self.number_or(direction, 0.0)?;
         let slots = self.out.memory.reserve(2);

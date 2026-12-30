@@ -11,6 +11,8 @@ import { measured, table, trace } from "./read";
 import opampModel from "../../../../examples/opamp741.va?raw";
 import converterModel from "../../../../examples/sar_adc_10b.vams?raw";
 import converterBench from "../../../../examples/tb_sar_adc_10b.vams?raw";
+import pllModel from "../../../../examples/pll_cp_intn.vams?raw";
+import pllBench from "../../../../examples/tb_pll_cp_intn.vams?raw";
 import timerModel from "../../../../examples/timer555.va?raw";
 
 type Setting = Omit<KnobOptions, "onChange">;
@@ -45,6 +47,8 @@ export const CHIP_FILES: Readonly<Record<string, string>> = {
   "opamp741.va": opampModel,
   "sar_adc_10b.vams": converterModel,
   "tb_sar_adc_10b.vams": converterBench,
+  "pll_cp_intn.vams": pllModel,
+  "tb_pll_cp_intn.vams": pllBench,
 };
 
 const unit = (name: string, digits: number) => (value: number) => engineering(value, name, digits);

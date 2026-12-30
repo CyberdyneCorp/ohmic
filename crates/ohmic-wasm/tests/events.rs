@@ -140,7 +140,11 @@ fn models_beside(path: &Path, text: &str) -> BTreeMap<String, String> {
 /// Runs a deck both ways and compares everything exactly.
 fn compare(path: &Path) {
     let name = path.display();
-    let text = std::fs::read_to_string(path).unwrap();
+    // The PLL has 500,000 points, which takes long in a debug build. A tenth of its time shows the same.
+    let text = std::fs::read_to_string(path).unwrap().replace(
+        "N1 tb_pll_cp_intn\n",
+        "N1 tb_pll_cp_intn C1_LP=200p C2_LP=20p T_SETTLE=10u CHECK=0\n",
+    );
     let files = models_beside(path, &text);
     let events = run_with(&Request { files, ..request(&text) }, 1.0);
     let (session, _) = Session::parse(path.to_owned(), text, &[]);

@@ -6,11 +6,12 @@ import { beforeAll, expect, test } from "vitest";
 import type { SimulationResult, Waveform, WaveformSet } from "../../src/contracts";
 import { ANALYSES, stage } from "../../src/site/demos/analyses";
 import { CHECK_DECKS, CHECKS } from "../../src/site/demos/checks";
-import { CHIP_FILES, limitsOf, OPAMPS, TIMERS } from "../../src/site/demos/chips";
+import { CHIP_FILES, type ChipDemo, limitsOf, OPAMPS, TIMERS } from "../../src/site/demos/chips";
 import { CIRCUITS } from "../../src/site/demos/circuits";
 import { CONVERTERS } from "../../src/site/demos/converter";
 import { CURVES } from "../../src/site/demos/curves";
 import { CENTRE, inverterDeck, LOAD, mixedDeck, portsDeck, sweepDeck } from "../../src/site/demos/more";
+import { formulasOf, partsOf, PLLS } from "../../src/site/demos/pll";
 import type { RecordingName } from "../../src/site/records";
 import { loadWasm, root, simulate } from "./load";
 
@@ -22,7 +23,7 @@ const DECKS = Object.fromEntries([
   ["inverter", inverterDeck(LOAD)],
   ["mixed", mixedDeck],
   ["ports", portsDeck(CENTRE)],
-  ...[...TIMERS, ...OPAMPS, ...CONVERTERS].map(({ id, deck, knobs }) => [id, deck(knobs.map(({ value }) => value))]),
+  ...[...TIMERS, ...OPAMPS, ...CONVERTERS, ...PLLS].map(({ id, deck, knobs }) => [id, deck(knobs.map(({ value }) => value))]),
   ...Object.entries(CHECK_DECKS),
 ]) as Record<RecordingName, string>;
 
@@ -115,13 +116,14 @@ test.for(CHECKS)("theory agrees: $what", ({ deck, expected, read }) => {
 });
 
 /** Every combination of the ends and the middle of all knobs. */
-const corners = [...TIMERS, ...OPAMPS].flatMap((chip) => {
+const cornersOf = (chips: readonly ChipDemo[]) => chips.flatMap((chip) => {
   const all = chip.knobs.reduce<number[][]>(
     (sofar, { from, to, value }) => sofar.flatMap((values) => [from, value, to].map((one) => [...values, one])),
     [[]],
   );
   return all.map((values): [string, typeof chip, number[]] => [`${chip.title} ${values.join(" ")}`, chip, values]);
 });
+const corners = cornersOf([...TIMERS, ...OPAMPS]);
 
 /** Close to the slew rate the current of the input stage bends slowly, and an output at the supply is no sine. */
 function isBetween(values: number[]): boolean {
@@ -182,4 +184,30 @@ test("the chips agree with their formulas wherever their knobs are", { timeout: 
     }
   }
   expect(far).toEqual([]);
+});
+
+test("the PLL locks when the averaged loop says so, wherever its knobs are", { timeout: 60_000 }, () => {
+  // The ends of all knobs are enough: 32 loops.
+  const ends = PLLS.flatMap(({ knobs }) =>
+    knobs.reduce<number[][]>((sofar, { from, to }) => sofar.flatMap((one) => [[...one, from], [...one, to]]), [[]]),
+  );
+  const [demo] = PLLS;
+  const start = demo!.knobs.map(({ value }) => value);
+  for (const values of [start, ...ends]) {
+    const result = simulate(demo!.deck(values), { files: CHIP_FILES });
+    const name = values.join(" ");
+    expect(result.status, name).toBe("done");
+    expect(result.diagnostics, name).toEqual([]);
+    const [frequency, damping, lock] = demo!.compare(result, values);
+    expect(Math.abs(frequency!.found / frequency!.expected - 1), name).toBeLessThan(1e-3);
+    // The bench decides once in each period of 1 us. An average says less about a loop whose bandwidth is above a tenth
+    // of its reference.
+    const parts = partsOf(values);
+    const isFast = formulasOf(parts).bandwidth > 1e5;
+    const limit = (isFast ? 0.2 : 0.03) * lock!.expected + 1e-6;
+    expect(Math.abs(lock!.found - lock!.expected), name).toBeLessThan(limit);
+    // The formula has no second capacitor, and nothing swings with much damping.
+    if (formulasOf(parts).damping > 0.75 || parts.c2 > parts.c1 / 40) continue;
+    expect(Math.abs(damping!.found - damping!.expected), name).toBeLessThan(0.05);
+  }
 });

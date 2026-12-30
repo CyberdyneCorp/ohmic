@@ -152,8 +152,8 @@ fn analytic(function: Unary, z: Complex64) -> Complex64 {
 }
 
 const fn has_complex_value(operator: Binary) -> bool {
-    use Binary::{Add, Divide, Multiply, Power, RealPower, Subtract};
-    matches!(operator, Add | Subtract | Multiply | Divide | Power | RealPower)
+    use Binary::{Add, Divide, Multiply, Power, RealPower, RoundedPower, Subtract};
+    matches!(operator, Add | Subtract | Multiply | Divide | Power | RealPower | RoundedPower)
 }
 
 fn combined(operator: Binary, a: Complex64, b: Complex64) -> Complex64 {
@@ -162,8 +162,12 @@ fn combined(operator: Binary, a: Complex64, b: Complex64) -> Complex64 {
         Binary::Subtract => a - b,
         Binary::Multiply => a * b,
         Binary::Divide => a / b,
-        Binary::Power | Binary::RealPower if b == Complex64::new(2.0, 0.0) => a * a,
-        Binary::Power | Binary::RealPower => a.powc(b),
+        Binary::Power | Binary::RealPower | Binary::RoundedPower
+            if b == Complex64::new(2.0, 0.0) =>
+        {
+            a * a
+        }
+        Binary::Power | Binary::RealPower | Binary::RoundedPower => a.powc(b),
         _ => f64::NAN.into(),
     }
 }

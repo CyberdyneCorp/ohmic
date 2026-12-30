@@ -157,7 +157,7 @@ impl Trace {
     }
 
     /// Everything that the simulator or the user sees, or that an event waits for.
-    fn results(&self) -> Vec<Id> {
+    pub(super) fn results(&self) -> Vec<Id> {
         let number = |number: &Number| {
             let noise = number.noise.iter().map(|(_, factor)| *factor);
             [number.still, number.charge].into_iter().chain(noise).collect::<Vec<_>>()

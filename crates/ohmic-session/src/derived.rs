@@ -1,8 +1,8 @@
 //! Outputs computed from the unknowns of a circuit, such as `@m1[gm]`.
 
 use num_complex::Complex64;
-use ohmic_circuit::{Derived, DerivedValue};
-use ohmic_device::{AnalysisSpec, DcSweep, EvalContext};
+use ohmic_circuit::{Derived, DerivedValue, DeviceQuantity};
+use ohmic_device::{AnalysisSpec, DcSweep, DeviceBatch, EvalContext};
 use ohmic_results::{MemorySink, Quantity, ResultSink, Run, Silent, TableInfo, Variable};
 
 use ohmic_base::{CancelToken, SimError, SimResult};
@@ -28,6 +28,38 @@ pub struct RowReader {
     state: Vec<f64>,
     drives: Vec<f64>,
     time: Option<f64>,
+    /// Where the devices of the outputs are, in the order of their quantities.
+    places: Vec<Place>,
+}
+
+/// Where a device was found: its batch, and its place there.
+#[derive(Clone, Copy, Default)]
+struct Place {
+    batch: usize,
+    device: usize,
+}
+
+impl Place {
+    /// A quantity of a device, or `NAN` if there is none.
+    fn query(
+        &mut self,
+        batches: &[Box<dyn DeviceBatch>],
+        wanted: &DeviceQuantity,
+        cx: &EvalContext<'_>,
+    ) -> f64 {
+        let DeviceQuantity { device, quantity } = wanted;
+        let known = batches.get(self.batch);
+        let known = known.and_then(|it| it.query_near(&mut self.device, device, quantity, cx));
+        known.unwrap_or_else(|| {
+            for (batch, candidate) in batches.iter().enumerate() {
+                if let Some(value) = candidate.query_near(&mut self.device, device, quantity, cx) {
+                    self.batch = batch;
+                    return value;
+                }
+            }
+            f64::NAN
+        })
+    }
 }
 
 impl RowReader {
@@ -36,7 +68,10 @@ impl RowReader {
     #[must_use]
     pub fn new(session: &Session, sweeps: &[DcSweep]) -> Self {
         let topology = &session.deck().circuit.topology;
+        let outputs = session.deck().derived.iter();
+        let count = outputs.map(|output| output.value.quantities().len()).sum();
         Self {
+            places: vec![Place::default(); count],
             x: vec![0.0; topology.unknowns.len()],
             shown: topology.shown().len(),
             state: vec![0.0; topology.states],
@@ -104,13 +139,21 @@ impl RowReader {
         circuit.batches.iter().find_map(|batch| batch.query(device, quantity, &cx))
     }
 
-    /// The outputs in [`Deck::derived`](ohmic_circuit::Deck::derived) at this row.
-    fn derived(&self) -> impl Iterator<Item = f64> {
-        let temperature = self.session.deck().circuit.options.temperature - CELSIUS;
-        self.session.deck().derived.iter().map(move |output| {
-            let quantities = self.quantities_of(&output.value);
-            output.value.eval(&self.x, &quantities, self.time.unwrap_or_default(), temperature)
-        })
+    /// Adds the outputs in [`Deck::derived`](ohmic_circuit::Deck::derived) at this row to `row`.
+    fn add_derived(&mut self, row: &mut Vec<f64>) {
+        let deck = self.session.deck();
+        let circuit = &deck.circuit;
+        let cx =
+            EvalContext::of_result(&self.x, &self.state, &self.drives, self.time, &circuit.options);
+        let (time, temperature) =
+            (self.time.unwrap_or_default(), circuit.options.temperature - CELSIUS);
+        let mut places = self.places.iter_mut();
+        for output in &deck.derived {
+            let wanted = output.value.quantities().iter().zip(&mut places);
+            let quantities: Vec<f64> =
+                wanted.map(|(wanted, place)| place.query(&circuit.batches, wanted, &cx)).collect();
+            row.push(output.value.eval(&self.x, &quantities, time, temperature));
+        }
     }
 
     /// The quantities of devices that an output reads, at this row.
@@ -163,7 +206,7 @@ impl ResultSink for DerivedSink<'_> {
         self.reader.go_to_all(point, unknowns.iter().copied(), self.is_transient)?;
         self.row.clear();
         self.row.extend_from_slice(row);
-        self.row.extend(self.reader.derived());
+        self.reader.add_derived(&mut self.row);
         self.inner.row(&self.row)
     }
 

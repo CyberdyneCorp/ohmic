@@ -88,6 +88,9 @@ pub(crate) enum Binary {
     /// The real part of `x^y`, which is complex for a negative base with a
     /// fractional exponent.
     RealPower,
+    /// `x**y` of ngspice after `set ngbehavior=hs`: of a negative base with the exponent
+    /// rounded to a whole number, and 0 for a base of 0.
+    RoundedPower,
     Min,
     Max,
     /// `atan2(y, x)`.
@@ -309,6 +312,8 @@ impl Binary {
                 a.abs().powf(b) * cosine
             }
             Self::RealPower => a.powf(b),
+            Self::RoundedPower if a == 0.0 => 0.0,
+            Self::RoundedPower => a.powf(if a < 0.0 { b.round() } else { b }),
             // `f64::min` and `f64::max` would hide a NaN.
             Self::Min | Self::Max if a.is_nan() || b.is_nan() => f64::NAN,
             Self::Min => a.min(b),
@@ -371,6 +376,8 @@ impl Binary {
                 (b * y / a, y * a.abs().ln() - PI * sine)
             }
             Self::RealPower => (power_slope(a, b), if a > 0.0 { y * a.ln() } else { 0.0 }),
+            Self::RoundedPower if a < 0.0 => (power_slope(a, b.round()), 0.0),
+            Self::RoundedPower => (power_slope(a, b), if a > 0.0 { y * a.ln() } else { 0.0 }),
             Self::Min if a <= b => (1.0, 0.0),
             Self::Max if a >= b => (1.0, 0.0),
             Self::Min | Self::Max => (0.0, 1.0),

@@ -130,13 +130,17 @@ impl Common {
 }
 
 /// How the netlist is read.
-#[derive(Clone, Copy, Debug, Args)]
+#[derive(Clone, Debug, Args)]
 pub(crate) struct Language {
-    /// The program that the netlist was written for: `ngspice`, `hspice`, `pspice` or
-    /// `ltspice` [default: `.options dialect=...` of the netlist, `set ngbehavior=...`
-    /// of a `.spiceinit` beside it, else ngspice].
+    /// The program that the netlist was written for: `ngspice`, `ngspice-hs`, `hspice`,
+    /// `pspice` or `ltspice` [default: `.options dialect=...` of the netlist, `set ngbehavior=...`
+    /// of a `.spiceinit`, else ngspice].
     #[arg(short, long, value_name = "PROGRAM")]
     pub(crate) dialect: Option<Dialect>,
+    /// The file of ngspice with the dialect, the folders and the models that a design kit
+    /// needs [default: `.spiceinit` beside the netlist, if there is one].
+    #[arg(long, value_name = "FILE")]
+    pub(crate) spiceinit: Option<PathBuf>,
 }
 
 /// Options about warnings.

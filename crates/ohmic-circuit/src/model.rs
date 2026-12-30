@@ -3,12 +3,13 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use ohmic_base::{Dialect, Span};
+use ohmic_base::Span;
 use ohmic_device::{ModelCard, ParamSet, ParamValue};
 use ohmic_syntax::{Arg, Command, Group, Key, Value, Word};
 
 use crate::args::{Flat, Positional};
 use crate::code;
+use crate::drawing;
 use crate::matrices;
 use crate::scope::{ScopeId, Scopes};
 use crate::vendor_model::CardDefaults;
@@ -144,7 +145,8 @@ impl Scopes {
     ) -> Option<Arc<ModelCard>> {
         let Some(id) = self.model_scope(scope, &word.text) else {
             let message = format!("the model `{}` is not defined", word.text);
-            self.error(code::UNKNOWN_MODEL, message, word.span);
+            let help = Some(drawing::MISSING_LIBRARY.to_owned());
+            self.error_with_help(code::UNKNOWN_MODEL, message, word.span, help);
             return None;
         };
         let card = self.card(id, &word.text)?;
@@ -338,7 +340,7 @@ impl Scopes {
     /// For ngspice an equals sign is a space, so that it reads `rth0 94 = .006` as
     /// `rth0=94` and drops the number for which there is no name.
     fn numbers_as_names(&mut self, flat: &mut Flat<'_>) {
-        if self.dialect != Dialect::Ngspice {
+        if !self.dialect.is_ngspice() {
             return;
         }
         let dialect = self.dialect;
@@ -359,7 +361,7 @@ impl Scopes {
     /// `words`. A word such as `nocontrol` stays when no value follows.
     fn pairs(&self, scope: ScopeId, words: &mut Positional) -> Vec<(Key, Vec<Value>)> {
         let mut pairs = Vec::new();
-        if self.dialect != Dialect::Ngspice {
+        if !self.dialect.is_ngspice() {
             return pairs;
         }
         let mut rest = Vec::new();

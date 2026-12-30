@@ -355,3 +355,31 @@ proptest! {
         }
     }
 }
+
+#[test]
+fn names_are_those_that_ngspice_writes() {
+    let named = |name: &str, quantity| {
+        let mut table = table("op", false, &[quantity], 1);
+        table.info.variables[0].name = name.to_owned();
+        let mut out = Vec::new();
+        write_raw_table(&mut out, &table).unwrap();
+        let variable = read_raw(Cursor::new(out)).unwrap().remove(0).table.info.variables.remove(0);
+        (variable.name, variable.quantity)
+    };
+    for (name, quantity, expected, kind) in [
+        ("i(v1)", Quantity::Current, "i(v1)", Quantity::Current),
+        ("i(x1.x2.vm)", Quantity::Current, "i(v.x1.x2.vm)", Quantity::Current),
+        ("i(v.x1.vm)", Quantity::Current, "i(v.x1.vm)", Quantity::Current),
+        ("v(x1.a)", Quantity::Voltage, "v(x1.a)", Quantity::Voltage),
+        ("@x1.m1[id]", Quantity::Other, "i(@m.x1.m1[id])", Quantity::Current),
+        ("@m.x1.m1[vgs]", Quantity::Other, "v(@m.x1.m1[vgs])", Quantity::Voltage),
+        ("@m1[gm]", Quantity::Other, "@m1[gm]", Quantity::Other),
+        ("i(v1.2)", Quantity::Current, "i(v1.2)", Quantity::Current),
+        ("@r1.a[i]", Quantity::Other, "i(@r1.a[i])", Quantity::Current),
+        ("@i1[current]", Quantity::Other, "i(@i1[current])", Quantity::Current),
+        ("@r1[2][i]", Quantity::Other, "i(@r1[2][i])", Quantity::Current),
+        ("i(v1)-i(x1.v2)", Quantity::Other, "i(v1)-i(x1.v2)", Quantity::Other),
+    ] {
+        assert_eq!(named(name, quantity), (expected.to_owned(), kind), "{name}");
+    }
+}

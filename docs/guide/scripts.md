@@ -76,7 +76,7 @@ the netlist or a file it includes. After `set noclobber`, `>` and `>>` leave the
 in ngspice. `source` looks for a file
 in the folders of the list `sourcepath`, too.
 
-`set ngbehavior=ps`, `lt` or `hs`, also with an `a` behind it, sets the [dialect](dialects.md) of the netlists that
+`set ngbehavior=ps`, `lt` or `hs`, also with an `a` behind it or `ki` before it, sets the [dialect](dialects.md) of the netlists that
 `source` and `circbyline` load after it. The netlist that has the script keeps its own.
 
 `goto` finds labels in the block it is in and in the blocks around that, before or after it.

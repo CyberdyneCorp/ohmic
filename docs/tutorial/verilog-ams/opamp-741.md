@@ -215,4 +215,4 @@ up to 318 kHz with the same signal.
 
 </details>
 
-The last lesson measures a part with both halves: [how good is a converter?](sar-adc.md)
+The next lesson measures a part with both halves: [how good is a converter?](sar-adc.md)

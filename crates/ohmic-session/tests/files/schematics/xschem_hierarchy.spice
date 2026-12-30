@@ -1,0 +1,72 @@
+** sch_path: /home/me/top.sch
+
+.param VT=0.7
+.model NX NMOS(vto={VT} kp=100u cgso=0.3n cgdo=0.3n)
+.model PX PMOS(vto=-0.7 kp=50u cgso=0.3n cgdo=0.3n)
+
+**.subckt top
+V1 VCC 0 3
+V2 A 0 pulse(0 3 10n 1n 1n 50n 100n)
+V3 EN 0 dc 3 ac 1
+x1 A D[1] VCC 0 inv WN=1u WP=2u m=1
+x2[1] A D[0] VCC 0 inv WN=2u WP=4u m=1
+x2[0] D[1] E VCC 0 inv WN=2u WP=4u m=1
+x3 D[1] D[0] Q1 Q0 0 filt RVAL=2k CVAL=0.2p
+x4 A EN ZN VCC 0 gate WN=3u
+x5 VCC 0 extdiv R=5k
+**.ends
+
+* expanding   symbol:  inv.sym # of pins=4
+** sym_path: /home/me/inv.sym
+** sch_path: /home/me/inv.sch
+.subckt inv A Y VDD VSS  WN=1u WP=2u
+*.ipin A
+*.opin Y
+*.iopin VDD
+*.iopin VSS
+M1 Y A VSS VSS NX w=WN l=0.5u ad='WN*0.6u' as='WN*0.6u' m=1
+M2 Y A VDD VDD PX w=WP l=0.5u m=1
+.ends
+
+* expanding   symbol:  filt.sym # of pins=3
+** sym_path: /home/me/filt.sym
+** sch_path: /home/me/filt.sch
+.subckt filt IN[1] IN[0] OUT[1] OUT[0] CT  RVAL=1k CVAL=1p
+*.ipin IN[1],IN[0]
+*.opin OUT[1],OUT[0]
+*.iopin CT
+R1[1] IN[1] OUT[1] RVAL m=1
+R1[0] IN[0] OUT[0] RVAL m=1
+C1[1] OUT[1] CT 'CVAL/2' m=1
+C1[0] OUT[0] CT 'CVAL/2' m=1
+Vm CT net9 0
+.save i(vm)
+C2 OUT[0] net9 'CVAL/2' m=1
+.ends
+
+* expanding   symbol:  gate.sym # of pins=3
+** sym_path: /home/me/gate.sym
+** sch_path: /home/me/gate.sch
+.subckt gate A B Y VCCPIN VSSPIN  WN=1u
+*.ipin A
+*.ipin B
+*.opin Y
+M1 Y A n1 VSSPIN NX w=WN l=0.5u m=1
+M2 n1 B VSSPIN VSSPIN NX w=WN l=0.5u m=1
+M3 Y A VCCPIN VCCPIN PX w=2u l=0.5u m=1
+M4 Y B VCCPIN VCCPIN PX w=2u l=0.5u m=1
+x1 Y Z VCCPIN VSSPIN inv WN=2u WP=4u m=2
+.ends
+
+.GLOBAL VCC
+**** begin user architecture code
+
+.options savecurrents
+.tran 0.1n 200n
+.save all @m.x1.m1[gm]
+
+.subckt extdiv P M R=1k
+R1 P M {R}
+.ends
+**** end user architecture code
+.end

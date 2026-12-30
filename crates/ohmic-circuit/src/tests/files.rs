@@ -221,3 +221,50 @@ fn scripts_run_with_the_section_that_holds_them_and_as_often_as_it_is_read() {
     // As ngspice 47 does.
     assert_eq!(lines, ["echo b", "echo two", "echo b"]);
 }
+
+/// The messages of a netlist that is read with these settings, and its resistors.
+fn with_settings(folder: &Folder, body: &str, context: &LoadContext) -> (Vec<Diagnostic>, usize) {
+    let text = format!("title\n{body}\n");
+    let loaded = load_in(folder.path().join("main.cir"), text, &[], &Changes::default(), context);
+    let count = loaded.deck.map_or(0, |deck| deck.main.len());
+    (loaded.diagnostics, count)
+}
+
+#[test]
+fn folders_and_variables_lead_to_the_files_of_a_kit() {
+    let folder = Folder::new(&[
+        ("kit/corner.lib", ".lib tt\n.include deep.inc\n.endl\n"),
+        ("kit/deep.inc", ".param ohms=5\n"),
+    ]);
+    let body = ".lib corner.lib tt\nR1 a 0 {ohms}\nI1 0 a 1";
+    let plain = LoadContext::default();
+    let (messages, _) = with_settings(&folder, body, &plain);
+    assert!(messages[0].help.as_deref().unwrap().contains("`--spiceinit`"), "{messages:?}");
+    let context = LoadContext { folders: vec![folder.path().join("kit")], ..plain.clone() };
+    let (messages, count) = with_settings(&folder, body, &context);
+    assert!(messages.is_empty() && count == 2, "{messages:?}");
+    let context =
+        LoadContext { variable: |name| (name == "KIT").then(|| "kit".to_owned()), ..plain };
+    for path in ["$KIT/corner.lib", "\"$KIT/corner.lib\"", "${KIT}/corner.lib"] {
+        let body = body.replace("corner.lib", path);
+        let (messages, count) = with_settings(&folder, &body, &context);
+        assert!(messages.is_empty() && count == 2, "{path}: {messages:?}");
+    }
+    let (messages, _) = with_settings(&folder, &body.replace("corner", "$ROOT/corner"), &context);
+    let help = messages[0].help.as_deref().unwrap();
+    assert!(help.contains("no environment variable `ROOT`"), "{help}");
+}
+
+#[test]
+fn models_at_hand_are_read_when_a_netlist_needs_them() {
+    let module = "`include \"disciplines.vams\"\nmodule Part(p, n);\ninout p, n;\n\
+                  electrical p, n;\nanalog I(p, n) <+ V(p, n);\nendmodule\n";
+    let folder = Folder::new(&[("part.va", module), ("broken.va", "module Other(\n")]);
+    let models_at_hand = ["broken.va", "part.va"].map(|name| folder.path().join(name)).into();
+    let context = LoadContext { models_at_hand, ..LoadContext::default() };
+    let body = ".model m part\nN1 a 0 m\nI1 0 a 1";
+    let (messages, count) = with_settings(&folder, body, &context);
+    assert!(messages.is_empty() && count == 2, "{messages:?}");
+    let (messages, _) = with_settings(&folder, &body.replace("m part", "m other"), &context);
+    assert!(messages.iter().any(|message| message.code.starts_with("VA")), "{messages:?}");
+}

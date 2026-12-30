@@ -389,5 +389,4 @@ R = 3 V · 485 ns / (2 pF · 1.61 mV) = 452 MΩ. The simulation has a droop of 1
 
 </details>
 
-This is the end of the course. The [examples](https://cyberdynecorp.github.io/ohmic/#/simulator) of the simulator are a good place to
-go on: take one, and change it.
+The last lesson closes a loop around both halves: [a loop that locks](pll.md)

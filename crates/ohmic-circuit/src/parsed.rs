@@ -71,6 +71,7 @@ impl Parsed {
             script: sources.script.clone(),
             shows_results: *shows_results,
             dialect: sources.dialect,
+            context: context.clone(),
         }
     }
 }

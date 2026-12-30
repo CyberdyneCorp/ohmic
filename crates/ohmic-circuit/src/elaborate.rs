@@ -8,15 +8,17 @@ use ohmic_device::{
     CircuitLayout, ElementKind, ElementSpec, HOLDER, Layout as _, Options, ParamSet,
 };
 use ohmic_event::{CodeInstance, LineInstance, LineTables};
-use ohmic_syntax::{Definition, Element, Node, Statement, Subcircuit, Value, Word};
+use ohmic_syntax::{Element, Node, Statement, Subcircuit, Value, Word};
 
 use crate::code;
 use crate::command::Additions;
 use crate::command::Requests;
 use crate::coupled::Pair;
 use crate::detach::Port;
+use crate::drawing;
 use crate::early::Early;
 use crate::element::{Digital, LineCoupling, is_supply};
+use crate::given::Given;
 use crate::lay::Overlays;
 use crate::link::Link;
 use crate::outline::MainElement;
@@ -115,6 +117,8 @@ pub(crate) struct Elaborator {
     /// Step and stop time of `.tran`, which waveform defaults use.
     pub(crate) transient: Option<(f64, f64)>,
     pub(crate) has_noise_sources: bool,
+    /// Whether the netlist starts as those of KiCad do.
+    pub(crate) is_from_kicad: bool,
     /// What sizes on elements are multiplied by: `.option scale`.
     pub(crate) scale: f64,
     /// The value of the last one, to compare another one with.
@@ -183,6 +187,7 @@ impl Elaborator {
             requests: Requests::default(),
             transient: None,
             has_noise_sources: false,
+            is_from_kicad: false,
             scale: 1.0,
             given_scale: None,
             additions: Additions::default(),
@@ -311,6 +316,10 @@ impl Elaborator {
                 self.main.push(MainElement::new(element));
             }
             match statement {
+                Statement::Element(element) if drawing::is_without_model(element) => {
+                    self.scopes.reports.push(drawing::without_model(element));
+                    self.incomplete = true;
+                }
                 Statement::Element(element) if element.letter() == 'x' => {
                     self.named.clear();
                     self.incomplete |= self.instance(scope, element).is_none();
@@ -338,7 +347,8 @@ impl Elaborator {
         };
         let Some((enclosing, definition)) = self.find_subcircuit(caller, &name.text) else {
             let message = format!("the subcircuit `{}` is not defined", name.text);
-            self.scopes.error(code::UNKNOWN_SUBCIRCUIT, message, name.span);
+            let help = Some(drawing::MISSING_LIBRARY.to_owned());
+            self.scopes.error_with_help(code::UNKNOWN_SUBCIRCUIT, message, name.span, help);
             return None;
         };
         let (expected, found) = (definition.ports.len(), flat.positional.len());
@@ -492,32 +502,34 @@ impl Elaborator {
         let mut given = Vec::new();
         let mut copies = Some(1.0);
         let mut complete = true;
-        for (key, values) in assigned {
+        let mut values = Given::new(definition, caller, assigned);
+        for (key, written) in assigned {
             let name = &key.name.text;
-            // A `.param` of the subcircuit can be given, too.
-            let declared = definition.params.iter().any(|(param, _)| param.text == *name)
-                || definition.body.iter().any(|node| defines(node, name));
+            let declared = values.has(name);
             if !declared && name != "m" {
                 let message = format!("`{}` has no parameter `{name}`", definition.name.text);
+                // Symbols of design kits give `mult` to all of their parts.
+                if self.scopes.dialect.is_ngspice() {
+                    let message = format!("{message}, so this has no effect");
+                    self.scopes.warn(code::INFORMATION_IGNORED, message, key.name.span);
+                    continue;
+                }
                 self.scopes.error(code::UNKNOWN_PARAMETER, message, key.name.span);
                 complete = false;
                 continue;
             }
-            let [value] = values else {
+            let [value] = written else {
                 let message = format!("`{name}` takes one value");
                 self.scopes.error(code::BAD_VALUE, message, key.name.span);
                 complete = false;
                 continue;
             };
-            let text = self.scopes.text(caller, value).filter(|_| declared);
-            if let Some(text) = text {
-                given.push((name.clone(), Constant::Text(text)));
-                continue;
-            }
-            match self.scopes.number(caller, value) {
-                Some(number) if declared => given.push((name.clone(), Constant::Number(number))),
-                Some(number) => copies = self.positive(number, name, value.span()),
-                None => complete = false,
+            match values.value(&mut self.scopes, name, value) {
+                Some(constant) if declared => given.push((name.clone(), constant)),
+                Some(Constant::Number(number)) => {
+                    copies = self.positive(number, name, value.span());
+                }
+                _ => complete = false,
             }
         }
         copies.filter(|_| complete).map(|copies| (given, copies))
@@ -691,7 +703,8 @@ impl Elaborator {
             return Some(node);
         }
         let message = "expected the name of a node";
-        self.scopes.error(code::INCOMPLETE_ELEMENT, message, value.span());
+        let help = matches!(value, Value::Text(..)).then(|| drawing::PLAIN_NAME.to_owned());
+        self.scopes.error_with_help(code::INCOMPLETE_ELEMENT, message, value.span(), help);
         None
     }
 
@@ -740,7 +753,8 @@ impl Elaborator {
         if let Some(full) = ports.unused.get(name) {
             return self.nodes.get(full).copied().ok_or_else(|| full.clone());
         }
-        if matches!(name, "0" | "gnd") {
+        // KiCad puts the path of the sheet before the name of a label, here that of the first one.
+        if matches!(name, "0" | "gnd") || self.is_from_kicad && matches!(name, "/0" | "/gnd") {
             return Ok(Unknown::GROUND);
         }
         let full = if self.globals.contains(name) || self.is_digital_global(name) {
@@ -764,12 +778,4 @@ impl Elaborator {
 
 fn is_empty_capacitor(spec: &ElementSpec) -> bool {
     matches!(spec.kind, ElementKind::Capacitor { value: Some(0.0) }) && spec.model.is_none()
-}
-
-/// Whether a statement of a subcircuit is the `.param` of this name.
-fn defines(node: &Node, name: &str) -> bool {
-    let Node::Statement(Statement::Define(definitions)) = node else { return false };
-    definitions
-        .iter()
-        .any(|definition| matches!(definition, Definition::Parameter(word, _) if word.text == name))
 }

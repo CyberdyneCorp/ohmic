@@ -87,7 +87,7 @@ impl Graph {
     }
 
     /// The slope of the operation with the result `y`, from the slopes of its operands.
-    fn derive_operation(
+    pub(super) fn derive_operation(
         &mut self,
         operation: Operation,
         y: Id,

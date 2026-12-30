@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use ohmic_base::{CancelToken, Diagnostic, Dialect, Severity, parse_number};
 use ohmic_session::{
-    LoadContext, LoadLimits, Loaded, ModelCache, ModelLimits, ModuleLimits, Session, SourceFile,
+    LoadContext, LoadLimits, Loaded, ModelLimits, ModuleLimits, Session, SourceFile,
 };
 use serde::{Deserialize, Serialize};
 
@@ -101,10 +101,8 @@ impl Request {
             limits: sizes,
             cancel: cancel.clone(),
             dialect: self.dialect,
-            usual_dialect: Dialect::default(),
-            terminal_currents: false,
             shows_statistics: false,
-            models: ModelCache::default(),
+            ..LoadContext::default()
         };
         let (session, loaded) =
             Session::parse_in(PathBuf::from(NAME), self.text, &self.parameters, context);

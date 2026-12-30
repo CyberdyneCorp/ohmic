@@ -42,6 +42,10 @@ pub(crate) use pspice_line::LineCoupling;
 
 pub(crate) use digital::{Digital, is_supply};
 
+/// What helps when the field for the value of a part holds more than that.
+const ONE_VALUE: &str = "write one number without spaces, as in `0.47uF`; in a schematic, put the \
+                         voltage, the tolerance or the package into fields of their own";
+
 /// An element being read.
 pub(crate) struct Parts<'a> {
     pub(crate) scope: ScopeId,
@@ -108,8 +112,7 @@ impl Elaborator {
             }
             'u' => "three nodes, a model and the length `l`",
             _ => {
-                let message = format!("there is no element type `{letter}`");
-                self.scopes.error(code::UNKNOWN_ELEMENT, message, element.name.span);
+                self.no_type(element);
                 return None;
             }
         };
@@ -148,6 +151,16 @@ impl Elaborator {
             'u' => self.diffusive_line(parts),
             _ => self.semiconductor(parts),
         }
+    }
+
+    /// Reports an element whose first letter says nothing.
+    fn no_type(&mut self, element: &Element) {
+        let letter = element.letter();
+        let message = format!("there is no element type `{letter}`");
+        let help = "the first letter of a name says what the element is; in a schematic, change \
+                    the reference of the part, for instance `4001` to `D4001`";
+        let help = letter.is_ascii_digit().then(|| help.to_owned());
+        self.scopes.error_with_help(code::UNKNOWN_ELEMENT, message, element.name.span, help);
     }
 
     /// Whether a `B` is the GaAs transistor of `PSpice`. One with `v=` or `i=`,
@@ -249,7 +262,9 @@ impl Elaborator {
                     complete = false;
                     let message =
                         format!("this argument is not expected; the element needs {}", parts.usage);
-                    self.scopes.error(code::TRAILING_TEXT, message, value.span());
+                    let help =
+                        matches!(parts.letter, 'r' | 'c' | 'l').then(|| ONE_VALUE.to_owned());
+                    self.scopes.error_with_help(code::TRAILING_TEXT, message, value.span(), help);
                 }
             }
         }

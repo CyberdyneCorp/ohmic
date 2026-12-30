@@ -7,18 +7,18 @@ use std::path::{Path, PathBuf};
 use clap::Args;
 use ohmic_base::{CancelToken, SimResult};
 use ohmic_results::write_raw_table;
+use ohmic_session::decode;
 use ohmic_session::verify::{
     Messages as Found, Point, Report, Sampling, Selection, Specification, Verdict, Verification,
     VerifySettings,
 };
-use ohmic_session::{LoadContext, decode};
 
 use crate::args::{Language, Messages};
 use crate::commands::{counted, stop_on_interrupt, unreadable};
 use crate::console::Console;
 use crate::failure::{Failure, INTERRUPTED, INVALID, MISSED, SIMULATION, SUCCESS};
 use crate::output::same_file;
-use crate::startup::Startup;
+use crate::startup;
 use crate::{verify_files, verify_text};
 
 #[derive(Debug, Args)]
@@ -182,12 +182,7 @@ fn load(
         specification.set_sampling(Some(Sampling { seed: Some(seed), ..sampling }));
     }
     let netlist = specification.netlist().to_owned();
-    let mut context = LoadContext { dialect: args.language.dialect, ..LoadContext::default() };
-    if context.dialect.is_none() {
-        let startup = Startup::beside(&netlist);
-        startup.notes.iter().for_each(|note| console.note(note));
-        context.usual_dialect = startup.dialect.unwrap_or_default();
-    }
+    let context = startup::context(&args.language, Some(&netlist), console)?;
     let (verification, found) = specification.load(context);
     Ok((verification, found, netlist))
 }

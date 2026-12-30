@@ -32,6 +32,8 @@ pub(super) struct MemoryPlan {
     pub(super) counting: Vec<usize>,
     pub(super) edges: Vec<EdgePlan>,
     pub(super) pasts: Vec<PastPlan>,
+    /// How many turns in a second what goes round takes.
+    pub(super) turning: Range<usize>,
     /// Everything that the simulator looks at.
     pub(super) program: Program,
     /// What the device does at events.
@@ -148,6 +150,7 @@ impl MemoryPlan {
                 entry: pattern.iter().position(|place| *place == wanted)?,
             });
         }
+        let turning = list(&memory.turning);
         let (reactions, occasions) = event_results(&memory.reactions);
         Some(Self {
             slots: memory.slots as usize,
@@ -161,6 +164,7 @@ impl MemoryPlan {
             counting,
             edges,
             pasts,
+            turning,
             program: Program::new(&trace.graph, table, &roots),
             reactions: Program::new(&trace.graph, table, &reactions),
             occasions,

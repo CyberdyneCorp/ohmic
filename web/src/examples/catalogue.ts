@@ -12,6 +12,7 @@ export type ExampleGroup =
   | "Periodic steady states"
   | "Oscillators"
   | "Limits and yield"
+  | "Schematic editors"
   | "Other dialects";
 
 type Entry = [path: string, summary: string];
@@ -112,6 +113,7 @@ export const EXAMPLE_GROUPS: [ExampleGroup, Entry[]][] = [
       ["opamp741_recovery.cir", "How fast the 741 comes back when its output was at the limit."],
       ["opamp741_open_loop.cir", "The gain of the 741 without feedback, from 0.1 Hz to 100 MHz."],
       ["sar_adc_10b.cir", "A SAR converter with 10 bits in Verilog-AMS. Its bench checks a ramp and a sine, code by code."],
+      ["pll_cp_intn.cir", "A PLL with a charge pump makes 100 MHz from 10 MHz. Its bench checks frequency, voltage and phase after a step."],
     ],
   ],
   [
@@ -152,6 +154,13 @@ export const EXAMPLE_GROUPS: [ExampleGroup, Entry[]][] = [
       ["specifications/filter_tolerances.cir", "The circuit of a specification: how many filters are good if their parts vary?"],
       ["specifications/amplifier_corners.cir", "The circuit of a specification: an amplifier in the corners of a process, given by a library."],
       ["specifications/zener_regulator.cir", "The circuit of a specification: a regulator that fails with a low supply and a large load."],
+    ],
+  ],
+  [
+    "Schematic editors",
+    [
+      ["schematics/xschem_amplifier.cir", "An amplifier drawn in Xschem, whose drawing lies beside it. Its transfer curve, the slope at the middle, and the current of every device."],
+      ["schematics/kicad_relay_driver.cir", "A netlist in the form of KiCad: a MOSFET switches a relay, and a diode catches the current of the coil."],
     ],
   ],
   [

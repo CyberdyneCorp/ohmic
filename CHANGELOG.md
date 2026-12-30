@@ -11,6 +11,13 @@ the crates. All crates have the same version.
   reports every net and pin that does not fit. See [the guide](docs/guide/layout.md).
 - `.option rcfreq=f` with `rcerror=e` takes resistors and capacitors out of the circuit that change the admittance of its wires by at most `e` up to the
   frequency `f`. `ohmic run` says how many. `Deck::reduction` has the same for programs.
+- Netlists that Xschem and KiCad write run as they are, see [the guide](docs/guide/schematics.md): parameters of an instance that read each other, `.save`, `.print` and
+  `.plot` in subcircuits, `/gnd` and names of nets of KiCad, and messages that say what to change in the drawing.
+- `.option savecurrents`, and raw files with the names that ngspice gives to elements in subcircuits, so that Xschem shows them in the drawing.
+- The dialect `ngspice-hs`, which is `set ngbehavior=hsa` of ngspice.
+- `.spiceinit` beside the netlist sets `sourcepath` and names compiled models, whose Verilog-A source is read. `--spiceinit FILE` names another file.
+- `$NAME` and `${NAME}` in file names stand for variables of the environment, in the command line program.
+- For programs in Rust: `LoadContext` has the fields `folders`, `models_at_hand` and `variable`, and `Dialect` the case `NgspiceHs`.
 - `ohmic verify` for specification files: limits for measurements over corners, temperatures and other values, and the yield of random circuits with its confidence
   interval, see [the guide](docs/guide/specifications.md). It writes text, JSON, CSV and JUnit, and has exit code 3 for a missed limit. The same in Rust as
   `ohmic_session::verify` and in Python as `ohmic.verify`.
@@ -64,6 +71,8 @@ the crates. All crates have the same version.
   [the guide](docs/guide/verilog-a.md#random-numbers). The editor completes and explains them.
 - A SAR converter with 10 bits in Verilog-AMS, `examples/sar_adc_10b.cir`: random errors of its weights, a switch that leaks, a bench that checks each code,
   and a program in Python for DNL, INL and effective bits. A lesson measures them, and the front page has it with knobs.
+- A PLL with a charge pump in Verilog-AMS, `examples/pll_cp_intn.cir`, that makes 100 MHz from 10 MHz. Its bench fails if the loop does not lock. Tests compare
+  damping, overshoot, time to lock and the limit of stability with theory. A lesson builds it from its blocks, and the front page has it with knobs.
 
 - For programs in Rust and Python: circuits that run step by step beside another program. A source written with `external` follows the times and values of
   `Session::drive`, with a resistance that `Session::set_resistance` changes, `Pauses::until` ends a slice at a time, and `Session::value` reads a voltage there. In Python all of this is
@@ -72,6 +81,9 @@ the crates. All crates have the same version.
 
 ### Changed
 
+- `set ngbehavior=hs` and `hsa` choose the dialect `ngspice-hs`. They chose `hspice` before.
+- In the ngspice dialects, a parameter that a subcircuit does not have, `ibv=0` of a diode, a seventh value of `SIN`, and parameters of JFET and resistor cards that
+  ngspice ignores no longer stop the netlist; all but `ibv=0` give a warning.
 - `$error` in Verilog-A no longer ends the analysis. The run fails with exit code 1, as after an `$error` in SystemVerilog.
 - Scripts and Verilog modules write files only in the folder of their netlist and those inside it. `--allow-write` of `ohmic run` and `ohmic sweep` allows
   every place, as before. In `ohmic-control`, `Permissions` has `writes` in place of `protected`.
@@ -91,6 +103,9 @@ the crates. All crates have the same version.
 
 ### Fixed
 
+- `@(cross(...))`, `@(above(...))` and `last_crossing` lost pairs of crossings, without a message, if a time step was longer than half a period of an oscillator such as
+  `sin(6.28 * idtmod(f, 0, 1))`, or if a peak passed the level between two points. The time step now
+  [follows what goes round](docs/guide/verilog-a.md#oscillators-and-the-time-step), and ends at such a peak.
 - After a pause of a transient analysis between two corners, a corner that a source has since then, or a new `stop when time = ...`, was stepped over.
 - After each pause of a transient analysis, warnings that it had given before came again.
 - At an operating point, two `@(above(...))` in digital code of a `.vams` file that set the same variable one after the other left the value of the one that stands

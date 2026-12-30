@@ -105,7 +105,9 @@ impl Elaborator {
         let params = match self.scopes.dialect {
             Dialect::Pspice => return self.pspice_line(parts, nodes),
             Dialect::Hspice => self.params(&mut parts, &HSPICE_NAMES)?,
-            Dialect::Ngspice | Dialect::Ltspice => self.params(&mut parts, &NAMES)?,
+            Dialect::Ngspice | Dialect::NgspiceHs | Dialect::Ltspice => {
+                self.params(&mut parts, &NAMES)?
+            }
         };
         self.ideal_line(parts, nodes, &params)
     }

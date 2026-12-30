@@ -88,7 +88,7 @@ impl Elaborator {
     /// Drops the word `lin` of `PSpice` before a sweep, or before its limits,
     /// and reports the spacings that `.dc` does not have here.
     fn sweep_spacing(&mut self, flat: &mut Flat<'_>) -> Option<()> {
-        if self.scopes.dialect == Dialect::Ngspice {
+        if self.scopes.dialect.is_ngspice() {
             return Some(());
         }
         match flat.positional.word(0) {

@@ -32,7 +32,7 @@ from pathlib import Path
 
 
 # The settings of ngspice that read a whole deck in another dialect.
-BEHAVIORS = {"pspice": "psa", "ltspice": "lta", "hspice": "hsa"}
+BEHAVIORS = {"pspice": "psa", "ltspice": "lta", "hspice": "hsa", "ngspice-hs": "hsa"}
 
 
 def read_plots(path):
@@ -158,7 +158,7 @@ def script_error(source, ohmic, ngspice, folder):
 
 def follow_dialect(lines, folder):
     """Set ngspice to the dialect that `.options dialect=` names in the deck."""
-    named = (re.match(r"\.opt\w*\s.*\bdialect\s*=\s*(\w+)", line.lower()) for line in lines)
+    named = (re.match(r"\.opt\w*\s.*\bdialect\s*=\s*([\w-]+)", line.lower()) for line in lines)
     dialect = next((found[1] for found in named if found), None)
     if dialect in BEHAVIORS:
         (Path(folder) / ".spiceinit").write_text(f"set ngbehavior={BEHAVIORS[dialect]}\n")

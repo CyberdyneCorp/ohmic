@@ -190,8 +190,9 @@ meeting of events and time steps. The steps, each useful on its own:
    ([guide](guide/verilog-ams.md), [design](../crates/ohmic-verilog/MIXED.md)). With `examples/mixed_converter.cir` the goal of the
    milestone is reached: all 256 codes are right, natively and with the WebAssembly file under Node.js; the example also runs in the browser. Six lessons of the
    [tutorial](tutorial/README.md#analog-and-digital-together) teach it, and two more
-   build a timer 555 and an op-amp 741 with a test bench that checks itself. A third one measures a converter with random errors, and the front page has all
-   three with knobs. Open: `$rdist_normal` and its relatives in digital code, access to drivers, `paramset`, and names in other modules from analog code.
+   build a timer 555 and an op-amp 741 with a test bench that checks itself. A third one measures a converter with random errors, a fourth one builds a PLL,
+   and the front page has all four with knobs. The time step follows oscillators, so that `cross` loses no period
+   ([design](../crates/ohmic-veriloga/DESIGN.md#memory-and-events)); a wave from another element still needs `$bound_step`. Open: `$rdist_normal` and its relatives in digital code, access to drivers, `paramset`, and names in other modules from analog code.
 4. Real numbers on nets. Done: `wreal`, `nettype real name`, `absdelta`, and bridges to analog nodes in both directions
    ([guide](guide/verilog-ams.md#nets-with-real-numbers), [design](../crates/ohmic-verilog/MIXED.md#nets-with-real-numbers)). Missing: a `nettype` with a
    resolution function. It takes a dynamic array of drivers, so it needs those arrays and `foreach` first, and the public documents do not say when such a function
@@ -347,13 +348,14 @@ simulation checks, and voltages and charges on the drawings. Comments in the Mar
 
 ### KiCad and IBIS
 
-Milestone M9. Nothing of it is built. Each step is useful without the next one.
+Milestone M9. The first step of KiCad is built, together with [netlists of Xschem](guide/schematics.md). Each step is useful without the next one.
 
 *KiCad.* Its simulator uses ngspice as a library, so whoever draws a board there cannot choose Ohmic. The source of KiCad is under the GPL and is not read; the
 documents of its file formats and its programs are enough.
 
-1. The netlists that KiCad exports for SPICE run as they are: a dialect `kicad`, with `/gnd` as ground and its names of nets, and the models that its symbols
-   bring along. Tested with schematics of our own, for each kind of model that the symbol editor of KiCad offers.
+1. Done: the netlists that KiCad exports for SPICE run as they are, with `/gnd` as ground, its names of nets, and the models that its symbols
+   bring along. They need no dialect of their own: they are netlists for ngspice, and the title on the first line tells them apart. Tested with netlists that others
+   published and one written by hand. Open: a test with drawings of our own for each kind of model that the symbol editor offers, which needs KiCad.
 2. `ohmic run board.kicad_sch` reads the schematic itself, with its sheets, the simulation fields of its symbols and the analyses in its texts. Messages name
    the symbol and the sheet. What cannot be simulated is an error or a warning. The page in the browser opens such files, too.
 3. Results at the place where the board is drawn. To study first: what a plugin of KiCad can do, and whether Ohmic can start from there.
@@ -371,7 +373,7 @@ need them. The specification is public. ngspice does not read these files.
    these transistors on lines. An example and a lesson with a driver, a line and a receiver.
 4. Later: differential pins, `[External Model]` in SPICE and Verilog-A, packages with coupling. The compiled models of IBIS-AMI are machine code and stay out.
 
-The first step of KiCad comes first; [the order of the next rounds](#order-of-the-next-rounds) says what lies between it and IBIS. The other steps of KiCad follow.
+[The order of the next rounds](#order-of-the-next-rounds) says what lies between the first step of KiCad and IBIS. The other steps of KiCad follow.
 
 ### Order of the next rounds
 
@@ -381,7 +383,8 @@ OpenROAD builds digital chips, and Ohmic simulates. It is connected to them and 
 1. **Specifications with corners and yield** (M11, [done](guide/specifications.md)). A text file names measurements with their limits, such as a gain above 60 dB, and the corners, temperatures
    and random variations in which they must hold. The answer is pass or fail for each, the worst case, the yield with its uncertainty, and an exit code. It
    builds on [`ohmic sweep`](guide/command-line.md#sweeps), and helps boards and chips alike.
-2. **Netlists of KiCad and Xschem** ([M9](#kicad-and-ibis)). Xschem is the usual editor for SKY130 and IHP. Its netlists run as they are, with a test for each PDK.
+2. **Netlists of KiCad and Xschem** ([M9](#kicad-and-ibis), [done](guide/schematics.md)). Xschem is the usual editor for SKY130 and IHP. Its netlists run as they are, tried with
+   the test drawings of three PDKs. Open: the diode parameter `rsw` of IHP, and `reset` in scripts, which reads the models of a PDK again each time.
 3. **Parasitics from the layout, and speed on large circuits** (M12). Netlists that Magic and KLayout extract, files in DSPF and SPEF, and a reduction of
    their resistors and capacitors with a known error are [done](guide/layout.md) ([design](../crates/ohmic-parasitics/DESIGN.md)). Open: loading and solving with
    less time and memory at 100 000 parts, [where the time goes](performance.md#parasitics-of-a-layout), a file from OpenRCX itself, and what the

@@ -91,6 +91,8 @@ The lesson on the [timer 555](../tutorial/verilog-ams/timer-555.md) gives a mode
 checks it. `examples/timer555_bench.cir` runs the full one.
 The lesson on [how good a converter is](../tutorial/verilog-ams/sar-adc.md) has a model with ten bits and random errors, and benches that calculate its
 nonlinearity and effective bits. `examples/sar_adc_10b.cir` runs the full one, and `examples/sar_adc_analysis.py` reads the file that it writes.
+The lesson on [a loop that locks](../tutorial/verilog-ams/pll.md) builds a PLL from a detector, a charge pump, a filter, an oscillator and a divider.
+`examples/pll_cp_intn.cir` has one for 100 MHz, whose bench fails if the loop does not lock.
 
 ## Which half owns what
 
@@ -120,6 +122,8 @@ What analog code sets is 0 before the first operating point. `always @(x)` there
 ## Time
 
 - An `always @(cross(...))` runs at the time of the crossing, as exactly as [in Verilog-A](verilog-a.md#events-and-waveforms).
+- An oscillator such as `always @(cross(sin(2.0 * 3.14159265 * phase), +1))` with `phase = idtmod(f, 0, 1)` in the analog half loses no period, however long the
+  steps of `.tran` are. The guide of Verilog-A says [what bounds the step](verilog-a.md#oscillators-and-the-time-step), and where it cannot.
 - A probe without such an event has the value of the last point that was calculated. `assign d = V(a) > 1` and `wait (V(a) > 1)` therefore notice
   a crossing at the next point after it, up to one time step late. Use `cross` or `above` where the time matters.
 - `always @(absdelta(V(a), 0.1))` runs at the first point where `V(a)` is more than 0.1 V from its value at the last such event. It makes no

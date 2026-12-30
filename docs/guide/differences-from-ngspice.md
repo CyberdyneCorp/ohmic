@@ -33,6 +33,10 @@ These are errors that name the statement, unless noted.
 | Input | ngspice | Ohmic |
 | --- | --- | --- |
 | `1k5` | Reads 1k | Error |
+| Parameter of an instance that its subcircuit does not have, `X1 a b res mult=1` | Ignored | No effect, with a warning. An error in the other [dialects](dialects.md) |
+| Statement in a subcircuit, such as `.tran` or `.option` | Some have an effect | Error, but for `.save`, `.print`, `.plot`, `.model`, `.param` and the like |
+| `isr nr alpha vk m` on the card of a JFET, `p2 q2 p3 q3 sw_et isnoisy` on that of a resistor | Ignored, with a message | The same, with a warning |
+| Seventh value of `SIN` | Ignored | The same, with a warning |
 | Unknown model or instance parameter | Often a warning | Error. Ratings such as `vds_max` without [`.option warn=1`](accuracy.md#ratings-of-devices), `rth0`, and data sheet entries such as `mfg` give a warning, since they cannot change the result |
 | `auto_bridge_parm_d` | Does not find the parameter, and takes 3.3 V | The parameter gives the voltage of a 1 at [automatic bridges](mixed-signal.md#ports) |
 | Digital node that gates and a source such as `E` read, with nothing analog there | A `bidi_bridge` with a singular matrix at the operating point, and 0 V | A `dac_bridge` |
@@ -111,6 +115,7 @@ These are errors that name the statement, unless noted.
 | `cta ctp tpb tphp` of a diode with `tlevc=1` | Count from 27 °C, whatever `tnom` or `tref` is | Count from `tnom` |
 | `jsw` of a diode without `ns` | `n` in the exponential, but 1 in the temperature law. 3 % of that current for `tref=30` | `n` in both |
 | Slope of `pow(x, 3)` and other odd powers of a negative number, for `.ac` | The wrong sign | The derivative |
+| Slope of `x**2.6` for a negative `x` in the dialect `ngspice-hs`, where the power is that of `x**3` | 0 | The derivative of `x**3` |
 | `.ac` of bipolar transistors, seen with `nkf` | Conductances not exactly the derivatives of its currents: up to 4 % off for those of GF180MCU | The derivatives |
 | `pwr` of a port in a transient | The voltage can contain that of the source before it in the netlist | Only that of the port |
 | `temp` and `dtemp` of a BSIM transistor | BSIM4 reads `dtemp` and does not use it; the others are errors | Applied |
@@ -441,4 +446,9 @@ One structure that snaps back at 3 V has a state in ngspice and "no convergence"
   `onoise.m1.id`. An element in a subcircuit is `onoise_x1.r1` instead of `onoise_r.x1.r1`.
 - `sqrt(v(a))` of a small signal is the principal root. ngspice often shows the other one, but the principal one for `v(a)^0.5`.
 - In a sweep every point is its own plot in the raw file.
+- `.option savecurrents`: `@q1[is]`, the current of the substrate, has the other sign, so that the four currents of a transistor add up to zero. Transistors of BSIM and other
+  models from foundries have only `@m1[id]`, with one warning, where ngspice writes 0 for the other three. Capacitors also have `i(c1)`.
+- Quantities of devices such as `@m1[ig]` in `.ac`: Ohmic has their value at the operating point. In ngspice many of those from `savecurrents` are 0 there, some have the value of
+  another one, and `@m1[gm]` got an imaginary part of 2e-5 that is a current.
+- `/gnd` is ground in a [netlist of KiCad](schematics.md#kicad), whose first line is `.title`. ngspice needs `set ngbehavior=ki` for it.
 - `.step`, `sweep` after an analysis, `ohmic sweep` and [`ohmic verify`](specifications.md) have no counterpart in ngspice, where a script does this.
