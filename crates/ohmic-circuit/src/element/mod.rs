@@ -1,6 +1,7 @@
 //! One function for each type of element.
 
 mod auto_bridge;
+mod buffer;
 mod code_model;
 mod coil;
 mod controlled;
@@ -35,6 +36,7 @@ use crate::code;
 use crate::elaborate::{Elaborator, ElementInfo};
 use crate::link::{Gives, Link};
 use crate::scope::ScopeId;
+pub(crate) use buffer::Supply;
 use hspice_line::is_line;
 use pspice_line::couples_lines;
 
@@ -136,6 +138,7 @@ impl Elaborator {
             'v' | 'i' => self.source(parts, element),
             'e' | 'g' => self.voltage_controlled(parts),
             'f' | 'h' => self.current_controlled(parts),
+            'b' if Self::is_buffer(&parts) => self.buffer(parts),
             'b' if self.is_transistor(&parts) => self.semiconductor(parts),
             'b' => self.behavioral(parts),
             'w' if is_line(&parts) => self.matrix_line(parts),

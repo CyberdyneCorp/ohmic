@@ -172,7 +172,8 @@ pub(crate) struct RunArgs {
 
 #[derive(Debug, Args)]
 pub(crate) struct CheckArgs {
-    /// Netlist to check, or `-` for standard input.
+    /// Netlist to check, or `-` for standard input. Of an IBIS file (`.ibs`) this also lists
+    /// the pins and models.
     pub(crate) deck: PathBuf,
     /// Replace the value of a top-level `.param`.
     #[arg(short, long, value_name = "NAME=VALUE", value_parser = parse_override)]

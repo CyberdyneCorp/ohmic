@@ -18,6 +18,7 @@ use ohmic_syntax::{
 };
 
 use crate::changes::Changes;
+use crate::chips::Chips;
 use crate::code;
 use crate::context::LoadContext;
 use crate::detach::Port;
@@ -137,6 +138,8 @@ pub(crate) struct Scopes {
     pub(crate) outside: OutsideModels,
     /// Modules of digital Verilog from files.
     pub(crate) modules: Modules,
+    /// The IBIS files of buffers.
+    pub(crate) chips: Chips,
     /// Circuit temperature in degrees Celsius, once it is known.
     pub(crate) temperature: Option<f64>,
     /// Whether an expression used the temperature as a constant.
@@ -187,6 +190,7 @@ impl Scopes {
             reports,
             outside: OutsideModels::default(),
             modules: Modules::default(),
+            chips: Chips::default(),
             temperature: None,
             used_temperature: false,
             changes: Changes::default(),

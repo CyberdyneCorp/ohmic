@@ -20,6 +20,13 @@ test("an opened file goes where an include waits for it", () => {
   expect(next).toEqual({ text, files: { "models/BJT.lib": "* b", "x.txt": "* x" } });
 });
 
+test("a buffer waits for its IBIS file, whose text is no netlist", () => {
+  const text = "t\nB1 vdd 0 p in file='chips/Bus.ibs' pin=1\nB2 a 0 v={file} file=no.ibs\nB3 file 0 v=1\n.inc x.ibs\n";
+  expect(missingFiles({ text, files: { "x.ibs": ".include y.lib\n" } })).toEqual(["chips/Bus.ibs"]);
+  const next = placeFiles([{ name: "bus.ibs", text: "[IBIS Ver] 4.2" }], { text, files: {} });
+  expect(Object.keys(next.files)).toEqual(["chips/Bus.ibs"]);
+});
+
 test("a netlist replaces the main file and brings its includes", () => {
   const opened = [
     { name: "parts.cir", text: "* parts" },

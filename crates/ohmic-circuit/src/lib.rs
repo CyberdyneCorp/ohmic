@@ -10,6 +10,7 @@ mod args;
 mod bind;
 mod bins;
 mod changes;
+mod chips;
 pub mod code;
 mod command;
 pub mod context;
@@ -318,6 +319,7 @@ fn elaborate(
     elaborator.scopes.seed = Seed::of_script(changes);
     elaborator.scopes.outside = outside;
     elaborator.scopes.modules = Modules::new(&sources.modules, context);
+    elaborator.scopes.chips = sources.chips.clone();
     elaborator.scopes.context = context.clone();
     sources.folder().clone_into(&mut elaborator.scopes.folder);
     elaborator.scopes.dialect = sources.dialect;

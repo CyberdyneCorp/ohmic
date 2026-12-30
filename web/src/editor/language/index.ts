@@ -15,6 +15,7 @@ import type { Extension, Text } from "@codemirror/state";
 import { EditorView, keymap } from "@codemirror/view";
 import { Tag } from "@lezer/highlight";
 import { foldableBlocks } from "./folding";
+import { ibisLanguage, isIbis } from "./ibis";
 import { type LineState, startState, type Token, type TokenStyle, tokenizeLine } from "./tokenizer";
 import { isVerilog, kindOf, verilogLanguage } from "./verilog";
 
@@ -74,6 +75,8 @@ const verilog = {
   system: verilogLanguage(TAGS, "system"),
 };
 
+const ibis = ibisLanguage(TAGS);
+
 function folding(hasTitle: boolean): Extension {
   const known = new WeakMap<Text, Map<number, { from: number; to: number }>>();
   return foldService.of(({ doc }, lineStart) => {
@@ -97,16 +100,19 @@ function foldMarker(isOpen: boolean): HTMLElement {
 /** The language of a file, or of the netlist if it is `null`. Only the netlist has a title line. */
 export function languageOf(file: string | null): Extension {
   const hasTitle = file === null;
-  const blocks = [
+  const highlight = [
+    syntaxHighlighting(highlighting),
+    bracketMatching(),
+    EditorView.contentAttributes.of({ autocapitalize: "off", autocorrect: "off", spellcheck: "false" }),
+  ];
+  if (isVerilog(file)) return [verilog[kindOf(file)], highlight];
+  if (isIbis(file)) return [ibis, highlight];
+  return [
+    hasTitle ? netlist : included,
     folding(hasTitle),
     codeFolding(),
     foldGutter({ markerDOM: foldMarker }),
     keymap.of(foldKeymap),
-  ];
-  return [
-    isVerilog(file) ? verilog[kindOf(file)] : [hasTitle ? netlist : included, blocks],
-    syntaxHighlighting(highlighting),
-    bracketMatching(),
-    EditorView.contentAttributes.of({ autocapitalize: "off", autocorrect: "off", spellcheck: "false" }),
+    highlight,
   ];
 }

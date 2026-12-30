@@ -56,6 +56,8 @@ export const EXAMPLE_GROUPS: [ExampleGroup, Entry[]][] = [
       ["line_reflections.cir", "Echoes on a transmission line between a driver and an open end."],
       ["crosstalk.cir", "An edge on one trace of a circuit board, and what the quiet one beside it hears."],
       ["lossy_trace.cir", "Fast bits on a long trace, which loses more the higher the frequency."],
+      ["ibis/board_line.cir", "A clock from chip to chip over a trace, with the pins of an IBIS file, in three corners."],
+      ["ibis/tables_or_transistors.cir", "The same output as transistors and as an IBIS file, on the same line."],
       ["microstrip_coupler.cir", "Four strips on alumina split a wave of 5 GHz in halves, seen by its S-parameters."],
       ["layout_delay.cir", "Three inverters with the wires of their layout, whose resistors and capacitors come from a SPEF file."],
       ["rc_line.cir", "A long wire on a chip, as an exact line and as sections of resistors and capacitors."],

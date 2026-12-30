@@ -11,7 +11,7 @@ The **S-parameters** are the ratios of waves:
 
 | Name | Ratio | Also called |
 | --- | --- | --- |
-| S11 | What comes back from port 1, to what was sent into it | Reflection, or Γ of the [last lesson](lines.md) |
+| S11 | What comes back from port 1, to what was sent into it | Reflection, or Γ of the [lesson about lines](lines.md) |
 | S21 | What leaves port 2, to what was sent into port 1 | Transmission |
 
 In decibels, −10 dB of reflection means that a tenth of the power comes back, −20 dB a hundredth.

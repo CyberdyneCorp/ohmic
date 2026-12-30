@@ -1,0 +1,32 @@
+An output with 16 transistors, and the tables that were made from it
+* Both drive the same line without a termination. The IBIS file has been calculated from this
+* very cell, at two loads of 50 Ohm that are not here, and says nothing about the inside.
+*
+* Expected: the far ends differ by less than 30 mV of 5.8 V from peak to peak. The tables take
+* about a tenth of the time.
+*
+* Try: ohmic run examples/ibis/tables_or_transistors.cir
+
+.include "io_cell.lib"
+.temp 50
+
+Vdd vdd 0 3.3
+Von on  0 3.3
+Vin in  0 pulse(0 3.3 1n 10p 10p 10n 20n)
+
+X1 pad1 in on core1 vdd 0 io_cell
+T1 pad1 0 far1 0 z0=50 td=1.5n
+C1 far1 0 3p
+
+B1 vio 0 pad2 in on core2 file="io_cell.ibs" model=IO
+T2 pad2 0 far2 0 z0=50 td=1.5n
+C2 far2 0 3p
+
+Ediff diff 0 far1 far2 1
+
+.tran 20p 40n 0 20p
+.meas tran more  max v(diff)
+.meas tran less  min v(diff)
+.meas tran swing pp  v(far1)
+.print tran v(far1) v(far2) v(diff)
+.end

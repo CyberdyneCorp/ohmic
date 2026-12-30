@@ -1,0 +1,49 @@
+* An input and output cell of a chip in a 0.35 um process, with transistors.
+*
+* tools/make_ibis.py calculates the tables of io_cell.ibs from it, and other netlists compare
+* the two. `slow` is 1 for the slow corner, -1 for the fast one and 0 for the typical one.
+
+.param slow=0
+
+* The output follows `in` while `en` is high. `core` follows the pad.
+.subckt io_cell pad in en core vdd gnd
+* Inverted signals
+Mp1 enb  en  vdd vdd pch w=20u l=0.35u ad=16p as=16p pd=22u ps=22u
+Mn1 enb  en  gnd gnd nch w=8u  l=0.35u ad=6.4p as=6.4p pd=10u ps=10u
+* The gate of the large p transistor is low if `in` and `en` are high.
+Mp2 pg   in  vdd vdd pch w=40u l=0.35u ad=32p as=32p pd=42u ps=42u
+Mp3 pg   en  vdd vdd pch w=40u l=0.35u ad=32p as=32p pd=42u ps=42u
+Mn2 pg   in  x   gnd nch w=10u l=0.35u ad=8p as=8p pd=12u ps=12u
+Mn3 x    en  gnd gnd nch w=10u l=0.35u ad=8p as=8p pd=12u ps=12u
+* The gate of the large n transistor is high if `in` and `enb` are low.
+Mp4 y    enb vdd vdd pch w=24u l=0.35u ad=19p as=19p pd=26u ps=26u
+Mp5 ng   in  y   vdd pch w=24u l=0.35u ad=19p as=19p pd=26u ps=26u
+Mn4 ng   in  gnd gnd nch w=16u l=0.35u ad=13p as=13p pd=18u ps=18u
+Mn5 ng   enb gnd gnd nch w=16u l=0.35u ad=13p as=13p pd=18u ps=18u
+* The output
+Mp6 pad  pg  vdd vdd pch w=300u l=0.35u ad=150p as=150p pd=310u ps=310u
+Mn6 pad  ng  gnd gnd nch w=120u l=0.35u ad=60p  as=60p  pd=125u ps=125u
+* Protection
+Dp  pad  vdd clamp
+Dn  gnd  pad clamp
+Cpad pad gnd 1p
+* The receiver
+Mp7 r    pad vdd vdd pch w=20u l=0.35u ad=16p as=16p pd=22u ps=22u
+Mn7 r    pad gnd gnd nch w=8u  l=0.35u ad=6.4p as=6.4p pd=10u ps=10u
+Mp8 core r   vdd vdd pch w=20u l=0.35u ad=16p as=16p pd=22u ps=22u
+Mn8 core r   gnd gnd nch w=8u  l=0.35u ad=6.4p as=6.4p pd=10u ps=10u
+.ends
+
+* The cards were made up for these examples, in the range of a 0.35 um process. They are not
+* those of any foundry, and are free to use under the licence of Ohmic.
+.model clamp d is=2f n=1.05 rs=1.5 cjo=0.8p vj=0.7 m=0.35 tt=0.1n
+.model nch nmos level=8 version=3.3.0 tnom=27 tox=7.6n nch=2.2e17 xj=0.12u vth0={0.55+0.06*slow}
++ k1=0.58 k2=-5m k3=5 dvt0=2 dvt1=0.5 nlx=0.15u u0={400-40*slow} ua=1e-9 ub=1.5e-18 uc=30p
++ vsat=95k a0=1 ags=0.2 keta=-20m voff=-90m nfactor=1.1 eta0=50m etab=-40m pclm=1.2 pdiblc1=0.2
++ pdiblc2=2m rdsw=600 lint=20n wint=25n cgso=0.25n cgdo=0.25n cgbo=0.1n
++ cj=0.9m mj=0.36 pb=0.8 cjsw=0.28n mjsw=0.2 pbsw=0.8 js=10u
+.model pch pmos level=8 version=3.3.0 tnom=27 tox=7.6n nch=1.1e17 xj=0.15u vth0={-0.68-0.07*slow}
++ k1=0.52 k2=10m k3=8 dvt0=1.8 dvt1=0.45 nlx=0.1u u0={135-14*slow} ua=0.4n ub=1.8e-18 uc=-40p
++ vsat=110k a0=1.1 ags=0.2 keta=-10m voff=-0.1 nfactor=1.2 eta0=70m etab=-50m pclm=2 pdiblc1=0.1
++ pdiblc2=2m rdsw=1.6k lint=15n wint=30n cgso=0.25n cgdo=0.25n cgbo=0.1n
++ cj=1.3m mj=0.5 pb=0.9 cjsw=0.32n mjsw=0.3 pbsw=0.9 js=10u
