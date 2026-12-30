@@ -390,7 +390,8 @@ OpenROAD builds digital chips, and Ohmic simulates. It is connected to them and 
 2. **Netlists of KiCad and Xschem** ([M9](#kicad-and-ibis), [done](guide/schematics.md)). Xschem is the usual editor for SKY130 and IHP. Its netlists run as they are, tried with
    the test drawings of three PDKs. Open: the diode parameter `rsw` of IHP, and `reset` in scripts, which reads the models of a PDK again each time.
 3. **Parasitics from the layout, and speed on large circuits** (M12). Netlists that Magic and KLayout extract, files in DSPF and SPEF, and a reduction of
-   their resistors and capacitors with a known error are [done](guide/layout.md) ([design](../crates/ohmic-parasitics/DESIGN.md)). Open: loading and solving with
+   their resistors and capacitors with a known error are [done](guide/layout.md) ([design](../crates/ohmic-parasitics/DESIGN.md)). A counter of 72 cells with its wires from OpenRCX takes
+   Ohmic about four times as long as ngspice, so M12 is not reached. Open: loading and solving with
    less time and memory at 100 000 parts, [where the time goes](performance.md#parasitics-of-a-layout), and what the
    [guide](guide/layout.md#what-is-missing) lists.
 4. **Characterising logic cells** (M12, [done](guide/characterization.md)). Delays, slopes, energy and setup and hold times of a cell over loads and slopes, written as a Liberty file and compared

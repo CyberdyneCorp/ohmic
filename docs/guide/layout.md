@@ -153,6 +153,7 @@ Good to know about these files:
   edges as a file with only these values, and the outer ones move the edges of SKY130 by 8 ps at the median and at most 30 ps.
 - Capacitors between nets matter: with all of them to ground, edges of SKY130 move by 0.7 ps at the median, and at most 16 ps.
 - `rcfreq=20g` takes out 462 nodes and leaves 1229 of 2049 parts, if OpenRCX writes each segment of a wire (`-max_res 0.001`) and only the nets are saved. No edge moves by more than 0.002 ps.
+- **ngspice is faster here.** For 22 ns of the counter of SKY130 with 4561 steps, ngspice 47 took 40 to 44 s, and Ohmic 153 s with `.parasitics` and 257 s with the flat netlist: one run each, or two of ngspice, on a machine with much other work.
 
 ## Fewer resistors and capacitors
 
