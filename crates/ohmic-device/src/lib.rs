@@ -31,6 +31,7 @@ pub mod outside;
 mod pull;
 mod ratings;
 pub mod recall;
+pub mod record;
 pub mod remark;
 mod response;
 pub mod warning;
@@ -50,13 +51,14 @@ pub use layout::{
     ChargeSlot, CircuitLayout, Layout, Topology, UnknownInfo, UnknownKind, UnknownSize,
 };
 pub use model::{
-    Batch, Detail, Details, DeviceBatch, DeviceModel, EvalContext, InducedNoise, NoiseSource, Port,
-    Stamps, Tunable, scatter,
+    Aside, Batch, Detail, Details, DeviceBatch, DeviceModel, EvalContext, InducedNoise,
+    NoiseSource, Port, Stamps, Tunable, scatter,
 };
 pub use options::{GateChargeModel, Integration, Options};
 pub use pull::{Chart, PullRequest, PulledPort, Reflection, Spread};
 pub use ratings::{Derating, Rated, Rating, Ratings, Warmth};
 pub use recall::Recall;
+pub use record::{Place, Record};
 pub use remark::{Remark, RemarkKind};
 pub use response::{FrequencyTable, ResponseFormat};
 pub use warning::BuildWarning;

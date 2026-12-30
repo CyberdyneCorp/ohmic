@@ -416,6 +416,14 @@ impl<L: Law> DeviceModel for Transistor<L> {
         self.refresh()
     }
 
+    fn is_slow(&self) -> bool {
+        true
+    }
+
+    fn can_rest(&self) -> bool {
+        true
+    }
+
     fn eval(&self, cx: &EvalContext<'_>, out: &mut Stamps<'_>) {
         let at = self.bias(cx, out);
         let point = self.point(at.core.at, at.ends.at, self.contact_voltage(cx), !cx.at_rest);

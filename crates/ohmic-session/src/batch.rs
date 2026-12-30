@@ -194,12 +194,22 @@ fn on_threads(
 ) -> SimResult<()> {
     let pool = pool(jobs, points.len())?;
     let size = pool.current_num_threads() * POINTS_PER_THREAD;
+    let is_only = points.len() == 1;
     for (number, chunk) in points.chunks(size).enumerate() {
         let first = number * size;
         let outcomes = pool.install(|| {
             // One point per task: points take milliseconds or more.
             let points = chunk.par_iter().enumerate().with_max_len(1);
-            points.map(|(offset, variation)| compute((first + offset, variation))).collect()
+            let compute = |(offset, variation)| {
+                let point = (first + offset, variation);
+                // Large circuits use the threads that no other point needs.
+                if is_only {
+                    compute(point)
+                } else {
+                    ohmic_engine::on_one_thread(|| compute(point))
+                }
+            };
+            points.map(compute).collect()
         });
         deliver(outcomes)?;
     }

@@ -283,7 +283,7 @@ impl Newton {
         Ok(Self {
             linear: events.is_none() && circuit.batches.iter().all(|batch| batch.is_linear()),
             is_unlimited: circuit.batches.iter().any(|batch| batch.is_unlimited()),
-            evaluation: Evaluation::new(topology),
+            evaluation: Evaluation::often(circuit),
             work: Work::default(),
             events,
             runaways: Vec::new(),
@@ -314,6 +314,7 @@ impl Newton {
         // Where the start needed more digits, a small error in each step adds up.
         self.is_imprecise |= self.is_exact;
         self.checks = Checks::default();
+        self.evaluation.forget();
         if self.linear {
             self.parts = Some(LinearParts::new(circuit, conditions, &mut self.evaluation));
         }
@@ -322,6 +323,7 @@ impl Newton {
     /// Exchanges how the next matrix is solved: the pivots, the present factors, and what is
     /// known of their digits. When reading, [`begin_steps`](Self::begin_steps) comes before.
     pub(crate) fn exchange(&mut self, circuit: &Circuit, tape: &mut Tape<'_>) -> SimResult<()> {
+        self.evaluation.exchange(&circuit.topology, tape)?;
         let length = self.map.len();
         for flag in [&mut self.is_exact, &mut self.is_imprecise] {
             tape.flag(flag)?;
@@ -650,7 +652,7 @@ impl Newton {
         solution: &Solution,
         first: bool,
     ) -> SimResult<()> {
-        self.evaluation.run(&circuit.batches, &problem.context(solution, first));
+        self.evaluation.iterate(circuit, &problem.context(solution, first));
         self.evaluation.check_finite(&circuit.topology)?;
         let x = &solution.x;
         let Evaluation { g, c, .. } = &self.evaluation;

@@ -30,6 +30,7 @@ mod output;
 mod pencil;
 mod pseudo;
 mod pz;
+mod records;
 mod refined;
 mod remarks;
 mod rest;
@@ -52,6 +53,7 @@ pub use batch::{
     solve_operating_points, write_operating_point,
 };
 pub use dc::Recompile;
+pub use records::on_one_thread;
 pub use tran::paused::{AfterStep, PausedTransient, Pauses, begin_transient, resume_transient};
 
 /// Whether `.noise` over these frequencies has totals, which takes two of them.

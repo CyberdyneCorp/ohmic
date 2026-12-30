@@ -91,7 +91,7 @@ fn evaluate(batches: &[Box<dyn DeviceBatch>], topology: &Topology) {
                 c: &mut vec![0.0; slots],
                 next_state: &mut next_state,
                 limited: false,
-                details: None,
+                aside: None,
             },
         );
         batch.noise(&cx, &mut Vec::new());

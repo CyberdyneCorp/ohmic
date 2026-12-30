@@ -406,6 +406,10 @@ impl DeviceModel for Transistor {
         self.refresh()
     }
 
+    fn is_slow(&self) -> bool {
+        true
+    }
+
     fn eval(&self, cx: &EvalContext<'_>, out: &mut Stamps<'_>) {
         let (at, ends) = self.bias(cx, out);
         let (polarity, m) = (self.controls.polarity, self.instance.channel.multiplier);

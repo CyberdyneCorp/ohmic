@@ -15,9 +15,8 @@ use crate::scope::ScopeId;
 use crate::shrink;
 
 /// Options of ngspice that have no counterpart here.
-const IGNORED: [&str; 35] = [
+const IGNORED: [&str; 34] = [
     "badmos3",
-    "bypass",
     "chgtol2",
     "convlimit",
     "cptime",
@@ -133,6 +132,7 @@ impl Elaborator {
             "reltol" | "abstol" | "vntol" | "chgtol" | "trtol" | "gmin" | "itl1" | "itl2"
             | "itl4" | "maxord" | "temp" | "tnom" | "wnflag" | "scale" | "xmu" | "ramptime" => {}
             "interp" => return self.options.even_times = self.is_on(scope, values),
+            "bypass" => return self.options.bypass = self.is_on(scope, values),
             "acct" | "seedinfo" | "savecurrents" => return self.set_shown(scope, name, values),
             "autostop" => {
                 return self.requests.stops_when_measured = self.is_on(scope, values);

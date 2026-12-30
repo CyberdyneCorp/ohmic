@@ -92,6 +92,26 @@ fn the_rest_is_the_same_bit_by_bit() {
 }
 
 #[test]
+fn resting_transistors_go_on_the_same() {
+    // The first chain of inverters is at work and the others rest.
+    let mut body = "Vd v 0 1.2\nVl low 0 0\nVc clk 0 pulse(0 1.2 20p 20p 20p 80p 0.2n)\n\
+                    .model nm nmos(level=14)\n.model pm pmos(level=14)\n"
+        .to_owned();
+    for chain in 0..12 {
+        let mut from = if chain == 0 { "clk".to_owned() } else { "low".to_owned() };
+        for stage in 0..3 {
+            let to = format!("n{chain}_{stage}");
+            body += &format!(
+                "Mp{to} {to} {from} v v pm w=1u l=0.1u\nMn{to} {to} {from} 0 0 nm w=0.5u l=0.1u\n\
+                 C{to} {to} 0 1f\n"
+            );
+            from = to;
+        }
+    }
+    compare(&format!("{body}.tran 5p 0.4n"));
+}
+
+#[test]
 fn transistors_go_on_the_same() {
     let ring = "V1 v 0 pulse(0 3 0 1n 1n 1 1)\n\
                 .subckt inv a y v\nMn y a 0 0 nm w=4u l=1u\nMp y a v v pm w=8u l=1u\nC1 y 0 10f\n.ends\n\

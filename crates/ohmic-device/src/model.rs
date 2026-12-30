@@ -5,7 +5,7 @@ use std::sync::Arc;
 use num_complex::Complex64;
 use ohmic_base::{MatrixSlot, SimResult, StateSlot, Unknown};
 
-use crate::{ChargeSlot, Options, Recall, Remark};
+use crate::{ChargeSlot, Options, Place, Recall, Record, Remark};
 
 /// Everything a device may read during an evaluation.
 #[derive(Clone, Copy, Debug)]
@@ -89,6 +89,8 @@ impl EvalContext<'_> {
 
 /// Where a device adds its contribution. Every array starts at zero except
 /// `next_state`, which starts as a copy of [`EvalContext::state`].
+///
+/// Devices use the methods. The arrays are empty while [`Aside::Record`] takes everything.
 #[derive(Debug)]
 pub struct Stamps<'a> {
     /// Static currents and branch equations, by unknown.
@@ -108,8 +110,17 @@ pub struct Stamps<'a> {
     /// Set when a device evaluated itself away from `x` to help convergence.
     /// Newton iteration may not stop while this is set.
     pub limited: bool,
-    /// Where `f`, `g` and `c` are also added up with more digits, if anyone asks.
-    pub details: Option<Details<'a>>,
+    /// What else is done with each number, if anyone asks.
+    pub aside: Option<Aside<'a>>,
+}
+
+/// What happens to a contribution besides adding it, or instead.
+#[derive(Debug)]
+pub enum Aside<'a> {
+    /// `f`, `g` and `c` are also added up with more digits.
+    Details(Details<'a>),
+    /// Everything is written down here and added to nothing.
+    Record(&'a mut Record),
 }
 
 /// Sums with all their digits.
@@ -169,43 +180,69 @@ pub fn scatter(seed: u64) -> f64 {
 impl Stamps<'_> {
     /// Adds to the static part of equation `row`.
     pub fn add_f(&mut self, row: Unknown, value: f64) {
-        self.f[row.index()] += value;
-        if let Some(details) = &mut self.details {
-            details.f[row.index()].add(value);
+        if self.aside.is_none() || !self.set_aside(Place::F(row), value) {
+            self.f[row.index()] += value;
         }
     }
 
     /// Adds to the charge part of equation `row`.
     pub fn add_q(&mut self, row: Unknown, value: f64) {
-        self.q[row.index()] += value;
+        if self.aside.is_none() || !self.set_aside(Place::Q(row), value) {
+            self.q[row.index()] += value;
+        }
     }
 
     /// Adds to a derivative of `f`.
     pub fn add_g(&mut self, slot: MatrixSlot, value: f64) {
-        self.g[slot.index()] += value;
-        if let Some(details) = &mut self.details {
-            details.g[slot.index()].add(value);
+        if self.aside.is_none() || !self.set_aside(Place::G(slot), value) {
+            self.g[slot.index()] += value;
         }
     }
 
     /// Adds to a derivative of `q`.
     pub fn add_c(&mut self, slot: MatrixSlot, value: f64) {
-        self.c[slot.index()] += value;
-        if let Some(details) = &mut self.details {
-            details.c[slot.index()].add(value);
+        if self.aside.is_none() || !self.set_aside(Place::C(slot), value) {
+            self.c[slot.index()] += value;
         }
     }
 
     /// Reports a stored charge and its derivatives. This is in addition to the
     /// contributions to `q` and `c`, not in place of them.
     pub fn store(&mut self, slot: ChargeSlot, value: f64, slopes: &[f64]) {
+        if let Some(Aside::Record(record)) = &mut self.aside {
+            record.push(Place::Charge(slot.charge as u32), value);
+            for (place, &slope) in (slot.slope..).zip(slopes) {
+                record.push(Place::Slope(place as u32), slope);
+            }
+            return;
+        }
         self.charges[slot.charge] = value;
         self.charge_slopes[slot.slope..slot.slope + slopes.len()].copy_from_slice(slopes);
     }
 
     /// Saves a state value for the next iteration.
     pub fn save(&mut self, slot: StateSlot, value: f64) {
-        self.next_state[slot.index()] = value;
+        if self.aside.is_none() || !self.set_aside(Place::State(slot), value) {
+            self.next_state[slot.index()] = value;
+        }
+    }
+
+    /// Does what [`Aside`] asks for. Returns whether nothing is left to do.
+    fn set_aside(&mut self, place: Place, value: f64) -> bool {
+        match &mut self.aside {
+            Some(Aside::Record(record)) => record.push(place, value),
+            Some(Aside::Details(details)) => {
+                match place {
+                    Place::F(row) => details.f[row.index()].add(value),
+                    Place::G(slot) => details.g[slot.index()].add(value),
+                    Place::C(slot) => details.c[slot.index()].add(value),
+                    _ => {}
+                }
+                return false;
+            }
+            None => return false,
+        }
+        true
     }
 }
 
@@ -346,6 +383,20 @@ pub trait DeviceModel: Send + Sync + Clone + 'static {
         false
     }
 
+    /// Whether an evaluation takes a microsecond or more. The engine then evaluates many such
+    /// devices on several threads. All instances of a type must agree.
+    fn is_slow(&self) -> bool {
+        false
+    }
+
+    /// Whether nothing but [`EvalContext::gmin`], what kind of analysis it is, and the unknowns
+    /// that the device has derivatives by decides what [`eval`](Self::eval) adds. In a
+    /// transient analysis the engine then continues the last evaluation of a slow device to
+    /// first order while these unknowns hardly change.
+    fn can_rest(&self) -> bool {
+        false
+    }
+
     /// Every matrix slot of the device, if equations may depend on unknowns
     /// that it does not connect them with, as in a controlled source. Whether
     /// such a device holds a voltage is found from its own derivatives. Others
@@ -453,6 +504,17 @@ pub trait DeviceBatch: Send + Sync {
     }
     /// Whether this holds for some device; see [`DeviceModel::is_unlimited`].
     fn is_unlimited(&self) -> bool {
+        false
+    }
+    /// The number of devices, if they are [slow](DeviceModel::is_slow), or else 0.
+    fn slow_devices(&self) -> usize {
+        0
+    }
+    /// Evaluates one of the [`slow_devices`](Self::slow_devices), counted from 0. All of them in
+    /// turn do the same as [`eval`](Self::eval).
+    fn eval_slow(&self, _index: usize, _cx: &EvalContext<'_>, _out: &mut Stamps<'_>) {}
+    /// Whether this holds for every device; see [`DeviceModel::can_rest`].
+    fn can_rest(&self) -> bool {
         false
     }
     /// Evaluates devices with [`DeviceModel::controlled_slots`] one after the
@@ -584,6 +646,18 @@ impl<M: DeviceModel> DeviceBatch for Batch<M> {
 
     fn is_proportional(&self) -> bool {
         self.0.iter().all(DeviceModel::is_proportional)
+    }
+
+    fn slow_devices(&self) -> usize {
+        if self.0.first().is_some_and(DeviceModel::is_slow) { self.0.len() } else { 0 }
+    }
+
+    fn eval_slow(&self, index: usize, cx: &EvalContext<'_>, out: &mut Stamps<'_>) {
+        self.0[index].eval(cx, out);
+    }
+
+    fn can_rest(&self) -> bool {
+        self.0.iter().all(DeviceModel::can_rest)
     }
 
     fn eval_controlled(

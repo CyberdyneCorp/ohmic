@@ -1,8 +1,9 @@
 //! Evaluation of all devices at one guess.
 
 use ohmic_base::{SimError, SimResult};
-use ohmic_device::{Circuit, Details, DeviceBatch, EvalContext, Stamps, Topology};
+use ohmic_device::{Aside, Circuit, Details, DeviceBatch, EvalContext, Stamps, Topology};
 
+use crate::records::{Links, Records, reach};
 use crate::snapshot::Tape;
 
 /// A solution with the device state that belongs to it.
@@ -109,6 +110,8 @@ pub(crate) struct Evaluation {
     pub(crate) limited: bool,
     /// The contribution of one batch to `f`.
     part: Vec<f64>,
+    /// What slow devices have added last, in a circuit with many of them.
+    records: Option<(Records, Links)>,
 }
 
 impl Evaluation {
@@ -125,6 +128,21 @@ impl Evaluation {
             c: vec![0.0; slots],
             next_state: vec![0.0; topology.states],
             limited: false,
+            records: None,
+        }
+    }
+
+    /// The same for a circuit that will be evaluated many times: slow devices may use several
+    /// threads. The circuits that [`run`](Self::run) gets have to be this one.
+    pub(crate) fn often(circuit: &Circuit) -> Self {
+        let records = Records::new(circuit).map(|records| (records, Links::new(&circuit.topology)));
+        Self { records, ..Self::new(&circuit.topology) }
+    }
+
+    /// Lets no device rest the next time, because its values may be others.
+    pub(crate) fn forget(&mut self) {
+        if let Some((records, _)) = &mut self.records {
+            records.forget();
         }
     }
 
@@ -132,6 +150,21 @@ impl Evaluation {
     pub(crate) fn run(&mut self, batches: &[Box<dyn DeviceBatch>], cx: &EvalContext<'_>) {
         self.begin(cx.state);
         self.add(batches, cx);
+    }
+
+    /// The same for an iteration of a time step, where devices may rest.
+    pub(crate) fn iterate(&mut self, circuit: &Circuit, cx: &EvalContext<'_>) {
+        self.begin(cx.state);
+        let reach = cx.accepted.and_then(|_| reach(&circuit.options));
+        self.add_with(&circuit.batches, (cx, reach), None);
+    }
+
+    /// Exchanges what resting devices go on from.
+    pub(crate) fn exchange(&mut self, topology: &Topology, tape: &mut Tape<'_>) -> SimResult<()> {
+        match &mut self.records {
+            Some((records, links)) => records.exchange((topology, links), tape),
+            None => Ok(()),
+        }
     }
 
     /// The same, adding up `f`, `g` and `c` with all digits as well, from the
@@ -143,7 +176,7 @@ impl Evaluation {
         details: Details<'_>,
     ) {
         self.begin(cx.state);
-        self.add_with(batches, cx, Some(details));
+        self.add_with(batches, (cx, None), Some(details));
     }
 
     /// Clears the results. `state` is that of the last iteration.
@@ -157,17 +190,17 @@ impl Evaluation {
 
     /// Adds the contributions of `batches`.
     pub(crate) fn add(&mut self, batches: &[Box<dyn DeviceBatch>], cx: &EvalContext<'_>) {
-        self.add_with(batches, cx, None);
+        self.add_with(batches, (cx, None), None);
     }
 
     fn add_with(
         &mut self,
         batches: &[Box<dyn DeviceBatch>],
-        cx: &EvalContext<'_>,
+        (cx, reach): (&EvalContext<'_>, Option<f64>),
         mut details: Option<Details<'_>>,
     ) {
         let (q, charges) = self.q.split_at_mut(self.part.len());
-        for batch in batches {
+        for (number, batch) in batches.iter().enumerate() {
             self.part.fill(0.0);
             let mut stamps = Stamps {
                 f: &mut self.part,
@@ -178,9 +211,17 @@ impl Evaluation {
                 c: &mut self.c,
                 next_state: &mut self.next_state,
                 limited: self.limited,
-                details: details.as_mut().map(|Details { f, g, c }| Details { f, g, c }),
+                aside: details
+                    .as_mut()
+                    .map(|Details { f, g, c }| Aside::Details(Details { f, g, c })),
             };
-            batch.eval(cx, &mut stamps);
+            let records = self.records.as_mut().filter(|_| stamps.aside.is_none());
+            let is_done = records.is_some_and(|(records, links)| {
+                records.run((number, &**batch), (cx, reach), links, &mut stamps)
+            });
+            if !is_done {
+                batch.eval(cx, &mut stamps);
+            }
             self.limited = stamps.limited;
             for ((f, flow), part) in self.f.iter_mut().zip(&mut self.flow).zip(&self.part) {
                 *f += part;
@@ -211,7 +252,7 @@ impl Evaluation {
                 c: &mut self.c,
                 next_state: &mut self.next_state,
                 limited: false,
-                details: None,
+                aside: None,
             };
             let mut found = Vec::new();
             let is_controlled = batch.eval_controlled(cx, &mut stamps, &mut |slots, stamps| {

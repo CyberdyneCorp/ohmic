@@ -350,6 +350,14 @@ impl DeviceModel for Transistor {
         self.refresh()
     }
 
+    fn is_slow(&self) -> bool {
+        true
+    }
+
+    fn can_rest(&self) -> bool {
+        true
+    }
+
     fn eval(&self, cx: &EvalContext<'_>, out: &mut Stamps<'_>) {
         let (initial, polarity) = (&self.instance.initial, self.card.polarity);
         let bias = self.nodes.controls.bias(
