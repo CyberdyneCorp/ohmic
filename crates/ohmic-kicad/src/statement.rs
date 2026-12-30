@@ -40,7 +40,7 @@ pub(crate) enum Meaning {
     /// Words for people.
     Note,
     Statements,
-    /// Looks like a statement, but is none.
+    /// Looks like a statement, but is none: it has another name, or a space before it.
     Unknown,
 }
 
@@ -67,15 +67,15 @@ fn is_coupling(line: &str) -> bool {
 /// What a text of the drawing is. One line decides about all of it, as in KiCad.
 pub(crate) fn meaning(text: &str) -> Meaning {
     let mut found = Meaning::Note;
+    let is_known = |word: &str| is_one_of(word, &OF_KICAD) || is_one_of(word, &OF_OHMIC);
     for line in text.lines() {
         if is_coupling(line) {
             return Meaning::Statements;
         }
         match command(line) {
-            Some(word) if is_one_of(word, &OF_KICAD) || is_one_of(word, &OF_OHMIC) => {
-                return Meaning::Statements;
-            }
+            Some(word) if is_known(word) => return Meaning::Statements,
             Some(_) => found = Meaning::Unknown,
+            None if command(line.trim_start()).is_some_and(is_known) => found = Meaning::Unknown,
             None => {}
         }
     }
@@ -104,7 +104,8 @@ mod tests {
             (".5 mm wide", Meaning::Note),
             ("... and so on", Meaning::Note),
             ("Keep L1 and L2 far apart", Meaning::Note),
-            (" .tran 1u 1m", Meaning::Note),
+            (" .tran 1u 1m", Meaning::Unknown),
+            (" .5 mm or .foo", Meaning::Note),
             ("", Meaning::Note),
         ] {
             assert_eq!(meaning(text), expected, "{text}");

@@ -93,7 +93,8 @@ fn each_line_knows_its_symbol_and_sheet() {
 #[test]
 fn mistakes_name_the_symbol_and_the_sheet() {
     type Case = (&'static str, &'static str, &'static str, &'static str);
-    let cases: [Case; 9] = [
+    let cases: [Case; 10] = [
+        ("sheets", "\".op\"", "\" .op\"", "so it counts as a note: ` .op`"),
         (
             "models",
             "\"Sim.Name\" \"fast\"",

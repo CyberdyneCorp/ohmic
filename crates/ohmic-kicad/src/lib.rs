@@ -346,12 +346,15 @@ impl Reader {
                 match statement::meaning(&lines) {
                     Meaning::Note => {}
                     Meaning::Unknown => {
-                        let line = lines.lines().find(|line| line.starts_with('.'));
+                        let mut dotted =
+                            lines.lines().filter(|line| line.trim_start().starts_with('.'));
                         let message = format!(
                             "{name} is no statement that Ohmic knows, so it counts as a note: `{}`",
-                            line.unwrap_or_default()
+                            dotted.next().unwrap_or_default()
                         );
-                        self.reports.push(Diagnostic::warning(code::IGNORED, message, span));
+                        let help = "a statement begins with its dot, without a space before it, as in KiCad";
+                        let found = Diagnostic::warning(code::IGNORED, message, span);
+                        self.reports.push(found.with_help(help));
                     }
                     Meaning::Statements => {
                         has_analysis |= statement::has_analysis(&lines);
