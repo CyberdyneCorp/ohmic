@@ -554,7 +554,7 @@ and what becomes of its example netlists in [another list](ngspice-examples.md).
 | 11.1 | `norefvalue` | No progress | different | A warning; no such values are printed |
 | 11.1 | `seed` | Where random numbers start | same |  |
 | 11.1 | `seedinfo` | Prints the seed | better | `ohmic run` shows it, as in the manual; ngspice 47 shows nothing |
-| 11.1 | `savecurrents` | Currents of devices | different | A warning. Any `@r1[i]` can be printed without it |
+| 11.1 | `savecurrents` | Currents of devices | same | Transistors of BSIM have only the drain current, and one warning says so; ngspice writes 0 for the others |
 | 11.1 | `keepopinfo noopiter` | Keeps the operating point | different | A warning; `op` gives an operating point |
 | 11.1 | `gminsteps srcsteps itl6` | Steps of the search for an operating point | different | A warning; Ohmic chooses the steps itself |
 | 11.1 | `pivrel pivtol` | Choice of pivots | different | A warning; the solver of Ohmic has other limits |
@@ -872,7 +872,7 @@ and what becomes of its example netlists in [another list](ngspice-examples.md).
 | 13.7 | `enable_noisy_r` | Noise of resistances that are expressions | same |  |
 | 13.7 | `measoutfile` | A file for the results of `.meas` in the netlist | different | The file has only a line for each result |
 | 13.7 | `modelcard` | Another name for `.model` | left out | A warning. A netlist with statements of other names would be readable for no other program |
-| 13.7 | `no_auto_gnd` | `gnd` is no longer ground | left out | A warning. ngspice obeys it only in its file `.spiceinit`, before a netlist is read, and Ohmic reads no such file. Give the node another name |
+| 13.7 | `no_auto_gnd` | `gnd` is no longer ground | left out | A warning. ngspice obeys it only in its file `.spiceinit`, before a netlist is read, and Ohmic takes other settings from there. Give the node another name |
 | 13.7 | `nopadding` | Raw files without filling | missing | A warning |
 | 13.7 | `noparse` | A netlist that is only read | missing | A warning |
 | 13.7 | `nosavecurrents` | No currents of devices | missing | A warning |
@@ -928,9 +928,9 @@ and what becomes of its example netlists in [another list](ngspice-examples.md).
 | --- | --- | --- | --- | --- |
 | 12 | `-b`, `-o`, `-r` | A run without a terminal | different | `ohmic run` is that, and `--output` writes a file |
 | 12 | `-a -c -D -h -i -n -p -q -s -t -v` | Other options | different | `ohmic --help` lists those of Ohmic; there is no pipe mode, but a server |
-| 12 | `spinit .spiceinit` | Files read at the start | different | Only `set ngbehavior` of a `.spiceinit` beside the netlist counts, with a note. A netlist means the same on every computer |
+| 12 | `spinit .spiceinit` | Files read at the start | different | The `.spiceinit` beside the netlist, or that of `--spiceinit`: `ngbehavior`, `sourcepath`, and Verilog-A sources in place of `osdi`; a note names the rest. The one in the home folder is not read, so that a netlist means the same on every computer |
 | 12 | `SPICE_LIB_DIR` and other variables of the environment | Where files are | left out | The same reason |
-| 12 | `ngbehavior`: `ps lt hs ki a spe` | Compatibility modes | different | `.options dialect=pspice`, `ltspice` and `hspice`; those of KiCad and Spectre are missing |
+| 12 | `ngbehavior`: `ps lt hs ki a spe` | Compatibility modes | different | `.options dialect=pspice`, `ltspice`, `hspice` and `ngspice-hs`; netlists of KiCad are known by their first line. That of Spectre is missing |
 | 12 | OpenMP, `num_threads` | Several cores | different | `--jobs` runs the points of a sweep beside each other |
 
 ## Windows, files and libraries
@@ -940,4 +940,4 @@ and what becomes of its example netlists in [another list](ngspice-examples.md).
 | 14, 15, 16 | Windows of 14.1 to 14.4, SVG, PostScript and PNG | Drawings | different | The web page and `ohmic tui` draw |
 | 14, 15, 16 | `ngSpice_...` functions of the shared library | ngspice in another program | different | The crates of Ohmic, the Python package and the server have other functions |
 | 14, 15, 16 | TCLspice | Commands for Tcl | left out | The Python package is in its place |
-| 14, 15, 16 | Integration in KiCad, Xschem, Qucs-S and others | Drawings of circuits | missing | They call ngspice by its library or its command line |
+| 14, 15, 16 | Integration in KiCad, Xschem, Qucs-S and others | Drawings of circuits | different | Xschem can call Ohmic in its place, and exported netlists of KiCad run, see the [guide](guide/schematics.md). KiCad itself calls the library of ngspice |

@@ -1,0 +1,21 @@
+.title KiCad schematic
+* A MOSFET switches the coil of a relay, and a diode takes its current afterwards.
+.save all
+.probe alli
+.probe p(M1)
+.meas tran pull_in when i(L1)=20m rise=1
+.meas tran release when i(L1)=5m fall=1
+.meas tran peak max v(/coil)
+.model __D1 D( is=2.5n n=1.75 rs=0.04 cjo=4p tt=11n bv=100 ibv=5u )
+.model __M1 VDMOS NCHAN vto=1.6 kp=0.3 rds=1e7 cgs=20p cgdmax=30p cgdmin=4p
+.tran 10u 40m
+
+V1 +12V GND DC 12 
+V2 /gpio GND DC 0 PULSE( 0 3.3 1m 1u 1u 15m 1 ) 
+R1 /gpio Net-_M1-G_ 100
+R2 Net-_M1-G_ GND 100k
+M1 /coil Net-_M1-G_ GND __M1
+L1 +12V Net-_K1-Pad1_ 0.7
+R3 Net-_K1-Pad1_ /coil 320
+D1 /coil +12V __D1
+.end

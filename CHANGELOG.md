@@ -7,6 +7,13 @@ the crates. All crates have the same version.
 
 ### Added
 
+- Netlists that Xschem and KiCad write run as they are, see [the guide](docs/guide/schematics.md): parameters of an instance that read each other, `.save`, `.print` and
+  `.plot` in subcircuits, `/gnd` and names of nets of KiCad, and messages that say what to change in the drawing.
+- `.option savecurrents`, and raw files with the names that ngspice gives to elements in subcircuits, so that Xschem shows them in the drawing.
+- The dialect `ngspice-hs`, which is `set ngbehavior=hsa` of ngspice.
+- `.spiceinit` beside the netlist sets `sourcepath` and names compiled models, whose Verilog-A source is read. `--spiceinit FILE` names another file.
+- `$NAME` and `${NAME}` in file names stand for variables of the environment, in the command line program.
+- For programs in Rust: `LoadContext` has the fields `folders`, `models_at_hand` and `variable`, and `Dialect` the case `NgspiceHs`.
 - `ohmic verify` for specification files: limits for measurements over corners, temperatures and other values, and the yield of random circuits with its confidence
   interval, see [the guide](docs/guide/specifications.md). It writes text, JSON, CSV and JUnit, and has exit code 3 for a missed limit. The same in Rust as
   `ohmic_session::verify` and in Python as `ohmic.verify`.
@@ -59,6 +66,9 @@ the crates. All crates have the same version.
 
 ### Changed
 
+- `set ngbehavior=hs` and `hsa` choose the dialect `ngspice-hs`. They chose `hspice` before.
+- In the ngspice dialects, a parameter that a subcircuit does not have, `ibv=0` of a diode, a seventh value of `SIN`, and parameters of JFET and resistor cards that
+  ngspice ignores no longer stop the netlist; all but `ibv=0` give a warning.
 - `$error` in Verilog-A no longer ends the analysis. The run fails with exit code 1, as after an `$error` in SystemVerilog.
 - Scripts and Verilog modules write files only in the folder of their netlist and those inside it. `--allow-write` of `ohmic run` and `ohmic sweep` allows
   every place, as before. In `ohmic-control`, `Permissions` has `writes` in place of `protected`.

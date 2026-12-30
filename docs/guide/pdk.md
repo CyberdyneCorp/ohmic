@@ -35,8 +35,10 @@ Vg g 0 1
 - **Transistors are subcircuits**, so their names start with `X`.
 - **Sizes** of SKY130 are in micrometres, because its library sets [`.option scale=1u`](netlist.md#settings). Those of
   GF180MCU are in metres and need their `u`.
-- **Dialect:** leave the default. The hspice [dialect](dialects.md) reads both libraries too, but starts at 25 °C.
-- **Fingers:** with `nf` above 1, add [`.option wnflag=1`](netlist.md#models-in-bins). The bin then follows from the width of
+- **Schematics** that Xschem draws with these kits run as they are, see [Schematics](schematics.md#design-kits).
+- **Dialect:** `ohmic run -d ngspice-hs`, or `set ngbehavior=hsa` in `.spiceinit`, does what the PDKs advise for ngspice. The default works as well for transistors with one finger.
+  The hspice [dialect](dialects.md) reads both libraries too, but starts at 25 °C.
+- **Fingers:** with `nf` above 1, take that dialect or add [`.option wnflag=1`](netlist.md#models-in-bins). The bin then follows from the width of
   one finger, as in ngspice with `set ngbehavior=hsa`, which the PDKs advise. Without it, transistors with fingers get
   another bin and wrong currents. The RF transistors of SKY130 have two to eight.
 - **Corners** are `tt ss ff sf fs` for SKY130 and `typical ss ff sf fs` for GF180MCU, which has resistors, capacitors,

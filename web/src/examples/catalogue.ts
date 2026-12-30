@@ -12,6 +12,7 @@ export type ExampleGroup =
   | "Periodic steady states"
   | "Oscillators"
   | "Limits and yield"
+  | "Schematic editors"
   | "Other dialects";
 
 type Entry = [path: string, summary: string];
@@ -150,6 +151,13 @@ export const EXAMPLE_GROUPS: [ExampleGroup, Entry[]][] = [
       ["specifications/filter_tolerances.cir", "The circuit of a specification: how many filters are good if their parts vary?"],
       ["specifications/amplifier_corners.cir", "The circuit of a specification: an amplifier in the corners of a process, given by a library."],
       ["specifications/zener_regulator.cir", "The circuit of a specification: a regulator that fails with a low supply and a large load."],
+    ],
+  ],
+  [
+    "Schematic editors",
+    [
+      ["schematics/xschem_amplifier.cir", "An amplifier drawn in Xschem, whose drawing lies beside it. Saves the current of every device."],
+      ["schematics/kicad_relay_driver.cir", "A netlist in the form of KiCad: a MOSFET switches a relay, and a diode catches the current of the coil."],
     ],
   ],
   [
