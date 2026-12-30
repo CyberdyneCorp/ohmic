@@ -107,7 +107,7 @@ All statements and elements are in the [netlist reference](../guide/netlist.md).
 ## Verilog-A and Verilog-AMS
 
 SPICE connects parts. Verilog-A describes new ones by their equations: a sensor, a transistor, a whole amplifier. It
-is the analog part of a larger language, Verilog-AMS, which has digital logic too. Sixteen lessons teach both.
+is the analog part of a larger language, Verilog-AMS, which has digital logic too. Seventeen lessons teach both.
 
 ### Analog models
 

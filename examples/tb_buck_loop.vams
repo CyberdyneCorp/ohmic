@@ -6,9 +6,9 @@
 // Measures the gain of the closed loop as a network analyser does: a small sine goes into the feedback, and what the
 // controller sees before and after it is compared. Only samples at the times of the controller count
 module tb_buck_loop;
-    parameter real F_TEST    = 5.0k;    // A whole number of periods of the PWM has to be a period of this
+    parameter real F_TEST    = 5.0k;    // Below half the frequency of the PWM
     parameter real V_TEST    = 20.0m;
-    parameter integer CYCLES = 10;      // Of the sine, to measure
+    parameter integer CYCLES = 10;      // Of the sine, to measure. They have to last a whole number of periods of the PWM
     parameter real T_SETTLE  = 2.0m;    // Until the converter has started
     parameter real I_LOAD    = 2.0;
     parameter real V_IN      = 12.0;
@@ -29,7 +29,7 @@ module tb_buck_loop;
     wire pwm_hs, pwm_ls;
 
     integer steps, samples, most;
-    real angle, v, y_re, y_im, x_re, x_im, gain, phase;
+    real length, angle, v, y_re, y_im, x_re, x_im, gain, phase;
 
     buck_sync_digital #(.l_val(L_VAL), .c_val(C_VAL), .PWM_PERIOD(PWM_PERIOD), .DEAD_STEPS(DEAD_STEPS), .SOFT_START(SOFT_START),
         .ADC_BITS(ADC_BITS), .kp(KP), .ki(KI), .kd(KD), .v_test(V_TEST), .f_test(F_TEST)) dut (.vin(vin), .vout(vout),
@@ -45,7 +45,12 @@ module tb_buck_loop;
     initial begin
         clk = 0; en = 1; steps = 0; samples = 0;
         y_re = 0.0; y_im = 0.0; x_re = 0.0; x_im = 0.0;
-        most = $rtoi(CYCLES / (F_TEST * PWM_PERIOD * T_CLK * 1.0e-9) + 0.5);
+        // The sums below would keep a part of the mean value otherwise, which is much larger than the sine
+        length = CYCLES / (F_TEST * PWM_PERIOD * T_CLK * 1.0e-9);
+        most = $rtoi(length + 0.5);
+        if (most <= 2 * CYCLES) $fatal(1, "F_TEST has to be below half the frequency of the PWM");
+        if (abs(length - most) > 1.0e-6 * length)
+            $fatal(1, "%0d cycles of the sine last %.2f periods of the PWM; change CYCLES to get a whole number", CYCLES, length);
     end
 
     // The converter counts from the same edge, so it samples together with this. The mean value cancels over whole periods

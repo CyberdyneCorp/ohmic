@@ -339,6 +339,39 @@ fn the_measured_loop_follows_the_gains_and_the_frequency() {
     assert_measured([0.04, 0.008, 0.45], 4e3);
 }
 
+/// The comment of the netlist lists the gain and the phase of the average at four frequencies.
+#[test]
+fn the_netlist_of_the_loop_lists_the_gains_of_the_formula() {
+    let table = DECK_TABLE.map(|(frequency, text)| (loop_gain(GAINS, DELAY, frequency), text));
+    for ([gain, phase], text) in table {
+        assert!(
+            LOOP_DECK.contains(&format!("{text}  {gain:.2}  {phase:.0}")),
+            "{text} {gain} {phase}"
+        );
+    }
+}
+
+const DECK_TABLE: [(f64, &str); 4] =
+    [(2e3, "2 kHz"), (5e3, "5 kHz"), (10e3, "10 kHz"), (20e3, "20 kHz")];
+
+/// Over a part of a period of the PWM the mean value of the output does not cancel. It gave a gain of 16 at 3 kHz.
+#[test]
+fn a_sine_that_does_not_fit_is_refused() {
+    let messages = |parameters: &str| {
+        let deck = faulty(LOOP_DECK, "F_TEST={f}", parameters);
+        let deck = faulty(&deck, ".step param f list 2k 5k 10k 20k", "");
+        let outcome = run(&faulty(&deck, ".tran 1u 20m", ".tran 1u 2u"), [CONVERTER, BENCH]);
+        format!("{:?}", outcome.warnings)
+    };
+    let found = messages("F_TEST=3k");
+    assert!(found.contains("last 333.33 periods"), "{found}");
+    let found = messages("F_TEST=50k");
+    assert!(found.contains("below half the frequency"), "{found}");
+    for fitting in ["F_TEST=3k CYCLES=9", "F_TEST=25k"] {
+        assert_eq!(messages(fitting), "[]", "{fitting}");
+    }
+}
+
 /// Measurements of the netlist without a clock, with a change in it.
 fn fast(from: &str, to: &str) -> impl Fn(&str) -> f64 {
     let outcome = chips::run(&faulty(FAST_DECK, from, to), &[("buck_fast.vams", FAST)]).remove(0);

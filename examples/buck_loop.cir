@@ -3,10 +3,11 @@ The loop gain of a buck converter with its switches running
 * and compares what the controller sees before and after it, as a network analyser does. Each point of `.step` is one
 * frequency.
 * The averaged model of buck_averaged.cir gives these gains, and degrees above -180:
-*     2 kHz  3.62  136        5 kHz  1.02  69        10 kHz  0.47  63        20 kHz  0.22  44
+*     2 kHz  3.62  136        5 kHz  1.02  69        10 kHz  0.47  64        20 kHz  0.22  45
 * The measurement differs by up to 6 %: one step of the feedback converter is 6.4 mV, not much less than the sine. Add
 *   ADC_BITS=16 KP=0.05/64 KI=0.012/64 KD=0.7/64
 * to N1 for fine steps with the same gain. Then it agrees within 3 % and 5 degrees.
+* Ten cycles of the sine have to last a whole number of periods of the PWM. For 3 kHz, add CYCLES=9.
 
 .hdl "tb_buck_loop.vams"
 .param f=5k

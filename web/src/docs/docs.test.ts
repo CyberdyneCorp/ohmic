@@ -48,6 +48,7 @@ describe("the site", () => {
     expect(verilog?.[6]).toBe("tutorial/verilog-ams/mixed-simulation");
     expect(verilog?.at(-1)).toBe("tutorial/verilog-ams/buck-converter");
     expect(verilog).toHaveLength(17);
+    expect(readFileSync(join(root, "docs/tutorial/README.md"), "utf8")).toContain("Seventeen lessons teach both.");
   });
 
   test("the main page links to pages and headings that exist", () => {
