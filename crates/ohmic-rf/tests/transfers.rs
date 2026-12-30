@@ -20,7 +20,7 @@ fn compile(netlist: &str) -> (Circuit, Vec<AnalysisSpec>) {
 
 /// The tables of the only analysis of a netlist.
 fn tables(netlist: &str) -> Vec<Table> {
-    let (mut circuit, analyses) = compile(netlist);
+    let (circuit, analyses) = compile(netlist);
     let (mut sink, cancel) = (MemorySink::default(), CancelToken::default());
     let mut run = Run { sink: &mut sink, observer: &mut Silent, cancel: &cancel };
     if ohmic_rf::handles(&analyses[0]) {
