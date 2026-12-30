@@ -162,7 +162,7 @@ for gates that drive each other in a circle.
 
 ## Steps that are too coarse
 
-This fault has no message. The module should notice when a sine of 2 V passes 1.99 V:
+This fault has no message. The module should notice when a voltage passes 1 V:
 
 ```verilog file=peak.vams
 `include "disciplines.vams"
@@ -175,14 +175,14 @@ module peak(in, seen);
     reg seen;
 
     initial seen = 0;
-    always @(cross(V(in) - 1.99, +1)) seen = 1;
+    always @(cross(V(in) - 1, +1)) seen = 1;
 endmodule
 ```
 
 ```spice deck
-A peak that nobody saw
+A pulse that nobody saw
 .hdl "peak.vams"
-Vin in 0 sin(0 2 1k)
+Bin in 0 v=2*exp(-((time-1.025m)/10u)^2)
 N1 in seen peak
 .tran 50u 3m
 .meas tran result max v(seen)
@@ -190,9 +190,13 @@ N1 in seen peak
 .end
 ```
 
-`seen` stays 0<!-- = result -->, although the sine passes the level three times. It is above it for only 32 us each time.
-Steps of 50 us can go from one side of the peak to the other. The voltage is lower at both ends, so nothing seems to
-cross. With `.tran 5u 3m` it is 1<!-- = result with .tran 5u 3m -->.
+`seen` stays 0<!-- = result -->, although a pulse of 2 V comes after 1.025 ms. It is above 1 V for only 17 us.
+Steps of 50 us go from one side of it to the other. The voltage is nearly zero at both ends, so nothing seems to
+happen. With `.tran 5u 3m` it is 1<!-- = result with .tran 5u 3m -->.
+
+Ohmic finds some of these by itself. A wave whose top lies between two points shows by the way it bends, and an oscillator inside a module
+[bounds the time step](../../guide/verilog-a.md#oscillators-and-the-time-step). A pulse that leaves no trace at any point cannot be found.
+A source with `pulse` or `pwl` has no such trouble, since it announces its corners.
 
 An event is exact when the simulator sees it. It sees it only if a step ends beyond the level. **Choose steps shorter
 than the shortest thing that matters**, and run important simulations again with half the step. If something changes, the
