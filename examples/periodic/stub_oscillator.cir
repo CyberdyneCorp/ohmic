@@ -1,0 +1,21 @@
+Oscillator with a shorted line
+* A shorted line of 50 ohms, shorter than a quarter of a wave, acts like an inductor. With C1
+* it makes the resonator. The line says what it does at each frequency, so harmonic balance
+* finds the oscillation without a single time step. It looks near the frequency given, as the
+* line has more resonances: try 3g in place of 1g.
+*
+* Expected: 857.1 MHz, where 2 pi f C1 = 1 / (50 tan(2 pi f 0.2n)) but for 0.02 % from the
+* harmonics, a peak of 1.633 V, where 3/4 of the cubic term takes what B1 gives beyond the
+* loss of R1, and phase noise of -72 dBc/Hz at 1 kHz from the carrier.
+
+T1 a 0 0 0 z0=50 td=0.2n
+C1 a 0 2p
+R1 a 0 50
+B1 a 0 i=-22m*v(a)+1m*v(a)^3
+
+.hb 1g 8 osc=a
+.pnoise v(a) dec 5 100 1meg fund=1g harmonics=8 osc=a
+.print pnoise phase_noise
+.meas hberror frequency find frequency
+.meas pnoise l1k find phase_noise at=1k
+.end

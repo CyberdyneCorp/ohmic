@@ -168,6 +168,7 @@ impl Sources {
                     | ".hb"
                     | ".pnoise"
                     | ".loadpull"
+                    | ".env"
             )
         });
     }

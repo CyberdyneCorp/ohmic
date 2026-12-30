@@ -330,6 +330,7 @@ pub(crate) mod check {
                 state: &self.state,
                 accepted: self.accepted.as_deref(),
                 time: self.time,
+                slow_time: None,
                 transient: self.time > 0.0,
                 first_iteration: false,
                 from_initial_conditions: false,

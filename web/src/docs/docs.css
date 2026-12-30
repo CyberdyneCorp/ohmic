@@ -221,6 +221,11 @@
   overflow-wrap: anywhere;
 }
 
+/* The path of an example can be longer than the line of a phone. */
+.docs article a > code {
+  overflow-wrap: break-word;
+}
+
 .docs article > :is(p, ul, ol) :not(pre) > code,
 .docs article > p > code {
   padding: 0.08em 0.3em;

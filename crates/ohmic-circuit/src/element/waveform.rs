@@ -21,6 +21,7 @@ impl Elaborator {
             "sin" | "sine" | "exp" => 6,
             "trnoise" | "trrandom" => return self.random_waveform(parts, part),
             "pwl" => return self.piecewise(parts, part),
+            "vmrf" => return self.modulated(parts, part),
             "external" if part.numbers.is_empty() => {
                 return Some(Waveform::External { points: [].into() });
             }
@@ -112,7 +113,7 @@ impl Elaborator {
 
     /// An optional number written as `name=value`.
     #[allow(clippy::option_option, reason = "the outer level is an error that was reported")]
-    fn setting(&mut self, parts: &mut Parts<'_>, name: &str) -> Option<Option<f64>> {
+    pub(super) fn setting(&mut self, parts: &mut Parts<'_>, name: &str) -> Option<Option<f64>> {
         match self.take(parts, &[name]) {
             None => Some(None),
             Some((_, [value])) => self.scopes.number(parts.scope, value).map(Some),

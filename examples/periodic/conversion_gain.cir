@@ -1,0 +1,25 @@
+Gain of a diode mixer over the frequency
+* The mixer of mixer.cir. A strong signal at 100 MHz switches the diode, and .pac finds what a
+* small signal at any distance from it becomes, without a second tone. input=-1 is the
+* frequency below 100 MHz: the output at 9.3 MHz comes from 90.7 MHz.
+*
+* Expected: a gain of 0.411 at 9.3 MHz, as the 8.22 mV of 20 mV in mixer.cir, and of 0.108
+* at 100 MHz, where Cl takes most of the signal. .pxf gives the same gain from Vrf.
+*
+* Try: ohmic run examples/periodic/conversion_gain.cir
+
+Vlo lo 0 sin(0.3 0.8 100meg)
+Vrf rf lo 0 ac 1
+Rs rf a 50
+D1 a out dm
+Rl out 0 300
+Cl out 0 20p
+.model dm d(is=1e-12 n=1.1 rs=5 cjo=1p)
+.pac dec 10 100k 100meg fund=100meg harmonics=16 input=-1
+.pxf v(out) dec 10 100k 100meg fund=100meg harmonics=16 input=-1
+.print pac v(out)
+.print pxf tf_vrf
+.meas pac gain find vm(out) at=9.3meg
+.meas pac far find vm(out) at=100meg
+.meas pxf back find mag(tf_vrf) at=9.3meg
+.end

@@ -105,3 +105,5 @@ pub const UNKNOWN_INITIAL_NODE: &str = "W0705";
 pub const GATE_CHARGE: &str = "W0706";
 /// An analysis uses more points than were asked for.
 pub const MORE_POINTS: &str = "W0707";
+/// The file of a tuner ends below frequencies that an analysis needs.
+pub const TUNER_ENDS: &str = "W0708";

@@ -40,7 +40,8 @@ fn an_operating_point_satisfies_the_equations() {
     let (point, _) = with_run(|run| operating_point(&circuit, true, run).unwrap());
     let mut evaluator = Evaluator::new(&circuit.topology);
     evaluator.begin(&point.state);
-    let around = Surroundings { time: 0.0, gmin: circuit.options.gmin, source_scale: 1.0 };
+    let around =
+        Surroundings { time: 0.0, slow_time: None, gmin: circuit.options.gmin, source_scale: 1.0 };
     evaluator.add(&circuit.batches, &around, (&point.x, &point.state), false);
     for (row, current) in evaluator.currents().iter().enumerate().skip(1) {
         assert!(current.abs() < 1e-6, "equation {row}: {current:e}");
@@ -116,7 +117,7 @@ fn split_batches_add_up_to_the_whole() {
     let parts: Vec<_> = circuit.batches.iter().flat_map(|batch| batch.split()).collect();
     assert!(parts.len() > circuit.batches.len());
     let (point, _) = with_run(|run| operating_point(&circuit, true, run).unwrap());
-    let around = Surroundings { time: 1.3e-7, gmin: 1e-12, source_scale: 1.0 };
+    let around = Surroundings { time: 1.3e-7, slow_time: None, gmin: 1e-12, source_scale: 1.0 };
     let [one, other] = [&circuit.batches, &parts].map(|batches| {
         let mut evaluator = Evaluator::new(&circuit.topology);
         evaluator.begin(&point.state);

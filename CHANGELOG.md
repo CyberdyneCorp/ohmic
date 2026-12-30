@@ -13,11 +13,24 @@ the crates. All crates have the same version.
 - `--add STATEMENT` adds a line such as `.tran 1u 10m` to a netlist, for `run`, `check` and `sweep`.
 - `drive=off` keeps an output of an IBIS file off.
 - For programs in Rust: the crate `ohmic-kicad`, and `ohmic_session::schematic`. In a page, `convertSchematic` makes the netlist of a schematic.
+- `.loadpull` with two tones (`f2`): the products of the third and fifth order beside them, the intercept, and the load with the least products, also with a load of its own
+  at the difference of the tones (`gamma0`). Tuners from Touchstone files, for the harmonics (`tuner`) or as measured positions (`files`). See
+  [the guide](docs/guide/analyses.md#two-tones).
+- Transmission lines and models with `absdelay` in `.pss`, `.pnoise` and `.hb` with `osc`, by harmonic balance, and in `.pnoise` with two tones. The noise of lossy lines counts.
+- `.pnoise` with `harmonics` and one tone finds the steady state by harmonic balance, also for oscillators.
+- `.pac` and `.pxf` find small signals around a steady state by harmonic balance: the gain of a mixer over the frequency, and how much of every source, such as a supply, reaches an output.
+  See [the guide](docs/guide/analyses.md#small-signals-around-a-steady-state).
+- `.env` follows the envelopes of modulated signals by harmonic balance, without a step for each period of the carrier: the envelope of each harmonic, the spectrum
+  around the carrier, the power in the neighbouring channels and the error of the symbols. See [the guide](docs/guide/analyses.md#modulated-signals).
+- The source `vmrf` makes a carrier with BPSK or QPSK and the usual filters, in every analysis over time. See [the guide](docs/guide/netlist.md#digital-modulation).
 
 ### Changed
 
 - A voltage or current source with the word `DC` twice, as KiCad writes `DC dc 0`, runs. Messages explain other lines that KiCad exports wrongly.
 - MOSFETs of level 7 are BSIM3 in the dialect `pspice`.
+- For programs in Rust: `Steady` of shooting has the field `is_examined`, which tells whether its multipliers are known.
+- For programs in Rust: `AnalysisSpec` has the cases `Envelope`, `PeriodicAc` and `PeriodicTransfer`, `Waveform` the case `Modulated`, `PeriodicFailure` the cases `SignalTooFast` and `NoSmallSignal`, and `EvalContext` the field `slow_time`.
+- For programs in Rust: `PullRequest` has `places` in place of `chart`, `first` and `second`, and its new field `second` is the second tone.
 
 ### Fixed
 
@@ -40,7 +53,7 @@ Programs that use the crates have to change in some places, see [Changed](#chang
   reports every net and pin that does not fit. See [the guide](docs/guide/layout.md).
 - `.option rcfreq=f` with `rcerror=e` takes resistors and capacitors out of the circuit that change the admittance of its wires by at most `e` up to the
   frequency `f`. `ohmic run` says how many. `Deck::reduction` has the same for programs.
-- Netlists that Xschem and KiCad write run as they are, see [the guide](docs/guide/schematics.md): parameters of an instance that read each other, `.save`, `.print` and
+- Netlists that Xschem writes run as they are, and many of KiCad, see [the guide](docs/guide/schematics.md): parameters of an instance that read each other, `.save`, `.print` and
   `.plot` in subcircuits, `/gnd` and names of nets of KiCad, and messages that say what to change in the drawing.
 - `.option savecurrents`, and raw files with the names that ngspice gives to elements in subcircuits, so that Xschem shows them in the drawing.
 - The dialect `ngspice-hs`, which is `set ngbehavior=hsa` of ngspice.
@@ -167,8 +180,10 @@ Programs that use the crates have to change in some places, see [Changed](#chang
 ### Known limits
 
 - SOI3 and HiSIM_HV 1.2.4 are left out for their licences.
-- The readers of DSPF, SPEF and IBIS files were tried with files of our own and, for IBIS, 17 published ones, but with none of OpenRCX or a commercial extractor. Nothing
-  was exported from KiCad itself to try its netlists, and no Liberty file was read by OpenROAD.
+- The readers of DSPF, SPEF and IBIS files were tried with files of our own and, for IBIS, 17 published ones, but with none of OpenRCX or a commercial extractor. No Liberty
+  file was read by OpenROAD.
+- KiCad: of the 18 demonstrations for simulation that KiCad 9.0.7 exports, 6 run as they are. Most others name no analysis or no output, and some stop at statements that Ohmic
+  does not read yet, such as `temp` in an expression. This is the next step of the [plan](docs/plan.md#kicad-and-ibis).
 - IBIS: no differential pins, `[External Model]`, coupled packages or IBIS-AMI. Liberty: no current source models, noise or variation tables.
 - `cross` can still miss crossings near the very top of a wave or of products of oscillators, see [the guide](docs/guide/verilog-a.md#oscillators-and-the-time-step).
 - SystemVerilog has no classes, constraints or UVM.

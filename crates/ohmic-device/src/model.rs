@@ -19,6 +19,9 @@ pub struct EvalContext<'a> {
     pub accepted: Option<&'a [f64]>,
     /// Time in seconds; zero outside transient analysis.
     pub time: f64,
+    /// The time that the signal of a modulated source follows, while its carrier follows
+    /// `time`. Nothing means that both are the same, as everywhere but in an analysis of envelopes.
+    pub slow_time: Option<f64>,
     /// Whether sources follow their waveform instead of their DC value.
     pub transient: bool,
     /// Whether there is no previous iteration: use a junction starting guess
@@ -62,6 +65,7 @@ impl<'a> EvalContext<'a> {
             accepted: None,
             drives,
             time: time.unwrap_or_default(),
+            slow_time: None,
             transient: time.is_some(),
             first_iteration: false,
             from_initial_conditions: false,

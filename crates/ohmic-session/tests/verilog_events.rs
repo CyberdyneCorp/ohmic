@@ -495,8 +495,10 @@ fn harmonic_balance_takes_a_delay_and_nothing_else() {
         let found = failure("", &format!("{clock}{analysis}"));
         assert!(found.contains("`n1`") && found.contains("`cross`"), "{found}");
     }
-    let found = failure("", &deck.replace(".hb 1meg 5", ".pss 1meg 0 a 64 5"));
-    assert!(found.contains("`absdelay`") && found.contains("`.hb` does"), "{found}");
+    // Shooting cannot remember, so `.pss` goes over to harmonic balance.
+    let shot = table("", &deck.replace(".hb 1meg 5", ".pss 1meg 0 a 24 6"));
+    let balanced = outcome("", &deck.replace(".hb 1meg 5", ".hb 1meg 6 24")).tables.remove(1);
+    assert_eq!(column(&shot, "v(b)"), column(&balanced, "v(b)"));
     let noise = ".pnoise v(a) lin 1 1k 1k fund=1meg";
     let found = failure("", &format!("{clock}{noise}"));
     assert!(found.contains("`n1`") && found.contains("`cross`"), "{found}");

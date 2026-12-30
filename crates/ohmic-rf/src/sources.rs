@@ -118,7 +118,7 @@ impl Parts {
 }
 
 /// What a batch did during two periods.
-enum Conduct {
+pub(crate) enum Conduct {
     Steady,
     Repeats,
     /// The equation that differed most from one period to the next.
@@ -133,6 +133,8 @@ pub(crate) struct Witness<'a> {
     /// of them is hidden by a zero.
     x: Vec<f64>,
     state: Vec<f64>,
+    /// The time of the signals on modulated carriers, if it stands still.
+    pub(crate) slow: Option<f64>,
 }
 
 impl<'a> Witness<'a> {
@@ -145,12 +147,14 @@ impl<'a> Witness<'a> {
             evaluator: Evaluator::new(topology),
             x: near.iter().enumerate().map(|(k, value)| value + shift(k)).collect(),
             state: vec![0.0; topology.states],
+            slow: None,
         }
     }
 
     /// The contributions of a batch at `time`.
-    fn values(&mut self, batch: Single<'_>, time: f64) -> impl Iterator<Item = f64> {
-        let surroundings = Surroundings::new(self.circuit, time);
+    pub(crate) fn values(&mut self, batch: Single<'_>, time: f64) -> impl Iterator<Item = f64> {
+        let surroundings =
+            Surroundings { slow_time: self.slow, ..Surroundings::new(self.circuit, time) };
         self.evaluator.begin(&self.state);
         self.evaluator.add(batch, &surroundings, (&self.x, &self.state), false);
         self.evaluator.currents().iter().chain(self.evaluator.charges()).copied()
@@ -207,7 +211,12 @@ impl<'a> Witness<'a> {
 
     /// Where a batch first differs from its values at the time `from`, as its
     /// corners tell: up to the time `until`, or whenever it is.
-    fn first_change(&mut self, batch: Single<'_>, from: f64, until: Option<f64>) -> Option<Change> {
+    pub(crate) fn first_change(
+        &mut self,
+        batch: Single<'_>,
+        from: f64,
+        until: Option<f64>,
+    ) -> Option<Change> {
         let first: Vec<f64> = self.values(batch, from).collect();
         let count = self.x.len();
         let mut differs = |time: f64| {
@@ -237,7 +246,12 @@ impl<'a> Witness<'a> {
     }
 
     /// Compares the period from `start` with the next one.
-    fn watch(&mut self, batch: Single<'_>, period: f64, start: f64) -> SimResult<Conduct> {
+    pub(crate) fn watch(
+        &mut self,
+        batch: Single<'_>,
+        period: f64,
+        start: f64,
+    ) -> SimResult<Conduct> {
         let first: Vec<f64> = self.values(batch, start).collect();
         let mut rows: Vec<Range> = first.iter().map(|&value| Range::new(value)).collect();
         for time in times(batch, period, start) {
@@ -266,7 +280,7 @@ pub(crate) struct Wave {
 }
 
 /// Whether two values differ by more than rounding.
-fn is_other(a: f64, b: f64) -> bool {
+pub(crate) fn is_other(a: f64, b: f64) -> bool {
     (a - b).abs() > ROUNDING * a.abs().max(b.abs())
 }
 

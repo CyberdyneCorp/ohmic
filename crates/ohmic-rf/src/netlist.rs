@@ -22,6 +22,7 @@ pub(crate) fn advise(error: SimError, spec: &AnalysisSpec) -> SimError {
 const fn method(spec: &AnalysisSpec) -> &'static str {
     match spec {
         AnalysisSpec::PeriodicSteadyState(_) | AnalysisSpec::PeriodicNoise(_) => "`.pss`",
+        AnalysisSpec::Envelope(_) => "`.env`",
         _ => "`.hb`",
     }
 }
@@ -56,6 +57,13 @@ fn advice(failure: &PeriodicFailure, spec: &AnalysisSpec) -> Option<String> {
         PeriodicFailure::NoPassivePoint | PeriodicFailure::NoSupply { .. } => {
             format!("`.loadpull`: {failure}")
         }
+        PeriodicFailure::SourceNotPeriodic { .. } => {
+            format!("{failure}; `.env` takes signals that change slowly on a carrier")
+        }
+        PeriodicFailure::SignalTooFast { .. } => format!("`.env`: {failure}"),
+        PeriodicFailure::Delay { instance } if matches!(spec, AnalysisSpec::Envelope(_)) => {
+            format!("`.env` does not support `{instance}`, which has a delay; `.tran` does")
+        }
         PeriodicFailure::NoPort { name } => {
             format!("`.loadpull`: `{name}` is not a voltage source with `portnum`")
         }
@@ -65,12 +73,8 @@ fn advice(failure: &PeriodicFailure, spec: &AnalysisSpec) -> Option<String> {
         PeriodicFailure::OtherOscillation { .. } => {
             failure.to_string().replace("or use shooting", "or use `.pss`")
         }
-        PeriodicFailure::Delay { instance } => format!(
-            "`.pss` and `.pnoise` do not support `{instance}`, whose model has an `absdelay`; \
-             `.hb` does"
-        ),
         PeriodicFailure::Memory { instance } => format!(
-            "`.pss`, `.pnoise` and `.hb` do not support `{instance}`, whose model remembers the \
+            "`.pss`, `.pnoise`, `.hb` and `.env` do not support `{instance}`, whose model remembers the \
              past, with events such as `cross` and `timer`, variables that keep their values, \
              `transition`, `slew`, `last_crossing` or an `absdelay` that changes; `.tran` does"
         ),
@@ -82,7 +86,27 @@ fn advice(failure: &PeriodicFailure, spec: &AnalysisSpec) -> Option<String> {
 fn sentence(failure: &PeriodicFailure, spec: &AnalysisSpec) -> Option<&'static str> {
     let is_noise = matches!(spec, AnalysisSpec::PeriodicNoise(_));
     let is_balance = method(spec) == "`.hb`";
+    let is_envelope = matches!(spec, AnalysisSpec::Envelope(_));
+    let is_small = matches!(spec, AnalysisSpec::PeriodicAc(_) | AnalysisSpec::PeriodicTransfer(_));
     Some(match failure {
+        PeriodicFailure::NoSource if is_small => {
+            "no source changes with time, so the circuit is at rest; `.ac` finds the small signals \
+             then"
+        }
+        PeriodicFailure::NoSmallSignal => {
+            "`.pac`: no source has a small signal; add `ac 1` to one, or use `.pxf`, which needs none"
+        }
+        PeriodicFailure::TooLarge(PeriodicSize::Products) if is_small => {
+            "`.pac` and `.pxf`: there are too many products or frequencies for this circuit; ask for fewer \
+             `harmonics`, a lower `order` or fewer points"
+        }
+        PeriodicFailure::NoSource if is_envelope => {
+            "`.env`: no source follows the frequency after `tones=`, so there is no carrier"
+        }
+        PeriodicFailure::TransmissionLines if is_envelope => {
+            "`.env` does not support transmission lines, whose delay it cannot follow; use a ladder \
+             of inductors and capacitors, or `.tran`"
+        }
         PeriodicFailure::NoSource if is_noise => {
             "`.pnoise`: the circuit oscillates by itself; name a node where that shows with `osc=` \
              to get its phase noise"
@@ -113,21 +137,18 @@ fn sentence(failure: &PeriodicFailure, spec: &AnalysisSpec) -> Option<&'static s
             "the node after `osc=` repeats twice in each period of the circuit, so it shows only \
              even harmonics; name a node where the fundamental shows"
         }
-        PeriodicFailure::TransmissionLines if matches!(spec, AnalysisSpec::HarmonicBalance(request) if request.oscillator.is_some()) => {
-            "`.hb` finds no oscillation in circuits with transmission lines, as its search needs a \
-             transient analysis; use `.tran`"
-        }
-        PeriodicFailure::TransmissionLines => {
-            "`.pss` and `.pnoise` do not support transmission lines; `.hb` does"
-        }
         PeriodicFailure::Events => {
-            "`.pss`, `.pnoise` and `.hb` do not support digital parts, bridges and code models \
-             that remember the past: `astate`, `delay`, `int` with limits, `memristor`, `oneshot`, \
+            "`.pss`, `.pnoise`, `.hb` and `.env` do not support digital parts, bridges and code \
+             models that remember the past: `astate`, `delay`, `int` with limits, `memristor`, `oneshot`, \
              `seegen`, `square` and `triangle`; `.tran` does"
         }
         PeriodicFailure::TooLarge(PeriodicSize::Products) => {
-            "`.pnoise`: the two tones have too many products for this circuit; ask for fewer \
+            "`.pnoise`: there are too many products for this circuit; ask for fewer \
              `harmonics` or a lower `order`"
+        }
+        PeriodicFailure::NoSecondTone => {
+            "`.loadpull`: nothing in the circuit follows the second tone `f2`; name the source \
+             port after the load, which sends it, or add a source with this frequency"
         }
         PeriodicFailure::NoSignal => {
             "`.loadpull`: the source port has no signal at the frequency given; add `pwr` and \

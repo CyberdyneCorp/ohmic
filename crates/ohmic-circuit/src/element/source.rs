@@ -15,8 +15,8 @@ const EXTERNAL: Accepted = Accepted { numbers: &["rser"], lists: &[], flags: &[]
 const CURRENT: Accepted = Accepted { numbers: &["m"], lists: &[], flags: &[] };
 
 /// Words that start a new part of a source.
-const KEYWORDS: [&str; 19] = [
-    "dc", "ac", "pulse", "sin", "sine", "exp", "pwl", "sffm", "am", "trnoise", "trrandom",
+const KEYWORDS: [&str; 20] = [
+    "dc", "ac", "pulse", "sin", "sine", "exp", "pwl", "sffm", "am", "vmrf", "trnoise", "trrandom",
     "external", "sound", "distof1", "distof2", "portnum", "z0", "pwr", "freq",
 ];
 

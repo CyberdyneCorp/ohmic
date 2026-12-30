@@ -12,6 +12,7 @@ mod ideal_diode;
 mod laplace;
 mod line;
 mod line_table;
+mod modulated;
 mod outside;
 mod parasitic;
 mod passive;

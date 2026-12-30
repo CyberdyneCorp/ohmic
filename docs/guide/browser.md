@@ -122,6 +122,9 @@ note says so.
 | Spectrogram | How the spectrum changes with time |
 | XY | One channel over another |
 | Bode, Nyquist | Results of `.ac` and `.sp` |
+| Time, for `.env` | The size `vm(out)` of an envelope, and its parts `vr(out)` in phase and `vi(out)` in quadrature. In the XY view the parts draw the way from symbol to symbol |
+| Bode, for `.pac` and `.pxf` | The results over the offset, and in the table of all products a curve for each |
+| Bode, for `.env` | The spectrum around the carrier |
 | Smith chart | [Contours of a load-pull](#contours-of-a-load-pull), and the reflections `s_1_1`, `s_2_2`, ... of `.sp` over frequency |
 | Curves | Swept values, and the columns of `.loadpull` by the number of the point |
 
@@ -163,7 +166,8 @@ The results of [`.loadpull`](analyses.md#load-pull) open as a Smith chart around
 "Load-pull of a bipolar amplifier".
 
 - Solid lines belong to one quantity and dashed lines to another: output power, transducer gain, power gain, efficiency or power-added
-  efficiency. They lie at round levels in steps that you can choose, and at most the 12 highest are drawn.
+  efficiency, and with [two tones](analyses.md#two-tones) also their products and the intercept. They lie at round levels in steps that you can choose, and at most the 12 best are drawn, which
+  are the lowest for the products.
 - Dots are the points that were solved. The filled diamond and the open square are the best places from `loadpullinfo`, with their
   reflection coefficient and impedance in the table below. Without that table the best point of the grid counts.
 - The pointer reads the reflection coefficient, the impedance and both quantities. **Marker** does the same at a place that stays: press or

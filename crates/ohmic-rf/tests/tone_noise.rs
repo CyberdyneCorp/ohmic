@@ -219,13 +219,3 @@ fn too_few_harmonics_are_reported() {
     assert!(warned(1));
     assert!(!warned(8));
 }
-
-#[test]
-fn circuits_that_noise_does_not_cover_are_refused() {
-    let line = format!(
-        "{TONES}T1 x 0 out 0 z0=50 td=1n\nR1 out y 50\n\
-         .pnoise v(out) lin 1 1k 1k fund=1meg f2=1.3meg harmonics=2"
-    );
-    let error = run(&line).unwrap_err().to_string();
-    assert!(error.contains("do not support transmission lines"), "{error}");
-}

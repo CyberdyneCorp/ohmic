@@ -55,6 +55,13 @@ pub enum PeriodicFailure {
         /// When it begins to change, in seconds.
         change: f64,
     },
+    /// A source neither repeats with a carrier nor changes slowly beside it.
+    SignalTooFast {
+        /// An unknown that it acts on.
+        unknown: String,
+        /// Where it changes too fast, in seconds.
+        time: f64,
+    },
     /// Two products of two tones have the same frequency.
     SameFrequency {
         /// The multiples of both tones for each of the two products.
@@ -89,11 +96,11 @@ pub enum PeriodicFailure {
     },
     /// A jump hides how noise shifts the phase of an oscillator.
     NoiseJump,
-    /// The equations for noise have no solution, as with an ideal resonator.
+    /// The equations for noise and small signals have no solution, as with an ideal resonator.
     NoiseUndamped,
     /// Phase noise was asked for at the harmonic itself.
     NoOffset,
-    /// Transmission lines, where only harmonic balance of a driven circuit takes them.
+    /// Transmission lines, which only harmonic balance takes.
     TransmissionLines,
     /// A device with a delay, which only harmonic balance takes.
     Delay {
@@ -111,6 +118,10 @@ pub enum PeriodicFailure {
     NoPassivePoint,
     /// The source port of a load-pull has no signal at the fundamental.
     NoSignal,
+    /// No source has a small signal, whose way through the circuit was asked for.
+    NoSmallSignal,
+    /// A load-pull with two tones has no source port, and no source follows the second tone.
+    NoSecondTone,
     /// The load of a load-pull has a signal of its own.
     LoadHasSignal {
         /// The voltage source that is the load.
@@ -221,13 +232,12 @@ impl PeriodicFailure {
                  `if` in an expression; give it a steep but smooth slope"
             }
             Self::NoiseUndamped => {
-                "the equations for noise around the periodic state have no solution that rounding \
-                 does not decide; a disturbance may live on for ever, as in an ideal resonator"
+                "the equations for small signals around the periodic state have no solution that \
+                 rounding does not decide; a disturbance may live on for ever, as in an ideal resonator"
             }
             Self::NoOffset => "at the offset zero there is only the oscillation itself",
             Self::TransmissionLines => {
-                "transmission lines work only in harmonic balance of a circuit with sources that \
-                 change; shooting and the search for an oscillation do not support them"
+                "shooting does not support transmission lines; harmonic balance does"
             }
             Self::Events => {
                 "periodic steady states do not support digital parts, bridges and code models that \
@@ -235,6 +245,11 @@ impl PeriodicFailure {
             }
             Self::NoPassivePoint => "no point of the grid belongs to a passive impedance",
             Self::NoSignal => "the source port has no signal at the frequency given",
+            Self::NoSmallSignal => "no source has a small signal",
+            Self::NoSecondTone => {
+                "nothing in the circuit follows the second tone; name the source port, which sends \
+                 it, or add a source with its frequency"
+            }
             // The others have data, and `fmt` writes them.
             _ => "there is no periodic steady state",
         }
@@ -244,6 +259,22 @@ impl PeriodicFailure {
 /// How messages call an unknown, or what stands in its place.
 fn quoted(unknown: Option<&String>, otherwise: &str) -> String {
     unknown.map_or_else(|| otherwise.to_owned(), |name| format!("`{name}`"))
+}
+
+impl PeriodicFailure {
+    /// Writes what is wrong with a port or a supply of a load-pull, or a sentence without data.
+    fn about_port(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::LoadHasSignal { name } => {
+                write!(f, "the load `{name}` has a signal of its own")
+            }
+            Self::NoPort { name } => {
+                write!(f, "`{name}` is not a voltage source that is a port")
+            }
+            Self::NoSupply { name } => write!(f, "there is no voltage source `{name}`"),
+            _ => f.write_str(self.sentence()),
+        }
+    }
 }
 
 impl fmt::Display for PeriodicFailure {
@@ -288,6 +319,12 @@ impl fmt::Display for PeriodicFailure {
                 "the source that acts on `{unknown}` is still at rest at {start:e} s and begins to \
                  change at {change:e} s; settle at least that long"
             ),
+            Self::SignalTooFast { unknown, time } => write!(
+                f,
+                "the source that acts on `{unknown}` changes within a period of the carrier at {time:e} s \
+                 and does not repeat with it; give the signal and its carrier a source each, or \
+                 check the frequency of the carrier"
+            ),
             Self::SameFrequency { products: [a, b] } => write!(
                 f,
                 "the products {} f1 + {} f2 and {} f1 + {} f2 have the same frequency; use one \
@@ -317,14 +354,7 @@ impl fmt::Display for PeriodicFailure {
                 f,
                 "`{instance}` remembers the past, which periodic steady states do not support"
             ),
-            Self::LoadHasSignal { name } => {
-                write!(f, "the load `{name}` has a signal of its own")
-            }
-            Self::NoPort { name } => {
-                write!(f, "`{name}` is not a voltage source that is a port")
-            }
-            Self::NoSupply { name } => write!(f, "there is no voltage source `{name}`"),
-            _ => f.write_str(self.sentence()),
+            _ => self.about_port(f),
         }
     }
 }
@@ -353,6 +383,7 @@ mod tests {
             NoiseRounding,
             SourceNotPeriodic { unknown: name(), frequencies: vec![1e3, 2e3], start: 0.0 },
             SourceNotBegun { unknown: name(), start: 0.0, change: 1.0 },
+            SignalTooFast { unknown: name(), time: 1.0 },
             SameFrequency { products: [[1, 0], [0, 1]] },
             TooLarge(PeriodicSize::Times([9, 9])),
             TooLarge(PeriodicSize::Waveforms { points: 9, unknowns: 9 }),
@@ -374,6 +405,8 @@ mod tests {
             Events,
             NoPassivePoint,
             NoSignal,
+            NoSmallSignal,
+            NoSecondTone,
             LoadHasSignal { name: name() },
             NoPort { name: name() },
             NoSupply { name: name() },

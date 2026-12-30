@@ -1,6 +1,12 @@
 //! `.loadpull`: harmonic balance for many reflection coefficients at a port.
 
-use ohmic_device::{Chart, ElementKind, PullRequest, PulledPort, Reflection, SourceSpec, Spread};
+use std::sync::Arc;
+
+use ohmic_base::Span;
+use ohmic_device::{
+    Chart, ElementKind, Places, PullRequest, PulledPort, Reflection, SecondTone, SourceSpec,
+    Spread, Tuning,
+};
 use ohmic_syntax::{Command, Value, Word};
 
 use super::periodic::ITERATIONS;
@@ -10,9 +16,12 @@ use crate::elaborate::Elaborator;
 use crate::scope::ScopeId;
 
 const USAGE: &str = "load [source] polar|rect points start stop points start stop fund=frequency \
+                     [f2=frequency] [level2=decibels] [harmonics2=...] [order=...] \
                      [pull=load|source] [harmonics=...] [points=...] [iterations=...] \
                      [gamma2=(magnitude,degrees)] ... [gammah=(magnitude,degrees)] \
-                     [other=(magnitude,degrees)] [supply=(source,...)] [search=...]";
+                     [gamma0=(magnitude,degrees)] [tuner=file] [other=(magnitude,degrees)] \
+                     [supply=(source,...)] [search=...]; or load [source] files=(file,...) \
+                     with the same settings";
 
 /// The highest harmonic unless given.
 const HARMONICS: u32 = 10;
@@ -20,24 +29,95 @@ const HARMONICS: u32 = 10;
 const SEARCH: f64 = 1e-3;
 /// Most points of a grid. Each one is a steady state of its own.
 const MOST_POINTS: u32 = 10_000;
+/// How far below 1 the reflection coefficient of a source has to be.
+const ROUNDING: f64 = 1e-9;
+/// The lowest order with the products `2 f1 - f2` and `2 f2 - f1`.
+const THIRD_ORDER: u32 = 3;
+/// The largest difference of two tones in decibels.
+const MOST_LEVEL: f64 = 200.0;
+
+/// Settings that only make sense together with others, until all are read.
+#[derive(Default)]
+struct Loose<'a> {
+    points: Option<(u32, &'a Value)>,
+    /// The second tone: frequency, harmonics, order and level in decibels.
+    second: Option<f64>,
+    harmonics: Option<u32>,
+    order: Option<u32>,
+    level: Option<f64>,
+    tuner: Option<&'a Value>,
+    files: Vec<&'a Value>,
+}
 
 impl Elaborator {
     /// `.loadpull load [source] polar magnitudes start stop phases start stop`,
-    /// or the same with `rect` for real and imaginary part, then settings by name.
+    /// or the same with `rect` for real and imaginary part, or no grid but `files`, then
+    /// settings by name.
     pub(super) fn load_pull(&mut self, scope: ScopeId, command: &Command) -> Option<PullRequest> {
         let mut flat = Flat::new(&command.args);
+        let (ports, chart) = self.pull_ports(command, &mut flat)?;
+        let places = match chart {
+            Some(chart) => Places::Grid {
+                chart,
+                first: self.spread(scope, &mut flat.positional)?,
+                second: self.spread(scope, &mut flat.positional)?,
+            },
+            None => Places::Measured(Vec::new()),
+        };
+        let mut names = ports.into_iter().map(|port| port.text);
+        let mut request = PullRequest {
+            load: names.next()?,
+            source: names.next(),
+            pulled: PulledPort::Load,
+            places,
+            frequency: 0.0,
+            harmonics: HARMONICS,
+            second: None,
+            points: None,
+            iterations: ITERATIONS,
+            at_harmonics: Vec::new(),
+            beyond: Reflection::default(),
+            at_difference: Reflection::default(),
+            tuner: None,
+            other: Reflection::default(),
+            supplies: Vec::new(),
+            search: SEARCH,
+        };
+        let loose = self.pull_settings(scope, command, &flat, &mut request)?;
+        self.second_tone(command, &loose, &mut request)?;
+        if let Some((points, value)) = loose.points {
+            let highest = request.second.map_or(0, |second| second.harmonics);
+            let highest = request.harmonics.max(highest);
+            request.points = Some(self.enough_points(points, highest, value));
+        }
+        self.tuner_files(command, &loose, &mut request)?;
+        self.check_pull(command, &request)?;
+        if request.supplies.is_empty() {
+            request.supplies = self.supplies();
+        }
+        Some(request)
+    }
+
+    /// The load, the source if there is one, and how the grid is given, if it is.
+    fn pull_ports(
+        &mut self,
+        command: &Command,
+        flat: &mut Flat<'_>,
+    ) -> Option<(Vec<Word>, Option<Chart>)> {
         let mut ports: Vec<Word> = Vec::new();
         let chart = loop {
             match flat.positional.next() {
                 Some(Value::Word(word)) => match word.text.as_str() {
-                    "polar" => break Chart::Polar,
-                    "rect" => break Chart::Rectangular,
+                    "polar" => break Some(Chart::Polar),
+                    "rect" => break Some(Chart::Rectangular),
                     _ => ports.push(word),
                 },
+                None => break None,
                 _ => return self.bad_pull(command),
             }
         };
-        if !(1..=2).contains(&ports.len()) || flat.positional.len() != 6 {
+        let numbers = if chart.is_some() { 6 } else { 0 };
+        if !(1..=2).contains(&ports.len()) || flat.positional.len() != numbers {
             return self.bad_pull(command);
         }
         for port in &ports {
@@ -48,58 +128,31 @@ impl Elaborator {
             self.scopes.error(code::BAD_VALUE, message, ports[1].span);
             return None;
         }
-        let first = self.spread(scope, &mut flat.positional)?;
-        let second = self.spread(scope, &mut flat.positional)?;
-        let mut names = ports.into_iter().map(|port| port.text);
-        let mut request = PullRequest {
-            load: names.next()?,
-            source: names.next(),
-            pulled: PulledPort::Load,
-            chart,
-            first,
-            second,
-            frequency: 0.0,
-            harmonics: HARMONICS,
-            points: None,
-            iterations: ITERATIONS,
-            at_harmonics: Vec::new(),
-            beyond: Reflection::default(),
-            other: Reflection::default(),
-            supplies: Vec::new(),
-            search: SEARCH,
-        };
-        self.pull_settings(scope, command, &flat, &mut request)?;
-        self.check_pull(command, &request)?;
-        if request.supplies.is_empty() {
-            request.supplies = self.supplies();
-        }
-        Some(request)
+        Some((ports, chart))
     }
 
-    fn pull_settings(
+    fn pull_settings<'a>(
         &mut self,
         scope: ScopeId,
         command: &Command,
-        flat: &Flat<'_>,
+        flat: &Flat<'a>,
         request: &mut PullRequest,
-    ) -> Option<()> {
-        let mut points = None;
+    ) -> Option<Loose<'a>> {
+        let mut loose = Loose::default();
         for (name, values) in self.named_lists(flat)? {
-            let what = "the number of";
             match (name, values) {
                 ("fund", [value]) => {
                     request.frequency = self.above_zero(scope, value, "the frequency")?;
                 }
                 ("harmonics", [value]) => {
-                    request.harmonics =
-                        self.count(scope, value, &format!("{what} harmonics"), 1)?;
+                    request.harmonics = self.count(scope, value, "the number of harmonics", 1)?;
                 }
                 ("points", [value]) => {
-                    points = Some((self.count(scope, value, &format!("{what} points"), 1)?, value));
+                    loose.points =
+                        Some((self.count(scope, value, "the number of points", 1)?, value));
                 }
                 ("iterations", [value]) => {
-                    request.iterations =
-                        self.count(scope, value, &format!("{what} iterations"), 1)?;
+                    request.iterations = self.count(scope, value, "the number of iterations", 1)?;
                 }
                 ("pull", [Value::Word(word)]) if word.text == "load" => {
                     request.pulled = PulledPort::Load;
@@ -108,31 +161,192 @@ impl Elaborator {
                     request.pulled = PulledPort::Source;
                 }
                 ("search", [value]) => request.search = self.search_step(scope, value)?,
-                ("other", _) => request.other = self.reflection(scope, command, values)?,
-                ("gammah", _) => request.beyond = self.reflection(scope, command, values)?,
-                ("supply", _) => {
-                    for value in values {
-                        let Value::Word(word) = value else { return self.bad_pull(command) };
-                        self.check_supply(word)?;
-                        if request.supplies.contains(&word.text) {
-                            return self.given_twice(&word.text, word.span);
-                        }
-                        request.supplies.push(word.text.clone());
-                    }
+                ("f2", [value]) => {
+                    loose.second = Some(self.above_zero(scope, value, "the frequency")?);
                 }
-                _ => {
-                    let number = name.strip_prefix("gamma").filter(|text| !text.starts_with('0'));
-                    let harmonic = number.and_then(|text| text.parse().ok());
-                    let Some(harmonic @ 2..) = harmonic else { return self.bad_pull(command) };
-                    let value = self.reflection(scope, command, values)?;
-                    request.at_harmonics.push((harmonic, value));
+                ("harmonics2", [value]) => {
+                    loose.harmonics =
+                        Some(self.count(scope, value, "the number of harmonics", 1)?);
                 }
+                ("order", [value]) => {
+                    loose.order = Some(self.count(scope, value, "the order", 1)?);
+                }
+                ("level2", [value]) => loose.level = Some(self.tone_level(scope, value)?),
+                ("tuner", [value]) => loose.tuner = Some(value),
+                ("files", _) => loose.files = values.iter().collect(),
+                ("supply", _) => self.pull_supplies(command, values, request)?,
+                _ => self.pull_reflection(scope, command, (name, values), request)?,
             }
         }
-        if let Some((points, value)) = points {
-            request.points = Some(self.enough_points(points, request.harmonics, value));
+        Some(loose)
+    }
+
+    fn pull_supplies(
+        &mut self,
+        command: &Command,
+        values: &[Value],
+        request: &mut PullRequest,
+    ) -> Option<()> {
+        for value in values {
+            let Value::Word(word) = value else { return self.bad_pull(command) };
+            self.check_supply(word)?;
+            if request.supplies.contains(&word.text) {
+                return self.given_twice(&word.text, word.span);
+            }
+            request.supplies.push(word.text.clone());
         }
         Some(())
+    }
+
+    /// `other`, `gammah`, `gamma0` for the difference of two tones, or `gamma2` and so on.
+    fn pull_reflection(
+        &mut self,
+        scope: ScopeId,
+        command: &Command,
+        (name, values): (&str, &[Value]),
+        request: &mut PullRequest,
+    ) -> Option<()> {
+        let place = match name {
+            "other" => &mut request.other,
+            "gammah" => &mut request.beyond,
+            "gamma0" => &mut request.at_difference,
+            _ => {
+                let number = name.strip_prefix("gamma").filter(|text| !text.starts_with('0'));
+                let harmonic = number.and_then(|text| text.parse().ok());
+                let Some(harmonic @ 2..) = harmonic else { return self.bad_pull(command) };
+                let value = self.reflection(scope, command, values)?;
+                request.at_harmonics.push((harmonic, value));
+                return Some(());
+            }
+        };
+        *place = self.reflection(scope, command, values)?;
+        Some(())
+    }
+
+    fn second_tone(
+        &mut self,
+        command: &Command,
+        loose: &Loose<'_>,
+        request: &mut PullRequest,
+    ) -> Option<()> {
+        let Some(frequency) = loose.second else {
+            let is_alone = loose.harmonics.is_some()
+                || loose.order.is_some()
+                || loose.level.is_some()
+                || request.at_difference != Reflection::default();
+            if !is_alone {
+                return Some(());
+            }
+            let message = "`harmonics2`, `order`, `level2` and `gamma0` need a second tone `f2`";
+            self.scopes.error(code::BAD_VALUE, message, command.name.span);
+            return None;
+        };
+        let harmonics = loose.harmonics.unwrap_or(request.harmonics);
+        let order = loose.order.unwrap_or(harmonics.max(request.harmonics));
+        let message = if order < THIRD_ORDER || harmonics.min(request.harmonics) < 2 {
+            "two tones need `harmonics` from 2 and an `order` from 3 on, for the products \
+             `2 f1 - f2` and `2 f2 - f1`"
+        } else if loose.level.is_some() && request.source.is_none() {
+            "`level2` is the second tone of the source port, which is not named"
+        } else {
+            let level = 10.0_f64.powf(loose.level.unwrap_or(0.0) / 20.0);
+            request.second = Some(SecondTone { frequency, harmonics, order, level });
+            return Some(());
+        };
+        self.scopes.error(code::BAD_VALUE, message, command.name.span);
+        None
+    }
+
+    /// Reads what files say about the pulled port.
+    fn tuner_files(
+        &mut self,
+        command: &Command,
+        loose: &Loose<'_>,
+        request: &mut PullRequest,
+    ) -> Option<()> {
+        let name = match (request.pulled, &request.source) {
+            (PulledPort::Source, Some(source)) => source,
+            _ => &request.load,
+        };
+        let port = self.voltage_source(name).and_then(|source| source.port.as_ref());
+        let z0 = port.map_or(50.0, |port| port.impedance);
+        if let Some(value) = loose.tuner {
+            let tuning = self.tuning(command, value, z0)?;
+            self.note_ends(request, &tuning, value.span());
+            request.tuner = Some(tuning);
+        }
+        let Places::Measured(places) = &mut request.places else {
+            if loose.files.is_empty() {
+                return Some(());
+            }
+            let message = "`files` are the points themselves; they take no grid";
+            self.scopes.error(code::BAD_VALUE, message, command.name.span);
+            return None;
+        };
+        if loose.files.is_empty() {
+            return self.bad_pull(command);
+        }
+        if loose.tuner.is_some() {
+            let message = "`tuner` belongs to a grid; each of `files` tells about all frequencies";
+            self.scopes.error(code::BAD_VALUE, message, command.name.span);
+            return None;
+        }
+        let second = request.second.map(|second| second.frequency);
+        for value in &loose.files {
+            let tuning = self.tuning(command, value, z0)?;
+            for frequency in std::iter::once(request.frequency).chain(second) {
+                if tuning.reflection(frequency).is_none() {
+                    let file = &tuning.file;
+                    let message = format!("`{file}` does not reach the frequency {frequency} Hz");
+                    self.scopes.error(code::BAD_VALUE, message, value.span());
+                    return None;
+                }
+            }
+            places.push(tuning);
+        }
+        for (value, tuning) in loose.files.iter().zip(places.clone()) {
+            self.note_ends(request, &tuning, value.span());
+        }
+        Some(())
+    }
+
+    /// Tells where a file has nothing for the harmonics and the difference of the tones.
+    fn note_ends(&mut self, request: &PullRequest, tuning: &Tuning, span: Span) {
+        let has = |frequency: f64| tuning.reflection(frequency).is_some();
+        let harmonics = (2..=request.harmonics).map(f64::from);
+        let missing = harmonics.map(|k| k * request.frequency).find(|&frequency| !has(frequency));
+        let difference = request.second.map(|tone| (tone.frequency - request.frequency).abs());
+        let difference = difference.filter(|&frequency| !has(frequency));
+        let missing: Vec<String> =
+            difference.into_iter().chain(missing).map(|value| format!("{value} Hz")).collect();
+        if missing.is_empty() {
+            return;
+        }
+        let message = format!(
+            "`{}` has nothing at {} and beyond; `gamma0`, `gamma2` and so on and `gammah` count there",
+            tuning.file,
+            missing.join(" and at ")
+        );
+        self.scopes.warn(code::TUNER_ENDS, message, span);
+    }
+
+    fn tuning(&mut self, command: &Command, value: &Value, z0: f64) -> Option<Arc<Tuning>> {
+        let (name, span): (&str, Span) = match value {
+            Value::Word(word) => (&word.text, word.span),
+            Value::Text(text, span) => (text, *span),
+            Value::Expr(_) => return self.bad_pull(command),
+        };
+        self.scopes.tuning(name, z0, span).map(Arc::new)
+    }
+
+    fn tone_level(&mut self, scope: ScopeId, value: &Value) -> Option<f64> {
+        let level = self.scopes.number(scope, value)?;
+        if level.abs() <= MOST_LEVEL {
+            return Some(level);
+        }
+        let message = "the level of the second tone is a number of decibels between -200 and 200";
+        self.scopes.error(code::BAD_VALUE, message, value.span());
+        None
     }
 
     /// Reports settings that do not go together.
@@ -140,10 +354,7 @@ impl Elaborator {
         if request.frequency == 0.0 {
             return self.bad_pull(command);
         }
-        let (first, last) = (request.first, request.second);
         let is_source = request.pulled == PulledPort::Source;
-        let size = first.start.abs().max(first.stop.abs());
-        let is_polar = request.chart == Chart::Polar;
         let highest = request.at_harmonics.iter().map(|(harmonic, _)| *harmonic).max();
         let message = if is_source && request.source.is_none() {
             "`pull=source` needs the source after the load"
@@ -151,12 +362,8 @@ impl Elaborator {
             "`other` is the reflection coefficient of a second port, which is not named"
         } else if !is_source && request.other.magnitude == 1.0 {
             "a source with total reflection sends no power; `other` must be below 1"
-        } else if is_polar && (first.start < 0.0 || first.stop < 0.0 || size > 1.0) {
-            "the magnitude of a reflection coefficient lies between 0 and 1"
-        } else if is_polar && is_source && size == 1.0 {
-            "a source with total reflection sends no power; stay below 1"
-        } else if first.points.saturating_mul(last.points) > MOST_POINTS {
-            "this grid has more than 10000 points"
+        } else if let Some(message) = check_places(request, is_source) {
+            message
         } else if highest.is_some_and(|harmonic| harmonic > request.harmonics) {
             "a reflection coefficient is given for a harmonic beyond the last one; ask for more \
              `harmonics`"
@@ -259,5 +466,32 @@ impl Elaborator {
         let is_supply = |kind: &ElementKind| matches!(kind, ElementKind::VoltageSource(source) if source.port.is_none());
         let specs = self.drafts.iter().map(|draft| &draft.spec);
         specs.filter(|spec| is_supply(&spec.kind)).map(|spec| spec.name.clone()).collect()
+    }
+}
+
+/// What is wrong with the reflection coefficients of the pulled port.
+fn check_places(request: &PullRequest, is_source: bool) -> Option<&'static str> {
+    const NO_POWER: &str = "a source with total reflection sends no power; stay below 1";
+    match &request.places {
+        Places::Grid { chart, first, second } => {
+            let size = first.start.abs().max(first.stop.abs());
+            let is_polar = *chart == Chart::Polar;
+            if is_polar && (first.start < 0.0 || first.stop < 0.0 || size > 1.0) {
+                Some("the magnitude of a reflection coefficient lies between 0 and 1")
+            } else if is_polar && is_source && size == 1.0 {
+                Some(NO_POWER)
+            } else if first.points.saturating_mul(second.points) > MOST_POINTS {
+                Some("this grid has more than 10000 points")
+            } else {
+                None
+            }
+        }
+        Places::Measured(files) => {
+            let sends = |file: &Arc<Tuning>| {
+                let reflection = file.reflection(request.frequency);
+                reflection.is_some_and(|value| value.norm() < 1.0 - ROUNDING)
+            };
+            (is_source && !files.iter().all(sends)).then_some(NO_POWER)
+        }
     }
 }

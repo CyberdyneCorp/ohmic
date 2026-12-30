@@ -6,6 +6,7 @@ import { engineering } from "../../units";
 import { extremesOf } from "../dsp/decimate";
 import { bitTrace, type BusTrace, busTrace } from "../dsp/states";
 import type { BusSource } from "./bus";
+import { partsOverTime } from "./envelopes";
 import { hasPlaces } from "./pull";
 
 /** Below this difference between the voltages of all bits nothing counts as switching. */
@@ -157,8 +158,18 @@ const TITLES: Record<string, string> = {
   disto: "Distortion",
   pnoise: "Periodic noise",
   pnoiseinfo: "Periodic noise, summary",
+  pac: "Periodic AC",
+  pacharm: "Periodic AC, all products",
+  pacinfo: "Periodic AC, summary",
+  pxf: "Periodic transfer",
+  pxfharm: "Periodic transfer, all products",
+  pxfinfo: "Periodic transfer, summary",
   loadpull: "Load-pull",
   loadpullinfo: "Load-pull, best impedances",
+  env: "Envelopes",
+  envharm: "Envelopes of all harmonics",
+  envfft: "Spectrum around the carrier",
+  envinfo: "Modulated signal, summary",
 };
 
 function kindOf(set: WaveformSet): TableKind {
@@ -176,7 +187,7 @@ function kindOf(set: WaveformSet): TableKind {
 export function tablesOf(result: SimulationResult): Table[] {
   const tables = new Map<string, Table>();
   const seen = new Map<string, number>();
-  for (const set of result.sets) {
+  for (const set of result.sets.map(partsOverTime)) {
     const place = `${set.point} ${set.name}`;
     const nth = (seen.get(place) ?? 0) + 1;
     seen.set(place, nth);
