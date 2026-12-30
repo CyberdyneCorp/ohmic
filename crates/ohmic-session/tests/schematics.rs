@@ -107,11 +107,17 @@ fn savecurrents_names_the_currents_of_every_device_as_ngspice_does() {
     let netlist = "* drawing\n.options savecurrents\n.tran 10n 1u\nV1 in 0 pwl(0 0 1u 1)\n\
         x1 in s\n.subckt s a\nR1 a 0 1k\nC1 a 0 2n m=2\n.ends\nQ1 c in 0 0 qn\nR2 in c 1k\n\
         .model qn npn(iss=1e-15)\nI1 0 k 1m\nR3.b k 0 1k\nM1 in in 0 0 mn\n.model mn nmos\n\
-        J1 in 0 0 jn\n.model jn njf\nD1 0 in dd\n.model dd d\n.end\n";
+        J1 in 0 0 jn\n.model jn njf\nD1 0 in dd\n.model dd d\n\
+        W1 in 0 V1 ws\n.model ws csw(it=1 roff=1k)\n.end\n";
     let (_, table) = run_in(netlist, Dialect::Ngspice);
     // The current of both capacitors is C dv/dt.
-    let expected =
-        [("@r.x1.r1[i]", 1e-3), ("@c.x1.c1[i]", 4e-3), ("@i1[current]", 1e-3), ("@r3.b[i]", 1e-3)];
+    let expected = [
+        ("@r.x1.r1[i]", 1e-3),
+        ("@c.x1.c1[i]", 4e-3),
+        ("@i1[current]", 1e-3),
+        ("@r3.b[i]", 1e-3),
+        ("@w1[i]", 1e-3),
+    ];
     compare(&table, &expected, 1e-3);
     let sum = |device: &str, parts: &[&str]| {
         parts.iter().map(|part| last(&table, &format!("@{device}[{part}]"))).sum::<f64>()

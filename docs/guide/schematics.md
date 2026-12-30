@@ -33,7 +33,7 @@ Change these lines in the file that Xschem wrote. A file with nothing but them s
 
 | Element | Currents |
 | --- | --- |
-| `R`, `C`, `L`, `B`, `F`, `G`, `S` | `[i]` |
+| `R`, `C`, `L`, `B`, `F`, `G`, `S`, `W` | `[i]` |
 | `I` | `[current]` |
 | `D` | `[id]` |
 | `Q` | `[ic]`, `[ib]`, `[ie]`, `[is]` |

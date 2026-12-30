@@ -11,7 +11,7 @@ use crate::scope::ScopeId;
 /// `E` and `H` make have their current in the results anyway.
 const fn currents(letter: char) -> &'static [&'static str] {
     match letter {
-        'r' | 'c' | 'l' | 'b' | 'f' | 'g' | 's' => &["i"],
+        'r' | 'c' | 'l' | 'b' | 'f' | 'g' | 's' | 'w' => &["i"],
         'i' => &["current"],
         'd' => &["id"],
         'q' => &["ic", "ie", "ib", "is"],
