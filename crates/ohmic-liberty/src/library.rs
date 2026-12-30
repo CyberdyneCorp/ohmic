@@ -463,6 +463,12 @@ impl Arc {
         (&self.related, &self.kind) == (&other.related, &other.kind) && same_state
     }
 
+    /// The same pins and event in any state, without tables.
+    pub(crate) fn without_state(&self) -> Self {
+        let (related, kind) = (self.related.clone(), self.kind.clone());
+        Self { related, kind, when: None, tables: Vec::new() }
+    }
+
     /// The table with this name.
     #[must_use]
     pub fn table(&self, name: &str) -> Option<&Table> {

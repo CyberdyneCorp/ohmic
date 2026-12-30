@@ -13,10 +13,14 @@ use super::trace::{Ramp, Scale, Trace};
 
 /// An output at rest is so close to its level, as a share of the supply.
 const AT_REST: f64 = 0.01;
-/// The charge that still flows from a source at rest, as a share of that of the event. It cannot be
-/// much less: a node between closed transistors goes on to its last voltage with a current that
-/// falls like 1/t, so that the same charge flows in 1 ns, in the next 2 ns and in the 4 ns after them.
+/// The charge that still flows from a source at rest, as a share of that of the event.
 const CHARGE_AT_REST: f64 = 1e-2;
+/// More is rest, too, if waiting does not help: a node between closed transistors goes on to its
+/// last voltage with a current that falls like 1/t, so that the same charge flows in 1 ns, in the
+/// next 2 ns and in the 4 ns after them. In small gates this can be a few percent.
+const CHARGE_OF_TAIL: f64 = 5e-2;
+/// A share that falls to less than this while the time doubles goes on falling.
+const TAIL: f64 = 0.8;
 /// An event that moves less than this, in coulombs, counts as if it moved so much.
 const LEAST_CHARGE: f64 = 1e-18;
 /// How far a level may be from its rail while the functions are checked.
@@ -336,10 +340,12 @@ impl<'a> Course<'a> {
         duration: f64,
         levels: &[Option<bool>],
     ) -> SimResult<bool> {
-        let mut wait = 2.0 * duration;
+        let (mut wait, mut before) = (2.0 * duration, f64::INFINITY);
         loop {
             self.go_on(start + wait)?;
-            if self.is_at_rest(start, wait, levels) {
+            let share = self.unrest(start, wait, levels);
+            let is_tail = share <= CHARGE_OF_TAIL && share > TAIL * before;
+            if share <= CHARGE_AT_REST || is_tail {
                 if self.setup.patience.extra > 0.0 {
                     self.go_on(start + wait + self.setup.patience.extra)?;
                 }
@@ -349,10 +355,13 @@ impl<'a> Course<'a> {
                 return Ok(false);
             }
             wait = (2.0 * wait).min(self.setup.patience.longest);
+            before = share;
         }
     }
 
-    fn is_at_rest(&self, start: f64, wait: f64, levels: &[Option<bool>]) -> bool {
+    /// The largest charge that still flows from a source in the second half of the time, as a share
+    /// of that of the event. It is infinite while an output is not at its level.
+    fn unrest(&self, start: f64, wait: f64, levels: &[Option<bool>]) -> f64 {
         let near = AT_REST * self.setup.scale.swing();
         self.read(|trace| {
             let from = trace.index_after(start + wait / 2.0);
@@ -366,14 +375,16 @@ impl<'a> Course<'a> {
             let moved = |column: usize| trace.charge(column, begin, start).abs();
             // An input can drive a node inside, too.
             let first = self.setup.bench.supply_column(0);
-            let mut sources =
-                first..first + self.setup.bench.supplies.len() + self.setup.bench.inputs;
+            let sources = first..first + self.setup.bench.supplies.len() + self.setup.bench.inputs;
             let charge = sources.clone().map(moved).fold(LEAST_CHARGE, f64::max);
-            outputs
-                && sources.all(|column| {
-                    let (least, most) = trace.range(column, from);
-                    (most - least) * wait / 2.0 <= CHARGE_AT_REST * charge
-                })
+            if !outputs {
+                return f64::INFINITY;
+            }
+            let change = |column: usize| {
+                let (least, most) = trace.range(column, from);
+                (most - least) * wait / 2.0 / charge
+            };
+            sources.map(change).fold(0.0, f64::max)
         })
     }
 

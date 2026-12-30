@@ -121,7 +121,7 @@ fn an_output_that_does_not_come_to_rest_is_an_error() {
     // A load that takes 10 s to charge.
     let netlist = CELLS.replace("C2 Y 0 5f", "C2 Y 0 1m");
     let found = problem(&netlist, ".cell INV out Y=\"!A\"\n");
-    assert!(found.contains("input `A` rises while `1`, slope 1 ps, load 10 fF"), "{found}");
+    assert!(found.contains("input `A` rises, slope 1 ps, load 10 fF"), "{found}");
     assert!(found.contains("does not come to rest at its levels in 1 µs"), "{found}");
 }
 
@@ -164,4 +164,19 @@ fn threads_change_nothing() {
         outcome.library.to_string()
     };
     assert_eq!(run(1), run(4));
+}
+
+#[test]
+fn a_node_that_never_comes_to_rest_is_no_obstacle() {
+    // The input charges a node through a diode, whose current falls like 1/t: in each doubling of
+    // the time the same charge flows, over 1 % of that of the edge.
+    let tail = CELLS.replace(
+        "R1 VDD VSS 1g",
+        "D1 A n tail\nCn n 0 10f\nS3 n VSS VDD A on\n.model tail d(is=1p n=3)",
+    );
+    let inverter = cell_of(&tail, ".cell INV out Y=\"!A\"\n");
+    let output = pin(&inverter, "Y");
+    let delays = values(output.groups("timing").next().unwrap(), "cell_rise");
+    let expected = R * (INSIDE + 1e-14) * 2f64.ln() * 1e9;
+    assert_near(&delays[..1], &[expected], 0.01);
 }

@@ -55,7 +55,16 @@ to measure are done, the nearest one first. One walk serves all events at one pa
 an operating point of its own.
 
 The next event begins when the last one has settled. This is so when, in the second half of the time since the event began, the outputs stayed within 1 % of the supply of
-their final level, and the currents of the supplies and inputs were constant up to 1 % of the charge that the event moved (nodes between closed transistors never come to rest completely: their current falls like 1/t). If that does not happen within 1000 times the largest slope or 1 us, whichever is longer, it is an error with cell, pin, slope and load.
+their final level, and the currents of the supplies and inputs were constant up to 1 % of the charge that the event moved. If not, the time doubles. Nodes between closed transistors never come to
+rest completely: their current falls like 1/t, so that each doubling brings the same charge, which is up to a few percent in small gates. A share of up to 5 % that no longer falls while the time
+doubles is therefore rest, too. If there is no rest within 1000 times the largest slope or 1 us, whichever is longer, it is an error with cell, pin, slope and load.
+
+## Accuracy
+
+Unless the netlist sets them, the simulations use `reltol=1e-4 trtol=1 chgtol=1e-17 abstol=1e-15 vntol=1e-7 gmin=1e-15`, as charges are femtocoulombs and leakage picoamperes. Crossings of thresholds
+come from a cubic polynomial through four steps. With the inverter and NAND gate of SKY130, delays then differ by at most 0.2 ps, and slopes by 0.2 %, from those with `reltol=1e-6`. Constraints compare
+delays with each other, so they use `reltol=1e-3 chgtol=1e-16 abstol=1e-13 vntol=1e-6`; for the latch of SKY130 that changes none by more than the 0.5 ps of the bisection.
+Ideal switches jump, unlike transistors. Netlists with them should set a smaller `reltol`.
 
 ## What is measured
 

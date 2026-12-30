@@ -252,8 +252,13 @@ impl CellComparison {
     }
 
     fn arcs(&mut self, pin: &str, reference: &Arc, new: &[Arc], quantity: Quantity) {
-        let place = place(pin, reference);
-        let same = new.iter().find(|own| own.is_same(reference));
+        let mut place = place(pin, reference);
+        // Without a group for this state a timing tool takes the one that holds in the others.
+        let same = new.iter().find(|own| own.is_same(reference)).or_else(|| {
+            let other = new.iter().find(|own| own.is_same(&reference.without_state()))?;
+            place.push_str(" (new: any state)");
+            Some(other)
+        });
         let Some(new) = same else {
             self.missing.push(place);
             return;
@@ -384,16 +389,34 @@ mod tests {
 
     #[test]
     fn what_is_missing_is_named() {
-        let states = "timing () { related_pin : A; when : \"!(B | C)\";\n\
+        let states = "timing () { related_pin : B; when : \"!(B | C)\";\n\
                       cell_rise (scalar) { values (\"1\"); } }";
         let own = library("values (\"1, 2\", \"3, 4\");", "");
         let other = library("values (\"1, 2\", \"3, 4\");", states);
         let report = compare(&own, &other);
-        assert_eq!(report.cells[0].missing, ["A -> Y, !(B | C)"]);
+        assert_eq!(report.cells[0].missing, ["B -> Y, !(B | C)"]);
         assert!(!report.passes(&Allowance::default()));
         // The same state in other words.
         let words = library("values (\"1, 2\", \"3, 4\");", &states.replace("!(B | C)", "!C&!B"));
         assert!(compare(&words, &other).passes(&Allowance::default()));
         assert!(compare(&other, &own).passes(&Allowance::default()));
+    }
+
+    #[test]
+    fn a_table_for_any_state_stands_for_each() {
+        let pulse = |when: &str, width: &str| {
+            library(
+                "values (\"1, 2\", \"3, 4\");",
+                &format!(
+                    "timing () {{ related_pin : Y; timing_type : min_pulse_width; {when}\n\
+                     rise_constraint (scalar) {{ values (\"{width}\"); }} }}"
+                ),
+            )
+        };
+        let report = compare(&pulse("", "2"), &pulse("when : \"A\";", "1"));
+        assert!(report.cells[0].missing.is_empty());
+        let width = report.cells[0].comparisons.last().unwrap();
+        assert_eq!(width.place, "Y -> Y min_pulse_width, A (new: any state)");
+        assert_eq!(width.pairs[0].share(), 1.0);
     }
 }

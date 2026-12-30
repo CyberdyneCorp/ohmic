@@ -92,10 +92,14 @@ impl<'a> Job<'a> {
     pub(super) fn describe(&self, event: Event, slope: f64, load: f64) -> String {
         let model = &self.cell.model;
         let edge = if event.rises() { "rises" } else { "falls" };
+        // The only input of a gate has no others beside it.
+        let state = match model.state(event.before, Some(event.input), true).to_string() {
+            state if state == "1" => String::new(),
+            state => format!(" while `{state}`"),
+        };
         format!(
-            "input `{}` {edge} while `{}`, slope {}, load {}",
+            "input `{}` {edge}{state}, slope {}, load {}",
             model.inputs[event.input],
-            model.state(event.before, Some(event.input), true),
             with_unit(slope, "s"),
             with_unit(load, "F")
         )
