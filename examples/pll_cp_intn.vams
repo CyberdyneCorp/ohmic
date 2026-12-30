@@ -22,7 +22,8 @@ module pll_cp_intn (ref_clk, rst_n, out_clk, vctrl, gnd);
     parameter real    r_lp   = 10.0k  from (0:inf); // Loop filter
     parameter real    c1_lp  = 1.0n   from (0:inf);
     parameter real    c2_lp  = 100.0p from (0:inf);
-    parameter real    r_leak = 1.0G   from (0:inf); // Leakage, which also sets the voltage at the start
+    parameter real    r_leak = 1.0G   from (0:inf); // Leakage to v_start
+    parameter real    v_start = 0.0;                // Control voltage before the first edge
 
     reg up, dn, fb_clk;
     wire pfd_rst;
@@ -72,7 +73,7 @@ module pll_cp_intn (ref_clk, rst_n, out_clk, vctrl, gnd);
         I(gnd, vctrl) <+ i_up - i_dn;
 
         // Loop filter: c2_lp beside r_lp and c1_lp in series
-        I(vctrl, gnd)  <+ c2_lp * ddt(V(vctrl, gnd)) + V(vctrl, gnd) / r_leak;
+        I(vctrl, gnd)  <+ c2_lp * ddt(V(vctrl, gnd)) + (V(vctrl, gnd) - v_start) / r_leak;
         I(vctrl, n_lp) <+ V(vctrl, n_lp) / r_lp;
         I(n_lp, gnd)   <+ c1_lp * ddt(V(n_lp, gnd));
 

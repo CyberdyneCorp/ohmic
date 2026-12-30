@@ -60,6 +60,8 @@ the crates. All crates have the same version.
   [the guide](docs/guide/verilog-a.md#random-numbers). The editor completes and explains them.
 - A SAR converter with 10 bits in Verilog-AMS, `examples/sar_adc_10b.cir`: random errors of its weights, a switch that leaks, a bench that checks each code,
   and a program in Python for DNL, INL and effective bits. A lesson measures them, and the front page has it with knobs.
+- A PLL with a charge pump in Verilog-AMS, `examples/pll_cp_intn.cir`, that makes 100 MHz from 10 MHz. Its bench fails if the loop does not lock. Tests compare
+  damping, overshoot, time to lock and the limit of stability with theory. A lesson builds it from its blocks, and the front page has it with knobs.
 
 - For programs in Rust and Python: circuits that run step by step beside another program. A source written with `external` follows the times and values of
   `Session::drive`, with a resistance that `Session::set_resistance` changes, `Pauses::until` ends a slice at a time, and `Session::value` reads a voltage there. In Python all of this is

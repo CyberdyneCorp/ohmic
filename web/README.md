@@ -182,6 +182,8 @@ circuit and the results.
   is tested against the simulation at both ends of all knobs.
 - `demos/converter.ts` has the SAR converter. It reads the codes from the messages of its test bench. A demo with `isSlow` simulates
   when a knob is let go, not while it turns.
+- `demos/pll.ts` has the PLL, with the model of the 100 MHz example and a reference of 1 MHz. `linearLoop` is the averaged loop, which gives the
+  time to lock by hand; `tests/wasm/recordings.test.ts` compares both at the ends of all knobs.
 - Every live example shows a recorded result first and says so. Those of the browser are made by
   `npm run fixtures`, those of the command line by `npm run record`; `npm run test:wasm` compares both with the
   simulator, except the drawing of the terminal interface and the answers of the server.

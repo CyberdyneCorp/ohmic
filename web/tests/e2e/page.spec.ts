@@ -147,6 +147,30 @@ test("the converter finds its code, and loses bits to its weights and its switch
   check();
 });
 
+test("the PLL locks when its formulas say so, and rings with little resistance", async ({ page }) => {
+  test.slow();
+  const check = await open(page, "./");
+  const demo = page.locator('[data-demo="pll"]');
+  const lamp = demo.locator(".lamp");
+  const row = (name: RegExp) => demo.getByRole("row", { name });
+  const knob = (name: string) => demo.getByRole("slider", { name, exact: true });
+  await demo.scrollIntoViewIfNeeded();
+  await expect(lamp).toHaveAttribute("data-state", "live");
+  await expect(row(/^Output frequency/)).toContainText(/4\.080 MHz4\.080 MHz/);
+  await expect(row(/^Damping/)).toContainText(/0\.560\.5\d/);
+  await knob("Divider").press("Home");
+  await expect(row(/^Output frequency/)).toContainText(/2\.040 MHz2\.040 MHz/);
+  await knob("Divider").press("End");
+  await knob("R").press("Home");
+  await knob("Current").press("Home");
+  await expect(demo.locator(".chip-remark")).toContainText("Little damping");
+  await expect(row(/^Time to lock/)).toContainText(/\d+ µs\d+ µs/);
+  await expect(lamp).toHaveAttribute("data-state", "live");
+  await demo.getByRole("link", { name: "Open in the simulator" }).click();
+  await expect(status(page)).toHaveText("Finished");
+  check();
+});
+
 test("a slow view waits until its knob is let go", async ({ page, isMobile }) => {
   test.skip(isMobile, "turns the knob with a mouse");
   const check = await open(page, "./");
