@@ -120,3 +120,62 @@ fn mistakes_have_their_exit_codes() {
     assert_eq!(code, 2);
     assert!(err.contains("typical, slow"), "{err}");
 }
+
+/// The flip-flop at one slope and load, as the whole table takes half a minute in a debug build.
+#[test]
+fn the_flip_flop_of_the_example_has_constraints() {
+    let cells = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/cells");
+    let text = std::fs::read_to_string(cells.join("cells.char")).unwrap();
+    let text = text.replace("cells.sub", &cells.join("cells.sub").display().to_string()).replace(
+        "slopes=20p,100p,500p loads=2f,10f,50f constraints=20p,500p",
+        "slopes=50p loads=5f",
+    );
+    let path = file("flip_flop.char", &text);
+    let (code, out, err) = ohmic(&["characterize", &path, "--corner=typical", "--cell=DFFR"]);
+    assert_eq!(code, 0, "{err}");
+    let times = |kind: &str| -> Vec<f64> {
+        let group = out.split(&format!("timing_type : {kind};")).nth(1).unwrap();
+        let group = group.split("()").next().unwrap();
+        let values = group.split("values (").skip(1).map(|text| text.split('"').nth(1).unwrap());
+        values.map(|text| text.parse().unwrap()).collect()
+    };
+    // Delay and slope of both edges, in nanoseconds.
+    let delays = times("rising_edge");
+    assert!(delays.len() == 4 && delays.iter().all(|own| (0.01..0.4).contains(own)), "{delays:?}");
+    let (setup, hold) = (times("setup_rising"), times("hold_rising"));
+    for (setup, hold) in setup.iter().zip(&hold) {
+        assert!(*setup > 0.0 && *setup < 0.2 && setup + hold > 0.0, "{setup} {hold}");
+    }
+    assert_eq!((setup.len(), hold.len()), (2, 2));
+    assert_eq!((times("recovery_rising").len(), times("removal_rising").len()), (1, 1));
+    assert_eq!(times("clear").len(), 2);
+}
+
+/// Every block `file=` of the guide is a file, and what stands in a block `text` is what the
+/// commands above it print.
+#[test]
+fn the_guide_shows_what_the_program_prints() {
+    let page = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/guide/characterization.md");
+    let text = std::fs::read_to_string(page).unwrap();
+    let folder = scratch("guide");
+    std::fs::create_dir_all(&folder).unwrap();
+    let (mut printed, mut shown) = (None, 0);
+    for block in text.split("\n```").filter(|block| !block.starts_with('\n')) {
+        let (first, content) = block.split_once('\n').unwrap_or_default();
+        if let Some((_, name)) = first.split_once(" file=") {
+            std::fs::write(folder.join(name), format!("{content}\n")).unwrap();
+        } else if first == "sh" {
+            let run = |line: &str| {
+                let mut command = Command::new(env!("CARGO_BIN_EXE_ohmic"));
+                let words = line.split_whitespace().skip(1);
+                let output = command.current_dir(&folder).args(words).output().unwrap();
+                String::from_utf8(output.stdout).unwrap()
+            };
+            printed = Some(content.lines().map(run).collect::<String>());
+        } else if let (Some(printed), "text") = (printed.take(), first) {
+            assert_eq!(printed, format!("{content}\n"));
+            shown += 1;
+        }
+    }
+    assert_eq!(shown, 1);
+}

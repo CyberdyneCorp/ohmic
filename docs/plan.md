@@ -55,6 +55,7 @@ Dependencies point down only.
 | 4 | `ohmic-hicum` | HICUM Level 2: the Verilog-A file of the model, compiled when a circuit needs it |
 | 3 | `ohmic-verilog` | Digital Verilog, and modules with analog and digital parts, from source text; run by a machine that `ohmic-event` keeps in step |
 | 7 | `ohmic-session` | Load, run, sweep, alter: the public library API |
+| 8 | `ohmic-liberty` | Characterises logic cells, reads, writes and compares Liberty files: [design](../crates/ohmic-liberty/DESIGN.md) |
 | 7 | `ohmic-control` | `.control` scripts |
 | 8 | `ohmic-cli`, `ohmic-tui`, `ohmic-server`, `ohmic-gpu` | Front ends and batched GPU runs |
 | 8 | `ohmic-wasm` | The simulator as a WebAssembly library, for the page in `web` |
@@ -386,8 +387,9 @@ OpenROAD builds digital chips, and Ohmic simulates. It is connected to them and 
    the test drawings of three PDKs. Open: the diode parameter `rsw` of IHP, and `reset` in scripts, which reads the models of a PDK again each time.
 3. **Parasitics from the layout, and speed on large circuits** (M12). Netlists that Magic, KLayout and OpenRCX extract, also as DSPF and SPEF, a reduction of
    their resistors and capacitors with a known error, and loading and solving that keep up with ngspice at their size.
-4. **Characterising logic cells** (M12). Delays, slopes, energy and setup and hold times of a cell over loads and slopes, written as a Liberty file and compared
-   with those that the open PDKs ship.
+4. **Characterising logic cells** (M12, [done](guide/characterization.md)). Delays, slopes, energy and setup and hold times of a cell over loads and slopes, written as a Liberty file and compared
+   with those that the open PDKs ship. The differences lie in the netlists, which lack wires, as ngspice gives the same numbers. Open: a library in OpenROAD, current source
+   models, and cells with three states or several stored bits.
 5. **IBIS** ([M9](#kicad-and-ibis)), then an **optimiser** that finds values of components for a specification file, then **RF** ([M10](#harmonic-balance-and-load-pull-what-is-open)).
 
 Later, without an order: safe operating areas and losses of every device, loop gain in one statement, the sensitivity of every measurement, noise in transient

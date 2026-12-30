@@ -6,6 +6,8 @@
 | `ohmic check <deck>` | Reports errors and warnings without simulating |
 | `ohmic sweep <deck>` | Runs over parameter values, corners or random variations |
 | `ohmic verify <specification>` | Checks [limits over corners, values and random samples](specifications.md), and tells the yield |
+| `ohmic characterize <file>` | Simulates [logic cells](characterization.md) and writes a Liberty file |
+| `ohmic compare-lib <new> <reference>` | Compares two Liberty files [table by table](characterization.md#options) |
 | `ohmic tui [deck]` | Writes and simulates a netlist in the [terminal interface](terminal-interface.md). Without a deck, or if there is no such file, it starts a new one |
 | `ohmic plot <raw file>` | Opens a raw file of Ohmic or ngspice in the interface |
 | `ohmic serve` | Answers simulation requests over HTTP; see [Simulation server](server.md) |
@@ -159,7 +161,7 @@ code is 1.
 | 0 | Success |
 | 1 | An analysis or a command of a script failed, a [test bench](systemverilog.md#assertions-and-messages) found an error, results could not be written, or `--strict` met a warning while running |
 | 2 | Wrong options, or errors in the netlist (with `--strict` also warnings) |
-| 3 | `ohmic verify`: a [limit](specifications.md#options-of-the-command) is missed, or it is not clear whether the yield is high enough |
+| 3 | `ohmic verify`: a [limit](specifications.md#options-of-the-command) is missed, or it is not clear whether the yield is high enough. `ohmic compare-lib`: the files differ |
 | 130 | Interrupted |
 
 `quit` in a script can set any other code.

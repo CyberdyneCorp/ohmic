@@ -66,6 +66,11 @@ as in ngspice. With `.corner mismatch lib tt=tt_mm` and `.samples 200`, every tr
 
 The text of the library stays in memory once for each set of sections, which took 850 MB for these three corners.
 
+## Logic cells
+
+The PDKs ship Liberty files of their logic cells, for some corners. `ohmic characterize` makes such files for any corner from the netlists and models of the PDK, and
+[a comparison with the shipped ones](characterization.md#compared-with-the-open-pdks) says how well they agree.
+
 ## Agreement with ngspice
 
 `tools/compare_pdk.py` runs an installed PDK in Ohmic and ngspice 47:
