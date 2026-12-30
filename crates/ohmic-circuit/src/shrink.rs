@@ -17,6 +17,8 @@ use crate::elaborate::{Elaborator, ElementInfo};
 use crate::link::Link;
 use crate::scope::ScopeId;
 
+/// The names of the options, which take a number.
+pub(crate) const NAMES: [&str; 2] = ["rcfreq", "rcerror"];
 /// The error without `.option rcerror`.
 const USUAL_ERROR: f64 = 0.05;
 
@@ -47,8 +49,8 @@ struct Waiting {
 /// The options, and what waits.
 #[derive(Default)]
 pub(crate) struct Shrink {
-    pub(crate) frequency: Option<f64>,
-    pub(crate) error: Option<f64>,
+    frequency: Option<f64>,
+    error: Option<f64>,
     /// The scripts of the netlist, in which nodes can be named.
     pub(crate) script: Vec<String>,
     pub(crate) outcome: Option<Reduction>,
@@ -61,6 +63,14 @@ pub(crate) struct Shrink {
 impl Shrink {
     pub(crate) const fn is_on(&self) -> bool {
         self.frequency.is_some()
+    }
+
+    /// Takes over an option whose value was checked.
+    pub(crate) fn set(&mut self, option: &str, number: f64) {
+        match option {
+            "rcfreq" => self.frequency = Some(number),
+            _ => self.error = Some(number),
+        }
     }
 
     fn number(&mut self, name: &str) -> u32 {

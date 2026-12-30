@@ -12,6 +12,7 @@ use crate::draws::Seed;
 use crate::elaborate::Elaborator;
 use crate::request::{StepTarget, TEMPERATURE};
 use crate::scope::ScopeId;
+use crate::shrink;
 
 /// Options of ngspice that have no counterpart here.
 const IGNORED: [&str; 36] = [
@@ -127,8 +128,7 @@ impl Elaborator {
                 return self.set_hspice_option(name, values);
             }
             "reltol" | "abstol" | "vntol" | "chgtol" | "trtol" | "gmin" | "itl1" | "itl2"
-            | "itl4" | "maxord" | "temp" | "tnom" | "wnflag" | "scale" | "xmu" | "ramptime"
-            | "rcfreq" | "rcerror" => {}
+            | "itl4" | "maxord" | "temp" | "tnom" | "wnflag" | "scale" | "xmu" | "ramptime" => {}
             "interp" => return self.options.even_times = self.is_on(scope, values),
             "acct" | "seedinfo" => return self.set_statistic(scope, name, values),
             "autostop" => {
@@ -139,7 +139,7 @@ impl Elaborator {
             _ if self.scopes.dialect == Dialect::Pspice && option.starts_with("dig") => {
                 return self.set_digital_option(scope, name, values);
             }
-            _ if additions::NAMES.contains(&option) => {}
+            _ if additions::NAMES.contains(&option) || shrink::NAMES.contains(&option) => {}
             _ if IGNORED.contains(&option) => {
                 let message = format!("the option `{option}` has no effect here");
                 return self.scopes.warn(code::OPTION_IGNORED, message, name.span);
@@ -177,8 +177,7 @@ impl Elaborator {
         match option {
             "wnflag" => return self.bins_by_finger = Some(number != 0.0),
             "scale" => return self.set_scale(number, value.span()),
-            "rcfreq" => return self.shrink.frequency = Some(number),
-            "rcerror" => return self.shrink.error = Some(number),
+            "rcfreq" | "rcerror" => return self.shrink.set(option, number),
             "warn" => return self.scopes.checks_ratings = number != 0.0,
             "maxwarns" => return self.requests.most_warnings = Some(number as usize),
             _ if additions::NAMES.contains(&option) => return self.additions.set(option, number),

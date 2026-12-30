@@ -28,3 +28,6 @@ ohmic-hicum.workspace = true
 ohmic-hisim.workspace = true
 ohmic-tcad.workspace = true
 ohmic-veriloga.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true

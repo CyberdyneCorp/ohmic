@@ -213,3 +213,24 @@ fn mistakes_in_the_statement_are_errors() {
     let corner = lay(&with("net corner=max"), DSPF);
     assert_eq!(corner.problems(), [(code::COMMAND_IGNORED, "corner=max".to_owned())]);
 }
+
+proptest::proptest! {
+    #![proptest_config(proptest::prelude::ProptestConfig::with_cases(300))]
+
+    /// Words of both files in any order, laid on a circuit, with and without a reduction.
+    #[test]
+    fn damaged_files_do_not_panic(
+        is_spef in proptest::prelude::any::<bool>(),
+        changes in proptest::collection::vec((0..500_usize, 0..500_usize), 1..12),
+        reduces in proptest::prelude::any::<bool>(),
+    ) {
+        let source = if is_spef { SPEF } else { DSPF };
+        let mut words: Vec<&str> = source.split_inclusive([' ', '\n']).collect();
+        for (from, to) in changes {
+            let count = words.len();
+            words[to % count] = words[from % count];
+        }
+        let option = if reduces { "\n.option rcfreq=1g" } else { "" };
+        lay(&format!("{INVERTERS}{option}"), &words.concat());
+    }
+}

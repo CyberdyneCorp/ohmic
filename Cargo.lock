@@ -1194,6 +1194,7 @@ dependencies = [
  "ohmic-tcad",
  "ohmic-verilog",
  "ohmic-veriloga",
+ "proptest",
 ]
 
 [[package]]
