@@ -33,7 +33,7 @@ C {devices/ammeter.sym} 320 -50 0 0 {name=Vload savecurrent=false}
 C {devices/capa.sym} 320 10 0 0 {name=C1 m=1 value=1p}
 C {devices/vsource.sym} -100 -170 0 0 {name=V1 value=1.8}
 C {devices/lab_pin.sym} -100 -200 0 0 {name=p5 lab=VDD}
-C {devices/vsource.sym} -100 -30 0 0 {name=V2 value="0.59 AC 1"}
+C {devices/vsource.sym} -100 -30 0 0 {name=V2 value=0.59}
 C {devices/lab_pin.sym} -100 -60 0 0 {name=p6 lab=IN}
 C {devices/gnd.sym} -100 -140 0 0 {name=l1 lab=0}
 C {devices/gnd.sym} -100 0 0 0 {name=l2 lab=0}
@@ -48,7 +48,7 @@ C {devices/code_shown.sym} 160 100 0 0 {name=ANALYSES only_toplevel=true value="
 .option savecurrents
 .save all @m3[gm]
 .op
-.ac dec 20 10k 10G
-.meas ac gain find vdb(out) at=10k
-.meas ac unity when vdb(out)=0
+.dc V2 0.5 0.7 1m
+.meas dc middle when v(out)=0.9
+.meas dc slope deriv v(out) when v(out)=0.9
 "}

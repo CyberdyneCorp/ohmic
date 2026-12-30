@@ -156,7 +156,7 @@ export const EXAMPLE_GROUPS: [ExampleGroup, Entry[]][] = [
   [
     "Schematic editors",
     [
-      ["schematics/xschem_amplifier.cir", "An amplifier drawn in Xschem, whose drawing lies beside it. Saves the current of every device."],
+      ["schematics/xschem_amplifier.cir", "An amplifier drawn in Xschem, whose drawing lies beside it. Its transfer curve, the slope at the middle, and the current of every device."],
       ["schematics/kicad_relay_driver.cir", "A netlist in the form of KiCad: a MOSFET switches a relay, and a diode catches the current of the coil."],
     ],
   ],
