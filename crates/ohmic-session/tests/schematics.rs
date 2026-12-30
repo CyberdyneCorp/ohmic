@@ -250,6 +250,16 @@ fn dc_can_stand_before_a_value_that_has_one() {
 }
 
 #[test]
+fn statements_can_come_from_outside_of_the_netlist() {
+    let netlist = ".title KiCad schematic\nV1 a 0 1\nR1 a 0 {r}\n.end\n".to_owned();
+    let statements = vec![".param r=2".to_owned(), ".op".to_owned()];
+    let context = LoadContext { statements, ..LoadContext::default() };
+    let (session, loaded) = Session::parse_in("board.cir".into(), netlist, &[], context);
+    assert!(loaded.diagnostics.is_empty(), "{:?}", loaded.diagnostics);
+    compare(&simulate(&mut session.unwrap()), &[("i(v1)", -0.5)], 1e-9);
+}
+
+#[test]
 fn a_seventh_value_of_a_sine_is_left_out() {
     let netlist = |more: &str| {
         format!(

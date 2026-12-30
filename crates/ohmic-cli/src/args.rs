@@ -145,6 +145,10 @@ pub(crate) struct Language {
     /// needs [default: `.spiceinit` beside the netlist, if there is one].
     #[arg(long, value_name = "FILE")]
     pub(crate) spiceinit: Option<PathBuf>,
+    /// Add a statement at the end of the netlist, such as `--add ".tran 1u 10m"`. Repeat for each
+    /// one.
+    #[arg(long, value_name = "STATEMENT")]
+    pub(crate) add: Vec<String>,
 }
 
 /// Options about warnings.

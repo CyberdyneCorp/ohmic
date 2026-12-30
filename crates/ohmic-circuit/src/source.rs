@@ -134,8 +134,8 @@ impl Sources {
         self.files.first().and_then(|main| main.path.parent()).unwrap_or(Path::new(""))
     }
 
-    /// Adds statements that a script gave, as if they ended the netlist.
-    pub(crate) fn append(&mut self, statements: &[String], reports: &mut Reports) {
+    /// Adds statements as if they ended the netlist. `name` says where they come from.
+    pub(crate) fn append(&mut self, name: &str, statements: &[String], reports: &mut Reports) {
         let file = self.files.len();
         let text = statements.join("\n");
         let split = split_cards(SourceId(file as u32), &text, false, self.dialect);
@@ -143,7 +143,7 @@ impl Sources {
         let places = 0..split.cards.len();
         self.order.extend(places.map(|card| Place { file, card, library: None }));
         self.contents.push(Contents { cards: split.cards, ..Contents::default() });
-        self.files.push(SourceFile { path: PathBuf::from("<script>"), text });
+        self.files.push(SourceFile { path: PathBuf::from(name), text });
     }
 
     /// Drops the statements that ask for an analysis.

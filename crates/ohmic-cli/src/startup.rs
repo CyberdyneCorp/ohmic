@@ -54,7 +54,9 @@ pub(crate) fn context(
     console: &Console,
 ) -> Result<LoadContext, Failure> {
     let variable = |name: &str| std::env::var(name).ok();
-    let mut context = LoadContext { dialect: language.dialect, variable, ..LoadContext::default() };
+    let statements = language.add.clone();
+    let mut context =
+        LoadContext { dialect: language.dialect, variable, statements, ..LoadContext::default() };
     let beside = deck.map(|deck| deck.parent().unwrap_or(Path::new("")).join(NAME));
     let (path, text) = match (&language.spiceinit, beside) {
         (Some(path), _) => {
