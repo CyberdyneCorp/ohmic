@@ -2,12 +2,11 @@
 
 use std::collections::VecDeque;
 
+pub(super) use crate::library::STORED;
 use crate::logic::{Function, State};
 
 /// More would take too long: every combination of their values is simulated.
 pub(super) const MAX_INPUTS: usize = 10;
-/// The names of the stored bit and its inverse in functions, as most Liberty files have them.
-pub(super) const STORED: [&str; 2] = ["IQ", "IQN"];
 
 /// What the stored bit and its inverse are while both `clear` and `preset` are active.
 pub(super) type Both = [bool; 2];

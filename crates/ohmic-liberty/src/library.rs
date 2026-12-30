@@ -39,6 +39,9 @@
 use crate::format::{Error, Group, number};
 use crate::logic::Function;
 
+/// The names of the stored bit and its inverse in functions, as most Liberty files have them.
+pub(crate) const STORED: [&str; 2] = ["IQ", "IQN"];
+
 /// How far beyond its ends a table still counts, as a share of its last value: files round.
 const ROUNDING: f64 = 1e-3;
 /// The values of an index, and so also those that a table can have.
@@ -88,8 +91,10 @@ pub struct Cell {
     pub leakage: Option<f64>,
     /// The leakage in states.
     pub states: Vec<(Condition, f64)>,
-    /// Its pins, those with a function or `direction` only.
+    /// Its pins. The stored bit and its inverse are `IQ` and `IQN` in their functions.
     pub pins: Vec<Pin>,
+    /// Groups of pins that are not read, such as `bus (D)`.
+    pub left_out: Vec<String>,
 }
 
 /// A pin.
@@ -339,17 +344,32 @@ impl Context<'_> {
                 None => states.push((when, value)),
             }
         }
+        let mut pins: Vec<Pin> = Vec::new();
+        for own in group.groups("pin") {
+            let mut pin = self.pin(own)?;
+            if let Some(function) = &mut pin.function {
+                name_stored(group, function);
+            }
+            // One group can be for several pins.
+            for name in own.arguments.iter().flat_map(|value| value.text.split_whitespace()) {
+                pins.push(Pin { name: name.to_owned(), ..pin.clone() });
+            }
+        }
+        let others = ["bus", "bundle"].into_iter().flat_map(|kind| group.groups(kind));
         Ok(Cell {
             name: group.first_argument().to_owned(),
             leakage: group.number("cell_leakage_power")?.map(|own| own * self.units.power),
             states,
-            pins: group.groups("pin").map(|pin| self.pin(pin)).collect::<Result<_, _>>()?,
+            pins,
+            left_out: others
+                .map(|own| format!("{} ({})", own.name, own.first_argument()))
+                .collect(),
         })
     }
 
     fn pin(&self, group: &Group) -> Result<Pin, Error> {
         let Units { time, capacitance, energy, .. } = self.units;
-        let mut pin = Pin { name: group.first_argument().to_owned(), ..Pin::default() };
+        let mut pin = Pin::default();
         if let Some(attribute) = group.attribute("function") {
             let text = attribute.values.first().map_or("", |value| &value.text);
             let function =
@@ -407,7 +427,11 @@ impl Context<'_> {
     fn table(&self, group: &Group, unit: f64) -> Result<Table, Error> {
         let fail = |message: String| Error { line: group.line, message };
         let template = group.first_argument();
-        let templates = ["lu_table_template", "power_lut_template"];
+        // Tables of energies have templates of their own, which can have the same names.
+        let mut templates = ["lu_table_template", "power_lut_template"];
+        if group.name.ends_with("power") {
+            templates.reverse();
+        }
         let mut own = templates.iter().flat_map(|kind| self.library.groups(kind));
         let template = match own.find(|own| own.first_argument() == template) {
             Some(own) => Some(own),
@@ -452,6 +476,15 @@ impl Context<'_> {
         }
         Ok(Table { axes, values: values.into_iter().map(|value| value * unit).collect() })
     }
+}
+
+/// Gives the stored bit and its inverse the usual names, as each file has its own.
+fn name_stored(cell: &Group, function: &mut Function) {
+    let mut storage = ["ff", "latch"].into_iter().flat_map(|kind| cell.groups(kind));
+    let Some(storage) = storage.next() else { return };
+    let own = |name: &str| storage.arguments.iter().position(|value| value.text == name);
+    function
+        .rename(|name| own(name).and_then(|at| STORED.get(at)).map_or(name, |new| new).to_owned());
 }
 
 impl Arc {
@@ -522,6 +555,24 @@ mod tests {
         assert!(own.along(&[Axis::Slope]).is_none());
         let units = units(&Group::parse(&format!("{HEAD}}}")).unwrap()).unwrap();
         assert!((units.energy - 1e-15).abs() < 1e-24 && units.power == 1e-6);
+    }
+
+    #[test]
+    fn energies_have_templates_of_their_own() {
+        let template = |kind: &str, index: &str| {
+            format!("{kind} (t) {{ variable_1 : input_net_transition; index_1 (\"{index}\"); }}\n")
+        };
+        let text = format!(
+            "library (a) {{ {}{} cell (b) {{ pin (Y) {{\n\
+             timing () {{ cell_rise (t) {{ values (\"1, 2\"); }} }}\n\
+             internal_power () {{ rise_power (t) {{ values (\"1, 2\"); }} }} }} }} }}",
+            template("lu_table_template", "1, 2"),
+            template("power_lut_template", "3, 4"),
+        );
+        let pin = Library::parse(&text).unwrap().cells.remove(0).pins.remove(0);
+        let last = |arc: &Arc| arc.tables[0].1.axes[0].1[1];
+        assert!((last(&pin.timing[0]) - 2e-9).abs() < 1e-18);
+        assert!((last(&pin.power[0]) - 4e-9).abs() < 1e-18);
     }
 
     #[test]

@@ -53,13 +53,13 @@ INV
     fall_capacitance           A         1 points  typical   2.0 %  largest   +2.0 %  5.17277 fF, not 5.07077 fF
     max_transition             A         1 points  typical   0.0 %  largest   +0.0 %  100 ps, not 100 ps
     max_capacitance            Y         1 points  typical   0.0 %  largest   +0.0 %  10 fF, not 10 fF
-  * cell_rise                  A -> Y    4 points  typical  14.4 %  largest  +19.2 %  32.6271 ps, not 27.3818 ps, at slope 20 ps, load 10 fF
-  * rise_transition            A -> Y    4 points  typical  23.7 %  largest  +34.9 %  36.1484 ps, not 26.7908 ps, at slope 20 ps, load 10 fF
-  * cell_fall                  A -> Y    4 points  typical  16.3 %  largest  +19.3 %  25.4412 ps, not 21.3205 ps, at slope 20 ps, load 10 fF
-  * fall_transition            A -> Y    4 points  typical  19.8 %  largest  +35.9 %  22.675 ps, not 16.6794 ps, at slope 20 ps, load 10 fF
-  * rise_power                 A -> Y    4 points  typical   6.7 %  largest   +8.0 %  16.4013 fJ, not 15.1923 fJ, at slope 100 ps, load 2 fF
-  * fall_power                 A -> Y    4 points  typical   9.6 %  largest  +13.6 %  -5.01192 fJ, not -5.79864 fJ, at slope 100 ps, load 2 fF
-  * rise_power + fall_power    A -> Y    4 points  typical  19.2 %  largest  +21.2 %  11.3894 fJ, not 9.3937 fJ, at slope 100 ps, load 2 fF
+  * cell_rise                  A -> Y    4 points  typical  11.4 %  largest  +19.2 %  32.6271 ps, not 27.3818 ps, at slope 20 ps, load 10 fF
+  * rise_transition            A -> Y    4 points  typical  23.0 %  largest  +34.9 %  36.1484 ps, not 26.7908 ps, at slope 20 ps, load 10 fF
+  * cell_fall                  A -> Y    4 points  typical  14.3 %  largest  +19.3 %  25.4412 ps, not 21.3205 ps, at slope 20 ps, load 10 fF
+  * fall_transition            A -> Y    4 points  typical  18.9 %  largest  +35.9 %  22.675 ps, not 16.6794 ps, at slope 20 ps, load 10 fF
+  * rise_power                 A -> Y    4 points  typical   5.3 %  largest   +8.0 %  16.4013 fJ, not 15.1923 fJ, at slope 100 ps, load 2 fF
+  * fall_power                 A -> Y    4 points  typical   6.1 %  largest  +13.6 %  -5.01192 fJ, not -5.79864 fJ, at slope 100 ps, load 2 fF
+  * rise_power + fall_power    A -> Y    4 points  typical  15.9 %  largest  +21.2 %  11.3894 fJ, not 9.3937 fJ, at slope 100 ps, load 2 fF
 FAIL: 15 tables in 1 cell, 10 of them beyond what is allowed (*), 0 missing
 ```
 
@@ -110,7 +110,9 @@ The function of an output uses the stored bit `IQ`, or its inverse `IQN`:
 - **`max_transition`** is the largest slope of the table, and **`max_capacitance`** the largest load at which the output is not slower than this.
 - **Setup and hold.** The data move towards the clock edge until the output takes 10 % longer than with data that come long before; bisection finds the time to 0.5 ps.
 - **Recovery and removal** are the same for the end of `clear` and `preset`.
-- **Shortest pulses** of the clock, the enable, `clear` and `preset`.
+- **Shortest pulses** of the clock, the enable, `clear` and `preset`. A pulse always reaches the full supply, so it is never shorter than one whole edge.
+
+The simulations are more accurate than usual, with `reltol=1e-4` for the tables and `reltol=1e-3` for constraints. If `.options` in the netlist has other values than the usual ones, those count.
 
 An arc that does not switch, or a cell that does not come to rest, is an error that names the cell, the pin, the slope and the load.
 
@@ -147,7 +149,11 @@ If several outputs switch at once, each gets the same share.
 | `--cell NAME,...` | Only these cells |
 | `--brief` | One line for each kind of table of a cell |
 
-It fails if a value differs by more, if a table of the reference is missing, or if a function is another one. Cells that only the reference has are just counted.
+It fails if a value differs by more, if a value or table of the reference is missing or has no point in common with the new one, or if a function is another one.
+Points of the reference that are outside of the new table are counted in the line of the table, and nothing else. Cells that only the reference has are just counted.
+These are left out without a failure: a leakage for a state that the new file does not have, because files name states in different ways; `max_transition`, if the new file has none for the pin;
+and functions of a stored bit, because one file can store the inverse of what the other one stores. Exchanged outputs `Q` and `QN` are therefore not noticed.
+Pins in a `bus` or `bundle` count as missing.
 Both edges of `internal_power` are compared one by one and as a sum, which does not depend on how the energy of the load is split.
 If the new file has no table for a state, the one for any state is taken, and the line says so.
 
@@ -168,11 +174,11 @@ GF180MCU have no diffusion areas either.
 | | IHP SG13G2, 1.2 V | GF180MCU, 3.3 V | SKY130, 1.8 V |
 | --- | --- | --- | --- |
 | Delays | 1.4 to 5.8 % | 1.8 to 33 % | 6 to 36 % |
-| Slopes | 0.7 to 6.2 % | 2.0 to 10 % | 4 to 25 % |
+| Slopes | 0.7 to 6.2 % | 2.0 to 9 % | 4 to 25 % |
 | Energy, both edges of an output | 2 to 35 %, latch more | 25 to 34 % | 2 to 42 % |
 | Input capacitance | 1 to 32 % | 33 to 57 % less | 5 to 43 % |
 | Leakage of the cell | 5 to 7 % less | 97 to 99 % less | 10 to 84 % |
-| Setup, hold, recovery, removal | 4 to 12 % | 22 to 81 %, between 4 slopes instead of 10 | 8 to 52 % |
+| Setup, hold, recovery, removal, each table by itself | 2 to 28 %, most at the reset of the latch | 22 to 120 %, between 4 slopes instead of 10 | 6 to 83 % |
 
 **ngspice agrees with Ohmic on the same netlists.** At 243 points of the gates of all three PDKs, ngspice 47 has the same delays within 0.12 ps, and the same slopes within 0.1 %, at the median. The largest difference is 64 ps, at a slope of 8.6 ns in the multiplexer of GF180MCU.
 It comes from the state before the edge: Ohmic lets the input rise and fall again, and these ngspice runs start at the operating point. With both

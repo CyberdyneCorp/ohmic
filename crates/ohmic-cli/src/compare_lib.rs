@@ -113,13 +113,13 @@ fn text(report: &Report, allowance: &Allowance) -> String {
         let width = cell.comparisons.iter().map(|own| own.place.chars().count()).max();
         let width = width.unwrap_or(0);
         for own in &cell.comparisons {
-            let Some(worst) = own.worst(allowance) else {
-                let _ = writeln!(out, "    {:<26}  {}: no point in common", own.name, own.place);
-                continue;
-            };
             let passes = own.passes(allowance);
             tables += 1;
             above += usize::from(!passes);
+            let Some(worst) = own.worst(allowance) else {
+                let _ = writeln!(out, "  * {:<26} {}: no point in common", own.name, own.place);
+                continue;
+            };
             let _ = writeln!(
                 out,
                 "  {} {:<26} {:<width$} {:>4} points  typical {:>7}  largest {:>8}  {}{}",

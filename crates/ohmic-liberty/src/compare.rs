@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use crate::library::{Arc, Axis, Cell, Condition, Library, Pin, Table};
+use crate::library::{Arc, Axis, Cell, Condition, Library, Pin, STORED, Table};
 
 /// How much a value may differ: a share of the reference, and an amount in SI units on top, as
 /// small values differ by much without harm.
@@ -114,7 +114,10 @@ impl Comparison {
     pub fn typical(&self) -> f64 {
         let mut shares: Vec<f64> = self.pairs.iter().map(|pair| pair.share().abs()).collect();
         shares.sort_by(f64::total_cmp);
-        shares.get(shares.len() / 2).copied().unwrap_or(0.0)
+        match shares.len() {
+            0 => 0.0,
+            count => f64::midpoint(shares[(count - 1) / 2], shares[count / 2]),
+        }
     }
 
     /// The mean difference with its sign, in SI units.
@@ -131,10 +134,10 @@ impl Comparison {
         (pair.new - pair.reference).abs() / allowed.max(f64::MIN_POSITIVE)
     }
 
-    /// Whether every point is within what is allowed.
+    /// Whether every point is within what is allowed. Without any point in common nothing is.
     #[must_use]
     pub fn passes(&self, allowance: &Allowance) -> bool {
-        self.pairs.iter().all(|pair| self.excess(pair, allowance) <= 1.0)
+        !self.pairs.is_empty() && self.pairs.iter().all(|pair| self.excess(pair, allowance) <= 1.0)
     }
 }
 
@@ -199,8 +202,12 @@ pub fn compare(new: &Library, reference: &Library) -> Report {
 fn compare_cells(new: &Cell, reference: &Cell) -> CellComparison {
     let mut result =
         CellComparison { name: new.name.clone(), comparisons: Vec::new(), missing: Vec::new() };
-    if let (Some(own), Some(other)) = (new.leakage, reference.leakage) {
-        result.single("cell", "cell_leakage_power", Quantity::Power, own, other);
+    match (new.leakage, reference.leakage) {
+        (Some(own), Some(other)) => {
+            result.single("cell", "cell_leakage_power", Quantity::Power, own, other);
+        }
+        (None, Some(_)) => result.missing.push("`cell_leakage_power`".to_owned()),
+        _ => {}
     }
     for (when, value) in &reference.states {
         // States with the outputs in them differ from those without, so nobody can expect all.
@@ -213,6 +220,9 @@ fn compare_cells(new: &Cell, reference: &Cell) -> CellComparison {
             Some(own) => result.pins(own, pin),
             None => result.missing.push(format!("pin `{}`", pin.name)),
         }
+    }
+    for group in &reference.left_out {
+        result.missing.push(format!("`{group}`: only single pins can be compared"));
     }
     result
 }
@@ -232,7 +242,7 @@ impl CellComparison {
     fn pins(&mut self, new: &Pin, reference: &Pin) {
         if let (Some(own), Some(other)) = (&new.function, &reference.function)
             && own.key() != other.key()
-            && !uses_storage(other)
+            && !(uses_storage(own) && uses_storage(other))
         {
             self.missing.push(format!("`{}` has the function `{own}`, not `{other}`", new.name));
         }
@@ -241,6 +251,9 @@ impl CellComparison {
                 let is_time = *name == "max_transition";
                 let quantity = if is_time { Quantity::Time } else { Quantity::Capacitance };
                 self.single(&new.name, name, quantity, *own, *value);
+            } else if *name != "max_transition" && *value != 0.0 {
+                // Libraries differ in which pins have a limit for slopes.
+                self.missing.push(format!("`{name}` of `{}`", new.name));
             }
         }
         for (arcs, own, quantity) in [
@@ -328,9 +341,10 @@ fn counterpart<'a>(reference: &Arc, new: &'a [Arc]) -> Option<&'a Arc> {
     same().find(is_sense).or(only).or_else(|| same().next()).or_else(any)
 }
 
-/// Whether a function is that of a stored bit, whose name every library chooses itself.
+/// Whether a function is that of a stored bit. A library can store a bit or its inverse, so that
+/// such functions differ where the cells do not.
 fn uses_storage(function: &crate::logic::Function) -> bool {
-    function.names().iter().any(|name| name.starts_with("IQ"))
+    function.names().iter().any(|name| STORED.contains(&name.as_str()))
 }
 
 fn place(pin: &str, arc: &Arc) -> String {
@@ -391,7 +405,8 @@ mod tests {
         let worst = delays.worst(&Allowance::default()).unwrap();
         assert!((worst.share() - 0.25).abs() < 1e-12);
         assert!((worst.point[0] - 3e-10).abs() < 1e-20 && (worst.point[1] - 2e-14).abs() < 1e-24);
-        assert!((delays.typical() - 0.05).abs() < 1e-9);
+        // Halfway between the second and the third of four.
+        assert!((delays.typical() - 0.025).abs() < 1e-9);
         assert!((delays.mean() - 0.275e-9).abs() < 1e-18);
         assert!(!report.passes(&Allowance { share: 0.2, ..Allowance::default() }));
         assert!(report.passes(&Allowance { share: 0.26, ..Allowance::default() }));
@@ -430,6 +445,33 @@ mod tests {
         let words = library("values (\"1, 2\", \"3, 4\");", &states.replace("!(B | C)", "!C&!B"));
         assert!(compare(&words, &other).passes(&Allowance::default()));
         assert!(compare(&other, &own).passes(&Allowance::default()));
+    }
+
+    #[test]
+    fn what_cannot_be_compared_does_not_pass() {
+        let delays = "values (\"1, 2\", \"3, 4\");";
+        let own = library(delays, "");
+        let far = library("index_1 (\"5, 6\"); values (\"1, 2\", \"3, 4\");", "");
+        assert!(!compare(&far, &own).passes(&Allowance::default()));
+        let cell = |statements: &str| {
+            Library::parse(&format!("library (a) {{ cell (b) {{ {statements} }} }}")).unwrap()
+        };
+        let missing = |new: &str, reference: &str| {
+            compare(&cell(new), &cell(reference)).cells.remove(0).missing
+        };
+        assert_eq!(missing("", "cell_leakage_power : 1;"), ["`cell_leakage_power`"]);
+        assert_eq!(
+            missing("pin (A) { }", "pin (A) { capacitance : 1; }"),
+            ["`capacitance` of `A`"]
+        );
+        assert_eq!(missing("pin (A) { }", "pin (A, B) { }"), ["pin `B`"]);
+        let bus = missing("", "bus (D) { capacitance : 1; }");
+        assert_eq!(bus, ["`bus (D)`: only single pins can be compared"]);
+        // A stored bit has the names that its file gives it.
+        let stored = |bit: &str| format!("ff ({bit}, n) {{ }} pin (Q) {{ function : \"{bit}\"; }}");
+        assert!(missing(&stored("IQ"), &stored("state")).is_empty());
+        let gate = "pin (Q) { function : \"!A\"; }";
+        assert_eq!(missing(gate, &stored("state")), ["`Q` has the function `!A`, not `IQ`"]);
     }
 
     #[test]

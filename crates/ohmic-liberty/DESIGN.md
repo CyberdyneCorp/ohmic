@@ -62,7 +62,7 @@ doubles is therefore rest, too. If there is no rest within 1000 times the larges
 
 ## Accuracy
 
-Unless the netlist sets them, the simulations use `reltol=1e-4 trtol=1 chgtol=1e-17 abstol=1e-15 vntol=1e-7 gmin=1e-15`, as charges are femtocoulombs and leakage picoamperes. Crossings of thresholds
+Unless the netlist has other values than the usual ones, the simulations use `reltol=1e-4 trtol=1 chgtol=1e-17 abstol=1e-15 vntol=1e-7 gmin=1e-15`, as charges are femtocoulombs and leakage picoamperes. Crossings of thresholds
 come from a cubic polynomial through four steps. With the inverter and NAND gate of SKY130, delays then differ by at most 0.2 ps, and slopes by 0.2 %, from those with `reltol=1e-6`. Constraints compare
 delays with each other, so they use `reltol=1e-3 chgtol=1e-16 abstol=1e-13 vntol=1e-6`; for the latch of SKY130 that changes none by more than the 0.5 ps of the bisection.
 Ideal switches jump, unlike transistors. Netlists with them should set a smaller `reltol`.
