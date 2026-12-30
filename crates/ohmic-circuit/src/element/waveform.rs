@@ -37,7 +37,11 @@ impl Elaborator {
         };
         let mut numbers = &part.numbers[..];
         // KiCad writes the magnitude of `.ac` as a seventh value, too, and ngspice skips it.
-        if most == 6 && numbers.len() == 7 && keyword != "exp" && self.scopes.dialect.is_ngspice() {
+        let has_seventh = most == 6 && numbers.len() == 7 && keyword != "exp";
+        if has_seventh && !is_hspice && numbers[6] == 0.0 {
+            // No number of cycles in `LTspice`, where the sine then goes on.
+            numbers = &numbers[..6];
+        } else if has_seventh && self.scopes.dialect.is_ngspice() {
             let message = format!("`{keyword}` takes 2 to 6 values, so the seventh is left out");
             self.scopes.warn(code::WAVEFORM_ADJUSTED, message, part.keyword.span);
             numbers = &numbers[..6];
