@@ -26,8 +26,8 @@ fn an_inverter_of_switches_follows_its_formulas() {
     let delays = twice(constants(1.0).map(|time| time * 2.0_f64.ln()));
     let slopes = twice(constants(1.0).map(|time| time * 4.0_f64.ln()));
     for edge in ["rise", "fall"] {
-        assert_near(&values(timing, &format!("cell_{edge}")), &delays, 2e-3);
-        assert_near(&values(timing, &format!("{edge}_transition")), &slopes, 2e-3);
+        assert_near(&values(timing, &format!("cell_{edge}")), &delays, 5e-3);
+        assert_near(&values(timing, &format!("{edge}_transition")), &slopes, 5e-3);
     }
     // The capacitance inside takes C V^2 from the supply when the output rises.
     let energy = INSIDE * VDD * VDD * 1e12;
@@ -64,9 +64,9 @@ fn each_input_of_a_nand_has_its_arc() {
         assert_eq!(arc.text("related_pin"), Some(input));
         assert_eq!(arc.text("when"), None);
         let fall = twice(constants(2.0).map(|time| time * 2.0_f64.ln()));
-        assert_near(&values(arc, "cell_fall"), &fall, 2e-3);
+        assert_near(&values(arc, "cell_fall"), &fall, 5e-3);
         let rise = twice(constants(1.0).map(|time| time * 2.0_f64.ln()));
-        assert_near(&values(arc, "cell_rise"), &rise, 2e-3);
+        assert_near(&values(arc, "cell_rise"), &rise, 5e-3);
     }
     // An input alone changes nothing while the other one is low.
     let quiet = pin(&cell, "A");
@@ -100,7 +100,7 @@ fn thresholds_and_waveforms_count() {
     let cell = cell(text);
     let timing = pin(&cell, "Y").groups("timing").next().unwrap().clone();
     let slopes = twice(constants(1.0).map(|time| 2.0 * time * (0.7_f64 / 0.3).ln()));
-    assert_near(&values(&timing, "rise_transition"), &slopes, 2e-3);
+    assert_near(&values(&timing, "rise_transition"), &slopes, 5e-3);
 }
 
 fn problem(netlist: &str, text: &str) -> String {

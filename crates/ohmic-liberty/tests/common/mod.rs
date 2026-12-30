@@ -33,6 +33,8 @@ pub(crate) const VDD: f64 = 1.8;
 
 /// Switches that close at half of the supply. `INV` has a resistor across the supply.
 pub(crate) const CELLS: &str = "Ideal cells
+* Such switches jump, unlike transistors, so that a step over one of them has to be short.
+.options reltol=1e-5 chgtol=1e-18
 .model on sw vt=0.9 vh=0 ron=10k roff=1t
 .subckt INV A Y VDD VSS
 S1 Y VSS A VSS on
@@ -71,6 +73,7 @@ pub(crate) const STORE: f64 = 0.1;
 /// A latch that stores its bit on a capacitor behind a switch, and a flip-flop of two of them.
 /// Whatever has to be stored needs `STORE * ln 2` to reach half of the supply.
 pub(crate) const STORAGE: &str = "Ideal cells that store
+.options reltol=1e-5 chgtol=1e-18
 .model on sw vt=0.9 vh=0 ron=10k roff=1e15
 .model strong sw vt=0.9 vh=0 ron=10 roff=1e15
 .subckt OUT m Q VDD VSS

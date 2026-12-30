@@ -48,7 +48,7 @@ use ohmic_syntax::Card;
 use ohmic_syntax::settings::{BAD_STATEMENT, Corner, MAIN_SOURCE, UNKNOWN_NAME};
 
 use crate::format::Group;
-use bench::{Bench, Notes, OPTIONS};
+use bench::{Bench, Notes, OPTIONS, QUICK_OPTIONS};
 use file::{CellRequest, Document, Supply, rails};
 use measure::Job;
 use trace::Scale;
@@ -242,7 +242,8 @@ fn load(
     if let Some(problem) = unfit(&session) {
         return Err(Some(error(BAD_STATEMENT, problem, netlist.span)));
     }
-    let options = missing_options(&session.deck().circuit.options);
+    let own = &session.deck().circuit.options;
+    let options = [missing_options(own, &OPTIONS), missing_options(own, &QUICK_OPTIONS)];
     let volts: Vec<f64> = document.supplies.iter().map(|supply| supply.volts).collect();
     let mut benches = Vec::new();
     for cell in &document.cells {
@@ -251,18 +252,23 @@ fn load(
         };
         let ports = bench::ports(&sources, &cell.name)
             .ok_or_else(|| refuse("the netlist has no such subcircuit".to_owned()))?;
-        let mut statements = bench::statements(cell, &ports, &document.supplies).map_err(refuse)?;
-        statements.extend(options.clone());
-        let cards: Vec<Card> = statements.iter().map(|_| cell.card.clone()).collect();
-        let (session, loaded) = compile(statements);
-        messages.add(loaded, &cards);
-        let Some(session) = session.filter(|_| !messages.has_errors()) else { return Err(None) };
-        benches.push(Bench {
-            session,
-            inputs: cell.model.inputs.len(),
-            outputs: cell.model.outputs.len(),
-            supplies: volts.clone(),
-        });
+        let statements = bench::statements(cell, &ports, &document.supplies).map_err(refuse)?;
+        let mut bench = |options: &Option<String>| -> Result<Bench, Option<Diagnostic>> {
+            let statements: Vec<String> = statements.iter().chain(options).cloned().collect();
+            let cards: Vec<Card> = statements.iter().map(|_| cell.card.clone()).collect();
+            let (session, loaded) = compile(statements);
+            messages.add(loaded, &cards);
+            let session = session.filter(|_| !messages.has_errors()).ok_or(None)?;
+            Ok(Bench {
+                session,
+                inputs: cell.model.inputs.len(),
+                outputs: cell.model.outputs.len(),
+                supplies: volts.clone(),
+            })
+        };
+        let slow = bench(&options[0])?;
+        let quick = cell.model.storage.as_ref().map(|_| bench(&options[1])).transpose()?;
+        benches.push((slow, quick));
     }
     let celsius = session.deck().parameters.get(TEMPERATURE).copied();
     let title = document.title.clone();
@@ -294,7 +300,7 @@ fn unfit(session: &Session) -> Option<String> {
 }
 
 /// The tolerances for small cells, without those that the netlist sets itself.
-fn missing_options(own: &Options) -> Option<String> {
+fn missing_options(own: &Options, wanted: &[(&str, f64)]) -> Option<String> {
     let usual = Options::default();
     let is_free = |(name, _): &&(&str, f64)| match *name {
         "reltol" => own.reltol == usual.reltol,
@@ -305,14 +311,15 @@ fn missing_options(own: &Options) -> Option<String> {
         _ => own.gmin == usual.gmin,
     };
     let free: Vec<String> =
-        OPTIONS.iter().filter(is_free).map(|(name, value)| format!("{name}={value:e}")).collect();
+        wanted.iter().filter(is_free).map(|(name, value)| format!("{name}={value:e}")).collect();
     (!free.is_empty()).then(|| format!(".options {}", free.join(" ")))
 }
 
 /// The cells with their netlists, ready to run.
 pub struct Cells {
     document: Document,
-    benches: Vec<Bench>,
+    /// Each with a second one if it has constraints.
+    benches: Vec<(Bench, Option<Bench>)>,
     corner: String,
     celsius: f64,
     title: String,
@@ -342,8 +349,8 @@ impl Cells {
         let mut notes = Notes::default();
         let total = document.cells.len();
         let mut groups = Vec::new();
-        for (cell, bench) in document.cells.iter().zip(&self.benches) {
-            groups.push(self.job(cell, bench, settings).run(&document.supplies, &mut notes)?);
+        for (cell, benches) in document.cells.iter().zip(&self.benches) {
+            groups.push(self.job(cell, benches, settings).run(&document.supplies, &mut notes)?);
             if let Some(watch) = settings.watch {
                 watch(&CellDone { name: &cell.name, done: groups.len(), total });
             }
@@ -372,7 +379,7 @@ impl Cells {
     fn job<'a>(
         &'a self,
         cell: &'a CellRequest,
-        bench: &'a Bench,
+        (bench, quick): &'a (Bench, Option<Bench>),
         settings: &Settings<'a>,
     ) -> Job<'a> {
         let document = &self.document;
@@ -380,6 +387,7 @@ impl Cells {
         Job {
             cell,
             bench,
+            quick: quick.as_ref(),
             scale: Scale {
                 thresholds: document.thresholds,
                 waveform: &document.waveform,

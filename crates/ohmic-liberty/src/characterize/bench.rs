@@ -13,23 +13,34 @@ use super::trace::{Ramp, Scale, Trace};
 
 /// An output at rest is so close to its level, as a share of the supply.
 const AT_REST: f64 = 0.01;
-/// The charge that still flows from a source at rest, as a share of that of the event.
-const CHARGE_AT_REST: f64 = 1e-3;
+/// The charge that still flows from a source at rest, as a share of that of the event. It cannot be
+/// much less: a node between closed transistors goes on to its last voltage with a current that
+/// falls like 1/t, so that the same charge flows in 1 ns, in the next 2 ns and in the 4 ns after them.
+const CHARGE_AT_REST: f64 = 1e-2;
 /// An event that moves less than this, in coulombs, counts as if it moved so much.
 const LEAST_CHARGE: f64 = 1e-18;
 /// How far a level may be from its rail while the functions are checked.
 const LEVEL: f64 = 0.1;
 /// In seconds. The engine derives its shortest step from it, which has to suit fast edges.
 const LONGEST_STEP: f64 = 1e-6;
-/// Options of the simulation, unless the netlist has others: the charges are femtocoulombs and the leakage
-/// picoamperes, for which the usual values are too large. The steps have to be short enough to find
-/// crossings by a straight line between two of them.
+/// Options of the simulation of delays, energies and leakage, unless the netlist has others: the charges are femtocoulombs and the leakage
+/// picoamperes, for which the usual values are too large.
 pub(super) const OPTIONS: [(&str, f64); 6] = [
-    ("reltol", 1e-5),
+    ("reltol", 1e-4),
     ("trtol", 1.0),
-    ("chgtol", 1e-18),
+    ("chgtol", 1e-17),
     ("abstol", 1e-15),
     ("vntol", 1e-7),
+    ("gmin", 1e-15),
+];
+
+/// Those for constraints, which compare delays with each other and need many more simulations.
+pub(super) const QUICK_OPTIONS: [(&str, f64); 6] = [
+    ("reltol", 1e-3),
+    ("trtol", 1.0),
+    ("chgtol", 1e-16),
+    ("abstol", 1e-13),
+    ("vntol", 1e-6),
     ("gmin", 1e-15),
 ];
 
@@ -196,10 +207,7 @@ impl Bench {
 /// A simulation that waits between events.
 pub(super) struct Course<'a> {
     session: Session,
-    bench: &'a Bench,
-    scale: Scale<'a>,
-    patience: Patience,
-    cancel: &'a CancelToken,
+    setup: Setup<'a>,
     columns: Vec<usize>,
     trace: Arc<Mutex<Trace>>,
     paused: Option<PausedTransient>,
@@ -224,7 +232,7 @@ impl<'a> Course<'a> {
         load: f64,
         events: usize,
     ) -> SimResult<Self> {
-        let Setup { bench, scale, patience, cancel } = setup;
+        let Setup { bench, scale, patience, .. } = setup;
         let mut session = bench.session.clone();
         for at in 0..bench.outputs {
             let instance = format!("cchar_out{at}");
@@ -238,10 +246,7 @@ impl<'a> Course<'a> {
         let step = (longest / 10.0).min(LONGEST_STEP);
         let mut course = Self {
             session,
-            bench,
-            scale,
-            patience,
-            cancel,
+            setup,
             columns: bench.columns()?,
             trace: Arc::new(Mutex::new(Trace::new(
                 bench.outputs + bench.supplies.len() + bench.inputs,
@@ -258,7 +263,8 @@ impl<'a> Course<'a> {
     pub(super) fn go_on(&mut self, until: f64) -> SimResult<()> {
         let mut recorder =
             Recorder { trace: Arc::clone(&self.trace), columns: self.columns.clone() };
-        let mut run = Run { sink: &mut recorder, observer: &mut self.notes, cancel: self.cancel };
+        let mut run =
+            Run { sink: &mut recorder, observer: &mut self.notes, cancel: self.setup.cancel };
         let mut pauses = Pauses { until: Some(until), ..Pauses::default() };
         let paused = match self.paused.take() {
             None => self.session.begin_transient(&self.spec, &mut pauses, &mut run)?,
@@ -286,8 +292,10 @@ impl<'a> Course<'a> {
         };
         let mut state = Vec::new();
         paused.write(&self.session.deck().circuit, &mut state)?;
-        self.trace.lock().unwrap_or_else(PoisonError::into_inner).forget();
-        Ok(Kept { trace: self.read(Trace::clone), course: self, state })
+        let mut trace = self.read(Trace::clone);
+        trace.forget();
+        let Self { session, setup, columns, spec, .. } = self;
+        Ok(Kept { session, setup, columns, spec, trace, state })
     }
 
     /// Where the simulation waits.
@@ -301,7 +309,7 @@ impl<'a> Course<'a> {
 
     /// Lets an input follow an edge.
     pub(super) fn drive(&mut self, input: usize, ramp: Ramp) -> SimResult<()> {
-        let points = self.scale.points(ramp);
+        let points = self.setup.scale.points(ramp);
         let mut trace = self.trace.lock().unwrap_or_else(PoisonError::into_inner);
         trace.corners.extend(points.iter().map(|point| point.0));
         self.session.drive(&format!("vchar_in{input}"), &points)
@@ -317,7 +325,7 @@ impl<'a> Course<'a> {
     ) -> SimResult<bool> {
         self.trace.lock().unwrap_or_else(PoisonError::into_inner).forget();
         self.drive(input, ramp)?;
-        self.rest(ramp.start, self.scale.duration(ramp.slope), levels)
+        self.rest(ramp.start, self.setup.scale.duration(ramp.slope), levels)
     }
 
     /// Waits for rest after inputs that began to change at `start` for so long. False means that
@@ -332,32 +340,34 @@ impl<'a> Course<'a> {
         loop {
             self.go_on(start + wait)?;
             if self.is_at_rest(start, wait, levels) {
-                if self.patience.extra > 0.0 {
-                    self.go_on(start + wait + self.patience.extra)?;
+                if self.setup.patience.extra > 0.0 {
+                    self.go_on(start + wait + self.setup.patience.extra)?;
                 }
                 return Ok(true);
             }
-            if wait >= self.patience.longest {
+            if wait >= self.setup.patience.longest {
                 return Ok(false);
             }
-            wait = (2.0 * wait).min(self.patience.longest);
+            wait = (2.0 * wait).min(self.setup.patience.longest);
         }
     }
 
     fn is_at_rest(&self, start: f64, wait: f64, levels: &[Option<bool>]) -> bool {
-        let near = AT_REST * self.scale.swing();
+        let near = AT_REST * self.setup.scale.swing();
         self.read(|trace| {
             let from = trace.index_after(start + wait / 2.0);
             let outputs = levels.iter().enumerate().all(|(at, level)| {
-                let rest = level.map_or_else(|| trace.last(at), |level| self.scale.volts(level));
+                let rest =
+                    level.map_or_else(|| trace.last(at), |level| self.setup.scale.volts(level));
                 let (least, most) = trace.range(at, from);
                 (least - rest).abs() < near && (most - rest).abs() < near
             });
             let begin = trace.index_after(start);
             let moved = |column: usize| trace.charge(column, begin, start).abs();
             // An input can drive a node inside, too.
-            let first = self.bench.supply_column(0);
-            let mut sources = first..first + self.bench.supplies.len() + self.bench.inputs;
+            let first = self.setup.bench.supply_column(0);
+            let mut sources =
+                first..first + self.setup.bench.supplies.len() + self.setup.bench.inputs;
             let charge = sources.clone().map(moved).fold(LEAST_CHARGE, f64::max);
             outputs
                 && sources.all(|column| {
@@ -372,8 +382,8 @@ impl<'a> Course<'a> {
         self.read(|trace| {
             let wrong = |(at, level): (usize, &Option<bool>)| {
                 let found = trace.last(at);
-                let expected = self.scale.volts((*level)?);
-                let is_wrong = (found - expected).abs() > LEVEL * self.scale.swing();
+                let expected = self.setup.scale.volts((*level)?);
+                let is_wrong = (found - expected).abs() > LEVEL * self.setup.scale.swing();
                 is_wrong.then_some((at, found))
             };
             levels.iter().enumerate().find_map(wrong)
@@ -383,11 +393,12 @@ impl<'a> Course<'a> {
     /// The power that the cell takes from all its sources at rest.
     pub(super) fn power(&self, inputs: Situation) -> f64 {
         self.read(|trace| {
-            let supplies = self.bench.supplies.iter().enumerate();
+            let supplies = self.setup.bench.supplies.iter().enumerate();
             let supplies =
-                supplies.map(|(at, volts)| -volts * trace.last(self.bench.supply_column(at)));
-            let pins = (0..self.bench.inputs).map(|at| {
-                -self.scale.volts(inputs.input(at)) * trace.last(self.bench.input_column(at))
+                supplies.map(|(at, volts)| -volts * trace.last(self.setup.bench.supply_column(at)));
+            let pins = (0..self.setup.bench.inputs).map(|at| {
+                -self.setup.scale.volts(inputs.input(at))
+                    * trace.last(self.setup.bench.input_column(at))
             });
             supplies.sum::<f64>() + pins.sum::<f64>()
         })
@@ -396,24 +407,26 @@ impl<'a> Course<'a> {
 
 /// A simulation that waits, from which others can go on.
 pub(super) struct Kept<'a> {
-    course: Course<'a>,
+    session: Session,
+    setup: Setup<'a>,
+    columns: Vec<usize>,
+    spec: AnalysisSpec,
     trace: Trace,
     state: Vec<u8>,
 }
 
 impl<'a> Kept<'a> {
     pub(super) fn course(&self) -> SimResult<Course<'a>> {
-        let course = &self.course;
-        let circuit = &course.session.deck().circuit;
-        let paused = PausedTransient::read(circuit, &course.spec, &mut &self.state[..])?;
+        let circuit = &self.session.deck().circuit;
+        let paused = PausedTransient::read(circuit, &self.spec, &mut &self.state[..])?;
         Ok(Course {
-            session: course.session.clone(),
-            columns: course.columns.clone(),
+            session: self.session.clone(),
+            setup: self.setup,
+            columns: self.columns.clone(),
             trace: Arc::new(Mutex::new(self.trace.clone())),
             paused: Some(paused),
-            spec: course.spec.clone(),
+            spec: self.spec.clone(),
             notes: Notes::default(),
-            ..*course
         })
     }
 }

@@ -2,6 +2,9 @@
 
 use super::file::{Thresholds, time_at};
 
+/// So often the time between two rows is halved to find a crossing.
+const HALVINGS: usize = 30;
+
 /// Columns over time.
 #[derive(Clone, Debug, Default)]
 pub(super) struct Trace {
@@ -122,10 +125,34 @@ impl Trace {
         let (before, after) = (values[row - 1], values[row]);
         let passes =
             if rises { before < level && after >= level } else { before > level && after <= level };
-        passes.then(|| {
-            let (t0, t1) = (self.times[row - 1], self.times[row]);
-            (t0 + (t1 - t0) * (level - before) / (after - before), row)
-        })
+        passes.then(|| (self.time_of(column, level, row), row))
+    }
+
+    /// Where the cubic polynomial through four rows has a value that lies between those of `row` and
+    /// of the one before. A straight line would need steps that are much shorter.
+    fn time_of(&self, column: usize, level: f64, row: usize) -> f64 {
+        let rows = row.saturating_sub(2)..(row + 2).min(self.len());
+        let points = |skipped: usize| rows.clone().filter(move |other| *other != skipped);
+        let value = |time: f64| -> f64 {
+            let term = |own: usize| {
+                let weights = points(own).map(|other| {
+                    (time - self.times[other]) / (self.times[own] - self.times[other])
+                });
+                self.columns[column][own] * weights.product::<f64>()
+            };
+            rows.clone().map(term).sum()
+        };
+        let (mut before, mut after) = (self.times[row - 1], self.times[row]);
+        let starts_below = self.columns[column][row - 1] < level;
+        for _ in 0..HALVINGS {
+            let middle = f64::midpoint(before, after);
+            if (value(middle) < level) == starts_below {
+                before = middle;
+            } else {
+                after = middle;
+            }
+        }
+        f64::midpoint(before, after)
     }
 
     pub(super) fn last_crossing(
@@ -200,13 +227,23 @@ mod tests {
         let waveform = [(0.0, 0.0), (2.0, 1.0)];
         let scale = Scale { thresholds: THRESHOLDS, waveform: &waveform, low: 0.0, high: 2.0 };
         // A glitch, and then the edge from 5 to 9.
-        let trace =
-            trace(&[(0.0, 2.0), (1.0, 0.5), (2.0, 2.0), (5.0, 2.0), (9.0, 0.0), (20.0, 0.0)]);
+        let mut points = vec![(0.0, 2.0), (1.0, 0.5), (2.0, 2.0), (4.9, 2.0), (5.0, 2.0)];
+        points.extend((51..=90).map(|time| (f64::from(time) / 10.0, f64::from(90 - time) / 20.0)));
+        points.extend([(9.1, 0.0), (20.0, 0.0)]);
+        let trace = trace(&points);
         let timing = scale.timing(&trace, 0, false, 0, 1.0).unwrap();
-        assert!((timing.delay - 6.0).abs() < 1e-12);
+        assert!((timing.delay - 6.0).abs() < 1e-6, "{timing:?}");
         // 60 % of 4 s, and half of it in the file.
-        assert!((timing.slope - 4.8).abs() < 1e-12);
-        assert!(scale.timing(&trace, 0, true, 3, 1.0).is_none());
+        assert!((timing.slope - 4.8).abs() < 1e-6);
+        assert!(scale.timing(&trace, 0, true, 4, 1.0).is_none());
+    }
+
+    #[test]
+    fn crossings_of_curves_need_no_short_steps() {
+        let points: Vec<_> = (0..20).map(|k| f64::from(k) * 0.3).map(|t| (t, (-t).exp())).collect();
+        let trace = trace(&points);
+        let (time, _) = trace.last_crossing(0, 0.5, false, 0..20).unwrap();
+        assert!((time - 2.0_f64.ln()).abs() < 3e-4, "{time}");
     }
 
     #[test]

@@ -55,7 +55,7 @@ to measure are done, the nearest one first. One walk serves all events at one pa
 an operating point of its own.
 
 The next event begins when the last one has settled. This is so when, in the second half of the time since the event began, the outputs stayed within 1 % of the supply of
-their final level, and the currents of the supplies and inputs were constant up to 0.1 % of the charge that the event moved. If that does not happen within 1000 times the largest slope or 1 us, whichever is longer, it is an error with cell, pin, slope and load.
+their final level, and the currents of the supplies and inputs were constant up to 1 % of the charge that the event moved (nodes between closed transistors never come to rest completely: their current falls like 1/t). If that does not happen within 1000 times the largest slope or 1 us, whichever is longer, it is an error with cell, pin, slope and load.
 
 ## What is measured
 

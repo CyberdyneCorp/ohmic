@@ -67,6 +67,10 @@ struct Slopes {
 impl Job<'_> {
     /// The groups with constraints for each input.
     pub(super) fn limits(&self, notes: &mut Notes) -> SimResult<Vec<Vec<Group>>> {
+        Self { bench: self.quick.unwrap_or(self.bench), ..*self }.find_limits(notes)
+    }
+
+    fn find_limits(&self, notes: &mut Notes) -> SimResult<Vec<Vec<Group>>> {
         let inputs = self.cell.model.inputs.len();
         let mut groups = vec![Vec::new(); inputs];
         let Some(gate) = self.gate() else { return Ok(groups) };
@@ -86,11 +90,14 @@ impl Job<'_> {
                 None => tables.push(vec![case]),
             }
         }
-        let tasks: Vec<(usize, &Case, Slopes)> = tables
+        let all: Vec<&Case> = tables.iter().flatten().collect();
+        let starts = in_parallel(&all, self.threads, self.cancel, |case| self.prepare(case))?;
+        let mut starts = all.into_iter().zip(&starts);
+        let tasks: Vec<(&Case, &Kept<'_>, Slopes)> = tables
             .iter()
-            .enumerate()
-            .flat_map(|(at, cases)| {
-                let gates = if cases[0].rule == Rule::Pulse {
+            .flat_map(|cases| {
+                let cases: Vec<_> = starts.by_ref().take(cases.len()).collect();
+                let gates = if cases[0].0.rule == Rule::Pulse {
                     &self.constraints[..1]
                 } else {
                     self.constraints
@@ -98,11 +105,14 @@ impl Job<'_> {
                 let pairs = gates.iter().flat_map(|gate| {
                     self.constraints.iter().map(|input| Slopes { gate: *gate, input: *input })
                 });
-                pairs.flat_map(move |slopes| cases.iter().map(move |case| (at, case, slopes)))
+                let of = move |slopes| {
+                    cases.clone().into_iter().map(move |(case, kept)| (case, kept, slopes))
+                };
+                pairs.flat_map(of)
             })
             .collect();
-        let found = in_parallel(&tasks, self.threads, self.cancel, |(_, case, slopes)| {
-            self.bisect(case, gate, *slopes)
+        let found = in_parallel(&tasks, self.threads, self.cancel, |(case, kept, slopes)| {
+            self.bisect(case, kept, gate, *slopes)
         })?;
         let mut results = tasks.iter().zip(found);
         for cases in &tables {
@@ -263,7 +273,13 @@ impl Job<'_> {
     }
 
     /// The shortest time of a case that still works.
-    fn bisect(&self, case: &Case, gate: usize, slopes: Slopes) -> SimResult<(f64, Vec<String>)> {
+    fn bisect(
+        &self,
+        case: &Case,
+        kept: &Kept<'_>,
+        gate: usize,
+        slopes: Slopes,
+    ) -> SimResult<(f64, Vec<String>)> {
         let model = &self.cell.model;
         let place = format!(
             "`{}` of input `{}` at {} from `{}`, slopes {} and {}",
@@ -275,10 +291,9 @@ impl Job<'_> {
             with_unit(slopes.input, "s"),
         );
         let explain = |error| self.explain(error, &place);
-        let kept = self.prepare(case).map_err(explain)?;
         let mut notes = Notes::default();
-        let delays = self.slow_delays(&kept, case, gate, slopes)?;
-        let tries = Tries { job: self, case, gate, slopes, kept: &kept, delays };
+        let delays = self.slow_delays(kept, case, gate, slopes)?;
+        let tries = Tries { job: self, case, gate, slopes, kept, delays };
         let full = self.scale.duration(slopes.input);
         let step = full.max(self.scale.duration(slopes.gate));
         let limit = self.patience().longest;

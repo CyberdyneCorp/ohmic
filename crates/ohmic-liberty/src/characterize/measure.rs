@@ -22,6 +22,8 @@ const LEAKAGE_WAIT: f64 = 1e-4;
 pub(super) struct Job<'a> {
     pub(super) cell: &'a CellRequest,
     pub(super) bench: &'a Bench,
+    /// The same circuit for the search for constraints.
+    pub(super) quick: Option<&'a Bench>,
     pub(super) scale: Scale<'a>,
     pub(super) slopes: &'a [f64],
     /// Slopes for constraints.
@@ -239,6 +241,8 @@ impl<'a> Job<'a> {
         let mut course = begin.map_err(|error| self.explain(error, "at the operating point"))?;
         let mut found = Vec::new();
         for (event, is_wanted) in &walk.events {
+            // Others only lead to those that are measured.
+            let slope = if *is_wanted { slope } else { self.slopes[0] };
             let ramp = self.step(&mut course, *event, slope, load, true)?;
             if *is_wanted {
                 found.push((*event, self.read(&course, *event, ramp, load)?));

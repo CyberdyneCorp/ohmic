@@ -356,6 +356,7 @@ impl<'a> Reader<'a> {
             let next = self.value()?;
             value.text += " ";
             value.text += &next.text;
+            value.is_quoted |= next.is_quoted;
         }
     }
 
