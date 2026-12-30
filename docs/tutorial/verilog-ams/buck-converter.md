@@ -151,21 +151,22 @@ module controller(fb, hs, ls);
     initial begin
         hs = 0; ls = 0; n = 0; last = 0; sum = 0; rest = 0;
         step = 10000.0 / steps;
-    end
 
-    always begin
-        if (n < soft) n = n + 1;
-        now    = code(target * n / soft) - code(V(fb));             // The error
-        sum    = min(max(sum + ki * now, 0), 0.9 * steps);
-        wanted = min(max(kp * now + sum + kd * (now - last), 0), 0.9 * steps);
-        last   = now;
-        duty   = $floor(wanted + rest);
-        rest   = carry ? wanted + rest - duty : 0;
+        // The first measurement comes one step after the start
+        #(step) forever begin
+            if (n < soft) n = n + 1;
+            now    = code(target * n / soft) - code(V(fb));     // The error
+            sum    = min(max(sum + ki * now, 0), 0.9 * steps);
+            wanted = min(max(kp * now + sum + kd * (now - last), 0), 0.9 * steps);
+            last   = now;
+            duty   = $floor(wanted + rest);
+            rest   = carry ? wanted + rest - duty : 0;
 
-        #(dead * step) if (duty > 0) hs = 1;
-        #(duty * step) hs = 0;
-        #(dead * step) ls = 1;
-        #((steps - 2 * dead - duty) * step) ls = 0;
+            #(dead * step) if (duty > 0) hs = 1;
+            #(duty * step) hs = 0;
+            #(dead * step) ls = 1;
+            #((steps - 2 * dead - duty) * step) ls = 0;
+        end
     end
 endmodule
 ```
@@ -327,7 +328,7 @@ Vtest fb out sin(0 20m {f})
 .end
 ```
 
-At 5 kHz the sine comes back 1.01<!-- = gain --> times as large, 68.6 degrees<!-- = margin --> away from -180. The average has 1.02 and
+At 5 kHz the sine comes back 1.01<!-- = gain --> times as large, 68.8 degrees<!-- = margin --> away from -180. The average has 1.02 and
 68.6 degrees. At 10 kHz both ways give 0.47<!-- = gain with .param f=10k -->. The feedback converter has 14 bits here, with gains that fit, because the sine is only
 as large as three steps of the one with 10 bits.
 

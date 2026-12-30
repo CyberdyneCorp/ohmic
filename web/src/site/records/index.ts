@@ -23,6 +23,7 @@ export type RecordingName =
   | "opamp-sine"
   | `converter-${"search" | "stairs" | "spectrum"}`
   | "pll-step"
+  | `buck-${"load" | "period" | "loop"}`
   | `check-${"divider" | "step" | "resonance" | "poles" | "ports" | "noise" | "distortion"}`;
 
 const FILES = import.meta.glob<{ default: unknown }>("./*.json");

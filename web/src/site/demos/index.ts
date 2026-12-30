@@ -8,6 +8,7 @@ import { Knob } from "../controls/knob";
 import { pushButtons } from "../controls/switch";
 import { Tube } from "../controls/tube";
 import { ANALYSES, stage } from "./analyses";
+import { BUCKS } from "./buck";
 import { CHECK_DECKS, CHECKS } from "./checks";
 import { CHIP_FILES, type ChipDemo, type Comparison, OPAMPS, TIMERS } from "./chips";
 import { CIRCUITS } from "./circuits";
@@ -261,18 +262,26 @@ function mountChip(demo: Demo, circuits: readonly ChipDemo[]): void {
     asked.set(netlist, knobs.map(({ value }) => value));
     void live.run(netlist, recording);
   };
+  const release = () => {
+    live.wait("Simulating");
+    run();
+  };
   const choose = (id: string) => {
     circuit = circuits.find((one) => one.id === id);
     if (!circuit) return;
+    const before = circuit.sharesValues ? knobs.map(({ value }) => value) : [];
     asked.clear();
+    live.forget();
     tube.describe(circuit.label);
     const turning = circuit.isSlow
-      ? { onChange: () => live.wait("Let go of the knob to simulate"), onRelease: () => run() }
+      ? { onChange: () => live.wait("Let go of the knob to simulate"), onRelease: release }
       : { onChange: () => run() };
     knobs = circuit.knobs.map((options) => new Knob({ ...options, ...turning }));
+    knobs.forEach((knob, index) => knob.set(before[index] ?? knob.value));
     for (const knob of knobs) knob.disabled = !live.works;
     demo.slot("knobs").replaceChildren(...knobs.map(({ element }) => element));
-    run(circuit.id);
+    // A recording has the first values of the knobs.
+    run(circuit.knobs.every(({ value }, index) => value === knobs[index]?.value) ? circuit.id : undefined);
   };
   if (circuits.length > 1) demo.slot("choice").replaceChildren(pushButtons("Circuit", circuits, choose));
   choose(circuit.id);
@@ -317,6 +326,7 @@ const DEMOS: Record<string, (demo: Demo) => void> = {
   opamp: (demo) => mountChip(demo, OPAMPS),
   converter: (demo) => mountChip(demo, CONVERTERS),
   pll: (demo) => mountChip(demo, PLLS),
+  buck: (demo) => mountChip(demo, BUCKS),
   checks: mountChecks,
 };
 
