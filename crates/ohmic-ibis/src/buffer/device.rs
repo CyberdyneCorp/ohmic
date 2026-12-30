@@ -71,6 +71,8 @@ pub(super) struct Device {
     pub(super) name: String,
     pub(super) behaviour: Arc<Behaviour>,
     pub(super) die: Unknown,
+    /// The ground of the receiver, and its voltage in the file, from where the thresholds count.
+    pub(super) ground: (Unknown, f64),
     pub(super) input: Option<Unknown>,
     pub(super) enable: Option<Unknown>,
     copies: f64,
@@ -113,6 +115,9 @@ impl Device {
             let charge = has_charge.then(|| Flow::storing(layout, ends, &[ends]));
             Some(Branch { rail, offset, current: Flow::new(layout, ends, &[ends]), charge })
         });
+        let own_ground =
+            if behaviour.kind.drives() { Model::PULLDOWN } else { Model::GROUND_CLAMP };
+        let own_ground = (rails[own_ground].0, behaviour.rails[own_ground]);
         let ground = Unknown::GROUND;
         let mut capacitors = Vec::new();
         for (node, farads) in [(die, behaviour.to_ground), (pin, kind.package[2])] {
@@ -140,6 +145,7 @@ impl Device {
         Ok(Self {
             name: spec.name.clone(),
             die,
+            ground: own_ground,
             input: node(Terminal::Input),
             enable: node(Terminal::Enable),
             copies,

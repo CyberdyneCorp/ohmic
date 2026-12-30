@@ -83,3 +83,19 @@ fn a_crossing_is_found_where_the_voltage_passes() {
     // A level that is behind its voltage changes at once.
     assert_eq!(at(false, 0.9, 0.9).unwrap().time, 3.0);
 }
+
+#[test]
+fn a_die_without_capacitance_has_no_shares_below_zero() {
+    // The waveforms of the file ask for some.
+    let chip = include_str!("../../../../examples/ibis/io_cell.ibs");
+    let least = |text: &str| {
+        let (file, _) = read(text, SourceId(0));
+        let behaviour = Behaviour::new(file.model("OUT").unwrap(), Choice::default()).unwrap();
+        let shapes = behaviour.shapes(true).unwrap();
+        let shares = (0..1000).flat_map(|step| shapes.at(f64::from(step) * 5e-12));
+        shares.fold(0.0, f64::min)
+    };
+    assert!(least(chip) < -0.01);
+    let without = chip.replace("C_comp           2.6246pF  2.7056pF  2.4952pF", "C_comp 0 0 0");
+    assert_eq!(least(&without), 0.0);
+}

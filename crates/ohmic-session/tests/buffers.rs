@@ -179,6 +179,14 @@ fn a_receiver_has_two_thresholds() {
 }
 
 #[test]
+fn a_receiver_compares_with_its_own_ground() {
+    let table =
+        run("B1 v g pad core file=io_cell.ibs model=IN power=off\nV1 g 0 -5\nV2 v 0 -1.7\n\
+                     V3 pad 0 -1.8\n.op");
+    assert!((last(&table, "v(core)") - 1.0).abs() < 1e-6);
+}
+
+#[test]
 fn a_digital_net_drives_a_buffer() {
     let (session, _) = Session::parse(
         PathBuf::from(FOLDER).join("test.cir"),

@@ -254,7 +254,9 @@ impl Behaviour {
         } else {
             edges::compare(self, rises, &fixtures, remarks);
         }
-        Ok(edges::shapes(self, rises, &fixtures, choice.has_moving_rails))
+        // Without a capacitance at the die nothing holds its voltage, either.
+        let is_free = self.to_ground + self.to_rails.iter().sum::<f64>() == 0.0;
+        Ok(edges::shapes(self, rises, &fixtures, choice.has_moving_rails || is_free))
     }
 }
 

@@ -147,10 +147,11 @@ fn crossing(is_high: bool, [low, high]: [f64; 2], [from, to]: [(f64, f64); 2]) -
 }
 
 impl Device {
-    /// The voltages of the input, the enable and the die.
+    /// The voltages of the input, the enable and the die, as its receiver sees it.
     fn watched(&self, cx: &EvalContext<'_>) -> [f64; 3] {
         let at = |node: Option<Unknown>| node.map_or(0.0, |node| cx.at(node));
-        [at(self.input), at(self.enable), cx.at(self.die)]
+        let (ground, volts) = self.ground;
+        [at(self.input), at(self.enable), cx.across(self.die, ground) + volts]
     }
 
     /// The thresholds of these voltages.
