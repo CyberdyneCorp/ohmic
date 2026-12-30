@@ -228,6 +228,7 @@ missing. So the time step follows what goes round:
 `$bound_step` is therefore not needed for the crossings of an oscillator, as long as the level is within 0.99 of the amplitude of its sine.
 `$bound_step(0.05 / f)` still gives a smoother curve with 20 points in each period.
 A slow `idtmod`, whose turns take longer than the time steps, costs nothing.
+A step below 1e-11 of the longest one of `.tran` is an error: with it the analysis would hardly get anywhere.
 
 These crossings can still be lost without a message. Bound the step with `$bound_step`, or with the fourth number of `.tran`:
 

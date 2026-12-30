@@ -156,7 +156,7 @@ impl<'a> Course<'a> {
         }
         run.sink.begin(&crate::transient_table(circuit))?;
         let mut march = March::new(circuit, window, newton, (solution, charge, currents));
-        march.listener = listener;
+        march.listener = listener.with_steps_from(window.limits().shortest);
         let mut course = Self::new(march, window, uic);
         let writer = RowWriter::of_unknowns(circuit);
         course.march.write_openings(run, &writer, window.start)?;

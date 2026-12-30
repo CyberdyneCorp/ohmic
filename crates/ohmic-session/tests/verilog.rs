@@ -397,6 +397,9 @@ fn a_model_can_ask_for_short_steps() {
     assert!((0.99e-3..=1.001e-3).contains(&longest), "{longest}");
     let outcome = run_one(&module("", "$bound_step(-1);"), &deck);
     assert!(outcome.error.unwrap().to_string().contains("time steps of -1 s"));
+    // With such steps the analysis would never end.
+    let outcome = run_one(&module("", "$bound_step(1e-30);"), &deck);
+    assert!(outcome.error.unwrap().to_string().contains("time steps of 1e-30 s, shorter than"));
 }
 
 /// An integral is an unknown that starts at its initial value, with an operating point

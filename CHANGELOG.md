@@ -52,6 +52,8 @@ the crates. All crates have the same version.
 
 ### Fixed
 
+- A transient analysis no longer tries the same time step for ever where corners of lines or of digital signals meet but for rounding.
+- `$bound_step` in Verilog-A with a step far too short for the analysis is an error. It was one only for 0 and less.
 - An error in one element no longer gives further errors about the couplings of its coils.
 - The delays of an exclusive or for any state have a table for each direction in Liberty files. With one for both, OpenSTA gave edges the delay of the slower direction.
 - `default_fanout_load` of Liberty files is 1. OpenSTA warned about 0.
