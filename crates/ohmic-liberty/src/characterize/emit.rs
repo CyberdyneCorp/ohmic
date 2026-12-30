@@ -194,6 +194,9 @@ impl Job<'_> {
         if let Some(area) = self.cell.area {
             cell.set("area", number(area));
         }
+        if let Some(footprint) = &self.cell.footprint {
+            cell.set("cell_footprint", Value::quoted(footprint.as_str()));
+        }
         let powers = readings.leakage.iter().map(|(_, power)| *power);
         cell.set("cell_leakage_power", number(mean(powers) * NANO));
         // A tie cell has no state beside the only one.

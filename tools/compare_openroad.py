@@ -13,6 +13,7 @@ with NGSPICE or have it on PATH.
     characterize  a Liberty file from `ohmic characterize` for the cells of the design and others
     delays    the counter with transistors and wires, against the paths of OpenSTA with the
               shipped library and with that of Ohmic
+    options   corners of the file, coupling, `rcfreq` and `rcerror`
     power     the same for the power, with the edges of the simulation as activity
     library   the whole flow once more with the library of Ohmic
 
@@ -53,6 +54,7 @@ class Platform:
     models: str  # statements for the netlist, with {models}
     ngspice: tuple  # what to replace in them for ngspice, and by what
     spare: tuple  # cells that the flow wants beside those of the design
+    fast: float  # a clock period in ns that needs larger cells
     utilization: int  # percent; the power grid needs a minimum size
 
 
@@ -70,6 +72,7 @@ PLATFORMS = {
             for name in "conb_1 buf_1 buf_2 buf_4 buf_8 clkbuf_1 clkbuf_2 clkbuf_4 clkbuf_8 inv_1 inv_2 "
             "nand2_1 nor2_1 and2_1 or2_1 xor2_1 xnor2_1 mux2_1 o21ai_1 a21oi_1 dfrtp_1 dfrtp_2".split()
         ),
+        1.2,
         30,
     ),
     "ihp-sg13g2": Platform(
@@ -85,6 +88,7 @@ PLATFORMS = {
             for name in "tiehi tielo buf_1 buf_2 buf_4 buf_8 inv_1 inv_2 nand2_1 nor2_1 and2_1 or2_1 "
             "xor2_1 xnor2_1 mux2_1 o21ai_1 a21oi_1 dfrbpq_1 dfrbpq_2".split()
         ),
+        0.8,
         10,
     ),
 }
@@ -132,8 +136,8 @@ def openroad(script, variables):
     return f"{settings} openroad -exit /work/{script}"
 
 
-def flow(args, out, library=None):
-    """From the source to the finished layout."""
+def flow(args, out, library=None, period=None):
+    """From the source to the finished layout, perhaps with another library and clock."""
     platform = args.platform
     config = out / "config.mk"
     out.mkdir(parents=True, exist_ok=True)
@@ -147,6 +151,10 @@ def flow(args, out, library=None):
         files["ohmic.lib"] = library
         text += "export LIB_FILES = /work/ohmic.lib\n"
     config.write_text(text)
+    if period:
+        constraint = (SCRIPTS / "constraint.sdc").read_text()
+        files["constraint.sdc"] = out / "constraint.sdc"
+        files["constraint.sdc"].write_text(constraint.replace("-period 2.0", f"-period {period}"))
     results = f"/work/run/results/{platform.name}/counter/base"
     script = (
         f"cd {FLOW} && make DESIGN_CONFIG=/work/config.mk WORK_HOME=/work/run NUM_CORES=4 finish "
@@ -758,7 +766,8 @@ def characterisation(args, kinds):
         # The outputs of a tie cell have no tables.
         sizes = ",".join(f"{load:.8g}p" for load in loads or [min(most)])
         area = float(value(body, "area"))
-        lines.append(f".cell {kind} area={area:g} loads={sizes} out {' '.join(outputs)}")
+        footprint = value(body, "cell_footprint")
+        lines.append(f".cell {kind} area={area:g} footprint={footprint} loads={sizes} out {' '.join(outputs)}")
         for name, inside in groups(body, "ff"):
             names = ("clocked_on", "next_state", "clear", "preset")
             told = [f'{name}="{value(inside, name)}"' for name in names if value(inside, name)]
@@ -858,22 +867,95 @@ def power(args):
 
 def library(args):
     """The flow from synthesis on, with the library of Ohmic in place of the shipped one."""
-    out = args.work / "layout_ohmic"
-    text, old = flow(args, out, args.work / "ohmic.lib"), (args.work / "layout/flow.log").read_text()
-    before = messages(old)
-    for line, count in messages(text).items():
-        if line not in before:
-            print(f"  not with the shipped file: {count} x {line}")
-    for name, folder in (("shipped", args.work / "layout"), ("ohmic", out)):
-        report = (folder / "reports/6_finish.rpt").read_text()
-        cells = re.findall(r"^ (\w+) (\S+)\s*\(\.", (folder / "6_final.v").read_text(), re.M)
-        slack = re.search(r"worst slack max (\S+)", report)[1]
-        shortest = re.search(r"period_min = (\S+)", report)[1]
-        watts = read_power(folder / "reports/6_finish.rpt").get("Total") or ["?"]
-        print(
-            f"{name}: {len(cells)} cells of {len({kind for kind, _ in cells})} kinds, slack {slack} ns, "
-            f"shortest period {shortest} ns, power {watts[-1]} W"
-        )
+    # The second clock is so fast that the flow has to exchange cells for larger ones.
+    for period in (PERIOD * 1e9, args.platform.fast):
+        told = {}
+        for name, path in (("shipped", None), ("ohmic", args.work / "ohmic.lib")):
+            out = args.work / f"flow_{name}_{period:g}"
+            text = flow(args, out, path, period)
+            for line, count in messages(text).items():
+                line = re.sub(r"\b(sky130_\w+__|sg13g2_)\w+", "CELL", line)
+                told.setdefault(line, {}).setdefault(name, []).append(count)
+            summary(f"{name}, {period:g} ns", out)
+        for line, counts in told.items():
+            if "shipped" not in counts:
+                kinds, total = len(counts["ohmic"]), sum(counts["ohmic"])
+                print(f"  only with the library of Ohmic: {total} x, {kinds} different: {line}")
+
+
+def summary(name, out):
+    report = (out / "reports/6_finish.rpt").read_text()
+    cells = re.findall(r"^ (\w+) (\S+)\s*\(\.", (out / "6_final.v").read_text(), re.M)
+    slack = re.search(r"worst slack max (\S+)", report)[1]
+    shortest = re.search(r"period_min = (\S+)", report)[1]
+    watts = read_power(out / "reports/6_finish.rpt")["Total"][-1]
+    log = (out / "flow.log").read_text()
+    print(
+        f"{name}: {len(cells)} cells of {len({kind for kind, _ in cells})} kinds, slack {slack} ns, "
+        f"shortest period {shortest} ns, power {watts * 1e6:.0f} uW, "
+        f"{len(re.findall(r'^Swap|resized', log, re.M))} lines about new sizes"
+    )
+
+
+# --- Corners, coupling and the reduction ------------------------------------
+
+
+def rewritten(path, spef, value):
+    """A copy of the file with other words for the values of capacitors and resistors."""
+    part, lines = "", []
+    for line in spef.read_text().splitlines():
+        words = line.split()
+        if words and words[0] in ("*CONN", "*CAP", "*RES", "*END"):
+            part = words[0]
+        elif words and part in ("*CAP", "*RES"):
+            line = value(part, words)
+        lines.append(line)
+    path.write_text("\n".join([*lines, ""]))
+    return path
+
+
+def scaled(*factors):
+    def value(_, words):
+        return " ".join([*words[:-1], ":".join(f"{float(words[-1]) * factor:.9g}" for factor in factors)])
+
+    return value
+
+
+def to_ground(part, words):
+    is_coupling = part == "*CAP" and len(words) == 4
+    return " ".join([words[0], words[1], words[3]]) if is_coupling else " ".join(words)
+
+
+def options(args):
+    """What corners, coupling and `rcfreq` change at the edges of all pins."""
+    folder, spef = args.work / "decks", args.work / "layout/wires.spef"
+    folder.mkdir(exist_ok=True)
+    limits, parts = thresholds(args.work / "layout/shipped.lib"), read_spef(spef)
+
+    def run(name, file, lines=()):
+        deck = with_file(args, parts, limits, file, lines)
+        if name.startswith("corner_"):
+            deck.text = deck.text.replace(" instance=xdut", f" instance=xdut {name.replace('_', '=')}")
+        result = waves(args, name, deck, limits)
+        log = (folder / f"{name}.log").read_text()
+        for line in re.findall(r"^note:.*rcfreq.*", log, re.M):
+            print(f"  {name}: {line}")
+        return result
+
+    laid = run("laid", spef)
+    print("OpenRCX writes one value for each part, so three are made of it: 0.8, 1 and 1.2 times as much")
+    three = rewritten(folder / "three.spef", spef, scaled(0.8, 1, 1.2))
+    for corner, factor in (("min", 0.8), ("typ", 1), ("max", 1.2)):
+        plain = rewritten(folder / f"{corner}.spef", spef, scaled(factor))
+        ours = run(f"corner_{corner}", three)
+        compare_edges(f"corner={corner} against a file with these values", ours, run(f"plain_{corner}", plain))
+        compare_edges(f"corner={corner} against the file of OpenRCX", ours, laid)
+    grounded = rewritten(folder / "grounded.spef", spef, to_ground)
+    compare_edges("coupling to ground instead of the other net", run("grounded", grounded), laid)
+    for frequency, error in (("20g", 0.05), ("100g", 0.05), ("20g", 0.5)):
+        name = f"rcfreq_{frequency}_{error}"
+        reduced = run(name, spef, [f".option rcfreq={frequency} rcerror={error}"])
+        compare_edges(f"rcfreq={frequency} rcerror={error} against all parts", reduced, laid)
 
 
 def main():
@@ -898,7 +980,7 @@ def main():
         STEPS[step](args)
 
 
-STEPS = {"layout": layout, "nets": nets, "delays": delays, "characterize": characterize, "power": power, "library": library}
+STEPS = {"layout": layout, "nets": nets, "delays": delays, "characterize": characterize, "options": options, "power": power, "library": library}
 
 if __name__ == "__main__":
     main()

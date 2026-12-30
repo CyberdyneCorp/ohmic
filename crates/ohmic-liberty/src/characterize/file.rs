@@ -53,6 +53,8 @@ pub(super) struct CellRequest {
     /// The statement, for messages about what is added to the netlist for it.
     pub(super) card: Card,
     pub(super) area: Option<f64>,
+    /// Cells with the same one can take each other's place.
+    pub(super) footprint: Option<String>,
     pub(super) loads: Vec<f64>,
     pub(super) model: Model,
 }
@@ -286,15 +288,20 @@ impl Reader<'_> {
             span,
             card: card.clone(),
             area: None,
+            footprint: None,
             loads: Vec::new(),
             model: Model::new(Vec::new(), None),
         };
         for (name, values) in assignments(own)? {
             match name.text.as_str() {
                 "area" => cell.area = Some(number(single(name, values)?)?),
+                "footprint" => {
+                    cell.footprint = Some(self.0.written(single(name, values)?.span));
+                }
                 "loads" => cell.loads = rising(name, values)?,
                 _ => {
-                    let known = "a cell has area, loads and, after `out`, its functions";
+                    let known =
+                        "a cell has area, footprint, loads and, after `out`, its functions";
                     return refuse(known, name.span);
                 }
             }
@@ -550,7 +557,7 @@ mod tests {
         let text = format!(
             "* A comment\n{HEAD}.title Demo\n.library Demo_tt\n.corner tt temper=25 lib tt=ss\n\
              .thresholds delay=50% slew=30%,70% derate=0.5\n.criteria degrade=5%\n\
-             .energy load=both\n.cell INVx1 area=3.75 loads=2f out Y=\"!A\"\n\
+             .energy load=both\n.cell INVx1 area=3.75 footprint=Inv loads=2f out Y=\"!A\"\n\
              .cell DFFR out Q=\"IQ\" ff clocked_on=\"CK\" next_state=\"D\" clear=\"!RN\"\n\
              + preset=\"!SN\" clear_preset_var1=L clear_preset_var2=H\n"
         );
@@ -558,6 +565,7 @@ mod tests {
         assert!(problems.is_empty(), "{problems:?}");
         assert_eq!(document.library.as_deref(), Some("Demo_tt"));
         assert_eq!(document.cells[0].name, "INVx1");
+        assert_eq!(document.cells[0].footprint.as_deref(), Some("Inv"));
         assert_eq!(document.cells[0].loads, [2e-15]);
         assert_eq!(document.cells[1].loads, [1e-15, 1e-14]);
         assert_eq!(document.cells[1].model.inputs, ["CK", "D", "RN", "SN"]);

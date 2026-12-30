@@ -18,8 +18,9 @@ fn twice(values: [f64; 2]) -> Vec<f64> {
 
 #[test]
 fn an_inverter_of_switches_follows_its_formulas() {
-    let cell = cell(".cell INV area=2.5 out Y=\"!A\"\n");
+    let cell = cell(".cell INV area=2.5 footprint=Inv out Y=\"!A\"\n");
     assert_eq!(cell.number("area"), Ok(Some(2.5)));
+    assert_eq!(cell.text("cell_footprint"), Some("Inv"));
     let output = pin(&cell, "Y");
     let timing = output.groups("timing").next().unwrap();
     assert_eq!(timing.text("timing_sense"), Some("negative_unate"));
