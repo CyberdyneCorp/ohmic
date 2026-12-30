@@ -1157,6 +1157,7 @@ dependencies = [
  "ohmic-control",
  "ohmic-device",
  "ohmic-gpu",
+ "ohmic-liberty",
  "ohmic-results",
  "ohmic-server",
  "ohmic-session",
@@ -1271,6 +1272,18 @@ dependencies = [
  "ohmic-circuit",
  "ohmic-device",
  "ohmic-models",
+]
+
+[[package]]
+name = "ohmic-liberty"
+version = "0.1.0"
+dependencies = [
+ "ohmic-base",
+ "ohmic-device",
+ "ohmic-results",
+ "ohmic-session",
+ "ohmic-syntax",
+ "proptest",
 ]
 
 [[package]]

@@ -32,6 +32,7 @@ ohmic-measure = { version = "0.1.0", path = "crates/ohmic-measure" }
 ohmic-session = { version = "0.1.0", path = "crates/ohmic-session" }
 ohmic-event = { version = "0.1.0", path = "crates/ohmic-event" }
 ohmic-control = { version = "0.1.0", path = "crates/ohmic-control" }
+ohmic-liberty = { version = "0.1.0", path = "crates/ohmic-liberty" }
 ohmic-server = { version = "0.1.0", path = "crates/ohmic-server" }
 ohmic-gpu = { version = "0.1.0", path = "crates/ohmic-gpu" }
 ohmic-tui = { version = "0.1.0", path = "crates/ohmic-tui" }

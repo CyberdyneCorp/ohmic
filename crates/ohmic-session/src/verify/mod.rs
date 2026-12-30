@@ -47,6 +47,7 @@ use ohmic_base::{Diagnostic, SimError, SimResult, Span};
 use ohmic_syntax::settings::{BAD_STATEMENT, MAIN_SOURCE};
 
 pub use crate::messages::Messages;
+use crate::read_netlist;
 pub use binomial::Interval;
 pub use limit::{Bounds, Finding, with_unit};
 pub use plan::{Condition, Requirement};
@@ -111,13 +112,9 @@ impl Specification {
     pub fn load(self, context: LoadContext) -> (Option<Verification>, Messages) {
         let Self { path, text, document, netlist } = self;
         let mut messages = Messages::new(path, text.clone(), Vec::new());
-        let read = || context.files.read(&context.files.locate(&netlist)?);
-        let bytes = match read() {
-            Ok(bytes) => bytes,
-            Err(error) => {
-                let message = format!("cannot read `{}`: {error}", netlist.display());
-                return refuse(messages, vec![at_start(message)]);
-            }
+        let text_of_netlist = match read_netlist(&netlist, &context) {
+            Ok(text) => text,
+            Err(message) => return refuse(messages, vec![at_start(message)]),
         };
         let context = LoadContext {
             dialect: context.dialect.or(document.netlist.as_ref().and_then(|file| file.dialect)),
@@ -126,7 +123,7 @@ impl Specification {
         let statements = document.measures.iter().map(|card| card.text().to_owned()).collect();
         let changes = Changes { statements, ..Changes::default() };
         let (session, mut loaded) =
-            Session::parse_changed_in(netlist, decode(bytes), &[], &changes, context);
+            Session::parse_changed_in(netlist, text_of_netlist, &[], &changes, context);
         if let Some(session) = &session {
             loaded.diagnostics.extend(session.check_measures());
         }

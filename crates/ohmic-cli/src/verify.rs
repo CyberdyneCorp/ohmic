@@ -206,7 +206,7 @@ fn check_outputs(args: &VerifyArgs) -> Result<(), Failure> {
 type Out = BufWriter<File>;
 
 /// Opens a file for writing, unless it is one that was read.
-fn create(path: &Path, inputs: &[&Path]) -> Result<Out, Failure> {
+pub(crate) fn create(path: &Path, inputs: &[&Path]) -> Result<Out, Failure> {
     let shown = path.display();
     if inputs.iter().any(|input| same_file(path, input)) {
         return Err(Failure::usage(format!(

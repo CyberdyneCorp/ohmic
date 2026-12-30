@@ -1,14 +1,22 @@
 //! What there is to say about a file of statements, such as a specification, and its netlist.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use ohmic_base::{Diagnostic, Severity, SourceId, Span};
 use ohmic_circuit::{Loaded, SourceFile};
 use ohmic_syntax::Card;
 use ohmic_syntax::settings::MAIN_SOURCE;
 
+use crate::{LoadContext, decode};
+
 /// The name that the compiler gives to statements which are added to a netlist.
 const ADDED: &str = "<script>";
+
+/// Reads the netlist that a file names. The error is a whole sentence.
+pub fn read_netlist(netlist: &Path, context: &LoadContext) -> Result<String, String> {
+    let read = || context.files.read(&context.files.locate(netlist)?);
+    read().map(decode).map_err(|error| format!("cannot read `{}`: {error}", netlist.display()))
+}
 
 /// Errors and warnings, with the texts that they are about. The first text is
 /// the file itself, such as a specification.

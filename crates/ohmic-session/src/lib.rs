@@ -87,23 +87,25 @@ use ohmic_base::{
     CancelToken, Diagnostic, Severity, SimError, SimResult, SimWarning, SourceId, Span,
 };
 use ohmic_circuit::code::CIRCUIT_LIMIT;
-use ohmic_circuit::{Deck, Parsed, StepTarget, TEMPERATURE};
+use ohmic_circuit::{Deck, Parsed, StepTarget};
 use ohmic_device::{AnalysisSpec, DcSweep};
 use ohmic_results::{Bus, FilePart, Notes, Observer, Progress, Run, Signal, TableInfo};
 
 use device::Solved;
 use keep::{KeepSink, Names};
 
-pub use batch::{AnalysisOutcome, BatchObserver, BatchSettings, PointOutcome};
+pub use batch::{AnalysisOutcome, BatchObserver, BatchSettings, PointOutcome, in_parallel};
 pub use derived::RowReader;
 pub use fourier::FourierOutcome;
-pub use messages::Messages;
+pub use messages::{Messages, read_netlist};
 pub use ohmic_circuit::context::{
     self, LoadContext, LoadLimits, ModelCache, ModelLimits, ModuleLimits, NetlistFiles,
     with_variables,
 };
 pub use ohmic_circuit::outline::{self, outline};
-pub use ohmic_circuit::{Changes, Loaded, Sample, Save, SourceFile, decode, device_name};
+pub use ohmic_circuit::{
+    Changes, Loaded, Sample, Save, SourceFile, TEMPERATURE, decode, device_name,
+};
 pub use ohmic_engine::{AfterStep, PausedTransient, Pauses};
 pub use ohmic_engine::{DenseAnswers, DenseSolver, MAX_BATCH_EQUATIONS};
 pub use ohmic_measure::{Fourier, Harmonic, Measurement};
