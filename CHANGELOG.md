@@ -14,7 +14,7 @@ the crates. All crates have the same version.
 ### Changed
 
 - Energies in Liberty files that depend on the state have no table for any state beside them. OpenSTA added it, which gave a flip-flop at rest with a running clock more than twice its power.
-- `ohmic compare-lib` compares a table for both directions or for any state with what the tables of single states give.
+- `ohmic compare-lib` compares a table for both directions, for any state or for a state that the new file divides with what the tables of single states give.
 
 ### Fixed
 

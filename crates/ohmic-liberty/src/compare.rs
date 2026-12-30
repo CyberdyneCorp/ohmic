@@ -353,8 +353,14 @@ fn counterpart<'a>(reference: &Arc, new: &'a [Arc]) -> Option<Cow<'a, Arc>> {
         return worst(same());
     }
     let found = same().next().or_else(any).map(Cow::Borrowed);
-    let is_energy_of_any = reference.kind.is_empty() && reference.when.is_none();
-    found.or_else(|| is_energy_of_any.then(|| mean(events())).flatten())
+    // A file can tell more states apart than the other, such as those of the stored bit.
+    let is_inside = |own: &&Arc| match (&own.when, &reference.when) {
+        (_, None) => true,
+        (Some(own), Some(all)) => own.is_within(all),
+        (None, Some(_)) => false,
+    };
+    let is_energy = reference.kind.is_empty();
+    found.or_else(|| is_energy.then(|| mean(events().filter(is_inside))).flatten())
 }
 
 /// One arc for any state with the mean energies of those that have one. Zeros stand for states
@@ -562,6 +568,15 @@ mod tests {
         let last = cell.comparisons.last().unwrap();
         assert_eq!((&*last.name, last.typical() < 1e-9), ("rise_power", true));
         assert_eq!(last.place, "B -> Y (new: mean of the states)");
+        // Of the states of the new file those count that the reference has as one.
+        let states = energy("when : \"!A & C\";", "1")
+            + &energy("when : \"!A & !C\";", "3")
+            + &energy("when : \"A\";", "9");
+        let cell = compared(&states, &energy("when : \"!A\";", "2"));
+        assert!(cell.missing.is_empty(), "{:?}", cell.missing);
+        assert!(cell.comparisons.last().unwrap().typical() < 1e-9);
+        let cell = compared(&energy("when : \"A\";", "9"), &energy("when : \"!A\";", "2"));
+        assert_eq!(cell.missing.len(), 1);
         // Zeros say that the energy counts at another pin.
         let zero = energy("when : \"A\";", "0");
         let cell = compared(&(energy("when : \"!A\";", "2") + &zero), &energy("", "2"));

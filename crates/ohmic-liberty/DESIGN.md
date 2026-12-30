@@ -108,7 +108,7 @@ everything odd is an error with a line. `library` gives the tables a meaning, in
 
 `compare` takes each point of the reference and reads the new table there, with straight lines between its entries; points outside of it are counted. An arc is looked for in this order: the same pins, event
 (`timing_type`), state (`when`) and sense; the only one with the same sense, as SKY130 and GF180MCU tell the two directions of an exclusive or apart by sense and IHP by state; the same state; the one for any state. If the reference has one `non_unate` table for
-a state and the new file two, the larger values count; if it has an energy for any state and the new file only some for single states, their mean does. What a timing tool would
+a state and the new file two, the larger values count; if it has an energy for any state, or for one that the new file divides into several, the mean of those does. What a timing tool would
 use is thus what is compared. A table of zeros that the new file lacks is an edge that never happens, and not missing. States are the same if their functions have the same truth table.
 
 ## Left out
