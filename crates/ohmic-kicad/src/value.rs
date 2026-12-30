@@ -170,7 +170,8 @@ mod tests {
         ] {
             assert_eq!(in_netlist(text).as_deref(), Some(expected), "{text}");
         }
-        for text in ["", "DNP", "R", "10uF 25V", "1k/1%", "{Rx}", "1meg", "1.5k7", "1k5k", "-", ".", "1e3P"]
+        for text in
+            ["", "DNP", "R", "10uF 25V", "1k/1%", "{Rx}", "1meg", "1.5k7", "1k5k", "-", ".", "1e3P"]
         {
             assert_eq!(in_netlist(text), None, "{text}");
         }

@@ -46,8 +46,8 @@ impl Sets {
 /// What gives a net its name, the strongest first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Strength {
-    Global,
-    Power,
+    /// A global label or a power symbol.
+    Shared,
     Label,
     /// A label with the name of a signal of a bus that has no label itself: such a bus takes
     /// its names from the sheet below.
@@ -61,6 +61,8 @@ struct Candidate {
     strength: Strength,
     /// How many sheets are above.
     depth: u32,
+    /// On the same sheet, a global label is stronger than a power symbol.
+    is_power: bool,
     kind: LabelKind,
     name: String,
 }
@@ -320,14 +322,23 @@ impl Nets {
         for node in std::mem::take(&mut self.not_connected) {
             lone[self.sets.root(node) as usize] = true;
         }
+        let of_labels = best.values().filter(|best| best.strength != Strength::SheetPin);
+        let mut taken: HashSet<String> = of_labels.map(|best| best.name.clone()).collect();
+        let mut nets: Vec<Node> = pins.keys().copied().collect();
+        nets.sort_unstable();
         let mut names = HashMap::new();
-        for (net, members) in &pins {
+        for net in nets {
+            let members = &pins[&net];
             let pins: Vec<&NamedPin> = members.iter().map(|index| &self.pins[*index]).collect();
-            let is_lone = members.len() == 1 || lone[*net as usize];
-            let name = best
-                .get(net)
-                .map_or_else(|| name_of_pins(&pins, is_lone), |best| best.name.clone());
-            names.insert(*net, (name, members.len()));
+            let is_lone = members.len() == 1 || lone[net as usize];
+            let name = match best.get(&net) {
+                Some(best) if best.strength == Strength::SheetPin => {
+                    numbered(&best.name, &mut taken)
+                }
+                Some(best) => best.name.clone(),
+                None => name_of_pins(&pins, is_lone),
+            };
+            names.insert(net, (name, members.len()));
         }
         let nets = (0..self.sets.0.len() as Node).map(|node| self.sets.root(node)).collect();
         Names { nets, names }
@@ -373,6 +384,16 @@ impl Nets {
     }
 }
 
+/// The name of a pin of a sheet, or `name_1` and so on if other nets have it: nothing connects
+/// such a pin to a label with its name.
+fn numbered(name: &str, taken: &mut HashSet<String>) -> String {
+    let more = (1..).map(|number: u32| format!("{name}_{number}"));
+    let mut free = std::iter::once(name.to_owned()).chain(more);
+    let name = free.find(|name| !taken.contains(name)).unwrap_or_default();
+    taken.insert(name.clone());
+    name
+}
+
 /// `Net-(R1-Pad2)`, or `unconnected-(R1-Pad2)` if there is nothing else.
 fn name_of_pins(pins: &[&NamedPin], is_lone: bool) -> String {
     // A pin with a name says more than one with a number.
@@ -396,24 +417,27 @@ impl Wiring<'_, '_> {
     }
 
     /// The node of a name on this sheet that all sheets share.
-    fn global(&mut self, name: &str, strength: Strength) -> Node {
+    fn global(&mut self, name: &str, is_power: bool) -> Node {
         let node = self.named(name);
         let sets = &mut self.nets.sets;
         let shared = *self.nets.globals.entry(name.to_owned()).or_insert_with(|| sets.add());
         sets.join(node, shared);
-        self.candidate(node, strength, LabelKind::Global, name.to_owned());
+        let depth = self.instance.depth;
+        let (strength, kind, name) = (Strength::Shared, LabelKind::Global, name.to_owned());
+        self.nets.candidates.push((node, Candidate { strength, depth, is_power, kind, name }));
         node
     }
 
     fn candidate(&mut self, node: Node, strength: Strength, kind: LabelKind, name: String) {
-        let candidate = Candidate { strength, depth: self.instance.depth, kind, name };
+        let depth = self.instance.depth;
+        let candidate = Candidate { strength, depth, is_power: false, kind, name };
         self.nets.candidates.push((node, candidate));
     }
 
     /// The node of a label's name.
     fn label_node(&mut self, kind: LabelKind, name: &str) -> Node {
         if kind == LabelKind::Global {
-            return self.global(name, Strength::Global);
+            return self.global(name, false);
         }
         let node = self.named(name);
         self.candidate(node, Strength::Label, kind, format!("{}{name}", self.instance.path));
@@ -437,7 +461,7 @@ impl Wiring<'_, '_> {
                     let value = crate::sheet::field(&symbol.fields, "Value").unwrap_or_default();
                     let value = names::with_variables(value, variables);
                     let name = if is_power { value } else { pin.name.clone() };
-                    let shared = self.global(&name, Strength::Power);
+                    let shared = self.global(&name, true);
                     self.nets.sets.join(node, shared);
                 }
                 self.nets.pins.push(NamedPin {
@@ -478,7 +502,8 @@ impl Wiring<'_, '_> {
                     Port::Bus(node)
                 } else {
                     let node = self.wire_node(*at);
-                    let name = format!("{}{}/{text}", self.instance.path, sheet.name);
+                    // The label below, if there is one, gives the name with the sheet in it.
+                    let name = format!("{}{text}", self.instance.path);
                     self.candidate(node, Strength::SheetPin, LabelKind::Hierarchical, name);
                     Port::Net(node)
                 };

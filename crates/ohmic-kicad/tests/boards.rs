@@ -135,6 +135,71 @@ fn only_known_versions_are_read() {
     }
 }
 
+/// A drawing of two sheets that is nowhere on the disk.
+struct Below(String);
+
+impl Files for Below {
+    fn locate(&self, path: &Path) -> Result<PathBuf, String> {
+        if path.ends_with("below.kicad_sch") { Ok(path.to_owned()) } else { Err("none".to_owned()) }
+    }
+
+    fn read(&self, _: &Path) -> Result<String, String> {
+        Ok(self.0.clone())
+    }
+
+    fn variable(&self, _: &str) -> Option<String> {
+        None
+    }
+}
+
+/// The names of the nets and their pins for `R1`, whose first pin is on the pin `b` of a sheet
+/// with `R2`, whose first pin has a label. Each sheet has more things there.
+fn names_of_two_sheets(above: &str, label: &str, below: &str) -> Vec<String> {
+    let sheet = |reference: &str, more: &str| {
+        format!(
+            r#"(kicad_sch (version 20250114) (uuid "r") (lib_symbols
+            (symbol "R" (symbol "R_1_1" (pin passive line (at 0 0 0) (name "~") (number "1"))
+              (pin passive line (at 9 0 0) (name "~") (number "2"))))
+            (symbol "P" (power) (symbol "P_1_1" (pin power_in line (at 0 0 0) (name "~") (number "1")))))
+            (symbol (lib_id "R") (at 0 0 0) (property "Reference" "{reference}")) {more})"#
+        )
+    };
+    let pin = r#"(sheet (uuid "s") (property "Sheetname" "s") (property "Sheetfile" "below.kicad_sch")
+        (pin "b" input (at 0 0 0)))"#;
+    let first = sheet("R1", &format!("{pin} {above}"));
+    let files = Below(sheet("R2", &format!("({label} \"b\" (at 0 0 0)) {below}")));
+    let nets = ohmic_kicad::nets("board.kicad_sch".as_ref(), first, &files).unwrap();
+    let pins = |net: &ohmic_kicad::Net| {
+        net.pins.iter().map(|(part, pin)| format!(" {part}.{pin}")).collect::<String>()
+    };
+    let is_open = |net: &&ohmic_kicad::Net| net.name.starts_with("unconnected-");
+    nets.iter().filter(|net| !is_open(net)).map(|net| net.name.clone() + &pins(net)).collect()
+}
+
+/// Measured in KiCad 9.
+#[test]
+fn a_net_through_several_sheets_has_the_name_that_kicad_gives() {
+    let power = r##"(symbol (lib_id "P") (at 0 0 0) (property "Reference" "#1") (property "Value" "GND"))"##;
+    let global = r#"(global_label "AGND" (at 0 0 0))"#;
+    let hierarchical = "hierarchical_label";
+    let names = |above: &str, below: &str| names_of_two_sheets(above, hierarchical, below);
+    // The ground of the upper sheet stays the ground.
+    assert_eq!(names(power, global), ["GND R1.1 R2.1"]);
+    assert_eq!(names(global, power), ["AGND R1.1 R2.1"]);
+    assert_eq!(names("", ""), ["/s/b R1.1 R2.1"]);
+    // On one sheet, the label is stronger.
+    assert_eq!(names(&format!("{power}{global}"), ""), ["AGND R1.1 R2.1"]);
+}
+
+/// Measured in KiCad 9.
+#[test]
+fn the_pin_of_a_sheet_without_its_label_connects_to_nothing_with_its_name() {
+    // The label inside is not one for the pin.
+    assert_eq!(names_of_two_sheets("", "label", ""), ["/b R1.1", "/s/b R2.1"]);
+    let label = r#"(label "b" (at 9 0 0))"#;
+    assert_eq!(names_of_two_sheets(label, "label", ""), ["/b R1.2", "/b_1 R1.1", "/s/b R2.1"]);
+}
+
 #[test]
 fn a_deep_or_endless_file_is_an_error() {
     let read = |text: String| ohmic_kicad::read(&file("x.kicad_sch"), text, &Disk, false);
