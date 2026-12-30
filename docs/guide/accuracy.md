@@ -319,6 +319,9 @@ difference stands in the middle of an edge, where a few picoseconds are many mil
 
 The edges pass half of the supply within 15 ps of those of the transistors.
 
+- **`power=off`** allows no share below zero. The waveforms of the file then come back within 2.9 %. With 2 nH in the supply and 2 nH in the ground at 20 pF the pin
+  differed by 0.05 to 0.17 V. The bounce itself is a rough picture: the ground of the transistors rose to 0.43, 0.31 and 0.64 V, that of the buffer to
+  0.67, 0.32 and 1.20 V. A file without `[Composite Current]` and `[ISSO PD]` does not know the current of the stages before the output.
 - **50 Ω to half the supply** is the worst, because there both halves conduct during the edge at a voltage that no waveform of the file has.
 - **Pulses that end before the edge has** differ by up to 39 % for 0.4 ns: in the cell, the stages before the output have not switched fully, and the
   file cannot say so.

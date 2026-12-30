@@ -25,6 +25,8 @@ The checks of `check.rs` are those that the standard names (what each type of mo
 that are allowed but wrong for a simulation: the current of a half and the clamps together must not fall while the voltage rises, tables of the pull-up have to count
 their voltage from the supply, and currents into the pin are positive.
 
+A keyword is noted in `left_out`, and `LeftOut::warning` tells it. `ohmic check` does so for the whole file, a netlist for the models and pins that it uses.
+
 ## The buffers
 
 `Behaviour` is a model in one corner, `Buffers` a batch of elements with the same one. A buffer is a device like any other: it reports the
@@ -38,6 +40,10 @@ The current into the die is `Ku I_pu + Kd I_pd + I_clamps + C_comp dV/dt`. At th
   and the capacitances. Two waveforms give `Ku` and `Kd`, more give them by least squares (Muranyi, IBIS Summit of 9 February 2006; Ross, DesignCon IBIS
   Summit of 30 January 2015). With one, `Kd = 1 - Ku`. Where the equations leave something open, the shares
   add up to 1, and after that they stay near those of the moment before.
+- **Energy.** A share below zero is a negative resistance. The capacitance of the die holds it, but nothing does at a rail with an inductance, so with
+  rails of the circuit and without `C_comp` the least share is zero, and the other half does alone what it can.
+- **Clamps** keep their last current on the side where they block. The standard gives the clamp to the supply only the range above the supply
+  (section 9 of the specification), and a line that goes on from there would load the signal.
 - **Ends.** The tables and the end of a waveform differ a little. The first half that moves carries this difference at the start of the edge, and
   the last one at its end, so the shares are exactly 0 and 1 at rest and nothing jumps.
 - **Time** (`shapes.rs`, `switching.rs`). A half remembers when its edge began. It asks the engine for steps in which a share changes by at most 4 %, and

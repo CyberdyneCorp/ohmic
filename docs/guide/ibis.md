@@ -11,7 +11,7 @@ ohmic check examples/ibis/io_cell.ibs
 ```
 
 This lists the components with their pins, the selectors and the models, with the supply, the capacitance and the tables of each model, and reports mistakes
-in the file. What a file has and Ohmic does not use is a warning as soon as an element uses that model.
+in the file. What a file has and Ohmic does not use is a warning as soon as an element uses that model or pin.
 
 ## A pin as an element
 
@@ -36,9 +36,10 @@ An element that drives can have two more nodes, for a clamp to the supply and on
 - The **input** and the **enable** are signals of the logic, 0 or 1, whatever the supply of the chip is. They switch at 0.8 on the way up and at 0.2 on the way
   down. In a `.dc` and at an operating point the threshold is 0.5. A net of [digital parts](mixed-signal.md) can drive them. `Polarity` and `Enable` of the
   file count.
-- The **level** is what the receiver understands: 1 above `Vinh`, 0 below `Vinl`, and between them what it was.
-- **Supplies.** The buffer holds its supply and its ground at the voltages of the file, in the chosen corner. A source at the same node, or two buffers with
+- The **level** is what the receiver understands: 1 above `Vinh`, 0 below `Vinl`, and between them what it was. Both count from the ground of the buffer.
+- **Supplies.** The buffer holds its supply and its ground at the voltages of the file, in the chosen corner. A voltage source at the same node, or two buffers with
   different supplies, are an error. With `power=off` the voltages come from the circuit, for example through the inductance of a supply pin.
+  The voltage at the pin is then [still good, but the bounce of the supply itself is only a rough picture](accuracy.md#buffers-from-ibis-files).
 
 | Parameter | Meaning |
 | --- | --- |
@@ -47,24 +48,30 @@ An element that drives can have two more nodes, for a clamp to the supply and on
 | `typ=` | The corner: `typ`, `min`, `max`, `slow` or `fast`, or its number from 0 to 4, which can be an expression, so that `.step` goes through the corners |
 | `power=` | `on` or `off`, see above |
 | `ramp_rwf=`, `ramp_fwf=` | What gives the rising and falling edges: 0 the `[Ramp]`, 1 the first waveform, 2 all of them. The default is 2, unlike that of the manual |
-| `xv_pu=`, `xv_pd=` | Nodes that show how far the output pulls up and down, from 0 to 1 |
+| `xv_pu=`, `xv_pd=` | Nodes that show how far the output pulls up and down: 0 and 1 at rest, and up to about a tenth beyond during an edge |
 | `buffer=` | The type that you expect, as a check |
 
 `min` and `max` take these columns of the file. Makers put slow chips at a low supply and high temperature into `min`, but the smallest capacitance too.
 `slow` is `min` with the largest `C_comp`, `fast` is `max` with the smallest one. `nowarn` does nothing, `interpol` neither and says so, and any other
 parameter of HSPICE is an error.
 
-`i(b1)` in `.probe` is the current into the pin. The element works in `.op`, `.dc`, `.tran`, `.ac`, `.noise`, where it has no noise, and the analyses built on them.
-Analyses of periodic states refuse it, because it remembers when it switched. `snsave` refuses it for the same reason.
+`.probe i(b1)` measures the current into every node; that of the pin is `i(b1:n3)`. With `power=on` the supply is inside the buffer, so its node takes no current.
+The element works in `.op`, `.dc`, `.tran`, `.ac`, `.noise`, where it has no noise, and the analyses built on them.
+Analyses of periodic states refuse it, because it remembers when it switched. `snsave` and `.sens` refuse it for the same reason.
 
 ## How it switches
 
-The output is two current sources, one to each rail, whose tables are multiplied by shares between 0 and 1, and `C_comp` at the die. Two waveforms at
+The output is two current sources, one to each rail, whose tables are multiplied by shares, which are 0 or 1 at rest, and `C_comp` at the die. Two waveforms at
 different loads are two equations at each moment, which give both shares. This is the method that A. Muranyi and B. Ross have described at the IBIS Summits
 of 2006 and 2015. Between the points of a table the curve is smooth and never overshoots.
 
 - With one waveform, or `[Ramp]` alone, one half takes what the other one gives up. The currents at both ends of the edge are still those of the tables, but the
   time between them is a guess, and a chip that waits before it switches does not wait here.
+- Beyond a table its last line goes on. Only a clamp stays at its last current on the side where it blocks: the standard ends the table of the clamp to the supply
+  at the supply, and an input takes no more current below that.
+- During an edge a share can be a little below zero, which stands for charge that the chip pushes into its pin. With `power=off`, or without `C_comp`, the least
+  is zero, since the voltage at the inductance of a supply would otherwise grow without end. The waveforms of the file then come back with 3 % instead of 1 %.
+- Values that the file does not have for a corner, `NA`, are the typical ones, with a warning.
 - If a waveform does not end where the tables end, there is a warning. The shares of the end are those of the tables.
 - An edge that begins before the last one has ended starts from where the output is, once its own delay is over. A file says nothing about this case. So
   pulses shorter than the edges are only a rough picture.
