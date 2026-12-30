@@ -123,6 +123,7 @@ A slope is the time between the thresholds divided by `derate`. The input ramp o
 `C V² / 2` at both edges; `.energy load=both` does the same. The energy of the falling edge is then negative for large loads. The sum of both edges does not depend on the choice.
 
 What an input edge drives into the cell is not in `internal_power`, as programs count it with the capacitance of the pin. Edges of an input that switch no output have a table at this input.
+In the states in which they do switch one, this input has zeros, because the energy is in the table of the output.
 If several outputs switch at once, each gets the same share.
 
 ## Options

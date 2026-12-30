@@ -87,8 +87,7 @@ pub(super) fn library(
     sizes: &BTreeSet<usize>,
     constraints: usize,
 ) -> Group {
-    let mut library = Group { name: "library".to_owned(), ..Group::default() };
-    library.arguments.push(Value::word(header.name));
+    let mut library = Group::new("library", header.name);
     library.set("comment", Value::quoted(header.comment.as_str()));
     library.set("delay_model", Value::word("table_lookup"));
     for (name, unit) in [
@@ -126,7 +125,7 @@ pub(super) fn library(
         library.set(name, number(0.0));
     }
     for supply in header.supplies {
-        library.list("voltage_map", vec![Value::word(&*supply.name), number(supply.volts)]);
+        library.list("voltage_map", vec![Value::quoted(&*supply.name), number(supply.volts)]);
     }
     let mut conditions = Group::new("operating_conditions", header.conditions);
     conditions.set("process", number(1.0));
@@ -166,6 +165,13 @@ struct Arc<'a> {
     when: Option<String>,
     rise: Vec<&'a Measured>,
     fall: Vec<&'a Measured>,
+}
+
+/// All events of these groups in one for any state.
+fn together<'a>(groups: &[Arc<'a>]) -> Arc<'a> {
+    let rise = groups.iter().flat_map(|group| group.rise.iter().copied()).collect();
+    let fall = groups.iter().flat_map(|group| group.fall.iter().copied()).collect();
+    Arc { when: None, rise, fall }
 }
 
 fn mean(values: impl Iterator<Item = f64>) -> f64 {
@@ -278,7 +284,7 @@ impl Job<'_> {
         }
         pin.set("max_transition", number(self.largest_slope() * NANO));
         limits.into_iter().for_each(|limit| pin.push(limit));
-        for arc in self.arcs(&readings.quiet, at) {
+        for arc in self.hidden(readings, at) {
             let mut power = Group::new("internal_power", "");
             if let Some(when) = &arc.when {
                 power.set("when", Value::quoted(when.as_str()));
@@ -287,6 +293,24 @@ impl Job<'_> {
             pin.push(power);
         }
         pin
+    }
+
+    /// The events of an input for the energies that count at it: none if each switches an output.
+    /// If only some do, every state has its group, those with zeros too, because tools add a group
+    /// without `when` to the energy of the output in each state that has none of its own.
+    fn hidden<'a>(&self, readings: &'a Readings, input: usize) -> Vec<Arc<'a>> {
+        let own = |own: &&Measured| own.event.input == input;
+        if !readings.quiet.iter().any(|event| own(&event)) {
+            return Vec::new();
+        }
+        let is_quiet = !readings.active.iter().any(|event| own(&event));
+        let mut arcs = self.states(readings.quiet.iter().chain(&readings.active).filter(own));
+        if arcs.len() > 1 || !is_quiet {
+            arcs.insert(0, together(&self.states(readings.quiet.iter().filter(own))));
+        } else {
+            arcs.iter_mut().for_each(|arc| arc.when = None);
+        }
+        arcs
     }
 
     pub(super) fn largest_slope(&self) -> f64 {
@@ -355,35 +379,37 @@ impl Job<'_> {
         before.0
     }
 
-    /// The events of one input: a group for each state of the other pins if there are several,
-    /// and one for all.
+    /// The events of one input that switch an output: a group for each state of the other pins if
+    /// there are several, and one for all.
     fn arcs<'a>(&self, measured: &'a [Measured], input: usize) -> Vec<Arc<'a>> {
-        let model = &self.cell.model;
-        let mut all = Arc { when: None, rise: Vec::new(), fall: Vec::new() };
+        let mut groups = self.states(measured.iter().filter(|own| own.event.input == input));
+        if groups.is_empty() {
+            return groups;
+        }
+        let all = together(&groups);
+        // Of the arcs of a clock only the worst is of use.
+        if groups.len() == 1 || self.cell.model.storage.is_some() {
+            groups.clear();
+        }
+        groups.insert(0, all);
+        groups
+    }
+
+    /// A group for each state of the pins other than the one that changes.
+    fn states<'a>(&self, measured: impl Iterator<Item = &'a Measured>) -> Vec<Arc<'a>> {
         let mut groups: Vec<Arc<'a>> = Vec::new();
-        for own in measured.iter().filter(|own| own.event.input == input) {
+        for own in measured {
             // Of a pair of events, there and back, the lower situation gives the name.
             let event = own.event;
             let low = if event.rises() { event.before } else { event.after };
-            let when = Some(model.state(low, Some(input), true));
+            let when = Some(self.cell.model.state(low, Some(event.input), true));
             let at = groups.iter().position(|group| group.when == when).unwrap_or_else(|| {
                 groups.push(Arc { when, rise: Vec::new(), fall: Vec::new() });
                 groups.len() - 1
             });
-            for arc in [&mut groups[at], &mut all] {
-                if event.rises() { arc.rise.push(own) } else { arc.fall.push(own) }
-            }
+            let group = &mut groups[at];
+            if event.rises() { group.rise.push(own) } else { group.fall.push(own) }
         }
-        if groups.is_empty() {
-            return Vec::new();
-        }
-        // Of the arcs of a clock only the worst is of use.
-        let has_output = groups.iter().flat_map(|group| group.rise.iter().chain(&group.fall));
-        let has_output = has_output.clone().any(|own| model.changes(own.event).contains(&true));
-        if groups.len() == 1 || (model.storage.is_some() && has_output) {
-            groups.clear();
-        }
-        groups.insert(0, all);
         groups
     }
 
@@ -462,7 +488,8 @@ impl Job<'_> {
         }
     }
 
-    /// The mean energy at each point: for the edges of an output, or those of the input itself.
+    /// The mean energy at each point: for the edges of an output, or those of the input itself,
+    /// which has none where the energy counts at an output.
     fn energies(&self, group: &mut Group, arc: &Arc<'_>, output: Option<usize>) {
         let model = &self.cell.model;
         let loads = if output.is_some() { &self.cell.loads[..] } else { &[] };
@@ -475,8 +502,19 @@ impl Job<'_> {
                 Some(output) => model.levels(own.event.after)[output] == Some(level),
                 None => own.event.rises() == level,
             };
-            let own: Vec<&&Measured> = arc.rise.iter().chain(&arc.fall).filter(is_own).collect();
+            let mut own: Vec<&&Measured> =
+                arc.rise.iter().chain(&arc.fall).filter(is_own).collect();
             if own.is_empty() {
+                continue;
+            }
+            if output.is_none() {
+                own.retain(|own| !model.changes(own.event).contains(&true));
+            }
+            if own.is_empty() {
+                let mut zero = Group::new(&format!("{edge}_power"), "");
+                zero.arguments.push(Value::word("scalar"));
+                zero.list("values", vec![row([0.0])]);
+                group.push(zero);
                 continue;
             }
             let points = 0..self.slopes.len() * loads.len().max(1);

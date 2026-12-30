@@ -207,15 +207,23 @@ type Out = BufWriter<File>;
 
 /// Opens a file for writing, unless it is one that was read.
 pub(crate) fn create(path: &Path, inputs: &[&Path]) -> Result<Out, Failure> {
-    let shown = path.display();
+    refuse_input(path, inputs)?;
+    File::create(path).map(BufWriter::new).map_err(|error| unwritable(path, &error))
+}
+
+/// No output may go to a file that was read.
+pub(crate) fn refuse_input(path: &Path, inputs: &[&Path]) -> Result<(), Failure> {
     if inputs.iter().any(|input| same_file(path, input)) {
+        let shown = path.display();
         return Err(Failure::usage(format!(
             "writing `{shown}` would destroy a file that was read"
         )));
     }
-    let file = File::create(path);
-    file.map(BufWriter::new)
-        .map_err(|error| Failure::usage(format!("cannot write `{shown}`: {error}")))
+    Ok(())
+}
+
+pub(crate) fn unwritable(path: &Path, error: &std::io::Error) -> Failure {
+    Failure::usage(format!("cannot write `{}`: {error}", path.display()))
 }
 
 fn run(

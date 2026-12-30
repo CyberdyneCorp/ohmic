@@ -1,7 +1,8 @@
 //! `ohmic characterize`.
 
+use std::fs::OpenOptions;
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use clap::Args;
 use ohmic_base::{CancelToken, SimError};
@@ -12,7 +13,7 @@ use crate::commands::{counted, stop_on_interrupt, unreadable};
 use crate::console::Console;
 use crate::failure::{Failure, INVALID, SIMULATION, SUCCESS};
 use crate::startup;
-use crate::verify::create;
+use crate::verify::{create, refuse_input, unwritable};
 
 #[derive(Debug, Args)]
 pub(crate) struct CharacterizeArgs {
@@ -56,9 +57,10 @@ pub(crate) fn characterize(args: &CharacterizeArgs, console: &mut Console) -> Re
         console.note(&format!("`{}` was not run: {errors}, {warnings}", path.display()));
         return Err(Failure::reported(INVALID));
     };
-    // A file that cannot be written should not take an hour to find.
     let inputs: Vec<_> = found.sources.iter().map(|source| source.path.as_path()).collect();
-    let file = args.output.as_ref().map(|path| create(path, &inputs)).transpose()?;
+    if let Some(path) = &args.output {
+        check_output(path, &inputs)?;
+    }
     let cancel = CancelToken::default();
     stop_on_interrupt(&cancel)?;
     let watch = |cell: &CellDone<'_>| {
@@ -73,12 +75,25 @@ pub(crate) fn characterize(args: &CharacterizeArgs, console: &mut Console) -> Re
     for note in &outcome.notes {
         console.warning_once("", note);
     }
-    match file {
-        Some(mut file) => {
+    match &args.output {
+        Some(path) => {
+            let mut file = create(path, &inputs)?;
             write!(file, "{}", outcome.library)?;
             file.flush()?;
         }
         None => write!(std::io::stdout(), "{}", outcome.library)?,
     }
     Ok(if console.strict_failure() { SIMULATION } else { SUCCESS })
+}
+
+/// A file that cannot be written should not take an hour to find. What is in it stays until there
+/// is something new, and a new one does not stay behind empty.
+fn check_output(path: &Path, inputs: &[&Path]) -> Result<(), Failure> {
+    if path.exists() {
+        refuse_input(path, inputs)?;
+        let file = OpenOptions::new().append(true).open(path);
+        return file.map(drop).map_err(|error| unwritable(path, &error));
+    }
+    drop(create(path, inputs)?);
+    std::fs::remove_file(path).map_err(|error| unwritable(path, &error))
 }

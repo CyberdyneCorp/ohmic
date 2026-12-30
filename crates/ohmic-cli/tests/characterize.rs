@@ -107,6 +107,14 @@ fn mistakes_have_their_exit_codes() {
     let (code, out, err) = with("wrong.char", ".cell INV out Y=\"A\"");
     assert_eq!((code, out.as_str()), (1, ""), "{err}");
     assert!(err.contains("INV") && err.contains('Y'), "{err}");
+    // What was in the output stays, and no empty file is left.
+    let (kept, none) = (file("kept.lib", "precious"), scratch("none.lib"));
+    for output in [&kept, &none.display().to_string()] {
+        let wrong = scratch("wrong.char").display().to_string();
+        assert_eq!(ohmic(&["characterize", &wrong, "-o", output]).0, 1);
+    }
+    assert_eq!(std::fs::read_to_string(kept).unwrap(), "precious");
+    assert!(!none.exists());
     for (name, text, message) in [
         ("ccs.char", ".ccs\n.cell INV out Y=\"!A\"", "not supported"),
         ("pin.char", ".cell NAND2 out Y=\"!A\"", "`b`"),

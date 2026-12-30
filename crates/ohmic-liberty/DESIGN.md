@@ -38,7 +38,8 @@ Every pin of the `.subckt` must be a supply, an input or an output, so a forgott
 to another situation: this is an **event**. The model says for each event which outputs change. Everything follows from the list of events:
 
 - An event that changes an output gives a delay, a slope and an energy to the arc from this input to this output. Its `when` is the state of the other inputs.
-- An event that changes no output gives an energy to the input pin.
+- An event that changes no output gives an energy to the input pin. If other events of this input change one, the pin has a group with zeros for their states, as in the files of IHP: a group
+  without `when` stands for all states that have none of their own, and tools would count it in addition to the energy of the output.
 - Every situation gives a leakage.
 - For a flip-flop or a latch, the stored bit follows the usual rules of `clocked_on`, `next_state`, `enable`, `data_in`, `clear` and `preset`.
 

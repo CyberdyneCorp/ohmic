@@ -5,6 +5,7 @@ mod common;
 
 use common::*;
 use ohmic_liberty::characterize::Selection;
+use ohmic_liberty::format::Group;
 
 /// The time constant of the output in nanoseconds for both loads, with so many switches in series.
 fn constants(switches: f64) -> [f64; 2] {
@@ -68,10 +69,20 @@ fn each_input_of_a_nand_has_its_arc() {
         let rise = twice(constants(1.0).map(|time| time * 2.0_f64.ln()));
         assert_near(&values(arc, "cell_rise"), &rise, 5e-3);
     }
-    // An input alone changes nothing while the other one is low.
+    // An input alone changes nothing while the other one is low. While that is high, the energy
+    // counts at the output, and not once more at the input.
     let quiet = pin(&cell, "A");
-    let power = quiet.groups("internal_power").next().unwrap();
-    assert_eq!(values(power, "rise_power").len(), 2);
+    let powers: Vec<_> = quiet
+        .groups("internal_power")
+        .map(|power| (power.text("when"), values(power, "rise_power"), values(power, "fall_power")))
+        .collect();
+    let states: Vec<_> = powers.iter().map(|(when, ..)| *when).collect();
+    assert_eq!(states, [None, Some("!B"), Some("B")]);
+    assert_eq!((powers[0].1.len(), &powers[0].1), (2, &powers[1].1));
+    assert_eq!((&powers[2].1[..], &powers[2].2[..]), (&[0.0][..], &[0.0][..]));
+    // Every edge of an inverter switches its output.
+    let inverter = self::cell(".cell INV out Y=\"!A\"\n");
+    assert_eq!(pin(&inverter, "A").groups("internal_power").count(), 0);
 }
 
 #[test]
@@ -154,6 +165,11 @@ fn a_corner_can_change_supplies() {
     assert_eq!(outcome.library.number("nom_voltage"), Ok(Some(2.0)));
     assert_eq!(outcome.library.number("nom_temperature"), Ok(Some(85.0)));
     assert_eq!(outcome.library.text("default_operating_conditions"), Some("high"));
+    // Any name must give a file that can be read.
+    let text = format!("{HEAD}.corner \"hot (1)\" temper=85\n.cell INV out Y=\"!A\"\n");
+    let library = characterize(CELLS, &text, &Selection::default(), 1).unwrap().library;
+    let library = Group::parse(&library.to_string()).unwrap();
+    assert_eq!(library.first_argument(), "INV_hot (1)");
 }
 
 #[test]
