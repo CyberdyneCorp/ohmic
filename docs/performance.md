@@ -202,8 +202,8 @@ RustSpice reads none of these circuits. Modules in Verilog are not among them, a
 
 ## Parasitics of a layout
 
-Chains of inverters of level 1, ten to a chain, whose wires are lines of 20 resistors with a capacitor at each node and to the wire beside it. `.tran 2p 0.5n`,
-one run each on a shared machine with other work, wall time and peak memory of the whole program. ngspice 47 reads the same netlist.
+Chains of inverters of level 1, ten to a chain, whose wires are lines of 20 resistors with a capacitor at each node, and at about half of them one to the wire beside. `.tran 2p 0.5n`,
+one run each on a shared machine with other work, wall time and peak memory of the whole program. ngspice 47 reads the same netlist. The row with SPEF has 1047, 10 640 and 106 593 parts, and ngspice cannot read that file.
 
 | Resistors and capacitors | 971 | 9880 | 98 993 |
 | --- | ---: | ---: | ---: |
@@ -218,7 +218,7 @@ one run each on a shared machine with other work, wall time and peak memory of t
 `rcfreq=20g` leaves 49 % of the parts and `rcfreq=2g` 21 %, both with the usual bound of 5 %. The delay of five inverters is 107.900 ps in full,
 107.909 ps with the first and 108.087 ps with the second: 0.01 % and 0.17 % more.
 
-Ohmic is slower than ngspice in none of these, but takes 2.5 times the memory. Of 135 samples of the stack in the full run with 98 993 parts, 52 % are in the
+On the same netlist Ohmic is faster than ngspice with KLU at each size, 4 times at the largest, but takes 2.5 times the memory there. Of 135 samples of the stack in the full run with 98 993 parts, 52 % are in the
 factorisation of the matrix, 8 % in the solution with its factors, 20 % in the evaluation of devices and 4 % in loading. The operating point takes 23 % of the
 time. The file in SPEF has 7600 resistors more, of 1 milliohm between each wire and its pins. Beside the others, of 2 to 40 ohm, they make some
 factorisations go on in extended precision, which takes 7 % of that run, and new orders of the pivots another part.
