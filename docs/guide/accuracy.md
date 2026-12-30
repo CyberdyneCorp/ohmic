@@ -72,7 +72,7 @@ ngspice. Each excess is a warning with the device, the value, the rating and the
 - Such a leakage can be all that holds a node, for example the source of a cut-off transistor. Behind a resistance of
   1 mΩ it vanishes in the rounding errors of ordinary numbers. Ohmic then solves the equations with twice the digits, so
   that the voltage is right however small the resistance is, and however large the currents around it are. This takes
-  longer, but only in circuits that need it. Analyses check whether they need them.
+  several times as long, but only in circuits that need it. Analyses check whether they need them.
   `.pz` cannot use them, and gives a warning instead.
 - `.pss` solves its time steps in the same way, but charges have ordinary digits, and `.hb` uses more digits for the operating
   point only. Both estimate what the rounding errors of all currents and charges do to the result. Where this is more than
@@ -422,6 +422,8 @@ not evaluated again in a time step. Its currents and charges go on along their d
   then at most a hundredth of `reltol` of a current that follows its voltage exponentially, and less for others.
 - **Where:** in `.tran`, and while `.pss` lets the circuit settle, for a kind of transistor of which the circuit has at least 64. In smaller circuits the option changes nothing, and operating points, sweeps and
   small-signal analyses evaluate everything.
+  None rests while the equations need twice the digits.
+- **What it saves:** a quarter of the time or less in logic that is mostly at work, and more than half where most of it waits: see [the measurements](../performance.md#a-counter-in-sky130). No circuit measured there is slower with it.
 - **How much it changes:** in rows of NAND gates with 2000 and 4000 transistors of BSIM4 the voltages with and without it differ by up to 4 µV and the supply current by up to
   0.02 % of its range. The time steps, whose error `reltol` allows, are off by up to 8 % in the same current.
 - **To turn it off:** `.options bypass=0`.

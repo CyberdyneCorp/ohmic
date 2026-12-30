@@ -248,8 +248,61 @@ Tried and dropped:
 - **Nested dissection for meshes.** It gave a quarter more entries than the present order on a grid of 100 x 100 and a fifth more on one of 200 x 200.
 - **Several threads for simple devices.** A transistor of level 1 takes about 70 ns, less than handing it to another thread.
 
+The round after this one looked at [a counter in SKY130](#a-counter-in-sky130). Its benchmark is `bsim4_extracted`: 960 transistors of BSIM4 with 16 cards for each polarity,
+wires of small resistors, rows that switch once, and nodes that only leakage holds. With the machine nearly idle (load average 1 to 3), the median of 5 runs in turn, spread up to 16 %,
+"Before" being the version before both rounds:
+
+| Circuit | Before | Ohmic | ngspice 47, Sparse | ngspice 47, KLU |
+| --- | ---: | ---: | ---: | ---: |
+| Cells with extracted wires | 5.18 s, 51 MiB | 0.65 s, 39 MiB | 1.09 s, 21 MiB | 0.89 s, 24 MiB |
+| 2000 transistors at work | 1.11 s, 43 MiB | 1.02 s, 39 MiB | 1.37 s, 23 MiB | 1.27 s, 28 MiB |
+| 4000 transistors, most at rest | 2.27 s, 69 MiB | 0.93 s, 63 MiB | 3.10 s, 36 MiB | 2.36 s, 46 MiB |
+
 What is still slower or larger than in ngspice: memory, 1.3 to 1.6 times that of ngspice with KLU here. Most of the peak on the wires is the netlist while it is loaded. The loading itself grows in proportion to the
 netlist. The small circuits on which ngspice is faster are [above](#one-thread-default-tolerances).
+
+## A counter in SKY130
+
+An 8-bit counter of 72 cells with its extracted wires as a flat netlist: 630 transistors of BSIM4 in 11 sizes, which Ohmic evaluates as one batch. The models are those of the PDK and are not part of this repository.
+Seconds for the analyses alone, without loading, on one core of a Core i9-12900H; medians of 3 runs in turn at 3 ns, and of 2 at 22 ns, load average 5 to 15:
+
+| | Before | First round | Ohmic | ngspice 47, Sparse |
+| --- | ---: | ---: | ---: | ---: |
+| 3 ns, 622 steps | 7.8 s | 10.8 s | 0.55 s | 1.15 s |
+| 22 ns, 4560 steps | not in turn | not measured | 8.4 s | 12.6 s |
+| Equations | 3714 | 3714 | 2454 | 2454 |
+| Iterations, 3 ns | 1135 | 1644 | 1107 | 1391 |
+
+An earlier single run of the 22 ns, with more other work on the machine, took 143 s before and 13.4 s now. The whole program needs 1.0 s for the 3 ns. ngspice needs 13 to 22 s of processor time, most of it to load the PDK.
+
+Where the time went, and what changed:
+
+- **Three quarters of the time was arithmetic with twice the digits.** The cards have `tnoimod=1`, for which every transistor had two more nodes behind 1 mΩ. Beside
+  nodes that only leakage holds, ordinary digits are then too few, and the whole analysis went on with twice as many. Only noise needs these nodes, so a netlist without an analysis of noise has none.
+- **Transistors at rest made it slower**, by 45 % more iterations. With twice the digits the equations are added up from all transistors anew, but the test for convergence
+  saw the continued currents, so the two never agreed. Now no transistor rests while more digits are needed.
+- **The check of the digits** solves once more instead of factoring a second matrix. This takes a quarter off analyses that do need the digits.
+- **One pass over the resting transistors** instead of two takes a tenth off circuits with many of them.
+
+Of an iteration without resting transistors, 0.56 ms, the models of BSIM4 now take about two thirds (0.6 µs for each transistor; loading all devices in ngspice takes 0.75 µs for each), factoring 16 %,
+solving 5 %, and the tests of convergence, step errors and results the rest. These are shares of samples, good to a few per cent.
+
+Transistors at rest against `bypass=0`, the least time of 3 to 5 runs in turn, on a machine with much other work:
+
+| Circuit | At rest | `bypass=0` | Iterations |
+| --- | ---: | ---: | ---: |
+| Counter in SKY130, 3 ns | 0.81 s | 1.00 s | 1107, 1135 |
+| 22 ns | 7.2 s | 9.4 s | 13,209, 13,933 |
+| `bsim4_extracted` | 1.70 s | 2.58 s | 990, 999 |
+| `bsim4_cells_busy` | 2.44 s | 2.52 s | 680, 691 |
+| `bsim4_cells_resting` | 2.37 s | 5.76 s | 680, 691 |
+| `bsim4_chain_40` | 0.15 s | 0.30 s | 1945, 1961 |
+
+What remains:
+
+- **With `.noise` in the same netlist** the nodes are there for `.tran`, too, and the 3 ns take 4.6 s (6.6 s before). Put the noise into a netlist of its own.
+- **The same counter in IHP SG13G2** has transistors of PSP103 in Verilog-A, which never rest. Its 3 ns take 3.9 s, as before, and 2.4 s in ngspice, where the model is compiled. Some 60 % of
+  this is the interpreter of Verilog-A.
 
 ## Parasitics of a layout
 

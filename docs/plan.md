@@ -96,7 +96,7 @@ tries an order of the columns that suits any pivots, and takes it only if it has
 node has a path to ground is added up and factored again with numbers of twice the digits, and so is the residual. The
 same happens if a trial shows that rounding decides a voltage: once per operating point, every 16 matrices of a
 transient, and whenever the frequency has doubled. An answer that changes with the last digit of the device values is
-refused even then.
+refused even then. Meanwhile no transistor rests: the residual with more digits and the test for convergence have to see the same currents.
 
 **"Fully in Rust".** No C, C++ or Fortran is compiled or linked by our build. Models in Verilog-A become
 programs that Ohmic interprets, never machine code from outside.

@@ -38,10 +38,14 @@ the crates. All crates have the same version.
 - Large circuits need less time and memory, see [the measurements](docs/performance.md#large-circuits). Files that `snsave` wrote before are of another version, and `snload` says so.
 - For programs in Rust: `ohmic_engine::run` takes `&Circuit`. `Session::deck` is no longer `const`, because points share the netlist until one changes it.
   `ElementKind::VoltageSource` and `CurrentSource` hold a `Box`. A `DeviceModel` that takes long can be evaluated on several threads: `is_slow`, `record` and `can_rest`.
+- For programs in Rust: a circuit made from a netlist without an analysis of noise may lack parts that only noise needs. `Options::with_noise` says so to devices, `DeviceModel::lacks_noise` and
+  `DeviceBatch::lacks_noise` to the engine, which then refuses such an analysis. `AnalysisSpec::has_noise` tells which ones these are.
 
 ### Fixed
 
 - An error in one element no longer gives further errors about the couplings of its coils.
+- BSIM4 with `tnoimod=1`, as in SKY130, has the two nodes for its noise only in netlists with an analysis of noise. With them many transient analyses ran with twice the digits: a counter of 72 cells now takes a fourteenth of
+  the time, see [the measurements](docs/performance.md#a-counter-in-sky130).
 
 ## 0.2.0
 
