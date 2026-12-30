@@ -247,11 +247,13 @@ impl Elaborator {
         let mut parameters = self.scopes.evaluate_all(top);
         parameters.extend(self.scopes.temperature.map(|value| (TEMPERATURE.to_owned(), value)));
         self.transient = self.transient_times(top, &active);
-        let has_probes = active.iter().any(|statement| {
-            matches!(statement, Statement::Command(command) if command.name.text == "probe")
-        });
-        self.follows_ports = has_probes || self.scopes.context.terminal_currents;
-        self.check_shrink(start);
+        let has = |name: &str| {
+            active.iter().any(|statement| {
+                matches!(statement, Statement::Command(command) if command.name.text == name)
+            })
+        };
+        self.follows_ports = has("probe") || self.scopes.context.terminal_currents;
+        self.check_shrink(has("sens"), start);
         self.statements(top, &active);
         self.finish_laying();
         self.finish_waiting();

@@ -14,7 +14,7 @@ use std::ops::Range;
 
 use ohmic_base::{Diagnostic, SourceId, parse_number};
 
-use crate::network::{Branch, Network, PinKind};
+use crate::network::{Branch, Network, NodeId, PinKind};
 use crate::text::{Reader, plain};
 use crate::{MALFORMED, UNSUPPORTED};
 
@@ -39,10 +39,12 @@ struct Dspf {
     reader: Reader,
     /// The net whose parts are being read.
     net: Option<usize>,
+    /// The capacitance that the file gives for each net.
+    totals: Vec<f64>,
 }
 
 pub(crate) fn read(text: &str, source: SourceId) -> (Network, Vec<Diagnostic>) {
-    let mut dspf = Dspf { reader: Reader::new(text, source), net: None };
+    let mut dspf = Dspf { reader: Reader::new(text, source), net: None, totals: Vec::new() };
     let mut statement: Vec<Word<'_>> = Vec::new();
     let mut offset = 0;
     for line in text.split_inclusive('\n') {
@@ -75,6 +77,7 @@ pub(crate) fn read(text: &str, source: SourceId) -> (Network, Vec<Diagnostic>) {
     }
     dspf.statement(&statement);
     dspf.reader.network.assign_the_rest();
+    dspf.add_totals();
     (dspf.reader.network, dspf.reader.messages)
 }
 
@@ -141,6 +144,12 @@ impl Dspf {
             ("net", [(name, place), ..]) => {
                 let node = self.reader.node(name, place.clone());
                 self.net = Some(self.reader.net(node, place.clone()));
+                let total = rest.get(1).map_or(Some(0.0), |(text, _)| parse_number(text));
+                if total.is_none() {
+                    let message = "this capacitance of a net is no number, and has no effect";
+                    self.reader.warn(message, rest[1].1.clone());
+                }
+                self.totals.push(total.unwrap_or_default());
             }
             ("p", [(name, place), ..]) => {
                 if let Some(net) = self.current(at) {
@@ -173,6 +182,23 @@ impl Dspf {
             _ => {
                 let message = format!("`*|{keyword}` is not known and left out");
                 self.reader.warn(message, at.clone());
+            }
+        }
+    }
+
+    /// A net without any capacitor may say no more than its total capacitance.
+    fn add_totals(&mut self) {
+        let network = &mut self.reader.network;
+        let mut has_capacitor = vec![false; network.nets.len()];
+        for end in network.capacitors.iter().flat_map(|branch| branch.ends) {
+            if let Some(net) = network.net_of(end) {
+                has_capacitor[net] = true;
+            }
+        }
+        for (net, value) in self.totals.iter().copied().enumerate() {
+            if !has_capacitor[net] && value != 0.0 {
+                let ends = [network.nets[net].node, NodeId::GROUND];
+                network.capacitors.push(Branch { ends, value });
             }
         }
     }

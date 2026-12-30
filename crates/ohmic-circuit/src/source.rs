@@ -229,6 +229,7 @@ pub(crate) fn read(
         open: Vec::new(),
         includes: 0,
         statements: 0,
+        depth: 0,
         calls: Vec::new(),
         library: None,
         replaced: sections,
@@ -258,6 +259,8 @@ struct Reader<'a> {
     includes: usize,
     /// Statements in the netlist and in every `.alter` block.
     statements: usize,
+    /// How many `.subckt` and `.if` are open.
+    depth: usize,
     /// The file and the section of every `.lib` outside other libraries.
     calls: Vec<(usize, Option<String>)>,
     /// The one being read.
@@ -416,6 +419,13 @@ impl Reader<'_> {
                     }
                     _ => {
                         self.statements += 1;
+                        match keyword.as_str() {
+                            ".subckt" | ".macro" | ".if" => self.depth += 1,
+                            ".ends" | ".eom" | ".endif" => {
+                                self.depth = self.depth.saturating_sub(1);
+                            }
+                            _ => {}
+                        }
                         let place = Place { file, card: index, library: self.library };
                         self.places().push(place);
                     }
@@ -680,6 +690,11 @@ impl Reader<'_> {
         };
         if !self.sources.blocks.is_empty() {
             let message = "`.parasitics` cannot change in `.alter`; move it above";
+            return self.error(code::BAD_COMMAND, message, whole);
+        }
+        if self.depth > 0 {
+            let message = "`.parasitics` belongs in the main circuit, not in `.subckt` or `.if`; \
+                           `instance=name` lays a file on an instance";
             return self.error(code::BAD_COMMAND, message, whole);
         }
         let (mut instance, mut corner) = (None, None);

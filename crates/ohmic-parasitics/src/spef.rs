@@ -53,6 +53,8 @@ const SAME: f64 = 0.01;
 struct Word<'a> {
     text: &'a str,
     at: Range<usize>,
+    /// Whether it is the first one of its line.
+    begins_line: bool,
 }
 
 impl Word<'_> {
@@ -64,6 +66,7 @@ impl Word<'_> {
 }
 
 /// The words of a text, without comments.
+#[derive(Clone)]
 struct Words<'a> {
     text: &'a str,
     at: usize,
@@ -73,6 +76,7 @@ impl<'a> Iterator for Words<'a> {
     type Item = Word<'a>;
 
     fn next(&mut self) -> Option<Word<'a>> {
+        let before = self.at;
         loop {
             let rest = &self.text[self.at..];
             self.at += rest.len() - rest.trim_start().len();
@@ -93,7 +97,8 @@ impl<'a> Iterator for Words<'a> {
             None => rest.find(char::is_whitespace).unwrap_or(rest.len()),
         };
         self.at += length;
-        (length > 0).then(|| Word { text: &rest[..length], at: start..self.at })
+        let begins_line = self.text[before..start].contains('\n');
+        (length > 0).then(|| Word { text: &rest[..length], at: start..self.at, begins_line })
     }
 }
 
@@ -478,15 +483,23 @@ impl<'a> Spef<'a> {
         }
     }
 
+    /// Whether the next word is a value and ends its line. What stands before it is a node then,
+    /// also when it looks like a number, as `0` or a net of SPICE called `3` do.
+    fn is_last_of_line(&self) -> bool {
+        let mut rest = self.words.clone();
+        rest.next().is_some_and(|word| !word.begins_line && word.keyword().is_none())
+            && rest.next().is_none_or(|word| word.begins_line || word.keyword().is_some())
+    }
+
     fn capacitors(&mut self, net: usize) {
         while !self.reader.stopped
             && let Some(id) = self.words.next_if(|word| word.keyword().is_none())
         {
             let Some(first) = self.value(&id, "a node and a value") else { return };
             let Some(second) = self.value(&id, "a node and a value") else { return };
-            // Names do not begin with a digit.
             let is_value =
-                second.text.starts_with(|c: char| c.is_ascii_digit() || "+-.".contains(c));
+                second.text.starts_with(|c: char| c.is_ascii_digit() || "+-.".contains(c))
+                    && !self.is_last_of_line();
             let start = first.at.start;
             let (other, value) = if is_value {
                 (None, second)

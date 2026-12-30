@@ -178,9 +178,13 @@ impl Elaborator {
         };
         let before = parts.len();
         // What a statement names stays as it is.
-        let (named, parts): (Vec<_>, Vec<_>) =
-            parts.into_iter().partition(|part| is_named(&part.name));
         let names = std::mem::take(&mut self.shrink.names);
+        let is_named_node =
+            |end: &u32| (*end as usize).checked_sub(1).is_some_and(|index| is_named(&names[index]));
+        // A capacitor of 0 F can be all that a named node has.
+        let (named, parts): (Vec<_>, Vec<_>) = parts.into_iter().partition(|part| {
+            is_named(&part.name) || part.value == 0.0 && part.ends.iter().any(is_named_node)
+        });
         let mut keep = vec![true];
         keep.extend(names.iter().map(|name| self.nodes.contains_key(name) || is_named(name)));
         for end in named.iter().flat_map(|part| part.ends) {
@@ -281,14 +285,26 @@ impl Elaborator {
     }
 
     /// Turns the reduction off where it would change what was asked for.
-    pub(crate) fn check_shrink(&mut self, span: ohmic_base::Span) {
-        if self.shrink.is_on() && self.follows_ports {
-            let message = "`rcfreq` has no effect together with `.probe`, which needs the current \
-                           of every element";
+    pub(crate) fn check_shrink(&mut self, has_sensitivity: bool, span: ohmic_base::Span) {
+        let mut first_words =
+            self.shrink.script.iter().filter_map(|line| line.split_whitespace().next());
+        let has_sensitivity =
+            has_sensitivity || first_words.any(|word| word.eq_ignore_ascii_case("sens"));
+        let reason = if self.follows_ports {
+            Some("`.probe`, which needs the current of every element")
+        } else if has_sensitivity {
+            Some("`.sens`, which has a result for every element")
+        } else if self.additions.has_shunts() {
+            Some("`rshunt` and `cshunt`, which add to every node")
+        } else {
+            None
+        };
+        if let Some(reason) = reason.filter(|_| self.shrink.is_on()) {
+            let message = format!("`rcfreq` has no effect together with {reason}");
             self.scopes.warn(code::OPTION_IGNORED, message, span);
             self.shrink.frequency = None;
         }
-        if self.shrink.error.is_some() && self.shrink.frequency.is_none() && !self.follows_ports {
+        if self.shrink.error.is_some() && self.shrink.frequency.is_none() && reason.is_none() {
             let message = "`rcerror` has no effect without `rcfreq`, the highest frequency";
             self.scopes.warn(code::OPTION_IGNORED, message, span);
         }

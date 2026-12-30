@@ -163,6 +163,33 @@ fn a_net_without_details_has_its_total_capacitance() {
     assert_eq!(listed(&good(text, Corner::Typical)), ["c 0 a 3.000000e-12"]);
 }
 
+/// Nets of SPICE are often called `3`, and some files write the node `0`. Such a word before the
+/// last value of a line is a node.
+#[test]
+fn nodes_can_look_like_numbers() {
+    let text = "*SPEF \"x\"\n*C_UNIT 1 FF\n*D_NET 2 12\n*CAP\n1 2:1 0 5 // five\n2 2:1 3:1 7\n\
+                3 2:1 1:2:3 *SC 1:0.5\n*END\n";
+    let (network, messages) = read(text, SourceId(0), Corner::Typical);
+    assert_eq!(messages.len(), 1, "{messages:?}");
+    let expected = ["c 0 2:1 2.000000e-15", "c 0 2:1 5.000000e-15", "c 2:1 3:1 7.000000e-15"];
+    assert_eq!(listed(&network), expected);
+    // Several entries on one line.
+    let text = "*SPEF \"x\"\n*C_UNIT 1 FF\n*D_NET a 3\n*CAP\n1 a 1 2 a:1 2\n*END\n";
+    let expected = ["c 0 a 1.000000e-15", "c 0 a:1 2.000000e-15"];
+    assert_eq!(listed(&good(text, Corner::Typical)), expected);
+}
+
+/// The total of a net counts where no capacitor stands for it, in its own part or in another.
+#[test]
+fn a_dspf_net_without_capacitors_has_its_total_capacitance() {
+    let text = "*|DSPF 1.0\n*|NET a 30f\n*|NET b 5f\nC1 b c:1 5f\n*|NET c 5f\n*|NET d\n";
+    assert_eq!(
+        listed(&good(text, Corner::Typical)),
+        ["c 0 a 3.000000e-14", "c b c:1 5.000000e-15"]
+    );
+    assert!(messages("*|NET a much\n")[0].contains("this capacitance of a net is no number"));
+}
+
 #[test]
 fn what_a_spef_file_has_wrong_is_reported_at_its_place() {
     let change = |from: &str, to: &str| {

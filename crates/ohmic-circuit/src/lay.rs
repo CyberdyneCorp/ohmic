@@ -73,6 +73,8 @@ pub(crate) struct Overlays {
     ports: HashMap<String, Unknown>,
     /// The paths of the instances with a pin in a file. What they contain is no part of it.
     cells: HashSet<String>,
+    /// The paths of instances with `m`, which stand for several.
+    copied: Vec<String>,
     /// Pins of the netlist that no file has.
     missing: Vec<(String, String, Unknown)>,
 }
@@ -231,7 +233,7 @@ impl Overlays {
         let short = own.strip_prefix('x').filter(|rest| !rest.is_empty()).unwrap_or(own);
         let half = if path.is_empty() { short.to_owned() } else { format!("{path}.{short}") };
         let more = pins.iter().flat_map(|pin| synonyms(letter, pin));
-        let names: Vec<&str> = pins.iter().chain(more).copied().collect();
+        let names: Vec<_> = pins.iter().chain(more).map(|name| plain(name)).collect();
         // The path of the instance under test comes from the statement, with its letter.
         let bare = |overlay: &Overlay| {
             let inside = instance.strip_prefix(&*overlay.prefix)?;
@@ -264,7 +266,9 @@ impl Elaborator {
         }
         let Some([file, net, pin]) = self.overlays.find(instance, letter, pins) else {
             let name = pins.first().copied().unwrap_or_default();
-            if matches!(letter, 'm' | 'q' | 'd' | 'j' | 'x') {
+            // Resistors and capacitors of the main circuit belong to the test bench as a rule.
+            let is_part = matches!(letter, 'r' | 'c' | 'l') && instance.contains('.');
+            if is_part || matches!(letter, 'm' | 'q' | 'd' | 'j' | 'x') {
                 self.overlays.missing.push((instance.to_owned(), name.to_owned(), node));
             }
             return node;
@@ -352,6 +356,9 @@ impl Elaborator {
         }
         let ports = ports.map(|(name, node)| (plain(&format!("{path}{name}")).into_owned(), *node));
         self.overlays.ports.extend(ports);
+        if multiplier != 1.0 {
+            self.overlays.copied.push(path.to_owned());
+        }
         for overlay in self.overlays.list.iter_mut().filter(|overlay| overlay.prefix == path) {
             overlay.has_instance = true;
             if multiplier != 1.0 {
@@ -381,8 +388,10 @@ impl Elaborator {
         }
         self.drafts = drafts;
         self.find_nets();
+        self.report_twice();
         for file in 0..self.overlays.list.len() {
             if self.overlays.list[file].has_instance {
+                self.report_copies(file);
                 self.report_fates(file);
                 self.add_parts(file);
             } else {
@@ -393,6 +402,41 @@ impl Elaborator {
             }
         }
         self.report_missing();
+    }
+
+    /// Reports nets that an earlier file has already, whose parasitics would count twice.
+    fn report_twice(&mut self) {
+        let mut known = HashSet::new();
+        for overlay in &self.overlays.list {
+            let network = &overlay.file.network;
+            let twice = network.nets.iter().find(|net| known.contains(&overlay.name(net.node)));
+            if let Some(net) = twice {
+                let name = network.name(net.node);
+                let message = format!("an earlier file of `.parasitics` has the net `{name}`, too");
+                self.scopes.error(code::DUPLICATE_DEFINITION, message, net.place);
+            }
+            known.extend(network.nets.iter().map(|net| overlay.name(net.node)));
+        }
+    }
+
+    /// Reports pins inside of an instance with `m`: the file has the wires of one of its copies.
+    fn report_copies(&mut self, file: usize) {
+        let Self { overlays, scopes, .. } = self;
+        let overlay = &overlays.list[file];
+        // The statement about the instance of the file itself was reported before.
+        let has_pins_in = |path: &&String| {
+            let is_inside =
+                |fate: &Fate| matches!(fate, Fate::Laid(name) if name.starts_with(&**path));
+            path.len() > overlay.prefix.len() && overlay.fates.iter().flatten().any(is_inside)
+        };
+        if let Some(path) = overlays.copied.iter().find(has_pins_in) {
+            let name = path.trim_end_matches('.');
+            let message = format!(
+                "the file has pins inside of `{name}`, which `m` multiplies; write the instance \
+                 several times"
+            );
+            scopes.error(code::UNSUPPORTED, message, overlay.file.span);
+        }
     }
 
     /// Finds the nodes of nets without a pin that fits by their names.
@@ -601,11 +645,14 @@ impl Elaborator {
         for name in [name, net] {
             let full = format!("{}{}", overlay.prefix, local(network, name));
             let found = self.nodes.get(&full).or_else(|| self.overlays.ports.get(&full));
-            if let Some(found) = found {
+            // The netlist can write the brackets of a bus in the other way.
+            let other = || self.nodes.get(&full.replace('[', "<").replace(']', ">"));
+            if let Some(found) = found.or_else(other) {
                 return *found;
             }
         }
-        if !network.grounds.contains(&node) && !matches!(name, "gnd" | "vss") {
+        let is_ground = network.grounds.iter().any(|ground| network.name(*ground) == net);
+        if !is_ground && !matches!(net, "gnd" | "vss") {
             let message = format!(
                 "neither the file nor the netlist has a net `{net}`; ground takes its place"
             );

@@ -81,8 +81,11 @@ the option `BA_FILE` for it.
 .parasitics "block.spef" instance=xdut corner=max
 ```
 
-- **`instance`** is the block that the file describes, when the netlist also has a test bench around it. Ports of the block are the nodes outside. An instance with `m=2` is an error.
+- **`instance`** is the block that the file describes, when the netlist also has a test bench around it. Ports of the block are the nodes outside. An
+  instance with `m=2` is an error, and so are pins of the file inside of one.
 - **`corner`** chooses from three values such as `1.0:1.2:1.5` of SPEF: `min`, `typ` (the usual choice) or `max`. Of two values there is no typical one.
+
+The statement belongs in the main circuit: in `.subckt` or `.if` it is an error. Several files can be laid, but each net is in one of them only.
 
 A net of the netlist is one node. In the file it is many. The pin of each transistor or cell moves to the node that the file gives it, and the
 name of the net stays with its port, or else with the pin that drives it. The other nodes have the names of the file: `v(x2:a)` is the voltage at pin `a` of `x2`, and
@@ -95,7 +98,8 @@ name of the net stays with its port, or else with the pin that drives it. The ot
 Names fit without regard to capitals, backslashes and the kind of brackets, `bus<3>` or `bus[3]`. `/`, or what the file calls its divider, separates levels as the dot does in Ohmic. The letter `X` that
 SPICE wants before an instance can be missing in the file. Pins of transistors can be called `d`, `drain` or `DRN` and so on.
 
-Every net and pin that the other side does not have gives a warning, up to 20 of a kind and then their number:
+Every net and pin that the other side does not have gives a warning, up to 20 of a kind and then their number. Of the netlist these are the pins of transistors, diodes
+and instances, and those of resistors, capacitors and inductors inside of instances. Sources, and loads in the main circuit, are taken for the test bench:
 
 | What | What happens |
 | --- | --- |
@@ -114,7 +118,7 @@ A transistor that the layout divides into fingers, with pins such as `M1@2:d`, d
 | SPEF | `*D_NET` with `*CONN`, `*CAP` and `*RES`, the name map, units, divider and delimiter, `*GROUND_NETS`, comments | `*INDUC` is an error. `*R_NET` and `*D_PNET`, files for cells (`*DEFINE`) and variations (`*SC`) give a warning |
 | DSPF | `*\|NET`, `*\|P`, `*\|I`, `*\|S`, `*\|GROUND_NET`, `*\|DIVIDER`, `*\|DELIMITER`, and `R` and `C` with a number | Inductors are an error. Parameters behind a value, such as `tc1`, give a warning |
 
-SPEF lists a capacitor between two nets in both; it counts once. The transistors of a DSPF file are not read by `.parasitics`, as the netlist has them.
+SPEF lists a capacitor between two nets in both; it counts once. A net without any capacitor has the total capacitance that stands beside its name. The transistors of a DSPF file are not read by `.parasitics`, as the netlist has them.
 
 ## Fewer resistors and capacitors
 
@@ -137,14 +141,15 @@ Resistance at DC, the total capacitance of a net and Elmore delays do not change
 
 These stay as they are: nodes of transistors, sources and every element but plain `R` and `C`; nodes and elements that `.print`, `.save`, `.meas`, `.ic` and
 other statements name, or expressions and scripts of the netlist; resistors and capacitors with a model, an expression in braces or parameters such as `tc1`; negative values. The results do not have the nodes that were taken out,
-so name in `.print` or `.save` what you want to see. Together with `.probe` the option has no effect.
+so name in `.print` or `.save` what you want to see. Together with `.probe`, `.sens`, `rshunt` or `cshunt` the option has no effect, with a warning.
 
-It works on every netlist, not only on parasitics from a file.
+It works on every netlist, also without a file of `.parasitics`. With such a file only the resistors and capacitors of the file are reduced, not those of the netlist.
 
 [Notes on performance](../performance.md#parasitics-of-a-layout) have times and memory for up to 100 000 parts.
 
 ## What is missing
 
 - No file from OpenRCX or a commercial tool was at hand. The readers follow public descriptions of the formats, and were tested with files of our own.
+- The reduction of the resistors and capacitors of the netlist beside those of a file.
 - Inductors of wires, fingers of a transistor laid on a single one, and the parasitics inside of cells from files of their own.
 - Pins of elements from Verilog and Verilog-A files (`N`), of transmission lines and of code models (`A`). Those of an instance around them work.

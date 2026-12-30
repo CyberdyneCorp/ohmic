@@ -214,6 +214,67 @@ fn mistakes_in_the_statement_are_errors() {
     assert_eq!(corner.problems(), [(code::COMMAND_IGNORED, "corner=max".to_owned())]);
 }
 
+/// A statement in a subcircuit or behind a condition would hold for the whole circuit.
+#[test]
+fn the_statement_belongs_in_the_main_circuit() {
+    let inside =
+        INVERTERS.replace("\n.parasitics net", "").replace("Mp z", ".parasitics net\nMp z");
+    let conditional = INVERTERS.replace(".parasitics net", ".if (0)\n.parasitics net\n.endif");
+    for netlist in [inside, conditional] {
+        let expected = [(code::BAD_COMMAND, ".parasitics net".to_owned())];
+        assert_eq!(lay(&netlist, SPEF).problems(), expected);
+    }
+}
+
+#[test]
+fn a_net_can_be_in_one_file_only() {
+    let compiled = lay(&format!("{INVERTERS}\n.parasitics net"), SPEF);
+    assert!(compiled.diagnostics.iter().any(|found| found.code == code::DUPLICATE_DEFINITION));
+}
+
+/// The transistors stand for two, but the wires in the file would be there once.
+#[test]
+fn pins_inside_of_multiplied_instances_are_an_error() {
+    let netlist = INVERTERS.replace("vdd inv\nX2", "vdd inv m=2\nX2");
+    let compiled = lay(&netlist, DSPF);
+    assert!(messages(&compiled)[0].contains("pins inside of `x1`, which `m` multiplies"));
+    // The pins of the instance itself carry the current of both.
+    assert!(lay(&netlist, SPEF).diagnostics.is_empty());
+}
+
+#[test]
+fn buses_fit_with_both_kinds_of_brackets() {
+    let netlist = INVERTERS
+        .replace("inv a z vp", "inv a z<0> vp")
+        .replace("Mp z", "Mp z<0>")
+        .replace("Mn z", "Mn z<0>")
+        .replace("mid out", "mid out<3>");
+    let file = SPEF
+        .replace("*2:z", "*2:z[0]")
+        .replace("*D_NET", "*GROUND_NETS vee\n*D_NET")
+        .replace("2 *3:a 2\n", "2 *3:a out[3]:4 2\n3 *3:a vee:2 3\n");
+    let compiled = lay(&netlist, &file);
+    assert!(compiled.diagnostics.is_empty(), "{:?}", messages(&compiled));
+    let expected = ["c 0 mid 1.000e-15", "c 0 x2:a 3.000e-15", "c out<3> x2:a 2.000e-15"];
+    assert_eq!(parts(&compiled)[..3], expected);
+}
+
+/// A resistor inside of an instance is a part of the layout, one beside it is not.
+#[test]
+fn passive_parts_that_the_file_does_not_have_are_reported() {
+    let netlist = INVERTERS.replace("Mn z a 0 0 n", "Mn z a 0 0 n\nR1 z 0 1k");
+    let file = DSPF.replace("*|S", "*|I (x2/r1|2 x2/r1 2 B 0)\n*|S");
+    let compiled = lay(&format!("{netlist}\nRload mid 0 1k"), &file);
+    let found = messages(&compiled);
+    assert!(
+        found.contains(
+            &"the pin `1` of `x1.r1` is not in the file, and stays at the ideal node of `mid`"
+        ),
+        "{found:?}"
+    );
+    assert!(!found.iter().any(|message| message.contains("rload")), "{found:?}");
+}
+
 proptest::proptest! {
     #![proptest_config(proptest::prelude::ProptestConfig::with_cases(300))]
 
