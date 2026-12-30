@@ -48,6 +48,7 @@ An element that drives can have two more nodes, for a clamp to the supply and on
 | `typ=` | The corner: `typ`, `min`, `max`, `slow` or `fast`, or its number from 0 to 4, which can be an expression, so that `.step` goes through the corners |
 | `power=` | `on` or `off`, see above |
 | `ramp_rwf=`, `ramp_fwf=` | What gives the rising and falling edges: 0 the `[Ramp]`, 1 the first waveform, 2 all of them. The default is 2, unlike that of the manual |
+| `drive=` | `off` keeps an output off: the buffer has the nodes of an input, with the clamps and the capacitance of the pin. The default is `on` |
 | `xv_pu=`, `xv_pd=` | Nodes that show how far the output pulls up and down: 0 and 1 at rest, and up to about a tenth beyond during an edge |
 | `buffer=` | The type that you expect, as a check |
 
