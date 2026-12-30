@@ -85,6 +85,9 @@ the crates. All crates have the same version.
   `Session::drive`, with a resistance that `Session::set_resistance` changes, `Pauses::until` ends a slice at a time, and `Session::value` reads a voltage there. In Python all of this is
   `Circuit.live`. See the guides for [Rust](docs/library/running.md#step-by-step-beside-another-program) and
   [Python](docs/library/python.md#step-by-step-beside-your-program).
+- Circuits with 200 or more transistors of BSIM or HiSIM at work evaluate them on several threads. Results have the same bits for any number of threads.
+- `.options bypass` leaves out transistors of BSIM3, BSIM4 and BSIMSOI at rest in transient analyses of circuits with 64 or more. It is on; `bypass=0` turns it
+  off. It had no effect before. See [the guide](docs/guide/accuracy.md#transistors-at-rest).
 
 ### Changed
 
@@ -107,6 +110,9 @@ the crates. All crates have the same version.
 - For programs in Rust: `UnknownInfo` has a field `size`, and `UnknownInfo::new` makes one of the usual size. It and `Topology` are no longer `Eq`. A type that
   implements `Layout` needs `set_size`. `Tolerances::of_unknown` and `of_equation` of `ohmic-rf` take the `UnknownInfo` in place of its kind.
 - Digital modules save less at each step, only what has changed of the events that are planned.
+- Large circuits need less time and memory, see [the measurements](docs/performance.md#large-circuits). Files that `snsave` wrote before are of another version, and `snload` says so.
+- For programs in Rust: `ohmic_engine::run` takes `&Circuit`. `Session::deck` is no longer `const`, because points share the netlist until one changes it.
+  `ElementKind::VoltageSource` and `CurrentSource` hold a `Box`. A `DeviceModel` that takes long can be evaluated on several threads: `is_slow`, `record` and `can_rest`.
 
 ### Fixed
 

@@ -5,7 +5,7 @@
 //! integrates the missing charge itself. Here it is an unknown of the circuit.
 
 use ohmic_base::Unknown;
-use ohmic_device::{EvalContext, Layout, Stamps};
+use ohmic_device::{EvalContext, Layout, Sink};
 use ohmic_models::kit::{Dual, Flow};
 
 use super::size::Size;
@@ -115,7 +115,7 @@ impl MissingCharge {
     pub(super) fn rest(
         &self,
         cx: &EvalContext<'_>,
-        out: &mut Stamps<'_>,
+        out: &mut impl Sink,
         polarity: f64,
         size: &Size,
         multiplier: f64,
@@ -126,7 +126,7 @@ impl MissingCharge {
         self.balance.current(out, polarity, leak);
     }
 
-    pub(super) fn stamp(&self, cx: &EvalContext<'_>, out: &mut Stamps<'_>, filling: &Filling<'_>) {
+    pub(super) fn stamp(&self, cx: &EvalContext<'_>, out: &mut impl Sink, filling: &Filling<'_>) {
         let Filling { polarity, size, multiplier, .. } = *filling;
         let volts = polarity * cx.at(self.unknown);
         let missing =
@@ -177,7 +177,7 @@ impl Filter {
     pub(super) fn rest(
         &self,
         cx: &EvalContext<'_>,
-        out: &mut Stamps<'_>,
+        out: &mut impl Sink,
         polarity: f64,
         size: &Size,
         multiplier: f64,
@@ -191,7 +191,7 @@ impl Filter {
     }
 
     /// Adds what a small-signal analysis sees. The rate counts as constant.
-    pub(super) fn stamp(&self, cx: &EvalContext<'_>, out: &mut Stamps<'_>, filling: &Filling<'_>) {
+    pub(super) fn stamp(&self, cx: &EvalContext<'_>, out: &mut impl Sink, filling: &Filling<'_>) {
         let Filling { polarity, size, multiplier, .. } = *filling;
         let rate = size.filling_rate(filling.channel()).value;
         let farads = multiplier * size.oxide_farads();

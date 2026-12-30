@@ -11,7 +11,8 @@
 //! 4. A left-looking factorisation (Gilbert and Peierls 1988) picks pivots by
 //!    threshold partial pivoting that prefers the diagonal.
 //! 5. Later factorisations replay the stored pattern and pivots without
-//!    searching, as long as they stay accurate.
+//!    searching, as long as they stay accurate. They compute only the columns
+//!    that a changed value reaches; the others would come out with the same bits.
 //!
 //! Step 3 expects pivots on the diagonal. If the values rule out so many of
 //! them that the factors fill in, step 4 also tries columns ordered by the

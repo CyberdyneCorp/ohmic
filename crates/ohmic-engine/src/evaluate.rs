@@ -1,7 +1,7 @@
 //! Evaluation of all devices at one guess.
 
 use ohmic_base::{SimError, SimResult};
-use ohmic_device::{Aside, Circuit, Details, DeviceBatch, EvalContext, Stamps, Topology};
+use ohmic_device::{Circuit, Details, DeviceBatch, EvalContext, Stamps, Topology};
 
 use crate::records::{Links, Records, reach};
 use crate::snapshot::Tape;
@@ -211,11 +211,9 @@ impl Evaluation {
                 c: &mut self.c,
                 next_state: &mut self.next_state,
                 limited: self.limited,
-                aside: details
-                    .as_mut()
-                    .map(|Details { f, g, c }| Aside::Details(Details { f, g, c })),
+                details: details.as_mut().map(|Details { f, g, c }| Details { f, g, c }),
             };
-            let records = self.records.as_mut().filter(|_| stamps.aside.is_none());
+            let records = self.records.as_mut().filter(|_| stamps.details.is_none());
             let is_done = records.is_some_and(|(records, links)| {
                 records.run((number, &**batch), (cx, reach), links, &mut stamps)
             });
@@ -252,7 +250,7 @@ impl Evaluation {
                 c: &mut self.c,
                 next_state: &mut self.next_state,
                 limited: false,
-                aside: None,
+                details: None,
             };
             let mut found = Vec::new();
             let is_controlled = batch.eval_controlled(cx, &mut stamps, &mut |slots, stamps| {

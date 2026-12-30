@@ -7,7 +7,7 @@
 use ohmic_base::{SimResult, StateSlot};
 use ohmic_device::{
     ChargeSlot, DeviceModel, ElementSpec, EvalContext, InducedNoise, Layout, NoiseSource, Options,
-    Stamps, Tunable,
+    Record, Sink, Stamps, Tunable,
 };
 use ohmic_models::kit::{
     Adjustable, BOLTZMANN, Bias, Controls, Dual, NoiseList, Written, report, same_nodes,
@@ -202,7 +202,7 @@ impl Transistor {
         (self.parts.law.evaluate(&self.card, volts, is_reversed), is_reversed)
     }
 
-    fn bias(&self, cx: &EvalContext<'_>, out: &mut Stamps<'_>) -> Where {
+    fn bias(&self, cx: &EvalContext<'_>, out: &mut impl Sink) -> Where {
         let (start, polarity) = (&self.instance.start, self.controls.polarity);
         let first = start.start(polarity, self.parts.law.plain_threshold(&self.card, 0.0));
         let steps = self.parts.junctions.each_ref().map(Junction::step);
@@ -310,7 +310,7 @@ impl Transistor {
     fn lagging(
         &self,
         cx: &EvalContext<'_>,
-        out: &mut Stamps<'_>,
+        out: &mut impl Sink,
         offset: [f64; 3],
         flows: &Evaluation,
         is_reversed: bool,
@@ -410,21 +410,9 @@ impl Transistor {
     }
 }
 
-impl DeviceModel for Transistor {
-    fn name(&self) -> &str {
-        &self.name
-    }
-
-    fn set_temperature(&mut self, options: &Options) -> SimResult<()> {
-        self.instance.temperature.update(&self.name, options)?;
-        self.refresh()
-    }
-
-    fn is_slow(&self) -> bool {
-        true
-    }
-
-    fn eval(&self, cx: &EvalContext<'_>, out: &mut Stamps<'_>) {
+impl Transistor {
+    /// Evaluates the equations.
+    fn contribute(&self, cx: &EvalContext<'_>, out: &mut impl Sink) {
         let at = self.bias(cx, out);
         let (polarity, m) = (self.controls.polarity, self.instance.channel.multiplier);
         let (flows, is_reversed) = self.evaluate(at.core.at);
@@ -460,6 +448,29 @@ impl DeviceModel for Transistor {
             let moved = charge.linearised(&[at.ends.offset[end]]);
             self.wiring.junctions[end].charge(out, polarity, moved);
         }
+    }
+}
+
+impl DeviceModel for Transistor {
+    fn name(&self) -> &str {
+        &self.name
+    }
+
+    fn set_temperature(&mut self, options: &Options) -> SimResult<()> {
+        self.instance.temperature.update(&self.name, options)?;
+        self.refresh()
+    }
+
+    fn is_slow(&self) -> bool {
+        true
+    }
+
+    fn eval(&self, cx: &EvalContext<'_>, out: &mut Stamps<'_>) {
+        self.contribute(cx, out);
+    }
+
+    fn record(&self, cx: &EvalContext<'_>, record: &mut Record) {
+        self.contribute(cx, record);
     }
 
     fn noise(&self, cx: &EvalContext<'_>, out: &mut Vec<NoiseSource>) {

@@ -2,8 +2,7 @@
 
 use ohmic_base::{MatrixSlot, StateSlot, Unknown};
 
-use crate::Stamps;
-use crate::model::Aside;
+use crate::{ChargeSlot, Stamps};
 
 /// Where a device adds or stores a number: the arrays of [`Stamps`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -38,25 +37,13 @@ pub struct Record {
 }
 
 impl Record {
-    /// Replaces the contents by what `eval` adds. Returns whether any of it goes to another
+    /// Replaces the contents by what `write` adds. Returns whether any of it goes to another
     /// place than the last time.
-    pub fn take(&mut self, eval: impl FnOnce(&mut Stamps<'_>)) -> bool {
+    pub fn take(&mut self, write: impl FnOnce(&mut Self)) -> bool {
         self.written = 0;
         self.has_moved = false;
-        let mut stamps = Stamps {
-            f: &mut [],
-            q: &mut [],
-            g: &mut [],
-            c: &mut [],
-            charges: &mut [],
-            charge_slopes: &mut [],
-            next_state: &mut [],
-            limited: false,
-            aside: Some(Aside::Record(self)),
-        };
-        eval(&mut stamps);
-        let limited = stamps.limited;
-        self.limited = limited;
+        self.limited = false;
+        write(self);
         self.has_moved |= self.written != self.terms.len();
         self.terms.truncate(self.written);
         self.has_moved
@@ -97,7 +84,8 @@ impl Record {
         out.limited |= self.limited;
     }
 
-    pub(crate) fn push(&mut self, place: Place, value: f64) {
+    /// Writes a number down.
+    fn push(&mut self, place: Place, value: f64) {
         match self.terms.get_mut(self.written) {
             Some(term) => {
                 self.has_moved |= term.0 != place;
@@ -112,46 +100,128 @@ impl Record {
     }
 }
 
+/// Where a slow device puts its contributions: a [`Record`], or [`Stamps`], whose methods have the
+/// same names.
+pub trait Sink {
+    /// Adds to the static part of an equation.
+    fn add_f(&mut self, row: Unknown, value: f64);
+    /// Adds to the charge part of an equation.
+    fn add_q(&mut self, row: Unknown, value: f64);
+    /// Adds to a derivative of `f`.
+    fn add_g(&mut self, slot: MatrixSlot, value: f64);
+    /// Adds to a derivative of `q`.
+    fn add_c(&mut self, slot: MatrixSlot, value: f64);
+    /// Reports a stored charge and its derivatives; see [`Stamps::store`].
+    fn store(&mut self, slot: ChargeSlot, value: f64, slopes: &[f64]);
+    /// Saves a state value for the next iteration.
+    fn save(&mut self, slot: StateSlot, value: f64);
+    /// Says whether the device evaluated itself away from the guess; see [`Stamps::limited`].
+    fn limit(&mut self, is_limited: bool);
+    /// Lets `act` use the arrays themselves, for code that adds much at once. Returns whether
+    /// there are any.
+    fn with_stamps(&mut self, act: impl FnOnce(&mut Stamps<'_>)) -> bool;
+}
+
+impl Sink for Stamps<'_> {
+    fn add_f(&mut self, row: Unknown, value: f64) {
+        Stamps::add_f(self, row, value);
+    }
+    fn add_q(&mut self, row: Unknown, value: f64) {
+        Stamps::add_q(self, row, value);
+    }
+    fn add_g(&mut self, slot: MatrixSlot, value: f64) {
+        Stamps::add_g(self, slot, value);
+    }
+    fn add_c(&mut self, slot: MatrixSlot, value: f64) {
+        Stamps::add_c(self, slot, value);
+    }
+    fn store(&mut self, slot: ChargeSlot, value: f64, slopes: &[f64]) {
+        Stamps::store(self, slot, value, slopes);
+    }
+    fn save(&mut self, slot: StateSlot, value: f64) {
+        Stamps::save(self, slot, value);
+    }
+    fn limit(&mut self, is_limited: bool) {
+        self.limited |= is_limited;
+    }
+    fn with_stamps(&mut self, act: impl FnOnce(&mut Stamps<'_>)) -> bool {
+        act(self);
+        true
+    }
+}
+
+impl Sink for Record {
+    fn add_f(&mut self, row: Unknown, value: f64) {
+        self.push(Place::F(row), value);
+    }
+    fn add_q(&mut self, row: Unknown, value: f64) {
+        self.push(Place::Q(row), value);
+    }
+    fn add_g(&mut self, slot: MatrixSlot, value: f64) {
+        self.push(Place::G(slot), value);
+    }
+    fn add_c(&mut self, slot: MatrixSlot, value: f64) {
+        self.push(Place::C(slot), value);
+    }
+    fn store(&mut self, slot: ChargeSlot, value: f64, slopes: &[f64]) {
+        self.push(Place::Charge(slot.charge as u32), value);
+        for (place, &slope) in (slot.slope..).zip(slopes) {
+            self.push(Place::Slope(place as u32), slope);
+        }
+    }
+    fn save(&mut self, slot: StateSlot, value: f64) {
+        self.push(Place::State(slot), value);
+    }
+    fn limit(&mut self, is_limited: bool) {
+        self.limited |= is_limited;
+    }
+    fn with_stamps(&mut self, _act: impl FnOnce(&mut Stamps<'_>)) -> bool {
+        false
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn act(out: &mut impl Sink) {
+        for value in [0.1, 0.2, 0.3] {
+            out.add_f(Unknown(1), value);
+            out.add_q(Unknown(1), 2.0 * value);
+            out.add_g(MatrixSlot(0), 3.0 * value);
+            out.add_c(MatrixSlot(1), 4.0 * value);
+        }
+        out.store(ChargeSlot { charge: 0, slope: 1 }, 5.0, &[6.0, 7.0]);
+        out.save(StateSlot(0), 8.0);
+        out.limit(true);
+    }
+
+    fn results(act: impl Fn(&mut Stamps<'_>)) -> ([Vec<f64>; 7], bool) {
+        let mut arrays = [(); 7].map(|()| vec![1.0; 3]);
+        let [f, q, g, c, charges, charge_slopes, next_state] = &mut arrays;
+        let mut stamps = Stamps {
+            f,
+            q,
+            g,
+            c,
+            charges,
+            charge_slopes,
+            next_state,
+            limited: false,
+            details: None,
+        };
+        act(&mut stamps);
+        let limited = stamps.limited;
+        (arrays, limited)
+    }
+
     #[test]
     fn a_record_does_what_the_device_would_have_done() {
-        let act = |out: &mut Stamps<'_>| {
-            for value in [0.1, 0.2, 0.3] {
-                out.add_f(Unknown(1), value);
-                out.add_q(Unknown(1), 2.0 * value);
-                out.add_g(MatrixSlot(0), 3.0 * value);
-                out.add_c(MatrixSlot(1), 4.0 * value);
-            }
-            out.store(crate::ChargeSlot { charge: 0, slope: 1 }, 5.0, &[6.0, 7.0]);
-            out.save(StateSlot(0), 8.0);
-            out.limited = true;
-        };
-        let results = |act: &dyn Fn(&mut Stamps<'_>)| {
-            let mut arrays = [(); 7].map(|()| vec![1.0; 3]);
-            let [f, q, g, c, charges, charge_slopes, next_state] = &mut arrays;
-            let mut stamps = Stamps {
-                f,
-                q,
-                g,
-                c,
-                charges,
-                charge_slopes,
-                next_state,
-                limited: false,
-                aside: None,
-            };
-            act(&mut stamps);
-            let limited = stamps.limited;
-            (arrays, limited)
-        };
         let mut record = Record::default();
         assert!(record.take(act));
-        assert_eq!(results(&|out| record.replay(out)), results(&act));
+        assert_eq!(results(|out| record.replay(out)), results(|out| act(out)));
         assert!(!record.take(act), "every number has the place it had");
-        assert!(record.take(|out| out.add_f(Unknown(1), 1.0)));
+        assert!(record.take(|record| record.add_f(Unknown(1), 1.0)));
         assert_eq!(record.terms(), [(Place::F(Unknown(1)), 1.0)]);
         assert!(!record.limited());
     }

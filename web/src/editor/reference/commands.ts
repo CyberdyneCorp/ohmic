@@ -268,6 +268,7 @@ export const OPTIONS: [name: string, initial: string, summary: string][] = [
   ["method", "trap", "Integration method: trap or gear"],
   ["xmu", "0.5", "Weight of the last rate of change in the trapezoidal rule; less damps ringing"],
   ["interp", "0", "Results of .tran at the even times of its step"],
+  ["bypass", "1", "Leaves out transistors at rest in .tran of large circuits; 0 evaluates all each time"],
   ["autostop", "0", "Ends .tran once every .meas tran has its value"],
   ["savecurrents", "0", "Adds the currents of all devices to the results, such as @m1[id]"],
   ["warn", "0", "Reports devices that leave the ratings of their models"],

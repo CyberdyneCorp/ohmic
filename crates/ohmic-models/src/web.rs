@@ -2,7 +2,7 @@
 
 use crate::dual::Dual;
 use ohmic_base::{MatrixSlot, Unknown};
-use ohmic_device::{Layout, Stamps};
+use ohmic_device::{Layout, Sink};
 
 /// The matrix entries of `R` nodes by `N` controls.
 #[derive(Clone, Debug)]
@@ -25,7 +25,7 @@ impl<const R: usize, const N: usize> Web<R, N> {
     /// where they were evaluated to the voltages of the solver.
     pub fn currents(
         &self,
-        out: &mut Stamps<'_>,
+        out: &mut impl Sink,
         polarity: f64,
         offset: &[f64; N],
         flows: &[Dual<N>; R],
@@ -42,7 +42,7 @@ impl<const R: usize, const N: usize> Web<R, N> {
     /// Adds the charges on the nodes in the same way.
     pub fn charges(
         &self,
-        out: &mut Stamps<'_>,
+        out: &mut impl Sink,
         polarity: f64,
         offset: &[f64; N],
         flows: &[Dual<N>; R],

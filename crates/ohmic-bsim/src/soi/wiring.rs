@@ -1,7 +1,7 @@
 //! Matrix entries of a transistor on an insulator, and what is linear in it.
 
 use ohmic_base::Unknown;
-use ohmic_device::{EvalContext, Layout, Stamps};
+use ohmic_device::{EvalContext, Layout, Sink};
 use ohmic_models::kit::{Conductance, Dual, Flow, Web};
 
 use super::nodes::{Contact, Nodes, Shape};
@@ -99,7 +99,7 @@ impl Lead {
     pub(super) fn stamp(
         &self,
         cx: &EvalContext<'_>,
-        out: &mut Stamps<'_>,
+        out: &mut impl Sink,
         polarity: f64,
         siemens: Dual<3>,
     ) {

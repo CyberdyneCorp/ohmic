@@ -255,7 +255,11 @@ proptest! {
         (nodes, elements) in circuit(),
         changes in prop::collection::vec((any::<Index>(), 0.3..3.0_f64), 1..4),
     ) {
-        let before = assemble(nodes, &elements, 1e-3);
+        // A chain makes the matrix so large that columns are left out at all.
+        let mut elements = elements;
+        let chain = nodes..nodes + 3500;
+        elements.extend(chain.clone().map(|node| (node, node + 1, Element::Conductance(1.0))));
+        let before = assemble(chain.end, &elements, 1e-3);
         let mut after = before.values.clone();
         for (index, factor) in changes {
             after[index.index(before.values.len())] *= factor;

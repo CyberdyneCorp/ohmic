@@ -51,14 +51,14 @@ pub use layout::{
     ChargeSlot, CircuitLayout, Layout, Topology, UnknownInfo, UnknownKind, UnknownSize,
 };
 pub use model::{
-    Aside, Batch, Detail, Details, DeviceBatch, DeviceModel, EvalContext, InducedNoise,
-    NoiseSource, Port, Stamps, Tunable, scatter,
+    Batch, Detail, Details, DeviceBatch, DeviceModel, EvalContext, InducedNoise, NoiseSource, Port,
+    Stamps, Tunable, scatter,
 };
 pub use options::{GateChargeModel, Integration, Options};
 pub use pull::{Chart, PullRequest, PulledPort, Reflection, Spread};
 pub use ratings::{Derating, Rated, Rating, Ratings, Warmth};
 pub use recall::Recall;
-pub use record::{Place, Record};
+pub use record::{Place, Record, Sink};
 pub use remark::{Remark, RemarkKind};
 pub use response::{FrequencyTable, ResponseFormat};
 pub use warning::BuildWarning;

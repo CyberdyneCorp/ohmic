@@ -65,6 +65,7 @@ These are errors that name the statement, unless noted.
 | `altermod dm file = name` | Leaves the first parameter of the card out | Takes all |
 | `.meas sp` in a netlist | Prints no result | Measures the results of `.sp` |
 | `unset notrnoise` | The sources stay without noise | They have noise again, as in the manual |
+| `.option bypass` | Off unless it is set | On in transient analyses with 64 or more transistors of BSIM3, BSIM4 or BSIMSOI, with a [limit of its own](accuracy.md#transistors-at-rest) |
 | `.option interp` with a start time | The first row is one step after the start | At the start |
 | `snsave` with a circuit that has code models or lines | A file that `snload` cannot use, by its manual | Error |
 | `.options seed=random` | A seed from the clock | Error |

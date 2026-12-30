@@ -16,6 +16,10 @@ pub(crate) const PIVOT_THRESHOLD: f64 = 1e-3;
 /// [`GROWTH_LIMIT`] watches over the accuracy.
 const REUSE_THRESHOLD: f64 = 1e-4;
 
+/// A matrix with fewer entries is always factored as a whole. Asking what has changed would take
+/// longer than it saves.
+const FEWEST_TO_COMPARE: usize = 10_000;
+
 /// How much larger than the original entries of a column the terms of its
 /// elimination may become before the factors are distrusted. Rounding errors
 /// grow by the same factor, so this gives up at most four of sixteen digits.
@@ -150,27 +154,11 @@ impl<T: Scalar> Previous<T> {
         self.values.clear();
     }
 
-    /// Decides whether a column has to be computed again: if one of its own entries, whose
-    /// rows are `rows`, has changed, or one of the columns that are applied to it, `sources`.
-    fn concerns(
-        &mut self,
-        column: usize,
-        input: Input<'_, T>,
-        rows: &[u32],
-        sources: &[u32],
-    ) -> bool {
-        let Input { symbolic, values } = input;
-        let inside = symbolic.inside_starts[column]..symbolic.entry_starts[column + 1];
-        let mut entries = symbolic.sources[inside.clone()].iter().zip(&rows[inside]);
-        let is_new = self.values.is_empty()
-            || entries.any(|(&source, &row)| {
-                values[source as usize] != self.values[source as usize]
-                    || self.is_rescaled[row as usize]
-            })
-            || sources.iter().any(|&source| self.is_new[source as usize]);
-        self.is_new[column] = is_new;
-        self.recomputed += u64::from(is_new);
-        is_new
+    fn keep(&mut self, values: &[T]) {
+        if values.len() >= FEWEST_TO_COMPARE {
+            self.values.clear();
+            self.values.extend_from_slice(values);
+        }
     }
 }
 
@@ -221,6 +209,21 @@ impl<T: Scalar> Factors<T> {
         Ok(())
     }
 
+    /// Decides whether a refactorisation has to compute a column again: if one of its own entries
+    /// has changed, or one of the columns that are applied to it.
+    fn concerns(&mut self, column: usize, input: Input<'_, T>) -> bool {
+        let Input { symbolic, values } = input;
+        let Previous { values: before, is_rescaled, is_new, .. } = &mut self.previous;
+        let inside = symbolic.inside_starts[column]..symbolic.entry_starts[column + 1];
+        let mut entries = symbolic.sources[inside.clone()].iter().zip(&self.entry_rows[inside]);
+        let applied = &self.upper.rows[self.upper.starts[column]..self.upper.starts[column + 1]];
+        is_new[column] = applied.iter().any(|&source| is_new[source as usize])
+            || entries.any(|(&source, &row)| {
+                values[source as usize] != before[source as usize] || is_rescaled[row as usize]
+            });
+        is_new[column]
+    }
+
     /// Recomputes the factors for new values with the stored pivots.
     ///
     /// `work` must be zero and is left zero. Returns whether the factors are
@@ -228,13 +231,13 @@ impl<T: Scalar> Factors<T> {
     pub(crate) fn refactor(&mut self, symbolic: &Symbolic, values: &[T], work: &mut [T]) -> bool {
         let input = Input { symbolic, values };
         self.refresh_above(symbolic, values);
+        let may_skip = !self.previous.values.is_empty();
         for range in symbolic.block_starts.windows(2) {
             for column in range[0]..range[1] {
-                let sources = self.upper.starts[column]..self.upper.starts[column + 1];
-                let sources = &self.upper.rows[sources];
-                if !self.previous.concerns(column, input, &self.entry_rows, sources) {
+                if may_skip && !self.concerns(column, input) {
                     continue;
                 }
+                self.previous.recomputed += 1;
                 let mut original = 0.0;
                 for (row, value) in input.inside(column, &self.entry_rows, &self.scale) {
                     work[row] = value;
@@ -252,8 +255,7 @@ impl<T: Scalar> Factors<T> {
                 }
             }
         }
-        self.previous.values.clear();
-        self.previous.values.extend_from_slice(values);
+        self.previous.keep(values);
         true
     }
 

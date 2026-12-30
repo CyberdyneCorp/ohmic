@@ -7,7 +7,7 @@
 use ohmic_base::{SimResult, StateSlot};
 use ohmic_device::{
     ChargeSlot, DeviceModel, ElementSpec, EvalContext, InducedNoise, Layout, NoiseSource, Options,
-    Stamps, Tunable,
+    Record, Sink, Stamps, Tunable,
 };
 use ohmic_models::kit::{
     Adjustable, BOLTZMANN, Bias, Controls, Dual, NoiseList, Written, report, same_nodes,
@@ -201,7 +201,7 @@ impl Transistor {
         at
     }
 
-    fn bias(&self, cx: &EvalContext<'_>, out: &mut Stamps<'_>) -> (Bias<CONTROLS>, Bias<2>) {
+    fn bias(&self, cx: &EvalContext<'_>, out: &mut impl Sink) -> (Bias<CONTROLS>, Bias<2>) {
         let (start, polarity) = (&self.instance.start, self.controls.polarity);
         let [gate, drain, bulk] = start.start(polarity, self.parts.law.first_threshold());
         let first = [gate, drain, bulk, drain, 0.0, 0.0, 0.0];
@@ -292,7 +292,7 @@ impl Transistor {
     fn lagging(
         &self,
         cx: &EvalContext<'_>,
-        out: &mut Stamps<'_>,
+        out: &mut impl Sink,
         offset: [f64; CONTROLS],
         flows: &Evaluation,
     ) {
@@ -324,7 +324,7 @@ impl Transistor {
     }
 
     /// Adds the way of the heat.
-    fn warm(&self, cx: &EvalContext<'_>, out: &mut Stamps<'_>, at: &Bias<CONTROLS>, power: Flow) {
+    fn warm(&self, cx: &EvalContext<'_>, out: &mut impl Sink, at: &Bias<CONTROLS>, power: Flow) {
         let Some(heat) = &self.wiring.heat else { return };
         let (polarity, m) = (self.controls.polarity, self.instance.channel.multiplier);
         // The control of the temperature has the polarity as a factor too.
@@ -338,7 +338,7 @@ impl Transistor {
     }
 
     /// Adds the junctions.
-    fn junctions(&self, cx: &EvalContext<'_>, out: &mut Stamps<'_>, rise: Bias<1>, ends: &Bias<2>) {
+    fn junctions(&self, cx: &EvalContext<'_>, out: &mut impl Sink, rise: Bias<1>, ends: &Bias<2>) {
         let (polarity, m) = (self.controls.polarity, self.instance.channel.multiplier);
         let junctions = self.parts.junctions(&self.card, polarity * rise.at[0]);
         for (end, junction) in junctions.iter().enumerate() {
@@ -396,21 +396,9 @@ impl Transistor {
     }
 }
 
-impl DeviceModel for Transistor {
-    fn name(&self) -> &str {
-        &self.name
-    }
-
-    fn set_temperature(&mut self, options: &Options) -> SimResult<()> {
-        self.instance.temperature.update(&self.name, options)?;
-        self.refresh()
-    }
-
-    fn is_slow(&self) -> bool {
-        true
-    }
-
-    fn eval(&self, cx: &EvalContext<'_>, out: &mut Stamps<'_>) {
+impl Transistor {
+    /// Evaluates the equations.
+    fn contribute(&self, cx: &EvalContext<'_>, out: &mut impl Sink) {
         let (at, ends) = self.bias(cx, out);
         let (polarity, m) = (self.controls.polarity, self.instance.channel.multiplier);
         let flows = self.evaluate(at.at);
@@ -433,6 +421,29 @@ impl DeviceModel for Transistor {
         let rows = self.charges(&flows, self.wiring.lag.is_none()).map(|charge| charge * m);
         self.wiring.core.charges(out, polarity, &at.offset, &rows);
         report(out, polarity, &self.stored, &[rows[0], rows[1], rows[3]]);
+    }
+}
+
+impl DeviceModel for Transistor {
+    fn name(&self) -> &str {
+        &self.name
+    }
+
+    fn set_temperature(&mut self, options: &Options) -> SimResult<()> {
+        self.instance.temperature.update(&self.name, options)?;
+        self.refresh()
+    }
+
+    fn is_slow(&self) -> bool {
+        true
+    }
+
+    fn eval(&self, cx: &EvalContext<'_>, out: &mut Stamps<'_>) {
+        self.contribute(cx, out);
+    }
+
+    fn record(&self, cx: &EvalContext<'_>, record: &mut Record) {
+        self.contribute(cx, record);
     }
 
     fn noise(&self, cx: &EvalContext<'_>, out: &mut Vec<NoiseSource>) {

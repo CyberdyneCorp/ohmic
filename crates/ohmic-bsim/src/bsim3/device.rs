@@ -5,8 +5,8 @@
 
 use ohmic_base::{SimResult, StateSlot, Unknown};
 use ohmic_device::{
-    ChargeSlot, DeviceModel, ElementSpec, EvalContext, Layout, NoiseSource, Options, Stamps,
-    Tunable,
+    ChargeSlot, DeviceModel, ElementSpec, EvalContext, Layout, NoiseSource, Options, Record, Sink,
+    Stamps, Tunable,
 };
 use ohmic_models::kit::{
     Controls, Dual, NoiseList, Series, Star, Totals, Written, report, same_nodes,
@@ -231,25 +231,9 @@ impl Transistor {
     }
 }
 
-impl DeviceModel for Transistor {
-    fn name(&self) -> &str {
-        &self.name
-    }
-
-    fn set_temperature(&mut self, options: &Options) -> SimResult<()> {
-        self.instance.temperature.update(&self.name, options)?;
-        self.refresh()
-    }
-
-    fn is_slow(&self) -> bool {
-        true
-    }
-
-    fn can_rest(&self) -> bool {
-        true
-    }
-
-    fn eval(&self, cx: &EvalContext<'_>, out: &mut Stamps<'_>) {
+impl Transistor {
+    /// Evaluates the equations.
+    fn contribute(&self, cx: &EvalContext<'_>, out: &mut impl Sink) {
         let (initial, polarity) = (&self.instance.initial, self.controls.polarity);
         let bias = self.controls.bias(
             cx,
@@ -298,6 +282,33 @@ impl DeviceModel for Transistor {
         }
         self.nodes.charges(out, polarity, &charges);
         report(out, polarity, &self.stored, &stored);
+    }
+}
+
+impl DeviceModel for Transistor {
+    fn name(&self) -> &str {
+        &self.name
+    }
+
+    fn set_temperature(&mut self, options: &Options) -> SimResult<()> {
+        self.instance.temperature.update(&self.name, options)?;
+        self.refresh()
+    }
+
+    fn is_slow(&self) -> bool {
+        true
+    }
+
+    fn can_rest(&self) -> bool {
+        true
+    }
+
+    fn eval(&self, cx: &EvalContext<'_>, out: &mut Stamps<'_>) {
+        self.contribute(cx, out);
+    }
+
+    fn record(&self, cx: &EvalContext<'_>, record: &mut Record) {
+        self.contribute(cx, record);
     }
 
     fn noise(&self, cx: &EvalContext<'_>, out: &mut Vec<NoiseSource>) {
@@ -386,7 +397,7 @@ impl Transistor {
     fn delay(
         &self,
         cx: &EvalContext<'_>,
-        out: &mut Stamps<'_>,
+        out: &mut impl Sink,
         offset: [f64; 3],
         point: &Point,
         stored: &mut Stored,

@@ -1,7 +1,7 @@
 //! The equations and matrix entries that a transistor adds to.
 
 use ohmic_base::Unknown;
-use ohmic_device::{ChargeSlot, EvalContext, Layout, Stamps};
+use ohmic_device::{ChargeSlot, EvalContext, Layout, Sink};
 use ohmic_models::kit::{Bias, Conductance, Controls, Dual, Flow, Star};
 
 use super::card::Card;
@@ -260,7 +260,7 @@ impl BodyNodes {
     pub(super) fn bias(
         &self,
         cx: &EvalContext<'_>,
-        out: &mut Stamps<'_>,
+        out: &mut impl Sink,
         initial: [f64; 2],
         limit: impl Fn(f64, f64) -> f64,
     ) -> [Bias<1>; 2] {

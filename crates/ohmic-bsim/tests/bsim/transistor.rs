@@ -111,7 +111,7 @@ impl Transistor {
             charge_slopes: &mut charge_slopes,
             next_state: &mut next_state,
             limited: false,
-            aside: None,
+            details: None,
         };
         self.circuit.batches.iter().for_each(|batch| batch.eval(&cx, &mut out));
         let limited = out.limited;

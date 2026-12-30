@@ -143,7 +143,7 @@ impl LinearParts {
             c,
             next_state,
             limited: false,
-            aside: None,
+            details: None,
         };
         for &source in &self.sources {
             batches[source].eval(&cx, &mut stamps);

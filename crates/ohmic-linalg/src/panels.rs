@@ -27,9 +27,9 @@ pub(crate) fn find<T: Copy>(lower: &Columns<T>, ends: &mut Vec<u32>) {
     }
 }
 
-/// From this many columns on, `L` has so few gaps between its rows that it pays to look for
-/// them: without gaps, the compiler can use vector registers.
-const FEWEST_FOR_RUNS: usize = 4;
+/// From this many rows on, neighbouring columns of `L` have so few gaps between their rows that it
+/// pays to look for them: without gaps, the compiler can use vector registers.
+const FEWEST_FOR_RUNS: usize = 32;
 
 impl<T: Scalar> Factors<T> {
     /// Applies all columns of `L` that update `column`, whose entries are in
@@ -45,10 +45,10 @@ impl<T: Scalar> Factors<T> {
             let run = (self.panel_ends[source] as usize - source).min(end - entry);
             debug_assert_eq!(self.upper.rows[entry + run - 1] as usize, source + run - 1);
             let (term, width) = match run {
-                8.. => (self.apply::<8>(entry, source, work), 8),
-                4..8 => (self.apply::<4>(entry, source, work), 4),
-                2..4 => (self.apply::<2>(entry, source, work), 2),
-                _ => (self.apply::<1>(entry, source, work), 1),
+                4.. if self.is_long(source + run - 1) => self.apply_long(entry, source, run, work),
+                4.. => (self.apply(entry, source, work, subtract_four), 4),
+                2..4 => (self.apply(entry, source, work, subtract_two), 2),
+                _ => (self.apply(entry, source, work, subtract_one), 1),
             };
             peak = larger(peak, term);
             entry += width;
@@ -56,9 +56,38 @@ impl<T: Scalar> Factors<T> {
         peak
     }
 
+    fn is_long(&self, column: usize) -> bool {
+        self.lower.starts[column + 1] - self.lower.starts[column] >= FEWEST_FOR_RUNS
+    }
+
+    /// Applies the first eight or four of `run` columns with many rows. Returns the size of the
+    /// largest term and how many columns these were. Inside the loop above, this code would slow
+    /// down small matrices.
+    #[inline(never)]
+    fn apply_long(
+        &mut self,
+        entry: usize,
+        source: usize,
+        run: usize,
+        work: &mut [T],
+    ) -> (f64, usize) {
+        if run >= 8 {
+            (self.apply(entry, source, work, subtract_runs::<T, 8>), 8)
+        } else {
+            (self.apply(entry, source, work, subtract_runs::<T, 4>), 4)
+        }
+    }
+
     /// Applies the `W` columns of `L` from `source` on, whose factors belong
-    /// at `entry` of `U`.
-    fn apply<const W: usize>(&mut self, entry: usize, source: usize, work: &mut [T]) -> f64 {
+    /// at `entry` of `U`. `subtract(rows, columns, factors, work)` takes the
+    /// products of columns and factors from `work`.
+    fn apply<const W: usize>(
+        &mut self,
+        entry: usize,
+        source: usize,
+        work: &mut [T],
+        subtract: impl Fn(&[u32], [&[T]; W], [T; W], &mut [T]),
+    ) -> f64 {
         let Columns { starts, rows, values } = &self.lower;
         let mut factors = [T::ZERO; W];
         let mut peak = 0.0;
@@ -81,35 +110,47 @@ impl<T: Scalar> Factors<T> {
     }
 }
 
-/// Subtracts the products of columns and factors from the elements of `work` in `rows`, column
-/// after column.
-fn subtract<T: Scalar, const W: usize>(
+fn subtract_one<T: Scalar>(rows: &[u32], [a]: [&[T]; 1], [by_a]: [T; 1], work: &mut [T]) {
+    for (&row, &a) in rows.iter().zip(a) {
+        work[row as usize] -= a * by_a;
+    }
+}
+
+fn subtract_two<T: Scalar>(rows: &[u32], [a, b]: [&[T]; 2], [by_a, by_b]: [T; 2], work: &mut [T]) {
+    for ((&row, &a), &b) in rows.iter().zip(a).zip(b) {
+        let value = &mut work[row as usize];
+        *value = *value - a * by_a - b * by_b;
+    }
+}
+
+fn subtract_four<T: Scalar>(
+    rows: &[u32],
+    [a, b, c, d]: [&[T]; 4],
+    [by_a, by_b, by_c, by_d]: [T; 4],
+    work: &mut [T],
+) {
+    for ((((&row, &a), &b), &c), &d) in rows.iter().zip(a).zip(b).zip(c).zip(d) {
+        let value = &mut work[row as usize];
+        *value = *value - a * by_a - b * by_b - c * by_c - d * by_d;
+    }
+}
+
+/// The same for long columns, in runs of rows without gaps.
+fn subtract_runs<T: Scalar, const W: usize>(
     rows: &[u32],
     columns: [&[T]; W],
     factors: [T; W],
     work: &mut [T],
 ) {
-    let rest = |mut value: T, products: &[&[T]; W], index: usize| {
-        for (product, factor) in products.iter().zip(factors) {
-            value -= product[index] * factor;
-        }
-        value
-    };
-    if W < FEWEST_FOR_RUNS {
-        // Of the same length, so that no index has to be checked.
-        let columns = columns.map(|column| &column[..rows.len()]);
-        for (index, &row) in rows.iter().enumerate() {
-            work[row as usize] = rest(work[row as usize], &columns, index);
-        }
-        return;
-    }
     let mut start = 0;
     for run in rows.chunk_by(|&above, &below| above + 1 == below) {
         let end = start + run.len();
         let part = columns.map(|column| &column[start..end]);
         let first = run[0] as usize;
         for (index, value) in work[first..first + run.len()].iter_mut().enumerate() {
-            *value = rest(*value, &part, index);
+            for (column, factor) in part.iter().zip(factors) {
+                *value -= column[index] * factor;
+            }
         }
         start = end;
     }

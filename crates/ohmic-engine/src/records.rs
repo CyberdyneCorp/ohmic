@@ -233,7 +233,7 @@ impl Kept {
             return;
         }
         self.rest = Rest::No;
-        let has_changed = self.record.take(|out| batch.eval_slow(index, cx, out));
+        let has_changed = self.record.take(|record| batch.record(index, cx, record));
         if !self.can_rest {
             return;
         }

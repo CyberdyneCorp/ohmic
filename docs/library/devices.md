@@ -235,7 +235,7 @@ fn evaluate(device: &impl DeviceModel, topology: &Topology, x: &[f64]) -> [Vec<f
             charge_slopes: &mut vec![0.0; topology.charge_slopes.len()],
             next_state: &mut state.clone(),
             limited: false,
-            aside: None,
+            details: None,
         },
     );
     [f, q, g, c]

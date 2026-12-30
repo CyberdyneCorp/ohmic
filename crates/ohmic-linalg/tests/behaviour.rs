@@ -294,24 +294,24 @@ fn a_pivot_just_above_the_limit_survives_a_small_change() {
     assert_eq!(count(&lu), (2, 1));
 }
 
-/// A star: only the hub, node 0, and the tip that comes last in the order depend on others.
+/// A star: only the hub, node 0, depends on others. It comes last in the order.
 #[test]
 fn only_columns_that_can_change_are_computed_again() {
-    let resistors: Vec<_> = (1..100).map(|node| (0, node, 1.0)).collect();
-    let (pattern, mut values) = network(100, &resistors, 1.0);
+    let resistors: Vec<_> = (1..4000).map(|node| (0, node, 1.0)).collect();
+    let (pattern, mut values) = network(4000, &resistors, 1.0);
     let mut lu = factored(&pattern, &values);
     let mut count = |values: &[f64]| {
         let before = lu.stats().recomputed_columns;
         lu.factor(values).unwrap();
         lu.stats().recomputed_columns - before
     };
-    assert_eq!([count(&values), count(&values)], [100, 0]);
-    // The conductance at a tip: the column of the hub has 100 entries and each other one two.
-    values[100 + 2 * 49 + 1] *= 1.5;
-    assert_eq!(count(&values), 3);
+    assert_eq!([count(&values), count(&values)], [4000, 0]);
+    // The conductance at a tip: the column of the hub has 4000 entries and each other one two.
+    values[4000 + 2 * 49 + 1] *= 1.5;
+    assert_eq!(count(&values), 2);
     // Another scale factor changes the whole row.
     let scaled: Vec<_> = values.iter().map(|value| 4.0 * value).collect();
-    assert_eq!([count(&scaled), count(&scaled)], [100, 0]);
+    assert_eq!([count(&scaled), count(&scaled)], [4000, 0]);
 }
 
 /// Diagonal `delta`, a dense last row and column and a chain of off-diagonal

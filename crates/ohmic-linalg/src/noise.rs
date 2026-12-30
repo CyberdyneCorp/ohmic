@@ -35,6 +35,10 @@ const SUSPICIOUS_LAST_PIVOT: f64 = 1e-6;
 /// circuits that a large resistance to ground makes solvable.
 const NOISE_ROUNDINGS: f64 = 4.0;
 
+/// With no more columns than this before the pivot, looking at all of them is faster than finding
+/// those that it depends on.
+const FEW_COLUMNS: usize = 32;
+
 /// Whether a pivot is so small beside the terms of its column that it may be
 /// what cancellation left of them.
 pub(crate) fn is_suspicious<T: Scalar>(pivot: f64, column_peak: f64, is_last: bool) -> bool {
@@ -89,6 +93,11 @@ impl<T: Scalar> Scratch<T> {
     ) {
         let Finished { lower, upper, ref pivot_in, .. } = *finished;
         self.reached.clear();
+        if column <= FEW_COLUMNS {
+            // The others only add zeros.
+            self.reached.extend((0..=narrow(column)).rev());
+            return;
+        }
         self.reached.push(narrow(column));
         self.is_reached[column] = true;
         let mut next = 0;
@@ -103,7 +112,14 @@ impl<T: Scalar> Scratch<T> {
                 }
             }
         }
-        self.reached.sort_unstable_by(|a, b| b.cmp(a));
+        if self.reached.len() * 8 < column {
+            self.reached.sort_unstable_by(|a, b| b.cmp(a));
+        } else {
+            // Reading all marks is faster than sorting so many.
+            self.reached.clear();
+            let marked = (0..=column).rev().filter(|&source| self.is_reached[source]);
+            self.reached.extend(marked.map(narrow));
+        }
     }
 
     /// Whether the pivot of size `pivot` in `row` and `column` is noise.
