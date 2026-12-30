@@ -74,6 +74,7 @@ impl Models {
             ("opamp741.va", &self.opamp),
             ("pll_cp_intn.vams", &self.pll),
             ("tb_pll_cp_intn.vams", PLL_BENCH),
+            ("wobble.vams", WOBBLE),
         ];
         let files = files.map(|(name, text)| (PathBuf::from(name), text.to_owned()));
         let context =
@@ -537,6 +538,12 @@ const DIVIDER: f64 = 4.0;
 const PUMP: f64 = 100e-6;
 const GAIN: f64 = 8e6;
 
+fn column(outcome: &AnalysisOutcome, name: &str) -> Vec<f64> {
+    let table = &outcome.tables[0];
+    let place = table.info.variables.iter().position(|variable| variable.name == name).unwrap();
+    table.columns[place].clone()
+}
+
 /// What the test bench of the PLL reports before and after the step of its reference.
 struct Lock {
     /// Frequency in MHz, control voltage in V and phase error in ns.
@@ -566,16 +573,11 @@ impl Lock {
             let [Some(frequency), Some(voltage), Some(error)] = names else { return None };
             Some([frequency, voltage, error])
         };
-        let table = &outcome.tables[0];
-        let column = |name: &str| {
-            let is_wanted = |variable: &ohmic_results::Variable| variable.name == name;
-            table.columns[table.info.variables.iter().position(is_wanted).unwrap()].clone()
-        };
         Self {
             settled: outcome.texts.iter().filter_map(settled).collect(),
             times: outcome.texts.iter().filter_map(|text| after(text, "locked ")).collect(),
             has_passed,
-            waves: ["time", "v(n1#vctrl)", "v(n1#dut.n_lp)"].map(column),
+            waves: ["time", "v(n1#vctrl)", "v(n1#dut.n_lp)"].map(|name| column(outcome, name)),
         }
     }
 
@@ -590,31 +592,27 @@ impl Lock {
     }
 }
 
-const PLL_ROWS: [&str; 4] = ["lock", "divider", "out of range", "leakage"];
+const PLL_ROWS: [&str; 3] = ["lock", "divider", "out of range"];
 
 /// One row of the table for the PLL.
 fn check_pll(models: &Models, row: &str) -> Vec<String> {
     let mut report = Report::default();
     let run = |parameters: &str| Lock::run(models, &format!("{FAST} {parameters}"));
-    let mut settled = |found: &Lock, error: Option<f64>| {
+    let mut settled = |found: &Lock| {
         for (step, (values, expected)) in
             found.settled.iter().zip([[100.0, 2.65], [101.0, 2.7]]).enumerate()
         {
             report.check(&format!("{row} {step}: frequency"), values[0], expected[0], 1e-4);
             report.check(&format!("{row} {step}: voltage"), values[1], expected[1], 4e-3);
-            let error = error.map_or(0.0, |error| error * expected[1]);
-            let tolerance = if error == 0.0 { 0.05 } else { 0.02 };
-            report.check(&format!("{row} {step}: phase error"), values[2], error, tolerance);
+            report.check(&format!("{row} {step}: phase error"), values[2], 0.0, 0.05);
         }
         report.check(&format!("{row}: steps"), found.settled.len() as f64, 2.0, 0.0);
-        report.check(&format!("{row}: pass"), found.has_passed.into(), error.is_none().into(), 0.0);
+        report.check(&format!("{row}: pass"), found.has_passed.into(), 1.0, 0.0);
     };
     match row {
-        "lock" => settled(&run("T_SETTLE=20u"), None),
+        "lock" => settled(&run("T_SETTLE=20u")),
         // Twice the current makes up for the divider.
-        "divider" => settled(&run("T_SETTLE=20u DIV_N=20 F_REF=5meg I_CP=200u"), None),
-        // The pump makes up for the leakage in each period: 1 uA per volt over 100 uA, of 100 ns.
-        "leakage" => settled(&run("T_SETTLE=20u R_LEAK=1meg"), Some(1.0)),
+        "divider" => settled(&run("T_SETTLE=20u DIV_N=20 F_REF=5meg I_CP=200u")),
         "out of range" => {
             let found = run("T_SETTLE=15u F_REF=12meg");
             report.check("out of range: pass", found.has_passed.into(), 0.0, 0.0);
@@ -709,8 +707,9 @@ fn the_loop_has_the_natural_frequency_and_the_damping_of_the_formulas() {
     for r in [2.5e3, 5e3] {
         let damping = natural * r * c1 / 2.0;
         let root = (1.0 - damping * damping).sqrt();
-        let settle = if r < 3e3 { 40e-6 } else { 25e-6 };
-        let parameters = format!("{SLOW_VCO} R_LP={r} C1_LP={c1} C2_LP=1p T_SETTLE={settle}");
+        let settle = if r < 3e3 { 32e-6 } else { 16e-6 };
+        let parameters =
+            format!("{SLOW_VCO} R_LP={r} C1_LP={c1} C2_LP=1p T_SETTLE={settle} V_START=2.65");
         let found = Lock::run(&Models::right(), &parameters).response(settle, CHANGE);
         let [time, height] = found
             .into_iter()
@@ -772,11 +771,79 @@ fn a_loop_that_is_too_fast_for_its_reference_does_not_settle() {
     assert!(below < 0.02 && above > 0.5, "{below} ns below and {above} ns above");
 }
 
-/// In each period the pump puts back what the leakage has taken away, and the control voltage jumps by the charge
-/// over the second capacitor.
+/// A reference whose frequency goes up and down by 0.2 %.
+const WOBBLE: &str = r#"`timescale 1ns/1ps
+`include "disciplines.vams"
+`include "pll_cp_intn.vams"
+module wobble;
+    parameter real f_mod = 100k, r = 10k;
+    electrical vctrl, gnd;
+    ground gnd;
+    reg clk, rst_n;
+    wire out;
+    pll_cp_intn #(.DIV_N(4), .f_free(32M), .k_vco(8M), .r_lp(r), .c1_lp(200p), .c2_lp(20p),
+        .v_start(2.65)) dut(.ref_clk(clk), .rst_n(rst_n), .out_clk(out), .vctrl(vctrl), .gnd(gnd));
+    initial begin
+        clk = 0;
+        rst_n = 0;
+        #50 rst_n = 1;
+        forever #(50.0 / (1.0 + 0.002 * sin(6.283185307179586 * f_mod * $abstime))) clk = ~clk;
+    end
+endmodule
+"#;
+
+/// Where the gain of the open loop is 1, the closed loop passes a modulation of the reference with
+/// `1 / (2 sin(m / 2))`, where `m` is the phase margin. The bandwidths are a 35th and a 53rd of the
+/// reference, slow enough for the average to hold.
+#[test]
+fn the_loop_has_the_phase_margin_of_the_formula() {
+    let (c1, c2) = (200e-12, 20e-12);
+    for (r, expected) in [(10e3, 56.4), (5e3, 43.7)] {
+        let series: f64 = r * c1 * c2 / (c1 + c2);
+        let gain = |w: f64| {
+            let zero = (1.0_f64).hypot(w * r * c1) / (1.0_f64).hypot(w * series);
+            PUMP * GAIN / DIVIDER / (c1 + c2) / (w * w) * zero
+        };
+        // The gain falls with the frequency.
+        let (mut low, mut high): (f64, f64) = (1e4, 1e8);
+        for _ in 0..60 {
+            let middle = (low * high).sqrt();
+            if gain(middle) > 1.0 { low = middle } else { high = middle }
+        }
+        let margin = (low * r * c1).atan() - (low * series).atan();
+        assert!((margin.to_degrees() - expected).abs() < 0.1, "{}", margin.to_degrees());
+
+        let frequency = low / TAU;
+        let (start, stop) = (20e-6, 20e-6 + 8.0 / frequency);
+        let deck = format!(
+            "x\n.hdl \"wobble.vams\"\nN1 wobble f_mod={frequency} r={r}\n.tran 100n {stop}\n\
+             .save v(n1#vctrl)\n.end\n"
+        );
+        let outcomes = Models::right().run(&deck);
+        assert!(outcomes[0].error.is_none(), "{:?}", outcomes[0].error);
+        let [times, voltages] = ["time", "v(n1#vctrl)"].map(|name| column(&outcomes[0], name));
+        let from = times.partition_point(|time| *time < start);
+        let [cosine, sine] = [f64::cos, f64::sin].map(|wave| {
+            let part = |at: usize| (voltages[at] - 2.65) * wave(low * times[at]);
+            let area = |at: usize| (times[at] - times[at - 1]) * (part(at) + part(at - 1)) / 2.0;
+            (from + 1..times.len()).map(area).sum::<f64>()
+        });
+        let swing = 2.0 / (stop - start) * cosine.hypot(sine);
+        let passed = swing * GAIN / (0.002 * REFERENCE * DIVIDER);
+        let found = 2.0 * (0.5 / passed).asin();
+        assert!((found - margin).to_degrees().abs() < 1.0, "{} degrees", found.to_degrees());
+    }
+}
+
+/// In each period the pump puts back what the leakage has taken away: 1 uA per volt over 100 uA, of a period of
+/// the reference. So long the divided clock is late, and the control voltage jumps by the charge over the second
+/// capacitor.
 #[test]
 fn a_leakage_makes_a_ripple() {
     let found = Lock::run(&Models::right(), &format!("{FAST} {SLOW_VCO} T_SETTLE=20u R_LEAK=1meg"));
+    let late = 2.7e-6 / PUMP / (1.01 * REFERENCE) * 1e9;
+    assert!((found.settled[1][2] - late).abs() < 0.02, "{:?} and not {late} ns", found.settled[1]);
+    assert!(!found.has_passed);
     let [times, voltages, _] = &found.waves;
     let last = &voltages[times.partition_point(|time| *time < 39.8e-6)..];
     let [low, high] =
