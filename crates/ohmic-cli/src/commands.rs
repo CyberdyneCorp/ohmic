@@ -31,7 +31,8 @@ fn open(
     language: &Language,
     console: &Console,
 ) -> Result<(Option<Session>, Loaded), Failure> {
-    let context = startup::context(language, Some(deck).filter(|deck| *deck != "-"), console)?;
+    let context =
+        startup::context(language, Some(deck).filter(|deck| deck.as_os_str() != "-"), console)?;
     let unreadable = |error: std::io::Error| unreadable(deck, &error);
     if deck == Path::new("-") {
         let mut text = Vec::new();
