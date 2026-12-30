@@ -329,10 +329,10 @@ Vtest fb out sin(0 20m {f})
 ```
 
 At 5 kHz the sine comes back 1.01<!-- = gain --> times as large, 68.8 degrees<!-- = margin --> away from -180. The average has
-1.02<!-- = circuit 3: average adding .meas ac average find par('vm(out)/vm(fb)') at=5k --> and
-68.8 degrees<!-- = circuit 3: average adding .meas ac average find par('(vp(out)-vp(fb))*57.29578') at=5k -->. At 10 kHz it measures
+1.02<!-- = circuit 3: average adding .meas ac near find vdb(out) at=5k and adding .meas ac far find vdb(fb) at=5k and adding .meas ac average param='pow(10,(near-far)/20)' --> and
+68.8 degrees<!-- = circuit 3: average adding .meas ac near find vp(out) at=5k and adding .meas ac far find vp(fb) at=5k and adding .meas ac average param='(near-far)*57.29578' -->. At 10 kHz it measures
 0.48<!-- = gain with .param f=10k -->, and the average has
-0.47<!-- = circuit 3: average adding .meas ac average find par('vm(out)/vm(fb)') at=10k -->. The feedback converter has 14 bits here, with gains that fit, because the sine is only
+0.47<!-- = circuit 3: average adding .meas ac near find vdb(out) at=10k and adding .meas ac far find vdb(fb) at=10k and adding .meas ac average param='pow(10,(near-far)/20)' -->. The feedback converter has 14 bits here, with gains that fit, because the sine is only
 as large as three steps of the one with 10 bits.
 
 ## Steps that are too coarse
