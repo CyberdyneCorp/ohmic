@@ -111,6 +111,8 @@ pub enum PeriodicFailure {
     NoPassivePoint,
     /// The source port of a load-pull has no signal at the fundamental.
     NoSignal,
+    /// A load-pull with two tones has no source port, and no source follows the second tone.
+    NoSecondTone,
     /// The load of a load-pull has a signal of its own.
     LoadHasSignal {
         /// The voltage source that is the load.
@@ -235,6 +237,10 @@ impl PeriodicFailure {
             }
             Self::NoPassivePoint => "no point of the grid belongs to a passive impedance",
             Self::NoSignal => "the source port has no signal at the frequency given",
+            Self::NoSecondTone => {
+                "nothing in the circuit follows the second tone; name the source port, which sends \
+                 it, or add a source with its frequency"
+            }
             // The others have data, and `fmt` writes them.
             _ => "there is no periodic steady state",
         }
@@ -374,6 +380,7 @@ mod tests {
             Events,
             NoPassivePoint,
             NoSignal,
+            NoSecondTone,
             LoadHasSignal { name: name() },
             NoPort { name: name() },
             NoSupply { name: name() },

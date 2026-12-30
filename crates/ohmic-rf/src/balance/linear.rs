@@ -10,7 +10,7 @@ use rayon::prelude::*;
 use super::newton::largest;
 use super::transform::Transform;
 use crate::circuit::{PeriodicCircuit, Sample};
-use crate::spectrum::Grid;
+use crate::spectrum::{Grid, Product};
 
 /// A change of a derivative over time that counts, as a share of its size. An
 /// entry that does not change couples no two products.
@@ -25,6 +25,7 @@ const WORTH_SHARING: usize = 1 << 15;
 #[derive(Clone, Debug)]
 pub(super) struct Harmonics {
     pub(super) transform: Transform,
+    pub(super) products: Vec<Product>,
     /// Angular frequency of every product.
     pub(super) omegas: Vec<f64>,
     /// The sizes of all signals, or nothing if they are the usual ones.
@@ -44,7 +45,13 @@ impl Harmonics {
             sizes.clear();
         }
         let transform = Transform::new(grid);
-        let mut harmonics = Self { transform, omegas: Vec::new(), sizes, is_apart: false };
+        let mut harmonics = Self {
+            transform,
+            products: grid.products().to_vec(),
+            omegas: Vec::new(),
+            sizes,
+            is_apart: false,
+        };
         harmonics.retune(grid);
         harmonics
     }
@@ -188,15 +195,15 @@ impl Linearised {
                 rows[pattern.rows[entry] as usize].push(Place { entry, column });
             }
         }
-        let of_product = |&omega: &f64| {
+        let of_product = |(&product, &omega): (&Product, &f64)| {
             let place = |(entry, value)| {
                 let column = pattern.column_starts.partition_point(|&start| start <= entry) - 1;
                 (Place { entry, column }, value)
             };
-            circuit.dispersion(omega).into_iter().map(place).collect()
+            circuit.dispersion(product, omega).into_iter().map(place).collect()
         };
         Self {
-            dispersion: harmonics.omegas.iter().map(of_product).collect(),
+            dispersion: harmonics.products.iter().zip(&harmonics.omegas).map(of_product).collect(),
             harmonics,
             rows,
             varying: vec![None; pattern.entry_count()],

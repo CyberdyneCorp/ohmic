@@ -468,8 +468,13 @@ One more offset of that example takes 22 ms on one core of an i9-12900H, with 8 
 
 **The tuner.** A port is the equation `v - z0 i = E`. With a reflection coefficient `R` it becomes `v - z0 i = R (v + z0 i) + E sqrt(1 - |R|^2)`.
 `tuner.rs` adds the term with `R` to the entries of the matrix at each product, by the same path as transmission lines, so devices and circuit
-stay as they are. An impedance or an admittance in its place would have a pole at an open or a short circuit. The root keeps the power that
+stay as they are. `pull/places.rs` has one `R` for each port and product, those of the error estimate included. It comes from the grid, from a file by frequency, or from
+the zone `a + b` of the product. An impedance or an admittance in its place would have a pole at an open or a short circuit. The root keeps the power that
 the source can give. At zero frequency nothing is added.
+
+**Two tones.** The netlist has the first tone only. The tuner of the source adds the second one to the residual, where it also takes away what
+its reflection leaves of the first. So the first solution, with the reference impedances, has one tone, and the second grows on the way to the
+center of the grid, together with the fixed reflections.
 
 **The order.** Each point follows its nearest neighbour among those closer to the center (`chart.rs`). This is a tree whose levels are solved one after
 the other, and the points of a level side by side. Each point has a circuit, a solver and vectors of its own, made anew, since a factorisation
@@ -487,6 +492,10 @@ A direction that leads out of the grid ends at the closest place in it, or else 
 | Class A amplifier with sharp limits: S. C. Cripps, IEEE MTT-S Digest 1983 | `I^2 R / 2` within 1e-4 where the current limits, `V^2 G / 2` within 1 % where the voltage does. The limit there has a slope of 200 S |
 | Bipolar amplifier with a coil and a resistor as the load against `.hb` | 1e-6 |
 | The same against 400 ns of ngspice 47, amplitude of the current at three loads | 7e-5, 1.4e-4, 9e-5 |
+| Two tones into `g1 v + g3 v^3 + g5 v^5`: tones and products of the third and fifth order at 9 loads | Binomial theorem within 1e-6 |
+| `k v v(out)`, which mixes the difference and the second harmonics down again, with reactive loads there | Formula within 1e-3; what this leaves out is of that size |
+| Two tones of 1 and 1.1 GHz in a bipolar amplifier against a transient analysis over exactly 10 ns, 10 harmonics: tones, third, fifth order | 6e-5, 9e-4, 7e-3 of the power. With 8 harmonics 8e-5, 1.8e-3, 8e-3 |
+| Tuner from a file with the values of a coil and a resistor, two tones, against `.hb` with these elements | 1e-6 |
 
 A point of a bipolar amplifier with about 15 unknowns takes 2.1 ms with 10 harmonics and 7.4 ms with 28 on one core of an i9-12900H,
 its error estimate included. On 8 threads 145 points take 0.08 s and not 0.32 s.
@@ -537,7 +546,7 @@ cargo test --release -p ohmic-rf --test references -- --ignored --nocapture
 - Cancelling during a direct factorisation of harmonic balance; it is noticed after it.
 - Two tones in oscillators, more than two tones, and shooting for two tones.
 - Small signals around a periodic state: transfer functions between harmonics (`.pac`, `.pxf`). The equations for noise have them all.
-- Load-pull with two tones, for intermodulation, and tuners for S-parameters from files.
+- The losses of a tuner from a file, and values between two of its positions.
 - Transmission lines in noise with two tones. The conversion matrix could take them at every product as `.hb` does.
 - Noise of oscillators far from the harmonic, where that of the amplitude counts. The equations for driven circuits have
   it, but next to the harmonic they are singular.

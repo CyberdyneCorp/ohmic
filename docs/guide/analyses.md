@@ -420,6 +420,8 @@ a grid on the Smith chart, and finds the steady state for each by harmonic balan
 +         [pull=load|source] [harmonics=10] [points=...] [iterations=50]
 +         [gamma2=(magnitude,degrees)] ... [gammah=(magnitude,degrees)] [other=(magnitude,degrees)]
 +         [supply=(source,...)] [search=1e-3]
++         [f2=...] [level2=0] [harmonics2=...] [order=...] [gamma0=(magnitude,degrees)] [tuner=file]
+.loadpull load [source] files=(file,...) fund=frequency [the same settings]
 ```
 
 ```spice deck
@@ -443,12 +445,16 @@ With 5 V and 0.1 A of bias the best load is 50 ohms, and the efficiency 50 %. Wi
 | `load`, `source` | Voltage sources with `portnum`, whose `z0` is the reference of the reflection coefficient. The load has no signal of its own. The source has one at `fund`, by `pwr` and `freq` or `sin`; without it there is no gain |
 | `polar` | The first three numbers are the magnitude, the second three the phase in degrees |
 | `rect` | They are the real and the imaginary part. Points outside the unit circle are left out |
-| `fund`, `harmonics`, `points=`, `iterations` | The frequency and the settings of `.hb`. There is one tone |
+| `fund`, `harmonics`, `points=`, `iterations` | The frequency and the settings of `.hb` |
 | `pull` | Which port gets the points of the grid: `load` unless given |
 | `gamma2`, `gamma3`, ... | The reflection coefficient of that port at this harmonic, for all points |
 | `gammah` | That of all harmonics without a value of their own. 0 unless given, which is `z0`; `(1,180)` is a short circuit |
 | `other` | The reflection coefficient of the other port at the fundamental, 0 unless given. Its harmonics always see `z0` |
 | `supply` | The sources whose power counts for the efficiency: all voltage sources that are no ports unless given |
+| `f2`, `harmonics2`, `order` | A second tone, for [intermodulation](#two-tones), with the settings of `.hb` |
+| `level2` | The amplitude of the second tone of the source port relative to the first, in dB |
+| `gamma0` | The reflection coefficient of the pulled port at the differences of two tones, such as `f2 - f1` |
+| `tuner` | A [Touchstone file](#tuners-from-files) for the pulled port, which counts before `gamma0`, `gamma2` and `gammah` |
 | `search` | The last step of the search for the best points; 0 for the best points of the grid only |
 
 The table `loadpull` has one row for each point, with the scale `point`, the number in the grid. The second coordinate varies fastest.
@@ -474,7 +480,7 @@ and `_x`. `_edge` is 1 if the best place is at the end of the grid, so that ther
 - The best places are steady states of their own, not interpolated ones. From the best point of the grid a search goes in eight directions, with
   steps that halve down to `search`. It finds one maximum, that around the best point of the grid. It does not leave the grid but follows its
   ends, so with a single magnitude it goes along that circle, and with a single phase along that line.
-- At zero frequency a port keeps `z0`. Put a bias tee, a coil and a capacitor, between a transistor and the port, as on the bench.
+- At zero frequency a port keeps `z0`, also where a file says otherwise. Put a bias tee, a coil and a capacitor, between a transistor and the port, as on the bench.
 - With `pull=source` the tuner has no losses: the power that the source could give stays the same at every point. This holds at each harmonic
   that the source has.
 - Every point starts from its nearest neighbour closer to a match, and from places in between if that is too far. Points without a
@@ -484,6 +490,48 @@ and `_x`. `_edge` is 1 if the best place is at the end of the grid, so that ther
 - A negative `pin` means that the circuit sends power back. It may then oscillate with another source, `power_gain` has no value, and
   its largest value next to such points means nothing. As with `.hb`, the stability of a solution is not checked.
 - What current sources, controlled sources and ports give does not count as `pdc`. Feed a transistor from a voltage source, not by `dc` of a port.
+
+#### Two tones
+
+Two tones close together make products beside them, at `2 f1 - f2` and `2 f2 - f1` (third order), `3 f1 - 2 f2` and `3 f2 - 2 f1` (fifth order), which no
+filter removes. With `f2` the source port sends both tones. Only the first one is in the netlist; the second has the same power, or `level2`
+dB more. Without a source port, sources of the circuit have to follow both tones.
+
+[`examples/periodic/load_pull_two_tones.cir`](../../examples/periodic/load_pull_two_tones.cir) finds the load with the least products of an amplifier. The table
+gets these columns, in which "low" is the lower tone or the product below it, whichever of `fund` and `f2` is higher:
+
+| Column | Meaning |
+| --- | --- |
+| `pout`, `pin`, `gain`, `efficiency` and so on | As above, with the power of both tones together |
+| `plow_dbm`, `phigh_dbm` | Power of each tone into the load |
+| `im3low_dbm`, `im3high_dbm` | Power of the products of the third order |
+| `im3` | The stronger of these over the mean of both tones, in dB: the lower the better |
+| `im5low_dbm`, `im5high_dbm`, `im5` | The same for the fifth order, if `harmonics` is at least 3 and `order` at least 5 |
+| `oip3_dbm` | Third-order intercept at the output: the power of each tone at which the products would be as large, if they grew by 3 dB per dB. This holds only for weak signals |
+
+`loadpullinfo` has the best places for `im3_min` and `im5_min`, and `frequency2`.
+
+- The reflection coefficients belong to zones. All products `a f1 + b f2` with `a + b = 1` lie around the tones and get that of the grid, those with
+  `a + b = 2` get `gamma2`, and those with `a + b = 0` get `gamma0`. So the tones should be close to each other, unless a file gives values by frequency.
+- The load at the difference of the tones and at their second harmonics decides much of the third order, and why the products below and above the
+  tones differ. In a real circuit it is that of the bias network.
+- The products can almost vanish at some load, because two parts of them cancel. Such a place moves with the power; look at `im3` for more than one `pwr`.
+- With a source that has a second tone of its own in series, both would add up. Leave it out here.
+- Each point takes many times as long as with one tone. Begin with `harmonics` of 5 and a coarse grid, and `search=0`.
+
+#### Tuners from files
+
+With `tuner=file`, a Touchstone file says what the pulled port reflects at the harmonics and at the difference of the tones. The grid stays for the products around
+`fund`. With `files=(first.s1p,second.s1p)`, each file is a position of a tuner that was measured, and a point of its own: it counts at all
+products, also at the tones. There is no grid then and no search between the points; `point` is the number of the file.
+
+- The files have version 1 of the format and S-parameters, with any number of ports. Port 1 is that towards the circuit, and matched loads end the
+  others, so that its reflection is the first parameter. It is converted from the impedance of the file to the `z0` of the port.
+- `pout` is the power that goes into the tuner. What the tuner itself takes of it is not told apart.
+- Between two frequencies of a file the value lies on a straight line in the plane of the chart. Outside of the file the other settings count: `gammah` and so
+  on, and beside the tones the value at `fund`. A warning tells when the file ends before the last harmonic or has nothing at the difference of the tones.
+- A magnitude above 1 is an error, as the tuner is passive. Rounding up to 1.001 is accepted.
+- Put names with a folder or a space in double quotes. Files lie beside the netlist, as those of other statements.
 
 ## Choosing what to keep
 

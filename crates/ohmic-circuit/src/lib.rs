@@ -44,6 +44,7 @@ mod scale;
 mod scope;
 mod shrink;
 mod source;
+mod touchstone;
 mod vendor_model;
 
 use std::borrow::Borrow;

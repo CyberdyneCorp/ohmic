@@ -132,6 +132,7 @@ export const EXAMPLE_GROUPS: [ExampleGroup, Entry[]][] = [
       ["periodic/sampled_noise.cir", "A switched capacitor folds the noise of its switch, by .pnoise."],
       ["periodic/blocked_mixer.cir", "The noise figure of a mixer beside a strong signal, by .pnoise."],
       ["periodic/load_pull.cir", "The best load of an amplifier for power and for efficiency, by .loadpull, with contours on a Smith chart."],
+      ["periodic/load_pull_two_tones.cir", "The best load of an amplifier against the products of two tones, by .loadpull."],
       ["periodic/phase_noise.cir", "The phase noise and jitter of an LC oscillator, by .pnoise."],
     ],
   ],

@@ -91,8 +91,8 @@ const ANALYSES: Row[] = [
   ],
   [
     "loadpull",
-    ".loadpull load [source] polar|rect points start stop points start stop fund= [pull=load|source] [harmonics=] [points=] [iterations=] [gamma2=(mag,deg)] [gammah=(mag,deg)] [other=(mag,deg)] [supply=(source,...)] [search=]",
-    "Output power, gain and efficiency by the reflection coefficient at a port with portnum, and the best impedances.",
+    ".loadpull load [source] polar|rect points start stop points start stop fund= [f2=] [level2=dB] [harmonics2=] [order=] [pull=load|source] [harmonics=] [points=] [iterations=] [gamma2=(mag,deg)] [gammah=(mag,deg)] [gamma0=(mag,deg)] [tuner=file] [other=(mag,deg)] [supply=(source,...)] [search=]",
+    "Output power, gain and efficiency by the reflection coefficient at a port with portnum, and the best impedances. With f2 also the products of two tones. files=(file,...) in place of the grid takes the positions of a measured tuner.",
     ".loadpull ${V2} ${V1} polar 10 0 0.9 24 0 345 fund=${1g}",
   ],
   [

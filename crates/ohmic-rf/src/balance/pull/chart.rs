@@ -1,19 +1,14 @@
 //! The points of the Smith chart, and the order to visit them in.
 
 use num_complex::Complex64;
-use ohmic_device::{Chart, PullRequest, PulledPort, Reflection, Spread};
+use ohmic_device::{Chart, PulledPort, Spread};
 
 /// Points closer than this are the same.
 const SAME: f64 = 1e-9;
 /// The step around a single point, below every step of the search.
 const ALONE: f64 = 1e-7;
 
-/// The value of a reflection coefficient.
-pub(super) fn value(reflection: Reflection) -> Complex64 {
-    polar(reflection.magnitude, reflection.degrees)
-}
-
-fn polar(magnitude: f64, degrees: f64) -> Complex64 {
+pub(super) fn polar(magnitude: f64, degrees: f64) -> Complex64 {
     Complex64::from_polar(magnitude, degrees.to_radians())
 }
 
@@ -31,13 +26,8 @@ pub(super) struct Region {
 }
 
 impl Region {
-    pub(super) fn new(request: &PullRequest) -> Self {
-        Self {
-            chart: request.chart,
-            first: request.first,
-            second: request.second,
-            has_rim: request.pulled == PulledPort::Load,
-        }
+    pub(super) fn new(chart: Chart, [first, second]: [Spread; 2], pulled: PulledPort) -> Self {
+        Self { chart, first, second, has_rim: pulled == PulledPort::Load }
     }
 
     /// The points of the grid in the order of the results: the second coordinate

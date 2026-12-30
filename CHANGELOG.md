@@ -3,6 +3,18 @@
 Versions follow [semantic versioning](https://semver.org). Before 1.0 a change of the second number, as from 0.1 to 0.2, may break programs that use
 the crates. All crates have the same version.
 
+## Unreleased
+
+### Added
+
+- `.loadpull` with two tones (`f2`): the products of the third and fifth order beside them, the intercept, and the load with the least products, also with a load of its own
+  at the difference of the tones (`gamma0`). Tuners from Touchstone files, for the harmonics (`tuner`) or as measured positions (`files`). See
+  [the guide](docs/guide/analyses.md#two-tones).
+
+### Changed
+
+- For programs in Rust: `PullRequest` has `places` in place of `chart`, `first` and `second`, and its new field `second` is the second tone.
+
 ## 0.2.0
 
 For boards and chips: limits with corners and yield, drawings of Xschem and KiCad, the pins of chips from IBIS files, the parasitics of a layout, and Liberty files of

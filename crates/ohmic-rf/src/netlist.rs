@@ -129,6 +129,10 @@ fn sentence(failure: &PeriodicFailure, spec: &AnalysisSpec) -> Option<&'static s
             "`.pnoise`: the two tones have too many products for this circuit; ask for fewer \
              `harmonics` or a lower `order`"
         }
+        PeriodicFailure::NoSecondTone => {
+            "`.loadpull`: nothing in the circuit follows the second tone `f2`; name the source \
+             port after the load, which sends it, or add a source with this frequency"
+        }
         PeriodicFailure::NoSignal => {
             "`.loadpull`: the source port has no signal at the frequency given; add `pwr` and \
              `freq`, or `sin(...)`"

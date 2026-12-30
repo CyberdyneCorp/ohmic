@@ -7,7 +7,7 @@ use ohmic_engine::toolkit::{Evaluator, Matrix, Point, Surroundings};
 use rayon::prelude::*;
 
 use crate::sources::{Change, Parts, Witness};
-use crate::spectrum::Instant;
+use crate::spectrum::{Instant, Product};
 use crate::tuner::Tuner;
 
 /// Unknowns and matrix entries times points above which several threads help.
@@ -139,11 +139,11 @@ impl PeriodicCircuit {
         &self.matrix
     }
 
-    /// What transmission lines and tuners add to the matrix at an angular
-    /// frequency, by entry of the pattern.
-    pub(crate) fn dispersion(&self, omega: f64) -> Vec<(usize, Complex64)> {
+    /// What transmission lines and tuners add to the matrix at a product and its
+    /// angular frequency, by entry of the pattern.
+    pub(crate) fn dispersion(&self, product: Product, omega: f64) -> Vec<(usize, Complex64)> {
         let mut added = self.matrix.dispersion(&self.circuit, &self.near, omega);
-        self.tuners.iter().for_each(|tuner| added.extend(tuner.dispersion(omega)));
+        self.tuners.iter().for_each(|tuner| added.extend(tuner.dispersion(product)));
         added
     }
 

@@ -2,10 +2,11 @@ use std::num::NonZeroU32;
 
 use ohmic_device::{
     AnalysisSpec, BalanceRequest, Chart, DcSweep, Drive, FrequencySweep, GateChargeModel,
-    Integration, PeriodicNoiseRequest, PeriodicRequest, PortSpec, Probe, PullRequest, PulledPort,
-    Reflection, Spread, SweepScale, Tone, ToneNoiseRequest,
+    Integration, PeriodicNoiseRequest, PeriodicRequest, Places, PortSpec, Probe, PullRequest,
+    PulledPort, Reflection, SecondTone, Spread, SweepScale, Tone, ToneNoiseRequest,
 };
 
+use super::files::Folder;
 use super::*;
 use crate::DeviceQuantity;
 
@@ -474,15 +475,20 @@ fn a_load_pull_is_read() {
         load: "v2".to_owned(),
         source: None,
         pulled: PulledPort::Load,
-        chart: Chart::Polar,
-        first: spread(5, 0.0, 0.8),
-        second: spread(9, 0.0, 360.0),
+        places: Places::Grid {
+            chart: Chart::Polar,
+            first: spread(5, 0.0, 0.8),
+            second: spread(9, 0.0, 360.0),
+        },
         frequency: 1e3,
         harmonics: 10,
+        second: None,
         points: None,
         iterations: 50,
         at_harmonics: Vec::new(),
         beyond: Reflection::default(),
+        at_difference: Reflection::default(),
+        tuner: None,
         other: Reflection::default(),
         supplies: vec!["vdd".to_owned(), "vgg".to_owned()],
         search: 1e-3,
@@ -490,9 +496,11 @@ fn a_load_pull_is_read() {
     let full = PullRequest {
         source: Some("v1".to_owned()),
         pulled: PulledPort::Source,
-        chart: Chart::Rectangular,
-        first: spread(3, -0.5, 0.5),
-        second: spread(2, 0.0, 0.5),
+        places: Places::Grid {
+            chart: Chart::Rectangular,
+            first: spread(3, -0.5, 0.5),
+            second: spread(2, 0.0, 0.5),
+        },
         harmonics: 4,
         points: Some(32),
         iterations: 9,
@@ -533,9 +541,63 @@ fn a_load_pull_refuses_what_does_not_fit() {
         ("V2 polar 5 0 0.8 9 0 360 fund=1k harmonics=3 gamma4=1", code::BAD_VALUE, ".loadpull"),
         ("V2 polar 5 0 0.8 9 0 360 fund=1k search=1", code::BAD_VALUE, "1"),
         ("V2 polar 5 0 0.8 9 0 360 fund=-1", code::BAD_VALUE, "-1"),
+        ("V2 polar 5 0 0.8 9 0 360 fund=1k gamma0=0.5", code::BAD_VALUE, ".loadpull"),
+        ("V2 polar 5 0 0.8 9 0 360 fund=1k order=5", code::BAD_VALUE, ".loadpull"),
+        ("V2 polar 5 0 0.8 9 0 360 fund=1k f2=1.1k order=2", code::BAD_VALUE, ".loadpull"),
+        ("V2 polar 5 0 0.8 9 0 360 fund=1k f2=1.1k harmonics2=1", code::BAD_VALUE, ".loadpull"),
+        ("V2 polar 5 0 0.8 9 0 360 fund=1k f2=1.1k level2=0", code::BAD_VALUE, ".loadpull"),
+        ("V2 V1 polar 5 0 0.8 9 0 360 fund=1k f2=1.1k level2=300", code::BAD_VALUE, "300"),
+        ("V2 polar 5 0 0.8 9 0 360 fund=1k files=a.s1p", code::BAD_VALUE, ".loadpull"),
+        ("V2 fund=1k", code::BAD_COMMAND, ".loadpull"),
+        ("V2 fund=1k files=nothing.s1p", code::UNREADABLE, "nothing.s1p"),
     ] {
         let found = problems(&format!("{PORTS}.loadpull {rest}"));
         assert_eq!(found, [(code, marked.to_owned())], "{rest}");
+    }
+}
+
+#[test]
+fn a_load_pull_with_two_tones_and_files_is_read() {
+    let folder = Folder::new(&[
+        ("Low.s1p", "# kHz S RI R 25\n0.5 0.5 0\n1.5 0.25 0\n"),
+        ("a/all.s1p", "# kHz S RI R 25\n0.01 0 1\n11 0 1\n"),
+        ("loud.s1p", "# kHz S RI R 25\n1 2 0\n"),
+    ]);
+    let read = |statement: &str| {
+        let text = format!("title\n{PORTS}.loadpull V2 V1 {statement}\n.end\n");
+        let loaded = load(folder.path().join("main.cir"), text, &[]);
+        let codes: Vec<_> = loaded.diagnostics.iter().map(|found| found.code).collect();
+        let analyses = loaded.deck.map(|deck| deck.analyses).unwrap_or_default();
+        (codes, analyses.into_iter().next())
+    };
+    let (codes, found) = read(
+        "polar 2 0 0.8 4 0 270 fund=1k f2=1.1k level2=20 harmonics=5 harmonics2=4 order=6 \
+         gamma0=(1,90) tuner=\"a/all.s1p\" points=8",
+    );
+    assert_eq!(codes, [code::MORE_POINTS]);
+    let Some(AnalysisSpec::LoadPull(found)) = found else { panic!("{found:?}") };
+    let second = SecondTone { frequency: 1.1e3, harmonics: 4, order: 6, level: 10.0 };
+    assert_eq!((found.second, found.points), (Some(second), Some(11)));
+    assert_eq!(found.at_difference, Reflection { magnitude: 1.0, degrees: 90.0 });
+    let value = found.tuner.unwrap().reflection(2e3).unwrap();
+    assert!((value.norm() - 1.0).abs() < 1e-12);
+
+    // The names of files in words are in lower case, and the ends of a file are told.
+    let (codes, found) = read("files=(low.s1p,\"a/all.s1p\") fund=1k");
+    assert_eq!(codes, [code::TUNER_ENDS]);
+    let Some(AnalysisSpec::LoadPull(found)) = found else { panic!("{found:?}") };
+    let Places::Measured(files) = found.places else { panic!() };
+    assert_eq!(files[0].reflection(1e3).unwrap().re, 0.375);
+    assert_eq!(files.len(), 2);
+
+    for (statement, code) in [
+        ("files=low.s1p fund=2k", code::BAD_VALUE),
+        ("files=\"a/all.s1p\" fund=1k pull=source", code::BAD_VALUE),
+        ("files=\"a/all.s1p\" fund=1k tuner=\"a/all.s1p\"", code::BAD_VALUE),
+        ("files=loud.s1p fund=1k", code::REJECTED_ELEMENT),
+        ("files=none.s1p fund=1k", code::UNREADABLE),
+    ] {
+        assert_eq!(read(statement).0, [code], "{statement}");
     }
 }
 

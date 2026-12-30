@@ -54,7 +54,7 @@ pub use model::{
     Stamps, Tunable, scatter,
 };
 pub use options::{GateChargeModel, Integration, Options};
-pub use pull::{Chart, PullRequest, PulledPort, Reflection, Spread};
+pub use pull::{Chart, Places, PullRequest, PulledPort, Reflection, SecondTone, Spread, Tuning};
 pub use ratings::{Derating, Rated, Rating, Ratings, Warmth};
 pub use recall::Recall;
 pub use remark::{Remark, RemarkKind};

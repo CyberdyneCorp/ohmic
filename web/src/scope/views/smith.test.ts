@@ -147,6 +147,28 @@ test("an open end has its place, no power, and values up to it", () => {
   expect(readChart(scene, plot, { re: 1.05, im: 0 }).values).toEqual(["–"]);
 });
 
+test("of the products of two tones the lowest are the best", () => {
+  // They rise from -40 dBc at 0.2 + j0.1.
+  const steps = [-0.6, -0.3, 0, 0.3, 0.6];
+  const places = steps.flatMap((re) => steps.map((im) => [re, im] as const));
+  const products = places.map(([re, im]) => 10 * Math.log10(1e-4 + 1e-2 * ((re - 0.2) ** 2 + (im - 0.1) ** 2)));
+  const waves = [
+    plain("re", places.map(([re]) => re)),
+    plain("im", places.map(([, im]) => im)),
+    plain("im3", products),
+  ];
+  const result = resultOf("loadpull", plain("point", places.keys()), waves);
+  const plot = plotOf(sceneFrom(result)) as SmithPlot;
+  expect(plot.legend.map(({ text }) => text)).toEqual([expect.stringMatching(/^Third-order products {2}every /)]);
+  const levels = plot.sets[0]!.contours.map(({ level }) => level);
+  expect(levels[0]).toBeLessThanOrEqual(-34);
+  expect(levels).toEqual([...levels].sort((a, b) => a - b));
+  for (const { lines } of plot.sets[0]!.contours) expect(lines.length).toBeGreaterThan(0);
+  const quantity = QUANTITIES.find(({ column }) => column === "im3")!;
+  const { curve } = sceneFrom(result);
+  expect(optimumOf(curve, quantity)).toMatchObject({ place: { re: 0.3, im: 0 }, value: Math.min(...products) });
+});
+
 test("rings without any solution are holes, also before the table of the best places is there", () => {
   const all = matched();
   const [set] = all.sets;
