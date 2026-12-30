@@ -142,8 +142,16 @@ fn times(fixtures: &[Fixture]) -> Vec<f64> {
     out
 }
 
-/// Calculates the shares of the two halves over the time.
-pub(super) fn shapes(buffer: &Behaviour, rises: bool, fixtures: &[Fixture]) -> Shapes {
+/// Calculates the shares of the two halves over the time. The equations can give a share a little
+/// below zero, which stands for the charge that the gates of a chip push into the pin. If the
+/// rails can move, no share may be below zero (`is_passive`): such a half would be a source of
+/// energy, and the voltage at the inductance of a supply would grow without end.
+pub(super) fn shapes(
+    buffer: &Behaviour,
+    rises: bool,
+    fixtures: &[Fixture],
+    is_passive: bool,
+) -> Shapes {
     let times = times(fixtures);
     let mut shares: Vec<[f64; 2]> = Vec::with_capacity(times.len());
     for time in &times {
@@ -152,6 +160,7 @@ pub(super) fn shapes(buffer: &Behaviour, rises: bool, fixtures: &[Fixture]) -> S
         // Before anything is known an output is at rest.
         let before = shares.last().copied().unwrap_or(Behaviour::at_rest(!rises));
         let solved = match buffer.kind.sides {
+            Sides::Both if is_passive => above_zero(&equations, before),
             Sides::Both => both(&equations, before),
             Sides::Down => [0.0, one(&equations, 1, before[1])],
             Sides::Up => [one(&equations, 0, before[0]), 0.0],
@@ -159,6 +168,9 @@ pub(super) fn shapes(buffer: &Behaviour, rises: bool, fixtures: &[Fixture]) -> S
         shares.push(solved.map(|share| share.clamp(FARTHEST[0], FARTHEST[1])));
     }
     join_ends(&mut shares, rises, buffer.kind.sides);
+    if is_passive {
+        shares.iter_mut().flatten().for_each(|share| *share = share.max(0.0));
+    }
     Shapes::new(times, shares)
 }
 
@@ -169,6 +181,15 @@ fn one(equations: &[[f64; 3]], half: usize, before: f64) -> f64 {
     let top: f64 = equations.iter().map(|row| row[half] * row[2]).sum();
     let bottom: f64 = equations.iter().map(|row| row[half] * row[half]).sum();
     if bottom == 0.0 { before } else { (top + weight * before) / (bottom + weight) }
+}
+
+/// Solves for both halves. If one would be below zero, the other one does what it can alone.
+fn above_zero(equations: &[[f64; 3]], before: [f64; 2]) -> [f64; 2] {
+    match both(equations, before) {
+        [up, _] if up < 0.0 => [0.0, one(equations, 1, before[1])],
+        [_, down] if down < 0.0 => [one(equations, 0, before[0]), 0.0],
+        shares => shares,
+    }
 }
 
 /// Solves for both halves with least squares. Where the equations leave something open, the

@@ -253,6 +253,25 @@ fn supplies_of_the_circuit_can_feed_a_buffer() {
 }
 
 #[test]
+fn inductances_in_both_supplies_bounce_and_come_to_rest() {
+    // With shares below zero the voltages went on to teravolts.
+    for corner in ["typ", "min", "max"] {
+        let table = run(&format!(
+            "B1 v g pad in file=io_cell.ibs model=OUT power=off typ={corner}\nVs vs 0 3.3\n\
+             Ls vs v 2n\nLg g 0 2n\nV1 in 0 pulse(0 1 1n 0.1n 0.1n 5n 10n)\nC1 pad 0 20p\n\
+             .tran 20p 20n"
+        ));
+        for name in ["v(v)", "v(g)", "v(pad)"] {
+            let far = column(&table, name).iter().find(|v| !(-2.0..5.5).contains(*v));
+            assert_eq!(far, None, "{name} in {corner}");
+        }
+        // The ground bounces when the output falls, and all is at rest 3 ns later.
+        assert!(column(&table, "v(g)").iter().any(|v| *v > 0.2), "{corner}");
+        assert!(value(&table, "v(g)", 20e-9).abs() < 0.02 && value(&table, "v(pad)", 5.9e-9) > 3.0);
+    }
+}
+
+#[test]
 fn a_sweep_switches_at_half_a_volt() {
     let table =
         run("B1 vdd 0 pad in file=io_cell.ibs model=OUT\nV1 in 0 0\nR1 pad 0 50\n.dc V1 0 1 0.1");

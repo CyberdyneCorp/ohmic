@@ -81,6 +81,8 @@ pub struct Choice {
     pub rising: Edges,
     /// What the falling edges come from.
     pub falling: Edges,
+    /// Whether the voltages of the supply and the ground come from the circuit and can move.
+    pub has_moving_rails: bool,
 }
 
 /// A buffer in one corner, ready for a circuit.
@@ -252,7 +254,7 @@ impl Behaviour {
         } else {
             edges::compare(self, rises, &fixtures, remarks);
         }
-        Ok(edges::shapes(self, rises, &fixtures))
+        Ok(edges::shapes(self, rises, &fixtures, choice.has_moving_rails))
     }
 }
 

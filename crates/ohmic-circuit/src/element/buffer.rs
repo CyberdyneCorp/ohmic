@@ -51,14 +51,15 @@ impl Elaborator {
         let (name, _) = self.written(&mut parts, chips::FILE)?;
         // Without the file there was an error where it was read.
         let chip = self.scopes.chips.get(parts.span, &name)?;
+        let has_supplies = self.word(&mut parts, "power", &["on", "off"])? != Some(1);
         let choice = Choice {
             corner: self.corner(&mut parts)?,
             rising: self.edges(&mut parts, "ramp_rwf")?,
             falling: self.edges(&mut parts, "ramp_fwf")?,
+            has_moving_rails: !has_supplies,
         };
         let part = self.part(&mut parts, &chip, choice.corner)?;
         let behaviour = self.behaviour(&chip, part.model, choice, parts.span)?;
-        let has_supplies = self.word(&mut parts, "power", &["on", "off"])? != Some(1);
         self.check_type(&mut parts, &behaviour)?;
         let shows = ["xv_pu", "xv_pd"].map(|name| self.shown_node(&mut parts, name));
         let [shows_up, shows_down] = [shows[0].clone()?, shows[1].clone()?];
