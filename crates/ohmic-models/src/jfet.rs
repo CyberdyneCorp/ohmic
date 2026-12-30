@@ -56,6 +56,20 @@ pub(crate) struct JfetCard {
     flicker_exponent: f64,
 }
 
+/// The leakage of the gate in cards for PSpice and LTspice.
+const LEAKAGE: [&str; 4] = ["isr", "nr", "alpha", "vk"];
+
+/// Why a parameter of the card has no effect.
+pub(crate) fn why_ignored(name: &str) -> Option<&'static str> {
+    if name == "m" {
+        return Some("the capacitances of the gate always have the exponent 0.5, as in ngspice");
+    }
+    LEAKAGE.contains(&name).then_some(
+        "PSpice adds the recombination and the impact ionization at the gate with it, which this \
+         model lacks, as in ngspice",
+    )
+}
+
 impl JfetCard {
     /// Reads a model card for `instance`.
     pub(crate) fn read(instance: &str, card: &ModelCard) -> SimResult<Self> {
@@ -97,6 +111,8 @@ impl JfetCard {
             flicker: r.magnitude(&["kf"], 0.0)?,
             flicker_exponent: r.or(&["af"], 1.0)?,
         };
+        r.ignore(&LEAKAGE)?;
+        r.ignore(&["m"])?;
         reader.finish(&[])?;
         Ok(card)
     }

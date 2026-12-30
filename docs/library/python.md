@@ -76,7 +76,7 @@ except ohmic.NetlistError as error:
 It prints:
 
 ```text
-<netlist>:3:12: error[E0202]: `1k5` is neither a number nor a parameter
+<netlist>:3:12: error[E0202]: `1k5` is neither a number nor a parameter (write `1.5k`; a letter cannot stand for the decimal point)
 3 12 E0202
 ```
 

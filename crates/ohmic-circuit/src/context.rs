@@ -183,6 +183,14 @@ pub struct LoadContext {
     pub dialect: Option<Dialect>,
     /// The dialect when neither `dialect` nor the netlist names one.
     pub usual_dialect: Dialect,
+    /// Where files are looked for that are not beside the one that names them: `sourcepath` of
+    /// ngspice.
+    pub folders: Vec<PathBuf>,
+    /// Files with Verilog-A, each read as with `.hdl` if a `.model` needs one of its modules.
+    pub models_at_hand: Vec<PathBuf>,
+    /// The variables that the names of files may have, as in `$PDK_ROOT/models.lib`. There are
+    /// none unless a program gives those of its environment.
+    pub variable: fn(&str) -> Option<String>,
     /// Whether to prepare for reporting the current into every terminal. This
     /// takes one more evaluation of the devices for every time point.
     pub terminal_currents: bool,
@@ -208,6 +216,26 @@ impl LoadContext {
     }
 }
 
+/// Puts the values of variables such as `$KIT` or `${KIT}` in their places, or returns the name
+/// of one that has none.
+pub fn with_variables(
+    text: &str,
+    variable: &dyn Fn(&str) -> Option<String>,
+) -> std::result::Result<String, String> {
+    let mut parts = text.split('$');
+    let mut done = parts.next().unwrap_or_default().to_owned();
+    for part in parts {
+        let is_name = |c: char| c.is_ascii_alphanumeric() || c == '_';
+        let (name, rest) = match part.strip_prefix('{').and_then(|part| part.split_once('}')) {
+            Some(found) => found,
+            None => part.split_at(part.find(|c| !is_name(c)).unwrap_or(part.len())),
+        };
+        done += &variable(name).ok_or_else(|| name.to_owned())?;
+        done += rest;
+    }
+    Ok(done)
+}
+
 /// Reads any file, for netlists of the person who runs the program.
 impl Default for LoadContext {
     fn default() -> Self {
@@ -218,6 +246,9 @@ impl Default for LoadContext {
             cancel,
             dialect: None,
             usual_dialect: Dialect::default(),
+            folders: Vec::new(),
+            models_at_hand: Vec::new(),
+            variable: |_| None,
             terminal_currents: false,
             shows_statistics: true,
             models: ModelCache::default(),

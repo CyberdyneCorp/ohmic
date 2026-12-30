@@ -198,7 +198,9 @@ fn binary(
         Binary::Subtract => a.add(&b.negate()?),
         Binary::Multiply => a.multiply(b),
         Binary::Divide => a.multiply(&b.invert()?),
-        Binary::Power | Binary::RealPower if b.ratio.degrees() == (0, 0) && b.delay == 0.0 => {
+        Binary::Power | Binary::RealPower | Binary::RoundedPower
+            if b.ratio.degrees() == (0, 0) && b.delay == 0.0 =>
+        {
             let exponent = b.ratio.gain();
             if exponent.fract() != 0.0 {
                 return Err(Problem::NotRational);

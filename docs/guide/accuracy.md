@@ -24,14 +24,14 @@ A simulation stops improving a solution when it is within tolerance. `.options` 
 | `rseries` | none | A resistor in ohms in series with every inductor |
 | `defw`, `defl`, `defad`, `defas` | those of the model | Sizes of MOSFETs that give none, except for the BSIM models |
 | `temp`, `tnom` | 27 °C | Circuit temperature, and the temperature at which model parameters hold |
-| `dialect` | `ngspice` | The [language](dialects.md) of the netlist: `ngspice`, `hspice`, `pspice` or `ltspice` |
+| `savecurrents` | off | The currents of every device are in the results: see [quantities of devices](netlist.md#quantities-of-devices) |
+| `dialect` | `ngspice` | The [language](dialects.md) of the netlist: `ngspice`, `ngspice-hs`, `hspice`, `pspice` or `ltspice` |
 | `acct`, `seedinfo` | off | `ohmic run` also shows the time of the analyses and the number of equations, or the seed. Elsewhere they give a warning |
 | `seed` | 1 | What [random values](netlist.md#random-values) start from: a whole number |
 
 The defaults are those of ngspice, which has no `moscharge` and no `dialect`. Other ngspice options have no effect and give a warning. Some of them are often used:
 
 - `gshunt`: take `rshunt`, its reciprocal.
-- `savecurrents`: name the currents with `.save`, as in [`@r1[i]`](netlist.md#quantities-of-devices).
 
 ## Ratings of devices
 

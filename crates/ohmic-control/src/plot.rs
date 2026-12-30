@@ -142,8 +142,10 @@ impl Plot {
                 values.map(|value| value.re).collect()
             }
         };
-        let variable =
-            |vector: &Vector| Variable { name: output_name(vector), quantity: vector.quantity };
+        let variable = |vector: &Vector| Variable {
+            name: self.output_name(vector),
+            quantity: vector.quantity,
+        };
         Table {
             info: TableInfo {
                 analysis: analysis.map_or("unknown", |kind| kind.1),
@@ -154,6 +156,23 @@ impl Plot {
             columns: vectors.iter().map(column).collect(),
             complete: true,
             openings: Openings::default(),
+        }
+    }
+
+    /// The name of a vector outside of scripts, as in raw files.
+    fn output_name(&self, vector: &Vector) -> String {
+        // The text of an expression can hold spaces, which these names cannot.
+        let name: String = vector.name.chars().filter(|letter| !letter.is_whitespace()).collect();
+        let is_text = name.contains(['(', '[', '*', '/', '+', '^', '@']);
+        // Nodes such as `d[1]` and `/out` look like expressions, but the plot has them.
+        let is_result = !name.contains(['(', '@']) && self.position(&vector.name).is_some();
+        let is_plain = !is_text || is_result;
+        match name.strip_suffix("#branch") {
+            Some(element) if is_plain => format!("i({element})"),
+            _ if is_plain && vector.quantity == Quantity::Voltage && !name.ends_with("-sweep") => {
+                format!("v({name})")
+            }
+            _ => name,
         }
     }
 }
@@ -173,21 +192,6 @@ pub(crate) fn stored_name(name: &str) -> String {
         _ => name.to_owned(),
     };
     stored.to_ascii_lowercase()
-}
-
-/// The name of a vector outside of scripts, as in raw files.
-fn output_name(vector: &Vector) -> String {
-    let name = &vector.name;
-    // The text of an expression can hold spaces, which these names cannot.
-    let name: String = name.chars().filter(|letter| !letter.is_whitespace()).collect();
-    let is_plain = !name.contains(['(', '[', '*', '/', '+', '^', '@']);
-    match name.strip_suffix("#branch") {
-        Some(element) if is_plain => format!("i({element})"),
-        _ if is_plain && vector.quantity == Quantity::Voltage && !name.ends_with("-sweep") => {
-            format!("v({name})")
-        }
-        _ => name,
-    }
 }
 
 /// All plots. The first one holds constants and always exists.
@@ -463,7 +467,15 @@ mod tests {
     #[test]
     fn raw_files_name_vectors_by_their_unit() {
         let plot = plot("Transient Analysis");
-        let names: Vec<String> = plot.vectors.iter().map(output_name).collect();
+        let names: Vec<String> =
+            plot.vectors.iter().map(|vector| plot.output_name(vector)).collect();
         assert_eq!(names, ["v(out)", "v(a)", "i(x1.v1)"]);
+        // Nodes of buses and sheets are no expressions, unlike what a script computes.
+        let mut plot = plot;
+        let node = |name: &str| Vector { name: name.to_owned(), ..plot.vectors[0].clone() };
+        let (bus, sheet, sum) = (node("d[1]"), node("/amp/out"), node("a+out"));
+        plot.vectors.extend([bus.clone(), sheet.clone()]);
+        let names = [&bus, &sheet, &sum].map(|vector| plot.output_name(vector));
+        assert_eq!(names, ["v(d[1])", "v(/amp/out)", "a+out"]);
     }
 }

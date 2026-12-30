@@ -324,7 +324,7 @@ impl Compiler<'_> {
     /// `pwr(x, y)` are powers of the size of `x`, and only `pow(x, y)` is that of `x`.
     fn power_of(&self, dialect: Dialect, name: &str, operator: Binary) -> Binary {
         let is_power = matches!(operator, Binary::Power | Binary::SignedPower) && name != "pow";
-        if is_power && dialect == Dialect::Ngspice && self.environment.is_parameter() {
+        if is_power && dialect.is_ngspice() && self.environment.is_parameter() {
             Binary::AbsolutePower
         } else {
             operator

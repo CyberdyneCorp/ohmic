@@ -9,7 +9,7 @@ use ohmic_session::{Dialect, LoadContext, Loaded, Session, decode};
 use crate::lexer::Line;
 use crate::model_files::ModelFiles;
 use crate::pausing::Pausing;
-use crate::session::{Circuit, Draw, Waiting, errors, is_empty, script_lines};
+use crate::session::{Circuit, Draw, Waiting, again, errors, is_empty, script_lines};
 use crate::simulator::{DeviceInfo, Outcome, Simulator, Switch};
 use crate::write_access::WriteAccess;
 
@@ -27,6 +27,8 @@ pub struct NetlistSimulator {
     draw: Draw,
     /// The dialect of the netlists that the script loads, if it is known.
     dialect: Option<Dialect>,
+    /// How they are read besides.
+    context: LoadContext,
     /// Where models write their files.
     directory: PathBuf,
     writes: WriteAccess,
@@ -52,6 +54,7 @@ impl NetlistSimulator {
             removed: None,
             draw: Draw::default(),
             dialect: Some(loaded.dialect).filter(|dialect| *dialect != Dialect::Ngspice),
+            context: again(&loaded.context, loaded.dialect),
             directory: PathBuf::new(),
             writes: WriteAccess::default(),
             pausing: Pausing::default(),
@@ -300,7 +303,7 @@ impl Simulator for NetlistSimulator {
     }
 
     fn load_text(&mut self, path: &Path, text: String) -> Result<Vec<Line>, String> {
-        let context = LoadContext { dialect: self.dialect, ..LoadContext::default() };
+        let context = LoadContext { dialect: self.dialect, ..self.context.clone() };
         let (session, loaded) = Session::parse_in(path.to_owned(), text, &[], context);
         self.take(session, &loaded)
             .map_err(|error| format!("`{}` has errors: {error}", path.display()))

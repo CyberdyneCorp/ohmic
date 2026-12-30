@@ -233,6 +233,15 @@ fn breakdown_and_knee_follow_their_published_equations() {
     close(ratio, 2f64.sqrt());
 }
 
+#[test]
+fn a_breakdown_without_a_current_starts_at_that_of_the_diode() {
+    let deck = "v1 a 0 -10.9\nd1 a 0 dm\n.model dm d is=1e-14 bv=10 ibv=0";
+    let circuit = Circuit::new(deck);
+    let current = circuit.try_solve(STATIC).unwrap().x[circuit.index("v1")];
+    // Of ngspice 47.
+    assert!((current / 12.93552 - 1.0).abs() < 1e-4, "{current}");
+}
+
 /// The current of a reverse diode at 1 V, and its susceptance at 1 rad/s.
 fn diode(size: &str, level: u32) -> [f64; 2] {
     let model = format!(".model dm d level={level} is=1e-7 jsw=1e-13 cj=1m cjsw=0.2n");

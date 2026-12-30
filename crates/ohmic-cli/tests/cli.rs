@@ -602,6 +602,17 @@ fn monte_carlo_spreads_as_the_linear_estimate_says() {
 }
 
 #[test]
+fn many_saved_names_without_a_result_give_one_warning() {
+    let resistors: String = (1..=9).map(|at| format!("R{at} a 0 1k\n")).collect();
+    let deck =
+        format!("many\nV1 a 0 1\n{resistors}.option savecurrents\n.save v(a)\n.tf v(a) V1\n");
+    let ran = with_deck(&["run", "-"], &deck);
+    assert_eq!(ran.stderr.matches("no analysis has the saved").count(), 1, "{}", ran.stderr);
+    assert!(ran.stderr.contains("`v(a)`, `@r1[i]`, `@r2[i]`"), "{}", ran.stderr);
+    assert!(ran.stderr.contains("and 5 more"), "{}", ran.stderr);
+}
+
+#[test]
 fn raw_files_read_back() {
     for format in ["raw", "raw-ascii"] {
         let path = scratch(&format!("rc-{format}.raw"));
@@ -1126,6 +1137,48 @@ fn the_start_file_of_ngspice_chooses_the_dialect() {
     // The command line and the netlist win.
     assert_eq!(last(POWER, &["-d", "ngspice"]), (Ok(-4.0), false));
     assert_eq!(last(&format!("{POWER}.options dialect=ngspice\n"), &[]).0, Ok(-4.0));
+}
+
+#[test]
+fn a_start_file_leads_to_the_models_of_a_kit() {
+    let folder = scratch("kit");
+    for (name, text) in [
+        (
+            "tech/spice/start",
+            "setcs sourcepath = ( $sourcepath models )\nosdi '../osdi/part.osdi'\n\
+                              set num_threads=8\nset ngbehavior=hsa\n",
+        ),
+        ("tech/spice/models/part.lib", ".lib tt\n.model m part\n.endl\n"),
+        (
+            "tech/verilog-a/part/part.va",
+            "`include \"disciplines.vams\"\nmodule part(p, n);\n\
+                                         inout p, n;\nelectrical p, n;\n\
+                                         analog I(p, n) <+ V(p, n) / 50;\nendmodule\n",
+        ),
+        (
+            "work/drawing.spice",
+            "* drawing\n.lib part.lib tt\nN1 a 0 m\nI1 0 a 1\n.control\nop\n\
+                                alterparam x=2\nprint v(a)\ndc I1 1 2 1\nprint v(a)[1]\n.endc\n\
+                                .param x=1\n.end\n",
+        ),
+    ] {
+        let path = std::path::Path::new(&folder).join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    let (deck, start) =
+        (format!("{folder}/work/drawing.spice"), format!("{folder}/tech/spice/start"));
+    let ran = ohmic(&["run", &deck, "--spiceinit", &start]);
+    assert_eq!(ran.code, 0, "{}", ran.stderr);
+    for expected in ["v(a) = 5.000000e+01", "v(a)[1] = 1.000000e+02"] {
+        assert!(ran.stdout.contains(expected), "{}", ran.stdout);
+    }
+    assert!(ran.stderr.contains("the dialect `ngspice-hs`"), "{}", ran.stderr);
+    assert!(ran.stderr.contains("change nothing here: `set num_threads`"), "{}", ran.stderr);
+    let without = ohmic(&["run", &deck]);
+    assert!(without.code != 0 && without.stderr.contains("`--spiceinit`"), "{}", without.stderr);
+    let missing = ohmic(&["run", &deck, "--spiceinit", "nowhere"]);
+    assert!(missing.code != 0 && missing.stderr.contains("cannot read `nowhere`"));
 }
 
 #[test]

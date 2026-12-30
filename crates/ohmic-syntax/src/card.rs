@@ -117,6 +117,8 @@ pub struct Cards {
     pub title: String,
     /// The statements in order, up to `.end`.
     pub cards: Vec<Card>,
+    /// Whether the first line is the statement `.title`, as in the netlists of KiCad.
+    pub starts_with_title: bool,
     /// The lines inside `.control` blocks as written, without comment lines.
     pub script: Vec<(String, Span)>,
     /// Problems found while splitting.
@@ -165,7 +167,12 @@ struct Splitter {
 
 impl Splitter {
     fn title(&mut self, line: &str, offset: usize) {
-        let title = line.trim();
+        let mut title = line.trim();
+        // KiCad starts its netlists with this statement.
+        if first_word(title).eq_ignore_ascii_case(".title") {
+            title = title[".title".len()..].trim_start();
+            self.out.starts_with_title = true;
+        }
         title.clone_into(&mut self.out.title);
         if title.starts_with('.') {
             let indent = line.len() - line.trim_start().len();
@@ -205,7 +212,7 @@ impl Splitter {
         let continues_below = match self.dialect {
             Dialect::Hspice => content.ends_with('\\'),
             // Two of them, as one also divides.
-            Dialect::Ngspice => content.ends_with("\\\\"),
+            Dialect::Ngspice | Dialect::NgspiceHs => content.ends_with("\\\\"),
             Dialect::Pspice | Dialect::Ltspice => false,
         };
         if continues_below {
@@ -318,14 +325,17 @@ fn strip_comment(line: &str, dialect: Dialect) -> &str {
     let only_semicolon = dialect.reads_pspice_models();
     let bytes = line.as_bytes();
     // File names may contain `//`, so on these lines it needs a space before it.
-    let paths = [".include", ".inc", ".lib"];
-    let is_path = paths.iter().any(|word| first_word(line).eq_ignore_ascii_case(word));
+    let paths = [".include", ".inc", ".incl", ".lib", ".hdl"];
+    let keyword = first_word(line);
+    let is_path = paths.iter().any(|word| keyword.eq_ignore_ascii_case(word));
     let mut at = 0;
     while at < bytes.len() {
         let spaced = at == 0 || matches!(bytes[at - 1], b' ' | b'\t' | b',');
         let comment = match bytes[at] {
             b';' => true,
             // `$` is legal inside names, so it only starts a comment after a space.
+            // A path can start with a variable, as in `.lib $PDK_ROOT/a.lib tt`.
+            b'$' if is_path && line[keyword.len()..at].trim().is_empty() => false,
             b'$' => spaced && !only_semicolon,
             b'/' if !only_semicolon => bytes.get(at + 1) == Some(&b'/') && (spaced || !is_path),
             // In PSpice an apostrophe can stand before a level, as in `'0`.
@@ -381,6 +391,9 @@ mod tests {
         );
         assert_eq!(strip_comment(".include a//b.lib // x", Dialect::Ngspice), ".include a//b.lib");
         assert_eq!(strip_comment("R1 a 0 5 ; don't", Dialect::Ngspice), "R1 a 0 5");
+        let with_variable = ".lib $PDK_ROOT/a.lib tt $ corner";
+        assert_eq!(strip_comment(with_variable, Dialect::Ngspice), ".lib $PDK_ROOT/a.lib tt");
+        assert_eq!(strip_comment("R1 a 0 $ value", Dialect::Ngspice), "R1 a 0");
     }
 
     #[test]
@@ -468,5 +481,7 @@ mod tests {
         assert_eq!(codes(&split(".param a=1\nR1 a 0 1\n")), ["W0103"]);
         assert!(split("").cards.is_empty());
         assert_eq!(split("\u{feff}title\nR1").title, "title");
+        let first = split(".title KiCad schematic\nR1");
+        assert_eq!((first.title.as_str(), first.diagnostics.len()), ("KiCad schematic", 0));
     }
 }

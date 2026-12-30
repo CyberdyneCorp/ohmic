@@ -186,7 +186,7 @@ impl<'a> Parser<'a> {
     fn peek_operator(&self) -> Option<(&'static str, u8, Binary)> {
         let own = self.own_operators().iter().copied();
         let mut all = OPERATORS.into_iter().chain(own);
-        let is_ngspice = self.dialect == Dialect::Ngspice;
+        let is_ngspice = self.dialect.is_ngspice();
         let known = all
             .find(|(symbol, ..)| self.rest().starts_with(symbol))
             .filter(|(symbol, ..)| *symbol != QUOTIENT || is_ngspice);
@@ -264,7 +264,7 @@ impl<'a> Parser<'a> {
     fn quotes_expressions(&self) -> bool {
         match self.dialect {
             Dialect::Hspice => true,
-            Dialect::Ngspice => self.in_braces,
+            Dialect::Ngspice | Dialect::NgspiceHs => self.in_braces,
             Dialect::Pspice | Dialect::Ltspice => false,
         }
     }

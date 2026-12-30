@@ -17,10 +17,12 @@ mod coupled;
 mod declare;
 mod derived;
 mod detach;
+mod drawing;
 mod draws;
 mod early;
 mod elaborate;
 mod element;
+mod given;
 mod identity;
 mod link;
 mod matrices;
@@ -191,6 +193,8 @@ pub struct Loaded {
     pub shows_results: bool,
     /// The dialect that the netlist was read in.
     pub dialect: Dialect,
+    /// How it was read, for a program that reads it again after a change.
+    pub context: LoadContext,
 }
 
 /// Parses and compiles a netlist. `overrides` replace top-level `.param`
@@ -225,7 +229,8 @@ pub fn load_in(
         Parsed::read(path, text, changes, context);
     let (deck, diagnostics) = compile(&sources, reports, tree, overrides, changes, context);
     let source::Sources { files, script, dialect, .. } = sources;
-    Loaded { deck, diagnostics, sources: files, script, shows_results, dialect }
+    let context = context.clone();
+    Loaded { deck, diagnostics, sources: files, script, shows_results, dialect, context }
 }
 
 /// The type and the numbers of a model that a file with nothing else describes. As in every netlist
@@ -310,6 +315,7 @@ fn elaborate(
     elaborator.scopes.context = context.clone();
     sources.folder().clone_into(&mut elaborator.scopes.folder);
     elaborator.scopes.dialect = sources.dialect;
+    elaborator.is_from_kicad = sources.is_from_kicad;
     elaborator.early = sources.early.clone();
     let parameters = elaborator.main(nodes, overrides);
     Ok((elaborator, parameters))
@@ -524,6 +530,7 @@ fn known(
         (zeros(topology.unknowns.len()), zeros(topology.states), zeros(topology.drives));
     let cx = EvalContext::of_result(&x, &state, &drives, None, &circuit.options);
     let (mut found, mut missing) = (Vec::new(), Vec::new());
+    let mut without: Option<Lacking> = None;
     for output in derived {
         let is_missing = |wanted: &&DeviceQuantity| {
             let DeviceQuantity { device, quantity } = wanted;
@@ -532,6 +539,12 @@ fn known(
         if let Some(DeviceQuantity { device, quantity }) =
             output.value.quantities().iter().find(is_missing)
         {
+            if output.is_of_option {
+                let first = || Lacking { device: device.clone(), span: output.span, count: 0 };
+                without.get_or_insert_with(first).count += 1;
+                missing.push(output.name);
+                continue;
+            }
             let message =
                 format!("there is no `{quantity}` of a device `{device}`, so this is left out");
             elaborator.scopes.warn(code::UNKNOWN_OUTPUT, message, output.span);
@@ -540,7 +553,31 @@ fn known(
             found.push(output);
         }
     }
+    if let Some(lacking) = without {
+        lacking.report(elaborator);
+    }
     (found, missing)
+}
+
+/// Currents of `.option savecurrents` that the models of some devices do not give.
+struct Lacking {
+    /// The first of these devices.
+    device: String,
+    span: Span,
+    count: usize,
+}
+
+impl Lacking {
+    fn report(self, elaborator: &mut Elaborator) {
+        let Self { device, span, count } = self;
+        let message = format!(
+            "the models of some devices, such as `{device}`, do not give the current into every \
+             terminal, so {count} currents are left out"
+        );
+        let warning = Diagnostic::warning(code::UNKNOWN_OUTPUT, message, span);
+        let help = "`.probe i(m1)` measures those of an element of the main circuit";
+        elaborator.scopes.reports.push(warning.with_help(help));
+    }
 }
 
 fn follows_time(analysis: &AnalysisSpec) -> bool {

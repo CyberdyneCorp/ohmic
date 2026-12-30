@@ -33,8 +33,8 @@ fn messages(loaded: &Loaded) -> Vec<String> {
     let describe = |diagnostic: &ohmic_base::Diagnostic| {
         let source = &loaded.sources[diagnostic.span.source.0 as usize];
         let (line, column) = diagnostic.span.line_column(&source.text);
-        let help = diagnostic.help.as_deref().unwrap_or("");
-        format!("{}:{line}:{column}: {diagnostic} {help}", source.path.display())
+        let help = diagnostic.help.as_deref().map(|help| format!(" ({help})")).unwrap_or_default();
+        format!("{}:{line}:{column}: {diagnostic}{help}", source.path.display())
     };
     loaded.diagnostics.iter().map(describe).collect()
 }
@@ -44,8 +44,9 @@ fn main() {
 
     assert!(session.is_none());
     assert_eq!(
-        messages(&loaded)[0].trim_end(),
-        "mistake.cir:3:12: error[E0202]: `1k5` is neither a number nor a parameter"
+        messages(&loaded)[0],
+        "mistake.cir:3:12: error[E0202]: `1k5` is neither a number nor a parameter \
+         (write `1.5k`; a letter cannot stand for the decimal point)"
     );
 }
 ```

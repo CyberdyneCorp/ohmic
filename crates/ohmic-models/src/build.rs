@@ -16,14 +16,14 @@ use crate::controlled::{Control, Controlled};
 use crate::diode::{self, Diode, DiodeCard, WarmDiode};
 use crate::gasfet::{self, Gasfet, GasfetCard};
 use crate::igbt::{self, Igbt, IgbtCard};
-use crate::jfet::{Jfet, JfetCard};
+use crate::jfet::{self, Jfet, JfetCard};
 use crate::laplace::Laplace;
 use crate::memory::Memory;
 use crate::mesfet::{self, Mesfet, MesfetCard};
 use crate::mosfet::{self, MosCard, Mosfet};
 use crate::params::{Reader, check_kind, device_error, forbid_card, required_card, why_ignored};
 use crate::parker::{self, Parker, ParkerCard, is_parker};
-use crate::resistor::{Resistor, ResistorModel};
+use crate::resistor::{self, Resistor, ResistorModel};
 use crate::response::Response;
 use crate::smooth_switch::{self, SmoothSwitch};
 use crate::source::Source;
@@ -102,6 +102,7 @@ pub fn note_ignored(
                 (ElementKind::Bjt, Some(_)) if is_vbic(card) => vbic::why_ignored(spec, card, name),
                 (ElementKind::Bjt, Some(_)) => bjt::why_ignored(card, name),
                 (ElementKind::Jfet, Some(_)) if is_parker(card) => parker::why_ignored(card, name),
+                (ElementKind::Jfet, Some(_)) => jfet::why_ignored(name),
                 (ElementKind::Mosfet, Some(_)) if is_vdmos(spec) => vdmos::why_ignored(card, name),
                 (ElementKind::Mosfet, Some(_)) => mosfet::why_ignored(card, name),
                 (ElementKind::Mesfet, Some(_)) if is_unified(card) => {
@@ -110,6 +111,7 @@ pub fn note_ignored(
                 (ElementKind::Mesfet, Some(_)) => mesfet::why_ignored(name),
                 (ElementKind::Gasfet, Some(_)) => gasfet::why_ignored(card, name),
                 (ElementKind::Igbt, Some(_)) => igbt::why_ignored(name),
+                (ElementKind::Resistor { .. }, Some(_)) => resistor::why_ignored(name),
                 _ => None,
             }
         };
