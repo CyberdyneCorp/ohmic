@@ -17,7 +17,7 @@ A test bench in Verilog-AMS checks a charge-pump PLL
 *   F_REF=12meg               out of the range of the VCO: no lock, and the run fails
 *   R_LP=100                  a filter without its resistor swings and does not settle
 *   R_LEAK=1meg               the pump makes up for the leakage in each period: a phase error of 2.7 ns
-*   C1_LP=200p C2_LP=20p T_SETTLE=15u      a faster loop
+*   C1_LP=200p C2_LP=20p T_SETTLE=20u      a faster loop
 * The verdict comes after two times T_SETTLE. If .tran ends before that, there is none.
 
 .hdl "tb_pll_cp_intn.vams"

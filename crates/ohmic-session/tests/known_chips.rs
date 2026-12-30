@@ -610,7 +610,11 @@ fn check_pll(models: &Models, row: &str) -> Vec<String> {
         report.check(&format!("{row}: pass"), found.has_passed.into(), 1.0, 0.0);
     };
     match row {
-        "lock" => settled(&run("T_SETTLE=20u")),
+        "lock" => {
+            // The netlist recommends these values.
+            assert!(PLL_DECK.contains(&format!("{FAST} T_SETTLE=20u")));
+            settled(&run("T_SETTLE=20u"));
+        }
         // Twice the current makes up for the divider.
         "divider" => settled(&run("T_SETTLE=20u DIV_N=20 F_REF=5meg I_CP=200u")),
         "out of range" => {
