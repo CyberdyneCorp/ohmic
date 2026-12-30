@@ -38,8 +38,9 @@ mod response;
 pub mod warning;
 
 pub use circuit::{
-    AnalysisSpec, BalanceRequest, Circuit, DcSweep, Drive, FrequencySweep, PeriodicNoiseRequest,
-    PeriodicRequest, Probe, SweepScale, Tone, ToneNoiseRequest,
+    AnalysisSpec, BalanceRequest, Circuit, ConversionRequest, DcSweep, Drive, FrequencySweep,
+    PeriodicNoiseRequest, PeriodicRequest, Probe, SweepScale, Tone, ToneNoiseRequest,
+    TransferRequest,
 };
 pub use detached::{Detached, Terminal};
 pub use element::{

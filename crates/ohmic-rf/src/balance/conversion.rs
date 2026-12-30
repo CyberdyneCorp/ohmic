@@ -1,14 +1,18 @@
-//! The equations of small signals at all products at once.
+//! The equations of small signals at all products at once, for noise and for transfer functions.
 
 use std::f64::consts::TAU;
 
 use num_complex::Complex64;
-use ohmic_base::{PeriodicFailure, PeriodicSize, SimResult, Unknown};
-use ohmic_engine::toolkit::{solver, solver_error};
+use ohmic_base::{CancelToken, PeriodicFailure, PeriodicSize, SimResult, Unknown};
+use ohmic_device::{BalanceRequest, Circuit, Tone};
+use ohmic_engine::toolkit::{Evaluator, Point, Surroundings, solver, solver_error};
 use ohmic_linalg::{LinalgError, Pattern, SparseLu};
 
-use crate::balance::linear::Linearised;
-use crate::circuit::PeriodicCircuit;
+use super::Prepared;
+use super::linear::{Harmonics, Linearised};
+use super::newton::State;
+use super::transform::Transform;
+use crate::circuit::{PeriodicCircuit, Sample};
 use crate::spectrum::{Grid, Product};
 
 /// Entries of the matrix up to which it is factored.
@@ -38,6 +42,61 @@ enum Entry {
     Varying([Vec<Complex64>; 2]),
 }
 
+/// The derivatives for small signals at every time. `look` sees the devices that follow the same
+/// time, with the time and the solution there.
+pub(super) fn small_signals(
+    prepared: &Prepared,
+    state: &State,
+    cancel: &CancelToken,
+    mut look: impl FnMut(usize, (&Circuit, &Surroundings), &Point) -> SimResult<()>,
+) -> SimResult<Vec<Sample>> {
+    let circuit = prepared.circuit.circuit();
+    let matrix = prepared.circuit.matrix();
+    // The devices that do not depend on time, and those that follow each tone.
+    let with = |batches: &[_]| Circuit { batches: batches.to_vec(), ..circuit.clone() };
+    let steady = with(prepared.circuit.steady());
+    let driven: Vec<Circuit> =
+        prepared.circuit.driven().iter().map(|batches| with(batches)).collect();
+    let mut evaluator = Evaluator::new(&circuit.topology);
+    let mut part = vec![0.0; matrix.pattern().entry_count()];
+    let mut samples = Vec::with_capacity(state.points.len());
+    for (at, (instant, point)) in prepared.grid.instants().iter().zip(&state.points).enumerate() {
+        cancel.check()?;
+        let mut sample = Sample {
+            conductances: vec![0.0; part.len()],
+            capacitances: vec![0.0; part.len()],
+            ..Sample::default()
+        };
+        let parts = std::iter::once((&steady, instant[0])).chain(driven.iter().zip(*instant));
+        for (circuit, time) in parts {
+            let around = Surroundings::new(circuit, time);
+            evaluator.linearise(circuit, &around, point);
+            evaluator.check_finite(&circuit.topology)?;
+            let (g, c) = (evaluator.conductances(), evaluator.capacitances());
+            for (values, sums) in [(g, &mut sample.conductances), (c, &mut sample.capacitances)] {
+                matrix.assemble(values, c, 0.0, &mut part);
+                sums.iter_mut().zip(&part).for_each(|(sum, value)| *sum += value);
+            }
+            look(at, (circuit, &around), point)?;
+        }
+        samples.push(sample);
+    }
+    Ok(samples)
+}
+
+/// The same grid with half as many harmonics again, to see what they change. Nothing if the times are
+/// too few to tell more of them apart.
+pub(super) fn wider(prepared: &Prepared, steady: &BalanceRequest) -> Option<Grid> {
+    let BalanceRequest { tones, order, .. } = steady;
+    let more = |tone: &Tone, count: usize| {
+        let most = (count.saturating_sub(1) / 2) as u32;
+        Tone { harmonics: (tone.harmonics + tone.harmonics.div_ceil(2)).min(most), ..*tone }
+    };
+    let counts = prepared.grid.counts();
+    let wider: Vec<Tone> = tones.iter().zip(counts).map(|(tone, n)| more(tone, n)).collect();
+    (wider != *tones).then(|| prepared.grid.with_products(&wider, order + order.div_ceil(2)))
+}
+
 /// The matrix that converts small signals between the products, ready for any
 /// frequency. The products of one unknown come one after the other.
 pub(super) struct Conversion<'a> {
@@ -56,11 +115,21 @@ pub(super) struct Conversion<'a> {
 }
 
 impl<'a> Conversion<'a> {
-    pub(super) fn new(
+    /// The equations around a steady state with these derivatives, for the products of a grid, and
+    /// the transform between its products and times.
+    pub(super) fn around(
         circuit: &'a PeriodicCircuit,
-        linearised: &Linearised,
+        samples: &[Sample],
         grid: &Grid,
-    ) -> SimResult<Self> {
+    ) -> SimResult<(Self, Transform)> {
+        let harmonics = Harmonics::new(grid, &circuit.circuit().topology);
+        let mut linearised = Linearised::new(circuit, harmonics);
+        linearised.load(samples);
+        let conversion = Self::new(circuit, &linearised, grid)?;
+        Ok((conversion, linearised.harmonics.transform))
+    }
+
+    fn new(circuit: &'a PeriodicCircuit, linearised: &Linearised, grid: &Grid) -> SimResult<Self> {
         let mut products = vec![[0, 0]];
         products.extend(grid.products()[1..].iter().flat_map(|&[a, b]| [[a, b], [-a, -b]]));
         let size = products.len();
@@ -99,6 +168,11 @@ impl<'a> Conversion<'a> {
 
     pub(super) fn products(&self) -> &[Product] {
         &self.products
+    }
+
+    /// How many equations there are.
+    pub(super) const fn size(&self) -> usize {
+        self.pattern.size
     }
 
     pub(super) fn entry_count(&self) -> usize {
@@ -182,7 +256,7 @@ impl<'a> Conversion<'a> {
     }
 
     /// The equations at an offset, ready to solve.
-    fn factored(&self, offset: f64) -> SimResult<Box<dyn SparseLu<Complex64>>> {
+    pub(super) fn factored(&self, offset: f64) -> SimResult<Box<dyn SparseLu<Complex64>>> {
         let size = self.products.len();
         let named = |error: LinalgError| {
             let error = match error {

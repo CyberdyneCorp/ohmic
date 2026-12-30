@@ -90,6 +90,18 @@ const ANALYSES: Row[] = [
     ".pnoise v(${out}) dec ${10} ${1k} ${1meg} fund=${1meg}",
   ],
   [
+    "pac",
+    ".pac dec|oct|lin points start stop fund= harmonics= [harmonic=] [input=] [points=] [iterations=] [f2=] [harmonics2=] [order=] [harmonic2=] [input2=]",
+    "Small signals around a periodic steady state: what the ac values of the sources, next to the harmonic given by input, become next to that given by harmonic. This is the gain of a mixer over the frequency.",
+    ".pac dec ${10} ${1k} ${1meg} fund=${10meg} harmonics=${10} input=${1}",
+  ],
+  [
+    "pxf",
+    ".pxf v(out[,ref]) dec|oct|lin points start stop fund= harmonics= [harmonic=] [input=] [points=] [iterations=] [f2=] [harmonics2=] [order=] [harmonic2=] [input2=]",
+    "How much of every source reaches an output around a periodic steady state, such as the ripple of a supply beside a carrier.",
+    ".pxf v(${out}) dec ${10} ${1k} ${1meg} fund=${10meg} harmonics=${10} harmonic=${1} input=${0}",
+  ],
+  [
     "loadpull",
     ".loadpull load [source] polar|rect points start stop points start stop fund= [f2=] [level2=dB] [harmonics2=] [order=] [pull=load|source] [harmonics=] [points=] [iterations=] [gamma2=(mag,deg)] [gammah=(mag,deg)] [gamma0=(mag,deg)] [tuner=file] [other=(mag,deg)] [supply=(source,...)] [search=]",
     "Output power, gain and efficiency by the reflection coefficient at a port with portnum, and the best impedances. With f2 also the products of two tones. files=(file,...) in place of the grid takes the positions of a measured tuner.",

@@ -243,6 +243,10 @@ pub(crate) enum Analysis {
     Hb,
     /// Noise around a periodic steady state.
     Pnoise,
+    /// Small signals around a periodic steady state.
+    Pac,
+    /// Transfer of small signals from every source around a periodic steady state.
+    Pxf,
     /// Load-pull and source-pull.
     Loadpull,
     /// Envelopes of modulated signals.
@@ -266,6 +270,8 @@ impl Analysis {
             Self::Pss => "pss",
             Self::Hb => "hb",
             Self::Pnoise => "pnoise",
+            Self::Pac => "pac",
+            Self::Pxf => "pxf",
             Self::Loadpull => "loadpull",
             Self::Env => "env",
         }

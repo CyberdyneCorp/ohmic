@@ -96,7 +96,7 @@ pub enum PeriodicFailure {
     },
     /// A jump hides how noise shifts the phase of an oscillator.
     NoiseJump,
-    /// The equations for noise have no solution, as with an ideal resonator.
+    /// The equations for noise and small signals have no solution, as with an ideal resonator.
     NoiseUndamped,
     /// Phase noise was asked for at the harmonic itself.
     NoOffset,
@@ -118,6 +118,8 @@ pub enum PeriodicFailure {
     NoPassivePoint,
     /// The source port of a load-pull has no signal at the fundamental.
     NoSignal,
+    /// No source has a small signal, whose way through the circuit was asked for.
+    NoSmallSignal,
     /// A load-pull with two tones has no source port, and no source follows the second tone.
     NoSecondTone,
     /// The load of a load-pull has a signal of its own.
@@ -230,8 +232,8 @@ impl PeriodicFailure {
                  `if` in an expression; give it a steep but smooth slope"
             }
             Self::NoiseUndamped => {
-                "the equations for noise around the periodic state have no solution that rounding \
-                 does not decide; a disturbance may live on for ever, as in an ideal resonator"
+                "the equations for small signals around the periodic state have no solution that \
+                 rounding does not decide; a disturbance may live on for ever, as in an ideal resonator"
             }
             Self::NoOffset => "at the offset zero there is only the oscillation itself",
             Self::TransmissionLines => {
@@ -243,6 +245,7 @@ impl PeriodicFailure {
             }
             Self::NoPassivePoint => "no point of the grid belongs to a passive impedance",
             Self::NoSignal => "the source port has no signal at the frequency given",
+            Self::NoSmallSignal => "no source has a small signal",
             Self::NoSecondTone => {
                 "nothing in the circuit follows the second tone; name the source port, which sends \
                  it, or add a source with its frequency"
@@ -402,6 +405,7 @@ mod tests {
             Events,
             NoPassivePoint,
             NoSignal,
+            NoSmallSignal,
             NoSecondTone,
             LoadHasSignal { name: name() },
             NoPort { name: name() },

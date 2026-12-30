@@ -62,6 +62,9 @@ describe("completion", () => {
     expect(at(".meas |").labels).toContain("tran");
     expect(at(".noise v(x) |").labels).toEqual(["v1"]);
     expect(at(".pnoise v(x) |").labels).toEqual(expect.arrayContaining(["dec", "v1", "fund", "f2"]));
+    expect(at(".pac |").labels).toEqual(["dec", "oct", "lin"]);
+    expect(at(".pac dec 5 1 1k |").labels).toEqual(expect.arrayContaining(["fund", "harmonics", "input"]));
+    expect(at(".pxf v(x) |").labels).toEqual(expect.arrayContaining(["dec", "fund", "harmonic"]));
     expect(at(".env tones=1g |").labels).toEqual(expect.arrayContaining(["nharms", "env_step", "env_stop", "out"]));
     expect(at(".meas |").labels).toContain("env");
     expect(at(".loadpull |").labels).toEqual(expect.arrayContaining(["v1", "polar", "rect"]));

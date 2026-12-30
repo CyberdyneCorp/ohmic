@@ -109,3 +109,4 @@ The distance shrinks as 2.5 V · e^(−t / 100 ms). It is 1 mV after ln(2500) = 
 Around a steady state there is also [noise](../guide/analyses.md#noise-around-a-steady-state) (`.pnoise`), such as the
 phase noise of an oscillator, and for amplifiers [load-pull](../guide/analyses.md#load-pull).
 Where the state changes slowly, as with a radio signal, there is [`.env`](../guide/analyses.md#modulated-signals).
+What a small signal does around such a state, as in a mixer, is for [`.pac`](../guide/analyses.md#small-signals-around-a-steady-state).

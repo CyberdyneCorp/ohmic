@@ -22,20 +22,15 @@
 //! In an oscillator the transfer to the rate at which it shifts in time takes the place of that to
 //! the output, and the sum over the products is the diffusion that `noise::phase_noise` needs.
 
-mod conversion;
-
 use num_complex::Complex64;
 use ohmic_base::{CancelToken, SimError, SimResult, SimWarning, Unknown};
-use ohmic_device::{BalanceRequest, Circuit, NoiseSource, Tone, ToneNoiseRequest};
-use ohmic_engine::toolkit::{
-    Evaluator, Surroundings, frequencies, input_pattern, linear_noise, noise_beside_lines,
-};
+use ohmic_device::{Circuit, NoiseSource, ToneNoiseRequest};
+use ohmic_engine::toolkit::{frequencies, input_pattern, linear_noise, noise_beside_lines};
 use ohmic_results::{Progress, Run};
 use rayon::prelude::*;
 
-use self::conversion::Conversion;
 use super::Prepared;
-use super::linear::{Harmonics, Linearised};
+use super::conversion::{Conversion, small_signals, wider};
 use super::newton::State;
 use super::transform::Transform;
 use crate::circuit::Sample;
@@ -88,7 +83,12 @@ pub fn solve(
         let (state, _) = prepared.solve(&request.steady, &mut inner)?;
         (prepared, state)
     };
-    let (samples, generators) = small_signals(&prepared, &state, run.cancel)?;
+    let mut lists: Vec<Vec<NoiseSource>> = vec![Vec::new(); state.points.len()];
+    let samples = small_signals(&prepared, &state, run.cancel, |at, (circuit, around), point| {
+        lists[at].extend(noise_beside_lines(circuit, around, point)?);
+        Ok(())
+    })?;
+    let generators = sort(lists);
     let slowest = slowest(&offsets, prepared.grid.tones());
     let scene = Scene { prepared: &prepared, request, input, generators: &generators, slowest };
     let folding = Folding::new(&scene, &samples, prepared.grid.clone())?;
@@ -190,48 +190,6 @@ fn too_few_harmonics() -> SimWarning {
     SimWarning::Balance { unknown: "onoise_spectrum".to_owned(), lack }
 }
 
-/// The derivatives for small signals and the noise generators at every time.
-fn small_signals(
-    prepared: &Prepared,
-    state: &State,
-    cancel: &CancelToken,
-) -> SimResult<(Vec<Sample>, Vec<Generator>)> {
-    let circuit = prepared.circuit.circuit();
-    let matrix = prepared.circuit.matrix();
-    // The devices that do not depend on time, and those that follow each tone.
-    let with = |batches: &[_]| Circuit { batches: batches.to_vec(), ..circuit.clone() };
-    let steady = with(prepared.circuit.steady());
-    let driven: Vec<Circuit> =
-        prepared.circuit.driven().iter().map(|batches| with(batches)).collect();
-    let mut evaluator = Evaluator::new(&circuit.topology);
-    let mut part = vec![0.0; matrix.pattern().entry_count()];
-    let (mut samples, mut lists) = (Vec::new(), Vec::new());
-    for (instant, point) in prepared.grid.instants().iter().zip(&state.points) {
-        cancel.check()?;
-        let mut sample = Sample {
-            conductances: vec![0.0; part.len()],
-            capacitances: vec![0.0; part.len()],
-            ..Sample::default()
-        };
-        let mut list: Vec<NoiseSource> = Vec::new();
-        let parts = std::iter::once((&steady, instant[0])).chain(driven.iter().zip(*instant));
-        for (circuit, time) in parts {
-            let around = Surroundings::new(circuit, time);
-            evaluator.linearise(circuit, &around, point);
-            evaluator.check_finite(&circuit.topology)?;
-            let (g, c) = (evaluator.conductances(), evaluator.capacitances());
-            for (values, sums) in [(g, &mut sample.conductances), (c, &mut sample.capacitances)] {
-                matrix.assemble(values, c, 0.0, &mut part);
-                sums.iter_mut().zip(&part).for_each(|(sum, value)| *sum += value);
-            }
-            list.extend(noise_beside_lines(circuit, &around, point)?);
-        }
-        samples.push(sample);
-        lists.push(list);
-    }
-    Ok((samples, sort(lists)))
-}
-
 /// What does not depend on the products that are kept.
 struct Scene<'a> {
     prepared: &'a Prepared,
@@ -266,17 +224,7 @@ impl Scene<'_> {
         cancel: &CancelToken,
         density: impl Fn(&Folding<'_>, f64) -> SimResult<Density>,
     ) -> SimResult<f64> {
-        let BalanceRequest { tones, order, .. } = &self.request.steady;
-        let counts = self.prepared.grid.counts();
-        let more = |tone: &Tone, count: usize| {
-            let most = (count.saturating_sub(1) / 2) as u32;
-            Tone { harmonics: (tone.harmonics + tone.harmonics.div_ceil(2)).min(most), ..*tone }
-        };
-        let wider: Vec<Tone> = tones.iter().zip(counts).map(|(tone, n)| more(tone, n)).collect();
-        if wider == *tones {
-            return Ok(f64::NAN);
-        }
-        let grid = self.prepared.grid.with_products(&wider, order + order.div_ceil(2));
+        let Some(grid) = wider(self.prepared, &self.request.steady) else { return Ok(f64::NAN) };
         let Ok(folding) = Folding::new(self, samples, grid) else { return Ok(f64::NAN) };
         let mut error = 0.0_f64;
         for (offset, total) in known {
@@ -309,11 +257,7 @@ struct Folding<'a> {
 impl<'a> Folding<'a> {
     fn new(scene: &'a Scene<'a>, samples: &[Sample], grid: Grid) -> SimResult<Self> {
         let circuit = &scene.prepared.circuit;
-        let harmonics = Harmonics::new(&grid, &circuit.circuit().topology);
-        let mut linearised = Linearised::new(circuit, harmonics);
-        linearised.load(samples);
-        let conversion = Conversion::new(circuit, &linearised, &grid)?;
-        let transform = linearised.harmonics.transform;
+        let (conversion, transform) = Conversion::around(circuit, samples, &grid)?;
         Ok(Self { scene, conversion, transform, grid })
     }
 

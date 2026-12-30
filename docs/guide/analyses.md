@@ -17,6 +17,7 @@ has an example of each to run.
 | `.disto dec\|oct\|lin points start stop [f2/f1]` | Harmonics of one tone, or the products of two |
 | `.pss`, `.hb` | The [periodic steady state](#periodic-steady-state) |
 | `.pnoise v(out[,ref]) [V1] dec\|oct\|lin points start stop fund=...` | [Noise around a periodic steady state](#noise-around-a-steady-state), and phase noise |
+| `.pac dec\|oct\|lin points start stop fund=... harmonics=...`, `.pxf v(out[,ref]) dec\|oct\|lin points ...` | [Small signals around a steady state](#small-signals-around-a-steady-state): the gain of a mixer, and how much of every source reaches an output |
 | `.env tones=... nharms=... env_step=... env_stop=...` | [Modulated signals](#modulated-signals): envelopes, spectrum, neighbouring channels and errors of the symbols |
 | `.loadpull load [source] polar\|rect points start stop points start stop fund=...` | [Load-pull and source-pull](#load-pull): power, gain and efficiency by the impedance at a port |
 
@@ -426,6 +427,55 @@ port has no noise in Ohmic outside `.sp`, so put a resistor there.
 - Whether the steady state is stable is not checked.
 - If both tones and the output have a common period, `.pnoise` with one tone at the common divisor gives the same by the other method.
 - Transmission lines work, with the noise of their losses.
+
+### Small signals around a steady state
+
+`.ac` finds what a small signal does in a circuit at rest. In a mixer, a sampler or an amplifier driven hard, a small signal at one frequency appears
+at many, a whole number of fundamentals apart. `.pac` and `.pxf` find the steady state by harmonic balance, and the ways between these frequencies:
+
+```text
+.pac dec|oct|lin points start stop fund=frequency harmonics=count
++    [harmonic=0] [input=...] [points=...] [iterations=50]
+.pxf v(out[,ref]) dec|oct|lin points start stop fund=frequency harmonics=count
++    [harmonic=0] [input=...] [points=...] [iterations=50]
+```
+
+| Statement | Question | Result |
+| --- | --- | --- |
+| `.pac` | What do the sources with an `ac` value do everywhere? | All voltages and currents, as with `.ac` |
+| `.pxf` | How much of every source reaches one output? No source needs an `ac` value | A column `tf_v1` for each voltage and current source `V1`: volts at the output per volt or ampere of the source |
+
+| Setting | Meaning |
+| --- | --- |
+| `dec\|oct\|lin points start stop` | The offset `f`, which is the scale of the tables |
+| `fund`, `harmonics`, `points`, `iterations` | The steady state, as in `.hb`. The harmonics also say which frequencies the small signals can take |
+| `harmonic` | The output is at `f + harmonic fund` |
+| `input` | The sources are at `f + input fund`; at `f + harmonic fund` unless given |
+| `f2`, `harmonics2`, `order`, `harmonic2`, `input2` | A second tone, as with [noise](#noise-with-two-tones) |
+
+```spice
+* A mixer with its pump at 100 MHz: from 100 MHz + f to f, and from 100 MHz - f to f
+.pac dec 10 100k 100meg fund=100meg harmonics=16 input=1
+.pac dec 10 100k 100meg fund=100meg harmonics=16 input=-1
+* From the ripple of a supply at f to what stands beside the carrier, at 100 MHz + f
+.pxf v(out) dec 10 10k 100meg fund=100meg harmonics=12 harmonic=1 input=0
+.meas pxf ripple find mag(tf_vcc) at=10k
+```
+
+The tables are `pac` and `pxf`, with the products asked for; `pacharm` and `pxfharm`, with a curve for every product, of the output in `pacharm` and of the
+input in `pxfharm`; and `pacinfo` and `pxfinfo` with `frequency`, `frequency2` and `error`.
+In `pacharm` and `pxfharm` the column `sweep(frequency)` has the frequency of the product, below zero for negative ones.
+
+- A frequency `f + harmonic fund` may lie below zero. An amplitude there is that of `e^(j 2 pi (f + harmonic fund) t)`. For the phase of the real signal, at
+  the positive frequency, change the sign of the imaginary part. The magnitude is the same.
+- `error` is the largest change of a result at the first and last offset if small signals can take half as many harmonics again. A warning tells when it is above 1 %.
+  The error of the steady state itself is that of `.hb`, with its warnings.
+- A change of the size of a carrier has a half on each side of it. If 1 V more of the supply makes the carrier 0.6 V larger, slow ripple gets to each side with 0.3.
+- Only small signals: what a strong second signal does is for `.hb` with two tones.
+- Oscillators are an error, as a small signal moves their phase without a limit; [`.pnoise`](#noise-around-a-steady-state) finds their phase noise. Whether the state is stable is not checked.
+
+[`examples/periodic/conversion_gain.cir`](../../examples/periodic/conversion_gain.cir) has the gain of a mixer, and
+[`examples/periodic/supply_ripple.cir`](../../examples/periodic/supply_ripple.cir) the ripple of a supply beside a carrier.
 
 ### Modulated signals
 

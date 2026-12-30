@@ -26,7 +26,7 @@ These are errors that name the statement, unless noted.
   `save`, `print` and `ic.file` give a warning. `onecarrier` gives a warning, too: both carriers are always solved.
 - [Transfer functions](netlist.md#transfer-functions) other than ratios of polynomials with a delay.
 - Device quantities such as `@m1[gm]`, and expressions, in the results of `.tf`, `.sens`, `.pz`, `.sp`, `.pss`, `.hb`,
-  `.pnoise`, `.loadpull` and `.env`, and expressions of noise results, as in `onoise_spectrum*2`. These give a warning.
+  `.pnoise`, `.pxf`, `.loadpull` and `.env`, and expressions of noise results, as in `onoise_spectrum*2`. These give a warning.
 
 ## Stricter
 
@@ -92,6 +92,7 @@ These are errors that name the statement, unless noted.
 | `.hb` | Not in release 47 | [Harmonic balance](analyses.md#periodic-steady-state) for one or two tones and for oscillators |
 | `.pnoise` | Not in release 47 | [Noise around a periodic steady state](analyses.md#noise-around-a-steady-state), and phase noise of oscillators. The form of the statement is that of `.noise` with further settings by name, and not that of another simulator. With `f2` it covers [two tones](analyses.md#noise-with-two-tones), and it takes transmission lines |
 | `.loadpull` | No such statement | [Load-pull and source-pull](analyses.md#load-pull) by harmonic balance, with one or two tones and tuners from files, in a form of its own. The browser draws its [contours](browser.md#contours-of-a-load-pull) |
+| `.pac`, `.pxf` | No such statements | [Small signals around a steady state](analyses.md#small-signals-around-a-steady-state), from one product of the tones to another |
 | `.env`, `vmrf` | No such statement and no such source | [Envelopes of modulated signals](analyses.md#modulated-signals) by harmonic balance, with the names of HSPICE where it has them |
 | `.param` in a branch of `.if` that is not taken | Still applies | Has no effect |
 | `.ends` with the name of another subcircuit | Accepted | Accepted, with a warning |

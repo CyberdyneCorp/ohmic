@@ -12,7 +12,10 @@ pub use error::RawError;
 pub use read::{RawPlot, RawVariable, read_raw};
 pub use write::{RawEncoding, RawWriter, write_raw_table};
 
-use crate::{BALANCE, DISTORTION, ENVELOPE, LOAD_PULL, PERIODIC_NOISE, Quantity, SHOOTING};
+use crate::{
+    BALANCE, DISTORTION, ENVELOPE, LOAD_PULL, PERIODIC_AC, PERIODIC_NOISE, PERIODIC_TRANSFER,
+    Quantity, SHOOTING,
+};
 
 /// The analysis name of a table of total noise, which is a single point.
 pub const INTEGRATED_NOISE: &str = "integrated noise";
@@ -21,7 +24,7 @@ pub const INTEGRATED_NOISE: &str = "integrated noise";
 pub const UNKNOWN_ANALYSIS: &str = "raw";
 
 /// Analysis names and what ngspice calls their plots.
-const PLOT_NAMES: [(&str, &str); 29] = [
+const PLOT_NAMES: [(&str, &str); 35] = [
     ("op", "Operating Point"),
     ("dc", "DC transfer characteristic"),
     ("tran", "Transient Analysis"),
@@ -45,6 +48,12 @@ const PLOT_NAMES: [(&str, &str); 29] = [
     (BALANCE[2], "Harmonic Balance Error Estimate"),
     (PERIODIC_NOISE[0], "Periodic Noise Spectral Density Curves"),
     (PERIODIC_NOISE[1], "Periodic Noise Summary"),
+    (PERIODIC_AC[0], "Periodic AC Analysis"),
+    (PERIODIC_AC[1], "Periodic AC Analysis of All Products"),
+    (PERIODIC_AC[2], "Periodic AC Summary"),
+    (PERIODIC_TRANSFER[0], "Periodic Transfer Function"),
+    (PERIODIC_TRANSFER[1], "Periodic Transfer Function of All Products"),
+    (PERIODIC_TRANSFER[2], "Periodic Transfer Function Summary"),
     (LOAD_PULL[0], "Load Pull"),
     (LOAD_PULL[1], "Optimum of Load Pull"),
     (ENVELOPE[0], "Envelope Analysis"),

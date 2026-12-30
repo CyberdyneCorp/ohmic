@@ -56,6 +56,8 @@ export type AnalysisName =
   | "pss"
   | "hb"
   | "pnoise"
+  | "pac"
+  | "pxf"
   | "loadpull"
   | "env";
 

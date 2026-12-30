@@ -34,18 +34,21 @@ pub const fn handles(spec: &AnalysisSpec) -> bool {
             | AnalysisSpec::HarmonicBalance(_)
             | AnalysisSpec::PeriodicNoise(_)
             | AnalysisSpec::ToneNoise(_)
+            | AnalysisSpec::PeriodicAc(_)
+            | AnalysisSpec::PeriodicTransfer(_)
             | AnalysisSpec::LoadPull(_)
             | AnalysisSpec::Envelope(_)
     )
 }
 
-/// Runs `.pss`, `.hb`, `.pnoise`, `.loadpull` or `.env` and writes its tables to `run.sink`.
+/// Runs `.pss`, `.hb`, `.pnoise`, `.pac`, `.pxf`, `.loadpull` or `.env` and writes its tables to `run.sink`.
 ///
 /// `.pss` makes `pss`, the waveforms over one period, `pssfreq`, their
 /// harmonics, and `pssinfo`, their accuracy and stability. `.hb` makes `hb`, the
 /// harmonics or products, for one tone `hbtime`, the waveforms, and `hberror`,
 /// the estimated errors. `.pnoise` makes `pnoise`, the densities by frequency,
-/// and `pnoiseinfo`, single values. `.loadpull` makes `loadpull`, the results by
+/// and `pnoiseinfo`, single values. `.pac` and `.pxf` make `pac` and `pxf`, small signals next to one
+/// product, `pacharm` and `pxfharm`, the same for all, and `pacinfo` and `pxfinfo`, single values. `.loadpull` makes `loadpull`, the results by
 /// impedance, and `loadpullinfo`, the best of them. `.env` makes `env`, the envelopes of one
 /// product, `envharm`, those of all, `envfft`, the spectrum around the one, and `envinfo`, single
 /// values. Nothing is written before the solution is known, so
@@ -90,6 +93,12 @@ fn analyse(circuit: &Circuit, spec: &AnalysisSpec, run: &mut Run<'_>) -> SimResu
         }
         AnalysisSpec::PeriodicNoise(request) => noise::run(circuit, request, run),
         AnalysisSpec::ToneNoise(request) => balance::noise::run(circuit, request, run),
+        AnalysisSpec::PeriodicAc(request) => {
+            balance::transfers::run_response(circuit, request, run)
+        }
+        AnalysisSpec::PeriodicTransfer(request) => {
+            balance::transfers::run_transfer(circuit, request, run)
+        }
         AnalysisSpec::LoadPull(request) => balance::pull::run(circuit, request, run),
         AnalysisSpec::Envelope(request) => balance::envelope::run(circuit, request, run),
         other => {

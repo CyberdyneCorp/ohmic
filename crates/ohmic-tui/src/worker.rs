@@ -278,15 +278,14 @@ impl ResultSink for BatchSink<'_> {
         // Labels tell tables apart, of which some analyses make several.
         let extra = match info.analysis {
             INTEGRATED_NOISE => " totals",
-            "pssfreq" => " harmonics",
+            "pssfreq" | "envharm" => " harmonics",
             "pssinfo" => " quality",
             "hbtime" => " waveforms",
             "hberror" => " errors",
-            "pnoiseinfo" => " summary",
+            "pnoiseinfo" | "pacinfo" | "pxfinfo" | "envinfo" => " summary",
             "loadpullinfo" => " optimum",
-            "envharm" => " harmonics",
             "envfft" => " spectrum",
-            "envinfo" => " summary",
+            "pacharm" | "pxfharm" => " products",
             _ => "",
         };
         let label = format!("{}{extra}", self.label);

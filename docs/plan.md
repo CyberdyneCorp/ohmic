@@ -403,10 +403,9 @@ analyses for the jitter of clocks, aging, voltage drop and electromigration. Com
 
 ### Harmonic balance and load-pull: what is open
 
-`.hb` with one and two tones, `.pss`, `.pnoise`, load-pull and modulated signals work ([design](../crates/ohmic-rf/DESIGN.md)). Milestone M10 has what they lack, in this order:
+`.hb` with one and two tones, `.pss`, `.pnoise`, load-pull, small signals between harmonics and modulated signals work ([design](../crates/ohmic-rf/DESIGN.md)). Milestone M10 has what they lack, in this order:
 
-1. Transfer functions between harmonics, `.pac` and `.pxf`: the gain of a mixer over the frequency, and how much of a supply reaches the output. The
-   equations for noise have them already.
+1. Transfer functions between harmonics, `.pac` and `.pxf`, are done ([guide](guide/analyses.md#small-signals-around-a-steady-state)). Open: oscillators, and S-parameters between harmonics.
 2. Load-pull with two tones and tuners from files are done ([guide](guide/analyses.md#two-tones)). Open: the losses of a tuner and more than one tuner position between two files.
 3. Transmission lines in `.pss`, `.pnoise` and oscillators, and in noise with two tones, are done by harmonic balance ([guide](guide/analyses.md#noise-by-harmonic-balance)). Open:
    the stability of such a state.

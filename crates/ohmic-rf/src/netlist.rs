@@ -87,7 +87,19 @@ fn sentence(failure: &PeriodicFailure, spec: &AnalysisSpec) -> Option<&'static s
     let is_noise = matches!(spec, AnalysisSpec::PeriodicNoise(_));
     let is_balance = method(spec) == "`.hb`";
     let is_envelope = matches!(spec, AnalysisSpec::Envelope(_));
+    let is_small = matches!(spec, AnalysisSpec::PeriodicAc(_) | AnalysisSpec::PeriodicTransfer(_));
     Some(match failure {
+        PeriodicFailure::NoSource if is_small => {
+            "no source changes with time, so the circuit is at rest; `.ac` finds the small signals \
+             then"
+        }
+        PeriodicFailure::NoSmallSignal => {
+            "`.pac`: no source has a small signal; add `ac 1` to one, or use `.pxf`, which needs none"
+        }
+        PeriodicFailure::TooLarge(PeriodicSize::Products) if is_small => {
+            "`.pac` and `.pxf`: there are too many products or frequencies for this circuit; ask for fewer \
+             `harmonics`, a lower `order` or fewer points"
+        }
         PeriodicFailure::NoSource if is_envelope => {
             "`.env`: no source follows the frequency after `tones=`, so there is no carrier"
         }

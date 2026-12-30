@@ -8,15 +8,15 @@ This crate finds the steady state of circuits whose sources repeat, and of oscil
 | Harmonic balance, one or two tones | `.hb` | `balance` | Done |
 
 `.pnoise`, in `noise`, finds the noise around a state that shooting found, and with two tones, in `balance::noise`, around one
-of harmonic balance. `.loadpull`, in `balance::pull`, finds a state for every impedance at a port, and `.env`, in
-`balance::envelope`, lets the amplitudes change with time.
+of harmonic balance. `.loadpull`, in `balance::pull`, finds a state for every impedance at a port, `.env`, in
+`balance::envelope`, lets the amplitudes change with time, and `.pac` and `.pxf`, in `balance::transfers`, find what small signals do around a state.
 
 Everything around the two methods exists and is tested: statements, script commands, sources, evaluation at many
 times, transforms, results and test circuits.
 
 ## Layers
 
-`ohmic-rf` stands on `ohmic-engine` and below `ohmic-session`, which sends `.pss`, `.hb`, `.pnoise`, `.loadpull` and `.env` to `run` and all else to
+`ohmic-rf` stands on `ohmic-engine` and below `ohmic-session`, which sends `.pss`, `.hb`, `.pnoise`, `.pac`, `.pxf`, `.loadpull` and `.env` to `run` and all else to
 the engine. The requests, `PeriodicRequest` and `BalanceRequest`, live in `ohmic-device` with the other analyses.
 
 Devices know nothing of these analyses. They return `f`, `q`, `G` and `C` at a time, as for `.tran`.
@@ -453,7 +453,7 @@ Comparisons with noise in transient analyses, by scripts outside the repository:
 ### Two tones
 
 `balance/noise.rs` takes the steady state of harmonic balance and solves the same equations by frequency. The unknowns are small
-signals at `f + a f1 + b f2` for every product of both signs, and `balance/noise/conversion.rs` holds their matrix, with
+signals at `f + a f1 + b f2` for every product of both signs, and `balance/conversion.rs` holds their matrix, with
 `G(k - l) + j w(k) C(k - l)` at the products `k` and `l`. One solution of the transposed equations gives the transfer from everywhere to the output.
 Turned into functions of both times on the grid of harmonic balance, it goes through the same table as above: a mean over the grid for
 white noise, and the coefficients of all products that the grid can tell apart for flicker noise.
@@ -520,6 +520,25 @@ A direction that leads out of the grid ends at the closest place in it, or else 
 
 A point of a bipolar amplifier with about 15 unknowns takes 2.1 ms with 10 harmonics and 7.4 ms with 28 on one core of an i9-12900H,
 its error estimate included. On 8 threads 145 points take 0.08 s and not 0.32 s.
+
+## Small signals
+
+`balance/transfers.rs` solves the equations of noise with two tones, in `balance/conversion.rs`, for one signal in place of all (R. Telichevesky, K. Kundert and J. White, "Efficient AC and
+noise analysis of two-tone RF circuits", DAC 1996). `.pac` has the `ac` values of the sources at one product on the right side and gives all unknowns at all products. `.pxf` solves the transposed
+equations once for each offset and gives the ways from all sources at all products to one output. The grid starts at a time of its own (`Grid::first_turn`), so an amplitude turns by that of its
+product on the way in and out.
+
+An amplitude belongs to `e^(j 2 pi (f + k) t)`, also below zero. The usual way of turning those around would make the gain jump where `f + k` changes its sign.
+The error is found as that of the noise, from the same equations with half as many harmonics again.
+
+| Check (`tests/transfers.rs`) | Result |
+| --- | --- |
+| Pole and ideal multiplier with a delayed pump, both sidebands | Formula within 1e-9, with its phase, by `.pac` and `.pxf` |
+| Bipolar amplifier with a line, whose only tone is in another part of the circuit | `.ac` within 1e-7, from the input and the supply |
+| Two multipliers with two tones | 1/4 within 1e-9 |
+| Diode mixer: gain by `.pxf` with 20 harmonics, and that in `.pnoise` by shooting with 800 steps | 1e-3 |
+| The same: tone of 0.2 mV in a transient analysis, from the input and from the bias, at 1, 9 and 11 MHz | 2e-6 to 8e-4 |
+| Amplifier of `examples/periodic/supply_ripple.cir`: ripple at 10 kHz, and half of the change of the carrier in `.hb` between 4.99 and 5.01 V | 5e-4 |
 
 ## Envelopes
 
@@ -595,7 +614,7 @@ cargo test --release -p ohmic-rf --test references -- --ignored --nocapture
 - Whether a steady state found by harmonic balance is stable. Shooting tells.
 - Cancelling during a direct factorisation of harmonic balance; it is noticed after it.
 - Two tones in oscillators, more than two tones, and shooting for two tones.
-- Small signals around a periodic state: transfer functions between harmonics (`.pac`, `.pxf`). The equations for noise have them all.
+- Small signals around an oscillation, whose phase they move without a limit, and S-parameters between harmonics.
 - The losses of a tuner from a file, and values between two of its positions.
 - Noise of oscillators far from the harmonic, where that of the amplitude counts. The equations for driven circuits have
   it, but next to the harmonic they are singular.

@@ -9,13 +9,14 @@ use ohmic_device::AnalysisSpec;
 use ohmic_measure::{Measurement, Names};
 use ohmic_results::raw::INTEGRATED_NOISE;
 use ohmic_results::{
-    BALANCE, DISTORTION, ENVELOPE, LOAD_PULL, Openings, PERIODIC_NOISE, SHOOTING, Table, TableInfo,
+    BALANCE, DISTORTION, ENVELOPE, LOAD_PULL, Openings, PERIODIC_AC, PERIODIC_NOISE,
+    PERIODIC_TRANSFER, SHOOTING, Table, TableInfo,
 };
 
 use crate::Session;
 
 /// The analysis names a `.meas` statement can start with.
-const ANALYSES: [&str; 28] = [
+const ANALYSES: [&str; 34] = [
     "op",
     "dc",
     "tran",
@@ -40,6 +41,12 @@ const ANALYSES: [&str; 28] = [
     "pnoiseinfo",
     "loadpull",
     "loadpullinfo",
+    "pac",
+    "pacharm",
+    "pacinfo",
+    "pxf",
+    "pxfharm",
+    "pxfinfo",
     "env",
     "envharm",
     "envfft",
@@ -96,13 +103,15 @@ fn is_part(name: &str) -> bool {
 }
 
 /// The statement that makes the table `name`. One `.disto`, `.pss`, `.hb`, `.pnoise`,
-/// `.loadpull` or `.env` makes several.
+/// `.pac`, `.pxf`, `.loadpull` or `.env` makes several.
 pub(crate) fn statement_of(name: &str) -> &str {
     match name {
         name if DISTORTION.contains(&name) => "disto",
         name if SHOOTING.contains(&name) => SHOOTING[0],
         name if BALANCE.contains(&name) => BALANCE[0],
         name if PERIODIC_NOISE.contains(&name) => PERIODIC_NOISE[0],
+        name if PERIODIC_AC.contains(&name) => PERIODIC_AC[0],
+        name if PERIODIC_TRANSFER.contains(&name) => PERIODIC_TRANSFER[0],
         name if LOAD_PULL.contains(&name) => LOAD_PULL[0],
         name if ENVELOPE.contains(&name) => ENVELOPE[0],
         name => name,

@@ -2,7 +2,10 @@
 
 use num_complex::Complex64;
 use ohmic_results::raw::INTEGRATED_NOISE;
-use ohmic_results::{BALANCE, ENVELOPE, LOAD_PULL, PERIODIC_NOISE, Quantity, SHOOTING};
+use ohmic_results::{
+    BALANCE, ENVELOPE, LOAD_PULL, PERIODIC_AC, PERIODIC_NOISE, PERIODIC_TRANSFER, Quantity,
+    SHOOTING,
+};
 
 use super::stops::Request;
 use super::{Done, Interpreter};
@@ -16,13 +19,17 @@ use crate::variables::Setting;
 /// Longest result of `linearize`.
 const MAX_POINTS: f64 = 1e8;
 /// Tables that follow the main one of an analysis: the harmonics of a periodic
-/// steady state, its noise, a load-pull or envelopes. That one stays the current plot, as after `pss` in
+/// steady state, its noise or small signals, a load-pull or envelopes. That one stays the current plot, as after `pss` in
 /// ngspice.
-const COMPANIONS: [&str; 8] = [
+const COMPANIONS: [&str; 12] = [
     SHOOTING[2],
     BALANCE[1],
     BALANCE[2],
     PERIODIC_NOISE[1],
+    PERIODIC_AC[1],
+    PERIODIC_AC[2],
+    PERIODIC_TRANSFER[1],
+    PERIODIC_TRANSFER[2],
     LOAD_PULL[1],
     ENVELOPE[1],
     ENVELOPE[2],
@@ -51,7 +58,7 @@ impl Interpreter<'_> {
             }
             "run" => Err("`run` with a file name is not supported; use `write`".to_owned()),
             "op" | "dc" | "ac" | "tran" | "noise" | "tf" | "sens" | "pz" | "sp" | "disto"
-            | "pss" | "hb" | "pnoise" | "loadpull" | "env" => {
+            | "pss" | "hb" | "pnoise" | "pac" | "pxf" | "loadpull" | "env" => {
                 self.prepare_pauses(None);
                 let outcome = self.simulator.analyze(format!("{keyword} {text}").trim_end());
                 self.keep(outcome)

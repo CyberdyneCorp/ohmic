@@ -2,6 +2,7 @@
 
 mod additions;
 mod analysis;
+mod conversion;
 mod currents;
 mod envelope;
 mod output;
@@ -80,7 +81,8 @@ const ONLY_TOPLEVEL: &str = "move it out of the `.subckt`; if Xschem wrote this 
 /// The analyses that a `.meas` can name.
 const MEASURED: [&str; 9] = ["op", "dc", "ac", "tran", "noise", "tf", "sens", "pz", "sp"];
 /// Those with several tables, whose names begin alike, such as `pssinfo`.
-const MEASURED_TABLES: [&str; 6] = ["disto", "pss", "hb", "pnoise", "loadpull", "env"];
+const MEASURED_TABLES: [&str; 8] =
+    ["disto", "pss", "hb", "pnoise", "pac", "pxf", "loadpull", "env"];
 
 /// Whether a `.meas` can start with this word, and its name comes second.
 pub(crate) fn is_measured(word: &str) -> bool {
@@ -109,7 +111,7 @@ impl Elaborator {
             "op" | "dc" | "tran" | "ac" | "noise" | "meas" | "measure" | "save" | "print"
             | "plot" | "probe" | "four" | "step" | "title" => {}
             "tf" | "sens" | "pz" | "sp" | "disto" | "pss" | "hb" | "pnoise" | "loadpull"
-            | "env" => {}
+            | "pac" | "pxf" | "env" => {}
             "options" | "option" | "opt" | "temp" | "global" => {}
             "data" if self.scopes.dialect == Dialect::Hspice => {}
             _ if UNSUPPORTED.contains(&name) => {
@@ -144,7 +146,9 @@ impl Elaborator {
                 "ic" | "nodeset" => self.initial_voltages(scope, &command),
                 "op" | "dc" | "tran" | "ac" | "noise" => self.analysis(scope, &command),
                 "tf" | "sens" | "pz" | "sp" | "disto" => self.small_signal(scope, &command),
-                "pss" | "hb" | "pnoise" | "loadpull" | "env" => self.periodic(scope, &command),
+                "pss" | "hb" | "pnoise" | "pac" | "pxf" | "loadpull" | "env" => {
+                    self.periodic(scope, &command)
+                }
                 "step" => self.step(scope, &command),
                 "data" => Some(()),
                 "probe" => {
@@ -288,6 +292,12 @@ impl Elaborator {
             });
             commands.into_iter().find_map(|command| self.envelope_times(scope, command))
         })
+    }
+
+    /// Reports the same as [`bad_command`](Self::bad_command), for any kind of answer.
+    fn refuse<T>(&mut self, command: &Command, usage: &str) -> Option<T> {
+        self.bad_command(command, usage)?;
+        None
     }
 
     /// Reports a statement that does not have its expected form.

@@ -242,6 +242,19 @@ const PNOISE_SETTINGS = [
   assign("harmonic2", "number", "The multiple of f2 next to which the noise is"),
   assign("input2", "number", "The multiple of f2 next to which the input is"),
 ];
+const CONVERSION_SETTINGS = [
+  assign("fund", "frequency", "The fundamental"),
+  assign("harmonics", "count", "The highest harmonic"),
+  assign("harmonic", "number", "The harmonic next to which the output is"),
+  assign("input", "number", "The harmonic next to which the small signals are"),
+  assign("points", "count", "Least number of times per period"),
+  assign("iterations", "count", "Limit on the iterations for the steady state"),
+  assign("f2", "frequency", "A second tone"),
+  assign("harmonics2", "count", "The highest harmonic of f2"),
+  assign("order", "count", "The highest order of a product, with f2"),
+  assign("harmonic2", "number", "The multiple of f2 next to which the output is"),
+  assign("input2", "number", "The multiple of f2 next to which the small signals are"),
+];
 const PULL_ARGUMENTS = [
   word("polar", "Magnitude, then phase in degrees"),
   word("rect", "Real, then imaginary part"),
@@ -297,6 +310,8 @@ const COMMAND_ARGUMENTS: Record<string, CommandArguments> = {
     text.endsWith(") ") ? known.elements("vi") : text.includes(")") ? SWEEPS : SIGNALS.slice(0, 1),
   pnoise: ({ text }, known) =>
     /[)=]/.test(text) ? [...SWEEPS, ...known.elements("vi"), ...PNOISE_SETTINGS] : SIGNALS.slice(0, 1),
+  pac: ({ parts }) => (parts.length === 1 ? SWEEPS : CONVERSION_SETTINGS),
+  pxf: ({ text }) => (/[)=]/.test(text) ? [...SWEEPS, ...CONVERSION_SETTINGS] : SIGNALS.slice(0, 1)),
   loadpull: (_before, known) => [...known.elements("v"), ...PULL_ARGUMENTS],
   env: () => ENVELOPE_SETTINGS,
   tf: ({ text }, known) => (text.includes(")") ? known.elements("vi") : SIGNALS.slice(0, 2)),

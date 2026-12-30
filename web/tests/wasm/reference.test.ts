@@ -410,7 +410,7 @@ test("statements", () => {
   // `.endl` alone ends nothing, and the simulator says just that.
   const names = COMMANDS.flatMap(({ name, aliases }) => [name, ...aliases]).filter((n) => n !== "endl");
   expect(names.filter((name) => !known(name))).toEqual([]);
-  expect(ANALYSIS_NAMES).toHaveLength(15);
+  expect(ANALYSIS_NAMES).toHaveLength(17);
 });
 
 test("options", () => {

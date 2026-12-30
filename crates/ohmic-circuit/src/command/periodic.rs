@@ -40,6 +40,15 @@ const TOLERANCE: f64 = 1e-3;
 /// Largest count that can be written.
 const MOST: f64 = 1e6;
 
+/// What the statements for noise and for small signals by harmonic balance share.
+pub(super) struct Tones {
+    pub(super) steady: BalanceRequest,
+    /// The output is next to this product of the tones.
+    pub(super) product: [i32; 2],
+    /// The input is next to this one, if it is given.
+    pub(super) input: Option<[i32; 2]>,
+}
+
 impl Elaborator {
     pub(super) fn periodic(&mut self, scope: ScopeId, command: &Command) -> Option<()> {
         if self.has_noise_sources {
@@ -61,6 +70,8 @@ impl Elaborator {
         let analysis = match command.name.text.as_str() {
             "pss" => AnalysisSpec::PeriodicSteadyState(self.shooting(scope, command)?),
             "pnoise" => self.periodic_noise(scope, command)?,
+            "pac" => AnalysisSpec::PeriodicAc(self.periodic_ac(scope, command)?),
+            "pxf" => AnalysisSpec::PeriodicTransfer(self.periodic_transfer(scope, command)?),
             "loadpull" => AnalysisSpec::LoadPull(self.load_pull(scope, command)?),
             "env" => AnalysisSpec::Envelope(self.envelope(scope, command)?),
             _ => AnalysisSpec::HarmonicBalance(self.balance(scope, command)?),
@@ -130,20 +141,23 @@ impl Elaborator {
         }
         let is_given = |name| flat.assigned.iter().any(|(key, _)| key.name.text == name);
         if is_given("f2") || is_given("harmonics") {
-            let steady = BalanceRequest {
-                tones: Vec::new(),
-                order: 0,
-                points: None,
-                iterations: ITERATIONS,
-                oscillator: None,
-            };
-            let (product, input_product) = ([0; 2], [0; 2]);
-            let mut request =
-                ToneNoiseRequest { output, source, sweep, product, input_product, steady };
             if uic {
                 return self.no_shooting(command, "uic", command.name.span);
             }
-            self.tone_settings(scope, command, &flat, &mut request)?;
+            let usages = [TONES_USAGE, ONE_TONE_USAGE];
+            let Tones { steady, product, input } =
+                self.tone_settings(scope, command, &flat, usages)?;
+            self.check_oscillator(command, &steady, product, source.is_some())?;
+            if input.is_some() && source.is_none() {
+                let message = "`input` needs a source that the noise refers to";
+                self.scopes.error(code::BAD_VALUE, message, command.name.span);
+                return None;
+            }
+            let input_product = input.unwrap_or(product);
+            self.check_products_of(command, &steady, &[product, input_product])?;
+            self.check_above_zero(command, &steady, product)?;
+            let request =
+                ToneNoiseRequest { output, source, sweep, product, input_product, steady };
             return Some(AnalysisSpec::ToneNoise(request));
         }
         let mut request = PeriodicNoiseRequest {
@@ -168,18 +182,26 @@ impl Elaborator {
         Some(AnalysisSpec::PeriodicNoise(request))
     }
 
-    /// The settings of `.pnoise` with two tones.
-    fn tone_settings(
+    /// The settings of a steady state by harmonic balance, and the products next to which signals
+    /// are observed and enter. `usages` are those for two tones and for one.
+    pub(super) fn tone_settings(
         &mut self,
         scope: ScopeId,
         command: &Command,
         flat: &Flat<'_>,
-        request: &mut ToneNoiseRequest,
-    ) -> Option<()> {
+        usages: [&str; 2],
+    ) -> Option<Tones> {
+        let mut steady = BalanceRequest {
+            tones: Vec::new(),
+            order: 0,
+            points: None,
+            iterations: ITERATIONS,
+            oscillator: None,
+        };
         let mut frequencies = [0.0; 2];
         let (mut harmonics, mut order, mut points) = ([None; 2], None, None);
-        let mut input = [None; 2];
-        let named = self.named(command, flat, TONES_USAGE)?;
+        let (mut product, mut input) = ([0; 2], [None; 2]);
+        let named = self.named(command, flat, usages[0])?;
         let is_given = |name| named.iter().any(|(given, _)| *given == name);
         for &(name, value) in &named {
             match name {
@@ -194,66 +216,55 @@ impl Elaborator {
                     points = Some((self.count(scope, value, "the number of points", 1)?, value));
                 }
                 "iterations" => {
-                    request.steady.iterations =
-                        self.count(scope, value, "the number of iterations", 1)?;
+                    steady.iterations = self.count(scope, value, "the number of iterations", 1)?;
                 }
-                "harmonic" => request.product[0] = self.signed_harmonic(scope, value)?,
-                "harmonic2" => request.product[1] = self.signed_harmonic(scope, value)?,
+                "harmonic" => product[0] = self.signed_harmonic(scope, value)?,
+                "harmonic2" => product[1] = self.signed_harmonic(scope, value)?,
                 "input" => input[0] = Some(self.signed_harmonic(scope, value)?),
                 "input2" => input[1] = Some(self.signed_harmonic(scope, value)?),
-                "osc" => request.steady.oscillator = Some(self.observed(scope, value)?),
+                "osc" => steady.oscillator = Some(self.observed(scope, value)?),
                 "settle" | "tolerance" => {
                     return self.no_shooting(command, name, value.span());
                 }
-                _ => return self.bad_tone_noise(command),
+                _ => return self.refuse(command, usages[0]),
             }
         }
         let (Some(first), true) = (harmonics[0], frequencies[0] > 0.0) else {
-            return self.bad_tone_noise(command);
+            return self.refuse(command, usages[0]);
         };
         let has_second = frequencies[1] > 0.0;
         if !has_second && ["harmonics2", "order", "harmonic2", "input2"].into_iter().any(is_given) {
-            return self.bad_command(command, ONE_TONE_USAGE);
+            return self.refuse(command, usages[1]);
         }
-        if request.steady.oscillator.is_some() {
-            if !is_given("harmonic") {
-                request.product[0] = 1;
-            }
-            self.check_oscillator(command, request, has_second)?;
+        if steady.oscillator.is_some() && !is_given("harmonic") {
+            product[0] = 1;
         }
         let counts = [first, harmonics[1].unwrap_or(first)];
         let tones = frequencies.into_iter().zip(counts).take(1 + usize::from(has_second));
-        request.steady.tones =
-            tones.map(|(frequency, harmonics)| Tone { frequency, harmonics }).collect();
+        steady.tones = tones.map(|(frequency, harmonics)| Tone { frequency, harmonics }).collect();
         let highest = counts[0].max(counts[1]);
-        request.steady.order = order.unwrap_or(highest);
-        request.steady.points =
-            points.map(|(points, value)| self.enough_points(points, highest, value));
-        if input.iter().any(Option::is_some) && request.source.is_none() {
-            let message = "`input` needs a source that the noise refers to";
-            self.scopes.error(code::BAD_VALUE, message, command.name.span);
-            return None;
-        }
-        request.input_product = match input {
-            [None, None] => request.product,
-            given => given.map(Option::unwrap_or_default),
-        };
-        let products = [request.product, request.input_product];
-        self.check_products_of(command, &request.steady, &products)
+        steady.order = order.unwrap_or(highest);
+        steady.points = points.map(|(points, value)| self.enough_points(points, highest, value));
+        let is_apart = input.iter().any(Option::is_some);
+        let input = is_apart.then(|| input.map(Option::unwrap_or_default));
+        Some(Tones { steady, product, input })
     }
 
     /// Reports what does not go with the phase noise of an oscillator.
     fn check_oscillator(
         &mut self,
         command: &Command,
-        request: &ToneNoiseRequest,
-        has_second: bool,
+        steady: &BalanceRequest,
+        product: [i32; 2],
+        has_input: bool,
     ) -> Option<()> {
-        let message = if has_second {
+        let message = if steady.oscillator.is_none() {
+            return Some(());
+        } else if steady.tones.len() > 1 {
             "an oscillator with a second tone is not supported"
-        } else if request.source.is_some() {
+        } else if has_input {
             OSCILLATOR_INPUT
-        } else if request.product[0] <= 0 {
+        } else if product[0] <= 0 {
             OSCILLATOR_HARMONIC
         } else {
             return Some(());
@@ -262,7 +273,7 @@ impl Elaborator {
         None
     }
 
-    /// Reports products that the steady state does not hold. The first is that of the output.
+    /// Reports products that the steady state does not hold.
     pub(super) fn check_products_of(
         &mut self,
         command: &Command,
@@ -275,17 +286,28 @@ impl Elaborator {
                 && b.unsigned_abs() <= tones.get(1).map_or(0, |tone| tone.harmonics)
                 && a.unsigned_abs() + b.unsigned_abs() <= *order
         };
-        let [a, b] = products.first()?.map(f64::from);
-        let message = if !products.iter().all(|&product| is_kept(product)) {
-            "the product of the output or the input is not among those of the steady state; ask \
-             for more `harmonics`, `harmonics2` or `order`"
-        } else if a * tones[0].frequency + b * tones.get(1).map_or(0.0, |tone| tone.frequency) < 0.0
-        {
-            "the product of the output lies below zero; change the signs of `harmonic` and \
-             `harmonic2`"
-        } else {
+        if products.iter().all(|&product| is_kept(product)) {
             return Some(());
-        };
+        }
+        let message = "the product of the output or the input is not among those of the steady \
+                       state; ask for more `harmonics`, `harmonics2` or `order`";
+        self.scopes.error(code::BAD_VALUE, message, command.name.span);
+        None
+    }
+
+    /// Reports an output below zero, where a density of noise has no meaning of its own.
+    fn check_above_zero(
+        &mut self,
+        command: &Command,
+        steady: &BalanceRequest,
+        product: [i32; 2],
+    ) -> Option<()> {
+        let parts = steady.tones.iter().zip(product);
+        if parts.map(|(tone, count)| f64::from(count) * tone.frequency).sum::<f64>() >= 0.0 {
+            return Some(());
+        }
+        let message = "the product of the output lies below zero; change the signs of `harmonic` \
+                       and `harmonic2`";
         self.scopes.error(code::BAD_VALUE, message, command.name.span);
         None
     }
@@ -297,11 +319,6 @@ impl Elaborator {
             command.name.text
         );
         self.scopes.error(code::BAD_VALUE, message, span);
-        None
-    }
-
-    fn bad_tone_noise<T>(&mut self, command: &Command) -> Option<T> {
-        self.bad_command(command, TONES_USAGE)?;
         None
     }
 

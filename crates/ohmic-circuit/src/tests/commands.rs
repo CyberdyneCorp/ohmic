@@ -1,10 +1,10 @@
 use std::num::NonZeroU32;
 
 use ohmic_device::{
-    AnalysisSpec, BalanceRequest, Channel, Chart, DcSweep, Drive, FrequencySweep, GateChargeModel,
-    Integration, PeriodicNoiseRequest, PeriodicRequest, Places, PortSpec, Probe, PullRequest,
-    PulledPort, Reference, Reflection, SecondTone, Spread, SweepScale, Tone, ToneNoiseRequest,
-    Window,
+    AnalysisSpec, BalanceRequest, Channel, Chart, ConversionRequest, DcSweep, Drive,
+    FrequencySweep, GateChargeModel, Integration, PeriodicNoiseRequest, PeriodicRequest, Places,
+    PortSpec, Probe, PullRequest, PulledPort, Reference, Reflection, SecondTone, Spread,
+    SweepScale, Tone, ToneNoiseRequest, Window,
 };
 
 use super::files::Folder;
@@ -484,6 +484,64 @@ fn noise_by_harmonic_balance_takes_one_tone_and_oscillators() {
 
 const SIGNAL: &str = "V1 in 0 vmrf(freq=1g rate=20meg filter=rcos filcoef=0.25)\n\
                       R1 in out 1\nR2 out 0 1\n";
+
+#[test]
+fn small_signals_around_a_state_are_read() {
+    let deck = clean(&format!(
+        "{CIRCUIT}I9 0 out 0\n.pac dec 10 1 1k fund=1meg harmonics=5\n\
+         .pxf v(out,in) lin 2 1 2 fund=1k f2=3.3k harmonics=4 harmonics2=3 order=5 points=64\n\
+         + iterations=9 harmonic=-1 input2=1\n\
+         .print pac v(out)\n.print pxf tf_v1"
+    ));
+    let tone = |frequency, harmonics| Tone { frequency, harmonics };
+    let steady = |tones, order, points, iterations| BalanceRequest {
+        tones,
+        order,
+        points,
+        iterations,
+        oscillator: None,
+    };
+    let analyses = &deck.elaborator.requests.analyses;
+    let [AnalysisSpec::PeriodicAc(response), AnalysisSpec::PeriodicTransfer(transfer)] =
+        &analyses[..]
+    else {
+        panic!("{analyses:?}")
+    };
+    assert_eq!(
+        *response,
+        ConversionRequest {
+            sweep: FrequencySweep { scale: SweepScale::Decade, points: 10, start: 1.0, stop: 1e3 },
+            product: [0, 0],
+            input: [0, 0],
+            steady: steady(vec![tone(1e6, 5)], 5, None, 50),
+        }
+    );
+    assert_eq!(transfer.output, [deck.node("out"), deck.node("in")]);
+    assert_eq!(transfer.sources, ["v1", "i9"]);
+    // An output below zero is allowed, and the input is apart as soon as one part of it is given.
+    let conversion = &transfer.conversion;
+    assert_eq!((conversion.product, conversion.input), ([-1, 0], [0, 1]));
+    assert_eq!(conversion.steady, steady(vec![tone(1e3, 4), tone(3.3e3, 3)], 5, Some(64), 9));
+}
+
+#[test]
+fn small_signals_around_a_state_refuse_what_does_not_fit() {
+    for (rest, code, marked) in [
+        ("fund=1k", code::BAD_COMMAND, ".pac"),
+        ("harmonics=3", code::BAD_COMMAND, ".pac"),
+        ("V1 fund=1k harmonics=3", code::BAD_COMMAND, ".pac"),
+        ("fund=1k harmonics=3 gain=2", code::BAD_COMMAND, ".pac"),
+        ("fund=1k harmonics=3 input2=1", code::BAD_COMMAND, ".pac"),
+        ("fund=1k harmonics=3 input=4", code::BAD_VALUE, ".pac"),
+        ("fund=1k harmonics=3 osc=out", code::BAD_VALUE, ".pac"),
+        ("fund=1k harmonics=3 settle=1m", code::BAD_VALUE, "1m"),
+    ] {
+        let found = problems(&format!("{CIRCUIT}.pac dec 10 1 1k {rest}"));
+        assert_eq!(found, [(code, marked.to_owned())], "{rest}");
+    }
+    let found = problems(&format!("{CIRCUIT}.pxf dec 10 1 1k fund=1k harmonics=3"));
+    assert_eq!(found, [(code::BAD_COMMAND, ".pxf".to_owned())]);
+}
 
 #[test]
 fn an_envelope_analysis_is_read() {

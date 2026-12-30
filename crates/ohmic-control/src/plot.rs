@@ -4,8 +4,8 @@ use std::collections::{BTreeMap, HashMap};
 
 use num_complex::Complex64;
 use ohmic_results::{
-    BALANCE, DISTORTION, ENVELOPE, LOAD_PULL, Openings, PERIODIC_NOISE, Quantity, SHOOTING, Table,
-    TableInfo, Variable,
+    BALANCE, DISTORTION, ENVELOPE, LOAD_PULL, Openings, PERIODIC_AC, PERIODIC_NOISE,
+    PERIODIC_TRANSFER, Quantity, SHOOTING, Table, TableInfo, Variable,
 };
 
 use crate::date;
@@ -32,7 +32,7 @@ pub(crate) struct Plot {
 }
 
 /// Long names of plots, with the analysis in [`TableInfo`] and the short name.
-const KINDS: [(&str, &str, &str); 32] = [
+const KINDS: [(&str, &str, &str); 38] = [
     ("Operating Point", "op", "op"),
     ("DC transfer characteristic", "dc", "dc"),
     ("Transient Analysis", "tran", "tran"),
@@ -56,6 +56,13 @@ const KINDS: [(&str, &str, &str); 32] = [
     ("Harmonic Balance Error Estimate", BALANCE[2], "hb"),
     ("Periodic Noise Spectral Density Curves", PERIODIC_NOISE[0], "pnoise"),
     ("Periodic Noise Summary", PERIODIC_NOISE[1], "pnoise"),
+    // The longer names come first, since a plot is known by how its name starts.
+    ("Periodic AC Analysis of All Products", PERIODIC_AC[1], "pac"),
+    ("Periodic AC Analysis", PERIODIC_AC[0], "pac"),
+    ("Periodic AC Summary", PERIODIC_AC[2], "pac"),
+    ("Periodic Transfer Function of All Products", PERIODIC_TRANSFER[1], "pxf"),
+    ("Periodic Transfer Function Summary", PERIODIC_TRANSFER[2], "pxf"),
+    ("Periodic Transfer Function", PERIODIC_TRANSFER[0], "pxf"),
     ("Load Pull", LOAD_PULL[0], "loadpull"),
     ("Optimum of Load Pull", LOAD_PULL[1], "loadpull"),
     ("Envelope Analysis", ENVELOPE[0], "env"),

@@ -33,6 +33,12 @@ fn from_solver(circuit: &Circuit, spec: &AnalysisSpec, run: &mut Run<'_>) -> Sim
         AnalysisSpec::ToneNoise(request) => balance::noise::solve(circuit, request, run).err(),
         AnalysisSpec::LoadPull(request) => balance::pull::solve(circuit, request, run).err(),
         AnalysisSpec::Envelope(request) => balance::envelope::solve(circuit, request, run).err(),
+        AnalysisSpec::PeriodicAc(request) => {
+            balance::transfers::respond(circuit, request, run).err()
+        }
+        AnalysisSpec::PeriodicTransfer(request) => {
+            balance::transfers::transfer(circuit, request, run).err()
+        }
         other => panic!("{}", other.name()),
     }
     .unwrap()
@@ -179,6 +185,19 @@ fn envelopes_fail_with_a_type() {
     let (found, text) = failure(&format!("{FILTER}{line}{env}"));
     assert_eq!(found, TransmissionLines);
     assert!(text.starts_with("`.env` does not support transmission lines"), "{text}");
+}
+
+#[test]
+fn small_signals_fail_with_a_type() {
+    let pac = ".pac lin 1 5 5 fund=1k harmonics=2";
+    let (found, text) = failure(&format!("{FILTER}{pac}"));
+    assert_eq!(found, NoSmallSignal);
+    assert!(text.contains("add `ac 1` to one, or use `.pxf`"), "{text}");
+    let (found, text) = failure(&format!("V1 a 0 1 ac 1\nR1 a 0 1k\n{pac}"));
+    assert_eq!(found, NoSource);
+    assert!(text.contains("`.ac` finds the small signals"), "{text}");
+    let (found, _) = failure(&format!("V1 a 0 1\nR1 a 0 1k\n{}", pac.replace("pac", "pxf v(a)")));
+    assert_eq!(found, NoSource);
 }
 
 #[test]
