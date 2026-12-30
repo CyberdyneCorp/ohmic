@@ -168,7 +168,7 @@ All 18 demos for the simulation run in Ohmic. The numbers are compared with ngsp
 
 | Drawings | Result |
 | --- | --- |
-| Nine of our own, 348 signals | Within 0.15 %, but for the supply current at an operating point with bipolar transistors that are off, 21 pA here and 24 pA there |
+| Nine of our own, 363 signals | Within 0.15 %, but for the supply current at an operating point with bipolar transistors that are off, 21 pA here and 24 pA there |
 | Demos `a-multi`, `generic_opamp_bip`, `ibis`, `laser_driver`, `mainsheet`, `mult_vca810`, `pspice`, `rectifier`, `sallen_key` | Agree |
 | `buck_conv` | Agrees with `reltol=1e-5` |
 | `Q17ng` | Agrees but for 24 currents that are zero in Ohmic and below 0.2 nA in ngspice. It has the netlist of Ohmic, since that of KiCad does not run, and takes 50 s |
@@ -241,7 +241,9 @@ The messages name the part and say what to change in the drawing.
 - Files of KiCad 6 and older, and of KiCad 10 and newer.
 - Libraries and other files that are stored inside the drawing (`kicad-embed://`). Name the file itself.
 - Differential pins of an IBIS file. They are an error, as they are [in a netlist](ibis.md).
-- HiSIM_HV of version 1, and the kinds of models that Ohmic does not have.
+- A net with two names, such as a label beside a power symbol, connects in KiCad also to the pin of a sheet or to nets of other sheets that have its second name, without a
+  wire between them. Ohmic connects only what the drawing shows. KiCad's *Electrical Rules Checker* warns of nets with two names.
+- HiSIM_HV of version 1, symbols with the device `XSPICE`, and the kinds of models that Ohmic does not have.
 - Results inside KiCad. The [plan](../plan.md#kicad-and-ibis) says what a plugin could do.
 - The schematic editor of the page does not show the drawing of KiCad, only its netlist. `ohmic tui` opens netlists only.
 - Drawings of Xschem (`.sch`). Ohmic reads its netlists.

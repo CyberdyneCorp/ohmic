@@ -11,7 +11,7 @@ Run it again with each new version of KiCad.
 `--kicad` names the program, `kicad-cli` or `kicad.kicad-cli` of the snap. `--work` is a folder that KiCad may write to; the
 snap cannot see hidden folders of the home folder. KiCad's own files are read where they are.
 
-Some differences are known and right, and are not reported:
+Some differences are known and right, and are not reported, but for one:
 
 - KiCad does not write the analyses of its workbook, which Ohmic adds if the drawing has none.
 - KiCad does not write which program's models the project asks for. Ohmic adds `.options dialect=`.
@@ -25,6 +25,8 @@ Some differences are known and right, and are not reported:
   counted, but not compared.
 - KiCad writes a line even for a symbol without a model. Ohmic stops there, and only the nets are compared.
 - What follows `;` in a value, such as `47R;1W`, is a comment for ngspice, and Ohmic leaves it out.
+- A net with two names joins, in KiCad, nets of other sheets and pins of sheets that have the second one. Ohmic does not. This is
+  the one that is reported.
 - A source whose value shows its parameters, `${SIM.PARAMS}`, has them twice.
 """
 

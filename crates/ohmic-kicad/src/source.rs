@@ -2,6 +2,7 @@
 
 use crate::device;
 use crate::part::{Params, Part, Trouble};
+use crate::value;
 
 /// A function of time: the names of its values in the order of the netlist, and what is written
 /// for one that is missing.
@@ -125,7 +126,9 @@ pub(crate) fn line(
         let Some(points) = params.take("pwl") else {
             return Err(Trouble::new("the source has no points, which the parameter `pwl` gives"));
         };
-        return Ok(format!("{head} PWL( {points} ){small}"));
+        let number = |word| value::in_netlist(word).unwrap_or_else(|| word.to_owned());
+        let points: Vec<String> = points.split_whitespace().map(number).collect();
+        return Ok(format!("{head} PWL( {} ){small}", points.join(" ")));
     }
     let Some(shape) = waveform(variant) else {
         let known = device::variants(device).join(", ");

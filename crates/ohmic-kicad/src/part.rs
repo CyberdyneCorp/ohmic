@@ -130,8 +130,19 @@ impl Part {
         needed: usize,
         lines: &mut Lines,
     ) -> Result<Vec<String>, Trouble> {
-        let mut nets: Vec<Option<usize>> =
-            (0..model.len()).map(|index| (index < self.pins.len()).then_some(index)).collect();
+        let usual = |index| (index < self.pins.len()).then_some(index);
+        self.mapped(model, (0..model.len()).map(usual).collect(), needed, lines)
+    }
+
+    /// The nets for the nodes of a model. `nets` are the places of the pins that they get if
+    /// `Sim.Pins` does not name them.
+    fn mapped(
+        &self,
+        model: &[impl AsRef<str>],
+        mut nets: Vec<Option<usize>>,
+        needed: usize,
+        lines: &mut Lines,
+    ) -> Result<Vec<String>, Trouble> {
         let mut named = vec![false; model.len()];
         let text = field(&self.fields, "Sim.Pins").unwrap_or_default();
         for word in text.split_whitespace() {
@@ -216,6 +227,7 @@ impl Part {
                 params.finish()?;
                 lines
             }
+            "E" | "F" | "G" | "H" if variant.is_empty() => self.controlled(device, &mut params)?,
             "SW" if matches!(variant, "V" | "I") => self.switch(variant, &mut params)?,
             "TLINE" if matches!(variant, "" | "Z0" | "RLGC") => self.line(variant, &mut params)?,
             "SUBCKT" => {
@@ -297,6 +309,27 @@ impl Part {
         Ok(Lines { lines: vec![line], ..Lines::default() })
     }
 
+    /// A source that a voltage controls, or the current of the source that `control` names.
+    fn controlled(&self, device: &str, params: &mut Params) -> Result<Lines, Trouble> {
+        let mut lines = Lines::default();
+        let letter = device.chars().next().unwrap_or('E');
+        let is_of_voltage = matches!(letter, 'E' | 'G');
+        let ends = if is_of_voltage { device::CONTROLLED } else { device::TWO };
+        let mut nodes = self.nodes(ends, ends.len(), &mut lines)?;
+        if !is_of_voltage {
+            let Some(control) = params.take("control") else {
+                let message = "the source needs the parameter `control`, the name of a voltage \
+                               source whose current it follows";
+                return Err(Trouble::new(message));
+            };
+            nodes.push(control);
+        }
+        let gain = params.take("gain").unwrap_or_else(|| "1".to_owned());
+        params.finish()?;
+        lines.lines.push(format!("{} {} {gain}", self.named(letter), nodes.join(" ")));
+        Ok(lines)
+    }
+
     fn switch(&self, variant: &str, params: &mut Params) -> Result<Lines, Trouble> {
         let mut lines = Lines::default();
         let nodes = self.nodes(device::SWITCH, 4, &mut lines)?;
@@ -353,7 +386,8 @@ impl Part {
     }
 
     /// A line of a netlist with nets from the symbol: `type="X" model="amp gain=2"`.
-    /// Nothing in it changes: `1M` is a thousandth, as in a netlist.
+    /// A model that is one number is written as on a drawing, `1M` for a million. Nothing else
+    /// changes: `gain=1M` is a thousandth, as in a netlist.
     fn raw(&self, libraries: &mut dyn Libraries) -> Result<Lines, Trouble> {
         let mut lines = Lines::default();
         let text = field(&self.fields, "Sim.Params").unwrap_or_default();
@@ -365,14 +399,26 @@ impl Part {
             let message = "a raw element needs the parameters `type`, its letter, and `model`";
             return Err(Trouble::new(message));
         };
-        let model = params.take("model").unwrap_or_default();
+        let model = raw_value(&kind, params.take("model").unwrap_or_default());
         params.finish()?;
-        let nodes = self.nodes(&self.numbered(), 0, &mut lines)?.join(" ");
+        let nodes = self.raw_nodes(&mut lines)?.join(" ");
         let is_named = self.reference.to_lowercase().starts_with(&kind.to_lowercase());
         let name =
             if is_named { self.reference.clone() } else { format!("{kind}{}", self.reference) };
         lines.lines.push(format!("{name} {nodes} {model}").trim_end().to_owned());
         Ok(lines)
+    }
+
+    /// The nets at the nodes that `Sim.Pins` numbers, or at all pins in their order.
+    fn raw_nodes(&self, lines: &mut Lines) -> Result<Vec<String>, Trouble> {
+        let text = field(&self.fields, "Sim.Pins").unwrap_or_default();
+        let targets = text.split_whitespace().filter_map(|word| word.split_once('='));
+        let last = targets.filter_map(|(_, target)| target.parse::<usize>().ok()).max();
+        let numbered = self.numbered();
+        let Some(last) = last.filter(|last| (1..=numbered.len()).contains(last)) else {
+            return self.nodes(&numbered, 0, lines);
+        };
+        self.mapped(&numbered[..last], vec![None; last], last, lines)
     }
 
     /// The fields that symbols had before KiCad 7, which KiCad still understands.
@@ -400,6 +446,7 @@ impl Part {
             format!("{kind}{}", self.reference)
         };
         let model = field(&self.fields, "Spice_Model").unwrap_or(self.value());
+        let model = raw_value(kind, model.to_owned());
         lines.lines.push(format!("{name} {} {model}", pins.join(" ")));
         Ok(lines)
     }
@@ -488,6 +535,14 @@ impl Part {
         lines.lines.push(element);
         Ok(lines)
     }
+}
+
+/// The value of a raw element. If the element has a value and not a model, one number is written
+/// as a netlist needs it.
+fn raw_value(kind: &str, text: String) -> String {
+    let has_value = matches!(kind, "R" | "L" | "C" | "V" | "I" | "E" | "F" | "G" | "H");
+    let number = if has_value { value::in_netlist(&text) } else { None };
+    number.unwrap_or(text)
 }
 
 /// The node of a model that `Sim.Pins` means: by its name, or else by its number.

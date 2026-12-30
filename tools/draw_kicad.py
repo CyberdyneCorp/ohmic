@@ -258,6 +258,19 @@ def parts(folder):
     # Left out in both programs.
     boxes.place("R98", "1", ["in", "0"], {"Sim.Enable": "0"})
     boxes.place("R99", "1", ["in", "0"], flags="(exclude_from_sim yes) (in_bom yes) (on_board yes) (dnp no)")
+    # Sources that others control, and numbers where only the drawing says that `1M` is a million.
+    boxes.place("E2", "x", ["w1", "0", "in", "0"], sim("E", params="gain=2"))
+    boxes.place("G2", "x", ["in", "0", "w2", "0"], sim("G", params="gain=1m", pins="1=3 2=4 3=1 4=2"))
+    boxes.place("F2", "x", ["w3", "0"], sim("F", params="gain=3 control=V19"))
+    boxes.place("H2", "x", ["w4", "0"], sim("H", params="gain=50 control=V19"))
+    boxes.place("R41", "x", ["w1", "0"], {"Sim.Device": "SPICE", "Sim.Params": 'type="R" model="1M"'})
+    boxes.place("R42", "1M", ["w2", "0"], {"Spice_Primitive": "R", "Spice_Netlist_Enabled": "Y"})
+    boxes.place("R43", "10,000", ["w3", "0"])
+    boxes.place("R44", "1k", ["w4", "0"])
+    # The third pin has no node in the model.
+    boxes.place("R45", "x", ["w5", "w6", "0"], {"Sim.Device": "SPICE", "Sim.Params": 'type="R" model="1k"', "Sim.Pins": "1=1 3=2"})
+    boxes.place("V20", "x", ["w5", "w6"], sim("V", "PWL", 'pwl="0 0 100n 1 1M 1"'))
+    boxes.place("R46", "1k", ["w6", "0"])
     sheet.text(".options reltol=1e-5\n.op\n.ac dec 5 1k 100Meg\n.tran 0.1n 600n 0 0.1n")
     sheet.text("The text above has statements, this one is a note.", 20, 10)
     save(sheet, folder)

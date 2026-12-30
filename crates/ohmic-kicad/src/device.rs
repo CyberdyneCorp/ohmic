@@ -179,6 +179,8 @@ pub(crate) fn of_model(kind: &str) -> Option<(char, &'static [&'static str])> {
 }
 
 pub(crate) const TWO: &[&str] = &["+", "-"];
+/// The output of a source, and the voltage that controls it.
+pub(crate) const CONTROLLED: &[&str] = &["N+", "N-", "C+", "C-"];
 pub(crate) const SWITCH: &[&str] = &["ctrl+", "ctrl-", "no+", "no-"];
 pub(crate) const LINE: &[&str] = &["1+", "1-", "2+", "2-"];
 pub(crate) const POTENTIOMETER: &[&str] = &["r0", "wiper", "r1"];
