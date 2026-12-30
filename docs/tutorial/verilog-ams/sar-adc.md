@@ -389,4 +389,4 @@ R = 3 V · 485 ns / (2 pF · 1.61 mV) = 452 MΩ. The simulation has a droop of 1
 
 </details>
 
-The last lesson closes a loop around both halves: [a loop that locks](pll.md)
+The next lesson closes a loop around both halves: [a loop that locks](pll.md)
