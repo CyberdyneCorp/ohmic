@@ -149,13 +149,16 @@ fn shooting_and_noise_fail_with_a_type() {
 #[test]
 fn what_a_method_does_not_take_has_a_type() {
     let line = "V1 a 0 sin(0 1 1k)\nT1 a 0 b 0 z0=50 td=1n\nR1 b 0 50\n";
-    let (found, text) = failure(&format!("{line}.pss 1k 0 b 64 4"));
+    // The statement goes over to harmonic balance, but a program chose its method.
+    let (circuit, spec) = load(&format!("{line}.pss 1k 0 b 64 4"));
+    let (mut sink, cancel) = (MemorySink::default(), CancelToken::default());
+    let mut run = Run { sink: &mut sink, observer: &mut Silent, cancel: &cancel };
+    let SimError::Periodic { failure: found, .. } = from_solver(&circuit, &spec, &mut run) else {
+        panic!("another kind of error")
+    };
     assert_eq!(found, TransmissionLines);
-    assert_eq!(text, "`.pss` and `.pnoise` do not support transmission lines; `.hb` does");
     let rests = line.replace("sin(0 1 1k)", "1");
-    let (found, text) = failure(&format!("{rests}.hb 1k 3 osc=b"));
-    assert_eq!(found, TransmissionLines);
-    assert!(text.starts_with("`.hb` finds no oscillation in circuits with"), "{text}");
+    assert_eq!(failure(&format!("{rests}.hb 1k 3 osc=b")).0, NoOscillation);
     let digital = "A1 [b] [d] ad\n.model ad adc_bridge\nA2 [d] [q] da\n.model da dac_bridge\n\
                    R2 q 0 1k\n.hb 1k 3";
     assert_eq!(failure(&format!("{FILTER}{digital}")).0, Events);

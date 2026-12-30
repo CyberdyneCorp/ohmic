@@ -93,7 +93,7 @@ pub enum PeriodicFailure {
     NoiseUndamped,
     /// Phase noise was asked for at the harmonic itself.
     NoOffset,
-    /// Transmission lines, where only harmonic balance of a driven circuit takes them.
+    /// Transmission lines, which only harmonic balance takes.
     TransmissionLines,
     /// A device with a delay, which only harmonic balance takes.
     Delay {
@@ -228,8 +228,7 @@ impl PeriodicFailure {
             }
             Self::NoOffset => "at the offset zero there is only the oscillation itself",
             Self::TransmissionLines => {
-                "transmission lines work only in harmonic balance of a circuit with sources that \
-                 change; shooting and the search for an oscillation do not support them"
+                "shooting does not support transmission lines; harmonic balance does"
             }
             Self::Events => {
                 "periodic steady states do not support digital parts, bridges and code models that \

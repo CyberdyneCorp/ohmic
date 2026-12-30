@@ -147,6 +147,11 @@ impl PeriodicCircuit {
         added
     }
 
+    /// A solution of the circuit, for what hardly depends on it.
+    pub(crate) fn near(&self) -> &[f64] {
+        &self.near
+    }
+
     /// The time at which the period begins.
     #[must_use]
     pub const fn start(&self) -> f64 {

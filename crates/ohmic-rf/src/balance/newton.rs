@@ -214,7 +214,10 @@ impl<'a> Balance<'a> {
             }
         }
         let size = self.linearised.harmonics.transform.components();
-        let rate = self.linearised.harmonics.rate(&charges);
+        let mut rate = self.linearised.harmonics.rate(&charges);
+        if self.oscillator.is_some() && self.linearised.has_dispersion() {
+            self.linearised.add_dispersion_rate(self.circuit, &mut rate, &state.components);
+        }
         let mut worst = Worst::default();
         for (signal, info) in self.circuit.circuit().topology.unknowns[1..].iter().enumerate() {
             let range = signal * size..(signal + 1) * size;
@@ -335,7 +338,7 @@ impl<'a> Balance<'a> {
     /// Sets the frequency of the only tone.
     pub(super) fn retune(&mut self, frequency: f64) {
         self.grid.retune(frequency);
-        self.linearised.harmonics.retune(&self.grid);
+        self.linearised.retune(self.circuit, &self.grid);
     }
 
     /// The largest error allowed in every component, and in the logarithm of the

@@ -1,4 +1,5 @@
-//! Noise around a steady state with two tones: `.pnoise` with `f2`.
+//! Noise around a steady state by harmonic balance: `.pnoise` with `f2` or `harmonics`, and with
+//! transmission lines.
 //!
 //! The derivatives of the circuit along the steady state mix a small signal with
 //! every product `k = [a, b]` of the tones, so that noise from the frequencies
@@ -15,14 +16,20 @@
 //! S. A. Maas, "Nonlinear Microwave and RF Circuits", 2nd ed., 2003, and the
 //! transposed one follows Rizzoli, Mastri and Masotti, "General noise analysis of
 //! nonlinear microwave circuits by the piecewise harmonic-balance technique",
-//! IEEE Trans. MTT 42, 1994.
+//! IEEE Trans. MTT 42, 1994. Transmission lines add to the entries at `k = l`, and the noise of
+//! their losses is added at each product with its density there.
+//!
+//! In an oscillator the transfer to the rate at which it shifts in time takes the place of that to
+//! the output, and the sum over the products is the diffusion that `noise::phase_noise` needs.
 
 mod conversion;
 
 use num_complex::Complex64;
-use ohmic_base::{CancelToken, SimResult, SimWarning, Unknown};
+use ohmic_base::{CancelToken, SimError, SimResult, SimWarning, Unknown};
 use ohmic_device::{BalanceRequest, Circuit, NoiseSource, Tone, ToneNoiseRequest};
-use ohmic_engine::toolkit::{Evaluator, Surroundings, frequencies, input_pattern, noise_sources};
+use ohmic_engine::toolkit::{
+    Evaluator, Surroundings, frequencies, input_pattern, linear_noise, noise_beside_lines,
+};
 use ohmic_results::{Progress, Run};
 use rayon::prelude::*;
 
@@ -33,11 +40,10 @@ use super::newton::State;
 use super::transform::Transform;
 use crate::circuit::Sample;
 use crate::noise::{
-    Generator, PeriodicNoise, SMALLEST_GAIN, by_element, check_densities, check_output, report,
-    slowest, sort, totals, transfer,
+    Carrier, Diffusion, Generator, PeriodicNoise, SMALLEST_GAIN, by_element, check_densities,
+    check_output, phase_noise, report, slowest, sort, totals, transfer,
 };
 use crate::progress::Stage;
-use crate::settings;
 use crate::spectrum::{Grid, Product};
 
 /// Share of the progress that the steady state takes.
@@ -47,7 +53,7 @@ const TOGETHER: usize = 4_000_000;
 /// A change of the noise by more harmonics that the user should know of.
 const POOR: f64 = 0.01;
 
-/// Runs `.pnoise` with two tones and writes the tables that it makes with one.
+/// Runs `.pnoise` by harmonic balance and writes the tables that it makes with one.
 pub(crate) fn run(
     circuit: &Circuit,
     request: &ToneNoiseRequest,
@@ -58,7 +64,8 @@ pub(crate) fn run(
     report::summary(circuit, &found, request.source.as_deref(), run)
 }
 
-/// Finds the noise around the steady state of a circuit with two tones.
+/// Finds the noise around the steady state of a circuit with one tone or two, or the phase noise of
+/// an oscillator.
 ///
 /// Reports progress to `run.observer` and writes nothing to `run.sink`.
 pub fn solve(
@@ -67,8 +74,11 @@ pub fn solve(
     run: &mut Run<'_>,
 ) -> SimResult<PeriodicNoise> {
     check_output(circuit, request.output)?;
-    // This refuses transmission lines, which harmonic balance alone does not.
-    settings::prepare(circuit)?;
+    let is_oscillator = request.steady.oscillator.is_some();
+    if is_oscillator && (request.product[0] <= 0 || request.source.is_some()) {
+        let message = "phase noise lies around a harmonic from 1 on, and refers to no input";
+        return Err(SimError::Request(message.to_owned()));
+    }
     let offsets = frequencies(&request.sweep)?;
     let input = request.source.as_ref().map(|source| input_pattern(circuit, source)).transpose()?;
     let (prepared, state) = {
@@ -79,10 +89,24 @@ pub fn solve(
         (prepared, state)
     };
     let (samples, generators) = small_signals(&prepared, &state, run.cancel)?;
-    let slowest = slowest(&offsets, request.steady.tones.iter().map(|tone| tone.frequency));
+    let slowest = slowest(&offsets, prepared.grid.tones());
     let scene = Scene { prepared: &prepared, request, input, generators: &generators, slowest };
     let folding = Folding::new(&scene, &samples, prepared.grid.clone())?;
+    if is_oscillator {
+        oscillator(&folding, &samples, &state, offsets, run)
+    } else {
+        driven(&folding, &samples, offsets, run)
+    }
+}
 
+fn driven(
+    folding: &Folding<'_>,
+    samples: &[Sample],
+    offsets: Vec<f64>,
+    run: &mut Run<'_>,
+) -> SimResult<PeriodicNoise> {
+    let scene = folding.scene;
+    let (grid, product) = (&scene.prepared.grid, scene.request.product);
     let (mut parts, mut gains) = (Vec::new(), Vec::new());
     for group in offsets.chunks(folding.together()) {
         run.cancel.check()?;
@@ -96,18 +120,20 @@ pub fn solve(
         let share = parts.len() as f64 / offsets.len() as f64;
         run.observer.progress(&Progress::Fraction(STEADY + (1.0 - STEADY) * share));
     }
-    let names: Vec<String> = generators.iter().map(|generator| generator.name.clone()).collect();
+    let names = scene.names();
     for (parts, offset) in parts.iter().zip(&offsets) {
-        check_densities(parts, &names, prepared.grid.frequency(request.product) + offset)?;
+        check_densities(parts, &names, grid.frequency(product) + offset)?;
     }
     let ends = [0, offsets.len() - 1].map(|at| (offsets[at], parts[at].iter().sum::<f64>()));
-    let error = scene.error(&samples, ends, run.cancel)?;
+    let error =
+        scene.error(samples, ends, run.cancel, |folding, offset| folding.density(offset))?;
     if error > POOR {
         run.observer.warning(&too_few_harmonics());
     }
+    let mut tones = grid.tones();
     Ok(PeriodicNoise {
-        fundamental: request.steady.tones[0].frequency,
-        second: request.steady.tones.get(1).map(|tone| tone.frequency),
+        fundamental: tones.next().unwrap_or(f64::NAN),
+        second: tones.next(),
         output: parts.iter().map(|parts| parts.iter().sum()).collect(),
         elements: by_element(&names, &parts),
         totals: (offsets.len() > 1).then(|| totals(&offsets, &parts, &gains)),
@@ -116,6 +142,47 @@ pub fn solve(
         error,
         phase: None,
     })
+}
+
+/// The phase noise of an oscillator with the solution `state`.
+fn oscillator(
+    folding: &Folding<'_>,
+    samples: &[Sample],
+    state: &State,
+    offsets: Vec<f64>,
+    run: &mut Run<'_>,
+) -> SimResult<PeriodicNoise> {
+    let scene = folding.scene;
+    let fundamental = state.frequency;
+    let (transfer, drift) = folding.phase(state)?;
+    let parts: Vec<Vec<f64>> =
+        offsets.iter().map(|&offset| folding.folded(&transfer, offset)).collect();
+    let total = |parts: &Vec<f64>| parts.iter().sum::<f64>();
+    let ends = [0, offsets.len() - 1].map(|at| (offsets[at], total(&parts[at])));
+    let shift = |folding: &Folding<'_>, offset: f64| {
+        let parts = folding.folded(&folding.phase(state)?.0, offset);
+        Ok(Density { parts, gain: 0.0 })
+    };
+    let error = scene.error(samples, ends, run.cancel, shift)?;
+    if error > POOR {
+        run.observer.warning(&too_few_harmonics());
+    }
+    let white = 0.5 * parts[0].iter().step_by(2).sum::<f64>();
+    let diffusion = Diffusion { parts, white, error, drift: drift / fundamental };
+    let request = scene.request;
+    let size = folding.transform.components();
+    let at = 2 * request.product[0] as usize - 1;
+    let amplitude = |node: Unknown| match node.index() {
+        0 => Complex64::ZERO,
+        row => {
+            let own = &state.components[(row - 1) * size + at..];
+            Complex64::new(own[0], own[1])
+        }
+    };
+    let amplitude = (amplitude(request.output[0]) - amplitude(request.output[1])).norm();
+    let carrier = Carrier { fundamental, harmonic: request.product[0].unsigned_abs(), amplitude };
+    let total = |offset| Ok(folding.density(offset)?.parts.iter().sum());
+    phase_noise(carrier, (diffusion, &scene.names()), offsets, total, run)
 }
 
 fn too_few_harmonics() -> SimWarning {
@@ -157,7 +224,7 @@ fn small_signals(
                 matrix.assemble(values, c, 0.0, &mut part);
                 sums.iter_mut().zip(&part).for_each(|(sum, value)| *sum += value);
             }
-            list.extend(noise_sources(circuit, &around, point)?);
+            list.extend(noise_beside_lines(circuit, &around, point)?);
         }
         samples.push(sample);
         lists.push(list);
@@ -177,6 +244,18 @@ struct Scene<'a> {
 }
 
 impl Scene<'_> {
+    /// Element and mechanism of every generator, those of transmission lines last.
+    fn names(&self) -> Vec<String> {
+        let own = self.generators.iter().map(|generator| generator.name.clone());
+        own.chain(self.line_noise(1.0).into_iter().map(|source| source.name)).collect()
+    }
+
+    /// The noise of lossy transmission lines at a frequency.
+    fn line_noise(&self, frequency: f64) -> Vec<NoiseSource> {
+        let circuit = &self.prepared.circuit;
+        linear_noise(circuit.circuit(), circuit.near(), frequency)
+    }
+
     /// By how much the noise at some offsets changes when half as many harmonics
     /// again convert it, which the steady state does not have. `NaN` if this
     /// takes too much memory or the times are too few to tell.
@@ -185,6 +264,7 @@ impl Scene<'_> {
         samples: &[Sample],
         known: [(f64, f64); 2],
         cancel: &CancelToken,
+        density: impl Fn(&Folding<'_>, f64) -> SimResult<Density>,
     ) -> SimResult<f64> {
         let BalanceRequest { tones, order, .. } = &self.request.steady;
         let counts = self.prepared.grid.counts();
@@ -201,7 +281,7 @@ impl Scene<'_> {
         let mut error = 0.0_f64;
         for (offset, total) in known {
             cancel.check()?;
-            let wide: f64 = folding.density(offset)?.parts.iter().sum();
+            let wide: f64 = density(&folding, offset)?.parts.iter().sum();
             if wide > 0.0 {
                 error = error.max((total / wide - 1.0).abs());
             }
@@ -223,7 +303,7 @@ struct Folding<'a> {
     scene: &'a Scene<'a>,
     grid: Grid,
     transform: Transform,
-    conversion: Conversion,
+    conversion: Conversion<'a>,
 }
 
 impl<'a> Folding<'a> {
@@ -232,7 +312,7 @@ impl<'a> Folding<'a> {
         let harmonics = Harmonics::new(&grid, &circuit.circuit().topology);
         let mut linearised = Linearised::new(circuit, harmonics);
         linearised.load(samples);
-        let conversion = Conversion::new(&linearised, &grid)?;
+        let conversion = Conversion::new(circuit, &linearised, &grid)?;
         let transform = linearised.harmonics.transform;
         Ok(Self { scene, conversion, transform, grid })
     }
@@ -245,9 +325,41 @@ impl<'a> Folding<'a> {
 
     fn density(&self, offset: f64) -> SimResult<Density> {
         let request = self.scene.request;
-        let topology = &self.scene.prepared.circuit.circuit().topology;
-        let adjoint = self.conversion.adjoint(topology, offset, request.output, request.product)?;
-        let course = self.course(&adjoint);
+        let adjoint = self.conversion.adjoint(offset, request.output, request.product)?;
+        let gain = self.scene.input.as_ref().map_or(0.0, |input| {
+            let at = |row| self.conversion.place(row, request.input_product);
+            let sum: Complex64 =
+                input.iter().filter_map(|&(row, value)| Some(adjoint[at(row - 1)?] * value)).sum();
+            sum.norm_sqr()
+        });
+        Ok(Density { parts: self.folded(&adjoint, offset), gain })
+    }
+
+    /// The transfer to the shift of an oscillation, and how fast the equations lose this.
+    fn phase(&self, state: &State) -> SimResult<(Vec<Complex64>, f64)> {
+        let own = self.scene.prepared.grid.products().len();
+        let size = 2 * own - 1;
+        let products = self.conversion.products();
+        // The derivative by time, for products of both signs. Those that the state lacks are zero.
+        let moved = |signal: &[f64]| -> Vec<Complex64> {
+            let of_product = |&[k, _]: &Product| {
+                let at = k.unsigned_abs() as usize;
+                if at == 0 || at >= own {
+                    return Complex64::ZERO;
+                }
+                let omega = std::f64::consts::TAU * state.frequency * f64::from(k);
+                let half = 0.5 * Complex64::new(signal[2 * at - 1], signal[2 * at]);
+                Complex64::I * omega * if k > 0 { half } else { half.conj() }
+            };
+            products.iter().map(of_product).collect()
+        };
+        let motion: Vec<Complex64> = state.components.chunks_exact(size).flat_map(moved).collect();
+        self.conversion.phase(&motion)
+    }
+
+    /// The densities that all generators have after a transfer, white and flicker noise of each.
+    fn folded(&self, adjoint: &[Complex64], offset: f64) -> Vec<f64> {
+        let course = self.course(adjoint);
         let mut parts = Vec::with_capacity(2 * self.scene.generators.len());
         for generator in self.scene.generators {
             let path = |at: usize, [from, to]: [Unknown; 2]| transfer(&course[at], [from, to]);
@@ -258,13 +370,28 @@ impl<'a> Folding<'a> {
             parts.push(white);
             parts.push(self.flicker(generator, path, offset));
         }
-        let gain = self.scene.input.as_ref().map_or(0.0, |input| {
-            let at = |row| self.conversion.place(row, request.input_product);
-            let sum: Complex64 =
-                input.iter().filter_map(|&(row, value)| Some(adjoint[at(row - 1)?] * value)).sum();
-            sum.norm_sqr()
-        });
-        Ok(Density { parts, gain })
+        parts.extend(self.line_noise(adjoint, offset).into_iter().flat_map(|part| [part, 0.0]));
+        parts
+    }
+
+    /// The noise of lossy transmission lines from all products that are kept. No two of them are
+    /// related, as nothing changes a line over time.
+    fn line_noise(&self, adjoint: &[Complex64], offset: f64) -> Vec<f64> {
+        let mut sums = Vec::new();
+        let products = self.conversion.products();
+        for (at, &product) in products.iter().enumerate() {
+            let frequency = (offset + self.grid.frequency(product)).abs().max(self.scene.slowest);
+            let sources = self.scene.line_noise(frequency);
+            sums.resize(sources.len(), 0.0);
+            let value = |node: Unknown| match node.index() {
+                0 => Complex64::ZERO,
+                row => adjoint[(row - 1) * products.len() + at],
+            };
+            for (sum, source) in sums.iter_mut().zip(&sources) {
+                *sum += (value(source.from) - value(source.to)).norm_sqr() * source.white;
+            }
+        }
+        sums
     }
 
     /// The transfer from every unknown but ground at every time.

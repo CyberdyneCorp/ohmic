@@ -15,6 +15,8 @@ use crate::spectrum::{Grid, Product};
 /// A change of a derivative over time that counts, as a share of its size. An
 /// entry that does not change couples no two products.
 const VARIES: f64 = 1e-14;
+/// The step of a frequency, as a share of it, for the derivative of a line.
+const FREQUENCY_STEP: f64 = 1e-4;
 /// Products of entries and times above which several threads help.
 const WORTH_SHARING: usize = 1 << 15;
 
@@ -183,7 +185,27 @@ pub(super) struct Linearised {
     /// Those of the charge.
     pub(super) capacitances: Vec<f64>,
     /// What transmission lines add to entries, for each product.
-    pub(super) dispersion: Vec<Vec<(Place, Complex64)>>,
+    pub(super) dispersion: Vec<Added>,
+}
+
+/// What is added to entries of the matrix at one product.
+type Added = Vec<(Place, Complex64)>;
+
+/// What transmission lines add for each product, at its frequency after `shifted`.
+fn dispersion(
+    circuit: &PeriodicCircuit,
+    harmonics: &Harmonics,
+    shifted: impl Fn(f64) -> f64,
+) -> Vec<Added> {
+    let starts = &circuit.matrix().pattern().column_starts;
+    let place = |(entry, value)| {
+        let column = starts.partition_point(|&start| start <= entry) - 1;
+        (Place { entry, column }, value)
+    };
+    let of_product = |(&product, &omega): (&Product, &f64)| {
+        circuit.dispersion(product, shifted(omega)).into_iter().map(place).collect()
+    };
+    harmonics.products.iter().zip(&harmonics.omegas).map(of_product).collect()
 }
 
 impl Linearised {
@@ -195,15 +217,8 @@ impl Linearised {
                 rows[pattern.rows[entry] as usize].push(Place { entry, column });
             }
         }
-        let of_product = |(&product, &omega): (&Product, &f64)| {
-            let place = |(entry, value)| {
-                let column = pattern.column_starts.partition_point(|&start| start <= entry) - 1;
-                (Place { entry, column }, value)
-            };
-            circuit.dispersion(product, omega).into_iter().map(place).collect()
-        };
         Self {
-            dispersion: harmonics.products.iter().zip(&harmonics.omegas).map(of_product).collect(),
+            dispersion: dispersion(circuit, &harmonics, |omega| omega),
             harmonics,
             rows,
             varying: vec![None; pattern.entry_count()],
@@ -211,6 +226,30 @@ impl Linearised {
             conductances: Vec::new(),
             capacitances: Vec::new(),
             pattern: pattern.clone(),
+        }
+    }
+
+    /// Takes over the frequencies of the grid, also for transmission lines.
+    pub(super) fn retune(&mut self, circuit: &PeriodicCircuit, grid: &Grid) {
+        self.harmonics.retune(grid);
+        if self.has_dispersion() {
+            self.dispersion = dispersion(circuit, &self.harmonics, |omega| omega);
+        }
+    }
+
+    /// Adds the derivative of [`add_dispersion`](Self::add_dispersion) by the logarithm of the
+    /// only fundamental frequency.
+    pub(super) fn add_dispersion_rate(
+        &self,
+        circuit: &PeriodicCircuit,
+        rate: &mut [f64],
+        components: &[f64],
+    ) {
+        for (side, factor) in [(1.0, 0.5 / FREQUENCY_STEP), (-1.0, -0.5 / FREQUENCY_STEP)] {
+            let shifted = |omega| omega * (1.0 + side * FREQUENCY_STEP);
+            let mut added = dispersion(circuit, &self.harmonics, shifted);
+            added.iter_mut().flatten().for_each(|(_, value)| *value *= factor);
+            self.add_entries(&added, rate, components);
         }
     }
 
@@ -222,9 +261,13 @@ impl Linearised {
     /// Adds what transmission lines do beyond their equations at rest to the
     /// currents of `components`.
     pub(super) fn add_dispersion(&self, currents: &mut [f64], components: &[f64]) {
+        self.add_entries(&self.dispersion, currents, components);
+    }
+
+    fn add_entries(&self, added: &[Added], currents: &mut [f64], components: &[f64]) {
         let size = self.harmonics.transform.components();
         // Nothing is added to the constant part.
-        for (product, entries) in self.dispersion.iter().enumerate().skip(1) {
+        for (product, entries) in added.iter().enumerate().skip(1) {
             let at = 2 * product - 1;
             for &(Place { entry, column }, factor) in entries {
                 let signal = &components[column * size + at..];

@@ -65,10 +65,6 @@ fn advice(failure: &PeriodicFailure, spec: &AnalysisSpec) -> Option<String> {
         PeriodicFailure::OtherOscillation { .. } => {
             failure.to_string().replace("or use shooting", "or use `.pss`")
         }
-        PeriodicFailure::Delay { instance } => format!(
-            "`.pss` and `.pnoise` do not support `{instance}`, whose model has an `absdelay`; \
-             `.hb` does"
-        ),
         PeriodicFailure::Memory { instance } => format!(
             "`.pss`, `.pnoise` and `.hb` do not support `{instance}`, whose model remembers the \
              past, with events such as `cross` and `timer`, variables that keep their values, \
@@ -113,20 +109,13 @@ fn sentence(failure: &PeriodicFailure, spec: &AnalysisSpec) -> Option<&'static s
             "the node after `osc=` repeats twice in each period of the circuit, so it shows only \
              even harmonics; name a node where the fundamental shows"
         }
-        PeriodicFailure::TransmissionLines if matches!(spec, AnalysisSpec::HarmonicBalance(request) if request.oscillator.is_some()) => {
-            "`.hb` finds no oscillation in circuits with transmission lines, as its search needs a \
-             transient analysis; use `.tran`"
-        }
-        PeriodicFailure::TransmissionLines => {
-            "`.pss` and `.pnoise` do not support transmission lines; `.hb` does"
-        }
         PeriodicFailure::Events => {
             "`.pss`, `.pnoise` and `.hb` do not support digital parts, bridges and code models \
              that remember the past: `astate`, `delay`, `int` with limits, `memristor`, `oneshot`, \
              `seegen`, `square` and `triangle`; `.tran` does"
         }
         PeriodicFailure::TooLarge(PeriodicSize::Products) => {
-            "`.pnoise`: the two tones have too many products for this circuit; ask for fewer \
+            "`.pnoise`: there are too many products for this circuit; ask for fewer \
              `harmonics` or a lower `order`"
         }
         PeriodicFailure::NoSecondTone => {

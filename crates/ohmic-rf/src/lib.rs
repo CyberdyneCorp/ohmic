@@ -56,7 +56,11 @@ pub fn run(circuit: &Circuit, spec: &AnalysisSpec, run: &mut Run<'_>) -> SimResu
 fn analyse(circuit: &Circuit, spec: &AnalysisSpec, run: &mut Run<'_>) -> SimResult<()> {
     match spec {
         AnalysisSpec::PeriodicSteadyState(request) => {
-            let steady = shooting::solve(circuit, request, run)?;
+            let steady = if settings::needs_balance(circuit) {
+                balance::steady(circuit, request, run)?
+            } else {
+                shooting::solve(circuit, request, run)?
+            };
             let orbit = &steady.orbit;
             let mut spectrum = orbit.harmonics(request.harmonics, run.cancel)?;
             if orbit.autonomous {

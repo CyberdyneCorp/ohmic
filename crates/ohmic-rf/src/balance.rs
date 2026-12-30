@@ -23,7 +23,7 @@ mod transform;
 
 use num_complex::Complex64;
 use ohmic_base::{Lack, PeriodicFailure, SimError, SimResult, SimWarning};
-use ohmic_device::{BalanceRequest, Circuit, Tone};
+use ohmic_device::{BalanceRequest, Circuit, PeriodicRequest, Tone};
 use ohmic_engine::toolkit::{Point, is_recoverable, operating_point};
 use ohmic_results::{Observer, Progress, Run};
 
@@ -31,6 +31,7 @@ use crate::circuit::{Continuation, PeriodicCircuit, Start};
 use crate::orbit::Orbit;
 use crate::progress::Stage;
 use crate::settings::{check_storage, prepare_balance};
+use crate::shooting::Steady;
 use crate::spectrum::{Grid, Spectrum};
 
 pub use accuracy::{Accuracy, Share};
@@ -88,6 +89,48 @@ pub fn solve(
     finish(&prepared.grid, request.oscillator.is_some(), state, accuracy)
 }
 
+/// Points in time for each harmonic, where shooting would have so many time steps.
+const POINTS_PER_HARMONIC: u32 = 4;
+
+/// How many harmonics stand for a period with `points` time steps, of which those up to
+/// `highest` are wanted.
+pub(crate) fn harmonics_for(points: u32, highest: u32) -> u32 {
+    (points / POINTS_PER_HARMONIC).max(highest).max(1)
+}
+
+/// What shooting would find, for circuits that only harmonic balance takes. The error is that of
+/// the harmonics and times that are left out, and there are no multipliers.
+pub(crate) fn steady(
+    circuit: &Circuit,
+    request: &PeriodicRequest,
+    run: &mut Run<'_>,
+) -> SimResult<Steady> {
+    let PeriodicRequest { frequency, observed, points, harmonics, iterations, .. } = *request;
+    let harmonics = harmonics_for(points, harmonics);
+    let mut wanted = BalanceRequest {
+        tones: vec![Tone { frequency, harmonics }],
+        order: harmonics,
+        points: Some(points),
+        iterations,
+        oscillator: None,
+    };
+    run.observer.warning(&SimWarning::NotShooting);
+    let found = match solve(circuit, &wanted, run) {
+        Err(SimError::Periodic { failure: PeriodicFailure::NoSource, .. }) => {
+            wanted.oscillator = Some(observed);
+            solve(circuit, &wanted, run)?
+        }
+        found => found?,
+    };
+    let error = found.accuracy.map_or(f64::NAN, |found| {
+        // `max` would drop a value that is not a number.
+        let [first, second] = [found.truncation.value, found.aliasing.value];
+        if first > second || first.is_nan() { first } else { second }
+    });
+    let orbit = found.orbit.ok_or(PeriodicFailure::NoSource)?;
+    Ok(Steady { orbit, multipliers: Vec::new(), phase: None, error, is_examined: false })
+}
+
 /// A circuit whose sources have been sorted by tones, with the times and products
 /// to solve it at.
 pub(crate) struct Prepared {
@@ -99,10 +142,7 @@ pub(crate) struct Prepared {
 
 impl Prepared {
     fn new(circuit: &Circuit, request: &BalanceRequest, run: &mut Run<'_>) -> SimResult<Self> {
-        let (circuit, has_lines) = prepare_balance(circuit)?;
-        if has_lines && request.oscillator.is_some() {
-            return Err(PeriodicFailure::TransmissionLines.into());
-        }
+        let circuit = prepare_balance(circuit)?;
         let grid = |start| Grid::new(&request.tones, request.order, request.points, start);
         check_storage(&circuit, grid(0.0)?.len())?;
         let rest = rest(&circuit, run)?;
@@ -307,7 +347,7 @@ fn is_alike(before: &[Point], after: &[Point]) -> bool {
 
 /// Finds the oscillation and its frequency, from a transient analysis. If that
 /// is still growing, or does not lead to a solution, from a search for the
-/// amplitude.
+/// amplitude. With transmission lines there is only this search, near the frequency given.
 fn oscillate(
     balance: &mut Balance<'_>,
     rest: Point,
@@ -317,6 +357,13 @@ fn oscillate(
     let Some(observed) = balance.oscillator else {
         return Err(SimError::Request("no quantity shows the oscillation".to_owned()));
     };
+    if balance.linearised.has_dispersion() {
+        let small = balance.trace(&rest, tone.frequency);
+        return match find_amplitude(balance, small) {
+            Err(error) if is_recoverable(&error) => Err(no_amplitude()),
+            found => found?.ok_or_else(no_amplitude),
+        };
+    }
     let count = balance.grid.len();
     let start = (rest.clone(), balance.circuit.start());
     let circuit = balance.circuit.circuit();

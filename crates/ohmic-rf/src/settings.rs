@@ -96,17 +96,26 @@ fn prepare_equations(circuit: &Circuit) -> SimResult<Circuit> {
 }
 
 /// The same for harmonic balance, which has no use for the past of transmission
-/// lines and of delays: the frequency says all about them. Returns whether there are any.
-pub fn prepare_balance(circuit: &Circuit) -> SimResult<(Circuit, bool)> {
+/// lines and of delays: the frequency says all about them.
+pub fn prepare_balance(circuit: &Circuit) -> SimResult<Circuit> {
     let recalls = circuit.recalls();
     if let Some(recall) = recalls.iter().find(|recall| !recall.is_delay()) {
         return Err(refusal(recall.as_ref()).into());
     }
-    let has_lines = circuit.events.as_ref().is_some_and(|events| events.is_linear());
-    if !has_lines {
-        return Ok((prepare_equations(circuit)?, !recalls.is_empty()));
+    if circuit.events.as_ref().is_some_and(|events| events.is_linear()) {
+        return prepare_equations(&Circuit { events: None, ..circuit.clone() });
     }
-    Ok((prepare_equations(&Circuit { events: None, ..circuit.clone() })?, true))
+    prepare_equations(circuit)
+}
+
+/// Whether only harmonic balance takes the circuit, because of transmission lines or delays.
+#[must_use]
+pub fn needs_balance(circuit: &Circuit) -> bool {
+    let has_lines = circuit.events.as_ref().is_some_and(|events| events.is_linear());
+    let has_events = circuit.events.is_some() && !has_lines;
+    let recalls = circuit.recalls();
+    let has_memory = recalls.iter().any(|recall| !recall.is_delay());
+    !has_events && !has_memory && (has_lines || !recalls.is_empty())
 }
 
 /// The same circuit with the tolerances for steps inside a period.

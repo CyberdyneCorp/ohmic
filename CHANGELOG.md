@@ -10,9 +10,12 @@ the crates. All crates have the same version.
 - `.loadpull` with two tones (`f2`): the products of the third and fifth order beside them, the intercept, and the load with the least products, also with a load of its own
   at the difference of the tones (`gamma0`). Tuners from Touchstone files, for the harmonics (`tuner`) or as measured positions (`files`). See
   [the guide](docs/guide/analyses.md#two-tones).
+- Transmission lines and models with `absdelay` in `.pss`, `.pnoise` and `.hb` with `osc`, by harmonic balance, and in `.pnoise` with two tones. The noise of lossy lines counts.
+- `.pnoise` with `harmonics` and one tone finds the steady state by harmonic balance, also for oscillators.
 
 ### Changed
 
+- For programs in Rust: `Steady` of shooting has the field `is_examined`, which tells whether its multipliers are known.
 - For programs in Rust: `PullRequest` has `places` in place of `chart`, `first` and `second`, and its new field `second` is the second tone.
 
 ## 0.2.0

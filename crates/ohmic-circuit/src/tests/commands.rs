@@ -446,16 +446,39 @@ fn noise_with_two_tones_refuses_what_does_not_fit() {
     for (rest, code, marked) in [
         ("f2=2k", code::BAD_COMMAND, ".pnoise"),
         ("f2=2k harmonics=3 settle=1m", code::BAD_VALUE, "1m"),
-        ("f2=2k harmonics=3 osc=out", code::BAD_VALUE, "out"),
+        ("f2=2k harmonics=3 osc=out", code::BAD_VALUE, ".pnoise"),
         ("f2=2k harmonics=3 uic", code::BAD_VALUE, ".pnoise"),
         ("f2=2k harmonics=3 harmonic=4", code::BAD_VALUE, ".pnoise"),
         ("f2=2k harmonics=3 harmonic=2 harmonic2=2", code::BAD_VALUE, ".pnoise"),
         ("f2=2k harmonics=3 input=1", code::BAD_VALUE, ".pnoise"),
         ("harmonics2=3", code::BAD_COMMAND, ".pnoise"),
+        ("harmonics=3 order=3", code::BAD_COMMAND, ".pnoise"),
+        ("harmonics=3 settle=1m", code::BAD_VALUE, "1m"),
+        ("harmonics=3 harmonic=4", code::BAD_VALUE, ".pnoise"),
+        ("harmonics=3 osc=out harmonic=0", code::BAD_VALUE, ".pnoise"),
     ] {
         let found = problems(&format!("{CIRCUIT}.pnoise v(out) dec 10 1 1k fund=1.1k {rest}"));
         assert_eq!(found, [(code, marked.to_owned())], "{rest}");
     }
+}
+
+#[test]
+fn noise_by_harmonic_balance_takes_one_tone_and_oscillators() {
+    let text = ".pnoise v(out) lin 1 1 1 fund=1k harmonics=5\n\
+                .pnoise v(out) lin 1 1 1 fund=1k harmonics=5 osc=out\n\
+                .pnoise v(out) lin 1 1 1 fund=1k harmonics=5 osc=out harmonic=2\n";
+    let deck = compile(&format!("{CIRCUIT}{text}"));
+    let found = deck.elaborator.requests.analyses.iter().map(|spec| match spec {
+        AnalysisSpec::ToneNoise(request) => {
+            let steady = &request.steady;
+            (steady.tones.len(), request.product, steady.oscillator.is_some())
+        }
+        other => panic!("{other:?}"),
+    });
+    assert_eq!(
+        found.collect::<Vec<_>>(),
+        [(1, [0, 0], false), (1, [1, 0], true), (1, [2, 0], true)]
+    );
 }
 
 const PORTS: &str = "V1 in 0 portnum 1 z0 50 pwr 1m freq 1k\nR1 in out 1\nVdd d 0 5\n\

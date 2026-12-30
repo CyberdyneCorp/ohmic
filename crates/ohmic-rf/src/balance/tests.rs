@@ -27,7 +27,7 @@ fn load(netlist: &str) -> (Circuit, BalanceRequest, Point) {
         AnalysisSpec::HarmonicBalance(request) => Some(request),
         _ => None,
     });
-    let (circuit, _) = prepare_balance(&deck.circuit).unwrap();
+    let circuit = prepare_balance(&deck.circuit).unwrap();
     let mut sink = MemorySink::default();
     let cancel = CancelToken::default();
     let mut run = Run { sink: &mut sink, observer: &mut Silent, cancel: &cancel };

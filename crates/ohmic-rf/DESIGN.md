@@ -264,8 +264,19 @@ it were a charge, is 1e-7 of the current at 1 GHz.
 
 A line is linear, so its equations at rest stay in the samples, and `Linearised::add_dispersion` adds the rest for each product: the terms
 that `.ac` adds at that frequency (`DeviceBatch::dispersion`). They are part of the residual, both ways to solve, and the error estimate.
-Shooting cannot do this, because its state after a period would have to include all waves on the lines. There is no search for
-oscillations either: it starts from a transient analysis, and the derivative by the frequency is missing.
+Shooting cannot do this, because its state after a period would have to include all waves on the lines. `run` therefore gives `.pss` and `.pnoise` of such circuits
+to harmonic balance (`balance::steady`, `noise::by_balance`), with a warning. `shooting::solve` itself refuses them.
+
+In an oscillator the lines change with the frequency: `Linearised::retune` asks for their terms again, and `add_dispersion_rate` gives the derivative by the logarithm
+of the frequency from a difference. The transient analyses before and after the search need the past of the lines and are left out, so the search for the amplitude starts from a
+trace of 1 mV at the frequency given.
+
+| Circuit | Reference and difference |
+| --- | --- |
+| Shorted line of 50 ohms and 0.2 ns with 2 pF, 0.5 % more energy than the loss | `w C = cot(w T) / Z`: 2e-6 of the frequency |
+| The same with 10 %, whose harmonics move the frequency by 1.8e-4 | Transient analysis over 200 ns: below 1e-5 |
+| The same line, phase noise from the resistor | `S / (4 (C w A)^2)` with the energy of the line: 2e-4 |
+| Lossy line between resistors, one tone and two | `.noise`: 1e-9 |
 
 ### Convergence
 
@@ -446,6 +457,15 @@ signals at `f + a f1 + b f2` for every product of both signs, and `balance/noise
 Turned into functions of both times on the grid of harmonic balance, it goes through the same table as above: a mean over the grid for
 white noise, and the coefficients of all products that the grid can tell apart for flicker noise.
 
+Transmission lines add their terms where both products are the same, at the signed frequency with its offset; that of a negative frequency is the conjugate. The noise of their losses follows
+no power law, so it is asked for at each product (`toolkit::linear_noise`).
+
+**One tone and oscillators.** All of this holds for one tone. In an oscillator the equations at the offset zero have the solution `dx/dt` without any source, and the transposed ones
+have the perturbation projection vector as theirs. `Conversion::phase` finds it by inverse iteration and scales it with the derivative of the equations by the frequency, which has that of the
+lines in it. The noise that moves the phase is then the sum of the table above with this vector in place of the transfer to the output, and `noise::phase_noise` makes the spectrum of it for both
+methods. A clipped tank with flicker noise gives the same by both within 0.01 dB, with 50 harmonics and 1000 steps. With
+200 steps shooting is 0.2 dB off where flicker noise counts, as its `error` compares the noise and not the steady state.
+
 The matrix is factored for each offset, several at a time on different cores. It has one dense block, of all products by all products,
 for each entry of the circuit that varies. Above 10 million entries the analysis is refused.
 
@@ -547,11 +567,10 @@ cargo test --release -p ohmic-rf --test references -- --ignored --nocapture
 - Two tones in oscillators, more than two tones, and shooting for two tones.
 - Small signals around a periodic state: transfer functions between harmonics (`.pac`, `.pxf`). The equations for noise have them all.
 - The losses of a tuner from a file, and values between two of its positions.
-- Transmission lines in noise with two tones. The conversion matrix could take them at every product as `.hb` does.
 - Noise of oscillators far from the harmonic, where that of the amplitude counts. The equations for driven circuits have
   it, but next to the harmonic they are singular.
 - Digital parts.
-- Transmission lines in `.pss` and `.pnoise`, and in oscillators.
+- Which of several oscillations a circuit with transmission lines takes. A transient analysis with the past of the lines would tell.
 
 ## Failures
 

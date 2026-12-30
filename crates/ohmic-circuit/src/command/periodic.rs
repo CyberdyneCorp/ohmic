@@ -23,6 +23,12 @@ const TONES_USAGE: &str = "v(out) [source] dec|oct|lin points start stop fund=f1
                            harmonics=... [harmonics2=...] [order=...] [points=...] \
                            [iterations=...] [harmonic=...] [harmonic2=...] [input=...] \
                            [input2=...]";
+const ONE_TONE_USAGE: &str = "v(out) [source] dec|oct|lin points start stop fund=frequency \
+                              harmonics=... [points=...] [iterations=...] [harmonic=...] \
+                              [input=...] [osc=node]";
+
+const OSCILLATOR_INPUT: &str = "an oscillator has no input that its noise could refer to";
+const OSCILLATOR_HARMONIC: &str = "phase noise lies around a harmonic from 1 on, not around zero";
 
 /// Least number of time steps in a period for `.pnoise`, unless given.
 const POINTS: u32 = 200;
@@ -113,7 +119,8 @@ impl Elaborator {
         if flat.positional.len() > 0 {
             return self.bad_periodic_noise(command);
         }
-        if flat.assigned.iter().any(|(key, _)| key.name.text == "f2") {
+        let is_given = |name| flat.assigned.iter().any(|(key, _)| key.name.text == name);
+        if is_given("f2") || is_given("harmonics") {
             let steady = BalanceRequest {
                 tones: Vec::new(),
                 order: 0,
@@ -163,7 +170,9 @@ impl Elaborator {
         let mut frequencies = [0.0; 2];
         let (mut harmonics, mut order, mut points) = ([None; 2], None, None);
         let mut input = [None; 2];
-        for (name, value) in self.named(command, flat, TONES_USAGE)? {
+        let named = self.named(command, flat, TONES_USAGE)?;
+        let is_given = |name| named.iter().any(|(given, _)| *given == name);
+        for &(name, value) in &named {
             match name {
                 "fund" => frequencies[0] = self.above_zero(scope, value, "the frequency")?,
                 "f2" => frequencies[1] = self.above_zero(scope, value, "the frequency")?,
@@ -183,7 +192,8 @@ impl Elaborator {
                 "harmonic2" => request.product[1] = self.signed_harmonic(scope, value)?,
                 "input" => input[0] = Some(self.signed_harmonic(scope, value)?),
                 "input2" => input[1] = Some(self.signed_harmonic(scope, value)?),
-                "settle" | "tolerance" | "osc" => {
+                "osc" => request.steady.oscillator = Some(self.observed(scope, value)?),
+                "settle" | "tolerance" => {
                     return self.no_shooting(command, name, value.span());
                 }
                 _ => return self.bad_tone_noise(command),
@@ -192,8 +202,18 @@ impl Elaborator {
         let (Some(first), true) = (harmonics[0], frequencies[0] > 0.0) else {
             return self.bad_tone_noise(command);
         };
+        let has_second = frequencies[1] > 0.0;
+        if !has_second && ["harmonics2", "order", "harmonic2", "input2"].into_iter().any(is_given) {
+            return self.bad_command(command, ONE_TONE_USAGE);
+        }
+        if request.steady.oscillator.is_some() {
+            if !is_given("harmonic") {
+                request.product[0] = 1;
+            }
+            self.check_oscillator(command, request, has_second)?;
+        }
         let counts = [first, harmonics[1].unwrap_or(first)];
-        let tones = frequencies.into_iter().zip(counts);
+        let tones = frequencies.into_iter().zip(counts).take(1 + usize::from(has_second));
         request.steady.tones =
             tones.map(|(frequency, harmonics)| Tone { frequency, harmonics }).collect();
         let highest = counts[0].max(counts[1]);
@@ -212,19 +232,40 @@ impl Elaborator {
         self.check_products(command, request)
     }
 
+    /// Reports what does not go with the phase noise of an oscillator.
+    fn check_oscillator(
+        &mut self,
+        command: &Command,
+        request: &ToneNoiseRequest,
+        has_second: bool,
+    ) -> Option<()> {
+        let message = if has_second {
+            "an oscillator with a second tone is not supported"
+        } else if request.source.is_some() {
+            OSCILLATOR_INPUT
+        } else if request.product[0] <= 0 {
+            OSCILLATOR_HARMONIC
+        } else {
+            return Some(());
+        };
+        self.scopes.error(code::BAD_VALUE, message, command.name.span);
+        None
+    }
+
     /// Reports products that the steady state does not hold.
     fn check_products(&mut self, command: &Command, request: &ToneNoiseRequest) -> Option<()> {
         let BalanceRequest { tones, order, .. } = &request.steady;
         let is_kept = |[a, b]: [i32; 2]| {
             a.unsigned_abs() <= tones[0].harmonics
-                && b.unsigned_abs() <= tones[1].harmonics
+                && b.unsigned_abs() <= tones.get(1).map_or(0, |tone| tone.harmonics)
                 && a.unsigned_abs() + b.unsigned_abs() <= *order
         };
         let [a, b] = request.product.map(f64::from);
         let message = if !is_kept(request.product) || !is_kept(request.input_product) {
             "the product of the output or the input is not among those of the steady state; ask \
              for more `harmonics`, `harmonics2` or `order`"
-        } else if a * tones[0].frequency + b * tones[1].frequency < 0.0 {
+        } else if a * tones[0].frequency + b * tones.get(1).map_or(0.0, |tone| tone.frequency) < 0.0
+        {
             "the product of the output lies below zero; change the signs of `harmonic` and \
              `harmonic2`"
         } else {
@@ -237,7 +278,7 @@ impl Elaborator {
     /// Reports a setting that only the search for one period has.
     fn no_shooting<T>(&mut self, command: &Command, name: &str, span: Span) -> Option<T> {
         let message = format!(
-            "`{name}` does not go with `f2`: `.{}` then finds the steady state by harmonic balance",
+            "`{name}` does not go with `f2` or `harmonics`: `.{}` then finds the steady state by harmonic balance",
             command.name.text
         );
         self.scopes.error(code::BAD_VALUE, message, span);
@@ -286,9 +327,9 @@ impl Elaborator {
         request.input_harmonic = input.unwrap_or(request.harmonic as i32);
         steady.harmonics = request.harmonic.max(1);
         let message = if request.oscillator && request.source.is_some() {
-            "an oscillator has no input that its noise could refer to"
+            OSCILLATOR_INPUT
         } else if request.oscillator && request.harmonic == 0 {
-            "phase noise lies around a harmonic from 1 on, not around zero"
+            OSCILLATOR_HARMONIC
         } else if input.is_some() && request.source.is_none() {
             "`input` needs a source that the noise refers to"
         } else {

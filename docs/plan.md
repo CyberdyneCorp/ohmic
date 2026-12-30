@@ -408,7 +408,8 @@ analyses for the jitter of clocks, aging, voltage drop and electromigration. Com
 1. Transfer functions between harmonics, `.pac` and `.pxf`: the gain of a mixer over the frequency, and how much of a supply reaches the output. The
    equations for noise have them already.
 2. Load-pull with two tones and tuners from files are done ([guide](guide/analyses.md#two-tones)). Open: the losses of a tuner and more than one tuner position between two files.
-3. Transmission lines in `.pss`, `.pnoise` and oscillators, and in noise with two tones.
+3. Transmission lines in `.pss`, `.pnoise` and oscillators, and in noise with two tones, are done by harmonic balance ([guide](guide/analyses.md#noise-by-harmonic-balance)). Open:
+   the stability of such a state.
 4. Harmonic balance for circuits with sharp edges in many places, such as dividers and long chains of inverters. Its linear solver needs a preconditioner
    that knows how the matrix changes over time. Shooting for circuits with thousands of charges belongs here, too.
 5. Two tones in oscillators, and more than two tones. Whether a state found by `.hb` is stable.

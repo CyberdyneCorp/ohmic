@@ -182,8 +182,13 @@ every impedance at a port.
 - `trnoise` and `trrandom` never repeat, so they are an error with these analyses.
 - Digital parts, bridges and code models that remember the past are an error too: `astate`, `delay`, `int` with limits,
   `memristor`, `oneshot`, `seegen`, `square` and `triangle`. So is `xfer`, which only says what happens at each frequency.
-- `.hb` takes transmission lines as `.ac` does, without any error of time steps, but finds no oscillation with them. In `.pss` and `.pnoise`
-  they are an error. The line `U` consists of resistors and capacitors and works everywhere.
+- Harmonic balance takes [transmission lines](netlist.md#transmission-lines) and models with `absdelay` as `.ac` does, without any error of time steps. Shooting cannot, since
+  the state of a line is all that travels on it. So `.pss` and `.pnoise` use harmonic balance for such circuits, with a quarter of `points` as the
+  number of harmonics, and say so in a warning: the settling time, `uic` and `tolerance` do not count, and `stable` is 0.5 for "not known". The line `U`
+  consists of resistors and capacitors and needs none of this.
+- A line has many resonances. `.hb` with `osc` and `.pss` look for the oscillation near the frequency given, without a transient analysis before or after
+  it, and a warning says so. Compare with `.tran` which one the circuit takes. [`examples/periodic/stub_oscillator.cir`](../../examples/periodic/stub_oscillator.cir)
+  has a shorted line as its resonator.
 - `f2` adds a second tone, which need not have a common period with the first. Products `a f1 + b f2` are kept up
   to `harmonics` of the first tone, `harmonics2` of the second, and `order` for the sum of both numbers.
 - `points` per period below twice the highest harmonic plus one are raised, with a warning.
@@ -337,6 +342,7 @@ R2 out 0 1k
 | `harmonic` | The output is at this many times the fundamental plus the offset. 0 unless given, 1 for an oscillator |
 | `input` | The input is at this many times the fundamental plus the offset; that of the output unless given. It may be negative: with `input=-1` a signal just below the fundamental counts |
 | `osc` | A node, or `element#branch`, where a circuit without changing sources oscillates. The result is its phase noise |
+| `harmonics` | Finds the steady state by [harmonic balance](#noise-by-harmonic-balance) with so many harmonics |
 
 The table `pnoise` has these columns:
 
@@ -377,8 +383,19 @@ The table `pnoiseinfo` has single values, for `.meas pnoiseinfo j find jitter` a
   of the line. A warning tells when `start` is within it.
 - What jumps at a moment that a voltage decides, such as `if(v(a)>1,1,0)`, has no derivative that shows how noise shifts this
   moment. `.pnoise` gives a warning if something jumps, and an error if an oscillation depends on it. Use a steep `tanh` instead.
-- What `.pss` refuses is refused here too.
+- What `.pss` refuses is refused here too. With transmission lines the steady state comes from [harmonic balance](#noise-by-harmonic-balance).
 - Relaxation oscillators take many more steps than `.pss` does: how noise shifts an edge is decided while the circuit switches.
+
+#### Noise by harmonic balance
+
+`.pnoise ... fund=frequency harmonics=count` without `f2` does the same with the steady state of `.hb`, also for an oscillator with `osc`. This is the way for circuits
+with transmission lines, and `.pnoise` takes it by itself for them, with a quarter of `points` as `harmonics`. The noise of lossy lines counts, with its density at each
+frequency, as in `.noise`.
+
+- `error` is then the change by half as many harmonics again, as with [two tones](#noise-with-two-tones). Circuits that switch need many harmonics, and are faster without
+  `harmonics`.
+- `settle`, `tolerance` and `uic` are an error with `harmonics`, and do not count where a line decides.
+- For the phase noise next to a harmonic of an oscillator both ways use the same formula.
 
 #### Noise with two tones
 
@@ -404,10 +421,10 @@ port has no noise in Ohmic outside `.sp`, so put a resistor there.
 - The tables are the same. `pnoiseinfo` has both frequencies, `frequency` and `frequency2`. Its `error` is the change of the noise power at the
   first and last offset if noise is converted by half as many harmonics again. A warning tells when this is above 1 %. With slowly falling
   harmonics the true error is about twice that. The error of the steady state itself is that of `.hb`, with its warnings.
-- `settle`, `tolerance`, `osc` and `uic` belong to the other method and are an error here.
+- `settle`, `tolerance` and `uic` belong to the other method and are an error here, and so is `osc` with two tones.
 - Whether the steady state is stable is not checked.
 - If both tones and the output have a common period, `.pnoise` with one tone at the common divisor gives the same by the other method.
-- Transmission lines are an error, as with one tone.
+- Transmission lines work, with the noise of their losses.
 
 ### Load-pull
 
