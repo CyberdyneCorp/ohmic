@@ -61,12 +61,14 @@ impl Drives {
             }
         }
         for tuner in circuit.tuners() {
-            // The constant part comes first, then the two parts of each harmonic.
             let place = drives.place(tuner.row, transform.components());
-            let harmonics = place[1..].as_chunks_mut().0;
-            for ([re, im], lost) in harmonics.iter_mut().zip(tuner.lost_source()) {
-                *re += lost.re;
-                *im += lost.im;
+            for (product, lost) in &tuner.lost_source {
+                // The constant part comes first, then the two parts of each product.
+                let found = grid.products().iter().position(|other| other == product);
+                if let Some(at @ 1..) = found {
+                    place[2 * at - 1] += lost.re;
+                    place[2 * at] += lost.im;
+                }
             }
         }
         Ok(drives)

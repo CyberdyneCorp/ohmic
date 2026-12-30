@@ -37,9 +37,12 @@ struct Motion {
 }
 
 /// Compares a solution with the motion of the circuit. Returns what deserves a
-/// warning.
+/// warning. A circuit with lines or delays is not followed, as that takes their past.
 pub(super) fn confirm(balance: &Balance<'_>, state: &State) -> SimResult<Option<Lack>> {
     let Some(observed) = balance.oscillator else { return Ok(None) };
+    if balance.linearised.has_dispersion() {
+        return Ok(Some(Lack::Lines));
+    }
     let expected = Motion { frequency: state.frequency, amplitude: balance.amplitude(state).abs() };
     let mut steps = STEPS.max(state.points.len());
     let mut difference = 0.0;

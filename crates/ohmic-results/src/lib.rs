@@ -73,10 +73,22 @@ pub const BALANCE: [&str; 3] = ["hb", "hbtime", "hberror"];
 /// single values such as the totals.
 pub const PERIODIC_NOISE: [&str; 2] = ["pnoise", "pnoiseinfo"];
 
+/// The analysis names of the tables of `.pac`: what small signals do next to one product of the
+/// tones, the same for every product, and single values such as the error.
+pub const PERIODIC_AC: [&str; 3] = ["pac", "pacharm", "pacinfo"];
+
+/// The analysis names of the tables of `.pxf`: the way from every source to the output next to one
+/// product, the same for every product, and single values such as the error.
+pub const PERIODIC_TRANSFER: [&str; 3] = ["pxf", "pxfharm", "pxfinfo"];
+
 /// The analysis names of the tables of `.loadpull`: powers, gains, efficiencies
 /// and currents by impedance, and the best values with their impedances, which are
 /// single values.
 pub const LOAD_PULL: [&str; 2] = ["loadpull", "loadpullinfo"];
+
+/// The analysis names of the tables of `.env`: the envelopes of one product over time, those of all
+/// products, the spectrum around the one, and single values such as powers and errors.
+pub const ENVELOPE: [&str; 4] = ["env", "envharm", "envfft", "envinfo"];
 
 /// What a column measures, which sets its unit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -160,7 +172,17 @@ impl TableInfo {
         let Some(first) = self.variables.first() else { return false };
         match self.analysis {
             "op" | "tf" | "pz" | raw::INTEGRATED_NOISE => false,
-            name if [SHOOTING[2], BALANCE[2], PERIODIC_NOISE[1], LOAD_PULL[1]].contains(&name) => {
+            name if [
+                SHOOTING[2],
+                BALANCE[2],
+                PERIODIC_NOISE[1],
+                PERIODIC_AC[2],
+                PERIODIC_TRANSFER[2],
+                LOAD_PULL[1],
+                ENVELOPE[3],
+            ]
+            .contains(&name) =>
+            {
                 false
             }
             "sens" => first.quantity == Quantity::Frequency,
@@ -177,7 +199,10 @@ impl TableInfo {
             name if SHOOTING.contains(&name) => SHOOTING[0],
             name if BALANCE.contains(&name) => BALANCE[0],
             name if PERIODIC_NOISE.contains(&name) => PERIODIC_NOISE[0],
+            name if PERIODIC_AC.contains(&name) => PERIODIC_AC[0],
+            name if PERIODIC_TRANSFER.contains(&name) => PERIODIC_TRANSFER[0],
             name if LOAD_PULL.contains(&name) => LOAD_PULL[0],
+            name if ENVELOPE.contains(&name) => ENVELOPE[0],
             name => name,
         }
     }

@@ -17,6 +17,8 @@ has an example of each to run.
 | `.disto dec\|oct\|lin points start stop [f2/f1]` | Harmonics of one tone, or the products of two |
 | `.pss`, `.hb` | The [periodic steady state](#periodic-steady-state) |
 | `.pnoise v(out[,ref]) [V1] dec\|oct\|lin points start stop fund=...` | [Noise around a periodic steady state](#noise-around-a-steady-state), and phase noise |
+| `.pac dec\|oct\|lin points start stop fund=... harmonics=...`, `.pxf v(out[,ref]) dec\|oct\|lin points ...` | [Small signals around a steady state](#small-signals-around-a-steady-state): the gain of a mixer, and how much of every source reaches an output |
+| `.env tones=... nharms=... env_step=... env_stop=...` | [Modulated signals](#modulated-signals): envelopes, spectrum, neighbouring channels and errors of the symbols |
 | `.loadpull load [source] polar\|rect points start stop points start stop fund=...` | [Load-pull and source-pull](#load-pull): power, gain and efficiency by the impedance at a port |
 
 - `points` counts per decade or octave, or in total for `lin`.
@@ -168,7 +170,7 @@ These analyses find the state in which a circuit repeats itself, without waiting
 | `.hb f1 harmonics [points [iterations]] [f2=... [harmonics2=...] [order=...]] [osc=node]` | Harmonic balance |
 
 [`.pnoise`](#noise-around-a-steady-state) finds the noise around such a state, and [`.loadpull`](#load-pull) such a state for
-every impedance at a port.
+every impedance at a port. [`.env`](#modulated-signals) lets the state change slowly.
 
 - `.pss` has the form of ngspice. As there, `harmonics` counts the constant part: 6 means up to the fifth. In `.hb`
   it is the highest harmonic. `iterations` is 50 unless given, and `tolerance` 1e-3.
@@ -179,11 +181,16 @@ every impedance at a port.
   settling time of `.pss` ends before a source has started, this is an error. A warning tells of a source that
   was active before and changes again later, such as a supply that is switched off. The next kick of an oscillator needs none.
   Only the corners of `pulse`, `pwl`, `exp` and the delay of `sin` tell; a step made by an expression in `time` can escape.
-- `trnoise` and `trrandom` never repeat, so they are an error with these analyses.
+- `trnoise`, `trrandom` and `vmrf` never repeat, so they are an error with these analyses. [`.env`](#modulated-signals) follows `vmrf`.
 - Digital parts, bridges and code models that remember the past are an error too: `astate`, `delay`, `int` with limits,
   `memristor`, `oneshot`, `seegen`, `square` and `triangle`. So is `xfer`, which only says what happens at each frequency.
-- `.hb` takes transmission lines as `.ac` does, without any error of time steps, but finds no oscillation with them. In `.pss` and `.pnoise`
-  they are an error. The line `U` consists of resistors and capacitors and works everywhere.
+- Harmonic balance takes [transmission lines](netlist.md#transmission-lines) and models with `absdelay` as `.ac` does, without any error of time steps. Shooting cannot, since
+  the state of a line is all that travels on it. So `.pss` and `.pnoise` use harmonic balance for such circuits, with a quarter of `points` as the
+  number of harmonics, and say so in a warning: the settling time, `uic` and `tolerance` do not count, and `stable` is 0.5 for "not known". The line `U`
+  consists of resistors and capacitors and needs none of this.
+- A line has many resonances. `.hb` with `osc` and `.pss` look for the oscillation near the frequency given, without a transient analysis before or after
+  it, and a warning says so. Compare with `.tran` which one the circuit takes. [`examples/periodic/stub_oscillator.cir`](../../examples/periodic/stub_oscillator.cir)
+  has a shorted line as its resonator.
 - `f2` adds a second tone, which need not have a common period with the first. Products `a f1 + b f2` are kept up
   to `harmonics` of the first tone, `harmonics2` of the second, and `order` for the sum of both numbers.
 - `points` per period below twice the highest harmonic plus one are raised, with a warning.
@@ -337,6 +344,7 @@ R2 out 0 1k
 | `harmonic` | The output is at this many times the fundamental plus the offset. 0 unless given, 1 for an oscillator |
 | `input` | The input is at this many times the fundamental plus the offset; that of the output unless given. It may be negative: with `input=-1` a signal just below the fundamental counts |
 | `osc` | A node, or `element#branch`, where a circuit without changing sources oscillates. The result is its phase noise |
+| `harmonics` | Finds the steady state by [harmonic balance](#noise-by-harmonic-balance) with so many harmonics |
 
 The table `pnoise` has these columns:
 
@@ -377,8 +385,19 @@ The table `pnoiseinfo` has single values, for `.meas pnoiseinfo j find jitter` a
   of the line. A warning tells when `start` is within it.
 - What jumps at a moment that a voltage decides, such as `if(v(a)>1,1,0)`, has no derivative that shows how noise shifts this
   moment. `.pnoise` gives a warning if something jumps, and an error if an oscillation depends on it. Use a steep `tanh` instead.
-- What `.pss` refuses is refused here too.
+- What `.pss` refuses is refused here too. With transmission lines the steady state comes from [harmonic balance](#noise-by-harmonic-balance).
 - Relaxation oscillators take many more steps than `.pss` does: how noise shifts an edge is decided while the circuit switches.
+
+#### Noise by harmonic balance
+
+`.pnoise ... fund=frequency harmonics=count` without `f2` does the same with the steady state of `.hb`, also for an oscillator with `osc`. This is the way for circuits
+with transmission lines, and `.pnoise` takes it by itself for them, with a quarter of `points` as `harmonics`. The noise of lossy lines counts, with its density at each
+frequency, as in `.noise`.
+
+- `error` is then the change by half as many harmonics again, as with [two tones](#noise-with-two-tones). Circuits that switch need many harmonics, and are faster without
+  `harmonics`.
+- `settle`, `tolerance` and `uic` are an error with `harmonics`, and do not count where a line decides.
+- For the phase noise next to a harmonic of an oscillator both ways use the same formula.
 
 #### Noise with two tones
 
@@ -404,10 +423,148 @@ port has no noise in Ohmic outside `.sp`, so put a resistor there.
 - The tables are the same. `pnoiseinfo` has both frequencies, `frequency` and `frequency2`. Its `error` is the change of the noise power at the
   first and last offset if noise is converted by half as many harmonics again. A warning tells when this is above 1 %. With slowly falling
   harmonics the true error is about twice that. The error of the steady state itself is that of `.hb`, with its warnings.
-- `settle`, `tolerance`, `osc` and `uic` belong to the other method and are an error here.
+- `settle`, `tolerance` and `uic` belong to the other method and are an error here, and so is `osc` with two tones.
 - Whether the steady state is stable is not checked.
 - If both tones and the output have a common period, `.pnoise` with one tone at the common divisor gives the same by the other method.
-- Transmission lines are an error, as with one tone.
+- Transmission lines work, with the noise of their losses.
+
+### Small signals around a steady state
+
+`.ac` finds what a small signal does in a circuit at rest. In a mixer, a sampler or an amplifier driven hard, a small signal at one frequency appears
+at many, a whole number of fundamentals apart. `.pac` and `.pxf` find the steady state by harmonic balance, and the ways between these frequencies:
+
+```text
+.pac dec|oct|lin points start stop fund=frequency harmonics=count
++    [harmonic=0] [input=...] [points=...] [iterations=50]
+.pxf v(out[,ref]) dec|oct|lin points start stop fund=frequency harmonics=count
++    [harmonic=0] [input=...] [points=...] [iterations=50]
+```
+
+| Statement | Question | Result |
+| --- | --- | --- |
+| `.pac` | What do the sources with an `ac` value do everywhere? | All voltages and currents, as with `.ac` |
+| `.pxf` | How much of every source reaches one output? No source needs an `ac` value | A column `tf_v1` for each voltage and current source `V1`: volts at the output per volt or ampere of the source |
+
+| Setting | Meaning |
+| --- | --- |
+| `dec\|oct\|lin points start stop` | The offset `f`, which is the scale of the tables |
+| `fund`, `harmonics`, `points`, `iterations` | The steady state, as in `.hb`. The harmonics also say which frequencies the small signals can take |
+| `harmonic` | The output is at `f + harmonic fund` |
+| `input` | The sources are at `f + input fund`; at `f + harmonic fund` unless given |
+| `f2`, `harmonics2`, `order`, `harmonic2`, `input2` | A second tone, as with [noise](#noise-with-two-tones) |
+
+```spice
+* A mixer with its pump at 100 MHz: from 100 MHz + f to f, and from 100 MHz - f to f
+.pac dec 10 100k 100meg fund=100meg harmonics=16 input=1
+.pac dec 10 100k 100meg fund=100meg harmonics=16 input=-1
+* From the ripple of a supply at f to what stands beside the carrier, at 100 MHz + f
+.pxf v(out) dec 10 10k 100meg fund=100meg harmonics=12 harmonic=1 input=0
+.meas pxf ripple find mag(tf_vcc) at=10k
+```
+
+The tables are `pac` and `pxf`, with the products asked for; `pacharm` and `pxfharm`, with a curve for every product, of the output in `pacharm` and of the
+input in `pxfharm`; and `pacinfo` and `pxfinfo` with `frequency`, `frequency2` and `error`.
+In `pacharm` and `pxfharm` the column `sweep(frequency)` has the frequency of the product, below zero for negative ones.
+
+- A frequency `f + harmonic fund` may lie below zero. An amplitude there is that of `e^(j 2 pi (f + harmonic fund) t)`. For the phase of the real signal, at
+  the positive frequency, change the sign of the imaginary part. The magnitude is the same.
+- `error` is the largest change of a result at the first and last offset if small signals can take half as many harmonics again. A warning tells when it is above 1 %.
+  The error of the steady state itself is that of `.hb`, with its warnings.
+- A change of the size of a carrier has a half on each side of it. If 1 V more of the supply makes the carrier 0.6 V larger, slow ripple gets to each side with 0.3.
+- Only small signals: what a strong second signal does is for `.hb` with two tones.
+- Oscillators are an error, as a small signal moves their phase without a limit; [`.pnoise`](#noise-around-a-steady-state) finds their phase noise. Whether the state is stable is not checked.
+
+[`examples/periodic/conversion_gain.cir`](../../examples/periodic/conversion_gain.cir) has the gain of a mixer, and
+[`examples/periodic/supply_ripple.cir`](../../examples/periodic/supply_ripple.cir) the ripple of a supply beside a carrier.
+
+### Modulated signals
+
+A radio signal is a carrier whose size and phase change slowly. A transient analysis needs a hundred steps or more for every period of the carrier, and
+thousands of periods for a few symbols. `.env` finds the steady state by harmonic balance, lets its amplitudes change with time, and takes steps
+along these changes:
+
+```text
+.env tones=f1 [f2] nharms=n1 [n2] env_step=time env_stop=time
++    [intmodmax=order] [points=...] [iterations=50] [harmonic=1] [harmonic2=0]
++    [from=0] [window=hann|rect] [out=node or out=(node,reference)] [load=50]
++    [channel=width] [spacing=distance] [signal=source] [ref=node rate=...]
+```
+
+```spice deck
+QPSK through a limiter
+V1 in 0 vmrf(amp=1 freq=1g mod=qpsk filter=rcos filcoef=0.25 rate=2meg bitstream=prbs7)
+R1 in 0 50
+B1 0 out i=20m*tanh(v(in))
+R2 out 0 50
+.env tones=1g nharms=5 env_step=62.5n env_stop=64u out=out
+.meas envinfo neighbour find acpr_upper
+.meas envinfo error find evm
+.end
+```
+
+`tones`, `nharms`, `intmodmax`, `env_step` and `env_stop` have the names that the manual of HSPICE gives them. The others are those of Ohmic.
+
+| Setting | Meaning |
+| --- | --- |
+| `tones` | The frequency of the carrier, and that of a second one, such as the oscillator of a mixer |
+| `nharms`, `intmodmax` | The highest harmonic of each, and the highest order of their products, as `harmonics`, `harmonics2` and `order` of `.hb` |
+| `env_step` | The time between two results. It is also the longest step; shorter ones are taken where the envelope bends |
+| `env_stop` | The end |
+| `points=`, `iterations` | As in `.hb` |
+| `harmonic`, `harmonic2` | The results are about the product `harmonic f1 + harmonic2 f2`, which has to lie above zero. If the carrier of the signal has a minus in it, the spectrum is mirrored, which `evm` allows for |
+| `from`, `window` | The spectrum and the single values leave out what is before `from`. The window is that of Hann, or none with `rect` |
+| `out`, `load` | The voltage for the single values, and the resistance that makes a power of it |
+| `channel`, `spacing` | The width of the channel around the carrier, and the distance to the middle of its neighbours. With one `vmrf` source both are the width of its spectrum: the symbol rate times 1 plus the roll-off |
+| `signal` | The `vmrf` source that says how the output should be. Not needed if there is only one |
+| `ref`, `rate` | In its place, a voltage of the circuit and the number of symbols in each second. The first symbol is at time zero |
+
+Four things can be the signal:
+
+- `vmrf(...)` makes [digital modulation](netlist.md#digital-modulation): BPSK or QPSK, with the filters that shape its pulses.
+- `am` and `sffm` modulate by a sine. Their carrier has to be one of the `tones`.
+- `sin`, `pulse` and `pwl` that follow no carrier are slow signals, such as a supply that rises or the input of a modulator.
+- An expression puts any envelope on a carrier: `B1 out 0 v=v(i)*cos(2*pi*1g*time)-v(q)*sin(2*pi*1g*time)`, with tables (`pwl`) at `i` for the part in phase
+  and at `q` for that in quadrature. See [`examples/periodic/iq_modulator.cir`](../../examples/periodic/iq_modulator.cir).
+
+There are four tables. An amplitude is a complex number `a`, and the voltage is the real part of `a e^(j 2 pi f t)`.
+
+| Table | Contents |
+| --- | --- |
+| `env` | Over time, the amplitude of each voltage and current at the chosen product. `.print env v(out)` gives both parts; `vm(out)` in `.meas` is the size, `vp(out)` the phase |
+| `envharm` | The same for every product, one after the other, with the frequency in the column `sweep(frequency)` |
+| `envfft` | The spectrum around the product, by frequency. A steady tone has its amplitude. Lines are `1/(env_stop - from)` apart and reach `1/(2 env_step)` to each side |
+| `envinfo` | Single values, for `.meas envinfo name find evm` |
+
+| Value of `envinfo` | Meaning |
+| --- | --- |
+| `frequency` | That of the product |
+| `pout`, `pout_dbm` | Mean power into `load`, inside the channel if there is one |
+| `papr` | The largest power of the envelope over the mean one, in dB |
+| `acpr_lower`, `acpr_upper` | The power in the channel below and above, relative to that in the channel, in dB |
+| `evm`, `evm_peak` | Error vector magnitude in percent: the root mean square, and the largest, of the distances from the ideal symbols, relative to these |
+| `gain`, `phase`, `delay` | The factor and the delay with which the output fits the ideal signal best. They do not count as an error |
+| `symbols` | How many symbols were compared |
+| `truncation`, `aliasing` | As in [`hberror`](#harmonic-balance-are-there-enough-harmonics), at the time of the largest envelope. Warnings tell when they are above 1 % |
+| `steps` | The time steps that were taken |
+
+- Before the comparison, a signal with the filter `rcos` goes through the same filter once more, as in a receiver. The others are taken as they are.
+  Symbols that would need times outside of the results are left out: 4 at the end for the delay, and with `rcos` 16 more at each end. Fewer than 4 symbols give no `evm`.
+- The pulses of `vmrf` end after 32 symbols on each side. So the neighbouring channels of a perfect amplifier are not empty but lie at about -60 dB, and at -50 dB
+  with a roll-off of 0.1. A short part of the signal has wide lines, which add to this: with only 64 symbols they lie at about -45 dB. Follow more symbols, or use `window=rect`
+  from `from` to `env_stop` over whole periods of the bits.
+- Everything but the envelopes themselves comes from the results, `env_step` apart. What changes faster than `1/(2 env_step)` shows at a wrong frequency and in `pout`, so
+  take at least two steps for each period of the fastest signal, and four for each symbol.
+- The time steps have the relative tolerance `reltol`, and the spectrum lies above an error of about that size. For neighbours below -60 dB, use a smaller one.
+- The first state is the steady one with the signals as they are at time zero.
+- A source that follows none of the `tones` and changes much within a period of the carrier is an error, as are circuits that oscillate by themselves, transmission lines, `trnoise`,
+  `trrandom` and digital parts. Use `.tran` for them.
+- Without `.tran` in the netlist, the default edges of `pulse` are `env_step` long.
+- An envelope that is as fast as the carrier gains nothing. The time saved is about the ratio of the two.
+- Noise is not part of it, and neither is whether the steady state is stable.
+
+[`examples/periodic/qpsk_amplifier.cir`](../../examples/periodic/qpsk_amplifier.cir) has a bipolar power amplifier. 10 us of it, with two million bits in each second and 16
+harmonics, take 0.5 s and not 10.6 s of a transient analysis with 200 steps in each period of the carrier. The two envelopes differ by at most 0.11 % of the largest value. The
+transient analysis with 50 steps takes 3.5 s and is off by 0.5 %.
 
 ### Load-pull
 
@@ -420,6 +577,8 @@ a grid on the Smith chart, and finds the steady state for each by harmonic balan
 +         [pull=load|source] [harmonics=10] [points=...] [iterations=50]
 +         [gamma2=(magnitude,degrees)] ... [gammah=(magnitude,degrees)] [other=(magnitude,degrees)]
 +         [supply=(source,...)] [search=1e-3]
++         [f2=...] [level2=0] [harmonics2=...] [order=...] [gamma0=(magnitude,degrees)] [tuner=file]
+.loadpull load [source] files=(file,...) fund=frequency [the same settings]
 ```
 
 ```spice deck
@@ -443,12 +602,16 @@ With 5 V and 0.1 A of bias the best load is 50 ohms, and the efficiency 50 %. Wi
 | `load`, `source` | Voltage sources with `portnum`, whose `z0` is the reference of the reflection coefficient. The load has no signal of its own. The source has one at `fund`, by `pwr` and `freq` or `sin`; without it there is no gain |
 | `polar` | The first three numbers are the magnitude, the second three the phase in degrees |
 | `rect` | They are the real and the imaginary part. Points outside the unit circle are left out |
-| `fund`, `harmonics`, `points=`, `iterations` | The frequency and the settings of `.hb`. There is one tone |
+| `fund`, `harmonics`, `points=`, `iterations` | The frequency and the settings of `.hb` |
 | `pull` | Which port gets the points of the grid: `load` unless given |
 | `gamma2`, `gamma3`, ... | The reflection coefficient of that port at this harmonic, for all points |
 | `gammah` | That of all harmonics without a value of their own. 0 unless given, which is `z0`; `(1,180)` is a short circuit |
 | `other` | The reflection coefficient of the other port at the fundamental, 0 unless given. Its harmonics always see `z0` |
 | `supply` | The sources whose power counts for the efficiency: all voltage sources that are no ports unless given |
+| `f2`, `harmonics2`, `order` | A second tone, for [intermodulation](#two-tones), with the settings of `.hb` |
+| `level2` | The amplitude of the second tone of the source port relative to the first, in dB |
+| `gamma0` | The reflection coefficient of the pulled port at the differences of two tones, such as `f2 - f1` |
+| `tuner` | A [Touchstone file](#tuners-from-files) for the pulled port, which counts before `gamma0`, `gamma2` and `gammah` |
 | `search` | The last step of the search for the best points; 0 for the best points of the grid only |
 
 The table `loadpull` has one row for each point, with the scale `point`, the number in the grid. The second coordinate varies fastest.
@@ -474,7 +637,7 @@ and `_x`. `_edge` is 1 if the best place is at the end of the grid, so that ther
 - The best places are steady states of their own, not interpolated ones. From the best point of the grid a search goes in eight directions, with
   steps that halve down to `search`. It finds one maximum, that around the best point of the grid. It does not leave the grid but follows its
   ends, so with a single magnitude it goes along that circle, and with a single phase along that line.
-- At zero frequency a port keeps `z0`. Put a bias tee, a coil and a capacitor, between a transistor and the port, as on the bench.
+- At zero frequency a port keeps `z0`, also where a file says otherwise. Put a bias tee, a coil and a capacitor, between a transistor and the port, as on the bench.
 - With `pull=source` the tuner has no losses: the power that the source could give stays the same at every point. This holds at each harmonic
   that the source has.
 - Every point starts from its nearest neighbour closer to a match, and from places in between if that is too far. Points without a
@@ -484,6 +647,48 @@ and `_x`. `_edge` is 1 if the best place is at the end of the grid, so that ther
 - A negative `pin` means that the circuit sends power back. It may then oscillate with another source, `power_gain` has no value, and
   its largest value next to such points means nothing. As with `.hb`, the stability of a solution is not checked.
 - What current sources, controlled sources and ports give does not count as `pdc`. Feed a transistor from a voltage source, not by `dc` of a port.
+
+#### Two tones
+
+Two tones close together make products beside them, at `2 f1 - f2` and `2 f2 - f1` (third order), `3 f1 - 2 f2` and `3 f2 - 2 f1` (fifth order), which no
+filter removes. With `f2` the source port sends both tones. Only the first one is in the netlist; the second has the same power, or `level2`
+dB more. Without a source port, sources of the circuit have to follow both tones.
+
+[`examples/periodic/load_pull_two_tones.cir`](../../examples/periodic/load_pull_two_tones.cir) finds the load with the least products of an amplifier. The table
+gets these columns, in which "low" is the lower tone or the product below it, whichever of `fund` and `f2` is higher:
+
+| Column | Meaning |
+| --- | --- |
+| `pout`, `pin`, `gain`, `efficiency` and so on | As above, with the power of both tones together |
+| `plow_dbm`, `phigh_dbm` | Power of each tone into the load |
+| `im3low_dbm`, `im3high_dbm` | Power of the products of the third order |
+| `im3` | The stronger of these over the mean of both tones, in dB: the lower the better |
+| `im5low_dbm`, `im5high_dbm`, `im5` | The same for the fifth order, if `harmonics` is at least 3 and `order` at least 5 |
+| `oip3_dbm` | Third-order intercept at the output: the power of each tone at which the products would be as large, if they grew by 3 dB per dB. This holds only for weak signals |
+
+`loadpullinfo` has the best places for `im3_min` and `im5_min`, and `frequency2`.
+
+- The reflection coefficients belong to zones. All products `a f1 + b f2` with `a + b = 1` lie around the tones and get that of the grid, those with
+  `a + b = 2` get `gamma2`, and those with `a + b = 0` get `gamma0`. So the tones should be close to each other, unless a file gives values by frequency.
+- The load at the difference of the tones and at their second harmonics decides much of the third order, and why the products below and above the
+  tones differ. In a real circuit it is that of the bias network.
+- The products can almost vanish at some load, because two parts of them cancel. Such a place moves with the power; look at `im3` for more than one `pwr`.
+- With a source that has a second tone of its own in series, both would add up. Leave it out here.
+- Each point takes many times as long as with one tone. Begin with `harmonics` of 5 and a coarse grid, and `search=0`.
+
+#### Tuners from files
+
+With `tuner=file`, a Touchstone file says what the pulled port reflects at the harmonics and at the difference of the tones. The grid stays for the products around
+`fund`. With `files=(first.s1p,second.s1p)`, each file is a position of a tuner that was measured, and a point of its own: it counts at all
+products, also at the tones. There is no grid then and no search between the points; `point` is the number of the file.
+
+- The files have version 1 of the format and S-parameters, with any number of ports. Port 1 is that towards the circuit, and matched loads end the
+  others, so that its reflection is the first parameter. It is converted from the impedance of the file to the `z0` of the port.
+- `pout` is the power that goes into the tuner. What the tuner itself takes of it is not told apart.
+- Between two frequencies of a file the value lies on a straight line in the plane of the chart. Outside of the file the other settings count: `gammah` and so
+  on, and beside the tones the value at `fund`. A warning tells when the file ends before the last harmonic or has nothing at the difference of the tones.
+- A magnitude above 1 is an error, as the tuner is passive. Rounding up to 1.001 is accepted.
+- Put names with a folder or a space in double quotes. Files lie beside the netlist, as those of other statements.
 
 ## Choosing what to keep
 

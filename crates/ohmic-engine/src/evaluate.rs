@@ -73,6 +73,7 @@ impl Conditions {
             state: &solution.state,
             accepted: None,
             time: self.time,
+            slow_time: None,
             transient: self.transient,
             first_iteration,
             from_initial_conditions: false,

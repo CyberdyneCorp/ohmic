@@ -44,15 +44,15 @@ pub(super) struct Response {
 }
 
 /// How fast noise moves the phase of an oscillator.
-pub(super) struct Diffusion {
+pub(crate) struct Diffusion {
     /// White and flicker noise of each generator, for each offset.
-    pub(super) parts: Vec<Vec<f64>>,
+    pub(crate) parts: Vec<Vec<f64>>,
     /// White noise alone, counted on both sides of zero.
-    pub(super) white: f64,
+    pub(crate) white: f64,
     /// The relative change when the steps were halved.
-    pub(super) error: f64,
+    pub(crate) error: f64,
     /// How much the steps change the phase vector over a period, as a share.
-    pub(super) drift: f64,
+    pub(crate) drift: f64,
 }
 
 /// The circuit on one set of steps.

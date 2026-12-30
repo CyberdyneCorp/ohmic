@@ -3,6 +3,7 @@
 import type { SimulationResult, WaveformSet } from "../../contracts";
 import { type Channel } from "./channels";
 import { type Curve, type Source, type Table, tablesOf } from "./curves";
+import { partsOverTime } from "./envelopes";
 
 /** Numbers that a kept run may have: 32 MB. */
 export const MOST_KEPT = 4_000_000;
@@ -33,7 +34,7 @@ export function keptOf(result: SimulationResult, name: string, channelsOf: (tabl
     const names = new Set(channelsOf(table).filter(({ on }) => on).flatMap(({ source }) => signalsOf(source)));
     for (const set of table.sets) wanted.set(set, names);
   }
-  const sets = result.sets.map((set): WaveformSet => {
+  const sets = result.sets.map(partsOverTime).map((set): WaveformSet => {
     // Copies, because the parts of one block of memory only become free together.
     const waves = set.waves.filter(({ name }) => wanted.get(set)?.has(name));
     return { ...set, waves: waves.map((wave) => ({ ...wave, real: wave.real.slice(), imaginary: wave.imaginary?.slice() ?? null })) };

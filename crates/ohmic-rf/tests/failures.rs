@@ -32,6 +32,13 @@ fn from_solver(circuit: &Circuit, spec: &AnalysisSpec, run: &mut Run<'_>) -> Sim
         AnalysisSpec::PeriodicNoise(request) => noise::solve(circuit, request, run).err(),
         AnalysisSpec::ToneNoise(request) => balance::noise::solve(circuit, request, run).err(),
         AnalysisSpec::LoadPull(request) => balance::pull::solve(circuit, request, run).err(),
+        AnalysisSpec::Envelope(request) => balance::envelope::solve(circuit, request, run).err(),
+        AnalysisSpec::PeriodicAc(request) => {
+            balance::transfers::respond(circuit, request, run).err()
+        }
+        AnalysisSpec::PeriodicTransfer(request) => {
+            balance::transfers::transfer(circuit, request, run).err()
+        }
         other => panic!("{}", other.name()),
     }
     .unwrap()
@@ -149,16 +156,48 @@ fn shooting_and_noise_fail_with_a_type() {
 #[test]
 fn what_a_method_does_not_take_has_a_type() {
     let line = "V1 a 0 sin(0 1 1k)\nT1 a 0 b 0 z0=50 td=1n\nR1 b 0 50\n";
-    let (found, text) = failure(&format!("{line}.pss 1k 0 b 64 4"));
+    // The statement goes over to harmonic balance, but a program chose its method.
+    let (circuit, spec) = load(&format!("{line}.pss 1k 0 b 64 4"));
+    let (mut sink, cancel) = (MemorySink::default(), CancelToken::default());
+    let mut run = Run { sink: &mut sink, observer: &mut Silent, cancel: &cancel };
+    let SimError::Periodic { failure: found, .. } = from_solver(&circuit, &spec, &mut run) else {
+        panic!("another kind of error")
+    };
     assert_eq!(found, TransmissionLines);
-    assert_eq!(text, "`.pss` and `.pnoise` do not support transmission lines; `.hb` does");
     let rests = line.replace("sin(0 1 1k)", "1");
-    let (found, text) = failure(&format!("{rests}.hb 1k 3 osc=b"));
-    assert_eq!(found, TransmissionLines);
-    assert!(text.starts_with("`.hb` finds no oscillation in circuits with"), "{text}");
+    assert_eq!(failure(&format!("{rests}.hb 1k 3 osc=b")).0, NoOscillation);
     let digital = "A1 [b] [d] ad\n.model ad adc_bridge\nA2 [d] [q] da\n.model da dac_bridge\n\
                    R2 q 0 1k\n.hb 1k 3";
     assert_eq!(failure(&format!("{FILTER}{digital}")).0, Events);
+}
+
+#[test]
+fn envelopes_fail_with_a_type() {
+    let env = ".env tones=1k nharms=2 env_step=2m env_stop=20m";
+    let (found, text) = failure(&format!("V1 a 0 1\nR1 a 0 1k\n{env}"));
+    assert_eq!(found, NoSource);
+    assert!(text.contains("no source follows the frequency after `tones=`"), "{text}");
+    let (found, text) = failure(&format!("{FILTER}V2 c 0 sin(0 1 0.99k)\nR2 c b 1k\n{env}"));
+    let SignalTooFast { unknown, .. } = found else { panic!("{found:?}") };
+    assert_eq!(unknown, "v2");
+    assert!(text.starts_with("`.env`: "), "{text}");
+    let line = "T1 b 0 c 0 z0=50 td=1n\nR2 c 0 50\n";
+    let (found, text) = failure(&format!("{FILTER}{line}{env}"));
+    assert_eq!(found, TransmissionLines);
+    assert!(text.starts_with("`.env` does not support transmission lines"), "{text}");
+}
+
+#[test]
+fn small_signals_fail_with_a_type() {
+    let pac = ".pac lin 1 5 5 fund=1k harmonics=2";
+    let (found, text) = failure(&format!("{FILTER}{pac}"));
+    assert_eq!(found, NoSmallSignal);
+    assert!(text.contains("add `ac 1` to one, or use `.pxf`"), "{text}");
+    let (found, text) = failure(&format!("V1 a 0 1 ac 1\nR1 a 0 1k\n{pac}"));
+    assert_eq!(found, NoSource);
+    assert!(text.contains("`.ac` finds the small signals"), "{text}");
+    let (found, _) = failure(&format!("V1 a 0 1\nR1 a 0 1k\n{}", pac.replace("pac", "pxf v(a)")));
+    assert_eq!(found, NoSource);
 }
 
 #[test]

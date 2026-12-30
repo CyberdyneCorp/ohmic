@@ -1,11 +1,13 @@
 use std::num::NonZeroU32;
 
 use ohmic_device::{
-    AnalysisSpec, BalanceRequest, Chart, DcSweep, Drive, FrequencySweep, GateChargeModel,
-    Integration, PeriodicNoiseRequest, PeriodicRequest, PortSpec, Probe, PullRequest, PulledPort,
-    Reflection, Spread, SweepScale, Tone, ToneNoiseRequest,
+    AnalysisSpec, BalanceRequest, Channel, Chart, ConversionRequest, DcSweep, Drive,
+    FrequencySweep, GateChargeModel, Integration, PeriodicNoiseRequest, PeriodicRequest, Places,
+    PortSpec, Probe, PullRequest, PulledPort, Reference, Reflection, SecondTone, Spread,
+    SweepScale, Tone, ToneNoiseRequest, Window,
 };
 
+use super::files::Folder;
 use super::*;
 use crate::DeviceQuantity;
 
@@ -445,15 +447,179 @@ fn noise_with_two_tones_refuses_what_does_not_fit() {
     for (rest, code, marked) in [
         ("f2=2k", code::BAD_COMMAND, ".pnoise"),
         ("f2=2k harmonics=3 settle=1m", code::BAD_VALUE, "1m"),
-        ("f2=2k harmonics=3 osc=out", code::BAD_VALUE, "out"),
+        ("f2=2k harmonics=3 osc=out", code::BAD_VALUE, ".pnoise"),
         ("f2=2k harmonics=3 uic", code::BAD_VALUE, ".pnoise"),
         ("f2=2k harmonics=3 harmonic=4", code::BAD_VALUE, ".pnoise"),
         ("f2=2k harmonics=3 harmonic=2 harmonic2=2", code::BAD_VALUE, ".pnoise"),
         ("f2=2k harmonics=3 input=1", code::BAD_VALUE, ".pnoise"),
         ("harmonics2=3", code::BAD_COMMAND, ".pnoise"),
+        ("harmonics=3 order=3", code::BAD_COMMAND, ".pnoise"),
+        ("harmonics=3 settle=1m", code::BAD_VALUE, "1m"),
+        ("harmonics=3 harmonic=4", code::BAD_VALUE, ".pnoise"),
+        ("harmonics=3 osc=out harmonic=0", code::BAD_VALUE, ".pnoise"),
     ] {
         let found = problems(&format!("{CIRCUIT}.pnoise v(out) dec 10 1 1k fund=1.1k {rest}"));
         assert_eq!(found, [(code, marked.to_owned())], "{rest}");
+    }
+}
+
+#[test]
+fn noise_by_harmonic_balance_takes_one_tone_and_oscillators() {
+    let text = ".pnoise v(out) lin 1 1 1 fund=1k harmonics=5\n\
+                .pnoise v(out) lin 1 1 1 fund=1k harmonics=5 osc=out\n\
+                .pnoise v(out) lin 1 1 1 fund=1k harmonics=5 osc=out harmonic=2\n";
+    let deck = compile(&format!("{CIRCUIT}{text}"));
+    let found = deck.elaborator.requests.analyses.iter().map(|spec| match spec {
+        AnalysisSpec::ToneNoise(request) => {
+            let steady = &request.steady;
+            (steady.tones.len(), request.product, steady.oscillator.is_some())
+        }
+        other => panic!("{other:?}"),
+    });
+    assert_eq!(
+        found.collect::<Vec<_>>(),
+        [(1, [0, 0], false), (1, [1, 0], true), (1, [2, 0], true)]
+    );
+}
+
+const SIGNAL: &str = "V1 in 0 vmrf(freq=1g rate=20meg filter=rcos filcoef=0.25)\n\
+                      R1 in out 1\nR2 out 0 1\n";
+
+#[test]
+fn small_signals_around_a_state_are_read() {
+    let deck = clean(&format!(
+        "{CIRCUIT}I9 0 out 0\n.pac dec 10 1 1k fund=1meg harmonics=5\n\
+         .pxf v(out,in) lin 2 1 2 fund=1k f2=3.3k harmonics=4 harmonics2=3 order=5 points=64\n\
+         + iterations=9 harmonic=-1 input2=1\n\
+         .print pac v(out)\n.print pxf tf_v1"
+    ));
+    let tone = |frequency, harmonics| Tone { frequency, harmonics };
+    let steady = |tones, order, points, iterations| BalanceRequest {
+        tones,
+        order,
+        points,
+        iterations,
+        oscillator: None,
+    };
+    let analyses = &deck.elaborator.requests.analyses;
+    let [AnalysisSpec::PeriodicAc(response), AnalysisSpec::PeriodicTransfer(transfer)] =
+        &analyses[..]
+    else {
+        panic!("{analyses:?}")
+    };
+    assert_eq!(
+        *response,
+        ConversionRequest {
+            sweep: FrequencySweep { scale: SweepScale::Decade, points: 10, start: 1.0, stop: 1e3 },
+            product: [0, 0],
+            input: [0, 0],
+            steady: steady(vec![tone(1e6, 5)], 5, None, 50),
+        }
+    );
+    assert_eq!(transfer.output, [deck.node("out"), deck.node("in")]);
+    assert_eq!(transfer.sources, ["v1", "i9"]);
+    // An output below zero is allowed, and the input is apart as soon as one part of it is given.
+    let conversion = &transfer.conversion;
+    assert_eq!((conversion.product, conversion.input), ([-1, 0], [0, 1]));
+    assert_eq!(conversion.steady, steady(vec![tone(1e3, 4), tone(3.3e3, 3)], 5, Some(64), 9));
+}
+
+#[test]
+fn small_signals_around_a_state_refuse_what_does_not_fit() {
+    for (rest, code, marked) in [
+        ("fund=1k", code::BAD_COMMAND, ".pac"),
+        ("harmonics=3", code::BAD_COMMAND, ".pac"),
+        ("V1 fund=1k harmonics=3", code::BAD_COMMAND, ".pac"),
+        ("fund=1k harmonics=3 gain=2", code::BAD_COMMAND, ".pac"),
+        ("fund=1k harmonics=3 input2=1", code::BAD_COMMAND, ".pac"),
+        ("fund=1k harmonics=3 input=4", code::BAD_VALUE, ".pac"),
+        ("fund=1k harmonics=3 osc=out", code::BAD_VALUE, ".pac"),
+        ("fund=1k harmonics=3 settle=1m", code::BAD_VALUE, "1m"),
+    ] {
+        let found = problems(&format!("{CIRCUIT}.pac dec 10 1 1k {rest}"));
+        assert_eq!(found, [(code, marked.to_owned())], "{rest}");
+    }
+    let found = problems(&format!("{CIRCUIT}.pxf dec 10 1 1k fund=1k harmonics=3"));
+    assert_eq!(found, [(code::BAD_COMMAND, ".pxf".to_owned())]);
+}
+
+#[test]
+fn an_envelope_analysis_is_read() {
+    let deck = clean(&format!(
+        "{SIGNAL}.env tones=1g nharms=5 env_step=10n env_stop=1u\n\
+         .env tones=1g 0.9g nharms=5 3 intmodmax=6 env_step=20n env_stop=2u points=64\n\
+         + iterations=9 harmonic=1 harmonic2=-1 from=0.5u window=rect out=(out,in) load=1\n\
+         + channel=10meg spacing=15meg ref=in rate=10meg\n\
+         .env tones=1g nharms=5 env_step=10n env_stop=1u out=out\n\
+         .print env v(out)"
+    ));
+    let [plain, full, short] = deck.elaborator.requests.analyses.as_slice() else { panic!() };
+    let [
+        AnalysisSpec::Envelope(plain),
+        AnalysisSpec::Envelope(full),
+        AnalysisSpec::Envelope(short),
+    ] = [plain, full, short]
+    else {
+        panic!()
+    };
+    let tone = |frequency, harmonics| Tone { frequency, harmonics };
+    assert_eq!((plain.step, plain.stop, plain.from), (1e-8, 1e-6, 0.0));
+    assert_eq!((plain.product, plain.window), ([1, 0], Window::Hann));
+    assert_eq!(plain.steady.tones, [tone(1e9, 5)]);
+    assert!(plain.output.is_none());
+
+    assert_eq!(full.steady.tones, [tone(1e9, 5), tone(0.9e9, 3)]);
+    assert_eq!((full.steady.order, full.steady.points, full.steady.iterations), (6, Some(64), 9));
+    assert_eq!((full.product, full.from), ([1, -1], 0.5e-6));
+    assert_eq!(full.window, Window::Rectangular);
+    let output = full.output.as_ref().unwrap();
+    let [out, inside] = [deck.node("out"), deck.node("in")];
+    assert_eq!((output.nodes, output.load), ([out, inside], 1.0));
+    assert_eq!(output.channel, Some(Channel { width: 1e7, spacing: 1.5e7 }));
+    let reference = Reference::Voltage { nodes: [inside, Unknown::GROUND], symbol: 1e-7 };
+    assert_eq!(output.reference, Some(reference));
+
+    // The only modulated source gives the reference and the width: 10 million symbols of two bits.
+    let output = short.output.as_ref().unwrap();
+    let Some(Reference::Source(signal)) = &output.reference else { panic!() };
+    assert_eq!((output.load, signal.symbol), (50.0, 1e-7));
+    let channel = output.channel.unwrap();
+    assert!((channel.width - 1.25e7).abs() < 1.0 && channel.spacing == channel.width);
+}
+
+#[test]
+fn an_envelope_analysis_refuses_what_does_not_fit() {
+    let good = "tones=1g nharms=5 env_step=10n env_stop=1u";
+    for (rest, code, marked) in [
+        (String::new(), code::BAD_COMMAND, ".env"),
+        ("1g nharms=5 env_step=10n env_stop=1u".to_owned(), code::BAD_COMMAND, ".env"),
+        ("tones=1g nharms=5 env_step=10n".to_owned(), code::BAD_COMMAND, ".env"),
+        ("tones=1g nharms=5 3 env_step=10n env_stop=1u".to_owned(), code::BAD_COMMAND, ".env"),
+        (format!("{good} intmodmax=4"), code::BAD_COMMAND, ".env"),
+        (format!("{good} window=blackman"), code::BAD_COMMAND, ".env"),
+        (format!("{good} colour=1"), code::BAD_COMMAND, ".env"),
+        (format!("{good} out=out signal=R1"), code::BAD_REFERENCE, "R1"),
+        (format!("{good} harmonic=6"), code::BAD_VALUE, ".env"),
+        (format!("{good} harmonic=-1"), code::BAD_VALUE, ".env"),
+        (format!("{good} load=50"), code::BAD_VALUE, ".env"),
+        (format!("{good} out=out ref=in"), code::BAD_VALUE, ".env"),
+        (format!("{good} out=out ref=in rate=1meg signal=V1"), code::BAD_VALUE, ".env"),
+        (format!("{good} from=0.99u"), code::BAD_VALUE, ".env"),
+        (format!("{good} out=out channel=50meg"), code::BAD_VALUE, ".env"),
+        ("tones=1g nharms=5 env_step=0.5n env_stop=1u".to_owned(), code::BAD_VALUE, ".env"),
+        ("tones=1g nharms=5 env_step=2u env_stop=1u".to_owned(), code::BAD_VALUE, ".env"),
+    ] {
+        let found = problems(&format!("{SIGNAL}.env {rest}"));
+        assert_eq!(found, [(code, marked.to_owned())], "{rest}");
+    }
+}
+
+#[test]
+fn a_steady_state_needs_sources_that_repeat() {
+    for statement in [".hb 1g 3", ".pss 1g 0 out 50 3", ".pnoise v(out) dec 1 1 10 fund=1g"] {
+        let found = problems(&format!("{SIGNAL}{statement}"));
+        let name = statement.split(' ').next().unwrap();
+        assert_eq!(found, [(code::UNSUPPORTED_COMMAND, name.to_owned())], "{statement}");
     }
 }
 
@@ -474,15 +640,20 @@ fn a_load_pull_is_read() {
         load: "v2".to_owned(),
         source: None,
         pulled: PulledPort::Load,
-        chart: Chart::Polar,
-        first: spread(5, 0.0, 0.8),
-        second: spread(9, 0.0, 360.0),
+        places: Places::Grid {
+            chart: Chart::Polar,
+            first: spread(5, 0.0, 0.8),
+            second: spread(9, 0.0, 360.0),
+        },
         frequency: 1e3,
         harmonics: 10,
+        second: None,
         points: None,
         iterations: 50,
         at_harmonics: Vec::new(),
         beyond: Reflection::default(),
+        at_difference: Reflection::default(),
+        tuner: None,
         other: Reflection::default(),
         supplies: vec!["vdd".to_owned(), "vgg".to_owned()],
         search: 1e-3,
@@ -490,9 +661,11 @@ fn a_load_pull_is_read() {
     let full = PullRequest {
         source: Some("v1".to_owned()),
         pulled: PulledPort::Source,
-        chart: Chart::Rectangular,
-        first: spread(3, -0.5, 0.5),
-        second: spread(2, 0.0, 0.5),
+        places: Places::Grid {
+            chart: Chart::Rectangular,
+            first: spread(3, -0.5, 0.5),
+            second: spread(2, 0.0, 0.5),
+        },
         harmonics: 4,
         points: Some(32),
         iterations: 9,
@@ -533,9 +706,63 @@ fn a_load_pull_refuses_what_does_not_fit() {
         ("V2 polar 5 0 0.8 9 0 360 fund=1k harmonics=3 gamma4=1", code::BAD_VALUE, ".loadpull"),
         ("V2 polar 5 0 0.8 9 0 360 fund=1k search=1", code::BAD_VALUE, "1"),
         ("V2 polar 5 0 0.8 9 0 360 fund=-1", code::BAD_VALUE, "-1"),
+        ("V2 polar 5 0 0.8 9 0 360 fund=1k gamma0=0.5", code::BAD_VALUE, ".loadpull"),
+        ("V2 polar 5 0 0.8 9 0 360 fund=1k order=5", code::BAD_VALUE, ".loadpull"),
+        ("V2 polar 5 0 0.8 9 0 360 fund=1k f2=1.1k order=2", code::BAD_VALUE, ".loadpull"),
+        ("V2 polar 5 0 0.8 9 0 360 fund=1k f2=1.1k harmonics2=1", code::BAD_VALUE, ".loadpull"),
+        ("V2 polar 5 0 0.8 9 0 360 fund=1k f2=1.1k level2=0", code::BAD_VALUE, ".loadpull"),
+        ("V2 V1 polar 5 0 0.8 9 0 360 fund=1k f2=1.1k level2=300", code::BAD_VALUE, "300"),
+        ("V2 polar 5 0 0.8 9 0 360 fund=1k files=a.s1p", code::BAD_VALUE, ".loadpull"),
+        ("V2 fund=1k", code::BAD_COMMAND, ".loadpull"),
+        ("V2 fund=1k files=nothing.s1p", code::UNREADABLE, "nothing.s1p"),
     ] {
         let found = problems(&format!("{PORTS}.loadpull {rest}"));
         assert_eq!(found, [(code, marked.to_owned())], "{rest}");
+    }
+}
+
+#[test]
+fn a_load_pull_with_two_tones_and_files_is_read() {
+    let folder = Folder::new(&[
+        ("Low.s1p", "# kHz S RI R 25\n0.5 0.5 0\n1.5 0.25 0\n"),
+        ("a/all.s1p", "# kHz S RI R 25\n0.01 0 1\n11 0 1\n"),
+        ("loud.s1p", "# kHz S RI R 25\n1 2 0\n"),
+    ]);
+    let read = |statement: &str| {
+        let text = format!("title\n{PORTS}.loadpull V2 V1 {statement}\n.end\n");
+        let loaded = load(folder.path().join("main.cir"), text, &[]);
+        let codes: Vec<_> = loaded.diagnostics.iter().map(|found| found.code).collect();
+        let analyses = loaded.deck.map(|deck| deck.analyses).unwrap_or_default();
+        (codes, analyses.into_iter().next())
+    };
+    let (codes, found) = read(
+        "polar 2 0 0.8 4 0 270 fund=1k f2=1.1k level2=20 harmonics=5 harmonics2=4 order=6 \
+         gamma0=(1,90) tuner=\"a/all.s1p\" points=8",
+    );
+    assert_eq!(codes, [code::MORE_POINTS]);
+    let Some(AnalysisSpec::LoadPull(found)) = found else { panic!("{found:?}") };
+    let second = SecondTone { frequency: 1.1e3, harmonics: 4, order: 6, level: 10.0 };
+    assert_eq!((found.second, found.points), (Some(second), Some(11)));
+    assert_eq!(found.at_difference, Reflection { magnitude: 1.0, degrees: 90.0 });
+    let value = found.tuner.unwrap().reflection(2e3).unwrap();
+    assert!((value.norm() - 1.0).abs() < 1e-12);
+
+    // The names of files in words are in lower case, and the ends of a file are told.
+    let (codes, found) = read("files=(low.s1p,\"a/all.s1p\") fund=1k");
+    assert_eq!(codes, [code::TUNER_ENDS]);
+    let Some(AnalysisSpec::LoadPull(found)) = found else { panic!("{found:?}") };
+    let Places::Measured(files) = found.places else { panic!() };
+    assert_eq!(files[0].reflection(1e3).unwrap().re, 0.375);
+    assert_eq!(files.len(), 2);
+
+    for (statement, code) in [
+        ("files=low.s1p fund=2k", code::BAD_VALUE),
+        ("files=\"a/all.s1p\" fund=1k pull=source", code::BAD_VALUE),
+        ("files=\"a/all.s1p\" fund=1k tuner=\"a/all.s1p\"", code::BAD_VALUE),
+        ("files=loud.s1p fund=1k", code::REJECTED_ELEMENT),
+        ("files=none.s1p fund=1k", code::UNREADABLE),
+    ] {
+        assert_eq!(read(statement).0, [code], "{statement}");
     }
 }
 

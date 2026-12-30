@@ -34,6 +34,7 @@ pub(crate) fn check(waveform: &Waveform) -> Result<(), String> {
         Waveform::Am { vo, vmo, vma, fm, fc, td, phases: [a, b] } => {
             (vec![*vo, *vmo, *vma, *fm, *fc, *td, *a, *b], vec![])
         }
+        Waveform::Modulated(modulation) => return modulation.check(),
         Waveform::Random { points } => return check_pwl(points, None, 0.0),
         // Without points until a program sets them.
         Waveform::External { points } if points.is_empty() => return Ok(()),
@@ -70,7 +71,13 @@ fn check_pwl(points: &[(f64, f64)], repeat: Option<f64>, delay: f64) -> Result<(
 
 /// The value of `waveform` at `time`.
 pub(crate) fn value(waveform: &Waveform, time: f64) -> f64 {
+    modulated(waveform, time, time)
+}
+
+/// The same with a signal of the time `slow` on the carrier of a modulated waveform.
+pub(crate) fn modulated(waveform: &Waveform, time: f64, slow: f64) -> f64 {
     match waveform {
+        Waveform::Modulated(modulation) => modulation.value(time, slow),
         Waveform::Pulse { v1, v2, td, tr, tf, pw, per, np } => {
             let mut t = time - td;
             if repeats(*per) && t >= np * per {
@@ -98,16 +105,16 @@ pub(crate) fn value(waveform: &Waveform, time: f64) -> f64 {
         }
         Waveform::Pwl { points, repeat, delay } => pwl(points, *repeat, time - delay),
         // As in ngspice, modulated sources are off until their delay is over.
-        Waveform::Sffm { td, .. } | Waveform::Am { td, .. } if time <= *td => 0.0,
+        Waveform::Sffm { td, .. } | Waveform::Am { td, .. } if slow <= *td => 0.0,
         Waveform::Sffm { vo, va, fc, mdi, fs, td, phases } => {
-            let t = TAU * (time - td);
+            let [t, slow] = [time, slow].map(|time| TAU * (time - td));
             let [signal, carrier] = phases.map(f64::to_radians);
-            vo + va * (fc * t + carrier + mdi * (fs * t + signal).sin()).sin()
+            vo + va * (fc * t + carrier + mdi * (fs * slow + signal).sin()).sin()
         }
         Waveform::Am { vo, vmo, vma, fm, fc, td, phases } => {
-            let t = TAU * (time - td);
+            let [t, slow] = [time, slow].map(|time| TAU * (time - td));
             let [signal, carrier] = phases.map(f64::to_radians);
-            vo + (vmo + vma * (fm * t + signal).sin()) * (fc * t + carrier).sin()
+            vo + (vmo + vma * (fm * slow + signal).sin()) * (fc * t + carrier).sin()
         }
         Waveform::Random { points } | Waveform::External { points } => pwl(points, None, time),
     }
@@ -173,6 +180,7 @@ pub(crate) fn next_corner(waveform: &Waveform, time: f64) -> Option<f64> {
             first_after(time, given.chain(later).chain(joins))
         }
         Waveform::Sffm { td, .. } | Waveform::Am { td, .. } => first_after(time, [*td]),
+        Waveform::Modulated(modulation) => modulation.next_corner(time),
         Waveform::Random { points } | Waveform::External { points } => {
             next_point(points, time, 0.0)
         }
@@ -354,6 +362,17 @@ mod tests {
         close(value(&fm, 0.75), 1.0 + 2.0 * (2.5 * TAU + TAU / 4.0 + index).sin());
         assert_eq!((value(&fm, 0.5), next_corner(&fm, 0.0)), (0.0, Some(0.5)));
         assert_eq!(next_corner(&fm, 0.5), None);
+    }
+
+    #[test]
+    fn a_carrier_and_its_signal_can_follow_two_times() {
+        let (td, phases) = (0.0, [0.0; 2]);
+        let am = Waveform::Am { vo: 0.0, vmo: 2.0, vma: 1.0, fm: 1.0, fc: 10.0, td, phases };
+        close(modulated(&am, 0.025, 0.25), 3.0);
+        let fm = Waveform::Sffm { vo: 0.0, va: 2.0, fc: 10.0, mdi: 0.5, fs: 1.0, td, phases };
+        close(modulated(&fm, 0.0, 0.25), 2.0 * 0.5_f64.sin());
+        let late = Waveform::Am { vo: 0.0, vmo: 2.0, vma: 1.0, fm: 1.0, fc: 10.0, td: 1.0, phases };
+        close(modulated(&late, 5.025, 0.5), 0.0);
     }
 
     #[test]

@@ -27,7 +27,7 @@ fn load(netlist: &str) -> (Circuit, BalanceRequest, Point) {
         AnalysisSpec::HarmonicBalance(request) => Some(request),
         _ => None,
     });
-    let (circuit, _) = prepare_balance(&deck.circuit).unwrap();
+    let circuit = prepare_balance(&deck.circuit).unwrap();
     let mut sink = MemorySink::default();
     let cancel = CancelToken::default();
     let mut run = Run { sink: &mut sink, observer: &mut Silent, cancel: &cancel };
@@ -83,15 +83,23 @@ fn largest_difference(a: &[f64], b: &[f64]) -> f64 {
     a.iter().zip(b).map(|(a, b)| (a - b).abs()).fold(0.0, f64::max) / size
 }
 
+/// A netlist, the size of an oscillation that is held, and the rate of slow amplitudes in 1/s.
+const CASES: [(&str, Option<f64>, f64); 5] = [
+    (MIXER, None, 0.0),
+    (MIXER, None, 3e7),
+    (LINES, None, 0.0),
+    (OSCILLATOR, None, 0.0),
+    (OSCILLATOR, Some(0.1), 0.0),
+];
+
 /// The derivatives of all equations by all unknowns, the frequency and the
 /// support of a held oscillator included, agree with differences.
 #[test]
 fn the_matrix_is_the_derivative_of_the_residual() {
-    for (netlist, held) in
-        [(MIXER, None), (LINES, None), (OSCILLATOR, None), (OSCILLATOR, Some(0.1))]
-    {
+    for (netlist, held, growth) in CASES {
         with_balance(netlist, |balance, rest| {
             balance.held = held;
+            balance.linearised.harmonics.growth = growth;
             let base = anywhere(balance, &rest);
             let direction = direction(balance);
             let moved = |step: f64| {
@@ -121,11 +129,10 @@ fn the_matrix_is_the_derivative_of_the_residual() {
 /// Both ways to solve the linear equations undo the product with the matrix.
 #[test]
 fn direct_and_iterative_solutions_agree() {
-    for (netlist, held) in
-        [(MIXER, None), (LINES, None), (OSCILLATOR, None), (OSCILLATOR, Some(0.1))]
-    {
+    for (netlist, held, growth) in CASES {
         with_balance(netlist, |balance, rest| {
             balance.held = held;
+            balance.linearised.harmonics.growth = growth;
             let mut state = anywhere(balance, &rest);
             residual_at(balance, &mut state);
             let (border, linearised) = (balance.border(), &balance.linearised);

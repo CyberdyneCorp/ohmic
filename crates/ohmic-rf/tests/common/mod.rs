@@ -82,6 +82,12 @@ pub fn case(name: &str) -> Case {
 }
 
 impl Case {
+    /// Any other circuit, whose steady state nobody knows.
+    pub fn unknown(name: &'static str, netlist: String) -> Self {
+        let netlist = netlist.leak();
+        Self { name, netlist, frequencies: Vec::new(), signals: Vec::new(), uncertainty: 0.0 }
+    }
+
     /// Compiles the netlist, which has to be free of errors and warnings.
     pub fn compile(&self) -> (Circuit, Vec<AnalysisSpec>) {
         self.compile_with("")

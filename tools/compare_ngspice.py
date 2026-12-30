@@ -238,6 +238,9 @@ def run_deck(source, ohmic, ngspice, folder):
         return source.name, None, "ngspice has no `.pnoise`"
     if any(line.lower().startswith(".loadpull") for line in lines):
         return source.name, None, "ngspice has no `.loadpull`"
+    for name in (".env", ".pac", ".pxf"):
+        if any(line.lower().startswith(name) for line in lines):
+            return source.name, None, f"ngspice has no `{name}`"
     if any(line.lower().split()[:1] in (["pss"], ["hb"]) for line in lines):
         return source.name, None, "the script needs `pss`, which ngspice lacks"
     requests = (".op", ".dc", ".ac", ".tran", ".noise", ".tf", ".sens", ".pz", ".sp", ".disto")

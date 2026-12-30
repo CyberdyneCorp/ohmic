@@ -162,3 +162,18 @@ test("voltages and digital levels both come up", () => {
   const names = firstChannels(table).map(({ source }) => source.kind === "signal" && source.name);
   expect(names).toEqual(["v(out)", "v(q)"]);
 });
+
+test("envelopes over time show their size and both parts", () => {
+  const envelope = wave("v(out)", [3, 0], { imaginary: Float64Array.of(4, -1) });
+  const result = resultOf("env", seconds([0, 1]), [envelope]);
+  const table = tablesOf(result)[0]!;
+  expect([table.title, table.kind]).toEqual(["Envelopes", "time"]);
+  const real = (name: string) => [...table.curves[0]!.values({ kind: "signal", name })!.real];
+  expect([real("vm(out)"), real("vr(out)"), real("vi(out)")]).toEqual([[5, 1], [3, 0], [4, -1]]);
+  // Curves are kept by their set, so it must be the same again.
+  expect(tablesOf(result)[0]!.curves[0]).toBe(table.curves[0]);
+
+  const outer = [wave("sweep(frequency)", [1e9, 1e9], { quantity: "frequency", unit: "Hz" })];
+  const harmonics = { ...result, sets: [{ ...result.sets[0]!, name: "envharm", outer }] };
+  expect(tablesOf(harmonics)[0]!.signals.map(({ name }) => name)).toEqual(["vm(out)"]);
+});

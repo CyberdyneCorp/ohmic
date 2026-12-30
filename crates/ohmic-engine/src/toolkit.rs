@@ -88,6 +88,9 @@ pub fn transient(circuit: &Circuit, range: &TimeRange, run: &mut Run<'_>) -> Sim
 pub struct Surroundings {
     /// Time in seconds.
     pub time: f64,
+    /// The time that the signal of a modulated source follows, if it is not `time`, which is
+    /// that of its carrier.
+    pub slow_time: Option<f64>,
     /// Conductance across every junction.
     pub gmin: f64,
     /// Factor on every independent source, for continuation.
@@ -98,7 +101,7 @@ impl Surroundings {
     /// Full sources, with the `gmin` of the circuit.
     #[must_use]
     pub const fn new(circuit: &Circuit, time: f64) -> Self {
-        Self { time, gmin: circuit.options.gmin, source_scale: 1.0 }
+        Self { time, slow_time: None, gmin: circuit.options.gmin, source_scale: 1.0 }
     }
 
     /// What the devices see during a transient analysis.
@@ -108,6 +111,7 @@ impl Surroundings {
             state,
             accepted: None,
             time: self.time,
+            slow_time: self.slow_time,
             transient: true,
             first_iteration: false,
             from_initial_conditions: false,
@@ -148,12 +152,37 @@ pub fn noise_sources(
     surroundings: &Surroundings,
     point: &Point,
 ) -> SimResult<Vec<NoiseSource>> {
+    noise_of(circuit, surroundings, point, |_| false)
+}
+
+/// The same for an analysis by frequency, which adds [`linear_noise`] and takes transmission lines
+/// and fixed delays.
+pub fn noise_beside_lines(
+    circuit: &Circuit,
+    surroundings: &Surroundings,
+    point: &Point,
+) -> SimResult<Vec<NoiseSource>> {
+    noise_of(circuit, surroundings, point, |batch| {
+        batch.is_linear() || batch.recall().is_some_and(|recall| recall.is_delay())
+    })
+}
+
+/// The noise generators, where `is_by_frequency` tells which devices may depend on the frequency.
+fn noise_of(
+    circuit: &Circuit,
+    surroundings: &Surroundings,
+    point: &Point,
+    is_by_frequency: impl Fn(&dyn DeviceBatch) -> bool,
+) -> SimResult<Vec<NoiseSource>> {
     let cx = surroundings.around(point);
     let (mut list, mut others) = (Vec::new(), Vec::new());
     for batch in &circuit.batches {
         batch.noise(&cx, &mut list);
-        batch.noise_at(&cx, 1.0, &mut others);
-        if let Some(name) = batch.dispersive(&cx) {
+        let is_by_frequency = is_by_frequency(batch.as_ref());
+        if !(is_by_frequency && batch.is_linear()) {
+            batch.noise_at(&cx, 1.0, &mut others);
+        }
+        if let Some(name) = batch.dispersive(&cx).filter(|_| !is_by_frequency) {
             return Err(SimError::Request(format!(
                 "`{name}` delays small signals, which noise around a periodic state does not support"
             )));
@@ -167,6 +196,18 @@ pub fn noise_sources(
         ))),
         None => Ok(list),
     }
+}
+
+/// The noise generators of linear devices, such as transmission lines, whose density depends on
+/// the frequency in a way of its own. `white` is the density at `frequency`.
+#[must_use]
+pub fn linear_noise(circuit: &Circuit, x: &[f64], frequency: f64) -> Vec<NoiseSource> {
+    let state = vec![0.0; circuit.topology.states];
+    let cx = Surroundings::new(circuit, 0.0).at(x, &state);
+    let mut list = Vec::new();
+    let linear = circuit.batches.iter().filter(|batch| batch.is_linear());
+    linear.for_each(|batch| batch.noise_at(&cx, frequency, &mut list));
+    list
 }
 
 /// Evaluates devices at one guess after another, with storage of its own. For
