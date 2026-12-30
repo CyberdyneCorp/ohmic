@@ -23,7 +23,7 @@ use crate::mesfet::{self, Mesfet, MesfetCard};
 use crate::mosfet::{self, MosCard, Mosfet};
 use crate::params::{Reader, check_kind, device_error, forbid_card, required_card, why_ignored};
 use crate::parker::{self, Parker, ParkerCard, is_parker};
-use crate::resistor::{Resistor, ResistorModel};
+use crate::resistor::{self, Resistor, ResistorModel};
 use crate::response::Response;
 use crate::smooth_switch::{self, SmoothSwitch};
 use crate::source::Source;
@@ -111,6 +111,7 @@ pub fn note_ignored(
                 (ElementKind::Mesfet, Some(_)) => mesfet::why_ignored(name),
                 (ElementKind::Gasfet, Some(_)) => gasfet::why_ignored(card, name),
                 (ElementKind::Igbt, Some(_)) => igbt::why_ignored(name),
+                (ElementKind::Resistor { .. }, Some(_)) => resistor::why_ignored(name),
                 _ => None,
             }
         };

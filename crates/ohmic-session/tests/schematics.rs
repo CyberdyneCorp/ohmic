@@ -318,3 +318,13 @@ fn a_transistor_of_the_pspice_library_runs_without_the_leakage_of_its_gate() {
     assert!(diagnostics[0].message.contains("the recombination and the impact ionization"));
     compare(&simulate(&mut session.unwrap()), &[("i(v1)", -4e-3)], 1e-6);
 }
+
+#[test]
+fn a_resistor_of_a_kit_runs_without_its_dependence_on_the_voltage() {
+    let netlist = "* drawing\nV1 a 0 1\nR1 a 0 body w=1u l=10u\n\
+                   .model body r sw_et=0 isnoisy=0 rsh=100 p2=-0.1 q2=10 p3=0 q3=0\n.op\n.end\n";
+    let (session, diagnostics) = load(netlist, Dialect::NgspiceHs);
+    assert_eq!(diagnostics.len(), 6, "{diagnostics:#?}");
+    assert!(diagnostics[2].message.contains("does not depend on the voltage"));
+    compare(&simulate(&mut session.unwrap()), &[("i(v1)", -1e-3)], 1e-9);
+}

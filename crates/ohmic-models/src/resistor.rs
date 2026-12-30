@@ -37,6 +37,21 @@ pub(crate) struct ResistorModel {
     noisy: Option<f64>,
 }
 
+/// Why a parameter of the card has no effect. Resistors of foundries have them for the model R3
+/// of other simulators.
+pub(crate) fn why_ignored(name: &str) -> Option<&'static str> {
+    match name {
+        "p2" | "q2" | "p3" | "q3" => {
+            Some("the resistance does not depend on the voltage, as in ngspice")
+        }
+        "sw_et" => Some("the resistor does not heat itself, as in ngspice"),
+        "isnoisy" => {
+            Some("the resistor has its thermal noise, as in ngspice; `noise=0` turns it off")
+        }
+        _ => None,
+    }
+}
+
 impl ResistorModel {
     /// Reads a model card for `instance`.
     pub(crate) fn read(instance: &str, card: &ModelCard) -> SimResult<Self> {
@@ -62,6 +77,7 @@ impl ResistorModel {
             noisy: reader.number(&["noise"])?,
         };
         reader.choice(&["level"], &[1])?;
+        reader.ignore(&["p2", "q2", "p3", "q3", "sw_et", "isnoisy"])?;
         reader.finish(&[])?;
         Ok(model)
     }
