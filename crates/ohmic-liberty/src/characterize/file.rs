@@ -296,7 +296,10 @@ impl Reader<'_> {
             match name.text.as_str() {
                 "area" => cell.area = Some(number(single(name, values)?)?),
                 "footprint" => {
-                    cell.footprint = Some(self.0.written(single(name, values)?.span));
+                    cell.footprint = Some(match values {
+                        [Value::Text(text, _)] if !text.is_empty() => text.clone(),
+                        _ => self.0.written(single(name, values)?.span),
+                    });
                 }
                 "loads" => cell.loads = rising(name, values)?,
                 _ => {
@@ -565,6 +568,10 @@ mod tests {
         assert_eq!(document.library.as_deref(), Some("Demo_tt"));
         assert_eq!(document.cells[0].name, "INVx1");
         assert_eq!(document.cells[0].footprint.as_deref(), Some("Inv"));
+        let quoted = text.replace("footprint=Inv", "footprint=\"Inv/2 x\"");
+        let (quoted, problems) = read(&quoted);
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(quoted.cells[0].footprint.as_deref(), Some("Inv/2 x"));
         assert_eq!(document.cells[0].loads, [2e-15]);
         assert_eq!(document.cells[1].loads, [1e-15, 1e-14]);
         assert_eq!(document.cells[1].model.inputs, ["CK", "D", "RN", "SN"]);

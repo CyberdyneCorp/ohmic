@@ -143,7 +143,7 @@ Xdut clk count[0] ... counter
 | Resistance from the driver to a pin, against a separate solution | at most 1.3e-11 ohm apart, 163 pins | at most 2.1e-10 ohm, 172 pins |
 | Edges at all pins, against the same circuit as a flat netlist | the same, 1083 edges | the same, 1124 edges |
 | The flat netlist in ngspice 47 | median 0.001 ps apart, at most 0.042 ps | median 0.001 ps, at most 0.004 ps |
-| Longest path, transistors with and without wires | 1037 and 927 ps | 858 and 765 ps |
+| Longest path that switches alone, transistors with and without wires | 1037 and 927 ps | 958 and 797 ps |
 
 [Delays and power against OpenSTA](characterization.md#in-openroad) are on the page about cells.
 

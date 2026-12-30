@@ -347,7 +347,9 @@ fn counterpart<'a>(reference: &Arc, new: &'a [Arc]) -> Option<Cow<'a, Arc>> {
     if let Some(own) = same().find(is_sense).or(only) {
         return Some(Cow::Borrowed(own));
     }
-    if reference.sense == "non_unate" && same().count() > 1 {
+    // Without a sense a file leaves it to the function.
+    let is_of_both = matches!(&*reference.sense, "non_unate" | "") && !reference.kind.is_empty();
+    if is_of_both && same().count() > 1 {
         return worst(same());
     }
     let found = same().next().or_else(any).map(Cow::Borrowed);
@@ -589,6 +591,10 @@ mod tests {
         let one = arc("non_unate", "", "2");
         let report = compare(&library(delays, &senses), &library(delays, &one));
         assert!(report.passes(&Allowance::default()));
+        assert_eq!(report.cells[0].comparisons.last().unwrap().pairs[0].new, 2e-9);
+        let turned = arc(positive, "", "1") + &arc(negative, "", "2");
+        let silent = one.replace("timing_sense : non_unate;", "");
+        let report = compare(&library(delays, &turned), &library(delays, &silent));
         assert_eq!(report.cells[0].comparisons.last().unwrap().pairs[0].new, 2e-9);
         // For a state that the new file lacks, the arc of the same sense counts.
         let state = arc(positive, "when : \"!A\";", "1");

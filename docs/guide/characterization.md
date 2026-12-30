@@ -88,6 +88,8 @@ Functions are written as in Liberty files: `!A` or `A'`, `A & B`, `A * B` or `A 
 Every pin of the subcircuit must be a supply, an output or a name in a function; a forgotten one is an error. Before anything is measured, `ohmic` simulates every state of the
 inputs and compares the outputs with the functions. If the netlist does something else, that is an error with the state and the voltage.
 
+A cell that ties nets to a supply has no inputs: `.cell TIE area=3 out HI="1" LO="0"`. It gets its levels checked, its leakage, and the largest of `loads` as `max_capacitance`, but no other tables.
+
 ### Flip-flops and latches
 
 The function of an output uses the stored bit `IQ`, or its inverse `IQN`:
