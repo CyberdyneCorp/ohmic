@@ -242,8 +242,9 @@ The messages name the part and say what to change in the drawing.
 - Files of KiCad 6 and older, and of KiCad 10 and newer.
 - Libraries and other files that are stored inside the drawing (`kicad-embed://`). Name the file itself.
 - Differential pins of an IBIS file. They are an error, as they are [in a netlist](ibis.md).
-- A net with two names, such as a label beside a power symbol, connects in KiCad also to the pin of a sheet or to nets of other sheets that have its second name, without a
-  wire between them. Ohmic connects only what the drawing shows. KiCad's *Electrical Rules Checker* warns of nets with two names.
+- Nets with two names, such as a global label beside a power symbol, can differ from KiCad when they go through several sheets. Ohmic joins all places of a power symbol or a global
+  label, and nothing without one of them, a wire or a local label. KiCad sometimes joins such a net to the pin of a sheet that has only its second name, or leaves a power symbol apart whose net
+  has another name on the sheet above. Its *Electrical Rules Checker* warns of nets with two names.
 - HiSIM_HV of version 1, symbols with the device `XSPICE`, and the kinds of models that Ohmic does not have.
 - Results inside KiCad. The [plan](../plan.md#kicad-and-ibis) says what a plugin could do.
 - The schematic editor of the page does not show the drawing of KiCad, only its netlist. `ohmic tui` opens netlists only.
