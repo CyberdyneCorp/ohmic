@@ -395,6 +395,66 @@ const cable = drawing(
   },
 );
 
+const board = drawing(
+  "board",
+  [
+    part("voltage-source", "V1", -2, 0, custom("pulse(0 1 1n 0.1n 0.1n 15n 30n)")),
+    ground(-2, 4),
+    label("in", -2, 0, 270),
+    label("vdd", 7, -4, 270),
+    ground(7, 4),
+    label("pin", 12, 0, 270),
+    ground(14, 3),
+    ground(20, 3),
+    label("rx", 22, 0, 270),
+    label("vdd", 27, -4, 270),
+    ground(27, 4),
+    label("level", 33, 0),
+  ],
+  [
+    [-2, 0, 4, 0],
+    [7, -4, 7, -3],
+    [7, 3, 7, 4],
+    [10, 0, 14, 0],
+    [20, 0, 24, 0],
+    [27, -4, 27, -3],
+    [27, 3, 27, 4],
+    [30, 0, 33, 0],
+  ],
+  {
+    captions: { V1: "0 / 1" },
+    blocks: [
+      {
+        ...{ name: "B1", text: "driver", box: { left: 4, top: -3, right: 10, bottom: 3 } },
+        pins: [
+          [7, -3],
+          [7, 3],
+          [10, 0],
+          [4, 0],
+        ],
+      },
+      {
+        ...{ name: "T1", text: "50 Ω, 1 ns", box: { left: 14, top: -0.8, right: 20, bottom: 3 } },
+        pins: [
+          [14, 0],
+          [14, 3],
+          [20, 0],
+          [20, 3],
+        ],
+      },
+      {
+        ...{ name: "B2", text: "receiver", box: { left: 24, top: -3, right: 30, bottom: 3 } },
+        pins: [
+          [27, -3],
+          [27, 3],
+          [24, 0],
+          [30, 0],
+        ],
+      },
+    ],
+  },
+);
+
 const flipFlop = (name: string, x: number): Block => ({
   ...{ name, text: "flip-flop", box: { left: x, top: -2, right: x + 7, bottom: 5 } },
   pins: [
@@ -546,5 +606,5 @@ const gainOfTwo = drawing(
 
 export const DRAWINGS: Drawing[] = [
   ...[divider, bridge, sources, charging, ringing, lowPass, diode, halfWave, fullWave, amplifier, inverter],
-  ...[feedback, load, clipper, floating, zener, cable, counter, matching, timer, gainOfTwo],
+  ...[feedback, load, clipper, floating, zener, cable, board, counter, matching, timer, gainOfTwo],
 ];

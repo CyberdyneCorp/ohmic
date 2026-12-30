@@ -46,7 +46,7 @@ When you look for one fact and not for a lesson, use the [guide](../guide/README
 
 ## Learn SPICE
 
-Circuits and their simulation, in 24 short lessons.
+Circuits and their simulation, in 25 short lessons.
 
 ### First steps
 
@@ -83,12 +83,13 @@ Circuits and their simulation, in 24 short lessons.
 ### High frequencies
 
 21. [Lines and reflections](lines.md): a cable, its echoes, and how to end it
-22. [S-parameters and matching](s-parameters.md): ports, the Smith chart, and a coupler on a circuit board
-23. [Steady states](steady-states.md): `.pss` and `.hb`, for circuits that would take too long to settle
+22. [From chip to chip](board-signals.md): a driver and a receiver from an IBIS file, and a trace that needs a resistor
+23. [S-parameters and matching](s-parameters.md): ports, the Smith chart, and a coupler on a circuit board
+24. [Steady states](steady-states.md): `.pss` and `.hb`, for circuits that would take too long to settle
 
 ### The end
 
-24. [Where to go next](next-steps.md): what Ohmic does not have, and how to go on
+25. [Where to go next](next-steps.md): what Ohmic does not have, and how to go on
 
 ## The SPICE language
 

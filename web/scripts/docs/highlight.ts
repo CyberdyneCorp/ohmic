@@ -5,7 +5,8 @@ import { escape } from "../html.ts";
 
 interface Language {
   comment: RegExp;
-  keywords: string;
+  /** Words with spaces between them, or how they look. */
+  keywords: string | RegExp;
 }
 
 const RUST =
@@ -28,6 +29,7 @@ const LANGUAGES: Record<string, Language> = {
   ts: { comment: SLASHES, keywords: SCRIPT },
   python: { comment: HASH, keywords: PYTHON },
   verilog: { comment: SLASHES, keywords: VERILOG },
+  ibis: { comment: /\|[^\n]*/, keywords: /\[[A-Za-z][^\]\n]*\]/ },
   toml: { comment: HASH, keywords: "true false" },
   json: { comment: NOTHING, keywords: "true false null" },
   nginx: { comment: HASH, keywords: "" },
@@ -55,11 +57,13 @@ export function netlistHtml(text: string, isWhole: boolean): string {
 const shellHtml = (text: string) =>
   escape(text).replace(/(^|\s)(#(?!\[).*)$/gm, '$1<span class="shell-comment">$2</span>');
 
+const wordsPattern = (words: string) => (words === "" ? "(?!)" : `\\b(?:${words.replaceAll(" ", "|")})\\b`);
+
 export function codeHtml(text: string, language: string): string {
   if (isShell(language)) return language === "sh" ? shellHtml(text) : escape(text);
   const known = LANGUAGES[language];
   if (!known) throw new Error(`there are no colours for \`${language}\`: add it to scripts/docs/highlight.ts`);
-  const word = known.keywords === "" ? "(?!)" : `\\b(?:${known.keywords.replaceAll(" ", "|")})\\b`;
+  const word = known.keywords instanceof RegExp ? known.keywords.source : wordsPattern(known.keywords);
   const pattern = new RegExp(
     [
       `(?<comment>${known.comment.source})`,
