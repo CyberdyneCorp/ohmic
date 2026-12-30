@@ -20,7 +20,7 @@ A simulation stops improving a solution when it is within tolerance. `.options` 
 | `ramptime` | 0 s | As in ngspice, only the `ic` of the code models `capacitoric` and `inductoric` rises from zero over this time |
 | `moscharge` | `meyer` | [Gate charge](#gate-charge) of MESFETs and of MOS levels 1 to 3, 6 and 9: `meyer` as in ngspice, or `conserving` |
 | `wnflag` | 0, or 1 in the hspice dialect | With 1, the [bin](netlist.md#models-in-bins) of a BSIM4 transistor follows from `w/nf` |
-| `rcfreq`, `rcerror` | off, 0.05 | Takes [resistors and capacitors](layout.md#fewer-resistors-and-capacitors) out of the circuit that hardly matter up to the frequency `rcfreq`. `rcerror` is the bound of the error |
+| `rcfreq`, `rcerror` | 0, 0.05 | Takes [resistors and capacitors](layout.md#fewer-resistors-and-capacitors) out of the circuit that hardly matter up to the frequency `rcfreq`, none at 0. `rcerror` is the bound of the error |
 | `rshunt`, `cshunt` | none | A resistor in ohms and a capacitor in farads from every node of the netlist to ground, but not from those inside a device; 0 stands for none |
 | `rseries` | none | A resistor in ohms in series with every inductor |
 | `defw`, `defl`, `defad`, `defas` | those of the model | Sizes of MOSFETs that give none, except for the BSIM models |

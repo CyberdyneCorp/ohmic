@@ -98,7 +98,8 @@ fn a_tight_error_leaves_everything_as_it_is() {
 #[test]
 fn the_options_are_checked() {
     let found = |options: &str| problems(&format!("{}{options}", line()));
-    assert_eq!(found(".option rcfreq=0"), [(code::BAD_VALUE, "0".to_owned())]);
+    assert_eq!(found(".option rcfreq=-1"), [(code::BAD_VALUE, "-1".to_owned())]);
+    assert!(clean(&format!("{}.option rcfreq=0", line())).elaborator.shrink.outcome.is_none());
     assert_eq!(found(".option rcfreq=1g rcerror=2"), [(code::BAD_VALUE, "2".to_owned())]);
     assert_eq!(found(".option rcerror=0.1")[0].0, code::OPTION_IGNORED);
     let probe = format!("{}.option rcfreq=1g\n.tran 1n 1n\n.probe alli", line());

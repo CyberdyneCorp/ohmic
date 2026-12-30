@@ -162,9 +162,8 @@ impl Elaborator {
             }
             // Without conductance across junctions the circuit may still be fine.
             "xmu" => (!(0.0..=0.5).contains(&number)).then_some("from 0 to 0.5"),
-            "gmin" | "ramptime" | "rshunt" | "cshunt" | "rseries" | "defad" | "defas" => {
-                (number < 0.0).then_some("zero or more")
-            }
+            "gmin" | "ramptime" | "rcfreq" | "rshunt" | "cshunt" | "rseries" | "defad"
+            | "defas" => (number < 0.0).then_some("zero or more"),
             "rcerror" => (!(0.0..=1.0).contains(&number)).then_some("from 0 to 1"),
             "wnflag" | "warn" => (!is_whole(number, 0.0, 1.0)).then_some("0 or 1"),
             "maxwarns" => (!is_whole(number, 0.0, 1e9)).then_some("a whole number"),

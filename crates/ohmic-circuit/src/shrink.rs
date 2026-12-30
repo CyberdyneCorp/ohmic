@@ -68,7 +68,7 @@ impl Shrink {
     /// Takes over an option whose value was checked.
     pub(crate) fn set(&mut self, option: &str, number: f64) {
         match option {
-            "rcfreq" => self.frequency = Some(number),
+            "rcfreq" => self.frequency = Some(number).filter(|number| *number > 0.0),
             _ => self.error = Some(number),
         }
     }

@@ -277,7 +277,7 @@ export const OPTIONS: [name: string, initial: string, summary: string][] = [
   ["temp", "27", "Circuit temperature in degrees Celsius"],
   ["tnom", "27", "Temperature at which model parameters hold"],
   ["wnflag", "0", "With 1, the bin of a BSIM4 transistor follows from w/nf"],
-  ["rcfreq", "off", "Removes resistors and capacitors that hardly matter up to this frequency in hertz"],
+  ["rcfreq", "0", "Removes resistors and capacitors that hardly matter up to this frequency in hertz; none at 0"],
   ["rcerror", "0.05", "The error that rcfreq may cause, over the admittance of the wires"],
   ["rshunt", "0", "A resistor in ohms from every node to ground; none at 0"],
   ["cshunt", "0", "A capacitor in farads from every node to ground"],
