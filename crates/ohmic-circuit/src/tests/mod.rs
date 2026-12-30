@@ -3,6 +3,7 @@
 
 mod alter;
 mod bins;
+mod buffers;
 mod changes;
 mod code_models;
 mod commands;

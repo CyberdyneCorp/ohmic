@@ -22,6 +22,7 @@ ohmic-device.workspace = true
 ohmic-verilog.workspace = true
 ohmic-event.workspace = true
 ohmic-parasitics.workspace = true
+ohmic-ibis.workspace = true
 ohmic-models.workspace = true
 ohmic-bsim.workspace = true
 ohmic-hicum.workspace = true

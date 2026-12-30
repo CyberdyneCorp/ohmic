@@ -1189,6 +1189,7 @@ dependencies = [
  "ohmic-event",
  "ohmic-hicum",
  "ohmic-hisim",
+ "ohmic-ibis",
  "ohmic-models",
  "ohmic-parasitics",
  "ohmic-syntax",
@@ -1280,7 +1281,10 @@ dependencies = [
 name = "ohmic-ibis"
 version = "0.1.0"
 dependencies = [
+ "num-complex",
  "ohmic-base",
+ "ohmic-device",
+ "ohmic-models",
  "proptest",
 ]
 

@@ -1,7 +1,10 @@
 //! Files of the standard, and damaged ones.
 
 use ohmic_base::{Diagnostic, Severity, SourceId};
-use ohmic_ibis::{Column, DOUBTFUL, File, INCOMPLETE, LEFT_OUT, MALFORMED, Model, TOO_LARGE, read};
+use ohmic_ibis::{
+    Behaviour, Choice, Column, Corner, DOUBTFUL, File, INCOMPLETE, LEFT_OUT, MALFORMED, Model,
+    TOO_LARGE, read,
+};
 use proptest::prelude::*;
 
 const CHIP: &str = include_str!("chip.ibs");
@@ -201,7 +204,17 @@ proptest! {
         if end % 3 == 0 && text.is_char_boundary(end.min(text.len())) {
             text.truncate(end);
         }
-        let (_, messages) = parse(&text);
+        let (file, messages) = parse(&text);
+        for model in &file.models {
+            let corner = [Corner::Typical, Corner::Minimum, Corner::Fast][end % 3];
+            let Ok(buffer) = Behaviour::new(model, Choice { corner, ..Choice::default() }) else {
+                continue;
+            };
+            for shapes in [true, false].into_iter().filter_map(|rises| buffer.shapes(rises)) {
+                let shares = shapes.at(shapes.duration() / 2.0);
+                prop_assert!(shares.iter().all(|share| share.is_finite()), "{:?}", shares);
+            }
+        }
         for message in messages {
             let _ = &text[message.span.start as usize..message.span.end as usize];
         }

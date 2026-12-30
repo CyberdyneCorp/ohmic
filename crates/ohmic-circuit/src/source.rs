@@ -13,6 +13,7 @@ use ohmic_syntax::{Card, split_cards};
 
 use crate::SourceFile;
 use crate::alter::{Block, Place};
+use crate::chips::{self, Chips};
 use crate::code;
 use crate::context::{LoadContext, LoadLimits, MAX_BYTES, with_variables};
 use crate::early::{self, Early};
@@ -44,6 +45,8 @@ pub(crate) struct Sources {
     pub(crate) modules: Vec<ModuleFile>,
     /// The files with the parasitics of a layout.
     pub(crate) parasitics: Vec<Extracted>,
+    /// The IBIS files of buffers.
+    pub(crate) chips: Chips,
     /// The sections that `.lib` statements outside of libraries name, as written.
     pub(crate) sections: Vec<String>,
     contents: Vec<Contents>,
@@ -217,6 +220,7 @@ pub(crate) fn read(
             libraries: Vec::new(),
             modules: Vec::new(),
             parasitics: Vec::new(),
+            chips: Chips::default(),
             sections: Vec::new(),
             contents: Vec::new(),
             order: Vec::new(),
@@ -424,6 +428,7 @@ impl Reader<'_> {
                     }
                     _ => {
                         self.statements += 1;
+                        self.chip(file, index);
                         match keyword.as_str() {
                             ".subckt" | ".macro" | ".if" => self.depth += 1,
                             ".ends" | ".eom" | ".endif" => {
@@ -688,6 +693,35 @@ impl Reader<'_> {
             },
         };
         self.sources.libraries.push(ModelFile { path, defines, library, span: name.span });
+    }
+
+    /// Reads the IBIS file of a buffer.
+    fn chip(&mut self, file: usize, index: usize) {
+        let card = &self.sources.contents[file].cards[index];
+        let Some((text, span)) = chips::file_of(card) else { return };
+        let name = Argument { text, span };
+        if self.sources.chips.get(span, &name.text).is_some() {
+            return;
+        }
+        let Some((path, identity)) = self.locate(file, &name) else { return };
+        if self.sources.chips.knows(span, &name.text, &identity) {
+            return;
+        }
+        self.includes += 1;
+        if self.includes > self.sources.context.limits.includes {
+            return self.error(code::INCLUDE_LIMIT, "the netlist reads too many files", span);
+        }
+        let text = match self.sources.context.files.read(&identity) {
+            Ok(bytes) => decode(bytes),
+            Err(error) => {
+                self.unreadable(&path, &error.to_string(), span);
+                return;
+            }
+        };
+        let source = SourceId(self.sources.files.len() as u32);
+        let messages = self.sources.chips.add((span, &name.text), identity, &text, source);
+        self.add_texts(&[SourceFile { path, text }]);
+        messages.into_iter().for_each(|message| self.reports.push(message));
     }
 
     /// Reads the file of `.parasitics file [instance=name] [corner=min|typ|max]`.

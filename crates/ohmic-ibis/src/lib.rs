@@ -1,13 +1,18 @@
 //! The buffers of digital chips, as IBIS files describe them.
 //!
 //! [`read()`] understands the text of an `.ibs` file and checks what the standard demands.
+//! [`Behaviour`] makes from a model and a corner what a buffer does: its currents, and how far
+//! each half of its output conducts while it switches. [`Buffers`] are the elements of a
+//! circuit with such models.
 //!
 //! The files are untrusted: memory grows in proportion to them, and whatever they contain is
 //! reported and never panics. The notes in `DESIGN.md` name the publications behind the method.
 
+mod buffer;
 mod file;
 mod read;
 
+pub use buffer::{Behaviour, Buffers, Choice, Corner, Edges, Nodes, Shapes, Terminal};
 pub use file::{
     Column, Component, File, LeftOut, Model, ModelKind, Pin, Ramp, Role, Selector, Sides, Spread,
     Table, Waveform,

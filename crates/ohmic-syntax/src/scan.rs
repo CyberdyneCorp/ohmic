@@ -22,6 +22,9 @@ const FILES_OF_MATRICES: [&str; 2] = ["rlgcfile", "datafile"];
 /// That of a digital device `U` of `PSpice`.
 const FILE_OF_DIGITAL: &str = "file";
 
+/// Those of a buffer `B` that name a file or something in it.
+const PARTS_OF_CHIPS: [&str; 4] = ["file", "model", "component", "pin"];
+
 /// A position in the text of a card. It always rests on something other than
 /// space.
 pub(crate) struct Scanner<'a> {
@@ -539,12 +542,15 @@ impl<'a> Scanner<'a> {
         })
     }
 
-    /// Whether a parameter is the name of a file. A path is no quotient.
+    /// Whether a parameter is the name of a file, or one that keeps its capital letters. A path
+    /// is no quotient.
     fn names_file(&self, key: &Key) -> bool {
         let is_digital =
             self.card.dialect() == Dialect::Pspice && self.card.keyword().starts_with('u');
         FILES_OF_MATRICES.contains(&key.name.text.as_str())
             || is_digital && key.name.text == FILE_OF_DIGITAL
+            || self.card.keyword().starts_with('b')
+                && PARTS_OF_CHIPS.contains(&key.name.text.as_str())
     }
 
     fn assigned_value(&mut self, key: &Key) -> Scanned<Value> {

@@ -10,6 +10,7 @@ use ohmic_device::{
 use ohmic_event::{CodeInstance, LineInstance, LineTables};
 use ohmic_syntax::{Element, Node, Statement, Subcircuit, Value, Word};
 
+use crate::chips::Behaviours;
 use crate::code;
 use crate::command::Additions;
 use crate::command::Requests;
@@ -17,7 +18,7 @@ use crate::coupled::Pair;
 use crate::detach::Port;
 use crate::drawing;
 use crate::early::Early;
-use crate::element::{Digital, LineCoupling, is_supply};
+use crate::element::{Digital, LineCoupling, Supply, is_supply};
 use crate::given::Given;
 use crate::lay::Overlays;
 use crate::link::Link;
@@ -148,6 +149,10 @@ pub(crate) struct Elaborator {
     pub(crate) shown: Shown,
     /// The files with the parasitics of a layout.
     pub(crate) overlays: Overlays,
+    /// The models of IBIS files that elements use.
+    pub(crate) behaviours: Behaviours,
+    /// The nodes that buffers hold.
+    pub(crate) supplies: Vec<Supply>,
     /// The resistors and capacitors that a reduction may take away.
     pub(crate) shrink: Shrink,
     depth: usize,
@@ -202,6 +207,8 @@ impl Elaborator {
             meters: Meters::default(),
             shown: Shown::default(),
             overlays: Overlays::default(),
+            behaviours: Behaviours::default(),
+            supplies: Vec::new(),
             shrink: Shrink::default(),
             depth: 0,
             instances: 0,
@@ -268,6 +275,7 @@ impl Elaborator {
         self.check_digital_nodes();
         self.add_shunts(start);
         self.link_elements();
+        self.check_supplies();
         self.hold_unused_nodes();
         self.check_requests();
         self.insert_meters();
