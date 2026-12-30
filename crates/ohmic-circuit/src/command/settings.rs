@@ -1,5 +1,6 @@
 //! `.options`, `.temp` and `.global`.
 
+use ohmic_base::Span;
 use ohmic_device::{GateChargeModel, Integration};
 use ohmic_syntax::{Arg, Command, Dialect, Statement, Value, Word, parse_number};
 
@@ -102,6 +103,19 @@ impl Elaborator {
         }
     }
 
+    /// Netlists from a layout often have a scale of their own beside that of the models.
+    fn set_scale(&mut self, scale: f64, span: Span) {
+        if let Some(before) = self.given_scale.filter(|before| *before != scale) {
+            let message = format!(
+                "this scale of {scale} replaces an earlier one of {before}, and there is only one \
+                 for the whole circuit"
+            );
+            self.scopes.warn(code::REPEATED_PARAMETER, message, span);
+        }
+        self.given_scale = Some(scale);
+        self.scale = scale;
+    }
+
     fn set_option(&mut self, scope: ScopeId, name: &Word, values: &[Value]) {
         let option = name.text.as_str();
         match option {
@@ -160,7 +174,7 @@ impl Elaborator {
         }
         match option {
             "wnflag" => return self.bins_by_finger = Some(number != 0.0),
-            "scale" => return self.scale = number,
+            "scale" => return self.set_scale(number, value.span()),
             "warn" => return self.scopes.checks_ratings = number != 0.0,
             "maxwarns" => return self.requests.most_warnings = Some(number as usize),
             _ if additions::NAMES.contains(&option) => return self.additions.set(option, number),

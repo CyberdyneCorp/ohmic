@@ -1,0 +1,49 @@
+* The same chain with resistors. The bulk nodes have their names by hand, since this version calls both `error`
+
+.subckt chain in out VNB VPB VGND
+X0 a_704_0.t1 a_484_0.t2 VPWR.t3 VPB pcell ad=0p pd=0u as=0p ps=0u w=1e+06u l=150000u
+X1 a_484_0.t0 a_264_0.t2 VPWR.t4 VPB pcell ad=0p pd=0u as=0p ps=0u w=1e+06u l=150000u
+X2 out.t1 a_704_0.t2 VPWR.t2 VPB pcell ad=0p pd=0u as=0p ps=0u w=1e+06u l=150000u
+X3 a_264_0.t1 a_44_0.t2 VPWR.t0 VPB pcell ad=0p pd=0u as=0p ps=0u w=1e+06u l=150000u
+X4 a_44_0.t0 in.t0 VPWR.t1 VPB pcell ad=0p pd=0u as=0p ps=0u w=1e+06u l=150000u
+X5 out.t0 a_704_0.t3 VGND VNB ncell ad=0p pd=0u as=9.425e+11p ps=9.4e+06u w=650000u l=150000u
+X6 a_44_0.t1 in.t1 VGND VNB ncell ad=0p pd=0u as=0p ps=0u w=650000u l=150000u
+X7 a_264_0.t0 a_44_0.t3 VGND VNB ncell ad=0p pd=0u as=0p ps=0u w=650000u l=150000u
+X8 a_484_0.t1 a_264_0.t3 VGND VNB ncell ad=0p pd=0u as=0p ps=0u w=650000u l=150000u
+X9 a_704_0.t0 a_484_0.t3 VGND VNB ncell ad=0p pd=0u as=0p ps=0u w=650000u l=150000u
+R0 a_484_0.n0 a_484_0.t1 74.075
+R1 a_484_0.t0 a_484_0.n0 97.657
+R2 a_484_0.n0 a_484_0.n1 75.016
+R3 a_484_0.n1 a_484_0.t2 253.852
+R4 a_484_0.n1 a_484_0.t3 167.093
+R5 VPWR.t0 VPWR.n0 106.404
+R6 VPWR.n0 VPWR.t1 272.051
+R7 VPWR.n0 VPWR.n2 165.647
+R8 VPWR.n2 VPWR.n1 165.647
+R9 VPWR.n2 VPWR.t4 106.404
+R10 VPWR.n1 VPWR.t3 106.404
+R11 VPWR.n1 VPWR.t2 272.051
+R12 a_704_0.n0 a_704_0.t0 74.075
+R13 a_704_0.t1 a_704_0.n0 97.657
+R14 a_704_0.n0 a_704_0.n1 75.016
+R15 a_704_0.n1 a_704_0.t2 253.852
+R16 a_704_0.n1 a_704_0.t3 167.093
+R17 a_264_0.n0 a_264_0.t0 74.075
+R18 a_264_0.t1 a_264_0.n0 97.657
+R19 a_264_0.n0 a_264_0.n1 75.016
+R20 a_264_0.n1 a_264_0.t2 253.852
+R21 a_264_0.n1 a_264_0.t3 167.093
+R22 out out.t0 76.334
+R23 out out.t1 95.398
+R24 a_44_0.n0 a_44_0.t1 74.075
+R25 a_44_0.t0 a_44_0.n0 97.657
+R26 a_44_0.n0 a_44_0.n1 75.016
+R27 a_44_0.n1 a_44_0.t2 253.852
+R28 a_44_0.n1 a_44_0.t3 167.093
+R29 in in.n0 90.305
+R30 in.n0 in.t1 182.012
+R31 in.n0 in.t0 269.918
+C0 out VGND 0.01fF
+C1 in VGND 0.14fF
+.ends
+

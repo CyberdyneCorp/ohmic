@@ -107,6 +107,8 @@ the crates. All crates have the same version.
 - A Verilog task that disables itself ends all its calls, not only its own.
 - A call or a `disable` of a variable in a named block, such as `block.i;`, is an error. It let the program hang.
 - `%08.3f` fills a real number with zeros, not with spaces.
+- A node that only capacitors of 0 F reach, as Magic writes them for `0.00fF`, stays at 0 V with a warning. The circuit had no unique solution before.
+- A second `.option scale` with another value gives a warning: the last one holds for the whole circuit, in a netlist from a layout as in the models.
 
 ## 0.1.0
 

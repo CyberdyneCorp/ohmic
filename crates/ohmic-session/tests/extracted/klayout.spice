@@ -1,0 +1,32 @@
+* The same chain, as KLayout extracts it
+
+* cell chain
+* pin VPWR
+* pin VGND
+.SUBCKT chain VPWR VGND
+* device instance $1 r0 *1 9.165,1.9 PMOS
+M$1 \$2 \$7 VPWR VPWR PMOS L=0.15U W=1U AS=0.29P AD=0.29P PS=2.58U PD=2.58U
+* device instance $2 r0 *1 6.965,1.9 PMOS
+M$2 \$7 \$6 VPWR VPWR PMOS L=0.15U W=1U AS=0.29P AD=0.29P PS=2.58U PD=2.58U
+* device instance $3 r0 *1 4.765,1.9 PMOS
+M$3 \$6 \$5 VPWR VPWR PMOS L=0.15U W=1U AS=0.29P AD=0.29P PS=2.58U PD=2.58U
+* device instance $4 r0 *1 2.565,1.9 PMOS
+M$4 \$5 \$4 VPWR VPWR PMOS L=0.15U W=1U AS=0.29P AD=0.29P PS=2.58U PD=2.58U
+* device instance $5 r0 *1 0.365,1.9 PMOS
+M$5 \$4 \$3 VPWR VPWR PMOS L=0.15U W=1U AS=0.29P AD=0.29P PS=2.58U PD=2.58U
+* device instance $6 r0 *1 9.165,0.325 NMOS
+M$6 \$2 \$7 VGND VGND NMOS L=0.15U W=0.65U AS=0.1885P AD=0.1885P PS=1.88U
++ PD=1.88U
+* device instance $7 r0 *1 6.965,0.325 NMOS
+M$7 \$7 \$6 VGND VGND NMOS L=0.15U W=0.65U AS=0.1885P AD=0.1885P PS=1.88U
++ PD=1.88U
+* device instance $8 r0 *1 4.765,0.325 NMOS
+M$8 \$6 \$5 VGND VGND NMOS L=0.15U W=0.65U AS=0.1885P AD=0.1885P PS=1.88U
++ PD=1.88U
+* device instance $9 r0 *1 2.565,0.325 NMOS
+M$9 \$5 \$4 VGND VGND NMOS L=0.15U W=0.65U AS=0.1885P AD=0.1885P PS=1.88U
++ PD=1.88U
+* device instance $10 r0 *1 0.365,0.325 NMOS
+M$10 \$4 \$3 VGND VGND NMOS L=0.15U W=0.65U AS=0.1885P AD=0.1885P PS=1.88U
++ PD=1.88U
+.ENDS chain

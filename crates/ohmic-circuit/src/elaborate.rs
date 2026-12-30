@@ -77,6 +77,9 @@ pub(crate) struct Elaborator {
     pub(crate) nodes: HashMap<String, Unknown>,
     /// Nodes that are a terminal of some element.
     pub(crate) connected: HashSet<Unknown>,
+    /// Nodes that only capacitors of 0 F reach, which tools for extraction write. They are
+    /// among the connected ones only after the last statement.
+    idle: HashSet<Unknown>,
     /// Digital nodes, and where each was first used as one.
     pub(crate) digital: HashMap<Unknown, Span>,
     /// Those among them that have a number instead of a level.
@@ -112,6 +115,8 @@ pub(crate) struct Elaborator {
     pub(crate) has_noise_sources: bool,
     /// What sizes on elements are multiplied by: `.option scale`.
     pub(crate) scale: f64,
+    /// The value of the last one, to compare another one with.
+    pub(crate) given_scale: Option<f64>,
     pub(crate) additions: Additions,
     /// Whether the bin of a BSIM4 transistor follows from the width of one
     /// finger: `.options wnflag`. The dialect decides without it.
@@ -151,6 +156,7 @@ impl Elaborator {
             layout: CircuitLayout::new(),
             nodes: HashMap::new(),
             connected: HashSet::new(),
+            idle: HashSet::new(),
             digital: HashMap::new(),
             numbers: HashSet::new(),
             globals: HashSet::new(),
@@ -172,6 +178,7 @@ impl Elaborator {
             transient: None,
             has_noise_sources: false,
             scale: 1.0,
+            given_scale: None,
             additions: Additions::default(),
             bins_by_finger: None,
             has_global_parameters: false,
@@ -237,6 +244,8 @@ impl Elaborator {
         });
         self.follows_ports = has_probes || self.scopes.context.terminal_currents;
         self.statements(top, &active);
+        self.idle.retain(|node| !self.connected.contains(node));
+        self.connected.extend(&self.idle);
         self.finish_digital();
         self.check_digital_nodes();
         self.add_shunts(start);
@@ -506,7 +515,11 @@ impl Elaborator {
     /// Adds a finished element. `None` means that its name was taken.
     pub(crate) fn add(&mut self, info: ElementInfo, spec: ElementSpec, link: Link) -> Option<()> {
         self.register(ElementInfo { terminals: spec.terminals.len(), ..info }, &spec.name)?;
-        self.connected.extend(&spec.terminals);
+        if is_empty_capacitor(&spec) {
+            self.idle.extend(&spec.terminals);
+        } else {
+            self.connected.extend(&spec.terminals);
+        }
         let ports = self.ports_behind(&spec.terminals);
         self.drafts.push(Draft { spec, link, ports });
         Some(())
@@ -592,24 +605,39 @@ impl Elaborator {
         }
     }
 
-    /// Holds the nodes at zero that only the ports of subcircuits name, such as a pin without a
-    /// connection inside. Nothing else would decide their voltage. ngspice has no such nodes.
+    /// Holds the nodes at zero whose voltage nothing would decide: those that only the ports of
+    /// subcircuits name, such as a pin without a connection inside, which ngspice does not have,
+    /// and those with nothing but capacitors of 0 F.
     fn hold_unused_nodes(&mut self) {
-        let is_unused = |node: &Unknown| {
-            !node.is_ground()
-                && !self.connected.contains(node)
-                && !self.digital.contains_key(node)
-                && !self.is_fixed_level(*node)
-        };
-        let mut unused: Vec<Unknown> = self.nodes.values().copied().filter(is_unused).collect();
-        if unused.is_empty() || self.incomplete || self.scopes.reports.has_errors() {
+        if self.incomplete || self.scopes.reports.has_errors() {
             return;
         }
-        unused.sort_by_key(|node| node.0);
-        unused.dedup();
+        let is_free = |node: &Unknown| {
+            !node.is_ground() && !self.digital.contains_key(node) && !self.is_fixed_level(*node)
+        };
+        let is_unused = |node: &Unknown| is_free(node) && !self.connected.contains(node);
+        let unused = self.nodes.values().copied().filter(is_unused).collect();
+        // Bridges to digital devices can have reached such a node in the meantime.
+        let idle = self
+            .idle
+            .iter()
+            .copied()
+            .filter(|node| self.digital.is_empty() && is_free(node))
+            .collect();
+        self.hold(unused, "no element is connected to");
+        self.hold(idle, "only capacitors of 0 F are connected to");
+    }
+
+    /// Holds nodes at zero, and says why.
+    fn hold(&mut self, mut nodes: Vec<Unknown>, reason: &str) {
+        if nodes.is_empty() {
+            return;
+        }
+        nodes.sort_by_key(|node| node.0);
+        nodes.dedup();
         let span = Span::new(ohmic_base::SourceId(0), 0, 0);
         let mut names = Vec::new();
-        for node in unused {
+        for node in nodes {
             let name = self.layout.name(node).to_owned();
             let info = ElementInfo::hidden(span);
             let ends = [node, Unknown::GROUND];
@@ -629,10 +657,7 @@ impl Elaborator {
         let more = names.len().saturating_sub(MOST_NAMES);
         names.truncate(MOST_NAMES);
         let more = if more > 0 { format!(" and {more} more") } else { String::new() };
-        let message = format!(
-            "no element is connected to `{}`{more}, so {ending} at 0 V",
-            names.join("`, `")
-        );
+        let message = format!("{reason} `{}`{more}, so {ending} at 0 V", names.join("`, `"));
         self.scopes.warn(code::UNUSED_NODE, message, span);
     }
 
@@ -714,6 +739,10 @@ impl Elaborator {
         self.scopes.error(code::BAD_VALUE, message, span);
         None
     }
+}
+
+fn is_empty_capacitor(spec: &ElementSpec) -> bool {
+    matches!(spec.kind, ElementKind::Capacitor { value: Some(0.0) }) && spec.model.is_none()
 }
 
 /// Whether a statement of a subcircuit is the `.param` of this name.
