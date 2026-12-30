@@ -243,28 +243,39 @@ impl CellComparison {
                 self.single(&new.name, name, quantity, *own, *value);
             }
         }
-        for arc in &reference.timing {
-            self.arcs(&new.name, arc, &new.timing, Quantity::Time);
-        }
-        for arc in &reference.power {
-            self.arcs(&new.name, arc, &new.power, Quantity::Energy);
+        for (arcs, own, quantity) in [
+            (&reference.timing, &new.timing, Quantity::Time),
+            (&reference.power, &new.power, Quantity::Energy),
+        ] {
+            for arc in arcs {
+                let is_twin = |own: &&Arc| own.is_same_event(arc) && own.is_same_state(arc);
+                let mut place = place(&new.name, arc);
+                if arcs.iter().filter(is_twin).count() > 1 {
+                    place = format!("{place}, {}", arc.sense);
+                }
+                self.arcs(place, arc, own, quantity);
+            }
         }
     }
 
-    fn arcs(&mut self, pin: &str, reference: &Arc, new: &[Arc], quantity: Quantity) {
-        let mut place = place(pin, reference);
-        // Without a group for this state a timing tool takes the one that holds in the others.
-        let same = new.iter().find(|own| own.is_same(reference)).or_else(|| {
-            let other = new.iter().find(|own| own.is_same(&reference.without_state()))?;
-            place.push_str(" (new: any state)");
-            Some(other)
-        });
-        let Some(new) = same else {
+    fn arcs(&mut self, mut place: String, reference: &Arc, new: &[Arc], quantity: Quantity) {
+        let Some(new) = counterpart(reference, new) else {
             self.missing.push(place);
             return;
         };
+        if !new.is_same_state(reference) {
+            let state = new.when.as_ref().map_or("any state", |when| &when.text);
+            place = format!("{place} (new: {state})");
+        }
         for (name, table) in &reference.tables {
-            match new.table(name) {
+            let own = new.table(name);
+            // Zeros stand for an edge that the event does not cause.
+            if table.values.iter().all(|value| *value == 0.0)
+                && own.is_none_or(|own| own.axes.len() != table.axes.len())
+            {
+                continue;
+            }
+            match own {
                 Some(own) => self.tables(&place, name, quantity, own, table),
                 None => self.missing.push(format!("{place}: {name}")),
             }
@@ -303,6 +314,18 @@ impl CellComparison {
         let (place, name) = (place.to_owned(), name.to_owned());
         self.comparisons.push(Comparison { place, name, quantity, axes, pairs, outside });
     }
+}
+
+/// The arc that says the same as this one, or else what a timing tool would take for it.
+fn counterpart<'a>(reference: &Arc, new: &'a [Arc]) -> Option<&'a Arc> {
+    let is_sense = |own: &&Arc| own.sense == reference.sense;
+    let events = || new.iter().filter(|own| own.is_same_event(reference));
+    let same = || events().filter(|own| own.is_same_state(reference));
+    // Some files tell the two senses of an exclusive or apart, and others the states with them.
+    let mut others = events().filter(is_sense);
+    let only = others.next().filter(|_| !reference.sense.is_empty() && others.next().is_none());
+    let any = || events().find(|own| own.when.is_none());
+    same().find(is_sense).or(only).or_else(|| same().next()).or_else(any)
 }
 
 /// Whether a function is that of a stored bit, whose name every library chooses itself.
@@ -396,6 +419,13 @@ mod tests {
         let report = compare(&own, &other);
         assert_eq!(report.cells[0].missing, ["B -> Y, !(B | C)"]);
         assert!(!report.passes(&Allowance::default()));
+        // An energy of zero for an edge that never happens is nothing to miss.
+        let power =
+            "internal_power () { related_pin : A; fall_power (scalar) { values (\"1\"); }\n";
+        let zero = "rise_power (scalar) { values (\"0\"); }";
+        let less = library("values (\"1, 2\", \"3, 4\");", &format!("{power} }}"));
+        let more = library("values (\"1, 2\", \"3, 4\");", &format!("{power} {zero} }}"));
+        assert!(compare(&less, &more).passes(&Allowance::default()));
         // The same state in other words.
         let words = library("values (\"1, 2\", \"3, 4\");", &states.replace("!(B | C)", "!C&!B"));
         assert!(compare(&words, &other).passes(&Allowance::default()));
@@ -418,5 +448,26 @@ mod tests {
         let width = report.cells[0].comparisons.last().unwrap();
         assert_eq!(width.place, "Y -> Y min_pulse_width, A (new: any state)");
         assert_eq!(width.pairs[0].share(), 1.0);
+    }
+
+    #[test]
+    fn arcs_of_both_senses_are_told_apart() {
+        let arc = |sense: &str, when: &str, delay: &str| {
+            format!(
+                "timing () {{ related_pin : B; timing_sense : {sense}; {when}\n\
+                 cell_rise (scalar) {{ values (\"{delay}\"); }} }}\n"
+            )
+        };
+        let [positive, negative] = ["positive_unate", "negative_unate"];
+        let states = arc("non_unate", "", "9")
+            + &arc(positive, "when : \"!A\";", "1")
+            + &arc(negative, "when : \"A\";", "2");
+        let senses = arc(negative, "", "2") + &arc(positive, "", "1");
+        let delays = "values (\"1, 2\", \"3, 4\");";
+        let report = compare(&library(delays, &states), &library(delays, &senses));
+        let places: Vec<_> =
+            report.cells[0].comparisons[3..].iter().map(|own| own.place.as_str()).collect();
+        assert_eq!(places, ["B -> Y, negative_unate (new: A)", "B -> Y, positive_unate (new: !A)"]);
+        assert!(report.passes(&Allowance::default()));
     }
 }

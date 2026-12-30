@@ -123,6 +123,8 @@ pub struct Arc {
     pub related: String,
     /// `timing_type`; that of combinational cells is `combinational`. Empty for energies.
     pub kind: String,
+    /// `timing_sense`, empty if it is not given.
+    pub sense: String,
     /// `when`.
     pub when: Option<Condition>,
     /// The tables with their names.
@@ -375,7 +377,7 @@ impl Context<'_> {
         for own in group.groups("internal_power") {
             let arc = self.arc(own, energy)?;
             let is_other = own.attribute("related_pg_pin").is_some();
-            let same = |known: &&mut Arc| known.is_same(&arc);
+            let same = |known: &&mut Arc| known.is_same_event(&arc) && known.is_same_state(&arc);
             match pin.power.iter_mut().find(same) {
                 Some(known) if is_other => known.add(&arc),
                 _ => pin.power.push(arc),
@@ -396,6 +398,7 @@ impl Context<'_> {
         Ok(Arc {
             related: group.text("related_pin").unwrap_or_default().trim().to_owned(),
             kind: group.text("timing_type").unwrap_or_default().to_owned(),
+            sense: group.text("timing_sense").unwrap_or_default().to_owned(),
             when: Condition::read(group)?,
             tables,
         })
@@ -452,21 +455,20 @@ impl Context<'_> {
 }
 
 impl Arc {
-    /// Whether both are for the same pins, event and state.
+    /// Whether both are for the same pins and event.
     #[must_use]
-    pub fn is_same(&self, other: &Self) -> bool {
-        let same_state = match (&self.when, &other.when) {
+    pub fn is_same_event(&self, other: &Self) -> bool {
+        (&self.related, &self.kind) == (&other.related, &other.kind)
+    }
+
+    /// Whether both hold in the same states.
+    #[must_use]
+    pub fn is_same_state(&self, other: &Self) -> bool {
+        match (&self.when, &other.when) {
             (None, None) => true,
             (Some(own), Some(other)) => own.is_same(other),
             _ => false,
-        };
-        (&self.related, &self.kind) == (&other.related, &other.kind) && same_state
-    }
-
-    /// The same pins and event in any state, without tables.
-    pub(crate) fn without_state(&self) -> Self {
-        let (related, kind) = (self.related.clone(), self.kind.clone());
-        Self { related, kind, when: None, tables: Vec::new() }
+        }
     }
 
     /// The table with this name.
