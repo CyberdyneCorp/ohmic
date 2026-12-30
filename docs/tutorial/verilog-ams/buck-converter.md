@@ -361,6 +361,7 @@ follow.
 
 The [examples](https://cyberdynecorp.github.io/ohmic/#/simulator?example=buck_sync_digital) have the converter as one module with a clock and a reset. Its test
 bench checks the start, both steps of the load, the mean, the ripple, the dead time and the phase margin. The
+[timer](timer-555.md), the [op-amp](opamp-741.md), the [SAR converter](sar-adc.md) and the [PLL](pll.md) have such models, too. The
 [front page](https://cyberdynecorp.github.io/ohmic/#buck) has it with knobs.
 
 ## Question

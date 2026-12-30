@@ -16,6 +16,8 @@ use chips::{column, faulty};
 const CONVERTER: &str = include_str!("../../../examples/buck_sync_digital.vams");
 const BENCH: &str = include_str!("../../../examples/tb_buck_sync_digital.vams");
 const DECK: &str = include_str!("../../../examples/buck_sync_digital.cir");
+const FAST: &str = include_str!("../../../examples/buck_fast.vams");
+const FAST_DECK: &str = include_str!("../../../examples/buck_fast.cir");
 const LOOP_BENCH: &str = include_str!("../../../examples/tb_buck_loop.vams");
 const LOOP_DECK: &str = include_str!("../../../examples/buck_loop.cir");
 const AVERAGED: &str = include_str!("../../../examples/buck_averaged.va");
@@ -335,4 +337,33 @@ fn the_switching_converter_has_the_loop_gain_of_the_formula() {
 fn the_measured_loop_follows_the_gains_and_the_frequency() {
     assert_measured(GAINS, 10e3);
     assert_measured([0.04, 0.008, 0.45], 4e3);
+}
+
+/// Measurements of the netlist without a clock, with a change in it.
+fn fast(from: &str, to: &str) -> impl Fn(&str) -> f64 {
+    let outcome = chips::run(&faulty(FAST_DECK, from, to), &[("buck_fast.vams", FAST)]).remove(0);
+    assert!(outcome.error.is_none(), "{:?}", outcome.error);
+    move |name| {
+        let found = outcome.measurements.iter().find(|one| one.name == name);
+        *found.unwrap().value.as_ref().unwrap()
+    }
+}
+
+#[test]
+fn the_converter_without_a_clock_does_the_same_as_the_one_with_it() {
+    // The one with a clock has these values in its bench, with the same load.
+    let found = fast("kd=0.7", "kd=0.7");
+    for (name, expected, near) in [
+        ("highest", 3.324, 0.01),
+        ("mean", 3.31, 0.005),
+        ("dip", 2.939, 0.01),
+        ("peak", 3.668, 0.02),
+    ] {
+        assert!((found(name) - expected).abs() < near, "{name}: {}", found(name));
+    }
+    assert!((found("ripple") / 11.6e-3 - 1.0).abs() < 0.1, "{}", found("ripple"));
+    // Without the derivative part it swings by volts.
+    assert!(fast("kd=0.7", "kd=0")("dip") < 2.0);
+    // Without dead time the first pulse still waits for the operating point.
+    assert!((fast("t_dead=200n", "t_dead=0")("mean") - V_OUT).abs() < 0.03);
 }

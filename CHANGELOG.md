@@ -69,6 +69,10 @@ the crates. All crates have the same version.
   and a program in Python for DNL, INL and effective bits. A lesson measures them, and the front page has it with knobs.
 - A PLL with a charge pump in Verilog-AMS, `examples/pll_cp_intn.cir`, that makes 100 MHz from 10 MHz. Its bench fails if the loop does not lock. Tests compare
   damping, overshoot, time to lock and the limit of stability with theory. A lesson builds it from its blocks, and the front page has it with knobs.
+- A buck converter with a digital PID controller in Verilog-AMS, `examples/buck_sync_digital.cir`, with a bench for load steps, ripple, dead time and body
+  diodes. `buck_averaged.cir` has its loop for `.ac`, `buck_loop.cir` measures it, and `buck_fast.cir` runs without a clock. Tests compare ripple, duty cycle, losses and phase margin
+  with theory. A lesson builds it, and the front page has it with knobs.
+- Digital code of a `.vams` file reads voltages inside other modules, such as `V(dut.n_sw)`.
 
 - For programs in Rust and Python: circuits that run step by step beside another program. A source written with `external` follows the times and values of
   `Session::drive`, with a resistance that `Session::set_resistance` changes, `Pauses::until` ends a slice at a time, and `Session::value` reads a voltage there. In Python all of this is
@@ -99,6 +103,7 @@ the crates. All crates have the same version.
 
 ### Fixed
 
+- On the front page, traces in a part of the screen named too small a value for each division.
 - `@(cross(...))`, `@(above(...))` and `last_crossing` lost pairs of crossings, without a message, if a time step was longer than half a period of an oscillator such as
   `sin(6.28 * idtmod(f, 0, 1))`, or if a peak passed the level between two points. The time step now
   [follows what goes round](docs/guide/verilog-a.md#oscillators-and-the-time-step), and ends at such a peak.

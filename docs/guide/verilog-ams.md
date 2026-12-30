@@ -93,6 +93,15 @@ The lesson on [how good a converter is](../tutorial/verilog-ams/sar-adc.md) has 
 nonlinearity and effective bits. `examples/sar_adc_10b.cir` runs the full one, and `examples/sar_adc_analysis.py` reads the file that it writes.
 The lesson on [a loop that locks](../tutorial/verilog-ams/pll.md) builds a PLL from a detector, a charge pump, a filter, an oscillator and a divider.
 `examples/pll_cp_intn.cir` has one for 100 MHz, whose bench fails if the loop does not lock.
+The lesson on [a converter that regulates its output](../tutorial/verilog-ams/buck-converter.md) gives a buck converter dead time, a digital PID controller
+and an averaged model for `.ac`. `examples/buck_sync_digital.cir` runs the full one with its bench, `examples/buck_averaged.cir` calculates its phase margin,
+and `examples/buck_loop.cir` measures it in the switching converter.
+
+The timer 555, the op-amp 741, the converter, the PLL and the buck converter belong together: each has a model and a bench or netlists in `examples`, a lesson,
+and a place with knobs on the [front page](https://cyberdynecorp.github.io/ohmic/#chips).
+
+A digital event ends a time step, and a few short steps follow it. So a PWM that counts a clock of 10 MHz costs much more time than one that waits
+from edge to edge with `#(duty * step)`: `examples/buck_fast.cir` is the buck converter in this form.
 
 ## Which half owns what
 
