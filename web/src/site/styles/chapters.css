@@ -443,6 +443,14 @@
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 
+  .chip-knobs:has(.knob:nth-child(7)) .knob {
+    gap: 0;
+  }
+
+  .chip-knobs:has(.knob:nth-child(7)) .knob-dial {
+    width: 3.75rem;
+  }
+
   .chip-knobs:has(.knob:nth-child(7)) .lettering {
     font-size: 0.75rem;
     letter-spacing: 0;
