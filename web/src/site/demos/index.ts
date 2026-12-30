@@ -280,6 +280,7 @@ function mountChip(demo: Demo, circuits: readonly ChipDemo[]): void {
     knobs.forEach((knob, index) => knob.set(before[index] ?? knob.value));
     for (const knob of knobs) knob.disabled = !live.works;
     demo.slot("knobs").replaceChildren(...knobs.map(({ element }) => element));
+    if (circuit.isSlow) live.wait("Simulating");
     // A recording has the first values of the knobs.
     run(circuit.knobs.every(({ value }, index) => value === knobs[index]?.value) ? circuit.id : undefined);
   };

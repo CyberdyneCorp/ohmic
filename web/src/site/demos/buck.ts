@@ -19,7 +19,7 @@ const PERIOD = 10e-6;
 /** Numbers of the feedback converter for each volt, and steps of the PWM in a period. */
 const [CODES, STEPS] = [1024 / 6.6, 100];
 /** When the load goes up and down again, and the end, in seconds. The output needs a while to settle after the start. */
-const [HEAVY, LIGHT, END] = [1.5e-3, 2.1e-3, 2.7e-3];
+const [HEAVY, LIGHT, END] = [1.5e-3, 2.0e-3, 2.4e-3];
 /** What is measured at rest: the last periods before the load changes. */
 const COUNT = 5;
 
@@ -197,6 +197,18 @@ function advice(values: Values): string {
   return "";
 }
 
+/** An axis for half of the screen, which begins at a whole division and has zero in it. */
+export function fourDivisions([least, most]: [number, number], unit: string): Axis {
+  const [low, high] = [Math.min(least, 0), Math.max(most, 0)];
+  let division = roundUp((high - low) / 4 || 1);
+  let from = Math.floor(low / division) * division;
+  if (from + 4 * division < high) {
+    division = roundUp(1.01 * division);
+    from = Math.floor(low / division) * division;
+  }
+  return { from, to: from + 4 * division, unit };
+}
+
 /** What the first view shows before the load goes up. */
 const LEAD = 0.1e-3;
 
@@ -219,14 +231,12 @@ ${averaged(partsOf(values))}
         const [least, most] = limits(time, output, HEAVY - LEAD);
     const size = roundUp(Math.max(1.05 * Math.max(TARGET - least, most - TARGET), 0.5));
     const y = { from: TARGET - size, to: TARGET + size, unit: "V" };
-    const [lowest, highest] = limits(time, current, HEAVY - LEAD);
-    const top = roundUp(Math.max(highest, 1));
-    const axis: Axis = { from: lowest < -0.1 * top ? -top : -0.1 * top, to: 1.1 * top, unit: "A" };
+    const axis = fourDivisions(limits(time, current, HEAVY - LEAD), "A");
     const x = time.map((one) => one - HEAVY);
     return {
       ...{ x: { from: -LEAD, to: END - HEAVY, unit: "s" }, y, unlabelled: true },
       traces: [
-        { name: "output", channel: 1, band: [0, 0.5], x, y: output },
+        { name: "output", channel: 1, axis: y, band: [0, 0.5], x, y: output },
         { name: "inductor", channel: 2, axis, band: [0.5, 1], x, y: current },
         {
           ...{ name: "load", channel: 3, axis, band: [0.5, 1] },
@@ -312,15 +322,16 @@ function periodPicture(result: SimulationResult): Picture {
     const [low, high] = limits(x, values, 0, WIDTH);
     const size = roundUp(Math.max(high - low, least));
     const middle = (low + high) / 2;
+    // Two divisions and a half
     return { from: middle - size / 1.6, to: middle + size / 1.6, unit };
   };
-  const gate: Axis = { from: -0.1, to: 1.1, unit: "V", format: () => "" };
+  const gate: Axis = { from: -0.1, to: 1.1, unit: "" };
   const y = around(output, "V", 5e-3);
   const traces: Trace[] = [
     { name: "hs", channel: 1, axis: gate, band: [0, 0.16], x, y: gates[0] ?? [] },
     { name: "ls", channel: 5, axis: gate, band: [0.18, 0.34], x, y: gates[1] ?? [] },
-    { name: "inductor", channel: 2, axis: around(current, "A", 0.05), band: [0.36, 0.67], x, y: current },
-    { name: "output", channel: 3, axis: y, band: [0.69, 1], x, y: output },
+    { name: "inductor", channel: 2, axis: around(current, "A", 0.05), band: [0.36, 0.6725], x, y: current },
+    { name: "output", channel: 3, axis: y, band: [0.6875, 1], x, y: output },
   ];
   return { x: { from: 0, to: WIDTH, unit: "s" }, y, unlabelled: true, traces };
 }

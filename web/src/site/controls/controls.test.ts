@@ -103,6 +103,9 @@ test("a tube names its traces, or prints numbers", () => {
   const trace = { name: "v(a)", channel: 1, x: [0, 1], y: [0, 1], axis } as const;
   tube.draw({ x: { from: 0, to: 1, unit: "s" }, y: axis, unlabelled: true, traces: [trace] });
   expect(tube.element.textContent).toBe("v(a) 1.0 V/div100 ms/div");
+  // Half of the screen has half of the divisions.
+  tube.draw({ x: { from: 0, to: 1, unit: "s" }, y: axis, unlabelled: true, traces: [{ ...trace, band: [0.5, 1] }] });
+  expect(tube.element.textContent).toBe("v(a) 2.0 V/div100 ms/div");
   tube.print("Values", [["v(a)", "1 V"]]);
   expect(tube.element.textContent).toBe("Valuesv(a)1 V");
   tube.destroy();

@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import { loadRecording } from "../records";
-import { BUCKS, currentRipple, limits, loopOf, partsOf, voltageRipple } from "./buck";
+import { BUCKS, currentRipple, fourDivisions, limits, loopOf, partsOf, voltageRipple } from "./buck";
 
 const [load, period, loop] = BUCKS;
 const START = load!.knobs.map(({ value }) => value);
@@ -45,6 +45,12 @@ test("the pictures begin before the step and at a pulse", async () => {
   const [upper] = traces;
   const first = Array.from(upper!.y).findIndex((value, index) => (upper!.x[index] ?? 0) > 0 && value > 0.5);
   expect((upper!.x[first] ?? NaN) * 1e6).toBeCloseTo(2, 1);
+});
+
+test("the axis of the current has whole divisions around all of it", () => {
+  expect(fourDivisions([-0.17, 2.78], "A")).toEqual({ from: -1, to: 3, unit: "A" });
+  expect(fourDivisions([-0.9, 3.05], "A")).toEqual({ from: -2, to: 6, unit: "A" });
+  expect(fourDivisions([0.2, 1.9], "A")).toEqual({ from: 0, to: 2, unit: "A" });
 });
 
 test("limits look between two times only", () => {
