@@ -42,6 +42,7 @@ pub(super) struct Transistor {
     pub(super) laws: Laws,
     pub(super) nodes: Nodes,
     pub(super) shape: Shape,
+    with_noise: bool,
 }
 
 impl Transistor {
@@ -57,7 +58,7 @@ impl Transistor {
     ) -> SimResult<Self> {
         instance.temperature.update(&spec.name, options)?;
         let laws = Self::laws(&spec.name, &card, &instance, notes)?;
-        let shape = Shape::of(&card, &instance, &laws.diffusions);
+        let shape = Shape::of(&card, &instance, &laws.diffusions, options.with_noise);
         Ok(Self {
             name: spec.name.clone(),
             release: card.release,
@@ -66,6 +67,7 @@ impl Transistor {
             instance,
             laws,
             shape,
+            with_noise: options.with_noise,
         })
     }
 
@@ -413,6 +415,10 @@ impl DeviceModel for Transistor {
         self.contribute(cx, record);
     }
 
+    fn lacks_noise(&self) -> bool {
+        self.shape.lacks_noise
+    }
+
     fn noise(&self, cx: &EvalContext<'_>, out: &mut Vec<NoiseSource>) {
         let at = self.nodes.controls.voltages(cx);
         let currents = self.laws.currents(at);
@@ -468,7 +474,7 @@ impl DeviceModel for Transistor {
         next.instance.check_fingers(&self.name)?;
         next.instance.channel.check_bin(&self.name, self.card.card(), next.instance.fingers)?;
         next.refresh()?;
-        next.shape = Shape::of(&next.card, &next.instance, &next.laws.diffusions);
+        next.shape = Shape::of(&next.card, &next.instance, &next.laws.diffusions, self.with_noise);
         same_nodes(&self.name, name, next.shape == self.shape)?;
         *self = next;
         Ok(true)

@@ -81,6 +81,7 @@ pub fn has_noise_totals(sweep: &FrequencySweep) -> bool {
 /// `run.observer` gets each warning once, even if many points give it.
 pub fn run(circuit: &Circuit, spec: &AnalysisSpec, run: &mut Run<'_>) -> SimResult<()> {
     validate(circuit)?;
+    toolkit::require_noise(circuit, spec)?;
     let mut observer = Once::new(&mut *run.observer);
     let run = &mut Run { sink: &mut *run.sink, observer: &mut observer, cancel: run.cancel };
     match spec {

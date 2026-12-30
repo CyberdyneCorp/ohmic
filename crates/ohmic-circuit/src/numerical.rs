@@ -36,23 +36,12 @@ pub(crate) fn build(
 const ALWAYS_KNOWN: [&str; 10] =
     ["area", "m", "temp", "vd", "vbe", "vce", "vbc", "vds", "vgs", "vbs"];
 
-/// Whether results of an analysis contain noise.
-fn has_noise(analysis: &AnalysisSpec) -> bool {
-    matches!(
-        analysis,
-        AnalysisSpec::Noise { .. }
-            | AnalysisSpec::Scattering { noise: true, .. }
-            | AnalysisSpec::PeriodicNoise(_)
-            | AnalysisSpec::ToneNoise(_)
-    )
-}
-
 /// Says what results lack of these elements: their noise, and their quantities during a
 /// transient analysis.
 pub(crate) fn warn_of_gaps(elaborator: &mut Elaborator, specs: &[ElementSpec]) {
     let analyses = &elaborator.requests.analyses;
     let noisy: BTreeSet<&str> =
-        analyses.iter().filter(|analysis| has_noise(analysis)).map(AnalysisSpec::name).collect();
+        analyses.iter().filter(|analysis| analysis.has_noise()).map(AnalysisSpec::name).collect();
     for spec in specs.iter().filter(|spec| is_numerical(spec)) {
         for analysis in &noisy {
             let message = format!(

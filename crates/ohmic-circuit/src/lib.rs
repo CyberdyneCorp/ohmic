@@ -359,6 +359,8 @@ fn build(
     let cards = cards_in_use(&specs);
     let ratings = ratings(elaborator, &mut specs);
     let mut layout = elaborator.layout.clone();
+    elaborator.options.with_noise =
+        elaborator.requests.analyses.iter().any(AnalysisSpec::has_noise);
     let options = elaborator.options.clone();
     let mut warnings = Vec::new();
     let outside = elaborator.scopes.outside.clone();

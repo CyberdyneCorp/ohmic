@@ -4,6 +4,7 @@
 #![allow(clippy::unwrap_used, clippy::panic, reason = "a test fails by panicking")]
 
 use ohmic_base::{CancelToken, SimError, SimWarning};
+use ohmic_results::{MemorySink, Run, Silent};
 use ohmic_session::{AnalysisOutcome, BatchSettings, Session};
 
 fn run(elements: &str) -> AnalysisOutcome {
@@ -104,12 +105,41 @@ fn a_leakage_that_is_partly_lost_is_recovered() {
     assert_last(&format!("{elements}\n{reactive}"), real);
 }
 
-/// The value is that of ngspice 47.
+/// The value is that of ngspice 47. The transistor has nodes for its noise only with `.noise`.
 #[test]
 fn a_cut_off_bsim4_transistor_with_noise_nodes_has_an_operating_point() {
     let deck = "vd d 0 1\nvg g 0 -0.5\nm1 d g s 0 mm w=1u l=0.1u\n\
         .model mm nmos level=54 version=4.8 tnoimod=1\n.op";
     assert_last(deck, 4.302e-6);
+    let with_nodes = format!("{deck}\n.noise v(d) vg dec 1 1 1");
+    assert_last(&with_nodes, 4.302e-6);
+    let nodes = |deck: &str| {
+        let variables = &run(deck).tables[0].info.variables;
+        variables.iter().filter(|variable| variable.name.starts_with("v(")).count()
+    };
+    assert_eq!([nodes(deck), nodes(&with_nodes)], [3, 5]);
+}
+
+/// Without these nodes there would be too little noise, and nobody would know.
+#[test]
+fn noise_that_the_netlist_does_not_ask_for_is_refused_where_nodes_are_missing() {
+    let circuit = "title\nvd d 0 1\nvg g 0 1\nm1 d g 0 0 mm w=1u l=0.1u\n\
+        .model mm nmos level=54 version=4.8 tnoimod=";
+    let load = |law: u32, statement: &str| {
+        let text = format!("{circuit}{law}\n.op\n{statement}\n.end\n");
+        Session::parse("deck.cir".into(), text, &[]).0.unwrap()
+    };
+    let noise = load(1, ".noise v(d) vg dec 1 1 1").analyses()[1].clone();
+    let error = |mut session: Session| {
+        let cancel = CancelToken::default();
+        let mut sink = MemorySink::default();
+        let mut run = Run { sink: &mut sink, observer: &mut Silent, cancel: &cancel };
+        session.run(&noise, &mut run).err().map(|error| error.to_string())
+    };
+    let message = error(load(1, "")).unwrap();
+    assert!(message.contains("`m1`") && message.contains("add `.noise`"), "{message}");
+    assert_eq!(error(load(1, ".noise v(d) vg dec 1 1 1")), None);
+    assert_eq!(error(load(0, "")), None, "this law needs no nodes");
 }
 
 #[test]

@@ -21,17 +21,30 @@ pub(super) struct Shape {
     pub(super) body: bool,
     /// `trnqsmod` and `acnqsmod`.
     pub(super) late: [bool; 2],
+    /// Whether source and drain lack the resistance through which `tnoimod=1` makes noise.
+    pub(super) lacks_noise: bool,
 }
 
 impl Shape {
-    pub(super) fn of(card: &Card, instance: &Instance, diffusions: &[Diffusion; 2]) -> Self {
+    /// The nodes for an analysis `with_noise` or without.
+    pub(super) fn of(
+        card: &Card,
+        instance: &Instance,
+        diffusions: &[Diffusion; 2],
+        with_noise: bool,
+    ) -> Self {
         let (own, choices) = (&instance.switches, &card.choices);
         let outer = choices.outer_resistance;
-        // This noise acts through a resistance even where there is none.
-        let always = outer || choices.thermal == 1;
+        // This noise acts through a resistance even where there is none. Without noise a
+        // milliohm beside the leakage of a junction would only cost digits and time.
+        let needs_noise = choices.thermal == 1;
+        let always = outer || needs_noise && with_noise;
         Self {
             series: diffusions.map(|side| always || side.resistance > 0.0),
             outer,
+            lacks_noise: needs_noise
+                && !always
+                && diffusions.iter().any(|side| side.resistance <= 0.0),
             gate: own.gate.unwrap_or(choices.gate),
             body: own.body.unwrap_or(choices.body) != 0,
             late: [

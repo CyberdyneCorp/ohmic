@@ -9,7 +9,9 @@
 
 use num_complex::Complex64;
 use ohmic_base::{CancelToken, SimError, SimResult};
-use ohmic_device::{Circuit, DeviceBatch, EvalContext, FrequencySweep, NoiseSource, Topology};
+use ohmic_device::{
+    AnalysisSpec, Circuit, DeviceBatch, EvalContext, FrequencySweep, NoiseSource, Topology,
+};
 use ohmic_linalg::{LinalgError, Pattern, Scalar, SparseLu};
 use ohmic_results::{Run, TableInfo, Variable};
 
@@ -138,6 +140,20 @@ pub fn forbid_frequency(circuit: &Circuit, analysis: &str) -> SimResult<()> {
             "`{name}` is given by its response to each frequency, with `freq`, `hertz` or an \
              `xfer`, which {analysis} cannot use: the values between and beyond the given ones decide whether \
              the response would come before its cause; write it as `laplace {{input}} = {{function}}`"
+        ))),
+        None => Ok(()),
+    }
+}
+
+/// Fails if `spec` asks for noise and the circuit was built without
+/// [`Options::with_noise`](ohmic_device::Options::with_noise), so that a device lacks some of it.
+pub fn require_noise(circuit: &Circuit, spec: &AnalysisSpec) -> SimResult<()> {
+    let lacks = || circuit.batches.iter().find_map(|batch| batch.lacks_noise());
+    match spec.has_noise().then(lacks).flatten() {
+        Some(name) => Err(SimError::Request(format!(
+            "`{name}` was built without the nodes that its noise needs, because the netlist has no \
+             analysis of noise: add `.{}` to it",
+            spec.name()
         ))),
         None => Ok(()),
     }

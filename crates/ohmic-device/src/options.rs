@@ -54,6 +54,9 @@ pub struct Options {
     /// Whether a transient analysis may leave out devices whose voltages hardly change; see
     /// [`DeviceModel::can_rest`](crate::DeviceModel::can_rest).
     pub bypass: bool,
+    /// Whether an analysis of noise may follow. Without one a device may leave out nodes that only
+    /// its noise needs; see [`DeviceModel::lacks_noise`](crate::DeviceModel::lacks_noise).
+    pub with_noise: bool,
     /// Whether a transient analysis gives its results at even times instead of its own steps.
     pub even_times: bool,
     /// How long the `ic` of the code models `capacitoric` and `inductoric` rises from zero.
@@ -81,6 +84,7 @@ impl Default for Options {
             max_order: 2,
             gate_charge: GateChargeModel::Meyer,
             bypass: true,
+            with_noise: true,
             even_times: false,
             ramp_time: 0.0,
             temperature: 300.15,

@@ -8,8 +8,9 @@
 //! Differences from ngspice:
 //!
 //! - `temp` and `dtemp` of an element work; ngspice ignores both.
-//! - With `tnoimod=1` source and drain always have a node for their resistance,
-//!   which is 1 mΩ when there is none. ngspice adds it only for `.noise`.
+//! - With `tnoimod=1` and an analysis of noise in the netlist, source and drain have a node
+//!   for their resistance in all analyses, which is 1 mΩ when there is none. ngspice adds it
+//!   only while `.noise` runs.
 //! - With `diomod=0` the exponentials are straight above an exponent of 100.
 
 mod card;

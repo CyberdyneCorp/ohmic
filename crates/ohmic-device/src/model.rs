@@ -382,6 +382,12 @@ pub trait DeviceModel: Send + Sync + Clone + 'static {
     /// The same for one of the two tones of `.disto`, counted from 0.
     fn distortion_excitation(&self, _tone: usize, _rhs: &mut [Complex64]) {}
 
+    /// Whether the device was built without [`Options::with_noise`] and has left something out, so
+    /// that [`noise`](Self::noise) would not list everything.
+    fn lacks_noise(&self) -> bool {
+        false
+    }
+
     /// Lists noise generators at the operating point in `cx`.
     fn noise(&self, _cx: &EvalContext<'_>, _out: &mut Vec<NoiseSource>) {}
 
@@ -505,6 +511,10 @@ pub trait DeviceBatch: Send + Sync {
     }
     /// See [`DeviceModel::ac_excitation`].
     fn ac_excitation(&self, rhs: &mut [Complex64]);
+    /// The name of the first device that [lacks noise](DeviceModel::lacks_noise).
+    fn lacks_noise(&self) -> Option<&str> {
+        None
+    }
     /// See [`DeviceModel::noise`].
     fn noise(&self, cx: &EvalContext<'_>, out: &mut Vec<NoiseSource>);
     /// See [`DeviceModel::noise_at`].
@@ -649,6 +659,10 @@ impl<M: DeviceModel> DeviceBatch for Batch<M> {
 
     fn ac_excitation(&self, rhs: &mut [Complex64]) {
         self.0.iter().for_each(|device| device.ac_excitation(rhs));
+    }
+
+    fn lacks_noise(&self) -> Option<&str> {
+        self.0.iter().find(|device| device.lacks_noise()).map(DeviceModel::name)
     }
 
     fn noise(&self, cx: &EvalContext<'_>, out: &mut Vec<NoiseSource>) {
