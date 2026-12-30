@@ -173,9 +173,9 @@ GF180MCU have no diffusion areas either.
 | Leakage of the cell | 5 to 7 % less | 97 to 99 % less | 10 to 84 % |
 | Setup, hold, recovery, removal | 4 to 12 % | 22 to 81 %, between 4 slopes instead of 10 | 8 to 52 % |
 
-**ngspice agrees with Ohmic on the same netlists.** At 243 points of the gates of all three PDKs, ngspice 47 has the same delays within 0.12 ps, and the same slopes within 0.1 %, at the median. The largest differences, 64 ps at a slope of 8.6 ns in the multiplexer of GF180MCU
-and up to 3.5 ps in the others, come from the state before the edge: Ohmic lets the input rise and fall again, and these ngspice runs start at the operating point. With both
-edges, ngspice has 1988.94 ps for this multiplexer and Ohmic 1989.05 ps. Leakage, energy and capacitance of the three inverters agree within 0.2 %, and six setup times of the flip-flop of GF180MCU within 2.4 ps.
+**ngspice agrees with Ohmic on the same netlists.** At 243 points of the gates of all three PDKs, ngspice 47 has the same delays within 0.12 ps, and the same slopes within 0.1 %, at the median. The largest difference is 64 ps, at a slope of 8.6 ns in the multiplexer of GF180MCU.
+It comes from the state before the edge: Ohmic lets the input rise and fall again, and these ngspice runs start at the operating point. With both
+edges, ngspice has 1988.94 ps and Ohmic 1989.05 ps. In the other gates the difference is at most 3.5 ps, whose cause was not looked for. Leakage, energy and capacitance of the three inverters agree within 0.2 %, and six setup times of the flip-flop of GF180MCU within 2.4 ps.
 
 So the differences lie in the netlists and models and not in the simulation:
 
