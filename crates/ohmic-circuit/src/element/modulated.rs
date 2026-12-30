@@ -43,7 +43,7 @@ impl Elaborator {
             Some((word, _)) if word == "bpsk" => false,
             Some((_, span)) => return self.wrong("`mod` is `bpsk` or `qpsk`", span),
         };
-        let filter = self.pulse_filter(parts)?;
+        let filter = self.pulse_filter(parts, span)?;
         let bits = match self.name_setting(parts, "bitstream")? {
             None => pattern("prbs9")?,
             Some((word, span)) => match pattern(&word).or_else(|| digits(&word)) {
@@ -73,12 +73,14 @@ impl Elaborator {
         }
     }
 
-    fn pulse_filter(&mut self, parts: &mut Parts<'_>) -> Option<PulseFilter> {
+    fn pulse_filter(&mut self, parts: &mut Parts<'_>, span: Span) -> Option<PulseFilter> {
         let coefficient = self.setting(parts, "filcoef")?;
-        let Some((word, span)) = self.name_setting(parts, "filter")? else {
-            return Some(PulseFilter::Hold);
-        };
+        let filter = self.name_setting(parts, "filter")?;
+        let (word, span) = filter.unwrap_or_else(|| ("none".to_owned(), span));
         Some(match word.as_str() {
+            "none" if coefficient.is_some() => {
+                return self.wrong("`filcoef` needs a `filter`: `cos`, `rcos` or `gauss`", span);
+            }
             "cos" => PulseFilter::Cosine(coefficient.unwrap_or(ROLL_OFF)),
             "rcos" => PulseFilter::RootCosine(coefficient.unwrap_or(ROLL_OFF)),
             "gauss" => PulseFilter::Gauss(coefficient.unwrap_or(GAUSS_PRODUCT)),

@@ -295,8 +295,9 @@ impl Elaborator {
         None
     }
 
-    /// Reports an output below zero, where a density of noise has no meaning of its own.
-    fn check_above_zero(
+    /// Reports an output below zero, where a density of noise has no meaning of its own, and an
+    /// envelope is that of the product above zero.
+    pub(super) fn check_above_zero(
         &mut self,
         command: &Command,
         steady: &BalanceRequest,

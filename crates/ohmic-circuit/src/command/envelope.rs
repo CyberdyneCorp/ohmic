@@ -231,7 +231,8 @@ impl Elaborator {
             .collect();
         steady.order = loose.order.unwrap_or(highest);
         steady.points = loose.points.map(|(points, at)| self.enough_points(points, highest, at));
-        self.check_products_of(command, &request.steady, &[request.product])
+        self.check_products_of(command, &request.steady, &[request.product])?;
+        self.check_above_zero(command, &request.steady, request.product)
     }
 
     /// The output with its channel and what the signal should be. The only `vmrf` source is the

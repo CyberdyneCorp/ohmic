@@ -310,6 +310,45 @@ R1 if 0 50
     }
 }
 
+/// With the oscillator above the signal the difference has a mirrored spectrum, which is no error of the
+/// symbols.
+#[test]
+fn a_mirrored_signal_keeps_its_symbols() {
+    for (oscillator, product) in
+        [("0.9g", "harmonic=1 harmonic2=-1"), ("1.1g", "harmonic=-1 harmonic2=1")]
+    {
+        let tables = tables(&format!(
+            "mirror
+Vrf rf 0 vmrf(amp=0.1 freq=1g filter=cos filcoef=0.5 rate=10meg bitstream=prbs7)
+Vlo lo 0 sin(0 1 {oscillator})
+B1 0 if i=0.02*v(rf)*v(lo)
+R1 if 0 50
+.env tones=1g {oscillator} nharms=1 1 intmodmax=2 env_step=25n env_stop=3u {product} out=if
+.end
+"
+        ));
+        assert!((value(&tables[3], "gain") - 0.5).abs() < 1e-6, "{oscillator}");
+        assert!(value(&tables[3], "evm") < 1e-3, "{oscillator}: {}", value(&tables[3], "evm"));
+    }
+}
+
+/// The first step has 100 periods of the carrier of `B1`, so that it is seen at the same phase again
+/// and again. The size and the carrier are in one expression, which no step can follow.
+#[test]
+fn a_carrier_does_not_hide_behind_a_long_step() {
+    let found = failure(
+        "hidden
+V1 b 0 sin(0 1 1g)
+R1 b 0 50
+B1 a 0 v=exp(-time/100u)*cos(2*pi*1g*time)
+R2 a 0 50
+.env tones=1g nharms=2 env_step=6.4u env_stop=128u
+.end
+",
+    );
+    assert!(matches!(found, PeriodicFailure::SignalTooFast { .. }), "{found:?}");
+}
+
 /// A signal at 0.99 times the carrier is neither; without a carrier there is nothing to follow.
 #[test]
 fn sources_beside_the_carrier_are_refused() {

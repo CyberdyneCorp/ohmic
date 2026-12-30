@@ -2,7 +2,7 @@
 
 use num_complex::Complex64;
 use ohmic_base::{PeriodicFailure, SimResult};
-use ohmic_device::{Circuit, EnvelopeRequest, Reference};
+use ohmic_device::{Circuit, EnvelopeRequest, Modulation, Reference};
 use ohmic_engine::toolkit::unknown_table;
 use ohmic_results::{ENVELOPE, Quantity, Run, TableInfo, Variable, outer_sweep_name};
 
@@ -78,6 +78,15 @@ fn spectrum(
     run.sink.end()
 }
 
+/// Whether the product has the carrier of the signal with a minus. A mixer whose oscillator is above
+/// the signal turns its spectrum round, which a receiver undoes.
+fn is_mirrored(request: &EnvelopeRequest, signal: &Modulation) -> bool {
+    let distance = |frequency: f64| (frequency - signal.frequency).abs();
+    let carriers = request.steady.tones.iter().zip(request.product);
+    let own = carriers.min_by(|a, b| distance(a.0.frequency).total_cmp(&distance(b.0.frequency)));
+    own.is_some_and(|(_, factor)| factor < 0)
+}
+
 fn summary(
     circuit: &Circuit,
     request: &EnvelopeRequest,
@@ -103,18 +112,23 @@ fn summary(
             add("acpr_lower", decibels(lower));
             add("acpr_upper", decibels(upper));
         }
-        let rest = Samples { values: &envelope[range.start..], ..part };
         let voltage;
+        let mut compared = envelope[range.start..].to_vec();
         let ideal = match &output.reference {
             None => None,
-            Some(Reference::Source(modulation)) => Some(Ideal::Source(modulation)),
+            Some(Reference::Source(modulation)) => {
+                if is_mirrored(request, modulation) {
+                    compared.iter_mut().for_each(|value| *value = value.conj());
+                }
+                Some(Ideal::Source(modulation))
+            }
             Some(Reference::Voltage { nodes, symbol }) => {
                 voltage = found.voltage(product, nodes.map(|node| node.index()));
                 Some(Ideal::Samples(Samples { values: &voltage[range.start..], ..part }, *symbol))
             }
         };
         if let Some(ideal) = ideal {
-            let quality = figures::quality(rest, &ideal);
+            let quality = figures::quality(Samples { values: &compared, ..part }, &ideal);
             let of = |value: fn(&figures::Quality) -> f64| quality.as_ref().map_or(f64::NAN, value);
             add("evm", of(|found| 100.0 * found.error));
             add("evm_peak", of(|found| 100.0 * found.peak));

@@ -258,6 +258,8 @@ fn modulated_sources() {
         "vmrf(freq=1g rate=1meg mod=qam)",
         "vmrf(freq=1g rate=1meg filter=boxcar)",
         "vmrf(freq=1g rate=1meg filter=cos filcoef=2)",
+        "vmrf(freq=1g rate=1meg filcoef=0.3)",
+        "vmrf(freq=1g rate=1meg filter=none filcoef=0.3)",
         "vmrf(freq=1g rate=1meg bitstream=0120b)",
         "vmrf(freq=1g rate=0)",
         "vmrf(freq=1g rate=1meg colour=red)",

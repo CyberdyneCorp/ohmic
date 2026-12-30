@@ -17,8 +17,9 @@ const PROBES: usize = 8;
 const OFFSET: f64 = 0.381_966;
 /// Shares of the period of a carrier at which its signal is looked at.
 const PHASES: [f64; 2] = [0.137, 0.393];
-/// Shares of a step at which a signal is looked at.
-const PLACES: [f64; 4] = [0.07, 0.36, 0.64, 0.93];
+/// Shares of a step at which a signal is looked at. A step may last many periods of a source that is
+/// no signal at all, so these are no simple fractions: it would show the same value at each.
+const PLACES: [f64; 4] = [0.070_710_678, 0.361_803_399, 0.641_592_654, 0.927_182_818];
 /// How far the last of these may lie from the parabola through the others, as a share of the
 /// largest value.
 const SMOOTH: f64 = 0.02;

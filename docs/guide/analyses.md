@@ -511,7 +511,7 @@ R2 out 0 50
 | `env_step` | The time between two results. It is also the longest step; shorter ones are taken where the envelope bends |
 | `env_stop` | The end |
 | `points=`, `iterations` | As in `.hb` |
-| `harmonic`, `harmonic2` | The results are about the product `harmonic f1 + harmonic2 f2` |
+| `harmonic`, `harmonic2` | The results are about the product `harmonic f1 + harmonic2 f2`, which has to lie above zero. If the carrier of the signal has a minus in it, the spectrum is mirrored, which `evm` allows for |
 | `from`, `window` | The spectrum and the single values leave out what is before `from`. The window is that of Hann, or none with `rect` |
 | `out`, `load` | The voltage for the single values, and the resistance that makes a power of it |
 | `channel`, `spacing` | The width of the channel around the carrier, and the distance to the middle of its neighbours. With one `vmrf` source both are the width of its spectrum: the symbol rate times 1 plus the roll-off |
@@ -549,7 +549,11 @@ There are four tables. An amplitude is a complex number `a`, and the voltage is 
 
 - Before the comparison, a signal with the filter `rcos` goes through the same filter once more, as in a receiver. The others are taken as they are.
   Symbols that would need times outside of the results are left out: 4 at the end for the delay, and with `rcos` 16 more at each end. Fewer than 4 symbols give no `evm`.
-- The pulses of `vmrf` end after 32 symbols on each side. So the neighbouring channels of a perfect amplifier are not empty but lie at about -65 dB.
+- The pulses of `vmrf` end after 32 symbols on each side. So the neighbouring channels of a perfect amplifier are not empty but lie at about -60 dB, and at -50 dB
+  with a roll-off of 0.1. A short part of the signal has wide lines, which add to this: with only 64 symbols they lie at about -45 dB. Follow more symbols, or use `window=rect`
+  from `from` to `env_stop` over whole periods of the bits.
+- Everything but the envelopes themselves comes from the results, `env_step` apart. What changes faster than `1/(2 env_step)` shows at a wrong frequency and in `pout`, so
+  take at least two steps for each period of the fastest signal, and four for each symbol.
 - The time steps have the relative tolerance `reltol`, and the spectrum lies above an error of about that size. For neighbours below -60 dB, use a smaller one.
 - The first state is the steady one with the signals as they are at time zero.
 - A source that follows none of the `tones` and changes much within a period of the carrier is an error, as are circuits that oscillate by themselves, transmission lines, `trnoise`,

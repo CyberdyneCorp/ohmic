@@ -16,6 +16,9 @@ const MOST_DELAY: f64 = 4.0;
 const DELAY_STEPS: usize = 16;
 /// Halvings of these steps that follow, each by the golden section.
 const REFINEMENTS: usize = 40;
+/// A smaller gain of the error is rounding. Where symbols hold, many delays fit as well, and the
+/// shortest counts.
+const NOTICEABLE: f64 = 1e-8;
 const GOLDEN: f64 = 0.618_033_988_749_895;
 /// Fewest symbols that say something about the error.
 const FEWEST_SYMBOLS: usize = 4;
@@ -148,11 +151,11 @@ impl Ideal<'_> {
         }
     }
 
-    /// The middle of the first symbol.
+    /// The middle of the first symbol. Those of a voltage are at time zero and so on.
     fn first(&self) -> f64 {
         match self {
             Self::Source(modulation) => modulation.delay + 0.5 * modulation.symbol,
-            Self::Samples(samples, _) => samples.start,
+            Self::Samples(..) => 0.0,
         }
     }
 
@@ -196,7 +199,7 @@ pub(super) fn quality(samples: Samples<'_>, ideal: &Ideal<'_>) -> Option<Quality
     };
     let steps = MOST_DELAY as usize * DELAY_STEPS;
     let step = symbol / DELAY_STEPS as f64;
-    let better = |a: Quality, b: Quality| if b.error < a.error { b } else { a };
+    let better = |a: Quality, b: Quality| if b.error < a.error - NOTICEABLE { b } else { a };
     let mut best = (0..=steps).map(|k| compare(k as f64 * step)).reduce(better)?;
     let (mut from, mut to) = ((best.delay - step).max(0.0), best.delay + step);
     for _ in 0..REFINEMENTS {
@@ -364,5 +367,37 @@ mod tests {
         assert!((found.error - 0.1 / 2.0_f64.sqrt()).abs() < 2e-3, "{found:?}");
         let itself = quality(samples, &Ideal::Samples(samples, 1.0)).unwrap();
         assert!(itself.error < 1e-9 && itself.delay < 1e-9, "{itself:?}");
+    }
+
+    /// Rounding would choose any place within a symbol that holds.
+    #[test]
+    fn the_shortest_of_equal_delays_counts() {
+        let source = source(PulseFilter::Hold);
+        let signal = wave(1000, |n| {
+            let [i, q] = source.envelope(n / 16.0);
+            Complex64::new(i, q) * (1.0 + 1e-12 * (7.0 * n).sin())
+        });
+        let samples = Samples { values: &signal, step: 1.0 / 16.0, start: 0.0 };
+        let found = quality(samples, &Ideal::Source(&source)).unwrap();
+        assert!(found.delay.abs() < f64::EPSILON && found.error < 1e-9, "{found:?}");
+    }
+
+    /// Symbols of a voltage are at whole multiples of their length, wherever the samples begin.
+    #[test]
+    fn symbols_of_a_voltage_count_from_time_zero() {
+        let source = source(PulseFilter::Cosine(0.4));
+        let ideal = wave(1000, |n| {
+            let [i, q] = source.envelope((n + 6.0) / 16.0 + 0.5);
+            Complex64::new(i, q)
+        });
+        // Wrong everywhere but close to the symbols.
+        let actual: Vec<Complex64> = ideal
+            .iter()
+            .enumerate()
+            .map(|(n, value)| if (3..14).contains(&((n + 6) % 16)) { value + 0.3 } else { *value })
+            .collect();
+        let samples = |values| Samples { values, step: 1.0 / 16.0, start: 6.0 / 16.0 };
+        let found = quality(samples(&actual), &Ideal::Samples(samples(&ideal), 1.0)).unwrap();
+        assert!(found.error < 1e-9, "{found:?}");
     }
 }

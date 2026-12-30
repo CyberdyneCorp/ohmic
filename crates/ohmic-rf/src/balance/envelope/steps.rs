@@ -182,9 +182,8 @@ impl<'b, 'a> Stepper<'b, 'a> {
             while step >= ahead && signal.rough(&mut witness, [time, time + step]).is_some() {
                 step *= 0.5;
             }
-            if step < ahead
-                && let Some(row) = signal.rough(&mut witness, [time, time + ahead])
-            {
+            // Looked at over many periods alone, a carrier can seem to stand still.
+            if let Some(row) = signal.rough(&mut witness, [time, time + ahead]) {
                 return Err(too_fast(self.balance.circuit.circuit(), row, time).into());
             }
         }

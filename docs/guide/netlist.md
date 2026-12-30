@@ -410,7 +410,7 @@ without a step for each period of the carrier.
 | `phase` | The phase of the carrier in degrees |
 | `mod` | `bpsk` has one bit in each symbol, `qpsk`, the default, two: the first in phase, the second in quadrature. A 1 is positive |
 | `filter` | The shape of the pulses: `none` holds each symbol, `cos` is a raised cosine, `rcos` its root, and `gauss` a filter of Gauss |
-| `filcoef` | The roll-off of `cos` and `rcos`, from 0 to 1 (0.35), or the bandwidth of `gauss` times the length of a symbol (0.3) |
+| `filcoef` | The roll-off of `cos` and `rcos`, above 0 and at most 1 (0.35), or the bandwidth of `gauss` times the length of a symbol, from 0.1 to 10 (0.3) |
 | `bitstream` | The bits, which repeat: `1011b`, `2fh`, or `prbs7`, `prbs9`, `prbs11` or `prbs15` (`prbs9`), a sequence that repeats after `2^n - 1` bits |
 | `td` | A delay |
 

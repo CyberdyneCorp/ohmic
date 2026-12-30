@@ -600,6 +600,7 @@ fn an_envelope_analysis_refuses_what_does_not_fit() {
         (format!("{good} colour=1"), code::BAD_COMMAND, ".env"),
         (format!("{good} out=out signal=R1"), code::BAD_REFERENCE, "R1"),
         (format!("{good} harmonic=6"), code::BAD_VALUE, ".env"),
+        (format!("{good} harmonic=-1"), code::BAD_VALUE, ".env"),
         (format!("{good} load=50"), code::BAD_VALUE, ".env"),
         (format!("{good} out=out ref=in"), code::BAD_VALUE, ".env"),
         (format!("{good} out=out ref=in rate=1meg signal=V1"), code::BAD_VALUE, ".env"),
