@@ -329,7 +329,7 @@ Vtest fb out sin(0 20m {f})
 ```
 
 At 5 kHz the sine comes back 1.01<!-- = gain --> times as large, 68.8 degrees<!-- = margin --> away from -180. The average has 1.02 and
-68.6 degrees. At 10 kHz both ways give 0.47<!-- = gain with .param f=10k -->. The feedback converter has 14 bits here, with gains that fit, because the sine is only
+68.6 degrees. At 10 kHz it measures 0.48<!-- = gain with .param f=10k -->, and the average has 0.47. The feedback converter has 14 bits here, with gains that fit, because the sine is only
 as large as three steps of the one with 10 bits.
 
 ## Steps that are too coarse
