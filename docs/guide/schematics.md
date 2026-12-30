@@ -164,18 +164,19 @@ A drawing from somebody else is read like any other netlist from them: it can in
 - **Nine drawings of our own**, written by `tools/draw_kicad.py`, have every kind of transistor, source, switch, line and other part of the symbol editor, and every kind of
   connection, in the formats of KiCad 7, 8 and 9. Their netlists are the same. HiSIM_HV 1 is left out, because Ohmic has only version 2.
 
-The numbers are compared with ngspice 47, for the same netlist in both programs and 1 % of the range of each signal:
+All 18 demos for the simulation run in Ohmic. The numbers are compared with ngspice 47, for the same netlist in both programs and 1 % of the range of each signal:
 
 | Drawings | Result |
 | --- | --- |
-| Nine of our own, 400 signals | Within 0.15 %, but for the supply current at an operating point with bipolar transistors that are off, 21 pA here and 24 pA there |
+| Nine of our own, 348 signals | Within 0.15 %, but for the supply current at an operating point with bipolar transistors that are off, 21 pA here and 24 pA there |
 | Demos `a-multi`, `generic_opamp_bip`, `ibis`, `laser_driver`, `mainsheet`, `mult_vca810`, `pspice`, `rectifier`, `sallen_key` | Agree |
 | `buck_conv` | Agrees with `reltol=1e-5` |
+| `Q17ng` | Agrees but for 24 currents that are zero in Ohmic and below 0.2 nA in ngspice. It has the netlist of Ohmic, since that of KiCad does not run, and takes 50 s |
 | `v_i_sources` | Agrees but for six sources of random noise |
 | `up-down-c`, `smps-com` | Agree but for short pulses of current and digital edges, which are a little earlier or later |
 | `power_supply` | Agrees but for currents and voltages of leakage, below 4 mA for an instant and 15 µV |
 | `Class-D`, `royer1` | Oscillate by themselves, so that their edges drift apart |
-| `hv_converter` | 17 % in the currents of the gate, because of [`exp()` in ngspice](differences-from-ngspice.md#different-results). It takes more than a minute |
+| `hv_converter` | 17 % in the currents of the gate, because of [`exp()` in ngspice](differences-from-ngspice.md#different-results). With the same function in both, 0.013 %. The whole demo of 120 ms takes 16 minutes, and the comparison has its first 2 ms |
 
 For `ibis`, KiCad makes models of its own from the IBIS file and exports their names. This netlist runs in Ohmic only on a computer where KiCad has just simulated the drawing. `ohmic run ibis.kicad_sch` reads
 the IBIS file itself instead.
