@@ -10,6 +10,7 @@ R5 VCC /_RESET 1k
 R6 GND /mid 1k
 R7 /one5 /vin 1k
 R8 /a/b_c /vin 1k
+R9 /first/NC /vin 1k
 R20 /one4 /vin 1k
 R21 /one6 /vin 1k
 R22 /one.DP /vin 1k

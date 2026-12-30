@@ -361,6 +361,9 @@ def sheets(folder):
     # Marks for signs in names, and a pin that stays open.
     resistor(root, "R8", 25, 5, "a{slash}b c", "vin")
     root.no_connect(grid(25), grid(5))
+    # A wire that goes on behind the pin of a sheet.
+    root.wire((grid(18), grid(26)), (grid(23), grid(26)))
+    resistor(root, "R9", 23, 26, None, "vin")
     root.text(".param r=1\n.options reltol=1e-4", 30, 200)
     root.text("Just a note", 30, 205)
     root.text(".op", 30, 210)

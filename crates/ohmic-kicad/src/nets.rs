@@ -230,6 +230,15 @@ fn is_on(at: Point, [start, end]: Segment) -> bool {
         && area(at.x - start.x, end.y - start.y, at.y - start.y, end.x - start.x)
 }
 
+/// The node at a point, joined with the lines that go through it.
+fn joined(layer: &mut Layer<'_>, at: Point, nets: &mut Nets) -> Node {
+    let node = layer.node(at, &mut nets.sets);
+    for line in layer.through(at, &mut nets.work) {
+        nets.sets.join(node, line);
+    }
+    node
+}
+
 /// Connects one sheet.
 struct Wiring<'n, 's> {
     nets: &'n mut Nets,
@@ -447,19 +456,28 @@ impl Wiring<'_, '_> {
         }
     }
 
+    /// The node of a label or the pin of a sheet, which also connect to the middle of a wire.
+    fn wire_node(&mut self, at: Point) -> Node {
+        joined(&mut self.wires, at, self.nets)
+    }
+
+    fn bus_node(&mut self, at: Point) -> Node {
+        joined(&mut self.buses, at, self.nets)
+    }
+
     fn sheet_pins(&mut self, variables: &HashMap<String, String>) {
         for sheet in &self.sheet.sheets {
             let mut ports = HashMap::new();
             for (text, at) in &sheet.pins {
                 let text = names::plain(text, variables);
                 let port = if let Some(bus) = names::bus(&text, self.aliases) {
-                    let node = self.buses.node(*at, &mut self.nets.sets);
+                    let node = self.bus_node(*at);
                     let signals = bus.nodes(|name| self.named(name));
                     let (text, depth) = (text.clone(), self.instance.depth);
                     self.nets.unlabelled.push(Unlabelled { node, text, signals, depth });
                     Port::Bus(node)
                 } else {
-                    let node = self.wires.node(*at, &mut self.nets.sets);
+                    let node = self.wire_node(*at);
                     let name = format!("{}{}/{text}", self.instance.path, sheet.name);
                     self.candidate(node, Strength::SheetPin, LabelKind::Hierarchical, name);
                     Port::Net(node)
@@ -485,10 +503,7 @@ impl Wiring<'_, '_> {
                 }
                 continue;
             }
-            let node = self.wires.node(label.at, &mut self.nets.sets);
-            for line in self.wires.through(label.at, &mut self.nets.work) {
-                self.nets.sets.join(node, line);
-            }
+            let node = self.wire_node(label.at);
             let name = self.label_node(label.kind, &text);
             self.nets.sets.join(node, name);
             if let Some(Port::Net(outside)) = port {
@@ -498,10 +513,7 @@ impl Wiring<'_, '_> {
     }
 
     fn bus_label(&mut self, kind: LabelKind, bus: &Bus, at: Point, port: Option<Port>) {
-        let node = self.buses.node(at, &mut self.nets.sets);
-        for line in self.buses.through(at, &mut self.nets.work) {
-            self.nets.sets.join(node, line);
-        }
+        let node = self.bus_node(at);
         let mut all = vec![node];
         self.nets.labelled.push(node);
         if let Some(Port::Bus(outside)) = port {
