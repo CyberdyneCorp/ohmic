@@ -52,8 +52,12 @@ impl<'f> Folder<'f> {
             }
         }
         let error = errors.first().cloned().unwrap_or_default();
-        Err(trouble(format!("the library `{name}` cannot be read: {error}"))
-            .with_help("the path begins at the folder of the drawing, or at `SPICE_LIB_DIR`"))
+        let help = if name.starts_with("${KICAD") {
+            "set this variable to the folder with the symbols of KiCad"
+        } else {
+            "the path begins at the folder of the drawing, or at `SPICE_LIB_DIR`"
+        };
+        Err(trouble(format!("the library `{name}` cannot be read: {error}")).with_help(help))
     }
 
     /// The paths that a name can mean, the first one that exists counts.

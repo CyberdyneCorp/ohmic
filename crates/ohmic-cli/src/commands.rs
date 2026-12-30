@@ -246,6 +246,14 @@ fn require_terminal() -> Result<(), Failure> {
 }
 
 pub(crate) fn tui(deck: Option<&Path>) -> Result<u8, Failure> {
+    if let Some(path) = deck.filter(|path| ohmic_session::schematic::is_schematic(path)) {
+        let path = path.display();
+        let message = format!(
+            "`{path}` is a drawing, and the terminal interface edits netlists; \
+             `ohmic netlist {path} -o board.cir` writes one"
+        );
+        return Err(Failure::usage(message));
+    }
     // Reading the file first gives a plain message instead of an empty screen.
     let document = ohmic_tui::Document::open(deck)
         .map_err(|error| unreadable(deck.unwrap_or(Path::new("")), &error))?;

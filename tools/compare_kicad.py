@@ -22,6 +22,8 @@ Some differences are known and right, and are not reported:
 - Ohmic writes `_` for the signs `=;{}'"` in a net, which KiCad leaves as they are.
 - KiCad writes `Q1.BC547` for a model whose library it cannot read, and `U1.CHIP` for a pin of an IBIS file. These parts are
   counted, but not compared.
+- KiCad writes a line even for a symbol without a model. Ohmic stops there, and only the nets are compared.
+- What follows `;` in a value, such as `47R;1W`, is a comment for ngspice, and Ohmic leaves it out.
 - A source whose value shows its parameters, `${SIM.PARAMS}`, has them twice.
 """
 
@@ -157,6 +159,8 @@ def netlist(text, folder):
             # KiCad forgets the name of the source that the next line, a switch, refers to.
             line = next((word for word in lines[index + 1].split() if word.startswith("V__")), "?") + " " + line
         # KiCad's symbol shows the parameters of the source as its value.
+        if line[0].isalpha():
+            line = line.partition(";")[0]
         found = words(re.sub(r"\bDC (ac=\S+)(?= AC\b)", "", line))
         if line[0] in "SsWw" and found[-1] in ("1", "on"):
             found.pop()
@@ -258,8 +262,12 @@ class Programs:
             (kicad, trouble), (ohmic, messages) = self.exported(path, kind), self.own(path, *options)
             if kicad is None:
                 return "KICAD FAILS", "", trouble.splitlines()[-2:]
+            errors = [line for line in messages.splitlines() if line.startswith("error")] if ohmic is None else []
+            if errors and all(line.startswith("error[E1506]") for line in errors):
+                summary.append(f"{len(errors)} symbols without a model")
+                continue
             if ohmic is None:
-                lines += [f"{kind}: Ohmic stops", *(line for line in messages.splitlines() if line.startswith("error"))]
+                lines += [f"{kind}: Ohmic stops", *errors]
                 is_different = True
                 continue
             found = differences(kicad, ohmic) if differences else netlist_differences(kicad, ohmic, path.resolve().parent)
