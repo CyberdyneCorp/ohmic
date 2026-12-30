@@ -1,0 +1,101 @@
+`timescale 1ns/1ps
+`include "constants.vams"
+`include "disciplines.vams"
+`include "pll_cp_intn.vams"
+
+// Lets the PLL lock, changes the reference by one percent, and compares frequency, voltage and phase with the
+// theory. It has no ports: the netlist only places it. After an $error the run fails, and `ohmic run` ends with
+// exit code 1
+module tb_pll_cp_intn;
+    parameter integer DIV_N    = 10;
+    parameter real    F_REF    = 10.0M;
+    parameter real    STEP     = 1.01;      // The factor by which the reference changes
+    parameter real    T_SETTLE = 100.0u;    // Time to settle, before and after that
+    parameter real    F_FREE   = 80.0M;     // The VCO at 1.65 V
+    parameter real    K_VCO    = 20.0M;
+    parameter real    I_CP     = 100.0u;
+    parameter real    T_RST    = 2.0;       // In ns
+    parameter real    R_LP     = 10.0k;
+    parameter real    C1_LP    = 1.0n;
+    parameter real    C2_LP    = 100.0p;
+    parameter real    R_LEAK   = 1.0G;
+    parameter real    LOCK_TOL   = 0.001;   // Of the mean frequency over one period of the reference
+    parameter real    LOCK_PHASE = 0.01;    // Largest phase error in periods of the reference
+    parameter integer LOCK_COUNT = 20;      // So many periods in a row have to meet both
+    parameter integer TRACE      = 1;       // 1 writes each period of the divided clock into pll_trace.csv
+
+    electrical vctrl, gnd;
+    ground gnd;
+    reg ref_clk, rst_n, locked;
+    wire out_clk;
+
+    real f_ref, f_out, t_fb, t_ref, t_step, v_expected, skew;
+    integer lock_cnt, failures, fd;
+
+    pll_cp_intn #(.DIV_N(DIV_N), .f_free(F_FREE), .k_vco(K_VCO), .i_cp(I_CP), .t_rst(T_RST), .r_lp(R_LP), .c1_lp(C1_LP),
+        .c2_lp(C2_LP), .r_leak(R_LEAK)) dut (.ref_clk(ref_clk), .rst_n(rst_n), .out_clk(out_clk), .vctrl(vctrl), .gnd(gnd));
+
+    initial begin
+        ref_clk = 1'b0;
+        #1 forever #(0.5e9 / f_ref) ref_clk = ~ref_clk;
+    end
+    always @(posedge ref_clk) t_ref = $abstime;
+
+    // Once in each period of the divided clock: the mean frequency since the last one, and the phase error.
+    // One period that misses a limit ends the lock, so a loop that only passes by does not count
+    always @(posedge dut.fb_clk) begin
+        f_out = DIV_N / ($abstime - t_fb);
+        t_fb  = $abstime;
+        skew  = $abstime - t_ref;
+        if (skew > 0.5 / f_ref) skew = skew - 1.0 / f_ref;
+        if (abs(f_out / (DIV_N * f_ref) - 1.0) <= LOCK_TOL && abs(skew) * f_ref <= LOCK_PHASE)
+            lock_cnt = lock_cnt + 1;
+        else begin
+            lock_cnt = 0;
+            locked = 1'b0;
+        end
+        if (!locked && lock_cnt >= LOCK_COUNT) begin
+            locked = 1'b1;
+            $display("locked %.2f us after the step: vctrl = %.4f V, f_out = %.4f MHz",
+                     ($abstime - t_step) * 1.0e6, V(vctrl, gnd), f_out / 1.0e6);
+        end
+        if (TRACE)
+            $fdisplay(fd, "%e,%f,%f,%f,%0d", $abstime, V(vctrl, gnd), f_out / 1.0e6, skew * 1.0e9, locked);
+    end
+
+    // Waits, then compares with the theory
+    task settle(input real f_new);
+        begin
+            f_ref = f_new;
+            t_step = $abstime;
+            locked = 1'b0;
+            lock_cnt = 0;
+            #(T_SETTLE * 1.0e9);
+            v_expected = 1.65 + (DIV_N * f_ref - F_FREE) / K_VCO;
+            @(posedge dut.fb_clk) #1;
+            $display("f_out = %.4f MHz, vctrl = %.4f V (expected %.4f V), phase error %.3f ns",
+                     f_out / 1.0e6, V(vctrl, gnd), v_expected, skew * 1.0e9);
+            if (!locked) failures = failures + 1;
+            if (abs(f_out / (DIV_N * f_ref) - 1.0) > 1.0e-4) failures = failures + 1;
+            if (abs(V(vctrl, gnd) - v_expected) > 0.01) failures = failures + 1;
+            if (abs(skew) > 0.2n) failures = failures + 1;
+        end
+    endtask
+
+    initial begin
+        rst_n = 0; locked = 0;
+        failures = 0; lock_cnt = 0; t_fb = 0.0; t_ref = 0.0; f_out = 0.0; skew = 0.0;
+        f_ref = F_REF;
+        if (TRACE) begin
+            fd = $fopen("pll_trace.csv", "w");
+            $fdisplay(fd, "time_s,vctrl_v,f_out_mhz,phase_error_ns,locked");
+        end
+        #200 rst_n = 1;
+        settle(F_REF);
+        settle(STEP * F_REF);
+        if (TRACE) $fclose(fd);
+        if (failures == 0) $display("PASS");
+        else $error("%0d of 8 checks failed", failures);
+        $finish;
+    end
+endmodule

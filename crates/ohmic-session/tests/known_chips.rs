@@ -1,5 +1,5 @@
-//! The timer 555, the op-amp 741 and the SAR converter of the examples do what the formulas of their
-//! circuits say, and a fault in one of the models does not stay hidden.
+//! The timer 555, the op-amp 741, the SAR converter and the PLL of the examples do what the formulas of
+//! their circuits say, and a fault in one of the models does not stay hidden.
 
 #![allow(clippy::unwrap_used, clippy::panic, reason = "a test fails by panicking")]
 
@@ -18,6 +18,8 @@ const BENCH: &str = include_str!("../../../examples/tb_timer555_ams.vams");
 const OPAMP: &str = include_str!("../../../examples/opamp741.va");
 const CONVERTER: &str = include_str!("../../../examples/sar_adc_10b.vams");
 const CONVERTER_BENCH: &str = include_str!("../../../examples/tb_sar_adc_10b.vams");
+const PLL: &str = include_str!("../../../examples/pll_cp_intn.vams");
+const PLL_BENCH: &str = include_str!("../../../examples/tb_pll_cp_intn.vams");
 
 const ASTABLE: &str = include_str!("../../../examples/timer555_astable.cir");
 const ONE_SHOT: &str = include_str!("../../../examples/timer555_oneshot.cir");
@@ -28,6 +30,7 @@ const AMPLIFIER: &str = include_str!("../../../examples/opamp741_amplifier.cir")
 const RECOVERY: &str = include_str!("../../../examples/opamp741_recovery.cir");
 const OPEN_LOOP: &str = include_str!("../../../examples/opamp741_open_loop.cir");
 const CONVERTER_DECK: &str = include_str!("../../../examples/sar_adc_10b.cir");
+const PLL_DECK: &str = include_str!("../../../examples/pll_cp_intn.cir");
 
 /// Files in memory.
 #[derive(Debug)]
@@ -51,13 +54,14 @@ struct Models {
     mixed_timer: String,
     opamp: String,
     converter: String,
+    pll: String,
 }
 
 impl Models {
     fn right() -> Self {
-        let models = [TIMER, MIXED_TIMER, OPAMP, CONVERTER].map(str::to_owned);
-        let [timer, mixed_timer, opamp, converter] = models;
-        Self { timer, mixed_timer, opamp, converter }
+        let models = [TIMER, MIXED_TIMER, OPAMP, CONVERTER, PLL].map(str::to_owned);
+        let [timer, mixed_timer, opamp, converter, pll] = models;
+        Self { timer, mixed_timer, opamp, converter, pll }
     }
 
     fn run(&self, deck: &str) -> Vec<AnalysisOutcome> {
@@ -68,6 +72,8 @@ impl Models {
             ("timer555_ams.vams", &self.mixed_timer),
             ("tb_timer555_ams.vams", BENCH),
             ("opamp741.va", &self.opamp),
+            ("pll_cp_intn.vams", &self.pll),
+            ("tb_pll_cp_intn.vams", PLL_BENCH),
         ];
         let files = files.map(|(name, text)| (PathBuf::from(name), text.to_owned()));
         let context =
@@ -517,4 +523,265 @@ fn faults_of_the_converter_are_found() {
         let report = check_converter(&models, row);
         assert!(!report.is_empty(), "{to} is not found by {row}");
     }
+}
+
+/// The filter of the PLL in most tests. It settles five times faster than that of the example, as the first
+/// capacitor is smaller.
+const FAST: &str = "C1_LP=200p C2_LP=20p";
+/// The same loop around a VCO of 40 instead of 100 MHz, which needs fewer time steps. The gain of the VCO over the
+/// divider stays, and so do all voltages.
+const SLOW_VCO: &str = "DIV_N=4 F_FREE=32meg K_VCO=8meg";
+// The reference, the divider, the current of the pump and the gain of the VCO, in Hz/V.
+const REFERENCE: f64 = 10e6;
+const DIVIDER: f64 = 4.0;
+const PUMP: f64 = 100e-6;
+const GAIN: f64 = 8e6;
+
+/// What the test bench of the PLL reports before and after the step of its reference.
+struct Lock {
+    /// Frequency in MHz, control voltage in V and phase error in ns.
+    settled: Vec<[f64; 3]>,
+    /// The times from the steps to the locks, in us.
+    times: Vec<f64>,
+    has_passed: bool,
+    /// Time, control voltage and voltage of the first capacitor.
+    waves: [Vec<f64>; 3],
+}
+
+impl Lock {
+    fn run(models: &Models, parameters: &str) -> Self {
+        let place = "N1 tb_pll_cp_intn";
+        let deck =
+            faulty(PLL_DECK, &format!("{place}\n"), &format!("{place} TRACE=0 {parameters}\n"));
+        let [outcome] = &models.run(&deck)[..] else { panic!("one analysis") };
+        assert!(outcome.error.is_none(), "{:?}", outcome.error);
+        let has_passed = outcome.texts.iter().any(|text| text.contains("PASS"));
+        let has_failed = outcome.warnings.iter().any(|warning| warning.is_failure());
+        assert!(has_passed != has_failed, "{:?}", outcome.warnings);
+        let after = |text: &str, name: &str| -> Option<f64> {
+            text.split_once(name)?.1.split_whitespace().next()?.parse().ok()
+        };
+        let settled = |text: &String| {
+            let names = ["f_out = ", "vctrl = ", "phase error "].map(|name| after(text, name));
+            let [Some(frequency), Some(voltage), Some(error)] = names else { return None };
+            Some([frequency, voltage, error])
+        };
+        let table = &outcome.tables[0];
+        let column = |name: &str| {
+            let is_wanted = |variable: &ohmic_results::Variable| variable.name == name;
+            table.columns[table.info.variables.iter().position(is_wanted).unwrap()].clone()
+        };
+        Self {
+            settled: outcome.texts.iter().filter_map(settled).collect(),
+            times: outcome.texts.iter().filter_map(|text| after(text, "locked ")).collect(),
+            has_passed,
+            waves: ["time", "v(n1#vctrl)", "v(n1#dut.n_lp)"].map(column),
+        }
+    }
+
+    /// The course of the voltage at the first capacitor after a step of the reference by 1 %, as a share of its
+    /// whole change. The bench waits for `settle` seconds, and the first edge at the new rate comes 301 ns later.
+    fn response(&self, settle: f64, change: f64) -> Vec<[f64; 2]> {
+        let [times, _, voltages] = &self.waves;
+        let start = times.partition_point(|time| *time < settle + 301e-9);
+        let (begin, from) = (times[start], voltages[start]);
+        let points = times[start..].iter().zip(&voltages[start..]);
+        points.map(|(time, voltage)| [time - begin, (voltage - from) / change]).collect()
+    }
+}
+
+const PLL_ROWS: [&str; 4] = ["lock", "divider", "out of range", "leakage"];
+
+/// One row of the table for the PLL.
+fn check_pll(models: &Models, row: &str) -> Vec<String> {
+    let mut report = Report::default();
+    let run = |parameters: &str| Lock::run(models, &format!("{FAST} {parameters}"));
+    let mut settled = |found: &Lock, error: Option<f64>| {
+        for (step, (values, expected)) in
+            found.settled.iter().zip([[100.0, 2.65], [101.0, 2.7]]).enumerate()
+        {
+            report.check(&format!("{row} {step}: frequency"), values[0], expected[0], 1e-4);
+            report.check(&format!("{row} {step}: voltage"), values[1], expected[1], 4e-3);
+            let error = error.map_or(0.0, |error| error * expected[1]);
+            let tolerance = if error == 0.0 { 0.05 } else { 0.02 };
+            report.check(&format!("{row} {step}: phase error"), values[2], error, tolerance);
+        }
+        report.check(&format!("{row}: steps"), found.settled.len() as f64, 2.0, 0.0);
+        report.check(&format!("{row}: pass"), found.has_passed.into(), error.is_none().into(), 0.0);
+    };
+    match row {
+        "lock" => settled(&run("T_SETTLE=20u"), None),
+        // Twice the current makes up for the divider.
+        "divider" => settled(&run("T_SETTLE=20u DIV_N=20 F_REF=5meg I_CP=200u"), None),
+        // The pump makes up for the leakage in each period: 1 uA per volt over 100 uA, of 100 ns.
+        "leakage" => settled(&run("T_SETTLE=20u R_LEAK=1meg"), Some(1.0)),
+        "out of range" => {
+            let found = run("T_SETTLE=15u F_REF=12meg");
+            report.check("out of range: pass", found.has_passed.into(), 0.0, 0.0);
+            report.check("out of range: locks", found.times.len() as f64, 0.0, 0.0);
+            report.check("out of range: end", *found.waves[0].last().unwrap(), 30.3e-6, 0.01);
+            let highest = found.waves[1].iter().copied().fold(0.0, f64::max);
+            report.check("out of range: voltage", highest, 3.275, 0.0076);
+            for values in found.settled {
+                report.check("out of range: frequency", values[0], 113.0, 3e-3);
+            }
+        }
+        other => panic!("{other}"),
+    }
+    report.0
+}
+
+#[test]
+fn the_pll_does_what_the_table_says() {
+    for row in PLL_ROWS {
+        assert_eq!(check_pll(&Models::right(), row), [""; 0]);
+    }
+}
+
+#[test]
+fn faults_of_the_pll_are_found() {
+    let faults = [
+        // The detector is never reset, and both currents stay on.
+        ("(up & dn) | !rst_n", "!rst_n"),
+        ("<+ i_up - i_dn", "<+ i_dn - i_up"),
+        ("div_cnt >= DIV_N - 1", "div_cnt >= DIV_N"),
+        ("<+ i_up - i_dn", "<+ i_up - i_dn - 2u"),
+        ("V(vctrl, n_lp) / r_lp", "V(vctrl, n_lp)"),
+    ];
+    let has_passed = |pll: String| {
+        let models = Models { pll, ..Models::right() };
+        Lock::run(&models, &format!("{FAST} {SLOW_VCO} T_SETTLE=18u")).has_passed
+    };
+    assert!(has_passed(PLL.to_owned()));
+    for (from, to) in faults {
+        assert!(!has_passed(faulty(PLL, from, to)), "the bench does not find {to}");
+    }
+}
+
+/// The time step follows the phase of the VCO, so the model may leave out what other simulators need.
+#[test]
+fn the_pll_locks_without_a_bound_for_the_time_step() {
+    let bound = "$bound_step(0.1 / f_vco);";
+    let models = Models { pll: faulty(PLL, bound, ""), ..Models::right() };
+    let [with, without] = [&Models::right(), &models]
+        .map(|models| Lock::run(models, &format!("{FAST} {SLOW_VCO} T_SETTLE=18u")));
+    assert!(without.has_passed && with.settled == without.settled, "{:?}", without.settled);
+}
+
+/// The linear loop after a step of the reference by one percent: time, the phase error in periods, and the voltage
+/// of the first capacitor as a share of its whole change. The detector counts as a current that is
+/// proportional to the phase error at every time.
+fn linear_loop([r, c1, c2]: [f64; 3], stop: f64) -> Vec<[f64; 3]> {
+    let slope = |[phase, control, first]: [f64; 3]| {
+        let through = (control - first) / r;
+        [1.0 - GAIN / DIVIDER * control, (PUMP * phase - through) / c2, through / c1]
+    };
+    // The phase error in periods and the voltages, for a step of 1 Hz.
+    let mut state = [0.0; 3];
+    let step = 1e-9;
+    let count = (stop / step) as usize;
+    let mut course = Vec::with_capacity(count);
+    for index in 0..count {
+        let phase = 0.01 * REFERENCE * state[0];
+        course.push([index as f64 * step, phase, state[2] * GAIN / DIVIDER]);
+        let moved = |by: f64, slope: [f64; 3]| std::array::from_fn(|at| state[at] + by * slope[at]);
+        let a = slope(state);
+        let b = slope(moved(step / 2.0, a));
+        let c = slope(moved(step / 2.0, b));
+        let d = slope(moved(step, c));
+        state = std::array::from_fn(|at| {
+            state[at] + step / 6.0 * (a[at] + 2.0 * (b[at] + c[at]) + d[at])
+        });
+    }
+    course
+}
+
+/// The change of the control voltage for one percent of the reference.
+const CHANGE: f64 = 0.01 * REFERENCE * DIVIDER / GAIN;
+
+/// How high the voltage of the first capacitor goes beyond its new value, and when. Without the second
+/// capacitor these are `exp(-pi z / sqrt(1 - z^2))` and `pi / (w sqrt(1 - z^2))`, with the natural
+/// frequency `w = sqrt(I K / (N C))` and the damping `z = w R C / 2`.
+#[test]
+fn the_loop_has_the_natural_frequency_and_the_damping_of_the_formulas() {
+    let c1 = 200e-12;
+    let natural = (PUMP * GAIN / (DIVIDER * c1)).sqrt();
+    for r in [2.5e3, 5e3] {
+        let damping = natural * r * c1 / 2.0;
+        let root = (1.0 - damping * damping).sqrt();
+        let settle = if r < 3e3 { 40e-6 } else { 25e-6 };
+        let parameters = format!("{SLOW_VCO} R_LP={r} C1_LP={c1} C2_LP=1p T_SETTLE={settle}");
+        let found = Lock::run(&Models::right(), &parameters).response(settle, CHANGE);
+        let [time, height] = found
+            .into_iter()
+            .fold([0.0; 2], |top, point| if point[1] > top[1] { point } else { top });
+        let overshoot = (-std::f64::consts::PI * damping / root).exp();
+        let peak = std::f64::consts::PI / (natural * root);
+        assert!((height - 1.0 - overshoot).abs() < 0.01, "{r}: {height} and not 1 + {overshoot}");
+        assert!((time / peak - 1.0).abs() < 0.03, "{r}: {time} and not {peak}");
+    }
+}
+
+/// With both capacitors, the course stays within one percent of the step from the linear loop, and the lock comes
+/// within four periods of the reference of the time that this loop gives: 20 periods after the error is small enough
+/// for the bench.
+#[test]
+fn a_small_step_follows_the_linear_loop() {
+    let settle = 20e-6;
+    let found = Lock::run(&Models::right(), &format!("{FAST} {SLOW_VCO} T_SETTLE={settle}"));
+    let linear = linear_loop([10e3, 200e-12, 20e-12], settle);
+    let mut worst: f64 = 0.0;
+    for [time, value] in found.response(settle, CHANGE) {
+        if let Some([_, _, expected]) = linear.get((time / 1e-9).round() as usize) {
+            worst = worst.max((value - expected).abs());
+        }
+    }
+    assert!(worst < 0.01, "{worst}");
+
+    // The limits of the bench: 0.01 periods, and 0.001 for the frequency, which is the change of the phase over
+    // one period.
+    let period = 99;
+    let is_off = |at: usize| {
+        let phase = linear[at][1];
+        phase.abs() > 0.01 || (phase - linear[at - period][1]).abs() > 0.001
+    };
+    let last = (period..linear.len()).rev().find(|at| is_off(*at)).unwrap();
+    let expected = 0.301 + linear[last][0] * 1e6 + 20.0 / (1.01 * REFERENCE) * 1e6;
+    let time = found.times[1];
+    assert!((time - expected).abs() < 0.4, "locked after {time} us and not {expected} us");
+}
+
+/// Beyond `w^2 = w_ref^2 / (pi (w_ref R C + pi))` a loop that acts once in each period of the reference
+/// swings up, although the linear one is stable: F. M. Gardner, "Charge-Pump Phase-Lock Loops", IEEE
+/// Transactions on Communications 28 (1980). For this filter that is a gain of the VCO of 78 MHz/V.
+#[test]
+fn a_loop_that_is_too_fast_for_its_reference_does_not_settle() {
+    let (r, c1) = (10e3, 200e-12);
+    let reference = TAU * REFERENCE;
+    let square = reference * reference
+        / (std::f64::consts::PI * (reference * r * c1 + std::f64::consts::PI));
+    let limit = square * DIVIDER * c1 / PUMP;
+    assert!((limit / 78.04e6 - 1.0).abs() < 1e-3, "{limit}");
+    let error = |share: f64| {
+        let gain = share * limit;
+        let parameters =
+            format!("DIV_N=4 F_FREE=32meg K_VCO={gain} C1_LP={c1} C2_LP=1p T_SETTLE=12u");
+        Lock::run(&Models::right(), &parameters).settled[1][2].abs()
+    };
+    let [below, above] = [0.95, 1.1].map(error);
+    assert!(below < 0.02 && above > 0.5, "{below} ns below and {above} ns above");
+}
+
+/// In each period the pump puts back what the leakage has taken away, and the control voltage jumps by the charge
+/// over the second capacitor.
+#[test]
+fn a_leakage_makes_a_ripple() {
+    let found = Lock::run(&Models::right(), &format!("{FAST} {SLOW_VCO} T_SETTLE=20u R_LEAK=1meg"));
+    let [times, voltages, _] = &found.waves;
+    let last = &voltages[times.partition_point(|time| *time < 39.8e-6)..];
+    let [low, high] =
+        [f64::min, f64::max].map(|choose| last.iter().copied().reduce(choose).unwrap());
+    let charge = 2.7e-6 / (1.01 * REFERENCE);
+    let ripple = charge / 20e-12;
+    assert!(((high - low) / ripple - 1.0).abs() < 0.05, "{} and not {ripple}", high - low);
 }

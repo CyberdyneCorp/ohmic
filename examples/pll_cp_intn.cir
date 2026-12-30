@@ -1,0 +1,25 @@
+A test bench in Verilog-AMS checks a charge-pump PLL
+* tb_pll_cp_intn.vams has the reference, and places the PLL of pll_cp_intn.vams: a phase-frequency
+* detector and a divider in digital code, and a charge pump, a filter and a VCO in analog code.
+* The reference of 10 MHz times 10 is 100 MHz, which the VCO reaches at
+*   1.65 V + (100 MHz - 80 MHz) / 20 MHz/V = 2.65 V.
+* After 100 us the reference rises by 1 %, and the control voltage by 50 mV. The bench says PASS, or
+* fails the run, and writes each period into the file pll_trace.csv. $finish ends the analysis.
+*
+* Try, in this folder: ohmic run pll_cp_intn.cir
+* The file lies where the command runs. In the folder of the netlist that needs no permission,
+* elsewhere it needs `ohmic run --allow-write`.
+*
+* Add to N1:
+*   DIV_N=20 F_REF=5meg       the same output from a slower reference
+*   F_REF=12meg               out of the range of the VCO: no lock, and the run fails
+*   R_LP=100                  a filter without its resistor swings and does not settle
+*   R_LEAK=1meg               the pump makes up for the leakage in each period: a phase error of 2.7 ns
+*   C1_LP=200p C2_LP=20p T_SETTLE=15u      a faster loop
+
+.hdl "tb_pll_cp_intn.vams"
+N1 tb_pll_cp_intn
+
+.tran 100n 1m
+.save v(n1#vctrl) v(n1#dut.n_lp)
+.end
