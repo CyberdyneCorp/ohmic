@@ -24,3 +24,25 @@ source of `ibischk`, `s2ibis` or a simulator.
 The checks of `check.rs` are those that the standard names (what each type of model needs, names that exist, first and last rows without `NA`), and three about data
 that are allowed but wrong for a simulation: the current of a half and the clamps together must not fall while the voltage rises, tables of the pull-up have to count
 their voltage from the supply, and currents into the pin are positive.
+
+## The buffers
+
+`Behaviour` is a model in one corner, `Buffers` a batch of elements with the same one. A buffer is a device like any other: it reports the
+current into its nodes, its charge and their derivatives, and the engine integrates. [The guide](../../docs/guide/ibis.md) has the nodes and parameters.
+
+The current into the die is `Ku I_pu + Kd I_pd + I_clamps + C_comp dV/dt`. At the die, the package follows as a node and a branch of its own.
+
+- **Tables** (`curve.rs`, `waveform.rs`) are monotone cubic curves after Fritsch, Carlson and Butland (1980, 1984). Corners of straight lines would
+  force small steps, and other cubic curves overshoot.
+- **Shares** (`edges.rs`). At a waveform with the load `R` to `V`, the current of the die is known at each moment: `(V - v)/R` less those of the clamps
+  and the capacitances. Two waveforms give `Ku` and `Kd`, more give them by least squares (Muranyi, IBIS Summit of 9 February 2006; Ross, DesignCon IBIS
+  Summit of 30 January 2015). With one, `Kd = 1 - Ku`. Where the equations leave something open, the shares
+  add up to 1, and after that they stay near those of the moment before.
+- **Ends.** The tables and the end of a waveform differ a little. The first half that moves carries this difference at the start of the edge, and
+  the last one at its end, so the shares are exactly 0 and 1 at rest and nothing jumps.
+- **Time** (`shapes.rs`, `switching.rs`). A half remembers when its edge began. It asks the engine for steps in which a share changes by at most 4 %, and
+  for a point at each beginning. An input that crosses a threshold ends the step near that moment.
+- **Early edges** take over after their own delay, from the share that there is, with their shape made smaller to fit. Adding the shapes of both edges was tried first, but
+  outputs whose falling edge is slower than the rising one then came to rest beside the rails.
+
+`crates/ohmic-session/tests/buffers.rs` has the proof with `examples/ibis/io_cell.ibs`.

@@ -18,7 +18,7 @@ npm --prefix web run wasm
 ls web/src/wasm
 ```
 
-Copy two of these files next to your page: `ohmic_wasm.js` and `ohmic_wasm_bg.wasm`. The second one has 8.6 MB, or 3.4 MB when your
+Copy two of these files next to your page: `ohmic_wasm.js` and `ohmic_wasm_bg.wasm`. The second one has 8.9 MB, or 3.5 MB when your
 server compresses it with gzip.
 
 ## Functions

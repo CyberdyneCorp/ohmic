@@ -46,6 +46,7 @@ Dependencies point down only.
 | 3 | `ohmic-bsim` | BSIM1 to BSIM4 and BSIMSOI, on the parts that `ohmic_models::kit` shares |
 | 3 | `ohmic-tcad` | Devices simulated from their doping, as in CIDER: [design](../crates/ohmic-tcad/DESIGN.md). Diodes and bipolar transistors in one and two dimensions, and MOSFETs |
 | 4 | `ohmic-parasitics` | Resistors and capacitors of a layout from DSPF and SPEF, and their reduction |
+| 3 | `ohmic-ibis` | IBIS files of digital chips, and the buffers behind their pins: [design](../crates/ohmic-ibis/DESIGN.md) |
 | 4 | `ohmic-circuit` | Parameters, subcircuits, model lookup, compiled circuit |
 | 5 | `ohmic-engine` | Newton, integration, analyses |
 | 6 | `ohmic-rf` | Periodic steady state by shooting and by harmonic balance |
@@ -363,15 +364,16 @@ documents of its file formats and its programs are enough.
    Qucs-S would gain from it, too.
 
 *IBIS.* Makers of digital chips describe their pins with tables of currents and waveforms, not with transistors. Reflections, crosstalk and ringing on a board
-need them. The specification is public. ngspice does not read these files.
+need them. The specification is public. ngspice does not read these files. The first three steps are done, see [the guide](guide/ibis.md).
 
-1. A reader for `.ibs` files that treats them as untrusted, with places in its messages: components, pins, packages, models and model selectors, for typical,
+1. Done: a reader for `.ibs` files that treats them as untrusted, with places in its messages: components, pins, packages, models and model selectors, for typical,
    weak and strong parts.
-2. Inputs, outputs, three-state and open-drain buffers as elements of a netlist: tables of the transistors and the clamps, `C_comp`, the package, and the
+2. Done: inputs, outputs, three-state and open-drain buffers as elements of a netlist: tables of the transistors and the clamps, `C_comp`, the package, and the
    switching from the waveforms of the file. The syntax follows the `B` elements of HSPICE as far as its manual describes them.
-3. Tests: the waveforms in a file come back at the loads for which they are given, and buffers made of transistors, whose tables we compute, behave like
-   these transistors on lines. An example and a lesson with a driver, a line and a receiver.
-4. Later: differential pins, `[External Model]` in SPICE and Verilog-A, packages with coupling. The compiled models of IBIS-AMI are machine code and stay out.
+3. Done: the waveforms in a file come back at the loads for which they are given, and a buffer whose tables we compute from transistors behaves like
+   these [on other loads and lines](guide/accuracy.md#buffers-from-ibis-files). Two examples, and a [lesson](tutorial/board-signals.md) with a driver, a line and a receiver.
+4. Later: differential pins, `[External Model]` in SPICE and Verilog-A, packages with coupling, submodels such as bus holds, driver schedules, and the current
+   of the supply from `[Composite Current]`. The compiled models of IBIS-AMI are machine code and stay out.
 
 [The order of the next rounds](#order-of-the-next-rounds) says what lies between the first step of KiCad and IBIS. The other steps of KiCad follow.
 
@@ -391,7 +393,7 @@ OpenROAD builds digital chips, and Ohmic simulates. It is connected to them and 
    [guide](guide/layout.md#what-is-missing) lists.
 4. **Characterising logic cells** (M12). Delays, slopes, energy and setup and hold times of a cell over loads and slopes, written as a Liberty file and compared
    with those that the open PDKs ship.
-5. **IBIS** ([M9](#kicad-and-ibis)), then an **optimiser** that finds values of components for a specification file, then **RF** ([M10](#harmonic-balance-and-load-pull-what-is-open)).
+5. **IBIS** ([M9](#kicad-and-ibis), [done](guide/ibis.md) for single pins), then an **optimiser** that finds values of components for a specification file, then **RF** ([M10](#harmonic-balance-and-load-pull-what-is-open)).
 
 Later, without an order: safe operating areas and losses of every device, loop gain in one statement, the sensitivity of every measurement, noise in transient
 analyses for the jitter of clocks, aging, voltage drop and electromigration. Comparisons with measured circuits fit in at any time, as soon as there are measurements.

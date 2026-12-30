@@ -451,4 +451,5 @@ One structure that snaps back at 3 V has a state in ngspice and "no convergence"
 - Quantities of devices such as `@m1[ig]` in `.ac`: Ohmic has their value at the operating point. In ngspice many of those from `savecurrents` are 0 there, some have the value of
   another one, and `@m1[gm]` got an imaginary part of 2e-5 that is a current.
 - `/gnd` is ground in a [netlist of KiCad](schematics.md#kicad), whose first line is `.title`. ngspice needs `set ngbehavior=ki` for it.
+- [Pins of chips from IBIS files](ibis.md), `B` with `file=`, have no counterpart in ngspice.
 - `.step`, `sweep` after an analysis, `ohmic sweep` and [`ohmic verify`](specifications.md) have no counterpart in ngspice, where a script does this.

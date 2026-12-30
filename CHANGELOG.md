@@ -7,6 +7,9 @@ the crates. All crates have the same version.
 
 ### Added
 
+- Pins of digital chips from IBIS files: `B1 vdd 0 out in file=chip.ibs pin=2` with the package, the corners and the waveforms of the file, for inputs, outputs,
+  three-state and open-drain buffers. `ohmic check chip.ibs` lists what a file has. See [the guide](docs/guide/ibis.md) and the
+  [lesson](docs/tutorial/board-signals.md).
 - `.parasitics file [instance=name] [corner=min|typ|max]` lays the resistors and capacitors of a layout from a DSPF or SPEF file on the nets of a netlist, and
   reports every net and pin that does not fit. See [the guide](docs/guide/layout.md).
 - `.option rcfreq=f` with `rcerror=e` takes resistors and capacitors out of the circuit that change the admittance of its wires by at most `e` up to the

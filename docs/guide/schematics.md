@@ -155,6 +155,6 @@ The messages name the part and say what to change in the drawing.
 
 - `ohmic run board.kicad_sch`: Ohmic reads netlists and not the drawings themselves. Neither does it read `.sch` files of Xschem.
 - Results inside KiCad.
-- IBIS models of KiCad.
+- The IBIS models that symbols of KiCad name. The files themselves work [in a netlist](ibis.md).
 - Compiled models (`.osdi`) without their Verilog-A source.
 - `.probe` of the currents of instances with digital parts, as the [reference](netlist.md#currents-voltages-and-powers) says.

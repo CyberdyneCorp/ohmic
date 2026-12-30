@@ -226,6 +226,19 @@ factorisations go on in extended precision, which takes 7 % of that run, and new
 The next round can gain most in the factorisation: elimination of the capacitors and resistors before the matrix does, which `rcfreq` shows to be worth a
 factor of 2 to 5, and a factorisation that only repeats what changed.
 
+## Buffers from IBIS files
+
+The output cell with 16 transistors of level 1 in `examples/ibis` and the [buffer](guide/ibis.md) with the tables made from it, over 100 periods, on a
+shared machine:
+
+| Load | Transistors | Buffer |
+| --- | ---: | ---: |
+| 50 Ω | 24 208 points, 0.61 s | 33 508 points, 0.05 s |
+| Open line | 104 596 points, 2.77 s | 63 216 points, 0.18 s |
+| 10 pF | 24 308 points, 0.54 s | 33 808 points, 0.05 s |
+
+The buffer is 11 to 16 times as fast. It takes about 90 points for an edge, so that its shares change by a few per cent at each.
+
 ## Meshes of inductors
 
 Every inductor adds its current as an unknown. At rest its own entry on the diagonal is zero, so it can not be the pivot that

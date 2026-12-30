@@ -921,6 +921,10 @@ The equations are those of the book *Semiconductor Device Modeling for VLSI* (Pr
 its authors prints them. The manual does not say how the MESFETs store charge and has no level 4: both follow the other models of the
 manual and measurements of ngspice. The example `examples/hfet_logic.cir` has two logic stages with level 6.
 
+### Pins of chips
+
+`B1 vdd 0 out clock file="chip.ibs" pin=2` is an output or input of a digital chip, described by an [IBIS file](ibis.md).
+
 ### GaAs transistors of PSpice
 
 ```spice
