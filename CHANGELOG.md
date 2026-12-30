@@ -3,6 +3,25 @@
 Versions follow [semantic versioning](https://semver.org). Before 1.0 a change of the second number, as from 0.1 to 0.2, may break programs that use
 the crates. All crates have the same version.
 
+## Unreleased
+
+### Added
+
+- `.cell` of `ohmic characterize` has `footprint=`, and tie cells, which have no inputs, can be characterized.
+- `tools/compare_openroad.py` takes a counter through OpenROAD and compares wires, delays and power. See [layout](docs/guide/layout.md#a-file-from-openrcx) and
+  [cells](docs/guide/characterization.md#in-openroad).
+
+### Changed
+
+- Energies in Liberty files that depend on the state have no table for any state beside them. OpenSTA added it, which gave a flip-flop at rest with a running clock more than twice its power.
+- `ohmic compare-lib` compares a table for both directions or for any state with what the tables of single states give.
+
+### Fixed
+
+- The delays of an exclusive or for any state have a table for each direction in Liberty files. With one for both, OpenSTA gave edges the delay of the slower direction.
+- `default_fanout_load` of Liberty files is 1. OpenSTA warned about 0.
+- `.parasitics` no longer reports every supply pin when the test bench ties an input of the block to the supply.
+
 ## 0.2.0
 
 For boards and chips: limits with corners and yield, drawings of Xschem and KiCad, the pins of chips from IBIS files, the parasitics of a layout, and Liberty files of

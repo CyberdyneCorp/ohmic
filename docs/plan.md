@@ -391,10 +391,11 @@ OpenROAD builds digital chips, and Ohmic simulates. It is connected to them and 
    the test drawings of three PDKs. Open: the diode parameter `rsw` of IHP, and `reset` in scripts, which reads the models of a PDK again each time.
 3. **Parasitics from the layout, and speed on large circuits** (M12). Netlists that Magic and KLayout extract, files in DSPF and SPEF, and a reduction of
    their resistors and capacitors with a known error are [done](guide/layout.md) ([design](../crates/ohmic-parasitics/DESIGN.md)). Open: loading and solving with
-   less time and memory at 100 000 parts, [where the time goes](performance.md#parasitics-of-a-layout), a file from OpenRCX itself, and what the
+   less time and memory at 100 000 parts, [where the time goes](performance.md#parasitics-of-a-layout), and what the
    [guide](guide/layout.md#what-is-missing) lists.
 4. **Characterising logic cells** (M12, [done](guide/characterization.md)). Delays, slopes, energy and setup and hold times of a cell over loads and slopes, written as a Liberty file and compared
-   with those that the open PDKs ship. Gates have the same delays in ngspice, so what differs lies in the netlists, which lack wires, or the models. Open: a library in OpenROAD, current source
+   with those that the open PDKs ship. Gates have the same delays in ngspice, so what differs lies in the netlists, which lack wires, or the models. A counter goes through
+   OpenROAD with such a library, and its [delays and power](guide/characterization.md#in-openroad) there are close to those of its transistors. Open: a larger block, current source
    models, and cells with three states or several stored bits.
 5. **IBIS** ([M9](#kicad-and-ibis), [done](guide/ibis.md) for single pins), then an **optimiser** that finds values of components for a specification file, then **RF** ([M10](#harmonic-balance-and-load-pull-what-is-open)).
 

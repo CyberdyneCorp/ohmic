@@ -467,13 +467,15 @@ def analysis(signals):
     return [*saved, ".save i(vdd)", f".tran 5p {end:.6g}", ".end", ""]
 
 
-def with_file(args, parts, limits, spef, options=()):
+def with_file(args, parts, limits, spef, options=(), pins=True):
     """The netlist of OpenROAD as it is, with the parasitics that Ohmic lays on it."""
     design = read_design(args)
     names = {}
     for net in parts.values():
         for node, _ in net.pins:
             is_anchor = node == anchor(net)
+            if not (pins or is_anchor):
+                continue
             is_outside = is_anchor and net.name in design.ports
             names[node] = f"v({'' if is_outside else 'xdut.'}{net.name if is_anchor else node})"
     lines = [
@@ -953,8 +955,8 @@ def options(args):
     folder.mkdir(exist_ok=True)
     limits, parts = thresholds(args.work / "layout/shipped.lib"), read_spef(spef)
 
-    def run(name, file, lines=()):
-        deck = with_file(args, parts, limits, file, lines)
+    def run(name, file, lines=(), pins=True):
+        deck = with_file(args, parts, limits, file, lines, pins)
         if name.startswith("corner_"):
             deck.text = deck.text.replace(" instance=xdut", f" instance=xdut {name.replace('_', '=')}")
         result = waves(args, name, deck, limits)
@@ -973,10 +975,13 @@ def options(args):
         compare_edges(f"corner={corner} against the file of OpenRCX", ours, laid)
     grounded = rewritten(folder / "grounded.spef", spef, to_ground(spef))
     compare_edges("coupling to ground instead of the other net", run("grounded", grounded), laid)
+    # Nodes that are saved stay, so save only those with the names of nets, and keep each segment.
+    single = args.work / "layout/single.spef"
+    segments = run("segments", single, pins=False)
     for frequency, error in (("20g", 0.05), ("100g", 0.05), ("20g", 0.5)):
         name = f"rcfreq_{frequency}_{error}"
-        reduced = run(name, spef, [f".option rcfreq={frequency} rcerror={error}"])
-        compare_edges(f"rcfreq={frequency} rcerror={error} against all parts", reduced, laid)
+        reduced = run(name, single, [f".option rcfreq={frequency} rcerror={error}"], pins=False)
+        compare_edges(f"rcfreq={frequency} rcerror={error} against all parts", reduced, segments)
 
 
 def main():

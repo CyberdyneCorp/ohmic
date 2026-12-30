@@ -8,7 +8,7 @@ This crate reads the resistors and capacitors that a tool for extraction finds i
 | Format | Module | Written from |
 | --- | --- | --- |
 | DSPF | `dspf` | "DSPF" and "Standard Parasitic Exchange Format" in Wikipedia, M. J. S. Smith, *Application-Specific Integrated Circuits*, section 17.4, and articles of Cadence on `dspf_include` |
-| SPEF | `spef` | The same article on SPEF, IEEE 1481. The text of the standard is not free and was not at hand |
+| SPEF | `spef` | The same article on SPEF, IEEE 1481. The text of the standard is not free and was not at hand. [Files of OpenRCX](../../docs/guide/layout.md#a-file-from-openrcx) fit |
 
 Both become a `Network`: nodes, nets with pins, resistors and capacitors. A reader takes a file as untrusted. It goes over the text once without recursion,
 makes at most one part or name for a few bytes of text, stops after 20 messages, and has a limit for names, since a name map lets a short number
