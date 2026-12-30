@@ -200,6 +200,7 @@ test("the IBIS file of a chip comes with an example or is dropped", async ({ pag
   await run(page);
   await finished(page);
 
+  await show(page, "Netlist");
   await page.getByRole("tab", { name: "Main file" }).click();
   await write(page, 'Own chip\nV1 in 0 1\nB1 vdd 0 out in file="own.ibs" pin=7\nR1 out 0 100\n.op\n.end\n');
   const data = await page.evaluateHandle(() => {
