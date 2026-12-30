@@ -230,7 +230,8 @@ impl Model {
         let stored = match self.forced(inputs) {
             [true, false] => Some(false),
             [false, true] => Some(true),
-            [true, true] => None,
+            // The bit has no meaning, so that one value stands for both.
+            [true, true] => Some(false),
             _ if matches!(self.storage, Some(Storage::Latch { .. })) && self.is_open(inputs) => {
                 self.data(inputs, None)
             }
@@ -249,7 +250,9 @@ impl Model {
             if is_flip_flop && has_edge {
                 after.stored = self.data(inputs, before.stored);
             } else if is_flip_flop || !self.is_open(inputs) {
-                after.stored = before.stored;
+                // Nobody knows which one wins if clear and preset end together.
+                let is_known = self.forced(before.inputs) != [true; 2];
+                after.stored = before.stored.filter(|_| is_known);
             }
         }
         Event { before, after, input }
@@ -266,8 +269,6 @@ impl Model {
             let fresh = self.fresh(situation.inputs);
             (fresh.stored.is_none() || fresh.stored == situation.stored)
                 && self.levels(*situation).iter().all(Option::is_some)
-                // One of two that are the same, while clear and preset are both active.
-                && (self.forced(situation.inputs) != [true; 2] || situation.stored == Some(false))
         })
         .collect()
     }
@@ -346,7 +347,7 @@ impl Model {
         let mut walk = Walk { start, events: Vec::new() };
         let mut here = start;
         loop {
-            places.retain(|place| !self.is_same(*place, here));
+            places.retain(|place| *place != here);
             let Some(path) = self.path(here, &events, &places) else {
                 return (events.is_empty() && places.is_empty()).then_some(walk);
             };
@@ -357,14 +358,9 @@ impl Model {
                     events.swap_remove(at);
                 }
                 here = event.after;
-                places.retain(|place| !self.is_same(*place, here));
+                places.retain(|place| *place != here);
             }
         }
-    }
-
-    /// While clear and preset are both active, the stored bit has no meaning.
-    pub(super) fn is_same(&self, a: Situation, b: Situation) -> bool {
-        a == b || (a.inputs == b.inputs && self.forced(a.inputs) == [true; 2])
     }
 
     /// The shortest way that ends with one of the events or places.
@@ -376,8 +372,7 @@ impl Model {
                 let event = self.event(place, input);
                 let mut longer = way.clone();
                 longer.push(event);
-                let ends = events.contains(&event)
-                    || places.iter().any(|place| self.is_same(*place, event.after));
+                let ends = events.contains(&event) || places.contains(&event.after);
                 if ends {
                     return Some(longer);
                 }
@@ -491,6 +486,24 @@ pub(super) mod tests {
         assert_eq!(cell.event(open, 1).after.stored, Some(true));
         let closed = Situation { inputs: 0b00, stored: Some(false) };
         assert_eq!(cell.event(closed, 1).after.stored, Some(false));
+    }
+
+    #[test]
+    fn clear_and_preset_can_both_be_active() {
+        let (clear, preset) = (Some(function("R")), Some(function("S")));
+        for (both, count) in [(Some([false, true]), 20), (None, 16)] {
+            let forces = Forces { clear: clear.clone(), preset: preset.clone(), both };
+            let (clock, next) = (function("CK"), function("D"));
+            let storage = Storage::FlipFlop { clock, next, forces };
+            let cell = Model::new(outputs(&[("Q", "IQ"), ("QN", "IQN")]), Some(storage));
+            assert_eq!(cell.situations().len(), count);
+            let events = cell.events();
+            let walk = cell.walk(&events, &cell.situations()).unwrap();
+            assert_eq!(
+                walk.events.iter().filter(|(_, is_wanted)| *is_wanted).count(),
+                events.len()
+            );
+        }
     }
 
     #[test]

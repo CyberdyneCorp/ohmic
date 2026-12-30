@@ -138,7 +138,7 @@ fn pins_and_netlists_are_checked_before_anything_runs() {
             ".corner a VDD=1\n.corner b VDD=2\n.cell INV out Y=\"!A\"\n",
             "choose one of the corners a, b",
         ),
-        (CELLS, ".corner a VDD=0\n.cell INV out Y=\"!A\"\n", "the same voltage"),
+        (CELLS, ".corner a VDD=0\n.cell INV out Y=\"!A\"\n", "do not have two different voltages"),
         (CELLS, ".corner a speed=2\n.cell INV out Y=\"!A\"\n", "no parameter `speed`"),
     ] {
         let found = problem(netlist, text);

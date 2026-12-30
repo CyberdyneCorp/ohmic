@@ -204,7 +204,7 @@ fn select(document: &mut Document, selection: &Selection) -> Result<Corner, Opti
         false
     });
     if rails(&document.supplies).is_none() {
-        let message = "this corner gives all supply pins the same voltage";
+        let message = "in this corner the supply pins do not have two different voltages";
         return Err(Some(error(BAD_STATEMENT, message, corner.span)));
     }
     Ok(corner)

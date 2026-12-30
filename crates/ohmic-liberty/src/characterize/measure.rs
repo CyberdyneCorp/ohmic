@@ -151,11 +151,8 @@ impl<'a> Job<'a> {
         // The first operating point is a place, too.
         self.compare(&course, walk.start)?;
         let mut note = |course: &Course<'_>, here: Situation| {
-            let place = situations.iter().find(|place| model.is_same(**place, here));
-            if let Some(place) = place
-                && !found.iter().any(|(known, _)| known == place)
-            {
-                found.push((*place, course.power(here)));
+            if situations.contains(&here) && !found.iter().any(|(known, _)| *known == here) {
+                found.push((here, course.power(here)));
             }
         };
         note(&course, walk.start);

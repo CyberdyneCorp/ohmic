@@ -143,10 +143,13 @@ fn complete(document: &mut Document, problems: &mut Vec<Diagnostic>) {
     if document.waveform.is_empty() {
         document.waveform = vec![(0.0, 0.0), (derate / (high - low), 1.0)];
     }
-    let between = time_at(&document.waveform, high) - time_at(&document.waveform, low);
+    let between = |low, high| time_at(&document.waveform, high) - time_at(&document.waveform, low);
+    // A falling edge goes through the levels from the other side.
+    let edges = [between(low, high), between(1.0 - high, 1.0 - low)];
     miss(
-        (between / derate - 1.0).abs() > 0.01,
-        "the `.waveform` must need `derate` from the lower to the upper threshold of slopes",
+        edges.iter().any(|time| (time / derate - 1.0).abs() > 0.01),
+        "the `.waveform` must need `derate` from one threshold of slopes to the other, for rising \
+         and for falling edges",
     );
     if let (true, Some(last)) = (document.constraints.is_empty(), document.slopes.last()) {
         let middle = document.slopes[document.slopes.len() / 2];
@@ -268,8 +271,8 @@ impl Reader<'_> {
             }
         }
         if rails(&supplies).is_none() {
-            let message = "the cells need two supply pins with different voltages, such as \
-                           `VDD=1.8 VSS=0`";
+            let message = "the cells need supply pins with two different voltages, such as \
+                           `VDD=1.8 VSS=0`, and no third one but for `wells`";
             return refuse(message, self.0.command.name.span);
         }
         Ok(supplies)
@@ -334,6 +337,18 @@ fn check(model: &Model, span: Span) -> Read<()> {
     if model.storage.as_ref().is_some_and(|storage| storage.gate().names().len() != 1) {
         return refuse("a clock or an enable that depends on several pins is not supported", span);
     }
+    let is_gate = |name: &String| {
+        model.storage.as_ref().is_some_and(|storage| storage.gate().names().contains(name))
+    };
+    if let Some(output) = model.outputs.iter().find(|own| own.function.names().iter().any(is_gate))
+    {
+        let message = format!(
+            "the output `{}` depends on the clock or enable itself, as that of a clock gate, which is \
+             not supported",
+            output.name
+        );
+        return refuse(message, span);
+    }
     let count = model.inputs.len();
     if count == 0 || count > MAX_INPUTS {
         let message = format!("a cell can have 1 to {MAX_INPUTS} inputs, not {count}");
@@ -354,11 +369,12 @@ fn check(model: &Model, span: Span) -> Read<()> {
     Ok(())
 }
 
-/// The lowest and the highest voltage of the pins that are no wells.
+/// The two voltages of the pins that are no wells, if there are two.
 pub(super) fn rails(supplies: &[Supply]) -> Option<(f64, f64)> {
     let volts = || supplies.iter().filter(|supply| !supply.is_well).map(|supply| supply.volts);
     let (low, high) = (volts().reduce(f64::min)?, volts().reduce(f64::max)?);
-    (low < high).then_some((low, high))
+    let is_rail = |volts: f64| volts == low || volts == high;
+    (low < high && volts().all(is_rail)).then_some((low, high))
 }
 
 fn nothing_more(rest: &[Arg]) -> Read<()> {
@@ -413,9 +429,13 @@ fn storage(args: &[Arg], names: [&str; 2], span: Span) -> Read<(Function, Functi
             }
         }
     }
-    if let [Some(first), Some(second)] = both {
-        forces.both = Some([first, second]);
-    }
+    forces.both = match both {
+        [Some(first), Some(second)] => Some([first, second]),
+        [None, None] => None,
+        _ => {
+            return refuse("a cell needs both `clear_preset_var1` and `clear_preset_var2`", span);
+        }
+    };
     match functions {
         [Some(first), Some(second)] => Ok((first, second, forces)),
         _ => refuse(format!("the cell needs `{}` and `{}`", names[0], names[1]), span),
@@ -568,6 +588,18 @@ mod tests {
             (".energy load=fall", "load=both"),
             (".waveform time=0,1 level=0,0.5", "the last level is 1"),
             (".waveform time=0,1 level=0,1", "must need `derate`"),
+            (
+                ".thresholds slew=10%,50%\n.waveform time=0,0.5,1.5,5 level=0,0.1,0.5,1",
+                "for rising and for falling edges",
+            ),
+            (
+                ".cell X out G=\"CK & IQ\" latch enable=\"!CK\" data_in=\"E\"",
+                "as that of a clock gate",
+            ),
+            (
+                ".cell X out Q=\"IQ\" ff clocked_on=\"C\" next_state=\"D\" clear_preset_var2=L",
+                "both `clear_preset_var1`",
+            ),
             (".thresholds slew=80%,20%", "comes first"),
             ("R1 a b 1k", "no statement"),
         ] {
@@ -578,6 +610,9 @@ mod tests {
         assert_eq!(problems("").len(), 4);
         let unsorted = ".netlist a\n.supply A=1 B=0\n.table slopes=2p,1p loads=1f\n";
         assert!(problems(unsorted)[0].contains("rising order"));
-        assert!(problems(".supply A=1 B=1\n")[0].contains("different voltages"));
+        for supplies in ["A=1 B=1", "A=1 B=0 C=3"] {
+            let found = problems(&format!(".supply {supplies}\n"));
+            assert!(found[0].contains("two different voltages"), "{found:?}");
+        }
     }
 }

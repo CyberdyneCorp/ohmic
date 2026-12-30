@@ -294,8 +294,11 @@ impl Job<'_> {
         let mut notes = Notes::default();
         let delays = self.slow_delays(kept, case, gate, slopes)?;
         let tries = Tries { job: self, case, gate, slopes, kept, delays };
-        let full = self.scale.duration(slopes.input);
-        let step = full.max(self.scale.duration(slopes.gate));
+        // The second edge of a pulse begins where the first one ends.
+        let edge = |rises| Ramp { start: 0.0, slope: slopes.input, rises };
+        let full = self.scale.duration(slopes.input) + self.scale.middle(edge(!case.rises))
+            - self.scale.middle(edge(case.rises));
+        let step = self.scale.duration(slopes.input.max(slopes.gate));
         let limit = self.patience().longest;
         let mut attempt = |time: f64| tries.works(time, &mut notes).map_err(explain);
         // A pulse has to reach the full supply.

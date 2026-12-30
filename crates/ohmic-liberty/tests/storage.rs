@@ -68,6 +68,21 @@ fn a_flip_flop_has_the_constraints_of_its_storage() {
     assert_near(&widths, &[1.0 / 600.0, 10.0 / 600.0], 0.01);
 }
 
+/// The shortest pulse that reaches the full supply takes one whole edge, from one end of it to the
+/// other, whatever the threshold of delays is.
+#[test]
+fn pulses_reach_the_supply_with_any_threshold() {
+    for (threshold, share) in [("30%", 0.6), ("70%", 1.4)] {
+        let text = format!(
+            ".thresholds delay={threshold}\n.cell DFFR out Q=\"IQ\"\n\
+             + ff clocked_on=\"CK\" next_state=\"D\" clear=\"!RN\"\n"
+        );
+        let reset = pin(&cell_of(STORAGE, &text), "RN");
+        let widths = values(&timing(&reset, "min_pulse_width"), "fall_constraint");
+        assert_near(&widths, &[share / 600.0, share / 60.0], 0.01);
+    }
+}
+
 #[test]
 fn a_flip_flop_has_arcs_from_the_clock_and_the_reset() {
     let cell = flip_flop();
@@ -110,6 +125,25 @@ fn a_latch_counts_from_its_closing_edge() {
     assert_eq!(from_data.text("timing_sense"), Some("positive_unate"));
     assert_near(&values(from_data, "cell_rise"), &delays(1.0), 5e-3);
     assert_near(&values(&timing(&output, "rising_edge"), "cell_fall"), &delays(1.0), 5e-3);
+}
+
+/// A latch whose preset is weaker than its reset, so that both together clear it.
+#[test]
+fn clear_and_preset_can_both_be_active() {
+    let netlist = format!(
+        "{STORAGE}.subckt LATSR D G R S Q VDD VSS\nS1 D x G VSS on\nS2 x m VDD S on\nC1 m 0 10f\n\
+         S3 m VSS R VSS strong\nS4 m VDD S VSS on\nX1 m Q VDD VSS OUT\n.ends\n"
+    );
+    let latch = ".cell LATSR out Q=\"IQ\" latch enable=\"G\" data_in=\"D\"";
+    let forces = "clear=\"R\" preset=\"S\"";
+    let text = format!("{latch} {forces} clear_preset_var1=L clear_preset_var2=L\n");
+    let output = pin(&cell_of(&netlist, &text), "Q");
+    // Q rises, too, when the reset ends before the preset.
+    let kinds: Vec<_> = output.groups("timing").map(|own| own.text("timing_type")).collect();
+    assert!(kinds.contains(&Some("preset")) && kinds.contains(&Some("clear")), "{kinds:?}");
+    let text = format!("{HEAD}{latch} {forces} clear_preset_var1=H\n");
+    let found = characterize(&netlist, &text, &Selection::default(), 1).map(|_| ()).unwrap_err();
+    assert!(found.contains("needs both `clear_preset_var1` and `clear_preset_var2`"), "{found}");
 }
 
 #[test]
