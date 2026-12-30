@@ -871,7 +871,7 @@ impl Newton {
         }
         let shunt = problem.shunt.conductance;
         map.diagonals().iter().for_each(|&(node, _)| hold(node, shunt));
-        Some(exact.factor_entries(map.pattern().size, &entries))
+        Some(exact.factor_entries(map.pattern(), &entries))
     }
 
     fn worst_residual(&self, circuit: &Circuit) -> Worst {

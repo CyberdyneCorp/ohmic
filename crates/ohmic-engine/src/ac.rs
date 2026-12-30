@@ -184,7 +184,7 @@ impl<'a> Linearised<'a> {
                 entries.add(position, value.into());
             }
         }
-        Some(self.exact.as_mut()?.factor_entries(map.pattern().size, &entries))
+        Some(self.exact.as_mut()?.factor_entries(map.pattern(), &entries))
     }
 }
 
