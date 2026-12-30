@@ -5,8 +5,10 @@ transistors of level 1 without gate oxide, so that all programs solve the same
 equations, and no `.save`, which RustSpice ignores.
 
 `MORE` has transistors of today and digital parts, which RustSpice does not read.
+`LARGE` has circuits of the size that a layout gives, and saves few signals.
 """
 
+import random
 from collections import namedtuple
 from pathlib import Path
 
@@ -325,4 +327,76 @@ MORE = [
     Circuit("psp103_chain_40", "v(n20)", "wave", psp103_chain(40), "psp103"),
     Circuit("counters_50", "v(out)", "wave", counters(50, 8)),
     Circuit("counter_ladder_8", "v(s7)", "wave", counter_with_ladder(8)),
+]
+
+
+def wired_chains(parts):
+    """Chains of ten inverters whose wires are lines of 20 resistors and capacitors, half of them
+    with one to the wire beside, as a program that extracts a layout writes them."""
+    pick = random.Random(1)
+    lines, count, wire = [], 0, 0
+    while count < parts:
+        source = "in" if wire % 10 == 0 else f"w{wire - 1}_20"
+        lines.append(f"x{wire} {source} w{wire}_0 vdd inv")
+        for k in range(1, 21):
+            here = f"w{wire}_{k}"
+            lines.append(f"r{wire}_{k} w{wire}_{k - 1} {here} {pick.uniform(2, 40):.3f}")
+            lines.append(f"c{wire}_{k} {here} 0 {pick.uniform(0.02, 0.4):.4f}f")
+            count += 2
+            if wire and pick.random() < 0.5:
+                lines.append(f"cc{wire}_{k} {here} w{wire - 1}_{k} {pick.uniform(0.01, 0.2):.4f}f")
+                count += 1
+        wire += 1
+    body = "\n".join(lines)
+    return (
+        f"Chains with wires\nvdd vdd 0 3.3\nvin in 0 pulse(0 3.3 0.1n 20p 20p 1n 2n)\n{MOS}{INVERTER}{body}\n"
+        ".save v(in) v(w4_20)\n.tran 2p 0.5n\n.end\n"
+    )
+
+
+def supply_mesh(size):
+    """The net of a supply on two layers of metal, with pins at its edge and cells that draw pulses."""
+    pick = random.Random(2)
+    lines = [grid(size, name, "r%s %s %s 0.5", "r%s %s %s 0.8", ["c%s %s 0 50f"])]
+    for k in range(0, size, 10):
+        lines.append(f"rp{k} vdd {name(0, k)} 0.05\nrq{k} vdd {name(size - 1, k)} 0.05")
+    for k in range(size * size // 20):
+        node = name(pick.randrange(size), pick.randrange(size))
+        start = pick.choice([0.1, 0.2, 0.3])
+        lines.append(f"i{k} {node} 0 pulse(0 {pick.uniform(20, 200):.1f}u {start}n 30p 30p 50p 1n)")
+    body = "\n".join(lines)
+    return f"Net of a supply\nvdd vdd 0 1.2\n{body}\n.save v({name(size // 2, size // 2)})\n.tran 5p 0.6n\n.end\n"
+
+
+BSIM4_CELLS = (
+    ".subckt nand a b y vdd\n"
+    "mp1 y a vdd vdd pch w=1u l=90n\nmp2 y b vdd vdd pch w=1u l=90n\n"
+    "mn1 y a m 0 nch w=0.8u l=90n\nmn2 m b 0 0 nch w=0.8u l=90n\n.ends\n"
+)
+
+
+def bsim4_cells(rows, length, active):
+    """Rows of NAND gates in series. A clock runs through the first `active` rows; the others rest."""
+    lines = []
+    for row in range(rows):
+        first = "clk" if row < active else "low"
+        for k in range(length):
+            source = f"g{row}_{k - 1}" if k else first
+            lines.append(f"x{row}_{k} {source} vdd g{row}_{k} vdd nand\nc{row}_{k} g{row}_{k} 0 1f")
+    body = "\n".join(lines)
+    return (
+        f"Logic cells\nvdd vdd 0 1.2\nvlow low 0 0\nvclk clk 0 pulse(0 1.2 50p 20p 20p 230p 500p)\n"
+        f"{bsim4_cards()}{BSIM4_CELLS}{body}\n.save v(g0_9)\n.tran 5p 1n\n.end\n"
+    )
+
+
+LARGE = [
+    Circuit("wired_chains_10k", "v(w4_20)", "wave", wired_chains(10_000)),
+    Circuit("wired_chains_100k", "v(w4_20)", "wave", wired_chains(100_000)),
+    Circuit("wired_chains_300k", "v(w4_20)", "wave", wired_chains(300_000)),
+    Circuit("supply_mesh_60", "v(a30_30)", "wave", supply_mesh(60)),
+    Circuit("supply_mesh_200", "v(a100_100)", "wave", supply_mesh(200)),
+    Circuit("diode_grid_100", "v(a3_3)", "wave", diode_grid(100).replace(".tran", ".save v(a3_3)\n.tran")),
+    Circuit("bsim4_cells_busy", "v(g0_9)", "wave", bsim4_cells(50, 10, 50)),
+    Circuit("bsim4_cells_resting", "v(g0_9)", "wave", bsim4_cells(100, 10, 2)),
 ]
