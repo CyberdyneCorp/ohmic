@@ -8,8 +8,6 @@ use ohmic_base::{Diagnostic, SourceId, Span};
 use crate::network::{Branch, Net, Network, NodeId, Pin, PinKind};
 use crate::{LEFT_OUT, MALFORMED, TOO_LARGE};
 
-/// The largest file. Places are numbers of 32 bits.
-const MOST_BYTES: usize = u32::MAX as usize;
 /// So many messages about one file, so that a file of another kind does not give millions.
 const MOST_MESSAGES: usize = 20;
 /// A longer name is an error.
@@ -35,7 +33,8 @@ impl Reader {
         let room = text.len().saturating_mul(NAME_BYTES).saturating_add(FREE_NAME_BYTES);
         let network = Network::default();
         let mut reader = Self { source, network, messages: Vec::new(), room, stopped: false };
-        if text.len() > MOST_BYTES {
+        // Places are numbers of 32 bits.
+        if u32::try_from(text.len()).is_err() {
             reader.error(TOO_LARGE, "the file is larger than 4 GiB", 0..0);
             reader.stopped = true;
         }
