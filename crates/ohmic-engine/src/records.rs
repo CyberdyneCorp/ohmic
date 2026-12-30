@@ -151,9 +151,7 @@ impl Links {
         let Topology { entries, charge_slopes, .. } = topology;
         Self { entries: entries.clone(), charge_slopes: charge_slopes.clone() }
     }
-}
 
-impl Links {
     /// What a number in this place is the derivative of, if it is one, and of which unknown
     /// less which.
     fn slope(&self, place: Place) -> Option<(Place, [Unknown; 2])> {
