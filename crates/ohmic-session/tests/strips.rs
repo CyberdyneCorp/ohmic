@@ -234,7 +234,7 @@ fn an_open_end_is_a_capacitance() {
 }
 
 #[test]
-fn harmonic_balance_knows_strips_and_shooting_refuses_a_delay() {
+fn periodic_analyses_know_strips() {
     let circuit = ONE.replace("pulse(0 1 1n 10p 10p 5n 1)", "sin(0 1 1g)");
     let deck = |analysis: &str| format!("{circuit}.model m mlin(l=20m tranmodel=1)\n{analysis}");
     let small = run(&deck(".ac lin 1 1g 1g"));
@@ -242,8 +242,10 @@ fn harmonic_balance_knows_strips_and_shooting_refuses_a_delay() {
     let row = 2;
     let found = Complex64::new(column(&large, "v(b)")[row], column(&large, "v(b)")[row + 1]);
     assert_close(found.norm(), phasor(&small, "v(b)").norm(), 1e-6);
-    let error = try_run(&deck(".pss 1g 10n b 64 3")).unwrap_err().to_string();
-    assert!(error.contains("do not support transmission lines"), "{error}");
+    // A delay sends `.pss` to harmonic balance. Its first table has a period of the waveform.
+    let period = run(&deck(".pss 1g 10n b 64 3"));
+    let peak = column(&period, "v(b)").iter().fold(0.0, |most, value: &f64| value.abs().max(most));
+    assert_close(peak, found.norm(), 2e-3);
 }
 
 #[test]

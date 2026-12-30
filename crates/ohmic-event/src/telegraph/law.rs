@@ -128,6 +128,10 @@ impl Telegraph {
     /// the noise of a resistance equal to the real part of its impedance, and
     /// they do not depend on each other.
     pub(super) fn noise(&self, omega: f64, thermal: f64) -> [f64; 2] {
+        if self.resistance == 0.0 && self.conductance == 0.0 && self.growth.is_none() {
+            // Rounding would leave something of nothing.
+            return [0.0; 2];
+        }
         let Modes { both, series, shunt } = self.modes(omega);
         [series, shunt].map(|part| (2.0 * thermal * both.norm_sqr() * (part / both).re).max(0.0))
     }
@@ -306,6 +310,11 @@ mod tests {
         let line = &LINES[1];
         let [odd, even] = line.noise(0.0, 1.0);
         assert!((odd / 4.0 - line.resistance).abs() < 1e-12 && even == 0.0, "{odd} {even}");
-        assert_eq!(LINES[0].noise(3.0, 1.0).map(|density| density < 1e-12), [true; 2]);
+    }
+
+    #[test]
+    fn a_line_without_losses_has_no_noise() {
+        let frequencies = [0.0, 0.3, 1.0, 3.0, 7.7, 1e3];
+        assert!(frequencies.iter().all(|&omega| LINES[0].noise(omega, 1.0) == [0.0; 2]));
     }
 }
