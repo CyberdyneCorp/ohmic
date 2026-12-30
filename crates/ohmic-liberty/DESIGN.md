@@ -78,7 +78,7 @@ Ideal switches jump, unlike transistors. Netlists with them should set a smaller
   What an input drives into the cell is not in it, because tools count it with the capacitance of the pin. If several outputs switch, each gets an equal part.
 - **Capacitance of an input.** Charge into the pin during an event divided by the swing of the voltage, without the leakage: a mean over all events and table points, for rising and falling separately. The
   range is written, too.
-- **Leakage.** Power from all supplies and inputs at the operating point of a situation. Inputs count, as nothing else accounts for the current through gates. `cell_leakage_power` is the mean of
+- **Leakage.** Power from all supplies and inputs at the operating point of a situation. A cell with storage is simulated to get there, so its power is a mean over 50 us, 50 us after the last event; single currents have errors of up to a picoampere. Inputs count, as nothing else accounts for the current through gates. `cell_leakage_power` is the mean of
   all situations.
 - **`max_transition`** of an input is the largest slope of the table. **`max_capacitance`** of an output is the largest load at which no slope exceeds it, interpolated in the table.
 - **Setup.** The data come later and later until the delay from the clock to the output is `degrade` (10 %) longer than with data that come long before. Bisection finds this time, for a pair of slopes, with the smallest load.

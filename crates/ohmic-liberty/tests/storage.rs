@@ -146,6 +146,24 @@ fn clear_and_preset_can_both_be_active() {
     assert!(found.contains("needs both `clear_preset_var1` and `clear_preset_var2`"), "{found}");
 }
 
+/// The leakage of a cell with storage is read after a simulation, whose last currents still have
+/// the errors of its steps. The gates here are transistors, as ideal switches have no such currents.
+#[test]
+fn the_leakage_of_storage_has_no_noise() {
+    let cells = include_str!("../../../examples/cells/cells.sub");
+    let text = format!(
+        "{}.cell DFFR out Q=\"IQ\" ff clocked_on=\"CK\" next_state=\"D\" clear=\"!RN\"\n",
+        HEAD.replace("1p,10p", "50p").replace("10f,50f", "5f")
+    );
+    let library = characterize(cells, &text, &Selection::default(), 2).unwrap().library;
+    let cell = library.groups("cell").next().unwrap();
+    // ngspice 47 has 189 to 212 fA at its operating points.
+    for state in cell.groups("leakage_power") {
+        let watts = 1e-9 * state.number("value").unwrap().unwrap();
+        assert!((3.3e-13..3.9e-13).contains(&watts), "{:?}: {watts}", state.text("when"));
+    }
+}
+
 #[test]
 fn a_wrong_clock_edge_is_an_error() {
     let text = format!(

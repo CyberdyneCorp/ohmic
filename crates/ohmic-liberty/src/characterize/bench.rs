@@ -401,15 +401,17 @@ impl<'a> Course<'a> {
         })
     }
 
-    /// The power that the cell takes from all its sources at rest.
+    /// The power that the cell takes from all its sources at rest: the mean over the second half of
+    /// the wait, as single currents have the errors of a step, which are as large as a leakage.
     pub(super) fn power(&self, inputs: Situation) -> f64 {
         self.read(|trace| {
+            let from = trace.index_after(trace.end() - self.setup.patience.extra / 2.0);
             let supplies = self.setup.bench.supplies.iter().enumerate();
-            let supplies =
-                supplies.map(|(at, volts)| -volts * trace.last(self.setup.bench.supply_column(at)));
+            let supplies = supplies
+                .map(|(at, volts)| -volts * trace.mean(self.setup.bench.supply_column(at), from));
             let pins = (0..self.setup.bench.inputs).map(|at| {
                 -self.setup.scale.volts(inputs.input(at))
-                    * trace.last(self.setup.bench.input_column(at))
+                    * trace.mean(self.setup.bench.input_column(at), from)
             });
             supplies.sum::<f64>() + pins.sum::<f64>()
         })

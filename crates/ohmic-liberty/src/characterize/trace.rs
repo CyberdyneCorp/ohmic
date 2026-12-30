@@ -189,6 +189,19 @@ impl Trace {
         sum - rest
     }
 
+    /// The mean of a column from a row to the end, over time.
+    pub(super) fn mean(&self, column: usize, from: usize) -> f64 {
+        let duration = self.end() - self.times.get(from).copied().unwrap_or(f64::INFINITY);
+        if duration <= 0.0 {
+            return self.last(column);
+        }
+        let values = &self.columns[column];
+        let areas = (from + 1..self.len()).map(|row| {
+            f64::midpoint(values[row], values[row - 1]) * (self.times[row] - self.times[row - 1])
+        });
+        areas.sum::<f64>() / duration
+    }
+
     /// The least and the greatest value of a column from a row on.
     pub(super) fn range(&self, column: usize, from: usize) -> (f64, f64) {
         let values = self.columns[column][from..].iter();
