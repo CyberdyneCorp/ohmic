@@ -1189,6 +1189,7 @@ dependencies = [
  "ohmic-hicum",
  "ohmic-hisim",
  "ohmic-models",
+ "ohmic-parasitics",
  "ohmic-syntax",
  "ohmic-tcad",
  "ohmic-verilog",
@@ -1297,6 +1298,15 @@ dependencies = [
  "num-complex",
  "ohmic-base",
  "ohmic-device",
+ "proptest",
+]
+
+[[package]]
+name = "ohmic-parasitics"
+version = "0.1.0"
+dependencies = [
+ "num-complex",
+ "ohmic-base",
  "proptest",
 ]
 
