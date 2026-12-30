@@ -22,6 +22,7 @@ mod early;
 mod elaborate;
 mod element;
 mod identity;
+mod lay;
 mod link;
 mod matrices;
 mod memory;
@@ -47,6 +48,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use lay::Overlays;
 use ohmic_base::{BusSpec, Diagnostic, Dialect, Severity, SimError, SourceId, Span};
 use ohmic_device::{
     AnalysisSpec, BuildWarning, Circuit, CircuitLayout, DeviceBatch, ElementSpec, EvalContext,
@@ -311,6 +313,7 @@ fn elaborate(
     sources.folder().clone_into(&mut elaborator.scopes.folder);
     elaborator.scopes.dialect = sources.dialect;
     elaborator.early = sources.early.clone();
+    elaborator.overlays = Overlays::new(&sources.parasitics);
     let parameters = elaborator.main(nodes, overrides);
     Ok((elaborator, parameters))
 }

@@ -1,0 +1,215 @@
+//! `.parasitics`: which nodes and elements the files give. All expected values are by hand.
+
+use std::io::{Error, ErrorKind, Result};
+use std::path::Path;
+
+use ohmic_device::ElementKind;
+
+use super::*;
+use crate::NetlistFiles;
+
+/// One file, called `net`.
+#[derive(Debug)]
+struct Files(String);
+
+impl NetlistFiles for Files {
+    fn locate(&self, path: &Path) -> Result<PathBuf> {
+        let is_known = path.file_name().is_some_and(|name| name == "net");
+        is_known.then(|| path.to_owned()).ok_or_else(|| Error::from(ErrorKind::NotFound))
+    }
+
+    fn read(&self, _: &Path) -> Result<Vec<u8>> {
+        Ok(self.0.clone().into_bytes())
+    }
+}
+
+fn lay(netlist: &str, file: &str) -> Compiled {
+    let files = Arc::new(Files(file.to_owned()));
+    compile_in(netlist, &[], &LoadContext { files, ..LoadContext::default() })
+}
+
+fn messages(compiled: &Compiled) -> Vec<&str> {
+    compiled.diagnostics.iter().map(|found| &*found.message).collect()
+}
+
+/// The resistors and capacitors as `r node node value`, in order.
+fn parts(compiled: &Compiled) -> Vec<String> {
+    let mut all: Vec<String> = compiled
+        .elaborator
+        .drafts
+        .iter()
+        .filter_map(|draft| {
+            let (letter, value) = match draft.spec.kind {
+                ElementKind::Resistor { value } => ('r', value?),
+                ElementKind::Capacitor { value } => ('c', value?),
+                _ => return None,
+            };
+            let mut ends: Vec<_> =
+                draft.spec.terminals.iter().map(|node| compiled.node_name(*node)).collect();
+            ends.sort_unstable();
+            Some(format!("{letter} {} {} {value:.3e}", ends[0], ends[1]))
+        })
+        .collect();
+    all.sort();
+    all
+}
+
+const INVERTERS: &str = "V1 vdd 0 1\nX1 in mid vdd inv\nX2 mid out vdd inv\n\
+    .subckt inv a z vp\nMp z a vp vp p\nMn z a 0 0 n\n.ends\n.model n nmos\n.model p pmos\n\
+    .parasitics net";
+
+const SPEF: &str = "*SPEF \"x\"\n*DIVIDER /\n*DELIMITER :\n*C_UNIT 1 FF\n*R_UNIT 1 OHM\n\
+    *NAME_MAP\n*1 mid\n*2 x1\n*3 x2\n*D_NET *1 3\n*CONN\n*I *2:z O\n*I *3:a I\n*CAP\n\
+    1 *2:z 1\n2 *3:a 2\n*RES\n1 *2:z *1:1 10\n2 *1:1 *3:a 20\n*END\n";
+
+/// The same net at the terminals of the transistors.
+const DSPF: &str = "*|DSPF 1.0\n*|DIVIDER /\n*|DELIMITER |\n*|NET mid 3f\n\
+    *|I (x1/mp|d x1/mp d O 0)\n*|I (x1/mn|d x1/mn DRN O 0)\n*|I (x2/mp|g x2/mp GATE I 0)\n\
+    *|I (x2/mn|g x2/mn g I 0)\n*|S (mid|1)\n\
+    R1 x1/mp|d mid|1 10\nR2 x1/mn|d mid|1 11\nR3 mid|1 x2/mp|g 20\nR4 mid|1 x2/mn|g 21\n\
+    C1 mid|1 0 3f\n";
+
+#[test]
+fn pins_of_instances_move_to_their_nodes() {
+    let compiled = lay(INVERTERS, SPEF);
+    assert!(compiled.diagnostics.is_empty(), "{:?}", messages(&compiled));
+    let expected = ["c 0 mid 1.000e-15", "c 0 x2:a 2.000e-15", "r mid mid:1 1.000e1"];
+    assert_eq!(parts(&compiled)[..3], expected);
+    assert_eq!(parts(&compiled)[3..], ["r mid:1 x2:a 2.000e1"]);
+    // The driver keeps the name of the net.
+    assert_eq!(compiled.terminals("x1.mp"), ["mid", "in", "vdd", "vdd"]);
+    assert_eq!(compiled.terminals("x2.mp"), ["out", "x2:a", "vdd", "vdd"]);
+    assert_eq!(compiled.terminals("x2.mn"), ["out", "x2:a", "0", "0"]);
+}
+
+#[test]
+fn pins_of_elements_move_to_their_nodes() {
+    let compiled = lay(INVERTERS, DSPF);
+    assert!(compiled.diagnostics.is_empty(), "{:?}", messages(&compiled));
+    assert_eq!(compiled.terminals("x1.mp"), ["mid", "in", "vdd", "vdd"]);
+    assert_eq!(compiled.terminals("x1.mn")[0], "x1.mn|d");
+    assert_eq!(compiled.terminals("x2.mp")[1], "x2.mp|g");
+    assert_eq!(compiled.terminals("x2.mn")[1], "x2.mn|g");
+    let expected = [
+        "c 0 mid|1 3.000e-15",
+        "r mid mid|1 1.000e1",
+        "r mid|1 x1.mn|d 1.100e1",
+        "r mid|1 x2.mn|g 2.100e1",
+        "r mid|1 x2.mp|g 2.000e1",
+    ];
+    assert_eq!(parts(&compiled), expected);
+}
+
+/// The letters that SPICE wants before names are missing in files of layout programs.
+#[test]
+fn names_fit_without_the_letter_of_instances() {
+    let compiled =
+        lay(&INVERTERS.replace("X1", "X\\$1"), &SPEF.replace("x1", "$1").replace("x2", "2"));
+    assert!(compiled.diagnostics.is_empty(), "{:?}", messages(&compiled));
+    assert_eq!(compiled.terminals("x2.mp")[1], "2:a");
+}
+
+#[test]
+fn the_layout_of_an_instance_has_its_ports_outside() {
+    let block = "V1 vdd 0 1\nXdut a b vdd pair\nCl b 0 5f\n.subckt pair in out vp\n\
+        X1 in mid vp inv\nX2 mid out vp inv\n.ends\n\
+        .subckt inv a z vp\nMp z a vp vp p\nMn z a 0 0 n\n.ends\n.model n nmos\n.model p pmos\n\
+        .parasitics net instance=xdut";
+    let file = format!(
+        "{SPEF}*D_NET out 4\n*CONN\n*P out O\n*I x2:z O\n*CAP\n1 x2:z 1.5\n2 x2:z *1:1 2.5\n\
+         *RES\n1 out x2:z 7\n*END\n"
+    );
+    let compiled = lay(block, &file);
+    assert!(compiled.diagnostics.is_empty(), "{:?}", messages(&compiled));
+    let expected = [
+        "c 0 b 5.000e-15",
+        "c 0 xdut.mid 1.000e-15",
+        "c 0 xdut.x2:a 2.000e-15",
+        "c 0 xdut.x2:z 1.500e-15",
+        "c xdut.mid:1 xdut.x2:z 2.500e-15",
+        "r b xdut.x2:z 7.000e0",
+        "r xdut.mid xdut.mid:1 1.000e1",
+        "r xdut.mid:1 xdut.x2:a 2.000e1",
+    ];
+    assert_eq!(parts(&compiled), expected);
+    assert_eq!(compiled.terminals("xdut.x2.mp"), ["xdut.x2:z", "xdut.x2:a", "vdd", "vdd"]);
+}
+
+/// Every net and pin on either side that has no partner gives a message, and stays connected.
+#[test]
+fn what_does_not_fit_is_reported() {
+    let check = |netlist: &str, file: &str, expected: &[&str]| {
+        let compiled = lay(netlist, file);
+        assert_eq!(messages(&compiled), expected);
+        assert!(compiled.diagnostics.iter().all(|one| one.code == code::PARASITICS_UNUSED));
+        compiled
+    };
+    let compiled = check(
+        INVERTERS,
+        &SPEF.replace("*1 mid", "*1 middle"),
+        &[
+            "the netlist has no net `middle`; its parasitics are left out, and capacitors to it \
+             go to ground",
+            "the pin `z` of `x1` is at `mid` in the netlist, not at `middle`, and stays there",
+        ][..1],
+    );
+    assert!(parts(&compiled).is_empty());
+    let compiled = check(
+        INVERTERS,
+        &SPEF.replace("*3:a", "*3:b"),
+        &[
+            "the pin `a` of `x2` is not in the file, and stays at the ideal node of `mid`",
+            "the netlist has no pin `b` of `x2`; its part of the net `mid` ends open",
+        ],
+    );
+    assert_eq!(compiled.terminals("x2.mp")[1], "mid");
+    check(
+        INVERTERS,
+        &SPEF.replace("*3:a", "*3:z"),
+        &[
+            "the pin `a` of `x2` is not in the file, and stays at the ideal node of `mid`",
+            "the pin `z` of `x2` is at `out` in the netlist, not at `mid`, and stays there",
+        ],
+    );
+    check(
+        INVERTERS,
+        &SPEF.replace("2 *1:1 *3:a 20\n", ""),
+        &["no resistor joins `x2:a` with the net `mid`, so it is at its ideal node"],
+    );
+    check(
+        INVERTERS,
+        &SPEF.replace("2 *3:a 2\n", "2 *3:a other:4 2\n"),
+        &["neither the file nor the netlist has a net `other`; ground takes its place"],
+    );
+}
+
+#[test]
+fn nets_with_capacitors_only_stay_one_node() {
+    let file = SPEF.split("*RES").next().unwrap().to_owned() + "*END\n";
+    let compiled = lay(INVERTERS, &file);
+    assert!(compiled.diagnostics.is_empty(), "{:?}", messages(&compiled));
+    assert_eq!(parts(&compiled), ["c 0 mid 1.000e-15", "c 0 mid 2.000e-15"]);
+    assert_eq!(compiled.terminals("x2.mp")[1], "mid");
+}
+
+#[test]
+fn a_capacitor_to_a_net_of_the_netlist_alone_goes_there() {
+    let compiled = lay(INVERTERS, &SPEF.replace("2 *3:a 2\n", "2 *3:a out:4 2\n"));
+    assert!(compiled.diagnostics.is_empty(), "{:?}", messages(&compiled));
+    assert!(parts(&compiled).contains(&"c out x2:a 2.000e-15".to_owned()));
+}
+
+#[test]
+fn mistakes_in_the_statement_are_errors() {
+    let with =
+        |ending: &str| INVERTERS.replace(".parasitics net", &format!(".parasitics {ending}"));
+    let problem = |ending: &str| lay(&with(ending), SPEF).problems();
+    assert_eq!(problem("net instance=x7"), [("E0610", ".parasitics net instance=x7".to_owned())]);
+    assert_eq!(problem("net corner=best"), [(code::BAD_INCLUDE, "corner=best".to_owned())]);
+    assert_eq!(problem(""), [(code::BAD_INCLUDE, ".parasitics".to_owned())]);
+    assert_eq!(problem("other"), [(code::UNREADABLE, "other".to_owned())]);
+    let copies = INVERTERS.replace("vdd inv\nX2", "vdd inv m=2\nX2") + " instance=x1";
+    assert!(lay(&copies, SPEF).problems().iter().any(|found| found.0 == code::UNSUPPORTED));
+    let corner = lay(&with("net corner=max"), DSPF);
+    assert_eq!(corner.problems(), [(code::COMMAND_IGNORED, "corner=max".to_owned())]);
+}

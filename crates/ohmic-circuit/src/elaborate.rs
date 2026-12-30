@@ -17,6 +17,7 @@ use crate::coupled::Pair;
 use crate::detach::Port;
 use crate::early::Early;
 use crate::element::{Digital, LineCoupling, is_supply};
+use crate::lay::Overlays;
 use crate::link::Link;
 use crate::outline::MainElement;
 use crate::probe::{Meters, Shown};
@@ -140,6 +141,8 @@ pub(crate) struct Elaborator {
     pub(crate) follows_ports: bool,
     pub(crate) meters: Meters,
     pub(crate) shown: Shown,
+    /// The files with the parasitics of a layout.
+    pub(crate) overlays: Overlays,
     depth: usize,
     instances: usize,
     /// Set when a limit is reached; expansion stops.
@@ -190,6 +193,7 @@ impl Elaborator {
             follows_ports: false,
             meters: Meters::default(),
             shown: Shown::default(),
+            overlays: Overlays::default(),
             depth: 0,
             instances: 0,
             aborted: false,
@@ -244,6 +248,7 @@ impl Elaborator {
         });
         self.follows_ports = has_probes || self.scopes.context.terminal_currents;
         self.statements(top, &active);
+        self.finish_laying();
         self.idle.retain(|node| !self.connected.contains(node));
         self.connected.extend(&self.idle);
         self.finish_digital();
@@ -354,6 +359,13 @@ impl Elaborator {
                 known.push((port.text.clone(), node));
             }
             self.name_ports(caller, &port.text);
+            if !self.overlays.is_empty()
+                && let Some(node) = ports.nodes.get_mut(&port.text)
+            {
+                let path = format!("{}{name}", self.scopes[caller].path);
+                let number = (index + 1).to_string();
+                *node = self.lay_pin((&path, 'x'), &[&port.text, &number], *node);
+            }
         }
         let (given, copies) = self.instance_values(caller, &definition, &flat.assigned)?;
         let multiplier = self.scopes[caller].multiplier * copies;
@@ -399,6 +411,7 @@ impl Elaborator {
             }
         }
         let path = format!("{}{name}.", self.scopes[caller].path);
+        self.note_ports(&path, ports.nodes.iter(), multiplier);
         let mut instance = Scope::instance(path, caller, enclosing);
         (instance.ports, instance.multiplier) = (ports, multiplier);
         let scope = self.scopes.add(instance);

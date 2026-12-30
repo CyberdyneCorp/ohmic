@@ -15,6 +15,7 @@ mod elements;
 mod files;
 mod numerical;
 mod outlines;
+mod parasitics;
 mod scale;
 mod scopes;
 
