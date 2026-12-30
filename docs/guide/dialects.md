@@ -126,7 +126,7 @@ them have, such as `.subckt` or `.step param`, is in the [netlist reference](net
 | `Z` with an `NMF` or `PMF` model, a MESFET | – | – | Yes. A warning without `beta`, which is 0.1m there and 2.5m here |
 | `Z` with an `NIGBT` model, an [IGBT](netlist.md#igbts) | – | Yes | Yes; a warning for `subthres`. `PIGBT` is an error |
 | `B` with a `GASFET` model, a [GaAs transistor](netlist.md#gaas-transistors-of-pspice) | – | Levels 1 to 5; 6 (TOM-3) is an error | – |
-| `B` with `file=`, the pin of an [IBIS file](ibis.md) | Yes, in every dialect. `c_com_pu` and other parameters that the guide does not name are errors, and all waveforms of a file count by default | – | – |
+| `B` with `file=`, the pin of an [IBIS file](ibis.md) | Yes, in every dialect. `c_com_pu` and other parameters that the guide does not name are errors, and all waveforms of a file count by default. `pair=` for two differential pins is a word of Ohmic | – | – |
 | `A` devices of LTspice | – | – | Error |
 
 ### Transmission lines

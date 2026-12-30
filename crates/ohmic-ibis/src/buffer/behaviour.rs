@@ -50,8 +50,9 @@ impl Corner {
         }
     }
 
-    /// The column of the capacitance, which a file sorts by size.
-    const fn size(self) -> Column {
+    /// The column of the capacitance and of the delay in a pair, which a file sorts by size.
+    #[must_use]
+    pub const fn size(self) -> Column {
         match self {
             Self::Typical => Column::Typical,
             Self::Minimum | Self::Fast => Column::Minimum,
@@ -169,6 +170,17 @@ impl Behaviour {
         }
         behaviour.remarks = remarks;
         Ok(behaviour)
+    }
+
+    /// Why two buffers cannot be the pins of a pair.
+    #[must_use]
+    pub fn misfit(&self, other: &Self) -> Option<String> {
+        let names = || format!("the models `{}` and `{}` cannot be a pair", self.name, other.name);
+        if let Some(reason) = self.kind.misfit(other.kind) {
+            return Some(format!("{}: {reason}", names()));
+        }
+        let is_same = self.rails.iter().zip(&other.rails).all(|(a, b)| (a - b).abs() < 1e-9);
+        (!is_same).then(|| format!("{}: their supplies differ", names()))
     }
 
     /// The shapes of the two halves during a rising or a falling edge.
@@ -293,7 +305,11 @@ fn refuse(model: &Model) -> Result<(), String> {
     let reason = if kind.name.is_empty() {
         "has no `Model_type`".to_owned()
     } else if kind.is_differential {
-        format!("has the type `{}`; differential models are not supported", kind.name)
+        format!(
+            "has the type `{}`, whose two outputs depend on each other. Only `[External Model]` \
+             can describe them, a model in another language, which is not supported",
+            kind.name
+        )
     } else if kind.is_ecl {
         format!("has the type `{}`; emitter-coupled logic is not supported", kind.name)
     } else if kind.role == Role::Series {

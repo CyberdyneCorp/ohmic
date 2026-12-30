@@ -143,6 +143,7 @@ KiCad's export leaves the workbook out. A netlist exported from such a drawing h
 | Symbols that are turned or mirrored, or have several units | One part |
 | `Sim.Device`, `Sim.Type`, `Sim.Params`, `Sim.Pins` | The element, its model, and the order of its nodes |
 | `Sim.Library`, `Sim.Name` | `.include`, and the model or subcircuit |
+| `Sim.Ibis.Pin`, `Sim.Ibis.Model`, `Sim.Ibis.Diff` | [The pin of an IBIS file](ibis.md), or with `Sim.Ibis.Diff` two pins of its `[Diff Pin]`, as a buffer with the signal of the symbol |
 | `R`, `C`, `L`, `V` and `I` without a simulation model | Their value: `4k7` is 4.7 kΩ, `100n`, `10uF` and `5R6` work, so do `10,000` and `1.000,5` for thousands, and what follows `;` is a note |
 | *Exclude from simulation* | No part |
 | *Do not populate* | The part, as in KiCad, with a warning |
@@ -181,6 +182,15 @@ All 18 demos for the simulation run in Ohmic. The numbers are compared with ngsp
 
 For `ibis`, KiCad makes models of its own from the IBIS file and exports their names. This netlist runs in Ohmic only on a computer where KiCad has just simulated the drawing. `ohmic run ibis.kicad_sch` reads
 the IBIS file itself instead.
+
+A tenth drawing has the symbols for [pairs of pins](ibis.md#two-pins-as-a-pair), `IBIS_DRIVER_DIFF` and `IBIS_DEVICE_DIFF`. The nets and nodes are the same as in KiCad. At rest both sides of its
+two drivers have the voltages that KiCad's own models have in ngspice, to the millivolt. Three things differ:
+
+- KiCad takes the pin of the symbol for both sides, whether the file has a pair or not. Ohmic takes the two pins of `[Diff Pin]` with their packages and their delay. The symbol must name the first one, which does not invert.
+- A file with a `[Ramp]` alone does not say what shape its edges have. Those of the test pass the middle 77 ps later than KiCad's, since each program guesses its own.
+- The model that KiCad writes for a receiving pair does not run in ngspice.
+
+The corner of an IBIS symbol is one for the whole file: set `vcc`, `rpin`, `lpin` and `cpin` to the same.
 
 ### Exporting from KiCad
 
@@ -241,7 +251,6 @@ The messages name the part and say what to change in the drawing.
 
 - Files of KiCad 6 and older, and of KiCad 10 and newer.
 - Libraries and other files that are stored inside the drawing (`kicad-embed://`). Name the file itself.
-- Differential pins of an IBIS file. They are an error, as they are [in a netlist](ibis.md).
 - Nets with two names, such as a global label beside a power symbol, can differ from KiCad when they go through several sheets. Ohmic joins all places of a power symbol or a global
   label, and nothing without one of them, a wire or a local label. KiCad sometimes joins such a net to the pin of a sheet that has only its second name, or leaves a power symbol apart whose net
   has another name on the sheet above. Its *Electrical Rules Checker* warns of nets with two names.

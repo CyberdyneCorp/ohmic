@@ -4,11 +4,16 @@ use std::collections::HashSet;
 
 use super::report::Report;
 use crate::file::{COLUMNS, Component, File, Model, Role, Sides, Table, Waveform};
-use crate::{DOUBTFUL, INCOMPLETE};
+use crate::{DOUBTFUL, INCOMPLETE, Joint, Pair};
 
 /// A total current may fall by this part of its largest value, which rounded numbers in a file
 /// can cause.
 const FLAT: f64 = 1e-3;
+
+/// A delay between two pins in seconds, and a difference in volts, above which somebody has
+/// forgotten the unit.
+const LONG: f64 = 1e-6;
+const HIGH: f64 = 10.0;
 
 /// Reports what is missing or looks wrong.
 pub(super) fn check(file: &File, report: &mut Report) {
@@ -31,6 +36,8 @@ pub(super) fn check(file: &File, report: &mut Report) {
     }
     for part in &file.components {
         component(part, |name| models.contains(name) || selectors.contains(name), report);
+        pairs(file, part, report);
+        joints(file, part, report);
     }
     file.models.iter().for_each(|part| model(part, report));
 }
@@ -65,6 +72,88 @@ fn component(component: &Component, is_known: impl Fn(&str) -> bool, report: &mu
     }
 }
 
+/// Whether the pins of a line exist and are not the same one. Otherwise an error tells it.
+fn has_pins(
+    component: &Component,
+    pins: &[String; 2],
+    at: ohmic_base::Span,
+    report: &mut Report,
+) -> bool {
+    let missing = pins.iter().find(|pin| component.pin(pin).is_none());
+    let message = match missing {
+        Some(pin) => format!("the component `{}` has no pin `{pin}`", component.name),
+        None if pins[0] == pins[1] => format!("the pin `{}` stands here twice", pins[0]),
+        None => return true,
+    };
+    report.error_at(INCOMPLETE, message, at);
+    false
+}
+
+/// The lines of `[Diff Pin]`.
+fn pairs(file: &File, component: &Component, report: &mut Report) {
+    let mut seen = HashSet::new();
+    for pair in &component.pairs {
+        for pin in &pair.pins {
+            if !seen.insert(pin.as_str()) && pair.pins[0] != pair.pins[1] {
+                let message = format!("the pin `{pin}` is in another pair already");
+                report.error_at(INCOMPLETE, message, pair.place);
+            }
+        }
+        if pair.threshold > HIGH || pair.delays.iter().any(|delay| delay.abs() > LONG) {
+            let message =
+                "a pair with more than 10 V or 1 us; is a unit such as `mV` or `ns` missing?";
+            report.warn_at(DOUBTFUL, message, pair.place);
+        }
+        if has_pins(component, &pair.pins, pair.place, report)
+            && let Some(message) = misfit(file, component, pair)
+        {
+            report.error_at(INCOMPLETE, message, pair.place);
+        }
+    }
+}
+
+/// Why the models of two pins cannot be a pair. Behind a selector its first model counts.
+fn misfit(file: &File, component: &Component, pair: &Pair) -> Option<String> {
+    let pins = [component.pin(&pair.pins[0])?, component.pin(&pair.pins[1])?];
+    if pins.iter().any(|pin| pin.model.eq_ignore_ascii_case("CIRCUITCALL")) {
+        return None;
+    }
+    if let Some(pin) = pins.iter().find(|pin| pin.is_reserved()) {
+        return Some(format!("the pin `{}` of this pair is `{}`", pin.name, pin.model));
+    }
+    let [first, second] =
+        [file.default_model(&pins[0].model)?, file.default_model(&pins[1].model)?];
+    let names = format!("the models `{}` and `{}` cannot be a pair", first.name, second.name);
+    if let Some(reason) = first.kind.misfit(second.kind) {
+        return Some(format!("{names}: {reason}"));
+    }
+    let is_one = pins[0].model == pins[1].model;
+    (first.kind.is_differential && !is_one)
+        .then(|| format!("{names}: both pins of the type `{}` need the same one", first.kind.name))
+}
+
+/// The lines of `[Series Pin Mapping]`.
+fn joints(file: &File, component: &Component, report: &mut Report) {
+    for joint in &component.joints {
+        if has_pins(component, &joint.pins, joint.place, report)
+            && let Some(message) = no_joint(file, joint)
+        {
+            report.error_at(INCOMPLETE, message, joint.place);
+        }
+    }
+}
+
+/// Why a model cannot lie between two pins.
+fn no_joint(file: &File, joint: &Joint) -> Option<String> {
+    let name = &joint.model;
+    let Some(model) = file.default_model(name) else {
+        return Some(format!("the file has no model or selector `{name}`"));
+    };
+    let kind = model.kind;
+    (kind.role != Role::Series && !kind.name.is_empty())
+        .then(|| format!("the model `{name}` has the type `{}`, not `Series`", kind.name))
+}
+
 fn model(model: &Model, report: &mut Report) {
     let mut missing = |what: &str| {
         let message = format!("the model `{}` has no {what}", model.name);
@@ -74,9 +163,22 @@ fn model(model: &Model, report: &mut Report) {
         return missing("`Model_type`");
     }
     if model.kind.role == Role::Series {
+        if model.resistance.is_some_and(|ohms| COLUMNS.iter().any(|column| ohms.at(*column) <= 0.0))
+        {
+            missing("`[R Series]` above zero");
+        }
         return;
     }
-    if model.capacitance.is_none() && model.capacitances.iter().all(Option::is_none) {
+    // Models in another language have no tables here, and need no capacitance.
+    let is_external =
+        model.left_out.iter().any(|one| one.keyword.to_lowercase().starts_with("external m"));
+    if model.kind.is_differential && !is_external {
+        missing("`[External Model]`, which its type demands");
+        return;
+    }
+    let has_capacitance =
+        model.capacitance.is_some() || model.capacitances.iter().any(Option::is_some);
+    if !has_capacitance && !is_external {
         missing("`C_comp`");
     }
     let is_without_rail = |table: usize| {
@@ -85,9 +187,6 @@ fn model(model: &Model, report: &mut Report) {
     if (0..4).any(is_without_rail) {
         missing("`[Voltage Range]`");
     }
-    // Models in another language and differential ones have no tables here.
-    let is_external =
-        model.left_out.iter().any(|one| one.keyword.to_lowercase().starts_with("external"));
     if model.kind.drives() && !is_external {
         let has_edges = !model.rising.is_empty() && !model.falling.is_empty();
         match &model.ramp {

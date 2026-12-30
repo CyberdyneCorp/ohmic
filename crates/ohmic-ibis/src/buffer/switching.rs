@@ -156,7 +156,7 @@ impl Device {
 
     /// The thresholds of these voltages.
     fn thresholds(&self) -> [[f64; 2]; 3] {
-        [INPUT, INPUT, self.behaviour.thresholds]
+        [INPUT, INPUT, self.thresholds]
     }
 
     /// Which halves are on.
@@ -166,7 +166,7 @@ impl Device {
             return [false; 2];
         }
         let is_on = self.enable.is_none() || enable != behaviour.is_enabled_low;
-        let is_high = input != behaviour.is_inverting;
+        let is_high = input != self.is_inverting;
         let sides = behaviour.kind.sides;
         [is_on && is_high && sides != Sides::Down, is_on && !is_high && sides != Sides::Up]
     }
@@ -191,7 +191,7 @@ impl State {
     /// Follows an operating point. Returns whether something changes.
     fn follow(&mut self, device: &Device, volts: [f64; 3]) -> bool {
         let levels = [volts[0] > INPUT_AT_REST, volts[1] > INPUT_AT_REST];
-        let [low, high] = device.behaviour.thresholds;
+        let [low, high] = device.thresholds;
         let is_high = volts[2] > f64::midpoint(low, high);
         let changes = levels != self.levels || is_high != self.is_high;
         self.is_high = is_high;
@@ -208,7 +208,7 @@ impl State {
             let is_watched = match at {
                 0 => device.input.is_some(),
                 1 => device.enable.is_some(),
-                _ => device.behaviour.kind.listens(),
+                _ => device.listens,
             };
             let way = [(time, before[at]), (now.0, now.1[at])];
             crossing(levels[at], thresholds[at], way).filter(|_| is_watched)
@@ -238,7 +238,7 @@ impl State {
             let Some(change) = change else { continue };
             self.levels[index] = !self.levels[index];
             for (half, is_on) in self.halves.iter_mut().zip(device.wanted(self.levels)) {
-                let begin = half.switch(is_on, change.time, behaviour);
+                let begin = half.switch(is_on, change.time + device.delay, behaviour);
                 turns |= begin.is_some_and(|begin| begin <= now.0 + spacing);
             }
         }
@@ -324,7 +324,7 @@ impl Recall for Switching {
             let numbers = [
                 (SHARE_UP, shares[0]),
                 (SHARE_DOWN, shares[1]),
-                (LEVEL, f64::from(state.is_high != behaviour.is_inverting)),
+                (LEVEL, f64::from(state.is_high != device.is_inverting)),
                 (LONGEST, state.longest(behaviour, time)),
                 (LEVELS, input + 2.0 * enable),
             ];
@@ -356,7 +356,7 @@ impl Recall for Switching {
             let drive = |at: usize| drives.get(device.first.index() + at).copied().unwrap_or(0.0);
             let levels = drive(LEVELS);
             state.rest(device, [levels % 2.0 == 1.0, levels >= 2.0]);
-            state.is_high = (drive(LEVEL) == 1.0) != device.behaviour.is_inverting;
+            state.is_high = (drive(LEVEL) == 1.0) != device.is_inverting;
         }
     }
 

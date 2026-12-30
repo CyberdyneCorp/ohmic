@@ -51,4 +51,16 @@ The current into the die is `Ku I_pu + Kd I_pd + I_clamps + C_comp dV/dt`. At th
 - **Early edges** take over after their own delay, from the share that there is, with their shape made smaller to fit. Adding the shapes of both edges was tried first, but
   outputs whose falling edge is slower than the rising one then came to rest beside the rails.
 
-`crates/ohmic-session/tests/buffers.rs` has the proof with `examples/ibis/io_cell.ibs`.
+## Pairs
+
+`pair.rs` has the rows of `[Diff Pin]` and `[Series Pin Mapping]`. In a batch a pair is two devices that share their input. The second one inverts and has its own package, and the one that comes later has a
+delay, which moves the start of its edges. So everything above holds for each side.
+
+- The first device tells the level. Its ground is the die of the second one, and its thresholds are plus and minus `vdiff`. The least is 1 mV, so that rounding errors do not switch it.
+- A resistor between the pins connects the dies.
+- Two tables do not know the voltage at the other pin. A model with a surface over both voltages could, but the format has none for a half that switches, only for a series element that is always the same.
+  The IBIS Modeling Cookbook 4.0, section 4.6, takes such an element out of the measured currents. Ohmic uses only its resistor.
+
+## Proof
+
+`crates/ohmic-session/tests/buffers.rs` has the proof with `examples/ibis/io_cell.ibs`, and `pairs.rs` and `pair_proof.rs` that for pairs.

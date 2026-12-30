@@ -40,7 +40,9 @@ fn a_component_has_its_pins_and_their_packages() {
     let common = chip.package_of(chip.pin("1").unwrap(), Column::Maximum);
     assert_eq!(common, [0.2, 6e-9, 3e-12]);
     assert!(chip.pin("4").unwrap().is_reserved());
-    assert_eq!(chip.pairs, [["1".to_owned(), "2".to_owned()]]);
+    let pair = chip.pair_of("3").unwrap();
+    assert_eq!((pair.pins.clone(), pair.threshold), (["2".to_owned(), "3".to_owned()], 0.15));
+    assert_eq!(pair.delays, [1e-9, 0.0, 1e-9]);
     let selector = file.selector("SEL").unwrap();
     assert_eq!(selector.choices[1], ("OUT2".to_owned(), "the weak one".to_owned()));
 }

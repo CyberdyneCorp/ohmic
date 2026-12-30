@@ -12,6 +12,8 @@ the crates. All crates have the same version.
   [the guide](docs/guide/schematics.md#kicad).
 - `--add STATEMENT` adds a line such as `.tran 1u 10m` to a netlist, for `run`, `check` and `sweep`.
 - `drive=off` keeps an output of an IBIS file off.
+- Pairs of differential pins of IBIS files: `B1 vdd 0 p n in file=chip.ibs pair=1` is an output, an input or both, with the delay, the threshold and the resistor between the pins that the file has.
+  `ohmic check chip.ibs` lists the pairs. The symbols of KiCad for them work, too. See [the guide](docs/guide/ibis.md#two-pins-as-a-pair).
 - For programs in Rust: the crate `ohmic-kicad`, and `ohmic_session::schematic`. In a page, `convertSchematic` makes the netlist of a schematic.
 - `.loadpull` with two tones (`f2`): the products of the third and fifth order beside them, the intercept, and the load with the least products, also with a load of its own
   at the difference of the tones (`gamma0`). Tuners from Touchstone files, for the harmonics (`tuner`) or as measured positions (`files`). See
@@ -33,6 +35,7 @@ the crates. All crates have the same version.
 - MOSFETs of level 7 are BSIM3 in the dialect `pspice`.
 - For programs in Rust: `Steady` of shooting has the field `is_examined`, which tells whether its multipliers are known.
 - For programs in Rust: `AnalysisSpec` has the cases `Envelope`, `PeriodicAc` and `PeriodicTransfer`, `Waveform` the case `Modulated`, `PeriodicFailure` the cases `SignalTooFast` and `NoSmallSignal`, and `EvalContext` the field `slow_time`.
+- For programs in Rust: `Component` of `ohmic-ibis` has pairs of the type `Pair` and the field `joints`, `Model` the fields `resistance` and `difference`, `Buffers` the field `twin`, and `Nodes` the field `is_pair`.
 - For programs in Rust: `PullRequest` has `places` in place of `chart`, `first` and `second`, and its new field `second` is the second tone.
 - Energies in Liberty files that depend on the state have no table for any state beside them. OpenSTA added it, which gave a flip-flop at rest with a running clock more than twice its power.
 - `ohmic compare-lib` compares a table for both directions, for any state or for a state that the new file divides with what the tables of single states give.

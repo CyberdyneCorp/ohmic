@@ -5,7 +5,10 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use ohmic_base::{Diagnostic, Severity, SourceId, Span};
-use ohmic_ibis::{Behaviour, Choice, Component, File, INCOMPLETE, LeftOut, Model, Pin};
+use ohmic_ibis::{
+    Behaviour, Choice, Column, Component, File, INCOMPLETE, Joint, LEFT_OUT, LeftOut, Model, Pair,
+    Pin,
+};
 use ohmic_syntax::{Arg, Card, Element, Node, Statement, Value, parse_blocks};
 
 /// The parameter with the name of the file.
@@ -74,14 +77,78 @@ impl Chip {
         self.remarks(model.place).cloned().chain(left_out).collect()
     }
 
-    /// What those have to know who use a pin: nothing about the other pins.
-    pub(crate) fn about_pin(&self, component: &Component, pin: &Pin) -> Vec<Diagnostic> {
-        let is_other = |remark: &Diagnostic| {
-            let mut others = component.pins.iter().filter(|other| other.name != pin.name);
-            others.any(|other| contains(other.place, remark.span))
+    /// What those have to know who use a pin, or a pair of them: nothing about the other pins.
+    pub(crate) fn about_pins(
+        &self,
+        component: &Component,
+        pins: &[&Pin],
+        pair: Option<&Pair>,
+    ) -> Vec<Diagnostic> {
+        let is_used = |name: &String| pins.iter().any(|pin| pin.name == *name);
+        let is_inside = |joint: &Joint| pair.is_some() && joint.pins.iter().all(is_used);
+        let others = component.pins.iter().filter(|pin| !is_used(&pin.name)).map(|pin| pin.place);
+        let other_pairs = component.pairs.iter().filter(|one| pair != Some(one));
+        let other_joints = component.joints.iter().filter(|joint| !is_inside(joint));
+        let not_used: Vec<Span> = others
+            .chain(other_pairs.map(|pair| pair.place))
+            .chain(other_joints.clone().map(|joint| joint.place))
+            .collect();
+        let own = self.remarks(component.place);
+        let own = own.filter(|remark| !not_used.iter().any(|place| contains(*place, remark.span)));
+        let left_out = component.left_out.iter().map(LeftOut::warning);
+        let joints = other_joints.filter(|joint| joint.pins.iter().any(is_used));
+        own.cloned().chain(left_out).chain(joints.map(|joint| self.without_joint(joint))).collect()
+    }
+
+    /// Says that something between two pins is missing, which changes the voltages at both.
+    fn without_joint(&self, joint: &Joint) -> Diagnostic {
+        let [first, second] = &joint.pins;
+        let (what, help) = match self.file.resistance(joint, Column::Typical) {
+            Ok(ohms) => (
+                format!("a resistor of {ohms} ohms"),
+                "write it into the netlist, or use `pair=` if the two pins are one",
+            ),
+            Err(reason) => (reason, "write what it contains into the netlist"),
         };
-        let own = self.remarks(component.place).filter(|remark| !is_other(remark));
-        own.cloned().chain(component.left_out.iter().map(LeftOut::warning)).collect()
+        let message = format!(
+            "the chip connects the pins `{first}` and `{second}`, and this is missing here: {what}"
+        );
+        Diagnostic::warning(LEFT_OUT, message, joint.place).with_help(help.to_owned())
+    }
+
+    /// The conductance between the pins of a pair in siemens, and what is said about parts of it
+    /// that are more than resistors.
+    pub(crate) fn between(
+        &self,
+        component: &Component,
+        pair: &Pair,
+        column: Column,
+    ) -> (f64, Vec<Diagnostic>) {
+        let mut siemens = 0.0;
+        let mut remarks = Vec::new();
+        for joint in component.joints_in(pair) {
+            match self.file.resistance(joint, column) {
+                Ok(ohms) => {
+                    siemens += 1.0 / ohms;
+                    remarks.extend(self.first_of_several(joint));
+                }
+                Err(_) => remarks.push(self.without_joint(joint)),
+            }
+        }
+        (siemens, remarks)
+    }
+
+    /// Says that a selector leaves open what lies between two pins.
+    fn first_of_several(&self, joint: &Joint) -> Option<Diagnostic> {
+        let selector = self.file.selector(&joint.model)?;
+        let is_open = self.file.model(&joint.model).is_none() && selector.choices.len() > 1;
+        let (first, _) = selector.choices.first().filter(|_| is_open)?;
+        let message = format!(
+            "between the pins `{}` and `{}` the chip can have several models; the first one, \
+             `{first}`, is used",
+            joint.pins[0], joint.pins[1]
+        );
+        Some(Diagnostic::warning(LEFT_OUT, message, joint.place))
     }
 }
 

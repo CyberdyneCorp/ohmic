@@ -4,7 +4,7 @@ use std::io::Write;
 use std::path::Path;
 
 use ohmic_base::{Diagnostic, SourceId};
-use ohmic_ibis::{Column, File, LeftOut, Model};
+use ohmic_ibis::{Column, Component, File, LeftOut, Model};
 use ohmic_results::engineering_with_unit;
 use ohmic_session::{SourceFile, decode};
 
@@ -74,6 +74,8 @@ fn listing(file: &File) -> String {
             names.into_iter().chain(package).collect()
         }));
         list(&format!("Component {} by {}", component.name, component.manufacturer), &rows);
+        list(&format!("Pairs of {}", component.name), &pairs(file, component));
+        list(&format!("Connections between pins of {}", component.name), &joints(file, component));
     }
     for selector in &file.selectors {
         let mut rows = vec![header(&["model", "description"])];
@@ -85,6 +87,34 @@ fn listing(file: &File) -> String {
     rows.extend(file.models.iter().map(row));
     list("Models", &rows);
     out
+}
+
+/// The pairs, each with the threshold of its receiver and the delay of its first pin.
+fn pairs(file: &File, component: &Component) -> Vec<Vec<String>> {
+    let titles = ["pin", "inverting", "type", "threshold", "delay", "min", "max"];
+    let mut rows = vec![header(&titles)];
+    rows.extend(component.pairs.iter().map(|pair| {
+        let model = component.pin(&pair.pins[0]).and_then(|pin| file.default_model(&pin.model));
+        let kind = model.map_or("-", |model| model.kind.name);
+        let listens = model.is_some_and(|model| model.kind.listens());
+        let volts = model.and_then(|model| model.difference).unwrap_or(pair.threshold);
+        let threshold = if listens { value(volts, "V") } else { "-".to_owned() };
+        let drives = model.is_some_and(|model| model.kind.drives());
+        let delay = |time| if drives { value(time, "s") } else { "-".to_owned() };
+        let names = pair.pins.iter().cloned().chain([kind.to_owned(), threshold]);
+        names.chain(pair.delays.map(delay)).collect()
+    }));
+    rows
+}
+
+fn joints(file: &File, component: &Component) -> Vec<Vec<String>> {
+    let mut rows = vec![header(&["pin", "other", "model", "R"])];
+    rows.extend(component.joints.iter().map(|joint| {
+        let ohms = file.resistance(joint, Column::Typical);
+        let ohms = ohms.map_or_else(|_| "not only a resistor".to_owned(), |r| value(r, "Ohm"));
+        joint.pins.iter().chain([&joint.model]).cloned().chain([ohms]).collect()
+    }));
+    rows
 }
 
 fn header(names: &[&str]) -> Vec<String> {

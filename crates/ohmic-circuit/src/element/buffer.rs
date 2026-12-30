@@ -1,5 +1,7 @@
 //! `B` with `file=`: buffers of chips after an IBIS file.
 
+mod pair;
+
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -18,6 +20,7 @@ use crate::chips::{self, Chip};
 use crate::code;
 use crate::elaborate::Elaborator;
 use crate::link::Link;
+use pair::Second;
 
 /// What HSPICE accepts and has no effect here.
 const WITHOUT_EFFECT: Accepted =
@@ -38,6 +41,8 @@ struct Part<'a> {
     model: Cow<'a, Model>,
     /// The package of the pin, if the element names one.
     package: [f64; 3],
+    /// The other pin of a pair.
+    second: Option<Second<'a>>,
 }
 
 /// A model whose output stays off: like an input it has clamps and a capacitance.
@@ -59,7 +64,7 @@ impl Elaborator {
     }
 
     /// `bname nodes file=name.ibs model=name`, or `component=name pin=name` in place of the
-    /// model.
+    /// model, or `component=name pair=name` with the first pin of a pair.
     pub(super) fn buffer(&mut self, mut parts: Parts<'_>) -> Option<()> {
         let (name, _) = self.written(&mut parts, chips::FILE)?;
         // Without the file there was an error where it was read.
@@ -73,34 +78,35 @@ impl Elaborator {
         };
         let is_off = self.word(&mut parts, "drive", &["on", "off"])? == Some(1);
         let part = self.part(&mut parts, &chip, choice.corner)?;
-        let part = Part { model: silent(part.model, is_off), ..part };
-        let behaviour = self.behaviour(&chip, &part.model, choice, parts.span)?;
-        self.check_type(&mut parts, &behaviour)?;
-        let shows = ["xv_pu", "xv_pd"].map(|name| self.shown_node(&mut parts, name));
-        let [shows_up, shows_down] = [shows[0].clone()?, shows[1].clone()?];
-        let mut nodes = Nodes {
-            shows_up: shows_up.is_some(),
-            shows_down: shows_down.is_some(),
-            ..Nodes::default()
+        let part = Part {
+            model: silent(part.model, is_off),
+            second: part.second.map(|second| second.silenced(is_off)),
+            ..part
         };
-        if !behaviour.kind.drives() && (nodes.shows_up || nodes.shows_down) {
-            let message = "an input has no output whose state `xv_pu` and `xv_pd` could show";
-            self.scopes.error(code::UNKNOWN_PARAMETER, message, parts.span);
-            return None;
-        }
+        let behaviour = self.behaviour(&chip, &part.model, choice, parts.span)?;
+        let twin = match &part.second {
+            Some(second) => Some(self.twin(&chip, second, &behaviour, choice, &parts)?),
+            None => None,
+        };
+        self.check_type(&mut parts, &behaviour)?;
+        let mut nodes = Nodes { is_pair: twin.is_some(), ..Nodes::default() };
+        let shown = self.shown_nodes(&mut parts, &behaviour, &mut nodes)?;
         let words = self.buffer_nodes(&mut parts, &behaviour, &mut nodes)?;
-        let words = words.into_iter().chain(shows_up).chain(shows_down);
+        let words = words.into_iter().chain(shown);
         let mut terminals = Vec::new();
         for word in words {
             terminals.push(self.terminal(parts.scope, &word)?);
         }
         self.without_effect(&mut parts)?;
         let kind = format!(
-            "ibis | {} | {} | {choice:?} | {nodes:?} | {:?} | {has_supplies}",
-            chip.source.0, part.model.name, part.package
+            "ibis | {} | {} | {choice:?} | {nodes:?} | {:?} | {has_supplies} | {:?}",
+            chip.source.0,
+            part.model.name,
+            part.package,
+            part.second.as_ref().map(Second::key)
         );
         let package = part.package;
-        let buffers = Buffers { kind, behaviour, nodes, package, has_supplies };
+        let buffers = Buffers { kind, behaviour, twin, nodes, package, has_supplies };
         self.note_supplies(&buffers, &terminals, &parts);
         let mut params = ParamSet::default();
         let copies = self.scopes[parts.scope].multiplier;
@@ -204,6 +210,29 @@ impl Elaborator {
         None
     }
 
+    /// Takes the nodes of `xv_pu` and `xv_pd`, and notes which there are.
+    fn shown_nodes(
+        &mut self,
+        parts: &mut Parts<'_>,
+        behaviour: &Behaviour,
+        nodes: &mut Nodes,
+    ) -> Option<impl Iterator<Item = Value> + use<>> {
+        let up = self.shown_node(parts, "xv_pu");
+        let down = self.shown_node(parts, "xv_pd");
+        let shown = [up?, down?];
+        [nodes.shows_up, nodes.shows_down] = shown.each_ref().map(Option::is_some);
+        let message = if behaviour.kind.drives() {
+            "`xv_pu` and `xv_pd` show the state of one output, and a pair has two"
+        } else {
+            "an input has no output whose state `xv_pu` and `xv_pd` could show"
+        };
+        if (nodes.is_pair || !behaviour.kind.drives()) && (nodes.shows_up || nodes.shows_down) {
+            self.scopes.error(code::UNKNOWN_PARAMETER, message, parts.span);
+            return None;
+        }
+        Some(shown.into_iter().flatten())
+    }
+
     /// Finds the model that an element names, directly or by a pin.
     fn part<'a>(
         &mut self,
@@ -214,18 +243,28 @@ impl Elaborator {
         let file = &chip.file;
         let component = self.given_name(parts, "component")?;
         let pin = self.given_name(parts, "pin")?;
+        let pair = self.given_name(parts, "pair")?;
         let model = self.given_name(parts, "model")?;
+        if let Some((name, span)) = pair {
+            if pin.is_some() {
+                let message = "a buffer has one of `pin=` and `pair=`";
+                self.scopes.error(code::BAD_VALUE, message, span);
+                return None;
+            }
+            let component = self.component(chip, component, span)?;
+            return self.pair_part(chip, component, (&name, span), model, corner);
+        }
         match (component, pin, model) {
             (None, None, Some((name, span))) => {
                 let model = self.chosen(file, &name, None, span)?;
-                Some(Part { model: Cow::Borrowed(model), package: [0.0; 3] })
+                Some(Part { model: Cow::Borrowed(model), package: [0.0; 3], second: None })
             }
             (component, Some((pin, span)), model) => {
                 let component = self.component(chip, component, span)?;
                 let names = component.pins.iter().map(|pin| pin.name.as_str());
                 let Some(index) = position(names.clone(), &pin) else {
                     let message = format!("`{}` has no pin `{pin}`", component.name);
-                    self.unknown(message, "pins", names, span);
+                    self.unknown(message, "pins are", names, span);
                     return None;
                 };
                 let pin = &component.pins[index];
@@ -237,17 +276,22 @@ impl Elaborator {
                     self.scopes.error(code::UNKNOWN_MODEL, message, span);
                     return None;
                 }
-                if self.tell(chip.about_pin(component, pin)) {
+                if self.tell(chip.about_pins(component, &[pin], None)) {
                     return None;
                 }
                 let model = self.chosen(file, &pin.model, model, span)?;
                 Some(Part {
                     model: Cow::Borrowed(model),
                     package: component.package_of(pin, corner.column()),
+                    second: None,
                 })
             }
             (component, None, _) => {
-                let what = if component.is_some() { "`pin=`" } else { "`model=` or `pin=`" };
+                let what = if component.is_some() {
+                    "`pin=` or `pair=`"
+                } else {
+                    "`model=`, `pin=` or `pair=`"
+                };
                 let message = format!("this buffer needs {what}");
                 self.scopes.error(code::INCOMPLETE_ELEMENT, message, parts.span);
                 None
@@ -272,7 +316,7 @@ impl Elaborator {
             None if components.len() == 1 => return components.first(),
             None => ("the IBIS file does not have one component; `component=` chooses".into(), pin),
         };
-        self.unknown(message, "components", names, span);
+        self.unknown(message, "components are", names, span);
         None
     }
 
@@ -298,7 +342,7 @@ impl Elaborator {
             Some((choice, span)) => {
                 let Some(index) = position(choices.iter().copied(), choice) else {
                     let message = format!("the model `{choice}` is none of those of this pin");
-                    self.unknown(message, "models", choices.iter().copied(), *span);
+                    self.unknown(message, "models are", choices.iter().copied(), *span);
                     return None;
                 };
                 (choices[index], *span)
@@ -307,7 +351,7 @@ impl Elaborator {
         let found = position(models(), wanted).and_then(|index| file.models.get(index));
         if found.is_none() {
             let message = format!("the IBIS file has no model `{wanted}`");
-            self.unknown(message, "models", models(), span);
+            self.unknown(message, "models are", models(), span);
         }
         found
     }
@@ -325,7 +369,7 @@ impl Elaborator {
         let more = if names.len() > SHOWN { ", ..." } else { "" };
         let shown = names.iter().take(SHOWN).map(|name| format!("`{name}`"));
         let shown = shown.collect::<Vec<_>>().join(", ");
-        let help = (!names.is_empty()).then(|| format!("its {what} are {shown}{more}"));
+        let help = (!names.is_empty()).then(|| format!("its {what} {shown}{more}"));
         self.scopes.error_with_help(code::UNKNOWN_MODEL, message, span, help);
     }
 
@@ -421,7 +465,8 @@ impl Elaborator {
         let more =
             if behaviour.kind.drives() { ", and perhaps the rails of the two clamps" } else { "" };
         let message = format!(
-            "the model `{}` of the type `{}` has {} nodes, not {}: {}{more}",
+            "{} `{}` of the type `{}` has {} nodes, not {}: {}{more}",
+            if nodes.is_pair { "a pair with the model" } else { "the model" },
             behaviour.name,
             behaviour.kind.name,
             names.len(),
@@ -532,6 +577,7 @@ const fn describe(node: Terminal) -> &'static str {
         Terminal::PowerClamp => "the rail of the clamp to the supply",
         Terminal::GroundClamp => "the rail of the clamp to ground",
         Terminal::Pin => "the pin",
+        Terminal::InvertingPin => "the pin that inverts",
         Terminal::Input => "the input",
         Terminal::Enable => "the enable",
         Terminal::Level => "the level of the pin",
