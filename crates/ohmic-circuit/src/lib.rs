@@ -41,6 +41,7 @@ mod ratings;
 mod report;
 mod request;
 mod scale;
+pub mod schematic;
 mod scope;
 mod shrink;
 mod source;

@@ -24,6 +24,8 @@ pub(crate) enum Command {
     Run(RunArgs),
     /// Report errors and warnings in a netlist without simulating it.
     Check(CheckArgs),
+    /// Write the netlist of a schematic of KiCad (`.kicad_sch`).
+    Netlist(NetlistArgs),
     /// Run a netlist over parameter values, corners or random variations.
     Sweep(SweepArgs),
     /// Check the limits of a specification over corners, other values and random samples.
@@ -76,6 +78,22 @@ pub(crate) enum Device {
     Gpu,
     /// Whatever benchmarks have shown to be faster.
     Auto,
+}
+
+/// Options of `netlist`.
+#[derive(Debug, Args)]
+pub(crate) struct NetlistArgs {
+    /// First sheet of the schematic, a `.kicad_sch` file.
+    pub(crate) schematic: PathBuf,
+    /// Write to this file. In another folder than the schematic it names libraries by their whole
+    /// path.
+    #[arg(short, long, value_name = "FILE")]
+    pub(crate) output: Option<PathBuf>,
+    /// List the nets with the pins of all symbols instead, also of those without a model.
+    #[arg(long)]
+    pub(crate) nets: bool,
+    #[command(flatten)]
+    pub(crate) messages: Messages,
 }
 
 /// Options that `run` and `sweep` share.
