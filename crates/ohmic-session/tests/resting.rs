@@ -95,3 +95,18 @@ fn small_circuits_have_no_resting_transistors() {
         ["bypass=1", "bypass=0"].map(|options| solve(&chains(10, "level=54", options), 1));
     assert!(results[0].columns == results[1].columns);
 }
+
+/// The leakage of one more transistor is all that holds its source, behind a milliohm, so that
+/// the solver needs twice the digits from the start. It then evaluates all transistors in every
+/// iteration. What resting ones among them say does not fit to that: with 600 transistors of a
+/// real chip, it took 45 % more iterations.
+#[test]
+fn no_transistor_rests_while_the_solver_needs_more_digits() {
+    // With noise in the netlist, source and drain have nodes behind a milliohm.
+    let more = "Vneg neg 0 -0.5\nMs vdd neg open 0 n w=1u l=0.1u\n.noise v(n0_2) Vc dec 1 1 1\n";
+    let results = ["bypass=1", "bypass=0"].map(|options| {
+        let text = chains(12, "level=54 tnoimod=1 rbodymod=1", options);
+        solve(&text.replace(".end\n", &format!("{more}.end\n")), 1)
+    });
+    assert!(results[0].columns == results[1].columns);
+}

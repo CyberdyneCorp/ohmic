@@ -158,10 +158,11 @@ impl Evaluation {
         self.add(batches, cx);
     }
 
-    /// The same for an iteration, where devices may rest after [`begin_steps`](Self::begin_steps).
-    pub(crate) fn iterate(&mut self, circuit: &Circuit, cx: &EvalContext<'_>) {
+    /// The same for an iteration. If `may_rest`, devices may do so after
+    /// [`begin_steps`](Self::begin_steps).
+    pub(crate) fn iterate(&mut self, circuit: &Circuit, cx: &EvalContext<'_>, may_rest: bool) {
         self.begin(cx.state);
-        let reach = reach(&circuit.options).filter(|_| self.may_rest);
+        let reach = reach(&circuit.options).filter(|_| may_rest && self.may_rest);
         self.add_with(&circuit.batches, (cx, reach), None);
     }
 

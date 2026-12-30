@@ -652,7 +652,10 @@ impl Newton {
         solution: &Solution,
         first: bool,
     ) -> SimResult<()> {
-        self.evaluation.iterate(circuit, &problem.context(solution, first));
+        // The solver with more digits evaluates every device again. What resting devices say would
+        // not fit to that, and the residual would never seem small.
+        let may_rest = !(self.is_exact || self.is_imprecise);
+        self.evaluation.iterate(circuit, &problem.context(solution, first), may_rest);
         self.evaluation.check_finite(&circuit.topology)?;
         let x = &solution.x;
         let Evaluation { g, c, .. } = &self.evaluation;
