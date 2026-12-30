@@ -150,6 +150,7 @@ Rules for the GPU path:
 | **M10 RF** | Small signals around a periodic state, load-pull with two tones, lines in every periodic analysis, modulated signals | A power amplifier with a modulated signal and a mixer over its band give the results of a long transient analysis |
 | **M11 Specifications** | A file with limits for measurements, checked over corners, temperatures and random variations, with the yield | One command says for a design whether it passes, and where it fails; its exit code serves a CI |
 | **M12 Layout and cells** | Netlists with parasitics, large circuits, characterising logic cells | An open PDK block extracted from its layout runs as fast as in ngspice, and a Liberty file made by Ohmic works in OpenROAD |
+| **M13 Layout against schematic (LVS)**, nice to have, last | Compare two netlists, find the devices in a layout | The same verdicts as Netgen, Magic and KLayout on blocks of the open PDKs, with and without mistakes put in on purpose |
 
 M0 and M1 are done. The terminal interface also edits netlists beside their results and runs their scripts. M11 is done but for the points under [what is missing](guide/specifications.md#what-is-missing). Of the later milestones, these parts exist: the shaders and probe of M2 and
 batches of operating points whose linear systems a GPU solves, with `--device gpu`, the Verilog-A compiler, BSIM3, BSIM4 and binning of M3,
@@ -412,6 +413,18 @@ OpenROAD builds digital chips, and Ohmic simulates. It is connected to them and 
 
 Later, without an order: safe operating areas and losses of every device, loop gain in one statement, the sensitivity of every measurement, noise in transient
 analyses for the jitter of clocks, aging, voltage drop and electromigration. Comparisons with measured circuits fit in at any time, as soon as there are measurements.
+
+### Layout against schematic: last, and nice to have
+
+LVS checks that a layout is the circuit of its schematic. It is M13, the last milestone, and begins only when the results of Ohmic are proven against established tools. Until then, and for the approval of a chip after
+that, Netgen, Magic and KLayout do it.
+
+1. **Compare two netlists:** the schematic and the one that Magic or KLayout extracted. The same devices, sizes and connections whatever their names, with parallel and series devices joined and pins that can be
+   exchanged. A difference names the net or the device on both sides.
+2. **Find the devices in a layout:** read GDSII, and recognise transistors, resistors, capacitors and their nets from the layers of a PDK. It needs an engine for shapes and rules for each PDK, which is most of the work.
+
+A wrong "it matches" can cost a chip, so the proof comes first in each step: layouts with known mistakes, and the verdicts of the other tools on the same files. If in doubt, the answer is that they do not match. Checking the
+rules of a foundry for shapes (DRC) stays with KLayout and Magic.
 
 ### Harmonic balance and load-pull: what is open
 
