@@ -106,12 +106,12 @@ fn a_hierarchy_with_buses_and_statements_inside() {
 fn savecurrents_names_the_currents_of_every_device_as_ngspice_does() {
     let netlist = "* drawing\n.options savecurrents\n.tran 10n 1u\nV1 in 0 pwl(0 0 1u 1)\n\
         x1 in s\n.subckt s a\nR1 a 0 1k\nC1 a 0 2n m=2\n.ends\nQ1 c in 0 0 qn\nR2 in c 1k\n\
-        .model qn npn(iss=1e-15)\nI1 0 k 1m\nR3 k 0 1k\nM1 in in 0 0 mn\n.model mn nmos\n\
+        .model qn npn(iss=1e-15)\nI1 0 k 1m\nR3.b k 0 1k\nM1 in in 0 0 mn\n.model mn nmos\n\
         J1 in 0 0 jn\n.model jn njf\nD1 0 in dd\n.model dd d\n.end\n";
     let (_, table) = run_in(netlist, Dialect::Ngspice);
     // The current of both capacitors is C dv/dt.
     let expected =
-        [("@r.x1.r1[i]", 1e-3), ("@c.x1.c1[i]", 4e-3), ("@i1[current]", 1e-3), ("@r3[i]", 1e-3)];
+        [("@r.x1.r1[i]", 1e-3), ("@c.x1.c1[i]", 4e-3), ("@i1[current]", 1e-3), ("@r3.b[i]", 1e-3)];
     compare(&table, &expected, 1e-3);
     let sum = |device: &str, parts: &[&str]| {
         parts.iter().map(|part| last(&table, &format!("@{device}[{part}]"))).sum::<f64>()
@@ -123,6 +123,15 @@ fn savecurrents_names_the_currents_of_every_device_as_ngspice_does() {
     // Without the option there are none.
     let (_, table) = run_in(&netlist.replace(".options savecurrents", ""), Dialect::Ngspice);
     assert!(table.info.variables.iter().all(|variable| !variable.name.starts_with('@')));
+}
+
+#[test]
+fn a_quantity_saved_in_a_subcircuit_is_that_of_its_own_device() {
+    let netlist = "* drawing\nx1 1 s\n.subckt s a\nR1 a 0 1k\n.save @r1[i] @r.x1.r1[r] @r2[i]\n\
+                   .ends\nR1 1 0 10\nR2 1 0 30\nV1 1 0 3\n.op\n.end\n";
+    let (_, table) = run_in(netlist, Dialect::Ngspice);
+    let expected = [("@x1.r1[i]", 3e-3), ("@r.x1.r1[r]", 1e3), ("@r2[i]", 0.1)];
+    compare(&table, &expected, 1e-9);
 }
 
 /// A transistor of a design kit as its symbol writes it, with a stand-in for the model.

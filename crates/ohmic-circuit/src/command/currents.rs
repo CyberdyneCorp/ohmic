@@ -22,9 +22,13 @@ const fn currents(letter: char) -> &'static [&'static str] {
 }
 
 /// The name of a device with the letter that ngspice puts in front of a path, as in
-/// `m.x1.m1`.
+/// `m.x1.m1`. A name such as `r1.a` of the main circuit is no path.
 fn lettered(name: &str, letter: char) -> String {
-    if name.contains('.') { format!("{letter}.{name}") } else { name.to_owned() }
+    if name.starts_with('x') && name.contains('.') {
+        format!("{letter}.{name}")
+    } else {
+        name.to_owned()
+    }
 }
 
 impl Elaborator {

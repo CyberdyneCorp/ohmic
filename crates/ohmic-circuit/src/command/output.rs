@@ -271,10 +271,12 @@ impl Elaborator {
         let Some((device, quantity)) = parts else {
             return Err(unsupported("this kind of variable is", word.span));
         };
+        // In a subcircuit this is a device of the instance, or else one with its whole path.
+        let inner = format!("{}{}", self.scopes[scope].path, device_name(device));
+        let is_inner = self.scopes[scope].caller.is_some() && self.elements.contains_key(&inner);
+        let device = if is_inner { &inner } else { device };
         let expr = Expr::quantity(device, quantity, word.span);
-        let path = &self.scopes[scope].path;
-        let text = format!("@{path}{device}[{quantity}]");
-        self.expression_output(scope, &expr, &text, analysis)
+        self.expression_output(scope, &expr, &format!("@{device}[{quantity}]"), analysis)
     }
 
     /// `v(a)-v(b)` and the like.

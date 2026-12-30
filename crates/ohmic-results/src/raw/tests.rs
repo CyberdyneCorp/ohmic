@@ -374,6 +374,8 @@ fn names_are_those_that_ngspice_writes() {
         ("@x1.m1[id]", Quantity::Other, "i(@m.x1.m1[id])", Quantity::Current),
         ("@m.x1.m1[vgs]", Quantity::Other, "v(@m.x1.m1[vgs])", Quantity::Voltage),
         ("@m1[gm]", Quantity::Other, "@m1[gm]", Quantity::Other),
+        ("i(v1.2)", Quantity::Current, "i(v1.2)", Quantity::Current),
+        ("@r1.a[i]", Quantity::Other, "i(@r1.a[i])", Quantity::Current),
         ("@i1[current]", Quantity::Other, "i(@i1[current])", Quantity::Current),
         ("@r1[2][i]", Quantity::Other, "i(@r1[2][i])", Quantity::Current),
         ("i(v1)-i(x1.v2)", Quantity::Other, "i(v1)-i(x1.v2)", Quantity::Other),

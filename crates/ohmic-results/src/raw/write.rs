@@ -190,12 +190,11 @@ fn known_name(variable: &Variable) -> (String, Quantity) {
     }
 }
 
-/// `x1.r1` as `r.x1.r1`.
+/// `x1.r1` as `r.x1.r1`. Every path starts with an instance `x`, unlike a name such as `r1.a`.
 fn with_letter(name: &str) -> String {
     let Some((path, own)) = name.rsplit_once('.') else { return name.to_owned() };
     let Some(letter) = own.chars().next() else { return name.to_owned() };
-    let has_letter = path.split_once('.').is_some_and(|(first, _)| first.chars().eq([letter]));
-    if has_letter { name.to_owned() } else { format!("{letter}.{name}") }
+    if path.starts_with(['x', 'X']) { format!("{letter}.{name}") } else { name.to_owned() }
 }
 
 /// The header text before and after the point count.
