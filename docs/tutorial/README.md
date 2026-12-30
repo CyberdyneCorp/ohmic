@@ -12,7 +12,7 @@ own circuits, with models that you wrote. You need to know what voltage, current
 | Want to write models of your own | [Verilog-A and Verilog-AMS](#verilog-a-and-verilog-ams), after one of the other two |
 
 To see first where this leads, play with the [timer 555](verilog-ams/timer-555.md), the
-[op-amp 741](verilog-ams/opamp-741.md) and the [converter](verilog-ams/sar-adc.md): these lessons have sliders.
+[op-amp 741](verilog-ams/opamp-741.md), the [converter](verilog-ams/sar-adc.md) and the [PLL](verilog-ams/pll.md): these lessons have sliders.
 
 The two courses about SPICE can be read in either order. Learn SPICE is the easier start. Verilog-A builds on them:
 its modules are placed in a netlist. Verilog-AMS is the larger language around Verilog-A, so it comes last.
@@ -106,7 +106,7 @@ All statements and elements are in the [netlist reference](../guide/netlist.md).
 ## Verilog-A and Verilog-AMS
 
 SPICE connects parts. Verilog-A describes new ones by their equations: a sensor, a transistor, a whole amplifier. It
-is the analog part of a larger language, Verilog-AMS, which has digital logic too. Fourteen lessons teach both.
+is the analog part of a larger language, Verilog-AMS, which has digital logic too. Sixteen lessons teach both.
 
 ### Analog models
 
@@ -131,7 +131,7 @@ which introduce gates and Verilog:
 11. [A complete converter](verilog-ams/converter.md): successive approximation, buses, and counting the codes
 12. [When a mixed circuit fails](verilog-ams/mixed-faults.md): unknown levels, loops, coarse steps, and their messages
 
-### Three chips
+### Four chips
 
 Everything together, from a block diagram to a model with a test. The first half of the timer and all of the op-amp need only
 Verilog-A:
@@ -139,6 +139,7 @@ Verilog-A:
 13. [A timer 555 from its blocks](verilog-ams/timer-555.md): a latch, an oscillator, and a test bench that checks itself
 14. [The op-amp 741 and its limits](verilog-ams/opamp-741.md): bandwidth, slew rate, and where a limit belongs
 15. [How good is a converter?](verilog-ams/sar-adc.md): a SAR converter with ten bits, its random errors, and what a ramp and a sine tell about it
+16. [A loop that locks](verilog-ams/pll.md): a PLL from its blocks, the dead zone, the damping, and why the time step matters
 
 All that works is in the guides to [Verilog-A](../guide/verilog-a.md), [Verilog](../guide/verilog.md) and
 [Verilog-AMS](../guide/verilog-ams.md).
