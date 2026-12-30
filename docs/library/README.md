@@ -12,9 +12,9 @@ The crates are on [crates.io](https://crates.io/crates/ohmic-session):
 
 ```toml
 [dependencies]
-ohmic-base = "0.1"
-ohmic-session = "0.1"
-ohmic-results = "0.1"
+ohmic-base = "0.2"
+ohmic-session = "0.2"
+ohmic-results = "0.2"
 ```
 
 They need Rust 1.88 or later, and neither a C compiler nor other libraries. The interface is young and may change
