@@ -3,6 +3,7 @@
 //! Results go to standard output; messages and progress go to standard error.
 
 mod args;
+mod chip;
 mod commands;
 mod console;
 mod device;

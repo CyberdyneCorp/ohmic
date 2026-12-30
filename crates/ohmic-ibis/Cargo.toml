@@ -1,0 +1,21 @@
+[package]
+name = "ohmic-ibis"
+description = "Reads IBIS files, which describe the pins of digital chips, and simulates their buffers"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+keywords.workspace = true
+categories.workspace = true
+readme = "README.md"
+
+[lints]
+workspace = true
+
+[dependencies]
+ohmic-base.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true

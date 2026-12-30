@@ -1,0 +1,26 @@
+//! The buffers of digital chips, as IBIS files describe them.
+//!
+//! [`read()`] understands the text of an `.ibs` file and checks what the standard demands.
+//!
+//! The files are untrusted: memory grows in proportion to them, and whatever they contain is
+//! reported and never panics. The notes in `DESIGN.md` name the publications behind the method.
+
+mod file;
+mod read;
+
+pub use file::{
+    Column, Component, File, LeftOut, Model, ModelKind, Pin, Ramp, Role, Selector, Sides, Spread,
+    Table, Waveform,
+};
+pub use read::read;
+
+/// A file that does not have the form it should have.
+pub const MALFORMED: &str = "E1401";
+/// A part of a file that lacks what the standard demands. The other parts can be used.
+pub const INCOMPLETE: &str = "E1402";
+/// A file or one of its tables is too large.
+pub const TOO_LARGE: &str = "E1403";
+/// Something in a file is known, or unknown, and not used.
+pub const LEFT_OUT: &str = "W1401";
+/// Data that are allowed, but look wrong.
+pub const DOUBTFUL: &str = "W1402";

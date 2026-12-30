@@ -1038,6 +1038,28 @@ fn a_script_writes_outside_the_folder_of_its_netlist_only_with_permission() {
 }
 
 #[test]
+fn check_lists_what_is_in_an_ibis_file() {
+    let good = ohmic(&["check", "crates/ohmic-ibis/tests/chip.ibs"]);
+    assert_eq!(good.code, 0, "{}", good.stderr);
+    for row in [
+        "Component Chip 1 by Test House",
+        "  2         Y    OUT  100 mOhm  3 nH  2 pF",
+        "  OUT       3-state   3.3 V    5 pF    PN--  1 waveform  1 waveform",
+    ] {
+        assert!(good.stdout.contains(row), "{row}\n{}", good.stdout);
+    }
+    assert!(good.stderr.contains("`[Add Submodel]` is not used"), "{}", good.stderr);
+    let text = std::fs::read_to_string(root().join("crates/ohmic-ibis/tests/chip.ibs")).unwrap();
+    let path = scratch("damaged.IBS");
+    std::fs::write(&path, text.replace("Model_type       Input", "Model_type       Inptu"))
+        .unwrap();
+    let bad = ohmic(&["check", &path]);
+    assert_eq!(bad.code, 2);
+    assert!(bad.stderr.contains("damaged.IBS:28:18"), "{}", bad.stderr);
+    assert!(bad.stderr.contains("called `Inptu`"), "{}", bad.stderr);
+}
+
+#[test]
 fn check_finds_mistakes_in_the_blocks_of_a_script() {
     let ran = with_deck(&["check", "-"], &scripted("", "if 1\nop"));
     assert_eq!(ran.code, 2);

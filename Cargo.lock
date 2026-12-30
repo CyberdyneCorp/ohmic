@@ -1157,6 +1157,7 @@ dependencies = [
  "ohmic-control",
  "ohmic-device",
  "ohmic-gpu",
+ "ohmic-ibis",
  "ohmic-results",
  "ohmic-server",
  "ohmic-session",
@@ -1273,6 +1274,14 @@ dependencies = [
  "ohmic-circuit",
  "ohmic-device",
  "ohmic-models",
+]
+
+[[package]]
+name = "ohmic-ibis"
+version = "0.1.0"
+dependencies = [
+ "ohmic-base",
+ "proptest",
 ]
 
 [[package]]
