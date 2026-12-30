@@ -420,7 +420,7 @@ not evaluated again in a time step. Its currents and charges go on along their d
 
 - **When:** no difference between two of its voltages has moved by more than 0.12 mV since then, at `reltol=1e-3` and 27 °C. The limit grows in proportion to the absolute temperature of the circuit and shrinks with the root of `reltol`. What is left out is
   then at most a hundredth of `reltol` of a current that follows its voltage exponentially, and less for others.
-- **Where:** in `.tran`, for a kind of transistor of which the circuit has at least 64. In smaller circuits the option changes nothing, and operating points, sweeps and
+- **Where:** in `.tran`, and while `.pss` lets the circuit settle, for a kind of transistor of which the circuit has at least 64. In smaller circuits the option changes nothing, and operating points, sweeps and
   small-signal analyses evaluate everything.
 - **How much it changes:** in rows of NAND gates with 2000 and 4000 transistors of BSIM4 the voltages with and without it differ by up to 4 µV and the supply current by up to
   0.02 % of its range. The time steps, whose error `reltol` allows, are off by up to 8 % in the same current.
