@@ -5,7 +5,6 @@ M2 OUT BIAS VDD VDD pch w=20u l=1u m=1
 M3 OUT IN 0 0 nch w=10u l=1u m=1
 I1 BIAS 0 20u
 Vload OUT net1 0
-.save i(vload)
 C1 net1 0 1p m=1
 V1 VDD 0 1.8
 V2 IN 0 0.59 AC 1

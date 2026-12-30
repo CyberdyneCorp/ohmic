@@ -18,7 +18,9 @@ R2 out 0   4k7
 
 ```text output
 error[E0606]: the model `1n4148` is not defined
+  = help: read its file with `.include` or `.lib`; in a schematic, the simulation model of the symbol in KiCad does it, or a code block in Xschem
 error[E0202]: `4k7` is neither a number nor a parameter
+  = help: write `4.7k`; a letter cannot stand for the decimal point
 ```
 
 The program also shows the line and the place. Two very common cases:

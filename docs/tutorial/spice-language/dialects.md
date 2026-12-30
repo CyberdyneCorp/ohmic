@@ -22,6 +22,7 @@ D1 0   out DZ
 
 ```text output
 error[E0202]: `4k7` is neither a number nor a parameter
+  = help: write `4.7k`; a letter cannot stand for the decimal point
 error[E0603]: an element of type `c` has no parameter `rser`
 error[E0703]: expected `.tran step stop [start [max_step]] [uic]`
 ```

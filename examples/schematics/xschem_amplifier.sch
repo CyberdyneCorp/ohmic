@@ -29,7 +29,7 @@ C {devices/pmos4.sym} 100 -130 0 1 {name=M1 model=pch w=20u l=1u m=1}
 C {devices/pmos4.sym} 220 -130 0 0 {name=M2 model=pch w=20u l=1u m=1}
 C {devices/nmos4.sym} 220 -30 0 0 {name=M3 model=nch w=10u l=1u m=1}
 C {devices/isource.sym} 80 -30 0 0 {name=I1 value=20u}
-C {devices/ammeter.sym} 320 -50 0 0 {name=Vload savecurrent=true}
+C {devices/ammeter.sym} 320 -50 0 0 {name=Vload savecurrent=false}
 C {devices/capa.sym} 320 10 0 0 {name=C1 m=1 value=1p}
 C {devices/vsource.sym} -100 -170 0 0 {name=V1 value=1.8}
 C {devices/lab_pin.sym} -100 -200 0 0 {name=p5 lab=VDD}
