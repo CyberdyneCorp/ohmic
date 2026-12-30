@@ -179,6 +179,20 @@ impl Expr {
         matches!(&self.nodes[..], [Node { kind: NodeKind::Name(only), .. }] if only == name)
     }
 
+    /// Whether the expression is a number, with or without a sign, or a text.
+    #[must_use]
+    pub fn is_literal(&self) -> bool {
+        let is_value =
+            |node: &Node| matches!(node.kind, NodeKind::Number { .. } | NodeKind::Text(_));
+        match &self.nodes[..] {
+            [only] => is_value(only),
+            [value, Node { kind: NodeKind::Unary(operator::Unary::Negate, _), .. }] => {
+                is_value(value)
+            }
+            _ => false,
+        }
+    }
+
     /// The voltage between two nodes.
     #[must_use]
     pub fn voltage(first: &str, second: &str, span: Span) -> Self {
@@ -306,7 +320,7 @@ impl Expr {
                     Dialect::Ltspice => {
                         is_common || matches!(name.as_str(), "gauss" | "flat" | "mc")
                     }
-                    Dialect::Ngspice | Dialect::Pspice => is_common,
+                    Dialect::Ngspice | Dialect::NgspiceHs | Dialect::Pspice => is_common,
                 }
             }
             _ => false,

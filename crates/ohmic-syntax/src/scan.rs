@@ -252,7 +252,7 @@ impl<'a> Scanner<'a> {
     /// The value of a parameter of ngspice that is text: `"0110"`, or the texts of others
     /// as in `first{second}`.
     fn text_definition(&mut self) -> Scanned<Option<Expr>> {
-        if self.card.dialect() != Dialect::Ngspice {
+        if !self.card.dialect().is_ngspice() {
             return Ok(None);
         }
         if self.peek() == Some('"') {
@@ -413,7 +413,12 @@ impl<'a> Scanner<'a> {
             }
             Some('{' | '\'' | '"') if glued => Err(self
                 .error(code::GLUED_EXPRESSION, "an expression cannot be part of a name")
-                .with_help("separate it from the word before it with a space")),
+                .with_help(if word.text.starts_with(['/', '~']) {
+                    "names of nodes have no braces or quotes; in a schematic, give the net another \
+                     name with a label"
+                } else {
+                    "separate it from the word before it with a space"
+                })),
             Some('=') => self.assignment(Key { name: word, arguments: Vec::new() }, expressions),
             _ => Ok(Arg::Value(Value::Word(word))),
         }
@@ -684,6 +689,11 @@ impl<'a> Scanner<'a> {
             Value::Expr(Arc::new(expr))
         };
         self.at = end;
+        // After a quote ngspice needs no space, as in `'vcc'500n`.
+        if self.card.dialect().is_ngspice() && rest.starts_with('\'') {
+            self.skip_space();
+            return Ok(value);
+        }
         if !self.at_end() && !self.rest().starts_with(|c| ends_word(c) || matches!(c, ')' | ']')) {
             return Err(self.error(code::GLUED_EXPRESSION, "a space is missing here"));
         }

@@ -1,6 +1,7 @@
 //! `.save`, `.print`, `.plot` and `.four`.
 
 use ohmic_base::{Diagnostic, Dialect, Span};
+use ohmic_device::Layout;
 use ohmic_syntax::{Arg, Command, Expr, Group, Value, Word};
 
 use crate::args::Flat;
@@ -160,6 +161,9 @@ impl Elaborator {
         let mut found = Vec::new();
         for arg in args {
             let name = match arg {
+                Arg::Output(expr, _) if self.scopes[scope].caller.is_some() => {
+                    Err(unsupported("expressions of a subcircuit are", expr.span()))
+                }
                 Arg::Output(expr, text) => self.expression_output(scope, expr, text, analysis),
                 Arg::Value(Value::Word(word)) if word.text.starts_with('@') => {
                     self.quantity_output(scope, word, analysis)
@@ -263,12 +267,16 @@ impl Elaborator {
         word: &Word,
         analysis: Option<&'static str>,
     ) -> Result<String, Diagnostic> {
-        let parts = word.text[1..].strip_suffix(']').and_then(|text| text.split_once('['));
+        let parts = word.text[1..].strip_suffix(']').and_then(|text| text.rsplit_once('['));
         let Some((device, quantity)) = parts else {
             return Err(unsupported("this kind of variable is", word.span));
         };
+        // In a subcircuit this is a device of the instance, or else one with its whole path.
+        let inner = format!("{}{}", self.scopes[scope].path, device_name(device));
+        let is_inner = self.scopes[scope].caller.is_some() && self.elements.contains_key(&inner);
+        let device = if is_inner { &inner } else { device };
         let expr = Expr::quantity(device, quantity, word.span);
-        self.expression_output(scope, &expr, &word.text, analysis)
+        self.expression_output(scope, &expr, &format!("@{device}[{quantity}]"), analysis)
     }
 
     /// `v(a)-v(b)` and the like.
@@ -319,6 +327,7 @@ impl Elaborator {
                 name: name.clone(),
                 value,
                 is_power: false,
+                is_of_option: false,
                 span,
             });
         }
@@ -332,13 +341,22 @@ impl Elaborator {
         nodes: &[&str],
         span: Span,
     ) -> Result<String, Diagnostic> {
+        let path = &self.scopes[scope].path;
+        let mut names = Vec::new();
         for node in nodes {
-            if self.locate(scope, node).is_err() && !self.is_inside_element(scope, node) {
-                let message = format!("there is no node `{node}`, so this is left out");
-                return Err(Diagnostic::warning(code::UNKNOWN_OUTPUT, message, span));
-            }
+            names.push(match self.locate(scope, node) {
+                Ok(_) if path.is_empty() => (*node).to_owned(),
+                Ok(unknown) if unknown.is_ground() => "0".to_owned(),
+                // A port has the name of the node outside.
+                Ok(unknown) => self.layout.name(unknown).to_owned(),
+                Err(_) if self.is_inside_element(scope, node) => format!("{path}{node}"),
+                Err(_) => {
+                    let message = format!("there is no node `{node}`, so this is left out");
+                    return Err(Diagnostic::warning(code::UNKNOWN_OUTPUT, message, span));
+                }
+            });
         }
-        Ok(format!("{function}({})", nodes.join(",")))
+        Ok(format!("{function}({})", names.join(",")))
     }
 
     /// Whether a name such as `n1#mid` can be a node inside of an element. Which ones
@@ -357,7 +375,7 @@ impl Elaborator {
         span: Span,
     ) -> Result<String, Diagnostic> {
         match self.measured(scope, element, span) {
-            Ok(_) => Ok(format!("{function}({element})")),
+            Ok(_) => Ok(format!("{function}({}{element})", self.scopes[scope].path)),
             Err(Diagnostic { message, help, .. }) => {
                 let message = format!("{message}, so this is left out");
                 let warning = Diagnostic::warning(code::UNKNOWN_OUTPUT, message, span);

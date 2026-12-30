@@ -1,0 +1,7 @@
+* The library that the drawing names: a diode and an amplifier
+.model DSTD D(is=2e-9 n=1.7 rs=0.3)
+.subckt opamp inp inn vcc vee out params: gain=10k
+R1 inp inn 1Meg
+E1 mid 0 VALUE={limit(gain*V(inp,inn), V(vee), V(vcc))}
+R2 mid out 10
+.ends

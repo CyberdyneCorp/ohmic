@@ -363,7 +363,13 @@ impl Elaborator {
         let value = self.derived_value(ScopeId::MAIN, value).map_err(|error| error.message)?;
         let Some(value) = value else { return Ok(()) };
         if !self.requests.derived.iter().any(|known| known.name == name) {
-            self.requests.derived.push(Derived { name: name.clone(), value, is_power, span });
+            self.requests.derived.push(Derived {
+                name: name.clone(),
+                value,
+                is_power,
+                is_of_option: false,
+                span,
+            });
         }
         self.shown.0.push(name);
         Ok(())
@@ -490,6 +496,11 @@ impl Elaborator {
             ends.filter(|(_, behind)| behind.as_ref() == Some(port))
                 .for_each(|(end, _)| *end = inner);
         }
+    }
+
+    /// Shows a result beside the choice of `.save`.
+    pub(crate) fn show(&mut self, name: String) {
+        self.shown.0.push(name);
     }
 
     /// Shows what `.probe` asks for beside the choice of `.save`. Without one all results are

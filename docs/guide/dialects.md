@@ -9,12 +9,16 @@ and a few symbols with another meaning. A dialect tells Ohmic to read them as th
 | --- | --- |
 | Command line | `ohmic run -d pspice deck.cir`, or `--dialect pspice`; also for `check` and `sweep` |
 | Netlist | `.options dialect=pspice`, in the main file and on one line |
-| `.spiceinit` in the folder of the netlist | `set ngbehavior=psa`, as for ngspice. A note says that it was found. Nothing else in the file has an effect. Only `ohmic run`, `check` and `sweep` read it, not the terminal interface or the server |
-| Script | `set ngbehavior=psa` before `source`: `ps`, `lt` and `hs`, with or without the `a` |
+| `.spiceinit` in the folder of the netlist, or `--spiceinit FILE` | `set ngbehavior=psa`, as for ngspice. A note says that it was found. What else such a file can have is in [Schematics](schematics.md#design-kits). Only `ohmic run`, `check` and `sweep` read it, not the terminal interface or the server |
+| Script | `set ngbehavior=psa` before `source`: `ps`, `lt` and `hs`, with or without the `a`, and with or without the `ki` of KiCad before them |
 | [Server](server.md) | The field `dialect` |
 | Rust | `LoadContext::dialect`, or `Session::open_in` |
 
-The names are `ngspice` (the default), `hspice`, `pspice` and `ltspice`. The command line, the server and Rust win over
+The names are `ngspice` (the default), `hspice`, `pspice`, `ltspice` and `ngspice-hs`. The last is what `set ngbehavior=hsa` makes of ngspice, and what the start
+files of open design kits ask for. It differs from `ngspice` in two points: in parameters `x**y` with a negative `x` takes `y` as a whole number, so that `(-2)**3` is -8, and the
+[bin](netlist.md#models-in-bins) of a transistor follows from the width of one finger, as with `.option wnflag=1`.
+
+The command line, the server and Rust win over
 the netlist, and the netlist wins over `.spiceinit`. The dialect holds for the netlist and every file it includes. A library in another dialect than the
 netlist therefore needs the netlist in its dialect, too; for simple circuits the difference is small.
 
@@ -47,7 +51,7 @@ them have, such as `.subckt` or `.step param`, is in the [netlist reference](net
 | Expressions in quotes | `'x*2'`, `"x*2"` | – | – |
 | `X` for mega: `2x` | Yes | – | – |
 | `A` as a unit and not atto: `5A` | – | Yes | Yes |
-| `4k7` | – | – | Yes |
+| `4k7`; elsewhere the message says how to write it | – | – | Yes |
 | Files in UTF-16 or Latin-1, with `µ` | Yes | Yes | Yes |
 | File names with `\`, or in another case | Yes | Yes | Yes |
 | `.lib file` without a section reads the whole file | Error | Yes | Yes, models and subcircuits only |

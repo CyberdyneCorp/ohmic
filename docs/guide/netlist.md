@@ -278,6 +278,9 @@ is how it changes at the operating point, `V*i + I*v`, as in ngspice; `.disto` a
 
 ### Quantities of devices
 
+`.option savecurrents` adds the currents of all devices to the results, also in subcircuits, with the [names](schematics.md#results-in-the-drawing) that ngspice gives them. `.save`,
+`.print` and `.plot` inside a subcircuit count for each instance, with the path of the instance before the names.
+
 `@name[quantity]` is a value inside a device. It can stand in `.save` and `.print` for `.op`, `.dc` and `.tran`, and in [scripts](scripts.md):
 
 | Element | Quantities |

@@ -71,8 +71,8 @@ pub(crate) struct Circuit {
     /// Whether the last analysis had noise sources.
     was_random: bool,
     changes: Changes,
-    /// The dialect of the netlist.
-    dialect: Dialect,
+    /// How the netlist is read, with its dialect.
+    context: LoadContext,
     settings: Vec<DeviceSetting>,
     /// How often anything changed.
     edits: usize,
@@ -90,6 +90,12 @@ pub(crate) struct Circuit {
     /// Tests in the circuit that have failed.
     failures: Vec<String>,
     cancel: CancelToken,
+}
+
+/// How to read a netlist again that was read with `context`. Nothing stops that but the script.
+pub(crate) fn again(context: &LoadContext, dialect: Dialect) -> LoadContext {
+    let cancel = CancelToken::default();
+    LoadContext { dialect: Some(dialect), terminal_currents: false, cancel, ..context.clone() }
 }
 
 /// The lines of the `.control` blocks of a netlist, with their places.
@@ -132,7 +138,7 @@ impl Circuit {
             switches: Vec::new(),
             was_random: false,
             changes: Changes::default(),
-            dialect: loaded.dialect,
+            context: again(&loaded.context, loaded.dialect),
             settings: Vec::new(),
             edits: 0,
             compiled: None,
@@ -202,7 +208,7 @@ impl Circuit {
         changes.statements.clone_from(&self.options);
         changes.statements.extend(statement.map(|statement| format!(".{statement}")));
         let (path, text) = (self.path.clone(), self.text.clone());
-        let context = LoadContext { dialect: Some(self.dialect), ..LoadContext::default() };
+        let context = self.context.clone();
         let (session, loaded) =
             Session::parse_changed_in(path, text, &self.parameters, &changes, context);
         let Some(mut session) = session else { return Err(errors(&loaded)) };
@@ -420,7 +426,7 @@ impl Circuit {
         let card = deck.cards.get(&full_name);
         let card = card.ok_or_else(|| format!("no element uses a model `{model}`"))?;
         let (kind, level) = (card.kind.clone(), card.params.number("level"));
-        let context = LoadContext { dialect: Some(self.dialect), ..LoadContext::default() };
+        let context = self.context.clone();
         let (new_kind, numbers) =
             ohmic_circuit::read_model((path.to_owned(), decode(text)), name, &context)
                 .map_err(|error| format!("`{}`: {error}", path.display()))?;

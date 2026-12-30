@@ -540,6 +540,17 @@ pub trait DeviceBatch: Send + Sync {
     }
     /// See [`DeviceModel::query`].
     fn query(&self, instance: &str, name: &str, cx: &EvalContext<'_>) -> Option<f64>;
+    /// The same with a guess of where the device stands in the batch, which becomes right. A
+    /// second question then needs no search.
+    fn query_near(
+        &self,
+        _place: &mut usize,
+        instance: &str,
+        name: &str,
+        cx: &EvalContext<'_>,
+    ) -> Option<f64> {
+        self.query(instance, name, cx)
+    }
     /// Copies the batch, so that sweeps can run on several threads.
     fn clone_box(&self) -> Box<dyn DeviceBatch>;
 }
@@ -664,6 +675,19 @@ impl<M: DeviceModel> DeviceBatch for Batch<M> {
 
     fn query(&self, instance: &str, name: &str, cx: &EvalContext<'_>) -> Option<f64> {
         self.0.iter().find(|device| device.name() == instance)?.query(name, cx)
+    }
+
+    fn query_near(
+        &self,
+        place: &mut usize,
+        instance: &str,
+        name: &str,
+        cx: &EvalContext<'_>,
+    ) -> Option<f64> {
+        if self.0.get(*place).is_none_or(|device| device.name() != instance) {
+            *place = self.0.iter().position(|device| device.name() == instance)?;
+        }
+        self.0[*place].query(name, cx)
     }
 
     fn clone_box(&self) -> Box<dyn DeviceBatch> {

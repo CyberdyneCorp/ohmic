@@ -13,7 +13,7 @@ use ohmic_syntax::{Card, split_cards};
 use crate::SourceFile;
 use crate::alter::{Block, Place};
 use crate::code;
-use crate::context::{LoadContext, LoadLimits, MAX_BYTES};
+use crate::context::{LoadContext, LoadLimits, MAX_BYTES, with_variables};
 use crate::early::{self, Early};
 use crate::modules::{ModuleFile, is_digital, is_mixed};
 use crate::outside::ModelFile;
@@ -32,6 +32,8 @@ const MAX_ALTERATIONS: usize = 1000;
 pub(crate) struct Sources {
     pub(crate) files: Vec<SourceFile>,
     pub(crate) title: String,
+    /// Whether the netlist starts as those of KiCad do.
+    pub(crate) is_from_kicad: bool,
     /// The lines of every `.control` block, in the order the files are read.
     pub(crate) script: Vec<(String, Span)>,
     /// The files with models, in the order of their statements.
@@ -206,6 +208,7 @@ pub(crate) fn read(
         sources: Sources {
             files: Vec::new(),
             title: String::new(),
+            is_from_kicad: false,
             script: Vec::new(),
             libraries: Vec::new(),
             modules: Vec::new(),
@@ -239,6 +242,7 @@ pub(crate) fn read(
     }
     let main = reader.add(path, identity, text, true);
     reader.expand(main, None);
+    reader.models_at_hand();
     reader.early_commands();
     reader.sources
 }
@@ -312,6 +316,7 @@ impl Reader<'_> {
         split.diagnostics.into_iter().for_each(|diagnostic| self.reports.push(diagnostic));
         if is_main {
             self.sources.title = split.title;
+            self.sources.is_from_kicad = split.starts_with_title;
         }
         let sections = self.find_sections(&split.cards);
         self.sources.contents.push(Contents { cards: split.cards, sections, script: split.script });
@@ -635,6 +640,11 @@ impl Reader<'_> {
         if self.sources.context.cancel.check().is_err() {
             return self.error(code::LOADING_STOPPED, "the loading was stopped", whole);
         }
+        self.model_file(file, name, defines);
+    }
+
+    /// Reads a file with models that a statement of `file` names.
+    fn model_file(&mut self, file: usize, name: &Argument, defines: Vec<(String, String)>) {
         let path = self.folder(file).join(&name.text);
         if is_digital(&name.text) {
             if !self.sources.modules.iter().any(|known| known.is(&path, &defines)) {
@@ -662,6 +672,27 @@ impl Reader<'_> {
             },
         };
         self.sources.libraries.push(ModelFile { path, defines, library, span: name.span });
+    }
+
+    /// Reads the files with Verilog-A that a `.model` of the netlist needs.
+    fn models_at_hand(&mut self) {
+        let paths = std::mem::take(&mut self.sources.context.models_at_hand);
+        if paths.is_empty() {
+            return;
+        }
+        let types: HashMap<String, Span> = self
+            .sources
+            .cards()
+            .filter_map(|card| Some((model_type(card)?, card.whole())))
+            .collect();
+        for path in paths {
+            let text = self.sources.context.read_text(&path).unwrap_or_default();
+            let Some(&span) = module_names(&text).find_map(|name| types.get(&name)) else {
+                continue;
+            };
+            let name = Argument { text: path.to_string_lossy().into_owned(), span };
+            self.model_file(span.source.0 as usize, &name, Vec::new());
+        }
     }
 
     /// Compiles a Verilog-A file. Its messages point into it.
@@ -775,20 +806,33 @@ impl Reader<'_> {
     fn locate(&mut self, file: usize, argument: &Argument) -> Option<(PathBuf, PathBuf)> {
         // Other programs run on Windows, too.
         let name = match self.sources.dialect {
-            Dialect::Ngspice => argument.text.clone(),
+            dialect if dialect.is_ngspice() => argument.text.clone(),
             _ => argument.text.replace('\\', "/"),
         };
-        let path = self.folder(file).join(name);
+        // A name without a value stays, since files can have a `$` in their names.
+        let name = with_variables(&name, &self.sources.context.variable).unwrap_or(name);
+        let path = self.folder(file).join(&name);
         let files = self.sources.context.files.clone();
         let error = match files.locate(&path) {
             Ok(identity) => return Some((path, identity)),
             Err(error) => error,
         };
+        for folder in &self.sources.context.folders {
+            let path = folder.join(&name);
+            if let Ok(identity) = files.locate(&path) {
+                return Some((path, identity));
+            }
+        }
         let Some(identity) = files.locate_any_case(&path) else {
-            self.unreadable(&path, &error.to_string(), argument.span);
+            let message = format!("cannot read `{}`: {error}", path.display());
+            let diagnostic = Diagnostic::error(code::UNREADABLE, message, argument.span);
+            self.reports.push(match missing_help(&name, &self.sources.context) {
+                Some(help) => diagnostic.with_help(help),
+                None => diagnostic,
+            });
             return None;
         };
-        if self.sources.dialect == Dialect::Ngspice {
+        if self.sources.dialect.is_ngspice() {
             let message = other_case(&argument.text, &identity);
             self.reports.push(Diagnostic::warning(code::OTHER_CASE, message, argument.span));
         }
@@ -833,6 +877,35 @@ fn written_dialect(text: &str) -> Option<Dialect> {
         let value = after.trim_start().strip_prefix('=')?.split_whitespace().next()?;
         before.ends_with(char::is_whitespace).then(|| value.parse().ok())?
     })
+}
+
+/// What to do about a file that does not exist.
+fn missing_help(name: &str, context: &LoadContext) -> Option<String> {
+    if let Err(variable) = with_variables(name, &context.variable) {
+        return Some(format!("there is no environment variable `{variable}`"));
+    }
+    (!Path::new(name).is_absolute() && context.folders.is_empty()).then(|| {
+        "if a design kit names its folders with `sourcepath` in a `.spiceinit`, put that file \
+         beside the netlist or name it with `--spiceinit`"
+            .to_owned()
+    })
+}
+
+/// The module names of a Verilog-A text, in lower case.
+fn module_names(text: &str) -> impl Iterator<Item = String> {
+    text.lines().filter_map(|line| {
+        let rest = line.trim_start().strip_prefix("module")?;
+        let rest = rest.strip_prefix(char::is_whitespace)?.trim_start();
+        let is_part = |c: char| c.is_ascii_alphanumeric() || c == '_';
+        Some(rest.split(|c| !is_part(c)).next()?.to_ascii_lowercase())
+    })
+}
+
+/// The type in `.model name type(...)`, in lower case.
+fn model_type(card: &Card) -> Option<String> {
+    let text = card.text().to_ascii_lowercase();
+    let mut words = text.strip_prefix(".model")?.split(|c: char| c.is_whitespace() || c == '(');
+    words.by_ref().filter(|word| !word.is_empty()).nth(1).map(str::to_owned)
 }
 
 /// The mark that DOS puts behind a text, Ctrl-Z.

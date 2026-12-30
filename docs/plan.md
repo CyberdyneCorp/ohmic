@@ -347,13 +347,14 @@ simulation checks, and voltages and charges on the drawings. Comments in the Mar
 
 ### KiCad and IBIS
 
-Milestone M9. Nothing of it is built. Each step is useful without the next one.
+Milestone M9. The first step of KiCad is built, together with [netlists of Xschem](guide/schematics.md). Each step is useful without the next one.
 
 *KiCad.* Its simulator uses ngspice as a library, so whoever draws a board there cannot choose Ohmic. The source of KiCad is under the GPL and is not read; the
 documents of its file formats and its programs are enough.
 
-1. The netlists that KiCad exports for SPICE run as they are: a dialect `kicad`, with `/gnd` as ground and its names of nets, and the models that its symbols
-   bring along. Tested with schematics of our own, for each kind of model that the symbol editor of KiCad offers.
+1. Done: the netlists that KiCad exports for SPICE run as they are, with `/gnd` as ground, its names of nets, and the models that its symbols
+   bring along. They need no dialect of their own: they are netlists for ngspice, and the title on the first line tells them apart. Tested with netlists that others
+   published and one written by hand. Open: a test with drawings of our own for each kind of model that the symbol editor offers, which needs KiCad.
 2. `ohmic run board.kicad_sch` reads the schematic itself, with its sheets, the simulation fields of its symbols and the analyses in its texts. Messages name
    the symbol and the sheet. What cannot be simulated is an error or a warning. The page in the browser opens such files, too.
 3. Results at the place where the board is drawn. To study first: what a plugin of KiCad can do, and whether Ohmic can start from there.
@@ -371,7 +372,7 @@ need them. The specification is public. ngspice does not read these files.
    these transistors on lines. An example and a lesson with a driver, a line and a receiver.
 4. Later: differential pins, `[External Model]` in SPICE and Verilog-A, packages with coupling. The compiled models of IBIS-AMI are machine code and stay out.
 
-The first step of KiCad comes first; [the order of the next rounds](#order-of-the-next-rounds) says what lies between it and IBIS. The other steps of KiCad follow.
+[The order of the next rounds](#order-of-the-next-rounds) says what lies between the first step of KiCad and IBIS. The other steps of KiCad follow.
 
 ### Order of the next rounds
 
@@ -381,7 +382,8 @@ OpenROAD builds digital chips, and Ohmic simulates. It is connected to them and 
 1. **Specifications with corners and yield** (M11, [done](guide/specifications.md)). A text file names measurements with their limits, such as a gain above 60 dB, and the corners, temperatures
    and random variations in which they must hold. The answer is pass or fail for each, the worst case, the yield with its uncertainty, and an exit code. It
    builds on [`ohmic sweep`](guide/command-line.md#sweeps), and helps boards and chips alike.
-2. **Netlists of KiCad and Xschem** ([M9](#kicad-and-ibis)). Xschem is the usual editor for SKY130 and IHP. Its netlists run as they are, with a test for each PDK.
+2. **Netlists of KiCad and Xschem** ([M9](#kicad-and-ibis), [done](guide/schematics.md)). Xschem is the usual editor for SKY130 and IHP. Its netlists run as they are, tried with
+   the test drawings of three PDKs. Open: the diode parameter `rsw` of IHP, and `reset` in scripts, which reads the models of a PDK again each time.
 3. **Parasitics from the layout, and speed on large circuits** (M12). Netlists that Magic, KLayout and OpenRCX extract, also as DSPF and SPEF, a reduction of
    their resistors and capacitors with a known error, and loading and solving that keep up with ngspice at their size.
 4. **Characterising logic cells** (M12). Delays, slopes, energy and setup and hold times of a cell over loads and slopes, written as a Liberty file and compared

@@ -21,6 +21,7 @@ use crate::changes::Changes;
 use crate::code;
 use crate::context::LoadContext;
 use crate::detach::Port;
+use crate::drawing;
 use crate::draws::{Draws, Seed};
 use crate::modules::Modules;
 use crate::outside::OutsideModels;
@@ -250,6 +251,21 @@ impl Scopes {
         self.reports.push(Diagnostic::error(code, message, span));
     }
 
+    /// Reports an error with what helps against it, if anything is known.
+    pub(crate) fn error_with_help(
+        &mut self,
+        code: &'static str,
+        message: impl Into<String>,
+        span: Span,
+        help: Option<String>,
+    ) {
+        let error = Diagnostic::error(code, message, span);
+        self.reports.push(match help {
+            Some(help) => error.with_help(help),
+            None => error,
+        });
+    }
+
     /// Reports a model type that nothing offers, unless a file that could not
     /// be loaded may have it.
     pub(crate) fn missing_model(&mut self, message: impl Into<String>, span: Span) {
@@ -267,6 +283,24 @@ impl Scopes {
         let parameter =
             Parameter { state: State::Given(value), definition: None, is_random: false };
         self[scope].parameters.insert(name.to_owned(), parameter);
+    }
+
+    /// Does something in a scope inside `scope` that has only these parameters.
+    pub(crate) fn with_names<T>(
+        &mut self,
+        scope: ScopeId,
+        names: Vec<(String, Constant)>,
+        work: impl FnOnce(&mut Self, ScopeId) -> T,
+    ) -> T {
+        if names.is_empty() {
+            return work(self, scope);
+        }
+        let count = self.list.len();
+        let inner = self.add(Scope::instance(self[scope].path.clone(), scope, scope));
+        names.into_iter().for_each(|(name, value)| self.give(inner, &name, value));
+        let result = work(self, inner);
+        self.list.truncate(count);
+        result
     }
 
     /// Removes the parameters that a circuit around this instance has as well,
@@ -446,6 +480,7 @@ impl Scopes {
 
     /// Evaluates one value of a statement, which must be a number.
     pub(crate) fn number(&mut self, scope: ScopeId, value: &Value) -> Option<f64> {
+        let mut help = None;
         let (code, message) = match value {
             Value::Expr(expr) => return self.eval(scope, expr),
             Value::Word(word) => {
@@ -461,13 +496,14 @@ impl Scopes {
                 }
                 let message = format!("`{}` is neither a number nor a parameter", word.text);
                 let is_name = word.text.starts_with(|c: char| c.is_alphabetic() || c == '_');
+                help = drawing::help_for_value(&word.text).filter(|_| !is_name);
                 (if is_name { syntax::UNKNOWN_NAME } else { syntax::BAD_NUMBER }, message)
             }
             Value::Text(text, _) => {
                 (code::BAD_VALUE, format!("`{text}` is text, but a number is needed"))
             }
         };
-        self.error(code, message, value.span());
+        self.error_with_help(code, message, value.span(), help);
         None
     }
 

@@ -7,7 +7,7 @@ use std::time::Instant;
 
 use ohmic_base::{CancelToken, Diagnostic, Severity};
 use ohmic_results::read_raw;
-use ohmic_session::{BatchSettings, LoadContext, Loaded, Session, SourceFile, Variation, decode};
+use ohmic_session::{BatchSettings, Loaded, Session, SourceFile, Variation, decode};
 
 use crate::args::{CheckArgs, Common, Device, Language, RunArgs, SweepArgs};
 use crate::console::Console;
@@ -15,8 +15,7 @@ use crate::failure::{Failure, INVALID, SIMULATION, SUCCESS};
 use crate::json::Json;
 use crate::report::Report;
 use crate::script::{After, ScriptRun};
-use crate::startup::Startup;
-use crate::{device, output, points, script, summary};
+use crate::{device, output, points, script, startup, summary};
 
 /// A netlist that compiled, with what was said about it.
 struct Netlist {
@@ -29,15 +28,11 @@ struct Netlist {
 fn open(
     deck: &Path,
     overrides: &[(String, f64)],
-    language: Language,
+    language: &Language,
     console: &Console,
 ) -> Result<(Option<Session>, Loaded), Failure> {
-    let mut context = LoadContext { dialect: language.dialect, ..LoadContext::default() };
-    if context.dialect.is_none() && deck != Path::new("-") {
-        let startup = Startup::beside(deck);
-        startup.notes.iter().for_each(|note| console.note(note));
-        context.usual_dialect = startup.dialect.unwrap_or_default();
-    }
+    let context =
+        startup::context(language, Some(deck).filter(|deck| deck.as_os_str() != "-"), console)?;
     let unreadable = |error: std::io::Error| unreadable(deck, &error);
     if deck == Path::new("-") {
         let mut text = Vec::new();
@@ -52,7 +47,7 @@ fn open(
 fn load(
     deck: &Path,
     overrides: &[(String, f64)],
-    language: Language,
+    language: &Language,
     json: bool,
     console: &mut Console,
 ) -> Result<Netlist, Failure> {
@@ -104,7 +99,7 @@ pub(crate) fn counted(count: usize, what: &str) -> String {
 
 pub(crate) fn run(args: &RunArgs, console: &mut Console) -> Result<u8, Failure> {
     let common = &args.common;
-    let mut opened = open(&common.deck, &args.param, common.language, console)?;
+    let mut opened = open(&common.deck, &args.param, &common.language, console)?;
     let cancel = CancelToken::default();
     stop_on_interrupt(&cancel)?;
     let choices = Choices { is_random: false, writes_files: !args.no_script, measures: None };
@@ -136,7 +131,7 @@ pub(crate) fn run(args: &RunArgs, console: &mut Console) -> Result<u8, Failure> 
 }
 
 pub(crate) fn sweep(args: &SweepArgs, console: &mut Console) -> Result<u8, Failure> {
-    let netlist = load(&args.common.deck, &[], args.common.language, args.common.json, console)?;
+    let netlist = load(&args.common.deck, &[], &args.common.language, args.common.json, console)?;
     let points = points::build(args, &netlist.session)?;
     let cancel = CancelToken::default();
     stop_on_interrupt(&cancel)?;
@@ -222,7 +217,7 @@ fn simulate(
 }
 
 pub(crate) fn check(args: &CheckArgs, console: &mut Console) -> Result<u8, Failure> {
-    let mut opened = open(&args.deck, &args.param, args.language, console)?;
+    let mut opened = open(&args.deck, &args.param, &args.language, console)?;
     let script = script::take(&mut opened.1);
     let mistakes = ohmic_control::Script::parse(&script).mistakes;
     for (line, mistake) in &mistakes {

@@ -376,7 +376,7 @@ impl DeviceModel for Bjt {
             "ic" => Some(collector),
             "ib" => Some(base),
             "ie" => Some(-collector - base - substrate),
-            "isub" => Some(substrate),
+            "isub" | "is" => Some(substrate),
             "vbe" => Some(vbe),
             "vbc" => Some(vbc),
             "vce" => Some(vbe - vbc),

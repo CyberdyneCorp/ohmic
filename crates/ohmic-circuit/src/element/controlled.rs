@@ -165,7 +165,7 @@ impl Elaborator {
                 }
             }
             Some("table") => self.table(parts).map(|expr| Some(Arc::new(expr))),
-            Some("and" | "nand" | "or" | "nor") if self.scopes.dialect == Dialect::Ngspice => {
+            Some("and" | "nand" | "or" | "nor") if self.scopes.dialect.is_ngspice() => {
                 self.gate(parts).map(|expr| Some(Arc::new(expr)))
             }
             Some(form @ ("chebyshev" | "and" | "nand" | "or" | "nor")) => {
@@ -275,7 +275,7 @@ impl Elaborator {
         parts: &mut Parts<'_>,
         control: &[Value],
     ) -> Option<Option<Arc<Expr>>> {
-        if !matches!(self.scopes.dialect, Dialect::Ltspice | Dialect::Ngspice) {
+        if self.scopes.dialect != Dialect::Ltspice && !self.scopes.dialect.is_ngspice() {
             return Some(None);
         }
         let Some((_, values)) = self.take(parts, &["table"]) else { return Some(None) };
