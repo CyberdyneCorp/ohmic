@@ -65,3 +65,8 @@ test("words of SystemVerilog are explained in its files alone", () => {
   expect(about("m.sv", "int")).toBeNull();
   expect(about("m.v", "always_ff")).toBeNull();
 });
+
+test("the words of an IBIS file are no statements", () => {
+  const files = { "chip.ibs": "R_pkg 100m 80m 120m\n" };
+  expect(explainAt({ text: "t\n", files }, "chip.ibs", 1)).toBeNull();
+});

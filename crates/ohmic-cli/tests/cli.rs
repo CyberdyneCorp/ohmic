@@ -112,6 +112,11 @@ fn examples_of_foundry_and_compound_transistors_give_the_results_they_state() {
 #[test]
 fn examples_give_the_results_they_state() {
     examples_give(&[
+        ("ibis/tables_or_transistors", "more", 20.4543e-3, 0.02),
+        ("ibis/tables_or_transistors", "less", -28.3139e-3, 0.02),
+        ("ibis/tables_or_transistors", "swing", 5.81168, 1e-3),
+        ("ibis/board_line", "peak1", 4.04529, 1e-3),
+        ("ibis/board_line", "peak2", 3.43703, 1e-3),
         ("rc_step", "vtau", 0.632_120_6, 1e-3),
         ("rc_step", "thalf", 693.147e-6, 1e-3),
         ("rc_step", "trise", 2.197_22e-3, 1e-3),

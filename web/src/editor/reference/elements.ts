@@ -128,13 +128,13 @@ const ROWS: Row[] = [
   ],
   [
     "b",
-    "Expression source, or GaAs transistor of PSpice",
-    "B1 + - v={expression}  or  B1 from to i={expression}  or  B1 d g s model [area]",
-    "The expression can read v(a), v(a,b), i(Vname), time and temper. With i=, m= puts equal sources in parallel. With .options dialect=pspice and a model of type gasfet it is a transistor, which takes area, m, temp and dtemp.",
+    "Expression source, pin of an IBIS file, or GaAs transistor of PSpice",
+    "B1 + - v={expression}  or  B1 from to i={expression}  or  B1 supply ground pin in file=name.ibs pin=1  or  B1 d g s model [area]",
+    "The expression can read v(a), v(a,b), i(Vname), time and temper. With i=, m= puts equal sources in parallel. With file= it is an input or output of a chip from an IBIS file, named by pin= or model=, in the corner typ=. With .options dialect=pspice and a model of type gasfet it is a transistor, which takes area, m, temp and dtemp.",
     "B${1} ${out} 0 v={${v(in)*2}}",
     2,
     "gasfet",
-    "v i tc1 tc2 temp dtemp m area",
+    "v i tc1 tc2 temp dtemp m area file component pin model typ power buffer xv_pu xv_pd ramp_rwf ramp_fwf",
   ],
   [
     "s",
