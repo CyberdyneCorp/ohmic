@@ -16,6 +16,8 @@ const MOST_SHEETS: usize = 10_000;
 const MOST_ITEMS: usize = 5_000_000;
 /// Most sheets inside each other.
 const DEEPEST: u32 = 64;
+/// Most bytes in the names or identifiers of sheets inside each other. Each use has its own.
+const LONGEST_PATH: usize = 10_000;
 
 /// One use of a sheet.
 pub(crate) struct Instance {
@@ -118,6 +120,12 @@ impl<'f> Library<'f> {
             )));
             return None;
         }
+        let identifiers = format!("{}/{}", outer.identifiers, symbol.identifier);
+        if name.len().max(identifiers.len()) > LONGEST_PATH {
+            let message = "the names of the sheets around this one are too long";
+            reports.push(too_large(message.to_owned()));
+            return None;
+        }
         let path = outer.folder.join(symbol.file.replace('\\', "/"));
         let (sheet, file) = match self.files.locate(&path).map(|identity| {
             let known = self.known.get(&identity).cloned();
@@ -154,7 +162,7 @@ impl<'f> Library<'f> {
             sheet,
             file,
             folder: path.parent().unwrap_or(Path::new("")).to_owned(),
-            identifiers: format!("{}/{}", outer.identifiers, symbol.identifier),
+            identifiers,
             path: format!("{name}/"),
             depth: outer.depth + 1,
             is_excluded: outer.is_excluded || symbol.is_excluded,

@@ -13,6 +13,9 @@ use crate::sheet::{LabelKind, Point, Segment, Sheet};
 
 /// Most comparisons of a point with a line. Only a drawing that is made to be slow needs more.
 const MOST_WORK: usize = 200_000_000;
+/// What a pin, a label or a signal of a bus counts for beside that, because it takes memory. So a
+/// drawing can have a million of them.
+const WORK_OF_NAME: usize = 200;
 
 pub(crate) type Node = u32;
 
@@ -160,6 +163,14 @@ enum Signals {
 }
 
 impl Bus {
+    /// How many signals there are.
+    const fn len(&self) -> usize {
+        match self {
+            Self::Row(names) => names.len(),
+            Self::Group(names) => names.len(),
+        }
+    }
+
     fn nodes(&self, mut node: impl FnMut(&str) -> Node) -> Signals {
         match self {
             Self::Row(names) => Signals::Row(names.iter().map(|name| node(name)).collect()),
@@ -406,6 +417,13 @@ fn name_of_pins(pins: &[&NamedPin], is_lone: bool) -> String {
 }
 
 impl Wiring<'_, '_> {
+    /// Counts names that are to be made. `false` says that there are too many.
+    fn has_room_for(&mut self, names: usize) -> bool {
+        let work = names.saturating_mul(WORK_OF_NAME + self.instance.path.len());
+        self.nets.work = self.nets.work.saturating_add(work);
+        !self.nets.is_exhausted()
+    }
+
     /// The node of a name on this sheet.
     fn named(&mut self, name: &str) -> Node {
         if let Some(node) = self.names.get(name) {
@@ -451,6 +469,9 @@ impl Wiring<'_, '_> {
             let is_power = definition.is_some_and(|definition| definition.is_power);
             let letters = (self.sheet.units(symbol) > 1).then(|| names::unit_letters(unit));
             let pins = self.sheet.pins(symbol, unit);
+            if !self.has_room_for(pins.len()) {
+                return;
+            }
             let mut counts: HashMap<&str, usize> = HashMap::new();
             pins.iter().for_each(|(pin, _)| *counts.entry(&pin.name).or_default() += 1);
             let mut placed = Placed { symbol: index, unit, pins: Vec::with_capacity(pins.len()) };
@@ -494,7 +515,11 @@ impl Wiring<'_, '_> {
             let mut ports = HashMap::new();
             for (text, at) in &sheet.pins {
                 let text = names::plain(text, variables);
-                let port = if let Some(bus) = names::bus(&text, self.aliases) {
+                let bus = names::bus(&text, self.aliases);
+                if !self.has_room_for(bus.as_ref().map_or(1, Bus::len)) {
+                    return;
+                }
+                let port = if let Some(bus) = bus {
                     let node = self.bus_node(*at);
                     let signals = bus.nodes(|name| self.named(name));
                     let (text, depth) = (text.clone(), self.instance.depth);
@@ -519,7 +544,11 @@ impl Wiring<'_, '_> {
             let port = (label.kind == LabelKind::Hierarchical)
                 .then(|| self.ports?.get(&text).copied())
                 .flatten();
-            if let Some(bus) = names::bus(&text, self.aliases) {
+            let bus = names::bus(&text, self.aliases);
+            if !self.has_room_for(bus.as_ref().map_or(1, Bus::len)) {
+                return;
+            }
+            if let Some(bus) = bus {
                 self.bus_label(label.kind, &bus, label.at, port);
                 let is_on_wire = self.wires.points.contains_key(&label.at)
                     || !self.wires.through(label.at, &mut self.nets.work).is_empty();

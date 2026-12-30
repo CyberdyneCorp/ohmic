@@ -209,6 +209,45 @@ fn a_deep_or_endless_file_is_an_error() {
     }
 }
 
+/// Each of these has less than a megabyte and would need gigabytes of names.
+#[test]
+fn small_files_that_ask_for_much_are_errors() {
+    let head = r#"(kicad_sch (version 20250114) (uuid "r") "#;
+    let many = |count: usize, item: &dyn Fn(usize) -> String| {
+        format!("{head}{})", (0..count).map(item).collect::<String>())
+    };
+    let signals = many(4000, &|n| format!("(label \"D{n}x[0..4095]\" (at {n} 0 0))"));
+    let of_sheets = many(4000, &|n| {
+        format!(
+            "(sheet (property \"Sheetfile\" \"x\") (pin \"D{n}x[0..4095]\" input (at {n} 0 0)))"
+        )
+    });
+    let pins: String =
+        (0..5000).map(|n| format!("(pin input line (at {n} 0 0) (number \"{n}\"))")).collect();
+    let library = format!("(lib_symbols (symbol \"R\" (symbol \"R_1_1\" {pins})))");
+    let symbols = many(2000, &|n| {
+        let library = if n == 0 { library.as_str() } else { "" };
+        format!("{library}(symbol (lib_id \"R\") (at 0 {n} 0))")
+    });
+    let names = many(1, &|_| {
+        let name = "a".repeat(500_000);
+        format!(
+            "(sheet (property \"Sheetname\" \"{name}\") (property \"Sheetfile\" \"below.kicad_sch\"))"
+        )
+    });
+    let files = Below(format!("{head})"));
+    for (text, expected) in [
+        (signals, "too many pins, signals"),
+        (of_sheets, "too many pins, signals"),
+        (symbols, "too many pins, signals"),
+        (names, "the names of the sheets around this one are too long"),
+    ] {
+        let netlist = ohmic_kicad::read("x.kicad_sch".as_ref(), text, &files, false);
+        let found = netlist.diagnostics.iter().find(|found| found.message.contains(expected));
+        assert!(found.is_some(), "{expected}: {:?}", netlist.diagnostics.first());
+    }
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(64))]
 

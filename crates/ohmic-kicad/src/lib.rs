@@ -247,7 +247,8 @@ impl Reader {
             }
         }
         if self.nets.is_exhausted() {
-            let message = "the drawing has too many lines on top of each other";
+            let message =
+                "the drawing has too many pins, signals of buses, or lines on top of each other";
             self.reports.push(Diagnostic::error(code::TOO_LARGE, message, start()));
         }
     }

@@ -6,6 +6,9 @@ use std::collections::HashMap;
 /// Most signals of one label of a bus.
 const MOST_MEMBERS: usize = 4096;
 
+/// A text that is longer than this takes no more variables: each could be as long.
+const LONGEST_TEXT: usize = 100_000;
+
 /// What KiCad writes for signs that have a meaning in its names, and what a netlist gets.
 const MARKS: [(&str, &str); 14] = [
     ("slash", "/"),
@@ -77,11 +80,11 @@ pub(crate) fn with_variables(text: &str, variables: &HashMap<String, String>) ->
         done += before;
         let value = after.split_once('}').and_then(|(name, end)| Some((variables.get(name)?, end)));
         match value {
-            Some((value, end)) => {
+            Some((value, end)) if done.len() < LONGEST_TEXT => {
                 done += value;
                 rest = end;
             }
-            None => {
+            _ => {
                 done += "${";
                 rest = after;
             }
@@ -249,6 +252,9 @@ mod tests {
         let done = |text: &str| with_variables(text, &variables);
         assert_eq!(done("f=${RATE} ${X} ${RATE"), "f=1k ${X} ${RATE");
         assert_eq!(done("$RATE${RATE}"), "$RATE1k");
+        let long = HashMap::from([("X".to_owned(), "x".repeat(60_000))]);
+        let done = with_variables(&"${X}".repeat(1000), &long);
+        assert!(done.len() < 130_000 && done.ends_with("${X}"), "{}", done.len());
     }
 
     #[test]

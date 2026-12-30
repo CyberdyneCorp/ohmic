@@ -26,5 +26,5 @@ that a netlist can, and a message about a line of the netlist names the symbol t
 
 ## Untrusted files
 
-A drawing can come from anybody. `Files` decides what may be read. A file may have 8 million nodes, a drawing 10 000 sheets that are 64 deep, and 5 million things
-on all sheets together. A sheet that contains itself is an error. Brackets may be nested as deep as a file is long, because nothing here recurses over them.
+A drawing can come from anybody. `Files` decides what may be read. A file may have 8 million nodes, a drawing 10 000 sheets that are 64 deep, 5 million things
+on all sheets together, and a million pins, labels and signals of buses. A sheet that contains itself is an error. Brackets may be nested as deep as a file is long, because nothing here recurses over them.
