@@ -342,6 +342,13 @@ fn is_complete(elaborator: &mut Elaborator) -> bool {
     !elaborator.scopes.reports.has_errors()
 }
 
+/// The options for the devices, which say whether an analysis needs the noise of all of them.
+fn options(elaborator: &mut Elaborator) -> ohmic_device::Options {
+    elaborator.options.with_noise =
+        elaborator.requests.analyses.iter().any(AnalysisSpec::has_noise);
+    elaborator.options.clone()
+}
+
 /// Hands the elements to the device models, unless there were errors.
 fn build(
     elaborator: &mut Elaborator,
@@ -359,9 +366,7 @@ fn build(
     let cards = cards_in_use(&specs);
     let ratings = ratings(elaborator, &mut specs);
     let mut layout = elaborator.layout.clone();
-    elaborator.options.with_noise =
-        elaborator.requests.analyses.iter().any(AnalysisSpec::has_noise);
-    let options = elaborator.options.clone();
+    let options = options(elaborator);
     let mut warnings = Vec::new();
     let outside = elaborator.scopes.outside.clone();
     let mut allowance = elaborator.scopes.context.allowance();
