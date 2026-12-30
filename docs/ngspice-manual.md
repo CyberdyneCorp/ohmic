@@ -940,4 +940,4 @@ and what becomes of its example netlists in [another list](ngspice-examples.md).
 | 14, 15, 16 | Windows of 14.1 to 14.4, SVG, PostScript and PNG | Drawings | different | The web page and `ohmic tui` draw |
 | 14, 15, 16 | `ngSpice_...` functions of the shared library | ngspice in another program | different | The crates of Ohmic, the Python package and the server have other functions |
 | 14, 15, 16 | TCLspice | Commands for Tcl | left out | The Python package is in its place |
-| 14, 15, 16 | Integration in KiCad, Xschem, Qucs-S and others | Drawings of circuits | different | Xschem can call Ohmic in its place, and exported netlists of KiCad run, see the [guide](guide/schematics.md). KiCad itself calls the library of ngspice |
+| 14, 15, 16 | Integration in KiCad, Xschem, Qucs-S and others | Drawings of circuits | different | Xschem can call Ohmic in its place, and schematics of KiCad and its exported netlists run, see the [guide](guide/schematics.md). KiCad itself calls the library of ngspice |
