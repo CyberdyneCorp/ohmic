@@ -119,7 +119,8 @@ pub(crate) struct Common {
     /// Put the analog signals into a VCD file too, as real numbers.
     #[arg(long)]
     pub(crate) analog: bool,
-    /// Number of threads for several points; 0 uses every core.
+    /// Number of threads, for several points or the transistors of a large circuit; 0 uses every
+    /// core.
     #[arg(short, long, default_value_t = 0, value_name = "N")]
     pub(crate) jobs: usize,
     /// What solves the operating points: `cpu`, `gpu`, or `auto`, which is the

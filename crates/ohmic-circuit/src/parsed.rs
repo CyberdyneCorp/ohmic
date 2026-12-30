@@ -52,6 +52,7 @@ impl Parsed {
             sources.append("<script>", &changes.statements, &mut reports);
         }
         let tree = parse_blocks(sources.cards());
+        sources.forget_statements();
         Self { sources, reports, tree, shows_results }
     }
 

@@ -5,7 +5,7 @@ use std::sync::Arc;
 use num_complex::Complex64;
 use ohmic_base::{MatrixSlot, SimResult, StateSlot, Unknown};
 
-use crate::{ChargeSlot, Options, Recall, Remark};
+use crate::{ChargeSlot, Options, Recall, Record, Remark};
 
 /// Everything a device may read during an evaluation.
 #[derive(Clone, Copy, Debug)]
@@ -350,6 +350,24 @@ pub trait DeviceModel: Send + Sync + Clone + 'static {
         false
     }
 
+    /// Whether an evaluation takes a microsecond or more. The engine then evaluates many such
+    /// devices on several threads, by [`record`](Self::record). All instances of a type must agree.
+    fn is_slow(&self) -> bool {
+        false
+    }
+
+    /// Does the same as [`eval`](Self::eval), but writes everything down in place of adding it.
+    /// Only for [slow](Self::is_slow) devices. Both are one function with a [`Sink`](crate::Sink).
+    fn record(&self, _cx: &EvalContext<'_>, _record: &mut Record) {}
+
+    /// Whether nothing but [`EvalContext::gmin`], what kind of analysis it is, and the unknowns
+    /// that the device has derivatives by decides what [`eval`](Self::eval) adds. In a
+    /// transient analysis the engine then continues the last evaluation of a slow device to
+    /// first order while these unknowns hardly change.
+    fn can_rest(&self) -> bool {
+        false
+    }
+
     /// Every matrix slot of the device, if equations may depend on unknowns
     /// that it does not connect them with, as in a controlled source. Whether
     /// such a device holds a voltage is found from its own derivatives. Others
@@ -363,6 +381,12 @@ pub trait DeviceModel: Send + Sync + Clone + 'static {
 
     /// The same for one of the two tones of `.disto`, counted from 0.
     fn distortion_excitation(&self, _tone: usize, _rhs: &mut [Complex64]) {}
+
+    /// Whether the device was built without [`Options::with_noise`] and has left something out, so
+    /// that [`noise`](Self::noise) would not list everything.
+    fn lacks_noise(&self) -> bool {
+        false
+    }
 
     /// Lists noise generators at the operating point in `cx`.
     fn noise(&self, _cx: &EvalContext<'_>, _out: &mut Vec<NoiseSource>) {}
@@ -459,6 +483,16 @@ pub trait DeviceBatch: Send + Sync {
     fn is_unlimited(&self) -> bool {
         false
     }
+    /// The number of devices, if they are [slow](DeviceModel::is_slow), or else 0.
+    fn slow_devices(&self) -> usize {
+        0
+    }
+    /// Writes down what one of the [`slow_devices`](Self::slow_devices) adds, counted from 0.
+    fn record(&self, _index: usize, _cx: &EvalContext<'_>, _record: &mut Record) {}
+    /// Whether this holds for every device; see [`DeviceModel::can_rest`].
+    fn can_rest(&self) -> bool {
+        false
+    }
     /// Evaluates devices with [`DeviceModel::controlled_slots`] one after the
     /// other. After each one, `take` gets these slots and has to set them back
     /// to zero. Returns false when the batch has no such devices.
@@ -477,6 +511,10 @@ pub trait DeviceBatch: Send + Sync {
     }
     /// See [`DeviceModel::ac_excitation`].
     fn ac_excitation(&self, rhs: &mut [Complex64]);
+    /// The name of the first device that [lacks noise](DeviceModel::lacks_noise).
+    fn lacks_noise(&self) -> Option<&str> {
+        None
+    }
     /// See [`DeviceModel::noise`].
     fn noise(&self, cx: &EvalContext<'_>, out: &mut Vec<NoiseSource>);
     /// See [`DeviceModel::noise_at`].
@@ -590,6 +628,18 @@ impl<M: DeviceModel> DeviceBatch for Batch<M> {
         self.0.iter().all(DeviceModel::is_proportional)
     }
 
+    fn slow_devices(&self) -> usize {
+        if self.0.first().is_some_and(DeviceModel::is_slow) { self.0.len() } else { 0 }
+    }
+
+    fn record(&self, index: usize, cx: &EvalContext<'_>, record: &mut Record) {
+        self.0[index].record(cx, record);
+    }
+
+    fn can_rest(&self) -> bool {
+        self.0.iter().all(DeviceModel::can_rest)
+    }
+
     fn eval_controlled(
         &self,
         cx: &EvalContext<'_>,
@@ -609,6 +659,10 @@ impl<M: DeviceModel> DeviceBatch for Batch<M> {
 
     fn ac_excitation(&self, rhs: &mut [Complex64]) {
         self.0.iter().for_each(|device| device.ac_excitation(rhs));
+    }
+
+    fn lacks_noise(&self) -> Option<&str> {
+        self.0.iter().find(|device| device.lacks_noise()).map(DeviceModel::name)
     }
 
     fn noise(&self, cx: &EvalContext<'_>, out: &mut Vec<NoiseSource>) {

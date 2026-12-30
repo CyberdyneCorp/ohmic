@@ -87,7 +87,8 @@ impl Session {
             let cancelled = Err(SimError::Cancelled);
             let session = std::mem::replace(&mut prepared.session, cancelled);
             let outcome = &mut prepared.outcome;
-            let run = session.and_then(|session| session.run_selected(settings, solved, outcome));
+            let run = |session: Self| session.run_selected(settings, solved, outcome);
+            let run = ohmic_engine::on_one_thread(|| session.and_then(run));
             outcome.error = run.err();
             finished();
         };

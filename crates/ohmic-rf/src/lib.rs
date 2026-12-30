@@ -61,6 +61,7 @@ pub fn run(circuit: &Circuit, spec: &AnalysisSpec, run: &mut Run<'_>) -> SimResu
 }
 
 fn analyse(circuit: &Circuit, spec: &AnalysisSpec, run: &mut Run<'_>) -> SimResult<()> {
+    ohmic_engine::toolkit::require_noise(circuit, spec)?;
     match spec {
         AnalysisSpec::PeriodicSteadyState(request) => {
             let steady = if settings::needs_balance(circuit) {

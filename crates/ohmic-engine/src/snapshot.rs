@@ -2,8 +2,8 @@
 //!
 //! The file holds 64-bit words, the lowest byte first: a mark with the version of the format, what
 //! tells whether the circuit is the same, everything that the next time step depends on, and a sum
-//! that shows damage. The circuit itself is not in it. Its size decides how much is read, so a
-//! file never does.
+//! that shows damage. The circuit itself is not in it. Its size decides how much is read; where a
+//! file says a number itself, there is a limit.
 
 use std::fmt::Write as _;
 use std::io::{Read, Write};
@@ -14,7 +14,7 @@ use ohmic_device::{Circuit, UnknownKind};
 use crate::evaluate::{Conditions, Evaluation, Solution};
 
 /// The first word. Its last digits are the version of the format.
-const MARK: u64 = u64::from_le_bytes(*b"OHMSNP01");
+const MARK: u64 = u64::from_le_bytes(*b"OHMSNP02");
 
 /// Times at which the sources are compared.
 const SAMPLES: u32 = 16;

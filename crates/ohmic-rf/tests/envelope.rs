@@ -240,10 +240,10 @@ fn an_amplifier_agrees_with_a_long_transient_analysis() {
     let end = ".env tones=1g nharms=14 env_step=3n env_stop=0.33u out=out\n.end\n";
     let (times, found) = carrier(&format!("{AMPLIFIER}{end}"), "v(out)");
     let netlist = format!("{AMPLIFIER}.tran 5p 0.33u 0 5p\n.options reltol=1e-5\n.end\n");
-    let mut deck = ohmic_circuit::load("test.cir".into(), netlist, &[]).deck.unwrap();
+    let deck = ohmic_circuit::load("test.cir".into(), netlist, &[]).deck.unwrap();
     let (mut sink, cancel) = (MemorySink::default(), CancelToken::default());
     let mut run = Run { sink: &mut sink, observer: &mut Silent, cancel: &cancel };
-    ohmic_engine::run(&mut deck.circuit, &deck.analyses[0], &mut run).unwrap();
+    ohmic_engine::run(&deck.circuit, &deck.analyses[0], &mut run).unwrap();
     let table = sink.into_tables().remove(0);
     let (clock, output) = (column(&table, "time"), column(&table, "v(out)"));
     let largest = found.iter().map(|value| value.norm()).fold(0.0, f64::max);

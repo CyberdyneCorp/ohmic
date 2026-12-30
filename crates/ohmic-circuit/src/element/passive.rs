@@ -298,7 +298,7 @@ impl Elaborator {
                 let pair = Parts { name, args: Default::default(), ..parts };
                 let link = Link::Inductors {
                     scope: parts.scope,
-                    names: [first.clone(), second.clone()],
+                    names: Box::new([first.clone(), second.clone()]),
                     coefficient,
                 };
                 // The branches are filled in once all inductors are known.

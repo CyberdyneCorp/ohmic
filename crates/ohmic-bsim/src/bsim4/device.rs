@@ -5,8 +5,8 @@
 
 use ohmic_base::{SimResult, Unknown};
 use ohmic_device::{
-    DeviceModel, ElementSpec, EvalContext, InducedNoise, Layout, NoiseSource, Options, Stamps,
-    Tunable,
+    DeviceModel, ElementSpec, EvalContext, InducedNoise, Layout, NoiseSource, Options, Record,
+    Sink, Stamps, Tunable,
 };
 use ohmic_models::kit::{Bias, Dual, NoiseList, Totals, Written, report, same_nodes};
 use ohmic_models::limit;
@@ -57,7 +57,7 @@ impl Transistor {
     ) -> SimResult<Self> {
         instance.temperature.update(&spec.name, options)?;
         let laws = Self::laws(&spec.name, &card, &instance, notes)?;
-        let shape = Shape::of(&card, &instance, &laws.diffusions);
+        let shape = Shape::of(&card, &instance, &laws.diffusions, [options.with_noise; 2]);
         Ok(Self {
             name: spec.name.clone(),
             release: card.release,
@@ -102,7 +102,7 @@ impl Transistor {
     fn add_currents(
         &self,
         cx: &EvalContext<'_>,
-        out: &mut Stamps<'_>,
+        out: &mut impl Sink,
         bias: &Bias<3>,
         currents: &Currents,
         junctions: Option<[Dual<1>; 2]>,
@@ -135,7 +135,7 @@ impl Transistor {
     fn add_resistances(
         &self,
         cx: &EvalContext<'_>,
-        out: &mut Stamps<'_>,
+        out: &mut impl Sink,
         bias: &Bias<3>,
         currents: &Currents,
     ) {
@@ -185,7 +185,7 @@ impl Transistor {
     fn add_charges(
         &self,
         cx: &EvalContext<'_>,
-        out: &mut Stamps<'_>,
+        out: &mut impl Sink,
         bias: &Bias<3>,
         currents: &Currents,
         junctions: Option<[Dual<1>; 2]>,
@@ -234,7 +234,7 @@ impl Transistor {
 
     /// The charges between gate and source, drain and bulk by their overlaps.
     /// Those on a gate node of their own are added here instead.
-    fn overlaps(&self, cx: &EvalContext<'_>, out: &mut Stamps<'_>, at: [f64; 3]) -> [Dual<3>; 3] {
+    fn overlaps(&self, cx: &EvalContext<'_>, out: &mut impl Sink, at: [f64; 3]) -> [Dual<3>; 3] {
         let [vgs, vds, vbs] = at;
         let over = |volts: [f64; 3]| {
             let bulk =
@@ -266,7 +266,7 @@ impl Transistor {
     fn add_late_charge(
         &self,
         cx: &EvalContext<'_>,
-        out: &mut Stamps<'_>,
+        out: &mut impl Sink,
         bias: &Bias<3>,
         currents: &Currents,
         (late, [gate, bulk, drain]): (&LateCharge, [Dual<3>; 3]),
@@ -305,7 +305,7 @@ impl Transistor {
     fn add_late_signals(
         &self,
         cx: &EvalContext<'_>,
-        out: &mut Stamps<'_>,
+        out: &mut impl Sink,
         bias: &Bias<3>,
         currents: &Currents,
         (late, [gate, bulk, drain]): (&[LateSignal; 3], [Dual<3>; 3]),
@@ -340,17 +340,9 @@ fn from_end(end: usize, [vgs, vds, vbs]: [f64; 3]) -> [f64; 2] {
     if end == 0 { [vgs, vbs] } else { [vgs - vds, vbs - vds] }
 }
 
-impl DeviceModel for Transistor {
-    fn name(&self) -> &str {
-        &self.name
-    }
-
-    fn set_temperature(&mut self, options: &Options) -> SimResult<()> {
-        self.instance.temperature.update(&self.name, options)?;
-        self.refresh()
-    }
-
-    fn eval(&self, cx: &EvalContext<'_>, out: &mut Stamps<'_>) {
+impl Transistor {
+    /// Evaluates the equations.
+    fn contribute(&self, cx: &EvalContext<'_>, out: &mut impl Sink) {
         let (initial, polarity) = (&self.instance.initial, self.card.polarity);
         let bias = self.nodes.controls.bias(
             cx,
@@ -392,6 +384,37 @@ impl DeviceModel for Transistor {
         }
         let stored = inside.then(|| [0, 1].map(|end| laws[end].charge(volts[end]) * by_charge));
         self.add_charges(cx, out, &bias, &currents, stored);
+    }
+}
+
+impl DeviceModel for Transistor {
+    fn name(&self) -> &str {
+        &self.name
+    }
+
+    fn set_temperature(&mut self, options: &Options) -> SimResult<()> {
+        self.instance.temperature.update(&self.name, options)?;
+        self.refresh()
+    }
+
+    fn is_slow(&self) -> bool {
+        true
+    }
+
+    fn can_rest(&self) -> bool {
+        true
+    }
+
+    fn eval(&self, cx: &EvalContext<'_>, out: &mut Stamps<'_>) {
+        self.contribute(cx, out);
+    }
+
+    fn record(&self, cx: &EvalContext<'_>, record: &mut Record) {
+        self.contribute(cx, record);
+    }
+
+    fn lacks_noise(&self) -> bool {
+        self.shape.lacks_noise
     }
 
     fn noise(&self, cx: &EvalContext<'_>, out: &mut Vec<NoiseSource>) {
@@ -449,7 +472,8 @@ impl DeviceModel for Transistor {
         next.instance.check_fingers(&self.name)?;
         next.instance.channel.check_bin(&self.name, self.card.card(), next.instance.fingers)?;
         next.refresh()?;
-        next.shape = Shape::of(&next.card, &next.instance, &next.laws.diffusions);
+        next.shape =
+            Shape::of(&next.card, &next.instance, &next.laws.diffusions, self.shape.series);
         same_nodes(&self.name, name, next.shape == self.shape)?;
         *self = next;
         Ok(true)

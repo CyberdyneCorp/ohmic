@@ -365,7 +365,11 @@ impl<'a> Scanner<'a> {
             self.purpose = Purpose::Value;
             match arg {
                 Some(arg) => args.push(arg),
-                None => return Ok(args),
+                None => {
+                    // Large netlists have a million short lists.
+                    args.shrink_to_fit();
+                    return Ok(args);
+                }
             }
         }
     }

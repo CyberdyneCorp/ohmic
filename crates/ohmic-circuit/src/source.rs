@@ -97,6 +97,12 @@ impl Sources {
         self.order.iter().map(|place| card(&self.contents, place))
     }
 
+    /// Frees the statements once they have been taken apart. They take as much memory as the text.
+    pub(crate) fn forget_statements(&mut self) {
+        self.contents = Vec::new();
+        self.order = Vec::new();
+    }
+
     /// The titles of the `.alter` blocks.
     pub(crate) fn alterations(&self) -> Vec<String> {
         self.blocks.iter().map(|block| block.title.clone()).collect()

@@ -13,7 +13,7 @@ fn ends<const N: usize>(elements: &str, nodes: [&str; N]) -> [f64; N] {
     let session = session.unwrap_or_else(|| panic!("{elements}: {:?}", loaded.diagnostics));
     let cancel = CancelToken::default();
     let mut points = session.run_all(&BatchSettings::new(&cancel)).unwrap();
-    let outcome = points.remove(0).analyses.remove(0);
+    let outcome = points.remove(0).analyses.pop().unwrap();
     assert!(outcome.error.is_none(), "{elements}: {:?}", outcome.error);
     let table = &outcome.tables[0];
     nodes.map(|node| {
@@ -50,6 +50,9 @@ fn a_given_voltage_also_holds_behind_the_resistances_of_a_transistor() {
              .ic v(d)=0.5 v(b)=-0.8\n.model n nmos {card}"
         );
         assert_ends(&drain, ["d", "b"], [0.5, -0.8]);
+        // With the nodes that `tnoimod=1` has for its noise.
+        let noisy = format!("{drain}\nV1 i 0 1\n.noise v(d) V1 dec 1 1 1");
+        assert_ends(&noisy, ["d", "b"], [0.5, -0.8]);
     }
 }
 

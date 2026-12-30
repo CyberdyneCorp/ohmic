@@ -1,7 +1,7 @@
 //! Reserved equations and matrix entries, and how currents are added to them.
 
 use ohmic_base::{MatrixSlot, StateSlot, Unknown};
-use ohmic_device::{ChargeSlot, EvalContext, InducedNoise, Layout, NoiseSource, Stamps};
+use ohmic_device::{ChargeSlot, EvalContext, InducedNoise, Layout, NoiseSource, Sink, Stamps};
 
 use crate::dual::Dual;
 use crate::physics::CHARGE;
@@ -42,14 +42,14 @@ impl<const N: usize> Flow<N> {
 
     /// Adds a static current. `polarity` is -1 for the p-type twin of a device, whose
     /// currents and controlling voltages both change sign.
-    pub fn current(&self, out: &mut Stamps<'_>, polarity: f64, value: Dual<N>) {
+    pub fn current(&self, out: &mut impl Sink, polarity: f64, value: Dual<N>) {
         out.add_f(self.from, polarity * value.value);
         out.add_f(self.to, -polarity * value.value);
         self.slopes(&value.slope, |slot, slope| out.add_g(slot, slope));
     }
 
     /// Adds a charge that sits on `from`, with its opposite on `to`.
-    pub fn charge(&self, out: &mut Stamps<'_>, polarity: f64, value: Dual<N>) {
+    pub fn charge(&self, out: &mut impl Sink, polarity: f64, value: Dual<N>) {
         out.add_q(self.from, polarity * value.value);
         out.add_q(self.to, -polarity * value.value);
         self.slopes(&value.slope, |slot, slope| out.add_c(slot, slope));
@@ -70,7 +70,7 @@ impl<const N: usize> Flow<N> {
 
 /// Reports charges one by one, each in the slot at the same position.
 pub fn report<const N: usize, const K: usize>(
-    out: &mut Stamps<'_>,
+    out: &mut impl Sink,
     polarity: f64,
     slots: &[ChargeSlot; K],
     charges: &[Dual<N>; K],
@@ -94,7 +94,7 @@ impl Conductance {
     }
 
     /// Adds the current through `siemens`.
-    pub fn stamp(&self, cx: &EvalContext<'_>, out: &mut Stamps<'_>, siemens: f64) {
+    pub fn stamp(&self, cx: &EvalContext<'_>, out: &mut impl Sink, siemens: f64) {
         self.flow.current(out, 1.0, Dual { value: siemens * self.voltage(cx), slope: [siemens] });
     }
 
@@ -132,7 +132,7 @@ impl Series {
     }
 
     /// Adds the current through the resistance, if there is one.
-    pub fn stamp(&self, cx: &EvalContext<'_>, out: &mut Stamps<'_>, siemens: f64) {
+    pub fn stamp(&self, cx: &EvalContext<'_>, out: &mut impl Sink, siemens: f64) {
         if let Some(conductance) = &self.0 {
             conductance.stamp(cx, out, siemens);
         }
@@ -238,7 +238,7 @@ impl<const N: usize> Controls<N> {
     pub fn bias(
         &self,
         cx: &EvalContext<'_>,
-        out: &mut Stamps<'_>,
+        out: &mut impl Sink,
         start: [f64; N],
         given: impl FnOnce([f64; N]) -> [f64; N],
         limit: impl FnOnce([f64; N], [f64; N]) -> [f64; N],
@@ -252,7 +252,7 @@ impl<const N: usize> Controls<N> {
             limit(new, self.state.map(|slot| cx.state[slot.index()]))
         };
         let exact = cx.from_initial_conditions;
-        out.limited |= !exact && at != new;
+        out.limit(!exact && at != new);
         for (slot, value) in self.state.iter().zip(at) {
             out.save(*slot, value);
         }

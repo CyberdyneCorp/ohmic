@@ -43,8 +43,8 @@ file is `-`. `run`, `check` and `sweep` also take a schematic of KiCad, `board.k
 degrees Celsius, here and in the options of `sweep`. `run` also takes `--no-script` and `--allow-shell`, and with `sweep` `--allow-write`, which
 [Scripts](scripts.md) explains.
 
-Threads speed up sweeps, and `.hb` and `.pss` in large circuits. Otherwise a single point runs on one thread. Results are the same for any
-number of threads.
+Threads speed up sweeps, `.hb` and `.pss` in large circuits, and circuits in which at least 200 transistors of BSIM or HiSIM are at work. Otherwise a single point
+runs on one thread. Results are the same, bit by bit, for any number of threads.
 
 ## Sweeps
 

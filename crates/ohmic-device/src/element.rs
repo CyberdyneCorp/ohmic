@@ -200,7 +200,8 @@ pub trait BoundExpression: Send + Sync + fmt::Debug {
     fn eval(&self, inputs: &ExpressionInputs<'_>, derivatives: &mut [f64]) -> f64;
 }
 
-/// The type of an element and the data only that type has.
+/// The type of an element and the data only that type has. Large data is behind a pointer, because
+/// a layout can have a million resistors and capacitors.
 #[derive(Clone, Debug)]
 #[allow(missing_docs, reason = "field names repeat the variant documentation")]
 pub enum ElementKind {
@@ -213,9 +214,9 @@ pub enum ElementKind {
     /// `K`: mutual inductance in henries between two inductor branches. No terminals.
     Coupling { branches: [Unknown; 2], mutual: f64 },
     /// `V`.
-    VoltageSource(SourceSpec),
+    VoltageSource(Box<SourceSpec>),
     /// `I`.
-    CurrentSource(SourceSpec),
+    CurrentSource(Box<SourceSpec>),
     /// `E`: voltage `gain * (v(control[0]) - v(control[1]))`.
     Vcvs { control: [Unknown; 2], gain: f64 },
     /// `G`: current `gain * (v(control[0]) - v(control[1]))`.

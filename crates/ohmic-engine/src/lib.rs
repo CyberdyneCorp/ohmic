@@ -30,6 +30,7 @@ mod output;
 mod pencil;
 mod pseudo;
 mod pz;
+mod records;
 mod refined;
 mod remarks;
 mod rest;
@@ -52,6 +53,7 @@ pub use batch::{
     solve_operating_points, write_operating_point,
 };
 pub use dc::Recompile;
+pub use records::on_one_thread;
 pub use tran::paused::{AfterStep, PausedTransient, Pauses, begin_transient, resume_transient};
 
 /// Whether `.noise` over these frequencies has totals, which takes two of them.
@@ -77,8 +79,9 @@ pub fn has_noise_totals(sweep: &FrequencySweep) -> bool {
 /// the sweep fails.
 ///
 /// `run.observer` gets each warning once, even if many points give it.
-pub fn run(circuit: &mut Circuit, spec: &AnalysisSpec, run: &mut Run<'_>) -> SimResult<()> {
+pub fn run(circuit: &Circuit, spec: &AnalysisSpec, run: &mut Run<'_>) -> SimResult<()> {
     validate(circuit)?;
+    toolkit::require_noise(circuit, spec)?;
     let mut observer = Once::new(&mut *run.observer);
     let run = &mut Run { sink: &mut *run.sink, observer: &mut observer, cancel: run.cancel };
     match spec {

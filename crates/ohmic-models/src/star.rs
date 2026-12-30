@@ -5,7 +5,10 @@
 //! them up by node first touches each entry once.
 
 use ohmic_base::{MatrixSlot, Unknown};
-use ohmic_device::{Detail, Layout, Stamps};
+use ohmic_device::{Detail, Layout, Sink};
+
+/// A method of a [`Sink`] that adds a number at a place.
+type Add<S, Place> = fn(&mut S, Place, f64);
 
 use crate::dual::Dual;
 
@@ -127,22 +130,32 @@ impl<const N: usize> Star<N> {
     }
 
     /// Adds static currents. `polarity` is -1 for the p-type twin of a device.
-    pub fn currents(&self, out: &mut Stamps<'_>, polarity: f64, totals: &Totals<N>) {
-        self.add(out.f, out.g, polarity, totals);
-        if let Some(details) = &mut out.details {
-            self.describe(details.g, totals);
-            for (node, row) in self.points.iter().zip(&totals.points) {
-                details.f[node.index()].add(polarity * row.flow.value);
-                details.f[self.centre.index()].add(-polarity * row.flow.value);
+    pub fn currents(&self, out: &mut impl Sink, polarity: f64, totals: &Totals<N>) {
+        let is_done = out.with_stamps(|out| {
+            self.add(out.f, out.g, polarity, totals);
+            if let Some(details) = &mut out.details {
+                self.describe(details.g, totals);
+                for (node, row) in self.points.iter().zip(&totals.points) {
+                    details.f[node.index()].add(polarity * row.flow.value);
+                    details.f[self.centre.index()].add(-polarity * row.flow.value);
+                }
             }
+        });
+        if !is_done {
+            self.one_by_one(out, polarity, totals, (Sink::add_f, Sink::add_g));
         }
     }
 
     /// Adds charges in the same way.
-    pub fn charges(&self, out: &mut Stamps<'_>, polarity: f64, totals: &Totals<N>) {
-        self.add(out.q, out.c, polarity, totals);
-        if let Some(details) = &mut out.details {
-            self.describe(details.c, totals);
+    pub fn charges(&self, out: &mut impl Sink, polarity: f64, totals: &Totals<N>) {
+        let is_done = out.with_stamps(|out| {
+            self.add(out.q, out.c, polarity, totals);
+            if let Some(details) = &mut out.details {
+                self.describe(details.c, totals);
+            }
+        });
+        if !is_done {
+            self.one_by_one(out, polarity, totals, (Sink::add_q, Sink::add_c));
         }
     }
 
@@ -159,6 +172,27 @@ impl<const N: usize> Star<N> {
             stamp(self.points[at], row, &self.slots[at], self.by_centre[at].index());
         }
         stamp(self.centre, &totals.centre, &self.of_centre, self.corner.index());
+    }
+
+    /// Hands the same numbers one by one to the methods for values and for slopes.
+    fn one_by_one<S>(
+        &self,
+        out: &mut S,
+        polarity: f64,
+        totals: &Totals<N>,
+        (add_value, add_slope): (Add<S, Unknown>, Add<S, MatrixSlot>),
+    ) {
+        let points =
+            self.points.iter().zip(&totals.points).zip(self.slots.iter().zip(&self.by_centre));
+        let points = points.map(|((node, row), (slots, by_centre))| (node, row, slots, by_centre));
+        let centre = (&self.centre, &totals.centre, &self.of_centre, &self.corner);
+        for (&node, row, slots, &by_centre) in points.chain([centre]) {
+            add_value(out, node, polarity * row.flow.value);
+            for (&slot, slope) in slots.iter().zip(row.flow.slope) {
+                add_slope(out, slot, self.sense * slope);
+            }
+            add_slope(out, by_centre, -(self.sense * row.common));
+        }
     }
 
     /// Notes every slope by itself, so that each row adds up to exactly zero.
@@ -180,7 +214,7 @@ impl<const N: usize> Star<N> {
 
 #[cfg(test)]
 mod tests {
-    use ohmic_device::CircuitLayout;
+    use ohmic_device::{CircuitLayout, Stamps};
 
     use super::*;
     use crate::stamp::Flow;

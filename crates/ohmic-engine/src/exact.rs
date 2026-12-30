@@ -17,7 +17,7 @@ use std::marker::PhantomData;
 
 use ohmic_base::SimResult;
 use ohmic_device::{Circuit, Detail, Details, EvalContext, Topology, UnknownKind, scatter};
-use ohmic_linalg::{Extended, LinalgError, Lu, Scalar, SparseLu};
+use ohmic_linalg::{Extended, LinalgError, Lu, Pattern, Scalar, SparseLu};
 
 use crate::evaluate::Evaluation;
 use crate::matrix::MatrixMap;
@@ -117,20 +117,29 @@ impl<N: Scalar + From<W>, W: Scalar + From<N>> ExactSolver<N, W> {
     /// Factors a matrix, unless its solution is a matter of rounding.
     pub(crate) fn factor_entries(
         &mut self,
-        size: usize,
+        pattern: &Pattern,
         entries: &Entries<W>,
     ) -> Result<(), LinalgError> {
-        let changed = |entry: &Entry<W>| entry.sum + entry.change.scaled(f64::EPSILON);
-        self.solver.factor(&entries.0.iter().map(changed).collect::<Vec<_>>())?;
-        let other = self.solve_sample(size);
         let values: Vec<_> = entries.0.iter().map(|entry| entry.sum).collect();
         self.solver.factor(&values)?;
-        let sample = self.solve_sample(size);
-        let differs = |(&a, &b): (&N, &N)| {
-            let is_near = (a - b).magnitude() <= LARGEST_CHANGE * a.magnitude();
+        // For a small change `D` of the matrix `A`, the solution `x` changes by `A⁻¹ D x`.
+        let mut digits = Digits::default();
+        let mut sample: Vec<_> =
+            (0..pattern.size).map(|_| W::from_real(1.5 + digits.next())).collect();
+        self.solver.solve(&mut sample);
+        let mut change = vec![W::ZERO; pattern.size];
+        for (column, places) in pattern.column_starts.windows(2).enumerate() {
+            for place in places[0]..places[1] {
+                let term = entries.0[place].change * sample[column];
+                change[pattern.rows[place] as usize] += term.scaled(f64::EPSILON);
+            }
+        }
+        self.solver.solve(&mut change);
+        let differs = |(sample, change): (&W, &W)| {
+            let is_near = change.magnitude() <= LARGEST_CHANGE * sample.magnitude();
             !is_near
         };
-        match sample.iter().zip(&other).position(differs) {
+        match sample.iter().zip(&change).position(differs) {
             Some(column) => Err(LinalgError::Singular { column }),
             None => Ok(()),
         }
@@ -143,14 +152,6 @@ impl<N: Scalar + From<W>, W: Scalar + From<N>> ExactSolver<N, W> {
         for (value, solved) in values.iter_mut().zip(&self.work) {
             *value = N::from(*solved);
         }
-    }
-
-    /// The solution for a right-hand side without any pattern.
-    fn solve_sample(&mut self, size: usize) -> Vec<N> {
-        let mut digits = Digits::default();
-        let mut sample: Vec<_> = (0..size).map(|_| N::from_real(1.5 + digits.next())).collect();
-        self.solve(&mut sample);
-        sample
     }
 }
 

@@ -94,7 +94,9 @@ use ohmic_results::{Bus, FilePart, Notes, Observer, Progress, Run, Signal, Table
 use device::Solved;
 use keep::{KeepSink, Names};
 
-pub use batch::{AnalysisOutcome, BatchObserver, BatchSettings, PointOutcome, in_parallel};
+pub use batch::{
+    AnalysisOutcome, BatchObserver, BatchSettings, PointOutcome, in_parallel, set_threads,
+};
 pub use derived::RowReader;
 pub use fourier::FourierOutcome;
 pub use messages::{Messages, read_netlist};
@@ -126,7 +128,8 @@ pub type PlacedAnalysis = (Option<usize>, AnalysisSpec);
 /// run on another thread.
 #[derive(Clone)]
 pub struct Session {
-    deck: Deck,
+    /// Shared by all copies until one of them changes it: a large circuit has many bytes.
+    deck: Arc<Deck>,
     /// Path and text, kept because a parameter change compiles them again.
     source: Arc<(PathBuf, String)>,
     /// What the text says, once it is compiled for the second time. Many
@@ -173,7 +176,7 @@ impl Libraries {
 #[derive(Default)]
 struct Versions {
     /// The netlist after each block.
-    altered: Vec<Deck>,
+    altered: Vec<Arc<Deck>>,
     /// The kinds of analyses that any of them asks for, or the netlist itself.
     analyses: Vec<&'static str>,
 }
@@ -318,7 +321,7 @@ impl Session {
             }
         };
         let session = loaded.deck.take().map(|deck| Self {
-            deck,
+            deck: Arc::new(deck),
             source,
             parsed: parsed.unwrap_or_default(),
             libraries: Arc::default(),
@@ -465,7 +468,7 @@ impl Session {
 
     /// The netlist above the first `.alter`, and after each of them.
     fn decks(&self) -> impl Iterator<Item = &Deck> {
-        std::iter::once(&self.deck).chain(&self.versions.altered)
+        std::iter::once(&self.deck).chain(&self.versions.altered).map(|deck| &**deck)
     }
 
     /// The analyses the netlist asks for, in the order written. Pass one of them to
@@ -478,7 +481,7 @@ impl Session {
     /// The compiled netlist: its circuit, parameters, and the statements that ask
     /// for results.
     #[must_use]
-    pub const fn deck(&self) -> &Deck {
+    pub fn deck(&self) -> &Deck {
         &self.deck
     }
 
@@ -614,7 +617,7 @@ impl Session {
     /// # Ok::<(), Box<dyn std::error::Error>>(())
     /// ```
     pub fn drive(&mut self, source: &str, points: &[(f64, f64)]) -> SimResult<()> {
-        self.drives.add(&mut self.deck, source, points)
+        self.drives.add(Arc::make_mut(&mut self.deck), source, points)
     }
 
     /// Warns about each source written with `external` that no program has set. [`run`](Self::run)
@@ -699,13 +702,16 @@ impl Session {
             && self.deck.uses_temperature
             && sweeps.iter().any(|sweep| sweep.target == "temp")
         {
-            let at = |celsius| self.at_temperature(celsius).map(|session| session.deck.circuit);
+            let at = |celsius| {
+                let session = self.at_temperature(celsius)?;
+                Ok(Arc::unwrap_or_clone(session.deck).circuit)
+            };
             return ohmic_engine::run_dc_with(&self.deck.circuit, sweeps, &at, run);
         }
         if ohmic_rf::handles(analysis) {
             return ohmic_rf::run(&self.deck.circuit, analysis, run);
         }
-        ohmic_engine::run(&mut self.deck.circuit, analysis, run)
+        ohmic_engine::run(&self.deck.circuit, analysis, run)
     }
 
     /// The session at another temperature in degrees Celsius. Expressions with
@@ -753,12 +759,27 @@ impl Session {
     /// the netlist with an override or use [`Variation::parameters`]. The
     /// change also holds at the points of a sweep.
     pub fn alter(&mut self, setting: &DeviceSetting) -> SimResult<()> {
-        let DeviceSetting { instance, parameter, value } = setting;
-        if self.deck.lines.contains(instance) {
+        if self.deck.lines.contains(&setting.instance) {
             return self.alter_line(setting);
         }
+        match self.alter_device(setting) {
+            // The nodes for noise are also those of a resistance that was zero, or is now.
+            Err(SimError::Device { .. }) if !self.deck.circuit.options.with_noise => {
+                let changes = Changes { with_noise: true, ..self.changes.clone() };
+                let mut session = self.compiled_again(changes)?;
+                self.repeat_changes(&mut session)?;
+                session.alter_device(setting)?;
+                *self = session;
+                Ok(())
+            }
+            result => result,
+        }
+    }
+
+    fn alter_device(&mut self, setting: &DeviceSetting) -> SimResult<()> {
+        let DeviceSetting { instance, parameter, value } = setting;
         let value = value * self.deck.size_factor(instance, parameter);
-        let circuit = &mut self.deck.circuit;
+        let circuit = &mut Arc::make_mut(&mut self.deck).circuit;
         for batch in &mut circuit.batches {
             if batch.set_parameter(instance, parameter, value)? {
                 // Values derived from temperature may depend on the parameter.
@@ -784,14 +805,7 @@ impl Session {
             |(line, name, _): &(String, String, f64)| line == instance && name == parameter;
         session.changes.lines.retain(|known| !is_same(known));
         session.changes.lines.push((instance.clone(), parameter.clone(), *value));
-        let (compiled, loaded) = session.version(session.changes.clone(), self.overrides.clone());
-        let Some(compiled) = compiled else {
-            let is_error = |found: &&Diagnostic| found.severity == ohmic_base::Severity::Error;
-            let messages = loaded.diagnostics.iter().filter(is_error);
-            let messages: Vec<&str> = messages.map(|found| found.message.as_str()).collect();
-            return Err(SimError::Request(messages.join("; ")));
-        };
-        session = Self { only: self.only.clone(), altered: Vec::new(), ..compiled };
+        session = self.compiled_again(session.changes)?;
         let is_line = |known: &DeviceSetting| session.deck.lines.contains(&known.instance);
         let (lines, others): (Vec<_>, Vec<_>) = self.altered.iter().cloned().partition(is_line);
         others.iter().try_for_each(|known| session.alter(known))?;
@@ -803,6 +817,18 @@ impl Session {
         session.drives.has_changed = true;
         *self = session;
         Ok(())
+    }
+
+    /// The netlist with other changes, but without what [`alter`](Self::alter) has changed.
+    fn compiled_again(&self, changes: Changes) -> SimResult<Self> {
+        let (compiled, loaded) = self.version(changes, self.overrides.clone());
+        let Some(compiled) = compiled else {
+            let is_error = |found: &&Diagnostic| found.severity == ohmic_base::Severity::Error;
+            let messages = loaded.diagnostics.iter().filter(is_error);
+            let messages: Vec<&str> = messages.map(|found| found.message.as_str()).collect();
+            return Err(SimError::Request(messages.join("; ")));
+        };
+        Ok(Self { only: self.only.clone(), ..compiled })
     }
 
     /// The session at one point of a sweep; this one stays as it is.
@@ -829,8 +855,8 @@ impl Session {
         } else {
             let deck = alteration.checked_sub(1).and_then(|block| self.versions.altered.get(block));
             let changes = Changes { alteration, ..self.changes.clone() };
-            let session = |deck: &Deck| Self {
-                deck: deck.clone(),
+            let session = |deck: &Arc<Deck>| Self {
+                deck: Arc::clone(deck),
                 source: Arc::clone(&self.source),
                 parsed: Arc::default(),
                 libraries: Arc::default(),

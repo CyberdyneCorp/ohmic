@@ -22,7 +22,7 @@ pub(crate) enum Link {
     /// The current of another element, for `F`, `H` and `W`.
     Current(ScopeId, Word),
     /// The inductors of a `K`.
-    Inductors { scope: ScopeId, names: [Word; 2], coefficient: f64 },
+    Inductors { scope: ScopeId, names: Box<[Word; 2]>, coefficient: f64 },
     /// An expression, and what it gives, perhaps after a filter.
     Expression { scope: ScopeId, expr: Arc<Expr>, gives: Gives, filter: Option<Filter> },
 }

@@ -333,4 +333,16 @@ impl AnalysisSpec {
             Self::Envelope(_) => "env",
         }
     }
+
+    /// Whether the results contain noise.
+    #[must_use]
+    pub const fn has_noise(&self) -> bool {
+        matches!(
+            self,
+            Self::Noise { .. }
+                | Self::Scattering { noise: true, .. }
+                | Self::PeriodicNoise(_)
+                | Self::ToneNoise(_)
+        )
+    }
 }

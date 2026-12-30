@@ -96,7 +96,7 @@ tries an order of the columns that suits any pivots, and takes it only if it has
 node has a path to ground is added up and factored again with numbers of twice the digits, and so is the residual. The
 same happens if a trial shows that rounding decides a voltage: once per operating point, every 16 matrices of a
 transient, and whenever the frequency has doubled. An answer that changes with the last digit of the device values is
-refused even then.
+refused even then. Meanwhile no transistor rests: the residual with more digits and the test for convergence have to see the same currents.
 
 **"Fully in Rust".** No C, C++ or Fortran is compiled or linked by our build. Models in Verilog-A become
 programs that Ohmic interprets, never machine code from outside.
@@ -400,9 +400,9 @@ OpenROAD builds digital chips, and Ohmic simulates. It is connected to them and 
 2. **Netlists of KiCad and Xschem** ([M9](#kicad-and-ibis), [done](guide/schematics.md)). Xschem is the usual editor for SKY130 and IHP. Its netlists run as they are, tried with
    the test drawings of three PDKs. Open: the diode parameter `rsw` of IHP, and `reset` in scripts, which reads the models of a PDK again each time.
 3. **Parasitics from the layout, and speed on large circuits** (M12). Netlists that Magic and KLayout extract, files in DSPF and SPEF, and a reduction of
-   their resistors and capacitors with a known error are [done](guide/layout.md) ([design](../crates/ohmic-parasitics/DESIGN.md)). A counter of 72 cells with its wires from OpenRCX takes
-   Ohmic about four times as long as ngspice, and its time steps alone more than six times, so M12 is not reached. Open: loading and solving with
-   less time and memory at 100 000 parts, [where the time goes](performance.md#parasitics-of-a-layout), and what the
+   their resistors and capacitors with a known error are [done](guide/layout.md) ([design](../crates/ohmic-parasitics/DESIGN.md)). Loading and solving take
+   [less time and memory](performance.md#large-circuits) at 100 000 parts, and the time steps of a [counter of 72 cells](performance.md#a-counter-in-sky130) with its wires from OpenRCX
+   take less time than in ngspice for SKY130, but 1.6 times as long for IHP, whose transistors are in Verilog-A. Open: this, memory, still 1.5 times that of ngspice, and what the
    [guide](guide/layout.md#what-is-missing) lists.
 4. **Characterising logic cells** (M12, [done](guide/characterization.md)). Delays, slopes, energy and setup and hold times of a cell over loads and slopes, written as a Liberty file and compared
    with those that the open PDKs ship. Gates have the same delays in ngspice, so what differs lies in the netlists, which lack wires, or the models. A counter goes through
@@ -576,7 +576,7 @@ they stay out of distributions until their origin is confirmed.
 | A GPU compiler reorders paired arithmetic | Prove it before building on it; otherwise single precision with CPU refinement |
 | Vendor-dialect parity has no end | A [parity table](guide/dialects.md); every row that says yes has a test |
 | Interfaces frozen too early | Prove them with a diode, a capacitor and MOS1 before fanning out |
-| BSIM with automatic derivatives is slow | [Measured](performance.md#bsim-transistors): as fast as ngspice on one thread, up to 2 times slower than its 8 threads |
+| BSIM with automatic derivatives is slow | [Measured](performance.md#bsim-transistors): as fast as ngspice on one thread, and [with several](performance.md#large-circuits) |
 | Model licences | Record source and terms for each model; never copy the GPL or LGPL parts of ngspice |
 
 ## Decisions for the owner

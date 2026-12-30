@@ -14,6 +14,8 @@ what is left to do. Repeat the study with `just bench-compare`; the programs tha
   circuits at default tolerances, and 2 to 3.5 times faster on AC sweeps.
 - **At equal accuracy** RustSpice is ahead on the inverter chain and the ring oscillator:
   see [Time to a given error](#time-to-a-given-error).
+- **Large circuits:** with 10,000 to 300,000 elements Ohmic takes a tenth to nine tenths of the time of ngspice with KLU, and 1.3 to 1.6 times its memory: see
+  [Large circuits](#large-circuits).
 - **Memory:** Ohmic keeps whole results in memory and needs up to 2.6 times as much as the others.
 
 ## Method
@@ -153,8 +155,8 @@ The shortest wall-clock time of 7 runs:
 | BSIM4, 600 transistors, 2020 points | 1.67 s | 1.60 s | 0.95 s |
 | The same with `capmod=1` | 1.37 s | 1.50 s | 0.86 s |
 
-ngspice evaluates BSIM transistors on several threads. Ohmic runs one circuit on one thread, so ngspice needs half of
-the time here. The medians are up to 20 % larger and show the same picture.
+The medians are up to 20 % larger and show the same picture. The table is from before Ohmic evaluated BSIM transistors on several threads, too, and left out
+those at rest. Newer numbers are [below](#large-circuits).
 
 The other levels have only been measured on a busy machine (Core i9-12900H, load average about 20), so the numbers are good for a factor of
 1.5 at best. Processor time of one thread for 50 inverters, or 50 stages with a resistor as load, and about 1020 points:
@@ -200,31 +202,132 @@ python3 tools/bench_compare.py --more --models models --repeat 7 --limit 300 --j
 
 RustSpice reads none of these circuits. Modules in Verilog are not among them, as ngspice needs those compiled by another program first.
 
+## Large circuits
+
+The circuits are those of `tools/bench_circuits.py` for `tools/bench_compare.py --large`: chains of inverters with extracted wires, meshes of supply rails with
+bond wires, grids of diodes, and rows of NAND gates of BSIM4. "Before" is the version before the round on large circuits. Processor time of one thread, the median of 5
+runs taken in turn, with the least in brackets, and the peak memory. The machine (Core i9-12900H) had other work, with a load average of 5 to 13. The
+spread was up to 77 %, so compare the least times, and only within a row.
+
+| Circuit | Before | Ohmic | ngspice 47, Sparse | ngspice 47, KLU |
+| --- | ---: | ---: | ---: | ---: |
+| Wires, 10,000 elements | 0.42 (0.38) s, 45 MiB | 0.37 (0.37) s, 34 MiB | 0.91 (0.88) s, 23 MiB | 0.54 (0.47) s, 23 MiB |
+| Wires, 100,000 | 8.0 (6.8) s, 351 MiB | 7.1 (6.2) s, 224 MiB | 36 (24) s, 135 MiB | 14 (12) s, 138 MiB |
+| Wires, 300,000 | 35 (30) s, 997 MiB | 26 (23) s, 613 MiB | over 75 s | 47 (43) s, 395 MiB |
+| Supply mesh, 60 x 60 | 0.23 (0.22) s, 45 MiB | 0.22 (0.20) s, 32 MiB | 5.6 (5.2) s, 25 MiB | 1.1 (1.0) s, 24 MiB |
+| Supply mesh, 200 x 200 | 5.6 (4.5) s, 393 MiB | 5.1 (4.0) s, 276 MiB | over 75 s | 44 (34) s, 170 MiB |
+| Diode grid, 100 x 100 | 7.2 (5.3) s, 154 MiB | 7.0 (5.5) s, 106 MiB | over 75 s | 18 (17) s, 78 MiB |
+| 2000 transistors at work | 1.8 (1.7) s, 41 MiB | 1.8 (1.6) s, 38 MiB | 2.2 (2.0) s, 23 MiB | 2.4 (1.9) s, 28 MiB |
+| 4000 transistors, most at rest | 3.5 (3.1) s, 67 MiB | 1.8 (1.7) s, 62 MiB | 5.7 (5.4) s, 36 MiB | 4.9 (4.7) s, 46 MiB |
+
+Wall time with several threads, the least and the median of 7 runs in turn on the 12 fast threads of the same machine:
+
+| Circuit | Ohmic, 1 thread | 4 threads | 12 threads | ngspice, KLU, 8 threads |
+| --- | ---: | ---: | ---: | ---: |
+| 2000 transistors at work | 1.42, 1.58 s | 0.81, 0.99 s | 0.69, 0.91 s | 0.78, 1.01 s |
+| 4000 transistors, most at rest | 1.63, 1.76 s | 1.63, 1.73 s | 1.65, 2.07 s | 2.25, 2.40 s |
+
+What the round changed:
+
+- **Memory:** the points of a sweep share one netlist until one changes it, a transient analysis keeps only as many past points as its method reads, and lists
+  give back what they do not fill. Nothing that a user can ask for is gone.
+- **The solver** computes only the columns of the factors that a changed value reaches, with the same bits as if it had computed all. On the wires with 100,000
+  elements these were 37 % of the columns. It does so from 10,000 entries on; below, asking takes longer than it saves.
+- **Fewer new pivots:** a pivot in use may fall to a tenth of the limit for a new one before others are chosen. In the run with SPEF, pivots
+  near that limit caused 114 of 690 factorisations to begin anew.
+- **The test for pivots that are only rounding** visits the columns that a pivot depends on, not all of its block.
+- **Long columns** are subtracted eight at a time, in runs of rows without gaps.
+- **Transistors of BSIM and HiSIM** are evaluated on several threads when 200 or more are at work, and one thread adds up what they say in their order, so the bits do
+  not depend on the number of threads. Those of BSIM3, BSIM4 and BSIMSOI [may rest](guide/accuracy.md#transistors-at-rest).
+
+Of 143 decks, the examples and the circuits here, 127 give the same bits as before. The largest difference of the others is 7e-5 of the range of a signal, where
+transistors rest; without these it is 5e-7. The least times of the small circuits above are those of before within 3 %, and `bsim4_chain_40` takes 40 % less.
+
+Tried and dropped:
+
+- **Nested dissection for meshes.** It gave a quarter more entries than the present order on a grid of 100 x 100 and a fifth more on one of 200 x 200.
+- **Several threads for simple devices.** A transistor of level 1 takes about 70 ns, less than handing it to another thread.
+
+The round after this one looked at [a counter in SKY130](#a-counter-in-sky130). Its benchmark is `bsim4_extracted`: 960 transistors of BSIM4 with 16 cards for each polarity,
+wires of small resistors, rows that switch once, and nodes that only leakage holds. With the machine nearly idle (load average 1 to 3), the median of 5 runs in turn, spread up to 16 %,
+"Before" being the version before both rounds:
+
+| Circuit | Before | Ohmic | ngspice 47, Sparse | ngspice 47, KLU |
+| --- | ---: | ---: | ---: | ---: |
+| Cells with extracted wires | 5.18 s, 51 MiB | 0.65 s, 39 MiB | 1.09 s, 21 MiB | 0.89 s, 24 MiB |
+| 2000 transistors at work | 1.11 s, 43 MiB | 1.02 s, 39 MiB | 1.37 s, 23 MiB | 1.27 s, 28 MiB |
+| 4000 transistors, most at rest | 2.27 s, 69 MiB | 0.93 s, 63 MiB | 3.10 s, 36 MiB | 2.36 s, 46 MiB |
+
+What is still slower or larger than in ngspice: memory, 1.3 to 1.6 times that of ngspice with KLU here. Most of the peak on the wires is the netlist while it is loaded. The loading itself grows in proportion to the
+netlist. The small circuits on which ngspice is faster are [above](#one-thread-default-tolerances).
+
+## A counter in SKY130
+
+An 8-bit counter of 72 cells with its extracted wires as a flat netlist: 630 transistors of BSIM4 in 11 sizes, which Ohmic evaluates as one batch. The models are those of the PDK and are not part of this repository.
+Seconds for the analyses alone, without loading, on one core of a Core i9-12900H; medians of 3 runs in turn at 3 ns, and of 2 at 22 ns, load average 5 to 15:
+
+| | Before | First round | Ohmic | ngspice 47, Sparse |
+| --- | ---: | ---: | ---: | ---: |
+| 3 ns, 622 steps | 7.8 s | 10.8 s | 0.55 s | 1.15 s |
+| 22 ns, 4560 steps | not in turn | not measured | 8.4 s | 12.6 s |
+| Equations | 3714 | 3714 | 2454 | 2454 |
+| Iterations, 3 ns | 1135 | 1644 | 1107 | 1391 |
+
+An earlier single run of the 22 ns, with more other work on the machine, took 143 s before and 13.4 s now. The whole program needs 1.0 s for the 3 ns. ngspice needs 13 to 22 s of processor time, most of it to load the PDK.
+
+Where the time went, and what changed:
+
+- **Three quarters of the time was arithmetic with twice the digits.** The cards have `tnoimod=1`, for which every transistor had two more nodes behind 1 mΩ. Beside
+  nodes that only leakage holds, ordinary digits are then too few, and the whole analysis went on with twice as many. Only noise needs these nodes, so a netlist without an analysis of noise has none.
+- **Transistors at rest made it slower**, by 45 % more iterations. With twice the digits the equations are added up from all transistors anew, but the test for convergence
+  saw the continued currents, so the two never agreed. Now no transistor rests while more digits are needed.
+- **The check of the digits** solves once more instead of factoring a second matrix. This takes a quarter off analyses that do need the digits.
+- **One pass over the resting transistors** instead of two takes a tenth off circuits with many of them.
+
+Of an iteration without resting transistors, 0.56 ms, the models of BSIM4 now take about two thirds (0.6 µs for each transistor; loading all devices in ngspice takes 0.75 µs for each), factoring 16 %,
+solving 5 %, and the tests of convergence, step errors and results the rest. These are shares of samples, good to a few per cent.
+
+Transistors at rest against `bypass=0`, the least time of 3 to 5 runs in turn, on a machine with much other work:
+
+| Circuit | At rest | `bypass=0` | Iterations |
+| --- | ---: | ---: | ---: |
+| Counter in SKY130, 3 ns | 0.81 s | 1.00 s | 1107, 1135 |
+| 22 ns | 7.2 s | 9.4 s | 13,209, 13,933 |
+| `bsim4_extracted` | 1.70 s | 2.58 s | 990, 999 |
+| `bsim4_cells_busy` | 2.44 s | 2.52 s | 680, 691 |
+| `bsim4_cells_resting` | 2.37 s | 5.76 s | 680, 691 |
+| `bsim4_chain_40` | 0.15 s | 0.30 s | 1945, 1961 |
+
+What remains:
+
+- **With `.noise` in the same netlist** the nodes are there for `.tran`, too, and the 3 ns take 4.6 s (6.6 s before). Put the noise into a netlist of its own.
+- **The same counter in IHP SG13G2** has transistors of PSP103 in Verilog-A, which never rest. Its 3 ns take 3.9 s, as before, and 2.4 s in ngspice, where the model is compiled. Some 60 % of
+  this is the interpreter of Verilog-A.
+
 ## Parasitics of a layout
 
 Chains of inverters of level 1, ten to a chain, whose wires are lines of 20 resistors with a capacitor at each node, and at about half of them one to the wire beside. `.tran 2p 0.5n`,
-one run each on a shared machine with other work, but the median of three for the two larger netlists in Ohmic in full and in ngspice with KLU, wall time and peak memory of the whole program. ngspice 47 reads the same netlist. The row with SPEF has 1047, 10 640 and 106 593 parts, and ngspice cannot read that file.
+the median of three runs, one for Sparse at the largest size, on a machine with other work (load average about 10): wall time on one thread and peak memory of the whole program. ngspice 47 reads the same netlist. The row with SPEF has 1047, 10 640 and 106 593 parts, and ngspice cannot read that file.
 
 | Resistors and capacitors | 971 | 9880 | 98 993 |
 | --- | ---: | ---: | ---: |
-| Ohmic | 0.03 s, 16 MB | 0.39 s, 46 MB | 6.5 s, 348 MB |
-| of which loading (`ohmic check`) | < 0.01 s | 0.04 s | 0.44 s, 229 MB |
-| Ohmic, `rcfreq=20g` | 0.02 s, 16 MB | 0.24 s, 38 MB | 3.4 s, 260 MB |
-| Ohmic, `rcfreq=2g` | 0.01 s, 15 MB | 0.11 s, 35 MB | 1.4 s, 235 MB |
-| Ohmic, the wires from SPEF | 0.04 s, 15 MB | 0.72 s, 39 MB | 11.6 s, 268 MB |
-| ngspice, Sparse | 0.05 s, 12 MB | 1.2 s, 23 MB | 50 s, 138 MB |
-| ngspice, KLU | 0.04 s, 12 MB | 0.56 s, 23 MB | 14.5 s, 141 MB |
+| Ohmic | 0.04 s, 15 MB | 0.70 s, 32 MB | 9.4 s, 218 MB |
+| of which loading (`ohmic check`) | < 0.01 s | 0.05 s | 0.61 s, 187 MB |
+| Ohmic, `rcfreq=20g` | 0.02 s, 14 MB | 0.33 s, 28 MB | 4.8 s, 173 MB |
+| Ohmic, `rcfreq=2g` | 0.01 s, 15 MB | 0.17 s, 27 MB | 2.0 s, 168 MB |
+| Ohmic, the wires from SPEF | 0.06 s, 15 MB | 1.0 s, 33 MB | 13.6 s, 201 MB |
+| ngspice, Sparse | 0.07 s, 11 MB | 1.9 s, 23 MB | 69 s, 142 MB |
+| ngspice, KLU | 0.06 s, 11 MB | 1.2 s, 23 MB | 22.6 s, 144 MB |
 
 `rcfreq=20g` leaves 49 % of the parts and `rcfreq=2g` 21 %, both with the usual bound of 5 %. The delay of five inverters is 107.900 ps in full,
 107.909 ps with the first and 108.087 ps with the second: 0.01 % and 0.17 % more.
 
-On the same netlist Ohmic is faster than ngspice with KLU at each size, about twice at the largest, but takes 2.5 times the memory there. Of 135 samples of the stack in the full run with 98 993 parts, 52 % are in the
-factorisation of the matrix, 8 % in the solution with its factors, 20 % in the evaluation of devices and 4 % in loading. The operating point takes 23 % of the
-time. The file in SPEF has 7600 resistors more, of 1 milliohm between each wire and its pins. Beside the others, of 2 to 40 ohm, they make some
-factorisations go on in extended precision, which takes 7 % of that run, and new orders of the pivots another part.
+At the largest size Ohmic takes less than half the time of ngspice with KLU and 1.5 times its memory. In turn with the version before the round on
+[large circuits](#large-circuits), five runs each, the full netlist took 10.2 s and not 11.8 s of processor time, with 219 MB and not 348 MB, and the one with SPEF 15.6 s and not 17.7 s,
+with 205 MB and not 269 MB. The file in SPEF has 7600 resistors more, of 1 milliohm between each wire and its pins. Beside the others, of 2 to 40 ohm, they make some
+factorisations go on in extended precision.
 
-The next round can gain most in the factorisation: elimination of the capacitors and resistors before the matrix does, which `rcfreq` shows to be worth a
-factor of 2 to 5, and a factorisation that only repeats what changed.
+The factorisation is still the largest part of the full run. Taking resistors and capacitors out of the circuit, as `rcfreq` does, gains a factor of 2 to 5.
 
 ## Buffers from IBIS files
 

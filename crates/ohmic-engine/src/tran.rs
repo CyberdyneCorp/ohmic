@@ -367,9 +367,10 @@ impl<'a> March<'a> {
         (solution, charge, currents): (Solution, Vec<f64>, Option<Currents<'a>>),
     ) -> Self {
         let limits = window.limits();
+        let options = &circuit.options;
         let derivatives = damped_derivatives(circuit);
         Self {
-            history: History::new(&solution.x, &charge, window.longest)
+            history: History::new(&solution.x, &charge, window.longest, highest_order(options))
                 .with_sizes(circuit.topology.equation_sizes()),
             formula: Formula::new(
                 charge.len(),
@@ -609,7 +610,7 @@ impl March<'_> {
 }
 
 /// The highest order the chosen method may use.
-fn highest_order(options: &Options) -> u32 {
+pub(crate) fn highest_order(options: &Options) -> u32 {
     match options.method {
         Integration::Trapezoidal => options.max_order.min(2),
         Integration::Gear => options.max_order,

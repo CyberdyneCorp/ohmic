@@ -155,8 +155,8 @@ Good to know about these files:
 - Capacitors between nets matter: with all of them to ground, edges of SKY130 move by 0.7 ps at the median, and at most 16 ps; those of IHP by 0.5 and 30 ps.
 - `rcfreq=20g` takes out 462 nodes and leaves 1229 of 2049 parts, if OpenRCX writes each segment of a wire (`-max_res 0.001`) and only the nets are saved. No edge moves by more than 0.002 ps.
   For IHP 929 of 2182 parts are left, and edges move by at most 0.005 ps, or 0.025 ps with `rcerror=0.5`.
-- **ngspice is faster here.** For 22 ns of the counter of SKY130 with 4561 steps, ngspice 47 took 40 to 44 s, and Ohmic 153 s with `.parasitics` and 257 s with the flat netlist: one run each, or two of ngspice, on a machine with much other work.
-  The time steps differ more than these totals: for the first 3 ns of the flat netlist, ngspice took about 25 s to load it and 2 s for 623 steps, and Ohmic 2 s and 12 to 18 s.
+- **Time.** 22 ns of the counter of SKY130 with 4561 steps take Ohmic 7.4 s, with `.parasitics` or as a flat netlist, and ngspice 47 takes 23 s, about half of it to load the models: one run each on one core.
+  [Without the loading](../performance.md#a-counter-in-sky130) it is 8.4 s against 12.6 s, in other runs. The counter of IHP, whose transistors are in Verilog-A, takes Ohmic 1.6 times as long as ngspice.
 
 ## Fewer resistors and capacitors
 

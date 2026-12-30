@@ -556,6 +556,24 @@ fn sweeps_do_not_depend_on_the_number_of_threads() {
     assert_eq!(serial, sweep("4"));
 }
 
+/// Large circuits use several threads in a script, too, and no more than `--jobs` says.
+#[cfg(target_os = "linux")]
+#[test]
+fn scripts_use_as_many_threads_as_asked_for() {
+    let rows: String = (0..200).map(|k| format!("M{k} d g 0 0 n w=1u l=0.1u\n")).collect();
+    let deck = format!(
+        "t\nVd d 0 1\nVg g 0 1\n.model n nmos level=54\n{rows}.control\nop\n\
+         shell grep Threads /proc/`cut -f4 -d\" \" /proc/$$/stat`/status\n.endc\n.end\n"
+    );
+    let threads = |jobs: &str| -> usize {
+        let ran = with_deck(&["run", "--allow-shell", "--jobs", jobs, "-"], &deck);
+        let line = ran.stdout.lines().find_map(|line| line.strip_prefix("Threads:"));
+        line.unwrap_or_else(|| panic!("{} {}", ran.stdout, ran.stderr)).trim().parse().unwrap()
+    };
+    let cores = std::thread::available_parallelism().unwrap().get();
+    assert_eq!(threads("5") - threads("1"), cores.min(5) - 1);
+}
+
 #[test]
 fn step_statements_run_every_point() {
     let deck = DIVIDER.replace(".op", ".op\n.step param r 1k 3k 1k");

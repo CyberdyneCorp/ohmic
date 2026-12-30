@@ -5,8 +5,8 @@
 
 use ohmic_base::{SimResult, StateSlot, Unknown};
 use ohmic_device::{
-    ChargeSlot, DeviceModel, ElementSpec, EvalContext, Layout, NoiseSource, Options, Stamps,
-    Tunable,
+    ChargeSlot, DeviceModel, ElementSpec, EvalContext, Layout, NoiseSource, Options, Record, Sink,
+    Stamps, Tunable,
 };
 use ohmic_models::kit::{BOLTZMANN, Bias, Controls, Dual, NoiseList, Written, report, same_nodes};
 use ohmic_models::limit;
@@ -207,7 +207,7 @@ impl<L: Law> Transistor<L> {
         [core[BODY], core[BODY] - core[DRAIN], core[HEAT]]
     }
 
-    fn bias(&self, cx: &EvalContext<'_>, out: &mut Stamps<'_>) -> Where {
+    fn bias(&self, cx: &EvalContext<'_>, out: &mut impl Sink) -> Where {
         let (start, polarity) = (&self.instance.start, self.controls.polarity);
         let [gate, drain, body, substrate] = start.first(polarity, self.law.threshold(&self.card));
         let core = self.controls.bias(
@@ -255,7 +255,7 @@ impl<L: Law> Transistor<L> {
     }
 
     /// Adds the currents that depend on the bias.
-    fn currents(&self, out: &mut Stamps<'_>, at: &Where, flows: &Evaluation, gmin: f64) {
+    fn currents(&self, out: &mut impl Sink, at: &Where, flows: &Evaluation, gmin: f64) {
         let (is_reversed, m) = (at.core.at[DRAIN] < 0.0, self.instance.channel.multiplier);
         let polarity = self.controls.polarity;
         let turn = |flow: Dual<5>| turned(is_reversed, flow) * m;
@@ -298,7 +298,7 @@ impl<L: Law> Transistor<L> {
     }
 
     /// Adds the charges that depend on the bias.
-    fn charges(&self, out: &mut Stamps<'_>, at: &Where, flows: &Evaluation) {
+    fn charges(&self, out: &mut impl Sink, at: &Where, flows: &Evaluation) {
         let Some(stored) = &flows.charges else { return };
         let (is_reversed, m) = (at.core.at[DRAIN] < 0.0, self.instance.channel.multiplier);
         let polarity = self.controls.polarity;
@@ -320,7 +320,7 @@ impl<L: Law> Transistor<L> {
     }
 
     /// Adds the charges that one voltage controls each.
-    fn plain_charges(&self, cx: &EvalContext<'_>, out: &mut Stamps<'_>, at: &Where) {
+    fn plain_charges(&self, cx: &EvalContext<'_>, out: &mut impl Sink, at: &Where) {
         let (polarity, m) = (self.controls.polarity, self.instance.channel.multiplier);
         let [gate, drain, _, substrate, _] = at.core.at;
         // Given initial voltages count for the terminals as well.
@@ -352,7 +352,7 @@ impl<L: Law> Transistor<L> {
     fn resistances(
         &self,
         cx: &EvalContext<'_>,
-        out: &mut Stamps<'_>,
+        out: &mut impl Sink,
         at: &Where,
         details: &L::Details,
     ) {
@@ -406,17 +406,9 @@ impl<L: Law> Transistor<L> {
     }
 }
 
-impl<L: Law> DeviceModel for Transistor<L> {
-    fn name(&self) -> &str {
-        &self.name
-    }
-
-    fn set_temperature(&mut self, options: &Options) -> SimResult<()> {
-        self.instance.temperature.update(&self.name, options)?;
-        self.refresh()
-    }
-
-    fn eval(&self, cx: &EvalContext<'_>, out: &mut Stamps<'_>) {
+impl<L: Law> Transistor<L> {
+    /// Evaluates the equations.
+    fn contribute(&self, cx: &EvalContext<'_>, out: &mut impl Sink) {
         let at = self.bias(cx, out);
         let point = self.point(at.core.at, at.ends.at, self.contact_voltage(cx), !cx.at_rest);
         let (flows, details) = self.law.evaluate(&self.card, &point);
@@ -427,6 +419,33 @@ impl<L: Law> DeviceModel for Transistor<L> {
             self.charges(out, &at, &flows);
             self.plain_charges(cx, out, &at);
         }
+    }
+}
+
+impl<L: Law> DeviceModel for Transistor<L> {
+    fn name(&self) -> &str {
+        &self.name
+    }
+
+    fn set_temperature(&mut self, options: &Options) -> SimResult<()> {
+        self.instance.temperature.update(&self.name, options)?;
+        self.refresh()
+    }
+
+    fn is_slow(&self) -> bool {
+        true
+    }
+
+    fn can_rest(&self) -> bool {
+        true
+    }
+
+    fn eval(&self, cx: &EvalContext<'_>, out: &mut Stamps<'_>) {
+        self.contribute(cx, out);
+    }
+
+    fn record(&self, cx: &EvalContext<'_>, record: &mut Record) {
+        self.contribute(cx, record);
     }
 
     fn noise(&self, cx: &EvalContext<'_>, out: &mut Vec<NoiseSource>) {

@@ -931,7 +931,7 @@ and what becomes of its example netlists in [another list](ngspice-examples.md).
 | 12 | `spinit .spiceinit` | Files read at the start | different | The `.spiceinit` beside the netlist, or that of `--spiceinit`: `ngbehavior`, `sourcepath`, and Verilog-A sources in place of `osdi`; a note names the rest. The one in the home folder is not read, so that a netlist means the same on every computer |
 | 12 | `SPICE_LIB_DIR` and other variables of the environment | Where files are | left out | The same reason |
 | 12 | `ngbehavior`: `ps lt hs ki a spe` | Compatibility modes | different | `.options dialect=pspice`, `ltspice`, `hspice` and `ngspice-hs`; netlists of KiCad are known by their first line. That of Spectre is missing |
-| 12 | OpenMP, `num_threads` | Several cores | different | `--jobs` runs the points of a sweep beside each other |
+| 12 | OpenMP, `num_threads` | Several cores | different | `--jobs` is the number of threads, for the points of a sweep and for the transistors of a large circuit |
 
 ## Windows, files and libraries
 

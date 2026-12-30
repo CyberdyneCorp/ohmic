@@ -295,6 +295,8 @@ pub fn push<M: DeviceModel>(
         device.set_temperature(options)?;
     }
     if !devices.is_empty() {
+        // They stay for the whole simulation, and their number no longer grows.
+        devices.shrink_to_fit();
         batches.push(Box::new(Batch(devices)));
     }
     Ok(())

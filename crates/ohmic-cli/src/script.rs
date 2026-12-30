@@ -64,6 +64,8 @@ impl ScriptRun {
             cancel: cancel.clone(),
             closed: false,
         };
+        ohmic_session::set_threads(args.common.jobs)
+            .map_err(|error| Failure::usage(error.to_string()))?;
         let permissions =
             Permissions { programs: args.allow_shell, writes: args.common.write_access() };
         let mut interpreter =

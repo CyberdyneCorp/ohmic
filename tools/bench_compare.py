@@ -14,6 +14,10 @@ out.
 `--more` takes other circuits, with BSIM4, PSP103 and digital parts. For PSP103, `--models`
 names a folder that has `psp103.va` and, compiled by OpenVAF for ngspice, `psp103.osdi`
 in any of its folders. Without them that circuit is left out.
+
+`--large` takes circuits with up to 300,000 elements. A reference would take minutes there,
+so `--no-reference` belongs to it, and the error is then the distance from ngspice.
+`--before` names another build of Ohmic, which takes its turn beside the present one.
 """
 
 import argparse
@@ -32,7 +36,7 @@ import time
 from array import array
 from pathlib import Path
 
-from bench_circuits import CIRCUITS, MORE
+from bench_circuits import CIRCUITS, LARGE, MORE
 
 # Tolerances of the references. ngspice gives up on some circuits with anything
 # tighter than the first, and on the rectifier with that as well.
@@ -57,9 +61,12 @@ def with_step(text, divisor):
     return re.sub(r"\.tran (\S+) (\S+)", limited, text)
 
 
-def commands(ohmic, ngspice, rustspice):
+def commands(ohmic, before, ngspice, rustspice):
     """Return {program: (deck options, command for a deck and an output)}."""
-    table = {"ohmic": ({}, lambda deck, raw: [ohmic, "run", "-q", "-j", "1", "-o", raw, deck])}
+    run = lambda program: ({}, lambda deck, raw: [program, "run", "-q", "-j", "1", "-o", raw, deck])
+    table = {"ohmic": run(ohmic)}
+    if before:
+        table["before"] = run(before)
     if ngspice:
         table["ngspice"] = ({}, lambda deck, raw: [ngspice, "-b", "-r", raw, deck])
         table["ngspice-klu"] = ({"klu": ""}, table["ngspice"][1])
@@ -240,6 +247,8 @@ class Bench:
                 else:
                     samples[name].append(numbers)
                     signals[name] = signal
+        if reference is None:
+            reference = next((signals[name] for name in ("ngspice-klu", "ngspice", "before") if name in signals), None)
         rows = {}
         for name, signal in signals.items():
             if name in refusals:
@@ -270,8 +279,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("circuits", nargs="*", help="names, or parts of names, of circuits")
     parser.add_argument("--more", action="store_true", help="BSIM4, PSP103 and digital circuits in place of the others")
+    parser.add_argument("--large", action="store_true", help="circuits of the size of a layout in place of the others")
     parser.add_argument("--models", type=Path, help="folder with psp103.va and psp103.osdi")
     parser.add_argument("--ohmic", default="target/release/ohmic")
+    parser.add_argument("--before", type=Path, help="another build of Ohmic to compare with")
+    parser.add_argument("--no-reference", action="store_true", help="measure errors from ngspice at the same tolerances")
     parser.add_argument("--repeat", type=int, default=5)
     parser.add_argument("--reltol", type=float, help="tolerance, for programs that read it")
     parser.add_argument("--step-divisor", type=float, default=0,
@@ -282,9 +294,11 @@ def main():
     parser.add_argument("--json", type=Path, help="write the numbers to this file")
     arguments = parser.parse_args()
     find = lambda variable, program: os.environ.get(variable) or shutil.which(program)
-    programs = commands(str(Path(arguments.ohmic).resolve()), find("NGSPICE", "ngspice"), find("RUSTSPICE", "rustspice"))
+    before = arguments.before and str(arguments.before.resolve())
+    programs = commands(str(Path(arguments.ohmic).resolve()), before, find("NGSPICE", "ngspice"), find("RUSTSPICE", "rustspice"))
     names = arguments.circuits
-    chosen = [c for c in (MORE if arguments.more else CIRCUITS) if not names or any(name in c.name for name in names)]
+    circuits = LARGE if arguments.large else MORE if arguments.more else CIRCUITS
+    chosen = [c for c in circuits if not names or any(name in c.name for name in names)]
     models = {path.name: path.resolve() for path in arguments.models.rglob("*.*")} if arguments.models else {}
     for circuit in chosen:
         if circuit.model and not {f"{circuit.model}.va", f"{circuit.model}.osdi"} <= models.keys():
@@ -296,7 +310,9 @@ def main():
     with tempfile.TemporaryDirectory() as folder:
         bench = Bench(programs, folder, arguments.limit, models)
         for circuit in chosen:
-            reference, distance = bench.reference(circuit, arguments.reference_divisor, arguments.references)
+            reference, distance = None, math.nan
+            if not arguments.no_reference:
+                reference, distance = bench.reference(circuit, arguments.reference_divisor, arguments.references)
             rows, refusals = bench.compare(
                 circuit, options, arguments.step_divisor, arguments.repeat, reference)
             show(circuit, distance, rows, refusals)

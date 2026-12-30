@@ -28,6 +28,10 @@ the crates. All crates have the same version.
 - `.cell` of `ohmic characterize` has `footprint=`, and tie cells, which have no inputs, can be characterized.
 - `tools/compare_openroad.py` takes a counter through OpenROAD and compares wires, delays and power. See [layout](docs/guide/layout.md#a-file-from-openrcx) and
   [cells](docs/guide/characterization.md#in-openroad).
+- Circuits with 200 or more transistors of BSIM or HiSIM at work evaluate them on several threads, as many as `--jobs` says or
+  `ohmic_session::set_threads`. Results have the same bits for any number of threads.
+- `.options bypass` leaves out transistors of BSIM3, BSIM4 and BSIMSOI at rest in transient analyses of circuits with 64 or more. It is on; `bypass=0` turns it
+  off. It had no effect before. See [the guide](docs/guide/accuracy.md#transistors-at-rest).
 
 ### Changed
 
@@ -39,6 +43,12 @@ the crates. All crates have the same version.
 - For programs in Rust: `PullRequest` has `places` in place of `chart`, `first` and `second`, and its new field `second` is the second tone.
 - Energies in Liberty files that depend on the state have no table for any state beside them. OpenSTA added it, which gave a flip-flop at rest with a running clock more than twice its power.
 - `ohmic compare-lib` compares a table for both directions, for any state or for a state that the new file divides with what the tables of single states give.
+- Large circuits need less time and memory, see [the measurements](docs/performance.md#large-circuits). Files that `snsave` wrote before are of another version, and `snload` says so.
+- For programs in Rust: `ohmic_engine::run` takes `&Circuit`. `Session::deck` is no longer `const`, because points share the netlist until one changes it.
+  `ElementKind::VoltageSource` and `CurrentSource` hold a `Box`. A `DeviceModel` that takes long can be evaluated on several threads: `is_slow`, `record` and `can_rest`.
+- For programs in Rust: a circuit made from a netlist without an analysis of noise may lack parts that only noise needs. `Options::with_noise` says so to devices, `DeviceModel::lacks_noise` and
+  `DeviceBatch::lacks_noise` to the engine, which then refuses such an analysis. `AnalysisSpec::has_noise` tells which ones these are.
+  `Changes::with_noise` asks for these parts without such an analysis.
 
 ### Fixed
 
@@ -46,6 +56,8 @@ the crates. All crates have the same version.
 - The delays of an exclusive or for any state have a table for each direction in Liberty files. With one for both, OpenSTA gave edges the delay of the slower direction.
 - `default_fanout_load` of Liberty files is 1. OpenSTA warned about 0.
 - `.parasitics` no longer reports every supply pin when the test bench ties an input of the block to the supply or the supply is a `.global` node, nor transistors and instances outside of `instance`.
+- BSIM4 with `tnoimod=1`, as in SKY130, has the two nodes for its noise only in netlists with an analysis of noise. With them many transient analyses ran with twice the digits: a counter of 72 cells now takes a fourteenth of
+  the time, see [the measurements](docs/performance.md#a-counter-in-sky130).
 
 ## 0.2.0
 

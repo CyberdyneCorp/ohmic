@@ -11,9 +11,9 @@ use crate::simulator::Switch;
 use crate::variables::Setting;
 
 /// Simulator options that `set` changes too, as in ngspice.
-const OPTIONS: [&str; 14] = [
-    "abstol", "chgtol", "gmin", "itl1", "itl2", "itl4", "maxord", "method", "reltol", "temp",
-    "tnom", "trtol", "vntol", "itl3",
+const OPTIONS: [&str; 15] = [
+    "abstol", "bypass", "chgtol", "gmin", "itl1", "itl2", "itl4", "maxord", "method", "reltol",
+    "temp", "tnom", "trtol", "vntol", "itl3",
 ];
 
 /// Variables that change results or output in ngspice, but nothing here.

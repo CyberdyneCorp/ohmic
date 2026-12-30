@@ -279,6 +279,41 @@ fn refactorisation_reuses_pivots_until_one_fails() {
     assert_eq!(lu.stats().full_factorizations, 3);
 }
 
+/// The first pivot falls to a quarter of the least that a new one may have.
+#[test]
+fn a_pivot_just_above_the_limit_survives_a_small_change() {
+    let matrix = |diagonal| [diagonal, 1.0, 1.0, diagonal];
+    let mut lu = factored(&dense_pattern(2), &matrix(2e-3));
+    let count = |lu: &Lu<f64>| (lu.stats().full_factorizations, lu.stats().refactorizations);
+    lu.factor(&matrix(2.5e-4)).unwrap();
+    assert_eq!(count(&lu), (1, 1));
+    let mut x = [2.0 + 2.5e-4, 1.0 + 5e-4];
+    lu.solve(&mut x);
+    assert!((x[0] - 1.0).abs() < 1e-12 && (x[1] - 2.0).abs() < 1e-12, "{x:?}");
+    lu.factor(&matrix(5e-5)).unwrap();
+    assert_eq!(count(&lu), (2, 1));
+}
+
+/// A star: only the hub, node 0, depends on others. It comes last in the order.
+#[test]
+fn only_columns_that_can_change_are_computed_again() {
+    let resistors: Vec<_> = (1..4000).map(|node| (0, node, 1.0)).collect();
+    let (pattern, mut values) = network(4000, &resistors, 1.0);
+    let mut lu = factored(&pattern, &values);
+    let mut count = |values: &[f64]| {
+        let before = lu.stats().recomputed_columns;
+        lu.factor(values).unwrap();
+        lu.stats().recomputed_columns - before
+    };
+    assert_eq!([count(&values), count(&values)], [4000, 0]);
+    // The conductance at a tip: the column of the hub has 4000 entries and each other one two.
+    values[4000 + 2 * 49 + 1] *= 1.5;
+    assert_eq!(count(&values), 2);
+    // Another scale factor changes the whole row.
+    let scaled: Vec<_> = values.iter().map(|value| 4.0 * value).collect();
+    assert_eq!([count(&scaled), count(&scaled)], [4000, 0]);
+}
+
 /// Diagonal `delta`, a dense last row and column and a chain of off-diagonal
 /// entries. With small `delta` the diagonal passes the threshold at every
 /// step while the growth multiplies.

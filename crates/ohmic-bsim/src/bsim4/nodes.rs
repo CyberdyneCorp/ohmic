@@ -1,7 +1,7 @@
 //! The equations and matrix entries that a transistor adds to.
 
 use ohmic_base::Unknown;
-use ohmic_device::{ChargeSlot, EvalContext, Layout, Stamps};
+use ohmic_device::{ChargeSlot, EvalContext, Layout, Sink};
 use ohmic_models::kit::{Bias, Conductance, Controls, Dual, Flow, Star};
 
 use super::card::Card;
@@ -21,17 +21,30 @@ pub(super) struct Shape {
     pub(super) body: bool,
     /// `trnqsmod` and `acnqsmod`.
     pub(super) late: [bool; 2],
+    /// Whether source and drain lack the resistance through which `tnoimod=1` makes noise.
+    pub(super) lacks_noise: bool,
 }
 
 impl Shape {
-    pub(super) fn of(card: &Card, instance: &Instance, diffusions: &[Diffusion; 2]) -> Self {
+    /// The nodes of a transistor. This includes those in `kept` that the resistances of drain and
+    /// source would not need, if there is a law of noise that uses them.
+    pub(super) fn of(
+        card: &Card,
+        instance: &Instance,
+        diffusions: &[Diffusion; 2],
+        kept: [bool; 2],
+    ) -> Self {
         let (own, choices) = (&instance.switches, &card.choices);
         let outer = choices.outer_resistance;
-        // This noise acts through a resistance even where there is none.
-        let always = outer || choices.thermal == 1;
+        // This noise acts through a resistance even where there is none. Without noise a
+        // milliohm beside the leakage of a junction would only cost digits and time.
+        let needs_noise = choices.thermal == 1;
+        let series =
+            [0, 1].map(|end| outer || diffusions[end].resistance > 0.0 || needs_noise && kept[end]);
         Self {
-            series: diffusions.map(|side| always || side.resistance > 0.0),
+            series,
             outer,
+            lacks_noise: needs_noise && series != [true; 2],
             gate: own.gate.unwrap_or(choices.gate),
             body: own.body.unwrap_or(choices.body) != 0,
             late: [
@@ -260,7 +273,7 @@ impl BodyNodes {
     pub(super) fn bias(
         &self,
         cx: &EvalContext<'_>,
-        out: &mut Stamps<'_>,
+        out: &mut impl Sink,
         initial: [f64; 2],
         limit: impl Fn(f64, f64) -> f64,
     ) -> [Bias<1>; 2] {
