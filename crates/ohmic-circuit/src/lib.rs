@@ -317,6 +317,7 @@ fn elaborate(
     }
     let outside = OutsideModels::new(&sources.libraries, &mut reports);
     let mut elaborator = Elaborator::new(reports, incomplete);
+    elaborator.options.with_noise = changes.with_noise;
     elaborator.scopes.changes = changes.clone();
     elaborator.scopes.seed = Seed::of_script(changes);
     elaborator.scopes.outside = outside;
@@ -344,7 +345,7 @@ fn is_complete(elaborator: &mut Elaborator) -> bool {
 
 /// The options for the devices, which say whether an analysis needs the noise of all of them.
 fn options(elaborator: &mut Elaborator) -> ohmic_device::Options {
-    elaborator.options.with_noise =
+    elaborator.options.with_noise |=
         elaborator.requests.analyses.iter().any(AnalysisSpec::has_noise);
     elaborator.options.clone()
 }

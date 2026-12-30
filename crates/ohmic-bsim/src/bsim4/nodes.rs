@@ -26,25 +26,25 @@ pub(super) struct Shape {
 }
 
 impl Shape {
-    /// The nodes for an analysis `with_noise` or without.
+    /// The nodes of a transistor. This includes those in `kept` that the resistances of drain and
+    /// source would not need, if there is a law of noise that uses them.
     pub(super) fn of(
         card: &Card,
         instance: &Instance,
         diffusions: &[Diffusion; 2],
-        with_noise: bool,
+        kept: [bool; 2],
     ) -> Self {
         let (own, choices) = (&instance.switches, &card.choices);
         let outer = choices.outer_resistance;
         // This noise acts through a resistance even where there is none. Without noise a
         // milliohm beside the leakage of a junction would only cost digits and time.
         let needs_noise = choices.thermal == 1;
-        let always = outer || needs_noise && with_noise;
+        let series =
+            [0, 1].map(|end| outer || diffusions[end].resistance > 0.0 || needs_noise && kept[end]);
         Self {
-            series: diffusions.map(|side| always || side.resistance > 0.0),
+            series,
             outer,
-            lacks_noise: needs_noise
-                && !always
-                && diffusions.iter().any(|side| side.resistance <= 0.0),
+            lacks_noise: needs_noise && series != [true; 2],
             gate: own.gate.unwrap_or(choices.gate),
             body: own.body.unwrap_or(choices.body) != 0,
             late: [

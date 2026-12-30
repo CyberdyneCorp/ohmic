@@ -56,4 +56,7 @@ pub struct Changes {
     /// Parameters of transmission lines: the full name of the line, the
     /// parameter, its value. See [`Deck::lines`](crate::Deck::lines).
     pub lines: Vec<(String, String, f64)>,
+    /// Whether devices get the parts that only noise needs even without an analysis of noise; see
+    /// [`Options::with_noise`](ohmic_device::Options::with_noise).
+    pub with_noise: bool,
 }

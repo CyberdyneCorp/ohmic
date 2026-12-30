@@ -40,6 +40,7 @@ the crates. All crates have the same version.
   `ElementKind::VoltageSource` and `CurrentSource` hold a `Box`. A `DeviceModel` that takes long can be evaluated on several threads: `is_slow`, `record` and `can_rest`.
 - For programs in Rust: a circuit made from a netlist without an analysis of noise may lack parts that only noise needs. `Options::with_noise` says so to devices, `DeviceModel::lacks_noise` and
   `DeviceBatch::lacks_noise` to the engine, which then refuses such an analysis. `AnalysisSpec::has_noise` tells which ones these are.
+  `Changes::with_noise` asks for these parts without such an analysis.
 
 ### Fixed
 

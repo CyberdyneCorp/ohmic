@@ -759,10 +759,25 @@ impl Session {
     /// the netlist with an override or use [`Variation::parameters`]. The
     /// change also holds at the points of a sweep.
     pub fn alter(&mut self, setting: &DeviceSetting) -> SimResult<()> {
-        let DeviceSetting { instance, parameter, value } = setting;
-        if self.deck.lines.contains(instance) {
+        if self.deck.lines.contains(&setting.instance) {
             return self.alter_line(setting);
         }
+        match self.alter_device(setting) {
+            // The nodes for noise are also those of a resistance that was zero, or is now.
+            Err(SimError::Device { .. }) if !self.deck.circuit.options.with_noise => {
+                let changes = Changes { with_noise: true, ..self.changes.clone() };
+                let mut session = self.compiled_again(changes)?;
+                self.repeat_changes(&mut session)?;
+                session.alter_device(setting)?;
+                *self = session;
+                Ok(())
+            }
+            result => result,
+        }
+    }
+
+    fn alter_device(&mut self, setting: &DeviceSetting) -> SimResult<()> {
+        let DeviceSetting { instance, parameter, value } = setting;
         let value = value * self.deck.size_factor(instance, parameter);
         let circuit = &mut Arc::make_mut(&mut self.deck).circuit;
         for batch in &mut circuit.batches {
@@ -790,14 +805,7 @@ impl Session {
             |(line, name, _): &(String, String, f64)| line == instance && name == parameter;
         session.changes.lines.retain(|known| !is_same(known));
         session.changes.lines.push((instance.clone(), parameter.clone(), *value));
-        let (compiled, loaded) = session.version(session.changes.clone(), self.overrides.clone());
-        let Some(compiled) = compiled else {
-            let is_error = |found: &&Diagnostic| found.severity == ohmic_base::Severity::Error;
-            let messages = loaded.diagnostics.iter().filter(is_error);
-            let messages: Vec<&str> = messages.map(|found| found.message.as_str()).collect();
-            return Err(SimError::Request(messages.join("; ")));
-        };
-        session = Self { only: self.only.clone(), altered: Vec::new(), ..compiled };
+        session = self.compiled_again(session.changes)?;
         let is_line = |known: &DeviceSetting| session.deck.lines.contains(&known.instance);
         let (lines, others): (Vec<_>, Vec<_>) = self.altered.iter().cloned().partition(is_line);
         others.iter().try_for_each(|known| session.alter(known))?;
@@ -809,6 +817,18 @@ impl Session {
         session.drives.has_changed = true;
         *self = session;
         Ok(())
+    }
+
+    /// The netlist with other changes, but without what [`alter`](Self::alter) has changed.
+    fn compiled_again(&self, changes: Changes) -> SimResult<Self> {
+        let (compiled, loaded) = self.version(changes, self.overrides.clone());
+        let Some(compiled) = compiled else {
+            let is_error = |found: &&Diagnostic| found.severity == ohmic_base::Severity::Error;
+            let messages = loaded.diagnostics.iter().filter(is_error);
+            let messages: Vec<&str> = messages.map(|found| found.message.as_str()).collect();
+            return Err(SimError::Request(messages.join("; ")));
+        };
+        Ok(Self { only: self.only.clone(), ..compiled })
     }
 
     /// The session at one point of a sweep; this one stays as it is.
