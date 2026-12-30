@@ -17,7 +17,7 @@ C_pkg            2.0pF       1.0pF       3.0pF
 3      BUS           SEL
 4      VCC           POWER
 [Diff Pin] inv_pin vdiff tdelay_typ tdelay_min tdelay_max
-1      2             150mV        0       NA      NA
+2      3             150mV        1ns     NA      NA
 [Pin Mapping] pulldown_ref pullup_ref
 1      NC            NC
 [Model Selector] SEL

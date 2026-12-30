@@ -947,7 +947,7 @@ manual and measurements of ngspice. The example `examples/hfet_logic.cir` has tw
 
 ### Pins of chips
 
-`B1 vdd 0 out clock file="chip.ibs" pin=2` is an output or input of a digital chip, described by an [IBIS file](ibis.md).
+`B1 vdd 0 out clock file="chip.ibs" pin=2` is an output or input of a digital chip, described by an [IBIS file](ibis.md), and `B1 vdd 0 p n clock file="chip.ibs" pair=7` two pins with opposite signals.
 
 ### GaAs transistors of PSpice
 

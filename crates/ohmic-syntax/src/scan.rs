@@ -23,7 +23,7 @@ const FILES_OF_MATRICES: [&str; 2] = ["rlgcfile", "datafile"];
 const FILE_OF_DIGITAL: &str = "file";
 
 /// Those of a buffer `B` that name a file or something in it.
-const PARTS_OF_CHIPS: [&str; 4] = ["file", "model", "component", "pin"];
+const PARTS_OF_CHIPS: [&str; 5] = ["file", "model", "component", "pin", "pair"];
 
 /// A position in the text of a card. It always rests on something other than
 /// space.

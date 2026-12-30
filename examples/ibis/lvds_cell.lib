@@ -1,0 +1,58 @@
+* An LVDS output of a chip in a 0.35 um process, with transistors. It steers one current.
+*
+* tools/make_pair_ibis.py calculates the tables of lvds_cell.ibs from it, and other netlists
+* compare the two. `slow` is that of io_cell.lib, which has the models of the transistors.
+
+.include "io_cell.lib"
+
+.subckt lvds_inverter a y vdd gnd wn=8u wp=20u
+Mp y a vdd vdd pch w={wp} l=0.35u ad={wp*0.8u} as={wp*0.8u} pd={wp+2u} ps={wp+2u}
+Mn y a gnd gnd nch w={wn} l=0.35u ad={wn*0.8u} as={wn*0.8u} pd={wn+2u} ps={wn+2u}
+.ends
+
+* `p` follows `in`, and `n` does the opposite.
+.subckt lvds_cell p n in vdd gnd
+* The gates of the bridge: `up` is low if `p` is to be high, and `down` if `n` is.
+X1 in a    vdd gnd lvds_inverter
+X2 a  down vdd gnd lvds_inverter wn=24u wp=60u
+X3 in b    vdd gnd lvds_inverter
+X4 b  c    vdd gnd lvds_inverter
+X5 c  up   vdd gnd lvds_inverter wn=24u wp=60u
+* The current of 4 mA comes from a mirror at the supply.
+Rb  bias gnd 5.6k
+Mb1 bias bias vdd vdd pch w=20u  l=0.7u ad=16p  as=16p  pd=22u  ps=22u
+Mb2 top  bias vdd vdd pch w=220u l=0.7u ad=110p as=110p pd=230u ps=230u
+* Four switches send it out of one pin, through the load, and back into the other one.
+Mp1 p   up   top vdd pch w=200u l=0.35u ad=100p as=100p pd=210u ps=210u
+Mp2 n   down top vdd pch w=200u l=0.35u ad=100p as=100p pd=210u ps=210u
+Mn1 p   up   low gnd nch w=80u  l=0.35u ad=40p  as=40p  pd=90u  ps=90u
+Mn2 n   down low gnd nch w=80u  l=0.35u ad=40p  as=40p  pd=90u  ps=90u
+* The transistor below takes as much as keeps the mean of both pins near 1.2 V.
+Mb3 low gate gnd gnd nch w=120u l=0.35u ad=60p  as=60p  pd=130u ps=130u
+R1  p   mean 4k
+R2  n   mean 4k
+Vr  ref gnd  1.2
+Mt1 x    mean s   gnd nch w=20u l=0.35u ad=16p as=16p pd=22u ps=22u
+Mt2 gate ref  s   gnd nch w=20u l=0.35u ad=16p as=16p pd=22u ps=22u
+Mt3 x    x    vdd vdd pch w=20u l=0.35u ad=16p as=16p pd=22u ps=22u
+Mt4 gate x    vdd vdd pch w=20u l=0.35u ad=16p as=16p pd=22u ps=22u
+Rs  s    gnd  3k
+Cc  gate gnd  2p
+* Protection
+Dp1 p   vdd clamp
+Dn1 gnd p   clamp
+Dp2 n   vdd clamp
+Dn2 gnd n   clamp
+C1  p   gnd 1p
+C2  n   gnd 1p
+.ends
+
+* The two pins of an input: all that a signal meets there.
+.subckt lvds_input p n vdd gnd
+Dp1 p   vdd clamp
+Dn1 gnd p   clamp
+Dp2 n   vdd clamp
+Dn2 gnd n   clamp
+C1  p   gnd 0.6p
+C2  n   gnd 0.6p
+.ends

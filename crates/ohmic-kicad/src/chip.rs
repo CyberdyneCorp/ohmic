@@ -7,6 +7,8 @@ use crate::sheet::field;
 use crate::value;
 
 const NODES: &[&str] = &["GND", "IN/OUT"];
+/// Those of a pair, whose second pin does the opposite.
+const PAIR: &[&str] = &["GND", "+", "-"];
 /// Most edges of one signal.
 const MOST_EDGES: usize = 100_000;
 
@@ -27,11 +29,7 @@ pub(crate) fn lines(
 ) -> Result<Lines, Trouble> {
     let get = |name: &str| field(&part.fields, name);
     let is_yes = |name: &str| get(name).is_some_and(|value| !matches!(value, "0" | "no" | "false"));
-    if is_yes("Sim.Ibis.Diff") || is_yes("Ibis_Diff") {
-        let message = "a pair of differential pins of an IBIS file cannot be simulated yet";
-        let help = "use two symbols with one pin each, one of them with the opposite signal";
-        return Err(Trouble::new(message).with_help(help));
-    }
+    let is_pair = is_yes("Sim.Ibis.Diff") || is_yes("Ibis_Diff");
     let Some(pin) = get("Sim.Ibis.Pin") else {
         return Err(Trouble::new(format!("the symbol names no pin of the chip `{component}`")));
     };
@@ -41,9 +39,10 @@ pub(crate) fn lines(
     params.finish()?;
     let (path, text) = libraries.library(library)?;
     let mut lines = Lines::default();
-    let nodes = part.nodes(NODES, 2, &mut lines)?;
+    let (model_nodes, key) = if is_pair { (PAIR, "pair") } else { (NODES, "pin") };
+    let nodes = part.nodes(model_nodes, model_nodes.len(), &mut lines)?;
     let name = &part.reference;
-    let mut element = format!("{} NC-{name}-VCC {} {}", part.named('B'), nodes[0], nodes[1]);
+    let mut element = format!("{} NC-{name}-VCC {}", part.named('B'), nodes.join(" "));
     let model = get("Sim.Ibis.Model");
     let kind = model.and_then(|model| kind_of(&text, model)).unwrap_or_default();
     let can_receive = kind.starts_with("i/o");
@@ -68,7 +67,7 @@ pub(crate) fn lines(
     if can_receive || is_off {
         let _ = write!(element, " __{name}_level");
     }
-    let _ = write!(element, " file=\"{path}\" component=\"{component}\" pin=\"{pin}\"");
+    let _ = write!(element, " file=\"{path}\" component=\"{component}\" {key}=\"{pin}\"");
     if let Some(model) = model {
         let _ = write!(element, " model=\"{model}\"");
     }
@@ -85,10 +84,17 @@ fn params(part: &Part) -> Params {
 
 /// KiCad chooses a corner for each value of the file, Ohmic one for all.
 fn corner(params: &mut Params) -> Result<String, Trouble> {
-    const VALUES: [&str; 7] = ["vcc", "rpin", "lpin", "cpin", "ccomp", "rwaveform", "fwaveform"];
+    /// Those that a drawing of KiCad 9 can set. Without a word they are typical.
+    const VALUES: [&str; 4] = ["vcc", "rpin", "lpin", "cpin"];
+    /// KiCad 9.0.7 knows no such parameters, so they only count if they are there.
+    const OTHERS: [&str; 3] = ["ccomp", "rwaveform", "fwaveform"];
     let mut chosen: Vec<String> = Vec::new();
-    for name in VALUES {
-        let value = params.take(name).unwrap_or_else(|| "TYP".to_owned()).to_ascii_lowercase();
+    for name in VALUES.into_iter().chain(OTHERS) {
+        let value = match params.take(name) {
+            Some(value) => value.to_ascii_lowercase(),
+            None if OTHERS.contains(&name) => continue,
+            None => "typ".to_owned(),
+        };
         if !matches!(value.as_str(), "min" | "typ" | "max") {
             return Err(Trouble::new(format!(
                 "`{name}` is one of MIN, TYP and MAX, not `{value}`"
@@ -224,6 +230,16 @@ mod tests {
         let bits: String =
             shift_register().take(19).map(|bit| if bit { '1' } else { '0' }).collect();
         assert_eq!(bits, "0100100110110101101");
+    }
+
+    #[test]
+    fn four_values_choose_the_corner() {
+        let corner = |text: &str| corner(&mut Params(value::pairs(text).0)).ok();
+        assert_eq!(corner("").as_deref(), Some("typ"));
+        assert_eq!(corner("vcc=MIN rpin=MIN lpin=MIN cpin=MIN").as_deref(), Some("min"));
+        assert_eq!(corner("vcc=MIN rpin=MIN lpin=MIN cpin=MIN ccomp=MAX"), None);
+        assert_eq!(corner("vcc=MIN"), None);
+        assert_eq!(corner("vcc=5"), None);
     }
 
     #[test]

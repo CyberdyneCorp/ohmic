@@ -2,7 +2,7 @@
 
 use ohmic_base::{Diagnostic, Span};
 
-use crate::LEFT_OUT;
+use crate::{Joint, LEFT_OUT, Pair};
 
 /// One of the three columns of values.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -147,8 +147,10 @@ pub struct Component {
     pub package: [Option<Spread>; 3],
     /// Its pins.
     pub pins: Vec<Pin>,
-    /// Names of pins that belong together, with the one that inverts second.
-    pub pairs: Vec<[String; 2]>,
+    /// Pins with opposite signals.
+    pub pairs: Vec<Pair>,
+    /// What connects two pins.
+    pub joints: Vec<Joint>,
     /// What is not used.
     pub left_out: Vec<LeftOut>,
     /// Where the keyword is that begins it.
@@ -370,6 +372,11 @@ pub struct Model {
     pub transit: [Option<Spread>; 2],
     /// The speed of the edges.
     pub ramp: Option<Ramp>,
+    /// The resistor between two pins of a model that connects them.
+    pub resistance: Option<Spread>,
+    /// The difference of voltages at which `[Receiver Thresholds]` lets a pair switch. It
+    /// replaces that of the pair.
+    pub difference: Option<f64>,
     /// Waveforms of rising edges.
     pub rising: Vec<Waveform>,
     /// Waveforms of falling edges.
@@ -408,6 +415,8 @@ impl Model {
             tables: [None, None, None, None],
             transit: [None; 2],
             ramp: None,
+            resistance: None,
+            difference: None,
             rising: Vec::new(),
             falling: Vec::new(),
             left_out: Vec::new(),

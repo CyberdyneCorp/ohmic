@@ -57,8 +57,11 @@ impl Shapes {
         })
     }
 
-    /// The longest time step from a time.
+    /// The longest time step from a time. Before the edge there is nothing to follow.
     pub(crate) fn step(&self, time: f64) -> f64 {
+        if time < 0.0 {
+            return self.steps.first().map_or(f64::INFINITY, |step| step - time);
+        }
         let next = self.times.partition_point(|t| *t <= time);
         let around = next.saturating_sub(1)..(next + 1).min(self.steps.len());
         self.steps[around].iter().copied().fold(f64::INFINITY, f64::min)
@@ -94,7 +97,7 @@ mod tests {
         let shapes = Shapes::new(vec![0.0, 1.0, 2.0], vec![[0.0, 1.0], [0.0, 1.0], [1.0, 0.0]]);
         assert!((shapes.step(1.0) - 0.04).abs() < 1e-12);
         assert!((shapes.step(1.5) - 0.04).abs() < 1e-12);
-        assert!((shapes.step(-1.0) - 1.04).abs() < 1e-12);
+        assert!((shapes.step(-1.0) - 2.04).abs() < 1e-12);
         assert_eq!(shapes.step(2.0), f64::INFINITY);
     }
 }

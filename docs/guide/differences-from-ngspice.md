@@ -456,6 +456,6 @@ One structure that snaps back at 3 V has a state in ngspice and "no convergence"
   another one, and `@m1[gm]` got an imaginary part of 2e-5 that is a current.
 - `/gnd` is ground in a [netlist of KiCad](schematics.md#kicad), whose first line is `.title`. ngspice needs `set ngbehavior=ki` for it.
 - [Schematics of KiCad](schematics.md#kicad) run without an export. ngspice reads only the netlist that KiCad writes, and KiCad has ngspice built in.
-- [Pins of chips from IBIS files](ibis.md), `B` with `file=`, have no counterpart in ngspice.
+- [Pins of chips from IBIS files](ibis.md) and pairs of them, `B` with `file=`, have no counterpart in ngspice.
 - `.step`, `sweep` after an analysis, `ohmic sweep` and [`ohmic verify`](specifications.md) and
   [`ohmic characterize`](characterization.md) have no counterpart in ngspice, where a script does this.

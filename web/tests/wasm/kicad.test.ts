@@ -18,7 +18,7 @@ test("every drawing gives the netlist of the native program", () => {
   expect(projects.length).toBeGreaterThan(5);
   for (const project of projects) {
     const name = project.replace(".kicad_pro", "");
-    const isOfDrawing = (file: string) => file.startsWith(name) && /\.(kicad_\w+|lib)$/.test(file);
+    const isOfDrawing = (file: string) => file.startsWith(name) && /\.(kicad_\w+|lib|ibs)$/.test(file);
     const files = Object.fromEntries(readdirSync(folder).filter(isOfDrawing).map((file) => [file, text(file)]));
     const found = wasm.convertSchematic({ files }) as Conversion;
     expect(found.diagnostics.filter(({ severity }) => severity === "error"), name).toEqual([]);

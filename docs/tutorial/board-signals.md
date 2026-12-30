@@ -221,4 +221,15 @@ That is below 2 V: `level` stays at 0 and the clock never arrives. With the typi
 
 </details>
 
+## Two wires for one signal
+
+Faster links use two traces side by side. One driver moves its two pins in opposite directions, 100 Ω join the far ends, and the receiver looks only at the difference. Noise that both traces catch
+drops out. In a file the table `[Diff Pin]` names such pins, and `pair=1` in place of `pin=1` makes both of them one part, with one node more:
+
+```text
+B1 vdd 0  p n  in    file="chip.ibs" pair=1
+```
+
+The example [`pair_line.cir`](../../examples/ibis/pair_line.cir) sends random bits this way. Change its resistor at the end to 50 Ω, and see how much less is left of each bit.
+
 The guide says what the simulator takes from [IBIS files](../guide/ibis.md), and how to get from a file to a netlist.

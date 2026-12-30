@@ -24,6 +24,8 @@ pub use shapes::Shapes;
 /// Which nodes an element has besides those that its type demands.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Nodes {
+    /// Whether the element is a pair of pins, of which the second one inverts.
+    pub is_pair: bool,
     /// Whether the clamps have nodes of their own. Those of an input always do.
     pub clamps: bool,
     /// Whether a node shows how far the output pulls up.
@@ -43,8 +45,10 @@ pub enum Terminal {
     PowerClamp,
     /// The rail of the clamp to ground.
     GroundClamp,
-    /// The pin.
+    /// The pin, or the first one of a pair.
     Pin,
+    /// The pin of a pair that inverts.
+    InvertingPin,
     /// What the output follows.
     Input,
     /// What switches the output on.
@@ -62,13 +66,18 @@ impl Nodes {
     #[must_use]
     pub fn terminals(self, kind: ModelKind) -> Vec<Terminal> {
         use Terminal::{
-            Enable, GroundClamp, Input, Level, Pin, PowerClamp, Pulldown, Pullup, ShowsDown,
-            ShowsUp,
+            Enable, GroundClamp, Input, InvertingPin, Level, Pin, PowerClamp, Pulldown, Pullup,
+            ShowsDown, ShowsUp,
         };
-        if kind.role == Role::Input {
-            return vec![PowerClamp, GroundClamp, Pin, Level];
+        let is_input = kind.role == Role::Input;
+        let mut all = if is_input { vec![PowerClamp, GroundClamp] } else { vec![Pullup, Pulldown] };
+        all.push(Pin);
+        all.extend(self.is_pair.then_some(InvertingPin));
+        if is_input {
+            all.push(Level);
+            return all;
         }
-        let mut all = vec![Pullup, Pulldown, Pin, Input];
+        all.push(Input);
         all.extend(kind.has_enable().then_some(Enable));
         all.extend(kind.listens().then_some(Level));
         if self.clamps {
@@ -80,13 +89,31 @@ impl Nodes {
     }
 }
 
+/// The second pin of a pair, which does the opposite of the first one.
+#[derive(Clone, Debug)]
+pub struct Twin {
+    /// What its buffer does. `Polarity` of its model does not count.
+    pub behaviour: Arc<Behaviour>,
+    /// Resistance, inductance and capacitance between its die and its pin.
+    pub package: [f64; 3],
+    /// By how many seconds the first pin switches later. Below zero it switches earlier.
+    pub delay: f64,
+    /// The level is 1 if the first pin is above the second by this many volts, and 0 if it is
+    /// below by as many.
+    pub threshold: f64,
+    /// What conducts between the two dies, in siemens.
+    pub conductance: f64,
+}
+
 /// Buffers that differ in nothing but their nodes.
 #[derive(Clone, Debug)]
 pub struct Buffers {
     /// The type of their model cards, which no netlist can write.
     pub kind: String,
-    /// What they do.
+    /// What they do. Of a pair it is that of the first pin.
     pub behaviour: Arc<Behaviour>,
+    /// The second pin, if the elements are pairs.
+    pub twin: Option<Twin>,
     /// Their nodes.
     pub nodes: Nodes,
     /// Resistance, inductance and capacitance between the die and the pin.
@@ -127,8 +154,8 @@ impl ModelLibrary for Buffers {
         for spec in elements {
             allowance.cancel.check()?;
             let copies = spec.params.number(COPIES).unwrap_or(1.0);
-            let device = Device::new(self, spec, copies, layout);
-            devices.push(device.map_err(|message| device_error(&spec.name, message))?);
+            let sides = Device::sides(self, spec, copies, layout);
+            devices.extend(sides.map_err(|message| device_error(&spec.name, message))?);
         }
         if devices.is_empty() {
             return Ok(Vec::new());

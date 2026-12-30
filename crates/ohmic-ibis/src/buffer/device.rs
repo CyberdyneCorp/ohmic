@@ -8,15 +8,19 @@ use ohmic_device::{
     DeviceBatch, ElementSpec, EvalContext, Layout, NoiseSource, Options, Recall, Remark,
     RemarkKind, Stamps,
 };
-use ohmic_models::kit::{Dual, Flow};
+use ohmic_models::kit::{Conductance, Dual, Flow};
 
 use super::behaviour::Behaviour;
 use super::switching::Switching;
-use super::{Buffers, Terminal};
+use super::{Buffers, Terminal, Twin};
 use crate::file::Model;
 
 /// Conductance in siemens that holds a node at the voltage of a supply or a level.
 const HOLD: f64 = 1e3;
+
+/// The receiver of a pair needs a difference of so many volts at least. Without any, rounding
+/// errors would change its level while both pins are equal.
+const LEAST_THRESHOLD: f64 = 1e-3;
 
 /// What the engine side of a buffer sets, by its place after the first drive.
 pub(super) const SHARE_UP: usize = 0;
@@ -66,13 +70,25 @@ struct Branch {
     charge: Option<Flow<1>>,
 }
 
+/// One pin. A pair is two of them with the same input.
 #[derive(Clone, Debug)]
 pub(super) struct Device {
     pub(super) name: String,
     pub(super) behaviour: Arc<Behaviour>,
+    /// Whether the output is low while the input is high.
+    pub(super) is_inverting: bool,
+    /// Seconds from a change of the input to the start of the edge.
+    pub(super) delay: f64,
+    /// Whether it tells the level of its pin, or of its pair.
+    pub(super) listens: bool,
     pub(super) die: Unknown,
     /// The ground of the receiver, and its voltage in the file, from where the thresholds count.
+    /// In a pair it is the die of the other pin.
     pub(super) ground: (Unknown, f64),
+    /// The receiver is low below the first voltage and high above the second.
+    pub(super) thresholds: [f64; 2],
+    /// What conducts between the two dies of a pair.
+    bridge: Option<(Conductance, f64)>,
     pub(super) input: Option<Unknown>,
     pub(super) enable: Option<Unknown>,
     copies: f64,
@@ -85,15 +101,74 @@ pub(super) struct Device {
     pub(super) first: DriveSlot,
 }
 
+/// What distinguishes the two pins of an element.
+struct Side<'a> {
+    behaviour: &'a Arc<Behaviour>,
+    package: [f64; 3],
+    pin: Terminal,
+    is_inverting: bool,
+    delay: f64,
+    /// Added to the names of what lies inside.
+    suffix: &'a str,
+}
+
 impl Device {
-    /// Reserves everything that an element needs.
-    pub(super) fn new(
+    /// Reserves everything that an element needs: one pin, or the two of a pair.
+    pub(super) fn sides(
         kind: &Buffers,
         spec: &ElementSpec,
         copies: f64,
         layout: &mut dyn Layout,
+    ) -> Result<Vec<Self>, String> {
+        let (behaviour, package) = (&kind.behaviour, kind.package);
+        let own = Side {
+            behaviour,
+            package,
+            pin: Terminal::Pin,
+            is_inverting: behaviour.is_inverting,
+            delay: 0.0,
+            suffix: "",
+        };
+        let Some(twin) = &kind.twin else {
+            return Ok(vec![Self::new(kind, &own, spec, copies, layout)?]);
+        };
+        let own = Side { is_inverting: false, delay: twin.delay.max(0.0), ..own };
+        let other = Side {
+            behaviour: &twin.behaviour,
+            package: twin.package,
+            pin: Terminal::InvertingPin,
+            is_inverting: true,
+            delay: (-twin.delay).max(0.0),
+            suffix: "_inv",
+        };
+        let mut first = Self::new(kind, &own, spec, copies, layout)?;
+        let mut second = Self::new(kind, &other, spec, copies, layout)?;
+        first.join(&mut second, twin, copies, layout);
+        Ok(vec![first, second])
+    }
+
+    /// Makes two pins a pair, whose level is that of their difference.
+    fn join(&mut self, other: &mut Self, twin: &Twin, copies: f64, layout: &mut dyn Layout) {
+        let threshold = twin.threshold.max(LEAST_THRESHOLD);
+        self.ground = (other.die, 0.0);
+        self.thresholds = [-threshold, threshold];
+        if twin.conductance > 0.0 {
+            let ends = [self.die, other.die];
+            self.bridge = Some((Conductance::new(layout, ends), twin.conductance * copies));
+        }
+        // The first pin has them already.
+        other.listens = false;
+        other.held.clear();
+    }
+
+    fn new(
+        kind: &Buffers,
+        side: &Side<'_>,
+        spec: &ElementSpec,
+        copies: f64,
+        layout: &mut dyn Layout,
     ) -> Result<Self, String> {
-        let behaviour = Arc::clone(&kind.behaviour);
+        let behaviour = Arc::clone(side.behaviour);
         let roles = kind.nodes.terminals(behaviour.kind);
         if roles.len() != spec.terminals.len() {
             return Err(format!("the model `{}` needs {} nodes", behaviour.name, roles.len()));
@@ -102,8 +177,8 @@ impl Device {
             let nodes = roles.iter().zip(&spec.terminals);
             nodes.into_iter().find(|(own, _)| **own == role).map(|(_, node)| *node)
         };
-        let pin = node(Terminal::Pin).unwrap_or(Unknown::GROUND);
-        let (lead, die) = Lead::new(layout, &spec.name, pin, kind.package, copies);
+        let pin = node(side.pin).unwrap_or(Unknown::GROUND);
+        let (lead, die) = Lead::new(layout, (&spec.name, side.suffix), pin, side.package, copies);
         let rails = rails(&behaviour, &node);
         let branches = std::array::from_fn(|table| {
             let has_charge = behaviour.to_rails[table] > 0.0 || behaviour.transit[table] > 0.0;
@@ -120,7 +195,7 @@ impl Device {
         let own_ground = (rails[own_ground].0, behaviour.rails[own_ground]);
         let ground = Unknown::GROUND;
         let mut capacitors = Vec::new();
-        for (node, farads) in [(die, behaviour.to_ground), (pin, kind.package[2])] {
+        for (node, farads) in [(die, behaviour.to_ground), (pin, side.package[2])] {
             if farads > 0.0 {
                 let ends = [node, ground];
                 capacitors.push((node, Flow::storing(layout, ends, &[ends]), farads * copies));
@@ -144,6 +219,11 @@ impl Device {
         (1..DRIVES).for_each(|_| _ = layout.drive());
         Ok(Self {
             name: spec.name.clone(),
+            is_inverting: side.is_inverting,
+            delay: side.delay,
+            listens: behaviour.kind.listens(),
+            thresholds: behaviour.thresholds,
+            bridge: None,
             die,
             ground: own_ground,
             input: node(Terminal::Input),
@@ -178,6 +258,9 @@ impl Device {
             };
             out.add_f(held.node, HOLD * (cx.at(held.node) - volts));
             out.add_g(held.slot, HOLD);
+        }
+        if let Some((bridge, siemens)) = &self.bridge {
+            bridge.stamp(cx, out, *siemens);
         }
         if let Some(lead) = &self.lead {
             lead.eval(cx, out);
@@ -242,7 +325,7 @@ impl Lead {
     /// The package, unless it has neither resistance nor inductance, and the node of the die.
     fn new(
         layout: &mut dyn Layout,
-        name: &str,
+        (name, suffix): (&str, &str),
         pin: Unknown,
         [ohms, henries, _]: [f64; 3],
         copies: f64,
@@ -250,8 +333,8 @@ impl Lead {
         if ohms == 0.0 && henries == 0.0 {
             return (None, pin);
         }
-        let die = layout.node_behind(name, "die", pin);
-        let branch = layout.branch(&format!("{name}#pkg"));
+        let die = layout.node_behind(name, &format!("die{suffix}"), pin);
+        let branch = layout.branch(&format!("{name}#pkg{suffix}"));
         let slots = [(pin, branch), (die, branch), (branch, pin), (branch, die), (branch, branch)]
             .map(|(row, column)| layout.entry(row, column));
         let [ohms, henries] = [ohms / copies, henries / copies];

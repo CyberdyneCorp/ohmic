@@ -110,6 +110,9 @@ and instances, and those of resistors, capacitors and inductors inside of instan
 | The file does not have a pin of the netlist | It stays at the node with the name of the net |
 | No resistor joins a pin with its net | It stays there, too |
 
+With `instance`, transistors and instances outside of the block belong to the test bench as well. Pins of the block at a node of `.global`, or at a port that is not in the file, are not reported,
+because files such as those of OpenRCX leave the supplies out. If the test bench ties an input to a supply, this holds for the pins of this input, too: nothing tells which of the two a pin belongs to.
+
 A transistor that the layout divides into fingers, with pins such as `M1@2:d`, does not fit the single one of the schematic. Such a file runs as a netlist of its own when it is DSPF.
 
 ### What the files can have
@@ -120,6 +123,40 @@ A transistor that the layout divides into fingers, with pins such as `M1@2:d`, d
 | DSPF | `*\|NET`, `*\|P`, `*\|I`, `*\|S`, `*\|GROUND_NET`, `*\|DIVIDER`, `*\|DELIMITER`, and `R` and `C` with a number | Inductors are an error. Parameters behind a value, such as `tc1`, give a warning |
 
 SPEF lists a capacitor between two nets in both; it counts once. A net without any capacitor has the total capacitance that stands beside its name. The transistors of a DSPF file are not read by `.parasitics`, as the netlist has them.
+
+### A file from OpenRCX
+
+Tried with OpenROAD 26Q4-4490 of the image `openroad/orfs:26Q4-928-ge6d1da77a`: an 8-bit counter of 72 cells of SKY130 and 75 of IHP SG13G2, laid out by OpenROAD-flow-scripts, with the netlist (`6_final.cdl`) and
+the SPEF file that it writes. `tools/compare_openroad.py` repeats the comparison.
+
+```spice
+.include "6_final.cdl"
+.parasitics "6_final.spef" instance=xdut
+Xdut clk count[0] ... counter
+```
+
+| | SKY130 | IHP SG13G2 |
+| --- | --- | --- |
+| Nets, resistors | 85, 243 | 87, 312 |
+| Nets and pins that do not fit | none | none |
+| Capacitance of a net, against OpenROAD | at most 9e-6 fF apart | at most 9.5e-6 fF |
+| Resistance from the driver to a pin, against a separate solution | at most 1.3e-11 ohm apart, 163 pins | at most 2.1e-10 ohm, 172 pins |
+| Edges at all pins, against the same circuit as a flat netlist | the same, 1083 edges | the same, 1124 edges |
+| The flat netlist in ngspice 47 | median 0.001 ps apart, at most 0.042 ps | median 0.001 ps, at most 0.004 ps |
+| Longest path that switches alone, transistors with and without wires | 1037 and 927 ps | 958 and 797 ps |
+
+[Delays and power against OpenSTA](characterization.md#in-openroad) are on the page about cells.
+
+Good to know about these files:
+
+- Supplies are not in them, and pins have no capacitance (`PIN_CAP NONE`). The transistors of the netlist bring that.
+- They have one value for each part. `corner` makes no difference to such a file. With three values that we made from it, 0.8, 1 and 1.2 times as large, each corner gives the same
+  edges as a file with only these values, and the outer ones move the edges of SKY130 by 8 ps at the median and at most 30 ps, and those of IHP by 7 and 32 ps.
+- Capacitors between nets matter: with all of them to ground, edges of SKY130 move by 0.7 ps at the median, and at most 16 ps; those of IHP by 0.5 and 30 ps.
+- `rcfreq=20g` takes out 462 nodes and leaves 1229 of 2049 parts, if OpenRCX writes each segment of a wire (`-max_res 0.001`) and only the nets are saved. No edge moves by more than 0.002 ps.
+  For IHP 929 of 2182 parts are left, and edges move by at most 0.005 ps, or 0.025 ps with `rcerror=0.5`.
+- **Time.** 22 ns of the counter of SKY130 with 4561 steps take Ohmic 7.4 s, with `.parasitics` or as a flat netlist, and ngspice 47 takes 23 s, about half of it to load the models: one run each on one core.
+  [Without the loading](../performance.md#a-counter-in-sky130) it is 8.4 s against 12.6 s, in other runs. The counter of IHP, whose transistors are in Verilog-A, takes Ohmic 1.6 times as long as ngspice.
 
 ## Fewer resistors and capacitors
 
@@ -150,7 +187,7 @@ It works on every netlist, also without a file of `.parasitics`. With such a fil
 
 ## What is missing
 
-- No file from OpenRCX or a commercial tool was at hand. The readers follow public descriptions of the formats, and were tested with files of our own.
+- No file from a commercial tool was at hand. SPEF was tried with [OpenRCX](#a-file-from-openrcx), and DSPF only with files of our own.
 - The reduction of the resistors and capacitors of the netlist beside those of a file.
 - Inductors of wires, fingers of a transistor laid on a single one, and the parasitics inside of cells from files of their own.
 - Pins of elements from Verilog and Verilog-A files (`N`), of transmission lines and of code models (`A`). Those of an instance around them work.

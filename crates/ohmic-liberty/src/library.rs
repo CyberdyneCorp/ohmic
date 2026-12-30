@@ -170,6 +170,13 @@ impl Condition {
     pub fn is_same(&self, other: &Self) -> bool {
         self.key == other.key
     }
+
+    /// Whether the other one holds in every state in which this one does.
+    #[must_use]
+    pub fn is_within(&self, other: &Self) -> bool {
+        let both = Function::parse(&format!("({}) & ({})", self.text, other.text));
+        both.is_ok_and(|both| both.key() == self.key)
+    }
 }
 
 impl Table {

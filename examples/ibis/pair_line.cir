@@ -1,0 +1,50 @@
+Random bits from chip to chip over a differential pair
+* The driver and the receiver are pairs of pins of an IBIS file. The driver has one input and
+* moves its pins in opposite directions; the receiver only looks at the difference between them.
+* The two traces of 15 cm lie side by side, 0.8 ns long, and 100 Ohm join their ends.
+*
+* Expected: nearly 0.4 V between the traces in both directions, around a middle of 1.1 V. In the
+* middle of every bit nearly 0.3 V are left. With `end=50` the echoes leave 0.1 V, and with
+* `end=200` the voltage is larger, but every bit depends on the ones before.
+*
+* The bits of one length above each other make an eye. `v(eye)` counts from 0 to 2 bits and
+* starts again. In the browser choose XY: it is on the horizontal axis there, and v(a,b) draws
+* the eye.
+*
+* Try: ohmic run examples/ibis/pair_line.cir
+*      ohmic run examples/ibis/pair_line.cir --param end=200
+
+.param end=100 bit=1n
+
+* A random voltage between 0 and 1 for every bit, above or below the middle
+Vrandom random 0 trrandom(1 {bit} 0 0.5 0.5)
+Bdata data 0 v={v(random) > 0.5 ? 1 : 0}
+
+B1 vdd 0 p n data   file="lvds_cell.ibs" component=Link pair=1
+P1 p n 0  a b 0     traces len=0.15
+Rend a b            {end}
+B2 vdd 0 a b seen   file="lvds_cell.ibs" component=Link pair=3
+
+* Per metre, from the diagonal to the right, row by row
+.model traces cpl
++ r = 0     0
++           0
++ l = 310n  45n
++           310n
++ g = 0     0
++           0
++ c = 100p -6p
++           100p
++ length = 1
+
+* The edges arrive 1.2 ns after those of the data. In the middle between them the strobe lets the
+* voltage through.
+Veye eye 0 pulse(0 2 {1.2n + bit/2} {2*bit - 1p} 1p 0 {2*bit})
+Vstrobe strobe 0 pulse(0 1 {1.2n + 3.45*bit} 1p 1p {0.1*bit} {bit})
+Bopen open 0 v={v(strobe) > 0.5 ? abs(v(a) - v(b)) : 1}
+
+.tran 20p 100n
+.meas tran opening min v(open)  from=4n
+.meas tran middle  avg par('(v(a)+v(b))/2') from=4n
+.print tran v(eye) v(a,b)
+.end

@@ -4,25 +4,36 @@ use std::ops::Range;
 
 use ohmic_base::{Diagnostic, Severity, SourceId, Span};
 
-use crate::{LEFT_OUT, TOO_LARGE};
+use crate::{INCOMPLETE, LEFT_OUT, TOO_LARGE};
 
 /// After so many errors reading stops, so that a file of another kind does not give millions.
 const MOST_ERRORS: usize = 20;
+/// The same for errors that concern one part of the file. A large chip can have many pins with the
+/// same mistake, and whoever uses one of them has to know.
+const MOST_IN_PARTS: usize = 10_000;
 /// So many warnings are kept.
 const MOST_WARNINGS: usize = 200;
 
 pub(crate) struct Report {
     source: SourceId,
     messages: Vec<Diagnostic>,
+    /// Errors that concern the whole file, and those of one of its parts.
     errors: usize,
+    in_parts: usize,
     warnings: usize,
     has_stopped: bool,
 }
 
 impl Report {
     pub(crate) fn new(text: &str, source: SourceId) -> Self {
-        let mut report =
-            Self { source, messages: Vec::new(), errors: 0, warnings: 0, has_stopped: false };
+        let mut report = Self {
+            source,
+            messages: Vec::new(),
+            errors: 0,
+            in_parts: 0,
+            warnings: 0,
+            has_stopped: false,
+        };
         // Places are numbers of 32 bits.
         if u32::try_from(text.len()).is_err() {
             report.error(TOO_LARGE, "the file is larger than 4 GiB", 0..0);
@@ -39,7 +50,8 @@ impl Report {
         self.has_stopped
     }
 
-    pub(crate) const fn has_errors(&self) -> bool {
+    /// Whether an error concerns more than one part of the file.
+    pub(crate) const fn is_damaged(&self) -> bool {
         self.errors > 0
     }
 
@@ -58,12 +70,17 @@ impl Report {
     }
 
     pub(crate) fn error_at(&mut self, code: &'static str, message: impl Into<String>, at: Span) {
-        self.errors += 1;
-        if self.errors <= MOST_ERRORS {
+        let (count, most) = if code == INCOMPLETE {
+            (&mut self.in_parts, MOST_IN_PARTS)
+        } else {
+            (&mut self.errors, MOST_ERRORS)
+        };
+        *count += 1;
+        if *count <= most {
             self.messages.push(Diagnostic::error(code, message, at));
-        } else if self.errors == MOST_ERRORS + 1 {
+        } else if *count == most + 1 {
             let message = "there are more errors in this file; reading stops here";
-            self.messages.push(Diagnostic::error(code, message, at));
+            self.messages.push(Diagnostic::error(TOO_LARGE, message, at));
             self.stop();
         }
     }

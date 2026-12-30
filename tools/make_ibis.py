@@ -25,14 +25,14 @@ MOST_CURRENTS = 50
 MOST_TIMES = 70
 
 
-def simulate(program, corner, statements):
+def simulate(program, corner, statements, library="io_cell.lib", cell="Xcell pad in en core vdd 0 io_cell"):
     supply, temperature, slow = corner
     deck = f"""measurement
-.include {FOLDER / "io_cell.lib"}
+.include {FOLDER / library}
 .temp {temperature}
 .options reltol=1e-5
 Vdd vdd 0 {supply}
-Xcell pad in en core vdd 0 io_cell
+{cell}
 {statements}
 .end
 """
@@ -255,6 +255,13 @@ C_pkg            0.6pF       0.5pF       0.7pF
 4      IRQ          DRAIN
 5      VDD          POWER
 6      VSS          GND
+7      CK+          OUT
+8      CK-          OUT
+9      RCK+         IN
+10     RCK-         IN
+[Diff Pin] inv_pin  vdiff   tdelay_typ  tdelay_min  tdelay_max
+7      8            NA      20ps        0ps         40ps
+9      10           200mV   NA          NA          NA
 [Model Selector] DATA
 IO     Both directions
 OUT    Always on
