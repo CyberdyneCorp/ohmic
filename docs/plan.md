@@ -47,6 +47,7 @@ Dependencies point down only.
 | 3 | `ohmic-tcad` | Devices simulated from their doping, as in CIDER: [design](../crates/ohmic-tcad/DESIGN.md). Diodes and bipolar transistors in one and two dimensions, and MOSFETs |
 | 4 | `ohmic-parasitics` | Resistors and capacitors of a layout from DSPF and SPEF, and their reduction |
 | 3 | `ohmic-ibis` | IBIS files of digital chips, and the buffers behind their pins: [design](../crates/ohmic-ibis/DESIGN.md) |
+| 3 | `ohmic-kicad` | Schematics of KiCad, turned into netlists: [design](../crates/ohmic-kicad/DESIGN.md) |
 | 4 | `ohmic-circuit` | Parameters, subcircuits, model lookup, compiled circuit |
 | 5 | `ohmic-engine` | Newton, integration, analyses |
 | 6 | `ohmic-rf` | Periodic steady state by shooting and by harmonic balance |
@@ -351,17 +352,24 @@ simulation checks, and voltages and charges on the drawings. Comments in the Mar
 
 ### KiCad and IBIS
 
-Milestone M9. The first step of KiCad is built, together with [netlists of Xschem](guide/schematics.md). Each step is useful without the next one.
+Milestone M9. The first two steps of KiCad are built, see [the guide](guide/schematics.md#kicad). Each step is useful without the next one.
 
 *KiCad.* Its simulator uses ngspice as a library, so whoever draws a board there cannot choose Ohmic. The source of KiCad is under the GPL and is not read; the
 documents of its file formats and its programs are enough.
 
 1. Done: the netlists that KiCad exports for SPICE run as they are, with `/gnd` as ground, its names of nets, and the models that its symbols
-   bring along. They need no dialect of their own: they are netlists for ngspice, and the title on the first line tells them apart. Tested with netlists that others
-   published and one written by hand. Open: a test with drawings of our own for each kind of model that the symbol editor offers, which needs KiCad.
-2. `ohmic run board.kicad_sch` reads the schematic itself, with its sheets, the simulation fields of its symbols and the analyses in its texts. Messages name
-   the symbol and the sheet. What cannot be simulated is an error or a warning. The page in the browser opens such files, too.
-3. Results at the place where the board is drawn. To study first: what a plugin of KiCad can do, and whether Ohmic can start from there.
+   bring along. They need no dialect of their own: they are netlists for ngspice, and the title on the first line tells them apart. The demos of KiCad 9.0.7 and drawings of our own
+   for each kind of model of the symbol editor were [exported and compared](guide/schematics.md#how-it-was-compared) with ngspice 47.
+2. Done: `ohmic run board.kicad_sch` reads the schematic itself, with its sheets, the simulation fields of its symbols, and the analyses in its texts and in the workbook. Messages name
+   the symbol and the sheet. What cannot be simulated is an error or a warning. The page in the browser opens such files, too. `tools/compare_kicad.py` checks the netlists against
+   those of KiCad and is to be repeated with KiCad 10. Open: libraries inside the drawing, and differential pins of IBIS files.
+3. Results at the place where the board is drawn. Studied, not built:
+   - Plugins of KiCad 9 and 10 speak to the running program through its [IPC interface](https://dev-docs.kicad.org/en/apis-and-binding/ipc-api/for-addon-developers/), which has only the board editor there. The documents promise the
+     schematic editor for KiCad 11. A plugin is a Python package or any program with a `plugin.json`, so `ohmic` could be one.
+   - KiCad can show voltages and currents on the drawing, but only those of the operating point of its own simulator. We found no documented way to hand it other numbers.
+   - What works today: the schematic editor starts an external simulator after an export of the netlist (`ohmic run "%I"`), and a list of parts can start any program. Neither gets an answer back into the drawing.
+   - So the next step is outside KiCad: `ohmic` or the page in the browser watches the saved `.kicad_sch`, simulates after each save, and shows the results with the names of the nets. A plugin
+     that writes voltages beside the wires has to wait for KiCad 11.
 4. Ohmic in place of the ngspice library inside KiCad. This needs an interface for C, thus a crate with `unsafe`, which the owner has not decided. Xschem and
    Qucs-S would gain from it, too.
 

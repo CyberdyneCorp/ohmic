@@ -4,6 +4,7 @@
 | --- | --- |
 | `ohmic run <deck>` | Runs the [script](scripts.md) and the analyses in the netlist, at every point of `.step`, and of [`sweep` and `.alter`](analyses.md#tables-and-sweeps-of-hspice) |
 | `ohmic check <deck>` | Reports errors and warnings without simulating. Of an [IBIS file](ibis.md) (`.ibs`) it also lists the pins and models |
+| `ohmic netlist <schematic>` | Writes the netlist of a [schematic of KiCad](schematics.md#kicad), or with `--nets` its nets and their pins. `-o FILE` names the file |
 | `ohmic sweep <deck>` | Runs over parameter values, corners or random variations |
 | `ohmic verify <specification>` | Checks [limits over corners, values and random samples](specifications.md), and tells the yield |
 | `ohmic characterize <file>` | Simulates [logic cells](characterization.md) and writes a Liberty file |
@@ -14,7 +15,7 @@
 | `ohmic version` | Prints the version |
 
 `ohmic <command> --help` lists every option. `run`, `check`, `sweep` and `verify` read standard input when the
-file is `-`. Numbers take SPICE suffixes, such as `4.7k`.
+file is `-`. `run`, `check` and `sweep` also take a schematic of KiCad, `board.kicad_sch`. Numbers take SPICE suffixes, such as `4.7k`.
 
 ## Options of `run` and `sweep`
 
@@ -34,6 +35,8 @@ file is `-`. Numbers take SPICE suffixes, such as `4.7k`.
 `hspice`, `pspice` or `ltspice`. In the terminal interface, write `.options dialect=NAME`. See
 [dialects](dialects.md). They read the start file of ngspice, `.spiceinit`, in the folder of the netlist, or another one with `--spiceinit FILE`, as
 [Schematics](schematics.md#design-kits) explains. There, and in `.include` and `.lib`, `$NAME` and `${NAME}` stand for variables of the environment.
+
+`--add STATEMENT` adds a line to the netlist, such as `--add ".tran 1u 10m"`, for one that lacks it. Give it once for each line.
 
 `run` and `check` also take `-p`, `--param NAME=VALUE`, which replaces a top-level `.param`. A
 `.step` over that parameter is then left out. The name `temper` stands for the circuit temperature in

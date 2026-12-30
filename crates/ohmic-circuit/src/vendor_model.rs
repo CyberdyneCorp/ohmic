@@ -175,10 +175,10 @@ impl Scopes {
                 Some(defaults.own[index].is_some())
             }
             (Dialect::Ngspice | Dialect::NgspiceHs, ..) => None,
-            (_, "nmos" | "pmos", "level") => self.check_level(scope, kind, name, values),
+            (_, "nmos" | "pmos", "level") => self.check_level(scope, kind, name, values, params),
             (Dialect::Pspice, "npn" | "pnp", "level")
             | (Dialect::Hspice, "njf" | "pjf", "level") => {
-                self.check_level(scope, kind, name, values)
+                self.check_level(scope, kind, name, values, params)
             }
             (_, "nmos" | "pmos", "l" | "w") => self.set_size(scope, name, values, defaults),
             _ => None,
@@ -243,8 +243,14 @@ impl Scopes {
         kind: &str,
         name: &Word,
         values: &[Value],
+        params: &mut ParamSet,
     ) -> Option<bool> {
         let level = self.single_number(scope, name, values);
+        if (self.dialect, level) == (Dialect::Pspice, Some(7.0)) && kind.ends_with("mos") {
+            // BSIM3 version 3, which has the number 8 here. ngspice does the same with `ps`.
+            params.set("level", ParamValue::Number(8.0));
+            return Some(true);
+        }
         // Level 4 and 9 are VBIC transistors in the others, and no level here.
         let is_other = match (self.dialect, kind) {
             (_, "njf" | "pjf") => level == Some(2.0),

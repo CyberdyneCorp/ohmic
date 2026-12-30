@@ -19,6 +19,11 @@ current. Netlists can use every part of the [netlist reference](netlist.md) and 
 After the first run, a changed value simulates again after a short pause, unless the last run took longer
 than two seconds. The switch **Run after changes** turns this off.
 
+## From KiCad
+
+In the netlist editor, choose **File**, **Open files…** or drop files on the text: all `.kicad_sch` files of a drawing together, with the `.kicad_pro` file and the libraries that it names. The editor shows the netlist, and
+**Run** simulates it. If a file is missing, a message names it; then open all of them again. [Schematics](schematics.md#kicad) says what is read. The sheet cannot show the drawing of KiCad.
+
 ## On a phone
 
 One tab at a time shows the drawing, the netlist, the oscilloscope or the results. **Run** opens the oscilloscope, and sliders stay below every tab.

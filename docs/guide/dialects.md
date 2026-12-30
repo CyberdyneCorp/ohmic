@@ -250,6 +250,7 @@ is `SMODEL`, a line from S-parameters.
 | `NJF` and `PJF` of level 2: [Parker and Skellern](netlist.md#jfets-of-level-2) | Error | Yes | Yes |
 | MOSFET level [6](netlist.md#mos-level-6), by Sakurai and Newton | Error | Error | Yes |
 | MOSFET level 9, the same as 3 | Error | Error | Error |
+| MOSFET level 7: BSIM3 version 3, level 8 here | – | Yes | – |
 | Other MOSFET levels, except BSIM3 and BSIM4 | Error; also 8 and 14 | Error; also 8 | Error |
 
 ### MOSFET levels 2 and 3

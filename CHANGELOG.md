@@ -3,6 +3,26 @@
 Versions follow [semantic versioning](https://semver.org). Before 1.0 a change of the second number, as from 0.1 to 0.2, may break programs that use
 the crates. All crates have the same version.
 
+## Unreleased
+
+### Added
+
+- Schematics of KiCad 7, 8 and 9 without an export: `ohmic run`, `check` and `sweep` take `board.kicad_sch` with its sheets, buses, simulation models, texts and the
+  analyses of its workbook, and `ohmic netlist` writes the netlist. Messages name the symbol and the sheet. The page in the browser opens these files, too. See
+  [the guide](docs/guide/schematics.md#kicad).
+- `--add STATEMENT` adds a line such as `.tran 1u 10m` to a netlist, for `run`, `check` and `sweep`.
+- `drive=off` keeps an output of an IBIS file off.
+- For programs in Rust: the crate `ohmic-kicad`, and `ohmic_session::schematic`. In a page, `convertSchematic` makes the netlist of a schematic.
+
+### Changed
+
+- A voltage or current source with a second DC value, as KiCad writes `DC dc 0`, runs. Messages explain other lines that KiCad exports wrongly.
+- MOSFETs of level 7 are BSIM3 in the dialect `pspice`.
+
+### Fixed
+
+- An error in one element no longer gives further errors about the couplings of its coils.
+
 ## 0.2.0
 
 For boards and chips: limits with corners and yield, drawings of Xschem and KiCad, the pins of chips from IBIS files, the parasitics of a layout, and Liberty files of

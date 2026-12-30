@@ -88,3 +88,23 @@ fn other_files_and_the_terminal_interface_are_refused_with_a_reason() {
     assert_eq!(code, 2);
     assert!(messages.contains("ohmic netlist"), "{messages}");
 }
+
+#[test]
+fn the_netlist_beside_the_example_is_that_of_its_drawing() {
+    let examples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/schematics");
+    let (code, output, messages) = ohmic(&examples, &["netlist", "kicad_preamplifier.kicad_sch"]);
+    assert_eq!((code, messages.as_str()), (0, ""));
+    let kept = std::fs::read_to_string(examples.join("kicad_preamplifier.cir")).unwrap();
+    assert_eq!(output, kept);
+}
+
+#[test]
+fn a_script_without_results_says_how_to_run_the_analyses() {
+    let folder = folder("kicad_script", &[]);
+    let script = "t\nR1 a 0 1\nI1 0 a 1\n.control\nset x=1\n.endc\n.tran 1u 1m\n.end\n";
+    std::fs::write(folder.join("x.cir"), script).unwrap();
+    let (code, _, messages) = ohmic(&folder, &["run", "x.cir"]);
+    assert_eq!(code, 1, "{messages}");
+    assert!(messages.contains("`--output` runs its analyses"), "{messages}");
+    assert_eq!(ohmic(&folder, &["run", "x.cir", "-o", "x.csv"]).0, 0);
+}
