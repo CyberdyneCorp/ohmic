@@ -16,6 +16,7 @@ Some differences are known and right, and are not reported:
 - KiCad does not write the analyses of its workbook, which Ohmic adds if the drawing has none.
 - KiCad forgets the name of the source that measures the current for a switch.
 - A pin that all units of a symbol share stands once for each unit in the nodes of a subcircuit.
+- The law of a resistor, capacitor or inductor has no braces, so that no program can read it.
 - An ideal line is an `O` with a model `LTRA`, whose L and C give the Z0 and TD that Ohmic writes in a `T`.
 - A switch gets its state `1` even if the drawing has none, which ngspice reads as nothing.
 - Ohmic writes `_` for the signs `=;{}'"` in a net, which KiCad leaves as they are.
@@ -114,6 +115,25 @@ def unread(elements):
     return {ref for name, group in elements.items() for ref in (name, name[1:]) if any(word.startswith(ref + ".") for found in group for word in found[1:])}
 
 
+def is_same_with_shared_pins(kicad, ohmic):
+    """Whether KiCad's element has the nodes of Ohmic's, and some of them again."""
+    pin = lambda word: re.sub(r"^unconnected-_(\w+?)[a-z]?-", r"unconnected-_\1-", word)
+    seen, rest = set(), list(ohmic)
+    for word in kicad:
+        if rest and pin(word) == pin(rest[0]):
+            rest.pop(0)
+        elif pin(word) not in seen:
+            return False
+        seen.add(pin(word))
+    return not rest
+
+
+def is_same_law(name, kicad, ohmic):
+    """Whether these are `r1 a b 1k*v ( x )`, as KiCad writes it, and `r1 a b {1k*v(x)}`."""
+    joined = lambda group: re.sub(r"[{}() ]", "", "".join("".join(found) for found in group))
+    return name[0] in "rcl" and joined(kicad) == joined(ohmic)
+
+
 def is_same_line(kicad, ohmic, models):
     """Whether KiCad's `O` with a lossless model is the line `T` of Ohmic."""
     if kicad[0][:1] != "o" or ohmic[0][:1] != "t" or kicad[1:5] != ohmic[1:5]:
@@ -128,18 +148,6 @@ def is_same_line(kicad, ohmic, models):
         return False
 
 
-def without_repeated_pins(found):
-    """The pins that units share, such as `unconnected-_u1a-vdd-pad5_` and `unconnected-_u1b-vdd-pad5_`, only once."""
-    kept, seen = [], set()
-    for word in found:
-        pin = re.fullmatch(r"unconnected-_(\w+?)[a-z]?-(.*-pad\w+)_", word)
-        if pin and pin.groups() in seen:
-            continue
-        seen.add(pin.groups() if pin else word)
-        kept.append(word)
-    return kept
-
-
 def netlist(text, folder):
     """Elements and models by name, and a count of everything else."""
     elements, models, others = {}, {}, Counter()
@@ -152,8 +160,6 @@ def netlist(text, folder):
         found = words(re.sub(r"\bDC (ac=\S+)(?= AC\b)", "", line))
         if line[0] in "SsWw" and found[-1] in ("1", "on"):
             found.pop()
-        if line[0] in "Xx":
-            found = without_repeated_pins(found)
         if line.lower().startswith(".model"):
             models[found[1]] = [found[0], *found[1:]]
         elif line.lower().startswith(".include"):
@@ -178,12 +184,13 @@ def netlist_differences(kicad, ohmic, folder):
     theirs, ours = ({name: group for name, group in side.items() if not is_skipped(name)} for side in (theirs, ours))
     for name in sorted({*theirs, *ours}):
         left, right = theirs.get(name, []), ours.get(name, [])
-        if left != right:
+        is_shared = name[0] == "x" and len(left) == len(right) == 1 and is_same_with_shared_pins(left[0], right[0])
+        if left != right and not is_shared and not is_same_law(name, left, right):
             found.append((name, left, right))
     # The same reference begins with another letter for a line.
     for name, left, _ in list(found):
-        twin = "t" + name[1:]
-        match = next((entry for entry in found if entry[0] == twin and entry[2]), None)
+        twin = next((entry[0] for entry in found if entry[0] in ("t" + name[1:], name[1:]) and entry[2]), None)
+        match = next((entry for entry in found if entry[0] == twin), None)
         if name[0] == "o" and left and match and is_same_line(left[0], match[2][0], their_models):
             found = [entry for entry in found if entry[0] not in (name, twin)]
             lines.add(left[0][5])

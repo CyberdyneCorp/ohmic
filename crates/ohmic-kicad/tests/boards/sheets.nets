@@ -1,0 +1,31 @@
+//first/loc	R4.2
+/a/b c	R8.1
+/first/NC	R112.2
+/first/VCC	R113.2
+/first/deep/inside	R131.2
+/first/loc	R110.2 R111.1 R120.2 R121.2 R122.2 R123.2 R124.2 R130.1
+/first/low	R130.2 R131.1
+/mid	R1.2 R2.1 R6.2 R111.2 R210.1 V1.2
+/one.DM	R23.1 R124.1
+/one.DP	R22.1 R123.1
+/one4	R20.1 R120.1
+/one5	R7.1 R121.1
+/one6	R21.1 R122.1
+/second one/NC	R212.2
+/second one/OUT	R2.2 R211.2
+/second one/VCC	R213.2
+/second one/deep/inside	R231.2
+/second one/loc	R210.2 R211.1 R220.2 R221.2 R222.2 R223.2 R224.2 R230.1
+/second one/low	R230.2 R231.1
+/two.DM	R43.1 R224.1
+/two.DP	R42.1 R223.1
+/two4	R40.1 R220.1
+/two5	R221.1
+/two6	R41.1 R222.1
+/vin	R1.1 R3.2 R7.2 R8.2 R20.2 R21.2 R22.2 R23.2 R40.2 R41.2 R42.2 R43.2 R50.2 R51.1 R51.2 R52.2 R56.2 R57.1 R58.2 R110.1 V2.1
+/~{RESET}	R5.2
+GND	R6.1 R113.1 R213.1 V2.2
+Net-(R50-Pad1)	R50.1 R52.1
+Net-(R56-Pad1)	R56.1 R57.2 R58.1
+VCC	R4.1 R5.1 V1.1
+everywhere	R3.1 R112.1 R212.1

@@ -1,0 +1,38 @@
+.title KiCad schematic
+.subckt two a1 y1 a2 y2 vdd
+R1 a1 y1 1k
+R2 a2 y2 1k
+R3 vdd 0 1k
+.ends
+.op
+R1 /x1ym2_1 /xm1y0_1 1k
+R2 /x1y2_2 /xm1y0_2 1k
+R3 /xm1ym2_3 /x1y0_3 1k
+R4 /xm2ym1_4 /x0y1_4 1k
+R5 /xm2y1_5 /x0ym1_5 1k
+R6 /x2ym1_6 /x0y1_6 1k
+R7 /xm1y2_7 /x1y0_7 1k
+R8 /xm1ym2_8 /x1y0_8 1k
+R9 /x1y2_9 /xm1y0_9 1k
+R10 /x2y1_10 /x0ym1_10 1k
+R11 /x2ym1_11 /x0y1_11 1k
+R12 /xm2y1_12 /x0ym1_12 1k
+R50 /supply GND 1k
+R51 /in1 GND 1k
+R52 /in2 GND 1k
+R61 /x1ym2_1 GND 1k
+R62 /x1y2_2 GND 1k
+R63 /xm1ym2_3 GND 1k
+R64 /xm2ym1_4 GND 1k
+R65 /xm2y1_5 GND 1k
+R66 /x2ym1_6 GND 1k
+R67 /xm1y2_7 GND 1k
+R68 /xm1ym2_8 GND 1k
+R69 /x1y2_9 GND 1k
+R70 /x2y1_10 GND 1k
+R71 /x2ym1_11 GND 1k
+R72 /xm2y1_12 GND 1k
+XU1 /in1 /U1out1 /in2 /U1out2 /supply two
+XU2 /in1 /U2out1 /in2 /U2out2 /supply two
+V1 /in1 GND DC 5
+.end

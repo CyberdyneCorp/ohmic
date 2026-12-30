@@ -1,0 +1,171 @@
+//! Drawings of our own, written by `tools/draw_kicad.py`. `tools/compare_kicad.py` compared the
+//! netlists and nets beside them with the exports of KiCad 9.0.7.
+
+use std::path::{Path, PathBuf};
+
+use ohmic_base::Severity;
+use ohmic_kicad::{Files, Netlist};
+use proptest::prelude::*;
+
+const FOLDER: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/boards");
+const BOARDS: [&str; 9] =
+    ["bjt", "hfet", "jfet", "mes", "models", "mos", "parts", "sheets", "symbols"];
+
+struct Disk;
+
+impl Files for Disk {
+    fn locate(&self, path: &Path) -> Result<PathBuf, String> {
+        path.canonicalize().map_err(|error| error.to_string())
+    }
+
+    fn read(&self, identity: &Path) -> Result<String, String> {
+        std::fs::read_to_string(identity).map_err(|error| error.to_string())
+    }
+
+    fn variable(&self, _: &str) -> Option<String> {
+        None
+    }
+}
+
+fn file(name: &str) -> PathBuf {
+    Path::new(FOLDER).join(name)
+}
+
+fn text(name: &str) -> String {
+    let text = std::fs::read_to_string(file(name));
+    assert!(text.is_ok(), "{name}: {text:?}");
+    text.unwrap_or_default()
+}
+
+fn read(name: &str) -> Netlist {
+    ohmic_kicad::read(&file(name), text(name), &Disk, false)
+}
+
+/// The messages of a drawing that has another text in place of its own.
+fn messages(name: &str, change: impl Fn(String) -> String) -> Vec<String> {
+    let netlist = ohmic_kicad::read(&file(name), change(text(name)), &Disk, false);
+    netlist.diagnostics.iter().map(|found| found.message.clone()).collect()
+}
+
+#[test]
+fn netlists_are_those_that_were_compared_with_kicad() {
+    for board in BOARDS {
+        let netlist = read(&format!("{board}.kicad_sch"));
+        let errors = netlist.diagnostics.iter().filter(|found| found.severity == Severity::Error);
+        assert_eq!(errors.count(), 0, "{board}: {:?}", netlist.diagnostics);
+        assert_eq!(netlist.text, text(&format!("{board}.cir")), "{board}");
+    }
+}
+
+#[test]
+fn nets_are_those_that_were_compared_with_kicad() {
+    for board in BOARDS {
+        let name = format!("{board}.kicad_sch");
+        let nets = ohmic_kicad::nets(&file(&name), text(&name), &Disk).unwrap();
+        let lines: Vec<String> = nets
+            .iter()
+            .map(|net| {
+                let pins = net.pins.iter().map(|(part, pin)| format!("{part}.{pin}"));
+                format!("{}\t{}\n", net.name, pins.collect::<Vec<_>>().join(" "))
+            })
+            .collect();
+        assert_eq!(lines.concat(), text(&format!("{board}.nets")), "{board}");
+    }
+}
+
+#[test]
+fn each_line_knows_its_symbol_and_sheet() {
+    let netlist = read("sheets.kicad_sch");
+    let of = |line: &str| {
+        let start = netlist.text.find(line).unwrap() as u32;
+        let origin = netlist.origins.iter().find(|origin| origin.lines.contains(&start)).unwrap();
+        let source = &netlist.files[origin.span.source.0 as usize - 1];
+        let drawn = &source.1[origin.span.start as usize..origin.span.end as usize];
+        (origin.name.clone(), source.0.file_name().unwrap().to_owned(), drawn.to_owned())
+    };
+    let (name, file, drawn) = of("R231 ");
+    assert_eq!(name, "the symbol `R231` on the sheet `/second one/deep/`");
+    assert_eq!(file, "sheets_deep.kicad_sch");
+    assert!(drawn.starts_with("(symbol (lib_id"), "{drawn}");
+    assert_eq!(of(".op").0, "a text on the sheet `/`");
+}
+
+#[test]
+fn mistakes_name_the_symbol_and_the_sheet() {
+    type Case = (&'static str, &'static str, &'static str, &'static str);
+    let cases: [Case; 9] = [
+        (
+            "models",
+            "\"Sim.Name\" \"fast\"",
+            "\"Sim.Name\" \"slow\"",
+            "the symbol `D1` on the sheet `/`: the library `models.lib` has no model or subcircuit `slow`",
+        ),
+        (
+            "models",
+            "\"Sim.Library\" \"models.lib\"",
+            "\"Sim.Library\" \"none.lib\"",
+            "the library `none.lib` cannot be read",
+        ),
+        ("models", "1=K 2=A", "1=K 2=G", "`G`"),
+        ("parts", "\"Sim.Device\" \"D\"", "\"Sim.Device\" \"TUBE\"", "`TUBE`"),
+        ("parts", "k=0.8 l1=L2 l2=L3", "k=0.8 l1=L2", "`l2`"),
+        ("parts", "(reference \"R1\")", "(reference \"R?\")", "it has no number yet"),
+        ("parts", "(reference \"R1\")", "(reference \"R2\")", "the same name"),
+        ("sheets", "sheets_inner.kicad_sch", "gone.kicad_sch", "gone.kicad_sch"),
+        ("sheets", "sheets_inner.kicad_sch", "sheets.kicad_sch", "contains itself"),
+    ];
+    for (board, from, to, expected) in cases {
+        let found = messages(&format!("{board}.kicad_sch"), |text| {
+            assert!(text.contains(from), "{board}: {from}");
+            text.replace(from, to)
+        });
+        assert!(found.iter().any(|message| message.contains(expected)), "{expected}: {found:?}");
+    }
+}
+
+#[test]
+fn only_known_versions_are_read() {
+    for (version, is_read) in
+        [("20230121", true), ("20250114", true), ("20211123", false), ("20260101", false)]
+    {
+        let found = messages("mos.kicad_sch", |text| {
+            text.replace("(version 20250114)", &format!("(version {version})"))
+        });
+        assert_eq!(found.is_empty(), is_read, "{version}: {found:?}");
+    }
+}
+
+#[test]
+fn a_deep_or_endless_file_is_an_error() {
+    let read = |text: String| ohmic_kicad::read(&file("x.kicad_sch"), text, &Disk, false);
+    for text in ["(".repeat(3_000_000), "(a ".repeat(100_000) + &")".repeat(100_000), String::new()]
+    {
+        assert_eq!(read(text).diagnostics.len(), 1);
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(64))]
+
+    /// Damage of any kind gives messages at places in the files.
+    #[test]
+    fn damaged_drawings_are_no_reason_to_panic(
+        board in 0..BOARDS.len(),
+        cuts in prop::collection::vec((0.0..1.0_f64, 0..60_usize, "[()\"\\\\ a-z0-9.\\-]{0,6}"), 1..6),
+    ) {
+        let name = format!("{}.kicad_sch", BOARDS[board]);
+        let mut bytes = text(&name).into_bytes();
+        for (at, length, put) in cuts {
+            let start = (at * bytes.len() as f64) as usize;
+            let end = (start + length).min(bytes.len());
+            bytes.splice(start..end, put.bytes());
+        }
+        let damaged = String::from_utf8_lossy(&bytes).into_owned();
+        let netlist = ohmic_kicad::read(&file(&name), damaged, &Disk, false);
+        for found in &netlist.diagnostics {
+            let (_, source) = &netlist.files[found.span.source.0 as usize - 1];
+            prop_assert!(source.get(found.span.start as usize..found.span.end as usize).is_some());
+        }
+        prop_assert!(netlist.text.ends_with(".end\n"));
+    }
+}

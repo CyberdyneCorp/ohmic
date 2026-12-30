@@ -24,7 +24,8 @@ const UNITS: [&str; 11] = ["", "F", "H", "\u{3a9}", "\u{2126}", "Ohm", "ohm", "V
 
 /// `10uF` as a netlist writes it: `10u`. `None` if this is not one number.
 pub(crate) fn in_netlist(text: &str) -> Option<String> {
-    let text = text.trim();
+    // What stands behind a `;` is a note, as in a netlist: `5k6;1W`.
+    let text = text.split(';').next().unwrap_or_default().trim();
     let (sign, rest) = match text.strip_prefix('-') {
         Some(rest) => ("-", rest),
         None => ("", text.strip_prefix('+').unwrap_or(text)),
@@ -141,6 +142,7 @@ mod tests {
             ("-5", "-5"),
             (".5", "0.5"),
             ("3.3V", "3.3"),
+            ("5k6;1W", "5.6k"),
         ] {
             assert_eq!(in_netlist(text).as_deref(), Some(expected), "{text}");
         }

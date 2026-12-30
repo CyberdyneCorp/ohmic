@@ -178,7 +178,8 @@ impl Writer {
     fn add(&mut self, lines: &[String], name: String, span: Span) {
         let start = self.text.len() as u32;
         for line in lines {
-            self.text += line;
+            // A field can have several lines, an element has one.
+            self.text += &line.replace(['\n', '\r'], " ");
             self.text.push('\n');
         }
         self.origins.push(Origin { lines: start..self.text.len() as u32, name, span });
