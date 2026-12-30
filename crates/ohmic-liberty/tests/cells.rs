@@ -45,6 +45,26 @@ fn an_inverter_of_switches_follows_its_formulas() {
 }
 
 #[test]
+fn a_tie_cell_has_constant_outputs_and_no_arcs() {
+    let ties = "Tie cells\n.subckt TIE HI LO VDD VSS\nR1 VDD HI 1k\nR2 LO VSS 1k\n\
+                R3 VDD VSS 1g\n.ends\n";
+    let cell = cell_of(ties, ".cell TIE area=3 out HI=\"1\" LO=\"0\"\n");
+    // 1.8 V across 1 Gohm. There is no state for a group with `when`.
+    let leakage = cell.number("cell_leakage_power").unwrap().unwrap();
+    assert_near(&[leakage], &[3.24], 1e-3);
+    assert_eq!(cell.groups("leakage_power").count(), 0);
+    for (name, function) in [("HI", "1"), ("LO", "0")] {
+        let output = pin(&cell, name);
+        assert_eq!(output.text("function"), Some(function));
+        assert_eq!(output.groups("timing").count() + output.groups("internal_power").count(), 0);
+        assert_near(&[output.number("max_capacitance").unwrap().unwrap()], &[0.05], 1e-9);
+    }
+    let wrong = format!("{HEAD}.cell TIE out HI=\"0\" LO=\"0\"\n");
+    let message = characterize(ties, &wrong, &Selection::default(), 1).unwrap_err();
+    assert!(message.contains("HI"), "{message}");
+}
+
+#[test]
 fn half_of_the_energy_of_the_load_can_go_to_each_edge() {
     let cell = cell(".energy load=both\n.cell INV out Y=\"!A\"\n");
     let output = pin(&cell, "Y");

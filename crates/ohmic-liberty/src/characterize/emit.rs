@@ -194,7 +194,9 @@ impl Job<'_> {
         }
         let powers = readings.leakage.iter().map(|(_, power)| *power);
         cell.set("cell_leakage_power", number(mean(powers) * NANO));
-        for (situation, power) in &readings.leakage {
+        // A tie cell has no state beside the only one.
+        let states = if model.inputs.is_empty() { &[] } else { &readings.leakage[..] };
+        for (situation, power) in states {
             let mut leakage = Group::new("leakage_power", "");
             leakage.set("when", Value::quoted(model.state(*situation, None, true)));
             leakage.set("value", number(power * NANO));

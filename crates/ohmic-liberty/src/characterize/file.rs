@@ -350,9 +350,13 @@ fn check(model: &Model, span: Span) -> Read<()> {
         return refuse(message, span);
     }
     let count = model.inputs.len();
-    if count == 0 || count > MAX_INPUTS {
-        let message = format!("a cell can have 1 to {MAX_INPUTS} inputs, not {count}");
+    if count > MAX_INPUTS {
+        let message = format!("a cell can have up to {MAX_INPUTS} inputs, not {count}");
         return refuse(message, span);
+    }
+    if count == 0 && model.storage.is_none() {
+        // A tie cell, whose outputs are constant.
+        return Ok(());
     }
     let is_input = |output: &&Output| {
         model.inputs.iter().any(|input| input.eq_ignore_ascii_case(&output.name))
@@ -569,7 +573,7 @@ mod tests {
             (".cell X out Y=\"A &\"", "ends where it needs a name"),
             (".cell X out Y=\"IQ\"", "has no `ff` or `latch`"),
             (".cell X out Y=\"A | !A\"", "never changes"),
-            (".cell X out Y=\"1\"", "1 to 10 inputs"),
+            (".cell X out Y=\"A&B&C&D&E&F&G&H&I&J&K\"", "up to 10 inputs, not 11"),
             (".cell X out Y=\"!A\" Z=\"!Y\"", "also in a function"),
             (".cell X out Q=\"IQ\" ff next_state=\"D\"", "needs `clocked_on`"),
             (".cell X out Q=\"IQ\" latch enable=\"G\" data_in=\"IQN\"", "only `next_state`"),
