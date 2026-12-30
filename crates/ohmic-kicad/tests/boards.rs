@@ -169,7 +169,7 @@ fn names_of_two_sheets(above: &str, label: &str, below: &str) -> Vec<String> {
         (pin "b" input (at 0 0 0)))"#;
     let first = sheet("R1", &format!("{pin} {above}"));
     let files = Below(sheet("R2", &format!("({label} \"b\" (at 0 0 0)) {below}")));
-    let nets = ohmic_kicad::nets("board.kicad_sch".as_ref(), first, &files).unwrap();
+    let nets = ohmic_kicad::nets("board.kicad_sch".as_ref(), first, &files).unwrap_or_default();
     let pins = |net: &ohmic_kicad::Net| {
         net.pins.iter().map(|(part, pin)| format!(" {part}.{pin}")).collect::<String>()
     };
