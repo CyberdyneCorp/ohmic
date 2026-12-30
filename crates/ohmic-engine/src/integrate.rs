@@ -90,6 +90,13 @@ impl History {
 
     /// Exchanges all points, the last of which is at `time`.
     pub(crate) fn exchange(&mut self, tape: &mut Tape<'_>, time: f64) -> SimResult<()> {
+        // There are more than the present order needs if `maxord` has been larger.
+        let mut count = self.points.len() as u64;
+        tape.count(&mut count, DEPTH as u64)?;
+        if (count as usize) < FEWEST_POINTS {
+            return Err(damaged("it has too few points"));
+        }
+        self.points.resize(count as usize, self.points[0].clone());
         for point in &mut self.points {
             tape.number(&mut point.time)?;
             for values in [&mut point.x, &mut point.charge, &mut point.rate] {

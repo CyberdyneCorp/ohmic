@@ -35,8 +35,8 @@ const MOST_TERMS: u64 = 1 << 16;
 /// The part of `reltol` that a current of a resting device may be wrong by.
 const SHARE: f64 = 0.01;
 
-/// Thermal voltage at 27 °C.
-const THERMAL_VOLTAGE: f64 = 0.025_865;
+/// Boltzmann's constant over the charge of an electron, in volts per kelvin.
+const THERMAL_VOLTAGE_PER_KELVIN: f64 = 8.617_333e-5;
 
 thread_local! {
     static IS_ALONE: Cell<bool> = const { Cell::new(false) };
@@ -135,7 +135,8 @@ impl Records {
 
 /// The most by which the voltages of a resting device may differ; see the head of this module.
 pub(crate) fn reach(options: &Options) -> Option<f64> {
-    options.bypass.then(|| THERMAL_VOLTAGE * (2.0 * SHARE * options.reltol).sqrt())
+    let thermal_voltage = THERMAL_VOLTAGE_PER_KELVIN * options.temperature;
+    options.bypass.then(|| thermal_voltage * (2.0 * SHARE * options.reltol).sqrt())
 }
 
 /// What belongs to each matrix slot and to each derivative of a charge.
@@ -374,5 +375,22 @@ fn add(step: &[(Place, f64)], out: &mut Stamps<'_>) {
             Place::Charge(charge) => out.charges[charge as usize] += value,
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The current of a junction, continued along its slope, is off by a hundredth of `reltol`.
+    #[test]
+    fn the_reach_keeps_its_promise_at_any_temperature() {
+        for (celsius, reltol) in [(-55.0, 1e-3), (27.0, 1e-3), (150.0, 1e-3), (-55.0, 1e-5)] {
+            let options = Options { temperature: celsius + 273.15, reltol, ..Options::default() };
+            let change = reach(&options).unwrap() / (8.617_333e-5 * options.temperature);
+            let share = (change.exp() - 1.0 - change) / reltol;
+            assert!((share - 0.01).abs() < 1e-4, "{celsius} {reltol}: {share}");
+        }
+        assert_eq!(reach(&Options { bypass: false, ..Options::default() }), None);
     }
 }

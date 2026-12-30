@@ -111,6 +111,24 @@ fn resting_transistors_go_on_the_same() {
     compare(&format!("{body}.tran 5p 0.4n"));
 }
 
+/// The analysis keeps as many past points as the highest order so far needed.
+#[test]
+fn an_analysis_goes_on_after_another_maxord() {
+    let body = "V1 a 0 sin(0 1 1meg)\nR1 a b 1k\nC1 b 0 100p\nL1 b c 10u\nR2 c 0 50\n.tran 10n 4u";
+    let with_order = |order| load(&format!("{body}\n.options method=gear maxord={order}"));
+    for (before, after) in [(6, 2), (2, 6)] {
+        let (_, paused) = go(&mut with_order(before), None, 40).unwrap();
+        let mut session = with_order(after);
+        let (_, paused) = go(&mut session, paused, 40).unwrap();
+        let mut paused = paused.unwrap();
+        let bytes = save(&session, &mut paused).unwrap();
+        let (whole, _) = go(&mut session, Some(paused), usize::MAX).unwrap();
+        let paused = read(&session, &bytes).unwrap();
+        let (rest, _) = go(&mut session, Some(paused), usize::MAX).unwrap();
+        assert!(bits(&rest) == bits(&whole), "{before} {after}");
+    }
+}
+
 #[test]
 fn transistors_go_on_the_same() {
     let ring = "V1 v 0 pulse(0 3 0 1n 1n 1 1)\n\

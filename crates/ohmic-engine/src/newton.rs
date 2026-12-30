@@ -314,7 +314,7 @@ impl Newton {
         // Where the start needed more digits, a small error in each step adds up.
         self.is_imprecise |= self.is_exact;
         self.checks = Checks::default();
-        self.evaluation.forget();
+        self.evaluation.begin_steps();
         if self.linear {
             self.parts = Some(LinearParts::new(circuit, conditions, &mut self.evaluation));
         }

@@ -153,9 +153,24 @@ const POINTS_PER_THREAD: usize = 8;
 /// Starts `jobs` worker threads for so many `points`, or one for each core if that is zero. There
 /// are never more than there are points or cores, as the others would have nothing to do.
 pub(crate) fn pool(jobs: usize, points: usize) -> SimResult<rayon::ThreadPool> {
+    builder(jobs, points).build().map_err(|error| cannot_start(&error))
+}
+
+fn builder(jobs: usize, points: usize) -> rayon::ThreadPoolBuilder {
     let cores = thread::available_parallelism().map_or(1, NonZeroUsize::get);
-    let pool = rayon::ThreadPoolBuilder::new().num_threads(jobs.min(points.max(cores))).build();
-    pool.map_err(|error| SimError::Request(format!("cannot start worker threads: {error}")))
+    rayon::ThreadPoolBuilder::new().num_threads(jobs.min(points.max(cores)))
+}
+
+fn cannot_start(error: &rayon::ThreadPoolBuildError) -> SimError {
+    SimError::Request(format!("cannot start worker threads: {error}"))
+}
+
+/// Sets how many threads this process uses for large circuits outside of
+/// [`Session::run_points`](crate::Session::run_points), where [`BatchSettings::jobs`] says it. 0
+/// means one for each core, as without this call. It fails after the first analysis, or if it is
+/// called twice, because the threads run then.
+pub fn set_threads(jobs: usize) -> SimResult<()> {
+    builder(jobs, 1).build_global().map_err(|error| cannot_start(&error))
 }
 
 /// Computes every point with `work` and passes the outcomes to `deliver` in

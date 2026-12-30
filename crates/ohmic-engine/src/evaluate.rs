@@ -112,6 +112,8 @@ pub(crate) struct Evaluation {
     part: Vec<f64>,
     /// What slow devices have added last, in a circuit with many of them.
     records: Option<(Records, Links)>,
+    /// Whether these are the steps of a transient analysis, in which devices may rest.
+    may_rest: bool,
 }
 
 impl Evaluation {
@@ -129,6 +131,7 @@ impl Evaluation {
             next_state: vec![0.0; topology.states],
             limited: false,
             records: None,
+            may_rest: false,
         }
     }
 
@@ -139,8 +142,10 @@ impl Evaluation {
         Self { records, ..Self::new(&circuit.topology) }
     }
 
-    /// Lets no device rest the next time, because its values may be others.
-    pub(crate) fn forget(&mut self) {
+    /// Lets devices rest in the time steps that follow, but not in the first, because their values
+    /// may be others now.
+    pub(crate) fn begin_steps(&mut self) {
+        self.may_rest = true;
         if let Some((records, _)) = &mut self.records {
             records.forget();
         }
@@ -152,10 +157,10 @@ impl Evaluation {
         self.add(batches, cx);
     }
 
-    /// The same for an iteration of a time step, where devices may rest.
+    /// The same for an iteration, where devices may rest after [`begin_steps`](Self::begin_steps).
     pub(crate) fn iterate(&mut self, circuit: &Circuit, cx: &EvalContext<'_>) {
         self.begin(cx.state);
-        let reach = cx.accepted.and_then(|_| reach(&circuit.options));
+        let reach = reach(&circuit.options).filter(|_| self.may_rest);
         self.add_with(&circuit.batches, (cx, reach), None);
     }
 

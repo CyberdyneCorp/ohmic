@@ -93,7 +93,7 @@ use ohmic_results::{Bus, FilePart, Notes, Observer, Progress, Run, Signal, Table
 use device::Solved;
 use keep::{KeepSink, Names};
 
-pub use batch::{AnalysisOutcome, BatchObserver, BatchSettings, PointOutcome};
+pub use batch::{AnalysisOutcome, BatchObserver, BatchSettings, PointOutcome, set_threads};
 pub use derived::RowReader;
 pub use fourier::FourierOutcome;
 pub use ohmic_circuit::context::{

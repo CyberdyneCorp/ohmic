@@ -418,7 +418,7 @@ named junctions jumped to a much hotter one. A real circuit would destroy the tr
 In a large digital circuit most of the logic waits. A transistor of BSIM3, BSIM4 or BSIMSOI whose voltages have hardly changed since it was last evaluated is
 not evaluated again in a time step. Its currents and charges go on along their derivatives instead.
 
-- **When:** no difference between two of its voltages has moved by more than 0.12 mV since then, at `reltol=1e-3`. The limit shrinks with the root of `reltol`. What is left out is
+- **When:** no difference between two of its voltages has moved by more than 0.12 mV since then, at `reltol=1e-3` and 27 °C. The limit grows in proportion to the absolute temperature of the circuit and shrinks with the root of `reltol`. What is left out is
   then at most a hundredth of `reltol` of a current that follows its voltage exponentially, and less for others.
 - **Where:** in `.tran`, for a kind of transistor of which the circuit has at least 64. In smaller circuits the option changes nothing, and operating points, sweeps and
   small-signal analyses evaluate everything.

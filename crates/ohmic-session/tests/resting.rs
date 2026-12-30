@@ -78,6 +78,16 @@ fn resting_changes_results_by_much_less_than_the_tolerance() {
     }
 }
 
+/// The guide promises it only for `.tran`: the search for a periodic state repeats the same steps.
+#[test]
+fn transistors_do_not_rest_in_a_periodic_state() {
+    let results = ["bypass=1", "bypass=0"].map(|options| {
+        let text = chains(12, "level=54", options);
+        solve(&text.replace(".tran 5p 0.2n", ".pss 1g 0 n0_2 20 2"), 1)
+    });
+    assert!(results[0].columns == results[1].columns);
+}
+
 /// 60 transistors are evaluated each time, so that small circuits keep their results.
 #[test]
 fn small_circuits_have_no_resting_transistors() {
