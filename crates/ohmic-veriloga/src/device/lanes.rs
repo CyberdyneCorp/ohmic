@@ -83,8 +83,12 @@ impl Sorter {
         group.members.push(Member { device, table });
     }
 
-    /// All groups, in the order of their first devices.
-    pub(super) fn groups(self) -> Vec<Group> {
+    /// All groups, in the order of their first devices. Equal devices follow each other, so
+    /// that most lanes have one table.
+    pub(super) fn groups(mut self) -> Vec<Group> {
+        for group in &mut self.groups {
+            group.members.sort_by_key(|member| member.table);
+        }
         self.groups
     }
 }
