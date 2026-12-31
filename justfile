@@ -97,7 +97,7 @@ compare-pdk *args:
     cargo build --locked --release -p ohmic
     python3 tools/compare_pdk.py --ohmic "${CARGO_TARGET_DIR:-target}/release/ohmic" {{ args }}
 
-# Take a counter through OpenROAD in its Docker image and compare it with Ohmic, e.g. `just compare-openroad layout nets --work /tmp/counter --models DIR --cells FILE`.
+# Take designs through OpenROAD in its Docker image and compare them with Ohmic, e.g. `just compare-openroad layout nets --work /tmp/counter --models DIR --cells FILE`.
 [group('test')]
 compare-openroad *args:
     cargo build --locked --release -p ohmic
@@ -216,6 +216,11 @@ python-ci: python-lint python-test
 package:
     cargo package --locked --workspace --exclude ohmic-wasm --no-verify --allow-dirty
 
+# Test the parts of the comparison tools that need no other program.
+[group('test')]
+test-tools:
+    python3 tools/test_compare_openroad.py
+
 # Everything CI runs, in the order that fails fastest.
 [group('quality')]
-ci: fmt-check lint test doc-check package
+ci: fmt-check test-tools lint test doc-check package

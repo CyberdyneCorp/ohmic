@@ -347,6 +347,14 @@ class Unfinished(Exception):
     """A simulation without a result, for example because it reached the bound of its time."""
 
 
+def is_result_of(raw, path, text, layout):
+    """Whether a file has the result of this netlist, which names files of the layout, and of the present layout."""
+    if not raw.exists() or not path.exists() or path.read_text() != text:
+        return False
+    files = [file for file in (layout / "6_final.cdl", layout / "wires.spef") if file.exists()]
+    return all(file.stat().st_mtime < raw.stat().st_mtime for file in files)
+
+
 def simulate(args, deck, text, program="ohmic", minutes=20):
     """Runs a deck and gives its messages and the signals of its first analysis."""
     folder = args.work / "decks"
@@ -357,24 +365,28 @@ def simulate(args, deck, text, program="ohmic", minutes=20):
         text = re.sub(*args.platform.ngspice, text)
     if program != "ohmic" and args.design != "counter":
         text = text.replace("\n.tran ", "\n.options klu\n.tran ")  # the usual solver takes longer for large matrices
-    if (args.reuse or path in args.done) and raw.exists() and path.exists() and path.read_text() == text:
+    if (args.reuse or path in args.done) and is_result_of(raw, path, text, args.work / "layout"):
         _, names, columns = next(iter(read_plots(raw)))
         return "", dict(zip(names, columns))
     path.write_text(text)
     args.done.add(path)
     raw.unlink(missing_ok=True)
+    # Only a finished simulation gets the name that `--reuse` looks for.
+    part = folder / f"{deck}.part.raw"
+    part.unlink(missing_ok=True)
     if program == "ohmic":
-        command = [args.ohmic, "run", path.name, "-o", raw.name, "-j", str(args.jobs)]
+        command = [args.ohmic, "run", path.name, "-o", part.name, "-j", str(args.jobs)]
     else:
-        command = [args.ngspice, "-b", "-r", raw.name, path.name]
+        command = [args.ngspice, "-b", "-r", part.name, path.name]
     done, cost = limited(command, folder, minutes, args.jobs if program == "ohmic" else 1)
     (folder / f"{deck}.log").write_text(done.stdout + done.stderr + cost + "\n")
-    if done.returncode and program != "ohmic" and count_points(raw):
+    if done.returncode and program != "ohmic" and count_points(part):
         print(f"  {deck}: stopped before its end")
         done.returncode = 0
-    if done.returncode or not raw.exists():
-        raw.unlink(missing_ok=True)
+    if done.returncode or not part.exists():
+        part.unlink(missing_ok=True)
         raise Unfinished(f"{program} failed on {path} after {cost}:\n{done.stderr[-3000:]}")
+    part.rename(raw)
     _, names, columns = next(iter(read_plots(raw)))
     print(f"  {deck}: {cost}, {len(columns[0])} points")
     return done.stderr, dict(zip(names, columns))
@@ -663,6 +675,9 @@ def compare_edges(what, ours, theirs, start=0.0):
             other += 1
             continue
         apart += [(abs(a - b) * 1e12, node) for (a, _), (b, _) in zip(edges, others)]
+    if not apart:
+        print(f"{what}: no edges to compare from {start * 1e9:.1f} to {end * 1e9:.1f} ns, {other} pins with other edges")
+        return
     middle, worst = statistics.median(value for value, _ in apart), max(apart)
     print(
         f"{what}: {len(apart)} edges from {start * 1e9:.1f} to {end * 1e9:.1f} ns, median {middle:.3f} ps, at most {worst[0]:.3f} ps at {worst[1]}, "
@@ -848,7 +863,13 @@ def check_registers(args, what, waves, parts):
         f"{what}: {len(probes)} flip-flops and outputs over {len(times)} periods: {known} known values, {wrong} wrong, "
         f"{between} between 10 and 90 % of the supply"
     )
-    return next((FIRST + (at + 1) * args.period for at, bits in enumerate(lines) if not re.search("[xz]", bits)), 0.0)
+    if wrong:
+        args.wrong.append(what)
+    for at, bits in enumerate(lines):
+        if not re.search("[xz]", bits):
+            return FIRST + (at + 1) * args.period
+    print("  the source never knows all of them, so edges are compared from the start, where registers can differ")
+    return 0.0
 
 
 def registers(args):
@@ -1324,13 +1345,14 @@ def main():
     parser.add_argument("--cells", type=Path, help="SPICE netlists of the cells, from the PDK")
     parser.add_argument("--step", help="the largest step of the simulations, instead of that of the design")
     parser.add_argument("--jobs", type=int, default=1, help="threads of Ohmic for one simulation, 1 to compare times")
-    parser.add_argument("--reuse", action="store_true", help="keep simulations whose netlist is the same")
+    parser.add_argument("--reuse", action="store_true", help="keep simulations whose netlist and layout are the same, also those of another program")
     args = parser.parse_args()
     args.platform = PLATFORMS[args.platform]
     args.bench = BENCHES[args.design].shortened(args.cycles)
     if args.step:
         args.bench = replace(args.bench, step=args.step)
     args.done = set()  # simulations of this run, which several steps need
+    args.wrong = []  # simulations with registers that are not those of the source
     args.suffix = f"_{args.cycles}" if args.cycles else ""
     args.suffix += f"_{args.step}" if args.step else ""
     args.corner = args.platform.corners["typical"]
@@ -1346,8 +1368,10 @@ def main():
         except Unfinished as failure:
             print(failure, flush=True)
             failed.append(step)
-    if failed:
-        sys.exit(f"without a result: {', '.join(failed)}")
+    problems = [f"without a result: {', '.join(failed)}"] if failed else []
+    problems += [f"wrong registers: {', '.join(args.wrong)}"] if args.wrong else []
+    if problems:
+        sys.exit("; ".join(problems))
 
 
 STEPS = {
