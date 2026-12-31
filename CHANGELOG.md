@@ -21,6 +21,10 @@ the crates. All crates have the same version.
 - For programs in Rust: `Deck::main` is a `MainElements`, whose `iter()` gives each `MainElement`, and not a `Vec`. `SourceFile::text` is an `Arc<str>` and not a `String`.
   In a syntax tree, `Arg::Group` holds a `Box`, `Arg::Assign` a `Box` with the name, and `Statement::Element` an `Arc`. `Arg::first_word` finds the word that an argument begins with.
 
+### Fixed
+
+- Python: `complete` of a slice of `Circuit.live()` was true although the analysis went on. Now only the last slice is complete.
+
 ## 0.3.0
 
 For boards, chips and RF: schematics of KiCad without an export, differential pins of IBIS files, modulated signals and load-pull with two tones, and extracted
