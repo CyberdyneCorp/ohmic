@@ -1,5 +1,6 @@
 //! What a device implements and what the engine stores.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use num_complex::Complex64;
@@ -593,6 +594,21 @@ pub trait DeviceBatch: Send + Sync {
     ) -> Option<f64> {
         self.query(instance, name, cx)
     }
+    /// Asks the instances with these names for the same quantity and hands on what they know,
+    /// with the number beside the name.
+    fn query_each(
+        &self,
+        instances: &HashMap<&str, usize>,
+        name: &str,
+        cx: &EvalContext<'_>,
+        take: &mut dyn FnMut(usize, f64),
+    ) {
+        for (instance, &number) in instances {
+            if let Some(value) = self.query(instance, name, cx) {
+                take(number, value);
+            }
+        }
+    }
     /// Copies the batch, so that sweeps can run on several threads.
     fn clone_box(&self) -> Box<dyn DeviceBatch>;
 }
@@ -746,6 +762,23 @@ impl<M: DeviceModel> DeviceBatch for Batch<M> {
             *place = self.0.iter().position(|device| device.name() == instance)?;
         }
         self.0[*place].query(name, cx)
+    }
+
+    /// Goes through the devices once, so that the time grows with their number and not its square.
+    fn query_each(
+        &self,
+        instances: &HashMap<&str, usize>,
+        name: &str,
+        cx: &EvalContext<'_>,
+        take: &mut dyn FnMut(usize, f64),
+    ) {
+        for device in &self.0 {
+            if let Some(&number) = instances.get(device.name())
+                && let Some(value) = device.query(name, cx)
+            {
+                take(number, value);
+            }
+        }
     }
 
     fn clone_box(&self) -> Box<dyn DeviceBatch> {
