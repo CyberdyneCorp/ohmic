@@ -3,6 +3,18 @@
 Versions follow [semantic versioning](https://semver.org). Before 1.0 a change of the second number, as from 0.1 to 0.2, may break programs that use
 the crates. All crates have the same version.
 
+## Unreleased
+
+### Fixed
+
+- `.tran` with `uic` starts without searching all devices for each inner node. A layout of 5406 cells took no step in 6 minutes before.
+
+### Validation
+
+- `tools/compare_openroad.py` takes larger designs through OpenROAD, `--design gcd`, `mac` or `riscv`, and compares their registers with the Verilog source, their edges with ngspice and their longest paths with OpenSTA.
+  351 and 1307 cells of SKY130 and 487 of IHP agree. 5406 cells take too long. See [layout](docs/guide/layout.md#larger-designs-from-openroad) and [performance](docs/performance.md#larger-layouts).
+- Slow, typical and fast transistors with temperature, supply and wires for a counter in both PDKs, and a sense amplifier extracted with KLayout and Magic, against ngspice.
+
 ## 0.3.0
 
 For boards, chips and RF: schematics of KiCad without an export, differential pins of IBIS files, modulated signals and load-pull with two tones, and extracted
