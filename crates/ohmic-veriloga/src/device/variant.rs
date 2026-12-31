@@ -70,8 +70,8 @@ pub(crate) struct Variant {
     pub(super) work: usize,
     /// Rows and columns of all derivatives that it may have with other parameters.
     pub(super) pattern: Vec<(usize, usize)>,
-    /// Which of these the results have.
-    pub(super) entries: Vec<usize>,
+    /// Which of these the results have, and whether the equation of each is that of a node.
+    pub(super) entries: Vec<(usize, bool)>,
     /// How the equations depend on the unknowns.
     pub(super) shape: Shape,
     /// The ends of every axis, by the positions of unknowns.
@@ -128,7 +128,11 @@ impl Variant {
                 pattern.len() - 1
             })
         };
-        let entries = equations.entries.iter().map(|one| entry((one.row, one.column))).collect();
+        let entries = equations.entries.iter().map(|one| {
+            let is_node = matches!(unknowns[one.row], Unknown::Node(_));
+            (entry((one.row, one.column)), is_node)
+        });
+        let entries = entries.collect();
         let memory = MemoryPlan::new(&equations, &pattern, &mut table).map(Box::new);
         let remembering = memory.iter().flat_map(|plan| [&plan.program, &plan.reactions]);
         let programs = [&main, &resting, &noise, &outputs, &events].into_iter();
@@ -180,6 +184,11 @@ impl Variant {
             structure: equations.structure.clone(),
             unknowns,
         })
+    }
+
+    /// Whether an equation is that of a node, to which every parallel device adds.
+    pub(super) fn is_node(&self, row: usize) -> bool {
+        matches!(self.unknowns[row], Unknown::Node(_))
     }
 
     /// The table of fixed numbers for a device, if this variant is right for it.

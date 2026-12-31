@@ -297,7 +297,7 @@ fn slope_error(
         for (index, row) in rows.iter().enumerate() {
             let [mut sum, mut size] = [0.0, 0.0];
             for (entry, slope) in entries.iter().zip(&middle[slopes..]) {
-                let (of, column) = variant.pattern[variant.entries[*entry]];
+                let (of, column) = variant.pattern[variant.entries[*entry].0];
                 if of == *row {
                     sum += slope * direction[column];
                     size += (slope * direction[column]).abs();
@@ -323,7 +323,7 @@ fn difference(module: &Module, variant: &Variant, sums: &Sums, results: &[f64]) 
         found.insert((*row, None, false), take());
     }
     for entry in &order.g {
-        let (row, column) = variant.pattern[variant.entries[*entry]];
+        let (row, column) = variant.pattern[variant.entries[*entry].0];
         found.insert((row, Some(column), false), take());
     }
     (0..order.limits * 2 + usize::from(order.has_unsettled)).for_each(|_| {
@@ -333,7 +333,7 @@ fn difference(module: &Module, variant: &Variant, sums: &Sums, results: &[f64]) 
         found.insert((*row, None, true), take());
     }
     for entry in &order.c {
-        let (row, column) = variant.pattern[variant.entries[*entry]];
+        let (row, column) = variant.pattern[variant.entries[*entry].0];
         found.insert((row, Some(column), true), take());
     }
     let mut worst = 0.0;

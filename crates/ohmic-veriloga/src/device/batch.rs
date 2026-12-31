@@ -7,7 +7,7 @@ use ohmic_base::{MatrixSlot, SimResult, Unknown as Place};
 use ohmic_device::outside::Allowance;
 use ohmic_device::{
     DeviceBatch, ElementSpec, EvalContext, Layout, NoiseSource, Options, ParamValue, Recall,
-    Remark, RemarkKind, Stamps, Tunable,
+    Remark, RemarkKind, Sink, Stamps, Tunable,
 };
 use ohmic_models::kit::{CELSIUS, device_error};
 
@@ -20,7 +20,7 @@ use super::recall::Recorder;
 use super::variant::Occasion;
 use crate::form::{Multiplicity, PrintKind, Spectrum};
 use crate::graph::Shape;
-use crate::trace::{Unknown, write};
+use crate::trace::write;
 
 /// A limited value within this distance is the value itself, in volts or relative to it.
 const SAME: f64 = 1e-12;
@@ -77,7 +77,7 @@ impl ModelBatch {
         only: Option<usize>,
         (cx, purpose): (&EvalContext<'_>, Purpose),
         choose: impl Fn(&Variant) -> &crate::program::Program,
-        mut take: impl FnMut(&Variant, &Instance, &[f64]),
+        mut take: impl FnMut(&Variant, &Instance, &mut [f64]),
     ) {
         for group in &self.groups {
             let members = match only {
@@ -98,7 +98,7 @@ impl ModelBatch {
             only,
             (cx, purpose),
             |variant| if cx.at_rest { &variant.resting } else { &variant.main },
-            |variant, instance, results| stamp(variant, instance, cx, results, out),
+            |variant, instance, results| stamp(variant, instance, cx.at_rest, results, out),
         );
     }
 
@@ -237,53 +237,53 @@ impl ModelBatch {
     }
 }
 
-/// Adds the results of the main program for one device.
+/// Adds the results of the main program for one device. Those of its charges are scaled in place.
 fn stamp(
     variant: &Variant,
     instance: &Instance,
-    cx: &EvalContext<'_>,
-    results: &[f64],
-    out: &mut Stamps<'_>,
+    at_rest: bool,
+    results: &mut [f64],
+    out: &mut impl Sink,
 ) {
     let m = instance.multiplier();
-    let scale =
-        |row: usize| if matches!(variant.unknowns[row], Unknown::Node(_)) { m } else { 1.0 };
     let order = &variant.order;
-    let mut results = results.iter().copied();
-    let mut next = || results.next().unwrap_or(f64::NAN);
-    let entry = |at: usize| {
-        let place = variant.entries[at];
-        (instance.slots[place], scale(variant.pattern[place].0))
+    let mut rest = results;
+    let mut take = |count: usize| {
+        let (these, others) = std::mem::take(&mut rest).split_at_mut(count);
+        rest = others;
+        these
     };
-    for &row in &order.f {
-        out.add_f(instance.places[row], scale(row) * next());
+    let row = |row: &usize| (instance.places[*row], if variant.is_node(*row) { m } else { 1.0 });
+    let entry = |at: &usize| {
+        let (place, is_node) = variant.entries[*at];
+        (instance.slots[place], if is_node { m } else { 1.0 })
+    };
+    for ((row, scale), value) in order.f.iter().map(row).zip(take(order.f.len())) {
+        out.add_f(row, scale * *value);
     }
-    for &at in &order.g {
-        let (slot, scale) = entry(at);
-        out.add_g(slot, scale * next());
+    for ((slot, scale), value) in order.g.iter().map(entry).zip(take(order.g.len())) {
+        out.add_g(slot, scale * *value);
     }
-    for state in instance.states.iter().take(order.limits) {
-        let (plain, limited) = (next(), next());
-        out.limited |= (plain - limited).abs() > SAME * plain.abs().max(1.0);
+    let limits = take(2 * order.limits).chunks_exact(2);
+    for (state, pair) in instance.states.iter().zip(limits) {
+        let (plain, limited) = (pair[0], pair[1]);
+        out.limit((plain - limited).abs() > SAME * plain.abs().max(1.0));
         out.save(*state, limited);
     }
-    if order.has_unsettled {
-        out.limited |= next() != 0.0;
-    }
-    if cx.at_rest {
+    out.limit(take(usize::from(order.has_unsettled)).iter().any(|value| *value != 0.0));
+    if at_rest {
         return;
     }
-    for &row in &order.q {
-        out.add_q(instance.places[row], scale(row) * next());
+    for ((row, scale), value) in order.q.iter().map(row).zip(take(order.q.len())) {
+        out.add_q(row, scale * *value);
     }
-    for &at in &order.c {
-        let (slot, scale) = entry(at);
-        out.add_c(slot, scale * next());
+    for ((slot, scale), value) in order.c.iter().map(entry).zip(take(order.c.len())) {
+        out.add_c(slot, scale * *value);
     }
     for (slot, slopes) in instance.charges.iter().zip(&order.stored) {
-        let charge = m * next();
-        let slopes: Vec<f64> = (0..*slopes).map(|_| m * next()).collect();
-        out.store(*slot, charge, &slopes);
+        let values = take(1 + slopes);
+        values.iter_mut().for_each(|value| *value *= m);
+        out.store(*slot, values[0], &values[1..]);
     }
 }
 

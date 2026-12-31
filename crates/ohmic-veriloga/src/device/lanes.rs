@@ -45,8 +45,8 @@ thread_local! {
     static SCRATCH: Cell<Scratch> = Cell::default();
 }
 
-/// Gets the position of a device and its results.
-type Take<'a> = &'a mut dyn FnMut(usize, &[f64]);
+/// Gets the position of a device and its results, which it may change.
+type Take<'a> = &'a mut dyn FnMut(usize, &mut [f64]);
 
 /// What an evaluation is for.
 #[derive(Clone, Copy, Debug, Default)]
@@ -194,9 +194,15 @@ impl Work<'_> {
             };
         }
         let is_right = program.run(memory, self.may_loop);
-        for (lane, member) in members.iter().enumerate() {
-            results.clear();
-            results.extend((0..program.count()).map(|index| program.result(memory, index)[lane]));
+        // One pass over the memory finds the results of all lanes.
+        let count = program.count();
+        results.resize(count * N, 0.0);
+        for index in 0..count {
+            for (lane, value) in program.result(memory, index).iter().enumerate() {
+                results[lane * count + index] = *value;
+            }
+        }
+        for (member, results) in members.iter().zip(results.chunks_exact_mut(count)) {
             take(member.device, results);
         }
         is_right
