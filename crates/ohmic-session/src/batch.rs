@@ -178,10 +178,11 @@ pub fn set_threads(jobs: usize) -> SimResult<()> {
 }
 
 /// Computes every point with `work` and passes the outcomes to `deliver` in
-/// order. Stops at the first error of `deliver`.
+/// order. Stops at the first error of `deliver`. The work can stay `on_this_thread`.
 pub(crate) fn execute(
     points: &[Variation],
     settings: &BatchSettings<'_>,
+    on_this_thread: bool,
     work: impl Fn(usize, &Variation) -> PointOutcome + Sync,
     mut deliver: impl FnMut(PointOutcome) -> SimResult<()>,
 ) -> SimResult<()> {
@@ -197,7 +198,7 @@ pub(crate) fn execute(
     };
     let deliver = |outcomes: Vec<PointOutcome>| outcomes.into_iter().try_for_each(&mut deliver);
     #[cfg(not(target_family = "wasm"))]
-    if settings.jobs != 1 {
+    if !on_this_thread {
         return on_threads(points, settings.jobs, compute, deliver);
     }
     in_turn(points, compute, deliver)
@@ -236,8 +237,7 @@ fn on_threads(
     Ok(())
 }
 
-/// Calls `compute` and `deliver` for one point after another, on this thread. The allocator keeps
-/// what loading a large circuit has freed for this thread, so another one would need new memory.
+/// Calls `compute` and `deliver` for one point after another, on this thread.
 fn in_turn(
     points: &[Variation],
     compute: impl Fn((usize, &Variation)) -> PointOutcome,
@@ -330,7 +330,7 @@ mod tests {
         for jobs in [1, 3, 16] {
             let settings = BatchSettings { jobs, ..BatchSettings::new(&cancel) };
             let mut received = Vec::new();
-            execute(&points, &settings, slow_start, |outcome| {
+            execute(&points, &settings, false, slow_start, |outcome| {
                 assert_eq!(outcome.index, received.len());
                 received.push(outcome.variation);
                 Ok(())
@@ -357,7 +357,7 @@ mod tests {
             threads.lock().unwrap().insert(std::thread::current().id());
             slow_start(index, variation)
         };
-        execute(&points(100), &settings, work, |_| Ok(())).unwrap();
+        execute(&points(100), &settings, false, work, |_| Ok(())).unwrap();
         assert!((2..=3).contains(&threads.lock().unwrap().len()));
     }
 
@@ -373,7 +373,7 @@ mod tests {
             }
             PointOutcome::new(index, variation.clone())
         };
-        execute(&points(50), &settings, work, |outcome| {
+        execute(&points(50), &settings, false, work, |outcome| {
             match outcome.failure() {
                 None => finished += 1,
                 Some(SimError::Cancelled) => cancelled += 1,
@@ -388,29 +388,26 @@ mod tests {
     #[test]
     fn a_failed_delivery_stops_the_batch() {
         let cancel = CancelToken::default();
-        // One thread delivers each point before it computes the next.
-        for (jobs, expected) in [(1, 1), (2, 2 * POINTS_PER_THREAD)] {
-            let settings = BatchSettings { jobs, ..BatchSettings::new(&cancel) };
-            let computed = AtomicUsize::new(0);
-            let work = |index, variation: &Variation| {
-                computed.fetch_add(1, Ordering::Relaxed);
-                PointOutcome::new(index, variation.clone())
-            };
-            let full = |_| Err(SimError::Request("disk full".to_owned()));
-            assert!(execute(&points(1000), &settings, work, full).is_err());
-            assert_eq!(computed.into_inner(), expected);
-        }
+        let settings = BatchSettings { jobs: 1, ..BatchSettings::new(&cancel) };
+        let computed = AtomicUsize::new(0);
+        let work = |index, variation: &Variation| {
+            computed.fetch_add(1, Ordering::Relaxed);
+            PointOutcome::new(index, variation.clone())
+        };
+        let full = |_| Err(SimError::Request("disk full".to_owned()));
+        assert!(execute(&points(1000), &settings, false, work, full).is_err());
+        assert_eq!(computed.into_inner(), POINTS_PER_THREAD);
     }
 
     #[test]
-    fn one_thread_is_the_one_that_asks() {
+    fn work_can_stay_on_the_thread_that_asks() {
         let cancel = CancelToken::default();
-        let settings = BatchSettings { jobs: 1, ..BatchSettings::new(&cancel) };
+        let settings = BatchSettings::new(&cancel);
         let caller = std::thread::current().id();
         let work = |index, variation: &Variation| {
             assert_eq!(std::thread::current().id(), caller);
             PointOutcome::new(index, variation.clone())
         };
-        execute(&points(3), &settings, work, |_| Ok(())).unwrap();
+        execute(&points(3), &settings, true, work, |_| Ok(())).unwrap();
     }
 }
