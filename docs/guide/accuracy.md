@@ -463,7 +463,8 @@ not evaluated again in a time step. Its currents and charges go on along their d
   None rests while the equations need twice the digits.
 - **What it saves:** a quarter of the time or less in logic that is mostly at work, and more than half where most of it waits: see [the measurements](../performance.md#a-counter-in-sky130). No circuit measured there is slower with it.
 - **How much it changes:** in rows of NAND gates with 2000 and 4000 transistors of BSIM4 the voltages with and without it differ by up to 4 µV and the supply current by up to
-  0.02 % of its range. The time steps, whose error `reltol` allows, are off by up to 8 % in the same current.
+  0.02 % of its range. In logic circuits of BSIM4 at 1.8 V, with 1100 to 5100 transistors and steps of 1 ps, no voltage differed by more than 29 µV. A node that never
+  switches and moves by microvolts only can so show another small movement. The time steps, whose error `reltol` allows, are off by up to 8 % in the same current.
 - **To turn it off:** `.options bypass=0`.
 
 ## Repeatability

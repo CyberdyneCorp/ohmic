@@ -56,6 +56,7 @@ the crates. All crates have the same version.
 ### Fixed
 
 - A transient analysis no longer tries the same time step for ever where corners of lines or of digital signals meet but for rounding.
+- [The page of the example netlists of ngspice](docs/ngspice-examples.md) shows a new run of all 602: Ohmic runs 419 of them.
 - `maxord` above 2 with `method=gear` counts as 2, with a warning. With the higher orders, circuits with little damping grew without limit, or ended with a time step that was too small.
 - `.env` warns when `env_step` is too long for the signal. Before, a carrier modulated by a sine of 1 MHz had nearly no power with a step of 2 us, without a word.
 - `.loadpull` warns when another source has a frequency of the source port. Its power counted as gain.
