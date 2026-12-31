@@ -44,7 +44,7 @@ from pathlib import Path
 from time import monotonic
 
 from compare_ngspice import read_plots
-from openroad_designs import BENCHES, FIRST, expected, port_kind, register, samples, waves_of_inputs
+from openroad_designs import BENCHES, FIRST, SUPPLIES, expected, port_kind, register, samples, waves_of_inputs
 
 IMAGE = "openroad/orfs:26Q4-928-ge6d1da77a"
 FLOW = "/OpenROAD-flow-scripts/flow"
@@ -492,10 +492,10 @@ def thresholds(library):
 
 def sources(args, ports, ramp):
     """The clock, the inputs, the loads and the supply."""
-    supply, period = args.corner.supply, args.period
-    lines = [f"Vdd vdd 0 {supply}", "Vss vss 0 0"]
+    supply, period, rise = args.corner.supply, args.period, args.bench.power_up
+    lines = [f"Vdd vdd 0 pwl(0 0 {rise} {supply})" if rise else f"Vdd vdd 0 {supply}", "Vss vss 0 0"]
     for name, changes in waves_of_inputs(args.bench, ports, period).items():
-        wave = [(0, changes[0][1])]
+        wave = [(0, 0), (rise, changes[0][1])] if rise else [(0, changes[0][1])]
         for middle, level in changes[1:]:
             wave += [(middle - ramp / 2, wave[-1][1]), (middle + ramp / 2, level)]
         points = " ".join(f"{time:.6g} {level * supply}" for time, level in wave)
@@ -522,11 +522,27 @@ def head(args):
 def analysis(args, signals):
     end = FIRST + len(args.bench.steps) * args.period
     saved = [f".save {name}" for name in signals]
-    return [*saved, ".save i(vdd)", f".tran {args.bench.step} {end:.6g}", ".end", ""]
+    start = " uic" if args.bench.power_up else ""  # without voltages, nothing is to be solved for the start
+    return [*saved, ".save i(vdd)", f".tran {args.bench.step} {end:.6g}{start}", ".end", ""]
+
+
+def without_filling(args):
+    """The netlist of OpenROAD without the cells between the supplies alone, such as capacitors in the gaps.
+
+    In IHP these have twice as many transistors as the design, and the ideal supply needs none of them.
+    """
+    path, kept = args.work / "layout/design.cdl", []
+    supplies = {pin.upper() for pin in args.platform.pins} | set(SUPPLIES)
+    for line in statements(args.work / "layout/6_final.cdl"):
+        words = line.split()
+        if words[0][0] != "X" or {word.upper() for word in words[1:-1]} - supplies:
+            kept.append(line)
+    path.write_text("\n".join(["* the design without filling", *kept, ""]))
+    return path
 
 
 def with_file(args, parts, limits, spef, options=(), pins=None):
-    """The netlist of OpenROAD as it is, with the parasitics that Ohmic lays on it."""
+    """The netlist of OpenROAD, with the parasitics that Ohmic lays on it."""
     design = read_design(args)
     pins = args.bench.all_pins if pins is None else pins
     names = {}
@@ -540,7 +556,7 @@ def with_file(args, parts, limits, spef, options=(), pins=None):
     corner = "" if args.corner.wires == "typ" else f" corner={args.corner.wires}"
     lines = [
         *head(args),
-        f'.include "{args.work}/layout/6_final.cdl"',
+        f'.include "{without_filling(args)}"',
         f'.parasitics "{spef}" instance=xdut{corner}',
         f"Xdut {' '.join(design.ports)} {args.bench.name}",
         *sources(args, design.ports, limits.ramp),
@@ -836,7 +852,7 @@ def registers(args):
     start = check_registers(args, "Ohmic", laid, parts)
     if args.bench.all_pins:
         own = waves(args, "flat", flat(args, parts, limits), limits)
-        compare_edges("`.parasitics` against a flat netlist in Ohmic", laid, own)
+        compare_edges("`.parasitics` against a flat netlist in Ohmic", laid, own, start)
     if shutil.which(args.ngspice):
         theirs = waves(args, "ngspice", flat(args, parts, limits), limits, "ngspice")
         check_registers(args, "ngspice", theirs, parts)
@@ -1295,13 +1311,17 @@ def main():
     parser.add_argument("--ngspice", default=os.environ.get("NGSPICE", "ngspice"))
     parser.add_argument("--models", type=Path, help="folder with the model library of the PDK")
     parser.add_argument("--cells", type=Path, help="SPICE netlists of the cells, from the PDK")
+    parser.add_argument("--step", help="the largest step of the simulations, instead of that of the design")
     parser.add_argument("--jobs", type=int, default=1, help="threads of Ohmic for one simulation, 1 to compare times")
     parser.add_argument("--reuse", action="store_true", help="keep simulations whose netlist is the same")
     args = parser.parse_args()
     args.platform = PLATFORMS[args.platform]
     args.bench = BENCHES[args.design].shortened(args.cycles)
+    if args.step:
+        args.bench = replace(args.bench, step=args.step)
     args.done = set()  # simulations of this run, which several steps need
     args.suffix = f"_{args.cycles}" if args.cycles else ""
+    args.suffix += f"_{args.step}" if args.step else ""
     args.corner = args.platform.corners["typical"]
     args.period = args.bench.periods[args.platform.name] * 1e-9
     args.work = (args.work / args.platform.name / args.design).resolve()

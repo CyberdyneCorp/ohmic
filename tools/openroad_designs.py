@@ -22,6 +22,9 @@ class Bench:
     steps: tuple  # what the inputs do after each rising edge, from the first edge on
     utilization: int = 0  # percent, instead of that of the platform
     step: str = "5p"  # the largest step of the simulations
+    # How long the supply takes from zero. With thousands of cells, the operating point at the full supply takes longer
+    # than all that follows.
+    power_up: float = 0.0
     all_pins: bool = True  # save the voltage at every pin, or only one for each net
     # Registers for which Yosys has a flip-flop for each state instead of the number, with these states.
     states: dict = field(default_factory=dict)
@@ -127,6 +130,7 @@ BENCHES = {
         ),
         utilization=40,
         step="10p",
+        power_up=1e-9,
     ),
     "riscv": Bench(
         "riscv",
@@ -140,6 +144,7 @@ BENCHES = {
         ({"reset": 0, "instr": PROGRAM[0]}, *({"instr": code} for code in PROGRAM[1:]), {"instr": NOTHING}),
         utilization=40,
         step="10p",
+        power_up=1e-9,
         all_pins=False,
     ),
 }
