@@ -164,9 +164,9 @@ impl Sink for Record {
         self.push(Place::C(slot), value);
     }
     fn store(&mut self, slot: ChargeSlot, value: f64, slopes: &[f64]) {
-        self.push(Place::Charge(slot.charge as u32), value);
+        self.push(Place::Charge(slot.charge), value);
         for (place, &slope) in (slot.slope..).zip(slopes) {
-            self.push(Place::Slope(place as u32), slope);
+            self.push(Place::Slope(place), slope);
         }
     }
     fn save(&mut self, slot: StateSlot, value: f64) {

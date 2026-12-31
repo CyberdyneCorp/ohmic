@@ -40,6 +40,11 @@ impl<const N: usize> Flow<N> {
         Self { stored: Some(layout.charge(controls)), ..Self::new(layout, ends, controls) }
     }
 
+    /// The nodes that it leaves and enters.
+    pub(crate) fn ends(&self) -> [Unknown; 2] {
+        [self.from, self.to]
+    }
+
     /// Adds a static current. `polarity` is -1 for the p-type twin of a device, whose
     /// currents and controlling voltages both change sign.
     pub fn current(&self, out: &mut impl Sink, polarity: f64, value: Dual<N>) {
@@ -82,30 +87,27 @@ pub fn report<const N: usize, const K: usize>(
 
 /// A constant conductance between two nodes.
 #[derive(Clone, Debug)]
-pub struct Conductance {
-    ends: [Unknown; 2],
-    flow: Flow<1>,
-}
+pub struct Conductance(Flow<1>);
 
 impl Conductance {
     /// Reserves the entries of a conductance.
     pub fn new(layout: &mut dyn Layout, ends: [Unknown; 2]) -> Self {
-        Self { ends, flow: Flow::new(layout, ends, &[ends]) }
+        Self(Flow::new(layout, ends, &[ends]))
     }
 
     /// Adds the current through `siemens`.
     pub fn stamp(&self, cx: &EvalContext<'_>, out: &mut impl Sink, siemens: f64) {
-        self.flow.current(out, 1.0, Dual { value: siemens * self.voltage(cx), slope: [siemens] });
+        self.0.current(out, 1.0, Dual { value: siemens * self.voltage(cx), slope: [siemens] });
     }
 
     /// Voltage from the first to the second end.
     pub fn voltage(&self, cx: &EvalContext<'_>) -> f64 {
-        cx.across(self.ends[0], self.ends[1])
+        cx.across(self.0.from, self.0.to)
     }
 
     /// The two ends.
     pub fn ends(&self) -> [Unknown; 2] {
-        self.ends
+        self.0.ends()
     }
 }
 
