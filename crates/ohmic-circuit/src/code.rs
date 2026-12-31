@@ -109,3 +109,5 @@ pub const MORE_POINTS: &str = "W0707";
 pub const TUNER_ENDS: &str = "W0708";
 /// The efficiency of a load-pull leaves the power of a source out.
 pub const POWER_LEFT_OUT: &str = "W0709";
+/// The results of a small-signal analysis have a current or voltage at the operating point.
+pub const VALUE_AT_REST: &str = "W0710";

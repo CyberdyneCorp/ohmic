@@ -576,12 +576,13 @@ impl Observer for Scribe<'_> {
     }
 }
 
-/// The messages that a change by a script can bring up: couplings that are not possible, and
-/// parts of the netlist that have no effect.
+/// The messages that a change by a script can bring up: couplings that are not possible,
+/// results that are no small signals, and parts of the netlist that have no effect.
 fn remarks(loaded: &Loaded) -> impl Iterator<Item = String> {
-    let is_energy = |found: &&Diagnostic| found.code == ohmic_circuit::code::GIVES_ENERGY;
-    let impossible = loaded.diagnostics.iter().filter(is_energy);
-    left_out(loaded).chain(impossible.map(|found| found.message.clone()))
+    use ohmic_circuit::code::{GIVES_ENERGY, VALUE_AT_REST};
+    let counts = |found: &&Diagnostic| matches!(found.code, GIVES_ENERGY | VALUE_AT_REST);
+    let found = loaded.diagnostics.iter().filter(counts);
+    left_out(loaded).chain(found.map(|found| found.message.clone()))
 }
 
 /// The messages about parts of the netlist that have no effect.

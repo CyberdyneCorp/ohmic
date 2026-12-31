@@ -59,7 +59,7 @@ use lay::Overlays;
 use ohmic_base::{BusSpec, Diagnostic, Dialect, Severity, SimError, SourceId, Span};
 use ohmic_device::{
     AnalysisSpec, BuildWarning, Circuit, CircuitLayout, DeviceBatch, ElementKind, ElementSpec,
-    EvalContext, EventSide, ModelCard, ParamValue, Ratings,
+    EventSide, ModelCard, ParamValue, Ratings,
 };
 use ohmic_event::{CodeInstance, LineInstance, LineLaw, Primitives, Surroundings};
 use ohmic_syntax::{Function, Tree};
@@ -293,6 +293,8 @@ fn compile(
     match resolved {
         Ok((mut elaborator, parameters)) => {
             let deck = build(&mut elaborator, sources, parameters);
+            let at_rest = deck.as_ref().and_then(derived::value_at_rest);
+            at_rest.into_iter().for_each(|warning| elaborator.scopes.reports.push(warning));
             (deck, elaborator.scopes.reports.finish())
         }
         Err(reports) => (None, reports.finish()),
@@ -554,18 +556,11 @@ fn known(
     circuit: &Circuit,
     derived: Vec<Derived>,
 ) -> (Vec<Derived>, Vec<String>) {
-    let zeros = |count: usize| vec![0.0; count];
-    let topology = &circuit.topology;
-    let (x, state, drives) =
-        (zeros(topology.unknowns.len()), zeros(topology.states), zeros(topology.drives));
-    let cx = EvalContext::of_result(&x, &state, &drives, None, &circuit.options);
     let (mut found, mut missing) = (Vec::new(), Vec::new());
+    let has = derived::quantities_of(circuit);
     let mut without: Option<Lacking> = None;
     for output in derived {
-        let is_missing = |wanted: &&DeviceQuantity| {
-            let DeviceQuantity { device, quantity } = wanted;
-            !circuit.batches.iter().any(|batch| batch.query(device, quantity, &cx).is_some())
-        };
+        let is_missing = |wanted: &&DeviceQuantity| !has(&wanted.device, &wanted.quantity);
         if let Some(DeviceQuantity { device, quantity }) =
             output.value.quantities().iter().find(is_missing)
         {

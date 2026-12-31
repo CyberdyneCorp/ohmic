@@ -179,7 +179,7 @@ plot before it and the [quality](analyses.md#shooting) in the one after it: `pss
 
 `@r1[resistance]` or `@m1[gm]` gives a quantity of a device at the last point of the last analysis.
 After `save all @m1[gm]` it has a value at every point, also in sweeps of a source or the temperature.
-`.save @m1[gm]` in the netlist does the same. `@v1[pulse]` gives the numbers of a waveform, and `@nm[vto]` those that
+`.save @m1[gm]` in the netlist does the same. In `ac`, `noise` and `disto` it is the value at the operating point. `@v1[pulse]` gives the numbers of a waveform, and `@nm[vto]` those that
 the netlist gives to a model.
 
 ## Expressions

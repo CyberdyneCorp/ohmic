@@ -27,6 +27,8 @@ the crates. All crates have the same version.
 - Schematics of KiCad: the warning `W1504` came for nets with two names that KiCad connects as they are drawn: where all global names of a net meet in one place, as with `VCC` tied to
   `+3V3`, and for a second name below the sheet where a bus brings in the net. A demo of KiCad had seven of these warnings and has none now.
 - Python: the package names all crates that it contains with their licences. `memchr`, `zmij`, `serde_json`, `serde_core` and `itoa` were missing.
+- `.save @r1[i]`, or `v`, `p` or `q` of an element with two terminals, with `.ac`, `.noise` or `.disto` gives the warning `W0710`: the results have its value at the operating point, often 0,
+  and no small signal.
 
 ## 0.3.0
 
