@@ -182,6 +182,7 @@ pub fn set_threads(jobs: usize) -> SimResult<()> {
 pub(crate) fn execute(
     points: &[Variation],
     settings: &BatchSettings<'_>,
+    #[cfg_attr(target_family = "wasm", expect(unused_variables, reason = "there is one thread"))]
     on_this_thread: bool,
     work: impl Fn(usize, &Variation) -> PointOutcome + Sync,
     mut deliver: impl FnMut(PointOutcome) -> SimResult<()>,
