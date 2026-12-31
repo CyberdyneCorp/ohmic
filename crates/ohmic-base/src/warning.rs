@@ -226,6 +226,38 @@ fn quoted(names: &[String]) -> String {
     names.iter().map(|name| format!("`{name}`")).collect::<Vec<_>>().join(", ")
 }
 
+impl SimWarning {
+    /// The message of a warning that names nothing. The others have none here.
+    const fn fixed(&self) -> &'static str {
+        match self {
+            Self::NotShooting => {
+                "transmission lines and delays need harmonic balance, which is used here: the time \
+                 to settle, initial values and the tolerance do not count, and nothing is known \
+                 about the stability of the state"
+            }
+            Self::WideLine => {
+                "flicker noise makes the spectral line of the oscillator wider than the smallest \
+                 offsets; the phase noise there is wrong, and holds only well beyond the line"
+            }
+            Self::BesidePhase => {
+                "at the larger offsets the phase does not explain the noise of this oscillator: \
+                 noise of the amplitude and of what follows the oscillator is left out. The value \
+                 `limit` of `pnoiseinfo` is the last offset without this"
+            }
+            Self::UnstableRest => {
+                "nothing moves, but the operating point is not stable: a real circuit would leave \
+                 it at the smallest disturbance. Start an oscillator or a latch with `.ic`"
+            }
+            Self::ImprecisePoles => {
+                "poles and zeros at low frequencies may be wrong: a leakage or a small \
+                 capacitance that holds a node is lost to rounding beside a small resistance; \
+                 leave that resistance out, or use `.ac`"
+            }
+            _ => "",
+        }
+    }
+}
+
 impl fmt::Display for SimWarning {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -299,29 +331,11 @@ impl fmt::Display for SimWarning {
             Self::Model { instance, message } | Self::Failure { instance, message } => {
                 write!(f, "`{instance}`: {message}")
             }
-            Self::NotShooting => f.write_str(
-                "transmission lines and delays need harmonic balance, which is used here: the time \
-                 to settle, initial values and the tolerance do not count, and nothing is known \
-                 about the stability of the state",
-            ),
-            Self::WideLine => f.write_str(
-                "flicker noise makes the spectral line of the oscillator wider than the smallest \
-                 offsets; the phase noise there is wrong, and holds only well beyond the line",
-            ),
-            Self::BesidePhase => f.write_str(
-                "at the larger offsets the phase does not explain the noise of this oscillator: \
-                 noise of the amplitude and of what follows the oscillator is left out. The value \
-                 `limit` of `pnoiseinfo` is the last offset without this",
-            ),
-            Self::UnstableRest => f.write_str(
-                "nothing moves, but the operating point is not stable: a real circuit would leave \
-                 it at the smallest disturbance. Start an oscillator or a latch with `.ic`",
-            ),
-            Self::ImprecisePoles => f.write_str(
-                "poles and zeros at low frequencies may be wrong: a leakage or a small \
-                 capacitance that holds a node is lost to rounding beside a small resistance; \
-                 leave that resistance out, or use `.ac`",
-            ),
+            Self::NotShooting
+            | Self::WideLine
+            | Self::BesidePhase
+            | Self::UnstableRest
+            | Self::ImprecisePoles => f.write_str(self.fixed()),
         }
     }
 }
