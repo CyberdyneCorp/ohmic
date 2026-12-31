@@ -202,12 +202,12 @@ connectrules low_voltage;
 endconnectrules
 ```
 
-- The first rule fits whose directions and disciplines are those of the place. If none does, that is an error. A rule can give other disciplines:
+- The first rule fits whose directions and disciplines are those of the place. If none does, that is an error, and if a later one with another module does as well, a warning. A rule can give other disciplines:
   `connect to_analog input logic18, output electrical;`.
 - `merged`, which is the default, places one module for all digital ports of one kind at a net. `split` places one for each. Here two inputs at a net load
   it once with `merged`. A net that is driven from both sides always gets one module for each port.
 - `connect a, b resolveto c;` chooses the discipline of a net where several meet, and `resolveto exclude` forbids it. If several rules fit, the first
-  counts, without a warning.
+  counts, with a warning if they say different things.
 - The rules hold inside the module that the netlist places. Its own digital ports keep the bridges of the netlist, as SPICE nodes have no discipline.
 
 ## Nets with real numbers

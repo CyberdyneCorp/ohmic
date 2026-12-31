@@ -72,7 +72,10 @@ impl<'a> Elaborator<'a> {
         match &found[..] {
             [] => Ok(None),
             [one] => Ok(Some(one.clone())),
-            _ => self.resolved(&found, name, place).map(Some),
+            _ => {
+                self.warn_of_rules(&found, name, place);
+                self.resolved(&found, name, place).map(Some)
+            }
         }
     }
 
@@ -95,14 +98,34 @@ impl<'a> Elaborator<'a> {
         ports
     }
 
-    /// The discipline for a net where several meet, from `connect a, b resolveto c;`.
-    fn resolved(&mut self, found: &[Arc<str>], name: &str, place: Place) -> Checked<Arc<str>> {
+    /// The rules `connect a, b resolveto c;` for these disciplines. Those with no others go first.
+    fn resolving(&self, found: &[Arc<str>]) -> Vec<&'a crate::tree::Resolve> {
+        let around = self.around;
         let has_all = |rule: &&crate::tree::Resolve| {
             found.iter().all(|discipline| rule.disciplines.contains(discipline))
         };
-        let rules = || self.around.resolves.iter().filter(has_all);
-        let exact = rules().find(|rule| rule.disciplines.len() == found.len());
-        let result = exact.or_else(|| rules().next()).and_then(|rule| rule.to.clone());
+        let mut rules: Vec<_> = around.resolves.iter().filter(has_all).collect();
+        let is_exact = |rule: &crate::tree::Resolve| rule.disciplines.len() == found.len();
+        if rules.iter().any(|rule| is_exact(rule)) {
+            rules.retain(|rule| is_exact(rule));
+        }
+        rules
+    }
+
+    fn warn_of_rules(&mut self, found: &[Arc<str>], name: &str, place: Place) {
+        let rules = self.resolving(found);
+        if rules.iter().any(|rule| rule.to != rules[0].to) {
+            let all = found.join("` and `");
+            self.warn(
+                place,
+                format!("several rules resolve `{all}` at `{name}`; the first counts"),
+            );
+        }
+    }
+
+    /// The discipline for a net where several meet.
+    fn resolved(&mut self, found: &[Arc<str>], name: &str, place: Place) -> Checked<Arc<str>> {
+        let result = self.resolving(found).first().and_then(|rule| rule.to.clone());
         result.ok_or_else(|| {
             let message = format!("the disciplines `{}` meet at `{name}`", found.join("` and `"));
             Problem::error(code::WRONG_TYPE, place, message)

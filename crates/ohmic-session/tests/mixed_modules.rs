@@ -396,6 +396,34 @@ endmodule";
         .replace(", volts resolveto electrical", " volts resolveto exclude");
     let found = problems_of(&load(&wrong, format!("t\n{deck}\n.end\n")).1);
     assert!(found[0].contains("`electrical` and `volts` meet at `middle`"), "{found:?}");
+    // A later rule for the same place gets a warning, unless it has the same module.
+    let twice = |module: &str| {
+        let rule = format!(
+            "connect drive #(1) input low, output electrical;\n    connect {module} input low, output electrical;"
+        );
+        let again = "connectmodule again(d, a); input d; output a; logic d; electrical a;\n    analog V(a) <+ 0;\nendmodule\nconnectrules";
+        let files = own
+            .replace("LOW", "low")
+            .replace("connect drive #(1) input low, output electrical;", &rule)
+            .replacen("connectrules", again, 1);
+        problems_of(&load(&files, format!("t\n{deck}\n.end\n")).1)
+    };
+    assert!(twice("drive").is_empty());
+    let found = twice("again");
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].contains("the rules for `drive` and `again` both fit at `i1.y`"), "{found:?}");
+    // Without a second rule that says something else, nothing is ambiguous.
+    let right = own.replace("LOW", "low");
+    let warnings = |rule: &str| {
+        let more =
+            format!("volts resolveto electrical;\n    connect electrical, volts resolveto {rule};");
+        let files = right.replace("volts resolveto electrical;", &more);
+        problems_of(&load(&files, format!("t\n{deck}\n.end\n")).1)
+    };
+    assert!(warnings("electrical").is_empty());
+    let found = warnings("volts");
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].contains("several rules resolve `electrical` and `volts`"), "{found:?}");
     let none = own.replace("LOW", "logic");
     let found = problems_of(&load(&none, format!("t\n{deck}\n.end\n")).1);
     assert!(found[0].contains("joins `logic` and `electrical` at `i1.y`"), "{found:?}");
