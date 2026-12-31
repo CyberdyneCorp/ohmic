@@ -1286,22 +1286,23 @@ def options(args):
         return result
 
     laid = run("laid", spef)
+    start = check_registers(args, "Ohmic", laid, parts)
     print("OpenRCX writes one value for each part, so three are made of it: 0.8, 1 and 1.2 times as much")
     three = rewritten(folder / "three.spef", spef, scaled(0.8, 1, 1.2))
     for corner, factor in (("min", 0.8), ("typ", 1), ("max", 1.2)):
         plain = rewritten(folder / f"{corner}.spef", spef, scaled(factor))
         ours = run(f"corner_{corner}", three)
-        compare_edges(f"corner={corner} against a file with these values", ours, run(f"plain_{corner}", plain))
-        compare_edges(f"corner={corner} against the file of OpenRCX", ours, laid)
+        compare_edges(f"corner={corner} against a file with these values", ours, run(f"plain_{corner}", plain), start)
+        compare_edges(f"corner={corner} against the file of OpenRCX", ours, laid, start)
     grounded = rewritten(folder / "grounded.spef", spef, to_ground(spef))
-    compare_edges("coupling to ground instead of the other net", run("grounded", grounded), laid)
+    compare_edges("coupling to ground instead of the other net", run("grounded", grounded), laid, start)
     # Nodes that are saved stay, so save only those with the names of nets, and keep each segment.
     single = args.work / "layout/single.spef"
     segments = run("segments", single, pins=False)
     for frequency, error in (("20g", 0.05), ("100g", 0.05), ("20g", 0.5)):
         name = f"rcfreq_{frequency}_{error}"
         reduced = run(name, single, [f".option rcfreq={frequency} rcerror={error}"], pins=False)
-        compare_edges(f"rcfreq={frequency} rcerror={error} against all parts", reduced, segments)
+        compare_edges(f"rcfreq={frequency} rcerror={error} against all parts", reduced, segments, start)
 
 
 def main():
