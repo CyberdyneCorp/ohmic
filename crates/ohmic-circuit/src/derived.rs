@@ -146,8 +146,13 @@ pub(crate) fn quantities_of(circuit: &Circuit) -> impl Fn(&str, &str) -> bool {
 /// small signal there. `@m1[id]` gets none: ngspice has the same value for transistors and diodes,
 /// but nothing for these elements.
 pub(crate) fn value_at_rest(deck: &Deck) -> Option<Diagnostic> {
-    let is_small = |analysis: &&AnalysisSpec| matches!(analysis.name(), "ac" | "noise" | "disto");
-    let analysis = deck.analyses.iter().find(is_small)?.name();
+    let is_small = |name: &&str| matches!(*name, "ac" | "noise" | "disto");
+    let mut analyses = deck.analyses.iter().map(AnalysisSpec::name).filter(is_small);
+    analyses.find_map(|analysis| at_rest_in(deck, analysis))
+}
+
+/// The same for the results of one analysis.
+fn at_rest_in(deck: &Deck, analysis: &str) -> Option<Diagnostic> {
     let has = quantities_of(&deck.circuit);
     let follows = |wanted: &&DeviceQuantity| {
         // Only elements with two terminals have a voltage.

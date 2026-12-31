@@ -504,6 +504,9 @@ fn a_value_at_rest_is_no_small_signal() {
     assert_eq!(found(".ac lin 1 1 1\n.print ac @v1[p]"), warned("@v1[p]"));
     assert_eq!(found(".noise v(b) v1 lin 1 1 1\n.save @r1[i]"), warned("@r1[i]"));
     assert_eq!(found(".disto lin 1 1 1\n.save @c1[q]"), warned("@c1[q]"));
+    // Each analysis counts, not only the first one.
+    let both = ".ac lin 1 1 1\n.noise v(b) v1 lin 1 1 1\n.print ac v(b)\n.print noise @r1[i]";
+    assert_eq!(found(both), warned("@r1[i]"));
     let right = [
         ".ac lin 1 1 1\n.save @d1[id] @r1[r] i(r1)",
         ".ac lin 1 1 1\n.option savecurrents",
