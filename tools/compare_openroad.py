@@ -1179,6 +1179,8 @@ def power(args):
     write_vcd(args, vcd, laid, parts)
     print(f"transistors: {supply_power(args, laid) * 1e6:.2f} uW")
     for name, library in (("shipped", shipped), ("ohmic", args.work / "ohmic.lib")):
+        if not library.exists():
+            continue
         folder = timing(args, f"power_{name}", library, spef, vcd)
         print(f"{name}, in uW: internal, switching, leakage, total")
         for group, numbers in read_power(folder / f"power_{name}.power").items():
