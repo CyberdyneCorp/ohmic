@@ -25,6 +25,7 @@ const C_FLAGS: [&str; 8] = [
 ];
 const CPP_FLAGS: [&str; 7] =
     ["-std=c++20", "-Wall", "-Wextra", "-Wpedantic", "-Wconversion", "-Wshadow", "-Werror"];
+#[cfg(target_os = "linux")]
 const SANITIZERS: [&str; 3] = ["-g", "-fsanitize=address,undefined", "-fno-sanitize-recover=all"];
 const EXAMPLES: [&str; 5] =
     ["rc_filter.c", "sweep.cpp", "control_loop.c", "errors.c", "threads.cpp"];
