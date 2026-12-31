@@ -164,7 +164,7 @@ fn run_together(
     if has_threads {
         awake.par_chunks_mut(batch.at_once()).for_each(evaluate);
     } else {
-        awake.chunks_mut(batch.at_once()).for_each(evaluate);
+        evaluate(&mut awake);
     }
     awake.len()
 }
