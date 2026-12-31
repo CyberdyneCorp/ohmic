@@ -3,6 +3,21 @@
 Versions follow [semantic versioning](https://semver.org). Before 1.0 a change of the second number, as from 0.1 to 0.2, may break programs that use
 the crates. All crates have the same version.
 
+## Unreleased
+
+### Changed
+
+- Large circuits need less memory: 100,000 elements of a layout 144 MiB and not 225 MiB, about as much as in ngspice with KLU. See
+  [the measurements](docs/performance.md#large-circuits). The results have the same bits.
+- `ohmic run` with `.save` or `.print` needs no second copy of the columns that it writes.
+- For programs in Rust: `Deck::main` is a `MainElements`, whose `iter()` gives each `MainElement`, and not a `Vec`. `SourceFile::text` is an `Arc<str>` and not a `String`.
+  In a syntax tree, `Arg::Group` holds a `Box`, `Arg::Assign` a `Box` with the name, and `Statement::Element` an `Arc`. `Arg::first_word` finds the word that an argument begins with.
+
+### Added
+
+- For programs in Rust: `ohmic_session::select_from` keeps the saved signals of a table that it takes, and moves its columns. `select` copies them. `ohmic_results::kept_signals` says
+  which signals a `FilterSink` lets through.
+
 ## 0.3.0
 
 For boards, chips and RF: schematics of KiCad without an export, differential pins of IBIS files, modulated signals and load-pull with two tones, and extracted
