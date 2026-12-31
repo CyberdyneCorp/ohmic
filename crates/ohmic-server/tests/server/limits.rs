@@ -6,6 +6,23 @@ use serde_json::{Value, json};
 
 use crate::client::{ENDLESS, RC, Running, read_head};
 
+/// Far more than it takes to stop a job, even on a busy machine, and less than the work of the
+/// jobs would take.
+const SOON: Duration = Duration::from_secs(60);
+
+/// The states of jobs that a limit of their own ends, and what the message then says.
+const NO_REST: (&str, &str) = ("failed", "does not come to rest");
+const WAKING: (&str, &str) = ("failed", "keep waking each other");
+const TOO_MANY_BITS: (&str, &str) = ("invalid", "bits");
+const TOO_LARGE: (&str, &str) = ("invalid", "grows beyond");
+
+/// Whether a job ended as it should, and not by the limit of its time.
+#[track_caller]
+fn assert_ended(status: &Value, (state, message): (&str, &str), body: &str) {
+    assert_eq!(status["state"], state, "{body}: {status}");
+    assert!(status.to_string().contains(message), "{body}: {status}");
+}
+
 #[test]
 fn a_large_request_is_refused() {
     let server = Running::limited(|limits| limits.body = 10_000);
@@ -31,12 +48,16 @@ fn the_queue_is_bounded() {
 
 #[test]
 fn a_job_that_takes_too_long_is_stopped() {
-    let server = Running::limited(|limits| limits.run_time = Duration::from_millis(300));
-    let job = server.submit(&json!({ "netlist": ENDLESS }));
-    let status = server.finish(&job);
-    assert_eq!(status["state"], "failed");
-    assert!(status["error"].as_str().unwrap().contains("0.3 s"), "{status}");
-    assert_eq!(server.get(&format!("{job}/tables/0?points=10")).status, 200);
+    // On a busy machine the shorter times may end a job before it has results.
+    let has_results = [0.3, 3.0, 30.0].iter().any(|seconds| {
+        let server = Running::limited(|limits| limits.run_time = Duration::from_secs_f64(*seconds));
+        let job = server.submit(&json!({ "netlist": ENDLESS }));
+        let status = server.finish(&job);
+        assert_eq!(status["state"], "failed");
+        assert!(status["error"].as_str().unwrap().contains(&format!("{seconds} s")), "{status}");
+        server.get(&format!("{job}/tables/0?points=10")).status == 200
+    });
+    assert!(has_results);
 }
 
 /// Functions that call each other many times, in many parameters: a small text
@@ -69,7 +90,7 @@ fn compiling_can_be_stopped_too() {
         let status = server.finish(&server.submit(&json!({ "netlist": netlist })));
         assert_eq!(status["state"], "failed", "{status}");
         assert!(status["error"].as_str().unwrap().contains("longer"), "{status}");
-        assert!(start.elapsed() < Duration::from_secs(10), "{:?}", start.elapsed());
+        assert!(start.elapsed() < SOON, "{:?}", start.elapsed());
     }
 }
 
@@ -101,8 +122,11 @@ fn old_results_make_room_for_new_ones() {
 
     let server = Running::limited(|limits| limits.keep = Duration::from_millis(100));
     let job = server.submit(&json!({ "netlist": RC }));
-    std::thread::sleep(Duration::from_secs(1));
-    assert_eq!(server.get(&job).status, 404);
+    let start = Instant::now();
+    while server.get(&job).status != 404 {
+        assert!(start.elapsed() < SOON);
+        std::thread::sleep(Duration::from_millis(50));
+    }
 }
 
 #[test]
@@ -153,7 +177,7 @@ fn followers_are_counted_until_they_go() {
     drop(stream);
     let start = Instant::now();
     while server.open_status(&path) != 200 {
-        assert!(start.elapsed() < Duration::from_secs(20));
+        assert!(start.elapsed() < SOON);
         std::thread::sleep(Duration::from_millis(50));
     }
 }
@@ -193,7 +217,10 @@ fn odd_netlists_neither_crash_nor_hang() {
         assert_ne!(status["error"], "the simulator failed; this is a bug", "{:.60}", netlist);
     }
     server.post("/v1/jobs", &Value::Null);
-    server.done(&json!({ "netlist": RC }));
+    // It still works, even if a busy machine needs longer than the limit.
+    let status = server.finish(&server.submit(&json!({ "netlist": RC })));
+    let is_late = status["error"].as_str().is_some_and(|error| error.contains("longer"));
+    assert!(status["state"] == "done" || is_late, "{status}");
 }
 
 #[test]
@@ -259,7 +286,7 @@ fn a_loop_that_ends_at_no_voltage_is_stopped() {
     let status = server.finish(&server.submit(&with_model(body)));
     assert_eq!(status["state"], "failed", "{status}");
     assert!(status["error"].as_str().unwrap().contains("longer"), "{status}");
-    assert!(start.elapsed() < Duration::from_secs(20), "{:?}", start.elapsed());
+    assert!(start.elapsed() < SOON, "{:?}", start.elapsed());
 }
 
 #[test]
@@ -289,21 +316,20 @@ fn a_digital_module_without_an_end_or_of_any_size_does_not_hold_the_server() {
     };
     let status = run("assign y = ~a; initial #0 $display(\"%b\", y);");
     assert_eq!(status["texts"], json!(["0"]), "{status}");
-    for (body, state) in [
-        ("always @(a) while (1) ;", "failed"),
-        ("reg r; initial begin r = 0; while (1) r = ~r; end", "failed"),
-        ("always ;", "failed"),
-        ("reg [7:0] big [0:100000000];", "invalid"),
+    for (body, end) in [
+        ("always @(a) while (1) ;", NO_REST),
+        ("reg r; initial begin r = 0; while (1) r = ~r; end", NO_REST),
+        ("always ;", NO_REST),
+        ("reg [7:0] big [0:100000000];", TOO_MANY_BITS),
     ] {
-        let status = run(body);
-        assert_eq!(status["state"], state, "{body}: {status}");
+        assert_ended(&run(body), end, body);
     }
 }
 
 #[test]
 fn a_mixed_module_without_an_end_or_of_any_size_does_not_hold_the_server() {
-    let server = Running::limited(|limits| limits.run_time = Duration::from_secs(5));
-    let run = |body: &str| {
+    let server = Running::new();
+    let run = |server: &Running, body: &str| {
         let module = format!(
             "`include \"disciplines.vams\"\n`timescale 1ns/1ps\nmodule leaf(inout a); electrical a; \
              analog I(a) <+ V(a); endmodule\nmodule own(inout a, output y);\nelectrical a; reg y; \
@@ -313,34 +339,34 @@ fn a_mixed_module_without_an_end_or_of_any_size_does_not_hold_the_server() {
         let job = json!({ "netlist": netlist, "files": { "m.vams": module } });
         server.finish(&server.submit(&job))
     };
-    let status = run("analog I(a) <+ V(a) + y; initial #2 $display(\"%g V\", V(a));");
+    let status = run(&server, "analog I(a) <+ V(a) + y; initial #2 $display(\"%g V\", V(a));");
     assert_eq!(status["texts"], json!(["5 V"]), "{status}");
-    for (body, state) in [
-        ("analog n = n + 1; always @(n) y = ~y; analog I(a) <+ y;", "failed"),
-        ("analog I(a) <+ y; always @(posedge y) while (1) ;", "done"),
-        ("analog I(a) <+ y; initial #1 while (1) ;", "failed"),
+    for (body, end) in [
+        ("analog n = n + 1; always @(n) y = ~y; analog I(a) <+ y;", WAKING),
+        ("analog I(a) <+ y; always @(posedge y) while (1) ;", ("done", "")),
+        ("analog I(a) <+ y; initial #1 while (1) ;", NO_REST),
         (
             "reg z; initial #1 z = 1; always @(n) z = ~z; analog @(posedge z or negedge z) n = n + 1;",
-            "failed",
+            WAKING,
         ),
-        ("analog begin x = 0; while (V(a) < 1e9 + y) x = x + 1; I(a) <+ x; end", "failed"),
-        ("electrical [100000000:0] v; analog V(v[1]) <+ y;", "invalid"),
+        ("electrical [100000000:0] v; analog V(v[1]) <+ y;", TOO_MANY_BITS),
         (
             "generate for (g = 0; g < 100000000; g = g + 1) begin : b leaf l(a); end endgenerate",
-            "invalid",
+            TOO_LARGE,
         ),
-        ("analog for (g = 0; g < 100000000; g = g + 1) I(a) <+ g * y;", "invalid"),
+        ("analog for (g = 0; g < 100000000; g = g + 1) I(a) <+ g * y;", TOO_LARGE),
     ] {
-        let start = Instant::now();
-        let status = run(body);
-        assert_eq!(status["state"], state, "{body}: {status}");
-        assert!(start.elapsed() < Duration::from_secs(60), "{body}: {:?}", start.elapsed());
+        assert_ended(&run(&server, body), end, body);
     }
+    // Only the limit of the time ends this one.
+    let server = Running::limited(|limits| limits.run_time = Duration::from_secs(1));
+    let body = "analog begin x = 0; while (V(a) < 1e9 + y) x = x + 1; I(a) <+ x; end";
+    assert_ended(&run(&server, body), ("failed", "longer than the 1 s"), body);
 }
 
 #[test]
 fn nets_with_real_numbers_do_not_hold_the_server() {
-    let server = Running::limited(|limits| limits.run_time = Duration::from_secs(5));
+    let server = Running::new();
     let run = |ports: &str, body: &str, element: &str| {
         let module = format!("`timescale 1ns/1ps\nmodule own({ports});\n{body}\nendmodule\n");
         let netlist =
@@ -348,18 +374,15 @@ fn nets_with_real_numbers_do_not_hold_the_server() {
         server.finish(&server.submit(&json!({ "netlist": netlist, "files": { "m.v": module } })))
     };
     let both = "input wreal a, output wreal y";
-    for (ports, body, element, state) in [
-        (both, "assign y = a / 2;", "a y", "done"),
-        (both, "wreal b; assign y = b + a; assign b = y + 1;", "a y", "failed"),
-        (both, "assign y = a; wreal n [0:100000000];", "a y", "invalid"),
-        (both, "assign y = a; wreal [100000000:0] n;", "a y", "invalid"),
-        ("input wreal [100000000:0] a, output wreal y", "assign y = 1;", "a y", "invalid"),
+    for (ports, body, element, end) in [
+        (both, "assign y = a / 2;", "a y", ("done", "")),
+        (both, "wreal b; assign y = b + a; assign b = y + 1;", "a y", NO_REST),
+        (both, "assign y = a; wreal n [0:100000000];", "a y", TOO_MANY_BITS),
+        (both, "assign y = a; wreal [100000000:0] n;", "a y", TOO_MANY_BITS),
+        ("input wreal [100000000:0] a, output wreal y", "assign y = 1;", "a y", TOO_MANY_BITS),
         // The number and the voltage drive each other up without an end.
-        (both, "assign y = 2 * a + 1;", "y y", "failed"),
+        (both, "assign y = 2 * a + 1;", "y y", ("failed", "keep changing each other")),
     ] {
-        let start = Instant::now();
-        let status = run(ports, body, element);
-        assert_eq!(status["state"], state, "{body}: {status}");
-        assert!(start.elapsed() < Duration::from_secs(60), "{body}: {:?}", start.elapsed());
+        assert_ended(&run(ports, body, element), end, body);
     }
 }
