@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Take a counter through OpenROAD and compare its layout, timing and power with Ohmic.
+"""Take designs through OpenROAD and compare their layouts, timing and power with Ohmic.
+
+The designs are in `openroad_designs.py`: a counter of 75 cells, and others of up to some thousand.
 
 The tools and the cells of the platforms come from the official Docker image of
 OpenROAD-flow-scripts. Containers have no network, and files go in and out as a
@@ -11,8 +13,12 @@ with NGSPICE or have it on PATH.
     nets      `.parasitics` with the file of OpenRCX: messages, and the capacitance and
               resistances of each net
     characterize  a Liberty file from `ohmic characterize` for the cells of the design and others
-    delays    the counter with transistors and wires, against the paths of OpenSTA with the
-              shipped library and with that of Ohmic
+    registers the design with transistors and wires: the flip-flops and outputs after each clock
+              period against the Verilog source in Icarus Verilog, and the edges against ngspice
+    trace     the paths that end last in that simulation, against the same paths in OpenSTA
+    delays    all paths of the counter that switch alone, against the paths of OpenSTA with the
+              shipped library and with that of Ohmic, with and without wires
+    corners   slow, typical and fast transistors with their temperature and supply, and other wires
     options   corners of the file, coupling, `rcfreq` and `rcerror`
     power     the same for the power, with the edges of the simulation as activity
     library   the whole flow once more with the library of Ohmic
@@ -26,32 +32,43 @@ import io
 import json
 import os
 import re
+import resource
 import shutil
 import statistics
 import subprocess
 import sys
 import tarfile
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from compare_ngspice import read_plots
+from openroad_designs import BENCHES, FIRST, expected, port_kind, register, samples, waves_of_inputs
 
 IMAGE = "openroad/orfs:26Q4-928-ge6d1da77a"
 FLOW = "/OpenROAD-flow-scripts/flow"
 SCRIPTS = Path(__file__).parent / "openroad"
-PERIOD, EDGE, INPUT_DELAY = 2e-9, 0.05e-9, 0.4e-9  # as in constraint.sdc
-LOAD = 10e-15
+EDGE, LOAD = 0.05e-9, 10e-15  # as in constraint.sdc
+MEMORY = 20 << 30  # for each simulation
+
+
+@dataclass(frozen=True)
+class Corner:
+    section: str  # of the library with the models
+    celsius: float
+    supply: float
+    stretch: float = 1.0  # of the clock period
+    wires: str = "typ"  # which of three values: the image has one, and the others are made from it
 
 
 @dataclass(frozen=True)
 class Platform:
     name: str
     library: str  # the Liberty file, below the folder of the platform
-    supply: float
+    corners: dict
     pins: dict  # what the supply pins of the cells are connected with
     energy: str
-    models: str  # statements for the netlist, with {models}
+    models: str  # statements for the netlist, with {models} and {section}
     ngspice: tuple  # what to replace in them for ngspice, and by what
     spare: tuple  # cells that the flow wants beside those of the design
     fast: float  # a clock period in ns that needs larger cells
@@ -62,10 +79,14 @@ PLATFORMS = {
     "sky130hd": Platform(
         "sky130hd",
         "lib/sky130_fd_sc_hd__tt_025C_1v80.lib",
-        1.8,
+        {
+            "slow": Corner("ss", 100, 1.6, 2.5, "max"),
+            "typical": Corner("tt", 25, 1.8),
+            "fast": Corner("ff", -40, 1.95, 1, "min"),
+        },
         {"VPWR": "VDD", "VPB": "VDD", "VGND": "VSS", "VNB": "VSS"},
         "both",
-        '.lib "{models}/sky130.lib.spice" tt',
+        '.lib "{models}/sky130.lib.spice" {section}',
         ("", ""),
         tuple(
             f"sky130_fd_sc_hd__{name}"
@@ -78,10 +99,14 @@ PLATFORMS = {
     "ihp-sg13g2": Platform(
         "ihp-sg13g2",
         "lib/sg13g2_stdcell_typ_1p20V_25C.lib",
-        1.2,
+        {
+            "slow": Corner("mos_ss", 125, 1.08, 2.5, "max"),
+            "typical": Corner("mos_tt", 25, 1.2),
+            "fast": Corner("mos_ff", -40, 1.32, 1, "min"),
+        },
         {"VDD": "VDD", "VSS": "VSS"},
         "rise",
-        '.hdl "{models}/../../verilog-a/psp103/psp103.va"\n.lib "{models}/cornerMOSlv.lib" mos_tt',
+        '.hdl "{models}/../../verilog-a/psp103/psp103.va"\n.lib "{models}/cornerMOSlv.lib" {section}',
         (r'\.hdl "(.*)/models/.*', r".control\npre_osdi \1/osdi/psp103.osdi\n.endc"),
         tuple(
             f"sg13g2_{name}"
@@ -138,31 +163,33 @@ def openroad(script, variables):
 
 def flow(args, out, library=None, period=None):
     """From the source to the finished layout, perhaps with another library and clock."""
-    platform = args.platform
-    config = out / "config.mk"
+    platform, bench = args.platform, args.bench
     out.mkdir(parents=True, exist_ok=True)
+    folder = f"{FLOW}/designs/src" if bench.in_image else "/work"
+    sources = " ".join(f"{folder}/{name}" for name in bench.sources)
     text = (
-        f"export DESIGN_NAME = counter\nexport PLATFORM = {platform.name}\n"
-        "export VERILOG_FILES = /work/counter.v\nexport SDC_FILE = /work/constraint.sdc\n"
-        f"export CORE_UTILIZATION = {platform.utilization}\n"
+        f"export DESIGN_NAME = {bench.name}\nexport PLATFORM = {platform.name}\n"
+        f"export VERILOG_FILES = {sources}\nexport SDC_FILE = /work/constraint.sdc\n"
+        f"export CORE_UTILIZATION = {bench.utilization or platform.utilization}\n"
     )
-    files = {name: SCRIPTS / name for name in ("counter.v", "constraint.sdc")}
+    files = {} if bench.in_image else {name: SCRIPTS / name for name in bench.sources}
     if library:
         files["ohmic.lib"] = library
         text += "export LIB_FILES = /work/ohmic.lib\n"
-    config.write_text(text)
-    if period:
-        constraint = (SCRIPTS / "constraint.sdc").read_text()
-        files["constraint.sdc"] = out / "constraint.sdc"
-        files["constraint.sdc"].write_text(constraint.replace("-period 2.0", f"-period {period}"))
-    results = f"/work/run/results/{platform.name}/counter/base"
+    files |= {name: out / name for name in ("config.mk", "constraint.sdc")}
+    files["config.mk"].write_text(text)
+    names = f"set design {bench.name}\nset period {period or bench.periods[platform.name]}\n"
+    files["constraint.sdc"].write_text(names + (SCRIPTS / "constraint.sdc").read_text())
+    results = f"/work/run/results/{platform.name}/{bench.name}/base"
     script = (
+        f"mkdir -p /work/out/source && cp {sources} /work/out/source\n"
         f"cd {FLOW} && make DESIGN_CONFIG=/work/config.mk WORK_HOME=/work/run NUM_CORES=4 finish "
         f"{results}/6_final.cdl; status=$?\n"
-        f"cp {results}/6_final.* {results}/1_synth.v /work/out; cp -r /work/run/reports/{platform.name}/counter/base "
-        f"/work/out/reports; cp -r /work/run/logs/{platform.name}/counter/base /work/out/logs; [ $status = 0 ]"
+        f"cp {results}/6_final.* {results}/1_synth.v /work/out; "
+        f"cp -r /work/run/reports/{platform.name}/{bench.name}/base /work/out/reports; "
+        f"cp -r /work/run/logs/{platform.name}/{bench.name}/base /work/out/logs; [ $status = 0 ]"
     )
-    return in_container({**files, "config.mk": config}, script, out, out / "flow.log")
+    return in_container(files, script, out, out / "flow.log", minutes=60)
 
 
 def layout(args):
@@ -202,6 +229,13 @@ def statements(path):
 class Design:
     ports: list
     cells: dict = field(default_factory=dict)  # instance: (kind, {pin: net})
+    spelled: dict = field(default_factory=dict)  # the nets with the backslashes of the netlist
+
+    def flip_flops(self):
+        """(cell, register of the source, pin D, pin Q) of each."""
+        for cell, (_, pins) in self.cells.items():
+            if register(cell) and "Q" in pins:
+                yield cell, register(cell), f"{cell}:D", f"{cell}:Q"
 
 
 def read_ports(path):
@@ -225,7 +259,10 @@ def read_design(args):
         words = line.replace("\\", "").split()
         if words[0].upper() == ".SUBCKT":
             design = Design(words[2:])
-        elif words[0][0] == "X" and set(ports[words[-1]]) - supplies:
+        design.spelled |= dict(zip(words, line.split()))
+        if words[0][0] != "X":
+            continue
+        if set(ports[words[-1]]) - supplies:
             pins = ports[words[-1]]
             if len(pins) != len(words) - 2:
                 sys.exit(f"{words[0]} has {len(words) - 2} pins, and {words[-1]} has {len(pins)}")
@@ -273,28 +310,65 @@ def read_spef(path):
 # --- Simulations ------------------------------------------------------------
 
 
-def simulate(args, deck, text, program="ohmic", minutes=30):
+def limited(command, folder, minutes):
+    """Runs a program with bounds for its time and memory, and gives its result and what it took."""
+    before = resource.getrusage(resource.RUSAGE_CHILDREN)
+
+    def limit():
+        resource.setrlimit(resource.RLIMIT_AS, (MEMORY, MEMORY))
+        resource.setrlimit(resource.RLIMIT_CPU, (60 * minutes, 60 * minutes))
+
+    # `time` tells the memory of this program; `getrusage` has only the largest of all so far.
+    timed = ["/usr/bin/time", "-f", "peak memory %M kB", *command]
+    done = subprocess.run(timed, cwd=folder, capture_output=True, text=True, errors="replace", preexec_fn=limit)
+    after = resource.getrusage(resource.RUSAGE_CHILDREN)
+    seconds = after.ru_utime + after.ru_stime - before.ru_utime - before.ru_stime
+    peak = re.search(r"peak memory (\d+) kB", done.stderr)
+    load = os.getloadavg()[0]
+    return done, f"{seconds:.1f} s of processor time, {int(peak[1]) / 1024:.0f} MiB, load average {load:.1f}"
+
+
+def count_points(raw):
+    """Puts the number of points into a file that ngspice could not finish, and returns it."""
+    head, mark, numbers = (raw.read_bytes() if raw.exists() else b"").partition(b"Binary:\n")
+    variables = re.search(rb"No. Variables: (\d+)", head)
+    if not mark or not variables:
+        return 0
+    size = 8 * int(variables[1])
+    points = len(numbers) // size
+    head = re.sub(rb"(No. Points: )\d+ *", rb"\g<1>%d" % points, head)
+    raw.write_bytes(head + mark + numbers[: points * size])
+    return points
+
+
+def simulate(args, deck, text, program="ohmic", minutes=20):
     """Runs a deck and gives its messages and the signals of its first analysis."""
     folder = args.work / "decks"
     folder.mkdir(exist_ok=True)
+    deck = f"{deck}{args.suffix}"
     path, raw = folder / f"{deck}.cir", folder / f"{deck}.raw"
-    if args.reuse and raw.exists() and path.exists() and path.read_text() == text:
+    if program != "ohmic" and args.platform.ngspice[0]:
+        text = re.sub(*args.platform.ngspice, text)
+    if (args.reuse or path in args.done) and raw.exists() and path.exists() and path.read_text() == text:
         _, names, columns = next(iter(read_plots(raw)))
         return "", dict(zip(names, columns))
     path.write_text(text)
+    args.done.add(path)
     raw.unlink(missing_ok=True)
     if program == "ohmic":
         command = [args.ohmic, "run", path.name, "-o", raw.name]
     else:
-        path.write_text(re.sub(*args.platform.ngspice, text) if args.platform.ngspice[0] else text)
         command = [args.ngspice, "-b", "-r", raw.name, path.name]
-    done = subprocess.run(
-        command, cwd=folder, capture_output=True, text=True, errors="replace", timeout=60 * minutes
-    )
-    (folder / f"{deck}.log").write_text(done.stdout + done.stderr)
+    done, cost = limited(command, folder, minutes)
+    (folder / f"{deck}.log").write_text(done.stdout + done.stderr + cost + "\n")
+    if done.returncode and program != "ohmic" and count_points(raw):
+        print(f"  {deck}: stopped before its end")
+        done.returncode = 0
     if done.returncode or not raw.exists():
-        sys.exit(f"{program} failed on {path}:\n{done.stderr[-3000:]}")
+        raw.unlink(missing_ok=True)
+        sys.exit(f"{program} failed on {path} after {cost}:\n{done.stderr[-3000:]}")
     _, names, columns = next(iter(read_plots(raw)))
+    print(f"  {deck}: {cost}, {len(columns[0])} points")
     return done.stderr, dict(zip(names, columns))
 
 
@@ -328,9 +402,9 @@ def solve(net, currents):
 
 
 def wires_only(design, spef, nets, supplies, more):
-    """The counter with cells that only draw 1 uA from each signal pin, as the main circuit."""
+    """The design with cells that only draw 1 uA from each signal pin, as the main circuit."""
     kinds = {kind: list(pins) for kind, pins in design.cells.values()}
-    lines = ["* wires of the counter", f'.parasitics "{spef}"']
+    lines = ["* wires of the design", f'.parasitics "{spef}"']
     for kind, pins in kinds.items():
         sinks = [f"I{pin} {pin} 0 1u" for pin in pins if pin not in supplies]
         lines += [f".subckt {kind} {' '.join(pins)}", *sinks, ".ends"]
@@ -338,6 +412,9 @@ def wires_only(design, spef, nets, supplies, more):
         lines.append(f"X{name} {' '.join(pins.values())} {kind}")
     for index, net in enumerate(nets.values()):
         lines.append(f"V{index} {net.name} 0 0 ac {{sel == {index}}}")
+    connected = {net for _, pins in design.cells.values() for net in pins.values()}
+    alone = sorted(connected - set(nets) - {"VDD", "VSS"})  # outputs that nothing uses
+    lines += [f"Valone{index} {net} 0 0" for index, net in enumerate(alone)]
     return "\n".join([*lines, "Vdd vdd 0 0", "Vss vss 0 0", *more, ".end", ""])
 
 
@@ -346,26 +423,28 @@ def nets(args):
     for name in ("wires", "places", "single"):
         spef = args.work / f"layout/{name}.spef"
         parts = read_spef(spef)
-        lines = (args.work / f"layout/{name}.nets").read_text().splitlines()
+        lines = (args.work / f"layout/{name}.nets").read_text().replace("\\", "").splitlines()
         told = {words[0]: [float(word) for word in words[1:]] for words in map(str.split, lines)}
         count = len(parts)
         print(f"{name}: {count} nets, {sum(len(net.resistors) for net in parts.values())} resistors")
-        deck = wires_only(
-            design, spef, parts, supplies, [".param sel=0", f".step param sel 0 {count - 1} 1", ".ac lin 1 1k 1k"]
-        )
+        stride = max(1, count // 200)  # each net is an analysis of its own, so take some of many
+        steps = [".param sel=0", f".step param sel 0 {count - 1} {stride}", ".ac lin 1 1k 1k"]
+        steps += [f".save i(v{index})" for index in range(0, count, stride)]
+        deck = wires_only(design, spef, parts, supplies, steps)
         log, _ = simulate(args, f"nets_{name}_c", deck)
         for line in sorted(set(re.findall(r"^(?:warning|error).*", log, re.M))):
             print(f"  {line}")
         plots = list(read_plots(args.work / f"decks/nets_{name}_c.raw"))
         worst_c = worst_r = worst_v = (0.0, "")
-        for index, (net, plot) in enumerate(zip(parts.values(), plots, strict=True)):
+        chosen = list(enumerate(parts.values()))[::stride]
+        for (index, net), plot in zip(chosen, plots, strict=True):
             signals = dict(zip(plot[1], plot[2]))
             current = signals[f"i(v{index})"][0]
             farads = abs(current) / (2e3 * 3.141592653589793)
             ground, coupling, ohms = told[net.name]
             worst_c = max(worst_c, (abs(farads * 1e15 - ground - coupling), net.name))
             worst_r = max(worst_r, (abs(sum(r for *_, r in net.resistors) - ohms), net.name))
-        print(f"  capacitance against OpenROAD: at most {worst_c[0]:.2e} fF of difference, at {worst_c[1]}")
+        print(f"  capacitance of {len(chosen)} nets against OpenROAD: at most {worst_c[0]:.2e} fF of difference, at {worst_c[1]}")
         print(f"  sum of resistances in the file against OpenROAD: at most {worst_r[0]:.2e} ohm, at {worst_r[1]}")
         _, signals = simulate(
             args, f"nets_{name}_r", wires_only(design, spef, parts, supplies, [".param sel=0", ".op"])
@@ -382,23 +461,6 @@ def nets(args):
 
 
 # --- Delays -----------------------------------------------------------------
-
-# What the inputs do 0.4 ns after each rising edge of the clock, from the first edge on. The
-# counter goes 0, FE, FF, 0, 1, 2, 7F, 80, 81, 81.
-STEPS_OF_INPUTS = [
-    {"rst_n": 1, "load": 1, "data": 0xFE},
-    {"load": 0},
-    {},
-    {},
-    {},
-    {"load": 1, "data": 0x7F},
-    {"load": 0},
-    {},
-    {"en": 0},
-    {},
-]
-FIRST = 2e-9  # the first rising edge
-
 
 @dataclass(frozen=True)
 class Thresholds:
@@ -426,27 +488,19 @@ def thresholds(library):
     )
 
 
-def sources(supply, ramp):
+def sources(args, ports, ramp):
     """The clock, the inputs, the loads and the supply."""
+    supply, period = args.corner.supply, args.period
     lines = [f"Vdd vdd 0 {supply}", "Vss vss 0 0"]
-    levels = {"rst_n": 0, "load": 0, "en": 1, **{f"data[{bit}]": 0 for bit in range(8)}}
-    waves = {name: [(0, level)] for name, level in levels.items()}
-    for cycle, changes in enumerate(STEPS_OF_INPUTS):
-        bits = changes.get("data")
-        single = {name: level for name, level in changes.items() if name != "data"}
-        if bits is not None:
-            single |= {f"data[{bit}]": bits >> bit & 1 for bit in range(8)}
-        for name, level in single.items():
-            if level != waves[name][-1][1]:
-                middle = FIRST + cycle * PERIOD + INPUT_DELAY
-                waves[name] += [(middle - ramp / 2, waves[name][-1][1]), (middle + ramp / 2, level)]
-    for name, wave in waves.items():
+    for name, changes in waves_of_inputs(args.bench, ports, period).items():
+        wave = [(0, changes[0][1])]
+        for middle, level in changes[1:]:
+            wave += [(middle - ramp / 2, wave[-1][1]), (middle + ramp / 2, level)]
         points = " ".join(f"{time:.6g} {level * supply}" for time, level in wave)
         lines.append(f"V{name} {name} 0 pwl({points})")
-    clock = f"0 {supply} {FIRST - ramp / 2:.6g} {ramp:.6g} {ramp:.6g} {PERIOD / 2 - ramp:.6g} {PERIOD:.6g}"
+    clock = f"0 {supply} {FIRST - ramp / 2:.6g} {ramp:.6g} {ramp:.6g} {period / 2 - ramp:.6g} {period:.6g}"
     lines.append(f"Vclk clk 0 pulse({clock})")
-    for port in [f"count[{bit}]" for bit in range(8)] + ["wrap"]:
-        lines.append(f"C{port} {port} 0 {LOAD}")
+    lines += [f"C{port} {port} 0 {LOAD}" for port in ports if port_kind(args.bench, port)[0] == "output"]
     return lines
 
 
@@ -457,19 +511,22 @@ class Deck:
 
 
 def head(args):
-    models = args.platform.models.format(models=args.models.resolve())
-    return ["* counter with transistors", models, f'.include "{args.cells.resolve()}"', ".temp 25"]
+    corner = args.corner
+    models = args.platform.models.format(models=args.models.resolve(), section=corner.section)
+    lines = [f"* {args.bench.name} with transistors", models, f'.include "{args.cells.resolve()}"']
+    return [*lines, f".temp {corner.celsius}"]
 
 
-def analysis(signals):
-    end = FIRST + len(STEPS_OF_INPUTS) * PERIOD
+def analysis(args, signals):
+    end = FIRST + len(args.bench.steps) * args.period
     saved = [f".save {name}" for name in signals]
-    return [*saved, ".save i(vdd)", f".tran 5p {end:.6g}", ".end", ""]
+    return [*saved, ".save i(vdd)", f".tran {args.bench.step} {end:.6g}", ".end", ""]
 
 
-def with_file(args, parts, limits, spef, options=(), pins=True):
+def with_file(args, parts, limits, spef, options=(), pins=None):
     """The netlist of OpenROAD as it is, with the parasitics that Ohmic lays on it."""
     design = read_design(args)
+    pins = args.bench.all_pins if pins is None else pins
     names = {}
     for net in parts.values():
         for node, _ in net.pins:
@@ -477,20 +534,21 @@ def with_file(args, parts, limits, spef, options=(), pins=True):
             if not (pins or is_anchor):
                 continue
             is_outside = is_anchor and net.name in design.ports
-            names[node] = f"v({'' if is_outside else 'xdut.'}{net.name if is_anchor else node})"
+            names[node] = f"v({'' if is_outside else 'xdut.'}{design.spelled.get(net.name, net.name) if is_anchor else node})"
+    corner = "" if args.corner.wires == "typ" else f" corner={args.corner.wires}"
     lines = [
         *head(args),
         f'.include "{args.work}/layout/6_final.cdl"',
-        f'.parasitics "{spef}" instance=xdut',
-        f"Xdut {' '.join(design.ports)} counter",
-        *sources(args.platform.supply, limits.ramp),
+        f'.parasitics "{spef}" instance=xdut{corner}',
+        f"Xdut {' '.join(design.ports)} {args.bench.name}",
+        *sources(args, design.ports, limits.ramp),
         *options,
-        *analysis(names.values()),
+        *analysis(args, names.values()),
     ]
     return Deck("\n".join(lines), names)
 
 
-def flat(args, parts, limits, wires=True):
+def flat(args, parts, limits, wires=True, scale=1.0):
     """The same circuit as cells, resistors and capacitors, written by this script."""
     design = read_design(args)
     nodes = {port: port for port in design.ports}
@@ -506,17 +564,19 @@ def flat(args, parts, limits, wires=True):
             continue
         nodes[anchor(net)] = node(net.name)
         for a, b, ohms in net.resistors:
-            lines.append(f"R{len(lines)} {node(a)} {node(b)} {ohms}")
+            lines.append(f"R{len(lines)} {node(a)} {node(b)} {ohms * scale:.9g}")
         for a, b, farads in net.capacitors:
             key = tuple(sorted((a, b or "")))
             if b is None or key not in coupled:
                 coupled[key] = True
-                lines.append(f"C{len(lines)} {node(a)} {node(b) if b else 0} {farads}")
+                lines.append(f"C{len(lines)} {node(a)} {node(b) if b else 0} {farads * scale:.9g}")
     for index, (name, (kind, pins)) in enumerate(design.cells.items()):
         ends = [places.get(f"{name}:{pin}") or node(net) for pin, net in pins.items()]
         lines.append(f"X{index} {' '.join(ends)} {kind}")
-    names = {name: f"v({place})" for name, place in places.items()}
-    text = [*head(args), *lines, *sources(args.platform.supply, limits.ramp), *analysis(set(names.values()))]
+    anchors = {anchor(net) for net in parts.values()}
+    names = {name: f"v({place})" for name, place in places.items() if args.bench.all_pins or name in anchors}
+    saved = dict.fromkeys(names.values())
+    text = [*head(args), *lines, *sources(args, design.ports, limits.ramp), *analysis(args, saved)]
     return Deck("\n".join(text), names)
 
 
@@ -566,20 +626,22 @@ def waves(args, name, deck, limits, program="ohmic"):
         kinds[line] = kinds.get(line, 0) + 1
     for line, count in kinds.items():
         print(f"  {name}: {count} x {line}")
-    return Waves(deck, signals, args.platform.supply, limits)
+    return Waves(deck, signals, args.corner.supply, limits)
 
 
-def compare_edges(what, ours, theirs):
-    """Prints how far the edges at all pins are apart."""
+def compare_edges(what, ours, theirs, start=0.0):
+    """Prints how far the edges at all pins are apart from a time on."""
     apart, other = [], 0
-    for node, edges in ours.edges.items():
-        if [rises for _, rises in edges] != [rises for _, rises in theirs.edges[node]]:
+    end = min(ours.time[-1], theirs.time[-1]) - 0.1e-9
+    for node in ours.edges:
+        edges, others = ours.within(node, start, end), theirs.within(node, start, end)
+        if [rises for _, rises in edges] != [rises for _, rises in others]:
             other += 1
             continue
-        apart += [(abs(a - b) * 1e12, node) for (a, _), (b, _) in zip(edges, theirs.edges[node])]
+        apart += [(abs(a - b) * 1e12, node) for (a, _), (b, _) in zip(edges, others)]
     middle, worst = statistics.median(value for value, _ in apart), max(apart)
     print(
-        f"{what}: {len(apart)} edges, median {middle:.3f} ps, at most {worst[0]:.3f} ps at {worst[1]}, "
+        f"{what}: {len(apart)} edges from {start * 1e9:.1f} to {end * 1e9:.1f} ns, median {middle:.3f} ps, at most {worst[0]:.3f} ps at {worst[1]}, "
         f"{other} pins with other edges"
     )
 
@@ -612,29 +674,35 @@ class Point:
 
 def read_paths(folder, name, kinds=("max_rise", "max_fall")):
     """The paths of OpenSTA from the clock or an input to their ends, by their pins and edges."""
-    line = re.compile(r"^((?:\s+-?[\d.]+){2,4}) ([\^v]) (\S+) \((\S+)\)$")
     paths = {}
     for kind in kinds:
         for part in (folder / f"{name}.{kind}.rpt").read_text().split("Startpoint:")[1:]:
-            points = []
-            for text in part.split("data arrival time")[0].splitlines():
-                if found := line.match(text):
-                    numbers = [float(word) for word in found[1].split()]
-                    load = numbers[0] * 1e-12 if len(numbers) == 4 else 0.0
-                    slew = numbers[-3] if len(numbers) > 2 else 0.0
-                    pin = found[3].replace("\\", "").replace("/", ":")
-                    values = (numbers[-2] * 1e-9, numbers[-1] * 1e-9, slew * 1e-9, load)
-                    points.append(Point(pin, found[2] == "^", *values))
+            points = points_of(part)
             paths[tuple((point.pin, point.rises) for point in points)] = points
     return paths
 
 
-def simulated(path, design, waves, parts):
+def points_of(report):
+    """The pins of one path in a report of OpenSTA."""
+    line = re.compile(r"^((?:\s+-?[\d.]+){2,4}) ([\^v]) (\S+) \((\S+)\)$")
+    points = []
+    for text in report.split("data arrival time")[0].splitlines():
+        if found := line.match(text):
+            numbers = [float(word) for word in found[1].split()]
+            load = numbers[0] * 1e-12 if len(numbers) == 4 else 0.0
+            slew = numbers[-3] if len(numbers) > 2 else 0.0
+            pin = found[3].replace("\\", "").replace("/", ":")
+            values = (numbers[-2] * 1e-9, numbers[-1] * 1e-9, slew * 1e-9, load)
+            points.append(Point(pin, found[2] == "^", *values))
+    return points
+
+
+def simulated(args, path, design, waves, parts):
     """The arrivals of a path in the first cycle in which it switches alone, or nothing."""
     outputs = {node for net in parts.values() for node, way in net.pins if way == "O" and ":" in node}
-    for cycle in range(1, len(STEPS_OF_INPUTS)):
-        start = FIRST + cycle * PERIOD
-        window = (start - 0.1e-9, start + PERIOD - 0.1e-9)
+    for cycle in range(1, len(args.bench.steps)):
+        start = FIRST + cycle * args.period
+        window = (start - 0.1e-9, start + args.period - 0.1e-9)
         times = []
         for pin, rises in path:
             edges = waves.within(pin, *window)
@@ -688,7 +756,7 @@ def compare_paths(args, results, laid, bare, parts):
     print(" | ".join(["end", "stages", *columns]))
     rows, stages = [], {name: [] for name in results}
     for path in sorted(known, key=lambda path: -results["shipped"][path][-1].arrival):
-        found, plain = (simulated(path, design, which, parts) for which in (laid, bare))
+        found, plain = (simulated(args, path, design, which, parts) for which in (laid, bare))
         if not found or not plain:
             continue
         row = [found[1][-1] - found[0], plain[1][-1] - plain[0]]
@@ -715,6 +783,213 @@ def compare_paths(args, results, laid, bare, parts):
             f"  single cells: {parts_apart[0]:+.1f} to {parts_apart[-1]:+.1f} ps, median "
             f"{statistics.median(parts_apart):+.1f} ps"
         )
+
+
+# --- Registers ----------------------------------------------------------------
+
+
+def check_registers(args, what, waves, parts):
+    """The flip-flops and outputs before each edge of the clock, against the source in Icarus Verilog.
+
+    Returns the time from which the source knows all of them. Registers without a reset hold anything before
+    they are loaded, in two simulators not the same.
+    """
+    design = read_design(args)
+    probes = {source: pin for _, source, _, pin in design.flip_flops()}
+    outputs = [port for port in design.ports if port_kind(args.bench, port)[0] == "output"]
+    probes |= {port: port for port in outputs}
+    names = {node: node for node in waves.levels} | {
+        pin: anchor(parts[net])
+        for cell, (_, pins) in design.cells.items()
+        for pin, net in ((f"{cell}:{own}", net) for own, net in pins.items())
+        if net in parts and pin not in waves.levels
+    }
+    sources = [args.work / "layout/source" / Path(name).name for name in args.bench.sources]
+    referred = [name if name in outputs else args.bench.source_of(name) for name in probes]
+    lines = expected(args.bench, design.ports, args.period, referred, sources, args.work)
+    known = wrong = between = 0
+    times = [time for time in samples(args.bench, args.period) if time < waves.time[-1]]
+    for cycle, (time, bits) in enumerate(zip(times, lines)):
+        at = bisect.bisect_left(waves.time, time)
+        for (name, pin), bit in zip(probes.items(), bits, strict=True):
+            level = waves.levels[names[pin]][at] / waves.supply
+            between += 0.1 < level < 0.9
+            if bit in "01":
+                known += 1
+                if (level > 0.5) != (bit == "1"):
+                    wrong += 1
+                    if wrong <= 10:
+                        print(f"  {name} is {level:.3f} of the supply after period {cycle + 1}, and {bit} in the source")
+    print(
+        f"{what}: {len(probes)} flip-flops and outputs over {len(times)} periods: {known} known values, {wrong} wrong, "
+        f"{between} between 10 and 90 % of the supply"
+    )
+    return next((FIRST + (at + 1) * args.period for at, bits in enumerate(lines) if not re.search("[xz]", bits)), 0.0)
+
+
+def registers(args):
+    spef = args.work / "layout/wires.spef"
+    limits, parts = thresholds(args.work / "layout/shipped.lib"), read_spef(spef)
+    laid = waves(args, "laid", with_file(args, parts, limits, spef), limits)
+    start = check_registers(args, "Ohmic", laid, parts)
+    if args.bench.all_pins:
+        own = waves(args, "flat", flat(args, parts, limits), limits)
+        compare_edges("`.parasitics` against a flat netlist in Ohmic", laid, own)
+    if shutil.which(args.ngspice):
+        theirs = waves(args, "ngspice", flat(args, parts, limits), limits, "ngspice")
+        check_registers(args, "ngspice", theirs, parts)
+        compare_edges("Ohmic with `.parasitics` against ngspice with a flat netlist", laid, theirs, start)
+
+
+def corners(args):
+    """The design in each corner of the transistors, with its wires, in both programs."""
+    limits, parts = thresholds(args.work / "layout/shipped.lib"), read_spef(args.work / "layout/wires.spef")
+    folder = args.work / "decks"
+    folder.mkdir(exist_ok=True)
+    factors = {"min": 0.8, "typ": 1, "max": 1.2}
+    three = rewritten(folder / "three.spef", args.work / "layout/wires.spef", scaled(*factors.values()))
+    for name, corner in args.platform.corners.items():
+        own = argparse.Namespace(**vars(args))
+        own.corner, own.period = corner, args.period * corner.stretch
+        print(f"{name}: {corner}, clock of {own.period * 1e9:g} ns")
+        laid = waves(own, f"laid_{name}", with_file(own, parts, limits, three), limits)
+        start = check_registers(own, "Ohmic", laid, parts)
+        latest = max(time for _, _, time, _ in endings(own, laid, parts))
+        print(f"  the last edge at a flip-flop comes {latest * 1e12:.1f} ps after that of the clock")
+        print(f"  {supply_power(own, laid) * 1e6:.1f} uW")
+        text = flat(own, parts, limits, scale=factors[corner.wires])
+        theirs = waves(own, f"ngspice_{name}", text, limits, "ngspice")
+        check_registers(own, "ngspice", theirs, parts)
+        compare_edges("Ohmic with `.parasitics` against ngspice", laid, theirs, start)
+
+
+# --- The paths that end last ----------------------------------------------------
+
+
+class Causes:
+    """Finds which edges led to an edge, from pin to pin back to the clock or an input."""
+
+    def __init__(self, args, waves, parts):
+        self.waves, self.design = waves, read_design(args)
+        self.drivers, self.outputs = {}, set()
+        for net in parts.values():
+            driver = next((node for node, way in net.pins if way == "O" and ":" in node), None)
+            driver = driver or next(node for node, _ in net.pins if ":" not in node)
+            self.outputs.add(driver)
+            # Without the voltage at each pin, that of the whole net stands for it.
+            shown = {node: node if node in waves.edges else anchor(net) for node, _ in net.pins}
+            self.drivers |= {node: (driver, shown[node]) for node in shown}
+
+    def edges(self, pin, start, end):
+        return self.waves.within(self.drivers[pin][1], start, end) if pin in self.drivers else []
+
+    def inputs(self, cell):
+        return [f"{cell}:{own}" for own in self.design.cells[cell][1] if f"{cell}:{own}" not in self.outputs]
+
+    def path(self, pin, time, rises, start):
+        """[(pin, rises, time)] from the first pin on, and whether each cell had one input that switched."""
+        found, alone = [(pin, rises, time)], True
+        for _ in range(500):
+            pin, rises, time = found[0]
+            if pin not in self.outputs:
+                source = self.drivers[pin][0]
+                edges = [edge for edge in self.edges(source, start, time + 1e-12) if edge[1] == rises]
+                pins = {source: edges}
+            elif ":" not in pin:
+                return found, alone
+            else:
+                inputs = self.inputs(pin.split(":")[0])
+                clocks = [other for other in inputs if other.endswith((":CLK", ":CK"))]
+                pins = {other: self.edges(other, start, time) for other in clocks or inputs}
+                near = [edge for other in pins for edge in self.edges(other, time - 0.3e-9, time + 0.05e-9)]
+                alone = alone and (bool(clocks) or len(near) == 1)
+            last = max(((edges[-1], other) for other, edges in pins.items() if edges), default=None)
+            if not last:
+                return found, False
+            found.insert(0, (last[1], last[0][1], last[0][0]))
+        return found, False
+
+
+def endings(args, waves, parts):
+    """(pin D of a flip-flop, whether it rises, time after the clock, start) of the last edge in each period."""
+    for _, _, pin, _ in read_design(args).flip_flops():
+        node = pin if pin in waves.edges else None
+        if node is None:
+            net = next((net for net in parts.values() if any(own == pin for own, _ in net.pins)), None)
+            if net is None:
+                continue
+            node = anchor(net)
+        for cycle in range(1, len(args.bench.steps)):
+            start = FIRST + cycle * args.period
+            if edges := waves.within(node, start, start + args.period - 0.1e-9):
+                yield pin, edges[-1][1], edges[-1][0] - start, start
+
+
+def trace(args, count=40):
+    """The paths that end last in the simulation, and what OpenSTA says of the same pins and edges."""
+    spef, library = args.work / "layout/wires.spef", args.work / "layout/shipped.lib"
+    limits, parts = thresholds(library), read_spef(spef)
+    laid = waves(args, "laid", with_file(args, parts, limits, spef), limits)
+    causes, paths = Causes(args, laid, parts), {}
+    for pin, rises, after, start in sorted(endings(args, laid, parts), key=lambda ending: -ending[2]):
+        path, alone = causes.path(pin, start + after, rises, start - 0.1e-9)
+        if path[0][0] == "clk":
+            key = tuple((own, up) for own, up, _ in path)
+            paths.setdefault(key, (after, alone, [time - start for *_, time in path]))
+        if len(paths) >= 20 * count:
+            break
+    chosen = list(paths.items())[:count]
+    chosen += [(key, found) for key, found in paths.items() if found[1] and (key, found) not in chosen][:count]
+    libraries = {"shipped": library, "ohmic": args.work / "ohmic.lib"}
+    told = {name: ask(args, name, path, spef, chosen) for name, path in libraries.items() if path.exists()}
+    longest = sta_longest(args, library, spef)
+    print(f"the longest path of OpenSTA with the shipped library: {longest * 1e12:.1f} ps, whether it can switch or not")
+    print(" | ".join(["end", "stages", "alone", "transistors", *told]))
+    shares = {(name, only): [] for name in told for only in (True, False)}
+    for index, (key, (after, alone, _)) in enumerate(chosen):
+        points = {name: found[index] for name, found in told.items()}
+        numbers = [f"{found[-1].arrival * 1e12:.1f}" if found else "no path" for found in points.values()]
+        label = f"{key[-1][0]} {'rise' if key[-1][1] else 'fall'} | {len(key) // 2} | {'yes' if alone else 'no'}"
+        print(" | ".join([label, f"{after * 1e12:.1f}", *numbers]))
+        for name, found in points.items():
+            if found:
+                shares[name, alone].append(found[-1].arrival / after - 1)
+    for (name, alone), values in shares.items():
+        if values:
+            print(
+                f"{name}, {len(values)} paths {'that switch alone' if alone else 'with other inputs near'}: {100 * min(values):+.1f} to "
+                f"{100 * max(values):+.1f} %, median {100 * statistics.median(values):+.1f} % against transistors"
+            )
+
+
+def ask(args, name, library, spef, paths):
+    """The points of each path in OpenSTA, or nothing where it does not know the path."""
+    lines = []
+    for index, (path, _) in enumerate(paths):
+        words = ["report_checks {*}$options"]
+        launch = max(place for place, (pin, _) in enumerate(path) if pin.endswith((":CLK", ":CK")))
+        for place, (pin, rises) in enumerate(path[launch:], launch + 1):
+            option = "from" if len(words) == 1 else "to" if place == len(path) else "through"
+            escaped = re.sub(r"([\[\]])", r"\\\1", pin.replace(":", "/"))
+            words.append(f"-{'rise' if rises else 'fall'}_{option} [get_pins {{{escaped}}}]")
+        lines += [" ".join(words) + f" > $::env(OUT)/{index}.rpt"]
+    out = args.work / f"trace_{name}"
+    shutil.rmtree(out, ignore_errors=True)
+    out.mkdir()
+    (args.work / "queries.tcl").write_text("\n".join([*lines, ""]))
+    files = {"paths.tcl": SCRIPTS / "paths.tcl", "queries.tcl": args.work / "queries.tcl", "cells.lib": library}
+    files |= {f"6_final.{kind}": args.work / f"layout/6_final.{kind}" for kind in ("odb", "sdc")} | {"wires.spef": spef}
+    variables = {"LIBRARY": "/work/cells.lib", "LAYOUT": "/work", "OUT": "/work/out"}
+    variables |= {"SPEF": "/work/wires.spef", "QUERIES": "/work/queries.tcl"}
+    text = in_container(files, openroad("paths.tcl", variables), out, args.work / f"trace_{name}.log")
+    for line, count in messages(text).items():
+        print(f"  OpenSTA with {name}: {count} x {line}")
+    return [points_of((out / f"{index}.rpt").read_text()) for index in range(len(paths))]
+
+
+def sta_longest(args, library, spef):
+    paths = read_paths(timing(args, "shipped", library, spef), "shipped")
+    return max(points[-1].arrival for points in paths.values() if ":" in points[-1].pin)
 
 
 # --- A library of our own ---------------------------------------------------
@@ -774,10 +1049,10 @@ def characterisation(args, kinds):
             names = ("clocked_on", "next_state", "clear", "preset")
             told = [f'{name}="{value(inside, name)}"' for name in names if value(inside, name)]
             lines.append(f"+ ff {' '.join(told)}")
-    supplies = {pin: platform.supply if net == "VDD" else 0 for pin, net in platform.pins.items()}
+    supplies = {pin: args.corner.supply if net == "VDD" else 0 for pin, net in platform.pins.items()}
     wells = [f"{pin}={supplies.pop(pin)}" for pin in ("VPB", "VNB") if pin in supplies]
     head = [
-        ".title Cells of the counter",
+        f".title Cells of {args.bench.name}",
         f".library {platform.name.replace('-', '_')}_ohmic",
         ".netlist cells.cir",
         ".corner typical temper=25",
@@ -794,7 +1069,7 @@ def characterisation(args, kinds):
 def characterize(args):
     kinds = {kind for kind, _ in read_design(args).cells.values()}
     kinds = sorted(kinds | set(args.platform.spare))
-    models = args.platform.models.format(models=args.models.resolve())
+    models = args.platform.models.format(models=args.models.resolve(), section=args.corner.section)
     netlist = f'* cells\n{models}\n.include "{args.cells.resolve()}"\n.end\n'
     (args.work / "cells.cir").write_text(netlist)
     (args.work / "cells.char").write_text(characterisation(args, kinds))
@@ -809,17 +1084,17 @@ def characterize(args):
 # --- Power, and the flow with our library -----------------------------------
 
 
-def busy():
+def busy(args):
     """The cycles over which power is measured, from before the first edge that counts."""
-    start = FIRST + PERIOD - 0.1e-9
-    return start, start + (len(STEPS_OF_INPUTS) - 1) * PERIOD
+    start = FIRST + args.period - 0.1e-9
+    return start, start + (len(args.bench.steps) - 1) * args.period
 
 
-def write_vcd(path, waves, parts):
+def write_vcd(args, path, waves, parts):
     """The edges of all nets, pulses that cross half of the supply included, in femtoseconds."""
-    start, end = busy()
+    start, end = busy(args)
     names = {net.name: f"n{index}" for index, net in enumerate(parts.values())}
-    lines = ["$timescale 1fs $end", "$scope module counter $end"]
+    lines = ["$timescale 1fs $end", f"$scope module {args.bench.name} $end"]
     lines += [f"$var wire 1 {code} {name} $end" for name, code in names.items()]
     lines += ["$upscope $end", "$enddefinitions $end", "#0"]
     events = []
@@ -833,9 +1108,9 @@ def write_vcd(path, waves, parts):
     path.write_text("\n".join([*lines, f"#{round((end - start) * 1e15)}", ""]))
 
 
-def supply_power(waves):
+def supply_power(args, waves):
     """The mean power from the supply over the same cycles."""
-    start, end = busy()
+    start, end = busy(args)
     charge = 0.0
     for at in range(1, len(waves.time)):
         a, b = waves.time[at - 1], waves.time[at]
@@ -857,8 +1132,8 @@ def power(args):
     laid = waves(args, "laid", with_file(args, parts, limits, spef), limits)
     vcd = args.work / "timing/waves.vcd"
     vcd.parent.mkdir(exist_ok=True)
-    write_vcd(vcd, laid, parts)
-    print(f"transistors: {supply_power(laid) * 1e6:.2f} uW")
+    write_vcd(args, vcd, laid, parts)
+    print(f"transistors: {supply_power(args, laid) * 1e6:.2f} uW")
     for name, library in (("shipped", shipped), ("ohmic", args.work / "ohmic.lib")):
         folder = timing(args, f"power_{name}", library, spef, vcd)
         print(f"{name}, in uW: internal, switching, leakage, total")
@@ -870,7 +1145,7 @@ def power(args):
 def library(args):
     """The flow from synthesis on, with the library of Ohmic in place of the shipped one."""
     # The second clock is so fast that the flow has to exchange cells for larger ones.
-    for period in (PERIOD * 1e9, args.platform.fast):
+    for period in (args.period * 1e9, args.platform.fast):
         told = {}
         for name, path in (("shipped", None), ("ohmic", args.work / "ohmic.lib")):
             out = args.work / f"flow_{name}_{period:g}"
@@ -956,9 +1231,10 @@ def options(args):
     limits, parts = thresholds(args.work / "layout/shipped.lib"), read_spef(spef)
 
     def run(name, file, lines=(), pins=True):
-        deck = with_file(args, parts, limits, file, lines, pins)
+        settings = argparse.Namespace(**vars(args))
         if name.startswith("corner_"):
-            deck.text = deck.text.replace(" instance=xdut", f" instance=xdut {name.replace('_', '=')}")
+            settings.corner = replace(args.corner, wires=name.removeprefix("corner_"))
+        deck = with_file(settings, parts, limits, file, lines, pins)
         result = waves(args, name, deck, limits)
         log = (folder / f"{name}.log").read_text()
         for line in re.findall(r"^note:.*rcfreq.*", log, re.M):
@@ -990,6 +1266,8 @@ def main():
     )
     parser.add_argument("steps", nargs="+", choices=STEPS)
     parser.add_argument("--platform", choices=PLATFORMS, default="sky130hd")
+    parser.add_argument("--design", choices=BENCHES, default="counter")
+    parser.add_argument("--cycles", type=int, default=0, help="simulate only so many clock periods")
     parser.add_argument("--work", type=Path, required=True, help="folder for all files")
     parser.add_argument("--ohmic", default="target/release/ohmic")
     parser.add_argument("--ngspice", default=os.environ.get("NGSPICE", "ngspice"))
@@ -998,15 +1276,31 @@ def main():
     parser.add_argument("--reuse", action="store_true", help="keep simulations whose netlist is the same")
     args = parser.parse_args()
     args.platform = PLATFORMS[args.platform]
-    args.work = (args.work / args.platform.name).resolve()
+    args.bench = BENCHES[args.design].shortened(args.cycles)
+    args.done = set()  # simulations of this run, which several steps need
+    args.suffix = f"_{args.cycles}" if args.cycles else ""
+    args.corner = args.platform.corners["typical"]
+    args.period = args.bench.periods[args.platform.name] * 1e-9
+    args.work = (args.work / args.platform.name / args.design).resolve()
     args.work.mkdir(parents=True, exist_ok=True)
     args.ohmic = str(Path(args.ohmic).resolve())
     for step in args.steps:
-        print(f"== {step}, {args.platform.name}")
+        print(f"== {step}, {args.design}, {args.platform.name}", flush=True)
         STEPS[step](args)
 
 
-STEPS = {"layout": layout, "nets": nets, "delays": delays, "characterize": characterize, "options": options, "power": power, "library": library}
+STEPS = {
+    "layout": layout,
+    "nets": nets,
+    "registers": registers,
+    "trace": trace,
+    "delays": delays,
+    "corners": corners,
+    "characterize": characterize,
+    "options": options,
+    "power": power,
+    "library": library,
+}
 
 if __name__ == "__main__":
     main()
