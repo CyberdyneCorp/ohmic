@@ -470,7 +470,9 @@ not evaluated again in a time step. Its currents and charges go on along their d
   0.02 % of its range. In logic circuits of BSIM4 at 1.8 V, with 1100 to 5100 transistors and steps of 1 ps, no voltage differed by more than 29 µV. A node that never
   switches and moves by microvolts only can so show another small movement. In 66 random circuits with eight models in Verilog-A, of 86 to 373 transistors, it was at most 1 µV, and up to 0.04 mV at the
   nodes of BSIM-SOI 4.7, whose floating body moved by up to 0.4 mV. In one of them a voltage differed by 0.8 mV of 1.2 V: at one point the trapezoidal rule took its
-  [one step of `gear`](#what-to-expect) in one run and not in the other. The time steps of that circuit are off by 43 mV on its edges. The time steps, whose error `reltol` allows, are off by up to 8 % in the same current.
+  [one step of `gear`](#what-to-expect) in one run and not in the other. The time steps of that circuit are off by 43 mV on its edges. Rows of 70 amplifiers with HICUM or MEXTRAM, driven
+  far into saturation, took time steps at other places, so that voltages on steep edges differed by up to 0.2 V. Against a run with `reltol=1e-5` both were off by about the same.
+  The time steps, whose error `reltol` allows, are off by up to 8 % in the supply current of the NAND gates.
 - **To turn it off:** `.options bypass=0`.
 
 ## Repeatability

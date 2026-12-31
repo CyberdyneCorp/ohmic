@@ -495,7 +495,7 @@ pub trait DeviceBatch: Send + Sync {
         1
     }
     /// Does the same as [`record`](Self::record) for several devices, each with its record. What a
-    /// device adds must not depend on the others.
+    /// device adds must not depend on the others. Their positions are in ascending order.
     fn record_some(&self, devices: &mut [(usize, &mut Record)], cx: &EvalContext<'_>) {
         devices.iter_mut().for_each(|(index, record)| self.record(*index, cx, record));
     }
