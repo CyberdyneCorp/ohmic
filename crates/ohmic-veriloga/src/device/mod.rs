@@ -20,3 +20,5 @@ pub(crate) use variant::Variant;
 
 #[cfg(test)]
 mod against_reference;
+#[cfg(test)]
+mod speed;

@@ -14,7 +14,11 @@ impl Graph {
             Operation::Scale => match self.constant(b) {
                 _ if self.vanishes(a, b) => Some(Id::ZERO),
                 Some(factor) if factor.is_finite() => Some(self.multiply(a, b)),
-                _ => None,
+                _ => {
+                    let a = self.negated(a)?;
+                    let product = self.binary(Operation::Scale, a, b);
+                    Some(self.negate(product))
+                }
             },
             Operation::Select => self.simplify_choice(a, b, c),
             Operation::Power => self.simplify_power(a, b),
@@ -71,8 +75,12 @@ impl Graph {
         if a == b {
             return Some(Id::ZERO);
         }
-        let b = self.negated(b)?;
-        Some(self.add(a, b))
+        if let Some(b) = self.negated(b) {
+            return Some(self.add(a, b));
+        }
+        let a = self.negated(a)?;
+        let sum = self.add(a, b);
+        Some(self.negate(sum))
     }
 
     fn simplify_product(&mut self, a: Id, b: Id) -> Option<Id> {
@@ -199,6 +207,10 @@ mod tests {
         assert_eq!(graph.multiply(minus_x, minus_y), product);
         assert_eq!(graph.add(x, minus_y), graph.subtract(x, y));
         assert_eq!(graph.subtract(x, minus_y), graph.add(x, y));
+        let sum = graph.add(x, y);
+        assert_eq!(graph.subtract(minus_x, y), graph.negate(sum));
+        let scaled = graph.binary(Operation::Scale, x, y);
+        assert_eq!(graph.binary(Operation::Scale, minus_x, y), graph.negate(scaled));
         assert_eq!(graph.subtract(x, x), Id::ZERO);
         assert_eq!(graph.negate(minus_x), x);
     }

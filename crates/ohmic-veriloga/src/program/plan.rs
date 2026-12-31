@@ -10,8 +10,12 @@ use super::instruction::{Folded, Instruction};
 use super::{arrange, resolve};
 use crate::graph::{Graph, Id, LoopId, Node, Operation};
 
-/// Blocks with less work than this are not worth a branch. An addition counts 1.
-const LEAST_WORK: usize = 16;
+/// Blocks with less work than this are not worth a branch. An addition counts 1. A block has steps
+/// of its own, and each step costs as much as several additions: with 16 here, the program of a
+/// PSP103 transistor has 70 % more steps than with 64.
+const LEAST_WORK: usize = 64;
+/// The work of an exponential and the like.
+const SLOW_WORK: usize = 16;
 
 /// What to do, in order.
 #[derive(Clone, Debug, PartialEq)]
@@ -295,7 +299,7 @@ impl Items {
             work[*guard] += match item {
                 Item::Loop(_) => LEAST_WORK,
                 Item::Value(id) => match graph.node(*id) {
-                    Node::Apply(operation, _) if operation.is_slow() => LEAST_WORK / 2,
+                    Node::Apply(operation, _) if operation.is_slow() => SLOW_WORK,
                     _ => 1,
                 },
             };

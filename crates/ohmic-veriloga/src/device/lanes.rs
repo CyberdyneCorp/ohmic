@@ -37,6 +37,7 @@ struct Scratch {
     one: Registers<1>,
     four: Registers<4>,
     eight: Registers<8>,
+    sixteen: Registers<16>,
     results: Vec<f64>,
 }
 
@@ -112,7 +113,7 @@ impl Group {
             return;
         }
         let mut scratch = SCRATCH.take();
-        let Scratch { one, four, eight, results } = &mut scratch;
+        let Scratch { one, four, eight, sixteen, results } = &mut scratch;
         // After a loop without end the evaluation is lost, so others need not try.
         let mut work = Work { group: self, program, instances, cx, purpose, may_loop: true };
         let mut rest = members;
@@ -120,14 +121,16 @@ impl Group {
             let lanes = match rest.len() {
                 1 => 1,
                 2..=5 => 4,
-                _ => 8,
+                6..=8 => 8,
+                _ => 16,
             };
             let (some, others) = rest.split_at(rest.len().min(lanes));
             rest = others;
             work.may_loop &= match lanes {
                 1 => work.run(some, one, results, take),
                 4 => work.run(some, four, results, take),
-                _ => work.run(some, eight, results, take),
+                8 => work.run(some, eight, results, take),
+                _ => work.run(some, sixteen, results, take),
             }
         }
         SCRATCH.set(scratch);

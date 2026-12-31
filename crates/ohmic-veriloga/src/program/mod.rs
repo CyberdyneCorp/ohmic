@@ -82,6 +82,14 @@ impl Program {
         self.results.len()
     }
 
+    /// Its size in words.
+    #[cfg(test)]
+    pub(crate) fn describe(&self) -> String {
+        let (steps, calculations) = (self.steps.len(), self.calculations());
+        let (registers, fixed) = (self.registers, self.fixed.len());
+        format!("{calculations} calculations in {steps} steps, {registers}+{fixed} numbers")
+    }
+
     /// Whether it needs more numbers than it can name. It must not run then.
     pub(crate) fn is_too_large(&self) -> bool {
         self.size() > MOST_NUMBERS
