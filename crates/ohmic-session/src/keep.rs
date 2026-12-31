@@ -42,6 +42,9 @@ impl ResultSink for KeepSink {
 
     fn row(&mut self, row: &[f64]) -> SimResult<()> {
         let Some(kept) = &self.kept else { return self.memory.row(row) };
+        if kept.is_empty() {
+            return Ok(());
+        }
         self.row.clear();
         for column in kept {
             self.row.extend(row.iter().skip(column * self.width).take(self.width));
@@ -77,10 +80,15 @@ pub(crate) struct Names {
 
 impl Names {
     pub(crate) fn of(deck: &Deck) -> Self {
-        let measures = deck.measures.iter().map(|(text, _)| text);
+        Self { saves: deck.saves.clone(), needs_saves: true, ..Self::of_evaluations(deck) }
+    }
+
+    /// Only what `.meas` and `.four` name.
+    pub(crate) fn of_evaluations(deck: &Deck) -> Self {
+        let mut names = Self::of_measures(deck);
         let harmonics = deck.fourier.iter().flat_map(|four| &four.signals);
-        let texts = measures.chain(harmonics).map(|text| plain(text)).collect();
-        Self { saves: deck.saves.clone(), texts, needs_saves: true }
+        names.texts.extend(harmonics.map(|text| plain(text)));
+        names
     }
 
     /// Only what `.meas` names.
@@ -90,8 +98,12 @@ impl Names {
     }
 
     /// The named columns in order, or nothing if all have to stay: without `.save`, with `all`,
-    /// and when no name fits, as in [`select`](crate::select).
+    /// and when no name fits, as in [`select`](crate::select). The list is empty if nobody reads
+    /// the table.
     fn wanted(&self, info: &TableInfo) -> Option<Vec<usize>> {
+        if !self.needs_saves && self.texts.is_empty() {
+            return Some(Vec::new());
+        }
         let saves = self.saves.iter().filter(|save| save.applies_to(info.requested_as()));
         let saves: Vec<String> = saves.map(|save| plain(&save.signal)).collect();
         let is_known = |name: &String| Signal::resolve(info, name).is_ok();
@@ -152,6 +164,21 @@ mod tests {
         }
         assert_eq!(kept(&["v(x1.out,b$dtoa)"], &[]), Some(vec![0, 2, 4]));
         assert_eq!(kept(&["i(v1)"], &["when v(x1.out)=1"]), Some(vec![0, 2, 3]));
+    }
+
+    #[test]
+    fn nothing_stays_that_nobody_reads() {
+        let quantity = Quantity::Voltage;
+        let variables =
+            ["time", "v(n1)", "v(n2)"].map(|name| Variable { name: name.into(), quantity });
+        let (title, variables) = (String::new(), variables.to_vec());
+        let info = TableInfo { analysis: "tran", title, complex: false, variables };
+        let wanted = |texts: &[&str]| {
+            let texts = texts.iter().map(|text| plain(text)).collect();
+            Names { saves: Vec::new(), texts, needs_saves: false }.wanted(&info)
+        };
+        assert_eq!(wanted(&[]), Some(vec![]));
+        assert_eq!(wanted(&["tran top max v(n2)"]), Some(vec![0, 2]));
     }
 
     #[test]

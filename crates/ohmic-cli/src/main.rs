@@ -9,6 +9,7 @@ mod compare_lib;
 mod console;
 mod device;
 mod diagnostics;
+mod digest;
 mod failure;
 mod json;
 mod liberty;

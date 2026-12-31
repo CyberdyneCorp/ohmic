@@ -43,17 +43,20 @@ fn ports_in(extension: &str) -> Option<usize> {
 
 /// Opens the output file, or standard output when none is named.
 pub(crate) fn open(common: &Common) -> Result<Box<dyn Write + Send>, Failure> {
-    let Some(path) = &common.output else {
-        return Ok(Box::new(BufWriter::new(std::io::stdout())));
-    };
+    match &common.output {
+        Some(path) => Ok(Box::new(BufWriter::new(create(path, common)?))),
+        None => Ok(Box::new(BufWriter::new(std::io::stdout()))),
+    }
+}
+
+/// Creates the output file, but not in place of the netlist.
+fn create(path: &Path, common: &Common) -> Result<File, Failure> {
     if same_file(path, &common.deck) {
         let message = format!("writing `{}` would destroy the netlist", path.display());
         return Err(Failure::usage(message));
     }
-    match File::create(path) {
-        Ok(file) => Ok(Box::new(BufWriter::new(file))),
-        Err(error) => Err(Failure::usage(format!("cannot write `{}`: {error}", path.display()))),
-    }
+    File::create(path)
+        .map_err(|error| Failure::usage(format!("cannot write `{}`: {error}", path.display())))
 }
 
 /// Refuses a Touchstone file for anything but one table of S-parameters, the
@@ -162,15 +165,56 @@ pub(crate) fn needs_every_column(common: &Common) -> Result<bool, Failure> {
     Ok(matches!(format(common)?, Format::Touchstone | Format::Vcd))
 }
 
-/// Writes whole tables in one of the data formats.
+/// Bytes that are gathered for a file that takes rows.
+const GATHERED: usize = 1 << 16;
+
+/// Writes results in one of the data formats: whole tables, or [rows](Self::rows).
 pub(crate) enum DataWriter {
     Csv(CsvTables),
-    Raw { out: Box<dyn Write + Send>, encoding: RawEncoding },
+    Raw {
+        out: Box<dyn Write + Send>,
+        encoding: RawEncoding,
+    },
+    /// A file that takes rows. Their number stands before them, so the writer goes back.
+    RawRows(RawWriter<BufWriter<File>>),
     Touchstone(TouchstoneFile),
-    Vcd { out: Box<dyn Write + Send>, signals: VcdSignals, written: bool },
+    Vcd {
+        out: Box<dyn Write + Send>,
+        signals: VcdSignals,
+        written: bool,
+    },
 }
 
 impl DataWriter {
+    /// Creates a writer that takes rows while they are computed. `None` if the format needs whole
+    /// tables, or if the output is no ordinary file: in a pipe nothing can go back, and rows on a
+    /// terminal would get between the messages.
+    pub(crate) fn by_row(common: &Common, format: Format) -> Result<Option<Self>, Failure> {
+        let (Some(path), Format::Csv | Format::Raw | Format::RawAscii) = (&common.output, format)
+        else {
+            return Ok(None);
+        };
+        // Not opened to find out, because the reader of a pipe would take that for its end.
+        if path.metadata().is_ok_and(|found| !found.is_file()) {
+            return Ok(None);
+        }
+        let file = BufWriter::with_capacity(GATHERED, create(path, common)?);
+        Ok(Some(match format {
+            Format::Csv => Self::Csv(CsvTables::new(Box::new(file))),
+            Format::Raw => Self::RawRows(RawWriter::new(file, RawEncoding::Binary)),
+            _ => Self::RawRows(RawWriter::new(file, RawEncoding::Ascii)),
+        }))
+    }
+
+    /// Takes the rows of a run with a single point, for the formats that can.
+    pub(crate) fn rows(&mut self) -> Option<&mut dyn ResultSink> {
+        match self {
+            Self::Csv(csv) => Some(csv),
+            Self::RawRows(raw) => Some(raw),
+            _ => None,
+        }
+    }
+
     /// Creates the writer for `format`, or `None` when it is text.
     pub(crate) fn create(
         common: &Common,
@@ -179,12 +223,7 @@ impl DataWriter {
     ) -> Result<Option<Self>, Failure> {
         let encoding = match format {
             Format::Table => return Ok(None),
-            Format::Csv => {
-                return Ok(Some(Self::Csv(CsvTables {
-                    writer: CsvWriter::new(open(common)?),
-                    current: None,
-                })));
-            }
+            Format::Csv => return Ok(Some(Self::Csv(CsvTables::new(open(common)?)))),
             Format::Raw => RawEncoding::Binary,
             Format::RawAscii => RawEncoding::Ascii,
             Format::Vcd => {
@@ -210,8 +249,9 @@ impl DataWriter {
         sweep: bool,
     ) -> SimResult<()> {
         match self {
-            Self::Csv(csv) if sweep => csv.write(&with_point(table, index, variation)),
-            Self::Csv(csv) => csv.write(table),
+            Self::Csv(csv) if sweep => replay(&with_point(table, index, variation), csv),
+            Self::Csv(csv) => replay(table, csv),
+            Self::RawRows(raw) => replay(table, raw),
             // These formats need every column; see `write_complete`.
             Self::Touchstone(_) | Self::Vcd { .. } => Ok(()),
             Self::Raw { out, encoding: RawEncoding::Binary } if !sweep => {
@@ -253,6 +293,7 @@ impl DataWriter {
         match self {
             Self::Csv(csv) => csv.finish(),
             Self::Raw { out, .. } => Ok(out.flush()?),
+            Self::RawRows(raw) => raw.finish(),
             Self::Touchstone(file) => file.finish(),
             Self::Vcd { written: false, .. } => {
                 let message = "the VCD file is empty because there are no results of `.tran`";
@@ -312,16 +353,8 @@ pub(crate) struct CsvTables {
 }
 
 impl CsvTables {
-    fn write(&mut self, table: &Table) -> SimResult<()> {
-        let same = |(analysis, columns): &(&str, Vec<Variable>)| {
-            *analysis == table.info.analysis && *columns == table.info.variables
-        };
-        if !self.current.as_ref().is_some_and(same) {
-            self.finish()?;
-            self.writer.begin(&table.info)?;
-            self.current = Some((table.info.analysis, table.info.variables.clone()));
-        }
-        replay(table, &mut RowsOnly(&mut self.writer))
+    fn new(out: Box<dyn Write + Send>) -> Self {
+        Self { writer: CsvWriter::new(out), current: None }
     }
 
     fn finish(&mut self) -> SimResult<()> {
@@ -329,18 +362,24 @@ impl CsvTables {
     }
 }
 
-/// Forwards rows and hides where tables start and end.
-struct RowsOnly<'a>(&'a mut dyn ResultSink);
-
-impl ResultSink for RowsOnly<'_> {
-    fn begin(&mut self, _info: &ohmic_results::TableInfo) -> SimResult<()> {
+impl ResultSink for CsvTables {
+    fn begin(&mut self, info: &TableInfo) -> SimResult<()> {
+        let same = |(analysis, columns): &(&str, Vec<Variable>)| {
+            *analysis == info.analysis && *columns == info.variables
+        };
+        if !self.current.as_ref().is_some_and(same) {
+            self.finish()?;
+            self.writer.begin(info)?;
+            self.current = Some((info.analysis, info.variables.clone()));
+        }
         Ok(())
     }
 
     fn row(&mut self, row: &[f64]) -> SimResult<()> {
-        self.0.row(row)
+        self.writer.row(row)
     }
 
+    /// The next table may go on with this one.
     fn end(&mut self) -> SimResult<()> {
         Ok(())
     }
@@ -416,8 +455,8 @@ mod tests {
     #[test]
     fn a_sweep_shares_one_header_in_csv() {
         let shared = Shared::default();
-        let writer = CsvWriter::new(Box::new(shared.clone()) as Box<dyn Write + Send>);
-        let mut data = DataWriter::Csv(CsvTables { writer, current: None });
+        let writer = CsvTables::new(Box::new(shared.clone()));
+        let mut data = DataWriter::Csv(writer);
         for (index, r) in [1e3, 2e3].into_iter().enumerate() {
             let variation = Variation::of_parameters(vec![("r".to_owned(), r)]);
             data.write(&ac(0.5 * r), index, &variation, true).unwrap();

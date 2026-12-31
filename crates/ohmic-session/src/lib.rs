@@ -89,7 +89,9 @@ use ohmic_base::{
 use ohmic_circuit::code::CIRCUIT_LIMIT;
 use ohmic_circuit::{Deck, Parsed, StepTarget};
 use ohmic_device::{AnalysisSpec, DcSweep};
-use ohmic_results::{Bus, FilePart, Notes, Observer, Progress, Run, Signal, TableInfo};
+use ohmic_results::{
+    Bus, FilePart, Notes, Observer, Progress, ResultSink, Run, Signal, TableInfo, TeeSink,
+};
 
 use device::Solved;
 use keep::{KeepSink, Names};
@@ -112,7 +114,7 @@ pub use ohmic_circuit::{
 pub use ohmic_engine::{AfterStep, PausedTransient, Pauses};
 pub use ohmic_engine::{DenseAnswers, DenseSolver, MAX_BATCH_EQUATIONS};
 pub use ohmic_measure::{Fourier, Harmonic, Measurement};
-pub use select::{Selection, replay, select, select_from};
+pub use select::{SelectSink, Selection, replay, select, select_from};
 pub use variation::{
     DeviceSetting, MAX_POINTS, Spread, Tolerance, Variation, grid, linear_values, monte_carlo,
     product,
@@ -947,14 +949,54 @@ impl Session {
             self.check_solver(settings.analyses)?;
             return self.run_on_solver(points, settings, solver, deliver);
         }
-        let work = |index: usize, variation: &Variation| self.run_point(index, variation, settings);
+        let work =
+            |index: usize, variation: &Variation| self.run_point(index, variation, settings, None);
+        batch::execute(points, settings, points.len() == 1 && !self.shares_work(), work, deliver)
+    }
+
+    /// Runs the selected analyses at one point and gives `rows` every row while it is computed, so
+    /// that a long analysis needs little memory. It works as [`run_points`](Self::run_points) does,
+    /// but [`solver`](BatchSettings::solver) and [`only_named`](BatchSettings::only_named) have no
+    /// effect: the tables in the outcome are as many as `rows` got and have only the columns that
+    /// `.meas` and `.four` read. If there are no such statements, they are empty.
+    ///
+    /// The [guide](https://cyberdynecorp.github.io/ohmic/docs/library/files/#while-the-simulation-runs)
+    /// tells which sinks write files. An error of `rows` ends its analysis and is in the outcome.
+    ///
+    /// ```
+    /// use ohmic_base::CancelToken;
+    /// use ohmic_results::MemorySink;
+    /// use ohmic_session::{BatchSettings, Session, Variation};
+    ///
+    /// let netlist = "Load\nV1 a 0 5\nR1 a 0 1k\n.dc V1 0 5 1\n.end\n".to_owned();
+    /// let (session, _) = Session::parse("load.cir".into(), netlist, &[]);
+    /// let session = session.ok_or("the netlist has errors")?;
+    /// let (mut rows, cancel) = (MemorySink::default(), CancelToken::default());
+    /// let settings = BatchSettings::new(&cancel);
+    /// let outcome = session.run_point_into(&Variation::default(), &settings, &mut rows)?;
+    /// assert_eq!(rows.into_tables()[0].rows(), 6);
+    /// assert!(outcome.analyses[0].tables[0].columns.is_empty());
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    pub fn run_point_into(
+        &self,
+        point: &Variation,
+        settings: &BatchSettings<'_>,
+        rows: &mut dyn ResultSink,
+    ) -> SimResult<PointOutcome> {
+        self.check_request(std::slice::from_ref(point), settings.analyses)?;
+        let work = || self.run_point(0, point, settings, Some(rows));
+        batch::alone(settings, !self.shares_work(), work)
+    }
+
+    /// Whether analyses of this netlist give work to several threads.
+    fn shares_work(&self) -> bool {
         // The allocator keeps what loading a large circuit has freed for this thread, so another
         // one needs new memory. Work for several threads needs those that `settings` allow, and
         // many transistors are faster side by side there than in the gaps between what is left of
         // a design kit.
-        let shares_work = ohmic_engine::uses_threads(&self.deck.circuit)
-            || self.deck.analyses.iter().any(ohmic_rf::handles);
-        batch::execute(points, settings, points.len() == 1 && !shares_work, work, deliver)
+        ohmic_engine::uses_threads(&self.deck.circuit)
+            || self.deck.analyses.iter().any(ohmic_rf::handles)
     }
 
     /// The checks that [`run_points`](Self::run_points) makes first: every
@@ -1065,27 +1107,36 @@ impl Session {
         index: usize,
         variation: &Variation,
         settings: &BatchSettings<'_>,
+        rows: Option<&mut dyn ResultSink>,
     ) -> PointOutcome {
         let (session, mut outcome) = self.prepare(index, variation);
-        if let Err(error) = session.and_then(|s| s.run_selected(settings, None, &mut outcome)) {
+        let source = Source { solved: None, rows };
+        if let Err(error) = session.and_then(|s| s.run_selected(settings, source, &mut outcome)) {
             outcome.error = Some(error);
         }
         outcome
     }
 
     /// Runs the selected analyses in turn. One failure does not stop the
-    /// others, since a `.tran` may fail where an `.ac` works. An operating point
-    /// that is `solved` already is only written.
+    /// others, since a `.tran` may fail where an `.ac` works.
     fn run_selected(
         mut self,
         settings: &BatchSettings<'_>,
-        solved: Option<Solved<'_>>,
+        Source { solved, mut rows }: Source<'_>,
         outcome: &mut PointOutcome,
     ) -> SimResult<()> {
         for spec in self.selected(settings.analyses)? {
             settings.cancel.check()?;
-            let names = settings.only_named.then(|| Names::of(&self.deck));
-            let mut sink = KeepSink::new(names);
+            let names = match &rows {
+                Some(_) => Some(Names::of_evaluations(&self.deck)),
+                None => settings.only_named.then(|| Names::of(&self.deck)),
+            };
+            let mut kept = KeepSink::new(names);
+            let mut sinks: Vec<&mut dyn ResultSink> = vec![&mut kept];
+            if let Some(rows) = &mut rows {
+                sinks.push(&mut **rows);
+            }
+            let mut sink = TeeSink::new(sinks);
             let mut observer = PointObserver {
                 settings,
                 point: outcome.index,
@@ -1102,7 +1153,7 @@ impl Session {
             };
             let device = solved.map(|solved| solved.device.to_owned());
             let error = result.err();
-            let tables = sink.into_tables();
+            let tables = kept.into_tables();
             let (measurements, diagnostics) = self.measure(&tables);
             for diagnostic in diagnostics {
                 if !outcome.diagnostics.contains(&diagnostic) {
@@ -1124,6 +1175,14 @@ impl Session {
         }
         Ok(())
     }
+}
+
+/// Where the results of a point come from and go to, apart from its outcome.
+struct Source<'a> {
+    /// An operating point that is known already and only has to be written.
+    solved: Option<Solved<'a>>,
+    /// Gets every row while it is computed.
+    rows: Option<&'a mut dyn ResultSink>,
 }
 
 /// Whether the analysis at `place` is in a list of places. One without a place

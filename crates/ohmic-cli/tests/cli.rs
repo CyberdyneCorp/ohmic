@@ -935,6 +935,79 @@ fn an_interrupt_keeps_the_results_so_far() {
     assert!(std::fs::read_to_string(&output).unwrap().lines().count() > 10);
 }
 
+/// A pipe gets whole tables, since nobody can go back in it.
+#[cfg(unix)]
+#[test]
+fn files_written_during_the_run_are_those_of_whole_tables() {
+    let ac = ".ac dec 20 1 1meg\n.save v(b) vdb(b) vp(b) i(v1)\n";
+    let two = ".tran 1u 1m\n.tran 1u 2m\n.op\n.save v(a,b) v(b) i(v1) @r1[i]\n";
+    let measured = ".tran 1u 2m\n.print tran v(b)\n.meas tran top max v(b)\n.four 1k v(a)\n";
+    let lost = ".tran 1u 1m\n.save v(b) v(nowhere)\n";
+    let failing = ".tran 1u 1m\nb1 c 0 v={ln(0.5m-time)}\nr2 c 0 1\n";
+    let pipe = scratch("streamed.pipe");
+    let _ = std::fs::remove_file(&pipe);
+    assert!(Command::new("mkfifo").arg(&pipe).status().unwrap().success());
+    for (number, statements) in [ac, two, measured, lost, failing].into_iter().enumerate() {
+        let deck = scratch(&format!("streamed{number}.cir"));
+        let text = format!(
+            "streamed\nv1 a 0 dc 1 ac 1 sin(0 1 1k)\nr1 a b 1k\nc1 b 0 1u\n{statements}.end\n"
+        );
+        std::fs::write(&deck, text).unwrap();
+        for format in ["csv", "raw", "raw-ascii"] {
+            let run = |output: &str| -> Ran {
+                let mut command = Command::new(env!("CARGO_BIN_EXE_ohmic"));
+                command.args(["run", "-q", "--format", format, "-o", output, &deck]);
+                command.output().unwrap().into()
+            };
+            // Raw files have the date in their header.
+            let undated = |bytes: Vec<u8>| -> Vec<Vec<u8>> {
+                let lines = bytes.split(|byte| *byte == b'\n');
+                lines.filter(|line| !line.starts_with(b"Date:")).map(<[u8]>::to_vec).collect()
+            };
+            let file = scratch(&format!("streamed{number}.{format}"));
+            let from = pipe.clone();
+            let reader = std::thread::spawn(move || std::fs::read(from).unwrap());
+            let (whole, streamed) = (run(&pipe), run(&file));
+            assert_eq!(streamed.code, i32::from(statements == failing), "{statements}");
+            assert_eq!(streamed.code, whole.code, "{statements}");
+            assert_eq!(streamed.stdout, whole.stdout, "{statements}");
+            assert_eq!(streamed.stderr, whole.stderr, "{statements}");
+            let written = undated(std::fs::read(&file).unwrap());
+            assert!(written.len() > 1, "{format}: {statements}");
+            assert!(written == undated(reader.join().unwrap()), "{format}: {statements}");
+        }
+    }
+}
+
+/// A long run may not gather its values: they are in the file while it goes on.
+#[cfg(unix)]
+#[test]
+fn a_long_run_writes_its_values_at_once() {
+    let output = scratch("growing.raw");
+    let deck = scratch("growing.cir");
+    std::fs::write(&deck, "endless\nv1 a 0 sin(0 1 1meg)\nr1 a 0 1k\n.tran 1n 10\n.end\n").unwrap();
+    let _ = std::fs::remove_file(&output);
+    let mut child = Command::new(env!("CARGO_BIN_EXE_ohmic"))
+        .args(["run", "-q", "-o", &output, &deck])
+        .stdout(Stdio::null())
+        .spawn()
+        .unwrap();
+    let size = || std::fs::metadata(&output).map_or(0, |file| file.len());
+    let begun = std::time::Instant::now();
+    while size() < 1 << 20 && begun.elapsed().as_secs() < 60 {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let (is_running, seen) = (child.try_wait().unwrap().is_none(), size());
+    let sent = Command::new("kill").args(["-INT", &child.id().to_string()]).status().unwrap();
+    assert!(sent.success());
+    assert_eq!(child.wait().unwrap().code(), Some(130));
+    assert!(is_running && seen >= 1 << 20, "{seen} bytes");
+    let table =
+        ohmic_results::read_raw(&std::fs::read(&output).unwrap()[..]).unwrap().remove(0).table;
+    // The number of points in the header has been filled in.
+    assert!(table.rows() * table.columns.len() * 8 >= 1 << 20);
+}
+
 #[test]
 fn a_ring_oscillator_has_the_period_of_ngspice() {
     // Gate, overlap and junction capacitance load the five stages. The current

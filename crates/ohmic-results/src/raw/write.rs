@@ -109,12 +109,15 @@ impl<W: Write + Seek> RawWriter<W> {
     }
 
     fn encode_row(&mut self, row: &[f64], number: u64, complex: bool) -> std::io::Result<()> {
-        self.buffer.clear();
         match self.encoding {
             RawEncoding::Binary => {
-                self.buffer.extend(row.iter().flat_map(|value| value.to_le_bytes()));
+                self.buffer.resize(size_of_val(row), 0);
+                for (bytes, value) in self.buffer.as_chunks_mut().0.iter_mut().zip(row) {
+                    *bytes = value.to_le_bytes();
+                }
             }
             RawEncoding::Ascii => {
+                self.buffer.clear();
                 write!(self.buffer, " {number}")?;
                 for cell in row.chunks(if complex { 2 } else { 1 }) {
                     write!(self.buffer, "\t{:.16e}", cell[0])?;
