@@ -16,7 +16,7 @@ what is left to do. Repeat the study with `just bench-compare`; the programs tha
   see [Time to a given error](#time-to-a-given-error).
 - **Large circuits:** with 10,000 to 300,000 elements Ohmic takes a tenth to nine tenths of the time of ngspice with KLU, and 0.9 to 1.5 times its memory: see
   [Memory of large circuits](#memory-of-large-circuits).
-- **Memory:** Ohmic keeps whole results in memory and needs up to 2.6 times as much as the others.
+- **Memory:** Ohmic keeps whole results in memory and needs up to 2.9 times as much as the others.
 
 ## Method
 
@@ -282,7 +282,8 @@ Most of the peak of a large circuit of simple parts comes from loading it, when 
 - **Rare things are in boxes:** a resistor takes 144 bytes and not 320, a capacitor 128 and not 256, and an argument in the syntax tree 48. Tests hold these sizes.
 - **The elements for drawings** are in a few long lists and not in a million small texts.
 - **Nothing is copied to be safe:** the layout of the equations, the text of the netlist and the columns that `.save` names were there two or three times.
-- **Circuits without many slow transistors run on the thread that loaded them.** The allocator keeps freed memory for each thread, so another one needed new memory.
+- **Circuits without many slow transistors run on the thread that loaded them.** The allocator keeps freed memory for each thread, so another one needed new memory. Several points, and analyses
+  such as `.hb` and `.pss` that share their work, still have the threads that `--jobs` allows.
 
 Tried and dropped: reserving the long lists in advance, and turning them into each other in place. Both changed the peak by 3 % or less, and the second sometimes for the worse. Transistors of BSIM on the thread that
 loaded them need 3 to 8 MiB less, but in the gaps that the design kit leaves, the steps of the counter took 6 % longer.

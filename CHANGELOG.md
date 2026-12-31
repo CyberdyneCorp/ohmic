@@ -16,7 +16,7 @@ the crates. All crates have the same version.
 ### Added
 
 - For programs in Rust: `ohmic_session::select_from` keeps the saved signals of a table that it takes, and moves its columns. `select` copies them. `ohmic_results::kept_signals` says
-  which signals a `FilterSink` lets through.
+  which signals a `FilterSink` lets through. `ohmic_engine::uses_threads` says whether a circuit has enough slow transistors for several threads.
 
 ## 0.3.0
 
