@@ -153,9 +153,9 @@ impl Files for Below {
     }
 }
 
-/// The names of the nets and their pins for `R1`, whose first pin is on the pin `b` of a sheet
-/// with `R2`, whose first pin has a label. Each sheet has more things there.
-fn names_of_two_sheets(above: &str, label: &str, below: &str) -> Vec<String> {
+/// A drawing with `R1`, whose first pin is on the pin `b` of a sheet with `R2`, whose first pin has
+/// a label. Each sheet has more things there.
+fn two_sheets(above: &str, label: &str, below: &str) -> (String, Below) {
     let sheet = |reference: &str, more: &str| {
         format!(
             r#"(kicad_sch (version 20250114) (uuid "r") (lib_symbols
@@ -168,7 +168,12 @@ fn names_of_two_sheets(above: &str, label: &str, below: &str) -> Vec<String> {
     let pin = r#"(sheet (uuid "s") (property "Sheetname" "s") (property "Sheetfile" "below.kicad_sch")
         (pin "b" input (at 0 0 0)))"#;
     let first = sheet("R1", &format!("{pin} {above}"));
-    let files = Below(sheet("R2", &format!("({label} \"b\" (at 0 0 0)) {below}")));
+    (first, Below(sheet("R2", &format!("({label} \"b\" (at 0 0 0)) {below}"))))
+}
+
+/// The names of the nets of [`two_sheets`] and their pins.
+fn names_of_two_sheets(above: &str, label: &str, below: &str) -> Vec<String> {
+    let (first, files) = two_sheets(above, label, below);
     let nets = ohmic_kicad::nets("board.kicad_sch".as_ref(), first, &files).unwrap_or_default();
     let pins = |net: &ohmic_kicad::Net| {
         net.pins.iter().map(|(part, pin)| format!(" {part}.{pin}")).collect::<String>()
@@ -199,6 +204,52 @@ fn the_pin_of_a_sheet_without_its_label_connects_to_nothing_with_its_name() {
     assert_eq!(names_of_two_sheets("", "label", ""), ["/b R1.1", "/s/b R2.1"]);
     let label = r#"(label "b" (at 9 0 0))"#;
     assert_eq!(names_of_two_sheets(label, "label", ""), ["/b R1.2", "/b_1 R1.1", "/s/b R2.1"]);
+}
+
+/// Measured in KiCad 9: it connects `R1.1` with `R1.2` in the first drawing and leaves `R1.2` apart
+/// in the second. It connects the third one alike, but not always larger ones of its kind.
+#[test]
+fn a_second_name_that_kicad_follows_in_another_way_gives_a_warning() {
+    let label = |kind: &str, name: &str, x: u32| format!("({kind} \"{name}\" (at {x} 0 0))");
+    let power = |name: &str, x: u32| {
+        format!(
+            r##"(symbol (lib_id "P") (at {x} 0 0) (property "Reference" "#1") (property "Value" "{name}"))"##
+        )
+    };
+    let two = |first: String, second: String| first + &second;
+    let cases = [
+        (
+            two(label("label", "a", 9), label("label", "b", 9)),
+            "label",
+            String::new(),
+            "pin of a sheet",
+        ),
+        (two(power("y", 0), power("x", 9)), "hierarchical_label", power("x", 0), "leave apart"),
+        (
+            two(label("global_label", "x", 9), label("label", "y", 9)),
+            "global_label",
+            label("global_label", "y", 9),
+            "on all sheets",
+        ),
+        // Names that are nowhere else, or on one net without them.
+        (label("label", "b", 9), "label", String::new(), ""),
+        (power("GND", 0), "hierarchical_label", label("global_label", "AGND", 0), ""),
+        (
+            two(label("label", "a", 9), label("label", "c", 9)),
+            "hierarchical_label",
+            String::new(),
+            "",
+        ),
+    ];
+    for (above, kind, below, expected) in cases {
+        let (first, files) = two_sheets(&above, kind, &below);
+        let netlist = ohmic_kicad::read("board.kicad_sch".as_ref(), first, &files, false);
+        let found: Vec<_> =
+            netlist.diagnostics.iter().filter(|found| found.code == "W1504").collect();
+        let is_right = |found: &&ohmic_base::Diagnostic| found.message.contains(expected);
+        assert_eq!(found.is_empty(), expected.is_empty(), "{above} {below}: {found:?}");
+        assert!(found.iter().all(is_right), "{expected}: {found:?}");
+    }
 }
 
 #[test]

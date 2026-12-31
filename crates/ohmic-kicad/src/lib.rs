@@ -32,7 +32,7 @@ use ohmic_base::{Diagnostic, Dialect, SourceId, Span};
 pub use crate::report::Files;
 
 use crate::hierarchy::{Instance, Library};
-use crate::nets::{Finding, Nets, Wired};
+use crate::nets::{Doubt, DoubtKind, Finding, Nets, Wired};
 use crate::project::Project;
 use crate::report::Reports;
 use crate::statement::Meaning;
@@ -263,6 +263,7 @@ impl Reader {
         self.findings();
         let folder = path.parent().unwrap_or(Path::new("")).to_owned();
         let names = std::mem::take(&mut self.nets).finish();
+        self.doubts(&names.doubts);
         let mut libraries = library::Folder::new(files, folder.clone(), is_absolute);
         let parts = symbols::parts(
             &self.instances,
@@ -299,6 +300,31 @@ impl Reader {
         self.statements(&folder, files, writer);
         for (lines, place) in done {
             writer.add(&lines, place.name.clone(), place.span);
+        }
+    }
+
+    /// Reports nets with two names that KiCad may connect in another way.
+    fn doubts(&mut self, doubts: &[Doubt]) {
+        for Doubt { sheet, place, net, other, kind } in doubts {
+            let instance = &self.instances[*sheet];
+            let consequence = match kind {
+                DoubtKind::Pin => {
+                    "KiCad may also connect the pin of a sheet with this name there; the simulation does not"
+                }
+                DoubtKind::Global => {
+                    "KiCad may also connect the net with this name on all sheets; the simulation does not"
+                }
+                DoubtKind::Division => {
+                    "KiCad may leave apart what only this second name connects; the simulation connects it"
+                }
+            };
+            let message = format!(
+                "the net `{net}` has the name `{other}` as well on the sheet `{}`. {consequence}",
+                instance.path
+            );
+            let found =
+                Diagnostic::warning(code::TWO_NAMES, message, Reports::span(instance.file, place));
+            self.reports.push(found.with_help("give the net one name on all sheets"));
         }
     }
 
