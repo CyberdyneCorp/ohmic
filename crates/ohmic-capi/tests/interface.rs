@@ -112,6 +112,34 @@ fn a_table_tells_what_it_is() {
 }
 
 #[test]
+fn numbers_of_one_kind_are_never_given_as_another() {
+    let circuit = load(PULSE);
+    let results = run(circuit, Some("ac"));
+    let ac = table(results);
+    // What was asked for before must not change the answer.
+    for _ in 0..2 {
+        assert!(real(ac, "v(in,out)").unwrap_err().contains("is complex"));
+        assert!(real(ac, "").unwrap_err().contains("a signal name is missing"));
+        assert!(complex(ac, "v(in,out)").is_ok() && scale(ac).is_ok());
+    }
+    let expected = ["vdb(out)", "vi(out)", "mag(v(out))"].map(|name| real(ac, name).unwrap());
+    ohmic_results_free(results);
+
+    // Parts of complex signals are real, also if they are all that was kept.
+    let signals = [c"vdb(out)".as_ptr(), c"vi(out)".as_ptr(), c"mag(v(out))".as_ptr()];
+    let options = OhmicRunOptions { signals: signals.as_ptr(), signal_count: 3, ..run_options() };
+    let (status, results) = run_with(circuit, Some("ac"), Some(options));
+    assert_eq!(status, OK, "{}", error());
+    let ac = table(results);
+    for (name, expected) in ["vdb(out)", "VI(out)", "mag(v(out))"].iter().zip(&expected) {
+        assert_eq!(bits(&real(ac, name).unwrap()), bits(expected), "{name}");
+        assert!(complex(ac, name).unwrap_err().ends_with("is real: use ohmic_table_real"));
+    }
+    ohmic_results_free(results);
+    ohmic_circuit_free(circuit);
+}
+
+#[test]
 fn values_inside_devices_are_computed_once() {
     let circuit = load("Load\n.param r=1k\nV1 a 0 5\nR1 a 0 {r}\n.dc v1 0 5 1\n");
     let results = run(circuit, None);

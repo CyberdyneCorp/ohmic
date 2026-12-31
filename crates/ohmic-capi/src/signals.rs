@@ -32,8 +32,16 @@ impl Numbers {
 /// The point, the analysis and the table.
 type Place = (usize, usize, usize);
 
+/// What numbers were asked for. One name can stand for complex numbers, or for none that are real.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Form {
+    Scale,
+    Real,
+    Complex,
+}
+
 /// A place, and the name of the signal there in lower case.
-type Key = (Place, String);
+type Key = (Place, Form, String);
 
 /// Signals that are not columns of a table. They are computed once and stay.
 #[derive(Default)]
@@ -78,6 +86,21 @@ impl Origin {
     }
 }
 
+/// The real parts of a complex column.
+fn real_parts(pairs: &[f64]) -> Vec<f64> {
+    pairs.iter().step_by(2).copied().collect()
+}
+
+/// Whether a column of a complex table has real numbers, because a run kept a part of a signal, such as
+/// `vdb(out)` or `mag(v(out))`.
+fn is_part(column: &str) -> bool {
+    let Some((function, _)) = column.split_once('(') else { return false };
+    let function = function.trim().to_lowercase();
+    let suffix = function.strip_prefix(['v', 'i']);
+    matches!(&*function, "mag" | "db" | "ph" | "re" | "real" | "imag")
+        || suffix.is_some_and(|suffix| matches!(suffix, "m" | "db" | "p" | "r" | "i"))
+}
+
 /// What a name stands for in a table.
 enum Found {
     Signal(Signal),
@@ -86,9 +109,9 @@ enum Found {
 }
 
 impl TablePart {
-    fn key(&self, name: &str) -> Key {
+    fn key(&self, form: Form, name: &str) -> Key {
         let place = (self.owner.point, self.owner.analysis, self.table);
-        (place, name.trim().to_lowercase())
+        (place, form, name.trim().to_lowercase())
     }
 
     /// The time, frequency or swept value: always real numbers.
@@ -98,7 +121,7 @@ impl TablePart {
         match table.columns.first() {
             Some(first) if table.info.has_scale() => {
                 if table.info.complex {
-                    Ok(self.computed("", rows, || first.iter().step_by(2).copied().collect()))
+                    Ok(self.computed(Form::Scale, "", rows, || real_parts(first)))
                 } else {
                     Ok(Numbers::new(first, rows))
                 }
@@ -114,17 +137,23 @@ impl TablePart {
     pub(crate) fn real(&self, name: &str) -> Outcome<Numbers> {
         let table = self.get();
         let rows = table.rows();
-        if let Some(known) = self.owner.results.computed.find(&self.key(name), rows) {
+        if let Some(known) = self.owner.results.computed.find(&self.key(Form::Real, name), rows) {
             return Ok(known);
         }
         let signal = match self.find(name)? {
             Found::Signal(signal) => signal,
-            Found::Device(values) => return Ok(self.computed(name, rows, || values.to_vec())),
+            Found::Device(values) => {
+                return Ok(self.computed(Form::Real, name, rows, || values.to_vec()));
+            }
         };
         if table.info.complex && signal.part == Part::Native {
             // Frequencies have no imaginary part.
             if signal.as_column() == Some(0) && table.info.has_scale() {
                 return self.scale();
+            }
+            if let Some(column) = signal.as_column().filter(|_| is_part(&signal.variable.name)) {
+                let values = &table.columns[column];
+                return Ok(self.computed(Form::Real, name, rows, || real_parts(values)));
             }
             return Err(Failure::argument(format!(
                 "`{name}` is complex: use ohmic_table_complex, or a part such as vm(), vdb() or vp()"
@@ -132,7 +161,7 @@ impl TablePart {
         }
         match signal.as_column() {
             Some(column) => Ok(Numbers::new(&table.columns[column], rows)),
-            None => Ok(self.computed(name, rows, || signal.values(table))),
+            None => Ok(self.computed(Form::Real, name, rows, || signal.values(table))),
         }
     }
 
@@ -142,12 +171,13 @@ impl TablePart {
         let rows = table.rows();
         let is_real = || Failure::argument(format!("`{name}` is real: use ohmic_table_real"));
         let Found::Signal(signal) = self.find(name)? else { return Err(is_real()) };
-        if !table.info.complex || signal.part != Part::Native {
+        let is_kept_part = signal.as_column().is_some() && is_part(&signal.variable.name);
+        if !table.info.complex || signal.part != Part::Native || is_kept_part {
             return Err(is_real());
         }
         Ok(match signal.as_column() {
             Some(column) => Numbers::new(&table.columns[column], rows),
-            None => self.computed(name, rows, || {
+            None => self.computed(Form::Complex, name, rows, || {
                 (0..rows).flat_map(|row| signal.in_table(table, row)).collect()
             }),
         })
@@ -161,8 +191,14 @@ impl TablePart {
         })
     }
 
-    fn computed(&self, name: &str, rows: usize, make: impl FnOnce() -> Vec<f64>) -> Numbers {
-        let (known, key) = (&self.owner.results.computed, self.key(name));
+    fn computed(
+        &self,
+        form: Form,
+        name: &str,
+        rows: usize,
+        make: impl FnOnce() -> Vec<f64>,
+    ) -> Numbers {
+        let (known, key) = (&self.owner.results.computed, self.key(form, name));
         known.find(&key, rows).unwrap_or_else(|| known.keep(key, make(), rows))
     }
 
