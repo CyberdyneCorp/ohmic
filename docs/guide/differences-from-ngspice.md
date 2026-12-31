@@ -262,6 +262,7 @@ These are errors that name the statement, unless noted.
 | `sidiode` without `roff` | 1 ohm | `ron`, as the manual says |
 | `E` and `G` with `freq` | Straight lines of the real and the imaginary part between the rows, and the first and the last row outside | As in PSpice: straight lines of the decibels and the phase, and zero outside |
 | `xfer` with a Touchstone file | Takes all frequencies for hertz | Uses the unit that the file names |
+| Period of an oscillator with digital parts, `examples/mixed_oscillator.cir` with the output step of 1 ns | 147.92 ns, 1.3 % more than the exact 146.0846 ns; 146.30 ns with 0.1 ns | 146.069 ns; 146.084 ns with 0.1 ns. The edges of the two programs drift apart, so `tools/compare_ngspice.py` compares this deck with the exact solution |
 | `xfer` in `.tran` | Goes on with the gain of the operating point, with a message | Error |
 | `astate` in small-signal analyses | No output | The input |
 | `astate` with 2 or 3 steps | Is 0 in the first steps | Has the value of time zero |
