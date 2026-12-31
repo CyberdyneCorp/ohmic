@@ -1156,6 +1156,7 @@ dependencies = [
  "ohmic-base",
  "ohmic-control",
  "ohmic-device",
+ "ohmic-extract",
  "ohmic-gpu",
  "ohmic-ibis",
  "ohmic-liberty",
@@ -1257,6 +1258,14 @@ dependencies = [
  "ohmic-verilog",
  "ohmic-veriloga",
  "proptest",
+]
+
+[[package]]
+name = "ohmic-extract"
+version = "0.3.0"
+dependencies = [
+ "ohmic-base",
+ "rayon",
 ]
 
 [[package]]

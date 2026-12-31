@@ -9,7 +9,7 @@ writes in three forms:
 | DSPF: such a netlist, with comments that say which net each node belongs to | Commercial tools | `.include`, or `.parasitics` on the netlist of the schematic |
 | SPEF: nets with their resistors and capacitors, but no transistors (IEEE 1481) | OpenRCX of OpenROAD, and others | `.parasitics` on the netlist of the schematic or of the cells |
 
-Whether the layout is the circuit of the schematic at all is a question of its own: see [Layout against schematic](lvs.md).
+Whether the layout is the circuit of the schematic at all is a question of its own: see [Layout against schematic](lvs.md). `ohmic extract` finds devices in a layout for that, but no parasitic resistance or capacitance.
 
 ## Netlists from Magic
 

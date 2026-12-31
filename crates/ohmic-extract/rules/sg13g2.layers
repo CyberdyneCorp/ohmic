@@ -1,0 +1,158 @@
+# SG13G2: what the layers of IHP's 130 nm process mean.
+# The numbers and names are those of the open PDK, https://github.com/IHP-GmbH/IHP-Open-PDK.
+
+unit 1
+
+layer activ     1/0 1/22
+layer nsd_block 7/21
+layer nsd_drw   7/0
+layer psd_drw   14/0
+layer nwell     31/0
+layer nbulay    32/0
+layer thickox   44/0
+layer pwblock   46/21
+layer gatpoly   5/0 5/22
+layer polyres   128/0
+layer res       24/0
+layer extblock  111/0
+layer salblock  28/0
+layer cont      6/0
+layer met1_d    8/0 8/22
+layer met1res   8/29
+layer via1      19/0
+layer met2_d    10/0 10/22
+layer met2res   10/29
+layer via2      29/0
+layer met3_d    30/0 30/22
+layer met3res   30/29
+layer via3      49/0
+layer met4_d    50/0 50/22
+layer met4res   50/29
+layer via4      66/0
+layer met5_d    67/0 67/22
+layer met5res   67/29
+layer mim       36/0
+layer vmim      129/0
+layer topvia1   125/0
+layer top1_d    126/0 126/22
+layer top1res   126/29
+layer topvia2   133/0
+layer top2_d    134/0 134/22
+layer top2res   134/29
+layer trans     26/0
+layer inductor  27/0
+layer diodeid   99/31
+layer esdid     99/30
+layer momid     99/39
+layer digisub   60/0
+layer varicap   70/0
+
+ignore 1/2 1/20 1/23 1/26 1/27 1/28 5/2 5/23 5/26 5/27 5/28 6/26 7/26 8/2 8/20 8/23 8/24 8/26 8/28 8/33 8/34
+ignore 9/* 10/2 10/20 10/23 10/24 10/26 10/28 10/33 10/34 16/0 25/0 30/2 30/20 30/23 30/24 30/26 30/28 30/33 30/34
+ignore 31/2 32/2 32/21 39/0 40/0 41/* 46/0 46/2 48/0 50/2 50/20 50/23 50/24 50/26 50/28 50/33 50/34 51/0 52/0 63/0
+ignore 67/2 67/20 67/23 67/24 67/26 67/28 67/33 67/34 68/0 126/2 126/20 126/23 126/24 126/28 126/33 126/34
+ignore 134/2 134/20 134/23 134/24 134/28 134/33 134/34 189/* 190/* 191/* 192/* 193/* 194/* 257/* 235/* 27/2 27/25 40/25
+ignore 5/4 236/* 99/0 99/2 99/37 128/2 160/*
+
+let nplus = activ & !psd_drw & !nsd_block
+let pplus = activ & psd_drw
+let gate  = gatpoly & activ & !polyres
+
+wire pwell = !nwell & !pwblock & !digisub
+wire dsub  = !nwell & !pwblock & digisub
+wire nbl   = nbulay
+wire nw    = nwell
+wire nsd   = nplus & !nwell & !gatpoly
+wire psd   = pplus & nwell & !gatpoly
+wire ptap  = pplus & !nwell & !gatpoly
+wire ntap  = nplus & nwell & !gatpoly
+wire poly  = gatpoly & !polyres
+wire ct    = cont
+wire met1  = met1_d & !met1res
+wire v1    = via1
+wire met2  = met2_d & !met2res
+wire v2    = via2
+wire met3  = met3_d & !met3res
+wire v3    = via3
+wire met4  = met4_d & !met4res
+wire v4    = via4
+wire met5  = met5_d & !met5res
+wire plate = mim
+wire tv1   = topvia1 & !mim
+wire tvcap = (topvia1 | vmim) & mim
+wire top1  = top1_d & !top1res
+wire tv2   = topvia2
+wire top2  = top2_d & !top2res
+
+ground pwell sub = !nwell & !nbulay & !pwblock & !digisub
+
+join ptap pwell dsub
+join nw ntap nbl
+join ct nsd psd ptap ntap poly met1
+join v1 met1 met2
+join v2 met2 met3
+join v3 met3 met4
+join v4 met4 met5
+join tv1 met5 top1
+join tvcap plate top1
+join tv2 top1 top2
+# Silicide joins a source to a well contact that touches it.
+abut nsd ptap
+abut psd ntap
+
+label nw   31/25
+label met1 8/25 8/1
+label met2 10/25 10/1
+label met3 30/25 30/1
+label met4 50/25 50/1
+label met5 67/25 67/1
+label top1 126/25 126/1
+label top2 134/25 134/1
+
+let ngate = gate & nplus & !nwell
+let pgate = gate & pplus & nwell
+let vgate = gate & nplus & nwell
+
+forbid trans & activ : bipolar transistors of silicon-germanium are not supported
+forbid momid : capacitors of metal fingers are not supported
+forbid inductor & (top1_d | top2_d) : inductors are not supported
+forbid vgate : varactors are not supported
+forbid gate & !ngate & !pgate & !vgate : polysilicon crosses diffusion, but the implants and wells here make no transistor
+forbid gate & diodeid : diodes with a gate are not supported
+forbid activ & esdid : devices for protection are not supported
+forbid activ & diodeid & pwblock : Schottky diodes are not supported
+forbid nbulay & diodeid & !activ & !pwblock : isolated wells as diodes are not supported
+
+device sg13_lv_nmos transistor = ngate & !thickox & !digisub  pins edge:nsd poly edge:nsd pwell
+device sg13_lv_nmos transistor = ngate & !thickox & digisub  pins edge:nsd poly edge:nsd dsub
+device sg13_hv_nmos transistor = ngate & thickox & !digisub  pins edge:nsd poly edge:nsd pwell
+device sg13_hv_nmos transistor = ngate & thickox & digisub  pins edge:nsd poly edge:nsd dsub
+device sg13_lv_pmos transistor = pgate & !thickox  pins edge:psd poly edge:psd nw
+device sg13_hv_pmos transistor = pgate & thickox  pins edge:psd poly edge:psd nw
+
+# The gate layer can end where the body of a resistor begins.
+let resistor = polyres & extblock
+let rsil     = resistor & res & !psd_drw & !salblock & !nsd_drw
+let rppd     = resistor & psd_drw & salblock & !nsd_drw
+let rhigh    = resistor & psd_drw & salblock & nsd_drw
+forbid polyres & !rsil & !rppd & !rhigh : this resistor of polysilicon is bent, or its layers make no known one
+forbid resistor & activ : a resistor of polysilicon crosses diffusion
+device rsil resistor = rsil & !nwell  pins edge:poly edge:poly pwell
+device rsil resistor = rsil & nwell  pins edge:poly edge:poly nw
+device rppd resistor = rppd & !nwell  pins edge:poly edge:poly pwell
+device rppd resistor = rppd & nwell  pins edge:poly edge:poly nw
+device rhigh resistor = rhigh & !nwell  pins edge:poly edge:poly pwell
+device rhigh resistor = rhigh & nwell  pins edge:poly edge:poly nw
+device res_metal1 resistor = met1_d & met1res  pins edge:met1 edge:met1
+device res_metal2 resistor = met2_d & met2res  pins edge:met2 edge:met2
+device res_metal3 resistor = met3_d & met3res  pins edge:met3 edge:met3
+device res_metal4 resistor = met4_d & met4res  pins edge:met4 edge:met4
+device res_metal5 resistor = met5_d & met5res  pins edge:met5 edge:met5
+device res_topmetal1 resistor = top1_d & top1res  pins edge:top1 edge:top1
+device res_topmetal2 resistor = top2_d & top2res  pins edge:top2 edge:top2
+
+device cap_cmim capacitor = mim & !pwblock  pins plate met5
+forbid mim & pwblock : capacitors for radio frequencies are not supported
+
+device dantenna diode = diodeid & nplus & !nwell & !gatpoly  pins pwell nsd  sizes w l
+device dpantenna diode = diodeid & pplus & nwell & !gatpoly  pins psd nw  sizes w l

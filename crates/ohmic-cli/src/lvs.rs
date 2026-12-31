@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use clap::Args;
 use ohmic_base::{Dialect, SourceId};
+use ohmic_extract::Layout;
 use ohmic_lvs::{
     ClassReport, DeviceName, Netlist, Parsed, PinDifference, Refusal, Report, Rules, Side, Size,
     Verdict, WrongNet, compare,
@@ -15,12 +16,13 @@ use ohmic_session::{Changes, LoadContext, SourceFile, decode};
 use crate::args::Messages;
 use crate::commands::{counted, unreadable};
 use crate::console::Console;
+use crate::extract::{LayoutArgs, circuit, kinds, netlist, process_rules, read};
 use crate::failure::{Failure, INVALID, MISSED, SUCCESS};
 use crate::json::Json;
 
 #[derive(Debug, Args)]
 pub(crate) struct LvsArgs {
-    /// Netlist that Magic, KLayout or another program extracted from the layout.
+    /// Layout in GDSII, or a netlist that a program extracted from one.
     layout: PathBuf,
     /// Netlist of the schematic, or a schematic of KiCad.
     schematic: PathBuf,
@@ -47,17 +49,33 @@ pub(crate) struct LvsArgs {
     #[arg(long)]
     json: bool,
     #[command(flatten)]
+    how: LayoutArgs,
+    #[command(flatten)]
     pub(crate) messages: Messages,
 }
 
 pub(crate) fn lvs(args: &LvsArgs, console: &mut Console) -> Result<u8, Failure> {
-    let rules = read_rules(&args.rules, console)?;
-    let layout = read_netlist(&args.layout, args.dialect)?;
     let schematic = read_netlist(&args.schematic, args.dialect)?;
     let cell = |own: &'_ Option<String>| own.clone().or_else(|| args.cell.clone());
     let cells = [cell(&args.layout_cell), cell(&args.schematic_cell)];
+    let bytes = read(&args.layout)?;
+    let mut rules = Rules::default();
+    let (layout, layout_cell) = if Layout::is_gds(&bytes) {
+        let process = process_rules(args.how.process.as_deref(), console)?;
+        rules.read(SourceId(0), &kinds(&process));
+        let cell = cells[0].as_deref();
+        let found = circuit(&args.layout, &bytes, cell, &args.how, &process, console)?;
+        // The netlist has this cell only.
+        (parse(args.layout.clone(), netlist(&args.layout, &found), None), None)
+    } else {
+        if args.how.process.is_some() || !args.how.join.is_empty() {
+            console.warning("`--process` and `--join` are only for a layout in GDSII");
+        }
+        (parse(args.layout.clone(), decode(bytes), args.dialect), cells[0].as_deref())
+    };
+    read_rules(&mut rules, &args.rules, console)?;
     let netlists = [
-        Netlist { parsed: &layout, cell: cells[0].as_deref() },
+        Netlist { parsed: &layout, cell: layout_cell },
         Netlist { parsed: &schematic, cell: cells[1].as_deref() },
     ];
     let report = compare(netlists, &rules).map_err(|refusal| match refusal {
@@ -85,8 +103,8 @@ fn read_text(path: &Path) -> Result<String, Failure> {
     std::fs::read(path).map(decode).map_err(|error| unreadable(path, &error))
 }
 
-fn read_rules(paths: &[PathBuf], console: &mut Console) -> Result<Rules, Failure> {
-    let mut rules = Rules::default();
+/// Adds the rules of files, which win over those before them.
+fn read_rules(rules: &mut Rules, paths: &[PathBuf], console: &mut Console) -> Result<(), Failure> {
     let mut sources = Vec::new();
     for path in paths {
         let text = read_text(path)?;
@@ -94,14 +112,17 @@ fn read_rules(paths: &[PathBuf], console: &mut Console) -> Result<Rules, Failure
         sources.push(SourceFile { path: path.clone(), text: text.into() });
         found.iter().for_each(|problem| console.diagnostic(problem, &sources));
     }
-    if console.errors > 0 { Err(Failure::reported(INVALID)) } else { Ok(rules) }
+    if console.errors > 0 { Err(Failure::reported(INVALID)) } else { Ok(()) }
 }
 
 fn read_netlist(path: &Path, dialect: Option<Dialect>) -> Result<Parsed, Failure> {
-    let text = read_text(path)?;
+    Ok(parse(path.to_owned(), read_text(path)?, dialect))
+}
+
+fn parse(path: PathBuf, text: String, dialect: Option<Dialect>) -> Parsed {
     let variable = |name: &str| std::env::var(name).ok();
     let context = LoadContext { dialect, variable, ..LoadContext::default() };
-    Ok(Parsed::read(path.to_owned(), text, &Changes::default(), &context))
+    Parsed::read(path, text, &Changes::default(), &context)
 }
 
 const fn word(verdict: Verdict) -> &'static str {

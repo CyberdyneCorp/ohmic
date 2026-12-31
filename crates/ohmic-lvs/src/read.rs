@@ -618,6 +618,9 @@ impl Reader<'_> {
             }
         }
         sizes.sort_by(|a, b| a.0.cmp(&b.0));
+        if matches!(kind, Kind::Capacitor | Kind::Diode) {
+            shorter_side_first(&mut sizes);
+        }
         if self.circuit.devices.len() + copies > MAX_DEVICES {
             let message = format!("the {} has more than {MAX_DEVICES} devices", self.side);
             return fail(code::TOO_LARGE, message, element.span);
@@ -759,6 +762,20 @@ impl Reader<'_> {
             return Err(Diagnostic::error(code::NOT_READ, message, span).with_help(help));
         }
         Ok(())
+    }
+}
+
+/// A capacitor or a diode is the same when turned, and a layout does not say which side was meant
+/// to be the width.
+fn shorter_side_first(sizes: &mut [(String, Size)]) {
+    let of = |name| sizes.iter().position(|(own, _)| own == name);
+    let (Some(width), Some(length)) = (of("w"), of("l")) else { return };
+    if let (Size::Number(w), Size::Number(l)) = (&sizes[width].1, &sizes[length].1)
+        && w > l
+    {
+        let (w, l) = (*w, *l);
+        sizes[width].1 = Size::Number(l);
+        sizes[length].1 = Size::Number(w);
     }
 }
 

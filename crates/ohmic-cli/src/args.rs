@@ -35,8 +35,10 @@ pub(crate) enum Command {
     Characterize(crate::liberty::CharacterizeArgs),
     /// Compare a Liberty file with another one, table by table.
     CompareLib(crate::compare_lib::CompareArgs),
-    /// Compare the netlist of a layout with that of its schematic (LVS).
+    /// Compare a layout, or the netlist of one, with its schematic (LVS).
     Lvs(crate::lvs::LvsArgs),
+    /// Find the devices and wires in a layout (GDSII) and write their netlist.
+    Extract(crate::extract::ExtractArgs),
     /// Write and simulate a netlist in the terminal interface.
     Tui {
         /// Netlist to open. Without one, or if there is no such file, a new

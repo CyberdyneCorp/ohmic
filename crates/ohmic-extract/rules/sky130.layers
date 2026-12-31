@@ -1,0 +1,277 @@
+# SKY130: what the layers of SkyWater's 130 nm process mean.
+# The numbers and names are those of the open PDK, https://github.com/google/skywater-pdk.
+
+unit 1u
+
+layer nwell   64/20
+layer dnwell  64/18
+layer pwres   64/13
+layer diff    65/20
+layer tap     65/44
+layer diffres 65/13
+layer nsdm    93/44
+layer psdm    94/20
+layer lvtn    125/44
+layer hvtp    78/44
+layer hvtr    18/20
+layer hvi     75/20
+layer sonos   80/20
+layer poly_d  66/20
+layer polyres 66/13
+layer polycut 66/15
+layer rpm     86/20
+layer urpm    79/20
+layer licon   66/44
+layer li_d    67/20 67/99 56/28
+layer lires   67/13 67/15
+layer mcon    67/44
+layer met1_d  68/20 68/99 36/28
+layer met1res 68/13 68/15
+layer via     68/44
+layer met2_d  69/20 69/99 41/28
+layer met2res 69/13 69/15
+layer via2    69/44
+layer met3_d  70/20 70/99 34/28
+layer met3res 70/13 70/15
+layer via3    70/44
+layer met4_d  71/20 71/99 51/28
+layer met4res 71/13 71/15
+layer via4    71/44
+layer met5_d  72/20 72/99 59/28
+layer met5res 72/13 72/15
+layer capm    89/44
+layer cap2m   97/44
+layer dioid   81/23
+layer npnid   82/20
+layer pnpid   82/44
+layer stdcell 81/4
+layer coreid  81/2
+layer esdid   81/19
+layer lvid    81/60
+layer extended 81/57
+layer photoid 81/81
+layer reram   201/20
+
+# Masks that change no connection, markers for people and rule checkers, and outlines.
+ignore 95/20 11/44 125/20 66/83 81/1 81/3 81/6 81/8 81/14 81/20 81/52 81/53 81/54 81/63 82/64 82/24 82/28
+ignore 23/28 28/28 65/99 66/99 74/* 76/* 235/* 236/0 83/44 62/24 22/24 33/24 105/52 107/24 112/4 117/4
+ignore 64/16 65/16 66/16 67/16 68/16 69/16 70/16 71/16 72/16 122/16 64/44 66/14 66/9 65/14 78/* 81/10 81/12
+ignore 65/4 65/48 66/60 67/60 68/60 69/60 70/60 71/60 64/59 64/5 70/88 71/88 95/* 65/98 66/98 67/98 68/98 69/98 70/98 71/98
+
+let active = diff | tap
+let nplus  = active & nsdm & !psdm
+let pplus  = active & psdm & !nsdm
+let gate   = poly_d & active & !polyres
+
+# What conducts, from the ground up.
+wire pwell = !nwell & !pwres
+wire dnw   = dnwell
+wire nw    = nwell
+wire nsd   = nplus & !nwell & !poly_d & !diffres
+wire psd   = pplus & nwell & !poly_d & !diffres
+wire ptap  = pplus & !nwell & !poly_d
+wire ntap  = nplus & nwell & !poly_d
+wire poly  = poly_d & !polyres & !polycut
+wire cut   = licon
+wire li    = li_d & !lires
+wire mc    = mcon
+wire met1  = met1_d & !met1res
+wire v1    = via
+wire met2  = met2_d & !met2res
+wire v2    = via2
+wire met3  = met3_d & !met3res
+wire mim1  = capm
+wire v3    = via3 & !capm
+wire v3cap = via3 & capm
+wire met4  = met4_d & !met4res
+wire mim2  = cap2m
+wire v4    = via4 & !cap2m
+wire v4cap = via4 & cap2m
+wire met5  = met5_d & !met5res
+
+# The substrate is one net under the whole chip. Only a deep n-well can cut a piece out of it.
+ground pwell VSUBS = !nwell & !dnwell & !pwres
+
+join pwell ptap
+join nw ntap dnw
+join cut nsd psd ptap ntap poly li
+join mc li met1
+join v1 met1 met2
+join v2 met2 met3
+join v3 met3 met4
+join v3cap mim1 met4
+join v4 met4 met5
+join v4cap mim2 met5
+
+label pwell 64/59 122/16
+label nw    64/5 64/16
+label nsd   65/6
+label poly  66/5 66/16
+label li    67/5 67/16
+label met1  68/5 68/16
+label met2  69/5 69/16
+label met3  70/5 70/16
+label met4  71/5 71/16
+label met5  72/5 72/16
+
+let ngate = gate & nplus & !nwell
+let pgate = gate & pplus & nwell
+let vgate = gate & nplus & nwell
+let lv    = !hvi & !coreid
+
+forbid gate & extended : transistors with an extended drain are not supported
+forbid gate & sonos : flash transistors are not supported
+forbid gate & !ngate & !pgate & !vgate : polysilicon crosses diffusion, but the implants and wells here make no transistor
+forbid reram : resistive memory cells are not supported
+forbid photoid : photodiodes are not supported
+
+device sky130_fd_pr__special_nfet_01v8 transistor = ngate & lv & !lvtn & stdcell
+    pins edge:nsd poly edge:nsd pwell  if w<0.42
+device sky130_fd_pr__nfet_01v8 transistor = ngate & lv & !lvtn & stdcell
+    pins edge:nsd poly edge:nsd pwell
+device sky130_fd_pr__nfet_01v8 transistor = ngate & lv & !lvtn & !stdcell
+    pins edge:nsd poly edge:nsd pwell
+device sky130_fd_pr__nfet_01v8_lvt transistor = ngate & lv & lvtn
+    pins edge:nsd poly edge:nsd pwell
+device sky130_fd_pr__special_nfet_pass transistor = ngate & !hvi & coreid
+    pins edge:nsd poly edge:nsd pwell  if w<0.15
+device sky130_fd_pr__special_nfet_latch transistor = ngate & !hvi & coreid
+    pins edge:nsd poly edge:nsd pwell
+device sky130_fd_pr__nfet_g5v0d10v5 transistor = ngate & hvi & !lvtn & !esdid
+    pins edge:nsd poly edge:nsd pwell
+device sky130_fd_pr__esd_nfet_g5v0d10v5 transistor = ngate & hvi & !lvtn & esdid
+    pins edge:nsd poly edge:nsd pwell
+device sky130_fd_pr__nfet_05v0_nvt transistor = ngate & hvi & lvtn & !lvid
+    pins edge:nsd poly edge:nsd pwell
+device sky130_fd_pr__nfet_03v3_nvt transistor = ngate & hvi & lvtn & lvid
+    pins edge:nsd poly edge:nsd pwell
+
+device sky130_fd_pr__pfet_01v8 transistor = pgate & lv & !lvtn & !hvtp & !hvtr
+    pins edge:psd poly edge:psd nw
+device sky130_fd_pr__pfet_01v8_lvt transistor = pgate & lv & lvtn
+    pins edge:psd poly edge:psd nw
+device sky130_fd_pr__pfet_01v8_mvt transistor = pgate & lv & !lvtn & !hvtp & hvtr
+    pins edge:psd poly edge:psd nw
+device sky130_fd_pr__special_pfet_01v8_hvt transistor = pgate & lv & !lvtn & hvtp & stdcell
+    pins edge:psd poly edge:psd nw  if w<0.42
+device sky130_fd_pr__pfet_01v8_hvt transistor = pgate & lv & !lvtn & hvtp & stdcell
+    pins edge:psd poly edge:psd nw
+device sky130_fd_pr__pfet_01v8_hvt transistor = pgate & lv & !lvtn & hvtp & !stdcell
+    pins edge:psd poly edge:psd nw
+device sky130_fd_pr__special_pfet_latch transistor = pgate & !hvi & coreid
+    pins edge:psd poly edge:psd nw
+device sky130_fd_pr__pfet_g5v0d10v5 transistor = pgate & hvi & !esdid
+    pins edge:psd poly edge:psd nw
+device sky130_fd_pr__esd_pfet_g5v0d10v5 transistor = pgate & hvi & esdid
+    pins edge:psd poly edge:psd nw
+
+# Polysilicon over an n-well with n+ contacts.
+device sky130_fd_pr__cap_var_lvt varactor = vgate & !hvi & !hvtp
+    pins poly edge:ntap net:VSUBS
+device sky130_fd_pr__cap_var_hvt varactor = vgate & !hvi & hvtp
+    pins poly edge:ntap net:VSUBS
+device sky130_fd_pr__cap_var varactor = vgate & hvi
+    pins poly edge:ntap net:VSUBS
+
+let resistor = poly_d & polyres
+let high     = resistor & rpm & !urpm
+let xhigh    = resistor & urpm & !rpm
+
+forbid resistor & rpm & urpm : a resistor has two implants for its resistance
+forbid resistor & active : a resistor of polysilicon crosses diffusion
+
+device sky130_fd_pr__res_generic_po resistor = resistor & !rpm & !urpm  pins edge:poly edge:poly
+device sky130_fd_pr__res_generic_po resistor = poly_d & polycut & !polyres  pins edge:poly edge:poly
+device sky130_fd_pr__res_high_po_0p35 resistor = high & !nwell
+    pins edge:poly edge:poly pwell  if w>=0.34 w<0.36  sizes l
+device sky130_fd_pr__res_high_po_0p69 resistor = high & !nwell
+    pins edge:poly edge:poly pwell  if w>=0.68 w<0.70  sizes l
+device sky130_fd_pr__res_high_po_1p41 resistor = high & !nwell
+    pins edge:poly edge:poly pwell  if w>=1.40 w<1.42  sizes l
+device sky130_fd_pr__res_high_po_2p85 resistor = high & !nwell
+    pins edge:poly edge:poly pwell  if w>=2.84 w<2.86  sizes l
+device sky130_fd_pr__res_high_po_5p73 resistor = high & !nwell
+    pins edge:poly edge:poly pwell  if w>=5.72 w<5.74  sizes l
+device sky130_fd_pr__res_high_po resistor = high & !nwell  pins edge:poly edge:poly pwell
+device sky130_fd_pr__res_high_po_0p35 resistor = high & nwell
+    pins edge:poly edge:poly nw  if w>=0.34 w<0.36  sizes l
+device sky130_fd_pr__res_high_po_0p69 resistor = high & nwell
+    pins edge:poly edge:poly nw  if w>=0.68 w<0.70  sizes l
+device sky130_fd_pr__res_high_po_1p41 resistor = high & nwell
+    pins edge:poly edge:poly nw  if w>=1.40 w<1.42  sizes l
+device sky130_fd_pr__res_high_po_2p85 resistor = high & nwell
+    pins edge:poly edge:poly nw  if w>=2.84 w<2.86  sizes l
+device sky130_fd_pr__res_high_po_5p73 resistor = high & nwell
+    pins edge:poly edge:poly nw  if w>=5.72 w<5.74  sizes l
+device sky130_fd_pr__res_high_po resistor = high & nwell  pins edge:poly edge:poly nw
+device sky130_fd_pr__res_xhigh_po_0p35 resistor = xhigh & !nwell
+    pins edge:poly edge:poly pwell  if w>=0.34 w<0.36  sizes l
+device sky130_fd_pr__res_xhigh_po_0p69 resistor = xhigh & !nwell
+    pins edge:poly edge:poly pwell  if w>=0.68 w<0.70  sizes l
+device sky130_fd_pr__res_xhigh_po_1p41 resistor = xhigh & !nwell
+    pins edge:poly edge:poly pwell  if w>=1.40 w<1.42  sizes l
+device sky130_fd_pr__res_xhigh_po_2p85 resistor = xhigh & !nwell
+    pins edge:poly edge:poly pwell  if w>=2.84 w<2.86  sizes l
+device sky130_fd_pr__res_xhigh_po_5p73 resistor = xhigh & !nwell
+    pins edge:poly edge:poly pwell  if w>=5.72 w<5.74  sizes l
+device sky130_fd_pr__res_xhigh_po resistor = xhigh & !nwell  pins edge:poly edge:poly pwell
+device sky130_fd_pr__res_xhigh_po_0p35 resistor = xhigh & nwell
+    pins edge:poly edge:poly nw  if w>=0.34 w<0.36  sizes l
+device sky130_fd_pr__res_xhigh_po_0p69 resistor = xhigh & nwell
+    pins edge:poly edge:poly nw  if w>=0.68 w<0.70  sizes l
+device sky130_fd_pr__res_xhigh_po_1p41 resistor = xhigh & nwell
+    pins edge:poly edge:poly nw  if w>=1.40 w<1.42  sizes l
+device sky130_fd_pr__res_xhigh_po_2p85 resistor = xhigh & nwell
+    pins edge:poly edge:poly nw  if w>=2.84 w<2.86  sizes l
+device sky130_fd_pr__res_xhigh_po_5p73 resistor = xhigh & nwell
+    pins edge:poly edge:poly nw  if w>=5.72 w<5.74  sizes l
+device sky130_fd_pr__res_xhigh_po resistor = xhigh & nwell  pins edge:poly edge:poly nw
+device sky130_fd_pr__res_generic_nd resistor = nplus & diffres & !nwell & !poly_d & !hvi
+    pins edge:nsd edge:nsd pwell
+device sky130_fd_pr__res_generic_nd__hv resistor = nplus & diffres & !nwell & !poly_d & hvi
+    pins edge:nsd edge:nsd pwell
+device sky130_fd_pr__res_generic_pd resistor = pplus & diffres & nwell & !poly_d & !hvi
+    pins edge:psd edge:psd nw
+device sky130_fd_pr__res_generic_pd__hv resistor = pplus & diffres & nwell & !poly_d & hvi
+    pins edge:psd edge:psd nw
+device sky130_fd_pr__res_iso_pw resistor = pwres & dnwell & !nwell  pins edge:pwell edge:pwell dnw
+device sky130_fd_pr__res_generic_l1 resistor = li_d & lires  pins edge:li edge:li
+device sky130_fd_pr__res_generic_m1 resistor = met1_d & met1res  pins edge:met1 edge:met1
+device sky130_fd_pr__res_generic_m2 resistor = met2_d & met2res  pins edge:met2 edge:met2
+device sky130_fd_pr__res_generic_m3 resistor = met3_d & met3res  pins edge:met3 edge:met3
+device sky130_fd_pr__res_generic_m4 resistor = met4_d & met4res  pins edge:met4 edge:met4
+device sky130_fd_pr__res_generic_m5 resistor = met5_d & met5res  pins edge:met5 edge:met5
+
+device sky130_fd_pr__cap_mim_m3_1 capacitor = capm  pins mim1 met3
+device sky130_fd_pr__cap_mim_m3_2 capacitor = cap2m  pins mim2 met4
+
+let ndiode = nplus & !nwell & !poly_d & dioid
+let pdiode = pplus & nwell & !poly_d & dioid
+device sky130_fd_pr__diode_pw2nd_05v5 diode = ndiode & !hvi & !lvtn
+    pins pwell nsd  sizes area pj=perimeter
+device sky130_fd_pr__diode_pw2nd_05v5_lvt diode = ndiode & !hvi & lvtn
+    pins pwell nsd  sizes area pj=perimeter
+device sky130_fd_pr__diode_pw2nd_05v5_nvt diode = ndiode & hvi & lvtn
+    pins pwell nsd  sizes area pj=perimeter
+device sky130_fd_pr__diode_pw2nd_11v0 diode = ndiode & hvi & !lvtn
+    pins pwell nsd  sizes area pj=perimeter
+device sky130_fd_pr__diode_pd2nw_05v5 diode = pdiode & !hvi & !lvtn & !hvtp
+    pins psd nw  sizes area pj=perimeter
+device sky130_fd_pr__diode_pd2nw_05v5_lvt diode = pdiode & !hvi & lvtn
+    pins psd nw  sizes area pj=perimeter
+device sky130_fd_pr__diode_pd2nw_05v5_hvt diode = pdiode & !hvi & !lvtn & hvtp
+    pins psd nw  sizes area pj=perimeter
+device sky130_fd_pr__diode_pd2nw_11v0 diode = pdiode & hvi
+    pins psd nw  sizes area pj=perimeter
+
+# Collector, base, emitter; the emitter tells the size.
+device sky130_fd_pr__pnp_05v5_W0p68L0p68 bipolar = pnpid & pplus & nwell & !poly_d & !dioid
+    pins net:VSUBS nw psd  if area>=0.45 area<0.48
+device sky130_fd_pr__pnp_05v5_W3p40L3p40 bipolar = pnpid & pplus & nwell & !poly_d & !dioid
+    pins net:VSUBS nw psd  if area>=11.5 area<11.6
+device sky130_fd_pr__npn_05v5_W1p00L1p00 bipolar = npnid & nplus & dnwell & !nwell & !poly_d & !hvi
+    pins dnw pwell nsd net:VSUBS  if area>=0.99 area<1.01
+device sky130_fd_pr__npn_05v5_W1p00L2p00 bipolar = npnid & nplus & dnwell & !nwell & !poly_d & !hvi
+    pins dnw pwell nsd net:VSUBS  if area>=1.99 area<2.01
+device sky130_fd_pr__npn_11v0_W1p00L1p00 bipolar = npnid & nplus & dnwell & !nwell & !poly_d & hvi
+    pins dnw pwell nsd net:VSUBS  if area>=0.99 area<1.01

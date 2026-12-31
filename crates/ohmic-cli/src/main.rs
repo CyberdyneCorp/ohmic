@@ -9,6 +9,7 @@ mod compare_lib;
 mod console;
 mod device;
 mod diagnostics;
+mod extract;
 mod failure;
 mod json;
 mod liberty;
@@ -47,6 +48,7 @@ fn main() -> ExitCode {
         Command::Verify(args) => args.messages,
         Command::Characterize(args) => args.messages,
         Command::Lvs(args) => args.messages,
+        Command::Extract(args) => args.messages,
         Command::Tui { .. } | Command::Plot { .. } | Command::CompareLib(_) | Command::Version => {
             Messages { quiet: false, strict: false }
         }
@@ -73,6 +75,7 @@ fn dispatch(command: &Command, console: &mut Console) -> Result<u8, Failure> {
         Command::Characterize(args) => liberty::characterize(args, console),
         Command::CompareLib(args) => compare_lib::compare_libraries(args, console),
         Command::Lvs(args) => lvs::lvs(args, console),
+        Command::Extract(args) => extract::run(args, console),
         Command::Tui { deck } => commands::tui(deck.as_deref()),
         Command::Plot { raw } => commands::plot(raw),
         #[cfg(feature = "server")]

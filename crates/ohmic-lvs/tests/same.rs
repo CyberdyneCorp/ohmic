@@ -171,3 +171,30 @@ fn a_main_circuit_can_stand_for_a_cell() {
     assert_eq!(verdict(&layout, "R1 in out 1k\nC1 out 0 1p", ""), Match);
     assert_eq!(verdict(&layout, "R1 in out 1k\nC1 in 0 1p", ""), Mismatch);
 }
+
+/// A layout does not say which side of a plate was meant to be its width.
+#[test]
+fn capacitors_and_diodes_can_be_turned() {
+    let rules = ".device mim kind=capacitor\n.device junction kind=diode\n\
+                 .device fet kind=transistor\n.device strip kind=resistor";
+    let of = |line: &str, sizes: &str| cell("a b c d", &format!("X1 {line} {sizes}"));
+    for (line, expected) in [
+        ("a b mim", Match),
+        ("a b junction", Match),
+        ("a b c d fet", Mismatch),
+        ("a b strip", Mismatch),
+    ] {
+        let [layout, schematic] = ["w=2u l=5u", "w=5u l=2u"].map(|sizes| of(line, sizes));
+        assert_eq!(verdict(&layout, &schematic, rules), expected, "{line}");
+        assert_eq!(verdict(&layout, &of(line, "w=2u l=4u"), rules), Mismatch, "{line}");
+    }
+}
+
+/// Programs that write CDL begin with a `.PARAM` that defines nothing.
+#[test]
+fn an_empty_param_defines_nothing() {
+    let schematic = cell("a b", "R1 a b 1k");
+    let with_param = schematic.replacen(".subckt", ".PARAM\n.subckt", 1);
+    assert_ne!(schematic, with_param);
+    assert_eq!(verdict(&schematic, &with_param, ""), Match);
+}

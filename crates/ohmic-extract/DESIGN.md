@@ -1,0 +1,29 @@
+# How devices are found in a layout
+
+A wrong netlist can make a bad layout pass, so everything that is not understood is an error or a warning, and never left out in silence.
+
+## Steps
+
+1. **Read** (`gds.rs`, `rules.rs`). The layout becomes cells with polygons, paths as polygons, texts and references. The rules become places, which are expressions of layers.
+2. **Flatten** (`flat.rs`). All copies of cells become outlines in one plane. Coordinates are doubled, so that the crossing of two slanted edges is a whole number. Edges at other angles than 45 and 90 degrees become
+   stairs. After this step all geometry is exact.
+3. **Divide** (`grid.rs`). The plane is cut into tiles with about 1500 corners each, which all cores share.
+4. **Sweep** (`sweep.rs`, `parts.rs`). A line goes through each tile from the left to the right over all layers at once. Between two neighbouring edges the drawn layers are the same, so the wires and
+   devices there are known. It notes which pieces touch, which lie over each other, and their areas and edges.
+5. **Connect** (`links.rs`, `grid.rs`). Union-find makes pieces into regions, first in each tile and then over the borders of tiles. Regions with `join` or `abut` become nets.
+6. **Name and measure** (`netlist.rs`). Texts name nets, regions of devices get their pins and sizes, and the result is written as SPICE.
+
+## Choices
+
+- **One sweep for all layers**, and no operations on pairs of layers. A rule costs the evaluation of an expression, and connections need no search.
+- **Flat, not by cells.** It is simple, and right for cells that change by what lies over them. It costs memory: about 6 GB for 700 000 transistors.
+- **Between the layout and the comparison is text.** `ohmic-lvs` reads the same netlist that `ohmic extract` writes. What is compared can be read, and the comparison has one way in.
+- **Names do not depend on the tiles.** Nets and devices are named and ordered by their places, so that the result is the same on every computer.
+- **No two nets share a name**, whatever the texts are, as that would connect them in the netlist.
+- **Rules are data.** A process needs no code. Its file names what it does not support with `forbid`.
+
+## What was checked
+
+- `src/random_tests.rs` compares random layouts with a program that shares nothing but the rules with this one: it divides the plane into triangles and floods them. Each layout is cut into tiles of four sizes.
+- `tests/layouts.rs` draws each kind of device, and mistakes.
+- [The guide](../../docs/guide/lvs.md#how-it-was-checked) has the results against Magic, KLayout and the netlists of foundries.
