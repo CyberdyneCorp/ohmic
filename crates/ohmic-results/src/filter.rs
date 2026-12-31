@@ -86,6 +86,14 @@ impl<S: ResultSink> FilterSink<S> {
     }
 }
 
+/// The signals that a [`FilterSink`] with this list keeps of a table, the scale first. A name that
+/// the table lacks is an error.
+pub fn kept_signals(info: &TableInfo, saves: Vec<String>) -> SimResult<Vec<Signal>> {
+    let mut filter = FilterSink::new(crate::MemorySink::default(), saves, Missing::Fail);
+    filter.select(info)?;
+    Ok(filter.signals)
+}
+
 impl<S: ResultSink> ResultSink for FilterSink<S> {
     fn begin(&mut self, info: &TableInfo) -> SimResult<()> {
         self.select(info)?;

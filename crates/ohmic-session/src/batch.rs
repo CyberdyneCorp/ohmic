@@ -197,9 +197,10 @@ pub(crate) fn execute(
     };
     let deliver = |outcomes: Vec<PointOutcome>| outcomes.into_iter().try_for_each(&mut deliver);
     #[cfg(not(target_family = "wasm"))]
-    return on_threads(points, settings.jobs, compute, deliver);
-    #[cfg(target_family = "wasm")]
-    return in_turn(points, compute, deliver);
+    if settings.jobs != 1 {
+        return on_threads(points, settings.jobs, compute, deliver);
+    }
+    in_turn(points, compute, deliver)
 }
 
 /// Calls `compute` for every point on `jobs` threads, and `deliver` with a few
@@ -235,14 +236,17 @@ fn on_threads(
     Ok(())
 }
 
-/// Calls `compute` and `deliver` for one point after another.
-#[cfg(any(test, target_family = "wasm"))]
+/// Calls `compute` and `deliver` for one point after another, on this thread. The allocator keeps
+/// what loading a large circuit has freed for this thread, so another one would need new memory.
 fn in_turn(
     points: &[Variation],
     compute: impl Fn((usize, &Variation)) -> PointOutcome,
     mut deliver: impl FnMut(Vec<PointOutcome>) -> SimResult<()>,
 ) -> SimResult<()> {
-    points.iter().enumerate().try_for_each(|point| deliver(vec![compute(point)]))
+    points.iter().enumerate().try_for_each(|point| {
+        let outcome = ohmic_engine::on_one_thread(|| compute(point));
+        deliver(vec![outcome])
+    })
 }
 
 /// Does the same work for many items on `jobs` threads, or on one for each CPU core if that is
@@ -384,14 +388,29 @@ mod tests {
     #[test]
     fn a_failed_delivery_stops_the_batch() {
         let cancel = CancelToken::default();
+        // One thread delivers each point before it computes the next.
+        for (jobs, expected) in [(1, 1), (2, 2 * POINTS_PER_THREAD)] {
+            let settings = BatchSettings { jobs, ..BatchSettings::new(&cancel) };
+            let computed = AtomicUsize::new(0);
+            let work = |index, variation: &Variation| {
+                computed.fetch_add(1, Ordering::Relaxed);
+                PointOutcome::new(index, variation.clone())
+            };
+            let full = |_| Err(SimError::Request("disk full".to_owned()));
+            assert!(execute(&points(1000), &settings, work, full).is_err());
+            assert_eq!(computed.into_inner(), expected);
+        }
+    }
+
+    #[test]
+    fn one_thread_is_the_one_that_asks() {
+        let cancel = CancelToken::default();
         let settings = BatchSettings { jobs: 1, ..BatchSettings::new(&cancel) };
-        let computed = AtomicUsize::new(0);
+        let caller = std::thread::current().id();
         let work = |index, variation: &Variation| {
-            computed.fetch_add(1, Ordering::Relaxed);
+            assert_eq!(std::thread::current().id(), caller);
             PointOutcome::new(index, variation.clone())
         };
-        let full = |_| Err(SimError::Request("disk full".to_owned()));
-        assert!(execute(&points(1000), &settings, work, full).is_err());
-        assert_eq!(computed.into_inner(), POINTS_PER_THREAD);
+        execute(&points(3), &settings, work, |_| Ok(())).unwrap();
     }
 }

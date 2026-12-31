@@ -46,6 +46,10 @@ impl Record {
         write(self);
         self.has_moved |= self.written != self.terms.len();
         self.terms.truncate(self.written);
+        if self.has_moved {
+            // The places seldom move, and a circuit has a record for each transistor.
+            self.terms.shrink_to_fit();
+        }
         self.has_moved
     }
 

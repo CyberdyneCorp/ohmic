@@ -112,7 +112,7 @@ pub use ohmic_circuit::{
 pub use ohmic_engine::{AfterStep, PausedTransient, Pauses};
 pub use ohmic_engine::{DenseAnswers, DenseSolver, MAX_BATCH_EQUATIONS};
 pub use ohmic_measure::{Fourier, Harmonic, Measurement};
-pub use select::{Selection, replay, select};
+pub use select::{Selection, replay, select, select_from};
 pub use variation::{
     DeviceSetting, MAX_POINTS, Spread, Tolerance, Variation, grid, linear_values, monte_carlo,
     product,
@@ -948,7 +948,9 @@ impl Session {
             return self.run_on_solver(points, settings, solver, deliver);
         }
         let work = |index: usize, variation: &Variation| self.run_point(index, variation, settings);
-        batch::execute(points, settings, work, deliver)
+        let needs_threads = points.len() > 1 || ohmic_engine::uses_threads(&self.deck.circuit);
+        let jobs = if needs_threads { settings.jobs } else { 1 };
+        batch::execute(points, &BatchSettings { jobs, ..*settings }, work, deliver)
     }
 
     /// The checks that [`run_points`](Self::run_points) makes first: every

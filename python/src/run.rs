@@ -5,7 +5,7 @@ use std::sync::Arc;
 use ohmic_base::{BusSpec, CancelToken, SimResult};
 use ohmic_circuit::StepTarget;
 use ohmic_session::{
-    BatchSettings, MAX_POINTS, PointOutcome, Save, Session, Variation, product, select,
+    BatchSettings, MAX_POINTS, PointOutcome, Save, Session, Variation, product, select_from,
 };
 use pyo3::exceptions::{PyTypeError, PyValueError};
 use pyo3::prelude::*;
@@ -206,10 +206,12 @@ fn keep(outcome: &mut PointOutcome, saves: &[Save], lost: &mut Vec<Save>) -> Sim
     if saves.is_empty() {
         return Ok(());
     }
-    for table in outcome.analyses.iter_mut().flat_map(|analysis| &mut analysis.tables) {
-        let selection = select(table, saves)?;
-        lost.retain(|save| selection.missing.contains(save));
-        *table = selection.table;
+    for analysis in &mut outcome.analyses {
+        for table in std::mem::take(&mut analysis.tables) {
+            let selection = select_from(table, saves)?;
+            lost.retain(|save| selection.missing.contains(save));
+            analysis.tables.push(selection.table);
+        }
     }
     Ok(())
 }
