@@ -15,6 +15,9 @@ const SCRIPT =
   "as async await break case catch class const continue else export extends false finally for from function if import in interface let new null of return switch this throw true try type undefined while";
 const PYTHON =
   "and as assert break class continue def del elif else except False finally for from if import in is lambda None not or pass raise return True try while with yield";
+const C =
+  "bool break case char const continue default do double else enum extern false float for if int int32_t long return signed size_t sizeof static struct switch true typedef uint32_t union unsigned void while";
+const CPP = `${C} auto catch class constexpr delete explicit namespace new noexcept nullptr operator private public template this throw try typename using virtual`;
 /** Of digital Verilog, SystemVerilog and Verilog-A. */
 const VERILOG =
   "always always_comb always_ff always_latch analog assign automatic begin bit branch break byte case connect connectmodule connectrules continue default do electrical else end endcase endconnectrules endfunction endinterface endmodule endpackage endtask enum exclude final for foreach from function generate genvar if import inf initial inout input inside int integer interface localparam logic longint modport module negedge or output package packed parameter posedge priority real reg repeat return shortint signed struct task typedef union unique unique0 void while wire";
@@ -27,6 +30,9 @@ const LANGUAGES: Record<string, Language> = {
   rust: { comment: SLASHES, keywords: RUST },
   js: { comment: SLASHES, keywords: SCRIPT },
   ts: { comment: SLASHES, keywords: SCRIPT },
+  c: { comment: SLASHES, keywords: C },
+  cpp: { comment: SLASHES, keywords: CPP },
+  cmake: { comment: HASH, keywords: "CONFIG PATHS PRIVATE REQUIRED" },
   python: { comment: HASH, keywords: PYTHON },
   verilog: { comment: SLASHES, keywords: VERILOG },
   ibis: { comment: /\|[^\n]*/, keywords: /\[[A-Za-z][^\]\n]*\]/ },
