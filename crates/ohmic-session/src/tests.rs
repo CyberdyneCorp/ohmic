@@ -63,7 +63,7 @@ fn session(analyses: Vec<AnalysisSpec>, overrides: &[(&str, f64)]) -> Session {
     };
     let deck = Deck {
         circuit,
-        main: Vec::new(),
+        main: Default::default(),
         elements: 0,
         analyses,
         measures: Vec::new(),
@@ -96,7 +96,7 @@ fn session(analyses: Vec<AnalysisSpec>, overrides: &[(&str, f64)]) -> Session {
         analyses: deck.analyses.iter().map(AnalysisSpec::name).collect(),
     };
     let overrides = overrides.iter().map(|(name, value)| ((*name).to_owned(), *value)).collect();
-    let source = Arc::new((PathBuf::new(), String::new()));
+    let source = Arc::new((PathBuf::new(), "".into()));
     Session {
         deck: Arc::new(deck),
         source,

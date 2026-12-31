@@ -100,7 +100,7 @@ fn opened() -> App {
 const DECK: &str = "RC\nR1 a 0 1k\n.op\n";
 
 fn loaded(diagnostics: Vec<Diagnostic>, ready: bool) -> Event {
-    let source = SourceFile { path: "rc.cir".into(), text: DECK.to_owned() };
+    let source = SourceFile { path: "rc.cir".into(), text: DECK.into() };
     Event::Loaded {
         sources: vec![source],
         diagnostics,

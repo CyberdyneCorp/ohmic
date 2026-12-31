@@ -94,25 +94,53 @@ impl ResistorModel {
 enum Stamp {
     Conductance(Conductance),
     /// Zero ohms has no conductance, so the current becomes an unknown.
-    Wire {
-        branch: VoltageBranch,
-        diagonal: MatrixSlot,
-    },
+    Wire(Box<Wire>),
 }
 
-/// Where the resistance comes from: a value, or a model with a geometry.
 #[derive(Clone, Debug)]
-struct Origin {
-    value: Option<f64>,
+struct Wire {
+    branch: VoltageBranch,
+    diagonal: MatrixSlot,
+}
+
+/// What few resistors have. A netlist from a layout has a million with a value and nothing else.
+#[derive(Clone, Debug)]
+struct Extras {
     length: Option<f64>,
     width: Option<f64>,
     model: Option<Written<ResistorModel>>,
+    multiplier: f64,
+    scale: f64,
+    coefficients: Coefficients,
+    /// The `ac` parameter.
+    ac: Option<f64>,
 }
 
-impl Origin {
-    /// Resistance before temperature, scale and multiplier.
-    fn ohms(&self, name: &str) -> SimResult<f64> {
-        if let Some(value) = self.value {
+impl Extras {
+    /// Those of a resistor that has only a value.
+    const NONE: Self = Self {
+        length: None,
+        width: None,
+        model: None,
+        multiplier: 1.0,
+        scale: 1.0,
+        coefficients: Coefficients { first: None, second: None, exponential: None },
+        ac: None,
+    };
+
+    /// Puts them into a box, unless there are none.
+    fn boxed(self) -> Option<Box<Self>> {
+        let Self { length, width, model, multiplier, scale, coefficients, ac } = &self;
+        let Coefficients { first, second, exponential } = coefficients;
+        let has_number =
+            [length, width, first, second, exponential, ac].iter().any(|number| number.is_some());
+        let is_plain = !has_number && model.is_none() && (*multiplier, *scale) == (1.0, 1.0);
+        (!is_plain).then(|| Box::new(self))
+    }
+
+    /// Resistance before temperature, scale and multiplier. A `value` replaces that of the model.
+    fn ohms(&self, name: &str, value: Option<f64>) -> SimResult<f64> {
+        if let Some(value) = value {
             return Ok(value);
         }
         let Some(model) = &self.model else {
@@ -134,18 +162,16 @@ impl Origin {
 /// A resistor.
 #[derive(Clone, Debug)]
 pub(crate) struct Resistor {
-    name: String,
-    origin: Origin,
-    multiplier: f64,
-    scale: f64,
-    coefficients: Coefficients,
+    name: Box<str>,
+    /// The resistance, unless it comes from the model.
+    value: Option<f64>,
+    extras: Option<Box<Extras>>,
     noisy: bool,
     temperature: InstanceTemperature,
     stamp: Stamp,
     /// Resistance at the device temperature, with multiplier.
     ohms: f64,
-    /// The `ac` parameter and the resistance it gives.
-    ac: Option<f64>,
+    /// The same for small signals.
     ac_ohms: f64,
 }
 
@@ -172,17 +198,18 @@ impl Resistor {
         let size = |name: &'static str, value: Option<f64>| {
             value.map(|value| above_zero(&spec.name, name, value)).transpose()
         };
-        let origin = Origin {
-            value,
+        let extras = Extras {
             length: size("l", reader.number(&["l"])?)?,
             width: size("w", reader.number(&["w"])?)?,
             model,
+            multiplier: reader.positive(&["m"], 1.0)?,
+            scale: reader.positive(&["scale"], 1.0)?,
+            coefficients,
+            ac,
         };
-        let multiplier = reader.positive(&["m"], 1.0)?;
-        let scale = reader.positive(&["scale"], 1.0)?;
         let temperature = InstanceTemperature::read(&mut reader)?;
         reader.finish(&[])?;
-        let ohms = origin.ohms(&spec.name)?;
+        let ohms = extras.ohms(&spec.name, value)?;
         if ac.is_some_and(|ac| (ac == 0.0) != (ohms == 0.0)) {
             let message = "`r` and `ac` must both be zero or both be nonzero";
             return Err(device_error(&spec.name, message));
@@ -190,30 +217,41 @@ impl Resistor {
         let stamp = if ohms == 0.0 {
             let branch = VoltageBranch::new(layout, &spec.name, ends);
             let diagonal = layout.entry(branch.current, branch.current);
-            Stamp::Wire { branch, diagonal }
+            Stamp::Wire(Box::new(Wire { branch, diagonal }))
         } else {
             Stamp::Conductance(Conductance::new(layout, ends))
         };
         Ok(Self {
-            name: spec.name.clone(),
-            origin,
-            multiplier,
-            scale,
-            coefficients,
+            name: spec.name.as_str().into(),
+            value,
+            extras: extras.boxed(),
             noisy: !silent,
             temperature,
             stamp,
             ohms,
-            ac,
             ac_ohms: ohms,
         })
     }
 
+    fn extras(&self) -> &Extras {
+        static NONE: Extras = Extras::NONE;
+        self.extras.as_deref().unwrap_or(&NONE)
+    }
+
+    fn change_extras(&mut self) -> &mut Extras {
+        self.extras.get_or_insert_with(|| Box::new(Extras::NONE))
+    }
+
+    /// Resistance before temperature, scale and multiplier.
+    fn nominal(&self) -> SimResult<f64> {
+        self.extras().ohms(&self.name, self.value)
+    }
+
     fn refresh(&mut self) -> SimResult<()> {
-        let model = self.origin.model.as_deref();
+        let Extras { model, multiplier, scale, coefficients: own, ac, .. } = self.extras();
+        let model = model.as_deref();
         let heating = self.temperature.heating(&self.name, model.and_then(|m| m.tnom))?;
         let inherited = model.map(|m| m.coefficients).unwrap_or_default();
-        let own = self.coefficients;
         let factor = match own.exponential.or(inherited.exponential) {
             Some(percent) => 1.01f64.powf(percent * heating.rise()),
             None => heating.polynomial(
@@ -221,14 +259,14 @@ impl Resistor {
                 own.second.or(inherited.second).unwrap_or(0.0),
             ),
         };
-        let factor = factor * self.scale / self.multiplier;
-        let ohms = self.origin.ohms(&self.name)? * factor;
+        let factor = factor * scale / multiplier;
+        let ohms = self.nominal()? * factor;
         if !ohms.is_finite() || (ohms == 0.0 && matches!(self.stamp, Stamp::Conductance(_))) {
             let message = format!("the resistance cannot become {ohms} ohm");
             return Err(device_error(&self.name, message));
         }
-        self.ohms = ohms;
-        self.ac_ohms = self.ac.map_or(ohms, |ac| ac * factor);
+        let ac_ohms = ac.map_or(ohms, |ac| ac * factor);
+        (self.ohms, self.ac_ohms) = (ohms, ac_ohms);
         Ok(())
     }
 
@@ -236,19 +274,20 @@ impl Resistor {
     fn operating_point(&self, cx: &EvalContext<'_>) -> (f64, f64) {
         match &self.stamp {
             Stamp::Conductance(ends) => (ends.voltage(cx), ends.voltage(cx) / self.ohms),
-            Stamp::Wire { branch, .. } => (branch.voltage(cx), cx.at(branch.current)),
+            Stamp::Wire(wire) => (wire.branch.voltage(cx), cx.at(wire.branch.current)),
         }
     }
 
     fn flicker(&self, model: &ResistorModel, current: f64) -> f64 {
-        let area = if self.origin.length.is_some() || self.origin.width.is_some() {
-            let (length, width) = model.film(self.origin.length, self.origin.width);
+        let &Extras { length, width, multiplier, .. } = self.extras();
+        let area = if length.is_some() || width.is_some() {
+            let (length, width) = model.film(length, width);
             length.powf(model.flicker_length) * width.powf(model.flicker_width)
         } else {
             1.0
         };
-        let each = (current / self.multiplier).abs();
-        self.multiplier * model.flicker * each.powf(model.flicker_current) / area
+        let each = (current / multiplier).abs();
+        multiplier * model.flicker * each.powf(model.flicker_current) / area
     }
 }
 
@@ -274,7 +313,8 @@ impl DeviceModel for Resistor {
         let ohms = if cx.small_signal { self.ac_ohms } else { self.ohms };
         match &self.stamp {
             Stamp::Conductance(ends) => ends.stamp(cx, out, 1.0 / ohms),
-            Stamp::Wire { branch, diagonal } => {
+            Stamp::Wire(wire) => {
+                let Wire { branch, diagonal } = &**wire;
                 branch.stamp(cx, out);
                 out.add_f(branch.current, -self.ohms * cx.at(branch.current));
                 out.add_g(*diagonal, -self.ohms);
@@ -291,7 +331,7 @@ impl DeviceModel for Resistor {
         let mut list = NoiseList::new(&self.name, out);
         let density = self.temperature.thermal_noise() / self.ohms;
         list.white("thermal", stamp.ends(), density);
-        if let Some(model) = &self.origin.model {
+        if let Some(model) = &self.extras().model {
             let current = self.operating_point(cx).1;
             let density = self.flicker(model, current);
             list.flicker(stamp.ends(), current, density, model.flicker_frequency);
@@ -301,18 +341,30 @@ impl DeviceModel for Resistor {
     fn set_parameter(&mut self, name: &str, value: f64) -> SimResult<bool> {
         let mut next = self.clone();
         match name {
-            "r" | "resistance" => next.origin.value = Some(finite(&self.name, name, value)?),
-            "l" => next.origin.length = Some(above_zero(&self.name, name, value)?),
-            "w" => next.origin.width = Some(above_zero(&self.name, name, value)?),
-            "ac" if value != 0.0 => next.ac = Some(finite(&self.name, name, value)?),
-            "m" => next.multiplier = above_zero(&self.name, name, value)?,
-            "scale" => next.scale = above_zero(&self.name, name, value)?,
-            "tc1" => next.coefficients.first = Some(finite(&self.name, name, value)?),
-            "tc2" => next.coefficients.second = Some(finite(&self.name, name, value)?),
-            "tce" => next.coefficients.exponential = Some(finite(&self.name, name, value)?),
+            "r" | "resistance" => next.value = Some(finite(&self.name, name, value)?),
+            "l" => next.change_extras().length = Some(above_zero(&self.name, name, value)?),
+            "w" => next.change_extras().width = Some(above_zero(&self.name, name, value)?),
+            "ac" if value != 0.0 => {
+                next.change_extras().ac = Some(finite(&self.name, name, value)?)
+            }
+            "m" => next.change_extras().multiplier = above_zero(&self.name, name, value)?,
+            "scale" => next.change_extras().scale = above_zero(&self.name, name, value)?,
+            "tc1" => {
+                next.change_extras().coefficients.first = Some(finite(&self.name, name, value)?)
+            }
+            "tc2" => {
+                next.change_extras().coefficients.second = Some(finite(&self.name, name, value)?)
+            }
+            "tce" => {
+                next.change_extras().coefficients.exponential =
+                    Some(finite(&self.name, name, value)?)
+            }
             _ if next.temperature.set(name, value) => {}
             _ => {
-                let Some(model) = &mut next.origin.model else { return Ok(false) };
+                let extras = next.extras.as_mut();
+                let Some(model) = extras.and_then(|extras| extras.model.as_mut()) else {
+                    return Ok(false);
+                };
                 if !model.change(name, value, |card| ResistorModel::read(&self.name, card))? {
                     return Ok(false);
                 }
@@ -324,22 +376,23 @@ impl DeviceModel for Resistor {
     }
 
     fn tunables(&self) -> Vec<Tunable> {
-        let ohms = self.origin.ohms(&self.name).ok().filter(|ohms| *ohms != 0.0);
+        let extras = self.extras();
+        let ohms = self.nominal().ok().filter(|ohms| *ohms != 0.0);
         let value = ohms.map(|ohms| Tunable::new("r", ohms).principal());
-        let mut list: Vec<_> = value.into_iter().chain(multiplier(self.multiplier)).collect();
-        let Coefficients { first, second, exponential } = self.coefficients;
-        let drifts = first.or(second).or(exponential).is_some() || self.origin.model.is_some();
+        let mut list: Vec<_> = value.into_iter().chain(multiplier(extras.multiplier)).collect();
+        let Coefficients { first, second, exponential } = extras.coefficients;
+        let drifts = first.or(second).or(exponential).is_some() || extras.model.is_some();
         let given = [
             ("temp", drifts.then(|| self.temperature.kelvin() - CELSIUS)),
             ("tc1", first),
             ("tc2", second),
             ("tce", exponential),
-            ("l", self.origin.length),
-            ("w", self.origin.width),
+            ("l", extras.length),
+            ("w", extras.width),
         ];
         list.extend(given.iter().filter_map(|&(name, value)| Some(Tunable::new(name, value?))));
-        list.extend(self.ac.map(|ac| Tunable::new("ac", ac).reactive()));
-        list.extend(self.origin.model.iter().flat_map(Written::tunables));
+        list.extend(extras.ac.map(|ac| Tunable::new("ac", ac).reactive()));
+        list.extend(extras.model.iter().flat_map(Written::tunables));
         list
     }
 
@@ -347,13 +400,13 @@ impl DeviceModel for Resistor {
         let (voltage, current) = self.operating_point(cx);
         match name {
             // The value as written, so that a sweep can restore it.
-            "r" | "resistance" => self.origin.ohms(&self.name).ok(),
-            "ac" => self.ac,
+            "r" | "resistance" => self.nominal().ok(),
+            "ac" => self.extras().ac,
             "i" => Some(current),
             "v" => Some(voltage),
             "p" => Some(voltage * current),
             "g" => Some(1.0 / self.ohms),
-            "m" => Some(self.multiplier),
+            "m" => Some(self.extras().multiplier),
             "temp" => Some(self.temperature.kelvin() - CELSIUS),
             _ => None,
         }

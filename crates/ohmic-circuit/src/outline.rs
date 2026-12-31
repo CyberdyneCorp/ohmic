@@ -8,30 +8,10 @@
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
-use ohmic_base::{SourceId, Span};
-use ohmic_syntax::{Card, Element, Node, Statement, Word, parse_blocks, split_cards};
+use ohmic_base::SourceId;
+use ohmic_syntax::{Card, Node, Statement, parse_blocks, split_cards};
 
-use crate::{Deck, SourceFile};
-
-/// An element of the main circuit, as compiling found it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct MainElement {
-    /// Its name in lower case.
-    pub name: Word,
-    /// The whole statement.
-    pub span: Span,
-    /// The nodes in the order of the statement, each with the port of the
-    /// subcircuit or code model that it belongs to.
-    pub nodes: Vec<(Word, Option<String>)>,
-    /// The name and type of its model, such as `npn`.
-    pub model: Option<(String, String)>,
-}
-
-impl MainElement {
-    pub(crate) fn new(element: &Element) -> Self {
-        Self { name: element.name.clone(), span: element.span, nodes: Vec::new(), model: None }
-    }
-}
+use crate::{Deck, MainElement, SourceFile};
 
 /// A netlist, taken apart for a drawing.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -94,14 +74,14 @@ pub fn outline(deck: &Deck, sources: &[SourceFile]) -> Outline {
         cards.cards.iter().map(|card| (card.whole().start, card)).collect();
     let mut outline = Outline { title: cards.title, ..Outline::default() };
     let mut taken = Vec::new();
-    for element in &deck.main {
+    for element in deck.main.iter() {
         let is_plain = element.span.source == SourceId(0) && plain.contains(&element.span.start);
         match by_start.get(&element.span.start).filter(|_| is_plain) {
             Some(card) => {
                 taken.push(element.span.start as usize..element.span.end as usize);
-                outline.elements.push(written(card, element, &main.text));
+                outline.elements.push(written(card, &element, &main.text));
             }
-            None => outline.hidden.push(hidden(element, sources)),
+            None => outline.hidden.push(hidden(&element, sources)),
         }
     }
     outline.rest = other_lines(&main.text, &taken);

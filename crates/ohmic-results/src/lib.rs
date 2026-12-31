@@ -45,7 +45,7 @@ pub mod vcd;
 pub use bus::{Bus, Radix};
 pub use csv::CsvWriter;
 pub use decimate::{AxisScale, Bucket, Decimator, Trace, View};
-pub use filter::{FilterSink, Missing};
+pub use filter::{FilterSink, Missing, kept_signals};
 pub use format::{engineering, engineering_with_unit};
 pub use lookup::{interpolate, monotonic_runs, nearest};
 pub use openings::Openings;

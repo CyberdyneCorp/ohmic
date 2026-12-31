@@ -14,9 +14,9 @@ what is left to do. Repeat the study with `just bench-compare`; the programs tha
   circuits at default tolerances, and 2 to 3.5 times faster on AC sweeps.
 - **At equal accuracy** RustSpice is ahead on the inverter chain and the ring oscillator:
   see [Time to a given error](#time-to-a-given-error).
-- **Large circuits:** with 10,000 to 300,000 elements Ohmic takes a tenth to nine tenths of the time of ngspice with KLU, and 1.3 to 1.6 times its memory: see
-  [Large circuits](#large-circuits).
-- **Memory:** Ohmic keeps whole results in memory and needs up to 2.6 times as much as the others.
+- **Large circuits:** with 10,000 to 300,000 elements Ohmic takes a tenth to nine tenths of the time of ngspice with KLU, and 0.9 to 1.5 times its memory: see
+  [Memory of large circuits](#memory-of-large-circuits).
+- **Memory:** Ohmic keeps whole results in memory and needs up to 2.9 times as much as the others.
 
 ## Method
 
@@ -253,8 +253,44 @@ wires of small resistors, rows that switch once, and nodes that only leakage hol
 | 2000 transistors at work | 1.11 s, 43 MiB | 1.02 s, 39 MiB | 1.37 s, 23 MiB | 1.27 s, 28 MiB |
 | 4000 transistors, most at rest | 2.27 s, 69 MiB | 0.93 s, 63 MiB | 3.10 s, 36 MiB | 2.36 s, 46 MiB |
 
-What is still slower or larger than in ngspice: memory, 1.3 to 1.6 times that of ngspice with KLU here. Most of the peak on the wires is the netlist while it is loaded. The loading itself grows in proportion to the
-netlist. The small circuits on which ngspice is faster are [above](#one-thread-default-tolerances).
+The memory of these two rounds is not that of today, see [the next section](#memory-of-large-circuits). The small circuits on which ngspice is faster are [above](#one-thread-default-tolerances).
+
+### Memory of large circuits
+
+The round after these looked at memory alone. "Before" is version 0.3.0. Processor time of one thread, median and least, and the median of the peak memory, of 5 runs in turn (7 for the
+rows with transistors of BSIM4) with a load average of 9 to 16. ngspice has KLU, and for the counter Sparse, which it chooses there.
+
+| Circuit | Before | Ohmic | ngspice 47 |
+| --- | ---: | ---: | ---: |
+| Wires, 10,000 elements | 0.72 (0.71) s, 33 MiB | 0.68 (0.68) s, 26 MiB | 0.97 (0.96) s, 23 MiB |
+| Wires, 100,000 | 9.1 (8.8) s, 225 MiB | 8.9 (8.5) s, 144 MiB | 20 (18) s, 138 MiB |
+| Wires, 300,000 | 33 (31) s, 612 MiB | 31 (31) s, 413 MiB | 60 (59) s, 395 MiB |
+| Supply mesh, 60 x 60 | 0.25 (0.25) s, 32 MiB | 0.24 (0.24) s, 26 MiB | 1.3 (1.3) s, 23 MiB |
+| Supply mesh, 200 x 200 | 6.6 (6.1) s, 276 MiB | 5.9 (5.7) s, 171 MiB | 51 (51) s, 170 MiB |
+| Diode grid, 100 x 100 | 8.5 (8.4) s, 101 MiB | 8.3 (8.1) s, 70 MiB | 21 (20) s, 78 MiB |
+| 2000 transistors at work | 2.1 (2.1) s, 38 MiB | 2.1 (2.1) s, 35 MiB | 3.2 (3.1) s, 28 MiB |
+| 4000 transistors, most at rest | 2.0 (2.0) s, 62 MiB | 1.9 (1.8) s, 55 MiB | 6.6 (6.1) s, 46 MiB |
+| Cells with extracted wires | 1.5 (1.4) s, 38 MiB | 1.4 (1.3) s, 35 MiB | 2.1 (2.0) s, 23 MiB |
+| [Counter in SKY130](#a-counter-in-sky130), 3 ns | 1.9 (1.9) s, 240 MiB | 1.9 (1.9) s, 207 MiB | 28 (26) s, 606 MiB |
+| One signal, 1,000,000 points, `.save` | 0.48 (0.48) s, 43 MiB | 0.43 (0.43) s, 29 MiB | 2.5 (2.5) s, 10 MiB |
+
+Loading the wires with 100,000 elements takes 0.62 s and not 0.77 s. All 124 example decks give the same messages and files, byte for byte.
+
+Most of the peak of a large circuit of simple parts comes from loading it, when its syntax tree, its elements and its devices were all in memory:
+
+- **The syntax tree is freed on the way:** each element of the netlist goes as soon as it is compiled.
+- **Rare things are in boxes:** a resistor takes 144 bytes and not 320, a capacitor 128 and not 256, and an argument in the syntax tree 48. Tests hold these sizes.
+- **The elements for drawings** are in a few long lists and not in a million small texts.
+- **Nothing is copied to be safe:** the layout of the equations, the text of the netlist and the columns that `.save` names were there two or three times.
+- **Circuits without many slow transistors run on the thread that loaded them.** The allocator keeps freed memory for each thread, so another one needed new memory. Several points, and analyses
+  such as `.hb` and `.pss` that share their work, still have the threads that `--jobs` allows.
+
+Tried and dropped: reserving the long lists in advance, and turning them into each other in place. Both changed the peak by 3 % or less, and the second sometimes for the worse. Transistors of BSIM on the thread that
+loaded them need 3 to 8 MiB less, but in the gaps that the design kit leaves, the steps of the counter took 6 % longer.
+
+What is left: the program itself needs 12 MiB, 3 more than ngspice, which is most of the difference on small circuits. A transistor of BSIM4 takes 3.6 kB, and one that may rest some 3 kB more for its last
+evaluation. Of the wires, a third of the memory at the peak is not in use but lies in gaps between small pieces, and the names of the elements are there twice. A design kit takes 200 MiB, mostly parameters
+of cards that no transistor uses, and a card for each transistor whose subcircuit has its own.
 
 ## A counter in SKY130
 
@@ -317,7 +353,7 @@ the median of three runs, one for Sparse at the largest size, on a machine with 
 `rcfreq=20g` leaves 49 % of the parts and `rcfreq=2g` 21 %, both with the usual bound of 5 %. The delay of five inverters is 107.900 ps in full,
 107.909 ps with the first and 108.087 ps with the second: 0.01 % and 0.17 % more.
 
-At the largest size Ohmic takes less than half the time of ngspice with KLU and 1.5 times its memory. In turn with the version before the round on
+At the largest size Ohmic takes less than half the time of ngspice with KLU and 1.5 times its memory; a [later round](#memory-of-large-circuits) made the memory about the same. In turn with the version before the round on
 [large circuits](#large-circuits), five runs each, the full netlist took 10.2 s and not 11.8 s of processor time, with 219 MB and not 348 MB, and the one with SPEF 15.6 s and not 17.7 s,
 with 205 MB and not 269 MB. The file in SPEF has 7600 resistors more, of 1 milliohm between each wire and its pins. Beside the others, of 2 to 40 ohm, they make some
 factorisations go on in extended precision.
@@ -470,5 +506,5 @@ Tried and dropped: inlining the MOS equations by force. It ran 4 % fewer instruc
 4. **Linear transients**, 1.1 to 1.7 times RustSpice's time. The rest is spread over reading the netlist,
    solving, storing results and the report.
 5. **Memory:** results could go to the file while the simulation runs, when no measurement or Fourier
-   analysis needs them. This was not done.
+   analysis needs them. This was not done, so a long transient analysis takes 8 bytes for each value that `.save` names.
 6. **Step control of logic and ring oscillators**, where RustSpice reaches an error in less time.

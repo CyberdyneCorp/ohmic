@@ -414,7 +414,7 @@ impl<'a> Scanner<'a> {
                 if self.peek() == Some('=')
                     && let Arg::Group(group) = group
                 {
-                    return self.assignment(group_key(group)?, expressions);
+                    return self.assignment(group_key(*group)?, expressions);
                 }
                 Ok(group)
             }
@@ -432,16 +432,23 @@ impl<'a> Scanner<'a> {
     }
 
     fn assignment(&mut self, key: Key, expressions: &[&str]) -> Scanned<Arg> {
+        let mut values = self.assigned_values(&key, expressions)?;
+        // The cards of a design kit have a hundred thousand of them, mostly with one value.
+        values.shrink_to_fit();
+        Ok(Arg::Assign(Box::new(key), values))
+    }
+
+    fn assigned_values(&mut self, key: &Key, expressions: &[&str]) -> Scanned<Vec<Value>> {
         self.expect_equals(&key.name)?;
         if key.name.text == LAPLACE {
             self.purpose = Purpose::Transfer;
         }
         if key.arguments.is_empty() && expressions.contains(&key.name.text.as_str()) {
             let expr = self.expression()?;
-            return Ok(Arg::Assign(key, vec![Value::Expr(Arc::new(expr))]));
+            return Ok(vec![Value::Expr(Arc::new(expr))]);
         }
-        if let Some(choice) = self.unquoted_choice(&key) {
-            return Ok(Arg::Assign(key, vec![choice]));
+        if let Some(choice) = self.unquoted_choice(key) {
+            return Ok(vec![choice]);
         }
         let mut values = Vec::new();
         if self.take('[') {
@@ -449,32 +456,32 @@ impl<'a> Scanner<'a> {
                 values.push(self.bracketed_value()?);
                 self.take(',');
             }
-            return Ok(Arg::Assign(key, values));
+            return Ok(values);
         }
         if let Some(value) = self.grouped_operand() {
-            return Ok(Arg::Assign(key, vec![value]));
+            return Ok(vec![value]);
         }
         if self.take('(') {
             while !self.take(')') {
                 if key.name.text == TABLE && self.take('(') {
-                    self.row(&key, &mut values)?;
+                    self.row(key, &mut values)?;
                 } else {
-                    values.push(self.assigned_value(&key)?);
+                    values.push(self.assigned_value(key)?);
                 }
                 self.take(',');
             }
-            return Ok(Arg::Assign(key, values));
+            return Ok(values);
         }
         loop {
-            values.push(self.assigned_value(&key)?);
+            values.push(self.assigned_value(key)?);
             // In `ic=1,2` the comma continues the list; in `is=1, n=2` it ends it.
             let comma = self.at;
             if !self.take(',') || self.at_end() || self.assignment_follows() {
-                return Ok(Arg::Assign(key, values));
+                return Ok(values);
             }
             if matches!(self.peek(), Some('(' | ')' | ',')) {
                 self.at = comma;
-                return Ok(Arg::Assign(key, values));
+                return Ok(values);
             }
         }
     }
@@ -666,7 +673,7 @@ impl<'a> Scanner<'a> {
             let span = self.card.span(open..open + 1);
             self.warnings.push(Diagnostic::warning(code::LOOSE_PARENTHESIS, message, span));
         }
-        Ok(Arg::Group(Group { name, args, span: self.card.span(start..end) }))
+        Ok(Arg::Group(Box::new(Group { name, args, span: self.card.span(start..end) })))
     }
 
     /// A value in braces, single quotes or double quotes.

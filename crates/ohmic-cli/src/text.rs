@@ -93,7 +93,8 @@ fn range(numbers: impl Iterator<Item = f64>) -> [f64; 3] {
 /// A table in full when it is a single point, otherwise the range of each column.
 pub(crate) fn table(table: &Table) -> String {
     let title = heading(table.info.analysis);
-    let Some(scale) = table.scale() else {
+    let scale = table.columns.first().filter(|_| table.info.has_scale());
+    let Some(scale) = scale else {
         let cell = |(variable, column): (&ohmic_results::Variable, &Vec<f64>)| {
             let [re, im] = [0, 1].map(|index| column.get(index).copied().unwrap_or(f64::NAN));
             let mut row = vec![variable.name.clone(), value(re, variable.quantity)];
@@ -105,12 +106,12 @@ pub(crate) fn table(table: &Table) -> String {
         let rows: Vec<_> = table.info.variables.iter().zip(&table.columns).map(cell).collect();
         return format!("{title}\n{}", align(&rows));
     };
-    let mut out = title.to_owned();
+    let (mut out, width) = (title.to_owned(), table.info.values_per_cell());
     if let (Some(first), Some(last), Some(variable)) =
-        (scale.first(), scale.last(), table.info.variables.first())
+        (scale.first(), scale.chunks(width).next_back(), table.info.variables.first())
     {
-        let (first, last) = (value(*first, variable.quantity), value(*last, variable.quantity));
-        let _ = write!(out, ": {} points, {} from {first} to {last}", scale.len(), variable.name);
+        let (first, last) = (value(*first, variable.quantity), value(last[0], variable.quantity));
+        let _ = write!(out, ": {} points, {} from {first} to {last}", table.rows(), variable.name);
     } else {
         out.push_str(": no points");
     }

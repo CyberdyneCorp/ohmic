@@ -107,7 +107,7 @@ impl Messages {
 pub(crate) fn texts(sources: &Sources) -> Vec<SourceFile> {
     let files = sources.files.iter();
     files
-        .map(|file| SourceFile { path: PathBuf::from(&file.name), text: file.text.to_string() })
+        .map(|file| SourceFile { path: PathBuf::from(&file.name), text: Arc::clone(&file.text) })
         .collect()
 }
 

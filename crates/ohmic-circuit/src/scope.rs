@@ -81,7 +81,7 @@ pub(crate) struct Model {
     /// `Some(None)` after a failure that was reported.
     pub(crate) card: Option<Option<Arc<ModelCard>>>,
     /// The sizes it is for, as one bin of a model: `Some(None)` when it is not one.
-    pub(crate) bin: Option<Option<SizeBin>>,
+    pub(crate) bin: Option<Option<Box<SizeBin>>>,
     /// The card with that bin, once an element took it.
     pub(crate) binned: Option<Arc<ModelCard>>,
 }
@@ -156,9 +156,9 @@ pub(crate) struct Scopes {
     pub(crate) gmin: f64,
     /// What cards give to their elements, by the full name of the card.
     pub(crate) card_defaults: HashMap<String, CardDefaults>,
-    /// The sizes of bins whose limits are plain numbers. The syntax tree owns
-    /// the statements for as long as this exists.
-    pub(crate) literal_bins: HashMap<*const Command, SizeBin>,
+    /// The sizes of bins whose limits are plain numbers, by the address of the statement, which
+    /// stays its own as long as this holds the statement.
+    pub(crate) literal_bins: HashMap<*const Command, (Arc<Command>, SizeBin)>,
     /// The models being evaluated, to find one that is derived from itself.
     pub(crate) open_models: Vec<(ScopeId, String)>,
     /// What random functions start from.
