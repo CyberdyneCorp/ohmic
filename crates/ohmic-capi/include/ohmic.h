@@ -275,7 +275,8 @@ typedef int32_t (*ohmic_progress_fn)(double done, void *user);
 /* How analyses run. Set size to sizeof(ohmic_run_options) and all that you do not need to 0. */
 typedef struct ohmic_run_options {
     size_t size;
-    /* The names of the signals to keep, beside the scale. With a signal_count of 0 all are kept. */
+    /* The names of the signals to keep, beside the scale. With a signal_count of 0 all are kept. A name that
+     * no result has gives a message, and a table that has none of the names keeps all of its signals. */
     const char *const *signals;
     size_t signal_count;
     /* How many threads a sweep uses. 0 means one for each core. Results do not depend on it. */
@@ -299,7 +300,8 @@ typedef struct ohmic_run_options {
  *
  * If an analysis fails, the others still run. The answer is OHMIC_SIMULATION, or OHMIC_STOPPED after a
  * stop, and results is NOT null: it has all rows up to the failure. ohmic_analysis_error and
- * ohmic_results_point_error tell what failed. So free the results in this case, too.
+ * ohmic_results_point_error tell what failed. So free the results in this case, too. Only if the stop
+ * came before the first analysis began, results is null.
  */
 ohmic_status ohmic_circuit_run(const ohmic_circuit *circuit, const char *analyses,
                                const ohmic_run_options *options, ohmic_results **results);
@@ -401,7 +403,7 @@ ohmic_status ohmic_analysis_fourier_harmonics(const ohmic_analysis *analysis, si
 const char *ohmic_table_name(const ohmic_table *table);
 /* How many values each signal has. */
 size_t ohmic_table_row_count(const ohmic_table *table);
-/* 1 if the analysis reached its end. */
+/* 1 if the analysis reached its end. Of the slices of a live analysis only the last one does. */
 int32_t ohmic_table_is_complete(const ohmic_table *table);
 /* 1 if the signals are complex numbers, as those of .ac. */
 int32_t ohmic_table_is_complex(const ohmic_table *table);
@@ -468,7 +470,7 @@ void ohmic_live_free(ohmic_live *live);
 ohmic_status ohmic_live_drive(ohmic_live *live, const char *source, const ohmic_point *points,
                               size_t count);
 
-/* Changes the resistance in series with such a voltage source. INFINITY disconnects it. */
+/* Changes the resistance in series with such a voltage source: 0 or more. INFINITY disconnects it. */
 ohmic_status ohmic_live_set_resistance(ohmic_live *live, const char *source, double ohms);
 
 /*
@@ -478,7 +480,10 @@ ohmic_status ohmic_live_set_resistance(ohmic_live *live, const char *source, dou
  * slice may be null, or gets results with one analysis and one table, which has the rows of this slice, and
  * with the new warnings. Free them. One slice after the other gives the whole waveform.
  *
+ * .meas, .four and values such as "@m1[gm]" are not computed for slices.
+ *
  * After an error of the simulation or a stop the analysis has ended, and the rows of the slice are lost.
+ * With a stop handle that was stopped before the call nothing happens, and the analysis can go on.
  */
 ohmic_status ohmic_live_go_on(ohmic_live *live, double until, const ohmic_stop *stop,
                               ohmic_results **slice);

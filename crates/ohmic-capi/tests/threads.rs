@@ -99,15 +99,21 @@ fn the_start_and_the_end() {
     let places = (&raw mut live, &raw mut start);
     assert_eq!(c!(ohmic_circuit_live(circuit, null(), null(), places.0, places.1)), OK);
     assert_eq!(scale(table(start)).unwrap(), [0.0]);
+    assert_eq!(ohmic_table_is_complete(table(start)), 0);
     ohmic_results_free(start);
-    ohmic_results_free(go_on(live, 1e-3));
+    let slice = go_on(live, 1e-3);
+    assert_eq!(ohmic_table_is_complete(table(slice)), 0, "the analysis goes on");
+    ohmic_results_free(slice);
     // A time that has passed.
     let slice = go_on(live, 1e-3);
     assert_eq!(ohmic_table_row_count(table(slice)), 0);
     assert!(real(table(slice), "v(pin)").unwrap().is_empty());
     ohmic_results_free(slice);
     // Nobody has to look at a slice.
-    assert_eq!(c!(ohmic_live_go_on(live, 5e-3, null(), null_mut())), OK);
+    assert_eq!(c!(ohmic_live_go_on(live, 1.5e-3, null(), null_mut())), OK);
+    let slice = go_on(live, 5e-3);
+    assert_eq!(ohmic_table_is_complete(table(slice)), 1);
+    ohmic_results_free(slice);
     assert_eq!((has_ended(live), time(live), value(live, "v(pin)")), (1, 2e-3, 0.0));
     assert_eq!(c!(ohmic_live_go_on(live, 6e-3, null(), null_mut())), ARGUMENT);
     assert_eq!(error(), "the live analysis has ended");
@@ -135,6 +141,7 @@ fn mistakes_with_a_live_analysis() {
     assert_eq!(drive(live, "vpin", &[(1.0, 1.0), (0.5, 1.0)]), ARGUMENT);
     assert_eq!(drive(live, "vpin", &[(f64::NAN, 1.0)]), ARGUMENT);
     assert_eq!(c!(ohmic_live_go_on(live, f64::NAN, null(), null_mut())), ARGUMENT);
+    assert_eq!(c!(ohmic_live_set_resistance(live, c"vpin".as_ptr(), -1.0)), ARGUMENT);
     let mut value = 0.0;
     assert_eq!(c!(ohmic_live_value(live, c"v(q)".as_ptr(), &raw mut value)), NOT_FOUND);
     // None of this has ended it.

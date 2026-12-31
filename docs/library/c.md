@@ -296,7 +296,7 @@ between 2.24 V and 2.71 V
 ```
 
 `ohmic_live_go_on` ends exactly at the time that you name, and its results have only the rows since the last call. `ohmic_live_set_resistance` changes the resistance in series with a source;
-`INFINITY` makes an input of an output pin. In C++ the class is `ohmic::Live`.
+`INFINITY` makes an input of an output pin. `.meas`, `.four` and values such as `@m1[gm]` are not computed for slices. In C++ the class is `ohmic::Live`.
 
 ## Errors and messages
 
@@ -387,8 +387,8 @@ op: the circuit has no unique solution at `v2`
 
 Warnings about a netlist come in the same list when the circuit loads. Warnings about results, such as a signal that does not exist, are in `ohmic_results_messages`.
 
-After `OHMIC_SIMULATION` and `OHMIC_STOPPED` a run still gives results: the analyses that worked, and the rows up to the end of the others. In C++ they are in `error.results()`, and
-the messages about a netlist in `error.messages()`.
+After `OHMIC_SIMULATION` and `OHMIC_STOPPED` a run still gives results: the analyses that worked, and the rows up to the end of the others. Only after a stop that
+came before the first analysis there are none. In C++ they are in `error.results()`, and the messages about a netlist in `error.messages()`.
 
 ## Threads, progress and stopping
 
@@ -430,8 +430,10 @@ R1 a 0 1k
         std::cout << "it has an end\n";
     } catch (const ohmic::Error &error) {
         const bool is_stopped = error.status() == ohmic::Status::stopped;
-        const auto rows = error.results()->analysis("tran").scale().size();
-        std::cout << (is_stopped ? "stopped" : error.what()) << (rows > 0 ? " with" : " without")
+        // There are no results if the stop came before the analysis began.
+        const bool has_rows =
+            error.results() && !error.results()->analysis("tran").scale().empty();
+        std::cout << (is_stopped ? "stopped" : error.what()) << (has_rows ? " with" : " without")
                   << " rows\n";
     }
 }

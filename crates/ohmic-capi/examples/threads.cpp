@@ -35,8 +35,10 @@ R1 a 0 1k
         std::cout << "it has an end\n";
     } catch (const ohmic::Error &error) {
         const bool is_stopped = error.status() == ohmic::Status::stopped;
-        const auto rows = error.results()->analysis("tran").scale().size();
-        std::cout << (is_stopped ? "stopped" : error.what()) << (rows > 0 ? " with" : " without")
+        // There are no results if the stop came before the analysis began.
+        const bool has_rows =
+            error.results() && !error.results()->analysis("tran").scale().empty();
+        std::cout << (is_stopped ? "stopped" : error.what()) << (has_rows ? " with" : " without")
                   << " rows\n";
     }
 }

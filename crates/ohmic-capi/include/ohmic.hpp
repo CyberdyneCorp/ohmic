@@ -85,7 +85,8 @@ public:
     Status status() const noexcept { return status_; }
     /* The errors and warnings about a netlist, if the status is Status::netlist. */
     const std::vector<Message> &messages() const noexcept { return messages_; }
-    /* What a run gave before it failed or was stopped, or null. */
+    /* What a run gave before it failed or was stopped. Null after other errors, and if the stop came before
+     * the first analysis began. */
     const std::shared_ptr<const Results> &results() const noexcept { return results_; }
 
 private:

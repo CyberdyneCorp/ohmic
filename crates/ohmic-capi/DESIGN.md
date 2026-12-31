@@ -32,7 +32,7 @@ It is the one crate of the workspace that may have `unsafe` code, because no saf
 ## Errors
 
 Every function that can fail returns `ohmic_status`, and its results go through pointers at the end of the arguments. Handles among them are null after an error, with one
-exception that the header names: after `OHMIC_SIMULATION` and `OHMIC_STOPPED`, a run still gives the results that there are.
+exception that the header names: after `OHMIC_SIMULATION` and `OHMIC_STOPPED`, a run still gives the results that there are. After a stop before the first analysis there are none.
 
 `ohmic_error_text` has a sentence about the last error of the same thread. A call that works does not change it, as with `errno`. Mistakes in a netlist also come as messages with their
 place. Functions that only look something up return null or 0 for a wrong handle or number, and set the text as well. Where 0 can also be the answer, `ohmic_error_clear` before the call tells the two apart.

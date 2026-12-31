@@ -111,12 +111,14 @@ impl Live {
         let mut notes = ohmic_results::Notes::default();
         let present = &mut *state;
         let tables = watch.run(&cancel, || Ok(present.go_on(until, &mut notes, &cancel)?))?;
-        let table = tables.into_iter().last().unwrap_or_else(|| Table {
+        let mut table = tables.into_iter().last().unwrap_or_else(|| Table {
             info: state.info.clone(),
             columns: vec![Vec::new(); state.info.variables.len()],
             complete: false,
             openings: Openings::default(),
         });
+        // A slice has an end of its own, but the analysis goes on.
+        table.complete = matches!(state.stage, Stage::Ended);
         let mut list = Notes::new(&[], Vec::new());
         list.warn("tran", &notes.warnings.0);
         let analysis = Analysis {
@@ -146,8 +148,8 @@ impl Live {
 
     /// Changes the resistance in series with a source. Infinity disconnects it.
     pub(crate) fn set_resistance(&self, source: &str, ohms: f64) -> Outcome<()> {
-        if ohms.is_nan() || ohms == f64::NEG_INFINITY {
-            let message = format!("a resistance is a number or infinite, but this is {ohms}");
+        if ohms.is_nan() || ohms < 0.0 {
+            let message = format!("a resistance is 0, positive or infinite, but this is {ohms}");
             return Err(Failure::argument(message));
         }
         Ok(self.state()?.session.set_resistance(&source.trim().to_lowercase(), ohms)?)
