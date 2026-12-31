@@ -129,12 +129,12 @@ text = "Time steps at steep edges. With `reltol=1e-5` or steps of a fifth both a
 files = ["examples/snapshot/adder_mos.cir", "examples/snapshot/adder_mos_circ.cir", "examples/soa/nic_soa.cir", "examples/various/v-i-sources-am-ffm.cir", "examples/vdmos/inv_vdmos.sp", "examples/wave/jimi_fuzz.cir", "examples/xspice/see/CMOSComparator/Fig27_12_see.sp", "examples/xspice/see/CMOSOpAmp/CMOS-OP1.cir", "examples/xspice/table/table-model-bip-2d-2.sp", "tests/general/mosamp.cir", "tests/general/rca3040.cir", "tests/general/schmitt.cir", "tests/mos6/mos6inv.cir"]
 
 [[cause]]
-verdict = "both"
+verdict = "ohmic"
 text = "Transistors at rest are not evaluated again, which moves voltages by up to 29 µV in the four of these circuits that were measured. That is more than 1 % of the range of nodes that never switch, and ngspice is closer there. With `bypass=0` all signals agree within 0.1 %"
 files = ["examples/klu/Circuits/85/c1355/c1355_ann.net", "examples/klu/Circuits/85/c2670/c2670_ann.net", "examples/klu/Circuits/85/c3540/c3540.net", "examples/klu/Circuits/85/c432/*"]
 
 [[cause]]
-verdict = "both"
+verdict = "ohmic"
 text = "Transistors at rest, as in `c432.net`, and steps of 1 ps, which the netlist sets, at edges of 100 ps. With `bypass=0` the worst signal is 1.1 % off; with steps of 0.25 ps all 2904 agreed within 0.03 %"
 files = ["examples/klu/Circuits/85/c2670/c2670.net"]
 
@@ -144,7 +144,7 @@ text = "ngspice did not end within 30 minutes, so nothing was compared"
 files = ["examples/klu/Circuits/85/c5315/c5315_ann.net", "examples/klu/Circuits/85/c7552/c7552.net"]
 
 [[cause]]
-verdict = "both"
+verdict = "ohmic"
 text = "After a corner the current of a source in the model swings about the right value from step to step, by the trapezoidal rule: 5 % of its range, and ngspice is closer. With `reltol=1e-5` Ohmic is right with 1044 points, while ngspice needs 341 087 and swings in other currents"
 files = ["examples/p-to-n-examples/op-test-adi.cir"]
 

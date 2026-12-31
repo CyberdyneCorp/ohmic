@@ -503,10 +503,11 @@ Both run 328 of the netlists, Ohmic alone 91, and ngspice alone 35. The machine 
 - Faults of Ohmic: 8, in 14 netlists. All are repaired; the page lists them.
 - ngspice, in 88 netlists: transmission lines, the time at which bridges and `d_osc` switch, delays of PSpice logic, totals of noise, `.sens` of bipolar transistors,
   and transistors on an insulator, MESFETs and HFETs.
-- Both are right in 60: random numbers, the phase of oscillators, circuits with several operating points, and time steps, with
+- Both are right in 53: random numbers, the phase of oscillators, circuits with several operating points, and time steps, with
   tighter tolerances as the proof. In two of them the supply currents of both swing from step to step after a corner with the trapezoidal rule. Ohmic ends
-  only swings about zero so far. In six large logic circuits [transistors at rest](guide/accuracy.md#transistors-at-rest) move nodes that never switch by microvolts,
-  which is more than 1 % of their range.
+  only swings about zero so far.
+- Ohmic is less exact in 7. In six large logic circuits [transistors at rest](guide/accuracy.md#transistors-at-rest) move nodes that never switch by microvolts,
+  which is more than 1 % of their range. In `op-test-adi.cir` a current swings about the right value after a corner, unless `reltol` is smaller.
 - Ohmic lacks something in 13, and says so. Eight of them load machine code with `d_cosim`.
 
 `just ngspice-examples` repeats all of this with an unpacked source archive. It takes more than an hour, because ngspice needs more than 15 minutes for some of the

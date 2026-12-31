@@ -38,7 +38,7 @@ VERDICTS = {
     "agree by hand": "The results agree, compared in another way than by this tool",
     "ngspice": "They differ, and those of ngspice are wrong or less exact",
     "both": "They differ, and both are right: random numbers, oscillators, more than one solution",
-    "ohmic": "They differ, and those of Ohmic are wrong",
+    "ohmic": "They differ, and those of Ohmic are wrong or less exact",
     "ohmic lacks": "Ohmic does not have something, or finds no solution, and says so",
     "ngspice lacks": "ngspice gives no results: a missing file or model, another program, or a time limit",
     "nothing": "Neither has something to simulate: parts of netlists, and tests of messages",

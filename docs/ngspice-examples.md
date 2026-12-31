@@ -28,8 +28,8 @@ Of those that do not run, 9 reach the time limit in Ohmic and 14 in ngspice.
 | agree | The results agree within 1 % | 237 |
 | agree by hand | The results agree, compared in another way than by this tool | 11 |
 | ngspice | They differ, and those of ngspice are wrong or less exact | 88 |
-| both | They differ, and both are right: random numbers, oscillators, more than one solution | 60 |
-| ohmic | They differ, and those of Ohmic are wrong | 0 |
+| both | They differ, and both are right: random numbers, oscillators, more than one solution | 53 |
+| ohmic | They differ, and those of Ohmic are wrong or less exact | 7 |
 | ohmic lacks | Ohmic does not have something, or finds no solution, and says so | 13 |
 | ngspice lacks | ngspice gives no results: a missing file or model, another program, or a time limit | 136 |
 | nothing | Neither has something to simulate: parts of netlists, and tests of messages | 57 |
@@ -255,15 +255,15 @@ All of these are repaired, and the tables below show the results after that.
 | Netlist | Ohmic | ngspice | Results | Cause |
 | --- | --- | --- | --- | --- |
 | `Circuits/85/c1355/c1355.net` | yes | yes | agree |  |
-| `Circuits/85/c1355/c1355_ann.net` | yes | yes | both | Transistors at rest are not evaluated again, which moves voltages by up to 29 µV in the four of these circuits that were measured. That is more than 1 % of the range of nodes that never switch, and ngspice is closer there. With `bypass=0` all signals agree within 0.1 % |
+| `Circuits/85/c1355/c1355_ann.net` | yes | yes | ohmic | Transistors at rest are not evaluated again, which moves voltages by up to 29 µV in the four of these circuits that were measured. That is more than 1 % of the range of nodes that never switch, and ngspice is closer there. With `bypass=0` all signals agree within 0.1 % |
 | `Circuits/85/c1908/c1908.net` | yes | yes | agree |  |
 | `Circuits/85/c1908/c1908_ann.net` | yes | too slow | agree |  |
-| `Circuits/85/c2670/c2670.net` | yes | too slow | both | Transistors at rest, as in `c432.net`, and steps of 1 ps, which the netlist sets, at edges of 100 ps. With `bypass=0` the worst signal is 1.1 % off; with steps of 0.25 ps all 2904 agreed within 0.03 % |
-| `Circuits/85/c2670/c2670_ann.net` | yes | too slow | both | Transistors at rest are not evaluated again, which moves voltages by up to 29 µV in the four of these circuits that were measured. That is more than 1 % of the range of nodes that never switch, and ngspice is closer there. With `bypass=0` all signals agree within 0.1 % |
-| `Circuits/85/c3540/c3540.net` | yes | too slow | both | Transistors at rest are not evaluated again, which moves voltages by up to 29 µV in the four of these circuits that were measured. That is more than 1 % of the range of nodes that never switch, and ngspice is closer there. With `bypass=0` all signals agree within 0.1 % |
+| `Circuits/85/c2670/c2670.net` | yes | too slow | ohmic | Transistors at rest, as in `c432.net`, and steps of 1 ps, which the netlist sets, at edges of 100 ps. With `bypass=0` the worst signal is 1.1 % off; with steps of 0.25 ps all 2904 agreed within 0.03 % |
+| `Circuits/85/c2670/c2670_ann.net` | yes | too slow | ohmic | Transistors at rest are not evaluated again, which moves voltages by up to 29 µV in the four of these circuits that were measured. That is more than 1 % of the range of nodes that never switch, and ngspice is closer there. With `bypass=0` all signals agree within 0.1 % |
+| `Circuits/85/c3540/c3540.net` | yes | too slow | ohmic | Transistors at rest are not evaluated again, which moves voltages by up to 29 µV in the four of these circuits that were measured. That is more than 1 % of the range of nodes that never switch, and ngspice is closer there. With `bypass=0` all signals agree within 0.1 % |
 | `Circuits/85/c3540/c3540_ann.net` | yes | too slow | agree |  |
-| `Circuits/85/c432/c432.net` | yes | yes | both | Transistors at rest are not evaluated again, which moves voltages by up to 29 µV in the four of these circuits that were measured. That is more than 1 % of the range of nodes that never switch, and ngspice is closer there. With `bypass=0` all signals agree within 0.1 % |
-| `Circuits/85/c432/c432_ann.net` | yes | yes | both | Transistors at rest are not evaluated again, which moves voltages by up to 29 µV in the four of these circuits that were measured. That is more than 1 % of the range of nodes that never switch, and ngspice is closer there. With `bypass=0` all signals agree within 0.1 % |
+| `Circuits/85/c432/c432.net` | yes | yes | ohmic | Transistors at rest are not evaluated again, which moves voltages by up to 29 µV in the four of these circuits that were measured. That is more than 1 % of the range of nodes that never switch, and ngspice is closer there. With `bypass=0` all signals agree within 0.1 % |
+| `Circuits/85/c432/c432_ann.net` | yes | yes | ohmic | Transistors at rest are not evaluated again, which moves voltages by up to 29 µV in the four of these circuits that were measured. That is more than 1 % of the range of nodes that never switch, and ngspice is closer there. With `bypass=0` all signals agree within 0.1 % |
 | `Circuits/85/c499/c499.net` | yes | yes | agree |  |
 | `Circuits/85/c499/c499_ann.net` | yes | yes | agree |  |
 | `Circuits/85/c5315/c5315.net` | too slow | too slow | agree |  |
@@ -409,7 +409,7 @@ All of these are repaired, and the tables below show the results after that.
 | `Optimos_out.cir` | no | no | ngspice lacks | A file that is not in the archive; Ohmic: cannot read `OptiMOS5_30V_PSpice.lib`: No such file or directory (os error 2) |
 | `aswitch-pswitch.cir` | yes | yes | agree |  |
 | `logic.cir` | yes | yes | agree |  |
-| `op-test-adi.cir` | yes | yes | both | After a corner the current of a source in the model swings about the right value from step to step, by the trapezoidal rule: 5 % of its range, and ngspice is closer. With `reltol=1e-5` Ohmic is right with 1044 points, while ngspice needs 341 087 and swings in other currents |
+| `op-test-adi.cir` | yes | yes | ohmic | After a corner the current of a source in the model swings about the right value from step to step, by the trapezoidal rule: 5 % of its range, and ngspice is closer. With `reltol=1e-5` Ohmic is right with 1044 points, while ngspice needs 341 087 and swings in other currents |
 | `op-test.cir` | yes | yes | both | Steps of an oscillator: its phase. With `reltol=1e-5` in both the curves agree within 1 % |
 | `relax_osc_st.cir` | no | no | ngspice lacks | A file that is not in the archive; Ohmic: cannot read `Opamps_Comparators_ST.lib`: No such file or directory (os error 2) |
 | `remcirc-test.cir` | no | no | nothing | Script commands without an analysis |
