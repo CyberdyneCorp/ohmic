@@ -8,13 +8,18 @@ use ohmic_device::{BuildWarning, ElementSpec, ModelCard};
 pub type Told = HashSet<(*const ModelCard, &'static str)>;
 
 /// Remarks on one transistor or its card.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Notes(Vec<(&'static str, String)>);
 
 impl Notes {
     /// Adds a remark on `parameter`.
     pub fn add(&mut self, parameter: &'static str, message: String) {
         self.0.push((parameter, message));
+    }
+
+    /// Adds the remarks on another transistor that is equal in what they are about.
+    pub fn extend(&mut self, others: &Self) {
+        self.0.extend_from_slice(&others.0);
     }
 
     /// Compares a value of the card with the one that takes its place.

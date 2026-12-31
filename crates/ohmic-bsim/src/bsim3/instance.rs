@@ -7,7 +7,7 @@ use ohmic_models::kit::{InstanceTemperature, Reader};
 use crate::common::{Adjustable, Channel, Field, InitialVoltages, Junctions, switch};
 
 /// What an `M` element with a BSIM3 card gives.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Instance {
     pub(crate) channel: Channel,
     pub(crate) junctions: Junctions,
