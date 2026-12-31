@@ -33,7 +33,7 @@ Besides the crates of the [first program](README.md#add-it-to-a-project), it nee
 
 ```toml
 [dependencies]
-ohmic-device = "0.2"
+ohmic-device = "0.3"
 ```
 
 A netlist reaches models from outside through three traits:
