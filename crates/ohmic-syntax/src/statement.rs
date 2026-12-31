@@ -265,3 +265,14 @@ fn element(card: &Card, warnings: &mut Vec<Diagnostic>) -> Result<Element, Diagn
     warnings.append(&mut scanner.take_warnings());
     Ok(Element { name, args, sections: Vec::new(), span: card.whole() })
 }
+
+#[cfg(all(test, target_pointer_width = "64"))]
+mod tests {
+    use super::*;
+
+    /// A netlist from a layout has millions of these. What is rare in them belongs into a box.
+    #[test]
+    fn what_every_element_needs_stays_small() {
+        assert_eq!([size_of::<Statement>(), size_of::<Element>(), size_of::<Arg>()], [24, 104, 48]);
+    }
+}

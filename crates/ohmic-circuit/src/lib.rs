@@ -66,6 +66,7 @@ use ohmic_syntax::{Function, Tree};
 
 pub use changes::{Changes, Sample};
 pub use context::{LoadContext, LoadLimits, ModelCache, ModelLimits, NetlistFiles};
+use detach::Port;
 use draws::Seed;
 use elaborate::{Elaborator, ElementInfo};
 pub use main_elements::{MainElement, MainElements};
@@ -352,6 +353,12 @@ fn options(elaborator: &mut Elaborator) -> ohmic_device::Options {
     elaborator.options.clone()
 }
 
+/// The elements, and for each the ports of the main circuit behind its terminals.
+fn finished_elements(elaborator: &mut Elaborator) -> (Vec<ElementSpec>, Vec<Vec<Option<Port>>>) {
+    let drafts = std::mem::take(&mut elaborator.drafts);
+    drafts.into_iter().map(|draft| (draft.spec, draft.ports)).unzip()
+}
+
 /// Hands the elements to the device models, unless there were errors.
 fn build(
     elaborator: &mut Elaborator,
@@ -361,38 +368,38 @@ fn build(
     if !is_complete(elaborator) {
         return None;
     }
-    let drafts = std::mem::take(&mut elaborator.drafts);
-    let (mut specs, ports): (Vec<ElementSpec>, Vec<_>) =
-        drafts.into_iter().map(|draft| (draft.spec, draft.ports)).unzip();
+    let (mut specs, ports) = finished_elements(elaborator);
     let main = main_elements(&specs, elaborator);
     let lines = lines(elaborator);
     let cards = cards_in_use(&specs);
     let ratings = ratings(elaborator, &mut specs);
-    let mut layout = elaborator.layout.clone();
+    let mut layout = std::mem::take(&mut elaborator.layout);
+    let without_devices = elaborator.scopes.context.terminal_currents.then(|| layout.clone());
     let options = options(elaborator);
     let mut warnings = Vec::new();
     let outside = elaborator.scopes.outside.clone();
     let mut allowance = elaborator.scopes.context.allowance();
     let built = outside.build(&specs, &options, &mut layout, &mut allowance, &mut warnings);
-    let mut batches = built.map_err(|error| reject(elaborator, &specs, &error)).ok()?;
+    let mut batches =
+        built.map_err(|error| reject(elaborator, &mut layout, &specs, &error)).ok()?;
     warn(elaborator, &warnings);
     let vectors = elaborator.primitives.buses();
     let events = build_code_models(elaborator, sources, &specs, &mut layout, &mut batches)?;
     let requests = std::mem::take(&mut elaborator.requests);
     let topology = layout.finish();
-    let context = &elaborator.scopes.context;
-    let detached = detach::Source {
-        specs: &specs,
-        main: &main,
-        ports: &ports,
-        instances: &elaborator.main_instances,
-        layout: &elaborator.layout,
-        options: &options,
-        outside: &outside,
-        topology: &topology,
-        context,
-    };
-    let detached = context.terminal_currents.then(|| detach::detach(&detached)).flatten();
+    let detached = without_devices.as_ref().and_then(|layout| {
+        detach::detach(&detach::Source {
+            specs: &specs,
+            main: &main,
+            ports: &ports,
+            instances: &elaborator.main_instances,
+            layout,
+            options: &options,
+            outside: &outside,
+            topology: &topology,
+            context: &elaborator.scopes.context,
+        })
+    });
     let buses = vectors.into_iter().map(|vector| vector.named(&topology)).collect();
     let circuit = Circuit {
         title: requests.title.unwrap_or_else(|| sources.title.clone()),
@@ -454,7 +461,7 @@ fn build_numerical(
             Some(batches)
         }
         Err(error) => {
-            reject(elaborator, specs, &error);
+            reject(elaborator, layout, specs, &error);
             None
         }
     }
@@ -494,7 +501,10 @@ fn element_names(elements: HashMap<String, ElementInfo>) -> Vec<String> {
     names.sort_unstable_by(|(a, first), (b, second)| {
         (a.source.0, a.start, first).cmp(&(b.source.0, b.start, second))
     });
-    names.into_iter().map(|(_, name)| name).collect()
+    let mut names: Vec<String> = names.into_iter().map(|(_, name)| name).collect();
+    // The list has the memory of the longer one that it was made from.
+    names.shrink_to_fit();
+    names
 }
 
 /// Takes the ratings from the devices if they are to be checked.
@@ -625,6 +635,15 @@ fn warn_of_names(
     }
 }
 
+/// When the longest transient analysis ends.
+fn stop_time(analyses: &[AnalysisSpec]) -> Option<f64> {
+    let stops = analyses.iter().filter_map(|analysis| match analysis {
+        AnalysisSpec::Tran { stop, .. } => Some(*stop),
+        _ => None,
+    });
+    stops.reduce(f64::max)
+}
+
 /// Builds the `A` elements and the lines, and then what has to be last. The outer `None` means
 /// that an error was reported.
 #[allow(clippy::option_option, reason = "the outer level is an error that was reported")]
@@ -650,21 +669,19 @@ fn build_code_models(
     };
     let is_meter = |instance: &CodeInstance| matches!(&*instance.model.kind, "cmeter" | "lmeter");
     // What these find may depend on the temperature.
-    elaborator.scopes.used_temperature |= instances.iter().any(is_meter);
+    let has_meters = instances.iter().any(is_meter);
+    elaborator.scopes.used_temperature |= has_meters;
     let options = elaborator.options.clone();
-    let scratch = RefCell::new(elaborator.layout.clone());
+    // Only meters ask for sizes, for which the elements are built once more.
+    let scratch = RefCell::new(if has_meters { layout.clone() } else { CircuitLayout::new() });
     let size_of =
         |spec: &ElementSpec| ohmic_models::storage_size(spec, &options, &mut *scratch.borrow_mut());
     let analyses = &elaborator.requests.analyses;
-    let stop_time = analyses.iter().filter_map(|analysis| match analysis {
-        AnalysisSpec::Tran { stop, .. } => Some(*stop),
-        _ => None,
-    });
     let is_at_rest = |analysis| matches!(analysis, &AnalysisSpec::Op | &AnalysisSpec::Dc(_));
     let surroundings = Surroundings {
         elements: specs,
         size_of: &size_of,
-        stop_time: stop_time.reduce(f64::max),
+        stop_time: stop_time(analyses),
         has_time: analyses.iter().any(follows_time),
         always_at_rest: analyses.iter().all(is_at_rest),
         options: &options,
@@ -689,7 +706,7 @@ fn build_code_models(
         Err(first) => {
             let alone =
                 |instances: &[CodeInstance], lines: &[LineInstance], primitives: &Primitives| {
-                    let mut layout = elaborator.layout.clone();
+                    let mut layout = layout.clone();
                     let surroundings = Surroundings { primitives, ..surroundings };
                     ohmic_event::build(instances, lines, &mut layout, surroundings).err()
                 };
@@ -741,8 +758,12 @@ fn warn(elaborator: &mut Elaborator, warnings: &[BuildWarning]) {
 /// together take no more work than a circuit may. A coupling is nothing without its inductors.
 /// A mistake in a model is reported only
 /// at the first element that uses it.
-fn reject(elaborator: &mut Elaborator, specs: &[ElementSpec], first: &SimError) {
-    let mut layout = std::mem::take(&mut elaborator.layout);
+fn reject(
+    elaborator: &mut Elaborator,
+    layout: &mut CircuitLayout,
+    specs: &[ElementSpec],
+    first: &SimError,
+) {
     let outside = elaborator.scopes.outside.clone();
     let mut errors = Vec::new();
     let mut warnings = Vec::new();
@@ -754,9 +775,9 @@ fn reject(elaborator: &mut Elaborator, specs: &[ElementSpec], first: &SimError) 
         }
         let one = std::slice::from_ref(spec);
         let options = &elaborator.options;
-        let result = outside.build(one, options, &mut layout, &mut allowance, &mut warnings);
+        let result = outside.build(one, options, layout, &mut allowance, &mut warnings);
         errors.extend(result.err());
-        errors.extend(numerical::build(one, options, &mut layout, &mut warnings).err());
+        errors.extend(numerical::build(one, options, layout, &mut warnings).err());
         if allowance.values == 0 {
             break;
         }

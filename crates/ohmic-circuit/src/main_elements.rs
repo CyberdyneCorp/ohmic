@@ -59,6 +59,8 @@ impl Position {
 #[derive(Clone, Debug)]
 struct Entry {
     name: Piece,
+    /// Where the name is in the source.
+    place: [u32; 2],
     span: Span,
     /// How many nodes there are up to the first one of this element.
     first_node: u32,
@@ -102,7 +104,9 @@ impl MainElements {
     pub(crate) fn push(&mut self, element: &Element) {
         let name = self.write(&element.name.text);
         let first_node = self.nodes.len() as u32;
-        self.elements.push(Entry { name, span: element.span, first_node, model: Position::NONE });
+        let Word { span: Span { start, end, .. }, .. } = element.name;
+        let (place, model) = ([start, end], Position::NONE);
+        self.elements.push(Entry { name, place, span: element.span, first_node, model });
     }
 
     /// Adds a node to the last element.
@@ -157,21 +161,60 @@ impl MainElements {
 
     /// The nodes of `entry` go up to `end`.
     fn element(&self, entry: &Entry, end: usize) -> MainElement {
-        let word = |piece, start, end| Word {
+        let word = |piece, [start, end]: [u32; 2]| Word {
             text: self.read(piece).to_owned(),
             span: Span { start, end, ..entry.span },
         };
         let nodes = self.nodes[entry.first_node as usize..end].iter().map(|node| {
             let port = node.port.of(&self.ports).map(|port| self.read(*port).to_owned());
-            (word(node.name, node.place[0], node.place[1]), port)
+            (word(node.name, node.place), port)
         });
-        // A statement starts with the name.
-        let start = entry.span.start;
         MainElement {
-            name: word(entry.name, start, start + entry.name.length),
+            name: word(entry.name, entry.place),
             span: entry.span,
             nodes: nodes.collect(),
             model: entry.model.of(&self.models).cloned(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used, reason = "a test fails by panicking")]
+
+    use super::*;
+
+    #[test]
+    fn every_element_comes_back_as_it_was_written() {
+        let text = "title\nR1 In out 1k\n.model n npn\nQ1 out b 0 n\n.subckt s p q\nR9 p q 1\n.ends\n\
+                    X1 in out s\n";
+        let deck = crate::load("a.cir".into(), text.to_owned(), &[]).deck.unwrap();
+        let of = |span: Span| &text[span.start as usize..span.end as usize];
+        let show = |element: MainElement| {
+            assert_eq!(of(element.name.span).to_lowercase(), element.name.text);
+            let nodes = element.nodes.iter().map(|(word, port)| {
+                assert_eq!(of(word.span).to_lowercase(), word.text);
+                format!("{}:{}", word.text, port.as_deref().unwrap_or("-"))
+            });
+            let nodes: Vec<String> = nodes.collect();
+            let model = element.model.map(|(name, kind)| format!(" {name} {kind}"));
+            format!("{} | {}{}", of(element.span), nodes.join(" "), model.unwrap_or_default())
+        };
+        let elements: Vec<String> = deck.main.iter().map(show).collect();
+        assert_eq!(
+            elements,
+            [
+                "R1 In out 1k | in:- out:-",
+                "Q1 out b 0 n | out:- b:- 0:- n npn",
+                "X1 in out s | in:p out:q",
+            ]
+        );
+        assert_eq!((deck.main.len(), deck.main.is_empty()), (3, false));
+    }
+
+    /// A netlist from a layout has a million of these.
+    #[test]
+    fn the_lists_stay_small() {
+        assert_eq!([size_of::<Entry>(), size_of::<Node>()], [36, 20]);
     }
 }

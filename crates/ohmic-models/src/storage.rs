@@ -629,3 +629,15 @@ impl DeviceModel for Coupling {
         }
     }
 }
+
+#[cfg(all(test, target_pointer_width = "64"))]
+mod tests {
+    use super::*;
+    use crate::resistor::Resistor;
+
+    /// A netlist from a layout has millions of these. What is rare in them belongs into a box.
+    #[test]
+    fn what_layouts_are_full_of_stays_small() {
+        assert_eq!([size_of::<Resistor>(), size_of::<Capacitor>()], [144, 128]);
+    }
+}
