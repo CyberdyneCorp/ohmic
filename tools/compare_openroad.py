@@ -869,6 +869,8 @@ def corners(args):
     for name, corner in args.platform.corners.items():
         own = argparse.Namespace(**vars(args))
         own.corner, own.period = corner, args.period * corner.stretch
+        # Slow flip-flops hold their old state if the reset ends as soon after the clock as in the other corners.
+        own.bench = replace(args.bench, input_delay=args.bench.input_delay * corner.stretch)
         print(f"{name}: {corner}, clock of {own.period * 1e9:g} ns")
         laid = waves(own, f"laid_{name}", with_file(own, parts, limits, three), limits)
         start = check_registers(own, "Ohmic", laid, parts)

@@ -8,7 +8,7 @@ import re
 import subprocess
 from dataclasses import dataclass, field, replace
 
-FIRST, INPUT_DELAY = 2e-9, 0.4e-9  # the first rising edge, and when the inputs change after each
+FIRST = 2e-9  # the first rising edge
 SETTLED = 0.1e-9  # how long before the next edge the registers are read
 SUPPLIES = ("VDD", "VSS")
 
@@ -21,6 +21,7 @@ class Bench:
     start: dict  # the inputs at first
     steps: tuple  # what the inputs do after each rising edge, from the first edge on
     utilization: int = 0  # percent, instead of that of the platform
+    input_delay: float = 0.4e-9  # when the inputs change after each rising edge
     step: str = "5p"  # the largest step of the simulations
     # How long the supply takes from zero. With thousands of cells, the operating point at the full supply takes longer
     # than all that follows.
@@ -172,7 +173,7 @@ def waves_of_inputs(bench, ports, period):
         for cycle, changes in enumerate(bench.steps):
             level = changes.get(name, 0) >> bit & 1
             if name in changes and level != wave[-1][1]:
-                wave.append((FIRST + cycle * period + INPUT_DELAY, level))
+                wave.append((FIRST + cycle * period + bench.input_delay, level))
     return waves
 
 
@@ -201,8 +202,8 @@ def test_bench(bench, ports, period, probes):
     half = round(period * 0.5e12)
     lines += ["initial begin", f"clk = 0; #{round(FIRST * 1e12)};", f"forever begin clk = 1; #{half} clk = 0; #{half}; end"]
     lines += ["end", "initial begin", "#1;", *(f"{name} = {level};" for name, level in bench.start.items())]
-    lines.append(f"#{round((FIRST + INPUT_DELAY) * 1e12) - 1};")
-    wait, rest = round((period - SETTLED - INPUT_DELAY) * 1e12), round((SETTLED + INPUT_DELAY) * 1e12)
+    lines.append(f"#{round((FIRST + bench.input_delay) * 1e12) - 1};")
+    wait, rest = round((period - SETTLED - bench.input_delay) * 1e12), round((SETTLED + bench.input_delay) * 1e12)
     for changes in bench.steps:
         lines += [f"{name} = {level};" for name, level in changes.items()]
         lines += [f"#{wait};", *(f'$write("%b", {probe});' for probe in probes), f"$display; #{rest};"]
