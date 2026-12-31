@@ -166,8 +166,8 @@ impl Judge<'_> {
 /// Fills in what the circuit provides, and runs a program.
 fn run(program: &Program, variant: &Variant, table: &[f64], point: &Point, x: &[f64]) -> Vec<f64> {
     const LANES: usize = 4;
-    let fixed: Vec<[f64; LANES]> = table.iter().map(|value| [*value; LANES]).collect();
     let mut registers = Registers::<LANES>::default();
+    registers.share(program, table);
     let sources = program.inputs.clone();
     for (input, source) in registers.inputs(program).iter_mut().zip(sources) {
         *input = [match source {
@@ -187,9 +187,9 @@ fn run(program: &Program, variant: &Variant, table: &[f64], point: &Point, x: &[
             }
         }; LANES];
     }
-    program.run(&mut registers, &fixed, true);
+    program.run(&mut registers, true);
     let count = program.count();
-    (0..count).map(|index| program.result(&registers, &fixed, index)[LANES - 1]).collect()
+    (0..count).map(|index| program.result(&registers, index)[LANES - 1]).collect()
 }
 
 fn fixed_numbers(point: &Point) -> [f64; FIXED] {

@@ -1,6 +1,7 @@
 //! Devices with the same programs, side by side.
 
 use std::cell::Cell;
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use ohmic_device::EvalContext;
@@ -16,38 +17,35 @@ use crate::program::{Program, Registers};
 #[derive(Clone, Debug)]
 pub(super) struct Group {
     pub(super) variant: Arc<Variant>,
-    blocks: Vec<Block>,
+    /// Fixed numbers. Equal devices, of which a chip has many, share a table.
+    tables: Vec<Vec<f64>>,
+    pub(super) members: Vec<Member>,
 }
 
-/// Some of these devices with their tables, interleaved.
-#[derive(Clone, Debug)]
-struct Block {
-    /// Positions of the devices.
-    members: Vec<usize>,
-    table: Table,
+/// A device of a group.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Member {
+    /// Its position in the batch.
+    pub(super) device: usize,
+    /// The position of its table in the group.
+    table: usize,
 }
 
-#[derive(Clone, Debug)]
-enum Table {
-    One(Vec<[f64; 1]>),
-    Four(Vec<[f64; 4]>),
-    Eight(Vec<[f64; 8]>),
-}
-
-/// Registers that evaluations use again and again.
+/// Memory that evaluations use again and again.
 #[derive(Default)]
 struct Scratch {
     one: Registers<1>,
     four: Registers<4>,
     eight: Registers<8>,
+    results: Vec<f64>,
 }
 
 thread_local! {
     static SCRATCH: Cell<Scratch> = Cell::default();
 }
 
-/// Gets the position of a device and a way to read its results.
-type Take<'a> = &'a mut dyn FnMut(usize, &dyn Fn(usize) -> f64);
+/// Gets the position of a device and its results.
+type Take<'a> = &'a mut dyn FnMut(usize, &[f64]);
 
 /// What an evaluation is for.
 #[derive(Clone, Copy, Debug, Default)]
@@ -60,36 +58,49 @@ pub(super) struct Purpose {
     pub(super) is_first: bool,
 }
 
-impl Group {
-    /// Arranges devices with their positions and tables.
-    pub(super) fn new(variant: Arc<Variant>, devices: &[(usize, Vec<f64>)]) -> Self {
-        let mut blocks = Vec::new();
-        let mut rest = devices;
-        while !rest.is_empty() {
-            let lanes = match rest.len() {
-                1 => 1,
-                2..=4 => 4,
-                5 => 4,
-                _ => 8,
-            };
-            let (some, others) = rest.split_at(rest.len().min(lanes));
-            rest = others;
-            let table = match lanes {
-                1 => Table::One(interleave(some)),
-                4 => Table::Four(interleave(some)),
-                _ => Table::Eight(interleave(some)),
-            };
-            blocks.push(Block { members: some.iter().map(|(index, _)| *index).collect(), table });
+/// Sorts devices into groups.
+#[derive(Debug, Default)]
+pub(super) struct Sorter {
+    groups: Vec<Group>,
+    /// The position of each table in its group, by that of the group and the bits.
+    known: HashMap<(usize, Vec<u64>), usize>,
+}
+
+impl Sorter {
+    /// Adds the next device of the batch, with its table.
+    pub(super) fn add(&mut self, device: usize, variant: Arc<Variant>, table: Vec<f64>) {
+        let known = self.groups.iter().position(|group| Arc::ptr_eq(&group.variant, &variant));
+        let place = known.unwrap_or(self.groups.len());
+        if known.is_none() {
+            self.groups.push(Group { variant, tables: Vec::new(), members: Vec::new() });
         }
-        Self { variant, blocks }
+        let group = &mut self.groups[place];
+        let bits = table.iter().map(|value| value.to_bits()).collect();
+        let table = *self.known.entry((place, bits)).or_insert_with(|| {
+            group.tables.push(table);
+            group.tables.len() - 1
+        });
+        group.members.push(Member { device, table });
     }
 
-    /// Runs a program for all devices, or for one of them. `take` gets the position of
-    /// each and a way to read its results.
+    /// All groups, in the order of their first devices.
+    pub(super) fn groups(self) -> Vec<Group> {
+        self.groups
+    }
+}
+
+impl Group {
+    /// The member that stands for a device of the batch.
+    pub(super) fn find(&self, device: usize) -> Option<&Member> {
+        self.members.iter().find(|member| member.device == device)
+    }
+
+    /// Runs a program for some members. `take` gets the position of each device and its
+    /// results.
     pub(super) fn run(
         &self,
         program: &Program,
-        (instances, only): (&[Instance], Option<usize>),
+        (instances, members): (&[Instance], &[Member]),
         (cx, purpose): (&EvalContext<'_>, Purpose),
         take: Take<'_>,
     ) {
@@ -97,30 +108,22 @@ impl Group {
             return;
         }
         let mut scratch = SCRATCH.take();
+        let Scratch { one, four, eight, results } = &mut scratch;
         // After a loop without end the evaluation is lost, so others need not try.
-        let mut may_loop = true;
-        for block in &self.blocks {
-            if only.is_some_and(|only| !block.members.contains(&only)) {
-                continue;
-            }
-            let mut take = |index: usize, read: &dyn Fn(usize) -> f64| {
-                if only.is_none_or(|only| only == index) {
-                    take(index, read);
-                }
+        let mut work = Work { group: self, program, instances, cx, purpose, may_loop: true };
+        let mut rest = members;
+        while !rest.is_empty() {
+            let lanes = match rest.len() {
+                1 => 1,
+                2..=5 => 4,
+                _ => 8,
             };
-            let work = Work {
-                variant: &self.variant,
-                program,
-                members: &block.members,
-                instances,
-                cx,
-                purpose,
-                may_loop,
-            };
-            may_loop &= match &block.table {
-                Table::One(table) => work.run(&mut scratch.one, table, &mut take),
-                Table::Four(table) => work.run(&mut scratch.four, table, &mut take),
-                Table::Eight(table) => work.run(&mut scratch.eight, table, &mut take),
+            let (some, others) = rest.split_at(rest.len().min(lanes));
+            rest = others;
+            work.may_loop &= match lanes {
+                1 => work.run(some, one, results, take),
+                4 => work.run(some, four, results, take),
+                _ => work.run(some, eight, results, take),
             }
         }
         SCRATCH.set(scratch);
@@ -128,33 +131,13 @@ impl Group {
 
     /// The fixed number at a place of the table of a device.
     pub(super) fn number(&self, device: usize, place: usize) -> Option<f64> {
-        self.blocks.iter().find_map(|block| {
-            let lane = block.members.iter().position(|member| *member == device)?;
-            Some(match &block.table {
-                Table::One(table) => table[place][lane],
-                Table::Four(table) => table[place][lane],
-                Table::Eight(table) => table[place][lane],
-            })
-        })
+        Some(self.tables[self.find(device)?.table][place])
     }
-
-    /// Whether the device belongs to this group.
-    pub(super) fn has(&self, device: usize) -> bool {
-        self.blocks.iter().any(|block| block.members.contains(&device))
-    }
-}
-
-/// Lanes without a device repeat the last one.
-fn interleave<const N: usize>(devices: &[(usize, Vec<f64>)]) -> Vec<[f64; N]> {
-    let count = devices.first().map_or(0, |(_, table)| table.len());
-    let at = |place: usize, lane: usize| devices[lane.min(devices.len() - 1)].1[place];
-    (0..count).map(|place| std::array::from_fn(|lane| at(place, lane))).collect()
 }
 
 struct Work<'a> {
-    variant: &'a Variant,
+    group: &'a Group,
     program: &'a Program,
-    members: &'a [usize],
     instances: &'a [Instance],
     cx: &'a EvalContext<'a>,
     purpose: Purpose,
@@ -162,29 +145,40 @@ struct Work<'a> {
 }
 
 impl Work<'_> {
+    /// Runs the program for up to `N` members. Lanes without one repeat the last.
     fn run<const N: usize>(
         &self,
-        registers: &mut Registers<N>,
-        table: &[[f64; N]],
+        members: &[Member],
+        memory: &mut Registers<N>,
+        results: &mut Vec<f64>,
         take: Take<'_>,
     ) -> bool {
-        let inputs = registers.inputs(self.program).iter_mut();
-        for (input, source) in inputs.zip(&self.program.inputs) {
+        let program = self.program;
+        let lanes: [Member; N] = std::array::from_fn(|lane| members[lane.min(members.len() - 1)]);
+        let tables = lanes.map(|member| &self.group.tables[member.table][..]);
+        if lanes.iter().all(|member| member.table == lanes[0].table) {
+            memory.share(program, tables[0]);
+        } else {
+            memory.load(program, tables);
+        }
+        let variant = &self.group.variant;
+        let instances = lanes.map(|member| &self.instances[member.device]);
+        for (input, source) in memory.inputs(program).iter_mut().zip(&program.inputs) {
             *input = match source {
                 Source::Axis(axis) => {
-                    let ends = self.variant.axes[*axis as usize];
-                    self.each(|instance| {
+                    let ends = variant.axes[*axis as usize];
+                    instances.map(|instance| {
                         let [high, low] =
                             ends.map(|end| end.map_or(0.0, |end| self.cx.at(instance.places[end])));
                         high - low
                     })
                 }
                 Source::Last(axis) => {
-                    let place = self.variant.limited.iter().position(|known| known == axis);
+                    let place = variant.limited.iter().position(|known| known == axis);
                     let place = place.unwrap_or(0);
-                    self.each(|instance| self.cx.state[instance.states[place].index()])
+                    instances.map(|instance| self.cx.state[instance.states[place].index()])
                 }
-                Source::Memory(slot) => self.each(|instance| {
+                Source::Memory(slot) => instances.map(|instance| {
                     // Without a recall, as in harmonic balance, there is nothing to remember.
                     let slot = instance.memory + *slot as usize;
                     self.cx.drives.get(slot).copied().unwrap_or(0.0)
@@ -192,21 +186,13 @@ impl Work<'_> {
                 other => [self.shared(*other); N],
             };
         }
-        let is_right = self.program.run(registers, table, self.may_loop);
-        for (lane, member) in self.members.iter().enumerate() {
-            take(*member, &|index| self.program.result(registers, table, index)[lane]);
+        let is_right = program.run(memory, self.may_loop);
+        for (lane, member) in members.iter().enumerate() {
+            results.clear();
+            results.extend((0..program.count()).map(|index| program.result(memory, index)[lane]));
+            take(member.device, results);
         }
         is_right
-    }
-
-    fn each<const N: usize>(&self, value: impl Fn(&Instance) -> f64) -> [f64; N] {
-        let mut lanes = [0.0; N];
-        for (lane, member) in lanes.iter_mut().zip(self.members) {
-            *lane = value(&self.instances[*member]);
-        }
-        let last = lanes[self.members.len() - 1];
-        lanes[self.members.len()..].fill(last);
-        lanes
     }
 
     /// A number that is the same for all devices.

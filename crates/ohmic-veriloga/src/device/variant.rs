@@ -7,8 +7,9 @@ use super::memory::MemoryPlan;
 use crate::equations::{Equations, NoiseFlow};
 use crate::form::{Module, NoiseId, ParameterId, PrintKind, VariableId};
 use crate::graph::{Id, Shape};
-use crate::problem::Checked;
+use crate::problem::{Checked, Problem, code};
 use crate::program::{FixedTable, Program, Setup};
+use crate::source::Place;
 use crate::structure::Structure;
 use crate::trace::{Event, Part, Subject, Unknown};
 
@@ -129,6 +130,12 @@ impl Variant {
         };
         let entries = equations.entries.iter().map(|one| entry((one.row, one.column))).collect();
         let memory = MemoryPlan::new(&equations, &pattern, &mut table).map(Box::new);
+        let remembering = memory.iter().flat_map(|plan| [&plan.program, &plan.reactions]);
+        let programs = [&main, &resting, &noise, &outputs, &events].into_iter();
+        if programs.chain(remembering).any(Program::is_too_large) {
+            let message = "the model calculates with too many values at a time";
+            return Err(Box::new(Problem::error(code::TOO_LARGE, Place::START, message)));
+        }
         // The search takes long for large models, most of which remember nothing.
         let recalls = |id| memory.is_some() && graph.recalls(id);
         let recalling = trace.outputs.iter().map(|(_, id)| recalls(*id)).collect();
