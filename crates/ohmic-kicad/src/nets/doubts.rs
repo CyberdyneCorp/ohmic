@@ -4,7 +4,7 @@
 //! weaker one can connect too much or too little. What it does depends on the order of its work, so
 //! such a drawing gets a warning.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 
 use super::{Node, Sets, Signal, Strength, Use};
@@ -51,8 +51,8 @@ pub(super) fn find(
 
 /// Second names of nets that go through the pin of a sheet in a bus, if they have a global name, or
 /// two names on one sheet that are signals of buses or go through another pin. A name for each
-/// sheet is no trouble. A label with the text of a global name is a second name too: `/D1` beside
-/// `D1`.
+/// sheet is no trouble, and neither is a second one below in a net that is [`followed`]. A label with
+/// the text of a global name is a second name too: `/D1` beside `D1`.
 fn on_buses(
     sets: &mut Sets,
     uses: &[Use],
@@ -70,10 +70,12 @@ fn on_buses(
     }
     let pins = uses.iter().filter(|one| one.strength == Strength::SheetPin);
     let on_pin: HashSet<Node> = pins.map(|one| sets.root(one.node)).collect();
+    let followed = followed(sets, uses, signals);
     for one in uses.iter().filter(|one| one.strength != Strength::SheetPin) {
         let net = sets.root(one.node);
         let is_second = *texts.entry((one.sheet, net)).or_insert(&one.text) != one.text;
-        if one.strength == Strength::Shared || is_second && on_pin.contains(&net) {
+        let is_followed = followed.get(&net).is_some_and(|top| *top != one.sheet);
+        if one.strength == Strength::Shared || is_second && on_pin.contains(&net) && !is_followed {
             suspects.insert(net);
         }
     }
@@ -95,6 +97,29 @@ fn on_buses(
         }
     }
     found
+}
+
+/// The nets that `KiCad` follows through a bus even if they have second names below, with their
+/// uppermost sheet: they are signals of a bus there, and have one part on each sheet, so that no other
+/// sheet connects what is apart on one.
+fn followed(sets: &mut Sets, uses: &[Use], signals: &[Signal]) -> HashMap<Node, usize> {
+    let labels = uses.iter().map(|one| (one.sheet, one.node));
+    let of_buses = signals.iter().map(|(sheet, node, _)| (*sheet, *node));
+    let mut parts: HashMap<(usize, Node), Node> = HashMap::new();
+    let mut divided = HashSet::new();
+    let mut tops: HashMap<Node, usize> = HashMap::new();
+    for (sheet, node) in labels.chain(of_buses.clone()) {
+        let (net, part) = (sets.root(node), sets.parts.root(node));
+        if *parts.entry((sheet, net)).or_insert(part) != part {
+            divided.insert(net);
+        }
+        // A sheet has a greater number than the one that it is on.
+        let top = tops.entry(net).or_insert(sheet);
+        *top = sheet.min(*top);
+    }
+    let on_buses: HashSet<_> = of_buses.map(|(sheet, node)| (sets.root(node), sheet)).collect();
+    tops.retain(|net, top| !divided.contains(net) && on_buses.contains(&(*net, *top)));
+    tops
 }
 
 /// Whether a label with this text can give a net its name, which may have a sheet before it.
@@ -146,27 +171,53 @@ fn elsewhere(sets: &mut Sets, uses: &[Use], names: &HashMap<Node, (String, usize
     found
 }
 
+/// The global names on one wire of a net, with the piece of the net and the sheet that it is on.
+#[derive(Default)]
+struct Wire<'a> {
+    piece: Node,
+    sheet: usize,
+    names: BTreeSet<&'a str>,
+}
+
+/// Whether all global names of a net meet on a wire, as where a drawing ties `VCC` to `+3V3`, while
+/// other wires have one of them, and none is below the uppermost sheet of its piece. `KiCad`
+/// connects such a net as it is drawn.
+fn is_tied_once(wires: &HashMap<Node, Wire<'_>>, sheets: &HashMap<Node, BTreeSet<usize>>) -> bool {
+    let all: BTreeSet<&str> = wires.values().flat_map(|wire| wire.names.iter().copied()).collect();
+    // A sheet has a greater number than the one that it is on.
+    let is_on_top = |wire: &Wire<'_>| sheets[&wire.piece].first() == Some(&wire.sheet);
+    wires.values().any(|wire| wire.names == all)
+        && wires
+            .values()
+            .all(|wire| is_on_top(wire) && (wire.names.len() == 1 || wire.names == all))
+}
+
 /// Second global names of nets that go through pins of sheets or have a third one. Two names that
-/// meet on one sheet are no trouble, and neither is a net that holds together without global names.
+/// meet on one sheet are no trouble, and neither is a net that holds together without global names,
+/// nor one whose names are [tied](is_tied_once) in one way.
 fn shared(sets: &mut Sets, uses: &[Use], names: &HashMap<Node, (String, usize)>) -> Vec<Doubt> {
-    let mut sheets: HashMap<Node, HashSet<usize>> = HashMap::new();
+    let mut sheets: HashMap<Node, BTreeSet<usize>> = HashMap::new();
     for one in uses {
         sheets.entry(sets.pieces.root(one.node)).or_default().insert(one.sheet);
     }
-    let mut pieces: HashMap<Node, HashSet<Node>> = HashMap::new();
+    let mut wires: HashMap<Node, HashMap<Node, Wire<'_>>> = HashMap::new();
     let mut seconds: HashMap<Node, BTreeMap<&str, &Use>> = HashMap::new();
     for one in uses.iter().filter(|one| one.strength == Strength::Shared) {
         let (net, piece) = (sets.root(one.node), sets.pieces.root(one.node));
-        pieces.entry(net).or_default().insert(piece);
+        let wire = sets.wires.root(one.node);
+        let wire = wires.entry(net).or_default().entry(wire).or_default();
+        (wire.piece, wire.sheet) = (piece, one.sheet);
+        wire.names.insert(&one.text);
         if names.get(&net).is_some_and(|(name, _)| *name != one.text) {
             seconds.entry(net).or_default().entry(&one.text).or_insert(one);
         }
     }
     let mut found = Vec::new();
     for (net, others) in seconds {
-        let pieces = &pieces[&net];
+        let wires = &wires[&net];
+        let pieces: HashSet<Node> = wires.values().map(|wire| wire.piece).collect();
         let is_wide = pieces.iter().any(|piece| sheets[piece].len() > 1);
-        if pieces.len() > 1 && (others.len() > 1 || is_wide) {
+        if pieces.len() > 1 && (others.len() > 1 || is_wide) && !is_tied_once(wires, &sheets) {
             found.extend(others.values().map(|one| doubt(one, net, names, DoubtKind::Division)));
         }
     }

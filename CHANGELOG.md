@@ -24,6 +24,8 @@ the crates. All crates have the same version.
 ### Fixed
 
 - Python: `complete` of a slice of `Circuit.live()` was true although the analysis went on. Now only the last slice is complete.
+- Schematics of KiCad: the warning `W1504` came for nets with two names that KiCad connects as they are drawn: where all global names of a net meet in one place, as with `VCC` tied to
+  `+3V3`, and for a second name below the sheet where a bus brings in the net. A demo of KiCad had seven of these warnings and has none now.
 
 ## 0.3.0
 
