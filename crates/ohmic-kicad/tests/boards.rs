@@ -61,7 +61,7 @@ fn netlists_are_those_that_were_compared_with_kicad() {
 fn nets_are_those_that_were_compared_with_kicad() {
     for board in BOARDS {
         let name = format!("{board}.kicad_sch");
-        let nets = ohmic_kicad::nets(&file(&name), text(&name), &Disk).unwrap();
+        let nets = ohmic_kicad::nets(&file(&name), text(&name), &Disk).unwrap().nets;
         let lines: Vec<String> = nets
             .iter()
             .map(|net| {
@@ -153,9 +153,9 @@ impl Files for Below {
     }
 }
 
-/// The names of the nets and their pins for `R1`, whose first pin is on the pin `b` of a sheet
-/// with `R2`, whose first pin has a label. Each sheet has more things there.
-fn names_of_two_sheets(above: &str, label: &str, below: &str) -> Vec<String> {
+/// A drawing with `R1`, whose first pin is on the pin `b` of a sheet with `R2`, whose first pin has
+/// a label. Each sheet has more things there.
+fn two_sheets(above: &str, label: &str, below: &str) -> (String, Below) {
     let sheet = |reference: &str, more: &str| {
         format!(
             r#"(kicad_sch (version 20250114) (uuid "r") (lib_symbols
@@ -168,8 +168,14 @@ fn names_of_two_sheets(above: &str, label: &str, below: &str) -> Vec<String> {
     let pin = r#"(sheet (uuid "s") (property "Sheetname" "s") (property "Sheetfile" "below.kicad_sch")
         (pin "b" input (at 0 0 0)))"#;
     let first = sheet("R1", &format!("{pin} {above}"));
-    let files = Below(sheet("R2", &format!("({label} \"b\" (at 0 0 0)) {below}")));
-    let nets = ohmic_kicad::nets("board.kicad_sch".as_ref(), first, &files).unwrap_or_default();
+    (first, Below(sheet("R2", &format!("({label} \"b\" (at 0 0 0)) {below}"))))
+}
+
+/// The names of the nets of [`two_sheets`] and their pins.
+fn names_of_two_sheets(above: &str, label: &str, below: &str) -> Vec<String> {
+    let (first, files) = two_sheets(above, label, below);
+    let nets = ohmic_kicad::nets("board.kicad_sch".as_ref(), first, &files);
+    let nets = nets.map(|found| found.nets).unwrap_or_default();
     let pins = |net: &ohmic_kicad::Net| {
         net.pins.iter().map(|(part, pin)| format!(" {part}.{pin}")).collect::<String>()
     };
@@ -199,6 +205,141 @@ fn the_pin_of_a_sheet_without_its_label_connects_to_nothing_with_its_name() {
     assert_eq!(names_of_two_sheets("", "label", ""), ["/b R1.1", "/s/b R2.1"]);
     let label = r#"(label "b" (at 9 0 0))"#;
     assert_eq!(names_of_two_sheets(label, "label", ""), ["/b R1.2", "/b_1 R1.1", "/s/b R2.1"]);
+}
+
+/// Measured in KiCad 9: it connects `R1.1` with `R1.2` in the first drawing and leaves `R1.2` apart
+/// in the second. It connects the third one alike, but not always larger ones of its kind.
+#[test]
+fn a_second_name_that_kicad_follows_in_another_way_gives_a_warning() {
+    let label = |kind: &str, name: &str, x: u32| format!("({kind} \"{name}\" (at {x} 0 0))");
+    let power = |name: &str, x: u32| {
+        format!(
+            r##"(symbol (lib_id "P") (at {x} 0 0) (property "Reference" "#1") (property "Value" "{name}"))"##
+        )
+    };
+    let two = |first: String, second: String| first + &second;
+    let cases = [
+        (
+            two(label("label", "a", 9), label("label", "b", 9)),
+            "label",
+            String::new(),
+            "pin of a sheet",
+        ),
+        (two(power("y", 0), power("x", 9)), "hierarchical_label", power("x", 0), "leave apart"),
+        (
+            two(label("global_label", "x", 9), label("label", "y", 9)),
+            "global_label",
+            label("global_label", "y", 9),
+            "on all sheets",
+        ),
+        // Names that are nowhere else, or on one net without them.
+        (label("label", "b", 9), "label", String::new(), ""),
+        (power("GND", 0), "hierarchical_label", label("global_label", "AGND", 0), ""),
+        (
+            two(label("label", "a", 9), label("label", "c", 9)),
+            "hierarchical_label",
+            String::new(),
+            "",
+        ),
+    ];
+    for (above, kind, below, expected) in cases {
+        let (first, files) = two_sheets(&above, kind, &below);
+        let netlist = ohmic_kicad::read("board.kicad_sch".as_ref(), first, &files, false);
+        let found: Vec<_> =
+            netlist.diagnostics.iter().filter(|found| found.code == "W1504").collect();
+        let is_right = |found: &&ohmic_base::Diagnostic| found.message.contains(expected);
+        assert_eq!(found.is_empty(), expected.is_empty(), "{above} {below}: {found:?}");
+        assert!(found.iter().all(is_right), "{expected}: {found:?}");
+    }
+}
+
+/// The nets with parts and the warnings about names of a drawing with two buses, each at the pin of
+/// a sheet. Below, `R2` is on the signal `d1`, where there may be more. Above, `R1` is on a wire `d1`.
+fn two_buses(pins: [&str; 2], above: &str, below: &str) -> (Vec<String>, Vec<String>) {
+    let part = |reference: &str, more: &str| {
+        format!(
+            r#"(kicad_sch (version 20250114) (uuid "r") (lib_symbols
+            (symbol "R" (symbol "R_1_1" (pin passive line (at 0 0 0) (length 1) (name "~") (number "1")))))
+            (symbol (lib_id "R") (at 50 0 0) (property "Reference" "{reference}"))
+            (label "d1" (at 50 0 0)) {more})"#
+        )
+    };
+    let sheet = |name: &str, pin: &str, y: u32| {
+        format!(
+            r#"(sheet (uuid "{name}") (property "Sheetname" "{name}")
+            (property "Sheetfile" "below.kicad_sch") (pin "{pin}" input (at 0 {y} 0)))"#
+        )
+    };
+    let sheets = sheet("s", pins[0], 0) + &sheet("t", pins[1], 10);
+    let below = format!(r#"(hierarchical_label "d[0..1]" (at 0 0 0)) {below}"#);
+    let files = Below(part("R2", &below));
+    let first = part("R1", &format!("{sheets} {above}"));
+    let found = ohmic_kicad::nets("board.kicad_sch".as_ref(), first, &files).unwrap_or_default();
+    let pins = |net: &ohmic_kicad::Net| {
+        net.pins.iter().map(|(part, pin)| format!(" {part}.{pin}")).collect::<String>()
+    };
+    let doubts = found.diagnostics.into_iter().filter(|found| found.code == "W1504");
+    (
+        found.nets.iter().map(|net| net.name.clone() + &pins(net)).collect(),
+        doubts.map(|found| found.message).collect(),
+    )
+}
+
+/// Measured in KiCad 9: buses without labels are apart, also from the wires with their names, unless
+/// there is one such bus only. The names of two pins of the same sheet were once one net.
+#[test]
+fn buses_without_labels_stay_apart() {
+    let same = ["d[0..1]"; 2];
+    let label = |name: &str, y: u32| format!(r#"(label "{name}" (at 0 {y} 0))"#);
+    let of = |pins: [&str; 2], above: &str| two_buses(pins, above, "");
+    let apart = ["/d1 R1.1", "/s/d1 R2.1", "/t/d1 R2.1"].map(str::to_owned).to_vec();
+    assert_eq!(of(same, ""), (apart, Vec::new()));
+    let one = ["/d1 R1.1 R2.1", "/t/d1 R2.1"].map(str::to_owned).to_vec();
+    assert_eq!(of(same, &label("d[0..1]", 0)), (one, Vec::new()));
+    let both = label("d[0..1]", 0) + &label("d[0..1]", 10);
+    assert_eq!(of(same, &both), (vec!["/d1 R1.1 R2.1".to_owned()], Vec::new()));
+    let joined = "(bus (pts (xy 0 0) (xy 0 10)))";
+    assert_eq!(of(same, joined), (vec!["/s/d1 R1.1 R2.1".to_owned()], Vec::new()));
+    let alone = label("e[0..1]", 10);
+    let nets = ["/e1 R2.1", "/s/d1 R1.1 R2.1"].map(str::to_owned).to_vec();
+    assert_eq!(of(same, &alone), (nets, Vec::new()));
+}
+
+/// KiCad 9 leaves `R2` of the second sheet apart in the first drawing, and connects `R1` with one of
+/// the sheets in the second.
+#[test]
+fn buses_that_kicad_follows_in_another_way_give_a_warning() {
+    let same = ["d[0..1]"; 2];
+    let joined = "(bus (pts (xy 0 0) (xy 0 10)))";
+    let named = |kind: &str| format!(r#"({kind} "x" (at 50 0 0))"#);
+    let (nets, doubts) = two_buses(same, &format!("{joined} {}", named("global_label")), "");
+    assert_eq!(nets, ["x R1.1 R2.1"]);
+    assert_eq!(doubts.len(), 1, "{doubts:?}");
+    assert!(doubts[0].contains("the net `x` has the name `d1` as well"), "{doubts:?}");
+    assert!(two_buses(same, &format!("{joined} {}", named("label")), "").1.is_empty());
+    let (_, doubts) = two_buses(same, joined, &named("global_label"));
+    assert!(doubts[0].contains("what a bus connects"), "{doubts:?}");
+    // A name that ends with the other one is another name, and so is a global one beside a local one.
+    let (nets, doubts) = two_buses(same, joined, r#"(global_label "xd1" (at 50 0 0))"#);
+    assert_eq!(nets, ["xd1 R1.1 R2.1"]);
+    assert_eq!(doubts.len(), 1, "{doubts:?}");
+    let (nets, doubts) = two_buses(same, joined, r#"(global_label "d1" (at 50 0 0))"#);
+    assert_eq!(nets, ["d1 R1.1 R2.1"]);
+    assert_eq!(doubts.len(), 1, "{doubts:?}");
+    assert!(doubts[0].contains("the net `d1` has the name `/d1` as well"), "{doubts:?}");
+    // The signal of a bus that is a wire with another name as well, at a second pin of the sheet.
+    let pins = [r#"d[0..1]" input (at 0 5 0)) (pin "d0"#, "d[0..1]"];
+    let above =
+        r#"(label "xd0" (at 0 0 0)) (label "d[0..1]" (at 0 5 0)) (label "d[0..1]" (at 0 10 0))"#;
+    let below = r#"(symbol (lib_id "R") (at 60 0 0) (property "Reference" "R3"))
+        (label "d0" (at 60 0 0)) (hierarchical_label "d0" (at 60 0 0))"#;
+    let (nets, doubts) = two_buses(pins, above, below);
+    assert_eq!(nets, ["/d0 R3.1", "/d1 R1.1 R2.1"]);
+    assert_eq!(doubts.len(), 1, "{doubts:?}");
+    assert!(doubts[0].contains("the net `/d0` has the name `xd0` as well"), "{doubts:?}");
+    let (_, doubts) = two_buses(["d[0..1]", "d[1..2]"], "", "");
+    assert_eq!(doubts.len(), 1, "{doubts:?}");
+    assert!(doubts[0].contains("`d[0..1]` and `d[1..2]` on the sheet `/`"), "{doubts:?}");
 }
 
 #[test]

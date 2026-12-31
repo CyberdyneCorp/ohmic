@@ -52,6 +52,12 @@ pub struct Request {
     pub currents: bool,
 }
 
+impl Request {
+    /// The names of the members in JavaScript.
+    pub const MEMBERS: &'static [&'static str] =
+        &["netlist", "files", "parameters", "analyses", "limits", "currents"];
+}
+
 /// What one simulation may use up.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields, default)]
@@ -66,6 +72,12 @@ pub struct Limits {
     pub analysis_points: usize,
     /// Numbers in all results together, at 8 bytes each.
     pub values: usize,
+}
+
+impl Limits {
+    /// The names of the members in JavaScript.
+    pub const MEMBERS: &'static [&'static str] =
+        &["elements", "unknowns", "sweepPoints", "analysisPoints", "values"];
 }
 
 /// Sizes that a phone can hold too.

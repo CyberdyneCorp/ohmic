@@ -2,10 +2,10 @@
 
 use std::sync::Arc;
 
-use ohmic_base::Span;
+use ohmic_base::{Diagnostic, Span};
 use ohmic_device::{
     Chart, ElementKind, Places, PullRequest, PulledPort, Reflection, SecondTone, SourceSpec,
-    Spread, Tuning,
+    Spread, Tuning, Waveform,
 };
 use ohmic_syntax::{Command, Value, Word};
 
@@ -31,6 +31,8 @@ const SEARCH: f64 = 1e-3;
 const MOST_POINTS: u32 = 10_000;
 /// How far below 1 the reflection coefficient of a source has to be.
 const ROUNDING: f64 = 1e-9;
+/// Most sources that a warning names.
+const MOST_NAMED: usize = 5;
 /// The lowest order with the products `2 f1 - f2` and `2 f2 - f1`.
 const THIRD_ORDER: u32 = 3;
 /// The largest difference of two tones in decibels.
@@ -94,6 +96,9 @@ impl Elaborator {
         self.check_pull(command, &request)?;
         if request.supplies.is_empty() {
             request.supplies = self.supplies();
+        }
+        if !request.supplies.is_empty() {
+            self.check_other_supplies(command);
         }
         Some(request)
     }
@@ -461,11 +466,77 @@ impl Elaborator {
         None
     }
 
+    /// Warns of sources whose direct current gives power that `pdc` leaves out.
+    fn check_other_supplies(&mut self, command: &Command) {
+        let gives = |kind: &ElementKind| match kind {
+            ElementKind::CurrentSource(source) => has_constant_part(source),
+            ElementKind::VoltageSource(source) => {
+                source.port.is_some() && has_constant_part(source)
+            }
+            _ => false,
+        };
+        let specs = self.drafts.iter().map(|draft| &draft.spec);
+        let others = specs.filter(|spec| gives(&spec.kind));
+        let names: Vec<String> = others.map(|spec| format!("`{}`", spec.name)).collect();
+        if names.is_empty() {
+            return;
+        }
+        let message = format!(
+            "`pdc`, `efficiency` and `pae` leave out the power that the direct current of {} gives",
+            shortened(&names)
+        );
+        let warning = Diagnostic::warning(code::POWER_LEFT_OUT, message, command.name.span);
+        let help = "feed the circuit from voltage sources that are no ports";
+        self.scopes.reports.push(warning.with_help(help));
+    }
+
     /// Every voltage source that is no port, in the order of the netlist.
     fn supplies(&self) -> Vec<String> {
         let is_supply = |kind: &ElementKind| matches!(kind, ElementKind::VoltageSource(source) if source.port.is_none());
         let specs = self.drafts.iter().map(|draft| &draft.spec);
         specs.filter(|spec| is_supply(&spec.kind)).map(|spec| spec.name.clone()).collect()
+    }
+}
+
+/// Whether a source gives anything at zero frequency in a steady state.
+fn has_constant_part(source: &SourceSpec) -> bool {
+    let value = match &source.waveform {
+        Some(Waveform::Sin { vo, .. } | Waveform::Sffm { vo, .. } | Waveform::Am { vo, .. }) => *vo,
+        Some(Waveform::Pulse { v1, v2, tr, tf, pw, per, .. }) => {
+            v1 + (v2 - v1) * (pw + 0.5 * (tr + tf)) / per
+        }
+        Some(Waveform::Pwl { points, repeat, .. }) => mean_of_lines(points, *repeat),
+        _ => source.dc.unwrap_or(0.0),
+    };
+    value.abs() > ROUNDING * largest_value(source)
+}
+
+/// The mean of straight lines from the time `repeat` on, or their last value if they do not repeat.
+fn mean_of_lines(points: &[(f64, f64)], repeat: Option<f64>) -> f64 {
+    let Some((end, last)) = points.last().copied() else { return 0.0 };
+    let Some(start) = repeat.filter(|start| *start < end) else { return last };
+    let parts = points.windows(2).filter(|pair| pair[0].0 >= start);
+    parts.map(|pair| 0.5 * (pair[0].1 + pair[1].1) * (pair[1].0 - pair[0].0)).sum::<f64>()
+        / (end - start)
+}
+
+/// The size of a waveform, beside which its mean may be nothing but rounding.
+fn largest_value(source: &SourceSpec) -> f64 {
+    match &source.waveform {
+        Some(Waveform::Pulse { v1, v2, .. }) => v1.abs().max(v2.abs()),
+        Some(Waveform::Pwl { points, .. }) => {
+            points.iter().fold(0.0, |largest, point| point.1.abs().max(largest))
+        }
+        _ => 0.0,
+    }
+}
+
+/// A few names, and how many more there are.
+fn shortened(names: &[String]) -> String {
+    let shown = names[..names.len().min(MOST_NAMED)].join(", ");
+    match names.len().saturating_sub(MOST_NAMED) {
+        0 => shown,
+        others => format!("{shown} and {others} more"),
     }
 }
 

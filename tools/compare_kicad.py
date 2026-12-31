@@ -26,7 +26,7 @@ Some differences are known and right, and are not reported, but for one:
 - KiCad writes a line even for a symbol without a model. Ohmic stops there, and only the nets are compared.
 - What follows `;` in a value, such as `47R;1W`, is a comment for ngspice, and Ohmic leaves it out.
 - A net with two names joins, in KiCad, nets of other sheets and pins of sheets that have the second one. Ohmic does not. This is
-  the one that is reported.
+  the one that is reported. Ohmic warns of such nets (W1504).
 - A source whose value shows its parameters, `${SIM.PARAMS}`, has them twice.
 """
 

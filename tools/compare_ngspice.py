@@ -10,6 +10,11 @@ are compared by frequency, swing and mean over the last quarter instead, and
 fail when they do not oscillate. Decks whose analyses are all in a script are
 compared by what they print.
 
+A deck whose exact solution is known names it for some signals: `* Exact: SIGNAL
+PERIOD SWING MEAN`. Ohmic is then compared with that, because the errors of the two
+programs add up from period to period and equal times mean nothing. The error of
+ngspice is printed beside it, but does not count.
+
 ngspice finds no periodic steady states, unless it was built for it. A deck for
 `.pss` or `.hb` therefore names a long transient in a comment, `* Settled: .tran
 ...`, from which the harmonics follow. What it keeps, from start to stop, has to be
@@ -95,20 +100,19 @@ def worst_error(kind, ours, theirs):
     return compared, worst
 
 
-def oscillation(times, values):
-    """Return frequency, swing and mean over the last quarter of a waveform."""
-    first = bisect.bisect_left(times, 0.75 * times[-1])
+def oscillation(times, values, start=0.75):
+    """Return frequency, swing and mean of a waveform after a share of its time."""
+    first = bisect.bisect_left(times, start * times[-1])
     t, y = times[first:], values[first:]
     swing, middle = max(y) - min(y), (max(y) + min(y)) / 2
-    rising = [
-        t[k - 1] + (middle - y[k - 1]) * (t[k] - t[k - 1]) / (y[k] - y[k - 1])
-        for k in range(1, len(t))
-        if y[k - 1] < middle <= y[k]
-    ]
+    after = [k for k in range(1, len(t)) if y[k - 1] < middle <= y[k]]
+    rising = [t[k - 1] + (middle - y[k - 1]) * (t[k] - t[k - 1]) / (y[k] - y[k - 1]) for k in after]
     if swing < 1e-3 or len(rising) < 3:
         return None
-    area = sum((y[k] + y[k - 1]) / 2 * (t[k] - t[k - 1]) for k in range(1, len(t)))
-    return (len(rising) - 1) / (rising[-1] - rising[0]), swing, area / (t[-1] - t[0])
+    # The mean over whole periods.
+    begin, end = after[0], after[-1]
+    area = sum((y[k] + y[k - 1]) / 2 * (t[k] - t[k - 1]) for k in range(begin + 1, end + 1))
+    return (len(rising) - 1) / (rising[-1] - rising[0]), swing, area / (t[end] - t[begin])
 
 
 def oscillator_error(signal, ours, theirs):
@@ -124,6 +128,28 @@ def oscillator_error(signal, ours, theirs):
         ("swing", 1, abs(swing / swing0 - 1), signal),
         ("mean", 1, abs(mean - mean0) / swing0, signal),
     ]
+
+
+EXACT = "* Exact:"
+UNITS = {"n": 1e-9, "u": 1e-6, "m": 1e-3}
+
+
+def exact_error(line, ours, theirs):
+    """Compare one signal of both programs with the exact solution in a comment."""
+    signal, period, swing, mean = line.removeprefix(EXACT).split()
+    expected = (1 / (float(period[:-1]) * UNITS[period[-1]]), float(swing), float(mean))
+    worst = []
+    for names, columns in (ours, theirs):
+        names = [canonical(name) for name in names]
+        # ngspice does not save digital nodes.
+        found = signal in names and oscillation(columns[0], columns[names.index(signal)], 0.1)
+        if found:
+            sizes = (expected[0], expected[1], expected[1])
+            worst.append(max(abs(a - b) / size for a, b, size in zip(found, expected, sizes)))
+        else:
+            worst.append(math.inf)
+    beside = f"ngspice {worst[1]:.1e}" if math.isfinite(worst[1]) else "not in ngspice"
+    return "exact", 1, worst[0], f"{signal} ({beside})"
 
 
 NUMBER = re.compile(r"[-+]?\d+(?:\.\d*)?(?:e[-+]?\d+)?", re.I)
@@ -268,6 +294,9 @@ def run_deck(source, ohmic, ngspice, folder):
             return deck.name, None, f"{program} gave no results: {(done.stderr or done.stdout).strip()[-200:]}"
         outputs.append(read_raw(out))
     ours, theirs = outputs
+    exact = [line for line in lines if line.startswith(EXACT)]
+    if exact:
+        return source.name, [exact_error(line, ours["transient"], theirs["transient"]) for line in exact], ""
     if source.parent.name == "oscillators":
         signal = next(line.split()[1] for line in lines if line.lower().startswith(".save"))
         return source.name, oscillator_error(signal, ours["transient"], theirs["transient"]), ""

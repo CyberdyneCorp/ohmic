@@ -8,6 +8,7 @@ use ohmic_base::SimResult;
 use ohmic_engine::toolkit::is_recoverable;
 use ohmic_results::{Observer, Progress};
 
+use super::samples::Samples;
 use crate::balance::newton::{Balance, State, largest};
 use crate::progress::Stage;
 use crate::settings::Tolerances;
@@ -59,8 +60,9 @@ pub(super) struct Stepper<'b, 'a> {
     /// smooth piece.
     past: Vec<(f64, Vec<f64>)>,
     /// The largest component of each unknown so far.
-    sizes: Vec<f64>,
+    pub(super) sizes: Vec<f64>,
     pub(super) steps: usize,
+    pub(super) samples: Samples,
 }
 
 impl<'b, 'a> Stepper<'b, 'a> {
@@ -69,9 +71,10 @@ impl<'b, 'a> Stepper<'b, 'a> {
         signals: Vec<Signal>,
         periods: Vec<f64>,
         longest: f64,
+        samples: Samples,
     ) -> Self {
         let sizes = vec![0.0; balance.linearised.pattern.size];
-        Self { balance, signals, periods, longest, past: Vec::new(), sizes, steps: 0 }
+        Self { balance, signals, periods, longest, past: Vec::new(), sizes, steps: 0, samples }
     }
 
     /// Goes from the steady state `first` through `count` times. Returns the components at each, and
@@ -119,6 +122,7 @@ impl<'b, 'a> Stepper<'b, 'a> {
                     wish = before.step;
                     now = before.moment.clone();
                     results.truncate(before.results);
+                    self.samples.return_to(now.time);
                     self.past.clear();
                     corner = Some(before);
                 } else {
@@ -135,6 +139,7 @@ impl<'b, 'a> Stepper<'b, 'a> {
             now = next;
             self.steps += 1;
             self.remember(&now);
+            self.samples.add(now.time, &now.state.components);
             if lands {
                 now.time = end;
                 if end == result {
@@ -148,7 +153,11 @@ impl<'b, 'a> Stepper<'b, 'a> {
                 let results = results.len();
                 corner = Some(Corner { moment: now.clone(), results, step: wish, restarts: 0 });
             }
+            if corner.is_none() {
+                self.samples.sum_up(&results, false);
+            }
         }
+        self.samples.sum_up(&results, true);
         self.balance.tolerances = strict;
         self.balance.linearised.harmonics.growth = 0.0;
         self.balance.before.clear();
@@ -271,7 +280,7 @@ impl<'b, 'a> Stepper<'b, 'a> {
 }
 
 /// The factor of the value at `own` in the polynomial through all `known` ones, at `time`.
-fn lagrange(known: &[(f64, &Vec<f64>)], own: f64, time: f64) -> f64 {
+pub(super) fn lagrange<T>(known: &[(f64, T)], own: f64, time: f64) -> f64 {
     let others = known.iter().map(|(other, _)| *other).filter(|other| *other != own);
     others.map(|other| (time - other) / (own - other)).product()
 }

@@ -22,6 +22,7 @@ that a netlist can, and a message about a line of the netlist names the symbol t
 - **Coordinates are whole numbers** of a ten-thousandth of a millimetre. KiCad compares places exactly, too.
 - **A defect of KiCad is not copied.** Where its netlist cannot be read, or does something other than the drawing says, this crate writes what the drawing says. The list is
   in the comparison tool.
+- **Nets with two names get a warning** where KiCad may connect something else across sheets (`nets/doubts.rs`). Its result depends on the order of its work, so it is not copied.
 - **A symbol that cannot be simulated is an error**, not a part that is missing. KiCad leaves a broken line for the simulator to find.
 
 ## Untrusted files

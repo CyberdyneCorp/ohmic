@@ -5,7 +5,7 @@ pub(crate) mod paused;
 use paused::{AfterStep, Pauses};
 
 use ohmic_base::{SimError, SimResult, SimWarning, Unknown};
-use ohmic_device::{Circuit, Integration, Options, UnknownKind};
+use ohmic_device::{Circuit, Integration, UnknownKind};
 use ohmic_results::{Progress, Run};
 
 use crate::breakpoints::Breakpoints;
@@ -33,10 +33,8 @@ const CUT_AFTER_FAILURE: f64 = 1.0 / 8.0;
 const ACCEPTED_SHARE: f64 = 0.9;
 /// A higher order must allow this much more than the present step.
 const WORTHWHILE_GAIN: f64 = 1.05;
-/// Longest step after a step of length 1, by integration order. Beyond order
-/// 2 these stay within the ratios for which variable-step backward
-/// differentiation is known to be stable.
-const GROWTH: [f64; 6] = [2.0, 2.0, 1.5, 1.2, 1.1, 1.0];
+/// Longest step after a step of length 1.
+const GROWTH: f64 = 2.0;
 
 /// The time range of a transient analysis.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -156,7 +154,7 @@ impl<'a> Course<'a> {
         }
         run.sink.begin(&crate::transient_table(circuit))?;
         let mut march = March::new(circuit, window, newton, (solution, charge, currents));
-        march.listener = listener;
+        march.listener = listener.with_steps_from(window.limits().shortest);
         let mut course = Self::new(march, window, uic);
         let writer = RowWriter::of_unknowns(circuit);
         course.march.write_openings(run, &writer, window.start)?;
@@ -367,10 +365,9 @@ impl<'a> March<'a> {
         (solution, charge, currents): (Solution, Vec<f64>, Option<Currents<'a>>),
     ) -> Self {
         let limits = window.limits();
-        let options = &circuit.options;
         let derivatives = damped_derivatives(circuit);
         Self {
-            history: History::new(&solution.x, &charge, window.longest, highest_order(options))
+            history: History::new(&solution.x, &charge, window.longest)
                 .with_sizes(circuit.topology.equation_sizes()),
             formula: Formula::new(
                 charge.len(),
@@ -525,43 +522,31 @@ impl March<'_> {
         let candidate =
             Candidate { time: proposal.time, charge: &self.newton.evaluation.q, rate: &self.rates };
         let options = &self.circuit.options;
-        // The step an order allows, then the step its error alone allows: of
-        // two orders held back by other limits, the more accurate one wins.
-        // Unless that matters, it is enough to know that the error is no limit.
-        let allowed = |order: u32, exact: bool| {
+        // The step an order allows, then the step its error alone allows, which is
+        // infinite if the error is no limit.
+        let others = (GROWTH * proposal.step).min(self.longest.max(proposal.step));
+        let allowed = |order: u32| {
             let truncation = Truncation::new(options, self.method, order, candidate, &self.history);
-            let growth = GROWTH[order as usize - 1] * proposal.step;
-            let others = growth.min(self.longest.max(proposal.step));
-            if !exact && truncation.allows(others.max(WORTHWHILE_GAIN * proposal.step)) {
+            if truncation.allows(others.max(WORTHWHILE_GAIN * proposal.step)) {
                 return ((others, f64::INFINITY), 1);
             }
             let limit = truncation.limit();
             ((limit.step.min(others), limit.step), limit.row)
         };
         let order = proposal.order;
+        let ((step, _), row) = allowed(order);
+        if step <= ACCEPTED_SHARE * proposal.step {
+            return Verdict::Reject { step, row };
+        }
         // A formula of order k uses k earlier points, this one included.
-        let may_rise = order < highest_order(options) && order <= self.stepper.smooth_points();
-        let exact = order > 2 || (order == 2 && may_rise);
-        let (mut merit, row) = allowed(order, exact);
-        if merit.0 <= ACCEPTED_SHARE * proposal.step {
-            return Verdict::Reject { step: merit.0, row };
-        }
-        let mut best = order;
-        if may_rise {
-            let (raised, _) = allowed(order + 1, exact);
-            // Leaving order 1 is worth it as soon as the step may grow.
-            let gains = raised.1 > WORTHWHILE_GAIN * proposal.step;
-            if gains && (order == 1 || raised > merit) {
-                (merit, best) = (raised, order + 1);
+        if order < options.max_order && order <= self.stepper.smooth_points() {
+            let ((raised, limit), _) = allowed(order + 1);
+            // The higher order is worth it as soon as the step may grow.
+            if limit > WORTHWHILE_GAIN * proposal.step {
+                return Verdict::Accept { step: raised, order: order + 1 };
             }
         }
-        if order > 2 {
-            let (lowered, _) = allowed(order - 1, true);
-            if lowered > merit {
-                (merit, best) = (lowered, order - 1);
-            }
-        }
-        Verdict::Accept { step: merit.0, order: best }
+        Verdict::Accept { step, order }
     }
 
     /// Writes which digital nodes have opened or closed, from the time `start` on.
@@ -606,13 +591,5 @@ impl March<'_> {
         let proposal = Proposal { corner: proposal.corner || turns, ..*proposal };
         self.stepper.accept(&proposal, step, order);
         self.newton.work.accepted_steps += 1;
-    }
-}
-
-/// The highest order the chosen method may use.
-pub(crate) fn highest_order(options: &Options) -> u32 {
-    match options.method {
-        Integration::Trapezoidal => options.max_order.min(2),
-        Integration::Gear => options.max_order,
     }
 }

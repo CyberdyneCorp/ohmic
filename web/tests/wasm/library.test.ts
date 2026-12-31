@@ -58,7 +58,11 @@ test("the events in the table are those of a simulation", () => {
   expect(names("## Events").sort()).toEqual([...seen].sort());
 });
 
-test("only the netlist is needed, and other members are ignored", () => {
-  const { runnable, diagnostics } = simulator.check({ netlist: "t\nV1 a 0 1\nR1 a 0 1\n.op\n", colour: 1 });
+test("only the netlist is needed, and other members are errors", () => {
+  const netlist = "t\nV1 a 0 1\nR1 a 0 1\n.op\n";
+  const { runnable, diagnostics } = simulator.check({ netlist });
   expect({ runnable, diagnostics }).toEqual({ runnable: true, diagnostics: [] });
+  expect(() => simulator.check({ netlist, limit: {} })).toThrow("`request` has no member `limit`");
+  expect(() => simulator.check({ netlist, limits: { rows: 1 } })).toThrow("`limits` has no member `rows`");
+  expect(() => simulator.simulate({ netlist, colour: 1 }, () => {})).toThrow("no member `colour`");
 });

@@ -37,10 +37,14 @@ the crates. All crates have the same version.
 
 - A voltage or current source with the word `DC` twice, as KiCad writes `DC dc 0`, runs. Messages explain other lines that KiCad exports wrongly.
 - MOSFETs of level 7 are BSIM3 in the dialect `pspice`.
+- In a page, a member of a request to the WebAssembly module that does not exist, such as `limit` for `limits`, is an error. It was ignored.
 - For programs in Rust: `Steady` of shooting has the field `is_examined`, which tells whether its multipliers are known.
 - For programs in Rust: `AnalysisSpec` has the cases `Envelope`, `PeriodicAc` and `PeriodicTransfer`, `Waveform` the case `Modulated`, `PeriodicFailure` the cases `SignalTooFast` and `NoSmallSignal`, and `EvalContext` the field `slow_time`.
 - For programs in Rust: `Component` of `ohmic-ibis` has pairs of the type `Pair` and the field `joints`, `Model` the fields `resistance` and `difference`, `Buffers` the field `twin`, and `Nodes` the field `is_pair`.
 - For programs in Rust: `PullRequest` has `places` in place of `chart`, `first` and `second`, and its new field `second` is the second tone.
+- For programs in Rust: `nets` of `ohmic-kicad` returns `Connections`, which have the nets and the warnings.
+- For programs in Rust: `Options::max_order` is 1 or 2, `Options::HIGHEST_ORDER`.
+- For programs in Rust: `SimWarning` has the cases `CoarseEnvelope` and `BesidePort`.
 - Energies in Liberty files that depend on the state have no table for any state beside them. OpenSTA added it, which gave a flip-flop at rest with a running clock more than twice its power.
 - `ohmic compare-lib` compares a table for both directions, for any state or for a state that the new file divides with what the tables of single states give.
 - Large circuits need less time and memory, see [the measurements](docs/performance.md#large-circuits). Files that `snsave` wrote before are of another version, and `snload` says so.
@@ -52,6 +56,17 @@ the crates. All crates have the same version.
 
 ### Fixed
 
+- A transient analysis no longer tries the same time step for ever where corners of lines or of digital signals meet but for rounding.
+- [The page of the example netlists of ngspice](docs/ngspice-examples.md) shows a new run of all 602: Ohmic runs 419 of them.
+- `maxord` above 2 with `method=gear` counts as 2, with a warning. With the higher orders, circuits with little damping grew without limit, or ended with a time step that was too small.
+- `.env` warns when `env_step` is too long for the signal. Before, a carrier modulated by a sine of 1 MHz had nearly no power with a step of 2 us, without a word.
+- `.loadpull` warns when another source has a frequency of the source port. Its power counted as gain.
+- Schematics of KiCad get a warning about each net with two names that KiCad may connect in another way across sheets, also with `ohmic netlist --nets`.
+- In schematics of KiCad, two buses without labels at pins of the same name, such as those of a sheet that is used twice, were one bus. They are apart, as in KiCad.
+- `.loadpull` warns of current sources and ports whose direct current gives power that `pdc`, `efficiency` and `pae` leave out.
+- `.four` and `fourier` warn if a period has too few time points for the harmonics, or a waveform bends between two that are too far apart. Ten points of a pure sine gave a distortion of 1.2 % without a word.
+- Several rules in `connectrules` that fit the same place and say different things give a warning.
+- `$bound_step` in Verilog-A with a step far too short for the analysis is an error. It was one only for 0 and less.
 - An error in one element no longer gives further errors about the couplings of its coils.
 - The delays of an exclusive or for any state have a table for each direction in Liberty files. With one for both, OpenSTA gave edges the delay of the slower direction.
 - `default_fanout_load` of Liberty files is 1. OpenSTA warned about 0.

@@ -12,7 +12,7 @@ A simulation stops improving a solution when it is within tolerance. `.options` 
 | `gmin` | 1e-12 S | Conductance across every junction |
 | `itl1`, `itl2`, `itl4` | 100 | Iterations for an operating point, a DC sweep point and a time step |
 | `method` | `trap` | Integration: `trap` or `gear` |
-| `maxord` | 2 | Highest order of integration, up to 6 with `gear` |
+| `maxord` | 2 | Highest order of integration, 1 or 2. A larger number counts as 2, with a warning |
 | `xmu` | 0.5 | Weight of the last rate of change in `trap`. A little less, such as 0.495, damps ringing; 0 is backward Euler |
 | `interp` | off | The results of `.tran` at the even times of its step, on straight lines between the steps, and digital nodes with their level at that time. The steps themselves stay as they are. It saves memory; `.meas` then reads these rows, too |
 | `autostop` | off | `.tran` ends once every `.meas tran` of the netlist has its value. It waits for the end of a window from `from` to `to`, and goes on to the stop time for a measurement that the rest could still change: a window without `to`, the last event, one that never comes, and if there is a `.four`. No value differs from that of the whole analysis. A script that pauses the analysis turns it off |
@@ -463,7 +463,8 @@ not evaluated again in a time step. Its currents and charges go on along their d
   None rests while the equations need twice the digits.
 - **What it saves:** a quarter of the time or less in logic that is mostly at work, and more than half where most of it waits: see [the measurements](../performance.md#a-counter-in-sky130). No circuit measured there is slower with it.
 - **How much it changes:** in rows of NAND gates with 2000 and 4000 transistors of BSIM4 the voltages with and without it differ by up to 4 µV and the supply current by up to
-  0.02 % of its range. The time steps, whose error `reltol` allows, are off by up to 8 % in the same current.
+  0.02 % of its range. In logic circuits of BSIM4 at 1.8 V, with 1100 to 5100 transistors and steps of 1 ps, no voltage differed by more than 29 µV. A node that never
+  switches and moves by microvolts only can so show another small movement. The time steps, whose error `reltol` allows, are off by up to 8 % in the same current.
 - **To turn it off:** `.options bypass=0`.
 
 ## Repeatability

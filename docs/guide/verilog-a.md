@@ -228,8 +228,9 @@ missing. So the time step follows what goes round:
 `$bound_step` is therefore not needed for the crossings of an oscillator, as long as the level is within 0.99 of the amplitude of its sine.
 `$bound_step(0.05 / f)` still gives a smoother curve with 20 points in each period.
 A slow `idtmod`, whose turns take longer than the time steps, costs nothing.
+A step below 1e-11 of the longest one of `.tran` is an error: with it the analysis would hardly get anywhere.
 
-These crossings can still be lost without a message. Bound the step with `$bound_step`, or with the fourth number of `.tran`:
+These crossings can still be lost without a message, because the values at the time points are the same with and without them. Bound the step with `$bound_step`, or with the fourth number of `.tran`:
 
 - The wave comes from another element, such as a source with `sin(...)` or a model with `sin(2 * 3.14159 * f * $abstime)`, and its period is shorter than about five steps.
 - The level is closer to the top of the sine than that, or `x` is a product of sines, which can come back to zero after a much shorter time than each of them.
@@ -325,7 +326,7 @@ end
   is a warning. After `$error` the analysis goes on, but the run has failed: `ohmic run` ends with exit code 1, and
   [other interfaces](systemverilog.md#test-benches) say so in their way. `$fatal` ends the analysis, with exit code 1 as well. Both refuse the netlist
   if they follow from parameters alone.
-  Of `.pss` and `.hb` only the operating point is heard.
+  Of `.pss` and `.hb` only the operating point is heard: what follows are trials, which are no points in time of a real run.
 - **`@(final_step)`** never comes, with a warning.
 - **`$bound_step`** has no effect on the first step of `.tran ... uic`.
 - **`$limit`** with another name than those above does not limit, with a warning.

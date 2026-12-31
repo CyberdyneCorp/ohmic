@@ -45,6 +45,8 @@ pub(crate) struct Listener {
     last: HashMap<(String, usize), String>,
     /// Who has said at the last point that there is a corner.
     corners: HashSet<(String, usize)>,
+    /// The shortest time step that is taken, in seconds.
+    shortest_step: f64,
 }
 
 impl Listener {
@@ -56,6 +58,12 @@ impl Listener {
     /// For a transient analysis, which also passes on the files of models.
     pub(crate) fn with_files() -> Self {
         Self { takes_files: true, ..Self::default() }
+    }
+
+    /// The same for steps of at least `shortest` seconds. A model that wants shorter ones would
+    /// hold up the analysis nearly for ever.
+    pub(crate) fn with_steps_from(self, shortest: f64) -> Self {
+        Self { shortest_step: shortest, ..self }
     }
 
     /// Goes on with an analysis whose start was heard before.
@@ -131,11 +139,18 @@ impl Listener {
                     wishes.turns |= !corners.contains(&own);
                     self.corners.insert(own);
                 }
-                RemarkKind::LongestStep(step) if step > 0.0 => {
+                RemarkKind::LongestStep(step) if step > 0.0 && step >= self.shortest_step => {
                     wishes.longest_step = wishes.longest_step.min(step);
                 }
                 RemarkKind::LongestStep(step) => {
-                    let message = format!("the model asks for time steps of {step} s");
+                    let mut message = format!("the model asks for time steps of {step} s");
+                    if step > 0.0 {
+                        let shortest = self.shortest_step;
+                        message = format!(
+                            "the model asks for time steps of {step:e} s, shorter than any that \
+                             this analysis takes, {shortest:.1e} s"
+                        );
+                    }
                     return Err(SimError::Device { instance, message });
                 }
             }

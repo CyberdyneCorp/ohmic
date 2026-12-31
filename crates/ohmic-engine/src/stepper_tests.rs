@@ -206,3 +206,49 @@ fn a_corner_next_to_a_pause_is_kept() {
     stepper.look_again(SPACING);
     assert_eq!(stepper.propose(&breakpoints, f64::INFINITY).unwrap().time, 0.3);
 }
+
+/// A digital part ends a step where it was going to end anyway. The step is then longer than the
+/// shortest one by rounding alone, and nothing shorter is left.
+#[test]
+fn a_step_that_is_the_shortest_but_for_rounding_is_not_tried_again() {
+    let circuit = circuit(&[]);
+    let breakpoints = Breakpoints::new(&circuit, 1.0, &[], SPACING);
+    let mut is_rounded_up = false;
+    for index in 1..100 {
+        let mut stepper = Stepper::new(LIMITS);
+        let start = 0.005 * f64::from(index);
+        let first = Proposal { time: start, step: start, order: 1, corner: false };
+        stepper.accept(&first, 1e-3, 1);
+        let mut attempts = 0;
+        loop {
+            let proposal = stepper.propose(&breakpoints, f64::INFINITY).unwrap();
+            let proposal = stepper.interrupt(&proposal, proposal.time);
+            is_rounded_up |= proposal.step > LIMITS.shortest && proposal.step < 1.001e-12;
+            attempts += 1;
+            assert!(attempts < 100, "{proposal:?}");
+            if !stepper.reject(0.5 * proposal.step, 1) {
+                break;
+            }
+        }
+    }
+    assert!(is_rounded_up);
+}
+
+/// Something that wants a step only a hair shorter each time does not hold up the analysis.
+#[test]
+fn many_rejections_in_a_row_end() {
+    let circuit = circuit(&[]);
+    let breakpoints = Breakpoints::new(&circuit, 1.0, &[], SPACING);
+    let mut stepper = Stepper::new(LIMITS);
+    let first = stepper.propose(&breakpoints, f64::INFINITY).unwrap();
+    stepper.accept(&first, 0.1, 1);
+    let mut attempts = 0;
+    loop {
+        let proposal = stepper.propose(&breakpoints, f64::INFINITY).unwrap();
+        attempts += 1;
+        assert!(attempts < 200);
+        if !stepper.reject(proposal.step * (1.0 - 1e-12), 1) {
+            break;
+        }
+    }
+}

@@ -1,7 +1,7 @@
 //! `.options`, `.temp` and `.global`.
 
 use ohmic_base::Span;
-use ohmic_device::{GateChargeModel, Integration};
+use ohmic_device::{GateChargeModel, Integration, Options};
 use ohmic_syntax::{Arg, Command, Dialect, Statement, Value, Word, parse_number};
 
 use super::additions;
@@ -119,6 +119,18 @@ impl Elaborator {
         self.scale = scale;
     }
 
+    /// ngspice takes orders up to 6, but never uses one above 2 either.
+    fn set_order(&mut self, order: u32, span: Span) {
+        if order > Options::HIGHEST_ORDER {
+            let message = format!(
+                "the order of integration is 2, not {order}: higher ones let oscillations with \
+                 little damping grow"
+            );
+            self.scopes.warn(code::OPTION_IGNORED, message, span);
+        }
+        self.options.max_order = order.min(Options::HIGHEST_ORDER);
+    }
+
     fn set_option(&mut self, scope: ScopeId, name: &Word, values: &[Value]) {
         let option = name.text.as_str();
         match option {
@@ -198,7 +210,7 @@ impl Elaborator {
             "itl4" => options.itl4 = number as u32,
             "xmu" => options.damping = number,
             "ramptime" => options.ramp_time = number,
-            "maxord" => options.max_order = number as u32,
+            "maxord" => self.set_order(number as u32, value.span()),
             "temp" => options.temperature = number + CELSIUS,
             _ => options.nominal_temperature = number + CELSIUS,
         }

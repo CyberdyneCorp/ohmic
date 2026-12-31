@@ -815,3 +815,26 @@ O1 a 0 b 0 o
         assert!(found, "{name}: {messages:?}");
     }
 }
+
+/// The source jumps where the wave comes back, but for rounding. Two corners within the shortest
+/// step were once tried for ever.
+#[test]
+fn corners_that_meet_but_for_rounding_do_not_stop_the_time() {
+    let text = "V1 r 0 sin(0 1 500000000.0005)
+B1 s 0 v={v(r) > 0 ? 1 : 0}
+R1 s a 25
+T1 a 0 b 0 z0=50 td=1n
+R2 b 0 1meg
+.tran 20p 30n";
+    let (session, _) = load(text).unwrap();
+    let cancel = CancelToken::default();
+    let limit = cancel.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(30));
+        limit.cancel();
+    });
+    let mut points = session.run_all(&BatchSettings::new(&cancel)).unwrap();
+    let outcome = points.remove(0).analyses.remove(0);
+    assert!(outcome.error.is_none(), "{:?}", outcome.error);
+    assert_eq!(outcome.tables[0].columns[0].last(), Some(&30e-9));
+}

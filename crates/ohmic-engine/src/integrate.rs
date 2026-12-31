@@ -7,13 +7,9 @@ use ohmic_device::{Integration, Options};
 
 use crate::snapshot::{Tape, damaged};
 
-/// The highest order of any method.
-const HIGHEST_ORDER: usize = 6;
-/// Earlier points that the error estimate of the highest order needs.
-const DEPTH: usize = HIGHEST_ORDER + 1;
-
-/// Points that are always there: for the first guess, for swings and for charges that settle fast.
-const FEWEST_POINTS: usize = 3;
+/// Earlier points that are kept: for the error estimate of the highest order, the first guess,
+/// swings and charges that settle fast.
+const DEPTH: usize = Options::HIGHEST_ORDER as usize + 1;
 
 /// Points through which the first guess of a step is continued.
 const PREDICTOR_POINTS: usize = 3;
@@ -44,34 +40,15 @@ pub(crate) struct History {
 
 impl History {
     /// Starts at time zero with charges that have been constant so far.
-    /// `spacing` is the distance assumed between the points before zero. `order` is the highest
-    /// one that will be used: a large circuit has no room for points that nobody looks at.
-    pub(crate) fn new(x: &[f64], charge: &[f64], spacing: f64, order: u32) -> Self {
-        let first = Point {
-            time: 0.0,
+    /// `spacing` is the distance assumed between the points before zero.
+    pub(crate) fn new(x: &[f64], charge: &[f64], spacing: f64) -> Self {
+        let point = |index: usize| Point {
+            time: -(index as f64) * spacing,
             x: x.to_vec(),
             charge: charge.to_vec(),
             rate: vec![0.0; charge.len()],
         };
-        let mut history = Self { points: VecDeque::from([first]), sizes: Vec::new() };
-        history.deepen(spacing, order);
-        history
-    }
-
-    /// Makes room for methods up to `order`. Before the oldest point, all is as at that point.
-    pub(crate) fn deepen(&mut self, spacing: f64, order: u32) {
-        // The error estimate looks at one point more than the method.
-        let depth = (order as usize + 1).max(FEWEST_POINTS);
-        while let Some(oldest) = self.points.back()
-            && self.points.len() < depth
-        {
-            let point = Point {
-                time: oldest.time - spacing,
-                rate: vec![0.0; oldest.rate.len()],
-                ..oldest.clone()
-            };
-            self.points.push_back(point);
-        }
+        Self { points: (0..DEPTH).map(point).collect(), sizes: Vec::new() }
     }
 
     /// The same with the [sizes](ohmic_device::Topology::equation_sizes) of the first equations.
@@ -90,13 +67,6 @@ impl History {
 
     /// Exchanges all points, the last of which is at `time`.
     pub(crate) fn exchange(&mut self, tape: &mut Tape<'_>, time: f64) -> SimResult<()> {
-        // There are more than the present order needs if `maxord` has been larger.
-        let mut count = self.points.len() as u64;
-        tape.count(&mut count, DEPTH as u64)?;
-        if (count as usize) < FEWEST_POINTS {
-            return Err(damaged("it has too few points"));
-        }
-        self.points.resize(count as usize, self.points[0].clone());
         for point in &mut self.points {
             tape.number(&mut point.time)?;
             for values in [&mut point.x, &mut point.charge, &mut point.rate] {
@@ -437,10 +407,6 @@ impl<'a> Truncation<'a> {
     fn allows_with(&self, step: f64, size_of: impl Fn(usize) -> f64) -> bool {
         match self.order {
             1 => self.excess::<2>(step, size_of),
-            2 => self.excess::<3>(step, size_of),
-            3 => self.excess::<4>(step, size_of),
-            4 => self.excess::<5>(step, size_of),
-            5 => self.excess::<6>(step, size_of),
             _ => self.excess::<DEPTH>(step, size_of),
         }
     }

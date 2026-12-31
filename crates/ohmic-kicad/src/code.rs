@@ -24,3 +24,5 @@ pub const IGNORED: &str = "W1501";
 pub const NOT_CONNECTED: &str = "W1502";
 /// The project beside the drawing cannot be read.
 pub const BAD_PROJECT: &str = "W1503";
+/// A net has two names, which KiCad follows in another way.
+pub const TWO_NAMES: &str = "W1504";

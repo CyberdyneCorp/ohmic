@@ -6,6 +6,10 @@ Relaxation oscillator with a digital part
 * 2 ns of gate delay, half a period is 73.0423 ns:
 *   period  146.085 ns
 *   halved  292.169 ns
+* tools/compare_ngspice.py compares period, swing and mean with these values:
+* Exact: v(cap) 146.0846n 1.0428 1.5
+* Exact: v(drive) 146.0846n 3 1.5
+* Exact: v(q) 292.1691n 1 0.5
 
 A1 [cap]   [level]  trigger
 A2 level   back     inverter

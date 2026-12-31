@@ -11,6 +11,10 @@ use crate::hierarchy::Instance;
 use crate::names::{self, Bus};
 use crate::sheet::{LabelKind, Point, Segment, Sheet};
 
+mod doubts;
+
+pub(crate) use doubts::{Doubt, DoubtKind};
+
 /// Most comparisons of a point with a line. Only a drawing that is made to be slow needs more.
 const MOST_WORK: usize = 200_000_000;
 /// What a pin, a label or a signal of a bus counts for beside that, because it takes memory. So a
@@ -19,17 +23,11 @@ const WORK_OF_NAME: usize = 200;
 
 pub(crate) type Node = u32;
 
-/// Sets of nodes that are joined.
+/// Nodes that are joined.
 #[derive(Default)]
-struct Sets(Vec<Node>);
+struct Forest(Vec<Node>);
 
-impl Sets {
-    fn add(&mut self) -> Node {
-        let node = self.0.len() as Node;
-        self.0.push(node);
-        node
-    }
-
+impl Forest {
     fn root(&mut self, mut node: Node) -> Node {
         while self.0[node as usize] != node {
             let above = self.0[self.0[node as usize] as usize];
@@ -43,6 +41,40 @@ impl Sets {
         let (first, second) = (self.root(first), self.root(second));
         // The older one stays, so the result does not depend on the order of the names.
         self.0[first.max(second) as usize] = first.min(second);
+    }
+}
+
+/// The nets, and their pieces: what is still joined if global names join nothing.
+#[derive(Default)]
+struct Sets {
+    nets: Forest,
+    pieces: Forest,
+}
+
+impl Sets {
+    fn len(&self) -> usize {
+        self.nets.0.len()
+    }
+
+    fn add(&mut self) -> Node {
+        let node = self.len() as Node;
+        self.nets.0.push(node);
+        self.pieces.0.push(node);
+        node
+    }
+
+    fn root(&mut self, node: Node) -> Node {
+        self.nets.root(node)
+    }
+
+    fn join(&mut self, first: Node, second: Node) {
+        self.nets.join(first, second);
+        self.pieces.join(first, second);
+    }
+
+    /// Joins a node with a name that all sheets share.
+    fn join_shared(&mut self, node: Node, name: Node) {
+        self.nets.join(node, name);
     }
 }
 
@@ -112,6 +144,19 @@ pub(crate) enum Finding {
     BusOnWire(String),
 }
 
+/// A name in the drawing.
+struct Use {
+    node: Node,
+    /// The number of the use of a sheet.
+    sheet: usize,
+    text: String,
+    strength: Strength,
+    place: Range<usize>,
+}
+
+/// The name of a signal of a bus, with the number of the use of a sheet and the node of the name.
+type Signal = (usize, Node, String);
+
 /// The pins of a symbol on one sheet.
 pub(crate) struct Placed {
     pub(crate) symbol: usize,
@@ -143,9 +188,17 @@ pub(crate) struct Nets {
     unlabelled: Vec<Unlabelled>,
     /// The signals that such pins name, with the depth of their sheet.
     beside: Vec<(Node, u32)>,
-    /// The nodes of buses with a label on their own sheet.
-    labelled: Vec<Node>,
+    /// The nodes of buses with a label on their own sheet, and those of the names of its signals.
+    labelled: Vec<(Node, Vec<Node>)>,
+    /// The names of all signals of buses, and those that go through the pin of a sheet.
+    signals: Vec<Signal>,
+    through: Vec<Node>,
+    /// Buses without labels that share names.
+    overlaps: Vec<Doubt>,
     work: usize,
+    uses: Vec<Use>,
+    /// How many sheets are connected.
+    sheets: usize,
 }
 
 /// The pin of a sheet at a node of a bus.
@@ -153,7 +206,12 @@ struct Unlabelled {
     node: Node,
     text: String,
     signals: Signals,
+    /// The nodes of the signals, and those of their names on the sheet with the pin.
+    members: Vec<[Node; 2]>,
     depth: u32,
+    /// The number of the use of a sheet, and the place in its file.
+    sheet: usize,
+    place: Range<usize>,
 }
 
 /// The nets of a label of a bus.
@@ -299,7 +357,9 @@ impl Nets {
         for at in &sheet.no_connects {
             wiring.nets.not_connected.extend(wiring.wires.points.get(at));
         }
-        wiring.wired
+        let wired = wiring.wired;
+        self.sheets += 1;
+        wired
     }
 
     /// Whether the drawing was too much work.
@@ -329,7 +389,7 @@ impl Nets {
         for index in 0..self.pins.len() {
             pins.entry(self.sets.root(self.pins[index].node)).or_default().push(index);
         }
-        let mut lone = vec![false; self.sets.0.len()];
+        let mut lone = vec![false; self.sets.len()];
         for node in std::mem::take(&mut self.not_connected) {
             lone[self.sets.root(node) as usize] = true;
         }
@@ -351,28 +411,57 @@ impl Nets {
             };
             names.insert(net, (name, members.len()));
         }
-        let nets = (0..self.sets.0.len() as Node).map(|node| self.sets.root(node)).collect();
-        Names { nets, names }
+        let nets = (0..self.sets.len() as Node).map(|node| self.sets.root(node)).collect();
+        let mut doubts =
+            doubts::find(&mut self.sets, &self.uses, (&self.through, &self.signals), &names);
+        doubts.append(&mut self.overlaps);
+        Names { nets, names, doubts }
+    }
+
+    /// Gives a bus without labels its signals from the pin of a sheet. They connect to the labels
+    /// with their names on that sheet, unless another bus there has one of the names: as in
+    /// `KiCad`, two such buses stay apart, and the labels belong to neither.
+    fn name_unlabelled_buses(&mut self) {
+        // The buses that have a name, by the node of the name.
+        let mut owners: HashMap<Node, HashMap<Node, String>> = HashMap::new();
+        let mut named = HashSet::new();
+        for (bus, names) in std::mem::take(&mut self.labelled) {
+            let bus = self.sets.root(bus);
+            named.insert(bus);
+            for name in names {
+                owners.entry(name).or_default().insert(bus, String::new());
+            }
+        }
+        let mut pins = std::mem::take(&mut self.unlabelled);
+        pins.sort_by(|a, b| a.text.cmp(&b.text));
+        pins.retain(|pin| named.insert(self.sets.root(pin.node)));
+        for pin in &pins {
+            let bus = self.sets.root(pin.node);
+            for [_, name] in &pin.members {
+                owners.entry(*name).or_default().insert(bus, pin.text.clone());
+            }
+        }
+        for pin in pins {
+            let others = pin.members.iter().flat_map(|[_, name]| owners[name].values());
+            let is_other = |text: &&String| !text.is_empty() && **text != pin.text;
+            // Each pair once.
+            if let Some(other) = others.filter(is_other).filter(|text| **text > pin.text).min() {
+                let (net, other, kind) = (pin.text.clone(), other.clone(), DoubtKind::Overlap);
+                self.overlaps.push(Doubt { sheet: pin.sheet, place: pin.place, net, other, kind });
+            }
+            if pin.members.iter().all(|[_, name]| owners[name].len() == 1) {
+                for [signal, name] in pin.members {
+                    self.sets.join(signal, name);
+                    self.beside.push((signal, pin.depth));
+                }
+            }
+            self.buses.push((pin.node, pin.signals));
+        }
     }
 
     /// Joins the signals of all labels of the same bus.
     fn join_buses(&mut self) {
-        let mut labelled: HashSet<Node> = std::mem::take(&mut self.labelled)
-            .into_iter()
-            .map(|node| self.sets.root(node))
-            .collect();
-        let mut pins = std::mem::take(&mut self.unlabelled);
-        pins.sort_by(|a, b| a.text.cmp(&b.text));
-        for pin in pins {
-            if labelled.insert(self.sets.root(pin.node)) {
-                let nodes: Vec<Node> = match &pin.signals {
-                    Signals::Row(nodes) => nodes.clone(),
-                    Signals::Group(nodes) => nodes.iter().map(|(_, node)| *node).collect(),
-                };
-                self.beside.extend(nodes.into_iter().map(|node| (node, pin.depth)));
-                self.buses.push((pin.node, pin.signals));
-            }
-        }
+        self.name_unlabelled_buses();
         let mut first: HashMap<Node, usize> = HashMap::new();
         for index in 0..self.buses.len() {
             let bus = self.sets.root(self.buses[index].0);
@@ -439,7 +528,7 @@ impl Wiring<'_, '_> {
         let node = self.named(name);
         let sets = &mut self.nets.sets;
         let shared = *self.nets.globals.entry(name.to_owned()).or_insert_with(|| sets.add());
-        sets.join(node, shared);
+        sets.join_shared(node, shared);
         let depth = self.instance.depth;
         let (strength, kind, name) = (Strength::Shared, LabelKind::Global, name.to_owned());
         self.nets.candidates.push((node, Candidate { strength, depth, is_power, kind, name }));
@@ -450,6 +539,12 @@ impl Wiring<'_, '_> {
         let depth = self.instance.depth;
         let candidate = Candidate { strength, depth, is_power: false, kind, name };
         self.nets.candidates.push((node, candidate));
+    }
+
+    /// Remembers where a name is, for [`doubts`].
+    fn note(&mut self, node: Node, text: &str, strength: Strength, place: &Range<usize>) {
+        let (sheet, text, place) = (self.nets.sheets, text.to_owned(), place.clone());
+        self.nets.uses.push(Use { node, sheet, text, strength, place });
     }
 
     /// The node of a label's name.
@@ -483,6 +578,7 @@ impl Wiring<'_, '_> {
                     let value = names::with_variables(value, variables);
                     let name = if is_power { value } else { pin.name.clone() };
                     let shared = self.global(&name, true);
+                    self.note(node, &name, Strength::Shared, &symbol.place);
                     self.nets.sets.join(node, shared);
                 }
                 self.nets.pins.push(NamedPin {
@@ -521,15 +617,30 @@ impl Wiring<'_, '_> {
                 }
                 let port = if let Some(bus) = bus {
                     let node = self.bus_node(*at);
-                    let signals = bus.nodes(|name| self.named(name));
-                    let (text, depth) = (text.clone(), self.instance.depth);
-                    self.nets.unlabelled.push(Unlabelled { node, text, signals, depth });
+                    let mut members = Vec::new();
+                    let signals = bus.nodes(|name| {
+                        let signal = self.nets.sets.add();
+                        let node = self.named(name);
+                        members.push([signal, node]);
+                        self.nets.signals.push((self.nets.sheets, node, name.to_owned()));
+                        signal
+                    });
+                    self.nets.unlabelled.push(Unlabelled {
+                        node,
+                        text: text.clone(),
+                        signals,
+                        members,
+                        depth: self.instance.depth,
+                        sheet: self.nets.sheets,
+                        place: sheet.place.clone(),
+                    });
                     Port::Bus(node)
                 } else {
                     let node = self.wire_node(*at);
                     // The label below, if there is one, gives the name with the sheet in it.
                     let name = format!("{}{text}", self.instance.path);
                     self.candidate(node, Strength::SheetPin, LabelKind::Hierarchical, name);
+                    self.note(node, &text, Strength::SheetPin, &sheet.place);
                     Port::Net(node)
                 };
                 ports.insert(text, port);
@@ -560,6 +671,9 @@ impl Wiring<'_, '_> {
             let node = self.wire_node(label.at);
             let name = self.label_node(label.kind, &text);
             self.nets.sets.join(node, name);
+            let is_shared = label.kind == LabelKind::Global;
+            let strength = if is_shared { Strength::Shared } else { Strength::Label };
+            self.note(node, &text, strength, &label.place);
             if let Some(Port::Net(outside)) = port {
                 self.nets.sets.join(name, outside);
             }
@@ -569,10 +683,18 @@ impl Wiring<'_, '_> {
     fn bus_label(&mut self, kind: LabelKind, bus: &Bus, at: Point, port: Option<Port>) {
         let node = self.bus_node(at);
         let mut all = vec![node];
-        self.nets.labelled.push(node);
+        let mut names = Vec::new();
+        bus.nodes(|name| {
+            let named = self.named(name);
+            names.push(named);
+            self.nets.signals.push((self.nets.sheets, named, name.to_owned()));
+            node
+        });
         if let Some(Port::Bus(outside)) = port {
             all.push(outside);
+            self.nets.through.extend(&names);
         }
+        self.nets.labelled.push((node, names));
         for node in all {
             let signals = bus.nodes(|name| self.label_node(kind, name));
             self.nets.buses.push((node, signals));
@@ -610,6 +732,8 @@ impl Wiring<'_, '_> {
 
 /// The nets of all nodes.
 pub(crate) struct Names {
+    /// What KiCad may connect in another way.
+    pub(crate) doubts: Vec<Doubt>,
     nets: Vec<Node>,
     /// The name as KiCad shows it, and how many pins there are.
     names: HashMap<Node, (String, usize)>,

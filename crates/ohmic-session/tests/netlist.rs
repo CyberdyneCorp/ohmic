@@ -149,6 +149,70 @@ fn harmonics_follow_a_transient() {
     }
 }
 
+/// Straight lines between ten points of a sine look like a distortion of 1.2 %.
+#[test]
+fn harmonics_of_a_coarse_waveform_give_a_warning() {
+    let codes = |step: &str| {
+        let text =
+            format!("sine\nV1 out 0 sin(0 1 1k)\nR1 out 0 1\n.tran {step} 10m\n.four 1k v(out)\n");
+        let point = run_all(&text).remove(0);
+        point.diagnostics.iter().map(|found| found.code).collect::<Vec<_>>()
+    };
+    assert_eq!(codes("0.1m"), ["W0902"]);
+    assert!(codes("5u").is_empty());
+    // What the help says is enough, also for many harmonics.
+    let of = |step: &str| {
+        let text = format!(
+            "sine\n.options dialect=ltspice\nV1 out 0 sin(0 1 1k)\nR1 out 0 1\n.tran 5u 10m 0 {step}\n.four 1k 100 v(out)\n"
+        );
+        run_all(&text).remove(0).diagnostics
+    };
+    let found = of("5u");
+    let help = found[0].help.as_ref().unwrap();
+    let step = help.split(' ').find(|word| word.contains("e-6")).unwrap();
+    assert!(of(step).is_empty(), "{help}");
+}
+
+/// The edges of a pulse add time points, but the sine beside it has still ten in a period, and a
+/// distortion of 1.2 %. Steps are as long where a wave stands still, which is no fault.
+#[test]
+fn harmonics_between_the_points_of_edges_give_a_warning() {
+    let codes = |source: &str, step: &str| {
+        let text = format!(
+            "sine\nV1 out 0 {source}\nR1 out 0 1\nV2 p 0 pulse(0 1 0 1n 1n 10u 1m)\nR2 p 0 1\n\
+             .tran {step} 10m\n.four 1k v(p) v(out)\n"
+        );
+        let point = run_all(&text).remove(0);
+        point.diagnostics.iter().map(|found| found.code).collect::<Vec<_>>()
+    };
+    assert_eq!(codes("sin(0 1 1k)", "0.1m"), ["W0902"]);
+    assert!(codes("sin(0 1 1k)", "20u").is_empty());
+    assert!(codes("pulse(0 1 0 1u 1u 0.5m 1m)", "0.1m").is_empty());
+}
+
+/// With order 3 the resonator of 1 V grew to 5e15 V, with order 6 the steps became too short, and
+/// so they did in the rectifier.
+#[test]
+fn a_high_order_of_integration_adds_no_energy() {
+    let peak = |body: &str, order: u32| {
+        let text = format!(
+            "ring\n{body}\n.options method=gear maxord={order}\n.meas tran peak max v(c)\n"
+        );
+        let point = run_all(&text).remove(0);
+        *point.analyses[0].measurements[0].value.as_ref().unwrap()
+    };
+    let resonator = "V1 a 0 pulse(0 1 0 1n 1n 1)\nR1 a b 1\nL1 b c 1u\nC1 c 0 1n\nR2 c 0 100k\n\
+                     .tran 50n 100u";
+    let rectifier = "V1 a 0 sin(0 5 1meg)\nL1 a b 1u\nD1 b c dm\nC1 c 0 1n\nR1 c 0 1k\n\
+                     .model dm d(is=1e-14 cjo=5p tt=5n)\n.tran 10n 3u";
+    for (body, expected) in [(resonator, 1.897), (rectifier, 5.228)] {
+        for order in 2..=6 {
+            let peak = peak(body, order);
+            assert!((peak - expected).abs() < 1e-3, "{order}: {peak}");
+        }
+    }
+}
+
 #[test]
 fn measurements_know_the_noise_totals() {
     let text = "noise\nV1 in 0 dc 0 ac 1\nR1 in out 1k\nC1 out 0 1n\n\

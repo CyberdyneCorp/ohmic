@@ -70,6 +70,16 @@ pub enum SimWarning {
         /// What the module says.
         message: String,
     },
+    /// Sources with the frequencies of the source port of a load-pull, whose power does not count as
+    /// available.
+    BesidePort {
+        /// The source port.
+        port: String,
+        /// The unknowns that they act on, but no more than a message can hold.
+        unknowns: Vec<String>,
+        /// How many there are besides.
+        others: usize,
+    },
     /// Points of a load-pull without a steady state.
     LeftOut {
         /// Their reflection coefficients, but no more than a message can hold.
@@ -81,6 +91,11 @@ pub enum SimWarning {
     Violation {
         /// The device, the time and the limit.
         message: String,
+    },
+    /// The results of `.env` are too far apart for what an envelope does between them.
+    CoarseEnvelope {
+        /// The unknown that loses most.
+        unknown: String,
     },
     /// Harmonic balance is not exact enough.
     Balance {
@@ -178,6 +193,13 @@ impl SimWarning {
         Self::Floating { nodes, others }
     }
 
+    /// The warning about sources beside the source port of a load-pull.
+    #[must_use]
+    pub fn beside_port(port: String, unknowns: Vec<String>) -> Self {
+        let (unknowns, others) = shorten(unknowns);
+        Self::BesidePort { port, unknowns, others }
+    }
+
     /// The warning about points of a load-pull that were not solved.
     #[must_use]
     pub fn left_out(points: Vec<String>) -> Self {
@@ -204,6 +226,38 @@ fn quoted(names: &[String]) -> String {
     names.iter().map(|name| format!("`{name}`")).collect::<Vec<_>>().join(", ")
 }
 
+impl SimWarning {
+    /// The message of a warning that names nothing. The others have none here.
+    const fn fixed(&self) -> &'static str {
+        match self {
+            Self::NotShooting => {
+                "transmission lines and delays need harmonic balance, which is used here: the time \
+                 to settle, initial values and the tolerance do not count, and nothing is known \
+                 about the stability of the state"
+            }
+            Self::WideLine => {
+                "flicker noise makes the spectral line of the oscillator wider than the smallest \
+                 offsets; the phase noise there is wrong, and holds only well beyond the line"
+            }
+            Self::BesidePhase => {
+                "at the larger offsets the phase does not explain the noise of this oscillator: \
+                 noise of the amplitude and of what follows the oscillator is left out. The value \
+                 `limit` of `pnoiseinfo` is the last offset without this"
+            }
+            Self::UnstableRest => {
+                "nothing moves, but the operating point is not stable: a real circuit would leave \
+                 it at the smallest disturbance. Start an oscillator or a latch with `.ic`"
+            }
+            Self::ImprecisePoles => {
+                "poles and zeros at low frequencies may be wrong: a leakage or a small \
+                 capacitance that holds a node is lost to rounding beside a small resistance; \
+                 leave that resistance out, or use `.ac`"
+            }
+            _ => "",
+        }
+    }
+}
+
 impl fmt::Display for SimWarning {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -211,6 +265,11 @@ impl fmt::Display for SimWarning {
                 f,
                 "the source that acts on `{unknown}` changes again after the period analysed; the \
                  result holds until then"
+            ),
+            Self::CoarseEnvelope { unknown } => write!(
+                f,
+                "the envelope of `{unknown}` changes faster than its results show, which are \
+                 `env_step` apart: its spectrum and the powers are wrong; take a shorter `env_step`"
             ),
             Self::Violation { message } => f.write_str(message),
             Self::Balance { unknown, lack } => lack.describe(unknown, f),
@@ -244,6 +303,18 @@ impl fmt::Display for SimWarning {
                      away; cool better, or reduce the power"
                 )
             }
+            Self::BesidePort { port, unknowns, others } => {
+                write!(f, "a source that acts on {} ", quoted(unknowns))?;
+                if *others > 0 {
+                    write!(f, "and {others} more ")?;
+                }
+                write!(
+                    f,
+                    "has a frequency of the port `{port}` or a multiple of it. Its power is not part \
+                     of `pavs`, so the gains and `pae` are wrong; leave it out. With `f2` the port \
+                     sends both tones"
+                )
+            }
             Self::LeftOut { points, others } => {
                 write!(f, "no steady state was found at the reflection coefficients ")?;
                 f.write_str(&quoted(points))?;
@@ -261,29 +332,11 @@ impl fmt::Display for SimWarning {
             Self::Model { instance, message } | Self::Failure { instance, message } => {
                 write!(f, "`{instance}`: {message}")
             }
-            Self::NotShooting => f.write_str(
-                "transmission lines and delays need harmonic balance, which is used here: the time \
-                 to settle, initial values and the tolerance do not count, and nothing is known \
-                 about the stability of the state",
-            ),
-            Self::WideLine => f.write_str(
-                "flicker noise makes the spectral line of the oscillator wider than the smallest \
-                 offsets; the phase noise there is wrong, and holds only well beyond the line",
-            ),
-            Self::BesidePhase => f.write_str(
-                "at the larger offsets the phase does not explain the noise of this oscillator: \
-                 noise of the amplitude and of what follows the oscillator is left out. The value \
-                 `limit` of `pnoiseinfo` is the last offset without this",
-            ),
-            Self::UnstableRest => f.write_str(
-                "nothing moves, but the operating point is not stable: a real circuit would leave \
-                 it at the smallest disturbance. Start an oscillator or a latch with `.ic`",
-            ),
-            Self::ImprecisePoles => f.write_str(
-                "poles and zeros at low frequencies may be wrong: a leakage or a small \
-                 capacitance that holds a node is lost to rounding beside a small resistance; \
-                 leave that resistance out, or use `.ac`",
-            ),
+            Self::NotShooting
+            | Self::WideLine
+            | Self::BesidePhase
+            | Self::UnstableRest
+            | Self::ImprecisePoles => f.write_str(self.fixed()),
         }
     }
 }

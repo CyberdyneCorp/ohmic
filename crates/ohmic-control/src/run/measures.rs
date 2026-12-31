@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::fmt::Write;
 
 use ohmic_base::{Diagnostic, Dialect, Severity, SourceId, Span};
-use ohmic_measure::{FourierOptions, evaluate, fourier};
+use ohmic_measure::{FourierOptions, coarse, evaluate, fourier};
 use ohmic_results::Quantity;
 
 use super::vectors::real;
@@ -144,6 +144,9 @@ impl Interpreter<'_> {
             let table = plot.table(&[scale, Vector { name: "signal".to_owned(), ..vector }]);
             let signal = table.info.variables[1].name.clone();
             let result = fourier(&table, &signal, frequency, &options)?;
+            if let Some(message) = coarse(&table, &signal, frequency, &options) {
+                self.warn(&message);
+            }
             let normal = result
                 .normalized()
                 .ok_or_else(|| format!("`{name}` has no part at {frequency} Hz"))?;

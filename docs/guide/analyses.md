@@ -27,7 +27,7 @@ has an example of each to run.
   values without finding an operating point; the first row is then the first step after time zero.
 - An oscillator or a latch can rest where the smallest disturbance would grow, and there is none in a calculation. If
   nothing moves in a `.tran` although a disturbance would grow by more than e^40 in that time, a warning says so. Start the
-  circuit with [`.ic`](netlist.md). Circuits with delays, or with more than 200 unknowns, are not examined.
+  circuit with [`.ic`](netlist.md). Circuits with delays, or with more than 200 unknowns, are not examined, because this would take longer than the analysis.
 - `.ac` and `.noise` linearise the circuit at its operating point. Sources take part with their `ac` value.
 - In a nested `.dc`, the value of the second source is a column of its own, such as `sweep(v2)`.
 - The noise columns are `onoise_spectrum` and `inoise_spectrum`, in volts (or amperes, at the input of a
@@ -157,7 +157,8 @@ D1 out 0  dm
 - Values are amplitudes, listed at the frequency of the first tone. The second tone stays at `f2/f1` times the start
   frequency while the first one is swept, as in ngspice.
 - Doubling the signal multiplies second-order results by four and third-order results by eight. This holds only
-  while the signal is small beside the 26 mV of a junction; use `.tran` for larger ones.
+  while the signal is small beside the 26 mV of a junction; use `.tran` for larger ones. The analysis takes any size,
+  because it knows only the derivatives at the operating point, which do not tell where the rule ends.
 
 ## Periodic steady state
 
@@ -180,7 +181,8 @@ every impedance at a port. [`.env`](#modulated-signals) lets the state change sl
 - A source with a delay counts as periodic from its start on. `.hb`, and `.pss` without settling time, wait for it. If the
   settling time of `.pss` ends before a source has started, this is an error. A warning tells of a source that
   was active before and changes again later, such as a supply that is switched off. The next kick of an oscillator needs none.
-  Only the corners of `pulse`, `pwl`, `exp` and the delay of `sin` tell; a step made by an expression in `time` can escape.
+  Only the corners of `pulse`, `pwl`, `exp` and the delay of `sin` tell; a step made by an expression in `time` can escape, as nothing says
+  where an expression has its corners.
 - `trnoise`, `trrandom` and `vmrf` never repeat, so they are an error with these analyses. [`.env`](#modulated-signals) follows `vmrf`.
 - Digital parts, bridges and code models that remember the past are an error too: `astate`, `delay`, `int` with limits,
   `memristor`, `oneshot`, `seegen`, `square` and `triangle`. So is `xfer`, which only says what happens at each frequency.
@@ -306,7 +308,8 @@ Limits of harmonic balance:
   solutions that are no oscillation of the circuit; these are refused.
 - The node after `osc` has to show the fundamental. One with only even harmonics, such as the common emitter of a pair, is an
   error.
-- A solution is not checked for stability. A circuit with several steady states gives one of them.
+- A solution is not checked for stability, and there is no warning: the equations say what repeats, not what a disturbance does. `.pss` tells it with `stable`.
+  A circuit with several steady states gives one of them.
 - An oscillator is first followed for some periods. If its bias takes hundreds of periods to settle, as with crystals, no
   oscillation shows, and the frequency given has to be good: within 0.02 % for `examples/oscillators/pierce_crystal.cir`.
 
@@ -553,7 +556,8 @@ There are four tables. An amplitude is a complex number `a`, and the voltage is 
   with a roll-off of 0.1. A short part of the signal has wide lines, which add to this: with only 64 symbols they lie at about -45 dB. Follow more symbols, or use `window=rect`
   from `from` to `env_stop` over whole periods of the bits.
 - Everything but the envelopes themselves comes from the results, `env_step` apart. What changes faster than `1/(2 env_step)` shows at a wrong frequency and in `pout`, so
-  take at least two steps for each period of the fastest signal, and four for each symbol.
+  take more than two steps for each period of the fastest signal, and four for each symbol. A warning tells when the results miss much of what an envelope does,
+  as a sine does with two steps in each period or fewer.
 - The time steps have the relative tolerance `reltol`, and the spectrum lies above an error of about that size. For neighbours below -60 dB, use a smaller one.
 - The first state is the steady one with the signals as they are at time zero.
 - A source that follows none of the `tones` and changes much within a period of the carrier is an error, as are circuits that oscillate by themselves, transmission lines, `trnoise`,
@@ -643,10 +647,13 @@ and `_x`. `_edge` is 1 if the best place is at the end of the grid, so that ther
 - Every point starts from its nearest neighbour closer to a match, and from places in between if that is too far. Points without a
   solution are left out and named in a warning; their numbers are missing in `point`, and `failed` counts them.
 - Points are solved on several cores, with the same digits for any number of them.
+- Only the source port counts for `pavs`, `pin` and the gains. Another source with the same frequency or that of `f2`, or a multiple of them, in series with the port or
+  elsewhere, gives power too, so that they are wrong. A warning names it; leave it out.
 - `pwr` of a port is a peak power, as in ngspice. `pavs` is the mean, half of that.
 - A negative `pin` means that the circuit sends power back. It may then oscillate with another source, `power_gain` has no value, and
   its largest value next to such points means nothing. As with `.hb`, the stability of a solution is not checked.
-- What current sources, controlled sources and ports give does not count as `pdc`. Feed a transistor from a voltage source, not by `dc` of a port.
+- What current sources, controlled sources and ports give at zero frequency does not count as `pdc`. A warning names the current sources and ports with a direct part. Controlled
+  sources get none, since they are often the model of a transistor. Feed a transistor from a voltage source, not by `dc` of a port.
 
 #### Two tones
 
@@ -664,7 +671,7 @@ gets these columns, in which "low" is the lower tone or the product below it, wh
 | `im3low_dbm`, `im3high_dbm` | Power of the products of the third order |
 | `im3` | The stronger of these over the mean of both tones, in dB: the lower the better |
 | `im5low_dbm`, `im5high_dbm`, `im5` | The same for the fifth order, if `harmonics` is at least 3 and `order` at least 5 |
-| `oip3_dbm` | Third-order intercept at the output: the power of each tone at which the products would be as large, if they grew by 3 dB per dB. This holds only for weak signals |
+| `oip3_dbm` | Third-order intercept at the output: the power of each tone at which the products would be as large, if they grew by 3 dB per dB. This holds only for weak signals. One power does not tell whether it does, so compare two values of `pwr` |
 
 `loadpullinfo` has the best places for `im3_min` and `im5_min`, and `frequency2`.
 
@@ -673,7 +680,6 @@ gets these columns, in which "low" is the lower tone or the product below it, wh
 - The load at the difference of the tones and at their second harmonics decides much of the third order, and why the products below and above the
   tones differ. In a real circuit it is that of the bias network.
 - The products can almost vanish at some load, because two parts of them cancel. Such a place moves with the power; look at `im3` for more than one `pwr`.
-- With a source that has a second tone of its own in series, both would add up. Leave it out here.
 - Each point takes many times as long as with one tone. Begin with `harmonics` of 5 and a coarse grid, and `search=0`.
 
 #### Tuners from files
@@ -822,7 +828,9 @@ work with the netlist above the first block.
 `.four 1k v(out) i(V1)` takes the last period of 1 kHz from the waveforms of `.tran`. It gives the mean value,
 the first nine harmonics with their phase in degrees, and the total harmonic distortion in percent. In the dialects of
 PSpice and LTspice the number of harmonics can follow the frequency, up to 1000. The waveform is read at 200 evenly
-spaced times, or 8 for each harmonic if that is more, so let `max_step` be a two-hundredth of the period or less.
+spaced times, or 8 for each harmonic if that is more, so let `max_step` be a two-hundredth of the period or less. With fewer than four
+time points for each harmonic a warning says so: ten points in a period of a sine look like a distortion of 1.2 %. The same warning comes
+if the waveform bends between two points that are as far apart, however many points the edges of another signal add elsewhere.
 
 ```spice deck
 Harmonics of a soft limiter

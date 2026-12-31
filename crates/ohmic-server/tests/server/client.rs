@@ -41,6 +41,10 @@ impl Answer {
     }
 }
 
+/// Longer than a server lets a job run by default, so that a busy machine does not end a test and
+/// a job that never rests shows the error of that limit.
+const LONGEST_WAIT: Duration = Duration::from_secs(400);
+
 /// A server that stops at the end of the test.
 pub(crate) struct Running {
     pub(crate) address: SocketAddr,
@@ -131,7 +135,7 @@ impl Running {
             if ready(&status) {
                 return status;
             }
-            assert!(start.elapsed() < Duration::from_secs(60), "{status}");
+            assert!(start.elapsed() < LONGEST_WAIT, "{status}");
             std::thread::sleep(Duration::from_millis(10));
         }
     }

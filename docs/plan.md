@@ -503,26 +503,28 @@ script, also those that are only parts of a netlist. [The examples of ngspice](n
 programs and the cause of every difference. "Runs" means that the program ends without an error message, within 60 s now, and within 12 s for
 Ohmic at the first counts.
 
-| Outcome | First count | Second count | Third count | Fourth count | Now | ngspice |
-| --- | --- | --- | --- | --- | --- | --- |
-| Runs, of 602 | 109 | 119 | 235 | 284 | 377 | 358 |
-| Stopped after the time limit | 1 | 1 | 25 | 30 | 13 | 21 |
+| Outcome | First count | Second count | Third count | Fourth count | Fifth count | Now | ngspice |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Runs, of 602 | 109 | 119 | 235 | 284 | 377 | 419 | 363 |
+| Stopped after the time limit | 1 | 1 | 25 | 30 | 13 | 9 | 14 |
 
-Both run 320 of the netlists, Ohmic alone 57, and ngspice alone 38. The machine was busy, so numbers near the time limit vary by about five.
+Both run 328 of the netlists, Ohmic alone 91, and ngspice alone 35. The machine was busy, so numbers near the time limit vary by about five.
 
-386 netlists give results that `tools/compare_decks.py` can compare, also some that end with an error message in one program.
-241 of them agree within 1 % of the range of each signal, and 145 differ. The causes of these, and of what cannot be compared:
+387 netlists give results that `tools/compare_decks.py` can compare, also some that end with an error message in one program.
+237 of them agree within 1 % of the range of each signal, and 150 differ. The causes of these, and of what cannot be compared:
 
 - Faults of Ohmic: 8, in 14 netlists. All are repaired; the page lists them.
-- ngspice, in 87 netlists: transmission lines, the time at which bridges and `d_osc` switch, delays of PSpice logic, totals of noise, `.sens` of bipolar transistors,
+- ngspice, in 88 netlists: transmission lines, the time at which bridges and `d_osc` switch, delays of PSpice logic, totals of noise, `.sens` of bipolar transistors,
   and transistors on an insulator, MESFETs and HFETs.
-- Both are right in 57: random numbers, the phase of oscillators, circuits with several operating points, and time steps, with
+- Both are right in 53: random numbers, the phase of oscillators, circuits with several operating points, and time steps, with
   tighter tolerances as the proof. In two of them the supply currents of both swing from step to step after a corner with the trapezoidal rule. Ohmic ends
   only swings about zero so far.
-- Ohmic lacks something in 15, and says so. Eight of them load machine code with `d_cosim`.
+- Ohmic is less exact in 7. In six large logic circuits [transistors at rest](guide/accuracy.md#transistors-at-rest) move nodes that never switch by microvolts,
+  which is more than 1 % of their range. In `op-test-adi.cir` a current swings about the right value after a corner, unless `reltol` is smaller.
+- Ohmic lacks something in 13, and says so. Eight of them load machine code with `d_cosim`.
 
-`just ngspice-examples` repeats all of this with an unpacked source archive. It takes more than an hour, because ngspice needs up to 15 minutes for one of the
-large circuits, and copies the netlists to a temporary folder. `just survey-ngspice` only counts what runs, in about six minutes. A first survey, of
+`just ngspice-examples` repeats all of this with an unpacked source archive. It takes more than an hour, because ngspice needs more than 15 minutes for some of the
+large circuits, and copies the netlists to a temporary folder. Give it `--compare-seconds 1800`: two of these circuits need even longer in ngspice. `just survey-ngspice` only counts what runs, in about six minutes. A first survey, of
 444 netlists with scripts, had found 65 that run.
 
 The first error of the 342 netlists that failed in Ohmic at the third count, by its reason:

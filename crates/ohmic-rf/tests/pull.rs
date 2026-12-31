@@ -485,3 +485,35 @@ fn a_load_pull_can_be_stopped() {
     let error = solve(&circuit, &request, &mut run).unwrap_err();
     assert!(matches!(error, SimError::Cancelled), "{error}");
 }
+
+/// The power of a source in series with the port, or anywhere else, is not part of the available
+/// one: with one of the same size the gain seemed to be 3 dB higher.
+#[test]
+fn a_second_source_of_the_tones_gives_a_warning() {
+    let deck = |second: &str, tone: &str| {
+        format!(
+            "series
+V1 x 0 portnum 1 z0 50 pwr 1m freq 1g
+V3 in x 0 {second}
+Vdd d 0 5
+Rd d 0 1k
+Rin in 0 50
+G1 0 out in 0 40m
+V2 out 0 portnum 2 z0 50
+.loadpull V2 V1 polar 1 0 0 1 0 0 fund=1g {tone} harmonics=3 search=0"
+        )
+    };
+    let tone = "f2=1.01g";
+    for (second, tone) in
+        [("sin(0 0.6 1.01g)", tone), ("sin(0 0.6 1g)", tone), ("sin(0 0.6 1g)", "")]
+    {
+        let (_, notes) = pull(&deck(second, tone)).unwrap();
+        let [SimWarning::BesidePort { port, unknowns, others: 0 }] = &notes.warnings[..] else {
+            panic!("{second} {tone}: {:?}", notes.warnings)
+        };
+        assert_eq!((&port[..], &unknowns[..]), ("v1", &["v3".to_owned()][..]));
+    }
+    for tone in [tone, ""] {
+        assert!(pull(&deck("", tone)).unwrap().1.warnings.is_empty(), "{tone}");
+    }
+}

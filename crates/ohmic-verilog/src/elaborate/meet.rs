@@ -293,7 +293,8 @@ impl<'a> Elaborator<'a> {
         })
     }
 
-    /// The first rule for the disciplines and directions at a place.
+    /// The first rule for the disciplines and directions at a place. A warning names a later one
+    /// with another module.
     fn bridge(&mut self, meeting: &Meeting) -> Checked<Bridge<'a>> {
         let around = self.around;
         let digital = self.digital_disciplines.get(&meeting.view.signal).cloned();
@@ -303,6 +304,7 @@ impl<'a> Elaborator<'a> {
             (false, true) => (Direction::Output, Direction::Input),
             _ => (Direction::Input, Direction::Output),
         };
+        let mut found: Option<Bridge<'a>> = None;
         for rule in around.connects {
             let bridge = self.shape_of(rule)?;
             let same = digital.as_ref().zip(bridge.digital.2.as_ref()).is_none_or(|(a, b)| a == b);
@@ -311,8 +313,24 @@ impl<'a> Elaborator<'a> {
                 && bridge.analog.2 == meeting.discipline
                 && (bridge.digital.1, bridge.analog.1) == wanted
             {
-                return Ok(bridge);
+                let Some(first) = &found else {
+                    found = Some(bridge);
+                    continue;
+                };
+                let names = [first, &bridge].map(|bridge| bridge.module.name.text.clone());
+                if names[0] != names[1] {
+                    let [first, other] = names;
+                    let message = format!(
+                        "the rules for `{first}` and `{other}` both fit at `{}`; the first counts",
+                        meeting.name
+                    );
+                    self.warn(meeting.place, message);
+                    break;
+                }
             }
+        }
+        if let Some(bridge) = found {
+            return Ok(bridge);
         }
         let shown = digital.as_deref().unwrap_or(if is_real { "wreal" } else { "logic" });
         let (from, to) = match (meeting.to_analog, meeting.to_digital) {
