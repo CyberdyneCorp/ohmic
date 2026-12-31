@@ -15,7 +15,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: extractions/setup-just@v2
+      # Programs in C and C++ are compiled there, and a missing tool must not pass unseen.
       - run: just ci
+        env:
+          OHMIC_REQUIRE_CC: ${{ matrix.os == 'ubuntu-latest' && '1' || '' }}
   python:
     runs-on: ubuntu-latest
     steps:

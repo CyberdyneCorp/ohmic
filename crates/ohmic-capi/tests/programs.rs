@@ -36,7 +36,7 @@ fn has(tool: &str) -> bool {
     let is_there =
         Command::new(tool).arg("--version").output().is_ok_and(|ran| ran.status.success());
     if !is_there {
-        let is_needed = std::env::var_os("OHMIC_REQUIRE_CC").is_some();
+        let is_needed = std::env::var_os("OHMIC_REQUIRE_CC").is_some_and(|value| !value.is_empty());
         assert!(!is_needed, "OHMIC_REQUIRE_CC is set, and there is no `{tool}`");
         eprintln!("skipped: there is no `{tool}`");
     }

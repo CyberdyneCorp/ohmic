@@ -81,7 +81,9 @@ C cannot promise much, so each promise that is needed is in the header under "Wh
 - `tests/header.rs` reads the functions, structs and constants of `ohmic.h` and of `src/exports`, and compares names, arguments and types.
 - `tests/interface.rs` and its neighbours call every function through the C interface, also with null, freed and wrong handles, and compare the bits of results with those of `ohmic-session`.
 - `tests/programs.rs` compiles the programs in `examples` with the compiler of the system, all warnings being errors, and runs them, on Linux also with the sanitizers for addresses and
-  undefined behaviour. Without a compiler it says so and passes, unless `OHMIC_REQUIRE_CC` is set, as in CI.
+  undefined behaviour. It also tries the CMake example and pkg-config. Without a compiler, CMake or pkg-config it says so and passes, unless `OHMIC_REQUIRE_CC` is set, as in CI on Linux.
+- **What the sanitizers cannot see:** a handle that nobody freed, because the table still knows it, and races inside the library, because Rust would have to be compiled with the sanitizer for
+  threads. Miri and valgrind have not been run.
 
 ## Decisions
 

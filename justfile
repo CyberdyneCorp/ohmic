@@ -212,6 +212,16 @@ python-test: python-build
 [group('python')]
 python-ci: python-lint python-test
 
+# Build the libraries for C and C++ into target/release. The headers are in crates/ohmic-capi/include.
+[group('capi')]
+capi:
+    cargo build --locked --release -p ohmic-capi
+
+# Test the interface for C and C++, and fail without a C and C++ compiler, CMake and pkg-config.
+[group('capi')]
+capi-test:
+    OHMIC_REQUIRE_CC=1 cargo test --locked -p ohmic-capi --no-fail-fast
+
 # Pack the crates as for crates.io, without publishing or building them.
 package:
     cargo package --locked --workspace --exclude ohmic-wasm --no-verify --allow-dirty
