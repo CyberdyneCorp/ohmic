@@ -2,6 +2,8 @@
 
 #![allow(clippy::unwrap_used, reason = "a test fails by panicking")]
 
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use ohmic_base::{CancelToken, SimError};
 use ohmic_results::{MemorySink, Progress, Run, Silent};
 use ohmic_session::{BatchObserver, BatchSettings, Session};
@@ -119,5 +121,29 @@ fn a_cancelled_sweep_leaves_no_table_of_a_steady_state() {
             assert!(matches!(point.failure(), Some(SimError::Cancelled)), "{name}");
             assert!(point.analyses.iter().all(|analysis| analysis.tables.is_empty()), "{name}");
         }
+    }
+}
+
+/// Notes how many threads the analyses may use.
+#[derive(Default)]
+struct Threads(AtomicUsize);
+
+impl BatchObserver for Threads {
+    fn finished(&self, _: usize, _: usize) {
+        self.0.store(rayon::current_num_threads(), Ordering::Relaxed);
+    }
+}
+
+/// These analyses share their work among threads, also for a single small circuit.
+#[test]
+fn one_point_uses_as_many_threads_as_asked() {
+    let netlist = "test\nV1 a 0 sin(0.5 2 1k)\nR1 a 0 1k\n.hb 1k 5\n.end\n";
+    let (session, _) = Session::parse("test.cir".into(), netlist.to_owned(), &[]);
+    let (session, cancel) = (session.unwrap(), CancelToken::default());
+    for jobs in [1, 2] {
+        let observer = Threads::default();
+        let settings = BatchSettings { jobs, observer: &observer, ..BatchSettings::new(&cancel) };
+        session.run_all(&settings).unwrap();
+        assert_eq!(observer.0.into_inner(), jobs);
     }
 }

@@ -949,10 +949,12 @@ impl Session {
         }
         let work = |index: usize, variation: &Variation| self.run_point(index, variation, settings);
         // The allocator keeps what loading a large circuit has freed for this thread, so another
-        // one needs new memory. For many transistors that is worth it: they are faster side by
-        // side there than in the gaps between what is left of a design kit.
-        let is_simple = points.len() == 1 && !ohmic_engine::uses_threads(&self.deck.circuit);
-        batch::execute(points, settings, is_simple, work, deliver)
+        // one needs new memory. Work for several threads needs those that `settings` allow, and
+        // many transistors are faster side by side there than in the gaps between what is left of
+        // a design kit.
+        let shares_work = ohmic_engine::uses_threads(&self.deck.circuit)
+            || self.deck.analyses.iter().any(ohmic_rf::handles);
+        batch::execute(points, settings, points.len() == 1 && !shares_work, work, deliver)
     }
 
     /// The checks that [`run_points`](Self::run_points) makes first: every
