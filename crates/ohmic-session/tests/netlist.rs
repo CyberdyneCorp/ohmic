@@ -173,6 +173,23 @@ fn harmonics_of_a_coarse_waveform_give_a_warning() {
     assert!(of(step).is_empty(), "{help}");
 }
 
+/// The edges of a pulse add time points, but the sine beside it has still ten in a period, and a
+/// distortion of 1.2 %. Steps are as long where a wave stands still, which is no fault.
+#[test]
+fn harmonics_between_the_points_of_edges_give_a_warning() {
+    let codes = |source: &str, step: &str| {
+        let text = format!(
+            "sine\nV1 out 0 {source}\nR1 out 0 1\nV2 p 0 pulse(0 1 0 1n 1n 10u 1m)\nR2 p 0 1\n\
+             .tran {step} 10m\n.four 1k v(p) v(out)\n"
+        );
+        let point = run_all(&text).remove(0);
+        point.diagnostics.iter().map(|found| found.code).collect::<Vec<_>>()
+    };
+    assert_eq!(codes("sin(0 1 1k)", "0.1m"), ["W0902"]);
+    assert!(codes("sin(0 1 1k)", "20u").is_empty());
+    assert!(codes("pulse(0 1 0 1u 1u 0.5m 1m)", "0.1m").is_empty());
+}
+
 /// With order 3 the resonator of 1 V grew to 5e15 V, with order 6 the steps became too short, and
 /// so they did in the rectifier.
 #[test]

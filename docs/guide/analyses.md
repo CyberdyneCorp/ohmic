@@ -829,7 +829,8 @@ work with the netlist above the first block.
 the first nine harmonics with their phase in degrees, and the total harmonic distortion in percent. In the dialects of
 PSpice and LTspice the number of harmonics can follow the frequency, up to 1000. The waveform is read at 200 evenly
 spaced times, or 8 for each harmonic if that is more, so let `max_step` be a two-hundredth of the period or less. With fewer than four
-time points for each harmonic a warning says so: ten points in a period of a sine look like a distortion of 1.2 %.
+time points for each harmonic a warning says so: ten points in a period of a sine look like a distortion of 1.2 %. The same warning comes
+if the waveform bends between two points that are as far apart, however many points the edges of another signal add elsewhere.
 
 ```spice deck
 Harmonics of a soft limiter

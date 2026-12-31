@@ -18,16 +18,9 @@ pub struct FourierOptions {
 /// Fewest time points in a period for each harmonic.
 const LEAST_PER_HARMONIC: usize = 4;
 
-impl FourierOptions {
-    /// The time points in each of the last periods, if there are so few that the harmonics are
-    /// those of the straight lines between them.
-    #[must_use]
-    pub fn too_few_points(&self, time: &[f64], fundamental: f64) -> Option<usize> {
-        let start = time.last()? - self.periods as f64 / fundamental;
-        let points = time.iter().filter(|time| **time > start).count() / self.periods.max(1);
-        (points < LEAST_PER_HARMONIC.saturating_mul(self.harmonics)).then_some(points)
-    }
-}
+/// How far a waveform may be from the straight line between two time points that lie farther apart
+/// than that, as a share of its range. It is 0.002 for a sine with 36 points in a period.
+const BEND: f64 = 1e-3;
 
 impl Default for FourierOptions {
     fn default() -> Self {
@@ -82,6 +75,53 @@ impl Fourier {
         };
         Some(self.harmonics.iter().map(normalize).collect())
     }
+}
+
+/// Says so if the harmonics of `signal` are those of the straight lines between its time points: there
+/// are too few of them, or they lie too far apart in a part where the waveform bends.
+#[must_use]
+pub fn coarse(
+    table: &Table,
+    signal: &str,
+    fundamental: f64,
+    options: &FourierOptions,
+) -> Option<String> {
+    let signal = Signal::resolve(&table.info, signal).ok()?;
+    let (time, values) = (table.scale()?, signal.values(table));
+    let start = time.last()? - options.periods as f64 / fundamental;
+    let first = time.partition_point(|time| *time <= start);
+    let points = (time.len() - first) / options.periods.max(1);
+    let least = LEAST_PER_HARMONIC.saturating_mul(options.harmonics);
+    if points < least {
+        return Some(format!(
+            "a period of {fundamental} Hz has only {points} time points, too few for {} harmonics",
+            options.harmonics
+        ));
+    }
+    let first = first.saturating_sub(1);
+    let gap = longest_bent(&time[first..], &values[first..], 1.0 / (least as f64 * fundamental))?;
+    Some(format!(
+        "the waveform bends between time points that are {gap:.3e} s apart, too far for {} harmonics \
+         of {fundamental} Hz",
+        options.harmonics
+    ))
+}
+
+/// The longest distance of two time points, if it is above `least`, between which a waveform is not
+/// a straight line. The change of its slope on both sides tells: beside a corner, only one has any.
+fn longest_bent(time: &[f64], values: &[f64], least: f64) -> Option<f64> {
+    let (low, high) = values
+        .iter()
+        .fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), v| (low.min(*v), high.max(*v)));
+    let slope = |i: usize| (values[i + 1] - values[i]) / (time[i + 1] - time[i]);
+    let turn = |i: usize| 2.0 * (slope(i) - slope(i - 1)) / (time[i + 1] - time[i - 1]);
+    (1..time.len().saturating_sub(2))
+        .filter_map(|i| {
+            let gap = time[i + 1] - time[i];
+            let bend = turn(i).abs().min(turn(i + 1).abs()) * gap * gap / 8.0;
+            (gap > least && bend > BEND * (high - low)).then_some(gap)
+        })
+        .reduce(f64::max)
 }
 
 /// Computes the harmonics of `signal` over the last periods of a transient

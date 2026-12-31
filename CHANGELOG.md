@@ -64,7 +64,7 @@ the crates. All crates have the same version.
 - Schematics of KiCad get a warning about each net with two names that KiCad may connect in another way across sheets, also with `ohmic netlist --nets`.
 - In schematics of KiCad, two buses without labels at pins of the same name, such as those of a sheet that is used twice, were one bus. They are apart, as in KiCad.
 - `.loadpull` warns of current sources and ports whose direct current gives power that `pdc`, `efficiency` and `pae` leave out.
-- `.four` and `fourier` warn if a period has too few time points for the harmonics. Ten points of a pure sine gave a distortion of 1.2 % without a word.
+- `.four` and `fourier` warn if a period has too few time points for the harmonics, or a waveform bends between two that are too far apart. Ten points of a pure sine gave a distortion of 1.2 % without a word.
 - Several rules in `connectrules` that fit the same place and say different things give a warning.
 - `$bound_step` in Verilog-A with a step far too short for the analysis is an error. It was one only for 0 and less.
 - An error in one element no longer gives further errors about the couplings of its coils.

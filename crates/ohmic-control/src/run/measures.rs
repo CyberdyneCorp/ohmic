@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::fmt::Write;
 
 use ohmic_base::{Diagnostic, Dialect, Severity, SourceId, Span};
-use ohmic_measure::{FourierOptions, evaluate, fourier};
+use ohmic_measure::{FourierOptions, coarse, evaluate, fourier};
 use ohmic_results::Quantity;
 
 use super::vectors::real;
@@ -144,12 +144,8 @@ impl Interpreter<'_> {
             let table = plot.table(&[scale, Vector { name: "signal".to_owned(), ..vector }]);
             let signal = table.info.variables[1].name.clone();
             let result = fourier(&table, &signal, frequency, &options)?;
-            let time = table.scale().unwrap_or_default();
-            if let Some(points) = options.too_few_points(&time, frequency) {
-                self.warn(&format!(
-                    "a period of {frequency} Hz has only {points} time points, too few for {} harmonics",
-                    options.harmonics
-                ));
+            if let Some(message) = coarse(&table, &signal, frequency, &options) {
+                self.warn(&message);
             }
             let normal = result
                 .normalized()

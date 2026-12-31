@@ -25,7 +25,7 @@ mod statement;
 mod token;
 mod wave;
 
-pub use fourier::{Fourier, FourierOptions, Harmonic, fourier};
+pub use fourier::{Fourier, FourierOptions, Harmonic, coarse, fourier};
 
 /// The value of one `.meas` statement, or why it has none.
 #[derive(Clone, Debug, PartialEq)]
