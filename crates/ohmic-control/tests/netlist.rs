@@ -889,6 +889,13 @@ print i(r1)";
     assert_eq!(report.errors, 0, "{:?}", shown.errors);
     assert_eq!(shown.warnings.len(), 1, "{:?}", shown.warnings);
     assert!(shown.warnings[0].contains("r9"), "{:?}", shown.warnings);
+    // Names can have most characters, as in a netlist.
+    let circuit = format!("{PULSE}R/2 out 0 1k\nR~3|a out 0 1k\n");
+    let (_, shown) = run(&circuit, "save i(r/2) i(r~3|a)\nop\ndisplay");
+    assert_eq!((&shown.errors, &shown.warnings), (&vec![], &vec![]));
+    assert!(shown.out.contains("r/2#branch"), "{}", shown.out);
+    let (_, shown) = run(PULSE, "save i(r1,out) i(r1=x) v(out)\nop\nprint out");
+    assert_eq!((shown.errors.len(), shown.warnings.len()), (0, 2), "{:?}", shown.warnings);
 }
 
 /// What waits goes on with the currents that it began with, also in another script.

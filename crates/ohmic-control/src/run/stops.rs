@@ -10,6 +10,12 @@ use crate::plot::{Plot, stored_name};
 use crate::print::element;
 use crate::value::Vector;
 
+/// Whether an element of a netlist can have this name. Others would divide a statement.
+pub(super) fn is_element(name: &str) -> bool {
+    let divides = |letter: char| letter.is_whitespace() || "\"'(){}=,;".contains(letter);
+    !name.is_empty() && !name.contains("//") && !name.contains(divides)
+}
+
 /// What `status` lists.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum Request {
@@ -122,11 +128,8 @@ impl Interpreter<'_> {
     /// Tells the simulator which currents `save` asks for. An analysis that waits goes on with
     /// those that it began with.
     pub(super) fn prepare_currents(&mut self) {
-        let is_name = |name: &&str| {
-            name.chars().all(|letter| letter.is_alphanumeric() || "_.:#+-[]".contains(letter))
-        };
         let currents = self.requests.iter().filter_map(|(_, request)| match request {
-            Request::Save(name) => name.strip_suffix("#branch").filter(is_name),
+            Request::Save(name) => name.strip_suffix("#branch").filter(|name| is_element(name)),
             Request::Stop(_) | Request::Trace(_) => None,
         });
         let currents: Vec<String> = currents.map(ToOwned::to_owned).collect();

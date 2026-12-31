@@ -6,11 +6,10 @@ use ohmic_results::{
     BALANCE, ENVELOPE, LOAD_PULL, PERIODIC_AC, PERIODIC_NOISE, PERIODIC_TRANSFER, Quantity,
     SHOOTING,
 };
-
-use super::stops::Request;
-use super::{Done, Interpreter};
 use ohmic_session::device_name;
 
+use super::stops::{Request, is_element};
+use super::{Done, Interpreter};
 use crate::expr::{Window, densities, interpolated, smoothed, transform, transform_at};
 use crate::lexer::words;
 use crate::plot::{Plot, stored_name};
@@ -114,7 +113,11 @@ impl Interpreter<'_> {
     /// `save v(out) @m1[gm]`: what to keep from the next analyses.
     fn save(&mut self, text: &str) -> Done {
         for name in words(text) {
-            self.ask(Request::Save(stored_name(&name)));
+            let stored = stored_name(&name);
+            if stored.strip_suffix("#branch").is_some_and(|element| !is_element(element)) {
+                self.warn(&format!("`{name}` is not saved: this is not the current of an element"));
+            }
+            self.ask(Request::Save(stored));
         }
         if text.is_empty() { Err("name what to save".to_owned()) } else { Ok(()) }
     }
