@@ -9,6 +9,8 @@ use ohmic_results::{
 
 use super::stops::Request;
 use super::{Done, Interpreter};
+use ohmic_session::device_name;
+
 use crate::expr::{Window, densities, interpolated, smoothed, transform, transform_at};
 use crate::lexer::words;
 use crate::plot::{Plot, stored_name};
@@ -52,14 +54,14 @@ impl Interpreter<'_> {
     pub(super) fn analysis_command(&mut self, keyword: &str, text: &str) -> Option<Done> {
         Some(match keyword {
             "run" if text.is_empty() => {
-                self.prepare_pauses(None);
+                self.prepare(None);
                 let outcome = self.simulator.run_netlist();
                 self.keep(outcome)
             }
             "run" => Err("`run` with a file name is not supported; use `write`".to_owned()),
             "op" | "dc" | "ac" | "tran" | "noise" | "tf" | "sens" | "pz" | "sp" | "disto"
             | "pss" | "hb" | "pnoise" | "pac" | "pxf" | "loadpull" | "env" => {
-                self.prepare_pauses(None);
+                self.prepare(None);
                 let outcome = self.simulator.analyze(format!("{keyword} {text}").trim_end());
                 self.keep(outcome)
             }
@@ -140,7 +142,9 @@ impl Interpreter<'_> {
                 }
             } else if name == "all" {
                 kept.extend(0..plot.vectors.len());
-            } else if let Some(at) = plot.position(&name) {
+            } else if let Some(at) =
+                plot.position(&name).or_else(|| plot.position(device_name(&name)))
+            {
                 kept.push(at);
             }
         }

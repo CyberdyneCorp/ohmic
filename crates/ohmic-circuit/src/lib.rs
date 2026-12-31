@@ -73,7 +73,7 @@ pub use main_elements::{MainElement, MainElements};
 use modules::Modules;
 pub use outline::{Outline, outline};
 use outside::OutsideModels;
-pub use parsed::Parsed;
+pub use parsed::{Parsed, SCRIPT};
 use report::Reports;
 use scope::ScopeId;
 

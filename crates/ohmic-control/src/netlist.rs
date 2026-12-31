@@ -183,6 +183,12 @@ impl Simulator for NetlistSimulator {
         self.pausing = pausing;
     }
 
+    fn measure(&mut self, elements: &[String]) {
+        if let Ok(circuit) = self.circuit_mut() {
+            circuit.measure(elements);
+        }
+    }
+
     fn is_waiting(&self) -> bool {
         self.waiting.is_some()
     }

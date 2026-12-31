@@ -774,7 +774,7 @@ and what becomes of its example netlists in [another list](ngspice-examples.md).
 | 13.5.67 | `resume` | Goes on after `stop` | same |  |
 | 13.5.68 | `run` | The analyses of the netlist | same |  |
 | 13.5.69 | `rusage` | Time, memory and work of the analyses | different | Counts of its own; those that Ohmic does not measure give a warning |
-| 13.5.70 | `save` | What to keep | same |  |
+| 13.5.70 | `save` | What to keep | same | Also `i(r1)`, which ngspice leaves out |
 | 13.5.70 | `save @dev[param]` | Quantities of devices | same |  |
 | 13.5.71 | `sens` | `.sens` | same |  |
 | 13.5.72 | `set` | A variable | same |  |

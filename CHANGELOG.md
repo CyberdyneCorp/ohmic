@@ -29,6 +29,7 @@ the crates. All crates have the same version.
 - Python: the package names all crates that it contains with their licences. `memchr`, `zmij`, `serde_json`, `serde_core` and `itoa` were missing.
 - `.save @r1[i]`, or `v`, `p` or `q` of an element with two terminals, with `.ac`, `.noise` or `.disto` gives the warning `W0710`: the results have its value at the operating point, often 0,
   and no small signal.
+- `save i(r1)` in a script measures the current, as `.save i(r1)` in the netlist does, and an element that does not exist gives a warning. It was left out without a message.
 
 ## 0.3.0
 

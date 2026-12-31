@@ -113,15 +113,36 @@ impl Interpreter<'_> {
         self.simulator.pause_at(Pausing { stops: stops.collect(), steps });
     }
 
+    /// Tells the simulator what a new analysis has to know.
+    pub(super) fn prepare(&mut self, steps: Option<usize>) {
+        self.prepare_pauses(steps);
+        self.prepare_currents();
+    }
+
+    /// Tells the simulator which currents `save` asks for. An analysis that waits goes on with
+    /// those that it began with.
+    pub(super) fn prepare_currents(&mut self) {
+        let is_name = |name: &&str| {
+            name.chars().all(|letter| letter.is_alphanumeric() || "_.:#+-[]".contains(letter))
+        };
+        let currents = self.requests.iter().filter_map(|(_, request)| match request {
+            Request::Save(name) => name.strip_suffix("#branch").filter(is_name),
+            Request::Stop(_) | Request::Trace(_) => None,
+        });
+        let currents: Vec<String> = currents.map(ToOwned::to_owned).collect();
+        self.simulator.measure(&currents);
+    }
+
     /// `step 3`: goes on for some points, or starts the analyses of the netlist.
     fn step(&mut self, text: &str) -> Done {
         let count = if text.is_empty() { Some(1) } else { text.parse().ok() };
         let count = count.filter(|count| *count > 0);
         let count = count.ok_or_else(|| format!("`{text}` is not a number of points"))?;
-        self.prepare_pauses(Some(count));
         let outcome = if self.simulator.is_waiting() {
+            self.prepare_pauses(Some(count));
             self.simulator.resume()
         } else {
+            self.prepare(Some(count));
             self.simulator.run_netlist()
         };
         self.keep(outcome)
