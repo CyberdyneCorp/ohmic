@@ -319,6 +319,24 @@ fn buses_that_kicad_follows_in_another_way_give_a_warning() {
     assert!(two_buses(same, &format!("{joined} {}", named("label")), "").1.is_empty());
     let (_, doubts) = two_buses(same, joined, &named("global_label"));
     assert!(doubts[0].contains("what a bus connects"), "{doubts:?}");
+    // A name that ends with the other one is another name, and so is a global one beside a local one.
+    let (nets, doubts) = two_buses(same, joined, r#"(global_label "xd1" (at 50 0 0))"#);
+    assert_eq!(nets, ["xd1 R1.1 R2.1"]);
+    assert_eq!(doubts.len(), 1, "{doubts:?}");
+    let (nets, doubts) = two_buses(same, joined, r#"(global_label "d1" (at 50 0 0))"#);
+    assert_eq!(nets, ["d1 R1.1 R2.1"]);
+    assert_eq!(doubts.len(), 1, "{doubts:?}");
+    assert!(doubts[0].contains("the net `d1` has the name `/d1` as well"), "{doubts:?}");
+    // The signal of a bus that is a wire with another name as well, at a second pin of the sheet.
+    let pins = [r#"d[0..1]" input (at 0 5 0)) (pin "d0"#, "d[0..1]"];
+    let above =
+        r#"(label "xd0" (at 0 0 0)) (label "d[0..1]" (at 0 5 0)) (label "d[0..1]" (at 0 10 0))"#;
+    let below = r#"(symbol (lib_id "R") (at 60 0 0) (property "Reference" "R3"))
+        (label "d0" (at 60 0 0)) (hierarchical_label "d0" (at 60 0 0))"#;
+    let (nets, doubts) = two_buses(pins, above, below);
+    assert_eq!(nets, ["/d0 R3.1", "/d1 R1.1 R2.1"]);
+    assert_eq!(doubts.len(), 1, "{doubts:?}");
+    assert!(doubts[0].contains("the net `/d0` has the name `xd0` as well"), "{doubts:?}");
     let (_, doubts) = two_buses(["d[0..1]", "d[1..2]"], "", "");
     assert_eq!(doubts.len(), 1, "{doubts:?}");
     assert!(doubts[0].contains("`d[0..1]` and `d[1..2]` on the sheet `/`"), "{doubts:?}");

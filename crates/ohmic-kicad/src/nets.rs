@@ -154,6 +154,9 @@ struct Use {
     place: Range<usize>,
 }
 
+/// The name of a signal of a bus, with the number of the use of a sheet and the node of the name.
+type Signal = (usize, Node, String);
+
 /// The pins of a symbol on one sheet.
 pub(crate) struct Placed {
     pub(crate) symbol: usize,
@@ -187,10 +190,9 @@ pub(crate) struct Nets {
     beside: Vec<(Node, u32)>,
     /// The nodes of buses with a label on their own sheet, and those of the names of its signals.
     labelled: Vec<(Node, Vec<Node>)>,
-    /// The names of all signals of buses with the number of the use of a sheet, and those that go
-    /// through the pin of a sheet.
-    signals: Vec<(usize, Node)>,
-    through: Vec<(usize, Node)>,
+    /// The names of all signals of buses, and those that go through the pin of a sheet.
+    signals: Vec<Signal>,
+    through: Vec<Node>,
     /// Buses without labels that share names.
     overlaps: Vec<Doubt>,
     work: usize,
@@ -411,7 +413,7 @@ impl Nets {
         }
         let nets = (0..self.sets.len() as Node).map(|node| self.sets.root(node)).collect();
         let mut doubts =
-            doubts::find(&mut self.sets, &self.uses, [&self.through, &self.signals], &names);
+            doubts::find(&mut self.sets, &self.uses, (&self.through, &self.signals), &names);
         doubts.append(&mut self.overlaps);
         Names { nets, names, doubts }
     }
@@ -618,9 +620,9 @@ impl Wiring<'_, '_> {
                     let mut members = Vec::new();
                     let signals = bus.nodes(|name| {
                         let signal = self.nets.sets.add();
-                        let name = self.named(name);
-                        members.push([signal, name]);
-                        self.nets.signals.push((self.nets.sheets, name));
+                        let node = self.named(name);
+                        members.push([signal, node]);
+                        self.nets.signals.push((self.nets.sheets, node, name.to_owned()));
                         signal
                     });
                     self.nets.unlabelled.push(Unlabelled {
@@ -683,14 +685,14 @@ impl Wiring<'_, '_> {
         let mut all = vec![node];
         let mut names = Vec::new();
         bus.nodes(|name| {
-            names.push(self.named(name));
+            let named = self.named(name);
+            names.push(named);
+            self.nets.signals.push((self.nets.sheets, named, name.to_owned()));
             node
         });
-        let of_sheet = names.iter().map(|name| (self.nets.sheets, *name));
-        self.nets.signals.extend(of_sheet.clone());
         if let Some(Port::Bus(outside)) = port {
             all.push(outside);
-            self.nets.through.extend(of_sheet);
+            self.nets.through.extend(&names);
         }
         self.nets.labelled.push((node, names));
         for node in all {

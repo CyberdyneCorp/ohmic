@@ -351,8 +351,10 @@ impl Reader {
                     continue;
                 }
             };
+            // A label with the text of the global name: only the sheet tells them apart.
+            let sheet = if net == other { path.as_str() } else { "" };
             let message = format!(
-                "the net `{net}` has the name `{other}` as well on the sheet `{path}`. {consequence}"
+                "the net `{net}` has the name `{sheet}{other}` as well on the sheet `{path}`. {consequence}"
             );
             let found = Diagnostic::warning(code::TWO_NAMES, message, span);
             self.reports.push(found.with_help("give the net one name on all sheets"));
