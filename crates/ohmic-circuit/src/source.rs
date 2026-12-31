@@ -150,7 +150,7 @@ impl Sources {
         let places = 0..split.cards.len();
         self.order.extend(places.map(|card| Place { file, card, library: None }));
         self.contents.push(Contents { cards: split.cards, ..Contents::default() });
-        self.files.push(SourceFile { path: PathBuf::from(name), text });
+        self.files.push(SourceFile { path: PathBuf::from(name), text: text.into() });
     }
 
     /// Drops the statements that ask for an analysis.
@@ -213,15 +213,15 @@ struct Section {
 /// [`Changes`](crate::Changes::sections).
 pub(crate) fn read(
     path: PathBuf,
-    text: String,
+    text: Arc<str>,
     sections: &[(String, String)],
     context: &LoadContext,
     reports: &mut Reports,
 ) -> Sources {
     let is_drawing = schematic::is_schematic(&path) && text.len() as u64 <= MAX_BYTES;
     let (path, text, drawing) = if is_drawing {
-        let mut drawing = schematic::netlist(&path, text, context, false);
-        let text = std::mem::take(&mut drawing.text);
+        let mut drawing = schematic::netlist(&path, text.to_string(), context, false);
+        let text = std::mem::take(&mut drawing.text).into();
         (schematic::name_of_netlist(&path), text, Some(drawing))
     } else {
         (path, text, None)
@@ -264,7 +264,7 @@ pub(crate) fn read(
         let span = Span::new(SourceId(0), 0, 0);
         let message = format!("`{}` is larger than {} MiB", path.display(), MAX_BYTES >> 20);
         reader.reports.push(Diagnostic::error(code::INCLUDE_LIMIT, message, span));
-        reader.sources.files.push(SourceFile { path, text: String::new() });
+        reader.sources.files.push(SourceFile { path, text: "".into() });
         return reader.sources;
     }
     if let Some(drawing) = &drawing {
@@ -357,7 +357,14 @@ impl Reader<'_> {
         found
     }
 
-    fn add(&mut self, path: PathBuf, identity: PathBuf, text: String, is_main: bool) -> usize {
+    fn add(
+        &mut self,
+        path: PathBuf,
+        identity: PathBuf,
+        text: impl Into<Arc<str>>,
+        is_main: bool,
+    ) -> usize {
+        let text = text.into();
         let index = self.sources.files.len();
         let split = split_cards(SourceId(index as u32), &text, is_main, self.sources.dialect);
         split.diagnostics.into_iter().for_each(|diagnostic| self.reports.push(diagnostic));
@@ -755,7 +762,7 @@ impl Reader<'_> {
         };
         let source = SourceId(self.sources.files.len() as u32);
         let messages = self.sources.chips.add((span, &name.text), identity, &text, source);
-        self.add_texts(&[SourceFile { path, text }]);
+        self.add_texts(&[SourceFile { path, text: text.into() }]);
         messages.into_iter().for_each(|message| self.reports.push(message));
     }
 
@@ -803,7 +810,7 @@ impl Reader<'_> {
             let message = "`corner` has no effect: only SPEF files have several values";
             self.reports.push(Diagnostic::warning(code::COMMAND_IGNORED, message, span));
         }
-        self.add_texts(&[SourceFile { path, text }]);
+        self.add_texts(&[SourceFile { path, text: text.into() }]);
         messages.into_iter().for_each(|message| self.reports.push(message));
         let network = Arc::new(network);
         self.sources.parasitics.push(Extracted { network, instance, span: whole });

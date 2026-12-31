@@ -178,10 +178,12 @@ pub fn set_threads(jobs: usize) -> SimResult<()> {
 }
 
 /// Computes every point with `work` and passes the outcomes to `deliver` in
-/// order. Stops at the first error of `deliver`.
+/// order. Stops at the first error of `deliver`. The work can stay `on_this_thread`.
 pub(crate) fn execute(
     points: &[Variation],
     settings: &BatchSettings<'_>,
+    #[cfg_attr(target_family = "wasm", expect(unused_variables, reason = "there is one thread"))]
+    on_this_thread: bool,
     work: impl Fn(usize, &Variation) -> PointOutcome + Sync,
     mut deliver: impl FnMut(PointOutcome) -> SimResult<()>,
 ) -> SimResult<()> {
@@ -197,9 +199,10 @@ pub(crate) fn execute(
     };
     let deliver = |outcomes: Vec<PointOutcome>| outcomes.into_iter().try_for_each(&mut deliver);
     #[cfg(not(target_family = "wasm"))]
-    return on_threads(points, settings.jobs, compute, deliver);
-    #[cfg(target_family = "wasm")]
-    return in_turn(points, compute, deliver);
+    if !on_this_thread {
+        return on_threads(points, settings.jobs, compute, deliver);
+    }
+    in_turn(points, compute, deliver)
 }
 
 /// Calls `compute` for every point on `jobs` threads, and `deliver` with a few
@@ -235,14 +238,16 @@ fn on_threads(
     Ok(())
 }
 
-/// Calls `compute` and `deliver` for one point after another.
-#[cfg(any(test, target_family = "wasm"))]
+/// Calls `compute` and `deliver` for one point after another, on this thread.
 fn in_turn(
     points: &[Variation],
     compute: impl Fn((usize, &Variation)) -> PointOutcome,
     mut deliver: impl FnMut(Vec<PointOutcome>) -> SimResult<()>,
 ) -> SimResult<()> {
-    points.iter().enumerate().try_for_each(|point| deliver(vec![compute(point)]))
+    points.iter().enumerate().try_for_each(|point| {
+        let outcome = ohmic_engine::on_one_thread(|| compute(point));
+        deliver(vec![outcome])
+    })
 }
 
 /// Does the same work for many items on `jobs` threads, or on one for each CPU core if that is
@@ -326,7 +331,7 @@ mod tests {
         for jobs in [1, 3, 16] {
             let settings = BatchSettings { jobs, ..BatchSettings::new(&cancel) };
             let mut received = Vec::new();
-            execute(&points, &settings, slow_start, |outcome| {
+            execute(&points, &settings, false, slow_start, |outcome| {
                 assert_eq!(outcome.index, received.len());
                 received.push(outcome.variation);
                 Ok(())
@@ -353,7 +358,7 @@ mod tests {
             threads.lock().unwrap().insert(std::thread::current().id());
             slow_start(index, variation)
         };
-        execute(&points(100), &settings, work, |_| Ok(())).unwrap();
+        execute(&points(100), &settings, false, work, |_| Ok(())).unwrap();
         assert!((2..=3).contains(&threads.lock().unwrap().len()));
     }
 
@@ -369,7 +374,7 @@ mod tests {
             }
             PointOutcome::new(index, variation.clone())
         };
-        execute(&points(50), &settings, work, |outcome| {
+        execute(&points(50), &settings, false, work, |outcome| {
             match outcome.failure() {
                 None => finished += 1,
                 Some(SimError::Cancelled) => cancelled += 1,
@@ -391,7 +396,19 @@ mod tests {
             PointOutcome::new(index, variation.clone())
         };
         let full = |_| Err(SimError::Request("disk full".to_owned()));
-        assert!(execute(&points(1000), &settings, work, full).is_err());
+        assert!(execute(&points(1000), &settings, false, work, full).is_err());
         assert_eq!(computed.into_inner(), POINTS_PER_THREAD);
+    }
+
+    #[test]
+    fn work_can_stay_on_the_thread_that_asks() {
+        let cancel = CancelToken::default();
+        let settings = BatchSettings::new(&cancel);
+        let caller = std::thread::current().id();
+        let work = |index, variation: &Variation| {
+            assert_eq!(std::thread::current().id(), caller);
+            PointOutcome::new(index, variation.clone())
+        };
+        execute(&points(3), &settings, true, work, |_| Ok(())).unwrap();
     }
 }

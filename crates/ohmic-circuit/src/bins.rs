@@ -105,11 +105,11 @@ impl Scopes {
     /// The sizes that a card is for, unless it is not a bin.
     fn bin(&mut self, scope: ScopeId, name: &str) -> Option<SizeBin> {
         let model = self[scope].models.get(name)?;
-        if let Some(bin) = model.bin {
-            return bin;
+        if let Some(bin) = &model.bin {
+            return bin.as_deref().copied();
         }
         let command = Arc::clone(&model.command);
-        if let Some(bin) = self.literal_bins.get(&Arc::as_ptr(&command)) {
+        if let Some((_, bin)) = self.literal_bins.get(&Arc::as_ptr(&command)) {
             return Some(*bin);
         }
         let full = format!("{}{name}", self[scope].path);
@@ -145,10 +145,10 @@ impl Scopes {
             && self.changes.models.is_empty()
             && names.into_iter().all(is_literal)
         {
-            self.literal_bins.insert(Arc::as_ptr(&command), bin);
+            self.literal_bins.insert(Arc::as_ptr(&command), (Arc::clone(&command), bin));
         }
         if let Some(model) = self[scope].models.get_mut(name) {
-            model.bin = Some(bin);
+            model.bin = Some(bin.map(Box::new));
         }
         bin
     }

@@ -34,7 +34,7 @@ use ohmic_event::{
     DelayChoice, DigitalInput, DigitalOptions, DigitalOutput, Level, NumberOutput, Primitive,
     Primitives, Shape, VerilogInstance,
 };
-use ohmic_syntax::{Arg, Element, Group, Value, Word};
+use ohmic_syntax::{Arg, Element, Value, Word};
 
 use super::Parts;
 use crate::args::Flat;
@@ -172,10 +172,7 @@ impl Elaborator {
         element: &Element,
         usage: &'static str,
     ) -> Option<()> {
-        if let [Arg::Group(Group { name: Some(name), .. }) | Arg::Value(Value::Word(name)), ..] =
-            &element.args[..]
-            && name.text == "stim"
-        {
+        if element.args.first().and_then(Arg::first_word).is_some_and(|name| name.text == "stim") {
             return self.stimulus(scope, element);
         }
         let (shape, args) = self.digital_type(scope, element, usage)?;
@@ -321,21 +318,15 @@ impl Elaborator {
         element: &'a Element,
         usage: &str,
     ) -> Option<(Shape, &'a [Arg])> {
-        let (name, group, rest) = match &element.args[..] {
-            [Arg::Group(group @ Group { name: Some(name), .. }), rest @ ..] => {
-                (name, Some(group), rest)
-            }
-            [Arg::Value(Value::Word(name)), Arg::Group(group), rest @ ..]
-                if group.name.is_none() =>
-            {
-                (name, Some(group), rest)
-            }
-            [Arg::Value(Value::Word(name)), rest @ ..] => (name, None, rest),
-            _ => {
-                let message = format!("this element is not complete; it needs {usage}");
-                self.scopes.error(code::INCOMPLETE_ELEMENT, message, element.span);
-                return None;
-            }
+        let Some(name) = element.args.first().and_then(Arg::first_word) else {
+            let message = format!("this element is not complete; it needs {usage}");
+            self.scopes.error(code::INCOMPLETE_ELEMENT, message, element.span);
+            return None;
+        };
+        let (group, rest) = match &element.args[..] {
+            [Arg::Group(group), rest @ ..] => (Some(group), rest),
+            [_, Arg::Group(group), rest @ ..] if group.name.is_none() => (Some(group), rest),
+            args => (None, &args[1..]),
         };
         let mut params = Vec::new();
         for value in group.map(|group| Flat::new(&group.args).positional).into_iter().flatten() {

@@ -84,9 +84,9 @@ impl UnknownInfo {
 /// Where a device reports one charge that it stores.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ChargeSlot {
-    pub(crate) charge: usize,
+    pub(crate) charge: u32,
     /// Position of the first derivative.
-    pub(crate) slope: usize,
+    pub(crate) slope: u32,
 }
 
 /// The only way a device can create unknowns, matrix entries and state.
@@ -430,10 +430,11 @@ impl Layout for CircuitLayout {
 
     fn charge(&mut self, controls: &[[Unknown; 2]]) -> ChargeSlot {
         let topology = &mut self.topology;
-        let slot = ChargeSlot { charge: topology.charges, slope: topology.charge_slopes.len() };
+        let charge = topology.charges;
+        let slope = topology.charge_slopes.len() as u32;
         topology.charges += 1;
-        topology.charge_slopes.extend(controls.iter().map(|&pair| (slot.charge, pair)));
-        slot
+        topology.charge_slopes.extend(controls.iter().map(|&pair| (charge, pair)));
+        ChargeSlot { charge: charge as u32, slope }
     }
 
     fn drive(&mut self) -> DriveSlot {

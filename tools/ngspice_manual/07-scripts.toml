@@ -365,7 +365,7 @@ chapter = "14, 15, 16"
 title = "Windows, files and libraries"
 entries = [
   { name = "Windows of 14.1 to 14.4, SVG, PostScript and PNG", verdict = "different", why = "The web page and `ohmic tui` draw", unchecked = "drawings", what = "Drawings" },
-  { name = "`ngSpice_...` functions of the shared library", verdict = "different", why = "The crates of Ohmic, the Python package and the server have other functions", unchecked = "only a program can call them", what = "ngspice in another program" },
+  { name = "`ngSpice_...` functions of the shared library", verdict = "different", why = "The crates of Ohmic, the interface for C and C++, the Python package and the server have other functions", unchecked = "only a program can call them", what = "ngspice in another program" },
   { name = "TCLspice", verdict = "left out", why = "The Python package is in its place", unchecked = "another program", what = "Commands for Tcl" },
   { name = "Integration in KiCad, Xschem, Qucs-S and others", verdict = "missing", why = "They call ngspice by its library or its command line", unchecked = "other programs", what = "Drawings of circuits" },
 ]

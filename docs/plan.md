@@ -24,7 +24,7 @@ dialects is open ended. Each milestone below is useful on its own.
 | --- | --- | --- |
 | Functions up to 1,963 lines | 80 lines, with a written reason for numeric kernels | clippy |
 | 6,732-line parser that prints numbers back to text | Text is parsed once into a typed tree | review |
-| 148 of 241 `unsafe` blocks unexplained | `unsafe` denied, except in named boundary crates | lints |
+| 148 of 241 `unsafe` blocks unexplained | `unsafe` denied, except in `ohmic-capi`, where each use has its reason beside it, and in one call of the GPU probe | lints |
 | About 150-field global device struct | One device trait, one batch per model | architecture |
 | Requested analysis or parameter sometimes dropped silently | Unsupported input is an error or a warning, never silent | tests |
 | "GPU" backends that run on the CPU | A backend reports missing hardware as an error | tests |
@@ -63,7 +63,7 @@ Dependencies point down only.
 | 8 | `ohmic-cli`, `ohmic-tui`, `ohmic-server`, `ohmic-gpu` | Front ends and batched GPU runs |
 | 8 | `ohmic-wasm` | The simulator as a WebAssembly library, for the page in `web` |
 | 8 | `ohmic-python` | The Python package, in the folder `python` with a workspace of its own |
-| later | `ohmic-capi` | A milestone |
+| 8 | `ohmic-capi` | The interface for C and C++, the only crate with `unsafe` code: [design](../crates/ohmic-capi/DESIGN.md) |
 
 **Device contract.** A device returns its static current `f`, its charge `q`, and their
 derivatives `G` and `C`. The engine alone integrates. One evaluation then serves operating point,
@@ -82,6 +82,10 @@ file, so that nothing else needs Python, and PyO3 and rust-numpy are its only di
 `unsafe` either; the macros of PyO3 generate some. A calculation has a thread of its own, while the thread of the caller looks for Ctrl+C and
 reports progress. It is not on PyPI.
 
+**C and C++.** [`ohmic-capi`](library/c.md) offers the same as the Python package to programs in C and C++, as a shared or static library with headers written by hand. A program
+gets numbers in place of pointers to objects, so that a wrong or freed one is an error and not a crash. It is no replacement for the shared library of ngspice, whose functions have other
+names. It has been tried on Linux with GCC only: not on Windows, not on macOS, and not with miri or valgrind.
+
 **Warnings about results.** What the user should know about a result that is there, such as a part of the circuit
 without a path to ground or a junction after thermal runaway, is a `SimWarning`. An analysis gives it to `Observer::warning`, once however many points share
 it, and sessions list it with the outcome of the analysis. Every front end shows it once per run. A new kind of warning
@@ -98,7 +102,7 @@ same happens if a trial shows that rounding decides a voltage: once per operatin
 transient, and whenever the frequency has doubled. An answer that changes with the last digit of the device values is
 refused even then. Meanwhile no transistor rests: the residual with more digits and the test for convergence have to see the same currents.
 
-**"Fully in Rust".** No C, C++ or Fortran is compiled or linked by our build. Models in Verilog-A become
+**"Fully in Rust".** No C, C++ or Fortran is compiled or linked by our build. Only tests compile programs in C and C++, to try the headers. Models in Verilog-A become
 programs that Ohmic interprets, never machine code from outside.
 
 **Terminal interface.** Layout, tables, editor, palette and themes come from Termite. Its chart
@@ -154,7 +158,7 @@ Rules for the GPU path:
 
 M0 and M1 are done. The terminal interface also edits netlists beside their results and runs their scripts. M11 is done but for the points under [what is missing](guide/specifications.md#what-is-missing). Of the later milestones, these parts exist: the shaders and probe of M2 and
 batches of operating points whose linear systems a GPU solves, with `--device gpu`, the Verilog-A compiler, BSIM3, BSIM4 and binning of M3,
-S-parameters, Touchstone files, PSS, HB, load-pull and the Python package of M4, with contours on a Smith chart in the browser, and the periodic noise of M7, also with two tones ([design](../crates/ohmic-rf/DESIGN.md)), scripts and `.tf .sens .pz .disto` of M5, and the event engine with
+S-parameters, Touchstone files, PSS, HB, load-pull and the Python package of M4, with contours on a Smith chart in the browser, and the periodic noise and the [interface for C](library/c.md) of M7, the noise also with two tones ([design](../crates/ohmic-rf/DESIGN.md)), scripts and `.tf .sens .pz .disto` of M5, and the event engine with
 79 of the 81 code models of M6. The other two, `d_process` and `d_cosim`, start other programs or load machine code; they stay
 errors that say so.
 Of the remaining devices of M7, MOS levels 2, 3, 6 and 9, the MESFET `Z` of Statz, the bipolar transistor VBIC, the JFET of
@@ -371,7 +375,8 @@ documents of its file formats and its programs are enough.
    - What works today: the schematic editor starts an external simulator after an export of the netlist (`ohmic run "%I"`), and a list of parts can start any program. Neither gets an answer back into the drawing.
    - So the next step is outside KiCad: `ohmic` or the page in the browser watches the saved `.kicad_sch`, simulates after each save, and shows the results with the names of the nets. A plugin
      that writes voltages beside the wires has to wait for KiCad 11.
-4. Ohmic in place of the ngspice library inside KiCad. This needs an interface for C, thus a crate with `unsafe`, which the owner has not decided. Xschem and
+4. Ohmic in place of the ngspice library inside KiCad. The [interface for C](library/c.md) exists, but KiCad calls the functions of ngspice: a layer with
+   their names and callbacks is missing, and nobody has decided on it. Xschem and
    Qucs-S would gain from it, too.
 
 *IBIS.* Makers of digital chips describe their pins with tables of currents and waveforms, not with transistors. Reflections, crosstalk and ringing on a board
@@ -403,7 +408,7 @@ OpenROAD builds digital chips, and Ohmic simulates. It is connected to them and 
 3. **Parasitics from the layout, and speed on large circuits** (M12). Netlists that Magic and KLayout extract, files in DSPF and SPEF, and a reduction of
    their resistors and capacitors with a known error are [done](guide/layout.md) ([design](../crates/ohmic-parasitics/DESIGN.md)). Loading and solving take
    [less time and memory](performance.md#large-circuits) at 100 000 parts, and the time steps of a [counter of 72 cells](performance.md#a-counter-in-sky130) with its wires from OpenRCX
-   take less time than in ngspice for SKY130, and also [for IHP](performance.md#the-same-counter-in-ihp-sg13g2), whose transistors are in Verilog-A. Open: memory, still 1.5 times that of ngspice, and what the
+   take less time than in ngspice for SKY130, and also [for IHP](performance.md#the-same-counter-in-ihp-sg13g2), whose transistors are in Verilog-A. The [memory](performance.md#memory-of-large-circuits) is about that of ngspice, and up to 1.5 times it with transistors of BSIM4. Open: this memory, and what the
    [guide](guide/layout.md#what-is-missing) lists.
 4. **Characterising logic cells** (M12, [done](guide/characterization.md)). Delays, slopes, energy and setup and hold times of a cell over loads and slopes, written as a Liberty file and compared
    with those that the open PDKs ship. Gates have the same delays in ngspice, so what differs lies in the netlists, which lack wires, or the models. A counter goes through
@@ -603,7 +608,8 @@ they stay out of distributions until their origin is confirmed.
 | Load compiled Verilog-A models | No. Their source is compiled by our own `ohmic-veriloga` |
 | BSIM1 to BSIM4 and BSIMSOI | Derived from Berkeley's code under its terms, all in `ohmic-bsim` |
 | HiSIM2 and HiSIM_HV 2.2.0 | Derived from the files of Hiroshima University and STARC under their terms, in `ohmic-hisim` |
-| An interface for C, which KiCad needs to use Ohmic in place of ngspice | Not built. It needs a crate with `unsafe` |
+| An interface for C | Built, in `ohmic-capi`, the one crate that may have `unsafe` |
+| The functions of `libngspice` on top of it, which KiCad needs to use Ohmic in place of ngspice | Not built |
 | HiSIM_HV 1.2.4, whose terms add a prescribed notice, duties on export and a promise about patents | Left out |
 | CIDER, SOI3, NDEV, Tcl, X11 plots | CIDER in rounds: one dimension, two dimensions and MOS are done, files with the inside of devices are left. The others left out |
 | Classes, random values and UVM in SystemVerilog | [Not built](#classes-and-random-values-in-systemverilog) until a user has a test bench that needs them |

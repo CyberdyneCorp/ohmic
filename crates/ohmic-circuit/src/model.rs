@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use ohmic_base::Span;
 use ohmic_device::{ModelCard, ParamSet, ParamValue};
-use ohmic_syntax::{Arg, Command, Group, Key, Value, Word};
+use ohmic_syntax::{Arg, Command, Key, Value, Word};
 
 use crate::args::{Flat, Positional};
 use crate::code;
@@ -94,9 +94,8 @@ pub(crate) fn name(command: &Command) -> Option<Word> {
 /// there are only assignments.
 fn first_word(args: &[Arg]) -> Option<Option<&Word>> {
     args.iter().find_map(|arg| match arg {
-        Arg::Value(Value::Word(word)) => Some(Some(word)),
-        Arg::Group(Group { name: Some(name), .. }) => Some(Some(name)),
-        Arg::Group(group) => first_word(&group.args),
+        Arg::Group(group) if group.name.is_none() => first_word(&group.args),
+        Arg::Value(Value::Word(_)) | Arg::Group(_) => Some(arg.first_word()),
         Arg::Value(_) | Arg::Output(..) => Some(None),
         Arg::Assign(..) => None,
     })

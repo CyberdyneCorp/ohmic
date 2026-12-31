@@ -252,7 +252,7 @@ impl App {
         let Some(first) = messages.iter().position(|m| m.severity == Severity::Error) else {
             return;
         };
-        let ran = self.source.sources.first().map(|source| source.text.as_str());
+        let ran = self.source.sources.first().map(|source| &*source.text);
         if ran == self.buffer.as_ref().map(super::Buffer::text) {
             self.select_message(first);
         } else {

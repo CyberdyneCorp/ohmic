@@ -51,6 +51,12 @@ pub fn on_one_thread<T>(work: impl FnOnce() -> T) -> T {
     result
 }
 
+/// Whether an analysis of this circuit gives work to other threads, if it may.
+#[must_use]
+pub fn uses_threads(circuit: &Circuit) -> bool {
+    circuit.batches.iter().any(|batch| batch.slow_devices() >= FEWEST_FOR_THREADS)
+}
+
 /// The last evaluation of each slow device.
 #[derive(Debug)]
 pub(crate) struct Records {
@@ -371,6 +377,8 @@ impl Kept {
             }
             self.slopes.push(Slope { term, of: at as u32, by: by.map(position) });
         }
+        self.step.shrink_to_fit();
+        self.slopes.shrink_to_fit();
         self.seen = unknowns.into_iter().map(|unknown| (unknown, 0.0)).collect();
     }
 

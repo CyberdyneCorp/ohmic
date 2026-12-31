@@ -121,7 +121,10 @@ what they print with the text behind the block: either `It prints:` and a ` ```t
 `just python-test` runs them. It also compares the picture `tutorial/gain.svg`; `UPDATE_DRAWINGS=1 just python-test` draws it again. The web page and the
 program for Node in `library/web-pages.md` have tests of their own, `library` in `web/tests`.
 
-Colours exist for `rust`, `sh`, `text`, `json`, `toml`, `python`, `js`, `ts`, `html` and `nginx`. Commands, and programs in any other place or language,
+Programs in C and C++ stand in ` ```c ` and ` ```cpp ` blocks of `library/c.md`. They are the files in `crates/ohmic-capi/examples`. A test of that crate compares the two, compiles the files and
+checks what they print.
+
+Colours exist for `rust`, `c`, `cpp`, `cmake`, `sh`, `text`, `json`, `toml`, `python`, `js`, `ts`, `html` and `nginx`. Commands, and programs in any other place or language,
 are not tested: run them yourself.
 
 ## Pictures

@@ -203,8 +203,9 @@ impl Stamps<'_> {
     /// Reports a stored charge and its derivatives. This is in addition to the
     /// contributions to `q` and `c`, not in place of them.
     pub fn store(&mut self, slot: ChargeSlot, value: f64, slopes: &[f64]) {
-        self.charges[slot.charge] = value;
-        self.charge_slopes[slot.slope..slot.slope + slopes.len()].copy_from_slice(slopes);
+        self.charges[slot.charge as usize] = value;
+        let first = slot.slope as usize;
+        self.charge_slopes[first..first + slopes.len()].copy_from_slice(slopes);
     }
 
     /// Saves a state value for the next iteration.

@@ -32,7 +32,7 @@ impl Messages {
     /// Messages about the file itself.
     #[must_use]
     pub fn new(path: PathBuf, text: String, diagnostics: Vec<Diagnostic>) -> Self {
-        Self { diagnostics, sources: vec![SourceFile { path, text }] }
+        Self { diagnostics, sources: vec![SourceFile { path, text: text.into() }] }
     }
 
     /// Whether there is an error among them.

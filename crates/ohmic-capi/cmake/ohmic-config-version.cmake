@@ -1,0 +1,11 @@
+# Until 1.0, versions with another second number do not fit together.
+set(PACKAGE_VERSION "0.3.0")
+if(PACKAGE_FIND_VERSION VERSION_EQUAL PACKAGE_VERSION)
+  set(PACKAGE_VERSION_EXACT TRUE)
+endif()
+string(REGEX MATCH "^[0-9]+\\.[0-9]+" _ohmic_series "${PACKAGE_VERSION}")
+if(PACKAGE_FIND_VERSION VERSION_LESS_EQUAL PACKAGE_VERSION
+   AND "${PACKAGE_FIND_VERSION_MAJOR}.${PACKAGE_FIND_VERSION_MINOR}" STREQUAL _ohmic_series)
+  set(PACKAGE_VERSION_COMPATIBLE TRUE)
+endif()
+unset(_ohmic_series)

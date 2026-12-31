@@ -1,8 +1,12 @@
 //! Moves finished tables to other sinks and picks the columns to keep.
 
+use std::collections::HashSet;
+
 use ohmic_base::SimResult;
 use ohmic_circuit::Save;
-use ohmic_results::{FilterSink, MemorySink, Missing, ResultSink, Signal, Table};
+use ohmic_results::{
+    FilterSink, MemorySink, Missing, ResultSink, Signal, Table, TableInfo, kept_signals,
+};
 
 /// The outcome of [`select`].
 #[derive(Clone, Debug, PartialEq)]
@@ -50,27 +54,55 @@ pub fn replay(table: &Table, sink: &mut dyn ResultSink) -> SimResult<()> {
 /// lacks are listed in [`Selection::missing`]. When it has none of the names,
 /// every column is kept: a simulation is never lost to a typing error.
 pub fn select(table: &Table, saves: &[Save]) -> SimResult<Selection> {
-    let known = |signal: &str| {
-        signal.eq_ignore_ascii_case("all") || Signal::resolve(&table.info, signal).is_ok()
-    };
+    let (found, missing) = requested(&table.info, saves);
+    Ok(Selection { table: copy(table, found)?, missing })
+}
+
+/// Like [`select`], for a table that is not needed any more. A long one then does not need twice
+/// the memory, unless the requests ask for more than columns, such as a difference.
+pub fn select_from(mut table: Table, saves: &[Save]) -> SimResult<Selection> {
+    let (found, missing) = requested(&table.info, saves);
+    let signals = kept_signals(&table.info, found.clone())?;
+    let columns: Vec<usize> = signals.iter().filter_map(Signal::as_column).collect();
+    let different: HashSet<usize> = columns.iter().copied().collect();
+    let can_move = table.openings.is_empty()
+        && columns.len() == signals.len()
+        && different.len() == signals.len();
+    if !can_move {
+        return Ok(Selection { table: copy(&table, found)?, missing });
+    }
+    table.columns =
+        columns.iter().map(|column| std::mem::take(&mut table.columns[*column])).collect();
+    table.info.variables = signals.into_iter().map(|signal| signal.variable).collect();
+    Ok(Selection { table, missing })
+}
+
+/// The names in `saves` that a table has, each once, and the requests for it that it lacks.
+fn requested(info: &TableInfo, saves: &[Save]) -> (Vec<String>, Vec<Save>) {
+    let known =
+        |signal: &str| signal.eq_ignore_ascii_case("all") || Signal::resolve(info, signal).is_ok();
     let (mut found, mut missing) = (Vec::new(), Vec::new());
-    for save in saves.iter().filter(|save| save.applies_to(table.info.requested_as())) {
+    for save in saves.iter().filter(|save| save.applies_to(info.requested_as())) {
         if !known(save.signal.trim()) {
             missing.push(save.clone());
         } else if !found.contains(&save.signal) {
             found.push(save.signal.clone());
         }
     }
+    (found, missing)
+}
+
+fn copy(table: &Table, signals: Vec<String>) -> SimResult<Table> {
     let mut memory = MemorySink::default();
-    replay(table, &mut FilterSink::new(&mut memory, found, Missing::Fail))?;
+    replay(table, &mut FilterSink::new(&mut memory, signals, Missing::Fail))?;
     let mut selected = memory.into_tables().pop().unwrap_or_else(|| table.clone());
     selected.complete = table.complete;
-    Ok(Selection { table: selected, missing })
+    Ok(selected)
 }
 
 #[cfg(test)]
 mod tests {
-    use ohmic_results::{Openings, Quantity, TableInfo, Variable};
+    use ohmic_results::{Openings, Quantity, Variable};
 
     use super::*;
 
@@ -127,6 +159,32 @@ mod tests {
         assert_eq!(table.columns, [[0.0, 1.0], [2.0, 2.0], [5.0, 6.0]]);
         assert_eq!(missing, [save(None, "v(nope)")]);
         assert!(!table.complete, "a partial table stays partial");
+    }
+
+    #[test]
+    fn columns_move_out_of_a_table_that_is_given_away() {
+        let whole = table(false);
+        let place = whole.columns[2].as_ptr();
+        let saves = [save(None, "v(b)"), save(None, "v(nope)")];
+        let expected = select(&whole, &saves).unwrap();
+        let selection = select_from(whole, &saves).unwrap();
+        assert_eq!(selection, expected);
+        assert_eq!(selection.table.columns[1].as_ptr(), place, "the column was copied");
+    }
+
+    #[test]
+    fn a_table_that_is_given_away_gives_the_same_selection() {
+        let lists: [&[&str]; 6] =
+            [&[], &["all"], &["b", "time", "a"], &["v(a,b)", "a"], &["v(a,0)", "a"], &["nope"]];
+        let mut opened = table(false);
+        opened.openings.set(2, 0.5, true);
+        for table in [table(false), table(true), opened] {
+            for names in lists {
+                let saves: Vec<Save> = names.iter().map(|name| save(None, name)).collect();
+                let expected = select(&table, &saves).unwrap();
+                assert_eq!(select_from(table.clone(), &saves).unwrap(), expected, "{names:?}");
+            }
+        }
     }
 
     #[test]
