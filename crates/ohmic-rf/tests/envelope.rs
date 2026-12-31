@@ -367,8 +367,12 @@ fn sources_beside_the_carrier_are_refused() {
 
 /// Whether there is a warning that the results are too far apart, and the mean power.
 fn is_coarse(source: &str, step: &str) -> (bool, f64) {
+    is_coarse_until("20u", source, step)
+}
+
+fn is_coarse_until(stop: &str, source: &str, step: &str) -> (bool, f64) {
     let netlist = format!(
-        "coarse\n{source}\nR1 a 0 50\n.env tones=1g nharms=1 env_step={step} env_stop=20u out=a \
+        "coarse\n{source}\nR1 a 0 50\n.env tones=1g nharms=1 env_step={step} env_stop={stop} out=a \
          window=rect\n.end\n"
     );
     let (circuit, request) = compile(&netlist);
@@ -404,6 +408,9 @@ fn results_too_far_apart_for_the_signal_give_a_warning() {
         assert!(coarse, "{phase}: {power}");
         assert!(!is_coarse(&slow(phase), "0.45u").0, "{phase}");
     }
+    // Three results on a slow wave go up and down once, which is no such signal.
+    let slow = "Vm m 0 sin(0 1 0.25meg)\nB1 a 0 v=(10+v(m))*cos(2*pi*1g*time)";
+    assert!(!is_coarse_until("2u", slow, "1u").0);
     // A burst that no result shows.
     let burst = "Vg g 0 pulse(0 1 5.1u 1n 1n 50n 1)\nB1 a 0 v=v(g)*cos(2*pi*1g*time)";
     assert!(is_coarse(burst, "0.5u").0);

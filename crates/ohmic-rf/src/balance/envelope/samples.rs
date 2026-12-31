@@ -20,6 +20,7 @@ const POWER: [f64; 2] = [0.5, 0.05];
 /// The mean square of the change from one result to the next, as a ratio to that of the movement of
 /// the results. It is 4 if they lie on alternate sides, as those of a sine with two in each period,
 /// whose power then depends on the phase. With 2.1 in each period it is 3.98, for bits it is 2.
+/// Two steps, which can go up and down on any wave, say nothing.
 const ALTERNATES: f64 = 3.99;
 /// Movements below this many times the tolerance of the steps do not count.
 const NOTICEABLE: f64 = 10.0;
@@ -161,7 +162,7 @@ impl Samples {
             let least = NOTICEABLE * tolerances.of_unknown(info, **size);
             let error = (held - square).abs();
             moved > least * least
-                && (sums.alternates(self.time, least)
+                && (self.time > 2.5 * self.step && sums.alternates(self.time, least)
                     || distance > LOST * LOST * moved
                     || error > f64::max(POWER[0] * moved, POWER[1] * square))
         });
