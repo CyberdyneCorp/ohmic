@@ -393,6 +393,17 @@ fn results_too_far_apart_for_the_signal_give_a_warning() {
         assert!(is_coarse(both_sidebands, step).0, "{step}");
     }
     assert!(is_coarse("V1 a 0 am(0 1 0.05 1meg 1g)", "2u").0);
+    // With two results in each period the power depends on the phase of the signal.
+    let slow = |phase: u32| {
+        format!(
+            "Vm m 0 sin(0 1 1meg 0 0 {phase})\nVk k 0 1\nB1 a 0 v=(v(k)+v(m))*cos(2*pi*1g*time)"
+        )
+    };
+    for phase in [31, 40, 45, 59] {
+        let (coarse, power) = is_coarse(&slow(phase), "0.5u");
+        assert!(coarse, "{phase}: {power}");
+        assert!(!is_coarse(&slow(phase), "0.45u").0, "{phase}");
+    }
     // A burst that no result shows.
     let burst = "Vg g 0 pulse(0 1 5.1u 1n 1n 50n 1)\nB1 a 0 v=v(g)*cos(2*pi*1g*time)";
     assert!(is_coarse(burst, "0.5u").0);

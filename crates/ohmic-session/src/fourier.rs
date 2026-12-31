@@ -53,7 +53,7 @@ impl Session {
                 "a period of {} Hz has only {points} time points, too few for {} harmonics",
                 four.frequency, options.harmonics
             );
-            let step = 1.0 / (200.0 * four.frequency);
+            let step = 1.0 / (options.points_per_period as f64 * four.frequency);
             let help = format!("give `.tran` a longest step of {step:.3e} s as its fourth number");
             Some(Diagnostic::warning(FEW_POINTS, message, four.span).with_help(help))
         };

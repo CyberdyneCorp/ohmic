@@ -644,7 +644,15 @@ fn a_load_pull_warns_of_supplies_that_do_not_count() {
             compiled.diagnostics.iter().filter(|found| found.code == code::POWER_LEFT_OUT);
         messages.map(|found| found.message.clone()).collect::<Vec<_>>()
     };
-    assert!(left_out("I1 0 g 0 sin(0 1m 1k)").is_empty());
+    let without =
+        ["0 sin(0 1m 1k)", "pulse(-1m 3m 0 1u 1u 249u 1m)", "pwl(0 1m 0.5m -1m 1m 1m) r=0"];
+    for source in without {
+        assert!(left_out(&format!("I1 0 g {source}")).is_empty(), "{source}");
+    }
+    for source in ["pulse(-1m 1m 0 1u 1u 200u 1m)", "pwl(0 1m 1m 1m)", "pwl(0 0 0.5m 2m 1m 0) r=0"]
+    {
+        assert_eq!(left_out(&format!("I1 0 g {source}")).len(), 1, "{source}");
+    }
     let found = left_out("I1 0 g 1m\nV3 h 0 dc 2 portnum 3\nR4 h 0 1");
     assert_eq!(found.len(), 1);
     assert!(found[0].ends_with("the direct current of `i1`, `v3` gives"), "{found:?}");

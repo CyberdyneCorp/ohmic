@@ -647,7 +647,7 @@ and `_x`. `_edge` is 1 if the best place is at the end of the grid, so that ther
 - Every point starts from its nearest neighbour closer to a match, and from places in between if that is too far. Points without a
   solution are left out and named in a warning; their numbers are missing in `point`, and `failed` counts them.
 - Points are solved on several cores, with the same digits for any number of them.
-- Only the source port counts for `pavs`, `pin` and the gains. Another source with the same frequency or that of `f2`, in series with the port or
+- Only the source port counts for `pavs`, `pin` and the gains. Another source with the same frequency or that of `f2`, or a multiple of them, in series with the port or
   elsewhere, gives power too, so that they are wrong. A warning names it; leave it out.
 - `pwr` of a port is a peak power, as in ngspice. `pavs` is the mean, half of that.
 - A negative `pin` means that the circuit sends power back. It may then oscillate with another source, `power_gain` has no value, and

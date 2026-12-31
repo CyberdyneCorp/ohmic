@@ -17,6 +17,10 @@ const LOST: f64 = 0.45;
 /// The error that the mean square of the results may have, as a share of the square of the movement
 /// and as one of the whole. A signal that is switched on has no more than the first.
 const POWER: [f64; 2] = [0.5, 0.05];
+/// The mean square of the change from one result to the next, as a ratio to that of the movement of
+/// the results. It is 4 if they lie on alternate sides, as those of a sine with two in each period,
+/// whose power then depends on the phase. With 2.1 in each period it is 3.98, for bits it is 2.
+const ALTERNATES: f64 = 3.99;
 /// Movements below this many times the tolerance of the steps do not count.
 const NOTICEABLE: f64 = 10.0;
 
@@ -32,6 +36,19 @@ struct Sums {
     held: f64,
     /// The square of the distance from what the results show.
     distance: f64,
+    /// The results at both ends of each interval, their squares and those of the change.
+    ends: Complex64,
+    end_squares: f64,
+    changes: f64,
+}
+
+impl Sums {
+    /// Whether the results lie on alternate sides of their mean, over the time `time`, and are at
+    /// least `least` away.
+    fn alternates(&self, time: f64, least: f64) -> bool {
+        let moved = self.end_squares / time - (self.ends / time).norm_sqr();
+        moved > least * least && self.changes / time > ALTERNATES * moved
+    }
 }
 
 /// Follows the envelopes of one product between the results.
@@ -105,8 +122,12 @@ impl Samples {
         let inside: Vec<&Point> =
             std::iter::once(&near[edge]).chain(inside).chain([&near[edge + 1]]).collect();
         self.sums.resize(near[0].1.len(), Sums::default());
-        for (sums, value) in self.sums.iter_mut().zip(results[0]) {
-            sums.held += (end - begin) * value.norm_sqr();
+        let step = end - begin;
+        for (sums, (value, next)) in self.sums.iter_mut().zip(results[0].iter().zip(results[1])) {
+            sums.held += step * value.norm_sqr();
+            sums.ends += 0.5 * step * (value + next);
+            sums.end_squares += 0.5 * step * (value.norm_sqr() + next.norm_sqr());
+            sums.changes += step * (next - value).norm_sqr();
         }
         for (at, (time, values)) in inside.iter().enumerate() {
             let before = inside[at.saturating_sub(1)].0;
@@ -140,7 +161,8 @@ impl Samples {
             let least = NOTICEABLE * tolerances.of_unknown(info, **size);
             let error = (held - square).abs();
             moved > least * least
-                && (distance > LOST * LOST * moved
+                && (sums.alternates(self.time, least)
+                    || distance > LOST * LOST * moved
                     || error > f64::max(POWER[0] * moved, POWER[1] * square))
         });
         found.map(|((info, _), _)| info.name.clone())

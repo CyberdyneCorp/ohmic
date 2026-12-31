@@ -160,6 +160,17 @@ fn harmonics_of_a_coarse_waveform_give_a_warning() {
     };
     assert_eq!(codes("0.1m"), ["W0902"]);
     assert!(codes("5u").is_empty());
+    // What the help says is enough, also for many harmonics.
+    let of = |step: &str| {
+        let text = format!(
+            "sine\n.options dialect=ltspice\nV1 out 0 sin(0 1 1k)\nR1 out 0 1\n.tran 5u 10m 0 {step}\n.four 1k 100 v(out)\n"
+        );
+        run_all(&text).remove(0).diagnostics
+    };
+    let found = of("5u");
+    let help = found[0].help.as_ref().unwrap();
+    let step = help.split(' ').find(|word| word.contains("e-6")).unwrap();
+    assert!(of(step).is_empty(), "{help}");
 }
 
 /// With order 3 the resonator of 1 V grew to 5e15 V, with order 6 the steps became too short, and

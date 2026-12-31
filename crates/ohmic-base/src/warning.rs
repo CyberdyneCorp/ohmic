@@ -310,8 +310,9 @@ impl fmt::Display for SimWarning {
                 }
                 write!(
                     f,
-                    "has a frequency of the port `{port}`. Its power is not part of `pavs`, so the \
-                     gains and `pae` are wrong; leave it out. With `f2` the port sends both tones"
+                    "has a frequency of the port `{port}` or a multiple of it. Its power is not part \
+                     of `pavs`, so the gains and `pae` are wrong; leave it out. With `f2` the port \
+                     sends both tones"
                 )
             }
             Self::LeftOut { points, others } => {

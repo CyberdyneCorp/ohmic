@@ -502,10 +502,33 @@ impl Elaborator {
 fn has_constant_part(source: &SourceSpec) -> bool {
     let value = match &source.waveform {
         Some(Waveform::Sin { vo, .. } | Waveform::Sffm { vo, .. } | Waveform::Am { vo, .. }) => *vo,
-        Some(Waveform::Pulse { v1, v2, .. }) => v1 + v2,
+        Some(Waveform::Pulse { v1, v2, tr, tf, pw, per, .. }) => {
+            v1 + (v2 - v1) * (pw + 0.5 * (tr + tf)) / per
+        }
+        Some(Waveform::Pwl { points, repeat, .. }) => mean_of_lines(points, *repeat),
         _ => source.dc.unwrap_or(0.0),
     };
-    value != 0.0
+    value.abs() > ROUNDING * largest_value(source)
+}
+
+/// The mean of straight lines from the time `repeat` on, or their last value if they do not repeat.
+fn mean_of_lines(points: &[(f64, f64)], repeat: Option<f64>) -> f64 {
+    let Some((end, last)) = points.last().copied() else { return 0.0 };
+    let Some(start) = repeat.filter(|start| *start < end) else { return last };
+    let parts = points.windows(2).filter(|pair| pair[0].0 >= start);
+    parts.map(|pair| 0.5 * (pair[0].1 + pair[1].1) * (pair[1].0 - pair[0].0)).sum::<f64>()
+        / (end - start)
+}
+
+/// The size of a waveform, beside which its mean may be nothing but rounding.
+fn largest_value(source: &SourceSpec) -> f64 {
+    match &source.waveform {
+        Some(Waveform::Pulse { v1, v2, .. }) => v1.abs().max(v2.abs()),
+        Some(Waveform::Pwl { points, .. }) => {
+            points.iter().fold(0.0, |largest, point| point.1.abs().max(largest))
+        }
+        _ => 0.0,
+    }
 }
 
 /// A few names, and how many more there are.

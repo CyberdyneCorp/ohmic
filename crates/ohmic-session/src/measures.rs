@@ -66,8 +66,8 @@ fn names<'a>(deck: &'a Deck, parameters: &'a HashMap<String, f64>) -> Names<'a> 
 
 impl Session {
     /// Evaluates the `.meas` statements that apply to the tables of one
-    /// analysis, and reports malformed ones and `.four` with too few time points. Partial tables are left out,
-    /// because events late in a waveform are missing from them.
+    /// analysis, and reports malformed ones and `.four` with too few time points. Partial tables
+    /// are left out, because events late in a waveform are missing from them.
     ///
     /// The totals of `.noise` are single values, so they are known by name:
     /// `.meas noise snr param='1/onoise_total'`.
