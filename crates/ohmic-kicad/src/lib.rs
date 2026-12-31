@@ -32,7 +32,7 @@ use ohmic_base::{Diagnostic, Dialect, SourceId, Span};
 pub use crate::report::Files;
 
 use crate::hierarchy::{Instance, Library};
-use crate::nets::{Doubt, DoubtKind, Finding, Nets, Wired};
+use crate::nets::{Doubt, DoubtKind, Finding, Names, Nets, Wired};
 use crate::project::Project;
 use crate::report::Reports;
 use crate::statement::Meaning;
@@ -127,20 +127,33 @@ pub struct Net {
     pub pins: Vec<(String, String)>,
 }
 
+/// All that a drawing connects.
+#[derive(Clone, Debug, Default)]
+pub struct Connections {
+    /// The nets, in the order of their names.
+    pub nets: Vec<Net>,
+    /// The files of the drawing. The first one has the [`SourceId`] 1 in the diagnostics.
+    pub files: Vec<(PathBuf, String)>,
+    /// Where `KiCad` may connect something else, and what is odd.
+    pub diagnostics: Vec<Diagnostic>,
+}
+
 /// The nets of a drawing with all its symbols, also those without a model.
 ///
 /// # Errors
 ///
 /// Returns the files and what is wrong with them if the drawing cannot be read as a whole.
-pub fn nets(path: &Path, text: String, files: &dyn Files) -> Result<Vec<Net>, Box<Netlist>> {
+pub fn nets(path: &Path, text: String, files: &dyn Files) -> Result<Connections, Box<Netlist>> {
     let mut reader = Reader::new(path, text, files);
     let is_error = |found: &Diagnostic| found.severity == ohmic_base::Severity::Error;
     if reader.reports.list.iter().any(is_error) {
         let Reports { files, list, .. } = reader.reports;
         return Err(Box::new(Netlist { files, diagnostics: list, ..Netlist::default() }));
     }
-    let names = std::mem::take(&mut reader.nets).finish();
-    Ok(symbols::nets(&reader.instances, &reader.wired, &names))
+    let names = reader.names();
+    let nets = symbols::nets(&reader.instances, &reader.wired, &names);
+    let Reports { files, list, .. } = reader.reports;
+    Ok(Connections { nets, files, diagnostics: list })
 }
 
 /// The files that the sheets in a drawing name, such as `power.kicad_sch`. A text that is no
@@ -262,8 +275,7 @@ impl Reader {
     ) {
         self.findings();
         let folder = path.parent().unwrap_or(Path::new("")).to_owned();
-        let names = std::mem::take(&mut self.nets).finish();
-        self.doubts(&names.doubts);
+        let names = self.names();
         let mut libraries = library::Folder::new(files, folder.clone(), is_absolute);
         let parts = symbols::parts(
             &self.instances,
@@ -303,10 +315,18 @@ impl Reader {
         }
     }
 
+    /// The nets of all nodes, with a report of what `KiCad` may connect in another way.
+    fn names(&mut self) -> Names {
+        let names = std::mem::take(&mut self.nets).finish();
+        self.doubts(&names.doubts);
+        names
+    }
+
     /// Reports nets with two names that KiCad may connect in another way.
     fn doubts(&mut self, doubts: &[Doubt]) {
         for Doubt { sheet, place, net, other, kind } in doubts {
             let instance = &self.instances[*sheet];
+            let (path, span) = (&instance.path, Reports::span(instance.file, place));
             let consequence = match kind {
                 DoubtKind::Pin => {
                     "KiCad may also connect the pin of a sheet with this name there; the simulation does not"
@@ -317,13 +337,24 @@ impl Reader {
                 DoubtKind::Division => {
                     "KiCad may leave apart what only this second name connects; the simulation connects it"
                 }
+                DoubtKind::Bus => {
+                    "KiCad may leave apart what a bus connects with it; the simulation connects it"
+                }
+                DoubtKind::Overlap => {
+                    let message = format!(
+                        "the buses at the pins `{net}` and `{other}` on the sheet `{path}` have no \
+                         labels, but signals with the same names. KiCad may connect one of them to \
+                         the labels of the sheet; the simulation does not"
+                    );
+                    let found = Diagnostic::warning(code::TWO_NAMES, message, span);
+                    self.reports.push(found.with_help("give each bus a label"));
+                    continue;
+                }
             };
             let message = format!(
-                "the net `{net}` has the name `{other}` as well on the sheet `{}`. {consequence}",
-                instance.path
+                "the net `{net}` has the name `{other}` as well on the sheet `{path}`. {consequence}"
             );
-            let found =
-                Diagnostic::warning(code::TWO_NAMES, message, Reports::span(instance.file, place));
+            let found = Diagnostic::warning(code::TWO_NAMES, message, span);
             self.reports.push(found.with_help("give the net one name on all sheets"));
         }
     }

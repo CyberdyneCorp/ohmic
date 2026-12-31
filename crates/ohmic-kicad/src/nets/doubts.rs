@@ -30,16 +30,62 @@ pub(crate) enum DoubtKind {
     Global,
     /// It leaves out a connection through this name.
     Division,
+    /// It leaves out a connection through a bus.
+    Bus,
+    /// The names are those of two buses without labels that share signals. It connects the labels
+    /// of the sheet to one of them.
+    Overlap,
 }
 
 pub(super) fn find(
     sets: &mut Sets,
     uses: &[Use],
+    buses: [&[(usize, Node)]; 2],
     names: &HashMap<Node, (String, usize)>,
 ) -> Vec<Doubt> {
     let mut doubts = elsewhere(sets, uses, names);
     doubts.extend(shared(sets, uses, names));
+    doubts.extend(on_buses(sets, uses, buses, names));
     doubts
+}
+
+/// Second names of nets that go through the pin of a sheet in a bus, if they have a global name, or
+/// two names on one sheet that are signals of buses or go through another pin. A name for each
+/// sheet is no trouble.
+fn on_buses(
+    sets: &mut Sets,
+    uses: &[Use],
+    [through, signals]: [&[(usize, Node)]; 2],
+    names: &HashMap<Node, (String, usize)>,
+) -> Vec<Doubt> {
+    let mut suspects: HashSet<Node> = HashSet::new();
+    let mut signal: HashMap<(usize, Node), Node> = HashMap::new();
+    for (sheet, name) in signals {
+        let net = sets.root(*name);
+        if signal.entry((*sheet, net)).or_insert(*name) != name {
+            suspects.insert(net);
+        }
+    }
+    let pins = uses.iter().filter(|one| one.strength == Strength::SheetPin);
+    let on_pin: HashSet<Node> = pins.map(|one| sets.root(one.node)).collect();
+    let mut texts: HashMap<(usize, Node), &str> = HashMap::new();
+    for one in uses.iter().filter(|one| one.strength != Strength::SheetPin) {
+        let net = sets.root(one.node);
+        let is_second = *texts.entry((one.sheet, net)).or_insert(&one.text) != one.text;
+        if one.strength == Strength::Shared || is_second && on_pin.contains(&net) {
+            suspects.insert(net);
+        }
+    }
+    let through: HashSet<Node> = through.iter().map(|(_, name)| sets.root(*name)).collect();
+    let mut found = Vec::new();
+    for one in uses.iter().filter(|one| one.strength != Strength::SheetPin) {
+        let net = sets.root(one.node);
+        let is_other = names.get(&net).is_some_and(|(name, _)| !name.ends_with(&one.text));
+        if through.contains(&net) && is_other && suspects.remove(&net) {
+            found.push(doubt(one, net, names, DoubtKind::Bus));
+        }
+    }
+    found
 }
 
 fn doubt(found: &Use, net: Node, names: &HashMap<Node, (String, usize)>, kind: DoubtKind) -> Doubt {

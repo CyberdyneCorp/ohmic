@@ -42,6 +42,7 @@ the crates. All crates have the same version.
 - For programs in Rust: `AnalysisSpec` has the cases `Envelope`, `PeriodicAc` and `PeriodicTransfer`, `Waveform` the case `Modulated`, `PeriodicFailure` the cases `SignalTooFast` and `NoSmallSignal`, and `EvalContext` the field `slow_time`.
 - For programs in Rust: `Component` of `ohmic-ibis` has pairs of the type `Pair` and the field `joints`, `Model` the fields `resistance` and `difference`, `Buffers` the field `twin`, and `Nodes` the field `is_pair`.
 - For programs in Rust: `PullRequest` has `places` in place of `chart`, `first` and `second`, and its new field `second` is the second tone.
+- For programs in Rust: `nets` of `ohmic-kicad` returns `Connections`, which have the nets and the warnings.
 - For programs in Rust: `Options::max_order` is 1 or 2, `Options::HIGHEST_ORDER`.
 - For programs in Rust: `SimWarning` has the cases `CoarseEnvelope` and `BesidePort`.
 - Energies in Liberty files that depend on the state have no table for any state beside them. OpenSTA added it, which gave a flip-flop at rest with a running clock more than twice its power.
@@ -60,7 +61,8 @@ the crates. All crates have the same version.
 - `maxord` above 2 with `method=gear` counts as 2, with a warning. With the higher orders, circuits with little damping grew without limit, or ended with a time step that was too small.
 - `.env` warns when `env_step` is too long for the signal. Before, a carrier modulated by a sine of 1 MHz had nearly no power with a step of 2 us, without a word.
 - `.loadpull` warns when another source has a frequency of the source port. Its power counted as gain.
-- Schematics of KiCad get a warning about each net with two names that KiCad may connect in another way across sheets.
+- Schematics of KiCad get a warning about each net with two names that KiCad may connect in another way across sheets, also with `ohmic netlist --nets`.
+- In schematics of KiCad, two buses without labels at pins of the same name, such as those of a sheet that is used twice, were one bus. They are apart, as in KiCad.
 - `.loadpull` warns of current sources and ports whose direct current gives power that `pdc`, `efficiency` and `pae` leave out.
 - `.four` and `fourier` warn if a period has too few time points for the harmonics. Ten points of a pure sine gave a distortion of 1.2 % without a word.
 - Several rules in `connectrules` that fit the same place and say different things give a warning.

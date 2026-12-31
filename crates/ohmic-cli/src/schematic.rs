@@ -25,9 +25,13 @@ pub(crate) fn netlist(args: &NetlistArgs, console: &mut Console) -> Result<u8, F
     let text =
         text.map_err(|error| Failure::usage(format!("cannot read `{}`: {error}", path.display())))?;
     let made = if args.nets {
-        schematic::nets(path, decode(text), &context)
-            .map(|nets| listed(&nets))
-            .map_err(|failed| (failed.diagnostics, failed.files))
+        match schematic::nets(path, decode(text), &context) {
+            Ok(found) => {
+                show(&found.diagnostics, found.files, console);
+                Ok(listed(&found.nets))
+            }
+            Err(failed) => Err((failed.diagnostics, failed.files)),
+        }
     } else {
         let is_elsewhere =
             args.output.as_ref().is_some_and(|output| folder(output) != folder(path));

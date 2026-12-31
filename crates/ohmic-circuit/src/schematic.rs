@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use ohmic_kicad::Files;
-pub use ohmic_kicad::{Net, Netlist, Origin, is_schematic, sheet_files};
+pub use ohmic_kicad::{Connections, Net, Netlist, Origin, is_schematic, sheet_files};
 
 use crate::{LoadContext, SourceFile, decode};
 
@@ -41,7 +41,7 @@ pub fn netlist(path: &Path, text: String, context: &LoadContext, is_absolute: bo
 /// # Errors
 ///
 /// Returns what is wrong with a drawing that cannot be read as a whole.
-pub fn nets(path: &Path, text: String, context: &LoadContext) -> Result<Vec<Net>, Box<Netlist>> {
+pub fn nets(path: &Path, text: String, context: &LoadContext) -> Result<Connections, Box<Netlist>> {
     ohmic_kicad::nets(path, text, &Allowed(context))
 }
 

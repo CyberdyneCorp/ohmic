@@ -50,6 +50,19 @@ fn the_netlist_goes_to_the_output_or_a_file() {
     assert_eq!((code, output), (0, board("models.cir")));
     let (code, output, _) = ohmic(&folder, &["netlist", "--nets", "models.kicad_sch"]);
     assert_eq!((code, output), (0, board("models.nets")));
+    // Two buses that share a signal, of which KiCad connects one to the wires.
+    let pins = |name: &str| {
+        format!(
+            r#"(sheet (uuid "{name}") (property "Sheetname" "{name}") (property "Sheetfile" "b.kicad_sch")
+            (pin "{name}[0..1]" input (at 0 0 0)) (pin "{name}[1..2]" input (at 0 9 0)))"#
+        )
+    };
+    let drawing = |more: &str| format!(r#"(kicad_sch (version 20250114) (uuid "a") {more})"#);
+    std::fs::write(folder.join("a.kicad_sch"), drawing(&pins("d"))).unwrap();
+    std::fs::write(folder.join("b.kicad_sch"), drawing("")).unwrap();
+    let (code, _, messages) = ohmic(&folder, &["netlist", "--nets", "a.kicad_sch"]);
+    assert_eq!(code, 0, "{messages}");
+    assert!(messages.contains("W1504"), "{messages}");
 
     // In another folder, the netlist still finds its library.
     std::fs::create_dir_all(folder.join("out")).unwrap();
