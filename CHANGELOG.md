@@ -5,6 +5,14 @@ the crates. All crates have the same version.
 
 ## Unreleased
 
+### Added
+
+- An interface for C and C++: the crate `ohmic-capi` makes a shared and a static library, with `ohmic.h` for C99 and `ohmic.hpp` for C++20. It loads netlists and schematics of KiCad, runs
+  analyses and sweeps, gives results without copying their numbers, and runs a circuit step by step beside your program. CMake and pkg-config find it. It is built from source, and has been
+  tried on Linux only. See [the guide](docs/library/c.md).
+- For programs in Rust: `ohmic_session::select_from` keeps the saved signals of a table that it takes, and moves its columns. `select` copies them. `ohmic_results::kept_signals` says
+  which signals a `FilterSink` lets through. `ohmic_engine::uses_threads` says whether a circuit has enough slow transistors for several threads.
+
 ### Changed
 
 - Large circuits need less memory: 100,000 elements of a layout 144 MiB and not 225 MiB, about as much as in ngspice with KLU. See
@@ -12,11 +20,6 @@ the crates. All crates have the same version.
 - `ohmic run` with `.save` or `.print` needs no second copy of the columns that it writes.
 - For programs in Rust: `Deck::main` is a `MainElements`, whose `iter()` gives each `MainElement`, and not a `Vec`. `SourceFile::text` is an `Arc<str>` and not a `String`.
   In a syntax tree, `Arg::Group` holds a `Box`, `Arg::Assign` a `Box` with the name, and `Statement::Element` an `Arc`. `Arg::first_word` finds the word that an argument begins with.
-
-### Added
-
-- For programs in Rust: `ohmic_session::select_from` keeps the saved signals of a table that it takes, and moves its columns. `select` copies them. `ohmic_results::kept_signals` says
-  which signals a `FilterSink` lets through. `ohmic_engine::uses_threads` says whether a circuit has enough slow transistors for several threads.
 
 ## 0.3.0
 
