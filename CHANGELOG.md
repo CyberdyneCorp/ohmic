@@ -3,6 +3,17 @@
 Versions follow [semantic versioning](https://semver.org). Before 1.0 a change of the second number, as from 0.1 to 0.2, may break programs that use
 the crates. All crates have the same version.
 
+## Unreleased
+
+### Changed
+
+- Transistors in Verilog-A take about half the time in time steps. Those of large models also rest while their voltages hardly change, and use several threads in large circuits, like those of BSIM.
+  A counter in IHP SG13G2 takes less time than in ngspice, a fifth of that before. `.options bypass=0` evaluates every transistor each time. See [the measurements](docs/performance.md#the-same-counter-in-ihp-sg13g2)
+  and [what it changes](docs/guide/accuracy.md#transistors-at-rest).
+- No transistor rests after ten iterations of a time step, which helps difficult circuits to go on.
+- A model in Verilog-A that needs more than 65,536 values at a time is an error (`VA005`).
+- For programs in Rust: `DeviceBatch` has `at_once` and `record_some`, for batches that evaluate slow devices side by side, and `Record` has `begin` and `end`.
+
 ## 0.3.0
 
 For boards, chips and RF: schematics of KiCad without an export, differential pins of IBIS files, modulated signals and load-pull with two tones, and extracted

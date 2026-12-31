@@ -133,11 +133,12 @@ a slope that is not a number would appear where the plain derivative has a zero:
 on no unknown, whose other side may be undefined, and at functions that can be infinitely steep.
 
 **Programs** (`program`). What is fixed is calculated once per device and kept in a table. The rest becomes a list of
-steps on registers. A register holds one number for each of 8, 4 or 1 devices. What only one side of a choice needs
+steps on registers. A register holds one number for each of 16, 8, 4 or 1 devices. The memory of a program has the registers first and then the fixed numbers it needs, so that a step finds
+both in the same way, by positions of 16 bits. A model that needs more than 65,536 of them together is an error. Devices whose tables have the same bits share one, and stand beside each other. What only one side of a choice needs
 stands in a block that is skipped if no device takes that side; so a division behind a condition does no harm, as its
 result is not chosen. A loop whose end depends on the solution repeats until all lanes are done, at most 5 million
 calculations in all, and once a loop had no end, the other devices do not begin theirs. Steps are ordered so that equal operations follow each other, and a run of them is one instruction with
-a list of registers, which saves most of the time for choosing what to do. A product that only one sum uses becomes
+a list of registers, which saves most of the time for choosing what to do. A block behind a condition ends such a run, so one with little work is calculated in any case. A product that only one sum uses becomes
 part of that sum. There are separate programs for time steps, points at rest, noise, output variables and messages.
 All are plain data without pointers, so that machine code or a shader could be made of them.
 
@@ -272,10 +273,32 @@ The [guide](../../docs/guide/verilog-a.md#checked-models) has the comparison of 
 
 ## Speed
 
-The [guide](../../docs/guide/verilog-a.md#speed) compares the times with those of ngspice 47. The program of PSP103
-for time steps has about 3000 operations in 1250 instructions and takes 12 us for eight devices; that of BSIM4 takes
-4.7 us. In a chain of 1000 transistors with PSP103, three quarters of the time go into the program and an eighth into
-gathering voltages and adding to the matrix.
+The [guide](../../docs/guide/verilog-a.md#speed) compares the times with those of ngspice 47, and [the study](../../docs/performance.md#the-same-counter-in-ihp-sg13g2) shows where the time of a circuit
+goes. The program of PSP103 for time steps has about 6500 calculations in 1650 steps, 420 to 500 registers and 280 fixed numbers. It takes 190,000 clock cycles for 16 devices, 3 µs for each. To measure models without
+a circuit, with the size of their programs and the time to make them:
 
-Lanes of 16 gave the same time per device as 8. Loading one PSP103 transistor takes about 0.1 s, of which 20 ms are for the
-preprocessor and 50 to 70 ms for the graph and the programs of each variant.
+```sh
+OHMIC_VERILOGA_MODELS=folder cargo test --release -p ohmic-veriloga speed -- --ignored --nocapture
+```
+
+Loading one PSP103 transistor takes about 0.1 s, of which 20 ms are for the preprocessor and 50 to 70 ms for the graph and the programs of each variant.
+
+**Rest and threads.** A batch with programs of 1000 calculations or more takes part in what the engine does with the transistors of BSIM: they rest while their voltages hardly change, and
+many of them use several threads. The engine asks for the devices that are awake, and they run in lanes as always. What a lane calculates never depends on its neighbours, and the
+engine adds the results in one order, so the bits are the same for any number of threads. `device/variant.rs` decides whether a model may rest (`can_rest`).
+
+**Tried and dropped**, with the gain for PSP103:
+
+| Idea | Result |
+| --- | --- |
+| Functions of our own for `exp`, `ln` and `pow` on all lanes | 3 % faster, other last digits everywhere |
+| Fixed numbers of runs of a fixed length, for loops without a counter | No gain |
+| A memory of 65,536 places whatever the program needs, which saves the checks of positions | 4 % faster, 4 MB for each thread |
+| Positions of 32 bits | 10 % slower than 16 |
+| Other rules for the order of steps: the longest run first, or mixtures | 0 to 30 % slower |
+| The register that was free last, in place of the lowest | No difference |
+| One reciprocal for a quotient and its slopes, in place of several divisions | 2 % more calculations, no gain |
+| Skipping only blocks of two or five times the present size | The same within the noise |
+
+An instruction set beyond SSE2 needs `unsafe` or a build for one processor. In such a build the program was 7 % faster. Of the derivatives none is
+superfluous: 1364 values of PSP103 depend on three voltages, and 1247 on one.

@@ -296,8 +296,44 @@ Transistors at rest against `bypass=0`, the least time of 3 to 5 runs in turn, o
 What remains:
 
 - **With `.noise` in the same netlist** the nodes are there for `.tran`, too, and the 3 ns take 4.6 s (6.6 s before). Put the noise into a netlist of its own.
-- **The same counter in IHP SG13G2** has transistors of PSP103 in Verilog-A, which never rest. Its 3 ns take 3.9 s, as before, and 2.4 s in ngspice, where the model is compiled. Some 60 % of
-  this is the interpreter of Verilog-A.
+
+## The same counter in IHP SG13G2
+
+The transistors are 624 of PSP103 in Verilog-A, which Ohmic interprets and ngspice has as machine code from OpenVAF. The circuit has 2525 equations. Seconds for the
+analyses alone, on one core of a Core i9-12900H in turn, on a machine with much other work (load average 9 to 13), which makes all of them about twice as slow as on a quiet one:
+
+| | Before | `bypass=0` | Ohmic | ngspice 47, Sparse |
+| --- | ---: | ---: | ---: | ---: |
+| 3 ns, 622 steps, least of 7 runs | 7.3 s | 4.2 s | 1.7 s | 4.9 s |
+| the median | 9.1 s | 5.0 s | 1.8 s | 5.9 s |
+| 22 ns, 4560 steps, 2 runs, 1 of ngspice | 69 s, 70 s | 37 s, 50 s | 14 s, 19 s | 43 s |
+
+With hardly any other work the 3 ns took 3.9 s before and 2.5 s in ngspice.
+
+The programs of the model took 85 % of the time, adding their results 6 %, factoring and solving 5 %. An evaluation of eight transistors took 29 µs. What changed:
+
+- **Fixed numbers once.** Each transistor had a table of 1500 numbers of its own, though the 624 have only 14 different ones. Equal tables are now one, and equal transistors
+  stand side by side, so that the numbers lie ready when the next group comes.
+- **Fewer steps.** Choosing what to do next cost more than the arithmetic of a short step. Small blocks behind a condition are no longer skipped but calculated, which takes PSP103 from 2800 steps
+  to 1650. Signs move out of sums and products.
+- **16 devices at a time** instead of 8, where there are so many. That pays since the steps are few.
+- **Results** are gathered and added in one pass.
+- **Transistors at rest**, as for BSIM, and several threads for circuits with 200 busy ones or more.
+
+With `bypass=0` the voltages are within 0.3 µV of those before; only the order in which equal transistors add their currents differs. Those at rest change them by 0.1 µV more. The
+largest difference from ngspice over the 22 ns is 0.12 mV of 1.2 V, as before.
+
+Rings of five inverters, 60 beside each other, in which every transistor switches all the time, for 1 ns, median of 5 runs in turn. This is the worst case for transistors at rest:
+
+| Model | Before | `bypass=0` | Ohmic |
+| --- | ---: | ---: | ---: |
+| PSP103 | 4.5 s | 3.2 s | 2.3 s |
+| PSP104 | 4.5 s | 2.7 s | 2.1 s |
+| BSIM-CMG | 3.0 s | 1.8 s | 1.2 s |
+| BSIM-SOI 4.7 | 2.3 s | 1.5 s | 1.4 s |
+| L-UTSOI | 11.2 s | 7.1 s | 3.2 s |
+
+With 80 transistors instead of 600 the gain from resting is between nothing and a half. The [guide](guide/verilog-a.md#speed) has chains of inverters beside ngspice.
 
 ## Parasitics of a layout
 
