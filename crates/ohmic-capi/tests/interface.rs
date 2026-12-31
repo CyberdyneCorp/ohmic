@@ -139,7 +139,7 @@ fn values_inside_devices_are_computed_once() {
 }
 
 #[test]
-fn measurements_and_harmonics() {
+fn measurements_have_a_value_or_a_reason() {
     let expected = in_rust(PULSE).remove(0).analyses.remove(0);
     let circuit = load(PULSE);
     let results = run(circuit, Some("tran"));
@@ -173,7 +173,16 @@ fn measurements_and_harmonics() {
     let said = messages(ohmic_results_messages(results));
     assert_eq!(said.len(), 1, "{said:?}");
     assert!(said[0].starts_with("warning: tran: measurement `never`: "), "{said:?}");
+    ohmic_results_free(results);
+    ohmic_circuit_free(circuit);
+}
 
+#[test]
+fn harmonics_are_those_of_rust() {
+    let expected = in_rust(PULSE).remove(0).analyses.remove(0);
+    let circuit = load(PULSE);
+    let results = run(circuit, Some("tran"));
+    let tran = analysis(results, 0, "tran");
     let known = expected.fourier[0].result.as_ref().unwrap();
     assert_eq!(ohmic_analysis_fourier_count(tran), 1);
     assert_eq!(text(ohmic_analysis_fourier_signal(tran, 0)), "v(out)");
