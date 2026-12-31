@@ -7,13 +7,14 @@
 
 mod figures;
 mod report;
+mod samples;
 mod steps;
 
 use num_complex::Complex64;
-use ohmic_base::{PeriodicFailure, PeriodicSize, SimError, SimResult};
+use ohmic_base::{PeriodicFailure, PeriodicSize, SimError, SimResult, SimWarning};
 use ohmic_device::{Circuit, EnvelopeRequest};
 use ohmic_engine::toolkit::is_recoverable;
-use ohmic_results::Run;
+use ohmic_results::{Observer, Run};
 
 use super::accuracy::Accuracy;
 use super::drives::Drives;
@@ -26,6 +27,7 @@ use crate::settings::{MOST_VALUES, check_storage, prepare};
 use crate::spectrum::{Grid, Product};
 
 pub use figures::{Channels, Quality};
+use samples::Samples;
 use steps::Stepper;
 
 /// The time of the first steady state, as a share of a step.
@@ -120,11 +122,15 @@ pub fn solve(
         balance.linearised.harmonics.keep_apart();
         first = drive(&mut balance, rest, &mut stage);
     }
-    let mut stepper = Stepper::new(&mut balance, signals, periods, request.step);
-    let (results, last) = stepper.follow(first?, count, &mut stage)?;
-    let steps = stepper.steps;
-    drop(stepper);
     let products = balance.grid.products().to_vec();
+    let product = products.iter().position(|&product| product == request.product).unwrap_or(1);
+    let samples = Samples::new(product, 2 * products.len() - 1, [request.step, request.from]);
+    let mut stepper = Stepper::new(&mut balance, signals, periods, request.step, samples);
+    let (results, last) = stepper.follow(first?, count, &mut stage)?;
+    let (steps, samples, sizes) = (stepper.steps, stepper.samples, stepper.sizes);
+    if let Some(unknown) = samples.lost(balance.circuit.circuit(), &sizes) {
+        stage.warning(&SimWarning::CoarseEnvelope { unknown });
+    }
     let mut found = Envelopes {
         frequencies: products.iter().map(|&product| balance.grid.frequency(product)).collect(),
         amplitudes: results.iter().map(|result| amplitudes(result, products.len())).collect(),

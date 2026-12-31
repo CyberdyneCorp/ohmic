@@ -10,9 +10,9 @@ use std::f64::consts::{PI, TAU};
 
 use common::unknown;
 use num_complex::Complex64;
-use ohmic_base::{CancelToken, PeriodicFailure, SimError, SimResult};
+use ohmic_base::{CancelToken, PeriodicFailure, SimError, SimResult, SimWarning};
 use ohmic_device::{AnalysisSpec, Circuit, EnvelopeRequest};
-use ohmic_results::{MemorySink, Run, Silent, Table};
+use ohmic_results::{MemorySink, Run, Silent, Table, Warnings};
 use ohmic_rf::balance::envelope::{Envelopes, solve};
 
 fn compile(netlist: &str) -> (Circuit, EnvelopeRequest) {
@@ -363,4 +363,49 @@ fn sources_beside_the_carrier_are_refused() {
         assert!(matches!(found, PeriodicFailure::SignalTooFast { .. }), "{source}: {found:?}");
     }
     assert_eq!(failure(&deck("I1 0 a sin(0 1m 1meg)")), PeriodicFailure::NoSource);
+}
+
+/// Whether there is a warning that the results are too far apart, and the mean power.
+fn is_coarse(source: &str, step: &str) -> (bool, f64) {
+    let netlist = format!(
+        "coarse\n{source}\nR1 a 0 50\n.env tones=1g nharms=1 env_step={step} env_stop=20u out=a \
+         window=rect\n.end\n"
+    );
+    let (circuit, request) = compile(&netlist);
+    let (mut sink, cancel) = (MemorySink::default(), CancelToken::default());
+    let mut heard = Warnings::default();
+    let mut run = Run { sink: &mut sink, observer: &mut heard, cancel: &cancel };
+    ohmic_rf::run(&circuit, &AnalysisSpec::Envelope(request), &mut run).unwrap();
+    let coarse = |found: &SimWarning| matches!(found, SimWarning::CoarseEnvelope { .. });
+    (heard.0.iter().any(coarse), value(&sink.into_tables()[3], "pout"))
+}
+
+/// Between results two periods of the signal apart, all of it is lost: a carrier with 5 mW seems to
+/// have none.
+#[test]
+fn results_too_far_apart_for_the_signal_give_a_warning() {
+    let both_sidebands = "V1 a 0 am(0 0 1 1meg 1g)";
+    for step in ["0.1u", "0.25u", "0.4u"] {
+        let (coarse, power) = is_coarse(both_sidebands, step);
+        assert!(!coarse && (power / 5e-3 - 1.0).abs() < 1e-3, "{step}: {power}");
+    }
+    for step in ["0.5u", "0.7u", "1u", "1.3u", "2u"] {
+        assert!(is_coarse(both_sidebands, step).0, "{step}");
+    }
+    assert!(is_coarse("V1 a 0 am(0 1 0.05 1meg 1g)", "2u").0);
+    // A burst that no result shows.
+    let burst = "Vg g 0 pulse(0 1 5.1u 1n 1n 50n 1)\nB1 a 0 v=v(g)*cos(2*pi*1g*time)";
+    assert!(is_coarse(burst, "0.5u").0);
+}
+
+/// A signal that jumps now and then is not fast.
+#[test]
+fn a_jump_between_two_results_gives_no_warning() {
+    for start in ["0.02u", "7.3u"] {
+        let gate =
+            format!("Vg g 0 pulse(0 1 {start} 1n 1n 5u 10u)\nB1 a 0 v=v(g)*cos(2*pi*1g*time)");
+        assert!(!is_coarse(&gate, "0.5u").0, "{start}");
+    }
+    let bits = "V1 a 0 vmrf(amp=1 freq=1g mod=qpsk rate=1meg bitstream=prbs7)";
+    assert!(!is_coarse(bits, "0.25u").0);
 }

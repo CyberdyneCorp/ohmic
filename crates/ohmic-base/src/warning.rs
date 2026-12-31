@@ -82,6 +82,11 @@ pub enum SimWarning {
         /// The device, the time and the limit.
         message: String,
     },
+    /// The results of `.env` are too far apart for what an envelope does between them.
+    CoarseEnvelope {
+        /// The unknown that loses most.
+        unknown: String,
+    },
     /// Harmonic balance is not exact enough.
     Balance {
         /// The unknown with the largest error.
@@ -211,6 +216,11 @@ impl fmt::Display for SimWarning {
                 f,
                 "the source that acts on `{unknown}` changes again after the period analysed; the \
                  result holds until then"
+            ),
+            Self::CoarseEnvelope { unknown } => write!(
+                f,
+                "the envelope of `{unknown}` changes faster than its results show, which are \
+                 `env_step` apart: its spectrum and the powers are wrong; take a shorter `env_step`"
             ),
             Self::Violation { message } => f.write_str(message),
             Self::Balance { unknown, lack } => lack.describe(unknown, f),

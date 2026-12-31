@@ -553,7 +553,8 @@ There are four tables. An amplitude is a complex number `a`, and the voltage is 
   with a roll-off of 0.1. A short part of the signal has wide lines, which add to this: with only 64 symbols they lie at about -45 dB. Follow more symbols, or use `window=rect`
   from `from` to `env_stop` over whole periods of the bits.
 - Everything but the envelopes themselves comes from the results, `env_step` apart. What changes faster than `1/(2 env_step)` shows at a wrong frequency and in `pout`, so
-  take at least two steps for each period of the fastest signal, and four for each symbol.
+  take more than two steps for each period of the fastest signal, and four for each symbol. A warning tells when the results miss much of what an envelope does,
+  as a sine does with two steps in each period or fewer.
 - The time steps have the relative tolerance `reltol`, and the spectrum lies above an error of about that size. For neighbours below -60 dB, use a smaller one.
 - The first state is the steady one with the signals as they are at time zero.
 - A source that follows none of the `tones` and changes much within a period of the carrier is an error, as are circuits that oscillate by themselves, transmission lines, `trnoise`,
