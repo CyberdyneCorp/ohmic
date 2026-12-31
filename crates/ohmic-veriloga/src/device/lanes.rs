@@ -22,7 +22,10 @@ pub(super) struct Group {
     pub(super) variant: Arc<Variant>,
     /// Fixed numbers. Equal devices, of which a chip has many, share a table.
     tables: Vec<Vec<f64>>,
+    /// In the order of the netlist, in which they write their messages.
     pub(super) members: Vec<Member>,
+    /// The same with equal devices next to each other, so that most lanes have one table.
+    pub(super) by_table: Vec<Member>,
 }
 
 /// A device of a group.
@@ -76,7 +79,8 @@ impl Sorter {
         let known = self.groups.iter().position(|group| Arc::ptr_eq(&group.variant, &variant));
         let place = known.unwrap_or(self.groups.len());
         if known.is_none() {
-            self.groups.push(Group { variant, tables: Vec::new(), members: Vec::new() });
+            let (tables, members, by_table) = Default::default();
+            self.groups.push(Group { variant, tables, members, by_table });
         }
         let group = &mut self.groups[place];
         let bits = table.iter().map(|value| value.to_bits()).collect();
@@ -87,11 +91,11 @@ impl Sorter {
         group.members.push(Member { device, table });
     }
 
-    /// All groups, in the order of their first devices. Equal devices follow each other, so
-    /// that most lanes have one table.
+    /// All groups, in the order of their first devices.
     pub(super) fn groups(mut self) -> Vec<Group> {
         for group in &mut self.groups {
-            group.members.sort_by_key(|member| member.table);
+            group.by_table.clone_from(&group.members);
+            group.by_table.sort_by_key(|member| member.table);
         }
         self.groups
     }
@@ -108,6 +112,11 @@ impl Group {
     /// The member that stands for a device of the batch.
     pub(super) fn find(&self, device: usize) -> Option<&Member> {
         self.members.iter().find(|member| member.device == device)
+    }
+
+    /// Only this device, if it is one of the group.
+    pub(super) fn only(&self, device: usize) -> &[Member] {
+        self.find(device).map(std::slice::from_ref).unwrap_or_default()
     }
 
     /// Runs a program for some members. `take` gets the position of each device and its

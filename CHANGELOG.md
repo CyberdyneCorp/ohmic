@@ -12,6 +12,7 @@ the crates. All crates have the same version.
   and [what it changes](docs/guide/accuracy.md#transistors-at-rest).
 - No transistor rests after ten iterations of a time step, which helps difficult circuits to go on.
 - A model in Verilog-A that needs more than 65,536 values at a time is an error (`VA005`).
+- `snload` does not read files that version 0.3.0 wrote with `snsave`, since devices compute other last digits now.
 - For programs in Rust: `DeviceBatch` has `at_once` and `record_some`, for batches that evaluate slow devices side by side, and `Record` has `begin` and `end`.
 
 ## 0.3.0

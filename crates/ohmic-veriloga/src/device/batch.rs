@@ -13,7 +13,7 @@ use ohmic_models::kit::{CELSIUS, device_error};
 
 use super::Variant;
 use super::instance::Instance;
-use super::lanes::{Group, LANES, Purpose, Sorter};
+use super::lanes::{Group, LANES, Member, Purpose, Sorter};
 use super::model::{Card, Model};
 use super::names::Named;
 use super::recall::Recorder;
@@ -74,21 +74,18 @@ impl ModelBatch {
         Ok(Self { model, options: options.clone(), instances, groups: sorter.groups() })
     }
 
-    /// Runs a program of every group for all devices, or for one.
+    /// Runs a program of every group for some of its members.
     pub(super) fn run(
         &self,
-        only: Option<usize>,
+        members: impl Fn(&Group) -> &[Member],
         (cx, purpose): (&EvalContext<'_>, Purpose),
         choose: impl Fn(&Variant) -> &crate::program::Program,
         mut take: impl FnMut(&Variant, &Instance, &mut [f64]),
     ) {
         for group in &self.groups {
-            let members = match only {
-                None => &group.members[..],
-                Some(device) => group.find(device).map(std::slice::from_ref).unwrap_or_default(),
-            };
+            let devices = (&self.instances[..], members(group));
             let program = choose(&group.variant);
-            group.run(program, (&self.instances, members), (cx, purpose), &mut |index, results| {
+            group.run(program, devices, (cx, purpose), &mut |index, results| {
                 take(&group.variant, &self.instances[index], results);
             });
         }
@@ -96,7 +93,7 @@ impl ModelBatch {
 
     fn evaluate(&self, only: Option<usize>, cx: &EvalContext<'_>, out: &mut Stamps<'_>) {
         self.run(
-            only,
+            |group| only.map_or(&group.by_table, |device| group.only(device)),
             (cx, Purpose::of_equations(cx)),
             |variant| variant.equations(cx),
             |variant, instance, results| stamp(variant, instance, cx.at_rest, results, out),
@@ -145,7 +142,7 @@ impl ModelBatch {
         let purpose = Purpose { is_noise: true, ..Purpose::default() };
         let module = self.model.module();
         self.run(
-            None,
+            |group| &group.members,
             (cx, purpose),
             |variant| &variant.noise,
             |variant, instance, results| {
@@ -220,7 +217,7 @@ impl ModelBatch {
                 }
                 let mut value = None;
                 self.run(
-                    Some(index),
+                    |group| group.only(index),
                     (cx, Purpose::default()),
                     |variant| &variant.outputs,
                     |_, _, results| value = Some(results[place]),
@@ -371,7 +368,7 @@ impl DeviceBatch for ModelBatch {
         if self.groups.iter().all(is_slow) { self.instances.len() } else { 0 }
     }
 
-    /// The devices count in the order of their groups, in which [`eval`](Self::eval) adds them.
+    /// The devices count in the order of [`Group::by_table`], in which [`eval`](Self::eval) adds them.
     fn record(&self, index: usize, cx: &EvalContext<'_>, record: &mut Record) {
         self.record_some(&mut [(index, record)], cx);
     }
@@ -388,7 +385,7 @@ impl DeviceBatch for ModelBatch {
             let count = rest.iter().take_while(|(index, _)| (first..end).contains(index)).count();
             let (own, others) = rest.split_at_mut(count);
             rest = others;
-            let members: Vec<_> = own.iter().map(|(at, _)| group.members[at - first]).collect();
+            let members: Vec<_> = own.iter().map(|(at, _)| group.by_table[at - first]).collect();
             first = end;
             let variant = &*group.variant;
             let mut records = own.iter_mut();
@@ -514,7 +511,7 @@ impl DeviceBatch for ModelBatch {
         let purpose = Purpose { is_first, ..Purpose::default() };
         let mut found: Vec<Remark> = Vec::new();
         self.run(
-            None,
+            |group| &group.members,
             (cx, purpose),
             |variant| &variant.events,
             |variant, instance, results| {

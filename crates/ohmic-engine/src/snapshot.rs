@@ -14,7 +14,7 @@ use ohmic_device::{Circuit, UnknownKind};
 use crate::evaluate::{Conditions, Evaluation, Solution};
 
 /// The first word. Its last digits are the version of the format.
-const MARK: u64 = u64::from_le_bytes(*b"OHMSNP03");
+const MARK: u64 = u64::from_le_bytes(*b"OHMSNP04");
 
 /// Times at which the sources are compared.
 const SAMPLES: u32 = 16;
