@@ -343,6 +343,10 @@ def count_points(raw):
     return points
 
 
+class Unfinished(Exception):
+    """A simulation without a result, for example because it reached the bound of its time."""
+
+
 def simulate(args, deck, text, program="ohmic", minutes=20):
     """Runs a deck and gives its messages and the signals of its first analysis."""
     folder = args.work / "decks"
@@ -368,7 +372,7 @@ def simulate(args, deck, text, program="ohmic", minutes=20):
         done.returncode = 0
     if done.returncode or not raw.exists():
         raw.unlink(missing_ok=True)
-        sys.exit(f"{program} failed on {path} after {cost}:\n{done.stderr[-3000:]}")
+        raise Unfinished(f"{program} failed on {path} after {cost}:\n{done.stderr[-3000:]}")
     _, names, columns = next(iter(read_plots(raw)))
     print(f"  {deck}: {cost}, {len(columns[0])} points")
     return done.stderr, dict(zip(names, columns))
@@ -874,7 +878,7 @@ def corners(args):
         print(f"{name}: {corner}, clock of {own.period * 1e9:g} ns")
         laid = waves(own, f"laid_{name}", with_file(own, parts, limits, three), limits)
         start = check_registers(own, "Ohmic", laid, parts)
-        latest = max(time for _, _, time, _ in endings(own, laid, parts))
+        latest = max((time for _, _, time, _ in endings(own, laid, parts)), default=0.0)
         print(f"  the last edge at a flip-flop comes {latest * 1e12:.1f} ps after that of the clock")
         print(f"  {supply_power(own, laid) * 1e6:.1f} uW")
         text = flat(own, parts, limits, scale=factors[corner.wires])
@@ -1329,9 +1333,16 @@ def main():
     args.work = (args.work / args.platform.name / args.design).resolve()
     args.work.mkdir(parents=True, exist_ok=True)
     args.ohmic = str(Path(args.ohmic).resolve())
+    failed = []
     for step in args.steps:
         print(f"== {step}, {args.design}, {args.platform.name}", flush=True)
-        STEPS[step](args)
+        try:
+            STEPS[step](args)
+        except Unfinished as failure:
+            print(failure, flush=True)
+            failed.append(step)
+    if failed:
+        sys.exit(f"without a result: {', '.join(failed)}")
 
 
 STEPS = {
