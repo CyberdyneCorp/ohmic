@@ -41,6 +41,7 @@ import tarfile
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from pathlib import Path
+from time import monotonic
 
 from compare_ngspice import read_plots
 from openroad_designs import BENCHES, FIRST, expected, port_kind, register, samples, waves_of_inputs
@@ -310,13 +311,13 @@ def read_spef(path):
 # --- Simulations ------------------------------------------------------------
 
 
-def limited(command, folder, minutes):
+def limited(command, folder, minutes, jobs=1):
     """Runs a program with bounds for its time and memory, and gives its result and what it took."""
-    before = resource.getrusage(resource.RUSAGE_CHILDREN)
+    before, began = resource.getrusage(resource.RUSAGE_CHILDREN), monotonic()
 
     def limit():
         resource.setrlimit(resource.RLIMIT_AS, (MEMORY, MEMORY))
-        resource.setrlimit(resource.RLIMIT_CPU, (60 * minutes, 60 * minutes))
+        resource.setrlimit(resource.RLIMIT_CPU, (60 * minutes * jobs, 60 * minutes * jobs))
 
     # `time` tells the memory of this program; `getrusage` has only the largest of all so far.
     timed = ["/usr/bin/time", "-f", "peak memory %M kB", *command]
@@ -325,7 +326,8 @@ def limited(command, folder, minutes):
     seconds = after.ru_utime + after.ru_stime - before.ru_utime - before.ru_stime
     peak = re.search(r"peak memory (\d+) kB", done.stderr)
     load = os.getloadavg()[0]
-    return done, f"{seconds:.1f} s of processor time, {int(peak[1]) / 1024:.0f} MiB, load average {load:.1f}"
+    wall = f", {monotonic() - began:.1f} s on {jobs} cores" if jobs > 1 else ""
+    return done, f"{seconds:.1f} s of processor time{wall}, {int(peak[1]) / 1024:.0f} MiB, load average {load:.1f}"
 
 
 def count_points(raw):
@@ -356,10 +358,10 @@ def simulate(args, deck, text, program="ohmic", minutes=20):
     args.done.add(path)
     raw.unlink(missing_ok=True)
     if program == "ohmic":
-        command = [args.ohmic, "run", path.name, "-o", raw.name]
+        command = [args.ohmic, "run", path.name, "-o", raw.name, "-j", str(args.jobs)]
     else:
         command = [args.ngspice, "-b", "-r", raw.name, path.name]
-    done, cost = limited(command, folder, minutes)
+    done, cost = limited(command, folder, minutes, args.jobs if program == "ohmic" else 1)
     (folder / f"{deck}.log").write_text(done.stdout + done.stderr + cost + "\n")
     if done.returncode and program != "ohmic" and count_points(raw):
         print(f"  {deck}: stopped before its end")
@@ -871,6 +873,7 @@ class Causes:
 
     def __init__(self, args, waves, parts):
         self.waves, self.design = waves, read_design(args)
+        self.senses = read_senses(args.work / "layout/shipped.lib", {kind for kind, _ in self.design.cells.values()})
         self.drivers, self.outputs = {}, set()
         for net in parts.values():
             driver = next((node for node, way in net.pins if way == "O" and ":" in node), None)
@@ -885,6 +888,13 @@ class Causes:
 
     def inputs(self, cell):
         return [f"{cell}:{own}" for own in self.design.cells[cell][1] if f"{cell}:{own}" not in self.outputs]
+
+    def could(self, cause, edges, pin, rises):
+        """The edges of an input that can lead to this edge of the output, by the Liberty file."""
+        cell, _, own = pin.partition(":")
+        sense = self.senses.get((self.design.cells[cell][0], own, cause.partition(":")[2]), "non_unate")
+        same = {"positive_unate": rises, "negative_unate": not rises}.get(sense)
+        return [edge for edge in edges if same is None or edge[1] == same]
 
     def path(self, pin, time, rises, start):
         """[(pin, rises, time)] from the first pin on, and whether each cell had one input that switched."""
@@ -901,6 +911,7 @@ class Causes:
                 inputs = self.inputs(pin.split(":")[0])
                 clocks = [other for other in inputs if other.endswith((":CLK", ":CK"))]
                 pins = {other: self.edges(other, start, time) for other in clocks or inputs}
+                pins = {other: self.could(other, edges, pin, rises) for other, edges in pins.items()}
                 near = [edge for other in pins for edge in self.edges(other, time - 0.3e-9, time + 0.05e-9)]
                 alone = alone and (bool(clocks) or len(near) == 1)
             last = max(((edges[-1], other) for other, edges in pins.items() if edges), default=None)
@@ -908,6 +919,17 @@ class Causes:
                 return found, False
             found.insert(0, (last[1], last[0][1], last[0][0]))
         return found, False
+
+
+def read_senses(path, kinds):
+    """{(cell, output, input): how an edge of the input moves the output} from a Liberty file."""
+    text, senses = re.sub(r"/\*.*?\*/", "", path.read_text(), flags=re.S), {}
+    for kind, body in groups(text, "cell"):
+        for pin, inside in groups(body, "pin") if kind in kinds else ():
+            for _, arc in groups(inside, "timing"):
+                key, sense = (kind, pin, value(arc, "related_pin")), value(arc, "timing_sense")
+                senses[key] = sense if senses.get(key, sense) == sense else "non_unate"
+    return senses
 
 
 def endings(args, waves, parts):
@@ -1273,6 +1295,7 @@ def main():
     parser.add_argument("--ngspice", default=os.environ.get("NGSPICE", "ngspice"))
     parser.add_argument("--models", type=Path, help="folder with the model library of the PDK")
     parser.add_argument("--cells", type=Path, help="SPICE netlists of the cells, from the PDK")
+    parser.add_argument("--jobs", type=int, default=1, help="threads of Ohmic for one simulation, 1 to compare times")
     parser.add_argument("--reuse", action="store_true", help="keep simulations whose netlist is the same")
     args = parser.parse_args()
     args.platform = PLATFORMS[args.platform]
