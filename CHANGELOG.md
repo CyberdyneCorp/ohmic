@@ -3,7 +3,13 @@
 Versions follow [semantic versioning](https://semver.org). Before 1.0 a change of the second number, as from 0.1 to 0.2, may break programs that use
 the crates. All crates have the same version.
 
-## Unreleased
+## 0.3.0
+
+For boards, chips and RF: schematics of KiCad without an export, differential pins of IBIS files, modulated signals and load-pull with two tones, and extracted
+cells of SKY130 in less time than ngspice needs. It is still an early version: check results that matter with a second simulator or a measurement. Ohmic has not
+been compared with measured boards or chips.
+
+Programs that use the crates have to change in some places, see [Changed](#changed). Files that `snsave` of 0.2.0 wrote cannot be loaded.
 
 ### Added
 
@@ -57,7 +63,6 @@ the crates. All crates have the same version.
 ### Fixed
 
 - A transient analysis no longer tries the same time step for ever where corners of lines or of digital signals meet but for rounding.
-- [The page of the example netlists of ngspice](docs/ngspice-examples.md) shows a new run of all 602: Ohmic runs 419 of them.
 - `maxord` above 2 with `method=gear` counts as 2, with a warning. With the higher orders, circuits with little damping grew without limit, or ended with a time step that was too small.
 - `.env` warns when `env_step` is too long for the signal. Before, a carrier modulated by a sine of 1 MHz had nearly no power with a step of 2 us, without a word.
 - `.loadpull` warns when another source has a frequency of the source port. Its power counted as gain.
@@ -73,6 +78,24 @@ the crates. All crates have the same version.
 - `.parasitics` no longer reports every supply pin when the test bench ties an input of the block to the supply or the supply is a `.global` node, nor transistors and instances outside of `instance`.
 - BSIM4 with `tnoimod=1`, as in SKY130, has the two nodes for its noise only in netlists with an analysis of noise. With them many transient analyses ran with twice the digits: a counter of 72 cells now takes a fourteenth of
   the time, see [the measurements](docs/performance.md#a-counter-in-sky130).
+
+### Known limits
+
+- In 7 of the 602 example netlists of ngspice, Ohmic is less exact than ngspice with the default options: six logic circuits in which [transistors at rest](docs/guide/accuracy.md#transistors-at-rest)
+  move nodes that never switch by microvolts, and a current after a corner. In 88 ngspice is wrong or less exact, see [the page](docs/ngspice-examples.md).
+- Circuits of IHP SG13G2, whose transistors are in Verilog-A, take longer than in ngspice: 1.6 times in a counter of 72 cells. So does a transient analysis of SKY130 in a netlist that also has `.noise`.
+- Large circuits need 1.3 to 1.6 times the memory of ngspice.
+- KiCad: tried with version 9.0.7, not with 10. The warning about nets with two names can come needlessly.
+- IBIS: no `[External Model]`, coupled packages or IBIS-AMI. Liberty: no current source models, noise or variation tables. The largest layout that was tried has 75 cells.
+- `.env` knows BPSK and QPSK, and takes no transmission lines, noise or oscillators.
+- SOI3 and HiSIM_HV 1.2.4 are left out for their licences. SystemVerilog has no classes, constraints or UVM.
+- Programs and compiled models (`d_process`, `d_cosim`, `osdi`) are not loaded. There is no interface for C, and the Python package is not on PyPI.
+
+The page on [differences from ngspice](docs/guide/differences-from-ngspice.md) lists what netlists meet in detail.
+
+### Licences
+
+MIT or Apache-2.0. The crates `ohmic-bsim`, `ohmic-hicum` and `ohmic-hisim` also carry the terms of the authors of their models; see the notice in each.
 
 ## 0.2.0
 
