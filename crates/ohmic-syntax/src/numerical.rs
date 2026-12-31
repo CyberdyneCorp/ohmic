@@ -55,11 +55,12 @@ fn cards(card: &Card, start: usize) -> Result<Vec<Arg>, Diagnostic> {
 fn group(card: &Card, mut values: Vec<Arg>, line: std::ops::Range<usize>) -> Option<Arg> {
     let Some(Arg::Value(Value::Word(_))) = values.first() else {
         // Text or an expression in the place of the name. The compiler reports it.
-        return (!values.is_empty())
-            .then(|| Arg::Group(Group { name: None, args: values, span: card.span(line) }));
+        return (!values.is_empty()).then(|| {
+            Arg::Group(Box::new(Group { name: None, args: values, span: card.span(line) }))
+        });
     };
     let Arg::Value(Value::Word(name)) = values.remove(0) else { return None };
-    Some(Arg::Group(Group { name: Some(name), args: values, span: card.span(line) }))
+    Some(Arg::Group(Box::new(Group { name: Some(name), args: values, span: card.span(line) })))
 }
 
 /// The values on a line. Parentheses, commas and equal signs only separate them.
@@ -96,7 +97,8 @@ mod tests {
         for arg in &args {
             match arg {
                 Arg::Value(value) => found[0].push(word(value)),
-                Arg::Group(Group { name, args, .. }) => {
+                Arg::Group(group) => {
+                    let Group { name, args, .. } = &**group;
                     let name: Vec<String> = name.iter().map(|name| name.text.clone()).collect();
                     let values = args.iter().map(|arg| match arg {
                         Arg::Value(value) => word(value),

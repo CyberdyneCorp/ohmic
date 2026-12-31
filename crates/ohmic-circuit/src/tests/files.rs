@@ -36,7 +36,7 @@ impl Folder {
         let mut reports = Reports::default();
         let sources = source::read(
             self.0.join("main.cir"),
-            format!("title\n{main}\n"),
+            format!("title\n{main}\n").into(),
             &[],
             &LoadContext { dialect, ..LoadContext::default() },
             &mut reports,

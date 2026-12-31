@@ -24,7 +24,7 @@ pub(crate) fn is_chip(path: &Path) -> bool {
 /// Reads the file, reports its faults and lists its contents.
 pub(crate) fn check(path: &Path, console: &mut Console) -> Result<u8, Failure> {
     let bytes = std::fs::read(path).map_err(|error| unreadable(path, &error))?;
-    let sources = [SourceFile { path: path.to_owned(), text: decode(bytes) }];
+    let sources = [SourceFile { path: path.to_owned(), text: decode(bytes).into() }];
     let (file, messages) = ohmic_ibis::read(&sources[0].text, SourceId(0));
     for message in messages.iter().chain(&unused(&file)) {
         console.diagnostic(message, &sources);

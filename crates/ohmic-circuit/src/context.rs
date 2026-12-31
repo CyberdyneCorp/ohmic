@@ -79,7 +79,8 @@ pub fn read_ordinary(path: &Path) -> Result<Vec<u8>> {
     if !path.metadata()?.is_file() {
         return Err(Error::other("it is not an ordinary file"));
     }
-    let mut bytes = Vec::new();
+    let length = path.metadata()?.len().min(MAX_BYTES + 1);
+    let mut bytes = Vec::with_capacity(length as usize + 1);
     std::fs::File::open(path)?.take(MAX_BYTES + 1).read_to_end(&mut bytes)?;
     if bytes.len() as u64 > MAX_BYTES {
         return Err(Error::other(format!("it is larger than {} MiB", MAX_BYTES >> 20)));

@@ -51,7 +51,7 @@ fn compile_in(body: &str, overrides: &[(&str, f64)], context: &LoadContext) -> C
     let overrides: Vec<_> =
         overrides.iter().map(|&(name, value)| (name.to_owned(), value)).collect();
     let (mut elaborator, parameters) =
-        match elaborate(&sources, reports, &tree, &overrides, &changes, context) {
+        match elaborate(&sources, reports, Cow::Owned(tree), &overrides, &changes, context) {
             Ok(done) => done,
             Err(reports) => (Elaborator::new(reports, true), HashMap::new()),
         };

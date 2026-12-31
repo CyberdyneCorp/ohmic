@@ -207,8 +207,7 @@ impl Elaborator {
 
     /// The current into every terminal of the elements and instances of the main circuit.
     fn probe_all(&mut self, span: Span) {
-        let names: Vec<String> =
-            self.main.iter().map(|element| element.name.text.clone()).collect();
+        let names: Vec<String> = self.main.names().map(str::to_owned).collect();
         let mut without = Vec::new();
         for name in names {
             if name.starts_with(['k', 'a']) || self.probe_currents(&name, None, span).is_err() {

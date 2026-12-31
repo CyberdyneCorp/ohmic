@@ -52,7 +52,7 @@ fn deck(columns: u16) -> Bench {
 }
 
 fn read(text: &str, diagnostics: Vec<Diagnostic>, ready: bool) -> Event {
-    let source = SourceFile { path: "rc.cir".into(), text: text.to_owned() };
+    let source = SourceFile { path: "rc.cir".into(), text: text.into() };
     Event::Loaded {
         sources: vec![source],
         diagnostics,

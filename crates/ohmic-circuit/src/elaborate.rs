@@ -1,5 +1,6 @@
 //! Expands subcircuits and turns statements into resolved elements.
 
+use std::borrow::{Borrow, Cow};
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -8,7 +9,7 @@ use ohmic_device::{
     CircuitLayout, ElementKind, ElementSpec, HOLDER, Layout as _, Options, ParamSet,
 };
 use ohmic_event::{CodeInstance, LineInstance, LineTables};
-use ohmic_syntax::{Element, Node, Statement, Subcircuit, Value, Word};
+use ohmic_syntax::{Element, Statement, Subcircuit, Tree, Value, Word};
 
 use crate::chips::Behaviours;
 use crate::code;
@@ -22,7 +23,7 @@ use crate::element::{Digital, LineCoupling, Supply, is_supply};
 use crate::given::Given;
 use crate::lay::Overlays;
 use crate::link::Link;
-use crate::outline::MainElement;
+use crate::main_elements::MainElements;
 use crate::probe::{Meters, Shown};
 use crate::report::Reports;
 use crate::request::TEMPERATURE;
@@ -61,7 +62,7 @@ impl ElementInfo {
 pub(crate) struct Draft {
     pub(crate) spec: ElementSpec,
     pub(crate) link: Link,
-    /// The port of the main circuit behind each terminal.
+    /// The port of the main circuit behind each terminal, or nothing if nobody wants to know.
     pub(crate) ports: Vec<Option<Port>>,
 }
 
@@ -92,7 +93,7 @@ pub(crate) struct Elaborator {
     pub(crate) globals: HashSet<String>,
     pub(crate) elements: HashMap<String, ElementInfo>,
     /// See [`Deck::main`](crate::Deck::main).
-    pub(crate) main: Vec<MainElement>,
+    pub(crate) main: MainElements,
     /// The degrees of all transfer functions together. Each needs as much memory
     /// as an element, so they share its limit.
     pub(crate) states: usize,
@@ -178,7 +179,7 @@ impl Elaborator {
             numbers: HashSet::new(),
             globals: HashSet::new(),
             elements: HashMap::new(),
-            main: Vec::new(),
+            main: MainElements::default(),
             states: 0,
             drafts: Vec::new(),
             code_drafts: Vec::new(),
@@ -220,10 +221,10 @@ impl Elaborator {
     }
 
     /// Compiles the main circuit. Returns the values of its parameters and the
-    /// temperature.
+    /// temperature. Of a `tree` that is given away, every element is freed once it is done.
     pub(crate) fn main(
         &mut self,
-        nodes: &[Node],
+        tree: Cow<'_, Tree>,
         overrides: &[(String, f64)],
     ) -> HashMap<String, f64> {
         let top = self.scopes.add(Scope::main());
@@ -234,7 +235,7 @@ impl Elaborator {
                 name => self.scopes.give(top, name, Constant::Number(*value)),
             }
         }
-        let active = self.scopes.declare(top, nodes);
+        let active = self.scopes.declare(top, &tree.nodes);
         self.define_stepped(top, &active);
         let start = Span::new(ohmic_base::SourceId(0), 0, 0);
         for name in self.scopes.undefined(top) {
@@ -269,7 +270,9 @@ impl Elaborator {
         };
         self.follows_ports = has("probe") || self.scopes.context.terminal_currents;
         self.check_shrink(has("sens"), start);
-        self.statements(top, &active);
+        let active: Vec<Statement> = active.into_iter().cloned().collect();
+        drop(tree);
+        self.statements(top, active);
         self.finish_laying();
         self.finish_waiting();
         self.idle.retain(|node| !self.connected.contains(node));
@@ -316,15 +319,20 @@ impl Elaborator {
         self.aborted || self.scopes.has_too_many_values()
     }
 
-    fn statements(&mut self, scope: ScopeId, statements: &[&Statement]) {
+    fn statements(
+        &mut self,
+        scope: ScopeId,
+        statements: impl IntoIterator<Item = impl Borrow<Statement>>,
+    ) {
         for statement in statements {
+            let statement = statement.borrow();
             if self.is_aborted() || self.scopes.is_stopped() {
                 return;
             }
             if let Statement::Element(element) = statement
                 && self.is_main(scope)
             {
-                self.main.push(MainElement::new(element));
+                self.main.push(element);
             }
             match statement {
                 Statement::Element(element) if drawing::is_without_model(element) => {
@@ -342,12 +350,6 @@ impl Elaborator {
                 Statement::Command(command) => self.command(scope, command),
                 // Definitions were entered into the scope before.
                 Statement::Define(_) => {}
-            }
-            // Most elements have two nodes, for which a list reserves four places.
-            if self.is_main(scope)
-                && let Some(element) = self.main.last_mut()
-            {
-                element.nodes.shrink_to_fit();
             }
         }
     }
@@ -490,7 +492,7 @@ impl Elaborator {
             self.scopes.follow_callers(scope);
         }
         self.scopes.evaluate_all(scope);
-        self.statements(scope, &active);
+        self.statements(scope, active);
     }
 
     pub(crate) fn check_limits(&mut self, span: Span) -> Option<()> {
@@ -578,6 +580,9 @@ impl Elaborator {
     /// The port of the main circuit behind each terminal of the present element.
     /// Where one node was named several times, the terminals have its names in turn.
     fn ports_behind(&self, terminals: &[Unknown]) -> Vec<Option<Port>> {
+        if !self.follows_ports {
+            return Vec::new();
+        }
         let port = |(index, node): (usize, &Unknown)| {
             let turn = terminals[..index].iter().filter(|before| *before == node).count();
             let mut names = self.named.iter().filter(|(named, _)| named == node);
@@ -731,20 +736,15 @@ impl Elaborator {
 
     /// Notes that an element of the main circuit names a node.
     pub(crate) fn note_node(&mut self, scope: ScopeId, word: &Word) {
-        if self.is_main(scope)
-            && let Some(element) = self.main.last_mut()
-        {
-            element.nodes.push((word.clone(), None));
+        if self.is_main(scope) {
+            self.main.add_node(word);
         }
     }
 
     /// Notes which port the newest nodes of an element of the main circuit belong to.
     pub(crate) fn name_ports(&mut self, scope: ScopeId, port: &str) {
-        if self.is_main(scope)
-            && let Some(element) = self.main.last_mut()
-        {
-            let new = element.nodes.iter_mut().rev().take_while(|(_, port)| port.is_none());
-            new.for_each(|(_, name)| *name = Some(port.to_owned()));
+        if self.is_main(scope) {
+            self.main.name_ports(port);
         }
     }
 

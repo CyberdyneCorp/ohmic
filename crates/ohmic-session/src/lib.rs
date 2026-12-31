@@ -131,7 +131,7 @@ pub struct Session {
     /// Shared by all copies until one of them changes it: a large circuit has many bytes.
     deck: Arc<Deck>,
     /// Path and text, kept because a parameter change compiles them again.
-    source: Arc<(PathBuf, String)>,
+    source: Arc<(PathBuf, Arc<str>)>,
     /// What the text says, once it is compiled for the second time. Many
     /// netlists are compiled only once, and it takes much memory.
     parsed: Arc<OnceLock<Parsed>>,
@@ -266,7 +266,7 @@ impl Session {
         changes: &Changes,
         context: LoadContext,
     ) -> (Option<Self>, Loaded) {
-        Self::compile(Arc::new((path, text)), overrides.to_vec(), changes.clone(), context)
+        Self::compile(Arc::new((path, text.into())), overrides.to_vec(), changes.clone(), context)
     }
 
     /// Like [`parse`](Self::parse), with limits on what the netlist may read
@@ -279,11 +279,16 @@ impl Session {
         overrides: &[(String, f64)],
         context: LoadContext,
     ) -> (Option<Self>, Loaded) {
-        Self::compile(Arc::new((path, text)), overrides.to_vec(), Changes::default(), context)
+        Self::compile(
+            Arc::new((path, text.into())),
+            overrides.to_vec(),
+            Changes::default(),
+            context,
+        )
     }
 
     fn compile(
-        source: Arc<(PathBuf, String)>,
+        source: Arc<(PathBuf, Arc<str>)>,
         overrides: Vec<(String, f64)>,
         changes: Changes,
         context: LoadContext,
@@ -297,7 +302,7 @@ impl Session {
     /// Compiles the netlist after the blocks of `.alter` that `changes` count. If there is a
     /// place for what the text says, it is used and filled.
     fn compile_version(
-        source: Arc<(PathBuf, String)>,
+        source: Arc<(PathBuf, Arc<str>)>,
         overrides: Vec<(String, f64)>,
         changes: Changes,
         context: LoadContext,

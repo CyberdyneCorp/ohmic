@@ -105,7 +105,7 @@ mod tests {
     use super::*;
 
     fn sources(text: &str) -> Vec<SourceFile> {
-        vec![SourceFile { path: "deck.cir".into(), text: text.to_owned() }]
+        vec![SourceFile { path: "deck.cir".into(), text: text.into() }]
     }
 
     fn at(text: &str, needle: &str) -> Span {

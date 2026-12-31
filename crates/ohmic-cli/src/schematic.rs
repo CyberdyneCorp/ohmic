@@ -69,8 +69,8 @@ fn folder(path: &Path) -> PathBuf {
 
 /// Shows messages about the files of a drawing, of which the first has the number 1.
 fn show(diagnostics: &[Diagnostic], files: Vec<(PathBuf, String)>, console: &mut Console) {
-    let netlist = SourceFile { path: PathBuf::new(), text: String::new() };
-    let files = files.into_iter().map(|(path, text)| SourceFile { path, text });
+    let netlist = SourceFile { path: PathBuf::new(), text: "".into() };
+    let files = files.into_iter().map(|(path, text)| SourceFile { path, text: text.into() });
     let sources: Vec<_> = [netlist].into_iter().chain(files).collect();
     diagnostics.iter().for_each(|diagnostic| console.diagnostic(diagnostic, &sources));
 }

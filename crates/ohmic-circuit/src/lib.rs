@@ -27,6 +27,7 @@ mod given;
 mod identity;
 mod lay;
 mod link;
+mod main_elements;
 mod matrices;
 mod memory;
 mod model;
@@ -48,7 +49,7 @@ mod source;
 mod touchstone;
 mod vendor_model;
 
-use std::borrow::Borrow;
+use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -67,8 +68,9 @@ pub use changes::{Changes, Sample};
 pub use context::{LoadContext, LoadLimits, ModelCache, ModelLimits, NetlistFiles};
 use draws::Seed;
 use elaborate::{Elaborator, ElementInfo};
+pub use main_elements::{MainElement, MainElements};
 use modules::Modules;
-pub use outline::{MainElement, Outline, outline};
+pub use outline::{Outline, outline};
 use outside::OutsideModels;
 pub use parsed::Parsed;
 use report::Reports;
@@ -142,7 +144,7 @@ pub struct Deck {
     pub lines: HashSet<String>,
     /// The elements of the main circuit as statements, without what their
     /// subcircuits contain. [`outline()`] turns them into what a drawing shows.
-    pub main: Vec<MainElement>,
+    pub main: MainElements,
     /// The cards in use by full name.
     pub cards: HashMap<String, Arc<ModelCard>>,
     /// The numbers of a function such as `pulse`, by the names of the source
@@ -170,8 +172,8 @@ impl Deck {
 pub struct SourceFile {
     /// Where it came from.
     pub path: PathBuf,
-    /// Its full text.
-    pub text: String,
+    /// Its full text, which copies share.
+    pub text: Arc<str>,
 }
 
 /// The outcome of loading a netlist: messages, and the texts that they are about.
@@ -229,14 +231,15 @@ pub fn load_changed(
 #[must_use]
 pub fn load_in(
     path: PathBuf,
-    text: String,
+    text: impl Into<Arc<str>>,
     overrides: &[(String, f64)],
     changes: &Changes,
     context: &LoadContext,
 ) -> Loaded {
     let Parsed { sources, reports, tree, shows_results } =
         Parsed::read(path, text, changes, context);
-    let (deck, diagnostics) = compile(&sources, reports, tree, overrides, changes, context);
+    let (deck, diagnostics) =
+        compile(&sources, reports, Cow::Owned(tree), overrides, changes, context);
     let source::Sources { files, script, dialect, .. } = sources;
     let context = context.clone();
     Loaded { deck, diagnostics, sources: files, script, shows_results, dialect, context }
@@ -251,7 +254,7 @@ pub fn read_model(
 ) -> Result<(String, Vec<(String, f64)>), String> {
     let changes = Changes::default();
     let Parsed { sources, reports, tree, .. } = Parsed::read(path, text, &changes, context);
-    let found = elaborate(&sources, reports, &tree, &[], &changes, context);
+    let found = elaborate(&sources, reports, Cow::Owned(tree), &[], &changes, context);
     let problems = |diagnostics: Vec<Diagnostic>| {
         let errors = diagnostics.into_iter().filter(|found| found.severity == Severity::Error);
         errors.map(|error| error.message).collect::<Vec<_>>().join("; ")
@@ -273,11 +276,11 @@ pub fn read_model(
     Ok((card.kind.clone(), numbers))
 }
 
-/// Compiles statements with these values. A `tree` that is given away is freed as soon as possible.
+/// Compiles statements with these values. A `tree` that is given away is freed on the way.
 fn compile(
     sources: &source::Sources,
     reports: Reports,
-    tree: impl Borrow<Tree>,
+    tree: Cow<'_, Tree>,
     overrides: &[(String, f64)],
     changes: &Changes,
     context: &LoadContext,
@@ -285,8 +288,7 @@ fn compile(
     let is_free = |(name, _): &&(String, f64)| !overrides.iter().any(|(given, _)| given == name);
     let changed = changes.parameters.iter().filter(is_free);
     let overrides: Vec<_> = overrides.iter().chain(changed).cloned().collect();
-    let resolved = elaborate(sources, reports, tree.borrow(), &overrides, changes, context);
-    drop(tree);
+    let resolved = elaborate(sources, reports, tree, &overrides, changes, context);
     match resolved {
         Ok((mut elaborator, parameters)) => {
             let deck = build(&mut elaborator, sources, parameters);
@@ -300,12 +302,12 @@ fn compile(
 fn elaborate(
     sources: &source::Sources,
     mut reports: Reports,
-    tree: &Tree,
+    tree: Cow<'_, Tree>,
     overrides: &[(String, f64)],
     changes: &Changes,
     context: &LoadContext,
 ) -> Result<(Elaborator, HashMap<String, f64>), Reports> {
-    let Tree { nodes, diagnostics, lost_definition } = tree;
+    let Tree { diagnostics, lost_definition, .. } = &*tree;
     // When a library cannot be read, everything it defines would be an error.
     reports.ignore_missing_names = *lost_definition || reports.has_errors();
     // With a block left open, the rest of the netlist is in the wrong place.
@@ -330,7 +332,7 @@ fn elaborate(
     elaborator.early = sources.early.clone();
     elaborator.shrink.script = sources.script.iter().map(|(line, _)| line.clone()).collect();
     elaborator.overlays = Overlays::new(&sources.parasitics);
-    let parameters = elaborator.main(nodes, overrides);
+    let parameters = elaborator.main(tree, overrides);
     Ok((elaborator, parameters))
 }
 
@@ -428,7 +430,7 @@ fn build(
         uses_temperature: elaborator.scopes.used_temperature,
         has_noise_sources: elaborator.has_noise_sources,
         scale: elaborator.scale,
-        names: element_names(elaborator),
+        names: element_names(std::mem::take(&mut elaborator.elements)),
         models: model_names(&specs, &elaborator.lines),
         lines,
         cards,
@@ -484,12 +486,15 @@ fn lines(elaborator: &mut Elaborator) -> HashSet<String> {
     named.chain(elaborator.lines.iter().map(|line| line.name.clone())).collect()
 }
 
-/// The elements that the netlist has, without the parts that are made for others.
-fn element_names(elaborator: &Elaborator) -> Vec<String> {
-    let own = elaborator.elements.iter().filter(|(name, _)| !name.contains('#'));
-    let mut names: Vec<(&Span, &String)> = own.map(|(name, info)| (&info.span, name)).collect();
-    names.sort_by_key(|(span, name)| (span.source.0, span.start, *name));
-    names.into_iter().map(|(_, name)| name.clone()).collect()
+/// The elements that the netlist has, without the parts that are made for others. Nothing needs
+/// what is known about each one after that, so the names move out.
+fn element_names(elements: HashMap<String, ElementInfo>) -> Vec<String> {
+    let own = elements.into_iter().filter(|(name, _)| !name.contains('#'));
+    let mut names: Vec<(Span, String)> = own.map(|(name, info)| (info.span, name)).collect();
+    names.sort_unstable_by(|(a, first), (b, second)| {
+        (a.source.0, a.start, first).cmp(&(b.source.0, b.start, second))
+    });
+    names.into_iter().map(|(_, name)| name).collect()
 }
 
 /// Takes the ratings from the devices if they are to be checked.
@@ -511,28 +516,23 @@ fn model_names(specs: &[ElementSpec], lines: &[LineInstance]) -> HashMap<String,
 }
 
 /// The elements of the main circuit, with their models.
-fn main_elements(specs: &[ElementSpec], elaborator: &mut Elaborator) -> Vec<MainElement> {
-    let mut kinds = models_with_types(specs, elaborator);
-    let mut main = std::mem::take(&mut elaborator.main);
-    for element in &mut main {
-        element.model = kinds.remove(&element.name.text);
-    }
-    main
+fn main_elements(specs: &[ElementSpec], elaborator: &mut Elaborator) -> MainElements {
+    let main = std::mem::take(&mut elaborator.main);
+    main.finish(&cards_by_element(specs, elaborator))
 }
 
-/// The name and type of the model of every element that has one, code models too.
-fn models_with_types(
-    specs: &[ElementSpec],
-    elaborator: &Elaborator,
-) -> HashMap<String, (String, String)> {
-    let of_card = |card: &ModelCard| (card.name.clone(), card.kind.clone());
-    let of_spec = |spec: &ElementSpec| Some((spec.name.clone(), of_card(spec.model.as_ref()?)));
+/// The model of every element that has one, code models too, by the name of the element.
+fn cards_by_element<'a>(
+    specs: &'a [ElementSpec],
+    elaborator: &'a Elaborator,
+) -> HashMap<&'a str, &'a ModelCard> {
+    let of_spec = |spec: &'a ElementSpec| Some((spec.name.as_str(), spec.model.as_deref()?));
     let of_code = elaborator.code_drafts.iter().map(|draft| &draft.instance);
-    let of_code = of_code.map(|instance| (instance.name.clone(), of_card(&instance.model)));
-    let of_line = |line: &LineInstance| {
+    let of_code = of_code.map(|instance| (instance.name.as_str(), &*instance.model));
+    let of_line = |line: &'a LineInstance| {
         // A line that gives its values itself has a card of its own name.
         let card = line.law.card().filter(|card| card.name != line.name)?;
-        Some((line.name.clone(), of_card(card)))
+        Some((line.name.as_str(), &**card))
     };
     let of_lines = elaborator.lines.iter().filter_map(of_line);
     specs.iter().filter_map(of_spec).chain(of_code).chain(of_lines).collect()

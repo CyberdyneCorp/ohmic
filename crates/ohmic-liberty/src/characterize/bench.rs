@@ -449,7 +449,7 @@ mod tests {
     use super::*;
 
     fn file(text: &str) -> Vec<SourceFile> {
-        vec![SourceFile { path: "cells.cir".into(), text: text.to_owned() }]
+        vec![SourceFile { path: "cells.cir".into(), text: text.into() }]
     }
 
     #[test]

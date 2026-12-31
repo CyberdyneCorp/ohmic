@@ -4,6 +4,7 @@ use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
@@ -49,7 +50,7 @@ pub(crate) struct Draw {
 #[derive(Clone)]
 pub(crate) struct Circuit {
     path: PathBuf,
-    text: String,
+    text: Arc<str>,
     title: String,
     files: Vec<PathBuf>,
     shows_results: bool,
@@ -121,7 +122,7 @@ impl Circuit {
     /// that replaced those of its `.param`.
     pub(crate) fn new(loaded: &Loaded, parameters: &[(String, f64)], cancel: &CancelToken) -> Self {
         let main = loaded.sources.first();
-        let text = main.map(|file| file.text.clone()).unwrap_or_default();
+        let text: Arc<str> = main.map(|file| Arc::clone(&file.text)).unwrap_or_default();
         Self {
             path: main.map(|file| file.path.clone()).unwrap_or_default(),
             title: text.lines().next().unwrap_or_default().trim().to_owned(),
@@ -207,7 +208,7 @@ impl Circuit {
         changes.replace_analyses = statement.is_some();
         changes.statements.clone_from(&self.options);
         changes.statements.extend(statement.map(|statement| format!(".{statement}")));
-        let (path, text) = (self.path.clone(), self.text.clone());
+        let (path, text) = (self.path.clone(), self.text.to_string());
         let context = self.context.clone();
         let (session, loaded) =
             Session::parse_changed_in(path, text, &self.parameters, &changes, context);

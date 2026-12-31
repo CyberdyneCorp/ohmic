@@ -1,6 +1,8 @@
 //! A netlist between its text and a circuit.
 
+use std::borrow::Cow;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use ohmic_syntax::{Tree, parse_blocks};
 
@@ -37,9 +39,14 @@ impl Parsed {
     /// `changes`, those that change statements count here: `alteration`,
     /// `replace_analyses`, `sections` and `statements`.
     #[must_use]
-    pub fn read(path: PathBuf, text: String, changes: &Changes, context: &LoadContext) -> Self {
+    pub fn read(
+        path: PathBuf,
+        text: impl Into<Arc<str>>,
+        changes: &Changes,
+        context: &LoadContext,
+    ) -> Self {
         let mut reports = Reports::default();
-        let mut sources = source::read(path, text, &changes.sections, context, &mut reports);
+        let mut sources = source::read(path, text.into(), &changes.sections, context, &mut reports);
         if !context.statements.is_empty() {
             sources.append("<added>", &context.statements, &mut reports);
         }
@@ -67,7 +74,7 @@ impl Parsed {
     ) -> Loaded {
         let Self { sources, reports, tree, shows_results } = self;
         let (deck, diagnostics) =
-            compile(sources, reports.clone(), tree, overrides, changes, context);
+            compile(sources, reports.clone(), Cow::Borrowed(tree), overrides, changes, context);
         Loaded {
             deck,
             diagnostics,
