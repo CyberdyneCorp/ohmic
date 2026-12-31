@@ -31,7 +31,7 @@ server compresses it with gzip.
 | `simulate(request, listener)` | Runs a netlist and calls `listener` with one event after the other. Returns when all is done |
 | `version()` | The version as text |
 
-A request is an object. Only `netlist` is needed. Look out for typing errors: a member with another name is ignored without a message.
+A request is an object. Only `netlist` is needed. A member with another name is an error.
 
 | Member | Holds |
 | --- | --- |

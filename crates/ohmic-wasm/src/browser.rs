@@ -9,7 +9,7 @@ use serde::Serialize;
 use serde_wasm_bindgen::Serializer;
 use wasm_bindgen::prelude::*;
 
-use crate::{Column, Drawing, Event, Host, Request};
+use crate::{Column, Drawing, Event, Host, Limits, Request};
 
 #[wasm_bindgen]
 extern "C" {
@@ -39,23 +39,46 @@ pub fn version() -> String {
     env!("CARGO_PKG_VERSION").to_owned()
 }
 
+/// Reads a request. `serde_wasm_bindgen` looks only for the members that it knows, so the others
+/// are found first.
+fn request_from(value: JsValue) -> Result<Request, JsError> {
+    check_members("request", &value, Request::MEMBERS)?;
+    let limits = Reflect::get(&value, &"limits".into()).unwrap_or_default();
+    check_members("limits", &limits, Limits::MEMBERS)?;
+    Ok(serde_wasm_bindgen::from_value(value)?)
+}
+
+/// Refuses an object with members of other names.
+fn check_members(what: &str, value: &JsValue, known: &[&str]) -> Result<(), JsError> {
+    let Some(object) = value.dyn_ref::<Object>() else { return Ok(()) };
+    let names = Object::keys(object);
+    for name in names.iter().filter_map(|name| name.as_string()) {
+        if !known.contains(&name.as_str()) {
+            let known = known.join("`, `");
+            return Err(JsError::new(&format!("`{what}` has no member `{name}`, only `{known}`")));
+        }
+    }
+    Ok(())
+}
+
 /// Compiles a netlist. Takes a request and returns a report.
 #[wasm_bindgen]
 pub fn check(request: JsValue) -> Result<JsValue, JsError> {
-    let request: Request = serde_wasm_bindgen::from_value(request)?;
+    let request = request_from(request)?;
     Ok(plain(&crate::check(&request))?)
 }
 
 /// Takes a netlist apart for a drawing. Takes a request and returns an outline.
 #[wasm_bindgen]
 pub fn outline(request: JsValue) -> Result<JsValue, JsError> {
-    let request: Request = serde_wasm_bindgen::from_value(request)?;
+    let request = request_from(request)?;
     Ok(plain(&crate::outline(&request))?)
 }
 
 /// Makes the netlist of a schematic of `KiCad`. Takes `{ files }` and returns a conversion.
 #[wasm_bindgen(js_name = convertSchematic)]
 pub fn convert_schematic(drawing: JsValue) -> Result<JsValue, JsError> {
+    check_members("drawing", &drawing, &["files"])?;
     let drawing: Drawing = serde_wasm_bindgen::from_value(drawing)?;
     Ok(plain(&crate::convert(&drawing))?)
 }
@@ -63,7 +86,7 @@ pub fn convert_schematic(drawing: JsValue) -> Result<JsValue, JsError> {
 /// Runs a netlist and calls `listener` with every event.
 #[wasm_bindgen]
 pub fn simulate(request: JsValue, listener: Function) -> Result<(), JsError> {
-    let request: Request = serde_wasm_bindgen::from_value(request)?;
+    let request = request_from(request)?;
     LISTENER.set(Some(listener));
     let result = crate::simulate(&request, &Page);
     LISTENER.set(None);
