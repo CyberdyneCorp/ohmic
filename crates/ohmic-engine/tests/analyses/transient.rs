@@ -139,20 +139,6 @@ fn a_tighter_tolerance_gives_a_smaller_error() {
     assert!(tight < loose / 10.0, "{loose:e} {tight:e}");
 }
 
-#[test]
-fn higher_orders_need_fewer_points() {
-    // With step control, the error falls with the number of points to the
-    // power of the order.
-    let (coarse, few) = ring_error(Integration::Gear, 3, 1e-5);
-    let (fine, many) = ring_error(Integration::Gear, 3, 1e-7);
-    let measured = (coarse / fine).ln() / (many as f64 / few as f64).ln();
-    assert!((2.6..3.6).contains(&measured), "{measured}");
-    for order in [4, 5, 6] {
-        let (error, points) = ring_error(Integration::Gear, order, 1e-7);
-        assert!(points < many && error < 5e-6, "{order}: {error:e} with {points}");
-    }
-}
-
 /// Energy in the lossless resonator, relative to its start.
 fn final_energy(method: Integration, order: u32) -> f64 {
     let net = resonator(1e-9, |options| {

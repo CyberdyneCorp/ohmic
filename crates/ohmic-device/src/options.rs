@@ -6,7 +6,7 @@ pub enum Integration {
     /// Trapezoidal rule, order 2.
     #[default]
     Trapezoidal,
-    /// Backward differentiation, up to the order in [`Options::max_order`].
+    /// Backward differentiation, order 2.
     Gear,
 }
 
@@ -47,7 +47,7 @@ pub struct Options {
     /// How much the trapezoidal rule relies on the last rate of change: 0.5 for its order 2, less
     /// to damp ringing, 0 for backward Euler.
     pub damping: f64,
-    /// Highest integration order.
+    /// Highest integration order, 1 or 2.
     pub max_order: u32,
     /// Gate charge of MESFETs and of MOS transistors of level 1 to 3.
     pub gate_charge: GateChargeModel,
@@ -65,6 +65,13 @@ pub struct Options {
     pub temperature: f64,
     /// Temperature at which model parameters were measured.
     pub nominal_temperature: f64,
+}
+
+impl Options {
+    /// The highest order of integration. Backward differentiation of a higher one gives energy to
+    /// an oscillation with little damping: a resonator at 1 V grew to 5e15 V with order 3, and
+    /// every step passed the check of its error.
+    pub const HIGHEST_ORDER: u32 = 2;
 }
 
 impl Default for Options {

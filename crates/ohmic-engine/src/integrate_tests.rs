@@ -4,7 +4,7 @@ use super::*;
 
 /// A history of `charge(t)` at `times`, latest first, with exact rates.
 fn history(times: &[f64], charge: impl Fn(f64) -> f64, rate: impl Fn(f64) -> f64) -> History {
-    let mut history = History::new(&[0.0; 2], &[0.0; 2], 1.0, 6);
+    let mut history = History::new(&[0.0; 2], &[0.0; 2], 1.0);
     for &time in times.iter().rev() {
         let (q, i) = (charge(time), rate(time));
         history.push(time, &[0.0, q], &mut vec![0.0, q], &mut vec![0.0, i]);
@@ -12,26 +12,13 @@ fn history(times: &[f64], charge: impl Fn(f64) -> f64, rate: impl Fn(f64) -> f64
     history
 }
 
-#[test]
-fn a_history_keeps_only_the_points_that_its_methods_need() {
-    let depth = |order| History::new(&[0.0], &[0.0], 1.0, order).points.len();
-    assert_eq!([1, 2, 3, 6].map(depth), [3, 3, 4, 7]);
-
-    let mut history = History::new(&[0.0], &[5.0], 1.0, 2);
-    history.push(0.5, &[0.0], &mut vec![7.0], &mut vec![4.0]);
-    history.deepen(1.0, 4);
-    let points: Vec<_> = history.points.iter().map(|p| (p.time, p.charge[0], p.rate[0])).collect();
-    let rest = [0.0, -1.0, -2.0, -3.0].map(|time| (time, 5.0, 0.0));
-    assert_eq!((points[0], &points[1..]), ((0.5, 7.0, 4.0), &rest[..]));
-}
-
-const UNEVEN: [f64; 7] = [1.0, 0.7, 0.55, 0.2, -0.1, -0.5, -0.6];
+const UNEVEN: [f64; 3] = [1.0, 0.7, 0.55];
 
 #[test]
 fn constant_steps_give_the_textbook_coefficients() {
     let history = history(&[0.0, -1.0, -2.0, -3.0], |t| if t == 0.0 { 1.0 } else { 0.0 }, |_| 0.0);
     let mut formula = Formula::new(2, Vec::new(), Vec::new());
-    for (order, rate, weight) in [(1, 1.0, -1.0), (2, 1.5, -2.0), (3, 11.0 / 6.0, -3.0)] {
+    for (order, rate, weight) in [(1, 1.0, -1.0), (2, 1.5, -2.0)] {
         formula.prepare(Integration::Gear, order, 1.0, &history);
         assert!((formula.rate - rate).abs() < 1e-14);
         assert!((formula.history[1] - weight).abs() < 1e-14);
@@ -42,8 +29,8 @@ fn constant_steps_give_the_textbook_coefficients() {
 fn a_formula_of_order_k_is_exact_for_degree_k_on_uneven_steps() {
     let mut formula = Formula::new(2, Vec::new(), Vec::new());
     let mut rates = Vec::new();
-    for (method, highest) in [(Integration::Gear, 6), (Integration::Trapezoidal, 2)] {
-        for order in 1..=highest {
+    for method in [Integration::Gear, Integration::Trapezoidal] {
+        for order in 1..=2 {
             let power = |t: f64| (t - 0.3).powi(order as i32);
             let slope = |t: f64| f64::from(order) * (t - 0.3).powi(order as i32 - 1);
             let history = history(&UNEVEN, power, slope);
@@ -137,7 +124,7 @@ fn both_ways_to_judge_an_error_agree_for_every_order() {
     let history = history(&UNEVEN, |t| (3.0 * t).sin(), |t| 3.0 * (3.0 * t).cos());
     let options = Options { method: Integration::Gear, ..Options::default() };
     let candidate = Candidate { time: 1.25, charge: &[0.0, 3.75f64.sin()], rate: &[0.0, 2.0] };
-    for order in 1..=6 {
+    for order in 1..=2 {
         let truncation = Truncation::new(&options, options.method, order, candidate, &history);
         let step = truncation.limit().step;
         assert!(step.is_finite() && truncation.allows(0.9999 * step), "{order}: {step}");

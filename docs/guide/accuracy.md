@@ -12,7 +12,7 @@ A simulation stops improving a solution when it is within tolerance. `.options` 
 | `gmin` | 1e-12 S | Conductance across every junction |
 | `itl1`, `itl2`, `itl4` | 100 | Iterations for an operating point, a DC sweep point and a time step |
 | `method` | `trap` | Integration: `trap` or `gear` |
-| `maxord` | 2 | Highest order of integration, up to 6 with `gear` |
+| `maxord` | 2 | Highest order of integration, 1 or 2. A larger number counts as 2, with a warning |
 | `xmu` | 0.5 | Weight of the last rate of change in `trap`. A little less, such as 0.495, damps ringing; 0 is backward Euler |
 | `interp` | off | The results of `.tran` at the even times of its step, on straight lines between the steps, and digital nodes with their level at that time. The steps themselves stay as they are. It saves memory; `.meas` then reads these rows, too |
 | `autostop` | off | `.tran` ends once every `.meas tran` of the netlist has its value. It waits for the end of a window from `from` to `to`, and goes on to the stop time for a measurement that the rest could still change: a window without `to`, the last event, one that never comes, and if there is a `.four`. No value differs from that of the whole analysis. A script that pauses the analysis turns it off |

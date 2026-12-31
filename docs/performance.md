@@ -135,13 +135,8 @@ oscillator RustSpice behaves the same, so its integration is no better there. On
 hardly depend on the limit, which suggests that its step control already takes smaller steps by itself.
 
 Doing the same by default would take more steps than ngspice and move results away from it, so the default
-stays. Two settings get a better period:
-
-- **A smaller `max_step`** is the reliable one. Half the step gives a quarter of the error.
-- **`.options method=gear maxord=4`** costs little: at the output step the error fell from 5.6e-3 to 8.8e-4
-  on the ring and from 1.1e-3 to 4.1e-4 on the Colpitts oscillator. It does not fall steadily: on the ring,
-  a step 1.2 times smaller gave 1.6e-3. Part of the gain at one step is therefore luck. Orders above 2 are
-  also not stable for every lightly damped circuit, so check such results with the trapezoidal rule.
+stays. A smaller `max_step` gets a better period: half the step gives a quarter of the error. Orders above 2 of `method=gear`, which
+earlier versions had, gave a better period at some steps, but [they were not safe](guide/differences-from-ngspice.md#different-results).
 
 ## BSIM transistors
 

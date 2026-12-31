@@ -3,9 +3,6 @@
 use ohmic_base::{SimError, SimResult};
 use ohmic_device::Options;
 
-/// Highest order for which backward differentiation is stable.
-const HIGHEST_ORDER: u32 = 6;
-
 /// Rejects options for which a tolerance or limit would lose its meaning.
 pub(crate) fn validate(options: &Options) -> SimResult<()> {
     let positive = [
@@ -34,11 +31,8 @@ pub(crate) fn validate(options: &Options) -> SimResult<()> {
             return reject(format!("option `{name}` must be at least 2, not {limit}"));
         }
     }
-    if !(1..=HIGHEST_ORDER).contains(&options.max_order) {
-        return reject(format!(
-            "option `maxord` must be from 1 to {HIGHEST_ORDER}, not {}",
-            options.max_order
-        ));
+    if !(1..=Options::HIGHEST_ORDER).contains(&options.max_order) {
+        return reject(format!("option `maxord` must be 1 or 2, not {}", options.max_order));
     }
     Ok(())
 }
@@ -61,7 +55,7 @@ mod tests {
             ("chgtol", |o| o.chgtol = f64::NAN),
             ("gmin", |o| o.gmin = -1.0),
             ("itl4", |o| o.itl4 = 1),
-            ("maxord", |o| o.max_order = 7),
+            ("maxord", |o| o.max_order = 3),
         ];
         for (name, change) in cases {
             let mut options = Options::default();

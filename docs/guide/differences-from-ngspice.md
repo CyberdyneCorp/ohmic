@@ -329,6 +329,7 @@ These are errors that name the statement, unless noted.
 | `@q1[gm]` and `@q1[go]` of VBIC | Slopes by `vbe` with a constant `vbc`, and by `vbc`, so that `go` is negative | With a constant collector-emitter and base-emitter voltage, as for level 1 |
 | Power such as `@q1[p]` of a bipolar transistor of level 1, a JFET, a MESFET, and MOS levels 1 to 3, 6 and 9 | With the series resistances | Without them, but with the layer of `rco`. That of VBIC has them |
 | A node held only by a leakage or a small capacitance, behind 1 mΩ or less | The voltage loses digits: 2 % off at 1 mΩ and `gmin` in one test, more below, and then a singular matrix | Correct |
+| `maxord` above 2 with `method=gear` | No effect, without a message: the results have the same digits with 2 to 6 | The same, with a warning. The formulas of a higher order give energy to an oscillation with little damping: with order 3 a resonator at 1 V grew to 5e15 V, and no step had a noticeable error |
 | `.sens ... ac` | Keeps the operating point, so parameters that act through it are wrong or zero | Includes the shift of the operating point |
 | `.sens` columns | Every parameter of every device; names of parameters to select some | Parameters that are given, sizes and temperatures; select with `.print sens` |
 | A coupling beyond 1, or inductors with opposite signs | A message | A warning up to 1.1, an error beyond. In `.tran` such a circuit can grow without limit in both |

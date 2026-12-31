@@ -291,7 +291,7 @@ export const OPTIONS: [name: string, initial: string, summary: string][] = [
   ["savecurrents", "0", "Adds the currents of all devices to the results, such as @m1[id]"],
   ["warn", "0", "Reports devices that leave the ratings of their models"],
   ["maxwarns", "5", "Reports of each rating in one analysis"],
-  ["maxord", "2", "Highest order of integration, up to 6 with gear"],
+  ["maxord", "2", "Highest order of integration, 1 or 2"],
   ["moscharge", "meyer", "Gate charge of MESFETs and MOS levels 1 to 3, 6 and 9: meyer or conserving"],
   ["scale", "1", "Factor on the sizes of transistors, resistors, capacitors and diodes"],
   ["temp", "27", "Circuit temperature in degrees Celsius"],

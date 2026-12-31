@@ -162,6 +162,29 @@ fn harmonics_of_a_coarse_waveform_give_a_warning() {
     assert!(codes("5u").is_empty());
 }
 
+/// With order 3 the resonator of 1 V grew to 5e15 V, with order 6 the steps became too short, and
+/// so they did in the rectifier.
+#[test]
+fn a_high_order_of_integration_adds_no_energy() {
+    let peak = |body: &str, order: u32| {
+        let text = format!(
+            "ring\n{body}\n.options method=gear maxord={order}\n.meas tran peak max v(c)\n"
+        );
+        let point = run_all(&text).remove(0);
+        *point.analyses[0].measurements[0].value.as_ref().unwrap()
+    };
+    let resonator = "V1 a 0 pulse(0 1 0 1n 1n 1)\nR1 a b 1\nL1 b c 1u\nC1 c 0 1n\nR2 c 0 100k\n\
+                     .tran 50n 100u";
+    let rectifier = "V1 a 0 sin(0 5 1meg)\nL1 a b 1u\nD1 b c dm\nC1 c 0 1n\nR1 c 0 1k\n\
+                     .model dm d(is=1e-14 cjo=5p tt=5n)\n.tran 10n 3u";
+    for (body, expected) in [(resonator, 1.897), (rectifier, 5.228)] {
+        for order in 2..=6 {
+            let peak = peak(body, order);
+            assert!((peak - expected).abs() < 1e-3, "{order}: {peak}");
+        }
+    }
+}
+
 #[test]
 fn measurements_know_the_noise_totals() {
     let text = "noise\nV1 in 0 dc 0 ac 1\nR1 in out 1k\nC1 out 0 1n\n\

@@ -120,12 +120,12 @@ fn small_signal_analyses() {
 #[test]
 fn options() {
     let deck = clean(&format!(
-        "{CIRCUIT}.param tol=1e-4\n.options reltol={{tol}} abstol=1p method=GEAR maxord=3 itl1=500\n\
+        "{CIRCUIT}.param tol=1e-4\n.options reltol={{tol}} abstol=1p method=GEAR maxord=1 itl1=500\n\
          .option tnom=25 temp=40 moscharge=conserving\n.temp 85"
     ));
     let options = deck.elaborator.options;
     assert_eq!((options.reltol, options.abstol, options.itl1), (1e-4, 1e-12, 500));
-    assert_eq!((options.method, options.max_order), (Integration::Gear, 3));
+    assert_eq!((options.method, options.max_order), (Integration::Gear, 1));
     assert_eq!(options.gate_charge, GateChargeModel::Conserving);
     assert!((options.temperature - 358.15).abs() < 1e-9);
     assert!((options.nominal_temperature - 298.15).abs() < 1e-9);
@@ -621,6 +621,15 @@ fn a_steady_state_needs_sources_that_repeat() {
         let name = statement.split(' ').next().unwrap();
         assert_eq!(found, [(code::UNSUPPORTED_COMMAND, name.to_owned())], "{statement}");
     }
+}
+
+/// The formulas of higher orders give energy to a resonator. ngspice does not use them either.
+#[test]
+fn an_order_above_two_is_two() {
+    let compiled = compile(&format!("{CIRCUIT}.options method=gear maxord=5\n.tran 1n 1u"));
+    assert_eq!(compiled.problems(), [(code::OPTION_IGNORED, "5".to_owned())]);
+    assert_eq!(compiled.elaborator.options.max_order, 2);
+    assert_eq!(problems(&format!("{CIRCUIT}.options maxord=7\n.op"))[0].0, code::BAD_VALUE);
 }
 
 const PORTS: &str = "V1 in 0 portnum 1 z0 50 pwr 1m freq 1k\nR1 in out 1\nVdd d 0 5\n\

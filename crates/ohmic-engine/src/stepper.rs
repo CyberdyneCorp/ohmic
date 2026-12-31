@@ -6,6 +6,7 @@
 //! much the same places.
 
 use ohmic_base::SimResult;
+use ohmic_device::Options;
 
 use crate::breakpoints::Breakpoints;
 use crate::snapshot::{Tape, damaged};
@@ -108,7 +109,7 @@ impl Stepper {
             tape.number(value)?;
         }
         let [mut order, mut smooth] = [self.order, self.smooth_points].map(u64::from);
-        tape.count(&mut order, 6)?;
+        tape.count(&mut order, u64::from(Options::HIGHEST_ORDER))?;
         tape.count(&mut smooth, u64::from(u32::MAX))?;
         (self.order, self.smooth_points) = (order as u32, smooth as u32);
         let is_sound = (0.0..stop).contains(&self.time)

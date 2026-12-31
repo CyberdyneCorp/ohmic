@@ -21,7 +21,7 @@ entries = [
   { name = "`trtol`", item = "trtol=1", what = "How far the error of a step is overestimated" },
   { name = "`gmin`", item = "gmin=1e-10", what = "Least conductance of junctions" },
   { name = "`method=gear`", item = "method=gear", what = "Another way to integrate" },
-  { name = "`maxord`", item = "method=gear maxord=3", what = "Order of the integration" },
+  { name = "`maxord`", item = "method=gear maxord=1", what = "Order of the integration" },
   { name = "`itl1 itl2 itl4`", item = "itl1=200 itl2=200 itl4=50", what = "Limits of the iterations" },
   { name = "`rshunt`", item = "rshunt=5k", what = "A resistor from every node to ground" },
   { name = "`cshunt`", item = "cshunt=20p", what = "A capacitor from every node to ground" },
