@@ -18,6 +18,7 @@ mod figures;
 mod places;
 mod report;
 
+use std::array::from_ref;
 use std::sync::Arc;
 
 use num_complex::Complex64;
@@ -55,6 +56,8 @@ const NOTICEABLE: f64 = 1e-6;
 const QUIET: f64 = 1e-9;
 /// Shares of the progress up to the end of the first solution and of the grid.
 const STAGES: [f64; 2] = [0.1, 0.8];
+/// Where in a period a source is looked at, to see what it acts on.
+const INSTANTS: [f64; 3] = [0.13, 0.41, 0.77];
 
 /// What load-pull finds.
 #[derive(Clone, Debug, PartialEq)]
@@ -203,8 +206,12 @@ impl<'a> Bench<'a> {
         }
         // How exact this solution is does not matter.
         inner.observer = &mut silent;
+        let others = request.source.as_ref().map(|port| (port, others(&prepared, port)));
         let (state, accuracy) = prepared.solve(&balance, &mut inner)?;
         let meters = Meters::new(&mut prepared.circuit, &prepared.grid, request, run)?;
+        if let Some((port, others)) = others.filter(|(_, others)| !others.is_empty()) {
+            run.observer.warning(&SimWarning::beside_port(port.clone(), others));
+        }
         let setting = Setting::new(&prepared.grid, &balance.tones, balance.order);
         let (signal, second) = (Vec::new(), Complex64::ZERO);
         let mut bench =
@@ -350,6 +357,24 @@ impl<'a> Bench<'a> {
         let place = |spot| self.setting.place(self.request, spot);
         tasks.par_iter().map(|(spot, from)| self.solve(&place(spot), from)).collect()
     }
+}
+
+/// What the sources besides the source port act on that follow one of its tones.
+fn others(prepared: &Prepared, port: &str) -> Vec<String> {
+    let mut witness = prepared.circuit.witness();
+    let unknowns = &prepared.circuit.circuit().topology.unknowns;
+    let mut found: Vec<String> = Vec::new();
+    for (sources, tone) in prepared.circuit.driven().iter().zip(prepared.grid.tones()) {
+        let times: Vec<f64> = INSTANTS.map(|share| share / tone).to_vec();
+        for source in
+            sources.iter().filter(|source| !source.ports().iter().any(|own| own.name == port))
+        {
+            let waves = witness.waves(from_ref(source), &times, &[]);
+            found.extend(waves.first().map(|wave| unknowns[wave.row].name.clone()));
+        }
+    }
+    found.dedup();
+    found
 }
 
 /// The larger of the two errors that amplitudes can have.

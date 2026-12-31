@@ -70,6 +70,16 @@ pub enum SimWarning {
         /// What the module says.
         message: String,
     },
+    /// Sources with the frequencies of the source port of a load-pull, whose power does not count as
+    /// available.
+    BesidePort {
+        /// The source port.
+        port: String,
+        /// The unknowns that they act on, but no more than a message can hold.
+        unknowns: Vec<String>,
+        /// How many there are besides.
+        others: usize,
+    },
     /// Points of a load-pull without a steady state.
     LeftOut {
         /// Their reflection coefficients, but no more than a message can hold.
@@ -183,6 +193,13 @@ impl SimWarning {
         Self::Floating { nodes, others }
     }
 
+    /// The warning about sources beside the source port of a load-pull.
+    #[must_use]
+    pub fn beside_port(port: String, unknowns: Vec<String>) -> Self {
+        let (unknowns, others) = shorten(unknowns);
+        Self::BesidePort { port, unknowns, others }
+    }
+
     /// The warning about points of a load-pull that were not solved.
     #[must_use]
     pub fn left_out(points: Vec<String>) -> Self {
@@ -252,6 +269,17 @@ impl fmt::Display for SimWarning {
                     f,
                     ": the heat grows faster with the temperature than the cooling carries it \
                      away; cool better, or reduce the power"
+                )
+            }
+            Self::BesidePort { port, unknowns, others } => {
+                write!(f, "a source that acts on {} ", quoted(unknowns))?;
+                if *others > 0 {
+                    write!(f, "and {others} more ")?;
+                }
+                write!(
+                    f,
+                    "has a frequency of the port `{port}`. Its power is not part of `pavs`, so the \
+                     gains and `pae` are wrong; leave it out. With `f2` the port sends both tones"
                 )
             }
             Self::LeftOut { points, others } => {

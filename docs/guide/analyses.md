@@ -644,6 +644,8 @@ and `_x`. `_edge` is 1 if the best place is at the end of the grid, so that ther
 - Every point starts from its nearest neighbour closer to a match, and from places in between if that is too far. Points without a
   solution are left out and named in a warning; their numbers are missing in `point`, and `failed` counts them.
 - Points are solved on several cores, with the same digits for any number of them.
+- Only the source port counts for `pavs`, `pin` and the gains. Another source with the same frequency or that of `f2`, in series with the port or
+  elsewhere, gives power too, so that they are wrong. A warning names it; leave it out.
 - `pwr` of a port is a peak power, as in ngspice. `pavs` is the mean, half of that.
 - A negative `pin` means that the circuit sends power back. It may then oscillate with another source, `power_gain` has no value, and
   its largest value next to such points means nothing. As with `.hb`, the stability of a solution is not checked.
@@ -674,7 +676,6 @@ gets these columns, in which "low" is the lower tone or the product below it, wh
 - The load at the difference of the tones and at their second harmonics decides much of the third order, and why the products below and above the
   tones differ. In a real circuit it is that of the bias network.
 - The products can almost vanish at some load, because two parts of them cancel. Such a place moves with the power; look at `im3` for more than one `pwr`.
-- With a source that has a second tone of its own in series, both would add up. Leave it out here.
 - Each point takes many times as long as with one tone. Begin with `harmonics` of 5 and a coarse grid, and `search=0`.
 
 #### Tuners from files
