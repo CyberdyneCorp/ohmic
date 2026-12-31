@@ -4,8 +4,15 @@ use std::collections::{BTreeSet, HashMap};
 
 use super::instruction::{Folded, Instruction};
 use super::plan::Action;
-use super::{FIXED, FixedTable, Operand, Places, Program, Repeat, Step, resolve};
+use super::{FixedTable, Program, Repeat, Step, resolve};
 use crate::graph::{Graph, Id, LoopId, Node, Source};
+
+/// Marks an operand that is a fixed number, by its position among those of the program. How
+/// many registers come before it is known at the end.
+const FIXED: u32 = 1 << 31;
+
+/// A register, or a fixed number with [`FIXED`] added.
+type Operand = u32;
 
 pub(super) struct Allocator<'a> {
     graph: &'a Graph,
@@ -21,6 +28,10 @@ pub(super) struct Allocator<'a> {
     free: BTreeSet<u32>,
     /// Values by the place after which they are not needed.
     ends: HashMap<usize, Vec<Id>>,
+    /// The position of each fixed number in the program, by its place in the table.
+    known: HashMap<u32, u32>,
+    /// See [`Program::places`].
+    places: Vec<Operand>,
     program: Program,
     /// Whether the last step can take one more of its operations.
     may_join: bool,
@@ -38,6 +49,8 @@ impl<'a> Allocator<'a> {
             registers: HashMap::new(),
             free: BTreeSet::new(),
             ends: HashMap::new(),
+            known: HashMap::new(),
+            places: Vec::new(),
             program: Program::default(),
             may_join: false,
         }
@@ -69,7 +82,32 @@ impl<'a> Allocator<'a> {
         self.place = 0;
         self.write(actions);
         self.program.results = results.iter().map(|id| self.operand(*id)).collect();
-        self.program
+        self.finish()
+    }
+
+    /// Puts the fixed numbers behind the registers.
+    fn finish(self) -> Program {
+        let Self { mut program, places, .. } = self;
+        let registers = program.registers as u32;
+        let position = |operand: Operand| {
+            if operand & FIXED == 0 { operand } else { registers + (operand & !FIXED) }
+        };
+        // Those that do not fit make the program too large to run.
+        let short = |operand: &Operand| u16::try_from(position(*operand)).unwrap_or(u16::MAX);
+        program.places = places.iter().map(short).collect();
+        program.results.iter_mut().for_each(|result| *result = position(*result));
+        for step in &mut program.steps {
+            if let Step::Skip { condition, .. } = step {
+                *condition = position(*condition);
+            }
+        }
+        for repeat in &mut program.repeats {
+            repeat.condition = position(repeat.condition);
+            for (_, first, next) in &mut repeat.carried {
+                (*first, *next) = (position(*first), position(*next));
+            }
+        }
+        program
     }
 
     /// Notes where each value begins and is used last.
@@ -179,7 +217,15 @@ impl<'a> Allocator<'a> {
         let id = self.owner(id);
         match self.registers.get(&id) {
             Some(register) => *register,
-            None => FIXED | self.fixed.place(id),
+            None => {
+                let place = self.fixed.place(id);
+                let fixed = &mut self.program.fixed;
+                FIXED
+                    | *self.known.entry(place).or_insert_with(|| {
+                        fixed.push(place);
+                        fixed.len() as u32 - 1
+                    })
+            }
         }
     }
 
@@ -195,7 +241,7 @@ impl<'a> Allocator<'a> {
                     // Operands are read before the result is written.
                     self.release();
                     let result = self.take(*id);
-                    self.compute(instruction, Places { result, operands });
+                    self.compute(instruction, result, &operands[..instruction.arity()]);
                 }
                 Action::Block(condition, expected, inside) => {
                     let condition = self.operand(*condition);
@@ -213,17 +259,19 @@ impl<'a> Allocator<'a> {
     }
 
     /// Adds an operation, to the last step if that does the same.
-    fn compute(&mut self, instruction: Instruction, places: Places) {
-        let first = self.program.places.len() as u32;
-        self.program.places.push(places);
-        if let Some(Step::Compute { instruction: known, count, .. }) = self.program.steps.last_mut()
+    fn compute(&mut self, instruction: Instruction, result: u32, operands: &[Operand]) {
+        let begin = self.places.len() as u32;
+        self.places.push(result);
+        self.places.extend(operands);
+        let now = self.places.len() as u32;
+        if let Some(Step::Compute { instruction: known, end, .. }) = self.program.steps.last_mut()
             && self.may_join
             && *known == instruction
         {
-            *count += 1;
+            *end = now;
             return;
         }
-        self.program.steps.push(Step::Compute { instruction, first, count: 1 });
+        self.program.steps.push(Step::Compute { instruction, begin, end: now });
         self.may_join = true;
     }
 

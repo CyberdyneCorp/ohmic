@@ -226,10 +226,10 @@ mod tests {
                 each(&|at| format!("I(p, n) <+ z{at}; ")),
             );
             let (variant, table) = variant(&model(&declarations, &body, usize::MAX), 1);
-            let fixed: Vec<[f64; 1]> = table.iter().map(|value| [*value]).collect();
             let mut registers = Registers::<1>::default();
+            registers.share(&variant.main, &table);
             registers.inputs(&variant.main).fill([1.0]);
-            assert_eq!(variant.main.run(&mut registers, &fixed, true), is_allowed, "{count}");
+            assert_eq!(variant.main.run(&mut registers, true), is_allowed, "{count}");
         }
     }
 

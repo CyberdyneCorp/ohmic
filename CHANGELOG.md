@@ -20,6 +20,13 @@ the crates. All crates have the same version.
 - `ohmic run` with `.save` or `.print` needs no second copy of the columns that it writes.
 - For programs in Rust: `Deck::main` is a `MainElements`, whose `iter()` gives each `MainElement`, and not a `Vec`. `SourceFile::text` is an `Arc<str>` and not a `String`.
   In a syntax tree, `Arg::Group` holds a `Box`, `Arg::Assign` a `Box` with the name, and `Statement::Element` an `Arc`. `Arg::first_word` finds the word that an argument begins with.
+- Transistors in Verilog-A take about half the time in time steps. Those of large models also rest while their voltages hardly change, and use several threads in large circuits, like those of BSIM.
+  A counter in IHP SG13G2 takes less time than in ngspice, about a quarter of that before. `.options bypass=0` evaluates every transistor each time. See [the measurements](docs/performance.md#the-same-counter-in-ihp-sg13g2)
+  and [what it changes](docs/guide/accuracy.md#transistors-at-rest).
+- No transistor rests after ten iterations of a time step, which helps difficult circuits to go on.
+- A model in Verilog-A that needs more than 65,536 values at a time is an error (`VA005`).
+- `snload` does not read files that version 0.3.0 wrote with `snsave`, since devices compute other last digits now.
+- For programs in Rust: `DeviceBatch` has `at_once` and `record_some`, for batches that evaluate slow devices side by side, and `Record` has `begin` and `end`.
 
 ## 0.3.0
 
