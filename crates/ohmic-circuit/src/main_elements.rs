@@ -31,13 +31,16 @@ pub struct MainElements {
     elements: Vec<Entry>,
     /// The nodes of all elements.
     nodes: Vec<Node>,
-    /// The names of ports.
+    /// The names of ports, each once.
     ports: Vec<Piece>,
+    /// Where they are in `ports`, until all elements are there.
+    known_ports: HashMap<String, Position>,
     /// The name and type of each model.
     models: Vec<(String, String)>,
 }
 
-/// A part of [`MainElements::text`]. It has fewer bytes than the sources, which have less than 4 GiB.
+/// A part of [`MainElements::text`], which has no more bytes than the sources: it repeats only what
+/// they repeat. A file has 256 MiB at most.
 #[derive(Clone, Copy, Debug)]
 struct Piece {
     start: u32,
@@ -124,9 +127,7 @@ impl MainElements {
         let own = &self.nodes[element.first_node as usize..];
         let new = own.iter().rev().take_while(|node| node.port.of(&self.ports).is_none()).count();
         if new > 0 {
-            let position = Position(self.ports.len() as u32);
-            let name = self.write(port);
-            self.ports.push(name);
+            let position = self.port(port);
             self.nodes.iter_mut().rev().take(new).for_each(|node| node.port = position);
         }
     }
@@ -141,11 +142,23 @@ impl MainElements {
                 Position(self.models.len() as u32 - 1)
             });
         }
+        self.known_ports = HashMap::new();
         self.text.shrink_to_fit();
         self.elements.shrink_to_fit();
         self.nodes.shrink_to_fit();
         self.ports.shrink_to_fit();
         self
+    }
+
+    fn port(&mut self, name: &str) -> Position {
+        if let Some(position) = self.known_ports.get(name) {
+            return *position;
+        }
+        let position = Position(self.ports.len() as u32);
+        let piece = self.write(name);
+        self.ports.push(piece);
+        self.known_ports.insert(name.to_owned(), position);
+        position
     }
 
     fn write(&mut self, text: &str) -> Piece {
@@ -210,6 +223,19 @@ mod tests {
             ]
         );
         assert_eq!((deck.main.len(), deck.main.is_empty()), (3, false));
+    }
+
+    /// Otherwise many instances with few letters could need more text than the positions reach.
+    #[test]
+    fn instances_share_the_names_of_their_ports() {
+        let instances: String = (0..100).map(|k| format!("X{k} a 0 s\n")).collect();
+        let text = format!("title\n.subckt s first second\nR1 first second 1\n.ends\n{instances}");
+        let main = crate::load("a.cir".into(), text, &[]).deck.unwrap().main;
+        assert_eq!(main.ports.len(), 2);
+        for element in main.iter() {
+            let ports: Vec<_> = element.nodes.iter().map(|(_, port)| port.as_deref()).collect();
+            assert_eq!(ports, [Some("first"), Some("second")]);
+        }
     }
 
     /// A netlist from a layout has a million of these.
