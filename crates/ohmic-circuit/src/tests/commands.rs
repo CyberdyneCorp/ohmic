@@ -627,6 +627,21 @@ const PORTS: &str = "V1 in 0 portnum 1 z0 50 pwr 1m freq 1k\nR1 in out 1\nVdd d 
                      R2 d out 1k\nV2 out 0 portnum 2 z0 25\nVgg g 0 1\nR3 g 0 1\n";
 
 #[test]
+fn a_load_pull_warns_of_supplies_that_do_not_count() {
+    let pull = ".loadpull V2 V1 polar 5 0 0.8 9 0 360 fund=1k";
+    let left_out = |more: &str| {
+        let compiled = compile(&format!("{PORTS}{more}\n{pull}"));
+        let messages =
+            compiled.diagnostics.iter().filter(|found| found.code == code::POWER_LEFT_OUT);
+        messages.map(|found| found.message.clone()).collect::<Vec<_>>()
+    };
+    assert!(left_out("I1 0 g 0 sin(0 1m 1k)").is_empty());
+    let found = left_out("I1 0 g 1m\nV3 h 0 dc 2 portnum 3\nR4 h 0 1");
+    assert_eq!(found.len(), 1);
+    assert!(found[0].ends_with("the direct current of `i1`, `v3` gives"), "{found:?}");
+}
+
+#[test]
 fn a_load_pull_is_read() {
     let deck = clean(&format!(
         "{PORTS}.loadpull V2 polar 5 0 0.8 9 0 360 fund=1k\n\

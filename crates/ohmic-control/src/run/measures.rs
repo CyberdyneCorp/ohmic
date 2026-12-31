@@ -144,6 +144,13 @@ impl Interpreter<'_> {
             let table = plot.table(&[scale, Vector { name: "signal".to_owned(), ..vector }]);
             let signal = table.info.variables[1].name.clone();
             let result = fourier(&table, &signal, frequency, &options)?;
+            let time = table.scale().unwrap_or_default();
+            if let Some(points) = options.too_few_points(&time, frequency) {
+                self.warn(&format!(
+                    "a period of {frequency} Hz has only {points} time points, too few for {} harmonics",
+                    options.harmonics
+                ));
+            }
             let normal = result
                 .normalized()
                 .ok_or_else(|| format!("`{name}` has no part at {frequency} Hz"))?;

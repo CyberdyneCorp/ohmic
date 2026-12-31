@@ -1,10 +1,14 @@
 //! Carries out `.four` statements.
 
+use ohmic_base::Diagnostic;
 use ohmic_circuit::FourierRequest;
 use ohmic_measure::{Fourier, FourierOptions, fourier};
 use ohmic_results::Table;
 
 use crate::Session;
+
+/// The waveform of a `.four` has too few points.
+const FEW_POINTS: &str = "W0902";
 
 /// The harmonics of one variable of a `.four` statement.
 #[derive(Clone, Debug, PartialEq)]
@@ -33,6 +37,27 @@ impl Session {
         };
         let requests = self.deck.fourier.iter();
         requests.flat_map(|four| four.signals.iter().map(|signal| evaluate(four, signal))).collect()
+    }
+
+    /// Warns of `.four` statements that see little more than the straight lines between the time
+    /// points of `table`.
+    pub(crate) fn coarse_harmonics(&self, table: &Table) -> Vec<Diagnostic> {
+        if table.info.analysis != "tran" {
+            return Vec::new();
+        }
+        let time = table.scale().unwrap_or_default();
+        let doubt = |four: &FourierRequest| {
+            let options = options(four);
+            let points = options.too_few_points(&time, four.frequency)?;
+            let message = format!(
+                "a period of {} Hz has only {points} time points, too few for {} harmonics",
+                four.frequency, options.harmonics
+            );
+            let step = 1.0 / (200.0 * four.frequency);
+            let help = format!("give `.tran` a longest step of {step:.3e} s as its fourth number");
+            Some(Diagnostic::warning(FEW_POINTS, message, four.span).with_help(help))
+        };
+        self.deck.fourier.iter().filter_map(doubt).collect()
     }
 }
 

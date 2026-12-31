@@ -149,6 +149,19 @@ fn harmonics_follow_a_transient() {
     }
 }
 
+/// Straight lines between ten points of a sine look like a distortion of 1.2 %.
+#[test]
+fn harmonics_of_a_coarse_waveform_give_a_warning() {
+    let codes = |step: &str| {
+        let text =
+            format!("sine\nV1 out 0 sin(0 1 1k)\nR1 out 0 1\n.tran {step} 10m\n.four 1k v(out)\n");
+        let point = run_all(&text).remove(0);
+        point.diagnostics.iter().map(|found| found.code).collect::<Vec<_>>()
+    };
+    assert_eq!(codes("0.1m"), ["W0902"]);
+    assert!(codes("5u").is_empty());
+}
+
 #[test]
 fn measurements_know_the_noise_totals() {
     let text = "noise\nV1 in 0 dc 0 ac 1\nR1 in out 1k\nC1 out 0 1n\n\

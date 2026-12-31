@@ -15,6 +15,20 @@ pub struct FourierOptions {
     pub points_per_period: usize,
 }
 
+/// Fewest time points in a period for each harmonic.
+const LEAST_PER_HARMONIC: usize = 4;
+
+impl FourierOptions {
+    /// The time points in each of the last periods, if there are so few that the harmonics are
+    /// those of the straight lines between them.
+    #[must_use]
+    pub fn too_few_points(&self, time: &[f64], fundamental: f64) -> Option<usize> {
+        let start = time.last()? - self.periods as f64 / fundamental;
+        let points = time.iter().filter(|time| **time > start).count() / self.periods.max(1);
+        (points < LEAST_PER_HARMONIC.saturating_mul(self.harmonics)).then_some(points)
+    }
+}
+
 impl Default for FourierOptions {
     fn default() -> Self {
         Self { harmonics: 9, periods: 1, points_per_period: 200 }

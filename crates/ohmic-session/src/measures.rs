@@ -66,7 +66,7 @@ fn names<'a>(deck: &'a Deck, parameters: &'a HashMap<String, f64>) -> Names<'a> 
 
 impl Session {
     /// Evaluates the `.meas` statements that apply to the tables of one
-    /// analysis, and reports malformed ones. Partial tables are left out,
+    /// analysis, and reports malformed ones and `.four` with too few time points. Partial tables are left out,
     /// because events late in a waveform are missing from them.
     ///
     /// The totals of `.noise` are single values, so they are known by name:
@@ -86,6 +86,7 @@ impl Session {
                 ohmic_measure::evaluate_in(&self.deck.measures, table, names(&self.deck, &known));
             measurements.extend(values);
             diagnostics.extend(found);
+            diagnostics.extend(self.coarse_harmonics(table));
         }
         (measurements, diagnostics)
     }

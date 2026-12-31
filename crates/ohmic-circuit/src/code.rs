@@ -107,3 +107,5 @@ pub const GATE_CHARGE: &str = "W0706";
 pub const MORE_POINTS: &str = "W0707";
 /// The file of a tuner ends below frequencies that an analysis needs.
 pub const TUNER_ENDS: &str = "W0708";
+/// The efficiency of a load-pull leaves the power of a source out.
+pub const POWER_LEFT_OUT: &str = "W0709";
