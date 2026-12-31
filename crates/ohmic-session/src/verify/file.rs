@@ -5,14 +5,15 @@ use ohmic_syntax::settings::{
     BAD_STATEMENT, BAD_VALUE, Corner, Line, MAIN_SOURCE, NetlistFile, Read, Setting, assignments,
     command_of, divided, number, numbers, refuse, share, single, word,
 };
-use ohmic_syntax::{Card, Value, Word, split_cards};
+use ohmic_syntax::{Arg, Card, Value, Word, split_cards};
 
 use super::limit::Bounds;
 use super::sampling::{Sampling, sampling};
 use crate::linear_values;
+use crate::optimize::{Given, variable};
 
-const STATEMENTS: &str =
-    "the statements are .title, .netlist, .meas, .corner, .condition, .limit and .samples";
+const STATEMENTS: &str = "the statements are .title, .netlist, .meas, .corner, .condition, .limit, \
+                          .samples, .variable, .minimize and .maximize";
 
 /// What `when` demands of a condition.
 #[derive(Clone, Debug)]
@@ -45,6 +46,16 @@ pub(super) struct Document {
     pub(super) axes: Vec<Setting<Vec<f64>>>,
     pub(super) limits: Vec<Limit>,
     pub(super) sampling: Option<Sampling>,
+    pub(super) variables: Vec<Given>,
+    pub(super) objective: Option<Wanted>,
+}
+
+/// `.minimize measurement unit=text when name=value ...`, or `.maximize`.
+#[derive(Clone, Debug)]
+pub(super) struct Wanted {
+    pub(super) is_largest: bool,
+    /// The measurement and where it counts. The bounds are empty.
+    pub(super) subject: Limit,
 }
 
 /// Reads all statements. Every problem is an error, as a limit that is not read cannot fail.
@@ -74,7 +85,7 @@ pub(super) fn read(text: &str) -> (Document, Vec<Diagnostic>) {
         if document.netlist.is_none() {
             problems.push(missing("there is no `.netlist file`"));
         }
-        if document.limits.is_empty() {
+        if document.limits.is_empty() && document.objective.is_none() {
             problems.push(missing("there is no `.limit`, so there is nothing to verify"));
         }
     }
@@ -100,8 +111,12 @@ impl Reader<'_> {
             "title" => document.title.is_some(),
             "netlist" => document.netlist.is_some(),
             "samples" => document.sampling.is_some(),
+            "minimize" | "maximize" => document.objective.is_some(),
             _ => false,
         };
+        if is_repeated && name.ends_with("imize") {
+            return refuse("only one measurement can be as small or as large as possible", span);
+        }
         if is_repeated {
             return refuse(format!("there is a `.{name}` already"), span);
         }
@@ -126,6 +141,16 @@ impl Reader<'_> {
             }
             "limit" => document.limits.push(self.limit()?),
             "samples" => document.sampling = Some(sampling(&self.0)?),
+            "variable" => {
+                let variable = variable(&self.0)?;
+                if document.variables.iter().any(|known| known.name == variable.name) {
+                    return refuse("there is a `.variable` for it already", variable.span);
+                }
+                document.variables.push(variable);
+            }
+            "minimize" | "maximize" => {
+                document.objective = Some(self.objective(name == "maximize")?);
+            }
             _ => return Err(unknown(span)),
         }
         Ok(())
@@ -153,10 +178,7 @@ impl Reader<'_> {
         let (mut tolerance, mut unit) = (None, String::new());
         for (name, values) in assignments(own)? {
             if name.text == "unit" {
-                unit = match values {
-                    [Value::Text(text, _)] => text.clone(),
-                    _ => self.0.written(single(name, values)?.span),
-                };
+                unit = self.unit(name, values)?;
                 continue;
             }
             let word = single(name, values)?;
@@ -177,12 +199,38 @@ impl Reader<'_> {
             *place = Some(number(word)?);
         }
         complete(&mut bounds, tolerance, span)?;
-        let filters = match when {
-            Some([]) => return refuse("`when` needs `name=value` after it", span),
-            Some(args) => assignments(args)?.into_iter().map(filter).collect::<Read<_>>()?,
-            None => Vec::new(),
-        };
-        Ok(Limit { name, span, bounds, unit, filters })
+        Ok(Limit { name, span, bounds, unit, filters: filters(when, span)? })
+    }
+
+    fn objective(&self, is_largest: bool) -> Read<Wanted> {
+        let (name, span, rest) = self.0.subject("the name of the measurement")?;
+        let (own, when) = divided(rest, "when");
+        let mut unit = String::new();
+        for (key, values) in assignments(own)? {
+            if key.text != "unit" {
+                return refuse("only `unit=` and, after `when`, conditions can follow", key.span);
+            }
+            unit = self.unit(key, values)?;
+        }
+        let filters = filters(when, span)?;
+        let subject = Limit { name, span, bounds: Bounds::default(), unit, filters };
+        Ok(Wanted { is_largest, subject })
+    }
+
+    fn unit(&self, name: &Word, values: &[Value]) -> Read<String> {
+        match values {
+            [Value::Text(text, _)] => Ok(text.clone()),
+            _ => Ok(self.0.written(single(name, values)?.span)),
+        }
+    }
+}
+
+/// What stands after `when`.
+fn filters(when: Option<&[Arg]>, span: Span) -> Read<Vec<Filter>> {
+    match when {
+        Some([]) => refuse("`when` needs `name=value` after it", span),
+        Some(args) => assignments(args)?.into_iter().map(filter).collect(),
+        None => Ok(Vec::new()),
     }
 }
 

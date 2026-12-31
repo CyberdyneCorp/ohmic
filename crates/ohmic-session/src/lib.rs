@@ -69,6 +69,7 @@ mod hidden;
 mod keep;
 mod measures;
 mod messages;
+pub mod optimize;
 mod points;
 mod select;
 mod variation;

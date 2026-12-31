@@ -33,6 +33,7 @@
 //! ```
 
 mod binomial;
+mod count;
 mod file;
 mod limit;
 mod plan;
@@ -47,11 +48,14 @@ use ohmic_base::{Diagnostic, SimError, SimResult, Span};
 use ohmic_syntax::settings::{BAD_STATEMENT, MAIN_SOURCE};
 
 pub use crate::messages::Messages;
+use crate::optimize::{Objective, Variable};
 use crate::read_netlist;
 pub use binomial::Interval;
+pub(crate) use count::{Count, Judged, applying, find};
 pub use limit::{Bounds, Finding, with_unit};
 pub use plan::{Condition, Requirement};
 pub use report::{Failure, LimitReport, Report, WorstPoint, Yield};
+pub(crate) use run::Shifted;
 pub use run::{Point, Selection, VerifySettings, Watch};
 pub use sampling::{Sampling, Stop, Verdict};
 pub use tally::{Tally, Worst};
@@ -143,13 +147,27 @@ impl Specification {
         if !problems.is_empty() {
             return refuse(messages, problems);
         }
+        let (variables, mut problems) = plan::variables(&document, &session);
+        let objective = plan::objective(&document, &session, &conditions, &mut problems);
+        if !problems.is_empty() {
+            return refuse(messages, problems);
+        }
         let problems = check_corners(&document, &session, &mut messages);
         if !problems.is_empty() || messages.has_errors() {
             return refuse(messages, problems);
         }
         let title = document.title.unwrap_or_else(|| session.deck().circuit.title.clone());
         let sampling = document.sampling;
-        (Some(Verification { title, session, conditions, requirements, sampling }), messages)
+        let verification = Verification {
+            title,
+            session,
+            conditions,
+            requirements,
+            sampling,
+            variables,
+            objective,
+        };
+        (Some(verification), messages)
     }
 }
 
@@ -186,10 +204,12 @@ fn refuse(mut messages: Messages, problems: Vec<Diagnostic>) -> (Option<Verifica
 /// A specification with its netlist, ready to run.
 pub struct Verification {
     title: String,
-    session: Session,
-    conditions: Vec<Condition>,
-    requirements: Vec<Requirement>,
+    pub(crate) session: Session,
+    pub(crate) conditions: Vec<Condition>,
+    pub(crate) requirements: Vec<Requirement>,
     sampling: Option<Sampling>,
+    pub(crate) variables: Vec<Variable>,
+    pub(crate) objective: Option<Objective>,
 }
 
 impl Verification {
@@ -239,6 +259,8 @@ impl Verification {
             && selection.sample.is_some_and(|sample| sample > sampling.count as u64)
         {
             format!("the specification has only {} samples", sampling.count)
+        } else if self.requirements.is_empty() {
+            "the specification has no `.limit`, so there is nothing to verify".to_owned()
         } else if !self.requirements.iter().any(applies) {
             "no limit applies under this condition".to_owned()
         } else {
@@ -248,7 +270,7 @@ impl Verification {
     }
 
     /// The point of a sweep that stands for one sample under one condition.
-    fn point(&self, condition: usize, sample: Option<u64>) -> Variation {
+    pub(crate) fn point(&self, condition: usize, sample: Option<u64>) -> Variation {
         let seed = self.sampling.and_then(|sampling| sampling.seed);
         let sample = sample.map(|number| crate::Sample { seed, number });
         Variation { sample, ..self.conditions[condition].variation.clone() }
