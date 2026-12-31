@@ -10,6 +10,9 @@ the crates. All crates have the same version.
 - An interface for C and C++: the crate `ohmic-capi` makes a shared and a static library, with `ohmic.h` for C99 and `ohmic.hpp` for C++20. It loads netlists and schematics of KiCad, runs
   analyses and sweeps, gives results without copying their numbers, and runs a circuit step by step beside your program. CMake and pkg-config find it. It is built from source, and has been
   tried on Linux only. See [the guide](docs/library/c.md).
+- `ohmic lvs layout.spice schematic.spice` checks that the netlist extracted from a layout is the circuit of the schematic: devices, connections, pins and sizes, with fingers and strips joined.
+  It names the shorts, opens, sizes and devices that differ, and knows devices of SKY130, GF180MCU and IHP SG13G2. For programs in Rust it is the crate `ohmic-lvs`. It does not read
+  layouts itself. See [the guide](docs/guide/lvs.md).
 - For programs in Rust: `ohmic_session::select_from` keeps the saved signals of a table that it takes, and moves its columns. `select` copies them. `ohmic_results::kept_signals` says
   which signals a `FilterSink` lets through. `ohmic_engine::uses_threads` says whether a circuit has enough slow transistors for several threads.
 

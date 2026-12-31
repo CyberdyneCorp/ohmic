@@ -97,6 +97,12 @@ compare-pdk *args:
     cargo build --locked --release -p ohmic
     python3 tools/compare_pdk.py --ohmic "${CARGO_TARGET_DIR:-target}/release/ohmic" {{ args }}
 
+# Compare verdicts on layouts with those of Netgen, e.g. `just compare-lvs --cases 1000`, or with `--docker IMAGE`.
+[group('test')]
+compare-lvs *args:
+    cargo build --locked --release -p ohmic
+    python3 tools/compare_lvs.py --ohmic "${CARGO_TARGET_DIR:-target}/release/ohmic" {{ args }}
+
 # Take a counter through OpenROAD in its Docker image and compare it with Ohmic, e.g. `just compare-openroad layout nets --work /tmp/counter --models DIR --cells FILE`.
 [group('test')]
 compare-openroad *args:

@@ -1,0 +1,7 @@
+* The schematic of an inverter in SKY130.
+* Expect: ohmic lvs examples/lvs/inverter_layout.spice examples/lvs/inverter.spice says MATCH.
+.subckt inverter a y vdd vss
+Xn y a vss vss sky130_fd_pr__nfet_01v8 w=0.65 l=0.15
+Xp y a vdd vdd sky130_fd_pr__pfet_01v8_hvt w=2 l=0.15
+.ends
+.end

@@ -1,0 +1,8 @@
+* What an extraction makes of its layout: the wide transistor has two fingers, and Magic counts in 10 nm.
+.option scale=10000u
+.subckt inverter a y vss vdd
+X0 y a vss vss sky130_fd_pr__nfet_01v8 ad=1690 pd=182 as=1690 ps=182 w=65 l=15
+X1 vdd a y vdd sky130_fd_pr__pfet_01v8_hvt ad=1400 pd=128 as=2600 ps=252 w=100 l=15
+X2 y a vdd vdd sky130_fd_pr__pfet_01v8_hvt ad=2600 pd=252 as=1400 ps=128 w=100 l=15
+.ends
+.end

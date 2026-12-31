@@ -16,7 +16,8 @@ pub(crate) struct Cli {
 }
 
 const EXIT_CODES: &str = "Exit codes: 0 success, 1 simulation failure, 2 usage or netlist error, \
-                          3 a limit of a specification is missed, 130 interrupted.";
+                          3 a limit of a specification is missed or \
+                          two files differ, 130 interrupted.";
 
 #[derive(Debug, Subcommand)]
 pub(crate) enum Command {
@@ -34,6 +35,8 @@ pub(crate) enum Command {
     Characterize(crate::liberty::CharacterizeArgs),
     /// Compare a Liberty file with another one, table by table.
     CompareLib(crate::compare_lib::CompareArgs),
+    /// Compare the netlist of a layout with that of its schematic (LVS).
+    Lvs(crate::lvs::LvsArgs),
     /// Write and simulate a netlist in the terminal interface.
     Tui {
         /// Netlist to open. Without one, or if there is no such file, a new

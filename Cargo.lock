@@ -1159,6 +1159,7 @@ dependencies = [
  "ohmic-gpu",
  "ohmic-ibis",
  "ohmic-liberty",
+ "ohmic-lvs",
  "ohmic-results",
  "ohmic-server",
  "ohmic-session",
@@ -1327,6 +1328,16 @@ name = "ohmic-linalg"
 version = "0.3.0"
 dependencies = [
  "num-complex",
+ "proptest",
+]
+
+[[package]]
+name = "ohmic-lvs"
+version = "0.3.0"
+dependencies = [
+ "ohmic-base",
+ "ohmic-circuit",
+ "ohmic-syntax",
  "proptest",
 ]
 
