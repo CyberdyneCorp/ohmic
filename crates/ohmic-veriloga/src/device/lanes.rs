@@ -13,6 +13,9 @@ use crate::form::Analysis;
 use crate::graph::Source;
 use crate::program::{Program, Registers};
 
+/// The most devices side by side.
+pub(super) const LANES: usize = 16;
+
 /// Devices that run the same programs.
 #[derive(Clone, Debug)]
 pub(super) struct Group {
@@ -37,7 +40,7 @@ struct Scratch {
     one: Registers<1>,
     four: Registers<4>,
     eight: Registers<8>,
-    sixteen: Registers<16>,
+    sixteen: Registers<LANES>,
     results: Vec<f64>,
 }
 
@@ -94,6 +97,13 @@ impl Sorter {
     }
 }
 
+impl Purpose {
+    /// The equations of a circuit.
+    pub(super) fn of_equations(cx: &EvalContext<'_>) -> Self {
+        Self { limits: !(cx.from_initial_conditions || cx.small_signal), ..Self::default() }
+    }
+}
+
 impl Group {
     /// The member that stands for a device of the batch.
     pub(super) fn find(&self, device: usize) -> Option<&Member> {
@@ -122,7 +132,7 @@ impl Group {
                 1 => 1,
                 2..=5 => 4,
                 6..=8 => 8,
-                _ => 16,
+                _ => LANES,
             };
             let (some, others) = rest.split_at(rest.len().min(lanes));
             rest = others;

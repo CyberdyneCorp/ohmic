@@ -105,8 +105,9 @@ fn speed_of_published_models() {
                 let made = begin.elapsed().as_secs_f64();
                 let table = variant.table(&subject).unwrap();
                 let [nanoseconds, cycles] = time(&variant, &table);
+                let rests = if variant.can_rest { "may rest" } else { "never rests" };
                 eprintln!(
-                    "{:12} {}, {nanoseconds:.0} ns, {cycles:.0} cycles, made in {:.0} ms",
+                    "{:12} {}, {nanoseconds:.0} ns, {cycles:.0} cycles, made in {:.0} ms, {rests}",
                     module.name,
                     variant.main.describe(),
                     1e3 * made

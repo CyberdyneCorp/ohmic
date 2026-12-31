@@ -165,6 +165,19 @@ mod tests {
     }
 
     #[test]
+    fn a_program_with_more_numbers_than_positions_is_too_large() {
+        let mut graph = Graph::new(Vec::new());
+        let axis = graph.live(Source::Axis(0));
+        let mut roots = vec![axis];
+        roots.extend((1..MOST_NUMBERS).map(|number| graph.literal(number as f64)));
+        let make =
+            |graph: &Graph, roots: &[Id]| Program::new(graph, &mut FixedTable::default(), roots);
+        assert!(!make(&graph, &roots).is_too_large());
+        roots.push(graph.literal(0.5));
+        assert!(make(&graph, &roots).is_too_large());
+    }
+
+    #[test]
     fn programs_give_every_lane_the_values_of_the_graph() {
         const LANES: usize = 8;
         let mut dice = Dice(1);

@@ -74,8 +74,7 @@ impl Program {
     }
 
     /// How many calculations it has.
-    #[cfg(test)]
-    pub(super) fn calculations(&self) -> usize {
+    pub(crate) fn calculations(&self) -> usize {
         self.work(0, self.steps.len())
     }
 

@@ -40,10 +40,20 @@ impl Record {
     /// Replaces the contents by what `write` adds. Returns whether any of it goes to another
     /// place than the last time.
     pub fn take(&mut self, write: impl FnOnce(&mut Self)) -> bool {
+        self.begin();
+        write(self);
+        self.end()
+    }
+
+    /// Begins to replace the contents: what follows until [`end`](Self::end) is new.
+    pub const fn begin(&mut self) {
         self.written = 0;
         self.has_moved = false;
         self.limited = false;
-        write(self);
+    }
+
+    /// Ends what [`begin`](Self::begin) began. Returns the same as [`take`](Self::take).
+    pub fn end(&mut self) -> bool {
         self.has_moved |= self.written != self.terms.len();
         self.terms.truncate(self.written);
         self.has_moved

@@ -7,13 +7,13 @@ use ohmic_base::{MatrixSlot, SimResult, Unknown as Place};
 use ohmic_device::outside::Allowance;
 use ohmic_device::{
     DeviceBatch, ElementSpec, EvalContext, Layout, NoiseSource, Options, ParamValue, Recall,
-    Remark, RemarkKind, Sink, Stamps, Tunable,
+    Record, Remark, RemarkKind, Sink, Stamps, Tunable,
 };
 use ohmic_models::kit::{CELSIUS, device_error};
 
 use super::Variant;
 use super::instance::Instance;
-use super::lanes::{Group, Purpose, Sorter};
+use super::lanes::{Group, LANES, Purpose, Sorter};
 use super::model::{Card, Model};
 use super::names::Named;
 use super::recall::Recorder;
@@ -24,6 +24,9 @@ use crate::trace::write;
 
 /// A limited value within this distance is the value itself, in volts or relative to it.
 const SAME: f64 = 1e-12;
+
+/// A device takes half a microsecond or more if its program has so many calculations.
+const SLOW: usize = 1000;
 
 /// The devices, sorted into groups with the same programs.
 #[derive(Clone, Debug)]
@@ -92,12 +95,10 @@ impl ModelBatch {
     }
 
     fn evaluate(&self, only: Option<usize>, cx: &EvalContext<'_>, out: &mut Stamps<'_>) {
-        let limits = !(cx.from_initial_conditions || cx.small_signal);
-        let purpose = Purpose { limits, ..Purpose::default() };
         self.run(
             only,
-            (cx, purpose),
-            |variant| if cx.at_rest { &variant.resting } else { &variant.main },
+            (cx, Purpose::of_equations(cx)),
+            |variant| variant.equations(cx),
             |variant, instance, results| stamp(variant, instance, cx.at_rest, results, out),
         );
     }
@@ -264,11 +265,10 @@ fn stamp(
     for ((slot, scale), value) in order.g.iter().map(entry).zip(take(order.g.len())) {
         out.add_g(slot, scale * *value);
     }
-    let limits = take(2 * order.limits).chunks_exact(2);
-    for (state, pair) in instance.states.iter().zip(limits) {
-        let (plain, limited) = (pair[0], pair[1]);
+    let limits = take(2 * order.limits).as_chunks::<2>().0;
+    for (state, [plain, limited]) in instance.states.iter().zip(limits) {
         out.limit((plain - limited).abs() > SAME * plain.abs().max(1.0));
-        out.save(*state, limited);
+        out.save(*state, *limited);
     }
     out.limit(take(usize::from(order.has_unsettled)).iter().any(|value| *value != 0.0));
     if at_rest {
@@ -364,6 +364,49 @@ impl DeviceBatch for ModelBatch {
 
     fn eval(&self, cx: &EvalContext<'_>, out: &mut Stamps<'_>) {
         self.evaluate(None, cx, out);
+    }
+
+    fn slow_devices(&self) -> usize {
+        let is_slow = |group: &Group| group.variant.main.calculations() >= SLOW;
+        if self.groups.iter().all(is_slow) { self.instances.len() } else { 0 }
+    }
+
+    /// The devices count in the order of their groups, in which [`eval`](Self::eval) adds them.
+    fn record(&self, index: usize, cx: &EvalContext<'_>, record: &mut Record) {
+        self.record_some(&mut [(index, record)], cx);
+    }
+
+    fn at_once(&self) -> usize {
+        LANES
+    }
+
+    fn record_some(&self, devices: &mut [(usize, &mut Record)], cx: &EvalContext<'_>) {
+        let mut rest = devices;
+        let mut first = 0;
+        for group in &self.groups {
+            let end = first + group.members.len();
+            let count = rest.iter().take_while(|(index, _)| (first..end).contains(index)).count();
+            let (own, others) = rest.split_at_mut(count);
+            rest = others;
+            let members: Vec<_> = own.iter().map(|(at, _)| group.members[at - first]).collect();
+            first = end;
+            let variant = &*group.variant;
+            let mut records = own.iter_mut();
+            group.run(
+                variant.equations(cx),
+                (&self.instances, &members),
+                (cx, Purpose::of_equations(cx)),
+                &mut |index, results| {
+                    if let Some((_, record)) = records.next() {
+                        stamp(variant, &self.instances[index], cx.at_rest, results, *record);
+                    }
+                },
+            );
+        }
+    }
+
+    fn can_rest(&self) -> bool {
+        self.groups.iter().all(|group| group.variant.can_rest)
     }
 
     fn recall(&self) -> Option<Box<dyn Recall>> {
