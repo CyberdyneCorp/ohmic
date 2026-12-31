@@ -355,6 +355,8 @@ def simulate(args, deck, text, program="ohmic", minutes=20):
     path, raw = folder / f"{deck}.cir", folder / f"{deck}.raw"
     if program != "ohmic" and args.platform.ngspice[0]:
         text = re.sub(*args.platform.ngspice, text)
+    if program != "ohmic" and args.design != "counter":
+        text = text.replace("\n.tran ", "\n.options klu\n.tran ")  # the usual solver takes longer for large matrices
     if (args.reuse or path in args.done) and raw.exists() and path.exists() and path.read_text() == text:
         _, names, columns = next(iter(read_plots(raw)))
         return "", dict(zip(names, columns))
