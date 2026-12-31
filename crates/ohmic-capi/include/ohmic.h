@@ -129,6 +129,12 @@ const char *ohmic_error_text(void);
 /* The status of the last error in this thread, for functions that do not return one. */
 ohmic_status ohmic_error_status(void);
 
+/*
+ * Forgets the last error in this thread. Functions such as ohmic_table_row_count give 0 after an error,
+ * but also when 0 is the answer. Clear the error before the call to tell the two apart after it.
+ */
+void ohmic_error_clear(void);
+
 /* A word for a status, such as "netlist". */
 const char *ohmic_status_name(ohmic_status status);
 
@@ -237,7 +243,7 @@ const char *ohmic_circuit_dialect(const ohmic_circuit *circuit);
 /* The analyses that the netlist asks for, such as "tran". */
 size_t ohmic_circuit_analysis_count(const ohmic_circuit *circuit);
 const char *ohmic_circuit_analysis_name(const ohmic_circuit *circuit, size_t index);
-/* The values of all .param statements, in the order of their names. */
+/* The values of all .param statements and "temper", in the order of their names. */
 size_t ohmic_circuit_parameter_count(const ohmic_circuit *circuit);
 ohmic_status ohmic_circuit_parameter(const ohmic_circuit *circuit, size_t index, const char **name,
                                      double *value);

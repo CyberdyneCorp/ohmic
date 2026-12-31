@@ -5,7 +5,7 @@ use std::ffi::{CStr, c_char};
 use ohmic_base::CancelToken;
 
 use crate::border::{Out, needed_text};
-use crate::failure::{Failure, Status, guard, guard_or, last_status, last_text};
+use crate::failure::{Failure, Status, forget, guard, guard_or, last_status, last_text};
 use crate::handles::{OhmicStop, find, free, give};
 
 /// See `OHMIC_ABI_VERSION`.
@@ -39,6 +39,12 @@ pub extern "C" fn ohmic_error_text() -> *const c_char {
 #[unsafe(no_mangle)]
 pub extern "C" fn ohmic_error_status() -> i32 {
     last_status()
+}
+
+/// Forgets the last error of this thread.
+#[unsafe(no_mangle)]
+pub extern "C" fn ohmic_error_clear() {
+    forget();
 }
 
 /// A word for a status.

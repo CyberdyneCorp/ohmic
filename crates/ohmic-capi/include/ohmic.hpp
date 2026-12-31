@@ -131,6 +131,17 @@ T *check(T *pointer) {
     return pointer;
 }
 
+/* Calls a function that gives 0 after an error, but also when 0 is the answer. */
+template <typename Function>
+auto ask(Function function) {
+    ohmic_error_clear();
+    const auto answer = function();
+    if (answer == 0) {
+        check(ohmic_error_status());
+    }
+    return answer;
+}
+
 /* A text of C ends at its first zero byte, so what follows would be lost. */
 inline const char *c_text(const std::string &text) {
     if (text.find('\0') != std::string::npos) {
@@ -197,6 +208,11 @@ extern "C" inline std::int32_t ohmic_hpp_progress(double done, void *user) noexc
 /* The version of the library. */
 inline std::string version() { return ohmic_version(); }
 
+/* The name of a status, such as "not found". */
+inline std::string status_name(Status status) {
+    return ohmic_status_name(static_cast<ohmic_status>(status));
+}
+
 /* Reads a number with a SPICE suffix: "4.7k" is 4700. */
 inline double parse_number(const std::string &text) {
     double value = 0;
@@ -229,15 +245,15 @@ public:
 
     /* What it holds, such as "tran" or "integrated noise". */
     std::string name() const { return detail::check(ohmic_table_name(handle_)); }
-    std::size_t rows() const { return ohmic_table_row_count(handle_); }
+    std::size_t rows() const { return detail::ask([&] { return ohmic_table_row_count(handle_); }); }
     /* Whether the analysis reached its end. */
-    bool is_complete() const { return ohmic_table_is_complete(handle_) != 0; }
-    bool is_complex() const { return ohmic_table_is_complex(handle_) != 0; }
-    bool has_scale() const { return ohmic_table_has_scale(handle_) != 0; }
+    bool is_complete() const { return detail::ask([&] { return ohmic_table_is_complete(handle_); }) != 0; }
+    bool is_complex() const { return detail::ask([&] { return ohmic_table_is_complex(handle_); }) != 0; }
+    bool has_scale() const { return detail::ask([&] { return ohmic_table_has_scale(handle_); }) != 0; }
 
     /* The names of the signals. The scale comes first. */
     std::vector<std::string> signals() const {
-        std::vector<std::string> names(ohmic_table_signal_count(handle_));
+        std::vector<std::string> names(detail::ask([&] { return ohmic_table_signal_count(handle_); }));
         for (std::size_t index = 0; index < names.size(); ++index) {
             names[index] = detail::check(ohmic_table_signal_name(handle_, index));
         }
@@ -316,7 +332,7 @@ public:
 
     std::vector<Table> tables() const {
         std::vector<Table> tables;
-        const std::size_t count = ohmic_analysis_table_count(handle_);
+        const std::size_t count = detail::ask([&] { return ohmic_analysis_table_count(handle_); });
         tables.reserve(count);
         for (std::size_t index = 0; index < count; ++index) {
             tables.emplace_back(ohmic_analysis_table(handle_, index));
@@ -353,7 +369,7 @@ public:
 
     /* All of them. One without a value is NAN, and a message says why. */
     Values measurements() const {
-        Values measured(ohmic_analysis_measurement_count(handle_));
+        Values measured(detail::ask([&] { return ohmic_analysis_measurement_count(handle_); }));
         for (std::size_t index = 0; index < measured.size(); ++index) {
             const char *name = nullptr;
             double value = 0;
@@ -365,7 +381,7 @@ public:
 
     /* What models write, as with $strobe in Verilog-A. */
     std::vector<std::string> output() const {
-        std::vector<std::string> texts(ohmic_analysis_output_count(handle_));
+        std::vector<std::string> texts(detail::ask([&] { return ohmic_analysis_output_count(handle_); }));
         for (std::size_t index = 0; index < texts.size(); ++index) {
             texts[index] = detail::check(ohmic_analysis_output(handle_, index));
         }
@@ -374,7 +390,7 @@ public:
 
     /* The results of .four. */
     std::vector<Fourier> fourier() const {
-        std::vector<Fourier> all(ohmic_analysis_fourier_count(handle_));
+        std::vector<Fourier> all(detail::ask([&] { return ohmic_analysis_fourier_count(handle_); }));
         for (std::size_t index = 0; index < all.size(); ++index) {
             Fourier &one = all[index];
             one.signal = detail::check(ohmic_analysis_fourier_signal(handle_, index));
@@ -397,7 +413,7 @@ public:
 
 private:
     Table only_table() const {
-        const std::size_t count = ohmic_analysis_table_count(handle_);
+        const std::size_t count = detail::ask([&] { return ohmic_analysis_table_count(handle_); });
         if (count != 1) {
             throw Error(Status::argument, "`" + name() + "` has " + std::to_string(count) +
                                               " tables; choose one with table()");
@@ -415,7 +431,7 @@ public:
     explicit Results(ohmic_results *handle) : handle_(handle) { detail::check(handle); }
 
     /* How many points there are: 1 after Circuit::run. */
-    std::size_t size() const { return ohmic_results_point_count(handle_.get()); }
+    std::size_t size() const { return detail::ask([&] { return ohmic_results_point_count(handle_.get()); }); }
 
     /* Warnings about the results, each once. */
     std::vector<Message> messages() const {
@@ -433,7 +449,8 @@ public:
     /* All analyses at a point, in the order of the netlist. */
     std::vector<Analysis> analyses(std::size_t point = 0) const & {
         std::vector<Analysis> analyses;
-        const std::size_t count = ohmic_results_analysis_count(handle_.get(), point);
+        const std::size_t count =
+            detail::ask([&] { return ohmic_results_analysis_count(handle_.get(), point); });
         analyses.reserve(count);
         for (std::size_t index = 0; index < count; ++index) {
             analyses.emplace_back(ohmic_results_analysis(handle_.get(), point, index));
@@ -444,7 +461,7 @@ public:
 
     /* The values that differ from the circuit at a point. */
     Values values(std::size_t point) const {
-        Values values(ohmic_results_value_count(handle_.get(), point));
+        Values values(detail::ask([&] { return ohmic_results_value_count(handle_.get(), point); }));
         for (std::size_t index = 0; index < values.size(); ++index) {
             const char *name = nullptr;
             double value = 0;
@@ -588,16 +605,17 @@ public:
 
     /* The names of the analyses that the netlist asks for. */
     std::vector<std::string> analyses() const {
-        std::vector<std::string> names(ohmic_circuit_analysis_count(handle_.get()));
+        std::vector<std::string> names(
+            detail::ask([&] { return ohmic_circuit_analysis_count(handle_.get()); }));
         for (std::size_t index = 0; index < names.size(); ++index) {
             names[index] = detail::check(ohmic_circuit_analysis_name(handle_.get(), index));
         }
         return names;
     }
 
-    /* The values of all .param statements. */
+    /* The values of all .param statements, and temper, the temperature in degrees Celsius. */
     Values parameters() const {
-        Values values(ohmic_circuit_parameter_count(handle_.get()));
+        Values values(detail::ask([&] { return ohmic_circuit_parameter_count(handle_.get()); }));
         for (std::size_t index = 0; index < values.size(); ++index) {
             const char *name = nullptr;
             double value = 0;

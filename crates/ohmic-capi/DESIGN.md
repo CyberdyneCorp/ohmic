@@ -35,7 +35,7 @@ Every function that can fail returns `ohmic_status`, and its results go through 
 exception that the header names: after `OHMIC_SIMULATION` and `OHMIC_STOPPED`, a run still gives the results that there are.
 
 `ohmic_error_text` has a sentence about the last error of the same thread. A call that works does not change it, as with `errno`. Mistakes in a netlist also come as messages with their
-place. Functions that only look something up return null or 0 for a wrong handle or number, and set the text as well.
+place. Functions that only look something up return null or 0 for a wrong handle or number, and set the text as well. Where 0 can also be the answer, `ohmic_error_clear` before the call tells the two apart.
 
 A panic is a mistake in Ohmic. `failure::guard` is around each function and makes `OHMIC_INTERNAL` of it, so it never goes through a function of C. This needs the usual
 `panic = "unwind"`. In a build with `panic = "abort"` the program ends instead, which is sound, too. The same holds for memory that runs out, which Rust cannot catch.

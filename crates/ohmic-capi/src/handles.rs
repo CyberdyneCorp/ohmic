@@ -228,7 +228,8 @@ mod tests {
         let handle = give::<OhmicStop>(CancelToken::default()).unwrap();
         assert!(find(handle.cast_const()).is_ok());
         let wrong = handle.cast::<OhmicCircuit>();
-        let expected = "expected a handle of the kind `circuit`, but this one is of the kind `stop handle`";
+        let expected =
+            "expected a handle of the kind `circuit`, but this one is of the kind `stop handle`";
         assert_eq!(message(find(wrong.cast_const())), expected);
         assert_eq!(message(free(wrong)), expected);
         assert_eq!(free(handle), Ok(()));

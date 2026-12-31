@@ -140,6 +140,11 @@ fn keep(failure: &Failure) {
     let _ = LAST.try_with(|place| place.replace(last));
 }
 
+/// Forgets the last error in this thread.
+pub(crate) fn forget() {
+    let _ = LAST.try_with(RefCell::take);
+}
+
 /// The status of the last error in this thread.
 pub(crate) fn last_status() -> i32 {
     LAST.try_with(|last| last.borrow().0).unwrap_or_default()
