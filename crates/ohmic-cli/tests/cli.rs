@@ -159,6 +159,9 @@ fn examples_give_the_results_they_state() {
         ("power_switch", "von", 0.287_587, 1e-4),
         ("power_switch", "fall", 32.32e-9, 5e-3),
         ("power_switch", "warm", 32.0119, 1e-3),
+        // Half of the energy that charges a capacitor to 48 V, whatever the speed.
+        ("hot_swap", "heat", 0.5 * 1e-3 * 48.0 * 48.0, 5e-4),
+        ("hot_swap", "stress", 36.2, 1e-2),
         ("microstrip_coupler", "through", -3.0695, 1e-3),
         ("microstrip_coupler", "coupled", -3.0672, 1e-3),
         ("line_reflections", "peak", 5.0 / 3.0, 1e-4),
@@ -178,6 +181,8 @@ fn examples_give_the_results_they_state() {
         ("filter_ports", "corner", -3.0103, 1e-5),
         ("filter_ports", "octave", -18.1286, 1e-5),
         ("filter_poles", "radius", 628.319e6, 1e-5),
+        ("loop_gain", "margin", 23.8768, 1e-4),
+        ("loop_gain", "gain", 4.016_54, 1e-4),
         ("noise", "density", 4.0713e-9, 1e-4),
         ("noise", "total", 2.0357e-6, 1e-3),
         ("mixed_oscillator", "period", 146.0846e-9, 2e-4),
@@ -935,6 +940,80 @@ fn an_interrupt_keeps_the_results_so_far() {
     assert!(std::fs::read_to_string(&output).unwrap().lines().count() > 10);
 }
 
+/// A pipe gets whole tables, since nobody can go back in it.
+#[cfg(unix)]
+#[test]
+fn files_written_during_the_run_are_those_of_whole_tables() {
+    let ac = ".ac dec 20 1 1meg\n.save v(b) vdb(b) vp(b) i(v1)\n";
+    let two = ".tran 1u 1m\n.tran 1u 2m\n.op\n.save v(a,b) v(b) i(v1) @r1[i]\n";
+    let measured = ".tran 1u 2m\n.print tran v(b)\n.meas tran top max v(b)\n.four 1k v(a)\n";
+    let lost = ".tran 1u 1m\n.save v(b) v(nowhere)\n";
+    let failing = ".tran 1u 1m\nb1 c 0 v={ln(0.5m-time)}\nr2 c 0 1\n";
+    let pipe = scratch("streamed.pipe");
+    let _ = std::fs::remove_file(&pipe);
+    assert!(Command::new("mkfifo").arg(&pipe).status().unwrap().success());
+    for (number, statements) in [ac, two, measured, lost, failing].into_iter().enumerate() {
+        let deck = scratch(&format!("streamed{number}.cir"));
+        let text = format!(
+            "streamed\nv1 a 0 dc 1 ac 1 sin(0 1 1k)\nr1 a b 1k\nc1 b 0 1u\n{statements}.end\n"
+        );
+        std::fs::write(&deck, text).unwrap();
+        for format in ["csv", "raw", "raw-ascii"] {
+            let run = |output: &str| -> Ran {
+                let mut command = Command::new(env!("CARGO_BIN_EXE_ohmic"));
+                command.args(["run", "-q", "--format", format, "-o", output, &deck]);
+                command.output().unwrap().into()
+            };
+            // Raw files have the date in their header.
+            let undated = |bytes: Vec<u8>| -> Vec<Vec<u8>> {
+                let lines = bytes.split(|byte| *byte == b'\n');
+                lines.filter(|line| !line.starts_with(b"Date:")).map(<[u8]>::to_vec).collect()
+            };
+            let file = scratch(&format!("streamed{number}.{format}"));
+            let from = pipe.clone();
+            let reader = std::thread::spawn(move || std::fs::read(from).unwrap());
+            let (whole, streamed) = (run(&pipe), run(&file));
+            assert_eq!(streamed.code, i32::from(statements == failing), "{statements}");
+            assert_eq!(streamed.code, whole.code, "{statements}");
+            assert_eq!(streamed.stdout, whole.stdout, "{statements}");
+            assert_eq!(streamed.stderr, whole.stderr, "{statements}");
+            let written = undated(std::fs::read(&file).unwrap());
+            assert!(written.len() > 1, "{format}: {statements}");
+            assert!(written == undated(reader.join().unwrap()), "{format}: {statements}");
+        }
+    }
+}
+
+/// A long run may not gather its values: they are in the file while it goes on.
+#[cfg(unix)]
+#[test]
+fn a_long_run_writes_its_values_at_once() {
+    let output = scratch("growing.raw");
+    let deck = scratch("growing.cir");
+    std::fs::write(&deck, "endless\nv1 a 0 sin(0 1 1meg)\nr1 a 0 1k\n.tran 1n 10\n.end\n").unwrap();
+    let _ = std::fs::remove_file(&output);
+    let mut child = Command::new(env!("CARGO_BIN_EXE_ohmic"))
+        .args(["run", "-q", "-o", &output, &deck])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let size = || std::fs::metadata(&output).map_or(0, |file| file.len());
+    let begun = std::time::Instant::now();
+    while size() < 1 << 20 && begun.elapsed().as_secs() < 60 {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let (is_running, seen) = (child.try_wait().unwrap().is_none(), size());
+    let sent = Command::new("kill").args(["-INT", &child.id().to_string()]).status().unwrap();
+    assert!(sent.success());
+    assert_eq!(child.wait().unwrap().code(), Some(130));
+    assert!(is_running && seen >= 1 << 20, "{seen} bytes");
+    let table =
+        ohmic_results::read_raw(&std::fs::read(&output).unwrap()[..]).unwrap().remove(0).table;
+    // The number of points in the header has been filled in.
+    assert!(table.rows() * table.columns.len() * 8 >= 1 << 20);
+}
+
 #[test]
 fn a_ring_oscillator_has_the_period_of_ngspice() {
     // Gate, overlap and junction capacitance load the five stages. The current
@@ -1324,4 +1403,49 @@ fn a_file_for_measurements_needs_analyses_and_permission() {
     let ran = ohmic(&["run", &deck]);
     assert!(ran.stderr.contains("`measoutfile` has no effect"), "{}", ran.stderr);
     assert!(ran.stderr.contains("`acct` and `seedinfo` have no effect"), "{}", ran.stderr);
+}
+
+#[test]
+fn a_device_beyond_its_ratings_gives_an_exit_code() {
+    let deck = |derate: &str| {
+        format!(
+            "ratings\nv1 a 0 10\nr1 a b 50 bv_max=12\nr2 b 0 50\n.op\n.losses\n.ratings derate={derate}\n.end\n"
+        )
+    };
+    let passed = with_deck(&["run", "-"], &deck("0.5"));
+    assert_eq!(passed.code, 0, "{}", passed.stderr);
+    assert!(passed.stdout.contains("not checked, without ratings: r2"), "{}", passed.stdout);
+    assert!(passed.stdout.contains("balance: 1 W given, 1 W lost"), "{}", passed.stdout);
+    let failed = with_deck(&["run", "-"], &deck("0.4"));
+    assert_eq!(failed.code, 3, "{}", failed.stdout);
+    assert!(failed.stdout.contains("FAIL"), "{}", failed.stdout);
+}
+
+/// Results that go to a file during the run give the same report and exit code.
+#[test]
+fn ratings_count_when_rows_go_to_a_file() {
+    let file = scratch("ratings.csv");
+    let deck =
+        "ratings\nv1 a 0 10\nr1 a b 50 bv_max=12\nr2 b 0 50\n.tran 1u 10u\n.save v(b)\n.losses
+.ratings derate=0.4\n.end\n";
+    let shown = with_deck(&["run", "-"], deck);
+    let written = with_deck(&["run", "-", "-o", &file], deck);
+    assert_eq!((shown.code, written.code), (3, 3), "{}", written.stderr);
+    assert_eq!(shown.stdout, written.stdout);
+    assert!(std::fs::read_to_string(file).unwrap().starts_with("time,v(b)\n"));
+}
+
+/// In a script the tables are plots, and the script chooses the exit code.
+#[test]
+fn a_script_can_ask_whether_a_device_fails() {
+    let deck = |limit: &str| {
+        format!(
+            "ratings\nv1 a 0 10\nr1 a 0 50 bv_max={limit}\n.losses\n.ratings\n.control\nop\nprint losses1.loss(r1)
+if ratings1.failed > 0\n  quit 3\nend\n.endc\n.end\n"
+        )
+    };
+    let failed = with_deck(&["run", "-"], &deck("5"));
+    assert_eq!(failed.code, 3, "{}", failed.stderr);
+    assert!(failed.stdout.contains("2.000000e+00"), "{}", failed.stdout);
+    assert_eq!(with_deck(&["run", "-"], &deck("50")).code, 0);
 }

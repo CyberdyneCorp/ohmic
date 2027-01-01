@@ -156,6 +156,8 @@ const TITLES: Record<string, string> = {
   pz: "Poles and zeros",
   sp: "S-parameters",
   disto: "Distortion",
+  stb: "Loop gain",
+  stbinfo: "Loop gain, margins",
   pnoise: "Periodic noise",
   pnoiseinfo: "Periodic noise, summary",
   pac: "Periodic AC",
@@ -170,6 +172,8 @@ const TITLES: Record<string, string> = {
   envharm: "Envelopes of all harmonics",
   envfft: "Spectrum around the carrier",
   envinfo: "Modulated signal, summary",
+  losses: "Losses of devices",
+  ratings: "Use of ratings",
 };
 
 function kindOf(set: WaveformSet): TableKind {

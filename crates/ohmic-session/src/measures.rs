@@ -9,14 +9,14 @@ use ohmic_device::AnalysisSpec;
 use ohmic_measure::{Measurement, Names};
 use ohmic_results::raw::INTEGRATED_NOISE;
 use ohmic_results::{
-    BALANCE, DISTORTION, ENVELOPE, LOAD_PULL, Openings, PERIODIC_AC, PERIODIC_NOISE,
-    PERIODIC_TRANSFER, SHOOTING, Table, TableInfo,
+    BALANCE, DISTORTION, ENVELOPE, LOAD_PULL, LOSSES, Openings, PERIODIC_AC, PERIODIC_NOISE,
+    PERIODIC_TRANSFER, RATINGS, SHOOTING, STABILITY, Table, TableInfo,
 };
 
 use crate::Session;
 
 /// The analysis names a `.meas` statement can start with.
-const ANALYSES: [&str; 34] = [
+const ANALYSES: [&str; 38] = [
     "op",
     "dc",
     "tran",
@@ -31,6 +31,8 @@ const ANALYSES: [&str; 34] = [
     "distosum",
     "distodiff",
     "distoim3",
+    "stb",
+    "stbinfo",
     "pss",
     "pssfreq",
     "pssinfo",
@@ -51,6 +53,8 @@ const ANALYSES: [&str; 34] = [
     "envharm",
     "envfft",
     "envinfo",
+    "losses",
+    "ratings",
 ];
 
 /// The single values that `.noise` adds, which measurements know by name.
@@ -108,6 +112,7 @@ fn is_part(name: &str) -> bool {
 pub(crate) fn statement_of(name: &str) -> &str {
     match name {
         name if DISTORTION.contains(&name) => "disto",
+        name if STABILITY.contains(&name) => STABILITY[0],
         name if SHOOTING.contains(&name) => SHOOTING[0],
         name if BALANCE.contains(&name) => BALANCE[0],
         name if PERIODIC_NOISE.contains(&name) => PERIODIC_NOISE[0],
@@ -119,19 +124,37 @@ pub(crate) fn statement_of(name: &str) -> &str {
     }
 }
 
+/// Whether an analysis makes the table `name`, if the netlist has the statement for it.
+pub(crate) fn makes(spec: &AnalysisSpec, name: &str) -> bool {
+    match name {
+        LOSSES => matches!(spec.name(), "op" | "tran"),
+        RATINGS => matches!(spec.name(), "op" | "dc" | "tran"),
+        name => spec.name() == statement_of(name),
+    }
+}
+
 /// Reports malformed statements and statements for an analysis that the
 /// netlist does not request, which would otherwise vanish without a word.
 pub(crate) fn check(deck: &Deck) -> Vec<Diagnostic> {
     let requested = |name: &str| {
-        let name = statement_of(name);
-        deck.analyses.iter().any(|spec| spec.name() == name)
+        let has_statement = match name {
+            LOSSES => deck.has_losses(),
+            RATINGS => deck.has_ratings(),
+            _ => true,
+        };
+        has_statement && deck.analyses.iter().any(|spec| makes(spec, name))
     };
     let mut found = Vec::new();
     for (text, span) in &deck.measures {
         let first = text.split_whitespace().next().unwrap_or("").to_lowercase();
         if ANALYSES.contains(&first.as_str()) && !requested(&first) {
-            let message =
-                format!("this measurement needs a `.{first}` analysis, and there is none");
+            let message = match &*first {
+                LOSSES => "this measurement needs `.losses` with `.op` or `.tran`".to_owned(),
+                RATINGS => {
+                    "this measurement needs `.ratings` with `.op`, `.dc` or `.tran`".to_owned()
+                }
+                _ => format!("this measurement needs a `.{first}` analysis, and there is none"),
+            };
             found.push(Diagnostic::warning(NO_ANALYSIS, message, *span));
         }
     }
@@ -140,7 +163,7 @@ pub(crate) fn check(deck: &Deck) -> Vec<Diagnostic> {
         let info = TableInfo {
             analysis,
             title: String::new(),
-            complex: matches!(analysis, "ac" | "pz" | "sp" | "pssfreq" | "hb")
+            complex: matches!(analysis, "ac" | "pz" | "sp" | "stb" | "pssfreq" | "hb")
                 || DISTORTION.contains(&analysis),
             variables: Vec::new(),
         };

@@ -64,6 +64,10 @@ pub fn check_batch(circuit: &Circuit) -> SimResult<()> {
         "`.nodeset`".to_owned()
     } else if circuit.batches.iter().any(|batch| !batch.junctions().is_empty()) {
         "devices that heat themselves".to_owned()
+    } else if !circuit.ratings.limits.is_empty() || circuit.ratings.report.is_some() {
+        "ratings to check".to_owned()
+    } else if circuit.detached.as_ref().is_some_and(|detached| detached.losses.is_some()) {
+        "`.losses`".to_owned()
     } else if equations > MAX_BATCH_EQUATIONS {
         format!("{equations} equations; the limit is {MAX_BATCH_EQUATIONS}")
     } else {

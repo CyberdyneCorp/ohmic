@@ -63,7 +63,7 @@ const PREFIXES: Record<string, number> = {
   ...{ k: 1e3, M: 1e6, G: 1e9 },
 };
 const NUMBER =
-  /(?<number>[-−+]?\d[\d,]*(?:\.(?<decimals>\d+))?)(?:e(?<power>[-−]?\d+))?(?: ?(?<percent>%)| ?(?<prefix>[fpnuµmkMG])?(?<unit>V|A|C|Ω|ohms?|s|Hz|F|H|W|S|dB|degrees|°)?)?[*`]*$/u;
+  /(?<number>[-−+]?\d[\d,]*(?:\.(?<decimals>\d+))?)(?:e(?<power>[-−]?\d+))?(?: ?(?<percent>%)| ?(?<prefix>[fpnuµmkMG])?(?<unit>V|A|C|Ω|ohms?|s|Hz|F|H|W|J|S|dB|degrees|°)?)?[*`]*$/u;
 
 /** Every netlist that the documentation marks as complete, with what the text below says about it. */
 export function readDecks(markdown: string): Deck[] {

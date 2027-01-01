@@ -166,6 +166,10 @@ pub(crate) fn check(circuit: &Circuit) -> SimResult<()> {
         "transmission lines and code models that remember something".to_owned()
     } else if circuit.batches.iter().any(|batch| batch.has_remarks()) {
         "models in Verilog-A that write texts or ask for time steps".to_owned()
+    } else if circuit.detached.as_ref().is_some_and(|detached| detached.losses.is_some()) {
+        "what `.losses` has added up".to_owned()
+    } else if circuit.ratings.report.is_some() {
+        "what `.ratings` has seen".to_owned()
     } else {
         return Ok(());
     };

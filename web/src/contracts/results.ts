@@ -53,6 +53,7 @@ export type AnalysisName =
   | "pz"
   | "sp"
   | "disto"
+  | "stb"
   | "pss"
   | "hb"
   | "pnoise"
@@ -71,6 +72,10 @@ export type Quantity =
   | "number"
   | "temperature"
   | "noise-density"
+  | "power"
+  | "energy"
+  /** Percent of a limit. */
+  | "percent"
   | "other";
 
 /** One column of numbers. */

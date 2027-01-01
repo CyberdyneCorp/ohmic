@@ -57,6 +57,25 @@ def test_arguments_of_a_transient_in_every_dialect() -> None:
         hspice.tran("10u", "1m", max_step="5u")
 
 
+def test_losses_and_ratings_are_tables() -> None:
+    circuit = ohmic.Circuit(
+        "Heat\nV1 a 0 10\nR1 a b 30 bv_max=10\nR2 b 0 20\n.losses\n.ratings derate=0.5\n.op\n"
+        ".meas losses heat find loss(r1)\n"
+    )
+    op = circuit.op()
+    assert set(op.tables) == {"op", "losses", "ratings"}
+    assert op["v(b)"] == pytest.approx(4)
+    assert op.tables["losses"]["loss(r1)"] == pytest.approx(1.2)
+    assert op.tables["losses"].unit("loss(r1)") == "W"
+    assert op.measurements["heat"] == pytest.approx(1.2)
+    ratings = op.tables["ratings"]
+    assert ratings["use(r1)"] == pytest.approx(60)
+    assert math.isnan(float(ratings["use(r2)"]))
+    assert [float(ratings[name]) for name in ("failed", "unchecked")] == [1, 1]
+    tran = circuit.tran("1u", "1m")
+    assert tran.tables["losses"]["energy(r1)"] == pytest.approx(1.2e-3)
+
+
 def test_small_signals_are_complex(rc: ohmic.Circuit) -> None:
     ac = rc.ac("dec", 10, 1, "100k")
     frequency, output = ac.scale, ac["V(OUT)"]
@@ -119,6 +138,19 @@ def test_ports_and_periodic_noise() -> None:
     # A resistor as large as the impedance of the ports reflects a third.
     assert complex(result["sp"]["s_1_1"][0]) == pytest.approx(1 / 3)
     assert "pnoise" in result["pnoise"].tables
+
+
+def test_loop_gain_has_its_margins() -> None:
+    circuit = ohmic.Circuit(
+        "Loop\nE1 a 0 0 fb 1k\nR1 a out 1k\nC1 out 0 1u\nVloop out fb 0\n.stb Vloop dec 5 1 1meg\n"
+    )
+    loop = circuit.run()["stb"]
+    frequency = loop.scale
+    assert frequency is not None
+    expected = 1e3 / (1 + 2j * math.pi * frequency * 1e-3)
+    np.testing.assert_allclose(loop["loop_gain"], expected, rtol=1e-9)
+    margin = 180 - math.degrees(math.atan(math.sqrt(1e6 - 1)))
+    assert float(loop.tables["stbinfo"]["phase_margin"]) == pytest.approx(margin)
 
 
 def test_a_signal_in_several_tables_must_be_chosen() -> None:

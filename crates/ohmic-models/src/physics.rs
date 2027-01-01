@@ -109,7 +109,7 @@ fn potential_at(phi: f64, from: f64, to: f64) -> f64 {
 }
 
 /// The `temp` and `dtemp` parameters of an instance, with the circuit temperatures.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct InstanceTemperature {
     own: Option<f64>,
     offset: f64,

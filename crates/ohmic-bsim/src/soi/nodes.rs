@@ -120,6 +120,7 @@ impl Nodes {
             (true, Some(node)) => node,
             (true, None) => layout.internal_node(name, "temp"),
         };
+        layout.other_quantity(temperature);
         Ok(Self {
             drain: [drain, inner_drain],
             source: [source, inner_source],

@@ -152,6 +152,8 @@ pub(crate) struct Scopes {
     pub(crate) dialect: Dialect,
     /// Whether ratings of devices count: `.option warn=1`.
     pub(crate) checks_ratings: bool,
+    /// The share of them that may be used, if `.ratings` asks for a table.
+    pub(crate) reported_ratings: Option<f64>,
     /// The option `gmin`, which expressions of `PSpice` can read.
     pub(crate) gmin: f64,
     /// What cards give to their elements, by the full name of the card.
@@ -198,6 +200,7 @@ impl Scopes {
             folder: PathBuf::new(),
             dialect: Dialect::default(),
             checks_ratings: false,
+            reported_ratings: None,
             gmin: Options::default().gmin,
             card_defaults: HashMap::new(),
             literal_bins: HashMap::new(),
@@ -480,6 +483,11 @@ impl Scopes {
             seen.push(call);
         }
         varies
+    }
+
+    /// Whether the ratings on models mean anything.
+    pub(crate) const fn reads_ratings(&self) -> bool {
+        self.checks_ratings || self.reported_ratings.is_some()
     }
 
     /// Evaluates one value of a statement, which must be a number.

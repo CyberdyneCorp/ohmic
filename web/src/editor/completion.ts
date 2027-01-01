@@ -302,6 +302,7 @@ type CommandArguments = (before: Before, known: Known) => Completion[];
 const COMMAND_ARGUMENTS: Record<string, CommandArguments> = {
   ac: ({ parts }) => (parts.length === 1 ? SWEEPS : []),
   sp: ({ parts }) => (parts.length === 1 ? SWEEPS : []),
+  stb: ({ parts }, known) => (parts.length === 1 ? known.elements("v") : parts.length === 2 ? SWEEPS : []),
   disto: ({ parts }) => (parts.length === 1 ? SWEEPS : []),
   dc: ({ parts }, known) =>
     parts.length === 1 || parts.length === 5 ? [...known.elements("vir"), word("temp")] : [],

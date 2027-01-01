@@ -108,6 +108,12 @@ impl Default for Options {
 }
 
 impl Digital {
+    /// The names of the devices and modules.
+    pub(crate) fn names(&self) -> impl Iterator<Item = &str> {
+        let modules = self.modules.iter().map(|module| module.name.as_str());
+        self.devices.iter().map(|device| device.name.as_str()).chain(modules)
+    }
+
     /// Whether any device has a name that starts with this path.
     pub(crate) fn is_inside(&self, path: &str) -> bool {
         let devices = self.devices.iter().map(|device| &device.name);

@@ -138,6 +138,7 @@ impl Nodes {
             None if shape.heats => layout.internal_node(name, "temp"),
             None => GROUND,
         };
+        layout.other_quantity(heat);
         let outer = [source, drain];
         Ok((Self { inner, outer, gate: inside, body, junctions, substrate, heat }, series))
     }

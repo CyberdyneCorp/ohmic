@@ -205,6 +205,9 @@ const fn quantity_name(quantity: Quantity) -> &'static str {
         Quantity::Current => "current",
         Quantity::Temperature => "temp-sweep",
         Quantity::NoiseDensity => "voltage-density",
+        Quantity::Power => "power",
+        Quantity::Energy => "energy",
+        Quantity::Percent => "percent",
         _ => "notype",
     }
 }

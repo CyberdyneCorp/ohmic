@@ -7,13 +7,13 @@ use ohmic_device::EvalContext;
 
 use super::memory::MemoryPlan;
 use crate::equations::{Entry, Equations, NoiseFlow};
-use crate::form::{Module, NoiseId, ParameterId, PrintKind, VariableId};
+use crate::form::{Module, NodeId, NoiseId, ParameterId, PrintKind, VariableId};
 use crate::graph::{Id, Shape, Source};
 use crate::problem::{Checked, Problem, code};
 use crate::program::{FixedTable, Program, Setup};
 use crate::source::Place;
-use crate::structure::Structure;
-use crate::trace::{Event, Part, Subject, Unknown};
+use crate::structure::{Extra, Structure};
+use crate::trace::{Event, Part, Subject, Unknown, drive};
 
 /// Where the results of [`Variant::main`] go. Each list is a stretch of the results,
 /// in the order of the fields.
@@ -83,6 +83,9 @@ pub(crate) struct Variant {
     /// For each reported charge the voltages it depends on.
     pub(super) stored: Vec<Vec<[Option<usize>; 2]>>,
     pub(super) rates: Vec<usize>,
+    /// The branches whose flow is given and has an unknown of its own, by the position of that,
+    /// and the positions of their nodes.
+    pub(super) flows: Vec<(usize, [Option<usize>; 2])>,
     /// See [`DeviceModel::can_rest`](ohmic_device::DeviceModel::can_rest).
     pub(super) can_rest: bool,
     pub(super) order: Order,
@@ -162,6 +165,7 @@ impl Variant {
                 .map(|stored| stored.slopes.iter().map(|(ends, _)| *ends).collect())
                 .collect(),
             rates: equations.rates.clone(),
+            flows: given_flows(module, &equations, &position),
             can_rest,
             order,
             main,
@@ -217,6 +221,25 @@ impl Variant {
             && (self.pattern == other.pattern
                 || self.pattern.iter().all(|place| other.pattern.contains(place)))
     }
+}
+
+/// See [`Variant::flows`].
+fn given_flows(
+    module: &Module,
+    equations: &Equations,
+    position: &dyn Fn(Option<Unknown>) -> Option<usize>,
+) -> Vec<(usize, [Option<usize>; 2])> {
+    let Equations { structure, trace, rows, .. } = equations;
+    let ends_of = |unknown: Unknown| {
+        let Unknown::Extra(index) = unknown else { return None };
+        let Extra::Flow(branch) = structure.extras[index as usize] else { return None };
+        let is_given = trace.graph.constant(trace.drives[branch.index()].kind) == Some(drive::FLOW);
+        let branch = module.branches.get(branch.index()).filter(|_| is_given)?;
+        let root = |node: Option<NodeId>| structure.roots[node?.index()].map(Unknown::Node);
+        Some([branch.high, branch.low].map(|node| position(root(node))))
+    };
+    let rows = rows.iter().enumerate();
+    rows.filter_map(|(at, row)| Some((at, ends_of(row.unknown)?))).collect()
 }
 
 /// Matrix entries by the positions of the equation and the unknown.

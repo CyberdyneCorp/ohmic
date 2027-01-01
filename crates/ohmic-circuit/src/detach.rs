@@ -1,6 +1,7 @@
 //! Builds the [`Detached`] devices, which tell the current into each terminal.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use ohmic_base::Unknown;
 use ohmic_device::{
@@ -9,6 +10,7 @@ use ohmic_device::{
 };
 
 use crate::context::LoadContext;
+use crate::losses::Wanted;
 use crate::main_elements::MainElements;
 use crate::numerical;
 use crate::outside::OutsideModels;
@@ -32,6 +34,8 @@ pub(crate) struct Source<'a> {
     /// The structure of the compiled circuit.
     pub(crate) topology: &'a Topology,
     pub(crate) context: &'a LoadContext,
+    /// What `.losses` asks for.
+    pub(crate) losses: Option<&'a Wanted>,
 }
 
 /// Builds every element again, with nodes of its own. Nothing comes back when
@@ -62,7 +66,9 @@ pub(crate) fn detach(source: &Source<'_>) -> Option<Detached> {
     let mut origins: Vec<Unknown> = (0..shared as u32).map(Unknown).collect();
     origins.extend(own);
     origins.extend(added_by_devices(&topology, origins.len(), source.topology)?);
+    let losses = source.losses.map(|wanted| wanted.plan(&specs, &topology, &origins));
     Some(Detached {
+        losses: losses.map(Arc::new),
         terminals: terminals(source, &specs),
         origins,
         circuit: Circuit {

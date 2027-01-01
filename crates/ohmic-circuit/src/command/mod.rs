@@ -11,15 +11,19 @@ mod pull;
 mod settings;
 mod small_signal;
 mod step;
+mod stress;
 mod sweep;
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use ohmic_base::{Diagnostic, Dialect, Span, Unknown};
-use ohmic_device::AnalysisSpec;
+use ohmic_device::{AnalysisSpec, Area};
 use ohmic_syntax::{Command, Statement, Value};
 
 pub(crate) use additions::Additions;
+
+use stress::AreaDraft;
 
 use crate::args::Flat;
 use crate::code;
@@ -47,6 +51,11 @@ pub(crate) struct Requests {
     pub(crate) shows_usage: bool,
     /// How often the rating of a device is reported.
     pub(crate) most_warnings: Option<usize>,
+    /// `.losses`, with the time from which and up to which energy counts.
+    pub(crate) losses: Option<[Option<f64>; 2]>,
+    /// The curves of `.soa`, by the full name of the model, and what is read of them so far.
+    pub(crate) areas: HashMap<String, Arc<Area>>,
+    area_drafts: HashMap<String, AreaDraft>,
     pub(crate) saves: Vec<Save>,
     /// What saves and `.four` show besides unknowns.
     pub(crate) derived: Vec<Derived>,
@@ -81,8 +90,8 @@ const ONLY_TOPLEVEL: &str = "move it out of the `.subckt`; if Xschem wrote this 
 /// The analyses that a `.meas` can name.
 const MEASURED: [&str; 9] = ["op", "dc", "ac", "tran", "noise", "tf", "sens", "pz", "sp"];
 /// Those with several tables, whose names begin alike, such as `pssinfo`.
-const MEASURED_TABLES: [&str; 8] =
-    ["disto", "pss", "hb", "pnoise", "pac", "pxf", "loadpull", "env"];
+const MEASURED_TABLES: [&str; 11] =
+    ["disto", "stb", "pss", "hb", "pnoise", "pac", "pxf", "loadpull", "env", "losses", "ratings"];
 
 /// Whether a `.meas` can start with this word, and its name comes second.
 pub(crate) fn is_measured(word: &str) -> bool {
@@ -107,12 +116,14 @@ impl Elaborator {
         match name {
             "ic" | "nodeset" => {}
             // These were read before the elements.
-            "options" | "option" | "opt" | "temp" | "global" if is_main => return,
+            "options" | "option" | "opt" | "temp" | "global" | "losses" | "ratings" if is_main => {
+                return;
+            }
             "op" | "dc" | "tran" | "ac" | "noise" | "meas" | "measure" | "save" | "print"
             | "plot" | "probe" | "four" | "step" | "title" => {}
-            "tf" | "sens" | "pz" | "sp" | "disto" | "pss" | "hb" | "pnoise" | "loadpull"
-            | "pac" | "pxf" | "env" => {}
-            "options" | "option" | "opt" | "temp" | "global" => {}
+            "tf" | "sens" | "pz" | "sp" | "disto" | "stb" | "pss" | "hb" | "pnoise"
+            | "loadpull" | "pac" | "pxf" | "env" => {}
+            "options" | "option" | "opt" | "temp" | "global" | "losses" | "ratings" | "soa" => {}
             "data" if self.scopes.dialect == Dialect::Hspice => {}
             _ if UNSUPPORTED.contains(&name) => {
                 let message = format!("`.{name}` is not supported");
@@ -127,7 +138,7 @@ impl Elaborator {
                 return self.scopes.error(code::UNKNOWN_COMMAND, message, command.name.span);
             }
         }
-        if !is_main && !matches!(name, "ic" | "nodeset" | "save" | "print" | "plot") {
+        if !is_main && !matches!(name, "ic" | "nodeset" | "save" | "print" | "plot" | "soa") {
             let message = format!("`.{name}` belongs in the main circuit, not in a subcircuit");
             let error = Diagnostic::error(code::BAD_COMMAND, message, command.name.span);
             return self.scopes.reports.push(error.with_help(ONLY_TOPLEVEL));
@@ -145,7 +156,7 @@ impl Elaborator {
             let _ = match command.name.text.as_str() {
                 "ic" | "nodeset" => self.initial_voltages(scope, &command),
                 "op" | "dc" | "tran" | "ac" | "noise" => self.analysis(scope, &command),
-                "tf" | "sens" | "pz" | "sp" | "disto" => self.small_signal(scope, &command),
+                "tf" | "sens" | "pz" | "sp" | "disto" | "stb" => self.small_signal(scope, &command),
                 "pss" | "hb" | "pnoise" | "pac" | "pxf" | "loadpull" | "env" => {
                     self.periodic(scope, &command)
                 }
@@ -157,6 +168,7 @@ impl Elaborator {
                 }
                 "four" => self.fourier(scope, &command),
                 "save" | "print" | "plot" => self.save(scope, &command),
+                "soa" => self.operating_area(scope, &command),
                 "title" => {
                     self.requests.title = Some(command.text.clone());
                     Some(())
@@ -168,6 +180,8 @@ impl Elaborator {
                 }
             };
         }
+        self.finish_areas();
+        self.check_stress();
         self.save_currents();
         self.save_probes();
         self.check_sweeps();

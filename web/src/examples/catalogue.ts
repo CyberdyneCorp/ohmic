@@ -48,6 +48,7 @@ export const EXAMPLE_GROUPS: [ExampleGroup, Entry[]][] = [
       ["hfet_logic.cir", "Two logic stages with heterostructure transistors, whose gates are diodes."],
       ["binned_transistor.cir", "The size of a transistor selects its card among several bins."],
       ["power_switch.cir", "A power MOSFET switches a load and heats itself."],
+      ["hot_swap.cir", "A switch charges the capacitors of a board: what it loses, and whether it stands the pulse."],
       ["hot_bipolar.cir", "A bipolar transistor of the VBIC model, whose current grows as it heats itself."],
       ["varistor.cir", "A model in Verilog-A, in a file of its own: a varistor that stops a surge on the mains."],
       ["pulse_modulator.cir", "A buck converter whose pulses come from a timer and a crossing in a Verilog-A model."],
@@ -80,6 +81,7 @@ export const EXAMPLE_GROUPS: [ExampleGroup, Entry[]][] = [
     [
       ["noise.cir", "Thermal noise of a resistor, by frequency and in total."],
       ["distortion.cir", "Harmonics of a transistor stage from a transient, with .four."],
+      ["loop_gain.cir", "The loop gain of an amplifier with feedback and its margins, with .stb: does it ring?"],
       ["filter_poles.cir", "The poles of a third-order Butterworth filter, with .pz."],
       ["filter_ports.cir", "S-parameters of the same filter between two 50 ohm ports."],
       [
@@ -167,6 +169,8 @@ export const EXAMPLE_GROUPS: [ExampleGroup, Entry[]][] = [
       ["specifications/filter_tolerances.cir", "The circuit of a specification: how many filters are good if their parts vary?"],
       ["specifications/amplifier_corners.cir", "The circuit of a specification: an amplifier in the corners of a process, given by a library."],
       ["specifications/zener_regulator.cir", "The circuit of a specification: a regulator that fails with a low supply and a large load."],
+      ["optimization/sallen_key.cir", "The circuit of a search for values: ohmic optimize finds parts of E24 and E6 for a low-pass filter."],
+      ["optimization/amplifier.cir", "The circuit of a search for values: an amplifier that keeps its limits with the smallest current."],
     ],
   ],
   [

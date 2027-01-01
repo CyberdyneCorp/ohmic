@@ -34,7 +34,8 @@ impl Watcher {
     /// `None` if the netlist does not ask for it, or wants results of the whole time.
     pub(crate) fn new(deck: &Deck) -> Option<Self> {
         let kept = KeepSink::new(Some(keep::Names::of_measures(deck)));
-        (deck.stops_when_measured && deck.fourier.is_empty()).then(|| Self {
+        let needs_all = !deck.fourier.is_empty() || deck.has_losses() || deck.has_ratings();
+        (deck.stops_when_measured && !needs_all).then(|| Self {
             measures: deck.measures.clone(),
             parameters: deck.parameters.clone(),
             functions: deck.functions.clone(),

@@ -157,6 +157,13 @@ pub enum AnalysisSpec {
         /// of the sweep, or `None` without a second tone.
         ratio: Option<f64>,
     },
+    /// `.stb`: the gain of a feedback loop and its margins.
+    Stability {
+        /// The voltage source that the signal of the loop passes through.
+        source: String,
+        /// Frequencies.
+        sweep: FrequencySweep,
+    },
     /// `.pss`: the periodic steady state, by shooting.
     PeriodicSteadyState(PeriodicRequest),
     /// `.hb`: the periodic or two-tone steady state, by harmonic balance.
@@ -324,6 +331,7 @@ impl AnalysisSpec {
             Self::PoleZero { .. } => "pz",
             Self::Scattering { .. } => "sp",
             Self::Distortion { .. } => "disto",
+            Self::Stability { .. } => "stb",
             Self::PeriodicSteadyState(_) => "pss",
             Self::HarmonicBalance(_) => "hb",
             Self::PeriodicNoise(_) | Self::ToneNoise(_) => "pnoise",

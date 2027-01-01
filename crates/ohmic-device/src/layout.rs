@@ -164,6 +164,15 @@ pub trait Layout {
     /// asked for, even where several of them cancel at a node.
     fn charge(&mut self, controls: &[[Unknown; 2]]) -> ChargeSlot;
 
+    /// Says that `unknown`, a terminal or an unknown of the device itself, is no voltage and no
+    /// current: a temperature, or a quantity of the method. Times its equation it is no power.
+    fn other_quantity(&mut self, _unknown: Unknown) {}
+
+    /// Says that the equation of the branch `current` is this current minus the one that flows
+    /// by the voltages, from the first to the second of `ends`. Without this it is the voltage
+    /// across the branch minus the one that the current makes.
+    fn flow_equation(&mut self, _current: Unknown, _ends: [Unknown; 2]) {}
+
     /// Creates one value that the event side sets.
     fn drive(&mut self) -> DriveSlot;
 
@@ -212,6 +221,10 @@ pub struct Topology {
     /// The nodes behind the sources of 0 V that measure currents, and the node that each of
     /// these has the voltage of. Their names end with [`PROBE`](crate::PROBE).
     pub meters: Vec<(Unknown, Unknown)>,
+    /// The unknowns that are [no voltage and no current](Layout::other_quantity).
+    pub others: Vec<Unknown>,
+    /// The branches whose equation is that of [a flow](Layout::flow_equation), with their ends.
+    pub flows: Vec<(Unknown, [Unknown; 2])>,
 }
 
 impl Topology {
@@ -275,6 +288,8 @@ impl CircuitLayout {
                 connected: Vec::new(),
                 hidden: 0,
                 meters: Vec::new(),
+                others: Vec::new(),
+                flows: Vec::new(),
             },
             nodes: HashMap::from([("0".to_owned(), Unknown::GROUND)]),
             branches: HashMap::new(),
@@ -435,6 +450,14 @@ impl Layout for CircuitLayout {
         topology.charges += 1;
         topology.charge_slopes.extend(controls.iter().map(|&pair| (charge, pair)));
         ChargeSlot { charge: charge as u32, slope }
+    }
+
+    fn other_quantity(&mut self, unknown: Unknown) {
+        self.topology.others.push(unknown);
+    }
+
+    fn flow_equation(&mut self, current: Unknown, ends: [Unknown; 2]) {
+        self.topology.flows.push((current, ends));
     }
 
     fn drive(&mut self) -> DriveSlot {

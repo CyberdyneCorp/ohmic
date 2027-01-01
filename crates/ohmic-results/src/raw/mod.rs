@@ -13,8 +13,8 @@ pub use read::{RawPlot, RawVariable, read_raw};
 pub use write::{RawEncoding, RawWriter, write_raw_table};
 
 use crate::{
-    BALANCE, DISTORTION, ENVELOPE, LOAD_PULL, PERIODIC_AC, PERIODIC_NOISE, PERIODIC_TRANSFER,
-    Quantity, SHOOTING,
+    BALANCE, DISTORTION, ENVELOPE, LOAD_PULL, LOSSES, PERIODIC_AC, PERIODIC_NOISE,
+    PERIODIC_TRANSFER, Quantity, RATINGS, SHOOTING, STABILITY,
 };
 
 /// The analysis name of a table of total noise, which is a single point.
@@ -24,7 +24,7 @@ pub const INTEGRATED_NOISE: &str = "integrated noise";
 pub const UNKNOWN_ANALYSIS: &str = "raw";
 
 /// Analysis names and what ngspice calls their plots.
-const PLOT_NAMES: [(&str, &str); 35] = [
+const PLOT_NAMES: [(&str, &str); 39] = [
     ("op", "Operating Point"),
     ("dc", "DC transfer characteristic"),
     ("tran", "Transient Analysis"),
@@ -40,6 +40,8 @@ const PLOT_NAMES: [(&str, &str); 35] = [
     (DISTORTION[2], "DISTORTION - IM: f1+f2"),
     (DISTORTION[3], "DISTORTION - IM: f1-f2"),
     (DISTORTION[4], "DISTORTION - IM: 2f1-f2"),
+    (STABILITY[0], "Loop Gain Analysis"),
+    (STABILITY[1], "Margins of Loop Gain"),
     (SHOOTING[0], "Time Domain Periodic Steady State Analysis"),
     (SHOOTING[1], "Frequency Domain Periodic Steady State Analysis"),
     (SHOOTING[2], "Periodic Steady State Accuracy"),
@@ -60,6 +62,8 @@ const PLOT_NAMES: [(&str, &str); 35] = [
     (ENVELOPE[1], "Envelopes of All Harmonics"),
     (ENVELOPE[2], "Envelope Spectrum"),
     (ENVELOPE[3], "Envelope Summary"),
+    (LOSSES, "Losses of Devices"),
+    (RATINGS, "Ratings of Devices"),
 ];
 
 /// The plot name for an analysis; an unknown analysis keeps its own name.
@@ -86,7 +90,8 @@ const fn type_name(quantity: Quantity, is_scale: bool) -> &'static str {
         Quantity::Temperature if is_scale => "temp-sweep",
         Quantity::Temperature => "temperature",
         Quantity::NoiseDensity => "voltage-density",
-        Quantity::Number | Quantity::Other => "notype",
+        Quantity::Power => "power",
+        Quantity::Number | Quantity::Energy | Quantity::Percent | Quantity::Other => "notype",
     }
 }
 
@@ -98,6 +103,7 @@ fn quantity(type_name: &str) -> Quantity {
         "voltage" => Quantity::Voltage,
         "current" => Quantity::Current,
         "temp-sweep" | "temperature" => Quantity::Temperature,
+        "power" => Quantity::Power,
         "voltage-density" | "current-density" => Quantity::NoiseDensity,
         _ => Quantity::Other,
     }

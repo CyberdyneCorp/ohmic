@@ -60,6 +60,7 @@ Only `tol`, `yield`, `confidence` and `width` take a percentage. A name or unit 
 | `.condition PARAMETER=VALUES ...` | Values that apply in combination with every corner: a list `4.5,5,5.5`, or a range `start:stop:step` |
 | `.limit MEASUREMENT ... [unit=UNIT] [when ...]` | A limit, see [below](#limits) |
 | `.samples COUNT ...` | Random circuits, see [below](#yield) |
+| `.variable ...`, `.minimize ...`, `.maximize ...` | For [`ohmic optimize`](optimization.md), which looks for values that keep the limits. `ohmic verify` only checks their names. It takes the value of the netlist for a `.variable`, even if the netlist has a `.step` for that parameter |
 
 Everything else is an error, and so is a name that the netlist does not have. Messages point at the line.
 
@@ -86,6 +87,8 @@ Everything else is an error, and so is a name that the netlist does not have. Me
 
 Nothing without a number passes. A measurement that finds nothing counts as missed, with the reason in the report. An analysis that fails, for example without
 convergence, misses every limit that applies under this condition, also those of other analyses.
+
+To limit the heat of a device or how much of its ratings it uses, measure the tables of [`.losses` and `.ratings`](losses.md#in-a-specification).
 
 ## Yield
 
@@ -165,6 +168,7 @@ Without `.samples`, a netlist with random functions gives one random circuit und
 | `--waveforms FILE` | Write a [raw file](command-line.md#output) with the waveforms of every point. It is large with many points |
 | `--condition N`, `--sample N` | Run only this condition or this sample |
 | `--seed N` | Take another seed |
+| `-p`, `--param NAME=VALUE` | Take another value for a parameter of the netlist that the specification does not change, such as one that [`ohmic optimize`](optimization.md) has found |
 | `-j`, `--jobs N` | Threads. 0, the default, uses every core. The results do not depend on it |
 | `-d`, `--dialect NAME` | The [dialect](dialects.md) of the netlist. It goes before that in the specification |
 | `-q`, `--quiet`, `--strict` | As for [`ohmic run`](command-line.md#options-of-run-and-sweep) |

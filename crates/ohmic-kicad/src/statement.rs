@@ -9,10 +9,11 @@ const OF_KICAD: [&str; 38] = [
 ];
 
 /// More of those that Ohmic knows. KiCad leaves them out without a word.
-const OF_OHMIC: [&str; 18] = [
+const OF_OHMIC: [&str; 19] = [
     "option",
     "measure",
     "step",
+    "stb",
     "hb",
     "pss",
     "pnoise",
@@ -30,9 +31,9 @@ const OF_OHMIC: [&str; 18] = [
     "connect",
 ];
 
-const ANALYSES: [&str; 14] = [
-    "tran", "ac", "dc", "op", "noise", "sp", "pz", "tf", "disto", "sens", "hb", "pss", "pnoise",
-    "loadpull",
+const ANALYSES: [&str; 15] = [
+    "tran", "ac", "dc", "op", "noise", "sp", "pz", "tf", "disto", "sens", "stb", "hb", "pss",
+    "pnoise", "loadpull",
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

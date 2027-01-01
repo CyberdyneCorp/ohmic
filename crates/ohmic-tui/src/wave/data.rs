@@ -75,6 +75,9 @@ pub(crate) const fn unit(quantity: Quantity) -> Unit {
         Quantity::Temperature => Unit::Plain("°C"),
         // The table does not say whether the density is of volts or amperes.
         Quantity::NoiseDensity => Unit::Scaled("/√Hz"),
+        Quantity::Power => Unit::Scaled("W"),
+        Quantity::Energy => Unit::Scaled("J"),
+        Quantity::Percent => Unit::Plain("%"),
         _ => Unit::Scaled(""),
     }
 }

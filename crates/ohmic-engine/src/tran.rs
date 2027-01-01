@@ -4,19 +4,23 @@ pub(crate) mod paused;
 
 use paused::{AfterStep, Pauses};
 
+use std::collections::HashMap;
+
 use ohmic_base::{SimError, SimResult, SimWarning, Unknown};
 use ohmic_device::{Circuit, Integration, UnknownKind};
-use ohmic_results::{Progress, Run};
+use ohmic_results::{Progress, Quantity, Run};
 
 use crate::breakpoints::Breakpoints;
 use crate::currents::Currents;
 use crate::evaluate::{Conditions, Solution};
 use crate::floating;
 use crate::integrate::{Candidate, Formula, History, Truncation};
+use crate::losses::Meter;
 use crate::mixed::{self, EventRows, Grid};
 use crate::newton::{ChargeTerm, Held, Newton, Problem, Start, charge_name, is_recoverable};
 use crate::op::{self, Search};
 use crate::output::RowWriter;
+use crate::ratings;
 use crate::remarks::Listener;
 use crate::rest::Rest;
 use crate::stepper::{Proposal, StepLimits, Stepper};
@@ -155,6 +159,12 @@ impl<'a> Course<'a> {
         run.sink.begin(&crate::transient_table(circuit))?;
         let mut march = March::new(circuit, window, newton, (solution, charge, currents));
         march.listener = listener.with_steps_from(window.limits().shortest);
+        if march.listener.is_on_its_own() {
+            march.meter = Meter::new(circuit, [window.start, window.stop], uic);
+        }
+        if let Some(meter) = &mut march.meter {
+            meter.begin(march.currents.as_ref(), 0.0);
+        }
         let mut course = Self::new(march, window, uic);
         let writer = RowWriter::of_unknowns(circuit);
         course.march.write_openings(run, &writer, window.start)?;
@@ -242,7 +252,14 @@ impl<'a> Course<'a> {
             run.observer.warning(&SimWarning::UnstableRest);
         }
         run.observer.progress(&Progress::Finished(march.newton.work));
-        run.sink.end()
+        run.sink.end()?;
+        if let Some(meter) = &march.meter {
+            meter.write(march.circuit, run)?;
+        }
+        if march.listener.is_on_its_own() {
+            ratings::write(march.circuit, &march.listener.watch, Some(Quantity::Time), run)?;
+        }
+        Ok(())
     }
 }
 
@@ -291,13 +308,8 @@ fn initial_state(circuit: &Circuit, newton: &mut Newton) -> SimResult<(Solution,
     op::check_pins(circuit)?;
     let conditions = Conditions::new(circuit, true);
     let mut solution = Solution::zero(&circuit.topology);
-    for (index, info) in circuit.topology.unknowns.iter().enumerate() {
-        // An integral in an expression is an internal node with an `ic`.
-        if info.kind == UnknownKind::Current || info.name.contains('#') {
-            let cx = conditions.at(&solution, true);
-            let given = circuit.batches.iter().find_map(|batch| batch.query(&info.name, "ic", &cx));
-            solution.x[index] = given.unwrap_or(0.0);
-        }
+    for (index, value) in given_starts(circuit, &conditions, &solution) {
+        solution.x[index] = value;
     }
     for &(node, voltage) in &circuit.initial_conditions {
         solution.x[node.index()] = voltage;
@@ -318,6 +330,28 @@ fn initial_state(circuit: &Circuit, newton: &mut Newton) -> SimResult<(Solution,
     }
     let charge = newton.evaluation.initial_charges(circuit, &conditions, &mut solution)?;
     Ok((solution, charge))
+}
+
+/// The unknowns that begin at the `ic` of the device with their name, and this value.
+fn given_starts(
+    circuit: &Circuit,
+    conditions: &Conditions,
+    solution: &Solution,
+) -> HashMap<usize, f64> {
+    // An integral in an expression is an internal node with an `ic`.
+    let unknowns = circuit.topology.unknowns.iter().enumerate();
+    let devices: HashMap<&str, usize> = unknowns
+        .filter(|(_, info)| info.kind == UnknownKind::Current || info.name.contains('#'))
+        .map(|(index, info)| (info.name.as_str(), index))
+        .collect();
+    let mut starts = HashMap::new();
+    let cx = conditions.at(solution, true);
+    for batch in &circuit.batches {
+        batch.query_each(&devices, "ic", &cx, &mut |index, value| {
+            starts.entry(index).or_insert(value);
+        });
+    }
+    starts
 }
 
 /// What to do with a point that has been computed.
@@ -353,6 +387,8 @@ struct March<'a> {
     spare: Option<Solution>,
     /// The currents into the terminals at that point, if somebody wants them.
     currents: Option<Currents<'a>>,
+    /// Adds up what the devices lose, if somebody wants to know.
+    meter: Option<Meter>,
     listener: Listener,
 }
 
@@ -386,6 +422,7 @@ impl<'a> March<'a> {
             solution,
             spare: None,
             currents,
+            meter: None,
             listener: Listener::with_files(),
         }
     }
@@ -577,6 +614,9 @@ impl March<'_> {
                 .ok()
                 .map(|()| currents)
         });
+        if let Some(meter) = &mut self.meter {
+            meter.step(self.currents.as_ref(), proposal.time);
+        }
         self.spare = Some(std::mem::replace(&mut self.solution, solution));
         let (mut turns, mut step) = (false, step);
         if let Some(events) = &mut self.newton.events {
@@ -593,3 +633,7 @@ impl March<'_> {
         self.newton.work.accepted_steps += 1;
     }
 }
+
+#[cfg(test)]
+#[path = "tran_tests.rs"]
+mod tests;

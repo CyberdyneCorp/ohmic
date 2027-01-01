@@ -6,9 +6,9 @@ use ohmic_session::{DeviceSetting, Session, Variation, device_name, product};
 use crate::failure::{Failure, Outcome};
 
 /// Every analysis by the name of its statement.
-const NAMES: [&str; 17] = [
-    "op", "dc", "tran", "ac", "noise", "tf", "sens", "pz", "sp", "disto", "pss", "hb", "pnoise",
-    "pac", "pxf", "loadpull", "env",
+const NAMES: [&str; 18] = [
+    "op", "dc", "tran", "ac", "noise", "tf", "sens", "pz", "sp", "disto", "stb", "pss", "hb",
+    "pnoise", "pac", "pxf", "loadpull", "env",
 ];
 
 /// What a run gets for its analyses.

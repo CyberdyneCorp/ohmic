@@ -11,6 +11,7 @@ use ohmic_session::{BatchSettings, Loaded, Session, SourceFile, Variation, decod
 
 use crate::args::{CheckArgs, Common, Device, Language, RunArgs, SweepArgs};
 use crate::console::Console;
+use crate::digest::Stream;
 use crate::failure::{Failure, INVALID, SIMULATION, SUCCESS};
 use crate::json::Json;
 use crate::report::Report;
@@ -198,13 +199,21 @@ fn simulate(
         netlist.diagnostics.clone(),
         session,
         sweep,
+        !sweep && solver.is_none(),
     )?;
     report.also_measure_to(measures);
     let begun = Instant::now();
-    let finished = session.run_points(&points, &settings, |outcome| {
+    let finished = if let Some(mut rows) = report.rows(cancel) {
+        let outcome = session.run_point_into(&points[0], &settings, &mut rows);
+        let tables = Stream::finish(rows);
         progress.clear();
-        report.add(outcome)
-    });
+        tables.and_then(|tables| report.add_written(&outcome?, tables))
+    } else {
+        session.run_points(&points, &settings, |outcome| {
+            progress.clear();
+            report.add(outcome)
+        })
+    };
     progress.clear();
     finished?;
     report.account(session, begun);

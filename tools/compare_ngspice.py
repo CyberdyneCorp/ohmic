@@ -255,7 +255,8 @@ def steady_error(source, settled, ohmic, ngspice, folder):
 
 def run_deck(source, ohmic, ngspice, folder):
     # Without output filters both programs report every signal.
-    hidden = (".save", ".print", ".plot")
+    # The heat of devices and their operating area are unknown to ngspice.
+    hidden = (".save", ".print", ".plot", ".losses", ".ratings", ".soa", ".meas losses", ".meas ratings")
     lines = source.read_text().splitlines()
     settled = next((line.split(":", 1)[1].strip() for line in lines if line.startswith("* Settled:")), None)
     if settled:
@@ -264,7 +265,7 @@ def run_deck(source, ohmic, ngspice, folder):
         return source.name, None, "ngspice has no `.pnoise`"
     if any(line.lower().startswith(".loadpull") for line in lines):
         return source.name, None, "ngspice has no `.loadpull`"
-    for name in (".env", ".pac", ".pxf"):
+    for name in (".env", ".pac", ".pxf", ".stb"):
         if any(line.lower().startswith(name) for line in lines):
             return source.name, None, f"ngspice has no `{name}`"
     if any(line.lower().split()[:1] in (["pss"], ["hb"]) for line in lines):
