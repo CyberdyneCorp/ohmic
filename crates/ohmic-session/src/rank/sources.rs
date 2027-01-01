@@ -3,11 +3,11 @@
 use std::collections::HashMap;
 
 use ohmic_base::SimResult;
-use ohmic_circuit::{Centred, Distribution, DrawPlace, Drawn, Moved};
+use ohmic_circuit::{Centred, Distribution, DrawPlace, Drawn, Moved, Part};
 
 use super::Tolerance;
+use crate::Variation;
 use crate::verify::Verification;
-use crate::{Inventory, Variation};
 
 /// The change of a part that nobody gave a tolerance.
 const ASSUMED: f64 = 0.01;
@@ -32,7 +32,8 @@ pub struct Source {
     /// The element, the parameter, or what uses a random function, such as `xu1[vref]`. A number
     /// in parentheses tells several functions of the same one apart.
     pub name: String,
-    /// The value in the middle, under the first condition. That of a random function can be zero.
+    /// The value in the middle, under the first condition where it is not zero. That of a random
+    /// function can be zero.
     pub nominal: f64,
     /// The distance to both ends, in the unit of the value.
     pub reach: f64,
@@ -61,6 +62,19 @@ pub(super) struct Sources {
     points: HashMap<usize, (Variation, HashMap<String, f64>)>,
 }
 
+/// Adds the parts under another condition. The value of a part is the first one that is not zero.
+fn join(parts: &mut Vec<Part>, others: Vec<Part>) {
+    let places: HashMap<String, usize> =
+        parts.iter().enumerate().map(|(at, part)| (part.name.clone(), at)).collect();
+    for other in others {
+        match places.get(&other.name) {
+            Some(&at) if parts[at].value.is_none_or(|value| value == 0.0) => parts[at] = other,
+            Some(_) => {}
+            None => parts.push(other),
+        }
+    }
+}
+
 impl Sources {
     pub(super) fn new(verification: &Verification, conditions: &[usize]) -> SimResult<Self> {
         let mut sources = Self {
@@ -70,7 +84,7 @@ impl Sources {
             points: HashMap::new(),
         };
         let mut drawn: Vec<Drawn> = Vec::new();
-        let mut first: Option<Inventory> = None;
+        let mut parts: Vec<Part> = Vec::new();
         for &condition in conditions {
             let point = verification.point(condition, None);
             let point = Variation { centred: Some(Centred::default()), ..point };
@@ -82,9 +96,8 @@ impl Sources {
             }
             let parameters = std::mem::take(&mut inventory.parameters);
             sources.points.insert(condition, (point, parameters));
-            first.get_or_insert(inventory);
+            join(&mut parts, inventory.parts);
         }
-        let parts = first.map(|inventory| inventory.parts).unwrap_or_default();
         sources.add_parameters(verification, conditions);
         // What the specification says about an element goes before the netlist.
         let tolerance = |name: &str| {
@@ -145,10 +158,13 @@ impl Sources {
     /// Adds the parameters that the specification names. A parameter goes before an element of
     /// the same name, as in `.variable`.
     fn add_parameters(&mut self, verification: &Verification, conditions: &[usize]) {
-        let Some((_, values)) = conditions.first().and_then(|at| self.points.get(at)) else {
-            return;
-        };
-        let values = values.clone();
+        let mut values: HashMap<String, f64> = HashMap::new();
+        for (_, own) in conditions.iter().filter_map(|at| self.points.get(at)) {
+            for (name, value) in own {
+                let known = values.entry(name.clone()).or_default();
+                *known = if *known == 0.0 { *value } else { *known };
+            }
+        }
         for given in verification.tolerances.iter().rev() {
             for name in given.names.iter().map(|name| &name.text) {
                 if let Some(value) = values.get(name)

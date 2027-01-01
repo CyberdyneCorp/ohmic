@@ -58,7 +58,7 @@ error: 33.3362u, required 0 +- 20m, condition 1 (vbat=9)
   r2            1 %     +7.482m        -7.519m   1.3 %
   v1    1 % assumed     -330.2n        +336.8n       -
   v2    1 % assumed     +169.4p        -177.4p       -
-  worst case -43.6299m to 46.4755m, beyond the limit by 26.48m; spread 21.82m (1 std dev)
+  worst case -43.6299m to 46.4755m, beyond the limit by 26.48m; spread 21.83m (1 std dev)
   Tighten first: r1
 
 level: 3.00007 V, required <= 3.6 V, condition 2 (vbat=12)
@@ -67,7 +67,7 @@ level: 3.00007 V, required <= 3.6 V, condition 2 (vbat=12)
   v1    1 % assumed      +30 mV         -30 mV       -
   r2            1 %   +22.44 mV      -22.56 mV   1.3 %
   v2    1 % assumed   +17.63 nV      -27.32 nV       -  not linear
-  worst case 2.86909 V to 3.1394 V, margin 460.6 mV; spread 65.47 mV (1 std dev)
+  worst case 2.86909 V to 3.1394 V, margin 460.6 mV; spread 65.49 mV (1 std dev)
 
 3 parts without a tolerance changed by an assumed 1 %, which the sums leave out.
 
@@ -93,10 +93,11 @@ Each table shows the condition where the worst case is closest to the limit, or 
 
 - **The worst case** adds the changes of all parts in the bad direction. This is *extreme value analysis*. It is exact only if the parts do not influence each other and no measurement turns back in between.
 - **The spread** is the root of the sum of the squares (*RSS*), one standard deviation. This is what `ohmic verify` finds with [random samples](specifications.md#yield), as long as the circuit is nearly linear.
+  For one part alone it follows the parabola through both ends and the middle, so a result that rises at both ends has a spread, too. What two parts do only together is missing.
 - **Tighten first** names the part that adds most to the worst case of a limit that the worst case breaks. It can differ from the one with the largest share, since a part whose values are all equally likely spreads
   more than one with the same reach that is mostly near its middle.
 
-Both methods, and when to take which, are in the handbook ECSS-Q-HB-30-01A, *Worst case analysis*, of the European space agencies (2011, free to read).
+Both methods, and when to take which, are in the handbook ECSS-Q-HB-30-01A, *Worst case analysis*, of the European space agencies (2011, free to read). We know it from extracts.
 
 Many parts that are lost in the tolerances of the solver ask for a smaller `.options reltol` in the netlist.
 
@@ -109,9 +110,9 @@ Many parts that are lost in the tolerances of the solver ask for a smaller `.opt
 - A name is an element such as `r1`, all that begin alike, `r*`, or a parameter of the netlist by its whole name. Of several statements for one part, the last one counts.
 - `tol=5%` is the largest change. Every value within it is equally likely, unless `sigma=3` says that it is so many standard deviations of a normal distribution.
 - Without a statement, the [random functions](netlist.md) of the netlist count: `agauss(0, 25m, 3)` has the ends ±25m. Each one is a part of its own, such as `xu1[vref] (1)` and `(2)` for the two in this parameter of `XU1`.
-  A `.tolerance` for an element goes before those in its value.
+  A `.tolerance` for an element goes before those in its value. A parameter with a random function is [drawn again at each use](specifications.md#yield), so its effect stands at what uses it, and the parameter itself is in the list without any effect.
 - **A part without any tolerance changes by 1 %**, marked `1 % assumed`. This shows how much it matters, but the sums leave it out, as nobody promised it. If no part has a tolerance, the sums count them all.
-- An element with a model instead of a value, such as a diode, cannot change. Give a parameter of its model a random function. The report lists these elements.
+- An element with a model or an expression instead of a value, such as a diode, cannot change, nor can a source with a waveform. Give a parameter of its model or waveform a random function, or `.tolerance`. The report lists these elements.
 
 A part in a subcircuit counts only with a tolerance. `ohmic verify` checks the names in `.tolerance`, but does not use it: for samples, write random functions into the netlist.
 
@@ -158,15 +159,17 @@ The worst fault is first. `beyond` is the distance to the limit, as a share of t
 
 | Fault | What is simulated |
 | --- | --- |
-| `r1 open`, `m1 g open` | The pin is cut off. Between it and its node are 1 GΩ. For a part with two pins, one is enough |
+| `r1 open`, `m1 g open` | The pin is cut off. Between it and its node are 1 GΩ. For a part with two pins, one is enough, but for a subcircuit, which can have a ground inside |
 | `r1 short`, `m1 d-s short` | 10 mΩ between two pins. Every pair of pins has its turn, unless both are at the same node anyway |
-| `r1 +20 %`, `r1 -20 %` | The value has drifted, with `drift=` only |
+| `r1 +20 %`, `r1 -20 %` | The value has drifted, with `drift=` only. The report names the resistors, capacitors, coils and sources whose value is no number, which cannot drift |
 
 Nothing else in the netlist changes. In the tests, 18 such circuits give the same result as netlists that were changed by hand, in Ohmic and in ngspice 47.
 
 - **An open pin has two simulations.** Nobody knows where the leakage of a broken joint goes. In the first one 1 GΩ leads to where the pin was, and in the second one both sides have 1 GΩ to ground. The worse one counts. If one of them
   keeps all limits and the other does not, the result is `NOT KNOWN`.
 - **The bulk of a MOSFET** goes with its source if both are at the same node, as they are one pin of a real part.
+- **Nodes for temperatures** of a transistor or diode are no pins, and have no faults.
+- **Random functions** of the netlist give their middle, as in a ranking. `ohmic verify` without `.samples` takes one random circuit instead, so its result can differ from that without a fault here.
 - **Time.** What a fault does in `.tran` is there from the start: no part breaks during a simulation.
 
 ### Results
@@ -193,7 +196,7 @@ What happens to a part after an overload is not simulated. It may open or short,
 | `open=1g`, `short=10m` | The resistances. 1 GΩ is far above every resistor of a board, and far below what the solver adds at each node for convergence. 10 mΩ is a bridge of solder. In a chip a short has more, see [below](#sources) |
 | `drift=20%,50%` | Values also change by these shares in both directions. Without it there is no drift, since how far a part drifts depends on its kind |
 | `inside=x1,x2` | Parts within these subcircuits fail, too. `inside=*` takes all. Otherwise a subcircuit is one part, whose pins fail |
-| `only=r*,m1`, `without=c3` | Only these parts, or all but these. Lists have commas, and `*` stands for any ending |
+| `only=r*,m1`, `without=c3` | Only these parts, or all but these. Lists have commas, and `*` stands for any text. `only=x1.r1` needs no `inside=` |
 | `sources=yes` | Sources and ideal elements fail, too: those with the letters V, I, E, F, G, H, B, K and A. They usually stand for what is not on the board. One named in `only=` always fails |
 
 ### This is not an FMEA
@@ -209,7 +212,7 @@ Simulation models also end where parts break. A MOSFET with 12 V more than it st
 
 ### Sources
 
-One fault at a time, opens, shorts and drift are not our idea:
+One fault at a time, opens, shorts and drift are not our idea. Of these documents we have read summaries and extracts, and none as a whole:
 
 - MIL-STD-1629A (1980) treats each failure as the only one in the system, and asks for a second one where the first cannot be detected. So faults that no limit notices have their own list. IEC 60812:2018 is today's standard for an FMEA;
   we have read only its public summary.

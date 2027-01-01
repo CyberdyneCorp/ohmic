@@ -202,6 +202,18 @@ fn a_result_that_rises_at_both_ends_has_the_spread_of_many_samples() {
 }
 
 #[test]
+fn a_value_that_is_zero_under_the_first_condition_has_its_tolerance() {
+    let netlist = ".param v=5\nV1 in 0 {v}\nR1 in 0 1k\n.op\n.meas op level find v(in)";
+    for (name, nominal) in [("v", 5.0), ("v1", 5.0)] {
+        let text = format!(".condition v=0,5\n.tolerance {name} tol=10%\n.limit level max=9");
+        let ranking = rank(&ready(netlist, &text));
+        let source = ranking.sources.iter().find(|source| source.name == name).unwrap();
+        assert_eq!((source.nominal, source.reach), (nominal, 0.5));
+        close(change(&ranking, &ranking.measurements[0].places[1], name)[0], 0.5, 1e-9);
+    }
+}
+
+#[test]
 fn a_waveform_has_no_tolerance() {
     // A share of the DC value would do nothing in .tran, which looks as if V1 did not matter.
     let netlist = "V1 in 0 dc 1 sin(0 1 1k)\nR1 in out 1k\nR2 out 0 1k\n.tran 1u 1m\n\

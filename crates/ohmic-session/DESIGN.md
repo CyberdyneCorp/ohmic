@@ -89,7 +89,7 @@ These are implementations from the papers, and simpler in places: differential e
   can change, and parts in subcircuits need no flattened copy.
 - **Ends of tolerances.** A random function gives its middle in the netlist and its end if it is the one that moves. Every place where one is called is a source of its own.
 - **Two-sided differences** with the whole tolerance instead of a derivative: a small step drowns in the tolerances of the solver, and the whole one shows whether the circuit is linear. One more simulation with a tenth of `reltol` tells how large the error of the solver is, and smaller
-  changes count as lost.
+  changes count as lost. The spread of one part is that of the parabola through the three results, for which a source knows its kurtosis.
 - **Floating pins.** An open pin whose voltage decides something has no answer. The engine puts 1 A into the cut pin and looks how much of it returns over the open resistance: with nearly all of it the pin has no other
   way. Each open pin also has a second simulation with leakage to ground, and limits that hold with only one of them are not known.
 - **Left out**: two faults at once, and shorts between parts that are not connected, as their number grows with the square. Failure rates need data that a netlist does not have.
