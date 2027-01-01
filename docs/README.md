@@ -58,6 +58,12 @@ On the page about [specifications](guide/specifications.md), ` ```text file=name
 
 On the pages about [characterizing cells](guide/characterization.md) and [finding values](guide/optimization.md), `just test` runs the commands `ohmic ...` of each ` ```sh ` block. The ` ```text ` block below it is all that they print.
 
+## Commands
+
+The courses about boards and chips have commands in ` ```sh ` blocks. A test in `crates/ohmic-cli/tests/courses.rs` runs those that begin with `ohmic `, in a folder with the blocks
+`file=` of the page. A netlist with `<!-- saved as loop.cir -->` below it is there as well. If the next block is ` ```text `, it has to be all that the commands print. Add every new lesson
+with such blocks to this test.
+
 ## Numbers
 
 Every number that a circuit gives must come from a run. Put a comment right behind it, which readers do not see. The number belongs to the

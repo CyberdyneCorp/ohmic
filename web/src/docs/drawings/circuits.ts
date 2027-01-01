@@ -604,7 +604,55 @@ const gainOfTwo = drawing(
   },
 );
 
+const regulator = drawing(
+  "regulator",
+  [
+    part("voltage-source", "V1", 0, 8, { value: "12" }),
+    part("resistor", "R3", 7, 1, { value: "1k" }, DOWN),
+    part("nmos", "M1", 11, 6),
+    part("resistor", "R1", 19, 8, { value: "3.3k" }, DOWN),
+    part("resistor", "R2", 19, 13, { value: "10k" }, DOWN),
+    part("capacitor", "C1", 25, 8, { value: "47u" }, DOWN),
+    part("resistor", "R4", 25, 13, { value: "0.2" }, DOWN),
+    part("resistor", "RL", 31, 10, { value: "11" }, DOWN),
+    part("current-source", "I1", 37, 10, custom("pulse( 0 0.2 1m 1u 1u 1m 10m )")),
+    ground(7, 17),
+    label("/in", 0, 0, 270),
+    label("/gate", 7, 6, 180),
+    label("/ref", 15, 12.5, 270),
+    label("/out", 37, 8, 0),
+  ],
+  [
+    [0, 8, 0, 0, 14, 0, 14, 4],
+    [7, 0, 7, 1],
+    [7, 5, 7, 10],
+    [7, 6, 11, 6],
+    [14, 8, 37, 8, 37, 10],
+    [31, 8, 31, 10],
+    [10, 12.5, 19, 12.5],
+    [19, 12, 19, 13],
+    [25, 12, 25, 13],
+    [0, 12, 0, 17, 37, 17, 37, 14],
+    [7, 15, 7, 17],
+    [19, 17, 25, 17],
+    [31, 14, 31, 17],
+  ],
+  {
+    captions: { V1: "12 V", I1: "0 / 0.2 A" },
+    blocks: [
+      {
+        ...{ name: "XU1", text: "VR25", box: { left: 4, top: 10, right: 10, bottom: 15 } },
+        pins: [
+          [7, 10],
+          [7, 15],
+          [10, 12.5],
+        ],
+      },
+    ],
+  },
+);
+
 export const DRAWINGS: Drawing[] = [
   ...[divider, bridge, sources, charging, ringing, lowPass, diode, halfWave, fullWave, amplifier, inverter],
-  ...[feedback, load, clipper, floating, zener, cable, board, counter, matching, timer, gainOfTwo],
+  ...[feedback, load, clipper, floating, zener, cable, board, counter, matching, timer, gainOfTwo, regulator],
 ];

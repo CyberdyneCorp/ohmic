@@ -52,8 +52,13 @@ function readElement(statement: string): [string, Element] {
 }
 
 function elements(netlist: string): Map<string, Element> {
-  return new Map(statements(netlist).filter((line) => /^[a-z]/.test(line)).map(readElement));
+  const found = statements(netlist).filter((line) => /^[a-z]/.test(line)).map(readElement);
+  return new Map(found.map(([name, { nodes, value }]) => [name, { nodes: nodes.map(withZero), value }]));
 }
+
+/** Netlists of KiCad call the ground `GND`. */
+const withZero = (node: string) => (node === "gnd" ? "0" : node);
+
 
 /** Labels that nobody sees at the pins of all blocks, which are no parts of the editor. */
 export function pinLabels(blocks: readonly Block[], nameOf: (block: string, pin: number) => string): SchematicComponent[] {

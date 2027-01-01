@@ -45,6 +45,7 @@ test("a difference is found", () => {
   if (!divider) throw new Error("no drawings");
   const found = (...lines: string[]) => differences(divider, ["t", ...lines, ""].join("\n"));
   expect(found("V1 in 0 9", "R1 in out 2K", "R2 out 0 1k ; ohms")).toEqual([]);
+  expect(found("V1 in GND 9", "R1 in out 2k", "R2 out GND 1k")).toEqual([]);
   expect(found("V1 in 0 9", "R1 in out 3k", "R2 out 0 1k")).toEqual(["r1: 2k is not 3k"]);
   expect(found("V1 in 0 9", "R1 in out 2k", "R2 in 0 1k")).toEqual(["r2: node out is out and not in"]);
   expect(found("V1 in 0 9", "R1 in out 2k")).toEqual(["r2 is only in the drawing"]);

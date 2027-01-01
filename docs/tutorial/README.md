@@ -146,3 +146,16 @@ Verilog-A:
 
 All that works is in the guides to [Verilog-A](../guide/verilog-a.md), [Verilog](../guide/verilog.md) and
 [Verilog-AMS](../guide/verilog-ams.md).
+
+## Simulating a board
+
+One circuit on its way from a drawing to a design that you can trust: a regulator that makes 3.3 V from 12 V. Each of the seven lessons asks one
+question about it. They need the lessons of Learn SPICE up to [number 11](sweeps.md), and the [program](../guide/getting-started.md) for some of their commands.
+
+1. [From the drawing to a result](boards/drawing.md): a schematic of KiCad, and what has to be in it
+2. [The parts behind the symbols](boards/vendor-parts.md): test the models of vendors before you trust them
+3. [Will it oscillate?](boards/loop-gain.md): loop gain, phase margin, and a cure
+4. [Tolerances, temperatures and limits](boards/limits.md): a specification, and the yield of many boards
+5. [Let the computer choose](boards/parts-search.md): the best values, and the gaps in a question
+6. [Heat and short circuits](boards/heat.md): losses, a heat sink, and the limits of a transistor
+7. [A chip on the board](boards/chip-and-trace.md): an IBIS driver, its trace, and the capacitor beside it
