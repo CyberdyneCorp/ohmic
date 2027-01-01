@@ -8,6 +8,7 @@ mod circuit;
 mod errors;
 mod live;
 mod messages;
+mod optimize;
 mod request;
 mod results;
 mod run;
@@ -39,5 +40,9 @@ fn _ohmic(module: &Bound<'_, PyModule>) -> PyResult<()> {
     let verify = wrap_pyfunction!(verify::verify, module)?;
     // Users find it in the package, like the classes.
     verify.setattr("__module__", "ohmic")?;
-    module.add_function(verify)
+    module.add_function(verify)?;
+    module.add_class::<optimize::Optimum>()?;
+    let optimize = wrap_pyfunction!(optimize::optimize, module)?;
+    optimize.setattr("__module__", "ohmic")?;
+    module.add_function(optimize)
 }

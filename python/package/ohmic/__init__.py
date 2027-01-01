@@ -30,6 +30,7 @@ from ohmic._ohmic import (
     Fourier,
     Limit,
     Live,
+    Optimum,
     Report,
     Result,
     Spread,
@@ -37,6 +38,7 @@ from ohmic._ohmic import (
     Worst,
     Yield,
     __version__,
+    optimize,
     verify,
 )
 
@@ -54,6 +56,7 @@ __all__ = [
     "NetlistWarning",
     "OhmicError",
     "OhmicWarning",
+    "Optimum",
     "Report",
     "Result",
     "SimulationError",
@@ -63,5 +66,6 @@ __all__ = [
     "Worst",
     "Yield",
     "__version__",
+    "optimize",
     "verify",
 ]

@@ -416,7 +416,7 @@ OpenROAD builds digital chips, and Ohmic simulates. It is connected to them and 
    with those that the open PDKs ship. Gates have the same delays in ngspice, so what differs lies in the netlists, which lack wires, or the models. A counter goes through
    OpenROAD with such a library, and its [delays and power](guide/characterization.md#in-openroad) there are close to those of its transistors. Larger blocks have been [compared](guide/characterization.md#larger-designs), too. Open: current source
    models, and cells with three states or several stored bits.
-5. **IBIS** ([M9](#kicad-and-ibis), [done](guide/ibis.md) for single pins and pairs), then an **optimiser** that finds values of components for a specification file, then **RF** ([M10](#harmonic-balance-and-load-pull-what-is-open)).
+5. **IBIS** ([M9](#kicad-and-ibis), [done](guide/ibis.md) for single pins and pairs), then an **optimiser** that finds values of components for a specification file ([done](guide/optimization.md); open: the yield as a goal, and compromises between several measurements), then **RF** ([M10](#harmonic-balance-and-load-pull-what-is-open)).
 
 Later, without an order: safe operating areas and losses of every device, loop gain in one statement, the sensitivity of every measurement, noise in transient
 analyses for the jitter of clocks, aging, voltage drop and electromigration. Comparisons with measured circuits fit in at any time, as soon as there are measurements.

@@ -7,6 +7,10 @@ the crates. All crates have the same version.
 
 ### Added
 
+- `ohmic optimize` finds values of parameters and elements that keep the limits of a specification, and makes one measurement as small or large as possible. `.variable`, `.minimize` and `.maximize` in
+  the specification say what to look for, also among the values of series such as E24. Python has `ohmic.optimize`, and Rust `ohmic_session::optimize`. See [the guide](docs/guide/optimization.md).
+- `ohmic verify --param NAME=VALUE` takes another value for a parameter of the netlist.
+- The command that `ohmic verify` prints to look at the worst point has the options `--add` and `--spiceinit` of the run.
 - An interface for C and C++: the crate `ohmic-capi` makes a shared and a static library, with `ohmic.h` for C99 and `ohmic.hpp` for C++20. It loads netlists and schematics of KiCad, runs
   analyses and sweeps, gives results without copying their numbers, and runs a circuit step by step beside your program. CMake and pkg-config find it. It is built from source, and has been
   tried on Linux and macOS, not on Windows. See [the guide](docs/library/c.md).

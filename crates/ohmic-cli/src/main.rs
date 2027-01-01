@@ -12,6 +12,7 @@ mod diagnostics;
 mod failure;
 mod json;
 mod liberty;
+mod optimize;
 mod output;
 mod points;
 mod report;
@@ -44,6 +45,7 @@ fn main() -> ExitCode {
         Command::Check(args) => args.messages,
         Command::Netlist(args) => args.messages,
         Command::Verify(args) => args.messages,
+        Command::Optimize(args) => args.messages,
         Command::Characterize(args) => args.messages,
         Command::Tui { .. } | Command::Plot { .. } | Command::CompareLib(_) | Command::Version => {
             Messages { quiet: false, strict: false }
@@ -68,6 +70,7 @@ fn dispatch(command: &Command, console: &mut Console) -> Result<u8, Failure> {
         Command::Netlist(args) => schematic::netlist(args, console),
         Command::Sweep(args) => commands::sweep(args, console),
         Command::Verify(args) => verify::verify(args, console),
+        Command::Optimize(args) => optimize::optimize(args, console),
         Command::Characterize(args) => liberty::characterize(args, console),
         Command::CompareLib(args) => compare_lib::compare_libraries(args, console),
         Command::Tui { deck } => commands::tui(deck.as_deref()),
