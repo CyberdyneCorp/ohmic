@@ -92,12 +92,15 @@ fn what_cannot_be_read_says_what_to_do() {
         (vec!["extract", LAYOUT], "a layout needs `--process`: `sky130`"),
         (vec!["lvs", LAYOUT, SCHEMATIC], "a layout needs `--process`: `sky130`"),
         (vec!["extract", LAYOUT, "-p", "sky13"], "`sky13` is no file and none of `sky130`"),
-        (vec!["extract", &gzip, "-p", "sky130"], "unpack it first"),
-        (vec!["lvs", &gzip, SCHEMATIC, "-p", "sky130"], "unpack it first"),
-        (vec!["extract", &oasis, "-p", "sky130"], "save it as GDSII"),
+        (vec!["extract", &gzip, "-p", "sky130"], "cannot be unpacked"),
+        (vec!["lvs", &gzip, SCHEMATIC, "-p", "sky130"], "cannot be unpacked"),
+        (vec!["extract", &oasis, "-p", "sky130"], "ends too early"),
         (vec!["extract", &cut, "-p", "sky130"], "cut.gds: "),
         (vec!["extract", SCHEMATIC, "-p", "sky130"], "inverter.spice: "),
         (vec!["extract", LAYOUT, "-p", "sky130", "-c", "nand"], "`nand`"),
+        (vec!["extract", LAYOUT, "-p", "sky130", "--option", "mim=1f0"], "has no options"),
+        (vec!["extract", LAYOUT, "-p", "gf180mcu", "--option", "mim=9"], "`1f0`, `1f5`, `2f0`"),
+        (vec!["extract", LAYOUT, "-p", "gf180mcu", "--option", "mim"], "`NAME=VALUE`"),
         (vec!["extract", "missing.gds", "-p", "sky130"], "missing.gds"),
     ] {
         let (code, out, err) = ohmic(&args);
@@ -111,5 +114,20 @@ fn options_for_layouts_have_no_effect_on_a_netlist() {
     let netlist = "examples/lvs/inverter_layout.spice";
     let (code, _, err) = ohmic(&["lvs", netlist, SCHEMATIC, "-p", "sky130"]);
     assert_eq!(code, 0);
-    assert!(err.contains("are only for a layout in GDSII"), "{err}");
+    assert!(err.contains("are only for a layout"), "{err}");
+}
+
+#[test]
+fn a_layout_can_be_in_oasis() {
+    // KLayout wrote this file from the one in GDSII.
+    let oasis = "examples/lvs/inverter.oas";
+    let netlist = |layout: &str| {
+        let (code, out, err) = ohmic(&["extract", layout, "-p", "sky130"]);
+        assert_eq!((code, err.as_str()), (0, ""));
+        out.split_once('\n').unwrap().1.to_owned()
+    };
+    assert_eq!(netlist(oasis), netlist(LAYOUT));
+    let (code, out, _) = ohmic(&["lvs", oasis, SCHEMATIC, "-p", "sky130"]);
+    assert_eq!(code, 0);
+    assert!(out.contains("MATCH: 2 devices"), "{out}");
 }

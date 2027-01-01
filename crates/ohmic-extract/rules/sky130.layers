@@ -51,9 +51,10 @@ layer lvid    81/60
 layer extended 81/57
 layer photoid 81/81
 layer reram   201/20
+layer subcut  81/53
 
 # Masks that change no connection, markers for people and rule checkers, and outlines.
-ignore 95/20 11/44 125/20 66/83 81/1 81/3 81/6 81/8 81/14 81/20 81/52 81/53 81/54 81/63 82/64 82/24 82/28
+ignore 95/20 11/44 125/20 66/83 81/1 81/3 81/6 81/8 81/14 81/20 81/52 81/54 81/63 82/64 82/24 82/28
 ignore 23/28 28/28 65/99 66/99 74/* 76/* 235/* 236/0 83/44 62/24 22/24 33/24 105/52 107/24 112/4 117/4
 ignore 64/16 65/16 66/16 67/16 68/16 69/16 70/16 71/16 72/16 122/16 64/44 66/14 66/9 65/14 78/* 81/10 81/12
 ignore 65/4 65/48 66/60 67/60 68/60 69/60 70/60 71/60 64/59 64/5 70/88 71/88 95/* 65/98 66/98 67/98 68/98 69/98 70/98 71/98
@@ -64,7 +65,9 @@ let pplus  = active & psdm & !nsdm
 let gate   = poly_d & active & !polyres
 
 # What conducts, from the ground up.
-wire pwell = !nwell & !pwres
+wire pwell = !nwell & !pwres & !subcut
+# Places that the layout marks as substrate of their own, such as the digital part of a mixed chip.
+island pwell = !nwell & !pwres & subcut
 wire dnw   = dnwell
 wire nw    = nwell
 wire nsd   = nplus & !nwell & !poly_d & !diffres
@@ -90,7 +93,7 @@ wire v4cap = via4 & cap2m
 wire met5  = met5_d & !met5res
 
 # The substrate is one net under the whole chip. Only a deep n-well can cut a piece out of it.
-ground pwell VSUBS = !nwell & !dnwell & !pwres
+ground pwell VSUBS = !nwell & !dnwell & !pwres & !subcut
 
 join pwell ptap
 join nw ntap dnw
@@ -122,6 +125,7 @@ let lv    = !hvi & !coreid
 forbid gate & extended : transistors with an extended drain are not supported
 forbid gate & sonos : flash transistors are not supported
 forbid gate & !ngate & !pgate & !vgate : polysilicon crosses diffusion, but the implants and wells here make no transistor
+forbid subcut & (vgate | pnpid & active) : varactors and bipolar transistors on a substrate of their own are not supported
 forbid reram : resistive memory cells are not supported
 forbid photoid : photodiodes are not supported
 

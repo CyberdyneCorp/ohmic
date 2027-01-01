@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use clap::Args;
 use ohmic_base::{Severity, SourceId};
-use ohmic_extract::{Extraction, Layout, Options, Problem, Rules, extract};
+use ohmic_extract::{Extraction, Layout, Options, Problem, Rules, extract, unpacked};
 use ohmic_session::{SourceFile, decode};
 
 use crate::args::Messages;
@@ -16,7 +16,7 @@ use crate::failure::{Failure, INVALID, SUCCESS};
 /// What to know about a layout to find its devices.
 #[derive(Clone, Debug, Default, Args)]
 pub(crate) struct LayoutArgs {
-    /// The process of a layout in GDSII: `sky130`, `gf180mcu`, `sg13g2`, or a file that says
+    /// The process of a layout: `sky130`, `gf180mcu`, `sg13g2`, or a file that says
     /// what its layers are.
     #[arg(short, long, value_name = "NAME|FILE")]
     pub(crate) process: Option<String>,
@@ -24,11 +24,21 @@ pub(crate) struct LayoutArgs {
     /// for several nets.
     #[arg(long, value_name = "NET")]
     pub(crate) join: Vec<String>,
+    /// What the layers do not tell, such as `mim=1p0`. Repeat for several options.
+    #[arg(long, value_name = "NAME=VALUE", value_parser = choice)]
+    pub(crate) option: Vec<(String, String)>,
+}
+
+/// Reads `mim=1p0`.
+fn choice(text: &str) -> Result<(String, String), String> {
+    let parts = text.split_once('=').filter(|(name, value)| !name.is_empty() && !value.is_empty());
+    let (name, value) = parts.ok_or("an option is written as `NAME=VALUE`")?;
+    Ok((name.to_owned(), value.to_owned()))
 }
 
 #[derive(Debug, Args)]
 pub(crate) struct ExtractArgs {
-    /// Layout in GDSII.
+    /// Layout in GDSII or OASIS, which may be compressed with gzip.
     layout: PathBuf,
     /// Cell to read, with all cells in it. Without it this is the only cell that no other one
     /// uses.
@@ -45,7 +55,7 @@ pub(crate) struct ExtractArgs {
 
 pub(crate) fn run(args: &ExtractArgs, console: &mut Console) -> Result<u8, Failure> {
     let bytes = read(&args.layout)?;
-    let rules = process_rules(args.how.process.as_deref(), console)?;
+    let rules = process_rules(&args.how, console)?;
     let cell = args.cell.as_deref();
     let found = circuit(&args.layout, &bytes, cell, &args.how, &rules, console)?;
     if console.strict_failure() {
@@ -64,27 +74,15 @@ pub(crate) fn run(args: &ExtractArgs, console: &mut Console) -> Result<u8, Failu
     Ok(SUCCESS)
 }
 
-/// Reads a layout, or the netlist of one.
+/// Reads a layout, or the netlist of one, which may be compressed with gzip.
 pub(crate) fn read(path: &Path) -> Result<Vec<u8>, Failure> {
     let bytes = std::fs::read(path).map_err(|error| unreadable(path, &error))?;
-    let help = if bytes.starts_with(&[0x1f, 0x8b]) {
-        "is compressed; unpack it first, for example with `gunzip`"
-    } else if bytes.starts_with(b"%SEMI-OASIS") {
-        "is a layout in OASIS; save it as GDSII, for example with KLayout"
-    } else {
-        return Ok(bytes);
-    };
-    Err(Failure::usage(format!("{} {help}", path.display())))
+    unpacked(bytes).map_err(|message| Failure::usage(format!("{}: {message}", path.display())))
 }
 
 /// The circuit of a layout as text.
 pub(crate) fn netlist(path: &Path, found: &Extraction) -> String {
     found.netlist(&format!("`{}` of {}, by ohmic extract", found.cell, path.display()))
-}
-
-/// What the devices of a process are, as rules of a comparison.
-pub(crate) fn kinds(rules: &Rules) -> String {
-    rules.devices().map(|(name, kind)| format!(".device {name} kind={kind}\n")).collect()
 }
 
 /// Finds the circuit of a layout, and shows what is wrong with it.
@@ -115,12 +113,9 @@ pub(crate) fn circuit(
 }
 
 /// The rules of a process that Ohmic knows, or of a file.
-pub(crate) fn process_rules(
-    process: Option<&str>,
-    console: &mut Console,
-) -> Result<Rules, Failure> {
+pub(crate) fn process_rules(how: &LayoutArgs, console: &mut Console) -> Result<Rules, Failure> {
     let known = || Rules::built_in().map(|name| format!("`{name}`")).collect::<Vec<_>>().join(", ");
-    let Some(process) = process else {
+    let Some(process) = how.process.as_deref() else {
         let message = format!("a layout needs `--process`: {} or a file with its layers", known());
         return Err(Failure::usage(message));
     };
@@ -135,7 +130,7 @@ pub(crate) fn process_rules(
             return Err(Failure::usage(message));
         }
     };
-    Rules::read(SourceId(0), &text).map_err(|problems| {
+    Rules::read(SourceId(0), &text, &how.option).map_err(|problems| {
         let sources = [SourceFile { path: process.into(), text: text.into() }];
         problems.iter().for_each(|problem| console.diagnostic(problem, &sources));
         Failure::reported(INVALID)

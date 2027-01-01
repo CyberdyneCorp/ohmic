@@ -1,14 +1,15 @@
 //! Random layouts, checked by a program that is too simple to be wrong: it cuts the plane into
 //! small triangles and floods them.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 
-use ohmic_base::SourceId;
+use ohmic_base::{Severity, SourceId};
+use rayon::prelude::*;
 
-use crate::gds::{Cell, Layout, Point, Polygon, Reference};
+use crate::layout::{Cell, LayerNumber, Layout, Point, Reference};
 use crate::links::{Sets, side};
 use crate::rules::{Pin, Rules};
-use crate::{Options, extract_in_tiles};
+use crate::{Extraction, Options, Problem, extract_in_tiles};
 
 const RULES: &str = "
 unit 1u
@@ -96,6 +97,24 @@ fn shape(random: &mut Random, side: i64) -> Vec<Point> {
     points
 }
 
+#[derive(Clone, Debug)]
+struct Polygon {
+    layer: LayerNumber,
+    points: Vec<Point>,
+}
+
+/// A cell with these shapes, twice as large.
+fn cell(name: &str, polygons: &[Polygon]) -> Cell {
+    let mut cell = Cell::default();
+    name.clone_into(&mut cell.name);
+    for polygon in polygons {
+        let points: Vec<Point> =
+            polygon.points.iter().map(|point| point.map(|value| 2 * value)).collect();
+        cell.draw(polygon.layer, &points).unwrap();
+    }
+    cell
+}
+
 /// A layout with some shapes in its cell and some in another one, and all shapes in one plane.
 /// The layout is twice as large, so that slanted edges cross at whole units.
 fn layout(random: &mut Random) -> (Layout, Vec<Polygon>) {
@@ -123,32 +142,21 @@ fn layout(random: &mut Random) -> (Layout, Vec<Polygon>) {
         layer: polygon.layer,
         points: polygon.points.iter().map(|&point| place(point)).collect(),
     }));
-    let doubled = |mut polygons: Vec<Polygon>| {
-        let values = polygons.iter_mut().flat_map(|polygon| &mut polygon.points).flatten();
-        values.for_each(|value| *value *= 2);
-        polygons
-    };
     let at = at.map(|value| 2 * value);
-    let reference = Reference {
-        cell: "inner".into(),
+    let mut layout = Layout::empty();
+    layout.unit = 1e-6;
+    let mut top = cell("top", &own);
+    top.references.push(Reference {
+        cell: layout.number("inner"),
         mirrored,
         scale: 1.0,
         angle: 90.0 * quarters as f64,
         at,
-        counts: [1, 1],
-        ends: [at, at],
-    };
-    let cells = vec![
-        Cell {
-            name: "top".into(),
-            polygons: doubled(own),
-            references: vec![reference],
-            ..Cell::default()
-        },
-        Cell { name: "inner".into(), polygons: doubled(inner), ..Cell::default() },
-    ];
-    let places = HashMap::from([("top".into(), 0), ("inner".into(), 1)]);
-    (Layout { unit: 1e-6, cells, places }, all)
+        grid: None,
+    });
+    layout.define(top).unwrap();
+    layout.define(cell("inner", &inner)).unwrap();
+    (layout, all)
 }
 
 /// Six times the middle of a triangle. Each unit square has four, which meet in its centre.
@@ -328,7 +336,7 @@ impl<'a> Flood<'a> {
         let inside: BTreeSet<usize> = triangles.iter().copied().collect();
         let [y, x] = triangles.iter().map(|&triangle| lowest(triangle)).min().unwrap();
         let end = device.pins.iter().find_map(|pin| match pin {
-            Pin::Edge(wire) => Some(usize::from(*wire)),
+            Pin::Edge(wire) => Some(wire.trailing_zeros() as usize),
             _ => None,
         });
         let (mut perimeter, mut touching) = (0.0, 0.0);
@@ -362,7 +370,7 @@ impl<'a> Flood<'a> {
         let ends: Vec<u32> = ends.into_keys().collect();
         let mut next = ends.iter().cycle();
         let pins = device.pins.iter().map(|pin| match pin {
-            Pin::Over(wire) => self.node(triangles[0], usize::from(*wire)),
+            Pin::Over(wire) => self.node(triangles[0], wire.trailing_zeros() as usize),
             _ => *next.next().unwrap(),
         });
         let pins: Vec<u32> = pins.collect();
@@ -373,8 +381,55 @@ impl<'a> Flood<'a> {
     }
 }
 
-/// The devices of a layout, or the places of those that cannot work.
-fn flooded(shapes: &[Polygon], rules: &Rules) -> Result<Devices, BTreeSet<Point>> {
+/// Two wires that touch in a point or along an edge but are two nets, by the numbers of both, with
+/// the lowest places where pieces of them do.
+type Near = BTreeMap<[usize; 2], Vec<Point>>;
+
+impl Flood<'_> {
+    fn touching(&mut self) -> Near {
+        let mut around: BTreeMap<Point, Vec<usize>> = BTreeMap::new();
+        for triangle in 0..self.has.len() {
+            let [x, y] = middle(triangle).map(|value| 2 * value.div_euclid(6));
+            let corners = [[x, y], [x + 2, y], [x + 2, y + 2], [x, y + 2]];
+            let side = triangle % 4;
+            for [x, y] in [corners[side], corners[(side + 1) % 4], [x + 1, y + 1]] {
+                around.entry([y, x]).or_default().push(triangle);
+            }
+        }
+        let wires = self.rules.wires.len();
+        let mut pairs: Vec<[usize; 2]> = (0..wires).map(|wire| [wire, wire]).collect();
+        pairs.extend(self.rules.joins.iter().map(|pair| pair.map(usize::from)));
+        let mut places: BTreeMap<[u32; 2], ([usize; 2], Point)> = BTreeMap::new();
+        for (place, triangles) in around {
+            for (&one, &other) in
+                triangles.iter().flat_map(|a| triangles.iter().map(move |b| (a, b)))
+            {
+                for &[a, b] in
+                    pairs.iter().filter(|[a, b]| self.has[one][*a] && self.has[other][*b])
+                {
+                    let nodes = [self.node(one, a), self.node(other, b)];
+                    if self.nets.find(nodes[0]) != self.nets.find(nodes[1]) {
+                        let mut pieces = nodes.map(|node| self.pieces.find(node));
+                        pieces.sort_unstable();
+                        places.entry(pieces).or_insert(([a.min(b), a.max(b)], place));
+                    }
+                }
+            }
+        }
+        let mut near = Near::new();
+        for (parts, place) in places.into_values() {
+            near.entry(parts).or_default().push(place);
+        }
+        near.values_mut().for_each(|places| {
+            places.sort_unstable();
+            places.truncate(5);
+        });
+        near
+    }
+}
+
+/// The devices of a layout, or the places of those that cannot work, and what only touches.
+fn flooded(shapes: &[Polygon], rules: &Rules) -> (Result<Devices, BTreeSet<Point>>, Near) {
     let mut flood = Flood::new(shapes, rules);
     let (mut found, mut bad) = (Devices::new(), BTreeSet::new());
     for (part, triangles) in flood.bodies() {
@@ -387,14 +442,52 @@ fn flooded(shapes: &[Polygon], rules: &Rules) -> Result<Devices, BTreeSet<Point>
             }
         }
     }
-    if bad.is_empty() { Ok(found) } else { Err(bad) }
+    (if bad.is_empty() { Ok(found) } else { Err(bad) }, flood.touching())
 }
 
-fn extracted(layout: &Layout, rules: &Rules, tile: usize) -> Result<Devices, BTreeSet<Point>> {
-    let found = extract_in_tiles(layout, rules, &Options::default(), tile).map_err(|problems| {
-        let places = problems.iter().map(|problem| problem.place.unwrap());
-        places.map(|place| place.map(|value| value.round() as i64)).collect::<BTreeSet<_>>()
-    })?;
+/// The places that the warnings about wires name.
+fn near(problems: &[Problem], rules: &Rules) -> Near {
+    let mut near = Near::new();
+    for problem in problems {
+        let wires: Vec<usize> = problem
+            .message
+            .split('`')
+            .skip(1)
+            .step_by(2)
+            .filter_map(|name| rules.wires.iter().position(|wire| wire.name == name))
+            .collect();
+        let is_near = problem.message.contains("not connected here");
+        if let Some(([one, ..], other)) =
+            wires.first_chunk::<1>().zip(wires.last()).filter(|_| is_near)
+        {
+            near.entry([*one, *other]).or_default().push(place_of(problem));
+        }
+    }
+    near
+}
+
+/// As `[y, x]`.
+fn place_of(problem: &Problem) -> Point {
+    let [x, y] = problem.place.unwrap().map(|value| value.round() as i64);
+    [y, x]
+}
+
+fn extracted(
+    layout: &Layout,
+    rules: &Rules,
+    tile: usize,
+) -> (Result<Devices, BTreeSet<Point>>, Near) {
+    match extract_in_tiles(layout, rules, &Options::default(), tile) {
+        Ok(found) => (Ok(devices(&found)), near(&found.warnings, rules)),
+        Err(problems) => {
+            let errors = problems.iter().filter(|problem| problem.severity == Severity::Error);
+            let places = errors.map(place_of).map(|[y, x]| [x, y]).collect();
+            (Err(places), near(&problems, rules))
+        }
+    }
+}
+
+fn devices(found: &Extraction) -> Devices {
     let devices = found.devices.iter().map(|device| {
         let nets = device.nets.iter().map(|&net| found.nets[net].replace('n', "-"));
         let nets: Vec<String> = nets.collect();
@@ -402,7 +495,7 @@ fn extracted(layout: &Layout, rules: &Rules, tile: usize) -> Result<Devices, BTr
         let sizes = [0, 1].map(|at: usize| device.sizes[at].1);
         (written(device.place, &device.model, &nets, is_one), sizes)
     });
-    Ok(devices.collect())
+    devices.collect()
 }
 
 fn are_alike(found: &Devices, wanted: &Devices) -> bool {
@@ -413,26 +506,31 @@ fn are_alike(found: &Devices, wanted: &Devices) -> bool {
         })
 }
 
+/// Checks the layout of a seed. Gives how many devices it has, if all can work, and how many wires
+/// only touch.
+fn check(seed: u64, rules: &Rules) -> (Option<usize>, usize) {
+    let (layout, shapes) = layout(&mut Random(seed));
+    let (wanted, touching) = flooded(&shapes, rules);
+    for tile in [1, 4, 15, 1000] {
+        let (found, near) = extracted(&layout, rules, tile);
+        let is_same = match (&found, &wanted) {
+            (Ok(found), Ok(wanted)) => are_alike(found, wanted),
+            _ => found == wanted,
+        };
+        assert_eq!(near, touching, "seed {seed}, tiles of {tile}: {shapes:?}");
+        assert!(is_same, "seed {seed}, tiles of {tile}: {found:?} {wanted:?} {shapes:?}");
+    }
+    (wanted.ok().map(|found| found.len()), touching.values().map(Vec::len).sum())
+}
+
 #[test]
 fn random_layouts_have_the_devices_that_small_triangles_show() {
-    let rules = Rules::read(SourceId(0), RULES).unwrap();
-    let (mut whole, mut broken, mut devices) = (0, 0, 0);
-    for seed in 0..500 {
-        let (layout, shapes) = layout(&mut Random(seed));
-        let wanted = flooded(&shapes, &rules);
-        for tile in [1, 4, 15, 1000] {
-            let found = extracted(&layout, &rules, tile);
-            let is_same = match (&found, &wanted) {
-                (Ok(found), Ok(wanted)) => are_alike(found, wanted),
-                _ => found == wanted,
-            };
-            assert!(is_same, "seed {seed}, tiles of {tile}: {found:?} {wanted:?} {shapes:?}");
-        }
-        match wanted {
-            Ok(found) => (whole, devices) = (whole + 1, devices + found.len()),
-            Err(_) => broken += 1,
-        }
-    }
+    let rules = Rules::read(SourceId(0), RULES, &[]).unwrap();
+    let all: Vec<_> = (0..500u64).into_par_iter().map(|seed| check(seed, &rules)).collect();
     // The random shapes are not all alike.
-    assert!(whole > 300 && broken > 30 && devices > 300, "{whole} {broken} {devices}");
+    let whole = all.iter().filter(|(devices, _)| devices.is_some()).count();
+    let devices: usize = all.iter().filter_map(|(devices, _)| *devices).sum();
+    let points: usize = all.iter().map(|(_, points)| points).sum();
+    assert!(whole > 300 && whole < 470 && devices > 300, "{whole} {devices}");
+    assert!(points > 500, "{points}");
 }

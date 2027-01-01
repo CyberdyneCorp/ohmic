@@ -1,6 +1,6 @@
 //! Finds the devices and wires in a chip layout and writes them as a netlist.
 //!
-//! A layout in GDSII is only a set of shapes on numbered layers. [`Rules`] say what they mean:
+//! A layout in GDSII or OASIS is only a set of shapes on numbered layers. [`Rules`] say what they mean:
 //! which layers conduct, where they are connected, and what makes a transistor. [`extract`]
 //! finds what is there; `ohmic-lvs` can then compare it with the schematic.
 //!
@@ -9,7 +9,7 @@
 //! use ohmic_extract::{Layout, Options, Rules, extract};
 //!
 //! let layout = Layout::read(&std::fs::read("inverter.gds")?)?;
-//! let rules = Rules::read(SourceId(0), Rules::text_of("sky130").unwrap()).unwrap();
+//! let rules = Rules::read(SourceId(0), Rules::text_of("sky130").unwrap(), &[]).unwrap();
 //! let found = extract(&layout, &rules, &Options::default()).unwrap();
 //! println!("{}", found.netlist("inverter.gds"));
 //! # Ok::<(), Box<dyn std::error::Error>>(())
@@ -19,8 +19,11 @@ pub mod code;
 mod flat;
 mod gds;
 mod grid;
+mod layout;
+mod lines;
 mod links;
 mod netlist;
+mod oasis;
 mod parts;
 mod problem;
 #[cfg(test)]
@@ -28,7 +31,7 @@ mod random_tests;
 mod rules;
 mod sweep;
 
-pub use gds::Layout;
+pub use layout::{Layout, unpacked};
 pub use netlist::{Extraction, Found};
 pub use problem::Problem;
 pub use rules::Rules;
@@ -66,7 +69,7 @@ fn extract_in_tiles(
     let cell = find(layout, options.cell.as_deref())
         .map_err(|message| vec![Problem::error(message, None)])?;
     let flat = flat::Flat::new(layout, cell, rules).map_err(|error| in_micrometres(vec![error]))?;
-    let name = &layout.cells[cell].name;
+    let name = layout.name_of(cell);
     let Some(plane) = grid::Plane::new(&flat, rules, corners) else {
         let message = format!("`{name}` has no shape on a layer that the rules name");
         return Err(vec![Problem::error(message, None)]);
@@ -78,16 +81,12 @@ fn extract_in_tiles(
     Ok(found)
 }
 
-fn find(layout: &Layout, name: Option<&str>) -> Result<usize, String> {
+fn find(layout: &Layout, name: Option<&str>) -> Result<u32, String> {
     if let Some(name) = name {
-        let same = |cell: &gds::Cell| cell.name.eq_ignore_ascii_case(name);
-        let exact = layout.places.get(name).copied();
-        return exact
-            .or_else(|| layout.cells.iter().position(same))
-            .ok_or_else(|| format!("the layout has no cell `{name}`"));
+        return layout.find(name).ok_or_else(|| format!("the layout has no cell `{name}`"));
     }
     match layout.tops()[..] {
-        [top] => Ok(layout.places[top]),
+        [top] => layout.find(top).ok_or_else(|| "the layout has no cell".into()),
         [] => Err("the layout has no cell".into()),
         ref tops => {
             let some: Vec<_> = tops.iter().take(5).map(|name| format!("`{name}`")).collect();

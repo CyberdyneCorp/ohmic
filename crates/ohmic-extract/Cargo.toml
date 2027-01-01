@@ -1,6 +1,6 @@
 [package]
 name = "ohmic-extract"
-description = "Finds devices and wires in a chip layout (GDSII) and writes their netlist"
+description = "Finds devices and wires in a chip layout (GDSII, OASIS) and writes their netlist"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -15,5 +15,6 @@ readme = "README.md"
 workspace = true
 
 [dependencies]
+flate2.workspace = true
 ohmic-base.workspace = true
 rayon.workspace = true

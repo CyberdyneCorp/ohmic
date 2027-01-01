@@ -1,5 +1,6 @@
 //! Draws small layouts and writes them as GDSII.
 
+#![allow(dead_code, reason = "no test uses all of it")]
 #![allow(clippy::unwrap_used, clippy::panic, reason = "a test fails by panicking")]
 
 use ohmic_base::SourceId;
@@ -128,9 +129,21 @@ pub(crate) fn try_find(
     cells: Vec<Cell>,
     options: &Options,
 ) -> Result<Extraction, Vec<Problem>> {
+    try_find_with(process, &[], cells, options)
+}
+
+/// With options of the process.
+pub(crate) fn try_find_with(
+    process: &str,
+    choices: &[(&str, &str)],
+    cells: Vec<Cell>,
+    options: &Options,
+) -> Result<Extraction, Vec<Problem>> {
     let layout = Layout::read(&file(cells)).unwrap();
     let text = Rules::text_of(process).unwrap_or(process);
-    let rules = Rules::read(SourceId(0), text).unwrap();
+    let choices: Vec<_> =
+        choices.iter().map(|(name, value)| ((*name).to_owned(), (*value).to_owned())).collect();
+    let rules = Rules::read(SourceId(0), text, &choices).unwrap();
     extract(&layout, &rules, options)
 }
 

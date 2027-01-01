@@ -47,7 +47,7 @@ Dependencies point down only.
 | 3 | `ohmic-tcad` | Devices simulated from their doping, as in CIDER: [design](../crates/ohmic-tcad/DESIGN.md). Diodes and bipolar transistors in one and two dimensions, and MOSFETs |
 | 4 | `ohmic-parasitics` | Resistors and capacitors of a layout from DSPF and SPEF, and their reduction |
 | 5 | `ohmic-lvs` | Comparison of the netlists of a layout and its schematic: [design](../crates/ohmic-lvs/DESIGN.md) |
-| 1 | `ohmic-extract` | Devices and wires in a layout in GDSII: [design](../crates/ohmic-extract/DESIGN.md) |
+| 1 | `ohmic-extract` | Devices and wires in a layout in GDSII or OASIS: [design](../crates/ohmic-extract/DESIGN.md) |
 | 3 | `ohmic-ibis` | IBIS files of digital chips, and the buffers behind their pins: [design](../crates/ohmic-ibis/DESIGN.md) |
 | 3 | `ohmic-kicad` | Schematics of KiCad, turned into netlists: [design](../crates/ohmic-kicad/DESIGN.md) |
 | 4 | `ohmic-circuit` | Parameters, subcircuits, model lookup, compiled circuit |
@@ -428,9 +428,9 @@ LVS checks that a layout is the circuit of its schematic. It is M13, the last mi
 1. **Compare two netlists:** the schematic and the one that Magic or KLayout extracted. The same devices, sizes and connections whatever their names, with parallel and series devices joined and pins that can be
    exchanged. A difference names the net or the device on both sides. Done: [`ohmic lvs`](guide/lvs.md) ([design](../crates/ohmic-lvs/DESIGN.md)), with the verdicts of Netgen on random circuits and on the cells of
    SKY130, and those of KLayout on random circuits. Open: comments of CDL with a meaning, and stacks of transistors that a layout divides in another way.
-2. **Find the devices in a layout:** read GDSII, and recognise transistors, resistors, capacitors and their nets from the layers of a PDK. It needs an engine for shapes and rules for each PDK, which is most of the work.
-   Done: [`ohmic extract`](guide/lvs.md#layouts-in-gdsii) ([design](../crates/ohmic-extract/DESIGN.md)) for SKY130, GF180MCU and IHP SG13G2, checked against Magic, KLayout, the netlists of the foundries and a routed
-   block. Open: devices that it [refuses](guide/lvs.md#layouts-in-gdsii), such as the bipolar transistors of IHP, OASIS, and less memory for whole chips.
+2. **Find the devices in a layout:** read GDSII and OASIS, and recognise transistors, resistors, capacitors and their nets from the layers of a PDK. It needs an engine for shapes and rules for each PDK, which is most of the work.
+   Done: [`ohmic extract`](guide/lvs.md#layouts) ([design](../crates/ohmic-extract/DESIGN.md)) for SKY130, GF180MCU and IHP SG13G2, checked against Magic, KLayout, the netlists of the foundries, a routed
+   block and a whole chip. Open: devices that it [refuses](guide/lvs.md#layouts), such as those against static discharge, and a shorter list of differences in large circuits.
 
 A wrong "it matches" can cost a chip, so the proof comes first in each step: layouts with known mistakes, and the verdicts of the other tools on the same files. If in doubt, the answer is that they do not match. Checking the
 rules of a foundry for shapes (DRC) stays with KLayout and Magic.

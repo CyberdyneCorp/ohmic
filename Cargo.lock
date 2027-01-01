@@ -1264,6 +1264,7 @@ dependencies = [
 name = "ohmic-extract"
 version = "0.3.0"
 dependencies = [
+ "flate2",
  "ohmic-base",
  "rayon",
 ]

@@ -317,3 +317,70 @@ fn a_cell_with_the_name_of_its_device_gets_another_one() {
         "{netlist}"
     );
 }
+
+#[test]
+fn a_via_that_only_touches_a_wire_is_a_warning() {
+    // The contact ends where the metal begins.
+    let beside = |right: i32| {
+        Cell::new("top")
+            .boxes(LI, &[[0, 0, 1000, 300]])
+            .boxes(MCON, &[[500, 50, 670, 220]])
+            .boxes(MET1, &[[670, 0, 1500, 300], [0, 0, right, 300]])
+            .copy("fet", false, NO_TURN, [0, 1000])
+    };
+    let (_, warnings) = find("sky130", vec![beside(400), transistor()]);
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(warnings[0].contains("`mc` and `met1` touch without lying over each other"));
+    assert!(warnings[0].starts_with("at (0.670, 0.050) um"), "{}", warnings[0]);
+    let (_, warnings) = find("sky130", vec![beside(700), transistor()]);
+    assert!(warnings.is_empty(), "the other metal joins both: {warnings:?}");
+}
+
+#[test]
+fn pieces_with_only_a_corner_in_common_are_a_warning() {
+    let wires = |left: i32| {
+        Cell::new("top").boxes(MET1, &[[0, 0, 500, 500], [left, 500, 1000, 1000]]).copy(
+            "fet",
+            false,
+            NO_TURN,
+            [0, 2000],
+        )
+    };
+    let (_, warnings) = find("sky130", vec![wires(500), transistor()]);
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    assert!(warnings[0].contains("two pieces of `met1` have only a corner in common"));
+    for left in [499, 501] {
+        let (_, warnings) = find("sky130", vec![wires(left), transistor()]);
+        assert!(warnings.is_empty(), "{left}: {warnings:?}");
+    }
+}
+
+#[test]
+fn a_marked_substrate_is_not_the_one_around_it() {
+    const SUBCUT: (u16, u16) = (81, 53);
+    // Two transistors, each with a contact to the substrate under it.
+    let top = || {
+        Cell::new("top")
+            .copy("fet", false, NO_TURN, [0, 0])
+            .copy("fet", false, NO_TURN, [5000, 0])
+            .text(LI_TEXT, [200, -500], "GND")
+            .text(LI_TEXT, [5200, -500], "AGND")
+    };
+    let part = || {
+        transistor()
+            .boxes(TAP, &[[100, -700, 400, -400]])
+            .boxes(PSDM, &[[0, -800, 500, -300]])
+            .boxes(LICON, &[[160, -640, 330, -470]])
+            .boxes(LI, &[[100, -700, 400, -400]])
+    };
+    let grounds = |lines: &[String]| {
+        lines.iter().map(|line| line.split(' ').nth(4).unwrap().to_owned()).collect::<Vec<_>>()
+    };
+    let (shorted, warnings) = find("sky130", vec![top(), part()]);
+    assert_eq!(grounds(&shorted), ["AGND", "AGND"]);
+    assert!(warnings.iter().any(|text| text.contains("one net, a short")), "{warnings:?}");
+    let cut = top().boxes(SUBCUT, &[[4000, -1500, 7000, 1500]]);
+    let (found, warnings) = find("sky130", vec![cut, part()]);
+    assert_eq!(grounds(&found), ["GND", "AGND"]);
+    assert!(warnings.is_empty(), "{warnings:?}");
+}

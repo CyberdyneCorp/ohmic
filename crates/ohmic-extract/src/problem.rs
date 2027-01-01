@@ -2,7 +2,7 @@
 
 use ohmic_base::Severity;
 
-use crate::gds::Point;
+use crate::layout::Point;
 
 /// What is wrong with a layout, and where.
 #[derive(Clone, Debug, PartialEq)]

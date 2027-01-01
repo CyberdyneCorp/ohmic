@@ -8,8 +8,8 @@
 | `ohmic sweep <deck>` | Runs over parameter values, corners or random variations |
 | `ohmic verify <specification>` | Checks [limits over corners, values and random samples](specifications.md), and tells the yield |
 | `ohmic characterize <file>` | Simulates [logic cells](characterization.md) and writes a Liberty file |
-| `ohmic lvs <layout> <schematic>` | Compares a layout in GDSII, or the netlist of one, with its [schematic](lvs.md) |
-| `ohmic extract <layout>` | Finds the devices and wires in a [layout in GDSII](lvs.md#layouts-in-gdsii) and writes their netlist |
+| `ohmic lvs <layout> <schematic>` | Compares a layout in GDSII or OASIS, or the netlist of one, with its [schematic](lvs.md) |
+| `ohmic extract <layout>` | Finds the devices and wires in a [layout in GDSII or OASIS](lvs.md#layouts) and writes their netlist |
 | `ohmic compare-lib <new> <reference>` | Compares two Liberty files [table by table](characterization.md#options) |
 | `ohmic tui [deck]` | Writes and simulates a netlist in the [terminal interface](terminal-interface.md). Without a deck, or if there is no such file, it starts a new one |
 | `ohmic plot <raw file>` | Opens a raw file of Ohmic or ngspice in the interface |

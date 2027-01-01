@@ -16,13 +16,13 @@ use ohmic_session::{Changes, LoadContext, SourceFile, decode};
 use crate::args::Messages;
 use crate::commands::{counted, unreadable};
 use crate::console::Console;
-use crate::extract::{LayoutArgs, circuit, kinds, netlist, process_rules, read};
+use crate::extract::{LayoutArgs, circuit, netlist, process_rules, read};
 use crate::failure::{Failure, INVALID, MISSED, SUCCESS};
 use crate::json::Json;
 
 #[derive(Debug, Args)]
 pub(crate) struct LvsArgs {
-    /// Layout in GDSII, or a netlist that a program extracted from one.
+    /// Layout in GDSII or OASIS, or a netlist that a program extracted from one.
     layout: PathBuf,
     /// Netlist of the schematic, or a schematic of KiCad.
     schematic: PathBuf,
@@ -60,16 +60,17 @@ pub(crate) fn lvs(args: &LvsArgs, console: &mut Console) -> Result<u8, Failure> 
     let cells = [cell(&args.layout_cell), cell(&args.schematic_cell)];
     let bytes = read(&args.layout)?;
     let mut rules = Rules::default();
-    let (layout, layout_cell) = if Layout::is_gds(&bytes) {
-        let process = process_rules(args.how.process.as_deref(), console)?;
-        rules.read(SourceId(0), &kinds(&process));
+    let (layout, layout_cell) = if Layout::is_layout(&bytes) {
+        let process = process_rules(&args.how, console)?;
+        rules.read(SourceId(0), &process.for_comparison());
         let cell = cells[0].as_deref();
         let found = circuit(&args.layout, &bytes, cell, &args.how, &process, console)?;
         // The netlist has this cell only.
         (parse(args.layout.clone(), netlist(&args.layout, &found), None), None)
     } else {
-        if args.how.process.is_some() || !args.how.join.is_empty() {
-            console.warning("`--process` and `--join` are only for a layout in GDSII");
+        let LayoutArgs { process, join, option } = &args.how;
+        if process.is_some() || !join.is_empty() || !option.is_empty() {
+            console.warning("`--process`, `--join` and `--option` are only for a layout");
         }
         (parse(args.layout.clone(), decode(bytes), args.dialect), cells[0].as_deref())
     };

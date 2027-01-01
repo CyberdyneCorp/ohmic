@@ -1,5 +1,7 @@
 //! What touches what: the facts that a sweep collects, and how sets of pieces become one.
 
+use crate::layout::Point;
+
 /// Sets of numbers that can be joined.
 #[derive(Clone)]
 pub(crate) struct Sets(Vec<u32>);
@@ -27,6 +29,46 @@ impl Sets {
     pub(crate) fn len(&self) -> usize {
         self.0.len()
     }
+
+    /// Adds numbers until there are `count`, each of them a set of its own.
+    pub(crate) fn grow(&mut self, count: usize) {
+        self.0.extend(self.0.len() as u32..count as u32);
+    }
+}
+
+/// A rectangle of the plane.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Box2 {
+    pub(crate) low: Point,
+    pub(crate) high: Point,
+}
+
+impl Box2 {
+    pub(crate) const fn of(point: Point) -> Self {
+        Self { low: point, high: point }
+    }
+
+    /// The smallest rectangle around this one and a point.
+    pub(crate) fn with(self, point: Point) -> Self {
+        let Self { low, high } = self;
+        Self {
+            low: [low[0].min(point[0]), low[1].min(point[1])],
+            high: [high[0].max(point[0]), high[1].max(point[1])],
+        }
+    }
+
+    pub(crate) fn and(self, other: Self) -> Self {
+        self.with(other.low).with(other.high)
+    }
+
+    pub(crate) fn doubled(self) -> Self {
+        Self { low: self.low.map(|value| 2 * value), high: self.high.map(|value| 2 * value) }
+    }
+
+    /// Whether both share more than a border.
+    pub(crate) fn meets(self, other: Self) -> bool {
+        (0..2).all(|axis| self.low[axis] < other.high[axis] && other.low[axis] < self.high[axis])
+    }
 }
 
 /// A length along straight edges, and one along slanted edges, which counts the square root of
@@ -53,6 +95,34 @@ impl Length {
     }
 }
 
+/// How much a region covers, and the rectangle around it, in half units of the layout.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Area {
+    /// In quarters of a square unit, twice.
+    pub(crate) size: i64,
+    low: [i32; 2],
+    high: [i32; 2],
+}
+
+impl Area {
+    pub(crate) fn new(size: i64, around: Box2) -> Self {
+        let [low, high] = [around.low, around.high].map(|corner| corner.map(|value| value as i32));
+        Self { size, low, high }
+    }
+
+    pub(crate) fn add(&mut self, other: Self) {
+        self.size += other.size;
+        for axis in 0..2 {
+            self.low[axis] = self.low[axis].min(other.low[axis]);
+            self.high[axis] = self.high[axis].max(other.high[axis]);
+        }
+    }
+
+    pub(crate) fn around(&self) -> Box2 {
+        Box2 { low: self.low.map(i64::from), high: self.high.map(i64::from) }
+    }
+}
+
 /// Where a wire is, seen from a device.
 pub(crate) mod side {
     pub(crate) const LEFT: u8 = 1;
@@ -70,6 +140,13 @@ pub(crate) struct Touch {
     pub(crate) sides: u8,
 }
 
+/// Two nodes that touch without being connected by it, and the lowest place where they do.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Near {
+    pub(crate) nodes: [u32; 2],
+    pub(crate) place: Point,
+}
+
 /// Facts about nodes. A node is a piece of a wire or of the place of a device.
 #[derive(Default)]
 pub(crate) struct Links {
@@ -82,6 +159,9 @@ pub(crate) struct Links {
     pub(crate) touches: Vec<Touch>,
     /// Edges of devices.
     pub(crate) outlines: Vec<(u32, Length)>,
+    /// Wires side by side that are connected only where they lie over each other, and pieces of
+    /// one wire that have only a corner in common.
+    pub(crate) near: Vec<Near>,
 }
 
 impl Links {
@@ -93,6 +173,12 @@ impl Links {
             pairs.sort_unstable();
             pairs.dedup();
         }
+        for near in &mut self.near {
+            near.nodes = near.nodes.map(&mut number);
+            near.nodes.sort_unstable();
+        }
+        self.near.sort_unstable_by_key(|near| (near.nodes, near.place[1], near.place[0]));
+        self.near.dedup_by_key(|near| near.nodes);
         for touch in &mut self.touches {
             (touch.body, touch.wire) = (number(touch.body), number(touch.wire));
         }

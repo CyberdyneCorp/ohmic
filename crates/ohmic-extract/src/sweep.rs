@@ -5,17 +5,10 @@
 //! left to right, and in each piece the drawn layers are the same everywhere.
 
 use crate::flat::{Label, Outline};
-use crate::gds::Point;
-use crate::links::{Length, Links, Sets};
+use crate::layout::Point;
+use crate::links::{Area, Box2, Length, Links, Sets};
 use crate::parts::{ABOVE, Borders, Face, NONE, Parts, Sorter, TO_THE_RIGHT, bits, index};
 use crate::rules::Rules;
-
-/// A rectangle of the plane, in half units.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct Tile {
-    pub(crate) low: Point,
-    pub(crate) high: Point,
-}
 
 /// A side of an outline that goes up, or down if `winding` is -1. `slope` is how far it goes to
 /// the right for each step up: -1, 0 or 1.
@@ -49,13 +42,15 @@ struct Piece {
 #[derive(Default)]
 pub(crate) struct Seam {
     pieces: Vec<Piece>,
+    /// Pieces that reach the line only with a tip, from left to right.
+    tips: Vec<Piece>,
     nodes: Vec<u32>,
 }
 
 impl Seam {
     /// A line along which one place lies.
     pub(crate) fn whole(low: i64, high: i64, parts: Parts, nodes: Vec<u32>) -> Self {
-        Self { pieces: vec![Piece { low, high, parts, first: 0 }], nodes }
+        Self { pieces: vec![Piece { low, high, parts, first: 0 }], tips: Vec::new(), nodes }
     }
 
     fn face(&self, piece: &Piece) -> Face<'_> {
@@ -68,11 +63,10 @@ impl Seam {
     }
 
     fn push(&mut self, low: i64, high: i64, face: Face) {
-        if low == high {
-            return;
-        }
         // Pieces of many bands that are alike become one.
-        if let Some(last) = self.pieces.last_mut() {
+        if low < high
+            && let Some(last) = self.pieces.last_mut()
+        {
             let nodes = &self.nodes[last.first..];
             if last.high == low && last.parts == face.parts && nodes == face.nodes {
                 last.high = high;
@@ -81,7 +75,8 @@ impl Seam {
         }
         let first = self.nodes.len();
         self.nodes.extend_from_slice(face.nodes);
-        self.pieces.push(Piece { low, high, parts: face.parts, first });
+        let list = if low < high { &mut self.pieces } else { &mut self.tips };
+        list.push(Piece { low, high, parts: face.parts, first });
     }
 
     /// Calls `meet` with the pieces of both sides that share a part of the line, and its length.
@@ -100,9 +95,11 @@ impl Seam {
         }
     }
 
-    /// Notes all that is connected across the line. `other` lies at `sides[0]`.
-    pub(crate) fn link(&self, other: &Self, borders: &Borders, sides: [u8; 2], links: &mut Links) {
-        self.pairs(other, |one, two, length| {
+    /// Joins the nodes that go on across the border of two tiles. No edge can lie on it, so the
+    /// same parts are on both sides.
+    pub(crate) fn link(&self, other: &Self, links: &mut Links) {
+        self.pairs(other, |one, two, _| {
+            debug_assert_eq!(one.parts, two.parts);
             let faces = [self.face(one), other.face(two)];
             for part in bits(one.parts & two.parts) {
                 let pair = faces.map(|face| face.node(part));
@@ -110,7 +107,6 @@ impl Seam {
                     links.same.push(pair);
                 }
             }
-            borders.meet(faces, Length::straight(length), sides, links);
         });
     }
 }
@@ -120,15 +116,15 @@ impl Seam {
 pub(crate) struct Node {
     pub(crate) part: u8,
     /// The first corner that was found.
-    pub(crate) place: Point,
+    pub(crate) place: [i32; 2],
 }
 
 /// What was found in a tile. The first nodes are the grounds, and `nodes` begins behind them.
 pub(crate) struct Swept {
     pub(crate) nodes: Vec<Node>,
     pub(crate) links: Links,
-    /// The area of the pieces of devices, in quarters of a square unit.
-    pub(crate) areas: Vec<(u32, i64)>,
+    /// The area of the pieces that are measured.
+    pub(crate) areas: Vec<(u32, Area)>,
     /// Labels by number, with the node at their place.
     pub(crate) labels: Vec<(usize, u32)>,
     /// Places where something is forbidden, with the number of the rule.
@@ -152,10 +148,9 @@ struct Cut {
 }
 
 struct Sweep<'a> {
-    tile: Tile,
+    tile: Box2,
     borders: &'a Borders,
     sorter: Sorter<'a>,
-    first_body: u8,
     found: Swept,
     /// How many outlines of each layer are around the current place.
     depths: [i32; 64],
@@ -165,25 +160,23 @@ struct Sweep<'a> {
     below: Seam,
 }
 
-/// Sweeps one tile. `labels` are those in it or at its border.
-pub(crate) fn sweep<'a>(
-    tile: Tile,
-    outlines: impl Iterator<Item = Outline<'a>>,
+/// Sweeps one tile. Its borders are at odd places, where no corner can be. `draw` calls its
+/// argument with every outline in the tile, and `labels` are those in it from bottom to top.
+pub(crate) fn sweep(
+    tile: Box2,
+    draw: impl FnOnce(&mut dyn FnMut(Outline)),
     labels: &[(usize, &Label)],
     rules: &Rules,
     borders: &Borders,
 ) -> Swept {
     let mut edges = Vec::new();
-    for outline in outlines {
-        clip(tile, outline, &mut edges);
-    }
+    draw(&mut |outline| clip(tile, outline, &mut edges));
     edges.sort_unstable_by_key(|edge| edge.low);
     let heights = heights(tile, &edges);
     let mut sweep = Sweep {
         tile,
         borders,
         sorter: Sorter::new(rules),
-        first_body: rules.wires.len() as u8,
         found: Swept {
             nodes: Vec::new(),
             links: Links::default(),
@@ -217,7 +210,7 @@ pub(crate) fn sweep<'a>(
 
 /// Adds the edges of an outline that matter inside the tile. What lies to its left counts from
 /// its left border on.
-fn clip(tile: Tile, outline: Outline, edges: &mut Vec<Edge>) {
+fn clip(tile: Box2, outline: Outline, edges: &mut Vec<Edge>) {
     let ([left, bottom], [right, top]) = (tile.low, tile.high);
     let count = outline.points.len();
     for at in 0..count {
@@ -261,7 +254,7 @@ fn clip(tile: Tile, outline: Outline, edges: &mut Vec<Edge>) {
 
 /// The heights at which something changes, with the top and bottom of the tile. The edges are in
 /// the order of their lower ends.
-fn heights(tile: Tile, edges: &[Edge]) -> Vec<i64> {
+fn heights(tile: Box2, edges: &[Edge]) -> Vec<i64> {
     let mut heights = vec![tile.low[1], tile.high[1]];
     heights.extend(edges.iter().flat_map(|edge| [edge.low, edge.high]));
     // The edges at the height of the current one, of each slope.
@@ -271,7 +264,8 @@ fn heights(tile: Tile, edges: &[Edge]) -> Vec<i64> {
             others.retain(|other| other.high > edge.low);
             for other in others.iter().filter(|other| other.slope != edge.slope) {
                 let (low, high) = (edge.low, edge.high.min(other.high));
-                // All corners are at even places, so this has no remainder.
+                // All corners are at even places. So where an edge is at an odd height, its place is
+                // odd if it is slanted, and this has no remainder.
                 let height = low + (other.at(low) - edge.at(low)) / (edge.slope - other.slope);
                 if height > low && height < high {
                     heights.push(height);
@@ -293,6 +287,7 @@ impl Sweep<'_> {
         let mut above = Seam::default();
         std::mem::swap(&mut above, &mut self.below);
         above.pieces.clear();
+        above.tips.clear();
         above.nodes.clear();
         for cut in &self.cuts {
             let face = face(&self.sorter, &self.nodes, cut);
@@ -398,7 +393,7 @@ impl Sweep<'_> {
                 let node = &mut self.nodes[cut.first + place];
                 if *node == NONE {
                     *node = self.found.nodes.len() as u32;
-                    let place = [cut.bottom[0], band[0]];
+                    let place = [cut.bottom[0] as i32, band[0] as i32];
                     self.found.nodes.push(Node { part, place });
                 }
             }
@@ -433,16 +428,19 @@ impl Sweep<'_> {
             if let Some(rule) = sort.forbidden {
                 self.found.forbidden.push((rule, [cut.bottom[0], low]));
             }
-            for part in bits(sort.parts >> self.first_body) {
+            for part in bits(sort.parts & self.borders.measured) {
                 let widths = cut.bottom[1] - cut.bottom[0] + cut.top[1] - cut.top[0];
-                let node = own.node(part + self.first_body);
-                self.found.areas.push((node, height * widths));
+                let left = cut.bottom[0].min(cut.top[0]);
+                let right = cut.bottom[1].max(cut.top[1]);
+                let around = Box2 { low: [left, low], high: [right, high] };
+                self.found.areas.push((own.node(part), Area::new(height * widths, around)));
             }
             if at > 0 {
                 let before = face(&self.sorter, &self.nodes, &self.cuts[at - 1]);
                 let mut length = Length::default();
                 *(if cut.is_slanted { &mut length.slanted } else { &mut length.straight }) = height;
-                self.borders.meet([before, own], length, TO_THE_RIGHT, &mut self.found.links);
+                let at = (length, [cut.bottom[0], low]);
+                self.borders.meet([before, own], at, TO_THE_RIGHT, &mut self.found.links);
             }
             bottom.push(cut.bottom[0], cut.bottom[1], own);
         }
@@ -451,8 +449,9 @@ impl Sweep<'_> {
         {
             for cut in &self.cuts {
                 let own = face(&self.sorter, &self.nodes, cut);
-                if own.parts >> label.wire & 1 == 1 && cut.holds(label.at, [low, high]) {
-                    self.found.labels.push((number, own.node(label.wire)));
+                if own.parts & label.parts != 0 && cut.holds(label.at, [low, high]) {
+                    let nodes = bits(own.parts & label.parts).map(|part| (number, own.node(part)));
+                    self.found.labels.extend(nodes);
                 }
             }
         }
@@ -464,7 +463,7 @@ impl Sweep<'_> {
         if low == self.tile.low[1] {
             self.found.seams[2] = bottom;
         } else {
-            self.below.link_edges(&bottom, self.borders, &mut self.found.links);
+            self.below.link_edges(&bottom, low, self.borders, &mut self.found.links);
         }
     }
 
@@ -491,7 +490,9 @@ impl Sweep<'_> {
         found.areas.sort_unstable_by_key(|(node, _)| *node);
         found.areas.dedup_by(|next, kept| {
             let is_same = next.0 == kept.0;
-            kept.1 += if is_same { next.1 } else { 0 };
+            if is_same {
+                kept.1.add(next.1);
+            }
             is_same
         });
         found.labels.iter_mut().for_each(|(_, node)| *node = number(*node));
@@ -501,11 +502,75 @@ impl Sweep<'_> {
 
 impl Seam {
     /// As [`link`](Self::link) for bands, whose nodes already go on behind the line.
-    fn link_edges(&self, above: &Self, borders: &Borders, links: &mut Links) {
+    fn link_edges(&self, above: &Self, height: i64, borders: &Borders, links: &mut Links) {
         self.pairs(above, |one, two, length| {
             let faces = [self.face(one), above.face(two)];
-            borders.meet(faces, Length::straight(length), ABOVE, links);
+            let at = (Length::straight(length), [one.low.max(two.low), height]);
+            borders.meet(faces, at, ABOVE, links);
         });
+        self.corners(above, height, borders, links);
+    }
+
+    /// Notes wires of both bands that have only a point in common.
+    fn corners(&self, above: &Self, height: i64, borders: &Borders, links: &mut Links) {
+        let mut sides = [Along::new(self), Along::new(above)];
+        let mut faces = Vec::new();
+        while let Some(at) = sides.iter().filter_map(Along::next_end).min() {
+            faces.clear();
+            let [below, above] = sides.each_mut().map(|side| side.take(at, &mut faces));
+            // Without a tip, only pieces across from each other have no edge in common.
+            let is_edge = below.parts == above.parts || below.count == 1 || above.count == 1;
+            if is_edge && !below.has_tip && !above.has_tip {
+                continue;
+            }
+            for (place, &one) in faces.iter().enumerate() {
+                for &other in &faces[place + 1..] {
+                    borders.touch([one, other], [at, height], links);
+                }
+            }
+        }
+    }
+}
+
+/// Goes along a seam from end to end of its pieces.
+struct Along<'a> {
+    seam: &'a Seam,
+    piece: usize,
+    tip: usize,
+}
+
+/// What a seam has at a point.
+struct Around {
+    /// The parts of the first and the last piece.
+    parts: [Parts; 2],
+    count: usize,
+    has_tip: bool,
+}
+
+impl<'a> Along<'a> {
+    const fn new(seam: &'a Seam) -> Self {
+        Self { seam, piece: 0, tip: 0 }
+    }
+
+    /// The next point where a piece ends or a tip is.
+    fn next_end(&self) -> Option<i64> {
+        let end = self.seam.pieces.get(self.piece).map(|piece| piece.high);
+        let tip = self.seam.tips.get(self.tip).map(|tip| tip.low);
+        end.into_iter().chain(tip).min()
+    }
+
+    /// Adds the faces of all pieces that reach the point `at`, and goes on behind it.
+    fn take(&mut self, at: i64, faces: &mut Vec<Face<'a>>) -> Around {
+        let (seam, first) = (self.seam, faces.len());
+        let reach = |piece: &&Piece| piece.low <= at;
+        faces.extend(seam.pieces[self.piece..].iter().take_while(reach).map(|one| seam.face(one)));
+        let parts = [faces.get(first), faces.last()].map(|face| face.map_or(0, |face| face.parts));
+        let count = faces.len() - first;
+        let tips = seam.tips[self.tip..].iter().take_while(reach).count();
+        faces.extend(seam.tips[self.tip..self.tip + tips].iter().map(|tip| seam.face(tip)));
+        self.tip += tips;
+        self.piece += usize::from(seam.pieces.get(self.piece).is_some_and(|one| one.high == at));
+        Around { parts, count, has_tip: tips > 0 }
     }
 }
 

@@ -13,8 +13,8 @@ the crates. All crates have the same version.
 - `ohmic lvs layout.gds schematic.spice --process sky130` checks that a layout, or the netlist extracted from one, is the circuit of the schematic: devices, connections, pins and sizes, with fingers and strips joined.
   It names the shorts, opens, sizes and devices that differ, and knows devices of SKY130, GF180MCU and IHP SG13G2. For programs in Rust it is the crate `ohmic-lvs`.
   See [the guide](docs/guide/lvs.md).
-- `ohmic extract layout.gds --process sky130` finds the devices and wires in a layout in GDSII and writes their netlist. It knows SKY130, GF180MCU and IHP SG13G2, and others by a file that says what
-  their layers are. For programs in Rust it is the crate `ohmic-extract`. See [the guide](docs/guide/lvs.md#layouts-in-gdsii).
+- `ohmic extract layout.gds --process sky130` finds the devices and wires in a layout in GDSII or OASIS and writes their netlist. It knows SKY130, GF180MCU and IHP SG13G2, and others by a file that says what
+  their layers are. For programs in Rust it is the crate `ohmic-extract`. See [the guide](docs/guide/lvs.md#layouts).
 - An empty `.param`, with which files in CDL begin, is no error.
 - For programs in Rust: `ohmic_session::select_from` keeps the saved signals of a table that it takes, and moves its columns. `select` copies them. `ohmic_results::kept_signals` says
   which signals a `FilterSink` lets through. `ohmic_engine::uses_threads` says whether a circuit has enough slow transistors for several threads.

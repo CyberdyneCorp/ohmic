@@ -2,8 +2,9 @@
 
 use std::collections::HashMap;
 
-use crate::links::{Length, Links, Touch, side};
-use crate::rules::{Pin, Rules};
+use crate::layout::Point;
+use crate::links::{Length, Links, Near, Touch, side};
+use crate::rules::Rules;
 
 /// No node yet.
 pub(crate) const NONE: u32 = u32::MAX;
@@ -64,18 +65,13 @@ impl Sort {
         let grounds = rules.grounds.iter().enumerate();
         let grounds = grounds.filter(|(_, ground)| has(ground.wire) && ground.place.holds(drawn));
         let first = rules.wires.len();
-        let over = rules.bodies.iter().enumerate().flat_map(|(at, body)| {
-            let pins = body.devices.iter().flat_map(|device| &device.pins);
-            let wires = pins.filter_map(|pin| match pin {
-                Pin::Over(wire) => Some(*wire),
-                Pin::Edge(_) | Pin::Ground(_) => None,
-            });
-            wires.map(move |wire| [(first + at) as u8, wire])
-        });
+        let over = rules
+            .bodies
+            .iter()
+            .enumerate()
+            .flat_map(|(at, body)| bits(body.over).map(move |wire| [(first + at) as u8, wire]));
         let is_here = |pair: &[u8; 2]| has(pair[0]) && has(pair[1]);
-        let mut over: Vec<[u8; 2]> = over.filter(is_here).collect();
-        over.sort_unstable();
-        over.dedup();
+        let over = over.filter(is_here).collect();
         Self {
             parts,
             grounds: grounds.map(|(at, ground)| (ground.wire, at as u32)).collect(),
@@ -115,12 +111,17 @@ pub(crate) fn bits(mut parts: Parts) -> impl Iterator<Item = u8> {
 
 /// How places beside each other are connected.
 pub(crate) struct Borders {
-    /// The bits of places of devices.
-    bodies: Parts,
-    /// For each of them the wires that are its ends.
-    edges: Vec<Parts>,
+    /// The bits of wires.
+    wires: Parts,
+    /// The parts whose areas and outlines matter.
+    pub(crate) measured: Parts,
+    /// The places of devices and zones for which it matters what touches them.
+    touched: Parts,
+    /// For each part the wires whose touching edges matter.
+    beside: Vec<Parts>,
     abuts: Vec<[u8; 2]>,
-    first_body: u8,
+    /// For each wire those that it is connected to where they lie over each other.
+    joins: Vec<Parts>,
 }
 
 /// A place seen from the side: its parts and their nodes.
@@ -138,32 +139,70 @@ impl Face<'_> {
 
 impl Borders {
     pub(crate) fn new(rules: &Rules) -> Self {
-        let edges = rules.bodies.iter().map(|body| {
-            let pins = body.devices.iter().flat_map(|device| &device.pins);
-            pins.fold(0, |edges, pin| match pin {
-                Pin::Edge(wire) => edges | 1 << wire,
-                Pin::Over(_) | Pin::Ground(_) => edges,
-            })
-        });
-        let edges: Vec<Parts> = edges.collect();
-        let first_body = rules.wires.len() as u8;
-        let bodies = (0..edges.len()).fold(0, |bodies, at| bodies | 1 << (first_body + at as u8));
-        Self { bodies, edges, abuts: rules.abuts.clone(), first_body }
+        let mut beside: Vec<Parts> = vec![0; rules.wires.len()];
+        for &[rim, of] in &rules.rims {
+            bits(rim).for_each(|part| beside[usize::from(part)] |= of);
+        }
+        beside.extend(rules.bodies.iter().map(|body| body.beside));
+        let touched = beside.iter().enumerate();
+        let touched = touched.fold(0, |all, (at, wires)| all | Parts::from(*wires != 0) << at);
+        let mut joins: Vec<Parts> = vec![0; rules.wires.len()];
+        for &[a, b] in &rules.joins {
+            joins[usize::from(a)] |= 1 << b;
+            joins[usize::from(b)] |= 1 << a;
+        }
+        for &[a, b] in &rules.abuts {
+            joins[usize::from(a)] &= !(1 << b);
+            joins[usize::from(b)] &= !(1 << a);
+        }
+        let wires = (1 << rules.wires.len()) - 1;
+        let (measured, abuts) = (rules.measured(), rules.abuts.clone());
+        Self { wires, measured, touched, beside, abuts, joins }
+    }
+
+    /// Notes wires of two places that have a point in common and would be connected if one lay
+    /// over the other.
+    pub(crate) fn touch(&self, faces: [Face; 2], place: Point, links: &mut Links) {
+        let [one, other] = faces;
+        for part in bits(one.parts & self.wires) {
+            for wire in bits((self.joins[usize::from(part)] | 1 << part) & other.parts) {
+                let nodes = [one.node(part), other.node(wire)];
+                if nodes[0] != nodes[1] {
+                    links.near.push(Near { nodes, place });
+                }
+            }
+        }
     }
 
     /// Notes what an edge between two places connects, other than parts that go on behind it.
-    /// `sides` is where the second lies from the first, and the other way round.
-    pub(crate) fn meet(&self, faces: [Face; 2], length: Length, sides: [u8; 2], links: &mut Links) {
+    /// `sides` is where the second lies from the first, and the other way round, and `place` is
+    /// the lower end of the edge.
+    pub(crate) fn meet(
+        &self,
+        faces: [Face; 2],
+        (length, place): (Length, Point),
+        sides: [u8; 2],
+        links: &mut Links,
+    ) {
         let [one, other] = faces;
-        if (one.parts | other.parts) & self.bodies == 0 && self.abuts.is_empty() {
+        for part in bits(one.parts & !other.parts & self.wires) {
+            let beside = self.joins[usize::from(part)] & other.parts & !one.parts;
+            for wire in bits(beside) {
+                links.near.push(Near { nodes: [one.node(part), other.node(wire)], place });
+            }
+        }
+        let noted = self.measured | self.touched;
+        if (one.parts | other.parts) & noted == 0 && self.abuts.is_empty() {
             return;
         }
         for (own, there, side) in [(one, other, sides[0]), (other, one, sides[1])] {
-            for part in bits(own.parts & self.bodies & !there.parts) {
+            for part in bits(own.parts & self.measured & !there.parts) {
+                links.outlines.push((own.node(part), length));
+            }
+            for part in bits(own.parts & self.touched & !there.parts) {
                 let body = own.node(part);
-                links.outlines.push((body, length));
-                let edges = self.edges[usize::from(part - self.first_body)];
-                for wire in bits(edges & there.parts & !own.parts) {
+                let beside = self.beside[usize::from(part)];
+                for wire in bits(beside & there.parts & !own.parts) {
                     let wire = there.node(wire);
                     links.touches.push(Touch { body, wire, length, sides: side });
                 }

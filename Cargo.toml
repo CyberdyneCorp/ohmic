@@ -45,6 +45,7 @@ axum = { version = "0.8", default-features = false, features = ["http1", "json",
 bytemuck = { version = "1", features = ["derive"] }
 clap = { version = "4.5", features = ["derive"] }
 ctrlc = "3.5"
+flate2 = "1"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 getrandom = "0.4"
 js-sys = "0.3"

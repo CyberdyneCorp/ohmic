@@ -37,7 +37,7 @@ pub(crate) enum Command {
     CompareLib(crate::compare_lib::CompareArgs),
     /// Compare a layout, or the netlist of one, with its schematic (LVS).
     Lvs(crate::lvs::LvsArgs),
-    /// Find the devices and wires in a layout (GDSII) and write their netlist.
+    /// Find the devices and wires in a layout (GDSII, OASIS) and write their netlist.
     Extract(crate::extract::ExtractArgs),
     /// Write and simulate a netlist in the terminal interface.
     Tui {

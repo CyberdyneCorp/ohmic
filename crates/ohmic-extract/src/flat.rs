@@ -1,30 +1,56 @@
 //! Lays all cells out in one plane, with outlines of straight and slanted edges only.
+//!
+//! The plane of a chip would need many times the memory of its file. So it is never made whole:
+//! [`Flat`] knows which copies of which cells lie in a tile, and draws them there when asked.
 
-use crate::gds::{Cell, FAR, Layout, Point, Reference};
+use std::collections::BTreeSet;
+
+use crate::layout::{Cell, FAR, Layout, Point, Reference};
+use crate::links::Box2;
+use crate::parts::Parts;
 use crate::problem::Problem;
 use crate::rules::Rules;
 
 /// All outlines of a cell and of the cells in it. Coordinates are doubled, so that slanted edges
 /// always cross at whole numbers.
-#[derive(Default)]
-pub(crate) struct Flat {
-    points: Vec<[i32; 2]>,
-    shapes: Vec<Shape>,
-    /// Texts of the cell itself, each with the number of its wire.
+pub(crate) struct Flat<'a> {
+    layout: &'a Layout,
+    /// For each cell of the layout what the rules say about it, if it is a part of this one.
+    known: Vec<Option<Known>>,
+    top: u32,
+    /// Texts, each with the parts that it can name or mark.
     pub(crate) labels: Vec<Label>,
     /// Layers that the rules do not name.
-    pub(crate) unknown: std::collections::BTreeSet<(u16, u16)>,
-    /// The first shape with an edge of any other angle.
+    pub(crate) unknown: BTreeSet<(u16, u16)>,
+    /// A place where a shape has an edge of any other angle.
     pub(crate) any_angle: Option<Point>,
 }
 
-/// A layout has millions of these, so its numbers are as short as they can be.
+/// What matters of a cell.
+#[derive(Default)]
+struct Known {
+    /// The layers of each shape. None if the rules do not use it.
+    shapes: Vec<Shape>,
+    /// What it covers with all cells in it, in units of the file.
+    around: Option<Box2>,
+    /// How many corners it has with all cells in it.
+    corners: u64,
+    /// A shape of its own with an edge at any other angle, or a cell in it that has one.
+    any_angle: Option<AnyAngle>,
+    /// Whether it or a cell in it has texts that mark devices.
+    has_marks: bool,
+}
+
+#[derive(Clone, Copy)]
 struct Shape {
-    first: usize,
     layers: u64,
-    count: u32,
-    low: [i32; 2],
-    high: [i32; 2],
+    is_clockwise: bool,
+}
+
+#[derive(Clone, Copy)]
+enum AnyAngle {
+    Here(Point),
+    Inside(usize),
 }
 
 /// An outline against the clock, with the layers it is on.
@@ -32,20 +58,30 @@ struct Shape {
 pub(crate) struct Outline<'a> {
     pub(crate) points: &'a [[i32; 2]],
     pub(crate) layers: u64,
-    pub(crate) low: Point,
-    pub(crate) high: Point,
 }
 
 pub(crate) struct Label {
     pub(crate) at: Point,
-    pub(crate) wire: u8,
+    pub(crate) parts: Parts,
     pub(crate) text: String,
+    /// Whether it marks devices and names no net.
+    pub(crate) is_mark: bool,
 }
+
+/// A shape of a cell, or a whole cell, at its place.
+pub(crate) struct Item {
+    cell: u32,
+    /// The number of the shape, or `WHOLE`.
+    shape: u32,
+    pose: Pose,
+}
+
+const WHOLE: u32 = u32::MAX;
 
 /// How a cell lies in the plane: `[x, y]` goes to `turn * [x, y] + at`.
 #[derive(Clone, Copy)]
 struct Pose {
-    turn: [[i64; 2]; 2],
+    turn: [[i32; 2]; 2],
     at: Point,
 }
 
@@ -53,7 +89,7 @@ impl Pose {
     const ORIGIN: Self = Self { turn: [[1, 0], [0, 1]], at: [0, 0] };
 
     fn turned(&self, [x, y]: Point) -> Point {
-        self.turn.map(|[a, b]| a * x + b * y)
+        self.turn.map(|[a, b]| i64::from(a) * x + i64::from(b) * y)
     }
 
     fn place(&self, point: Point) -> Point {
@@ -62,22 +98,37 @@ impl Pose {
     }
 
     /// The pose of one copy of a cell inside this one.
-    fn inner(&self, turn: [[i64; 2]; 2], at: Point) -> Self {
-        let columns = [0, 1].map(|column: usize| self.turned([turn[0][column], turn[1][column]]));
-        let turn = [0, 1].map(|row: usize| [columns[0][row], columns[1][row]]);
+    fn inner(&self, turn: [[i32; 2]; 2], at: Point) -> Self {
+        let product = |row: usize, column: usize| {
+            self.turn[row][0] * turn[0][column] + self.turn[row][1] * turn[1][column]
+        };
+        let turn = [0, 1].map(|row: usize| [product(row, 0), product(row, 1)]);
         Self { turn, at: self.place(at) }
+    }
+
+    const fn is_mirrored(&self) -> bool {
+        let [[a, b], [c, d]] = self.turn;
+        // One of both products is zero, and no scale is.
+        (a as i64) * (d as i64) < (b as i64) * (c as i64)
+    }
+
+    fn cover(&self, inner: Box2) -> Box2 {
+        Box2::of(self.place(inner.low)).with(self.place(inner.high))
     }
 }
 
+/// The largest scale of a cell, which keeps a product of scales in range.
+const LARGEST_SCALE: f64 = 1000.0;
+
 /// The matrix of a reference, if it keeps corners on whole numbers.
-fn turn_of(reference: &Reference) -> Option<[[i64; 2]; 2]> {
+fn turn_of(reference: &Reference) -> Option<[[i32; 2]; 2]> {
     let quarters = reference.angle / 90.0;
     let scale = reference.scale.round();
     let is_near = |value: f64, whole: f64| (value - whole).abs() < 1e-9;
     if !is_near(quarters, quarters.round()) || !is_near(reference.scale, scale) {
         return None;
     }
-    let scale = (1.0..=1e6).contains(&scale).then_some(scale as i64)?;
+    let scale = (1.0..=LARGEST_SCALE).contains(&scale).then_some(scale as i32)?;
     let (cos, sin) = match (quarters.round() as i64).rem_euclid(4) {
         0 => (scale, 0),
         1 => (0, scale),
@@ -88,24 +139,138 @@ fn turn_of(reference: &Reference) -> Option<[[i64; 2]; 2]> {
     Some([[cos, -sin * flip], [sin, cos * flip]])
 }
 
-struct Flattener<'a> {
-    layout: &'a Layout,
-    rules: &'a Rules,
-    flat: Flat,
-    /// The cells around the current one.
-    around: Vec<usize>,
+/// The place of each copy of a reference.
+fn places(reference: &Reference) -> impl Iterator<Item = Point> + '_ {
+    let counts = reference.grid.as_ref().map_or([1, 1], |grid| grid.counts);
+    (0..counts[0])
+        .flat_map(move |column| (0..counts[1]).map(move |row| place(reference, [column, row])))
 }
 
-impl Flat {
-    pub(crate) fn new(layout: &Layout, cell: usize, rules: &Rules) -> Result<Self, Problem> {
-        let mut flattener = Flattener { layout, rules, flat: Self::default(), around: Vec::new() };
-        flattener.add(cell, Pose::ORIGIN)?;
-        let mut flat = flattener.flat;
-        for text in &layout.cells[cell].texts {
+fn place(reference: &Reference, place: [u32; 2]) -> Point {
+    let Some(grid) = &reference.grid else { return reference.at };
+    [0, 1].map(|axis: usize| {
+        let at = reference.at[axis];
+        let moved = [0, 1].map(|way: usize| {
+            let step = (grid.ends[way][axis] - at) as f64 / f64::from(grid.counts[way]);
+            f64::from(place[way]) * step
+        });
+        at + (moved[0] + moved[1]).round() as i64
+    })
+}
+
+/// Learns what matters of each cell, from the inside out.
+struct Scout<'a> {
+    layout: &'a Layout,
+    rules: &'a Rules,
+    known: Vec<Option<Known>>,
+    unknown: BTreeSet<(u16, u16)>,
+    /// The cells around the current one.
+    around: Vec<u32>,
+}
+
+impl Scout<'_> {
+    fn learn(&mut self, number: u32) -> Result<(), String> {
+        if self.known[number as usize].is_some() {
+            return Ok(());
+        }
+        let Some(cell) = &self.layout.cells[number as usize] else { return Ok(()) };
+        if self.around.contains(&number) {
+            return Err(format!("the cell `{}` contains itself", cell.name));
+        }
+        self.around.push(number);
+        let mut known = Known::default();
+        self.shapes(cell, &mut known);
+        known.has_marks = cell.texts.iter().any(|text| self.rules.marked(text).is_some());
+        for (at, reference) in cell.references.iter().enumerate() {
+            self.learn(reference.cell)?;
+            self.copies(cell, at, &mut known)?;
+        }
+        self.around.pop();
+        self.known[number as usize] = Some(known);
+        Ok(())
+    }
+
+    fn shapes(&mut self, cell: &Cell, known: &mut Known) {
+        known.shapes.reserve_exact(cell.len());
+        for at in 0..cell.len() {
+            let (layer, points) = cell.shape(at);
+            let layers = self.rules.layers.get(&layer).copied().unwrap_or_default();
+            if layers == 0 && !self.rules.knows(layer) {
+                self.unknown.insert(layer);
+            }
+            let area = double_area(points);
+            let layers = if area == 0 { 0 } else { layers };
+            known.shapes.push(Shape { layers, is_clockwise: area < 0 });
+            if layers == 0 {
+                continue;
+            }
+            for (at, &point) in points.iter().enumerate() {
+                let [from, to] = [point, points[(at + 1) % points.len()]].map(wide);
+                let stairs = stairs(from, to);
+                known.corners += 1 + stairs;
+                if stairs > 0 && known.any_angle.is_none() {
+                    known.any_angle = Some(AnyAngle::Here(from));
+                }
+                known.around = Some(known.around.map_or(Box2::of(from), |all| all.with(from)));
+            }
+        }
+    }
+
+    /// Adds what the copies of a cell contribute to the cell around them.
+    fn copies(&self, cell: &Cell, at: usize, known: &mut Known) -> Result<(), String> {
+        let (name, reference) = (&cell.name, &cell.references[at]);
+        let Some(inner) = &self.known[reference.cell as usize] else {
+            let missing = self.layout.name_of(reference.cell);
+            return Err(format!("`{name}` uses the cell `{missing}`, which is not in the file"));
+        };
+        let of = || self.layout.name_of(reference.cell);
+        let Some(turn) = turn_of(reference) else {
+            return Err(format!(
+                "`{}` in `{name}` is turned by {} degrees and scaled by {}; only quarter turns \
+                 and whole scales can be read",
+                of(),
+                reference.angle,
+                reference.scale
+            ));
+        };
+        let counts = reference.grid.as_ref().map_or([1, 1], |grid| grid.counts);
+        if counts.contains(&0) {
+            return Err(format!("an array of `{}` in `{name}` is empty", of()));
+        }
+        known.has_marks |= inner.has_marks;
+        known.corners += inner.corners * u64::from(counts[0]) * u64::from(counts[1]);
+        if inner.any_angle.is_some() && known.any_angle.is_none() {
+            known.any_angle = Some(AnyAngle::Inside(at));
+        }
+        let Some(around) = inner.around else { return Ok(()) };
+        let last = counts.map(|count| count - 1);
+        for corner in [[0, 0], [last[0], 0], [0, last[1]], last] {
+            let pose = Pose::ORIGIN.inner(turn, place(reference, corner));
+            let around = pose.cover(around);
+            if around.low.iter().chain(&around.high).any(|value| value.abs() > FAR) {
+                return Err(format!("a copy of `{}` in `{name}` is too far from the origin", of()));
+            }
+            known.around = Some(known.around.map_or(around, |all| all.and(around)));
+        }
+        Ok(())
+    }
+}
+
+impl<'a> Flat<'a> {
+    pub(crate) fn new(layout: &'a Layout, top: u32, rules: &'a Rules) -> Result<Self, Problem> {
+        let known = layout.cells.iter().map(|_| None).collect();
+        let mut scout =
+            Scout { layout, rules, known, unknown: BTreeSet::new(), around: Vec::new() };
+        scout.learn(top).map_err(|message| Problem::error(message, None))?;
+        let Scout { known, unknown, .. } = scout;
+        let (labels, any_angle) = (Vec::new(), None);
+        let mut flat = Self { layout, known, top, labels, unknown, any_angle };
+        flat.any_angle = flat.find_any_angle(top, Pose::ORIGIN);
+        for text in layout.cells[top as usize].iter().flat_map(|cell| &cell.texts) {
             match rules.labels.get(&text.layer) {
-                Some(&wire) => {
-                    let at = text.at.map(|value| 2 * value);
-                    flat.labels.push(Label { at, wire, text: text.text.trim().to_owned() });
+                Some(&parts) => {
+                    let (at, text) = (text.at.map(|value| 2 * value), text.text.trim().to_owned());
+                    flat.labels.push(Label { at, parts, text, is_mark: false });
                 }
                 None if rules.knows(text.layer) => {}
                 None => {
@@ -114,76 +279,216 @@ impl Flat {
             }
         }
         flat.labels.retain(|label| !label.text.is_empty());
+        flat.find_marks(top, Pose::ORIGIN, rules);
         Ok(flat)
     }
 
-    pub(crate) fn len(&self) -> usize {
-        self.shapes.len()
+    /// What all shapes cover, and how many corners they have.
+    pub(crate) fn extent(&self) -> Option<(Box2, u64)> {
+        let known = self.known[self.top as usize].as_ref()?;
+        known.around.map(|around| (around.doubled(), known.corners))
     }
 
-    /// How many corners all outlines have.
-    pub(crate) fn corners(&self) -> usize {
-        self.points.len()
-    }
-
-    pub(crate) fn outline(&self, shape: usize) -> Outline<'_> {
-        let Shape { first, count, layers, low, high } = self.shapes[shape];
-        let points = &self.points[first..first + count as usize];
-        Outline { points, layers, low: low.map(i64::from), high: high.map(i64::from) }
-    }
-
-    pub(crate) fn outlines(&self) -> impl Iterator<Item = Outline<'_>> {
-        (0..self.len()).map(|shape| self.outline(shape))
-    }
-
-    fn push(&mut self, points: &[Point], layers: u64) {
-        let ends = |axis: usize| {
-            let values = points.iter().map(|point| 2 * point[axis]);
-            values
-                .fold((i64::MAX, i64::MIN), |(low, high), value| (low.min(value), high.max(value)))
-        };
-        let [(left, right), (bottom, top)] = [ends(0), ends(1)];
-        let area = double_area(points);
-        if area == 0 {
-            return;
-        }
-        let first = self.points.len();
-        let count = points.len();
-        for (at, &point) in points.iter().enumerate() {
-            let next = points[(at + 1) % count];
-            self.points.push(point.map(|value| (2 * value) as i32));
-            if steps(point, next, |corner| {
-                self.points.push(corner.map(|value| (2 * value) as i32));
-            }) {
-                self.any_angle.get_or_insert(point);
+    fn find_any_angle(&self, number: u32, pose: Pose) -> Option<Point> {
+        match self.known[number as usize].as_ref()?.any_angle? {
+            AnyAngle::Here(at) => Some(pose.place(at)),
+            AnyAngle::Inside(at) => {
+                let reference = &self.layout.cells[number as usize].as_ref()?.references[at];
+                let pose = pose.inner(turn_of(reference)?, reference.at);
+                self.find_any_angle(reference.cell, pose)
             }
         }
-        if area < 0 {
-            self.points[first..].reverse();
+    }
+
+    /// Collects the texts that mark devices, in all cells.
+    fn find_marks(&mut self, number: u32, pose: Pose, rules: &Rules) {
+        let layout = self.layout;
+        let has_marks = self.known[number as usize].as_ref().is_some_and(|known| known.has_marks);
+        let Some(cell) = layout.cells[number as usize].as_ref().filter(|_| has_marks) else {
+            return;
+        };
+        for text in &cell.texts {
+            let Some(parts) = rules.marked(text) else { continue };
+            let at = pose.place(text.at).map(|value| 2 * value);
+            let text = text.text.trim().to_lowercase();
+            self.labels.push(Label { at, parts, text, is_mark: true });
         }
-        let count = (self.points.len() - first) as u32;
-        let [low, high] = [[left, bottom], [right, top]].map(|at| at.map(|value| value as i32));
-        self.shapes.push(Shape { first, count, layers, low, high });
+        for reference in &cell.references {
+            let Some(turn) = turn_of(reference) else { continue };
+            for at in places(reference) {
+                self.find_marks(reference.cell, pose.inner(turn, at), rules);
+            }
+        }
+    }
+
+    /// Divides the plane into shapes and cells that are no larger than `size`.
+    pub(crate) fn items(&self, size: Point) -> Vec<Item> {
+        let mut items = Vec::new();
+        self.divide(self.top, Pose::ORIGIN, size, &mut items);
+        items
+    }
+
+    fn divide(&self, number: u32, pose: Pose, size: Point, items: &mut Vec<Item>) {
+        let number = number as usize;
+        let (Some(cell), Some(known)) = (&self.layout.cells[number], &self.known[number]) else {
+            return;
+        };
+        for (shape, _) in known.shapes.iter().enumerate().filter(|(_, shape)| shape.layers != 0) {
+            items.push(Item { cell: number as u32, shape: shape as u32, pose });
+        }
+        for reference in &cell.references {
+            let inner = self.known[reference.cell as usize].as_ref().and_then(|cell| cell.around);
+            let (Some(inner), Some(turn)) = (inner, turn_of(reference)) else { continue };
+            for at in places(reference) {
+                let pose = pose.inner(turn, at);
+                let Box2 { low, high } = pose.cover(inner).doubled();
+                if (0..2).any(|axis| high[axis] - low[axis] > size[axis]) {
+                    self.divide(reference.cell, pose, size, items);
+                } else {
+                    items.push(Item { cell: reference.cell, shape: WHOLE, pose });
+                }
+            }
+        }
+    }
+
+    /// What an item covers.
+    pub(crate) fn around(&self, item: &Item) -> Box2 {
+        let number = item.cell as usize;
+        let inner = match (&self.layout.cells[number], &self.known[number]) {
+            (Some(cell), _) if item.shape != WHOLE => {
+                let (_, points) = cell.shape(item.shape as usize);
+                let mut points = points.iter().map(|&point| wide(point));
+                let first = points.next().map(Box2::of);
+                first.map(|first| points.fold(first, Box2::with))
+            }
+            (_, Some(known)) => known.around,
+            _ => None,
+        };
+        item.pose.cover(inner.unwrap_or(Box2::of([0, 0]))).doubled()
+    }
+
+    /// Draws the outlines of an item that reach into a part of the plane.
+    pub(crate) fn draw(
+        &self,
+        item: &Item,
+        tile: Box2,
+        pen: &mut Pen,
+        out: &mut impl FnMut(Outline),
+    ) {
+        let number = item.cell as usize;
+        if item.shape == WHOLE {
+            self.draw_cell(number, item.pose, tile, pen, out);
+        } else if let Some(cell) = &self.layout.cells[number]
+            && let Some(known) = &self.known[number]
+        {
+            let shape = item.shape as usize;
+            pen.draw(cell.shape(shape).1, known.shapes[shape], item.pose, tile, out);
+        }
+    }
+
+    /// Draws all outlines that reach into a part of the plane.
+    pub(crate) fn draw_all(&self, tile: Box2, pen: &mut Pen, out: &mut impl FnMut(Outline)) {
+        self.draw_cell(self.top as usize, Pose::ORIGIN, tile, pen, out);
+    }
+
+    fn draw_cell(
+        &self,
+        number: usize,
+        pose: Pose,
+        tile: Box2,
+        pen: &mut Pen,
+        out: &mut impl FnMut(Outline),
+    ) {
+        let (Some(cell), Some(known)) = (&self.layout.cells[number], &self.known[number]) else {
+            return;
+        };
+        let Some(around) = known.around else { return };
+        if !pose.cover(around).doubled().meets(tile) {
+            return;
+        }
+        for (at, &shape) in known.shapes.iter().enumerate().filter(|(_, shape)| shape.layers != 0) {
+            pen.draw(cell.shape(at).1, shape, pose, tile, out);
+        }
+        for reference in &cell.references {
+            let Some(turn) = turn_of(reference) else { continue };
+            for at in places(reference) {
+                self.draw_cell(reference.cell as usize, pose.inner(turn, at), tile, pen, out);
+            }
+        }
     }
 }
 
+/// Keeps the memory for the corners of one outline.
+#[derive(Default)]
+pub(crate) struct Pen {
+    placed: Vec<Point>,
+    points: Vec<[i32; 2]>,
+}
+
+impl Pen {
+    fn draw(
+        &mut self,
+        points: &[[i32; 2]],
+        shape: Shape,
+        pose: Pose,
+        tile: Box2,
+        out: &mut impl FnMut(Outline),
+    ) {
+        self.placed.clear();
+        self.placed.extend(points.iter().map(|&point| pose.place(wide(point))));
+        let Some((&first, others)) = self.placed.split_first() else { return };
+        let around = others.iter().copied().fold(Box2::of(first), Box2::with);
+        if !around.doubled().meets(tile) {
+            return;
+        }
+        self.points.clear();
+        // Coordinates are within `FAR`, so that twice of them fits.
+        let corners = &mut self.points;
+        let mut add = |point: Point| corners.push(point.map(|value| (2 * value) as i32));
+        for (at, &point) in self.placed.iter().enumerate() {
+            add(point);
+            steps(point, self.placed[(at + 1) % self.placed.len()], &mut add);
+        }
+        if shape.is_clockwise != pose.is_mirrored() {
+            self.points.reverse();
+        }
+        out(Outline { points: &self.points, layers: shape.layers });
+    }
+}
+
+pub(crate) fn wide(point: [i32; 2]) -> Point {
+    point.map(i64::from)
+}
+
 /// Twice the area inside an outline, negative if it runs with the clock.
-fn double_area(points: &[Point]) -> i128 {
+fn double_area(points: &[[i32; 2]]) -> i128 {
     let next = points.iter().cycle().skip(1);
-    let cross = |([ax, ay], [bx, by]): (&Point, &Point)| {
-        i128::from(*ax) * i128::from(*by) - i128::from(*bx) * i128::from(*ay)
+    let cross = |(&[ax, ay], &[bx, by]): (&[i32; 2], &[i32; 2])| {
+        i128::from(ax) * i128::from(by) - i128::from(bx) * i128::from(ay)
     };
     points.iter().zip(next).map(cross).sum()
 }
 
+/// How much of the short side of an edge one step of a stair takes.
+const fn step_size(short: i64) -> i64 {
+    1 + short / 10_000
+}
+
+/// How many corners [`steps`] adds to an edge.
+fn stairs(from: Point, to: Point) -> u64 {
+    let [dx, dy] = [(to[0] - from[0]).abs(), (to[1] - from[1]).abs()];
+    let short = dx.min(dy);
+    if short == 0 || dx == dy { 0 } else { (2 * (short / step_size(short))) as u64 }
+}
+
 /// Replaces an edge that is neither straight nor slanted by 45 degrees by a stair of such edges
-/// that stays within a unit of it, or within 1/10000 of its height if it is very long. Tells
-/// whether it had to, and gives the corners between the ends. Both directions of an edge give the
-/// same corners, so that shapes that touched there still do.
-fn steps(from: Point, to: Point, mut corner: impl FnMut(Point)) -> bool {
+/// that stays within a unit of it, or within 1/10000 of its height if it is very long. It gives
+/// the corners between the ends. Both directions of an edge give the same corners, so that shapes
+/// that touched there still do.
+fn steps(from: Point, to: Point, mut corner: impl FnMut(Point)) {
     let [dx, dy] = [to[0] - from[0], to[1] - from[1]];
     if dx == 0 || dy == 0 || dx.abs() == dy.abs() {
-        return false;
+        return;
     }
     let is_back = to < from;
     let (start, end) = if is_back { (to, from) } else { (from, to) };
@@ -193,7 +498,7 @@ fn steps(from: Point, to: Point, mut corner: impl FnMut(Point)) -> bool {
         let steps = if dx.abs() >= dy.abs() { [along, across] } else { [across, along] };
         [start[0] + steps[0] * dx.signum(), start[1] + steps[1] * dy.signum()]
     };
-    let size = 1 + short / 10_000;
+    let size = step_size(short);
     let mut corners = Vec::new();
     let mut across = 0;
     while across < short {
@@ -210,120 +515,4 @@ fn steps(from: Point, to: Point, mut corner: impl FnMut(Point)) -> bool {
         corners.reverse();
     }
     corners.into_iter().for_each(&mut corner);
-    true
-}
-
-impl Flattener<'_> {
-    fn add(&mut self, cell: usize, pose: Pose) -> Result<(), Problem> {
-        let Cell { name, polygons, references, .. } = &self.layout.cells[cell];
-        if self.around.contains(&cell) {
-            return Err(Problem::error(format!("the cell `{name}` contains itself"), None));
-        }
-        self.around.push(cell);
-        let mut points = Vec::new();
-        for polygon in polygons {
-            let Some(&layers) = self.rules.layers.get(&polygon.layer) else {
-                if !self.rules.knows(polygon.layer) {
-                    self.flat.unknown.insert(polygon.layer);
-                }
-                continue;
-            };
-            points.clear();
-            points.extend(polygon.points.iter().map(|&point| pose.place(point)));
-            if points.iter().flatten().any(|value| value.abs() > FAR) {
-                let message = format!("a copy of the cell `{name}` is too far from the origin");
-                return Err(Problem::error(message, None));
-            }
-            self.flat.push(&points, layers);
-        }
-        for reference in references {
-            self.add_copies(reference, pose, name)?;
-        }
-        self.around.pop();
-        Ok(())
-    }
-
-    fn add_copies(&mut self, reference: &Reference, pose: Pose, name: &str) -> Result<(), Problem> {
-        let at = Some(pose.place(reference.at));
-        let Some(&inner) = self.layout.places.get(&reference.cell) else {
-            let message =
-                format!("`{name}` uses the cell `{}`, which is not in the file", reference.cell);
-            return Err(Problem::error(message, at));
-        };
-        let Some(turn) = turn_of(reference) else {
-            let message = format!(
-                "`{}` in `{name}` is turned by {} degrees and scaled by {}; only quarter turns \
-                 and whole scales can be read",
-                reference.cell, reference.angle, reference.scale
-            );
-            return Err(Problem::error(message, at));
-        };
-        let [columns, rows] = reference.counts.map(i64::from);
-        if columns == 0 || rows == 0 {
-            return Err(Problem::error(format!("an array of `{}` is empty", reference.cell), at));
-        }
-        let step = |end: Point, count: i64| {
-            [0, 1].map(|axis: usize| (end[axis] - reference.at[axis]) as f64 / count as f64)
-        };
-        let [across, up] = [step(reference.ends[0], columns), step(reference.ends[1], rows)];
-        for column in 0..columns {
-            for row in 0..rows {
-                let at = [0, 1].map(|axis: usize| {
-                    let moved = column as f64 * across[axis] + row as f64 * up[axis];
-                    reference.at[axis] + moved.round() as i64
-                });
-                self.add(inner, pose.inner(turn, at))?;
-            }
-        }
-        Ok(())
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn corners(from: Point, to: Point) -> Vec<Point> {
-        let mut found = Vec::new();
-        assert!(steps(from, to, |point| found.push(point)));
-        found
-    }
-
-    #[test]
-    fn other_angles_become_stairs_close_by() {
-        for to in [[70, 30], [-70, 30], [30, -70], [-7, -100], [1, 100]] {
-            let mut stair = corners([0, 0], to);
-            let mut back = corners(to, [0, 0]);
-            back.reverse();
-            assert_eq!(stair, back);
-            stair.insert(0, [0, 0]);
-            stair.push(to);
-            for pair in stair.windows(2) {
-                let [dx, dy] = [pair[1][0] - pair[0][0], pair[1][1] - pair[0][1]];
-                assert!(dx == 0 || dy == 0 || dx.abs() == dy.abs(), "{stair:?}");
-                let off = (pair[1][0] * to[1] - pair[1][1] * to[0]) as f64;
-                assert!(off.abs() / (to[0] as f64).hypot(to[1] as f64) <= 1.0, "{stair:?}");
-            }
-        }
-        assert!(!steps([0, 0], [5, -5], |_| ()));
-    }
-
-    #[test]
-    fn poses_follow_each_other() {
-        let reference = |angle, mirrored| Reference {
-            cell: String::new(),
-            mirrored,
-            scale: 1.0,
-            angle,
-            at: [0, 0],
-            counts: [1, 1],
-            ends: [[0, 0]; 2],
-        };
-        let outer = Pose::ORIGIN.inner(turn_of(&reference(90.0, false)).unwrap(), [100, 0]);
-        assert_eq!(outer.place([10, 0]), [100, 10]);
-        let inner = outer.inner(turn_of(&reference(270.0, true)).unwrap(), [5, 5]);
-        // Mirrored to [1, -2], turned to [-2, -1], moved to [3, 4], and again.
-        assert_eq!(inner.place([1, 2]), [96, 3]);
-        assert_eq!(turn_of(&reference(45.0, false)), None);
-    }
 }
