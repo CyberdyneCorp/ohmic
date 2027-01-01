@@ -261,6 +261,12 @@ impl Verification {
         self.sampling.as_ref()
     }
 
+    /// Whether the specification gives tolerances, which only [`Verification::rank`] uses.
+    #[must_use]
+    pub const fn has_tolerances(&self) -> bool {
+        !self.tolerances.is_empty()
+    }
+
     /// Fails if there is nothing to run in this part of the specification.
     pub fn check(&self, selection: Selection) -> SimResult<()> {
         let count = self.conditions.len();

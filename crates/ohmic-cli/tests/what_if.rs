@@ -55,6 +55,9 @@ fn every_outcome_has_its_exit_code() {
     // Another value of the supply breaks the limit already without a fault.
     assert_eq!(run(&good, &["faults", "a.spec", "-p", "v=40"]).0, 3);
     assert_eq!(run(&good, &["rank", "a.spec", "-p", "v=40"]).0, 3);
+    let samples = files("samples", ".tolerance r1 tol=1%\n.samples 2\n.limit level min=1");
+    let (code, out) = run(&samples, &["verify", "a.spec"]);
+    assert!(code == 0 && out.contains("note: `.tolerance` is for `ohmic rank`"), "{out}");
     let every = run(&good, &["rank", "a.spec", "--all"]).1;
     assert!(every.contains("\ninput: 10"), "{every}");
     for (name, text, command, message) in [

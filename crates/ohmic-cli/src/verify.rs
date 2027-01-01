@@ -109,6 +109,7 @@ pub(crate) fn verify(args: &VerifyArgs, console: &mut Console) -> Result<u8, Fai
         found: &found,
     };
     let verification = ready(verification, &about, args.json, console)?;
+    note_tolerances(&verification, console);
     let selection = Selection {
         condition: args.condition.map(|number| number as usize - 1),
         sample: args.sample,
@@ -294,6 +295,13 @@ fn write_waveforms(file: &mut Out, point: &Point<'_>) -> SimResult<()> {
         write_raw_table(file, &table)?;
     }
     Ok(())
+}
+
+/// Samples draw the random functions of the netlist alone, which is easily overlooked.
+fn note_tolerances(verification: &Verification, console: &mut Console) {
+    if verification.sampling().is_some() && verification.has_tolerances() {
+        console.note("`.tolerance` is for `ohmic rank`; the samples vary only random functions");
+    }
 }
 
 /// Shows what models write and warnings about results, each once with its first point.
