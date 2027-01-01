@@ -207,21 +207,25 @@ test("the main page leads to the documentation, and back", async ({ page }) => {
   check();
 });
 
-test("every page is accessible and fits, and its links answer", async ({ page, request }) => {
-  test.setTimeout(360_000);
-  const check = await open(page, "docs/");
-  const links = page.locator(".docs-menu a");
-  const pages = await links.evaluateAll((all) => all.map((link) => (link as HTMLAnchorElement).href));
-  expect(pages.length).toBeGreaterThan(25);
-  const seen = new Set<string>();
-  for (const address of pages) {
-    await page.goto(address);
-    await expectGoodPage(page);
-    const found = await page.locator("a[href]").evaluateAll((all) => all.map((a) => (a as HTMLAnchorElement).href));
-    for (const href of found) seen.add(href.split("#")[0] ?? "");
-  }
-  // `npm run api` adds these later, and checks them.
-  const own = [...seen].filter((href) => href.includes("localhost") && !href.includes("/ohmic/api/"));
-  for (const href of own) expect((await request.get(href)).status(), href).toBe(200);
-  check();
-});
+// Together they take minutes, which grow with the documents.
+const PARTS = 4;
+for (let part = 0; part < PARTS; part++) {
+  test(`every page is accessible and fits, and its links answer, part ${part + 1}`, async ({ page, request }) => {
+    test.setTimeout(360_000);
+    const check = await open(page, "docs/");
+    const links = page.locator(".docs-menu a");
+    const pages = await links.evaluateAll((all) => all.map((link) => (link as HTMLAnchorElement).href));
+    expect(pages.length).toBeGreaterThan(25);
+    const seen = new Set<string>();
+    for (const address of pages.filter((_, index) => index % PARTS === part)) {
+      await page.goto(address);
+      await expectGoodPage(page);
+      const found = await page.locator("a[href]").evaluateAll((all) => all.map((a) => (a as HTMLAnchorElement).href));
+      for (const href of found) seen.add(href.split("#")[0] ?? "");
+    }
+    // `npm run api` adds these later, and checks them.
+    const own = [...seen].filter((href) => href.includes("localhost") && !href.includes("/ohmic/api/"));
+    for (const href of own) expect((await request.get(href)).status(), href).toBe(200);
+    check();
+  });
+}

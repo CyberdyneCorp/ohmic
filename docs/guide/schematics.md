@@ -255,7 +255,9 @@ The messages name the part and say what to change in the drawing.
   label, and nothing without one of them, a wire or a local label. KiCad sometimes joins such a net to the pin of a sheet that has only its second name, or leaves a power symbol apart whose net
   has another name on the sheet above. What it does depends on the whole drawing, so Ohmic does not follow it: the warning `W1504` names each net where KiCad may connect something else. In about
   1000 drawings of two to four sheets with names at random that KiCad connects in another way, none was without this warning. It can also come where KiCad connects the same. Give the net one name to be sure.
-  The same holds for signals of buses with a global name or with two names on a sheet: of about 1500 such drawings 374 differed, all with the warning. A global name beside a label with the same text, `D1` and `/D1`, counts as two names.
+  There is no warning if all global names of the net meet in one place, as where a drawing ties `VCC` to `+3V3`, and each other place has one of them: KiCad connects such a net as it is drawn.
+  The same holds for signals of buses with a global name or with two names on a sheet. A second name on a lower sheet is no trouble if the net is a signal of a bus on its uppermost sheet and
+  has no separate parts on a sheet. Of 10,500 such drawings at random 1,628 differed, 3 of them without the warning. A global name beside a label with the same text, `D1` and `/D1`, counts as two names.
 - A bus without a label that ends at the pin of a sheet has the signals of that pin, as in KiCad. If two such buses on a sheet have signals of the same names, as with two uses of one sheet, they
   stay apart, and a wire `D1` beside them belongs to neither, even at an entry of the bus. Give the buses labels to connect them. Where their names overlap in part, KiCad connects one of them to
   the wires; Ohmic connects none, and gives the warning `W1504`.

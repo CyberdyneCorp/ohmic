@@ -342,6 +342,43 @@ fn buses_that_kicad_follows_in_another_way_give_a_warning() {
     assert!(doubts[0].contains("`d[0..1]` and `d[1..2]` on the sheet `/`"), "{doubts:?}");
 }
 
+/// Measured in KiCad 9 with drawings of these kinds at random, which it connects as they are drawn.
+#[test]
+fn names_that_mean_one_net_give_no_warning() {
+    let power = |name: &str, x: u32| {
+        format!(
+            r##"(symbol (lib_id "P") (at {x} 0 0) (property "Reference" "#1") (property "Value" "{name}"))"##
+        )
+    };
+    let warnings = |above: &str, below: &str| {
+        let (first, files) = two_sheets(above, "hierarchical_label", below);
+        let netlist = ohmic_kicad::read("board.kicad_sch".as_ref(), first, &files, false);
+        netlist.diagnostics.iter().filter(|found| found.code == "W1504").count()
+    };
+    // `+3V3` and `VCC` meet in one place, from where the net goes through the pin of a sheet. `R2.2`
+    // has one of the names.
+    let tied = power("+3V3", 0) + &power("VCC", 0);
+    assert_eq!(warnings(&tied, &power("VCC", 9)), 0);
+    let nets = names_of_two_sheets(&tied, "hierarchical_label", &power("VCC", 9));
+    assert_eq!(nets, ["+3V3 R1.1 R2.1 R2.2"]);
+    // A name below the pin, or another place where names meet, can divide the net in KiCad.
+    let below = power("VCC", 0) + &power("+3V3", 9);
+    assert_eq!(warnings(&tied, &below), 1);
+    let below = power("VCC", 9) + &power("GND", 9);
+    assert_eq!(warnings(&tied, &below), 2);
+
+    // The signal `d1` of a bus goes through the pin `q` as well, and has another name below.
+    let pins = ["d[0..1]", "q"];
+    let above = r#"(label "d[0..1]" (at 0 0 0)) (label "d1" (at 0 10 0))"#;
+    let below = r#"(hierarchical_label "q" (at 50 0 0)) (label "x" (at 50 0 0))"#;
+    let (nets, doubts) = two_buses(pins, above, below);
+    assert_eq!(nets, ["/d1 R1.1 R2.1"]);
+    assert!(doubts.is_empty(), "{doubts:?}");
+    // A second name on the upper sheet can matter.
+    let above = above.to_owned() + r#"(label "x" (at 0 10 0))"#;
+    assert_eq!(two_buses(pins, &above, below).1.len(), 1);
+}
+
 #[test]
 fn a_deep_or_endless_file_is_an_error() {
     let read = |text: String| ohmic_kicad::read(&file("x.kicad_sch"), text, &Disk, false);

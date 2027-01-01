@@ -88,8 +88,13 @@ export function simulateNatively(path: string, files: readonly string[] = []): S
 export const dumpNatively = (path: string): string => native("dump", [path]);
 
 function native(example: string, args: string[]): string {
+  return runBuilt(join("examples", example), args);
+}
+
+/** The output of a program that is built already, by its place among them. */
+export function runBuilt(program: string, args: readonly string[]): string {
   const target = process.env["CARGO_TARGET_DIR"] ?? join(root, "target");
-  return execFileSync(join(target, "release/examples", example), args, { maxBuffer: 2 ** 30 }).toString();
+  return execFileSync(join(target, "release", program), args, { cwd: root, encoding: "utf8", maxBuffer: 2 ** 30 });
 }
 
 function withArrays(event: SimulationEvent): SimulationEvent {
