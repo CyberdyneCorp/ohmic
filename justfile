@@ -103,6 +103,12 @@ compare-lvs *args:
     cargo build --locked --release -p ohmic
     python3 tools/compare_lvs.py --ohmic "${CARGO_TARGET_DIR:-target}/release/ohmic" {{ args }}
 
+# Compare verdicts on drawn layouts with the known answers, Netgen and KLayout, e.g. `just compare-lvs-layouts --work /tmp/lvs --cases 1000 --only-ohmic`.
+[group('test')]
+compare-lvs-layouts *args:
+    cargo build --locked --release -p ohmic
+    python3 tools/compare_lvs_layouts.py --ohmic "${CARGO_TARGET_DIR:-target}/release/ohmic" {{ args }}
+
 # Take designs through OpenROAD in its Docker image and compare them with Ohmic, e.g. `just compare-openroad layout nets --work /tmp/counter --models DIR --cells FILE`.
 [group('test')]
 compare-openroad *args:
