@@ -1,0 +1,170 @@
+//! A flat circuit: devices, their pins and their sizes.
+
+use std::collections::HashMap;
+
+use crate::kind::Kind;
+use crate::rules::Traits;
+
+/// A size of a device.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Size {
+    /// A number.
+    Number(f64),
+    /// A text, which must be the same on both sides.
+    Text(String),
+}
+
+impl std::fmt::Display for Size {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Number(value) => {
+                // Sums such as 0.1 + 0.2 are shown as people write them.
+                let short: f64 = format!("{value:.5e}").parse().unwrap_or(*value);
+                let magnitude = short.abs();
+                if short == 0.0 || (1e-3..1e6).contains(&magnitude) {
+                    write!(f, "{short}")
+                } else {
+                    write!(f, "{short:e}")
+                }
+            }
+            Self::Text(text) => write!(f, "\"{text}\""),
+        }
+    }
+}
+
+/// A sort of device: all that have one model, or all instances of one subcircuit.
+#[derive(Clone, Debug)]
+pub(crate) struct Class {
+    pub(crate) name: String,
+    pub(crate) pins: usize,
+    pub(crate) traits: Traits,
+    /// The names of the pins, if a definition gives them.
+    pub(crate) ports: Option<Vec<String>>,
+    /// Parameters that were given but do not count.
+    pub(crate) ignored: std::collections::BTreeSet<String>,
+}
+
+impl Class {
+    /// What to call a pin in a message.
+    pub(crate) fn pin(&self, pin: usize) -> String {
+        if let Some(name) = self.ports.as_ref().and_then(|ports| ports.get(pin)) {
+            return format!("`{name}`");
+        }
+        let names: &[&str] = match self.traits.kind {
+            Kind::Transistor => &["drain", "gate", "source", "bulk"],
+            Kind::Diode => &["anode", "cathode"],
+            Kind::Bipolar => &["collector", "base", "emitter", "substrate"],
+            _ => &[],
+        };
+        names.get(pin).map_or_else(|| format!("pin {}", pin + 1), |name| (*name).to_owned())
+    }
+
+    /// What a pin is to the comparison. Pins that can be exchanged have the same label.
+    pub(crate) fn label(&self, pin: usize) -> usize {
+        match self.traits.swapped() {
+            Some([first, second]) if pin == second => first,
+            _ => pin,
+        }
+    }
+}
+
+/// One device, or several that were joined.
+#[derive(Clone, Debug)]
+pub(crate) struct Device {
+    /// Its name with those of the instances around it, as in `x1.m2`.
+    pub(crate) name: String,
+    pub(crate) class: usize,
+    pub(crate) nets: Vec<usize>,
+    /// The sizes that count, sorted by name.
+    pub(crate) sizes: Vec<(String, Size)>,
+    /// How many devices of the netlist it stands for.
+    pub(crate) count: usize,
+}
+
+/// A net.
+#[derive(Clone, Debug)]
+pub(crate) struct Net {
+    pub(crate) name: String,
+    /// Whether the circuit has a pin of this name.
+    pub(crate) is_port: bool,
+    /// Whether it has one name everywhere, as those of `.global`.
+    pub(crate) is_global: bool,
+}
+
+/// A circuit without hierarchy.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Circuit {
+    /// The name of the cell, or nothing for the main circuit of a netlist.
+    pub(crate) name: Option<String>,
+    pub(crate) nets: Vec<Net>,
+    pub(crate) classes: Vec<Class>,
+    pub(crate) devices: Vec<Device>,
+    /// How many devices the rules left out, by class.
+    pub(crate) left_out: std::collections::BTreeMap<String, usize>,
+}
+
+impl Circuit {
+    /// How many devices each class has.
+    pub(crate) fn counts(&self) -> Vec<usize> {
+        let mut counts = vec![0; self.classes.len()];
+        self.devices.iter().for_each(|device| counts[device.class] += 1);
+        counts
+    }
+
+    /// Puts the classes of two circuits into one list, so that equal numbers mean equal
+    /// classes. The error names a class that differs.
+    pub(crate) fn align(layout: &mut Self, schematic: &mut Self) -> Result<(), String> {
+        let known: HashMap<(String, usize), usize> = schematic
+            .classes
+            .iter()
+            .enumerate()
+            .map(|(at, class)| ((class.name.clone(), class.pins), at))
+            .collect();
+        let mut classes = std::mem::take(&mut schematic.classes);
+        let mut places = Vec::new();
+        for own in std::mem::take(&mut layout.classes) {
+            let Some(&at) = known.get(&(own.name.clone(), own.pins)) else {
+                places.push((classes.len(), None));
+                classes.push(own);
+                continue;
+            };
+            let other = &mut classes[at];
+            if other.traits != own.traits {
+                return Err(format!(
+                    "`{}` is a {:?} in the layout and a {:?} in the schematic; a rule `.device {}` \
+                     can say what it is",
+                    own.name, own.traits.kind, other.traits.kind, own.name
+                )
+                .to_lowercase());
+            }
+            other.ignored.extend(own.ignored);
+            places.push((at, order(own.ports.as_deref(), other)?));
+        }
+        for device in &mut layout.devices {
+            let (class, order) = &places[device.class];
+            device.class = *class;
+            if let Some(order) = order {
+                device.nets = order.iter().map(|&pin| device.nets[pin]).collect();
+            }
+        }
+        layout.classes.clone_from(&classes);
+        schematic.classes = classes;
+        Ok(())
+    }
+}
+
+/// Which pin of the layout belongs to each pin of `class`, if both know the names of their
+/// pins and have them in another order.
+fn order(own: Option<&[String]>, class: &mut Class) -> Result<Option<Vec<usize>>, String> {
+    let Some(own) = own else { return Ok(None) };
+    let Some(ports) = &class.ports else {
+        class.ports = Some(own.to_vec());
+        return Ok(None);
+    };
+    let place = |port: &String| {
+        own.iter().position(|name| name == port).ok_or_else(|| {
+            format!("`{}` has a pin `{port}` in the schematic and not in the layout", class.name)
+        })
+    };
+    ports.iter().map(place).collect::<Result<Vec<_>, _>>().map(Some)
+}

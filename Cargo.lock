@@ -1156,9 +1156,11 @@ dependencies = [
  "ohmic-base",
  "ohmic-control",
  "ohmic-device",
+ "ohmic-extract",
  "ohmic-gpu",
  "ohmic-ibis",
  "ohmic-liberty",
+ "ohmic-lvs",
  "ohmic-results",
  "ohmic-server",
  "ohmic-session",
@@ -1259,6 +1261,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ohmic-extract"
+version = "0.4.0"
+dependencies = [
+ "flate2",
+ "ohmic-base",
+ "rayon",
+]
+
+[[package]]
 name = "ohmic-gpu"
 version = "0.4.0"
 dependencies = [
@@ -1327,6 +1338,16 @@ name = "ohmic-linalg"
 version = "0.4.0"
 dependencies = [
  "num-complex",
+ "proptest",
+]
+
+[[package]]
+name = "ohmic-lvs"
+version = "0.4.0"
+dependencies = [
+ "ohmic-base",
+ "ohmic-circuit",
+ "ohmic-syntax",
  "proptest",
 ]
 

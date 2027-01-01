@@ -1,0 +1,9 @@
+* The same layout with a mistake: one finger is not connected to the output.
+* Expect: MISMATCH, and the transistor x1 without a partner.
+.option scale=10000u
+.subckt inverter a y vss vdd
+X0 y a vss vss sky130_fd_pr__nfet_01v8 w=65 l=15
+X1 vdd a a_72_10# vdd sky130_fd_pr__pfet_01v8_hvt w=100 l=15
+X2 y a vdd vdd sky130_fd_pr__pfet_01v8_hvt w=100 l=15
+.ends
+.end

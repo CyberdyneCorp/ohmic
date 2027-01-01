@@ -20,6 +20,12 @@ Programs in Rust that use the crates have to change in some places, see [Changed
 - An interface for C and C++: the crate `ohmic-capi` makes a shared and a static library, with `ohmic.h` for C99 and `ohmic.hpp` for C++20. It loads netlists and schematics of KiCad, runs
   analyses and sweeps, gives results without copying their numbers, and runs a circuit step by step beside your program. CMake and pkg-config find it. It is built from source, and has been
   tried on Linux and macOS, not on Windows. See [the guide](docs/library/c.md).
+- `ohmic lvs layout.gds schematic.spice --process sky130` checks that a layout, or the netlist extracted from one, is the circuit of the schematic: devices, connections, pins and sizes, with fingers and strips joined.
+  It names the shorts, opens, sizes and devices that differ, and knows devices of SKY130, GF180MCU and IHP SG13G2. For programs in Rust it is the crate `ohmic-lvs`.
+  See [the guide](docs/guide/lvs.md).
+- `ohmic extract layout.gds --process sky130` finds the devices and wires in a layout in GDSII or OASIS and writes their netlist. It knows SKY130, GF180MCU and IHP SG13G2, and others by a file that says what
+  their layers are. For programs in Rust it is the crate `ohmic-extract`. See [the guide](docs/guide/lvs.md#layouts).
+- An empty `.param`, with which files in CDL begin, is no error.
 - `.stb V1 dec 20 1 100meg` measures the gain of a feedback loop at a voltage source in it, without cutting the loop, with its phase margin, gain margin and whether the circuit is stable. See
   [the guide](docs/guide/analyses.md#loop-gain) and `examples/loop_gain.cir`.
 - For programs in Rust: `ohmic_session::select_from` keeps the saved signals of a table that it takes, and moves its columns. `select` copies them. `ohmic_results::kept_signals` says
