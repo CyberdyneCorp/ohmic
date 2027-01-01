@@ -30,14 +30,15 @@ the whole list.
 
 ## For boards and chips
 
-The lessons do not cover these. Each has a chapter in the guide, with an example from start to end:
+Two short courses take one design each from its beginning to its end:
 
-- [Schematics of KiCad and Xschem](../guide/schematics.md): simulate what you have drawn.
-- [Specifications](../guide/specifications.md): whether a design keeps its limits over temperature, supply and tolerances, and how many of a thousand would.
-- [Open PDKs](../guide/pdk.md): the transistors of SKY130, GF180MCU and IHP SG13G2.
-- [Layouts](../guide/layout.md): the resistors and capacitors of the wires on a chip.
-- [Logic cells](../guide/characterization.md): delays and energy of a cell as a Liberty file.
-- [C and C++](../library/c.md): a simulation inside your own program, as [Python](python.md) does it.
+- [Simulating a board](boards/drawing.md): a regulator, from its schematic in KiCad to its loop gain, its yield, its heat and the chip that it feeds.
+- [Simulating a chip](chips/open-pdk.md): a transistor and a gate of an open process, its corners, the wires of its layout, and a Liberty file for OpenROAD.
+
+The guide has a chapter with all statements for each: [schematics](../guide/schematics.md), [specifications](../guide/specifications.md), [the optimiser](../guide/optimization.md),
+[losses](../guide/losses.md), [IBIS files](../guide/ibis.md), [open PDKs](../guide/pdk.md), [layouts](../guide/layout.md) and [logic cells](../guide/characterization.md).
+
+For a simulation inside your own program there are [Python](python.md), [C and C++](../library/c.md) and [Rust](../library/README.md).
 
 ## How to go on
 

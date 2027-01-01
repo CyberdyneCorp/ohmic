@@ -1071,7 +1071,7 @@ currents. The nodes are collector, base, emitter, substrate and temperature. The
 - **`version`** other than 2.4.0 gives a warning, and the equations stay those of 2.4.0. `flcomp=2.3` or `2.1` on the card selects older
   ones, as the authors define it.
 - **`area`** counts as `m`, with a warning: a card is for one size. `off` and `ic` have no effect and give a warning.
-- **Quantities** such as `@q1[ic]` are not there yet. `i(...)` of a voltage source of 0 V gives a current.
+- **Quantities:** `@q1[ic]`, `@q1[ib]`, `@q1[ie]` and `@q1[is]` are the currents, and `@q1[p]` the power. There are no slopes, such as `gm`.
 
 The example `examples/hicum_speed.cir` shows how the speed of such a transistor depends on its current.
 

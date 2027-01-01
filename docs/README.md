@@ -5,7 +5,7 @@ Markdown and must read well on GitHub too. This file is for writers and is not o
 
 | Folder | Part of the page |
 | --- | --- |
-| [`tutorial`](tutorial/README.md) | Three courses: Learn SPICE, the SPICE language (`spice-language`), and Verilog-A and Verilog-AMS (`verilog-ams`) |
+| [`tutorial`](tutorial/README.md) | Five courses: Learn SPICE, the SPICE language (`spice-language`), Verilog-A and Verilog-AMS (`verilog-ams`), a board (`boards`) and a chip (`chips`) |
 | [`guide`](guide/README.md) | How Ohmic does things |
 | [`library`](library/README.md) | Ohmic inside other programs |
 | `performance.md`, `gpu.md`, `ngspice-examples.md`, `ngspice-manual.md`, `plan.md` | The project |

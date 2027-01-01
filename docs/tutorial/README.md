@@ -1,6 +1,6 @@
 # Tutorial
 
-Three courses teach Ohmic and the languages that it reads. They start from nothing and end with you simulating your
+Five courses teach Ohmic and the languages that it reads. They start from nothing and end with you simulating your
 own circuits, with models that you wrote. You need to know what voltage, current and resistance are, and no more.
 
 ## Where to begin
@@ -9,14 +9,17 @@ own circuits, with models that you wrote. You need to know what voltage, current
 | --- | --- |
 | Are new to circuit simulation | [Learn SPICE](#learn-spice), which teaches circuits and simulation by examples |
 | Want to read and write any netlist | [The SPICE language](#the-spice-language), which goes through the language step by step |
-| Want to write models of your own | [Verilog-A and Verilog-AMS](#verilog-a-and-verilog-ams), after one of the other two |
+| Want to write models of your own | [Verilog-A and Verilog-AMS](#verilog-a-and-verilog-ams), after one of the two above |
+| Design boards | [Simulating a board](#simulating-a-board), after the first lessons of Learn SPICE |
+| Design chips | [Simulating a chip](#simulating-a-chip), after the first lessons of Learn SPICE |
 
 To see first where this leads, play with the [timer 555](verilog-ams/timer-555.md), the
 [op-amp 741](verilog-ams/opamp-741.md), the [converter](verilog-ams/sar-adc.md), the [PLL](verilog-ams/pll.md) and the
 [buck converter](verilog-ams/buck-converter.md): these lessons have sliders.
 
 The two courses about SPICE can be read in either order. Learn SPICE is the easier start. Verilog-A builds on them:
-its modules are placed in a netlist. Verilog-AMS is the larger language around Verilog-A, so it comes last.
+its modules are placed in a netlist. Verilog-AMS is the larger language around Verilog-A, so it comes after it. The two courses about boards and
+chips are short, and go through one design each.
 
 ## How a lesson works
 

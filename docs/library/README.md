@@ -18,7 +18,7 @@ ohmic-results = "0.3"
 ```
 
 They need Rust 1.88 or later, and neither a C compiler nor other libraries. The interface is young and may change
-from 0.1 to 0.2. Use the same version of every crate: they are published together. For changes that no version has yet, name the repository with
+from one version to the next, as from 0.3 to 0.4. Use the same version of every crate: they are published together. For changes that no version has yet, name the repository with
 `git = "https://github.com/CyberdyneCorp/ohmic"` and a commit with `rev = "..."`, the same one for each crate.
 
 Simulations are many times slower in a debug build. Use `cargo run --release` for anything but small circuits.
@@ -102,5 +102,5 @@ results of this version.
 - The [package for Python](python.md) and the [library for C and C++](c.md) have to be built from source. [Other languages](other-languages.md) start the program,
   use the server, or call the functions of C.
 - There is no builder for circuits. A program that makes circuits writes netlist text, as with `format!`.
-- One simulation in the time domain runs on one thread, except for parts of `.pss` and `.hb`. Several cores help with
-  [sweeps](sweeps.md).
+- One simulation in the time domain runs on one thread, except for parts of `.pss` and `.hb`, and circuits in which at least 200 transistors of BSIM or HiSIM are
+  at work. Several cores help most with [sweeps](sweeps.md).
