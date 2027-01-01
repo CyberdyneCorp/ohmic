@@ -21,12 +21,23 @@ others wrote.
 ## What Ohmic does not have
 
 - Transmission lines from measured S-parameters. [Tables over the frequency](../guide/dialects.md#lines-from-tables) work.
-- MOSFET models other than levels 1 to 3, 6 and 9, BSIM3, BSIM4 and power MOSFETs, except as Verilog-A.
-- Drawings of other programs, such as `.asc` of LTspice. Export the netlist there.
+- Some transistor models. The [netlist reference](../guide/netlist.md) names those that are there; others need their source in Verilog-A.
+- Drawings of other programs, such as `.asc` of LTspice. Export the netlist there. [Schematics of KiCad](../guide/schematics.md#kicad) open as they are.
 - Encrypted models of vendors.
 
 The [plan](../plan.md) tells what may come, and [differences from ngspice](../guide/differences-from-ngspice.md) has
 the whole list.
+
+## For boards and chips
+
+The lessons do not cover these. Each has a chapter in the guide, with an example from start to end:
+
+- [Schematics of KiCad and Xschem](../guide/schematics.md): simulate what you have drawn.
+- [Specifications](../guide/specifications.md): whether a design keeps its limits over temperature, supply and tolerances, and how many of a thousand would.
+- [Open PDKs](../guide/pdk.md): the transistors of SKY130, GF180MCU and IHP SG13G2.
+- [Layouts](../guide/layout.md): the resistors and capacitors of the wires on a chip.
+- [Logic cells](../guide/characterization.md): delays and energy of a cell as a Liberty file.
+- [C and C++](../library/c.md): a simulation inside your own program, as [Python](python.md) does it.
 
 ## How to go on
 
