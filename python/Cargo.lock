@@ -308,6 +308,7 @@ dependencies = [
  "ohmic-circuit",
  "ohmic-device",
  "ohmic-engine",
+ "ohmic-linalg",
  "ohmic-measure",
  "ohmic-results",
  "ohmic-rf",

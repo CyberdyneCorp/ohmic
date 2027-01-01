@@ -1,6 +1,6 @@
 //! The function `verify` and the classes of its answer.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use ohmic_base::{CancelToken, SimResult};
 use ohmic_session::LoadContext;
@@ -171,9 +171,25 @@ pub(crate) fn verify(
     jobs: usize,
     progress: Option<Py<PyAny>>,
 ) -> PyResult<Report> {
+    let verification = load(py, &path, dialect, seed)?;
+    let condition = match condition {
+        Some(0) => return Err(PyValueError::new_err("conditions count from 1")),
+        other => other.map(|number| number - 1),
+    };
+    let selection = Selection { condition, sample };
+    run(py, &verification, selection, jobs, progress.as_ref())
+}
+
+/// Reads a specification and its netlist. Errors are exceptions, and warnings are warnings.
+pub(crate) fn load(
+    py: Python<'_>,
+    path: &Path,
+    dialect: Option<&str>,
+    seed: Option<u64>,
+) -> PyResult<Verification> {
     let cancel = CancelToken::default();
-    let read = task::run(py, &cancel, || Specification::open(&path))?;
-    let read = read.map_err(|error| unreadable(&path, &error))?;
+    let read = task::run(py, &cancel, || Specification::open(path))?;
+    let read = read.map_err(|error| unreadable(path, &error))?;
     let mut specification =
         read.map_err(|found| netlist_error(Diagnostic::all(&found.diagnostics, &found.sources)))?;
     if seed.is_some() {
@@ -188,12 +204,7 @@ pub(crate) fn verify(
     let found = Diagnostic::all(&found.diagnostics, &found.sources);
     let Some(verification) = verification else { return Err(netlist_error(found)) };
     found.iter().try_for_each(|diagnostic| diagnostic.warn(py))?;
-    let condition = match condition {
-        Some(0) => return Err(PyValueError::new_err("conditions count from 1")),
-        other => other.map(|number| number - 1),
-    };
-    let selection = Selection { condition, sample };
-    run(py, &verification, selection, jobs, progress.as_ref())
+    Ok(verification)
 }
 
 fn run(
@@ -233,6 +244,15 @@ fn run(
         let warn = if warning.is_failure() { warn_failure } else { warn_simulation };
         warn(py, &warning.to_string())?;
     }
+    answer(py, verification, &report)
+}
+
+/// The report for Python.
+pub(crate) fn answer(
+    py: Python<'_>,
+    verification: &Verification,
+    report: &ohmic_session::verify::Report,
+) -> PyResult<Report> {
     let conditions = verification.conditions().iter().enumerate().map(|(at, condition)| {
         let values = PyDict::new(py);
         condition.variation.values().try_for_each(|(name, value)| values.set_item(name, value))?;

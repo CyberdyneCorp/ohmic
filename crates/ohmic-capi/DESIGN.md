@@ -89,5 +89,5 @@ C cannot promise much, so each promise that is needed is in the header under "Wh
 
 - **No generator for the header**, such as cbindgen: it would be a new dependency, and a header is a document that people read.
 - **No reduction of the checks in release builds.** A lookup takes less than a microsecond, and no loop over points needs one.
-- **Left out**, though the Python package has it: `verify`, value change dumps and the vectors of Verilog modules. Nobody has asked for them.
+- **Left out**, though the Python package has it: `verify`, `optimize`, value change dumps and the vectors of Verilog modules. Nobody has asked for them.
 - **The code for requests, sweeps and messages resembles that of the Python package**, but does not share it, because there it works with objects of Python.
