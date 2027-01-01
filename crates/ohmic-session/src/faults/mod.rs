@@ -189,26 +189,66 @@ impl<'a> Plan<'a> {
         Ok(Self { verification, conditions: conditions.collect(), has_ratings, planned })
     }
 
-    const fn total(&self) -> usize {
-        (self.planned.faults.len() + 1) * self.conditions.len()
+    /// The simulations of a fault under each condition. An open pin has two: how it leaks is not
+    /// known.
+    fn variants(fault: Option<&Fault>) -> Vec<Option<PartChange>> {
+        let Some(change) = fault.map(|fault| fault.change.clone()) else { return vec![None] };
+        match change.change {
+            Change::Open { pin, ohms, .. } => {
+                let leaking = Change::Open { pin, ohms, to_ground: true };
+                let leaking = PartChange { element: change.element.clone(), change: leaking };
+                vec![Some(change), Some(leaking)]
+            }
+            _ => vec![Some(change)],
+        }
     }
 
-    /// The netlist without a fault under all conditions, and then with one after the other.
+    /// The netlist without a fault, and then with one after the other.
+    fn cases(&self) -> impl Iterator<Item = Option<&Fault>> {
+        std::iter::once(None).chain(self.planned.faults.iter().map(Some))
+    }
+
+    fn total(&self) -> usize {
+        self.cases().map(|fault| Self::variants(fault).len()).sum::<usize>() * self.conditions.len()
+    }
+
+    /// Every case under all conditions.
     fn points(&self) -> Vec<Variation> {
-        let mut points = Vec::with_capacity(self.total());
-        for fault in std::iter::once(None).chain(self.planned.faults.iter().map(Some)) {
-            points.extend(self.conditions.iter().map(|(condition, _)| {
+        let mut points = Vec::new();
+        for fault in self.cases() {
+            let variants = Self::variants(fault);
+            for (condition, _) in &self.conditions {
                 let point = self.verification.point(*condition, None);
-                match fault.map(|fault| &fault.change) {
-                    None => point,
+                points.extend(variants.iter().map(|change| match change {
+                    None => point.clone(),
                     Some(PartChange { element, change: Change::Value(factor) }) => {
                         point.scaled(element, *factor)
                     }
-                    Some(change) => Variation { parts: vec![change.clone()], ..point },
-                }
-            }));
+                    Some(change) => Variation { parts: vec![change.clone()], ..point.clone() },
+                }));
+            }
         }
         points
+    }
+
+    /// What the cases do whose simulations are all there, from the results of all points so far.
+    fn join(&self, found: Vec<Consequence>) -> Vec<Consequence> {
+        let mut found = found.into_iter();
+        let mut finished = Vec::new();
+        for fault in self.cases() {
+            let has_two = Self::variants(fault).len() == 2;
+            let mut whole = Consequence::default();
+            for (condition, _) in &self.conditions {
+                let Some(mut result) = found.next() else { return finished };
+                if has_two {
+                    let Some(leaking) = found.next() else { return finished };
+                    result = result.or_leaking(leaking, *condition);
+                }
+                whole.absorb(result);
+            }
+            finished.push(whole);
+        }
+        finished
     }
 }
 
@@ -239,21 +279,23 @@ impl Verification {
             only_named: !plan.has_ratings,
             ..BatchSettings::new(settings.cancel)
         };
-        let mut finished: Vec<Consequence> = Vec::new();
-        let mut present = Consequence::default();
-        let mut simulations = 0;
+        let mut conditions = plan.cases().flat_map(|fault| {
+            let count = Plan::variants(fault).len();
+            plan.conditions.iter().flat_map(move |own| std::iter::repeat_n(own, count))
+        });
+        let mut found: Vec<Consequence> = Vec::new();
         let result = self.session.run_points(&plan.points(), &batch, |outcome: PointOutcome| {
             if matches!(outcome.failure(), Some(SimError::Cancelled)) {
                 return Err(SimError::Cancelled);
             }
-            let (condition, limits) = &plan.conditions[simulations % plan.conditions.len()];
-            present.add(&self.requirements, limits, *condition, &outcome);
-            simulations += 1;
-            if simulations % plan.conditions.len() == 0 {
-                finished.push(std::mem::take(&mut present));
+            if let Some((condition, limits)) = conditions.next() {
+                found.push(Consequence::of(&self.requirements, limits, *condition, &outcome));
             }
             Ok(())
         });
+        drop(conditions);
+        let simulations = found.len();
+        let finished = plan.join(found);
         let interrupted = match result {
             Err(SimError::Cancelled) if !finished.is_empty() => true,
             other => other.map(|()| false)?,

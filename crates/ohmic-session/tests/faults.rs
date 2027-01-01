@@ -107,9 +107,18 @@ fn faults_are_the_same_as_changes_by_hand() {
     ];
     for (fault, before, after) in changes {
         assert_eq!(PARTS.matches(before).count(), 1, "{before}");
-        let by_hand = ready(&PARTS.replace(before, after), limit);
-        let found = by_hand.run(VerifySettings::new(&CancelToken::default())).unwrap();
-        let expected = found.limits[0].worst().unwrap().finding.value().unwrap();
+        let value_of = |changed: &str| {
+            let by_hand = ready(&PARTS.replace(before, changed), limit);
+            let found = by_hand.run(VerifySettings::new(&CancelToken::default())).unwrap();
+            found.limits[0].worst().unwrap().finding.value().unwrap()
+        };
+        let mut expected = value_of(after);
+        // An open pin may leak to ground as well, and the worse result counts.
+        if let Some((rest, ends)) = after.split_once("\nRz ")
+            && let Some((a, b)) = ends.strip_suffix(" 1g").and_then(|ends| ends.split_once(' '))
+        {
+            expected = expected.min(value_of(&format!("{rest}\nRz {a} 0 1g\nRy {b} 0 1g")));
+        }
         if of(&report, fault).consequence.outcome() == Outcome::Unknown {
             panic!("{fault}: {:?}", of(&report, fault).consequence);
         }
@@ -175,6 +184,20 @@ fn a_node_that_nothing_holds_is_not_known_and_no_pass() {
 }
 
 #[test]
+fn what_only_leakage_keeps_going_is_not_known() {
+    // Without R3 a current of some nA through the open pin would still turn the transistor on, and
+    // the loop would keep the output right.
+    let netlist = "V1 in 0 10\nR3 in g 1k\nM1 in g out 0 mm\nRL out 0 100\nV2 ref 0 2\n\
+                   G1 g 0 value={max(0, v(out)-v(ref))}\n\
+                   .model mm nmos(vto=1 kp=1)\n.op\n.meas op level find v(out)";
+    let report = faults(&ready(netlist, ".limit level min=1.5 max=2.5"));
+    assert_eq!(report.nominal.outcome(), Outcome::Kept);
+    let found = &of(&report, "r3 open").consequence;
+    assert_eq!(found.outcome(), Outcome::Unknown, "{found:?}");
+    assert!(found.unknown[0].1.contains("leakage"));
+}
+
+#[test]
 fn a_fault_without_a_solution_is_not_known() {
     // The square root of a negative number.
     let netlist = "V1 in 0 1\nR1 in a 1k\nR2 a 0 1k\nV2 b 0 1\nR3 b 0 1k\nI1 a 0 dc 0.1m\n\
@@ -210,7 +233,8 @@ fn the_worst_condition_counts_and_threads_change_nothing() {
     let cancel = CancelToken::default();
     let run = |jobs| verification.faults(FaultSettings { jobs, ..FaultSettings::new(&cancel) });
     let report = run(1).unwrap();
-    assert_eq!(report.simulations, 5 * 3);
+    // The netlist, and two simulations for each open part, under three conditions.
+    assert_eq!(report.simulations, (1 + 2 * 3) * 3);
     let missed = &of(&report, "r1 short").consequence.missed[0];
     assert_eq!(missed.condition, 2);
     assert!((missed.size - 2.0).abs() < 1e-3);
@@ -238,7 +262,7 @@ fn what_was_finished_before_cancelling_counts() {
         verification.faults(settings)
     };
     let report = run(6).unwrap();
-    assert!(report.interrupted && report.faults.len() == 5 && report.planned > 5);
+    assert!(report.interrupted && report.faults.len() == 3 && report.planned > 3);
     let cancel = CancelToken::default();
     cancel.cancel();
     let result = verification.faults(FaultSettings::new(&cancel));

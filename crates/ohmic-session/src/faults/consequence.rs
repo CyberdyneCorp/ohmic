@@ -99,31 +99,58 @@ impl Consequence {
         class(self).cmp(&class(other)).then(self.size().total_cmp(&other.size()))
     }
 
-    /// Adds the results under one condition.
-    pub(super) fn add(
-        &mut self,
+    /// The results under one condition.
+    pub(super) fn of(
         requirements: &[Requirement],
         limits: &[usize],
         condition: usize,
         outcome: &PointOutcome,
-    ) {
+    ) -> Self {
+        let mut found = Self::default();
         let judged = Judged::new(requirements, limits, condition, outcome);
         if let Some(reason) = judged.failure.or_else(|| loose(outcome)) {
-            self.unknown.push((condition, reason));
-            return;
+            found.unknown.push((condition, reason));
+            return found;
         }
         for (requirement, finding) in judged.findings {
             if !finding.holds() {
                 let size = miss(&requirements[requirement], &finding);
-                self.miss(Missed { requirement, condition, finding, size });
+                found.miss(Missed { requirement, condition, finding, size });
             }
         }
         for table in outcome.analyses.iter().flat_map(|run| &run.tables) {
             if table.info.analysis == RATINGS {
-                self.rate(table, condition);
+                found.rate(table, condition);
             }
         }
+        found
+    }
+
+    /// Joins the results of an open pin that leaks to where it was with those of one that leaks to
+    /// ground. If only one of them keeps all limits, the leakage decides, and nobody knows it.
+    pub(super) fn or_leaking(self, other: Self, condition: usize) -> Self {
+        let has_results = self.unknown.is_empty() && other.unknown.is_empty();
+        if has_results && self.missed.is_empty() == other.missed.is_empty() {
+            let mut both = self;
+            both.absorb(other);
+            return both;
+        }
+        let reason = "the leakage of the open pin decides whether the limits hold".to_owned();
+        let unknown = self.unknown.into_iter().chain(other.unknown).next();
+        Self { unknown: vec![unknown.unwrap_or((condition, reason))], ..Self::default() }
+    }
+
+    /// Adds the results under another condition, and keeps the worst ones.
+    pub(super) fn absorb(&mut self, other: Self) {
+        other.missed.into_iter().for_each(|missed| self.miss(missed));
+        other.overloads.into_iter().for_each(|over| self.overload(over));
         self.overloads.sort_by(|a, b| b.usage.total_cmp(&a.usage));
+        self.unknown.extend(other.unknown);
+        for name in other.unchecked {
+            if !self.unchecked.contains(&name) {
+                self.unchecked.push(name);
+            }
+        }
     }
 
     /// Keeps the worst condition of each limit.

@@ -174,7 +174,7 @@ impl FaultRules {
         // The same current flows through both pins, so one of them is enough.
         for &pin in pins.iter().take(if has_two { 1 } else { pins.len() }) {
             let name = (!has_two).then(|| part.pins[pin].name.clone());
-            push(FaultKind::Open(name), Change::Open { pin, ohms: self.open });
+            push(FaultKind::Open(name), Change::Open { pin, ohms: self.open, to_ground: false });
         }
         for (place, &first) in pins.iter().enumerate() {
             for &second in &pins[place + 1..] {

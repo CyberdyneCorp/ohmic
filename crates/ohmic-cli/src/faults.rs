@@ -14,7 +14,6 @@ use crate::commands::counted;
 use crate::console::Console;
 use crate::failure::Failure;
 use crate::json::Json;
-use crate::text::bare;
 use crate::verify_files::{condition_cells, conditions, digits, line, number, value_names};
 use crate::verify_text::{colored, place, table};
 use crate::what_if::{Answer, WhatIfArgs, listed, status, watched};
@@ -62,7 +61,13 @@ const fn word(outcome: Outcome) -> &'static str {
 
 /// How far something is beyond its limit, as a part of it.
 fn size(size: f64) -> String {
-    if size.is_infinite() { "-".to_owned() } else { format!("{:.3} %", 100.0 * size) }
+    if size.is_infinite() { "-".to_owned() } else { share(100.0 * size) }
+}
+
+/// Percents with no more digits than such a comparison is worth.
+fn share(percent: f64) -> String {
+    let digits = if percent.abs() < 10.0 { 2 } else { 0 };
+    format!("{percent:.digits$} %")
 }
 
 fn missed_row(verification: &Verification, missed: &Missed) -> [String; 4] {
@@ -79,8 +84,7 @@ fn missed_row(verification: &Verification, missed: &Missed) -> [String; 4] {
 
 fn overload_row(verification: &Verification, over: &Overload) -> [String; 4] {
     let Overload { device, rating, condition, usage, allowed } = over;
-    let what =
-        format!("{device} uses {} % of {rating}, allowed {} %", bare(*usage), bare(*allowed));
+    let what = format!("{device} uses {} of {rating}, allowed {}", share(*usage), share(*allowed));
     let place = place(verification, *condition, None);
     [word(Outcome::Overloaded).to_owned(), what, size(usage / allowed - 1.0), place]
 }
@@ -130,7 +134,7 @@ fn text(verification: &Verification, report: &FaultReport) -> String {
         }
     }
     out.push_str(&notes(report));
-    out.push_str(&colored(&conclusion(verification, report)));
+    out.push_str(&colored(&conclusion(report)));
     out
 }
 
@@ -161,35 +165,29 @@ fn notes(report: &FaultReport) -> String {
     out
 }
 
-fn conclusion(verification: &Verification, report: &FaultReport) -> String {
+fn conclusion(report: &FaultReport) -> String {
     let simulations = counted(report.simulations, "simulation");
     let faults = counted(report.faults.len(), "fault");
     let of = if report.interrupted { format!(" of {}", report.planned) } else { String::new() };
-    let counts = [
-        (Outcome::Missed, "miss a limit"),
-        (Outcome::Overloaded, "only exceed a rating"),
-        (Outcome::Unknown, "are not known"),
-    ];
-    let counts = counts.map(|(outcome, what)| (report.count(outcome), what));
-    let found: Vec<String> = counts
-        .iter()
-        .filter(|(count, _)| *count > 0)
-        .map(|(count, what)| format!("{count} {what}"))
-        .collect();
     if report.is_good() {
         return format!("\npass: {faults}{of} break nothing, after {simulations}\n");
     }
-    let nominal = report.nominal.outcome();
-    let mut out = String::from("\n");
-    if nominal != Outcome::Kept {
-        let what = if verification.requirements().is_empty() { "a rating" } else { "a limit" };
-        let _ = match nominal {
-            Outcome::Unknown => writeln!(out, "MISSED: there is no result without a fault either"),
-            _ => writeln!(out, "MISSED: the circuit breaks {what} or a rating without any fault"),
-        };
-    }
-    let found = if found.is_empty() { "none breaks anything".to_owned() } else { found.join(", ") };
-    let _ = writeln!(out, "MISSED: of {faults}{of}, {found}; after {simulations}");
+    let count = |outcome| report.count(outcome);
+    let mut out = match report.nominal.outcome() {
+        Outcome::Kept => String::new(),
+        Outcome::Unknown => "\nMISSED: there is no result without a fault either\n".to_owned(),
+        _ => "\nMISSED: the circuit is beyond a limit or a rating without any fault\n".to_owned(),
+    };
+    let word = if count(Outcome::Kept) == report.faults.len() { "pass" } else { "MISSED" };
+    let _ = writeln!(
+        out,
+        "\n{word}: {faults}{of} after {simulations}: {} beyond a limit, {} only beyond a rating, \
+         {} not known, {} without a trace",
+        count(Outcome::Missed),
+        count(Outcome::Overloaded),
+        count(Outcome::Unknown),
+        count(Outcome::Kept),
+    );
     out
 }
 

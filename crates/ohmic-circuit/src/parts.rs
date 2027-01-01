@@ -16,6 +16,7 @@ use crate::link::Link;
 /// What ends the names of the resistances that faults add. No name in a netlist has parentheses,
 /// and the heat of a resistance with a name of its own does not count as that of the part.
 const OPEN: &str = "(open)";
+const LEAK: &str = "(leak)";
 const SHORT: &str = "(short)";
 
 /// The places of these pins in the statement of a transistor.
@@ -32,6 +33,9 @@ pub enum Change {
         pin: usize,
         /// The resistance.
         ohms: f64,
+        /// Whether the pin and its node each have the resistance to ground, and none is between
+        /// them. What depends on this depends on leakage.
+        to_ground: bool,
     },
     /// So many ohms are between two pins.
     Short {
@@ -81,9 +85,13 @@ pub struct Part {
 /// A pin that is open.
 #[derive(Clone, Debug, PartialEq)]
 pub struct OpenPin {
+    /// The full name of the element.
+    pub element: String,
     /// The nodes that the netlist names for all pins of the element. Each may have lost what held
     /// it.
     pub nodes: Vec<Unknown>,
+    /// The node that the netlist names for the open pin.
+    pub outer: Unknown,
     /// What is left of the element.
     pub inner: Unknown,
     /// The resistance between them.
@@ -237,8 +245,20 @@ impl Parts {
         self.list.take().unwrap_or_default().into_iter().map(part).collect()
     }
 
-    pub(crate) const fn open(&mut self) -> Option<OpenPin> {
-        self.open.take()
+    /// The open pin. Of the nodes around it, those between capacitors do not count: nothing depends
+    /// on their voltage. `is_all` tells that there are no elements beside `specs`.
+    pub(crate) fn open(&mut self, specs: &[ElementSpec], is_all: bool) -> Option<OpenPin> {
+        let mut open = self.open.take()?;
+        if !is_all {
+            return Some(open);
+        }
+        let depends = |spec: &ElementSpec, node: &Unknown| {
+            !matches!(spec.kind, ElementKind::Capacitor { .. }) && reads(spec, *node)
+        };
+        let others = specs.iter().filter(|spec| !is_fault(&spec.name) && spec.name != open.element);
+        let others: Vec<_> = others.collect();
+        open.nodes.retain(|node| others.iter().any(|spec| depends(spec, node)));
+        Some(open)
     }
 }
 
@@ -256,23 +276,29 @@ impl Elaborator {
             listed.pins.push((pin_name(letter, pin), node));
         }
         let cut = parts.take(|change| match change {
-            Change::Open { pin: own, ohms } if own == pin => Some(ohms),
+            Change::Open { pin: own, ohms, to_ground } if own == pin => Some((ohms, to_ground)),
             _ => None,
         });
         let name = parts.present.name.clone();
         let outer = node;
-        let node = cut.map_or(node, |ohms| {
+        let node = cut.map_or(node, |(ohms, to_ground)| {
             let inner = self.layout.internal_node(&name, "open");
             self.layout.start_like(inner, node);
             self.parts.present.cut = Some(Cut { pin, outer: node, inner });
             // A capacitor held nothing before either.
-            self.parts.open = (letter != 'c').then(|| OpenPin {
+            self.parts.open = (letter != 'c' && !to_ground).then(|| OpenPin {
+                element: name.clone(),
                 nodes: self.parts.present.pins.clone(),
+                outer: node,
                 inner,
                 ohms,
                 controls: controls(letter, pin),
             });
-            self.fault(&name, OPEN, [node, inner], (ohms, span));
+            if to_ground {
+                self.fault(&name, LEAK, [node, Unknown::GROUND], (ohms, span));
+            }
+            let end = if to_ground { Unknown::GROUND } else { node };
+            self.fault(&name, OPEN, [end, inner], (ohms, span));
             inner
         });
         if self.parts.present.cut.is_some()
@@ -351,7 +377,26 @@ impl Elaborator {
     }
 }
 
+/// Whether an element is at a node, or computes something from its voltage.
+fn reads(spec: &ElementSpec, node: Unknown) -> bool {
+    let controls = match &spec.kind {
+        ElementKind::Vcvs { control, .. }
+        | ElementKind::Vccs { control, .. }
+        | ElementKind::VoltageSwitch { control } => control.contains(&node),
+        ElementKind::BehavioralVoltage(input)
+        | ElementKind::BehavioralCurrent(input)
+        | ElementKind::BehavioralCharge(input)
+        | ElementKind::BehavioralFlux(input)
+        | ElementKind::Derivative(input)
+        | ElementKind::Integral { input, .. }
+        | ElementKind::Response { input, .. }
+        | ElementKind::Laplace { input, .. } => input.unknowns().contains(&node),
+        _ => false,
+    };
+    controls || spec.terminals.contains(&node)
+}
+
 /// Whether an element is the resistance of a fault.
 pub(crate) fn is_fault(name: &str) -> bool {
-    name.ends_with(OPEN) || name.ends_with(SHORT)
+    [OPEN, LEAK, SHORT].iter().any(|end| name.ends_with(end))
 }

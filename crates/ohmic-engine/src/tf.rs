@@ -73,11 +73,14 @@ pub(crate) fn run(
     run.sink.end()
 }
 
-/// What one ampere into each of these nodes would do to its voltage at the operating point, in ohms.
-/// Only the DC equations count, so a node that only capacitors hold has more than any resistor.
-pub fn resistances(
+/// How much of one ampere into each of these `nodes` flows from one of the `ends` to the other over
+/// so many `ohms`, at the operating point and for DC. All of it does if nothing else holds the node,
+/// whatever amplifiers make of its voltage.
+pub fn shares_between(
     circuit: &Circuit,
     nodes: &[Unknown],
+    ends: [Unknown; 2],
+    ohms: f64,
     observer: &mut dyn Observer,
     cancel: &CancelToken,
 ) -> SimResult<Vec<f64>> {
@@ -90,7 +93,8 @@ pub fn resistances(
         let mut response = vec![Complex64::ZERO; circuit.topology.unknowns.len()];
         response[node.index()] = Complex64::ONE;
         solver.solve(&mut response[1..]);
-        response[node.index()].re
+        let [from, to] = ends.map(|end| response[end.index()].re);
+        (from - to) / ohms
     };
     Ok(nodes.iter().map(of_node).collect())
 }

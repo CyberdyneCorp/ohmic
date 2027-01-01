@@ -864,18 +864,20 @@ impl Session {
         let open = self.deck.changeable.open_pin.as_ref()?;
         let circuit = &self.deck.circuit;
         let nodes = [&[open.inner], &open.nodes[..]].concat();
-        let found = ohmic_engine::resistances(circuit, &nodes, &mut ohmic_results::Silent, cancel);
+        let ends = [open.inner, open.outer];
+        let silent = &mut ohmic_results::Silent;
+        let found = ohmic_engine::shares_between(circuit, &nodes, ends, open.ohms, silent, cancel);
         let found = match found {
             Ok(found) => found,
             Err(error) => return Some(format!("whether a node floats is not known: {error}")),
         };
-        // With nothing else there, it would be the whole resistance or more.
-        let is_loose = |ohms: f64| ohms.abs() >= open.ohms / 2.0;
+        // An amplifier can drive more than that through the open pin, but hardly just as much.
+        let is_loose = |share: f64| (share.abs() - 1.0).abs() < 0.5;
         let (inner, outer) = found.split_first()?;
         if open.controls && is_loose(*inner) {
             return Some("the open pin floats, and the part depends on its voltage".to_owned());
         }
-        let (_, node) = outer.iter().zip(&open.nodes).find(|(ohms, _)| is_loose(**ohms))?;
+        let (_, node) = outer.iter().zip(&open.nodes).find(|(share, _)| is_loose(**share))?;
         let name = circuit.topology.unknowns.get(node.index()).map(|node| node.name.as_str());
         Some(format!("nothing holds the node `{}` any more", name.unwrap_or_default()))
     }

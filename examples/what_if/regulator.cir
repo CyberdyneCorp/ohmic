@@ -1,0 +1,28 @@
+Linear regulator for a chip with 3.3 V
+* The supply of a board: what happens if its parts are not exact, or if one of them fails?
+* Run:  ohmic rank examples/what_if/regulator.spec
+*       ohmic faults examples/what_if/regulator.spec
+.include "regulator.lib"
+.param vin=12 iload=0.3
+V1  in   0    {vin}
+C2  in   0    10u
+R3  in   gate 1k
+M1  in   gate out NF60
+* The reference varies by 1 %, and the temperature adds up to 15 mV.
+XU1 gate 0    ref VR25 VREF={2.495 + agauss(0, 25m, 3) + aunif(0, 15m)}
+R1  out  ref  3.24k
+R2  ref  0    10k
+C1  out  esr  47u
+R4  esr  0    0.2
+* The chip, which cannot draw anything without a voltage. It takes 200 mA more for a while.
+B1  out  0    i='(iload + v(more))*min(max(v(out), 0), 1)'
+V2  more 0    pulse(0 0.2 0.5m 1u 1u 0.5m 10m)
+* 80 % of every rating may be used.
+.ratings derate=0.8
+.op
+.tran 1u 1.5m
+.meas op level find v(out)
+.meas op current find i(v1)
+.meas tran dip min v(out) from=0.5m to=1m
+.meas tran peak max v(out) from=1m to=1.5m
+.end

@@ -393,13 +393,18 @@ fn finished_elements(elaborator: &mut Elaborator) -> (Vec<ElementSpec>, Vec<Vec<
     drafts.into_iter().map(|draft| (draft.spec, draft.ports)).unzip()
 }
 
-fn changeable(elaborator: &mut Elaborator, layout: &CircuitLayout) -> Changeable {
+fn changeable(
+    elaborator: &mut Elaborator,
+    specs: &[ElementSpec],
+    layout: &CircuitLayout,
+) -> Changeable {
     let digital = &elaborator.digital;
     let name = |node| layout.name(node).to_owned();
+    let is_all = elaborator.lines.is_empty() && elaborator.code_drafts.is_empty();
     Changeable {
         parts: elaborator.parts.finish(name, |node| digital.contains_key(&node)),
         drawn: std::mem::take(&mut elaborator.scopes.drawn),
-        open_pin: elaborator.parts.open(),
+        open_pin: elaborator.parts.open(specs, is_all),
     }
 }
 
@@ -419,7 +424,7 @@ fn build(
     let ratings = ratings(elaborator, &mut specs);
     let wanted = elaborator.requests.losses.map(|window| losses::Wanted::new(window, elaborator));
     let mut layout = std::mem::take(&mut elaborator.layout);
-    let changeable = changeable(elaborator, &layout);
+    let changeable = changeable(elaborator, &specs, &layout);
     let is_detached = elaborator.scopes.context.terminal_currents || wanted.is_some();
     let without_devices = is_detached.then(|| layout.clone());
     let options = options(elaborator);
