@@ -2,7 +2,7 @@ use std::sync::{Arc, Mutex};
 
 use ohmic_base::MatrixSlot;
 use ohmic_device::{
-    Batch, CircuitLayout, DeviceModel, EvalContext, Layout, Options, Ratings, Stamps,
+    Batch, CircuitLayout, DeviceModel, EvalContext, Layout, Options, Ratings, Record, Sink, Stamps,
 };
 
 use super::*;
@@ -228,4 +228,63 @@ fn a_time_step_that_runs_away_is_given_up_early() {
     assert_eq!(iterations(None), 60);
     let step = ChargeTerm { rate: 1.0, share: 1.0, history: &history, accepted: &[] };
     assert_eq!(iterations(Some(step)), 20);
+}
+
+/// A slow device that counts how often it is evaluated.
+#[derive(Clone)]
+struct Sleeper {
+    node: Unknown,
+    slot: MatrixSlot,
+    count: Arc<Mutex<u32>>,
+}
+
+impl Sleeper {
+    fn contribute(&self, cx: &EvalContext<'_>, out: &mut impl Sink) {
+        *self.count.lock().unwrap() += 1;
+        out.add_f(self.node, cx.at(self.node));
+        out.add_g(self.slot, 1.0);
+    }
+}
+
+impl DeviceModel for Sleeper {
+    fn name(&self) -> &str {
+        "sleeper"
+    }
+    fn eval(&self, cx: &EvalContext<'_>, out: &mut Stamps<'_>) {
+        self.contribute(cx, out);
+    }
+    fn record(&self, cx: &EvalContext<'_>, record: &mut Record) {
+        self.contribute(cx, record);
+    }
+    fn is_slow(&self) -> bool {
+        true
+    }
+    fn can_rest(&self) -> bool {
+        true
+    }
+}
+
+/// What resting devices leave out must not be what keeps the others from a solution.
+#[test]
+fn nothing_rests_in_a_time_step_that_takes_many_iterations() {
+    let mut layout = CircuitLayout::new();
+    let [bad, good] = ["a", "b"].map(|name| layout.node(name));
+    let runaway = Runaway { node: bad, slot: layout.entry(bad, bad) };
+    let count = Arc::new(Mutex::new(0));
+    let sleeper = Sleeper { node: good, slot: layout.entry(good, good), count: Arc::clone(&count) };
+    let circuit = Circuit {
+        topology: layout.finish(),
+        batches: vec![Box::new(Batch(vec![runaway])), Box::new(Batch(vec![sleeper; 64]))],
+        ..circuit()
+    };
+    let cancel = CancelToken::default();
+    let search = Search::new(&circuit, false, &cancel);
+    let history = vec![0.0; circuit.topology.unknowns.len()];
+    let step = ChargeTerm { rate: 1.0, share: 1.0, history: &history, accepted: &[] };
+    let problem = Problem { charge: Some(step), ..Problem::at_rest(search.conditions, &[]) };
+    let mut newton = Newton::new(&circuit).unwrap();
+    newton.evaluation.begin_steps();
+    assert!(newton.solve(&circuit, &problem, Start::Cold, 60, &cancel).is_err());
+    // Twice to begin with, and in the last ten of twenty iterations.
+    assert_eq!(*count.lock().unwrap(), 64 * 12);
 }

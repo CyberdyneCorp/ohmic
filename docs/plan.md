@@ -408,7 +408,7 @@ OpenROAD builds digital chips, and Ohmic simulates. It is connected to them and 
 3. **Parasitics from the layout, and speed on large circuits** (M12). Netlists that Magic and KLayout extract, files in DSPF and SPEF, and a reduction of
    their resistors and capacitors with a known error are [done](guide/layout.md) ([design](../crates/ohmic-parasitics/DESIGN.md)). Loading and solving take
    [less time and memory](performance.md#large-circuits) at 100 000 parts, and the time steps of a [counter of 72 cells](performance.md#a-counter-in-sky130) with its wires from OpenRCX
-   take less time than in ngspice for SKY130, but 1.6 times as long for IHP, whose transistors are in Verilog-A. The [memory](performance.md#memory-of-large-circuits) is about that of ngspice, and up to 1.5 times it with transistors of BSIM4. Open: these, the transistors of IHP, and what the
+   take less time than in ngspice for SKY130, and also [for IHP](performance.md#the-same-counter-in-ihp-sg13g2), whose transistors are in Verilog-A. The [memory](performance.md#memory-of-large-circuits) is about that of ngspice, and up to 1.5 times it with transistors of BSIM4. Open: this memory, and what the
    [guide](guide/layout.md#what-is-missing) lists.
 4. **Characterising logic cells** (M12, [done](guide/characterization.md)). Delays, slopes, energy and setup and hold times of a cell over loads and slopes, written as a Liberty file and compared
    with those that the open PDKs ship. Gates have the same delays in ngspice, so what differs lies in the netlists, which lack wires, or the models. A counter goes through

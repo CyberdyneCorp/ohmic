@@ -72,7 +72,7 @@ impl Recorder {
         }
         let devices = batch.instances.iter().enumerate();
         let devices = devices.filter_map(|(index, instance)| {
-            let group = batch.groups.iter().find(|group| group.has(index))?;
+            let group = batch.groups.iter().find(|group| group.find(index).is_some())?;
             let mut slots = Vec::new();
             let watches = group.variant.memory.as_ref().map_or(0, |plan| plan.watches.len());
             if let Some(plan) = &group.variant.memory {
@@ -108,9 +108,9 @@ impl Recorder {
         let mut results = vec![Vec::new(); self.devices.len()];
         for group in &self.batch.groups {
             let Some(plan) = &group.variant.memory else { continue };
-            let (program, instances) = (&plan.program, (&self.batch.instances[..], None));
-            group.run(program, instances, (cx, Purpose::default()), &mut |index, read| {
-                results[index] = (0..program.count()).map(read).collect();
+            let devices = (&self.batch.instances[..], &group.members[..]);
+            group.run(&plan.program, devices, (cx, Purpose::default()), &mut |index, found| {
+                results[index] = found.to_vec();
             });
         }
         results
@@ -164,8 +164,9 @@ impl Recorder {
             let Some(plan) = &group.variant.memory else { continue };
             let instances = &self.batch.instances;
             let context = (cx, Purpose::default());
-            group.run(&plan.reactions, (instances, None), context, &mut |index, read| {
-                remarks(&plan.occasions, &instances[index], read, &mut found);
+            let devices = (&instances[..], &group.members[..]);
+            group.run(&plan.reactions, devices, context, &mut |index, results| {
+                remarks(&plan.occasions, &instances[index], results, &mut found);
             });
         }
         self.remarks = found;
