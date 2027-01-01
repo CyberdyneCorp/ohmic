@@ -16,7 +16,7 @@ use crate::failure::Failure;
 use crate::json::Json;
 use crate::verify_files::{condition_cells, conditions, digits, line, number, value_names};
 use crate::verify_text::{colored, place, table};
-use crate::what_if::{Answer, WhatIfArgs, listed, status, watched};
+use crate::what_if::{Answer, WhatIfArgs, listed, passed, status, watched};
 
 /// Names in a list that is no result.
 const NAMED: usize = 12;
@@ -170,7 +170,8 @@ fn conclusion(report: &FaultReport) -> String {
     let faults = counted(report.faults.len(), "fault");
     let of = if report.interrupted { format!(" of {}", report.planned) } else { String::new() };
     if report.is_good() {
-        return format!("\npass: {faults}{of} break nothing, after {simulations}\n");
+        let word = passed(report.interrupted);
+        return format!("\n{word}: {faults}{of} break nothing, after {simulations}\n");
     }
     let count = |outcome| report.count(outcome);
     let mut out = match report.nominal.outcome() {
@@ -178,7 +179,11 @@ fn conclusion(report: &FaultReport) -> String {
         Outcome::Unknown => "\nMISSED: there is no result without a fault either\n".to_owned(),
         _ => "\nMISSED: the circuit is beyond a limit or a rating without any fault\n".to_owned(),
     };
-    let word = if count(Outcome::Kept) == report.faults.len() { "pass" } else { "MISSED" };
+    let word = if count(Outcome::Kept) == report.faults.len() {
+        passed(report.interrupted)
+    } else {
+        "MISSED"
+    };
     let _ = writeln!(
         out,
         "\n{word}: {faults}{of} after {simulations}: {} beyond a limit, {} only beyond a rating, \
@@ -322,4 +327,24 @@ fn csv(out: &mut dyn Write, verification: &Verification, report: &FaultReport) -
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_interrupted_run_is_no_pass() {
+        let report = |interrupted| FaultReport {
+            nominal: Consequence::default(),
+            faults: Vec::new(),
+            left_out: Vec::new(),
+            has_ratings: false,
+            planned: 7,
+            simulations: 1,
+            interrupted,
+        };
+        assert!(conclusion(&report(false)).starts_with("\npass: 0 faults break nothing"));
+        assert!(conclusion(&report(true)).starts_with("\nUNDECIDED: 0 faults of 7 break nothing"));
+    }
 }

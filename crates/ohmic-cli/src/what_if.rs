@@ -150,6 +150,11 @@ pub(crate) fn watched<T>(
     Ok(result?)
 }
 
+/// The first word of a report without a miss. Half of the simulations prove nothing.
+pub(crate) const fn passed(interrupted: bool) -> &'static str {
+    if interrupted { "UNDECIDED" } else { "pass" }
+}
+
 /// What a run gave in one word, for JSON.
 pub(crate) fn status(is_good: bool, interrupted: bool) -> Json {
     match (interrupted, is_good) {

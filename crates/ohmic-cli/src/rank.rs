@@ -15,7 +15,7 @@ use crate::json::Json;
 use crate::text::bare;
 use crate::verify_files::{condition_cells, conditions, digits, line, number, value_names};
 use crate::verify_text::{colored, percent, place, table};
-use crate::what_if::{Answer, WhatIfArgs, listed, status, watched};
+use crate::what_if::{Answer, WhatIfArgs, listed, passed, status, watched};
 
 /// Names in a list that is no result.
 const NAMED: usize = 12;
@@ -212,6 +212,7 @@ fn notes(ranking: &Ranking) -> String {
 
 fn conclusion(ranking: &Ranking) -> String {
     let simulations = counted(ranking.simulations, "simulation");
+    let word = passed(ranking.interrupted);
     let limits = || ranking.measurements.iter().filter(|ranked| ranked.requirement.is_some());
     let all = counted(limits().count(), "limit");
     let missed = limits().filter(|r| !r.places.iter().all(|place| place.nominal.holds())).count();
@@ -222,11 +223,11 @@ fn conclusion(ranking: &Ranking) -> String {
         format!("\nMISSED: {missed} of {all} without any change, after {simulations}\n")
     } else if beyond > 0 {
         format!(
-            "\npass without any change, but the worst case breaks {beyond} of {all}, after \
+            "\n{word} without any change, but the worst case breaks {beyond} of {all}, after \
              {simulations}\n"
         )
     } else {
-        format!("\npass: {all}, in the worst case too, after {simulations}\n")
+        format!("\n{word}: {all}, in the worst case too, after {simulations}\n")
     }
 }
 
