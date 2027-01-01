@@ -172,6 +172,23 @@ pub(crate) struct Language {
     pub(crate) add: Vec<String>,
 }
 
+impl Language {
+    /// These options for a command that repeats a run.
+    pub(crate) fn again(&self) -> String {
+        let dialect = self.dialect.map(|dialect| format!(" --dialect {}", dialect.name()));
+        let file = self.spiceinit.iter().map(|path| path.display().to_string());
+        let file = file.map(|path| format!(" --spiceinit {}", quoted(&path)));
+        let added = self.add.iter().map(|text| format!(" --add {}", quoted(text)));
+        dialect.into_iter().chain(file).chain(added).collect()
+    }
+}
+
+/// A word for a command line, in quotes if it needs them.
+pub(crate) fn quoted(word: &str) -> String {
+    let is_plain = !word.contains(|c: char| c.is_whitespace() || "\"'();&|<>*$".contains(c));
+    if is_plain { word.to_owned() } else { format!("\"{}\"", word.replace('"', "\\\"")) }
+}
+
 /// Options about warnings.
 #[derive(Clone, Copy, Debug, Args)]
 pub(crate) struct Messages {

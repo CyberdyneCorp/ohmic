@@ -124,6 +124,46 @@ fn every_outcome_has_its_exit_code() {
     }
 }
 
+/// The netlist is that of the specification with the statements of the written file.
+#[test]
+fn a_temperature_can_be_included() {
+    let folder = files("temperature", ".variable temper min=-40 max=125\n.limit warm min=80");
+    let netlist = format!("title\n{NETLIST}\n.meas op warm param='temper'\n.end\n");
+    std::fs::write(folder.join("a.cir"), &netlist).unwrap();
+    assert_eq!(run_in(&folder, &["optimize", "a.spec", "-o", "best.inc"]).0, 0);
+    std::fs::write(folder.join("b.cir"), netlist.replace(".end", ".include best.inc\n.end"))
+        .unwrap();
+    std::fs::write(folder.join("b.spec"), ".netlist b.cir\n.limit warm min=80\n").unwrap();
+    let (code, out, err) = run_in(&folder, &["verify", "b.spec"]);
+    assert_eq!(code, 0, "{out}{err}");
+}
+
+#[test]
+fn a_request_that_makes_no_sense_leaves_files_alone() {
+    let folder = files("kept", ".condition v=9,10\n.variable r1 min=1k max=2k\n.minimize level");
+    std::fs::write(folder.join("best.inc"), "* mine\n").unwrap();
+    let args = ["optimize", "a.spec", "--simulations", "1", "-o", "best.inc"];
+    assert_eq!(run_in(&folder, &args).0, 2);
+    assert_eq!(std::fs::read_to_string(folder.join("best.inc")).unwrap(), "* mine\n");
+}
+
+#[test]
+fn the_last_line_repeats_what_decides_the_results() {
+    let folder = files("again", ".variable r1 min=1k max=2k\n.limit level min=1");
+    let text = std::fs::read_to_string(folder.join("a.spec")).unwrap();
+    std::fs::write(folder.join("a.spec"), text.replace("a.cir", "a.cir dialect=pspice")).unwrap();
+    std::fs::write(folder.join("start up"), "* nothing\n").unwrap();
+    let args = ["optimize", "a.spec", "--add", ".param v=5", "--spiceinit", "start up"];
+    let (code, out, err) = run_in(&folder, &args);
+    assert_eq!(code, 0, "{out}{err}");
+    let last = out.lines().last().unwrap();
+    let options = "--dialect pspice --spiceinit \"start up\" --add \".param v=5\" --param r1=1k";
+    assert_eq!(last, format!("To use the values: ohmic run a.cir {options}"));
+    let missed = ["verify", "a.spec", "--add", ".param v=1"];
+    let out = run_in(&folder, &missed).1;
+    assert!(out.contains("ohmic verify a.spec --add \".param v=1\" --condition 1"), "{out}");
+}
+
 /// Every block `file=` of the guide is a file, and what stands in a block `text` is what the
 /// commands above it print.
 #[test]

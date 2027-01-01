@@ -168,7 +168,7 @@ impl Verification {
     /// It fails if the request makes no sense, or if it is cancelled before anything was tried.
     /// Limits that cannot be kept are a result: look at [`Report::verdict`].
     pub fn optimize(&self, settings: OptimizeSettings<'_>) -> SimResult<Optimum> {
-        let plan = Plan::new(self, &settings)?;
+        let plan = Plan::new(self, settings.simulations)?;
         let mut attempts: Vec<Attempt> = Vec::new();
         let mut simulate = |sets: &[Vec<f64>], results: &mut Vec<Results>| {
             let first = attempts.len();
@@ -199,6 +199,12 @@ impl Verification {
             simulations: tried * plan.conditions.len(),
             warnings: attempt.warnings,
         })
+    }
+
+    /// Fails if [`optimize`](Self::optimize) would refuse this number of simulations, or if
+    /// nothing may change.
+    pub fn check_search(&self, simulations: Option<usize>) -> SimResult<()> {
+        Plan::new(self, simulations).map(|_| ())
     }
 
     /// The most simulations of [`optimize`](Self::optimize) without a number of your own.
@@ -266,7 +272,7 @@ struct Plan<'a> {
 }
 
 impl<'a> Plan<'a> {
-    fn new(verification: &'a Verification, settings: &OptimizeSettings<'_>) -> SimResult<Self> {
+    fn new(verification: &'a Verification, simulations: Option<usize>) -> SimResult<Self> {
         let request = |message: String| Err(SimError::Request(message));
         if verification.variables.is_empty() {
             return request(
@@ -274,7 +280,7 @@ impl<'a> Plan<'a> {
             );
         }
         let conditions = verification.needed_conditions();
-        let most = settings.simulations.unwrap_or_else(|| verification.usual_simulations());
+        let most = simulations.unwrap_or_else(|| verification.usual_simulations());
         let trials = most / conditions.len().max(1);
         if trials == 0 {
             return request(format!(

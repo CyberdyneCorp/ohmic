@@ -5,11 +5,12 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use clap::Args;
-use ohmic_base::CancelToken;
+use ohmic_base::{CancelToken, Dialect};
+use ohmic_session::TEMPERATURE;
 use ohmic_session::optimize::{Ending, OptimizeSettings, Optimum, Scale, Variable};
 use ohmic_session::verify::{Verification, with_unit};
 
-use crate::args::{Language, Messages};
+use crate::args::{Language, Messages, quoted};
 use crate::commands::{counted, stop_on_interrupt};
 use crate::console::Console;
 use crate::failure::{Failure, INTERRUPTED, INVALID, MISSED, SIMULATION, SUCCESS};
@@ -89,9 +90,8 @@ pub(crate) fn optimize(args: &OptimizeArgs, console: &mut Console) -> Result<u8,
     if verification.sampling().is_some() {
         console.note("the search leaves `.samples` out; `ohmic verify` tells the yield");
     }
-    if verification.variables().is_empty() {
-        return Err(Failure::usage("the specification has no `.variable`, so nothing may change"));
-    }
+    // A request that makes no sense must not empty a file.
+    verification.check_search(args.simulations.map(|count| count as usize))?;
     check_outputs(args.output.iter())?;
     // Before the search, which may take long.
     let inputs: Vec<&Path> = found.sources.iter().map(|source| source.path.as_path()).collect();
@@ -244,13 +244,12 @@ fn command(
     verification: &Verification,
     optimum: &Optimum,
 ) -> String {
-    let path = netlist.display().to_string();
-    let quoted = path.contains(char::is_whitespace);
-    let path = if quoted { format!("\"{path}\"") } else { path };
-    let mut command = format!("ohmic run {path}");
-    if let Some(dialect) = args.language.dialect {
-        let _ = write!(command, " --dialect {}", dialect.name());
-    }
+    let path = quoted(&netlist.display().to_string());
+    // The specification can name the dialect too.
+    let own = Some(verification.session().deck().dialect);
+    let dialect = args.language.dialect.or(own.filter(|own| *own != Dialect::Ngspice));
+    let language = Language { dialect, ..args.language.clone() };
+    let mut command = format!("ohmic run {path}{}", language.again());
     let [parameters, elements] = assignments(verification, optimum);
     for (name, value) in parameters {
         let _ = write!(command, " --param {name}={value}");
@@ -268,7 +267,11 @@ fn statements(verification: &Verification, optimum: &Optimum) -> String {
     let mut out = format!("* Values from `ohmic optimize`, {state}: {title}\n");
     let [parameters, elements] = assignments(verification, optimum);
     for (name, value) in parameters {
-        let _ = writeln!(out, ".param {name}={value}");
+        // The temperature is no parameter of a netlist.
+        let _ = match name.as_str() {
+            TEMPERATURE => writeln!(out, ".temp {value}"),
+            _ => writeln!(out, ".param {name}={value}"),
+        };
     }
     for (name, value) in elements {
         let _ = writeln!(out, ".step {name} list {value}");

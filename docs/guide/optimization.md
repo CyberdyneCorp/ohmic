@@ -84,6 +84,7 @@ The last line runs the netlist with the values. `-o filter.inc` has also written
 ```
 
 They replace the earlier `.param` of the same names, and a warning says so. The value of an element, which has no `.param`, becomes a `.step` with one value, so the results then appear as a sweep of one point.
+A specification with a `.variable` for that element refuses such a netlist, for `ohmic verify` too. To go on from the values that were found, give the element a parameter. A temperature is written as `.temp`.
 
 ### Check the tolerances
 
@@ -169,11 +170,11 @@ combination of series values does it say so.
 
 ## Statements
 
-They stand in the specification, beside [those of `ohmic verify`](specifications.md#statements). `ohmic verify` leaves them alone, and checks the values of the netlist.
+They stand in the specification, beside [those of `ohmic verify`](specifications.md#statements). `ohmic verify` only checks their names, and uses the values of the netlist.
 
 | Statement | Meaning |
 | --- | --- |
-| `.variable NAME min=VALUE max=VALUE` | A value to find: a parameter at the top level of the netlist, or a resistor, capacitor, inductor or independent source there, whose value is a number |
+| `.variable NAME min=VALUE max=VALUE` | A value to find: a parameter at the top level of the netlist, or a resistor, capacitor, inductor or independent source there, whose value is a number. Of a source with a waveform only the DC value changes, and a warning says so. `temper` is the temperature |
 | `... scale=log` | Look evenly in each decade. Use it when `max` is more than about ten times `min`. Without it the scale is `linear` |
 | `... series=E24` | Take only values of this series of IEC 60063: E3, E6, E12, E24, E48, E96 or E192 |
 | `.minimize MEASUREMENT [unit=UNIT] [when ...]` | Make this measurement as small as possible while every limit holds |
@@ -226,12 +227,12 @@ Programs in Rust call [`ohmic_session::optimize`](../library/sweeps.md#finding-v
 
 None of the methods needs derivatives, which a simulator does not give for a measurement.
 
-1. A Latin hypercube (McKay, Beckman and Conover, 1979) spreads the first sets over the whole range. The values of the netlist are one of them.
+1. A Latin hypercube (McKay, Beckman and Conover, 1979) spreads the first sets over the whole range. The parameters as they are in the netlist are one of them. An element without a parameter starts in the middle of its range.
 2. A local search fits radial basis functions to the results near the best set, looks for the best values of this model within a region, and simulates them. The region grows with success and shrinks without it.
    Each limit has a model of its own, as in CONORBIT (Regis and Wild, 2017).
 3. Differential evolution (Storn and Price, 1997), in the form `current-to-pbest` of JADE (Zhang and Sanderson, 2009), looks over the whole range again. Sets are compared by the rules of Deb (2000): one that keeps the limits beats
    one that does not, and of two that do not, the closer one wins.
-4. The local search again, from the best set. Values of a series also try their neighbours, alone and in pairs, while the others adapt.
+4. The local search again, from the best set. Values of a series also try their neighbours, while the others adapt. With up to six series, two of them also move together.
 
 If a limit still fails, this happens up to three times.
 
@@ -247,5 +248,5 @@ If a limit still fails, this happens up to three times.
 - The yield is no goal of the search. Check it afterwards.
 - There is only one measurement to minimize or maximize. For a compromise of two, write their weighted sum as a measurement.
 - Values that are words, such as the name of a model, cannot be varied.
-- An interrupted search cannot be continued. Start it again with the values that it found in the netlist.
+- An interrupted search cannot be continued. Start it again with the values that it found as the parameters of the netlist.
 - The simulator in the browser, the terminal interface, the HTTP server and the interface for C do not read specifications.

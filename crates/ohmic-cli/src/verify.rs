@@ -13,7 +13,7 @@ use ohmic_session::verify::{
     VerifySettings,
 };
 
-use crate::args::{Language, Messages, parse_override};
+use crate::args::{Language, Messages, parse_override, quoted};
 use crate::commands::{counted, stop_on_interrupt, unreadable};
 use crate::console::Console;
 use crate::failure::{Failure, INTERRUPTED, INVALID, MISSED, SIMULATION, SUCCESS};
@@ -65,19 +65,14 @@ impl VerifyArgs {
     /// The specification and the options that decide what a point is, for a command that runs it
     /// again.
     fn again(&self) -> String {
-        let path = self.specification.display().to_string();
-        let quoted = path.contains(char::is_whitespace);
-        let mut again = if quoted { format!("\"{path}\"") } else { path };
+        let mut again = quoted(&self.specification.display().to_string());
         for (name, value) in &self.param {
             again += &format!(" --param {name}={}", exact(*value));
         }
         if let Some(seed) = self.seed {
             again += &format!(" --seed {seed}");
         }
-        if let Some(dialect) = self.language.dialect {
-            again += &format!(" --dialect {}", dialect.name());
-        }
-        again
+        again + &self.language.again()
     }
 }
 
