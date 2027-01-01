@@ -243,6 +243,53 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 - `VerifySettings { watch, .. }` takes a function that receives every point with all its results. Without it, only counts, means and the worst
   results stay in memory.
 
+## Finding values
+
+`Verification::optimize` looks for values of the `.variable`s of a specification that keep its limits, as [`ohmic optimize`](../guide/optimization.md) does:
+
+```rust
+use ohmic_base::CancelToken;
+use ohmic_session::LoadContext;
+use ohmic_session::optimize::OptimizeSettings;
+use ohmic_session::verify::Specification;
+
+const NETLIST: &str = "A divider
+.param r1=1k r2=1k
+V1 in  0   10
+R1 in  out {r1}
+R2 out 0   {r2}
+.op
+.meas op level find v(out)
+.end
+";
+const LIMITS: &str = ".netlist parts.cir
+.variable r1 min=1k max=10k series=E24
+.variable r2 min=1k max=10k series=E24
+.limit level target=3.3 tol=1% unit=V
+";
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let folder = std::env::temp_dir().join(format!("parts-{}", std::process::id()));
+    std::fs::create_dir_all(&folder)?;
+    std::fs::write(folder.join("parts.cir"), NETLIST)?;
+
+    let specification = Specification::parse(folder.join("parts.spec"), LIMITS.to_owned())
+        .map_err(|messages| format!("{:?}", messages.diagnostics))?;
+    let (verification, messages) = specification.load(LoadContext::default());
+    let verification = verification.ok_or_else(|| format!("{:?}", messages.diagnostics))?;
+
+    let cancel = CancelToken::default();
+    let optimum = verification.optimize(OptimizeSettings::new(&cancel))?;
+    assert!(optimum.is_good(&verification));
+    let (r1, r2) = (optimum.values[0], optimum.values[1]);
+    assert!((10.0 * r2 / (r1 + r2) - 3.3).abs() < 0.033);
+    std::fs::remove_dir_all(&folder)?;
+    Ok(())
+}
+```
+
+`Verification::variation` turns the values into a `Variation`, to run the netlist with them.
+
 ## Speed
 
 - Points run side by side, but one point runs on one thread, apart from `.hb` and `.pss` in large circuits.

@@ -20,6 +20,7 @@ ohmic-base.workspace = true
 ohmic-circuit.workspace = true
 ohmic-device.workspace = true
 ohmic-engine.workspace = true
+ohmic-linalg.workspace = true
 ohmic-measure.workspace = true
 ohmic-results.workspace = true
 ohmic-rf.workspace = true

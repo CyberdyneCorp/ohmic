@@ -346,3 +346,26 @@ fn a_cancelled_run_reports_whole_samples_and_never_passes() {
     let total = report.overall.unwrap().total;
     assert!((50..100).contains(&total) && report.points == 2 * total, "{total}");
 }
+
+#[test]
+fn values_from_outside_replace_those_of_the_netlist() {
+    let netlist = ".param r=1k v=1\nV1 a 0 {v}\nR1 a b {r}\nR2 b 0 1k\n.op\n.meas op x find v(b)";
+    let load = |name: &str, value: f64| {
+        let text = ".netlist a.cir\n.condition v=10\n.limit x min=7\n";
+        let mut specification = Specification::parse("a.spec".into(), text.into()).unwrap();
+        specification.set_parameters(vec![(name.to_owned(), value)]);
+        let files = Files(HashMap::from([("a.cir", format!("title\n{netlist}\n.end\n"))]));
+        specification.load(LoadContext { files: Arc::new(files), ..LoadContext::default() })
+    };
+    let cancel = CancelToken::default();
+    for (r, verdict) in [(250.0, Verdict::Pass), (1000.0, Verdict::Miss)] {
+        let report = load("r", r).0.unwrap().run(VerifySettings::new(&cancel)).unwrap();
+        assert_eq!(report.verdict, verdict);
+    }
+    for (name, message) in [("v", "`v` has another value from outside"), ("w", "no parameter `w`")]
+    {
+        let (verification, messages) = load(name, 1.0);
+        assert!(verification.is_none());
+        assert!(messages.diagnostics[0].message.contains(message), "{:?}", messages.diagnostics);
+    }
+}
