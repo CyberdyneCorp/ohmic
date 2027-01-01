@@ -94,6 +94,14 @@ pub const LOAD_PULL: [&str; 2] = ["loadpull", "loadpullinfo"];
 /// products, the spectrum around the one, and single values such as powers and errors.
 pub const ENVELOPE: [&str; 4] = ["env", "envharm", "envfft", "envinfo"];
 
+/// The analysis name of the table that `.losses` adds to `.op` and `.tran`: the heat of every
+/// device, and what becomes of the energy of the sources. All are single values.
+pub const LOSSES: &str = "losses";
+
+/// The analysis name of the table that `.ratings` adds to `.op`, `.dc` and `.tran`: how much of
+/// its limits every device uses. All are single values.
+pub const RATINGS: &str = "ratings";
+
 /// What a column measures, which sets its unit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[non_exhaustive]
@@ -114,6 +122,12 @@ pub enum Quantity {
     Temperature,
     /// Volts or amperes per square root of hertz.
     NoiseDensity,
+    /// Watts.
+    Power,
+    /// Joules.
+    Energy,
+    /// Percent of a limit.
+    Percent,
     /// Anything else.
     Other,
 }
@@ -130,6 +144,9 @@ impl Quantity {
             Self::Current => "A",
             Self::Temperature => "\u{b0}C",
             Self::NoiseDensity => "/\u{221a}Hz",
+            Self::Power => "W",
+            Self::Energy => "J",
+            Self::Percent => "%",
             Self::Logic | Self::Number | Self::Other => "",
         }
     }
@@ -177,12 +194,13 @@ impl TableInfo {
 
     /// Whether the first column is the scale the others depend on. Operating
     /// points, transfer functions, poles and zeros, integrated noise,
-    /// sensitivities at DC, the margins of a loop, and what summarises a periodic state, its noise or a load-pull, are single points without one.
+    /// sensitivities at DC, the margins of a loop, losses, ratings, and what summarises a periodic
+    /// state, its noise or a load-pull, are single points without one.
     #[must_use]
     pub fn has_scale(&self) -> bool {
         let Some(first) = self.variables.first() else { return false };
         match self.analysis {
-            "op" | "tf" | "pz" | raw::INTEGRATED_NOISE => false,
+            "op" | "tf" | "pz" | raw::INTEGRATED_NOISE | LOSSES | RATINGS => false,
             name if [
                 STABILITY[1],
                 SHOOTING[2],

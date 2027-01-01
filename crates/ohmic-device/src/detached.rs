@@ -7,9 +7,11 @@
 //! the circuit, the static current and the charge at such a node belong to that
 //! terminal alone. The circuit itself and its results stay as they are.
 
+use std::sync::Arc;
+
 use ohmic_base::{SimResult, Unknown};
 
-use crate::Circuit;
+use crate::{Circuit, LossPlan};
 
 /// The devices of a circuit apart from each other.
 #[derive(Clone)]
@@ -21,6 +23,8 @@ pub struct Detached {
     pub origins: Vec<Unknown>,
     /// The terminals whose currents are reported.
     pub terminals: Vec<Terminal>,
+    /// How to find what each device turns into heat, if the netlist asks for it.
+    pub losses: Option<Arc<LossPlan>>,
 }
 
 /// A terminal of an element or of a subcircuit instance of the main circuit.

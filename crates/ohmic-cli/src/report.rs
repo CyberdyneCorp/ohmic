@@ -17,6 +17,7 @@ use crate::digest::{Digest, Shown, Stream};
 use crate::failure::Failure;
 use crate::json::Json;
 use crate::output::{self, DataWriter};
+use crate::stress_text;
 use crate::summary;
 use crate::text::{self, SweepRow};
 
@@ -48,6 +49,8 @@ pub(crate) struct Report<'a> {
     warnings: Vec<Json>,
     cancelled: bool,
     invalid: bool,
+    /// Whether a device uses more of its ratings than `.ratings` allows.
+    exceeds: bool,
     /// Where the results of `.meas` go, too.
     measures: Option<File>,
 }
@@ -102,6 +105,7 @@ impl<'a> Report<'a> {
             warnings: Vec::new(),
             cancelled: false,
             invalid: false,
+            exceeds: false,
             measures: None,
         })
     }
@@ -199,6 +203,7 @@ impl<'a> Report<'a> {
             }
         }
         for (analysis, shown) in outcome.analyses.iter().zip(&shown) {
+            self.exceeds |= shown.iter().any(|table| stress_text::failed(&table.digest) > 0);
             if let (Some(text), false) = (&mut self.text, self.sweep) {
                 for table in shown {
                     text.write_all(text::table(&table.digest).as_bytes())?;
@@ -375,6 +380,8 @@ impl<'a> Report<'a> {
             crate::failure::INVALID
         } else if self.console.errors > 0 || self.console.strict_failure() {
             crate::failure::SIMULATION
+        } else if self.exceeds {
+            crate::failure::MISSED
         } else {
             crate::failure::SUCCESS
         }

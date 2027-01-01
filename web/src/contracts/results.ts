@@ -72,6 +72,10 @@ export type Quantity =
   | "number"
   | "temperature"
   | "noise-density"
+  | "power"
+  | "energy"
+  /** Percent of a limit. */
+  | "percent"
   | "other";
 
 /** One column of numbers. */

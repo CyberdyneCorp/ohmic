@@ -12,6 +12,7 @@ use crate::Once;
 use crate::currents::Currents;
 use crate::evaluate::{Conditions, Solution};
 use crate::integrate::{Formula, History};
+use crate::losses::Meter;
 use crate::mixed::EventRows;
 use crate::newton::Newton;
 use crate::remarks::Listener;
@@ -67,6 +68,7 @@ pub struct PausedTransient {
     derivatives: Vec<(Unknown, f64)>,
     rates: Vec<f64>,
     solution: Solution,
+    meter: Option<Meter>,
     listener: Listener,
     /// The warnings so far, none of which comes twice.
     warnings: Vec<SimWarning>,
@@ -109,6 +111,7 @@ impl PausedTransient {
             derivatives: march.derivatives,
             rates: march.rates,
             solution: march.solution,
+            meter: march.meter,
             listener: march.listener,
             warnings: Vec::new(),
         }
@@ -180,6 +183,9 @@ impl PausedTransient {
             let begun = currents.begin_from(&conditions, &self.solution, self.window.longest);
             begun.ok().map(|()| currents)
         });
+        if let Some(meter) = &mut self.meter {
+            meter.begin(currents.as_ref(), self.stepper.time());
+        }
         let march = March {
             circuit,
             longest: self.window.longest,
@@ -194,6 +200,7 @@ impl PausedTransient {
             solution: self.solution,
             spare: None,
             currents,
+            meter: self.meter,
             listener: self.listener,
         };
         let Self { window, uic, spacing, rest, rows, .. } = self;

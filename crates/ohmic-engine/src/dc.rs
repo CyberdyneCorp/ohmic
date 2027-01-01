@@ -11,6 +11,7 @@ use crate::mixed;
 use crate::newton::{Newton, Problem, Start, is_recoverable};
 use crate::op::Search;
 use crate::output::{self, RowWriter};
+use crate::ratings;
 use crate::remarks::Listener;
 use crate::thermostat;
 
@@ -238,6 +239,7 @@ pub(crate) fn run(
         writer.progress(run, done / total);
         let conditions = Conditions::new(&circuit, false);
         let events = newton.events.as_mut();
+        listener.swept = inner.value(indices[0]);
         if listener.hear(&circuit, events, &conditions, &solution, run.observer)?.end {
             break;
         }
@@ -257,7 +259,8 @@ pub(crate) fn run(
             None
         };
     }
-    run.sink.end()
+    run.sink.end()?;
+    ratings::write(&circuit, &listener.watch, Some(inner.scale(&circuit).quantity), run)
 }
 
 /// Applies the first `changed` axes, whose indices are new.

@@ -104,6 +104,7 @@ impl WarmDiode {
         layout: &mut dyn Layout,
     ) -> SimResult<Self> {
         let cold = Diode::new(spec, [anode, cathode], card, options, layout)?;
+        layout.other_quantity(warmth);
         let rise = [warmth, Unknown::GROUND];
         let into = [Unknown::GROUND, warmth];
         let lead = cold.series.ends().map(|ends| Lead {

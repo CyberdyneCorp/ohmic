@@ -18,10 +18,12 @@ pub struct Save {
 }
 
 impl Save {
-    /// Whether the request concerns the results of `analysis`.
+    /// Whether the request concerns the results of `analysis`. None concerns the tables of
+    /// `.losses` and `.ratings`, which nobody gets without asking for them.
     #[must_use]
     pub fn applies_to(&self, analysis: &str) -> bool {
-        self.analysis.is_none_or(|name| name == analysis)
+        !matches!(analysis, "losses" | "ratings")
+            && self.analysis.is_none_or(|name| name == analysis)
     }
 }
 

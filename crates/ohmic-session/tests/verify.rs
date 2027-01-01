@@ -347,6 +347,17 @@ fn a_cancelled_run_reports_whole_samples_and_never_passes() {
     assert!((50..100).contains(&total) && report.points == 2 * total, "{total}");
 }
 
+/// The tables of `.losses` and `.ratings` have limits like any other measurement.
+#[test]
+fn losses_and_ratings_have_limits() {
+    let netlist = ".param supply=10\nv1 a 0 {supply}\nr1 a 0 50 bv_max=20\n.op\n.losses\n.ratings
+.meas losses heat find loss(r1)\n.meas ratings worst find worst";
+    let text = ".condition supply=10,15\n.limit heat max=5 unit=W\n.limit worst max=60";
+    let report = run(netlist, text);
+    assert_eq!(report.limits[0].verdict, Some(Verdict::Pass));
+    assert_eq!(report.limits[1].verdict, Some(Verdict::Miss), "75 % at 15 V");
+}
+
 #[test]
 fn values_from_outside_replace_those_of_the_netlist() {
     let netlist = ".param r=1k v=1\nV1 a 0 {v}\nR1 a b {r}\nR2 b 0 1k\n.op\n.meas op x find v(b)";

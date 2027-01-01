@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 
 use ohmic_base::{SimError, SimResult, SimWarning};
-use ohmic_device::{Circuit, Remark, RemarkKind};
+use ohmic_device::{Circuit, Remark, RemarkKind, Watch};
 use ohmic_results::{FilePart, Observer, Progress};
 
 use crate::evaluate::{Conditions, Solution};
@@ -36,8 +36,10 @@ pub(crate) struct Listener {
     /// The files that nobody takes, with the element that writes them.
     refused: HashSet<(String, String)>,
     has_begun: bool,
-    /// How often each rating was reported.
-    exceeded: Vec<usize>,
+    /// What was seen of the ratings of devices.
+    pub(crate) watch: Watch,
+    /// The value of a sweep, where there is no time.
+    pub(crate) swept: f64,
     texts: usize,
     warnings: usize,
     failures: usize,
@@ -93,7 +95,8 @@ impl Listener {
         self.has_begun = true;
         if !self.is_deaf && !circuit.ratings.limits.is_empty() {
             let cx = conditions.at(solution, false);
-            circuit.ratings.check(circuit, &cx, &mut self.exceeded, &mut remarks);
+            let place = if conditions.transient { conditions.time } else { self.swept };
+            circuit.ratings.check(circuit, &cx, place, &mut self.watch, &mut remarks);
         }
         remarks.extend(events.into_iter().flat_map(|events| events.take_remarks()));
         self.pass_on(remarks, observer)

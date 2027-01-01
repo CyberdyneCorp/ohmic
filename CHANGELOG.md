@@ -21,6 +21,13 @@ the crates. All crates have the same version.
 - For programs in Rust: `Session::run_point_into` runs the analyses at one point, gives a sink every row while it is computed, and keeps only what `.meas` and `.four` read. `SelectSink` lets the
   columns through that `.save` and its relatives name. `FilterSink` has `choose`, for other names in the next tables, and `into_inner`. `TableInfo` has `with_variables`, and `Notes` has `extend`.
 
+- `.losses` adds up what every device loses as heat in `.op` and `.tran`: mean power, highest power with its time, energy, and sums of subcircuits, over the whole time or a window. A balance
+  compares them with what the sources give and what is stored. `.ratings derate=0.8` makes a table of how much of every rating each device uses, when, and whether that is too much, with the exit code 3.
+  `.soa` adds the safe operating area of data sheets, for a steady state and for pulses. `.meas losses` and `.meas ratings` read both, also for limits. `te_max` works for power MOSFETs with
+  `thermal`. See [the guide](docs/guide/losses.md).
+- For programs in Rust: `Rated` has `Area`, is no longer `Copy`, and `Rated::Power` has named fields. `Ratings::check` keeps what it saw in a `Watch`. `Layout` has `other_quantity` and
+  `flow_equation`, with which a device says that an inner unknown is no voltage, or how the equation of a branch is meant.
+
 ### Changed
 
 - Large circuits need less memory: 100,000 elements of a layout 144 MiB and not 225 MiB, about as much as in ngspice with KLU. See
@@ -42,6 +49,7 @@ the crates. All crates have the same version.
 
 ### Fixed
 
+- `pd_max` with `.option warn=1` counts the power in the series resistances of diodes and power MOSFETs. Without it a transistor that conducts seemed to have a fraction of its heat.
 - Python: `complete` of a slice of `Circuit.live()` was true although the analysis went on. Now only the last slice is complete.
 - Schematics of KiCad: the warning `W1504` came for nets with two names that KiCad connects as they are drawn: where all global names of a net meet in one place, as with `VCC` tied to
   `+3V3`, and for a second name below the sheet where a bus brings in the net. A demo of KiCad had seven of these warnings and has none now.

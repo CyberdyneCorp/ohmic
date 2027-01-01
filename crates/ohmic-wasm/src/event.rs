@@ -330,6 +330,9 @@ impl VariableInfo {
             Quantity::Number => "number",
             Quantity::Temperature => "temperature",
             Quantity::NoiseDensity => "noise-density",
+            Quantity::Power => "power",
+            Quantity::Energy => "energy",
+            Quantity::Percent => "percent",
             _ => "other",
         };
         Self { name: variable.name.clone(), quantity, unit: variable.quantity.unit(), requested }

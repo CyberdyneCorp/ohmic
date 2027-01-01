@@ -84,6 +84,8 @@ fn point_title(dataset: &Dataset) -> &'static str {
         "pacinfo" => "Periodic AC, summary",
         "pxfinfo" => "Periodic transfer function, summary",
         "envinfo" => "Modulated signal, summary",
+        "losses" => "Losses of devices",
+        "ratings" => "Use of ratings",
         _ => "Values",
     }
 }

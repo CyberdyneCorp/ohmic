@@ -7,6 +7,7 @@ use ohmic_results::{Quantity, Variable, engineering, engineering_with_unit};
 use ohmic_session::Fourier;
 
 use crate::digest::{Digest, Range};
+use crate::stress_text;
 
 /// Significant digits shown. Files keep every digit.
 const DIGITS: usize = 6;
@@ -35,7 +36,7 @@ pub(crate) fn align(rows: &[Vec<String>]) -> String {
     out
 }
 
-fn value(number: f64, quantity: Quantity) -> String {
+pub(crate) fn value(number: f64, quantity: Quantity) -> String {
     engineering_with_unit(number, DIGITS, quantity.unit())
 }
 
@@ -96,6 +97,9 @@ fn heading(analysis: &str) -> &str {
 
 /// A table in full when it is a single point, otherwise the range of each column.
 pub(crate) fn table(table: &Digest) -> String {
+    if let Some(text) = stress_text::table(table) {
+        return text;
+    }
     let Digest { info, first, last, .. } = table;
     let (title, width) = (heading(info.analysis), info.values_per_cell());
     if !info.has_scale() {

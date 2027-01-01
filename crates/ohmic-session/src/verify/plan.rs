@@ -5,7 +5,7 @@ use ohmic_syntax::settings::{Setting, UNKNOWN_NAME};
 
 use super::file::{Document, Filter, Limit, Wanted};
 use super::limit::Bounds;
-use crate::measures::statement_of;
+use crate::measures::makes;
 use crate::optimize::{Objective, Variable};
 use crate::{Session, Variation, grid, product};
 
@@ -231,9 +231,9 @@ impl Plan<'_> {
             let version = condition.variation.version();
             let analyses = chosen.get(version).into_iter().flatten();
             analyses.filter(|(place, _)| condition.variation.runs(*place)).any(|(_, spec)| {
-                tables.get(version).is_some_and(|tables| {
-                    tables.iter().any(|table| statement_of(table) == spec.name())
-                })
+                tables
+                    .get(version)
+                    .is_some_and(|tables| tables.iter().any(|table| makes(spec, table)))
             })
         };
         Ok(self.conditions.iter().map(is_measured).collect())

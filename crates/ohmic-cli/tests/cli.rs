@@ -159,6 +159,9 @@ fn examples_give_the_results_they_state() {
         ("power_switch", "von", 0.287_587, 1e-4),
         ("power_switch", "fall", 32.32e-9, 5e-3),
         ("power_switch", "warm", 32.0119, 1e-3),
+        // Half of the energy that charges a capacitor to 48 V, whatever the speed.
+        ("hot_swap", "heat", 0.5 * 1e-3 * 48.0 * 48.0, 5e-4),
+        ("hot_swap", "stress", 36.2, 1e-2),
         ("microstrip_coupler", "through", -3.0695, 1e-3),
         ("microstrip_coupler", "coupled", -3.0672, 1e-3),
         ("line_reflections", "peak", 5.0 / 3.0, 1e-4),
@@ -1400,4 +1403,49 @@ fn a_file_for_measurements_needs_analyses_and_permission() {
     let ran = ohmic(&["run", &deck]);
     assert!(ran.stderr.contains("`measoutfile` has no effect"), "{}", ran.stderr);
     assert!(ran.stderr.contains("`acct` and `seedinfo` have no effect"), "{}", ran.stderr);
+}
+
+#[test]
+fn a_device_beyond_its_ratings_gives_an_exit_code() {
+    let deck = |derate: &str| {
+        format!(
+            "ratings\nv1 a 0 10\nr1 a b 50 bv_max=12\nr2 b 0 50\n.op\n.losses\n.ratings derate={derate}\n.end\n"
+        )
+    };
+    let passed = with_deck(&["run", "-"], &deck("0.5"));
+    assert_eq!(passed.code, 0, "{}", passed.stderr);
+    assert!(passed.stdout.contains("not checked, without ratings: r2"), "{}", passed.stdout);
+    assert!(passed.stdout.contains("balance: 1 W given, 1 W lost"), "{}", passed.stdout);
+    let failed = with_deck(&["run", "-"], &deck("0.4"));
+    assert_eq!(failed.code, 3, "{}", failed.stdout);
+    assert!(failed.stdout.contains("FAIL"), "{}", failed.stdout);
+}
+
+/// Results that go to a file during the run give the same report and exit code.
+#[test]
+fn ratings_count_when_rows_go_to_a_file() {
+    let file = scratch("ratings.csv");
+    let deck =
+        "ratings\nv1 a 0 10\nr1 a b 50 bv_max=12\nr2 b 0 50\n.tran 1u 10u\n.save v(b)\n.losses
+.ratings derate=0.4\n.end\n";
+    let shown = with_deck(&["run", "-"], deck);
+    let written = with_deck(&["run", "-", "-o", &file], deck);
+    assert_eq!((shown.code, written.code), (3, 3), "{}", written.stderr);
+    assert_eq!(shown.stdout, written.stdout);
+    assert!(std::fs::read_to_string(file).unwrap().starts_with("time,v(b)\n"));
+}
+
+/// In a script the tables are plots, and the script chooses the exit code.
+#[test]
+fn a_script_can_ask_whether_a_device_fails() {
+    let deck = |limit: &str| {
+        format!(
+            "ratings\nv1 a 0 10\nr1 a 0 50 bv_max={limit}\n.losses\n.ratings\n.control\nop\nprint losses1.loss(r1)
+if ratings1.failed > 0\n  quit 3\nend\n.endc\n.end\n"
+        )
+    };
+    let failed = with_deck(&["run", "-"], &deck("5"));
+    assert_eq!(failed.code, 3, "{}", failed.stderr);
+    assert!(failed.stdout.contains("2.000000e+00"), "{}", failed.stdout);
+    assert_eq!(with_deck(&["run", "-"], &deck("50")).code, 0);
 }

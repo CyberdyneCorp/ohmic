@@ -88,6 +88,8 @@ Everything else is an error, and so is a name that the netlist does not have. Me
 Nothing without a number passes. A measurement that finds nothing counts as missed, with the reason in the report. An analysis that fails, for example without
 convergence, misses every limit that applies under this condition, also those of other analyses.
 
+To limit the heat of a device or how much of its ratings it uses, measure the tables of [`.losses` and `.ratings`](losses.md#in-a-specification).
+
 ## Yield
 
 The parts of a real circuit differ. `agauss`, `gauss`, `aunif`, `unif` and `limit` in the netlist [draw random values](scripts.md#random-circuits), and `.samples` asks

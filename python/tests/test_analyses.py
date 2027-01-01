@@ -57,6 +57,25 @@ def test_arguments_of_a_transient_in_every_dialect() -> None:
         hspice.tran("10u", "1m", max_step="5u")
 
 
+def test_losses_and_ratings_are_tables() -> None:
+    circuit = ohmic.Circuit(
+        "Heat\nV1 a 0 10\nR1 a b 30 bv_max=10\nR2 b 0 20\n.losses\n.ratings derate=0.5\n.op\n"
+        ".meas losses heat find loss(r1)\n"
+    )
+    op = circuit.op()
+    assert set(op.tables) == {"op", "losses", "ratings"}
+    assert op["v(b)"] == pytest.approx(4)
+    assert op.tables["losses"]["loss(r1)"] == pytest.approx(1.2)
+    assert op.tables["losses"].unit("loss(r1)") == "W"
+    assert op.measurements["heat"] == pytest.approx(1.2)
+    ratings = op.tables["ratings"]
+    assert ratings["use(r1)"] == pytest.approx(60)
+    assert math.isnan(float(ratings["use(r2)"]))
+    assert [float(ratings[name]) for name in ("failed", "unchecked")] == [1, 1]
+    tran = circuit.tran("1u", "1m")
+    assert tran.tables["losses"]["energy(r1)"] == pytest.approx(1.2e-3)
+
+
 def test_small_signals_are_complex(rc: ohmic.Circuit) -> None:
     ac = rc.ac("dec", 10, 1, "100k")
     frequency, output = ac.scale, ac["V(OUT)"]

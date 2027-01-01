@@ -177,6 +177,7 @@ pub(super) struct HeatFlow {
 
 impl HeatFlow {
     fn new(layout: &mut dyn Layout, node: Unknown) -> Self {
+        layout.other_quantity(node);
         let ends = [node, Unknown::GROUND];
         Self { node, flow: Flow::storing(layout, ends, &[ends]) }
     }

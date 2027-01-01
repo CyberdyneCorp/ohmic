@@ -1,11 +1,11 @@
-//! Finds the ratings on models and elements for `.option warn=1`.
+//! Finds the ratings on models and elements for `.option warn=1` and `.ratings`.
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
 use ohmic_base::Unknown;
 use ohmic_device::{
-    Derating, ElementKind, ElementSpec, ModelCard, ParamSet, Rated, Rating, Ratings, Warmth,
+    Area, Derating, ElementKind, ElementSpec, Leads, ModelCard, ParamSet, Rated, Rating, Warmth,
 };
 
 use crate::CELSIUS;
@@ -54,6 +54,22 @@ fn rated(card: &ModelCard) -> Option<(&'static [Voltage], &'static [Current], bo
         "vdmosn" | "vdmosp" => (&POWER_MOS, &[("id_max", "id")], true),
         _ => return None,
     })
+}
+
+/// Where the curves of `.soa` apply on a type of device: the terminals of the voltage, the current,
+/// and whether the voltage counts in one direction only.
+fn area_of(card: &ModelCard) -> Option<([usize; 2], &'static str, bool)> {
+    Some(match card.kind.as_str() {
+        "d" => ([0, 1], "id", true),
+        "npn" | "pnp" => ([0, 2], "ic", false),
+        "nmos" | "pmos" | "vdmosn" | "vdmosp" => ([0, 2], "id", false),
+        _ => return None,
+    })
+}
+
+/// Whether a model can have a `.soa`.
+pub(crate) fn has_area(card: &ModelCard) -> bool {
+    area_of(card).is_some()
 }
 
 /// Finds the ratings of one device and the names of the parameters they come from.
@@ -128,6 +144,43 @@ impl Finder<'_> {
         Warmth { own: temperature, rise: own("dtemp").unwrap_or(0.0), node }
     }
 
+    /// The resistances whose power a device does not count as its own. In a power MOSFET that
+    /// conducts they have most of it.
+    fn leads(&self, card: &ModelCard) -> Option<Leads> {
+        let ends = |at: [usize; 2]| at.map(|at| self.spec.terminals[at]);
+        match (card.kind.as_str(), self.spec.terminals.len()) {
+            // With a node for its warmth, a diode counts them itself.
+            ("d", 2) => Some(Leads { ends: ends([0, 1]), current: "id", reverse: None }),
+            ("vdmosn" | "vdmosp", 3..) => {
+                Some(Leads { ends: ends([0, 2]), current: "id", reverse: Some("idio") })
+            }
+            _ => None,
+        }
+    }
+
+    /// The curves of `.soa`.
+    fn area(&mut self, card: &ModelCard, areas: &HashMap<String, Arc<Area>>) {
+        let found = areas.get(&card.name).zip(area_of(card));
+        let Some((area, (ends, current, is_forward))) = found else { return };
+        let node = |at: usize| self.spec.terminals.get(at).copied().unwrap_or(Unknown::GROUND);
+        let (ends, area) = (ends.map(node), Arc::clone(area));
+        let copies = self.spec.params.number("m").unwrap_or(1.0);
+        self.add("soa", Rated::Area { ends, current, copies, is_forward, area }, 1.0);
+    }
+
+    /// The warmth of a device with a node for it.
+    fn heated(&self) -> Option<Warmth> {
+        match (&self.spec.kind, &self.spec.terminals[..]) {
+            // The voltage of this node is the temperature itself.
+            (ElementKind::Mosfet, &[_, _, _, node, _])
+                if self.spec.model.as_ref().is_some_and(|card| card.kind.starts_with("vdmos")) =>
+            {
+                Some(Warmth { own: Some(CELSIUS), rise: 0.0, node })
+            }
+            _ => Some(self.warmth()).filter(|warmth| !warmth.node.is_ground()),
+        }
+    }
+
     fn model(&mut self, card: &ModelCard) {
         let Some((voltages, currents, has_power)) = rated(card) else { return };
         let is_power_mos = card.kind.starts_with("vdmos");
@@ -144,21 +197,21 @@ impl Finder<'_> {
         {
             self.add("fv_max", Rated::Forward([anode, cathode]), limit);
         }
-        let warmth = self.warmth();
-        if !warmth.node.is_ground()
+        if let Some(warmth) = self.heated()
             && let Some(limit) = self.limit("te_max")
         {
             self.add("te_max", Rated::Temperature(warmth), limit);
         }
         if has_power && let Some(limit) = self.limit("pd_max") {
             let derating = self.derating();
-            self.add("pd_max", Rated::Power(copies, derating), limit);
+            let quantity = Rated::Power { copies, derating, leads: self.leads(card) };
+            self.add("pd_max", quantity, limit);
         }
     }
 }
 
 /// Moves the ratings out of the elements and their models, whose laws do not know them.
-pub(crate) fn take(specs: &mut [ElementSpec], most: usize) -> Ratings {
+pub(crate) fn take(specs: &mut [ElementSpec], areas: &HashMap<String, Arc<Area>>) -> Vec<Rating> {
     let mut limits = Vec::new();
     // Elements share cards, and still do so afterwards.
     let mut cards: HashMap<*const ModelCard, Arc<ModelCard>> = HashMap::new();
@@ -168,6 +221,7 @@ pub(crate) fn take(specs: &mut [ElementSpec], most: usize) -> Ratings {
             let mut finder =
                 Finder { spec, params: &card.params, model, limits: Vec::new(), used: Vec::new() };
             finder.model(&card);
+            finder.area(&card, areas);
             let Finder { limits: found, used, .. } = finder;
             limits.extend(found);
             if !used.is_empty() {
@@ -191,5 +245,5 @@ pub(crate) fn take(specs: &mut [ElementSpec], most: usize) -> Ratings {
             }
         }
     }
-    Ratings { limits, most }
+    limits
 }

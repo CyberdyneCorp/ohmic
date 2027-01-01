@@ -7,10 +7,12 @@ use ohmic_results::{Observer, Progress, Run};
 use crate::currents::Currents;
 use crate::evaluate::{Conditions, Solution};
 use crate::floating;
+use crate::losses;
 use crate::mixed;
 use crate::newton::{Converged, Newton, Problem, Start, is_recoverable};
 use crate::output::{self, RowWriter};
 use crate::pseudo;
+use crate::ratings;
 use crate::remarks::Listener;
 use crate::thermostat;
 
@@ -35,12 +37,18 @@ const SMALLEST_SOURCE_STEP: f64 = 1e-7;
 /// Runs `.op`.
 pub(crate) fn run(circuit: &Circuit, run: &mut Run<'_>) -> SimResult<()> {
     let mut newton = Newton::stoppable(circuit, run.cancel)?;
-    let search = Search::new(circuit, false, run.cancel);
+    let mut search = Search::new(circuit, false, run.cancel);
+    search.hears = false;
     let solution = search.solve(&mut newton, run.observer)?;
+    let mut listener = Listener::default();
+    let events = newton.events.as_mut();
+    listener.hear(circuit, events, &search.conditions, &solution, run.observer)?;
     let currents = Currents::new(circuit).and_then(|mut currents| {
         currents.at_rest(&search.conditions, &solution).ok().map(|()| currents)
     });
-    write(circuit, &solution.x, currents.as_ref(), run)
+    write(circuit, &solution.x, currents.as_ref(), run)?;
+    losses::write_at_rest(circuit, currents.as_ref(), run)?;
+    ratings::write(circuit, &listener.watch, None, run)
 }
 
 /// Writes the table of an operating point.

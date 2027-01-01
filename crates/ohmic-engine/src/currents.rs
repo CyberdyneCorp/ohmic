@@ -126,6 +126,12 @@ impl<'a> Currents<'a> {
         run.sink.terminal_currents(time, &self.values)
     }
 
+    /// The unknowns of the detached devices at the present point, with the static part of each
+    /// equation and its charge.
+    pub(crate) fn point(&self) -> (&[f64], &[f64], &[f64]) {
+        (&self.solution.x, &self.evaluation.f, &self.evaluation.q)
+    }
+
     /// Takes over a solution of the original circuit.
     fn take(&mut self, solution: &Solution) {
         for (value, origin) in self.solution.x.iter_mut().zip(&self.detached.origins) {
