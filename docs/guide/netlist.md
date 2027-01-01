@@ -56,7 +56,9 @@ needs neither when it has no spaces: `r=rs*(l+dl)/w`, `r=max(a,b)*2`.
   `==` `!=`; `&&`; `||`; `a ? b : c`.
 - Functions: `abs sqrt sqr exp ln log log10 sin cos tan asin acos atan atan2 sinh cosh tanh asinh acosh atanh min max pow
   pwr sgn u u2 uramp floor ceil nint int limit if table pwl`. `log` is the natural logarithm. In a parameter `x**y`,
-  `x^y` and `pwr(x,y)` are powers of the size of `x`, as in ngspice, and `pow(x,y)` is one of `x`. In a source only `pwr` differs: it has the sign of `x`. `eq0 ne0 gt0 lt0 ge0 le0`
+  `x^y` and `pwr(x,y)` are powers of the size of `x`, as in ngspice, and `pow(x,y)` is one of `x`. In a source, `x**y` and `x^y` of a
+  negative `x` are powers of `x`, so that `(-2)**3` is -8, and 0 if `y` is no whole number. `pwr` has the sign of `x` there, so that
+  `pwr(-2,2)` is -4. `eq0 ne0 gt0 lt0 ge0 le0`
   compare with zero and give 1 or 0.
 - Constants: `pi` and `e`. `temper` is the circuit temperature in degrees Celsius.
 
@@ -161,7 +163,8 @@ They can also remember the past:
 - Each becomes an unknown of the circuit with a name such as `v(b1#ddt1)`, which the time step control watches and every
   analysis sees: in `.ac`, `ddt(x)` is `s x` and `idt(x)` is `x/s`.
 - They work wherever an expression belongs to an element: sources, and the values of `R`, `C` and `L`. In `.param`,
-  `.print` and `.meas` they are an error, and so are a third argument, the reset of LTspice, and `idtmod`.
+  `.print` and `.meas` they are an error, except for `ddt` of a constant, which is 0. A third argument, the reset of LTspice,
+  and `idtmod` are errors everywhere.
 - `ddt` of a step is as high as the step is steep, and its first value after a corner of the waveform is a mean over one
   step. In `.tran`, `ddt` always uses Gear's method, also under `method=trap`: the trapezoidal rule would oscillate around
   the derivative after every corner. So a resonator made of `ddt` slowly loses amplitude, as with

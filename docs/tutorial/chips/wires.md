@@ -60,7 +60,7 @@ drawings by hand, and OpenRCX for the layouts of OpenROAD. It writes a file in t
 *END
 ```
 
-Read one net. `*CONN` names the pins: the wire `one` goes from `Y` of `X1` to `A` of `X2`. `*CAP` has the capacitors: line 1 is one to ground, and line 4 one to the other wire. `*RES` has the resistors between the pieces.
+Read one net. `*CONN` names the pins: the wire `one` goes from `y` of `X1` to `a` of `X2`. `*CAP` has the capacitors: line 1 is one to ground, and line 4 one to the other wire. `*RES` has the resistors between the pieces.
 Three numbers with colons are the smallest, the usual and the largest value.
 
 ## Put it on the circuit

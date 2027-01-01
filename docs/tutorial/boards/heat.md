@@ -126,7 +126,8 @@ Vair  air  0    40
 ```
 
 The current rises to 115 A<!-- = most -->, where 12 A are allowed. After ten milliseconds the chip would be at
-616 degrees<!-- = chip -->. It has melted long before. The model goes on, as it does not know that it is dead, and only the table of the ratings tells you:
+616 degrees<!-- = chip -->. It has melted long before. Silicon at this temperature
+conducts whatever the gate does: through the body diode, `i(V1)` in the plot rises to several hundred amperes. The model goes on, as it does not know that it is dead, and only the table of the ratings tells you:
 
 ```text output
 m1       id_max  959.1 %   115.092 A       12 A  1.00588 ms  FAIL

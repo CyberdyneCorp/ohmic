@@ -76,7 +76,7 @@ How long a gate takes depends on two things: how slowly its input rises or falls
 .cell NAND2 area=1.5 out Y="!(A & B)"
 ```
 
-The function in `.cell`, such as `!(A & B)`, is what the gate should do. Ohmic checks it before it measures anything, so a wrong netlist gives an error and not a wrong table.
+The function in `.cell`, such as `!(A & B)`, is what the gate should do. Ohmic checks it before it measures the cell, so a wrong netlist gives an error and not a wrong table.
 
 ```sh
 ohmic characterize cells.char --corner typical -o typical.lib
