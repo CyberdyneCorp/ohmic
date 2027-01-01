@@ -323,7 +323,7 @@ What grows faster than the circuit:
 
 - **The operating point.** It takes 0.12 s for the counter, 1.1 s for `gcd` and 33 s for `mac`, of which one iteration with twice the digits is 27 s. For `riscv` this iteration did not end in 15 minutes. With a supply
   that rises from zero, but without `uic`, a factorisation there takes 42 to 76 s, as pivots off the diagonal fill the matrix. With `uic` there is no operating point.
-- **The start with `uic`** searched all transistors by name for each inner node. `riscv` took no step in 6 minutes; now it begins at once.
+- **The start with `uic`** searched all transistors by name for each inner node. `riscv` took no step in 6 minutes; now it begins at once. The same holds for transistors in Verilog-A.
 - **Each iteration.** It takes about 1.2 ms for the counter, 9.8 ms for `gcd`, 50 ms for `mac` and 0.8 s for `riscv`: 4 times the cells of `mac` need 15 times as long. The factors grow from 0.72 to 7.9 million entries, 11 times.
   Factoring and solving take 71 % of the time of `riscv`, on one thread, so more threads help little.
 

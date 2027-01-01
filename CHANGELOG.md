@@ -7,7 +7,7 @@ the crates. All crates have the same version.
 
 ### Fixed
 
-- `.tran` with `uic` starts without searching all devices for each inner node. A layout of 5406 cells took no step in 6 minutes before.
+- `.tran` with `uic` starts without searching all devices for each inner node, also those in Verilog-A. A layout of 5406 cells took no step in 6 minutes before.
 
 ### Validation
 

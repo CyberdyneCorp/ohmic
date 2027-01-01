@@ -175,9 +175,11 @@ Ohmic with the wires of OpenRCX. After each clock period, the flip-flops and out
 
 - **`riscv` is too large so far.** With the wires it loads in 84 s and 10.4 GB. 3 ns, which hold the rise of the supply and one clock edge in reset, take 18 minutes. So nothing is known about its registers.
 - **Registers without a reset** start in any state, and Ohmic and ngspice choose different ones, as do two netlists of the same circuit. The comparison begins when the source knows all registers. The charge
-  that the time before left between the transistors in series of a gate still moves some later edges. In SKY130 the differences are largest in these first periods, too, which was not traced. In the `gcd` of IHP one NAND switches 13 ps later than in ngspice for this reason: alone,
+  that the time before left between the transistors in series of a gate still moves some later edges. In the `gcd` of IHP one NAND switches 13 ps later than in ngspice for this reason: alone,
   with the same voltages at its inputs, it differs by 0.002 ps from ngspice, and by 11.8 ps from itself with another charge at the start.
-- **The step matters more than the program.** With steps of 5 ps instead of 10 ps, the median of the `gcd` of IHP against ngspice is 0.005 ps and not 0.10 ps. The 13 ps stay.
+- **With the same start** these differences are gone. `--power-up 1` lets the supply rise from zero in 1 ns with `uic`, so that both programs begin without charge. SKY130 then has 4818 edges
+  within 0.134 ps over the first 55 of 56 ns, and IHP 3223 edges within 0.030 ps over the first 8 periods with steps of 5 ps, the additional pulses included.
+- **The step matters, too.** With steps of 5 ps instead of 10 ps, the median of the `gcd` of IHP against ngspice from the operating point is 0.005 ps and not 0.10 ps. The 13 ps stay.
 - **`rcfreq=20g`** leaves 7826 of 12 426 parts of the SKY130 `gcd`, and no edge moves by more than 0.9 ps (median 0.001 ps). It takes 12 % less time.
 - **Start of large circuits.** The operating point of thousands of cells takes minutes or does not end. A supply that rises from zero, and `.tran ... uic`, avoid it: `Vdd vdd 0 pwl(0 0 1n 1.8)`. Inputs that are high rise with it.
 - **Cells between the supplies alone**, such as `sg13g2_decap_8`, are most of the transistors in the netlist of IHP. With an ideal supply they do nothing, and the tool leaves them out.
@@ -191,14 +193,13 @@ The counter of 72 cells of SKY130 and 75 of IHP, with all transistors and wires,
 
 | Transistors | Wires | SKY130: last edge at a flip-flop, power | Edges against ngspice | IHP: last edge, power | Edges against ngspice |
 | --- | --- | --- | --- | --- | --- |
-| slow, 100 or 125 °C, 1.6 or 1.08 V, clock of 5 ns | × 1.2 | 2494 ps, 130 uW | at most 0.019 ps apart | 1569 ps, 113 uW | at most 0.004 ps |
+| slow, 100 or 125 °C, 1.6 or 1.08 V, clock of 5 ns | × 1.2 | 2494 ps, 130 uW | at most 0.019 ps apart | 1831 ps, 114 uW | at most 0.003 ps |
 | typical, 25 °C, 1.8 or 1.2 V, 2 ns | × 1 | 1097 ps, 398 uW | at most 0.015 ps | 958 ps, 350 uW | at most 0.004 ps |
 | fast, -40 °C, 1.95 or 1.32 V, 2 ns | × 0.8 | 821 ps, 457 uW | at most 0.81 ps | 738 ps, 435 uW | at most 0.003 ps |
 
 - The image has rules for one corner of the wires only. The factors 0.8 and 1.2 are ours, not those of the foundries.
 - The 0.81 ps come from steps of 5 ps. With 2 ps the two programs are at most 0.005 ps apart, and each moves by up to 1.6 ps.
-- In SKY130 the inputs change 1 ns after the clock in the slow corner. At 0.4 ns the reset ended too soon after the clock for the flip-flops, and one bit came up as 1, in both programs.
-- For IHP, the slow corner ran with 0.4 ns.
+- The inputs change 1 ns after the clock in the slow corner, and 0.4 ns in the others. At 0.4 ns the reset of SKY130 ended too soon after the clock for the slow flip-flops, and one bit came up as 1, in both programs.
 
 ### An analog block
 
