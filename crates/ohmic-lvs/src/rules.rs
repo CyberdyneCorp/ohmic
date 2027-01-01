@@ -125,8 +125,8 @@ const BUILT_IN: [(Kind, bool, &[&str]); 11] = [
 /// Resistors of the open PDKs whose models multiply the length: the parameter that tells by how
 /// much, and how many strips there are without it.
 const STRIPS: [(&str, usize, &[&str]); 2] = [
-    // GF180MCU.
-    ("s", 0, &["?plus_?", "?polyf_?", "ppolyf_u_?k*", "?well", "rm?", "tm*k"]),
+    // GF180MCU, also with the suffix `_dw` that its LVS tests have.
+    ("s", 0, &["?plus_?*", "?polyf_?*", "?well", "rm?", "tm*k"]),
     // IHP SG13G2, which counts the bends between the strips.
     ("b", 1, &["rsil", "rppd", "rhigh"]),
 ];

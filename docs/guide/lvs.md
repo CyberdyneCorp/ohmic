@@ -61,6 +61,9 @@ The [exit code](command-line.md#exit-codes) is 0 if they match, 3 if they do not
 - **Pins of the cell**, by name but in any order. `d[3]` and `d<3>` are the same. Nets of `.global` count like pins. If no pin has the same name on both sides, the output says so: two circuits then match whatever
   is an input and what an output.
 - **Sizes**, within 1 % of the larger one. A size that only one side gives is a difference. A capacitor or a diode of 2 by 5 is the same as one of 5 by 2.
+- **Strips of one resistor.** In the models of the open PDKs `s` (GF180MCU) and `b` (SG13G2, the number of bends) multiply the length. So three strips in series match one resistor with `s=3` or `b=2`. Of a
+  device that is not a resistor of these PDKs, such a parameter is listed as not compared. The short pieces that the bends of SG13G2 add to the length are not counted.
+- **Parameters without effect**, such as a misspelled one of a cell, are a warning, as in `ohmic run`.
 - **Fingers and strips.** Transistors in parallel become one with the sum of their widths, if their lengths agree. Resistors, capacitors and inductors are joined in parallel and in series by the laws of physics. `m` counts as
   so many devices. Devices without a size that could remember it, such as bipolar transistors without an area, are not joined, and their number must agree.
 - **Drain and source** of a transistor can be exchanged, and so can the ends of resistors and inductors. The plates of a capacitor cannot, as they differ on a chip.
@@ -118,7 +121,12 @@ The name of a device has the place of its lower left corner in nanometres. The o
   a standard cell are, say so with `--join VDD`.
 - **Two names on one net** are a warning: a short.
 - **Layers that the process does not have** are a warning, as they could be wires. With `--strict` warnings are errors.
-- **Files** are in GDSII or OASIS, and can be packed with gzip.
+- **A net that only the substrate or a well holds together** is a warning with the names or places of its pieces, as these have thousands of ohms. A piece counts if a device or a text uses it, so a ring of taps
+  without a wire is none. Say `--join VSS` if the pieces will be connected outside the cell.
+- **Shapes that change a device and are not read** are a warning: in `gf180mcu` and `sg13g2` a source or drain without silicide, whose resistance the netlist does not have, in `gf180mcu` the implants for
+  protection (ESD), Zener diodes, high resistances and other voltages, and in `sky130` the markers of capacitors of metal fingers and of inductors, the implant of flash memory, and fill over a circuit.
+- **Files** are in GDSII or OASIS, and can be packed with gzip. At most 500 cells can lie inside each other, and the plane can have 2 billion corners and copies of cells. A routed block with 71 000 transistors has 5
+  million corners.
 - **Devices that are not supported** are errors with their place, as a netlist without them would be wrong.
 
 | Process | Devices that are found | Refused |
@@ -151,7 +159,12 @@ ohmic lvs layout.gds schematic.cdl --process gf180mcu --option mim=2f0 --option 
 - **Not found** are bipolar transistors that nobody drew on purpose, and capacitance between wires.
 - **A via must lie over a wire.** One that only touches its edge does not connect it, and neither do two pieces of a wire with only a corner in common. Each such place is a warning, as the chip may connect them, and
   KLayout does. There is none if the two are connected in another way.
-- **A tap that is drawn against a source** is connected to it in `sg13g2` only. In `gf180mcu` it needs metal, as in the LVS rules of the foundry, but Magic joins the two. So a tap against a drain, which is a short there, [is not found](#an-independent-test). In `sky130` it needs metal, too, as in Magic.
+- **A tap in the same diffusion as a source or drain** is connected to it in `gf180mcu` and `sg13g2`, where silicide covers both. It is not where the silicide is blocked (49/0 and 28/0) over the border. If the
+  block ends just at the border, they are apart, with a warning. In `sky130` a tap needs metal, as in Magic. The netlists of the LVS tests of GF180MCU for transistors keep such a source and its bulk apart, and do not match.
+- **Diffusion over the edge of a well** is one net, in all processes.
+- **Slots and slits** (datatype 3 in `gf180mcu`, 24 in `sg13g2`) are holes in the metal.
+- **Contacts on polysilicon of SKY130** connect only where the nitride has an opening (95/20). Any other one is a warning.
+- **The metal of the package of SKY130** (74/20) is connected to metal 5 through the openings over pads (76/20). Openings in the polyimide (85/44) are not read, and are a warning as an unknown layer.
 - **A gate that no longer divides its diffusion** gives a transistor with one net at both ends. KLayout leaves such transistors out.
 - **Edges at angles other than 45 and 90 degrees** become stairs. Sizes of devices with such edges are up to 8 % off, and a warning says so.
 - **Cells** can be turned by quarters and mirrored. Other angles are an error.
@@ -195,11 +208,13 @@ device nch transistor = active & gate  pins edge:sd poly edge:sd bulk
 | `abut WIRE WIRE...` | The same where they touch side by side |
 | `rim WIRE WIRE` | The second wire lies inside the first and is connected to it along its edge |
 | `island WIRE = PLACES` | More places of a wire, which are not connected to the others of it, such as a substrate of its own |
+| `weak WIRE...` | Wires with a high resistance. A net that only these hold together is a warning |
 | `ground WIRE NET = PLACES` | A wire that is one net at all these places, such as the substrate |
 | `label WIRE LAYER/DATATYPE...` | Texts on these layers name the nets of the wire |
 | `zone NAME = PLACES beside WIRE` | Places that texts can mark: each piece with the pieces of the wire around it. `beside` can be left out. Zones come behind all wires |
 | `mark ZONE LAYER/DATATYPE...` | Texts on these layers mark the zone |
 | `forbid PLACES : MESSAGE` | An error if there is such a place, for devices that the rules do not know. `unless marked ZONE TEXT` before the colon allows those with this text |
+| `warn PLACES : MESSAGE` | The same as a warning, for shapes that change something that the rules do not know |
 | `option NAME VALUE...` | What `--option` can choose |
 | `when NAME=VALUE STATEMENT` | A statement that counts only with this choice. `none` stands for no choice, and `\|` stands between several values |
 | `device NAME KIND = PLACES` | Each piece is a device: `transistor`, `resistor`, `varactor`, `twin-varactor`, `capacitor`, `diode`, `bipolar`, `inductor` or `tapped-inductor` |
@@ -294,49 +309,34 @@ Only one whole chip has been tried. When a large circuit has one wrong connectio
 
 ## An independent test
 
-People who did not write `ohmic lvs` tested version 0.3.0 of the repository against the files and programs of the foundries' open kits: Netgen 1.5.337 with Magic 8.3.722, and KLayout 0.30.5 with the LVS deck of each
-kit. `tools/compare_lvs_layouts.py` repeats most of it. A *wrong pass* is a mistake that a program accepts.
+People who did not write `ohmic lvs` tested it against the files and programs of the foundries' open kits: Netgen 1.5.337 with Magic 8.3.722, and KLayout 0.30.5 with the LVS deck of each kit. They found 14 wrong passes
+of ten kinds, which are repaired. The numbers below are those after the repair, with other random numbers than before. `tools/compare_lvs_layouts.py` repeats most of it. A *wrong pass* is a mistake that a program accepts.
 
 | Test | Cases | Ohmic | Netgen with Magic | KLayout with the deck |
 | --- | --- | --- | --- | --- |
-| Drawn circuits in three processes with one of 25 kinds of mistakes, against the known answer. In 2769 the circuit stays the same | 30 000 | no wrong verdict | not run | not run |
-| The same, all three programs | 900 | no wrong verdict | no wrong verdict | 40 wrong passes, 2 wrong refusals |
-| Library cells as they are | 721 | 705 match | the same verdict on 719 | SKY130 and SG13G2: the same on 501 of 502 |
-| Library cells with a mistake | 900 | 1 wrong pass, 11 refusals of its own | see below | 94 passes that both others refuse |
-| Netlists of the foundries' LVS tests with a mistake | 3170 | every pass is a mistake that changes nothing, or a parameter listed as not compared | not run | not run |
-| A sense amplifier, with mistakes in its netlist | 600 | no wrong verdict | not run | not run |
-| Mistakes in routed blocks of 582 to 71 172 devices | 220 | 196 found, 24 accepted | accepts the 18 of the 24 that it was asked about | not run |
-| Single layouts and netlists of SKY130 made to find gaps | 54 | **5 wrong passes**, one with a warning | 6 wrong passes | 13 wrong passes, 3 without an answer |
-| Diffusion over the edge of a well, in three processes | 6 | **6 wrong passes** | none | 5 wrong passes |
-| A tap against a drain in GF180MCU and SG13G2 | 4 | **2 wrong passes** | none | 2 wrong passes |
-| A slit across a wire in SG13G2 | 1 | **1 wrong pass** | none | none |
+| Drawn circuits in three processes with one of 25 kinds of mistakes, against the known answer. In 1065 the circuit stays the same | 12 000 | no wrong verdict | not run | not run |
+| Library cells as they are | 721 | 703 match | the same verdict on 719 | SKY130 and SG13G2: the same on 501 of 502 |
+| Library cells with a mistake | 900 | 18 refusals of its own, 2 passes of its own, see below | see below | 93 passes that both others refuse |
+| Mistakes in routed blocks of 582 to 71 172 devices | 240 | 210 found, 30 accepted | BLOCKNG | not run |
+| Single layouts and netlists of SKY130, GF180MCU and SG13G2 made to find gaps | 63 | **3 wrong passes**, all with a warning | 7 wrong passes | 14 wrong passes, 3 without an answer |
+| Diffusion over the edge of a well, in three processes | 9 | no wrong verdict | no wrong verdict | 5 wrong passes |
+| A tap against a source or drain, with and without silicide | 13 | no wrong verdict | 4 wrong refusals, where silicide is blocked | 2 wrong passes |
+| Slots and slits in metal | 4 | no wrong verdict | 1 wrong pass | 1 wrong pass |
+| Resistors with several strips | 7 | no wrong verdict | 1 wrong pass, 1 wrong refusal | 1 wrong refusal |
+| Resistors of the foundry's LVS tests of GF180MCU with strips, without their values in ohms and with the wells as pins | 30 | all match | not run | not run |
 
-The accepted mistakes in blocks change no connection: they are wires and vias that have a second way around, and bridges inside one net. Netgen confirms 18 of them, and the connections that KLayout finds the other 6. The refusals of its own are labels that no longer lie on metal. Each has a warning.
-Most passes of KLayout are names of pins, which the deck of SKY130 does not enforce; not all of them were traced.
+The accepted mistakes in blocks change no connection: they are wires and vias that have a second way around, and bridges inside one net. The refusals of its own are labels that no longer lie on metal, and so are the two
+passes, where other labels of the same pin still do. Each has a warning. Most passes of KLayout are names of pins, which the deck of SKY130 does not enforce; not all of them were traced. Netgen and KLayout were not asked about
+the values of other tests of version 0.3.0: 3170 netlists of foundries and 600 sense amplifiers with mistakes had no wrong verdict.
 
-**Found, and not repaired yet.** `cargo test -p ohmic --test lvs_gaps -- --ignored` shows all but the contacts without a cut in the nitride and the file with 10¹⁶ instances:
-
-- **Diffusion over the edge of an n-well** is cut there without a warning. N+ from a source at `VSS` into the n-well at `VDD` is a short that Ohmic accepts, and so is p+ from the drain of a PMOS out of its well. This is
-  so in all three processes. Design rules forbid such a shape, so run a DRC before you rely on the verdict.
-- **A tap in the same diffusion as a drain of GF180MCU** is a net of its own, without a warning. The silicide on the chip joins the two, so the drain is shorted to its well or to the substrate. The design rules allow
-  a tap there, so a DRC does not find it. Magic with Netgen does, and the foundry's deck for KLayout does not. In SKY130 diffusion has no silicide, and the other programs keep the two apart as well.
-- **Slits of SG13G2** (8/24, and 24 of each other metal) are holes in the metal, and are ignored without a warning. A wire that one cuts in two matches, though both other programs find it. Design rules want metal
-  around each slit, so a DRC finds it, too.
-- **Nets held together only by the substrate or a well** match without a warning, though these have thousands of ohms. Netgen and KLayout accept them, too.
-- **Layer 74/20 of SKY130**, the metal of the package above metal 5, is ignored without a warning, and a short over it is not found. The two other programs do not read it either.
-- **`s` of resistors of GF180MCU and `b` of SG13G2** multiply their length in the models. They are listed as "not compared" and have no effect: one strip passes as three, and three strips drawn for `s=3`, as in the LVS
-  tests of GF180MCU, are refused. Write the whole length, or resistors in series, instead.
-- **A parameter that a cell of a netlist does not have**, such as a misspelled one in `X1 a y vss inv wm=2u`, is left out without a warning, and the cell keeps its usual size. `ohmic run` warns.
-- **Contacts on polysilicon of SKY130 without the cut in the nitride** (95/20) count as contacts. KLayout refuses them.
-- **About 12 000 cells inside each other** overflow the stack, and a small file with 10¹⁶ instances ends when the memory does. Both stop the program without a verdict, so neither is a pass.
-
-Two names on one net, and pieces that share only a corner, are warnings and not mismatches. Use `--strict` where only the exit code is read.
+**Three things are warnings and not mismatches:** two names on one net, pieces that share only a corner, and nets that only the substrate or a well holds together. The last two are the three wrong passes of the table. Use
+`--strict` where only the exit code is read. None of the 703 matching cells and six blocks has a warning.
 
 **The extracted netlist** has the same devices, sizes and connections as that of Magic for all 721 cells; in two of them Magic loses the name of a pin. A flip-flop of SKY130 extracted by each switches after the same time within
 0.03 %, if the areas of sources and drains are left out. `ohmic extract` does not write these areas. With those of Magic the flip-flop is 10 % slower, so do not use the netlist to measure delays.
 
 **Broken files:** 3000 cut or changed files in GDSII and OASIS, recursive, empty and undefined cells, shapes at the end of the number range, wrong processes and names give an error, a mismatch or a true match, and no crash.
-An empty file or one of another format is read as a netlist, and the message then speaks of SPICE and not of the layout.
+30 000 cells inside each other and a small file with 10¹⁶ instances are an error at once, also with little memory.
 
 **Time and memory** for blocks that OpenROAD routed, from the layout to the verdict, on a laptop with 14 cores. The other programs ran once, some of them beside other work, so their times are rough:
 
@@ -355,8 +355,9 @@ the layers for pins alone (69/16, 70/16), and Ohmic finds their names only if th
 
 **Not tested:** resistive and flash memory, extended drains, inductors and bipolar transistors with mistakes in the drawing, memories and analog blocks beyond the sense amplifier, and a second whole chip.
 
-**What it is good for:** comparing the transistors and the connections by metal and polysilicon of a layout that passes the design rules with its schematic. There the test found no wrong pass. A DRC does not find the other
-gaps: taps against a drain in GF180MCU, nets joined by a well, shorts over the metal of the package, `s` and `b` of resistors, and misspelled parameters. So use `ohmic lvs` while you draw, and the foundry's own check before you send a layout to it.
+**What it is good for:** comparing the transistors, resistors and connections of a layout that passes the design rules with its schematic. There the test found no wrong pass without a warning. It is not the foundry's own check:
+areas of sources and drains are not compared, only one whole chip was tried, and what the rules of a process leave out can only be found by somebody who looks for it. So read the warnings, or use `--strict`, and run a second
+program before you send a layout to a foundry.
 
 ## What is missing
 

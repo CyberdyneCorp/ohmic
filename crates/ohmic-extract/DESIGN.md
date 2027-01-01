@@ -11,6 +11,7 @@ A wrong netlist can make a bad layout pass, so everything that is not understood
 4. **Sweep** (`sweep.rs`, `parts.rs`). A line goes through each tile from the left to the right over all layers at once. Between two neighbouring edges the drawn layers are the same, so the wires and
    devices there are known. It notes which pieces touch, which lie over each other, and their areas and edges.
 5. **Connect** (`links.rs`, `grid.rs`). Union-find makes pieces into regions, first in each tile and then over the borders of tiles. Regions with `join` or `abut` become nets.
+   What a weak wire connects, such as the substrate, is kept apart until the end, so that a net which only such wires hold together is known.
 6. **Name and measure** (`netlist.rs`). Texts name nets, regions of devices get their pins and sizes (`lines.rs` measures coils and fingers), and the result is written as SPICE.
 
 ## Choices
@@ -22,11 +23,14 @@ A wrong netlist can make a bad layout pass, so everything that is not understood
 - **No two nets share a name**, whatever the texts are, as that would connect them in the netlist.
 - **What almost touches is a warning.** Wires with only an edge or a corner in common may or may not be connected on the chip, so the answer is never silent. One gap is known: two slanted edges that cross exactly on the
   border of two tiles, at half a unit, are not reported.
-- **Rules are data.** A process needs no code. Its file names what it does not support with `forbid`.
+- **Rules are data.** A process needs no code. Its file names what it does not support with `forbid`, and with `warn` what changes a device and is not read.
+- **Silicide is a wire** over all diffusion that nothing keeps it from, and not a rule for taps beside sources. So gaps between implants and a block over a border need no rules of their own.
+- **Nothing that could conduct, cut or change a device is in an `ignore` line.** A layer without a name is a warning, which is right for all that nobody has looked at.
+- **Limits come before the work.** `flat.rs` counts levels, corners and copies per cell, which takes as long as the file is, and refuses a layout whose plane would fill the memory or the stack.
 
 ## What was checked
 
 - `src/random_tests.rs` compares random layouts with a program that shares nothing but the rules with this one: it divides the plane into triangles and floods them. Each layout is cut into tiles of four sizes.
-- `tests/layouts.rs` and `tests/processes.rs` draw the kinds of devices, and mistakes.
+- `tests/layouts.rs` and `tests/processes.rs` draw the kinds of devices, and mistakes. `tests/connections.rs` draws what joins nets and what does not, each in both ways.
 - The tests of `oasis.rs` put every value into every byte of a file, and cut it off at every place.
 - [The guide](../../docs/guide/lvs.md#how-it-was-checked) has the results against Magic, KLayout and the netlists of foundries.
