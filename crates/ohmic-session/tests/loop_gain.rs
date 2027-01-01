@@ -206,6 +206,44 @@ fn a_resonance_without_losses_turns_the_phase_back() {
     near(info(&found, "phase_margin"), 0.0, 1e-6);
 }
 
+/// Turns from before the gain rises above 1 do not go around -1. Here a resonance lifts it after a
+/// whole turn of lag, and the roots of `1 + T` all have a negative real part.
+#[test]
+fn turns_below_a_gain_of_one_do_not_count() {
+    let found = run("E1 a 0 laplace {-v(fb)} = {0.04/(1+s/3.1623e4)^2}\nL1 a x 1m\nRs x b 0.3\n\
+         C1 b 0 1u\nE2 c 0 laplace {v(b)} = {(1-s/3.1623e4)^2/(1+s/3.1623e4)^2}\nVloop c fb 0\n\
+         R1 fb 0 1k\n.stb Vloop dec 20 1 10meg");
+    assert_eq!(infos(&found, ["phase_margin_count", "stable"]), [2.0, 1.0]);
+    let f = info(&found, "phase_margin_frequency");
+    let w = f / (3.1623e4 / TAU);
+    let resonance = Complex64::new(1.0 - (TAU * f).powi(2) * 1e-9, TAU * f * 0.3e-6);
+    let phase = -resonance.arg().to_degrees() - 6.0 * w.atan().to_degrees();
+    near(info(&found, "phase_margin"), 180.0 - (phase + 360.0).abs(), 1e-6);
+}
+
+/// Neither the lag of a delay nor that of many poles is lost between points that are far apart.
+#[test]
+fn the_margins_do_not_depend_on_the_points() {
+    let delay = |sweep: &str| {
+        let found = run(&format!(
+            "E1 a 0 0 fb 1\nT1 a 0 b 0 z0=50 td=1u\nR1 b 0 50\nE2 c 0 b 0 20\nR2 c d 1k\n\
+             C2 d 0 1.59155n\nVloop d fb 0\nR3 fb 0 1g\n.stb Vloop {sweep}"
+        ));
+        let names = ["phase_margin", "gain_margin", "gain_margin_count"];
+        (infos(&found, names), response(&found).last().unwrap().2)
+    };
+    let ([phase, gain, count], last) = delay("dec 2 1k 20meg");
+    let ([fine_phase, fine_gain, fine_count], fine_last) = delay("dec 200 1k 20meg");
+    near(phase, fine_phase, 1e-6);
+    near(gain, fine_gain, 1e-6);
+    assert_eq!(count, fine_count);
+    near(last, fine_last, 1e-6);
+
+    let found = block(&format!("30/(1+s/{TAU})^4"), "lin 3 0 1k");
+    let crossover = (30.0_f64.sqrt() - 1.0).sqrt();
+    near(info(&found, "phase_margin"), 180.0 - 4.0 * crossover.atan().to_degrees(), 1e-6);
+}
+
 /// The poles tell of an oscillation that grows slowly, far from where the loop is measured.
 #[test]
 fn instability_beside_the_loop_is_found() {
@@ -218,7 +256,7 @@ fn instability_beside_the_loop_is_found() {
     assert!(found.warnings.contains(&SimWarning::UnstableLoop));
 }
 
-/// Three transistors with the loads of a real circuit on both sides of the source.
+/// Two transistors with the loads of a real circuit on both sides of the source.
 const AMPLIFIER: &str = "Vcc vcc 0 12\nVin in 0 1.5\nRs in b 1k\nQ1 c1 b e1 qn\nRc1 vcc c1 1k\n\
     Re1 e1 0 470\nQ2 c3 c1 e2 qp\nRe2 vcc e2 100\nRc3 c3 0 1k\nRf f e1 4.7k\nCf f e1 2p\nCl f 0 20p\n\
     .model qn npn(is=1e-15 bf=200 vaf=80 ikf=0.1 cje=8p cjc=4p tf=0.4n tr=50n rb=20 re=0.2 rc=1)\n\
@@ -340,6 +378,36 @@ fn a_pair_of_wires_has_two_loops() {
             assert!((found - expected).norm() < 1e-6 * expected.norm(), "{f}: {found} {expected}");
         }
     }
+}
+
+/// A part without losses that swings by itself at a frequency of the sweep leaves the loop alone.
+#[test]
+fn a_resonance_beside_the_loop_does_not_matter() {
+    let found = run("E1 a 0 0 fb 10\nR1 a out 1k\nC1 out 0 1u\nVloop out fb 0\n\
+         L1 t 0 {1/((6.283185307179586*1k)**2*1u)}\nC2 t 0 1u\n.stb Vloop lin 3 500 1500");
+    for (f, gain, _) in response(&found) {
+        let expected = 10.0 / (1.0 + jw(f) * 1e-3);
+        assert!((gain - expected).norm() < 1e-5, "{f}: {gain} is not {expected}");
+    }
+}
+
+/// A slow growth beside much faster parts, where the equations at its very rate look singular.
+#[test]
+fn slow_instability_in_a_fast_circuit_is_found() {
+    let found = run("G1 0 a b 0 1.5m\nR1 a 0 1k\nC1 a 0 1m\nRb a b 1m\nCb b 0 1f\nVloop b z 0\n\
+         Rz z 0 1meg\n.stb Vloop dec 5 1 1k");
+    assert_eq!(info(&found, "stable"), 0.0);
+}
+
+/// Rounding errors in place of a gain have no phase and no margin.
+#[test]
+fn rounding_errors_are_no_gain() {
+    let found =
+        run("V1 in 0 1\nR0 in a 1.37k\nVp a b 0\nR1 b c 333\nC1 c 0 1.7n\nE1 d 0 c 0 3.3\n\
+         R2 d e 1.1k\nC2 e 0 2.1p\nR3 e 0 7.7k\n.stb Vp dec 20 1 1g");
+    assert_eq!(found.warnings, [SimWarning::NoLoop { source: "vp".to_owned() }]);
+    assert!(response(&found).iter().all(|(.., phase)| phase.is_nan()));
+    assert_eq!(infos(&found, ["phase_margin_count", "gain_margin_count"]), [0.0, 0.0]);
 }
 
 #[test]

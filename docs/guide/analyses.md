@@ -204,9 +204,10 @@ The table `stb` has the columns `loop_gain`, a complex number, and `phase` in de
 - **Sign.** With negative feedback the loop gain is positive at low frequencies, and its phase begins at 0. The closed loop has the gain `T / (1 + T)` times the ideal
   one, so it swings where `T` is -1. Some simulators give `-T`, with a phase that begins at 180 degrees.
 - **Phase.** It has no jumps of a whole turn. It starts where the slope of the gain puts it: at 0 for a flat gain, at -90 for an integrator, at 90 behind a coupling
-  capacitor, and at -180 with positive feedback.
+  capacitor, and at -180 with positive feedback. Below a gain of 1e-12 there are only rounding errors, and the phase keeps its value, or is not a number if there was none before.
 - **Several crossings.** `phase_margin` is the smallest one, and `gain_margin` the one closest to 0 dB. The others are in `stb`:
-  `.meas stb second when db(loop_gain)=0 cross=2`.
+  `.meas stb second when db(loop_gain)=0 cross=2`. Whole turns from before the loop gain rises above 1, such as those
+  in front of a resonance, do not count for `phase_margin`, because the signal then is too small to keep itself up.
 - **No crossing.** A margin is not a number if there is none between `start` and `stop`, and the count is 0. A limit for it in a [specification](specifications.md) is then missed.
   Two poles never turn the phase by a whole half turn, so such a loop has no gain margin.
 - **Below zero.** A `phase_margin` below zero belongs to a loop that swings, unless another loop holds it. A `gain_margin` below zero says by how much the gain has to fall before the loop comes
@@ -227,7 +228,7 @@ of an amplifier, at its input or within the feedback, and the result is the same
   changes a little with the place, mostly beyond the crossover.
 
 `stable` covers all of this, since it does not come from the loop gain but from the natural frequencies of the whole circuit. A warning tells when it is 0. It is 0.5 with
-transmission lines, delays and responses to each frequency, and for circuits with more than 200 unknowns. Use `.tran` with a small step there. With 1, margins can still be small.
+transmission lines, delays and responses to each frequency, and for circuits with more than 200 unknowns, and where a growth is so slow beside the rest of the circuit that the digits do not tell. Use `.tran` with a small step there. With 1, margins can still be small.
 
 The source may be in a subcircuit, as in `.stb x1.vloop dec 20 1 100meg`. A source with an end at ground or with a resistance of its own, such as a port, is an error.
 

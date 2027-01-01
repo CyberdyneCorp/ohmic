@@ -27,7 +27,7 @@
 //! The current with one volt times the voltage with one ampere is `-d`.
 
 use num_complex::Complex64;
-use ohmic_base::{SimError, SimResult, SimWarning};
+use ohmic_base::{CancelToken, SimError, SimResult, SimWarning};
 use ohmic_device::{Circuit, FrequencySweep, UnknownKind};
 use ohmic_results::{Quantity, Run, STABILITY, TableInfo};
 
@@ -42,6 +42,9 @@ use crate::rest;
 const LOWEST: f64 = 1e-9;
 /// The phase is followed in steps of at most so many degrees.
 const MOST_TURN: f64 = 45.0;
+/// The largest ratio of two frequencies between which the phase is followed. Further apart, many
+/// poles could turn it by a whole turn unseen.
+const WIDEST: f64 = 1.6;
 /// Frequencies closer than this, relative to each other, are not told apart.
 const CLOSEST: f64 = 1e-12;
 /// Between two frequencies as close, a zero or a resonance without losses turns the phase by
@@ -51,6 +54,10 @@ const JUMP: f64 = 135.0;
 const ROUNDING: f64 = 1e-9;
 /// The ratio of two frequencies that show how the gain begins.
 const BESIDE: f64 = 1.01;
+/// A gain below this is made of rounding errors and has no phase.
+const NO_GAIN: f64 = 1e-12;
+/// How far beside a frequency without a solution the gain is taken, relative to it.
+const SHIFTS: [f64; 2] = [1e-9, 1e-6];
 /// Most steps to find a crossing. Each one at least gains some digits.
 const MOST_STEPS: usize = 100;
 /// A source whose loop gain is nowhere larger than this is not in a loop.
@@ -67,7 +74,14 @@ pub(crate) fn run(
     let linearised = Linearised::new(circuit, run.observer, run.cancel)?;
     let probe = Probe::new(circuit, source, &linearised)?;
     let grows = rest::grows(&linearised, run.cancel)?;
-    let mut search = Search { linearised, probe, unity: Vec::new(), reversed: Vec::new() };
+    let mut search = Search {
+        linearised,
+        probe,
+        slope: 0.0,
+        whole_turns: 0.0,
+        unity: Vec::new(),
+        reversed: Vec::new(),
+    };
 
     let other = |name: &str| output::scale(name, Quantity::Other);
     let scale = output::scale("frequency", Quantity::Frequency);
@@ -84,7 +98,7 @@ pub(crate) fn run(
         run.cancel.check()?;
         let place = match last {
             None => search.start(frequency.max(LOWEST))?,
-            Some(last) => search.follow(last, frequency)?,
+            Some(last) => search.follow(last, frequency, run.cancel)?,
         };
         largest = largest.max(place.gain.norm());
         writer.complex(run, frequency, &[place.gain, place.phase.into()])?;
@@ -103,8 +117,8 @@ pub(crate) fn run(
 
 /// Writes the table with the margins.
 fn summarise(search: &Search<'_>, grows: Option<bool>, run: &mut Run<'_>) -> SimResult<()> {
-    let phase = nearest(&search.unity, Place::phase_margin, f64::total_cmp);
-    let gain = nearest(&search.reversed, Place::gain_margin, |a, b| a.abs().total_cmp(&b.abs()));
+    let phase = nearest(&search.unity, |margin| margin);
+    let gain = nearest(&search.reversed, f64::abs);
     let stable = match grows {
         Some(grows) => f64::from(u8::from(!grows)),
         None => 0.5,
@@ -128,14 +142,10 @@ fn summarise(search: &Search<'_>, grows: Option<bool>, run: &mut Run<'_>) -> Sim
     run.sink.end()
 }
 
-/// The smallest margin in the given order and its frequency. Without any they are no numbers.
-fn nearest(
-    places: &[Place],
-    margin: fn(&Place) -> f64,
-    order: fn(&f64, &f64) -> std::cmp::Ordering,
-) -> [f64; 2] {
-    let margins = places.iter().map(|place| [margin(place), place.frequency]);
-    margins.min_by(|a, b| order(&a[0], &b[0])).unwrap_or([f64::NAN; 2])
+/// The margin with the smallest `size`, and its frequency. Without any they are no numbers.
+fn nearest(margins: &[[f64; 2]], size: fn(f64) -> f64) -> [f64; 2] {
+    let smallest = margins.iter().min_by(|a, b| size(a[0]).total_cmp(&size(b[0])));
+    smallest.copied().unwrap_or([f64::NAN; 2])
 }
 
 /// The voltage source at which the loop is measured.
@@ -192,14 +202,16 @@ impl Probe {
 struct Place {
     frequency: f64,
     gain: Complex64,
-    /// In degrees, followed from the start of the sweep.
+    /// In degrees, followed from the start of the sweep. Not a number until there is a gain.
     phase: f64,
 }
 
 impl Place {
-    /// How far the phase is from half a turn in either direction. Beyond it, this is negative.
-    fn phase_margin(&self) -> f64 {
-        180.0 - self.phase.abs()
+    /// The next place, with the phase of `gain` that is closest to this one.
+    fn next(&self, frequency: f64, gain: Complex64) -> Self {
+        let turn = (gain.arg().to_degrees() - self.phase + 180.0).rem_euclid(360.0) - 180.0;
+        let turn = if gain.norm() < NO_GAIN { 0.0 } else { turn };
+        Self { frequency, gain, phase: self.phase + turn }
     }
 
     /// By how many decibels the gain can grow until it is 1.
@@ -225,15 +237,20 @@ impl Place {
 struct Search<'a> {
     linearised: Linearised<'a>,
     probe: Probe,
-    /// Where the size of the gain is 1.
-    unity: Vec<Place>,
-    /// Where the gain is real and negative.
-    reversed: Vec<Place>,
+    /// By how many degrees for each hertz the phase turned in the last step.
+    slope: f64,
+    /// The turns, in degrees, from before the gain last rose above 1. They do not count: the
+    /// gain goes around -1 only while it is larger than 1.
+    whole_turns: f64,
+    /// The phase margins, where the size of the gain is 1, with their frequencies.
+    unity: Vec<[f64; 2]>,
+    /// The gain margins, where the gain is real and negative, with their frequencies.
+    reversed: Vec<[f64; 2]>,
 }
 
 impl Search<'_> {
     /// See the table at the top.
-    fn gain(&mut self, frequency: f64) -> SimResult<Complex64> {
+    fn exact_gain(&mut self, frequency: f64) -> SimResult<Complex64> {
         let Probe { branch, ends: [first, second] } = self.probe;
         let unknowns = self.linearised.circuit.topology.unknowns.len();
         let mut solver = self.linearised.factor(frequency)?;
@@ -252,13 +269,17 @@ impl Search<'_> {
         Ok((v1 * i2 + v2 * i1 - excess) / (v1 * i1 + v2 * i2 + excess))
     }
 
-    /// The same after the start, where only a closed loop that swings by itself at this very
-    /// frequency leaves the equations without a solution.
-    fn next_gain(&mut self, frequency: f64) -> SimResult<Complex64> {
-        match self.gain(frequency) {
-            Err(SimError::Singular { .. }) => Ok(-Complex64::ONE),
-            other => other,
+    /// The loop gain at a frequency. Where a part of the circuit without losses swings by itself,
+    /// the equations have no solution, and the gain is that right beside.
+    fn gain(&mut self, frequency: f64) -> SimResult<Complex64> {
+        let mut found = self.exact_gain(frequency);
+        for shift in SHIFTS {
+            if !matches!(found, Err(SimError::Singular { .. })) {
+                break;
+            }
+            found = self.exact_gain(frequency * (1.0 + shift));
         }
+        found
     }
 
     /// The first place. Its gain alone does not say how often the phase has turned. A gain that
@@ -266,31 +287,46 @@ impl Search<'_> {
     /// positive feedback by half a turn more.
     fn start(&mut self, frequency: f64) -> SimResult<Place> {
         let gain = self.gain(frequency)?;
+        if gain.norm() < NO_GAIN {
+            return Ok(Place { frequency, gain, phase: f64::NAN });
+        }
         let beside = self.gain(frequency * BESIDE)?;
         let power = (beside.norm() / gain.norm()).ln() / BESIDE.ln();
         let begin = if power.is_finite() { 90.0 * power } else { 0.0 };
         let turned = gain.arg().to_degrees() - begin;
         let phase = begin + 90.0 - (90.0 - turned).rem_euclid(360.0);
+        self.slope = (beside / gain).arg().to_degrees() / (frequency * (BESIDE - 1.0));
         Ok(Place { frequency, gain, phase })
     }
 
-    /// Goes on to the next frequency, with places between where the phase turns fast.
-    fn follow(&mut self, from: Place, to: f64) -> SimResult<Place> {
+    /// Goes on to the next frequency, with places between where they are far apart or the phase
+    /// turns fast. In a delay it turns in proportion to the frequency, as the last step tells.
+    fn follow(&mut self, from: Place, to: f64, cancel: &CancelToken) -> SimResult<Place> {
         let mut here = from;
-        let mut ahead = vec![(to, self.next_gain(to)?)];
+        let mut ahead = vec![(to, self.gain(to)?)];
         let outside = from.gain.norm().max(ahead[0].1.norm());
         while let Some(&(frequency, gain)) = ahead.last() {
-            let turn = (gain / here.gain).arg().to_degrees();
-            // Without any gain there is no phase.
-            let turn = if turn.is_finite() { turn } else { 0.0 };
-            if turn.abs() > MOST_TURN && frequency / here.frequency > 1.0 + CLOSEST {
+            cancel.check()?;
+            let mut next = here.next(frequency, gain);
+            let turn = next.phase - here.phase;
+            let step = frequency - here.frequency;
+            let ratio = frequency / here.frequency;
+            let is_fast =
+                gain.norm() >= NO_GAIN && turn.abs().max((self.slope * step).abs()) > MOST_TURN;
+            if ratio > WIDEST || is_fast && ratio > 1.0 + CLOSEST {
                 let between = (frequency * here.frequency).sqrt();
-                ahead.push((between, self.next_gain(between)?));
+                ahead.push((between, self.gain(between)?));
                 continue;
             }
             ahead.pop();
-            let turn = if turn.abs() > JUMP { jump(turn, gain.norm() > outside) } else { turn };
-            let next = Place { frequency, gain, phase: here.phase + turn };
+            if here.phase.is_nan() {
+                here = self.start(frequency)?;
+                continue;
+            }
+            self.slope = if turn.abs() > JUMP || step == 0.0 { 0.0 } else { turn / step };
+            if turn.abs() > JUMP {
+                next.phase = here.phase + jump(turn, gain.norm() > outside);
+            }
             self.record(here, next)?;
             here = next;
         }
@@ -301,7 +337,11 @@ impl Search<'_> {
     fn record(&mut self, from: Place, to: Place) -> SimResult<()> {
         if from.is_large() != to.is_large() {
             let place = self.cross(from, to, |place| place.gain.norm().ln())?;
-            self.unity.push(place);
+            if to.is_large() {
+                self.whole_turns = 360.0 * (place.phase / 360.0).round();
+            }
+            let margin = 180.0 - (place.phase - self.whole_turns).abs();
+            self.unity.push([margin, place.frequency]);
         }
         let turns = [from, to].map(|place| place.half_turns());
         // A gain that stays real has only rounding errors on both sides.
@@ -309,7 +349,7 @@ impl Search<'_> {
         if turns[0] != turns[1] && !rests && (to.phase - from.phase).abs() <= JUMP {
             let level = 360.0 * turns[0].max(turns[1]) + 180.0;
             let place = self.cross(from, to, |place| place.phase - level)?;
-            self.reversed.push(place);
+            self.reversed.push([place.gain_margin(), place.frequency]);
         }
         Ok(())
     }
@@ -329,9 +369,8 @@ impl Search<'_> {
             }
             let share = a.1 / (a.1 - b.1);
             let frequency = a.0.frequency * (b.0.frequency / a.0.frequency).powf(share);
-            let gain = self.next_gain(frequency)?;
-            let turn = (gain / from.gain).arg().to_degrees();
-            let place = Place { frequency, gain, phase: from.phase + turn };
+            let gain = self.gain(frequency)?;
+            let place = from.next(frequency, gain);
             let found = (place, height(&place));
             let is_close = (frequency / b.0.frequency - 1.0).abs() < CLOSEST;
             if (found.1 > 0.0) == (b.1 > 0.0) {
