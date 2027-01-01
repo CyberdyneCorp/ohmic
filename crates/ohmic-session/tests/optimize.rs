@@ -102,7 +102,7 @@ fn a_filter_gets_its_frequency_and_damping() {
         let frequency = 1.0 / (std::f64::consts::TAU * (1e-3 * c).sqrt());
         let quality = (1e-3 / c).sqrt() / r;
         assert!((frequency / 5e3 - 1.0).abs() < 0.006, "{frequency}");
-        assert!((quality / 0.7071 - 1.0).abs() < 0.012, "{quality}");
+        assert!((quality * std::f64::consts::SQRT_2 - 1.0).abs() < 0.012, "{quality}");
     }
 }
 
