@@ -80,12 +80,9 @@ impl Elaborator {
                 self.source_part(&mut parts, &mut spec, part)?;
             }
         }
-        if spec.dc.is_none() && spec.waveform.is_none() {
-            spec.dc = Some(0.0);
-        }
-        // A share of the DC value alone would leave the waveform as it is.
         if spec.waveform.is_none() {
-            spec.dc = spec.dc.map(|value| self.part_value(value));
+            // With a waveform, a change of the DC value alone would be no change of the source.
+            spec.dc = Some(self.part_value(spec.dc.unwrap_or(0.0)));
         }
         let is_voltage = parts.letter == 'v';
         if spec.port.is_some_and(|port| port.number == 0) {
