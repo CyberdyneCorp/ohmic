@@ -40,12 +40,26 @@ impl Record {
     /// Replaces the contents by what `write` adds. Returns whether any of it goes to another
     /// place than the last time.
     pub fn take(&mut self, write: impl FnOnce(&mut Self)) -> bool {
+        self.begin();
+        write(self);
+        self.end()
+    }
+
+    /// Begins to replace the contents: what follows until [`end`](Self::end) is new.
+    pub const fn begin(&mut self) {
         self.written = 0;
         self.has_moved = false;
         self.limited = false;
-        write(self);
+    }
+
+    /// Ends what [`begin`](Self::begin) began. Returns the same as [`take`](Self::take).
+    pub fn end(&mut self) -> bool {
         self.has_moved |= self.written != self.terms.len();
         self.terms.truncate(self.written);
+        if self.has_moved {
+            // The places seldom move, and a circuit has a record for each transistor.
+            self.terms.shrink_to_fit();
+        }
         self.has_moved
     }
 
@@ -164,9 +178,9 @@ impl Sink for Record {
         self.push(Place::C(slot), value);
     }
     fn store(&mut self, slot: ChargeSlot, value: f64, slopes: &[f64]) {
-        self.push(Place::Charge(slot.charge as u32), value);
+        self.push(Place::Charge(slot.charge), value);
         for (place, &slope) in (slot.slope..).zip(slopes) {
-            self.push(Place::Slope(place as u32), slope);
+            self.push(Place::Slope(place), slope);
         }
     }
     fn save(&mut self, slot: StateSlot, value: f64) {

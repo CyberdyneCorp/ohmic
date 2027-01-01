@@ -68,7 +68,7 @@ fn a_netlist_with_messages() {
         Span::new(SourceId(0), start, start + word.len() as u32)
     };
     app.receive(Event::Loaded {
-        sources: vec![SourceFile { path: "/work/rc.cir".into(), text: text.to_owned() }],
+        sources: vec![SourceFile { path: "/work/rc.cir".into(), text: text.into() }],
         diagnostics: vec![
             Diagnostic::error("E0104", "unknown subcircuit `lost`", at("lost"))
                 .with_help("define it with .subckt or add an .include"),
@@ -88,7 +88,7 @@ fn a_run_in_progress() {
     app.apply(command::Action::Rerun);
     let table = tran_table(100);
     app.receive(Event::Loaded {
-        sources: vec![SourceFile { path: "/work/rc.cir".into(), text: "RC\n".to_owned() }],
+        sources: vec![SourceFile { path: "/work/rc.cir".into(), text: "RC\n".into() }],
         diagnostics: Vec::new(),
         saves: vec![Save { analysis: None, signal: "v(out)".to_owned() }],
         buses: Vec::new(),

@@ -475,7 +475,7 @@ It prints:
 ```
 
 - `go_on(until)` goes on until exactly that time and returns a `Table` with the rows of this slice. Joined with `numpy.concatenate`, they are the whole
-  waveform.
+  waveform. `complete` of the last slice is true, and of the others false.
 - `live["v(out)"]` is the present value as a number, also of a difference, a current or the level of a digital node.
 - `drive(source, points)` gives times and values, with straight lines between them. `set_resistance(source, ohms)` changes the resistance in series, and
   `math.inf` disconnects the pin.

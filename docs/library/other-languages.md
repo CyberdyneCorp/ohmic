@@ -1,7 +1,7 @@
 # Other languages
 
-For Python there is a [package](python.md), which is faster and gives you NumPy arrays. There is no interface for C or C++. Any language can
-use Ohmic in two ways: start the program `ohmic` and read what it prints, or send netlists to its HTTP server. The examples here are in Python, as
+For Python there is a [package](python.md), which is faster and gives you NumPy arrays, and for C and C++ a [library](c.md). Any language can
+use Ohmic in two more ways: start the program `ohmic` and read what it prints, or send netlists to its HTTP server. The examples here are in Python, as
 many people can read it, and need no packages.
 
 | | Start the program | HTTP server |
@@ -249,7 +249,7 @@ GET /v1/jobs/{id}/tables - The tables of a job, without their numbers
 GET /v1/jobs/{id}/tables/{table} - The numbers of one table
 ```
 
-## C and C++
+## Languages that call functions of C
 
-There are no header files and no library to link with. Start the program or use the server, as above. A Rust crate of your own can offer
-C functions around `ohmic-session`, but Ohmic has none, and we have not tried it.
+Julia, C#, Lua, Zig and many others can call a shared library. The one for [C and C++](c.md) suits them: its functions take and give only numbers, texts, arrays and handles, and errors are
+return values. A pointer to options may be null. We have tried this only from C and C++.

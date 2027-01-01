@@ -328,6 +328,7 @@ end
   if they follow from parameters alone.
   Of `.pss` and `.hb` only the operating point is heard: what follows are trials, which are no points in time of a real run.
 - **`@(final_step)`** never comes, with a warning.
+- **Size.** A model may keep up to 65,536 values at a time, more than 60 times what PSP103 needs. Beyond that there is the error `VA005`.
 - **`$bound_step`** has no effect on the first step of `.tran ... uic`.
 - **`$limit`** with another name than those above does not limit, with a warning.
 - **`limexp`** is `exp` up to an exponent of 80. From there it goes on as a straight line.
@@ -469,33 +470,31 @@ Or where both are surprising:
 
 ## Speed
 
-Chains of inverters over 2 ns with steps of 5 ps, on one core of a shared desktop computer. The times contain the start of
-the program and the compilation of the model, which ngspice had done before:
+Chains of inverters over 2 ns with steps of 5 ps, on one core of a desktop computer with much other work (load average 10), which makes all times longer: the least of 5 runs in turn, of 2 or 3 from 1000 transistors of the
+published models on. The times contain the start of the program and the compilation of the model, which ngspice had done before:
 
 | Circuit | Ohmic | ngspice 47 |
 | --- | --- | --- |
-| PSP103, only loading and `.op` of 1 transistor | 0.08 s | 0.004 s |
-| PSP103, 100 transistors | 0.43 s | 0.31 s |
-| PSP103, 1000 | 6.0 s | 4.8 s |
-| PSP103, 4000 | 21 s | 16 s |
-| BSIM4 in Verilog-A, only loading and `.op` of 1 transistor | 0.03 s | 0.003 s |
-| BSIM4 in Verilog-A, 100 transistors | 0.24 s | 0.17 s |
-| BSIM4 in Verilog-A, 1000 | 2.0 s | 2.2 s |
-| BSIM4 in Verilog-A, 4000 | 5.3 s | 8.3 s |
-| Built-in BSIM4, 4000 | 3.4 s | 5.3 s |
-| BSIM-BULK, only loading and `.op` of 1 transistor | 0.03 s | below 0.01 s |
-| BSIM-BULK, 1000 | 3.9 s | 31 s |
-| BSIM-CMG, 1000 | 3.1 s | 9.6 s |
-| BSIM-IMG, 1000 | 7.2 s | 28 s |
-| BSIM-SOI 4.7, 100 | 0.19 s | 2.3 s |
-| BSIM-SOI 101, 100 | 0.42 s | 1.8 s |
-| PSP104, 1000 | 3.8 s | 3.9 s |
-| L-UTSOI, 1000 | 9.4 s | 8.7 s |
+| PSP103, 100 transistors | 0.26 s | 0.48 s |
+| PSP103, 1000 | 1.3 s | 5.2 s |
+| PSP103, 4000 | 4.2 s | 27 s |
+| BSIM4 in Verilog-A, 100 transistors | 0.10 s | 0.26 s |
+| BSIM4 in Verilog-A, 1000 | 0.38 s | 2.1 s |
+| BSIM4 in Verilog-A, 4000 | 1.4 s | 14 s |
+| BSIM-BULK, 1000 | 1.7 s | 23 s |
+| BSIM-CMG, 1000 | 0.51 s | 6.3 s |
+| BSIM-IMG, 1000 | 1.2 s | 19 s |
+| BSIM-SOI 4.7, 100 | 0.13 s | 2.7 s |
+| BSIM-SOI 101, 100 | 0.22 s | 2.6 s |
+| PSP104, 1000 | 1.3 s | 4.1 s |
+| L-UTSOI, 1000 | 2.2 s | 8.2 s |
 
-Loading takes longest for L-UTSOI, with 0.15 s; the bipolar transistors and those of gallium nitride take below 0.05 s. A circuit
-of 1000 transistors needed at most 90 MB in Ohmic and 25 MB in ngspice. OpenVAF compiles these models once in 0.3 to 49 s.
-
-Equal transistors are evaluated in groups of eight, so that circuits with a few transistors of many kinds gain less.
+- **A long chain rests** for the most part: a pulse is in a few inverters at a time. In the version before, where no transistor in Verilog-A did, the 1000 of PSP103 took 4.7 s. Where all switch at once, the gain is
+  smaller: see [the measurements](../performance.md#the-same-counter-in-ihp-sg13g2) and [Transistors at rest](accuracy.md#transistors-at-rest).
+- **Loading** takes longest for L-UTSOI, with 0.15 s, and 0.08 s for PSP103. The bipolar transistors and those of gallium nitride take below 0.05 s. ngspice needs below 0.01 s, but OpenVAF compiles these models
+  once in 0.3 to 49 s.
+- **Memory:** these circuits of 1000 transistors needed 29 to 36 MB in Ohmic, with one signal saved (39 to 61 MB in the version before).
+- **Equal transistors** are evaluated in groups of up to 16, so that circuits with a few transistors of many kinds gain less.
 
 ## Compiled models
 

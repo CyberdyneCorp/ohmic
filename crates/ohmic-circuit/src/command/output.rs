@@ -40,10 +40,9 @@ impl Elaborator {
             if args.is_empty() {
                 return self.leave_out_output(command);
             }
-            let (word, rest) = match args.split_first() {
-                Some((Arg::Value(Value::Word(word)), rest)) => (word, rest),
-                Some((Arg::Group(Group { name: Some(name), .. }), rest)) => (name, rest),
-                _ => return self.bad_command(command, "analysis variable ..."),
+            let first = args.split_first().and_then(|(arg, rest)| Some((arg.first_word()?, rest)));
+            let Some((word, rest)) = first else {
+                return self.bad_command(command, "analysis variable ...");
             };
             analysis = ANALYSES.into_iter().chain(OWN_NAMES).find(|name| *name == word.text);
             if analysis.is_none() {
@@ -390,9 +389,9 @@ impl Elaborator {
 fn result_name(arg: &Arg) -> Option<String> {
     match arg {
         Arg::Value(Value::Word(word)) => Some(word.text.clone()),
-        Arg::Group(Group { name: Some(name), args, .. }) => {
-            let args: Option<Vec<String>> = args.iter().map(result_name).collect();
-            Some(format!("{}({})", name.text, args?.join(",")))
+        Arg::Group(group) => {
+            let args: Option<Vec<String>> = group.args.iter().map(result_name).collect();
+            Some(format!("{}({})", group.name.as_ref()?.text, args?.join(",")))
         }
         _ => None,
     }

@@ -11,7 +11,8 @@ The crate `ohmic-results` writes and reads the files that `ohmic run -o` makes:
 
 ## A finished table
 
-`replay` sends a table that is in memory to a writer. `select` reduces it to the signals that `.save`, `.print` and `.plot` name:
+`replay` sends a table that is in memory to a writer. `select` reduces it to the signals that `.save`, `.print` and `.plot` name. If the whole table is not needed
+any more, `select_from` does the same without a copy of the columns:
 
 ```rust
 use ohmic_base::CancelToken;

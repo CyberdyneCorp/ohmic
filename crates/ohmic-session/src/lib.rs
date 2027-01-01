@@ -112,7 +112,7 @@ pub use ohmic_circuit::{
 pub use ohmic_engine::{AfterStep, PausedTransient, Pauses};
 pub use ohmic_engine::{DenseAnswers, DenseSolver, MAX_BATCH_EQUATIONS};
 pub use ohmic_measure::{Fourier, Harmonic, Measurement};
-pub use select::{Selection, replay, select};
+pub use select::{Selection, replay, select, select_from};
 pub use variation::{
     DeviceSetting, MAX_POINTS, Spread, Tolerance, Variation, grid, linear_values, monte_carlo,
     product,
@@ -131,7 +131,7 @@ pub struct Session {
     /// Shared by all copies until one of them changes it: a large circuit has many bytes.
     deck: Arc<Deck>,
     /// Path and text, kept because a parameter change compiles them again.
-    source: Arc<(PathBuf, String)>,
+    source: Arc<(PathBuf, Arc<str>)>,
     /// What the text says, once it is compiled for the second time. Many
     /// netlists are compiled only once, and it takes much memory.
     parsed: Arc<OnceLock<Parsed>>,
@@ -266,7 +266,7 @@ impl Session {
         changes: &Changes,
         context: LoadContext,
     ) -> (Option<Self>, Loaded) {
-        Self::compile(Arc::new((path, text)), overrides.to_vec(), changes.clone(), context)
+        Self::compile(Arc::new((path, text.into())), overrides.to_vec(), changes.clone(), context)
     }
 
     /// Like [`parse`](Self::parse), with limits on what the netlist may read
@@ -279,11 +279,16 @@ impl Session {
         overrides: &[(String, f64)],
         context: LoadContext,
     ) -> (Option<Self>, Loaded) {
-        Self::compile(Arc::new((path, text)), overrides.to_vec(), Changes::default(), context)
+        Self::compile(
+            Arc::new((path, text.into())),
+            overrides.to_vec(),
+            Changes::default(),
+            context,
+        )
     }
 
     fn compile(
-        source: Arc<(PathBuf, String)>,
+        source: Arc<(PathBuf, Arc<str>)>,
         overrides: Vec<(String, f64)>,
         changes: Changes,
         context: LoadContext,
@@ -297,7 +302,7 @@ impl Session {
     /// Compiles the netlist after the blocks of `.alter` that `changes` count. If there is a
     /// place for what the text says, it is used and filled.
     fn compile_version(
-        source: Arc<(PathBuf, String)>,
+        source: Arc<(PathBuf, Arc<str>)>,
         overrides: Vec<(String, f64)>,
         changes: Changes,
         context: LoadContext,
@@ -943,7 +948,13 @@ impl Session {
             return self.run_on_solver(points, settings, solver, deliver);
         }
         let work = |index: usize, variation: &Variation| self.run_point(index, variation, settings);
-        batch::execute(points, settings, work, deliver)
+        // The allocator keeps what loading a large circuit has freed for this thread, so another
+        // one needs new memory. Work for several threads needs those that `settings` allow, and
+        // many transistors are faster side by side there than in the gaps between what is left of
+        // a design kit.
+        let shares_work = ohmic_engine::uses_threads(&self.deck.circuit)
+            || self.deck.analyses.iter().any(ohmic_rf::handles);
+        batch::execute(points, settings, points.len() == 1 && !shares_work, work, deliver)
     }
 
     /// The checks that [`run_points`](Self::run_points) makes first: every

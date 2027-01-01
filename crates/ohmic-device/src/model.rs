@@ -204,8 +204,9 @@ impl Stamps<'_> {
     /// Reports a stored charge and its derivatives. This is in addition to the
     /// contributions to `q` and `c`, not in place of them.
     pub fn store(&mut self, slot: ChargeSlot, value: f64, slopes: &[f64]) {
-        self.charges[slot.charge] = value;
-        self.charge_slopes[slot.slope..slot.slope + slopes.len()].copy_from_slice(slopes);
+        self.charges[slot.charge as usize] = value;
+        let first = slot.slope as usize;
+        self.charge_slopes[first..first + slopes.len()].copy_from_slice(slopes);
     }
 
     /// Saves a state value for the next iteration.
@@ -490,6 +491,16 @@ pub trait DeviceBatch: Send + Sync {
     }
     /// Writes down what one of the [`slow_devices`](Self::slow_devices) adds, counted from 0.
     fn record(&self, _index: usize, _cx: &EvalContext<'_>, _record: &mut Record) {}
+    /// How many of the slow devices [`record_some`](Self::record_some) should get at a time. More
+    /// than one if it evaluates them side by side.
+    fn at_once(&self) -> usize {
+        1
+    }
+    /// Does the same as [`record`](Self::record) for several devices, each with its record. What a
+    /// device adds must not depend on the others. Their positions are in ascending order.
+    fn record_some(&self, devices: &mut [(usize, &mut Record)], cx: &EvalContext<'_>) {
+        devices.iter_mut().for_each(|(index, record)| self.record(*index, cx, record));
+    }
     /// Whether this holds for every device; see [`DeviceModel::can_rest`].
     fn can_rest(&self) -> bool {
         false

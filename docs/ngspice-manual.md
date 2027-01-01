@@ -774,7 +774,7 @@ and what becomes of its example netlists in [another list](ngspice-examples.md).
 | 13.5.67 | `resume` | Goes on after `stop` | same |  |
 | 13.5.68 | `run` | The analyses of the netlist | same |  |
 | 13.5.69 | `rusage` | Time, memory and work of the analyses | different | Counts of its own; those that Ohmic does not measure give a warning |
-| 13.5.70 | `save` | What to keep | same |  |
+| 13.5.70 | `save` | What to keep | same | Also `i(r1)`, which ngspice leaves out |
 | 13.5.70 | `save @dev[param]` | Quantities of devices | same |  |
 | 13.5.71 | `sens` | `.sens` | same |  |
 | 13.5.72 | `set` | A variable | same |  |
@@ -938,6 +938,6 @@ and what becomes of its example netlists in [another list](ngspice-examples.md).
 | Chapter | Item | What it does | Ohmic | Remark |
 | --- | --- | --- | --- | --- |
 | 14, 15, 16 | Windows of 14.1 to 14.4, SVG, PostScript and PNG | Drawings | different | The web page and `ohmic tui` draw |
-| 14, 15, 16 | `ngSpice_...` functions of the shared library | ngspice in another program | different | The crates of Ohmic, the Python package and the server have other functions |
+| 14, 15, 16 | `ngSpice_...` functions of the shared library | ngspice in another program | different | The crates of Ohmic, the interface for C and C++, the Python package and the server have other functions |
 | 14, 15, 16 | TCLspice | Commands for Tcl | left out | The Python package is in its place |
 | 14, 15, 16 | Integration in KiCad, Xschem, Qucs-S and others | Drawings of circuits | different | Xschem can call Ohmic in its place, and schematics of KiCad and its exported netlists run, see the [guide](guide/schematics.md). KiCad itself calls the library of ngspice |

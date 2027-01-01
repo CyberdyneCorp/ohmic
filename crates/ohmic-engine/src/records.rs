@@ -51,6 +51,12 @@ pub fn on_one_thread<T>(work: impl FnOnce() -> T) -> T {
     result
 }
 
+/// Whether an analysis of this circuit gives work to other threads, if it may.
+#[must_use]
+pub fn uses_threads(circuit: &Circuit) -> bool {
+    circuit.batches.iter().any(|batch| batch.slow_devices() >= FEWEST_FOR_THREADS)
+}
+
 /// The last evaluation of each slow device.
 #[derive(Debug)]
 pub(crate) struct Records {
@@ -112,6 +118,13 @@ impl Records {
         if is_alone && reach.is_none() || batch.slow_devices() != kept.len() {
             return false;
         }
+        if batch.at_once() > 1 {
+            *busy = run_together(kept, batch, (cx, reach, links), !is_alone);
+            for kept in kept.iter() {
+                kept.replay(out);
+            }
+            return true;
+        }
         let evaluate = |(index, kept): (usize, &mut Kept)| {
             kept.update((index, batch), cx, reach, links);
         };
@@ -124,15 +137,42 @@ impl Records {
                 // The records together are larger than a cache, so each is added at once.
                 evaluate((index, kept));
             }
-            kept.record.replay(out);
-            match kept.rest {
-                Rest::No => *busy += 1,
-                Rest::Still => {}
-                Rest::Moved => add(&kept.step, out),
-            }
+            kept.replay(out);
+            *busy += usize::from(matches!(kept.rest, Rest::No));
         }
         true
     }
+}
+
+/// Evaluates those of the devices that do not rest, several side by side. Returns how many.
+fn run_together(
+    kept: &mut [Kept],
+    batch: &dyn DeviceBatch,
+    (cx, reach, links): (&EvalContext<'_>, Option<f64>, &Links),
+    has_threads: bool,
+) -> usize {
+    if has_threads {
+        kept.par_iter_mut().with_min_len(FEWEST).for_each(|kept| kept.try_rest(cx, reach));
+    } else {
+        kept.iter_mut().for_each(|kept| kept.try_rest(cx, reach));
+    }
+    let awake = kept.iter_mut().enumerate();
+    let mut awake: Vec<_> = awake.filter(|(_, kept)| matches!(kept.rest, Rest::No)).collect();
+    let evaluate = |some: &mut [(usize, &mut Kept)]| {
+        some.iter_mut().for_each(|(_, kept)| kept.record.begin());
+        let records = some.iter_mut().map(|(index, kept)| (*index, &mut kept.record));
+        batch.record_some(&mut records.collect::<Vec<_>>(), cx);
+        for (_, kept) in some {
+            let has_changed = kept.record.end();
+            kept.finish(has_changed, cx, links);
+        }
+    };
+    if has_threads {
+        awake.par_chunks_mut(batch.at_once()).for_each(evaluate);
+    } else {
+        evaluate(&mut awake);
+    }
+    awake.len()
 }
 
 /// The most by which the voltages of a resting device may differ; see the head of this module.
@@ -223,6 +263,16 @@ impl Kept {
         reach: Option<f64>,
         links: &Links,
     ) {
+        self.try_rest(cx, reach);
+        if matches!(self.rest, Rest::No) {
+            let has_changed = self.record.take(|record| batch.record(index, cx, record));
+            self.finish(has_changed, cx, links);
+        }
+    }
+
+    /// Decides whether the device rests, and if so continues its last evaluation.
+    fn try_rest(&mut self, cx: &EvalContext<'_>, reach: Option<f64>) {
+        self.rest = Rest::No;
         if self.gmin == Some(cx.gmin)
             && let Some(reach) = reach
             && let Some(has_moved) = self.is_near(cx, reach)
@@ -231,10 +281,20 @@ impl Kept {
             if has_moved {
                 self.go_on(cx);
             }
-            return;
         }
-        self.rest = Rest::No;
-        let has_changed = self.record.take(|record| batch.record(index, cx, record));
+    }
+
+    /// Adds what the device says.
+    fn replay(&self, out: &mut Stamps<'_>) {
+        self.record.replay(out);
+        if matches!(self.rest, Rest::Moved) {
+            add(&self.step, out);
+        }
+    }
+
+    /// Notes what a new evaluation belongs to. `has_changed` tells whether it has terms in other
+    /// places than the one before.
+    fn finish(&mut self, has_changed: bool, cx: &EvalContext<'_>, links: &Links) {
         if !self.can_rest {
             return;
         }
@@ -317,6 +377,8 @@ impl Kept {
             }
             self.slopes.push(Slope { term, of: at as u32, by: by.map(position) });
         }
+        self.step.shrink_to_fit();
+        self.slopes.shrink_to_fit();
         self.seen = unknowns.into_iter().map(|unknown| (unknown, 0.0)).collect();
     }
 

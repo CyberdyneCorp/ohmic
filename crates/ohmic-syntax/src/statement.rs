@@ -68,16 +68,27 @@ pub struct Group {
 pub enum Arg {
     /// A value on its own.
     Value(Value),
-    /// Arguments in parentheses.
-    Group(Group),
+    /// Arguments in parentheses. In a box, as most arguments are plain values and a large netlist
+    /// has millions of them.
+    Group(Box<Group>),
     /// `key=value` or `key=value,value`.
-    Assign(Key, Vec<Value>),
+    Assign(Box<Key>, Vec<Value>),
     /// An expression that `.save`, `.print`, `.plot` or `.four` shows, with its
     /// text. Names such as `v(out)` stay groups there.
     Output(Arc<Expr>, String),
 }
 
 impl Arg {
+    /// The word that the argument is, or that stands directly before its parenthesis.
+    #[must_use]
+    pub fn first_word(&self) -> Option<&Word> {
+        match self {
+            Self::Value(Value::Word(word)) => Some(word),
+            Self::Group(group) => group.name.as_ref(),
+            _ => None,
+        }
+    }
+
     /// Where the argument is.
     #[must_use]
     pub fn span(&self) -> Span {
@@ -136,8 +147,9 @@ pub enum Definition {
 /// A statement other than a block.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Statement {
-    /// An element.
-    Element(Element),
+    /// An element. It is shared, so that a compiler can go through a large netlist and free
+    /// each element that is done.
+    Element(Arc<Element>),
     /// `.param` or `.func`.
     Define(Vec<Definition>),
     /// Any other statement with a dot. Its meaning is not checked here. It is
@@ -180,7 +192,7 @@ pub(crate) fn parse_statement(
     warnings: &mut Vec<Diagnostic>,
 ) -> Result<Statement, Diagnostic> {
     let Some((name, end)) = dot_keyword(card) else {
-        return element(card, warnings).map(Statement::Element);
+        return element(card, warnings).map(|element| Statement::Element(Arc::new(element)));
     };
     let mut scanner = Scanner::new(card, end);
     let name = without_details(name, card, warnings);
@@ -252,4 +264,15 @@ fn element(card: &Card, warnings: &mut Vec<Diagnostic>) -> Result<Element, Diagn
     let args = scanner.args(expressions)?;
     warnings.append(&mut scanner.take_warnings());
     Ok(Element { name, args, sections: Vec::new(), span: card.whole() })
+}
+
+#[cfg(all(test, target_pointer_width = "64"))]
+mod tests {
+    use super::*;
+
+    /// A netlist from a layout has millions of these. What is rare in them belongs into a box.
+    #[test]
+    fn what_every_element_needs_stays_small() {
+        assert_eq!([size_of::<Statement>(), size_of::<Element>(), size_of::<Arg>()], [24, 104, 48]);
+    }
 }

@@ -65,7 +65,7 @@ These are errors that name the statement, unless noted.
 | `altermod dm file = name` | Leaves the first parameter of the card out | Takes all |
 | `.meas sp` in a netlist | Prints no result | Measures the results of `.sp` |
 | `unset notrnoise` | The sources stay without noise | They have noise again, as in the manual |
-| `.option bypass` | Off unless it is set | On in transient analyses with 64 or more transistors of BSIM3, BSIM4 or BSIMSOI, with a [limit of its own](accuracy.md#transistors-at-rest) |
+| `.option bypass` | Off unless it is set | On in transient analyses with 64 or more transistors of BSIM3, BSIM4, BSIMSOI or a large model in Verilog-A, with a [limit of its own](accuracy.md#transistors-at-rest) |
 | `.option interp` with a start time | The first row is one step after the start | At the start |
 | `snsave` with a circuit that has code models or lines | A file that `snload` cannot use, by its manual | Error |
 | `.options seed=random` | A seed from the clock | Error |
@@ -191,6 +191,7 @@ These are errors that name the statement, unless noted.
 | `lambdahf` of a MESFET | Changes the output conductance twice as much, and the transconductance half as much, as the same `lambda` would | Like `lambda` |
 | `trnoise`, `trrandom` | Other values in every run | The same values every time `ohmic` runs, other ones in every analysis of a script. At all `.step` points they are the same |
 | `external` sources | ngspice asks the calling program for the value at each step, which it may repeat with a shorter one | The program sets [times and values ahead](../library/running.md#step-by-step-beside-another-program), and the time steps end at each of them. Without a program a source keeps its DC value, with a warning |
+| A program in C | The shared library `libngspice` with its functions `ngSpice_...`, one circuit at a time, and callbacks for output | A [library](../library/c.md) with functions of its own, any number of circuits on any number of threads, and results as arrays. Programs made for `libngspice` cannot use it |
 | `agauss()` and other random functions | Other values in every run, unless `.options seed` is given | The same values every time, from seed 1. The numbers differ from those of ngspice for the same seed |
 | `.func f(n) {v(n)}` called as `f(out)` | Reads the node `n` | Reads the node `out`. Reads `n` when the argument is a value, as in `f(3)`, and there is a node `n` |
 | `limit(x, low, high)` | In a parameter another number: 4 for `limit(1,1,3)`. In a `B` source 0, without a message | `x` kept between `low` and `high` |
@@ -455,7 +456,8 @@ One structure that snaps back at 3 V has a state in ngspice and "no convergence"
 - `.option savecurrents`: `@q1[is]`, the current of the substrate, has the other sign, so that the four currents of a transistor add up to zero. Transistors of BSIM and other
   models from foundries have only `@m1[id]`, with one warning, where ngspice writes 0 for the other three. Capacitors also have `i(c1)`.
 - Quantities of devices such as `@m1[ig]` in `.ac`: Ohmic has their value at the operating point. In ngspice many of those from `savecurrents` are 0 there, some have the value of
-  another one, and `@m1[gm]` got an imaginary part of 2e-5 that is a current.
+  another one, and `@m1[gm]` got an imaginary part of 2e-5 that is a current. `@r1[i]` and the like, for which ngspice writes 0 in `.ac`, get a warning.
+- `save i(r1)` in a script measures the current through any element, as `.save i(r1)` does. ngspice leaves it out without a message.
 - `/gnd` is ground in a [netlist of KiCad](schematics.md#kicad), whose first line is `.title`. ngspice needs `set ngbehavior=ki` for it.
 - [Schematics of KiCad](schematics.md#kicad) run without an export. ngspice reads only the netlist that KiCad writes, and KiCad has ngspice built in.
 - [Pins of chips from IBIS files](ibis.md) and pairs of them, `B` with `file=`, have no counterpart in ngspice.

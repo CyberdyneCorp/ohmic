@@ -4,6 +4,7 @@ use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
@@ -49,7 +50,7 @@ pub(crate) struct Draw {
 #[derive(Clone)]
 pub(crate) struct Circuit {
     path: PathBuf,
-    text: String,
+    text: Arc<str>,
     title: String,
     files: Vec<PathBuf>,
     shows_results: bool,
@@ -68,6 +69,9 @@ pub(crate) struct Circuit {
     /// How many analyses ran with noise sources. Each takes new random values.
     noise_run: u64,
     switches: Vec<Switch>,
+    /// `.save i(r1)` for each current that the script saves. The analyses of the netlist after the
+    /// script do without.
+    currents: Vec<String>,
     /// Whether the last analysis had noise sources.
     was_random: bool,
     changes: Changes,
@@ -121,7 +125,7 @@ impl Circuit {
     /// that replaced those of its `.param`.
     pub(crate) fn new(loaded: &Loaded, parameters: &[(String, f64)], cancel: &CancelToken) -> Self {
         let main = loaded.sources.first();
-        let text = main.map(|file| file.text.clone()).unwrap_or_default();
+        let text: Arc<str> = main.map(|file| Arc::clone(&file.text)).unwrap_or_default();
         Self {
             path: main.map(|file| file.path.clone()).unwrap_or_default(),
             title: text.lines().next().unwrap_or_default().trim().to_owned(),
@@ -136,6 +140,7 @@ impl Circuit {
             draw: Draw::default(),
             noise_run: 0,
             switches: Vec::new(),
+            currents: Vec::new(),
             was_random: false,
             changes: Changes::default(),
             context: again(&loaded.context, loaded.dialect),
@@ -174,7 +179,7 @@ impl Circuit {
         let session = match usable {
             Some((_, session)) => session,
             None => {
-                let (session, loaded) = self.load(statement)?;
+                let (session, loaded) = self.load(statement, &self.currents)?;
                 self.report(&loaded);
                 session
             }
@@ -194,11 +199,11 @@ impl Circuit {
     }
 
     fn build(&self, statement: Option<&str>) -> Result<Session, String> {
-        self.load(statement).map(|(session, _)| session)
+        self.load(statement, &[]).map(|(session, _)| session)
     }
 
-    /// The circuit, and what there is to say about its netlist.
-    fn load(&self, statement: Option<&str>) -> Result<(Session, Loaded), String> {
+    /// The circuit with more statements, and what there is to say about its netlist.
+    fn load(&self, statement: Option<&str>, more: &[String]) -> Result<(Session, Loaded), String> {
         let mut changes = self.changes.clone();
         changes.noise_run = self.noise_run;
         changes.no_noise_over_time = self.switches.contains(&Switch::NoNoiseOverTime);
@@ -207,7 +212,8 @@ impl Circuit {
         changes.replace_analyses = statement.is_some();
         changes.statements.clone_from(&self.options);
         changes.statements.extend(statement.map(|statement| format!(".{statement}")));
-        let (path, text) = (self.path.clone(), self.text.clone());
+        changes.statements.extend_from_slice(more);
+        let (path, text) = (self.path.clone(), self.text.to_string());
         let context = self.context.clone();
         let (session, loaded) =
             Session::parse_changed_in(path, text, &self.parameters, &changes, context);
@@ -403,7 +409,7 @@ impl Circuit {
         let kept = self.changes.models.clone();
         self.changes.models.retain(|(name, known, _)| *name != model || known != parameter);
         self.changes.models.push((model, parameter.to_owned(), value));
-        let result = self.load(None).and_then(|(_, loaded)| has_effect(&loaded, parameter));
+        let result = self.load(None, &[]).and_then(|(_, loaded)| has_effect(&loaded, parameter));
         if result.is_err() {
             self.changes.models = kept;
         }
@@ -443,7 +449,7 @@ impl Circuit {
             models.retain(|(name, known, _)| (name, known) != (&full_name, &parameter));
             models.push((full_name.clone(), parameter, value));
         }
-        let result = self.load(None);
+        let result = self.load(None, &[]);
         if result.is_err() {
             self.changes.models = kept;
         }
@@ -457,6 +463,17 @@ impl Circuit {
     pub(crate) fn switch(&mut self, switches: &[Switch]) {
         if self.switches != switches {
             self.switches = switches.to_vec();
+            self.changed();
+        }
+    }
+
+    /// Measures the currents through these elements from the next analysis on.
+    pub(crate) fn measure(&mut self, elements: &[String]) {
+        let currents: Vec<String> =
+            elements.iter().map(|name| format!(".save i({name})")).collect();
+        if self.currents != currents {
+            self.currents = currents;
+            self.last = None;
             self.changed();
         }
     }
@@ -575,12 +592,22 @@ impl Observer for Scribe<'_> {
     }
 }
 
-/// The messages that a change by a script can bring up: couplings that are not possible, and
-/// parts of the netlist that have no effect.
+/// The messages that a statement or change of a script can bring up: couplings that are not possible,
+/// results that are no small signals, currents that cannot be saved, and parts of the netlist that
+/// have no effect.
 fn remarks(loaded: &Loaded) -> impl Iterator<Item = String> {
-    let is_energy = |found: &&Diagnostic| found.code == ohmic_circuit::code::GIVES_ENERGY;
-    let impossible = loaded.diagnostics.iter().filter(is_energy);
-    left_out(loaded).chain(impossible.map(|found| found.message.clone()))
+    use ohmic_circuit::code::{GIVES_ENERGY, UNKNOWN_OUTPUT, VALUE_AT_REST};
+    let is_of_script = |found: &Diagnostic| {
+        let file = loaded.sources.get(found.span.source.0 as usize);
+        file.is_some_and(|file| file.path == Path::new(ohmic_circuit::SCRIPT))
+    };
+    let counts = move |found: &&Diagnostic| match found.code {
+        GIVES_ENERGY | VALUE_AT_REST => true,
+        UNKNOWN_OUTPUT => is_of_script(found),
+        _ => false,
+    };
+    let found = loaded.diagnostics.iter().filter(counts);
+    left_out(loaded).chain(found.map(|found| found.message.clone()))
 }
 
 /// The messages about parts of the netlist that have no effect.

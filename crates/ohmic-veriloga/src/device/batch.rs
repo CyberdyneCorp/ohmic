@@ -8,23 +8,26 @@ use ohmic_base::{MatrixSlot, SimResult, Unknown as Place};
 use ohmic_device::outside::Allowance;
 use ohmic_device::{
     DeviceBatch, ElementSpec, EvalContext, Layout, NoiseSource, Options, ParamValue, Recall,
-    Remark, RemarkKind, Stamps, Tunable,
+    Record, Remark, RemarkKind, Sink, Stamps, Tunable,
 };
 use ohmic_models::kit::{CELSIUS, device_error};
 
 use super::Variant;
 use super::instance::Instance;
-use super::lanes::{Group, Purpose};
+use super::lanes::{Group, LANES, Member, Purpose, Sorter};
 use super::model::{Card, Model};
 use super::names::Named;
 use super::recall::Recorder;
 use super::variant::Occasion;
 use crate::form::{Multiplicity, PrintKind, Spectrum};
 use crate::graph::Shape;
-use crate::trace::{Unknown, write};
+use crate::trace::write;
 
 /// A limited value within this distance is the value itself, in volts or relative to it.
 const SAME: f64 = 1e-12;
+
+/// A device takes half a microsecond or more if its program has so many calculations.
+const SLOW: usize = 1000;
 
 /// The devices, sorted into groups with the same programs.
 #[derive(Clone, Debug)]
@@ -34,9 +37,6 @@ pub(crate) struct ModelBatch {
     pub(super) instances: Vec<Instance>,
     pub(super) groups: Vec<Group>,
 }
-
-/// A device with its variant and its table of fixed numbers.
-type Prepared = (Arc<Variant>, Vec<f64>);
 
 impl ModelBatch {
     /// Builds elements with this model.
@@ -49,7 +49,7 @@ impl ModelBatch {
     ) -> SimResult<Self> {
         let mut cards: Vec<(*const ohmic_device::ModelCard, Arc<Card>)> = Vec::new();
         let mut instances = Vec::new();
-        let mut prepared = Vec::new();
+        let mut sorter = Sorter::default();
         for spec in elements {
             allowance.cancel.check()?;
             let Some(written) = &spec.model else {
@@ -69,46 +69,47 @@ impl ModelBatch {
             let mut instance = Instance::new(&model, card, spec)?;
             let (variant, table) = instance.setup(&model, options, &mut allowance.values)?;
             instance.connect(&model, &variant, &spec.terminals, layout);
+            sorter.add(instances.len(), variant, table);
             instances.push(instance);
-            prepared.push((variant, table));
         }
-        let groups = group(prepared);
-        Ok(Self { model, options: options.clone(), instances, groups })
+        Ok(Self { model, options: options.clone(), instances, groups: sorter.groups() })
     }
 
-    /// Runs a program of every group for all devices, or for one.
+    /// Runs a program of every group for some of its members.
     pub(super) fn run(
         &self,
-        only: Option<usize>,
+        members: impl Fn(&Group) -> &[Member],
         (cx, purpose): (&EvalContext<'_>, Purpose),
         choose: impl Fn(&Variant) -> &crate::program::Program,
-        mut take: impl FnMut(&Variant, &Instance, &dyn Fn(usize) -> f64),
+        mut take: impl FnMut(&Variant, &Instance, &mut [f64]),
     ) {
         for group in &self.groups {
+            let devices = (&self.instances[..], members(group));
             let program = choose(&group.variant);
-            group.run(program, (&self.instances, only), (cx, purpose), &mut |index, read| {
-                take(&group.variant, &self.instances[index], read);
+            group.run(program, devices, (cx, purpose), &mut |index, results| {
+                take(&group.variant, &self.instances[index], results);
             });
         }
     }
 
     fn evaluate(&self, only: Option<usize>, cx: &EvalContext<'_>, out: &mut Stamps<'_>) {
-        let limits = !(cx.from_initial_conditions || cx.small_signal);
-        let purpose = Purpose { limits, ..Purpose::default() };
         self.run(
-            only,
-            (cx, purpose),
-            |variant| if cx.at_rest { &variant.resting } else { &variant.main },
-            |variant, instance, read| stamp(variant, instance, cx, read, out),
+            |group| only.map_or(&group.by_table, |device| group.only(device)),
+            (cx, Purpose::of_equations(cx)),
+            |variant| variant.equations(cx),
+            |variant, instance, results| stamp(variant, instance, cx.at_rest, results, out),
         );
     }
 
     /// Finds the programs and fixed numbers of all devices again.
     fn prepare(&mut self, options: &Options) -> SimResult<()> {
         let (model, mut left) = (&self.model, self.model.largest);
-        let instances = self.instances.iter_mut();
-        let prepared = instances.map(|instance| instance.setup(model, options, &mut left));
-        self.groups = group(prepared.collect::<SimResult<_>>()?);
+        let mut sorter = Sorter::default();
+        for (index, instance) in self.instances.iter_mut().enumerate() {
+            let (variant, table) = instance.setup(model, options, &mut left)?;
+            sorter.add(index, variant, table);
+        }
+        self.groups = sorter.groups();
         Ok(())
     }
 
@@ -123,10 +124,10 @@ impl ModelBatch {
             if plan.pasts.is_empty() {
                 continue;
             }
-            let instances = (&self.instances[..], None);
-            group.run(&plan.program, instances, (cx, Purpose::default()), &mut |index, read| {
+            let devices = (&self.instances[..], &group.members[..]);
+            group.run(&plan.program, devices, (cx, Purpose::default()), &mut |index, results| {
                 for past in &plan.pasts {
-                    visit(&self.instances[index], past.entry, read(past.delay));
+                    visit(&self.instances[index], past.entry, results[past.delay]);
                 }
             });
         }
@@ -142,10 +143,11 @@ impl ModelBatch {
         let purpose = Purpose { is_noise: true, ..Purpose::default() };
         let module = self.model.module();
         self.run(
-            None,
+            |group| &group.members,
             (cx, purpose),
             |variant| &variant.noise,
-            |variant, instance, read| {
+            |variant, instance, results| {
+                let read = |index: usize| results[index];
                 let mut next = 0;
                 for part in &variant.noise_parts {
                     let (factor, first) = (read(next), next + 1);
@@ -199,7 +201,7 @@ impl ModelBatch {
     /// The value of a parameter or output variable.
     fn read(&self, index: usize, name: &str, cx: &EvalContext<'_>) -> Option<f64> {
         let instance = &self.instances[index];
-        let group = self.groups.iter().find(|group| group.has(index))?;
+        let group = self.groups.iter().find(|group| group.find(index).is_some())?;
         match self.model.names.find_at_element(name).ok()? {
             Some(Named::Parameter(id)) => {
                 let places = &group.variant.parameters[id.index()];
@@ -216,10 +218,10 @@ impl ModelBatch {
                 }
                 let mut value = None;
                 self.run(
-                    Some(index),
+                    |group| group.only(index),
                     (cx, Purpose::default()),
                     |variant| &variant.outputs,
-                    |_, _, read| value = Some(read(place)),
+                    |_, _, results| value = Some(results[place]),
                 );
                 let m = instance.multiplier();
                 Some(match self.model.module().variables[id.index()].multiplicity {
@@ -234,68 +236,52 @@ impl ModelBatch {
     }
 }
 
-/// The devices of a group, by position.
-type Members = Vec<(usize, Vec<f64>)>;
-
-/// Sorts devices by their variant.
-fn group(prepared: Vec<Prepared>) -> Vec<Group> {
-    let mut sorted: Vec<(Arc<Variant>, Members)> = Vec::new();
-    for (index, (variant, table)) in prepared.into_iter().enumerate() {
-        match sorted.iter_mut().find(|(known, _)| Arc::ptr_eq(known, &variant)) {
-            Some((_, devices)) => devices.push((index, table)),
-            None => sorted.push((variant, vec![(index, table)])),
-        }
-    }
-    sorted.into_iter().map(|(variant, devices)| Group::new(variant, &devices)).collect()
-}
-
-/// Adds the results of the main program for one device.
+/// Adds the results of the main program for one device. Those of its charges are scaled in place.
 fn stamp(
     variant: &Variant,
     instance: &Instance,
-    cx: &EvalContext<'_>,
-    read: &dyn Fn(usize) -> f64,
-    out: &mut Stamps<'_>,
+    at_rest: bool,
+    results: &mut [f64],
+    out: &mut impl Sink,
 ) {
     let m = instance.multiplier();
-    let scale =
-        |row: usize| if matches!(variant.unknowns[row], Unknown::Node(_)) { m } else { 1.0 };
     let order = &variant.order;
-    let mut results = (0..).map(read);
-    let mut next = || results.next().unwrap_or(f64::NAN);
-    let entry = |at: usize| {
-        let place = variant.entries[at];
-        (instance.slots[place], scale(variant.pattern[place].0))
+    let mut rest = results;
+    let mut take = |count: usize| {
+        let (these, others) = std::mem::take(&mut rest).split_at_mut(count);
+        rest = others;
+        these
     };
-    for &row in &order.f {
-        out.add_f(instance.places[row], scale(row) * next());
+    let row = |row: &usize| (instance.places[*row], if variant.is_node(*row) { m } else { 1.0 });
+    let entry = |at: &usize| {
+        let (place, is_node) = variant.entries[*at];
+        (instance.slots[place], if is_node { m } else { 1.0 })
+    };
+    for ((row, scale), value) in order.f.iter().map(row).zip(take(order.f.len())) {
+        out.add_f(row, scale * *value);
     }
-    for &at in &order.g {
-        let (slot, scale) = entry(at);
-        out.add_g(slot, scale * next());
+    for ((slot, scale), value) in order.g.iter().map(entry).zip(take(order.g.len())) {
+        out.add_g(slot, scale * *value);
     }
-    for state in instance.states.iter().take(order.limits) {
-        let (plain, limited) = (next(), next());
-        out.limited |= (plain - limited).abs() > SAME * plain.abs().max(1.0);
-        out.save(*state, limited);
+    let limits = take(2 * order.limits).as_chunks::<2>().0;
+    for (state, [plain, limited]) in instance.states.iter().zip(limits) {
+        out.limit((plain - limited).abs() > SAME * plain.abs().max(1.0));
+        out.save(*state, *limited);
     }
-    if order.has_unsettled {
-        out.limited |= next() != 0.0;
-    }
-    if cx.at_rest {
+    out.limit(take(usize::from(order.has_unsettled)).iter().any(|value| *value != 0.0));
+    if at_rest {
         return;
     }
-    for &row in &order.q {
-        out.add_q(instance.places[row], scale(row) * next());
+    for ((row, scale), value) in order.q.iter().map(row).zip(take(order.q.len())) {
+        out.add_q(row, scale * *value);
     }
-    for &at in &order.c {
-        let (slot, scale) = entry(at);
-        out.add_c(slot, scale * next());
+    for ((slot, scale), value) in order.c.iter().map(entry).zip(take(order.c.len())) {
+        out.add_c(slot, scale * *value);
     }
     for (slot, slopes) in instance.charges.iter().zip(&order.stored) {
-        let charge = m * next();
-        let slopes: Vec<f64> = (0..*slopes).map(|_| m * next()).collect();
-        out.store(*slot, charge, &slopes);
+        let values = take(1 + slopes);
+        values.iter_mut().for_each(|value| *value *= m);
+        out.store(*slot, values[0], &values[1..]);
     }
 }
 
@@ -324,9 +310,10 @@ fn interpolate(points: &[f64], frequency: f64, is_logarithmic: bool) -> f64 {
 pub(super) fn remarks(
     occasions: &[(usize, Occasion)],
     instance: &Instance,
-    read: &dyn Fn(usize) -> f64,
+    results: &[f64],
     out: &mut Vec<Remark>,
 ) {
+    let read = |index: usize| results[index];
     let mut longest: Option<f64> = None;
     for (number, (condition, occasion)) in occasions.iter().enumerate() {
         if read(*condition) == 0.0 {
@@ -375,6 +362,49 @@ impl DeviceBatch for ModelBatch {
 
     fn eval(&self, cx: &EvalContext<'_>, out: &mut Stamps<'_>) {
         self.evaluate(None, cx, out);
+    }
+
+    fn slow_devices(&self) -> usize {
+        let is_slow = |group: &Group| group.variant.main.calculations() >= SLOW;
+        if self.groups.iter().all(is_slow) { self.instances.len() } else { 0 }
+    }
+
+    /// The devices count in the order of [`Group::by_table`], in which [`eval`](Self::eval) adds them.
+    fn record(&self, index: usize, cx: &EvalContext<'_>, record: &mut Record) {
+        self.record_some(&mut [(index, record)], cx);
+    }
+
+    fn at_once(&self) -> usize {
+        LANES
+    }
+
+    fn record_some(&self, devices: &mut [(usize, &mut Record)], cx: &EvalContext<'_>) {
+        let mut rest = devices;
+        let mut first = 0;
+        for group in &self.groups {
+            let end = first + group.members.len();
+            let count = rest.iter().take_while(|(index, _)| (first..end).contains(index)).count();
+            let (own, others) = rest.split_at_mut(count);
+            rest = others;
+            let members: Vec<_> = own.iter().map(|(at, _)| group.by_table[at - first]).collect();
+            first = end;
+            let variant = &*group.variant;
+            let mut records = own.iter_mut();
+            group.run(
+                variant.equations(cx),
+                (&self.instances, &members),
+                (cx, Purpose::of_equations(cx)),
+                &mut |index, results| {
+                    if let Some((_, record)) = records.next() {
+                        stamp(variant, &self.instances[index], cx.at_rest, results, *record);
+                    }
+                },
+            );
+        }
+    }
+
+    fn can_rest(&self) -> bool {
+        self.groups.iter().all(|group| group.variant.can_rest)
     }
 
     fn recall(&self) -> Option<Box<dyn Recall>> {
@@ -466,13 +496,15 @@ impl DeviceBatch for ModelBatch {
 
     fn isolate(&self, instance: &str) -> Option<Box<dyn DeviceBatch>> {
         let mut alone = self.instances[self.find(instance)?].clone();
-        let prepared =
+        let (variant, table) =
             alone.setup(&self.model, &self.options, &mut self.model.largest.clone()).ok()?;
+        let mut sorter = Sorter::default();
+        sorter.add(0, variant, table);
         Some(Box::new(Self {
             model: Arc::clone(&self.model),
             options: self.options.clone(),
             instances: vec![alone],
-            groups: group(vec![prepared]),
+            groups: sorter.groups(),
         }))
     }
 
@@ -480,11 +512,11 @@ impl DeviceBatch for ModelBatch {
         let purpose = Purpose { is_first, ..Purpose::default() };
         let mut found: Vec<Remark> = Vec::new();
         self.run(
-            None,
+            |group| &group.members,
             (cx, purpose),
             |variant| &variant.events,
-            |variant, instance, read| {
-                remarks(&variant.occasions, instance, read, &mut found);
+            |variant, instance, results| {
+                remarks(&variant.occasions, instance, results, &mut found);
             },
         );
         out.append(&mut found);

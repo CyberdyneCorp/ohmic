@@ -33,7 +33,7 @@ fn at(text: &str, span: Span) -> &str {
 
 fn element(text: &str) -> Element {
     match clean(text).pop() {
-        Some(Node::Statement(Statement::Element(element))) => element,
+        Some(Node::Statement(Statement::Element(element))) => Element::clone(&element),
         other => panic!("{other:?}"),
     }
 }

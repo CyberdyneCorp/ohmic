@@ -50,8 +50,8 @@ pub fn convert(drawing: &Drawing) -> Conversion {
     let text = drawing.files[sheet].clone();
     let made = schematic::netlist(Path::new(sheet), text, &context, true);
     let is_wrong = made.diagnostics.iter().any(|found| found.severity == Severity::Error);
-    let netlist = SourceFile { path: PathBuf::new(), text: String::new() };
-    let files = made.files.into_iter().map(|(path, text)| SourceFile { path, text });
+    let netlist = SourceFile { path: PathBuf::new(), text: "".into() };
+    let files = made.files.into_iter().map(|(path, text)| SourceFile { path, text: text.into() });
     let sources: Vec<_> = [netlist].into_iter().chain(files).collect();
     Conversion {
         netlist: (!is_wrong).then_some(made.text),

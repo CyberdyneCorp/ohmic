@@ -172,6 +172,17 @@ fn only_the_same_circuit_goes_on() {
     assert!(read(&load(&format!("* a comment\n{RECTIFIER}\n.print tran v(c)")), &bytes).is_ok());
 }
 
+/// There the devices compute other last digits, and fewer of them rest.
+#[test]
+fn a_file_of_version_0_3_is_refused() {
+    let mut session = load(RECTIFIER);
+    let (_, paused) = go(&mut session, None, 20).unwrap();
+    let mut bytes = save(&session, &mut paused.unwrap()).unwrap();
+    bytes[..8].copy_from_slice(b"OHMSNP03");
+    let error = read(&session, &bytes).unwrap_err().to_string();
+    assert!(error.contains("another version"), "{error}");
+}
+
 /// Nothing that a file holds may crash or take more memory than the circuit needs.
 #[test]
 fn a_damaged_file_is_an_error() {

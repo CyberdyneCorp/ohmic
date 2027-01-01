@@ -47,7 +47,7 @@ pub fn nets(path: &Path, text: String, context: &LoadContext) -> Result<Connecti
 
 /// The files of a drawing as sources. The first of them has the number 1.
 pub(crate) fn sources(files: Vec<(PathBuf, String)>) -> impl Iterator<Item = SourceFile> {
-    files.into_iter().map(|(path, text)| SourceFile { path, text })
+    files.into_iter().map(|(path, text)| SourceFile { path, text: text.into() })
 }
 
 /// How messages name the netlist of the drawing at `path`, which is in the same folder.

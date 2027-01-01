@@ -8,7 +8,9 @@ use ohmic_device::{
 
 use crate::dual::Dual;
 use crate::params::{Reader, above_zero, check_kind, device_error, finite};
-use crate::physics::{CELSIUS, InstanceTemperature, OXIDE_PERMITTIVITY, VACUUM_PERMITTIVITY};
+use crate::physics::{
+    CELSIUS, Heating, InstanceTemperature, OXIDE_PERMITTIVITY, VACUUM_PERMITTIVITY,
+};
 use crate::stamp::{Flow, VoltageBranch};
 use crate::tune::{Written, multiplier};
 
@@ -91,30 +93,52 @@ impl Curve {
 /// A capacitor.
 #[derive(Clone, Debug)]
 pub(crate) struct Capacitor {
-    name: String,
-    model: Option<Written<CapacitorModel>>,
+    name: Box<str>,
+    /// The capacitance, unless it comes from the model.
     value: Option<f64>,
-    length: Option<f64>,
-    width: Option<f64>,
-    trim: Trim,
-    ends: [Unknown; 2],
+    extras: Option<Box<Extras>>,
+    temperature: InstanceTemperature,
     flow: Flow<1>,
     /// Capacitance at the device temperature, with multiplier.
     farads: f64,
 }
 
+/// What few capacitors have. A netlist from a layout has a million with a value and nothing else.
+#[derive(Clone, Debug)]
+struct Extras {
+    model: Option<Written<CapacitorModel>>,
+    length: Option<f64>,
+    width: Option<f64>,
+    trim: Trim,
+}
+
+impl Extras {
+    /// Those of a capacitor that has only a value.
+    const NONE: Self = Self { model: None, length: None, width: None, trim: Trim::NONE };
+
+    /// Puts them into a box, unless there are none.
+    fn boxed(self) -> Option<Box<Self>> {
+        let Self { model, length, width, trim } = &self;
+        let is_plain = model.is_none() && length.or(*width).is_none() && *trim == Trim::NONE;
+        (!is_plain).then(|| Box::new(self))
+    }
+}
+
 /// What capacitors and inductors have in common.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 struct Trim {
     multiplier: f64,
     scale: f64,
     first: Option<f64>,
     second: Option<f64>,
     initial: Option<f64>,
-    temperature: InstanceTemperature,
 }
 
 impl Trim {
+    /// Changes nothing.
+    const NONE: Self =
+        Self { multiplier: 1.0, scale: 1.0, first: None, second: None, initial: None };
+
     fn read(reader: &mut Reader<'_>) -> SimResult<Self> {
         Ok(Self {
             multiplier: reader.positive(&["m"], 1.0)?,
@@ -122,15 +146,13 @@ impl Trim {
             first: reader.number(&["tc1"])?,
             second: reader.number(&["tc2"])?,
             initial: reader.number(&["ic"])?,
-            temperature: InstanceTemperature::read(reader)?,
         })
     }
 
     /// Temperature and scale factor, given the model's coefficients.
-    fn factor(&self, name: &str, tnom: Option<f64>, first: f64, second: f64) -> SimResult<f64> {
-        let heating = self.temperature.heating(name, tnom)?;
+    fn factor(&self, heating: Heating, first: f64, second: f64) -> f64 {
         let (first, second) = (self.first.unwrap_or(first), self.second.unwrap_or(second));
-        Ok(heating.polynomial(first, second) * self.scale)
+        heating.polynomial(first, second) * self.scale
     }
 
     fn set(&mut self, instance: &str, name: &str, value: f64) -> SimResult<bool> {
@@ -140,15 +162,15 @@ impl Trim {
             "tc1" => self.first = Some(finite(instance, name, value)?),
             "tc2" => self.second = Some(finite(instance, name, value)?),
             "ic" => self.initial = Some(finite(instance, name, value)?),
-            _ => return Ok(self.temperature.set(name, value)),
+            _ => return Ok(false),
         }
         Ok(true)
     }
 
-    fn tunables(&self) -> impl Iterator<Item = Tunable> {
+    fn tunables(&self, temperature: &InstanceTemperature) -> impl Iterator<Item = Tunable> {
         let drifts = self.first.or(self.second).is_some();
         let own = [
-            ("temp", drifts.then(|| self.temperature.kelvin() - CELSIUS)),
+            ("temp", drifts.then(|| temperature.kelvin() - CELSIUS)),
             ("tc1", self.first),
             ("tc2", self.second),
         ];
@@ -156,11 +178,11 @@ impl Trim {
         multiplier(self.multiplier).into_iter().chain(own)
     }
 
-    fn query(&self, name: &str) -> Option<f64> {
+    fn query(&self, name: &str, temperature: &InstanceTemperature) -> Option<f64> {
         match name {
             "m" => Some(self.multiplier),
             "ic" => self.initial,
-            "temp" => Some(self.temperature.kelvin() - CELSIUS),
+            "temp" => Some(temperature.kelvin() - CELSIUS),
             _ => None,
         }
     }
@@ -176,14 +198,18 @@ impl Capacitor {
         layout: &mut dyn Layout,
     ) -> SimResult<Self> {
         let mut reader = Reader::instance(spec);
-        let capacitor = Self {
-            name: spec.name.clone(),
+        let value = reader.number(&["c", "cap", "capacitance"])?.or(value);
+        let extras = Extras {
             model,
-            value: reader.number(&["c", "cap", "capacitance"])?.or(value),
             length: reader.number(&["l"])?,
             width: reader.number(&["w"])?,
             trim: Trim::read(&mut reader)?,
-            ends,
+        };
+        let capacitor = Self {
+            name: spec.name.as_str().into(),
+            value,
+            extras: extras.boxed(),
+            temperature: InstanceTemperature::read(&mut reader)?,
             flow: Flow::storing(layout, ends, &[ends]),
             farads: 0.0,
         };
@@ -196,19 +222,33 @@ impl Capacitor {
         self.farads
     }
 
+    fn extras(&self) -> &Extras {
+        static NONE: Extras = Extras::NONE;
+        self.extras.as_deref().unwrap_or(&NONE)
+    }
+
+    fn change_extras(&mut self) -> &mut Extras {
+        self.extras.get_or_insert_with(|| Box::new(Extras::NONE))
+    }
+
+    fn voltage(&self, cx: &EvalContext<'_>) -> f64 {
+        let [from, to] = self.flow.ends();
+        cx.across(from, to)
+    }
+
     /// Capacitance before temperature, scale and multiplier.
     fn nominal(&self) -> SimResult<f64> {
         if let Some(value) = self.value {
             return Ok(value);
         }
-        let Some(model) = &self.model else {
+        let Extras { model: Some(model), length, width, .. } = self.extras() else {
             return Err(device_error(&self.name, "the capacitance is missing"));
         };
         if let Some(default) = model.default {
             return Ok(default);
         }
-        let length = self.length.unwrap_or(model.length) - model.short;
-        let width = self.width.unwrap_or(model.width) - model.narrow;
+        let length = length.unwrap_or(model.length) - model.short;
+        let width = width.unwrap_or(model.width) - model.narrow;
         if length <= 0.0 || width <= 0.0 {
             let message = "neither a capacitance nor a usable `l` and `w` is given";
             return Err(device_error(&self.name, message));
@@ -217,14 +257,15 @@ impl Capacitor {
     }
 
     fn curve(&self) -> Curve {
-        self.model.as_ref().map_or_else(Curve::default, |model| model.curve)
+        self.extras().model.as_ref().map_or_else(Curve::default, |model| model.curve)
     }
 
     fn refresh(&mut self) -> SimResult<()> {
+        let Extras { model, trim, .. } = self.extras();
         let (tnom, first, second) =
-            self.model.as_ref().map_or((None, 0.0, 0.0), |m| (m.tnom, m.first, m.second));
-        let factor = self.trim.factor(&self.name, tnom, first, second)?;
-        self.farads = self.nominal()? * factor * self.trim.multiplier;
+            model.as_ref().map_or((None, 0.0, 0.0), |m| (m.tnom, m.first, m.second));
+        let factor = trim.factor(self.temperature.heating(&self.name, tnom)?, first, second);
+        self.farads = self.nominal()? * factor * trim.multiplier;
         Ok(())
     }
 }
@@ -243,13 +284,13 @@ impl DeviceModel for Capacitor {
     }
 
     fn set_temperature(&mut self, options: &Options) -> SimResult<()> {
-        self.trim.temperature.update(&self.name, options)?;
+        self.temperature.update(&self.name, options)?;
         self.refresh()
     }
 
     fn eval(&self, cx: &EvalContext<'_>, out: &mut Stamps<'_>) {
-        let given = self.trim.initial.filter(|_| cx.from_initial_conditions);
-        let voltage = given.unwrap_or_else(|| cx.across(self.ends[0], self.ends[1]));
+        let given = self.extras().trim.initial.filter(|_| cx.from_initial_conditions);
+        let voltage = given.unwrap_or_else(|| self.voltage(cx));
         let charge = self.curve().content(voltage) * self.farads;
         self.flow.charge(out, 1.0, charge);
     }
@@ -258,11 +299,12 @@ impl DeviceModel for Capacitor {
         let mut next = self.clone();
         match name {
             "c" | "cap" | "capacitance" => next.value = Some(finite(&self.name, name, value)?),
-            "l" => next.length = Some(above_zero(&self.name, name, value)?),
-            "w" => next.width = Some(above_zero(&self.name, name, value)?),
-            _ if next.trim.set(&self.name, name, value)? => {}
+            "l" => next.change_extras().length = Some(above_zero(&self.name, name, value)?),
+            "w" => next.change_extras().width = Some(above_zero(&self.name, name, value)?),
+            _ if next.temperature.set(name, value) => {}
+            _ if next.change_extras().trim.set(&self.name, name, value)? => {}
             _ => {
-                let Some(model) = &mut next.model else { return Ok(false) };
+                let Some(model) = &mut next.change_extras().model else { return Ok(false) };
                 if !model.change(name, value, |card| CapacitorModel::read(&self.name, card))? {
                     return Ok(false);
                 }
@@ -275,20 +317,21 @@ impl DeviceModel for Capacitor {
 
     fn tunables(&self) -> Vec<Tunable> {
         let value = self.nominal().ok().map(|farads| Tunable::new("c", farads).principal());
-        let size = [("l", self.length), ("w", self.width)];
-        let mut list: Vec<_> = value.into_iter().chain(self.trim.tunables()).collect();
+        let Extras { model, length, width, trim } = self.extras();
+        let size = [("l", *length), ("w", *width)];
+        let mut list: Vec<_> = value.into_iter().chain(trim.tunables(&self.temperature)).collect();
         list.extend(size.iter().filter_map(|&(name, value)| Some(Tunable::new(name, value?))));
-        list.extend(self.model.iter().flat_map(Written::tunables));
+        list.extend(model.iter().flat_map(Written::tunables));
         list.into_iter().map(Tunable::reactive).collect()
     }
 
     fn query(&self, name: &str, cx: &EvalContext<'_>) -> Option<f64> {
-        let voltage = cx.across(self.ends[0], self.ends[1]);
+        let voltage = self.voltage(cx);
         match name {
             "c" | "cap" | "capacitance" => self.nominal().ok(),
             "v" => Some(voltage),
             "q" => Some(self.farads * self.curve().content(voltage).value),
-            _ => self.trim.query(name),
+            _ => self.extras().trim.query(name, &self.temperature),
         }
     }
 }
@@ -299,6 +342,7 @@ struct Inductance {
     name: String,
     nominal: f64,
     trim: Trim,
+    temperature: InstanceTemperature,
     model_first: f64,
     model_second: f64,
     tnom: Option<f64>,
@@ -310,6 +354,7 @@ impl Inductance {
         let mut reader = Reader::instance(spec);
         let nominal = reader.number(&["l", "inductance"])?.unwrap_or(value);
         let trim = Trim::read(&mut reader)?;
+        let temperature = InstanceTemperature::read(&mut reader)?;
         // The value follows from the size of the coil before the element gets here.
         reader.number(&["nt"])?;
         reader.finish(&[])?;
@@ -317,6 +362,7 @@ impl Inductance {
             name: spec.name.clone(),
             nominal,
             trim,
+            temperature,
             model_first: 0.0,
             model_second: 0.0,
             tnom: None,
@@ -339,8 +385,8 @@ impl Inductance {
 
     /// The ratio of the effective inductance to the nominal one.
     fn factor(&self) -> SimResult<f64> {
-        let factor =
-            self.trim.factor(&self.name, self.tnom, self.model_first, self.model_second)?;
+        let heating = self.temperature.heating(&self.name, self.tnom)?;
+        let factor = self.trim.factor(heating, self.model_first, self.model_second);
         Ok(factor / self.trim.multiplier)
     }
 }
@@ -408,7 +454,7 @@ impl DeviceModel for Inductor {
     }
 
     fn set_temperature(&mut self, options: &Options) -> SimResult<()> {
-        self.inductance.trim.temperature.update(&self.inductance.name, options)?;
+        self.inductance.temperature.update(&self.inductance.name, options)?;
         self.refresh()
     }
 
@@ -423,6 +469,7 @@ impl DeviceModel for Inductor {
         let mut next = self.clone();
         match name {
             "l" | "inductance" => next.inductance.nominal = finite(self.name(), name, value)?,
+            _ if next.inductance.temperature.set(name, value) => {}
             _ if next.inductance.trim.set(self.name(), name, value)? => {}
             _ => return Ok(false),
         }
@@ -433,7 +480,7 @@ impl DeviceModel for Inductor {
 
     fn tunables(&self) -> Vec<Tunable> {
         let value = Tunable::new("l", self.inductance.nominal).principal();
-        let trim = self.inductance.trim.tunables();
+        let trim = self.inductance.trim.tunables(&self.inductance.temperature);
         std::iter::once(value).chain(trim).map(Tunable::reactive).collect()
     }
 
@@ -444,7 +491,7 @@ impl DeviceModel for Inductor {
             "i" => Some(current),
             "v" => Some(self.branch.voltage(cx)),
             "flux" => Some(self.flux(current).value),
-            _ => self.inductance.trim.query(name),
+            _ => self.inductance.trim.query(name, &self.inductance.temperature),
         }
     }
 }
@@ -546,7 +593,7 @@ impl DeviceModel for Coupling {
 
     fn set_temperature(&mut self, options: &Options) -> SimResult<()> {
         for winding in &mut self.windings {
-            winding.trim.temperature.update(&winding.name, options)?;
+            winding.temperature.update(&winding.name, options)?;
         }
         self.refresh()
     }
@@ -580,5 +627,17 @@ impl DeviceModel for Coupling {
             "k" => Some(self.nominal / self.mean()),
             _ => None,
         }
+    }
+}
+
+#[cfg(all(test, target_pointer_width = "64"))]
+mod tests {
+    use super::*;
+    use crate::resistor::Resistor;
+
+    /// A netlist from a layout has millions of these. What is rare in them belongs into a box.
+    #[test]
+    fn what_layouts_are_full_of_stays_small() {
+        assert_eq!([size_of::<Resistor>(), size_of::<Capacitor>()], [144, 128]);
     }
 }

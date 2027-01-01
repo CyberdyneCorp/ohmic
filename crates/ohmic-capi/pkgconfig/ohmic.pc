@@ -1,0 +1,14 @@
+# For `cargo build --release -p ohmic-capi` in a copy of the repository:
+#   PKG_CONFIG_PATH=.../crates/ohmic-capi/pkgconfig pkg-config --cflags --libs ohmic
+# With the library in another folder: --define-variable=libdir=/that/folder
+prefix=${pcfiledir}/..
+includedir=${prefix}/include
+libdir=${prefix}/../../target/release
+
+Name: ohmic
+Description: Circuit simulator that reads SPICE netlists
+URL: https://cyberdynecorp.github.io/ohmic/docs/library/c/
+Version: 0.3.0
+Cflags: -I${includedir}
+Libs: -L${libdir} -lohmic_capi
+Libs.private: -lgcc_s -lutil -lrt -lpthread -lm -ldl

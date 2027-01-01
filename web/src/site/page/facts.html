@@ -37,7 +37,7 @@
   </div>
   <div class="speed-notes">
     <p><b>Conditions.</b> Median of 5 runs of the whole program, from reading the deck to writing a binary raw file, at default tolerances. ngspice was built with <code>-O3</code> and ran with its Sparse solver and with KLU. MOS transistors are level 1. The machine was 4 cores of a shared virtual machine, so compare the numbers with each other, not with those of another computer. These are times of the native program, not of this page.</p>
-    <p><b>Errors</b> against a fine reference are the same as those of ngspice with KLU, or smaller, on all 13 transient circuits. Ohmic keeps whole results in memory and needs up to 2.6 times as much as the others.</p>
+    <p><b>Errors</b> against a fine reference are the same as those of ngspice with KLU, or smaller, on all 13 transient circuits. Ohmic keeps whole results in memory and needs up to 2.9 times as much as the others in these small circuits. Large ones need <a href="docs/performance/">about as much</a>, or up to 1.5 times with transistors of BSIM4.</p>
     <p>The <a href="docs/performance/">full study</a> has every error, a third simulator that is faster on 8 of these circuits, and what is left to do.</p>
   </div>
 </section>
@@ -69,18 +69,21 @@
 <section class="chapter" id="roadmap" aria-labelledby="roadmap-title">
   <div class="chapter-text">
     <h2 id="roadmap-title">State of the project</h2>
-    <p>Ohmic is young. It covers everyday SPICE and more today; a C interface, for example, is not in it yet.</p>
+    <p>Ohmic is young. It covers everyday SPICE and more today; compiled packages for Python and C, for example, are not there yet.</p>
   </div>
   <ol class="roadmap">
     <li data-state="done"><b>Foundation</b><span class="state">Done</span><p>One path from text to raw file, for R, C, diode and sources.</p></li>
     <li data-state="done"><b>Everyday SPICE</b><span class="state">Done</span><p>Subcircuits, parameters, transistors, noise, measurements, command line, terminal interface, multi-core sweeps.</p></li>
     <li data-state="part"><b>GPU sweeps</b><span class="state">In part</span><p>The command line can solve batches of operating points on a GPU. Other analyses run on the CPU, and AMD and Apple GPUs have not been tested.</p></li>
-    <li data-state="part"><b>Foundry models</b><span class="state">In part</span><p>BSIM1 to BSIM4, BSIMSOI, HiSIM2, HiSIM_HV, HICUM, models in bins, and models in Verilog-A from their source, such as PSP, BSIM-CMG and MEXTRAM. The libraries of the open PDKs SKY130 and GF180MCU load unchanged.</p></li>
+    <li data-state="part"><b>Foundry models</b><span class="state">In part</span><p>BSIM1 to BSIM4, BSIMSOI, HiSIM2, HiSIM_HV, HICUM, models in bins, and models in Verilog-A from their source, such as PSP, BSIM-CMG and MEXTRAM. The libraries of the open PDKs SKY130, GF180MCU and IHP SG13G2 load unchanged.</p></li>
     <li data-state="part"><b>RF</b><span class="state">In part</span><p>S-parameters, Touchstone files, periodic steady state by shooting and harmonic balance, the noise and the small signals around it, load-pull, and envelopes of modulated signals. Oscillators with a second tone are missing.</p></li>
     <li data-state="part"><b>Scripts</b><span class="state">In part</span><p>The command language of ngspice with <code>.tf .sens .pz .disto</code>. Netlists of HSPICE, PSpice and LTspice load where Ohmic has what they ask for.</p></li>
     <li data-state="part"><b>Mixed signal</b><span class="state">In part</span><p>The event engine, bridges, common digital models, 79 of the 81 code models of XSPICE with its microstrip lines, the gates, flip-flops, memories, converters, stimuli and interfaces of PSpice, and digital modules in Verilog. The two code models that start other programs are left out.</p></li>
     <li data-state="part"><b>Verilog-AMS</b><span class="state">In part</span><p>Digital modules in Verilog, analog modules in Verilog-A, and modules with both kinds of statements, joined by connect modules, run in one netlist, also in this page. Signals go to value change dumps, and buses to the oscilloscope. Nets carry real numbers with <code>wreal</code>. Net types with a function of their own and access to drivers are missing.</p></li>
-    <li data-state="open"><b>The full list of ngspice</b><span class="state">Later</span><p>C interface, the remaining models.</p></li>
+    <li data-state="part"><b>Boards</b><span class="state">In part</span><p>Schematics of KiCad and the pins of IBIS files, also in pairs, run as they are. Netlists of Xschem do, too.</p></li>
+    <li data-state="done"><b>Specifications</b><span class="state">Done</span><p>Limits for measurements, checked over corners, temperatures and random variations, with the yield.</p></li>
+    <li data-state="part"><b>Layout and cells</b><span class="state">In part</span><p>Wires extracted from a layout, and logic cells characterised as Liberty files for OpenROAD.</p></li>
+    <li data-state="open"><b>The full list of ngspice</b><span class="state">Later</span><p>The remaining models. The interface for C and C++ is there.</p></li>
   </ol>
   <p><a href="docs/plan/">Plan and roadmap</a></p>
 </section>

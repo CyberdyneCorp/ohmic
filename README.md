@@ -8,7 +8,7 @@ netlist and see its waveforms and values beside it, and can serve simulations ov
 waveforms and spectrum. The page has the simulator inside, compiled to WebAssembly.
 
 The project is young. Today it covers everyday SPICE: `.op`, `.dc`, `.tran`, `.ac`, `.noise`, `.tf`,
-`.sens`, `.pz`, `.disto`, S-parameters and periodic steady states with their noise (`.pss`, `.hb`, `.pnoise`) and load-pull, with subcircuits, parameters, measurements, `.control`
+`.sens`, `.pz`, `.disto`, S-parameters and periodic steady states with their noise and small signals (`.pss`, `.hb`, `.pnoise`, `.pac`), modulated signals (`.env`) and load-pull, with subcircuits, parameters, measurements, `.control`
 scripts, digital parts, and models of diodes, BJTs (Gummel-Poon, VBIC and HICUM Level 2), JFETs, MESFETs, HFETs, IGBTs, power MOSFETs and
 MOSFETs: levels 1 to 3, 6 and 9,
 BSIM1, BSIM2, [BSIM3 and BSIM4](docs/guide/netlist.md#bsim3-and-bsim4), [HiSIM2](docs/guide/netlist.md#hisim2), [HiSIM_HV](docs/guide/netlist.md#hisim_hv) and
@@ -17,7 +17,10 @@ BSIM1, BSIM2, [BSIM3 and BSIM4](docs/guide/netlist.md#bsim3-and-bsim4), [HiSIM2]
 and the [open models](docs/guide/verilog-a.md#checked-models) BSIM-BULK, BSIM-CMG, BSIM-SOI 4.7 and MEXTRAM,
 are compiled from their source text. Digital modules in [Verilog](docs/guide/verilog.md) and [SystemVerilog](docs/guide/systemverilog.md) run beside the analog circuit, and
 [modules in Verilog-AMS](docs/guide/verilog-ams.md) have analog and digital parts. Schematics of [KiCad](docs/guide/schematics.md#kicad) run without an export, and netlists that
-[Xschem](docs/guide/schematics.md) writes run as they are. The
+[Xschem](docs/guide/schematics.md) writes run as they are.
+
+For boards there are the pins of [IBIS files](docs/guide/ibis.md), and [specifications](docs/guide/specifications.md) that check limits over corners and tolerances. For chips there are
+[wires extracted from a layout](docs/guide/layout.md), and [logic cells](docs/guide/characterization.md) characterised for OpenROAD. The
 [roadmap](docs/plan.md) shows what comes next.
 
 With [Rust](https://www.rust-lang.org/tools/install) 1.88 or later this installs the program `ohmic`:
@@ -44,6 +47,7 @@ ohmic serve
 | [Tutorial](docs/tutorial/README.md) | Three courses: circuits with SPICE from the beginning, the SPICE language, and Verilog-A with Verilog-AMS |
 | [Library](docs/library/README.md) | Simulating from your own program |
 | [Python](docs/library/python.md) | Netlists in, NumPy arrays out. The package is built from source, and not on PyPI |
+| [C and C++](docs/library/c.md) | A library with headers for C99 and C++20, built from source |
 | [User guide](docs/guide/README.md) | Netlists, analyses, command line, terminal interface |
 | [Simulation server](docs/guide/server.md) | Running simulations from other programs |
 | [Differences from ngspice](docs/guide/differences-from-ngspice.md) | What to expect when moving a deck |
@@ -66,6 +70,7 @@ just web-ci                              # all checks of the page
 ```
 
 The Python package has a workspace of its own in `python`. `just python-ci` builds and tests it, with Python 3.11 or later.
+`just capi` builds the library for C and C++, and `just capi-test` tests it with the compilers of the system.
 
 Licensed under MIT or Apache-2.0, at your option. The crate `ohmic-bsim`, for the BSIM transistor
 models, also falls under the terms of the University of California, Berkeley, whose BSIM Research

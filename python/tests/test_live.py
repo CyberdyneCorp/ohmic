@@ -46,8 +46,10 @@ def test_an_open_pin_leaves_the_capacitor_alone() -> None:
 
 def test_the_end_and_times_that_have_passed() -> None:
     live = ohmic.Circuit(PIN).live("10u", "2m")
-    live.go_on("1m")
-    assert len(live.go_on("1m")["time"]) == 0
+    assert not live.go_on("1m").complete, "the analysis goes on"
+    passed = live.go_on("1m")
+    assert len(passed["time"]) == 0
+    assert not passed.complete
     assert live.go_on("5m").complete
     assert live.ended
     assert live.time == 2e-3

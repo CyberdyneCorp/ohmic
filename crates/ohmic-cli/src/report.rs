@@ -7,7 +7,9 @@ use std::time::Instant;
 
 use ohmic_base::{Diagnostic, SimError, SimResult, SimWarning};
 use ohmic_results::Table;
-use ohmic_session::{AnalysisOutcome, PointOutcome, Save, Session, SourceFile, Variation, select};
+use ohmic_session::{
+    AnalysisOutcome, PointOutcome, Save, Session, SourceFile, Variation, select_from,
+};
 
 use crate::args::Common;
 use crate::console::Console;
@@ -135,20 +137,21 @@ impl<'a> Report<'a> {
         // A name is lost only when no table that it concerns has it.
         let (mut missing, mut tables) = (Vec::new(), Vec::new());
         for analysis in &mut outcome.analyses {
-            for table in &mut analysis.tables {
+            for mut table in std::mem::take(&mut analysis.tables) {
                 if let Some(data) = &mut self.data {
-                    data.write_complete(table)?;
+                    data.write_complete(&table)?;
                 }
-                // Without a list every column stays, and the table is not copied.
+                // Without a list every column stays.
                 if self.saves.is_empty() {
                     missing.push(Vec::new());
                 } else {
-                    let selection = select(table, self.saves)?;
-                    *table = selection.table;
+                    let selection = select_from(table, self.saves)?;
+                    table = selection.table;
                     missing.push(selection.missing);
                 }
                 tables.push(table.info.requested_as());
-                self.write(table, outcome.index, &outcome.variation)?;
+                self.write(&table, outcome.index, &outcome.variation)?;
+                analysis.tables.push(table);
             }
             self.write_analysed(analysis)?;
         }

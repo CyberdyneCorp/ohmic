@@ -27,6 +27,7 @@ mod given;
 mod identity;
 mod lay;
 mod link;
+mod main_elements;
 mod matrices;
 mod memory;
 mod model;
@@ -48,7 +49,7 @@ mod source;
 mod touchstone;
 mod vendor_model;
 
-use std::borrow::Borrow;
+use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -58,19 +59,21 @@ use lay::Overlays;
 use ohmic_base::{BusSpec, Diagnostic, Dialect, Severity, SimError, SourceId, Span};
 use ohmic_device::{
     AnalysisSpec, BuildWarning, Circuit, CircuitLayout, DeviceBatch, ElementKind, ElementSpec,
-    EvalContext, EventSide, ModelCard, ParamValue, Ratings,
+    EventSide, ModelCard, ParamValue, Ratings,
 };
 use ohmic_event::{CodeInstance, LineInstance, LineLaw, Primitives, Surroundings};
 use ohmic_syntax::{Function, Tree};
 
 pub use changes::{Changes, Sample};
 pub use context::{LoadContext, LoadLimits, ModelCache, ModelLimits, NetlistFiles};
+use detach::Port;
 use draws::Seed;
 use elaborate::{Elaborator, ElementInfo};
+pub use main_elements::{MainElement, MainElements};
 use modules::Modules;
-pub use outline::{MainElement, Outline, outline};
+pub use outline::{Outline, outline};
 use outside::OutsideModels;
-pub use parsed::Parsed;
+pub use parsed::{Parsed, SCRIPT};
 use report::Reports;
 use scope::ScopeId;
 
@@ -142,7 +145,7 @@ pub struct Deck {
     pub lines: HashSet<String>,
     /// The elements of the main circuit as statements, without what their
     /// subcircuits contain. [`outline()`] turns them into what a drawing shows.
-    pub main: Vec<MainElement>,
+    pub main: MainElements,
     /// The cards in use by full name.
     pub cards: HashMap<String, Arc<ModelCard>>,
     /// The numbers of a function such as `pulse`, by the names of the source
@@ -170,8 +173,8 @@ impl Deck {
 pub struct SourceFile {
     /// Where it came from.
     pub path: PathBuf,
-    /// Its full text.
-    pub text: String,
+    /// Its full text, which copies share.
+    pub text: Arc<str>,
 }
 
 /// The outcome of loading a netlist: messages, and the texts that they are about.
@@ -229,14 +232,15 @@ pub fn load_changed(
 #[must_use]
 pub fn load_in(
     path: PathBuf,
-    text: String,
+    text: impl Into<Arc<str>>,
     overrides: &[(String, f64)],
     changes: &Changes,
     context: &LoadContext,
 ) -> Loaded {
     let Parsed { sources, reports, tree, shows_results } =
         Parsed::read(path, text, changes, context);
-    let (deck, diagnostics) = compile(&sources, reports, tree, overrides, changes, context);
+    let (deck, diagnostics) =
+        compile(&sources, reports, Cow::Owned(tree), overrides, changes, context);
     let source::Sources { files, script, dialect, .. } = sources;
     let context = context.clone();
     Loaded { deck, diagnostics, sources: files, script, shows_results, dialect, context }
@@ -251,7 +255,7 @@ pub fn read_model(
 ) -> Result<(String, Vec<(String, f64)>), String> {
     let changes = Changes::default();
     let Parsed { sources, reports, tree, .. } = Parsed::read(path, text, &changes, context);
-    let found = elaborate(&sources, reports, &tree, &[], &changes, context);
+    let found = elaborate(&sources, reports, Cow::Owned(tree), &[], &changes, context);
     let problems = |diagnostics: Vec<Diagnostic>| {
         let errors = diagnostics.into_iter().filter(|found| found.severity == Severity::Error);
         errors.map(|error| error.message).collect::<Vec<_>>().join("; ")
@@ -273,11 +277,11 @@ pub fn read_model(
     Ok((card.kind.clone(), numbers))
 }
 
-/// Compiles statements with these values. A `tree` that is given away is freed as soon as possible.
+/// Compiles statements with these values. A `tree` that is given away is freed on the way.
 fn compile(
     sources: &source::Sources,
     reports: Reports,
-    tree: impl Borrow<Tree>,
+    tree: Cow<'_, Tree>,
     overrides: &[(String, f64)],
     changes: &Changes,
     context: &LoadContext,
@@ -285,11 +289,12 @@ fn compile(
     let is_free = |(name, _): &&(String, f64)| !overrides.iter().any(|(given, _)| given == name);
     let changed = changes.parameters.iter().filter(is_free);
     let overrides: Vec<_> = overrides.iter().chain(changed).cloned().collect();
-    let resolved = elaborate(sources, reports, tree.borrow(), &overrides, changes, context);
-    drop(tree);
+    let resolved = elaborate(sources, reports, tree, &overrides, changes, context);
     match resolved {
         Ok((mut elaborator, parameters)) => {
             let deck = build(&mut elaborator, sources, parameters);
+            let at_rest = deck.as_ref().and_then(derived::value_at_rest);
+            at_rest.into_iter().for_each(|warning| elaborator.scopes.reports.push(warning));
             (deck, elaborator.scopes.reports.finish())
         }
         Err(reports) => (None, reports.finish()),
@@ -300,12 +305,12 @@ fn compile(
 fn elaborate(
     sources: &source::Sources,
     mut reports: Reports,
-    tree: &Tree,
+    tree: Cow<'_, Tree>,
     overrides: &[(String, f64)],
     changes: &Changes,
     context: &LoadContext,
 ) -> Result<(Elaborator, HashMap<String, f64>), Reports> {
-    let Tree { nodes, diagnostics, lost_definition } = tree;
+    let Tree { diagnostics, lost_definition, .. } = &*tree;
     // When a library cannot be read, everything it defines would be an error.
     reports.ignore_missing_names = *lost_definition || reports.has_errors();
     // With a block left open, the rest of the netlist is in the wrong place.
@@ -330,7 +335,7 @@ fn elaborate(
     elaborator.early = sources.early.clone();
     elaborator.shrink.script = sources.script.iter().map(|(line, _)| line.clone()).collect();
     elaborator.overlays = Overlays::new(&sources.parasitics);
-    let parameters = elaborator.main(nodes, overrides);
+    let parameters = elaborator.main(tree, overrides);
     Ok((elaborator, parameters))
 }
 
@@ -350,6 +355,12 @@ fn options(elaborator: &mut Elaborator) -> ohmic_device::Options {
     elaborator.options.clone()
 }
 
+/// The elements, and for each the ports of the main circuit behind its terminals.
+fn finished_elements(elaborator: &mut Elaborator) -> (Vec<ElementSpec>, Vec<Vec<Option<Port>>>) {
+    let drafts = std::mem::take(&mut elaborator.drafts);
+    drafts.into_iter().map(|draft| (draft.spec, draft.ports)).unzip()
+}
+
 /// Hands the elements to the device models, unless there were errors.
 fn build(
     elaborator: &mut Elaborator,
@@ -359,38 +370,38 @@ fn build(
     if !is_complete(elaborator) {
         return None;
     }
-    let drafts = std::mem::take(&mut elaborator.drafts);
-    let (mut specs, ports): (Vec<ElementSpec>, Vec<_>) =
-        drafts.into_iter().map(|draft| (draft.spec, draft.ports)).unzip();
+    let (mut specs, ports) = finished_elements(elaborator);
     let main = main_elements(&specs, elaborator);
     let lines = lines(elaborator);
     let cards = cards_in_use(&specs);
     let ratings = ratings(elaborator, &mut specs);
-    let mut layout = elaborator.layout.clone();
+    let mut layout = std::mem::take(&mut elaborator.layout);
+    let without_devices = elaborator.scopes.context.terminal_currents.then(|| layout.clone());
     let options = options(elaborator);
     let mut warnings = Vec::new();
     let outside = elaborator.scopes.outside.clone();
     let mut allowance = elaborator.scopes.context.allowance();
     let built = outside.build(&specs, &options, &mut layout, &mut allowance, &mut warnings);
-    let mut batches = built.map_err(|error| reject(elaborator, &specs, &error)).ok()?;
+    let mut batches =
+        built.map_err(|error| reject(elaborator, &mut layout, &specs, &error)).ok()?;
     warn(elaborator, &warnings);
     let vectors = elaborator.primitives.buses();
     let events = build_code_models(elaborator, sources, &specs, &mut layout, &mut batches)?;
     let requests = std::mem::take(&mut elaborator.requests);
     let topology = layout.finish();
-    let context = &elaborator.scopes.context;
-    let detached = detach::Source {
-        specs: &specs,
-        main: &main,
-        ports: &ports,
-        instances: &elaborator.main_instances,
-        layout: &elaborator.layout,
-        options: &options,
-        outside: &outside,
-        topology: &topology,
-        context,
-    };
-    let detached = context.terminal_currents.then(|| detach::detach(&detached)).flatten();
+    let detached = without_devices.as_ref().and_then(|layout| {
+        detach::detach(&detach::Source {
+            specs: &specs,
+            main: &main,
+            ports: &ports,
+            instances: &elaborator.main_instances,
+            layout,
+            options: &options,
+            outside: &outside,
+            topology: &topology,
+            context: &elaborator.scopes.context,
+        })
+    });
     let buses = vectors.into_iter().map(|vector| vector.named(&topology)).collect();
     let circuit = Circuit {
         title: requests.title.unwrap_or_else(|| sources.title.clone()),
@@ -428,7 +439,7 @@ fn build(
         uses_temperature: elaborator.scopes.used_temperature,
         has_noise_sources: elaborator.has_noise_sources,
         scale: elaborator.scale,
-        names: element_names(elaborator),
+        names: element_names(std::mem::take(&mut elaborator.elements)),
         models: model_names(&specs, &elaborator.lines),
         lines,
         cards,
@@ -452,7 +463,7 @@ fn build_numerical(
             Some(batches)
         }
         Err(error) => {
-            reject(elaborator, specs, &error);
+            reject(elaborator, layout, specs, &error);
             None
         }
     }
@@ -484,12 +495,18 @@ fn lines(elaborator: &mut Elaborator) -> HashSet<String> {
     named.chain(elaborator.lines.iter().map(|line| line.name.clone())).collect()
 }
 
-/// The elements that the netlist has, without the parts that are made for others.
-fn element_names(elaborator: &Elaborator) -> Vec<String> {
-    let own = elaborator.elements.iter().filter(|(name, _)| !name.contains('#'));
-    let mut names: Vec<(&Span, &String)> = own.map(|(name, info)| (&info.span, name)).collect();
-    names.sort_by_key(|(span, name)| (span.source.0, span.start, *name));
-    names.into_iter().map(|(_, name)| name.clone()).collect()
+/// The elements that the netlist has, without the parts that are made for others. Nothing needs
+/// what is known about each one after that, so the names move out.
+fn element_names(elements: HashMap<String, ElementInfo>) -> Vec<String> {
+    let own = elements.into_iter().filter(|(name, _)| !name.contains('#'));
+    let mut names: Vec<(Span, String)> = own.map(|(name, info)| (info.span, name)).collect();
+    names.sort_unstable_by(|(a, first), (b, second)| {
+        (a.source.0, a.start, first).cmp(&(b.source.0, b.start, second))
+    });
+    let mut names: Vec<String> = names.into_iter().map(|(_, name)| name).collect();
+    // The list has the memory of the longer one that it was made from.
+    names.shrink_to_fit();
+    names
 }
 
 /// Takes the ratings from the devices if they are to be checked.
@@ -511,28 +528,23 @@ fn model_names(specs: &[ElementSpec], lines: &[LineInstance]) -> HashMap<String,
 }
 
 /// The elements of the main circuit, with their models.
-fn main_elements(specs: &[ElementSpec], elaborator: &mut Elaborator) -> Vec<MainElement> {
-    let mut kinds = models_with_types(specs, elaborator);
-    let mut main = std::mem::take(&mut elaborator.main);
-    for element in &mut main {
-        element.model = kinds.remove(&element.name.text);
-    }
-    main
+fn main_elements(specs: &[ElementSpec], elaborator: &mut Elaborator) -> MainElements {
+    let main = std::mem::take(&mut elaborator.main);
+    main.finish(&cards_by_element(specs, elaborator))
 }
 
-/// The name and type of the model of every element that has one, code models too.
-fn models_with_types(
-    specs: &[ElementSpec],
-    elaborator: &Elaborator,
-) -> HashMap<String, (String, String)> {
-    let of_card = |card: &ModelCard| (card.name.clone(), card.kind.clone());
-    let of_spec = |spec: &ElementSpec| Some((spec.name.clone(), of_card(spec.model.as_ref()?)));
+/// The model of every element that has one, code models too, by the name of the element.
+fn cards_by_element<'a>(
+    specs: &'a [ElementSpec],
+    elaborator: &'a Elaborator,
+) -> HashMap<&'a str, &'a ModelCard> {
+    let of_spec = |spec: &'a ElementSpec| Some((spec.name.as_str(), spec.model.as_deref()?));
     let of_code = elaborator.code_drafts.iter().map(|draft| &draft.instance);
-    let of_code = of_code.map(|instance| (instance.name.clone(), of_card(&instance.model)));
-    let of_line = |line: &LineInstance| {
+    let of_code = of_code.map(|instance| (instance.name.as_str(), &*instance.model));
+    let of_line = |line: &'a LineInstance| {
         // A line that gives its values itself has a card of its own name.
         let card = line.law.card().filter(|card| card.name != line.name)?;
-        Some((line.name.clone(), of_card(card)))
+        Some((line.name.as_str(), &**card))
     };
     let of_lines = elaborator.lines.iter().filter_map(of_line);
     specs.iter().filter_map(of_spec).chain(of_code).chain(of_lines).collect()
@@ -544,18 +556,11 @@ fn known(
     circuit: &Circuit,
     derived: Vec<Derived>,
 ) -> (Vec<Derived>, Vec<String>) {
-    let zeros = |count: usize| vec![0.0; count];
-    let topology = &circuit.topology;
-    let (x, state, drives) =
-        (zeros(topology.unknowns.len()), zeros(topology.states), zeros(topology.drives));
-    let cx = EvalContext::of_result(&x, &state, &drives, None, &circuit.options);
     let (mut found, mut missing) = (Vec::new(), Vec::new());
+    let has = derived::quantities_of(circuit);
     let mut without: Option<Lacking> = None;
     for output in derived {
-        let is_missing = |wanted: &&DeviceQuantity| {
-            let DeviceQuantity { device, quantity } = wanted;
-            !circuit.batches.iter().any(|batch| batch.query(device, quantity, &cx).is_some())
-        };
+        let is_missing = |wanted: &&DeviceQuantity| !has(&wanted.device, &wanted.quantity);
         if let Some(DeviceQuantity { device, quantity }) =
             output.value.quantities().iter().find(is_missing)
         {
@@ -625,6 +630,15 @@ fn warn_of_names(
     }
 }
 
+/// When the longest transient analysis ends.
+fn stop_time(analyses: &[AnalysisSpec]) -> Option<f64> {
+    let stops = analyses.iter().filter_map(|analysis| match analysis {
+        AnalysisSpec::Tran { stop, .. } => Some(*stop),
+        _ => None,
+    });
+    stops.reduce(f64::max)
+}
+
 /// Builds the `A` elements and the lines, and then what has to be last. The outer `None` means
 /// that an error was reported.
 #[allow(clippy::option_option, reason = "the outer level is an error that was reported")]
@@ -650,21 +664,19 @@ fn build_code_models(
     };
     let is_meter = |instance: &CodeInstance| matches!(&*instance.model.kind, "cmeter" | "lmeter");
     // What these find may depend on the temperature.
-    elaborator.scopes.used_temperature |= instances.iter().any(is_meter);
+    let has_meters = instances.iter().any(is_meter);
+    elaborator.scopes.used_temperature |= has_meters;
     let options = elaborator.options.clone();
-    let scratch = RefCell::new(elaborator.layout.clone());
+    // Only meters ask for sizes, for which the elements are built once more.
+    let scratch = RefCell::new(if has_meters { layout.clone() } else { CircuitLayout::new() });
     let size_of =
         |spec: &ElementSpec| ohmic_models::storage_size(spec, &options, &mut *scratch.borrow_mut());
     let analyses = &elaborator.requests.analyses;
-    let stop_time = analyses.iter().filter_map(|analysis| match analysis {
-        AnalysisSpec::Tran { stop, .. } => Some(*stop),
-        _ => None,
-    });
     let is_at_rest = |analysis| matches!(analysis, &AnalysisSpec::Op | &AnalysisSpec::Dc(_));
     let surroundings = Surroundings {
         elements: specs,
         size_of: &size_of,
-        stop_time: stop_time.reduce(f64::max),
+        stop_time: stop_time(analyses),
         has_time: analyses.iter().any(follows_time),
         always_at_rest: analyses.iter().all(is_at_rest),
         options: &options,
@@ -689,7 +701,7 @@ fn build_code_models(
         Err(first) => {
             let alone =
                 |instances: &[CodeInstance], lines: &[LineInstance], primitives: &Primitives| {
-                    let mut layout = elaborator.layout.clone();
+                    let mut layout = layout.clone();
                     let surroundings = Surroundings { primitives, ..surroundings };
                     ohmic_event::build(instances, lines, &mut layout, surroundings).err()
                 };
@@ -741,8 +753,12 @@ fn warn(elaborator: &mut Elaborator, warnings: &[BuildWarning]) {
 /// together take no more work than a circuit may. A coupling is nothing without its inductors.
 /// A mistake in a model is reported only
 /// at the first element that uses it.
-fn reject(elaborator: &mut Elaborator, specs: &[ElementSpec], first: &SimError) {
-    let mut layout = std::mem::take(&mut elaborator.layout);
+fn reject(
+    elaborator: &mut Elaborator,
+    layout: &mut CircuitLayout,
+    specs: &[ElementSpec],
+    first: &SimError,
+) {
     let outside = elaborator.scopes.outside.clone();
     let mut errors = Vec::new();
     let mut warnings = Vec::new();
@@ -754,9 +770,9 @@ fn reject(elaborator: &mut Elaborator, specs: &[ElementSpec], first: &SimError) 
         }
         let one = std::slice::from_ref(spec);
         let options = &elaborator.options;
-        let result = outside.build(one, options, &mut layout, &mut allowance, &mut warnings);
+        let result = outside.build(one, options, layout, &mut allowance, &mut warnings);
         errors.extend(result.err());
-        errors.extend(numerical::build(one, options, &mut layout, &mut warnings).err());
+        errors.extend(numerical::build(one, options, layout, &mut warnings).err());
         if allowance.values == 0 {
             break;
         }

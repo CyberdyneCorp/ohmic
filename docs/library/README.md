@@ -34,6 +34,7 @@ Simulations are many times slower in a debug build. Use `cargo run --release` fo
 | Run `.control` [scripts](../guide/scripts.md) | `ohmic-control` |
 | [Characterize logic cells](../guide/characterization.md), read, write and compare Liberty files | `ohmic-liberty` |
 | Put the [HTTP server](../guide/server.md) into your program | `ohmic-server` |
+| Use Ohmic from a program in [C or C++](c.md) | `ohmic-capi`, which has no interface for Rust |
 | Compile [Verilog-A](../guide/verilog-a.md) without a netlist | `ohmic-veriloga` |
 | Compile and run [digital Verilog](../guide/verilog.md) without a netlist | `ohmic-verilog` |
 
@@ -91,14 +92,15 @@ results of this version.
 4. [Result files](files.md): CSV, raw files, value change dumps and Touchstone
 5. [Your own device model](devices.md): equations of a new part, written in Rust
 6. [Python](python.md): a package with results as NumPy arrays
-7. [Other languages](other-languages.md): the command line and the HTTP server
-8. [Your own web page](web-pages.md): the WebAssembly module
-9. [API](https://cyberdynecorp.github.io/ohmic/docs/library/api/): every public type and function of the crates
+7. [C and C++](c.md): a library with headers for C99 and C++20
+8. [Other languages](other-languages.md): the command line and the HTTP server
+9. [Your own web page](web-pages.md): the WebAssembly module
+10. [API](https://cyberdynecorp.github.io/ohmic/docs/library/api/): every public type and function of the crates
 
 ## What is missing
 
-- There is no interface for C or C++. [Other languages](other-languages.md) start the program or use the server. The [package for
-  Python](python.md) has to be built from source.
+- The [package for Python](python.md) and the [library for C and C++](c.md) have to be built from source. [Other languages](other-languages.md) start the program,
+  use the server, or call the functions of C.
 - There is no builder for circuits. A program that makes circuits writes netlist text, as with `format!`.
 - One simulation in the time domain runs on one thread, except for parts of `.pss` and `.hb`. Several cores help with
   [sweeps](sweeps.md).
