@@ -36,6 +36,10 @@ the crates. All crates have the same version.
 - For programs in Rust: `Rated` has `Area`, is no longer `Copy`, and `Rated::Power` has named fields. `Ratings::check` keeps what it saw in a `Watch`. `Layout` has `other_quantity` and
   `flow_equation`, with which a device says that an inner unknown is no voltage, or how the equation of a branch is meant.
 
+- Two courses in the tutorial: [Simulating a board](docs/tutorial/boards/drawing.md) takes a regulator from its drawing in KiCad to its loop gain, yield, best values, heat and a chip on its supply, and
+  [Simulating a chip](docs/tutorial/chips/open-pdk.md) a gate from an open process to its corners, wires and a Liberty file for OpenROAD. The lesson about Python has a program in C++.
+  `examples/schematics/kicad_regulator.kicad_sch` is the drawing.
+
 ### Changed
 
 - Large circuits need less memory: 100,000 elements of a layout 144 MiB and not 225 MiB, about as much as in ngspice with KLU. See
@@ -57,6 +61,8 @@ the crates. All crates have the same version.
 
 ### Fixed
 
+- `ohmic characterize`: a corner such as `lib tt=ss VDD=1.08` is an error, as everything behind `lib` is a pair of sections. It left the supply as it was without a message, so the library was that of
+  another corner. Write `VDD=1.08 lib tt=ss`.
 - `pd_max` with `.option warn=1` counts the power in the series resistances of diodes and power MOSFETs. Without it a transistor that conducts seemed to have a fraction of its heat.
 - Python: `complete` of a slice of `Circuit.live()` was true although the analysis went on. Now only the last slice is complete.
 - Schematics of KiCad: the warning `W1504` came for nets with two names that KiCad connects as they are drawn: where all global names of a net meet in one place, as with `VCC` tied to

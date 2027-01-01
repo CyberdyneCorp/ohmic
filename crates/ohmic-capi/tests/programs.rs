@@ -94,7 +94,7 @@ fn compile(folder: &Path, sources: &[&str], more: &[&str]) -> Option<PathBuf> {
         .args(if is_c { &C_FLAGS[..] } else { &CPP_FLAGS[..] })
         .arg("-I")
         .arg(format!("{HERE}/include"));
-    command.args(sources.iter().map(|source| format!("{HERE}/{source}")));
+    command.args(sources.iter().map(|source| Path::new(HERE).join(source)));
     command.arg("-o").arg(&program).args(more);
     if !more.iter().any(|argument| argument.ends_with(".a")) {
         command.arg("-L").arg(&libraries).arg("-lohmic_capi");
@@ -146,6 +146,19 @@ fn the_guide_shows_every_example() {
     assert_eq!(files, known);
     for example in EXAMPLES {
         assert!(!in_the_guide(example).0.is_empty());
+    }
+}
+
+#[test]
+fn the_program_of_the_tutorial_prints_what_the_lesson_says() {
+    let lesson = std::fs::read_to_string(format!("{HERE}/../../docs/tutorial/python.md")).unwrap();
+    let (_, after) = lesson.split_once("```cpp\n").unwrap();
+    let (program, after) = after.split_once("```\n\nIt prints:\n\n```text\n").unwrap();
+    let folder = folder("tutorial");
+    let source = folder.join("amplifier.cpp");
+    std::fs::write(&source, program).unwrap();
+    if let Some(program) = compile(&folder, &[source.to_str().unwrap()], &[]) {
+        assert_eq!(output(&mut Command::new(program)), after.split_once("```").unwrap().0);
     }
 }
 

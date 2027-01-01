@@ -1,0 +1,17 @@
+.title KiCad schematic
+.include "kicad_regulator.lib"
+.tran 1u 3m
+.meas tran level find v(/out) at=0.9m
+.meas tran dip min v(/out) from=0.9m to=2m
+.print tran v(/out) i(V1)
+C1 /out Net-_C1-Pad2_ 47u
+I1 /out GND PULSE( 0 0.2 1m 1u 1u 1m 10m )
+M1 /in /gate /out NF60
+R1 /out /ref 3.3k
+R2 /ref GND 10k
+R3 /in /gate 1k
+R4 Net-_C1-Pad2_ GND 0.2
+RL /out GND 11
+XU1 /gate GND /ref VR25
+V1 /in GND DC 12
+.end

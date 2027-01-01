@@ -5,7 +5,7 @@ Markdown and must read well on GitHub too. This file is for writers and is not o
 
 | Folder | Part of the page |
 | --- | --- |
-| [`tutorial`](tutorial/README.md) | Three courses: Learn SPICE, the SPICE language (`spice-language`), and Verilog-A and Verilog-AMS (`verilog-ams`) |
+| [`tutorial`](tutorial/README.md) | Five courses: Learn SPICE, the SPICE language (`spice-language`), Verilog-A and Verilog-AMS (`verilog-ams`), a board (`boards`) and a chip (`chips`) |
 | [`guide`](guide/README.md) | How Ohmic does things |
 | [`library`](library/README.md) | Ohmic inside other programs |
 | `performance.md`, `gpu.md`, `ngspice-examples.md`, `ngspice-manual.md`, `plan.md` | The project |
@@ -57,6 +57,12 @@ On the page about [specifications](guide/specifications.md), ` ```text file=name
 `just test` compares them.
 
 On the pages about [characterizing cells](guide/characterization.md) and [finding values](guide/optimization.md), `just test` runs the commands `ohmic ...` of each ` ```sh ` block. The ` ```text ` block below it is all that they print.
+
+## Commands
+
+The courses about boards and chips have commands in ` ```sh ` blocks. A test in `crates/ohmic-cli/tests/courses.rs` runs those that begin with `ohmic `, in a folder with the blocks
+`file=` of the page. A netlist with `<!-- saved as loop.cir -->` below it is there as well. If they print something and the next block is ` ```text `, it has to be all of that. Add every new lesson
+with such blocks to this test.
 
 ## Numbers
 
@@ -122,7 +128,7 @@ what they print with the text behind the block: either `It prints:` and a ` ```t
 program for Node in `library/web-pages.md` have tests of their own, `library` in `web/tests`.
 
 Programs in C and C++ stand in ` ```c ` and ` ```cpp ` blocks of `library/c.md`. They are the files in `crates/ohmic-capi/examples`. A test of that crate compares the two, compiles the files and
-checks what they print.
+checks what they print. It does the same with the one program in `tutorial/python.md`.
 
 Colours exist for `rust`, `c`, `cpp`, `cmake`, `sh`, `text`, `json`, `toml`, `python`, `js`, `ts`, `html` and `nginx`. Commands, and programs in any other place or language,
 are not tested: run them yourself.

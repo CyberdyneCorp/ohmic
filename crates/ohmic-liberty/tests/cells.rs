@@ -187,6 +187,8 @@ fn pins_and_netlists_are_checked_before_anything_runs() {
         ),
         (CELLS, ".corner a VDD=0\n.cell INV out Y=\"!A\"\n", "do not have two different voltages"),
         (CELLS, ".corner a speed=2\n.cell INV out Y=\"!A\"\n", "no parameter `speed`"),
+        // Everything behind `lib` is a pair of sections.
+        (CELLS, ".corner a lib VDD=1\n.cell INV out Y=\"!A\"\n", "reads a section `vdd`"),
     ] {
         let found = problem(netlist, text);
         assert!(found.contains(part), "{text}: {found}");

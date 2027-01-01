@@ -825,7 +825,10 @@ fn check_documented(deck: &str, output: &str, folder: &Path) -> Result<(), Strin
         return Err(format!("the text does not tell of `{line}`"));
     }
     let fails = shown.iter().any(|line| line.starts_with("error:") || line.starts_with("error["));
-    if fails == (ran.code == 0) {
+    // A table of ratings with a device that fails is a result, and has an exit code of its own.
+    let overloaded = shown.iter().any(|line| line.ends_with("FAIL"));
+    let expected = if overloaded { ran.code == 3 } else { fails == (ran.code != 0) };
+    if !expected {
         return Err(format!("exit code {}", ran.code));
     }
     Ok(())

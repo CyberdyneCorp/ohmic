@@ -1,6 +1,6 @@
 # Tutorial
 
-Three courses teach Ohmic and the languages that it reads. They start from nothing and end with you simulating your
+Five courses teach Ohmic and the languages that it reads. They start from nothing and end with you simulating your
 own circuits, with models that you wrote. You need to know what voltage, current and resistance are, and no more.
 
 ## Where to begin
@@ -9,14 +9,17 @@ own circuits, with models that you wrote. You need to know what voltage, current
 | --- | --- |
 | Are new to circuit simulation | [Learn SPICE](#learn-spice), which teaches circuits and simulation by examples |
 | Want to read and write any netlist | [The SPICE language](#the-spice-language), which goes through the language step by step |
-| Want to write models of your own | [Verilog-A and Verilog-AMS](#verilog-a-and-verilog-ams), after one of the other two |
+| Want to write models of your own | [Verilog-A and Verilog-AMS](#verilog-a-and-verilog-ams), after one of the two above |
+| Design boards | [Simulating a board](#simulating-a-board), after the first lessons of Learn SPICE |
+| Design chips | [Simulating a chip](#simulating-a-chip), after the first lessons of Learn SPICE |
 
 To see first where this leads, play with the [timer 555](verilog-ams/timer-555.md), the
 [op-amp 741](verilog-ams/opamp-741.md), the [converter](verilog-ams/sar-adc.md), the [PLL](verilog-ams/pll.md) and the
 [buck converter](verilog-ams/buck-converter.md): these lessons have sliders.
 
 The two courses about SPICE can be read in either order. Learn SPICE is the easier start. Verilog-A builds on them:
-its modules are placed in a netlist. Verilog-AMS is the larger language around Verilog-A, so it comes last.
+its modules are placed in a netlist. Verilog-AMS is the larger language around Verilog-A, so it comes after it. The two courses about boards and
+chips are short, and go through one design each.
 
 ## How a lesson works
 
@@ -72,7 +75,7 @@ Circuits and their simulation, in 25 short lessons.
 13. [When a simulation fails or lies](trouble.md): messages, their causes, and wrong results without a message
 14. [Models of vendors](other-netlists.md): the file for a part that you bought
 15. [Scripts](scripts.md): loops and decisions with `.control`
-16. [Python](python.md): run, sweep, plot and optimise a circuit from a program
+16. [Python](python.md): run, sweep, plot and optimise a circuit from a program, and the same from C++
 
 ### Digital circuits
 
@@ -146,3 +149,27 @@ Verilog-A:
 
 All that works is in the guides to [Verilog-A](../guide/verilog-a.md), [Verilog](../guide/verilog.md) and
 [Verilog-AMS](../guide/verilog-ams.md).
+
+## Simulating a board
+
+One circuit on its way from a drawing to a design that you can trust: a regulator that makes 3.3 V from 12 V. Each of the seven lessons asks one
+question about it. They need the lessons of Learn SPICE up to [number 11](sweeps.md), and the [program](../guide/getting-started.md) for some of their commands.
+
+1. [From the drawing to a result](boards/drawing.md): a schematic of KiCad, and what has to be in it
+2. [The parts behind the symbols](boards/vendor-parts.md): test the models of vendors before you trust them
+3. [Will it oscillate?](boards/loop-gain.md): loop gain, phase margin, and a cure
+4. [Tolerances, temperatures and limits](boards/limits.md): a specification, and the yield of many boards
+5. [Let the computer choose](boards/parts-search.md): the best values, and the gaps in a question
+6. [Heat and short circuits](boards/heat.md): losses, a heat sink, and the limits of a transistor
+7. [A chip on the board](boards/chip-and-trace.md): an IBIS driver, its trace, and the capacitor beside it
+
+## Simulating a chip
+
+From one transistor of an open process to a table of delays for OpenROAD. Five lessons, which need Learn SPICE up to [number 11](sweeps.md). The circuits use a small process of our own, so they run
+on the page. The lessons say how to get a real one and what we measured with it.
+
+1. [A transistor of an open process](chips/open-pdk.md): get a PDK, and measure a transistor and a gate
+2. [The corners of a process](chips/corners.md): slow and fast wafers, cold and hot, and which case is the worst
+3. [The wires of a layout](chips/wires.md): a SPEF file, Elmore's rule, and a neighbour that disturbs
+4. [A logic cell for OpenROAD](chips/cells.md): a Liberty file, and a path that is never used
+5. [What is slow, and what helps](chips/speed.md): steps, wires, transistors at rest, and memory

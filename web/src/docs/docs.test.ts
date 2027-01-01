@@ -32,14 +32,14 @@ describe("the site", () => {
   test("every link leads somewhere, and every page is listed", () => {
     expect(site.problems).toEqual([]);
     expect(site.parts.map(({ name }) => name)).toEqual([
-      ...["Learn SPICE", "The SPICE language", "Verilog-A and Verilog-AMS"],
+      ...["Learn SPICE", "The SPICE language", "Verilog-A and Verilog-AMS", "Simulating a board", "Simulating a chip"],
       ...["Guide", "Reference", "Library", "Project"],
     ]);
     expect(new Set(site.pages.map(({ path }) => path)).size).toBe(site.pages.length);
   });
 
   test("each course of the tutorial has its lessons, in the order of its list", () => {
-    const [learn, language, verilog] = site.parts.map(({ pages }) => pages.map(({ path }) => path));
+    const [learn, language, verilog, board, chip] = site.parts.map(({ pages }) => pages.map(({ path }) => path));
     expect(learn?.slice(0, 2)).toEqual(["tutorial", "tutorial/first-circuit"]);
     expect(learn?.at(-1)).toBe("tutorial/next-steps");
     expect(language?.[0]).toBe("tutorial/spice-language/form");
@@ -49,6 +49,10 @@ describe("the site", () => {
     expect(verilog?.at(-1)).toBe("tutorial/verilog-ams/buck-converter");
     expect(verilog).toHaveLength(17);
     expect(readFileSync(join(root, "docs/tutorial/README.md"), "utf8")).toContain("Seventeen lessons teach both.");
+    expect(board?.[0]).toBe("tutorial/boards/drawing");
+    expect(board).toHaveLength(7);
+    expect(chip?.[0]).toBe("tutorial/chips/open-pdk");
+    expect(chip).toHaveLength(5);
   });
 
   test("the main page links to pages and headings that exist", () => {

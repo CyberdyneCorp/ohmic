@@ -198,5 +198,5 @@ Programs in Rust call [`ohmic_session::verify`](../library/sweeps.md#limits-and-
 - The worst case is that of the conditions which you list. Nothing looks for a worse one between them.
 - Yields very near 100 % need many samples: without a failure, 95 % confidence in 99.9 % takes 3688 of them. There is no importance sampling.
 - `DEV` and `LOT` tolerances of PSpice are [ignored with a warning](dialects.md). Write the random functions into the parameters.
-- The simulator in the browser, the terminal interface and the HTTP server do not read specifications.
+- The simulator in the browser, the terminal interface, the HTTP server and the interface for C do not read specifications.
 - Scripts (`.control`) in the netlist do not run.

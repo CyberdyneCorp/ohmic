@@ -134,11 +134,10 @@ The currents of a device agree to 1e-3 of its largest one, or to 1e-13 A, except
 - **`res_high_po_*` of SKY130:** up to 0.3 % in `.ac`, from the slope of a cube of a negative number.
 - **Bipolar transistors of GF180MCU:** 0.6 to 4.4 % in `.ac`.
 
-These two of SKY130 do not run:
+When this table was made, two of SKY130 ran only in ngspice:
 
-- **`res_high_po`**, the resistor of any width. Its card has parameters of a nonlinear resistor, such as `sw_et`, `p2` and
-  `q2`. ngspice leaves them out with a message and computes a linear one; Ohmic gives an error. The resistors of
-  fixed width, such as `res_high_po_0p35`, work.
+- **`res_high_po`**, the resistor of any width, runs now. Its card has parameters of a nonlinear resistor, such as `sw_et`, `p2` and `q2`. Both programs leave them out with a message and compute a linear one:
+  1 µm by 5 µm at 1 V carry 509.08 µA in both.
 - **`diode_pw2nd` without a size.** Its default area is zero, which is an error. With `a=` it runs.
 
 ## IHP SG13G2
@@ -185,8 +184,8 @@ Other parts of the kit, run once in both programs for an operating point and `.a
   self-heating with the wrong sign there.
 - **Antenna diodes** differ by up to 3.4e-3 in `.ac`, and the ESD diodes `diodevdd_2kv` and `diodevss_2kv` by 4 % at 2 pA. The
   causes have not been examined.
-- **Do not run in Ohmic:** `isolbox`, whose diode has the parameter `rsw`, and `diodevdd_4kv` and `diodevss_4kv`, whose diodes
-  have a breakdown voltage or current of zero (`ibv=0`).
+- **`diodevdd_4kv` and `diodevss_4kv`** run as well: at 2 V and -1 V they carry 20 and 25 mA, the same as in ngspice within 1e-4. When they block, they differ by up to 0.3 pA.
+- **Does not run in Ohmic:** `isolbox`, whose diode has the parameter `rsw`.
 
 ## After the layout
 

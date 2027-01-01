@@ -19,7 +19,8 @@ are compiled from their source text. Digital modules in [Verilog](docs/guide/ver
 [modules in Verilog-AMS](docs/guide/verilog-ams.md) have analog and digital parts. Schematics of [KiCad](docs/guide/schematics.md#kicad) run without an export, and netlists that
 [Xschem](docs/guide/schematics.md) writes run as they are.
 
-For boards there are the pins of [IBIS files](docs/guide/ibis.md), and [specifications](docs/guide/specifications.md) that check limits over corners and tolerances. For chips there are
+For boards there are the pins of [IBIS files](docs/guide/ibis.md), [specifications](docs/guide/specifications.md) that check limits over corners and tolerances,
+an [optimiser](docs/guide/optimization.md) that finds values of parts, and [losses with safe operating areas](docs/guide/losses.md). For chips there are
 [wires extracted from a layout](docs/guide/layout.md), and [logic cells](docs/guide/characterization.md) characterised for OpenROAD. The
 [roadmap](docs/plan.md) shows what comes next.
 
@@ -45,7 +46,7 @@ ohmic serve
 | Read | For |
 | --- | --- |
 | [Documentation as a web page](https://cyberdynecorp.github.io/ohmic/docs/) | Everything below, with circuits that run and a search |
-| [Tutorial](docs/tutorial/README.md) | Three courses: circuits with SPICE from the beginning, the SPICE language, and Verilog-A with Verilog-AMS |
+| [Tutorial](docs/tutorial/README.md) | Five courses: circuits with SPICE from the beginning, the SPICE language, Verilog-A with Verilog-AMS, [a board](docs/tutorial/boards/drawing.md) and [a chip](docs/tutorial/chips/open-pdk.md) |
 | [Library](docs/library/README.md) | Simulating from your own program |
 | [Python](docs/library/python.md) | Netlists in, NumPy arrays out. The package is built from source, and not on PyPI |
 | [C and C++](docs/library/c.md) | A library with headers for C99 and C++20, built from source |

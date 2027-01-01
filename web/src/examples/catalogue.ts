@@ -178,6 +178,7 @@ export const EXAMPLE_GROUPS: [ExampleGroup, Entry[]][] = [
     [
       ["schematics/xschem_amplifier.cir", "An amplifier drawn in Xschem, whose drawing lies beside it. Its transfer curve, the slope at the middle, and the current of every device."],
       ["schematics/kicad_preamplifier.cir", "The netlist that Ohmic makes of a schematic of KiCad, which lies beside it: two channels of a preamplifier, both from the same sheet."],
+      ["schematics/kicad_regulator.cir", "The netlist of a second schematic of KiCad: 3.3 V from 12 V with a MOSFET and a shunt regulator, and a step of the load. A course goes through it."],
       ["schematics/kicad_relay_driver.cir", "A netlist in the form of KiCad: a MOSFET switches a relay, and a diode catches the current of the coil."],
     ],
   ],

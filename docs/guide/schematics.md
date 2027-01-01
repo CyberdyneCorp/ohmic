@@ -234,6 +234,9 @@ ohmic run examples/schematics/kicad_preamplifier.kicad_sch
 
 [`kicad_relay_driver.cir`](../../examples/schematics/kicad_relay_driver.cir) is a transistor that switches a relay, written by hand in the form of KiCad's export.
 
+[`kicad_regulator.kicad_sch`](../../examples/schematics/kicad_regulator.kicad_sch) makes 3.3 V from 12 V. The course [Simulating a board](../tutorial/boards/drawing.md) takes it from the drawing to its
+loop gain, its yield and its losses.
+
 ## Mistakes in the drawing
 
 The messages name the part and say what to change in the drawing.
