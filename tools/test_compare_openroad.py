@@ -5,6 +5,7 @@ import argparse
 import contextlib
 import io
 import os
+import resource
 import sys
 import tempfile
 import unittest
@@ -56,6 +57,18 @@ class Simulations(unittest.TestCase):
     def simulate(self):
         """What it prints: nothing if it takes the result that is there."""
         return said(tool.simulate, self.args, "deck", "* deck\n")[1]
+
+    def test_memory_is_bounded_and_measured_on_linux_only(self):
+        bound = [sys.executable, "-c", "import resource; print(resource.getrlimit(resource.RLIMIT_AS)[0])"]
+        with mock.patch.object(tool, "LINUX", False):
+            done, took = tool.limited(bound, self.work, 1)
+        self.assertEqual(done.returncode, 0)
+        self.assertEqual(int(done.stdout), resource.getrlimit(resource.RLIMIT_AS)[0])
+        self.assertIn("memory not measured", took)
+        if tool.LINUX:
+            done, took = tool.limited(bound, self.work, 1)
+            self.assertEqual(int(done.stdout), tool.MEMORY)
+            self.assertIn(" MiB, ", took)
 
     def test_a_result_is_kept_until_the_layout_changes(self):
         self.assertIn("1 points", self.simulate())
