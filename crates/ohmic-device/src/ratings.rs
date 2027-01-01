@@ -73,16 +73,16 @@ pub enum Rated {
     },
 }
 
-/// The resistances in series with a device. Their power is that of a current with the voltage
-/// between two terminals, but for the part across the inner device.
+/// The resistances in series with a device. With them its power is the voltage between two
+/// terminals times the current from the first to the second.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Leads {
     /// The terminals.
     pub ends: [Unknown; 2],
     /// The current, as the device reports it.
     pub current: &'static str,
-    /// The voltage across the inner device, as it reports it.
-    pub inner: &'static str,
+    /// A current in the other direction beside it, such as that of a body diode.
+    pub reverse: Option<&'static str>,
 }
 
 /// How much less power a hot device stands.
@@ -174,13 +174,15 @@ impl Rating {
                     let loss = excess / derating.resistance;
                     (self.limit - loss).clamp(0.0, self.limit)
                 });
-                let in_leads = leads.map_or(Some(0.0), |leads| {
-                    // The device turns its signs if it is of the other type.
-                    let across = cx.across(leads.ends[0], leads.ends[1]);
-                    let inner = query(leads.inner)?;
-                    Some(query(leads.current)?.abs() * (across.abs() - inner.abs()).max(0.0))
+                // The device turns its signs if it is of the other type. While charges flow through
+                // the resistances, the device itself can have more.
+                let whole = leads.map_or(Some(0.0), |leads| {
+                    let reverse = leads.reverse.map_or(Some(0.0), query)?;
+                    Some(
+                        cx.across(leads.ends[0], leads.ends[1]) * (query(leads.current)? - reverse),
+                    )
                 });
-                Stress::new((query("p")? + in_leads?) / copies, limit, "W")
+                Stress::new(query("p")?.max(whole?.abs()) / copies, limit, "W")
             }
             Rated::Temperature(warmth) => {
                 let celsius = warmth.kelvin(circuit, cx) - CELSIUS;

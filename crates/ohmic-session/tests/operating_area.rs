@@ -479,11 +479,18 @@ fn every_point_of_a_batch_has_its_tables() {
 fn the_power_of_the_leads_counts() {
     let circuit =
         "i1 0 d 10\nvg g 0 10\nm1 d g 0 mp\n.model mp vdmos(vto=3 kp=20 rd=20m rs=10m pd_max=10)
-i2 0 a 1\nd1 a 0 dm\n.model dm d(is=1e-9 n=1.5 rs=0.1 pd_max=1)\n.op\n.losses\n.ratings";
+i2 0 a 1\nd1 a 0 dm\n.model dm d(is=1e-9 n=1.5 rs=0.1 pd_max=1)\n
+i3 0 s 5\nm2 0 s s mn m=2\n.model mn vdmos(vto=3 kp=10 rb=30m is=1p pd_max=10)
+v4 e 0 10\nm3 f 0 e mq\nr3 f 0 1\n.model mq vdmos pchan(vto=-3 kp=10 rd=20m rs=5m pd_max=10)\n.op\n.losses\n.ratings";
     let rated = ratings(circuit);
     let lost = Found(outcomes(circuit).remove(0), LOSSES);
-    for device in ["m1", "d1"] {
-        rated.near(&format!("value({device},pd_max)"), lost.get(&format!("loss({device})")), 1e-4);
+    // The current of `m2` flows through its body diode, which has a resistance, too.
+    for (device, copies) in [("m1", 1.0), ("d1", 1.0), ("m2", 2.0), ("m3", 1.0)] {
+        rated.near(
+            &format!("value({device},pd_max)"),
+            lost.get(&format!("loss({device})")) / copies,
+            1e-4,
+        );
     }
     assert!(lost.get("loss(m1)") > 3.5);
 }

@@ -150,9 +150,9 @@ impl Finder<'_> {
         let ends = |at: [usize; 2]| at.map(|at| self.spec.terminals[at]);
         match (card.kind.as_str(), self.spec.terminals.len()) {
             // With a node for its warmth, a diode counts them itself.
-            ("d", 2) => Some(Leads { ends: ends([0, 1]), current: "id", inner: "vd" }),
+            ("d", 2) => Some(Leads { ends: ends([0, 1]), current: "id", reverse: None }),
             ("vdmosn" | "vdmosp", 3..) => {
-                Some(Leads { ends: ends([0, 2]), current: "id", inner: "vds" })
+                Some(Leads { ends: ends([0, 2]), current: "id", reverse: Some("idio") })
             }
             _ => None,
         }
