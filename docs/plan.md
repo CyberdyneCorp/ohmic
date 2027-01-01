@@ -425,6 +425,8 @@ OpenROAD builds digital chips, and Ohmic simulates. It is connected to them and 
 [Which part matters most, and what if one fails](guide/what-if.md), is done: `ohmic rank` changes each part within its tolerance and sorts the parts by their effect on every measurement, and `ohmic faults` opens and shorts one part
 after the other. Open: two faults at once, shorts between parts that are not connected, failure rates, tolerances that go together, and a page in the browser.
 
+Next is a package for Go on top of the [interface for C](library/c.md), which then also checks specifications and searches for values.
+
 Later, without an order: noise in transient
 analyses for the jitter of clocks, aging, voltage drop and electromigration. Comparisons with measured circuits fit in at any time, as soon as there are measurements.
 

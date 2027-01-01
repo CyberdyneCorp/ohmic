@@ -3,7 +3,12 @@
 Versions follow [semantic versioning](https://semver.org). Before 1.0 a change of the second number, as from 0.1 to 0.2, may break programs that use
 the crates. All crates have the same version.
 
-## Unreleased
+## 0.5.0
+
+Two questions about the parts of a circuit: which one matters most, and what if one fails? It is still an early version: check results that matter with a second simulator or a measurement. Ohmic has not been
+compared with measured boards or chips.
+
+Programs in Rust that fill in every field of `Variation` have to change, see [Changed](#changed).
 
 ### Added
 
@@ -21,6 +26,28 @@ the crates. All crates have the same version.
 
 - 18 faults in a circuit with resistors, coils, a diode, a bipolar transistor, a MOSFET and a subcircuit give the same as netlists that were changed by hand, in Ohmic and within 2e-7 in ngspice 47. The spread of a regulator by `ohmic rank` is within 1 %
   of 20,000 random samples.
+
+### Known limits
+
+- In 7 of the 602 example netlists of ngspice, Ohmic is less exact than ngspice with the default options: six logic circuits in which [transistors at rest](docs/guide/accuracy.md#transistors-at-rest)
+  move nodes that never switch by microvolts, and a current after a corner. In 88 ngspice is wrong or less exact, see [the page](docs/ngspice-examples.md).
+- The largest layout that runs as a whole has 1307 cells. One of 5406 cells takes too long, and a cell of SKY130 takes 1.9 MB. Circuits with BSIM4 need up to 1.5 times the memory of ngspice, and 487 cells of IHP twice.
+- `ohmic optimize` can end at a good result that is not the best. It has one objective, and the yield cannot be it.
+- `ohmic faults` is a help for an FMEA and none: it knows no failure rates, no two faults at once, no shorts between parts that are not connected, and no parts that break during a simulation.
+- The worst case and the spread of `ohmic rank` leave out what two parts do only together. Neither command is in the page, the terminal interface, the server or the interface for C.
+- `.stb` does not know whether a circuit with delays or more than 200 unknowns is stable. Its margins hold for one path of signals.
+- `.soa` judges each pulse alone, and not the body diode of a power MOSFET. There is no avalanche energy.
+- `ohmic lvs` is a help while you draw, and not the check of a foundry. Nets that only the substrate or a well holds together, pieces that share only a corner and two names on one net are warnings and no
+  mismatches; `--strict` refuses them. The [guide](docs/guide/lvs.md#an-independent-test) says what was not tested. Netlists of `ohmic extract` lack the areas of sources and drains, and are not for measuring delays.
+- KiCad: tried with version 9.0.7, not with 10. IBIS: no `[External Model]`, coupled packages or IBIS-AMI. Liberty: no current source models, noise or variation tables.
+- SOI3 and HiSIM_HV 1.2.4 are left out for their licences. SystemVerilog has no classes, constraints or UVM.
+- Programs and compiled models (`d_process`, `d_cosim`, `osdi`) are not loaded. The interface for C is built from source and was not tried on Windows, and the Python package is not on PyPI.
+
+The page on [differences from ngspice](docs/guide/differences-from-ngspice.md) lists what netlists meet in detail.
+
+### Licences
+
+MIT or Apache-2.0. The crates `ohmic-bsim`, `ohmic-hicum` and `ohmic-hisim` also carry the terms of the authors of their models; see the notice in each.
 
 ## 0.4.0
 

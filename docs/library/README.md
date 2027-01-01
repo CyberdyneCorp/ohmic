@@ -12,13 +12,13 @@ The crates are on [crates.io](https://crates.io/crates/ohmic-session):
 
 ```toml
 [dependencies]
-ohmic-base = "0.4"
-ohmic-session = "0.4"
-ohmic-results = "0.4"
+ohmic-base = "0.5"
+ohmic-session = "0.5"
+ohmic-results = "0.5"
 ```
 
 They need Rust 1.88 or later, and neither a C compiler nor other libraries. The interface is young and may change
-from one version to the next, as from 0.3 to 0.4. Use the same version of every crate: they are published together. For changes that no version has yet, name the repository with
+from one version to the next, as from 0.4 to 0.5. Use the same version of every crate: they are published together. For changes that no version has yet, name the repository with
 `git = "https://github.com/CyberdyneCorp/ohmic"` and a commit with `rev = "..."`, the same one for each crate.
 
 Simulations are many times slower in a debug build. Use `cargo run --release` for anything but small circuits.
