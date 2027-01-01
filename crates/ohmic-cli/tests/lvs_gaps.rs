@@ -255,7 +255,6 @@ fn a_misspelled_parameter_of_a_cell_is_reported() {
 }
 
 #[test]
-#[ignore = "about 12 000 cells inside each other overflow the stack"]
 fn a_deep_hierarchy_does_not_crash() {
     let depth = 30_000;
     let mut cells: Vec<_> =

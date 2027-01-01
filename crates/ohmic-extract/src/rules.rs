@@ -499,6 +499,7 @@ impl Reader {
                 self.rules.abuts.extend(pairs(pair[0], pair[1]));
             }
             "weak" => {
+                self.rules.weak |= self.wire(&mut rest)?;
                 while !rest.tokens.is_empty() {
                     self.rules.weak |= self.wire(&mut rest)?;
                 }
@@ -1116,6 +1117,9 @@ mod tests {
             ("option mim 1f 2f\nwhen mim=3f forbid m : no", "is no value of `mim`"),
             ("when mim=3f forbid m : no", "`mim`"),
             ("forbid m unless metal : no", "expected `marked`"),
+            ("weak", "expected"),
+            ("weak metal gate", "is no wire"),
+            ("warn m", "expected `:`"),
             ("polygon", "is no rule"),
         ] {
             let found = read(&format!("{BASE}{text}\n")).unwrap_err();

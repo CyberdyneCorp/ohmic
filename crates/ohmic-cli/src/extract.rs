@@ -77,7 +77,22 @@ pub(crate) fn run(args: &ExtractArgs, console: &mut Console) -> Result<u8, Failu
 /// Reads a layout, or the netlist of one, which may be compressed with gzip.
 pub(crate) fn read(path: &Path) -> Result<Vec<u8>, Failure> {
     let bytes = std::fs::read(path).map_err(|error| unreadable(path, &error))?;
-    unpacked(bytes).map_err(|message| Failure::usage(format!("{}: {message}", path.display())))
+    let fail = |message: &str| Failure::usage(format!("{}: {message}", path.display()));
+    let bytes = unpacked(bytes).map_err(|message| fail(&message))?;
+    if bytes.is_empty() {
+        return Err(fail("the file is empty, and so neither a layout nor a netlist"));
+    }
+    if is_named_layout(path) && !Layout::is_layout(&bytes) {
+        return Err(fail("by its name it is a layout, but its content is not GDSII or OASIS"));
+    }
+    Ok(bytes)
+}
+
+/// Whether the name of a file says that it is a layout.
+fn is_named_layout(path: &Path) -> bool {
+    let name = path.to_string_lossy().to_lowercase();
+    let name = name.strip_suffix(".gz").unwrap_or(&name);
+    [".gds", ".gds2", ".gdsii", ".oas", ".oasis"].iter().any(|end| name.ends_with(end))
 }
 
 /// The circuit of a layout as text.
