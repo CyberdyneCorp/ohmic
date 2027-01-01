@@ -401,7 +401,8 @@ What grows faster than the circuit:
 
 What grows in proportion: memory, about 1.9 MB for each cell of SKY130, most of it for the netlist and the transistors and hardly any for the wires.
 
-In IHP, whose transistors are in Verilog-A, Ohmic needs more time than ngspice with KLU, and twice its memory.
+The two columns for IHP are from before [transistors in Verilog-A became faster](#the-same-counter-in-ihp-sg13g2). The 38 ns of `gcd` again after that, each program on a fast core of its own at a load average of 7 to 20, single runs:
+Ohmic 132 s and in a second run 108 s with 589 MiB, ngspice 544 s with Sparse and 309 MiB, and 323 s with KLU and 325 MiB. So Ohmic takes about a third of the time of ngspice, and twice its memory.
 
 ## Parasitics of a layout
 
