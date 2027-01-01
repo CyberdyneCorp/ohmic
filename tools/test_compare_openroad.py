@@ -72,6 +72,20 @@ class Simulations(unittest.TestCase):
         self.assertIn("writes deck.part.raw", log)
         self.assertEqual([path.name for path in (self.work / "decks").glob("*.raw")], ["deck.raw"])
 
+    def test_nets_read_the_result_of_these_cycles(self):
+        self.args.suffix = "_2"
+        (self.work / "layout/wires.nets").write_text("a 1 0 10\n")
+        net = tool.Net("a", 1e-15, [("a", "I"), ("u:A", "I")], [], [("a", "u:A", 10.0)])
+        with (
+            mock.patch.object(tool, "read_design", lambda _: tool.Design(["a"])),
+            mock.patch.object(tool, "read_spef", lambda _: {"a": net}),
+            mock.patch.object(tool, "simulate", lambda *_: ("", {})),
+            mock.patch.object(tool, "read_plots", side_effect=tool.Unfinished) as read,
+            self.assertRaises(tool.Unfinished),
+        ):
+            said(tool.nets, self.args)
+        self.assertEqual(read.call_args[0][0].name, "nets_wires_c_2.raw")
+
 
 class Comparisons(unittest.TestCase):
     def test_no_edges_are_no_crash(self):

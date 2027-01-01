@@ -454,7 +454,7 @@ def nets(args):
         log, _ = simulate(args, f"nets_{name}_c", deck)
         for line in sorted(set(re.findall(r"^(?:warning|error).*", log, re.M))):
             print(f"  {line}")
-        plots = list(read_plots(args.work / f"decks/nets_{name}_c.raw"))
+        plots = list(read_plots(args.work / f"decks/nets_{name}_c{args.suffix}.raw"))
         worst_c = worst_r = worst_v = (0.0, "")
         chosen = list(enumerate(parts.values()))[::stride]
         for (index, net), plot in zip(chosen, plots, strict=True):
@@ -1305,7 +1305,7 @@ def options(args):
             settings.corner = replace(args.corner, wires=name.removeprefix("corner_"))
         deck = with_file(settings, parts, limits, file, lines, pins)
         result = waves(args, name, deck, limits)
-        log = (folder / f"{name}.log").read_text()
+        log = (folder / f"{name}{args.suffix}.log").read_text()
         for line in re.findall(r"^note:.*rcfreq.*", log, re.M):
             print(f"  {name}: {line}")
         return result
