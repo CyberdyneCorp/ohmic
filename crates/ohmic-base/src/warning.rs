@@ -233,6 +233,14 @@ fn quoted(names: &[String]) -> String {
     names.iter().map(|name| format!("`{name}`")).collect::<Vec<_>>().join(", ")
 }
 
+fn no_loop(source: &str, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    write!(
+        f,
+        "no signal comes back to `{source}`, so there is no loop gain; put the source into the wire \
+         that carries the signal of the loop"
+    )
+}
+
 impl SimWarning {
     /// The message of a warning that names nothing. The others have none here.
     const fn fixed(&self) -> &'static str {
@@ -282,11 +290,7 @@ impl fmt::Display for SimWarning {
                 "the envelope of `{unknown}` changes faster than its results show, which are \
                  `env_step` apart: its spectrum and the powers are wrong; take a shorter `env_step`"
             ),
-            Self::NoLoop { source } => write!(
-                f,
-                "no signal comes back to `{source}`, so there is no loop gain; put the source into \
-                 the wire that carries the signal of the loop"
-            ),
+            Self::NoLoop { source } => no_loop(source, f),
             Self::Violation { message } => f.write_str(message),
             Self::Balance { unknown, lack } => lack.describe(unknown, f),
             Self::Floating { nodes, others } => {
