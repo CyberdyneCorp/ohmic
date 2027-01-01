@@ -23,6 +23,7 @@ class Case:
     design: Design = None
     schematic: str = None    # instead of `design`, in micrometres without a unit
     note: str = ""
+    process: str = "sky130"
 
 
 def _pair():
@@ -290,12 +291,49 @@ def schematic_cases():
     return cases
 
 
+def _one_device(process, name, device, line, right, note):
+    """A layout of one device, with a schematic that gives it by this line."""
+    design = Design("one", list(dict.fromkeys(device.nets)), [device])
+    plan = draw.Plan(draw.PROCESSES[process], design)
+    text = f"* schematic\n.subckt one {' '.join(design.pins)}\n{line}\n.ends\n"
+    return Case(f"{process}: {name}", right, plan.library(), design, text, note, process)
+
+
+def parameter_cases():
+    """Parameters that change what a device of a kit is, beside its width and length."""
+    cases = []
+    resistor = lambda: Device("r", ["a", "b", "vss"], 1000, 4000)
+    for name, more, right, note in (
+            ("resistor", "", MATCH, ""),
+            ("resistor with s=3", " s=3", DIFFER, "three strips in series: the model multiplies the length by s"),
+            ("resistor with par=3", " par=3", MATCH, "in the model, par changes the mismatch and not the value"),
+            ("resistor with m=3", " m=3", DIFFER, "")):
+        line = f"X0 a b vss ppolyf_u r_width=1u r_length=4u{more}"
+        cases.append(_one_device("gf180mcu", name, resistor(), line, right, note))
+    for name, more, right, note in (
+            ("resistor", "", MATCH, ""), ("resistor with b=0", " b=0", MATCH, ""),
+            ("resistor with b=2", " b=2", DIFFER, "two bends and three strips: the model multiplies the length by b + 1"),
+            ("resistor with m=3", " m=3", DIFFER, "")):
+        line = f"X0 a b vss rsil w=1u l=4u{more}"
+        cases.append(_one_device("sg13g2", name, resistor(), line, right, note))
+    transistor = lambda l: Device("n", ["a", "b", "vss", "vss"], 1000, l)
+    for process, model, length, parameters in (
+            ("gf180mcu", "nfet_03v3", 280, [("nf=2", MATCH, "w is the whole width"), ("par=2", MATCH, "par changes the mismatch and not the current")]),
+            ("sg13g2", "sg13_lv_nmos", 130, [("ng=2", MATCH, "w is the whole width"), ("rfmode=1", DIFFER, "a transistor for RF has another model")])):
+        for more, right, note in parameters:
+            line = f"X0 a b vss vss {model} w=1u l={length / 1000}u {more}"
+            cases.append(_one_device(process, f"transistor with {more}", transistor(length), line, right, note))
+    return cases
+
+
 def as_elements(text):
     """A schematic with transistors as elements, and sizes with units, for KLayout."""
+    text = re.sub(r"(?m)^X(\w+)( .* (?:[np]fet_|sg13_))", r"M\1\2", text)
+    text = re.sub(r"(?m)^X(\w+)( .* (?:ppolyf_u|rsil) )", r"R\1\2", text).replace("r_width", "w").replace("r_length", "l")
     text = re.sub(r"(?m)^X(\w+)( .*sky130_fd_pr__[np]fet)", r"M\1\2", text)
     return re.sub(r"\b([wl])=([\d.]+)(?=\s|$)", r"\1=\2u", text)
 
 
 def all_cases():
-    return [*drawn_cases(), *removed_cases(), *well_cases(), *text_cases(), *unit_cases(), *schematic_cases()]
+    return [*drawn_cases(), *removed_cases(), *well_cases(), *text_cases(), *unit_cases(), *schematic_cases(), *parameter_cases()]
 

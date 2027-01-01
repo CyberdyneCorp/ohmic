@@ -42,7 +42,9 @@ class Cell:
 
     def write(self, path, letter, unit):
         lines = [f"* {self.name}", f".subckt {self.name} {' '.join(self.pins)}"]
-        lines += [f"{letter}{d.name} {' '.join(d.nets)} {d.model} w={d.w:.6g}{unit} l={d.l:.6g}{unit}" for d in self.devices]
+        # The deck of SKY130 for KLayout has no model of its own for narrow transistors.
+        name = (lambda model: model.replace("__special_", "__")) if letter == "M" else str
+        lines += [f"{letter}{d.name} {' '.join(d.nets)} {name(d.model)} w={d.w:.6g}{unit} l={d.l:.6g}{unit}" for d in self.devices]
         path.write_text("\n".join([*lines, ".ends", ""]))
         return path
 

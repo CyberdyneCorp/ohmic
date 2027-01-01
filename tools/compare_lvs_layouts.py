@@ -105,11 +105,11 @@ def special_case(number, options, kits):
 
     def write(path, style):
         if case.schematic is None:
-            return programs.write_schematic(path, case.design, draw.SKY130, kits["sky130"], style)
+            return programs.write_schematic(path, case.design, draw.PROCESSES[case.process], kits[case.process], style)
         path.write_text(case.schematic if style == "x" else special.as_elements(case.schematic))
         return path
 
-    return Case("sky130", case.library, case.design.name, write,
+    return Case(case.process, case.library, case.design.name, write,
                 {"kind": case.name, "text": case.note, "right": case.right})
 
 
