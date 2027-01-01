@@ -1,6 +1,6 @@
 # Finds what `cargo build --release -p ohmic-capi` made in a copy of the repository:
 #
-#   find_package(ohmic 0.3 CONFIG REQUIRED PATHS /path/to/ohmic/crates/ohmic-capi/cmake)
+#   find_package(ohmic 0.4 CONFIG REQUIRED PATHS /path/to/ohmic/crates/ohmic-capi/cmake)
 #   target_link_libraries(program PRIVATE ohmic::ohmic)
 #
 # ohmic::ohmic is the shared library and ohmic::static the static one. If they are not in
