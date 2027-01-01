@@ -8,9 +8,9 @@ use pyo3::types::PyString;
 use crate::values::Number;
 
 /// Every analysis by the name of its statement.
-const NAMES: [&str; 17] = [
-    "op", "dc", "tran", "ac", "noise", "tf", "sens", "pz", "sp", "disto", "pss", "hb", "pnoise",
-    "pac", "pxf", "loadpull", "env",
+const NAMES: [&str; 18] = [
+    "op", "dc", "tran", "ac", "noise", "tf", "sens", "pz", "sp", "disto", "stb", "pss", "hb",
+    "pnoise", "pac", "pxf", "loadpull", "env",
 ];
 
 /// What `run` and `sweep` take for `analyses`.

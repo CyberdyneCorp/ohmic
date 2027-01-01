@@ -36,6 +36,7 @@ pub(crate) fn run(deck: &str, files: &[(&str, &str)]) -> Vec<AnalysisOutcome> {
 }
 
 /// Puts a fault into a model.
+#[allow(dead_code, reason = "not every test that uses this module has one")]
 pub(crate) fn faulty(model: &str, from: &str, to: &str) -> String {
     assert_eq!(model.matches(from).count(), 1, "{from}");
     model.replace(from, to)

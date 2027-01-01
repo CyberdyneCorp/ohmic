@@ -260,6 +260,8 @@ pub(crate) enum Analysis {
     Sp,
     /// Distortion.
     Disto,
+    /// Loop gain with its margins.
+    Stb,
     /// Periodic steady state by shooting.
     Pss,
     /// Harmonic balance.
@@ -290,6 +292,7 @@ impl Analysis {
             Self::Pz => "pz",
             Self::Sp => "sp",
             Self::Disto => "disto",
+            Self::Stb => "stb",
             Self::Pss => "pss",
             Self::Hb => "hb",
             Self::Pnoise => "pnoise",

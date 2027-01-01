@@ -58,7 +58,7 @@ impl Interpreter<'_> {
             }
             "run" => Err("`run` with a file name is not supported; use `write`".to_owned()),
             "op" | "dc" | "ac" | "tran" | "noise" | "tf" | "sens" | "pz" | "sp" | "disto"
-            | "pss" | "hb" | "pnoise" | "pac" | "pxf" | "loadpull" | "env" => {
+            | "stb" | "pss" | "hb" | "pnoise" | "pac" | "pxf" | "loadpull" | "env" => {
                 self.prepare_pauses(None);
                 let outcome = self.simulator.analyze(format!("{keyword} {text}").trim_end());
                 self.keep(outcome)

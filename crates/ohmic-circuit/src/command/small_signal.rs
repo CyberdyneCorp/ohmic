@@ -1,6 +1,6 @@
-//! `.tf`, `.sens`, `.pz`, `.sp` and `.disto`.
+//! `.tf`, `.sens`, `.pz`, `.sp`, `.disto` and `.stb`.
 
-use ohmic_base::Unknown;
+use ohmic_base::{Diagnostic, Unknown};
 use ohmic_device::{AnalysisSpec, Drive, Probe};
 use ohmic_syntax::{Arg, Command, Value, Word};
 
@@ -11,6 +11,7 @@ use crate::scope::ScopeId;
 
 const TF_USAGE: &str = "v(out[,reference])|i(source) source";
 const SENS_USAGE: &str = "v(out[,reference])|i(source) [dc | ac dec|oct|lin points start stop]";
+const STB_USAGE: &str = "source dec|oct|lin points start stop";
 const PZ_USAGE: &str = "in in_reference out out_reference cur|vol pol|zer|pz";
 
 impl Elaborator {
@@ -20,6 +21,7 @@ impl Elaborator {
             "sens" => self.sensitivity(scope, command)?,
             "pz" => self.pole_zero(scope, command)?,
             "disto" => self.distortion(scope, command)?,
+            "stb" => self.loop_gain(scope, command)?,
             _ => self.scattering(scope, command)?,
         };
         self.requests.analyses.push(analysis);
@@ -56,9 +58,8 @@ impl Elaborator {
             }
             Some(filter) => {
                 let message = "`.sens` always covers every parameter";
-                let error =
-                    ohmic_base::Diagnostic::error(code::BAD_COMMAND, message, filter.span())
-                        .with_help("choose the results to show with `.print sens`");
+                let error = Diagnostic::error(code::BAD_COMMAND, message, filter.span())
+                    .with_help("choose the results to show with `.print sens`");
                 self.scopes.reports.push(error);
                 return None;
             }
@@ -155,6 +156,27 @@ impl Elaborator {
         };
         self.no_more(&flat)?;
         Some(AnalysisSpec::Distortion { sweep, ratio })
+    }
+
+    /// `.stb source dec points start stop`.
+    fn loop_gain(&mut self, scope: ScopeId, command: &Command) -> Option<AnalysisSpec> {
+        let mut flat = Flat::new(&command.args);
+        let Some(Value::Word(source)) = flat.positional.next() else {
+            self.bad_command(command, STB_USAGE)?;
+            return None;
+        };
+        let sweep = self.frequencies(scope, command, &mut flat.positional)?;
+        self.no_more(&flat)?;
+        let is_voltage = self.elements.get(&source.text).is_some_and(|found| found.letter == 'v');
+        if !is_voltage && !self.incomplete {
+            let message = format!("there is no voltage source `{}`", source.text);
+            let error = Diagnostic::error(code::BAD_REFERENCE, message, source.span);
+            let help = "put a source of 0 V into the wire that carries the signal of the loop, \
+                        such as `Vloop a b 0`";
+            self.scopes.reports.push(error.with_help(help));
+            return None;
+        }
+        Some(AnalysisSpec::Stability { source: source.text, sweep })
     }
 
     /// Reads `v(a)`, `v(a,b)` or `i(source)` and returns what follows.

@@ -28,9 +28,9 @@ pub(crate) struct Block {
 }
 
 /// Statements of which a netlist has one: another one replaces it.
-const SINGLE: [&str; 15] = [
-    ".op", ".dc", ".tran", ".ac", ".noise", ".tf", ".sens", ".pz", ".sp", ".disto", ".pss", ".hb",
-    ".temp", ".step", ".four",
+const SINGLE: [&str; 16] = [
+    ".op", ".dc", ".tran", ".ac", ".noise", ".tf", ".sens", ".pz", ".sp", ".disto", ".stb", ".pss",
+    ".hb", ".temp", ".step", ".four",
 ];
 
 /// A statement on its own or a whole definition.

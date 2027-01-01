@@ -17,7 +17,7 @@ const ANALYSES: [&str; 11] =
 
 /// Analyses whose results are not node voltages and branch currents. Only
 /// they know their names, such as `s_2_1`.
-const OWN_NAMES: [&str; 6] = ["tf", "sens", "pz", "sp", "loadpull", "pxf"];
+const OWN_NAMES: [&str; 7] = ["tf", "sens", "pz", "sp", "stb", "loadpull", "pxf"];
 
 /// Results of `.noise` and `.pnoise`, which are neither a voltage nor a current.
 /// They also have [`NOISE_SHARES`].

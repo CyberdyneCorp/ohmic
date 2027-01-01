@@ -33,6 +33,13 @@ pub enum SimWarning {
     /// Nothing moves in an analysis in time, because the circuit rests where every
     /// disturbance would grow.
     UnstableRest,
+    /// A small disturbance of the operating point grows, whatever the margins of a loop are.
+    UnstableLoop,
+    /// No signal comes back to the source at which a loop gain is measured.
+    NoLoop {
+        /// The source.
+        source: String,
+    },
     /// Poles and zeros that may be off because a leakage is lost to rounding.
     ImprecisePoles,
     /// A source changes once more after the periods that an analysis of the
@@ -248,6 +255,10 @@ impl SimWarning {
                 "nothing moves, but the operating point is not stable: a real circuit would leave \
                  it at the smallest disturbance. Start an oscillator or a latch with `.ic`"
             }
+            Self::UnstableLoop => {
+                "the circuit is not stable: a small disturbance of its operating point grows, \
+                 whatever the margins say"
+            }
             Self::ImprecisePoles => {
                 "poles and zeros at low frequencies may be wrong: a leakage or a small \
                  capacitance that holds a node is lost to rounding beside a small resistance; \
@@ -270,6 +281,11 @@ impl fmt::Display for SimWarning {
                 f,
                 "the envelope of `{unknown}` changes faster than its results show, which are \
                  `env_step` apart: its spectrum and the powers are wrong; take a shorter `env_step`"
+            ),
+            Self::NoLoop { source } => write!(
+                f,
+                "no signal comes back to `{source}`, so there is no loop gain; put the source into \
+                 the wire that carries the signal of the loop"
             ),
             Self::Violation { message } => f.write_str(message),
             Self::Balance { unknown, lack } => lack.describe(unknown, f),
@@ -336,6 +352,7 @@ impl fmt::Display for SimWarning {
             | Self::WideLine
             | Self::BesidePhase
             | Self::UnstableRest
+            | Self::UnstableLoop
             | Self::ImprecisePoles => f.write_str(self.fixed()),
         }
     }
