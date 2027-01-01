@@ -86,7 +86,7 @@ reports progress. It is not on PyPI.
 
 **C and C++.** [`ohmic-capi`](library/c.md) offers the same as the Python package to programs in C and C++, as a shared or static library with headers written by hand. A program
 gets numbers in place of pointers to objects, so that a wrong or freed one is an error and not a crash. It is no replacement for the shared library of ngspice, whose functions have other
-names. It has been tried on Linux with GCC only: not on Windows, not on macOS, and not with miri or valgrind.
+names. It has been tried on Linux with GCC, and the shared library on macOS by the automatic tests: not on Windows, and not with miri or valgrind.
 
 **Warnings about results.** What the user should know about a result that is there, such as a part of the circuit
 without a path to ground or a junction after thermal runaway, is a `SimWarning`. An analysis gives it to `Observer::warning`, once however many points share
@@ -234,8 +234,8 @@ for the telegraph equations and from recursive convolution with joined pieces of
 Coupled lines use the same parts, with one mode for each conductor. Where losses mix the modes, there are equal sections with lumps
 between them (Strang splitting), as many as a comparison with the exact scattering matrix asks for; all sections share the values
 of one kernel. Small signals use that exact matrix, which doubling a very short piece gives, and their noise follows from
-the theorem of Bosma. `.hb` takes the same terms at every product; `.pss` and `.pnoise` refuse lines, as the past of a line is no state
-of finite size. A changed parameter compiles the netlist again, since the memory depends on it. The lines of PSpice and HSPICE become these.
+the theorem of Bosma. `.hb` takes the same terms at every product. Shooting cannot, as the past of a line is no state
+of finite size, so `.pss` and `.pnoise` of circuits with lines use harmonic balance. A changed parameter compiles the netlist again, since the memory depends on it. The lines of PSpice and HSPICE become these.
 
 Lines without losses are wires at rest. In a closed loop of them one equation follows from the others, so the sum of the fluxes around the
 loop goes into it (`ring`): the voltages in the equations of a loop add up to zero, which leaves the flux as the only thing that can
@@ -302,7 +302,7 @@ steps of the original smoothed. HiSIM_HV 2.2.0 has the same terms and shares the
 drift region, self-heating and a substrate node. Version 1.2.4 has [other terms](#decisions-for-the-owner).
 
 **HICUM Level 2** is Verilog-A. The authors publish the source of 2.34 under free terms; the step to 2.4.0 follows their release notes and their
-manual. It gives the results that they publish for 2.4.0. Open are quantities such as `@q1[ic]`.
+manual. It gives the results that they publish for 2.4.0. Open are quantities such as `@q1[gm]`; the currents are there.
 
 **MESFETs and HFETs of Shur.** The currents follow the AIM-Spice Reference Manual of the authors. It leaves out how a MESFET stores charge and all of
 level 4. Measurements of ngspice showed that these are the capacitances and the channel of their HFET, which the manual has.
@@ -355,7 +355,7 @@ is evaluated once more at each finished point. The results stay the same bit for
 The drawing has [sliders](guide/browser.md) for its values, gates, flip-flops and blocks with Verilog. The oscilloscope compares
 a run with one that was kept, and the page has a layout for phones.
 The lessons of the [tutorial](tutorial/README.md) run on their pages by themselves, with sliders, steps to try, questions that the
-simulation checks, and voltages and charges on the drawings. Comments in the Markdown describe all of these, and the tests run them.
+simulation checks, and voltages and charges on the drawings. Two of the five courses take a [board](tutorial/boards/drawing.md) and a [chip](tutorial/chips/open-pdk.md) from start to end. Comments in the Markdown describe all of these, and the tests run them.
 
 ### KiCad and IBIS
 

@@ -242,6 +242,7 @@ fn load(
     if let Some(problem) = unfit(&session) {
         return Err(Some(error(BAD_STATEMENT, problem, netlist.span)));
     }
+    check_sections(&session, &corner)?;
     let own = &session.deck().circuit.options;
     let options = [missing_options(own, &OPTIONS), missing_options(own, &QUICK_OPTIONS)];
     let volts: Vec<f64> = document.supplies.iter().map(|supply| supply.volts).collect();
@@ -276,6 +277,17 @@ fn load(
     let celsius = celsius
         .ok_or_else(|| Some(error(BAD_STATEMENT, "the netlist has no temperature", start)))?;
     Ok(Cells { document, benches, corner: corner.name, celsius, title })
+}
+
+/// A section that the netlist does not read cannot be replaced: the library would be one of another corner.
+fn check_sections(session: &Session, corner: &Corner) -> Result<(), Diagnostic> {
+    let read = &session.deck().sections;
+    let is_read = |name: &str| read.iter().any(|section| section.eq_ignore_ascii_case(name));
+    let Some(unknown) = corner.sections.iter().find(|section| !is_read(&section.name)) else {
+        return Ok(());
+    };
+    let message = format!("no `.lib` statement of the netlist reads a section `{}`", unknown.name);
+    Err(error(BAD_STATEMENT, message, unknown.span))
 }
 
 /// Why a netlist is not one of cells only.

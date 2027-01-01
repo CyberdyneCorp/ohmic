@@ -25,6 +25,7 @@ On the web page you can press **Run**, and the voltages appear below the netlist
 | Learn SPICE from the beginning | [Learn SPICE](tutorial/README.md) |
 | Read and write any netlist | [The SPICE language](tutorial/README.md#the-spice-language), a course in six lessons |
 | Write models of your own | [Verilog-A and Verilog-AMS](tutorial/README.md#verilog-a-and-verilog-ams), a course in seventeen lessons |
+| Simulate a board or a chip | [Simulating a board](tutorial/README.md#simulating-a-board), [simulating a chip](tutorial/README.md#simulating-a-chip), two short courses |
 | Simulate analog and digital parts together | [Analog and digital together](tutorial/verilog-ams/mixed-simulation.md), the second half of that course |
 | Know how Ohmic does something | [Guide](guide/README.md) |
 | Look up a statement, an element or a model | [Reference](https://cyberdynecorp.github.io/ohmic/docs/reference/) |
@@ -36,6 +37,6 @@ To draw a circuit instead of writing it, open the [simulator](https://cyberdynec
 
 ## What it cannot do
 
-Ohmic is young. Compiled packages for Python and C, for example, are missing. The [plan](plan.md) lists what is done and what is not, and
+Ohmic is young. There are no finished downloads yet, for example: the program and the packages for Python and C are built from their source. The [plan](plan.md) lists what is done and what is not, and
 the page about [differences from ngspice](guide/differences-from-ngspice.md) names statements and models that do not
 work. Ohmic never skips them in silence: you get an error or a warning.

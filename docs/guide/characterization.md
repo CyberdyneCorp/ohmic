@@ -74,7 +74,7 @@ Each statement starts with a dot, as in a [specification](specifications.md). Li
 | --- | --- |
 | `.netlist FILE [dialect=NAME]` | The netlist with the models and the cells. It must not have elements outside of subcircuits, or analyses |
 | `.title TEXT`, `.library NAME` | A comment in the Liberty file, and the name of the library |
-| `.corner NAME [PIN=VOLTS] [PARAM=VALUE] [temper=CELSIUS] [lib OLD=NEW]` | A corner: other supplies, parameters, temperature or library sections. With several, choose one with `--corner` |
+| `.corner NAME [PIN=VOLTS] [PARAM=VALUE] [temper=CELSIUS] [lib OLD=NEW]` | A corner: other supplies, parameters, temperature or library sections. Everything behind `lib` is a pair of sections, so it comes last. With several corners, choose one with `--corner` |
 | `.supply PIN=VOLTS ... [wells PIN=VOLTS ...]` | The supplies: one high and one low, and the wells if they have pins |
 | `.table slopes=... loads=... [constraints=...]` | The points of the tables, with rising values. `constraints` are the slopes for setup, hold and pulse widths; without it these are the first, the middle and the last slope |
 | `.thresholds [delay=50%] [slew=20%,80%] [derate=1]` | Where delays and slopes are measured. The values shown are the defaults |

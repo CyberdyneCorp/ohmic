@@ -34,7 +34,7 @@ file is `-`. `run`, `check` and `sweep` also take a schematic of KiCad, `board.k
 | `-q`, `--quiet` | Hide warnings, notes and progress |
 | `--strict` | Treat warnings as failures, and show them even with `--quiet` |
 
-`run`, `check` and `sweep` take `-d`, `--dialect NAME`: the program that the netlist was written for, `ngspice`, `ngspice-hs`,
+`run`, `check` and `sweep`, and also `verify`, `optimize` and `characterize`, take `-d`, `--dialect NAME`: the program that the netlist was written for, `ngspice`, `ngspice-hs`,
 `hspice`, `pspice` or `ltspice`. In the terminal interface, write `.options dialect=NAME`. See
 [dialects](dialects.md). They read the start file of ngspice, `.spiceinit`, in the folder of the netlist, or another one with `--spiceinit FILE`, as
 [Schematics](schematics.md#design-kits) explains. There, and in `.include` and `.lib`, `$NAME` and `${NAME}` stand for variables of the environment.
