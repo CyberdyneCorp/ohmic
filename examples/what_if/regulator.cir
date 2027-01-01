@@ -3,13 +3,12 @@ Linear regulator for a chip with 3.3 V
 * Run:  ohmic rank examples/what_if/regulator.spec
 *       ohmic faults examples/what_if/regulator.spec
 .include "regulator.lib"
-.param vin=12 iload=0.3
+.param vin=12 iload=0.3 vref=2.495
 V1  in   0    {vin}
 C2  in   0    10u
 R3  in   gate 1k
 M1  in   gate out NF60
-* The reference varies by 1 %, and the temperature adds up to 15 mV.
-XU1 gate 0    ref VR25 VREF={2.495 + agauss(0, 25m, 3) + aunif(0, 15m)}
+XU1 gate 0    ref VR25 VREF={vref}
 R1  out  ref  3.24k
 R2  ref  0    10k
 C1  out  esr  47u

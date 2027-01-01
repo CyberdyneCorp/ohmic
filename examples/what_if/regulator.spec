@@ -8,7 +8,8 @@
 * The supply gives no more than 1 A.
 .limit current min=-1 max=0 unit=A
 
-* For ohmic rank: what the makers promise. VREF has its tolerance in the netlist.
+* For ohmic rank: what the makers promise, and for the reference also what the temperature does.
+.tolerance vref tol=1.5% sigma=3
 .tolerance r* tol=1% sigma=3
 .tolerance c* tol=20%
 * For ohmic faults: the chip and its current are no parts of the board.
