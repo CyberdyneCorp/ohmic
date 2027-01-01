@@ -4,6 +4,8 @@ pub(crate) mod paused;
 
 use paused::{AfterStep, Pauses};
 
+use std::collections::HashMap;
+
 use ohmic_base::{SimError, SimResult, SimWarning, Unknown};
 use ohmic_device::{Circuit, Integration, UnknownKind};
 use ohmic_results::{Progress, Quantity, Run};
@@ -306,13 +308,8 @@ fn initial_state(circuit: &Circuit, newton: &mut Newton) -> SimResult<(Solution,
     op::check_pins(circuit)?;
     let conditions = Conditions::new(circuit, true);
     let mut solution = Solution::zero(&circuit.topology);
-    for (index, info) in circuit.topology.unknowns.iter().enumerate() {
-        // An integral in an expression is an internal node with an `ic`.
-        if info.kind == UnknownKind::Current || info.name.contains('#') {
-            let cx = conditions.at(&solution, true);
-            let given = circuit.batches.iter().find_map(|batch| batch.query(&info.name, "ic", &cx));
-            solution.x[index] = given.unwrap_or(0.0);
-        }
+    for (index, value) in given_starts(circuit, &conditions, &solution) {
+        solution.x[index] = value;
     }
     for &(node, voltage) in &circuit.initial_conditions {
         solution.x[node.index()] = voltage;
@@ -333,6 +330,28 @@ fn initial_state(circuit: &Circuit, newton: &mut Newton) -> SimResult<(Solution,
     }
     let charge = newton.evaluation.initial_charges(circuit, &conditions, &mut solution)?;
     Ok((solution, charge))
+}
+
+/// The unknowns that begin at the `ic` of the device with their name, and this value.
+fn given_starts(
+    circuit: &Circuit,
+    conditions: &Conditions,
+    solution: &Solution,
+) -> HashMap<usize, f64> {
+    // An integral in an expression is an internal node with an `ic`.
+    let unknowns = circuit.topology.unknowns.iter().enumerate();
+    let devices: HashMap<&str, usize> = unknowns
+        .filter(|(_, info)| info.kind == UnknownKind::Current || info.name.contains('#'))
+        .map(|(index, info)| (info.name.as_str(), index))
+        .collect();
+    let mut starts = HashMap::new();
+    let cx = conditions.at(solution, true);
+    for batch in &circuit.batches {
+        batch.query_each(&devices, "ic", &cx, &mut |index, value| {
+            starts.entry(index).or_insert(value);
+        });
+    }
+    starts
 }
 
 /// What to do with a point that has been computed.
@@ -614,3 +633,7 @@ impl March<'_> {
         self.newton.work.accepted_steps += 1;
     }
 }
+
+#[cfg(test)]
+#[path = "tran_tests.rs"]
+mod tests;

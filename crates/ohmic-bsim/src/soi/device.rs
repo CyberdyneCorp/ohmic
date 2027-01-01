@@ -3,6 +3,8 @@
 //! How the parts add up at the nodes is derived from `b4soild.c` of BSIMSOI 4.4
 //! of the UC Berkeley BSIM Research Group, and changed; see `NOTICE.md`.
 
+use std::sync::Arc;
+
 use ohmic_base::{SimResult, StateSlot, Unknown};
 use ohmic_device::{
     ChargeSlot, DeviceModel, ElementSpec, EvalContext, Layout, NoiseSource, Options, Record, Sink,
@@ -15,7 +17,7 @@ use super::instance::Instance;
 use super::law::{Evaluation, Law, Point, Query};
 use super::nodes::{Nodes, Shape};
 use super::wiring::{Wiring, core_pairs, junction_pairs};
-use crate::common::{Adjustable, Notes};
+use crate::common::{Adjustable, Alike, Notes};
 
 /// Positions of the voltages among the controls.
 const GATE: usize = 0;
@@ -38,7 +40,8 @@ const LEAK: f64 = 1e-6;
 pub(super) struct Transistor<L: Law> {
     name: String,
     card: Written<L::Card>,
-    instance: Instance,
+    /// Shared with transistors that are equal, as the law is.
+    instance: Arc<Instance>,
     nodes: Nodes,
     controls: Controls<5>,
     /// The voltages of the junctions where the body has a resistance.
@@ -47,7 +50,7 @@ pub(super) struct Transistor<L: Law> {
     stored: [ChargeSlot; 4],
     stored_at_ends: [ChargeSlot; 2],
     wiring: Wiring,
-    law: L,
+    law: Arc<L>,
 }
 
 /// Where the transistor is evaluated: at the channel and at the junctions.
@@ -126,7 +129,7 @@ impl<L: Law> Transistor<L> {
         card: Written<L::Card>,
         options: &Options,
         layout: &mut dyn Layout,
-        notes: &mut Notes,
+        (alike, notes): (&mut Alike<Instance, L>, &mut Notes),
     ) -> SimResult<Self> {
         let mut instance = Instance::read(spec)?;
         instance.temperature.update(&spec.name, options)?;
@@ -139,7 +142,10 @@ impl<L: Law> Transistor<L> {
             let message = "`icvps` has no effect: `icvbs` is the initial voltage of the body";
             notes.add("icvps", message.to_owned());
         }
-        let law = L::new(&spec.name, &card, &instance, notes)?;
+        let size = [instance.channel.length, instance.channel.width];
+        let make =
+            |instance: &Instance, notes: &mut Notes| L::new(&spec.name, &card, instance, notes);
+        let (instance, law) = alike.get(&*card, size, instance, notes, make)?;
         let nodes = Nodes::new(layout, spec, law.shape())?;
         let polarity = L::polarity(&card);
         let pairs = core_pairs(&nodes);
@@ -167,7 +173,8 @@ impl<L: Law> Transistor<L> {
     }
 
     fn refresh(&mut self) -> SimResult<()> {
-        self.law = L::new(&self.name, &self.card, &self.instance, &mut Notes::default())?;
+        let law = L::new(&self.name, &self.card, &self.instance, &mut Notes::default())?;
+        self.law = Arc::new(law);
         Ok(())
     }
 
@@ -428,7 +435,12 @@ impl<L: Law> DeviceModel for Transistor<L> {
     }
 
     fn set_temperature(&mut self, options: &Options) -> SimResult<()> {
-        self.instance.temperature.update(&self.name, options)?;
+        let mut instance = *self.instance;
+        instance.temperature.update(&self.name, options)?;
+        if instance == *self.instance {
+            return Ok(());
+        }
+        self.instance = Arc::new(instance);
         self.refresh()
     }
 
@@ -493,7 +505,7 @@ impl<L: Law> DeviceModel for Transistor<L> {
 
     fn set_parameter(&mut self, name: &str, value: f64) -> SimResult<bool> {
         let mut next = self.clone();
-        if !next.instance.set(&self.name, name, value)?
+        if !Arc::make_mut(&mut next.instance).set(&self.name, name, value)?
             && !next.card.change(name, value, |card| L::read(&self.name, card))?
         {
             return Ok(false);
@@ -614,5 +626,33 @@ impl Evaluation {
             "capbd" => junctions?[drain].slope[drain],
             _ => return None,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::common::transistors;
+    use crate::soi::Builder;
+    use crate::version::Soi;
+
+    #[test]
+    fn equal_transistors_share_their_laws() {
+        let (mut layout, specs) = transistors(58.0);
+        let (mut builder, options) = (Builder::default(), Options::default());
+        for spec in &specs {
+            builder.add(spec, Soi::V4, &options, &mut layout, &mut Vec::new()).unwrap();
+        }
+        let mut all = builder.v4.transistors;
+        for one in &mut all {
+            // As a batch does, which knows the temperature last.
+            one.set_temperature(&options).unwrap();
+        }
+        let is_same = |a: usize, b: usize| Arc::ptr_eq(&all[a].law, &all[b].law);
+        assert_eq!([is_same(0, 1), is_same(0, 2)], [true, false]);
+        assert!(all[0].set_parameter("w", 3e-6).unwrap());
+        assert_eq!([all[0].instance.channel.width, all[1].instance.channel.width], [3e-6, 1e-6]);
+        // Kilobytes if every transistor has laws of its own.
+        assert!(size_of::<Transistor<crate::soi::v4::Model>>() <= 1800);
     }
 }

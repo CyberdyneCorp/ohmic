@@ -81,6 +81,7 @@ export const EXAMPLE_GROUPS: [ExampleGroup, Entry[]][] = [
     [
       ["noise.cir", "Thermal noise of a resistor, by frequency and in total."],
       ["distortion.cir", "Harmonics of a transistor stage from a transient, with .four."],
+      ["loop_gain.cir", "The loop gain of an amplifier with feedback and its margins, with .stb: does it ring?"],
       ["filter_poles.cir", "The poles of a third-order Butterworth filter, with .pz."],
       ["filter_ports.cir", "S-parameters of the same filter between two 50 ohm ports."],
       [
@@ -168,6 +169,8 @@ export const EXAMPLE_GROUPS: [ExampleGroup, Entry[]][] = [
       ["specifications/filter_tolerances.cir", "The circuit of a specification: how many filters are good if their parts vary?"],
       ["specifications/amplifier_corners.cir", "The circuit of a specification: an amplifier in the corners of a process, given by a library."],
       ["specifications/zener_regulator.cir", "The circuit of a specification: a regulator that fails with a low supply and a large load."],
+      ["optimization/sallen_key.cir", "The circuit of a search for values: ohmic optimize finds parts of E24 and E6 for a low-pass filter."],
+      ["optimization/amplifier.cir", "The circuit of a search for values: an amplifier that keeps its limits with the smallest current."],
     ],
   ],
   [

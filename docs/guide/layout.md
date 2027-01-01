@@ -159,6 +159,63 @@ Good to know about these files:
   [Without the loading](../performance.md#a-counter-in-sky130) it is 8.4 s against 12.6 s, in other runs. The counter of IHP, whose transistors are in
   Verilog-A, takes Ohmic [less than half the time of ngspice](../performance.md#the-same-counter-in-ihp-sg13g2).
 
+### Larger designs from OpenROAD
+
+`tools/compare_openroad.py --design` takes larger designs the same way: `gcd` and `riscv` from OpenROAD-flow-scripts, and `mac`, a multiplier of 16 × 16 bits with a sum of 40 bits. Their transistors run in
+Ohmic with the wires of OpenRCX. After each clock period, the flip-flops and outputs are compared with the Verilog source in Icarus Verilog, and the edges at all pins with ngspice 47 on a flat netlist.
+
+| | SKY130 `gcd` | SKY130 `mac` | SKY130 `riscv` | IHP `gcd` |
+| --- | --- | --- | --- | --- |
+| Cells, resistors of the wires | 351, 1184 | 1307, 4956 | 5406, 27 715 | 487, 2053 |
+| Capacitance of up to 209 nets, against OpenROAD | at most 2.2e-5 fF apart | 1.9e-5 fF | 3.7e-5 fF | 1.6e-5 fF |
+| Resistance to the pins, against a separate solution | at most 2.0e-10 ohm apart, 781 pins | 3.1e-9 ohm, 3249 pins | 2.8e-9 ohm, 15 505 pins | 3.6e-10 ohm, 1060 pins |
+| Clock periods simulated | 18 | 8 | none | 12 |
+| Values of flip-flops and outputs that the source knows | all 906 right | all 856 right | | all 588 right |
+| Edges, against the same circuit as a flat netlist | the same | the same | | at most 0.9 ps apart |
+| Edges, against ngspice | median 0.001 ps, at most 10.6 ps, and 0.9 ps after the first 17 of 56 ns | ngspice gave no result in 20 minutes, also with KLU | | median 0.10 ps, at most 49 ps, and 3 pins have a pulse more in ngspice |
+
+- **`riscv` is too large so far.** With the wires it loads in 84 s and 10.4 GB. 3 ns, which hold the rise of the supply and one clock edge in reset, take 18 minutes. So nothing is known about its registers.
+- **Registers without a reset** start in any state, and Ohmic and ngspice choose different ones, as do two netlists of the same circuit. The comparison begins when the source knows all registers. The charge
+  that the time before left between the transistors in series of a gate still moves some later edges. In the `gcd` of IHP one NAND switches 13 ps later than in ngspice for this reason: alone,
+  with the same voltages at its inputs, it differs by 0.002 ps from ngspice, and by 11.8 ps from itself with another charge at the start.
+- **With the same start** these differences are gone. `--power-up 1` lets the supply rise from zero in 1 ns with `uic`, so that both programs begin without charge. SKY130 then has 4818 edges
+  within 0.134 ps over the first 55 of 56 ns, and IHP 3223 edges within 0.030 ps over the first 8 periods with steps of 5 ps, the additional pulse included.
+  With steps of 10 ps, all 12 periods of IHP have the same edges in both, 0.065 ps apart at the median and at most 3.5 ps.
+- **The step matters, too.** With steps of 5 ps instead of 10 ps, the median of the `gcd` of IHP against ngspice from the operating point is 0.005 ps and not 0.10 ps. The 13 ps stay.
+- **`rcfreq=20g`** leaves 7826 of 12 426 parts of the SKY130 `gcd`, and no edge moves by more than 0.9 ps (median 0.001 ps). It takes 12 % less time.
+- **Start of large circuits.** The operating point of thousands of cells takes minutes or does not end. A supply that rises from zero, and `.tran ... uic`, avoid it: `Vdd vdd 0 pwl(0 0 1n 1.8)`. Inputs that are high rise with it.
+- **Cells between the supplies alone**, such as `sg13g2_decap_8`, are most of the transistors in the netlist of IHP. With an ideal supply they do nothing, and the tool leaves them out.
+- **Names** of nets inside of the design keep the backslashes of the netlist: `v(xdut.dpath.a_mux$out\[1\])`.
+
+[Time and memory](../performance.md#larger-layouts) and [the delays of the longest paths against OpenSTA](characterization.md#larger-designs) are on their own pages.
+
+### Slow and fast transistors
+
+The counter of 72 cells of SKY130 and 75 of IHP, with all transistors and wires, over 10 clock periods (step `corners`). Both programs get all 90 values of the registers and outputs right in each corner:
+
+| Transistors | Wires | SKY130: last edge at a flip-flop, power | Edges against ngspice | IHP: last edge, power | Edges against ngspice |
+| --- | --- | --- | --- | --- | --- |
+| slow, 100 or 125 °C, 1.6 or 1.08 V, clock of 5 ns | × 1.2 | 2494 ps, 130 uW | at most 0.019 ps apart | 1831 ps, 114 uW | at most 0.003 ps |
+| typical, 25 °C, 1.8 or 1.2 V, 2 ns | × 1 | 1097 ps, 398 uW | at most 0.015 ps | 958 ps, 350 uW | at most 0.004 ps |
+| fast, -40 °C, 1.95 or 1.32 V, 2 ns | × 0.8 | 821 ps, 457 uW | at most 0.81 ps | 738 ps, 435 uW | at most 0.003 ps |
+
+- The image has rules for one corner of the wires only. The factors 0.8 and 1.2 are ours, not those of the foundries.
+- The 0.81 ps come from steps of 5 ps. With 2 ps the two programs are at most 0.005 ps apart, and each moves by up to 1.6 ps.
+- The inputs change 1 ns after the clock in the slow corner, and 0.4 ns in the others. At 0.4 ns the reset of SKY130 ended too soon after the clock for the slow flip-flops, and one bit came up as 1, in both programs.
+
+### An analog block
+
+The sense amplifier of the SRAM `sky130_sram_1rw1r_44x64_8`, 9 transistors, from its GDS file in the same image. KLayout 0.28.16 finds the 9 transistors with the sizes of the schematic. Magic 8.3.105 adds 25 capacitors.
+61 amplifiers with 40 to 160 mV between the bit lines, in steps of 2 mV, run in Ohmic and ngspice 47:
+
+| Netlist | Smallest input that is read as 1, in both programs | Delay, Ohmic against ngspice |
+| --- | --- | --- |
+| Schematic | 134 mV | median 0.12 ps, at most 0.98 ps |
+| KLayout, transistors only | 88 mV | median 0.13 ps, at most 38 ps |
+| Magic, with capacitors | 108 mV | median 0.14 ps, at most 3.5 ps |
+
+The largest differences are beside the point where the amplifier cannot decide. This was done by hand: no tool in the repository repeats it. Resistors of wires were not extracted, and other analog blocks were not tried.
+
 ## Fewer resistors and capacitors
 
 ```spice
@@ -188,6 +245,7 @@ It works on every netlist, also without a file of `.parasitics`. With such a fil
 
 ## What is missing
 
+- [Several thousand cells](#larger-designs-from-openroad) with all transistors: loading works, the simulation takes too long.
 - No file from a commercial tool was at hand. SPEF was tried with [OpenRCX](#a-file-from-openrcx), and DSPF only with files of our own.
 - The reduction of the resistors and capacitors of the netlist beside those of a file.
 - Inductors of wires, fingers of a transistor laid on a single one, and the parasitics inside of cells from files of their own.

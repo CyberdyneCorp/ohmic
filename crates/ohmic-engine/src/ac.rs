@@ -3,7 +3,7 @@
 use num_complex::Complex64;
 use ohmic_base::{CancelToken, MatrixSlot, SimResult};
 use ohmic_device::{Circuit, FrequencySweep};
-use ohmic_linalg::{ExtendedComplex, LinalgError, SparseLu};
+use ohmic_linalg::{ExtendedComplex, LinalgError, Pattern, SparseLu};
 use ohmic_results::{Observer, Quantity, Run};
 
 use crate::evaluate::{Conditions, Evaluation, Solution};
@@ -102,6 +102,11 @@ impl<'a> Linearised<'a> {
     /// The equations and their derivatives at the operating point.
     pub(crate) const fn evaluation(&self) -> &Evaluation {
         &self.newton.evaluation
+    }
+
+    /// The pattern of the equations, with `G + j C`.
+    pub(crate) fn pencil(&self) -> (&Pattern, &[Complex64]) {
+        (self.newton.map().pattern(), &self.pairs)
     }
 
     /// Factors `G + j omega C`, with what delays and lines add to it, and

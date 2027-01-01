@@ -9,7 +9,7 @@ use crate::version::Bsim4;
 
 /// What an `M` element with a BSIM4 card gives. `None` leaves the choice to
 /// the card or to the model.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Instance {
     pub(crate) channel: Channel,
     /// Number of fingers, which share the width: `nf`.

@@ -53,6 +53,7 @@ export type AnalysisName =
   | "pz"
   | "sp"
   | "disto"
+  | "stb"
   | "pss"
   | "hb"
   | "pnoise"

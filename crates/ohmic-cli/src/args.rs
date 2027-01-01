@@ -30,6 +30,8 @@ pub(crate) enum Command {
     Sweep(SweepArgs),
     /// Check the limits of a specification over corners, other values and random samples.
     Verify(crate::verify::VerifyArgs),
+    /// Find values of parameters and elements that keep the limits of a specification.
+    Optimize(crate::optimize::OptimizeArgs),
     /// Simulate logic cells and write their delays, energies and constraints as a Liberty file.
     Characterize(crate::liberty::CharacterizeArgs),
     /// Compare a Liberty file with another one, table by table.
@@ -170,6 +172,23 @@ pub(crate) struct Language {
     pub(crate) add: Vec<String>,
 }
 
+impl Language {
+    /// These options for a command that repeats a run.
+    pub(crate) fn again(&self) -> String {
+        let dialect = self.dialect.map(|dialect| format!(" --dialect {}", dialect.name()));
+        let file = self.spiceinit.iter().map(|path| path.display().to_string());
+        let file = file.map(|path| format!(" --spiceinit {}", quoted(&path)));
+        let added = self.add.iter().map(|text| format!(" --add {}", quoted(text)));
+        dialect.into_iter().chain(file).chain(added).collect()
+    }
+}
+
+/// A word for a command line, in quotes if it needs them.
+pub(crate) fn quoted(word: &str) -> String {
+    let is_plain = !word.contains(|c: char| c.is_whitespace() || "\"'();&|<>*$".contains(c));
+    if is_plain { word.to_owned() } else { format!("\"{}\"", word.replace('"', "\\\"")) }
+}
+
 /// Options about warnings.
 #[derive(Clone, Copy, Debug, Args)]
 pub(crate) struct Messages {
@@ -260,6 +279,8 @@ pub(crate) enum Analysis {
     Sp,
     /// Distortion.
     Disto,
+    /// Loop gain with its margins.
+    Stb,
     /// Periodic steady state by shooting.
     Pss,
     /// Harmonic balance.
@@ -290,6 +311,7 @@ impl Analysis {
             Self::Pz => "pz",
             Self::Sp => "sp",
             Self::Disto => "disto",
+            Self::Stb => "stb",
             Self::Pss => "pss",
             Self::Hb => "hb",
             Self::Pnoise => "pnoise",
@@ -336,7 +358,7 @@ fn number(text: &str) -> Result<f64, String> {
     parse_number(text.trim()).ok_or_else(|| format!("`{text}` is not a number"))
 }
 
-fn parse_override(text: &str) -> Result<(String, f64), String> {
+pub(crate) fn parse_override(text: &str) -> Result<(String, f64), String> {
     let (name, value) = split_name(text)?;
     Ok((name, number(value)?))
 }

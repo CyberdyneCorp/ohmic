@@ -10,13 +10,13 @@ use ohmic_measure::{Measurement, Names};
 use ohmic_results::raw::INTEGRATED_NOISE;
 use ohmic_results::{
     BALANCE, DISTORTION, ENVELOPE, LOAD_PULL, LOSSES, Openings, PERIODIC_AC, PERIODIC_NOISE,
-    PERIODIC_TRANSFER, RATINGS, SHOOTING, Table, TableInfo,
+    PERIODIC_TRANSFER, RATINGS, SHOOTING, STABILITY, Table, TableInfo,
 };
 
 use crate::Session;
 
 /// The analysis names a `.meas` statement can start with.
-const ANALYSES: [&str; 36] = [
+const ANALYSES: [&str; 38] = [
     "op",
     "dc",
     "tran",
@@ -31,6 +31,8 @@ const ANALYSES: [&str; 36] = [
     "distosum",
     "distodiff",
     "distoim3",
+    "stb",
+    "stbinfo",
     "pss",
     "pssfreq",
     "pssinfo",
@@ -110,6 +112,7 @@ fn is_part(name: &str) -> bool {
 pub(crate) fn statement_of(name: &str) -> &str {
     match name {
         name if DISTORTION.contains(&name) => "disto",
+        name if STABILITY.contains(&name) => STABILITY[0],
         name if SHOOTING.contains(&name) => SHOOTING[0],
         name if BALANCE.contains(&name) => BALANCE[0],
         name if PERIODIC_NOISE.contains(&name) => PERIODIC_NOISE[0],
@@ -160,7 +163,7 @@ pub(crate) fn check(deck: &Deck) -> Vec<Diagnostic> {
         let info = TableInfo {
             analysis,
             title: String::new(),
-            complex: matches!(analysis, "ac" | "pz" | "sp" | "pssfreq" | "hb")
+            complex: matches!(analysis, "ac" | "pz" | "sp" | "stb" | "pssfreq" | "hb")
                 || DISTORTION.contains(&analysis),
             variables: Vec::new(),
         };

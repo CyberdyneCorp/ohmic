@@ -149,6 +149,14 @@ test("printed parts of a response keep their meaning", () => {
   ]);
 });
 
+test("the phase of a loop gain is in degrees already", () => {
+  const f = [1, 10, 100];
+  const waves = [wave("loop_gain", [10, 1, 0.1]), wave("phase", [0, -200, -380])];
+  const { panes } = plotOf(sceneFrom(resultOf("stb", hertz(f), waves))) as LinesPlot;
+  expect(panes.map(({ title, traces }) => [title, traces.length])).toEqual([["Magnitude", 1], ["Phase", 2]]);
+  expect([...panes[1]!.traces[1]!.y]).toEqual([0, -200, -380]);
+});
+
 test("equal steps of frequency get a linear axis", async () => {
   const axis = async (name: "resonance" | "amplifier") =>
     (plotOf(sceneFrom(await loadFixture(name))) as LinesPlot).axis.log;

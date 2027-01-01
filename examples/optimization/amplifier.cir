@@ -1,0 +1,24 @@
+Amplifier with one transistor, whose resistors are to be found
+* Expect: the first values need 4.3 mA, and miss a limit at 0 degrees. `ohmic optimize amplifier.spec` finds
+* others that keep every limit from 0 to 70 degrees with about 0.6 mA.
+.param rc=1k re=100 rb=100k
+Vcc vcc 0 12
+Vin in  0 dc 0 ac 1
+C1  in  b 10u
+R1  vcc b {rb}
+R2  b   0 {rb/8}
+Rc  vcc c {rc}
+Re  e   0 {re}
+C2  e   x 100u
+Rx  x   0 47
+Q1  c b e n
+.model n npn(is=1e-14 bf=200 vaf=80 cjc=4p tf=0.4n)
+.op
+.ac dec 20 100 100meg
+.meas op level find v(c)
+.meas op supply find i(vcc)
+.meas op current param='-supply'
+.meas ac gain find vdb(c) at=10k
+.meas ac edge find vdb(c) at=10meg
+.meas ac drop param='gain-edge'
+.end

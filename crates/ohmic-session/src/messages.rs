@@ -10,7 +10,7 @@ use ohmic_syntax::settings::MAIN_SOURCE;
 use crate::{LoadContext, decode};
 
 /// The name that the compiler gives to statements which are added to a netlist.
-const ADDED: &str = "<script>";
+pub(crate) const ADDED: &str = "<script>";
 
 /// Reads the netlist that a file names. The error is a whole sentence.
 pub fn read_netlist(netlist: &Path, context: &LoadContext) -> Result<String, String> {

@@ -170,6 +170,7 @@ impl Sources {
                     | ".pz"
                     | ".sp"
                     | ".disto"
+                    | ".stb"
                     | ".pss"
                     | ".hb"
                     | ".pnoise"

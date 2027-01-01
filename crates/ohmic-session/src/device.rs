@@ -8,7 +8,7 @@ use ohmic_device::AnalysisSpec;
 use ohmic_engine::{DenseSolver, OperatingPoint, check_batch, solve_operating_points};
 use rayon::prelude::*;
 
-use crate::{BatchSettings, PointOutcome, Session, Variation, batch};
+use crate::{BatchSettings, PointOutcome, Session, Source, Variation, batch};
 
 /// Points solved together. More would hold more circuits in memory, and lose
 /// more points when the run is cancelled. The documentation names this number.
@@ -87,7 +87,8 @@ impl Session {
             let cancelled = Err(SimError::Cancelled);
             let session = std::mem::replace(&mut prepared.session, cancelled);
             let outcome = &mut prepared.outcome;
-            let run = |session: Self| session.run_selected(settings, solved, outcome);
+            let source = Source { solved, rows: None };
+            let run = |session: Self| session.run_selected(settings, source, outcome);
             let run = ohmic_engine::on_one_thread(|| session.and_then(run));
             outcome.error = run.err();
             finished();

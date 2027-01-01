@@ -40,6 +40,7 @@ mod sens;
 mod snapshot;
 mod solver;
 mod sp;
+mod stb;
 mod stepper;
 mod tf;
 mod thermostat;
@@ -68,7 +69,7 @@ pub fn has_noise_totals(sweep: &FrequencySweep) -> bool {
 ///
 /// Columns after the scale are every node voltage as `v(name)` and every
 /// branch current as `i(name)`, in the order of the topology. The tables of
-/// `.noise`, `.tf`, `.sens`, `.pz` and `.sp` instead hold their own results:
+/// `.noise`, `.tf`, `.sens`, `.pz`, `.sp` and `.stb` instead hold their own results:
 /// that of `.noise` has `onoise_spectrum` and `inoise_spectrum`, and a second
 /// one with a single row holds `onoise_total` and `inoise_total`. The value of
 /// an outer DC sweep follows the scale, as
@@ -107,6 +108,7 @@ pub fn run(circuit: &Circuit, spec: &AnalysisSpec, run: &mut Run<'_>) -> SimResu
         }
         AnalysisSpec::Scattering { sweep, noise } => sp::run(circuit, sweep, *noise, run),
         AnalysisSpec::Distortion { sweep, ratio } => disto::run(circuit, sweep, *ratio, run),
+        AnalysisSpec::Stability { source, sweep } => stb::run(circuit, source, sweep, run),
         // The enum may grow; an analysis added later must not pass unnoticed.
         other => Err(SimError::Request(format!("`.{}` is not supported", other.name()))),
     }

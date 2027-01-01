@@ -1,0 +1,17 @@
+Low-pass filter whose parts are to be found
+* Expect: the first values give a corner of 11.2 kHz, far too high. `ohmic optimize sallen_key.spec`
+* finds parts of the series E24 and E6 for 1 kHz.
+* With spread=1 the resistors vary by 1 % and the capacitors by 5 %, as three standard deviations.
+.param r1=1k r2=1k c1=22n c2=10n spread=0
+Vin in  0 dc 0 ac 1
+R1  in  a {r1*agauss(1, 0.01*spread, 3)}
+R2  a   b {r2*agauss(1, 0.01*spread, 3)}
+C1  a out {c1*agauss(1, 0.05*spread, 3)}
+C2  b   0 {c2*agauss(1, 0.05*spread, 3)}
+* An ideal amplifier with a gain of one.
+E1  out 0 b 0 1
+.ac dec 100 10 100k
+.meas ac cutoff when vdb(out)=-3.0103 fall=1
+.meas ac peak max vdb(out)
+.meas ac stop find vdb(out) at=10k
+.end

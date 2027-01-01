@@ -60,6 +60,10 @@ pub use vcd::{VcdOptions, VcdWriter, analog_columns, write_vcd};
 /// one tone, then the products of two at `f1+f2`, `f1-f2` and `2 f1-f2`.
 pub const DISTORTION: [&str; 5] = ["disto2", "disto3", "distosum", "distodiff", "distoim3"];
 
+/// The analysis names of the tables of `.stb`: the loop gain over the frequency, and its margins,
+/// which are single values.
+pub const STABILITY: [&str; 2] = ["stb", "stbinfo"];
+
 /// The analysis names of the tables of `.pss`: the waveforms over one period,
 /// their harmonics, and the accuracy and stability of both.
 pub const SHOOTING: [&str; 3] = ["pss", "pssfreq", "pssinfo"];
@@ -181,16 +185,24 @@ pub struct TableInfo {
 }
 
 impl TableInfo {
+    /// The same for a table with other columns.
+    #[must_use]
+    pub fn with_variables(&self, variables: Vec<Variable>) -> Self {
+        let Self { analysis, title, complex, .. } = self;
+        Self { analysis, title: title.clone(), complex: *complex, variables }
+    }
+
     /// Whether the first column is the scale the others depend on. Operating
     /// points, transfer functions, poles and zeros, integrated noise,
-    /// sensitivities at DC, losses, ratings, and what summarises a periodic state, its noise or a
-    /// load-pull, are single points without one.
+    /// sensitivities at DC, the margins of a loop, losses, ratings, and what summarises a periodic
+    /// state, its noise or a load-pull, are single points without one.
     #[must_use]
     pub fn has_scale(&self) -> bool {
         let Some(first) = self.variables.first() else { return false };
         match self.analysis {
             "op" | "tf" | "pz" | raw::INTEGRATED_NOISE | LOSSES | RATINGS => false,
             name if [
+                STABILITY[1],
                 SHOOTING[2],
                 BALANCE[2],
                 PERIODIC_NOISE[1],
@@ -214,6 +226,7 @@ impl TableInfo {
         match self.analysis {
             raw::INTEGRATED_NOISE => "noise",
             name if DISTORTION.contains(&name) => "disto",
+            name if STABILITY.contains(&name) => STABILITY[0],
             name if SHOOTING.contains(&name) => SHOOTING[0],
             name if BALANCE.contains(&name) => BALANCE[0],
             name if PERIODIC_NOISE.contains(&name) => PERIODIC_NOISE[0],

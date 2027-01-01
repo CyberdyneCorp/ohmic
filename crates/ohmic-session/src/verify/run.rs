@@ -1,20 +1,17 @@
 //! Simulates every condition and every sample.
 
-use ohmic_base::{CancelToken, Severity, SimError, SimResult};
+use ohmic_base::{CancelToken, SimError, SimResult};
 use ohmic_results::{FilePart, Progress};
 
+use super::Verification;
+use super::count::{Count, Judged, applying};
 use super::limit::Finding;
-use super::report::{Failure, LimitReport, Report, Yield};
-use super::sampling::{Sampling, Stop, Verdict};
-use super::tally::Tally;
-use super::{Requirement, Verification};
+use super::report::Report;
+use super::sampling::{Sampling, Stop};
 use crate::{BatchObserver, BatchSettings, PointOutcome};
 
 /// Points that are listed at once. The list of all of them would grow with the samples.
 const POINTS_AT_ONCE: usize = 4096;
-
-/// Failed points that a report names. The others are only counted.
-const NAMED_FAILURES: usize = 20;
 
 /// Which part of a specification to run.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -89,7 +86,7 @@ impl Verification {
                 (run.block(&[sample])?, None)
             }
         };
-        Ok(run.report(whole, interrupted, stop))
+        Ok(run.count.report(whole, interrupted, stop))
     }
 }
 
@@ -102,28 +99,7 @@ struct Run<'a, 'b> {
     conditions: Vec<usize>,
     /// What applies under each of them.
     applying: Vec<Vec<usize>>,
-    limits: Vec<LimitState>,
-    /// Finished samples, and those that keep all limits.
-    total: usize,
-    good: usize,
-    points: usize,
-    failed: usize,
-    failures: Vec<Failure>,
-}
-
-/// What is known of one limit.
-#[derive(Default)]
-struct LimitState {
-    tallies: Vec<(usize, Tally)>,
-    /// The samples that keep this limit under every condition.
-    good: usize,
-}
-
-/// The results of a sample under one condition.
-struct Judged {
-    condition: usize,
-    findings: Vec<(usize, Finding)>,
-    failure: Option<String>,
+    count: Count,
 }
 
 impl<'a, 'b> Run<'a, 'b> {
@@ -131,29 +107,16 @@ impl<'a, 'b> Run<'a, 'b> {
         verification.check(settings.selection)?;
         let condition = settings.selection.condition;
         let count = verification.conditions.len();
-        let applies = |at: usize| -> Vec<usize> {
-            let limits = verification.requirements.iter().enumerate();
-            let own = limits.filter(|(_, limit)| limit.conditions.binary_search(&at).is_ok());
-            own.map(|(n, _)| n).collect()
-        };
+        let applies = |at: usize| applying(&verification.requirements, at);
         let chosen = (0..count).filter(|at| condition.is_none_or(|only| only == *at));
         let (conditions, applying): (Vec<_>, Vec<_>) =
             chosen.map(|at| (at, applies(at))).filter(|(_, limits)| !limits.is_empty()).unzip();
-        let state = |limit: &Requirement| {
-            let own = limit.conditions.iter().filter(|at| conditions.binary_search(at).is_ok());
-            LimitState { tallies: own.map(|at| (*at, Tally::default())).collect(), good: 0 }
-        };
         Ok(Self {
-            limits: verification.requirements.iter().map(state).collect(),
+            count: Count::new(&verification.requirements, &conditions),
             verification,
             settings,
             conditions,
             applying,
-            total: 0,
-            good: 0,
-            points: 0,
-            failed: 0,
-            failures: Vec::new(),
         })
     }
 
@@ -162,15 +125,15 @@ impl<'a, 'b> Run<'a, 'b> {
     fn samples(&mut self, sampling: &Sampling) -> SimResult<(bool, Option<Stop>)> {
         let at_once = (POINTS_AT_ONCE / self.conditions.len()).max(1);
         for look in sampling.looks() {
-            while self.total < look {
-                let end = look.min(self.total + at_once);
-                let numbers = self.total as u64 + 1..=end as u64;
+            while self.count.total < look {
+                let end = look.min(self.count.total + at_once);
+                let numbers = self.count.total as u64 + 1..=end as u64;
                 if self.block(&numbers.map(Some).collect::<Vec<_>>())? {
                     return Ok((true, None));
                 }
             }
             if look < sampling.count
-                && let Some(stop) = sampling.stop(self.good, self.total)
+                && let Some(stop) = sampling.stop(self.count.good, self.count.total)
             {
                 return Ok((false, Some(stop)));
             }
@@ -188,7 +151,7 @@ impl<'a, 'b> Run<'a, 'b> {
             .collect();
         let observer = Shifted {
             inner: self.settings.observer,
-            before: self.points,
+            before: self.count.points,
             total: conditions.len() * self.samples_in_all(),
         };
         let settings = BatchSettings {
@@ -207,7 +170,7 @@ impl<'a, 'b> Run<'a, 'b> {
             sample.push(self.judge(outcome.index % conditions.len(), number, &outcome)?);
             // Without random samples, every condition has a value of its own.
             if number.is_none() || sample.len() == conditions.len() {
-                self.count(&std::mem::take(&mut sample), number);
+                self.count.add(&std::mem::take(&mut sample), number);
             }
             Ok(())
         });
@@ -229,114 +192,22 @@ impl<'a, 'b> Run<'a, 'b> {
         sample: Option<u64>,
         outcome: &PointOutcome,
     ) -> SimResult<Judged> {
-        let failure = failure(outcome);
-        let requirements = &self.verification.requirements;
-        let finding = |&at: &usize| {
-            let limit = &requirements[at];
-            let finding = match &failure {
-                Some(reason) => Finding::Nothing(reason.clone()),
-                None => find(limit, outcome),
-            };
-            (at, finding)
-        };
-        let findings: Vec<_> = self.applying[place].iter().map(finding).collect();
         let condition = self.conditions[place];
+        let requirements = &self.verification.requirements;
+        let judged = Judged::new(requirements, &self.applying[place], condition, outcome);
         if let Some(watch) = &mut self.settings.watch {
-            watch(&Point { condition, sample, outcome, findings: &findings })?;
+            watch(&Point { condition, sample, outcome, findings: &judged.findings })?;
         }
-        Ok(Judged { condition, findings, failure })
+        Ok(judged)
     }
-
-    fn count(&mut self, sample: &[Judged], number: Option<u64>) {
-        let mut holds = vec![true; self.limits.len()];
-        for Judged { condition, findings, failure } in sample {
-            self.points += 1;
-            if let Some(reason) = failure {
-                self.failed += 1;
-                if self.failures.len() < NAMED_FAILURES {
-                    let (condition, reason) = (*condition, reason.clone());
-                    self.failures.push(Failure { condition, sample: number, reason });
-                }
-            }
-            for (limit, finding) in findings {
-                holds[*limit] &= finding.holds();
-                let tallies = &mut self.limits[*limit].tallies;
-                if let Ok(place) = tallies.binary_search_by_key(condition, |(at, _)| *at) {
-                    tallies[place].1.add(finding, number);
-                }
-            }
-        }
-        self.total += 1;
-        self.good += usize::from(holds.iter().all(|holds| *holds));
-        for (limit, holds) in self.limits.iter_mut().zip(holds) {
-            limit.good += usize::from(holds);
-        }
-    }
-
-    fn report(self, sampling: Option<Sampling>, interrupted: bool, stop: Option<Stop>) -> Report {
-        let total = self.total;
-        let share = |good| {
-            let sampling = sampling.filter(|_| total > 0)?;
-            Some(Yield { good, total, interval: sampling.interval(good, total), stop })
-        };
-        // Without samples each condition has been counted like one, which must be good.
-        let verdict = |good| match sampling {
-            _ if interrupted => Verdict::Undecided,
-            Some(sampling) => sampling.verdict(good, total),
-            None if good == total => Verdict::Pass,
-            None => Verdict::Miss,
-        };
-        let limit = |limit: LimitState| LimitReport {
-            verdict: (!limit.tallies.is_empty()).then(|| verdict(limit.good)),
-            share: share(limit.good).filter(|_| !limit.tallies.is_empty()),
-            tallies: limit.tallies,
-        };
-        Report {
-            verdict: verdict(self.good),
-            overall: share(self.good),
-            limits: self.limits.into_iter().map(limit).collect(),
-            points: self.points,
-            failed: self.failed,
-            failures: self.failures,
-            interrupted,
-        }
-    }
-}
-
-/// Why a point has no results that count, if so.
-fn failure(outcome: &PointOutcome) -> Option<String> {
-    if let Some(error) = &outcome.error {
-        // What the compiler says is more useful than that there was an error.
-        let mut errors = outcome.diagnostics.iter().filter(|d| d.severity == Severity::Error);
-        return Some(errors.next().map_or_else(|| error.to_string(), |d| d.message.clone()));
-    }
-    outcome.analyses.iter().find_map(|run| {
-        let failed = run.warnings.iter().find(|warning| warning.is_failure());
-        let reason = run.error.as_ref().map(ToString::to_string);
-        let reason = reason.or_else(|| failed.map(ToString::to_string))?;
-        Some(format!("{}: {reason}", run.spec.name()))
-    })
-}
-
-/// The value of a measurement at a point. If several analyses give it, the worst one counts.
-fn find(limit: &Requirement, outcome: &PointOutcome) -> Finding {
-    let measurements = outcome.analyses.iter().flat_map(|run| &run.measurements);
-    let own = measurements.filter(|found| found.name.eq_ignore_ascii_case(&limit.measurement));
-    let findings = own.map(|found| Finding::new(found.value.clone(), &limit.bounds));
-    let worst =
-        findings.reduce(|worst, next| if next.is_worse_than(&worst) { next } else { worst });
-    worst.unwrap_or_else(|| {
-        let mut errors = outcome.diagnostics.iter().filter(|d| d.severity == Severity::Error);
-        let reason = errors.next().map(|error| error.message.clone());
-        Finding::Nothing(reason.unwrap_or_else(|| "it was not measured".to_owned()))
-    })
 }
 
 /// Counts points over all blocks.
-struct Shifted<'a> {
-    inner: &'a dyn BatchObserver,
-    before: usize,
-    total: usize,
+pub(crate) struct Shifted<'a> {
+    pub(crate) inner: &'a dyn BatchObserver,
+    /// The points of the blocks before this one.
+    pub(crate) before: usize,
+    pub(crate) total: usize,
 }
 
 impl BatchObserver for Shifted<'_> {

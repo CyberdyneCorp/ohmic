@@ -29,8 +29,9 @@ const FEWEST_FOR_THREADS: usize = 200;
 /// make fast cores wait for slow ones.
 const AT_A_TIME: usize = 8;
 
-/// More numbers than any device adds, to notice a damaged snapshot.
-const MOST_TERMS: u64 = 1 << 16;
+/// More numbers than any device adds, to notice a damaged snapshot. A device with more never
+/// rests, so that the positions in a [`Slope`] fit: each number is by two unknowns at most.
+const MOST_TERMS: u64 = 1 << 15;
 
 /// The part of `reltol` that a current of a resting device may be wrong by.
 const SHARE: f64 = 0.01;
@@ -242,16 +243,17 @@ enum Rest {
     Moved,
 }
 
-/// A derivative among the terms of a [`Record`].
+/// A derivative among the terms of a [`Record`]. Large circuits hold a hundred for each
+/// transistor.
 #[derive(Clone, Copy, Debug)]
 struct Slope {
     /// Position in the record.
-    term: u32,
+    term: u16,
     /// Position of its function in [`Kept::step`].
-    of: u32,
+    of: u16,
     /// It is by the first of these unknowns less the second, positions in [`Kept::seen`]. A
     /// derivative by one alone has ground as the second.
-    by: [u32; 2],
+    by: [u16; 2],
 }
 
 impl Kept {
@@ -296,6 +298,10 @@ impl Kept {
     /// places than the one before.
     fn finish(&mut self, has_changed: bool, cx: &EvalContext<'_>, links: &Links) {
         if !self.can_rest {
+            return;
+        }
+        if self.record.terms().len() as u64 > MOST_TERMS {
+            self.gmin = None;
             return;
         }
         if has_changed {
@@ -354,10 +360,10 @@ impl Kept {
 
     /// Finds the derivatives in a record whose places are new.
     fn find_slopes(&mut self, links: &Links) {
-        let slopes = |terms: &[(Place, f64)]| -> Vec<(u32, Place, [Unknown; 2])> {
+        let slopes = |terms: &[(Place, f64)]| -> Vec<(u16, Place, [Unknown; 2])> {
             let slope = |(term, &(place, _)): (usize, &(Place, f64))| {
                 let (of, by) = links.slope(place)?;
-                Some((term as u32, of, by))
+                Some((term as u16, of, by))
             };
             terms.iter().enumerate().filter_map(slope).collect()
         };
@@ -366,19 +372,18 @@ impl Kept {
         unknowns.sort_unstable();
         unknowns.dedup();
         let position =
-            |unknown: Unknown| unknowns.binary_search(&unknown).unwrap_or_default() as u32;
+            |unknown: Unknown| unknowns.binary_search(&unknown).unwrap_or_default() as u16;
         self.step.clear();
-        self.slopes.clear();
+        self.slopes = Vec::with_capacity(slopes.len());
         for (term, of, by) in slopes {
             let known = self.step.iter().position(|(place, _)| *place == of);
             let at = known.unwrap_or(self.step.len());
             if known.is_none() {
                 self.step.push((of, 0.0));
             }
-            self.slopes.push(Slope { term, of: at as u32, by: by.map(position) });
+            self.slopes.push(Slope { term, of: at as u16, by: by.map(position) });
         }
         self.step.shrink_to_fit();
-        self.slopes.shrink_to_fit();
         self.seen = unknowns.into_iter().map(|unknown| (unknown, 0.0)).collect();
     }
 
@@ -386,7 +391,7 @@ impl Kept {
     fn go_on(&mut self, cx: &EvalContext<'_>) {
         let Self { record, seen, step, slopes, .. } = self;
         step.iter_mut().for_each(|(_, sum)| *sum = 0.0);
-        let change = |position: u32| {
+        let change = |position: u16| {
             let (unknown, before) = seen[position as usize];
             cx.at(unknown) - before
         };

@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, HashMap};
 use num_complex::Complex64;
 use ohmic_results::{
     BALANCE, DISTORTION, ENVELOPE, LOAD_PULL, LOSSES, Openings, PERIODIC_AC, PERIODIC_NOISE,
-    PERIODIC_TRANSFER, Quantity, RATINGS, SHOOTING, Table, TableInfo, Variable,
+    PERIODIC_TRANSFER, Quantity, RATINGS, SHOOTING, STABILITY, Table, TableInfo, Variable,
 };
 
 use crate::date;
@@ -32,7 +32,7 @@ pub(crate) struct Plot {
 }
 
 /// Long names of plots, with the analysis in [`TableInfo`] and the short name.
-const KINDS: [(&str, &str, &str); 40] = [
+const KINDS: [(&str, &str, &str); 42] = [
     ("Operating Point", "op", "op"),
     ("DC transfer characteristic", "dc", "dc"),
     ("Transient Analysis", "tran", "tran"),
@@ -48,6 +48,8 @@ const KINDS: [(&str, &str, &str); 40] = [
     ("DISTORTION - IM: f1+f2", DISTORTION[2], "disto"),
     ("DISTORTION - IM: f1-f2", DISTORTION[3], "disto"),
     ("DISTORTION - IM: 2f1-f2", DISTORTION[4], "disto"),
+    ("Loop Gain Analysis", STABILITY[0], "stb"),
+    ("Margins of Loop Gain", STABILITY[1], "stb"),
     ("Time Domain Periodic Steady State Analysis", SHOOTING[0], "pss"),
     ("Frequency Domain Periodic Steady State Analysis", SHOOTING[1], "pss"),
     ("Periodic Steady State Accuracy", SHOOTING[2], "pss"),

@@ -2,21 +2,21 @@
 
 use std::collections::HashSet;
 
-use ohmic_results::{LOSSES, Quantity, RATINGS, Table};
+use ohmic_results::{LOSSES, Quantity, RATINGS};
 
+use crate::digest::Digest;
 use crate::text::{align, value};
 
 /// Names shown of the devices that nobody checks.
 const NAMED: usize = 20;
 
 /// The values of a table with one row, by the names of its columns.
-struct Values<'a>(&'a Table);
+struct Values<'a>(&'a Digest);
 
 impl<'a> Values<'a> {
     fn all(&self) -> impl Iterator<Item = (&'a str, f64, Quantity)> {
-        let columns = self.0.info.variables.iter().zip(&self.0.columns);
-        columns.map(|(variable, column)| {
-            let number = column.first().copied().unwrap_or(f64::NAN);
+        self.0.info.variables.iter().enumerate().map(|(column, variable)| {
+            let number = self.0.first.get(column).copied().unwrap_or(f64::NAN);
             (variable.name.as_str(), number, variable.quantity)
         })
     }
@@ -38,7 +38,7 @@ impl<'a> Values<'a> {
 }
 
 /// The text for a table of one of the two, or nothing for any other table.
-pub(crate) fn table(table: &Table) -> Option<String> {
+pub(crate) fn table(table: &Digest) -> Option<String> {
     let values = Values(table);
     match table.info.analysis {
         LOSSES => Some(losses(&values)),
@@ -48,7 +48,7 @@ pub(crate) fn table(table: &Table) -> Option<String> {
 }
 
 /// How many devices of a table use more than they may.
-pub(crate) fn failed(table: &Table) -> usize {
+pub(crate) fn failed(table: &Digest) -> usize {
     let is_ratings = table.info.analysis == RATINGS;
     Values(table).get("failed").filter(|_| is_ratings).map_or(0, |count| count as usize)
 }
@@ -170,11 +170,11 @@ fn ratings(values: &Values<'_>) -> String {
 
 #[cfg(test)]
 mod tests {
-    use ohmic_results::{Openings, TableInfo, Variable};
+    use ohmic_results::{Openings, Table, TableInfo, Variable};
 
     use super::*;
 
-    fn single(analysis: &'static str, columns: &[(&str, Quantity, f64)]) -> Table {
+    fn single(analysis: &'static str, columns: &[(&str, Quantity, f64)]) -> Digest {
         let variable = |(name, quantity, _): &(&str, Quantity, f64)| Variable {
             name: (*name).to_owned(),
             quantity: *quantity,
@@ -182,7 +182,7 @@ mod tests {
         let variables = columns.iter().map(variable).collect();
         let info = TableInfo { analysis, title: String::new(), complex: false, variables };
         let columns = columns.iter().map(|(.., number)| vec![*number]).collect();
-        Table { info, columns, complete: true, openings: Openings::default() }
+        Digest::of(&Table { info, columns, complete: true, openings: Openings::default() })
     }
 
     #[test]

@@ -77,6 +77,52 @@ pub fn select_from(mut table: Table, saves: &[Save]) -> SimResult<Selection> {
     Ok(Selection { table, missing })
 }
 
+/// Does while an analysis runs what [`select`] does with its tables afterwards, so that they need
+/// not be in memory.
+pub struct SelectSink<S: ResultSink> {
+    filter: FilterSink<S>,
+    saves: Vec<Save>,
+    missing: Vec<Vec<Save>>,
+}
+
+impl<S: ResultSink> SelectSink<S> {
+    /// Passes the signals in `saves` on to `inner`.
+    pub fn new(inner: S, saves: Vec<Save>) -> Self {
+        let filter = FilterSink::new(inner, Vec::new(), Missing::Fail);
+        Self { filter, saves, missing: Vec::new() }
+    }
+
+    /// The sink behind this one, and for each table the requests that it cannot satisfy.
+    pub fn into_parts(self) -> (S, Vec<Vec<Save>>) {
+        (self.filter.into_inner(), self.missing)
+    }
+}
+
+impl<S: ResultSink> ResultSink for SelectSink<S> {
+    fn begin(&mut self, info: &TableInfo) -> SimResult<()> {
+        let (found, missing) = requested(info, &self.saves);
+        self.missing.push(missing);
+        self.filter.choose(found);
+        self.filter.begin(info)
+    }
+
+    fn row(&mut self, row: &[f64]) -> SimResult<()> {
+        self.filter.row(row)
+    }
+
+    fn terminal_currents(&mut self, at: f64, currents: &[f64]) -> SimResult<()> {
+        self.filter.terminal_currents(at, currents)
+    }
+
+    fn opening(&mut self, at: f64, column: usize, is_open: bool) -> SimResult<()> {
+        self.filter.opening(at, column, is_open)
+    }
+
+    fn end(&mut self) -> SimResult<()> {
+        self.filter.end()
+    }
+}
+
 /// The names in `saves` that a table has, each once, and the requests for it that it lacks.
 fn requested(info: &TableInfo, saves: &[Save]) -> (Vec<String>, Vec<Save>) {
     let known =
@@ -183,6 +229,22 @@ mod tests {
                 let saves: Vec<Save> = names.iter().map(|name| save(None, name)).collect();
                 let expected = select(&table, &saves).unwrap();
                 assert_eq!(select_from(table.clone(), &saves).unwrap(), expected, "{names:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn selecting_while_rows_arrive_gives_the_same() {
+        let lists: [&[&str]; 5] = [&[], &["all"], &["b", "nope", "a"], &["v(a,b)"], &["nope"]];
+        for names in lists {
+            let saves: Vec<Save> = names.iter().map(|name| save(None, name)).collect();
+            let mut sink = SelectSink::new(MemorySink::default(), saves.clone());
+            let tables = [table(false), table(true)];
+            tables.iter().for_each(|table| replay(table, &mut sink).unwrap());
+            let (memory, missing) = sink.into_parts();
+            for ((table, given), missing) in tables.iter().zip(memory.into_tables()).zip(missing) {
+                let given = Table { complete: false, ..given };
+                assert_eq!(select(table, &saves).unwrap(), Selection { table: given, missing });
             }
         }
     }

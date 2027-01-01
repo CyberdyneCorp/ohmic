@@ -90,8 +90,8 @@ const ONLY_TOPLEVEL: &str = "move it out of the `.subckt`; if Xschem wrote this 
 /// The analyses that a `.meas` can name.
 const MEASURED: [&str; 9] = ["op", "dc", "ac", "tran", "noise", "tf", "sens", "pz", "sp"];
 /// Those with several tables, whose names begin alike, such as `pssinfo`.
-const MEASURED_TABLES: [&str; 10] =
-    ["disto", "pss", "hb", "pnoise", "pac", "pxf", "loadpull", "env", "losses", "ratings"];
+const MEASURED_TABLES: [&str; 11] =
+    ["disto", "stb", "pss", "hb", "pnoise", "pac", "pxf", "loadpull", "env", "losses", "ratings"];
 
 /// Whether a `.meas` can start with this word, and its name comes second.
 pub(crate) fn is_measured(word: &str) -> bool {
@@ -121,8 +121,8 @@ impl Elaborator {
             }
             "op" | "dc" | "tran" | "ac" | "noise" | "meas" | "measure" | "save" | "print"
             | "plot" | "probe" | "four" | "step" | "title" => {}
-            "tf" | "sens" | "pz" | "sp" | "disto" | "pss" | "hb" | "pnoise" | "loadpull"
-            | "pac" | "pxf" | "env" => {}
+            "tf" | "sens" | "pz" | "sp" | "disto" | "stb" | "pss" | "hb" | "pnoise"
+            | "loadpull" | "pac" | "pxf" | "env" => {}
             "options" | "option" | "opt" | "temp" | "global" | "losses" | "ratings" | "soa" => {}
             "data" if self.scopes.dialect == Dialect::Hspice => {}
             _ if UNSUPPORTED.contains(&name) => {
@@ -156,7 +156,7 @@ impl Elaborator {
             let _ = match command.name.text.as_str() {
                 "ic" | "nodeset" => self.initial_voltages(scope, &command),
                 "op" | "dc" | "tran" | "ac" | "noise" => self.analysis(scope, &command),
-                "tf" | "sens" | "pz" | "sp" | "disto" => self.small_signal(scope, &command),
+                "tf" | "sens" | "pz" | "sp" | "disto" | "stb" => self.small_signal(scope, &command),
                 "pss" | "hb" | "pnoise" | "pac" | "pxf" | "loadpull" | "env" => {
                     self.periodic(scope, &command)
                 }

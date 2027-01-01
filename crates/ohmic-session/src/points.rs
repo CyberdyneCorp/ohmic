@@ -105,7 +105,7 @@ fn without_sweep(deck: &Deck) -> Vec<usize> {
 }
 
 /// `point` with another value for `target`.
-fn changed(mut point: Variation, target: &StepTarget, value: f64) -> Variation {
+pub(crate) fn changed(mut point: Variation, target: &StepTarget, value: f64) -> Variation {
     match target {
         StepTarget::Parameter(name) => point.parameters.push((name.clone(), value)),
         StepTarget::Device { instance, parameter } => point.devices.push(DeviceSetting {

@@ -95,7 +95,7 @@ A method for each common analysis returns its results. The arguments have the or
 In the dialect of HSPICE, `tran` has neither a start nor a largest step.
 
 `circuit.run()` performs all analyses that the netlist asks for. `circuit.run("tran")` chooses the `.tran` of the netlist, and
-`circuit.run(".tran 1u 1m")` replaces the analyses of the netlist by this one. In this way every [analysis](../guide/analyses.md) works, such as `.pz`, `.disto`,
+`circuit.run(".tran 1u 1m")` replaces the analyses of the netlist by this one. In this way every [analysis](../guide/analyses.md) works, such as `.pz`, `.stb`, `.disto`,
 `.sp`, `.pss` or `.hb`. Give several on lines of their own, or as a list.
 
 The result of `run` has the analyses by name, `result["tran"]`, and by number, `result[0]`:
@@ -363,6 +363,47 @@ worst: 5.181 V {'supply': 10.1}
 
 A missed limit is no exception: `report.passed` says whether all is well. A mistake in the file or the netlist is a `NetlistError`. `condition=` and
 `sample=` run one point alone.
+
+## Finding values
+
+`optimize` looks for values that keep the limits, as [`ohmic optimize`](../guide/optimization.md) does. `.variable` in the specification names what may change:
+
+```python
+from pathlib import Path
+
+import ohmic
+
+Path("parts.cir").write_text("""A divider
+.param r1=1k r2=1k
+V1 in  0   10
+R1 in  out {r1}
+R2 out 0   {r2}
+.op
+.meas op level find v(out)
+.meas op error param='abs(level-3.21)'
+""")
+Path("parts.spec").write_text("""
+.netlist parts.cir
+.variable r1 min=1k max=10k series=E12
+.variable r2 min=1k max=10k series=E12
+.minimize error unit=V
+""")
+
+best = ohmic.optimize("parts.spec")
+print(best.values, f"{best.objective * 1000:.1f} mV, {best.ending}")
+op = ohmic.Circuit.open("parts.cir", params=best.values).run()["op"]
+print(f"level: {op.measurements['level']:.4f} V")
+```
+
+It prints:
+
+```text
+{'r1': 10000.0, 'r2': 4700.0} 12.7 mV, exhausted
+level: 3.1973 V
+```
+
+`best.report` is what `verify` gives for these values. Limits that cannot hold are no exception: look at `best.passed`. `simulations=` limits the work, and `seed=` lets the search look in other places.
+The result may be a [local optimum](../guide/optimization.md#how-far-to-trust-the-result).
 
 ## A plot
 
