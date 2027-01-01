@@ -1344,6 +1344,7 @@ def main():
     parser.add_argument("--models", type=Path, help="folder with the model library of the PDK")
     parser.add_argument("--cells", type=Path, help="SPICE netlists of the cells, from the PDK")
     parser.add_argument("--step", help="the largest step of the simulations, instead of that of the design")
+    parser.add_argument("--power-up", type=float, help="ns in which the supply rises from zero, for the same start in both programs")
     parser.add_argument("--jobs", type=int, default=1, help="threads of Ohmic for one simulation, 1 to compare times")
     parser.add_argument("--reuse", action="store_true", help="keep simulations whose netlist and layout are the same, also those of another program")
     args = parser.parse_args()
@@ -1351,10 +1352,15 @@ def main():
     args.bench = BENCHES[args.design].shortened(args.cycles)
     if args.step:
         args.bench = replace(args.bench, step=args.step)
+    if args.power_up is not None:
+        if not 0 <= args.power_up < FIRST * 1e9:
+            parser.error("the supply must have risen before the first edge of the clock at 2 ns")
+        args.bench = replace(args.bench, power_up=args.power_up * 1e-9)
     args.done = set()  # simulations of this run, which several steps need
     args.wrong = []  # simulations with registers that are not those of the source
     args.suffix = f"_{args.cycles}" if args.cycles else ""
     args.suffix += f"_{args.step}" if args.step else ""
+    args.suffix += f"_up{args.power_up:g}" if args.power_up is not None else ""
     args.corner = args.platform.corners["typical"]
     args.period = args.bench.periods[args.platform.name] * 1e-9
     args.work = (args.work / args.platform.name / args.design).resolve()
