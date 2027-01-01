@@ -38,6 +38,7 @@ ohmic tui                                # write a circuit, F5 simulates it
 ohmic tui examples/rectifier.cir
 ohmic sweep examples/monte_carlo_filter.cir --monte-carlo 500 --vary r=gauss:1%
 ohmic verify examples/specifications/amplifier_corners.spec
+ohmic optimize examples/optimization/sallen_key.spec
 ohmic serve
 ```
 

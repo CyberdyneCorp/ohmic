@@ -5,6 +5,7 @@ use ohmic_session::{
     AnalysisOutcome, Fourier, FourierOutcome, Harmonic, Measurement, PointOutcome, SourceFile,
 };
 
+use crate::digest::Digest;
 use crate::failure::{INTERRUPTED, INVALID, SUCCESS};
 use crate::json::Json;
 use crate::text::{self, SweepRow};
@@ -21,18 +22,18 @@ pub(crate) const fn status(code: u8) -> &'static str {
 
 /// Values of the tables that hold a single point, such as `.op`. A complex
 /// value gives two: `re(name)` and `im(name)`.
-fn single_values(analysis: &AnalysisOutcome) -> Vec<(String, f64)> {
-    let tables = analysis.tables.iter().filter(|table| !table.info.has_scale());
+fn single_values(tables: &[Digest]) -> Vec<(String, f64)> {
     let mut values = Vec::new();
-    for table in tables {
-        for (variable, column) in table.info.variables.iter().zip(&table.columns) {
-            match column[..] {
-                [re, im, ..] if table.info.complex => values.extend([
+    for Digest { info, first, .. } in tables.iter().filter(|table| !table.info.has_scale()) {
+        let cells = first.chunks_exact(info.values_per_cell());
+        for (variable, cell) in info.variables.iter().zip(cells) {
+            match *cell {
+                [re, im] => values.extend([
                     (format!("re({})", variable.name), re),
                     (format!("im({})", variable.name), im),
                 ]),
-                [value, ..] => values.push((variable.name.clone(), value)),
-                [] => {}
+                [value] => values.push((variable.name.clone(), value)),
+                _ => {}
             }
         }
     }
@@ -60,32 +61,33 @@ fn distortions(fourier: &[FourierOutcome]) -> Vec<(String, f64)> {
     fourier.iter().filter_map(value).collect()
 }
 
-/// The line of a sweep table for one point.
-pub(crate) fn row(outcome: &PointOutcome) -> SweepRow {
+/// The line of a sweep table for one point. `tables` are those of each analysis.
+pub(crate) fn row(outcome: &PointOutcome, tables: &[Vec<Digest>]) -> SweepRow {
     let mut labels: Vec<(String, String)> =
         outcome.variation.name.iter().map(|name| ("corner".to_owned(), name.clone())).collect();
     labels.extend(outcome.variation.values().map(|(name, value)| (name, text::bare(value))));
-    let values = |analysis: &AnalysisOutcome| {
-        let mut values = single_values(analysis);
+    let values = |(analysis, tables): (&AnalysisOutcome, &Vec<Digest>)| {
+        let mut values = single_values(tables);
         values.extend(measured(&analysis.measurements));
         values.extend(distortions(&analysis.fourier));
         values
     };
-    SweepRow { labels, values: outcome.analyses.iter().flat_map(values).collect() }
+    SweepRow { labels, values: outcome.analyses.iter().zip(tables).flat_map(values).collect() }
 }
 
 fn numbers(pairs: impl IntoIterator<Item = (String, f64)>) -> Json {
     Json::Object(pairs.into_iter().map(|(name, value)| (name, Json::Number(value))).collect())
 }
 
-/// One entry of the `points` member.
-pub(crate) fn point(outcome: &PointOutcome) -> Json {
+/// One entry of the `points` member. `tables` are those of each analysis.
+pub(crate) fn point(outcome: &PointOutcome, tables: &[Vec<Digest>]) -> Json {
+    let analyses = outcome.analyses.iter().zip(tables);
     Json::object([
         ("index", (outcome.index + 1).into()),
         ("corner", Json::optional(outcome.variation.name.as_ref())),
         ("parameters", numbers(outcome.variation.values())),
         ("error", Json::optional(outcome.error.as_ref())),
-        ("analyses", Json::List(outcome.analyses.iter().map(analysis).collect())),
+        ("analyses", Json::List(analyses.map(analysis).collect())),
     ])
 }
 
@@ -94,12 +96,12 @@ pub(crate) fn device(outcome: &AnalysisOutcome) -> &str {
     outcome.device.as_deref().unwrap_or("CPU")
 }
 
-fn analysis(outcome: &AnalysisOutcome) -> Json {
-    let table = |table: &ohmic_results::Table| {
+fn analysis((outcome, tables): (&AnalysisOutcome, &Vec<Digest>)) -> Json {
+    let table = |table: &Digest| {
         let names = table.info.variables.iter().map(|v| v.name.as_str().into());
         Json::object([
             ("name", table.info.analysis.into()),
-            ("rows", table.rows().into()),
+            ("rows", table.rows.into()),
             ("complete", Json::Bool(table.complete)),
             ("variables", Json::List(names.collect())),
         ])
@@ -116,8 +118,8 @@ fn analysis(outcome: &AnalysisOutcome) -> Json {
         ("name", outcome.spec.name().into()),
         ("device", device(outcome).into()),
         ("error", Json::optional(outcome.error.as_ref())),
-        ("tables", Json::List(outcome.tables.iter().map(table).collect())),
-        ("values", numbers(single_values(outcome))),
+        ("tables", Json::List(tables.iter().map(table).collect())),
+        ("values", numbers(single_values(tables))),
         ("measurements", Json::List(outcome.measurements.iter().map(measurement).collect())),
         ("fourier", Json::List(outcome.fourier.iter().map(fourier).collect())),
     ])

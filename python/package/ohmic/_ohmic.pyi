@@ -15,6 +15,7 @@ __all__ = [
     "Fourier",
     "Limit",
     "Live",
+    "Optimum",
     "Report",
     "Result",
     "Spread",
@@ -22,6 +23,7 @@ __all__ = [
     "Worst",
     "Yield",
     "__version__",
+    "optimize",
     "verify",
 ]
 
@@ -209,7 +211,7 @@ class Live:
         """Go on until a time in seconds, and return the rows of this slice.
 
         The last row is at exactly this time, or at the stop time if that comes first. A time that
-        has passed adds no rows.
+        has passed adds no rows. Only the last slice is complete: it reaches the stop time.
         """
     def __getitem__(self, signal: str, /) -> float: ...
 
@@ -403,6 +405,31 @@ class Report:
         """Whether everything is within its limits, or the yield is high enough."""
 
 @final
+class Optimum:
+    """The best values that a search has found."""
+    @property
+    def values(self) -> dict[str, float]:
+        """The value of each variable, by its name in lower case."""
+    @property
+    def report(self) -> Report:
+        """What these values give, as from `verify`."""
+    @property
+    def objective(self) -> float | None:
+        """The worst value of the measurement to minimize or maximize, if there is one."""
+    @property
+    def passed(self) -> bool:
+        """Whether every limit holds, and the measurement to minimize or maximize has a value."""
+    @property
+    def ending(self) -> Literal["met", "settled", "exhausted", "limit", "interrupted"]:
+        """Why the search ended: 'met', 'settled', 'exhausted' or 'limit'."""
+    @property
+    def tried(self) -> int:
+        """How many sets of values were tried."""
+    @property
+    def simulations(self) -> int:
+        """How many simulations that took."""
+
+@final
 class Limit:
     """A limit and what was found."""
     @property
@@ -513,6 +540,26 @@ class Condition:
     @property
     def values(self) -> dict[str, float]:
         """The values that differ from the netlist."""
+
+def optimize(
+    path: _Path,
+    *,
+    dialect: _Dialect | None = None,
+    simulations: int | None = None,
+    seed: int = 1,
+    jobs: int = 0,
+    progress: _Progress | None = None,
+) -> Optimum:
+    """Find values that keep the limits in a specification file, and return an Optimum.
+
+    The file names the values that may change with .variable, and perhaps a measurement to
+    .minimize or .maximize. The search ends after this number of simulations at the latest. The
+    same seed gives the same answer for any number of threads, which is jobs, and 0 uses every core.
+    progress is called with the part that is done, from 0 to 1. Most searches end early.
+
+    A mistake in the file or its netlist is a NetlistError. Limits that cannot hold are no
+    exception: look at passed. The result may be a local optimum.
+    """
 
 def verify(
     path: _Path,

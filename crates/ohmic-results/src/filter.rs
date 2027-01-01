@@ -27,6 +27,10 @@ pub struct FilterSink<S: ResultSink> {
     policy: Missing,
     missing: Vec<String>,
     signals: Vec<Signal>,
+    /// The place of each signal, if all are columns.
+    columns: Option<Vec<usize>>,
+    /// Whether every column stays in its place.
+    keeps_all: bool,
     info: Option<TableInfo>,
     row: Vec<f64>,
 }
@@ -40,9 +44,21 @@ impl<S: ResultSink> FilterSink<S> {
             policy,
             missing: Vec::new(),
             signals: Vec::new(),
+            columns: None,
+            keeps_all: false,
             info: None,
             row: Vec::new(),
         }
+    }
+
+    /// Replaces the save list, from the next table on.
+    pub fn choose(&mut self, saves: Vec<String>) {
+        self.saves = saves;
+    }
+
+    /// The sink behind the filter.
+    pub fn into_inner(self) -> S {
+        self.inner
     }
 
     /// Why each name that the current table lacks could not be saved.
@@ -97,9 +113,13 @@ pub fn kept_signals(info: &TableInfo, saves: Vec<String>) -> SimResult<Vec<Signa
 impl<S: ResultSink> ResultSink for FilterSink<S> {
     fn begin(&mut self, info: &TableInfo) -> SimResult<()> {
         self.select(info)?;
+        self.columns = self.signals.iter().map(Signal::as_column).collect();
+        let everything = 0..info.variables.len();
+        self.keeps_all =
+            self.columns.as_ref().is_some_and(|own| own.iter().copied().eq(everything));
         self.info = Some(info.clone());
         let variables = self.signals.iter().map(|signal| signal.variable.clone()).collect();
-        self.inner.begin(&TableInfo { variables, ..info.clone() })
+        self.inner.begin(&info.with_variables(variables))
     }
 
     fn row(&mut self, row: &[f64]) -> SimResult<()> {
@@ -107,9 +127,20 @@ impl<S: ResultSink> ResultSink for FilterSink<S> {
             return Err(SimError::Request("a row arrived before its table".into()));
         };
         info.check_row(row)?;
+        if self.keeps_all {
+            return self.inner.row(row);
+        }
         self.row.clear();
-        for signal in &self.signals {
-            self.row.extend_from_slice(&signal.at(row)[..info.values_per_cell()]);
+        match &self.columns {
+            // The usual case, without the differences and parts that a signal can be.
+            Some(columns) if !info.complex => {
+                self.row.extend(columns.iter().map(|&column| row[column]));
+            }
+            _ => {
+                for signal in &self.signals {
+                    self.row.extend_from_slice(&signal.at(row)[..info.values_per_cell()]);
+                }
+            }
         }
         self.inner.row(&self.row)
     }

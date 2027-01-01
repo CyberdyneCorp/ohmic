@@ -5,14 +5,15 @@ use std::fs::File;
 use std::io::Write;
 use std::time::Instant;
 
-use ohmic_base::{Diagnostic, SimError, SimResult, SimWarning};
+use ohmic_base::{CancelToken, Diagnostic, SimError, SimResult, SimWarning};
 use ohmic_results::Table;
 use ohmic_session::{
-    AnalysisOutcome, PointOutcome, Save, Session, SourceFile, Variation, select_from,
+    AnalysisOutcome, PointOutcome, Save, SelectSink, Session, SourceFile, Variation, select_from,
 };
 
 use crate::args::Common;
 use crate::console::Console;
+use crate::digest::{Digest, Shown, Stream};
 use crate::failure::Failure;
 use crate::json::Json;
 use crate::output::{self, DataWriter};
@@ -26,6 +27,8 @@ pub(crate) struct Report<'a> {
     saves: &'a [Save],
     /// Raw or CSV output.
     data: Option<DataWriter>,
+    /// Whether that takes rows while they are computed.
+    by_row: bool,
     /// Text output, unless data or JSON takes its place.
     text: Option<Box<dyn Write + Send>>,
     /// Finished points for `--json`.
@@ -50,7 +53,8 @@ pub(crate) struct Report<'a> {
 }
 
 impl<'a> Report<'a> {
-    /// Opens the outputs that `common` asks for.
+    /// Opens the outputs that `common` asks for. `one_point` says that rows of a single point can
+    /// go to a file while they are computed.
     pub(crate) fn new(
         common: &Common,
         console: &'a mut Console,
@@ -58,9 +62,15 @@ impl<'a> Report<'a> {
         shown: Vec<Diagnostic>,
         session: &'a Session,
         sweep: bool,
+        one_point: bool,
     ) -> Result<Self, Failure> {
         let format = output::format(common)?;
-        let data = DataWriter::create(common, format, session)?;
+        let stream = if one_point { DataWriter::by_row(common, format)? } else { None };
+        let by_row = stream.is_some();
+        let data = match stream {
+            Some(stream) => Some(stream),
+            None => DataWriter::create(common, format, session)?,
+        };
         let occupied = data.is_some() && common.output.is_none();
         if common.json && (occupied || (data.is_none() && common.output.is_some())) {
             let message =
@@ -79,6 +89,7 @@ impl<'a> Report<'a> {
             sources,
             saves: &session.deck().saves,
             data,
+            by_row,
             text,
             json: common.json.then(Vec::new),
             sweep,
@@ -126,61 +137,105 @@ impl<'a> Report<'a> {
         }
     }
 
+    /// What takes the rows of the only point while they are computed. Then
+    /// [`add_written`](Self::add_written) takes its outcome. `None` if the output needs whole
+    /// tables, which are for [`add`](Self::add).
+    pub(crate) fn rows<'b>(
+        &'b mut self,
+        cancel: &'b CancelToken,
+    ) -> Option<SelectSink<Stream<'b>>> {
+        let file = self.data.as_mut().filter(|_| self.by_row)?.rows()?;
+        Some(Stream::new(file, self.saves, cancel))
+    }
+
     /// Takes in one point.
     pub(crate) fn add(&mut self, mut outcome: PointOutcome) -> SimResult<()> {
         self.show_problems(&outcome);
+        let mut shown = Vec::new();
+        for analysis in &mut outcome.analyses {
+            let tables = std::mem::take(&mut analysis.tables).into_iter();
+            let write = |table| self.write(table, outcome.index, &outcome.variation);
+            shown.push(tables.map(write).collect::<SimResult<Vec<_>>>()?);
+        }
+        self.show(&outcome, shown)
+    }
+
+    /// Takes in the only point, whose tables are written already.
+    pub(crate) fn add_written(
+        &mut self,
+        outcome: &PointOutcome,
+        tables: Vec<Shown>,
+    ) -> SimResult<()> {
+        self.show_problems(outcome);
+        let mut tables = tables.into_iter();
+        let analyses = outcome.analyses.iter();
+        let shown = analyses.map(|run| tables.by_ref().take(run.tables.len()).collect()).collect();
+        self.show(outcome, shown)
+    }
+
+    /// Writes the signals of a table that are asked for.
+    fn write(&mut self, table: Table, index: usize, variation: &Variation) -> SimResult<Shown> {
+        if let Some(data) = &mut self.data {
+            data.write_complete(&table)?;
+        }
+        // Without a list every column stays.
+        let (table, missing) = if self.saves.is_empty() {
+            (table, Vec::new())
+        } else {
+            let selection = select_from(table, self.saves)?;
+            (selection.table, selection.missing)
+        };
+        if let Some(data) = &mut self.data {
+            data.write(&table, index, variation, self.sweep)?;
+        }
+        Ok(Shown { digest: Digest::of(&table), missing })
+    }
+
+    /// Reports a point with the tables of each analysis.
+    fn show(&mut self, outcome: &PointOutcome, shown: Vec<Vec<Shown>>) -> SimResult<()> {
         if let Some(devices) = &mut self.devices {
             for analysis in outcome.analyses.iter().filter(|analysis| analysis.error.is_none()) {
                 *devices.entry(summary::device(analysis).to_owned()).or_default() += 1;
             }
         }
-        // A name is lost only when no table that it concerns has it.
-        let (mut missing, mut tables) = (Vec::new(), Vec::new());
-        for analysis in &mut outcome.analyses {
-            for mut table in std::mem::take(&mut analysis.tables) {
-                if let Some(data) = &mut self.data {
-                    data.write_complete(&table)?;
+        for (analysis, shown) in outcome.analyses.iter().zip(&shown) {
+            if let (Some(text), false) = (&mut self.text, self.sweep) {
+                for table in shown {
+                    text.write_all(text::table(&table.digest).as_bytes())?;
                 }
-                // Without a list every column stays.
-                if self.saves.is_empty() {
-                    missing.push(Vec::new());
-                } else {
-                    let selection = select_from(table, self.saves)?;
-                    table = selection.table;
-                    missing.push(selection.missing);
-                }
-                tables.push(table.info.requested_as());
-                self.write(&table, outcome.index, &outcome.variation)?;
-                analysis.tables.push(table);
             }
             self.write_analysed(analysis)?;
         }
         // A name may belong to an analysis that was left out or failed.
         if !self.selective && outcome.failure().is_none() {
-            let known = self.unsaved.len();
-            for save in self.saves {
-                let mut lacking = tables
-                    .iter()
-                    .zip(&missing)
-                    .filter(|(analysis, _)| save.applies_to(analysis))
-                    .map(|(_, missing)| missing.contains(save))
-                    .peekable();
-                let is_lost = lacking.peek().is_some() && lacking.all(|lacks| lacks);
-                if is_lost && !self.unsaved.contains(&save.signal) {
-                    self.unsaved.push(save.signal.clone());
-                }
-            }
-            if let Some(message) = lost(&self.unsaved[known..]) {
-                self.console.warning(&message);
-            }
+            self.warn_of_lost(shown.iter().flatten());
         }
+        let digests = shown.into_iter().map(|shown| shown.into_iter().map(|one| one.digest));
+        let digests: Vec<Vec<Digest>> = digests.map(Iterator::collect).collect();
         if let Some(points) = &mut self.json {
-            points.push(summary::point(&outcome));
+            points.push(summary::point(outcome, &digests));
         }
         if self.sweep {
-            self.rows.push(summary::row(&outcome));
+            self.rows.push(summary::row(outcome, &digests));
         }
         Ok(())
+    }
+
+    /// Warns of saved names that no table has. One is lost only when all that it concerns lack it.
+    fn warn_of_lost<'t>(&mut self, tables: impl Iterator<Item = &'t Shown> + Clone) {
+        let known = self.unsaved.len();
+        for save in self.saves {
+            let concerned =
+                tables.clone().filter(|table| save.applies_to(table.digest.info.requested_as()));
+            let mut lacking = concerned.map(|table| table.missing.contains(save)).peekable();
+            let is_lost = lacking.peek().is_some() && lacking.all(|lacks| lacks);
+            if is_lost && !self.unsaved.contains(&save.signal) {
+                self.unsaved.push(save.signal.clone());
+            }
+        }
+        if let Some(message) = lost(&self.unsaved[known..]) {
+            self.console.warning(&message);
+        }
     }
 
     /// Writes what was worked out from the tables of one analysis. In a sweep it
@@ -202,16 +257,6 @@ impl<'a> Report<'a> {
             if let Ok(found) = &four.result {
                 text.write_all(text::fourier(&four.signal, four.frequency, found).as_bytes())?;
             }
-        }
-        Ok(())
-    }
-
-    fn write(&mut self, table: &Table, index: usize, variation: &Variation) -> SimResult<()> {
-        if let Some(data) = &mut self.data {
-            data.write(table, index, variation, self.sweep)?;
-        }
-        if let (Some(text), false) = (&mut self.text, self.sweep) {
-            text.write_all(text::table(table).as_bytes())?;
         }
         Ok(())
     }

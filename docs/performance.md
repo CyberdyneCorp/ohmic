@@ -14,9 +14,10 @@ what is left to do. Repeat the study with `just bench-compare`; the programs tha
   circuits at default tolerances, and 2 to 3.5 times faster on AC sweeps.
 - **At equal accuracy** RustSpice is ahead on the inverter chain and the ring oscillator:
   see [Time to a given error](#time-to-a-given-error).
-- **Large circuits:** with 10,000 to 300,000 elements Ohmic takes a tenth to nine tenths of the time of ngspice with KLU, and 0.9 to 1.5 times its memory: see
+- **Large circuits:** with 10,000 to 300,000 elements Ohmic takes a tenth to nine tenths of the time of ngspice with KLU, and 0.9 to 1.3 times its memory: see
   [Memory of large circuits](#memory-of-large-circuits).
-- **Memory:** Ohmic keeps whole results in memory and needs up to 2.9 times as much as the others.
+- **Memory:** in the tables of this section Ohmic needs up to 2.9 times as much as the others, because it kept whole results in memory. Since [a later round](#long-runs-and-equal-transistors) it writes
+  them to the file at once.
 
 ## Method
 
@@ -288,9 +289,41 @@ Most of the peak of a large circuit of simple parts comes from loading it, when 
 Tried and dropped: reserving the long lists in advance, and turning them into each other in place. Both changed the peak by 3 % or less, and the second sometimes for the worse. Transistors of BSIM on the thread that
 loaded them need 3 to 8 MiB less, but in the gaps that the design kit leaves, the steps of the counter took 6 % longer.
 
-What is left: the program itself needs 12 MiB, 3 more than ngspice, which is most of the difference on small circuits. A transistor of BSIM4 takes 3.6 kB, and one that may rest some 3 kB more for its last
-evaluation. Of the wires, a third of the memory at the peak is not in use but lies in gaps between small pieces, and the names of the elements are there twice. A design kit takes 200 MiB, mostly parameters
+What is left: the program itself needs 12 MiB, 3 more than ngspice, which is most of the difference on small circuits. Of the wires, a third of the memory at the peak is not in use but lies in gaps between small pieces, and the names of the elements are there twice. A design kit takes 200 MiB, mostly parameters
 of cards that no transistor uses, and a card for each transistor whose subcircuit has its own.
+
+#### Long runs and equal transistors
+
+The next round took up what the one above had left: values that wait for the end of the analysis, and transistors of BSIM. Again processor time of one thread, median and least, and the median of the peak memory,
+of 7 runs in turn. The machine had much other work, with a load average of 5 for the first two rows and 22 to 50 for the others, so compare times only within a row. ngspice has Sparse.
+
+| Circuit | Before | Ohmic | ngspice 47 |
+| --- | ---: | ---: | ---: |
+| 1 signal, 1,000,000 points | 0.24 (0.24) s, 28 MiB | 0.25 (0.25) s, 13 MiB | 1.3 (1.3) s, 10 MiB |
+| 100 signals, 200,000 points | 0.72 (0.64) s, 170 MiB | 0.69 (0.57) s, 13 MiB | 2.1 (1.9) s, 10 MiB |
+| The same without `.save` | 0.74 (0.67) s, 173 MiB | 0.64 (0.60) s, 13 MiB | 2.5 (2.2) s, 10 MiB |
+| The same with `.meas` of some signals | 2.0 (1.9) s, 174 MiB | 1.8 (1.7) s, 26 MiB | 5.2 (5.2) s, 10 MiB |
+| 2000 transistors at work | 3.2 (3.0) s, 34 MiB | 3.0 (2.8) s, 28 MiB | 4.6 (3.6) s, 23 MiB |
+| 4000 transistors, most at rest | 2.7 (2.2) s, 54 MiB | 2.7 (2.4) s, 42 MiB | 10 (8.9) s, 36 MiB |
+| Cells with extracted wires | 2.4 (2.3) s, 34 MiB | 2.4 (2.3) s, 31 MiB | 4.5 (4.3) s, 20 MiB |
+| [Counter in SKY130](#a-counter-in-sky130), 3 ns | 3.4 (3.3) s, 206 MiB | 3.6 (3.3) s, 201 MiB | 44 (42) s, 606 MiB |
+
+The differences in time are within the noise of that machine. In 21 more runs in turn, with a load average of 15 to 27, the four circuits of transistors took 3 to 10 % less than before (medians), and the single signal 2 % more.
+
+The 18 [small circuits](#one-thread-default-tolerances) take 0.88 to 1.05 of the time before, 7 runs in turn. The ones with many points need 13 to 14 MiB and not 18 to 24. The report now keeps some numbers for each column,
+so results with few rows and many columns need a little more: an operating point with 10,000 unknowns 49 MiB and not 47, the supply mesh with 200 by 200 nodes 174 and not 170, and the wires with 100,000 elements 145 and not 142.
+
+- **Rows go to the file while the analysis runs**, if that is a CSV or raw file of a single run. In memory stay the columns that `.meas` and `.four` read, and of the others what the report shows: the first, last, smallest
+  and largest value. What needs whole tables is [in the guide](guide/command-line.md#output). The files of all 124 example decks have the same bytes as before, as raw, as raw text and as CSV. A test watches the file
+  of an endless analysis grow, so values cannot wait in memory again unnoticed.
+- **Equal transistors share their laws**, for BSIM3, BSIM4 and BSIMSOI. Of the 3.8 kB of a transistor of BSIM4, 2.7 kB follow from its card and size and 0.5 kB are its parameters. Both are now there once for all
+  transistors with the same card and parameters, and 0.6 kB remain for each. One that gets another value or temperature of its own has its own laws again, as all have after a change of the circuit's temperature
+  within one run.
+- **The last evaluation of a resting transistor** has 69 to 129 numbers of 16 bytes with their places, and 51 to 89 notes on what each slope belongs to, which now take 8 bytes and not 16. This is a fifth of some 2.2 to
+  3.9 kB. It makes 1.6 MiB with 4000 transistors; with 800 it is lost in what the allocator happens to keep, 1 to 2 MiB either way.
+
+With the program itself left out, 12 MiB and in ngspice 9, the circuits of transistors need 1.1 times the memory of ngspice, and the cells with extracted wires 1.7 times. Places in 4 bytes and not 8 would save another
+0.3 to 0.5 kB for each transistor that may rest, but every device writes them, so this was left out. The counter gains little, since most of its memory is the design kit.
 
 ## A counter in SKY130
 
@@ -370,6 +403,39 @@ Rings of five inverters, 60 beside each other, in which every transistor switche
 | L-UTSOI | 11.2 s | 7.1 s | 3.2 s |
 
 With 80 transistors instead of 600 the gain from resting is between nothing and a half. The [guide](guide/verilog-a.md#speed) has chains of inverters beside ngspice.
+
+## Larger layouts
+
+Designs that OpenROAD laid out, with all transistors and the wires of OpenRCX ([what they are and whether they are right](guide/layout.md#larger-designs-from-openroad)). Processor time and peak memory of the whole program,
+one thread on the slow cores of a Core i9-12900H with much other work (load average 5 to 46). **These are single runs**, and the same run took up to 1.6 times as long at other times:
+
+| | Counter, SKY130 | `gcd`, SKY130 | `mac`, SKY130 | `riscv`, SKY130 | Counter, IHP | `gcd`, IHP |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cells | 72 | 351 | 1307 | 5406 | 75 | 487 |
+| Equations | 2454 | 14,762 | 62,847 | 309,797 | | |
+| Simulated | 22 ns | 56 ns | 50 ns | 3 ns | 22 ns | 38 ns |
+| Points | 4561 | 11,451 | 5162 | 328 | 4561 | 3967 |
+| Ohmic | 26 s, 253 MiB | 257 s, 801 MiB | 786 s, 2.6 GiB | 1096 s, 10.5 GiB | 109 s, 136 MiB | 693 s, 679 MiB |
+| ngspice 47, Sparse | 79 s, 606 MiB | stopped after 1200 s at 34 ns, 3.5 GiB | no result in 1200 s, 14.3 GiB | not tried | 78 s, 61 MiB | 1148 s, 309 MiB |
+| ngspice 47, KLU | | 835 s, 3.5 GiB | no result in 1200 s for 0.1 ns, 14.4 GiB | | | 539 s, 326 MiB |
+| `ohmic check` alone | 0.9 s, 238 MB | 3.1 s, 654 MB | 15 s, 2.2 GB | 84 s, 10.4 GB | | |
+
+The first 8 ns of `gcd` in SKY130 as a flat netlist, 5 runs of each in turn, least time and median: Ohmic 39.7 and 42.5 s with 688 MiB, ngspice with Sparse 421 and 448 s with 3.5 GiB (load average 8 to 18). In turn with KLU, at a load average of 8 to 48:
+Ohmic 37.4 and 59.1 s, ngspice 376 and 474 s.
+Most of this is what ngspice does before the first step: all 56 ns take it 835 s with KLU, so about 8 s for each further nanosecond, against 4 to 5 s in Ohmic.
+
+What grows faster than the circuit:
+
+- **The operating point.** It takes 0.12 s for the counter, 1.1 s for `gcd` and 33 s for `mac`, of which one iteration with twice the digits is 27 s. For `riscv` this iteration did not end in 15 minutes. With a supply
+  that rises from zero, but without `uic`, a factorisation there takes 42 to 76 s, as pivots off the diagonal fill the matrix. With `uic` there is no operating point.
+- **The start with `uic`** searched all transistors by name for each inner node. `riscv` took no step in 6 minutes; now it begins at once. The same holds for transistors in Verilog-A.
+- **Each iteration.** It takes about 1.2 ms for the counter, 9.8 ms for `gcd`, 50 ms for `mac` and 0.8 s for `riscv`: 4 times the cells of `mac` need 15 times as long. The factors grow from 0.72 to 7.9 million entries, 11 times.
+  Factoring and solving take 71 % of the time of `riscv`, on one thread, so more threads help little.
+
+What grows in proportion: memory, about 1.9 MB for each cell of SKY130, most of it for the netlist and the transistors and hardly any for the wires.
+
+The two columns for IHP are from before [transistors in Verilog-A became faster](#the-same-counter-in-ihp-sg13g2). The 38 ns of `gcd` again after that, each program on a fast core of its own at a load average of 7 to 20, single runs:
+Ohmic 132 s and in a second run 108 s with 589 MiB, ngspice 544 s with Sparse and 309 MiB, and 323 s with KLU and 325 MiB. So Ohmic takes about a third of the time of ngspice, and twice its memory.
 
 ## Parasitics of a layout
 
@@ -541,6 +607,6 @@ Tried and dropped: inlining the MOS equations by force. It ran 4 % fewer instruc
    a share.
 4. **Linear transients**, 1.1 to 1.7 times RustSpice's time. The rest is spread over reading the netlist,
    solving, storing results and the report.
-5. **Memory:** results could go to the file while the simulation runs, when no measurement or Fourier
-   analysis needs them. This was not done, so a long transient analysis takes 8 bytes for each value that `.save` names.
+5. **Memory:** sweeps and scripts still keep the values of an analysis until it ends, 8 bytes for each value that `.save` names. Single runs
+   [no longer do](#long-runs-and-equal-transistors).
 6. **Step control of logic and ring oscillators**, where RustSpice reaches an error in less time.

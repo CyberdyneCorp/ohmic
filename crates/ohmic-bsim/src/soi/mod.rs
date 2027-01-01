@@ -12,10 +12,11 @@ use ohmic_base::SimResult;
 use ohmic_device::{BuildWarning, DeviceBatch, ElementSpec, Layout, ModelCard, Options};
 use ohmic_models::kit::{Reader, Shared, device_error, push, required_card};
 
-use crate::common::{Notes, Told, note_card};
+use crate::common::{Alike, Notes, Told, note_card};
 use crate::names::instance_names;
 use crate::version::Soi;
 use device::Transistor;
+use instance::Instance;
 use law::Law;
 
 /// Collects the transistors on an insulator of a circuit.
@@ -64,13 +65,19 @@ fn first_unknown<'a>(spec: &'a ElementSpec, card: &ModelCard) -> Option<&'a str>
 /// The transistors with the model `L`.
 struct Group<L: Law> {
     cards: Shared<L::Card>,
+    alike: Alike<Instance, L>,
     told: Told,
     transistors: Vec<Transistor<L>>,
 }
 
 impl<L: Law> Default for Group<L> {
     fn default() -> Self {
-        Self { cards: Shared::default(), told: Told::default(), transistors: Vec::new() }
+        Self {
+            cards: Shared::default(),
+            alike: Alike::default(),
+            told: Told::default(),
+            transistors: Vec::new(),
+        }
     }
 }
 
@@ -93,7 +100,8 @@ impl<L: Law> Group<L> {
             L::read(&spec.name, card)
         })?;
         let mut notes = Notes::default();
-        let transistor = Transistor::new(spec, card, options, layout, &mut notes)?;
+        let common = (&mut self.alike, &mut notes);
+        let transistor = Transistor::new(spec, card, options, layout, common)?;
         if is_new {
             let mut reader = Reader::model(&spec.name, source);
             L::parse(&mut reader, source)?;

@@ -106,6 +106,43 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 `RawWriter` goes back to the head of the file at the end, to write the number of rows. It therefore needs a file or something else that can
 `Seek`; a network connection cannot. After a simulation that failed, `finish` leaves a file that can be read, with the rows up to that point.
 
+`Session::run_point_into` does the same for all analyses of a netlist, as `ohmic run -o` does: your sink gets every row, and the outcome has the messages and the results of `.meas` and `.four`, whose columns are
+all that stays in memory. Around your sink, `SelectSink` lets only the columns through that `.save`, `.print` and `.plot` name:
+
+```rust
+use ohmic_base::CancelToken;
+use ohmic_results::CsvWriter;
+use ohmic_session::{BatchSettings, SelectSink, Session, Variation};
+
+const NETLIST: &str = "A sine through a filter
+V1 in  0   sin(0 1 1k)
+R1 in  out 1k
+C1 out 0   100n
+.tran 10u 5m
+.save v(out)
+.meas tran top max v(out)
+.end
+";
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let (session, _) = Session::parse("sine.cir".into(), NETLIST.to_owned(), &[]);
+    let session = session.ok_or("the netlist has errors")?;
+
+    let mut csv = Vec::new();
+    let mut rows = SelectSink::new(CsvWriter::new(&mut csv), session.deck().saves.clone());
+    let cancel = CancelToken::default();
+    let settings = BatchSettings::new(&cancel);
+    let outcome = session.run_point_into(&Variation::default(), &settings, &mut rows)?;
+    // The names in `.save` that a table lacks, for each table.
+    let (_, missing) = rows.into_parts();
+    assert!(missing[0].is_empty());
+
+    assert!(outcome.analyses[0].measurements[0].value.is_ok());
+    assert!(csv.starts_with(b"time,v(out)\n"));
+    Ok(())
+}
+```
+
 ## Digital signals
 
 `write_vcd` writes a transient table as a value change dump. The vectors of Verilog modules are in the deck, and

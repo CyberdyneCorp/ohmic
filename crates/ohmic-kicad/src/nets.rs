@@ -44,11 +44,14 @@ impl Forest {
     }
 }
 
-/// The nets, and their pieces: what is still joined if global names join nothing.
+/// The nets, and their pieces: what is still joined if global names join nothing. The wires of a
+/// piece are joined without any names and pins of sheets, and its parts are what each sheet joins.
 #[derive(Default)]
 struct Sets {
     nets: Forest,
     pieces: Forest,
+    parts: Forest,
+    wires: Forest,
 }
 
 impl Sets {
@@ -60,6 +63,8 @@ impl Sets {
         let node = self.len() as Node;
         self.nets.0.push(node);
         self.pieces.0.push(node);
+        self.parts.0.push(node);
+        self.wires.0.push(node);
         node
     }
 
@@ -67,9 +72,22 @@ impl Sets {
         self.nets.root(node)
     }
 
+    /// Joins what one sheet connects.
     fn join(&mut self, first: Node, second: Node) {
+        self.join_sheets(first, second);
+        self.parts.join(first, second);
+    }
+
+    /// Joins what is on two sheets.
+    fn join_sheets(&mut self, first: Node, second: Node) {
         self.nets.join(first, second);
         self.pieces.join(first, second);
+    }
+
+    /// Joins what lines and junctions connect.
+    fn join_drawn(&mut self, first: Node, second: Node) {
+        self.join(first, second);
+        self.wires.join(first, second);
     }
 
     /// Joins a node with a name that all sheets share.
@@ -260,7 +278,7 @@ impl<'s> Layer<'s> {
         };
         for (index, [start, end]) in segments.iter().enumerate() {
             let nodes = [layer.node(*start, sets), layer.node(*end, sets)];
-            sets.join(nodes[0], nodes[1]);
+            sets.join_drawn(nodes[0], nodes[1]);
             if start.y == end.y {
                 layer.level.entry(start.y).or_default().push(index);
             } else if start.x == end.x {
@@ -305,7 +323,7 @@ fn is_on(at: Point, [start, end]: Segment) -> bool {
 fn joined(layer: &mut Layer<'_>, at: Point, nets: &mut Nets) -> Node {
     let node = layer.node(at, &mut nets.sets);
     for line in layer.through(at, &mut nets.work) {
-        nets.sets.join(node, line);
+        nets.sets.join_drawn(node, line);
     }
     node
 }
@@ -479,7 +497,7 @@ impl Nets {
                 }
                 _ => Vec::new(),
             };
-            pairs.into_iter().for_each(|(a, b)| self.sets.join(a, b));
+            pairs.into_iter().for_each(|(a, b)| self.sets.join_sheets(a, b));
         }
     }
 }
@@ -675,7 +693,7 @@ impl Wiring<'_, '_> {
             let strength = if is_shared { Strength::Shared } else { Strength::Label };
             self.note(node, &text, strength, &label.place);
             if let Some(Port::Net(outside)) = port {
-                self.nets.sets.join(name, outside);
+                self.nets.sets.join_sheets(name, outside);
             }
         }
     }
@@ -721,7 +739,7 @@ impl Wiring<'_, '_> {
             for layer in [&self.wires, &self.buses] {
                 let lines = layer.through(*at, &mut self.nets.work);
                 if let Some(node) = layer.points.get(at) {
-                    lines.iter().for_each(|line| self.nets.sets.join(*node, *line));
+                    lines.iter().for_each(|line| self.nets.sets.join_drawn(*node, *line));
                 } else if lines.len() > 1 {
                     self.wired.findings.push((Finding::Junction, place.clone()));
                 }

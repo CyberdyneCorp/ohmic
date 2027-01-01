@@ -6,8 +6,9 @@ use ohmic_results::{
     BALANCE, ENVELOPE, LOAD_PULL, PERIODIC_AC, PERIODIC_NOISE, PERIODIC_TRANSFER, Quantity,
     SHOOTING, STABILITY,
 };
+use ohmic_session::device_name;
 
-use super::stops::Request;
+use super::stops::{Request, is_element};
 use super::{Done, Interpreter};
 use crate::expr::{Window, densities, interpolated, smoothed, transform, transform_at};
 use crate::lexer::words;
@@ -53,14 +54,14 @@ impl Interpreter<'_> {
     pub(super) fn analysis_command(&mut self, keyword: &str, text: &str) -> Option<Done> {
         Some(match keyword {
             "run" if text.is_empty() => {
-                self.prepare_pauses(None);
+                self.prepare(None);
                 let outcome = self.simulator.run_netlist();
                 self.keep(outcome)
             }
             "run" => Err("`run` with a file name is not supported; use `write`".to_owned()),
             "op" | "dc" | "ac" | "tran" | "noise" | "tf" | "sens" | "pz" | "sp" | "disto"
             | "stb" | "pss" | "hb" | "pnoise" | "pac" | "pxf" | "loadpull" | "env" => {
-                self.prepare_pauses(None);
+                self.prepare(None);
                 let outcome = self.simulator.analyze(format!("{keyword} {text}").trim_end());
                 self.keep(outcome)
             }
@@ -113,7 +114,11 @@ impl Interpreter<'_> {
     /// `save v(out) @m1[gm]`: what to keep from the next analyses.
     fn save(&mut self, text: &str) -> Done {
         for name in words(text) {
-            self.ask(Request::Save(stored_name(&name)));
+            let stored = stored_name(&name);
+            if stored.strip_suffix("#branch").is_some_and(|element| !is_element(element)) {
+                self.warn(&format!("`{name}` is not saved: this is not the current of an element"));
+            }
+            self.ask(Request::Save(stored));
         }
         if text.is_empty() { Err("name what to save".to_owned()) } else { Ok(()) }
     }
@@ -141,7 +146,9 @@ impl Interpreter<'_> {
                 }
             } else if name == "all" {
                 kept.extend(0..plot.vectors.len());
-            } else if let Some(at) = plot.position(&name) {
+            } else if let Some(at) =
+                plot.position(&name).or_else(|| plot.position(device_name(&name)))
+            {
                 kept.push(at);
             }
         }

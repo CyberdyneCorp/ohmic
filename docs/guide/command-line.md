@@ -7,6 +7,7 @@
 | `ohmic netlist <schematic>` | Writes the netlist of a [schematic of KiCad](schematics.md#kicad), or with `--nets` its nets and their pins. `-o FILE` names the file |
 | `ohmic sweep <deck>` | Runs over parameter values, corners or random variations |
 | `ohmic verify <specification>` | Checks [limits over corners, values and random samples](specifications.md), and tells the yield |
+| `ohmic optimize <specification>` | [Finds values of parts](optimization.md) that keep the limits of a specification |
 | `ohmic characterize <file>` | Simulates [logic cells](characterization.md) and writes a Liberty file |
 | `ohmic compare-lib <new> <reference>` | Compares two Liberty files [table by table](characterization.md#options) |
 | `ohmic tui [deck]` | Writes and simulates a netlist in the [terminal interface](terminal-interface.md). Without a deck, or if there is no such file, it starts a new one |
@@ -14,7 +15,7 @@
 | `ohmic serve` | Answers simulation requests over HTTP; see [Simulation server](server.md) |
 | `ohmic version` | Prints the version |
 
-`ohmic <command> --help` lists every option. `run`, `check`, `sweep` and `verify` read standard input when the
+`ohmic <command> --help` lists every option. `run`, `check`, `sweep`, `verify` and `optimize` read standard input when the
 file is `-`. `run`, `check` and `sweep` also take a schematic of KiCad, `board.kicad_sch`. Numbers take SPICE suffixes, such as `4.7k`.
 
 ## Options of `run` and `sweep`
@@ -109,6 +110,10 @@ standard error is a terminal. Colour is used only there too, and not when `NO_CO
 `.save`, `.print` and `.plot` choose the columns. With `-o` the text report is still printed. An
 output file is replaced without asking, but never when it is the netlist itself.
 
+`ohmic run -o` writes CSV and raw files while the analysis runs, so a long one needs little memory. In memory stay only the columns
+that `.meas` and `.four` read. Whole tables are kept for VCD and Touchstone files, for the points of `.step` and `ohmic sweep`, on a GPU, in scripts, and if the
+output is not an ordinary file, such as a pipe. The number of points at the head of a raw file is 0 until the analysis ends.
+
 The JSON object has the members `deck`, `title`, `diagnostics`, `warnings`, `status` and `points`. `status` is
 `ok`, `failed`, `invalid` or `interrupted`. When the netlist is invalid, `title` is left out and `points` is
 empty. `diagnostics` are about the netlist, `warnings` about the results: each has a `message`, a `severity` and the first `point`
@@ -164,11 +169,12 @@ code is 1.
 | 0 | Success |
 | 1 | An analysis or a command of a script failed, a [test bench](systemverilog.md#assertions-and-messages) found an error, results could not be written, or `--strict` met a warning while running |
 | 2 | Wrong options, or errors in the netlist (with `--strict` also warnings) |
-| 3 | `ohmic verify`: a [limit](specifications.md#options-of-the-command) is missed, or it is not clear whether the yield is high enough. `ohmic compare-lib`: the files differ |
+| 3 | `ohmic verify`: a [limit](specifications.md#options-of-the-command) is missed, or it is not clear whether the yield is high enough. `ohmic optimize`: no values were found that keep [every limit](optimization.md#options-of-the-command). `ohmic compare-lib`: the files differ |
 | 130 | Interrupted |
 
 `quit` in a script can set any other code.
 
 When one analysis or one point of a sweep fails, the others still run and the code is 1. Rows
 computed before a failure are kept in the output. Ctrl+C stops the
-simulation and keeps the rows computed so far; a second Ctrl+C ends the program at once.
+simulation and keeps the rows computed so far; a second Ctrl+C ends the program at once. That, and a disk that gets full, can leave a raw file
+with rows but 0 points at its head.

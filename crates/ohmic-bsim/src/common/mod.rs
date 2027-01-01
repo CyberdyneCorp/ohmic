@@ -1,5 +1,6 @@
 //! What BSIM3 and BSIM4 share.
 
+mod alike;
 mod charge;
 mod gate;
 mod maths;
@@ -8,6 +9,9 @@ mod saturation;
 mod scaled;
 mod table;
 
+pub(crate) use alike::Alike;
+#[cfg(test)]
+pub(crate) use alike::tests::transistors;
 pub(crate) use charge::{
     Charges, LightlyDoped, Partition, Regions, SMOOTHNESS, depletion, inversion,
 };

@@ -502,7 +502,7 @@ A library that you pass on contains models from others, whose [notices](https://
 
 ## What is missing
 
-- Specifications with limits (`verify`), value change dumps and the vectors of Verilog modules, which the Python package has.
+- Specifications with limits (`verify`, `optimize`), value change dumps and the vectors of Verilog modules, which the Python package has.
 - Rows while they are computed, results that do not fit into memory, files with results, and the GPU. The [program](../guide/command-line.md) has them.
 - Compiled packages, a test on Windows, and one of the static library on macOS.
 - A library in place of `libngspice`. The functions here have other names and another order of calls, so KiCad and other programs made for ngspice cannot use it.

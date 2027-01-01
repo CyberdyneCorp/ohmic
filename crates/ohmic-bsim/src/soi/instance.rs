@@ -47,7 +47,7 @@ pub(super) struct Choices {
 }
 
 /// The parameters of an element.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Instance {
     pub(super) channel: Channel,
     /// Number of fingers: `nf`.

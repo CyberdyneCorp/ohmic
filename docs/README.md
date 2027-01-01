@@ -56,7 +56,7 @@ A block that starts with ` ```verilog file=diode.va ` or ` ```spice file=parts.l
 On the page about [specifications](guide/specifications.md), ` ```text file=name.spec ` is a specification, and ` ```text ` below it is all that `ohmic verify` prints for it.
 `just test` compares them.
 
-On the page about [characterizing cells](guide/characterization.md), `just test` runs the commands `ohmic ...` of each ` ```sh ` block. The ` ```text ` block below it is all that they print.
+On the pages about [characterizing cells](guide/characterization.md) and [finding values](guide/optimization.md), `just test` runs the commands `ohmic ...` of each ` ```sh ` block. The ` ```text ` block below it is all that they print.
 
 ## Numbers
 

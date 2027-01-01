@@ -168,6 +168,13 @@ pub struct TableInfo {
 }
 
 impl TableInfo {
+    /// The same for a table with other columns.
+    #[must_use]
+    pub fn with_variables(&self, variables: Vec<Variable>) -> Self {
+        let Self { analysis, title, complex, .. } = self;
+        Self { analysis, title: title.clone(), complex: *complex, variables }
+    }
+
     /// Whether the first column is the scale the others depend on. Operating
     /// points, transfer functions, poles and zeros, integrated noise,
     /// sensitivities at DC, the margins of a loop, and what summarises a periodic state, its noise or a load-pull, are single points without one.

@@ -3,6 +3,8 @@
 //! Derived from `b4ld.c`, `b4acld.c` and `b4noi.c` of BSIM4 4.8.3 of the UC
 //! Berkeley BSIM Research Group, and changed; see `NOTICE.md`.
 
+use std::sync::Arc;
+
 use ohmic_base::{SimResult, Unknown};
 use ohmic_device::{
     DeviceModel, ElementSpec, EvalContext, InducedNoise, Layout, NoiseSource, Options, Record,
@@ -17,7 +19,8 @@ use super::laws::{Currents, Laws};
 use super::nodes::{GateNodes, LateCharge, LateSignal, Nodes, Outer, Shape, with_first};
 use super::noise::ThermalNoise;
 use crate::common::{
-    Adjustable, BULK, DRAIN, GATE, Mode, Notes, Partition, bulk_voltages, from_bulk, from_drain,
+    Adjustable, Alike, BULK, DRAIN, GATE, Mode, Notes, Partition, bulk_voltages, from_bulk,
+    from_drain,
 };
 use crate::version::Bsim4;
 
@@ -38,8 +41,9 @@ pub(super) struct Transistor {
     pub(super) name: String,
     pub(super) card: Written<Card>,
     pub(super) release: Bsim4,
-    pub(super) instance: Instance,
-    pub(super) laws: Laws,
+    /// These two are shared with transistors that are equal.
+    pub(super) instance: Arc<Instance>,
+    pub(super) laws: Arc<Laws>,
     pub(super) nodes: Nodes,
     pub(super) shape: Shape,
 }
@@ -53,10 +57,13 @@ impl Transistor {
         mut instance: Instance,
         options: &Options,
         layout: &mut dyn Layout,
-        notes: &mut Notes,
+        (alike, notes): (&mut Alike<Instance, Laws>, &mut Notes),
     ) -> SimResult<Self> {
         instance.temperature.update(&spec.name, options)?;
-        let laws = Self::laws(&spec.name, &card, &instance, notes)?;
+        let size = [instance.channel.length, instance.channel.width];
+        let make =
+            |instance: &Instance, notes: &mut Notes| Self::laws(&spec.name, &card, instance, notes);
+        let (instance, laws) = alike.get(&*card, size, instance, notes, make)?;
         let shape = Shape::of(&card, &instance, &laws.diffusions, [options.with_noise; 2]);
         Ok(Self {
             name: spec.name.clone(),
@@ -75,7 +82,8 @@ impl Transistor {
     }
 
     fn refresh(&mut self) -> SimResult<()> {
-        self.laws = Self::laws(&self.name, &self.card, &self.instance, &mut Notes::default())?;
+        let laws = Self::laws(&self.name, &self.card, &self.instance, &mut Notes::default())?;
+        self.laws = Arc::new(laws);
         Ok(())
     }
 
@@ -393,7 +401,12 @@ impl DeviceModel for Transistor {
     }
 
     fn set_temperature(&mut self, options: &Options) -> SimResult<()> {
-        self.instance.temperature.update(&self.name, options)?;
+        let mut instance = *self.instance;
+        instance.temperature.update(&self.name, options)?;
+        if instance == *self.instance {
+            return Ok(());
+        }
+        self.instance = Arc::new(instance);
         self.refresh()
     }
 
@@ -464,7 +477,7 @@ impl DeviceModel for Transistor {
     fn set_parameter(&mut self, name: &str, value: f64) -> SimResult<bool> {
         let mut next = self.clone();
         let release = self.release;
-        if !next.instance.set(&self.name, name, value)?
+        if !Arc::make_mut(&mut next.instance).set(&self.name, name, value)?
             && !next.card.change(name, value, |card| Card::read(&self.name, card, release))?
         {
             return Ok(false);
@@ -541,5 +554,33 @@ impl Transistor {
                 list.white("thermal_rg", *ends, heat * electrode * share * share);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::bsim4::Builder;
+    use crate::common::transistors;
+    use crate::version::Bsim4;
+
+    #[test]
+    fn equal_transistors_share_their_laws() {
+        let (mut layout, specs) = transistors(54.0);
+        let (mut builder, options) = (Builder::default(), Options::default());
+        for spec in &specs {
+            builder.add(spec, Bsim4::V4_8, &options, &mut layout, &mut Vec::new()).unwrap();
+        }
+        let mut all = builder.devices;
+        for one in &mut all {
+            // As a batch does, which knows the temperature last.
+            one.set_temperature(&options).unwrap();
+        }
+        let is_same = |a: usize, b: usize| Arc::ptr_eq(&all[a].laws, &all[b].laws);
+        assert_eq!([is_same(0, 1), is_same(0, 2)], [true, false]);
+        assert!(all[0].set_parameter("w", 3e-6).unwrap());
+        assert_eq!([all[0].instance.channel.width, all[1].instance.channel.width], [3e-6, 1e-6]);
+        // Kilobytes if every transistor has laws of its own.
+        assert!(size_of::<Transistor>() <= 700);
     }
 }

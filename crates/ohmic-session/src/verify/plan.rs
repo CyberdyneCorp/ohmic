@@ -3,9 +3,10 @@
 use ohmic_base::{Diagnostic, SimResult, Span};
 use ohmic_syntax::settings::{Setting, UNKNOWN_NAME};
 
-use super::file::{Document, Filter, Limit};
+use super::file::{Document, Filter, Limit, Wanted};
 use super::limit::Bounds;
 use crate::measures::statement_of;
+use crate::optimize::{Objective, Variable};
 use crate::{Session, Variation, grid, product};
 
 /// One combination of a corner and values of parameters.
@@ -39,7 +40,7 @@ pub(super) fn conditions(document: &Document, session: &Session) -> SimResult<Ve
         let corners = document.corners.iter().flat_map(|corner| &corner.parameters);
         let mut names =
             corners.map(|value| &value.name).chain(document.axes.iter().map(|a| &a.name));
-        names.any(|given| given == name)
+        names.any(|given| given == name) || document.variables.iter().any(|v| v.name == name)
     };
     let axes: Vec<_> = document.axes.iter().map(|a| (a.name.clone(), a.value.clone())).collect();
     let mut points = product(&grid(&axes)?, &session.step_points_except(is_given)?)?;
@@ -59,8 +60,12 @@ pub(super) fn conditions(document: &Document, session: &Session) -> SimResult<Ve
 }
 
 /// Finds names of parameters and sections that the netlist does not have, and parameters that
-/// both a corner and `.condition` give.
-pub(super) fn check_names(document: &Document, session: &Session) -> Vec<Diagnostic> {
+/// both a corner and `.condition` give, or one of them and the user in `parameters`.
+pub(super) fn check_names(
+    document: &Document,
+    session: &Session,
+    parameters: &[(String, f64)],
+) -> Vec<Diagnostic> {
     let mut problems = Vec::new();
     let mut report = |message: String, span| {
         problems.push(Diagnostic::error(UNKNOWN_NAME, message, span));
@@ -70,6 +75,8 @@ pub(super) fn check_names(document: &Document, session: &Session) -> Vec<Diagnos
     for (name, span) in axes.chain(corners.clone().map(|value| (&value.name, value.span))) {
         if !session.has_parameter(name) {
             report(format!("the netlist has no parameter `{name}`"), span);
+        } else if parameters.iter().any(|(given, _)| given == name) {
+            report(format!("`{name}` has another value from outside of the specification"), span);
         }
     }
     for value in corners {
@@ -86,6 +93,54 @@ pub(super) fn check_names(document: &Document, session: &Session) -> Vec<Diagnos
         }
     }
     problems
+}
+
+/// Finds what each variable changes in the netlist.
+pub(super) fn variables(
+    document: &Document,
+    session: &Session,
+    warnings: &mut Vec<Diagnostic>,
+) -> (Vec<Variable>, Vec<Diagnostic>) {
+    let corners = document.corners.iter().flat_map(|corner| &corner.parameters);
+    let given: Vec<&String> =
+        document.axes.iter().map(|axis| &axis.name).chain(corners.map(|v| &v.name)).collect();
+    let (mut variables, mut problems) = (Vec::new(), Vec::new());
+    for variable in &document.variables {
+        let found = if given.contains(&&variable.name) {
+            Err(format!("`{}` has values in the conditions too", variable.name))
+        } else {
+            variable.resolve(session, warnings)
+        };
+        match found {
+            Ok(found) => variables.push(found),
+            Err(message) => {
+                problems.push(Diagnostic::error(UNKNOWN_NAME, message, variable.span));
+            }
+        }
+    }
+    (variables, problems)
+}
+
+/// Finds out where the measurement that should be small or large counts.
+pub(super) fn objective(
+    document: &Document,
+    session: &Session,
+    conditions: &[Condition],
+    problems: &mut Vec<Diagnostic>,
+) -> Option<Objective> {
+    let Wanted { is_largest, subject } = document.objective.as_ref()?;
+    match (Plan { session, conditions }).places(subject) {
+        Ok(conditions) => Some(Objective {
+            measurement: subject.name.clone(),
+            is_largest: *is_largest,
+            unit: subject.unit.clone(),
+            conditions,
+        }),
+        Err(problem) => {
+            problems.push(*problem);
+            None
+        }
+    }
 }
 
 /// Finds out where each limit applies. One that applies nowhere is an error.

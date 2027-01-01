@@ -491,3 +491,31 @@ fn nodes_with_empty_capacitors_only_are_held() {
     let text = "V1 a 0 1\nC1 a b 0\nB1 c 0 V=v(b)\nR1 c 0 1\n.print tran v(b)\n.tran 1n 1n";
     assert_eq!(warnings(text).len(), 1);
 }
+
+/// ngspice has 0 for these in `.ac`. The quantities of a diode are what it has, too.
+#[test]
+fn a_value_at_rest_is_no_small_signal() {
+    let found = |statements: &str| {
+        let elements = "V1 a 0 dc 1 ac 1\nR1 a b 1k\nC1 b 0 1n\nD1 b 0 dm\n.model dm d";
+        let text = format!("title\n{elements}\n{statements}\n");
+        let loaded = load(PathBuf::from("x.cir"), text.clone(), &[]);
+        assert!(loaded.deck.is_some(), "{statements}: {:?}", loaded.diagnostics);
+        let marked = |span: Span| text[span.start as usize..span.end as usize].to_owned();
+        loaded.diagnostics.iter().map(|one| (one.code, marked(one.span))).collect::<Vec<_>>()
+    };
+    let warned = |marked: &str| vec![("W0710", marked.to_owned())];
+    assert_eq!(found(".ac lin 1 1 1\n.save v(b) @r1[i] @c1[v]"), warned("@r1[i]"));
+    assert_eq!(found(".ac lin 1 1 1\n.print ac @v1[p]"), warned("@v1[p]"));
+    assert_eq!(found(".noise v(b) v1 lin 1 1 1\n.save @r1[i]"), warned("@r1[i]"));
+    assert_eq!(found(".disto lin 1 1 1\n.save @c1[q]"), warned("@c1[q]"));
+    // Each analysis counts, not only the first one.
+    let both = ".ac lin 1 1 1\n.noise v(b) v1 lin 1 1 1\n.print ac v(b)\n.print noise @r1[i]";
+    assert_eq!(found(both), warned("@r1[i]"));
+    let right = [
+        ".ac lin 1 1 1\n.save @d1[id] @r1[r] i(r1)",
+        ".ac lin 1 1 1\n.option savecurrents",
+        ".tran 1 2\n.save @r1[i]",
+        ".ac lin 1 1 1\n.tran 1 2\n.print tran @r1[i]",
+    ];
+    right.into_iter().for_each(|statements| assert_eq!(found(statements), [], "{statements}"));
+}

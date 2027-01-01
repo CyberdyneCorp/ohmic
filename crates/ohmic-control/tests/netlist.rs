@@ -865,6 +865,61 @@ delete 1";
     assert_eq!(report.errors, 1);
 }
 
+/// ngspice 47 leaves the current out without a message. Here it is measured, as `.save i(r1)` does.
+#[test]
+fn a_script_saves_the_current_through_any_element() {
+    let circuit = format!("{PULSE}X1 out 0 load\n.subckt load a b\nR1 a b 1k\n.ends\n");
+    let script = "set numdgt=3
+save i(r1) i(r.x1.r1)
+op
+print i(r1) i(x1.r1)
+ac lin 1 1 1
+print mag(i(r1))
+delete all
+op
+print i(r1)";
+    let (_, shown) = run(&circuit, script);
+    assert_eq!(shown.warnings, Vec::<String>::new());
+    let expected = "i(r1) = 5.000e-04\ni(x1.r1) = 5.000e-04\nmag(i(r1)) = 5.000e-04\n";
+    assert_eq!(shown.out, expected);
+    // Without the request, there is none.
+    assert_eq!(shown.errors.len(), 1, "{:?}", shown.errors);
+    // One that is not there is named once.
+    let (report, shown) = run(&circuit, "save i(r9) v(out)\nop\nop\nprint out");
+    assert_eq!(report.errors, 0, "{:?}", shown.errors);
+    assert_eq!(shown.warnings.len(), 1, "{:?}", shown.warnings);
+    assert!(shown.warnings[0].contains("r9"), "{:?}", shown.warnings);
+    // Names can have most characters, as in a netlist.
+    let circuit = format!("{PULSE}R/2 out 0 1k\nR~3|a out 0 1k\n");
+    let (_, shown) = run(&circuit, "save i(r/2) i(r~3|a)\nop\ndisplay");
+    assert_eq!((&shown.errors, &shown.warnings), (&vec![], &vec![]));
+    assert!(shown.out.contains("r/2#branch"), "{}", shown.out);
+    let (_, shown) = run(PULSE, "save i(r1,out) i(r1=x) v(out)\nop\nprint out");
+    assert_eq!((shown.errors.len(), shown.warnings.len()), (0, 2), "{:?}", shown.warnings);
+}
+
+/// What waits goes on with the currents that it began with, also in another script.
+#[test]
+fn saved_currents_outlast_a_pause() {
+    let folder = std::env::temp_dir().join(format!("ohmic-currents-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("circuit.cir"), format!("{PULSE}.end\n")).unwrap();
+    let place = folder.display();
+    let first = format!(
+        "cd {place}\nsave i(r1)\nstop after 5\ntran 0.1u 5u\nsnsave a.snap\n\
+         save i(c1)\ndelete 2\nresume\nprint i(r1)[length(time)-1]"
+    );
+    let (_, shown) = run(PULSE, &first);
+    assert_eq!((&shown.errors, &shown.warnings), (&vec![], &vec![]));
+    let second = format!(
+        "cd {place}\nsave i(r1)\nsnload circuit.cir a.snap\nresume\nprint i(r1)[length(time)-1]"
+    );
+    let (_, again) = run(PULSE, &second);
+    assert_eq!((&again.errors, &again.warnings), (&vec![], &vec![]));
+    assert_eq!(shown.out, again.out);
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
 /// A step of nothing but time gives what the analysis gives without a pause.
 #[test]
 fn a_pause_changes_nothing_by_itself() {
