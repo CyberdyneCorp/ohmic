@@ -50,6 +50,8 @@ IMAGE = "openroad/orfs:26Q4-928-ge6d1da77a"
 FLOW = "/OpenROAD-flow-scripts/flow"
 SCRIPTS = Path(__file__).parent / "openroad"
 EDGE, LOAD = 0.05e-9, 10e-15  # as in constraint.sdc
+# macOS refuses a bound for the address space, and its `time` has no format.
+LINUX = sys.platform == "linux"
 MEMORY = 20 << 30  # for each simulation
 
 
@@ -316,18 +318,20 @@ def limited(command, folder, minutes, jobs=1):
     before, began = resource.getrusage(resource.RUSAGE_CHILDREN), monotonic()
 
     def limit():
-        resource.setrlimit(resource.RLIMIT_AS, (MEMORY, MEMORY))
+        if LINUX:
+            resource.setrlimit(resource.RLIMIT_AS, (MEMORY, MEMORY))
         resource.setrlimit(resource.RLIMIT_CPU, (60 * minutes * jobs, 60 * minutes * jobs))
 
     # `time` tells the memory of this program; `getrusage` has only the largest of all so far.
-    timed = ["/usr/bin/time", "-f", "peak memory %M kB", *command]
+    timed = ["/usr/bin/time", "-f", "peak memory %M kB", *command] if LINUX else command
     done = subprocess.run(timed, cwd=folder, capture_output=True, text=True, errors="replace", preexec_fn=limit)
     after = resource.getrusage(resource.RUSAGE_CHILDREN)
     seconds = after.ru_utime + after.ru_stime - before.ru_utime - before.ru_stime
     peak = re.search(r"peak memory (\d+) kB", done.stderr)
     load = os.getloadavg()[0]
     wall = f", {monotonic() - began:.1f} s on {jobs} cores" if jobs > 1 else ""
-    return done, f"{seconds:.1f} s of processor time{wall}, {int(peak[1]) / 1024:.0f} MiB, load average {load:.1f}"
+    memory = f"{int(peak[1]) / 1024:.0f} MiB" if peak else "memory not measured"
+    return done, f"{seconds:.1f} s of processor time{wall}, {memory}, load average {load:.1f}"
 
 
 def count_points(raw):
