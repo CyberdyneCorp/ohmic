@@ -93,6 +93,8 @@ Programs in Rust that use the crates have to change in some places, see [Changed
 - `ohmic optimize` can end at a good result that is not the best. It has one objective, and the yield cannot be it.
 - `.stb` does not know whether a circuit with delays or more than 200 unknowns is stable. Its margins hold for one path of signals.
 - `.soa` judges each pulse alone, and not the body diode of a power MOSFET. There is no avalanche energy.
+- `ohmic lvs` is a help while you draw, and not the check of a foundry. Nets that only the substrate or a well holds together, pieces that share only a corner and two names on one net are warnings and no
+  mismatches; `--strict` refuses them. The [guide](docs/guide/lvs.md#an-independent-test) says what was not tested. Netlists of `ohmic extract` lack the areas of sources and drains, and are not for measuring delays.
 - KiCad: tried with version 9.0.7, not with 10. IBIS: no `[External Model]`, coupled packages or IBIS-AMI. Liberty: no current source models, noise or variation tables.
 - SOI3 and HiSIM_HV 1.2.4 are left out for their licences. SystemVerilog has no classes, constraints or UVM.
 - Programs and compiled models (`d_process`, `d_cosim`, `osdi`) are not loaded. The interface for C is built from source and was not tried on Windows, and the Python package is not on PyPI.
