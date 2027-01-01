@@ -201,6 +201,22 @@ impl Verification {
         })
     }
 
+    /// The most simulations of [`optimize`](Self::optimize) without a number of your own.
+    #[must_use]
+    pub fn usual_simulations(&self) -> usize {
+        TRIALS_PER_VARIABLE * (self.variables.len() + 1) * self.needed_conditions().len()
+    }
+
+    /// The conditions where a limit or the objective counts, in ascending order.
+    fn needed_conditions(&self) -> Vec<usize> {
+        let is_needed = |at: &usize| {
+            let objective = self.objective.iter().map(|objective| &objective.conditions);
+            let mut lists = self.requirements.iter().map(|l| &l.conditions).chain(objective);
+            lists.any(|conditions| conditions.binary_search(at).is_ok())
+        };
+        (0..self.conditions.len()).filter(is_needed).collect()
+    }
+
     /// The netlist with these values of the variables.
     #[must_use]
     pub fn variation(&self, values: &[f64]) -> Variation {
@@ -257,15 +273,9 @@ impl<'a> Plan<'a> {
                 "the specification has no `.variable`, so nothing may change".to_owned(),
             );
         }
-        let is_needed = |at: &usize| {
-            let objective = verification.objective.iter().map(|objective| &objective.conditions);
-            let mut lists =
-                verification.requirements.iter().map(|l| &l.conditions).chain(objective);
-            lists.any(|conditions| conditions.binary_search(at).is_ok())
-        };
-        let conditions: Vec<usize> = (0..verification.conditions.len()).filter(is_needed).collect();
-        let usual = TRIALS_PER_VARIABLE * (verification.variables.len() + 1);
-        let trials = settings.simulations.map_or(usual, |most| most / conditions.len().max(1));
+        let conditions = verification.needed_conditions();
+        let most = settings.simulations.unwrap_or_else(|| verification.usual_simulations());
+        let trials = most / conditions.len().max(1);
         if trials == 0 {
             return request(format!(
                 "one set of values needs {} simulations, one for each condition",

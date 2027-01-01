@@ -70,6 +70,7 @@ pub struct Specification {
     text: String,
     document: Document,
     netlist: PathBuf,
+    parameters: Vec<(String, f64)>,
 }
 
 impl Specification {
@@ -88,7 +89,7 @@ impl Specification {
         }
         let folder = path.parent().unwrap_or(Path::new(""));
         let netlist = folder.join(document.netlist.as_ref().map_or("", |file| &file.path));
-        Ok(Self { path, text, document, netlist })
+        Ok(Self { path, text, document, netlist, parameters: Vec::new() })
     }
 
     /// The path of the netlist.
@@ -108,13 +109,19 @@ impl Specification {
         self.document.sampling = sampling;
     }
 
+    /// Takes other values for top-level parameters of the netlist, by their names in lower case.
+    /// Loading refuses those that the specification changes itself.
+    pub fn set_parameters(&mut self, parameters: Vec<(String, f64)>) {
+        self.parameters = parameters;
+    }
+
     /// Reads and compiles the netlist, and checks every name of the specification against it.
     /// There is no verification if that finds an error.
     ///
     /// The dialect in `context` goes before the one in the specification.
     #[must_use]
     pub fn load(self, context: LoadContext) -> (Option<Verification>, Messages) {
-        let Self { path, text, document, netlist } = self;
+        let Self { path, text, document, netlist, parameters } = self;
         let mut messages = Messages::new(path, text.clone(), Vec::new());
         let text_of_netlist = match read_netlist(&netlist, &context) {
             Ok(text) => text,
@@ -127,7 +134,7 @@ impl Specification {
         let statements = document.measures.iter().map(|card| card.text().to_owned()).collect();
         let changes = Changes { statements, ..Changes::default() };
         let (session, mut loaded) =
-            Session::parse_changed_in(netlist, text_of_netlist, &[], &changes, context);
+            Session::parse_changed_in(netlist, text_of_netlist, &parameters, &changes, context);
         if let Some(session) = &session {
             loaded.diagnostics.extend(session.check_measures());
         }
@@ -135,7 +142,7 @@ impl Specification {
         let Some(session) = session.filter(|_| !messages.has_errors()) else {
             return (None, messages);
         };
-        let problems = plan::check_names(&document, &session);
+        let problems = plan::check_names(&document, &session, &parameters);
         if !problems.is_empty() {
             return refuse(messages, problems);
         }

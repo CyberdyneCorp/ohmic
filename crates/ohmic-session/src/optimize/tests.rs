@@ -214,6 +214,19 @@ fn all_combinations_of_a_series_are_tried_if_they_are_few() {
 }
 
 #[test]
+fn a_step_in_a_series_takes_the_other_values_along() {
+    // Each value of the series needs another one beside it, so a step of one alone is never good.
+    let parts = [series("E12", 1.0, 100.0), variable(1.0, 100.0, Scale::Log)];
+    let function =
+        |x: &[f64]| vec![Some((x[0] - 33.0).abs()), Some(x[0] * x[1]), Some(x[0] * x[1])];
+    let goals = [Goal::Smallest, at_least(99.0), at_most(101.0)];
+    for seed in 1..=8 {
+        let found = search(&parts, &goals, 600, seed, &function);
+        assert!(found.score.is_met() && found.values[0] == 33.0, "{seed}: {:?}", found.values);
+    }
+}
+
+#[test]
 fn stopping_keeps_what_was_finished() {
     let variables = cube(2, -5.0, 10.0);
     let mut sets_done = 0;

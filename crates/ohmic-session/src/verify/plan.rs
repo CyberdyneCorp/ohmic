@@ -60,8 +60,12 @@ pub(super) fn conditions(document: &Document, session: &Session) -> SimResult<Ve
 }
 
 /// Finds names of parameters and sections that the netlist does not have, and parameters that
-/// both a corner and `.condition` give.
-pub(super) fn check_names(document: &Document, session: &Session) -> Vec<Diagnostic> {
+/// both a corner and `.condition` give, or one of them and the user in `parameters`.
+pub(super) fn check_names(
+    document: &Document,
+    session: &Session,
+    parameters: &[(String, f64)],
+) -> Vec<Diagnostic> {
     let mut problems = Vec::new();
     let mut report = |message: String, span| {
         problems.push(Diagnostic::error(UNKNOWN_NAME, message, span));
@@ -71,6 +75,8 @@ pub(super) fn check_names(document: &Document, session: &Session) -> Vec<Diagnos
     for (name, span) in axes.chain(corners.clone().map(|value| (&value.name, value.span))) {
         if !session.has_parameter(name) {
             report(format!("the netlist has no parameter `{name}`"), span);
+        } else if parameters.iter().any(|(given, _)| given == name) {
+            report(format!("`{name}` has another value from outside of the specification"), span);
         }
     }
     for value in corners {

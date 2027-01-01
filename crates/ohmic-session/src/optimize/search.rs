@@ -26,6 +26,9 @@ const NARROW: f64 = 0.02;
 /// Half the width of the first local model, as a part of the whole range.
 const FIRST_RADIUS: f64 = 0.2;
 
+/// The same after a step in a series, near a place that is known well.
+const NEXT_RADIUS: f64 = 0.1;
+
 /// The local search ends below this. On a logarithmic scale over two decades it is 0.05 %.
 const LAST_RADIUS: f64 = 1e-4;
 
@@ -223,14 +226,25 @@ impl<'a> Search<'a> {
         Ok(())
     }
 
-    /// The local search around the best place: models in a region that grows with success and
-    /// shrinks without it.
+    /// The local search around the best place, for the values between limits and those of series.
     fn narrow(&mut self) -> Result<(), Halt> {
         // Without results there is nothing to fit.
         if self.trials[self.best].score.missing > 0 {
             return Ok(());
         }
-        let mut radius = FIRST_RADIUS;
+        self.follow_models(FIRST_RADIUS)?;
+        loop {
+            let before = self.score();
+            self.step_through_series()?;
+            if self.free().is_empty() || !self.score().is_clearly_better_than(&before) {
+                return Ok(());
+            }
+            self.follow_models(NEXT_RADIUS)?;
+        }
+    }
+
+    /// Follows models in a region that grows with success and shrinks without it.
+    fn follow_models(&mut self, mut radius: f64) -> Result<(), Halt> {
         while radius > LAST_RADIUS {
             let (before, centre) = (self.score(), self.trials[self.best].place.clone());
             let places = self.proposals(&centre, radius);
@@ -244,7 +258,13 @@ impl<'a> Search<'a> {
                 radius = (2.0 * radius).min(FIRST_RADIUS);
             }
         }
-        self.step_through_series()
+        Ok(())
+    }
+
+    /// The variables that are not of a series.
+    fn free(&self) -> Vec<usize> {
+        let is_free = |at: &usize| self.variables[*at].count().is_none();
+        (0..self.variables.len()).filter(is_free).collect()
     }
 
     /// Places to try within `radius` of the centre.
@@ -308,21 +328,66 @@ impl<'a> Search<'a> {
     }
 
     /// Tries the next values of each series, and of each two at the same time, until none is
-    /// better. Two together matter where only their ratio counts.
+    /// better. Two together matter where only their ratio counts. The other variables stay, or go
+    /// where a model expects the best place for the new value.
     fn step_through_series(&mut self) -> Result<(), Halt> {
         loop {
-            let best = self.best;
+            let (best, before) = (self.best, self.score());
             let single = self.steps_from(&self.trials[best].values, 0);
             let mut sets: Vec<Vec<f64>> = single.iter().map(|(_, values)| values.clone()).collect();
             if single.len() <= MOST_IN_PAIRS {
                 let second = |(at, values): &(usize, Vec<f64>)| self.steps_from(values, at + 1);
                 sets.extend(single.iter().flat_map(second).map(|(_, values)| values));
             }
+            let free = self.free();
+            if !free.is_empty() {
+                let places = self.adapted(&single, &free);
+                self.try_places(&places)?;
+            }
             self.try_values(sets)?;
-            if self.best == best {
+            // With values between limits there may always be a slightly better one.
+            let goes_on = if free.is_empty() {
+                self.best != best
+            } else {
+                self.score().is_clearly_better_than(&before)
+            };
+            if !goes_on {
                 return Ok(());
             }
         }
+    }
+
+    /// For each step in a series the places where models expect the best values of the `free`
+    /// variables.
+    fn adapted(&mut self, steps: &[(usize, Vec<f64>)], free: &[usize]) -> Vec<Vec<f64>> {
+        let centre = &self.trials[self.best].place;
+        let mut random = self.random.clone();
+        let mut places = Vec::new();
+        for (at, values) in steps {
+            let mut target = centre.clone();
+            target[*at] = self.variables[*at].place(values[*at]);
+            let radius = distance(&target, centre).max(NEXT_RADIUS);
+            let known = self.near(centre, radius);
+            let Some(surrogate) = Surrogate::fit(centre, radius, &known) else { continue };
+            let place = |cube: &[f64]| {
+                let mut place = target.clone();
+                for (at, part) in free.iter().zip(cube) {
+                    let shift = 2.0f64.mul_add(*part, -1.0) * radius;
+                    place[*at] = (centre[*at] + shift).clamp(0.0, 1.0);
+                }
+                place
+            };
+            for tighter in [1e-2, 1e-3] {
+                let score = |cube: &[f64]| {
+                    self.goals.score_within(&surrogate.results(&place(cube)), tighter)
+                };
+                let start = vec![0.5; free.len()];
+                let found = minimize(&start, 40 + 12 * free.len(), &mut random, score);
+                places.push(place(&found));
+            }
+        }
+        self.random = random;
+        places
     }
 
     /// One step up and down in the series of each variable from the one at `first` on, with the

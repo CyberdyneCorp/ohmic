@@ -58,3 +58,25 @@ Undecided is not a pass, and has the exit code of a missed limit.
 
 Search for the worst point between the given conditions, importance sampling for very high yields, and tolerances `dev` and `lot` of PSpice models, which the
 compiler of netlists ignores with a warning.
+
+# Finding values: design
+
+`ohmic optimize` looks for values with which a specification passes ([guide](../../docs/guide/optimization.md)). A simulation gives no derivatives of measurements, may fail, and has noise
+in its last digits. So the methods use values alone, and compare them more than they trust them.
+
+| Part | Method |
+| --- | --- |
+| First places, and those without a model | Latin hypercube: McKay, Beckman and Conover, Technometrics 21, 1979 |
+| Whole range | Differential evolution: Storn and Price, J. Global Optimization 11, 1997, with `current-to-pbest` of JADE: Zhang and Sanderson, IEEE Trans. Evolutionary Computation 13, 2009 |
+| Comparing two sets | Rules of Deb, Computer Methods in Applied Mechanics and Engineering 186, 2000. Fewer missing results come first, then a smaller sum of misses, then the objective |
+| Near the best set | Cubic radial basis functions with a polynomial, a model for each result, in a trust region: ORBIT (Wild, Regis and Shoemaker, SIAM J. Scientific Computing 30, 2008) and CONORBIT (Regis and Wild, Optimization Methods and Software 32, 2017) |
+
+These are implementations from the papers, and simpler in places: differential evolution also finds the best place on a model, and the trust region shrinks without a test of how good the model was.
+
+- **Values.** Each variable is a place from 0 to 1. A place becomes a value before the simulation: the nearest of a series, or a number of six digits that a netlist can hold. Models see the place of that
+  value. So rounding is a part of the search, and the printed result is a set that was simulated.
+- **Series.** A step of one value often breaks a limit that the others could repair. So each step is also tried with the others where a model expects them. If all variables have series and the
+  combinations fit into the number of sets, all are tried.
+- **Conditions.** Every limit under every condition is a result of its own, with its own model. The objective is the worst one.
+- **Threads.** Sets are made in groups whose size depends on the number of variables only, and random numbers are drawn between the groups. So a seed gives the same answer for any number of threads.
+- **Left out.** The yield as a goal, several objectives, and the continuation of an interrupted search.
