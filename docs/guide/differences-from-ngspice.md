@@ -60,6 +60,7 @@ These are errors that name the statement, unless noted.
 | `agauss` or `gauss` with a negative `sigma` | The nominal value | Error |
 | `.option autostop` with a window such as `max v(a) from=1u to=3u`, or with `rise=last` | Goes on to the stop time for the window, and stops at the first event for `last` | Stops after the window, and goes on to the stop time for `last` |
 | `.option autostop` without `.meas` | Stops after two points | Has no effect |
+| `pd_max` of a power MOSFET with `.option warn=1` | Also counts what charges its capacitances: 87 W at an edge at which 45 W turn into heat | The power that turns into heat |
 | `.option warn=1` with parallel diodes, or `rth0` in a diode | Compares the current of all diodes with the rating of one; the power is shown as `inf` | Each diode has its share, and the power is a number |
 | `.probe p(x1)` of a subcircuit some of whose current goes to ground inside | Measures the voltages from their mean, which is wrong when the currents do not add up to zero | Measures them from ground |
 | `altermod dm file = name` | Leaves the first parameter of the card out | Takes all |
@@ -458,6 +459,7 @@ One structure that snaps back at 3 V has a state in ngspice and "no convergence"
 - Quantities of devices such as `@m1[ig]` in `.ac`: Ohmic has their value at the operating point. In ngspice many of those from `savecurrents` are 0 there, some have the value of
   another one, and `@m1[gm]` got an imaginary part of 2e-5 that is a current. `@r1[i]` and the like, for which ngspice writes 0 in `.ac`, get a warning.
 - `save i(r1)` in a script measures the current through any element, as `.save i(r1)` does. ngspice leaves it out without a message.
+- [`.losses`, `.ratings` and `.soa`](losses.md) have no counterpart in ngspice, which has only the messages of `.option warn=1`.
 - `/gnd` is ground in a [netlist of KiCad](schematics.md#kicad), whose first line is `.title`. ngspice needs `set ngbehavior=ki` for it.
 - [Schematics of KiCad](schematics.md#kicad) run without an export. ngspice reads only the netlist that KiCad writes, and KiCad has ngspice built in.
 - [Pins of chips from IBIS files](ibis.md) and pairs of them, `B` with `file=`, have no counterpart in ngspice.

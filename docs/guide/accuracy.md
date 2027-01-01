@@ -38,7 +38,8 @@ The defaults are those of ngspice, which has no `moscharge` and no `dialect`. Ot
 ## Ratings of devices
 
 With `.option warn=1`, the points of `.op`, `.dc` and `.tran` are compared with the ratings that models have, as in chapter 11.5 of the manual of
-ngspice. Each excess is a warning with the device, the value, the rating and the time. The results do not change.
+ngspice. Each excess is a warning with the device, the value, the rating and the time. The results do not change. For a table with the highest use of every rating, a margin and the safe operating area see
+[Losses and safe operating area](losses.md#ratings).
 
 | Model | Ratings |
 |---|---|
@@ -46,11 +47,12 @@ ngspice. Each excess is a warning with the device, the value, the rating and the
 | `d` | `bv_max`, `fv_max` forward, `id_max`, `pd_max`, and `te_max` in degrees Celsius with `thermal` |
 | `npn`, `pnp` | `vbe_max`, `vbc_max`, `vce_max`, `vcs_max`, `ic_max`, `ib_max`, `pd_max`. VBIC also has `bvbe`, `bvbc`, `bvce` and `bvsub`; HICUM only voltages |
 | `nmos`, `pmos` | `vgs_max`, `vgd_max`, `vgb_max`, `vds_max`, `vbs_max`, `vbd_max` |
-| `vdmos` | `vgs_max`, `vgd_max`, `vds_max`, `id_max`, `pd_max`, and `vgsr_max` and `vgdr_max` for the reverse direction |
+| `vdmos` | `vgs_max`, `vgd_max`, `vds_max`, `id_max`, `pd_max`, `te_max` with `thermal`, and `vgsr_max` and `vgdr_max` for the reverse direction |
 
 - Voltages are those between the terminals, and count in both directions.
 - Of `m` devices in parallel, each has its share of current and power.
 - With `rth0` and `tnom` in the model, `pd_max` holds up to `tnom` and falls by `1/rth0` watts for each kelvin above it.
+- `pd_max` of `d` and `vdmos` counts the power in the series resistances, too, and that of bipolar transistors does not, except with VBIC.
 - Each rating of each device is reported `maxwarns` times in one analysis. The transient analyses within `.pss` and `.hb` report nothing.
 - Without the option, a model with ratings gives one warning for each, as they then do nothing.
 

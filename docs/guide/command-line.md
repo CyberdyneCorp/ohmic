@@ -164,7 +164,7 @@ code is 1.
 | 0 | Success |
 | 1 | An analysis or a command of a script failed, a [test bench](systemverilog.md#assertions-and-messages) found an error, results could not be written, or `--strict` met a warning while running |
 | 2 | Wrong options, or errors in the netlist (with `--strict` also warnings) |
-| 3 | `ohmic verify`: a [limit](specifications.md#options-of-the-command) is missed, or it is not clear whether the yield is high enough. `ohmic compare-lib`: the files differ |
+| 3 | `ohmic run`: a device uses more of a [rating](losses.md#ratings) than `.ratings` allows. `ohmic verify`: a [limit](specifications.md#options-of-the-command) is missed, or it is not clear whether the yield is high enough. `ohmic compare-lib`: the files differ |
 | 130 | Interrupted |
 
 `quit` in a script can set any other code.

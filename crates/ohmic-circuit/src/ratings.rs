@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use ohmic_base::Unknown;
 use ohmic_device::{
-    Area, Derating, ElementKind, ElementSpec, ModelCard, ParamSet, Rated, Rating, Warmth,
+    Area, Derating, ElementKind, ElementSpec, Leads, ModelCard, ParamSet, Rated, Rating, Warmth,
 };
 
 use crate::CELSIUS;
@@ -144,6 +144,20 @@ impl Finder<'_> {
         Warmth { own: temperature, rise: own("dtemp").unwrap_or(0.0), node }
     }
 
+    /// The resistances whose power a device does not count as its own. In a power MOSFET that
+    /// conducts they have most of it.
+    fn leads(&self, card: &ModelCard) -> Option<Leads> {
+        let ends = |at: [usize; 2]| at.map(|at| self.spec.terminals[at]);
+        match (card.kind.as_str(), self.spec.terminals.len()) {
+            // With a node for its warmth, a diode counts them itself.
+            ("d", 2) => Some(Leads { ends: ends([0, 1]), current: "id", inner: "vd" }),
+            ("vdmosn" | "vdmosp", 3..) => {
+                Some(Leads { ends: ends([0, 2]), current: "id", inner: "vds" })
+            }
+            _ => None,
+        }
+    }
+
     /// The curves of `.soa`.
     fn area(&mut self, card: &ModelCard, areas: &HashMap<String, Arc<Area>>) {
         let found = areas.get(&card.name).zip(area_of(card));
@@ -190,7 +204,8 @@ impl Finder<'_> {
         }
         if has_power && let Some(limit) = self.limit("pd_max") {
             let derating = self.derating();
-            self.add("pd_max", Rated::Power(copies, derating), limit);
+            let quantity = Rated::Power { copies, derating, leads: self.leads(card) };
+            self.add("pd_max", quantity, limit);
         }
     }
 }

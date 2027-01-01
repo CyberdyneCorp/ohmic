@@ -134,6 +134,18 @@ const RESULTS: Row[] = [
     "Mean value, first nine harmonics and total harmonic distortion of the last period of .tran.",
     ".four ${1k} v(${out})",
   ],
+  [
+    "losses",
+    ".losses [from=time] [to=time]",
+    "What every device loses as heat in .op and .tran, with sums of subcircuits and a balance. Read it with .meas losses name find loss(m1).",
+    ".losses",
+  ],
+  [
+    "ratings",
+    ".ratings [derate=share]",
+    "How much of its ratings every device uses at most, and whether it is more than the share. Read it with .meas ratings name find use(m1).",
+    ".ratings derate=${0.8}",
+  ],
   ["save", ".save v(out) i(V1) ...", "Marks these signals as the wanted ones, in every analysis.", ".save v(${out})"],
   [
     "print",
@@ -164,6 +176,12 @@ const DEFINITIONS: Row[] = [
     ".model name type (parameter=value ...)",
     "Defines a device model. Its type fits the element: d, npn, nmos, njf, sw and so on.",
     ".model ${name} ${type}(${})",
+  ],
+  [
+    "soa",
+    ".soa model dc|length volts,amperes volts,amperes ...",
+    "The safe operating area of a diode or transistor, for ever or for a pulse of this length. It counts with .ratings or .option warn=1.",
+    ".soa ${model} dc ${1,30} ${40,0.3}",
   ],
   [
     "subckt macro",

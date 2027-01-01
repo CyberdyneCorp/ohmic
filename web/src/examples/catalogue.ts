@@ -48,6 +48,7 @@ export const EXAMPLE_GROUPS: [ExampleGroup, Entry[]][] = [
       ["hfet_logic.cir", "Two logic stages with heterostructure transistors, whose gates are diodes."],
       ["binned_transistor.cir", "The size of a transistor selects its card among several bins."],
       ["power_switch.cir", "A power MOSFET switches a load and heats itself."],
+      ["hot_swap.cir", "A switch charges the capacitors of a board: what it loses, and whether it stands the pulse."],
       ["hot_bipolar.cir", "A bipolar transistor of the VBIC model, whose current grows as it heats itself."],
       ["varistor.cir", "A model in Verilog-A, in a file of its own: a varistor that stops a surge on the mains."],
       ["pulse_modulator.cir", "A buck converter whose pulses come from a timer and a crossing in a Verilog-A model."],

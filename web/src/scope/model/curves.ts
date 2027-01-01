@@ -170,6 +170,8 @@ const TITLES: Record<string, string> = {
   envharm: "Envelopes of all harmonics",
   envfft: "Spectrum around the carrier",
   envinfo: "Modulated signal, summary",
+  losses: "Losses of devices",
+  ratings: "Use of ratings",
 };
 
 function kindOf(set: WaveformSet): TableKind {

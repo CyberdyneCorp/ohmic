@@ -862,6 +862,7 @@ To compare measurements with limits, also over corners and random circuits, writ
 | `.meas ac g max vdb(out) [from= to=]` | `max min pp avg rms integ max_at min_at` over a range |
 | `.meas tran p param='x*2'` | An expression of earlier measurements and parameters |
 | `.meas noise n param='onoise_total'` | A noise total |
+| `.meas losses h find loss(m1)`, `.meas ratings u find use(m1)` | The [heat of a device](losses.md#losses), and how much of its [ratings](losses.md#ratings) it uses |
 
 `rise`, `fall` and `cross` take a number or `last`. `td=`, `from=` and `to=` limit where to look, in all forms except `at=` and `param=`. In place of
 the level can stand another signal: `when v(a)=v(b)`. `trig at=0` starts at a given time. Averages weigh each interval by its length. The

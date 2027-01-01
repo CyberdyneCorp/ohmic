@@ -48,7 +48,14 @@ pub enum Rated {
     /// A current that the device reports by this name, over this many devices in parallel.
     Current(&'static str, f64),
     /// The power that turns into heat, over this many devices in parallel.
-    Power(f64, Option<Derating>),
+    Power {
+        /// How many devices in parallel share it.
+        copies: f64,
+        /// How it falls with the temperature.
+        derating: Option<Derating>,
+        /// The resistances between terminals and device, which its own power leaves out.
+        leads: Option<Leads>,
+    },
     /// The temperature, whose limit is in degrees Celsius.
     Temperature(Warmth),
     /// The voltage between two terminals together with a current.
@@ -64,6 +71,18 @@ pub enum Rated {
         /// The curves.
         area: Arc<Area>,
     },
+}
+
+/// The resistances in series with a device. Their power is that of a current with the voltage
+/// between two terminals, but for the part across the inner device.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Leads {
+    /// The terminals.
+    pub ends: [Unknown; 2],
+    /// The current, as the device reports it.
+    pub current: &'static str,
+    /// The voltage across the inner device, as it reports it.
+    pub inner: &'static str,
 }
 
 /// How much less power a hot device stands.
@@ -149,13 +168,19 @@ impl Rating {
             Rated::Voltage([a, b]) => Stress::new(cx.across(*a, *b), self.limit, "V"),
             Rated::Forward([a, b]) => Stress::new(cx.across(*a, *b).max(0.0), self.limit, "V"),
             Rated::Current(name, copies) => Stress::new(query(name)? / copies, self.limit, "A"),
-            Rated::Power(copies, derating) => {
+            Rated::Power { copies, derating, leads } => {
                 let limit = derating.map_or(self.limit, |derating| {
                     let excess = derating.warmth.kelvin(circuit, cx) - derating.nominal;
                     let loss = excess / derating.resistance;
                     (self.limit - loss).clamp(0.0, self.limit)
                 });
-                Stress::new(query("p")? / copies, limit, "W")
+                let in_leads = leads.map_or(Some(0.0), |leads| {
+                    // The device turns its signs if it is of the other type.
+                    let across = cx.across(leads.ends[0], leads.ends[1]);
+                    let inner = query(leads.inner)?;
+                    Some(query(leads.current)?.abs() * (across.abs() - inner.abs()).max(0.0))
+                });
+                Stress::new((query("p")? + in_leads?) / copies, limit, "W")
             }
             Rated::Temperature(warmth) => {
                 let celsius = warmth.kelvin(circuit, cx) - CELSIUS;

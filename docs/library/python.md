@@ -146,7 +146,7 @@ results `vdb(out)`, `vm(out)` and `vp(out)` are decibels, magnitude and phase in
 | `unit("v(out)")` | `"V"` |
 | `measurements` | The results of `.meas` by name. One without a value is `nan`, and a warning says why |
 | `fourier` | The results of `.four`, each with `signal`, `frequency`, `dc`, `frequencies`, `magnitudes`, `phases` in degrees and `thd` in percent |
-| `tables` | The parts of an analysis that has several, by name. `.noise` has `noise` and `integrated noise`. A signal that is in more than one has to be taken from here, as in `pss.tables["pssfreq"]["v(out)"]` |
+| `tables` | The parts of an analysis that has several, by name. `.noise` has `noise` and `integrated noise`. A signal that is in more than one has to be taken from here, as in `pss.tables["pssfreq"]["v(out)"]`. [`.losses` and `.ratings`](../guide/losses.md) add tables of these names: `tran.tables["losses"]["loss(m1)"]` |
 | `tables[name].buses` | The vectors at the pins of [Verilog modules](../guide/verilog.md), such as `n1.q`, each with the names of its bits, the highest first |
 | `messages` | What models in Verilog-A and modules in Verilog write |
 

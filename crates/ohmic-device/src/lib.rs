@@ -65,7 +65,7 @@ pub use model::{
 pub use modulation::{Modulation, PulseFilter};
 pub use options::{GateChargeModel, Integration, Options};
 pub use pull::{Chart, Places, PullRequest, PulledPort, Reflection, SecondTone, Spread, Tuning};
-pub use ratings::{Derating, Rated, Rating, Ratings, Warmth, Watch};
+pub use ratings::{Derating, Leads, Rated, Rating, Ratings, Warmth, Watch};
 pub use recall::Recall;
 pub use record::{Place, Record, Sink};
 pub use remark::{Remark, RemarkKind};

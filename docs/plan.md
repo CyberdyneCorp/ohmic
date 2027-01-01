@@ -416,7 +416,9 @@ OpenROAD builds digital chips, and Ohmic simulates. It is connected to them and 
    models, and cells with three states or several stored bits.
 5. **IBIS** ([M9](#kicad-and-ibis), [done](guide/ibis.md) for single pins and pairs), then an **optimiser** that finds values of components for a specification file, then **RF** ([M10](#harmonic-balance-and-load-pull-what-is-open)).
 
-Later, without an order: safe operating areas and losses of every device, loop gain in one statement, the sensitivity of every measurement, noise in transient
+[Losses and safe operating areas](guide/losses.md) of every device are done. Open: avalanche energy, pulses that repeat, and a limit for the power of resistors.
+
+Later, without an order: loop gain in one statement, the sensitivity of every measurement, noise in transient
 analyses for the jitter of clocks, aging, voltage drop and electromigration. Comparisons with measured circuits fit in at any time, as soon as there are measurements.
 
 ### Layout against schematic: last, and nice to have

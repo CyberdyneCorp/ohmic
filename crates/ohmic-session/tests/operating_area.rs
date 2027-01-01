@@ -440,3 +440,18 @@ fn every_point_of_a_batch_has_its_tables() {
     let names: Vec<_> = tables.iter().map(|table| table.info.analysis).collect();
     assert_eq!(names, ["op", LOSSES, RATINGS]);
 }
+
+/// Most of the power of a transistor that conducts is in its leads, and `pd_max` counts it: 10 A
+/// through 30 mohm and a channel of 1 / (20 * 7) ohm. ngspice 47 has the same for the diode.
+#[test]
+fn the_power_of_the_leads_counts() {
+    let circuit =
+        "i1 0 d 10\nvg g 0 10\nm1 d g 0 mp\n.model mp vdmos(vto=3 kp=20 rd=20m rs=10m pd_max=10)
+i2 0 a 1\nd1 a 0 dm\n.model dm d(is=1e-9 n=1.5 rs=0.1 pd_max=1)\n.op\n.losses\n.ratings";
+    let rated = ratings(circuit);
+    let lost = Found(outcomes(circuit).remove(0), LOSSES);
+    for device in ["m1", "d1"] {
+        rated.near(&format!("value({device},pd_max)"), lost.get(&format!("loss({device})")), 1e-4);
+    }
+    assert!(lost.get("loss(m1)") > 3.5);
+}
