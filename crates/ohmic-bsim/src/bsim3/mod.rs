@@ -18,15 +18,17 @@ use ohmic_base::SimResult;
 use ohmic_device::{BuildWarning, DeviceBatch, ElementSpec, Layout, Options};
 use ohmic_models::kit::{Reader, Shared, push, required_card, terminals};
 
-use crate::common::{Told, note_card, note_unknown};
+use crate::common::{Alike, Told, note_card, note_unknown};
 use crate::version::Bsim3;
 use card::Card;
-use device::Transistor;
+use device::{Law, Transistor};
+use instance::Instance;
 
 /// Collects the BSIM3 transistors of a circuit.
 #[derive(Default)]
 pub(crate) struct Builder {
     cards: Shared<Card>,
+    alike: Alike<Instance, Law>,
     told: Told,
     transistors: Vec<Transistor>,
 }
@@ -48,7 +50,7 @@ impl Builder {
             is_new = true;
             Card::read(&spec.name, card, release)
         })?;
-        let transistor = Transistor::new(spec, nodes, card, options, layout)?;
+        let transistor = Transistor::new(spec, nodes, card, options, layout, &mut self.alike)?;
         if is_new {
             let (known, unknown) = releases::known(source, release);
             let mut reader = Reader::model(&spec.name, &known);

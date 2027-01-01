@@ -205,6 +205,24 @@ pub(crate) fn execute(
     in_turn(points, compute, deliver)
 }
 
+/// Does the work for one point, on this thread or where it can use others.
+pub(crate) fn alone(
+    settings: &BatchSettings<'_>,
+    #[cfg_attr(target_family = "wasm", expect(unused_variables, reason = "there is one thread"))]
+    on_this_thread: bool,
+    work: impl FnOnce() -> PointOutcome + Send,
+) -> SimResult<PointOutcome> {
+    #[cfg(not(target_family = "wasm"))]
+    if !on_this_thread {
+        let outcome = pool(settings.jobs, 1)?.install(work);
+        settings.observer.finished(1, 1);
+        return Ok(outcome);
+    }
+    let outcome = ohmic_engine::on_one_thread(work);
+    settings.observer.finished(1, 1);
+    Ok(outcome)
+}
+
 /// Calls `compute` for every point on `jobs` threads, and `deliver` with a few
 /// outcomes at a time in the order of `points`.
 #[cfg(not(target_family = "wasm"))]

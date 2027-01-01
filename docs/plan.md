@@ -409,8 +409,8 @@ OpenROAD builds digital chips, and Ohmic simulates. It is connected to them and 
    their resistors and capacitors with a known error are [done](guide/layout.md) ([design](../crates/ohmic-parasitics/DESIGN.md)). Loading and solving take
    [less time and memory](performance.md#large-circuits) at 100 000 parts, and the time steps of a [counter of 72 cells](performance.md#a-counter-in-sky130) with its wires from OpenRCX
    take less time than in ngspice for SKY130, and also [for IHP](performance.md#the-same-counter-in-ihp-sg13g2), whose transistors are in Verilog-A. Larger designs were [tried](guide/layout.md#larger-designs-from-openroad): 351 and 1307 cells of SKY130 and 487 of IHP
-   run with the registers of their source, but 5406 cells do not run in a useful time. Three corners and one analog block agree with ngspice. The [memory](performance.md#memory-of-large-circuits) is about that of ngspice, and up to 1.5 times it with transistors of BSIM4.
-   Open: designs of thousands of cells, for which factoring, the operating point and [memory](performance.md#larger-layouts) grow too fast, and what the
+   run with the registers of their source, but 5406 cells do not run in a useful time. Three corners and one analog block agree with ngspice. The [memory](performance.md#memory-of-large-circuits) is about that of ngspice, and up to 1.5 times it with transistors of BSIM4; [long runs](performance.md#long-runs-and-equal-transistors) write their values at once.
+   Open: designs of thousands of cells, for which factoring, the operating point and [memory](performance.md#larger-layouts) grow too fast, the memory of design kits, and what the
    [guide](guide/layout.md#what-is-missing) lists.
 4. **Characterising logic cells** (M12, [done](guide/characterization.md)). Delays, slopes, energy and setup and hold times of a cell over loads and slopes, written as a Liberty file and compared
    with those that the open PDKs ship. Gates have the same delays in ngspice, so what differs lies in the netlists, which lack wires, or the models. A counter goes through

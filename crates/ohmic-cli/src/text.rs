@@ -3,8 +3,10 @@
 use std::fmt::Write as _;
 
 use ohmic_base::parse_number;
-use ohmic_results::{Quantity, Table, engineering, engineering_with_unit};
+use ohmic_results::{Quantity, Variable, engineering, engineering_with_unit};
 use ohmic_session::Fourier;
+
+use crate::digest::{Digest, Range};
 
 /// Significant digits shown. Files keep every digit.
 const DIGITS: usize = 6;
@@ -90,52 +92,40 @@ fn heading(analysis: &str) -> &str {
     }
 }
 
-/// The smallest, the largest and the last number, or NaN if there is none.
-fn range(numbers: impl Iterator<Item = f64>) -> [f64; 3] {
-    numbers.fold([f64::NAN; 3], |[least, most, _], number| {
-        [least.min(number), most.max(number), number]
-    })
-}
-
 /// A table in full when it is a single point, otherwise the range of each column.
-pub(crate) fn table(table: &Table) -> String {
-    let title = heading(table.info.analysis);
-    let scale = table.columns.first().filter(|_| table.info.has_scale());
-    let Some(scale) = scale else {
-        let cell = |(variable, column): (&ohmic_results::Variable, &Vec<f64>)| {
-            let [re, im] = [0, 1].map(|index| column.get(index).copied().unwrap_or(f64::NAN));
-            let mut row = vec![variable.name.clone(), value(re, variable.quantity)];
-            if table.info.complex {
-                row.push(format!("{} j", value(im, variable.quantity)));
+pub(crate) fn table(table: &Digest) -> String {
+    let Digest { info, first, last, .. } = table;
+    let (title, width) = (heading(info.analysis), info.values_per_cell());
+    if !info.has_scale() {
+        let cell = |(index, variable): (usize, &Variable)| {
+            let part = |at: usize| first.get(index * width + at).copied().unwrap_or(f64::NAN);
+            let mut row = vec![variable.name.clone(), value(part(0), variable.quantity)];
+            if info.complex {
+                row.push(format!("{} j", value(part(1), variable.quantity)));
             }
             row
         };
-        let rows: Vec<_> = table.info.variables.iter().zip(&table.columns).map(cell).collect();
+        let rows: Vec<_> = info.variables.iter().enumerate().map(cell).collect();
         return format!("{title}\n{}", align(&rows));
-    };
-    let (mut out, width) = (title.to_owned(), table.info.values_per_cell());
+    }
+    let mut out = title.to_owned();
     if let (Some(first), Some(last), Some(variable)) =
-        (scale.first(), scale.chunks(width).next_back(), table.info.variables.first())
+        (first.first(), last.first(), info.variables.first())
     {
-        let (first, last) = (value(*first, variable.quantity), value(last[0], variable.quantity));
-        let _ = write!(out, ": {} points, {} from {first} to {last}", table.rows(), variable.name);
+        let (first, last) = (value(*first, variable.quantity), value(*last, variable.quantity));
+        let _ = write!(out, ": {} points, {} from {first} to {last}", table.rows, variable.name);
     } else {
         out.push_str(": no points");
     }
-    let what = if table.info.complex { "magnitude" } else { "value" };
+    let what = if info.complex { "magnitude" } else { "value" };
     let mut rows = vec![vec![what.to_owned(), "minimum".into(), "maximum".into(), "last".into()]];
-    for (variable, column) in table.info.variables.iter().zip(&table.columns).skip(1) {
-        let [minimum, maximum, last] = if table.info.complex {
-            let pairs: &[[f64; 2]] = column.as_chunks().0;
-            // Decibels, angles and other plain numbers keep their sign.
-            let is_real =
-                variable.quantity == Quantity::Other && pairs.iter().all(|[_, im]| *im == 0.0);
-            range(pairs.iter().map(|[re, im]| if is_real { *re } else { re.hypot(*im) }))
-        } else {
-            range(column.iter().copied())
-        };
+    for (index, variable) in info.variables.iter().enumerate().skip(1) {
+        // Decibels, angles and other plain numbers keep their sign.
+        let is_plain = variable.quantity == Quantity::Other;
+        let Range { least, most } = table.range(index, is_plain);
         let mut row = vec![variable.name.clone()];
-        row.extend([minimum, maximum, last].map(|number| value(number, variable.quantity)));
+        let numbers = [least, most, table.last_value(index, is_plain)];
+        row.extend(numbers.map(|number| value(number, variable.quantity)));
         rows.push(row);
     }
     format!("{out}\n{}", align(&rows))
@@ -228,7 +218,7 @@ fn find<'a, T>(pairs: &'a [(String, T)], name: &str) -> Option<&'a T> {
 
 #[cfg(test)]
 mod tests {
-    use ohmic_results::{Openings, TableInfo, Variable};
+    use ohmic_results::{Openings, Table, TableInfo, Variable};
 
     use super::*;
 
@@ -249,6 +239,10 @@ mod tests {
         }
     }
 
+    fn text_of(whole: &Table) -> String {
+        table(&Digest::of(whole))
+    }
+
     #[test]
     fn an_operating_point_is_shown_in_full() {
         let op = example(
@@ -256,7 +250,7 @@ mod tests {
             false,
             &[("v(out)", Quantity::Voltage, &[20.0 / 3.0]), ("i(v1)", Quantity::Current, &[-1e-3])],
         );
-        assert_eq!(table(&op), "Operating point\n  v(out)  6.66667 V\n  i(v1)       -1 mA\n");
+        assert_eq!(text_of(&op), "Operating point\n  v(out)  6.66667 V\n  i(v1)       -1 mA\n");
     }
 
     #[test]
@@ -269,7 +263,7 @@ mod tests {
                 ("v(a)", Quantity::Voltage, &[1.0, -2.0, 0.5]),
             ],
         );
-        let text = table(&tran);
+        let text = text_of(&tran);
         assert!(text.starts_with("Transient: 3 points, time from 0 s to 2 ms\n"), "{text}");
         assert!(text.ends_with("  v(a)      -2 V      1 V  500 mV\n"), "{text}");
         let ac = example(
@@ -280,7 +274,7 @@ mod tests {
                 ("v(a)", Quantity::Voltage, &[0.0, -1.0, 3.0, 4.0]),
             ],
         );
-        assert!(table(&ac).ends_with("1 V      5 V   5 V\n"), "{}", table(&ac));
+        assert!(text_of(&ac).ends_with("1 V      5 V   5 V\n"), "{}", text_of(&ac));
     }
 
     #[test]
