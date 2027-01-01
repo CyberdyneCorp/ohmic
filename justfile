@@ -103,7 +103,7 @@ compare-lvs *args:
     cargo build --locked --release -p ohmic
     python3 tools/compare_lvs.py --ohmic "${CARGO_TARGET_DIR:-target}/release/ohmic" {{ args }}
 
-# Compare verdicts on drawn layouts with the known answers, Netgen and KLayout, e.g. `just compare-lvs-layouts --work /tmp/lvs --cases 1000 --only-ohmic`.
+# Compare verdicts on drawn layouts with the known answers, Netgen and KLayout, e.g. `just compare-lvs-layouts --work /tmp/lvs --sky130 DIR --cases 1000 --only-ohmic`.
 [group('test')]
 compare-lvs-layouts *args:
     cargo build --locked --release -p ohmic

@@ -8,8 +8,8 @@ any of the programs. Netgen, Magic and KLayout run with the files of the process
     tools/compare_lvs_layouts.py --ohmic target/release/ohmic --work DIR --sky130 .../sky130A --gf180mcu .../gf180mcuD \\
         --sg13g2 .../ihp-sg13g2 --magic magic --netgen netgen --klayout klayout --cases 600
 
-Prints every case in which a program is wrong, and a table. The exit code is 1 if Ohmic accepts a wrong layout or
-refuses a right one. Magic 8.3.411 and KLayout 0.29 are the oldest versions that the kits allow.
+Prints every case in which a program is wrong, and a table. The exit code is 1 if Ohmic accepts a wrong layout,
+refuses a right one, or stops without an answer. Magic 8.3.411 and KLayout 0.29 are the oldest versions that the kits allow.
 """
 
 import argparse
@@ -49,7 +49,12 @@ def arguments():
     parser.add_argument("--first", type=int, default=0, help="number of the first case")
     parser.add_argument("--jobs", type=int, default=3)
     parser.add_argument("--only-ohmic", action="store_true", help="compare with the right answer alone")
-    return parser.parse_args()
+    options = parser.parse_args()
+    if not (options.sky130 or options.gf180mcu or options.sg13g2):
+        parser.error("give the folder of at least one kit: --sky130, --gf180mcu or --sg13g2")
+    if not options.only_ohmic and not (options.magic and options.netgen and options.klayout):
+        parser.error("give --magic, --netgen and --klayout, or --only-ohmic")
+    return options
 
 
 def make(number, names):
@@ -63,8 +68,8 @@ def make(number, names):
     if clean:
         return "none", "no mistake", draw.Plan(process, design), design
     kinds = mistakes.CIRCUIT + mistakes.DRAWN
+    kind = kinds[number // len(names) % len(kinds)]
     while True:
-        kind = kinds[number // len(names) % len(kinds)] if dice else None
         layout, schematic = copy.deepcopy(design), copy.deepcopy(design)
         if kind in mistakes.DRAWN:
             plan = draw.Plan(process, layout)
@@ -174,8 +179,10 @@ def judge(result, program):
     """Whether a program is right, accepts a wrong layout, refuses a right one, or gives no answer."""
     if result["right"] not in (programs.MATCH, programs.DIFFER):
         return "unknown"
-    if result[program] in (programs.REFUSED, programs.FAILED):
-        return "no answer" if result["right"] == programs.MATCH else "right"
+    if result[program] == programs.FAILED or (result[program] == programs.REFUSED and result["right"] == programs.MATCH):
+        return "no answer"
+    if result[program] == programs.REFUSED:
+        return "right"
     if result[program] == result["right"]:
         return "right"
     return "wrong pass" if result[program] == programs.MATCH else "wrong fail"

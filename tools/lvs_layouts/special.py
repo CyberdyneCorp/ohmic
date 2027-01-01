@@ -368,10 +368,15 @@ def _two_transistors(process):
     return shapes, rectangle
 
 
+def _edge_design():
+    """The schematic of `_two_transistors`."""
+    return Design("one", ["a", "b", "y", "z", "w", "vdd", "vss"], [
+        Device("n", ["y", "a", "vss", "vss"], 1000, 400), Device("p", ["w", "b", "z", "vdd"], 1000, 400)])
+
+
 def edge_cases():
     """Diffusion over the edge of a well is one conductor, though the well makes it a source on one side and a tap on the other."""
-    design = Design("one", ["a", "b", "y", "z", "w", "vdd", "vss"], [
-        Device("n", ["y", "a", "vss", "vss"], 1000, 400), Device("p", ["w", "b", "z", "vdd"], 1000, 400)])
+    design = _edge_design()
     cases = []
     for process in EDGE_LAYERS:
         plain, _ = _two_transistors(process)
@@ -391,6 +396,30 @@ def edge_cases():
     return cases
 
 
+def butted_cases():
+    """A tap in the same diffusion as a drain. Silicide joins them in GF180MCU and SG13G2. SKY130 has none on diffusion."""
+    design = _edge_design()
+    cases = []
+    for process, right in (("sky130", MATCH), ("gf180mcu", DIFFER), ("sg13g2", DIFFER)):
+        for name, bottom, implant in (("an NMOS", 0, "p"), ("a PMOS", 7000, "n")):
+            shapes, draw_more = _two_transistors(process)
+            draw_more("active", 3000, bottom, 4000, bottom + 1000)
+            draw_more(implant, 3200, bottom - 200, 4200, bottom + 1200)
+            cases.append(Case(f"{process}: tap against the drain of {name}", right, gds.Library({"one": shapes}), design, process=process))
+    return cases
+
+
+def slit_cases():
+    """A slit is a hole in the metal. Across a wire it cuts it, and inside a wide one it changes nothing."""
+    cases = []
+    for name, box, right in (("across the wire of vss", (-1000, 0, -800, 1000), DIFFER), ("inside a plate", (-10000, -7000, -6000, -4000), MATCH)):
+        shapes, draw_more = _two_transistors("sg13g2")
+        draw_more("metal", -12000, -9000, -4000, -2000)
+        shapes.append(gds.rectangle((8, 24), *box))
+        cases.append(Case(f"sg13g2: slit {name}", right, gds.Library({"one": shapes}), _edge_design(), process="sg13g2"))
+    return cases
+
+
 def as_elements(text):
     """A schematic with transistors as elements, and sizes with units, for KLayout."""
     text = re.sub(r"(?m)^X(\w+)( .* (?:[np]fet_|sg13_))", r"M\1\2", text)
@@ -400,5 +429,6 @@ def as_elements(text):
 
 
 def all_cases():
-    return [*drawn_cases(), *removed_cases(), *well_cases(), *text_cases(), *unit_cases(), *schematic_cases(), *parameter_cases(), *edge_cases()]
+    return [*drawn_cases(), *removed_cases(), *well_cases(), *text_cases(), *unit_cases(), *schematic_cases(), *parameter_cases(),
+            *edge_cases(), *butted_cases(), *slit_cases()]
 

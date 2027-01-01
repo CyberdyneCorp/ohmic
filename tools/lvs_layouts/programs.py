@@ -5,10 +5,8 @@ deck of the kit. All of them run as black boxes, in a folder of their own.
 """
 
 import dataclasses
-import json
 import os
 import pathlib
-import re
 import subprocess
 
 MATCH, DIFFER, REFUSED, FAILED = "match", "differ", "refused", "failed"
@@ -59,7 +57,7 @@ class Programs:
     seconds: int = 120
     threads: int = 1
 
-    def run(self, command, folder, kit=None, log=None):
+    def run(self, command, folder, log, kit=None):
         """Runs a program with a home of its own. Returns its exit code, or nothing after the time limit."""
         environment = {"HOME": str(self.home), "PATH": "/usr/bin:/bin", "LD_LIBRARY_PATH": self.libraries}
         if kit:
@@ -75,7 +73,7 @@ class Programs:
 
     def check_ohmic(self, folder, kit_name, layout, schematic, top, extra=()):
         code = self.run([self.ohmic, "lvs", str(layout), str(schematic), "--process", kit_name, "--layout-cell", top,
-                         "--schematic-cell", top, *extra], folder, log="ohmic.log")
+                         "--schematic-cell", top, *extra], folder, "ohmic.log")
         return {0: MATCH, 3: DIFFER, 2: REFUSED}.get(code, FAILED)
 
     def extract_magic(self, folder, kit, layout, top):
@@ -92,7 +90,7 @@ ext2spice -o {folder}/magic.spice
 quit -noprompt
 """)
         self.run([self.magic, "-dnull", "-noconsole", "-rcfile", str(kit.root / "libs.tech" / kit.magic), str(script)],
-                 folder, kit, "magic.log")
+                 folder, "magic.log", kit)
         out = folder / "magic.spice"
         return out if out.exists() else None
 
@@ -101,7 +99,7 @@ quit -noprompt
         if netlist is None:
             return FAILED
         self.run([self.netgen, "-batch", "lvs", f"{netlist} {top}", f"{schematic} {top}",
-                  str(kit.root / "libs.tech" / kit.netgen), str(folder / "netgen.out"), "-json"], folder, kit, "netgen.log")
+                  str(kit.root / "libs.tech" / kit.netgen), str(folder / "netgen.out"), "-json"], folder, "netgen.log", kit)
         return verdict_of_netgen((folder / "netgen.log").read_text(errors="replace"))
 
     def check_klayout(self, folder, kit, layout, schematic, top, substrate):
@@ -112,7 +110,7 @@ quit -noprompt
         command = [self.klayout, "-b", "-r", str(kit.root / "libs.tech" / kit.klayout)]
         for key, value in options.items():
             command += ["-rd", f"{key}={value}"]
-        self.run(command, folder, kit, "klayout.log")
+        self.run(command, folder, "klayout.log", kit)
         text = (folder / "klayout.log").read_text(errors="replace")
         if "Congratulations! Netlists match" in text:
             return MATCH
@@ -152,15 +150,6 @@ def write_schematic(path, design, process, kit, style):
         lines.append(f"{letter}{at} {' '.join(nets)} {name} {wide}={w:.6g}{unit} {long}={l:.6g}{unit}")
     path.write_text("\n".join([*lines, ".ends", ""]))
     return path
-
-
-def report_of(folder):
-    return json.loads((folder / "ohmic.json").read_text())
-
-
-def defined_cells(path):
-    """The names of the subcircuits in a netlist."""
-    return re.findall(r"(?im)^\.subckt\s+(\S+)", path.read_text(errors="replace"))
 
 
 def environment_libraries():

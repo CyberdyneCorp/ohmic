@@ -151,7 +151,7 @@ ohmic lvs layout.gds schematic.cdl --process gf180mcu --option mim=2f0 --option 
 - **Not found** are bipolar transistors that nobody drew on purpose, and capacitance between wires.
 - **A via must lie over a wire.** One that only touches its edge does not connect it, and neither do two pieces of a wire with only a corner in common. Each such place is a warning, as the chip may connect them, and
   KLayout does. There is none if the two are connected in another way.
-- **A tap that is drawn against a source** is connected to it in `sg13g2` only. In `gf180mcu` it needs metal, as in the LVS rules of the foundry, but Magic joins the two. In `sky130` it needs metal, too, as in Magic.
+- **A tap that is drawn against a source** is connected to it in `sg13g2` only. In `gf180mcu` it needs metal, as in the LVS rules of the foundry, but Magic joins the two. So a tap against a drain, which is a short there, [is not found](#an-independent-test). In `sky130` it needs metal, too, as in Magic.
 - **A gate that no longer divides its diffusion** gives a transistor with one net at both ends. KLayout leaves such transistors out.
 - **Edges at angles other than 45 and 90 degrees** become stairs. Sizes of devices with such edges are up to 8 % off, and a warning says so.
 - **Cells** can be turned by quarters and mirrored. Other angles are an error.
@@ -308,18 +308,25 @@ kit. `tools/compare_lvs_layouts.py` repeats most of it. A *wrong pass* is a mist
 | Mistakes in routed blocks of 582 to 71 172 devices | 220 | 196 found, 24 accepted | accepts the 18 of the 24 that it was asked about | not run |
 | Single layouts and netlists of SKY130 made to find gaps | 54 | **5 wrong passes**, one with a warning | 6 wrong passes | 13 wrong passes, 3 without an answer |
 | Diffusion over the edge of a well, in three processes | 6 | **6 wrong passes** | none | 5 wrong passes |
+| A tap against a drain in GF180MCU and SG13G2 | 4 | **2 wrong passes** | none | 2 wrong passes |
+| A slit across a wire in SG13G2 | 1 | **1 wrong pass** | none | none |
 
 The accepted mistakes in blocks change no connection: they are wires and vias that have a second way around, and bridges inside one net. Netgen confirms 18 of them, and the connections that KLayout finds the other 6. The refusals of its own are labels that no longer lie on metal. Each has a warning.
 Most passes of KLayout are names of pins, which the deck of SKY130 does not enforce; not all of them were traced.
 
-**Found, and not repaired yet.** `cargo test -p ohmic --test lvs_gaps -- --ignored` shows the first four, and the last:
+**Found, and not repaired yet.** `cargo test -p ohmic --test lvs_gaps -- --ignored` shows all but the contacts without a cut in the nitride and the file with 10¹⁶ instances:
 
 - **Diffusion over the edge of an n-well** is cut there without a warning. N+ from a source at `VSS` into the n-well at `VDD` is a short that Ohmic accepts, and so is p+ from the drain of a PMOS out of its well. This is
   so in all three processes. Design rules forbid such a shape, so run a DRC before you rely on the verdict.
+- **A tap in the same diffusion as a drain of GF180MCU** is a net of its own, without a warning. The silicide on the chip joins the two, so the drain is shorted to its well or to the substrate. The design rules allow
+  a tap there, so a DRC does not find it. Magic with Netgen does, and the foundry's deck for KLayout does not. In SKY130 diffusion has no silicide, and the other programs keep the two apart as well.
+- **Slits of SG13G2** (8/24, and 24 of each other metal) are holes in the metal, and are ignored without a warning. A wire that one cuts in two matches, though both other programs find it. Design rules want metal
+  around each slit, so a DRC finds it, too.
 - **Nets held together only by the substrate or a well** match without a warning, though these have thousands of ohms. Netgen and KLayout accept them, too.
 - **Layer 74/20 of SKY130**, the metal of the package above metal 5, is ignored without a warning, and a short over it is not found. The two other programs do not read it either.
 - **`s` of resistors of GF180MCU and `b` of SG13G2** multiply their length in the models. They are listed as "not compared" and have no effect: one strip passes as three, and three strips drawn for `s=3`, as in the LVS
   tests of GF180MCU, are refused. Write the whole length, or resistors in series, instead.
+- **A parameter that a cell of a netlist does not have**, such as a misspelled one in `X1 a y vss inv wm=2u`, is left out without a warning, and the cell keeps its usual size. `ohmic run` warns.
 - **Contacts on polysilicon of SKY130 without the cut in the nitride** (95/20) count as contacts. KLayout refuses them.
 - **About 12 000 cells inside each other** overflow the stack, and a small file with 10¹⁶ instances ends when the memory does. Both stop the program without a verdict, so neither is a pass.
 
@@ -331,7 +338,7 @@ Two names on one net, and pieces that share only a corner, are warnings and not 
 **Broken files:** 3000 cut or changed files in GDSII and OASIS, recursive, empty and undefined cells, shapes at the end of the number range, wrong processes and names give an error, a mismatch or a true match, and no crash.
 An empty file or one of another format is read as a netlist, and the message then speaks of SPICE and not of the layout.
 
-**Time and memory** for blocks that OpenROAD routed, from the layout to the verdict, on a computer with 12 cores. The other programs ran once, some of them beside other work, so their times are rough:
+**Time and memory** for blocks that OpenROAD routed, from the layout to the verdict, on a laptop with 14 cores. The other programs ran once, some of them beside other work, so their times are rough:
 
 | Block | Devices | Ohmic, 1 thread | 4 threads | 12 threads | Memory | Magic, then Netgen | KLayout |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -349,7 +356,7 @@ the layers for pins alone (69/16, 70/16), and Ohmic finds their names only if th
 **Not tested:** resistive and flash memory, extended drains, inductors and bipolar transistors with mistakes in the drawing, memories and analog blocks beyond the sense amplifier, and a second whole chip.
 
 **What it is good for:** comparing the transistors and the connections by metal and polysilicon of a layout that passes the design rules with its schematic. There the test found no wrong pass. A DRC does not find the other
-gaps: nets joined by a well, shorts over the metal of the package, and `s` and `b` of resistors. So use `ohmic lvs` while you draw, and the foundry's own check before you send a layout to it.
+gaps: taps against a drain in GF180MCU, nets joined by a well, shorts over the metal of the package, `s` and `b` of resistors, and misspelled parameters. So use `ohmic lvs` while you draw, and the foundry's own check before you send a layout to it.
 
 ## What is missing
 
