@@ -13,12 +13,13 @@ use ohmic_session::verify::{
     VerifySettings,
 };
 
-use crate::args::{Language, Messages};
+use crate::args::{Language, Messages, parse_override};
 use crate::commands::{counted, stop_on_interrupt, unreadable};
 use crate::console::Console;
 use crate::failure::{Failure, INTERRUPTED, INVALID, MISSED, SIMULATION, SUCCESS};
 use crate::output::same_file;
 use crate::startup;
+use crate::text::exact;
 use crate::{verify_files, verify_text};
 
 #[derive(Debug, Args)]
@@ -42,6 +43,9 @@ pub(crate) struct VerifyArgs {
     /// Run only the random sample with this number.
     #[arg(long, value_name = "N", value_parser = clap::value_parser!(u64).range(1..))]
     sample: Option<u64>,
+    /// Replace the value of a top-level `.param` that the specification does not change.
+    #[arg(short, long, value_name = "NAME=VALUE", value_parser = parse_override)]
+    param: Vec<(String, f64)>,
     /// Seed of the random samples in place of that of the specification.
     #[arg(long, value_name = "N")]
     seed: Option<u64>,
@@ -64,6 +68,9 @@ impl VerifyArgs {
         let path = self.specification.display().to_string();
         let quoted = path.contains(char::is_whitespace);
         let mut again = if quoted { format!("\"{path}\"") } else { path };
+        for (name, value) in &self.param {
+            again += &format!(" --param {name}={}", exact(*value));
+        }
         if let Some(seed) = self.seed {
             again += &format!(" --seed {seed}");
         }
@@ -99,7 +106,8 @@ impl Kind {
 
 pub(crate) fn verify(args: &VerifyArgs, console: &mut Console) -> Result<u8, Failure> {
     let kinds = args.output.iter().map(|path| Kind::of(path)).collect::<Result<Vec<_>, _>>()?;
-    let (verification, found, netlist) = load(args, console)?;
+    let (verification, found, netlist) =
+        load(&args.specification, &args.language, args.seed, &args.param, console)?;
     for diagnostic in &found.diagnostics {
         console.diagnostic(diagnostic, &found.sources);
     }
@@ -123,7 +131,7 @@ pub(crate) fn verify(args: &VerifyArgs, console: &mut Console) -> Result<u8, Fai
         condition: args.condition.map(|number| number as usize - 1),
         sample: args.sample,
     };
-    check_outputs(args)?;
+    check_outputs(args.output.iter().chain(&args.points).chain(&args.waveforms))?;
     // Files are only opened for a request that makes sense.
     verification.check(selection)?;
     let inputs: Vec<&Path> = found.sources.iter().map(|source| source.path.as_path()).collect();
@@ -158,39 +166,43 @@ pub(crate) fn verify(args: &VerifyArgs, console: &mut Console) -> Result<u8, Fai
     })
 }
 
-/// Reads the specification and its netlist, whose path is the last value.
-fn load(
-    args: &VerifyArgs,
+/// Reads the specification and its netlist, whose path is the last value. A seed takes the place of
+/// that of the samples, and `parameters` those of values in the netlist.
+pub(crate) fn load(
+    path: &Path,
+    language: &Language,
+    seed: Option<u64>,
+    parameters: &[(String, f64)],
     console: &Console,
 ) -> Result<(Option<Verification>, Found, PathBuf), Failure> {
-    let path = &args.specification;
     let read = if path == Path::new("-") {
         let mut text = Vec::new();
         std::io::stdin().read_to_end(&mut text).map(|_| (PathBuf::from("<stdin>"), text))
     } else {
-        std::fs::read(path).map(|text| (path.clone(), text))
+        std::fs::read(path).map(|text| (path.to_owned(), text))
     };
     let (name, text) = read.map_err(|error| unreadable(path, &error))?;
     let mut specification = match Specification::parse(name, decode(text)) {
         Ok(specification) => specification,
         Err(found) => return Ok((None, found, PathBuf::new())),
     };
-    if let Some(seed) = args.seed {
+    if let Some(seed) = seed {
         let Some(sampling) = specification.sampling().copied() else {
             return Err(Failure::usage("`--seed` needs `.samples` in the specification"));
         };
         specification.set_sampling(Some(Sampling { seed: Some(seed), ..sampling }));
     }
+    specification.set_parameters(parameters.to_vec());
     let netlist = specification.netlist().to_owned();
-    let context = startup::context(&args.language, Some(&netlist), console)?;
+    let context = startup::context(language, Some(&netlist), console)?;
     let (verification, found) = specification.load(context);
     Ok((verification, found, netlist))
 }
 
-/// Refuses to write two kinds of results to one file.
-fn check_outputs(args: &VerifyArgs) -> Result<(), Failure> {
+/// Refuses to write several kinds of results to one file.
+pub(crate) fn check_outputs<'a>(paths: impl Iterator<Item = &'a PathBuf>) -> Result<(), Failure> {
     let mut known = Vec::new();
-    for path in args.output.iter().chain(&args.points).chain(&args.waveforms) {
+    for path in paths {
         // A new file has no place yet, but its folder has.
         let folder = path.parent().filter(|folder| !folder.as_os_str().is_empty());
         let folder = folder.unwrap_or(Path::new(".")).canonicalize().unwrap_or_default();

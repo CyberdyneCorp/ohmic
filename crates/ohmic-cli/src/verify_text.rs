@@ -52,7 +52,7 @@ pub(crate) fn percent(share: f64) -> String {
 }
 
 /// Rows with a heading, every column to the left or, if its place is in `right`, to the right.
-fn table(rows: &[Vec<String>], right: &[usize]) -> String {
+pub(crate) fn table(rows: &[Vec<String>], right: &[usize]) -> String {
     let columns = rows.iter().map(Vec::len).max().unwrap_or(0);
     let length = |cell: &String| cell.chars().count();
     let width =
@@ -84,14 +84,7 @@ pub(crate) fn report(again: &str, verification: &Verification, report: &Report) 
     if !title.is_empty() {
         let _ = writeln!(out, "{title}");
     }
-    let limits = || verification.requirements().iter().zip(&report.limits);
-    let tested = || limits().filter_map(|(limit, found)| Some((limit, found, found.verdict?)));
-    let headings = ["result", "limit", "required", "worst", "margin", "where"];
-    let mut rows = vec![headings.map(str::to_owned).to_vec()];
-    for (limit, found, verdict) in tested() {
-        rows.push(limit_row(verification, limit, found, verdict));
-    }
-    out.push_str(&colored(&table(&rows, &[3, 4])));
+    out.push_str(&limits(verification, report));
     if let Some(overall) = &report.overall
         && let Some(sampling) = verification.sampling()
     {
@@ -99,12 +92,31 @@ pub(crate) fn report(again: &str, verification: &Verification, report: &Report) 
         out.push_str(&yield_text(overall, sampling));
     }
     out.push_str(&failures(verification, report));
-    let missed = tested().filter(|(_, _, verdict)| *verdict == Verdict::Miss).count();
-    out.push_str(&colored(&conclusion(report, missed, tested().count())));
+    let (missed, tested) = missed(report);
+    out.push_str(&colored(&conclusion(report, missed, tested)));
     if report.verdict == Verdict::Miss {
         out.push_str(&advice(again, report));
     }
     out
+}
+
+/// The table of all limits that were looked at.
+pub(crate) fn limits(verification: &Verification, report: &Report) -> String {
+    let headings = ["result", "limit", "required", "worst", "margin", "where"];
+    let mut rows = vec![headings.map(str::to_owned).to_vec()];
+    for (limit, found) in verification.requirements().iter().zip(&report.limits) {
+        if let Some(verdict) = found.verdict {
+            rows.push(limit_row(verification, limit, found, verdict));
+        }
+    }
+    colored(&table(&rows, &[3, 4]))
+}
+
+/// How many limits are missed, and how many were looked at.
+pub(crate) fn missed(report: &Report) -> (usize, usize) {
+    let verdicts = report.limits.iter().filter_map(|limit| limit.verdict);
+    let missed = verdicts.clone().filter(|verdict| *verdict == Verdict::Miss).count();
+    (missed, verdicts.count())
 }
 
 fn limit_row(
@@ -222,7 +234,7 @@ fn yield_text(overall: &Yield, sampling: &Sampling) -> String {
     out
 }
 
-fn failures(verification: &Verification, report: &Report) -> String {
+pub(crate) fn failures(verification: &Verification, report: &Report) -> String {
     if report.failed == 0 {
         return String::new();
     }
@@ -275,7 +287,7 @@ fn advice(again: &str, report: &Report) -> String {
 }
 
 /// The words that matter in green, red and yellow, on a terminal.
-fn colored(text: &str) -> String {
+pub(crate) fn colored(text: &str) -> String {
     if !has_colors() {
         return text.to_owned();
     }

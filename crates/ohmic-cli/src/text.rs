@@ -2,6 +2,7 @@
 
 use std::fmt::Write as _;
 
+use ohmic_base::parse_number;
 use ohmic_results::{Quantity, Table, engineering, engineering_with_unit};
 use ohmic_session::Fourier;
 
@@ -39,6 +40,12 @@ fn value(number: f64, quantity: Quantity) -> String {
 /// A number without a unit, as measurements and parameters have none.
 pub(crate) fn bare(number: f64) -> String {
     engineering(number, DIGITS)
+}
+
+/// A number that a netlist reads as exactly this one, with a suffix if that is enough.
+pub(crate) fn exact(number: f64) -> String {
+    let short = bare(number);
+    if parse_number(&short) == Some(number) { short } else { format!("{number:e}") }
 }
 
 /// What an analysis is called in headings.

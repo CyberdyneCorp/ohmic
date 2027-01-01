@@ -30,6 +30,8 @@ pub(crate) enum Command {
     Sweep(SweepArgs),
     /// Check the limits of a specification over corners, other values and random samples.
     Verify(crate::verify::VerifyArgs),
+    /// Find values of parameters and elements that keep the limits of a specification.
+    Optimize(crate::optimize::OptimizeArgs),
     /// Simulate logic cells and write their delays, energies and constraints as a Liberty file.
     Characterize(crate::liberty::CharacterizeArgs),
     /// Compare a Liberty file with another one, table by table.
@@ -336,7 +338,7 @@ fn number(text: &str) -> Result<f64, String> {
     parse_number(text.trim()).ok_or_else(|| format!("`{text}` is not a number"))
 }
 
-fn parse_override(text: &str) -> Result<(String, f64), String> {
+pub(crate) fn parse_override(text: &str) -> Result<(String, f64), String> {
     let (name, value) = split_name(text)?;
     Ok((name, number(value)?))
 }
