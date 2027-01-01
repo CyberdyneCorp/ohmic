@@ -8,5 +8,6 @@
 .condition temper=0,70
 .limit gain min=28 unit=dB
 .limit level min=5 max=8 unit=V
-.limit band min=10meg unit=Hz
+* The gain at 10 MHz is still within 3 dB.
+.limit drop max=3 unit=dB
 .minimize current unit=A

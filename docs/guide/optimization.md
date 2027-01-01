@@ -215,7 +215,7 @@ Programs in Rust call [`ohmic_session::optimize`](../library/sweeps.md#finding-v
 ## How far to trust the result
 
 - **It may be a local optimum.** Another set of values may be better, and no method of this kind can rule that out. Run a few seeds and compare. In the example `amplifier.spec`, 20 seeds found currents from
-  559 µA to 572 µA.
+  559 µA to 580 µA.
 - **The optimum often lies right at a limit.** With `.minimize`, some limits usually hold by a hair. Ask for more than you need, or check the yield.
 - **Only what you measure counts.** The search uses every gap in the specification. A circuit that oscillates, overheats or uses a part beyond its ratings is fine for it if no limit forbids that.
 - **Only the listed conditions count.** Nothing looks for a worse one between them.
