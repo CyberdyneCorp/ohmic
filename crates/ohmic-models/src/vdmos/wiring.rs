@@ -103,6 +103,7 @@ pub(super) struct HeatFlow {
 
 impl HeatFlow {
     fn new(layout: &mut dyn Layout, [junction, case]: [Unknown; 2]) -> Self {
+        [junction, case].into_iter().for_each(|node| layout.other_quantity(node));
         let [inner, outer] = [[junction, Unknown::GROUND], [case, Unknown::GROUND]];
         Self {
             junction,

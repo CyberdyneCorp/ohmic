@@ -200,7 +200,7 @@ impl Scopes {
 
     /// Whether no model reads this parameter.
     fn is_unread(&self, name: &str) -> bool {
-        let is_rating = self.checks_ratings && name.ends_with("_max");
+        let is_rating = self.reads_ratings() && name.ends_with("_max");
         ohmic_models::is_informational(name) && !USED_BY_SOME.contains(&name) && !is_rating
     }
 

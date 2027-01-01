@@ -100,7 +100,7 @@ fn translate(
             }
             _ if name.ends_with("_max") => warn(
                 name,
-                "has no effect: only some ratings are checked, and only with `.option warn=1`",
+                "has no effect: only some ratings are checked, and only with `.option warn=1` or `.ratings`",
             ),
             _ if is_informational(name) => {
                 warn(name, "has no effect: it describes the part and not the model")

@@ -62,6 +62,8 @@ impl Elaborator {
                 "options" | "option" | "opt" => self.set_options(scope, command),
                 "temp" => self.set_temperature(scope, command),
                 "global" => self.set_globals(command),
+                "losses" => self.set_losses(scope, command),
+                "ratings" => self.set_ratings(scope, command),
                 _ => {}
             }
         }

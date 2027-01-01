@@ -19,6 +19,7 @@
 //! [`Batch`], and hand them to netlists through [`outside`]. The [guide to the
 //! library](https://cyberdynecorp.github.io/ohmic/docs/library/devices/) builds one step by step.
 
+mod area;
 pub mod circuit;
 pub mod detached;
 pub mod element;
@@ -26,6 +27,7 @@ mod envelope;
 pub mod event;
 pub mod groups;
 pub mod layout;
+pub mod losses;
 pub mod model;
 mod modulation;
 pub mod options;
@@ -38,6 +40,7 @@ pub mod remark;
 mod response;
 pub mod warning;
 
+pub use area::{Area, AreaCurve, Stress};
 pub use circuit::{
     AnalysisSpec, BalanceRequest, Circuit, ConversionRequest, DcSweep, Drive, FrequencySweep,
     PeriodicNoiseRequest, PeriodicRequest, Probe, SweepScale, Tone, ToneNoiseRequest,
@@ -54,6 +57,7 @@ pub use groups::Groups;
 pub use layout::{
     ChargeSlot, CircuitLayout, Layout, Topology, UnknownInfo, UnknownKind, UnknownSize,
 };
+pub use losses::{LossDevice, LossPart, LossPlan};
 pub use model::{
     Batch, Detail, Details, DeviceBatch, DeviceModel, EvalContext, InducedNoise, NoiseSource, Port,
     Stamps, Tunable, scatter,
@@ -61,7 +65,7 @@ pub use model::{
 pub use modulation::{Modulation, PulseFilter};
 pub use options::{GateChargeModel, Integration, Options};
 pub use pull::{Chart, Places, PullRequest, PulledPort, Reflection, SecondTone, Spread, Tuning};
-pub use ratings::{Derating, Rated, Rating, Ratings, Warmth};
+pub use ratings::{Derating, Rated, Rating, Ratings, Warmth, Watch};
 pub use recall::Recall;
 pub use record::{Place, Record, Sink};
 pub use remark::{Remark, RemarkKind};

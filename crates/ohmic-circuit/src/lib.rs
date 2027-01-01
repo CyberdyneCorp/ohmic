@@ -27,6 +27,7 @@ mod given;
 mod identity;
 mod lay;
 mod link;
+mod losses;
 mod main_elements;
 mod matrices;
 mod memory;
@@ -159,6 +160,18 @@ pub struct Deck {
 }
 
 impl Deck {
+    /// Whether `.op` and `.tran` have the table of `.losses`.
+    #[must_use]
+    pub fn has_losses(&self) -> bool {
+        self.circuit.detached.as_ref().is_some_and(|detached| detached.losses.is_some())
+    }
+
+    /// Whether `.op`, `.dc` and `.tran` have the table of `.ratings`.
+    #[must_use]
+    pub const fn has_ratings(&self) -> bool {
+        self.circuit.ratings.report.is_some()
+    }
+
     /// Numbers as the netlist gives them: those of a function of a source such
     /// as `pulse`, or a parameter of a model that is used, by its full name.
     #[must_use]
@@ -375,16 +388,12 @@ fn build(
     let lines = lines(elaborator);
     let cards = cards_in_use(&specs);
     let ratings = ratings(elaborator, &mut specs);
+    let wanted = elaborator.requests.losses.map(|window| losses::Wanted::new(window, elaborator));
     let mut layout = std::mem::take(&mut elaborator.layout);
-    let without_devices = elaborator.scopes.context.terminal_currents.then(|| layout.clone());
+    let is_detached = elaborator.scopes.context.terminal_currents || wanted.is_some();
+    let without_devices = is_detached.then(|| layout.clone());
     let options = options(elaborator);
-    let mut warnings = Vec::new();
-    let outside = elaborator.scopes.outside.clone();
-    let mut allowance = elaborator.scopes.context.allowance();
-    let built = outside.build(&specs, &options, &mut layout, &mut allowance, &mut warnings);
-    let mut batches =
-        built.map_err(|error| reject(elaborator, &mut layout, &specs, &error)).ok()?;
-    warn(elaborator, &warnings);
+    let mut batches = build_devices(elaborator, &specs, &options, &mut layout)?;
     let vectors = elaborator.primitives.buses();
     let events = build_code_models(elaborator, sources, &specs, &mut layout, &mut batches)?;
     let requests = std::mem::take(&mut elaborator.requests);
@@ -397,11 +406,15 @@ fn build(
             instances: &elaborator.main_instances,
             layout,
             options: &options,
-            outside: &outside,
+            outside: &elaborator.scopes.outside,
             topology: &topology,
             context: &elaborator.scopes.context,
+            losses: wanted.as_ref(),
         })
     });
+    if let Some(wanted) = wanted.filter(|_| detached.is_none()) {
+        wanted.refuse(elaborator);
+    }
     let buses = vectors.into_iter().map(|vector| vector.named(&topology)).collect();
     let circuit = Circuit {
         title: requests.title.unwrap_or_else(|| sources.title.clone()),
@@ -447,6 +460,22 @@ fn build(
         buses,
         sections: sources.sections.clone(),
     })
+}
+
+/// Builds all devices but those with a physical description.
+fn build_devices(
+    elaborator: &mut Elaborator,
+    specs: &[ElementSpec],
+    options: &ohmic_device::Options,
+    layout: &mut CircuitLayout,
+) -> Option<Vec<Box<dyn DeviceBatch>>> {
+    let mut warnings = Vec::new();
+    let outside = elaborator.scopes.outside.clone();
+    let mut allowance = elaborator.scopes.context.allowance();
+    let built = outside.build(specs, options, layout, &mut allowance, &mut warnings);
+    let batches = built.map_err(|error| reject(elaborator, layout, specs, &error)).ok()?;
+    warn(elaborator, &warnings);
+    Some(batches)
 }
 
 /// Builds the devices with a physical description, which come last.
@@ -511,8 +540,18 @@ fn element_names(elements: HashMap<String, ElementInfo>) -> Vec<String> {
 
 /// Takes the ratings from the devices if they are to be checked.
 fn ratings(elaborator: &Elaborator, specs: &mut [ElementSpec]) -> Ratings {
-    let most = elaborator.requests.most_warnings.unwrap_or(ratings::USUAL_COUNT);
-    if elaborator.scopes.checks_ratings { ratings::take(specs, most) } else { Ratings::default() }
+    let (scopes, requests) = (&elaborator.scopes, &elaborator.requests);
+    if !scopes.reads_ratings() {
+        return Ratings::default();
+    }
+    let most = requests.most_warnings.unwrap_or(ratings::USUAL_COUNT);
+    let report = scopes.reported_ratings;
+    Ratings {
+        limits: ratings::take(specs, &requests.areas),
+        most: if scopes.checks_ratings { most } else { 0 },
+        report,
+        devices: report.map_or(Vec::new(), |_| losses::rated_devices(specs, elaborator)),
+    }
 }
 
 fn cards_in_use(specs: &[ElementSpec]) -> HashMap<String, Arc<ModelCard>> {

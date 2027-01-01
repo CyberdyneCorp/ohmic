@@ -3,7 +3,9 @@
 use num_complex::Complex64;
 use ohmic_circuit::{Derived, DerivedValue, DeviceQuantity};
 use ohmic_device::{AnalysisSpec, DcSweep, DeviceBatch, EvalContext};
-use ohmic_results::{MemorySink, Quantity, ResultSink, Run, Silent, TableInfo, Variable};
+use ohmic_results::{
+    LOSSES, MemorySink, Quantity, RATINGS, ResultSink, Run, Silent, TableInfo, Variable,
+};
 
 use ohmic_base::{CancelToken, SimError, SimResult};
 
@@ -182,17 +184,23 @@ pub(crate) struct DerivedSink<'a> {
     reader: RowReader,
     points: usize,
     is_transient: bool,
+    /// Whether the table is not that of the unknowns but of `.losses` or `.ratings`.
+    is_summary: bool,
     row: Vec<f64>,
 }
 
 impl<'a> DerivedSink<'a> {
     pub(crate) fn new(inner: &'a mut dyn ResultSink, reader: RowReader) -> Self {
-        Self { inner, reader, points: 0, is_transient: false, row: Vec::new() }
+        Self { inner, reader, points: 0, is_transient: false, is_summary: false, row: Vec::new() }
     }
 }
 
 impl ResultSink for DerivedSink<'_> {
     fn begin(&mut self, info: &TableInfo) -> SimResult<()> {
+        self.is_summary = matches!(info.analysis, LOSSES | RATINGS);
+        if self.is_summary {
+            return self.inner.begin(info);
+        }
         self.points = info.point_columns();
         self.is_transient = info.analysis == "tran";
         let mut info = info.clone();
@@ -202,6 +210,9 @@ impl ResultSink for DerivedSink<'_> {
     }
 
     fn row(&mut self, row: &[f64]) -> SimResult<()> {
+        if self.is_summary {
+            return self.inner.row(row);
+        }
         let (point, unknowns) = row.split_at(self.points.min(row.len()));
         self.reader.go_to_all(point, unknowns.iter().copied(), self.is_transient)?;
         self.row.clear();

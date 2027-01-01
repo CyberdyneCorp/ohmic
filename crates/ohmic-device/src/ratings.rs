@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use ohmic_base::Unknown;
 
+use crate::area::{Area, Stay, Stress};
 use crate::{Circuit, EvalContext, Remark, RemarkKind};
 
 /// 0 °C in kelvins.
@@ -16,6 +17,10 @@ pub struct Ratings {
     pub limits: Vec<Rating>,
     /// How often each of them is reported in one analysis.
     pub most: usize,
+    /// The share of every limit that a device may use, if a table of all of them is wanted.
+    pub report: Option<f64>,
+    /// The devices of that table, those without limits included.
+    pub devices: Vec<String>,
 }
 
 /// One limit of one device.
@@ -34,7 +39,7 @@ pub struct Rating {
 }
 
 /// What a rating limits.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Rated {
     /// The voltage between two terminals, in either direction.
     Voltage([Unknown; 2]),
@@ -46,6 +51,19 @@ pub enum Rated {
     Power(f64, Option<Derating>),
     /// The temperature, whose limit is in degrees Celsius.
     Temperature(Warmth),
+    /// The voltage between two terminals together with a current.
+    Area {
+        /// The terminals.
+        ends: [Unknown; 2],
+        /// The current, as the device reports it.
+        current: &'static str,
+        /// How many devices in parallel share it.
+        copies: f64,
+        /// Whether only a voltage from the first to the second terminal counts.
+        is_forward: bool,
+        /// The curves.
+        area: Arc<Area>,
+    },
 }
 
 /// How much less power a hot device stands.
@@ -78,59 +96,140 @@ impl Warmth {
     }
 }
 
+/// What was seen of the ratings so far in one analysis.
+#[derive(Clone, Debug, Default)]
+pub struct Watch {
+    /// For each limit.
+    seen: Vec<Seen>,
+}
+
+#[derive(Clone, Debug, Default)]
+struct Seen {
+    /// How often it was reported.
+    count: usize,
+    highest: Option<(Stress, f64)>,
+    /// The same in pulses beyond the curve for a steady state.
+    highest_pulse: Option<(Stress, f64)>,
+    stay: Stay,
+}
+
+impl Watch {
+    /// The highest stress of the limit with this number, and the time or the value of a sweep
+    /// at which it was first there.
+    #[must_use]
+    pub fn highest(&self, limit: usize) -> Option<(Stress, f64)> {
+        self.seen.get(limit)?.highest
+    }
+
+    /// The same for a safe operating area in pulses, whose currents [`highest`](Self::highest)
+    /// leaves out. On its way to each of them a device comes close to the curve for a steady state.
+    #[must_use]
+    pub fn highest_pulse(&self, limit: usize) -> Option<(Stress, f64)> {
+        self.seen.get(limit)?.highest_pulse
+    }
+
+    /// Whether nothing was seen yet.
+    #[must_use]
+    pub const fn is_empty(&self) -> bool {
+        self.seen.is_empty()
+    }
+}
+
 impl Rating {
-    /// The value and the limit at a solution, and the unit.
-    fn compare(&self, circuit: &Circuit, cx: &EvalContext<'_>) -> Option<(f64, f64, &'static str)> {
+    /// The value and the limit at a solution, and those of a pulse beyond a safe operating area.
+    fn compare(
+        &self,
+        circuit: &Circuit,
+        cx: &EvalContext<'_>,
+        stay: &mut Stay,
+        allowed: f64,
+    ) -> Option<(Stress, Option<Stress>)> {
         let query = |name| circuit.batches.iter().find_map(|it| it.query(&self.device, name, cx));
-        Some(match self.quantity {
-            Rated::Voltage([a, b]) => (cx.across(a, b), self.limit, "V"),
-            Rated::Forward([a, b]) => (cx.across(a, b).max(0.0), self.limit, "V"),
-            Rated::Current(name, copies) => (query(name)? / copies, self.limit, "A"),
+        let stress = match &self.quantity {
+            Rated::Voltage([a, b]) => Stress::new(cx.across(*a, *b), self.limit, "V"),
+            Rated::Forward([a, b]) => Stress::new(cx.across(*a, *b).max(0.0), self.limit, "V"),
+            Rated::Current(name, copies) => Stress::new(query(name)? / copies, self.limit, "A"),
             Rated::Power(copies, derating) => {
                 let limit = derating.map_or(self.limit, |derating| {
                     let excess = derating.warmth.kelvin(circuit, cx) - derating.nominal;
                     let loss = excess / derating.resistance;
                     (self.limit - loss).clamp(0.0, self.limit)
                 });
-                (query("p")? / copies, limit, "W")
+                Stress::new(query("p")? / copies, limit, "W")
             }
-            Rated::Temperature(warmth) => (warmth.kelvin(circuit, cx) - CELSIUS, self.limit, "°C"),
-        })
+            Rated::Temperature(warmth) => {
+                let celsius = warmth.kelvin(circuit, cx) - CELSIUS;
+                // Cold is no stress.
+                Stress { value: celsius, ..Stress::new(celsius.max(0.0), self.limit, "°C") }
+            }
+            Rated::Area { ends: [a, b], current, copies, is_forward, area } => {
+                let amperes = query(current)? / copies;
+                let volts = cx.across(*a, *b);
+                let blocks = *is_forward && volts <= 0.0;
+                let point = if blocks { [0.0; 2] } else { [volts.abs(), amperes.abs()] };
+                return Some(stay.judge(area, point, cx.transient.then_some(cx.time), allowed));
+            }
+        };
+        Some((stress, None))
+    }
+}
+
+/// Keeps the first of the highest stresses.
+fn note(highest: &mut Option<(Stress, f64)>, stress: Stress, place: f64) {
+    if highest.is_none_or(|(highest, _)| stress.share > highest.share) {
+        *highest = Some((stress, place));
     }
 }
 
 impl Ratings {
-    /// Adds what is exceeded at a solution. `counts` has how often each limit was reported.
+    /// Compares every limit with a solution and adds what is exceeded to `out`. `place` is the
+    /// time or the value of a sweep.
     pub fn check(
         &self,
         circuit: &Circuit,
         cx: &EvalContext<'_>,
-        counts: &mut Vec<usize>,
+        place: f64,
+        watch: &mut Watch,
         out: &mut Vec<Remark>,
     ) {
-        counts.resize(self.limits.len(), 0);
-        for (rating, count) in self.limits.iter().zip(counts) {
-            if *count == self.most {
-                continue;
+        if watch.is_empty() {
+            watch.seen.resize(self.limits.len(), Seen::default());
+            if cx.transient && cx.time > 0.0 {
+                // With `uic` nothing is known of the time before the first step.
+                watch.seen.iter_mut().for_each(|seen| seen.stay.begin_at(0.0));
             }
-            let Some((value, limit, unit)) = rating.compare(circuit, cx) else { continue };
-            let is_exceeded = match rating.quantity {
-                Rated::Temperature(_) => value > limit,
-                _ => value.abs() > limit,
-            };
-            if !is_exceeded {
-                continue;
-            }
-            *count += 1;
-            let model = rating.model.as_ref().map_or(String::new(), |name| format!(" of `{name}`"));
-            let time = if cx.transient { format!(" at {:.6e} s", cx.time) } else { String::new() };
-            let last = if *count == self.most { "; no more follow in this analysis" } else { "" };
-            let message = format!(
-                "{value:.4e} {unit} exceed the rating `{}`{model}, {limit:.4e} {unit}{time}{last}",
-                rating.parameter
-            );
-            let kind = RemarkKind::Warning(message);
-            out.push(Remark { instance: rating.device.clone(), kind });
         }
+        for (rating, seen) in self.limits.iter().zip(&mut watch.seen) {
+            if seen.count == self.most && self.report.is_none() {
+                continue;
+            }
+            let allowed = self.report.unwrap_or(1.0);
+            let found = rating.compare(circuit, cx, &mut seen.stay, allowed);
+            let Some((stress, pulse)) = found else { continue };
+            note(&mut seen.highest, stress, place);
+            if let Some(pulse) = pulse {
+                note(&mut seen.highest_pulse, pulse, place);
+            }
+            let stress = pulse.filter(|pulse| pulse.share > stress.share).unwrap_or(stress);
+            // Written this way, a value that is not a number exceeds nothing.
+            if stress.share > 1.0 && seen.count < self.most {
+                seen.count += 1;
+                out.push(rating.remark(&stress, cx, seen.count == self.most));
+            }
+        }
+    }
+}
+
+impl Rating {
+    fn remark(&self, stress: &Stress, cx: &EvalContext<'_>, is_last: bool) -> Remark {
+        let Stress { value, limit, unit, .. } = stress;
+        let model = self.model.as_ref().map_or(String::new(), |name| format!(" of `{name}`"));
+        let time = if cx.transient { format!(" at {:.6e} s", cx.time) } else { String::new() };
+        let last = if is_last { "; no more follow in this analysis" } else { "" };
+        let parameter = &self.parameter;
+        let message = format!(
+            "{value:.4e} {unit} exceed the rating `{parameter}`{model}, {limit:.4e} {unit}{time}{last}"
+        );
+        Remark { instance: self.device.clone(), kind: RemarkKind::Warning(message) }
     }
 }

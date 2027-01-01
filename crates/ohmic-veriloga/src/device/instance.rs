@@ -222,6 +222,14 @@ impl Instance {
             layout.share(&self.name, name, DriveSlot((self.memory + slot) as u32));
         }
         variant.rates.iter().for_each(|row| layout.derivative(at(*row), true));
+        for (row, ends) in &variant.flows {
+            layout.flow_equation(at(*row), ends.map(place));
+        }
+        for (unknown, place) in variant.unknowns.iter().zip(&self.places) {
+            if !is_electrical(module, variant, *unknown) {
+                layout.other_quantity(*place);
+            }
+        }
         self.laid = Some(Arc::clone(variant));
     }
 
@@ -333,5 +341,24 @@ impl Instance {
             tunables.push(Tunable::new("m", self.own.multiplier));
         }
         tunables
+    }
+}
+
+/// Whether an unknown is a voltage or a current, and its equation the other one.
+fn is_electrical(module: &Module, variant: &Variant, unknown: Unknown) -> bool {
+    let has_volts = |node: NodeId| {
+        let discipline = module.nodes[node.index()].discipline;
+        let potential = module.disciplines[discipline.index()].potential.as_ref();
+        potential.is_some_and(|nature| nature.units == "V")
+    };
+    match unknown {
+        Unknown::Node(node) => has_volts(node),
+        Unknown::Extra(index) => match variant.structure.extras[index as usize] {
+            Extra::Flow(branch) => {
+                let branch = &module.branches[branch.index()];
+                branch.high.or(branch.low).is_some_and(has_volts)
+            }
+            _ => false,
+        },
     }
 }

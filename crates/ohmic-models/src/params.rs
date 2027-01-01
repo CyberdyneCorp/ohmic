@@ -13,7 +13,7 @@ pub(crate) fn why_ignored(name: &str) -> Option<&'static str> {
         "dcap" => Some("there is only one formula of the junction capacitances"),
         "rth0" | "cth0" => Some("self-heating is not simulated"),
         name if name.ends_with("_max") => {
-            Some("only some ratings are checked, and only with `.option warn=1`")
+            Some("only some ratings are checked, and only with `.option warn=1` or `.ratings`")
         }
         _ => None,
     }
