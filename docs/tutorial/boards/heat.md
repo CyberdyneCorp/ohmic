@@ -174,7 +174,7 @@ Vair  air  0    40
 
 <!-- slide: Rs src out [0.5 to 2] -->
 
-Now the current stays at 0.71 A<!-- = most -->, and the chip gets to 101 degrees<!-- = chip -->. The worst rating is used to 67.5 %<!-- = stress -->, and everything passes.
+Now the current stays at 0.71 A<!-- = most -->, and the chip gets to 101 degrees<!-- = chip -->. The worst rating is used to 67.5<!-- = stress --> percent, and everything passes.
 
 Rs has a price: at 0.3 A it takes 0.3 V, so the input has to be that much higher, and it makes some heat of its own.
 

@@ -25,8 +25,9 @@ const outlineOf = (text: string, files: Files = {}): NetlistOutline => wasm.outl
 /** What an element says, whatever the order of its options and the spaces. */
 function meaning({ name, pieces, nodes, model }: ElementText): string {
   const own = pieces.map((piece, index) => (index === 0 ? piece.slice(name.length) : piece));
-  // `sin (0 1 1k)` is `sin(0 1 1k)`, and micro has two letters.
-  const words = own.flatMap((piece) => wordsOf(piece.replace(/(\w)\s+\(/g, "$1(").replace(/\s*=\s*/g, "=").replaceAll("µ", "u")));
+  // `sin ( 0 1 1k )` is `sin(0 1 1k)`, and micro has two letters.
+  const plain = own.map((piece) => piece.replace(/(\w)\s+\(/g, "$1(").replace(/\(\s+/g, "(").replace(/\s+\)/g, ")"));
+  const words = plain.flatMap((piece) => wordsOf(piece.replace(/\s*=\s*/g, "=").replaceAll("µ", "u")));
   const options = words.map((word) => word.toLowerCase()).filter((word) => word !== "dc");
   // A source without a value has 0 V.
   if (/^[vi]/i.test(name) && options.length === 0) options.push("0");
