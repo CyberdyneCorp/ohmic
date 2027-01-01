@@ -2,6 +2,8 @@
 
 use std::collections::HashMap;
 
+use ohmic_base::Diagnostic;
+
 use crate::kind::Kind;
 use crate::rules::Traits;
 
@@ -101,6 +103,8 @@ pub(crate) struct Circuit {
     pub(crate) devices: Vec<Device>,
     /// How many devices the rules left out, by class.
     pub(crate) left_out: std::collections::BTreeMap<String, usize>,
+    /// What the netlist says without effect.
+    pub(crate) warnings: Vec<Diagnostic>,
 }
 
 impl Circuit {

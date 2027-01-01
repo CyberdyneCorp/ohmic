@@ -3,14 +3,16 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt::Write as _;
 
+use ohmic_base::Severity;
+
 use crate::flat::Flat;
 use crate::grid::Plane;
 use crate::layout::Point;
 use crate::lines::{coil, fingers};
 use crate::links::{Area, Length, Sets, side};
-use crate::parts::Parts;
+use crate::parts::{Parts, bits};
 use crate::problem::Problem;
-use crate::rules::{Device, Limit, Mark, Measure, Measured, Pin, Quantity, Rules};
+use crate::rules::{Complaint, Device, Limit, Mark, Measure, Measured, Pin, Quantity, Rules};
 
 /// A device of a layout.
 #[derive(Clone, Debug, PartialEq)]
@@ -43,8 +45,8 @@ pub struct Extraction {
 /// The touching wires of a device, for each region: how long the edge is, and on which sides.
 type Ends = BTreeMap<u32, (Length, u8)>;
 
-/// How many places are named where two wires touch without being connected.
-const MOST_NEAR: usize = 5;
+/// How many places are named for each thing to warn of.
+const MOST_PLACES: usize = 5;
 
 /// The size of a device in metres and square metres.
 #[derive(Clone, Copy)]
@@ -136,8 +138,11 @@ struct Reader<'a> {
     facts: Facts,
     /// The length of a unit of the file in units of the netlist.
     unit: f64,
-    /// The net of each region.
+    /// The net of each region, and its part of it that holds together without weak wires.
     nets: Vec<u32>,
+    firm: Vec<u32>,
+    /// The regions that are pins of devices.
+    pins: HashSet<u32>,
     /// Which texts marked a device.
     is_used: Vec<bool>,
     problems: Vec<Problem>,
@@ -153,22 +158,27 @@ pub(crate) fn read(
     unit: f64,
     joined: &[String],
 ) -> Result<Extraction, Vec<Problem>> {
-    let mut sets = plane.nets.clone();
+    let mut sets = plane.firm.clone();
     join_labels(flat, plane, joined, &mut sets);
-    let nets = (0..sets.len() as u32).map(|region| sets.find(region)).collect();
+    let firm = sets.all();
+    plane.weak.iter().for_each(|&pair| sets.join(pair));
+    let nets = sets.all();
     let unit = unit / rules.unit;
     let facts = Facts::new(flat, plane);
     let (is_used, problems) = (vec![false; flat.labels.len()], Vec::new());
-    let mut reader = Reader { rules, plane, flat, facts, unit, nets, is_used, problems };
+    let pins = HashSet::new();
+    let mut reader =
+        Reader { rules, plane, flat, facts, unit, nets, firm, pins, is_used, problems };
     let mut devices = reader.devices();
     devices.sort_by(|a, b| {
         (a.place[1], a.place[0], &a.model).cmp(&(b.place[1], b.place[0], &b.model))
     });
     let names = reader.names(&devices);
     reader.report_near();
+    reader.report_weak();
     let mut problems = reader.problems;
     problems.extend(plane.problems.iter().cloned());
-    if problems.iter().any(|problem| problem.severity == ohmic_base::Severity::Error) {
+    if problems.iter().any(|problem| problem.severity == Severity::Error) {
         return Err(problems);
     }
     // Only nets that something is connected to are part of the circuit.
@@ -224,22 +234,56 @@ impl Reader<'_> {
     fn devices(&mut self) -> Vec<Found> {
         let first_body = self.rules.wires.len();
         let rules = self.rules;
-        let mut found = Vec::new();
+        let (mut found, mut complaints) = (Vec::new(), BTreeMap::new());
         for (at, region) in self.plane.regions.iter().enumerate() {
             let body = usize::from(region.part).checked_sub(first_body);
             let Some(body) = body.map(|body| &rules.bodies[body]) else { continue };
             let place = region.place().map(|value| value.div_euclid(2));
-            if let Some((mark, message)) = &body.forbidden
-                && self.marks(mark, at as u32).is_empty()
-            {
-                self.problems.push(Problem::error(message.clone(), Some(place)));
+            if let Some(complaint) = &body.complaint {
+                self.complain(complaint, at as u32, &mut complaints);
             }
             match self.device(&body.devices, at as u32) {
                 Ok(device) => found.extend(device.map(|device| Found { place, ..device })),
                 Err(message) => self.problems.push(Problem::error(message, Some(place))),
             }
         }
+        for (message, places) in complaints {
+            self.warn_of_places(message, places);
+        }
         found
+    }
+
+    /// Reports a place that is wrong, or keeps it if it is only a warning.
+    fn complain<'r>(
+        &mut self,
+        complaint: &'r Complaint,
+        region: u32,
+        warnings: &mut BTreeMap<&'r str, Vec<Point>>,
+    ) {
+        let Complaint { severity, message, unless } = complaint;
+        if unless.as_ref().is_some_and(|mark| !self.marks(mark, region).is_empty()) {
+            return;
+        }
+        let place = self.plane.regions[region as usize].place();
+        if *severity == Severity::Warning {
+            warnings.entry(message).or_default().push(place);
+        } else {
+            let place = place.map(|value| value.div_euclid(2));
+            self.problems.push(Problem::error(message.clone(), Some(place)));
+        }
+    }
+
+    /// Warns of the first of several places, in an order that does not depend on the tiles.
+    fn warn_of_places(&mut self, message: &str, mut places: Vec<Point>) {
+        places.sort_unstable_by_key(|&[x, y]| (y, x));
+        let count = places.len();
+        for (at, &place) in places.iter().enumerate().take(MOST_PLACES) {
+            let mut message = message.to_owned();
+            if at + 1 == MOST_PLACES && count > MOST_PLACES {
+                let _ = write!(message, " ({} more places like this)", count - MOST_PLACES);
+            }
+            self.warn(message, place);
+        }
     }
 
     /// The first of these devices that fits a region, if there is one.
@@ -288,7 +332,8 @@ impl Reader<'_> {
                 ));
                 continue;
             }
-            let nets = self.nets_of(device, &ends, self.facts.over(region))?;
+            let pins = self.pins_of(device, &ends, self.facts.over(region))?;
+            let nets = pins.iter().map(|&pin| self.nets[pin as usize] as usize).collect();
             let mut sizes = self.pattern(device, &ends, region)?;
             for (name, measured) in &device.sizes {
                 let value = self.measure(device, measured, region, &shape)?;
@@ -298,6 +343,7 @@ impl Reader<'_> {
                 };
                 sizes.push((name.clone(), rounded(value)));
             }
+            self.pins.extend(pins);
             return Ok(Some(Found { model: device.name.clone(), nets, sizes, place: [0, 0] }));
         }
         reason.map_or(Ok(None), Err)
@@ -385,19 +431,19 @@ impl Reader<'_> {
         Ok(Some(first))
     }
 
-    /// The nets of a device in the order of its pins.
-    fn nets_of(
+    /// The regions at the pins of a device, in their order.
+    fn pins_of(
         &self,
         device: &Device,
         ends: &[(u32, (Length, u8))],
         over: &[u32],
-    ) -> Result<Vec<usize>, String> {
+    ) -> Result<Vec<u32>, String> {
         let name = &device.name;
         let mut used = BTreeSet::new();
-        let net = |pin: &Pin| {
+        let region = |pin: &Pin| {
             let (wire, regions): (Parts, Vec<u32>) = match *pin {
                 // The regions begin with the grounds.
-                Pin::Ground(ground) => return Ok(self.nets[usize::from(ground)] as usize),
+                Pin::Ground(ground) => return Ok(u32::from(ground)),
                 Pin::Over(wire) => (wire, over.to_vec()),
                 Pin::Edge(wire) => (wire, ends.iter().map(|(region, _)| *region).collect()),
             };
@@ -417,17 +463,17 @@ impl Reader<'_> {
                         in_words(alike)
                     ));
                 }
-                let own = regions.into_iter().find(|&region| used.insert(region)).unwrap_or(first);
-                return Ok(self.nets[own as usize] as usize);
+                let own = regions.into_iter().find(|&region| used.insert(region));
+                return Ok(own.unwrap_or(first));
             }
             let own = self.nets[first as usize];
             if regions.iter().all(|&region| self.nets[region as usize] == own) {
-                Ok(own as usize)
+                Ok(first)
             } else {
                 Err(format!("a `{name}` is at several nets of `{wire}`"))
             }
         };
-        device.pins.iter().map(net).collect()
+        device.pins.iter().map(region).collect()
     }
 
     /// The nets that devices or labels use, with their names and whether they are pins.
@@ -455,7 +501,7 @@ impl Reader<'_> {
             };
             self.warn(message, label.at);
         }
-        let places = self.places();
+        let places = self.places(&self.nets);
         // In the order of their places, which does not depend on how the plane was divided.
         let order = |&net: &u32| (places[&net].1[1], places[&net].1[0], places[&net].0);
         let mut labels: Vec<_> = labels.into_iter().collect();
@@ -476,10 +522,7 @@ impl Reader<'_> {
             used.into_iter().filter(|net| !names.contains_key(net)).collect();
         others.sort_by_key(order);
         for net in others {
-            let (part, place) = places[&net];
-            let [x, y] = place.map(|value| in_name(value.div_euclid(2)));
-            let wire = &self.rules.wires[usize::from(part)].name;
-            names.insert(net, (taken.free(&format!("{wire}_{x}_{y}")), false));
+            names.insert(net, (taken.free(&self.name_at(places[&net])), false));
         }
         names
     }
@@ -517,28 +560,77 @@ impl Reader<'_> {
                 seen.entry(parts).or_default().push(near.place);
             }
         }
-        for (parts, mut places) in seen {
-            places.sort_unstable_by_key(|&[x, y]| (y, x));
-            let count = places.len();
+        for (parts, places) in seen {
             let rules = self.rules;
             let [Some(one), Some(other)] =
                 parts.map(|part| rules.wires.get(usize::from(part)).map(|wire| &wire.name))
             else {
                 continue;
             };
-            for (at, &place) in places.iter().enumerate().take(MOST_NEAR) {
-                let mut message = if parts[0] == parts[1] {
-                    format!("two pieces of `{one}` have only a corner in common")
-                } else {
-                    format!("`{one}` and `{other}` touch without lying over each other")
-                };
-                message.push_str("; they are not connected here, but may be on the chip");
-                if at + 1 == MOST_NEAR && count > MOST_NEAR {
-                    let _ = write!(message, " ({} more places like this)", count - MOST_NEAR);
+            let mut message = if parts[0] == parts[1] {
+                format!("two pieces of `{one}` have only a corner in common")
+            } else {
+                format!("`{one}` and `{other}` touch without lying over each other")
+            };
+            message.push_str("; they are not connected here, but may be on the chip");
+            self.warn_of_places(&message, places);
+        }
+    }
+
+    /// Warns of nets that only weak wires hold together, such as the substrate. Pieces that
+    /// neither a device nor a label uses carry no current, as most guard rings.
+    fn report_weak(&mut self) {
+        let is_weak = |region: u32| self.drawn(region) & self.rules.weak != 0;
+        let names = self.plane.labels.iter().filter(|(label, _)| !self.flat.labels[*label].is_mark);
+        let uses = names.map(|&(_, region)| region).chain(self.pins.iter().copied());
+        let uses = uses.filter(|&region| !is_weak(region));
+        let used: HashSet<u32> = uses.map(|region| self.firm[region as usize]).collect();
+        // For each net the pieces, and the weak wires between them.
+        let mut held: BTreeMap<u32, (BTreeSet<u32>, Parts)> = BTreeMap::new();
+        for &pair in &self.plane.weak {
+            let (pieces, weak) = held.entry(self.nets[pair[0] as usize]).or_default();
+            for region in pair {
+                let piece = self.firm[region as usize];
+                if is_weak(region) {
+                    *weak |= self.drawn(region);
+                } else if used.contains(&piece) {
+                    pieces.insert(piece);
                 }
-                self.warn(message, place);
             }
         }
+        held.retain(|_, (pieces, _)| pieces.len() > 1);
+        if held.is_empty() {
+            return;
+        }
+        let places = self.places(&self.firm);
+        let mut found = Vec::new();
+        for (pieces, weak) in held.into_values() {
+            let mut pieces: Vec<(u8, Point)> = pieces.iter().map(|piece| places[piece]).collect();
+            pieces.sort_unstable_by_key(|&(_, [x, y])| (y, x));
+            let weak: Vec<_> = bits(weak).map(|part| self.rules.name_of(1 << part)).collect();
+            let mut names: Vec<_> = pieces
+                .iter()
+                .take(MOST_PLACES)
+                .map(|&at| format!("`{}`", self.name_at(at)))
+                .collect();
+            if pieces.len() > MOST_PLACES {
+                names.push(format!("{} more", pieces.len() - MOST_PLACES));
+            }
+            let message = format!(
+                "the pieces {} of a net are connected only through `{}`, with a high resistance",
+                names.join(", "),
+                weak.join("` and `")
+            );
+            found.push((pieces[0].1, message));
+        }
+        found.sort_unstable_by_key(|&([x, y], _)| (y, x));
+        found.into_iter().for_each(|(place, message)| self.warn(message, place));
+    }
+
+    /// The name of a net without a label, from its highest wire and the lowest corner of it.
+    fn name_at(&self, (part, place): (u8, Point)) -> String {
+        let [x, y] = place.map(|value| in_name(value.div_euclid(2)));
+        format!("{}_{x}_{y}", self.rules.wires[usize::from(part)].name)
     }
 
     fn warn(&mut self, message: String, at: Point) {
@@ -547,9 +639,9 @@ impl Reader<'_> {
     }
 
     /// The highest wire of each net, and its lowest corner.
-    fn places(&self) -> HashMap<u32, (u8, Point)> {
+    fn places(&self, nets: &[u32]) -> HashMap<u32, (u8, Point)> {
         let mut places: HashMap<u32, (u8, Point)> = HashMap::new();
-        for (region, &net) in self.plane.regions.iter().zip(&self.nets) {
+        for (region, &net) in self.plane.regions.iter().zip(nets) {
             let key = |(part, [x, y]): (u8, Point)| (u8::MAX - part, y, x);
             let own = (region.part, region.place());
             let place = places.entry(net).or_insert(own);

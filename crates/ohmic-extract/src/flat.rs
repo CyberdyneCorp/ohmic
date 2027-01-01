@@ -33,8 +33,11 @@ struct Known {
     shapes: Vec<Shape>,
     /// What it covers with all cells in it, in units of the file.
     around: Option<Box2>,
-    /// How many corners it has with all cells in it.
+    /// How many corners it has with all cells in it, and how many copies of cells are in it.
     corners: u64,
+    copies: u64,
+    /// How many cells lie inside each other, with itself.
+    levels: usize,
     /// A shape of its own with an edge at any other angle, or a cell in it that has one.
     any_angle: Option<AnyAngle>,
     /// Whether it or a cell in it has texts that mark devices.
@@ -77,6 +80,14 @@ pub(crate) struct Item {
 }
 
 const WHOLE: u32 = u32::MAX;
+
+/// How many cells can lie inside each other. Chips have a few dozen, and each needs a part of the
+/// stack.
+const MOST_LEVELS: usize = 500;
+
+/// How many corners and copies of cells a layout can have, which is a few hundred million shapes.
+/// A small file can have any number by arrays of arrays.
+const MOST_CORNERS: u64 = 2_000_000_000;
 
 /// How a cell lies in the plane: `[x, y]` goes to `turn * [x, y] + at`.
 #[derive(Clone, Copy)]
@@ -177,8 +188,11 @@ impl Scout<'_> {
         if self.around.contains(&number) {
             return Err(format!("the cell `{}` contains itself", cell.name));
         }
+        if self.around.len() >= MOST_LEVELS {
+            return Err(too_deep(&cell.name));
+        }
         self.around.push(number);
-        let mut known = Known::default();
+        let mut known = Known { levels: 1, ..Known::default() };
         self.shapes(cell, &mut known);
         known.has_marks = cell.texts.iter().any(|text| self.rules.marked(text).is_some());
         for (at, reference) in cell.references.iter().enumerate() {
@@ -186,6 +200,15 @@ impl Scout<'_> {
             self.copies(cell, at, &mut known)?;
         }
         self.around.pop();
+        if known.levels > MOST_LEVELS {
+            return Err(too_deep(&cell.name));
+        }
+        if known.corners.saturating_add(known.copies) > MOST_CORNERS {
+            return Err(format!(
+                "`{}` has {} corners in {} copies of cells; at most {MOST_CORNERS} of both can be read",
+                cell.name, known.corners, known.copies
+            ));
+        }
         self.known[number as usize] = Some(known);
         Ok(())
     }
@@ -238,7 +261,11 @@ impl Scout<'_> {
             return Err(format!("an array of `{}` in `{name}` is empty", of()));
         }
         known.has_marks |= inner.has_marks;
-        known.corners += inner.corners * u64::from(counts[0]) * u64::from(counts[1]);
+        known.levels = known.levels.max(1 + inner.levels);
+        let count = u64::from(counts[0]) * u64::from(counts[1]);
+        let all = |of_one: u64| of_one.saturating_mul(count);
+        known.corners = known.corners.saturating_add(all(inner.corners));
+        known.copies = known.copies.saturating_add(all(1 + inner.copies));
         if inner.any_angle.is_some() && known.any_angle.is_none() {
             known.any_angle = Some(AnyAngle::Inside(at));
         }
@@ -254,6 +281,10 @@ impl Scout<'_> {
         }
         Ok(())
     }
+}
+
+fn too_deep(name: &str) -> String {
+    format!("more than {MOST_LEVELS} cells lie inside each other around `{name}`")
 }
 
 impl<'a> Flat<'a> {

@@ -88,9 +88,10 @@ pub(crate) fn lvs(args: &LvsArgs, console: &mut Console) -> Result<u8, Failure> 
             Failure::reported(INVALID)
         }
     })?;
-    for parsed in [&layout, &schematic] {
+    for (parsed, more) in [&layout, &schematic].into_iter().zip(&report.warnings) {
         let found = parsed.diagnostics();
-        found.iter().for_each(|warning| console.diagnostic(warning, parsed.files()));
+        let found = found.iter().chain(more);
+        found.for_each(|warning| console.diagnostic(warning, parsed.files()));
     }
     if console.strict_failure() {
         return Err(Failure::reported(INVALID));

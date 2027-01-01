@@ -94,6 +94,7 @@ pub(crate) fn compare(mut circuits: [Circuit; 2]) -> Report {
         opens: Vec::new(),
         wrong_pins: Vec::new(),
         lonely: [Vec::new(), Vec::new()],
+        warnings: circuits.map(|circuit| circuit.warnings.clone()),
     };
     let strict = strictly(circuits, &pins);
     report.nets = strict.1;

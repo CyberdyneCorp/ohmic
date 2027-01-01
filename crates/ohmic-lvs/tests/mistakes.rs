@@ -177,3 +177,28 @@ fn the_wires_of_an_empty_subcircuit_count() {
     let report = run(&with("a b"), &with("a b"));
     assert!(report.classes.iter().any(|class| class.name == "box" && class.is_only_pins));
 }
+
+#[test]
+fn a_parameter_that_a_cell_does_not_have_is_a_warning() {
+    let with = |sizes: &str| {
+        format!(
+            ".subckt inner a b r=1k\nR1 a b {{r}}\n.ends\n{}",
+            cell("a b c", &format!("X1 a b inner {sizes}\nX2 b c inner r=2k m=2"))
+        )
+    };
+    let report = run(&with(""), &with("rr=5k"));
+    assert_eq!(report.verdict, Verdict::Match);
+    let [layout, schematic] = &report.warnings;
+    assert!(layout.is_empty(), "{layout:?}");
+    assert_eq!(schematic.len(), 1, "{schematic:?}");
+    assert_eq!(schematic[0].code, "W0601");
+    assert!(schematic[0].message.contains("`inner` has no parameter `rr`"), "{schematic:?}");
+}
+
+#[test]
+fn a_resistor_has_a_whole_number_of_strips() {
+    for count in ["b=0.5", "b=-1"] {
+        let wrong = cell("a b s", &format!("X1 a b s rsil w=1u l=1u {count}"));
+        assert_eq!(codes(try_run(&wrong, &wrong, "").unwrap_err()), ["E1606"], "{count}");
+    }
+}

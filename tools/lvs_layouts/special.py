@@ -1,6 +1,6 @@
 """Single cases that the random ones do not reach: marks, wells, texts, units, and ways to write a schematic.
 
-All are in SKY130. Each has the verdict that is right for the chip, which is a matter of judgement in some: then `note`
+They are in SKY130 if they do not say another process. Each has the verdict that is right for the chip, which is a matter of judgement in some: then `note`
 says so. A case is an inverter or a pair of them unless it says something else.
 """
 
@@ -109,7 +109,7 @@ def drawn_cases():
     return [
         _with("no mistake", MATCH),
         _with("short over the metal of the package", DIFFER, _rdl_short,
-              note="layer 74/20 is a wire of the kit, but no program here reads it"),
+              note="layer 74/20 is a wire of the kit, which the files for the other programs do not read"),
         _with("low threshold mask over an nfet", DIFFER, over_gate((125, 44), 0)),
         _with("low threshold mask over half an nfet", DIFFER, half_gate((125, 44), 0)),
         _with("high threshold mask over a pfet", DIFFER, over_gate((78, 44), 2)),
@@ -396,6 +396,10 @@ def edge_cases():
     return cases
 
 
+# What keeps silicide away.
+BLOCKS = {"gf180mcu": (49, 0), "sg13g2": (28, 0)}
+
+
 def butted_cases():
     """A tap in the same diffusion as a drain. Silicide joins them in GF180MCU and SG13G2. SKY130 has none on diffusion."""
     design = _edge_design()
@@ -406,17 +410,42 @@ def butted_cases():
             draw_more("active", 3000, bottom, 4000, bottom + 1000)
             draw_more(implant, 3200, bottom - 200, 4200, bottom + 1200)
             cases.append(Case(f"{process}: tap against the drain of {name}", right, gds.Library({"one": shapes}), design, process=process))
+            if process in BLOCKS:
+                blocked = [*shapes, gds.rectangle(BLOCKS[process], 2700, bottom - 300, 3500, bottom + 1300)]
+                cases.append(Case(f"{process}: tap against the drain of {name}, without silicide", MATCH, gds.Library({"one": blocked}),
+                                  design, process=process, note="only a diode is between them, and the drain has a resistance"))
+    # The source at vss may touch the tap at vss.
+    for process in EDGE_LAYERS:
+        shapes, draw_more = _two_transistors(process)
+        draw_more("active", -1000, 0, 0, 1000)
+        draw_more("p", -1200, -200, -200, 1200)
+        draw_more("cut", -600, 400, -600 + EDGE_LAYERS[process][-1], 400 + EDGE_LAYERS[process][-1])
+        cases.append(Case(f"{process}: tap against a source at the same net", MATCH, gds.Library({"one": shapes}), design, process=process))
     return cases
 
 
 def slit_cases():
-    """A slit is a hole in the metal. Across a wire it cuts it, and inside a wide one it changes nothing."""
+    """A slit or slot is a hole in the metal. Across a wire it cuts it, and inside a wide one it changes nothing."""
     cases = []
-    for name, box, right in (("across the wire of vss", (-1000, 0, -800, 1000), DIFFER), ("inside a plate", (-10000, -7000, -6000, -4000), MATCH)):
-        shapes, draw_more = _two_transistors("sg13g2")
-        draw_more("metal", -12000, -9000, -4000, -2000)
-        shapes.append(gds.rectangle((8, 24), *box))
-        cases.append(Case(f"sg13g2: slit {name}", right, gds.Library({"one": shapes}), _edge_design(), process="sg13g2"))
+    for process, hole in (("sg13g2", (8, 24)), ("gf180mcu", (34, 3))):
+        for name, box, right in (("across the wire of vss", (-1000, 0, -800, 1000), DIFFER), ("inside a plate", (-10000, -7000, -6000, -4000), MATCH)):
+            shapes, draw_more = _two_transistors(process)
+            draw_more("metal", -12000, -9000, -4000, -2000)
+            shapes.append(gds.rectangle(hole, *box))
+            cases.append(Case(f"{process}: slit {name}", right, gds.Library({"one": shapes}), _edge_design(), process=process))
+    return cases
+
+
+def strip_cases():
+    """Three strips of a resistor in series, which a schematic can write as one."""
+    cases = []
+    strips = [Device("r", nets, 1000, 4000) for nets in (["a", "m", "vss"], ["k", "m", "vss"], ["k", "b", "vss"])]
+    for process, line, count in (("gf180mcu", "ppolyf_u r_width=1u r_length=4u", "s={}"), ("sg13g2", "rsil w=1u l=4u", "b={}")):
+        for number, right in ((3, MATCH), (4, DIFFER)):
+            plan = draw.Plan(draw.PROCESSES[process], Design("one", ["a", "b", "vss"], list(strips)))
+            more = count.format(number if process == "gf180mcu" else number - 1)
+            text = f"* schematic\n.subckt one a b vss\nX0 a b vss {line} {more}\n.ends\n"
+            cases.append(Case(f"{process}: three strips against {more}", right, plan.library(), plan.design, text, process=process))
     return cases
 
 
@@ -430,5 +459,6 @@ def as_elements(text):
 
 def all_cases():
     return [*drawn_cases(), *removed_cases(), *well_cases(), *text_cases(), *unit_cases(), *schematic_cases(), *parameter_cases(),
-            *edge_cases(), *butted_cases(), *slit_cases()]
+            *edge_cases(), *butted_cases(), *slit_cases(),
+            *strip_cases()]
 

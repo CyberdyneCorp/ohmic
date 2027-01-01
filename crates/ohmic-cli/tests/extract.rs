@@ -131,3 +131,26 @@ fn a_layout_can_be_in_oasis() {
     assert_eq!(code, 0);
     assert!(out.contains("MATCH: 2 devices"), "{out}");
 }
+
+#[test]
+fn a_file_that_is_no_layout_is_called_that() {
+    let netlist = "* one\nR1 a b 1k\n.end\n";
+    let schematic = file("foreign.spice", netlist);
+    for name in ["foreign.gds", "foreign.GDS2", "foreign.oas", "foreign.gds.gz"] {
+        for command in [&["lvs"][..], &["extract", "--process", "sky130"]] {
+            let layout = file(name, netlist);
+            let mut args = command.to_vec();
+            args.push(&layout);
+            if command == ["lvs"] {
+                args.push(&schematic);
+            }
+            let (code, _, err) = ohmic(&args);
+            assert_eq!(code, 2, "{err}");
+            assert!(err.contains("is not GDSII or OASIS"), "{name}: {err}");
+        }
+    }
+    let (code, _, err) = ohmic(&["lvs", &file("empty.gds", ""), &schematic]);
+    assert!(code == 2 && err.contains("the file is empty"), "{err}");
+    // A netlist with a name of its own is still one.
+    assert_eq!(ohmic(&["lvs", &file("foreign.ext", netlist), &schematic]).0, 0);
+}

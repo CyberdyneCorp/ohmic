@@ -25,8 +25,9 @@ Programs in Rust that use the crates have to change in some places, see [Changed
   See [the guide](docs/guide/lvs.md).
 - `ohmic extract layout.gds --process sky130` finds the devices and wires in a layout in GDSII or OASIS and writes their netlist. It knows SKY130, GF180MCU and IHP SG13G2, and others by a file that says what
   their layers are. For programs in Rust it is the crate `ohmic-extract`. See [the guide](docs/guide/lvs.md#layouts).
-- `tools/compare_lvs_layouts.py` compares the verdicts of `ohmic lvs` on layouts with known answers, with Netgen and with KLayout. [The guide](docs/guide/lvs.md#an-independent-test) has the results, and the mistakes
-  that `ohmic lvs` does not find yet. The most important ones are shorts through diffusion: one that crosses the edge of a well, and in GF180MCU a tap against a drain.
+- `tools/compare_lvs_layouts.py` compares the verdicts of `ohmic lvs` on layouts with known answers, with Netgen and with KLayout. [The guide](docs/guide/lvs.md#an-independent-test) has the results.
+  The mistakes that `ohmic lvs` did not find are repaired: shorts through diffusion over the edge of a well or beside a tap, slots in metal, the metal of the package of SKY130, and resistors with several
+  strips. Nets that only the substrate or a well holds together, parameters that a cell does not have, and layers that change a device are warnings.
 - An empty `.param`, with which files in CDL begin, is no error.
 - `.stb V1 dec 20 1 100meg` measures the gain of a feedback loop at a voltage source in it, without cutting the loop, with its phase margin, gain margin and whether the circuit is stable. See
   [the guide](docs/guide/analyses.md#loop-gain) and `examples/loop_gain.cir`.
