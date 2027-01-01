@@ -326,6 +326,71 @@ def parameter_cases():
     return cases
 
 
+# Layers by process: diffusion, n implant, p implant, n-well, polysilicon, contact, first metal, its texts, and a layer
+# that contacts on polysilicon need. The last number is the size of a contact.
+EDGE_LAYERS = {
+    "sky130": ((65, 20), (93, 44), (94, 20), (64, 20), (66, 20), (66, 44), (67, 20), (67, 5), (95, 20), 170),
+    "gf180mcu": ((22, 0), (32, 0), (31, 0), (21, 0), (30, 0), (33, 0), (34, 0), (34, 10), None, 220),
+    "sg13g2": ((1, 0), None, (14, 0), (31, 0), (5, 0), (6, 0), (8, 0), (8, 25), None, 160),
+}
+
+
+def _two_transistors(process):
+    """An NMOS and a PMOS that share nothing, and a function that draws more: `draw(layer, left, bottom, right, top)`."""
+    *layers, size = EDGE_LAYERS[process]
+    layers = dict(zip(("active", "n", "p", "well", "poly", "cut", "metal", "text", "over_poly"), layers))
+    shapes = []
+
+    def rectangle(layer, *box):
+        if layers[layer]:
+            shapes.append(gds.rectangle(layers[layer], *box))
+
+    def contact(net, x, y):
+        rectangle("cut", x, y, x + size, y + size)
+        rectangle("metal", x - 120, y - 120, x + size + 120, y + size + 120)
+        shapes.append(gds.label(layers["text"], x + 50, y + 50, net))
+
+    for bottom, implant, gate, left, right in ((0, "n", "a", "vss", "y"), (7000, "p", "b", "z", "w")):
+        rectangle("active", 0, bottom, 3000, bottom + 1000)
+        rectangle(implant, -200, bottom - 200, 3200, bottom + 1200)
+        rectangle("poly", 1300, bottom - 400, 1700, bottom + 2400)
+        rectangle("poly", 1100, bottom + 2000, 1900, bottom + 2600)
+        rectangle("over_poly", 1100, bottom + 2000, 1900, bottom + 2600)
+        contact(gate, 1400, bottom + 2200)
+        contact(left, 400, bottom + 400)
+        contact(right, 2300, bottom + 400)
+    rectangle("well", -4000, 6000, 4500, 10000)
+    for bottom, implant, net in ((0, "p", "vss"), (7000, "n", "vdd")):
+        rectangle("active", -3000, bottom, -2000, bottom + 1000)
+        rectangle(implant, -3200, bottom - 200, -1800, bottom + 1200)
+        contact(net, -2600, bottom + 400)
+    rectangle("metal", -2600, 400, 600, 560)
+    return shapes, rectangle
+
+
+def edge_cases():
+    """Diffusion over the edge of a well is one conductor, though the well makes it a source on one side and a tap on the other."""
+    design = Design("one", ["a", "b", "y", "z", "w", "vdd", "vss"], [
+        Device("n", ["y", "a", "vss", "vss"], 1000, 400), Device("p", ["w", "b", "z", "vdd"], 1000, 400)])
+    cases = []
+    for process in EDGE_LAYERS:
+        plain, _ = _two_transistors(process)
+        n_short, draw_n = _two_transistors(process)
+        # From the source at vss up to the tap at vdd.
+        for layer, grow in (("active", 0), ("n", 200)):
+            draw_n(layer, 100 - grow, 900 - grow, 700 + grow, 4600 + grow)
+            draw_n(layer, -2800 - grow, 4000 - grow, 700 + grow, 4600 + grow)
+            draw_n(layer, -2800 - grow, 4000 - grow, -2200 + grow, 7100 + grow)
+        p_short, draw_p = _two_transistors(process)
+        for layer, grow in (("active", 0), ("p", 200)):
+            draw_p(layer, 2300 - grow, 5000 - grow, 2900 + grow, 7100 + grow)
+        for name, shapes, right in (("transistors beside a well", plain, MATCH),
+                                    ("n+ from vss into the n-well", n_short, DIFFER),
+                                    ("p+ from a drain out of the n-well", p_short, DIFFER)):
+            cases.append(Case(f"{process}: {name}", right, gds.Library({"one": shapes}), design, process=process))
+    return cases
+
+
 def as_elements(text):
     """A schematic with transistors as elements, and sizes with units, for KLayout."""
     text = re.sub(r"(?m)^X(\w+)( .* (?:[np]fet_|sg13_))", r"M\1\2", text)
@@ -335,5 +400,5 @@ def as_elements(text):
 
 
 def all_cases():
-    return [*drawn_cases(), *removed_cases(), *well_cases(), *text_cases(), *unit_cases(), *schematic_cases(), *parameter_cases()]
+    return [*drawn_cases(), *removed_cases(), *well_cases(), *text_cases(), *unit_cases(), *schematic_cases(), *parameter_cases(), *edge_cases()]
 

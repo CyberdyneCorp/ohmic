@@ -141,6 +141,31 @@ fn a_net_that_only_the_substrate_joins_is_reported() {
     assert!(code == Some(3) || out.contains("warning"), "{out}");
 }
 
+/// Diffusion with one implant conducts over the edge of an n-well. The source of an NMOS is then the n-well, and the
+/// drain of a PMOS is the substrate.
+#[test]
+#[ignore = "diffusion is cut at the edge of a well, so a short between supplies matches without a warning"]
+fn diffusion_over_the_edge_of_a_well_is_one_net() {
+    let mut missed = String::new();
+    for (test, implant) in [("n_edge", (93, 44)), ("p_edge", (94, 20))] {
+        let strip = [
+            rectangle((64, 20), [-500, 3000, 1500, 6000]),
+            rectangle((65, 20), [0, 2000, 800, 5000]),
+            rectangle(implant, [-125, 1875, 925, 5125]),
+            [contact(300, 2300), contact(300, 4500)].concat(),
+            [rectangle(LI, [200, 2200, 570, 2570]), label("below", 300, 2300)].concat(),
+            [rectangle(LI, [200, 4400, 570, 4770]), label("above", 300, 4500)].concat(),
+        ];
+        let cell = [transistor(0), strip.concat()].concat();
+        let layout = file(&format!("{test}.gds"), library(&[("one".into(), cell)]));
+        let (code, out) = ohmic(&["extract", &layout, "--process", "sky130"]);
+        if code == Some(0) && !out.contains("`above` and `below` are one net") {
+            writeln!(missed, "{test}:\n{out}").unwrap();
+        }
+    }
+    assert!(missed.is_empty(), "{missed}");
+}
+
 /// Layer 74/20 is the thick metal above metal 5. It can short nets, and the rules do not read it.
 #[test]
 #[ignore = "the rules of sky130 ignore the redistribution layer without a warning"]
