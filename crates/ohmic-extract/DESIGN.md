@@ -24,9 +24,11 @@ A wrong netlist can make a bad layout pass, so everything that is not understood
 - **What almost touches is a warning.** Wires with only an edge or a corner in common may or may not be connected on the chip, so the answer is never silent. One gap is known: two slanted edges that cross exactly on the
   border of two tiles, at half a unit, are not reported.
 - **Rules are data.** A process needs no code. Its file names what it does not support with `forbid`, and with `warn` what changes a device and is not read.
-- **Silicide is a wire** over all diffusion that nothing keeps it from, and not a rule for taps beside sources. So gaps between implants and a block over a border need no rules of their own.
+- **Silicide is a wire** over all diffusion that nothing keeps it from, and not a rule for taps beside sources. A contact reaches it without an implant, too. So gaps between implants and a block over a border need no rules of
+  their own.
 - **Nothing that could conduct, cut or change a device is in an `ignore` line.** A layer without a name is a warning, which is right for all that nobody has looked at.
-- **Limits come before the work.** `flat.rs` counts levels, corners and copies per cell, which takes as long as the file is, and refuses a layout whose plane would fill the memory or the stack.
+- **Limits come before the work.** `flat.rs` counts levels, corners and copies per cell, which takes as long as the file is, and refuses a layout that no computer could hold or that would fill
+  the stack. Below the limits the memory can still run out, which ends the program without a verdict.
 
 ## What was checked
 

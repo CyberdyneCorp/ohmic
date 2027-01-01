@@ -125,8 +125,9 @@ The name of a device has the place of its lower left corner in nanometres. The o
   without a wire is none. Say `--join VSS` if the pieces will be connected outside the cell.
 - **Shapes that change a device and are not read** are a warning: in `gf180mcu` and `sg13g2` a source or drain without silicide, whose resistance the netlist does not have, in `gf180mcu` the implants for
   protection (ESD), Zener diodes, high resistances and other voltages, and in `sky130` the markers of capacitors of metal fingers and of inductors, the implant of flash memory, and fill over a circuit.
+- **Diffusion with both implants, or with none,** is read as no conductor where silicide does not cover it, which is always so in `sky130`. That is a warning, too.
 - **Files** are in GDSII or OASIS, and can be packed with gzip. At most 500 cells can lie inside each other, and the plane can have 2 billion corners and copies of cells. A routed block with 71 000 transistors has 5
-  million corners.
+  million corners. The limits stop absurd files, and not all that are too large for a computer: each corner takes about 200 bytes, so 100 million need 20 GB.
 - **Devices that are not supported** are errors with their place, as a netlist without them would be wrong.
 
 | Process | Devices that are found | Refused |
@@ -314,16 +315,16 @@ in version 0.3.0 of the repository. Since then all are repaired or give a warnin
 
 | Test | Cases | Ohmic | Netgen with Magic | KLayout with the deck |
 | --- | --- | --- | --- | --- |
-| Drawn circuits in three processes with one of 25 kinds of mistakes, against the known answer. In 1065 the circuit stays the same | 12 000 | no wrong verdict | not run | not run |
+| Drawn circuits in three processes with one of 25 kinds of mistakes, against the known answer. In 1082 the circuit stays the same | 12 000 | no wrong verdict | not run | not run |
 | Library cells as they are | 721 | 705 match | the same verdict on 719 | SKY130 and SG13G2: the same on 501 of 502 |
 | Library cells with a mistake | 900 | 18 refusals of its own, 2 passes of its own, see below | see below | 93 passes that both others refuse |
-| Mistakes in routed blocks of 582 to 71 172 devices | 240 | 210 found, 30 accepted | BLOCKNG | not run |
+| Mistakes in routed blocks of 582 to 71 172 devices | 240 | 212 found, 28 accepted | accepts all 28 | not run |
 | Single layouts and netlists of SKY130, GF180MCU and SG13G2 made to find gaps | 63 | **3 wrong passes**, all with a warning | 7 wrong passes | 14 wrong passes, 3 without an answer |
 | Diffusion over the edge of a well, in three processes | 9 | no wrong verdict | no wrong verdict | 5 wrong passes |
 | A tap against a source or drain, with and without silicide | 13 | no wrong verdict | 4 wrong refusals, where silicide is blocked | 2 wrong passes |
 | Slots and slits in metal | 4 | no wrong verdict | 1 wrong pass | 1 wrong pass |
 | Resistors with several strips | 7 | no wrong verdict | 1 wrong pass, 1 wrong refusal | 1 wrong refusal |
-| Resistors of the foundry's LVS tests of GF180MCU with strips, without their values in ohms and with the wells as pins | 30 | all match | not run | not run |
+| Resistors of the foundry's LVS tests of GF180MCU with strips, without their values in ohms, with the wells as pins, and with the names that end in `_dw` made equal to those without | 30 | all match | not run | not run |
 
 The accepted mistakes in blocks change no connection: they are wires and vias that have a second way around, and bridges inside one net. The refusals of its own are labels that no longer lie on metal, and so are the two
 passes, where other labels of the same pin still do. Each has a warning. Most passes of KLayout are names of pins, which the deck of SKY130 does not enforce; not all of them were traced. Before the
@@ -331,6 +332,7 @@ repair, 3170 netlists of the foundries' LVS tests and 600 of a sense amplifier, 
 
 **Three things are warnings and not mismatches:** two names on one net, pieces that share only a corner, and nets that only the substrate or a well holds together. The last two are the three wrong passes of the table. Use
 `--strict` where only the exit code is read. None of the 705 matching cells and six blocks has a warning.
+Parts that only the cells around them connect do have some: the pads of SG13G2 and the primitives of SKY130 have nets that the substrate alone joins. Use `--join` there.
 
 **The extracted netlist** has the same devices, sizes and connections as that of Magic for all 721 cells; in two of them Magic loses the name of a pin. A flip-flop of SKY130 extracted by each switches after the same time within
 0.03 %, if the areas of sources and drains are left out. `ohmic extract` does not write these areas. With those of Magic the flip-flop is 10 % slower, so do not use the netlist to measure delays.
@@ -342,12 +344,12 @@ repair, 3170 netlists of the foundries' LVS tests and 600 of a sense amplifier, 
 
 | Block | Devices | Ohmic, 1 thread | 4 threads | 12 threads | Memory | Magic, then Netgen | KLayout |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `counter`, SG13G2 | 626 | 0.27 s | 0.11 s | 0.08 s | 40 MB | 10 s | 2.7 s |
-| `gcd`, SG13G2 | 3788 | 1.7 s | 0.7 s | 0.5 s | 190 MB | 70 s | 11 s |
-| `counter`, SKY130 | 582 | 0.11 s | 0.06 s | 0.04 s | 35 MB | 5 s | 2.4 s |
-| `gcd`, SKY130 | 3138 | 0.6 s | 0.2 s | 0.2 s | 90 MB | 38 s | 6 s |
-| `mac`, SKY130 | 15 795 | 2.5 s | 1.1 s | 0.8 s | 280 MB | 240 s | 44 s |
-| `riscv`, SKY130 | 71 172 | 16 s | 6.5 s | 4.5 s | 1.1 GB | 940 s | 760 s |
+| `counter`, SG13G2 | 626 | 0.26 s | 0.10 s | 0.07 s | 44 MB | 10 s | 2.7 s |
+| `gcd`, SG13G2 | 3788 | 1.6 s | 0.6 s | 0.4 s | 200 MB | 70 s | 11 s |
+| `counter`, SKY130 | 582 | 0.11 s | 0.05 s | 0.04 s | 35 MB | 5 s | 2.4 s |
+| `gcd`, SKY130 | 3138 | 0.6 s | 0.2 s | 0.2 s | 85 MB | 38 s | 6 s |
+| `mac`, SKY130 | 15 795 | 2.5 s | 0.9 s | 0.8 s | 280 MB | 240 s | 44 s |
+| `riscv`, SKY130 | 71 172 | 15 s | 6.2 s | 4.4 s | 1.1 GB | 940 s | 760 s |
 
 Ohmic and Netgen match all six. KLayout does not: in SG13G2 its circuits agree and only its names of pins differ, and in SKY130 the cause is not known, so its times there are those of a failed comparison. Ohmic needs rules
 for these blocks: fill and tap cells left out, and for SKY130 no length of the resistors in `conb` and no area of antenna diodes, which the netlists of the kit give in another way. OpenROAD draws the pins of SKY130 on
