@@ -990,6 +990,7 @@ fn a_long_run_writes_its_values_at_once() {
     let mut child = Command::new(env!("CARGO_BIN_EXE_ohmic"))
         .args(["run", "-q", "-o", &output, &deck])
         .stdout(Stdio::null())
+        .stderr(Stdio::null())
         .spawn()
         .unwrap();
     let size = || std::fs::metadata(&output).map_or(0, |file| file.len());
