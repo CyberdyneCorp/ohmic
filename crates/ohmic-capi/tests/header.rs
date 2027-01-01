@@ -232,6 +232,11 @@ fn versions_agree() {
     let config = read("cmake/ohmic-config-version.cmake");
     let version = format!("set(PACKAGE_VERSION \"{}\")\n", env!("CARGO_PKG_VERSION"));
     assert!(config.contains(&version), "ohmic-config-version.cmake");
+    // CMake refuses a library of another series than the one that a project asks for.
+    let series = [env!("CARGO_PKG_VERSION_MAJOR"), env!("CARGO_PKG_VERSION_MINOR")].join(".");
+    for file in ["cmake/ohmic-config.cmake", "examples/cmake/CMakeLists.txt"] {
+        assert!(read(file).contains(&format!("find_package(ohmic {series} CONFIG")), "{file}");
+    }
 }
 
 #[test]

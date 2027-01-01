@@ -3,7 +3,7 @@ members = ["crates/*"]
 resolver = "3"
 
 [workspace.package]
-version = "0.3.0"
+version = "0.4.0"
 edition = "2024"
 rust-version = "1.88"
 license = "MIT OR Apache-2.0"
@@ -13,34 +13,34 @@ keywords = ["spice", "circuit", "simulator", "electronics", "verilog"]
 categories = ["simulation", "science"]
 
 [workspace.dependencies]
-ohmic-base = { version = "0.3.0", path = "crates/ohmic-base" }
-ohmic-linalg = { version = "0.3.0", path = "crates/ohmic-linalg" }
-ohmic-results = { version = "0.3.0", path = "crates/ohmic-results" }
-ohmic-device = { version = "0.3.0", path = "crates/ohmic-device" }
-ohmic-models = { version = "0.3.0", path = "crates/ohmic-models" }
-ohmic-veriloga = { version = "0.3.0", path = "crates/ohmic-veriloga" }
-ohmic-verilog = { version = "0.3.0", path = "crates/ohmic-verilog" }
-ohmic-bsim = { version = "0.3.0", path = "crates/ohmic-bsim" }
-ohmic-hicum = { version = "0.3.0", path = "crates/ohmic-hicum" }
-ohmic-hisim = { version = "0.3.0", path = "crates/ohmic-hisim" }
-ohmic-tcad = { version = "0.3.0", path = "crates/ohmic-tcad" }
-ohmic-syntax = { version = "0.3.0", path = "crates/ohmic-syntax" }
-ohmic-parasitics = { version = "0.3.0", path = "crates/ohmic-parasitics" }
-ohmic-lvs = { version = "0.3.0", path = "crates/ohmic-lvs" }
-ohmic-extract = { version = "0.3.0", path = "crates/ohmic-extract" }
-ohmic-ibis = { version = "0.3.0", path = "crates/ohmic-ibis" }
-ohmic-kicad = { version = "0.3.0", path = "crates/ohmic-kicad" }
-ohmic-circuit = { version = "0.3.0", path = "crates/ohmic-circuit" }
-ohmic-engine = { version = "0.3.0", path = "crates/ohmic-engine" }
-ohmic-rf = { version = "0.3.0", path = "crates/ohmic-rf" }
-ohmic-measure = { version = "0.3.0", path = "crates/ohmic-measure" }
-ohmic-session = { version = "0.3.0", path = "crates/ohmic-session" }
-ohmic-event = { version = "0.3.0", path = "crates/ohmic-event" }
-ohmic-control = { version = "0.3.0", path = "crates/ohmic-control" }
-ohmic-liberty = { version = "0.3.0", path = "crates/ohmic-liberty" }
-ohmic-server = { version = "0.3.0", path = "crates/ohmic-server" }
-ohmic-gpu = { version = "0.3.0", path = "crates/ohmic-gpu" }
-ohmic-tui = { version = "0.3.0", path = "crates/ohmic-tui" }
+ohmic-base = { version = "0.4.0", path = "crates/ohmic-base" }
+ohmic-linalg = { version = "0.4.0", path = "crates/ohmic-linalg" }
+ohmic-results = { version = "0.4.0", path = "crates/ohmic-results" }
+ohmic-device = { version = "0.4.0", path = "crates/ohmic-device" }
+ohmic-models = { version = "0.4.0", path = "crates/ohmic-models" }
+ohmic-veriloga = { version = "0.4.0", path = "crates/ohmic-veriloga" }
+ohmic-verilog = { version = "0.4.0", path = "crates/ohmic-verilog" }
+ohmic-bsim = { version = "0.4.0", path = "crates/ohmic-bsim" }
+ohmic-hicum = { version = "0.4.0", path = "crates/ohmic-hicum" }
+ohmic-hisim = { version = "0.4.0", path = "crates/ohmic-hisim" }
+ohmic-tcad = { version = "0.4.0", path = "crates/ohmic-tcad" }
+ohmic-syntax = { version = "0.4.0", path = "crates/ohmic-syntax" }
+ohmic-parasitics = { version = "0.4.0", path = "crates/ohmic-parasitics" }
+ohmic-lvs = { version = "0.4.0", path = "crates/ohmic-lvs" }
+ohmic-extract = { version = "0.4.0", path = "crates/ohmic-extract" }
+ohmic-ibis = { version = "0.4.0", path = "crates/ohmic-ibis" }
+ohmic-kicad = { version = "0.4.0", path = "crates/ohmic-kicad" }
+ohmic-circuit = { version = "0.4.0", path = "crates/ohmic-circuit" }
+ohmic-engine = { version = "0.4.0", path = "crates/ohmic-engine" }
+ohmic-rf = { version = "0.4.0", path = "crates/ohmic-rf" }
+ohmic-measure = { version = "0.4.0", path = "crates/ohmic-measure" }
+ohmic-session = { version = "0.4.0", path = "crates/ohmic-session" }
+ohmic-event = { version = "0.4.0", path = "crates/ohmic-event" }
+ohmic-control = { version = "0.4.0", path = "crates/ohmic-control" }
+ohmic-liberty = { version = "0.4.0", path = "crates/ohmic-liberty" }
+ohmic-server = { version = "0.4.0", path = "crates/ohmic-server" }
+ohmic-gpu = { version = "0.4.0", path = "crates/ohmic-gpu" }
+ohmic-tui = { version = "0.4.0", path = "crates/ohmic-tui" }
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "query", "tokio"] }
 bytemuck = { version = "1", features = ["derive"] }
 clap = { version = "4.5", features = ["derive"] }

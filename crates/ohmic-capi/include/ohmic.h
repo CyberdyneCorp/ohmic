@@ -67,7 +67,7 @@ extern "C" {
 #endif
 
 /* The version of this file. ohmic_version() has that of the library. */
-#define OHMIC_VERSION "0.3.0"
+#define OHMIC_VERSION "0.4.0"
 
 /*
  * Compare it with ohmic_abi_version(). If they differ, compile the program again with the header that
@@ -117,7 +117,7 @@ typedef struct ohmic_stop ohmic_stop;
 /* The number to compare with OHMIC_ABI_VERSION. */
 uint32_t ohmic_abi_version(void);
 
-/* The version of the library, such as "0.3.0". */
+/* The version of the library, such as "0.4.0". */
 const char *ohmic_version(void);
 
 /*
