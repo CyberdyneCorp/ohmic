@@ -26,6 +26,8 @@ ohmic-hisim = { version = "0.3.0", path = "crates/ohmic-hisim" }
 ohmic-tcad = { version = "0.3.0", path = "crates/ohmic-tcad" }
 ohmic-syntax = { version = "0.3.0", path = "crates/ohmic-syntax" }
 ohmic-parasitics = { version = "0.3.0", path = "crates/ohmic-parasitics" }
+ohmic-lvs = { version = "0.3.0", path = "crates/ohmic-lvs" }
+ohmic-extract = { version = "0.3.0", path = "crates/ohmic-extract" }
 ohmic-ibis = { version = "0.3.0", path = "crates/ohmic-ibis" }
 ohmic-kicad = { version = "0.3.0", path = "crates/ohmic-kicad" }
 ohmic-circuit = { version = "0.3.0", path = "crates/ohmic-circuit" }
@@ -43,6 +45,7 @@ axum = { version = "0.8", default-features = false, features = ["http1", "json",
 bytemuck = { version = "1", features = ["derive"] }
 clap = { version = "4.5", features = ["derive"] }
 ctrlc = "3.5"
+flate2 = "1"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
 getrandom = "0.4"
 js-sys = "0.3"

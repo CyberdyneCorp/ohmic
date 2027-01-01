@@ -197,6 +197,8 @@ pub(crate) fn parse_statement(
     let mut scanner = Scanner::new(card, end);
     let name = without_details(name, card, warnings);
     match name.text.as_str() {
+        // Programs that write CDL begin every file with an empty `.PARAM`.
+        "param" | "params" | "parameters" if scanner.at_end() => Ok(Statement::Define(Vec::new())),
         "param" | "params" | "parameters" => scanner.definitions().map(Statement::Define),
         "csparam" => {
             let mut definitions = scanner.definitions()?;

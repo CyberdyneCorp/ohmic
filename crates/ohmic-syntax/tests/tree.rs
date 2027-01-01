@@ -183,6 +183,9 @@ fn definitions() {
         })
         .collect();
     assert_eq!(names, ["a", "b", "c", "f/x", "g/x/y"]);
+    // Files in CDL begin with a `.PARAM` that defines nothing.
+    let empty = clean(".PARAM\n.param a=1");
+    assert!(matches!(&empty[0], Node::Statement(Statement::Define(none)) if none.is_empty()));
 }
 
 #[test]
@@ -198,7 +201,7 @@ fn malformed_statements_point_at_the_mistake() {
         ("R1 a {1} = 5", ("E0106", "=")),
         ("R1 a 0 r=", ("E0106", "=")),
         (".param a", ("E0106", "a")),
-        (".param", ("E0107", "m")),
+        (".csparam", ("E0107", "m")),
         (".param a={1+}", ("E0201", "}")),
         (".param a={1 2}", ("E0201", "2")),
         (".param a=1k5", ("E0202", "1k5")),

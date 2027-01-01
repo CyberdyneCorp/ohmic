@@ -4,11 +4,12 @@ use std::borrow::Cow;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use ohmic_base::{Diagnostic, Dialect};
 use ohmic_syntax::{Tree, parse_blocks};
 
 use crate::report::Reports;
 use crate::source::{self, Sources};
-use crate::{Changes, LoadContext, Loaded, compile};
+use crate::{Changes, LoadContext, Loaded, SourceFile, compile};
 
 /// The path of the source with the statements in [`Changes::statements`].
 pub const SCRIPT: &str = "<script>";
@@ -64,6 +65,30 @@ impl Parsed {
         let tree = parse_blocks(sources.cards());
         sources.forget_statements();
         Self { sources, reports, tree, shows_results }
+    }
+
+    /// The statements, for a program that does something else with them than to simulate.
+    #[must_use]
+    pub const fn tree(&self) -> &Tree {
+        &self.tree
+    }
+
+    /// Every file that was read, the netlist first.
+    #[must_use]
+    pub fn files(&self) -> &[SourceFile] {
+        &self.sources.files
+    }
+
+    /// The program that the netlist was written for.
+    #[must_use]
+    pub const fn dialect(&self) -> Dialect {
+        self.sources.dialect
+    }
+
+    /// What there is to say about the text, before anything is compiled.
+    #[must_use]
+    pub fn diagnostics(&self) -> Vec<Diagnostic> {
+        self.reports.clone().finish().into_iter().chain(self.tree.diagnostics.clone()).collect()
     }
 
     /// Compiles the netlist with these values in place of top-level `.param` values. `changes` must have

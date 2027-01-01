@@ -1,0 +1,102 @@
+//! Compares the netlist of a layout with that of its schematic (LVS).
+//!
+//! [`compare`] makes both circuits flat, joins devices in parallel and in series, and looks for
+//! a way to lay one onto the other. "They match" always comes with such a way, which a
+//! second and simpler function has checked pin by pin. In doubt the answer is no.
+//!
+//! ```
+//! use ohmic_circuit::{Changes, LoadContext, Parsed};
+//! use ohmic_lvs::{Netlist, Rules, Verdict, compare};
+//!
+//! let read = |text: &str| {
+//!     let (changes, context) = (Changes::default(), LoadContext::default());
+//!     Parsed::read("inverter.spice".into(), text.to_owned(), &changes, &context)
+//! };
+//! // The layout has two fingers, one with its drain on the left.
+//! let layout = read("* layout
+//! .subckt inv a y vdd vss
+//! M0 y a vss vss nch w=1u l=0.15u
+//! M1 vss a y vss nch w=1u l=0.15u
+//! M2 y a vdd vdd pch w=4u l=0.15u
+//! .ends");
+//! let schematic = read("* schematic
+//! .subckt inv a y vdd vss
+//! Mn y a vss vss nch w=2u l=0.15u
+//! Mp y a vdd vdd pch w=4u l=0.15u
+//! .ends");
+//! let netlists = [&layout, &schematic].map(|parsed| Netlist { parsed, cell: None });
+//! let report = compare(netlists, &Rules::default()).unwrap();
+//! assert_eq!(report.verdict, Verdict::Match);
+//! ```
+
+mod circuit;
+pub mod code;
+mod compare;
+mod diagnose;
+mod graph;
+mod kind;
+mod partition;
+mod read;
+mod reduce;
+mod report;
+mod rules;
+mod search;
+
+use ohmic_base::Diagnostic;
+
+pub use circuit::Size;
+pub use kind::Kind;
+pub use ohmic_circuit::Parsed;
+pub use report::{
+    ClassReport, DeviceName, PinDifference, Report, SizeDifference, Verdict, WrongNet, WrongPin,
+};
+pub use rules::Rules;
+
+/// The two netlists of a comparison.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Side {
+    /// What was extracted from the layout.
+    Layout,
+    /// What the layout should be.
+    Schematic,
+}
+
+impl std::fmt::Display for Side {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Layout => "layout",
+            Self::Schematic => "schematic",
+        })
+    }
+}
+
+/// A netlist, and what to compare of it.
+#[derive(Clone, Copy)]
+pub struct Netlist<'a> {
+    /// The statements.
+    pub parsed: &'a Parsed,
+    /// The subcircuit to compare. Without a name it is the main circuit, or if that is empty
+    /// the only subcircuit that no other one uses.
+    pub cell: Option<&'a str>,
+}
+
+/// Why two netlists cannot be compared.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Refusal {
+    /// The errors of one netlist.
+    Netlist(Side, Vec<Diagnostic>),
+    /// The netlists do not agree on what a device is.
+    Devices(String),
+}
+
+/// Compares a layout with its schematic, in this order.
+pub fn compare(netlists: [Netlist<'_>; 2], rules: &Rules) -> Result<Report, Refusal> {
+    let [layout, schematic] = netlists;
+    let read = |netlist, side| {
+        read::read(netlist, side, rules).map_err(|found| Refusal::Netlist(side, found))
+    };
+    let mut layout = read(layout, Side::Layout)?;
+    let mut schematic = read(schematic, Side::Schematic)?;
+    circuit::Circuit::align(&mut layout, &mut schematic).map_err(Refusal::Devices)?;
+    Ok(compare::compare([layout, schematic]))
+}
