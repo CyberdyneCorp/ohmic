@@ -37,6 +37,13 @@ the crates. All crates have the same version.
 - `.save @r1[i]`, or `v`, `p` or `q` of an element with two terminals, with `.ac`, `.noise` or `.disto` gives the warning `W0710`: the results have its value at the operating point, often 0,
   and no small signal.
 - `save i(r1)` in a script measures the current, as `.save i(r1)` in the netlist does, and an element that does not exist gives a warning. It was left out without a message.
+- `.tran` with `uic` starts without searching all devices for each inner node, also those in Verilog-A. A layout of 5406 cells took no step in 6 minutes before.
+
+### Validation
+
+- `tools/compare_openroad.py` takes larger designs through OpenROAD, `--design gcd`, `mac` or `riscv`, and compares their registers with the Verilog source, their edges with ngspice and their longest paths with OpenSTA.
+  351 and 1307 cells of SKY130 and 487 of IHP agree. 5406 cells take too long. See [layout](docs/guide/layout.md#larger-designs-from-openroad) and [performance](docs/performance.md#larger-layouts).
+- Slow, typical and fast transistors with temperature, supply and wires for a counter in both PDKs, and a sense amplifier extracted with KLayout and Magic, against ngspice.
 
 ## 0.3.0
 

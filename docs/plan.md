@@ -408,11 +408,13 @@ OpenROAD builds digital chips, and Ohmic simulates. It is connected to them and 
 3. **Parasitics from the layout, and speed on large circuits** (M12). Netlists that Magic and KLayout extract, files in DSPF and SPEF, and a reduction of
    their resistors and capacitors with a known error are [done](guide/layout.md) ([design](../crates/ohmic-parasitics/DESIGN.md)). Loading and solving take
    [less time and memory](performance.md#large-circuits) at 100 000 parts, and the time steps of a [counter of 72 cells](performance.md#a-counter-in-sky130) with its wires from OpenRCX
-   take less time than in ngspice for SKY130, and also [for IHP](performance.md#the-same-counter-in-ihp-sg13g2), whose transistors are in Verilog-A. The [memory](performance.md#memory-of-large-circuits) is about that of ngspice, and up to 1.5 times it with transistors of BSIM4. Open: this memory, and what the
+   take less time than in ngspice for SKY130, and also [for IHP](performance.md#the-same-counter-in-ihp-sg13g2), whose transistors are in Verilog-A. Larger designs were [tried](guide/layout.md#larger-designs-from-openroad): 351 and 1307 cells of SKY130 and 487 of IHP
+   run with the registers of their source, but 5406 cells do not run in a useful time. Three corners and one analog block agree with ngspice. The [memory](performance.md#memory-of-large-circuits) is about that of ngspice, and up to 1.5 times it with transistors of BSIM4.
+   Open: designs of thousands of cells, for which factoring, the operating point and [memory](performance.md#larger-layouts) grow too fast, and what the
    [guide](guide/layout.md#what-is-missing) lists.
 4. **Characterising logic cells** (M12, [done](guide/characterization.md)). Delays, slopes, energy and setup and hold times of a cell over loads and slopes, written as a Liberty file and compared
    with those that the open PDKs ship. Gates have the same delays in ngspice, so what differs lies in the netlists, which lack wires, or the models. A counter goes through
-   OpenROAD with such a library, and its [delays and power](guide/characterization.md#in-openroad) there are close to those of its transistors. Open: a larger block, current source
+   OpenROAD with such a library, and its [delays and power](guide/characterization.md#in-openroad) there are close to those of its transistors. Larger blocks have been [compared](guide/characterization.md#larger-designs), too. Open: current source
    models, and cells with three states or several stored bits.
 5. **IBIS** ([M9](#kicad-and-ibis), [done](guide/ibis.md) for single pins and pairs), then an **optimiser** that finds values of components for a specification file, then **RF** ([M10](#harmonic-balance-and-load-pull-what-is-open)).
 
