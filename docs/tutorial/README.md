@@ -159,3 +159,14 @@ question about it. They need the lessons of Learn SPICE up to [number 11](sweeps
 5. [Let the computer choose](boards/parts-search.md): the best values, and the gaps in a question
 6. [Heat and short circuits](boards/heat.md): losses, a heat sink, and the limits of a transistor
 7. [A chip on the board](boards/chip-and-trace.md): an IBIS driver, its trace, and the capacitor beside it
+
+## Simulating a chip
+
+From one transistor of an open process to a table of delays for OpenROAD. Five lessons, which need Learn SPICE up to [number 11](sweeps.md). The circuits use a small process of our own, so they run
+on the page. The lessons say how to get a real one and what we measured with it.
+
+1. [A transistor of an open process](chips/open-pdk.md): get a PDK, and measure a transistor and a gate
+2. [The corners of a process](chips/corners.md): slow and fast wafers, cold and hot, and which case is the worst
+3. [The wires of a layout](chips/wires.md): a SPEF file, Elmore's rule, and a neighbour that disturbs
+4. [A logic cell for OpenROAD](chips/cells.md): a Liberty file, and a path that is never used
+5. [What is slow, and what helps](chips/speed.md): steps, wires, transistors at rest, and memory

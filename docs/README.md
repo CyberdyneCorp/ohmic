@@ -61,7 +61,7 @@ On the pages about [characterizing cells](guide/characterization.md) and [findin
 ## Commands
 
 The courses about boards and chips have commands in ` ```sh ` blocks. A test in `crates/ohmic-cli/tests/courses.rs` runs those that begin with `ohmic `, in a folder with the blocks
-`file=` of the page. A netlist with `<!-- saved as loop.cir -->` below it is there as well. If the next block is ` ```text `, it has to be all that the commands print. Add every new lesson
+`file=` of the page. A netlist with `<!-- saved as loop.cir -->` below it is there as well. If they print something and the next block is ` ```text `, it has to be all of that. Add every new lesson
 with such blocks to this test.
 
 ## Numbers

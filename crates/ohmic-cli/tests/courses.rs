@@ -21,8 +21,8 @@ fn run(folder: &Path, line: &str) -> String {
 }
 
 /// Runs the commands of a lesson in a folder of its own. Every block `file=` is a file there, and so is a netlist
-/// with the comment `<!-- saved as NAME -->` below it. If the next block after the commands is `text`, it has to be all
-/// that they print. Gives the number of these blocks.
+/// with the comment `<!-- saved as NAME -->` below it. If they print something and the next block is `text`, it
+/// has to be all of that. Gives the number of these blocks.
 fn check_lesson(lesson: &str, drawings: &[&str]) -> usize {
     let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join(lesson.replace('/', "_"));
     let _ = std::fs::remove_dir_all(&folder);
@@ -46,7 +46,8 @@ fn check_lesson(lesson: &str, drawings: &[&str]) -> usize {
             deck = format!("{content}\n");
         } else if first == "sh" {
             let own = content.lines().filter(|line| line.starts_with("ohmic "));
-            printed = Some(own.map(|line| run(&folder, line)).collect::<String>());
+            let output: String = own.map(|line| run(&folder, line)).collect();
+            printed = Some(output).filter(|output| !output.is_empty());
         } else if let (Some(printed), "text") = (printed.take(), first) {
             assert_eq!(printed, format!("{content}\n"), "{lesson}");
             shown += 1;
@@ -89,4 +90,31 @@ fn the_lessons_about_the_board_use_the_same_models() {
                 .unwrap();
         assert!(text.contains(&format!("```spice file=regulator.lib\n{models}```")), "{lesson}");
     }
+}
+
+#[test]
+fn corners_and_tables_of_the_chip_are_those_of_their_lessons() {
+    assert_eq!(check_lesson("chips/corners.md", &[]), 1);
+    assert_eq!(check_lesson("chips/cells.md", &[]), 1);
+
+    // The lesson shows a part of the Liberty file, without its indentation.
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("chips_cells.md");
+    let library = std::fs::read_to_string(folder.join("typical.lib")).unwrap();
+    let text = std::fs::read_to_string(root().join("docs/tutorial/chips/cells.md")).unwrap();
+    let start = text.find("```text\ncell_rise").unwrap() + "```text\n".len();
+    let table = text[start..].split("\n```").next().unwrap();
+    let plain = |text: &str| text.lines().map(str::trim).collect::<Vec<_>>().join("\n");
+    assert!(plain(&library).contains(&plain(table)), "{table}");
+}
+
+/// The process of the lessons about chips is the same in each.
+#[test]
+fn the_lessons_about_the_chip_use_the_same_process() {
+    let processes = ["open-pdk", "corners", "wires", "cells", "speed"].map(|lesson| {
+        let path = root().join(format!("docs/tutorial/chips/{lesson}.md"));
+        let text = std::fs::read_to_string(path).unwrap();
+        let (_, rest) = text.split_once("```spice file=process.lib\n").unwrap();
+        rest.split_once("\n```").unwrap().0.to_owned()
+    });
+    assert!(processes.iter().all(|process| *process == processes[0]));
 }
