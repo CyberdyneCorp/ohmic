@@ -168,8 +168,14 @@ fn the_last_line_repeats_what_decides_the_results() {
 /// commands above it print.
 #[test]
 fn the_guide_shows_what_the_program_prints() {
-    let text = std::fs::read_to_string(root().join("docs/guide/optimization.md")).unwrap();
-    let folder = scratch("guide");
+    check_guide("optimization", 3);
+    check_guide("what-if", 2);
+}
+
+/// Checks a page with so many outputs.
+fn check_guide(page: &str, outputs: usize) {
+    let text = std::fs::read_to_string(root().join(format!("docs/guide/{page}.md"))).unwrap();
+    let folder = scratch(page);
     let (mut printed, mut shown) = (None, 0);
     for block in text.split("\n```").filter(|block| !block.starts_with('\n')) {
         let (first, content) = block.split_once('\n').unwrap_or_default();
@@ -185,5 +191,5 @@ fn the_guide_shows_what_the_program_prints() {
             shown += 1;
         }
     }
-    assert_eq!(shown, 3);
+    assert_eq!(shown, outputs);
 }

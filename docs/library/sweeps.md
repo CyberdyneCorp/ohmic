@@ -290,6 +290,58 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 `Verification::variation` turns the values into a `Variation`, to run the netlist with them.
 
+## Parts that matter, and faults
+
+`Verification::rank` and `Verification::faults` do what [`ohmic rank` and `ohmic faults`](../guide/what-if.md) do. Load the specification as above:
+
+```rust
+use ohmic_base::CancelToken;
+use ohmic_session::LoadContext;
+use ohmic_session::faults::{FaultSettings, Outcome};
+use ohmic_session::rank::RankSettings;
+use ohmic_session::verify::Specification;
+
+const NETLIST: &str = "A divider
+V1 in  0   10
+R1 in  out 3k
+R2 out 0   1k
+.op
+.meas op level find v(out)
+.end
+";
+const LIMITS: &str = ".netlist halves.cir
+.tolerance r1 tol=5%
+.tolerance r2 tol=1%
+.limit level target=2.5 tol=5% unit=V
+";
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let folder = std::env::temp_dir().join(format!("faults-{}", std::process::id()));
+    std::fs::create_dir_all(&folder)?;
+    std::fs::write(folder.join("halves.cir"), NETLIST)?;
+
+    let specification = Specification::parse(folder.join("halves.spec"), LIMITS.to_owned())
+        .map_err(|messages| format!("{:?}", messages.diagnostics))?;
+    let (verification, messages) = specification.load(LoadContext::default());
+    let verification = verification.ok_or_else(|| format!("{:?}", messages.diagnostics))?;
+
+    let cancel = CancelToken::default();
+    let ranking = verification.rank(RankSettings::new(&cancel))?;
+    let largest = &ranking.measurements[0].places[0].effects[0];
+    assert_eq!(ranking.sources[largest.source].name, "r1");
+
+    let report = verification.faults(FaultSettings::new(&cancel))?;
+    // Both resistors open and shorted.
+    assert_eq!(report.faults.len(), 4);
+    assert_eq!(report.count(Outcome::Missed), 4);
+    assert_eq!(report.unnoticed().count(), 0);
+    std::fs::remove_dir_all(&folder)?;
+    Ok(())
+}
+```
+
+A single change without a specification is `Variation::parts`, for `Session::run_points`. `Session::inventory` lists the parts.
+
 ## Speed
 
 - Points run side by side, but one point runs on one thread, apart from `.hb` and `.pss` in large circuits.

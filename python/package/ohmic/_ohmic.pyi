@@ -12,10 +12,15 @@ __all__ = [
     "Circuit",
     "Condition",
     "Diagnostic",
+    "Effect",
+    "Fault",
+    "FaultReport",
     "Fourier",
     "Limit",
     "Live",
     "Optimum",
+    "Ranked",
+    "Ranking",
     "Report",
     "Result",
     "Spread",
@@ -23,7 +28,9 @@ __all__ = [
     "Worst",
     "Yield",
     "__version__",
+    "faults",
     "optimize",
+    "rank",
     "verify",
 ]
 
@@ -430,6 +437,148 @@ class Optimum:
         """How many simulations that took."""
 
 @final
+class Ranking:
+    """Which part matters how much."""
+    @property
+    def passed(self) -> bool:
+        """Whether every limit holds as long as nothing changes."""
+    @property
+    def measurements(self) -> list[Ranked]:
+        """Every measurement under every condition where it counts."""
+    @property
+    def tighten_first(self) -> list[tuple[str, str]]:
+        """The tolerance to tighten first for each measurement whose worst case breaks its limit."""
+    @property
+    def unchanged(self) -> list[str]:
+        """The elements without a number that could change."""
+    @property
+    def assumed(self) -> bool:
+        """Whether the sums count tolerances of 1 %, as nobody gave any."""
+    @property
+    def simulations(self) -> int:
+        """How many simulations there were."""
+
+@final
+class Ranked:
+    """What all tolerances do to a measurement under one condition."""
+    @property
+    def measurement(self) -> str:
+        """The name of the measurement."""
+    @property
+    def unit(self) -> str:
+        """The unit."""
+    @property
+    def condition(self) -> int:
+        """The number of the condition, from 1."""
+    @property
+    def value(self) -> float | None:
+        """The value without any change, or None."""
+    @property
+    def reason(self) -> str | None:
+        """Why there is no value."""
+    @property
+    def lowest(self) -> float | None:
+        """The worst case downwards, or None without a value."""
+    @property
+    def highest(self) -> float | None:
+        """The worst case upwards, or None without a value."""
+    @property
+    def margin(self) -> float | None:
+        """The distance from the worst case to the limit, negative beyond it, or None without one."""
+    @property
+    def std_dev(self) -> float:
+        """The standard deviation of all parts together."""
+    @property
+    def incomplete(self) -> bool:
+        """Whether the sums lack a part, because there was no result with it."""
+    @property
+    def effects(self) -> list[Effect]:
+        """The parts, the largest effect first."""
+
+@final
+class Effect:
+    """What the tolerance of a part does to a measurement."""
+    @property
+    def part(self) -> str:
+        """The element, the parameter, or what uses a random function, such as 'xu1[vref]'."""
+    @property
+    def tolerance(self) -> float:
+        """The distance to both ends of its tolerance, in the unit of its value."""
+    @property
+    def origin(self) -> Literal["netlist", "specification", "assumed"]:
+        """Who gave the tolerance: 'netlist', 'specification' or 'assumed'."""
+    @property
+    def up(self) -> float | None:
+        """The change of the measurement at the upper end, or None without a result."""
+    @property
+    def down(self) -> float | None:
+        """The change of the measurement at the lower end, or None without a result."""
+    @property
+    def state(self) -> Literal["linear", "not linear", "lost", "none", "no value"]:
+        """How good the numbers are: 'linear', 'not linear', 'lost', 'none' or 'no value'."""
+    @property
+    def counted(self) -> bool:
+        """Whether the sums count it."""
+    @property
+    def std_dev(self) -> float:
+        """What it adds to the standard deviation, by itself."""
+    @property
+    def share(self) -> float:
+        """Its part of the variance, from 0 to 1."""
+
+@final
+class FaultReport:
+    """What all faults do."""
+    @property
+    def passed(self) -> bool:
+        """Whether every limit and rating holds, without a fault and with each of them."""
+    @property
+    def nominal(self) -> Fault:
+        """The circuit without a fault."""
+    @property
+    def faults(self) -> list[Fault]:
+        """The faults, the worst one first."""
+    @property
+    def unnoticed(self) -> list[Fault]:
+        """The faults with results that no limit notices."""
+    @property
+    def left_out(self) -> list[str]:
+        """The parts that did not fail, by rule or by name."""
+    @property
+    def has_ratings(self) -> bool:
+        """Whether the netlist has .ratings, so that devices were compared with them."""
+    @property
+    def simulations(self) -> int:
+        """How many simulations there were."""
+
+@final
+class Fault:
+    """A fault of one part, and what it does."""
+    @property
+    def part(self) -> str:
+        """The element, or nothing for the circuit without a fault."""
+    @property
+    def fault(self) -> str:
+        """What is wrong, such as 'open', 'd-s short' or '+20 %'."""
+    @property
+    def result(self) -> Literal["missed", "overload", "not known", "pass"]:
+        """What came out: 'missed', 'overload', 'not known' or 'pass'."""
+    @property
+    def beyond(self) -> float:
+        """The largest distance beyond a limit or a rating, as a part of it. Infinite for a limit
+        without a value.
+        """
+    @property
+    def missed(self) -> list[tuple[str, int, float | None]]:
+        """The missed limits: the measurement, the worst condition from 1, and the value or None."""
+    @property
+    def overloads(self) -> list[tuple[str, str, int, float, float]]:
+        """The ratings exceeded: device, rating, condition, and the use and what is allowed in percent."""
+    @property
+    def not_known(self) -> list[tuple[int, str]]:
+        """The conditions without results that mean anything, with the reasons."""
+
+@final
 class Limit:
     """A limit and what was found."""
     @property
@@ -541,6 +690,24 @@ class Condition:
     def values(self) -> dict[str, float]:
         """The values that differ from the netlist."""
 
+def faults(
+    path: _Path,
+    *,
+    dialect: _Dialect | None = None,
+    jobs: int = 0,
+    progress: _Progress | None = None,
+) -> FaultReport:
+    """Let one part fail after the other, and return a FaultReport.
+
+    Every part is opened and shorted, pin by pin, as .faults in the specification file says. This
+    helps with a failure modes and effects analysis, but is none. jobs is the number of threads, and
+    0 uses every core; the results do not depend on it. progress is called with the part that is
+    done, from 0 to 1.
+
+    A mistake in the file or its netlist is a NetlistError. A fault without a solution is no
+    exception: its result is 'not known'.
+    """
+
 def optimize(
     path: _Path,
     *,
@@ -559,6 +726,24 @@ def optimize(
 
     A mistake in the file or its netlist is a NetlistError. Limits that cannot hold are no
     exception: look at passed. The result may be a local optimum.
+    """
+
+def rank(
+    path: _Path,
+    *,
+    dialect: _Dialect | None = None,
+    all: bool = False,
+    jobs: int = 0,
+    progress: _Progress | None = None,
+) -> Ranking:
+    """Tell which part matters most for the limits in a specification file, and return a Ranking.
+
+    Every part goes to both ends of its tolerance, one at a time. Tolerances come from .tolerance in
+    the file and from random functions in the netlist; other parts change by 1 %. all asks for every
+    .meas, and not only for those with a limit. jobs is the number of threads, and 0 uses every core;
+    the results do not depend on it. progress is called with the part that is done, from 0 to 1.
+
+    A mistake in the file or its netlist is a NetlistError.
     """
 
 def verify(

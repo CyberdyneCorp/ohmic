@@ -465,4 +465,4 @@ One structure that snaps back at 3 V has a state in ngspice and "no convergence"
 - [Schematics of KiCad](schematics.md#kicad) run without an export. ngspice reads only the netlist that KiCad writes, and KiCad has ngspice built in.
 - [Pins of chips from IBIS files](ibis.md) and pairs of them, `B` with `file=`, have no counterpart in ngspice.
 - `.step`, `sweep` after an analysis, `ohmic sweep`, [`ohmic verify`](specifications.md),
-  [`ohmic optimize`](optimization.md) and [`ohmic characterize`](characterization.md) have no counterpart in ngspice, where a script does this.
+  [`ohmic optimize`](optimization.md), [`ohmic rank` and `ohmic faults`](what-if.md) and [`ohmic characterize`](characterization.md) have no counterpart in ngspice, where a script does this.

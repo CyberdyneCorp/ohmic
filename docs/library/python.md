@@ -405,6 +405,49 @@ level: 3.1973 V
 `best.report` is what `verify` gives for these values. Limits that cannot hold are no exception: look at `best.passed`. `simulations=` limits the work, and `seed=` lets the search look in other places.
 The result may be a [local optimum](../guide/optimization.md#how-far-to-trust-the-result).
 
+## Parts that matter, and faults
+
+`rank` tells which part matters most for each limit, and `faults` what happens if one part after the other fails, as [`ohmic rank` and `ohmic faults`](../guide/what-if.md) do:
+
+```python
+from pathlib import Path
+
+import ohmic
+
+Path("halves.cir").write_text("""A divider
+V1 in  0   10
+R1 in  out 3k
+R2 out 0   1k
+.op
+.meas op level find v(out)
+""")
+Path("halves.spec").write_text("""
+.netlist halves.cir
+.tolerance r1 tol=5%
+.tolerance r2 tol=1%
+.limit level target=2.5 tol=5% unit=V
+""")
+
+for effect in ohmic.rank("halves.spec").measurements[0].effects:
+    print(f"{effect.part}: {effect.up * 1000:+.1f} mV, {effect.share:.0%}")
+for fault in ohmic.faults("halves.spec").faults:
+    print(fault.part, fault.fault, fault.result, fault.missed)
+```
+
+It prints:
+
+```text
+r1: -90.4 mV, 96%
+v1: +25.0 mV, 0%
+r2: +18.7 mV, 4%
+r2 open missed [('level', 1, 9.99997000012)]
+r1 short missed [('level', 1, 9.999900001333316)]
+r1 open missed [('level', 1, 0.0)]
+r2 short missed [('level', 1, 3.3332888894814734e-05)]
+```
+
+A fault without a solution is no exception: its `result` is `'not known'`. `faults(...).unnoticed` has the faults that no limit notices.
+
 ## A plot
 
 With Matplotlib, for example after `pip install './ohmic/python[plot]'`:

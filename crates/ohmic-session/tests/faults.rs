@@ -183,6 +183,25 @@ fn a_node_that_nothing_holds_is_not_known_and_no_pass() {
     assert_eq!(of(&report, "m1 d open").consequence.outcome(), Outcome::Kept);
 }
 
+/// The gate belongs to a loop that regulates, so a resistance at it says nothing about floating.
+#[test]
+fn a_floating_gate_in_a_loop_is_not_known() {
+    let netlist = "V1 in 0 10\nR3 in g 1k\nM1 in g out mm\nRL out 0 100\nV2 ref 0 2\n\
+                   G1 g 0 value={max(0, 10m*(v(out)-v(ref)))}\n\
+                   .model mm vdmos nchan vto=2 kp=10\n.op\n.meas op level find v(out)";
+    let report = faults(&ready(netlist, ".limit level min=1.5 max=3"));
+    assert_eq!(report.nominal.outcome(), Outcome::Kept);
+    assert_eq!(of(&report, "m1 g open").consequence.outcome(), Outcome::Unknown);
+}
+
+#[test]
+fn a_node_with_only_capacitors_may_float() {
+    let netlist = "V1 in 0 10\nR1 in out 1k\nR2 out 0 1k\nC1 out esr 1u\nR4 esr 0 1\n\
+                   .op\n.meas op level find v(out)";
+    let report = faults(&ready(netlist, ".limit level min=4 max=6"));
+    assert_eq!(of(&report, "r4 open").consequence.outcome(), Outcome::Kept);
+}
+
 #[test]
 fn what_only_leakage_keeps_going_is_not_known() {
     // Without R3 a current of some nA through the open pin would still turn the transistor on, and

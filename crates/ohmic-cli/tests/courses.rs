@@ -74,7 +74,7 @@ fn a_drawing_of_a_board_gives_the_netlist_and_the_results_of_its_lesson() {
 
 #[test]
 fn the_specifications_for_the_board_give_the_results_of_their_lessons() {
-    assert_eq!(check_lesson("boards/limits.md", &[]), 3);
+    assert_eq!(check_lesson("boards/limits.md", &[]), 5);
     assert_eq!(check_lesson("boards/parts-search.md", &[]), 4);
 }
 

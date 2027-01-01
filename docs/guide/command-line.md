@@ -8,6 +8,8 @@
 | `ohmic sweep <deck>` | Runs over parameter values, corners or random variations |
 | `ohmic verify <specification>` | Checks [limits over corners, values and random samples](specifications.md), and tells the yield |
 | `ohmic optimize <specification>` | [Finds values of parts](optimization.md) that keep the limits of a specification |
+| `ohmic rank <specification>` | Tells [which part matters most](what-if.md#which-part-matters-most) for the limits of a specification |
+| `ohmic faults <specification>` | Lets [one part fail after the other](what-if.md#what-if-a-part-fails), and tells what that breaks |
 | `ohmic characterize <file>` | Simulates [logic cells](characterization.md) and writes a Liberty file |
 | `ohmic lvs <layout> <schematic>` | Compares a layout in GDSII or OASIS, or the netlist of one, with its [schematic](lvs.md) |
 | `ohmic extract <layout>` | Finds the devices and wires in a [layout in GDSII or OASIS](lvs.md#layouts) and writes their netlist |
@@ -17,7 +19,7 @@
 | `ohmic serve` | Answers simulation requests over HTTP; see [Simulation server](server.md) |
 | `ohmic version` | Prints the version |
 
-`ohmic <command> --help` lists every option. `run`, `check`, `sweep`, `verify` and `optimize` read standard input when the
+`ohmic <command> --help` lists every option. `run`, `check`, `sweep`, `verify`, `optimize`, `rank` and `faults` read standard input when the
 file is `-`. `run`, `check` and `sweep` also take a schematic of KiCad, `board.kicad_sch`. Numbers take SPICE suffixes, such as `4.7k`.
 
 ## Options of `run` and `sweep`
@@ -34,7 +36,7 @@ file is `-`. `run`, `check` and `sweep` also take a schematic of KiCad, `board.k
 | `-q`, `--quiet` | Hide warnings, notes and progress |
 | `--strict` | Treat warnings as failures, and show them even with `--quiet` |
 
-`run`, `check` and `sweep`, and also `verify`, `optimize` and `characterize`, take `-d`, `--dialect NAME`: the program that the netlist was written for, `ngspice`, `ngspice-hs`,
+`run`, `check` and `sweep`, and also `verify`, `optimize`, `rank`, `faults` and `characterize`, take `-d`, `--dialect NAME`: the program that the netlist was written for, `ngspice`, `ngspice-hs`,
 `hspice`, `pspice` or `ltspice`. In the terminal interface, write `.options dialect=NAME`. See
 [dialects](dialects.md). They read the start file of ngspice, `.spiceinit`, in the folder of the netlist, or another one with `--spiceinit FILE`, as
 [Schematics](schematics.md#design-kits) explains. There, and in `.include` and `.lib`, `$NAME` and `${NAME}` stand for variables of the environment.
@@ -171,7 +173,7 @@ code is 1.
 | 0 | Success |
 | 1 | An analysis or a command of a script failed, a [test bench](systemverilog.md#assertions-and-messages) found an error, results could not be written, or `--strict` met a warning while running |
 | 2 | Wrong options, or errors in the netlist (with `--strict` also warnings) |
-| 3 | `ohmic run`: a device uses more of a [rating](losses.md#ratings) than `.ratings` allows. `ohmic verify`: a [limit](specifications.md#options-of-the-command) is missed, or it is not clear whether the yield is high enough. `ohmic optimize`: no values were found that keep [every limit](optimization.md#options-of-the-command). `ohmic compare-lib`: the files differ. `ohmic lvs`: the layout is not the circuit of the [schematic](lvs.md) |
+| 3 | `ohmic run`: a device uses more of a [rating](losses.md#ratings) than `.ratings` allows. `ohmic verify`: a [limit](specifications.md#options-of-the-command) is missed, or it is not clear whether the yield is high enough. `ohmic optimize`: no values were found that keep [every limit](optimization.md#options-of-the-command). `ohmic rank` and `ohmic faults`: a limit does not hold, for `faults` also [with a fault](what-if.md#options-of-the-commands). `ohmic compare-lib`: the files differ. `ohmic lvs`: the layout is not the circuit of the [schematic](lvs.md) |
 | 130 | Interrupted |
 
 `quit` in a script can set any other code.

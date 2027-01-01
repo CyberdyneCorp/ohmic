@@ -17,6 +17,7 @@ mod task;
 mod values;
 mod verify;
 mod watch;
+mod what_if;
 
 use pyo3::prelude::*;
 
@@ -44,5 +45,16 @@ fn _ohmic(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<optimize::Optimum>()?;
     let optimize = wrap_pyfunction!(optimize::optimize, module)?;
     optimize.setattr("__module__", "ohmic")?;
-    module.add_function(optimize)
+    module.add_function(optimize)?;
+    module.add_class::<what_if::Ranking>()?;
+    module.add_class::<what_if::Ranked>()?;
+    module.add_class::<what_if::Effect>()?;
+    module.add_class::<what_if::FaultReport>()?;
+    module.add_class::<what_if::Fault>()?;
+    let rank = wrap_pyfunction!(what_if::rank, module)?;
+    rank.setattr("__module__", "ohmic")?;
+    module.add_function(rank)?;
+    let faults = wrap_pyfunction!(what_if::faults, module)?;
+    faults.setattr("__module__", "ohmic")?;
+    module.add_function(faults)
 }
