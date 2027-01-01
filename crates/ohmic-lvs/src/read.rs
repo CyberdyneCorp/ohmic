@@ -416,7 +416,11 @@ impl Reader<'_> {
         };
         let (name, nodes, bare) = match kind {
             Kind::Resistor | Kind::Capacitor | Kind::Inductor => {
-                let nodes = line.nodes(2, element)?;
+                let mut nodes = line.nodes(2, element)?;
+                // Devices of a foundry have more nodes, and then a model.
+                while line.words.len() > 1 && !line.words.iter().any(|w| self.is_number(w, frame)) {
+                    nodes.extend(line.nodes(1, element)?);
+                }
                 let (name, value) = self.value_and_model(frame, &line.words)?;
                 (name.unwrap_or_else(|| letter.to_string()), nodes, value)
             }
@@ -585,6 +589,10 @@ impl Reader<'_> {
             return Ok(());
         }
         let name = self.rules.common_name(self.side, &name).to_owned();
+        let name = match radio_model(&name) {
+            Some(model) if self.is_for_radio(&settings, frame)? => model.to_owned(),
+            _ => name,
+        };
         let Some(traits) = self.rules.traits(&name, kind) else {
             let message = format!("nothing says what `{name}` is");
             return fail(code::UNKNOWN_DEVICE, message, element.span);
@@ -606,6 +614,10 @@ impl Reader<'_> {
                 ignored.push(key);
             } else {
                 let size = self.size(value, frame)?;
+                // One emitter, or one pair of fingers, is often not written.
+                if matches!(&key[..], "nx" | "ny") && matches!(size, Size::Number(1.0)) {
+                    continue;
+                }
                 if matches!(size, Size::Text(_)) && kind != Kind::Cell {
                     let message = format!("the value of `{key}` is not known");
                     return fail(code::BAD_SIZE, message, value.span());
@@ -633,6 +645,17 @@ impl Reader<'_> {
             self.circuit.devices.push(Device { name, class, nets, sizes, count: 1 });
         }
         Ok(())
+    }
+
+    fn is_for_radio(
+        &mut self,
+        settings: &[(&Word, &Value)],
+        frame: usize,
+    ) -> Result<bool, Diagnostic> {
+        let Some((_, mode)) = settings.iter().find(|(key, _)| key.text == "rfmode") else {
+            return Ok(false);
+        };
+        Ok(matches!(self.size(mode, frame)?, Size::Number(1.0)))
     }
 
     fn class(
@@ -765,6 +788,17 @@ impl Reader<'_> {
     }
 }
 
+/// What IHP calls a transistor with `rfmode=1` in a layout.
+fn radio_model(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "sg13_lv_nmos" => "rfnmos",
+        "sg13_lv_pmos" => "rfpmos",
+        "sg13_hv_nmos" => "rfnmoshv",
+        "sg13_hv_pmos" => "rfpmoshv",
+        _ => return None,
+    })
+}
+
 /// A capacitor or a diode is the same when turned, and a layout does not say which side was meant
 /// to be the width.
 fn shorter_side_first(sizes: &mut [(String, Size)]) {
@@ -785,6 +819,7 @@ fn size_name(kind: Kind, name: &str) -> String {
         (Kind::Resistor, "r" | "resistance")
         | (Kind::Capacitor, "c" | "capacitance")
         | (Kind::Inductor, "l" | "inductance") => VALUE,
+        (Kind::Bipolar, "a") => "area",
         (Kind::Diode, "perim") => "pj",
         // As GF180MCU has it.
         (Kind::Resistor, "r_width") | (Kind::Capacitor, "c_width") => "w",

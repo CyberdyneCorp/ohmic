@@ -34,6 +34,27 @@ fn a_wrong_size_names_both_devices_and_values() {
 }
 
 #[test]
+fn a_wrong_size_does_not_mix_up_devices_that_look_alike() {
+    // Nets with three stacks of two transistors each, which differ only in their widths.
+    let stars = |widths: [u32; 4], other: &str| {
+        let stack = |(at, w): (usize, u32)| {
+            let net = at / 3;
+            format!(
+                "Ma{at} x{net} a m{at} vss nch w={w}u l=1u\n\
+                 Mb{at} m{at} b vss vss nch w={w}u l=1u\n"
+            )
+        };
+        let widths = widths.into_iter().flat_map(|w| [w; 3]);
+        let stacks: String = widths.enumerate().map(stack).collect();
+        cell(PINS, &format!("{stacks}M y a a vdd nch w={other} l=1u"))
+    };
+    let report = run(&stars([1, 2, 3, 4], "5u"), &stars([3, 1, 4, 2], "6u"));
+    assert_eq!(report.verdict, Verdict::Mismatch);
+    let [found] = &report.sizes[..] else { panic!("{:?}", report.sizes) };
+    assert_eq!(found.devices[0].name, "m");
+}
+
+#[test]
 fn a_size_that_one_side_does_not_give_is_a_difference() {
     let report = mistake("vss nch w=1u l=0.15u", "vss nch w=1u");
     assert_eq!((report.sizes[0].size.as_str(), &report.sizes[0].values[0]), ("l", &None));

@@ -198,3 +198,32 @@ fn an_empty_param_defines_nothing() {
     assert_ne!(schematic, with_param);
     assert_eq!(verdict(&schematic, &with_param, ""), Match);
 }
+
+#[test]
+fn one_emitter_need_not_be_written() {
+    let pair = |sizes: &str| cell("c b e s", &format!("Q1 c b e s npn {sizes}"));
+    assert_eq!(verdict(&pair("nx=1"), &pair(""), ""), Match);
+    assert_eq!(verdict(&pair("nx=2"), &pair(""), ""), Mismatch);
+    assert_eq!(verdict(&pair("nx=2"), &pair("nx=1"), ""), Mismatch);
+}
+
+#[test]
+fn a_model_follows_all_nodes_of_a_passive_device() {
+    let rules = ".device coil kind=inductor compare=(w d)\n";
+    let coil = |nodes: &str| cell("a b s", &format!("L1 {nodes} coil w=2u d=25u"));
+    let layout = cell("a b s", "X1 a b s coil w=2u d=25u");
+    assert_eq!(verdict(&layout, &coil("b a s"), rules), Match);
+    assert_eq!(verdict(&layout, &coil("a s b"), rules), Mismatch);
+}
+
+#[test]
+fn a_transistor_for_radio_frequencies_has_two_names() {
+    let rules = ".device rfnmos kind=transistor\n.device sg13_lv_nmos kind=transistor\n";
+    let transistor = |model: &str| cell("d g s b", &format!("X1 d g s b {model} w=1u l=1u"));
+    let layout = transistor("rfnmos");
+    assert_eq!(verdict(&layout, &transistor("sg13_lv_nmos rfmode=1"), rules), Match);
+    assert_eq!(verdict(&layout, &transistor("rfnmos"), rules), Match);
+    for model in ["sg13_lv_nmos", "sg13_lv_nmos rfmode=0"] {
+        assert_eq!(verdict(&layout, &transistor(model), rules), Mismatch, "{model}");
+    }
+}

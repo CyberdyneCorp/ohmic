@@ -222,12 +222,22 @@ fn loosely(circuits: [&Circuit; 2], pins: &Pins) -> Result<Partners, Failure> {
             partition.undo(mark);
         }
     }
-    let best = |own: usize, others: &[usize]| {
-        if own >= graphs[0].devices {
-            return None;
+    // Nets that look alike differ in the sizes of their devices.
+    let fits = |own: usize, other: usize| {
+        if own < graphs[0].devices {
+            return unlike_sizes(circuits, [own, other]).is_empty();
         }
-        others.iter().copied().find(|&other| unlike_sizes(circuits, [own, other]).is_empty())
+        let mut left = graphs[1].edges(other).to_vec();
+        graphs[0].edges(own).iter().all(|&(device, pin)| {
+            let partner = left.iter().position(|&(partner, other_pin)| {
+                let devices = [device as usize, partner as usize];
+                pin == other_pin && unlike_sizes(circuits, devices).is_empty()
+            });
+            partner.map(|at| left.swap_remove(at)).is_some()
+        })
     };
+    let best =
+        |own: usize, others: &[usize]| others.iter().copied().find(|&other| fits(own, other));
     let partners = search(&mut partition, &best)?;
     if !is_proof(graphs, &partners) {
         return Err(Failure::Undecided);
