@@ -310,12 +310,12 @@ Only one whole chip has been tried. When a large circuit has one wrong connectio
 ## An independent test
 
 People who did not write `ohmic lvs` tested it against the files and programs of the foundries' open kits: Netgen 1.5.337 with Magic 8.3.722, and KLayout 0.30.5 with the LVS deck of each kit. They found 14 wrong passes
-of ten kinds, which are repaired. The numbers below are those after the repair, with other random numbers than before. `tools/compare_lvs_layouts.py` repeats most of it. A *wrong pass* is a mistake that a program accepts.
+in version 0.3.0 of the repository. Since then all are repaired or give a warning. The numbers below are those after the repair, with other random numbers than before. `tools/compare_lvs_layouts.py` repeats most of it. A *wrong pass* is a mistake that a program accepts.
 
 | Test | Cases | Ohmic | Netgen with Magic | KLayout with the deck |
 | --- | --- | --- | --- | --- |
 | Drawn circuits in three processes with one of 25 kinds of mistakes, against the known answer. In 1065 the circuit stays the same | 12 000 | no wrong verdict | not run | not run |
-| Library cells as they are | 721 | 703 match | the same verdict on 719 | SKY130 and SG13G2: the same on 501 of 502 |
+| Library cells as they are | 721 | 705 match | the same verdict on 719 | SKY130 and SG13G2: the same on 501 of 502 |
 | Library cells with a mistake | 900 | 18 refusals of its own, 2 passes of its own, see below | see below | 93 passes that both others refuse |
 | Mistakes in routed blocks of 582 to 71 172 devices | 240 | 210 found, 30 accepted | BLOCKNG | not run |
 | Single layouts and netlists of SKY130, GF180MCU and SG13G2 made to find gaps | 63 | **3 wrong passes**, all with a warning | 7 wrong passes | 14 wrong passes, 3 without an answer |
@@ -326,11 +326,11 @@ of ten kinds, which are repaired. The numbers below are those after the repair, 
 | Resistors of the foundry's LVS tests of GF180MCU with strips, without their values in ohms and with the wells as pins | 30 | all match | not run | not run |
 
 The accepted mistakes in blocks change no connection: they are wires and vias that have a second way around, and bridges inside one net. The refusals of its own are labels that no longer lie on metal, and so are the two
-passes, where other labels of the same pin still do. Each has a warning. Most passes of KLayout are names of pins, which the deck of SKY130 does not enforce; not all of them were traced. Netgen and KLayout were not asked about
-the values of other tests of version 0.3.0: 3170 netlists of foundries and 600 sense amplifiers with mistakes had no wrong verdict.
+passes, where other labels of the same pin still do. Each has a warning. Most passes of KLayout are names of pins, which the deck of SKY130 does not enforce; not all of them were traced. Before the
+repair, 3170 netlists of the foundries' LVS tests and 600 of a sense amplifier, all with a mistake, had no other wrong verdict.
 
 **Three things are warnings and not mismatches:** two names on one net, pieces that share only a corner, and nets that only the substrate or a well holds together. The last two are the three wrong passes of the table. Use
-`--strict` where only the exit code is read. None of the 703 matching cells and six blocks has a warning.
+`--strict` where only the exit code is read. None of the 705 matching cells and six blocks has a warning.
 
 **The extracted netlist** has the same devices, sizes and connections as that of Magic for all 721 cells; in two of them Magic loses the name of a pin. A flip-flop of SKY130 extracted by each switches after the same time within
 0.03 %, if the areas of sources and drains are left out. `ohmic extract` does not write these areas. With those of Magic the flip-flop is 10 % slower, so do not use the netlist to measure delays.

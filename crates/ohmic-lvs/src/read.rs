@@ -215,7 +215,11 @@ impl Reader<'_> {
         }
     }
 
-    fn warn(&mut self, warning: Diagnostic) {
+    /// Says that a cell has no such parameter, as a simulator does.
+    fn warn_unknown(&mut self, cell: &Word, key: &Word) {
+        let message =
+            format!("`{}` has no parameter `{}`, so this has no effect", cell.text, key.text);
+        let warning = Diagnostic::warning(INFORMATION_IGNORED, message, key.span);
         let warnings = &mut self.circuit.warnings;
         if warnings.len() < MAX_PROBLEMS && self.seen.insert((warning.span, warning.code)) {
             warnings.push(warning);
@@ -555,11 +559,7 @@ impl Reader<'_> {
             } else if key.text == "m" {
                 copies = self.copies(value, frame)?;
             } else {
-                let message = format!(
-                    "`{}` has no parameter `{}`, so this has no effect",
-                    name.text, key.text
-                );
-                self.warn(Diagnostic::warning(INFORMATION_IGNORED, message, key.span));
+                self.warn_unknown(name, key);
             }
         }
         for copy in 0..copies {
