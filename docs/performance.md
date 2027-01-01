@@ -308,6 +308,8 @@ of 7 runs in turn. The machine had much other work, with a load average of 5 for
 | Cells with extracted wires | 2.4 (2.3) s, 34 MiB | 2.4 (2.3) s, 31 MiB | 4.5 (4.3) s, 20 MiB |
 | [Counter in SKY130](#a-counter-in-sky130), 3 ns | 3.4 (3.3) s, 206 MiB | 3.6 (3.3) s, 201 MiB | 44 (42) s, 606 MiB |
 
+The differences in time are within the noise of that machine. In 21 more runs in turn, with a load average of 15 to 27, the four circuits of transistors took 3 to 10 % less than before (medians), and the single signal 2 % more.
+
 The 18 [small circuits](#one-thread-default-tolerances) take 0.88 to 1.05 of the time before, 7 runs in turn. The ones with many points need 13 to 14 MiB and not 18 to 24. An operating point with 10,000 unknowns needs
 49 MiB and not 47.
 
