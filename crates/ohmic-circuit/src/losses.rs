@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 
 use ohmic_base::{Diagnostic, Unknown};
 use ohmic_device::{
-    ElementKind, ElementSpec, HOLDER, LossDevice, LossPart, LossPlan, Topology, UnknownKind,
+    ElementKind, ElementSpec, HOLDER, LossDevice, LossPart, LossPlan, PROBE, Topology, UnknownKind,
 };
 
 use crate::code;
@@ -70,7 +70,12 @@ pub(crate) fn rated_devices(specs: &[ElementSpec], elaborator: &Elaborator) -> V
                     | ElementKind::Coupling { .. }
             )
     };
-    let own = specs.iter().filter(|spec| !is_ideal(spec) && !spec.name.ends_with(HOLDER));
+    // A source can have a resistance of its own, with a name that goes on after its own one.
+    let sources: HashSet<&str> =
+        specs.iter().filter(|spec| is_source(spec)).map(|spec| spec.name.as_str()).collect();
+    let own = specs.iter().filter(|spec| {
+        !is_ideal(spec) && !spec.name.ends_with(HOLDER) && !sources.contains(owner(&spec.name))
+    });
     let mut seen = HashSet::new();
     let own = own.map(|spec| owner(&spec.name).to_owned()).filter(|name| seen.insert(name.clone()));
     own.chain(elements_without_specs(elaborator)).collect()
@@ -102,7 +107,8 @@ impl Wanted {
         let is_warm = |node: &Unknown| warm.contains(&origin(*node));
         let others: HashSet<Unknown> = topology.others.iter().copied().collect();
         let mut devices = Devices::default();
-        for spec in specs.iter().filter(|spec| !is_calculation(spec)) {
+        let counts = |spec: &&ElementSpec| !is_calculation(spec) && !spec.name.ends_with(PROBE);
+        for spec in specs.iter().filter(counts) {
             // A node for warmth has the heat as its current, and no power of its own.
             let electrical =
                 spec.terminals.iter().filter(|node| !is_warm(node) && !others.contains(*node));
@@ -123,8 +129,27 @@ impl Wanted {
             groups: groups(&devices),
             devices,
             unknown: self.unknown.clone(),
+            mixed: mixed_node(specs, topology, origin, &warm),
         }
     }
+}
+
+/// A node for warmth at a terminal of a transistor or diode that carries current: the circuit that
+/// it belongs to conducts heat and current at once, and nobody can tell which devices get warm.
+fn mixed_node(
+    specs: &[ElementSpec],
+    topology: &Topology,
+    origin: impl Fn(Unknown) -> Unknown,
+    warm: &HashSet<Unknown>,
+) -> Option<String> {
+    let has_current =
+        |spec: &&ElementSpec| !is_path(spec) && !matches!(spec.kind, ElementKind::Outside);
+    let terminals = specs.iter().filter(has_current).flat_map(|spec| &spec.terminals);
+    let node = terminals
+        .filter(|node| !topology.others.contains(node))
+        .map(|node| origin(*node))
+        .find(|node| warm.contains(node))?;
+    topology.unknowns.get(node.index()).map(|info| info.name.clone())
 }
 
 /// Whether what flows into one terminal of an element comes out of the other one.
@@ -192,6 +217,8 @@ impl Devices {
         let parts = terminals.into_iter().map(LossPart::node);
         if let Some(&place) = self.places.get(name) {
             self.list[place].parts.extend(parts);
+            // The resistance of a source can come first.
+            self.list[place].is_source |= is_source(spec);
             return;
         }
         self.places.insert(name.to_owned(), self.list.len());

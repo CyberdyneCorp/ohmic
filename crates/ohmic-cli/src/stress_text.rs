@@ -85,11 +85,13 @@ fn losses(values: &Values<'_>) -> String {
     let has_time = time.is_some();
     let mut found = values.of("loss");
     found.sort_by(|(_, a), (_, b)| b.abs().total_cmp(&a.abs()));
-    // What is left of a capacitor after rounding is none.
-    let peaks = values.of(if has_time { "peak" } else { "loss" });
-    let least = 1e-12 * peaks.iter().map(|(_, power)| power.abs()).fold(0.0, f64::max);
-    let idle: HashSet<&str> =
-        peaks.iter().filter(|(_, power)| power.abs() <= least).map(|(name, _)| *name).collect();
+    // The highest power of a device that gives energy can be zero, and then the mean is not. What
+    // is left of a capacitor after rounding is none.
+    let peaks = values.of("peak");
+    let powers = || peaks.iter().chain(&found).map(|(name, power)| (*name, power.abs()));
+    let least = 1e-12 * powers().map(|(_, power)| power).fold(0.0, f64::max);
+    let busy: HashSet<&str> =
+        powers().filter(|(_, power)| *power > least).map(|(name, _)| name).collect();
     // A subcircuit has the name of its devices up to a dot.
     let groups: HashSet<&str> = found
         .iter()
@@ -100,7 +102,7 @@ fn losses(values: &Values<'_>) -> String {
     };
     let columns = if has_time { &DEVICE_COLUMNS[..] } else { &[("loss", "power")] };
     let given = &SOURCE_COLUMNS[..if has_time { 2 } else { 1 }];
-    let devices = names(&|name| !groups.contains(name) && !idle.contains(name));
+    let devices = names(&|name| !groups.contains(name) && busy.contains(name));
     let sources: Vec<&str> = values.of("given").into_iter().map(|(name, _)| name).collect();
     let mut out = format!("Losses{over}\n");
     out += &section(values, "device", &devices, columns);
@@ -112,7 +114,7 @@ fn losses(values: &Values<'_>) -> String {
         Some(format!("{value} {part}"))
     });
     out += &format!("  balance: {}\n", parts.collect::<Vec<_>>().join(", "));
-    let without = names(&|name| !groups.contains(name) && idle.contains(name));
+    let without = names(&|name| !groups.contains(name) && !busy.contains(name));
     if !without.is_empty() {
         out += &format!("  without losses: {}\n", listed(without.into_iter()));
     }
@@ -211,6 +213,28 @@ mod tests {
   without losses: c1
 ";
         assert_eq!(text.as_deref(), Some(expected));
+    }
+
+    /// A controlled source that feeds a load is at most at zero.
+    #[test]
+    fn a_device_that_gives_energy_is_not_without_losses() {
+        use Quantity::{Power, Time};
+        let text = table(&single(
+            LOSSES,
+            &[
+                ("from", Time, 0.0),
+                ("to", Time, 1.0),
+                ("loss(b1)", Power, -2.0),
+                ("peak(b1)", Power, 0.0),
+                ("loss(r1)", Power, 2.0),
+                ("peak(r1)", Power, 4.0),
+                ("loss(c1)", Power, 0.0),
+                ("peak(c1)", Power, 0.0),
+            ],
+        ));
+        let text = text.unwrap_or_default();
+        assert!(text.contains("  b1      -2 W   0 W"), "{text}");
+        assert!(text.ends_with("without losses: c1\n"), "{text}");
     }
 
     #[test]

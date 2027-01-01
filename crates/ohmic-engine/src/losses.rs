@@ -286,6 +286,13 @@ fn warn(observer: &mut dyn Observer, message: &str) {
 /// Names the elements whose power nobody finds.
 fn warn_of_unknown(plan: &LossPlan, observer: &mut dyn Observer) {
     const NAMED: usize = 5;
+    if let Some(node) = &plan.mixed {
+        let message = format!(
+            "resistors or sources connect `{node}` with a thermal network, so that its voltage counts \
+             as a temperature and what they connect is missing here; give the network a source of its own"
+        );
+        warn(observer, &message);
+    }
     if plan.unknown.is_empty() {
         return;
     }

@@ -1344,3 +1344,18 @@ fn a_device_beyond_its_ratings_gives_an_exit_code() {
     assert_eq!(failed.code, 3, "{}", failed.stdout);
     assert!(failed.stdout.contains("FAIL"), "{}", failed.stdout);
 }
+
+/// In a script the tables are plots, and the script chooses the exit code.
+#[test]
+fn a_script_can_ask_whether_a_device_fails() {
+    let deck = |limit: &str| {
+        format!(
+            "ratings\nv1 a 0 10\nr1 a 0 50 bv_max={limit}\n.losses\n.ratings\n.control\nop\nprint losses1.loss(r1)
+if ratings1.failed > 0\n  quit 3\nend\n.endc\n.end\n"
+        )
+    };
+    let failed = with_deck(&["run", "-"], &deck("5"));
+    assert_eq!(failed.code, 3, "{}", failed.stderr);
+    assert!(failed.stdout.contains("2.000000e+00"), "{}", failed.stdout);
+    assert_eq!(with_deck(&["run", "-"], &deck("50")).code, 0);
+}

@@ -95,9 +95,10 @@ A current source as a load is a source, too: its `given` is negative, and what i
 Only what becomes heat: currents through channels, junctions and resistances, those inside of a device included. A current that charges a capacitance of a device is no loss. It is in `energy_stored` until it comes back.
 So the heat of a transistor that turns on includes the charge of its own output capacitance, which flows through the channel, and a meter at the terminals would not see it at that moment.
 
-- **Sources.** The independent sources `V` and `I` give energy. Those in a subcircuit are not in the sum of the subcircuit. Controlled sources and expressions `B`, `E`, `F`, `G` and `H` count as devices, whose loss is
+- **Sources.** The independent sources `V` and `I` give energy. Those in a subcircuit are not in the sum of the subcircuit. One with the `Rser` of LTspice gives what leaves its terminals. Controlled sources and expressions `B`, `E`, `F`, `G` and `H` count as devices, whose loss is
   negative if they give energy. So does a model in Verilog-A.
-- **Heat as a circuit.** What belongs to nodes for temperatures, as with [`thermal`](netlist.md#power-mosfets), has no power of its own and is not in the table.
+- **Heat as a circuit.** What belongs to nodes for temperatures, as with [`thermal`](netlist.md#power-mosfets), has no power of its own and is not in the table. Let it end at ground or at a source of
+  its own. If it ends at a supply of the circuit, a warning says that what is connected there is missing.
 - **Lines and digital devices.** Their power is not known. A warning names them, and what they take or give is in `energy_missing`.
 - **Time and memory.** The sums grow during the analysis, and no waveform is kept for them. Every device is evaluated once more at each point: a half bridge with two transistors took 1.9 times as long, and a grid of
   15,000 elements 1.25 times, with 25 MB more memory. Without `.losses` nothing changes.
@@ -124,7 +125,8 @@ The table has one row, for `.meas ratings NAME find use(m1)` and for limits. All
 | `worst`, `allowed` | The highest share of all devices, and the allowed one |
 | `checked`, `failed`, `unchecked` | Numbers of devices |
 
-If a device fails, `ohmic run` ends with the [exit code](command-line.md#exit-codes) 3.
+If a device fails, `ohmic run` ends with the [exit code](command-line.md#exit-codes) 3. A [script](scripts.md) decides for itself: after its `op`, `dc` or `tran` the tables are plots such as `losses1` and
+`ratings1`, and `if ratings1.failed > 0`, `quit 3` and `end`, each on a line of its own, give the same exit code.
 
 ### The safe operating area
 
@@ -205,8 +207,9 @@ inside of a device: fit a chain if it matters. The share of `te_max` is that of 
 - **Avalanche** is no rating here. A model without `bv` goes beyond its breakdown voltage without a current, so check `vds_max`, and not the energy.
 - **Time steps.** `peak` and every rating are those at the computed points. A spike between two of them is lost, and a coarse step makes it lower. The energy has an error, too, which is about `energy_missing`. A smaller `max_step`
   tells how much it matters.
-- **Charges that do not conserve energy.** The charge models of transistors need not give back exactly what they took. Over whole periods, `energy_stored` shows the rest. In an inverter stage with MOSFETs of levels 1, 3, 8 and 14
-  it was below 0.01 % of the losses.
+- **Charges that do not conserve energy.** The charge models of transistors need not give back what they took. Over whole periods, `energy_stored` shows the rest, and the sum of the losses is wrong by it, while what the
+  sources give is right. In amplifiers and with power MOSFETs it is tiny. In a CMOS inverter whose load is as small as its own capacitances and whose edges take 50 ps, it was 0.6 % of the losses at level 3, 4 % with BSIM3,
+  5 % with BSIM4 and 9 % with HiSIM2.
 - **Models in Verilog-A** with `ddt()` inside of a product or a function: the whole current counts as a loss, charges included.
 - **Resistors** have a limit for the voltage only. For their power write a limit for `loss(r1)` or `peak(r1)`.
 - **`pd_max`** of bipolar transistors leaves out the power of their series resistances, except with VBIC. That of diodes and power MOSFETs has it.

@@ -19,6 +19,9 @@ pub struct LossPlan {
     pub groups: Vec<(String, Vec<usize>)>,
     /// Elements whose power is not found: lines and the digital part.
     pub unknown: Vec<String>,
+    /// A node that carries current and belongs to a network for heat, too. What is connected with
+    /// it is not in the sums.
+    pub mixed: Option<String>,
 }
 
 /// One element with the equations whose products are its power.

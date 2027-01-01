@@ -197,6 +197,20 @@ fn stored_energy_is_no_loss() {
     }
 }
 
+/// In netlists for `LTspice` a source can have a resistance. It gives what leaves its terminals.
+/// What measures a current for `.save` is no device.
+#[test]
+fn a_source_with_a_resistance_is_still_a_source() {
+    let circuit =
+        "v1 a 0 10 rser=1\nr1 a b 4\nq1 b b 0 qm\n.model qm npn(is=1e-14)\n.save i(r1) @q1[ic]
+.options dialect=ltspice savecurrents\n.op\n.losses\n.ratings";
+    let found = Found(outcomes(circuit).remove(0), LOSSES);
+    assert!(!found.has("loss(v1)"));
+    let (given, lost) = (found.get("given(v1)"), found.get("loss(r1)") + found.get("loss(q1)"));
+    assert!((given / lost - 1.0).abs() < 1e-6 && given > 10.0, "{given}, {lost}");
+    assert!(!ratings(circuit).has("use(v1)"));
+}
+
 #[test]
 fn subcircuits_have_the_sum_of_their_devices() {
     let found = losses(
@@ -224,6 +238,24 @@ fn a_thermal_network_is_no_load() {
     }
     found.balances(1e-6);
     assert!(found.get("loss(m1)") > 1.0);
+}
+
+/// A thermal network that ends at a supply takes the circuit out of the sums, which is said.
+#[test]
+fn a_thermal_network_at_a_supply_is_named() {
+    let circuit = |ambient: &str| {
+        losses(&format!(
+            "vdd p 0 10\nr1 p d 1\nvg g 0 10\nm1 d g 0 tj tc mp thermal\nrs tc {ambient} 5\nva amb 0 25
+s1 p 0 tj 0 sm\n.model sm sw(vt=100 ron=1)\n.model mp vdmos(vto=3 kp=10 rthjc=1 cthj=1m)\n.tran 10u 1m"
+        ))
+    };
+    let found = circuit("p");
+    assert!(
+        found.warnings().contains("connect `d` with a thermal network"),
+        "{}",
+        found.warnings()
+    );
+    assert_eq!(circuit("amb").warnings(), "");
 }
 
 /// A resistor in Verilog-A with a capacitor beside it: only the resistor gets warm.
