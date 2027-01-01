@@ -404,6 +404,39 @@ Rings of five inverters, 60 beside each other, in which every transistor switche
 
 With 80 transistors instead of 600 the gain from resting is between nothing and a half. The [guide](guide/verilog-a.md#speed) has chains of inverters beside ngspice.
 
+## Larger layouts
+
+Designs that OpenROAD laid out, with all transistors and the wires of OpenRCX ([what they are and whether they are right](guide/layout.md#larger-designs-from-openroad)). Processor time and peak memory of the whole program,
+one thread on the slow cores of a Core i9-12900H with much other work (load average 5 to 46). **These are single runs**, and the same run took up to 1.6 times as long at other times:
+
+| | Counter, SKY130 | `gcd`, SKY130 | `mac`, SKY130 | `riscv`, SKY130 | Counter, IHP | `gcd`, IHP |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Cells | 72 | 351 | 1307 | 5406 | 75 | 487 |
+| Equations | 2454 | 14,762 | 62,847 | 309,797 | | |
+| Simulated | 22 ns | 56 ns | 50 ns | 3 ns | 22 ns | 38 ns |
+| Points | 4561 | 11,451 | 5162 | 328 | 4561 | 3967 |
+| Ohmic | 26 s, 253 MiB | 257 s, 801 MiB | 786 s, 2.6 GiB | 1096 s, 10.5 GiB | 109 s, 136 MiB | 693 s, 679 MiB |
+| ngspice 47, Sparse | 79 s, 606 MiB | stopped after 1200 s at 34 ns, 3.5 GiB | no result in 1200 s, 14.3 GiB | not tried | 78 s, 61 MiB | 1148 s, 309 MiB |
+| ngspice 47, KLU | | 835 s, 3.5 GiB | no result in 1200 s for 0.1 ns, 14.4 GiB | | | 539 s, 326 MiB |
+| `ohmic check` alone | 0.9 s, 238 MB | 3.1 s, 654 MB | 15 s, 2.2 GB | 84 s, 10.4 GB | | |
+
+The first 8 ns of `gcd` in SKY130 as a flat netlist, 5 runs of each in turn, least time and median: Ohmic 39.7 and 42.5 s with 688 MiB, ngspice with Sparse 421 and 448 s with 3.5 GiB (load average 8 to 18). In turn with KLU, at a load average of 8 to 48:
+Ohmic 37.4 and 59.1 s, ngspice 376 and 474 s.
+Most of this is what ngspice does before the first step: all 56 ns take it 835 s with KLU, so about 8 s for each further nanosecond, against 4 to 5 s in Ohmic.
+
+What grows faster than the circuit:
+
+- **The operating point.** It takes 0.12 s for the counter, 1.1 s for `gcd` and 33 s for `mac`, of which one iteration with twice the digits is 27 s. For `riscv` this iteration did not end in 15 minutes. With a supply
+  that rises from zero, but without `uic`, a factorisation there takes 42 to 76 s, as pivots off the diagonal fill the matrix. With `uic` there is no operating point.
+- **The start with `uic`** searched all transistors by name for each inner node. `riscv` took no step in 6 minutes; now it begins at once. The same holds for transistors in Verilog-A.
+- **Each iteration.** It takes about 1.2 ms for the counter, 9.8 ms for `gcd`, 50 ms for `mac` and 0.8 s for `riscv`: 4 times the cells of `mac` need 15 times as long. The factors grow from 0.72 to 7.9 million entries, 11 times.
+  Factoring and solving take 71 % of the time of `riscv`, on one thread, so more threads help little.
+
+What grows in proportion: memory, about 1.9 MB for each cell of SKY130, most of it for the netlist and the transistors and hardly any for the wires.
+
+The two columns for IHP are from before [transistors in Verilog-A became faster](#the-same-counter-in-ihp-sg13g2). The 38 ns of `gcd` again after that, each program on a fast core of its own at a load average of 7 to 20, single runs:
+Ohmic 132 s and in a second run 108 s with 589 MiB, ngspice 544 s with Sparse and 309 MiB, and 323 s with KLU and 325 MiB. So Ohmic takes about a third of the time of ngspice, and twice its memory.
+
 ## Parasitics of a layout
 
 Chains of inverters of level 1, ten to a chain, whose wires are lines of 20 resistors with a capacitor at each node, and at about half of them one to the wire beside. `.tran 2p 0.5n`,

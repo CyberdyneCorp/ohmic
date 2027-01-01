@@ -303,6 +303,7 @@ impl Interpreter<'_> {
         }
         // What follows is not the rest of a plot that is here.
         self.waiting = None;
+        self.prepare_currents();
         self.simulator.read_snapshot(&mut file).map_err(|error| format!("`{name}`: {error}"))
     }
 

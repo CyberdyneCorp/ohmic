@@ -95,6 +95,10 @@ pub trait Simulator {
     /// their end.
     fn pause_at(&mut self, _pausing: Pausing) {}
 
+    /// Measures the currents through these elements in the analyses from now on, for `save i(r1)`.
+    /// The results of voltage sources and inductors have theirs anyway.
+    fn measure(&mut self, _elements: &[String]) {}
+
     /// Whether an analysis waits for [`resume`](Self::resume). A change of the circuit can end it.
     fn is_waiting(&self) -> bool {
         false

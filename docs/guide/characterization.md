@@ -240,6 +240,22 @@ The table has the paths in which no other input switches at the same time, 32 fo
 
 OpenSTA adds the energy of an input for any state to the one for its state. The file of IHP has both. Without the former OpenSTA gives 397 uW with it.
 
+### Larger designs
+
+The [designs of 351 to 1307 cells](layout.md#larger-designs-from-openroad) rarely have a path that switches alone, so here the edges that come last at the flip-flops are traced back to the clock,
+and OpenSTA tells the delay of the same path (step `trace`). How much longer it is in OpenSTA than with transistors:
+
+| | SKY130 `gcd` | SKY130 `mac` | IHP `gcd` |
+| --- | --- | --- | --- |
+| Longest path, transistors | 2115 ps | 3280 ps | 2114 ps |
+| the same in OpenSTA, shipped file; file of Ohmic | 2836 ps; 2106 ps | 5074 ps; 3497 ps | 2245 ps; 2189 ps |
+| Shipped file, no other input switches | 29 to 56 %, median 42 % | 36 to 65 %, median 52 % | 2.0 to 9.0 %, median 6.1 % |
+| Shipped file, others switch | median 51 % | 50 to 86 %, median 63 % | 4.3 to 16 %, median 7.5 % |
+| File of Ohmic, no other input switches | -2.4 to 5.2 %, median -1.1 % | -2.1 to 4.7 %, median 0.2 % | -1.7 to 5.0 %, median 2.5 % |
+| File of Ohmic, others switch | -0.4 to 10.5 %, median 6.2 % | -0.8 to 29 %, median 6.8 % | 1.6 to 14 %, median 4.4 % |
+
+The longest path that OpenSTA finds, 3277 ps for `gcd`, 6246 ps for `mac` and 2566 ps in IHP with the shipped file, did not switch in these simulations. That it can is not shown.
+
 ## Time
 
 With 4 threads of a desktop computer that was also busy with other work:

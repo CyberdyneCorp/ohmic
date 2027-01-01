@@ -1,17 +1,11 @@
 /** Keeps the printed output on the page equal to what the native program prints now. */
 
-import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vitest";
-import { root } from "./load";
+import { root, runBuilt } from "./load";
 
-const ohmic = (...args: string[]) =>
-  execFileSync("cargo", ["run", "--locked", "--release", "--quiet", "-p", "ohmic", "--", ...args], {
-    cwd: root,
-    encoding: "utf8",
-    maxBuffer: 2 ** 28,
-  });
+const ohmic = (...args: string[]) => runBuilt("ohmic", args);
 const recorded = (name: string) => readFileSync(join(root, "web/src/site/records", name), "utf8");
 
 test("the script", () => {
