@@ -175,4 +175,5 @@ code is 1.
 
 When one analysis or one point of a sweep fails, the others still run and the code is 1. Rows
 computed before a failure are kept in the output. Ctrl+C stops the
-simulation and keeps the rows computed so far; a second Ctrl+C ends the program at once, which can leave a raw file with 0 points at its head.
+simulation and keeps the rows computed so far; a second Ctrl+C ends the program at once. That, and a disk that gets full, can leave a raw file
+with rows but 0 points at its head.

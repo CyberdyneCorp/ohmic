@@ -21,7 +21,7 @@ the crates. All crates have the same version.
   [the measurements](docs/performance.md#large-circuits). The results have the same bits.
 - `ohmic run -o` writes CSV and raw files while an analysis runs, and no longer keeps its values in memory: 1,000,000 points of one signal need 13 MiB and not 29, and 200,000 points of 100 signals
   13 MiB and not 170. Only what `.meas` and `.four` read stays. The files have the same bytes. Sweeps, pipes, VCD and Touchstone still take whole tables. A raw file of a run that is killed, also by a second
-  Ctrl+C, says that it has 0 points. See [the guide](docs/guide/command-line.md#output).
+  Ctrl+C, or that fills the disk says that it has 0 points. See [the guide](docs/guide/command-line.md#output).
 - Equal transistors of BSIM3, BSIM4 and BSIMSOI share what follows from their card and size. One of BSIM4 takes 0.6 kB and not 3.8, and its last evaluation is smaller by a fifth.
 - `ohmic run` with `.save` or `.print` needs no second copy of the columns that it writes.
 - For programs in Rust: `Deck::main` is a `MainElements`, whose `iter()` gives each `MainElement`, and not a `Vec`. `SourceFile::text` is an `Arc<str>` and not a `String`.

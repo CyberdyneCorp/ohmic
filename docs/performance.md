@@ -310,8 +310,8 @@ of 7 runs in turn. The machine had much other work, with a load average of 5 for
 
 The differences in time are within the noise of that machine. In 21 more runs in turn, with a load average of 15 to 27, the four circuits of transistors took 3 to 10 % less than before (medians), and the single signal 2 % more.
 
-The 18 [small circuits](#one-thread-default-tolerances) take 0.88 to 1.05 of the time before, 7 runs in turn. The ones with many points need 13 to 14 MiB and not 18 to 24. An operating point with 10,000 unknowns needs
-49 MiB and not 47.
+The 18 [small circuits](#one-thread-default-tolerances) take 0.88 to 1.05 of the time before, 7 runs in turn. The ones with many points need 13 to 14 MiB and not 18 to 24. The report now keeps some numbers for each column,
+so results with few rows and many columns need a little more: an operating point with 10,000 unknowns 49 MiB and not 47, the supply mesh with 200 by 200 nodes 174 and not 170, and the wires with 100,000 elements 145 and not 142.
 
 - **Rows go to the file while the analysis runs**, if that is a CSV or raw file of a single run. In memory stay the columns that `.meas` and `.four` read, and of the others what the report shows: the first, last, smallest
   and largest value. What needs whole tables is [in the guide](guide/command-line.md#output). The files of all 124 example decks have the same bytes as before, as raw, as raw text and as CSV. A test watches the file
