@@ -387,6 +387,13 @@ fn the_analyses_follow_a_script_when_their_results_are_asked_for() {
 }
 
 #[test]
+fn a_script_saves_the_current_through_a_resistor() {
+    let script = ".control\nsave i(r1)\nop\necho through $&i(r1)\n.endc\n.end\n";
+    let events = run_netlist("saved-current", &format!("{DIVIDER}{script}"));
+    assert_eq!(printed(&events)[0], "through 0.0005", "{events:?}");
+}
+
+#[test]
 fn mistakes_in_a_script_are_errors_and_programs_do_not_start() {
     let script = ".control\nop\nnonsense\nshell true\n.endc\n.end\n";
     let events = run_netlist("mistakes", &format!("{DIVIDER}{script}"));

@@ -2,10 +2,12 @@
 
 use num_complex::Complex64;
 use ohmic_base::{Diagnostic, Span, Unknown};
+use ohmic_device::{AnalysisSpec, Circuit, EvalContext};
 use ohmic_syntax::{ComplexProgram, Expr, Inputs, Program};
 
 use crate::elaborate::Elaborator;
 use crate::scope::ScopeId;
+use crate::{Deck, code};
 
 /// An output that is no unknown of the circuit. Operating points, `.dc`,
 /// `.tran`, `.ac` and `.disto` have a column for each, and `.noise` for those of
@@ -123,4 +125,60 @@ impl Elaborator {
         let unknowns = parts.unknowns.into_iter().zip(parts.scales).collect();
         Ok(Some(DerivedValue::new(parts.program, unknowns, parts.quantities)))
     }
+}
+
+/// Quantities of elements with two terminals that follow a signal.
+const FOLLOW_SIGNALS: [&str; 5] = ["i", "v", "p", "q", "flux"];
+
+/// Tells whether a device has a quantity.
+pub(crate) fn quantities_of(circuit: &Circuit) -> impl Fn(&str, &str) -> bool {
+    let zeros = |count: usize| vec![0.0; count];
+    let topology = &circuit.topology;
+    let (x, state, drives) =
+        (zeros(topology.unknowns.len()), zeros(topology.states), zeros(topology.drives));
+    move |device, quantity| {
+        let cx = EvalContext::of_result(&x, &state, &drives, None, &circuit.options);
+        circuit.batches.iter().any(|batch| batch.query(device, quantity, &cx).is_some())
+    }
+}
+
+/// A warning if the results of a small-signal analysis have something like `@r1[i]`, which is no
+/// small signal there. `@m1[id]` gets none: ngspice has the same value for transistors and diodes,
+/// but nothing for these elements.
+pub(crate) fn value_at_rest(deck: &Deck) -> Option<Diagnostic> {
+    let is_small = |name: &&str| matches!(*name, "ac" | "noise" | "disto");
+    let mut analyses = deck.analyses.iter().map(AnalysisSpec::name).filter(is_small);
+    analyses.find_map(|analysis| at_rest_in(deck, analysis))
+}
+
+/// The same for the results of one analysis.
+fn at_rest_in(deck: &Deck, analysis: &str) -> Option<Diagnostic> {
+    let has = quantities_of(&deck.circuit);
+    let follows = |wanted: &&DeviceQuantity| {
+        // Only elements with two terminals have a voltage.
+        FOLLOW_SIGNALS.contains(&&*wanted.quantity) && has(&wanted.device, "v")
+    };
+    let is_asked = |output: &&Derived| {
+        let mut saves = deck.saves.iter();
+        !output.is_of_option && saves.any(|s| s.signal == output.name && s.applies_to(analysis))
+    };
+    let mut found = deck.derived.iter().filter(is_asked).filter_map(|output| {
+        Some((output.span, output.value.quantities().iter().find(follows)?.clone()))
+    });
+    let (span, DeviceQuantity { device, quantity }) = found.next()?;
+    let (others, verb) = match found.count() {
+        0 => (String::new(), "is the value"),
+        1 => (" and another one".to_owned(), "are the values"),
+        count => (format!(" and {count} others"), "are the values"),
+    };
+    let message = format!(
+        "in `.{analysis}`, `@{device}[{quantity}]`{others} {verb} at the operating point, whatever \
+         the frequency"
+    );
+    let warning = Diagnostic::warning(code::VALUE_AT_REST, message, span);
+    Some(match (analysis, &*quantity) {
+        ("noise", _) => warning,
+        (_, "i") => warning.with_help(format!("`i({device})` is the small signal")),
+        _ => warning.with_help("`v(a,b)` between its nodes and `i(...)` are small signals"),
+    })
 }

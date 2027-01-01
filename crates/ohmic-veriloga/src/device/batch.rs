@@ -1,5 +1,6 @@
 //! All elements of a circuit with one module as their model.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use num_complex::Complex64;
@@ -527,6 +528,23 @@ impl DeviceBatch for ModelBatch {
 
     fn query(&self, instance: &str, name: &str, cx: &EvalContext<'_>) -> Option<f64> {
         self.read(self.find(instance)?, name, cx)
+    }
+
+    /// Goes through the devices once, so that the time grows with their number and not its square.
+    fn query_each(
+        &self,
+        instances: &HashMap<&str, usize>,
+        name: &str,
+        cx: &EvalContext<'_>,
+        take: &mut dyn FnMut(usize, f64),
+    ) {
+        for (index, instance) in self.instances.iter().enumerate() {
+            if let Some(&number) = instances.get(instance.name.as_str())
+                && let Some(value) = self.read(index, name, cx)
+            {
+                take(number, value);
+            }
+        }
     }
 
     fn clone_box(&self) -> Box<dyn DeviceBatch> {

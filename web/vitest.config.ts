@@ -19,6 +19,7 @@ export default defineConfig({
           name: "wasm",
           include: ["tests/wasm/**/*.test.ts"],
           environment: "node",
+          globalSetup: "tests/wasm/build-program.ts",
           testTimeout: 300_000,
           hookTimeout: 600_000,
           fileParallelism: false,

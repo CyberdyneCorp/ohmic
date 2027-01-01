@@ -19,7 +19,7 @@ report_worst_slack -max -digits 6 > $out.slack
 report_worst_slack -min -digits 6 >> $out.slack
 report_clock_min_period -include_port_paths >> $out.slack
 if {$::env(VCD) ne ""} {
-    read_vcd -scope counter $::env(VCD)
+    read_vcd -scope [[ord::get_db_block] getName] $::env(VCD)
     report_activity_annotation
 }
 report_power -digits 6 > $out.power

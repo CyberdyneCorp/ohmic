@@ -13,7 +13,7 @@ the crates. All crates have the same version.
 - The command that `ohmic verify` prints to look at the worst point has the options `--add` and `--spiceinit` of the run.
 - An interface for C and C++: the crate `ohmic-capi` makes a shared and a static library, with `ohmic.h` for C99 and `ohmic.hpp` for C++20. It loads netlists and schematics of KiCad, runs
   analyses and sweeps, gives results without copying their numbers, and runs a circuit step by step beside your program. CMake and pkg-config find it. It is built from source, and has been
-  tried on Linux only. See [the guide](docs/library/c.md).
+  tried on Linux and macOS, not on Windows. See [the guide](docs/library/c.md).
 - For programs in Rust: `ohmic_session::select_from` keeps the saved signals of a table that it takes, and moves its columns. `select` copies them. `ohmic_results::kept_signals` says
   which signals a `FilterSink` lets through. `ohmic_engine::uses_threads` says whether a circuit has enough slow transistors for several threads.
 
@@ -31,6 +31,23 @@ the crates. All crates have the same version.
 - A model in Verilog-A that needs more than 65,536 values at a time is an error (`VA005`).
 - `snload` does not read files that version 0.3.0 wrote with `snsave`, since devices compute other last digits now.
 - For programs in Rust: `DeviceBatch` has `at_once` and `record_some`, for batches that evaluate slow devices side by side, and `Record` has `begin` and `end`.
+
+### Fixed
+
+- Python: `complete` of a slice of `Circuit.live()` was true although the analysis went on. Now only the last slice is complete.
+- Schematics of KiCad: the warning `W1504` came for nets with two names that KiCad connects as they are drawn: where all global names of a net meet in one place, as with `VCC` tied to
+  `+3V3`, and for a second name below the sheet where a bus brings in the net. A demo of KiCad had seven of these warnings and has none now.
+- Python: the package names all crates that it contains with their licences. `memchr`, `zmij`, `serde_json`, `serde_core` and `itoa` were missing.
+- `.save @r1[i]`, or `v`, `p` or `q` of an element with two terminals, with `.ac`, `.noise` or `.disto` gives the warning `W0710`: the results have its value at the operating point, often 0,
+  and no small signal.
+- `save i(r1)` in a script measures the current, as `.save i(r1)` in the netlist does, and an element that does not exist gives a warning. It was left out without a message.
+- `.tran` with `uic` starts without searching all devices for each inner node, also those in Verilog-A. A layout of 5406 cells took no step in 6 minutes before.
+
+### Validation
+
+- `tools/compare_openroad.py` takes larger designs through OpenROAD, `--design gcd`, `mac` or `riscv`, and compares their registers with the Verilog source, their edges with ngspice and their longest paths with OpenSTA.
+  351 and 1307 cells of SKY130 and 487 of IHP agree. 5406 cells take too long. See [layout](docs/guide/layout.md#larger-designs-from-openroad) and [performance](docs/performance.md#larger-layouts).
+- Slow, typical and fast transistors with temperature, supply and wires for a counter in both PDKs, and a sense amplifier extracted with KLayout and Magic, against ngspice.
 
 ## 0.3.0
 

@@ -3,7 +3,7 @@
 The library `ohmic_capi` loads netlists, runs them and gives your program the results as arrays, without a copy of the numbers. `ohmic.h` is for C99 and `ohmic.hpp` for
 C++20. Both do what the [Python package](python.md) does, but for the points under [what is missing](#what-is-missing).
 
-It is new, and has been tried only on Linux with GCC.
+It is new. It has been tried on Linux with GCC, and the shared library on macOS by the automatic tests, but not on Windows.
 
 ## Build it
 
@@ -15,8 +15,8 @@ cd ohmic
 cargo build --locked --release -p ohmic-capi
 ```
 
-This makes the shared library `target/release/libohmic_capi.so` and the static library `target/release/libohmic_capi.a`. The names should be `libohmic_capi.dylib` on macOS and
-`ohmic_capi.dll` on Windows, which we have not tried. The headers are in `crates/ohmic-capi/include`.
+This makes the shared library `target/release/libohmic_capi.so` and the static library `target/release/libohmic_capi.a`. On macOS the shared library is `libohmic_capi.dylib`. On
+Windows it should be `ohmic_capi.dll`, which we have not tried. The headers are in `crates/ohmic-capi/include`.
 
 ### With a plain compiler
 
@@ -504,5 +504,5 @@ A library that you pass on contains models from others, whose [notices](https://
 
 - Specifications with limits (`verify`, `optimize`), value change dumps and the vectors of Verilog modules, which the Python package has.
 - Rows while they are computed, results that do not fit into memory, files with results, and the GPU. The [program](../guide/command-line.md) has them.
-- Compiled packages, and a test on Windows and macOS.
+- Compiled packages, a test on Windows, and one of the static library on macOS.
 - A library in place of `libngspice`. The functions here have other names and another order of calls, so KiCad and other programs made for ngspice cannot use it.

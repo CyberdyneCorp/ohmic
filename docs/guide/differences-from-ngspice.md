@@ -456,7 +456,8 @@ One structure that snaps back at 3 V has a state in ngspice and "no convergence"
 - `.option savecurrents`: `@q1[is]`, the current of the substrate, has the other sign, so that the four currents of a transistor add up to zero. Transistors of BSIM and other
   models from foundries have only `@m1[id]`, with one warning, where ngspice writes 0 for the other three. Capacitors also have `i(c1)`.
 - Quantities of devices such as `@m1[ig]` in `.ac`: Ohmic has their value at the operating point. In ngspice many of those from `savecurrents` are 0 there, some have the value of
-  another one, and `@m1[gm]` got an imaginary part of 2e-5 that is a current.
+  another one, and `@m1[gm]` got an imaginary part of 2e-5 that is a current. `@r1[i]` and the like, for which ngspice writes 0 in `.ac`, get a warning.
+- `save i(r1)` in a script measures the current through any element, as `.save i(r1)` does. ngspice leaves it out without a message.
 - `/gnd` is ground in a [netlist of KiCad](schematics.md#kicad), whose first line is `.title`. ngspice needs `set ngbehavior=ki` for it.
 - [Schematics of KiCad](schematics.md#kicad) run without an export. ngspice reads only the netlist that KiCad writes, and KiCad has ngspice built in.
 - [Pins of chips from IBIS files](ibis.md) and pairs of them, `B` with `file=`, have no counterpart in ngspice.

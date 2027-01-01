@@ -211,7 +211,7 @@ class Live:
         """Go on until a time in seconds, and return the rows of this slice.
 
         The last row is at exactly this time, or at the stop time if that comes first. A time that
-        has passed adds no rows.
+        has passed adds no rows. Only the last slice is complete: it reaches the stop time.
         """
     def __getitem__(self, signal: str, /) -> float: ...
 

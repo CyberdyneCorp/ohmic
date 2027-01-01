@@ -8,7 +8,7 @@ netlist and see its waveforms and values beside it, and can serve simulations ov
 waveforms and spectrum. The page has the simulator inside, compiled to WebAssembly.
 
 The project is young. Today it covers everyday SPICE: `.op`, `.dc`, `.tran`, `.ac`, `.noise`, `.tf`,
-`.sens`, `.pz`, `.disto`, S-parameters and periodic steady states with their noise (`.pss`, `.hb`, `.pnoise`) and load-pull, with subcircuits, parameters, measurements, `.control`
+`.sens`, `.pz`, `.disto`, S-parameters and periodic steady states with their noise and small signals (`.pss`, `.hb`, `.pnoise`, `.pac`), modulated signals (`.env`) and load-pull, with subcircuits, parameters, measurements, `.control`
 scripts, digital parts, and models of diodes, BJTs (Gummel-Poon, VBIC and HICUM Level 2), JFETs, MESFETs, HFETs, IGBTs, power MOSFETs and
 MOSFETs: levels 1 to 3, 6 and 9,
 BSIM1, BSIM2, [BSIM3 and BSIM4](docs/guide/netlist.md#bsim3-and-bsim4), [HiSIM2](docs/guide/netlist.md#hisim2), [HiSIM_HV](docs/guide/netlist.md#hisim_hv) and
@@ -17,7 +17,10 @@ BSIM1, BSIM2, [BSIM3 and BSIM4](docs/guide/netlist.md#bsim3-and-bsim4), [HiSIM2]
 and the [open models](docs/guide/verilog-a.md#checked-models) BSIM-BULK, BSIM-CMG, BSIM-SOI 4.7 and MEXTRAM,
 are compiled from their source text. Digital modules in [Verilog](docs/guide/verilog.md) and [SystemVerilog](docs/guide/systemverilog.md) run beside the analog circuit, and
 [modules in Verilog-AMS](docs/guide/verilog-ams.md) have analog and digital parts. Schematics of [KiCad](docs/guide/schematics.md#kicad) run without an export, and netlists that
-[Xschem](docs/guide/schematics.md) writes run as they are. The
+[Xschem](docs/guide/schematics.md) writes run as they are.
+
+For boards there are the pins of [IBIS files](docs/guide/ibis.md), and [specifications](docs/guide/specifications.md) that check limits over corners and tolerances. For chips there are
+[wires extracted from a layout](docs/guide/layout.md), and [logic cells](docs/guide/characterization.md) characterised for OpenROAD. The
 [roadmap](docs/plan.md) shows what comes next.
 
 With [Rust](https://www.rust-lang.org/tools/install) 1.88 or later this installs the program `ohmic`:
