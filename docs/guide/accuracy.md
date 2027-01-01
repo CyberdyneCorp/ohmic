@@ -453,18 +453,26 @@ named junctions jumped to a much hotter one. A real circuit would destroy the tr
 
 ## Transistors at rest
 
-In a large digital circuit most of the logic waits. A transistor of BSIM3, BSIM4 or BSIMSOI whose voltages have hardly changed since it was last evaluated is
+In a large digital circuit most of the logic waits. A transistor of BSIM3, BSIM4, BSIMSOI or a large model in Verilog-A whose voltages have hardly changed since it was last evaluated is
 not evaluated again in a time step. Its currents and charges go on along their derivatives instead.
 
 - **When:** no difference between two of its voltages has moved by more than 0.12 mV since then, at `reltol=1e-3` and 27 °C. The limit grows in proportion to the absolute temperature of the circuit and shrinks with the root of `reltol`. What is left out is
   then at most a hundredth of `reltol` of a current that follows its voltage exponentially, and less for others.
 - **Where:** in `.tran`, and while `.pss` lets the circuit settle, for a kind of transistor of which the circuit has at least 64. In smaller circuits the option changes nothing, and operating points, sweeps and
   small-signal analyses evaluate everything.
-  None rests while the equations need twice the digits.
+  None rests while the equations need twice the digits, or after ten iterations of a time step.
+- **Models in Verilog-A** rest if they calculate as much as a published transistor, 1000 operations or more, and if only voltages and temperatures decide what they do.
+  A model with a memory, with events, with random numbers or with the time in its equations never rests. Nor does one that multiplies
+  a current that it solves for by something, as BSIM-BULK, MVSG-RF and PSP with charges that lag (`psp103_nqs`) do. The limit is made for currents that grow at most
+  exponentially with a voltage, as in a junction. A large model of your own with much sharper bends, such as an ideal comparator, needs `bypass=0`.
 - **What it saves:** a quarter of the time or less in logic that is mostly at work, and more than half where most of it waits: see [the measurements](../performance.md#a-counter-in-sky130). No circuit measured there is slower with it.
 - **How much it changes:** in rows of NAND gates with 2000 and 4000 transistors of BSIM4 the voltages with and without it differ by up to 4 µV and the supply current by up to
   0.02 % of its range. In logic circuits of BSIM4 at 1.8 V, with 1100 to 5100 transistors and steps of 1 ps, no voltage differed by more than 29 µV. A node that never
-  switches and moves by microvolts only can so show another small movement. The time steps, whose error `reltol` allows, are off by up to 8 % in the same current.
+  switches and moves by microvolts only can so show another small movement. In 66 random circuits with eight models in Verilog-A, of 86 to 373 transistors, it was at most 1 µV, and up to 0.04 mV at the
+  nodes of BSIM-SOI 4.7, whose floating body moved by up to 0.4 mV. In one of them a voltage differed by 0.8 mV of 1.2 V: at one point the trapezoidal rule took its
+  [one step of `gear`](#what-to-expect) in one run and not in the other. The time steps of that circuit are off by 43 mV on its edges. Rows of 70 amplifiers with HICUM or MEXTRAM, driven
+  far into saturation, took time steps at other places, so that voltages on steep edges differed by up to 0.2 V. Against a run with `reltol=1e-5` both were off by about the same.
+  The time steps, whose error `reltol` allows, are off by up to 8 % in the supply current of the NAND gates.
 - **To turn it off:** `.options bypass=0`.
 
 ## Repeatability

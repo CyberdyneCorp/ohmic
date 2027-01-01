@@ -6,6 +6,9 @@
 //! time. A step can also skip others that no lane needs, or repeat them until all lanes
 //! are done.
 //!
+//! The fixed numbers of the devices that a program needs lie behind its registers, in the
+//! same form. So an operand is only a position in this memory, wherever it comes from.
+//!
 //! It is plain data without pointers, so that machine code or a shader can be made
 //! from it.
 
@@ -21,41 +24,32 @@ pub(crate) use setup::{FixedTable, Setup};
 
 use crate::graph::{Graph, Id, Source};
 use allocate::Allocator;
-use instruction::{Instruction, OPERANDS};
+use instruction::Instruction;
 
-/// Marks an operand that is a fixed number of the device, and no register.
-const FIXED: u32 = 1 << 31;
-
-/// Where a step finds a number: a register, or a fixed number with [`FIXED`] added.
-type Operand = u32;
+/// The most registers and fixed numbers of a program together, since a position has 16 bits.
+/// PSP103 has less than a thousand.
+const MOST_NUMBERS: usize = 1 << 16;
 
 /// One step.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Step {
-    /// Calculates numbers for registers, one after the other, all in the same way: those
-    /// from `first` on in [`Program::places`].
-    Compute { instruction: Instruction, first: u32, count: u32 },
+    /// Calculates numbers for registers, one after the other, all in the same way. Their
+    /// positions are those from `begin` to `end` in [`Program::places`].
+    Compute { instruction: Instruction, begin: u32, end: u32 },
     /// Leaves out the next steps if the truth of the condition is another one than
     /// `expected` for every lane.
-    Skip { condition: Operand, expected: bool, count: u32 },
+    Skip { condition: u32, expected: bool, count: u32 },
     /// Repeats the next steps, by the position in [`Program::repeats`].
     Repeat(u32),
-}
-
-/// Where a calculation puts its result and finds its operands.
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct Places {
-    result: u32,
-    operands: [Operand; OPERANDS],
 }
 
 /// A loop: first `test` steps, then `body` steps.
 #[derive(Clone, Debug, PartialEq)]
 struct Repeat {
     /// Registers with their value at first and that after each pass.
-    carried: Vec<(u32, Operand, Operand)>,
+    carried: Vec<(u32, u32, u32)>,
     /// Another pass follows for a lane while this is not zero after the test.
-    condition: Operand,
+    condition: u32,
     test: u32,
     body: u32,
 }
@@ -64,13 +58,16 @@ struct Repeat {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Program {
     steps: Vec<Step>,
-    places: Vec<Places>,
+    /// For each calculation the position of its result, then those of its operands.
+    places: Vec<u16>,
     repeats: Vec<Repeat>,
     /// How many registers there are.
     registers: usize,
+    /// The fixed numbers behind them, as places in the table of a device.
+    fixed: Vec<u32>,
     /// What the circuit has to put into the first registers.
     pub(crate) inputs: Vec<Source>,
-    results: Vec<Operand>,
+    results: Vec<u32>,
 }
 
 impl Program {
@@ -83,6 +80,24 @@ impl Program {
     /// How many results there are.
     pub(crate) fn count(&self) -> usize {
         self.results.len()
+    }
+
+    /// Its size in words.
+    #[cfg(test)]
+    pub(crate) fn describe(&self) -> String {
+        let (steps, calculations) = (self.steps.len(), self.calculations());
+        let (registers, fixed) = (self.registers, self.fixed.len());
+        format!("{calculations} calculations in {steps} steps, {registers}+{fixed} numbers")
+    }
+
+    /// Whether it needs more numbers than it can name. It must not run then.
+    pub(crate) fn is_too_large(&self) -> bool {
+        self.size() > MOST_NUMBERS
+    }
+
+    /// How many numbers its memory has for each lane.
+    fn size(&self) -> usize {
+        self.registers + self.fixed.len()
     }
 }
 
@@ -150,6 +165,19 @@ mod tests {
     }
 
     #[test]
+    fn a_program_with_more_numbers_than_positions_is_too_large() {
+        let mut graph = Graph::new(Vec::new());
+        let axis = graph.live(Source::Axis(0));
+        let mut roots = vec![axis];
+        roots.extend((1..MOST_NUMBERS).map(|number| graph.literal(number as f64)));
+        let make =
+            |graph: &Graph, roots: &[Id]| Program::new(graph, &mut FixedTable::default(), roots);
+        assert!(!make(&graph, &roots).is_too_large());
+        roots.push(graph.literal(0.5));
+        assert!(make(&graph, &roots).is_too_large());
+    }
+
+    #[test]
     fn programs_give_every_lane_the_values_of_the_graph() {
         const LANES: usize = 8;
         let mut dice = Dice(1);
@@ -159,26 +187,26 @@ mod tests {
             let mut table = FixedTable::default();
             let program = Program::new(&graph, &mut table, &roots);
             let table = Setup::new(&graph, &table, 0).run(&[]).unwrap();
-            let fixed: Vec<[f64; LANES]> = table.iter().map(|value| [*value; LANES]).collect();
             let axes: [[f64; AXES]; LANES] =
                 [0; LANES].map(|_| [0; AXES].map(|_| dice.below(4001) as f64 / 1000.0 - 2.0));
             let mut registers = Registers::<LANES>::default();
+            registers.share(&program, &table);
             let inputs = registers.inputs(&program);
             for (input, source) in inputs.iter_mut().zip(&program.inputs) {
                 let Source::Axis(axis) = source else { panic!("{source:?}") };
                 *input = axes.map(|axes| axes[*axis as usize]);
             }
-            assert!(program.run(&mut registers, &fixed, true));
+            assert!(program.run(&mut registers, true));
             for (lane, axes) in axes.iter().enumerate() {
                 let values = direct(&graph, axes);
                 for (index, root) in roots.iter().enumerate() {
-                    let found = program.result(&registers, &fixed, index)[lane];
+                    let found = program.result(&registers, index)[lane];
                     let expected = values[root.index()];
                     let is_same = found.to_bits() == expected.to_bits();
                     assert!(is_same || found.is_nan() && expected.is_nan(), "{found} {expected}");
                 }
             }
-            calculations += program.places.len();
+            calculations += program.calculations();
             steps += program.steps.len();
             let is_joined = |step: &&Step| {
                 matches!(step, Step::Compute { instruction, .. }

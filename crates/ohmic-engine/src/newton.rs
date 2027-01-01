@@ -51,6 +51,9 @@ const ROUNDING: f64 = 4.0 * f64::EPSILON;
 /// and that would move an open wire. Without a way to tell them apart there is no answer.
 const MOST_ROUNDING: f64 = 1e-4;
 
+/// The iterations in which transistors may rest. A time step that needs more is a difficult one.
+const MOST_RESTING_ITERATIONS: u32 = 10;
+
 /// Iterations without rounding errors in mind. Hardly any time step needs more.
 const USUAL_ITERATIONS: u32 = 2;
 
@@ -244,6 +247,8 @@ pub(crate) struct Newton {
     pub(crate) is_exact: bool,
     /// Whether the solver accepts the matrix, but rounding decides its result.
     is_imprecise: bool,
+    /// Whether the present solution takes more iterations than usual.
+    is_slow: bool,
     /// Whether the last digits of the present factors matter, once checked.
     lacks_digits: Option<bool>,
     checks: Checks,
@@ -291,6 +296,7 @@ impl Newton {
             exact: None,
             is_exact: false,
             is_imprecise: false,
+            is_slow: false,
             lacks_digits: None,
             checks: Checks::default(),
             values: vec![0.0; map.len()],
@@ -446,6 +452,7 @@ impl Newton {
         for iterations in 1..=limit {
             cancel.check()?;
             self.work.iterations += 1;
+            self.is_slow = iterations > MOST_RESTING_ITERATIONS;
             self.linearise(circuit, problem, &solution, first)?;
             // A cold start takes one more iteration, which refines the result.
             if self.linear && !first {
@@ -653,8 +660,9 @@ impl Newton {
         first: bool,
     ) -> SimResult<()> {
         // The solver with more digits evaluates every device again. What resting devices say would
-        // not fit to that, and the residual would never seem small.
-        let may_rest = !(self.is_exact || self.is_imprecise);
+        // not fit to that, and the residual would never seem small. Neither may they be what keeps
+        // a difficult time step from its solution.
+        let may_rest = !(self.is_exact || self.is_imprecise || self.is_slow);
         self.evaluation.iterate(circuit, &problem.context(solution, first), may_rest);
         self.evaluation.check_finite(&circuit.topology)?;
         let x = &solution.x;

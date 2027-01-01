@@ -707,7 +707,8 @@ For `.ac` and `.disto` an expression has complex values, as in `.print ac v(out)
 
 - `mag`, `db`, `ph` (radians), `re` and `im` take a part of what stands in them, and `vdb(a)-vdb(b)` works too. `abs` is the
   magnitude. Roots, powers, logarithms and the like give the principal value.
-- The quantities of devices are those at the operating point, whatever the frequency.
+- The quantities of devices are those at the operating point, whatever the frequency. For those that follow a signal, such as `@r1[i]`, `@c1[v]` or `@v1[p]`, the warning `W0710` says so once:
+  without a DC source they are 0. The small signal is `i(r1)` in `.ac` and `.disto`.
 - Functions of real numbers, such as `max`, `floor`, `table` or a comparison, take only real values, as in `max(vm(a),vm(b))`.
   With a complex value they are a warning after `.print ac`, and so is `time`. After `.save` the column is only missing there.
 

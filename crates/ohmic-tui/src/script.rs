@@ -148,6 +148,10 @@ impl Simulator for Shown<'_> {
         self.show(outcome)
     }
 
+    fn measure(&mut self, elements: &[String]) {
+        self.netlist.measure(elements);
+    }
+
     fn alter(
         &mut self,
         device: &str,

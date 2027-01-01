@@ -3,12 +3,15 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use ohmic_device::EvalContext;
+
 use super::memory::MemoryPlan;
-use crate::equations::{Equations, NoiseFlow};
+use crate::equations::{Entry, Equations, NoiseFlow};
 use crate::form::{Module, NoiseId, ParameterId, PrintKind, VariableId};
-use crate::graph::{Id, Shape};
-use crate::problem::Checked;
+use crate::graph::{Id, Shape, Source};
+use crate::problem::{Checked, Problem, code};
 use crate::program::{FixedTable, Program, Setup};
+use crate::source::Place;
 use crate::structure::Structure;
 use crate::trace::{Event, Part, Subject, Unknown};
 
@@ -69,8 +72,8 @@ pub(crate) struct Variant {
     pub(super) work: usize,
     /// Rows and columns of all derivatives that it may have with other parameters.
     pub(super) pattern: Vec<(usize, usize)>,
-    /// Which of these the results have.
-    pub(super) entries: Vec<usize>,
+    /// Which of these the results have, and whether the equation of each is that of a node.
+    pub(super) entries: Vec<(usize, bool)>,
     /// How the equations depend on the unknowns.
     pub(super) shape: Shape,
     /// The ends of every axis, by the positions of unknowns.
@@ -80,6 +83,8 @@ pub(crate) struct Variant {
     /// For each reported charge the voltages it depends on.
     pub(super) stored: Vec<Vec<[Option<usize>; 2]>>,
     pub(super) rates: Vec<usize>,
+    /// See [`DeviceModel::can_rest`](ohmic_device::DeviceModel::can_rest).
+    pub(super) can_rest: bool,
     pub(super) order: Order,
     pub(super) main: Program,
     /// The same without charges.
@@ -119,16 +124,14 @@ impl Variant {
         let outputs = Program::new(graph, &mut table, &output_roots);
         let (event_roots, occasions) = event_results(&trace.events);
         let events = Program::new(graph, &mut table, &event_roots);
-        let mut pattern = equations.pattern.clone();
-        let mut known: HashMap<_, _> = pattern.iter().copied().zip(0..).collect();
-        let mut entry = |place| {
-            *known.entry(place).or_insert_with(|| {
-                pattern.push(place);
-                pattern.len() - 1
-            })
-        };
-        let entries = equations.entries.iter().map(|one| entry((one.row, one.column))).collect();
+        let (pattern, entries) = places(&equations);
         let memory = MemoryPlan::new(&equations, &pattern, &mut table).map(Box::new);
+        let remembering = memory.iter().flat_map(|plan| [&plan.program, &plan.reactions]);
+        let programs = [&main, &resting, &noise, &outputs, &events].into_iter();
+        if programs.chain(remembering).any(Program::is_too_large) {
+            let message = "the model calculates with too many values at a time";
+            return Err(Box::new(Problem::error(code::TOO_LARGE, Place::START, message)));
+        }
         // The search takes long for large models, most of which remember nothing.
         let recalls = |id| memory.is_some() && graph.recalls(id);
         let recalling = trace.outputs.iter().map(|(_, id)| recalls(*id)).collect();
@@ -141,6 +144,7 @@ impl Variant {
         let parameters = trace.parameters.iter();
         let parameters =
             parameters.map(|cells| cells.iter().map(|id| place(*id)).collect()).collect();
+        let can_rest = memory.is_none() && can_rest(module, &equations, &main.inputs);
         Ok(Self {
             texts: subject.texts.clone(),
             connected: subject.connected,
@@ -158,6 +162,7 @@ impl Variant {
                 .map(|stored| stored.slopes.iter().map(|(ends, _)| *ends).collect())
                 .collect(),
             rates: equations.rates.clone(),
+            can_rest,
             order,
             main,
             resting,
@@ -173,6 +178,16 @@ impl Variant {
             structure: equations.structure.clone(),
             unknowns,
         })
+    }
+
+    /// The program for the equations.
+    pub(super) const fn equations(&self, cx: &EvalContext<'_>) -> &Program {
+        if cx.at_rest { &self.resting } else { &self.main }
+    }
+
+    /// Whether an equation is that of a node, to which every parallel device adds.
+    pub(super) fn is_node(&self, row: usize) -> bool {
+        matches!(self.unknowns[row], Unknown::Node(_))
     }
 
     /// The table of fixed numbers for a device, if this variant is right for it.
@@ -202,6 +217,81 @@ impl Variant {
             && (self.pattern == other.pattern
                 || self.pattern.iter().all(|place| other.pattern.contains(place)))
     }
+}
+
+/// Matrix entries by the positions of the equation and the unknown.
+type Pattern = Vec<(usize, usize)>;
+
+/// The matrix entries of a device, and which of them each derivative belongs to; see
+/// [`Variant::entries`].
+fn places(equations: &Equations) -> (Pattern, Vec<(usize, bool)>) {
+    let mut pattern = equations.pattern.clone();
+    let mut known: HashMap<_, _> = pattern.iter().copied().zip(0..).collect();
+    let entries = equations.entries.iter().map(|one| {
+        let place = (one.row, one.column);
+        let index = *known.entry(place).or_insert_with(|| {
+            pattern.push(place);
+            pattern.len() - 1
+        });
+        (index, matches!(equations.rows[one.row].unknown, Unknown::Node(_)))
+    });
+    let entries = entries.collect();
+    (pattern, entries)
+}
+
+/// Whether an equation of the device itself has this unknown alone, which then never changes.
+/// Models add up noise in such currents, and multiply them by functions of the voltages.
+fn is_fixed(equations: &Equations, unknown: Unknown) -> bool {
+    let graph = &equations.trace.graph;
+    let is_own = |row: usize| matches!(equations.rows[row].unknown, Unknown::Extra(_));
+    let has_fixed_slope = |entry: &Entry| {
+        let slope = graph.number(entry.still);
+        entry.charge == Id::ZERO && slope.is_some_and(|slope| slope != 0.0)
+    };
+    let entries = &equations.entries;
+    let mut own = entries.iter().filter(|entry| is_own(entry.row) && has_fixed_slope(entry));
+    own.any(|own| {
+        let is_alone = entries.iter().filter(|entry| entry.row == own.row).count() == 1;
+        is_alone && equations.rows[own.column].unknown == unknown
+    })
+}
+
+/// Whether the last evaluation of a device goes on along its derivatives while the unknowns
+/// hardly change; see [`DeviceModel::can_rest`](ohmic_device::DeviceModel::can_rest).
+///
+/// The engine watches the unknowns by which there are derivatives, so the program may read
+/// nothing else that changes in a time step. It allows a change that is small for a voltage or a
+/// temperature. Other unknowns, such as the current of a short circuit, have to be linear terms or constant.
+fn can_rest(module: &Module, equations: &Equations, inputs: &[Source]) -> bool {
+    let trace = &equations.trace;
+    let is_small = |unknown: Unknown| {
+        let Unknown::Node(node) = unknown else { return false };
+        let discipline = module.nodes[node.index()].discipline;
+        let nature = module.disciplines[discipline.index()].potential.as_ref();
+        nature.is_some_and(|nature| nature.units == "V" || nature.name == "Temperature")
+    };
+    let is_watched = |unknown: Unknown| {
+        let mut slopes = equations
+            .entries
+            .iter()
+            .filter(|entry| equations.rows[entry.column].unknown == unknown);
+        let is_linear =
+            |entry: &Entry| ![entry.still, entry.charge].iter().any(|id| trace.graph.is_live(*id));
+        slopes.clone().next().is_some()
+            && (is_small(unknown) || slopes.all(is_linear) || is_fixed(equations, unknown))
+    };
+    inputs.iter().all(|source| match source {
+        Source::Axis(axis) => trace.axes[*axis as usize].ends.into_iter().flatten().all(is_watched),
+        // What `$limit` remembers is the value of an axis once nothing is limited.
+        Source::Last(_)
+        | Source::Limiting
+        | Source::First
+        | Source::Gmin
+        | Source::Begin
+        | Source::Starting
+        | Source::Analysis(_) => true,
+        Source::Time | Source::Ramp | Source::Moving | Source::Memory(_) => false,
+    })
 }
 
 /// The values of all equations, and how many of them do not belong to charges.
@@ -281,4 +371,43 @@ pub(super) fn event_results(events: &[(Id, Event)]) -> (Vec<Id>, Vec<(usize, Occ
         occasions.push((first, occasion));
     }
     (roots, occasions)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::settings::Given;
+    use crate::{NoFiles, Options, compile};
+
+    fn may_rest(body: &str) -> bool {
+        let text = format!(
+            "`include \"disciplines.vams\"\nmodule test(a, c);\ninout a, c;\n\
+             electrical a, c, n;\nkinematic x;\nbranch (a, c) short;\nbranch (n) sum;\n\
+             real kept;\nanalog begin\n{body}\nend\nendmodule\n"
+        );
+        let library = compile("test.va", &text, &NoFiles, &Options::default()).unwrap();
+        let module = &library.modules[0];
+        let fixed = [300.15, 1.0, 27.0, 1e-3, 1e-6, 1e-12];
+        let subject = Given::new(module).subject(fixed, module.terminals, usize::MAX);
+        Variant::new(module, &subject).unwrap().can_rest
+    }
+
+    #[test]
+    fn devices_rest_only_if_the_engine_sees_all_that_moves_them() {
+        assert!(may_rest("I(a, c) <+ 1p * (limexp(V(a, c) / $vt) - 1) + ddt(1p * V(a, c));"));
+        // Nothing but the derivatives tells the engine which voltages matter.
+        assert!(!may_rest("I(a, c) <+ 1m * floor(V(a, c));"));
+        assert!(!may_rest("I(a, c) <+ 1m * sin(1M * $abstime) * V(a, c);"));
+        assert!(!may_rest("@(cross(V(a, c))) kept = $abstime; I(a, c) <+ kept * V(a, c);"));
+    }
+
+    #[test]
+    fn unknowns_other_than_voltages_and_temperatures_have_to_be_linear() {
+        assert!(may_rest("V(short) <+ 5 * I(short); I(a) <+ 1m * tanh(V(a));"));
+        assert!(!may_rest("V(short) <+ 5 * I(short) * I(short);"));
+        assert!(!may_rest("F(x) <+ Pos(x) - 1u; I(a, c) <+ tanh(Pos(x)) * V(a, c);"));
+        // The current of the noise is zero, whatever it is multiplied by.
+        let noise = "I(sum) <+ white_noise(1p); I(n) <+ V(n); I(a, c) <+ tanh(V(a)) * I(sum);";
+        assert!(may_rest(noise));
+    }
 }

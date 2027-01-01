@@ -11,6 +11,9 @@ use crate::report::Reports;
 use crate::source::{self, Sources};
 use crate::{Changes, LoadContext, Loaded, SourceFile, compile};
 
+/// The path of the source with the statements in [`Changes::statements`].
+pub const SCRIPT: &str = "<script>";
+
 /// A netlist and its includes, divided into statements. It can be compiled many times with
 /// other values, which is much faster than reading the text again if there are large
 /// libraries of models:
@@ -57,7 +60,7 @@ impl Parsed {
             sources.remove_analyses();
         }
         if !changes.statements.is_empty() {
-            sources.append("<script>", &changes.statements, &mut reports);
+            sources.append(SCRIPT, &changes.statements, &mut reports);
         }
         let tree = parse_blocks(sources.cards());
         sources.forget_statements();

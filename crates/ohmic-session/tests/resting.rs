@@ -2,11 +2,59 @@
 //! hardly change.
 #![allow(clippy::unwrap_used, clippy::panic, reason = "a test fails by panicking")]
 
-use std::path::PathBuf;
+use std::io::{Error, ErrorKind, Result};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use ohmic_base::CancelToken;
 use ohmic_results::{MemorySink, Run, Silent, Table};
-use ohmic_session::Session;
+use ohmic_session::{LoadContext, NetlistFiles, Session};
+
+/// The file `mos.va`.
+#[derive(Debug)]
+struct Transistor(String);
+
+impl NetlistFiles for Transistor {
+    fn locate(&self, path: &Path) -> Result<PathBuf> {
+        let is_known = path == Path::new("mos.va");
+        is_known.then(|| path.to_owned()).ok_or_else(|| Error::from(ErrorKind::NotFound))
+    }
+
+    fn read(&self, _identity: &Path) -> Result<Vec<u8>> {
+        Ok(self.0.clone().into_bytes())
+    }
+}
+
+/// A transistor in Verilog-A that calculates about as much as a published model: many parts of
+/// a channel beside each other, each with a threshold of its own. `more` is added to the current.
+fn transistor(more: &str) -> String {
+    let mut parts = String::new();
+    for part in 0..24 {
+        let threshold = 0.3 + 0.004 * f64::from(part);
+        parts += &format!(
+            "vp = (V(g, b) - {threshold}) * sign / 1.2;\n\
+             a = ln(1 + limexp((vp - V(s, b) * sign) / (2 * $vt)));\n\
+             c = ln(1 + limexp((vp - V(d, b) * sign) / (2 * $vt)));\n\
+             i = i + (a * a - c * c) * (1 + 0.1 * tanh(V(d, s)) * tanh(V(d, s)));\n\
+             q = q + (a + c) / sqrt(1 + 0.1 * (a + c));\n"
+        );
+    }
+    format!(
+        "`include \"disciplines.vams\"\nmodule mos(d, g, s, b);\ninout d, g, s, b;\n\
+         electrical d, g, s, b;\nparameter real sign = 1;\nparameter real w = 1u;\n\
+         parameter real l = 0.1u;\nreal vp, a, c, i, q;\nanalog begin\ni = 0;\nq = 0;\n{parts}\
+         I(d, s) <+ sign * 1e-7 * w / l * i {more};\n\
+         I(g, s) <+ ddt(1e-5 * w * sign * 1e-3 * w * q + 1n * w * V(g, s));\n\
+         end\nendmodule\n"
+    )
+}
+
+/// The same chains with such transistors.
+fn verilog_chains(count: usize, options: &str) -> String {
+    let text = chains(count, "", options).replace("\nMp", "\nNp").replace("\nMn", "\nNn");
+    text.replace(".model n nmos", ".hdl mos.va\n.model n mos sign=1")
+        .replace(".model p pmos", ".model p mos sign=-1")
+}
 
 /// Chains of three inverters. A pulse runs through the first and the others rest.
 fn chains(count: usize, card: &str, options: &str) -> String {
@@ -30,7 +78,14 @@ fn chains(count: usize, card: &str, options: &str) -> String {
 }
 
 fn solve(text: &str, threads: usize) -> Table {
-    let (session, loaded) = Session::parse(PathBuf::from("test.cir"), text.to_owned(), &[]);
+    solve_with(&transistor(""), text, threads)
+}
+
+/// Solves with this file `mos.va`.
+fn solve_with(transistor: &str, text: &str, threads: usize) -> Table {
+    let files = Arc::new(Transistor(transistor.to_owned()));
+    let context = LoadContext { files, ..LoadContext::default() };
+    let (session, loaded) = Session::parse_in("test.cir".into(), text.to_owned(), &[], context);
     let mut session = session.unwrap_or_else(|| panic!("{:?}", loaded.diagnostics));
     let analysis = session.analyses()[0].clone();
     let pool = rayon::ThreadPoolBuilder::new().num_threads(threads).build().unwrap();
@@ -53,14 +108,16 @@ fn distance(a: &Table, b: &Table) -> f64 {
 #[test]
 fn any_number_of_threads_gives_the_same_bits() {
     // Fewer than 200 transistors would stay on one thread.
-    for (card, options) in
+    let mut texts: Vec<_> =
         [("level=54", "bypass=0"), ("level=54", "bypass=1"), ("level=68", "bypass=1")]
-    {
-        let text = chains(35, card, options);
+            .map(|(card, options)| chains(35, card, options))
+            .into();
+    texts.extend(["bypass=0", "bypass=1"].map(|options| verilog_chains(35, options)));
+    for text in texts {
         let alone = solve(&text, 1);
         for threads in [2, 5] {
             let is_same = solve(&text, threads).columns == alone.columns;
-            assert!(is_same, "{card} {options} {threads}");
+            assert!(is_same, "{threads} threads: {text}");
         }
     }
 }
@@ -76,6 +133,25 @@ fn resting_changes_results_by_much_less_than_the_tolerance() {
         assert!(distance > 0.0, "{card}: nothing has rested");
         assert!(distance < 1e-5, "{card}: {distance}");
     }
+}
+
+/// Neither the order of the transistors nor what they stand beside may change more than rounding
+/// does, if they are evaluated side by side while others rest.
+#[test]
+fn transistors_in_verilog_rest() {
+    let [on, off] = ["bypass=1", "bypass=0"].map(|options| solve(&verilog_chains(12, options), 1));
+    let distance = distance(&on, &off);
+    assert!(distance > 0.0, "nothing has rested");
+    assert!(distance < 1e-5, "{distance}");
+}
+
+/// A current that depends on the time goes on while the voltages rest.
+#[test]
+fn a_transistor_that_follows_the_time_never_rests() {
+    let transistor = transistor("+ 1u * sin(1e9 * $abstime)");
+    let results = ["bypass=1", "bypass=0"]
+        .map(|options| solve_with(&transistor, &verilog_chains(12, options), 1));
+    assert!(results[0].columns == results[1].columns);
 }
 
 /// The guide promises it only for `.tran`: the search for a periodic state repeats the same steps.

@@ -686,6 +686,30 @@ fn models_speak_and_end_the_analysis_at_events() {
     assert_near(*outcome.tables[0].columns[0].last().unwrap(), 1.6e-3, 1e-9);
 }
 
+/// Equal devices are evaluated side by side, which must not show in the order of their texts.
+#[test]
+fn models_speak_in_the_order_of_the_netlist() {
+    for body in ["$strobe(\"%m\");", "@(cross(V(a) - 0.5)) $strobe(\"%m\");"] {
+        let own = module("parameter real p = 1;", &format!("V(b) <+ p * V(a);\n{body}"));
+        let deck = "V1 a 0 pulse(0 1 1n 1n)\nN1 a b own p=1\nN2 a c own p=2\nN3 a d own p=1\n\
+                    N4 a e own p=2\n.tran 1n 3n";
+        let texts = outcome(&own, deck).texts;
+        assert!(!texts.is_empty(), "{body}");
+        for four in texts.chunks(4) {
+            assert_eq!(four, ["n1", "n2", "n3", "n4"], "{body}");
+        }
+    }
+}
+
+/// The positions of its numbers have 16 bits.
+#[test]
+fn a_model_with_too_many_numbers_is_an_error() {
+    let body = "s = 0;\nfor (i = 0; i < 33000; i = i + 1) s = s + tanh(V(a) * i);\nV(b) <+ s;";
+    let found = problems(&module("integer i; real s;", body));
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert!(found[0].contains("calculates with too many values at a time"), "{found:?}");
+}
+
 /// The value at the first point of an analysis can be kept.
 #[test]
 fn an_initial_step_may_read_the_solution() {

@@ -108,7 +108,7 @@ impl Live {
     /// Go on until a time in seconds, and return the rows of this slice.
     ///
     /// The last row is at exactly this time, or at the stop time if that comes first. A time that
-    /// has passed adds no rows.
+    /// has passed adds no rows. Only the last slice is complete: it reaches the stop time.
     fn go_on(&self, py: Python<'_>, until: Number) -> PyResult<Table> {
         let mut state = self.state()?;
         if matches!(state.stage, Stage::Ended) {
@@ -123,12 +123,14 @@ impl Live {
             warn(py, &format!("tran: {warning}"))?;
         }
         let table = tables.map_err(|error| refused(&error))?.pop();
-        let table = table.unwrap_or_else(|| ohmic_results::Table {
+        let mut table = table.unwrap_or_else(|| ohmic_results::Table {
             info: state.info.clone(),
             columns: vec![Vec::new(); state.info.variables.len()],
             complete: false,
             openings: Openings::default(),
         });
+        // A slice has an end of its own, but the analysis goes on.
+        table.complete = matches!(state.stage, Stage::Ended);
         let vectors = state.session.deck().buses.as_slice().into();
         Table::new(py, table, &state.analysis, None, vectors)
     }

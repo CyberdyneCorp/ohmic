@@ -9,7 +9,7 @@ the crates. All crates have the same version.
 
 - An interface for C and C++: the crate `ohmic-capi` makes a shared and a static library, with `ohmic.h` for C99 and `ohmic.hpp` for C++20. It loads netlists and schematics of KiCad, runs
   analyses and sweeps, gives results without copying their numbers, and runs a circuit step by step beside your program. CMake and pkg-config find it. It is built from source, and has been
-  tried on Linux only. See [the guide](docs/library/c.md).
+  tried on Linux and macOS, not on Windows. See [the guide](docs/library/c.md).
 - `ohmic lvs layout.gds schematic.spice --process sky130` checks that a layout, or the netlist extracted from one, is the circuit of the schematic: devices, connections, pins and sizes, with fingers and strips joined.
   It names the shorts, opens, sizes and devices that differ, and knows devices of SKY130, GF180MCU and IHP SG13G2. For programs in Rust it is the crate `ohmic-lvs`.
   See [the guide](docs/guide/lvs.md).
@@ -26,6 +26,23 @@ the crates. All crates have the same version.
 - `ohmic run` with `.save` or `.print` needs no second copy of the columns that it writes.
 - For programs in Rust: `Deck::main` is a `MainElements`, whose `iter()` gives each `MainElement`, and not a `Vec`. `SourceFile::text` is an `Arc<str>` and not a `String`.
   In a syntax tree, `Arg::Group` holds a `Box`, `Arg::Assign` a `Box` with the name, and `Statement::Element` an `Arc`. `Arg::first_word` finds the word that an argument begins with.
+- Transistors in Verilog-A take about half the time in time steps. Those of large models also rest while their voltages hardly change, and use several threads in large circuits, like those of BSIM.
+  A counter in IHP SG13G2 takes less time than in ngspice, about a quarter of that before. `.options bypass=0` evaluates every transistor each time. See [the measurements](docs/performance.md#the-same-counter-in-ihp-sg13g2)
+  and [what it changes](docs/guide/accuracy.md#transistors-at-rest).
+- No transistor rests after ten iterations of a time step, which helps difficult circuits to go on.
+- A model in Verilog-A that needs more than 65,536 values at a time is an error (`VA005`).
+- `snload` does not read files that version 0.3.0 wrote with `snsave`, since devices compute other last digits now.
+- For programs in Rust: `DeviceBatch` has `at_once` and `record_some`, for batches that evaluate slow devices side by side, and `Record` has `begin` and `end`.
+
+### Fixed
+
+- Python: `complete` of a slice of `Circuit.live()` was true although the analysis went on. Now only the last slice is complete.
+- Schematics of KiCad: the warning `W1504` came for nets with two names that KiCad connects as they are drawn: where all global names of a net meet in one place, as with `VCC` tied to
+  `+3V3`, and for a second name below the sheet where a bus brings in the net. A demo of KiCad had seven of these warnings and has none now.
+- Python: the package names all crates that it contains with their licences. `memchr`, `zmij`, `serde_json`, `serde_core` and `itoa` were missing.
+- `.save @r1[i]`, or `v`, `p` or `q` of an element with two terminals, with `.ac`, `.noise` or `.disto` gives the warning `W0710`: the results have its value at the operating point, often 0,
+  and no small signal.
+- `save i(r1)` in a script measures the current, as `.save i(r1)` in the netlist does, and an element that does not exist gives a warning. It was left out without a message.
 
 ## 0.3.0
 
