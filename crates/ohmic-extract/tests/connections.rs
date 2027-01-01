@@ -145,6 +145,28 @@ fn silicide_does_not_ask_for_the_implants() {
     }
 }
 
+/// The implants reach no contact, or both of them do, and silicide alone joins the ends.
+#[test]
+fn a_contact_reaches_silicide_without_an_implant() {
+    for process in [&GF, &IHP] {
+        let both = implant(
+            implant(strip(process), process.nplus, -200, 4200),
+            Some(process.pplus),
+            -200,
+            4200,
+        );
+        for cell in [strip(process), both] {
+            assert_eq!(is_joined(process, cell), (true, Vec::new()), "{}", process.name);
+        }
+    }
+    // Without silicide nothing says what such diffusion is.
+    let blocked = strip(&GF).boxes((49, 0), &[[-200, -200, 4200, 1200]]);
+    for (process, cell) in [(&SKY, strip(&SKY)), (&GF, blocked)] {
+        let (joined, warnings) = is_joined(process, cell);
+        assert!(!joined && warnings[0].contains("is read as no conductor"), "{warnings:?}");
+    }
+}
+
 /// The metals that have slots or slits: number, and datatypes of the text and of the holes.
 const HOLES: [(&str, &[u16], u16, u16); 2] = [
     ("gf180mcu", &[34, 36, 42, 46, 81, 53], 10, 3),

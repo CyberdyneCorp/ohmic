@@ -112,7 +112,7 @@ ground pwell VSUBS = !nbulk & !dnwell
 
 join pwell ptap
 join dnw ntap deep
-join ct nsd psd ptap ntap poly met1
+join ct nsd psd ptap ntap sili poly met1
 join v1 met1 met2
 join v2 met2 met3
 join v3 met3 met4
@@ -153,6 +153,7 @@ forbid comp & schottky : Schottky diodes are not supported
 forbid comp & lvs_bjt & (poly2 | !nplus & !pplus | nplus & !(dnwell & lvpwell) | pplus & !nwell) : the layers of this bipolar transistor make no known one
 
 warn (nsd | psd) & sab : a source or drain without silicide has a resistance that is not in the netlist
+warn comp & !poly2 & sab & !nplus & !pplus : diffusion without silicide that has both implants, or none, is read as no conductor
 warn comp & esd : the implant for protection changes this device, which is read without it
 warn comp & implant : this implant changes the device below, which is read without it
 

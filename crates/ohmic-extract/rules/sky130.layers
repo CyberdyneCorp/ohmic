@@ -147,6 +147,7 @@ forbid subcut & (vgate | pnpid & active) : varactors and bipolar transistors on 
 forbid reram : resistive memory cells are not supported
 forbid photoid : photodiodes are not supported
 warn licon & poly_d & !npc : a contact to polysilicon without an opening in the nitride (npc) connects nothing
+warn active & !poly_d & !nplus & !pplus : diffusion with both implants, or with none, is read as no conductor
 warn vpp : this marker of a capacitor makes no device, and its metal is only wires
 warn coil : this marker of an inductor makes no device, and its metal is only a wire
 warn gate & ldntm : the implant of flash memories changes this transistor, which is read without it

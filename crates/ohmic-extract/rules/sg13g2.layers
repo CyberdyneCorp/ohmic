@@ -126,7 +126,7 @@ ground pwell sub = !nwell & !nbulay & !pwblock & !digisub
 
 join ptap pwell dsub
 join nw ntap nbl
-join ct nsd psd ptap ntap poly met1 coll bas basm emit emitl emitv
+join ct nsd psd ptap ntap sili poly met1 coll bas basm emit emitl emitv
 join met1 emit emitl emitv
 join v1 met1 met2
 join v2 met2 met3
