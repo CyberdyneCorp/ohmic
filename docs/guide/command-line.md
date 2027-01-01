@@ -109,6 +109,10 @@ standard error is a terminal. Colour is used only there too, and not when `NO_CO
 `.save`, `.print` and `.plot` choose the columns. With `-o` the text report is still printed. An
 output file is replaced without asking, but never when it is the netlist itself.
 
+`ohmic run -o` writes CSV and raw files while the analysis runs, so a long one needs little memory. In memory stay only the columns
+that `.meas` and `.four` read. Whole tables are kept for VCD and Touchstone files, for the points of `.step` and `ohmic sweep`, on a GPU, in scripts, and if the
+output is not an ordinary file, such as a pipe. The number of points at the head of a raw file is 0 until the analysis ends.
+
 The JSON object has the members `deck`, `title`, `diagnostics`, `warnings`, `status` and `points`. `status` is
 `ok`, `failed`, `invalid` or `interrupted`. When the netlist is invalid, `title` is left out and `points` is
 empty. `diagnostics` are about the netlist, `warnings` about the results: each has a `message`, a `severity` and the first `point`
@@ -171,4 +175,4 @@ code is 1.
 
 When one analysis or one point of a sweep fails, the others still run and the code is 1. Rows
 computed before a failure are kept in the output. Ctrl+C stops the
-simulation and keeps the rows computed so far; a second Ctrl+C ends the program at once.
+simulation and keeps the rows computed so far; a second Ctrl+C ends the program at once, which can leave a raw file with 0 points at its head.

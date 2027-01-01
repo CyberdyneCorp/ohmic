@@ -12,11 +12,17 @@ the crates. All crates have the same version.
   tried on Linux only. See [the guide](docs/library/c.md).
 - For programs in Rust: `ohmic_session::select_from` keeps the saved signals of a table that it takes, and moves its columns. `select` copies them. `ohmic_results::kept_signals` says
   which signals a `FilterSink` lets through. `ohmic_engine::uses_threads` says whether a circuit has enough slow transistors for several threads.
+- For programs in Rust: `Session::run_point_into` runs the analyses at one point, gives a sink every row while it is computed, and keeps only what `.meas` and `.four` read. `SelectSink` lets the
+  columns through that `.save` and its relatives name. `FilterSink` has `choose`, for other names in the next tables, and `into_inner`. `TableInfo` has `with_variables`, and `Notes` has `extend`.
 
 ### Changed
 
 - Large circuits need less memory: 100,000 elements of a layout 144 MiB and not 225 MiB, about as much as in ngspice with KLU. See
   [the measurements](docs/performance.md#large-circuits). The results have the same bits.
+- `ohmic run -o` writes CSV and raw files while an analysis runs, and no longer keeps its values in memory: 1,000,000 points of one signal need 13 MiB and not 29, and 200,000 points of 100 signals
+  13 MiB and not 170. Only what `.meas` and `.four` read stays. The files have the same bytes. Sweeps, pipes, VCD and Touchstone still take whole tables. A raw file of a run that is killed, also by a second
+  Ctrl+C, says that it has 0 points. See [the guide](docs/guide/command-line.md#output).
+- Equal transistors of BSIM3, BSIM4 and BSIMSOI share what follows from their card and size. One of BSIM4 takes 0.6 kB and not 3.8, and its last evaluation is smaller by a fifth.
 - `ohmic run` with `.save` or `.print` needs no second copy of the columns that it writes.
 - For programs in Rust: `Deck::main` is a `MainElements`, whose `iter()` gives each `MainElement`, and not a `Vec`. `SourceFile::text` is an `Arc<str>` and not a `String`.
   In a syntax tree, `Arg::Group` holds a `Box`, `Arg::Assign` a `Box` with the name, and `Statement::Element` an `Arc`. `Arg::first_word` finds the word that an argument begins with.

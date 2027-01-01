@@ -119,7 +119,7 @@ impl<S: ResultSink> ResultSink for FilterSink<S> {
             self.columns.as_ref().is_some_and(|own| own.iter().copied().eq(everything));
         self.info = Some(info.clone());
         let variables = self.signals.iter().map(|signal| signal.variable.clone()).collect();
-        self.inner.begin(&TableInfo { variables, ..info.clone() })
+        self.inner.begin(&info.with_variables(variables))
     }
 
     fn row(&mut self, row: &[f64]) -> SimResult<()> {

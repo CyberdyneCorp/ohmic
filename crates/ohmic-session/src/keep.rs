@@ -37,7 +37,7 @@ impl ResultSink for KeepSink {
         self.width = info.values_per_cell();
         let Some(kept) = &self.kept else { return self.memory.begin(info) };
         let variables = kept.iter().map(|&column| info.variables[column].clone()).collect();
-        self.memory.begin(&TableInfo { variables, ..info.clone() })
+        self.memory.begin(&info.with_variables(variables))
     }
 
     fn row(&mut self, row: &[f64]) -> SimResult<()> {
