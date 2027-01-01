@@ -95,7 +95,7 @@ A method for each common analysis returns its results. The arguments have the or
 In the dialect of HSPICE, `tran` has neither a start nor a largest step.
 
 `circuit.run()` performs all analyses that the netlist asks for. `circuit.run("tran")` chooses the `.tran` of the netlist, and
-`circuit.run(".tran 1u 1m")` replaces the analyses of the netlist by this one. In this way every [analysis](../guide/analyses.md) works, such as `.pz`, `.disto`,
+`circuit.run(".tran 1u 1m")` replaces the analyses of the netlist by this one. In this way every [analysis](../guide/analyses.md) works, such as `.pz`, `.stb`, `.disto`,
 `.sp`, `.pss` or `.hb`. Give several on lines of their own, or as a list.
 
 The result of `run` has the analyses by name, `result["tran"]`, and by number, `result[0]`:

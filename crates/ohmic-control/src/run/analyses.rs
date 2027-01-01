@@ -4,7 +4,7 @@ use num_complex::Complex64;
 use ohmic_results::raw::INTEGRATED_NOISE;
 use ohmic_results::{
     BALANCE, ENVELOPE, LOAD_PULL, PERIODIC_AC, PERIODIC_NOISE, PERIODIC_TRANSFER, Quantity,
-    SHOOTING,
+    SHOOTING, STABILITY,
 };
 use ohmic_session::device_name;
 
@@ -19,10 +19,11 @@ use crate::variables::Setting;
 
 /// Longest result of `linearize`.
 const MAX_POINTS: f64 = 1e8;
-/// Tables that follow the main one of an analysis: the harmonics of a periodic
+/// Tables that follow the main one of an analysis: the margins of a loop, the harmonics of a periodic
 /// steady state, its noise or small signals, a load-pull or envelopes. That one stays the current plot, as after `pss` in
 /// ngspice.
-const COMPANIONS: [&str; 12] = [
+const COMPANIONS: [&str; 13] = [
+    STABILITY[1],
     SHOOTING[2],
     BALANCE[1],
     BALANCE[2],
@@ -59,7 +60,7 @@ impl Interpreter<'_> {
             }
             "run" => Err("`run` with a file name is not supported; use `write`".to_owned()),
             "op" | "dc" | "ac" | "tran" | "noise" | "tf" | "sens" | "pz" | "sp" | "disto"
-            | "pss" | "hb" | "pnoise" | "pac" | "pxf" | "loadpull" | "env" => {
+            | "stb" | "pss" | "hb" | "pnoise" | "pac" | "pxf" | "loadpull" | "env" => {
                 self.prepare(None);
                 let outcome = self.simulator.analyze(format!("{keyword} {text}").trim_end());
                 self.keep(outcome)

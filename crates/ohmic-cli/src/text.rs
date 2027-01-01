@@ -67,6 +67,8 @@ fn heading(analysis: &str) -> &str {
         "distosum" => "Distortion at f1+f2",
         "distodiff" => "Distortion at f1-f2",
         "distoim3" => "Distortion at 2 f1-f2",
+        "stb" => "Loop gain",
+        "stbinfo" => "Loop gain, margins",
         "pss" => "Periodic steady state",
         "pssfreq" => "Periodic steady state, harmonics",
         "pssinfo" => "Periodic steady state, accuracy and stability",

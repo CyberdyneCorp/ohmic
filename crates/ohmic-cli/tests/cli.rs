@@ -178,6 +178,8 @@ fn examples_give_the_results_they_state() {
         ("filter_ports", "corner", -3.0103, 1e-5),
         ("filter_ports", "octave", -18.1286, 1e-5),
         ("filter_poles", "radius", 628.319e6, 1e-5),
+        ("loop_gain", "margin", 23.8768, 1e-4),
+        ("loop_gain", "gain", 4.016_54, 1e-4),
         ("noise", "density", 4.0713e-9, 1e-4),
         ("noise", "total", 2.0357e-6, 1e-3),
         ("mixed_oscillator", "period", 146.0846e-9, 2e-4),

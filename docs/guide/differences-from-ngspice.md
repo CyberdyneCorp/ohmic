@@ -25,7 +25,7 @@ These are errors that name the statement, unless noted.
   [MOSFETs](netlist.md#devices-in-two-dimensions) from their doping work, but doping from SUPREM-3 is an error, and
   `save`, `print` and `ic.file` give a warning. `onecarrier` gives a warning, too: both carriers are always solved.
 - [Transfer functions](netlist.md#transfer-functions) other than ratios of polynomials with a delay.
-- Device quantities such as `@m1[gm]`, and expressions, in the results of `.tf`, `.sens`, `.pz`, `.sp`, `.pss`, `.hb`,
+- Device quantities such as `@m1[gm]`, and expressions, in the results of `.tf`, `.sens`, `.pz`, `.sp`, `.stb`, `.pss`, `.hb`,
   `.pnoise`, `.pxf`, `.loadpull` and `.env`, and expressions of noise results, as in `onoise_spectrum*2`. These give a warning.
 
 ## Stricter
@@ -89,6 +89,7 @@ These are errors that name the statement, unless noted.
 
 | Subject | ngspice | Ohmic |
 | --- | --- | --- |
+| `.stb` | No such statement; two runs of `.ac` and a formula do the same | [Loop gain](analyses.md#loop-gain) with its margins. Other simulators have an analysis of this name, or `.lstb`, with settings by name. Here negative feedback has a positive loop gain |
 | `.pss` | Only in builds with `--enable-pss`, and only for oscillators. Goes on with a transient until the ends of the period nearly meet, and may then report a wrong frequency | Newton's method, also for driven circuits, with an error estimate and [stability](analyses.md#shooting). Amplitudes are complex, not magnitudes. An unknown node is an error |
 | `.hb` | Not in release 47 | [Harmonic balance](analyses.md#periodic-steady-state) for one or two tones and for oscillators |
 | `.pnoise` | Not in release 47 | [Noise around a periodic steady state](analyses.md#noise-around-a-steady-state), and phase noise of oscillators. The form of the statement is that of `.noise` with further settings by name, and not that of another simulator. With `f2` it covers [two tones](analyses.md#noise-with-two-tones), and it takes transmission lines |

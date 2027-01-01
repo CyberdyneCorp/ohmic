@@ -14,6 +14,8 @@ the crates. All crates have the same version.
 - An interface for C and C++: the crate `ohmic-capi` makes a shared and a static library, with `ohmic.h` for C99 and `ohmic.hpp` for C++20. It loads netlists and schematics of KiCad, runs
   analyses and sweeps, gives results without copying their numbers, and runs a circuit step by step beside your program. CMake and pkg-config find it. It is built from source, and has been
   tried on Linux and macOS, not on Windows. See [the guide](docs/library/c.md).
+- `.stb V1 dec 20 1 100meg` measures the gain of a feedback loop at a voltage source in it, without cutting the loop, with its phase margin, gain margin and whether the circuit is stable. See
+  [the guide](docs/guide/analyses.md#loop-gain) and `examples/loop_gain.cir`.
 - For programs in Rust: `ohmic_session::select_from` keeps the saved signals of a table that it takes, and moves its columns. `select` copies them. `ohmic_results::kept_signals` says
   which signals a `FilterSink` lets through. `ohmic_engine::uses_threads` says whether a circuit has enough slow transistors for several threads.
 - For programs in Rust: `Session::run_point_into` runs the analyses at one point, gives a sink every row while it is computed, and keeps only what `.meas` and `.four` read. `SelectSink` lets the

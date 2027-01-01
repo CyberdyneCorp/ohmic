@@ -121,6 +121,19 @@ def test_ports_and_periodic_noise() -> None:
     assert "pnoise" in result["pnoise"].tables
 
 
+def test_loop_gain_has_its_margins() -> None:
+    circuit = ohmic.Circuit(
+        "Loop\nE1 a 0 0 fb 1k\nR1 a out 1k\nC1 out 0 1u\nVloop out fb 0\n.stb Vloop dec 5 1 1meg\n"
+    )
+    loop = circuit.run()["stb"]
+    frequency = loop.scale
+    assert frequency is not None
+    expected = 1e3 / (1 + 2j * math.pi * frequency * 1e-3)
+    np.testing.assert_allclose(loop["loop_gain"], expected, rtol=1e-9)
+    margin = 180 - math.degrees(math.atan(math.sqrt(1e6 - 1)))
+    assert float(loop.tables["stbinfo"]["phase_margin"]) == pytest.approx(margin)
+
+
 def test_a_signal_in_several_tables_must_be_chosen() -> None:
     circuit = ohmic.Circuit("Steady\nV1 a 0 sin(0 1 1k)\nR1 a b 1k\nR2 b 0 1k\n")
     pss = circuit.run(".pss 1k 0 b 128 5")["pss"]

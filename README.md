@@ -8,7 +8,7 @@ netlist and see its waveforms and values beside it, and can serve simulations ov
 waveforms and spectrum. The page has the simulator inside, compiled to WebAssembly.
 
 The project is young. Today it covers everyday SPICE: `.op`, `.dc`, `.tran`, `.ac`, `.noise`, `.tf`,
-`.sens`, `.pz`, `.disto`, S-parameters and periodic steady states with their noise and small signals (`.pss`, `.hb`, `.pnoise`, `.pac`), modulated signals (`.env`) and load-pull, with subcircuits, parameters, measurements, `.control`
+`.sens`, `.pz`, `.disto`, loop gain (`.stb`), S-parameters and periodic steady states with their noise and small signals (`.pss`, `.hb`, `.pnoise`, `.pac`), modulated signals (`.env`) and load-pull, with subcircuits, parameters, measurements, `.control`
 scripts, digital parts, and models of diodes, BJTs (Gummel-Poon, VBIC and HICUM Level 2), JFETs, MESFETs, HFETs, IGBTs, power MOSFETs and
 MOSFETs: levels 1 to 3, 6 and 9,
 BSIM1, BSIM2, [BSIM3 and BSIM4](docs/guide/netlist.md#bsim3-and-bsim4), [HiSIM2](docs/guide/netlist.md#hisim2), [HiSIM_HV](docs/guide/netlist.md#hisim_hv) and

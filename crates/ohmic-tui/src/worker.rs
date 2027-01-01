@@ -282,6 +282,7 @@ impl ResultSink for BatchSink<'_> {
             "pssinfo" => " quality",
             "hbtime" => " waveforms",
             "hberror" => " errors",
+            "stbinfo" => " margins",
             "pnoiseinfo" | "pacinfo" | "pxfinfo" | "envinfo" => " summary",
             "loadpullinfo" => " optimum",
             "envfft" => " spectrum",

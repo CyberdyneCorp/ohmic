@@ -80,6 +80,7 @@ export const EXAMPLE_GROUPS: [ExampleGroup, Entry[]][] = [
     [
       ["noise.cir", "Thermal noise of a resistor, by frequency and in total."],
       ["distortion.cir", "Harmonics of a transistor stage from a transient, with .four."],
+      ["loop_gain.cir", "The loop gain of an amplifier with feedback and its margins, with .stb: does it ring?"],
       ["filter_poles.cir", "The poles of a third-order Butterworth filter, with .pz."],
       ["filter_ports.cir", "S-parameters of the same filter between two 50 ohm ports."],
       [

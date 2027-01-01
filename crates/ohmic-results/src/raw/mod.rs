@@ -14,7 +14,7 @@ pub use write::{RawEncoding, RawWriter, write_raw_table};
 
 use crate::{
     BALANCE, DISTORTION, ENVELOPE, LOAD_PULL, PERIODIC_AC, PERIODIC_NOISE, PERIODIC_TRANSFER,
-    Quantity, SHOOTING,
+    Quantity, SHOOTING, STABILITY,
 };
 
 /// The analysis name of a table of total noise, which is a single point.
@@ -24,7 +24,7 @@ pub const INTEGRATED_NOISE: &str = "integrated noise";
 pub const UNKNOWN_ANALYSIS: &str = "raw";
 
 /// Analysis names and what ngspice calls their plots.
-const PLOT_NAMES: [(&str, &str); 35] = [
+const PLOT_NAMES: [(&str, &str); 37] = [
     ("op", "Operating Point"),
     ("dc", "DC transfer characteristic"),
     ("tran", "Transient Analysis"),
@@ -40,6 +40,8 @@ const PLOT_NAMES: [(&str, &str); 35] = [
     (DISTORTION[2], "DISTORTION - IM: f1+f2"),
     (DISTORTION[3], "DISTORTION - IM: f1-f2"),
     (DISTORTION[4], "DISTORTION - IM: 2f1-f2"),
+    (STABILITY[0], "Loop Gain Analysis"),
+    (STABILITY[1], "Margins of Loop Gain"),
     (SHOOTING[0], "Time Domain Periodic Steady State Analysis"),
     (SHOOTING[1], "Frequency Domain Periodic Steady State Analysis"),
     (SHOOTING[2], "Periodic Steady State Accuracy"),

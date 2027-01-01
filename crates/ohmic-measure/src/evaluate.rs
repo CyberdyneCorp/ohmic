@@ -13,7 +13,7 @@ use crate::wave::{Position, ROUNDING, Scale, Summary};
 use crate::{Measurement, Names, code};
 
 /// The analyses a statement can name.
-const ANALYSES: [&str; 34] = [
+const ANALYSES: [&str; 36] = [
     "op",
     "dc",
     "ac",
@@ -28,6 +28,8 @@ const ANALYSES: [&str; 34] = [
     "distosum",
     "distodiff",
     "distoim3",
+    "stb",
+    "stbinfo",
     "pss",
     "pssfreq",
     "pssinfo",
@@ -54,11 +56,12 @@ const ANALYSES: [&str; 34] = [
 const NO_PLACE: &str = "`at` or `when` is missing";
 
 /// Analyses with results that may be a single point.
-const POINTS: [&str; 11] = [
+const POINTS: [&str; 12] = [
     "op",
     "tf",
     "sens",
     "pz",
+    "stbinfo",
     "pssinfo",
     "hberror",
     "pnoiseinfo",

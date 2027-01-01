@@ -33,6 +33,13 @@ pub enum SimWarning {
     /// Nothing moves in an analysis in time, because the circuit rests where every
     /// disturbance would grow.
     UnstableRest,
+    /// A small disturbance of the operating point grows, whatever the margins of a loop are.
+    UnstableLoop,
+    /// No signal comes back to the source at which a loop gain is measured.
+    NoLoop {
+        /// The source.
+        source: String,
+    },
     /// Poles and zeros that may be off because a leakage is lost to rounding.
     ImprecisePoles,
     /// A source changes once more after the periods that an analysis of the
@@ -226,6 +233,14 @@ fn quoted(names: &[String]) -> String {
     names.iter().map(|name| format!("`{name}`")).collect::<Vec<_>>().join(", ")
 }
 
+fn no_loop(source: &str, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    write!(
+        f,
+        "no signal comes back to `{source}`, so there is no loop gain; put the source into the wire \
+         that carries the signal of the loop"
+    )
+}
+
 impl SimWarning {
     /// The message of a warning that names nothing. The others have none here.
     const fn fixed(&self) -> &'static str {
@@ -247,6 +262,10 @@ impl SimWarning {
             Self::UnstableRest => {
                 "nothing moves, but the operating point is not stable: a real circuit would leave \
                  it at the smallest disturbance. Start an oscillator or a latch with `.ic`"
+            }
+            Self::UnstableLoop => {
+                "the circuit is not stable: a small disturbance of its operating point grows, \
+                 whatever the margins say"
             }
             Self::ImprecisePoles => {
                 "poles and zeros at low frequencies may be wrong: a leakage or a small \
@@ -271,6 +290,7 @@ impl fmt::Display for SimWarning {
                 "the envelope of `{unknown}` changes faster than its results show, which are \
                  `env_step` apart: its spectrum and the powers are wrong; take a shorter `env_step`"
             ),
+            Self::NoLoop { source } => no_loop(source, f),
             Self::Violation { message } => f.write_str(message),
             Self::Balance { unknown, lack } => lack.describe(unknown, f),
             Self::Floating { nodes, others } => {
@@ -336,6 +356,7 @@ impl fmt::Display for SimWarning {
             | Self::WideLine
             | Self::BesidePhase
             | Self::UnstableRest
+            | Self::UnstableLoop
             | Self::ImprecisePoles => f.write_str(self.fixed()),
         }
     }

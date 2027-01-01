@@ -72,6 +72,12 @@ const ANALYSES: Row[] = [
     ".disto dec ${10} ${1k} ${1meg}",
   ],
   [
+    "stb",
+    ".stb V1 dec|oct|lin points start stop",
+    "The gain of a feedback loop that passes through the voltage source V1, which may be 0 V, with its phase and gain margin.",
+    ".stb ${V1} dec ${20} ${1} ${100meg}",
+  ],
+  [
     "pss",
     ".pss frequency settling_time node points harmonics [iterations [tolerance]] [uic]",
     "The steady state over one period, by shooting. In an oscillator the frequency is a first guess.",
