@@ -35,7 +35,7 @@ Rload out 0  100k
 .soa hotswap 10m  1,200 2.5,200 100,1.2
 .soa hotswap 1m   1,240 7,240   100,5
 
-.tran 20u 80m
+.tran 5u 80m
 .losses
 .ratings derate=0.8
 .meas losses  heat   find energy(m1)

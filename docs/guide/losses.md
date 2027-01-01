@@ -99,7 +99,8 @@ So the heat of a transistor that turns on includes the charge of its own output 
   negative if they give energy. So does a model in Verilog-A.
 - **Heat as a circuit.** What belongs to nodes for temperatures, as with [`thermal`](netlist.md#power-mosfets), has no power of its own and is not in the table.
 - **Lines and digital devices.** Their power is not known. A warning names them, and what they take or give is in `energy_missing`.
-- **Memory.** The sums grow during the analysis, and no waveform is kept for them.
+- **Time and memory.** The sums grow during the analysis, and no waveform is kept for them. Every device is evaluated once more at each point: a half bridge with two transistors took 1.9 times as long, and a grid of
+  15,000 elements 1.25 times, with 25 MB more memory. Without `.losses` nothing changes.
 
 ## Ratings
 
@@ -183,6 +184,20 @@ The junction reaches 78.6<!-- = hot --> °C. `rthca=1meg` takes out the resistan
 parallel, one behind the other. Put them between `case` and a source with the temperature of the case, with the first pair as `rthjc` and `cthj`. This is close to, but not the same as, the network of the data sheet, whose order has no meaning
 inside of a device: fit a chain if it matters. The share of `te_max` is that of the degrees Celsius.
 
+## In a specification
+
+`ohmic verify` checks both under every condition. The netlist has `.losses` and `.ratings`, and the [specification](specifications.md) measures their tables:
+
+```text
+.condition supply=20,24,28 temper=-20,25,70
+.meas losses  heat   find loss(m1)
+.meas ratings stress find worst
+.limit heat   max=5 unit=W
+.limit stress max=80
+```
+
+`worst` has no value if no device has ratings, and then the limit is missed.
+
 ## What the results do not say
 
 - **The models decide.** A loss at switching is as good as the charges of the model. Many models of power devices have a simple law for the capacitance between gate and drain, or none for the charge that a diode stores, and then the energy
@@ -190,7 +205,8 @@ inside of a device: fit a chain if it matters. The share of `te_max` is that of 
 - **Avalanche** is no rating here. A model without `bv` goes beyond its breakdown voltage without a current, so check `vds_max`, and not the energy.
 - **Time steps.** `peak` and every rating are those at the computed points. A spike between two of them is lost, and a coarse step makes it lower. The energy has an error, too, which is about `energy_missing`. A smaller `max_step`
   tells how much it matters.
-- **Charges of some MOSFET models** do not give back all energy that they take, as with the Meyer capacitances of levels 1 to 3. Over whole periods, a part of `energy_stored` that does not return is the sign of that.
+- **Charges that do not conserve energy.** The charge models of transistors need not give back exactly what they took. Over whole periods, `energy_stored` shows the rest. In an inverter stage with MOSFETs of levels 1, 3, 8 and 14
+  it was below 0.01 % of the losses.
 - **Models in Verilog-A** with `ddt()` inside of a product or a function: the whole current counts as a loss, charges included.
 - **Resistors** have a limit for the voltage only. For their power write a limit for `loss(r1)` or `peak(r1)`.
 - **`pd_max`** of bipolar transistors leaves out the power of their series resistances, except with VBIC. That of diodes and power MOSFETs has it.
