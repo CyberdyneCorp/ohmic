@@ -73,7 +73,7 @@ in its last digits. So the methods use values alone, and compare them more than 
 
 These are implementations from the papers, and simpler in places: differential evolution also finds the best place on a model, and the trust region shrinks without a test of how good the model was.
 
-- **Values.** Each variable is a place from 0 to 1. A place becomes a value before the simulation: the nearest of a series, or a number of six digits that a netlist can hold. Models see the place of that
+- **Values.** Each variable is a place from 0 to 1. A place becomes a value before the simulation: the nearest of a series, or a number of six digits that a netlist can hold, with more digits if the range is narrow. Models see the place of that
   value. So rounding is a part of the search, and the printed result is a set that was simulated.
 - **Series.** A step of one value often breaks a limit that the others could repair. So each step is also tried with the others where a model expects them. If all variables have series and the
   combinations fit into the number of sets, all are tried.

@@ -6,7 +6,8 @@ use crate::Variation;
 use crate::points::changed;
 
 /// Significant digits of the values that are tried. The circuit is simulated with the rounded
-/// value, so that the one in a report gives the same results.
+/// value, so that the one in a report gives the same results. A narrow range about a large value
+/// gets more of them.
 const DIGITS: usize = 6;
 
 /// How the values between the limits of a variable are spread.
@@ -113,7 +114,10 @@ impl Variable {
     }
 
     fn rounded(&self, value: f64) -> f64 {
-        let rounded = format!("{value:.*e}", DIGITS - 1).parse().unwrap_or(value);
+        let size = self.low.abs().max(self.high.abs());
+        // How many digits are the same over the whole range.
+        let same = (size / (self.high - self.low)).log10().clamp(0.0, 10.0) as usize;
+        let rounded = format!("{value:.*e}", DIGITS + same - 1).parse().unwrap_or(value);
         rounded.clamp(self.low, self.high)
     }
 
@@ -217,6 +221,11 @@ pub(super) mod tests {
         // Six digits, but never beyond a limit.
         assert_eq!(linear.value(1.0 / 3.0), 0.333_333);
         assert_eq!(variable(0.0, 0.123_456_789, Scale::Linear).value(1.0), 0.123_456_789);
+        // A narrow range about a large value still has many values.
+        let narrow = variable(9.9999e6, 10.0001e6, Scale::Linear);
+        assert_eq!(narrow.value(0.6865), 10_000_037.3);
+        let middle = variable(9.9999e6, 10.0001e6, Scale::Log).value(0.5);
+        assert!((middle - 1e7).abs() < 0.01, "{middle}");
         let parts = series("E12", 1e3, 1e5);
         assert_eq!(parts.value(parts.place(4600.0)), 4700.0);
         assert_eq!(parts.neighbours(4700.0), [3900.0, 5600.0]);
