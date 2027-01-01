@@ -17,29 +17,37 @@ layer res       24/0
 layer extblock  111/0
 layer salblock  28/0
 layer cont      6/0
-layer met1_d    8/0 8/22
+layer met1_a    8/0 8/22
 layer met1res   8/29
 layer via1      19/0
-layer met2_d    10/0 10/22
+layer met2_a    10/0 10/22
 layer met2res   10/29
 layer via2      29/0
-layer met3_d    30/0 30/22
+layer met3_a    30/0 30/22
 layer met3res   30/29
 layer via3      49/0
-layer met4_d    50/0 50/22
+layer met4_a    50/0 50/22
 layer met4res   50/29
 layer via4      66/0
-layer met5_d    67/0 67/22
+layer met5_a    67/0 67/22
 layer met5res   67/29
 layer mim       36/0
 layer vmim      129/0
 layer topvia1   125/0
-layer top1_d    126/0 126/22
+layer top1_a    126/0 126/22
 layer top1res   126/29
 layer topvia2   133/0
-layer top2_d    134/0 134/22
+layer top2_a    134/0 134/22
 layer top2res   134/29
+layer slitm1    8/24
+layer slitm2    10/24
+layer slitm3    30/24
+layer slitm4    50/24
+layer slitm5    67/24
+layer slitt1    126/24
+layer slitt2    134/24
 layer trans     26/0
+layer nblock    32/21
 layer inductor  27/0
 layer indpin    27/2
 layer diodeid   99/31
@@ -51,12 +59,21 @@ layer activmask 1/20
 layer emwind    33/0
 layer emwihv    156/0
 
-ignore 1/2 1/23 1/26 1/27 1/28 5/2 5/23 5/26 5/27 5/28 6/26 7/26 8/2 8/20 8/23 8/24 8/26 8/28 8/33 8/34
-ignore 9/* 10/2 10/20 10/23 10/24 10/26 10/28 10/33 10/34 16/0 25/0 30/2 30/20 30/23 30/24 30/26 30/28 30/33 30/34
-ignore 31/2 32/2 32/21 39/0 40/0 41/* 46/0 46/2 48/0 50/2 50/20 50/23 50/24 50/26 50/28 50/33 50/34 51/0 52/0
-ignore 67/2 67/20 67/23 67/24 67/26 67/28 67/33 67/34 68/0 126/2 126/20 126/23 126/24 126/28 126/33 126/34
-ignore 134/2 134/20 134/23 134/24 134/28 134/33 134/34 189/* 190/* 191/* 192/* 193/* 194/* 257/* 235/* 27/25 40/25
+ignore 1/2 1/23 1/26 1/27 1/28 5/2 5/23 5/26 5/27 5/28 6/26 7/26 8/2 8/23 8/26 8/28 8/33 8/34
+ignore 9/* 10/2 10/23 10/26 10/28 10/33 10/34 16/0 25/0 30/2 30/23 30/26 30/28 30/33 30/34
+ignore 31/2 32/2 39/0 40/0 41/* 46/0 46/2 48/0 50/2 50/23 50/26 50/28 50/33 50/34 51/0 52/0
+ignore 67/2 67/23 67/26 67/28 67/33 67/34 68/0 126/2 126/23 126/28 126/33 126/34
+ignore 134/2 134/23 134/28 134/33 134/34 189/* 190/* 191/* 192/* 193/* 194/* 235/* 27/25 40/25
 ignore 5/4 236/* 99/0 99/2 99/37 128/2 160/*
+
+# Slits are holes in the metal.
+let met1_d = met1_a & !slitm1
+let met2_d = met2_a & !slitm2
+let met3_d = met3_a & !slitm3
+let met4_d = met4_a & !slitm4
+let met5_d = met5_a & !slitm5
+let top1_d = top1_a & !slitt1
+let top2_d = top2_a & !slitt2
 
 let nplus = activ & !psd_drw & !nsd_block
 let pplus = activ & psd_drw
@@ -73,6 +90,8 @@ wire pwell = !nwell & !pwblock & !digisub
 wire dsub  = !nwell & !pwblock & digisub
 wire nbl   = nbulay
 wire nw    = nwell
+# Silicide joins all diffusion that it covers, whatever the implants below.
+wire sili  = activ & !gatpoly & !salblock & !trans
 wire nsd   = nplus & !nwell & !gatpoly & !trans
 wire psd   = pplus & nwell & !gatpoly
 wire coll  = npn & activ & !activmask & !nsd_block & !emwind & !emwihv
@@ -116,9 +135,12 @@ join v4 met4 met5
 join tv1 met5 top1
 join tvcap plate top1
 join tv2 top1 top2
-# Silicide joins a source to a well contact that touches it.
-abut nsd ptap
-abut psd ntap
+join sili nsd psd ptap ntap
+# Diffusion with one implant conducts over the edge of a well.
+abut nsd ntap
+abut psd ptap
+# Without metal between its pieces a net of these has thousands of ohms.
+weak pwell dsub nw nbl
 # What is left of the diffusion around an emitter belongs to it, and not to the collector.
 rim coll emitl
 rim coll emitv
@@ -142,6 +164,9 @@ forbid gate & diodeid : diodes with a gate are not supported
 forbid activ & esdid : devices for protection are not supported
 forbid activ & diodeid & pwblock : Schottky diodes are not supported
 forbid nbulay & diodeid & !activ & !pwblock : isolated wells as diodes are not supported
+
+warn (nsd | psd) & salblock : a source or drain without silicide has a resistance that is not in the netlist
+warn nbulay & nblock : the buried layer is drawn and blocked here, and read as drawn
 
 # Texts tell some devices from others with the same layers. They lie in a ring of well contacts or
 # on it, or on a gate.

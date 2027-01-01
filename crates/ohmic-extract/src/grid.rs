@@ -32,8 +32,10 @@ impl Region {
 /// All that lies in a plane, and what it is connected to. The first regions are the grounds.
 pub(crate) struct Plane {
     pub(crate) regions: Vec<Region>,
-    /// Regions that are connected.
-    pub(crate) nets: Sets,
+    /// Regions that are connected without the help of a weak wire.
+    pub(crate) firm: Sets,
+    /// Regions that are connected, of which one at least is a weak wire.
+    pub(crate) weak: Vec<[u32; 2]>,
     pub(crate) over: Vec<[u32; 2]>,
     pub(crate) touches: Vec<Touch>,
     pub(crate) outlines: Vec<(u32, Length)>,
@@ -158,6 +160,8 @@ struct Stitcher<'a> {
     /// Nodes that are one region, and those that are one net.
     regions: Sets,
     nets: Sets,
+    /// What a weak wire connects, which `nets` leaves out.
+    weak: Vec<[u32; 2]>,
     links: Links,
     areas: Vec<(u32, Area)>,
     labels: Vec<(usize, u32)>,
@@ -192,14 +196,15 @@ impl<'a> Stitcher<'a> {
         }
         let mut links = Links::default();
         sort.link(&own, &mut links);
-        let (regions, mut nets) = (Sets::new(nodes.len()), Sets::new(nodes.len()));
-        links.joined.drain(..).for_each(|pair| nets.join(pair));
-        Self {
+        let (regions, nets) = (Sets::new(nodes.len()), Sets::new(nodes.len()));
+        let joined = std::mem::take(&mut links.joined);
+        let mut stitcher = Self {
             rules,
             grid,
             nodes,
             regions,
             nets,
+            weak: Vec::new(),
             links,
             areas: Vec::new(),
             labels: Vec::new(),
@@ -209,6 +214,18 @@ impl<'a> Stitcher<'a> {
             count: 0,
             right: Seam::default(),
             tops: std::iter::repeat_with(Seam::default).take(grid.counts[0]).collect(),
+        };
+        joined.into_iter().for_each(|pair| stitcher.join(pair));
+        stitcher
+    }
+
+    /// Makes two nodes one net.
+    fn join(&mut self, pair: [u32; 2]) {
+        let is_weak = |node: u32| self.rules.weak >> self.nodes[node as usize].part & 1 == 1;
+        if pair.into_iter().any(is_weak) {
+            self.weak.push(pair);
+        } else {
+            self.nets.join(pair);
         }
     }
 
@@ -221,7 +238,7 @@ impl<'a> Stitcher<'a> {
         self.regions.grow(self.nodes.len());
         self.nets.grow(self.nodes.len());
         for pair in tile.links.joined {
-            self.nets.join(pair.map(number));
+            self.join(pair.map(number));
         }
         self.links.over.extend(tile.links.over.into_iter().map(|pair| pair.map(number)));
         self.links.touches.extend(tile.links.touches.into_iter().map(|touch| Touch {
@@ -302,13 +319,17 @@ impl<'a> Stitcher<'a> {
                 [node.place, *place].into_iter().min_by_key(|&[x, y]| (y, x)).unwrap_or(*place);
         }
         drop((self.nodes, self.regions));
-        let mut nets = Sets::new(regions.len());
+        let mut firm = Sets::new(regions.len());
         for (at, &region) in numbers.iter().enumerate() {
-            nets.join([region, numbers[self.nets.find(at as u32) as usize]]);
+            firm.join([region, numbers[self.nets.find(at as u32) as usize]]);
         }
         drop(self.nets);
         let mut number = |node: u32| numbers[node as usize];
         self.links.renumber(&mut number);
+        let mut weak = self.weak;
+        weak.iter_mut().flatten().for_each(|node| *node = number(*node));
+        weak.sort_unstable();
+        weak.dedup();
         self.areas.iter_mut().for_each(|(node, _)| *node = number(*node));
         self.labels.iter_mut().for_each(|(_, node)| *node = number(*node));
         self.labels.sort_unstable();
@@ -316,6 +337,18 @@ impl<'a> Stitcher<'a> {
         let outside = self.empty.1.iter().map(|&node| numbers[node as usize]).collect();
         let Links { over, touches, outlines, near, .. } = self.links;
         let (areas, labels, problems) = (self.areas, self.labels, self.problems);
-        Plane { regions, nets, over, touches, outlines, near, areas, labels, outside, problems }
+        Plane {
+            regions,
+            firm,
+            weak,
+            over,
+            touches,
+            outlines,
+            near,
+            areas,
+            labels,
+            outside,
+            problems,
+        }
     }
 }

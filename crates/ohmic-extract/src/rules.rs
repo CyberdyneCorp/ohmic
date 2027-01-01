@@ -3,7 +3,7 @@
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 
-use ohmic_base::{Diagnostic, SourceId, Span, parse_number};
+use ohmic_base::{Diagnostic, Severity, SourceId, Span, parse_number};
 
 use crate::code::BAD_RULE;
 use crate::layout::{LayerNumber, Text};
@@ -140,8 +140,17 @@ pub(crate) struct Body {
     pub(crate) beside: Parts,
     /// The wires and zones at its place that matter.
     pub(crate) over: Parts,
-    /// Why it is an error, unless it has a mark.
-    pub(crate) forbidden: Option<(Mark, String)>,
+    /// What is wrong with such a place.
+    pub(crate) complaint: Option<Complaint>,
+}
+
+/// What `forbid ... unless marked` and `warn` say about each piece of a place.
+#[derive(Clone, Debug)]
+pub(crate) struct Complaint {
+    pub(crate) severity: Severity,
+    pub(crate) message: String,
+    /// With this mark nothing is wrong.
+    pub(crate) unless: Option<Mark>,
 }
 
 impl Body {
@@ -188,6 +197,8 @@ pub struct Rules {
     pub(crate) abuts: Vec<[u8; 2]>,
     /// Wires, and others whose net their pieces have that touch them. Those are no pins.
     pub(crate) rims: Vec<[Parts; 2]>,
+    /// Wires with a high resistance. A net that only they hold together is a warning.
+    pub(crate) weak: Parts,
     pub(crate) grounds: Vec<Ground>,
     pub(crate) forbidden: Vec<(Expr, String)>,
     /// What lengths in the netlist are multiples of, in metres.
@@ -250,6 +261,7 @@ impl Rules {
                 joins: Vec::new(),
                 abuts: Vec::new(),
                 rims: Vec::new(),
+                weak: 0,
                 grounds: Vec::new(),
                 forbidden: Vec::new(),
                 unit: 1.0,
@@ -486,6 +498,11 @@ impl Reader {
                 self.rules.rims.push(pair);
                 self.rules.abuts.extend(pairs(pair[0], pair[1]));
             }
+            "weak" => {
+                while !rest.tokens.is_empty() {
+                    self.rules.weak |= self.wire(&mut rest)?;
+                }
+            }
             "ground" => {
                 // Islands are not part of it.
                 let wire = self.wire(&mut rest)?.trailing_zeros() as u8;
@@ -494,13 +511,14 @@ impl Reader {
                 let place = self.any(&mut rest)?;
                 self.rules.grounds.push(Ground { wire, name, place });
             }
-            "forbid" => self.forbid(&mut rest, text)?,
+            "forbid" => self.complain(&mut rest, text, Severity::Error)?,
+            "warn" => self.complain(&mut rest, text, Severity::Warning)?,
             "device" => self.device(&mut rest, first.span)?,
             other => {
                 let message = format!(
                     "`{other}` is no rule; there are `unit`, `layer`, `ignore`, `let`, `wire`, \
-                     `island`, `label`, `join`, `abut`, `rim`, `ground`, `zone`, `mark`, `forbid`, \
-                     `device`, `option` and `when`"
+                     `island`, `label`, `join`, `abut`, `rim`, `weak`, `ground`, `zone`, `mark`, \
+                     `forbid`, `warn`, `device`, `option` and `when`"
                 );
                 return refuse(message, first.span);
             }
@@ -533,27 +551,32 @@ impl Reader {
     }
 
     /// The message is the text behind the colon, as it is written.
-    fn forbid(&mut self, rest: &mut Rest, text: &str) -> Result<(), Diagnostic> {
+    fn complain(
+        &mut self,
+        rest: &mut Rest,
+        text: &str,
+        severity: Severity,
+    ) -> Result<(), Diagnostic> {
         let span = rest.end;
         let place = self.any(rest)?;
-        let mut mark = None;
+        let mut unless = None;
         if rest.peek() == "unless" {
             rest.next("`unless`")?;
             rest.sign("marked")?;
-            mark = Some(self.marked(rest)?);
+            unless = Some(self.marked(rest)?);
         }
         rest.sign(":")?;
         let start = rest.next("a message")?.span.start as usize;
         let message = text[start..rest.end.end as usize].to_owned();
         rest.tokens = &[];
-        let Some(mark) = mark else {
+        if unless.is_none() && severity == Severity::Error {
             self.rules.forbidden.push((place, message));
             return Ok(());
-        };
+        }
         self.count_part(span)?;
-        let (name, over) = (String::new(), mark.zone);
-        let forbidden = Some((mark, message));
-        let body = Body { name, place, devices: Vec::new(), beside: 0, over, forbidden };
+        let (name, over) = (String::new(), unless.as_ref().map_or(0, |mark| mark.zone));
+        let complaint = Some(Complaint { severity, message, unless });
+        let body = Body { name, place, devices: Vec::new(), beside: 0, over, complaint };
         self.rules.bodies.push(body);
         Ok(())
     }
@@ -677,7 +700,7 @@ impl Reader {
             devices: Vec::new(),
             beside,
             over: 0,
-            forbidden: None,
+            complaint: None,
         };
         self.rules.bodies.push(body);
         self.names.insert(name, Name { place, parts });
@@ -858,7 +881,7 @@ impl Reader {
         self.count_part(span)?;
         let name = device.name.clone();
         let mut body =
-            Body { name, place, devices: Vec::new(), beside: 0, over: 0, forbidden: None };
+            Body { name, place, devices: Vec::new(), beside: 0, over: 0, complaint: None };
         body.add(device);
         self.rules.bodies.push(body);
         Ok(())

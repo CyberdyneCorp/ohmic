@@ -20,28 +20,35 @@ layer nplus_d  32/0
 layer pplus_d  31/0
 layer sab      49/0
 layer esd      24/0
+layer implant  178/0 227/0 210/0 11/39
 layer nat      5/0
 layer resistor 62/0
 layer res_mk   110/5
 layer plfuse   125/5
 layer contact  33/0
-layer met1_d   34/0 34/4
+layer met1_a   34/0 34/4
 layer met1res  110/11
 layer via1     35/0
-layer met2_d   36/0 36/4
+layer met2_a   36/0 36/4
 layer met2res  110/12
 layer via2     38/0
-layer met3_d   42/0 42/4
+layer met3_a   42/0 42/4
 layer met3res  110/13
 layer via3     40/0
-layer met4_d   46/0 46/4
+layer met4_a   46/0 46/4
 layer met4res  110/14
 layer via4     41/0
-layer met5_d   81/0 81/4
+layer met5_a   81/0 81/4
 layer met5res  110/15
 layer via5     82/0
-layer mett_d   53/0 53/4
+layer mett_a   53/0 53/4
 layer mettres  110/16
+layer slot1   34/3
+layer slot2   36/3
+layer slot3   42/3
+layer slot4   46/3
+layer slot5   81/3
+layer slott   53/3
 layer fusetop  75/0
 layer mos_cap  166/5
 layer diode_mk 115/5
@@ -51,8 +58,16 @@ layer lvs_bjt  118/5
 layer ldmos    226/0
 
 ignore 0/0 63/* 37/0 111/5 152/5 151/5 124/5 117/5 117/10 127/5 137/5 167/5 173/5 122/5 88/17 108/5 100/* 13/17 24/5
-ignore 119/5 123/5 128/17 11/* 80/5 86/17 34/3 36/3 42/3 46/3 81/3 53/3 34/5 36/5 42/5 46/5 81/5 53/5 116/5 183/0 184/0 185/0
-ignore 210/0 220/0 96/1 178/0 227/0 21/10 204/10 34/16 36/16 42/16 46/16 81/16 53/16 235/* 12/10
+ignore 119/5 123/5 128/17 11/* 80/5 86/17 34/5 36/5 42/5 46/5 81/5 53/5 116/5 183/0 184/0 185/0
+ignore 220/0 96/1 21/10 204/10 34/16 36/16 42/16 46/16 81/16 53/16 235/* 12/10
+
+# Slots are holes in the metal.
+let met1_d = met1_a & !slot1
+let met2_d = met2_a & !slot2
+let met3_d = met3_a & !slot3
+let met4_d = met4_a & !slot4
+let met5_d = met5_a & !slot5
+let mett_d = mett_a & !slott
 
 let nplus = comp & nplus_d & !pplus_d
 let pplus = comp & pplus_d & !nplus_d
@@ -64,6 +79,8 @@ let wellres = (nwell & !dnwell | lvpwell & dnwell & !nwell) & res_mk & !comp & !
 wire pwell = !nbulk & !wellres
 wire dnw   = nbulk & !wellres
 wire deep  = dnwell
+# Silicide joins all diffusion that it covers, whatever the implants below.
+wire sili  = comp & !poly2 & !sab & !res_mk
 wire nsd   = nplus & !nbulk & !poly2 & !res_mk
 wire psd   = pplus & nbulk & !poly2 & !res_mk
 wire ptap  = pplus & !nbulk & !poly2 & !res_mk
@@ -105,8 +122,12 @@ when mimlevel=m2m3 join vcap plate met3
 when mimlevel=m3m4 join vcap plate met4
 when mimlevel=m4m5 join vcap plate met5
 when mimlevel=m5m6 join vcap plate top
-# A tap drawn against a source needs metal to be connected to it, as in the LVS rules of the foundry.
-# Magic joins the two.
+join sili nsd psd ptap ntap
+# Diffusion with one implant conducts over the edge of a well.
+abut nsd ntap
+abut psd ptap
+# Without metal between its pieces a net of these has thousands of ohms.
+weak pwell dnw deep
 
 label pwell 204/10
 label dnw  21/10
@@ -130,6 +151,10 @@ when mimlevel=none forbid fusetop : the process decides between which metals a M
 forbid poly2 & plfuse : fuses are not supported
 forbid comp & schottky : Schottky diodes are not supported
 forbid comp & lvs_bjt & (poly2 | !nplus & !pplus | nplus & !(dnwell & lvpwell) | pplus & !nwell) : the layers of this bipolar transistor make no known one
+
+warn (nsd | psd) & sab : a source or drain without silicide has a resistance that is not in the netlist
+warn comp & esd : the implant for protection changes this device, which is read without it
+warn comp & implant : this implant changes the device below, which is read without it
 
 device nfet_03v3 transistor = ngate & plain & !dualgate & !nat  pins edge:nsd poly edge:nsd pwell
 device nfet_05v0 transistor = ngate & plain & dualgate & v5xtor & !nat  pins edge:nsd poly edge:nsd pwell
