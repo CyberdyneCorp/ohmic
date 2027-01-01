@@ -72,7 +72,7 @@ Circuits and their simulation, in 25 short lessons.
 13. [When a simulation fails or lies](trouble.md): messages, their causes, and wrong results without a message
 14. [Models of vendors](other-netlists.md): the file for a part that you bought
 15. [Scripts](scripts.md): loops and decisions with `.control`
-16. [Python](python.md): run, sweep, plot and optimise a circuit from a program
+16. [Python](python.md): run, sweep, plot and optimise a circuit from a program, and the same from C++
 
 ### Digital circuits
 

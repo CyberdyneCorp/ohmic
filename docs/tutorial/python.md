@@ -2,7 +2,7 @@
 
 A script inside a netlist is good for ten lines. For more, let a real programming language ask the questions. After
 this lesson you can run a circuit from Python, sweep it, plot it, and let the computer search for the values of a part
-that you measured.
+that you measured. At the end there is a short look at C and C++.
 
 Python does not run on this page. The [guide to the package](../library/python.md#build-the-package) tells how to
 install it, which takes one command and some minutes. You should have seen a little Python before.
@@ -162,6 +162,67 @@ round 4: the worst point is off by a factor of 1.005
 1.77. At such small currents `rs` does not matter yet. At the other end, a diode without `rs` would carry much more
 than 13 mA at 0.75 V, and what is missing gives `rs`.
 
+## The same from C and C++
+
+A program for a microcontroller, a test stand or a game is not written in Python. It can have the simulator inside all the same. Here is the
+sweep from above in C++:
+
+```cpp
+#include <algorithm>
+#include <complex>
+#include <iomanip>
+#include <iostream>
+
+#include "ohmic.hpp"
+
+int main() {
+    const auto amplifier = ohmic::Circuit::from_text(R"(An amplifier with one transistor
+.param re=1k
+VCC vcc 0 12
+V1  in  0 dc 0 ac 1
+C1  in  b 10u
+R1  vcc b 47k
+R2  b   0 10k
+RC  vcc c 4.7k
+RE  e   0 {re}
+CE  e   0 100u
+Q1  c b e small
+.model small npn(is=10f bf=200 vaf=80 cje=8p cjc=4p tf=400p)
+.op
+.ac dec 20 10 100meg
+)");
+    const auto results = amplifier.sweep({{"re", {500, 1000, 2000}}});
+    for (std::size_t point = 0; point < results.size(); ++point) {
+        const auto op = results.analysis("op", point);
+        const auto ac = results.analysis("ac", point);
+        double gain = 0;
+        for (const std::complex<double> output : ac.complex("v(c)")) {
+            gain = std::max(gain, std::abs(output));
+        }
+        std::cout << std::fixed << std::setprecision(2) << "collector at " << op.real("v(c)")[0]
+                  << " V, gain " << std::setprecision(0) << gain << '\n';
+    }
+}
+```
+
+It prints:
+
+```text
+collector at 1.28 V, gain 47
+collector at 5.51 V, gain 233
+collector at 8.65 V, gain 125
+```
+
+- The library is built from source, with one command, and the compiler needs to know where it is. [The guide](../library/c.md#build-it) has the lines for a plain
+  compiler, CMake and pkg-config.
+- `complex("v(c)")` is a view of the numbers of the simulator, not a copy. It lives as long as the results.
+- An error in the netlist is an exception of the type `ohmic::Error`, with the message that you know.
+- There is an interface for C, too. It returns a status where C++ throws, and you free what you get.
+
+A circuit can also run **beside** your program: it stops after each millisecond, your code looks at a voltage and sets a pin, and it goes on. So you can test the code of a
+controller on the circuit that it will control, before either of them exists. The guide has
+[a complete example](../library/c.md#a-circuit-beside-a-control-loop), and Python can [do it too](../library/python.md#step-by-step-beside-your-program).
+
 ## Script, Python or `ohmic sweep`?
 
 | You want | Take |
@@ -170,6 +231,7 @@ than 13 mA at 0.75 V, and what is missing gives `rs`.
 | Thousands of random circuits, and only their spread | [`ohmic sweep`](../guide/command-line.md#sweeps) |
 | A few decisions, in a file that ngspice understands too | A [script](scripts.md) |
 | Plots, searches, measured data | Python |
+| A simulation inside of a program that exists already | [C or C++](../library/c.md), or [Rust](../library/README.md) |
 
 ## Question
 

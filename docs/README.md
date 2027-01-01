@@ -128,7 +128,7 @@ what they print with the text behind the block: either `It prints:` and a ` ```t
 program for Node in `library/web-pages.md` have tests of their own, `library` in `web/tests`.
 
 Programs in C and C++ stand in ` ```c ` and ` ```cpp ` blocks of `library/c.md`. They are the files in `crates/ohmic-capi/examples`. A test of that crate compares the two, compiles the files and
-checks what they print.
+checks what they print. It does the same with the one program in `tutorial/python.md`.
 
 Colours exist for `rust`, `c`, `cpp`, `cmake`, `sh`, `text`, `json`, `toml`, `python`, `js`, `ts`, `html` and `nginx`. Commands, and programs in any other place or language,
 are not tested: run them yourself.
