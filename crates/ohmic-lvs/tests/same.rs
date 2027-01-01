@@ -227,3 +227,47 @@ fn a_transistor_for_radio_frequencies_has_two_names() {
         assert_eq!(verdict(&layout, &transistor(model), rules), Mismatch, "{model}");
     }
 }
+
+/// The models multiply the length by `s` in GF180MCU and by `b + 1` in SG13G2.
+#[test]
+fn strips_of_a_resistor_are_as_one_that_is_longer() {
+    let rules = ".device ppolyf_u kind=resistor\n";
+    let gf = "ppolyf_u r_width=1u r_length=4u";
+    let ihp = "rsil w=1u l=4u";
+    let one = |sizes: &str| cell("a b s", &format!("X1 a b s {sizes}"));
+    let three = |sizes: &str| {
+        cell("a b s", &format!("X1 a 1 s {sizes}\nX2 2 1 s {sizes}\nX3 2 b s {sizes}"))
+    };
+    for (resistor, count, others) in [(gf, "s=3", ["s=2", "s=1"]), (ihp, "b=2", ["b=3", "b=0"])] {
+        let counted = one(&format!("{resistor} {count}"));
+        assert_eq!(verdict(&three(resistor), &counted, rules), Match, "{resistor}");
+        assert_eq!(verdict(&counted, &counted, rules), Match, "{resistor}");
+        assert_eq!(verdict(&one(resistor), &counted, rules), Mismatch, "{resistor}");
+        for other in others {
+            let other = one(&format!("{resistor} {other}"));
+            assert_eq!(verdict(&three(resistor), &other, rules), Mismatch, "{resistor}");
+        }
+    }
+    let same = [one(gf), one(&format!("{gf} s=1"))];
+    assert_eq!(verdict(&same[0], &same[1], rules), Match);
+    let same = [one(ihp), one(&format!("{ihp} b=0"))];
+    assert_eq!(verdict(&same[0], &same[1], rules), Match);
+    // Copies with `m` are beside each other, each with all its strips.
+    let pairs = three("rsil w=2u l=4u");
+    assert_eq!(verdict(&pairs, &one("rsil w=1u l=4u b=2 m=2"), rules), Match);
+}
+
+#[test]
+fn the_number_of_strips_counts_without_a_length() {
+    let rules = ".device ppolyf_u kind=resistor\n";
+    let one = |sizes: &str| cell("a b s", &format!("X1 a b s ppolyf_u {sizes}"));
+    assert_eq!(verdict(&one("w=1u"), &one("w=1u s=3"), rules), Mismatch);
+    assert_eq!(verdict(&one("w=1u"), &one("w=1u s=1"), rules), Match);
+    for more in ["ignore=s", "ignore=l"] {
+        let rules = format!(".device ppolyf_u kind=resistor {more}\n");
+        assert_eq!(verdict(&one("w=1u l=1u"), &one("w=1u l=1u s=3"), &rules), Match, "{more}");
+    }
+    // Only the models of these processes have it. Elsewhere it is listed as not compared.
+    let other = |sizes: &str| cell("a b", &format!("R1 a b 1k w=1u l=1u {sizes}"));
+    assert_eq!(verdict(&other(""), &other("s=3"), ""), Match);
+}

@@ -63,8 +63,13 @@ impl Traits {
     /// Whether a size counts.
     pub(crate) fn compares(&self, size: &str) -> bool {
         let is_named = |names: &[String]| names.iter().any(|name| name == size);
-        !is_named(&self.ignore)
+        !self.ignores(size)
             && self.compare.as_deref().map_or_else(|| self.kind.compares(size), is_named)
+    }
+
+    /// Whether a rule leaves a parameter out.
+    pub(crate) fn ignores(&self, size: &str) -> bool {
+        self.ignore.iter().any(|name| name == size)
     }
 
     /// How far apart a size may be, as a share of the larger one.
@@ -116,6 +121,23 @@ const BUILT_IN: [(Kind, bool, &[&str]); 11] = [
     (Kind::Bipolar, false, &["sky130_fd_pr__?np_*", "sky130_fd_pr__rf_?np_*"]),
     (Kind::Cell, false, &["sky130_fd_pr__cap_v*", "sky130_fd_pr__ind_*"]),
 ];
+
+/// Resistors of the open PDKs whose models multiply the length: the parameter that tells by how
+/// much, and how many strips there are without it.
+const STRIPS: [(&str, usize, &[&str]); 2] = [
+    // GF180MCU.
+    ("s", 0, &["?plus_?", "?polyf_?", "ppolyf_u_?k*", "?well", "rm?", "tm*k"]),
+    // IHP SG13G2, which counts the bends between the strips.
+    ("b", 1, &["rsil", "rppd", "rhigh"]),
+];
+
+/// How many strips a resistor has beyond the value of this parameter, if that counts them.
+pub(crate) fn strips(name: &str, parameter: &str) -> Option<usize> {
+    let is_meant = |(own, _, patterns): &&(&str, usize, &[&str])| {
+        *own == parameter && patterns.iter().any(|pattern| fits(pattern, name))
+    };
+    STRIPS.iter().find(is_meant).map(|(_, more, _)| *more)
+}
 
 /// Whether a name fits a pattern in which `*` stands for any text and `?` for one letter.
 fn fits(pattern: &str, name: &str) -> bool {
