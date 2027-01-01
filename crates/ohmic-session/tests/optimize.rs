@@ -223,6 +223,18 @@ fn the_number_of_simulations_is_limited() {
     assert!(error.contains("no `.variable`"), "{error}");
 }
 
+#[test]
+fn a_source_with_a_waveform_gets_a_warning() {
+    let netlist = "V1 a 0 sin(0 1 1k)\nV2 b 0 1\nR1 a 0 1\nR2 b 0 1\n.tran 10u 1m\n\
+                   .meas tran most max v(a)";
+    let (verification, messages) =
+        load(netlist, ".variable V1 min=1 max=5\n.variable V2 min=1 max=5\n.limit most min=3");
+    assert!(verification.is_some());
+    let [warning] = &messages.diagnostics[..] else { panic!("{:?}", messages.diagnostics) };
+    assert!(warning.message.starts_with("`v1` has a waveform"), "{}", warning.message);
+    assert_eq!(warning.span.line_column(&messages.sources[0].text).0, 2);
+}
+
 /// The first error, the text it marks, and its line in the specification without the first.
 fn problem(text: &str) -> (String, String, usize) {
     let netlist = format!(

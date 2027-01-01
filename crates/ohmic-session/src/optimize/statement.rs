@@ -1,11 +1,12 @@
 //! Reads `.variable`, and finds what it changes in the netlist.
 
-use ohmic_base::{CancelToken, Severity, Span};
+use ohmic_base::{CancelToken, Diagnostic, Severity, Span};
 use ohmic_circuit::StepTarget;
 use ohmic_syntax::settings::{Line, Read, assignments, number, refuse, refuse_value, single};
 
 use super::space::{Scale, Series, Variable};
 use crate::Session;
+use crate::messages::ADDED;
 
 /// `.variable name min=value max=value [scale=log | series=E24]`
 #[derive(Clone, Debug)]
@@ -64,20 +65,29 @@ pub(crate) fn variable(line: &Line<'_>) -> Read<Given> {
 }
 
 impl Given {
-    /// Finds the parameter or the element in the netlist.
-    pub(crate) fn resolve(&self, session: &Session) -> Result<Variable, String> {
+    /// Finds the parameter or the element in the netlist, and adds what is to be known about it to
+    /// `warnings`.
+    pub(crate) fn resolve(
+        &self,
+        session: &Session,
+        warnings: &mut Vec<Diagnostic>,
+    ) -> Result<Variable, String> {
         let target = if session.has_parameter(&self.name) {
             StepTarget::Parameter(self.name.clone())
         } else {
-            element(&self.name, session)?
+            let (target, found) = element(&self.name, session)?;
+            warnings
+                .extend(found.into_iter().map(|warning| Diagnostic { span: self.span, ..warning }));
+            target
         };
         let Self { name, low, high, scale, .. } = self.clone();
         Ok(Variable { name, target, low, high, scale })
     }
 }
 
-/// The value of an element, by the rules of `.step`, which can change the same ones.
-fn element(name: &str, session: &Session) -> Result<StepTarget, String> {
+/// The value of an element, by the rules of `.step`, which can change the same ones, with the
+/// warnings about that.
+fn element(name: &str, session: &Session) -> Result<(StepTarget, Vec<Diagnostic>), String> {
     let deck = session.deck();
     if !deck.names.iter().any(|known| known == name) {
         return Err(format!("the netlist has no parameter or element `{name}`"));
@@ -93,5 +103,9 @@ fn element(name: &str, session: &Session) -> Result<StepTarget, String> {
     }
     let changed = changed.map_err(|error| error.to_string())?;
     let target = changed.deck().steps.last().map(|step| step.target.clone());
-    target.ok_or_else(|| format!("`{name}` cannot be changed"))
+    let target = target.ok_or_else(|| format!("`{name}` cannot be changed"))?;
+    let (mut warnings, sources) = (loaded.diagnostics, loaded.sources);
+    // The others are about the netlist, and known.
+    warnings.retain(|found| sources[found.span.source.0 as usize].path.as_os_str() == ADDED);
+    Ok((target, warnings))
 }

@@ -154,7 +154,8 @@ impl Specification {
         if !problems.is_empty() {
             return refuse(messages, problems);
         }
-        let (variables, mut problems) = plan::variables(&document, &session);
+        let (variables, mut problems) =
+            plan::variables(&document, &session, &mut messages.diagnostics);
         let objective = plan::objective(&document, &session, &conditions, &mut problems);
         if !problems.is_empty() {
             return refuse(messages, problems);

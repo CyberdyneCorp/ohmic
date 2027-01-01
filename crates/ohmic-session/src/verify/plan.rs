@@ -99,6 +99,7 @@ pub(super) fn check_names(
 pub(super) fn variables(
     document: &Document,
     session: &Session,
+    warnings: &mut Vec<Diagnostic>,
 ) -> (Vec<Variable>, Vec<Diagnostic>) {
     let corners = document.corners.iter().flat_map(|corner| &corner.parameters);
     let given: Vec<&String> =
@@ -108,7 +109,7 @@ pub(super) fn variables(
         let found = if given.contains(&&variable.name) {
             Err(format!("`{}` has values in the conditions too", variable.name))
         } else {
-            variable.resolve(session)
+            variable.resolve(session, warnings)
         };
         match found {
             Ok(found) => variables.push(found),
