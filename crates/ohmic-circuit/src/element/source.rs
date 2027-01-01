@@ -83,6 +83,7 @@ impl Elaborator {
         if spec.dc.is_none() && spec.waveform.is_none() {
             spec.dc = Some(0.0);
         }
+        spec.dc = spec.dc.map(|value| self.part_value(value));
         let is_voltage = parts.letter == 'v';
         if spec.port.is_some_and(|port| port.number == 0) {
             let message = "`z0`, `pwr` and `freq` have no effect without `portnum`";

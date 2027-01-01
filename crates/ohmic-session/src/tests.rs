@@ -73,6 +73,7 @@ fn session(analyses: Vec<AnalysisSpec>, overrides: &[(&str, f64)]) -> Session {
         waveforms: HashMap::new(),
         buses: Vec::new(),
         sections: Vec::new(),
+        changeable: ohmic_circuit::Changeable::default(),
         scale: 1.0,
         fourier: Vec::new(),
         steps: vec![step("r", &[1.0, 2.0]), step("c", &[5.0])],

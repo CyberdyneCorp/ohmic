@@ -8,7 +8,7 @@ use Dialect::{Hspice, Ltspice, Ngspice, Pspice};
 use super::files::Folder;
 use super::*;
 use crate::elaborate::Draft;
-use ohmic_device::{AnalysisSpec, DcSweep, ElementKind, Layout as _, Waveform};
+use ohmic_device::{AnalysisSpec, DcSweep, ElementKind, Waveform};
 
 fn compile_as(dialect: Dialect, body: &str) -> Compiled {
     let context = LoadContext { dialect: Some(dialect), ..LoadContext::default() };

@@ -1,9 +1,9 @@
 //! The transfer function at DC: `.tf`.
 
 use num_complex::Complex64;
-use ohmic_base::{SimError, SimResult, Unknown};
+use ohmic_base::{CancelToken, SimError, SimResult, Unknown};
 use ohmic_device::{Circuit, Probe, Topology, UnknownKind};
-use ohmic_results::{Quantity, Run, TableInfo};
+use ohmic_results::{Observer, Quantity, Run, TableInfo};
 
 use crate::ac::Linearised;
 use crate::noise::input_pattern;
@@ -71,6 +71,28 @@ pub(crate) fn run(
     })?;
     run.sink.row(&[gain, input_resistance, output_resistance])?;
     run.sink.end()
+}
+
+/// What one ampere into each of these nodes would do to its voltage at the operating point, in ohms.
+/// Only the DC equations count, so a node that only capacitors hold has more than any resistor.
+pub fn resistances(
+    circuit: &Circuit,
+    nodes: &[Unknown],
+    observer: &mut dyn Observer,
+    cancel: &CancelToken,
+) -> SimResult<Vec<f64>> {
+    let mut linearised = Linearised::at_dc(circuit, observer, cancel)?;
+    let mut solver = linearised.factor(0.0)?;
+    let of_node = |node: &Unknown| {
+        if node.is_ground() {
+            return 0.0;
+        }
+        let mut response = vec![Complex64::ZERO; circuit.topology.unknowns.len()];
+        response[node.index()] = Complex64::ONE;
+        solver.solve(&mut response[1..]);
+        response[node.index()].re
+    };
+    Ok(nodes.iter().map(of_node).collect())
 }
 
 /// The unknowns that make up an output, with their weights. As a right-hand

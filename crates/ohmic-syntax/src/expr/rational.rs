@@ -9,6 +9,7 @@ use ohmic_base::{Diagnostic, Random, Rational, Span};
 use super::compile::{Environment, Probe, Symbol};
 use super::operator::{Binary, Unary};
 use super::program::{Program, Step};
+use super::random::Distribution;
 use super::{Expr, Function};
 use crate::code;
 
@@ -70,6 +71,10 @@ impl Environment for Laplace<'_> {
 
     fn random(&mut self) -> Option<&mut Random> {
         self.0.random()
+    }
+
+    fn chosen(&mut self, distribution: &Distribution) -> Option<f64> {
+        self.0.chosen(distribution)
     }
 }
 

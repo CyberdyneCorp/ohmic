@@ -13,10 +13,10 @@ use ohmic_session::verify::{Verification, with_unit};
 use crate::args::{Language, Messages, quoted};
 use crate::commands::{counted, stop_on_interrupt};
 use crate::console::Console;
-use crate::failure::{Failure, INTERRUPTED, INVALID, MISSED, SIMULATION, SUCCESS};
+use crate::failure::{Failure, INTERRUPTED, MISSED, SIMULATION, SUCCESS};
 use crate::json::Json;
 use crate::text::exact;
-use crate::verify::{check_outputs, create, load};
+use crate::verify::{check_outputs, create, load, ready};
 use crate::verify_files::About;
 use crate::verify_text::{colored, failures, limits, missed, place, table};
 
@@ -73,20 +73,8 @@ pub(crate) fn optimize(args: &OptimizeArgs, console: &mut Console) -> Result<u8,
     let kinds = args.output.iter().map(|path| Kind::of(path)).collect::<Result<Vec<_>, _>>()?;
     let (verification, found, netlist) =
         load(&args.specification, &args.language, None, &[], console)?;
-    for diagnostic in &found.diagnostics {
-        console.diagnostic(diagnostic, &found.sources);
-    }
     let about = About { specification: &args.specification, netlist: &netlist, found: &found };
-    let Some(verification) = verification.filter(|_| !console.strict_failure()) else {
-        let (errors, warnings) =
-            (counted(console.errors, "error"), counted(console.warnings, "warning"));
-        let shown = args.specification.display();
-        console.note(&format!("`{shown}` was not run: {errors}, {warnings}"));
-        if args.json {
-            writeln!(std::io::stdout(), "{}", about.invalid())?;
-        }
-        return Err(Failure::reported(INVALID));
-    };
+    let verification = ready(verification, &about, args.json, console)?;
     if verification.sampling().is_some() {
         console.note("the search leaves `.samples` out; `ohmic verify` tells the yield");
     }

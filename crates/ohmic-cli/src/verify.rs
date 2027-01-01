@@ -103,25 +103,12 @@ pub(crate) fn verify(args: &VerifyArgs, console: &mut Console) -> Result<u8, Fai
     let kinds = args.output.iter().map(|path| Kind::of(path)).collect::<Result<Vec<_>, _>>()?;
     let (verification, found, netlist) =
         load(&args.specification, &args.language, args.seed, &args.param, console)?;
-    for diagnostic in &found.diagnostics {
-        console.diagnostic(diagnostic, &found.sources);
-    }
     let about = verify_files::About {
         specification: &args.specification,
         netlist: &netlist,
         found: &found,
     };
-    let verification = verification.filter(|_| !console.strict_failure());
-    let Some(verification) = verification else {
-        let (errors, warnings) =
-            (counted(console.errors, "error"), counted(console.warnings, "warning"));
-        let shown = args.specification.display();
-        console.note(&format!("`{shown}` was not run: {errors}, {warnings}"));
-        if args.json {
-            writeln!(std::io::stdout(), "{}", about.invalid())?;
-        }
-        return Err(Failure::reported(INVALID));
-    };
+    let verification = ready(verification, &about, args.json, console)?;
     let selection = Selection {
         condition: args.condition.map(|number| number as usize - 1),
         sample: args.sample,
@@ -194,6 +181,29 @@ pub(crate) fn load(
     Ok((verification, found, netlist))
 }
 
+/// Shows what is wrong with a specification, and lets it pass if it can run.
+pub(crate) fn ready(
+    verification: Option<Verification>,
+    about: &verify_files::About<'_>,
+    json: bool,
+    console: &mut Console,
+) -> Result<Verification, Failure> {
+    for diagnostic in &about.found.diagnostics {
+        console.diagnostic(diagnostic, &about.found.sources);
+    }
+    if let Some(verification) = verification.filter(|_| !console.strict_failure()) {
+        return Ok(verification);
+    }
+    let (errors, warnings) =
+        (counted(console.errors, "error"), counted(console.warnings, "warning"));
+    let shown = about.specification.display();
+    console.note(&format!("`{shown}` was not run: {errors}, {warnings}"));
+    if json {
+        writeln!(std::io::stdout(), "{}", about.invalid())?;
+    }
+    Err(Failure::reported(INVALID))
+}
+
 /// Refuses to write several kinds of results to one file.
 pub(crate) fn check_outputs<'a>(paths: impl Iterator<Item = &'a PathBuf>) -> Result<(), Failure> {
     let mut known = Vec::new();
@@ -210,7 +220,7 @@ pub(crate) fn check_outputs<'a>(paths: impl Iterator<Item = &'a PathBuf>) -> Res
     Ok(())
 }
 
-type Out = BufWriter<File>;
+pub(crate) type Out = BufWriter<File>;
 
 /// Opens a file for writing, unless it is one that was read.
 pub(crate) fn create(path: &Path, inputs: &[&Path]) -> Result<Out, Failure> {

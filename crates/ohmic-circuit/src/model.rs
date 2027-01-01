@@ -181,7 +181,9 @@ impl Scopes {
             return None;
         }
         self.open_models.push(entry);
-        let card = self.evaluate_model(scope, name, &command).map(Arc::new);
+        let owner = |scopes: &Self| format!("{}{name}", scopes[scope].path);
+        let card = self.owned_by(owner, |scopes| scopes.evaluate_model(scope, name, &command));
+        let card = card.map(Arc::new);
         self.open_models.pop();
         if let Some(model) = self[scope].models.get_mut(name) {
             model.card = Some(card.clone());

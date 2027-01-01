@@ -3,7 +3,7 @@
 use std::fmt;
 
 use ohmic_base::{SimError, SimResult};
-use ohmic_circuit::Sample;
+use ohmic_circuit::{Centred, Change, PartChange, Sample};
 use ohmic_syntax::settings::Corner;
 
 use crate::Random;
@@ -55,6 +55,11 @@ pub struct Variation {
     /// The only analyses that run here, by their place in the netlist. HSPICE
     /// can sweep one analysis and not the others.
     pub analyses: Option<Vec<usize>>,
+    /// Faults and other changes of single elements, for which the netlist is compiled again.
+    pub parts: Vec<PartChange>,
+    /// Lets random functions give the middle of what they can give, but for some. It goes before
+    /// `sample`.
+    pub centred: Option<Centred>,
 }
 
 impl DeviceSetting {
@@ -111,6 +116,20 @@ impl Variation {
         }
     }
 
+    /// The same point with the value of an element multiplied by `factor`.
+    #[must_use]
+    pub(crate) fn scaled(&self, element: &str, factor: f64) -> Self {
+        let mut point = self.clone();
+        // A value that the point sets itself comes after all changes of the netlist.
+        match point.devices.iter_mut().find(|setting| setting.label() == element) {
+            Some(setting) => setting.value *= factor,
+            None => point
+                .parts
+                .push(PartChange { element: element.to_owned(), change: Change::Value(factor) }),
+        }
+        point
+    }
+
     /// Whether the analysis at `place` runs here. One that the netlist does not
     /// ask for has no place, and runs at every point.
     #[must_use]
@@ -127,11 +146,17 @@ impl Variation {
             && self.devices.is_empty()
             && self.sections.is_empty()
             && self.sample.is_none()
+            && self.parts.is_empty()
+            && self.centred.is_none()
     }
 
     /// Whether the netlist has to be compiled again for it.
     pub(crate) const fn needs_compiling(&self) -> bool {
-        !self.parameters.is_empty() || !self.sections.is_empty() || self.sample.is_some()
+        !self.parameters.is_empty()
+            || !self.sections.is_empty()
+            || self.sample.is_some()
+            || !self.parts.is_empty()
+            || self.centred.is_some()
     }
 
     /// Both changes at once. Where they disagree, `other` wins.
@@ -153,7 +178,9 @@ impl Variation {
         let alteration = other.alteration.or(self.alteration);
         let sections = merged(&self.sections, &other.sections);
         let sample = other.sample.or(self.sample);
-        Self { alteration, name, parameters, devices, sections, sample, analyses }
+        let parts = self.parts.iter().chain(&other.parts).cloned().collect();
+        let centred = other.centred.clone().or_else(|| self.centred.clone());
+        Self { alteration, name, parameters, devices, sections, sample, analyses, parts, centred }
     }
 }
 

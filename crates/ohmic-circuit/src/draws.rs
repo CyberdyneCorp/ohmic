@@ -5,6 +5,7 @@
 //! compiling a netlist again gives the same circuit.
 
 use ohmic_base::{Diagnostic, Random, Span};
+pub use ohmic_syntax::Distribution;
 use ohmic_syntax::Expr;
 use ohmic_syntax::code as syntax;
 
@@ -18,6 +19,44 @@ const MAX_USES: usize = 100_000;
 
 /// The seed when neither the netlist nor a script gives one.
 const DEFAULT_SEED: u64 = 1;
+
+/// A place in the netlist where a random function stands.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct DrawPlace {
+    /// The subcircuit instance, with a dot at the end, or nothing.
+    pub path: String,
+    /// The expression.
+    pub span: Span,
+    /// Which one it is of those that the expression uses, from 0.
+    pub index: usize,
+}
+
+/// Random functions that give the middle of their distribution, but for some.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Centred {
+    /// Those that give something else.
+    pub moved: Vec<Moved>,
+}
+
+/// A random function that is off its middle.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Moved {
+    /// The function.
+    pub place: DrawPlace,
+    /// How far, in units of [`Distribution::reach`].
+    pub by: f64,
+}
+
+/// A random function of the netlist.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Drawn {
+    /// Where it stands.
+    pub place: DrawPlace,
+    /// The element, the parameter or the model that uses it, such as `r1`, `x1[vref]` or `spread`.
+    pub owner: String,
+    /// What it can give.
+    pub distribution: Distribution,
+}
 
 /// What all random numbers of a netlist start from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -55,7 +94,7 @@ impl Seed {
     }
 
     /// The stream for the expression at `span` in the instance `path`.
-    pub(crate) fn draws(self, path: &str, span: Span) -> Draws {
+    pub(crate) fn draws(self, path: &str, span: Span, centred: Option<&Centred>) -> Draws {
         let place = format!("{path} {} {} {}", span.source.0, span.start, span.end);
         let start = Random::for_run(self.seed, self.run).next_u64();
         Draws {
@@ -63,6 +102,8 @@ impl Seed {
             depth: 0,
             uses: 0,
             errors: Vec::new(),
+            centred: centred.map(|centred| (path.to_owned(), span, centred.clone())),
+            found: Vec::new(),
         }
     }
 
@@ -86,9 +127,22 @@ pub(crate) struct Draws {
     uses: usize,
     /// What went wrong in the parameters that were drawn again.
     pub(crate) errors: Vec<Diagnostic>,
+    /// The place of the expression, if random functions are centred.
+    centred: Option<(String, Span, Centred)>,
+    /// The random functions so far, if they are centred.
+    pub(crate) found: Vec<(DrawPlace, Distribution)>,
 }
 
 impl Draws {
+    /// The value of the next random function, if it is none by chance.
+    pub(crate) fn chosen(&mut self, distribution: &Distribution) -> Option<f64> {
+        let (path, span, centred) = self.centred.as_ref()?;
+        let place = DrawPlace { path: path.clone(), span: *span, index: self.found.len() };
+        let moved = centred.moved.iter().find(|moved| moved.place == place);
+        self.found.push((place, *distribution));
+        Some(distribution.nominal + moved.map_or(0.0, |moved| moved.by * distribution.reach))
+    }
+
     /// Runs `work` for the definition `expr` of a parameter, unless that would
     /// take too long.
     pub(crate) fn again(

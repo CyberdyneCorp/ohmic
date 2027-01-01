@@ -12,12 +12,14 @@ mod diagnostics;
 mod digest;
 mod extract;
 mod failure;
+mod faults;
 mod json;
 mod liberty;
 mod lvs;
 mod optimize;
 mod output;
 mod points;
+mod rank;
 mod report;
 mod schematic;
 mod script;
@@ -30,6 +32,7 @@ mod text;
 mod verify;
 mod verify_files;
 mod verify_text;
+mod what_if;
 
 use std::io::Write;
 use std::process::ExitCode;
@@ -50,6 +53,8 @@ fn main() -> ExitCode {
         Command::Netlist(args) => args.messages,
         Command::Verify(args) => args.messages,
         Command::Optimize(args) => args.messages,
+        Command::Rank(args) => args.common.messages,
+        Command::Faults(args) => args.common.messages,
         Command::Characterize(args) => args.messages,
         Command::Lvs(args) => args.messages,
         Command::Extract(args) => args.messages,
@@ -77,6 +82,8 @@ fn dispatch(command: &Command, console: &mut Console) -> Result<u8, Failure> {
         Command::Sweep(args) => commands::sweep(args, console),
         Command::Verify(args) => verify::verify(args, console),
         Command::Optimize(args) => optimize::optimize(args, console),
+        Command::Rank(args) => rank::rank(args, console),
+        Command::Faults(args) => faults::faults(args, console),
         Command::Characterize(args) => liberty::characterize(args, console),
         Command::CompareLib(args) => compare_lib::compare_libraries(args, console),
         Command::Lvs(args) => lvs::lvs(args, console),

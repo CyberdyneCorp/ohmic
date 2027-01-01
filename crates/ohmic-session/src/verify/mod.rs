@@ -47,11 +47,13 @@ use std::path::{Path, PathBuf};
 use ohmic_base::{Diagnostic, SimError, SimResult, Span};
 use ohmic_syntax::settings::{BAD_STATEMENT, MAIN_SOURCE};
 
+use crate::faults::FaultRules;
 pub use crate::messages::Messages;
 use crate::optimize::{Objective, Variable};
+use crate::rank::Tolerance;
 use crate::read_netlist;
 pub use binomial::Interval;
-pub(crate) use count::{Count, Judged, applying, find};
+pub(crate) use count::{Count, Judged, applying, failure, find};
 pub use limit::{Bounds, Finding, with_unit};
 pub use plan::{Condition, Requirement};
 pub use report::{Failure, LimitReport, Report, WorstPoint, Yield};
@@ -160,6 +162,10 @@ impl Specification {
         if !problems.is_empty() {
             return refuse(messages, problems);
         }
+        let problems = plan::check_parts(&document, &session);
+        if !problems.is_empty() {
+            return refuse(messages, problems);
+        }
         let problems = check_corners(&document, &session, &mut messages);
         if !problems.is_empty() || messages.has_errors() {
             return refuse(messages, problems);
@@ -174,6 +180,8 @@ impl Specification {
             sampling,
             variables,
             objective,
+            tolerances: document.tolerances,
+            fault_rules: document.faults.unwrap_or_default(),
         };
         (Some(verification), messages)
     }
@@ -218,6 +226,8 @@ pub struct Verification {
     sampling: Option<Sampling>,
     pub(crate) variables: Vec<Variable>,
     pub(crate) objective: Option<Objective>,
+    pub(crate) tolerances: Vec<Tolerance>,
+    pub(crate) fault_rules: FaultRules,
 }
 
 impl Verification {

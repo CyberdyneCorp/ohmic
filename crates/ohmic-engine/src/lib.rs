@@ -57,6 +57,7 @@ pub use batch::{
 };
 pub use dc::Recompile;
 pub use records::{on_one_thread, uses_threads};
+pub use tf::resistances;
 pub use tran::paused::{AfterStep, PausedTransient, Pauses, begin_transient, resume_transient};
 
 /// Whether `.noise` over these frequencies has totals, which takes two of them.

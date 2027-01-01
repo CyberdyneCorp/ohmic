@@ -121,6 +121,9 @@ pub struct PointOutcome {
     pub sources: Vec<SourceFile>,
     /// One entry for each analysis that was started, in netlist order.
     pub analyses: Vec<AnalysisOutcome>,
+    /// Why the results of a circuit with an open pin mean nothing, if so: a node is held by
+    /// little more than the resistance of the open pin.
+    pub loose: Option<String>,
     /// Why the point could not run at all, if so.
     pub error: Option<SimError>,
 }
@@ -134,6 +137,7 @@ impl PointOutcome {
             diagnostics: Vec::new(),
             sources: Vec::new(),
             analyses: Vec::new(),
+            loose: None,
             error: None,
         }
     }

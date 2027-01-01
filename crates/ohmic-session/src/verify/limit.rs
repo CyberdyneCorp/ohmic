@@ -47,6 +47,13 @@ impl Bounds {
         below.min(above)
     }
 
+    /// The larger limit without its sign, to compare misses of different measurements. It can be
+    /// zero.
+    pub(crate) fn size(&self) -> f64 {
+        let [least, most] = [self.least, self.most].map(|bound| bound.map_or(0.0, f64::abs));
+        least.max(most)
+    }
+
     /// The process capability index: how many times three standard deviations fit between the
     /// mean and the nearest limit. It says something about the yield only if the values have
     /// a normal distribution. There is none without a spread.
