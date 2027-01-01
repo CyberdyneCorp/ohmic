@@ -184,6 +184,43 @@ fn the_spread_is_that_of_many_samples() {
 }
 
 #[test]
+fn a_result_that_rises_at_both_ends_has_the_spread_of_many_samples() {
+    for value in ["agauss(0,0.3,3)", "aunif(0,0.3)"] {
+        let netlist = format!(
+            "V1 a 0 {{{value}}}\nR1 a 0 1k\nB1 s 0 v='v(a)*v(a)'\nR2 s 0 1k\n.op\n\
+             .meas op square find v(s)"
+        );
+        let verification = ready(&netlist, ".samples 20000 seed=5\n.limit square max=1");
+        let ranking = rank(&verification);
+        let effects = &ranking.measurements[0].places[0];
+        let report = verification.run(VerifySettings::new(&CancelToken::default())).unwrap();
+        let (_, tally) = &report.limits[0].tallies[0];
+        close(effects.deviation, tally.deviation().unwrap(), 0.03);
+        let of_source = effects.effects.iter().find(|effect| effect.counts).unwrap();
+        close(of_source.share, 1.0, 1e-9);
+    }
+}
+
+#[test]
+fn a_waveform_has_no_tolerance() {
+    // A share of the DC value would do nothing in .tran, which looks as if V1 did not matter.
+    let netlist = "V1 in 0 dc 1 sin(0 1 1k)\nR1 in out 1k\nR2 out 0 1k\n.tran 1u 1m\n\
+                   .meas tran peak max v(out)";
+    let ranking = rank(&ready(netlist, ".limit peak max=1"));
+    assert_eq!(ranking.unchanged, ["v1"]);
+    let found = refused(netlist, ".tolerance v1 tol=5%\n.limit peak max=1");
+    assert!(found.contains("no value that a tolerance could change"), "{found}");
+}
+
+#[test]
+fn a_name_with_a_dot_is_no_part_of_a_subcircuit() {
+    let netlist = DIVIDER.replace("R1", "R.a");
+    let ranking = rank(&ready(&netlist, ".limit level min=0"));
+    let names: Vec<_> = ranking.sources.iter().map(|source| source.name.as_str()).collect();
+    assert_eq!(names, ["v1", "r.a", "r2"]);
+}
+
+#[test]
 fn a_tolerance_of_the_specification_replaces_that_of_the_netlist() {
     let netlist = ".param r=1k\nV1 in 0 10\nR1 in out {aunif(3k,300)}\nR2 out 0 {r}\n.op\n\
                    .meas op level find v(out)";

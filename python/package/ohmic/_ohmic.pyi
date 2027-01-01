@@ -545,6 +545,9 @@ class FaultReport:
     def left_out(self) -> list[str]:
         """The parts that did not fail, by rule or by name."""
     @property
+    def without_drift(self) -> list[str]:
+        """The parts that failed but did not drift, as their value is no number."""
+    @property
     def has_ratings(self) -> bool:
         """Whether the netlist has .ratings, so that devices were compared with them."""
     @property

@@ -12,6 +12,15 @@ pub struct Distribution {
     pub reach: f64,
     /// The standard deviation.
     pub deviation: f64,
+    /// The fourth moment as a multiple of the fourth power of the standard deviation.
+    pub kurtosis: f64,
+}
+
+impl Distribution {
+    /// The kurtosis of a normal distribution.
+    pub const NORMAL: f64 = 3.0;
+    /// The kurtosis if every value between two ends is equally likely.
+    pub const EVEN: f64 = 1.8;
 }
 
 /// A distribution around a nominal value.
@@ -57,12 +66,13 @@ impl Draw {
             Self::RelativeGaussian | Self::RelativeUniform => nominal * by,
             Self::Gaussian | Self::Uniform | Self::Ends => by,
         };
-        let deviations = match self {
-            Self::Gaussian | Self::RelativeGaussian => sigma,
-            Self::Uniform | Self::RelativeUniform => 3.0_f64.sqrt(),
-            Self::Ends => 1.0,
+        let (deviations, kurtosis) = match self {
+            Self::Gaussian | Self::RelativeGaussian => (sigma, Distribution::NORMAL),
+            Self::Uniform | Self::RelativeUniform => (3.0_f64.sqrt(), Distribution::EVEN),
+            Self::Ends => (1.0, 1.0),
         };
-        Distribution { nominal, reach: reach.abs(), deviation: (reach / deviations).abs() }
+        let deviation = (reach / deviations).abs();
+        Distribution { nominal, reach: reach.abs(), deviation, kurtosis }
     }
 
     /// The next value. `sigma` only matters to the Gaussian distributions.

@@ -103,7 +103,15 @@ fn drift(value: &Value) -> Read<f64> {
 pub(super) struct Planned {
     pub(super) faults: Vec<Fault>,
     pub(super) left_out: Vec<String>,
+    pub(super) without_drift: Vec<String>,
 }
+
+/// The elements whose value could drift if it is a number.
+const WITH_VALUE: [char; 5] = ['r', 'c', 'l', 'v', 'i'];
+
+/// The elements with two pins through which not the same current must flow, as there can be a ground
+/// inside.
+const WITH_GROUND: [char; 2] = ['x', 'n'];
 
 impl FaultRules {
     /// Names that fit no part.
@@ -128,10 +136,12 @@ impl FaultRules {
         names.map(error).chain(known.filter(within).map(no_subcircuit)).collect()
     }
 
-    /// Whether the part is in the main circuit, or in a subcircuit that is to be looked into.
+    /// Whether the part is in the main circuit, in a subcircuit that is to be looked into, or named.
     fn is_reached(&self, part: &Part) -> bool {
-        let Some((instance, _)) = part.name.rsplit_once('.') else { return true };
-        self.inside.iter().any(|pattern| pattern.text == "*" || pattern.fits(instance))
+        let is_inside = |pattern: &Pattern| pattern.text == "*" || pattern.fits(&part.instance);
+        part.instance.is_empty()
+            || self.inside.iter().any(is_inside)
+            || any_fits(&self.only, &part.name)
     }
 
     fn is_left_out(&self, part: &Part) -> bool {
@@ -149,6 +159,10 @@ impl FaultRules {
             let before = planned.faults.len();
             if !self.is_left_out(part) {
                 self.add(part, &mut planned.faults);
+                let has_value = part.value.is_some_and(|value| value != 0.0);
+                if !self.drift.is_empty() && !has_value && WITH_VALUE.contains(&part.letter) {
+                    planned.without_drift.push(part.name.clone());
+                }
             }
             if planned.faults.len() == before {
                 planned.left_out.push(part.name.clone());
@@ -169,8 +183,10 @@ impl FaultRules {
         };
         let pins: Vec<usize> = (0..part.pins.len())
             .filter(|pin| !part.pins[*pin].is_digital && !is_joined(*pin))
+            .filter(|pin| !part.pins[*pin].is_temperature)
             .collect();
-        let has_two = part.pins.len() == 2;
+        let electrical = part.pins.iter().filter(|pin| !pin.is_temperature).count();
+        let has_two = electrical == 2 && !WITH_GROUND.contains(&part.letter);
         // The same current flows through both pins, so one of them is enough.
         for &pin in pins.iter().take(if has_two { 1 } else { pins.len() }) {
             let name = (!has_two).then(|| part.pins[pin].name.clone());

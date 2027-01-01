@@ -141,6 +141,8 @@ pub(crate) struct FaultReport {
     unnoticed: Vec<Py<Fault>>,
     /// The parts that did not fail, by rule or by name.
     left_out: Vec<String>,
+    /// The parts that failed but did not drift, as their value is no number.
+    without_drift: Vec<String>,
     /// Whether the netlist has .ratings, so that devices were compared with them.
     has_ratings: bool,
     /// How many simulations there were.
@@ -299,6 +301,7 @@ pub(crate) fn faults(
         faults: report.faults.iter().map(fault_of).collect::<PyResult<_>>()?,
         unnoticed: report.unnoticed().map(fault_of).collect::<PyResult<_>>()?,
         left_out: report.left_out.clone(),
+        without_drift: report.without_drift.clone(),
         has_ratings: report.has_ratings,
         simulations: report.simulations,
     })

@@ -154,6 +154,10 @@ fn notes(report: &FaultReport) -> String {
     if !report.left_out.is_empty() {
         let _ = writeln!(out, "\nWithout faults: {}", listed(&report.left_out, NAMED));
     }
+    if !report.without_drift.is_empty() {
+        let names = listed(&report.without_drift, NAMED);
+        let _ = writeln!(out, "\nWithout drift, as they have no single value: {names}");
+    }
     if !report.has_ratings {
         out.push_str(
             "\nNo ratings were compared. With `.ratings`, the netlist has a table of them.\n",
@@ -255,6 +259,7 @@ fn json(verification: &Verification, report: &FaultReport) -> Json {
     };
     let unnoticed = report.unnoticed().map(|found| found.fault.to_string().as_str().into());
     let left_out = report.left_out.iter().map(|name| name.as_str().into());
+    let without_drift = report.without_drift.iter().map(|name| name.as_str().into());
     let rules = verification.fault_rules();
     Json::object([
         ("title", verification.title().into()),
@@ -268,6 +273,7 @@ fn json(verification: &Verification, report: &FaultReport) -> Json {
         ("faults", Json::List(report.faults.iter().map(fault).collect())),
         ("unnoticed", Json::List(unnoticed.collect())),
         ("left_out", Json::List(left_out.collect())),
+        ("without_drift", Json::List(without_drift.collect())),
         ("conditions", conditions(verification)),
     ])
 }
@@ -339,6 +345,7 @@ mod tests {
             nominal: Consequence::default(),
             faults: Vec::new(),
             left_out: Vec::new(),
+            without_drift: Vec::new(),
             has_ratings: false,
             planned: 7,
             simulations: 1,

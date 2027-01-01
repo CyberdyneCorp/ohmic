@@ -46,6 +46,14 @@ pub struct Effect {
     pub share: f64,
 }
 
+/// The standard deviation of the parabola through both ends and the middle. Without its bend, a
+/// result that rises at both ends would have no spread.
+fn spread(up: f64, down: f64, source: &Source) -> f64 {
+    let slope = (up - down) / 2.0 * source.deviation;
+    let bend = f64::midpoint(up, down) * source.deviation.powi(2);
+    slope.hypot(bend * (source.kurtosis - 1.0).sqrt())
+}
+
 impl Effect {
     /// The larger one of both changes, without its sign. No value is larger than any.
     #[must_use]
@@ -120,7 +128,7 @@ impl Effects {
             };
             let [up, down] = ends(at).map(change);
             let deviation = match (&up, &down) {
-                (Ok(up), Ok(down)) => ((up - down) / 2.0 * source.deviation).abs(),
+                (Ok(up), Ok(down)) => spread(*up, *down, source),
                 _ => 0.0,
             };
             let counts = counts_assumed || source.origin != Origin::Assumed;
@@ -198,7 +206,14 @@ mod tests {
     }
 
     fn source(origin: Origin) -> Source {
-        Source { name: String::new(), nominal: 1.0, reach: 0.1, deviation: 0.5, origin }
+        Source {
+            name: String::new(),
+            nominal: 1.0,
+            reach: 0.1,
+            deviation: 0.5,
+            kurtosis: 3.0,
+            origin,
+        }
     }
 
     #[test]
@@ -213,8 +228,12 @@ mod tests {
         let expected = [State::Linear, State::Curved, State::Linear, State::Lost, State::None];
         assert_eq!(states, [3, 1, 0, 2, 4].into_iter().zip(expected).collect::<Vec<_>>());
         assert_eq!((effects.lowest, effects.highest), (9.0, 13.0));
-        assert!((effects.deviation - 0.5_f64.hypot(0.5)).abs() < 1e-12);
-        assert!(effects.effects[1..3].iter().all(|effect| (effect.share - 0.5).abs() < 1e-12));
+        // The bent one has the slope 1 and the bend 1, whose variance is twice 0.5 to the fourth.
+        let bent: f64 = 0.25 + 0.125;
+        assert!((effects.deviation - (0.25 + bent).sqrt()).abs() < 1e-12);
+        let shares = [bent / (0.25 + bent), 0.25 / (0.25 + bent)];
+        let own = effects.effects[1..3].iter().zip(shares);
+        assert!(own.clone().all(|(effect, share)| (effect.share - share).abs() < 1e-12));
         let most = |most| Bounds { most: Some(most), ..Bounds::default() };
         assert_eq!(effects.largest_push(&most(12.0)), Some(1));
         assert_eq!(effects.largest_push(&most(13.5)), None);

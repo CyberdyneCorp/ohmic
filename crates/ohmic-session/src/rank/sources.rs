@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use ohmic_base::SimResult;
-use ohmic_circuit::{Centred, DrawPlace, Drawn, Moved};
+use ohmic_circuit::{Centred, Distribution, DrawPlace, Drawn, Moved};
 
 use super::Tolerance;
 use crate::verify::Verification;
@@ -38,6 +38,9 @@ pub struct Source {
     pub reach: f64,
     /// The standard deviation as a part of `reach`.
     pub deviation: f64,
+    /// The fourth moment as a multiple of that of the standard deviation: 3 for a normal
+    /// distribution, 1.8 for an even one and 1 if there are only both ends.
+    pub kurtosis: f64,
     /// Who gave the tolerance.
     pub origin: Origin,
 }
@@ -95,7 +98,7 @@ impl Sources {
                 let inside = draw.owner.strip_prefix(&part.name);
                 inside.is_some_and(|rest| rest.is_empty() || rest.starts_with(['[', '.']))
             });
-            let is_top = !part.name.contains('.');
+            let is_top = part.instance.is_empty();
             match (value, tolerance(&part.name)) {
                 (Some(value), Some(given)) => sources.add_part(&part.name, value, given),
                 (Some(value), None) if is_top && !is_drawn && WITH_VALUE.contains(&part.letter) => {
@@ -115,12 +118,15 @@ impl Sources {
 
     fn add(&mut self, name: &str, nominal: f64, given: &Tolerance, origin: Origin) {
         // An even distribution within the tolerance has this deviation.
-        let even = 3.0_f64.sqrt().recip();
+        let even = (3.0_f64.sqrt().recip(), Distribution::EVEN);
+        let (deviation, kurtosis) =
+            given.sigma.map_or(even, |sigma| (sigma.recip(), Distribution::NORMAL));
         self.list.push(Source {
             name: name.to_owned(),
             nominal,
             reach: given.reach * nominal.abs(),
-            deviation: given.sigma.map_or(even, f64::recip),
+            deviation,
+            kurtosis,
             origin,
         });
     }
@@ -170,6 +176,7 @@ impl Sources {
                 nominal: distribution.nominal,
                 reach: distribution.reach,
                 deviation: distribution.deviation / distribution.reach,
+                kurtosis: distribution.kurtosis,
                 origin: Origin::Netlist,
             });
             self.handles.push(Handle::Draw(place));

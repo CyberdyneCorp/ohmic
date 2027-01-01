@@ -46,7 +46,7 @@ pub use statement::FaultRules;
 pub(crate) use statement::fault_rules;
 
 use crate::verify::{Shifted, Verification, applying};
-use crate::{BatchObserver, BatchSettings, Change, PartChange, PointOutcome, Variation};
+use crate::{BatchObserver, BatchSettings, Centred, Change, PartChange, PointOutcome, Variation};
 
 /// What is wrong with a part. Pins have names only if there are more than two.
 #[derive(Clone, Debug, PartialEq)]
@@ -127,6 +127,9 @@ pub struct FaultReport {
     pub faults: Vec<FaultResult>,
     /// The parts that did not fail, by rule or by name.
     pub left_out: Vec<String>,
+    /// The parts that failed but did not drift, as their value is no number: it comes from a model
+    /// or an expression, or it is a waveform. Empty if nothing was to drift.
+    pub without_drift: Vec<String>,
     /// Whether ratings of devices were compared, because the netlist has `.ratings`.
     pub has_ratings: bool,
     /// How many faults there should have been.
@@ -219,6 +222,8 @@ impl<'a> Plan<'a> {
             let variants = Self::variants(fault);
             for (condition, _) in &self.conditions {
                 let point = self.verification.point(*condition, None);
+                // Parts are what they are meant to be, as in a ranking, and not one random set.
+                let point = Variation { centred: Some(Centred::default()), ..point };
                 points.extend(variants.iter().map(|change| match change {
                     None => point.clone(),
                     Some(PartChange { element, change: Change::Value(factor) }) => {
@@ -265,7 +270,8 @@ impl Verification {
     }
 
     /// Simulates the circuit with one fault after the other under every condition. The random
-    /// samples of the specification are left out.
+    /// samples of the specification are left out, and random functions of the netlist give the
+    /// middle.
     ///
     /// It fails if the request makes no sense, or if it is cancelled before the circuit without a
     /// fault is finished. A fault without a solution is a result.
@@ -312,6 +318,7 @@ impl Verification {
             nominal,
             faults,
             left_out: plan.planned.left_out,
+            without_drift: plan.planned.without_drift,
             has_ratings: plan.has_ratings,
             planned,
             simulations,

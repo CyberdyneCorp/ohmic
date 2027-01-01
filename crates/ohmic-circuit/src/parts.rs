@@ -6,6 +6,8 @@
 //! short is a resistance between two of these nodes. Nothing else of the netlist changes, and its
 //! text stays as it is.
 
+use std::ops::Range;
+
 use ohmic_base::{Span, Unknown};
 use ohmic_device::{ElementKind, ElementSpec, Layout as _, ParamSet, ParamValue};
 
@@ -67,6 +69,9 @@ pub struct Pin {
     pub node: String,
     /// Whether the node is digital, so that no resistance can be there.
     pub is_digital: bool,
+    /// Whether the voltage of the node is the temperature of the element, so that the pin does not
+    /// exist.
+    pub is_temperature: bool,
 }
 
 /// An element with what can change about it.
@@ -74,6 +79,8 @@ pub struct Pin {
 pub struct Part {
     /// Its full name, in lower case.
     pub name: String,
+    /// The subcircuit instance that it is in, or nothing. Its own name can have dots, too.
+    pub instance: String,
     /// The first letter of its own name.
     pub letter: char,
     /// Its pins in the order of the statement.
@@ -123,8 +130,11 @@ struct Present {
 /// A part whose nodes have no names yet.
 struct Listed {
     name: String,
+    instance: String,
     letter: char,
     pins: Vec<(String, Unknown)>,
+    /// Which pins are temperatures.
+    temperatures: Range<usize>,
     value: Option<f64>,
 }
 
@@ -155,7 +165,8 @@ fn pin_name(letter: char, pin: usize) -> String {
 /// See [`OpenPin::controls`].
 const fn controls(letter: char, pin: usize) -> bool {
     match letter {
-        'm' | 'j' | 'z' => pin == GATE,
+        'm' => pin == GATE || pin == BULK,
+        'j' | 'z' => pin == GATE,
         'q' => pin == 1,
         'r' | 'c' | 'l' | 'd' | 'v' | 'i' => false,
         _ => true,
@@ -186,7 +197,14 @@ impl Parts {
         }
         let name = format!("{path}{own}");
         if let Some(list) = &mut self.list {
-            list.push(Listed { name: name.clone(), letter, pins: Vec::new(), value: None });
+            list.push(Listed {
+                name: name.clone(),
+                instance: path.trim_end_matches('.').to_owned(),
+                letter,
+                pins: Vec::new(),
+                temperatures: 0..0,
+                value: None,
+            });
         }
         self.present = Present { name, letter, pins: Vec::new(), cut: None, span: Some(span) };
     }
@@ -201,6 +219,13 @@ impl Parts {
         let pin = self.list.as_mut().and_then(|list| list.last_mut()?.pins.last_mut());
         if let Some((name, _)) = pin.filter(|_| self.present.span.is_some()) {
             port.clone_into(name);
+        }
+    }
+
+    /// These pins of the present element are temperatures.
+    pub(crate) fn note_temperatures(&mut self, pins: Range<usize>) {
+        if let Some(listed) = self.list.as_mut().and_then(|list| list.last_mut()) {
+            listed.temperatures = pins;
         }
     }
 
@@ -234,13 +259,15 @@ impl Parts {
         node: impl Fn(Unknown) -> String,
         is_digital: impl Fn(Unknown) -> bool,
     ) -> Vec<Part> {
-        let pin = |(name, unknown): (String, Unknown)| {
-            let node = if unknown.is_ground() { "0".to_owned() } else { node(unknown) };
-            Pin { name, node, is_digital: is_digital(unknown) }
-        };
-        let part = |Listed { name, letter, pins, value }| {
-            let pins = pins.into_iter().map(&pin).collect();
-            Part { name, letter, pins, value }
+        let part = |Listed { name, instance, letter, pins, temperatures, value }| {
+            let pin = |(at, (name, unknown)): (usize, (String, Unknown))| Pin {
+                name,
+                node: if unknown.is_ground() { "0".to_owned() } else { node(unknown) },
+                is_digital: is_digital(unknown),
+                is_temperature: temperatures.contains(&at),
+            };
+            let pins = pins.into_iter().enumerate().map(pin).collect();
+            Part { name, instance, letter, pins, value }
         };
         self.list.take().unwrap_or_default().into_iter().map(part).collect()
     }

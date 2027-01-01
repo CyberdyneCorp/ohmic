@@ -168,6 +168,64 @@ fn rules_choose_the_faults() {
 }
 
 #[test]
+fn no_part_is_left_out_silently() {
+    // The resistor has a dot in its own name, and the subcircuit with two pins has a ground inside.
+    let netlist = "V1 in 0 10\nR.a in out 1k\nX1 out end half\nR2 end 0 rmod l=10u w=1u\n\
+                   .model rmod r rsh=100\n\
+                   .subckt half a b\nR1 a m 1k\nR2 m b 1k\nR3 m 0 1k\n.ends\n\
+                   .op\n.meas op level find v(out)";
+    let limit = ".limit level min=0";
+    let report = faults(&ready(netlist, limit));
+    let expected =
+        ["r.a open", "r.a short", "r2 open", "r2 short", "x1 a open", "x1 a-b short", "x1 b open"];
+    assert_eq!(names(&report), expected);
+    assert!(report.without_drift.is_empty());
+    // A name in `only` is enough to reach into a subcircuit.
+    let report = faults(&ready(netlist, &format!(".faults only=x1.r3,r2 drift=10%\n{limit}")));
+    let expected =
+        ["r2 open", "r2 short", "x1.r3 +10 %", "x1.r3 -10 %", "x1.r3 open", "x1.r3 short"];
+    assert_eq!(names(&report), expected);
+    assert_eq!(report.without_drift, ["r2"]);
+}
+
+#[test]
+fn temperatures_are_no_pins() {
+    let netlist = "V1 d 0 12\nV2 g 0 3.9\nR1 s 0 1\nM1 d g s tj tc fet thermal\nR2 tc air 1\n\
+                   V3 air 0 40\nD1 s 0 hot dd thermal\n.model dd d(is=1n rth0=1 cth0=1m)\n\
+                   .model fet vdmos nchan vto=3 kp=5 tcvth=4m rthjc=1.2 cthj=5m rthca=1meg\n\
+                   .op\n.meas op level find v(s)";
+    let report = faults(&ready(netlist, ".faults only=m1,d1\n.limit level min=0"));
+    let expected = [
+        "d1 open",
+        "d1 short",
+        "m1 d open",
+        "m1 d-g short",
+        "m1 d-s short",
+        "m1 g open",
+        "m1 g-s short",
+        "m1 s open",
+    ];
+    assert_eq!(names(&report), expected);
+}
+
+#[test]
+fn random_functions_give_their_middle() {
+    let netlist = "V1 in 0 10\nR1 in out {agauss(1k,300,1)}\nR2 out 0 1k\n.op\n\
+                   .meas op level find v(out)";
+    let report = faults(&ready(netlist, ".limit level target=5 tol=0.1%"));
+    assert_eq!(report.nominal.outcome(), Outcome::Kept);
+}
+
+#[test]
+fn a_floating_bulk_is_not_known() {
+    let netlist = "V1 vcc 0 5\nV2 in 0 2\nR1 vcc d 1k\nR2 s 0 100\nM1 d in s 0 mm\n\
+                   .model mm nmos(vto=1 kp=1m gamma=0.5)\n.op\n.meas op level find v(d)";
+    let report = faults(&ready(netlist, ".faults only=m1\n.limit level min=0"));
+    assert_eq!(of(&report, "m1 b open").consequence.outcome(), Outcome::Unknown);
+    assert_eq!(of(&report, "m1 d open").consequence.outcome(), Outcome::Kept);
+}
+
+#[test]
 fn a_node_that_nothing_holds_is_not_known_and_no_pass() {
     // The gate stays where it was through the resistance of the open pin.
     let netlist = "V1 vcc 0 5\nV2 in 0 5\nR1 vcc d 1k\nM1 d in 0 0 mm\nR2 in g2 1k\nM2 d g2 0 0 mm\n\
