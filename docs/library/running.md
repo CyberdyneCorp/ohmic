@@ -117,7 +117,7 @@ Some analyses give several tables, or one without a scale. `table.info.analysis`
 | --- | --- |
 | `.op`, `.tf`, `.pz`, `.sens` at DC | One row without a scale |
 | `.noise` | `noise` over frequency, and one with the totals |
-| `.disto`, `.pss`, `.hb`, `.pnoise`, `.pac`, `.pxf`, `.loadpull`, `.env` | Several, whose names are in `ohmic_results::DISTORTION`, `SHOOTING`, `BALANCE`, `PERIODIC_NOISE`, `PERIODIC_AC`, `PERIODIC_TRANSFER`, `LOAD_PULL` and `ENVELOPE` |
+| `.disto`, `.stb`, `.pss`, `.hb`, `.pnoise`, `.pac`, `.pxf`, `.loadpull`, `.env` | Several, whose names are in `ohmic_results::DISTORTION`, `STABILITY`, `SHOOTING`, `BALANCE`, `PERIODIC_NOISE`, `PERIODIC_AC`, `PERIODIC_TRANSFER`, `LOAD_PULL` and `ENVELOPE` |
 
 ## Warnings and errors
 

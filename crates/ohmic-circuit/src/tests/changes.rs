@@ -38,6 +38,7 @@ fn every_kind_of_analysis_is_replaced() {
         ".pz a 0 b 0 vol pz",
         ".sp dec 1 1 10",
         ".disto dec 1 1 10",
+        ".stb V1 dec 1 1 10",
         ".pss fund=1k",
         ".hb 1k",
         ".pnoise v(b) V1 dec 1 1 10 fund=1k",

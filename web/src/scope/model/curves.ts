@@ -156,6 +156,8 @@ const TITLES: Record<string, string> = {
   pz: "Poles and zeros",
   sp: "S-parameters",
   disto: "Distortion",
+  stb: "Loop gain",
+  stbinfo: "Loop gain, margins",
   pnoise: "Periodic noise",
   pnoiseinfo: "Periodic noise, summary",
   pac: "Periodic AC",

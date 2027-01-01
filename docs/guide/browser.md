@@ -121,7 +121,7 @@ note says so.
 | Spectrum | Level over frequency with a choice of window, scale and averages, and marked harmonics |
 | Spectrogram | How the spectrum changes with time |
 | XY | One channel over another |
-| Bode, Nyquist | Results of `.ac` and `.sp` |
+| Bode, Nyquist | Results of `.ac`, `.sp` and `.stb` |
 | Time, for `.env` | The size `vm(out)` of an envelope, and its parts `vr(out)` in phase and `vi(out)` in quadrature. In the XY view the parts draw the way from symbol to symbol |
 | Bode, for `.pac` and `.pxf` | The results over the offset, and in the table of all products a curve for each |
 | Bode, for `.env` | The spectrum around the carrier |

@@ -58,6 +58,7 @@ const GUIDE: Record<string, string> = {
   ".pz": "analyses.md#poles-and-zeros",
   ".sp": "analyses.md#s-parameters",
   ".disto": "analyses.md#distortion",
+  ".stb": "analyses.md#loop-gain",
   ".pss": "analyses.md#shooting",
   ".hb": "analyses.md#harmonic-balance-are-there-enough-harmonics",
   ".step": "analyses.md#sweeping-a-value",

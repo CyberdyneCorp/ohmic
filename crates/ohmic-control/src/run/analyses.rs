@@ -4,7 +4,7 @@ use num_complex::Complex64;
 use ohmic_results::raw::INTEGRATED_NOISE;
 use ohmic_results::{
     BALANCE, ENVELOPE, LOAD_PULL, PERIODIC_AC, PERIODIC_NOISE, PERIODIC_TRANSFER, Quantity,
-    SHOOTING,
+    SHOOTING, STABILITY,
 };
 
 use super::stops::Request;
@@ -18,10 +18,11 @@ use crate::variables::Setting;
 
 /// Longest result of `linearize`.
 const MAX_POINTS: f64 = 1e8;
-/// Tables that follow the main one of an analysis: the harmonics of a periodic
+/// Tables that follow the main one of an analysis: the margins of a loop, the harmonics of a periodic
 /// steady state, its noise or small signals, a load-pull or envelopes. That one stays the current plot, as after `pss` in
 /// ngspice.
-const COMPANIONS: [&str; 12] = [
+const COMPANIONS: [&str; 13] = [
+    STABILITY[1],
     SHOOTING[2],
     BALANCE[1],
     BALANCE[2],

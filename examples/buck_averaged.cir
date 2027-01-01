@@ -12,6 +12,7 @@ The loop of the buck converter in small signals
 *   kp=0.08 ki=0.015 kd=0.02   a margin below zero: buck_sync_digital.cir swings with these gains
 *   t_delay=12.95u             a controller that needs a whole period to calculate: 51 degrees
 *   kd=0                       no derivative part: the margin is below zero, too
+* ".stb Vtest dec 200 100 50k" in place of .ac and its .meas gives the same margin in one statement.
 * buck_loop.cir measures the same gain in the converter with its switches.
 
 .hdl "buck_averaged.va"

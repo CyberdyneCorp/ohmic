@@ -15,6 +15,7 @@ has an example of each to run.
 | `.pz in in_ref out out_ref cur\|vol pol\|zer\|pz` | Poles, zeros or both |
 | `.sp dec\|oct\|lin points start stop [1]` | S, Y and Z parameters of the ports; a last `1` adds noise |
 | `.disto dec\|oct\|lin points start stop [f2/f1]` | Harmonics of one tone, or the products of two |
+| `.stb V1 dec\|oct\|lin points start stop` | The [gain of a feedback loop](#loop-gain) that passes through the source `V1`, with its phase and gain margin |
 | `.pss`, `.hb` | The [periodic steady state](#periodic-steady-state) |
 | `.pnoise v(out[,ref]) [V1] dec\|oct\|lin points start stop fund=...` | [Noise around a periodic steady state](#noise-around-a-steady-state), and phase noise |
 | `.pac dec\|oct\|lin points start stop fund=... harmonics=...`, `.pxf v(out[,ref]) dec\|oct\|lin points ...` | [Small signals around a steady state](#small-signals-around-a-steady-state): the gain of a mixer, and how much of every source reaches an output |
@@ -159,6 +160,120 @@ D1 out 0  dm
 - Doubling the signal multiplies second-order results by four and third-order results by eight. This holds only
   while the signal is small beside the 26 mV of a junction; use `.tran` for larger ones. The analysis takes any size,
   because it knows only the derivatives at the operating point, which do not tell where the rule ends.
+
+## Loop gain
+
+Feedback makes an amplifier exact, and may make it swing. The gain once around the loop tells how far it is from that. `.stb` measures it without cutting the
+loop, so the operating point stays as it is:
+
+1. Put a voltage source of 0 V into the wire that carries the signal of the loop. One that is there already, for a current or with an `ac` value, will do.
+2. Name it in `.stb`, with the frequencies as in `.ac`.
+
+```spice deck
+Follower with a capacitor at its output
+Vin   in  0   pulse(0 1 1u 10n 10n 1 2)
+E1    a   0   in fb 100k
+R1    a   b   1k
+C1    b   0   16u
+E2    c   0   b 0 1
+R2    c   out 100
+C2    out 0   2n
+Vloop out fb  0
+.stb Vloop dec 20 1 100meg
+.print stb db(loop_gain) phase
+.meas stbinfo margin    find phase_margin
+.meas stbinfo crossover find phase_margin_frequency
+.end
+```
+
+The loop gain is 1 at 732 kHz, and 47 degrees are left there. So the output goes 21 % too far after a step, as `.tran 1n 12u` shows. With 100 pF in place of
+2 nF the margin is 86 degrees, and nothing rings. [`examples/loop_gain.cir`](../../examples/loop_gain.cir) has an amplifier of ten transistors.
+
+The table `stb` has the columns `loop_gain`, a complex number, and `phase` in degrees. The table `stbinfo` has single values:
+
+| Name | Meaning |
+| --- | --- |
+| `phase_margin` | How many degrees the phase is from half a turn where the loop gain is 1 |
+| `phase_margin_frequency` | The frequency of this |
+| `phase_margin_count` | At how many frequencies the loop gain is 1 |
+| `gain_margin` | By how many decibels the loop gain is below 1 where the phase is at half a turn |
+| `gain_margin_frequency` | The frequency of this |
+| `gain_margin_count` | At how many frequencies the phase is at half a turn |
+| `stable` | 1 if the circuit returns to its operating point after a small disturbance, 0 if the disturbance grows, 0.5 if this is not known |
+
+- **Sign.** With negative feedback the loop gain is positive at low frequencies, and its phase begins at 0. The closed loop has the gain `T / (1 + T)` times the ideal
+  one, so it swings where `T` is -1. Some simulators give `-T`, with a phase that begins at 180 degrees.
+- **Phase.** It has no jumps of a whole turn. It starts where the slope of the gain puts it: at 0 for a flat gain, at -90 for an integrator, at 90 behind a coupling
+  capacitor, and at -180 with positive feedback.
+- **Several crossings.** `phase_margin` is the smallest one, and `gain_margin` the one closest to 0 dB. The others are in `stb`:
+  `.meas stb second when db(loop_gain)=0 cross=2`.
+- **No crossing.** A margin is not a number if there is none between `start` and `stop`, and the count is 0. A limit for it in a [specification](specifications.md) is then missed.
+  Two poles never turn the phase by a whole half turn, so such a loop has no gain margin.
+- **Below zero.** A `phase_margin` below zero belongs to a loop that swings, unless another loop holds it. A `gain_margin` below zero says by how much the gain has to fall before the loop comes
+  to rest. If `stable` is 1, it says instead by how much the gain may fall before the loop swings.
+- **Precision.** The circuit is solved at the margins themselves, so they do not depend on `points`. But a sharp resonance that lies between two points is not seen.
+
+### Where the source goes
+
+The method is that of Tian, Visvanathan, Hantgan and Kundert ("Striving for small-signal stability", 2001), which goes back to Middlebrook ("Measurement of loop gain in
+feedback systems", 1975). One volt in the source and one ampere beside it, both at the same operating point, count the load on either side. So the source may sit at the output
+of an amplifier, at its input or within the feedback, and the result is the same. Two things matter:
+
+- **The whole signal of the loop** has to pass through the source. If a second path goes around it, `.stb` shows the gain of one path while the other one stays closed. That is a true
+  number, but its margins are not those of the circuit. In an amplifier with a phase margin of -2 degrees, such a source has shown -24. Look for the
+  one wire that stops all feedback when it is cut, such as the input of the amplifier.
+- **Loops in the amplifier**, such as a compensation or an emitter follower, stay closed. A loop through several stages can have a good margin while one of them swings by itself. Measure such loops
+  with a source of their own. A capacitor from the output to the input of a stage also passes signals backwards. They count, and the gain then
+  changes a little with the place, mostly beyond the crossover.
+
+`stable` covers all of this, since it does not come from the loop gain but from the natural frequencies of the whole circuit. A warning tells when it is 0. It is 0.5 with
+transmission lines, delays and responses to each frequency, and for circuits with more than 200 unknowns. Use `.tran` with a small step there. With 1, margins can still be small.
+
+The source may be in a subcircuit, as in `.stb x1.vloop dec 20 1 100meg`. A source with an end at ground or with a resistance of its own, such as a port, is an error.
+
+### Differential loops
+
+A pair of wires has two loops, one for the difference and one for the mean. Ideal transformers part them, and each gets a source of its own:
+
+```spice deck
+Differential amplifier with the gains 20 and 2 in its loops
+.subckt balun p n diff mean
+Ed x 0 p n 1
+Vd x diff 0
+Ep y z p 0 0.5
+En z 0 n 0 0.5
+Vm y mean 0
+Fd p n Vd 1
+Fp p 0 Vm 0.5
+Fn n 0 Vm 0.5
+.ends
+G1 outp 0 inp 0 11m
+G2 outp 0 inn 0 -9m
+G3 outn 0 inn 0 11m
+G4 outn 0 inp 0 -9m
+R1 outp 0 1k
+R2 outn 0 1k
+C1 outp 0 1n
+C2 outn 0 1n
+X1 outp outn d1 m1 balun
+X2 inp  inn  d2 m2 balun
+Vdiff d1 d2 0
+Vmean m1 m2 0
+.stb Vdiff dec 20 1k 100meg
+.stb Vmean dec 20 1k 100meg
+.end
+```
+
+This needs two halves that are alike. Otherwise the two loops act on one another, and a margin holds for one of them with the other closed.
+
+### What the margins do not say
+
+- They hold for small signals at one operating point. An amplifier whose output current reaches a limit, or that starts from 0 V, can swing in spite of them. Try
+  the loads, temperatures and corners that occur, for instance in a [specification](specifications.md).
+- They are two distances from -1, and the loop gain may come closer to it between them. Look at it as a Nyquist plot [in the browser](browser.md).
+- A converter with switches, or an amplifier with a chopper, has no operating point at which its loop works. Average it over a period, as
+  [`examples/buck_averaged.cir`](../../examples/buck_averaged.cir) does. [`.pac`](#small-signals-around-a-steady-state) gives the gain of such a circuit from a source to a node around its
+  periodic steady state, but no loop gain.
 
 ## Periodic steady state
 

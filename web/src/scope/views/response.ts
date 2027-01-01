@@ -18,9 +18,11 @@ import { boxAround, heldBox, planeBox } from "./plane";
 import type { Column, Level, LinesPlot, Mark, Pane, PlanePlot, Trace } from "./plot";
 import { legendOf, pane, tracesOf } from "./plot";
 
-/** Real results of `.print ac vdb(out)` and the like already are a part of a response. */
-const part = ({ source }: Channel) =>
-  source.kind === "signal" ? /^[vi](m|db|p|r|i)\(/.exec(source.name)?.[1] : undefined;
+/** Real results of `.print ac vdb(out)` and the like already are a part of a response, and so is the phase of `.stb`. */
+const part = ({ source }: Channel) => {
+  if (source.kind !== "signal") return undefined;
+  return source.name === "phase" ? "degrees" : /^[vi](m|db|p|r|i)\(/.exec(source.name)?.[1];
+};
 
 function complexOf(curve: Curve, channel: Channel): (Complex & { unit: string }) | null {
   const values = curve.values(channel.source);
@@ -40,7 +42,7 @@ function partOf(curve: Curve, channel: Channel): Column | null {
 
 function magnitudeOf(curve: Curve, channel: Channel): Column | null {
   const kind = part(channel);
-  const values = kind === "p" ? null : complexOf(curve, channel);
+  const values = kind === "p" || kind === "degrees" ? null : complexOf(curve, channel);
   if (!values || isPart(kind)) return null;
   const y = curve.once(key("decibels", channel), () =>
     kind === "db" ? values.real : decibels(values),
@@ -51,7 +53,8 @@ function magnitudeOf(curve: Curve, channel: Channel): Column | null {
 function phaseOf(curve: Curve, channel: Channel): Column | null {
   const kind = part(channel);
   const values = complexOf(curve, channel);
-  if (!values || (kind && kind !== "p")) return null;
+  if (!values || (kind && kind !== "p" && kind !== "degrees")) return null;
+  if (kind === "degrees") return { x: curve.x, y: values.real, unit: "°" };
   const y = curve.once(key("phase", channel), () =>
     kind === "p" ? values.real.map((angle) => (angle * 180) / Math.PI) : phase(values),
   );

@@ -50,7 +50,7 @@ When results go to standard output as data, the text of the script goes to stand
 
 | Subject | Commands |
 | --- | --- |
-| Analyses | `op`, `dc`, `ac`, `tran`, `noise`, `tf`, `sens`, `pz`, `sp`, `disto`, `pss`, `hb`, `pnoise`, `pac`, `pxf`, `loadpull`, `env` with the arguments of the dot statement; `run` |
+| Analyses | `op`, `dc`, `ac`, `tran`, `noise`, `tf`, `sens`, `pz`, `sp`, `disto`, `stb`, `pss`, `hb`, `pnoise`, `pac`, `pxf`, `loadpull`, `env` with the arguments of the dot statement; `run` |
 | Circuit | `alter r1 = 2k`, `alter v1 dc = 3`, `alter t1 z0 = 60`, `alter k1 = 0.9`, `alter @v1[pulse] = [ 0 5 0 1n 1n 5u 10u ]`, `altermod dm is = 1e-15`, `altermod dm dn file = more.txt` (all numbers from the cards of these names in a file, whose first line is a title), `altermod r2 r = 2k` (the model of a device; the level and a parameter without effect on the model are errors), `alter v1 dc 3 ac 1` without equal signs for several parameters at once, `alterparam x = 2` and `alterparam sub x = 2` for a parameter of a subcircuit (need `reset`), `reset` (takes back `alter`, `altermod` and `option`), `option reltol = 1e-5`, `listing` |
 | Devices | `show` lists quantities of devices at the last point, `show r1 m : gm id , #nm` those of `r1`, of all MOSFETs and of those with the model `nm`; after the colon stand names, `all`, or `+` for the usual ones and more. `showmod` does the same with the parameters that the netlist gives to models. `devhelp` lists the kinds of devices, `devhelp mosfet` what `show` knows of one, with `-csv` for a spreadsheet. `inventory` counts the devices |
 | Several circuits | `source file` and `circbyline line` add one, `setcirc` lists them and `setcirc 2` chooses one, `remcirc` removes the current one, `mc_source` builds it once more |
@@ -171,7 +171,7 @@ refer to the current plot, which is the newest one unless `setplot` chooses anot
 After `pss` and `hb`, which make several plots, the current one is that with the harmonics. For `pss`, the waveforms are in the
 plot before it and the [quality](analyses.md#shooting) in the one after it: `pss1`, `pss2` and `pss3`. For `hb`, the waveforms
 (only for one tone) and the errors follow. `pnoise` leaves the plot with the densities, and that with its
-[single values](analyses.md#noise-around-a-steady-state) follows. `loadpull` leaves that with the points, and the best ones follow.
+[single values](analyses.md#noise-around-a-steady-state) follows. `stb` leaves that with the loop gain, and its margins follow. `loadpull` leaves that with the points, and the best ones follow.
 `pac` and `pxf` leave that with the products asked for; those of all products and the single values follow.
 `env` leaves that with the envelopes; those of all harmonics, the spectrum and the single values follow.
 `tran1.v(out)` names a vector in any plot. The plot `const` keeps values such as `pi` across analyses:
