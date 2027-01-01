@@ -3,7 +3,13 @@
 Versions follow [semantic versioning](https://semver.org). Before 1.0 a change of the second number, as from 0.1 to 0.2, may break programs that use
 the crates. All crates have the same version.
 
-## Unreleased
+## 0.4.0
+
+For those who design circuits and not only simulate them: a search for the values of parts, the gain of a feedback loop with its margins, and the losses and safe operating areas of every
+device. Transistors in Verilog-A and large circuits need less time and memory, programs in C and C++ can use Ohmic, and the tutorial has courses about a board and a chip. It is still an early
+version: check results that matter with a second simulator or a measurement. Ohmic has not been compared with measured boards or chips.
+
+Programs in Rust that use the crates have to change in some places, see [Changed](#changed). Files that `snsave` of 0.3.0 wrote cannot be loaded.
 
 ### Added
 
@@ -20,14 +26,12 @@ the crates. All crates have the same version.
   which signals a `FilterSink` lets through. `ohmic_engine::uses_threads` says whether a circuit has enough slow transistors for several threads.
 - For programs in Rust: `Session::run_point_into` runs the analyses at one point, gives a sink every row while it is computed, and keeps only what `.meas` and `.four` read. `SelectSink` lets the
   columns through that `.save` and its relatives name. `FilterSink` has `choose`, for other names in the next tables, and `into_inner`. `TableInfo` has `with_variables`, and `Notes` has `extend`.
-
 - `.losses` adds up what every device loses as heat in `.op` and `.tran`: mean power, highest power with its time, energy, and sums of subcircuits, over the whole time or a window. A balance
   compares them with what the sources give and what is stored. `.ratings derate=0.8` makes a table of how much of every rating each device uses, when, and whether that is too much, with the exit code 3.
   `.soa` adds the safe operating area of data sheets, for a steady state and for pulses. `.meas losses` and `.meas ratings` read both, also for limits. `te_max` works for power MOSFETs with
   `thermal`. See [the guide](docs/guide/losses.md).
 - For programs in Rust: `Rated` has `Area`, is no longer `Copy`, and `Rated::Power` has named fields. `Ratings::check` keeps what it saw in a `Watch`. `Layout` has `other_quantity` and
   `flow_equation`, with which a device says that an inner unknown is no voltage, or how the equation of a branch is meant.
-
 - Two courses in the tutorial: [Simulating a board](docs/tutorial/boards/drawing.md) takes a regulator from its drawing in KiCad to its loop gain, yield, best values, heat and a chip on its supply, and
   [Simulating a chip](docs/tutorial/chips/open-pdk.md) a gate from an open process to its corners, wires and a Liberty file for OpenROAD. The lesson about Python has a program in C++.
   `examples/schematics/kicad_regulator.kicad_sch` is the drawing.
@@ -70,6 +74,25 @@ the crates. All crates have the same version.
 - `tools/compare_openroad.py` takes larger designs through OpenROAD, `--design gcd`, `mac` or `riscv`, and compares their registers with the Verilog source, their edges with ngspice and their longest paths with OpenSTA.
   351 and 1307 cells of SKY130 and 487 of IHP agree. 5406 cells take too long. See [layout](docs/guide/layout.md#larger-designs-from-openroad) and [performance](docs/performance.md#larger-layouts).
 - Slow, typical and fast transistors with temperature, supply and wires for a counter in both PDKs, and a sense amplifier extracted with KLayout and Magic, against ngspice.
+- All 602 example netlists of ngspice again: the results agree with those of ngspice 47 in the same files as with version 0.3.0.
+
+### Known limits
+
+- In 7 of the 602 example netlists of ngspice, Ohmic is less exact than ngspice with the default options: six logic circuits in which [transistors at rest](docs/guide/accuracy.md#transistors-at-rest)
+  move nodes that never switch by microvolts, and a current after a corner. In 88 ngspice is wrong or less exact, see [the page](docs/ngspice-examples.md).
+- The largest layout that runs as a whole has 1307 cells. One of 5406 cells takes too long, and a cell of SKY130 takes 1.9 MB. Circuits with BSIM4 need up to 1.5 times the memory of ngspice, and 487 cells of IHP twice.
+- `ohmic optimize` can end at a good result that is not the best. It has one objective, and the yield cannot be it.
+- `.stb` does not know whether a circuit with delays or more than 200 unknowns is stable. Its margins hold for one path of signals.
+- `.soa` judges each pulse alone, and not the body diode of a power MOSFET. There is no avalanche energy.
+- KiCad: tried with version 9.0.7, not with 10. IBIS: no `[External Model]`, coupled packages or IBIS-AMI. Liberty: no current source models, noise or variation tables.
+- SOI3 and HiSIM_HV 1.2.4 are left out for their licences. SystemVerilog has no classes, constraints or UVM.
+- Programs and compiled models (`d_process`, `d_cosim`, `osdi`) are not loaded. The interface for C is built from source and was not tried on Windows, and the Python package is not on PyPI.
+
+The page on [differences from ngspice](docs/guide/differences-from-ngspice.md) lists what netlists meet in detail.
+
+### Licences
+
+MIT or Apache-2.0. The crates `ohmic-bsim`, `ohmic-hicum` and `ohmic-hisim` also carry the terms of the authors of their models; see the notice in each.
 
 ## 0.3.0
 
