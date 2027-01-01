@@ -59,6 +59,8 @@ def test_faults_are_sorted_and_unnoticed_ones_listed() -> None:
     assert results["r4", "short"].overloads[0][:2] == ("m1", "pd_max")
     assert ("c1", "open") in {(fault.part, fault.fault) for fault in found.unnoticed}
     assert "v1" in found.left_out
+    # Every part with faults has a value that can drift, or is a transistor or a subcircuit.
+    assert found.without_drift == []
 
 
 def test_a_limit_without_a_value_is_worst(tmp_path: Path) -> None:
