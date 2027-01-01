@@ -178,7 +178,8 @@ Ohmic with the wires of OpenRCX. After each clock period, the flip-flops and out
   that the time before left between the transistors in series of a gate still moves some later edges. In the `gcd` of IHP one NAND switches 13 ps later than in ngspice for this reason: alone,
   with the same voltages at its inputs, it differs by 0.002 ps from ngspice, and by 11.8 ps from itself with another charge at the start.
 - **With the same start** these differences are gone. `--power-up 1` lets the supply rise from zero in 1 ns with `uic`, so that both programs begin without charge. SKY130 then has 4818 edges
-  within 0.134 ps over the first 55 of 56 ns, and IHP 3223 edges within 0.030 ps over the first 8 periods with steps of 5 ps, the additional pulses included.
+  within 0.134 ps over the first 55 of 56 ns, and IHP 3223 edges within 0.030 ps over the first 8 periods with steps of 5 ps, the additional pulse included.
+  With steps of 10 ps, all 12 periods of IHP have the same edges in both, 0.065 ps apart at the median and at most 3.5 ps.
 - **The step matters, too.** With steps of 5 ps instead of 10 ps, the median of the `gcd` of IHP against ngspice from the operating point is 0.005 ps and not 0.10 ps. The 13 ps stay.
 - **`rcfreq=20g`** leaves 7826 of 12 426 parts of the SKY130 `gcd`, and no edge moves by more than 0.9 ps (median 0.001 ps). It takes 12 % less time.
 - **Start of large circuits.** The operating point of thousands of cells takes minutes or does not end. A supply that rises from zero, and `.tran ... uic`, avoid it: `Vdd vdd 0 pwl(0 0 1n 1.8)`. Inputs that are high rise with it.
