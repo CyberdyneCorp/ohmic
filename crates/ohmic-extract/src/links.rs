@@ -26,8 +26,9 @@ impl Sets {
         self.0[one.max(other) as usize] = one.min(other);
     }
 
-    pub(crate) fn len(&self) -> usize {
-        self.0.len()
+    /// For each number the smallest one of its set.
+    pub(crate) fn all(&mut self) -> Vec<u32> {
+        (0..self.0.len() as u32).map(|number| self.find(number)).collect()
     }
 
     /// Adds numbers until there are `count`, each of them a set of its own.

@@ -466,6 +466,14 @@ fn near(problems: &[Problem], rules: &Rules) -> Near {
     near
 }
 
+/// What the warnings about nets say that only a weak wire holds together.
+fn soft(layout: &Layout, rules: &Rules, tile: usize) -> Vec<String> {
+    let found = extract_in_tiles(layout, rules, &Options::default(), tile);
+    let problems = found.map_or_else(|problems| problems, |found| found.warnings);
+    let messages = problems.into_iter().map(|problem| problem.message);
+    messages.filter(|message| message.contains("connected only through")).collect()
+}
+
 /// As `[y, x]`.
 fn place_of(problem: &Problem) -> Point {
     let [x, y] = problem.place.unwrap().map(|value| value.round() as i64);
@@ -504,6 +512,23 @@ fn are_alike(found: &Devices, wanted: &Devices) -> bool {
         && found.iter().zip(wanted).all(|((own, sizes), (other, others))| {
             own == other && sizes.iter().zip(others).all(|(&a, &b)| is_near(a, b))
         })
+}
+
+#[test]
+fn nets_that_only_weak_wires_hold_together_do_not_depend_on_the_tiles() {
+    // Wells alone seldom join two pieces that devices use.
+    let rules = format!("{RULES}weak bulk well met ct\n");
+    let rules = Rules::read(SourceId(0), &rules, &[]).unwrap();
+    let count = |seed| {
+        let (layout, _) = layout(&mut Random(seed));
+        let whole = soft(&layout, &rules, 1000);
+        for tile in [1, 4, 15] {
+            assert_eq!(soft(&layout, &rules, tile), whole, "seed {seed}, tiles of {tile}");
+        }
+        whole.len()
+    };
+    let all: usize = (0..2000u64).into_par_iter().map(count).sum();
+    assert!(all > 20, "{all}");
 }
 
 /// Checks the layout of a seed. Gives how many devices it has, if all can work, and how many wires

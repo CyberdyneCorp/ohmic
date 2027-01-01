@@ -438,6 +438,7 @@ LVS checks that a layout is the circuit of its schematic. It is M13, the last mi
 2. **Find the devices in a layout:** read GDSII and OASIS, and recognise transistors, resistors, capacitors and their nets from the layers of a PDK. It needs an engine for shapes and rules for each PDK, which is most of the work.
    Done: [`ohmic extract`](guide/lvs.md#layouts) ([design](../crates/ohmic-extract/DESIGN.md)) for SKY130, GF180MCU and IHP SG13G2, checked against Magic, KLayout, the netlists of the foundries, a routed
    block and a whole chip. Open: devices that it [refuses](guide/lvs.md#layouts), such as those against static discharge, and a shorter list of differences in large circuits.
+   An [independent test](guide/lvs.md#an-independent-test) against Netgen, Magic and KLayout found shorts that passed. They are repaired, and a DRC or a second program is still needed.
 
 A wrong "it matches" can cost a chip, so the proof comes first in each step: layouts with known mistakes, and the verdicts of the other tools on the same files. If in doubt, the answer is that they do not match. Checking the
 rules of a foundry for shapes (DRC) stays with KLayout and Magic.

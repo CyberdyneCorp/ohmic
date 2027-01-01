@@ -22,6 +22,8 @@ The answer "they match" lets a chip be made, so everything here serves one rule:
 - **The search gives up** after 2000 wrong choices. The answer is then "undecided", which counts as no.
 - **The explanation stops after six rounds.** One wrong wire changes the colour of every corner in the end. After a few rounds only its surroundings have changed, and all else finds its partner. Supplies keep their
   colour, as a mistake would otherwise reach every device through them in two steps.
+- **The models say what a parameter means.** `s` of GF180MCU and `b` of SG13G2 multiply the length of a resistor when it is read, so that all later steps know one length. Without a length the number itself is
+  compared. They count only for the names of these resistors.
 - **Empty subcircuits are devices.** Nothing is known about their inside, so their pins must count. Without that, wrong wires to them would disappear.
 
 ## What was checked

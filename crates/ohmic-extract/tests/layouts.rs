@@ -13,6 +13,7 @@ const DIFF: (u16, u16) = (65, 20);
 const TAP: (u16, u16) = (65, 44);
 const POLY: (u16, u16) = (66, 20);
 const LICON: (u16, u16) = (66, 44);
+const NPC: (u16, u16) = (95, 20);
 const LI: (u16, u16) = (67, 20);
 const MCON: (u16, u16) = (67, 44);
 const MET1: (u16, u16) = (68, 20);
@@ -37,6 +38,7 @@ fn inverter() -> Cell {
         .boxes(HVTP, &[[0, 1400, 1500, 2600]])
         .boxes(POLY, &[[400, 50, 550, 2700], [820, 1370, 970, 2700], [400, 2650, 970, 2800]])
         .boxes(POLY, &[[150, 1050, 550, 1300]])
+        .boxes(NPC, &[[100, 990, 470, 1360]])
         .boxes(LICON, &[[200, 1090, 370, 1260], [185, 400, 355, 570], [650, 400, 820, 570]])
         .boxes(LICON, &[[185, 1900, 355, 2070], [600, 1900, 770, 2070], [1030, 1900, 1200, 2070]])
         .boxes(LICON, &[[600, -190, 770, -20], [600, 3015, 770, 3185]])
@@ -383,4 +385,33 @@ fn a_marked_substrate_is_not_the_one_around_it() {
     let (found, warnings) = find("sky130", vec![cut, part()]);
     assert_eq!(grounds(&found), ["GND", "AGND"]);
     assert!(warnings.is_empty(), "{warnings:?}");
+}
+
+/// A cell in a cell, `levels` in all with the transistor in the middle.
+fn nested(levels: usize, counts: [u16; 2]) -> Vec<Cell> {
+    let name = |level: usize| if level == 1 { "fet".into() } else { format!("c{level}") };
+    let around = (2..=levels)
+        .map(|level| Cell::new(&name(level)).array(&name(level - 1), counts, [0, 0], [3000, 3000]));
+    std::iter::once(transistor()).chain(around).collect()
+}
+
+#[test]
+fn cells_can_lie_inside_each_other_to_a_limit() {
+    assert_eq!(find("sky130", nested(500, [1, 1])).0.len(), 1);
+    let message = errors("sky130", nested(501, [1, 1]));
+    assert!(message.contains("more than 500 cells lie inside each other"), "{message}");
+}
+
+/// The file is small, and the plane would have 10^16 transistors.
+#[test]
+fn a_layout_has_a_limit_of_size() {
+    let message = errors("sky130", nested(9, [100, 100]));
+    assert!(message.contains("corners in") && message.contains("at most"), "{message}");
+    // Even more than any number has.
+    assert!(errors("sky130", nested(40, [30_000, 1])).contains("at most"));
+    assert_eq!(find("sky130", nested(2, [20, 30])).0.len(), 600);
+    // Empty cells have no corners, but each of them takes time.
+    let mut empty = nested(4, [30_000, 30_000]);
+    empty[0] = Cell::new("fet");
+    assert!(errors("sky130", empty).contains("at most"));
 }

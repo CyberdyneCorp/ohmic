@@ -1,4 +1,4 @@
-//! Mistakes that `ohmic lvs` and `ohmic extract` should find and do not. Each ignored test fails until they do.
+//! Mistakes that `ohmic lvs` and `ohmic extract` did not find once.
 #![allow(clippy::unwrap_used, clippy::panic, reason = "a test fails by panicking")]
 
 use std::fmt::Write as _;
@@ -108,6 +108,7 @@ fn transistor(gap: i32) -> Vec<u8> {
         rectangle((93, 44), [-125, -125, 955, 775]),
         rectangle((66, 20), [340, -130, 490, 1200]),
         rectangle((66, 20), [200, 900, 600, 1200]),
+        rectangle((95, 20), [230, 865, 600, 1235]),
         [contact(330, 965), contact(85, 240), contact(575, 240)].concat(),
         rectangle(LI, [250, 885, 580, 1215]),
         rectangle(LI, [575, 100, 745, 700]),
@@ -139,7 +140,6 @@ fn the_transistor_of_these_tests_matches() {
 
 /// The source reaches `vss` through the substrate alone, which has thousands of ohms.
 #[test]
-#[ignore = "a net that only the substrate or a well holds together matches without a warning"]
 fn a_net_that_only_the_substrate_joins_is_reported() {
     let (code, out) = check("soft", transistor(500));
     assert!(code == Some(3) || out.contains("warning"), "{out}");
@@ -148,7 +148,6 @@ fn a_net_that_only_the_substrate_joins_is_reported() {
 /// Diffusion with one implant conducts over the edge of an n-well. The source of an NMOS is then the n-well, and the
 /// drain of a PMOS is the substrate.
 #[test]
-#[ignore = "diffusion is cut at the edge of a well, so a short between supplies matches without a warning"]
 fn diffusion_over_the_edge_of_a_well_is_one_net() {
     let mut missed = String::new();
     for (test, implant) in [("n_edge", (93, 44)), ("p_edge", (94, 20))] {
@@ -163,7 +162,11 @@ fn diffusion_over_the_edge_of_a_well_is_one_net() {
         let cell = [transistor(0), strip.concat()].concat();
         let layout = file(&format!("{test}.gds"), library(&[("one".into(), cell)]));
         let (code, out) = ohmic(&["extract", &layout, "--process", "sky130"]);
-        if code == Some(0) && !out.contains("`above` and `below` are one net") {
+        // The lower end of p+ diffusion is a tap of the substrate, whose name is `vss`.
+        if !(out.contains("`above` and `below` are one net")
+            || out.contains("`above` and `below` and `vss` are one net"))
+        {
+            assert!(matches!(code, Some(0)), "{out}");
             writeln!(missed, "{test}:\n{out}").unwrap();
         }
     }
@@ -172,7 +175,6 @@ fn diffusion_over_the_edge_of_a_well_is_one_net() {
 
 /// The silicide of GF180MCU covers a drain and the tap beside it in the same diffusion, and joins them.
 #[test]
-#[ignore = "a tap drawn against a drain is a net of its own in gf180mcu, without a warning"]
 fn a_tap_against_a_drain_is_reported() {
     let end = |x: i32, implant, text| {
         let wire = rectangle((34, 0), [x + 300, 300, x + 700, 700]);
@@ -189,7 +191,6 @@ fn a_tap_against_a_drain_is_reported() {
 
 /// Slits are holes in the metal. One that crosses a wire cuts it in two.
 #[test]
-#[ignore = "the rules of sg13g2 ignore slits in metal without a warning"]
 fn a_wire_that_a_slit_cuts_is_reported() {
     let wire = rectangle((8, 0), [0, 0, 10_000, 1000]);
     let slit = rectangle((8, 24), [4000, -500, 7000, 1500]);
@@ -199,18 +200,29 @@ fn a_wire_that_a_slit_cuts_is_reported() {
     assert!(code == Some(2) || out.contains("warning"), "{code:?} {out}");
 }
 
-/// Layer 74/20 is the thick metal above metal 5. It can short nets, and the rules do not read it.
+/// Layer 74/20 is the thick metal above metal 5, which it meets in the openings over pads. Here it shorts two of them.
 #[test]
-#[ignore = "the rules of sky130 ignore the redistribution layer without a warning"]
-fn a_wire_of_the_redistribution_layer_is_reported() {
-    let wire = rectangle((74, 20), [-5000, -5000, 5000, 5000]);
-    let (code, out) = check("rdl", [transistor(0), wire].concat());
-    assert!(code == Some(2) || out.contains("warning"), "{out}");
+fn a_short_in_the_redistribution_layer_is_reported() {
+    let pad = |x: i32, text| {
+        let [metal, opening] = [((72, 20), 0), ((76, 20), 2000)].map(|(layer, inside)| {
+            rectangle(layer, [x + inside, inside, x + 60_000 - inside, 60_000 - inside])
+        });
+        [metal, opening, text_on((72, 5), text, x + 500, 500)].concat()
+    };
+    let pads = [pad(0, "in"), pad(100_000, "out")].concat();
+    let wire = rectangle((74, 20), [-10_000, -10_000, 170_000, 70_000]);
+    for (test, cell, is_short) in
+        [("rdl_short", [pads.clone(), wire].concat(), true), ("rdl_none", pads, false)]
+    {
+        let layout = file(&format!("{test}.gds"), library(&[("one".into(), cell)]));
+        let (code, out) = ohmic(&["extract", &layout, "--process", "sky130"]);
+        assert_eq!(code, Some(0), "{out}");
+        assert_eq!(out.contains("`in` and `out` are one net"), is_short, "{out}");
+    }
 }
 
 /// The models multiply the length by `s` (GF180MCU) and by `b + 1` (SG13G2).
 #[test]
-#[ignore = "parameters that multiply the length of a resistor are listed, but not compared"]
 fn resistors_with_another_number_of_strips_differ() {
     let netlist =
         |line: &str| format!("* resistor\n.subckt one a b sub\nX0 a b sub {line}\n.ends\n");
@@ -229,7 +241,6 @@ fn resistors_with_another_number_of_strips_differ() {
 
 /// `ohmic run` warns that such a parameter has no effect.
 #[test]
-#[ignore = "a parameter that a cell does not have is left out without a warning"]
 fn a_misspelled_parameter_of_a_cell_is_reported() {
     let netlist = |size: &str| {
         format!(
@@ -244,7 +255,6 @@ fn a_misspelled_parameter_of_a_cell_is_reported() {
 }
 
 #[test]
-#[ignore = "about 12 000 cells inside each other overflow the stack"]
 fn a_deep_hierarchy_does_not_crash() {
     let depth = 30_000;
     let mut cells: Vec<_> =

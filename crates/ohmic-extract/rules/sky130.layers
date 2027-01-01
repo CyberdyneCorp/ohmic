@@ -21,6 +21,7 @@ layer polyres 66/13
 layer polycut 66/15
 layer rpm     86/20
 layer urpm    79/20
+layer npc     95/20
 layer licon   66/44
 layer li_d    67/20 67/99 56/28
 layer lires   67/13 67/15
@@ -39,6 +40,8 @@ layer met4res 71/13 71/15
 layer via4    71/44
 layer met5_d  72/20 72/99 59/28
 layer met5res 72/13 72/15
+layer pad     76/20
+layer rdl_d   74/20
 layer capm    89/44
 layer cap2m   97/44
 layer dioid   81/23
@@ -52,12 +55,16 @@ layer extended 81/57
 layer photoid 81/81
 layer reram   201/20
 layer subcut  81/53
+layer ldntm   11/44
+layer vpp     82/64
+layer coil    82/24
+layer fill    23/28 28/28
 
 # Masks that change no connection, markers for people and rule checkers, and outlines.
-ignore 95/20 11/44 125/20 66/83 81/1 81/3 81/6 81/8 81/14 81/20 81/52 81/54 81/63 82/64 82/24 82/28
-ignore 23/28 28/28 65/99 66/99 74/* 76/* 235/* 236/0 83/44 62/24 22/24 33/24 105/52 107/24 112/4 117/4
-ignore 64/16 65/16 66/16 67/16 68/16 69/16 70/16 71/16 72/16 122/16 64/44 66/14 66/9 65/14 78/* 81/10 81/12
-ignore 65/4 65/48 66/60 67/60 68/60 69/60 70/60 71/60 64/59 64/5 70/88 71/88 95/* 65/98 66/98 67/98 68/98 69/98 70/98 71/98
+ignore 125/20 66/83 81/1 81/3 81/6 81/8 81/14 81/20 81/52 81/54 81/63 82/28
+ignore 65/99 66/99 74/21 74/22 74/88 74/89 74/90 74/91 74/92 74/93 76/5 76/16 76/44 235/* 236/0 83/44 62/24 22/24 33/24 105/52 107/24 112/4 117/4
+ignore 64/16 65/16 66/16 67/16 68/16 69/16 70/16 71/16 72/16 122/16 64/44 66/9 78/* 81/10 81/12
+ignore 65/4 65/48 66/60 67/60 68/60 69/60 70/60 71/60 64/59 64/5 70/88 71/88 65/98 66/98 67/98 68/98 69/98 70/98 71/98
 
 let active = diff | tap
 let nplus  = active & nsdm & !psdm
@@ -75,7 +82,8 @@ wire psd   = pplus & nwell & !poly_d & !diffres
 wire ptap  = pplus & !nwell & !poly_d
 wire ntap  = nplus & nwell & !poly_d
 wire poly  = poly_d & !polyres & !polycut
-wire cut   = licon
+# The nitride on polysilicon needs an opening under a contact.
+wire cut   = licon & (!poly_d | npc)
 wire li    = li_d & !lires
 wire mc    = mcon
 wire met1  = met1_d & !met1res
@@ -91,6 +99,9 @@ wire mim2  = cap2m
 wire v4    = via4 & !cap2m
 wire v4cap = via4 & cap2m
 wire met5  = met5_d & !met5res
+# The redistribution layer reaches the chip through the openings over pads.
+wire open  = pad
+wire rdl   = rdl_d
 
 # The substrate is one net under the whole chip. Only a deep n-well can cut a piece out of it.
 ground pwell VSUBS = !nwell & !dnwell & !pwres & !subcut
@@ -105,6 +116,12 @@ join v3 met3 met4
 join v3cap mim1 met4
 join v4 met4 met5
 join v4cap mim2 met5
+join open met5 rdl
+# Diffusion with one implant conducts over the edge of a well.
+abut nsd ntap
+abut psd ptap
+# Without metal between its pieces a net of these has thousands of ohms.
+weak pwell nw dnw
 
 label pwell 64/59 122/16
 label nw    64/5 64/16
@@ -116,6 +133,7 @@ label met2  69/5 69/16
 label met3  70/5 70/16
 label met4  71/5 71/16
 label met5  72/5 72/16
+label rdl   74/5 74/16
 
 let ngate = gate & nplus & !nwell
 let pgate = gate & pplus & nwell
@@ -128,6 +146,12 @@ forbid gate & !ngate & !pgate & !vgate : polysilicon crosses diffusion, but the 
 forbid subcut & (vgate | pnpid & active) : varactors and bipolar transistors on a substrate of their own are not supported
 forbid reram : resistive memory cells are not supported
 forbid photoid : photodiodes are not supported
+warn licon & poly_d & !npc : a contact to polysilicon without an opening in the nitride (npc) connects nothing
+warn active & !poly_d & !nplus & !pplus : diffusion with both implants, or with none, is read as no conductor
+warn vpp : this marker of a capacitor makes no device, and its metal is only wires
+warn coil : this marker of an inductor makes no device, and its metal is only a wire
+warn gate & ldntm : the implant of flash memories changes this transistor, which is read without it
+warn fill & (active | poly_d) : fill of diffusion or polysilicon lies over a part of the circuit
 
 device sky130_fd_pr__special_nfet_01v8 transistor = ngate & lv & !lvtn & stdcell
     pins edge:nsd poly edge:nsd pwell  if w<0.42

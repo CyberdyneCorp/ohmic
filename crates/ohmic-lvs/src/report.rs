@@ -1,5 +1,7 @@
 //! The result of a comparison.
 
+use ohmic_base::Diagnostic;
+
 use crate::Side;
 use crate::circuit::{Circuit, Size};
 use crate::kind::Kind;
@@ -163,6 +165,8 @@ pub struct Report {
     pub wrong_pins: Vec<WrongPin>,
     /// Devices without a partner, of the layout and of the schematic.
     pub lonely: [Vec<DeviceName>; 2],
+    /// What the netlists of layout and schematic say without effect.
+    pub warnings: [Vec<Diagnostic>; 2],
 }
 
 impl Report {

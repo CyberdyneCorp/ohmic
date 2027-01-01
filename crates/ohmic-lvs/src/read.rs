@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 use ohmic_base::{Diagnostic, Severity, SourceId, Span};
 use ohmic_circuit::Parsed;
+use ohmic_circuit::code::INFORMATION_IGNORED;
 use ohmic_syntax::{
     Arg, Definition, Element, Environment, Expr, Function, Node, Statement, Subcircuit, Symbol,
     Value, Word,
@@ -17,7 +18,7 @@ use ohmic_syntax::{
 use crate::circuit::{Circuit, Class, Device, Net, Size};
 use crate::code;
 use crate::kind::{Kind, VALUE};
-use crate::rules::{Rules, start_of};
+use crate::rules::{Rules, Traits, start_of, strips};
 use crate::{Netlist, Side};
 
 /// How deeply instances may nest.
@@ -211,6 +212,17 @@ impl Reader<'_> {
     fn report(&mut self, problem: Diagnostic) {
         if self.problems.len() < MAX_PROBLEMS && self.seen.insert((problem.span, problem.code)) {
             self.problems.push(problem);
+        }
+    }
+
+    /// Says that a cell has no such parameter, as a simulator does.
+    fn warn_unknown(&mut self, cell: &Word, key: &Word) {
+        let message =
+            format!("`{}` has no parameter `{}`, so this has no effect", cell.text, key.text);
+        let warning = Diagnostic::warning(INFORMATION_IGNORED, message, key.span);
+        let warnings = &mut self.circuit.warnings;
+        if warnings.len() < MAX_PROBLEMS && self.seen.insert((warning.span, warning.code)) {
+            warnings.push(warning);
         }
     }
 
@@ -546,6 +558,8 @@ impl Reader<'_> {
                 given.push((key.text.clone(), Meaning::Known(self.size(value, frame)?)));
             } else if key.text == "m" {
                 copies = self.copies(value, frame)?;
+            } else {
+                self.warn_unknown(name, key);
             }
         }
         for copy in 0..copies {
@@ -604,12 +618,16 @@ impl Reader<'_> {
         }
         let nets: Vec<usize> = nodes.iter().map(|node| self.net(frame, &node.text)).collect();
         let mut sizes: Vec<(String, Size)> = Vec::new();
-        let (mut copies, mut ignored) = (1, Vec::new());
+        let (mut copies, mut ignored, mut longer) = (1, Vec::new(), None);
         let bare = bare.map(|(name, value)| (name.to_owned(), value));
         let named = settings.iter().map(|(key, value)| (size_name(kind, &key.text), *value));
         for (key, value) in bare.into_iter().chain(named) {
             if key == "m" {
                 copies = self.copies(value, frame)?;
+            } else if let Some(more) = strips(&name, &key)
+                && counts_strips(&traits, &key)
+            {
+                longer = Some((key, self.strips(value, frame, more)?));
             } else if !traits.compares(&key) {
                 ignored.push(key);
             } else {
@@ -628,6 +646,9 @@ impl Reader<'_> {
                 }
                 sizes.push((key.clone(), self.scaled(&key, size, element.letter())));
             }
+        }
+        if let Some((key, strips)) = longer {
+            lengthen(&mut sizes, key, strips);
         }
         sizes.sort_by(|a, b| a.0.cmp(&b.0));
         if matches!(kind, Kind::Capacitor | Kind::Diode) {
@@ -662,7 +683,7 @@ impl Reader<'_> {
         &mut self,
         name: String,
         pins: usize,
-        traits: crate::rules::Traits,
+        traits: Traits,
         ports: Option<Vec<String>>,
     ) -> usize {
         *self.classes.entry((name.clone(), pins)).or_insert_with(|| {
@@ -695,6 +716,19 @@ impl Reader<'_> {
             }
             other => {
                 let message = format!("`m` is {other}, but a layout has whole devices");
+                fail(code::BAD_SIZE, message, value.span())
+            }
+        }
+    }
+
+    /// How many strips of a resistor are in series, of which `more` are not in the number.
+    fn strips(&mut self, value: &Value, frame: usize, more: usize) -> Result<f64, Diagnostic> {
+        match self.size(value, frame)? {
+            Size::Number(count) if count.fract() == 0.0 && count + more as f64 >= 1.0 => {
+                Ok(count + more as f64)
+            }
+            other => {
+                let message = format!("{other} is no number of strips of a resistor");
                 fail(code::BAD_SIZE, message, value.span())
             }
         }
@@ -797,6 +831,21 @@ fn radio_model(name: &str) -> Option<&'static str> {
         "sg13_hv_pmos" => "rfpmoshv",
         _ => return None,
     })
+}
+
+/// Whether a parameter that counts strips matters. It does not if the length does not.
+fn counts_strips(traits: &Traits, key: &str) -> bool {
+    traits.kind == Kind::Resistor && traits.compares("l") && !traits.ignores(key)
+}
+
+/// Strips in series are as one that is longer. Without a length their number itself is compared.
+fn lengthen(sizes: &mut Vec<(String, Size)>, key: String, strips: f64) {
+    let length = sizes.iter_mut().find(|(name, _)| name == "l");
+    if let Some((_, Size::Number(length))) = length {
+        *length *= strips;
+    } else if strips > 1.0 {
+        sizes.push((key, Size::Number(strips)));
+    }
 }
 
 /// A capacitor or a diode is the same when turned, and a layout does not say which side was meant

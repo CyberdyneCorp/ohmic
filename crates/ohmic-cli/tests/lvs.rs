@@ -92,3 +92,18 @@ fn long_lists_are_cut() {
     assert_eq!(code, 3);
     assert!(out.contains("... and 26 more"), "{out}");
 }
+
+#[test]
+fn a_parameter_without_effect_fails_only_when_strict() {
+    let netlist = |size: &str| {
+        format!(
+            "* cell\n.subckt inner a b r=1k\nR1 a b {{r}}\n.ends\n.subckt one a b\nX0 a b inner{size}\n.ends\n"
+        )
+    };
+    let layout = file("unknown_layout.spice", &netlist(""));
+    let schematic = file("unknown.spice", &netlist(" rr=2k"));
+    let (code, _, err) = lvs(&[&layout, &schematic]);
+    assert!(code == 0 && err.contains("warning[W0601]"), "{err}");
+    assert_eq!(lvs(&["--strict", &layout, &schematic]).0, 2);
+    assert_eq!(lvs(&["--strict", &layout, &layout]).0, 0);
+}
