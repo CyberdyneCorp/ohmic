@@ -5,6 +5,8 @@ use std::fmt::Write as _;
 use ohmic_results::{Quantity, Table, engineering, engineering_with_unit};
 use ohmic_session::Fourier;
 
+use crate::stress_text;
+
 /// Significant digits shown. Files keep every digit.
 const DIGITS: usize = 6;
 
@@ -32,7 +34,7 @@ pub(crate) fn align(rows: &[Vec<String>]) -> String {
     out
 }
 
-fn value(number: f64, quantity: Quantity) -> String {
+pub(crate) fn value(number: f64, quantity: Quantity) -> String {
     engineering_with_unit(number, DIGITS, quantity.unit())
 }
 
@@ -92,6 +94,9 @@ fn range(numbers: impl Iterator<Item = f64>) -> [f64; 3] {
 
 /// A table in full when it is a single point, otherwise the range of each column.
 pub(crate) fn table(table: &Table) -> String {
+    if let Some(text) = stress_text::table(table) {
+        return text;
+    }
     let title = heading(table.info.analysis);
     let scale = table.columns.first().filter(|_| table.info.has_scale());
     let Some(scale) = scale else {

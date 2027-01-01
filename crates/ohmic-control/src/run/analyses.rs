@@ -3,8 +3,8 @@
 use num_complex::Complex64;
 use ohmic_results::raw::INTEGRATED_NOISE;
 use ohmic_results::{
-    BALANCE, ENVELOPE, LOAD_PULL, PERIODIC_AC, PERIODIC_NOISE, PERIODIC_TRANSFER, Quantity,
-    SHOOTING,
+    BALANCE, ENVELOPE, LOAD_PULL, LOSSES, PERIODIC_AC, PERIODIC_NOISE, PERIODIC_TRANSFER, Quantity,
+    RATINGS, SHOOTING,
 };
 use ohmic_session::device_name;
 
@@ -20,9 +20,9 @@ use crate::variables::Setting;
 /// Longest result of `linearize`.
 const MAX_POINTS: f64 = 1e8;
 /// Tables that follow the main one of an analysis: the harmonics of a periodic
-/// steady state, its noise or small signals, a load-pull or envelopes. That one stays the current plot, as after `pss` in
-/// ngspice.
-const COMPANIONS: [&str; 12] = [
+/// steady state, its noise or small signals, a load-pull, envelopes, or what becomes of the
+/// devices. That one stays the current plot, as after `pss` in ngspice.
+const COMPANIONS: [&str; 14] = [
     SHOOTING[2],
     BALANCE[1],
     BALANCE[2],
@@ -35,6 +35,8 @@ const COMPANIONS: [&str; 12] = [
     ENVELOPE[1],
     ENVELOPE[2],
     ENVELOPE[3],
+    LOSSES,
+    RATINGS,
 ];
 
 /// Turns noise in V or A into that in V^2 or A^2, as `set sqrnoise` asks for.

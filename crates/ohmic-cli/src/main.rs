@@ -20,6 +20,7 @@ mod script;
 #[cfg(feature = "server")]
 mod serve;
 mod startup;
+mod stress_text;
 mod summary;
 mod text;
 mod verify;

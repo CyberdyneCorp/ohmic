@@ -32,6 +32,9 @@ const fn heading(kind: Kind) -> &'static str {
         Quantity::NoiseDensity => "Noise densities",
         Quantity::Time => "Times",
         Quantity::Frequency => "Frequencies",
+        Quantity::Power => "Powers",
+        Quantity::Energy => "Energies",
+        Quantity::Percent => "Shares",
         _ => "Other",
     }
 }

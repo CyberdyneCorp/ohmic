@@ -159,6 +159,9 @@ fn examples_give_the_results_they_state() {
         ("power_switch", "von", 0.287_587, 1e-4),
         ("power_switch", "fall", 32.32e-9, 5e-3),
         ("power_switch", "warm", 32.0119, 1e-3),
+        // Half of the energy that charges a capacitor to 48 V, whatever the speed.
+        ("hot_swap", "heat", 0.5 * 1e-3 * 48.0 * 48.0, 5e-4),
+        ("hot_swap", "stress", 36.2, 1e-2),
         ("microstrip_coupler", "through", -3.0695, 1e-3),
         ("microstrip_coupler", "coupled", -3.0672, 1e-3),
         ("line_reflections", "peak", 5.0 / 3.0, 1e-4),
@@ -1324,4 +1327,20 @@ fn a_file_for_measurements_needs_analyses_and_permission() {
     let ran = ohmic(&["run", &deck]);
     assert!(ran.stderr.contains("`measoutfile` has no effect"), "{}", ran.stderr);
     assert!(ran.stderr.contains("`acct` and `seedinfo` have no effect"), "{}", ran.stderr);
+}
+
+#[test]
+fn a_device_beyond_its_ratings_gives_an_exit_code() {
+    let deck = |derate: &str| {
+        format!(
+            "ratings\nv1 a 0 10\nr1 a b 50 bv_max=12\nr2 b 0 50\n.op\n.losses\n.ratings derate={derate}\n.end\n"
+        )
+    };
+    let passed = with_deck(&["run", "-"], &deck("0.5"));
+    assert_eq!(passed.code, 0, "{}", passed.stderr);
+    assert!(passed.stdout.contains("not checked, without ratings: r2"), "{}", passed.stdout);
+    assert!(passed.stdout.contains("balance: 1 W given, 1 W lost"), "{}", passed.stdout);
+    let failed = with_deck(&["run", "-"], &deck("0.4"));
+    assert_eq!(failed.code, 3, "{}", failed.stdout);
+    assert!(failed.stdout.contains("FAIL"), "{}", failed.stdout);
 }

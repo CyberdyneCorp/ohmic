@@ -4,8 +4,8 @@ use std::collections::{BTreeMap, HashMap};
 
 use num_complex::Complex64;
 use ohmic_results::{
-    BALANCE, DISTORTION, ENVELOPE, LOAD_PULL, Openings, PERIODIC_AC, PERIODIC_NOISE,
-    PERIODIC_TRANSFER, Quantity, SHOOTING, Table, TableInfo, Variable,
+    BALANCE, DISTORTION, ENVELOPE, LOAD_PULL, LOSSES, Openings, PERIODIC_AC, PERIODIC_NOISE,
+    PERIODIC_TRANSFER, Quantity, RATINGS, SHOOTING, Table, TableInfo, Variable,
 };
 
 use crate::date;
@@ -32,7 +32,7 @@ pub(crate) struct Plot {
 }
 
 /// Long names of plots, with the analysis in [`TableInfo`] and the short name.
-const KINDS: [(&str, &str, &str); 38] = [
+const KINDS: [(&str, &str, &str); 40] = [
     ("Operating Point", "op", "op"),
     ("DC transfer characteristic", "dc", "dc"),
     ("Transient Analysis", "tran", "tran"),
@@ -69,6 +69,8 @@ const KINDS: [(&str, &str, &str); 38] = [
     ("Envelopes of All Harmonics", ENVELOPE[1], "env"),
     ("Envelope Spectrum", ENVELOPE[2], "env"),
     ("Envelope Summary", ENVELOPE[3], "env"),
+    ("Losses of Devices", LOSSES, "losses"),
+    ("Ratings of Devices", RATINGS, "ratings"),
     ("Spectrum", "ac", "sp"),
     ("PSD", "ac", "sp"),
     ("unknown", "unknown", "unknown"),
