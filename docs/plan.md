@@ -46,6 +46,8 @@ Dependencies point down only.
 | 3 | `ohmic-bsim` | BSIM1 to BSIM4 and BSIMSOI, on the parts that `ohmic_models::kit` shares |
 | 3 | `ohmic-tcad` | Devices simulated from their doping, as in CIDER: [design](../crates/ohmic-tcad/DESIGN.md). Diodes and bipolar transistors in one and two dimensions, and MOSFETs |
 | 4 | `ohmic-parasitics` | Resistors and capacitors of a layout from DSPF and SPEF, and their reduction |
+| 5 | `ohmic-lvs` | Comparison of the netlists of a layout and its schematic: [design](../crates/ohmic-lvs/DESIGN.md) |
+| 1 | `ohmic-extract` | Devices and wires in a layout in GDSII or OASIS: [design](../crates/ohmic-extract/DESIGN.md) |
 | 3 | `ohmic-ibis` | IBIS files of digital chips, and the buffers behind their pins: [design](../crates/ohmic-ibis/DESIGN.md) |
 | 3 | `ohmic-kicad` | Schematics of KiCad, turned into netlists: [design](../crates/ohmic-kicad/DESIGN.md) |
 | 4 | `ohmic-circuit` | Parameters, subcircuits, model lookup, compiled circuit |
@@ -156,7 +158,7 @@ Rules for the GPU path:
 | **M12 Layout and cells** | Netlists with parasitics, large circuits, characterising logic cells | An open PDK block extracted from its layout runs as fast as in ngspice, and a Liberty file made by Ohmic works in OpenROAD |
 | **M13 Layout against schematic (LVS)**, nice to have, last | Compare two netlists, find the devices in a layout | The same verdicts as Netgen, Magic and KLayout on blocks of the open PDKs, with and without mistakes put in on purpose |
 
-M0 and M1 are done. The terminal interface also edits netlists beside their results and runs their scripts. M11 is done but for the points under [what is missing](guide/specifications.md#what-is-missing). Of the later milestones, these parts exist: the shaders and probe of M2 and
+M0 and M1 are done. M13 [compares layouts with schematics](guide/lvs.md), and is done but for the devices that it refuses. The terminal interface also edits netlists beside their results and runs their scripts. M11 is done but for the points under [what is missing](guide/specifications.md#what-is-missing). Of the later milestones, these parts exist: the shaders and probe of M2 and
 batches of operating points whose linear systems a GPU solves, with `--device gpu`, the Verilog-A compiler, BSIM3, BSIM4 and binning of M3,
 S-parameters, Touchstone files, PSS, HB, load-pull and the Python package of M4, with contours on a Smith chart in the browser, and the periodic noise and the [interface for C](library/c.md) of M7, the noise also with two tones ([design](../crates/ohmic-rf/DESIGN.md)), scripts and `.tf .sens .pz .disto` of M5, and the event engine with
 79 of the 81 code models of M6. The other two, `d_process` and `d_cosim`, start other programs or load machine code; they stay
@@ -428,12 +430,14 @@ around a periodic steady state.
 
 ### Layout against schematic: last, and nice to have
 
-LVS checks that a layout is the circuit of its schematic. It is M13, the last milestone, and begins only when the results of Ohmic are proven against established tools. Until then, and for the approval of a chip after
-that, Netgen, Magic and KLayout do it.
+LVS checks that a layout is the circuit of its schematic. It is M13, the last milestone. Both steps are done. For the approval of a chip, Netgen, Magic and KLayout do it.
 
 1. **Compare two netlists:** the schematic and the one that Magic or KLayout extracted. The same devices, sizes and connections whatever their names, with parallel and series devices joined and pins that can be
-   exchanged. A difference names the net or the device on both sides.
-2. **Find the devices in a layout:** read GDSII, and recognise transistors, resistors, capacitors and their nets from the layers of a PDK. It needs an engine for shapes and rules for each PDK, which is most of the work.
+   exchanged. A difference names the net or the device on both sides. Done: [`ohmic lvs`](guide/lvs.md) ([design](../crates/ohmic-lvs/DESIGN.md)), with the verdicts of Netgen on random circuits and on the cells of
+   SKY130, and those of KLayout on random circuits. Open: comments of CDL with a meaning, and stacks of transistors that a layout divides in another way.
+2. **Find the devices in a layout:** read GDSII and OASIS, and recognise transistors, resistors, capacitors and their nets from the layers of a PDK. It needs an engine for shapes and rules for each PDK, which is most of the work.
+   Done: [`ohmic extract`](guide/lvs.md#layouts) ([design](../crates/ohmic-extract/DESIGN.md)) for SKY130, GF180MCU and IHP SG13G2, checked against Magic, KLayout, the netlists of the foundries, a routed
+   block and a whole chip. Open: devices that it [refuses](guide/lvs.md#layouts), such as those against static discharge, and a shorter list of differences in large circuits.
 
 A wrong "it matches" can cost a chip, so the proof comes first in each step: layouts with known mistakes, and the verdicts of the other tools on the same files. If in doubt, the answer is that they do not match. Checking the
 rules of a foundry for shapes (DRC) stays with KLayout and Magic.

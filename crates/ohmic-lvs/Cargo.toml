@@ -1,0 +1,23 @@
+[package]
+name = "ohmic-lvs"
+description = "Compares the netlist of a layout with that of its schematic (LVS)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+keywords.workspace = true
+categories.workspace = true
+readme = "README.md"
+
+[lints]
+workspace = true
+
+[dependencies]
+ohmic-base.workspace = true
+ohmic-circuit.workspace = true
+ohmic-syntax.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true

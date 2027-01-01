@@ -1,0 +1,240 @@
+# GF180MCU: what the layers of GlobalFoundries' 180 nm process mean.
+# The numbers and names are those of the open PDK, https://github.com/google/gf180mcu-pdk.
+
+unit 1
+
+# What the layers do not tell, as it is the same for a whole wafer.
+option mim      1f0 1f5 2f0
+option mimlevel m2m3 m3m4 m4m5 m5m6
+option highres  1k 2k 3k
+option topmetal 6k 9k 11k 30k
+
+layer comp     22/0 22/4
+layer dnwell   12/0
+layer nwell    21/0
+layer lvpwell  204/0
+layer dualgate 55/0
+layer v5xtor   112/1
+layer poly2    30/0 30/4
+layer nplus_d  32/0
+layer pplus_d  31/0
+layer sab      49/0
+layer esd      24/0
+layer nat      5/0
+layer resistor 62/0
+layer res_mk   110/5
+layer plfuse   125/5
+layer contact  33/0
+layer met1_d   34/0 34/4
+layer met1res  110/11
+layer via1     35/0
+layer met2_d   36/0 36/4
+layer met2res  110/12
+layer via2     38/0
+layer met3_d   42/0 42/4
+layer met3res  110/13
+layer via3     40/0
+layer met4_d   46/0 46/4
+layer met4res  110/14
+layer via4     41/0
+layer met5_d   81/0 81/4
+layer met5res  110/15
+layer via5     82/0
+layer mett_d   53/0 53/4
+layer mettres  110/16
+layer fusetop  75/0
+layer mos_cap  166/5
+layer diode_mk 115/5
+layer well_diode 153/51
+layer schottky 241/0
+layer lvs_bjt  118/5
+layer ldmos    226/0
+
+ignore 0/0 63/* 37/0 111/5 152/5 151/5 124/5 117/5 117/10 127/5 137/5 167/5 173/5 122/5 88/17 108/5 100/* 13/17 24/5
+ignore 119/5 123/5 128/17 11/* 80/5 86/17 34/3 36/3 42/3 46/3 81/3 53/3 34/5 36/5 42/5 46/5 81/5 53/5 116/5 183/0 184/0 185/0
+ignore 210/0 220/0 96/1 178/0 227/0 21/10 204/10 34/16 36/16 42/16 46/16 81/16 53/16 235/* 12/10
+
+let nplus = comp & nplus_d & !pplus_d
+let pplus = comp & pplus_d & !nplus_d
+let gate  = poly2 & comp & !res_mk
+# A deep n-well is the bulk of p-channel transistors where nothing cuts it.
+let nbulk = nwell | dnwell & !lvpwell
+let wellres = (nwell & !dnwell | lvpwell & dnwell & !nwell) & res_mk & !comp & !poly2
+
+wire pwell = !nbulk & !wellres
+wire dnw   = nbulk & !wellres
+wire deep  = dnwell
+wire nsd   = nplus & !nbulk & !poly2 & !res_mk
+wire psd   = pplus & nbulk & !poly2 & !res_mk
+wire ptap  = pplus & !nbulk & !poly2 & !res_mk
+wire ntap  = nplus & nbulk & !poly2 & !res_mk
+wire poly  = poly2 & !res_mk & !plfuse
+wire ct    = contact
+wire met1  = met1_d & !met1res
+wire v1    = via1
+wire met2  = met2_d & !met2res
+when mimlevel=none|m3m4|m4m5|m5m6 wire v2 = via2
+when mimlevel=m2m3 wire v2 = via2 & !fusetop
+wire met3  = met3_d & !met3res
+when mimlevel=none|m2m3|m4m5|m5m6 wire v3 = via3
+when mimlevel=m3m4 wire v3 = via3 & !fusetop
+wire met4  = met4_d & !met4res
+when mimlevel=none|m2m3|m3m4|m5m6 wire v4 = via4
+when mimlevel=m4m5 wire v4 = via4 & !fusetop
+wire met5  = met5_d & !met5res
+when mimlevel=none|m2m3|m3m4|m4m5 wire v5 = via5
+when mimlevel=m5m6 wire v5 = via5 & !fusetop
+wire top   = mett_d & !mettres
+wire plate = fusetop
+when mimlevel=m2m3 wire vcap = via2 & fusetop
+when mimlevel=m3m4 wire vcap = via3 & fusetop
+when mimlevel=m4m5 wire vcap = via4 & fusetop
+when mimlevel=m5m6 wire vcap = via5 & fusetop
+
+ground pwell VSUBS = !nbulk & !dnwell
+
+join pwell ptap
+join dnw ntap deep
+join ct nsd psd ptap ntap poly met1
+join v1 met1 met2
+join v2 met2 met3
+join v3 met3 met4
+join v4 met4 met5
+join v5 met5 top
+when mimlevel=m2m3 join vcap plate met3
+when mimlevel=m3m4 join vcap plate met4
+when mimlevel=m4m5 join vcap plate met5
+when mimlevel=m5m6 join vcap plate top
+# A tap drawn against a source needs metal to be connected to it, as in the LVS rules of the foundry.
+# Magic joins the two.
+
+label pwell 204/10
+label dnw  21/10
+label nsd  22/10
+label poly 30/10
+label met1 34/10
+label met2 36/10
+label met3 42/10
+label met4 46/10
+label met5 81/10
+label top  53/10
+
+let ngate = gate & nplus & !nbulk
+let pgate = gate & pplus & nbulk
+let plain = !ldmos & !mos_cap
+
+forbid gate & ldmos : transistors with an extended drain are not supported
+forbid gate & !ngate & !pgate & !mos_cap : polysilicon crosses diffusion, but the implants and wells here make no transistor
+when mim=none forbid fusetop : the process decides what a MIM capacitor is; give the option `mim` (1f0, 1f5 or 2f0) for its density and `mimlevel` (m2m3, m3m4, m4m5 or m5m6) for its metals
+when mimlevel=none forbid fusetop : the process decides between which metals a MIM capacitor lies; give the option `mimlevel` (m2m3, m3m4, m4m5 or m5m6)
+forbid poly2 & plfuse : fuses are not supported
+forbid comp & schottky : Schottky diodes are not supported
+forbid comp & lvs_bjt & (poly2 | !nplus & !pplus | nplus & !(dnwell & lvpwell) | pplus & !nwell) : the layers of this bipolar transistor make no known one
+
+device nfet_03v3 transistor = ngate & plain & !dualgate & !nat  pins edge:nsd poly edge:nsd pwell
+device nfet_05v0 transistor = ngate & plain & dualgate & v5xtor & !nat  pins edge:nsd poly edge:nsd pwell
+device nfet_06v0 transistor = ngate & plain & dualgate & !v5xtor & !nat  pins edge:nsd poly edge:nsd pwell
+device nfet_06v0_nvt transistor = ngate & plain & nat  pins edge:nsd poly edge:nsd pwell
+device pfet_03v3 transistor = pgate & plain & !dualgate  pins edge:psd poly edge:psd dnw
+device pfet_05v0 transistor = pgate & plain & dualgate & v5xtor  pins edge:psd poly edge:psd dnw
+device pfet_06v0 transistor = pgate & plain & dualgate & !v5xtor  pins edge:psd poly edge:psd dnw
+
+let nres = nplus_d & !pplus_d
+let pres = pplus_d & !nplus_d
+let rpoly = poly2 & res_mk
+when highres=none forbid rpoly & resistor : the process decides the resistance of this resistor; give the option `highres` (1k, 2k or 3k)
+forbid rpoly & !resistor & !nres & !pres : a resistor of polysilicon has no implant
+device npolyf_u resistor = rpoly & nres & sab & !resistor & !nbulk  pins edge:poly edge:poly pwell
+device npolyf_u resistor = rpoly & nres & sab & !resistor & nbulk  pins edge:poly edge:poly dnw
+device npolyf_s resistor = rpoly & nres & !sab & !resistor & !nbulk  pins edge:poly edge:poly pwell
+device npolyf_s resistor = rpoly & nres & !sab & !resistor & nbulk  pins edge:poly edge:poly dnw
+device ppolyf_u resistor = rpoly & pres & sab & !resistor & !nbulk  pins edge:poly edge:poly pwell
+device ppolyf_u resistor = rpoly & pres & sab & !resistor & nbulk  pins edge:poly edge:poly dnw
+device ppolyf_s resistor = rpoly & pres & !sab & !resistor & !nbulk  pins edge:poly edge:poly pwell
+device ppolyf_s resistor = rpoly & pres & !sab & !resistor & nbulk  pins edge:poly edge:poly dnw
+
+let dres = comp & res_mk & !poly2
+forbid dres & !nplus & !pplus : a resistor of diffusion has no implant
+forbid dres & (nplus & nbulk | pplus & !nbulk) : a resistor of diffusion lies in a well of its own kind
+device nplus_u resistor = dres & nplus & sab & !nbulk  pins edge:nsd edge:nsd pwell
+device nplus_s resistor = dres & nplus & !sab & !nbulk  pins edge:nsd edge:nsd pwell
+device pplus_u resistor = dres & pplus & sab & nbulk  pins edge:psd edge:psd dnw
+device pplus_s resistor = dres & pplus & !sab & nbulk  pins edge:psd edge:psd dnw
+device rm1 resistor = met1_d & met1res  pins edge:met1 edge:met1
+device rm2 resistor = met2_d & met2res  pins edge:met2 edge:met2
+device rm3 resistor = met3_d & met3res  pins edge:met3 edge:met3
+forbid met4_d & met4res | met5_d & met5res : resistors of the fourth and fifth metal are not supported
+when topmetal=none forbid mett_d & mettres : the process decides the thickness of this metal; give the option `topmetal` (6k, 9k, 11k or 30k)
+when topmetal=6k device tm6k resistor = mett_d & mettres  pins edge:top edge:top
+when topmetal=9k device tm9k resistor = mett_d & mettres  pins edge:top edge:top
+when topmetal=11k device tm11k resistor = mett_d & mettres  pins edge:top edge:top
+when topmetal=30k device tm30k resistor = mett_d & mettres  pins edge:top edge:top
+
+let hres = rpoly & resistor
+when highres=1k device ppolyf_u_1k resistor = hres & !dualgate & !nbulk  pins edge:poly edge:poly pwell
+when highres=1k device ppolyf_u_1k resistor = hres & !dualgate & nbulk  pins edge:poly edge:poly dnw
+when highres=1k device ppolyf_u_1k_6p0 resistor = hres & dualgate & !nbulk  pins edge:poly edge:poly pwell
+when highres=1k device ppolyf_u_1k_6p0 resistor = hres & dualgate & nbulk  pins edge:poly edge:poly dnw
+when highres=2k device ppolyf_u_2k resistor = hres & !dualgate & !nbulk  pins edge:poly edge:poly pwell
+when highres=2k device ppolyf_u_2k resistor = hres & !dualgate & nbulk  pins edge:poly edge:poly dnw
+when highres=2k device ppolyf_u_2k_6p0 resistor = hres & dualgate & !nbulk  pins edge:poly edge:poly pwell
+when highres=2k device ppolyf_u_2k_6p0 resistor = hres & dualgate & nbulk  pins edge:poly edge:poly dnw
+when highres=3k device ppolyf_u_3k resistor = hres & !dualgate & !nbulk  pins edge:poly edge:poly pwell
+when highres=3k device ppolyf_u_3k resistor = hres & !dualgate & nbulk  pins edge:poly edge:poly dnw
+when highres=3k device ppolyf_u_3k_6p0 resistor = hres & dualgate & !nbulk  pins edge:poly edge:poly pwell
+when highres=3k device ppolyf_u_3k_6p0 resistor = hres & dualgate & nbulk  pins edge:poly edge:poly dnw
+device nwell resistor = wellres & nwell  pins edge:dnw edge:dnw net:VSUBS
+device pwell resistor = wellres & !nwell  pins edge:pwell edge:pwell deep
+
+# The gate and what lies beside it. In the last ones that is a tap of the well.
+let cap = gate & mos_cap
+device cap_nmos_03v3 capacitor = cap & nplus & !nbulk & !dualgate  pins poly edge:nsd
+device cap_pmos_03v3 capacitor = cap & pplus & nbulk & !dualgate  pins poly edge:psd
+device cap_nmos_03v3_b capacitor = cap & nplus & nbulk & !dualgate  pins poly edge:ntap
+device cap_pmos_03v3_b capacitor = cap & pplus & !nbulk & !dualgate  pins poly edge:ptap
+device cap_nmos_06v0 capacitor = cap & nplus & !nbulk & dualgate  pins poly edge:nsd
+device cap_pmos_06v0 capacitor = cap & pplus & nbulk & dualgate  pins poly edge:psd
+device cap_nmos_06v0_b capacitor = cap & nplus & nbulk & dualgate  pins poly edge:ntap
+device cap_pmos_06v0_b capacitor = cap & pplus & !nbulk & dualgate  pins poly edge:ptap
+when mimlevel=m2m3 when mim=1f0 device cap_mim_1f0_m2m3_noshield capacitor = fusetop  pins plate met2
+when mimlevel=m2m3 when mim=1f5 device cap_mim_1f5_m2m3_noshield capacitor = fusetop  pins plate met2
+when mimlevel=m2m3 when mim=2f0 device cap_mim_2f0_m2m3_noshield capacitor = fusetop  pins plate met2
+when mimlevel=m3m4 when mim=1f0 device cap_mim_1f0_m3m4_noshield capacitor = fusetop  pins plate met3
+when mimlevel=m3m4 when mim=1f5 device cap_mim_1f5_m3m4_noshield capacitor = fusetop  pins plate met3
+when mimlevel=m3m4 when mim=2f0 device cap_mim_2f0_m3m4_noshield capacitor = fusetop  pins plate met3
+when mimlevel=m4m5 when mim=1f0 device cap_mim_1f0_m4m5_noshield capacitor = fusetop  pins plate met4
+when mimlevel=m4m5 when mim=1f5 device cap_mim_1f5_m4m5_noshield capacitor = fusetop  pins plate met4
+when mimlevel=m4m5 when mim=2f0 device cap_mim_2f0_m4m5_noshield capacitor = fusetop  pins plate met4
+when mimlevel=m5m6 when mim=1f0 device cap_mim_1f0_m5m6_noshield capacitor = fusetop  pins plate met5
+when mimlevel=m5m6 when mim=1f5 device cap_mim_1f5_m5m6_noshield capacitor = fusetop  pins plate met5
+when mimlevel=m5m6 when mim=2f0 device cap_mim_2f0_m5m6_noshield capacitor = fusetop  pins plate met5
+
+# Anode, cathode.
+let ndiode = nplus & !nbulk & !poly2 & diode_mk
+let pdiode = pplus & nbulk & !poly2 & diode_mk
+let wdiode = nwell & !dnwell & well_diode
+device diode_nd2ps_03v3 diode = ndiode & !dualgate  pins pwell nsd  sizes area pj=perimeter
+device diode_pd2nw_03v3 diode = pdiode & !dualgate  pins psd dnw  sizes area pj=perimeter
+device diode_nw2pw_03v3 diode = wdiode & !dualgate  pins net:VSUBS dnw  sizes area pj=perimeter
+device diode_nd2ps_06v0 diode = ndiode & dualgate  pins pwell nsd  sizes area pj=perimeter
+device diode_pd2nw_06v0 diode = pdiode & dualgate  pins psd dnw  sizes area pj=perimeter
+device diode_nw2pw_06v0 diode = wdiode & dualgate  pins net:VSUBS dnw  sizes area pj=perimeter
+# The deep n-well against the p-well in it if there is one, and against the substrate if not.
+device diode_dnw2pw diode = dnwell & well_diode  pins pwell deep
+    if count:pwell>=1  sizes area=area:pwell pj=perimeter:pwell
+device diode_dnw2ps diode = dnwell & well_diode  pins net:VSUBS deep
+    if count:pwell<1  sizes area pj=perimeter
+
+# Collector, base, emitter; the emitter tells the size.
+let npn = nplus & lvs_bjt & dnwell & lvpwell & !poly2
+let pnp = pplus & lvs_bjt & nwell & !poly2
+device npn_10p00x10p00 bipolar = npn  pins deep pwell nsd net:VSUBS  if area>=98p area<102p
+device npn_05p00x05p00 bipolar = npn  pins deep pwell nsd net:VSUBS  if area>=24.5p area<25.5p
+device npn_00p54x16p00 bipolar = npn  pins deep pwell nsd net:VSUBS  if area>=8.467p area<8.813p
+device npn_00p54x08p00 bipolar = npn  pins deep pwell nsd net:VSUBS  if area>=4.234p area<4.406p
+device npn_00p54x04p00 bipolar = npn  pins deep pwell nsd net:VSUBS  if area>=2.117p area<2.203p
+device npn_00p54x02p00 bipolar = npn  pins deep pwell nsd net:VSUBS  if area>=1.058p area<1.102p
+device pnp_10p00x10p00 bipolar = pnp  pins net:VSUBS dnw psd  if area>=98p area<102p
+device pnp_05p00x05p00 bipolar = pnp  pins net:VSUBS dnw psd  if area>=24.5p area<25.5p
+device pnp_10p00x00p42 bipolar = pnp  pins net:VSUBS dnw psd  if area>=4.116p area<4.284p
+device pnp_05p00x00p42 bipolar = pnp  pins net:VSUBS dnw psd  if area>=2.058p area<2.142p

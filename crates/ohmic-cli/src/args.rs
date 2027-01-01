@@ -16,7 +16,8 @@ pub(crate) struct Cli {
 }
 
 const EXIT_CODES: &str = "Exit codes: 0 success, 1 simulation failure, 2 usage or netlist error, \
-                          3 a limit of a specification is missed or a device exceeds its ratings, 130 interrupted.";
+                          3 a limit of a specification is missed, a device exceeds its ratings or \
+                          two files differ, 130 interrupted.";
 
 #[derive(Debug, Subcommand)]
 pub(crate) enum Command {
@@ -36,6 +37,10 @@ pub(crate) enum Command {
     Characterize(crate::liberty::CharacterizeArgs),
     /// Compare a Liberty file with another one, table by table.
     CompareLib(crate::compare_lib::CompareArgs),
+    /// Compare a layout, or the netlist of one, with its schematic (LVS).
+    Lvs(crate::lvs::LvsArgs),
+    /// Find the devices and wires in a layout (GDSII, OASIS) and write their netlist.
+    Extract(crate::extract::ExtractArgs),
     /// Write and simulate a netlist in the terminal interface.
     Tui {
         /// Netlist to open. Without one, or if there is no such file, a new

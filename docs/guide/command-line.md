@@ -9,6 +9,8 @@
 | `ohmic verify <specification>` | Checks [limits over corners, values and random samples](specifications.md), and tells the yield |
 | `ohmic optimize <specification>` | [Finds values of parts](optimization.md) that keep the limits of a specification |
 | `ohmic characterize <file>` | Simulates [logic cells](characterization.md) and writes a Liberty file |
+| `ohmic lvs <layout> <schematic>` | Compares a layout in GDSII or OASIS, or the netlist of one, with its [schematic](lvs.md) |
+| `ohmic extract <layout>` | Finds the devices and wires in a [layout in GDSII or OASIS](lvs.md#layouts) and writes their netlist |
 | `ohmic compare-lib <new> <reference>` | Compares two Liberty files [table by table](characterization.md#options) |
 | `ohmic tui [deck]` | Writes and simulates a netlist in the [terminal interface](terminal-interface.md). Without a deck, or if there is no such file, it starts a new one |
 | `ohmic plot <raw file>` | Opens a raw file of Ohmic or ngspice in the interface |
@@ -169,7 +171,7 @@ code is 1.
 | 0 | Success |
 | 1 | An analysis or a command of a script failed, a [test bench](systemverilog.md#assertions-and-messages) found an error, results could not be written, or `--strict` met a warning while running |
 | 2 | Wrong options, or errors in the netlist (with `--strict` also warnings) |
-| 3 | `ohmic run`: a device uses more of a [rating](losses.md#ratings) than `.ratings` allows. `ohmic verify`: a [limit](specifications.md#options-of-the-command) is missed, or it is not clear whether the yield is high enough. `ohmic optimize`: no values were found that keep [every limit](optimization.md#options-of-the-command). `ohmic compare-lib`: the files differ |
+| 3 | `ohmic run`: a device uses more of a [rating](losses.md#ratings) than `.ratings` allows. `ohmic verify`: a [limit](specifications.md#options-of-the-command) is missed, or it is not clear whether the yield is high enough. `ohmic optimize`: no values were found that keep [every limit](optimization.md#options-of-the-command). `ohmic compare-lib`: the files differ. `ohmic lvs`: the layout is not the circuit of the [schematic](lvs.md) |
 | 130 | Interrupted |
 
 `quit` in a script can set any other code.

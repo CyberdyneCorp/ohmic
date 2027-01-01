@@ -1,0 +1,425 @@
+//! What the comparison has to know about devices, from a file or built in.
+
+use ohmic_base::{Diagnostic, Dialect, SourceId, Span};
+use ohmic_syntax::settings::{assignments, command_of, number, refuse, share, single};
+use ohmic_syntax::{Arg, Command, Value, Word, split_cards};
+
+use crate::Side;
+use crate::code::BAD_RULE;
+use crate::kind::Kind;
+
+/// Sizes may differ by this share unless a rule says otherwise.
+const TOLERANCE: f64 = 0.01;
+
+/// What a statement `.device` says. What it leaves open stays as it is.
+#[derive(Clone, Debug, Default)]
+struct DeviceRule {
+    names: Vec<String>,
+    kind: Option<Kind>,
+    swap: Option<bool>,
+    parallel: Option<bool>,
+    series: Option<bool>,
+    compare: Option<Vec<String>>,
+    ignore: Vec<String>,
+}
+
+/// `.tolerance`: how far sizes may be apart, for all devices or some.
+#[derive(Clone, Debug)]
+struct ToleranceRule {
+    names: Vec<String>,
+    shares: Vec<(String, f64)>,
+}
+
+/// How devices of one class are compared.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Traits {
+    pub(crate) kind: Kind,
+    pub(crate) swap: bool,
+    pub(crate) parallel: bool,
+    pub(crate) series: bool,
+    compare: Option<Vec<String>>,
+    ignore: Vec<String>,
+    tolerances: Vec<(String, f64)>,
+}
+
+impl Traits {
+    fn new(kind: Kind) -> Self {
+        Self {
+            kind,
+            swap: kind.swaps(),
+            parallel: true,
+            series: kind.joins_series(),
+            compare: None,
+            ignore: Vec::new(),
+            tolerances: Vec::new(),
+        }
+    }
+
+    /// The pins that can be exchanged.
+    pub(crate) fn swapped(&self) -> Option<[usize; 2]> {
+        self.kind.pair().filter(|_| self.swap)
+    }
+
+    /// Whether a size counts.
+    pub(crate) fn compares(&self, size: &str) -> bool {
+        let is_named = |names: &[String]| names.iter().any(|name| name == size);
+        !is_named(&self.ignore)
+            && self.compare.as_deref().map_or_else(|| self.kind.compares(size), is_named)
+    }
+
+    /// How far apart a size may be, as a share of the larger one.
+    pub(crate) fn tolerance(&self, size: &str) -> f64 {
+        let found = self.tolerances.iter().rev().find(|(name, _)| name == size);
+        found.map_or(TOLERANCE, |(_, share)| *share)
+    }
+}
+
+/// The rules of a comparison. [`Rules::default`] has those for the elements of SPICE and for
+/// devices of the open PDKs; [`read`](Self::read) adds others.
+#[derive(Clone, Debug, Default)]
+pub struct Rules {
+    devices: Vec<DeviceRule>,
+    tolerances: Vec<ToleranceRule>,
+    /// Names in the layout, and what the schematic calls the same.
+    equal: Vec<(String, String)>,
+    /// Classes to leave out, on one side or on both.
+    left_out: Vec<(Option<Side>, String)>,
+    /// What to multiply lengths by.
+    scales: [Option<f64>; 2],
+}
+
+/// Devices of the open PDKs that are subcircuits there. The transistors, resistors, diodes and
+/// capacitors of SKY130 are those that its rules for Netgen name.
+const BUILT_IN: [(Kind, bool, &[&str]); 11] = [
+    // The drain of these is not like their source, which must win over the patterns below.
+    (Kind::Transistor, false, &["sky130_fd_pr__?fet_20v0*", "sky130_fd_pr__?fet_g5v0d16v0"]),
+    (
+        Kind::Transistor,
+        true,
+        &[
+            "sky130_fd_pr__?fet_01v8*",
+            "sky130_fd_pr__?fet_g5v0d10v5",
+            "sky130_fd_pr__nfet_0?v?_nvt",
+            "sky130_fd_pr__special_?fet_*",
+            "sky130_fd_pr__esd_?fet_g5v0d10v5",
+        ],
+    ),
+    // GF180MCU, without those whose drain has a resistor of its own.
+    (Kind::Transistor, true, &["?fet_03v3", "?fet_05v0", "?fet_06v0", "nfet_06v0_nvt"]),
+    // IHP SG13G2.
+    (Kind::Transistor, true, &["sg13_?v_?mos"]),
+    (Kind::Resistor, true, &["rsil", "rppd", "rhigh"]),
+    (Kind::Capacitor, false, &["cap_cmim"]),
+    (Kind::Resistor, true, &["sky130_fd_pr__res_*"]),
+    (Kind::Diode, false, &["sky130_fd_pr__diode_*"]),
+    (Kind::Capacitor, false, &["sky130_fd_pr__cap_mim_*"]),
+    (Kind::Bipolar, false, &["sky130_fd_pr__?np_*", "sky130_fd_pr__rf_?np_*"]),
+    (Kind::Cell, false, &["sky130_fd_pr__cap_v*", "sky130_fd_pr__ind_*"]),
+];
+
+/// Whether a name fits a pattern in which `*` stands for any text and `?` for one letter.
+fn fits(pattern: &str, name: &str) -> bool {
+    let (pattern, name) = (pattern.as_bytes(), name.as_bytes());
+    let (mut p, mut n) = (0, 0);
+    // Where the last `*` was, and how much of the name it has taken.
+    let mut star = None;
+    while n < name.len() {
+        if pattern.get(p) == Some(&b'*') {
+            star = Some((p, n));
+            p += 1;
+        } else if pattern.get(p).is_some_and(|&letter| letter == b'?' || letter == name[n]) {
+            (p, n) = (p + 1, n + 1);
+        } else if let Some((at, taken)) = star {
+            star = Some((at, taken + 1));
+            (p, n) = (at + 1, taken + 1);
+        } else {
+            return false;
+        }
+    }
+    pattern[p..].iter().all(|&letter| letter == b'*')
+}
+
+fn any_fits(patterns: &[String], name: &str) -> bool {
+    patterns.iter().any(|pattern| fits(pattern, name))
+}
+
+impl Rules {
+    /// What a device is. `kind` is what the letter of an element says, which a rule can
+    /// change. `None` means that nobody knows.
+    pub(crate) fn traits(&self, name: &str, kind: Option<Kind>) -> Option<Traits> {
+        let own = self.devices.iter().filter(|rule| any_fits(&rule.names, name));
+        let built_in = BUILT_IN.iter().find(|rule| rule.2.iter().any(|known| fits(known, name)));
+        let named = own.clone().filter_map(|rule| rule.kind).next_back();
+        let mut traits = match (named, kind, built_in) {
+            (Some(kind), _, _) => Traits::new(kind),
+            (None, None, Some((kind, swap, _))) => Traits { swap: *swap, ..Traits::new(*kind) },
+            (None, Some(kind), Some((known, swap, _))) if kind == *known => {
+                Traits { swap: *swap, ..Traits::new(kind) }
+            }
+            (None, Some(kind), _) => Traits::new(kind),
+            (None, None, None) => return None,
+        };
+        for rule in own {
+            traits.swap = rule.swap.unwrap_or(traits.swap);
+            traits.parallel = rule.parallel.unwrap_or(traits.parallel);
+            traits.series = rule.series.unwrap_or(traits.series);
+            traits.compare = rule.compare.clone().or(traits.compare);
+            traits.ignore.extend(rule.ignore.iter().cloned());
+        }
+        for rule in &self.tolerances {
+            if rule.names.is_empty() || any_fits(&rule.names, name) {
+                traits.tolerances.extend(rule.shares.iter().cloned());
+            }
+        }
+        Some(traits)
+    }
+
+    /// What the schematic calls a device or cell of one side.
+    pub(crate) fn common_name<'a>(&'a self, side: Side, name: &'a str) -> &'a str {
+        let renamed = |(own, _): &&(String, String)| side == Side::Layout && own == name;
+        self.equal.iter().rev().find(renamed).map_or(name, |(_, other)| other)
+    }
+
+    pub(crate) fn leaves_out(&self, side: Side, name: &str) -> bool {
+        let fits = |(only, pattern): &(Option<Side>, String)| {
+            only.is_none_or(|only| only == side) && fits(pattern, name)
+        };
+        self.left_out.iter().any(fits)
+    }
+
+    pub(crate) const fn scale(&self, side: Side) -> Option<f64> {
+        self.scales[side as usize]
+    }
+
+    /// Adds the statements of a file. The last one that fits a device wins. The errors point
+    /// into `text`, whose number is `source`.
+    pub fn read(&mut self, source: SourceId, text: &str) -> Vec<Diagnostic> {
+        let cards = split_cards(source, text, false, Dialect::Ngspice);
+        let mut problems = cards.diagnostics;
+        for card in &cards.cards {
+            let (command, found) = command_of(card);
+            let is_understood = found.is_empty();
+            problems.extend(found);
+            let read = match &command {
+                Some(command) => self.statement(command),
+                None if is_understood => refuse("rules are statements with a dot", card.whole()),
+                None => Ok(()),
+            };
+            problems.extend(read.err().map(|error| Diagnostic { code: BAD_RULE, ..error }));
+        }
+        problems
+    }
+
+    fn statement(&mut self, command: &Command) -> Result<(), Diagnostic> {
+        let span = command.name.span;
+        let split = command.args.iter().position(|arg| matches!(arg, Arg::Assign(..)));
+        let (names, settings) = command.args.split_at(split.unwrap_or(command.args.len()));
+        let names = names.iter().map(name).collect::<Result<Vec<_>, _>>()?;
+        let settings = assignments(settings)?;
+        let is_bare = settings.is_empty();
+        match command.name.text.as_str() {
+            "device" if !names.is_empty() => {
+                self.devices.push(device_rule(names, &settings)?);
+            }
+            "tolerance" if !is_bare => {
+                let shares = settings.iter().map(|(size, values)| {
+                    let word = single(size, values)?;
+                    Ok((size.text.clone(), tolerance(word)?))
+                });
+                let shares = shares.collect::<Result<_, Diagnostic>>()?;
+                self.tolerances.push(ToleranceRule { names, shares });
+            }
+            "equal" if is_bare => {
+                let Ok([layout, schematic]) = <[String; 2]>::try_from(names) else {
+                    return refuse(
+                        "`.equal` needs the names in the layout and in the schematic",
+                        span,
+                    );
+                };
+                self.equal.push((layout, schematic));
+            }
+            "leave_out" if is_bare && !names.is_empty() => {
+                self.left_out.extend(names.into_iter().map(|name| (None, name)));
+            }
+            "leave_out" if names.is_empty() && !is_bare => {
+                for (side, values) in settings {
+                    let side = side_of(side)?;
+                    for value in values {
+                        let name = ohmic_syntax::settings::word(value)?.text.clone();
+                        self.left_out.push((Some(side), name));
+                    }
+                }
+            }
+            "scale" if names.is_empty() && !is_bare => {
+                for (side, values) in settings {
+                    let word = single(side, values)?;
+                    let value = number(word)?;
+                    if value <= 0.0 {
+                        return refuse("a scale must be positive", word.span);
+                    }
+                    self.scales[side_of(side)? as usize] = Some(value);
+                }
+            }
+            "device" | "tolerance" | "equal" | "leave_out" | "scale" => {
+                return refuse(format!("`.{}` is incomplete", command.name.text), span);
+            }
+            other => {
+                let message = format!(
+                    "`.{other}` is no rule; there are `.device`, `.tolerance`, `.equal`, \
+                     `.leave_out` and `.scale`"
+                );
+                return refuse(message, span);
+            }
+        }
+        Ok(())
+    }
+}
+
+fn name(arg: &Arg) -> Result<String, Diagnostic> {
+    match arg {
+        Arg::Value(Value::Word(word)) => Ok(word.text.clone()),
+        Arg::Value(Value::Text(text, _)) => Ok(text.to_lowercase()),
+        other => refuse("a name is needed here", other.span()),
+    }
+}
+
+fn side_of(word: &Word) -> Result<Side, Diagnostic> {
+    match word.text.as_str() {
+        "layout" => Ok(Side::Layout),
+        "schematic" => Ok(Side::Schematic),
+        _ => refuse("expected `layout=` or `schematic=`", word.span),
+    }
+}
+
+fn tolerance(word: &Word) -> Result<f64, Diagnostic> {
+    let value = match share(word) {
+        Some(share) => share,
+        None => number(word)?,
+    };
+    if (0.0..1.0).contains(&value) {
+        Ok(value)
+    } else {
+        refuse("a tolerance is a share from 0 to 1, or a percentage below 100 %", word.span)
+    }
+}
+
+fn device_rule(
+    names: Vec<String>,
+    settings: &[(&Word, &[Value])],
+) -> Result<DeviceRule, Diagnostic> {
+    let mut rule = DeviceRule { names, ..DeviceRule::default() };
+    let list = |values: &[Value]| -> Result<Vec<String>, Diagnostic> {
+        values.iter().map(|value| Ok(ohmic_syntax::settings::word(value)?.text.clone())).collect()
+    };
+    for (key, values) in settings {
+        match key.text.as_str() {
+            "kind" => {
+                let word = single(key, values)?;
+                let Some(kind) = Kind::of_name(&word.text) else {
+                    let message = "a kind is `transistor`, `resistor`, `capacitor`, `inductor`, \
+                                   `diode`, `bipolar` or `cell`";
+                    return refuse(message, word.span);
+                };
+                rule.kind = Some(kind);
+            }
+            "swap" => rule.swap = Some(switch(single(key, values)?)?),
+            "parallel" => rule.parallel = Some(switch(single(key, values)?)?),
+            "series" => rule.series = Some(switch(single(key, values)?)?),
+            "compare" => rule.compare = Some(list(values)?),
+            "ignore" => rule.ignore = list(values)?,
+            _ => {
+                let message =
+                    "expected `kind`, `swap`, `parallel`, `series`, `compare` or `ignore`";
+                return refuse(message, key.span);
+            }
+        }
+    }
+    Ok(rule)
+}
+
+fn switch(word: &Word) -> Result<bool, Diagnostic> {
+    match word.text.as_str() {
+        "yes" => Ok(true),
+        "no" => Ok(false),
+        _ => refuse("expected `yes` or `no`", word.span),
+    }
+}
+
+/// The start of a text, for messages about all of it.
+pub(crate) const fn start_of(source: SourceId) -> Span {
+    Span::new(source, 0, 0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rules(text: &str) -> Rules {
+        let mut rules = Rules::default();
+        assert_eq!(rules.read(SourceId(0), text), []);
+        rules
+    }
+
+    #[test]
+    fn patterns_stand_for_names() {
+        for (pattern, name, expected) in [
+            ("nfet", "nfet", true),
+            ("nfet", "nfet2", false),
+            ("?fet*", "pfet_01v8", true),
+            ("*", "", true),
+            ("a*b*c", "aXbYbZc", true),
+            ("a*b", "abc", false),
+            ("?", "", false),
+        ] {
+            assert_eq!(fits(pattern, name), expected, "{pattern} {name}");
+        }
+    }
+
+    #[test]
+    fn built_in_devices_know_their_pins() {
+        let rules = Rules::default();
+        let swap = |name: &str| rules.traits(name, None).map(|traits| traits.swap);
+        assert_eq!(swap("sky130_fd_pr__nfet_01v8_lvt"), Some(true));
+        assert_eq!(swap("sky130_fd_pr__nfet_03v3_nvt"), Some(true));
+        // The drain of these is extended.
+        assert_eq!(swap("sky130_fd_pr__pfet_g5v0d16v0"), Some(false));
+        assert_eq!(swap("sky130_fd_pr__nfet_20v0_zvt"), Some(false));
+        assert_eq!(swap("sg13_lv_nmos"), Some(true));
+        assert_eq!(swap("sram_1k"), None);
+    }
+
+    #[test]
+    fn the_last_statement_wins() {
+        let rules = rules(
+            "* comment\n.device *fet kind=transistor compare=w,l,nf\n.device nfet series=yes ignore=nf\n\
+             .tolerance w=2%\n.tolerance nfet w=0 l=0.05\n",
+        );
+        let traits = rules.traits("nfet", None).unwrap();
+        assert!(traits.series && traits.swap && !traits.compares("nf") && traits.compares("w"));
+        assert_eq!((traits.tolerance("w"), traits.tolerance("l")), (0.0, 0.05));
+        let traits = rules.traits("pfet", None).unwrap();
+        assert!(!traits.series && traits.compares("nf"));
+        assert_eq!((traits.tolerance("w"), traits.tolerance("l")), (0.02, 0.01));
+    }
+
+    #[test]
+    fn mistakes_have_a_place() {
+        for (text, part) in [
+            (".device", "incomplete"),
+            (".device a kind=fet", "a kind is"),
+            (".device a colour=red", "expected `kind`"),
+            (".device a swap=maybe", "`yes` or `no`"),
+            (".tolerance nfet", "incomplete"),
+            (".tolerance w=120%", "below 100 %"),
+            (".equal a", "needs the names"),
+            (".leave_out both=c", "`layout=`"),
+            (".scale layout=0", "positive"),
+            (".permute a", "is no rule"),
+            ("R1 a b 1k", "with a dot"),
+        ] {
+            let found = Rules::default().read(SourceId(0), text);
+            assert_eq!(found.len(), 1, "{text}");
+            assert!(found[0].message.contains(part), "{text}: {}", found[0].message);
+        }
+    }
+}
