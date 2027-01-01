@@ -164,6 +164,7 @@ def check(number, options, kits, runner):
     devices = case.write(folder / "schematic.spice", "x")
     result = {"case": number, "process": case.process, "circuit": case.top, **case.about}
     result["ohmic"] = runner.check_ohmic(folder, case.process, layout, devices, case.top)
+    result["ohmic_warns"] = "warning" in (folder / "ohmic.log").read_text(errors="replace")
     if not options.only_ohmic:
         elements = case.write(folder / "elements.spice", "m")
         result["netgen"] = runner.check_netgen(folder, kit, layout, devices, case.top)
