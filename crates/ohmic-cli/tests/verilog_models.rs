@@ -92,3 +92,37 @@ fn the_guide_shows_what_its_example_gives() {
     let (code, stdout, stderr) = ohmic("run", "va_guide", [&model, &deck]);
     assert_eq!((code, stdout.trim_end(), stderr.as_str()), (0, output.trim_end(), ""));
 }
+
+/// The source of the compiled model takes its place, so nothing of the script is missing.
+#[test]
+fn a_script_that_only_loads_a_model_passes_strictly_in_every_command() {
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("only-osdi");
+    std::fs::create_dir_all(&folder).unwrap();
+    let model = "`include \"disciplines.vams\"\nmodule part(p, n);\ninout p, n;\n\
+                 electrical p, n;\nanalog I(p, n) <+ V(p, n) / 50;\nendmodule\n";
+    std::fs::write(folder.join("part.va"), model).unwrap();
+    let specification = ".netlist a.cir\n.limit i max=0\n.minimize i\n.variable v1 min=1 max=2\n";
+    std::fs::write(folder.join("a.spec"), specification).unwrap();
+    for (script, strict) in [("", 0), ("\nop", 2)] {
+        let deck = format!(
+            "t\n.param x=1\nV1 a 0 1\n.model m part\nN1 a 0 m\n.op\n.meas op i find i(v1)\n\
+             .control\npre_osdi part.osdi{script}\n.endc\n.end\n"
+        );
+        std::fs::write(folder.join("a.cir"), deck).unwrap();
+        for args in [
+            &["sweep", "a.cir", "--param", "x=1,2"][..],
+            &["verify", "a.spec"],
+            &["rank", "a.spec"],
+            &["faults", "a.spec"],
+            &["optimize", "a.spec"],
+        ] {
+            let mut command = Command::new(env!("CARGO_BIN_EXE_ohmic"));
+            let ran = command.current_dir(&folder).args(args).arg("--strict").output().unwrap();
+            let messages = String::from_utf8_lossy(&ran.stderr);
+            assert_eq!(messages.contains("W0101"), strict == 2, "{args:?}: {messages}");
+            if strict == 2 || args[0] != "faults" {
+                assert_eq!(ran.status.code(), Some(strict), "{args:?}: {messages}");
+            }
+        }
+    }
+}
