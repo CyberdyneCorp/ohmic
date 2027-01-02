@@ -116,6 +116,16 @@ fn other_names_of_a_file_are_recognised() {
     }
 }
 
+/// A kit is often started with no settings at all, and results can go nowhere.
+#[cfg(unix)]
+#[test]
+fn a_device_is_read_and_written() {
+    let folder = folder("device", NETLIST);
+    let args = ["run", "a.cir", "--spiceinit", "/dev/null", "-f", "csv", "-o", "/dev/null"];
+    let (code, messages) = ohmic(&folder, &args);
+    assert_eq!(code, 0, "{messages}");
+}
+
 #[test]
 fn a_script_keeps_what_was_read_but_may_write_its_own_files_again() {
     let netlist = |script: &str| format!("{NETLIST}.control\n{script}\n.endc\n.end\n");

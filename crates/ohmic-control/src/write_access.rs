@@ -84,9 +84,12 @@ fn target(path: &Path) -> std::io::Result<PathBuf> {
 }
 
 /// Whether the path leads to one of these files, by whatever name. A hard link is such a name on
-/// Unix; other systems do not tell.
+/// Unix; other systems do not tell. Devices such as `/dev/null` do not count, as they keep nothing.
 #[must_use]
 pub fn is_one_of(path: &Path, files: &[PathBuf]) -> bool {
+    if !path.is_file() {
+        return false;
+    }
     identity(path)
         .is_ok_and(|own| files.iter().any(|file| identity(file).is_ok_and(|other| other == own)))
 }
