@@ -180,7 +180,7 @@ impl Design {
             self.look_at(ready[1].len().div_ceil(PAIRS))?;
             for (at, (_, other)) in ready[1].iter().enumerate() {
                 if self.is_like(own, other) {
-                    self.look_at(own.circuit.devices.len())?;
+                    self.look_at(own.circuit.devices.len() + other.circuit.devices.len())?;
                     if is_same(own, other) {
                         fits.push(at);
                     }

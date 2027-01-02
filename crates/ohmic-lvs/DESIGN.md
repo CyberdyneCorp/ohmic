@@ -26,12 +26,16 @@ Mistakes here could make a wrong "yes", so the argument matters:
    each call. A device with an end at a pin of the cell, another pin inside and a kind that can be in series keeps the cell open: its callers get its content. All that is left has a net inside, which belongs to one call, or can
    never be joined.
 3. **So the flat circuit after step 3 is the sum of the cells after step 3**, with the circuit around them, in which lifted devices are joined as they would be flat.
+   The order of nets differs, so joining must not depend on it: a ring in series closes to one device with both ends at one net, whichever net of it comes first.
 4. **Cells of one name are compared** by the steps 4 and 5, with their pins tied by name. Those that fit become a *box*, a class of device of its own. Cells stand for each other only if each of one side fits each of
    the other, as a tolerance is no equality: 1.00 fits 1.009 and 0.992, which do not fit each other.
 5. **The circuits with boxes are compared** in the same way. The partners of the boxes and those inside of them give partners for the flat circuits, which are therefore the same.
 
 Three more cautions make the flat comparison agree, and not only the truth: the search may make no wrong choice, sizes must be closer than their tolerance by 1e-10, as sums in another order are rounded in another way, and a pin
 with a dot in its name leaves it to the flat circuits, where it could be a net inside of a cell.
+
+A try has a budget of half the flat devices, and half of that for reading, as calls with many parameter values can make as many cells as there are calls. Pairs of cells whose sizes have sums that differ by more than the tolerance
+are not compared: each size of a matching pair is within this share of the larger one, and so are the sums.
 
 Pins that a rule names as exchangeable are groups of the class (`pins.rs`). All pins of a group have one label in the graph, and the proof wants a partner in the group for each of them.
 
