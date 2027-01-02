@@ -266,6 +266,10 @@ impl Simulator for Shown<'_> {
         warnings
     }
 
+    fn take_notes(&mut self) -> Vec<String> {
+        self.netlist.take_notes()
+    }
+
     fn take_failures(&mut self) -> Vec<String> {
         self.netlist.take_failures()
     }
@@ -342,5 +346,10 @@ impl Console for Output<'_> {
     fn warning(&mut self, message: &str) {
         self.flush();
         self.send(Event::Output(vec![format!("warning: {message}")]));
+    }
+
+    fn note(&mut self, message: &str) {
+        self.flush();
+        self.send(Event::Output(vec![format!("({message})")]));
     }
 }

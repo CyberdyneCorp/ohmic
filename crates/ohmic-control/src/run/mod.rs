@@ -185,6 +185,12 @@ impl<'a> Interpreter<'a> {
         }
     }
 
+    /// Takes what a circuit that was just loaded has to say and to give.
+    fn take_circuit(&mut self) {
+        self.take_constants();
+        self.warn_of_results();
+    }
+
     /// Runs a script. As in ngspice it goes on after a command that fails.
     pub fn run(&mut self, script: &Script) -> Report {
         let ending = match self.script(script) {
@@ -225,6 +231,12 @@ impl<'a> Interpreter<'a> {
     fn warn_of_results(&mut self) {
         for text in self.simulator.take_texts() {
             self.print(&format!("{text}\n"));
+        }
+        for note in self.simulator.take_notes() {
+            if !self.warned.contains(&note) {
+                self.console.note(&note);
+                self.warned.push(note);
+            }
         }
         for warning in self.simulator.take_warnings() {
             if !self.warned.contains(&warning) {

@@ -249,7 +249,20 @@ fn a_script_gets_the_models_of_a_kit() {
         folder.display()
     );
     let events = run_netlist("kit", &text);
+    // Without a script, it is among the messages.
+    let plain = format!(
+        "kit\nV1 a 0 1\n.model m part\nN1 a 0 m\n.osdi {}/part.osdi\n.op\n",
+        folder.display()
+    );
+    let noted = run_netlist("plain-kit", &plain);
+    // Also of a netlist that a script loads.
+    std::fs::write(folder.join("plain.cir"), &plain).unwrap();
+    let sourcing = format!("t\nR1 a 0 1\n.control\nsource {}/plain.cir\n.endc\n", folder.display());
+    let sourced = run_netlist("sourced-kit", &sourcing);
     std::fs::remove_dir_all(&folder).unwrap();
+    let is_note = |event: &Event| matches!(event, Event::Note(text) if text.contains("part.va"));
+    assert_eq!(noted.iter().filter(|event| is_note(event)).count(), 1, "{noted:?}");
+    assert!(printed(&sourced).iter().any(|line| line.contains("part.va")), "{sourced:?}");
     assert_eq!((troubles(&events), labels(&events)), (vec![], vec!["op"]));
     let printed = events.iter().find_map(|event| match event {
         Event::Output(lines) => Some(lines),

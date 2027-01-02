@@ -55,6 +55,7 @@ test("a correct netlist says what it asks for", () => {
   expect(report).toEqual({
     title: "t",
     diagnostics: [],
+    notes: [],
     runnable: true,
     analyses: [{ name: "op" }, { name: "tran" }],
     points: 1,

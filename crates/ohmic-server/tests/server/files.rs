@@ -135,6 +135,10 @@ fn sources_of_compiled_models_come_from_the_library() {
     };
     let body = json!({ "netlist": netlist("kit/osdi/part.osdi") });
     assert!((volts(&body) - 2.0).abs() < 1e-9);
+    // Which source was read is told, by its place in the library.
+    let note = json!(["the Verilog-A source `kit/verilog-a/part/part.va` gives the model `part`"]);
+    assert_eq!(check(&server, &netlist("kit/osdi/part.osdi"))["notes"], note);
+    assert_eq!(server.get(&server.done(&body)).json()["notes"], note);
     let files = json!({ "mine/verilog-a/part/part.va": source(3000) });
     for name in ["mine/part.osdi", "./mine/part.osdi"] {
         let body = json!({ "netlist": netlist(name), "files": files });

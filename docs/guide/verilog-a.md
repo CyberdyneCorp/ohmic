@@ -550,7 +550,7 @@ What can go wrong:
 
 - The models are known from the start, also if the command is the last one of the script, or inside an `if`. ngspice needs `pre_osdi` for that, as `osdi` comes too late for the netlist itself.
 - `.osdi` and `.pre_osdi` are statements of other programs; ngspice 47 itself knows only the commands.
-- The note with the file that was read comes from the commands of the program, and from `ohmic tui` if the netlist has a script, but not for a netlist that `source` loads. In Rust and Python it is in [`notes`](../library/python.md#compiled-models). The server and the page do not show it.
+- A note names the file that was read, also for a netlist that `source` loads. `ohmic tui` has it in the list of messages, or above what a script prints, and the page below the results. In the answers of the [server](server.md#requests), in Rust and in Python it is in [`notes`](../library/python.md#compiled-models).
 - A source is found only under the name of the compiled file. Where a kit gave it another name, use `.hdl`.
 - On the [server](server.md#what-a-netlist-may-do) and in the [browser](browser.md) the sources are looked for only among the files that a netlist may read there. Both refuse scripts, so write `.osdi` there.
 

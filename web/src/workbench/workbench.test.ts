@@ -31,7 +31,7 @@ const drawing: SchematicDocument = {
 };
 const divider = { kind: "netlist", netlist: { text: "Mine\nR1 a 0 5\n.op\n", files: {} } } as const;
 const fine: CheckReport = {
-  ...{ title: "", diagnostics: [], runnable: true, analyses: [], points: 1, signals: [], requested: [] },
+  ...{ title: "", diagnostics: [], notes: [], runnable: true, analyses: [], points: 1, signals: [], requested: [] },
 };
 
 /** What a drawing of the netlist gives. */

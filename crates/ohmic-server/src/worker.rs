@@ -43,7 +43,7 @@ fn run(store: &Store, job: &Arc<Job>) -> (State, Option<String>) {
         return (State::Failed, Some("the job has no netlist".to_owned()));
     };
     let compiled = request.compile(&store.limits, &job.cancel);
-    job.update(|record| record.messages = compiled.messages);
+    job.update(|record| (record.messages, record.notes) = (compiled.messages, compiled.notes));
     if let Some(end) = stopped(store, job) {
         return end;
     }

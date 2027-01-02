@@ -196,4 +196,8 @@ impl ohmic_control::Console for Output<'_> {
     fn warning(&mut self, message: &str) {
         self.console.warning(message);
     }
+
+    fn note(&mut self, message: &str) {
+        self.console.note(message);
+    }
 }

@@ -106,7 +106,7 @@ impl Request {
         };
         let (session, loaded) =
             Session::parse_in(PathBuf::from(NAME), self.text, &self.parameters, context);
-        let Loaded { mut diagnostics, sources, script, .. } = loaded;
+        let Loaded { mut diagnostics, sources, script, notes, .. } = loaded;
         if let Some((_, span)) = script.first() {
             let message = "`.control` scripts are not run by the server";
             let refusal = Diagnostic::error(SCRIPT_REFUSED, message, *span)
@@ -121,6 +121,7 @@ impl Request {
         Compiled {
             session: session.filter(|_| !invalid),
             messages: messages(&diagnostics, &sources),
+            notes,
         }
     }
 }
@@ -130,6 +131,8 @@ pub(crate) struct Compiled {
     /// Absent when there are errors.
     pub(crate) session: Option<Session>,
     pub(crate) messages: Vec<Message>,
+    /// See [`Loaded::notes`].
+    pub(crate) notes: Vec<String>,
 }
 
 fn too_large(session: &Session, limits: &Limits) -> Option<Diagnostic> {

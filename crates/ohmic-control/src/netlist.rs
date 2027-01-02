@@ -39,6 +39,8 @@ pub struct NetlistSimulator {
     switches: Vec<Switch>,
     /// The lines with `osdi` whose models a netlist has got already, with any warnings.
     known_models: Vec<Place>,
+    /// What there is to know about the circuits that scripts loaded.
+    notes: Vec<String>,
     cancel: CancelToken,
 }
 
@@ -63,6 +65,7 @@ impl NetlistSimulator {
             waiting: None,
             switches: Vec::new(),
             known_models: script_lines(loaded).into_iter().map(|line| line.place).collect(),
+            notes: Vec::new(),
             cancel: cancel.clone(),
         }
     }
@@ -149,6 +152,7 @@ impl NetlistSimulator {
         self.known_models.extend(script.iter().map(|line| line.place.clone()));
         let mut circuit = Circuit::new(loaded, &[], &self.cancel);
         circuit.tell_of_models(loaded);
+        self.notes.extend(loaded.notes.iter().cloned());
         self.add(circuit)?;
         Ok(script)
     }
@@ -305,6 +309,10 @@ impl Simulator for NetlistSimulator {
 
     fn take_warnings(&mut self) -> Vec<String> {
         self.circuit_mut().map(Circuit::take_warnings).unwrap_or_default()
+    }
+
+    fn take_notes(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.notes)
     }
 
     fn take_failures(&mut self) -> Vec<String> {

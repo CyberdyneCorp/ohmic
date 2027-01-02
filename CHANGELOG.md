@@ -47,6 +47,7 @@ Programs in C that were compiled with 0.5.0 run without a change, and `OHMIC_ABI
 - `ohmic verify` refused a netlist with the values that `ohmic optimize -o best.inc` had written for an element, with the same specification (`E1203`). Now it checks them, and `ohmic optimize` starts from them.
 - `ohmic tui` left out `stop`, `resume`, `step`, `snsave`, `snload`, `altermod ... file=` and `set notrnoise` of scripts. They work as in `ohmic run`, and the results before and after a pause are one table.
 - The warning `W0101` came for a `.control` block with nothing but `osdi` or `pre_osdi`, whose models are used, so that `ohmic sweep`, `verify` and others failed with `--strict`.
+- The note that names the Verilog-A source read for a compiled model was missing in `ohmic tui` without a script, in the server (now `notes`), in the browser, and for netlists that `source` loads in a script.
 - `save v(nonode)` in a script gives a warning at its end if no analysis had such a node or result. It had no effect and no message.
 
 ### Validation

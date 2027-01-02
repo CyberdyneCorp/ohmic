@@ -808,7 +808,12 @@ fn compiled_models_of_a_script_serve_later_netlists() {
     for command in ["pre_osdi", "osdi"] {
         let (_, shown) = run(DIODE, &load(&format!("{command} {shown}/part.osdi")));
         assert_eq!((&shown.errors, &shown.warnings), (&vec![], &vec![]), "{command}");
-        assert_eq!(shown.out.trim(), "1");
+        // The name of the source comes once, and then the value.
+        let [note, value] = shown.out.lines().collect::<Vec<_>>()[..] else {
+            panic!("{}", shown.out)
+        };
+        assert!(note.starts_with("note: ") && note.contains("part.va` gives"), "{note}");
+        assert_eq!(value, "1");
     }
     // The netlist with the script warns of a missing source itself, a file with only a script
     // does not.

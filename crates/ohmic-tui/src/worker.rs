@@ -386,10 +386,12 @@ impl Simulator for Netlist {
             buses,
             ready,
         })?;
-        // They stand above what the script prints.
-        if script.is_some() && !loaded.notes.is_empty() {
-            let notes = loaded.notes.iter().map(|note| format!("({note})")).collect();
-            reporter.send(Event::Output(notes))?;
+        for note in &loaded.notes {
+            // They stand above what the script prints.
+            reporter.send(match script {
+                Some(_) => Event::Output(vec![format!("({note})")]),
+                None => Event::Note(note.clone()),
+            })?;
         }
         if !ready {
             if silent {

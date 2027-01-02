@@ -46,6 +46,7 @@ function failedReport(message: string): CheckReport {
   return {
     title: "",
     diagnostics: [diagnostic],
+    notes: [],
     runnable: false,
     analyses: [],
     points: 0,

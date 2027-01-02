@@ -9,6 +9,7 @@ const loaded: SimulationEvent = {
   type: "loaded",
   title: "t",
   diagnostics: [],
+  notes: [],
   runnable: true,
   analyses: [{ name: "dc" }, { name: "op" }],
   points: 2,

@@ -281,7 +281,7 @@ impl Interpreter<'_> {
             numbered(&path, &content)
         } else {
             let lines = self.simulator.load(&path)?;
-            self.take_constants();
+            self.take_circuit();
             lines
         };
         Ok(self.nested(&Script::parse(&lines)))
@@ -308,7 +308,7 @@ impl Interpreter<'_> {
         let mut file = File::open(self.path(name))
             .map_err(|error| format!("cannot read `{name}`: {error}"))?;
         let script = self.simulator.load(&self.source_path(netlist))?;
-        self.take_constants();
+        self.take_circuit();
         if !script.is_empty() {
             self.warn(&format!("the script in `{netlist}` does not run"));
         }
