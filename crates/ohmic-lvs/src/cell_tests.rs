@@ -240,7 +240,7 @@ fn a_name_is_no_proof_that_cells_are_equal() {
     by_cells(&both("buf", "low"), &both("buf", "low"), "", &["buf", "low"]);
     differ(&both("buf", "low"), &both("low", "buf"), "");
     let crossed =
-        both("low", "buf").replace("buf", "tmp").replace("low", "buf").replace("tmp", "low");
+        both("buf", "low").replace("buf", "tmp").replace("low", "buf").replace("tmp", "low");
     only_flat(&crossed, &both("buf", "low"), "");
 }
 
