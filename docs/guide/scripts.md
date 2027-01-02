@@ -72,7 +72,7 @@ When results go to standard output as data, the text of the script goes to stand
 
 File names are relative to the directory in which you start `ohmic`, or to the one chosen with `cd`.
 Files are written only in the folder of the netlist and those inside it, unless you pass `--allow-write`. Existing files are replaced, but never
-the netlist or a file it includes. After `set noclobber`, `>` and `>>` leave them alone, too; `write`, `wrdata` and `wrnodev` still replace them, as
+a file that the netlist or the script has read, such as a model. Files that the script wrote itself may change again, as for a circuit in a loop. After `set noclobber`, `>` and `>>` leave them alone, too; `write`, `wrdata` and `wrnodev` still replace them, as
 in ngspice. `source` looks for a file
 in the folders of the list `sourcepath`, too.
 

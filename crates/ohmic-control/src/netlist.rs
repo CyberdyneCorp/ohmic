@@ -166,7 +166,12 @@ impl Simulator for NetlistSimulator {
         let others: Vec<PathBuf> =
             self.files.iter().filter(|file| !files.contains(file)).cloned().collect();
         files.extend(others);
+        files.extend(self.context.files.read_so_far());
         files
+    }
+
+    fn protect(&mut self, file: &Path) {
+        self.files.push(file.to_owned());
     }
 
     fn listing(&self) -> Vec<String> {
@@ -240,7 +245,9 @@ impl Simulator for NetlistSimulator {
     }
 
     fn alter_model_from(&mut self, model: &str, file: &Path) -> Result<Vec<String>, String> {
-        self.circuit_mut()?.alter_model_from(model, file)
+        let found = self.circuit_mut()?.alter_model_from(model, file)?;
+        self.protect(file);
+        Ok(found)
     }
 
     fn switch(&mut self, switch: Switch, is_on: bool) {

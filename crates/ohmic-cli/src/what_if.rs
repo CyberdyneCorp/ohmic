@@ -12,7 +12,7 @@ use crate::args::{Language, Messages, parse_override};
 use crate::commands::stop_on_interrupt;
 use crate::console::{Console, ProgressLine};
 use crate::failure::{Failure, INTERRUPTED, MISSED, SIMULATION, SUCCESS};
-use crate::verify::{Out, check_outputs, create, load, ready};
+use crate::verify::{Opened, Out, check_outputs, create, load, ready};
 
 #[derive(Debug, Args)]
 pub(crate) struct WhatIfArgs {
@@ -84,15 +84,14 @@ impl WhatIfArgs {
         console: &mut Console,
     ) -> Result<Job, Failure> {
         let kinds = self.output.iter().map(|path| Kind::of(path)).collect::<Result<Vec<_>, _>>()?;
-        let (verification, found, netlist) =
+        let Opened { verification, found, netlist, inputs } =
             load(&self.specification, &self.language, None, &self.param, console)?;
         let about = About { specification: &self.specification, netlist: &netlist, found: &found };
         let verification = ready(verification, &about, self.json, console)?;
         // A request that makes no sense must not empty a file.
         check(&verification)?;
-        check_outputs(self.output.iter())?;
-        let inputs: Vec<&Path> = found.sources.iter().map(|source| source.path.as_path()).collect();
-        let files = self.output.iter().map(|path| create(path, &inputs));
+        check_outputs(self.output.iter(), &inputs)?;
+        let files = self.output.iter().map(|path| create(path));
         let files = files.collect::<Result<Vec<_>, _>>()?.into_iter().zip(kinds).collect();
         Ok(Job { verification, found, netlist, files })
     }

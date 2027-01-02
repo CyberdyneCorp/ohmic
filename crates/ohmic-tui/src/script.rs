@@ -122,6 +122,10 @@ impl Simulator for Shown<'_> {
         self.netlist.files()
     }
 
+    fn protect(&mut self, file: &Path) {
+        self.netlist.protect(file);
+    }
+
     fn set_directory(&mut self, directory: &Path) {
         self.netlist.set_directory(directory);
     }

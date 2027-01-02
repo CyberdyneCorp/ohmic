@@ -23,6 +23,8 @@ struct Netlist {
     session: Session,
     sources: Vec<SourceFile>,
     diagnostics: Vec<Diagnostic>,
+    /// Every file that was read.
+    inputs: Vec<PathBuf>,
 }
 
 /// Compiles the netlist at `deck`, or the one on standard input for `-`.
@@ -62,6 +64,7 @@ fn show(
     json: bool,
     console: &mut Console,
 ) -> Result<Netlist, Failure> {
+    let inputs = output::inputs(&loaded.sources, &*loaded.context.files);
     let Loaded { mut diagnostics, sources, notes, .. } = loaded;
     notes.iter().for_each(|note| console.note(note));
     if let Some(session) = &session {
@@ -72,7 +75,7 @@ fn show(
     }
     match session {
         Some(session) if console.errors == 0 && !console.strict_failure() => {
-            Ok(Netlist { session, sources, diagnostics })
+            Ok(Netlist { session, sources, diagnostics, inputs })
         }
         _ => {
             let errors = counted(console.errors, "error");
@@ -115,20 +118,23 @@ pub(crate) fn run(args: &RunArgs, console: &mut Console) -> Result<u8, Failure> 
             "`--device gpu` cannot run the `.control` script; leave it out with --no-script",
         ));
     }
+    let inputs = output::inputs(&opened.1.sources, &*opened.1.context.files);
     // A script can do without a circuit, but not with a wrong one.
     let netlist = if ohmic_control::is_empty(&opened.1) {
         None
     } else {
         Some(show(opened, &common.deck, common.json, console)?)
     };
+    // The script may write files, too.
+    output::refuse_inputs(&common.output, &inputs)?;
     match (script.run(args, &cancel, console)?, netlist) {
-        (After::Analyses(session, code, measures), Some(netlist)) => {
+        (After::Analyses { session, code, measures, inputs }, Some(netlist)) => {
             let choices = Choices { measures, ..choices };
-            let netlist = Netlist { session: *session, ..netlist };
+            let netlist = Netlist { session: *session, inputs, ..netlist };
             let points = netlist.session.step_points()?;
             Ok(simulate(common, &netlist, points, choices, &cancel, console)?.max(code))
         }
-        (After::Analyses(_, code, _) | After::Stop(code), _) => Ok(code),
+        (After::Analyses { code, .. } | After::Stop(code), _) => Ok(code),
     }
 }
 
@@ -165,6 +171,7 @@ fn simulate(
         common.analysis.iter().map(|analysis| analysis.name().to_owned()).collect();
     // Nothing is opened for writing until the request is known to make sense,
     // so that a mistyped name cannot empty the results of an earlier run.
+    output::refuse_inputs(&common.output, &netlist.inputs)?;
     session.check_request(&points, &analyses)?;
     session.retain_needed(&mut points, &analyses)?;
     let chosen = session.chosen(&analyses)?;
@@ -181,8 +188,7 @@ fn simulate(
         session.check_solver(&analyses)?;
     }
     let solver = device::open(common.device)?;
-    let sources = netlist.sources.iter().map(|source| source.path.clone());
-    let writes = common.write_access().except(sources);
+    let writes = common.write_access().except(netlist.inputs.iter().cloned());
     let progress = console.progress(writes_files.then_some(writes));
     let settings = BatchSettings {
         jobs: common.jobs,

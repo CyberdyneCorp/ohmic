@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 use std::fmt::Debug;
 use std::io::{Error, ErrorKind, Read, Result};
 use std::path::{Component, Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use ohmic_base::{CancelToken, Dialect};
 use ohmic_device::outside::Allowance;
@@ -53,6 +53,12 @@ pub trait NetlistFiles: Debug + Send + Sync {
 
     /// Reads a file that [`locate`](Self::locate) found.
     fn read(&self, identity: &Path) -> Result<Vec<u8>>;
+
+    /// The files that were read so far, for a program that must not write over them. By default
+    /// nobody remembers them, as [`RememberedFiles`] does.
+    fn read_so_far(&self) -> Vec<PathBuf> {
+        Vec::new()
+    }
 }
 
 /// Every file that the program itself may read.
@@ -87,6 +93,41 @@ impl NetlistFiles for AnyFile {
 
     fn read(&self, identity: &Path) -> Result<Vec<u8>> {
         read_ordinary(identity)
+    }
+}
+
+/// Every file that the program itself may read, like [`AnyFile`], with a list of those that it
+/// has read.
+#[derive(Debug, Default)]
+pub struct RememberedFiles(Mutex<BTreeSet<PathBuf>>);
+
+impl RememberedFiles {
+    /// Adds a file that the program has read by itself.
+    pub fn remember(&self, path: &Path) {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).insert(path.to_owned());
+    }
+}
+
+impl NetlistFiles for RememberedFiles {
+    fn locate(&self, path: &Path) -> Result<PathBuf> {
+        AnyFile.locate(path)
+    }
+
+    fn locate_any_case(&self, path: &Path) -> Option<PathBuf> {
+        AnyFile.locate_any_case(path)
+    }
+
+    fn folders_in(&self, path: &Path) -> Vec<PathBuf> {
+        AnyFile.folders_in(path)
+    }
+
+    fn read(&self, identity: &Path) -> Result<Vec<u8>> {
+        self.remember(identity);
+        AnyFile.read(identity)
+    }
+
+    fn read_so_far(&self) -> Vec<PathBuf> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).iter().cloned().collect()
     }
 }
 

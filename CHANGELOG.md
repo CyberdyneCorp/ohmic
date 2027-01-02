@@ -42,6 +42,8 @@ Programs in C that were compiled with 0.5.0 run without a change, and `OHMIC_ABI
 
 - The value of three or more resistors in a ring that touches the rest of the circuit at one net depended in `ohmic lvs` on the order of their nets, so equal circuits could be a mismatch.
 - A subcircuit that calls itself twice is an error in `ohmic lvs` at once. Before, the program did not end.
+- `-o` could write over a file that the netlist reads: `ohmic run` and `sweep` over an included file or a model, `ohmic netlist` over the drawing, and every command over the contents of a memory, `.spiceinit` and hard links of any input.
+  So could the files that scripts and models write. It is an error before anything is written, and earlier results in another `-o` of the same command stay. For programs in Rust: `NetlistFiles::read_so_far` and `RememberedFiles` tell which files were read.
 
 ### Validation
 

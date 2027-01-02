@@ -6,7 +6,8 @@ use std::path::PathBuf;
 
 use ohmic_base::CancelToken;
 use ohmic_control::{
-    Ending, Interpreter, Line, NetlistSimulator, Permissions, Script, WriteAccess, script_lines,
+    Ending, Interpreter, Line, NetlistSimulator, Permissions, Script, Simulator as _, WriteAccess,
+    script_lines,
 };
 use ohmic_session::{Loaded, Session};
 
@@ -23,10 +24,16 @@ pub(crate) fn take(loaded: &mut Loaded) -> Vec<Line> {
 
 /// What to do after a script.
 pub(crate) enum After {
-    /// Run the analyses of the netlist on the circuit as the script left it,
-    /// and end with at least this exit code.
-    /// The results of `.meas` also go into the file.
-    Analyses(Box<Session>, u8, Option<File>),
+    /// Run the analyses of the netlist on the circuit as the script left it.
+    Analyses {
+        session: Box<Session>,
+        /// End with at least this exit code.
+        code: u8,
+        /// Where the results of `.meas` go, too.
+        measures: Option<File>,
+        /// Every file that was read, also by the script.
+        inputs: Vec<PathBuf>,
+    },
     /// Everything is done.
     Stop(u8),
 }
@@ -114,7 +121,9 @@ impl ScriptRun {
                 access.open(&path, false).map_err(failed)
             };
             let measures = measures.map(open).transpose().map_err(Failure::usage)?;
-            return Ok(After::Analyses(Box::new(session), failed, measures));
+            let inputs = self.simulator.files();
+            let session = Box::new(session);
+            return Ok(After::Analyses { session, code: failed, measures, inputs });
         }
         self.warn_of_idle_settings(measures.is_some(), console);
         if !report.simulated {

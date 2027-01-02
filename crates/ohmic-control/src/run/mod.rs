@@ -104,6 +104,8 @@ pub struct Interpreter<'a> {
     waiting: Option<(usize, f64)>,
     /// The directory of file names; `cd` changes it.
     directory: PathBuf,
+    /// The files that the script has written.
+    written: Vec<PathBuf>,
     /// Output on its way to a file.
     captured: Option<String>,
     /// Step, start and stop of the last `tran`, for `linearize`.
@@ -154,6 +156,7 @@ impl<'a> Interpreter<'a> {
             request_count: 0,
             waiting: None,
             directory: PathBuf::new(),
+            written: Vec::new(),
             captured: None,
             transient: None,
             fourier_calls: 0,

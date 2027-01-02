@@ -78,6 +78,9 @@ pub trait Simulator {
     /// The files that the circuit was read from. Scripts cannot overwrite them.
     fn files(&self) -> Vec<PathBuf>;
 
+    /// Adds a file that the script has read by itself.
+    fn protect(&mut self, _file: &Path) {}
+
     /// The netlist, line by line.
     fn listing(&self) -> Vec<String>;
 

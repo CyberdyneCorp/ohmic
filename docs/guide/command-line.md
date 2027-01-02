@@ -112,7 +112,8 @@ standard error is a terminal. Colour is used only there too, and not when `NO_CO
 - **VCD**: the digital signals of one transient analysis; see [below](#value-change-dumps).
 
 `.save`, `.print` and `.plot` choose the columns. With `-o` the text report is still printed. An
-output file is replaced without asking, but never when it is the netlist itself.
+output file is replaced without asking. But it is an error, with exit code 2 and before anything is written, if it is a file that the program has read: the netlist, a specification or a drawing,
+and everything that they name, such as models, modules in Verilog and the contents of a memory. Links to such a file count as the file, on Windows only symbolic ones. This holds for every command with `-o`.
 
 `ohmic run -o` writes CSV and raw files while the analysis runs, so a long one needs little memory. In memory stay only the columns
 that `.meas` and `.four` read. Whole tables are kept for VCD and Touchstone files, for the points of `.step` and `ohmic sweep`, on a GPU, in scripts, and if the

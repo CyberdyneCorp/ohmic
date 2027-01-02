@@ -83,11 +83,24 @@ fn target(path: &Path) -> std::io::Result<PathBuf> {
     Ok(folder.unwrap_or_else(|| Path::new(".")).canonicalize()?.join(name))
 }
 
-/// Whether the path leads to one of these files, by whatever name.
-pub(crate) fn is_one_of(path: &Path, files: &[PathBuf]) -> bool {
-    path.canonicalize().is_ok_and(|path| {
-        files.iter().any(|file| file.canonicalize().is_ok_and(|file| file == path))
-    })
+/// Whether the path leads to one of these files, by whatever name. A hard link is such a name on
+/// Unix; other systems do not tell.
+#[must_use]
+pub fn is_one_of(path: &Path, files: &[PathBuf]) -> bool {
+    identity(path)
+        .is_ok_and(|own| files.iter().any(|file| identity(file).is_ok_and(|other| other == own)))
+}
+
+/// What all names of a file have in common.
+#[cfg(unix)]
+fn identity(path: &Path) -> std::io::Result<(u64, u64)> {
+    use std::os::unix::fs::MetadataExt;
+    path.metadata().map(|found| (found.dev(), found.ino()))
+}
+
+#[cfg(not(unix))]
+fn identity(path: &Path) -> std::io::Result<PathBuf> {
+    path.canonicalize()
 }
 
 #[cfg(test)]

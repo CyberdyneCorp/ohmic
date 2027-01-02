@@ -10,13 +10,13 @@ use ohmic_results::{Quantity, RawEncoding, RawWriter, read_raw, write_touchstone
 use ohmic_session::replay;
 
 use super::{Done, Flow, Interpreter, MAX_SOURCES};
-use crate::WriteAccess;
 use crate::lexer::{Line, Place, unquoted};
 use crate::number::scientific;
 use crate::plot::{Plot, stored_name};
 use crate::tree::Script;
 use crate::value::Vector;
 use crate::variables::Setting;
+use crate::{WriteAccess, is_one_of};
 
 /// First line of files that hold a script and no circuit.
 const SCRIPT_MARK: &str = "*ng_script";
@@ -110,15 +110,25 @@ impl Interpreter<'_> {
         self.directory.join(name)
     }
 
-    /// Opens a file for writing, if the script may do so. Files of the netlist stay as they are.
-    fn create(&self, name: &str, append: bool) -> Result<File, String> {
-        let access = self.permissions.writes.clone().except(self.simulator.files());
-        let file = access.open(&self.path(name), append);
-        file.map_err(|error| format!("cannot write `{name}`: {error}"))
+    /// Opens a file for writing, if the script may do so. Files of the netlist stay as they are,
+    /// but not those that the script has written itself, as for a circuit in a loop.
+    fn create(&mut self, name: &str, append: bool) -> Result<File, String> {
+        let path = self.path(name);
+        let is_own = is_one_of(&path, &self.written);
+        let mut access = self.permissions.writes.clone();
+        if !is_own {
+            access = access.except(self.simulator.files());
+        }
+        let file = access.open(&path, append);
+        let file = file.map_err(|error| format!("cannot write `{name}`: {error}"))?;
+        if !is_own {
+            self.written.push(path);
+        }
+        Ok(file)
     }
 
     /// Writes the output of a command after `>`.
-    pub(super) fn redirect_to(&self, name: &str, text: &str, append: bool) -> Done {
+    pub(super) fn redirect_to(&mut self, name: &str, text: &str, append: bool) -> Done {
         if self.is_set("noclobber") && self.path(name).exists() {
             return Err(format!("`{name}` exists, and `set noclobber` protects it"));
         }
@@ -132,7 +142,7 @@ impl Interpreter<'_> {
         Some((self.permissions.writes.clone().except(self.simulator.files()), self.path(name)))
     }
 
-    pub(super) fn write_text(&self, name: &str, text: &str, append: bool) -> Done {
+    pub(super) fn write_text(&mut self, name: &str, text: &str, append: bool) -> Done {
         let mut file = self.create(name, append)?;
         file.write_all(text.as_bytes()).map_err(|error| format!("cannot write `{name}`: {error}"))
     }
@@ -267,6 +277,7 @@ impl Interpreter<'_> {
             std::fs::read(&path).map_err(|error| format!("cannot read `{name}`: {error}"))?;
         let content = String::from_utf8_lossy(&content);
         let lines = if content.trim_start().starts_with(SCRIPT_MARK) {
+            self.simulator.protect(&path);
             numbered(&path, &content)
         } else {
             let lines = self.simulator.load(&path)?;

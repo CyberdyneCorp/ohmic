@@ -32,4 +32,4 @@ pub use run::{Ending, Interpreter, Permissions, Report};
 pub use session::{SCRIPT_SKIPPED, is_empty, script_lines};
 pub use simulator::{Console, DeviceInfo, Outcome, Simulator, Switch, Usage};
 pub use tree::Script;
-pub use write_access::WriteAccess;
+pub use write_access::{WriteAccess, is_one_of};
