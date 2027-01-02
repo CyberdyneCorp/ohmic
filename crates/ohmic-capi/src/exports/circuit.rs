@@ -1,35 +1,37 @@
 //! Circuits: loading, changing and running them.
 
-use std::ffi::c_char;
+use std::ffi::{c_char, c_void};
 use std::path::PathBuf;
 use std::ptr::{null, null_mut};
 use std::sync::Arc;
 
 use ohmic_base::CancelToken;
+use ohmic_results::RawEncoding;
 
 use crate::border::{
-    OhmicAxis, OhmicLoadOptions, OhmicRunOptions, OhmicValue, Out, Teller, axes, list, needed_text,
-    options, text, texts, values,
+    OhmicAxis, OhmicLoadOptions, OhmicProgressFn, OhmicRowsOptions, OhmicRunOptions, OhmicValue,
+    Out, RowTeller, Teller, axes, list, needed_text, options, text, texts, values,
 };
 use crate::circuit::{Loading, Made, Source, load};
 use crate::failure::{Failure, Outcome, guard, guard_or};
 use crate::handles::{
-    OhmicCircuit, OhmicLive, OhmicMessages, OhmicResults, OhmicStop, find, free, give,
+    OhmicCircuit, OhmicLive, OhmicMessages, OhmicResults, OhmicStop, Opaque, find, free, give,
 };
-use crate::messages::at;
+use crate::messages::{Messages, at};
 use crate::request::{combinations, rows};
+use crate::rows::Ways;
 use crate::run::{Ran, Running};
 use crate::work::Watch;
 
-/// The places for a circuit and for messages about it.
-struct Places(Out<*mut OhmicCircuit>, Option<Out<*mut OhmicMessages>>);
+/// The places for an object and for messages about it.
+pub(super) struct Places<T>(Out<*mut T>, Option<Out<*mut OhmicMessages>>);
 
-impl Places {
+impl<T: Opaque> Places<T> {
     /// # Safety
     ///
     /// Both must be null or room for a pointer, for as long as the value lives.
-    unsafe fn new(
-        circuit: *mut *mut OhmicCircuit,
+    pub(super) unsafe fn new(
+        object: *mut *mut T,
         messages: *mut *mut OhmicMessages,
     ) -> Outcome<Self> {
         // SAFETY: as promised for `messages`.
@@ -37,24 +39,46 @@ impl Places {
         if let Some(messages) = &mut messages {
             messages.set(null_mut());
         }
-        // SAFETY: as promised for `circuit`.
-        let mut circuit = unsafe { Out::new(circuit, "the place for the circuit") }?;
-        circuit.set(null_mut());
-        Ok(Self(circuit, messages))
+        // SAFETY: as promised for `object`.
+        let mut object = unsafe { Out::new(object, &format!("the place for the {}", T::NAME)) }?;
+        object.set(null_mut());
+        Ok(Self(object, messages))
     }
 
-    fn fill(mut self, (circuit, messages): Made) -> Outcome<()> {
+    pub(super) fn fill(mut self, object: Outcome<T::Held>, messages: Messages) -> Outcome<()> {
         if let Some(place) = &mut self.1 {
             place.set(give(Arc::new(messages))?);
         }
-        self.0.set(give(Arc::new(circuit?))?);
+        self.0.set(give(object?)?);
         Ok(())
+    }
+}
+
+impl Places<OhmicCircuit> {
+    fn circuit(self, (circuit, messages): Made) -> Outcome<()> {
+        self.fill(circuit.map(Arc::new), messages)
     }
 }
 
 /// The token of a stop handle, or none for null.
 fn token(stop: *const OhmicStop) -> Outcome<Option<CancelToken>> {
     if stop.is_null() { Ok(None) } else { find(stop).map(Some) }
+}
+
+/// How a caller follows and stops a call.
+///
+/// # Safety
+///
+/// `progress` must be null or a function that can be called with `user` on this thread and returns in the
+/// ordinary way, for as long as the answer lives. That must not be longer than the call.
+pub(super) unsafe fn watch(
+    progress: Option<OhmicProgressFn>,
+    user: *mut c_void,
+    stop: *const OhmicStop,
+) -> Outcome<Watch> {
+    // SAFETY: the caller makes the same promise.
+    let teller = progress.map(|function| unsafe { Teller::new(function, user) });
+    Ok(Watch { stop: token(stop)?, teller })
 }
 
 /// # Safety
@@ -81,10 +105,28 @@ unsafe fn running(given: *const OhmicRunOptions) -> Outcome<Running> {
     let given = unsafe { options(given) }?;
     // SAFETY: as promised for these two members.
     let signals = unsafe { texts(given.signals, given.signal_count, "`signals`") }?;
-    // SAFETY: as promised for these two members.
-    let teller = given.progress.map(|function| unsafe { Teller::new(function, given.user) });
-    let watch = Watch { stop: token(given.stop)?, teller };
+    // SAFETY: as promised for these members.
+    let watch = unsafe { watch(given.progress, given.user, given.stop) }?;
     Ok(Running { signals, jobs: given.jobs, watch })
+}
+
+/// # Safety
+///
+/// `given` must be as `ohmic_rows_options` says in the header. The answer must not outlive the call.
+unsafe fn ways(given: *const OhmicRowsOptions) -> Outcome<Ways> {
+    // SAFETY: as promised for the struct.
+    let given = unsafe { options(given) }?;
+    // SAFETY: as promised for these two members.
+    let teller = given.function.map(|function| unsafe { RowTeller::new(function, given.user) });
+    // SAFETY: as promised for this member.
+    let path = unsafe { text(given.raw_path, "`raw_path`") }?;
+    let encoding = if given.raw_ascii == 0 { RawEncoding::Binary } else { RawEncoding::Ascii };
+    Ok(Ways {
+        teller,
+        block: given.block_rows,
+        raw: path.map(|path| (path.into(), encoding)),
+        discard: given.discard != 0,
+    })
 }
 
 /// Hands out results, and then says what went wrong with a part of them.
@@ -123,7 +165,7 @@ pub unsafe extern "C" fn ohmic_circuit_from_text(
         let text = unsafe { needed_text(text, "the netlist") }?;
         // SAFETY: as promised for `options`.
         let loading = unsafe { loading(options) }?;
-        places.fill(load(Source::Text(text), loading))
+        places.circuit(load(Source::Text(text), loading))
     })
 }
 
@@ -149,7 +191,7 @@ pub unsafe extern "C" fn ohmic_circuit_from_file(
         if loading.path.is_some() {
             return Err(Failure::argument("`path` of the options is for netlists from a text"));
         }
-        places.fill(load(Source::File(PathBuf::from(path)), loading))
+        places.circuit(load(Source::File(PathBuf::from(path)), loading))
     })
 }
 
@@ -245,7 +287,7 @@ pub unsafe extern "C" fn ohmic_circuit_with_values(
         let places = unsafe { Places::new(changed, messages) }?;
         // SAFETY: as promised for `values`.
         let values = unsafe { self::values(values, count, "the list of values") }?;
-        places.fill(find(circuit)?.with_values(&values))
+        places.circuit(find(circuit)?.with_values(&values))
     })
 }
 
@@ -267,7 +309,7 @@ pub unsafe extern "C" fn ohmic_circuit_with_analyses(
         let places = unsafe { Places::new(changed, messages) }?;
         // SAFETY: as promised for `analyses`.
         let analyses = unsafe { needed_text(analyses, "the text of the analyses") }?;
-        places.fill(find(circuit)?.with_analyses(&analyses))
+        places.circuit(find(circuit)?.with_analyses(&analyses))
     })
 }
 
@@ -292,6 +334,32 @@ pub unsafe extern "C" fn ohmic_circuit_run(
         // SAFETY: as promised for `options`, and the answer goes before this returns.
         let running = unsafe { running(options) }?;
         hand_out(place, find(circuit)?.run(analyses.as_deref(), &running)?)
+    })
+}
+
+/// Runs analyses, and passes their rows on meanwhile.
+///
+/// # Safety
+///
+/// As for [`ohmic_circuit_run`]. `rows` must be null or as the header says.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ohmic_circuit_run_rows(
+    circuit: *const OhmicCircuit,
+    analyses: *const c_char,
+    options: *const OhmicRunOptions,
+    rows: *const OhmicRowsOptions,
+    results: *mut *mut OhmicResults,
+) -> i32 {
+    guard(|| {
+        // SAFETY: as promised for `results`.
+        let place = unsafe { place_for_results(results) }?;
+        // SAFETY: as promised for `analyses`.
+        let analyses = unsafe { text(analyses, "the text of the analyses") }?;
+        // SAFETY: as promised for `options`, and the answer goes before this returns.
+        let running = unsafe { running(options) }?;
+        // SAFETY: as promised for `rows`, and the answer goes before this returns.
+        let ways = unsafe { ways(rows) }?;
+        hand_out(place, find(circuit)?.run_rows(analyses.as_deref(), &running, ways)?)
     })
 }
 

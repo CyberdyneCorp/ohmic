@@ -3,6 +3,7 @@
 #include <cstdlib>
 #include <iostream>
 #include <string>
+#include <stdexcept>
 #include <type_traits>
 #include <utility>
 
@@ -41,7 +42,10 @@ constexpr bool is_owner = std::is_nothrow_move_constructible_v<T> &&
                           std::is_nothrow_move_assignable_v<T> && !std::is_copy_constructible_v<T> &&
                           !std::is_copy_assignable_v<T>;
 static_assert(is_owner<Circuit> && is_owner<ohmic::Results> && is_owner<ohmic::Live>);
-static_assert(is_owner<ohmic::Stop>);
+static_assert(is_owner<ohmic::Stop> && is_owner<ohmic::Specification>);
+static_assert(is_owner<ohmic::Verification> && is_owner<ohmic::Ranking>);
+static_assert(is_owner<ohmic::FaultReport>);
+static_assert(is_owner<ohmic::Comparison> && is_owner<ohmic::Extraction>);
 
 const char *const FILTER = R"(A filter
 .param r=1k
@@ -184,7 +188,105 @@ void live() {
 
 }  // namespace
 
-int main() {
+void rows() {
+    const auto circuit = Circuit::from_text(FILTER);
+    std::size_t rows = 0;
+    std::string name;
+    ohmic::RowsOptions options;
+    options.function = [&](const ohmic_rows &news) {
+        rows += news.count;
+        name = news.name;
+        return true;
+    };
+    const auto results = circuit.run_rows(options, "tran");
+    EXPECT(name == "tran" && rows == results.analysis("tran").scale().size());
+
+    // An exception does not go through the library, and comes out here.
+    options.function = [](const ohmic_rows &) -> bool { throw std::runtime_error("mine"); };
+    std::string caught;
+    try {
+        circuit.run_rows(options);
+    } catch (const std::runtime_error &error) {
+        caught = error.what();
+    }
+    EXPECT(caught == "mine");
+
+    options.function = [](const ohmic_rows &news) { return news.count == 0; };
+    const auto stopped = thrown([&] { circuit.run_rows(options, ".tran 1u 10"); });
+    EXPECT(stopped.status() == Status::stopped && stopped.results());
+    EXPECT(!stopped.results()->analysis("tran").scale().empty());
+    options.function = nullptr;
+    options.raw_path = "/nowhere/rows.raw";
+    EXPECT(thrown([&] { circuit.run_rows(options); }).status() == Status::file);
+}
+
+const char *const INVERTER = R"(An inverter
+.subckt inverter a y vdd vss
+Xn y a vss vss nfet w=0.65 l=0.15
+Xp y a vdd vdd pfet w=2 l=0.15
+.ends
+)";
+
+void layouts() {
+    const std::string text = INVERTER;
+    std::string wide = text;
+    wide.replace(wide.find("w=2"), 3, "w=3");
+    double done = 0;
+    ohmic::LayoutOptions options;
+    options.rules_text = ".device nfet pfet kind=transistor\n";
+    options.progress = [&](double part) { done = part; };
+    const auto same = ohmic::compare({.data = text}, {.data = text}, options);
+    EXPECT(same->verdict == OHMIC_MATCH && done == 1 && same->extraction == nullptr);
+    auto other = ohmic::compare({.path = "wide", .data = wide}, {.data = text}, options);
+    EXPECT(other->verdict == OHMIC_MISMATCH);
+    // The struct stays at its place.
+    const auto moved = std::move(other);
+    const auto sizes = ohmic::list(moved->sizes, moved->size_count);
+    EXPECT(sizes.size() == 1 && std::string(sizes[0]->size) == "w");
+    EXPECT(std::string(moved->json).find("\"layout\":\"wide\"") != std::string::npos);
+    EXPECT(moved.messages().size() == moved->warning_count);
+
+    options.rules_text = "nonsense\n";
+    const auto wrong = thrown([&] { ohmic::compare({.data = text}, {.data = text}, options); });
+    EXPECT(wrong.status() == Status::netlist && !wrong.messages().empty());
+    EXPECT(wrong.messages()[0].about == ohmic::About::rules && !wrong.messages()[0].position);
+    EXPECT(thrown([] { ohmic::extract({.path = "nowhere.gds"}); }).status() == Status::file);
+    options.progress = [](double) { throw std::runtime_error("mine"); };
+    std::string caught;
+    try {
+        ohmic::compare({.data = text}, {.data = text}, options);
+    } catch (const std::runtime_error &error) {
+        caught = error.what();
+    }
+    EXPECT(caught == "mine");
+}
+
+void specifications() {
+    EXPECT(thrown([] { ohmic::Specification::from_file("nowhere.spec"); }).status() == Status::file);
+    const auto wrong = thrown([] { ohmic::Specification::from_text(".limit\n"); });
+    EXPECT(wrong.status() == Status::netlist && !wrong.messages().empty());
+}
+
+// With the path of a specification.
+void specification(const char *path) {
+    const auto asked = ohmic::Specification::from_file(path, {.parameters = {{"r2", 1.01e3}}});
+    EXPECT(std::string(asked->title) == "Divider" && asked->limit_count == 1);
+    const auto found = asked.verify({.jobs = 1});
+    EXPECT(found->verdict == OHMIC_PASS && found->interrupted == 0 && found.messages().empty());
+    EXPECT(found->limits[0]->worst->condition == 1);
+    EXPECT(asked.verify({}, 1)->points == 1);
+    EXPECT(asked.optimize({}, 20)->optimum->passed == 1);
+    EXPECT(asked.rank({}, true)->measurement_count == 1);
+    EXPECT(asked.faults()->fault_count > 0);
+}
+
+int main(int count, char **arguments) {
+    rows();
+    layouts();
+    specifications();
+    if (count > 1) {
+        specification(arguments[1]);
+    }
     circuits();
     results();
     errors();

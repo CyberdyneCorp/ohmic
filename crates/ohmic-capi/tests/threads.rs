@@ -254,3 +254,70 @@ fn each_thread_has_its_own_error() {
     assert_eq!(other.join().unwrap(), (String::new(), OK));
     assert_eq!(error(), "`here` is not a number");
 }
+
+/// Runs another analysis, and frees the circuit whose rows come here.
+unsafe extern "C" fn call_ohmic(rows: *const OhmicRows, user: *mut std::ffi::c_void) -> i32 {
+    // SAFETY: the test passes a pointer to a circuit that lives longer than the call.
+    let circuit = unsafe { *user.cast::<*mut OhmicCircuit>() };
+    if record(rows).event == 1 {
+        let other = load("Load\nV1 a 0 5\nR1 a 0 1k\n.op\n");
+        let results = run(other, None);
+        assert_eq!(real(table(results), "v(a)").unwrap(), [5.0]);
+        ohmic_results_free(results);
+        ohmic_circuit_free(other);
+        ohmic_circuit_free(circuit);
+    }
+    0
+}
+
+#[test]
+fn a_function_for_rows_may_call_everything() {
+    let mut circuit = load("Filter\nV1 a 0 sin(0 1 1k)\nR1 a 0 1k\n.tran 1u 10m\n");
+    let rows = OhmicRowsOptions {
+        function: Some(call_ohmic),
+        user: (&raw mut circuit).cast(),
+        ..zeroed!(OhmicRowsOptions)
+    };
+    let mut results = null_mut();
+    let place = &raw mut results;
+    let status = c!(ohmic_circuit_run_rows(circuit, null(), null(), &raw const rows, place));
+    assert_eq!(status, OK, "{}", error());
+    assert_eq!(ohmic_table_is_complete(table(results)), 1);
+    assert!(ohmic_circuit_title(circuit).is_null(), "it was freed");
+    ohmic_results_free(results);
+}
+
+/// An address that several threads may use.
+#[derive(Clone, Copy)]
+struct Shared(usize);
+
+#[test]
+fn several_threads_read_the_same_records() {
+    written("threads.cir", "Load\n.param r=1k\nV1 a 0 5\nR1 a 0 {r}\n.op\n.meas op i find i(v1)\n");
+    let text_of = ".netlist threads.cir\n.condition r=1k,2k,3k\n.limit i max=0\n";
+    let path = c_text(&written("threads.spec", text_of));
+    let mut made = null_mut();
+    let place = &raw mut made;
+    let status = c!(ohmic_specification_from_file(path.as_ptr(), null(), place, null_mut()));
+    assert_eq!(status, OK, "{}", error());
+    let shared = Shared(made.expose_provenance());
+    let all: Vec<_> = thread::scope(|scope| {
+        let verify = move || {
+            let Shared(address) = shared;
+            let specification = std::ptr::with_exposed_provenance::<OhmicSpecification>(address);
+            let mut verification = null_mut();
+            let status =
+                c!(ohmic_specification_verify(specification, null(), &raw mut verification));
+            assert_eq!(status, OK, "{}", error());
+            let found = record(ohmic_verification_data_of(verification));
+            assert_eq!(found.points, 3);
+            let json = text(found.json);
+            ohmic_verification_free(verification);
+            json
+        };
+        let threads: Vec<_> = (0..4).map(|_| scope.spawn(verify)).collect();
+        threads.into_iter().map(|thread| thread.join().unwrap()).collect()
+    });
+    assert!(all.iter().all(|json| *json == all[0]));
+    ohmic_specification_free(made);
+}

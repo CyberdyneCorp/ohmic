@@ -62,10 +62,11 @@ Dependencies point down only.
 | 7 | `ohmic-session` | Load, run, sweep, alter: the public library API |
 | 8 | `ohmic-liberty` | Characterises logic cells, reads, writes and compares Liberty files: [design](../crates/ohmic-liberty/DESIGN.md) |
 | 7 | `ohmic-control` | `.control` scripts |
-| 8 | `ohmic-cli`, `ohmic-tui`, `ohmic-server`, `ohmic-gpu` | Front ends and batched GPU runs |
-| 8 | `ohmic-wasm` | The simulator as a WebAssembly library, for the page in `web` |
-| 8 | `ohmic-python` | The Python package, in the folder `python` with a workspace of its own |
-| 8 | `ohmic-capi` | The interface for C and C++, the only crate with `unsafe` code: [design](../crates/ohmic-capi/DESIGN.md) |
+| 9 | `ohmic-cli`, `ohmic-tui`, `ohmic-server`, `ohmic-gpu` | Front ends and batched GPU runs |
+| 8 | `ohmic-report` | What the command line and the interface for C share: documents in JSON, and the way from a layout and a schematic to their comparison |
+| 9 | `ohmic-wasm` | The simulator as a WebAssembly library, for the page in `web` |
+| 9 | `ohmic-python` | The Python package, in the folder `python` with a workspace of its own |
+| 9 | `ohmic-capi` | The interface for C and C++, the only crate with `unsafe` code: [design](../crates/ohmic-capi/DESIGN.md) |
 
 **Device contract.** A device returns its static current `f`, its charge `q`, and their
 derivatives `G` and `C`. The engine alone integrates. One evaluation then serves operating point,
@@ -84,9 +85,13 @@ file, so that nothing else needs Python, and PyO3 and rust-numpy are its only di
 `unsafe` either; the macros of PyO3 generate some. A calculation has a thread of its own, while the thread of the caller looks for Ctrl+C and
 reports progress. It is not on PyPI.
 
-**C and C++.** [`ohmic-capi`](library/c.md) offers the same as the Python package to programs in C and C++, as a shared or static library with headers written by hand. A program
+**C and C++.** [`ohmic-capi`](library/c.md) offers programs in C and C++ most of what the Python package has, as a shared or static library with headers written by hand. It also passes rows on while a
+run computes them, and compares layouts with schematics. A program
 gets numbers in place of pointers to objects, so that a wrong or freed one is an error and not a crash. It is no replacement for the shared library of ngspice, whose functions have other
 names. It has been tried on Linux with GCC, and the shared library on macOS by the automatic tests: not on Windows, and not with miri or valgrind.
+
+**Go.** The [package](library/go.md) in the folder `go` is a module of its own on top of `ohmic-capi`, with cgo and without other dependencies. Signals are copies, so that no slice can point to memory that was freed. What the user forgets to close, the runtime
+closes. The library runs functions for progress and rows in the thread that called it; the package hands their news to the goroutine of the user, so that a panic there never crosses a frame of Rust. The static library is the default.
 
 **Warnings about results.** What the user should know about a result that is there, such as a part of the circuit
 without a path to ground or a junction after thermal runaway, is a `SimWarning`. An analysis gives it to `Observer::warning`, once however many points share
@@ -425,7 +430,7 @@ OpenROAD builds digital chips, and Ohmic simulates. It is connected to them and 
 [Which part matters most, and what if one fails](guide/what-if.md), is done: `ohmic rank` changes each part within its tolerance and sorts the parts by their effect on every measurement, and `ohmic faults` opens and shorts one part
 after the other. Open: two faults at once, shorts between parts that are not connected, failure rates, tolerances that go together, and a page in the browser.
 
-Next is a package for Go on top of the [interface for C](library/c.md), which then also checks specifications and searches for values.
+The [package for Go](library/go.md) on top of the [interface for C](library/c.md) is done, with specifications, the comparison of layouts, and rows during a run. Open: compiled libraries to download, the tags `go/v0.x.y` that give it versions, value change dumps, rows of a sweep while they are computed, and a test on Windows.
 
 Later, without an order: noise in transient
 analyses for the jitter of clocks, aging, voltage drop and electromigration. Comparisons with measured circuits fit in at any time, as soon as there are measurements.
@@ -591,6 +596,7 @@ not edit the same files.
 | Mixed-signal, scripts, Verilog-A, Verilog | `event`, `control`, `veriloga`, `verilog` | M3 to M8 |
 | Steady states | `rf` | M4 to M7 |
 | Python package | `python` | M4 |
+| Go package | `go` | after 0.5.0 |
 
 ## Testing
 

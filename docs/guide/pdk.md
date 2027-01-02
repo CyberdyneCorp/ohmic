@@ -195,7 +195,7 @@ Other parts of the kit, run once in both programs for an operating point and `.a
 
 - **Agree to 1e-3 or better:** the resistors, RF transistors, varactor, capacitors, Schottky diodes and `pnpMPA`. The standard cells
   `sg13g2_nand2_1`, `sg13g2_inv_4` and `sg13g2_dfrbp_1` agree within 67 uV.
-- **`npn13G2` and its relatives:** the currents agree to 3.7e-5. In `.ac` they differ by a factor of 2.4, because ngspice takes
+- **`npn13G2` and its relatives:** the currents agree to 3.7e-5 at 27 °C. At 85 °C they differ by 0.84 %. In `.ac` they differ by a factor of 2.4, because ngspice takes
   self-heating with the wrong sign there.
 - **Antenna diodes** differ by up to 3.4e-3 in `.ac`, and the ESD diodes `diodevdd_2kv` and `diodevss_2kv` by 4 % at 2 pA. The
   causes have not been examined.

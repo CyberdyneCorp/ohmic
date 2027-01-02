@@ -5,6 +5,7 @@ use std::io::Write;
 
 use clap::Args;
 use ohmic_base::SimResult;
+use ohmic_report::faults::{json, outcome};
 use ohmic_session::faults::{
     Consequence, FaultReport, FaultResult, FaultSettings, Missed, Outcome, Overload,
 };
@@ -13,10 +14,9 @@ use ohmic_session::verify::{Finding, Verification, with_unit};
 use crate::commands::counted;
 use crate::console::Console;
 use crate::failure::Failure;
-use crate::json::Json;
-use crate::verify_files::{condition_cells, conditions, digits, line, number, value_names};
+use crate::verify_files::{condition_cells, digits, line, value_names};
 use crate::verify_text::{colored, place, table};
-use crate::what_if::{Answer, WhatIfArgs, listed, passed, status, watched};
+use crate::what_if::{Answer, WhatIfArgs, listed, passed, watched};
 
 /// Names in a list that is no result.
 const NAMED: usize = 12;
@@ -198,84 +198,6 @@ fn conclusion(report: &FaultReport) -> String {
         count(Outcome::Kept),
     );
     out
-}
-
-const fn outcome(outcome: Outcome) -> &'static str {
-    match outcome {
-        Outcome::Missed => "missed",
-        Outcome::Overloaded => "overload",
-        Outcome::Unknown => "not known",
-        Outcome::Kept => "pass",
-    }
-}
-
-fn consequence(verification: &Verification, found: &Consequence) -> [(&'static str, Json); 5] {
-    let missed = found.missed.iter().map(|missed| {
-        let limit = &verification.requirements()[missed.requirement];
-        let reason = match &missed.finding {
-            Finding::Nothing(reason) => Some(reason),
-            Finding::Value { .. } => None,
-        };
-        Json::object([
-            ("measurement", limit.measurement.as_str().into()),
-            ("line", limit.line.into()),
-            ("condition", (missed.condition + 1).into()),
-            ("value", number(missed.finding.value())),
-            ("margin", number(missed.finding.margin())),
-            ("reason", Json::optional(reason)),
-        ])
-    });
-    let overloads = found.overloads.iter().map(|over| {
-        Json::object([
-            ("device", over.device.as_str().into()),
-            ("rating", over.rating.as_str().into()),
-            ("condition", (over.condition + 1).into()),
-            ("use", Json::Number(over.usage)),
-            ("allowed", Json::Number(over.allowed)),
-        ])
-    });
-    let unknown = found.unknown.iter().map(|(condition, reason)| {
-        Json::object([("condition", (condition + 1).into()), ("reason", reason.as_str().into())])
-    });
-    [
-        ("result", outcome(found.outcome()).into()),
-        // Null for a limit without a value, which is worse than any number.
-        ("beyond", Json::Number(found.size())),
-        ("limits", Json::List(missed.collect())),
-        ("ratings", Json::List(overloads.collect())),
-        ("not_known", Json::List(unknown.collect())),
-    ]
-}
-
-fn json(verification: &Verification, report: &FaultReport) -> Json {
-    let fault = |FaultResult { fault, consequence: found }: &FaultResult| {
-        let mut members = vec![
-            ("part".to_owned(), fault.part.as_str().into()),
-            ("fault".to_owned(), fault.describe().as_str().into()),
-        ];
-        let rest = consequence(verification, found);
-        members.extend(rest.map(|(name, value)| (name.to_owned(), value)));
-        Json::Object(members)
-    };
-    let unnoticed = report.unnoticed().map(|found| found.fault.to_string().as_str().into());
-    let left_out = report.left_out.iter().map(|name| name.as_str().into());
-    let without_drift = report.without_drift.iter().map(|name| name.as_str().into());
-    let rules = verification.fault_rules();
-    Json::object([
-        ("title", verification.title().into()),
-        ("status", status(report.is_good(), report.interrupted)),
-        ("simulations", report.simulations.into()),
-        ("planned", report.planned.into()),
-        ("open", Json::Number(rules.open)),
-        ("short", Json::Number(rules.short)),
-        ("has_ratings", Json::Bool(report.has_ratings)),
-        ("without_fault", Json::object(consequence(verification, &report.nominal))),
-        ("faults", Json::List(report.faults.iter().map(fault).collect())),
-        ("unnoticed", Json::List(unnoticed.collect())),
-        ("left_out", Json::List(left_out.collect())),
-        ("without_drift", Json::List(without_drift.collect())),
-        ("conditions", conditions(verification)),
-    ])
 }
 
 /// One row for everything that a fault does, or one if it does nothing.

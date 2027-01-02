@@ -11,37 +11,58 @@
 mod border;
 #[deny(unsafe_code)]
 mod circuit;
+#[deny(unsafe_code)]
+mod document;
 mod exports;
 #[deny(unsafe_code)]
 mod failure;
 #[deny(unsafe_code)]
 mod handles;
 #[deny(unsafe_code)]
+mod inputs;
+#[deny(unsafe_code)]
+mod layouts;
+#[deny(unsafe_code)]
 mod live;
 #[deny(unsafe_code)]
 mod messages;
+#[deny(unsafe_code)]
+mod records;
 #[deny(unsafe_code)]
 mod request;
 #[deny(unsafe_code)]
 mod results;
 #[deny(unsafe_code)]
+mod rows;
+#[deny(unsafe_code)]
 mod run;
 #[deny(unsafe_code)]
 mod signals;
 #[deny(unsafe_code)]
+mod specification;
+#[deny(unsafe_code)]
 mod texts;
+#[deny(unsafe_code)]
+mod trees;
 #[deny(unsafe_code)]
 mod work;
 
 pub use border::{
-    OhmicAxis, OhmicLoadOptions, OhmicPoint, OhmicProgressFn, OhmicRunOptions, OhmicValue,
+    OhmicAxis, OhmicFaultsOptions, OhmicInput, OhmicLayoutOptions, OhmicLoadOptions,
+    OhmicOptimizeOptions, OhmicPoint, OhmicProgressFn, OhmicRankOptions, OhmicRows, OhmicRowsFn,
+    OhmicRowsOptions, OhmicRunOptions, OhmicSpecificationOptions, OhmicValue, OhmicVerifyOptions,
 };
 pub use exports::circuit::*;
 pub use exports::general::*;
+pub use exports::layouts::*;
 pub use exports::live::*;
 pub use exports::messages::*;
 pub use exports::results::*;
+pub use exports::specifications::*;
 pub use exports::tables::*;
 pub use handles::{
-    OhmicAnalysis, OhmicCircuit, OhmicLive, OhmicMessages, OhmicResults, OhmicStop, OhmicTable,
+    OhmicAnalysis, OhmicCircuit, OhmicComparison, OhmicExtraction, OhmicFaultReport, OhmicLive,
+    OhmicMessages, OhmicRanking, OhmicResults, OhmicSpecification, OhmicStop, OhmicTable,
+    OhmicVerification,
 };
+pub use records::*;

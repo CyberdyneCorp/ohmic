@@ -27,8 +27,16 @@ const CPP_FLAGS: [&str; 7] =
     ["-std=c++20", "-Wall", "-Wextra", "-Wpedantic", "-Wconversion", "-Wshadow", "-Werror"];
 #[cfg(target_os = "linux")]
 const SANITIZERS: [&str; 3] = ["-g", "-fsanitize=address,undefined", "-fno-sanitize-recover=all"];
-const EXAMPLES: [&str; 5] =
-    ["rc_filter.c", "sweep.cpp", "control_loop.c", "errors.c", "threads.cpp"];
+const EXAMPLES: [&str; 8] = [
+    "rc_filter.c",
+    "sweep.cpp",
+    "control_loop.c",
+    "errors.c",
+    "rows.c",
+    "limits.c",
+    "layout.c",
+    "threads.cpp",
+];
 
 const HERE: &str = env!("CARGO_MANIFEST_DIR");
 
@@ -73,7 +81,8 @@ fn libraries() -> PathBuf {
 
 /// Runs a command that must work, and returns what it printed.
 fn output(command: &mut Command) -> String {
-    let ran = command.output().unwrap();
+    // Cargo names folders in it where an older library may lie, which would win over `-rpath`.
+    let ran = command.env_remove("LD_LIBRARY_PATH").output().unwrap();
     let errors = String::from_utf8_lossy(&ran.stderr);
     let printed = String::from_utf8_lossy(&ran.stdout).into_owned();
     assert!(ran.status.success(), "{command:?}: {}\n{printed}{errors}", ran.status);
@@ -122,7 +131,9 @@ fn run_examples(name: &str, more: &[&str]) {
         let Some(program) = compile(&folder, &[&format!("examples/{example}")], more) else {
             return;
         };
-        assert_eq!(output(&mut Command::new(program)), in_the_guide(example).1, "{example}");
+        // Some of them read other examples of the repository.
+        let printed = output(Command::new(program).current_dir(format!("{HERE}/../..")));
+        assert_eq!(printed, in_the_guide(example).1, "{example}");
     }
 }
 
@@ -162,13 +173,24 @@ fn the_program_of_the_tutorial_prints_what_the_lesson_says() {
     }
 }
 
+/// Runs `tests/wrapper.cpp`, which needs a file with a specification.
+fn run_wrapper(name: &str, more: &[&str]) {
+    let folder = folder(name);
+    let sources = ["tests/wrapper.cpp", "tests/wrapper_elsewhere.cpp"];
+    let Some(program) = compile(&folder, &sources, more) else { return };
+    let netlist = "A divider\n.param r2=1k\nV1 in 0 10\nR1 in out 1k\nR2 out 0 {r2}\n.op\n\
+                   .meas op level find v(out)\n";
+    std::fs::write(folder.join("divider.cir"), netlist).unwrap();
+    let specification = ".title Divider\n.netlist divider.cir\n.limit level min=4.9 max=5.1\n\
+                         .variable r2 min=900 max=1.1k\n.tolerance r1 tol=1%\n.faults\n";
+    let path = folder.join("divider.spec");
+    std::fs::write(&path, specification).unwrap();
+    assert_eq!(output(Command::new(program).arg(path)), "all good\n");
+}
+
 #[test]
 fn the_classes_keep_their_promises() {
-    let folder = folder("wrapper");
-    let sources = ["tests/wrapper.cpp", "tests/wrapper_elsewhere.cpp"];
-    if let Some(program) = compile(&folder, &sources, &[]) {
-        assert_eq!(output(&mut Command::new(program)), "all good\n");
-    }
+    run_wrapper("wrapper", &[]);
 }
 
 /// Memory that is read after it was freed, or lost without a way to free it, ends these programs.
@@ -176,10 +198,7 @@ fn the_classes_keep_their_promises() {
 #[test]
 fn sanitizers_find_nothing() {
     run_examples("sanitizers", &SANITIZERS);
-    let sources = ["tests/wrapper.cpp", "tests/wrapper_elsewhere.cpp"];
-    if let Some(program) = compile(&folder("sanitized-wrapper"), &sources, &SANITIZERS) {
-        assert_eq!(output(&mut Command::new(program)), "all good\n");
-    }
+    run_wrapper("sanitized-wrapper", &SANITIZERS);
 }
 
 /// Without this, the test above could pass because the sanitizers do not see memory of the library.
@@ -193,6 +212,49 @@ fn sanitizers_notice_a_mistake() {
     assert!(!ran.status.success() && errors.contains("heap-use-after-free"), "{errors}");
 }
 
+/// Runs `tests/rows_memory.c`, and returns what it printed. `None` without a compiler.
+#[cfg(target_os = "linux")]
+fn rows_memory(name: &str, arguments: &[&str]) -> Option<(String, PathBuf)> {
+    let folder = folder(name);
+    let program = compile(&folder, &["tests/rows_memory.c"], &[])?;
+    let raw = folder.join("long.raw");
+    let mut command = Command::new(program);
+    command.arg(arguments[0]).arg(&raw).args(&arguments[1..]);
+    Some((output(&mut command), raw))
+}
+
+/// Ten times the rows need no more memory if they go to a file, but do if the results keep them.
+#[cfg(target_os = "linux")]
+#[test]
+fn memory_does_not_grow_with_rows_that_go_to_a_file() {
+    let measure = |seconds: &str, mode: &str| {
+        let (printed, raw) = rows_memory(&format!("memory-{mode}-{seconds}"), &[seconds, mode])?;
+        let (rows, memory) = printed.trim().split_once(' ').unwrap();
+        let (rows, memory): (usize, usize) = (rows.parse().unwrap(), memory.parse().unwrap());
+        // Four numbers in each row, and a heading.
+        let size = raw.metadata().unwrap().len() as usize;
+        assert!((32 * rows..32 * rows + 2000).contains(&size), "{rows} rows in {size} bytes");
+        std::fs::remove_file(raw).unwrap();
+        Some((rows, memory))
+    };
+    let Some((few, little)) = measure("0.05", "discard") else { return };
+    let (many, much) = measure("0.5", "discard").unwrap();
+    assert!(few >= 50_000 && many >= 500_000, "{few} and {many}");
+    // The rows alone take 16 MB, and blocks wait for the function in no more than 2 MB.
+    assert!(much < little + 6_000, "{little} KiB, then {much} KiB");
+    let (_, kept) = measure("0.5", "keep").unwrap();
+    assert!(kept > much + 10_000, "{much} KiB without the rows, and {kept} KiB with them");
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_full_disk_is_an_error_with_results() {
+    let Some((printed, raw)) = rows_memory("full", &["0.05", "keep", "100000"]) else { return };
+    assert!(printed.starts_with("file: tran: cannot write results: "), "{printed}");
+    assert!(printed.ends_with("results are there\n"), "{printed}");
+    assert!(raw.metadata().unwrap().len() <= 100_000);
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn the_static_library_works() {
@@ -204,24 +266,32 @@ fn the_static_library_works() {
     }
 }
 
-#[test]
-fn pkg_config_finds_the_library() {
+/// Compiles the first example with the flags of pkg-config, and runs it.
+fn with_pkg_config(package: &str, more: &[String]) {
     if !has("pkg-config") || !has("cc") {
         return;
     }
-    let libraries = libraries();
     let flags = output(
         Command::new("pkg-config")
             .env("PKG_CONFIG_PATH", format!("{HERE}/pkgconfig"))
-            .arg(format!("--define-variable=libdir={}", libraries.display()))
-            .args(["--cflags", "--libs", "ohmic"]),
+            .arg(format!("--define-variable=libdir={}", libraries().display()))
+            .args(["--cflags", "--libs", package]),
     );
-    let program = folder("pkg-config").join("rc_filter");
+    let program = folder(&format!("pkg-config-{package}")).join("rc_filter");
     let mut command = Command::new("cc");
     command.arg(format!("{HERE}/examples/rc_filter.c")).arg("-o").arg(&program);
-    command.args(flags.split_whitespace()).arg("-lm");
-    output(command.arg(format!("-Wl,-rpath,{}", libraries.display())));
+    output(command.args(flags.split_whitespace()).args(more));
     assert_eq!(output(&mut Command::new(program)), in_the_guide("rc_filter.c").1);
+}
+
+#[test]
+fn pkg_config_finds_the_library() {
+    with_pkg_config("ohmic", &["-lm".into(), format!("-Wl,-rpath,{}", libraries().display())]);
+}
+
+#[test]
+fn pkg_config_finds_the_static_library() {
+    with_pkg_config("ohmic-static", &[]);
 }
 
 #[test]

@@ -130,7 +130,9 @@ program for Node in `library/web-pages.md` have tests of their own, `library` in
 Programs in C and C++ stand in ` ```c ` and ` ```cpp ` blocks of `library/c.md`. They are the files in `crates/ohmic-capi/examples`. A test of that crate compares the two, compiles the files and
 checks what they print. It does the same with the one program in `tutorial/python.md`.
 
-Colours exist for `rust`, `c`, `cpp`, `cmake`, `sh`, `text`, `json`, `toml`, `python`, `js`, `ts`, `html` and `nginx`. Commands, and programs in any other place or language,
+Programs in Go stand in ` ```go ` blocks of `library/go.md` and `tutorial/python.md`. They are the files in `go/examples`, and `just go-test` compares the two and runs them.
+
+Colours exist for `rust`, `c`, `cpp`, `go`, `cmake`, `sh`, `text`, `json`, `toml`, `python`, `js`, `ts`, `html` and `nginx`. Commands, and programs in any other place or language,
 are not tested: run them yourself.
 
 ## Pictures

@@ -1,13 +1,13 @@
 //! Reduces outcomes to a few values, for JSON and for the table of a sweep.
 
-use ohmic_base::{Diagnostic, Severity, SimWarning};
+use ohmic_base::SimWarning;
+use ohmic_report::Json;
 use ohmic_session::{
-    AnalysisOutcome, Fourier, FourierOutcome, Harmonic, Measurement, PointOutcome, SourceFile,
+    AnalysisOutcome, Fourier, FourierOutcome, Harmonic, Measurement, PointOutcome,
 };
 
 use crate::digest::Digest;
 use crate::failure::{INTERRUPTED, INVALID, SUCCESS};
-use crate::json::Json;
 use crate::text::{self, SweepRow};
 
 /// The word for an exit code in the `status` member.
@@ -156,27 +156,4 @@ pub(crate) fn warning(point: usize, analysis: &str, warning: &SimWarning) -> Jso
         ("point", (point + 1).into()),
         ("analysis", analysis.into()),
     ])
-}
-
-/// The `diagnostics` member.
-pub(crate) fn diagnostics(diagnostics: &[Diagnostic], sources: &[SourceFile]) -> Json {
-    let entry = |diagnostic: &Diagnostic| {
-        let source = sources.get(diagnostic.span.source.0 as usize);
-        let place = source.map(|source| diagnostic.span.line_column(&source.text));
-        let number = |n: Option<usize>| n.map_or(Json::Null, Json::from);
-        let severity = match diagnostic.severity {
-            Severity::Error => "error",
-            Severity::Warning => "warning",
-        };
-        Json::object([
-            ("severity", severity.into()),
-            ("code", diagnostic.code.into()),
-            ("message", diagnostic.message.as_str().into()),
-            ("file", Json::optional(source.map(|source| source.path.display()))),
-            ("line", number(place.map(|(line, _)| line))),
-            ("column", number(place.map(|(_, column)| column))),
-            ("help", Json::optional(diagnostic.help.as_ref())),
-        ])
-    };
-    Json::List(diagnostics.iter().map(entry).collect())
 }

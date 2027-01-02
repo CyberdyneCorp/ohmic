@@ -249,4 +249,4 @@ If a limit still fails, this happens up to three times.
 - There is only one measurement to minimize or maximize. For a compromise of two, write their weighted sum as a measurement.
 - Values that are words, such as the name of a model, cannot be varied.
 - An interrupted search cannot be continued. Start it again with the values that it found as the parameters of the netlist.
-- The simulator in the browser, the terminal interface, the HTTP server and the interface for C do not read specifications.
+- The simulator in the browser, the terminal interface and the HTTP server do not read specifications.

@@ -7,10 +7,16 @@ use std::sync::{Arc, Mutex, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGua
 use ohmic_base::CancelToken;
 
 use crate::circuit::Circuit;
+use crate::document::Document;
 use crate::failure::{Failure, Outcome, Status};
 use crate::live::Live;
 use crate::messages::Messages;
+use crate::records::{
+    OhmicComparisonData, OhmicExtractionData, OhmicFaultReportData, OhmicRankingData,
+    OhmicVerificationData,
+};
 use crate::results::{AnalysisPart, Results, TablePart};
+use crate::specification::Specified;
 
 /// The distance between two handles, so that they look like the addresses of something.
 const STEP: usize = 16;
@@ -46,6 +52,27 @@ pub(crate) enum Object {
     Analysis(AnalysisPart),
     Table(TablePart),
     Live(Arc<Live>),
+    Specification(Arc<Specified>),
+    Verification(Arc<Document<OhmicVerificationData>>),
+    Ranking(Arc<Document<OhmicRankingData>>),
+    Faults(Arc<Document<OhmicFaultReportData>>),
+    Comparison(Arc<Document<OhmicComparisonData>>),
+    Extraction(Arc<Document<OhmicExtractionData>>),
+}
+
+impl Object {
+    /// The parts that end with this.
+    fn parts(&self) -> Option<&Parts> {
+        Some(match self {
+            Self::Results(results) => &results.parts,
+            Self::Verification(found) => &found.parts,
+            Self::Ranking(found) => &found.parts,
+            Self::Faults(found) => &found.parts,
+            Self::Comparison(found) => &found.parts,
+            Self::Extraction(found) => &found.parts,
+            _ => return None,
+        })
+    }
 }
 
 /// A type that C only has pointers to.
@@ -107,6 +134,18 @@ opaque! {
     OhmicTable is Table(TablePart), "table";
     /// `ohmic_live`: a transient analysis that waits for the program.
     OhmicLive is Live(Arc<Live>), "live analysis";
+    /// `ohmic_specification`: limits, conditions and the circuit that they are for.
+    OhmicSpecification is Specification(Arc<Specified>), "specification";
+    /// `ohmic_verification`: whether a circuit keeps its limits.
+    OhmicVerification is Verification(Arc<Document<OhmicVerificationData>>), "verification";
+    /// `ohmic_ranking`: which part matters how much.
+    OhmicRanking is Ranking(Arc<Document<OhmicRankingData>>), "ranking";
+    /// `ohmic_fault_report`: what faults of parts do.
+    OhmicFaultReport is Faults(Arc<Document<OhmicFaultReportData>>), "fault report";
+    /// `ohmic_comparison`: how a layout differs from its schematic.
+    OhmicComparison is Comparison(Arc<Document<OhmicComparisonData>>), "comparison";
+    /// `ohmic_extraction`: the circuit of a layout.
+    OhmicExtraction is Extraction(Arc<Document<OhmicExtractionData>>), "extraction";
 }
 
 /// A new handle, which the caller frees.
@@ -164,8 +203,8 @@ pub(crate) fn free<T: Opaque>(handle: *mut T) -> Outcome<()> {
     // Large results take their time, and others need the table. Whoever asks for a part locks the
     // parts first and the table second, so the table must be free here.
     drop(known);
-    if let Some(Entry { object: Object::Results(results), .. }) = &entry {
-        let parts = results.parts.close();
+    if let Some(parts) = entry.as_ref().and_then(|entry| entry.object.parts()) {
+        let parts = parts.close();
         let mut known = known_to_change();
         // None of them is the last owner of the results.
         parts.iter().for_each(|part| drop(known.entries.remove(part)));

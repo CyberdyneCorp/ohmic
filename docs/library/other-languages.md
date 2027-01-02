@@ -1,6 +1,6 @@
 # Other languages
 
-For Python there is a [package](python.md), which is faster and gives you NumPy arrays, and for C and C++ a [library](c.md). Any language can
+For Python there is a [package](python.md), which is faster and gives you NumPy arrays, and for C and C++ a [library](c.md), on which a [package for Go](go.md) stands. Any language can
 use Ohmic in two more ways: start the program `ohmic` and read what it prints, or send netlists to its HTTP server. The examples here are in Python, as
 many people can read it, and need no packages.
 
@@ -252,5 +252,5 @@ GET /v1/jobs/{id}/tables/{table} - The numbers of one table
 
 ## Languages that call functions of C
 
-Julia, C#, Lua, Zig and many others can call a shared library. The one for [C and C++](c.md) suits them: its functions take and give only numbers, texts, arrays and handles, and errors are
-return values. A pointer to options may be null. We have tried this only from C and C++.
+Julia, C#, Lua, Zig and many others can call a shared library. The one for [C and C++](c.md) suits them: its functions take and give only numbers, texts, arrays, structs and handles, and errors are
+return values. A pointer to options may be null. We have tried this only from C and C++, and from Go, which has a [package](go.md) of its own.

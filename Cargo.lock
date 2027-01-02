@@ -1161,6 +1161,7 @@ dependencies = [
  "ohmic-ibis",
  "ohmic-liberty",
  "ohmic-lvs",
+ "ohmic-report",
  "ohmic-results",
  "ohmic-server",
  "ohmic-session",
@@ -1188,6 +1189,8 @@ dependencies = [
  "ohmic-base",
  "ohmic-circuit",
  "ohmic-device",
+ "ohmic-lvs",
+ "ohmic-report",
  "ohmic-results",
  "ohmic-session",
 ]
@@ -1377,6 +1380,16 @@ dependencies = [
  "num-complex",
  "ohmic-base",
  "proptest",
+]
+
+[[package]]
+name = "ohmic-report"
+version = "0.5.0"
+dependencies = [
+ "ohmic-base",
+ "ohmic-extract",
+ "ohmic-lvs",
+ "ohmic-session",
 ]
 
 [[package]]

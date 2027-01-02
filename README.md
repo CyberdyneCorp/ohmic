@@ -54,6 +54,7 @@ ohmic serve
 | [Library](docs/library/README.md) | Simulating from your own program |
 | [Python](docs/library/python.md) | Netlists in, NumPy arrays out. The package is built from source, and not on PyPI |
 | [C and C++](docs/library/c.md) | A library with headers for C99 and C++20, built from source |
+| [Go](docs/library/go.md) | A package with slices and contexts, on top of the library for C |
 | [User guide](docs/guide/README.md) | Netlists, analyses, command line, terminal interface |
 | [Simulation server](docs/guide/server.md) | Running simulations from other programs |
 | [Differences from ngspice](docs/guide/differences-from-ngspice.md) | What to expect when moving a deck |
@@ -76,7 +77,7 @@ just web-ci                              # all checks of the page
 ```
 
 The Python package has a workspace of its own in `python`. `just python-ci` builds and tests it, with Python 3.11 or later.
-`just capi` builds the library for C and C++, and `just capi-test` tests it with the compilers of the system.
+`just capi` builds the library for C and C++, and `just capi-test` tests it with the compilers of the system. `just go-ci` tests the Go package in the folder `go`, with Go 1.24 or later.
 
 Licensed under MIT or Apache-2.0, at your option. The crate `ohmic-bsim`, for the BSIM transistor
 models, also falls under the terms of the University of California, Berkeley, whose BSIM Research

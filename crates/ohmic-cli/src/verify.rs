@@ -6,6 +6,8 @@ use std::path::{Path, PathBuf};
 
 use clap::Args;
 use ohmic_base::{CancelToken, SimResult};
+use ohmic_report::About;
+use ohmic_report::verify::json;
 use ohmic_results::write_raw_table;
 use ohmic_session::decode;
 use ohmic_session::verify::{
@@ -103,11 +105,7 @@ pub(crate) fn verify(args: &VerifyArgs, console: &mut Console) -> Result<u8, Fai
     let kinds = args.output.iter().map(|path| Kind::of(path)).collect::<Result<Vec<_>, _>>()?;
     let (verification, found, netlist) =
         load(&args.specification, &args.language, args.seed, &args.param, console)?;
-    let about = verify_files::About {
-        specification: &args.specification,
-        netlist: &netlist,
-        found: &found,
-    };
+    let about = About { specification: &args.specification, netlist: &netlist, found: &found };
     let verification = ready(verification, &about, args.json, console)?;
     note_tolerances(&verification, console);
     let selection = Selection {
@@ -125,15 +123,15 @@ pub(crate) fn verify(args: &VerifyArgs, console: &mut Console) -> Result<u8, Fai
     let report = run(args, &verification, selection, (points, waveforms), console)?;
     for (mut file, kind) in files.into_iter().zip(kinds) {
         match kind {
-            Kind::Json => writeln!(file, "{}", about.json(&verification, &report))?,
+            Kind::Json => writeln!(file, "{}", about.document(json(&verification, &report)))?,
             Kind::Csv => verify_files::csv(&mut file, &verification, &report)?,
-            Kind::Junit => about.junit(&mut file, &verification, &report)?,
+            Kind::Junit => verify_files::junit(&about, &mut file, &verification, &report)?,
         }
         file.flush()?;
     }
     let mut out = std::io::stdout();
     if args.json {
-        writeln!(out, "{}", about.json(&verification, &report))?;
+        writeln!(out, "{}", about.document(json(&verification, &report)))?;
     } else {
         let text = verify_text::report(&args.again(), &verification, &report);
         out.write_all(text.as_bytes())?;
@@ -185,7 +183,7 @@ pub(crate) fn load(
 /// Shows what is wrong with a specification, and lets it pass if it can run.
 pub(crate) fn ready(
     verification: Option<Verification>,
-    about: &verify_files::About<'_>,
+    about: &About<'_>,
     json: bool,
     console: &mut Console,
 ) -> Result<Verification, Failure> {

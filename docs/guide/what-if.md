@@ -261,4 +261,4 @@ A ranking simulates every condition twice, and twice more for each part. Faults 
 - Failure rates, two faults at once, and shorts between parts that are not connected.
 - Parts that break during a simulation.
 - Tolerances that go together, such as those of resistors in one package. Each part varies by itself, apart from a random function in a parameter that several parts use.
-- The simulator in the browser, the terminal interface, the HTTP server and the interface for C do not read specifications, so they have neither command.
+- The simulator in the browser, the terminal interface and the HTTP server do not read specifications, so they have neither command.

@@ -4,6 +4,7 @@ use std::fmt;
 use std::path::Path;
 
 use ohmic_base::{Severity, SimWarning};
+use ohmic_report::layout::{Note, Subject};
 use ohmic_session::SourceFile;
 
 use crate::failure::{Failure, Outcome, Status};
@@ -19,10 +20,16 @@ pub(crate) enum About {
     Result = 2,
     /// A test in the circuit that has failed, such as an assertion in SystemVerilog.
     Test = 3,
+    /// A layout, or the netlist of one.
+    Layout = 4,
+    /// The netlist that a layout is compared with.
+    Schematic = 5,
+    /// The rules of a process or of a comparison.
+    Rules = 6,
 }
 
 /// One error or warning.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Message {
     pub(crate) severity: Severity,
     pub(crate) about: About,
@@ -35,13 +42,17 @@ pub(crate) struct Message {
     pub(crate) line: usize,
     pub(crate) column: usize,
     pub(crate) help: Option<String>,
+    /// In a layout, in micrometres.
+    pub(crate) position: Option<[f64; 2]>,
 }
 
 impl fmt::Display for Message {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let Self { path, line, column, code, text, .. } = self;
-        if !path.is_empty() {
+        if *line > 0 {
             write!(f, "{path}:{line}:{column}: ")?;
+        } else if !path.is_empty() {
+            write!(f, "{path}: ")?;
         }
         f.write_str(if self.is_error() { "error" } else { "warning" })?;
         if !code.is_empty() {
@@ -65,6 +76,7 @@ impl Message {
             line,
             column,
             help: found.help.clone(),
+            position: None,
         }
     }
 
@@ -83,6 +95,7 @@ impl Message {
             line: 0,
             column: 0,
             help: None,
+            position: None,
         }
     }
 
@@ -90,6 +103,43 @@ impl Message {
     pub(crate) fn of_simulation(place: &str, warning: &SimWarning) -> Self {
         let message = Self::of_result(format!("{place}: {warning}"));
         if warning.is_failure() { Self { about: About::Test, ..message } } else { message }
+    }
+
+    /// What there is to say about a layout, its schematic and the rules for both.
+    pub(crate) fn of_layout(note: Note<'_>) -> Self {
+        match note {
+            Note::Text(subject, found, sources) => {
+                let about = match subject {
+                    Subject::Layout => About::Layout,
+                    Subject::Schematic => About::Schematic,
+                    Subject::Rules => About::Rules,
+                };
+                Self { about, ..Self::new(found, sources) }
+            }
+            Note::Layout(path, problem) => Self {
+                severity: problem.severity,
+                about: About::Layout,
+                path: name(path),
+                position: problem.place,
+                ..Self::of_result(problem.to_string())
+            },
+            Note::NoLayout => Self {
+                about: About::Layout,
+                ..Self::of_result(
+                    "a process, nets to join and choices are only for a layout".into(),
+                )
+            },
+        }
+    }
+
+    /// Why the content of a layout is no good.
+    pub(crate) fn of_content(path: Option<&Path>, message: String) -> Self {
+        Self {
+            severity: Severity::Error,
+            about: About::Layout,
+            path: path.map(name).unwrap_or_default(),
+            ..Self::of_result(message)
+        }
     }
 
     pub(crate) fn is_error(&self) -> bool {

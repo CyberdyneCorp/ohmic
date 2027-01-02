@@ -5,6 +5,9 @@ set shell := ["bash", "-euo", "pipefail", "-c"]
 # Rust version the workspace promises to build with (`rust-version` in Cargo.toml).
 msrv := "1.88.0"
 
+# What the tests of the Go package need, in the folder `go`.
+go_env := 'PKG_CONFIG_PATH="$PWD/../crates/ohmic-capi/pkgconfig" OHMIC="$PWD/../target/release/ohmic" OHMIC_REQUIRE_PROGRAM=1'
+
 # List every recipe.
 default:
     @just --list --unsorted
@@ -233,6 +236,30 @@ capi:
 [group('capi')]
 capi-test:
     OHMIC_REQUIRE_CC=1 cargo test --locked -p ohmic-capi --no-fail-fast
+
+# Check the format of the Go package, and look for mistakes.
+[group('go')]
+go-lint: capi
+    test -z "$(gofmt -l go | tee /dev/stderr)"
+    cd go && PKG_CONFIG_PATH="$PWD/../crates/ohmic-capi/pkgconfig" go vet ./...
+
+# Test the Go package: against the command line program, its guide, with the race detector, and with all checks of cgo.
+[group('go')]
+go-test: capi
+    cargo build --locked --release -p ohmic
+    cd go && {{ go_env }} go test -count=1 .
+    cd go && {{ go_env }} go test -count=1 -short -race .
+    cd go && {{ go_env }} GOEXPERIMENT=cgocheck2 GODEBUG=cgocheck=1 go test -count=1 -short .
+
+# The same with the sanitizer for addresses, which needs GCC or Clang on Linux.
+[group('go')]
+go-asan: capi
+    cargo build --locked --release -p ohmic
+    cd go && {{ go_env }} go test -count=1 -short -asan .
+
+# Everything for the Go package, as CI runs it.
+[group('go')]
+go-ci: go-lint go-test
 
 # Pack the crates as for crates.io, without publishing or building them.
 package:

@@ -49,7 +49,7 @@
   </div>
   <div class="inside">
     <ol class="layers" reversed start="7">
-      <li><b>Front ends</b><span><code>cli</code> <code>tui</code> <code>server</code> <code>wasm</code> <code>gpu</code> <code>capi</code> for C and C++ <code>liberty</code> logic cells</span></li>
+      <li><b>Front ends</b><span><code>cli</code> <code>tui</code> <code>server</code> <code>wasm</code> <code>gpu</code> <code>capi</code> for C, C++ and Go <code>liberty</code> logic cells</span></li>
       <li><b>Library</b><span><code>session</code> load, run, sweep, alter <code>control</code> scripts</span></li>
       <li><b>Measurements</b><span><code>measure</code> .meas, Fourier, vector maths <code>rf</code> periodic steady states</span></li>
       <li><b>Engine</b><span><code>engine</code> Newton, integration, analyses</span></li>
@@ -83,7 +83,7 @@
     <li data-state="part"><b>Boards</b><span class="state">In part</span><p>Schematics of KiCad and the pins of IBIS files, also in pairs, run as they are. Netlists of Xschem do, too. Loop gain with its margins, and losses and safe operating areas of every device. <a href="docs/tutorial/boards/drawing/">A course</a> goes through them.</p></li>
     <li data-state="done"><b>Specifications</b><span class="state">Done</span><p>Limits for measurements, checked over corners, temperatures and random variations, with the yield. An optimiser finds values of parts that keep them, and two commands tell <a href="docs/guide/what-if/">which part matters most and what a failed part does</a>.</p></li>
     <li data-state="part"><b>Layout and cells</b><span class="state">In part</span><p>Wires extracted from a layout, and logic cells characterised as Liberty files for OpenROAD. <a href="docs/guide/lvs/">A layout is compared with its schematic</a> (LVS), but for some devices. <a href="docs/tutorial/chips/open-pdk/">A course</a> goes through them.</p></li>
-    <li data-state="open"><b>The full list of ngspice</b><span class="state">Later</span><p>The remaining models. Programs in <a href="docs/library/c/">C and C++</a> and <a href="docs/library/python/">Python</a> can use Ohmic today.</p></li>
+    <li data-state="open"><b>The full list of ngspice</b><span class="state">Later</span><p>The remaining models. Programs in <a href="docs/library/c/">C and C++</a>, <a href="docs/library/go/">Go</a> and <a href="docs/library/python/">Python</a> can use Ohmic today.</p></li>
   </ol>
   <p><a href="docs/plan/">Plan and roadmap</a></p>
 </section>

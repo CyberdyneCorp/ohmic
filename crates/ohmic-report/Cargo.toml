@@ -1,0 +1,21 @@
+[package]
+name = "ohmic-report"
+description = "What the front ends of Ohmic share: results as JSON, and layouts compared with schematics"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+keywords.workspace = true
+categories.workspace = true
+readme = "README.md"
+
+[lints]
+workspace = true
+
+[dependencies]
+ohmic-base.workspace = true
+ohmic-extract.workspace = true
+ohmic-lvs.workspace = true
+ohmic-session.workspace = true

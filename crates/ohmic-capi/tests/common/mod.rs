@@ -169,6 +169,62 @@ pub(crate) fn bits(values: &[f64]) -> Vec<u64> {
     values.iter().map(|value| value.to_bits()).collect()
 }
 
+/// Options that are all 0 but the size.
+#[allow(unused_macros, reason = "each test uses a part of this file")]
+macro_rules! zeroed {
+    ($type:ty) => {{
+        // SAFETY: the structs for options have numbers and pointers, and pointers to functions in an `Option`.
+        let mut options: $type = unsafe { std::mem::zeroed() };
+        options.size = size_of::<$type>();
+        options
+    }};
+}
+#[allow(unused_imports, reason = "as above")]
+pub(crate) use zeroed;
+
+/// A record of the interface, which must be there.
+pub(crate) fn record<'a, T>(given: *const T) -> &'a T {
+    assert!(!given.is_null(), "{}", error());
+    // SAFETY: the interface gives records that stay, and the tests free their owner last.
+    unsafe { &*given }
+}
+
+/// The elements of an array in a record.
+pub(crate) fn array<'a, T>(first: *const T, count: usize) -> &'a [T] {
+    if count == 0 {
+        assert!(first.is_null());
+        return &[];
+    }
+    // SAFETY: as above, and the interface gives as many elements as it says.
+    unsafe { std::slice::from_raw_parts(first, count) }
+}
+
+/// The records in an array of pointers.
+pub(crate) fn records<'a, T>(first: *const *const T, count: usize) -> Vec<&'a T> {
+    array(first, count).iter().map(|one| record(*one)).collect()
+}
+
+pub(crate) fn texts(first: *const *const c_char, count: usize) -> Vec<String> {
+    array(first, count).iter().map(|one| text(*one)).collect()
+}
+
+/// A text that may be missing.
+pub(crate) fn maybe(given: *const c_char) -> Option<String> {
+    (!given.is_null()).then(|| text(given))
+}
+
+/// A file of this repository.
+pub(crate) fn in_repository(path: &str) -> String {
+    format!("{}/../../{path}", env!("CARGO_MANIFEST_DIR"))
+}
+
+/// A file for one test.
+pub(crate) fn written(name: &str, content: &str) -> String {
+    let path = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    std::fs::write(&path, content).unwrap();
+    path.to_str().unwrap().to_owned()
+}
+
 pub(crate) fn stop_handle() -> *mut OhmicStop {
     let mut stop = null_mut();
     assert_eq!(c!(ohmic_stop_new(&raw mut stop)), OK);

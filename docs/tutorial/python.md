@@ -2,7 +2,7 @@
 
 A script inside a netlist is good for ten lines. For more, let a real programming language ask the questions. After
 this lesson you can run a circuit from Python, sweep it, plot it, and let the computer search for the values of a part
-that you measured. At the end there is a short look at C and C++.
+that you measured. At the end there is a short look at C, C++ and Go.
 
 Python does not run on this page. The [guide to the package](../library/python.md#build-the-package) tells how to
 install it, which takes one command and some minutes. You should have seen a little Python before.
@@ -219,9 +219,79 @@ collector at 8.65 V, gain 125
 - An error in the netlist is an exception of the type `ohmic::Error`, with the message that you know.
 - There is an interface for C, too. It returns a status where C++ throws, and you free what you get.
 
+And once more in Go:
+
+```go
+// The gain of an amplifier for three resistors.
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"math/cmplx"
+
+	ohmic "github.com/CyberdyneCorp/ohmic/go"
+)
+
+const netlist = `An amplifier with one transistor
+.param re=1k
+VCC vcc 0 12
+V1  in  0 dc 0 ac 1
+C1  in  b 10u
+R1  vcc b 47k
+R2  b   0 10k
+RC  vcc c 4.7k
+RE  e   0 {re}
+CE  e   0 100u
+Q1  c b e small
+.model small npn(is=10f bf=200 vaf=80 cje=8p cjc=4p tf=400p)
+.op
+.ac dec 20 10 100meg
+`
+
+// must ends the program after an error, which is good enough for a short one.
+func must[T any](value T, err error) T {
+	if err != nil {
+		log.Fatal(err)
+	}
+	return value
+}
+
+func main() {
+	ctx := context.Background()
+	circuit := must(ohmic.Parse(ctx, netlist, nil))
+	defer circuit.Close()
+	axes := []ohmic.Axis{{Name: "re", Values: []float64{500, 1000, 2000}}}
+	results := must(circuit.Sweep(ctx, axes, "", nil))
+	defer results.Close()
+	for index := range results.Len() {
+		point := must(results.Point(index))
+		level := must(must(point.Analysis("op")).Value("v(c)"))
+		gain := 0.0
+		for _, output := range must(must(point.Analysis("ac")).Complex("v(c)")) {
+			gain = max(gain, cmplx.Abs(output))
+		}
+		fmt.Printf("collector at %.2f V, gain %.0f\n", level, gain)
+	}
+}
+```
+
+It prints:
+
+```text
+collector at 1.28 V, gain 47
+collector at 5.51 V, gain 233
+collector at 8.65 V, gain 125
+```
+
+- Here the numbers are copies in ordinary slices, which live as long as you need them. `Close` frees what the simulator holds.
+- A `context.Context` stops a simulation that takes too long, and the rows so far are still there.
+- [The guide](../library/go.md#install-it) tells how to build it.
+
 A circuit can also run **beside** your program: it stops after each millisecond, your code looks at a voltage and sets a pin, and it goes on. So you can test the code of a
 controller on the circuit that it will control, before either of them exists. The guide has
-[a complete example](../library/c.md#a-circuit-beside-a-control-loop), and Python can [do it too](../library/python.md#step-by-step-beside-your-program).
+[a complete example](../library/c.md#a-circuit-beside-a-control-loop), and Python and Go can do it, too ([here](../library/python.md#step-by-step-beside-your-program) and [here](../library/go.md#a-circuit-beside-a-controller)).
 
 ## Script, Python or `ohmic sweep`?
 
@@ -231,7 +301,7 @@ controller on the circuit that it will control, before either of them exists. Th
 | Thousands of random circuits, and only their spread | [`ohmic sweep`](../guide/command-line.md#sweeps) |
 | A few decisions, in a file that ngspice understands too | A [script](scripts.md) |
 | Plots, searches, measured data | Python |
-| A simulation inside of a program that exists already | [C or C++](../library/c.md), or [Rust](../library/README.md) |
+| A simulation inside of a program that exists already | [C or C++](../library/c.md), [Go](../library/go.md) or [Rust](../library/README.md) |
 
 ## Question
 

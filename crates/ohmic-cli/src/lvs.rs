@@ -2,23 +2,19 @@
 
 use std::fmt::Write as _;
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use clap::Args;
-use ohmic_base::{Dialect, SourceId};
-use ohmic_extract::Layout;
-use ohmic_lvs::{
-    ClassReport, DeviceName, Netlist, Parsed, PinDifference, Refusal, Report, Rules, Side, Size,
-    Verdict, WrongNet, compare,
-};
-use ohmic_session::{Changes, LoadContext, SourceFile, decode};
+use ohmic_base::Dialect;
+use ohmic_lvs::{ClassReport, DeviceName, PinDifference, Report, Side, Size, Verdict, WrongNet};
+use ohmic_report::layout::Input;
+use ohmic_report::lvs::{Compared, Job, compared, json};
 
 use crate::args::Messages;
-use crate::commands::{counted, unreadable};
+use crate::commands::counted;
 use crate::console::Console;
-use crate::extract::{LayoutArgs, circuit, netlist, process_rules, read};
+use crate::extract::{LayoutArgs, watched};
 use crate::failure::{Failure, INVALID, MISSED, SUCCESS};
-use crate::json::Json;
 
 #[derive(Debug, Args)]
 pub(crate) struct LvsArgs {
@@ -54,85 +50,38 @@ pub(crate) struct LvsArgs {
     pub(crate) messages: Messages,
 }
 
-pub(crate) fn lvs(args: &LvsArgs, console: &mut Console) -> Result<u8, Failure> {
-    let schematic = read_netlist(&args.schematic, args.dialect)?;
-    let cell = |own: &'_ Option<String>| own.clone().or_else(|| args.cell.clone());
-    let cells = [cell(&args.layout_cell), cell(&args.schematic_cell)];
-    let bytes = read(&args.layout)?;
-    let mut rules = Rules::default();
-    let (layout, layout_cell) = if Layout::is_layout(&bytes) {
-        let process = process_rules(&args.how, console)?;
-        rules.read(SourceId(0), &process.for_comparison());
-        let cell = cells[0].as_deref();
-        let found = circuit(&args.layout, &bytes, cell, &args.how, &process, console)?;
-        // The netlist has this cell only.
-        (parse(args.layout.clone(), netlist(&args.layout, &found), None), None)
-    } else {
-        let LayoutArgs { process, join, option } = &args.how;
-        if process.is_some() || !join.is_empty() || !option.is_empty() {
-            console.warning("`--process`, `--join` and `--option` are only for a layout");
+impl LvsArgs {
+    fn job(&self) -> Job {
+        let file = |path: &PathBuf| Input { path: path.clone(), content: None };
+        let cell = |own: &Option<String>| own.clone().or_else(|| self.cell.clone());
+        Job {
+            layout: file(&self.layout),
+            schematic: file(&self.schematic),
+            cells: [cell(&self.layout_cell), cell(&self.schematic_cell)],
+            rules: self.rules.iter().map(file).collect(),
+            dialect: self.dialect,
+            process: self.how.process(),
+            variable: |name| std::env::var(name).ok(),
         }
-        (parse(args.layout.clone(), decode(bytes), args.dialect), cells[0].as_deref())
-    };
-    read_rules(&mut rules, &args.rules, console)?;
-    let netlists = [
-        Netlist { parsed: &layout, cell: layout_cell },
-        Netlist { parsed: &schematic, cell: cells[1].as_deref() },
-    ];
-    let report = compare(netlists, &rules).map_err(|refusal| match refusal {
-        Refusal::Devices(message) => Failure::usage(message),
-        Refusal::Netlist(side, found) => {
-            let parsed = if side == Side::Layout { &layout } else { &schematic };
-            found.iter().for_each(|problem| console.diagnostic(problem, parsed.files()));
-            console.note(&format!("nothing was compared: {}", counted(console.errors, "error")));
-            Failure::reported(INVALID)
-        }
-    })?;
-    for (parsed, more) in [&layout, &schematic].into_iter().zip(&report.warnings) {
-        let found = parsed.diagnostics();
-        let found = found.iter().chain(more);
-        found.for_each(|warning| console.diagnostic(warning, parsed.files()));
     }
+}
+
+pub(crate) fn lvs(args: &LvsArgs, console: &mut Console) -> Result<u8, Failure> {
+    let found = watched(console, |watch| compared(&args.job(), watch));
+    if console.errors > 0 {
+        console.note(&format!("nothing was compared: {}", counted(console.errors, "error")));
+    }
+    let Compared { report, .. } = found?;
     if console.strict_failure() {
         return Err(Failure::reported(INVALID));
     }
-    let out = if args.json { format!("{}\n", json(args, &report)) } else { text(args, &report) };
+    let out = if args.json {
+        format!("{}\n", json([&args.layout, &args.schematic], &report))
+    } else {
+        text(args, &report)
+    };
     std::io::stdout().write_all(out.as_bytes())?;
     Ok(if report.verdict == Verdict::Match { SUCCESS } else { MISSED })
-}
-
-fn read_text(path: &Path) -> Result<String, Failure> {
-    std::fs::read(path).map(decode).map_err(|error| unreadable(path, &error))
-}
-
-/// Adds the rules of files, which win over those before them.
-fn read_rules(rules: &mut Rules, paths: &[PathBuf], console: &mut Console) -> Result<(), Failure> {
-    let mut sources = Vec::new();
-    for path in paths {
-        let text = read_text(path)?;
-        let found = rules.read(SourceId(sources.len() as u32), &text);
-        sources.push(SourceFile { path: path.clone(), text: text.into() });
-        found.iter().for_each(|problem| console.diagnostic(problem, &sources));
-    }
-    if console.errors > 0 { Err(Failure::reported(INVALID)) } else { Ok(()) }
-}
-
-fn read_netlist(path: &Path, dialect: Option<Dialect>) -> Result<Parsed, Failure> {
-    Ok(parse(path.to_owned(), read_text(path)?, dialect))
-}
-
-fn parse(path: PathBuf, text: String, dialect: Option<Dialect>) -> Parsed {
-    let variable = |name: &str| std::env::var(name).ok();
-    let context = LoadContext { dialect, variable, ..LoadContext::default() };
-    Parsed::read(path, text, &Changes::default(), &context)
-}
-
-const fn word(verdict: Verdict) -> &'static str {
-    match verdict {
-        Verdict::Match => "match",
-        Verdict::Mismatch => "mismatch",
-        Verdict::Undecided => "undecided",
-    }
 }
 
 fn cell_name(cell: Option<&String>) -> String {
@@ -296,80 +245,4 @@ fn classes(out: &mut String, report: &Report) {
     if !notes.is_empty() {
         out.push('\n');
     }
-}
-
-fn json(args: &LvsArgs, report: &Report) -> Json {
-    let texts = |list: &[String]| Json::List(list.iter().map(|text| text[..].into()).collect());
-    let pair = |[layout, schematic]: [Json; 2]| {
-        Json::object([("layout", layout), ("schematic", schematic)])
-    };
-    let counts = |numbers: [usize; 2]| pair(numbers.map(Json::from));
-    let names = |devices: &[DeviceName; 2]| pair(devices.each_ref().map(|d| d.name[..].into()));
-    let class = |class: &ClassReport| {
-        Json::object([
-            ("name", class.name[..].into()),
-            ("kind", format!("{:?}", class.kind).to_lowercase()[..].into()),
-            ("drawn", counts(class.drawn)),
-            ("devices", counts(class.devices)),
-            ("left_out", counts(class.left_out)),
-            ("compared", texts(&class.sizes)),
-            ("not_compared", texts(&class.ignored)),
-            ("only_pins", Json::Bool(class.is_only_pins)),
-        ])
-    };
-    let size = |size: &Option<Size>| match size {
-        Some(Size::Number(value)) => Json::Number(*value),
-        Some(Size::Text(text)) => text[..].into(),
-        None => Json::Null,
-    };
-    let nets = |nets: &[WrongNet]| {
-        let net = |net: &WrongNet| {
-            Json::object([("net", net.net[..].into()), ("parts", texts(&net.parts))])
-        };
-        Json::List(nets.iter().map(net).collect())
-    };
-    let lonely = |side: Side| {
-        let device = |device: &DeviceName| {
-            let nets = device.nets.iter().map(|(_, net)| net.clone()).collect::<Vec<_>>();
-            Json::object([
-                ("name", device.name[..].into()),
-                ("class", device.class[..].into()),
-                ("nets", texts(&nets)),
-            ])
-        };
-        Json::List(report.lonely(side).iter().map(device).collect())
-    };
-    let sizes = report.sizes.iter().map(|found| {
-        Json::object([
-            ("devices", names(&found.devices)),
-            ("size", found.size[..].into()),
-            ("values", pair(found.values.each_ref().map(size))),
-        ])
-    });
-    let pins = report.pins.iter().map(|found| {
-        let nets = found.nets.each_ref().map(|net| Json::optional(net.as_ref()));
-        Json::object([("pin", found.pin[..].into()), ("nets", pair(nets))])
-    });
-    let wrong = report.wrong_pins.iter().map(|found| {
-        Json::object([
-            ("devices", names(&found.devices)),
-            ("pin", found.pin.replace('`', "")[..].into()),
-            ("nets", pair(found.nets.each_ref().map(|net| net[..].into()))),
-        ])
-    });
-    let files = [&args.layout, &args.schematic].map(|path| Json::optional(Some(path.display())));
-    Json::object([
-        ("files", pair(files)),
-        ("cells", pair(report.cells.each_ref().map(|cell| Json::optional(cell.as_ref())))),
-        ("status", word(report.verdict).into()),
-        ("nets", counts(report.nets)),
-        ("named_nets", report.named.into()),
-        ("devices", Json::List(report.classes.iter().map(class).collect())),
-        ("sizes", Json::List(sizes.collect())),
-        ("pins", Json::List(pins.collect())),
-        ("shorts", nets(&report.shorts)),
-        ("opens", nets(&report.opens)),
-        ("wrong_pins", Json::List(wrong.collect())),
-        ("without_partner", pair([lonely(Side::Layout), lonely(Side::Schematic)])),
-    ])
 }
