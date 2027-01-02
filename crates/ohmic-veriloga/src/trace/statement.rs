@@ -9,7 +9,9 @@ use crate::source::Place;
 
 impl Tracer<'_> {
     pub(super) fn statements(&mut self, statements: &[Stmt]) -> Checked<()> {
-        statements.iter().try_for_each(|stmt| self.statement(stmt))
+        statements
+            .iter()
+            .try_for_each(|stmt| self.inside(stmt.place, |tracer| tracer.statement(stmt)))
     }
 
     fn statement(&mut self, stmt: &Stmt) -> Checked<()> {

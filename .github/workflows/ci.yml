@@ -51,3 +51,17 @@ jobs:
       - run: just go-ci
       - if: matrix.os == 'ubuntu-latest'
         run: just go-asan
+  # The static library for programs on macOS, iOS and iPadOS. Messages that begin with "Apple's tools" are about Xcode or its
+  # simulator and not about Ohmic.
+  apple:
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: extractions/setup-just@v2
+      - name: Rust for Apple systems
+        run: rustup target add aarch64-apple-darwin aarch64-apple-ios aarch64-apple-ios-sim
+      - name: Make the xcframework
+        run: just xcframework
+      - name: Run programs with it
+        run: just xcframework-test

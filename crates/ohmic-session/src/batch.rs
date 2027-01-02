@@ -154,6 +154,12 @@ impl PointOutcome {
 #[cfg(not(target_family = "wasm"))]
 const POINTS_PER_THREAD: usize = 8;
 
+/// A stack on which every netlist can be read and run. Statements, expressions, subcircuits and models
+/// nest, each with a limit, and the deepest ones that are allowed need up to about 5 MiB in a debug
+/// build. Threads often get less: 2 MiB from Rust, and 512 KiB on macOS and iOS. Memory that is not
+/// used costs nothing but addresses.
+pub const STACK_BYTES: usize = 8 << 20;
+
 /// Starts `jobs` worker threads for so many `points`, or one for each core if that is zero. There
 /// are never more than there are points or cores, as the others would have nothing to do.
 pub(crate) fn pool(jobs: usize, points: usize) -> SimResult<rayon::ThreadPool> {
@@ -162,7 +168,7 @@ pub(crate) fn pool(jobs: usize, points: usize) -> SimResult<rayon::ThreadPool> {
 
 fn builder(jobs: usize, points: usize) -> rayon::ThreadPoolBuilder {
     let cores = thread::available_parallelism().map_or(1, NonZeroUsize::get);
-    rayon::ThreadPoolBuilder::new().num_threads(jobs.min(points.max(cores)))
+    rayon::ThreadPoolBuilder::new().num_threads(jobs.min(points.max(cores))).stack_size(STACK_BYTES)
 }
 
 fn cannot_start(error: &rayon::ThreadPoolBuildError) -> SimError {
@@ -179,6 +185,13 @@ pub fn set_threads(jobs: usize) -> SimResult<()> {
         return Ok(());
     }
     builder(jobs, 1).build_global().map_err(|error| cannot_start(&error))
+}
+
+/// Does `work` on a pool of at most `jobs` threads, or of one for each core if that is zero. Everything
+/// in it that shares its work uses these threads, and they end with it. This is for work without a
+/// setting of its own, such as [`Session::resume_transient`](crate::Session::resume_transient).
+pub fn with_threads<T: Send>(jobs: usize, work: impl FnOnce() -> T + Send) -> SimResult<T> {
+    Ok(pool(jobs, 1)?.install(work))
 }
 
 /// Computes every point with `work` and passes the outcomes to `deliver` in
@@ -369,6 +382,29 @@ mod tests {
         assert_eq!(pool(100_000, 2).unwrap().current_num_threads(), cores.max(2));
         assert_eq!(pool(cores + 5, cores + 3).unwrap().current_num_threads(), cores + 3);
         assert_eq!(pool(1, 9).unwrap().current_num_threads(), 1);
+    }
+
+    #[test]
+    fn a_pool_holds_work_without_a_setting() {
+        // Threads usually have 2 MiB.
+        let wanted = 5 << 20;
+        let seen = with_threads(2, || {
+            let start = 0_u8;
+            (rayon::current_num_threads(), stack_used((&raw const start).addr(), wanted))
+        });
+        let (threads, used) = seen.unwrap();
+        assert_eq!(threads, 2);
+        assert!(used >= wanted);
+    }
+
+    /// Calls itself until it is so many bytes away from `start`, and returns how many. What one call
+    /// takes depends on the system and the optimization.
+    fn stack_used(start: usize, wanted: usize) -> usize {
+        let frame = std::hint::black_box([1_u8; 2048]);
+        let used = start.abs_diff(frame.as_ptr().addr());
+        let used = if used < wanted { stack_used(start, wanted) } else { used };
+        // The frame is needed after the call, so that the call cannot take its place.
+        used * usize::from(frame[used % 2048])
     }
 
     #[test]

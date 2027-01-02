@@ -87,13 +87,14 @@ fn try_load(source: Source, loading: Loading) -> Outcome<Made> {
             }
         };
         files.add(&path);
-        Ok(Session::parse_in(path, text, &given, context))
+        let (session, loaded) = Session::parse_in(path, text, &given, context);
+        Ok(accepted(session, &loaded, &files, &[], &cancel))
     };
-    let (session, loaded) = loading.watch.run(&cancel, work)?;
-    Ok(accepted(session, &loaded, &files, &[], &cancel))
+    loading.watch.run(&cancel, work)
 }
 
-/// The circuit, unless there are errors. Warnings with one of the codes in `quiet` are left out.
+/// The circuit, unless there are errors. Warnings with one of the codes in `quiet` are left out. This
+/// reads the expressions of measurements, so it belongs on a thread of ours with its large stack.
 fn accepted(
     session: Option<Session>,
     loaded: &Loaded,
@@ -186,19 +187,18 @@ impl Circuit {
             let circuit = Self::new(session, Arc::clone(&self.found), Arc::clone(&self.files));
             return Ok((Ok(circuit), Messages::new(self.found.to_vec())));
         }
-        let (session, loaded) = watch.run(&cancel, || {
-            let (session, loaded) = session.reload(&values.parameters, statements, &cancel);
-            Ok((session.and_then(alter), loaded))
-        })?;
         let is_error =
             |found: &ohmic_base::Diagnostic| found.severity == ohmic_base::Severity::Error;
-        let session = match session {
-            // Not the text, but the change of a device.
-            Err(error) if !loaded.diagnostics.iter().any(is_error) => return Err(error.into()),
-            session => session.ok(),
-        };
         let quiet = if statements.is_some() { &WANTS_ANALYSIS[..] } else { &[] };
-        Ok(accepted(session, &loaded, &self.files, quiet, &cancel))
+        watch.run(&cancel, || {
+            let (session, loaded) = session.reload(&values.parameters, statements, &cancel);
+            let session = match session.and_then(alter) {
+                // Not the text, but the change of a device.
+                Err(error) if !loaded.diagnostics.iter().any(is_error) => return Err(error.into()),
+                session => session.ok(),
+            };
+            Ok(accepted(session, &loaded, &self.files, quiet, &cancel))
+        })
     }
 
     /// What to run: a session, the names of its analyses, where none means all, and what is new to

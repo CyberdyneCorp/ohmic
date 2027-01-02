@@ -237,8 +237,10 @@ devices can use up a number. The generator is `Distribution` in `ohmic-base`, th
 
 `Limits` bounds bytes, files, tokens (which also counts the work of macros) and elements of arrays. Fixed are: 32
 includes and 100 texts inside each other, 128 levels of statements and parentheses, 512 operators that depend on each other, 64
-levels of calls, 20 errors and 100 warnings, and 300 characters per message. So all walks may recurse; the
-deepest model fits into the 2 MB stack of a test in a debug build. `Limits::values` bounds the nodes of the graphs, and
+levels of calls, 20 errors and 100 warnings, and 300 characters per message. Following a model goes into the functions that it
+calls, so there the statements, expressions and functions around one place are counted together, up to 700. So all walks may recurse.
+Without functions, the deepest model fits into the 2 MB stack of a test in a debug build. With functions it needs up to 4.2 MB there, and less than 1 MB
+in a release build. `Limits::values` bounds the nodes of the graphs, and
 with them the steps that following a model takes, for all new variants of a circuit together, whatever file they come from:
 4 million, and 1 million on the server and in the browser. That is enough for about 100 and 25 variants of PSP103. A model keeps
 64 variants for the next circuit, and no more values than one circuit may have. Between two devices, the build looks whether it was cancelled.

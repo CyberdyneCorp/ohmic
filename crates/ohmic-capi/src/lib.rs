@@ -43,6 +43,8 @@ mod specification;
 #[deny(unsafe_code)]
 mod texts;
 #[deny(unsafe_code)]
+mod threads;
+#[deny(unsafe_code)]
 mod trees;
 #[deny(unsafe_code)]
 mod work;

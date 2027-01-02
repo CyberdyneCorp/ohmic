@@ -317,6 +317,9 @@ inline double parse_number(const std::string &text) {
     return value;
 }
 
+/* Sets the most threads that calculate for one call, in the whole program. 0 takes the limit away. */
+inline void limit_threads(std::size_t most) { ohmic_limit_threads(most); }
+
 /* Ends calculations from another thread. */
 class Stop {
 public:

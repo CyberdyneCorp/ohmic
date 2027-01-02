@@ -34,6 +34,7 @@ use crate::form::{
     VariableId,
 };
 use crate::graph::{Graph, Id, Operation, Source};
+use crate::limits::LEVELS;
 use crate::print::Format;
 use crate::problem::{Checked, Problem, code};
 use crate::source::Place;
@@ -228,6 +229,8 @@ pub(crate) struct Tracer<'a> {
     uses: HashMap<Extra, u32>,
     /// The most steps.
     work: usize,
+    /// How many statements, expressions and functions are around the present one.
+    level: usize,
 }
 
 impl Trace {
@@ -286,6 +289,7 @@ impl<'a> Tracer<'a> {
             extras: extras.iter().copied().zip(0..).collect(),
             uses: HashMap::new(),
             work: subject.largest.saturating_mul(WORK),
+            level: 0,
             out: Trace {
                 graph,
                 steps: 0,
@@ -460,6 +464,25 @@ impl<'a> Tracer<'a> {
             return Err(Box::new(Problem::error(code::TOO_LARGE, place, message)));
         }
         Ok(())
+    }
+
+    /// Follows a statement or an expression inside the present one.
+    fn inside<T>(
+        &mut self,
+        place: Place,
+        work: impl FnOnce(&mut Self) -> Checked<T>,
+    ) -> Checked<T> {
+        if self.level >= LEVELS {
+            let message = format!(
+                "statements, expressions and the functions in them lie more than {LEVELS} deep in \
+                 each other"
+            );
+            return Err(Box::new(Problem::error(code::TOO_LARGE, place, message)));
+        }
+        self.level += 1;
+        let result = work(self);
+        self.level -= 1;
+        result
     }
 
     /// Reports a mistake that the device makes, unless a condition on the solution
