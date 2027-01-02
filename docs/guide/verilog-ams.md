@@ -269,6 +269,9 @@ Any other element at the node makes it analog, and Ohmic puts a bridge between t
 the solution. A module that only calculates `y = 2 * a` between two analog nodes is therefore slow: use a larger `vdelta`, or a
 controlled source. Clocked modules cost a few points for each clock.
 
+The same holds for a number that follows a voltage inside the module, as in `assign w = 2.0 * V(a);`. If `transition(w, 0, 1n)` leads it back to the analog half, each
+point starts a new slope, and a run can come to no end. Let the number change in steps, with `always @(absdelta(V(a), 10m))`.
+
 What a module gives arrives 1 ps later, as levels do. At an operating point the numbers and the voltages are calculated in turn until they
 stay. A loop with a gain of up to about 0.9 comes to rest that way. One with more
 ends with an error, and can start with `uic`.
