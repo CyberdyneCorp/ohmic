@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ohmic_session::NetlistFiles;
-use ohmic_session::context::plain_path;
+use ohmic_session::context::{folders_among, plain_path};
 
 /// What the netlist itself is called. No file may have this name.
 pub(crate) const NETLIST: &str = "netlist.cir";
@@ -41,6 +41,10 @@ impl NetlistFiles for PageFiles {
             return Ok(path);
         }
         Err(Error::new(ErrorKind::NotFound, "this page has no such file"))
+    }
+
+    fn folders_in(&self, path: &Path) -> Vec<PathBuf> {
+        folders_among(self.0.keys(), path)
     }
 
     fn read(&self, identity: &Path) -> Result<Vec<u8>> {

@@ -99,6 +99,47 @@ fn no_statement_reaches_a_file_outside() {
     }
 }
 
+/// The source of a compiled model is found among the sent files and in the library, and nowhere else.
+#[test]
+fn sources_of_compiled_models_come_from_the_library() {
+    let disk = Disk::new();
+    let source = |resistance: u32| {
+        format!(
+            "`include \"disciplines.vams\"\nmodule part(p, n);\ninout p, n;\n\
+             electrical p, n;\nanalog I(p, n) <+ V(p, n) / {resistance};\nendmodule\n"
+        )
+    };
+    let netlist = |name: &str| {
+        format!("t\nI1 0 in 1m\n.osdi '{name}'\n.model m part\nN1 in 0 m\n.op\n.end\n")
+    };
+    // Outside of the library, where a search in the folders above would come.
+    fs::create_dir_all(disk.0.join("verilog-a/part")).unwrap();
+    fs::write(disk.0.join("verilog-a/part/part.va"), source(7)).unwrap();
+    fs::write(disk.0.join("part.va"), source(7)).unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(disk.0.join("verilog-a"), disk.library().join("verilog-a")).unwrap();
+    let outside = disk.0.join("part.osdi").display().to_string();
+    let server = with_library(&disk.library());
+    for name in [&outside[..], "../part.osdi", "part.osdi", "sub/part.osdi", "out/part.osdi"] {
+        let answer = check(&server, &netlist(name));
+        assert_eq!(answer["valid"], false, "{name}: {answer}");
+        let text = answer.to_string();
+        assert!(text.contains("W0404") && !text.contains("verilog-a/part"), "{text}");
+    }
+    fs::create_dir_all(disk.library().join("kit/verilog-a/part")).unwrap();
+    fs::write(disk.library().join("kit/verilog-a/part/part.va"), source(2000)).unwrap();
+    let volts = |body: &Value| {
+        let job = server.done(body);
+        let table = server.get(&format!("{job}/tables/0?signals=v(in)")).json();
+        table["columns"][0]["values"][0].as_f64().unwrap()
+    };
+    let body = json!({ "netlist": netlist("kit/osdi/part.osdi") });
+    assert!((volts(&body) - 2.0).abs() < 1e-9);
+    let files = json!({ "mine/verilog-a/part.va": source(3000) });
+    let body = json!({ "netlist": netlist("mine/part.osdi"), "files": files });
+    assert!((volts(&body) - 3.0).abs() < 1e-9);
+}
+
 #[test]
 fn statements_that_write_are_refused_or_do_not_write() {
     let disk = Disk::new();

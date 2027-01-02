@@ -116,8 +116,9 @@ pub use ohmic_circuit::context::{
 pub use ohmic_circuit::outline::{self, outline};
 pub use ohmic_circuit::schematic;
 pub use ohmic_circuit::{
-    Centred, Change, Changes, DrawPlace, Drawn, Loaded, Moved, Part, PartChange, Pin, Sample, Save,
-    SourceFile, TEMPERATURE, decode, device_name,
+    Centred, Change, Changes, DrawPlace, Drawn, Loaded, Moved, NoSource, Part, PartChange, Pin,
+    Sample, Save, SourceFile, TEMPERATURE, command_words, compiled_models, decode, device_name,
+    source_of,
 };
 pub use ohmic_engine::{AfterStep, PausedTransient, Pauses};
 pub use ohmic_engine::{DenseAnswers, DenseSolver, MAX_BATCH_EQUATIONS};

@@ -26,13 +26,19 @@ pub struct Messages {
     pub diagnostics: Vec<Diagnostic>,
     /// The file, its netlist, and all files that it reads. One can be there twice.
     pub sources: Vec<SourceFile>,
+    /// See [`Loaded::notes`].
+    pub notes: Vec<String>,
 }
 
 impl Messages {
     /// Messages about the file itself.
     #[must_use]
     pub fn new(path: PathBuf, text: String, diagnostics: Vec<Diagnostic>) -> Self {
-        Self { diagnostics, sources: vec![SourceFile { path, text: text.into() }] }
+        Self {
+            diagnostics,
+            sources: vec![SourceFile { path, text: text.into() }],
+            notes: Vec::new(),
+        }
     }
 
     /// Whether there is an error among them.
@@ -44,7 +50,12 @@ impl Messages {
     /// Adds what was said about the netlist, unless it is known already. `measures` are the
     /// statements that the file has added to it.
     pub fn add(&mut self, loaded: Loaded, measures: &[Card]) {
-        let Loaded { diagnostics, sources, .. } = loaded;
+        let Loaded { diagnostics, sources, notes, .. } = loaded;
+        for note in notes {
+            if !self.notes.contains(&note) {
+                self.notes.push(note);
+            }
+        }
         let first = self.sources.len();
         let added = sources.iter().rposition(|source| source.path.as_os_str() == ADDED);
         // Programs must know every file that was read, also when there is nothing to say about it.

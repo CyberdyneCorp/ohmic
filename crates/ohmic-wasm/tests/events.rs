@@ -321,6 +321,23 @@ fn includes_reach_only_the_given_files() {
     assert_eq!((codes(&report), report.runnable), (vec!["E1103"], false));
 }
 
+/// The source of a compiled model can only be one of the files of the page.
+#[test]
+fn compiled_models_need_a_source_in_the_page() {
+    let netlist = "t\nV1 a 0 1\n.osdi kit/osdi/part.osdi\n.model m part\nN1 a 0 m\n.op\n";
+    let source = "`include \"disciplines.vams\"\nmodule part(p, n);\ninout p, n;\n\
+                  electrical p, n;\nanalog I(p, n) <+ V(p, n) / 50;\nendmodule\n";
+    let with = |name: &str| {
+        let files = BTreeMap::from([(name.to_owned(), source.to_owned())]);
+        let report = check(&Request { files, ..request(netlist) });
+        (codes(&report).join(" "), report.runnable)
+    };
+    assert_eq!(with("kit/verilog-a/part/part.va"), (String::new(), true));
+    assert_eq!(with("elsewhere/part.va"), ("W0404 E0607".to_owned(), false));
+    let report = check(&request("t\nR1 a 0 1\n.osdi /etc/x.osdi\n.op\n"));
+    assert_eq!((codes(&report), report.runnable), (vec!["W0404"], true));
+}
+
 #[test]
 fn what_a_page_cannot_do_is_said() {
     let codes = |netlist: &str| {
@@ -331,7 +348,6 @@ fn what_a_page_cannot_do_is_said() {
     };
     assert_eq!(codes("t\nR1 a 0 1\n.op\n.control\nrun\n.endc\n"), ["E1101"]);
     assert_eq!(codes("t\nR1 a 0 1\n"), ["W1101"]);
-    assert_eq!(codes("t\nR1 a 0 1\n.osdi x.osdi\n.op\n"), ["E0406"]);
     let nothing = check(&Request { analyses: vec!["ac".into()], ..request("t\nR1 a 0 1\n.op\n") });
     assert_eq!(nothing.diagnostics[0].code, "E1103");
 }

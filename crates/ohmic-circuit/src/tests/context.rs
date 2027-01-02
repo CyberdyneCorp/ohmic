@@ -170,7 +170,10 @@ fn every_file_comes_from_the_context() {
     let real =
         format!("R1 a 0 1\n.include \"{}\"", concat!(env!("CARGO_MANIFEST_DIR"), "/Cargo.toml"));
     assert_eq!(codes(&real, &context), [code::UNREADABLE]);
-    assert_eq!(codes("R1 a 0 1\n.osdi x.osdi", &context), [code::OUTSIDE_LIBRARY]);
+    let (path, text) = (PathBuf::from("main.cir"), "t\nR1 a 0 1\n.osdi x.osdi\n".to_owned());
+    let loaded = load_in(path, text, &[], &Changes::default(), &context);
+    let found: Vec<_> = loaded.diagnostics.iter().map(|found| found.code).collect();
+    assert_eq!((loaded.deck.is_some(), &found[..]), (true, &[code::NO_SOURCE][..]));
 }
 
 /// The doping of a device may be in a file, too.

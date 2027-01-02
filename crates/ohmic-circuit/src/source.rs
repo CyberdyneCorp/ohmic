@@ -1,6 +1,6 @@
 //! Reads the netlist with its includes and library sections.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
@@ -15,17 +15,17 @@ use crate::SourceFile;
 use crate::alter::{Block, Place};
 use crate::chips::{self, Chips};
 use crate::code;
+use crate::compiled::{self, compiled_models, source_of};
 use crate::context::{LoadContext, LoadLimits, MAX_BYTES, with_variables};
 use crate::early::{self, Early};
 use crate::lay::Extracted;
+use crate::model::is_built_in;
 use crate::modules::{ModuleFile, is_digital, is_mixed};
 use crate::outside::ModelFile;
 use crate::report::Reports;
 use crate::schematic;
 use crate::verilog;
 
-/// What to do instead of loading compiled models.
-const OSDI_HELP: &str = "give the Verilog-A source of the model with `.hdl \"file.va\"`";
 /// Longest chain of files that include each other.
 const MAX_DEPTH: usize = 64;
 /// Most `.alter` blocks. Each one compiles the netlist again before it runs.
@@ -35,6 +35,8 @@ const MAX_ALTERATIONS: usize = 1000;
 /// put them.
 pub(crate) struct Sources {
     pub(crate) files: Vec<SourceFile>,
+    /// See [`Loaded::notes`](crate::Loaded::notes).
+    pub(crate) notes: Vec<String>,
     pub(crate) title: String,
     /// Whether the netlist starts as those of KiCad do.
     pub(crate) is_from_kicad: bool,
@@ -231,6 +233,7 @@ pub(crate) fn read(
         reports,
         sources: Sources {
             files: Vec::new(),
+            notes: Vec::new(),
             title: String::new(),
             is_from_kicad: false,
             script: Vec::new(),
@@ -258,6 +261,7 @@ pub(crate) fn read(
         calls: Vec::new(),
         library: None,
         replaced: sections,
+        compiled: Vec::new(),
     };
     // Typed-in text may have no file, but a real one can include itself.
     let identity = context.files.locate(&path).unwrap_or_else(|_| path.clone());
@@ -299,6 +303,8 @@ struct Reader<'a> {
     library: Option<usize>,
     /// Sections to read in place of others.
     replaced: &'a [(String, String)],
+    /// The arguments of `.osdi`, and their places.
+    compiled: Vec<(String, Span)>,
 }
 
 impl Reader<'_> {
@@ -454,7 +460,12 @@ impl Reader<'_> {
                     ".lib" => self.include(file, index, true),
                     ".hdl" => self.models(file, index),
                     ".parasitics" => self.parasitics(file, index),
-                    ".osdi" | ".pre_osdi" => self.compiled_models(file, index),
+                    ".osdi" | ".pre_osdi" => {
+                        let card = &self.sources.contents[file].cards[index];
+                        let text = card.text();
+                        let names = text.split_once(char::is_whitespace).unwrap_or_default().1;
+                        self.compiled.push((names.to_owned(), card.whole()));
+                    }
                     ".alter" if is_hspice => self.alteration(file, index),
                     ".del" if is_hspice => self.delete_library(file, index),
                     ".print" | ".plot" | ".save" if !self.sources.blocks.is_empty() => {
@@ -709,7 +720,7 @@ impl Reader<'_> {
 
     /// Reads a file with models that a statement of `file` names.
     fn model_file(&mut self, file: usize, name: &Argument, defines: Vec<(String, String)>) {
-        let path = self.folder(file).join(&name.text);
+        let path = self.path_of(file, name);
         if is_digital(&name.text) {
             if !self.sources.modules.iter().any(|known| known.is(&path, &defines)) {
                 self.modules(file, name, (path, defines));
@@ -742,7 +753,7 @@ impl Reader<'_> {
     fn chip(&mut self, file: usize, index: usize) {
         let card = &self.sources.contents[file].cards[index];
         let Some((text, span)) = chips::file_of(card) else { return };
-        let name = Argument { text, span };
+        let name = Argument { text, span, is_whole: false };
         if self.sources.chips.get(span, &name.text).is_some() {
             return;
         }
@@ -817,25 +828,92 @@ impl Reader<'_> {
         self.sources.parasitics.push(Extracted { network, instance, span: whole });
     }
 
-    /// Reads the files with Verilog-A that a `.model` of the netlist needs.
+    /// Reads the files with Verilog-A that a `.model` of the netlist needs: those of the context,
+    /// and the sources of the compiled models that the netlist and its scripts name.
     fn models_at_hand(&mut self) {
-        let paths = std::mem::take(&mut self.sources.context.models_at_hand);
+        let given = std::mem::take(&mut self.sources.context.models_at_hand);
+        let mut paths: Vec<(PathBuf, Option<Span>)> =
+            given.into_iter().map(|path| (path, None)).collect();
+        paths.extend(self.sources_of_compiled().into_iter().map(|(path, span)| (path, Some(span))));
         if paths.is_empty() {
             return;
         }
-        let types: HashMap<String, Span> = self
-            .sources
-            .cards()
-            .filter_map(|card| Some((model_type(card)?, card.whole())))
-            .collect();
-        for path in paths {
+        let blocks = self.sources.blocks.iter().flat_map(|block| &block.places);
+        let places = self.sources.order.iter().chain(blocks);
+        let cards = places.map(|place| card(&self.sources.contents, place));
+        let types = cards.filter_map(|card| Some((model_type(card)?, card.whole())));
+        let mut missing: BTreeMap<String, Span> =
+            types.filter(|(kind, _)| !is_built_in(kind)).collect();
+        for (path, span) in paths {
+            let libraries = self.sources.libraries.iter();
+            let given: Vec<String> = libraries.flat_map(|file| file.library.kinds()).collect();
+            missing.retain(|kind, _| !given.contains(kind));
+            let Some((_, &first)) = missing.first_key_value() else { return };
             let text = self.sources.context.read_text(&path).unwrap_or_default();
-            let Some(&span) = module_names(&text).find_map(|name| types.get(&name)) else {
-                continue;
-            };
-            let name = Argument { text: path.to_string_lossy().into_owned(), span };
-            self.model_file(span.source.0 as usize, &name, Vec::new());
+            let modules = compiled::modules_of(&text);
+            let needed = modules.names.iter().find_map(|name| missing.get(name)).copied();
+            let Some(model) = needed.or(modules.may_have_more.then_some(first)) else { continue };
+            let text = path.to_string_lossy().into_owned();
+            let name = Argument { text, span: span.unwrap_or(model), is_whole: true };
+            self.model_file(model.source.0 as usize, &name, Vec::new());
+            self.note_source(&path, &missing);
         }
+    }
+
+    /// Tells which types of `.model` a file has given that the netlist does not name itself.
+    fn note_source(&mut self, path: &Path, missing: &BTreeMap<String, Span>) {
+        let library = self.sources.libraries.last().filter(|last| last.path == path);
+        let kinds = library.map(|last| last.library.kinds()).unwrap_or_default();
+        let used: Vec<String> = kinds
+            .iter()
+            .filter(|kind| missing.contains_key(*kind))
+            .map(|kind| format!("`{kind}`"))
+            .collect();
+        if !used.is_empty() {
+            let (kinds, path) = (used.join(", "), path.display());
+            self.sources
+                .notes
+                .push(format!("the Verilog-A source `{path}` gives the model {kinds}"));
+        }
+    }
+
+    /// The Verilog-A sources of the compiled models that `.osdi` and the scripts name. Scripts
+    /// run later, but the circuit needs the models now.
+    fn sources_of_compiled(&mut self) -> Vec<(PathBuf, Span)> {
+        let mut commands = std::mem::take(&mut self.compiled);
+        commands.extend(
+            early::joined(&self.sources.script)
+                .into_iter()
+                .filter_map(|(line, span)| Some((compiled::arguments_of(&line)?.to_owned(), span))),
+        );
+        let mut found = Vec::new();
+        for (arguments, span) in commands {
+            for name in compiled_models(&arguments) {
+                self.includes += 1;
+                if self.includes > self.sources.context.limits.includes {
+                    self.error(code::INCLUDE_LIMIT, "the netlist reads too many files", span);
+                    return found;
+                }
+                // The advice to name the source with `.hdl` was followed.
+                let source = compiled::source_name(Path::new(&name));
+                let is_source =
+                    |known: &ModelFile| known.path.file_name().map(Path::new) == source.as_deref();
+                if self.sources.libraries.iter().any(is_source) {
+                    continue;
+                }
+                // ngspice also looks in the folder that it runs in.
+                let folders =
+                    [self.folder(span.source.0 as usize), self.sources.folder(), Path::new("")];
+                match source_of(&name, &folders.map(Path::to_owned), &self.sources.context) {
+                    Ok(path) => found.push((path, span)),
+                    Err(problem) => self.reports.push(
+                        Diagnostic::warning(code::NO_SOURCE, problem.message, span)
+                            .with_help(problem.help),
+                    ),
+                }
+            }
+        }
+        found
     }
 
     /// Compiles a Verilog-A file. Its messages point into it.
@@ -932,21 +1010,31 @@ impl Reader<'_> {
         self.sources.contents.resize_with(self.sources.files.len(), Contents::default);
     }
 
-    /// `.osdi` of ngspice names models that a compiler has made into machine code.
-    fn compiled_models(&mut self, file: usize, index: usize) {
-        let card = &self.sources.contents[file].cards[index];
-        let message = format!("`{}` loads compiled code, which Ohmic does not run", card.keyword());
-        let diagnostic = Diagnostic::error(code::OUTSIDE_LIBRARY, message, card.whole());
-        self.reports.push(diagnostic.with_help(OSDI_HELP));
-    }
-
     /// Where relative paths in `file` start.
     fn folder(&self, file: usize) -> &Path {
         self.sources.files[file].path.parent().unwrap_or(Path::new(""))
     }
 
+    /// The path that `argument` means inside `file`, as written.
+    fn path_of(&self, file: usize, argument: &Argument) -> PathBuf {
+        if argument.is_whole {
+            return PathBuf::from(&argument.text);
+        }
+        self.folder(file).join(&argument.text)
+    }
+
     /// Finds the file that `argument` names inside `file`: its path and its identity.
     fn locate(&mut self, file: usize, argument: &Argument) -> Option<(PathBuf, PathBuf)> {
+        if argument.is_whole {
+            let path = self.path_of(file, argument);
+            return match self.sources.context.files.locate(&path) {
+                Ok(identity) => Some((path, identity)),
+                Err(error) => {
+                    self.unreadable(&path, &error.to_string(), argument.span);
+                    None
+                }
+            };
+        }
         // Other programs run on Windows, too.
         let name = match self.sources.dialect {
             dialect if dialect.is_ngspice() => argument.text.clone(),
@@ -1034,16 +1122,6 @@ fn missing_help(name: &str, context: &LoadContext) -> Option<String> {
     })
 }
 
-/// The module names of a Verilog-A text, in lower case.
-fn module_names(text: &str) -> impl Iterator<Item = String> {
-    text.lines().filter_map(|line| {
-        let rest = line.trim_start().strip_prefix("module")?;
-        let rest = rest.strip_prefix(char::is_whitespace)?.trim_start();
-        let is_part = |c: char| c.is_ascii_alphanumeric() || c == '_';
-        Some(rest.split(|c| !is_part(c)).next()?.to_ascii_lowercase())
-    })
-}
-
 /// The type in `.model name type(...)`, in lower case.
 fn model_type(card: &Card) -> Option<String> {
     let text = card.text().to_ascii_lowercase();
@@ -1078,6 +1156,8 @@ pub fn decode(mut bytes: Vec<u8>) -> String {
 struct Argument {
     text: String,
     span: Span,
+    /// Whether it is a path that was found before, and not relative to the file that has it.
+    is_whole: bool,
 }
 
 /// The macro of `define=name` or `define=name=value`, and its text.
@@ -1108,7 +1188,8 @@ fn arguments(card: &Card) -> Vec<Argument> {
             let end = at + rest.find(char::is_whitespace).unwrap_or(rest.len());
             (at..end, end)
         });
-        found.push(Argument { text: text[inside.clone()].to_owned(), span: card.span(inside) });
+        let (word, span) = (text[inside.clone()].to_owned(), card.span(inside));
+        found.push(Argument { text: word, span, is_whole: false });
         at = end;
     }
 }

@@ -4,6 +4,7 @@
 //! over a network may not, so a program can put its own [`NetlistFiles`] and
 //! tighter [`LoadLimits`] into a [`LoadContext`].
 
+use std::collections::BTreeSet;
 use std::fmt::Debug;
 use std::io::{Error, ErrorKind, Read, Result};
 use std::path::{Component, Path, PathBuf};
@@ -42,6 +43,14 @@ pub trait NetlistFiles: Debug + Send + Sync {
         None
     }
 
+    /// The folders inside the one at `path`, in a fixed order. They are only needed to find the
+    /// Verilog-A sources of [compiled models](crate::source_of) that have a folder each. By
+    /// default there are none.
+    fn folders_in(&self, path: &Path) -> Vec<PathBuf> {
+        let _ = path;
+        Vec::new()
+    }
+
     /// Reads a file that [`locate`](Self::locate) found.
     fn read(&self, identity: &Path) -> Result<Vec<u8>>;
 }
@@ -66,6 +75,14 @@ impl NetlistFiles for AnyFile {
         // The order in a folder is not fixed.
         found.sort();
         found.first()?.canonicalize().ok()
+    }
+
+    fn folders_in(&self, path: &Path) -> Vec<PathBuf> {
+        let entries = std::fs::read_dir(path).into_iter().flatten().flatten();
+        let mut found: Vec<_> =
+            entries.map(|entry| entry.path()).filter(|path| path.is_dir()).collect();
+        found.sort();
+        found
     }
 
     fn read(&self, identity: &Path) -> Result<Vec<u8>> {
@@ -111,6 +128,17 @@ pub fn plain_path(path: &Path) -> Result<PathBuf> {
         }
     }
     if clean.as_os_str().is_empty() { refuse("the name is empty") } else { Ok(clean) }
+}
+
+/// For [`NetlistFiles::folders_in`] of a fixed set of files: the folders directly inside
+/// `folder` that the files with these paths are in.
+pub fn folders_among<'a>(files: impl Iterator<Item = &'a PathBuf>, folder: &Path) -> Vec<PathBuf> {
+    let inner = files.filter_map(|file| {
+        let mut rest = file.strip_prefix(folder).ok()?.components();
+        let first = rest.next()?;
+        rest.next().map(|_| folder.join(first))
+    });
+    inner.collect::<BTreeSet<_>>().into_iter().collect()
 }
 
 /// The most that a netlist may ask for before it is refused.
@@ -190,6 +218,7 @@ pub struct LoadContext {
     /// Statements to read as if they ended the main netlist, such as `.tran 1u 1m`.
     pub statements: Vec<String>,
     /// Files with Verilog-A, each read as with `.hdl` if a `.model` needs one of its modules.
+    /// Those of the compiled models that the netlist or its script names are found without this.
     pub models_at_hand: Vec<PathBuf>,
     /// The variables that the names of files may have, as in `$PDK_ROOT/models.lib`. There are
     /// none unless a program gives those of its environment.
