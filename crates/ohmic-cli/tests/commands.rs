@@ -146,7 +146,6 @@ fn commands_and_options_of_the_documentation_exist() {
             }
         }
     }
-    println!("{count}");
     assert_none(&wrong);
     assert!(count > 100, "only {count} commands and options found");
 }
@@ -226,7 +225,6 @@ fn codes_examples_and_tasks_of_the_documentation_exist() {
             }
         }
     }
-    println!("{count}");
     assert_none(&wrong);
     assert!(count > 50, "only {count} names found");
 }
@@ -290,7 +288,6 @@ fn commands_of_the_documentation_run() {
         for command in code(text).iter().filter(|code| !code.kind.is_empty()).flat_map(commands) {
             let words = words(command);
             if !can_run(&words, &folder) {
-                println!("not run: {page}: {command}");
                 continue;
             }
             count += 1;
@@ -301,7 +298,6 @@ fn commands_of_the_documentation_run() {
             }
         }
     }
-    println!("{count}");
     assert_none(&wrong);
     assert!(count >= 20, "only {count} commands run");
 }

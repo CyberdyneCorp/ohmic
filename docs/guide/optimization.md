@@ -207,7 +207,7 @@ a value that `.variable` changes.
 | --- | --- |
 | 0 | Every limit holds |
 | 1 | Results could not be written, or `--strict` met a warning while running |
-| 2 | The specification, its netlist or the options have an error. Nothing was simulated |
+| 2 | The specification, its netlist or the options have an error, or an output file cannot be opened. Nothing was simulated |
 | 3 | A limit is missed, or the measurement to minimize or maximize has no value |
 | 130 | Interrupted with Ctrl+C. The best values so far are printed and written, unless no set was finished |
 

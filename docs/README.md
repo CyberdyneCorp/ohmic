@@ -64,6 +64,10 @@ The courses about boards and chips have commands in ` ```sh ` blocks. A test in 
 `file=` of the page. A netlist with `<!-- saved as loop.cir -->` below it is there as well. If they print something and the next block is ` ```text `, it has to be all of that. Add every new lesson
 with such blocks to this test.
 
+For all pages of `tutorial`, `guide` and `library`, and the [front page of the repository](../README.md), `crates/ohmic-cli/tests/commands.rs` checks that every command and option of `ohmic`, code of a message, file of the repository and
+task of `just` that they name exists, and that the guide names every option. It also runs the commands in the blocks of `guide`, `library` and the front page, beside a copy of `examples` and the files of the page, if their files are there.
+It does not run what waits or needs more than a terminal without a user, such as `ohmic tui` and `ohmic serve`. It looks at the exit code only, not at what a command prints.
+
 ## Numbers
 
 Every number that a circuit gives must come from a run. Put a comment right behind it, which readers do not see. The number belongs to the
@@ -132,7 +136,7 @@ checks what they print. It does the same with the one program in `tutorial/pytho
 
 Programs in Go stand in ` ```go ` blocks of `library/go.md` and `tutorial/python.md`. They are the files in `go/examples`, and `just go-test` compares the two and runs them.
 
-Colours exist for `rust`, `c`, `cpp`, `go`, `cmake`, `sh`, `text`, `json`, `toml`, `python`, `js`, `ts`, `html` and `nginx`. Commands, and programs in any other place or language,
+Colours exist for `rust`, `c`, `cpp`, `go`, `cmake`, `sh`, `text`, `json`, `toml`, `python`, `js`, `ts`, `html` and `nginx`. Commands of other programs, and programs in any other place or language,
 are not tested: run them yourself.
 
 ## Pictures

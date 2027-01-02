@@ -474,8 +474,8 @@ of `disp` leave the waves the same at every frequency, with a warning. `msopen` 
 | `.op`, `.dc` | A wire, or the resistance of the losses | A wire | Open |
 | `.ac`, `.sp`, `.noise`, `.hb` | The line, with its thermal noise | The strip at each frequency, with the thermal noise of its losses | The capacitance |
 | `.tran` | The line with its losses | A wire. With `tranmodel=1` a line without losses, with the values at the lowest frequencies. A warning says so | Open, with a warning |
-| `.pss` | Error, as for every line | As in `.tran`; an error with `tranmodel=1` | Open, with a warning |
-| `.pnoise` | Error | Error | Error |
+| `.pss` | By [harmonic balance](analyses.md#periodic-steady-state) with a warning, as for every line | As in `.tran`; with `tranmodel=1` by harmonic balance | Open, with a warning |
+| `.pnoise` | The same | Error; with `tranmodel=1` by harmonic balance | Error |
 | `.disto`, `.sens ... ac` | The line at each frequency | The strip at each frequency | The capacitance |
 | `.pz` | Error, as for every line | Error | Error |
 

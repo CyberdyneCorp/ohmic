@@ -174,7 +174,7 @@ V(out) <+ transition(up, 0, 10n);
 - **What is kept.** A variable that some event sets keeps its value from point to point, and so does one that an event reads before the text
   sets it: the event then gets the value of the point before. `@(initial_step)` is such an event, see [below](#variables-with-a-memory).
   Only finished points change it: a time step that is taken back, or an
-  iteration, leaves no trace. All other variables begin anew in each evaluation. Texts are not kept: an event cannot set them.
+  iteration, leaves no trace. All other variables begin anew in each evaluation. Texts are not kept: `@(initial_step)` can set one, other events cannot.
 - **When it shows.** The point of the event itself still has the values from before; the next one, at most a tenth of a usual time step later, has
   the new ones. In an operating point the new values count at once. `$strobe` inside the event writes the new ones.
 - **Events that cause others.** If a variable jumps at an event and moves the `x` of another one past zero, that happens at the same time, wherever it
@@ -208,7 +208,7 @@ Without times, `transition` changes within the next, very short time step. An `x
 | `.disto`, `.sp` | keep what the operating point gave | gain 1 | `exp(-jωT)` |
 | `.pz` | keep what the operating point gave | gain 1 | error |
 | `.hb` | error | error | with a fixed delay |
-| `.pss`, `.pnoise` | error | error | error |
+| `.pss`, `.pnoise` | error | error | with a fixed delay, by [harmonic balance](analyses.md#periodic-steady-state) and with a warning |
 
 `transition`, `slew`, `absdelay`, `last_crossing` and events cannot stand behind a condition that depends on the solution, because they
 must see every point. Set a variable behind the condition and use it outside. Conditions on parameters are fine.
