@@ -1,5 +1,5 @@
 # Until 1.0, versions with another second number do not fit together.
-set(PACKAGE_VERSION "0.4.0")
+set(PACKAGE_VERSION "0.5.0")
 if(PACKAGE_FIND_VERSION VERSION_EQUAL PACKAGE_VERSION)
   set(PACKAGE_VERSION_EXACT TRUE)
 endif()

@@ -7,7 +7,7 @@
 cmake_minimum_required(VERSION 3.16)
 project(ohmic_examples LANGUAGES C CXX)
 
-find_package(ohmic 0.4 CONFIG REQUIRED PATHS "${CMAKE_CURRENT_LIST_DIR}/../../cmake" NO_DEFAULT_PATH)
+find_package(ohmic 0.5 CONFIG REQUIRED PATHS "${CMAKE_CURRENT_LIST_DIR}/../../cmake" NO_DEFAULT_PATH)
 find_package(Threads REQUIRED)
 
 add_executable(rc_filter ../rc_filter.c)
