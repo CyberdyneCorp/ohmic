@@ -399,7 +399,7 @@ const ohmic_analysis *ohmic_results_analysis_named(const ohmic_results *results,
 
 /* The name of the statement, such as "tran". */
 const char *ohmic_analysis_name(const ohmic_analysis *analysis);
-/* Why the analysis stopped early, or an empty text. */
+/* Why the analysis stopped early, or an empty text: "cancelled" after a stop. It has no measurements then. */
 const char *ohmic_analysis_error(const ohmic_analysis *analysis);
 
 /* Most analyses have one table. .noise has "noise" and "integrated noise", for example. */
@@ -550,9 +550,10 @@ typedef struct ohmic_rows_options {
  * signals of ohmic_run_options chooses the signals for your function, the file and the results.
  *
  * After a stop or a failure, the results and the file have all rows that were computed until then, which may
- * be some more than your function got. With discard the results have no tables, but the values of .meas and
- * .four, which are computed from every row. The signals that these need are kept in memory during the
- * run. If the file cannot be written, the answer is OHMIC_FILE.
+ * be some more than your function got, but no values of .meas and .four, which need the whole analysis. With
+ * discard the results have no tables, but after a complete run these values, computed from every row. The
+ * signals that they need are kept in memory during the run. If the file cannot be written, the answer is
+ * OHMIC_FILE.
  */
 ohmic_status ohmic_circuit_run_rows(const ohmic_circuit *circuit, const char *analyses,
                                     const ohmic_run_options *options,

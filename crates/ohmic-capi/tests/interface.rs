@@ -167,6 +167,21 @@ fn values_inside_devices_are_computed_once() {
 }
 
 #[test]
+fn a_failed_analysis_is_the_reason_for_missing_measurements() {
+    let circuit = load("Conflict\nV1 a 0 1\nV2 a 0 2\nR1 a 0 1k\n.op\n.meas op level find v(a)\n");
+    let mut results = null_mut();
+    let status = c!(ohmic_circuit_run(circuit, null(), null(), &raw mut results));
+    assert_eq!(status, SIMULATION, "{}", error());
+    let op = analysis(results, 0, "op");
+    let mut value = 0.0;
+    let status = c!(ohmic_analysis_measurement_named(op, c"level".as_ptr(), &raw mut value));
+    assert_eq!(status, NOT_FOUND);
+    assert!(error().starts_with("`level` has no value, as `op` did not end: "), "{}", error());
+    ohmic_results_free(results);
+    ohmic_circuit_free(circuit);
+}
+
+#[test]
 fn measurements_have_a_value_or_a_reason() {
     let expected = in_rust(PULSE).remove(0).analyses.remove(0);
     let circuit = load(PULSE);

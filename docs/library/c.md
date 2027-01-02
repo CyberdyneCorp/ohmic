@@ -400,7 +400,7 @@ Three more settings:
 | --- | --- |
 | `signals` of `ohmic_run_options` | The signals for the function, the file and the results |
 | `raw_path` of `ohmic_rows_options` | A raw file that gets the rows, as with `ohmic run -o`. `raw_ascii` writes its numbers as text. A file that the circuit was read from is never replaced |
-| `discard` of `ohmic_rows_options` | `1` leaves the tables out of the results. The values of `.meas` and `.four` are still there |
+| `discard` of `ohmic_rows_options` | `1` leaves the tables out of the results. The values of `.meas` and `.four` are still there, but not after a stop, as they need the whole analysis |
 
 With `discard` the memory does not depend on the length of the run. A program that wrote a raw file with 0.2, 2 and 10 million rows of 4 numbers needed 11 MB each time, and the last file
 has 320 MB. With the rows in the results it needed 17, 73 and 323 MB. But the signals that `.meas` and `.four` read do stay in memory until the end.

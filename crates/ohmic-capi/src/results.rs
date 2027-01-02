@@ -213,9 +213,13 @@ impl AnalysisPart {
     /// A measurement by its name.
     pub(crate) fn measured(&self, name: &str) -> Outcome<f64> {
         let name = name.trim();
-        let measurements = &self.get().measurements;
+        let Analysis { name: of, measurements, error, .. } = self.get();
         let found = measurements.iter().find(|one| one.name.eq_ignore_ascii_case(name));
         let found = found.ok_or_else(|| {
+            if let Some(error) = error {
+                let why = format!("`{name}` has no value, as `{of}` did not end: {error}");
+                return Failure::not_found(why);
+            }
             let names: Vec<_> = measurements.iter().map(|one| &*one.name).collect();
             let names = names.join(", ");
             Failure::not_found(format!("there is no measurement `{name}`; there are: {names}"))

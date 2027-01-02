@@ -60,7 +60,7 @@ type Point struct {
 	Values map[string]float64
 	// Name is the title of the .alter block that the point belongs to, or empty.
 	Name string
-	// Err says why nothing could run at this point, or is nil.
+	// Err says why nothing could run at this point, or is nil. It wraps [ErrStopped] if the run was stopped before.
 	Err error
 
 	results *Results
@@ -102,8 +102,12 @@ func (r *Results) Point(index int) (*Point, error) {
 }
 
 func simulationError(text string) error {
-	if text == "" {
+	switch text {
+	case "":
 		return nil
+	case "cancelled":
+		// The library has no status here, only this word for a stop.
+		return newError(C.OHMIC_STOPPED, text)
 	}
 	return newError(C.OHMIC_SIMULATION, text)
 }
@@ -163,7 +167,8 @@ func (p *Point) Analyses() (analyses []*Analysis, err error) {
 type Analysis struct {
 	// Name is that of the statement, such as "tran".
 	Name string
-	// Err says why the analysis stopped early, or is nil. The rows before that are there.
+	// Err says why the analysis stopped early, or is nil. It wraps [ErrStopped] after the end of the context or a
+	// break, and otherwise [ErrSimulation]. The rows before that are there, but no measurements.
 	Err error
 
 	results *Results

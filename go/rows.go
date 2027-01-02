@@ -25,7 +25,7 @@ type RowsOptions struct {
 	// RawASCII writes the numbers of this file as text.
 	RawASCII bool
 	// Discard leaves the rows out of the results, which then need no more memory for a longer run. The values of
-	// .meas and .four are still there.
+	// .meas and .four are still there, but not after a break, as they need the whole analysis.
 	Discard bool
 }
 

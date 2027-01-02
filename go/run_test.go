@@ -218,8 +218,12 @@ func TestAContextStopsARun(t *testing.T) {
 	}
 	tran := must[*Analysis](t)(results.Analysis("tran"))
 	table := must[*Table](t)(tran.Table("tran"))
-	if table.Rows == 0 || table.IsComplete || tran.Err == nil {
-		t.Errorf("found %+v with the error %v", table, tran.Err)
+	if table.Rows == 0 || table.IsComplete {
+		t.Errorf("found %+v", table)
+	}
+	isKind(t, tran.Err, ErrStopped)
+	if errors.Is(tran.Err, ErrSimulation) {
+		t.Errorf("a stop is no failure of the simulation: %v", tran.Err)
 	}
 
 	reason := errors.New("enough")
@@ -232,6 +236,23 @@ func TestAContextStopsARun(t *testing.T) {
 	if _, err = Parse(ended, filter, nil); !errors.Is(err, reason) {
 		t.Errorf("found %v", err)
 	}
+}
+
+func TestAStoppedSweepSaysWhichPointsAreMissing(t *testing.T) {
+	circuit := parse(t, "A load\n.param r=1\nV1 a 0 sin(0 1 1k)\nR1 a 0 {r}\n.tran 1u 20m\n")
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	values := make([]float64, 500)
+	for index := range values {
+		values[index] = float64(index + 1)
+	}
+	results, err := circuit.Sweep(ctx, []Axis{{Name: "r", Values: values}}, "", &RunOptions{
+		Jobs: 1, Progress: func(float64) { cancel() },
+	})
+	defer results.Close()
+	isKind(t, err, ErrStopped)
+	last := must[*Point](t)(results.Point(results.Len() - 1))
+	isKind(t, last.Err, ErrStopped)
 }
 
 func TestProgress(t *testing.T) {

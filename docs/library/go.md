@@ -700,7 +700,8 @@ there are rows: true
 | `ohmic.ErrClosed` | Something was used after its `Close` |
 | `ohmic.ErrInternal` | Ohmic itself has a mistake. Please report it |
 
-**After `ErrSimulation`, `ErrStopped` and `ErrFile` a run gives results beside the error**, with everything that was computed. `Err` of a point or an analysis says what failed there.
+**After `ErrSimulation`, `ErrStopped` and `ErrFile` a run gives results beside the error**, with everything that was computed. `Err` of a point or an analysis says what failed there, and
+wraps `ErrStopped` or `ErrSimulation`, too. An analysis that did not end has its rows, but no values of `.meas` and `.four`.
 
 ## Memory
 
