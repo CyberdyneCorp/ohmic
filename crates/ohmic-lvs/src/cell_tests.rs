@@ -359,3 +359,15 @@ fn errors_are_those_of_the_flat_circuits() {
         assert!(is_fine || cells.is_none());
     }
 }
+
+#[test]
+fn a_ring_has_one_value_in_whatever_order_it_is_joined() {
+    // Flat, the net `m` of the schematic comes before `y`, and by cells behind it.
+    let cells = ".subckt r a b\nR1 a m 1k\nR2 m b 2k\n.ends\n\
+                 .subckt c x v\nM1 k x v v nch w=1u l=1u\nX1 k z r\nR3 z y 4k\nR4 y k 8k\n.ends\n";
+    let drawn = ".subckt c x v\nM1 k x v v nch w=1u l=1u\nR3 z y 4k\nR2 m z 2k\nR4 y k 8k\nR1 k m 1k\n.ends\n";
+    let calls = top("a b v", "X1 a v c\nX2 b v c");
+    by_cells(&(drawn.to_owned() + &calls), &(cells.to_owned() + &calls), "", &["c"]);
+    let other = drawn.replace("8k", "9k");
+    differ(&(other + &calls), &(cells.to_owned() + &calls), "");
+}

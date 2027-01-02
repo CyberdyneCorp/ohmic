@@ -151,15 +151,16 @@ fn chain(circuit: &Circuit, one: (usize, usize), two: (usize, usize)) -> Option<
     }
     let opposite =
         |pin: usize| ends.contains(&pin).then(|| if pin == ends[0] { ends[1] } else { ends[0] });
-    let (start, far) = (opposite(one.1)?, opposite(two.1)?);
+    let far = opposite(two.1)?;
+    opposite(one.1)?;
     // Without exchangeable pins, the end of one must meet the start of the other.
     if !traits.swap && one.1 == two.1 {
         return None;
     }
     let rule = crate::Kind::series;
-    // Two devices in a ring are in parallel, not in series.
-    (first.nets[start] != second.nets[far]
-        && same_between(class, ends, [&first.nets, &second.nets])
+    // A ring becomes one device with both ends at one net. In parallel, its last two would have a
+    // value that depends on which ones were joined before them.
+    (same_between(class, ends, [&first.nets, &second.nets])
         && fixed(first, traits, rule).is_some()
         && fixed(first, traits, rule) == fixed(second, traits, rule))
     .then_some((one.1, far))
