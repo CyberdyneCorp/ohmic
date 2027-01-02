@@ -32,6 +32,8 @@ Programs in C that were compiled with 0.5.0 run without a change, and `OHMIC_ABI
 
 - Functions in Verilog-A that call each other, each with a deep expression, could overflow the stack and end the program. More than 700 statements, expressions and functions inside each other are now an error.
 - The threads of a sweep have 8 MiB of stack in place of 2 MiB, as such models needed more in a debug build.
+- Tens of thousands of models that follow from each other with `ako:` overflowed the stack. More than 100 are now an error.
+- In a debug build of the library for C, deep expressions in `.meas` overflowed the stack of a calling thread with 512 KiB.
 - The package `ohmic` of `pkg-config` named libraries for `--static` that macOS does not have.
 
 ### Changed

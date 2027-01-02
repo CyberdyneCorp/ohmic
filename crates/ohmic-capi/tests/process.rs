@@ -49,7 +49,9 @@ fn deep() -> String {
     format!(
         "Deep\n.param q=1k p={}q{}\n.hdl \"{model}\"\n.model m deep k={{q}}\n{chain}\
          .subckt s99 a r=1\nR1 a 0 {{r * 10}}\nB1 a 0 i={{{open}v(a) / 1k{close}}}\n.ends\n\
-         V1 a 0 1\nX1 a s0\nN1 a 0 m\nR1 a 0 {{p}}\n.op\n.meas op i find i(v1)\n",
+         V1 a 0 1\nX1 a s0\nN1 a 0 m\nR1 a 0 {{p}}\n.op\n.meas op i find i(v1)\n.meas op p param='{}1{}'\n",
+        "(".repeat(190),
+        ")".repeat(190),
         "(".repeat(190),
         ")".repeat(190),
     )

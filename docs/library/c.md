@@ -883,7 +883,7 @@ What a library may do in an app differs from what a program of its own may do. T
 | --- | --- |
 | Does it end the process? | It never calls `exit`. A mistake in Ohmic (a panic in Rust) becomes `OHMIC_INTERNAL`, after a line on the standard error output. See below for what remains |
 | Which threads does it start? | One for each call that calculates, and as many as `jobs` and `ohmic_limit_threads` allow beside it |
-| How much stack does it need? | 512 KiB of the thread that calls. Its own threads have 8 MiB each, of which the system only provides what is used |
+| How much stack does it need? | 512 KiB of the thread that calls. Its own threads have 8 MiB each, of which the system only provides what is used. Those that stay after a call without a limit, see below, have 2 MiB, and never read a netlist |
 | Does it make machine code? | No. Models in Verilog-A and modules in Verilog are translated into lists of instructions for an interpreter in the library |
 | Does it load code? | No. Compiled models (`.osdi`) are [never loaded](../guide/verilog-a.md#compiled-models), and other programs never started |
 | Which files does it write? | Only `raw_path`. There are no temporary files |
@@ -898,7 +898,7 @@ What a library may do in an app differs from what a program of its own may do. T
 - **A stack overflow.** Everything that can nest has a limit, and what lies deeper is an error. The deepest netlists, expressions and models that we could think of need less than 1 MiB in a release build, and 4.2 MiB in a debug build.
 
 **Threads.** `ohmic_limit_threads(2)` lets at most two threads calculate for each call in the whole program, whatever `jobs` says; `0` takes the limit away. Results do not depend on it. One more
-thread waits for them, and so does the one that called. Calls at the same time have their threads each, so a program that wants two threads in all makes one call after the other. With a limit, all threads end with their call.
+thread waits for them, and so does the one that called. Calls at the same time have their threads each, so a program that wants two threads in all makes one call after the other. With a limit, all threads end with their call or a moment after it.
 Without one, those for layouts and for live analyses of large circuits stay and sleep. Starting the thread of a call takes about 20 µs (Linux, with 8 MiB of stack as with 512 KiB).
 
 **Machine code.** iOS refuses programs that make some, so this promise must stay true. It would end if the library got a compiler for models, loaded `.osdi` files, or calculated on a GPU, whose
