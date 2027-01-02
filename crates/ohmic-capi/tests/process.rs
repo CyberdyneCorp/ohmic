@@ -157,6 +157,15 @@ fn a_limit_holds_for_every_kind_of_work() {
 
 #[cfg(target_os = "linux")]
 fn count_threads() {
+    // Before the first call, as its last thread may still be there when it returns.
+    let before = thread_count();
+    let wait_for_the_end_of_threads = |name: &str| {
+        let begun = Instant::now();
+        while thread_count() > before {
+            assert!(begun.elapsed() < Duration::from_secs(20), "{name} leaves threads behind");
+            thread::sleep(Duration::from_millis(1));
+        }
+    };
     let inverters: String = (0..210)
         .map(|at| format!("M{at} d{at} a 0 0 n w=1u l=0.1u\nR{at} d{at} b 10k\n"))
         .collect();
@@ -199,19 +208,14 @@ fn count_threads() {
         ("live", &live),
         ("layout", &lvs),
     ];
-    let before = thread_count();
+    wait_for_the_end_of_threads("loading");
     for most in [1, 3] {
         ohmic_limit_threads(most);
         for (name, work) in work {
             // The one that waits comes on top.
             let used = most_threads(work);
             assert!(used <= most + 1, "{name}: {used} threads with a limit of {most}");
-            // They end soon after the call.
-            let begun = Instant::now();
-            while thread_count() > before {
-                assert!(begun.elapsed() < Duration::from_secs(20), "{name} leaves threads behind");
-                thread::sleep(Duration::from_millis(1));
-            }
+            wait_for_the_end_of_threads(name);
         }
     }
     ohmic_limit_threads(0);
