@@ -158,7 +158,12 @@ impl<'a> Translator<'a> {
                 let name = &wiring.name.text;
                 let message =
                     format!("the module `{name}` has only wires, and none connects its ports");
-                self.report(Diagnostic::error(code::UNKNOWN_DEVICE, message, sheet.place()));
+                let help = format!(
+                    "give the file that has the cell with `--library`, or write `.leave_out {name}` into \
+                     a file with rules"
+                );
+                let problem = Diagnostic::error(code::UNKNOWN_DEVICE, message, sheet.place());
+                self.report(problem.with_help(help));
             }
             self.wires.insert(number);
             return;
