@@ -386,14 +386,25 @@ mod tests {
 
     #[test]
     fn a_pool_holds_work_without_a_setting() {
-        let seen = with_threads(2, || (rayon::current_num_threads(), deep(2_000)));
-        assert_eq!(seen.unwrap(), (2, 2_000));
+        // Threads usually have 2 MiB.
+        let wanted = 5 << 20;
+        let seen = with_threads(2, || {
+            let start = 0_u8;
+            (rayon::current_num_threads(), stack_used((&raw const start).addr(), wanted))
+        });
+        let (threads, used) = seen.unwrap();
+        assert_eq!(threads, 2);
+        assert!(used >= wanted);
     }
 
-    /// Needs 2 KiB of stack for each level, more than the 2 MiB that threads usually have.
-    fn deep(levels: usize) -> usize {
+    /// Calls itself until it is so many bytes away from `start`, and returns how many. What one call
+    /// takes depends on the system and the optimization.
+    fn stack_used(start: usize, wanted: usize) -> usize {
         let frame = std::hint::black_box([1_u8; 2048]);
-        if levels == 0 { 0 } else { deep(levels - 1) + usize::from(frame[levels % 2048]) }
+        let used = start.abs_diff(frame.as_ptr().addr());
+        let used = if used < wanted { stack_used(start, wanted) } else { used };
+        // The frame is needed after the call, so that the call cannot take its place.
+        used * usize::from(frame[used % 2048])
     }
 
     #[test]
