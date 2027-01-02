@@ -926,6 +926,20 @@ print i(r1)";
 }
 
 /// What waits goes on with the currents that it began with, also in another script.
+/// ngspice 47 says nothing, unless nothing at all is left: then it does not run the analysis.
+#[test]
+fn a_script_hears_of_saved_nodes_that_do_not_exist() {
+    let script = "save v(nonode) V(OUT) onoise_spectrum @r1[i] i(r1)\nop\ndelete all\n\
+                  save wrong\ntran 1u 2u\nprint out";
+    let (_, shown) = run(PULSE, script);
+    let warning = "`save` has kept nothing of `nonode`, `onoise_spectrum`, `wrong`: no analysis \
+                   had a node or a result of this name";
+    assert_eq!((&shown.errors[..], &shown.warnings[..]), (&[][..], &[warning.to_owned()][..]));
+    // What one analysis lacks can come from another.
+    let script = "save out onoise_spectrum all\nop\nnoise v(out) v1 dec 1 1 10";
+    assert_eq!(run(PULSE, script).1.warnings, [""; 0]);
+}
+
 #[test]
 fn saved_currents_outlast_a_pause() {
     let folder = std::env::temp_dir().join(format!("ohmic-currents-{}", std::process::id()));

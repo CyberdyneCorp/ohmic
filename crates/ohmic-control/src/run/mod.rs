@@ -100,6 +100,8 @@ pub struct Interpreter<'a> {
     /// What `save` and `stop` ask for, with the numbers that `status` shows.
     requests: Vec<(usize, Request)>,
     request_count: usize,
+    /// The names of `save` so far, and whether an analysis had such a result.
+    saved: BTreeMap<String, bool>,
     /// The plot of a transient analysis that waits for `resume`, and its time.
     waiting: Option<(usize, f64)>,
     /// The directory of file names; `cd` changes it.
@@ -154,6 +156,7 @@ impl<'a> Interpreter<'a> {
             aliases: BTreeMap::new(),
             requests: Vec::new(),
             request_count: 0,
+            saved: BTreeMap::new(),
             waiting: None,
             directory: PathBuf::new(),
             written: Vec::new(),
@@ -197,6 +200,7 @@ impl<'a> Interpreter<'a> {
                 "a transient analysis still waits at {time:e} s; `resume` goes on with it"
             ));
         }
+        self.warn_of_saves();
         Report { ending, errors: self.errors, simulated: self.simulated }
     }
 
