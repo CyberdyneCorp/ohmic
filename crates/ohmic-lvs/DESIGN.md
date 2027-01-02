@@ -15,6 +15,26 @@ The answer "they match" lets a chip be made, so everything here serves one rule:
 6. **Explain** (`compare.rs`, `diagnose.rs`). If the answer is no, the search runs again without names and sizes. If it succeeds, only pins or sizes differ, and the report is exact. Otherwise
    `diagnose.rs` looks for the place. Its result is a guess, and never changes the answer.
 
+## Cells compared once
+
+`hierarchy.rs` tries this first if `saving.rs` expects it to save enough. It returns a report only if it has a proof that the flat circuits match, and nothing in all other cases, for which the steps above decide.
+Mistakes here could make a wrong "yes", so the argument matters:
+
+1. **A cell is its content.** `read/cells.rs` reads a definition again unless a call gives it the same: the same parameters, the same values of all outer parameters that were looked for while it was read, the same pins at one
+   net, and the same pins at global nets. So two different pins of a cell are two different nets in the flat circuit, and a global net is a pin like any other.
+2. **Nothing joins across its border.** Joining in parallel needs the same nets at all pins, and in series a net with two pins. A device that could be joined and has no pin inside is *lifted* out of the cell, beside
+   each call. A device with an end at a pin of the cell, another pin inside and a kind that can be in series keeps the cell open: its callers get its content. All that is left has a net inside, which belongs to one call, or can
+   never be joined.
+3. **So the flat circuit after step 3 is the sum of the cells after step 3**, with the circuit around them, in which lifted devices are joined as they would be flat.
+4. **Cells of one name are compared** by the steps 4 and 5, with their pins tied by name. Those that fit become a *box*, a class of device of its own. Cells stand for each other only if each of one side fits each of
+   the other, as a tolerance is no equality: 1.00 fits 1.009 and 0.992, which do not fit each other.
+5. **The circuits with boxes are compared** in the same way. The partners of the boxes and those inside of them give partners for the flat circuits, which are therefore the same.
+
+Three more cautions make the flat comparison agree, and not only the truth: the search may make no wrong choice, sizes must be closer than their tolerance by 1e-10, as sums in another order are rounded in another way, and a pin
+with a dot in its name leaves it to the flat circuits, where it could be a net inside of a cell.
+
+Pins that a rule names as exchangeable are groups of the class (`pins.rs`). All pins of a group have one label in the graph, and the proof wants a partner in the group for each of them.
+
 ## Choices
 
 - **Both graphs are divided in step.** Each cell has as many corners on one side as on the other, at the same places. The first cell for which this fails ends the search, so that most mistakes are found early.
@@ -28,5 +48,8 @@ The answer "they match" lets a chip be made, so everything here serves one rule:
 
 ## What was checked
 
+- `src/random_tests.rs` makes random circuits with cells in cells, draws them in another way, puts a mistake in, and compares the report by cells with the flat one and the verdict with that of a program that never sees the
+  netlists. `OHMIC_LVS_CASES` and `OHMIC_LVS_FIRST` choose how many circuits and which. `src/cell_tests.rs` has the cases that random circuits seldom reach.
+- `tests/permute.rs` compares 1500 circuits with exchangeable pins with trying every way.
 - `tests/random.rs` compares the verdict on 1500 random circuits with that of a program that tries every way to exchange the nets, and has circuits that look alike from every net.
 - `tools/compare_lvs.py` compares the verdict with that of Netgen on random circuits with and without mistakes. See [the guide](../../docs/guide/lvs.md#how-it-was-checked) for the results.

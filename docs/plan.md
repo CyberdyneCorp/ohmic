@@ -439,7 +439,8 @@ LVS checks that a layout is the circuit of its schematic. It is M13, the last mi
 
 1. **Compare two netlists:** the schematic and the one that Magic or KLayout extracted. The same devices, sizes and connections whatever their names, with parallel and series devices joined and pins that can be
    exchanged. A difference names the net or the device on both sides. Done: [`ohmic lvs`](guide/lvs.md) ([design](../crates/ohmic-lvs/DESIGN.md)), with the verdicts of Netgen on random circuits and on the cells of
-   SKY130, and those of KLayout on random circuits. Open: comments of CDL with a meaning, and stacks of transistors that a layout divides in another way.
+   SKY130, and those of KLayout on random circuits. [Cells that repeat](guide/lvs.md#cells-that-repeat) are compared once if that proves a match, and a rule names pins that can be exchanged. Open: comments of CDL with a
+   meaning, stacks of transistors that a layout divides in another way, and cells compared once where something differs.
 2. **Find the devices in a layout:** read GDSII and OASIS, and recognise transistors, resistors, capacitors and their nets from the layers of a PDK. It needs an engine for shapes and rules for each PDK, which is most of the work.
    Done: [`ohmic extract`](guide/lvs.md#layouts) ([design](../crates/ohmic-extract/DESIGN.md)) for SKY130, GF180MCU and IHP SG13G2, checked against Magic, KLayout, the netlists of the foundries, a routed
    block and a whole chip. Open: devices that it [refuses](guide/lvs.md#layouts), such as those against static discharge, and a shorter list of differences in large circuits.

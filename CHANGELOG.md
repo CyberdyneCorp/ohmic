@@ -3,6 +3,24 @@
 Versions follow [semantic versioning](https://semver.org). Before 1.0 a change of the second number, as from 0.1 to 0.2, may break programs that use
 the crates. All crates have the same version.
 
+## Unreleased
+
+### Added
+
+- `ohmic lvs` compares a cell that both netlists call many times only once. A million transistors in 1000 calls of one block take 0.1 s and 36 MB instead of 9 s and 1600 MB. The verdict and the numbers are those of the
+  flat circuits, and if something differs, these are compared as before. `--flat` always does so. The output and the JSON (`compared_once`) name the cells. See
+  [the guide](docs/guide/lvs.md#cells-that-repeat). For programs in Rust: `ohmic_lvs::compare` does this, `compare_cells` also returns the cells, and `compare_flat` is the comparison as it was.
+- `.permute NAME PIN PIN...` in a file with rules for `ohmic lvs` names pins of a device or a black box that can be exchanged, by number or name. See [the guide](docs/guide/lvs.md#pins-that-can-be-exchanged).
+- `tools/bench_lvs.py` measures `ohmic lvs` for blocks that repeat.
+
+### Changed
+
+- `swap=yes` is an error in the rules of `ohmic lvs` for cells, diodes and bipolar transistors. It had no effect there; use `.permute`.
+
+### Fixed
+
+- A subcircuit that calls itself twice is an error in `ohmic lvs` at once. Before, the program did not end.
+
 ## 0.5.0
 
 Two questions about the parts of a circuit: which one matters most, and what if one fails? It is still an early version: check results that matter with a second simulator or a measurement. Ohmic has not been
