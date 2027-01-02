@@ -52,6 +52,7 @@ Programs in C that were compiled with 0.5.0 run without a change, and `OHMIC_ABI
 - `id_max` and `.soa` left out the current in the body diode of a power MOSFET, so 10 A there were 0 % of a limit of 5 A. `idr_max` limits the current from the source to the drain apart; it had no effect.
 - `reset` and `mc_source` in scripts read the files of the netlist again each time. With the models of SKY130 a round of `reset` and `op` took 0.5 s and takes 0.05 s now, with 100 MB more memory. Files that
   somebody changed meanwhile came into the circuit, unlike in ngspice; `source` reads them again.
+- `ohmic compare-lib` did not notice that the outputs `Q` and `QN` of a flip-flop or latch are exchanged.
 - `save v(nonode)` in a script gives a warning at its end if no analysis had such a node or result. It had no effect and no message.
 
 ### Validation

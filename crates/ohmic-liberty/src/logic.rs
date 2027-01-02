@@ -43,6 +43,24 @@ impl Tree {
     }
 }
 
+impl Tree {
+    /// Puts the inverse of a signal in the place of each that `is_inverse` names.
+    fn invert(&mut self, is_inverse: &dyn Fn(usize) -> bool) {
+        match self {
+            Self::Constant(_) => {}
+            Self::Name(index) => {
+                if is_inverse(*index) {
+                    *self = Self::Not(Box::new(Self::Name(*index)));
+                }
+            }
+            Self::Not(inner) => inner.invert(is_inverse),
+            Self::And(parts) | Self::Or(parts) | Self::Xor(parts) => {
+                parts.iter_mut().for_each(|part| part.invert(is_inverse));
+            }
+        }
+    }
+}
+
 impl Function {
     /// Reads a function. From the strongest to the weakest, the operators are `'` after a name and
     /// `!` before it, `^`, then `&`, `*` or only a space, then `|` or `+`.
@@ -83,6 +101,20 @@ impl Function {
         for name in &mut self.names {
             *name = new(name);
         }
+    }
+
+    /// The function with the inverse of a signal in its place.
+    #[must_use]
+    pub fn with_inverse(mut self, name: &str) -> Self {
+        let Self { names, tree } = &mut self;
+        tree.invert(&|index| names[index] == name);
+        self
+    }
+
+    /// The inverse of the function.
+    #[must_use]
+    pub fn inverse(self) -> Self {
+        Self { tree: Tree::Not(Box::new(self.tree)), ..self }
     }
 
     /// A text that two functions share if they have the same values, however they are written.

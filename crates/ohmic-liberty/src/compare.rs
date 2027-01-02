@@ -4,6 +4,7 @@ use std::borrow::Cow;
 use std::fmt;
 
 use crate::library::{Arc, Axis, Cell, Condition, Library, Pin, STORED, Table};
+use crate::logic::Function;
 
 /// How much a value may differ: a share of the reference, and an amount in SI units on top, as
 /// small values differ by much without harm.
@@ -216,9 +217,10 @@ fn compare_cells(new: &Cell, reference: &Cell) -> CellComparison {
             result.single(&when.text, "leakage_power", Quantity::Power, *own, *value);
         }
     }
+    let is_inverse = stores_inverse(new, reference);
     for pin in &reference.pins {
         match new.pins.iter().find(|own| own.name == pin.name) {
-            Some(own) => result.pins(own, pin),
+            Some(own) => result.pins(own, pin, is_inverse),
             None => result.missing.push(format!("pin `{}`", pin.name)),
         }
     }
@@ -240,10 +242,11 @@ impl CellComparison {
         });
     }
 
-    fn pins(&mut self, new: &Pin, reference: &Pin) {
+    /// Compares two pins. `is_inverse` says that the new cell stores the inverse of the bit of the
+    /// other one.
+    fn pins(&mut self, new: &Pin, reference: &Pin, is_inverse: bool) {
         if let (Some(own), Some(other)) = (&new.function, &reference.function)
-            && own.key() != other.key()
-            && !(uses_storage(own) && uses_storage(other))
+            && of_bit(own, is_inverse).key() != of_bit(other, false).key()
         {
             self.missing.push(format!("`{}` has the function `{own}`, not `{other}`", new.name));
         }
@@ -399,10 +402,35 @@ fn worst<'a>(mut arcs: impl Iterator<Item = &'a Arc>) -> Option<Cow<'a, Arc>> {
     Some(Cow::Owned(result))
 }
 
-/// Whether a function is that of a stored bit. A library can store a bit or its inverse, so that
-/// such functions differ where the cells do not.
-fn uses_storage(function: &crate::logic::Function) -> bool {
-    function.names().iter().any(|name| STORED.contains(&name.as_str()))
+/// The function with the stored bit alone and not its inverse, or the other way round.
+fn of_bit(function: &Function, is_inverse: bool) -> Function {
+    let [bit, inverse] = STORED;
+    let mut function = function.clone().with_inverse(inverse);
+    function.rename(|name| if name == inverse { bit } else { name }.to_owned());
+    if is_inverse { function.with_inverse(bit) } else { function }
+}
+
+/// Whether a cell stores the inverse of the bit that the other one stores, which is the same to the
+/// outside. If the files do not tell, it is what makes the functions of all pins equal.
+fn stores_inverse(new: &Cell, reference: &Cell) -> bool {
+    if let (Some(own), Some(other)) = (&new.stores, &reference.stores) {
+        let other = of_bit(other, false).key();
+        let is_same = of_bit(own, false).key() == other;
+        // A bit that toggles is both.
+        if is_same != (of_bit(own, true).inverse().key() == other) {
+            return !is_same;
+        }
+    }
+    let has_same_functions = |is_inverse: bool| {
+        reference.pins.iter().all(|pin| {
+            let own = new.pins.iter().find(|own| own.name == pin.name);
+            let functions = own.and_then(|own| own.function.as_ref()).zip(pin.function.as_ref());
+            functions.is_none_or(|(own, other)| {
+                of_bit(own, is_inverse).key() == of_bit(other, false).key()
+            })
+        })
+    };
+    !has_same_functions(false) && has_same_functions(true)
 }
 
 fn place(pin: &str, arc: &Arc) -> String {
@@ -530,6 +558,42 @@ mod tests {
         assert!(missing(&stored("IQ"), &stored("state")).is_empty());
         let gate = "pin (Q) { function : \"!A\"; }";
         assert_eq!(missing(gate, &stored("state")), ["`Q` has the function `!A`, not `IQ`"]);
+    }
+
+    /// A cell can store its data or their inverse. What is at the outputs must be the same.
+    #[test]
+    fn exchanged_outputs_of_a_flip_flop_are_noticed() {
+        let missing = |new: &str, reference: &str| {
+            let cell = |text| Library::parse(&format!("library (a) {{ cell (b) {{ {text} }} }}"));
+            compare(&cell(new).unwrap(), &cell(reference).unwrap()).cells.remove(0).missing
+        };
+        let outputs = |q: &str, qn: &str| {
+            format!("pin (Q) {{ function : \"{q}\"; }} pin (QN) {{ function : \"{qn}\"; }}")
+        };
+        let of = |kind: &str, data: &str, q: &str, qn: &str| {
+            format!("{kind} : \"{data}\"; }} {}", outputs(q, qn))
+        };
+        for kind in ["ff (IQ, IQN) { next_state", "latch (IQ, IQN) { data_in"] {
+            let usual = of(kind, "D", "IQ", "IQN");
+            let exchanged = of(kind, "D", "IQN", "IQ");
+            let found = missing(&exchanged, &usual);
+            let first = "`Q` has the function `IQN`, not `IQ`";
+            assert_eq!(found, [first, "`QN` has the function `IQ`, not `IQN`"]);
+            assert!(missing(&of(kind, "!D", "IQN", "IQ"), &usual).is_empty());
+            assert!(missing(&usual, &of(kind, "!D", "!IQ", "IQ")).is_empty());
+            assert_eq!(missing(&of(kind, "!D", "IQ", "IQN"), &usual).len(), 2);
+            // One output only.
+            assert_eq!(missing(&of(kind, "D", "IQ", "IQ"), &usual).len(), 1);
+        }
+        // The bit itself is in what a cell with an enable stores.
+        let kind = "ff (B, N) { next_state";
+        let usual = of(kind, "E&D | !E&B", "B", "N");
+        assert!(missing(&of(kind, "!(E&D | !E&N)", "N", "B"), &usual).is_empty());
+        assert_eq!(missing(&of(kind, "!(E&D | !E&N)", "B", "N"), &usual).len(), 2);
+        // Without the data nobody knows, but both outputs must fit to each other.
+        let bare = |q: &str, qn: &str| format!("ff (IQ, IQN) {{ }} {}", outputs(q, qn));
+        assert!(missing(&bare("IQN", "IQ"), &bare("IQ", "IQN")).is_empty());
+        assert_eq!(missing(&bare("IQ", "IQ"), &bare("IQ", "IQN")).len(), 1);
     }
 
     #[test]
