@@ -345,7 +345,7 @@ there are rows: true - all of them: false
 - A `break` ends the run without an error. If the context ends, the loop ends too, and `Results` gives the error. In both cases the results have the rows so far.
 - A block is a copy that you can keep. `Row(i)`, `At(row, signal)` and `ComplexAt(row, signal)` read it.
 - The loop may do everything, also run other analyses or panic. The simulation goes on meanwhile, and waits if several blocks are not taken yet.
-- `RowsOptions` has the signals to keep, a raw file that gets the rows, and `Discard`, which keeps them out of the results. With `Discard` a program needed 20 MB for 0.2 million rows and 21 MB for 10 million.
+- `RowsOptions` has the signals to keep (`.save` and `.print` of the netlist leave none out), a raw file that gets the rows, and `Discard`, which keeps them out of the results. With `Discard` a program needed 20 MB for 0.2 million rows and 21 MB for 10 million.
 - This is for one point at a time: a netlist with `.step` is refused.
 
 ## A circuit beside a controller

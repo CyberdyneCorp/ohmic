@@ -547,7 +547,8 @@ typedef struct ohmic_rows_options {
 /*
  * Runs analyses as ohmic_circuit_run does, and passes their rows on meanwhile. Both options may be null.
  *
- * signals of ohmic_run_options chooses the signals for your function, the file and the results.
+ * signals of ohmic_run_options chooses the signals for your function, the file and the results. Without it they
+ * have all: unlike with "ohmic run -o", .save, .print and .plot of the netlist leave none out.
  *
  * After a stop or a failure, the results and the file have all rows that were computed until then, which may
  * be some more than your function got, but no values of .meas and .four, which need the whole analysis. With

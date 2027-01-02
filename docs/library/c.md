@@ -398,7 +398,7 @@ Three more settings:
 
 | Setting | Meaning |
 | --- | --- |
-| `signals` of `ohmic_run_options` | The signals for the function, the file and the results |
+| `signals` of `ohmic_run_options` | The signals for the function, the file and the results. Without it they have all: unlike in files of the program, `.save` and `.print` of the netlist leave none out |
 | `raw_path` of `ohmic_rows_options` | A raw file that gets the rows, as with `ohmic run -o`. `raw_ascii` writes its numbers as text. A file that the circuit was read from is never replaced |
 | `discard` of `ohmic_rows_options` | `1` leaves the tables out of the results. The values of `.meas` and `.four` are still there, but not after a stop, as they need the whole analysis |
 

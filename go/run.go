@@ -10,7 +10,8 @@ import (
 
 // RunOptions say how analyses run. The zero value and nil are good for most.
 type RunOptions struct {
-	// Signals are the names of those to keep, beside the scale. Without any all are kept.
+	// Signals are the names of those to keep, beside the scale. Without any all are kept: .save and .print of the
+	// netlist leave none out. A name that no result has gives a warning, and a table with none of the names keeps all.
 	Signals []string
 	// Jobs is how many threads a sweep uses. 0 means one for each core. Results do not depend on it.
 	Jobs int
