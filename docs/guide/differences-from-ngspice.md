@@ -101,7 +101,7 @@ These are errors that name the statement, unless noted.
 | `.param` in a branch of `.if` that is not taken | Still applies | Has no effect |
 | `.ends` with the name of another subcircuit | Accepted | Accepted, with a warning |
 | `dtemp`, `tc1` and `tc2` on a resistor, capacitor or inductor whose value is an expression | Have no effect | Applied |
-| `r = v(1) > 0.5 ? 1k : 2k`, an expression without braces or quotes | 1 Ω, without a message; in parentheses as a whole it works | Error. Write `r = {...}` |
+| `r = v(1) > 0.5 ? 1k : 2k`, an expression without braces or quotes | 1 Ω, without a message; in parentheses as a whole it works | The expression, as in `r = {...}` |
 | `exp(x)` in an expression, with `ps` in `ngbehavior` | For `x` above 14, the straight line that goes on from there, so that `ln(exp(18))` is 15.6. A library for PSpice with charges such as `ln(1+exp(8*(v-0.9)))` loses most of its capacitance there: 14 % to 19 % in the gate currents of the demo `hv_converter` of KiCad | `exp(x)`. With a power of e in its place, the two agree within 0.013 % |
 | `m` on a capacitor whose value is an expression | Makes the current far too small | That of `m` capacitors |
 | An oscillator that nothing starts, such as a ring of equal inverters | Swings up from what its tolerances leave at the operating point | Can rest at the unstable operating point, and a [warning](analyses.md) says so. Start it with `.ic`; the periods then agree |
