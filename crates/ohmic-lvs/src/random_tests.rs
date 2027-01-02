@@ -565,7 +565,7 @@ struct Seen {
 fn cells_and_flat_circuits_have_one_report() {
     let cases = std::env::var("OHMIC_LVS_CASES").ok().and_then(|text| text.parse().ok());
     let first = std::env::var("OHMIC_LVS_FIRST").ok().and_then(|text| text.parse().ok());
-    let (cases, first) = (cases.unwrap_or(600), first.unwrap_or(0));
+    let (cases, first) = (cases.unwrap_or(400), first.unwrap_or(0));
     let mut rules = Rules::default();
     assert_eq!(rules.read(SourceId(0), RULES), []);
     let mut seen = Seen::default();

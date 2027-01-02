@@ -32,6 +32,8 @@
 //! assert_eq!(report.verdict, Verdict::Match);
 //! ```
 
+#[cfg(test)]
+mod cell_tests;
 mod circuit;
 pub mod code;
 mod compare;
