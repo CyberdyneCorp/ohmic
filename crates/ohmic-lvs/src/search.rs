@@ -103,12 +103,20 @@ pub(crate) fn is_proof(graphs: [&Graph<'_>; 2], partners: &[usize]) -> bool {
                 && place(device.nets[pin]) == other.corners[partner.nets[to]]
         };
         let straight = |pin: usize| fits(pin, pin);
-        let crossed = |[a, b]: [usize; 2]| {
-            fits(a, b) && fits(b, a) && (0..class.pins).all(|p| p == a || p == b || fits(p, p))
+        // Every pin of a group needs one of its own there.
+        let exchanged = |group: &Vec<usize>| {
+            let mut left = group.clone();
+            group.iter().all(|&pin| {
+                let found = left.iter().position(|&to| fits(pin, to));
+                found.map(|at| left.swap_remove(at)).is_some()
+            })
         };
+        let is_alone = |pin: &usize| !class.groups.iter().any(|group| group.contains(pin));
         device.class == partner.class
             && device.nets.len() == class.pins
             && partner.nets.len() == class.pins
-            && ((0..class.pins).all(straight) || class.traits.swapped().is_some_and(crossed))
+            && ((0..class.pins).all(straight)
+                || (0..class.pins).filter(is_alone).all(straight)
+                    && class.groups.iter().all(exchanged))
     })
 }

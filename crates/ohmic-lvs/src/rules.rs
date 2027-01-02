@@ -30,6 +30,13 @@ struct ToleranceRule {
     shares: Vec<(String, f64)>,
 }
 
+/// `.permute`: pins of a device that can be exchanged, by number or name.
+#[derive(Clone, Debug)]
+struct PermuteRule {
+    name: String,
+    pins: Vec<String>,
+}
+
 /// How devices of one class are compared.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Traits {
@@ -40,6 +47,8 @@ pub(crate) struct Traits {
     compare: Option<Vec<String>>,
     ignore: Vec<String>,
     tolerances: Vec<(String, f64)>,
+    /// Groups of pins that can be exchanged, as the rules name them.
+    pub(crate) permuted: Vec<Vec<String>>,
 }
 
 impl Traits {
@@ -52,12 +61,8 @@ impl Traits {
             compare: None,
             ignore: Vec::new(),
             tolerances: Vec::new(),
+            permuted: Vec::new(),
         }
-    }
-
-    /// The pins that can be exchanged.
-    pub(crate) fn swapped(&self) -> Option<[usize; 2]> {
-        self.kind.pair().filter(|_| self.swap)
     }
 
     /// Whether a size counts.
@@ -85,6 +90,7 @@ impl Traits {
 pub struct Rules {
     devices: Vec<DeviceRule>,
     tolerances: Vec<ToleranceRule>,
+    permuted: Vec<PermuteRule>,
     /// Names in the layout, and what the schematic calls the same.
     equal: Vec<(String, String)>,
     /// Classes to leave out, on one side or on both.
@@ -193,6 +199,8 @@ impl Rules {
                 traits.tolerances.extend(rule.shares.iter().cloned());
             }
         }
+        let permuted = self.permuted.iter().filter(|rule| fits(&rule.name, name));
+        traits.permuted.extend(permuted.map(|rule| rule.pins.clone()));
         Some(traits)
     }
 
@@ -251,6 +259,16 @@ impl Rules {
                 let shares = shares.collect::<Result<_, Diagnostic>>()?;
                 self.tolerances.push(ToleranceRule { names, shares });
             }
+            "permute" if is_bare && names.len() > 2 => {
+                let pins = names[1..].to_vec();
+                if let Some(pin) = (1..pins.len()).find(|&at| pins[..at].contains(&pins[at])) {
+                    return refuse(format!("the pin `{}` is here twice", pins[pin]), span);
+                }
+                self.permuted.push(PermuteRule { name: names[0].clone(), pins });
+            }
+            "permute" => {
+                return refuse("`.permute` needs a device and two or more of its pins", span);
+            }
             "equal" if is_bare => {
                 let Ok([layout, schematic]) = <[String; 2]>::try_from(names) else {
                     return refuse(
@@ -287,8 +305,8 @@ impl Rules {
             }
             other => {
                 let message = format!(
-                    "`.{other}` is no rule; there are `.device`, `.tolerance`, `.equal`, \
-                     `.leave_out` and `.scale`"
+                    "`.{other}` is no rule; there are `.device`, `.permute`, `.tolerance`, \
+                     `.equal`, `.leave_out` and `.scale`"
                 );
                 return refuse(message, span);
             }
@@ -355,6 +373,15 @@ fn device_rule(
                 return refuse(message, key.span);
             }
         }
+    }
+    let has_ends = rule.kind.is_none_or(|kind| kind.pair().is_some());
+    if let Some((key, _)) = settings.iter().find(|(key, _)| key.text == "swap")
+        && rule.swap == Some(true)
+        && !has_ends
+    {
+        let message = "`swap=yes` has no effect on this kind, as nothing says which pins are meant; \
+                       name them with `.permute`";
+        return refuse(message, key.span);
     }
     Ok(rule)
 }
@@ -436,7 +463,12 @@ mod tests {
             (".equal a", "needs the names"),
             (".leave_out both=c", "`layout=`"),
             (".scale layout=0", "positive"),
-            (".permute a", "is no rule"),
+            (".permute a 1", "two or more"),
+            (".permute a 1 2 1", "`1` is here twice"),
+            (".permute a 1 2 swap=yes", "two or more"),
+            (".device a kind=cell swap=yes", "`.permute`"),
+            (".device a kind=diode swap=yes", "`.permute`"),
+            (".exchange a", "is no rule"),
             ("R1 a b 1k", "with a dot"),
         ] {
             let found = Rules::default().read(SourceId(0), text);

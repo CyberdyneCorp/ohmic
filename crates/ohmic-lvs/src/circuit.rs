@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use ohmic_base::Diagnostic;
 
-use crate::kind::Kind;
+use crate::pins::groups;
 use crate::rules::Traits;
 
 /// A size of a device.
@@ -42,6 +42,8 @@ pub(crate) struct Class {
     pub(crate) traits: Traits,
     /// The names of the pins, if a definition gives them.
     pub(crate) ports: Option<Vec<String>>,
+    /// Groups of pins that can be exchanged. They are known once both sides are aligned.
+    pub(crate) groups: Vec<Vec<usize>>,
     /// Parameters that were given but do not count.
     pub(crate) ignored: std::collections::BTreeSet<String>,
 }
@@ -52,20 +54,28 @@ impl Class {
         if let Some(name) = self.ports.as_ref().and_then(|ports| ports.get(pin)) {
             return format!("`{name}`");
         }
-        let names: &[&str] = match self.traits.kind {
-            Kind::Transistor => &["drain", "gate", "source", "bulk"],
-            Kind::Diode => &["anode", "cathode"],
-            Kind::Bipolar => &["collector", "base", "emitter", "substrate"],
-            _ => &[],
-        };
-        names.get(pin).map_or_else(|| format!("pin {}", pin + 1), |name| (*name).to_owned())
+        self.traits
+            .kind
+            .pins()
+            .get(pin)
+            .map_or_else(|| format!("pin {}", pin + 1), |name| (*name).to_owned())
     }
 
     /// What a pin is to the comparison. Pins that can be exchanged have the same label.
     pub(crate) fn label(&self, pin: usize) -> usize {
-        match self.traits.swapped() {
-            Some([first, second]) if pin == second => first,
-            _ => pin,
+        self.groups.iter().find(|group| group.contains(&pin)).map_or(pin, |group| group[0])
+    }
+
+    /// Puts the nets at pins that can be exchanged into order, so that equal lists mean the same.
+    pub(crate) fn sort(&self, nets: &mut [usize]) {
+        for group in &self.groups {
+            for end in (1..group.len()).rev() {
+                for at in 0..end {
+                    if nets[group[at]] > nets[group[at + 1]] {
+                        nets.swap(group[at], group[at + 1]);
+                    }
+                }
+            }
         }
     }
 }
@@ -126,6 +136,8 @@ impl Circuit {
             .collect();
         let mut classes = std::mem::take(&mut schematic.classes);
         let mut places = Vec::new();
+        // For pins that rules name by number, which each side counts in its own order.
+        let mut drawn = vec![None; classes.len()];
         for own in std::mem::take(&mut layout.classes) {
             let Some(&at) = known.get(&(own.name.clone(), own.pins)) else {
                 places.push((classes.len(), None));
@@ -142,7 +154,11 @@ impl Circuit {
                 .to_lowercase());
             }
             other.ignored.extend(own.ignored);
+            drawn[at].clone_from(&own.ports);
             places.push((at, order(own.ports.as_deref(), other)?));
+        }
+        for (at, class) in classes.iter_mut().enumerate() {
+            groups(class, drawn.get(at).and_then(Option::as_deref))?;
         }
         for device in &mut layout.devices {
             let (class, order) = &places[device.class];

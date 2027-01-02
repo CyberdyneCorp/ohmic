@@ -36,6 +36,7 @@ mod diagnose;
 mod graph;
 mod kind;
 mod partition;
+mod pins;
 mod read;
 mod reduce;
 mod report;
@@ -85,7 +86,7 @@ pub struct Netlist<'a> {
 pub enum Refusal {
     /// The errors of one netlist.
     Netlist(Side, Vec<Diagnostic>),
-    /// The netlists do not agree on what a device is.
+    /// The netlists do not agree on what a device is, or a rule does not fit one.
     Devices(String),
 }
 

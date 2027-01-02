@@ -7,7 +7,7 @@
 
 use std::collections::HashMap;
 
-use crate::circuit::{Circuit, Device, Size};
+use crate::circuit::{Circuit, Class, Device, Size};
 use crate::kind::Join;
 use crate::rules::Traits;
 
@@ -67,18 +67,15 @@ fn parallel(circuit: &mut Circuit) {
     let mut known = HashMap::new();
     let mut kept: Vec<Device> = Vec::with_capacity(circuit.devices.len());
     for device in std::mem::take(&mut circuit.devices) {
-        let traits = &circuit.classes[device.class].traits;
+        let class = &circuit.classes[device.class];
+        let traits = &class.traits;
         let rule = crate::Kind::parallel;
         let Some(fixed) = traits.parallel.then(|| fixed(&device, traits, rule)).flatten() else {
             kept.push(device);
             continue;
         };
         let mut nets = device.nets.clone();
-        if let Some([first, second]) = traits.swapped()
-            && nets[first] > nets[second]
-        {
-            nets.swap(first, second);
-        }
+        class.sort(&mut nets);
         match known.entry((device.class, nets, fixed)) {
             std::collections::hash_map::Entry::Occupied(place) => {
                 let first: &mut Device = &mut kept[*place.get()];
@@ -129,7 +126,8 @@ fn series(circuit: &mut Circuit) -> bool {
 /// the pin of the first device on that net, and the pin at the other end of the second one.
 fn chain(circuit: &Circuit, one: (usize, usize), two: (usize, usize)) -> Option<(usize, usize)> {
     let [first, second] = [&circuit.devices[one.0], &circuit.devices[two.0]];
-    let traits = &circuit.classes[first.class].traits;
+    let class = &circuit.classes[first.class];
+    let traits = &class.traits;
     let ends = traits.kind.pair().filter(|_| traits.series)?;
     if one.0 == two.0 || first.class != second.class {
         return None;
@@ -141,12 +139,23 @@ fn chain(circuit: &Circuit, one: (usize, usize), two: (usize, usize)) -> Option<
     if !traits.swap && one.1 == two.1 {
         return None;
     }
-    let is_same = |pin: usize| ends.contains(&pin) || first.nets[pin] == second.nets[pin];
     let rule = crate::Kind::series;
     // Two devices in a ring are in parallel, not in series.
     (first.nets[start] != second.nets[far]
-        && (0..first.nets.len()).all(is_same)
+        && same_between(class, ends, [&first.nets, &second.nets])
         && fixed(first, traits, rule).is_some()
         && fixed(first, traits, rule) == fixed(second, traits, rule))
     .then_some((one.1, far))
+}
+
+/// Whether two devices are at the same nets but for their ends.
+fn same_between(class: &Class, ends: [usize; 2], nets: [&[usize]; 2]) -> bool {
+    let [own, other] = nets.map(|nets| {
+        let mut nets = nets.to_vec();
+        // No group has an end and another pin, as such devices are not joined in series.
+        ends.iter().for_each(|&end| nets[end] = 0);
+        class.sort(&mut nets);
+        nets
+    });
+    own == other
 }

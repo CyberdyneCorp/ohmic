@@ -688,7 +688,14 @@ impl Reader<'_> {
     ) -> usize {
         *self.classes.entry((name.clone(), pins)).or_insert_with(|| {
             let ignored = std::collections::BTreeSet::new();
-            self.circuit.classes.push(Class { name, pins, traits, ports, ignored });
+            self.circuit.classes.push(Class {
+                name,
+                pins,
+                traits,
+                ports,
+                groups: Vec::new(),
+                ignored,
+            });
             self.circuit.classes.len() - 1
         })
     }
