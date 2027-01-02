@@ -142,7 +142,7 @@ impl Count {
 }
 
 /// Why a point has no results that count, if so.
-fn failure(outcome: &PointOutcome) -> Option<String> {
+pub(crate) fn failure(outcome: &PointOutcome) -> Option<String> {
     if let Some(error) = &outcome.error {
         // What the compiler says is more useful than that there was an error.
         let mut errors = outcome.diagnostics.iter().filter(|d| d.severity == Severity::Error);

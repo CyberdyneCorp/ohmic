@@ -51,7 +51,7 @@ struct Passive {
 impl Elaborator {
     /// Whether this is no more than two nodes and a number, and waits for a reduction.
     fn waits(&mut self, parts: &Parts<'_>) -> Option<bool> {
-        if !parts.args.assigned.is_empty() {
+        if !parts.args.assigned.is_empty() || self.parts.needs(&parts.name) {
             return Some(false);
         }
         let info = ElementInfo { letter: parts.letter, ..ElementInfo::hidden(parts.span) };
@@ -217,6 +217,7 @@ impl Elaborator {
             defaults.apply_own(&mut params);
         }
         self.multiply(parts, &mut params)?;
+        let value = value.map(|value| self.part_value(value));
         Some(Passive { ends, value, model, params })
     }
 

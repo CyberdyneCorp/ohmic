@@ -4,7 +4,9 @@ use std::sync::Arc;
 
 use ohmic_base::{Diagnostic, Random, Span, Unknown};
 use ohmic_device::{BoundExpression, ElementSpec, ExpressionInputs};
-use ohmic_syntax::{Environment, Expr, Function, Inputs, Memory, Probe, Program, Symbol};
+use ohmic_syntax::{
+    Distribution, Environment, Expr, Function, Inputs, Memory, Probe, Program, Symbol,
+};
 
 use crate::code;
 use crate::derived::DeviceQuantity;
@@ -102,7 +104,7 @@ impl Elaborator {
         };
         let result = expr.compile(&mut circuit);
         let Circuit { unknowns, scales, quantities, failed, draws, memories, .. } = circuit;
-        draws.errors.into_iter().for_each(|error| self.scopes.reports.push(error));
+        self.scopes.finish_draws(draws);
         match result {
             _ if failed => Ok(None),
             Ok(program) => {
@@ -255,5 +257,9 @@ impl Environment for Circuit<'_> {
 
     fn random(&mut self) -> Option<&mut Random> {
         Some(&mut self.draws.random)
+    }
+
+    fn chosen(&mut self, distribution: &Distribution) -> Option<f64> {
+        self.draws.chosen(distribution)
     }
 }

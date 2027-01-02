@@ -9,11 +9,13 @@ use ohmic_syntax::{Arg, Card, Value, Word, split_cards};
 
 use super::limit::Bounds;
 use super::sampling::{Sampling, sampling};
+use crate::faults::{FaultRules, fault_rules};
 use crate::linear_values;
 use crate::optimize::{Given, variable};
+use crate::rank::{Tolerance, tolerance};
 
 const STATEMENTS: &str = "the statements are .title, .netlist, .meas, .corner, .condition, .limit, \
-                          .samples, .variable, .minimize and .maximize";
+                          .samples, .variable, .minimize, .maximize, .tolerance and .faults";
 
 /// What `when` demands of a condition.
 #[derive(Clone, Debug)]
@@ -48,6 +50,8 @@ pub(super) struct Document {
     pub(super) sampling: Option<Sampling>,
     pub(super) variables: Vec<Given>,
     pub(super) objective: Option<Wanted>,
+    pub(super) tolerances: Vec<Tolerance>,
+    pub(super) faults: Option<FaultRules>,
 }
 
 /// `.minimize measurement unit=text when name=value ...`, or `.maximize`.
@@ -85,7 +89,8 @@ pub(super) fn read(text: &str) -> (Document, Vec<Diagnostic>) {
         if document.netlist.is_none() {
             problems.push(missing("there is no `.netlist file`"));
         }
-        if document.limits.is_empty() && document.objective.is_none() {
+        let asks_otherwise = !document.tolerances.is_empty() || document.faults.is_some();
+        if document.limits.is_empty() && document.objective.is_none() && !asks_otherwise {
             problems.push(missing("there is no `.limit`, so there is nothing to verify"));
         }
     }
@@ -112,6 +117,7 @@ impl Reader<'_> {
             "netlist" => document.netlist.is_some(),
             "samples" => document.sampling.is_some(),
             "minimize" | "maximize" => document.objective.is_some(),
+            "faults" => document.faults.is_some(),
             _ => false,
         };
         if is_repeated && name.ends_with("imize") {
@@ -151,6 +157,8 @@ impl Reader<'_> {
             "minimize" | "maximize" => {
                 document.objective = Some(self.objective(name == "maximize")?);
             }
+            "tolerance" => document.tolerances.push(tolerance(&self.0)?),
+            "faults" => document.faults = Some(fault_rules(&self.0)?),
             _ => return Err(unknown(span)),
         }
         Ok(())

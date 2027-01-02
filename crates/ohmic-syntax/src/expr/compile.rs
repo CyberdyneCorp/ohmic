@@ -10,7 +10,7 @@ use super::argument::{Actual, Arguments};
 use super::memory::{Memory, no_memory};
 use super::operator::{self, Binary, Unary};
 use super::program::{Program, Step, StepId, Table};
-use super::random::Draw;
+use super::random::{Distribution, Draw};
 use super::{Expr, Function, NodeId, NodeKind};
 use crate::code;
 
@@ -107,6 +107,11 @@ pub trait Environment {
     /// Where random functions such as `agauss` take their numbers from. By
     /// default there are none.
     fn random(&mut self) -> Option<&mut Random> {
+        None
+    }
+
+    /// The value of a random function if it is none by chance. By default chance decides.
+    fn chosen(&mut self, _distribution: &Distribution) -> Option<f64> {
         None
     }
 }
@@ -406,6 +411,10 @@ impl Compiler<'_> {
         if sigma == 0.0 {
             // Libraries switch their mismatch off in this way.
             return Ok(finite(nominal, span));
+        }
+        let distribution = draw.distribution(nominal, variation, sigma);
+        if let Some(value) = self.environment.chosen(&distribution) {
+            return Ok(finite(value, span));
         }
         let Some(random) = self.environment.random() else {
             let message = format!("the function `{name}` is not supported here");

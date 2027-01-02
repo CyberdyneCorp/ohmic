@@ -9,6 +9,7 @@ use ohmic_device::{
 
 use crate::code;
 use crate::elaborate::Elaborator;
+use crate::parts::is_fault;
 
 /// What `.losses` asks for, and the elements that are in no [`ElementSpec`].
 pub(crate) struct Wanted {
@@ -74,7 +75,10 @@ pub(crate) fn rated_devices(specs: &[ElementSpec], elaborator: &Elaborator) -> V
     let sources: HashSet<&str> =
         specs.iter().filter(|spec| is_source(spec)).map(|spec| spec.name.as_str()).collect();
     let own = specs.iter().filter(|spec| {
-        !is_ideal(spec) && !spec.name.ends_with(HOLDER) && !sources.contains(owner(&spec.name))
+        !is_ideal(spec)
+            && !is_fault(&spec.name)
+            && !spec.name.ends_with(HOLDER)
+            && !sources.contains(owner(&spec.name))
     });
     let mut seen = HashSet::new();
     let own = own.map(|spec| owner(&spec.name).to_owned()).filter(|name| seen.insert(name.clone()));

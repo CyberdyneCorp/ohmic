@@ -33,6 +33,8 @@
 //! | Change values or analyses for good | [`Session::reload`] |
 //! | Run many variants on several cores | [`Session::run_points`] with [`grid`] or [`monte_carlo`] |
 //! | Check limits over conditions and random samples | [`verify`] |
+//! | Find values that keep the limits | [`optimize`] |
+//! | Ask which part matters most, or what a fault does | [`rank`], [`faults`] |
 //! | Keep only what `.save` and `.print` name | [`select`] |
 //! | Write a table to a file | [`replay`] with a writer of `ohmic_results` |
 //!
@@ -64,17 +66,21 @@ mod batch;
 mod derived;
 mod device;
 mod driven;
+pub mod faults;
 mod fourier;
 mod hidden;
 mod keep;
 mod measures;
 mod messages;
 pub mod optimize;
+mod pattern;
 mod points;
+pub mod rank;
 mod select;
 mod variation;
 pub mod verify;
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
@@ -110,7 +116,8 @@ pub use ohmic_circuit::context::{
 pub use ohmic_circuit::outline::{self, outline};
 pub use ohmic_circuit::schematic;
 pub use ohmic_circuit::{
-    Changes, Loaded, Sample, Save, SourceFile, TEMPERATURE, decode, device_name,
+    Centred, Change, Changes, DrawPlace, Drawn, Loaded, Moved, Part, PartChange, Pin, Sample, Save,
+    SourceFile, TEMPERATURE, decode, device_name,
 };
 pub use ohmic_engine::{AfterStep, PausedTransient, Pauses};
 pub use ohmic_engine::{DenseAnswers, DenseSolver, MAX_BATCH_EQUATIONS};
@@ -123,6 +130,17 @@ pub use variation::{
 
 /// An analysis and its place in the netlist, if the netlist asks for it.
 pub type PlacedAnalysis = (Option<usize>, AnalysisSpec);
+
+/// What the netlist has that a tolerance or a fault can change.
+#[derive(Clone, Debug)]
+pub struct Inventory {
+    /// The elements in the order in which they are compiled, those within subcircuits included.
+    pub parts: Vec<Part>,
+    /// The random functions.
+    pub drawn: Vec<Drawn>,
+    /// The values of the top-level parameters, and the temperature as `temper`.
+    pub parameters: HashMap<String, f64>,
+}
 
 /// A loaded netlist, ready to run.
 ///
@@ -827,6 +845,43 @@ impl Session {
         Ok(())
     }
 
+    /// The elements of the netlist with their pins and values, those within subcircuits included, and
+    /// its random functions, all with these in the middle.
+    pub fn inventory(&self) -> SimResult<Inventory> {
+        let centred = Some(Centred::default());
+        let changes = Changes { lists_parts: true, centred, ..self.changes.clone() };
+        let mut deck = Arc::unwrap_or_clone(self.compiled_again(changes)?.deck);
+        Ok(Inventory {
+            parts: std::mem::take(&mut deck.changeable.parts),
+            drawn: std::mem::take(&mut deck.changeable.drawn),
+            parameters: std::mem::take(&mut deck.parameters),
+        })
+    }
+
+    /// What holds too little after a fault opened a pin: the node that lost it, or a pin that
+    /// controls the rest of the element.
+    fn loose(&self, cancel: &CancelToken) -> Option<String> {
+        let open = self.deck.changeable.open_pin.as_ref()?;
+        let circuit = &self.deck.circuit;
+        let nodes = [&[open.inner], &open.nodes[..]].concat();
+        let ends = [open.inner, open.outer];
+        let silent = &mut ohmic_results::Silent;
+        let found = ohmic_engine::shares_between(circuit, &nodes, ends, open.ohms, silent, cancel);
+        let found = match found {
+            Ok(found) => found,
+            Err(error) => return Some(format!("whether a node floats is not known: {error}")),
+        };
+        // An amplifier can drive more than that through the open pin, but hardly just as much.
+        let is_loose = |share: f64| (share.abs() - 1.0).abs() < 0.5;
+        let (inner, outer) = found.split_first()?;
+        if open.controls && is_loose(*inner) {
+            return Some("the open pin floats, and the part depends on its voltage".to_owned());
+        }
+        let (_, node) = outer.iter().zip(&open.nodes).find(|(share, _)| is_loose(**share))?;
+        let name = circuit.topology.unknowns.get(node.index()).map(|node| node.name.as_str());
+        Some(format!("nothing holds the node `{}` any more", name.unwrap_or_default()))
+    }
+
     /// The netlist with other changes, but without what [`alter`](Self::alter) has changed.
     fn compiled_again(&self, changes: Changes) -> SimResult<Self> {
         let (compiled, loaded) = self.version(changes, self.overrides.clone());
@@ -853,6 +908,8 @@ impl Session {
                 alteration,
                 sections: variation::merged(&self.changes.sections, &variation.sections),
                 sample: variation.sample.or(self.changes.sample),
+                parts: [&self.changes.parts[..], &variation.parts].concat(),
+                centred: variation.centred.clone().or_else(|| self.changes.centred.clone()),
                 ..self.changes.clone()
             };
             let (session, loaded) = self.version(changes, overrides);
@@ -1112,6 +1169,9 @@ impl Session {
     ) -> PointOutcome {
         let (session, mut outcome) = self.prepare(index, variation);
         let source = Source { solved: None, rows };
+        if let Ok(session) = &session {
+            outcome.loose = session.loose(settings.cancel);
+        }
         if let Err(error) = session.and_then(|s| s.run_selected(settings, source, &mut outcome)) {
             outcome.error = Some(error);
         }

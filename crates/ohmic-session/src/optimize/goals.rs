@@ -41,10 +41,7 @@ pub(super) struct Score {
 impl Goals {
     pub(super) fn new(goals: Vec<Goal>) -> Self {
         let size = |goal: &Goal| match goal {
-            Goal::Within(Bounds { least, most, .. }) => {
-                let sizes = [least, most].map(|bound| bound.map_or(0.0, f64::abs));
-                sizes[0].max(sizes[1])
-            }
+            Goal::Within(bounds) => bounds.size(),
             _ => 1.0,
         };
         Self { sizes: goals.iter().map(size).collect(), goals }

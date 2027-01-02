@@ -201,6 +201,8 @@ inside of a device: fit a chain if it matters. The share of `te_max` is that of 
 
 `worst` has no value if no device has ratings, and then the limit is missed.
 
+[`ohmic faults`](what-if.md#what-if-a-part-fails) checks the ratings of all devices while one part after the other fails.
+
 ## What the results do not say
 
 - **The models decide.** A loss at switching is as good as the charges of the model. Many models of power devices have a simple law for the capacitance between gate and drain, or none for the charge that a diode stores, and then the energy

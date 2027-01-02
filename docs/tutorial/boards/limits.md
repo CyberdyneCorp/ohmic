@@ -1,7 +1,7 @@
 # Tolerances, temperatures and limits
 
 One simulation with typical values shows one board, and nobody will ever build exactly that one. After this lesson you can write down what the
-board must do, let the computer check it under all conditions, and say how many of a thousand boards will be good.
+board must do, let the computer check it under all conditions, say how many of a thousand boards will be good, and see what a broken part does.
 
 You need the [program](../../guide/getting-started.md) for this lesson. The page runs only the circuit itself.
 
@@ -151,6 +151,82 @@ pass: the yield is high enough, with 1 limit and 400 simulated points
 
 The parts are as bad as before, and 99 % of the boards are good. The answer is now `pass`, because even the lower end of the interval is above the 96 % that we asked for. Two
 boards of the 200 are still outside, and the column `margin` shows the worst of them.
+
+## Which part is to blame?
+
+The yield says how many boards fail, but not why. This command moves one part after the other to both ends of its tolerance:
+
+```sh
+ohmic rank yield.spec --param r1=3.24k --top 4
+```
+
+```text
+Supply of 3.3 V with parts that vary
+
+level: 3.31307 V, required 3.3 V +- 49.5 mV, condition 2 (board: rload=3.3k, spread=1)
+  part           tolerance  at the top  at the bottom   share
+  xu1[vref] (1)      +-25m   +33.15 mV      -33.15 mV  45.5 %
+  xu1[vref] (2)      +-15m   +19.89 mV      -19.89 mV  49.1 %
+  r2                 +-10m   -8.007 mV      +8.169 mV   2.7 %
+  r1                 +-10m   +8.152 mV      -8.152 mV   2.7 %
+  and 3 more; --top 0 shows all
+  worst case 3.24388 V to 3.38243 V, beyond the limit by 32.93 mV; spread 16.39 mV (1 std dev)
+  Tighten first: xu1[vref] (1)
+
+3 parts without a tolerance changed by an assumed 1 %, which the sums leave out.
+
+Not changed, as they have no single value: m1
+
+pass without any change, but the worst case breaks 1 of 1 limit, after 32 simulations
+```
+
+`XU1` has two tolerances, its own 1 % and the temperature. Together they are 95 % of the spread, and R1 and R2 hardly count. Resistors with 0.1 % would be wasted money: if the supply has to be better, buy a better regulator.
+
+## And if a part fails?
+
+A part can also break, or its joint. The question is then no longer 1.5 %, but whether the chip survives: it stands 3.6 V. Nor may the board draw more than 2 A. Save this as `faults.spec`:
+
+```text file=faults.spec
+.title Supply of 3.3 V with a fault
+.netlist regulator.cir
+.meas op current find i(v1)
+.limit level max=3.6 unit=V
+.limit current min=-2 unit=A
+```
+
+```sh
+ohmic faults faults.spec
+```
+
+```text
+Supply of 3.3 V with a fault
+  result     fault            what                                                      beyond  worst in
+  MISSED     rl short         current -170.61 A, required >= -2 A                       8431 %  condition 1 (as in the netlist)
+  MISSED     m1 d-s short     level 11.9891 V, required <= 3.6 V                         233 %  condition 1 (as in the netlist)
+  MISSED     r1 open          level 8.83056 V, required <= 3.6 V                         145 %  condition 1 (as in the netlist)
+  MISSED     xu1 a open       level 8.8304 V, required <= 3.6 V                          145 %  condition 1 (as in the netlist)
+  MISSED     xu1 ref open     level 8.8304 V, required <= 3.6 V                          145 %  condition 1 (as in the netlist)
+  MISSED     xu1 k open       level 8.83039 V, required <= 3.6 V                         145 %  condition 1 (as in the netlist)
+  MISSED     xu1 a-ref short  level 8.82992 V, required <= 3.6 V                         145 %  condition 1 (as in the netlist)
+  MISSED     r2 short         level 8.82992 V, required <= 3.6 V                         145 %  condition 1 (as in the netlist)
+  MISSED     m1 d-g short     level 8.82942 V, required <= 3.6 V                         145 %  condition 1 (as in the netlist)
+  MISSED     r3 short         level 8.82942 V, required <= 3.6 V                         145 %  condition 1 (as in the netlist)
+  NOT KNOWN  m1 g open        the open pin floats, and the part depends on its voltage       -  condition 1 (as in the netlist)
+
+Faults that no limit notices:
+  nothing wrong to be seen: m1 d open, m1 s open, m1 g-s short, r3 open, xu1 k-a short, xu1 k-ref short, r1 short, r2 open, rl open
+
+Without faults: v1
+
+No ratings were compared. With `.ratings`, the netlist has a table of them.
+
+MISSED: 20 faults after 31 simulations: 10 beyond a limit, 0 only beyond a rating, 1 not known, 9 without a trace
+```
+
+Every line is one fault: a pin that is open, or two pins that touch. Most faults of this circuit end with nearly the whole input at the chip. That is the nature of a linear regulator, whose transistor lies between the two. If the chip is expensive, it
+needs a fuse and a part that shorts the output above 3.6 V.
+
+With the gate open, nobody can say what M1 does, so the answer is `NOT KNOWN`, and not a pass. This table helps to ask the right questions. Whether a product is safe is decided by people, with [more than this](../../guide/what-if.md#this-is-not-an-fmea).
 
 ## By hand
 

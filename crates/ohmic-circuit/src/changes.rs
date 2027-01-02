@@ -1,5 +1,8 @@
 //! Changes that a script or `.alter` makes to a netlist while it is compiled.
 
+use crate::draws::Centred;
+use crate::parts::PartChange;
+
 /// One of many circuits whose random functions take other values.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Sample {
@@ -59,4 +62,13 @@ pub struct Changes {
     /// Whether devices get the parts that only noise needs even without an analysis of noise; see
     /// [`Options::with_noise`](ohmic_device::Options::with_noise).
     pub with_noise: bool,
+    /// Faults and other changes of single elements.
+    pub parts: Vec<PartChange>,
+    /// Whether to fill [`Changeable::parts`](crate::Changeable::parts).
+    pub lists_parts: bool,
+    /// Multiplies the option `reltol`, to find out how much depends on it.
+    pub tightened: Option<f64>,
+    /// Lets random functions give the middle of what they can give, but for some. It takes the
+    /// place of every seed.
+    pub centred: Option<Centred>,
 }

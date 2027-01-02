@@ -5,7 +5,7 @@
 //! functions, models and subcircuits are looked up in the text that encloses
 //! them.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -13,8 +13,8 @@ use ohmic_base::{Diagnostic, Random, Span, Unknown};
 use ohmic_device::{ModelCard, Options, SizeBin};
 use ohmic_syntax::code as syntax;
 use ohmic_syntax::{
-    Command, Dialect, Environment, Expr, Function, GrowingLoss, Subcircuit, Symbol, TextPart,
-    TransferFunction, Value, Word,
+    Command, Dialect, Distribution, Environment, Expr, Function, GrowingLoss, Subcircuit, Symbol,
+    TextPart, TransferFunction, Value, Word,
 };
 
 use crate::changes::Changes;
@@ -23,7 +23,7 @@ use crate::code;
 use crate::context::LoadContext;
 use crate::detach::Port;
 use crate::drawing;
-use crate::draws::{Draws, Seed};
+use crate::draws::{DrawPlace, Drawn, Draws, Seed};
 use crate::modules::Modules;
 use crate::outside::OutsideModels;
 use crate::report::Reports;
@@ -146,6 +146,11 @@ pub(crate) struct Scopes {
     pub(crate) used_temperature: bool,
     /// The changes of a script that are still to be made.
     pub(crate) changes: Changes,
+    /// What the present random functions belong to, if they are centred.
+    pub(crate) owner: String,
+    /// See [`Changeable::drawn`](crate::Changeable::drawn).
+    pub(crate) drawn: Vec<Drawn>,
+    drawn_places: HashSet<DrawPlace>,
     pub(crate) context: LoadContext,
     /// The folder of the main netlist.
     pub(crate) folder: PathBuf,
@@ -196,6 +201,9 @@ impl Scopes {
             temperature: None,
             used_temperature: false,
             changes: Changes::default(),
+            owner: String::new(),
+            drawn: Vec::new(),
+            drawn_places: HashSet::new(),
             context: LoadContext::default(),
             folder: PathBuf::new(),
             dialect: Dialect::default(),
@@ -503,7 +511,7 @@ impl Scopes {
                     self.settle(scope, &word.text);
                     let mut draws = self.draws(scope, word.span);
                     let value = self.known(scope, &word.text, &mut draws);
-                    draws.errors.into_iter().for_each(|error| self.reports.push(error));
+                    self.finish_draws(draws);
                     return value;
                 }
                 let message = format!("`{}` is neither a number nor a parameter", word.text);
@@ -588,7 +596,35 @@ impl Scopes {
 
     /// The random numbers for the expression at `span`.
     pub(crate) fn draws(&self, scope: ScopeId, span: Span) -> Draws {
-        self.seed.draws(&self[scope].path, span)
+        self.seed.draws(&self[scope].path, span, self.changes.centred.as_ref())
+    }
+
+    /// Reports what went wrong, and notes the random functions if somebody asks for them.
+    pub(crate) fn finish_draws(&mut self, draws: Draws) {
+        draws.errors.into_iter().for_each(|error| self.reports.push(error));
+        for (place, distribution) in draws.found {
+            // Some expressions are evaluated more than once.
+            if self.drawn_places.insert(place.clone()) {
+                let owner = self.owner.clone();
+                self.drawn.push(Drawn { place, owner, distribution });
+            }
+        }
+    }
+
+    /// Does something for what has this name, to which the random functions in it then belong.
+    pub(crate) fn owned_by<T>(
+        &mut self,
+        name: impl FnOnce(&Self) -> String,
+        work: impl FnOnce(&mut Self) -> T,
+    ) -> T {
+        if self.changes.centred.is_none() {
+            return work(self);
+        }
+        let name = name(self);
+        let before = std::mem::replace(&mut self.owner, name);
+        let result = work(self);
+        self.owner = before;
+        result
     }
 
     pub(crate) fn function(&self, scope: ScopeId, name: &str) -> Option<Arc<Function>> {
@@ -636,7 +672,11 @@ impl Scopes {
                 }
                 State::Active => {
                     // Everything it needs is settled by now.
-                    let state = self.constant(scope, &expr).map_or(State::Failed, State::Known);
+                    let value = self.owned_by(
+                        |scopes| format!("{}{name}", scopes[scope].path),
+                        |scopes| scopes.constant(scope, &expr),
+                    );
+                    let state = value.map_or(State::Failed, State::Known);
                     if let Some(parameter) = self[scope].parameters.get_mut(&name) {
                         parameter.state = state;
                     }
@@ -733,7 +773,7 @@ impl Scopes {
         let result = evaluate(expr, &mut constants);
         let (failed, used_temperature) = (constants.failed, constants.used_temperature);
         self.used_temperature |= used_temperature;
-        draws.errors.into_iter().for_each(|error| self.reports.push(error));
+        self.finish_draws(draws);
         match result {
             _ if failed => None,
             Ok(value) => Some(value),
@@ -827,5 +867,9 @@ impl Environment for Constants<'_> {
 
     fn random(&mut self) -> Option<&mut Random> {
         Some(&mut self.draws.random)
+    }
+
+    fn chosen(&mut self, distribution: &Distribution) -> Option<f64> {
+        self.draws.chosen(distribution)
     }
 }

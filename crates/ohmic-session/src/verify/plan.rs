@@ -1,7 +1,7 @@
 //! Works out the conditions of a specification, and checks its names against the netlist.
 
 use ohmic_base::{Diagnostic, SimResult, Span};
-use ohmic_syntax::settings::{Setting, UNKNOWN_NAME};
+use ohmic_syntax::settings::{MAIN_SOURCE, Setting, UNKNOWN_NAME};
 
 use super::file::{Document, Filter, Limit, Wanted};
 use super::limit::Bounds;
@@ -93,6 +93,25 @@ pub(super) fn check_names(
         }
     }
     problems
+}
+
+/// Finds names of parts in `.tolerance` and `.faults` that the netlist does not have.
+pub(super) fn check_parts(document: &Document, session: &Session) -> Vec<Diagnostic> {
+    if document.tolerances.is_empty() && document.faults.is_none() {
+        return Vec::new();
+    }
+    let found = match session.inventory() {
+        Ok(found) => found,
+        Err(error) => {
+            let start = Span::new(MAIN_SOURCE, 0, 0);
+            return vec![Diagnostic::error(UNKNOWN_NAME, error.to_string(), start)];
+        }
+    };
+    let tolerances = document.tolerances.iter().flat_map(|tolerance| {
+        tolerance.names.iter().filter_map(|name| tolerance.problem(name, &found, session))
+    });
+    let faults = document.faults.iter().flat_map(|rules| rules.problems(&found.parts));
+    tolerances.chain(faults).collect()
 }
 
 /// Finds what each variable changes in the netlist.

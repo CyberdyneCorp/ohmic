@@ -3,6 +3,25 @@
 Versions follow [semantic versioning](https://semver.org). Before 1.0 a change of the second number, as from 0.1 to 0.2, may break programs that use
 the crates. All crates have the same version.
 
+## Unreleased
+
+### Added
+
+- `ohmic rank` tells which part matters most for each limit of a specification, or for every `.meas` with `--all`. It changes each part within its tolerance, which the random functions of the netlist or `.tolerance` in the specification give,
+  and prints the worst case, the spread, and which tolerance to tighten first. See [the guide](docs/guide/what-if.md).
+- `ohmic faults` opens each pin and shorts each pair of pins, one fault at a time, and lets values drift. It lists the limits and ratings that each fault breaks, what is not known since a pin floats, and the faults that no limit notices.
+  `.faults` in the specification sets the resistances and the parts. It helps with an FMEA, but is none.
+- Python has `ohmic.rank` and `ohmic.faults`, and Rust `ohmic_session::rank` and `ohmic_session::faults`.
+
+### Changed
+
+- For programs in Rust: `Variation` has the new fields `parts` and `centred`, and `PointOutcome` has `loose`.
+
+### Validation
+
+- 18 faults in a circuit with resistors, coils, a diode, a bipolar transistor, a MOSFET and a subcircuit give the same as netlists that were changed by hand, in Ohmic and within 2e-7 in ngspice 47. The spread of a regulator by `ohmic rank` is within 1 %
+  of 20,000 random samples.
+
 ## 0.4.0
 
 For those who design circuits and not only simulate them: a search for the values of parts, the gain of a feedback loop with its margins, and the losses and safe operating areas of every

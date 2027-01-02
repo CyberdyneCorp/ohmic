@@ -1,0 +1,20 @@
+* Models for regulator.cir. Both parts are made up.
+
+* VR25: a regulator with three pins. It draws current from K to A as soon as REF is 2.5 V above A.
+* Pins: K A REF
+.subckt VR25 K A REF params: VREF=2.495
+* 2 uA flow into the pin REF
+RIN REF A 1.25meg
+CIN REF A 5p
+* An amplifier of 2.5 A/V, which gets weaker above 2 kHz
+G1 A N value={2.5m*(V(REF,A)-VREF)}
+R1 N A 1k
+C1 N A 80n
+* The output draws up to 100 mA, and never gives any
+G2 K A value={min(max(V(N,A),0),0.1)*(1-exp(-max(V(K,A),0)/0.3))}
+.ends
+
+* NF60: a power MOSFET for 60 V
+.model NF60 vdmos nchan vto=2.8 kp=12 rd=30m rs=10m rg=5 lambda=3m
++ cgs=0.6n cgdmax=0.6n cgdmin=40p cjo=0.4n is=10p tcvth=5m
++ vds_max=60 vgs_max=20 id_max=10 pd_max=10

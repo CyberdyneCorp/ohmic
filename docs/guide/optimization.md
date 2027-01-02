@@ -217,10 +217,10 @@ Programs in Rust call [`ohmic_session::optimize`](../library/sweeps.md#finding-v
 
 - **It may be a local optimum.** Another set of values may be better, and no method of this kind can rule that out. Run a few seeds and compare. In the example `amplifier.spec`, 20 seeds found currents from
   559 µA to 580 µA.
-- **The optimum often lies right at a limit.** With `.minimize`, some limits usually hold by a hair. Ask for more than you need, or check the yield.
+- **The optimum often lies right at a limit.** With `.minimize`, some limits usually hold by a hair. Ask for more than you need, or check the yield. [`ohmic rank`](what-if.md) tells which tolerance uses up the margin.
 - **Only what you measure counts.** The search uses every gap in the specification. A circuit that oscillates, overheats or uses a part beyond its ratings is fine for it if no limit forbids that.
 - **Only the listed conditions count.** Nothing looks for a worse one between them.
-- **Up to about 20 variables.** The number of simulations grows with their number. Give narrow limits, and leave out values that hardly matter.
+- **Up to about 20 variables.** The number of simulations grows with their number. Give narrow limits, and leave out values that hardly matter: [`ohmic rank`](what-if.md) finds them.
 - **Few combinations are all tried.** If every variable has a series and there are no more combinations than the limit of sets, the answer is the best there is.
 
 ## How it searches

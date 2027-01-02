@@ -61,6 +61,7 @@ Only `tol`, `yield`, `confidence` and `width` take a percentage. A name or unit 
 | `.limit MEASUREMENT ... [unit=UNIT] [when ...]` | A limit, see [below](#limits) |
 | `.samples COUNT ...` | Random circuits, see [below](#yield) |
 | `.variable ...`, `.minimize ...`, `.maximize ...` | For [`ohmic optimize`](optimization.md), which looks for values that keep the limits. `ohmic verify` only checks their names. It takes the value of the netlist for a `.variable`, even if the netlist has a `.step` for that parameter |
+| `.tolerance ...`, `.faults ...` | For [`ohmic rank` and `ohmic faults`](what-if.md), which tell what matters most and what a failed part does. `ohmic verify` only checks their names |
 
 Everything else is an error, and so is a name that the netlist does not have. Messages point at the line.
 
@@ -195,7 +196,8 @@ Programs in Rust call [`ohmic_session::verify`](../library/sweeps.md#limits-and-
 
 ## What is missing
 
-- The worst case is that of the conditions which you list. Nothing looks for a worse one between them.
+- The worst case is that of the conditions which you list. Nothing looks for a worse one between them. For the worst case of the tolerances there is
+  [`ohmic rank`](what-if.md).
 - Yields very near 100 % need many samples: without a failure, 95 % confidence in 99.9 % takes 3688 of them. There is no importance sampling.
 - `DEV` and `LOT` tolerances of PSpice are [ignored with a warning](dialects.md). Write the random functions into the parameters.
 - The simulator in the browser, the terminal interface, the HTTP server and the interface for C do not read specifications.

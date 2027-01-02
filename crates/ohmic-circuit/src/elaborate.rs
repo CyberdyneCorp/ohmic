@@ -24,6 +24,7 @@ use crate::given::Given;
 use crate::lay::Overlays;
 use crate::link::Link;
 use crate::main_elements::MainElements;
+use crate::parts::Parts;
 use crate::probe::{Meters, Shown};
 use crate::report::Reports;
 use crate::request::TEMPERATURE;
@@ -158,6 +159,8 @@ pub(crate) struct Elaborator {
     pub(crate) supplies: Vec<Supply>,
     /// The resistors and capacitors that a reduction may take away.
     pub(crate) shrink: Shrink,
+    /// The changes of single elements.
+    pub(crate) parts: Parts,
     depth: usize,
     instances: usize,
     /// Set when a limit is reached; expansion stops.
@@ -214,6 +217,7 @@ impl Elaborator {
             told: HashSet::new(),
             supplies: Vec::new(),
             shrink: Shrink::default(),
+            parts: Parts::default(),
             depth: 0,
             instances: 0,
             aborted: false,
@@ -291,7 +295,11 @@ impl Elaborator {
 
     /// Reports changes of a script that found nothing to change.
     fn check_changes(&mut self, start: Span) {
+        self.check_parts(start);
         let changes = std::mem::take(&mut self.scopes.changes);
+        // These two hold until the end.
+        self.scopes.changes.centred.clone_from(&changes.centred);
+        self.scopes.changes.tightened = changes.tightened;
         for (model, ..) in changes.models {
             let message = format!("no element uses a model `{model}`");
             self.scopes.error(code::UNKNOWN_MODEL, message, start);
@@ -340,17 +348,27 @@ impl Elaborator {
                     self.incomplete = true;
                 }
                 Statement::Element(element) if element.letter() == 'x' => {
-                    self.named.clear();
+                    self.begin(scope, element);
                     self.incomplete |= self.instance(scope, element).is_none();
                 }
                 Statement::Element(element) => {
-                    self.named.clear();
+                    self.begin(scope, element);
                     self.incomplete |= self.element(scope, element).is_none();
                 }
                 Statement::Command(command) => self.command(scope, command),
                 // Definitions were entered into the scope before.
                 Statement::Define(_) => {}
             }
+        }
+    }
+
+    /// Gets ready for the nodes and values of an element.
+    fn begin(&mut self, scope: ScopeId, element: &Element) {
+        self.named.clear();
+        let path = &self.scopes[scope].path;
+        self.parts.begin(path, &element.name.text, element.letter(), element.name.span);
+        if self.scopes.changes.centred.is_some() {
+            self.scopes.owner = format!("{path}{}", element.name.text);
         }
     }
 
@@ -396,6 +414,7 @@ impl Elaborator {
                 known.push((port.text.clone(), node));
             }
             self.name_ports(caller, &port.text);
+            self.parts.name_pin(&port.text);
             if !self.overlays.is_empty()
                 && let Some(node) = ports.nodes.get_mut(&port.text)
             {
@@ -442,6 +461,7 @@ impl Elaborator {
         given: Vec<(String, Constant)>,
         multiplier: f64,
     ) {
+        self.parts.end();
         for (port, node) in &definition.optional {
             if !ports.nodes.contains_key(&port.text) && !ports.unused.contains_key(&port.text) {
                 let _ = self.connect_port(&mut ports, port, enclosing, &Value::Word(node.clone()));
@@ -543,7 +563,8 @@ impl Elaborator {
                 complete = false;
                 continue;
             };
-            match values.value(&mut self.scopes, name, value) {
+            let owner = |scopes: &Scopes| format!("{}[{name}]", scopes.owner);
+            match self.scopes.owned_by(owner, |scopes| values.value(scopes, name, value)) {
                 Some(constant) if declared => given.push((name.clone(), constant)),
                 Some(Constant::Number(number)) => {
                     copies = self.positive(number, name, value.span());
@@ -721,6 +742,7 @@ impl Elaborator {
         if let Value::Word(word) = value {
             self.note_node(scope, word);
             let node = self.node(scope, &word.text);
+            let node = self.pin(node);
             self.named.push((node, self.scopes[scope].ports.origins.get(&word.text).cloned()));
             return Some(node);
         }

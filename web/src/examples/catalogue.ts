@@ -171,6 +171,7 @@ export const EXAMPLE_GROUPS: [ExampleGroup, Entry[]][] = [
       ["specifications/zener_regulator.cir", "The circuit of a specification: a regulator that fails with a low supply and a large load."],
       ["optimization/sallen_key.cir", "The circuit of a search for values: ohmic optimize finds parts of E24 and E6 for a low-pass filter."],
       ["optimization/amplifier.cir", "The circuit of a search for values: an amplifier that keeps its limits with the smallest current."],
+      ["what_if/regulator.cir", "The circuit of two questions, for ohmic rank and ohmic faults: which part matters most, and what if one fails?"],
     ],
   ],
   [

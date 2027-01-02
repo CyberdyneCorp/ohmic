@@ -32,12 +32,25 @@ fn status(report: &Report) -> &'static str {
     if report.interrupted { "interrupted" } else { word(report.verdict) }
 }
 
-fn number(value: Option<f64>) -> Json {
+pub(crate) fn number(value: Option<f64>) -> Json {
     value.map_or(Json::Null, Json::Number)
 }
 
 fn count(value: Option<u64>) -> Json {
     value.map_or(Json::Null, |value| Json::Number(value as f64))
+}
+
+/// What the numbers of the conditions mean.
+pub(crate) fn conditions(verification: &Verification) -> Json {
+    let conditions = verification.conditions().iter().enumerate().map(|(at, condition)| {
+        let values = condition.variation.values();
+        Json::object([
+            ("number", (at + 1).into()),
+            ("corner", Json::optional(condition.corner.as_ref())),
+            ("values", Json::Object(values.map(|(n, v)| (n, Json::Number(v))).collect())),
+        ])
+    });
+    Json::List(conditions.collect())
 }
 
 impl About<'_> {
@@ -48,7 +61,7 @@ impl About<'_> {
         Json::Object(members)
     }
 
-    fn head(&self) -> Vec<(String, Json)> {
+    pub(crate) fn head(&self) -> Vec<(String, Json)> {
         let Messages { diagnostics, sources } = self.found;
         vec![
             ("specification".to_owned(), Json::optional(Some(self.specification.display()))),
@@ -58,14 +71,6 @@ impl About<'_> {
     }
 
     pub(crate) fn json(&self, verification: &Verification, report: &Report) -> Json {
-        let conditions = verification.conditions().iter().enumerate().map(|(at, condition)| {
-            let values = condition.variation.values();
-            Json::object([
-                ("number", (at + 1).into()),
-                ("corner", Json::optional(condition.corner.as_ref())),
-                ("values", Json::Object(values.map(|(n, v)| (n, Json::Number(v))).collect())),
-            ])
-        });
         let limits = verification.requirements().iter().zip(&report.limits);
         let failures = report.failures.iter().map(|failure| {
             Json::object([
@@ -86,7 +91,7 @@ impl About<'_> {
             ("required_yield", number(sampling.and_then(|sampling| sampling.required))),
             ("looks", sampling.map_or(Json::Null, |sampling| sampling.looks().len().into())),
             ("limits", Json::List(limits.map(|(limit, found)| limit_json(limit, found)).collect())),
-            ("conditions", Json::List(conditions.collect())),
+            ("conditions", conditions(verification)),
             ("failures", Json::List(failures.collect())),
         ]);
         if let Json::Object(rest) = rest {
@@ -246,17 +251,17 @@ fn cell(text: &str) -> String {
     }
 }
 
-fn digits(value: Option<f64>) -> String {
+pub(crate) fn digits(value: Option<f64>) -> String {
     value.map_or_else(String::new, |value| format!("{value:?}"))
 }
 
-fn line(out: &mut dyn Write, cells: &[String]) -> SimResult<()> {
+pub(crate) fn line(out: &mut dyn Write, cells: &[String]) -> SimResult<()> {
     let cells: Vec<String> = cells.iter().map(|text| cell(text)).collect();
     Ok(writeln!(out, "{}", cells.join(","))?)
 }
 
 /// The names of all values that conditions change.
-fn value_names(verification: &Verification) -> Vec<String> {
+pub(crate) fn value_names(verification: &Verification) -> Vec<String> {
     let mut names = Vec::new();
     for (name, _) in verification.conditions().iter().flat_map(|c| c.variation.values()) {
         if !names.contains(&name) {
@@ -267,7 +272,11 @@ fn value_names(verification: &Verification) -> Vec<String> {
 }
 
 /// The number, the corner and the values of a condition.
-fn condition_cells(verification: &Verification, condition: usize, names: &[String]) -> Vec<String> {
+pub(crate) fn condition_cells(
+    verification: &Verification,
+    condition: usize,
+    names: &[String],
+) -> Vec<String> {
     let found = &verification.conditions()[condition];
     let mut cells = vec![(condition + 1).to_string(), found.corner.clone().unwrap_or_default()];
     let values: Vec<_> = found.variation.values().collect();

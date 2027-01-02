@@ -42,6 +42,7 @@ pub use growing::GrowingLoss;
 pub use memory::{Memory, SLOPE, no_memory};
 pub(crate) use parser::{Origin, Purpose, parse_braced, parse_prefix};
 pub use program::{Inputs, Program};
+pub use random::Distribution;
 pub use rational::TransferFunction;
 
 /// A parsed expression.

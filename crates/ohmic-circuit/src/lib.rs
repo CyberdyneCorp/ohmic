@@ -38,6 +38,7 @@ mod numerical;
 pub mod outline;
 mod outside;
 mod parsed;
+mod parts;
 mod probe;
 mod ratings;
 mod report;
@@ -60,7 +61,7 @@ use lay::Overlays;
 use ohmic_base::{BusSpec, Diagnostic, Dialect, Severity, SimError, SourceId, Span};
 use ohmic_device::{
     AnalysisSpec, BuildWarning, Circuit, CircuitLayout, DeviceBatch, ElementKind, ElementSpec,
-    EventSide, ModelCard, ParamValue, Ratings,
+    EventSide, Layout as _, ModelCard, ParamValue, Ratings,
 };
 use ohmic_event::{CodeInstance, LineInstance, LineLaw, Primitives, Surroundings};
 use ohmic_syntax::{Function, Tree};
@@ -69,12 +70,15 @@ pub use changes::{Changes, Sample};
 pub use context::{LoadContext, LoadLimits, ModelCache, ModelLimits, NetlistFiles};
 use detach::Port;
 use draws::Seed;
+pub use draws::{Centred, Distribution, DrawPlace, Drawn, Moved};
 use elaborate::{Elaborator, ElementInfo};
 pub use main_elements::{MainElement, MainElements};
 use modules::Modules;
 pub use outline::{Outline, outline};
 use outside::OutsideModels;
 pub use parsed::{Parsed, SCRIPT};
+pub use parts::{Change, OpenPin, Part, PartChange, Pin};
+use parts::{Parts, is_fault};
 use report::Reports;
 use scope::ScopeId;
 
@@ -157,6 +161,19 @@ pub struct Deck {
     /// The sections that the netlist reads with `.lib file section`, without those that
     /// libraries read themselves. [`Changes::sections`] can replace them.
     pub sections: Vec<String>,
+    /// What a tolerance or a fault can change.
+    pub changeable: Changeable,
+}
+
+/// What a tolerance or a fault can change, and what it has changed.
+#[derive(Clone, Debug, Default)]
+pub struct Changeable {
+    /// The elements with their pins and values, if [`Changes::lists_parts`] asks for them.
+    pub parts: Vec<Part>,
+    /// The random functions of the netlist, if they are [centred](Changes::centred).
+    pub drawn: Vec<Drawn>,
+    /// The pin that a fault opened.
+    pub open_pin: Option<OpenPin>,
 }
 
 impl Deck {
@@ -337,6 +354,7 @@ fn elaborate(
     let mut elaborator = Elaborator::new(reports, incomplete);
     elaborator.options.with_noise = changes.with_noise;
     elaborator.scopes.changes = changes.clone();
+    elaborator.parts = Parts::new(&changes.parts, changes.lists_parts);
     elaborator.scopes.seed = Seed::of_script(changes);
     elaborator.scopes.outside = outside;
     elaborator.scopes.modules = Modules::new(&sources.modules, context);
@@ -365,6 +383,7 @@ fn is_complete(elaborator: &mut Elaborator) -> bool {
 fn options(elaborator: &mut Elaborator) -> ohmic_device::Options {
     elaborator.options.with_noise |=
         elaborator.requests.analyses.iter().any(AnalysisSpec::has_noise);
+    elaborator.options.reltol *= elaborator.scopes.changes.tightened.unwrap_or(1.0);
     elaborator.options.clone()
 }
 
@@ -372,6 +391,21 @@ fn options(elaborator: &mut Elaborator) -> ohmic_device::Options {
 fn finished_elements(elaborator: &mut Elaborator) -> (Vec<ElementSpec>, Vec<Vec<Option<Port>>>) {
     let drafts = std::mem::take(&mut elaborator.drafts);
     drafts.into_iter().map(|draft| (draft.spec, draft.ports)).unzip()
+}
+
+fn changeable(
+    elaborator: &mut Elaborator,
+    specs: &[ElementSpec],
+    layout: &CircuitLayout,
+) -> Changeable {
+    let digital = &elaborator.digital;
+    let name = |node| layout.name(node).to_owned();
+    let is_all = elaborator.lines.is_empty() && elaborator.code_drafts.is_empty();
+    Changeable {
+        parts: elaborator.parts.finish(name, |node| digital.contains_key(&node)),
+        drawn: std::mem::take(&mut elaborator.scopes.drawn),
+        open_pin: elaborator.parts.open(specs, is_all),
+    }
 }
 
 /// Hands the elements to the device models, unless there were errors.
@@ -390,6 +424,7 @@ fn build(
     let ratings = ratings(elaborator, &mut specs);
     let wanted = elaborator.requests.losses.map(|window| losses::Wanted::new(window, elaborator));
     let mut layout = std::mem::take(&mut elaborator.layout);
+    let changeable = changeable(elaborator, &specs, &layout);
     let is_detached = elaborator.scopes.context.terminal_currents || wanted.is_some();
     let without_devices = is_detached.then(|| layout.clone());
     let options = options(elaborator);
@@ -415,7 +450,6 @@ fn build(
     if let Some(wanted) = wanted.filter(|_| detached.is_none()) {
         wanted.refuse(elaborator);
     }
-    let buses = vectors.into_iter().map(|vector| vector.named(&topology)).collect();
     let circuit = Circuit {
         title: requests.title.unwrap_or_else(|| sources.title.clone()),
         topology,
@@ -429,15 +463,15 @@ fn build(
         identity: identity::of(&specs),
     };
     let (derived, missing) = known(elaborator, &circuit, requests.derived);
-    let saves = requests.saves.into_iter().filter(|save| !missing.contains(&save.signal));
     Some(Deck {
+        buses: vectors.into_iter().map(|vector| vector.named(&circuit.topology)).collect(),
         circuit,
         main,
         elements: elaborator.elements.len() + elaborator.states,
         derived,
         analyses: requests.analyses,
         measures: requests.measures,
-        saves: saves.collect(),
+        saves: requests.saves.into_iter().filter(|save| !missing.contains(&save.signal)).collect(),
         fourier: requests.fourier,
         steps: requests.steps,
         sweeps: requests.sweeps,
@@ -457,8 +491,8 @@ fn build(
         lines,
         cards,
         waveforms: std::mem::take(&mut elaborator.written),
-        buses,
         sections: sources.sections.clone(),
+        changeable,
     })
 }
 
@@ -527,7 +561,7 @@ fn lines(elaborator: &mut Elaborator) -> HashSet<String> {
 /// The elements that the netlist has, without the parts that are made for others. Nothing needs
 /// what is known about each one after that, so the names move out.
 fn element_names(elements: HashMap<String, ElementInfo>) -> Vec<String> {
-    let own = elements.into_iter().filter(|(name, _)| !name.contains('#'));
+    let own = elements.into_iter().filter(|(name, _)| !name.contains('#') && !is_fault(name));
     let mut names: Vec<(Span, String)> = own.map(|(name, info)| (info.span, name)).collect();
     names.sort_unstable_by(|(a, first), (b, second)| {
         (a.source.0, a.start, first).cmp(&(b.source.0, b.start, second))

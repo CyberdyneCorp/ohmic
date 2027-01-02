@@ -422,7 +422,10 @@ OpenROAD builds digital chips, and Ohmic simulates. It is connected to them and 
 
 [Losses and safe operating areas](guide/losses.md) of every device are done. Open: avalanche energy, pulses that repeat, and a limit for the power of resistors.
 
-Later, without an order: the sensitivity of every measurement, noise in transient
+[Which part matters most, and what if one fails](guide/what-if.md), is done: `ohmic rank` changes each part within its tolerance and sorts the parts by their effect on every measurement, and `ohmic faults` opens and shorts one part
+after the other. Open: two faults at once, shorts between parts that are not connected, failure rates, tolerances that go together, and a page in the browser.
+
+Later, without an order: noise in transient
 analyses for the jitter of clocks, aging, voltage drop and electromigration. Comparisons with measured circuits fit in at any time, as soon as there are measurements.
 
 The gain of a feedback loop in one statement, `.stb`, is done ([guide](guide/analyses.md#loop-gain)). Open: whether a circuit with delays or more than 200 unknowns is stable, and loops

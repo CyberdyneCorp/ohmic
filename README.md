@@ -20,7 +20,7 @@ are compiled from their source text. Digital modules in [Verilog](docs/guide/ver
 [Xschem](docs/guide/schematics.md) writes run as they are.
 
 For boards there are the pins of [IBIS files](docs/guide/ibis.md), [specifications](docs/guide/specifications.md) that check limits over corners and tolerances,
-an [optimiser](docs/guide/optimization.md) that finds values of parts, and [losses with safe operating areas](docs/guide/losses.md). For chips there are
+an [optimiser](docs/guide/optimization.md) that finds values of parts, [what matters most and what a failed part does](docs/guide/what-if.md), and [losses with safe operating areas](docs/guide/losses.md). For chips there are
 [wires extracted from a layout](docs/guide/layout.md), and [logic cells](docs/guide/characterization.md) characterised for OpenROAD. The
 [roadmap](docs/plan.md) shows what comes next.
 
@@ -40,6 +40,8 @@ ohmic tui examples/rectifier.cir
 ohmic sweep examples/monte_carlo_filter.cir --monte-carlo 500 --vary r=gauss:1%
 ohmic verify examples/specifications/amplifier_corners.spec
 ohmic optimize examples/optimization/sallen_key.spec
+ohmic rank examples/what_if/regulator.spec
+ohmic faults examples/what_if/regulator.spec
 ohmic serve
 ```
 

@@ -1,5 +1,6 @@
 //! `D`, `Q`, `J`, `Z`, `M`, `S` and `W`, and `B` of `PSpice`.
 
+use std::ops::Range;
 use std::sync::Arc;
 
 use ohmic_base::{Dialect, Unknown};
@@ -212,6 +213,23 @@ fn is_thermal(parts: &Parts<'_>) -> bool {
         .any(|value| matches!(value, ohmic_syntax::Value::Word(word) if word.text == "thermal"))
 }
 
+/// Which of so many nodes are temperatures.
+fn temperatures(letter: char, count: usize, model: &ModelCard) -> Range<usize> {
+    let first = match (letter, count) {
+        ('d', 3) => 2,
+        ('q', 5) => 4,
+        ('m', 5) if is_power(model) => 3,
+        ('m', 7) => 6,
+        ('m', 6) if ohmic_hisim::is_high_voltage(model) => 5,
+        ('m', 5) if ohmic_hisim::is_high_voltage(model) => {
+            // The fifth node is the substrate if the card says so.
+            if model.params.number("cosubnode") == Some(1.0) { count } else { 4 }
+        }
+        _ => count,
+    };
+    first..count
+}
+
 impl Elaborator {
     /// `D`, `Q`, `J`, `Z` and `M`, and `B` with a model.
     pub(super) fn semiconductor(&mut self, mut parts: Parts<'_>) -> Option<()> {
@@ -246,6 +264,7 @@ impl Elaborator {
             _ => None,
         };
         self.check_terminals(&parts, &mut terminals, &model)?;
+        self.parts.note_temperatures(temperatures(parts.letter, terminals.len(), &model));
         if ohmic_tcad::is_numerical(&model) {
             self.scopes.drop_state_files(&mut parts.args);
         }

@@ -33,6 +33,10 @@ pub(crate) enum Command {
     Verify(crate::verify::VerifyArgs),
     /// Find values of parameters and elements that keep the limits of a specification.
     Optimize(crate::optimize::OptimizeArgs),
+    /// Tell which part matters most for the limits of a specification.
+    Rank(crate::rank::RankArgs),
+    /// Let one part fail after the other, and tell which limits and ratings notice it.
+    Faults(crate::faults::FaultsArgs),
     /// Simulate logic cells and write their delays, energies and constraints as a Liberty file.
     Characterize(crate::liberty::CharacterizeArgs),
     /// Compare a Liberty file with another one, table by table.

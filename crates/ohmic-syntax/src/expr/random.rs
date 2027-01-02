@@ -2,6 +2,27 @@
 
 use ohmic_base::Random;
 
+/// What a random function such as `agauss` can give.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Distribution {
+    /// The middle.
+    pub nominal: f64,
+    /// The distance from there to what the netlist calls the variation. A normal distribution goes
+    /// beyond it.
+    pub reach: f64,
+    /// The standard deviation.
+    pub deviation: f64,
+    /// The fourth moment as a multiple of the fourth power of the standard deviation.
+    pub kurtosis: f64,
+}
+
+impl Distribution {
+    /// The kurtosis of a normal distribution.
+    pub const NORMAL: f64 = 3.0;
+    /// The kurtosis if every value between two ends is equally likely.
+    pub const EVEN: f64 = 1.8;
+}
+
 /// A distribution around a nominal value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Draw {
@@ -37,6 +58,21 @@ impl Draw {
             Self::Gaussian | Self::RelativeGaussian => 3,
             Self::Uniform | Self::RelativeUniform | Self::Ends => 2,
         }
+    }
+
+    /// What the function can give. `sigma` only matters to the Gaussian distributions.
+    pub(super) fn distribution(self, nominal: f64, by: f64, sigma: f64) -> Distribution {
+        let reach = match self {
+            Self::RelativeGaussian | Self::RelativeUniform => nominal * by,
+            Self::Gaussian | Self::Uniform | Self::Ends => by,
+        };
+        let (deviations, kurtosis) = match self {
+            Self::Gaussian | Self::RelativeGaussian => (sigma, Distribution::NORMAL),
+            Self::Uniform | Self::RelativeUniform => (3.0_f64.sqrt(), Distribution::EVEN),
+            Self::Ends => (1.0, 1.0),
+        };
+        let deviation = (reach / deviations).abs();
+        Distribution { nominal, reach: reach.abs(), deviation, kurtosis }
     }
 
     /// The next value. `sigma` only matters to the Gaussian distributions.

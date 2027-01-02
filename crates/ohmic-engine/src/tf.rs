@@ -1,9 +1,9 @@
 //! The transfer function at DC: `.tf`.
 
 use num_complex::Complex64;
-use ohmic_base::{SimError, SimResult, Unknown};
+use ohmic_base::{CancelToken, SimError, SimResult, Unknown};
 use ohmic_device::{Circuit, Probe, Topology, UnknownKind};
-use ohmic_results::{Quantity, Run, TableInfo};
+use ohmic_results::{Observer, Quantity, Run, TableInfo};
 
 use crate::ac::Linearised;
 use crate::noise::input_pattern;
@@ -71,6 +71,32 @@ pub(crate) fn run(
     })?;
     run.sink.row(&[gain, input_resistance, output_resistance])?;
     run.sink.end()
+}
+
+/// How much of one ampere into each of these `nodes` flows from one of the `ends` to the other over
+/// so many `ohms`, at the operating point and for DC. All of it does if nothing else holds the node,
+/// whatever amplifiers make of its voltage.
+pub fn shares_between(
+    circuit: &Circuit,
+    nodes: &[Unknown],
+    ends: [Unknown; 2],
+    ohms: f64,
+    observer: &mut dyn Observer,
+    cancel: &CancelToken,
+) -> SimResult<Vec<f64>> {
+    let mut linearised = Linearised::at_dc(circuit, observer, cancel)?;
+    let mut solver = linearised.factor(0.0)?;
+    let of_node = |node: &Unknown| {
+        if node.is_ground() {
+            return 0.0;
+        }
+        let mut response = vec![Complex64::ZERO; circuit.topology.unknowns.len()];
+        response[node.index()] = Complex64::ONE;
+        solver.solve(&mut response[1..]);
+        let [from, to] = ends.map(|end| response[end.index()].re);
+        (from - to) / ohms
+    };
+    Ok(nodes.iter().map(of_node).collect())
 }
 
 /// The unknowns that make up an output, with their weights. As a right-hand
