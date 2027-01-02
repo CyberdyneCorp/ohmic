@@ -888,7 +888,12 @@ impl Reader<'_> {
         );
         let mut found = Vec::new();
         for (arguments, span) in commands {
-            for name in compiled_models(&arguments) {
+            let names = compiled_models(&arguments);
+            if names.is_empty() {
+                let message = "this names no compiled model, so it has no effect";
+                self.reports.push(Diagnostic::warning(code::NO_SOURCE, message, span));
+            }
+            for name in names {
                 self.includes += 1;
                 if self.includes > self.sources.context.limits.includes {
                     self.error(code::INCLUDE_LIMIT, "the netlist reads too many files", span);

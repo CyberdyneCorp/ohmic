@@ -92,9 +92,15 @@ fn every_command_with_a_compiled_model_finds_its_source() {
     ] {
         assert!((resistance(&kit, &script(command)) - 50.0).abs() < 1e-9, "{command}");
     }
-    for word in [".osdi", ".pre_osdi"] {
-        let netlist = format!("{word} \"$KIT/osdi/part.osdi\"\n.model m part\nN1 a 0 m");
-        assert!((resistance(&kit, &netlist) - 50.0).abs() < 1e-9, "{word}");
+    for statement in [
+        ".osdi \"$KIT/osdi/part.osdi\"",
+        ".pre_osdi '$KIT/osdi/part.osdi'",
+        ".osdi $KIT/osdi/part.osdi $ with a comment",
+        ".OSDI /kit/r.osdi ${KIT}/osdi/part.osdi",
+    ] {
+        let files = [kit.clone(), [("/kit/r.va", part("r", 1.0))]].concat();
+        let netlist = format!("{statement}\n.model m part\nN1 a 0 m");
+        assert!((resistance(&files, &netlist) - 50.0).abs() < 1e-9, "{statement}");
     }
 }
 
@@ -159,6 +165,11 @@ fn a_model_without_a_source_gets_a_warning_with_the_places() {
     }
     assert!(second.contains("no environment variable `NONE`"), "{second}");
     assert!(loaded.notes.is_empty());
+    for nothing in [".osdi", ".control\npre_osdi $ nothing\n.endc", ".control\nosdi\n.endc"] {
+        let (_, loaded) = load(&[], &format!("R1 a 0 1\n{nothing}"));
+        let found = problems(&loaded);
+        assert!(found.len() == 1 && found[0].2.contains("names no compiled model"), "{found:?}");
+    }
     // Otherwise the error about the element follows.
     let (session, loaded) = load(&[], &script("pre_osdi lib/part.osdi"));
     assert!(session.is_none());

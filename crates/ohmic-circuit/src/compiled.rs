@@ -38,7 +38,8 @@ pub fn compiled_models(arguments: &str) -> Vec<String> {
 
 /// What follows `osdi` or `pre_osdi` in a line of a script, if it is such a command.
 pub(crate) fn arguments_of(line: &str) -> Option<&str> {
-    let (command, rest) = line.trim().split_once(char::is_whitespace)?;
+    let line = line.trim();
+    let (command, rest) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
     let is_own = ["osdi", "pre_osdi"].iter().any(|own| command.eq_ignore_ascii_case(own));
     is_own.then_some(rest)
 }
