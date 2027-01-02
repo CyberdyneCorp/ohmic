@@ -467,7 +467,7 @@ fn messages_are_a_part_and_end_with_their_owner() {
 /// folder of its own. A path begins with a variable that cargo sets for tests.
 #[test]
 fn sources_of_compiled_models_are_found_by_variables() {
-    let kit = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("kit");
+    let kit = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("compiled-kit");
     std::fs::create_dir_all(kit.join("verilog-a/part")).unwrap();
     let model = "`include \"disciplines.vams\"\nmodule part(a, b); inout a, b; electrical a, b;\n\
                  analog I(a, b) <+ V(a, b) / 250;\nendmodule\n";
@@ -479,15 +479,15 @@ fn sources_of_compiled_models_are_found_by_variables() {
         "Kit\n.model mine part\nV1 a 0 5\nN1 a 0 mine\n.op\n.meas op i find i(v1)\n\
          .control\npre_osdi {compiled}\n.endc\n"
     );
-    let file = c_text(&written("kit.cir", &netlist));
+    let file = c_text(&written("compiled-kit.cir", &netlist));
     let mut circuit = null_mut();
     let place = &raw mut circuit;
     let status = c!(ohmic_circuit_from_file(file.as_ptr(), null(), place, null_mut()));
     assert_eq!(status, OK, "{}", error());
     ohmic_circuit_free(circuit);
 
-    let limits = ".netlist kit.cir\n.limit i target=-20m tol=1u unit=A\n";
-    let specification = open(&written("kit.spec", limits));
+    let limits = ".netlist compiled-kit.cir\n.limit i target=-20m tol=1u unit=A\n";
+    let specification = open(&written("compiled-kit.spec", limits));
     let options = zeroed!(OhmicVerifyOptions);
     let (status, made) = start!(ohmic_specification_verify, specification, options);
     assert_eq!(status, OK, "{}", error());
