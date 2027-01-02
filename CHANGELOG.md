@@ -24,7 +24,7 @@ Netlists for ngspice that load compiled models run unchanged if the kit has the 
 
 ### Validation
 
-- 18 devices of IHP SG13G2, in netlists with `pre_osdi` and the files of the kit, give the same currents in ngspice 47 with the compiled models, except for the known difference of its bipolar transistors in `.ac`. Five netlists that others published,
+- 18 devices of IHP SG13G2, in netlists with `pre_osdi` and the files of the kit, agree with ngspice 47 and its compiled models within 3e-4 of their largest current, except for the known difference of its bipolar transistors in `.ac`. Five netlists that others published,
   up to a phase-locked loop, run unchanged.
 
 ## 0.5.0
