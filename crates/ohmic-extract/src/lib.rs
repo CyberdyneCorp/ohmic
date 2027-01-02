@@ -15,6 +15,7 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
+mod boxes;
 pub mod code;
 mod flat;
 mod gds;
@@ -31,10 +32,17 @@ mod random_tests;
 mod rules;
 mod sweep;
 
+pub use boxes::BlackBox;
 pub use layout::{Layout, unpacked};
 pub use netlist::{Extraction, Found};
 pub use problem::Problem;
 pub use rules::Rules;
+
+use std::collections::HashSet;
+
+use ohmic_base::fits;
+
+use crate::parts::Look;
 
 /// What to find in a layout.
 #[derive(Clone, Debug, Default)]
@@ -43,6 +51,9 @@ pub struct Options {
     pub cell: Option<String>,
     /// Nets whose pieces will be connected outside the cell, such as supplies.
     pub joined: Vec<String>,
+    /// Cells whose inside is not searched for devices, by name. `*` stands for any text and `?` for
+    /// one letter. The texts of such a cell are its pins.
+    pub black_boxes: Vec<String>,
 }
 
 /// Finds the circuit of a cell, with all cells in it. The errors say why a netlist would be wrong.
@@ -68,13 +79,25 @@ fn extract_in_tiles(
     };
     let cell = find(layout, options.cell.as_deref())
         .map_err(|message| vec![Problem::error(message, None)])?;
-    let flat = flat::Flat::new(layout, cell, rules).map_err(|error| in_micrometres(vec![error]))?;
+    let chosen = boxes::chosen(layout, cell, &options.black_boxes);
+    let flat = flat::Flat::new(layout, cell, rules, chosen);
+    let mut flat = flat.map_err(|error| in_micrometres(vec![error]))?;
     let name = layout.name_of(cell);
-    let Some(plane) = grid::Plane::new(&flat, rules, corners) else {
+    let unused = unused(layout, name, &flat, &options.black_boxes);
+    if !unused.is_empty() {
+        return Err(unused);
+    }
+    let boxes = (!flat.boxes.is_empty())
+        .then(|| boxes::Boxes::new(layout, &mut flat, rules, corners))
+        .transpose()
+        .map_err(in_micrometres)?;
+    let look = if boxes.is_some() { Look::AroundBoxes } else { Look::Plain };
+    let Some(plane) = grid::Plane::new(&flat, rules, corners, look) else {
         let message = format!("`{name}` has no shape on a layer that the rules name");
         return Err(vec![Problem::error(message, None)]);
     };
-    let found = netlist::read(name, &flat, &plane, rules, layout.unit, &options.joined);
+    let (unit, joined) = (layout.unit, &options.joined);
+    let found = netlist::read(name, &flat, (&plane, boxes.as_ref()), rules, unit, joined);
     let mut found = found.map_err(in_micrometres)?;
     found.warnings.extend(about(&flat));
     found.warnings = in_micrometres(found.warnings);
@@ -94,6 +117,25 @@ fn find(layout: &Layout, name: Option<&str>) -> Result<u32, String> {
             Err(format!("the layout has several cells to choose from: {}{more}", some.join(", ")))
         }
     }
+}
+
+/// The errors about patterns for black boxes that fit no cell.
+fn unused(layout: &Layout, top: &str, flat: &flat::Flat, patterns: &[String]) -> Vec<Problem> {
+    let used: HashSet<u32> = flat.boxes.iter().map(|placed| placed.cell).collect();
+    let names: Vec<String> =
+        used.into_iter().map(|cell| layout.name_of(cell).to_lowercase()).collect();
+    let is_unused = |pattern: &&String| {
+        let pattern = pattern.to_lowercase();
+        !names.iter().any(|name| fits(&pattern, name))
+    };
+    let message = |pattern: &String| {
+        format!(
+            "`{top}` has no cell that fits the black box `{pattern}`; cells inside of other black \
+             boxes do not count"
+        )
+    };
+    let unused = patterns.iter().filter(is_unused);
+    unused.map(|pattern| Problem::error(message(pattern), None)).collect()
 }
 
 /// What the shapes of a layout may hide.

@@ -132,7 +132,10 @@ pub fn compare_cells(
 ) -> Result<(Report, Vec<RepeatedCell>), Refusal> {
     let found =
         saving::room(netlists, rules).and_then(|room| hierarchy::compare(netlists, rules, room));
-    found.map_or_else(|| Ok((compare_flat(netlists, rules)?, Vec::new())), Ok)
+    let Some((report, once)) = found else {
+        return Ok((compare_flat(netlists, rules)?, Vec::new()));
+    };
+    Ok((with_used_boxes(report, rules)?, once))
 }
 
 /// The same as [`compare`], but always with flat circuits. It can take much longer and much more
@@ -145,7 +148,19 @@ pub fn compare_flat(netlists: [Netlist<'_>; 2], rules: &Rules) -> Result<Report,
     let mut layout = read(layout, Side::Layout)?;
     let mut schematic = read(schematic, Side::Schematic)?;
     circuit::Circuit::align(&mut layout, &mut schematic).map_err(Refusal::Devices)?;
-    Ok(with_gaps(compare::compare([layout, schematic]), netlists))
+    with_used_boxes(with_gaps(compare::compare([layout, schematic]), netlists), rules)
+}
+
+/// Refuses a name for black boxes that no cell has, which is a mistake in the name.
+fn with_used_boxes(report: Report, rules: &Rules) -> Result<Report, Refusal> {
+    let is_cell = |class: &&ClassReport| class.kind == Kind::Cell;
+    let cells = report.classes.iter().filter(is_cell).map(|class| &class.name[..]);
+    match rules.unused_black_box(cells) {
+        Some(name) => {
+            Err(Refusal::Devices(format!("no cell of both netlists fits the black box `{name}`")))
+        }
+        None => Ok(report),
+    }
 }
 
 /// Adds what the verdict does not cover.

@@ -154,6 +154,11 @@ pub(crate) struct Complaint {
 }
 
 impl Body {
+    /// Whether it is the place of a device, or one that something is said about.
+    pub(crate) const fn is_checked(&self) -> bool {
+        !self.devices.is_empty() || self.complaint.is_some()
+    }
+
     /// Adds a device, and notes which wires matter for it.
     fn add(&mut self, device: Device) {
         for pin in &device.pins {
@@ -311,11 +316,16 @@ impl Rules {
 
     /// The parts whose area and outline some device needs.
     pub(crate) fn measured(&self) -> Parts {
+        let devices = self.bodies.iter().flat_map(|body| &body.devices);
+        let measured = devices.flat_map(Device::measured);
+        measured.fold(self.device_places(), |all, measured| all | measured.of)
+    }
+
+    /// The parts that are places of devices.
+    pub(crate) fn device_places(&self) -> Parts {
         let bodies = self.bodies.iter().enumerate();
         let places = bodies.filter(|(_, body)| !body.devices.is_empty());
-        let places = places.fold(0, |all, (at, _)| all | 1 << (self.wires.len() + at));
-        let devices = self.bodies.iter().flat_map(|body| &body.devices);
-        devices.flat_map(Device::measured).fold(places, |all, measured| all | measured.of)
+        places.fold(0, |all, (at, _)| all | 1 << (self.wires.len() + at))
     }
 
     /// The name of the first of these parts.

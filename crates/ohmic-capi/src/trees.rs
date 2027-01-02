@@ -490,6 +490,7 @@ pub(crate) fn extraction(arena: &mut Arena, from: &Extracted) -> OhmicExtraction
             size_count,
         }
     });
+    let (not_checked, not_checked_count) = arena.texts(&found.not_checked());
     OhmicExtractionData {
         cell: arena.text(&found.cell),
         netlist: arena.text(&from.netlist),
@@ -499,6 +500,8 @@ pub(crate) fn extraction(arena: &mut Arena, from: &Extracted) -> OhmicExtraction
         pin_count,
         devices,
         device_count,
+        not_checked,
+        not_checked_count,
     }
 }
 

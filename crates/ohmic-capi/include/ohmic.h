@@ -1146,6 +1146,10 @@ typedef struct ohmic_layout_options {
      * Verilog. */
     const char *const *libraries;
     size_t library_count;
+    /* Cells whose inside is not read, by name, such as "sg13g2_IOPad*". The texts of such a cell in a layout
+     * are its pins, and only these are compared. */
+    const char *const *black_boxes;
+    size_t black_box_count;
 } ohmic_layout_options;
 
 /* A device of a layout. */
@@ -1169,8 +1173,13 @@ typedef struct ohmic_extraction_data {
     /* The nets that have a label. */
     const char *const *pins;
     size_t pin_count;
+    /* A black box is a device with the name of its cell as the model, and the nets at its pins in the
+     * order that the netlist has. */
     const ohmic_extracted_device *const *devices;
     size_t device_count;
+    /* What was not read, in a few words each, such as "the inside of `ram`". */
+    const char *const *not_checked;
+    size_t not_checked_count;
 } ohmic_extraction_data;
 
 /* Whether two circuits are the same. */

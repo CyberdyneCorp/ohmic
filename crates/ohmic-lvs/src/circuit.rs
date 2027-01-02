@@ -144,6 +144,7 @@ impl Circuit {
     /// classes. The error names a class that differs. Returns what has become of the classes of
     /// the layout.
     pub(crate) fn align(layout: &mut Self, schematic: &mut Self) -> Result<Vec<Place>, String> {
+        check_black_boxes(&layout.classes, &schematic.classes)?;
         let known: HashMap<(String, usize), usize> = schematic
             .classes
             .iter()
@@ -192,6 +193,30 @@ impl Circuit {
             }
         }
     }
+}
+
+/// Names the pins that only one side of a black box has, which its name cannot tell.
+fn check_black_boxes(layout: &[Class], schematic: &[Class]) -> Result<(), String> {
+    for own in layout.iter().filter(|class| class.traits.is_black_box) {
+        let Some(other) = schematic.iter().find(|other| other.name == own.name) else { continue };
+        let (Some(drawn), Some(ports)) = (&own.ports, &other.ports) else { continue };
+        let missing = |from: &[String], of: &[String]| -> Vec<String> {
+            let is_there = |pin: &String| from.iter().any(|own| pin_name(own) == pin_name(pin));
+            of.iter().filter(|pin| !is_there(pin)).map(|pin| format!("`{pin}`")).collect()
+        };
+        let sides = [(missing(ports, drawn), "layout"), (missing(drawn, ports), "schematic")];
+        let only = sides.iter().filter(|(pins, _)| !pins.is_empty());
+        let only: Vec<_> =
+            only.map(|(pins, side)| format!("only the {side} has {}", pins.join(", "))).collect();
+        if !only.is_empty() {
+            return Err(format!(
+                "the pins of the black box `{}` differ: {}",
+                own.name,
+                only.join("; ")
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// Which pin of the layout belongs to each pin of `class`, if both know the names of their

@@ -286,6 +286,10 @@ pub struct OhmicLayoutOptions {
     pub libraries: *const *const c_char,
     /// How many there are.
     pub library_count: usize,
+    /// Names of cells whose inside is not read.
+    pub black_boxes: *const *const c_char,
+    /// How many there are.
+    pub black_box_count: usize,
 }
 
 /// A struct of the caller that begins with its size, and may get more members at its end.

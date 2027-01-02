@@ -3,7 +3,7 @@
 //! The plane of a chip would need many times the memory of its file. So it is never made whole:
 //! [`Flat`] knows which copies of which cells lie in a tile, and draws them there when asked.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 
 use crate::layout::{Cell, FAR, Layout, Point, Reference};
 use crate::links::Box2;
@@ -20,10 +20,19 @@ pub(crate) struct Flat<'a> {
     top: u32,
     /// Texts, each with the parts that it can name or mark.
     pub(crate) labels: Vec<Label>,
-    /// Layers that the rules do not name.
+    /// The cells that are black boxes, and all of them at their places.
+    boxed: HashSet<u32>,
+    pub(crate) boxes: Vec<Placed>,
+    /// Layers that the rules do not name. Those in a black box do not count.
     pub(crate) unknown: BTreeSet<(u16, u16)>,
     /// A place where a shape has an edge of any other angle.
     pub(crate) any_angle: Option<Point>,
+}
+
+/// A black box at its place.
+pub(crate) struct Placed {
+    pub(crate) cell: u32,
+    pose: Pose,
 }
 
 /// What matters of a cell.
@@ -40,8 +49,13 @@ struct Known {
     levels: usize,
     /// A shape of its own with an edge at any other angle, or a cell in it that has one.
     any_angle: Option<AnyAngle>,
-    /// Whether it or a cell in it has texts that mark devices.
+    /// Whether it or a cell in it has texts that mark devices. As with edges at other angles, those
+    /// in a black box do not count.
     has_marks: bool,
+    /// Whether a black box is in it.
+    has_boxes: bool,
+    /// Layers of its own shapes that the rules do not name.
+    unknown: BTreeSet<(u16, u16)>,
 }
 
 #[derive(Clone, Copy)]
@@ -61,14 +75,26 @@ enum AnyAngle {
 pub(crate) struct Outline<'a> {
     pub(crate) points: &'a [[i32; 2]],
     pub(crate) layers: u64,
+    /// The number of the black box that it belongs to, counted from 1, or 0.
+    pub(crate) owner: u32,
 }
 
 pub(crate) struct Label {
     pub(crate) at: Point,
     pub(crate) parts: Parts,
     pub(crate) text: String,
-    /// Whether it marks devices and names no net.
-    pub(crate) is_mark: bool,
+    pub(crate) use_of: Use,
+}
+
+/// What a label is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Use {
+    /// It names a net.
+    Name,
+    /// It marks devices.
+    Mark,
+    /// It is no text, but a place in a piece of a black box, with the number of the piece.
+    Piece(u32),
 }
 
 /// A shape of a cell, or a whole cell, at its place.
@@ -77,6 +103,7 @@ pub(crate) struct Item {
     /// The number of the shape, or `WHOLE`.
     shape: u32,
     pose: Pose,
+    owner: u32,
 }
 
 const WHOLE: u32 = u32::MAX;
@@ -173,8 +200,9 @@ fn place(reference: &Reference, place: [u32; 2]) -> Point {
 struct Scout<'a> {
     layout: &'a Layout,
     rules: &'a Rules,
+    /// The numbers of the cells that are black boxes.
+    boxes: &'a HashSet<u32>,
     known: Vec<Option<Known>>,
-    unknown: BTreeSet<(u16, u16)>,
     /// The cells around the current one.
     around: Vec<u32>,
 }
@@ -219,7 +247,7 @@ impl Scout<'_> {
             let (layer, points) = cell.shape(at);
             let layers = self.rules.layers.get(&layer).copied().unwrap_or_default();
             if layers == 0 && !self.rules.knows(layer) {
-                self.unknown.insert(layer);
+                known.unknown.insert(layer);
             }
             let area = double_area(points);
             let layers = if area == 0 { 0 } else { layers };
@@ -260,13 +288,15 @@ impl Scout<'_> {
         if counts.contains(&0) {
             return Err(format!("an array of `{}` in `{name}` is empty", of()));
         }
-        known.has_marks |= inner.has_marks;
+        let is_box = self.boxes.contains(&reference.cell);
+        known.has_marks |= inner.has_marks && !is_box;
+        known.has_boxes |= inner.has_boxes || is_box;
         known.levels = known.levels.max(1 + inner.levels);
         let count = u64::from(counts[0]) * u64::from(counts[1]);
         let all = |of_one: u64| of_one.saturating_mul(count);
         known.corners = known.corners.saturating_add(all(inner.corners));
         known.copies = known.copies.saturating_add(all(1 + inner.copies));
-        if inner.any_angle.is_some() && known.any_angle.is_none() {
+        if inner.any_angle.is_some() && known.any_angle.is_none() && !is_box {
             known.any_angle = Some(AnyAngle::Inside(at));
         }
         let Some(around) = inner.around else { return Ok(()) };
@@ -287,21 +317,37 @@ fn too_deep(name: &str) -> String {
     format!("more than {MOST_LEVELS} cells lie inside each other around `{name}`")
 }
 
+impl Placed {
+    /// Where a place of the cell lies, both in half units.
+    pub(crate) fn place(&self, point: Point) -> Point {
+        let [x, y] = self.pose.turned(point);
+        [x + 2 * self.pose.at[0], y + 2 * self.pose.at[1]]
+    }
+}
+
 impl<'a> Flat<'a> {
-    pub(crate) fn new(layout: &'a Layout, top: u32, rules: &'a Rules) -> Result<Self, Problem> {
+    /// `boxed` are the cells to treat as black boxes, which do not count inside each other.
+    pub(crate) fn new(
+        layout: &'a Layout,
+        top: u32,
+        rules: &'a Rules,
+        boxed: HashSet<u32>,
+    ) -> Result<Self, Problem> {
         let known = layout.cells.iter().map(|_| None).collect();
-        let mut scout =
-            Scout { layout, rules, known, unknown: BTreeSet::new(), around: Vec::new() };
+        let mut scout = Scout { layout, rules, boxes: &boxed, known, around: Vec::new() };
         scout.learn(top).map_err(|message| Problem::error(message, None))?;
-        let Scout { known, unknown, .. } = scout;
-        let (labels, any_angle) = (Vec::new(), None);
-        let mut flat = Self { layout, known, top, labels, unknown, any_angle };
+        let Scout { known, .. } = scout;
+        let (labels, unknown, any_angle) = (Vec::new(), BTreeSet::new(), None);
+        let boxes = Vec::new();
+        let mut flat = Self { layout, known, top, labels, boxed, boxes, unknown, any_angle };
+        flat.find_unknown(top);
+        flat.find_boxes(top, Pose::ORIGIN);
         flat.any_angle = flat.find_any_angle(top, Pose::ORIGIN);
         for text in layout.cells[top as usize].iter().flat_map(|cell| &cell.texts) {
             match rules.labels.get(&text.layer) {
                 Some(&parts) => {
                     let (at, text) = (text.at.map(|value| 2 * value), text.text.trim().to_owned());
-                    flat.labels.push(Label { at, parts, text, is_mark: false });
+                    flat.labels.push(Label { at, parts, text, use_of: Use::Name });
                 }
                 None if rules.knows(text.layer) => {}
                 None => {
@@ -331,7 +377,50 @@ impl<'a> Flat<'a> {
         }
     }
 
-    /// Collects the texts that mark devices, in all cells.
+    /// Collects the layers without a name of all cells outside of black boxes.
+    fn find_unknown(&mut self, top: u32) {
+        let (mut seen, mut open) = (HashSet::from([top]), vec![top]);
+        while let Some(number) = open.pop() {
+            if let Some(known) = &self.known[number as usize] {
+                self.unknown.extend(&known.unknown);
+            }
+            let references = self.layout.cells[number as usize].iter();
+            let inner = references.flat_map(|cell| &cell.references).map(|inner| inner.cell);
+            open.extend(inner.filter(|cell| !self.boxed.contains(cell) && seen.insert(*cell)));
+        }
+    }
+
+    /// Collects the places of all black boxes.
+    fn find_boxes(&mut self, number: u32, pose: Pose) {
+        let layout = self.layout;
+        let has_boxes = |number: u32, known: &[Option<Known>]| {
+            known[number as usize].as_ref().is_some_and(|known| known.has_boxes)
+        };
+        let cell = layout.cells[number as usize].as_ref();
+        for reference in cell.iter().flat_map(|cell| &cell.references) {
+            let (cell, Some(turn)) = (reference.cell, turn_of(reference)) else { continue };
+            let is_box = self.boxed.contains(&cell);
+            if !is_box && !has_boxes(cell, &self.known) {
+                continue;
+            }
+            for at in places(reference) {
+                let pose = pose.inner(turn, at);
+                if is_box {
+                    self.boxes.push(Placed { cell, pose });
+                } else {
+                    self.find_boxes(cell, pose);
+                }
+            }
+        }
+    }
+
+    /// What a black box covers, in half units.
+    pub(crate) fn around_box(&self, placed: &Placed) -> Box2 {
+        let around = self.known[placed.cell as usize].as_ref().and_then(|known| known.around);
+        placed.pose.cover(around.unwrap_or(Box2::of([0, 0]))).doubled()
+    }
+
+    /// Collects the texts that mark devices, in all cells outside of black boxes.
     fn find_marks(&mut self, number: u32, pose: Pose, rules: &Rules) {
         let layout = self.layout;
         let has_marks = self.known[number as usize].as_ref().is_some_and(|known| known.has_marks);
@@ -342,10 +431,13 @@ impl<'a> Flat<'a> {
             let Some(parts) = rules.marked(text) else { continue };
             let at = pose.place(text.at).map(|value| 2 * value);
             let text = text.text.trim().to_lowercase();
-            self.labels.push(Label { at, parts, text, is_mark: true });
+            self.labels.push(Label { at, parts, text, use_of: Use::Mark });
         }
         for reference in &cell.references {
-            let Some(turn) = turn_of(reference) else { continue };
+            let (Some(turn), false) = (turn_of(reference), self.boxed.contains(&reference.cell))
+            else {
+                continue;
+            };
             for at in places(reference) {
                 self.find_marks(reference.cell, pose.inner(turn, at), rules);
             }
@@ -355,28 +447,37 @@ impl<'a> Flat<'a> {
     /// Divides the plane into shapes and cells that are no larger than `size`.
     pub(crate) fn items(&self, size: Point) -> Vec<Item> {
         let mut items = Vec::new();
-        self.divide(self.top, Pose::ORIGIN, size, &mut items);
+        self.divide((self.top, Pose::ORIGIN, 0), size, &mut items);
+        for (at, &Placed { cell, pose }) in self.boxes.iter().enumerate() {
+            self.divide((cell, pose, at as u32 + 1), size, &mut items);
+        }
         items
     }
 
-    fn divide(&self, number: u32, pose: Pose, size: Point, items: &mut Vec<Item>) {
+    /// Divides a cell at its place, with the number of the black box that it belongs to. The black
+    /// boxes in it are left out.
+    fn divide(&self, (number, pose, owner): (u32, Pose, u32), size: Point, items: &mut Vec<Item>) {
         let number = number as usize;
         let (Some(cell), Some(known)) = (&self.layout.cells[number], &self.known[number]) else {
             return;
         };
         for (shape, _) in known.shapes.iter().enumerate().filter(|(_, shape)| shape.layers != 0) {
-            items.push(Item { cell: number as u32, shape: shape as u32, pose });
+            items.push(Item { cell: number as u32, shape: shape as u32, pose, owner });
         }
-        for reference in &cell.references {
-            let inner = self.known[reference.cell as usize].as_ref().and_then(|cell| cell.around);
+        // Inside of a black box no other one counts.
+        let is_box = |cell: u32| owner == 0 && self.boxed.contains(&cell);
+        for reference in cell.references.iter().filter(|inner| !is_box(inner.cell)) {
+            let inner = self.known[reference.cell as usize].as_ref();
+            let has_boxes = owner == 0 && inner.is_some_and(|cell| cell.has_boxes);
+            let inner = inner.and_then(|cell| cell.around);
             let (Some(inner), Some(turn)) = (inner, turn_of(reference)) else { continue };
             for at in places(reference) {
                 let pose = pose.inner(turn, at);
                 let Box2 { low, high } = pose.cover(inner).doubled();
-                if (0..2).any(|axis| high[axis] - low[axis] > size[axis]) {
-                    self.divide(reference.cell, pose, size, items);
+                if has_boxes || (0..2).any(|axis| high[axis] - low[axis] > size[axis]) {
+                    self.divide((reference.cell, pose, owner), size, items);
                 } else {
-                    items.push(Item { cell: reference.cell, shape: WHOLE, pose });
+                    items.push(Item { cell: reference.cell, shape: WHOLE, pose, owner });
                 }
             }
         }
@@ -407,6 +508,7 @@ impl<'a> Flat<'a> {
         out: &mut impl FnMut(Outline),
     ) {
         let number = item.cell as usize;
+        pen.owner = item.owner;
         if item.shape == WHOLE {
             self.draw_cell(number, item.pose, tile, pen, out);
         } else if let Some(cell) = &self.layout.cells[number]
@@ -452,6 +554,8 @@ impl<'a> Flat<'a> {
 /// Keeps the memory for the corners of one outline.
 #[derive(Default)]
 pub(crate) struct Pen {
+    /// The black box that the outlines belong to.
+    owner: u32,
     placed: Vec<Point>,
     points: Vec<[i32; 2]>,
 }
@@ -483,7 +587,7 @@ impl Pen {
         if shape.is_clockwise != pose.is_mirrored() {
             self.points.reverse();
         }
-        out(Outline { points: &self.points, layers: shape.layers });
+        out(Outline { points: &self.points, layers: shape.layers, owner: self.owner });
     }
 }
 

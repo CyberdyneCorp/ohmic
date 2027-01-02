@@ -297,6 +297,8 @@ pub struct OhmicExtractionData {
     pub pin_count: usize,
     pub devices: *const *const OhmicExtractedDevice,
     pub device_count: usize,
+    pub not_checked: *const *const c_char,
+    pub not_checked_count: usize,
 }
 
 /// `ohmic_device_class`.

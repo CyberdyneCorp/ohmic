@@ -53,13 +53,21 @@ pub fn compared(job: &Job, watch: &mut Watch<'_>) -> Result<Compared, Refusal> {
     watch.step(0.0)?;
     let text = job.schematic.text()?;
     let libraries = job.libraries.iter().map(source).collect::<Result<Vec<_>, _>>()?;
+    let mut given = Rules::default();
+    given.add_black_boxes(job.process.black_boxes.iter().cloned());
+    read_rules(&mut given, &job.rules, watch)?;
+    // Those of the rules count for the layout, too.
+    let process = Process { black_boxes: given.black_boxes().to_vec(), ..job.process.clone() };
     let mut rules = Rules::default();
-    let layout = content(&job.layout, job.cells[0].as_deref(), &job.process, watch)?;
+    let layout = content(&job.layout, job.cells[0].as_deref(), &process, watch)?;
     let (layout, cell, extracted) = match layout {
         Content::Layout(found, own) => {
             rules.read(SourceId(0), &own);
+            // The netlist has other names for those with a sign that means something in SPICE.
+            let boxes = found.found.devices_of_boxes();
+            rules.add_black_boxes(boxes);
             // The netlist has this cell only.
-            (job.parse(&job.layout, found.netlist.clone(), None, &[]), None, Some(found))
+            (job.parse(&job.layout, found.netlist.clone(), None, &[]), None, Some(*found))
         }
         Content::Netlist(bytes) => {
             if job.process.is_given() {
@@ -76,7 +84,7 @@ pub fn compared(job: &Job, watch: &mut Watch<'_>) -> Result<Compared, Refusal> {
         }
     };
     watch.step(0.6)?;
-    read_rules(&mut rules, &job.rules, watch)?;
+    rules.extend(given);
     let (schematic, origin) = job.schematic(text, &libraries, &rules, watch)?;
     watch.step(0.7)?;
     let labels = extracted.as_ref().map(labels_of).unwrap_or_default();
@@ -127,7 +135,8 @@ fn read_rules(rules: &mut Rules, given: &[Input], watch: &mut Watch<'_>) -> Resu
 fn labels_of(Extracted { found, .. }: &Extracted) -> Origin {
     let nets = found.further.iter();
     let nets = nets.map(|(net, labels)| (found.nets[*net].clone(), labels.clone()));
-    Origin::of_labels(&found.subcircuit(), nets)
+    let origin = Origin::of_labels(&found.subcircuit(), nets);
+    origin.with_unchecked(found.unchecked.iter().cloned())
 }
 
 fn source(input: &Input) -> Result<SourceFile, Refusal> {

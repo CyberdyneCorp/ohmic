@@ -68,6 +68,13 @@ impl Origin {
         let labels = labels.map(|(net, more)| (net, more.collect())).collect();
         Self { labels: HashMap::from([(cell.to_lowercase(), labels)]), ..Self::default() }
     }
+
+    /// Adds what the netlist does not tell and the verdict has to name.
+    #[must_use]
+    pub fn with_unchecked(mut self, gaps: impl IntoIterator<Item = String>) -> Self {
+        self.guesses.extend(gaps);
+        self
+    }
 }
 
 /// A schematic in Verilog as a netlist.
