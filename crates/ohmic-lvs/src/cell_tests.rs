@@ -331,7 +331,7 @@ fn errors_are_those_of_the_flat_circuits() {
     };
     for (own, is_fine) in [
         (deep(3), true),
-        (".subckt c a b\nX1 a b c\n.ends\n".to_owned() + &top("a b", "X1 a b c"), false),
+        (".subckt c a b\nX1 a b c\nX2 b a c\n.ends\n".to_owned() + &top("a b", "X1 a b c"), false),
         (
             ".subckt c a b\nR1 a b {x}\n.ends\n".to_owned() + &top("a b", "X1 a b c\nX2 a b c"),
             false,

@@ -409,6 +409,10 @@ impl Reader<'_> {
 
     fn body(&mut self, frame: usize, nodes: &[Node], depth: usize) {
         for node in nodes {
+            // A cell that calls itself twice would otherwise try every way down.
+            if self.problems.iter().any(|found| found.code == code::TOO_LARGE) {
+                return;
+            }
             let done = match node {
                 Node::Statement(Statement::Element(element)) => self.element(frame, element, depth),
                 Node::Statement(Statement::Command(command))
@@ -434,11 +438,7 @@ impl Reader<'_> {
                 _ => Ok(()),
             };
             if let Err(problem) = done {
-                let is_full = problem.code == code::TOO_LARGE;
                 self.report(problem);
-                if is_full {
-                    return;
-                }
             }
         }
     }
