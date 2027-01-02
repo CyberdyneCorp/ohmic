@@ -2,13 +2,13 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use crate::circuit::Circuit;
+use crate::circuit::{Circuit, Class};
 use crate::diagnose::diagnose;
 use crate::graph::{Graph, size_groups, unlike_sizes};
 use crate::partition::Partition;
 use crate::reduce::reduce;
 use crate::report::{ClassReport, DeviceName, PinDifference, Report, SizeDifference, Verdict};
-use crate::search::{Failure, is_proof, search};
+use crate::search::{Failure, PATIENCE, is_proof, search};
 
 /// The nets of both circuits that a name ties together.
 pub(crate) struct Pins {
@@ -19,7 +19,7 @@ pub(crate) struct Pins {
 }
 
 impl Pins {
-    fn new(circuits: [&Circuit; 2]) -> Self {
+    pub(crate) fn new(circuits: [&Circuit; 2]) -> Self {
         let names = circuits.map(|circuit| {
             let named = circuit.nets.iter().enumerate();
             named.map(|(at, net)| (pin_name(&net.name), at)).collect::<HashMap<_, _>>()
@@ -58,7 +58,7 @@ impl Pins {
 }
 
 /// Programs write the wires of a bus as `d[3]` or `d<3>`.
-fn pin_name(name: &str) -> String {
+pub(crate) fn pin_name(name: &str) -> String {
     name.replace('<', "[").replace('>', "]")
 }
 
@@ -76,7 +76,7 @@ pub(crate) fn compare(mut circuits: [Circuit; 2]) -> Report {
         cells: circuits.map(|circuit| circuit.name.clone()),
         nets: [0, 0],
         named: pins.common.len(),
-        classes: classes(circuits, &before),
+        classes: classes(&circuits[0].classes, &Counted::new(circuits, before)),
         sizes: Vec::new(),
         pins: pins
             .lonely
@@ -96,7 +96,7 @@ pub(crate) fn compare(mut circuits: [Circuit; 2]) -> Report {
         lonely: [Vec::new(), Vec::new()],
         warnings: circuits.map(|circuit| circuit.warnings.clone()),
     };
-    let strict = strictly(circuits, &pins);
+    let strict = strictly(circuits, &pins, PATIENCE);
     report.nets = strict.1;
     if strict.0.is_ok() && report.pins.is_empty() {
         report.verdict = Verdict::Match;
@@ -120,35 +120,56 @@ pub(crate) fn compare(mut circuits: [Circuit; 2]) -> Report {
     report
 }
 
-fn classes(circuits: [&Circuit; 2], before: &[Vec<usize>; 2]) -> Vec<ClassReport> {
-    let after = circuits.map(Circuit::counts);
-    let mut found: Vec<ClassReport> = circuits[0]
-        .classes
-        .iter()
-        .enumerate()
-        .map(|(at, class)| {
-            let ignored: BTreeSet<&String> =
-                circuits.iter().flat_map(|circuit| &circuit.classes[at].ignored).collect();
-            let sizes: BTreeSet<&String> = circuits
-                .iter()
-                .flat_map(|circuit| &circuit.devices)
-                .filter(|device| device.class == at)
-                .flat_map(|device| device.sizes.iter().map(|(name, _)| name))
-                .collect();
-            ClassReport {
-                name: class.name.clone(),
-                kind: class.traits.kind,
-                drawn: [before[0][at], before[1][at]],
-                devices: [after[0][at], after[1][at]],
-                left_out: [0, 0],
-                sizes: sizes.into_iter().cloned().collect(),
-                ignored: ignored.into_iter().cloned().collect(),
-                is_only_pins: class.traits.kind == crate::Kind::Cell && class.ports.is_some(),
+/// What a report says about the devices of each class. Pairs are for layout and schematic.
+pub(crate) struct Counted {
+    pub(crate) before: [Vec<usize>; 2],
+    pub(crate) after: [Vec<usize>; 2],
+    /// The sizes of each class.
+    pub(crate) sizes: Vec<BTreeSet<String>>,
+    pub(crate) left_out: [BTreeMap<String, usize>; 2],
+}
+
+impl Counted {
+    fn new(circuits: [&Circuit; 2], before: [Vec<usize>; 2]) -> Self {
+        let mut sizes = vec![BTreeSet::new(); circuits[0].classes.len()];
+        circuits.iter().for_each(|circuit| note_sizes(circuit, &mut sizes));
+        let after = circuits.map(Circuit::counts);
+        let left_out = circuits.map(|circuit| circuit.left_out.clone());
+        Self { before, after, sizes, left_out }
+    }
+}
+
+/// Adds the names of the sizes that the devices of each class have.
+pub(crate) fn note_sizes(circuit: &Circuit, sizes: &mut [BTreeSet<String>]) {
+    for device in &circuit.devices {
+        let known = &mut sizes[device.class];
+        for (name, _) in &device.sizes {
+            if !known.contains(name) {
+                known.insert(name.clone());
             }
+        }
+    }
+}
+
+pub(crate) fn classes(classes: &[Class], counted: &Counted) -> Vec<ClassReport> {
+    let Counted { before, after, sizes, left_out } = counted;
+    let mut found: Vec<ClassReport> = classes
+        .iter()
+        .zip(sizes)
+        .enumerate()
+        .map(|(at, (class, sizes))| ClassReport {
+            name: class.name.clone(),
+            kind: class.traits.kind,
+            drawn: [before[0][at], before[1][at]],
+            devices: [after[0][at], after[1][at]],
+            left_out: [0, 0],
+            sizes: sizes.iter().cloned().collect(),
+            ignored: class.ignored.iter().cloned().collect(),
+            is_only_pins: class.traits.kind == crate::Kind::Cell && class.ports.is_some(),
         })
         .collect();
-    for (side, circuit) in circuits.iter().enumerate() {
-        for (name, count) in &circuit.left_out {
+    for (side, names) in left_out.iter().enumerate() {
+        for (name, count) in names {
             let is_same = |class: &ClassReport| class.name == *name && class.devices == [0, 0];
             let at = found.iter().position(is_same).unwrap_or_else(|| {
                 found.push(ClassReport::left_out(name.clone()));
@@ -162,7 +183,11 @@ fn classes(circuits: [&Circuit; 2], before: &[Vec<usize>; 2]) -> Vec<ClassReport
 }
 
 /// Whether the circuits are the same with their pins and sizes. Also counts their nets.
-fn strictly(circuits: [&Circuit; 2], pins: &Pins) -> (Result<Vec<usize>, Failure>, [usize; 2]) {
+pub(crate) fn strictly(
+    circuits: [&Circuit; 2],
+    pins: &Pins,
+    patience: usize,
+) -> (Result<Vec<usize>, Failure>, [usize; 2]) {
     let numbers = [0, 1].map(|side| pins.numbers(side));
     let graphs = [0, 1]
         .map(|side: usize| Graph::new(circuits[side], |net| numbers[side].contains_key(&net)));
@@ -184,7 +209,7 @@ fn strictly(circuits: [&Circuit; 2], pins: &Pins) -> (Result<Vec<usize>, Failure
     let agree = |own: usize, other: usize| unlike_sizes(circuits, [own, other]).is_empty();
     let found = Partition::new(graphs, &keys, &agree)
         .map_err(|_| Failure::Different)
-        .and_then(|mut partition| search(&mut partition, &|_, _| None))
+        .and_then(|mut partition| search(&mut partition, &|_, _| None, patience))
         .and_then(|partners| {
             let is_right = is_proof(graphs, &partners)
                 && (0..graphs[0].devices).all(|at| agree(at, partners[at]))
@@ -239,7 +264,7 @@ fn loosely(circuits: [&Circuit; 2], pins: &Pins) -> Result<Partners, Failure> {
     };
     let best =
         |own: usize, others: &[usize]| others.iter().copied().find(|&other| fits(own, other));
-    let partners = search(&mut partition, &best)?;
+    let partners = search(&mut partition, &best, PATIENCE)?;
     if !is_proof(graphs, &partners) {
         return Err(Failure::Undecided);
     }

@@ -21,6 +21,10 @@ use crate::kind::{Kind, VALUE};
 use crate::rules::{Rules, Traits, start_of, strips};
 use crate::{Netlist, Side};
 
+mod cells;
+
+pub(crate) use cells::{Call, Cell, Sheet, read_cells};
+
 /// How deeply instances may nest.
 const MAX_DEPTH: usize = 64;
 /// Most devices, copies counted.
@@ -92,6 +96,8 @@ pub(crate) struct Reader<'a> {
     scale: f64,
     problems: Vec<Diagnostic>,
     seen: HashSet<(Span, &'static str)>,
+    /// What is known of the cells if each one is read only once.
+    cells: Option<cells::Cells>,
 }
 
 /// Reads the circuit of one side. The errors are those of the netlist, too.
@@ -100,6 +106,15 @@ pub(crate) fn read(
     side: Side,
     rules: &Rules,
 ) -> Result<Circuit, Vec<Diagnostic>> {
+    read_with(netlist, side, rules, None).map(|(circuit, _)| circuit)
+}
+
+fn read_with(
+    netlist: Netlist<'_>,
+    side: Side,
+    rules: &Rules,
+    cells: Option<cells::Cells>,
+) -> Result<(Circuit, Option<cells::Cells>), Vec<Diagnostic>> {
     let parsed = netlist.parsed;
     let mut problems = parsed.diagnostics();
     problems.retain(|found| found.severity == Severity::Error || SKIPPED.contains(&found.code));
@@ -119,21 +134,27 @@ pub(crate) fn read(
         scale: rules.scale(side).unwrap_or(1.0),
         problems: Vec::new(),
         seen: HashSet::new(),
+        cells,
     };
     let nodes = &parsed.tree().nodes;
     reader.globals(nodes);
     reader.define(0, nodes);
     reader.scale(nodes);
-    match reader.top(netlist.cell) {
+    match top(parsed, side, &reader.frames[0].cells, netlist.cell) {
         Ok(Some(cell)) => reader.top_cell(&cell),
         Ok(None) => reader.body(0, nodes, 0),
         Err(problem) => reader.report(problem),
     }
-    if reader.circuit.devices.is_empty() && reader.problems.is_empty() {
+    let has_cells = reader.cells.as_ref().is_some_and(cells::Cells::has_devices);
+    if reader.circuit.devices.is_empty() && !has_cells && reader.problems.is_empty() {
         let message = format!("the {side} has no devices");
         reader.report(Diagnostic::error(code::NO_CELL, message, start_of(SourceId(0))));
     }
-    if reader.problems.is_empty() { Ok(reader.circuit) } else { Err(reader.problems) }
+    if reader.problems.is_empty() {
+        Ok((reader.circuit, reader.cells))
+    } else {
+        Err(reader.problems)
+    }
 }
 
 /// SPICE never reads the first line. If a program or a person has put a device there, both
@@ -149,6 +170,50 @@ fn title_problem(parsed: &Parsed) -> Option<Diagnostic> {
     let place = start_of(SourceId(0));
     let help = "begin the title with `*`, or put an empty line before the device";
     Some(Diagnostic::error(code::NOT_READ, message, place).with_help(help))
+}
+
+/// The cell to compare. `None` is the main circuit.
+pub(crate) fn top(
+    parsed: &Parsed,
+    side: Side,
+    cells: &HashMap<String, Arc<Subcircuit>>,
+    wanted: Option<&str>,
+) -> Result<Option<Arc<Subcircuit>>, Diagnostic> {
+    let start = start_of(SourceId(0));
+    if let Some(wanted) = wanted {
+        let Some(cell) = cells.get(&wanted.to_lowercase()) else {
+            let message = format!("the {} has no subcircuit `{wanted}`", side);
+            return fail(code::NO_CELL, message, start);
+        };
+        return Ok(Some(cell.clone()));
+    }
+    let nodes = &parsed.tree().nodes;
+    if nodes.iter().any(|node| matches!(node, Node::Statement(Statement::Element(_)))) {
+        return Ok(None);
+    }
+    let mut used = HashSet::new();
+    instances(nodes, &mut used);
+    let is_top = |cell: &&Arc<Subcircuit>| {
+        cell.name.span.source == SourceId(0) && !used.contains(cell.name.text.as_str())
+    };
+    let mut tops: Vec<_> = cells.values().filter(is_top).collect();
+    tops.sort_by_key(|cell| cell.name.span.start);
+    match tops[..] {
+        [only] => Ok(Some(only.clone())),
+        [] => fail(code::NO_CELL, format!("the {} has no circuit", side), start),
+        _ => {
+            let names: Vec<_> =
+                tops.iter().take(8).map(|cell| format!("`{}`", cell.name.text)).collect();
+            let message = format!(
+                "the {} has several circuits that no other one uses: {}{}",
+                side,
+                names.join(", "),
+                if tops.len() > 8 { ", ..." } else { "" }
+            );
+            let help = format!("choose one with `--cell` or `--{}-cell`", side);
+            Err(Diagnostic::error(code::NO_CELL, message, start).with_help(help))
+        }
+    }
 }
 
 /// The nodes and the name behind them of an element, and its settings.
@@ -196,6 +261,18 @@ fn node(value: &Value) -> Result<&Word, Diagnostic> {
 
 /// A size that has no name in the netlist, with the name it gets.
 type Bare<'e> = (&'static str, &'e Value);
+
+/// An instance of a subcircuit whose inside counts.
+struct Called<'e> {
+    frame: usize,
+    element: &'e Element,
+    cell: Arc<Subcircuit>,
+    /// The nets at the ports, without the optional ones.
+    nets: Vec<usize>,
+    given: Vec<(String, Size)>,
+    copies: usize,
+    depth: usize,
+}
 
 /// What a line says about a device.
 struct Found<'e> {
@@ -306,46 +383,6 @@ impl Reader<'_> {
         }
     }
 
-    /// The cell to compare. `None` is the main circuit.
-    fn top(&self, wanted: Option<&str>) -> Result<Option<Arc<Subcircuit>>, Diagnostic> {
-        let cells = &self.frames[0].cells;
-        let start = start_of(SourceId(0));
-        if let Some(wanted) = wanted {
-            let Some(cell) = cells.get(&wanted.to_lowercase()) else {
-                let message = format!("the {} has no subcircuit `{wanted}`", self.side);
-                return fail(code::NO_CELL, message, start);
-            };
-            return Ok(Some(cell.clone()));
-        }
-        let nodes = &self.parsed.tree().nodes;
-        if nodes.iter().any(|node| matches!(node, Node::Statement(Statement::Element(_)))) {
-            return Ok(None);
-        }
-        let mut used = HashSet::new();
-        instances(nodes, &mut used);
-        let is_top = |cell: &&Arc<Subcircuit>| {
-            cell.name.span.source == SourceId(0) && !used.contains(cell.name.text.as_str())
-        };
-        let mut tops: Vec<_> = cells.values().filter(is_top).collect();
-        tops.sort_by_key(|cell| cell.name.span.start);
-        match tops[..] {
-            [only] => Ok(Some(only.clone())),
-            [] => fail(code::NO_CELL, format!("the {} has no circuit", self.side), start),
-            _ => {
-                let names: Vec<_> =
-                    tops.iter().take(8).map(|cell| format!("`{}`", cell.name.text)).collect();
-                let message = format!(
-                    "the {} has several circuits that no other one uses: {}{}",
-                    self.side,
-                    names.join(", "),
-                    if tops.len() > 8 { ", ..." } else { "" }
-                );
-                let help = format!("choose one with `--cell` or `--{}-cell`", self.side);
-                Err(Diagnostic::error(code::NO_CELL, message, start).with_help(help))
-            }
-        }
-    }
-
     fn top_cell(&mut self, cell: &Subcircuit) {
         self.circuit.name = Some(cell.name.text.clone());
         self.frames.push(Frame::new(String::new(), Some(0), Some(0)));
@@ -389,6 +426,7 @@ impl Reader<'_> {
                         }
                     });
                     chosen.unwrap_or(Ok(&Vec::new())).map(|body| {
+                        self.forget_cells(frame);
                         self.define(frame, body);
                         self.body(frame, body, depth);
                     })
@@ -549,26 +587,39 @@ impl Reader<'_> {
             let message = format!("instances nest more than {MAX_DEPTH} levels deep");
             return fail(code::TOO_LARGE, message, element.span);
         }
+        if let Some(cells) = &mut self.cells {
+            cells.reach(depth);
+        }
         let nets: Vec<usize> = nodes.iter().map(|node| self.net(frame, &node.text)).collect();
         let is_own = |name: &str| cell.params.iter().any(|(own, _)| own.text == name);
         let mut given = Vec::new();
         let mut copies = 1;
         for (key, value) in settings {
             if is_own(&key.text) {
-                given.push((key.text.clone(), Meaning::Known(self.size(value, frame)?)));
+                given.push((key.text.clone(), self.size(value, frame)?));
             } else if key.text == "m" {
                 copies = self.copies(value, frame)?;
             } else {
                 self.warn_unknown(name, key);
             }
         }
+        let call = Called { frame, element, cell, nets, given, copies, depth };
+        if enclosing == 0 && self.cells.is_some() {
+            self.call_once(call)
+        } else {
+            self.expand(&call, enclosing);
+            Ok(())
+        }
+    }
+
+    /// Reads the inside of an instance once for each copy.
+    fn expand(&mut self, call: &Called<'_>, enclosing: usize) {
+        let Called { frame, element, ref cell, ref nets, ref given, copies, depth } = *call;
         for copy in 0..copies {
             let path = self.name(frame, element, copy) + ".";
             let inner = self.frames.len();
             self.frames.push(Frame::new(path, Some(frame), Some(enclosing)));
-            self.defaults(inner, &cell);
-            self.define(inner, &cell.body);
-            self.frames[inner].parameters.extend(given.iter().cloned());
+            self.enter(inner, cell, given);
             let ports = cell.ports.iter().map(|port| port.text.clone());
             self.frames[inner].nets.extend(ports.zip(nets.iter().copied()));
             for (port, usual) in &cell.optional {
@@ -581,7 +632,14 @@ impl Reader<'_> {
                 break;
             }
         }
-        Ok(())
+    }
+
+    /// Gives an instance its parameters and definitions.
+    fn enter(&mut self, inner: usize, cell: &Subcircuit, given: &[(String, Size)]) {
+        self.defaults(inner, cell);
+        self.define(inner, &cell.body);
+        let given = given.iter().map(|(name, size)| (name.clone(), Meaning::Known(size.clone())));
+        self.frames[inner].parameters.extend(given);
     }
 
     /// The name of an element with those of the instances around it. Further copies that `m`
@@ -659,7 +717,9 @@ impl Reader<'_> {
             return fail(code::TOO_LARGE, message, element.span);
         }
         let class = self.class(name, nets.len(), traits, ports);
-        self.circuit.classes[class].ignored.extend(ignored);
+        if !ignored.is_empty() {
+            Arc::make_mut(&mut self.circuit.classes)[class].ignored.extend(ignored);
+        }
         for copy in 0..copies {
             let name = self.name(frame, element, copy);
             let (nets, sizes) = (nets.clone(), sizes.clone());
@@ -688,7 +748,7 @@ impl Reader<'_> {
     ) -> usize {
         *self.classes.entry((name.clone(), pins)).or_insert_with(|| {
             let ignored = std::collections::BTreeSet::new();
-            self.circuit.classes.push(Class {
+            Arc::make_mut(&mut self.circuit.classes).push(Class {
                 name,
                 pins,
                 traits,
@@ -746,18 +806,24 @@ impl Reader<'_> {
         self.circuit.nets.len() - 1
     }
 
+    /// The net of a name of `.global`.
+    fn global(&mut self, name: &str) -> usize {
+        if let Some(&Some(net)) = self.globals.get(name) {
+            return net;
+        }
+        let net = self.new_net(name.to_owned(), false, true);
+        self.globals.insert(name.to_owned(), Some(net));
+        net
+    }
+
     /// The net that a name means in an instance.
     fn net(&mut self, frame: usize, name: &str) -> usize {
         if let Some(&net) = self.frames[frame].nets.get(name) {
             return net;
         }
         let name = if name == "gnd" { "0" } else { name };
-        if let Some(known) = self.globals.get(name) {
-            return known.unwrap_or_else(|| {
-                let net = self.new_net(name.to_owned(), false, true);
-                self.globals.insert(name.to_owned(), Some(net));
-                net
-            });
+        if self.globals.contains_key(name) {
+            return self.global(name);
         }
         let full = format!("{}{name}", self.frames[frame].path);
         let net = self.new_net(full, false, false);
@@ -767,24 +833,34 @@ impl Reader<'_> {
 
     /// The value of a parameter, from this instance or one around it.
     fn meaning(&mut self, name: &str, frame: usize) -> Option<Size> {
+        let (place, size) = self.find(name, frame);
+        if let Some(cells) = &mut self.cells {
+            cells.note(name, frame, place, size.as_ref());
+        }
+        size
+    }
+
+    /// The instance that has a parameter of this name, and its value.
+    fn find(&mut self, name: &str, frame: usize) -> (Option<usize>, Option<Size>) {
         let mut at = Some(frame);
         while let Some(here) = at {
             match self.frames[here].parameters.get(name).cloned() {
                 None => at = self.frames[here].caller,
-                Some(Meaning::Known(size)) => return Some(size),
-                Some(Meaning::Lost) => return None,
+                Some(Meaning::Known(size)) => return (at, Some(size)),
+                Some(Meaning::Lost) => return (at, None),
                 Some(Meaning::Open(expr)) => {
                     let set = |reader: &mut Self, meaning| {
                         reader.frames[here].parameters.insert(name.to_owned(), meaning);
                     };
                     set(self, Meaning::Lost);
-                    let size = Size::Number(self.number(&expr, here).ok()?);
+                    let Ok(number) = self.number(&expr, here) else { return (at, None) };
+                    let size = Size::Number(number);
                     set(self, Meaning::Known(size.clone()));
-                    return Some(size);
+                    return (at, Some(size));
                 }
             }
         }
-        None
+        (None, None)
     }
 
     fn number(&mut self, expr: &Expr, frame: usize) -> Result<f64, Diagnostic> {

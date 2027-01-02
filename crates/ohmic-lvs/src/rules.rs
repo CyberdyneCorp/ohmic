@@ -52,7 +52,7 @@ pub(crate) struct Traits {
 }
 
 impl Traits {
-    fn new(kind: Kind) -> Self {
+    pub(crate) fn new(kind: Kind) -> Self {
         Self {
             kind,
             swap: kind.swaps(),

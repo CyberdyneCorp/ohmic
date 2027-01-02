@@ -49,6 +49,17 @@ fn fixed(device: &Device, traits: &Traits, rule: Rule) -> Option<Vec<(String, St
     remembers.then_some(fixed)
 }
 
+/// Whether a device could ever be joined with another one in parallel, and in series.
+pub(crate) fn joins(device: &Device, class: &Class) -> [bool; 2] {
+    let traits = &class.traits;
+    let can = |is_on: bool, rule: Rule| is_on && fixed(device, traits, rule).is_some();
+    let has_ends = traits.kind.pair().is_some();
+    [
+        can(traits.parallel, crate::Kind::parallel),
+        can(traits.series && has_ends, crate::Kind::series),
+    ]
+}
+
 /// Makes `other` a part of `device`.
 fn join(device: &mut Device, other: &Device, traits: &Traits, rule: Rule) {
     device.count += other.count;

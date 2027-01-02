@@ -5,7 +5,7 @@ use crate::partition::{Conflict, Partition};
 
 /// How many decisions may turn out wrong before the search gives up. Real circuits need none
 /// or a few: where corners look alike after the refinement, any choice is right as a rule.
-const PATIENCE: usize = 2000;
+pub(crate) const PATIENCE: usize = 2000;
 
 /// How a search ended without a result.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -27,10 +27,11 @@ struct Decision {
 }
 
 /// Finds a partner for each corner. `best` picks the partner to try first among those of
-/// the other side that look alike.
+/// the other side that look alike. After more than `patience` wrong decisions it gives up.
 pub(crate) fn search(
     partition: &mut Partition<'_, '_>,
     best: &dyn Fn(usize, &[usize]) -> Option<usize>,
+    patience: usize,
 ) -> Result<Vec<usize>, Failure> {
     partition.refine().map_err(|Conflict| Failure::Different)?;
     let mut decisions: Vec<Decision> = Vec::new();
@@ -48,7 +49,7 @@ pub(crate) fn search(
         let mut pair = [corner, first];
         while partition.pair(pair).and_then(|()| partition.refine()) == Err(Conflict) {
             wrong += 1;
-            if wrong > PATIENCE {
+            if wrong > patience {
                 return Err(Failure::Undecided);
             }
             (from, pair) = other_choice(partition, &mut decisions).ok_or(Failure::Different)?;

@@ -1,6 +1,7 @@
 //! A flat circuit: devices, their pins and their sizes.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use ohmic_base::Diagnostic;
 
@@ -103,13 +104,17 @@ pub(crate) struct Net {
     pub(crate) is_global: bool,
 }
 
+/// What becomes of a class: its new number, and the new order of its pins.
+pub(crate) type Place = (usize, Option<Vec<usize>>);
+
 /// A circuit without hierarchy.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Circuit {
     /// The name of the cell, or nothing for the main circuit of a netlist.
     pub(crate) name: Option<String>,
     pub(crate) nets: Vec<Net>,
-    pub(crate) classes: Vec<Class>,
+    /// Shared by all cells of both sides once these are aligned.
+    pub(crate) classes: Arc<Vec<Class>>,
     pub(crate) devices: Vec<Device>,
     /// How many devices the rules left out, by class.
     pub(crate) left_out: std::collections::BTreeMap<String, usize>,
@@ -126,19 +131,20 @@ impl Circuit {
     }
 
     /// Puts the classes of two circuits into one list, so that equal numbers mean equal
-    /// classes. The error names a class that differs.
-    pub(crate) fn align(layout: &mut Self, schematic: &mut Self) -> Result<(), String> {
+    /// classes. The error names a class that differs. Returns what has become of the classes of
+    /// the layout.
+    pub(crate) fn align(layout: &mut Self, schematic: &mut Self) -> Result<Vec<Place>, String> {
         let known: HashMap<(String, usize), usize> = schematic
             .classes
             .iter()
             .enumerate()
             .map(|(at, class)| ((class.name.clone(), class.pins), at))
             .collect();
-        let mut classes = std::mem::take(&mut schematic.classes);
+        let mut classes = Arc::unwrap_or_clone(std::mem::take(&mut schematic.classes));
         let mut places = Vec::new();
         // For pins that rules name by number, which each side counts in its own order.
         let mut drawn = vec![None; classes.len()];
-        for own in std::mem::take(&mut layout.classes) {
+        for own in Arc::unwrap_or_clone(std::mem::take(&mut layout.classes)) {
             let Some(&at) = known.get(&(own.name.clone(), own.pins)) else {
                 places.push((classes.len(), None));
                 classes.push(own);
@@ -160,16 +166,21 @@ impl Circuit {
         for (at, class) in classes.iter_mut().enumerate() {
             groups(class, drawn.get(at).and_then(Option::as_deref))?;
         }
-        for device in &mut layout.devices {
+        layout.renumber(&places);
+        schematic.classes = Arc::new(classes);
+        layout.classes = schematic.classes.clone();
+        Ok(places)
+    }
+
+    /// Gives all devices the new numbers of their classes.
+    pub(crate) fn renumber(&mut self, places: &[Place]) {
+        for device in &mut self.devices {
             let (class, order) = &places[device.class];
             device.class = *class;
             if let Some(order) = order {
                 device.nets = order.iter().map(|&pin| device.nets[pin]).collect();
             }
         }
-        layout.classes.clone_from(&classes);
-        schematic.classes = classes;
-        Ok(())
     }
 }
 

@@ -4,6 +4,9 @@
 //! a way to lay one onto the other. "They match" always comes with such a way, which a
 //! second and simpler function has checked pin by pin. In doubt the answer is no.
 //!
+//! Cells that both netlists call many times are compared once, which [`compare_cells`] tells more
+//! about. The report is that of the flat circuits, which [`compare_flat`] always makes.
+//!
 //! ```
 //! use ohmic_circuit::{Changes, LoadContext, Parsed};
 //! use ohmic_lvs::{Netlist, Rules, Verdict, compare};
@@ -34,13 +37,17 @@ pub mod code;
 mod compare;
 mod diagnose;
 mod graph;
+mod hierarchy;
 mod kind;
 mod partition;
 mod pins;
+#[cfg(test)]
+mod random_tests;
 mod read;
 mod reduce;
 mod report;
 mod rules;
+mod saving;
 mod search;
 
 use ohmic_base::Diagnostic;
@@ -49,7 +56,8 @@ pub use circuit::Size;
 pub use kind::Kind;
 pub use ohmic_circuit::Parsed;
 pub use report::{
-    ClassReport, DeviceName, PinDifference, Report, SizeDifference, Verdict, WrongNet, WrongPin,
+    ClassReport, DeviceName, PinDifference, RepeatedCell, Report, SizeDifference, Verdict,
+    WrongNet, WrongPin,
 };
 pub use rules::Rules;
 
@@ -92,6 +100,23 @@ pub enum Refusal {
 
 /// Compares a layout with its schematic, in this order.
 pub fn compare(netlists: [Netlist<'_>; 2], rules: &Rules) -> Result<Report, Refusal> {
+    compare_cells(netlists, rules).map(|(report, _)| report)
+}
+
+/// The same as [`compare`], and the cells that were compared once for all their calls. There are
+/// none if the circuits were made flat: because that is as fast, or because something differs.
+pub fn compare_cells(
+    netlists: [Netlist<'_>; 2],
+    rules: &Rules,
+) -> Result<(Report, Vec<RepeatedCell>), Refusal> {
+    let found =
+        saving::room(netlists, rules).and_then(|room| hierarchy::compare(netlists, rules, room));
+    found.map_or_else(|| Ok((compare_flat(netlists, rules)?, Vec::new())), Ok)
+}
+
+/// The same as [`compare`], but always with flat circuits. It can take much longer and much more
+/// memory.
+pub fn compare_flat(netlists: [Netlist<'_>; 2], rules: &Rules) -> Result<Report, Refusal> {
     let [layout, schematic] = netlists;
     let read = |netlist, side| {
         read::read(netlist, side, rules).map_err(|found| Refusal::Netlist(side, found))
