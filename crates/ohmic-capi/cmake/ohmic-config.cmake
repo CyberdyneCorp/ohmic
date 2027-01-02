@@ -4,7 +4,7 @@
 #   target_link_libraries(program PRIVATE ohmic::ohmic)
 #
 # ohmic::ohmic is the shared library and ohmic::static the static one. If they are not in
-# target/release, set OHMIC_LIBRARY_DIR to their folder.
+# target/release, set OHMIC_LIBRARY_DIR to their folder, such as target/aarch64-apple-ios/release.
 
 get_filename_component(_ohmic_root "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
 get_filename_component(_ohmic_built "${_ohmic_root}/../../target/release" ABSOLUTE)
@@ -36,6 +36,7 @@ if(EXISTS "${_ohmic_static}" AND NOT TARGET ohmic::static)
     set_target_properties(ohmic::static PROPERTIES INTERFACE_LINK_LIBRARIES
                                                    "gcc_s;util;rt;pthread;m;dl")
   endif()
+  # For macOS, iOS and its simulator that lists only System, c and m, which every program has there.
 endif()
 
 if(NOT TARGET ohmic::ohmic AND NOT TARGET ohmic::static)

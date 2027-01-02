@@ -23,9 +23,9 @@ fn on_a_small_stack(work: impl FnOnce() + Send + 'static) {
 
 /// Subcircuits, expressions and functions of a model that nest almost as deep as they may.
 fn deep() -> String {
-    let functions: String = (1..20)
+    let functions: String = (1..25)
         .map(|index| {
-            let (open, close) = ("if (x > 9) f = 0; else ".repeat(25), "");
+            let (open, close) = ("if (x > 9) f = 0; else ".repeat(26), "");
             let body = open.replace("f =", &format!("f{index} ="));
             format!(
                 "analog function real f{index}; input x; real x; {body} f{index} = f{}(x);{close} \
@@ -35,9 +35,9 @@ fn deep() -> String {
         })
         .collect();
     let model = format!(
-        "`include \"disciplines.vams\"\nmodule deep(a, c); inout a, c; electrical a, c;\n\
-         analog function real f0; input x; real x; f0 = x; endfunction\n{functions}\
-         analog I(a, c) <+ f19(V(a, c)) / 1k;\nendmodule\n"
+        "`include \"disciplines.vams\"\nmodule deep(a, c); inout a, c; electrical a, c, b;\n\
+         parameter real k = 1;\nanalog function real f0; input x; real x; f0 = x; endfunction\n{functions}\
+         analog begin I(a, c) <+ f24(V(a, c)) / k; if (k > 1.5k) V(b) <+ 1; else I(b) <+ V(b); end\nendmodule\n"
     );
     let model = written("deep.va", &model);
     let chain: String = (0..99)
@@ -45,7 +45,7 @@ fn deep() -> String {
         .collect();
     let (open, close) = ("v(a) > 9 ? 9 : (".repeat(95), ")".repeat(95));
     format!(
-        "Deep\n.param q=1k p={}q{}\n.hdl \"{model}\"\n.model m deep\n{chain}\
+        "Deep\n.param q=1k p={}q{}\n.hdl \"{model}\"\n.model m deep k={{q}}\n{chain}\
          .subckt s99 a r=1\nR1 a 0 {{r * 10}}\nB1 a 0 i={{{open}v(a) / 1k{close}}}\n.ends\n\
          V1 a 0 1\nX1 a s0\nN1 a 0 m\nR1 a 0 {{p}}\n.op\n.meas op i find i(v1)\n",
         "(".repeat(190),

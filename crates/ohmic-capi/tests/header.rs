@@ -294,21 +294,41 @@ fn every_function_has_a_test() {
     }
 }
 
-/// `THIRD-PARTY.md` has to name every crate of others that the library contains.
-#[test]
-fn every_linked_crate_is_listed_with_its_licence() {
+/// The names of all crates that the library contains.
+fn linked_crates() -> Vec<String> {
     let mut command = std::process::Command::new(env!("CARGO"));
     command.args(["tree", "--offline", "--locked", "--package", "ohmic-capi", "--prefix", "none"]);
     command.args(["--edges", "normal,no-proc-macro", "--format", "{p}"]);
     let ran = command.current_dir(env!("CARGO_MANIFEST_DIR")).output().unwrap();
     assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stderr));
     let linked = String::from_utf8(ran.stdout).unwrap();
+    linked.lines().filter_map(|line| line.split_whitespace().next()).map(str::to_owned).collect()
+}
+
+/// `THIRD-PARTY.md` has to name every crate of others that the library contains.
+#[test]
+fn every_linked_crate_is_listed_with_its_licence() {
     let listed = read("THIRD-PARTY.md");
-    for name in linked.lines().filter_map(|line| line.split_whitespace().next()) {
+    for name in linked_crates() {
         let is_listed = name.starts_with("ohmic-") || listed.contains(&format!("`{name}`"));
         assert!(is_listed, "add `{name}` to THIRD-PARTY.md");
     }
     for link in listed.split("](licenses/").skip(1) {
         assert!(!read(&format!("licenses/{}", link.split_once(')').unwrap().0)).is_empty());
+    }
+}
+
+/// The guide promises that nothing makes machine code or loads some, which iOS would refuse, and that no
+/// script or other program is run.
+#[test]
+fn nothing_that_makes_or_loads_code_is_linked() {
+    let linked = linked_crates();
+    assert!(linked.iter().any(|name| name == "ohmic-veriloga"), "{linked:?}");
+    for name in linked {
+        let of_ours = ["ohmic-gpu", "ohmic-control", "ohmic-server", "ohmic"];
+        let of_others = ["wgpu", "naga", "cranelift", "llvm", "inkwell", "libloading", "dynasm"];
+        let is_wrong =
+            of_ours.contains(&&*name) || of_others.iter().any(|one| name.starts_with(one));
+        assert!(!is_wrong, "docs/library/c.md says that the library does not have `{name}`");
     }
 }

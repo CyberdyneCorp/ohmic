@@ -255,15 +255,34 @@ fn a_full_disk_is_an_error_with_results() {
     assert!(raw.metadata().unwrap().len() <= 100_000);
 }
 
-#[cfg(target_os = "linux")]
-#[test]
-fn the_static_library_works() {
+/// What a program with the static library needs, as in `cmake/ohmic-config.cmake`. On macOS that is in the
+/// library of the system, with which every program is linked.
+const SYSTEM_LIBRARIES: &[&str] = if cfg!(target_os = "linux") {
+    &["-lgcc_s", "-lutil", "-lrt", "-lpthread", "-lm", "-ldl"]
+} else {
+    &[]
+};
+
+fn with_static_library(run: impl FnOnce(&[&str])) {
     let library = libraries().join("libohmic_capi.a");
-    // As in `cmake/ohmic-config.cmake` and `pkgconfig/ohmic.pc`.
-    let more = [library.to_str().unwrap(), "-lgcc_s", "-lutil", "-lrt", "-lpthread", "-lm", "-ldl"];
-    if let Some(program) = compile(&folder("static"), &["examples/rc_filter.c"], &more) {
-        assert_eq!(output(&mut Command::new(program)), in_the_guide("rc_filter.c").1);
-    }
+    run(&[&[library.to_str().unwrap()], SYSTEM_LIBRARIES].concat());
+}
+
+#[test]
+fn examples_work_with_the_static_library() {
+    with_static_library(|more| run_examples("static", more));
+}
+
+/// The program that CI runs in the simulator of iOS.
+#[test]
+fn the_program_for_ios_works_here_too() {
+    with_static_library(|more| {
+        let Some(program) = compile(&folder("apple"), &["tests/apple/program.c"], more) else {
+            return;
+        };
+        let printed = output(Command::new(program).arg(format!("{HERE}/tests/apple")));
+        assert!(printed.ends_with("\nall good\n"), "{printed}");
+    });
 }
 
 /// Compiles the first example with the flags of pkg-config, and runs it.

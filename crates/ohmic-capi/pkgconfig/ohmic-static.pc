@@ -1,4 +1,5 @@
 # The static library, which becomes a part of the program. See ohmic.pc for the shared one.
+# These system libraries exist on Linux and macOS. On macOS each of them stands for the one of the system.
 prefix=${pcfiledir}/..
 includedir=${prefix}/include
 libdir=${prefix}/../../target/release
