@@ -16,6 +16,7 @@ use crate::circuit::{dialect_of, unreadable};
 use crate::errors::{refused, warn_failure, warn_simulation};
 use crate::messages::{Diagnostic, netlist_error};
 use crate::task::{self, Meter};
+use crate::values;
 
 /// One combination of a corner and other values.
 #[pyclass(frozen, get_all, module = "ohmic")]
