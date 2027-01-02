@@ -105,7 +105,8 @@ use device::Solved;
 use keep::{KeepSink, Names};
 
 pub use batch::{
-    AnalysisOutcome, BatchObserver, BatchSettings, PointOutcome, in_parallel, set_threads,
+    AnalysisOutcome, BatchObserver, BatchSettings, PointOutcome, STACK_BYTES, in_parallel,
+    set_threads, with_threads,
 };
 pub use derived::RowReader;
 pub use fourier::FourierOutcome;
@@ -1071,7 +1072,8 @@ impl Session {
     }
 
     /// Whether analyses of this netlist give work to several threads.
-    fn shares_work(&self) -> bool {
+    #[must_use]
+    pub fn shares_work(&self) -> bool {
         // The allocator keeps what loading a large circuit has freed for this thread, so another
         // one needs new memory. Work for several threads needs those that `settings` allow, and
         // many transistors are faster side by side there than in the gaps between what is left of

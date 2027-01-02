@@ -131,6 +131,8 @@ what they print with the text behind the block: either `It prints:` and a ` ```t
 `just python-test` runs them. It also compares the picture `tutorial/gain.svg`; `UPDATE_DRAWINGS=1 just python-test` draws it again. The web page and the
 program for Node in `library/web-pages.md` have tests of their own, `library` in `web/tests`.
 
+The program in Swift on that page is `crates/ohmic-capi/apple/main.swift`, which only the job `apple` of CI compiles.
+
 Programs in C and C++ stand in ` ```c ` and ` ```cpp ` blocks of `library/c.md`. They are the files in `crates/ohmic-capi/examples`. A test of that crate compares the two, compiles the files and
 checks what they print. It does the same with the one program in `tutorial/python.md`.
 

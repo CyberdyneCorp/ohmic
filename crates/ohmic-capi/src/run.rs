@@ -12,6 +12,7 @@ use crate::messages::{Message, Messages};
 use crate::request::{only_point, with_steps};
 use crate::results::{Notes, Point, Results, place, reason};
 use crate::signals::Origin;
+use crate::threads::allowed;
 use crate::work::{Meter, Watch};
 
 /// Analyses that use several threads even at a single point.
@@ -30,7 +31,7 @@ impl Running {
     /// The threads for so many points. Starting one for each core takes longer than many a simulation.
     pub(crate) fn jobs(&self, points: usize, analyses: &[AnalysisSpec]) -> usize {
         let is_parallel = analyses.iter().any(|spec| PARALLEL.contains(&spec.name()));
-        if points == 1 && !is_parallel { 1 } else { self.jobs }
+        if points == 1 && !is_parallel { 1 } else { allowed(self.jobs) }
     }
 
     /// The signals as the session takes them.

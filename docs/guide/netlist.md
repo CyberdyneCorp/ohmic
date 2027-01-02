@@ -443,7 +443,7 @@ without a step for each period of the carrier.
 | `ltra`, `txl`, `cpl`, `urc` | [Lines](#transmission-lines): lossy, coupled, and RC in sections |
 | `d_inverter`, `adc_bridge`, `gain`, ... | Code models for `A` elements; see [digital parts](mixed-signal.md) |
 
-`.model q2 ako:q1 npn (bf=50)` makes a copy of the model `q1` with some values changed. A card can also set the
+`.model q2 ako:q1 npn (bf=50)` makes a copy of the model `q1` with some values changed, and at most 100 models can follow from each other in this way. A card can also set the
 temperature of its elements, unless they set their own: `t_abs` in degrees, `t_rel_global` as the distance from the
 circuit, or `t_rel_local` as that from the `ako` model. `t_measured` is another name for `tnom`.
 

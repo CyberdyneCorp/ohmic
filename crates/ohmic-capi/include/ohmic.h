@@ -169,6 +169,16 @@ const char *ohmic_status_name(ohmic_status status);
 /* Reads a number with a SPICE suffix: "4.7k" is 4700, and "2meg" is two million. */
 ohmic_status ohmic_parse_number(const char *text, double *value);
 
+/*
+ * Sets the most threads that calculate for one call, in all later calls of the whole program: sweeps,
+ * specifications, large circuits and layouts. 0 takes the limit away, as in the beginning. Results do not
+ * depend on it. The member jobs of the options can ask for fewer threads, and not for more.
+ *
+ * Each call starts one more thread, which waits while the others calculate, and the thread that called
+ * waits as well. Calls at the same time have their threads each.
+ */
+void ohmic_limit_threads(size_t most);
+
 /* ---- Stopping from another thread ----------------------------------------------------------- */
 
 /* Makes a stop handle. Give it to calls that may take long. */
@@ -316,7 +326,8 @@ typedef struct ohmic_run_options {
      * no result has gives a message, and a table that has none of the names keeps all of its signals. */
     const char *const *signals;
     size_t signal_count;
-    /* How many threads a sweep uses. 0 means one for each core. Results do not depend on it. */
+    /* How many threads a sweep uses. 0 means one for each core. Results do not depend on it. See also
+     * ohmic_limit_threads. */
     size_t jobs;
     /* May be null. */
     ohmic_progress_fn progress;

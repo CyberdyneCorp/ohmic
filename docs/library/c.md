@@ -3,7 +3,7 @@
 The library `ohmic_capi` loads netlists, runs them and gives your program the results as arrays, without a copy of the numbers. It also checks specifications and compares layouts with their schematics. `ohmic.h` is for C99 and `ohmic.hpp` for
 C++20. Both do what the [Python package](python.md) does, but for the points under [what is missing](#what-is-missing).
 
-It is new. It has been tried on Linux with GCC, and the shared library on macOS by the automatic tests, but not on Windows.
+It is new. It has been tried on Linux with GCC, and the shared library on macOS by the automatic tests, but not on Windows. For iOS and iPadOS see [below](#on-macos-ios-and-ipados).
 
 ## Build it
 
@@ -47,6 +47,76 @@ cc program.c -o program $(pkg-config --cflags --libs ohmic) -lm
 ```
 
 As with a plain compiler, the program also has to find the library when it runs. The package `ohmic-static` in the same folder names the static library instead, which becomes a part of the program.
+
+### On macOS, iOS and iPadOS
+
+On a Mac with Apple silicon, Xcode and [Rust](https://rustup.rs), in the folder of the repository:
+
+```sh
+rustup target add aarch64-apple-darwin aarch64-apple-ios aarch64-apple-ios-sim
+tools/xcframework.sh
+```
+
+This makes `target/apple/Ohmic.xcframework`, which has the static library for macOS, for iOS and iPadOS, and for their simulator, each with the headers and a module map for Swift. Drag it into the
+project in Xcode, and choose "Do Not Embed", as a static library becomes a part of the app. `tools/xcframework.sh --dry-run` only prints the commands. There is nothing ready-made to download.
+
+| Target | Runs on | Folder of the library in `target` |
+| --- | --- | --- |
+| `aarch64-apple-darwin` | macOS 11.0 or later | `aarch64-apple-darwin/release` |
+| `aarch64-apple-ios` | iOS 10.0 or later, and every iPadOS | `aarch64-apple-ios/release` |
+| `aarch64-apple-ios-sim` | The simulator of iOS 14.0 or later, on Apple silicon | `aarch64-apple-ios-sim/release` |
+
+These are the oldest versions that the files name. We have run nothing on such old systems, and nothing on an iPad. Intel Macs are left out.
+
+- **The library needs no framework**, and no library but the one of the system, which every program has. `-lm` and `-lpthread` are allowed and do nothing. Programs with `ohmic.hpp` also need the C++ library.
+- **With CMake**, `ohmic::static` works on macOS as above. For iOS, set `OHMIC_LIBRARY_DIR` to the folder in the table. The packages of pkg-config are for programs on the computer itself, and not for iOS.
+- **Two static libraries written in Rust** in one app can have the same names inside. Then the linker refuses them; put both crates into one library.
+- Another xcframework with a file `module.modulemap` directly in its headers can collide with this one in Xcode.
+- The folder `target/apple/licences` has the [notices](#limits-and-safety) that have to stay with every copy, also inside an app.
+
+In Swift, handles are `OpaquePointer?`, and the functions are those of `ohmic.h`:
+
+```swift
+// A capacitor charges through a resistor.
+import Ohmic
+
+let netlist = """
+A capacitor charges through a resistor
+V1 in  0   5
+R1 in  out 1k
+C1 out 0   1u ic=0
+.tran 10u 5m uic
+"""
+var circuit: OpaquePointer?
+var results: OpaquePointer?
+guard ohmic_circuit_from_text(netlist, nil, &circuit, nil) == OHMIC_OK,
+      ohmic_circuit_run(circuit, nil, nil, &results) == OHMIC_OK else {
+    fatalError(String(cString: ohmic_error_text()))
+}
+let table = ohmic_analysis_table(ohmic_results_analysis(results, 0, 0), 0)
+var values: UnsafePointer<Double>?
+var rows = 0
+if ohmic_table_real(table, "v(out)", &values, &rows) == OHMIC_OK {
+    // The numbers belong to the results, so an array copies them.
+    let output = Array(UnsafeBufferPointer(start: values, count: rows))
+    print("ends at \((output[rows - 1] * 1000).rounded() / 1000) V")
+}
+ohmic_results_free(results)
+ohmic_circuit_free(circuit)
+```
+
+It prints `ends at 4.966 V`.
+
+An app on iPadOS should also know this:
+
+- The folder that a program runs in is not that of the app. So give whole paths: that of a netlist in the bundle or in the documents, or for a text the `path` of `ohmic_load_options`. `.include` and `.hdl` are relative to it.
+- A model in Verilog-A is a file for `.hdl`. It cannot be given as a text, so write it into a folder of the app first. Ohmic reads its source and [makes no machine code](#in-a-program-that-owns-the-process) of it.
+- Call Ohmic from a thread that is not the main one, as a call returns when the work is done. 512 KiB of stack, the usual size there, are enough.
+- Files that the user has chosen outside of the app need `startAccessingSecurityScopedResource` around the call.
+
+What has been tried: the three libraries were compiled on Linux, and their symbols and versions looked at. The automatic tests on macOS make the xcframework, run the examples of this page and the program in Swift with the static
+library, link a program for iOS, and run one in the simulator: an RC circuit, and a circuit with a model in Verilog-A. Look at the job `apple` of the
+[latest run](https://github.com/CyberdyneCorp/ohmic/actions/workflows/ci.yml) to see whether they pass.
 
 ## A first program
 
@@ -210,7 +280,7 @@ It prints:
 3 dB below at 162.2 Hz, -56.0 dB at the end
 ```
 
-A sweep uses all cores, or as many threads as `jobs` in `ohmic::RunOptions` says. The first axis varies fastest. `sweep_points` takes a list of points instead, such as random ones. Values
+A sweep uses all cores, or as many threads as `jobs` in `ohmic::RunOptions` says. `ohmic::limit_threads` sets [the most for all calls](#in-a-program-that-owns-the-process). The first axis varies fastest. `sweep_points` takes a list of points instead, such as random ones. Values
 are named as parameters (`load`) or as values of devices (`r2[r]`). In C, the functions are `ohmic_circuit_sweep` and `ohmic_circuit_sweep_points`.
 
 An analysis usually has one table. `.noise` and some others have several: choose one with `table("integrated noise")` or `table_with("onoise_spectrum")`.
@@ -806,6 +876,36 @@ the progress function said: enough
   exception from it stops a run in C++, and must not leave it in C.
 - A stop handle stays stopped. Take a new one for the next run.
 
+## In a program that owns the process
+
+What a library may do in an app differs from what a program of its own may do. This holds on every system, but for the points that name one:
+
+| Question | Answer |
+| --- | --- |
+| Does it end the process? | It never calls `exit`. A mistake in Ohmic (a panic in Rust) becomes `OHMIC_INTERNAL`, after a line on the standard error output. See below for what remains |
+| Which threads does it start? | One for each call that calculates, and as many as `jobs` and `ohmic_limit_threads` allow beside it |
+| How much stack does it need? | 512 KiB of the thread that calls. Its own threads have 8 MiB each, of which the system only provides what is used. Those that stay after a call without a limit, see below, have 2 MiB, and never read a netlist |
+| Does it make machine code? | No. Models in Verilog-A and modules in Verilog are translated into lists of instructions for an interpreter in the library |
+| Does it load code? | No. Compiled models (`.osdi`) are [never loaded](../guide/verilog-a.md#compiled-models), and other programs never started |
+| Which files does it write? | Only `raw_path`. There are no temporary files |
+| Which files does it read? | Those that you name, and those that a netlist, a schematic, a specification or rules name in turn. Nothing in the home folder, and no `.spiceinit`. On Linux also how many cores the process may use, in `/proc` and `/sys` |
+| Which variables of the environment does it read? | `$NAME` in the names of files of a netlist. Without `jobs` and a limit also `RAYON_NUM_THREADS`, which then is the number of threads. `RUST_BACKTRACE` after a panic, and `RUST_MIN_STACK` |
+| Does it handle signals? | No |
+
+**What can still end the process:**
+
+- **No memory left.** The library of Rust calls `abort` then, and nothing can catch that. iOS ends an app even earlier, when it has used its share. Long runs need less with `signals`, `discard` or `raw_path`.
+- **A panic while another panic is handled**, or in a build with `panic = "abort"`. We know of no such case.
+- **A stack overflow.** Everything that can nest has a limit, and what lies deeper is an error. The deepest netlists, expressions and models that we could think of need less than 1 MiB in a release build, and 4.2 MiB in a debug build.
+
+**Threads.** `ohmic_limit_threads(2)` lets at most two threads calculate for each call in the whole program, whatever `jobs` says; `0` takes the limit away. Results do not depend on it. One more
+thread waits for them, and so does the one that called. Calls at the same time have their threads each, so a program that wants two threads in all makes one call after the other. With a limit, all threads end with their call or a moment after it.
+Without one, those for layouts and for live analyses of large circuits stay and sleep. Starting the thread of a call takes about 20 µs (Linux, with 8 MiB of stack as with 512 KiB).
+
+**Machine code.** iOS refuses programs that make some, so this promise must stay true. It would end if the library got a compiler for models, loaded `.osdi` files, or calculated on a GPU, whose
+driver compiles shaders. The [program](../guide/command-line.md) can use a GPU, and the library does not have that part. A test fails if such a crate becomes a part of it, and another looks for the functions of the system that this would
+need.
+
 ## Versions
 
 The interface may change with every version until 1.0. `ohmic_abi_version()` has a number that changes when a compiled program cannot use the library any more. Compare it with
@@ -819,7 +919,7 @@ The limits are those of the command line. They catch mistakes and do not protect
 
 - A netlist has at most 5,000,000 statements, 5,000,000 elements, 2,000,000 instances of subcircuits and 100,000 includes. A file has at most 256 MiB, and a sweep at most
   1,000,000 points.
-- Neither the time nor the memory of a simulation is limited. If the memory runs out, the program ends.
+- Neither the time nor the memory of a simulation is limited. If the memory runs out, [the program ends](#in-a-program-that-owns-the-process).
 - Names of files can have variables of the environment, such as `$PDK_ROOT`. For `pre_osdi` and `.osdi` the library reads the [Verilog-A source](../guide/verilog-a.md#compiled-models) of the model. It does not tell which file that was, as the command line does.
 - A netlist can read any file that your program may read, with `.include`, `.lib` and `.hdl`. This is the default of all interfaces, and cannot be changed here. It cannot write files or start
   programs: only `raw_path` writes a file, and that is yours.
@@ -835,5 +935,5 @@ A library that you pass on contains models from others, whose [notices](https://
 - Rows of a sweep while they are computed, and the GPU. The [program](../guide/command-line.md) has them.
 - What models write with `$strobe` during `verify`, `optimize`, `rank` and `faults`.
 - A stop in the middle of finding devices or of comparing, and the places of the devices in a layout.
-- Compiled packages, a test on Windows, and one of the static library on macOS.
+- Compiled packages, and a test on Windows or on an iPad.
 - A library in place of `libngspice`. The functions here have other names and another order of calls, so KiCad and other programs made for ngspice cannot use it.

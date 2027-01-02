@@ -237,6 +237,16 @@ capi:
 capi-test:
     OHMIC_REQUIRE_CC=1 cargo test --locked -p ohmic-capi --no-fail-fast
 
+# Make target/apple/Ohmic.xcframework for macOS and iOS, which needs Xcode, or print the commands with `--dry-run`.
+[group('capi')]
+xcframework *args:
+    tools/xcframework.sh {{ args }}
+
+# Test what `just xcframework` has made: on macOS, and in a simulator of iOS that is made for it and deleted again.
+[group('capi')]
+xcframework-test *args:
+    python3 tools/test_apple.py {{ args }}
+
 # Check the format of the Go package, and look for mistakes.
 [group('go')]
 go-lint: capi
@@ -269,6 +279,7 @@ package:
 [group('test')]
 test-tools:
     python3 tools/test_compare_openroad.py
+    python3 tools/test_test_apple.py
 
 # Everything CI runs, in the order that fails fastest.
 [group('quality')]
