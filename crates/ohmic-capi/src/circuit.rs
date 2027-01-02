@@ -7,6 +7,7 @@ use ohmic_base::CancelToken;
 use ohmic_session::{Dialect, LoadContext, Loaded, Session, Variation, decode};
 
 use crate::failure::{Failure, Outcome, Status};
+use crate::inputs::Inputs;
 use crate::messages::{Message, Messages, netlist_error};
 use crate::request::{self, Analyses};
 use crate::texts::Texts;
@@ -24,7 +25,7 @@ pub(crate) struct Circuit {
     /// Everything said about the netlist so far.
     pub(crate) found: Arc<Vec<Message>>,
     /// The files that it was read from.
-    pub(crate) files: Arc<Vec<PathBuf>>,
+    pub(crate) files: Arc<Inputs>,
     pub(crate) texts: Texts,
     /// The values of all `.param` statements, by name.
     pub(crate) parameters: Vec<(String, f64)>,
@@ -64,7 +65,9 @@ fn try_load(source: Source, loading: Loading) -> Outcome<Made> {
     let dialect = loading.dialect.as_deref().map(str::parse::<Dialect>).transpose();
     let dialect = dialect.map_err(Failure::argument)?;
     let cancel = CancelToken::default();
+    let files = Arc::new(Inputs::default());
     let context = LoadContext {
+        files: Arc::clone(&files) as _,
         dialect,
         cancel: cancel.clone(),
         shows_statistics: false,
@@ -82,16 +85,18 @@ fn try_load(source: Source, loading: Loading) -> Outcome<Made> {
                 (file, decode(bytes))
             }
         };
+        files.add(&path);
         Ok(Session::parse_in(path, text, &given, context))
     };
     let (session, loaded) = loading.watch.run(&cancel, work)?;
-    Ok(accepted(session, &loaded, &[], &cancel))
+    Ok(accepted(session, &loaded, &files, &[], &cancel))
 }
 
 /// The circuit, unless there are errors. Warnings with one of the codes in `quiet` are left out.
 fn accepted(
     session: Option<Session>,
     loaded: &Loaded,
+    files: &Arc<Inputs>,
     quiet: &[&str],
     cancel: &CancelToken,
 ) -> Made {
@@ -102,8 +107,7 @@ fn accepted(
     let circuit = match session {
         _ if cancel.check().is_err() => Err(Failure::stopped()),
         Some(session) if !found.iter().any(Message::is_error) => {
-            let files = loaded.sources.iter().map(|source| source.path.clone()).collect();
-            Ok(Circuit::new(session, Arc::new(found.clone()), Arc::new(files)))
+            Ok(Circuit::new(session, Arc::new(found.clone()), Arc::clone(files)))
         }
         _ => Err(netlist_error(&found)),
     };
@@ -111,7 +115,7 @@ fn accepted(
 }
 
 impl Circuit {
-    fn new(session: Session, found: Arc<Vec<Message>>, files: Arc<Vec<PathBuf>>) -> Self {
+    fn new(session: Session, found: Arc<Vec<Message>>, files: Arc<Inputs>) -> Self {
         let deck = session.deck();
         let values = deck.parameters.iter().map(|(name, value)| (name.clone(), *value));
         let mut parameters: Vec<(String, f64)> = values.collect();
@@ -193,7 +197,7 @@ impl Circuit {
             session => session.ok(),
         };
         let quiet = if statements.is_some() { &WANTS_ANALYSIS[..] } else { &[] };
-        Ok(accepted(session, &loaded, quiet, &cancel))
+        Ok(accepted(session, &loaded, &self.files, quiet, &cancel))
     }
 
     /// What to run: a session, the names of its analyses, where none means all, and what is new to

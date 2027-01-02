@@ -240,9 +240,7 @@ impl Circuit {
         path: &Path,
         encoding: RawEncoding,
     ) -> Outcome<RawWriter<std::io::BufWriter<std::fs::File>>> {
-        let real = path.canonicalize().ok();
-        let is_same = |file: &PathBuf| real.is_some() && file.canonicalize().ok() == real;
-        if self.files.iter().any(is_same) {
+        if self.files.has(path) {
             let message =
                 format!("writing `{}` would destroy a file that was read", path.display());
             return Err(Failure::argument(message));

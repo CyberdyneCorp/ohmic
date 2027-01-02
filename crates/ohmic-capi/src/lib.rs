@@ -19,6 +19,8 @@ mod failure;
 #[deny(unsafe_code)]
 mod handles;
 #[deny(unsafe_code)]
+mod inputs;
+#[deny(unsafe_code)]
 mod layouts;
 #[deny(unsafe_code)]
 mod live;

@@ -247,6 +247,36 @@ fn a_raw_file_never_takes_the_place_of_the_netlist() {
 }
 
 #[test]
+fn a_raw_file_never_takes_the_place_of_a_model_or_its_data() {
+    let model = "`include \"rows-own.inc\"\nmodule part(a, b); inout a, b; electrical a, b;\n\
+                 analog I(a, b) <+ V(a, b) / `OHMS;\nendmodule\n";
+    let memory = "module rom(output reg q); reg m [0:1];\n\
+                  initial begin $readmemh(\"rows-own.hex\", m); q = m[0]; end\nendmodule\n";
+    let netlist = "Files\n.hdl \"rows-own.va\"\n.hdl \"rows-own.v\"\n.model mine part\nV1 a 0 5\n\
+                   N1 a 0 mine\nN2 q rom\nR1 q 0 1k\n.op\n";
+    let inputs = [
+        ("rows-own.va", model),
+        ("rows-own.inc", "`include \"disciplines.vams\"\n`define OHMS 1000\n"),
+        ("rows-own.v", memory),
+        ("rows-own.hex", "1\n0\n"),
+    ];
+    let paths = inputs.map(|(name, content)| (written(name, content), content));
+    let file = c_text(&written("rows-models.cir", netlist));
+    let mut circuit = null_mut();
+    let place = &raw mut circuit;
+    let status = c!(ohmic_circuit_from_file(file.as_ptr(), null(), place, null_mut()));
+    assert_eq!(status, OK, "{}", error());
+    for (path, content) in paths {
+        let raw = c_text(&path);
+        let rows = OhmicRowsOptions { raw_path: raw.as_ptr(), ..zeroed!(OhmicRowsOptions) };
+        assert_eq!(run_rows(circuit, &run_options(), &rows), (ARGUMENT, null_mut()), "{path}");
+        assert!(error().contains("would destroy a file"), "{}", error());
+        assert_eq!(std::fs::read_to_string(path).unwrap(), content);
+    }
+    ohmic_circuit_free(circuit);
+}
+
+#[test]
 fn rows_of_several_points_are_refused() {
     let circuit = load("Load\n.param r=1k\nV1 a 0 5\nR1 a 0 {r}\n.op\n.step param r 1 3 1\n");
     let rows = zeroed!(OhmicRowsOptions);
