@@ -987,6 +987,16 @@ fn files_written_during_the_run_are_those_of_whole_tables() {
     }
 }
 
+/// The currents at the ends of a line have names of their own, which `.save` and `.print` take.
+#[test]
+fn currents_inside_of_an_element_can_be_chosen() {
+    let deck = "t\nV1 a 0 1\nT1 a 0 b 0 z0=50 td=1n\nR1 b 0 50\n.op\n.save i(t1#i1)\n.end\n";
+    let ran = with_deck(&["run", "-", "--strict", "-f", "csv"], deck);
+    assert_eq!((ran.code, ran.stdout.as_str()), (0, "i(t1#i1)\n0.02\n"), "{}", ran.stderr);
+    let ran = with_deck(&["run", "-"], &deck.replace("#i1", "#i3"));
+    assert!(ran.stderr.contains("no analysis has the saved variable `i(t1#i3)`"), "{}", ran.stderr);
+}
+
 /// A long run may not gather its values: they are in the file while it goes on.
 #[cfg(unix)]
 #[test]

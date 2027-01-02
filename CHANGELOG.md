@@ -54,6 +54,7 @@ Programs in C that were compiled with 0.5.0 run without a change, and `OHMIC_ABI
   somebody changed meanwhile came into the circuit, unlike in ngspice; `source` reads them again.
 - `ohmic compare-lib` did not notice that the outputs `Q` and `QN` of a flip-flop or latch are exchanged.
 - `save v(nonode)` in a script gives a warning at its end if no analysis had such a node or result. It had no effect and no message.
+- `.save` and `.print` left out currents inside of an element, such as `i(t1#i1)` at the end of a transmission line, as if there were no such element. `save` in scripts took them but gave the same warning.
 
 ### Validation
 
