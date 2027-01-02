@@ -19,6 +19,8 @@ crate-type = ["lib", "cdylib", "staticlib"]
 ohmic-base.workspace = true
 ohmic-circuit.workspace = true
 ohmic-device.workspace = true
+ohmic-lvs.workspace = true
+ohmic-report.workspace = true
 ohmic-results.workspace = true
 ohmic-session.workspace = true
 

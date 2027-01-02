@@ -1189,6 +1189,8 @@ dependencies = [
  "ohmic-base",
  "ohmic-circuit",
  "ohmic-device",
+ "ohmic-lvs",
+ "ohmic-report",
  "ohmic-results",
  "ohmic-session",
 ]

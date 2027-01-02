@@ -5,7 +5,8 @@ use std::ptr::null;
 
 use ohmic_base::Severity;
 
-use crate::failure::{Outcome, guard_or};
+use crate::border::Out;
+use crate::failure::{Failure, Outcome, guard, guard_or};
 use crate::handles::{OhmicMessages, find, free};
 use crate::messages::Message;
 
@@ -105,6 +106,33 @@ pub extern "C" fn ohmic_messages_help(
     index: usize,
 ) -> *const c_char {
     text(messages, index, |message| message.help.clone().unwrap_or_default())
+}
+
+/// The place in a layout, in micrometres.
+///
+/// # Safety
+///
+/// `x` and `y` must be null or room for a number.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn ohmic_messages_position(
+    messages: *const OhmicMessages,
+    index: usize,
+    x: *mut f64,
+    y: *mut f64,
+) -> i32 {
+    guard(|| {
+        // SAFETY: as promised for `x`.
+        let mut x = unsafe { Out::new(x, "the place for x") }?;
+        // SAFETY: as promised for `y`.
+        let mut y = unsafe { Out::new(y, "the place for y") }?;
+        let position = find(messages)?.at(index)?.position;
+        let position = position.ok_or_else(|| {
+            Failure::not_found(format!("message {index} names no place in a layout"))
+        })?;
+        x.set(position[0]);
+        y.set(position[1]);
+        Ok(())
+    })
 }
 
 /// The whole message with its place, as compilers write it.

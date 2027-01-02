@@ -2,6 +2,8 @@
 
 The interface for C and C++ of [Ohmic](https://github.com/CyberdyneCorp/ohmic), a circuit simulator that reads SPICE netlists.
 
+It runs analyses and sweeps, passes rows on while they are computed, checks specifications, and compares layouts with their schematics.
+
 `cargo build --release -p ohmic-capi` in a copy of the repository makes a shared and a static library. The headers are `include/ohmic.h` for C99 and
 `include/ohmic.hpp` for C++20. The [guide](https://cyberdynecorp.github.io/ohmic/docs/library/c/) has complete programs, and shows how CMake, pkg-config or a plain
 compiler finds the library. The [design](DESIGN.md) says who owns what, and why the `unsafe` code of this crate is sound.

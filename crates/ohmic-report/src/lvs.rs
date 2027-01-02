@@ -84,7 +84,7 @@ pub fn compared(job: &Job, watch: &mut Watch<'_>) -> Result<Compared, Refusal> {
         let found = parsed.diagnostics();
         watch.tell_all(subject, found.iter().chain(more), parsed.files());
     }
-    (watch.progress)(1.0);
+    watch.step(1.0)?;
     Ok(Compared { report, extracted })
 }
 

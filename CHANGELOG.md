@@ -3,6 +3,25 @@
 Versions follow [semantic versioning](https://semver.org). Before 1.0 a change of the second number, as from 0.1 to 0.2, may break programs that use
 the crates. All crates have the same version.
 
+## Unreleased
+
+### Added
+
+- The [interface for C and C++](docs/library/c.md) checks specifications (`verify`), searches for values (`optimize`), and has `rank` and `faults`. The results are structs, with the document of `--json` beside them.
+- `ohmic_compare` compares a layout in GDSII or OASIS, or a netlist, with its schematic, from files or from memory, as `ohmic lvs` does. `ohmic_extract` gives the circuit of a layout.
+- `ohmic_circuit_run_rows` passes rows on to a function of the program while they are computed. The function can stop the run, which keeps the rows so far. The rows can also go straight to a raw file, without staying in memory.
+- The crate `ohmic-report` has what the command line and the interface for C share.
+
+Programs in C that were compiled with 0.5.0 run without a change, and `OHMIC_ABI_VERSION` is still 1.
+
+### Changed
+
+- `ohmic lvs` also says that nothing was compared after errors in a file with rules.
+
+### Known limits
+
+- From C, a stop does not interrupt the search for the devices of a layout or its comparison. It takes effect before the next step.
+
 ## 0.5.0
 
 Two questions about the parts of a circuit: which one matters most, and what if one fails? It is still an early version: check results that matter with a second simulator or a measurement. Ohmic has not been

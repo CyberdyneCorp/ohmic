@@ -9,7 +9,9 @@
 
 pub(crate) mod circuit;
 pub(crate) mod general;
+pub(crate) mod layouts;
 pub(crate) mod live;
 pub(crate) mod messages;
 pub(crate) mod results;
+pub(crate) mod specifications;
 pub(crate) mod tables;

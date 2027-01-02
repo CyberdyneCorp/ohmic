@@ -1,9 +1,9 @@
 //! Calculations on a thread of their own, while the thread of the caller looks for reasons to stop.
 
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::mpsc::{self, RecvTimeoutError, SyncSender};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use ohmic_base::CancelToken;
 use ohmic_results::Progress;
@@ -15,6 +15,9 @@ use crate::failure::{Failure, Outcome, Status, caught};
 /// How often the thread of the caller looks.
 const PERIOD: Duration = Duration::from_millis(50);
 
+/// Things that wait for the thread of the caller. The work waits if there are more.
+const WAITING: usize = 2;
+
 /// What the main thread of a program has on Linux. Other threads often get less, and netlists nest.
 const STACK_BYTES: usize = 8 << 20;
 
@@ -25,22 +28,44 @@ pub(crate) fn run<T: Send>(
     mut look: impl FnMut() -> bool,
     work: impl FnOnce() -> Outcome<T> + Send,
 ) -> Outcome<T> {
-    let (running, ended) = mpsc::channel::<()>();
+    run_fed(cancel, |_: Option<()>| look(), |_running| work())
+}
+
+/// The same for work that sends something to this thread meanwhile, which `look` gets at once. Without
+/// anything new it gets `None` every now and then. After a stop nobody looks any more, but the work can
+/// still send.
+fn run_fed<T: Send, N: Send>(
+    cancel: &CancelToken,
+    mut look: impl FnMut(Option<N>) -> bool,
+    work: impl FnOnce(SyncSender<N>) -> Outcome<T> + Send,
+) -> Outcome<T> {
+    let (sender, news) = mpsc::sync_channel::<N>(WAITING);
     thread::scope(|scope| {
         let builder = thread::Builder::new().name("ohmic".to_owned()).stack_size(STACK_BYTES);
-        let worker = builder.spawn_scoped(scope, move || {
-            // Dropped at the end, which ends the waiting below.
-            let _running = running;
-            caught(work)
-        });
+        // The sender is dropped at the end, which ends the waiting below.
+        let worker = builder.spawn_scoped(scope, move || caught(|| work(sender)));
         let worker = worker.map_err(|error| {
             Failure::new(Status::Internal, format!("cannot start a thread: {error}"))
         })?;
-        let mut is_stopped = false;
-        while ended.recv_timeout(PERIOD) == Err(RecvTimeoutError::Timeout) {
-            if !is_stopped && look() {
-                cancel.cancel();
-                is_stopped = true;
+        let (mut is_stopped, mut looked) = (false, Instant::now());
+        loop {
+            let new = news.recv_timeout(PERIOD.saturating_sub(looked.elapsed()));
+            if matches!(new, Err(RecvTimeoutError::Disconnected)) {
+                break;
+            }
+            let mut look = |news| {
+                if !is_stopped && look(news) {
+                    cancel.cancel();
+                    is_stopped = true;
+                }
+            };
+            if let Ok(news) = new {
+                look(Some(news));
+            }
+            // Also if there is always something new.
+            if looked.elapsed() >= PERIOD {
+                look(None);
+                looked = Instant::now();
             }
         }
         // `caught` has the panics of the work already.
@@ -83,14 +108,38 @@ impl Watch {
         meter: &Meter,
         work: impl FnOnce() -> Outcome<T> + Send,
     ) -> Outcome<T> {
+        self.run_told(cancel, || meter.fraction(), work)
+    }
+
+    /// The same for work whose progress is `done`, from 0 to 1.
+    pub(crate) fn run_told<T: Send>(
+        &self,
+        cancel: &CancelToken,
+        done: impl Fn() -> f64,
+        work: impl FnOnce() -> Outcome<T> + Send,
+    ) -> Outcome<T> {
+        self.run_rows(cancel, done, |_: ()| false, |_running| work())
+    }
+
+    /// The same for work that also has news for `tell`, which can stop it as well.
+    pub(crate) fn run_rows<T: Send, N: Send>(
+        &self,
+        cancel: &CancelToken,
+        done: impl Fn() -> f64,
+        mut tell: impl FnMut(N) -> bool,
+        work: impl FnOnce(SyncSender<N>) -> Outcome<T> + Send,
+    ) -> Outcome<T> {
         self.check()?;
         let mut told = 0.0;
-        let look = || {
+        let look = |news| {
+            if let Some(news) = news {
+                return self.is_stopped() || tell(news);
+            }
             // The two parts of the fraction are not read at once.
-            told = meter.fraction().max(told);
+            told = done().max(told);
             self.is_stopped() || self.teller.is_some_and(|teller| teller.tell(told))
         };
-        let result = run(cancel, look, work)?;
+        let result = run_fed(cancel, look, work)?;
         if let Some(teller) = self.teller
             && cancel.check().is_ok()
         {
@@ -124,7 +173,7 @@ impl Meter {
     }
 
     /// The part that is done, from 0 to 1.
-    fn fraction(&self) -> f64 {
+    pub(crate) fn fraction(&self) -> f64 {
         let whole = |done: f64, all: usize| (done / all.max(1) as f64).min(1.0);
         if self.points != 1 {
             return whole(self.finished.load(Ordering::Relaxed) as f64, self.points);
@@ -173,6 +222,22 @@ mod tests {
             Ok(3)
         };
         assert_eq!(run(&cancel, || true, work), Ok(3));
+    }
+
+    #[test]
+    fn news_come_in_order_and_do_not_hold_up_a_stop() {
+        let send = |sender: SyncSender<usize>| {
+            (0..100).for_each(|number| sender.send(number).unwrap());
+            Ok(())
+        };
+        let mut got = Vec::new();
+        let look = |news: Option<usize>| {
+            got.extend(news);
+            got.len() == 10
+        };
+        let cancel = CancelToken::default();
+        assert_eq!(run_fed(&cancel, look, send), Ok(()));
+        assert!(got.iter().copied().eq(0..10) && cancel.check().is_err());
     }
 
     #[test]

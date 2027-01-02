@@ -35,6 +35,7 @@ Simulations are many times slower in a debug build. Use `cargo run --release` fo
 | [Characterize logic cells](../guide/characterization.md), read, write and compare Liberty files | `ohmic-liberty` |
 | Put the [HTTP server](../guide/server.md) into your program | `ohmic-server` |
 | Use Ohmic from a program in [C or C++](c.md) | `ohmic-capi`, which has no interface for Rust |
+| Write the JSON documents of the program, or compare a layout in its steps | `ohmic-report` |
 | Compile [Verilog-A](../guide/verilog-a.md) without a netlist | `ohmic-veriloga` |
 | Compile and run [digital Verilog](../guide/verilog.md) without a netlist | `ohmic-verilog` |
 

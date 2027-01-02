@@ -122,6 +122,12 @@ fn null_can_be_freed() {
     ohmic_messages_free(null_mut());
     ohmic_live_free(null_mut());
     ohmic_stop_free(null_mut());
+    ohmic_specification_free(null_mut());
+    ohmic_verification_free(null_mut());
+    ohmic_ranking_free(null_mut());
+    ohmic_fault_report_free(null_mut());
+    ohmic_comparison_free(null_mut());
+    ohmic_extraction_free(null_mut());
     assert_eq!(error(), "`x` is not a number", "freeing null is no error");
 }
 
@@ -269,5 +275,98 @@ fn texts_and_options_that_are_wrong() {
     assert!(error().starts_with("<analyses>:1:"), "{}", error());
     let (status, _) = run_with(circuit, Some("ac"), None);
     assert_eq!((status, &*error()), (ARGUMENT, "the netlist has no `.ac` analysis"));
+    ohmic_circuit_free(circuit);
+}
+
+/// Calls every function of a specification with this one, and checks that it refuses.
+fn refuses_specification(specification: *mut OhmicSpecification, reason: &str) {
+    let refused = |status: i32| assert_eq!((status, &*error()), (ARGUMENT, reason));
+    assert!(ohmic_specification_data_of(specification).is_null());
+    refused(ohmic_error_status());
+    let (mut verification, mut ranking, mut report) = (null_mut(), null_mut(), null_mut());
+    let place = &raw mut verification;
+    refused(c!(ohmic_specification_verify(specification, null(), place)));
+    refused(c!(ohmic_specification_optimize(specification, null(), place)));
+    refused(c!(ohmic_specification_rank(specification, null(), &raw mut ranking)));
+    refused(c!(ohmic_specification_faults(specification, null(), &raw mut report)));
+    assert!(verification.is_null() && ranking.is_null() && report.is_null());
+}
+
+#[test]
+fn a_specification_that_is_none() {
+    refuses_specification(null_mut(), "the specification is null");
+    let reason = "the specification was freed, or never was one";
+    refuses_specification(without_provenance_mut(12345), reason);
+    written("misuse.cir", LOAD);
+    let path = c_text(&written("misuse.spec", ".netlist misuse.cir\n.limit level min=4\n"));
+    let mut made = null_mut();
+    let place = &raw mut made;
+    let status = c!(ohmic_specification_from_file(path.as_ptr(), null(), place, null_mut()));
+    assert_eq!(status, OK, "{}", error());
+    let nothing = c!(ohmic_specification_verify(made, null(), null_mut()));
+    assert_eq!((nothing, &*error()), (ARGUMENT, "the place for the verification is null"));
+    ohmic_specification_free(made);
+    refuses_specification(made, reason);
+}
+
+#[test]
+fn records_of_nothing() {
+    macro_rules! refuses {
+        ($($function:ident, $kind:literal;)*) => {$(
+            assert!($function(null()).is_null());
+            assert_eq!(error(), concat!("the ", $kind, " is null"));
+        )*};
+    }
+    refuses! {
+        ohmic_verification_data_of, "verification";
+        ohmic_verification_messages, "verification";
+        ohmic_ranking_data_of, "ranking";
+        ohmic_ranking_messages, "ranking";
+        ohmic_fault_report_data_of, "fault report";
+        ohmic_fault_report_messages, "fault report";
+        ohmic_comparison_data_of, "comparison";
+        ohmic_comparison_messages, "comparison";
+        ohmic_extraction_data_of, "extraction";
+        ohmic_extraction_messages, "extraction";
+    }
+}
+
+/// A program that was compiled with a smaller or a larger struct, or that forgot its size.
+#[test]
+fn every_struct_of_options_has_its_size() {
+    let refused = |size: usize, status: i32, name: &str| {
+        let reason = if size < 1000 { "set it to sizeof(" } else { "the header is newer" };
+        assert_eq!(status, ARGUMENT, "{name}");
+        assert!(error().contains(name) && error().contains(reason), "{}", error());
+    };
+    let circuit = load(LOAD);
+    let mut results = null_mut();
+    for size in [0, 8, 1000] {
+        let rows = OhmicRowsOptions { size, ..zeroed!(OhmicRowsOptions) };
+        let (rows, place) = (&raw const rows, &raw mut results);
+        let status = c!(ohmic_circuit_run_rows(circuit, null(), null(), rows, place));
+        refused(size, status, "ohmic_rows_options");
+
+        let options = OhmicSpecificationOptions { size, ..zeroed!(OhmicSpecificationOptions) };
+        let (options, mut made) = (&raw const options, null_mut());
+        let text = c".title x\n".as_ptr();
+        let status = c!(ohmic_specification_from_text(text, options, &raw mut made, null_mut()));
+        refused(size, status, "ohmic_specification_options");
+
+        let input = OhmicInput { size, path: c"x.gds".as_ptr(), ..zeroed!(OhmicInput) };
+        let (input, mut made) = (&raw const input, null_mut());
+        let status = c!(ohmic_compare(input, input, null(), &raw mut made, null_mut()));
+        refused(size, status, "ohmic_input");
+
+        let input = OhmicInput { path: c"x.gds".as_ptr(), ..zeroed!(OhmicInput) };
+        let options = OhmicLayoutOptions { size, ..zeroed!(OhmicLayoutOptions) };
+        let (input, options) = (&raw const input, &raw const options);
+        let mut made = null_mut();
+        let status = c!(ohmic_extract(input, options, &raw mut made, null_mut()));
+        refused(size, status, "ohmic_layout_options");
+    }
+    let mut made = null_mut();
+    let status = c!(ohmic_compare(null(), null(), null(), &raw mut made, null_mut()));
+    assert_eq!((status, &*error()), (ARGUMENT, "the layout is null"));
     ohmic_circuit_free(circuit);
 }

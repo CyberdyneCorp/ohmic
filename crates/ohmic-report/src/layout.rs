@@ -191,7 +191,7 @@ pub fn extracted(
     let bytes = layout.unpacked()?;
     let rules = process.rules(watch)?;
     let found = circuit(layout, &bytes, cell, (process, &rules), watch)?;
-    (watch.progress)(1.0);
+    watch.step(1.0)?;
     Ok(found)
 }
 

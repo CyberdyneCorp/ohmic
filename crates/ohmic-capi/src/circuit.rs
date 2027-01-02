@@ -23,6 +23,8 @@ pub(crate) struct Circuit {
     pub(crate) session: Arc<Session>,
     /// Everything said about the netlist so far.
     pub(crate) found: Arc<Vec<Message>>,
+    /// The files that it was read from.
+    pub(crate) files: Arc<Vec<PathBuf>>,
     pub(crate) texts: Texts,
     /// The values of all `.param` statements, by name.
     pub(crate) parameters: Vec<(String, f64)>,
@@ -100,7 +102,8 @@ fn accepted(
     let circuit = match session {
         _ if cancel.check().is_err() => Err(Failure::stopped()),
         Some(session) if !found.iter().any(Message::is_error) => {
-            Ok(Circuit::new(session, Arc::new(found.clone())))
+            let files = loaded.sources.iter().map(|source| source.path.clone()).collect();
+            Ok(Circuit::new(session, Arc::new(found.clone()), Arc::new(files)))
         }
         _ => Err(netlist_error(&found)),
     };
@@ -108,13 +111,20 @@ fn accepted(
 }
 
 impl Circuit {
-    fn new(session: Session, found: Arc<Vec<Message>>) -> Self {
+    fn new(session: Session, found: Arc<Vec<Message>>, files: Arc<Vec<PathBuf>>) -> Self {
         let deck = session.deck();
         let values = deck.parameters.iter().map(|(name, value)| (name.clone(), *value));
         let mut parameters: Vec<(String, f64)> = values.collect();
         parameters.sort_by(|a, b| a.0.cmp(&b.0));
         let analyses = session.analysis_names();
-        Self { found, texts: Texts::default(), parameters, analyses, session: Arc::new(session) }
+        Self {
+            found,
+            files,
+            texts: Texts::default(),
+            parameters,
+            analyses,
+            session: Arc::new(session),
+        }
     }
 
     /// This circuit with other values.
@@ -168,7 +178,7 @@ impl Circuit {
         };
         if values.parameters.is_empty() && statements.is_none() {
             let session = watch.run(&cancel, || Ok(alter(Session::clone(session))?))?;
-            let circuit = Self::new(session, Arc::clone(&self.found));
+            let circuit = Self::new(session, Arc::clone(&self.found), Arc::clone(&self.files));
             return Ok((Ok(circuit), Messages::new(self.found.to_vec())));
         }
         let (session, loaded) = watch.run(&cancel, || {

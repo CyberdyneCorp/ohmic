@@ -34,6 +34,10 @@ fn header() -> String {
 /// `const char *name` as its type `const char *` and the name.
 fn declaration(text: &str) -> (String, String) {
     let text = text.trim();
+    if let Some(array) = text.strip_suffix("[2]") {
+        let (name, element) = declaration(array);
+        return (name, format!("{element} [2]"));
+    }
     let start = text.rfind(|c: char| !(c.is_alphanumeric() || c == '_')).unwrap() + 1;
     (text[start..].to_owned(), spaced(&text[..start]))
 }
@@ -71,14 +75,19 @@ fn c_type(rust: &str) -> String {
             });
         }
     }
+    if let Some(element) = rust.strip_prefix('[').and_then(|rust| rust.strip_suffix("; 2]")) {
+        return format!("{} [2]", c_type(element));
+    }
     match rust {
         "c_char" => "char",
         "c_void" => "void",
         "f64" => "double",
         "i32" => "int32_t",
         "u32" => "uint32_t",
+        "u64" => "uint64_t",
         "usize" => "size_t",
         "Option<OhmicProgressFn>" => "ohmic_progress_fn",
+        "Option<OhmicRowsFn>" => "ohmic_rows_fn",
         handle => return snake(handle),
     }
     .to_owned()
@@ -101,14 +110,26 @@ fn members(text: &str, separator: char) -> Vec<(String, String)> {
     let parts = text.split(separator).map(str::trim).filter(|part| !part.is_empty());
     let member = |part: &str| {
         let (name, kind) = part.split_once(':').unwrap();
-        (name.trim_start_matches("pub ").trim().to_owned(), c_type(kind))
+        // `yield` is a word of Rust.
+        let name = name.trim_start_matches("pub ").trim().trim_end_matches('_');
+        (name.to_owned(), c_type(kind))
     };
     parts.map(member).collect()
 }
 
 fn exported_functions() -> Functions {
     let mut found = Functions::new();
-    for file in ["circuit", "general", "live", "messages", "results", "tables"] {
+    let files = [
+        "circuit",
+        "general",
+        "layouts",
+        "live",
+        "messages",
+        "results",
+        "specifications",
+        "tables",
+    ];
+    for file in files {
         let source = read(&format!("src/exports/{file}.rs"));
         let exported = source.split("#[unsafe(no_mangle)]\n").skip(1);
         for text in exported {
@@ -143,7 +164,7 @@ fn the_header_has_every_function_with_its_arguments() {
         }
     }
     let header = header_functions();
-    assert!(exported.len() > 70, "{} functions", exported.len());
+    assert!(exported.len() > 100, "{} functions", exported.len());
     let names = |functions: &Functions| functions.keys().cloned().collect::<Vec<_>>();
     assert_eq!(names(&header), names(&exported));
     for (name, function) in &exported {
@@ -167,7 +188,7 @@ fn structs_have_the_same_members() {
         in_header.insert(name.to_owned(), parts.map(declaration).collect());
     }
 
-    let source = read("src/border.rs");
+    let source = read("src/border.rs") + &read("src/records.rs");
     let mut in_rust = Structs::new();
     for text in source.split("#[repr(C)]\npub struct ").skip(1) {
         let (name, rest) = text.split_once(" {").unwrap();
@@ -175,7 +196,7 @@ fn structs_have_the_same_members() {
         let lines = body.lines().filter(|line| !line.trim_start().starts_with("///"));
         in_rust.insert(snake(name), members(&lines.collect::<String>(), ','));
     }
-    assert_eq!(in_rust.len(), 5);
+    assert_eq!(in_rust.len(), 42);
     assert_eq!(in_header, in_rust);
 }
 
@@ -216,6 +237,18 @@ fn constants_have_the_same_numbers() {
     let mut expected = rust_constants("src/failure.rs", "Status", "");
     assert_eq!(expected.len(), 9);
     expected.extend(rust_constants("src/messages.rs", "About", "ABOUT_"));
+    for (name, prefix) in [
+        ("Judgement", ""),
+        ("Early", ""),
+        ("SearchEnd", "SEARCH_"),
+        ("Basis", "FROM_"),
+        ("Kind", "EFFECT_"),
+        ("Does", "FAULT_"),
+        ("Same", ""),
+    ] {
+        expected.extend(rust_constants("src/trees.rs", name, prefix));
+    }
+    expected.extend(rust_constants("src/rows.rs", "Event", "ROWS_"));
     expected.extend([("WARNING".to_owned(), 1), ("ERROR".to_owned(), 2)]);
     assert_eq!(header_constants(), expected.into_iter().collect());
 }
@@ -241,11 +274,31 @@ fn versions_agree() {
 
 #[test]
 fn every_function_has_a_test() {
-    let tests = ["common/mod", "interface", "misuse", "threads"];
+    let tests =
+        ["common/mod", "interface", "layouts", "misuse", "rows", "specifications", "threads"];
     let tests: String = tests.iter().map(|file| read(&format!("tests/{file}.rs"))).collect();
     let header = read("include/ohmic.hpp");
     for name in header_functions().keys().filter(|name| *name != "ohmic_abi_version") {
         assert!(tests.contains(&format!("{name}(")), "no test calls {name}");
         assert!(header.contains(name.as_str()), "ohmic.hpp does not use {name}");
+    }
+}
+
+/// `THIRD-PARTY.md` has to name every crate of others that the library contains.
+#[test]
+fn every_linked_crate_is_listed_with_its_licence() {
+    let mut command = std::process::Command::new(env!("CARGO"));
+    command.args(["tree", "--offline", "--locked", "--package", "ohmic-capi", "--prefix", "none"]);
+    command.args(["--edges", "normal,no-proc-macro", "--format", "{p}"]);
+    let ran = command.current_dir(env!("CARGO_MANIFEST_DIR")).output().unwrap();
+    assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stderr));
+    let linked = String::from_utf8(ran.stdout).unwrap();
+    let listed = read("THIRD-PARTY.md");
+    for name in linked.lines().filter_map(|line| line.split_whitespace().next()) {
+        let is_listed = name.starts_with("ohmic-") || listed.contains(&format!("`{name}`"));
+        assert!(is_listed, "add `{name}` to THIRD-PARTY.md");
+    }
+    for link in listed.split("](licenses/").skip(1) {
+        assert!(!read(&format!("licenses/{}", link.split_once(')').unwrap().0)).is_empty());
     }
 }

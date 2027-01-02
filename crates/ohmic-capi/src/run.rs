@@ -2,8 +2,9 @@
 
 use std::sync::Arc;
 
-use ohmic_base::{CancelToken, SimResult};
-use ohmic_session::{BatchSettings, PointOutcome, Save, Variation, select};
+use ohmic_base::{CancelToken, SimError, SimResult};
+use ohmic_device::AnalysisSpec;
+use ohmic_session::{BatchSettings, PointOutcome, Save, Session, Variation, select};
 
 use crate::circuit::{Chosen, Circuit};
 use crate::failure::{Failure, Outcome, Status};
@@ -23,6 +24,26 @@ pub(crate) struct Running {
     pub(crate) signals: Vec<String>,
     pub(crate) jobs: usize,
     pub(crate) watch: Watch,
+}
+
+impl Running {
+    /// The threads for so many points. Starting one for each core takes longer than many a simulation.
+    pub(crate) fn jobs(&self, points: usize, analyses: &[AnalysisSpec]) -> usize {
+        let is_parallel = analyses.iter().any(|spec| PARALLEL.contains(&spec.name()));
+        if points == 1 && !is_parallel { 1 } else { self.jobs }
+    }
+
+    /// The signals as the session takes them.
+    pub(crate) fn saves(&self) -> Vec<Save> {
+        let saves = self.signals.iter();
+        saves.map(|name| Save { analysis: None, signal: name.clone() }).collect()
+    }
+}
+
+/// The signals that were asked for, and those of them that no table has.
+pub(crate) struct Kept {
+    pub(crate) saves: Vec<Save>,
+    pub(crate) lost: Vec<Save>,
 }
 
 /// Results, and what went wrong with a part of them.
@@ -57,21 +78,16 @@ impl Circuit {
         session.check_request(&points, &names)?;
         session.retain_needed(&mut points, &names)?;
         let analyses = session.selected(&names)?;
-        let is_parallel = analyses.iter().any(|spec| PARALLEL.contains(&spec.name()));
         let cancel = CancelToken::default();
         let meter = Meter::new(points.len(), analyses.len());
         let settings = BatchSettings {
-            // Starting a thread for each core takes longer than many a simulation.
-            jobs: if points.len() == 1 && !is_parallel { 1 } else { running.jobs },
+            jobs: running.jobs(points.len(), &analyses),
             analyses: &names,
             observer: &meter,
             ..BatchSettings::new(&cancel)
         };
-        let saves = running.signals.iter();
-        let saves: Vec<_> =
-            saves.map(|name| Save { analysis: None, signal: name.clone() }).collect();
+        let saves = running.saves();
         let mut lost = saves.clone();
-        let mut notes = Notes::new(&self.found, found);
         let outcomes = running.watch.run_metered(&cancel, &meter, || {
             let mut outcomes = Vec::new();
             session.run_points(&points, &settings, |mut outcome| {
@@ -81,23 +97,35 @@ impl Circuit {
             })?;
             Ok(outcomes)
         })?;
-        outcomes.iter().for_each(|outcome| notes.add(outcome));
-        let failure = failure(&outcomes, &cancel);
-        if failure.is_none() {
-            let lost =
-                lost.iter().map(|save| format!("no result has the signal `{}`", save.signal));
-            notes.list.extend(lost.map(Message::of_result));
-        }
-        let point = |outcome: PointOutcome| {
-            // Values of devices need every unknown.
-            let origin = || Origin::new(Arc::clone(&session), outcome.variation.clone());
-            let origin = saves.is_empty().then(origin);
-            Point::new(outcome, origin)
-        };
-        let points = outcomes.into_iter().map(point).collect();
-        let messages = Arc::new(Messages::new(notes.list));
-        Ok((Results { points, messages, ..Results::default() }, failure))
+        Ok(finished((&self.found, found), &session, outcomes, Kept { saves, lost }, &cancel))
     }
+}
+
+/// Makes results of all points, with what there is to say: what was `known` of the netlist before, and
+/// what is new.
+pub(crate) fn finished(
+    (known, new): (&[Message], Vec<Message>),
+    session: &Arc<Session>,
+    outcomes: Vec<PointOutcome>,
+    Kept { saves, lost }: Kept,
+    cancel: &CancelToken,
+) -> Ran {
+    let mut notes = Notes::new(known, new);
+    outcomes.iter().for_each(|outcome| notes.add(outcome));
+    let failure = failure(&outcomes, cancel);
+    if failure.is_none() {
+        let lost = lost.iter().map(|save| format!("no result has the signal `{}`", save.signal));
+        notes.list.extend(lost.map(Message::of_result));
+    }
+    let point = |outcome: PointOutcome| {
+        // Values of devices need every unknown.
+        let origin = || Origin::new(Arc::clone(session), outcome.variation.clone());
+        let origin = saves.is_empty().then(origin);
+        Point::new(outcome, origin)
+    };
+    let points = outcomes.into_iter().map(point).collect();
+    let messages = Arc::new(Messages::new(notes.list));
+    (Results { points, messages, ..Results::default() }, failure)
 }
 
 /// Reduces the tables to the signals in `saves`, and takes those that exist out of `lost`.
@@ -132,5 +160,8 @@ fn failure(outcomes: &[PointOutcome], cancel: &CancelToken) -> Option<Failure> {
     let all = outcomes.len();
     let message =
         if all == 1 { message } else { format!("{message} ({count} of {all} points failed)") };
-    Some(Failure::new(Status::Simulation, message))
+    let error = analysis.and_then(|analysis| analysis.error.as_ref());
+    // Nothing but a file with results can fail in this way.
+    let is_file = matches!(error, Some(SimError::Io(_)));
+    Some(Failure::new(if is_file { Status::File } else { Status::Simulation }, message))
 }
