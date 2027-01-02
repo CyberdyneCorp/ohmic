@@ -78,7 +78,7 @@ Each statement starts with a dot, as in a [specification](specifications.md). Li
 | `.supply PIN=VOLTS ... [wells PIN=VOLTS ...]` | The supplies: one high and one low, and the wells if they have pins |
 | `.table slopes=... loads=... [constraints=...]` | The points of the tables, with rising values. `constraints` are the slopes for setup, hold and pulse widths; without it these are the first, the middle and the last slope |
 | `.thresholds [delay=50%] [slew=20%,80%] [derate=1]` | Where delays and slopes are measured. The values shown are the defaults |
-| `.waveform time=... level=...` | The shape of the input edges, instead of a straight ramp: times as multiples of the slope, and levels from 0 to 1 |
+| `.waveform time=... level=...` | The shape of the input edges, instead of a straight ramp: times as multiples of the slope, and levels from 0 to 1. Both edges must take `derate` from one threshold of `slew` to the other |
 | `.criteria degrade=10%` | How much longer a flip-flop may take before its setup or hold time counts as violated |
 | `.energy load=rise` | Which edge has the [energy of the load](#energy): `rise`, or half of it on each with `both` |
 | `.cell NAME [area=] [footprint=NAME] [loads=] out PIN="FUNCTION" ... [ff ...] [latch ...]` | A cell. `loads` replaces those of `.table`. Cells with the same `footprint` can take each other's place in a layout program |
@@ -154,8 +154,9 @@ If several outputs switch at once, each gets the same share.
 
 It fails if a value differs by more, if a value or table of the reference is missing or has no point in common with the new one, or if a function is another one.
 Points of the reference that are outside of the new table are counted in the line of the table, and nothing else. Cells that only the reference has are just counted.
-These are left out without a failure: a leakage for a state that the new file does not have, because files name states in different ways; `max_transition`, if the new file has none for the pin;
-and functions of a stored bit, because one file can store the inverse of what the other one stores. Exchanged outputs `Q` and `QN` are therefore not noticed.
+These are left out without a failure: a leakage for a state that the new file does not have, because files name states in different ways; and `max_transition`, if the new file has none for the pin.
+One file can store the inverse of what the other one stores, which is no difference if the outputs fit to it: `next_state` or `data_in` tells. If a file has neither of them, or the two store something else altogether, or the bit only toggles, the outputs `Q` and `QN` need only
+fit to each other. What the cells store is not compared itself.
 Pins in a `bus` or `bundle` count as missing.
 Both edges of `internal_power` are compared one by one and as a sum, which does not depend on how the energy of the load is split.
 If the new file has no table for a state, the one for any state is taken, and the line says so.

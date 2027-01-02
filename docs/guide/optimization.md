@@ -83,8 +83,8 @@ The last line runs the netlist with the values. `-o filter.inc` has also written
 .param c2=6.8n
 ```
 
-They replace the earlier `.param` of the same names, and a warning says so. The value of an element, which has no `.param`, becomes a `.step` with one value, so the results then appear as a sweep of one point.
-A specification with a `.variable` for that element refuses such a netlist, for `ohmic verify` too. To go on from the values that were found, give the element a parameter. A temperature is written as `.temp`.
+They replace the earlier `.param` of the same names, and a warning says so. The value of an element, which has no `.param`, becomes a `.step` with one value, so the results of `ohmic run` then appear as a sweep of one point.
+The same specification works with such a netlist: `ohmic verify` checks these values, and `ohmic optimize` goes on from them. It refuses a `.step` with several values for a `.variable`. A temperature is written as `.temp`.
 
 ### Check the tolerances
 
@@ -207,7 +207,7 @@ a value that `.variable` changes.
 | --- | --- |
 | 0 | Every limit holds |
 | 1 | Results could not be written, or `--strict` met a warning while running |
-| 2 | The specification, its netlist or the options have an error. Nothing was simulated |
+| 2 | The specification, its netlist or the options have an error, or an output file cannot be opened. Nothing was simulated |
 | 3 | A limit is missed, or the measurement to minimize or maximize has no value |
 | 130 | Interrupted with Ctrl+C. The best values so far are printed and written, unless no set was finished |
 

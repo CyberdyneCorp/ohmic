@@ -25,7 +25,8 @@ fn guide() -> [String; 3] {
 fn ohmic(folder: &str, module: &str, deck: &str) -> (i32, String, String) {
     let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join(folder);
     std::fs::create_dir_all(&folder).unwrap();
-    let file = if deck.contains("charger.vams") { "charger.vams" } else { "counter.v" };
+    let file = deck.split_once(".hdl ").and_then(|(_, rest)| rest.split_whitespace().next());
+    let file = file.unwrap().trim_matches('"');
     std::fs::write(folder.join(file), module).unwrap();
     std::fs::write(folder.join("deck.cir"), deck).unwrap();
     let mut program = Command::new(env!("CARGO_BIN_EXE_ohmic"));
@@ -46,6 +47,14 @@ fn the_example_of_the_guide_prints_what_it_says() {
 fn the_example_with_both_halves_prints_what_the_guide_says() {
     let [module, deck, expected] = page("verilog-ams.md");
     let (code, stdout, stderr) = ohmic("mixed_guide", &module, &deck);
+    assert_eq!(code, 0, "{stderr}");
+    assert_eq!(format!("{stderr}{stdout}").trim_end(), expected.trim_end());
+}
+
+#[test]
+fn the_example_in_systemverilog_prints_what_the_guide_says() {
+    let [module, deck, expected] = page("systemverilog.md");
+    let (code, stdout, stderr) = ohmic("systemverilog_guide", &module, &deck);
     assert_eq!(code, 0, "{stderr}");
     assert_eq!(format!("{stderr}{stdout}").trim_end(), expected.trim_end());
 }

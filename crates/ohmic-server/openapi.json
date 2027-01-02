@@ -1192,6 +1192,13 @@
        "$ref": "#/components/schemas/Diagnostic"
       }
      },
+     "notes": {
+      "type": "array",
+      "description": "Good to know, such as which Verilog-A source was read in the place of a compiled model.",
+      "items": {
+       "type": "string"
+      }
+     },
      "title": {
       "type": "string"
      },
@@ -1212,7 +1219,8 @@
     },
     "required": [
      "valid",
-     "diagnostics"
+     "diagnostics",
+     "notes"
     ]
    },
    "Failure": {
@@ -1345,6 +1353,13 @@
        "$ref": "#/components/schemas/Diagnostic"
       }
      },
+     "notes": {
+      "type": "array",
+      "description": "Good to know, such as which Verilog-A source was read in the place of a compiled model.",
+      "items": {
+       "type": "string"
+      }
+     },
      "warnings": {
       "type": "array",
       "description": "What to know about the results. Each one is listed once, with the first point and analysis that gave it.",
@@ -1430,6 +1445,7 @@
      "run_seconds",
      "progress",
      "diagnostics",
+     "notes",
      "warnings",
      "texts",
      "failures",

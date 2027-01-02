@@ -138,6 +138,34 @@ fn a_temperature_can_be_included() {
     assert_eq!(code, 0, "{out}{err}");
 }
 
+/// Without a parameter, the value of an element is a `.step` with one value.
+#[test]
+fn the_values_can_be_verified_with_the_same_specification() {
+    let folder = files("same", ".variable rx min=1k max=9k\n.limit level target=2 tol=0.01");
+    let netlist = "title\nV1 in 0 10\nRx in out 1k\nR2 out 0 1k\n.op\n\
+                   .meas op level find v(out)\n.end\n";
+    std::fs::write(folder.join("a.cir"), netlist).unwrap();
+    assert_eq!(run_in(&folder, &["optimize", "a.spec", "-o", "best.inc"]).0, 0);
+    assert_eq!(run_in(&folder, &["verify", "a.spec"]).0, 3);
+    let found = netlist.replace(".end", ".include best.inc\n.end");
+    std::fs::write(folder.join("a.cir"), found).unwrap();
+    for command in ["verify", "optimize", "rank"] {
+        let (code, out, err) = run_in(&folder, &[command, "a.spec"]);
+        assert!(code == 0 && !out.contains("(rx="), "{command}: {out}{err}");
+    }
+    // The search may choose another value again.
+    let other = ".netlist a.cir\n.variable rx min=1k max=9k\n.limit level target=5 tol=0.01\n";
+    std::fs::write(folder.join("b.spec"), other).unwrap();
+    assert_eq!(run_in(&folder, &["verify", "b.spec"]).0, 3);
+    let (code, out, err) = run_in(&folder, &["optimize", "b.spec"]);
+    assert_eq!(code, 0, "{out}{err}");
+    // Several values would be conditions of their own.
+    let several = netlist.replace(".end", ".step rx list 1k 2k\n.end");
+    std::fs::write(folder.join("a.cir"), several).unwrap();
+    let (code, _, err) = run_in(&folder, &["verify", "a.spec"]);
+    assert!(code == 2 && err.contains("with `.step` already"), "{code} {err}");
+}
+
 #[test]
 fn a_request_that_makes_no_sense_leaves_files_alone() {
     let folder = files("kept", ".condition v=9,10\n.variable r1 min=1k max=2k\n.minimize level");

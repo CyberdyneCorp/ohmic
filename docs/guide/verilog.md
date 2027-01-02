@@ -263,4 +263,4 @@ Interpreting costs time. Best of three runs without analog parts on one core of 
 | Small processor | 0.25 s | 0.37 s |
 
 In a circuit, every edge at a bridge also needs time steps of the analog side. `examples/sar_converter.cir` has 500 clock periods,
-and takes 31,839 time points and about 0.25 s.
+and takes 31,849 time points and about 0.25 s.

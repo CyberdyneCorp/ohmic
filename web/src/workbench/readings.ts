@@ -80,7 +80,7 @@ export class Readings {
     this.#meter.hidden = result.status !== "running";
     this.#meter.value = result.progress.fraction;
     if (result.status === "running") return;
-    this.showMessages(result.diagnostics);
+    this.showMessages(result.diagnostics, result.notes);
     this.#messages.append(...failures(result), ...texts(result));
     const tables = readings(result);
     this.#values.replaceChildren(...tables.map((table) => tableElement(table, this.#of)));
@@ -88,8 +88,9 @@ export class Readings {
   }
 
   /** Replaces the messages alone, as after a check. */
-  showMessages(diagnostics: Diagnostic[]): void {
-    this.#messages.replaceChildren(...diagnostics.map((diagnostic) => this.#message(diagnostic)));
+  showMessages(diagnostics: Diagnostic[], notes: string[] = []): void {
+    const items = notes.map((note) => h("li", {}, ...messageText(note)));
+    this.#messages.replaceChildren(...diagnostics.map((diagnostic) => this.#message(diagnostic)), ...items);
   }
 
   #offer(exports: Export[]): void {

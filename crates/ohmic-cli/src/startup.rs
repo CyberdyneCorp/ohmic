@@ -3,8 +3,10 @@
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use ohmic_base::Dialect;
+use ohmic_session::context::RememberedFiles;
 use ohmic_session::{LoadContext, command_words, compiled_models, decode, source_of};
 
 use crate::args::Language;
@@ -52,8 +54,14 @@ pub(crate) fn context(
 ) -> Result<LoadContext, Failure> {
     let variable = |name: &str| std::env::var(name).ok();
     let statements = language.add.clone();
-    let mut context =
-        LoadContext { dialect: language.dialect, variable, statements, ..LoadContext::default() };
+    let files = Arc::new(RememberedFiles::default());
+    let mut context = LoadContext {
+        files: files.clone(),
+        dialect: language.dialect,
+        variable,
+        statements,
+        ..LoadContext::default()
+    };
     let beside = deck.map(|deck| deck.parent().unwrap_or(Path::new("")).join(NAME));
     let (path, text) = match (&language.spiceinit, beside) {
         (Some(path), _) => {
@@ -68,6 +76,7 @@ pub(crate) fn context(
         },
         (None, None) => return Ok(context),
     };
+    files.remember(&path);
     let folder = std::path::absolute(&path).unwrap_or(path);
     let folder = folder.parent().unwrap_or(Path::new("")).to_owned();
     let startup = Startup::read(&decode(text), &folder, &variable);

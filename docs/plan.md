@@ -38,35 +38,38 @@ Dependencies point down only.
 | Layer | Crate | Owns |
 | --- | --- | --- |
 | 0 | `ohmic-base` | Identifiers, diagnostics, numbers, cancellation |
+| 0 | `ohmic-linalg` | Sparse LU, real and complex |
 | 1 | `ohmic-syntax` | Lexer, spanned tree, includes, expressions with derivatives |
-| 1 | `ohmic-linalg` | Sparse LU, real and complex |
 | 1 | `ohmic-results` | Tables, streaming sinks, raw files, CSV, decimation |
 | 1 | `ohmic-device` | The device trait, stamps, parameter descriptors, conformance tests |
+| 1 | `ohmic-parasitics` | Resistors and capacitors of a layout from DSPF and SPEF, and their reduction |
+| 1 | `ohmic-extract` | Devices and wires in a layout in GDSII or OASIS: [design](../crates/ohmic-extract/DESIGN.md) |
+| 1 | `ohmic-kicad` | Schematics of KiCad, turned into netlists: [design](../crates/ohmic-kicad/DESIGN.md) |
+| 1 | `ohmic-gpu` | Batches of small circuits whose linear systems a GPU solves |
 | 2 | `ohmic-models` | Built-in devices |
+| 2 | `ohmic-engine` | Newton, integration, analyses |
+| 2 | `ohmic-measure` | `.meas`, Fourier, vector maths |
 | 3 | `ohmic-bsim` | BSIM1 to BSIM4 and BSIMSOI, on the parts that `ohmic_models::kit` shares |
 | 3 | `ohmic-tcad` | Devices simulated from their doping, as in CIDER: [design](../crates/ohmic-tcad/DESIGN.md). Diodes and bipolar transistors in one and two dimensions, and MOSFETs |
-| 4 | `ohmic-parasitics` | Resistors and capacitors of a layout from DSPF and SPEF, and their reduction |
-| 5 | `ohmic-lvs` | Comparison of the netlists of a layout and its schematic: [design](../crates/ohmic-lvs/DESIGN.md) |
-| 1 | `ohmic-extract` | Devices and wires in a layout in GDSII or OASIS: [design](../crates/ohmic-extract/DESIGN.md) |
 | 3 | `ohmic-ibis` | IBIS files of digital chips, and the buffers behind their pins: [design](../crates/ohmic-ibis/DESIGN.md) |
-| 3 | `ohmic-kicad` | Schematics of KiCad, turned into netlists: [design](../crates/ohmic-kicad/DESIGN.md) |
-| 4 | `ohmic-circuit` | Parameters, subcircuits, model lookup, compiled circuit |
-| 5 | `ohmic-engine` | Newton, integration, analyses |
-| 6 | `ohmic-rf` | Periodic steady state by shooting and by harmonic balance |
-| 6 | `ohmic-measure` | `.meas`, Fourier, vector maths |
-| 2 | `ohmic-event` | Digital parts, bridges, code models of XSPICE, and the past of transmission lines |
+| 3 | `ohmic-rf` | Periodic steady state by shooting and by harmonic balance |
 | 3 | `ohmic-veriloga` | Verilog-A models from source text, compiled to programs over batches of devices |
 | 3 | `ohmic-hisim` | HiSIM2 and HiSIM_HV, on the parts that `ohmic_models::kit` shares |
 | 4 | `ohmic-hicum` | HICUM Level 2: the Verilog-A file of the model, compiled when a circuit needs it |
-| 3 | `ohmic-verilog` | Digital Verilog, and modules with analog and digital parts, from source text; run by a machine that `ohmic-event` keeps in step |
+| 4 | `ohmic-verilog` | Digital Verilog, and modules with analog and digital parts, from source text; run by a machine that `ohmic-event` keeps in step |
+| 5 | `ohmic-event` | Digital parts, bridges, code models of XSPICE, and the past of transmission lines |
+| 6 | `ohmic-circuit` | Parameters, subcircuits, model lookup, compiled circuit |
+| 7 | `ohmic-lvs` | Comparison of the netlists of a layout and its schematic: [design](../crates/ohmic-lvs/DESIGN.md) |
 | 7 | `ohmic-session` | Load, run, sweep, alter: the public library API |
 | 8 | `ohmic-liberty` | Characterises logic cells, reads, writes and compares Liberty files: [design](../crates/ohmic-liberty/DESIGN.md) |
-| 7 | `ohmic-control` | `.control` scripts |
-| 9 | `ohmic-cli`, `ohmic-tui`, `ohmic-server`, `ohmic-gpu` | Front ends and batched GPU runs |
+| 8 | `ohmic-control` | `.control` scripts |
+| 8 | `ohmic-server` | The HTTP server |
 | 8 | `ohmic-report` | What the command line and the interface for C share: documents in JSON, and the way from a layout and a schematic to their comparison |
-| 9 | `ohmic-wasm` | The simulator as a WebAssembly library, for the page in `web` |
-| 9 | `ohmic-python` | The Python package, in the folder `python` with a workspace of its own |
+| 8 | `ohmic-wasm` | The simulator as a WebAssembly library, for the page in `web` |
+| 8 | `ohmic-python` | The Python package, in the folder `python` with a workspace of its own |
+| 9 | `ohmic-tui` | The terminal interface |
 | 9 | `ohmic-capi` | The interface for C and C++, the only crate with `unsafe` code: [design](../crates/ohmic-capi/DESIGN.md) |
+| 10 | `ohmic-cli` | The command line |
 
 **Device contract.** A device returns its static current `f`, its charge `q`, and their
 derivatives `G` and `C`. The engine alone integrates. One evaluation then serves operating point,
@@ -282,9 +285,8 @@ derivatives; each branch keeps the few that it depends on. The derivation of the
 published code, so it is an error.
 
 **Vendor cards.** A survey of 52,473 diode and 21,883 bipolar cards in a public collection counted the parameter names that Ohmic did
-not know. The frequent ones with a published meaning now act: quasi-saturation (`rco`, 252 cards), `ibvl`, `nbvl`, `tikf` and `tbv2`. Still
-errors are the breakdown of LTspice transistors (`bvcbo`, `bvbe` and others, 21 cards), whose equations are not published in its help, and
-`xcjc2` and `xcjs`.
+not know. The frequent ones with a published meaning now act: quasi-saturation (`rco`, 252 cards), `ibvl`, `nbvl`, `tikf` and `tbv2`. The breakdown
+of LTspice transistors (`bvcbo`, `bvbe` and others, 21 cards), whose equations are not published in its help, has no effect, with a warning. `xcjc2` and `xcjs` are still errors.
 
 **Parker and Skellern.** The JFET of level 2 follows the equations in the PSpice manual. The averages behind drain lag and heat are
 unknowns of the circuit with `x + τ dx/dt = target`, so `.ac`, `.noise`, `.tran` and the steady-state analyses need no code for
@@ -376,7 +378,9 @@ documents of its file formats and its programs are enough.
    for each kind of model of the symbol editor were [exported and compared](guide/schematics.md#how-it-was-compared) with ngspice 47.
 2. Done: `ohmic run board.kicad_sch` reads the schematic itself, with its sheets, the simulation fields of its symbols, and the analyses in its texts and in the workbook. Messages name
    the symbol and the sheet. What cannot be simulated is an error or a warning. The page in the browser opens such files, too. `tools/compare_kicad.py` checks the netlists against
-   those of KiCad and is to be repeated with KiCad 10. Open: libraries inside the drawing.
+   those of KiCad and is to be repeated with KiCad 10. Open: libraries inside the drawing, and the warning `W1504` for nets with two names, which also comes
+   where KiCad connects them as they are drawn. Of 5500 drawings of two to four sheets with few names at random, KiCad connects 1124 in another way, each with the warning; 2933 others have it
+   too. Rules for fewer warnings that we tried were wrong for some of these drawings. It takes the order in which KiCad follows the names, which its documents do not give.
 3. Results at the place where the board is drawn. Studied, not built:
    - Plugins of KiCad 9 and 10 speak to the running program through its [IPC interface](https://dev-docs.kicad.org/en/apis-and-binding/ipc-api/for-addon-developers/), which has only the board editor there. The documents promise the
      schematic editor for KiCad 11. A plugin is a Python package or any program with a `plugin.json`, so `ohmic` could be one.
@@ -413,7 +417,7 @@ OpenROAD builds digital chips, and Ohmic simulates. It is connected to them and 
    and random variations in which they must hold. The answer is pass or fail for each, the worst case, the yield with its uncertainty, and an exit code. It
    builds on [`ohmic sweep`](guide/command-line.md#sweeps), and helps boards and chips alike.
 2. **Netlists of KiCad and Xschem** ([M9](#kicad-and-ibis), [done](guide/schematics.md)). Xschem is the usual editor for SKY130 and IHP. Its netlists run as they are, tried with
-   the test drawings of three PDKs. Open: the diode parameter `rsw` of IHP, and `reset` in scripts, which reads the models of a PDK again each time.
+   the test drawings of three PDKs. Open: the diode parameter `rsw` of IHP.
 3. **Parasitics from the layout, and speed on large circuits** (M12). Netlists that Magic and KLayout extract, files in DSPF and SPEF, and a reduction of
    their resistors and capacitors with a known error are [done](guide/layout.md) ([design](../crates/ohmic-parasitics/DESIGN.md)). Loading and solving take
    [less time and memory](performance.md#large-circuits) at 100 000 parts, and the time steps of a [counter of 72 cells](performance.md#a-counter-in-sky130) with its wires from OpenRCX
@@ -576,7 +580,8 @@ The first error of the 342 netlists that failed in Ohmic at the third count, by 
 Since then Ohmic takes nodes that are digital and analog, models of the same name, texts and words without `=` in models, and names of files in
 another case. Of the 82 netlists that only ngspice ran at the fourth count, 40 needed a transistor model that was missing: BSIM-SOI 19, HICUM 10, MESA 7, HFET 2, BSIM1 and
 BSIM2 2. All of them load since. The others start programs with `shell`, use `stop`, `resume` and `snsave`, `d_cosim`, `.probe` of powers, diodes with a
-thermal node, or oscillators that `.pss` does not solve here. `stop`, `resume` and those diodes work since.
+thermal node, or oscillators that `.pss` does not solve here. `shell` needs `--allow-shell`, and all but `d_cosim` and those oscillators
+work since.
 
 ## Parallel work
 

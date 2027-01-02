@@ -56,10 +56,10 @@ Tables that a failed or cancelled job finished stay available. The last one then
 | `GET /v1/health` | Whether the server answers. Needs no token |
 | `GET /v1/openapi.json` | An OpenAPI description of everything here. Needs no token |
 | `GET /v1/version` | Version, waiting and running jobs, limits |
-| `POST /v1/check` | Errors and warnings with file, line and column, without running |
+| `POST /v1/check` | Errors and warnings with file, line and column, and `notes`, without running |
 | `POST /v1/jobs` | Submits a netlist |
 | `GET /v1/jobs` | Every job, the newest first |
-| `GET /v1/jobs/{id}` | State, progress, diagnostics, warnings about results, `texts` that models wrote, and failures |
+| `GET /v1/jobs/{id}` | State, progress, diagnostics, `notes` about the [sources of compiled models](verilog-a.md#compiled-models), warnings about results, `texts` that models wrote, and failures |
 | `POST /v1/jobs/{id}/cancel` | Stops the job and keeps its results so far |
 | `DELETE /v1/jobs/{id}` | Stops the job and forgets it |
 | `GET /v1/jobs/{id}/tables` | The tables with their columns, one for each analysis and sweep point |

@@ -61,6 +61,7 @@ These are errors that name the statement, unless noted.
 | `.option autostop` with a window such as `max v(a) from=1u to=3u`, or with `rise=last` | Goes on to the stop time for the window, and stops at the first event for `last` | Stops after the window, and goes on to the stop time for `last` |
 | `.option autostop` without `.meas` | Stops after two points | Has no effect |
 | `pd_max` of a power MOSFET with `.option warn=1` | Shows twice the power: 61.2 W at 25 V and 1.22 A, also without capacitances | 30.6 W, which is the voltage times the current |
+| `id_max` and `idr_max` of a power MOSFET with `.option warn=1` | `id_max` is for the channel without the body diode, in both directions. `idr_max` is for the current in the forward direction, too | `id_max` is for the whole current of the drain. With `idr_max` each counts in its own direction |
 | `.option warn=1` with parallel diodes, or `rth0` in a diode | Compares the current of all diodes with the rating of one; the power is shown as `inf` | Each diode has its share, and the power is a number |
 | `.probe p(x1)` of a subcircuit some of whose current goes to ground inside | Measures the voltages from their mean, which is wrong when the currents do not add up to zero | Measures them from ground |
 | `altermod dm file = name` | Leaves the first parameter of the card out | Takes all |
@@ -100,7 +101,7 @@ These are errors that name the statement, unless noted.
 | `.param` in a branch of `.if` that is not taken | Still applies | Has no effect |
 | `.ends` with the name of another subcircuit | Accepted | Accepted, with a warning |
 | `dtemp`, `tc1` and `tc2` on a resistor, capacitor or inductor whose value is an expression | Have no effect | Applied |
-| `r = v(1) > 0.5 ? 1k : 2k`, an expression without braces or quotes | 1 Ω, without a message; in parentheses as a whole it works | Error. Write `r = {...}` |
+| `r = v(1) > 0.5 ? 1k : 2k`, an expression without braces or quotes | 1 Ω, without a message; in parentheses as a whole it works | The expression, as in `r = {...}` |
 | `exp(x)` in an expression, with `ps` in `ngbehavior` | For `x` above 14, the straight line that goes on from there, so that `ln(exp(18))` is 15.6. A library for PSpice with charges such as `ln(1+exp(8*(v-0.9)))` loses most of its capacitance there: 14 % to 19 % in the gate currents of the demo `hv_converter` of KiCad | `exp(x)`. With a power of e in its place, the two agree within 0.013 % |
 | `m` on a capacitor whose value is an expression | Makes the current far too small | That of `m` capacitors |
 | An oscillator that nothing starts, such as a ring of equal inverters | Swings up from what its tolerances leave at the operating point | Can rest at the unstable operating point, and a [warning](analyses.md) says so. Start it with `.ic`; the periods then agree |
@@ -459,7 +460,7 @@ One structure that snaps back at 3 V has a state in ngspice and "no convergence"
   models from foundries have only `@m1[id]`, with one warning, where ngspice writes 0 for the other three. Capacitors also have `i(c1)`.
 - Quantities of devices such as `@m1[ig]` in `.ac`: Ohmic has their value at the operating point. In ngspice many of those from `savecurrents` are 0 there, some have the value of
   another one, and `@m1[gm]` got an imaginary part of 2e-5 that is a current. `@r1[i]` and the like, for which ngspice writes 0 in `.ac`, get a warning.
-- `save i(r1)` in a script measures the current through any element, as `.save i(r1)` does. ngspice leaves it out without a message.
+- `save i(r1)` in a script measures the current through any element, as `.save i(r1)` does. ngspice leaves it out without a message. It also says nothing about a saved node that does not exist, and runs no analysis if there is nothing else to save. Ohmic warns at the end of the script, and keeps everything then.
 - [`.losses`, `.ratings` and `.soa`](losses.md) have no counterpart in ngspice, which has only the messages of `.option warn=1`.
 - `/gnd` is ground in a [netlist of KiCad](schematics.md#kicad), whose first line is `.title`. ngspice needs `set ngbehavior=ki` for it.
 - [Schematics of KiCad](schematics.md#kicad) run without an export. ngspice reads only the netlist that KiCad writes, and KiCad has ngspice built in.

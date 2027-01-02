@@ -237,7 +237,7 @@ One fault at a time, opens, shorts and drift are not our idea. Of these document
 | --- | --- |
 | 0 | `rank`: every limit holds without a change. `faults`: every limit and rating holds without a fault and with each of them |
 | 1 | Results could not be written, or `--strict` met a warning while running |
-| 2 | The specification, its netlist or the options have an error. Nothing was simulated |
+| 2 | The specification, its netlist or the options have an error, or an output file cannot be opened. Nothing was simulated |
 | 3 | A limit or rating does not hold, or a result is not known |
 | 130 | Interrupted with Ctrl+C. The report is about what was finished |
 

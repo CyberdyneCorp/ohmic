@@ -39,6 +39,8 @@ pub struct NetlistSimulator {
     switches: Vec<Switch>,
     /// The lines with `osdi` whose models a netlist has got already, with any warnings.
     known_models: Vec<Place>,
+    /// What there is to know about the circuits that scripts loaded.
+    notes: Vec<String>,
     cancel: CancelToken,
 }
 
@@ -63,6 +65,7 @@ impl NetlistSimulator {
             waiting: None,
             switches: Vec::new(),
             known_models: script_lines(loaded).into_iter().map(|line| line.place).collect(),
+            notes: Vec::new(),
             cancel: cancel.clone(),
         }
     }
@@ -149,6 +152,7 @@ impl NetlistSimulator {
         self.known_models.extend(script.iter().map(|line| line.place.clone()));
         let mut circuit = Circuit::new(loaded, &[], &self.cancel);
         circuit.tell_of_models(loaded);
+        self.notes.extend(loaded.notes.iter().cloned());
         self.add(circuit)?;
         Ok(script)
     }
@@ -166,7 +170,14 @@ impl Simulator for NetlistSimulator {
         let others: Vec<PathBuf> =
             self.files.iter().filter(|file| !files.contains(file)).cloned().collect();
         files.extend(others);
+        files.extend(self.context.files.read_so_far());
         files
+    }
+
+    fn protect(&mut self, file: &Path) {
+        if !self.files.iter().any(|known| known == file) {
+            self.files.push(file.to_owned());
+        }
     }
 
     fn listing(&self) -> Vec<String> {
@@ -240,7 +251,9 @@ impl Simulator for NetlistSimulator {
     }
 
     fn alter_model_from(&mut self, model: &str, file: &Path) -> Result<Vec<String>, String> {
-        self.circuit_mut()?.alter_model_from(model, file)
+        let found = self.circuit_mut()?.alter_model_from(model, file)?;
+        self.protect(file);
+        Ok(found)
     }
 
     fn switch(&mut self, switch: Switch, is_on: bool) {
@@ -298,6 +311,10 @@ impl Simulator for NetlistSimulator {
 
     fn take_warnings(&mut self) -> Vec<String> {
         self.circuit_mut().map(Circuit::take_warnings).unwrap_or_default()
+    }
+
+    fn take_notes(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.notes)
     }
 
     fn take_failures(&mut self) -> Vec<String> {

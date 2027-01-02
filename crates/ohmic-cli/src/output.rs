@@ -2,15 +2,16 @@
 
 use std::fs::File;
 use std::io::{BufWriter, Cursor, IsTerminal, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use ohmic_base::{SimError, SimResult};
+use ohmic_control::is_one_of;
 use ohmic_results::{
     Bus, BusSpec, CsvWriter, Openings, Quantity, RawEncoding, RawWriter, ResultSink, Signal, Table,
     TableInfo, Variable, VcdOptions, VcdWriter, analog_columns, touchstone, write_raw_table,
     write_touchstone, write_vcd,
 };
-use ohmic_session::{Save, Session, Variation, replay};
+use ohmic_session::{NetlistFiles, Save, Session, SourceFile, Variation, replay};
 
 use crate::args::{Common, Format};
 use crate::console::Console;
@@ -44,19 +45,38 @@ fn ports_in(extension: &str) -> Option<usize> {
 /// Opens the output file, or standard output when none is named.
 pub(crate) fn open(common: &Common) -> Result<Box<dyn Write + Send>, Failure> {
     match &common.output {
-        Some(path) => Ok(Box::new(BufWriter::new(create(path, common)?))),
+        Some(path) => Ok(Box::new(BufWriter::new(create(path)?))),
         None => Ok(Box::new(BufWriter::new(std::io::stdout()))),
     }
 }
 
-/// Creates the output file, but not in place of the netlist.
-fn create(path: &Path, common: &Common) -> Result<File, Failure> {
-    if same_file(path, &common.deck) {
-        let message = format!("writing `{}` would destroy the netlist", path.display());
-        return Err(Failure::usage(message));
+fn create(path: &Path) -> Result<File, Failure> {
+    File::create(path).map_err(|error| unwritable(path, &error))
+}
+
+pub(crate) fn unwritable(path: &Path, error: &std::io::Error) -> Failure {
+    Failure::usage(format!("cannot write `{}`: {error}", path.display()))
+}
+
+/// Every file that was read, for [`refuse_inputs`]: those with a place in the messages, and those
+/// that `files` gave besides, such as the contents of a memory.
+pub(crate) fn inputs(sources: &[SourceFile], files: &dyn NetlistFiles) -> Vec<PathBuf> {
+    let sources = sources.iter().map(|source| source.path.clone());
+    sources.chain(files.read_so_far()).collect()
+}
+
+/// No output may go to a file that was read. To be asked before anything is written.
+pub(crate) fn refuse_inputs<'a>(
+    outputs: impl IntoIterator<Item = &'a PathBuf>,
+    inputs: &[PathBuf],
+) -> Result<(), Failure> {
+    match outputs.into_iter().find(|path| is_one_of(path, inputs)) {
+        Some(path) => Err(Failure::usage(format!(
+            "writing `{}` would destroy a file that was read",
+            path.display()
+        ))),
+        None => Ok(()),
     }
-    File::create(path)
-        .map_err(|error| Failure::usage(format!("cannot write `{}`: {error}", path.display())))
 }
 
 /// Refuses a Touchstone file for anything but one table of S-parameters, the
@@ -156,10 +176,6 @@ impl VcdSignals {
     }
 }
 
-pub(crate) fn same_file(a: &Path, b: &Path) -> bool {
-    matches!((a.canonicalize(), b.canonicalize()), (Ok(a), Ok(b)) if a == b)
-}
-
 /// Whether the format takes more than the save list names; see [`DataWriter::write_complete`].
 pub(crate) fn needs_every_column(common: &Common) -> Result<bool, Failure> {
     Ok(matches!(format(common)?, Format::Touchstone | Format::Vcd))
@@ -198,7 +214,7 @@ impl DataWriter {
         if path.metadata().is_ok_and(|found| !found.is_file()) {
             return Ok(None);
         }
-        let file = BufWriter::with_capacity(GATHERED, create(path, common)?);
+        let file = BufWriter::with_capacity(GATHERED, create(path)?);
         Ok(Some(match format {
             Format::Csv => Self::Csv(CsvTables::new(Box::new(file))),
             Format::Raw => Self::RawRows(RawWriter::new(file, RawEncoding::Binary)),

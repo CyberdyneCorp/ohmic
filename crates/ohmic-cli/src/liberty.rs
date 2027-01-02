@@ -3,6 +3,7 @@
 use std::fs::OpenOptions;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use clap::Args;
 use ohmic_base::{CancelToken, SimError};
@@ -12,8 +13,9 @@ use crate::args::{Language, Messages};
 use crate::commands::{counted, stop_on_interrupt, unreadable};
 use crate::console::Console;
 use crate::failure::{Failure, INVALID, SIMULATION, SUCCESS};
+use crate::output::{inputs, refuse_inputs, unwritable};
 use crate::startup;
-use crate::verify::{create, refuse_input, unwritable};
+use crate::verify::create;
 
 #[derive(Debug, Args)]
 pub(crate) struct CharacterizeArgs {
@@ -41,12 +43,15 @@ pub(crate) fn characterize(args: &CharacterizeArgs, console: &mut Console) -> Re
     let path = &args.file;
     let read = Characterization::open(path).map_err(|error| unreadable(path, &error))?;
     let selection = Selection { corner: args.corner.clone(), cells: args.cell.clone() };
-    let (cells, found) = match read {
+    let (cells, found, inputs) = match read {
         Ok(file) => {
-            let netlist = file.netlist();
-            file.load(startup::context(&args.language, Some(&netlist), console)?, &selection)
+            let context = startup::context(&args.language, Some(&file.netlist()), console)?;
+            let files = Arc::clone(&context.files);
+            let (cells, found) = file.load(context, &selection);
+            let inputs = inputs(&found.sources, &*files);
+            (cells, found, inputs)
         }
-        Err(found) => (None, found),
+        Err(found) => (None, found, Vec::new()),
     };
     found.notes.iter().for_each(|note| console.note(note));
     for diagnostic in &found.diagnostics {
@@ -58,9 +63,9 @@ pub(crate) fn characterize(args: &CharacterizeArgs, console: &mut Console) -> Re
         console.note(&format!("`{}` was not run: {errors}, {warnings}", path.display()));
         return Err(Failure::reported(INVALID));
     };
-    let inputs: Vec<_> = found.sources.iter().map(|source| source.path.as_path()).collect();
     if let Some(path) = &args.output {
-        check_output(path, &inputs)?;
+        refuse_inputs([path], &inputs)?;
+        check_output(path)?;
     }
     let cancel = CancelToken::default();
     stop_on_interrupt(&cancel)?;
@@ -78,7 +83,7 @@ pub(crate) fn characterize(args: &CharacterizeArgs, console: &mut Console) -> Re
     }
     match &args.output {
         Some(path) => {
-            let mut file = create(path, &inputs)?;
+            let mut file = create(path)?;
             write!(file, "{}", outcome.library)?;
             file.flush()?;
         }
@@ -89,12 +94,11 @@ pub(crate) fn characterize(args: &CharacterizeArgs, console: &mut Console) -> Re
 
 /// A file that cannot be written should not take an hour to find. What is in it stays until there
 /// is something new, and a new one does not stay behind empty.
-fn check_output(path: &Path, inputs: &[&Path]) -> Result<(), Failure> {
+fn check_output(path: &Path) -> Result<(), Failure> {
     if path.exists() {
-        refuse_input(path, inputs)?;
         let file = OpenOptions::new().append(true).open(path);
         return file.map(drop).map_err(|error| unwritable(path, &error));
     }
-    drop(create(path, inputs)?);
+    drop(create(path)?);
     std::fs::remove_file(path).map_err(|error| unwritable(path, &error))
 }

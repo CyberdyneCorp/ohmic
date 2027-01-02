@@ -3,15 +3,18 @@
 use std::fmt::Write as _;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use ohmic_base::Diagnostic;
+use ohmic_session::context::RememberedFiles;
 use ohmic_session::schematic::{self, Net};
-use ohmic_session::{LoadContext, SourceFile, decode};
+use ohmic_session::{LoadContext, NetlistFiles as _, SourceFile, decode};
 
 use crate::args::NetlistArgs;
 use crate::commands::counted;
 use crate::console::Console;
 use crate::failure::{Failure, INVALID, SUCCESS};
+use crate::output::{refuse_inputs, unwritable};
 
 pub(crate) fn netlist(args: &NetlistArgs, console: &mut Console) -> Result<u8, Failure> {
     let path = &args.schematic;
@@ -20,8 +23,9 @@ pub(crate) fn netlist(args: &NetlistArgs, console: &mut Console) -> Result<u8, F
         return Err(Failure::usage(message));
     }
     let variable = |name: &str| std::env::var(name).ok();
-    let context = LoadContext { variable, ..LoadContext::default() };
-    let text = context.files.read(path);
+    let files = Arc::new(RememberedFiles::default());
+    let context = LoadContext { variable, files: files.clone(), ..LoadContext::default() };
+    let text = files.read(path);
     let text =
         text.map_err(|error| Failure::usage(format!("cannot read `{}`: {error}", path.display())))?;
     let made = if args.nets {
@@ -52,9 +56,10 @@ pub(crate) fn netlist(args: &NetlistArgs, console: &mut Console) -> Result<u8, F
         }
     };
     match &args.output {
-        Some(output) => std::fs::write(output, text).map_err(|error| {
-            Failure::usage(format!("cannot write `{}`: {error}", output.display()))
-        })?,
+        Some(output) => {
+            refuse_inputs([output], &files.read_so_far())?;
+            std::fs::write(output, text).map_err(|error| unwritable(output, &error))?;
+        }
         None => std::io::stdout().write_all(text.as_bytes())?,
     }
     Ok(SUCCESS)

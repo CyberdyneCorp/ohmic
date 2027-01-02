@@ -12,13 +12,14 @@ use ohmic_base::{CancelToken, Diagnostic, Severity, SimResult, SimWarning};
 use ohmic_device::{AnalysisSpec, DcSweep, Options};
 use ohmic_results::{FilePart, MemorySink, Notes, Observer, Progress, Run, Table, Work};
 use ohmic_session::{
-    AfterStep, Changes, DeviceSetting, Dialect, LoadContext, Loaded, PausedTransient, Pauses,
-    Session, decode, device_name,
+    AfterStep, Changes, DeviceSetting, Dialect, LoadContext, Loaded, NetlistFiles, PausedTransient,
+    Pauses, Session, Texts, decode, device_name,
 };
 
 use ohmic_circuit::code::NO_SOURCE;
 
 use crate::device;
+use crate::kept_files::KeptFiles;
 use crate::lexer::{Line, Place};
 use crate::model_files::ModelFiles;
 use crate::pausing::{Pausing, Watch};
@@ -79,6 +80,10 @@ pub(crate) struct Circuit {
     changes: Changes,
     /// How the netlist is read, with its dialect.
     context: LoadContext,
+    /// Its files as they were at first.
+    kept: Arc<dyn NetlistFiles>,
+    /// What they say, which does not change.
+    texts: Texts,
     settings: Vec<DeviceSetting>,
     /// How often anything changed.
     edits: usize,
@@ -146,6 +151,8 @@ impl Circuit {
             was_random: false,
             changes: Changes::default(),
             context: again(&loaded.context, loaded.dialect),
+            kept: Arc::new(KeptFiles::new(loaded)),
+            texts: Texts::default(),
             settings: Vec::new(),
             edits: 0,
             compiled: None,
@@ -225,10 +232,10 @@ impl Circuit {
         changes.statements.clone_from(&self.options);
         changes.statements.extend(statement.map(|statement| format!(".{statement}")));
         changes.statements.extend_from_slice(more);
-        let (path, text) = (self.path.clone(), self.text.to_string());
-        let context = self.context.clone();
+        let (path, text) = (self.path.clone(), Arc::clone(&self.text));
+        let context = LoadContext { files: Arc::clone(&self.kept), ..self.context.clone() };
         let (session, loaded) =
-            Session::parse_changed_in(path, text, &self.parameters, &changes, context);
+            Session::parse_again(path, text, &self.parameters, &changes, context, &self.texts);
         let Some(mut session) = session else { return Err(errors(&loaded)) };
         for setting in &self.settings {
             session.alter(setting).map_err(|error| error.to_string())?;

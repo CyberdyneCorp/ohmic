@@ -132,8 +132,16 @@ pub struct Cards {
 #[must_use]
 pub fn split_cards(source: SourceId, text: &str, has_title: bool, dialect: Dialect) -> Cards {
     let out = Cards::default();
-    let mut splitter =
-        Splitter { source, dialect, out, script: None, end: None, joins: false, table: None };
+    let mut splitter = Splitter {
+        source,
+        dialect,
+        out,
+        script: None,
+        is_skipped: false,
+        end: None,
+        joins: false,
+        table: None,
+    };
     let mut offset = 0;
     let mut lines = text.split_inclusive('\n');
     if text.starts_with('\u{feff}') {
@@ -157,6 +165,8 @@ struct Splitter {
     out: Cards,
     /// Where the open `.control` block started.
     script: Option<Span>,
+    /// Whether it has a command that only `ohmic run` runs.
+    is_skipped: bool,
     /// How many cards precede `.end`.
     end: Option<usize>,
     /// Whether backslashes at the end of the last line continue it, as in HSPICE and ngspice.
@@ -192,13 +202,23 @@ impl Splitter {
             return;
         }
         let word = first_word(body);
-        if self.script.is_some() {
+        if let Some(start) = self.script {
             if word.eq_ignore_ascii_case(".endc") {
                 self.script = None;
             } else if word.eq_ignore_ascii_case(".end") {
                 self.script_without_end();
                 self.end = self.end.or(Some(self.out.cards.len()));
             } else {
+                // The sources of compiled models are read without running the script.
+                let has_effect =
+                    word.eq_ignore_ascii_case("osdi") || word.eq_ignore_ascii_case("pre_osdi");
+                if !(self.is_skipped || has_effect || body.starts_with('+')) {
+                    self.is_skipped = true;
+                    let message =
+                        "only `ohmic run` runs this `.control` script; it has no effect here";
+                    let found = Diagnostic::warning(code::SCRIPT_SKIPPED, message, start);
+                    self.out.diagnostics.push(found);
+                }
                 let span = self.span(offset + indent, body.len());
                 self.out.script.push((body.to_owned(), span));
             }
@@ -235,10 +255,8 @@ impl Splitter {
             self.table = Some(self.span(start, word.len()));
         }
         if word.eq_ignore_ascii_case(".control") {
-            let span = self.span(start, word.len());
-            self.script = Some(span);
-            let message = "only `ohmic run` runs this `.control` script; it has no effect here";
-            self.out.diagnostics.push(Diagnostic::warning(code::SCRIPT_SKIPPED, message, span));
+            self.script = Some(self.span(start, word.len()));
+            self.is_skipped = false;
         } else if word.eq_ignore_ascii_case(".endc") {
             let message = "no `.control` block is open here, so this `.endc` has no effect";
             let span = self.span(start, word.len());
@@ -475,7 +493,15 @@ mod tests {
         let cards = split("t\n.control\nrun\n.end\nR1 a 0 1\n");
         assert_eq!(codes(&cards), ["W0101", "W0106", "W0102"]);
         assert_eq!((cards.cards.len(), cards.script.len()), (0, 1));
-        assert_eq!(codes(&split("t\n.control\n.endc\n.endc\nR1 a 0 1\n")), ["W0101", "W0107"]);
+        assert_eq!(codes(&split("t\n.control\n.endc\n.endc\nR1 a 0 1\n")), ["W0107"]);
+    }
+
+    #[test]
+    fn a_script_that_only_names_compiled_models_has_its_effect() {
+        let only = ".control\n* models\npre_osdi a.osdi\n+ b.osdi\nOSDI c.osdi\n.endc\n";
+        assert_eq!(codes(&split(&format!("t\n{only}"))), [""; 0]);
+        let cards = split(&format!("t\n{only}.control\npre_osdi d.osdi\nop\nrun\n.endc\n"));
+        assert_eq!((codes(&cards), cards.script.len()), (vec!["W0101"], 6));
     }
 
     #[test]

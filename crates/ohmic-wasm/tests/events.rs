@@ -330,10 +330,11 @@ fn compiled_models_need_a_source_in_the_page() {
     let with = |name: &str| {
         let files = BTreeMap::from([(name.to_owned(), source.to_owned())]);
         let report = check(&Request { files, ..request(netlist) });
-        (codes(&report).join(" "), report.runnable)
+        (codes(&report).join(" "), report.runnable, report.notes)
     };
-    assert_eq!(with("kit/verilog-a/part/part.va"), (String::new(), true));
-    assert_eq!(with("elsewhere/part.va"), ("W0404 E0607".to_owned(), false));
+    let note = "the Verilog-A source `./kit/verilog-a/part/part.va` gives the model `part`";
+    assert_eq!(with("kit/verilog-a/part/part.va"), (String::new(), true, vec![note.to_owned()]));
+    assert_eq!(with("elsewhere/part.va"), ("W0404 E0607".to_owned(), false, Vec::new()));
     let report = check(&request("t\nR1 a 0 1\n.osdi /etc/x.osdi\n.op\n"));
     assert_eq!((codes(&report), report.runnable), (vec!["W0404"], true));
 }

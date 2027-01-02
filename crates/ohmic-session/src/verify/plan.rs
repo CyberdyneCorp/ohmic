@@ -7,6 +7,7 @@ use super::file::{Document, Filter, Limit, Wanted};
 use super::limit::Bounds;
 use crate::measures::makes;
 use crate::optimize::{Objective, Variable};
+use crate::points::changed;
 use crate::{Session, Variation, grid, product};
 
 /// One combination of a corner and values of parameters.
@@ -33,9 +34,22 @@ pub struct Requirement {
     pub conditions: Vec<usize>,
 }
 
-/// Every combination of the values, the points that the netlist asks for, and the corners,
-/// which vary slowest.
-pub(super) fn conditions(document: &Document, session: &Session) -> SimResult<Vec<Condition>> {
+/// The values that the netlist gives to elements among the variables, with a `.step` that has no
+/// other value.
+pub(super) fn given(document: &Document, session: &Session) -> Variation {
+    let is_variable = |name: &str| document.variables.iter().any(|v| v.name == name);
+    let steps = session.deck().steps.iter().filter(|step| step.values.len() == 1);
+    let steps = steps.filter(|step| is_variable(&step.target.to_string()));
+    steps.fold(Variation::default(), |point, step| changed(point, &step.target, step.values[0]))
+}
+
+/// Every combination of the values, the points that the netlist asks for except for those that
+/// are `given`, and the corners, which vary slowest.
+pub(super) fn conditions(
+    document: &Document,
+    session: &Session,
+    given: &Variation,
+) -> SimResult<Vec<Condition>> {
     let is_given = |name: &str| {
         let corners = document.corners.iter().flat_map(|corner| &corner.parameters);
         let mut names =
@@ -43,7 +57,11 @@ pub(super) fn conditions(document: &Document, session: &Session) -> SimResult<Ve
         names.any(|given| given == name) || document.variables.iter().any(|v| v.name == name)
     };
     let axes: Vec<_> = document.axes.iter().map(|a| (a.name.clone(), a.value.clone())).collect();
-    let mut points = product(&grid(&axes)?, &session.step_points_except(is_given)?)?;
+    let mut steps = session.step_points_except(is_given)?;
+    for point in &mut steps {
+        point.devices.retain(|setting| !given.devices.contains(setting));
+    }
+    let mut points = product(&grid(&axes)?, &steps)?;
     if !document.corners.is_empty() {
         points = product(
             &points,

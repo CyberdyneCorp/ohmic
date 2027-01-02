@@ -661,7 +661,7 @@ The limits are those of the command line. They catch mistakes and do not protect
 
 So do not load netlists of strangers in this way. The [HTTP server](../guide/server.md#what-a-netlist-may-do) is made for them.
 
-**`.control` scripts are not run.** A netlist with one gives a `NetlistWarning`, and its other statements work. Only `osdi` and `pre_osdi` in it have an effect: see [compiled models](#compiled-models). Write the loop in Python, or let
+**`.control` scripts are not run.** A netlist with one gives a `NetlistWarning`, and its other statements work. Only `osdi` and `pre_osdi` in it have an effect: see [compiled models](#compiled-models). A script with nothing else gives no warning. Write the loop in Python, or let
 [the program](other-languages.md) run the script.
 
 ## Compared with starting the program

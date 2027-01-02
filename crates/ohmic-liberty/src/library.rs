@@ -93,6 +93,8 @@ pub struct Cell {
     pub states: Vec<(Condition, f64)>,
     /// Its pins. The stored bit and its inverse are `IQ` and `IQN` in their functions.
     pub pins: Vec<Pin>,
+    /// What the cell stores: `next_state` of a flip-flop or `data_in` of a latch.
+    pub stores: Option<Function>,
     /// Groups of pins that are not read, such as `bus (D)`.
     pub left_out: Vec<String>,
 }
@@ -368,6 +370,7 @@ impl Context<'_> {
             leakage: group.number("cell_leakage_power")?.map(|own| own * self.units.power),
             states,
             pins,
+            stores: stored(group)?,
             left_out: others
                 .map(|own| format!("{} ({})", own.name, own.first_argument()))
                 .collect(),
@@ -376,13 +379,7 @@ impl Context<'_> {
 
     fn pin(&self, group: &Group) -> Result<Pin, Error> {
         let Units { time, capacitance, energy, .. } = self.units;
-        let mut pin = Pin::default();
-        if let Some(attribute) = group.attribute("function") {
-            let text = attribute.values.first().map_or("", |value| &value.text);
-            let function =
-                Function::parse(text).map_err(|message| Error { line: attribute.line, message })?;
-            pin.function = Some(function);
-        }
+        let mut pin = Pin { function: function(group, "function")?, ..Pin::default() };
         for (name, unit) in [
             ("capacitance", capacitance),
             ("rise_capacitance", capacitance),
@@ -485,10 +482,33 @@ impl Context<'_> {
     }
 }
 
+fn function(group: &Group, name: &str) -> Result<Option<Function>, Error> {
+    let Some(attribute) = group.attribute(name) else { return Ok(None) };
+    let text = attribute.values.first().map_or("", |value| &value.text);
+    Function::parse(text).map(Some).map_err(|message| Error { line: attribute.line, message })
+}
+
+/// The group of a cell that stores a bit.
+fn storage(cell: &Group) -> Option<&Group> {
+    ["ff", "latch"].into_iter().flat_map(|kind| cell.groups(kind)).next()
+}
+
+/// What a cell stores.
+fn stored(cell: &Group) -> Result<Option<Function>, Error> {
+    let Some(storage) = storage(cell) else { return Ok(None) };
+    let mut found = match function(storage, "next_state")? {
+        None => function(storage, "data_in")?,
+        found => found,
+    };
+    if let Some(function) = &mut found {
+        name_stored(cell, function);
+    }
+    Ok(found)
+}
+
 /// Gives the stored bit and its inverse the usual names, as each file has its own.
 fn name_stored(cell: &Group, function: &mut Function) {
-    let mut storage = ["ff", "latch"].into_iter().flat_map(|kind| cell.groups(kind));
-    let Some(storage) = storage.next() else { return };
+    let Some(storage) = storage(cell) else { return };
     let own = |name: &str| storage.arguments.iter().position(|value| value.text == name);
     function
         .rename(|name| own(name).and_then(|at| STORED.get(at)).map_or(name, |new| new).to_owned());

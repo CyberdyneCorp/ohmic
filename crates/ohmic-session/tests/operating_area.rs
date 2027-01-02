@@ -447,6 +447,31 @@ fn a_sweep_and_an_operating_point_are_judged_as_lasting() {
     assert!(swept.get("failed") == 1.0);
 }
 
+/// 10 A from the source to the drain of two transistors, through their body diodes, or through
+/// their channels if the gate is on.
+#[test]
+fn the_body_diode_of_a_power_mosfet_counts_as_drain_current() {
+    let circuit = |gate: u32, ratings: &str| {
+        format!(
+            "i1 0 s 10\nvg g s {gate}\nm1 0 g s mm m=2\n.soa mm dc 1,4 40,4\n.op\n.ratings
+.model mm vdmos(nchan vto=3 kp=10 rb=10m is=1e-12 bv=60 {ratings})"
+        )
+    };
+    for gate in [0, 20] {
+        let found = ratings(&circuit(gate, "id_max=20"));
+        found.near("use(m1,id_max)", 25.0, 1e-6);
+        found.near("use(m1,soa)", 125.0, 1e-6);
+        // `idr_max` is for this direction, and `id_max` then for the other one.
+        let found = ratings(&circuit(gate, "id_max=1 idr_max=50"));
+        found.near("use(m1,idr_max)", 10.0, 1e-6);
+        assert!(found.get("use(m1,id_max)") == 0.0);
+    }
+    let forward = circuit(20, "id_max=20 idr_max=1").replace("i1 0 s", "i1 s 0");
+    let found = ratings(&forward);
+    found.near("use(m1,id_max)", 25.0, 1e-6);
+    assert!(found.get("use(m1,idr_max)") == 0.0);
+}
+
 /// Without ratings a device is not called safe.
 #[test]
 fn devices_without_ratings_are_not_checked() {

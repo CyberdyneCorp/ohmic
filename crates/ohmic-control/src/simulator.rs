@@ -78,6 +78,9 @@ pub trait Simulator {
     /// The files that the circuit was read from. Scripts cannot overwrite them.
     fn files(&self) -> Vec<PathBuf>;
 
+    /// Adds a file that the script has read by itself.
+    fn protect(&mut self, _file: &Path) {}
+
     /// The netlist, line by line.
     fn listing(&self) -> Vec<String>;
 
@@ -198,6 +201,12 @@ pub trait Simulator {
     /// Takes the warnings about results computed since the last call.
     fn take_warnings(&mut self) -> Vec<String>;
 
+    /// Takes what is good to know about circuits loaded since the last call, such as which
+    /// Verilog-A source was read in the place of a compiled model.
+    fn take_notes(&mut self) -> Vec<String> {
+        Vec::new()
+    }
+
     /// Takes the tests in the circuit that have failed, such as assertions. It is asked after
     /// [`Simulator::take_warnings`]. The script then counts as failed, but goes on.
     fn take_failures(&mut self) -> Vec<String> {
@@ -246,4 +255,9 @@ pub trait Console {
 
     /// Shows a message about something that may not be as wanted.
     fn warning(&mut self, message: &str);
+
+    /// Shows something that is good to know but no reason to worry.
+    fn note(&mut self, message: &str) {
+        self.output(&format!("note: {message}\n"));
+    }
 }

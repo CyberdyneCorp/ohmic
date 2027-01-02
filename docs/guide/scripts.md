@@ -72,7 +72,7 @@ When results go to standard output as data, the text of the script goes to stand
 
 File names are relative to the directory in which you start `ohmic`, or to the one chosen with `cd`.
 Files are written only in the folder of the netlist and those inside it, unless you pass `--allow-write`. Existing files are replaced, but never
-the netlist or a file it includes. After `set noclobber`, `>` and `>>` leave them alone, too; `write`, `wrdata` and `wrnodev` still replace them, as
+a file that the netlist or the script has read, such as a model or the results that `load` takes. Files that the script wrote itself may change again, as for a circuit in a loop. After `set noclobber`, `>` and `>>` leave them alone, too; `write`, `wrdata` and `wrnodev` still replace them, as
 in ngspice. `source` looks for a file
 in the folders of the list `sourcepath`, too.
 
@@ -152,7 +152,8 @@ echo between $&vecmin(level) and $&vecmax(level) V
 .end
 ```
 
-`mc_source` does the same as `reset`, but keeps the old circuit until `remcirc` removes it.
+`mc_source` does the same as `reset`, but keeps the old circuit until `remcirc` removes it. Both use the files of the netlist and the models in Verilog-A as they were at first, as ngspice does; `source` reads them again. Data, such as the file of a `d_source`, are read each time.
+So a loop with the models of a PDK does not read them each time, but keeps what they say in memory. For SKY130 a round with `reset` and `op` takes 0.05 s. Each different analysis of the loop takes 100 MB more, for up to five of them; with more the models are read again each time.
 
 ## Variables and vectors
 
@@ -185,7 +186,7 @@ After `save all @m1[gm]` it has a value at every point, also in sweeps of a sour
 `.save @m1[gm]` in the netlist does the same. In `ac`, `noise` and `disto` it is the value at the operating point. `@v1[pulse]` gives the numbers of a waveform, and `@nm[vto]` those that
 the netlist gives to a model.
 
-`save i(r1)` keeps the current through any element, also `i(x1.r1)`, for the analyses that follow; an element that does not exist gives a warning. Without it, the results have
+`save i(r1)` keeps the current through any element, also `i(x1.r1)`, for the analyses that follow; an element that does not exist gives a warning, and so does a node at the end of the script. Without it, the results have
 only the currents of voltage sources, inductors and what the netlist saves with `.save i(r1)`. An analysis that waits goes on with the currents that it began with, and `snload` needs
 the same `save i(...)` before it as the script that wrote the file.
 

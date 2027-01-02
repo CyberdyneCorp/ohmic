@@ -168,6 +168,9 @@ pub struct CheckReport {
     pub title: String,
     /// Errors and warnings.
     pub diagnostics: Vec<Message>,
+    /// What is good to know but no reason to worry, such as which Verilog-A source was read in
+    /// the place of a compiled model.
+    pub notes: Vec<String>,
     /// Whether the netlist can be simulated.
     pub runnable: bool,
     /// The analyses that will run, in order.

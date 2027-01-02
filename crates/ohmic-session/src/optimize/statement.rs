@@ -92,8 +92,15 @@ fn element(name: &str, session: &Session) -> Result<(StepTarget, Vec<Diagnostic>
     if !deck.names.iter().any(|known| known == name) {
         return Err(format!("the netlist has no parameter or element `{name}`"));
     }
-    if deck.steps.iter().any(|step| step.target.to_string() == name) {
-        return Err(format!("the netlist changes `{name}` with `.step` already"));
+    let steps = session.decks().flat_map(|deck| &deck.steps);
+    let mut steps = steps.filter(|step| step.target.to_string() == name);
+    if let Some(first) = steps.next() {
+        // With one value it is that of the netlist, as `ohmic optimize` writes it.
+        return if first.values.len() == 1 && steps.all(|step| step == first) {
+            Ok((first.target.clone(), Vec::new()))
+        } else {
+            Err(format!("the netlist changes `{name}` with `.step` already"))
+        };
     }
     let statements = [".op".to_owned(), format!(".step {name} list 1")];
     let (changed, loaded) = session.reload(&[], Some(&statements), &CancelToken::default());

@@ -180,7 +180,7 @@ The report of a missed limit ends with the command that runs the worst point aga
 | --- | --- |
 | 0 | Everything passes |
 | 1 | Results could not be written, or `--strict` met a warning while running |
-| 2 | The specification, its netlist or the options have an error. Nothing was simulated |
+| 2 | The specification, its netlist or the options have an error, or an output file cannot be opened. Nothing was simulated |
 | 3 | A limit is missed, or the yield is undecided. A point that does not converge counts as missed |
 | 130 | Interrupted. The report is about the samples that were finished |
 

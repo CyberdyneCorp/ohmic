@@ -359,7 +359,7 @@ impl Elaborator {
         Ok(format!("{function}({})", names.join(",")))
     }
 
-    /// Whether a name such as `n1#mid` can be a node inside of an element. Which ones
+    /// Whether a name such as `n1#mid` can be a node or a current inside of an element. Which ones
     /// there are is known once the element is built, so a wrong one is found after the run.
     fn is_inside_element(&self, scope: ScopeId, node: &str) -> bool {
         let path = &self.scopes[scope].path;
@@ -376,6 +376,10 @@ impl Elaborator {
     ) -> Result<String, Diagnostic> {
         match self.measured(scope, element, span) {
             Ok(_) => Ok(format!("{function}({}{element})", self.scopes[scope].path)),
+            // Such as the currents `t1#i1` and `t1#i2` at the ends of a line.
+            Err(_) if self.is_inside_element(scope, element) => {
+                Ok(format!("{function}({}{element})", self.scopes[scope].path))
+            }
             Err(Diagnostic { message, help, .. }) => {
                 let message = format!("{message}, so this is left out");
                 let warning = Diagnostic::warning(code::UNKNOWN_OUTPUT, message, span);

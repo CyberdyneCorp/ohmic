@@ -414,7 +414,7 @@ fn classify(line: &str, title: bool) -> Vec<(usize, Kind)> {
 struct MessageLine {
     /// The message it belongs to.
     index: usize,
-    /// How serious it is, or nothing for advice.
+    /// How serious it is, or nothing for notes and advice.
     severity: Option<Severity>,
     text: String,
 }
@@ -427,7 +427,7 @@ fn message_lines(app: &App, area: Rect) -> (Vec<MessageLine>, usize) {
     for (index, message) in source.messages.iter().enumerate() {
         let place = message.place.map_or_else(String::new, |place| place_text(app, place, carry));
         let text = format!("{place}{}", message.text);
-        lines.push(MessageLine { index, severity: Some(message.severity), text });
+        lines.push(MessageLine { index, severity: message.severity, text });
         if let Some(help) = message.help.as_ref().filter(|_| source.selected == Some(index)) {
             lines.push(MessageLine { index, severity: None, text: format!("help: {help}") });
         }

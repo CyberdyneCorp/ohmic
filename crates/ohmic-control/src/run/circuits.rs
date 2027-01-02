@@ -52,7 +52,7 @@ impl Interpreter<'_> {
         self.check_depth()?;
         let path = self.path("circbyline");
         let lines = self.simulator.load_text(&path, netlist)?;
-        self.take_constants();
+        self.take_circuit();
         Ok(self.nested(&Script::parse(&lines)))
     }
 }

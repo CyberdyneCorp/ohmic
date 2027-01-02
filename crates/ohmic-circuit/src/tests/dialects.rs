@@ -37,6 +37,10 @@ fn the_netlist_or_the_caller_chooses_the_dialect() {
         assert!(found.iter().any(|found| found.code.starts_with('E')), "{line}");
     }
     assert_eq!(clean("R1 a 0 1\n.param my_dialect=3").ohms("r1"), 1.0);
+    for (name, expected) in [("ngspice-hs", -8.0), ("hspice", -8.0), ("ngspice", 8.0)] {
+        let body = format!("R1 a 0 {{(-2)**3}}\n.options dialect={name}");
+        assert_eq!(clean(&body).ohms("r1"), expected, "{name}");
+    }
 }
 
 #[test]

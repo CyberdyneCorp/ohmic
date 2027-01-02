@@ -30,6 +30,8 @@ export interface Diagnostic {
 export interface CheckReport {
   title: string;
   diagnostics: Diagnostic[];
+  /** Good to know, such as which Verilog-A source was read for a compiled model. */
+  notes: string[];
   /** Whether it has no errors and asks for an analysis. */
   runnable: boolean;
   /** In the order in which they run. */
@@ -226,6 +228,8 @@ export interface SimulationResult {
   message: string | null;
   title: string;
   diagnostics: Diagnostic[];
+  /** As in `CheckReport`. */
+  notes: string[];
   analyses: { name: AnalysisName }[];
   progress: SimulationProgress;
   points: PointResult[];

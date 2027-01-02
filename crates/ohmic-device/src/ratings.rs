@@ -45,8 +45,10 @@ pub enum Rated {
     Voltage([Unknown; 2]),
     /// The same in the direction from the first to the second only.
     Forward([Unknown; 2]),
-    /// A current that the device reports by this name, over this many devices in parallel.
-    Current(&'static str, f64),
+    /// A current over this many devices in parallel, in either direction.
+    Current(Flow, f64),
+    /// The same in its own direction only.
+    OneWay(Flow, f64),
     /// The power that turns into heat, over this many devices in parallel.
     Power {
         /// How many devices in parallel share it.
@@ -62,8 +64,8 @@ pub enum Rated {
     Area {
         /// The terminals.
         ends: [Unknown; 2],
-        /// The current, as the device reports it.
-        current: &'static str,
+        /// The current.
+        current: Flow,
         /// How many devices in parallel share it.
         copies: f64,
         /// Whether only a voltage from the first to the second terminal counts.
@@ -79,10 +81,24 @@ pub enum Rated {
 pub struct Leads {
     /// The terminals.
     pub ends: [Unknown; 2],
+    /// The current.
+    pub current: Flow,
+}
+
+/// A current at a terminal, from the results that a device has.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Flow {
     /// The current, as the device reports it.
-    pub current: &'static str,
+    pub name: &'static str,
     /// A current in the other direction beside it, such as that of a body diode.
     pub reverse: Option<&'static str>,
+}
+
+impl Flow {
+    /// The value, where `query` asks the device.
+    fn value(self, query: impl Fn(&str) -> Option<f64>) -> Option<f64> {
+        Some(query(self.name)? - self.reverse.map_or(Some(0.0), query)?)
+    }
 }
 
 /// How much less power a hot device stands.
@@ -163,11 +179,17 @@ impl Rating {
         stay: &mut Stay,
         allowed: f64,
     ) -> Option<(Stress, Option<Stress>)> {
-        let query = |name| circuit.batches.iter().find_map(|it| it.query(&self.device, name, cx));
+        let query =
+            |name: &str| circuit.batches.iter().find_map(|it| it.query(&self.device, name, cx));
         let stress = match &self.quantity {
             Rated::Voltage([a, b]) => Stress::new(cx.across(*a, *b), self.limit, "V"),
             Rated::Forward([a, b]) => Stress::new(cx.across(*a, *b).max(0.0), self.limit, "V"),
-            Rated::Current(name, copies) => Stress::new(query(name)? / copies, self.limit, "A"),
+            Rated::Current(flow, copies) => {
+                Stress::new(flow.value(query)? / copies, self.limit, "A")
+            }
+            Rated::OneWay(flow, copies) => {
+                Stress::new(flow.value(query)?.max(0.0) / copies, self.limit, "A")
+            }
             Rated::Power { copies, derating, leads } => {
                 let limit = derating.map_or(self.limit, |derating| {
                     let excess = derating.warmth.kelvin(circuit, cx) - derating.nominal;
@@ -177,10 +199,7 @@ impl Rating {
                 // The device turns its signs if it is of the other type. While charges flow through
                 // the resistances, the device itself can have more.
                 let whole = leads.map_or(Some(0.0), |leads| {
-                    let reverse = leads.reverse.map_or(Some(0.0), query)?;
-                    Some(
-                        cx.across(leads.ends[0], leads.ends[1]) * (query(leads.current)? - reverse),
-                    )
+                    Some(cx.across(leads.ends[0], leads.ends[1]) * leads.current.value(query)?)
                 });
                 Stress::new(query("p")?.max(whole?.abs()) / copies, limit, "W")
             }
@@ -190,7 +209,7 @@ impl Rating {
                 Stress { value: celsius, ..Stress::new(celsius.max(0.0), self.limit, "°C") }
             }
             Rated::Area { ends: [a, b], current, copies, is_forward, area } => {
-                let amperes = query(current)? / copies;
+                let amperes = current.value(query)? / copies;
                 let volts = cx.across(*a, *b);
                 let blocks = *is_forward && volts <= 0.0;
                 let point = if blocks { [0.0; 2] } else { [volts.abs(), amperes.abs()] };

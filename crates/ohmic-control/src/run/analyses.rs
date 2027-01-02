@@ -148,10 +148,10 @@ impl Interpreter<'_> {
                 }
             } else if name == "all" {
                 kept.extend(0..plot.vectors.len());
-            } else if let Some(at) =
-                plot.position(&name).or_else(|| plot.position(device_name(&name)))
-            {
-                kept.push(at);
+            } else {
+                let at = plot.position(&name).or_else(|| plot.position(device_name(&name)));
+                kept.extend(at);
+                *self.saved.entry(name).or_default() |= at.is_some();
             }
         }
         // One list serves all analyses. Losing everything to it helps nobody.
@@ -168,6 +168,22 @@ impl Interpreter<'_> {
             at += 1;
             kept.binary_search(&(at - 1)).is_ok()
         });
+    }
+
+    /// Names what `save` asks for and no analysis had. Only the end tells, since the names of a
+    /// noise analysis, for example, are missing in all others.
+    pub(super) fn warn_of_saves(&mut self) {
+        // A current that is missing had its warning before.
+        let is_missing = |(name, found): &(String, bool)| !found && !name.ends_with("#branch");
+        let saved = std::mem::take(&mut self.saved);
+        let names: Vec<String> =
+            saved.into_iter().filter(is_missing).map(|(name, _)| format!("`{name}`")).collect();
+        if !names.is_empty() {
+            let names = names.join(", ");
+            self.warn(&format!(
+                "`save` has kept nothing of {names}: no analysis had a node or a result of this name"
+            ));
+        }
     }
 
     /// Moves transient results to equal time steps, in a new plot.

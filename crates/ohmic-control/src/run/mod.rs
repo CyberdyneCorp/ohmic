@@ -100,10 +100,14 @@ pub struct Interpreter<'a> {
     /// What `save` and `stop` ask for, with the numbers that `status` shows.
     requests: Vec<(usize, Request)>,
     request_count: usize,
+    /// The names of `save` so far, and whether an analysis had such a result.
+    saved: BTreeMap<String, bool>,
     /// The plot of a transient analysis that waits for `resume`, and its time.
     waiting: Option<(usize, f64)>,
     /// The directory of file names; `cd` changes it.
     directory: PathBuf,
+    /// The files that the script has written.
+    written: Vec<PathBuf>,
     /// Output on its way to a file.
     captured: Option<String>,
     /// Step, start and stop of the last `tran`, for `linearize`.
@@ -152,8 +156,10 @@ impl<'a> Interpreter<'a> {
             aliases: BTreeMap::new(),
             requests: Vec::new(),
             request_count: 0,
+            saved: BTreeMap::new(),
             waiting: None,
             directory: PathBuf::new(),
+            written: Vec::new(),
             captured: None,
             transient: None,
             fourier_calls: 0,
@@ -179,6 +185,12 @@ impl<'a> Interpreter<'a> {
         }
     }
 
+    /// Takes what a circuit that was just loaded has to say and to give.
+    fn take_circuit(&mut self) {
+        self.take_constants();
+        self.warn_of_results();
+    }
+
     /// Runs a script. As in ngspice it goes on after a command that fails.
     pub fn run(&mut self, script: &Script) -> Report {
         let ending = match self.script(script) {
@@ -194,6 +206,7 @@ impl<'a> Interpreter<'a> {
                 "a transient analysis still waits at {time:e} s; `resume` goes on with it"
             ));
         }
+        self.warn_of_saves();
         Report { ending, errors: self.errors, simulated: self.simulated }
     }
 
@@ -218,6 +231,12 @@ impl<'a> Interpreter<'a> {
     fn warn_of_results(&mut self) {
         for text in self.simulator.take_texts() {
             self.print(&format!("{text}\n"));
+        }
+        for note in self.simulator.take_notes() {
+            if !self.warned.contains(&note) {
+                self.console.note(&note);
+                self.warned.push(note);
+            }
         }
         for warning in self.simulator.take_warnings() {
             if !self.warned.contains(&warning) {

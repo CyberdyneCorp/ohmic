@@ -29,6 +29,8 @@ pub(crate) enum Event {
     Trouble(String),
     /// Something to know about the results of this run, told once.
     Warning(String),
+    /// Good to know about the netlist, but no reason to worry.
+    Note(String),
     /// An analysis starts. The label tells it from others in the same run.
     Begin {
         /// A name such as `tran` or `ac rload=1k`.

@@ -30,7 +30,7 @@ function result(name: "tran" | "op" | "ac", run = 1): SimulationResult {
   const terminals = ["v1", "r1", "r2"].flatMap((element) => [0, 1].map((index) => ({ element, index })));
   const row = (current: number) => [-current, current, current, -current, current, -current];
   return {
-    ...{ run, status: "done", message: null, title: "", diagnostics: [], analyses: [{ name }] },
+    ...{ run, status: "done", message: null, title: "", diagnostics: [], notes: [], analyses: [{ name }] },
     progress: { fraction: 1, point: 0, analysis: 0, fallback: null },
     points: [{ index: 0, label: "", values: [], error: null, analyses: [] }],
     sets: [

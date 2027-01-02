@@ -188,5 +188,5 @@ that refuses more rows prevents that. The [HTTP server](../guide/server.md#what-
 
 ## Scripts are not run
 
-A session leaves `.control` scripts out and gives the warning `W0101`. The lines are in `loaded.script`. The crate `ohmic-control`
+A session leaves `.control` scripts out and gives the warning `W0101`, unless they have only `osdi` and `pre_osdi`. The lines are in `loaded.script`. The crate `ohmic-control`
 can run them.

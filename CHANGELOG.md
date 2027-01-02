@@ -50,6 +50,20 @@ Programs in C that were compiled with 0.5.0 run without a change, and `OHMIC_ABI
 - The package `ohmic` of `pkg-config` named libraries for `--static` that macOS does not have.
 - The value of three or more resistors in a ring that touches the rest of the circuit at one net depended in `ohmic lvs` on the order of their nets, so equal circuits could be a mismatch.
 - A subcircuit that calls itself twice is an error in `ohmic lvs` at once. Before, the program did not end.
+- `-o` could write over a file that the netlist reads: `ohmic run` and `sweep` over an included file or a model, `ohmic netlist` over the drawing, and every command over the contents of a memory, `.spiceinit` and hard links of any input.
+  So could the files that scripts and models write, also over results from `load`. It is an error before anything is written, and earlier results in another `-o` of the same command stay. For programs in Rust: `NetlistFiles::read_so_far` and `RememberedFiles` tell which files were read.
+- `ohmic verify` refused a netlist with the values that `ohmic optimize -o best.inc` had written for an element, with the same specification (`E1203`). Now it checks them, and `ohmic optimize` starts from them.
+- `ohmic tui` left out `stop`, `resume`, `step`, `snsave`, `snload`, `altermod ... file=` and `set notrnoise` of scripts. They work as in `ohmic run`, and the results before and after a pause are one table.
+- The warning `W0101` came for a `.control` block with nothing but `osdi` or `pre_osdi`, whose models are used, so that `ohmic sweep`, `verify` and others failed with `--strict`.
+- The note that names the Verilog-A source read for a compiled model was missing in `ohmic tui` without a script, in the server (now `notes`), in the browser, and for netlists that `source` loads in a script.
+- Schematics of KiCad: the warning `W1504` also came for the name that a net on one sheet gets in the end, where a pin of a sheet has the same name. KiCad connects such a net as it is drawn.
+- `id_max` and `.soa` left out the current in the body diode of a power MOSFET, so 10 A there were 0 % of a limit of 5 A. `idr_max` limits the current from the source to the drain apart; it had no effect.
+- `reset` and `mc_source` in scripts read the files of the netlist again each time. With the models of SKY130 a round of `reset` and `op` took 0.5 s and takes 0.05 s now, with 100 MB more memory for each different analysis, up to five. Files that
+  somebody changed or removed meanwhile changed the circuit or gave an error, unlike in ngspice; `source` reads them again.
+- `ohmic compare-lib` did not notice that the outputs `Q` and `QN` of a flip-flop or latch are exchanged.
+- `save v(nonode)` in a script gives a warning at its end if no analysis had such a node or result. It had no effect and no message.
+- `.save` and `.print` left out currents inside of an element, such as `i(t1#i1)` at the end of a transmission line, as if there were no such element. `save` in scripts took them but gave the same warning.
+- `.options dialect=ngspice-hs` in a netlist works. It was an error, although the command line took the name.
 
 ### Validation
 
