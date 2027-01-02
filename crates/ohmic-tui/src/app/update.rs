@@ -179,6 +179,7 @@ impl App {
             }
             Event::Trouble(text) => self.source.trouble(text),
             Event::Warning(text) => self.source.warn(text),
+            Event::Note(text) => self.source.note(text),
             Event::Begin { label, info } => self.begin(label, WaveData::new(info)),
             Event::Rows(rows) => {
                 if let Some(dataset) = self.datasets.last_mut() {
@@ -249,7 +250,7 @@ impl App {
     /// caret must not jump away from someone who is typing.
     fn select_first_error(&mut self) {
         let messages = &self.source.messages;
-        let Some(first) = messages.iter().position(|m| m.severity == Severity::Error) else {
+        let Some(first) = messages.iter().position(|m| m.severity == Some(Severity::Error)) else {
             return;
         };
         let ran = self.source.sources.first().map(|source| &*source.text);

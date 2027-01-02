@@ -85,19 +85,20 @@ The largest differences between both, for the 1.8 V transistors of SKY130 and th
 | --- | --- | --- |
 | Transistors at the typical corner | 180 n, 108 p | 16 n, 16 p |
 | Transistors at 5 corners and -40, 27, 125 °C | 6 n, 6 p | 6 n, 6 p |
-| Currents of the terminals, at 5 bias points | 2.6e-4, at 1e-11 A | 2.1e-8 |
-| Conductances | 2.8e-3, switched off; otherwise see below | 2.8e-4 |
+| Currents of the terminals, at 5 bias points | 8.8e-5, at 1e-13 A | 2.1e-8 |
+| Conductances | 2.4e-7 | 2.8e-4 |
 | Capacitances | 9.4e-4 | 6.7e-4 |
 | Noise of the drain current at 1 kHz and 1 GHz | 3.0e-3, at 1 GHz | 3.6e-7 |
-| Drain current on the output curves | 1.9e-6 | 5.5e-10 |
+| Drain current on the output curves | 4.8e-12 | 5.5e-10 |
 | Transfer curve of an inverter | 1.4e-6 of the range | 2.0e-6 |
-| Response of an inverter to a pulse | 1.4e-6 of the range | 3.7e-4 |
-| Period of a ring of 11 inverters, at 5 corners | 2.8e-7 | 3.5e-6 |
+| Response of an inverter to a pulse | 6.5e-5 of the range | 3.7e-4 |
+| Period of a ring of 11 inverters, at 5 corners | 7.4e-4 | 3.5e-6 |
 
 - **Currents and noise** are relative to their own value, but at least 0.1 pA and 1e-30 A²/Hz.
 - **Conductances and capacitances** are relative to the largest one of the transistor, but at least 0.1 nS and 1 aF. Small
   ones can be far off relative to themselves, by 1.7 times their value at 5 aF, where ngspice does
   [not take the exact derivatives](differences-from-ngspice.md#different-results). The program shows these, too.
+- **The period of the ring** differs because both programs choose their own time steps, with `reltol=1e-4`. With `reltol=1e-5` and steps of at most 1 ps, the largest difference for SKY130, at the corner `ff`, falls from 1.3e-3 to 1.2e-5 over six periods.
 - **SKY130** asks for `tnoimod=1`. In a netlist with an analysis of noise, the 1 mΩ that this [adds](differences-from-ngspice.md#different-results) at
   source and drain limits conductances to about 3e-13 S, which only shows when a transistor is switched off.
 - **The noise at 1 GHz** differs most for the longest transistors, 45 µm. The substrate resistances of `rbodymod=1` make

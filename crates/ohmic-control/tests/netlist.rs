@@ -3,12 +3,16 @@
 
 #![allow(clippy::unwrap_used, clippy::panic, reason = "a test fails by panicking")]
 
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use ohmic_base::CancelToken;
 use ohmic_control::{
-    Console, Ending, Interpreter, NetlistSimulator, Permissions, Report, Script, Simulator,
-    WriteAccess, script_lines,
+    Console, Ending, Interpreter, Line, NetlistSimulator, Permissions, Place, Report, Script,
+    Simulator, WriteAccess, script_lines,
 };
-use ohmic_session::Session;
+use ohmic_session::{LoadContext, Loaded, NetlistFiles, Session};
 
 /// What a script printed and reported.
 #[derive(Default)]
@@ -57,10 +61,14 @@ fn anywhere() -> Permissions {
 fn run(circuit: &str, script: &str) -> (Report, Shown) {
     let text = format!("{circuit}.control\n{script}\n.endc\n.end\n");
     let (_, loaded) = Session::parse("test.cir".into(), text, &[]);
+    run_loaded(&loaded)
+}
+
+fn run_loaded(loaded: &Loaded) -> (Report, Shown) {
     let cancel = CancelToken::default();
-    let mut simulator = NetlistSimulator::new(&loaded, &[], &cancel);
+    let mut simulator = NetlistSimulator::new(loaded, &[], &cancel);
     let mut shown = Shown::default();
-    let script = Script::parse(&script_lines(&loaded));
+    let script = Script::parse(&script_lines(loaded));
     let report = Interpreter::new(&mut simulator, &mut shown, &cancel, anywhere()).run(&script);
     (report, shown)
 }
@@ -77,6 +85,86 @@ fn compare(circuit: &str, script: &str, expected: &[(f64, f64)]) {
         let off = (value - reference).abs() / reference.abs();
         assert!(off <= *relative, "value {at}: {value}, ngspice {reference}, off by {off:.1e}");
     }
+}
+
+/// Files that somebody changes after each time that one is read.
+#[derive(Debug, Default)]
+struct Changing(AtomicUsize);
+
+impl NetlistFiles for Changing {
+    fn locate(&self, path: &Path) -> std::io::Result<PathBuf> {
+        Ok(path.to_owned())
+    }
+
+    fn read(&self, _identity: &Path) -> std::io::Result<Vec<u8>> {
+        let count = self.0.fetch_add(1, Ordering::Relaxed);
+        Ok(format!(".param r={}k\n", 2 * count + 1).into_bytes())
+    }
+}
+
+/// ngspice 47 gives 0.5 V twice, too: the circuit stays the one that was read. Only `source` reads
+/// the files again.
+#[test]
+fn a_reset_reads_no_file_again() {
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("control_reset");
+    std::fs::create_dir_all(&folder).unwrap();
+    let circuit = "include\n.include vals.inc\nV1 a 0 1\nR1 a b 1k\nR2 b 0 {r}\n";
+    std::fs::write(folder.join("circuit.cir"), format!("{circuit}.end\n")).unwrap();
+    let shown = folder.display();
+    let script = format!(
+        "op\necho $&v(b)\nrepeat 3\nreset\nop\n\
+         tran 1u 2u\nend\nop\necho $&v(b)\nsource {shown}/circuit.cir\nop\necho $&v(b)"
+    );
+    let text = format!("{circuit}.control\n{script}\n.endc\n.end\n");
+    let files = Arc::new(Changing::default());
+    let counted: Arc<dyn NetlistFiles> = files.clone();
+    let context = LoadContext { files: counted, ..LoadContext::default() };
+    let (_, loaded) = Session::parse_in(folder.join("main.cir"), text, &[], context);
+    let (_, shown) = run_loaded(&loaded);
+    assert_eq!((&shown.errors[..], &shown.warnings[..]), (&[][..], &[][..]));
+    let values: Vec<&str> = shown.out.lines().filter(|line| line.starts_with('0')).collect();
+    assert_eq!(values, ["0.5", "0.5", "0.75"]);
+    // At the start, and for `source`.
+    assert_eq!(files.0.load(Ordering::Relaxed), 2);
+}
+
+/// Also if a file is gone, and for models in Verilog-A however often they change. Data are read again.
+#[test]
+fn a_reset_keeps_files_that_are_removed_or_changed() {
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join("control_kept");
+    std::fs::create_dir_all(&folder).unwrap();
+    let write = |name: &str, text: &str| std::fs::write(folder.join(name), text).unwrap();
+    let model = |ohms: u32| {
+        format!(
+            "`include \"disciplines.vams\"\nmodule part(p, n); inout p, n; electrical p, n;\n\
+             analog I(p, n) <+ V(p, n) / {ohms}; endmodule\n"
+        )
+    };
+    write("vals.inc", ".param r=2\n");
+    write("part.va", &model(1));
+    write("bits", "0 1s\n");
+    let circuit = "kept\n.include vals.inc\n.hdl part.va\n.model m part\nV1 a 0 1\n\
+                   R1 a 0 {r}\nN1 a 0 m\nA1 [d] s\n.model s d_source(input_file=bits)\n";
+    let path = folder.join("main.cir");
+    let (_, loaded) = Session::parse_in(path, circuit.to_owned(), &[], LoadContext::default());
+    let cancel = CancelToken::default();
+    let mut simulator = NetlistSimulator::new(&loaded, &[], &cancel);
+    let mut shown = Shown::default();
+    let mut interpreter = Interpreter::new(&mut simulator, &mut shown, &cancel, anywhere());
+    std::fs::remove_file(folder.join("vals.inc")).unwrap();
+    for ohms in 2..6 {
+        write("part.va", &model(ohms));
+        write("bits", if ohms < 5 { "0 1s\n" } else { "0 0s\n" });
+        let round = "reset\ntran 1u 2u\necho = $&i(v1)[1] $&d[1]".lines().enumerate();
+        let line = |(at, text): (usize, &str)| Line {
+            place: Place { file: "test".into(), line: at },
+            text: text.to_owned(),
+        };
+        interpreter.run(&Script::parse(&round.map(line).collect::<Vec<_>>()));
+    }
+    assert_eq!(shown.errors, [""; 0]);
+    let values: Vec<&str> = shown.out.lines().filter(|line| line.starts_with('=')).collect();
+    assert_eq!(values, ["= -1.5 1", "= -1.5 1", "= -1.5 1", "= -1.5 0"]);
 }
 
 /// A netlist may ask for a transient analysis in its script only.
@@ -808,7 +896,12 @@ fn compiled_models_of_a_script_serve_later_netlists() {
     for command in ["pre_osdi", "osdi"] {
         let (_, shown) = run(DIODE, &load(&format!("{command} {shown}/part.osdi")));
         assert_eq!((&shown.errors, &shown.warnings), (&vec![], &vec![]), "{command}");
-        assert_eq!(shown.out.trim(), "1");
+        // The name of the source comes once, and then the value.
+        let [note, value] = shown.out.lines().collect::<Vec<_>>()[..] else {
+            panic!("{}", shown.out)
+        };
+        assert!(note.starts_with("note: ") && note.contains("part.va` gives"), "{note}");
+        assert_eq!(value, "1");
     }
     // The netlist with the script warns of a missing source itself, a file with only a script
     // does not.
@@ -926,6 +1019,20 @@ print i(r1)";
 }
 
 /// What waits goes on with the currents that it began with, also in another script.
+/// ngspice 47 says nothing, unless nothing at all is left: then it does not run the analysis.
+#[test]
+fn a_script_hears_of_saved_nodes_that_do_not_exist() {
+    let script = "save v(nonode) V(OUT) onoise_spectrum @r1[i] i(r1)\nop\ndelete all\n\
+                  save wrong\ntran 1u 2u\nprint out";
+    let (_, shown) = run(PULSE, script);
+    let warning = "`save` has kept nothing of `nonode`, `onoise_spectrum`, `wrong`: no analysis \
+                   had a node or a result of this name";
+    assert_eq!((&shown.errors[..], &shown.warnings[..]), (&[][..], &[warning.to_owned()][..]));
+    // What one analysis lacks can come from another.
+    let script = "save out onoise_spectrum all\nop\nnoise v(out) v1 dec 1 1 10";
+    assert_eq!(run(PULSE, script).1.warnings, [""; 0]);
+}
+
 #[test]
 fn saved_currents_outlast_a_pause() {
     let folder = std::env::temp_dir().join(format!("ohmic-currents-{}", std::process::id()));

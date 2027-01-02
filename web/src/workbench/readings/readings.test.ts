@@ -68,3 +68,15 @@ test("what a model wrote stands among the notes", async () => {
   panel.show({ ...result, points });
   expect(panel.element.querySelector(".readings-messages")?.textContent).toBe("too warm");
 });
+
+test("the source of a compiled model is named", async () => {
+  const panel = new Readings(() => []);
+  const note = "the Verilog-A source `part.va` gives the model `part`";
+  const shown = () => panel.element.querySelector(".readings-messages")?.textContent;
+  panel.show({ ...(await loadFixture("rc-step")), notes: [note] });
+  expect(shown()).toContain("part.va");
+  panel.showMessages([]);
+  expect(shown()).toBe("");
+  panel.showMessages([], [note]);
+  expect(shown()).toContain("part.va");
+});

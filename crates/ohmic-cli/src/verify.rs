@@ -3,6 +3,7 @@
 use std::fs::File;
 use std::io::{BufWriter, IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use clap::Args;
 use ohmic_base::{CancelToken, SimResult};
@@ -19,7 +20,7 @@ use crate::args::{Language, Messages, parse_override, quoted};
 use crate::commands::{counted, stop_on_interrupt, unreadable};
 use crate::console::Console;
 use crate::failure::{Failure, INTERRUPTED, INVALID, MISSED, SIMULATION, SUCCESS};
-use crate::output::same_file;
+use crate::output::{inputs, refuse_inputs, unwritable};
 use crate::startup;
 use crate::text::exact;
 use crate::{verify_files, verify_text};
@@ -103,7 +104,7 @@ impl Kind {
 
 pub(crate) fn verify(args: &VerifyArgs, console: &mut Console) -> Result<u8, Failure> {
     let kinds = args.output.iter().map(|path| Kind::of(path)).collect::<Result<Vec<_>, _>>()?;
-    let (verification, found, netlist) =
+    let Opened { verification, found, netlist, inputs } =
         load(&args.specification, &args.language, args.seed, &args.param, console)?;
     let about = About { specification: &args.specification, netlist: &netlist, found: &found };
     let verification = ready(verification, &about, args.json, console)?;
@@ -112,14 +113,12 @@ pub(crate) fn verify(args: &VerifyArgs, console: &mut Console) -> Result<u8, Fai
         condition: args.condition.map(|number| number as usize - 1),
         sample: args.sample,
     };
-    check_outputs(args.output.iter().chain(&args.points).chain(&args.waveforms))?;
+    check_outputs(args.output.iter().chain(&args.points).chain(&args.waveforms), &inputs)?;
     // Files are only opened for a request that makes sense.
     verification.check(selection)?;
-    let inputs: Vec<&Path> = found.sources.iter().map(|source| source.path.as_path()).collect();
-    let files =
-        args.output.iter().map(|path| create(path, &inputs)).collect::<Result<Vec<_>, _>>()?;
-    let points = args.points.as_ref().map(|path| create(path, &inputs)).transpose()?;
-    let waveforms = args.waveforms.as_ref().map(|path| create(path, &inputs)).transpose()?;
+    let files = args.output.iter().map(|path| create(path)).collect::<Result<Vec<_>, _>>()?;
+    let points = args.points.as_ref().map(|path| create(path)).transpose()?;
+    let waveforms = args.waveforms.as_ref().map(|path| create(path)).transpose()?;
     let report = run(args, &verification, selection, (points, waveforms), console)?;
     for (mut file, kind) in files.into_iter().zip(kinds) {
         match kind {
@@ -147,15 +146,25 @@ pub(crate) fn verify(args: &VerifyArgs, console: &mut Console) -> Result<u8, Fai
     })
 }
 
-/// Reads the specification and its netlist, whose path is the last value. A seed takes the place of
-/// that of the samples, and `parameters` those of values in the netlist.
+/// A specification with its netlist, as far as they have no errors.
+pub(crate) struct Opened {
+    pub(crate) verification: Option<Verification>,
+    pub(crate) found: Found,
+    /// The path of the netlist.
+    pub(crate) netlist: PathBuf,
+    /// Every file that was read.
+    pub(crate) inputs: Vec<PathBuf>,
+}
+
+/// Reads the specification and its netlist. A seed takes the place of that of the samples, and
+/// `parameters` those of values in the netlist.
 pub(crate) fn load(
     path: &Path,
     language: &Language,
     seed: Option<u64>,
     parameters: &[(String, f64)],
     console: &Console,
-) -> Result<(Option<Verification>, Found, PathBuf), Failure> {
+) -> Result<Opened, Failure> {
     let read = if path == Path::new("-") {
         let mut text = Vec::new();
         std::io::stdin().read_to_end(&mut text).map(|_| (PathBuf::from("<stdin>"), text))
@@ -165,7 +174,10 @@ pub(crate) fn load(
     let (name, text) = read.map_err(|error| unreadable(path, &error))?;
     let mut specification = match Specification::parse(name, decode(text)) {
         Ok(specification) => specification,
-        Err(found) => return Ok((None, found, PathBuf::new())),
+        Err(found) => {
+            let (netlist, inputs) = (PathBuf::new(), Vec::new());
+            return Ok(Opened { verification: None, found, netlist, inputs });
+        }
     };
     if let Some(seed) = seed {
         let Some(sampling) = specification.sampling().copied() else {
@@ -176,8 +188,10 @@ pub(crate) fn load(
     specification.set_parameters(parameters.to_vec());
     let netlist = specification.netlist().to_owned();
     let context = startup::context(language, Some(&netlist), console)?;
+    let files = Arc::clone(&context.files);
     let (verification, found) = specification.load(context);
-    Ok((verification, found, netlist))
+    let inputs = inputs(&found.sources, &*files);
+    Ok(Opened { verification, found, netlist, inputs })
 }
 
 /// Shows what is wrong with a specification, and lets it pass if it can run.
@@ -204,10 +218,13 @@ pub(crate) fn ready(
     Err(Failure::reported(INVALID))
 }
 
-/// Refuses to write several kinds of results to one file.
-pub(crate) fn check_outputs<'a>(paths: impl Iterator<Item = &'a PathBuf>) -> Result<(), Failure> {
+/// Refuses to write several kinds of results to one file, or anything to a file that was read.
+pub(crate) fn check_outputs<'a>(
+    paths: impl Iterator<Item = &'a PathBuf> + Clone,
+    inputs: &[PathBuf],
+) -> Result<(), Failure> {
     let mut known = Vec::new();
-    for path in paths {
+    for path in paths.clone() {
         // A new file has no place yet, but its folder has.
         let folder = path.parent().filter(|folder| !folder.as_os_str().is_empty());
         let folder = folder.unwrap_or(Path::new(".")).canonicalize().unwrap_or_default();
@@ -217,30 +234,13 @@ pub(crate) fn check_outputs<'a>(paths: impl Iterator<Item = &'a PathBuf>) -> Res
         }
         known.push(place);
     }
-    Ok(())
+    refuse_inputs(paths, inputs)
 }
 
 pub(crate) type Out = BufWriter<File>;
 
-/// Opens a file for writing, unless it is one that was read.
-pub(crate) fn create(path: &Path, inputs: &[&Path]) -> Result<Out, Failure> {
-    refuse_input(path, inputs)?;
+pub(crate) fn create(path: &Path) -> Result<Out, Failure> {
     File::create(path).map(BufWriter::new).map_err(|error| unwritable(path, &error))
-}
-
-/// No output may go to a file that was read.
-pub(crate) fn refuse_input(path: &Path, inputs: &[&Path]) -> Result<(), Failure> {
-    if inputs.iter().any(|input| same_file(path, input)) {
-        let shown = path.display();
-        return Err(Failure::usage(format!(
-            "writing `{shown}` would destroy a file that was read"
-        )));
-    }
-    Ok(())
-}
-
-pub(crate) fn unwritable(path: &Path, error: &std::io::Error) -> Failure {
-    Failure::usage(format!("cannot write `{}`: {error}", path.display()))
 }
 
 fn run(

@@ -139,6 +139,7 @@ async fn version(State(app): Shared) -> Json<Version> {
 struct Checked {
     valid: bool,
     diagnostics: Vec<Message>,
+    notes: Vec<String>,
     /// The rest is absent when there are errors.
     #[serde(flatten)]
     circuit: Option<CircuitInfo>,
@@ -175,7 +176,8 @@ async fn check(
             unknowns: session.deck().circuit.topology.unknowns.len(),
             points: session.point_count(),
         });
-        Checked { valid: circuit.is_some(), diagnostics: compiled.messages, circuit }
+        let valid = circuit.is_some();
+        Checked { valid, diagnostics: compiled.messages, notes: compiled.notes, circuit }
     });
     let Ok(outcome) = tokio::time::timeout(CHECK_TIME, work).await else {
         cancel.cancel();

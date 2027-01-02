@@ -67,7 +67,7 @@ pub struct HiddenElement {
 /// Compiles a netlist and tells what a drawing of it has to show.
 #[must_use]
 pub fn outline(request: &Request) -> Outline {
-    let Read { session, diagnostics, sources } = match read(request) {
+    let Read { session, diagnostics, sources, .. } = match read(request) {
         Ok(read) => read,
         Err(message) => {
             return Outline { diagnostics: vec![refusal(&message)], ..Outline::default() };

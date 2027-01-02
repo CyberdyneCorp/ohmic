@@ -30,6 +30,7 @@ C1  out 0   {c}
 .meas tran half when v(out)=0.5
 .end
 ```
+<!-- saved as filter.cir -->
 
 The first line is always the title. Every other line is an element, a statement that starts with
 a dot, or a comment that starts with `*`. Node `0` is ground.
@@ -71,4 +72,5 @@ error[E0202]: `1k5` is neither a number nor a parameter
   |
 5 | R1  in  out 1k5
   |             ^^^
+  = help: write `1.5k`; a letter cannot stand for the decimal point
 ```

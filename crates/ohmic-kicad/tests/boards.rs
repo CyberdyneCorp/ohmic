@@ -232,6 +232,13 @@ fn a_second_name_that_kicad_follows_in_another_way_gives_a_warning() {
             label("global_label", "y", 9),
             "on all sheets",
         ),
+        // The name that the net gets, on one sheet.
+        (
+            two(label("label", "b", 9), label("label", "c", 9)),
+            "hierarchical_label",
+            String::new(),
+            "",
+        ),
         // Names that are nowhere else, or on one net without them.
         (label("label", "b", 9), "label", String::new(), ""),
         (power("GND", 0), "hierarchical_label", label("global_label", "AGND", 0), ""),

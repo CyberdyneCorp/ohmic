@@ -48,6 +48,7 @@ class FakeWorker implements WorkerLike {
 const report: CheckReport = {
   title: "t",
   diagnostics: [],
+  notes: [],
   runnable: true,
   analyses: [{ name: "tran" }],
   points: 1,

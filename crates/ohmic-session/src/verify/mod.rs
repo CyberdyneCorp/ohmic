@@ -148,7 +148,8 @@ impl Specification {
         if !problems.is_empty() {
             return refuse(messages, problems);
         }
-        let conditions = match plan::conditions(&document, &session) {
+        let given = plan::given(&document, &session);
+        let conditions = match plan::conditions(&document, &session, &given) {
             Ok(conditions) => conditions,
             Err(error) => return refuse(messages, vec![at_start(error.to_string())]),
         };
@@ -175,6 +176,7 @@ impl Specification {
         let verification = Verification {
             title,
             session,
+            given,
             conditions,
             requirements,
             sampling,
@@ -221,6 +223,8 @@ fn refuse(mut messages: Messages, problems: Vec<Diagnostic>) -> (Option<Verifica
 pub struct Verification {
     title: String,
     pub(crate) session: Session,
+    /// The values of variables that the netlist sets with `.step`, under every condition.
+    pub(crate) given: Variation,
     pub(crate) conditions: Vec<Condition>,
     pub(crate) requirements: Vec<Requirement>,
     sampling: Option<Sampling>,
@@ -297,6 +301,6 @@ impl Verification {
     pub(crate) fn point(&self, condition: usize, sample: Option<u64>) -> Variation {
         let seed = self.sampling.and_then(|sampling| sampling.seed);
         let sample = sample.map(|number| crate::Sample { seed, number });
-        Variation { sample, ..self.conditions[condition].variation.clone() }
+        Variation { sample, ..self.given.combined(&self.conditions[condition].variation) }
     }
 }

@@ -5,7 +5,8 @@ use std::sync::Arc;
 
 use ohmic_base::Unknown;
 use ohmic_device::{
-    Area, Derating, ElementKind, ElementSpec, Leads, ModelCard, ParamSet, Rated, Rating, Warmth,
+    Area, Derating, ElementKind, ElementSpec, Flow, Leads, ModelCard, ParamSet, Rated, Rating,
+    Warmth,
 };
 
 use crate::CELSIUS;
@@ -38,8 +39,21 @@ const POWER_MOS: [Voltage; 3] =
     [(&["vgs_max"], [1, 2]), (&["vgd_max"], [1, 0]), (&["vds_max"], [0, 2])];
 const REVERSE: [(&str, &str); 2] = [("vgs_max", "vgsr_max"), ("vgd_max", "vgdr_max")];
 
-/// Currents, by the parameter and by the name of the result.
-type Current = (&'static str, &'static str);
+/// Currents, by the parameter.
+type Current = (&'static str, Flow);
+
+const fn only(name: &'static str) -> Flow {
+    Flow { name, reverse: None }
+}
+
+/// That of the drain, where the result `id` is the channel alone.
+const POWER_DRAIN: Flow = Flow { name: "id", reverse: Some("idio") };
+/// The same from the source to the drain.
+const POWER_SOURCE: Flow = Flow { name: "idio", reverse: Some("id") };
+
+const DIODE_CURRENT: [Current; 1] = [("id_max", only("id"))];
+const BIPOLAR_CURRENTS: [Current; 2] = [("ic_max", only("ic")), ("ib_max", only("ib"))];
+const DRAIN_CURRENT: [Current; 1] = [("id_max", POWER_DRAIN)];
 
 /// What can be rated on a type of device: voltages, currents, and whether there is power.
 fn rated(card: &ModelCard) -> Option<(&'static [Voltage], &'static [Current], bool)> {
@@ -47,22 +61,23 @@ fn rated(card: &ModelCard) -> Option<(&'static [Voltage], &'static [Current], bo
     let is_hicum = card.params.number("level") == Some(8.0);
     Some(match card.kind.as_str() {
         "r" | "c" => (&TWO_ENDS, &[], false),
-        "d" => (&TWO_ENDS, &[("id_max", "id")], true),
+        "d" => (&TWO_ENDS, &DIODE_CURRENT, true),
         "npn" | "pnp" if is_hicum => (&BIPOLAR, &[], false),
-        "npn" | "pnp" => (&BIPOLAR, &[("ic_max", "ic"), ("ib_max", "ib")], true),
+        "npn" | "pnp" => (&BIPOLAR, &BIPOLAR_CURRENTS, true),
         "nmos" | "pmos" => (&MOS, &[], false),
-        "vdmosn" | "vdmosp" => (&POWER_MOS, &[("id_max", "id")], true),
+        "vdmosn" | "vdmosp" => (&POWER_MOS, &DRAIN_CURRENT, true),
         _ => return None,
     })
 }
 
 /// Where the curves of `.soa` apply on a type of device: the terminals of the voltage, the current,
 /// and whether the voltage counts in one direction only.
-fn area_of(card: &ModelCard) -> Option<([usize; 2], &'static str, bool)> {
+fn area_of(card: &ModelCard) -> Option<([usize; 2], Flow, bool)> {
     Some(match card.kind.as_str() {
-        "d" => ([0, 1], "id", true),
-        "npn" | "pnp" => ([0, 2], "ic", false),
-        "nmos" | "pmos" | "vdmosn" | "vdmosp" => ([0, 2], "id", false),
+        "d" => ([0, 1], only("id"), true),
+        "npn" | "pnp" => ([0, 2], only("ic"), false),
+        "nmos" | "pmos" => ([0, 2], only("id"), false),
+        "vdmosn" | "vdmosp" => ([0, 2], POWER_DRAIN, false),
         _ => return None,
     })
 }
@@ -150,10 +165,8 @@ impl Finder<'_> {
         let ends = |at: [usize; 2]| at.map(|at| self.spec.terminals[at]);
         match (card.kind.as_str(), self.spec.terminals.len()) {
             // With a node for its warmth, a diode counts them itself.
-            ("d", 2) => Some(Leads { ends: ends([0, 1]), current: "id", reverse: None }),
-            ("vdmosn" | "vdmosp", 3..) => {
-                Some(Leads { ends: ends([0, 2]), current: "id", reverse: Some("idio") })
-            }
+            ("d", 2) => Some(Leads { ends: ends([0, 1]), current: only("id") }),
+            ("vdmosn" | "vdmosp", 3..) => Some(Leads { ends: ends([0, 2]), current: POWER_DRAIN }),
             _ => None,
         }
     }
@@ -186,10 +199,19 @@ impl Finder<'_> {
         let is_power_mos = card.kind.starts_with("vdmos");
         self.voltages(voltages, if is_power_mos { &REVERSE } else { &[] });
         let copies = self.spec.params.number("m").unwrap_or(1.0);
-        for (name, result) in currents {
+        // With a limit for the reverse direction, the other one is for the forward direction.
+        let reverse = if is_power_mos { self.limit("idr_max") } else { None };
+        for (name, flow) in currents {
             if let Some(limit) = self.limit(name) {
-                self.add(name, Rated::Current(result, copies), limit);
+                let quantity = match reverse {
+                    Some(_) => Rated::OneWay(*flow, copies),
+                    None => Rated::Current(*flow, copies),
+                };
+                self.add(name, quantity, limit);
             }
+        }
+        if let Some(limit) = reverse {
+            self.add("idr_max", Rated::OneWay(POWER_SOURCE, copies), limit);
         }
         if card.kind == "d"
             && let Some(limit) = self.limit("fv_max")

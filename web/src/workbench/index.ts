@@ -428,7 +428,7 @@ class Workbench implements WorkbenchHandle {
     // A result that belongs to this text says more.
     if (version === this.#ran) return;
     this.#showProblems(report.diagnostics);
-    this.#readings.showMessages(report.diagnostics);
+    this.#readings.showMessages(report.diagnostics, report.notes);
     if (this.#slides.isBusy) return;
     if (report.runnable && this.#live.isDue(performance.now())) this.#start({ isByItself: true });
     else this.#sayChanged(report);
@@ -517,8 +517,9 @@ class Workbench implements WorkbenchHandle {
   #sayEnded(isCurrent: boolean, ended: BenchStatus): void {
     if (isCurrent) return this.#say(ended);
     if (this.#checked?.version !== this.#version) return this.#say({ state: "changed", text: "Changed. Press Run." });
-    this.#readings.showMessages(this.#checked.report.diagnostics);
-    this.#sayChanged(this.#checked.report);
+    const { report } = this.#checked;
+    this.#readings.showMessages(report.diagnostics, report.notes);
+    this.#sayChanged(report);
   }
 
   /** Moves charges in the drawing, while the last result is one of it. */

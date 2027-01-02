@@ -6,8 +6,8 @@ use ohmic_session::SourceFile;
 /// One line in the list of messages.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Message {
-    /// How serious it is.
-    pub(crate) severity: Severity,
+    /// How serious it is, or nothing for what is only good to know.
+    pub(crate) severity: Option<Severity>,
     /// The text.
     pub(crate) text: String,
     /// How to fix it, if known.
@@ -68,7 +68,7 @@ impl SourceView {
                     Place { source, line, column, start: diagnostic.span.start as usize }
                 });
                 Message {
-                    severity: diagnostic.severity,
+                    severity: Some(diagnostic.severity),
                     text: format!("[{}] {}", diagnostic.code, diagnostic.message),
                     help: diagnostic.help.clone(),
                     place,
@@ -82,7 +82,7 @@ impl SourceView {
 
     /// Adds an error that has no place in the text.
     pub(crate) fn trouble(&mut self, text: String) {
-        self.messages.push(Message { severity: Severity::Error, text, help: None, place: None });
+        self.add(Some(Severity::Error), text);
         if self.selected.is_none() {
             self.selected = Some(self.messages.len() - 1);
         }
@@ -90,18 +90,28 @@ impl SourceView {
 
     /// Adds a warning about results, which has no place in the text either.
     pub(crate) fn warn(&mut self, text: String) {
-        self.messages.push(Message { severity: Severity::Warning, text, help: None, place: None });
+        self.add(Some(Severity::Warning), text);
+    }
+
+    /// Adds what is good to know about the netlist.
+    pub(crate) fn note(&mut self, text: String) {
+        self.add(None, text);
+    }
+
+    fn add(&mut self, severity: Option<Severity>, text: String) {
+        self.messages.push(Message { severity, text, help: None, place: None });
     }
 
     /// How many messages have this severity.
     pub(crate) fn count(&self, severity: Severity) -> usize {
-        self.messages.iter().filter(|message| message.severity == severity).count()
+        self.messages.iter().filter(|message| message.severity == Some(severity)).count()
     }
 
     /// How many warnings are about results and not about the netlist.
     pub(crate) fn result_warnings(&self) -> usize {
-        let is_one =
-            |message: &&Message| message.severity == Severity::Warning && message.place.is_none();
+        let is_one = |message: &&Message| {
+            message.severity == Some(Severity::Warning) && message.place.is_none()
+        };
         self.messages.iter().filter(is_one).count()
     }
 

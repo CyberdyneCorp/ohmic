@@ -31,7 +31,22 @@ pub struct ModelCache {
     mixed: Kept<Option<Arc<Library>>>,
 }
 
-/// The files of one language.
+impl ModelCache {
+    /// The files of Verilog-A that netlists used, with those that they include. Of two texts of one
+    /// file, the one that was used last comes later.
+    #[must_use]
+    pub fn texts(&self) -> Vec<(PathBuf, Arc<str>)> {
+        let models = self.models.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let files = models.iter().flat_map(|known| {
+            let included =
+                known.included.iter().filter_map(|(path, text)| Some((path, text.as_ref()?)));
+            std::iter::once((&known.key.path, &known.key.text)).chain(included)
+        });
+        files.map(|(path, text)| (path.clone(), text.as_str().into())).collect()
+    }
+}
+
+/// The files of one language. Those that were used last stand at the end.
 #[derive(Debug)]
 struct Kept<T>(Arc<Mutex<Vec<Compiled<T>>>>);
 
@@ -219,6 +234,10 @@ impl<T> Kept<T> {
         let cache = || self.0.lock().unwrap_or_else(PoisonError::into_inner);
         let known = cache().iter().find(|known| known.key == key).cloned();
         if let Some(known) = known.filter(|known| known.included.iter().all(is_same)) {
+            let mut cache = cache();
+            if let Some(at) = cache.iter().position(|one| one.key == known.key) {
+                cache[at..].rotate_left(1);
+            }
             return Ok(known);
         }
         let included = Included { files, given: Mutex::default() };

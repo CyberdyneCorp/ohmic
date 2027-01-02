@@ -121,6 +121,8 @@ pub(crate) struct Read {
     pub(crate) session: Option<Session>,
     pub(crate) diagnostics: Vec<Diagnostic>,
     pub(crate) sources: Vec<SourceFile>,
+    /// See [`Loaded::notes`].
+    pub(crate) notes: Vec<String>,
 }
 
 /// Reads the netlist of a request. The error is about the request itself.
@@ -151,7 +153,7 @@ pub(crate) fn read(request: &Request) -> Result<Read, String> {
         given.map(|(name, value)| (name.trim().to_lowercase(), *value)).collect();
     let (session, loaded) =
         Session::parse_in(PathBuf::from(NETLIST), request.netlist.clone(), &overrides, context);
-    let Loaded { mut diagnostics, sources, script, .. } = loaded;
+    let Loaded { mut diagnostics, sources, script, notes, .. } = loaded;
     if let Some((_, span)) = script.first() {
         let refusal =
             Diagnostic::error(SCRIPT_REFUSED, "`.control` scripts do not run in this page", *span);
@@ -160,11 +162,11 @@ pub(crate) fn read(request: &Request) -> Result<Read, String> {
         diagnostics.retain(|found| found.code != SCRIPT_SKIPPED);
         diagnostics.push(refusal.with_help(help));
     }
-    Ok(Read { session, diagnostics, sources })
+    Ok(Read { session, diagnostics, sources, notes })
 }
 
 pub(crate) fn compile(request: &Request) -> Compiled {
-    let Read { session, mut diagnostics, sources } = match read(request) {
+    let Read { session, mut diagnostics, sources, notes } = match read(request) {
         Ok(read) => read,
         Err(message) => return refused(&message),
     };
@@ -177,7 +179,8 @@ pub(crate) fn compile(request: &Request) -> Compiled {
     diagnostics.extend(general.as_ref().map(Message::general));
     let plan = plan.filter(|_| !diagnostics.iter().any(Message::is_error));
     let title = sources.first().and_then(|main| main.text.lines().next()).unwrap_or_default();
-    let mut report = CheckReport { title: title.to_owned(), diagnostics, ..CheckReport::default() };
+    let title = title.to_owned();
+    let mut report = CheckReport { title, diagnostics, notes, ..CheckReport::default() };
     if let Some(plan) = &plan {
         describe(plan, &mut report);
     }

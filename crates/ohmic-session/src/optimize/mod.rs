@@ -233,7 +233,9 @@ impl Verification {
     fn start(&self) -> Vec<f64> {
         let parameters = &self.session.deck().parameters;
         let value = |variable: &Variable| {
-            let own = parameters.get(&variable.name).copied();
+            let mut given = self.given.values();
+            let given = given.find(|(name, _)| *name == variable.name).map(|(_, value)| value);
+            let own = given.or_else(|| parameters.get(&variable.name).copied());
             own.unwrap_or_else(|| variable.value(0.5))
         };
         self.variables.iter().map(value).collect()

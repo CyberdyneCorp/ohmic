@@ -17,7 +17,7 @@ use crate::commands::{counted, stop_on_interrupt};
 use crate::console::Console;
 use crate::failure::{Failure, INTERRUPTED, MISSED, SIMULATION, SUCCESS};
 use crate::text::exact;
-use crate::verify::{check_outputs, create, load, ready};
+use crate::verify::{Opened, check_outputs, create, load, ready};
 use crate::verify_text::{colored, failures, limits, missed, place, table};
 
 #[derive(Debug, Args)]
@@ -71,7 +71,7 @@ impl Kind {
 
 pub(crate) fn optimize(args: &OptimizeArgs, console: &mut Console) -> Result<u8, Failure> {
     let kinds = args.output.iter().map(|path| Kind::of(path)).collect::<Result<Vec<_>, _>>()?;
-    let (verification, found, netlist) =
+    let Opened { verification, found, netlist, inputs } =
         load(&args.specification, &args.language, None, &[], console)?;
     let about = About { specification: &args.specification, netlist: &netlist, found: &found };
     let verification = ready(verification, &about, args.json, console)?;
@@ -80,11 +80,9 @@ pub(crate) fn optimize(args: &OptimizeArgs, console: &mut Console) -> Result<u8,
     }
     // A request that makes no sense must not empty a file.
     verification.check_search(args.simulations.map(|count| count as usize))?;
-    check_outputs(args.output.iter())?;
+    check_outputs(args.output.iter(), &inputs)?;
     // Before the search, which may take long.
-    let inputs: Vec<&Path> = found.sources.iter().map(|source| source.path.as_path()).collect();
-    let files =
-        args.output.iter().map(|path| create(path, &inputs)).collect::<Result<Vec<_>, _>>()?;
+    let files = args.output.iter().map(|path| create(path)).collect::<Result<Vec<_>, _>>()?;
     let optimum = search(args, &verification, console)?;
     for (mut file, kind) in files.into_iter().zip(kinds) {
         match kind {

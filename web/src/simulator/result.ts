@@ -128,6 +128,7 @@ export class ResultBuilder {
   #title = "";
   #diagnostics: Diagnostic[] = [];
   #analyses: SimulationResult["analyses"] = [];
+  #notes: string[] = [];
   #progress: SimulationResult["progress"] = {
     fraction: 0,
     point: 0,
@@ -143,6 +144,7 @@ export class ResultBuilder {
     switch (event.type) {
       case "loaded":
         this.#title = event.title;
+        this.#notes = event.notes;
         this.#analyses = event.analyses;
         this.#pointCount = event.points;
         this.#report(event.diagnostics);
@@ -205,6 +207,7 @@ export class ResultBuilder {
       message: this.#message,
       title: this.#title,
       diagnostics: this.#diagnostics,
+      notes: this.#notes,
       analyses: this.#analyses,
       progress: this.#progress,
       points: this.#points,

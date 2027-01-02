@@ -163,8 +163,8 @@ They can also remember the past:
 
 - Each becomes an unknown of the circuit with a name such as `v(b1#ddt1)`, which the time step control watches and every
   analysis sees: in `.ac`, `ddt(x)` is `s x` and `idt(x)` is `x/s`.
-- They work wherever an expression belongs to an element: sources, and the values of `R`, `C` and `L`. In `.param`,
-  `.print` and `.meas` they are an error, except for `ddt` of a constant, which is 0. A third argument, the reset of LTspice,
+- They work wherever an expression belongs to an element: sources, and the values of `R`, `C` and `L`. In `.param`
+  and `.meas` they are an error, except for `ddt` of a constant, which is 0, and `.print` leaves them out with a warning. A third argument, the reset of LTspice,
   and `idtmod` are errors everywhere.
 - `ddt` of a step is as high as the step is steep, and its first value after a corner of the waveform is a mean over one
   step. In `.tran`, `ddt` always uses Gear's method, also under `method=trap`: the trapezoidal rule would oscillate around
@@ -830,7 +830,8 @@ M1 d g s b nch w=3u l=1u ad=9p as=9p pd=12u ps=12u
 | `cgso`, `cgdo`, `cgbo` | all | Overlaps of the gate |
 | `kf`, `af`, `nlev` (2), `gdsnoi` | all | Noise |
 
-A parameter of another of these levels, and `utra`, has no effect and gives a warning. The gate charge depends on the
+`eta`, `theta` and `kappa` at level 2, `lambda`, `ucrit`, `uexp` and `neff` at level 3, and `utra` at both have no effect and give a warning.
+Any other parameter that the table does not give for the level is an error, also on a card without `level`, which is level 1. The gate charge depends on the
 analysis; see [accuracy](accuracy.md#gate-charge). The example `examples/level3_inverter.cir` uses level 3. Level 9 of ngspice is
 called a modified level 3, but its currents and capacitances are those of level 3, so there is one model for both. The
 column for level 3 holds for level 9, too.
@@ -1120,7 +1121,7 @@ A BSIM3 card selects its equations with these parameters. Any other value is an 
 | Parameter | Values |
 | --- | --- |
 | `mobmod` | 1, 2, 3 |
-| `capmod` | 0, 1, 2, 3 (default). 3.0 has 0 and 1 (default), and 3.1 has 0, 1 and 2 (default) |
+| `capmod` | 0, 1, 2, 3 (default). 3.0 has 1 (default) and 2, and 3.1 has 0, 1 and 2 (default) |
 | `noimod` | 1 to 4, from 3.3 also 5 and 6, and with 3.0 only 1 and 2 |
 | `nqsmod`, `acnqsmod` | 0, 1. `acnqsmod` needs 3.3 and only affects small-signal analyses |
 | `acm` | 0, 1, 2, 3, 11, 12, 13; with 12, `calcacm=1` works out the sizes that the element does not give |

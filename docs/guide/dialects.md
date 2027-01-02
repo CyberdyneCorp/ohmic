@@ -99,7 +99,7 @@ them have, such as `.subckt` or `.step param`, is in the [netlist reference](net
 | `Rser`, `Lser`, `RLshunt`, `Rpar`, `Cpar` of `C` | – | – | Yes |
 | `Rser`, `Rpar`, `Cpar` of `L`; `Rser`, `Cpar` of `V`; `Rpar` of a `B` current | – | – | Yes |
 | `V=`, `Irms=`, `mfg=`, `tol=` and other data of a part | – | – | Warning |
-| `R=expression` that varies, without braces | – | – | Yes |
+| `R=expression` that varies, without braces | Yes | Yes | Yes |
 | `Q=` and `Flux=` with `x` as the voltage or current of the element | – | – | Yes |
 | Magnetic cores, `Hc= Bs= Br= ...` | – | – | Error |
 | `C1 a b POLY c0 c1 ...`, `L1 a b POLY l0 l1 ...`: the value is `c0 + c1 x + ...` of the voltage or current | Yes | – | – |
