@@ -275,6 +275,8 @@ fn a_pin_in_several_pieces_needs_one_net() {
         warnings[0].contains("the pin `vdd` of the black box `pad` has 2 pieces"),
         "{warnings:?}"
     );
+    let split_only = boxed(vec![wire(top(), 3000, "supply"), split()], &["pad"]).unwrap();
+    assert_eq!(split_only.unchecked, ["whether `pad` connects the pieces of its pin `vdd`"]);
     // Both are one net outside.
     let both = top().boxes(METAL, &[[0, 1000, 4000, 2000]]).text(ON_METAL, [500, 1500], "supply");
     assert_eq!(found(vec![both, split()]), (vec!["pad: supply ".to_owned()], Vec::new()));
@@ -362,4 +364,12 @@ fn a_name_that_a_netlist_cannot_tell_apart_is_an_error() {
     let cells = vec![Cell::new("top").copy("nch", false, NO_TURN, [0, 0]), pad("nch")];
     let message = boxed(cells, &["nch"]).unwrap_err()[0].to_string();
     assert!(message.contains("the name of a device of this process"), "{message}");
+}
+
+#[test]
+fn pieces_that_are_too_small_are_named_as_not_checked() {
+    let cell = pad("pad").polygon(METAL, &[[0, 9000], [1, 9000], [0, 9001]]);
+    let found = boxed(vec![top(), cell], &["pad"]).unwrap();
+    assert!(found.warnings[0].to_string().contains("smaller than a unit"), "{:?}", found.warnings);
+    assert_eq!(found.unchecked, ["what reaches tiny pieces of `pad`"]);
 }

@@ -66,6 +66,8 @@ pub(crate) struct BoxCell {
     near: Vec<[u32; 2]>,
     /// Nets in which a well or the substrate matters, as a device or a contact is in it.
     in_wells: HashSet<u32>,
+    /// Whether it has pieces that are too small to be found again.
+    has_lost: bool,
 }
 
 /// The pins of a box by their names in small letters: the name as it is drawn, and the pieces.
@@ -145,11 +147,10 @@ impl BoxCell {
                 });
             }
         }
-        if firm
-            .iter()
-            .zip(&plane.regions)
-            .any(|(set, region)| usize::from(region.part) < wires && !numbers.contains_key(set))
-        {
+        let mut drawn = firm.iter().zip(&plane.regions);
+        let has_lost = drawn
+            .any(|(set, region)| usize::from(region.part) < wires && !numbers.contains_key(set));
+        if has_lost {
             let message = format!(
                 "the black box `{name}` has pieces smaller than a unit of the file; what reaches them is not known"
             );
@@ -182,7 +183,7 @@ impl BoxCell {
         let in_wells = in_wells(&plane, rules, &nets);
         let pins = pins.into_values();
         let pins = pins.map(|(name, pieces)| (name, pieces.into_iter().collect())).collect();
-        Ok(Self { name, pieces, pins, named, grounds, near, in_wells })
+        Ok(Self { name, pieces, pins, named, grounds, near, in_wells, has_lost })
     }
 }
 

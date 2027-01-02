@@ -105,9 +105,12 @@ impl Boxes {
         self.report_clashes(flat, found.plane, &mut out.problems);
         self.report_devices(flat, found.plane, regions, &mut out.problems);
         for at in 0..self.placed.len() {
-            let pins = self.pins(at, flat, found, &users[1], regions, &mut out.problems);
+            let pins = self.pins(at, flat, found, &users[1], regions, &mut out);
             out.pins.push(pins);
         }
+        let lost = self.cells.values().filter(|cell| cell.has_lost);
+        out.unchecked
+            .extend(lost.map(|cell| format!("what reaches tiny pieces of `{}`", cell.name)));
         out
     }
 
@@ -320,7 +323,7 @@ impl Boxes {
         found: &Found,
         users: &Users,
         regions: &[u32],
-        problems: &mut Vec<Problem>,
+        out: &mut Connected,
     ) -> Vec<u32> {
         let (number, first) = self.placed[at];
         let cell = &self.cells[&number];
@@ -345,7 +348,7 @@ impl Boxes {
                     cell.name,
                     nets.len()
                 );
-                problems.push(Problem::error(message, Some(place(piece))));
+                out.problems.push(Problem::error(message, Some(place(piece))));
             } else if nets.len() == 1 && all.len() > 1 {
                 let message = format!(
                     "the pin `{pin}` of the black box `{}` has {} pieces that are not connected \
@@ -355,7 +358,11 @@ impl Boxes {
                 );
                 let open = all.iter().find(|(other, _)| *other != region);
                 let open = open.map_or(piece, |(_, open)| *open);
-                problems.push(Problem::warning(message, Some(place(open))));
+                let gap = format!("whether `{}` connects the pieces of its pin `{pin}`", cell.name);
+                if !out.unchecked.contains(&gap) {
+                    out.unchecked.push(gap);
+                }
+                out.problems.push(Problem::warning(message, Some(place(open))));
             }
         }
         pins

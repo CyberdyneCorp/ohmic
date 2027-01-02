@@ -97,6 +97,8 @@ MATCH: 1 device, 3 nets and 3 pins. Not checked: the inside of `ram`
 | ``that the `pwell` in black boxes is connected to `iovss` `` | Only contacts inside of black boxes connect this net to the substrate or a well, and others to the same one. They count as separate | Allowed, as a black box was asked for |
 | ``what the `nw` of `pad` is connected to`` | A well or the substrate of a [black box](#cells-as-black-boxes) has no text | Refused |
 | ``what touches `met3` of `pad` where it has no text`` | Another black box touches a wire without a text | Refused |
+| ``whether `pad` connects the pieces of its pin `vdd` `` | A net outside reaches only one of several pieces of a pin | Refused |
+| ``what reaches tiny pieces of `pad` `` | A black box has pieces smaller than a unit of the file, and a wire at one of them is not noticed | Refused |
 | `the names of the pins` | No pin has the same name on both sides, as for two circuits without pins | Allowed |
 | ``the order of the bits of `d` of `ram` `` and ``the order of the pins of `ram` `` | [Guessed](#libraries), as no file has it | Refused |
 
@@ -140,7 +142,7 @@ Such a netlist often has no supplies. A rule says which net the pins of the cell
 - **The first name is the net**, and the others are pins of cells, where `*` and `?` stand for any text. A module that has a port of this name uses it. Otherwise it is one net of the whole circuit, as with `.global`, and counts like a pin.
 - **The rule only fills gaps.** A pin that the Verilog connects stays as it is. One of a rule that the Verilog leaves open, as with `.VPWR()`, is an error.
 - **A supply pin that is neither in the Verilog nor in a rule is an error** (`E1611`) and no open pin. These are pins that a library uses as the bulk of a transistor or has as a supply, or with names such as `VDD`, `VGND` or `VNW`.
-- **A constant `1'b0` or `1'b1` without a rule** is an error, too (`E1612`). So are `supply0` and `supply1`.
+- **A constant `1'b0` or `1'b1` without a rule** is an error, too (`E1612`). So are `supply0` and `supply1`. With the rules above, `supply1 VDD;` declares the net `VDD` of the rule.
 
 ### Libraries
 
@@ -312,7 +314,7 @@ The option works for `ohmic extract`, too, which writes each black box as a call
 
 - **Both sides** are affected: what the schematic has inside of the cell does not count either. If a cell has other pins there than in the layout, that is an error that names them. Pins are compared by name, whatever their order.
 - **The pins** are the texts of the cell itself, as for a whole layout. Texts of cells inside of it, and of the outside over it, give it no pin. A cell without any text on a wire is an error.
-- **A name that fits no cell** is an error, and so is the name of a device of the process. Cells inside of a black box do not count.
+- **A name that fits no cell** is an error, and so is the name of a device of the process. Cells inside of a black box do not count. A name with `*` or `?` is only for cells: `sky130_*` leaves the transistors of SKY130 what they are.
 - **Turned, mirrored and in arrays:** each copy is a device of its own. In the netlist its name has the place of its corner.
 - **A black box cannot hide a mistake outside**, and nothing about its inside is known. A short or a missing via in it stays unseen, so check the cell alone, or trust its maker.
 

@@ -205,8 +205,7 @@ fn check(seed: u64, rules: &Rules) -> Seen {
     let parts = assembled(&around, &alone, &corners);
     assert!(parts.keys().eq(all.keys()), "seed {seed}: {parts:?} {all:?}");
     assert!(refines(&parts, &all), "seed {seed}: {parts:?} {all:?}");
-    let is_told = |warning: &Problem| warning.message.contains("pieces that are not connected");
-    if around.unchecked.is_empty() && !around.warnings.iter().any(is_told) {
+    if around.unchecked.is_empty() {
         assert!(nets(&all) == nets(&parts), "seed {seed}: {parts:?} {all:?} {:?}", around.warnings);
         seen.whole += 1;
         seen.devices += all.len();
