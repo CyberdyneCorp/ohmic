@@ -33,14 +33,6 @@ Netlists for ngspice that load compiled models run unchanged if the kit has the 
 
 Programs in C that were compiled with 0.5.0 run without a change, and `OHMIC_ABI_VERSION` is still 1.
 
-### Fixed
-
-- Functions in Verilog-A that call each other, each with a deep expression, could overflow the stack and end the program. More than 700 statements, expressions and functions inside each other are now an error.
-- The threads of a sweep have 8 MiB of stack in place of 2 MiB, as such models needed more in a debug build.
-- Tens of thousands of models that follow from each other with `ako:` overflowed the stack. More than 100 are now an error.
-- In a debug build of the library for C, deep expressions in `.meas` overflowed the stack of a calling thread with 512 KiB.
-- The package `ohmic` of `pkg-config` named libraries for `--static` that macOS does not have.
-
 ### Changed
 
 - `ohmic lvs` also says that nothing was compared after errors in a file with rules.
@@ -51,6 +43,11 @@ Programs in C that were compiled with 0.5.0 run without a change, and `OHMIC_ABI
 
 ### Fixed
 
+- Functions in Verilog-A that call each other, each with a deep expression, could overflow the stack and end the program. More than 700 statements, expressions and functions inside each other are now an error.
+- The threads of a sweep have 8 MiB of stack in place of 2 MiB, as such models needed more in a debug build.
+- Tens of thousands of models that follow from each other with `ako:` overflowed the stack. More than 100 are now an error.
+- In a debug build of the library for C, deep expressions in `.meas` overflowed the stack of a calling thread with 512 KiB.
+- The package `ohmic` of `pkg-config` named libraries for `--static` that macOS does not have.
 - The value of three or more resistors in a ring that touches the rest of the circuit at one net depended in `ohmic lvs` on the order of their nets, so equal circuits could be a mismatch.
 - A subcircuit that calls itself twice is an error in `ohmic lvs` at once. Before, the program did not end.
 
