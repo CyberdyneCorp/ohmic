@@ -17,6 +17,8 @@ const MAX_GROUPS: usize = 8;
 const LAPLACE: &str = "laplace";
 /// The parameter with the numbers of a table over the frequency.
 const TABLE: &str = "data";
+/// The option that names the program whose language a netlist has.
+const DIALECT: &str = "dialect";
 /// The parameters of a `W` and of its tables that name a file.
 const FILES_OF_MATRICES: [&str; 2] = ["rlgcfile", "datafile"];
 /// That of a digital device `U` of `PSpice`.
@@ -604,6 +606,10 @@ impl<'a> Scanner<'a> {
             return Err(self
                 .error(code::GLUED_EXPRESSION, "an expression needs braces here")
                 .with_help(format!("write `{}={{...}}`", key.name.text)));
+        }
+        // The name `ngspice-hs` is no difference.
+        if key.name.text == DIALECT && self.card.keyword().starts_with(".opt") {
+            return Ok(Value::Word(word));
         }
         Ok(self.unquoted_expression(start, length).unwrap_or(Value::Word(word)))
     }
