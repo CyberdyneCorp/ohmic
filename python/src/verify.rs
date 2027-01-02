@@ -199,7 +199,9 @@ pub(crate) fn load(
         specification.set_sampling(Some(Sampling { seed, ..sampling }));
     }
     let dialect = dialect.map(dialect_of).transpose()?;
-    let context = LoadContext { dialect, cancel: cancel.clone(), ..LoadContext::default() };
+    let (variable, cancel_loading) = (values::of_environment, cancel.clone());
+    let context =
+        LoadContext { dialect, cancel: cancel_loading, variable, ..LoadContext::default() };
     let (verification, found) = task::run(py, &cancel, || specification.load(context))?;
     let found = Diagnostic::all(&found.diagnostics, &found.sources);
     let Some(verification) = verification else { return Err(netlist_error(found)) };
