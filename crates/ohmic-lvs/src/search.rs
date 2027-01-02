@@ -7,6 +7,21 @@ use crate::partition::{Conflict, Partition};
 /// or a few: where corners look alike after the refinement, any choice is right as a rule.
 const PATIENCE: usize = 2000;
 
+/// How sure a comparison has to be.
+#[derive(Clone, Copy)]
+pub(crate) struct Care {
+    /// How many decisions may turn out wrong.
+    pub(crate) patience: usize,
+    /// How much closer than their tolerance sizes have to be, as a share.
+    pub(crate) margin: f64,
+}
+
+/// What decides about flat circuits.
+pub(crate) const USUAL: Care = Care { patience: PATIENCE, margin: 0.0 };
+/// What decides about cells, so that flat circuits give the same answer: sizes that add up in
+/// another order are rounded in another way, and a search with wrong decisions could take longer.
+pub(crate) const STRICT: Care = Care { patience: 0, margin: 1e-10 };
+
 /// How a search ended without a result.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Failure {
@@ -27,10 +42,11 @@ struct Decision {
 }
 
 /// Finds a partner for each corner. `best` picks the partner to try first among those of
-/// the other side that look alike.
+/// the other side that look alike. After more than `patience` wrong decisions it gives up.
 pub(crate) fn search(
     partition: &mut Partition<'_, '_>,
     best: &dyn Fn(usize, &[usize]) -> Option<usize>,
+    patience: usize,
 ) -> Result<Vec<usize>, Failure> {
     partition.refine().map_err(|Conflict| Failure::Different)?;
     let mut decisions: Vec<Decision> = Vec::new();
@@ -48,7 +64,7 @@ pub(crate) fn search(
         let mut pair = [corner, first];
         while partition.pair(pair).and_then(|()| partition.refine()) == Err(Conflict) {
             wrong += 1;
-            if wrong > PATIENCE {
+            if wrong > patience {
                 return Err(Failure::Undecided);
             }
             (from, pair) = other_choice(partition, &mut decisions).ok_or(Failure::Different)?;
@@ -103,12 +119,20 @@ pub(crate) fn is_proof(graphs: [&Graph<'_>; 2], partners: &[usize]) -> bool {
                 && place(device.nets[pin]) == other.corners[partner.nets[to]]
         };
         let straight = |pin: usize| fits(pin, pin);
-        let crossed = |[a, b]: [usize; 2]| {
-            fits(a, b) && fits(b, a) && (0..class.pins).all(|p| p == a || p == b || fits(p, p))
+        // Every pin of a group needs one of its own there.
+        let exchanged = |group: &Vec<usize>| {
+            let mut left = group.clone();
+            group.iter().all(|&pin| {
+                let found = left.iter().position(|&to| fits(pin, to));
+                found.map(|at| left.swap_remove(at)).is_some()
+            })
         };
+        let is_alone = |pin: &usize| !class.groups.iter().any(|group| group.contains(pin));
         device.class == partner.class
             && device.nets.len() == class.pins
             && partner.nets.len() == class.pins
-            && ((0..class.pins).all(straight) || class.traits.swapped().is_some_and(crossed))
+            && ((0..class.pins).all(straight)
+                || (0..class.pins).filter(is_alone).all(straight)
+                    && class.groups.iter().all(exchanged))
     })
 }

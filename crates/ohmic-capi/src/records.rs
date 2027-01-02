@@ -363,6 +363,14 @@ pub struct OhmicLonelyDevice {
     pub pin_count: usize,
 }
 
+/// `ohmic_repeated_cell`.
+#[derive(Clone, Copy, Debug)]
+#[repr(C)]
+pub struct OhmicRepeatedCell {
+    pub name: *const c_char,
+    pub calls: [usize; 2],
+}
+
 /// `ohmic_comparison_data`.
 #[derive(Clone, Copy, Debug)]
 #[repr(C)]
@@ -390,4 +398,6 @@ pub struct OhmicComparisonData {
     pub lonely_in_layout_count: usize,
     pub lonely_in_schematic: *const *const OhmicLonelyDevice,
     pub lonely_in_schematic_count: usize,
+    pub compared_once: *const *const OhmicRepeatedCell,
+    pub compared_once_count: usize,
 }

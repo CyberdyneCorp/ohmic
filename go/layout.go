@@ -34,6 +34,9 @@ type LayoutOptions struct {
 	RulesText string
 	// Dialect is the program that both netlists were written for, as in [LoadOptions].
 	Dialect string
+	// Flat compares every device of the whole circuit, also in cells that both netlists repeat. The verdict is the
+	// same without it, and comes sooner.
+	Flat bool
 	// Progress gets the part that is done, which counts steps: reading, finding the devices, comparing.
 	Progress func(done float64)
 }
@@ -127,6 +130,12 @@ type LonelyDevice struct {
 	Pins, Nets []string
 }
 
+// RepeatedCell was compared once for all its calls.
+type RepeatedCell struct {
+	Name  string
+	Calls [2]int
+}
+
 // Comparison is how a layout differs from its schematic. After a mismatch the lists have the most likely reasons: one
 // mistake can have several explanations.
 type Comparison struct {
@@ -152,6 +161,8 @@ type Comparison struct {
 	WrongPins         []WrongPin
 	LonelyInLayout    []LonelyDevice
 	LonelyInSchematic []LonelyDevice
+	// ComparedOnce are the cells that were compared once for all their calls.
+	ComparedOnce []RepeatedCell
 }
 
 // Compare compares a layout with its schematic, as "ohmic lvs" does. layout is a layout, or a netlist that a program
@@ -171,8 +182,8 @@ func Compare(ctx context.Context, layout, schematic Input, options *LayoutOption
 	})
 }
 
-// Extract finds the circuit of a layout, as "ohmic extract" does. The rest is as for [Compare]. Rules and a dialect
-// are an error here.
+// Extract finds the circuit of a layout, as "ohmic extract" does. The rest is as for [Compare]. Rules, a dialect and
+// Flat are an error here.
 func Extract(ctx context.Context, layout Input, options *LayoutOptions) (*Extraction, error) {
 	return examine(ctx, options, newExtractionOf, func(
 		a *arena, options *C.ohmic_layout_options, found **C.ohmic_extraction, messages **C.ohmic_messages,
@@ -248,6 +259,9 @@ func (o *LayoutOptions) convert(a *arena, w *watch) *C.ohmic_layout_options {
 	given.rules, given.rule_count = a.texts(o.Rules)
 	given.rules_text = a.optional(o.RulesText)
 	given.dialect = a.optional(o.Dialect)
+	if o.Flat {
+		given.flat = 1
+	}
 	given.progress = w.progress(o.Progress != nil)
 	given.user = w.user(a)
 	given.stop = w.stop
@@ -308,8 +322,13 @@ func newComparison(handle *C.ohmic_comparison, warnings []Message) (*Comparison,
 		WrongPins:         goRecords(from.wrong_pins, from.wrong_pin_count, newWrongPin),
 		LonelyInLayout:    goRecords(from.lonely_in_layout, from.lonely_in_layout_count, newLonelyDevice),
 		LonelyInSchematic: goRecords(from.lonely_in_schematic, from.lonely_in_schematic_count, newLonelyDevice),
+		ComparedOnce:      goRecords(from.compared_once, from.compared_once_count, newRepeatedCell),
 	}
 	return comparison, nil
+}
+
+func newRepeatedCell(from *C.ohmic_repeated_cell) RepeatedCell {
+	return RepeatedCell{Name: C.GoString(from.name), Calls: countPair(from.calls)}
 }
 
 func textPair(from [2]*C.char) [2]string {

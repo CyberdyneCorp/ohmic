@@ -6,7 +6,9 @@ use std::path::PathBuf;
 
 use clap::Args;
 use ohmic_base::Dialect;
-use ohmic_lvs::{ClassReport, DeviceName, PinDifference, Report, Side, Size, Verdict, WrongNet};
+use ohmic_lvs::{
+    ClassReport, DeviceName, PinDifference, RepeatedCell, Report, Side, Size, Verdict, WrongNet,
+};
 use ohmic_report::layout::Input;
 use ohmic_report::lvs::{Compared, Job, compared, json};
 
@@ -35,6 +37,10 @@ pub(crate) struct LvsArgs {
     /// File that says what devices are and how to compare them. Repeat for several files.
     #[arg(short, long, value_name = "FILE")]
     rules: Vec<PathBuf>,
+    /// Compare every device of the whole circuit, also in cells that both netlists repeat. The
+    /// verdict is the same without this, and comes sooner.
+    #[arg(long)]
+    flat: bool,
     /// The program that both netlists were written for [default: as `ohmic run` finds it].
     #[arg(short, long, value_name = "PROGRAM")]
     dialect: Option<Dialect>,
@@ -60,6 +66,7 @@ impl LvsArgs {
             cells: [cell(&self.layout_cell), cell(&self.schematic_cell)],
             rules: self.rules.iter().map(file).collect(),
             dialect: self.dialect,
+            flat: self.flat,
             process: self.how.process(),
             variable: |name| std::env::var(name).ok(),
         }
@@ -71,24 +78,24 @@ pub(crate) fn lvs(args: &LvsArgs, console: &mut Console) -> Result<u8, Failure> 
     if console.errors > 0 {
         console.note(&format!("nothing was compared: {}", counted(console.errors, "error")));
     }
-    let Compared { report, .. } = found?;
+    let found = found?;
     if console.strict_failure() {
         return Err(Failure::reported(INVALID));
     }
     let out = if args.json {
-        format!("{}\n", json([&args.layout, &args.schematic], &report))
+        format!("{}\n", json([&args.layout, &args.schematic], &found))
     } else {
-        text(args, &report)
+        text(args, &found)
     };
     std::io::stdout().write_all(out.as_bytes())?;
-    Ok(if report.verdict == Verdict::Match { SUCCESS } else { MISSED })
+    Ok(if found.report.verdict == Verdict::Match { SUCCESS } else { MISSED })
 }
 
 fn cell_name(cell: Option<&String>) -> String {
     cell.map_or_else(|| "main circuit".to_owned(), |name| format!("`{name}`"))
 }
 
-fn text(args: &LvsArgs, report: &Report) -> String {
+fn text(args: &LvsArgs, Compared { report, once, .. }: &Compared) -> String {
     let mut out = String::new();
     let [layout, schematic] = [0, 1].map(|side: usize| cell_name(report.cells[side].as_ref()));
     let _ = writeln!(
@@ -98,6 +105,8 @@ fn text(args: &LvsArgs, report: &Report) -> String {
         args.schematic.display()
     );
     classes(&mut out, report);
+    let once = once.iter().map(repeated);
+    section(&mut out, args.limit, "Cells compared once for all their calls", once);
     let sizes = report.sizes.iter().map(|found| {
         let [own, other] = &found.devices;
         let [here, there] = found.values.each_ref().map(|value| shown(value.as_ref()));
@@ -145,6 +154,16 @@ fn text(args: &LvsArgs, report: &Report) -> String {
         }
     };
     out
+}
+
+fn repeated(cell: &RepeatedCell) -> String {
+    let [layout, schematic] = cell.calls;
+    let times = counted(layout, "time");
+    if layout == schematic {
+        format!("`{}`, called {times}", cell.name)
+    } else {
+        format!("`{}`, called {times} in the layout and {schematic} in the schematic", cell.name)
+    }
 }
 
 fn shown(size: Option<&Size>) -> String {

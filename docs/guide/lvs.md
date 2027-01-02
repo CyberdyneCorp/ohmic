@@ -50,6 +50,7 @@ The table shows how many devices each side has, and how many are left once those
 | `--join NET` | A net of a layout whose pieces will be connected outside the cell. Can be repeated |
 | `-r`, `--rules FILE` | What devices are and how to compare them, see [below](#rules). Can be repeated |
 | `--limit N` | How many differences of each sort to show, 20 by default |
+| `--flat` | Compare every device of the whole circuit, also in [cells that repeat](#cells-that-repeat) |
 | `--json` | The result in JSON, with all differences |
 | `-d`, `--dialect PROGRAM` | The program that both netlists were written for |
 
@@ -57,16 +58,16 @@ The [exit code](command-line.md#exit-codes) is 0 if they match, 3 if they do not
 
 ## What is compared
 
-- **Devices and connections**, whatever the names of devices and nets inside. The hierarchy does not matter: both sides are made flat.
+- **Devices and connections**, whatever the names of devices and nets inside. The hierarchy does not matter: the answer is that for flat circuits.
 - **Pins of the cell**, by name but in any order. `d[3]` and `d<3>` are the same. Nets of `.global` count like pins. If no pin has the same name on both sides, the output says so: two circuits then match whatever
   is an input and what an output.
 - **Sizes**, within 1 % of the larger one. A size that only one side gives is a difference. A capacitor or a diode of 2 by 5 is the same as one of 5 by 2.
 - **Strips of one resistor.** In the models of the open PDKs `s` (GF180MCU) and `b` (SG13G2, the number of bends) multiply the length. So three strips in series match one resistor with `s=3` or `b=2`. Of a
   device that is not a resistor of these PDKs, such a parameter is listed as not compared. The short pieces that the bends of SG13G2 add to the length are not counted.
 - **Parameters without effect**, such as a misspelled one of a cell, are a warning, as in `ohmic run`.
-- **Fingers and strips.** Transistors in parallel become one with the sum of their widths, if their lengths agree. Resistors, capacitors and inductors are joined in parallel and in series by the laws of physics. `m` counts as
+- **Fingers and strips.** Transistors in parallel become one with the sum of their widths, if their lengths agree. Resistors, capacitors and inductors are joined in parallel and in series by the laws of physics. A ring of them at one net becomes one device with both ends there. `m` counts as
   so many devices. Devices without a size that could remember it, such as bipolar transistors without an area, are not joined, and their number must agree.
-- **Drain and source** of a transistor can be exchanged, and so can the ends of resistors and inductors. The plates of a capacitor cannot, as they differ on a chip.
+- **Drain and source** of a transistor can be exchanged, and so can the ends of resistors and inductors. The plates of a capacitor cannot, as they differ on a chip. A [rule](#rules) can name other pins with the same function.
 
 | Kind | Compared sizes |
 | --- | --- |
@@ -78,6 +79,37 @@ The [exit code](command-line.md#exit-codes) is 0 if they match, 3 if they do not
 | `cell` | All, but none that a layout decides, such as `nf` |
 
 An empty subcircuit is a device of the kind `cell`: its pins count, and the output says that nothing else was compared.
+
+## Cells that repeat
+
+A memory has thousands of equal cells. If both netlists call a cell of the same name many times, Ohmic compares its inside once, and each call then counts as one device with the pins of the cell. The output names these cells:
+
+```text
+Cells compared once for all their calls:
+  `block`, called 1000 times
+```
+
+**The verdict, the numbers and the warnings are those of the flat circuits.** Only a match is ever taken from the cells, and with a proof for each of them and for the circuit around them. In every other case both circuits are
+made flat and compared again, so a mistake has the name of its place in the whole circuit, such as `x7.x3.m4`. `--flat` does this at once. Use it if you want to check Ohmic itself.
+
+| Case | What happens |
+| --- | --- |
+| A parameter of a call, or one of the circuits around it that the cell uses | Calls with other values are another cell, which is compared on its own |
+| Two pins of a call at one net, or a pin at a net of `.global` | The same |
+| A transistor, or another device that could be in parallel with one outside, has all its pins at pins of the cell | It is compared beside the cell, in each call |
+| A resistor, or another device that could be in series with one outside, is between a pin and the inside | This cell is made flat |
+| The cells of one name differ, or their pins have other names | This cell is made flat. What it calls can still be compared once |
+| A cell has another name in the layout | It is made flat, unless `.equal` names it |
+| Only one netlist has the cell, as a layout from GDSII, which has no cells | It is made flat |
+| Calls differ, as where the layout exchanges two inputs of a symmetric cell | All is made flat |
+| Sizes agree only at the very edge of their tolerance | All is made flat |
+| Calls with so many different parameters that reading each cell once saves little | All is made flat |
+
+Ohmic does not try this where it would save less than three quarters of the devices. A try that ends with flat circuits costs time of its own: 0.01 s on
+0.07 s for a memory with 6300 transistors, and 4 to 18 % for those with 10 000 to 145 000.
+Cells that are called with a thousand or more values of a parameter cost the most, 15 to 25 %.
+
+There is one difference. If a circuit has so many equal parts that the flat search gives up, the answer with `--flat` is `UNDECIDED`, and the cells could still prove a match. No circuit that does this has been found.
 
 ## When they do not match
 
@@ -252,14 +284,36 @@ Another subcircuit without a definition is an error until a file with rules says
 | Statement | Meaning |
 | --- | --- |
 | `.device NAME... kind=KIND` | What a subcircuit or model is: one of the kinds above. The pins are in the usual order, such as drain, gate, source, bulk |
-| `swap=no`, `parallel=no`, `series=yes` | Behind `.device`: whether the two ends can be exchanged, and whether devices are joined |
+| `swap=no`, `parallel=no`, `series=yes` | Behind `.device`: whether the two ends can be exchanged, and whether devices are joined. `swap=yes` is an error for a diode, a bipolar transistor and a `cell`, which have no two ends |
+| `.permute NAME PIN PIN...` | Pins of a device or a black box that can be exchanged with each other, see [below](#pins-that-can-be-exchanged) |
 | `compare=w,l`, `ignore=nf` | Behind `.device`: the sizes to compare instead of the usual ones, and sizes to leave out |
 | `.tolerance [NAME...] SIZE=SHARE` | How far a size may be off |
 | `.equal LAYOUT SCHEMATIC` | A device has another name in the layout |
 | `.leave_out NAME...` | Devices that do not count, such as fill cells. `layout=NAME` and `schematic=NAME` leave them out on one side only. The output tells how many |
 | `.scale layout=FACTOR` | What to multiply lengths by, in place of the `.option scale` of the netlist. `schematic=` does it for the other side |
 
-In names `*` stands for any text and `?` for one letter. A later statement wins over an earlier one.
+In names `*` stands for any text and `?` for one letter. A later statement wins over an earlier one, but all groups of `.permute` count.
+
+### Pins that can be exchanged
+
+Some pins have the same function, such as the inputs of a NAND gate that is a black box. Each statement `.permute` names one group of them:
+
+```spice
+.device nand3 kind=cell
+.permute nand3 a b c
+.device addsub kind=cell
+.permute addsub 1 2
+.permute addsub 5 6
+```
+
+Any order of the nets at the pins of a group is then the same. A net at a pin of the group that belongs at one outside of it is still a mismatch, and so is a net that belongs at another group.
+
+- **Pins** have the names of the definition, or numbers that begin at 1. Devices without a definition have the names `drain`, `gate`, `source` and `bulk`, `anode` and `cathode`, or `collector`, `base`, `emitter` and
+  `substrate`. If the netlists have the pins in another order, a number could mean two pins, and that is an error: use the names.
+- **A cell with devices inside** is compared by these, so a statement for it is an error. `.device NAME kind=cell` makes it a black box. Its inside is then not compared.
+- **A pin that does not exist**, or that is in two groups, is an error as soon as a netlist has the device. A rule for a device that neither netlist has is not checked.
+- **The ends of a resistor or transistor** are a group already. To put one of them into a group with another pin, name both, as in `.permute res 1 2 3`, or add `.device res swap=no`. Devices with such a group are no longer
+  joined in series, as nothing says which pins are the ends.
 
 ## Netlists
 
@@ -304,7 +358,15 @@ Netlists:
 - **On blocks:** eight circuits of 3000 of these cells each, about 50 000 transistors, six of them with one mistake. Netgen gives the same verdicts, and Ohmic names each mistake and nothing else, in half a second. The
   transistors are those of the extracted cells; the wires between the cells were made by a program and not drawn.
 - **Against KLayout:** its engine for netlists gives the same verdict on all of the 3000 random layouts, if pins must have the same names.
-- **Against trying every way:** 1500 small random circuits, as a part of the tests.
+- **Against trying every way:** 1500 small random circuits, as a part of the tests, and 1500 of black boxes with two groups of pins that can be exchanged.
+- **Cells compared once, against flat circuits:** 120 000 random circuits with up to four levels, half of them with a mistake at any level. The whole report was the same each time. In 82 000 the right answer was also known from
+  a second program, and no verdict was wrong. The cells alone proved 47 000 of the 70 000 matches. The circuits have parameters, global nets, pins that are one net outside, black boxes, other names, and levels that only one
+  side has. Another 120 000, half of them mostly of resistors and with many rings, had no difference either. Of 14 safeguards taken out of the program one at a time, the tests notice 11. Two of the others
+  repeat what another one ensures, and for the third no circuit is known that needs it.
+- **Memories of the open PDKs:** four of OpenRAM in SKY130 and four of GF180MCU, with 6300 to 145 000 transistors or more, were written again with other names, another order and exchanged ends, and half of them got a mistake. In all
+  168 cases the report is that of the flat circuits and of version 0.5.0. Netgen 1.5 gives the same verdict in 167, and did not end within 4 minutes in one.
+- **Library cells of SKY130:** 200 random circuits of 240 cells each, with the cells that `ohmic extract` found in the layouts against the netlists of the library, half with a mistake. The verdicts are those of Netgen and of
+  version 0.5.0. Of the 109 matches, 104 were proven by cells.
 
 Only one whole chip has been tried. When a large circuit has one wrong connection, the verdict is right but the list of devices without a partner can be long.
 
@@ -361,8 +423,20 @@ the layers for pins alone (69/16, 70/16), and Ohmic finds their names only if th
 areas of sources and drains are not compared, only one whole chip was tried, and what the rules of a process leave out can only be found by somebody who looks for it. So read the warnings, or use `--strict`, and run a second
 program before you send a layout to a foundry.
 
+**Blocks that repeat**, on one core of a laptop, with the time to read the netlists. `tools/bench_lvs.py` makes such circuits:
+
+| Circuit | Version 0.5.0, or `--flat` | By cells |
+| --- | --- | --- |
+| 1 000 000 transistors: 1000 calls of a block with 1000 | 9.0 s, 1600 MB | 0.10 s, 36 MB |
+| The same with a mistake in the block | 13.0 s, 1500 MB | 13.0 s, 1500 MB |
+| A memory of 143 104 transistors, by OpenRAM | 1.1 s, 190 MB | 0.12 s, 48 MB |
+| The same with a mistake | 1.3 s, 246 MB | 1.4 s, 248 MB |
+| 50 000 transistors without cells | 0.5 to 0.6 s, 203 MB | not used, the same time |
+
 ## What is missing
 
+- A mismatch takes as long as with `--flat`, and the time of the try, as the circuits are then made flat. So does a match in which the layout has exchanged pins of a symmetric cell.
+- Pins that can be exchanged only together, such as both inputs of one half of a gate with those of the other.
 - The devices that are [refused](#layouts) in layouts.
 - Stacks of transistors in series that a layout divides in another way than the schematic, and gates whose transistors in series have another order. Both are mismatches here.
 - Resistors of zero ohms do not join their nets.
