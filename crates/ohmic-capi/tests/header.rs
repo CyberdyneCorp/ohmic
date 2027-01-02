@@ -276,8 +276,16 @@ fn versions_agree() {
 
 #[test]
 fn every_function_has_a_test() {
-    let tests =
-        ["common/mod", "interface", "layouts", "misuse", "rows", "specifications", "threads"];
+    let tests = [
+        "common/mod",
+        "interface",
+        "layouts",
+        "misuse",
+        "process",
+        "rows",
+        "specifications",
+        "threads",
+    ];
     let tests: String = tests.iter().map(|file| read(&format!("tests/{file}.rs"))).collect();
     let header = read("include/ohmic.hpp");
     for name in header_functions().keys().filter(|name| *name != "ohmic_abi_version") {

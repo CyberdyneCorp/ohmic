@@ -142,6 +142,7 @@ void errors() {
     EXPECT(thrown([&] { circuit.sweep_points({{"r", "s"}, {1}}); }).status() == Status::argument);
     EXPECT(thrown([] { ohmic::parse_number("much"); }).status() == Status::argument);
     EXPECT(ohmic::parse_number("4.7k") == 4700);
+    ohmic::limit_threads(2);
     EXPECT(ohmic::status_name(Status::not_found) == "not found");
 
     // One that was moved from throws, also where C gives 0.

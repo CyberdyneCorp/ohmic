@@ -12,6 +12,7 @@ use crate::failure::{Failure, Outcome, Status};
 use crate::messages::Messages;
 use crate::request::only_point;
 use crate::results::{Analysis, Notes, Point, Results};
+use crate::threads::sharing;
 use crate::work::Watch;
 
 /// One analysis. Only one thread at a time can use it, and a second one does not wait.
@@ -110,7 +111,12 @@ impl Live {
         let cancel = CancelToken::default();
         let mut notes = ohmic_results::Notes::default();
         let present = &mut *state;
-        let tables = watch.run(&cancel, || Ok(present.go_on(until, &mut notes, &cancel)?))?;
+        let shares_work = present.session.shares_work();
+        let tables = watch.run(&cancel, || {
+            let mut slice = || present.go_on(until, &mut notes, &cancel);
+            // A small circuit has no use for other threads, and starting them takes time.
+            Ok(if shares_work { sharing(slice)?? } else { slice()? })
+        })?;
         let mut table = tables.into_iter().last().unwrap_or_else(|| Table {
             info: state.info.clone(),
             columns: vec![Vec::new(); state.info.variables.len()],

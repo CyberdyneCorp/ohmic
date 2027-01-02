@@ -14,6 +14,7 @@ use crate::inputs::of_environment;
 use crate::messages::{Message, Messages, netlist_error};
 use crate::records::{OhmicComparisonData, OhmicExtractionData};
 use crate::specification::unreadable;
+use crate::threads::sharing;
 use crate::trees;
 use crate::work::Watch;
 
@@ -102,11 +103,13 @@ fn watched<T: Send>(
     let done = || f64::from_bits(share.load(Ordering::Relaxed));
     watch.run_told(&cancel, done, || {
         let mut messages = Vec::new();
-        let found = work(&mut layout::Watch {
-            cancel: &cancel,
-            progress: &mut |done| share.store(done.to_bits(), Ordering::Relaxed),
-            tell: &mut |note| messages.push(Message::of_layout(note)),
-        });
+        let found = sharing(|| {
+            work(&mut layout::Watch {
+                cancel: &cancel,
+                progress: &mut |done| share.store(done.to_bits(), Ordering::Relaxed),
+                tell: &mut |note| messages.push(Message::of_layout(note)),
+            })
+        })?;
         let found = found.map_err(|refusal| match refusal {
             Refusal::File(path, error) => unreadable(&path, &error),
             Refusal::Message(message) => Failure::argument(message),
