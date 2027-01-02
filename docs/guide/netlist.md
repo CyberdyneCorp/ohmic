@@ -95,6 +95,7 @@ They work in every expression: `.model n nmos vto=agauss(0.7, 0.1, 3)`.
 | `.include file` | Inserts a file. Relative paths start at the file that contains the line |
 | `.lib file section` | Inserts the part of a file from `.lib section` to `.endl` |
 | `.hdl file [define=NAME=value ...]` | Reads [models in Verilog-A](verilog-a.md), [digital modules](verilog.md) from a file that ends in `.v`, or `.sv` for [SystemVerilog](systemverilog.md), or [modules with both parts](verilog-ams.md) from one that ends in `.vams` |
+| `.osdi file.osdi ...`, `.pre_osdi` | Reads the [Verilog-A source](verilog-a.md#compiled-models) `file.va` of a compiled model, if the netlist uses it. The compiled file is never loaded |
 | `.parasitics file [instance=name] [corner=min\|typ\|max]` | Lays the [resistors and capacitors of a layout](layout.md) from a DSPF or SPEF file on the nets of the netlist |
 | `.global node ...` | Nodes that are the same inside every subcircuit |
 

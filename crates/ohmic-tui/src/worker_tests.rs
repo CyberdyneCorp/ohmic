@@ -220,7 +220,9 @@ fn run_netlist(name: &str, text: &str) -> Vec<Event> {
         let _ = sender.send(());
     });
     let mut runner = Runner::new(wake);
-    runner.start(Arc::new(Netlist { path, text: text.to_owned() })).unwrap();
+    runner
+        .start(Arc::new(Netlist { path, text: text.to_owned(), context: LoadContext::default() }))
+        .unwrap();
     until_finished(&runner, &woken)
 }
 
@@ -232,6 +234,28 @@ fn labels(events: &[Event]) -> Vec<&str> {
             _ => None,
         })
         .collect()
+}
+
+/// The sources that take the place of compiled models stand above what the script prints.
+#[test]
+fn a_script_gets_the_models_of_a_kit() {
+    let folder = std::env::temp_dir().join(format!("ohmic-tui-kit-{}", std::process::id()));
+    std::fs::create_dir_all(folder.join("verilog-a")).unwrap();
+    let source = "`include \"disciplines.vams\"\nmodule part(p, n);\ninout p, n;\n\
+                  electrical p, n;\nanalog I(p, n) <+ V(p, n) / 50;\nendmodule\n";
+    std::fs::write(folder.join("verilog-a/part.va"), source).unwrap();
+    let text = format!(
+        "kit\nV1 a 0 1\n.model m part\nN1 a 0 m\n.control\npre_osdi {}/part.osdi\nop\n.endc\n",
+        folder.display()
+    );
+    let events = run_netlist("kit", &text);
+    std::fs::remove_dir_all(&folder).unwrap();
+    assert_eq!((troubles(&events), labels(&events)), (vec![], vec!["op"]));
+    let printed = events.iter().find_map(|event| match event {
+        Event::Output(lines) => Some(lines),
+        _ => None,
+    });
+    assert!(printed.unwrap()[0].contains("part.va"), "{printed:?}");
 }
 
 #[test]

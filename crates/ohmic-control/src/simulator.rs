@@ -207,6 +207,12 @@ pub trait Simulator {
     /// The dialect of the netlists that are loaded from now on.
     fn set_dialect(&mut self, dialect: Dialect);
 
+    /// Takes the Verilog-A sources of the compiled models in a line with `osdi` or `pre_osdi`
+    /// for the netlists that are loaded later. Returns what there is to warn of.
+    fn add_models(&mut self, _line: &Line) -> Vec<String> {
+        Vec::new()
+    }
+
     /// Reads the circuit in a file, which becomes the current one. Returns its
     /// script.
     fn load(&mut self, path: &Path) -> Result<Vec<Line>, String>;

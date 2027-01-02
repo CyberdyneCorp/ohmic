@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use ohmic_base::Dialect;
-use ohmic_session::{LoadContext, decode};
+use ohmic_session::{LoadContext, command_words, compiled_models, decode, source_of};
 
 use crate::args::Language;
 use crate::console::Console;
@@ -29,17 +29,14 @@ const HARMLESS: [&str; 12] = [
     "filetype",
 ];
 
-/// How many folders above that of a compiled model may have the one with its source.
-const LEVELS: usize = 4;
-
 /// What the file asks for.
 #[derive(Debug, Default, PartialEq, Eq)]
 struct Startup {
     dialect: Option<Dialect>,
     /// Where files are looked for that are not beside the netlist: `sourcepath`.
     folders: Vec<PathBuf>,
-    /// Compiled models: `osdi`.
-    models: Vec<PathBuf>,
+    /// Compiled models as written: `osdi`.
+    models: Vec<String>,
     /// Settings and commands without an effect, and those that would have one.
     harmless: BTreeSet<String>,
     unread: BTreeSet<String>,
@@ -74,7 +71,7 @@ pub(crate) fn context(
     let folder = std::path::absolute(&path).unwrap_or(path);
     let folder = folder.parent().unwrap_or(Path::new("")).to_owned();
     let startup = Startup::read(&decode(text), &folder, &variable);
-    startup.apply(&mut context, console);
+    startup.apply(folder, &mut context, console);
     Ok(context)
 }
 
@@ -120,10 +117,7 @@ impl Startup {
             "set" | "setcs" => self.set(rest, folder, variable),
             "unset" if rest.eq_ignore_ascii_case("ngbehavior") => self.dialect = None,
             "unset" if rest.eq_ignore_ascii_case("sourcepath") => self.folders.clear(),
-            "osdi" | "pre_osdi" => {
-                let models = self.paths(&words(rest, &[]), folder, variable);
-                self.models.extend(models);
-            }
+            "osdi" | "pre_osdi" => self.models.extend(compiled_models(rest)),
             "option" | "options" => rest.split_whitespace().for_each(|word| {
                 let name = word.split('=').next().unwrap_or_default();
                 self.leave_out(name, &format!("option {name}"));
@@ -140,7 +134,7 @@ impl Startup {
 
     /// `set name=value other=(first second) switch`.
     fn set(&mut self, text: &str, folder: &Path, variable: &dyn Fn(&str) -> Option<String>) {
-        let mut words = words(text, &['=', '(', ')']).into_iter().peekable();
+        let mut words = command_words(text, &['=', '(', ')']).into_iter().peekable();
         while let Some(name) = words.next() {
             let mut values = Vec::new();
             if words.next_if(|word| word == "=").is_some() {
@@ -210,7 +204,7 @@ impl Startup {
     }
 
     /// Puts the settings into `context`, and says what they do.
-    fn apply(mut self, context: &mut LoadContext, console: &Console) {
+    fn apply(mut self, folder: PathBuf, context: &mut LoadContext, console: &Console) {
         if context.dialect.is_none()
             && let Some(dialect) = self.dialect
         {
@@ -220,14 +214,10 @@ impl Startup {
                  change it"
             ));
         }
-        for compiled in std::mem::take(&mut self.models) {
-            match source_of(&compiled) {
-                Some(source) => context.models_at_hand.push(source),
-                None => self.notes.push(format!(
-                    "`{NAME}` loads the compiled model `{}`, which Ohmic does not run, and its \
-                     Verilog-A source was not found; read that with `.hdl \"file.va\"`",
-                    compiled.display()
-                )),
+        for name in std::mem::take(&mut self.models) {
+            match source_of(&name, std::slice::from_ref(&folder), context) {
+                Ok(source) => context.models_at_hand.push(source),
+                Err(problem) => self.notes.push(format!("`{NAME}`: {problem}")),
             }
         }
         context.folders = std::mem::take(&mut self.folders);
@@ -244,50 +234,6 @@ impl Startup {
         }
         self.notes.iter().for_each(|note| console.note(note));
     }
-}
-
-/// The words of a command up to a comment, which starts with a lone `$`. Quotes hold a word with
-/// spaces together. Each of `marks` is a word of its own.
-fn words(text: &str, marks: &[char]) -> Vec<String> {
-    let mut found = Vec::new();
-    let mut word = String::new();
-    let mut quote = None;
-    for letter in text.chars().chain([' ']) {
-        let is_mark = marks.contains(&letter);
-        if quote.is_some() || !(is_mark || letter.is_whitespace()) {
-            match quote {
-                Some(open) if open == letter => quote = None,
-                None if matches!(letter, '"' | '\'') => quote = Some(letter),
-                _ => word.push(letter),
-            }
-            continue;
-        }
-        match std::mem::take(&mut word) {
-            comment if comment == "$" => break,
-            full if !full.is_empty() => found.push(full),
-            _ => {}
-        }
-        if is_mark {
-            found.push(letter.to_string());
-        }
-    }
-    found
-}
-
-/// The Verilog-A file with the source of a compiled model: one beside it, or in a folder
-/// `verilog-a` of one of the folders above, as in the kit of IHP.
-fn source_of(compiled: &Path) -> Option<PathBuf> {
-    let name = compiled.with_extension("va").file_name()?.to_owned();
-    let folders = compiled.ancestors().skip(1).take(LEVELS + 1);
-    folders.into_iter().find_map(|folder| {
-        let sources = folder.join("verilog-a");
-        let mut inner: Vec<PathBuf> = std::fs::read_dir(&sources)
-            .map(|entries| entries.flatten().map(|entry| entry.path()).collect())
-            .unwrap_or_default();
-        inner.sort();
-        let folders = [folder.to_owned(), sources].into_iter().chain(inner);
-        folders.map(|folder| folder.join(&name)).find(|path| path.is_file())
-    })
 }
 
 #[cfg(test)]
@@ -315,7 +261,8 @@ mod tests {
                     osdi '$KIT/a.osdi'\nosdi $NONE/b.osdi";
         let found = read(text);
         assert_eq!(found.folders, ["/home/first", "/kit/models", "/home/lib"].map(PathBuf::from));
-        assert_eq!(found.models, [PathBuf::from("/kit/a.osdi")]);
+        assert_eq!(found.models, ["$KIT/a.osdi", "$NONE/b.osdi"]);
+        let found = read("setcs sourcepath = ( $NONE/models )");
         assert!(found.notes[0].contains("no environment variable `NONE`"), "{:?}", found.notes);
     }
 

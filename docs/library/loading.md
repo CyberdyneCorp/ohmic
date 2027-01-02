@@ -54,6 +54,10 @@ fn main() {
 `loaded.sources` has the netlist first and then every file that it includes, so the same function works for a mistake in a
 library. Show the warnings of a session that did load, too: they name what has no effect.
 
+`loaded.notes` has sentences that are no warnings but worth a line: which Verilog-A source took the place of a [compiled model](../guide/verilog-a.md#compiled-models). The commands `osdi` and `pre_osdi` in a `.control`
+script count for the circuit, although a `Session` does not run scripts. The file `.spiceinit` is not read; `folders` and `models_at_hand` of a `LoadContext` take what such a file gives, and `compiled_models` and `source_of`
+find the source for a name in it. Variables such as `$PDK_ROOT` need a function in `variable`, for example `|name| std::env::var(name).ok()`.
+
 `session.check_measures()` finds `.meas` statements that no analysis can satisfy, without simulating.
 
 ## Parameters from outside
@@ -158,6 +162,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 ```
+
+For compiled models whose source is in another folder, `folders_in` tells which folders one has. `ohmic_session::context::folders_among` answers it from a list of names. Without it only `verilog-a/part.va` is found, and not
+`verilog-a/part/part.va`.
 
 ### Netlists from strangers
 

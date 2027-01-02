@@ -89,7 +89,7 @@ entries = [
   { name = "`norefvalue`", item = "norefvalue", verdict = "different", why = "A warning; no such values are printed", ohmic = "norefvalue", what = "No progress" },
   { name = "`seed`", item = "seed=5", what = "Where random numbers start" },
   { name = "`seedinfo`", run = "plain", deck = "v1 a 0 1\nr1 a b 1k\nr2 b 0 1k\n.options seed=5 seedinfo\n.dc v1 0 1 0.5\n.print dc v(b)", verdict = "better", why = "`ohmic run` shows it, as in the manual; ngspice 47 shows nothing", ohmic = "from the seed 5", what = "Prints the seed" },
-  { name = "`savecurrents`", item = "savecurrents", verdict = "different", why = "A warning. Any `@r1[i]` can be printed without it", ohmic = "savecurrents", what = "Currents of devices" },
+  { name = "`savecurrents`", item = "savecurrents", why = "Transistors of BSIM have only the drain current, and one warning says so; ngspice writes 0 for the others", what = "Currents of devices" },
   { name = "`keepopinfo noopiter`", item = "keepopinfo", verdict = "different", why = "A warning; `op` gives an operating point", ohmic = "keepopinfo", what = "Keeps the operating point" },
   { name = "`gminsteps srcsteps itl6`", item = "gminsteps=5", verdict = "different", why = "A warning; Ohmic chooses the steps itself", ohmic = "gminsteps", what = "Steps of the search for an operating point" },
   { name = "`pivrel pivtol`", item = "pivrel=0.01", verdict = "different", why = "A warning; the solver of Ohmic has other limits", ohmic = "pivrel", what = "Choice of pivots" },

@@ -39,7 +39,7 @@ file is `-`. `run`, `check` and `sweep` also take a schematic of KiCad, `board.k
 `run`, `check` and `sweep`, and also `verify`, `optimize`, `rank`, `faults` and `characterize`, take `-d`, `--dialect NAME`: the program that the netlist was written for, `ngspice`, `ngspice-hs`,
 `hspice`, `pspice` or `ltspice`. In the terminal interface, write `.options dialect=NAME`. See
 [dialects](dialects.md). They read the start file of ngspice, `.spiceinit`, in the folder of the netlist, or another one with `--spiceinit FILE`, as
-[Schematics](schematics.md#design-kits) explains. There, and in `.include` and `.lib`, `$NAME` and `${NAME}` stand for variables of the environment.
+[Schematics](schematics.md#design-kits) explains. So does `ohmic tui`, without these options. There, in the names of [compiled models](verilog-a.md#compiled-models), and in `.include` and `.lib`, `$NAME` and `${NAME}` stand for variables of the environment.
 
 `--add STATEMENT` adds a line to the netlist, such as `--add ".tran 1u 10m"`, for one that lacks it. Give it once for each line.
 

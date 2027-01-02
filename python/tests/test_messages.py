@@ -38,6 +38,28 @@ def test_errors_of_text_and_of_analyses(rc: ohmic.Circuit) -> None:
         ohmic.Circuit(FILTER, params={"r1[r]": 1})
 
 
+def test_sources_take_the_place_of_compiled_models(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = tmp_path / "verilog-a" / "part" / "part.va"
+    source.parent.mkdir(parents=True)
+    source.write_text(
+        '`include "disciplines.vams"\nmodule part(p, n);\ninout p, n;\nelectrical p, n;\n'
+        "analog I(p, n) <+ V(p, n) / 50;\nendmodule\n"
+    )
+    monkeypatch.setenv("KIT", str(tmp_path))
+    text = "t\nV1 a 0 1\n.model m part\nN1 a 0 m\n.osdi $KIT/osdi/part.osdi\n.op\n"
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        circuit = ohmic.Circuit(text)
+    assert circuit.op()["i(v1)"] == pytest.approx(-0.02)
+    assert len(circuit.notes) == 1 and str(source) in circuit.notes[0]
+    source.unlink()
+    with pytest.raises(ohmic.NetlistError, match="`N` element") as caught:
+        ohmic.Circuit(text)
+    assert [found.code for found in caught.value.diagnostics] == ["E0607", "W0404"]
+
+
 def test_a_path_is_not_a_netlist(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="use Circuit.open to read a file"):
         ohmic.Circuit("filter.cir")

@@ -30,6 +30,11 @@ impl<'py> FromPyObject<'_, 'py> for Number {
     }
 }
 
+/// The value of a variable such as `PDK_ROOT`, for the names of files in a netlist.
+pub(crate) fn of_environment(name: &str) -> Option<String> {
+    std::env::var(name).ok()
+}
+
 /// Netlist text that Python calls by the name of a file in its messages.
 pub(crate) struct Text {
     pub(crate) path: PathBuf,

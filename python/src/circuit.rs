@@ -38,6 +38,8 @@ pub(crate) struct Circuit {
     session: Arc<Session>,
     /// Everything said about the netlist so far.
     found: Arc<Vec<Diagnostic>>,
+    /// What was read that the netlist does not name.
+    notes: Arc<Vec<String>>,
     path: PathBuf,
 }
 
@@ -107,6 +109,12 @@ impl Circuit {
     #[getter]
     fn diagnostics<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyTuple>> {
         PyTuple::new(py, self.found.iter().cloned())
+    }
+
+    /// The Verilog-A sources that were read in place of the compiled models of pre_osdi.
+    #[getter]
+    fn notes<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyTuple>> {
+        PyTuple::new(py, self.notes.iter())
     }
 
     /// Return this circuit with other values.
@@ -297,6 +305,7 @@ impl Circuit {
             dialect,
             cancel: cancel.clone(),
             shows_statistics: false,
+            variable: values::of_environment,
             ..LoadContext::default()
         };
         let name = path.clone();
@@ -324,7 +333,8 @@ impl Circuit {
         };
         let new = found.iter().filter(|found| !known.contains(found) && !found.has_code(quiet));
         new.into_iter().try_for_each(|found| found.warn(py))?;
-        Ok(Self { session: Arc::new(session), found: Arc::new(found), path })
+        let notes = Arc::new(loaded.notes);
+        Ok(Self { session: Arc::new(session), found: Arc::new(found), notes, path })
     }
 
     /// This circuit with other values and analyses.
@@ -346,7 +356,8 @@ impl Circuit {
         if values.parameters.is_empty() && statements.is_none() {
             let session = task::run(py, &cancel, || alter(Session::clone(session)))?;
             let session = Arc::new(session.map_err(|error| refused(&error))?);
-            return Ok(Self { session, found: Arc::clone(&self.found), path: self.path.clone() });
+            let (found, notes) = (Arc::clone(&self.found), Arc::clone(&self.notes));
+            return Ok(Self { session, found, notes, path: self.path.clone() });
         }
         let (session, loaded) = task::run(py, &cancel, || {
             let (session, loaded) = session.reload(&values.parameters, statements, &cancel);

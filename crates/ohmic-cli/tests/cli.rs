@@ -1350,6 +1350,60 @@ fn a_start_file_leads_to_the_models_of_a_kit() {
     assert!(missing.code != 0 && missing.stderr.contains("cannot read `nowhere`"));
 }
 
+/// The same kit, named in each of the ways of ngspice, in each command.
+#[test]
+fn compiled_models_of_a_kit_are_read_from_their_sources() {
+    let folder = scratch("osdi");
+    let write = |name: &str, text: &str| {
+        let path = std::path::Path::new(&folder).join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, text).unwrap();
+        path.display().to_string()
+    };
+    let source = write(
+        "kit/verilog-a/part/part.va",
+        "`include \"disciplines.vams\"\nmodule part(p, n);\ninout p, n;\nelectrical p, n;\n\
+         analog I(p, n) <+ V(p, n) / 50;\nendmodule\n",
+    );
+    let circuit = "t\n.param v=1\nV1 a 0 {v}\n.model m part\nN1 a 0 m\n.op\n.print op i(v1)\n";
+    let name = "../kit/osdi/part.osdi";
+    let in_script = write(
+        "work/script.cir",
+        &format!("{circuit}.control\npre_osdi {name}\nop\nprint i(v1)\n.endc\n"),
+    );
+    let in_netlist = write("work/netlist.cir", &format!("{circuit}.osdi {name}\n"));
+    let beside = write("start/plain.cir", circuit);
+    write("start/.spiceinit", &format!("osdi {name}\n"));
+    let specification = write(
+        "work/a.spec",
+        ".netlist script.cir\n.meas op current find i(v1)\n.limit current min=-21m max=-19m\n",
+    );
+    for deck in [&in_script, &in_netlist, &beside] {
+        for command in ["run", "check", "sweep"] {
+            let values: &[&str] = if command == "sweep" { &["-p", "v=1,2"] } else { &[] };
+            let ran = ohmic(&[&[command, &deck[..]], values].concat());
+            assert_eq!(ran.code, 0, "{command} {deck}: {}", ran.stderr);
+            let notes = ran.stderr.lines().filter(|line| line.starts_with("note: the Verilog-A"));
+            assert_eq!(notes.count(), 1, "{command} {deck}: {}", ran.stderr);
+            assert!(ran.stderr.contains("part.va`"), "{}", ran.stderr);
+            let has_result = ran.stdout.contains("-20") || ran.stdout.contains("-2.0");
+            assert!(command == "check" || has_result, "{command} {deck}: {}", ran.stdout);
+        }
+        // It is no warning.
+        let strict = ohmic(&["check", deck, "--strict"]);
+        assert!(strict.code == 0 || deck == &in_script, "{}", strict.stderr);
+    }
+    let ran = ohmic(&["verify", &specification]);
+    assert!(ran.code == 0 && ran.stderr.contains("part.va`"), "{}", ran.stderr);
+    std::fs::remove_file(&source).unwrap();
+    for (deck, place) in [(&in_script, "W0404"), (&in_netlist, "W0404"), (&beside, "`.spiceinit`")]
+    {
+        let ran = ohmic(&["run", deck]);
+        let has_places = ran.stderr.contains("searched `") && ran.stderr.contains("`verilog-a`");
+        assert!(ran.code != 0 && has_places && ran.stderr.contains(place), "{}", ran.stderr);
+    }
+}
+
 #[test]
 fn scripts_keep_the_dialect_and_set_that_of_other_netlists() {
     let other = scratch("power.cir");

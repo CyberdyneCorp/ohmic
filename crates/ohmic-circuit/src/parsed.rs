@@ -106,6 +106,7 @@ impl Parsed {
         Loaded {
             deck,
             diagnostics,
+            notes: sources.notes.clone(),
             sources: sources.files.clone(),
             script: sources.script.clone(),
             shows_results: *shows_results,

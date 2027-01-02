@@ -5,12 +5,13 @@
 //! leave the folder is refused before the disk is touched.
 
 use std::collections::BTreeMap;
+use std::fs::FileType;
 use std::io::{Error, ErrorKind, Result};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ohmic_session::NetlistFiles;
-use ohmic_session::context::{plain_path, read_ordinary};
+use ohmic_session::context::{folders_among, plain_path, read_ordinary};
 
 /// Files sent with a request, in front of the operator's library.
 #[derive(Clone, Debug)]
@@ -50,6 +51,16 @@ impl NetlistFiles for SentFiles {
         }
     }
 
+    fn folders_in(&self, path: &Path) -> Vec<PathBuf> {
+        let mut found = folders_among(self.sent.keys(), path);
+        if let (Some(library), Ok(path)) = (&self.library, plain_path(path)) {
+            found.extend(folders_inside(library, &path));
+        }
+        found.sort();
+        found.dedup();
+        found
+    }
+
     fn read(&self, identity: &Path) -> Result<Vec<u8>> {
         if let Some(text) = self.sent.get(identity) {
             return Ok(text.clone().into_bytes());
@@ -71,17 +82,31 @@ fn missing() -> Error {
 /// The full path of an ordinary file in the library, reached without links.
 /// `relative` must have passed [`plain_path`].
 fn inside(library: &Path, relative: &Path) -> Result<PathBuf> {
+    let (path, kind) = follow(library, relative)?;
+    if kind.is_file() { Ok(path) } else { Err(missing()) }
+}
+
+/// The folders in a folder of the library, by their relative paths, without links.
+fn folders_inside(library: &Path, relative: &Path) -> Vec<PathBuf> {
+    let Ok((path, _)) = follow(library, relative) else { return Vec::new() };
+    let entries = std::fs::read_dir(path).into_iter().flatten().flatten();
+    let folders = entries.filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()));
+    folders.map(|entry| relative.join(entry.file_name())).collect()
+}
+
+/// The full path and the kind of what is at `relative` in the library.
+fn follow(library: &Path, relative: &Path) -> Result<(PathBuf, FileType)> {
     let mut path = library.to_owned();
-    let mut is_file = false;
+    let mut found = Err(missing());
     for name in relative {
         path.push(name);
         let kind = path.symlink_metadata().map_err(|_| missing())?.file_type();
         if kind.is_symlink() {
             return Err(missing());
         }
-        is_file = kind.is_file();
+        found = Ok(kind);
     }
-    if is_file { Ok(path) } else { Err(missing()) }
+    found.map(|kind| (path, kind))
 }
 
 #[cfg(test)]

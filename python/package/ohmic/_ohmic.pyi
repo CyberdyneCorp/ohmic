@@ -86,6 +86,9 @@ class Circuit:
     @property
     def diagnostics(self) -> tuple[Diagnostic, ...]:
         """The warnings about the netlist."""
+    @property
+    def notes(self) -> tuple[str, ...]:
+        """The Verilog-A sources that were read in place of the compiled models of pre_osdi."""
     def with_values(
         self, values: Mapping[str, _Number] | None = None, /, **named: _Number
     ) -> Circuit:

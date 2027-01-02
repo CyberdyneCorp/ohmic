@@ -48,6 +48,7 @@ pub(crate) fn characterize(args: &CharacterizeArgs, console: &mut Console) -> Re
         }
         Err(found) => (None, found),
     };
+    found.notes.iter().for_each(|note| console.note(note));
     for diagnostic in &found.diagnostics {
         console.diagnostic(diagnostic, &found.sources);
     }

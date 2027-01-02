@@ -16,6 +16,8 @@ use ohmic_session::{
     Session, decode, device_name,
 };
 
+use ohmic_circuit::code::NO_SOURCE;
+
 use crate::device;
 use crate::lexer::{Line, Place};
 use crate::model_files::ModelFiles;
@@ -154,6 +156,16 @@ impl Circuit {
             failures: Vec::new(),
             cancel: cancel.clone(),
         }
+    }
+
+    /// Keeps the warnings about compiled models without a source, which only the program that
+    /// reads the first netlist shows by itself.
+    pub(crate) fn tell_of_models(&mut self, loaded: &Loaded) {
+        let found = loaded.diagnostics.iter().filter(|found| found.code == NO_SOURCE);
+        self.news.extend(found.map(|found| {
+            let help = found.help.as_deref().unwrap_or_default();
+            format!("{}; {help}", found.message)
+        }));
     }
 
     /// Whether the netlist asks for results by `.print` or a similar

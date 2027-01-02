@@ -61,9 +61,8 @@ fn turn_until(
 #[test]
 fn a_run_can_be_watched_stopped_repeated_and_left() {
     let mut terminal = ImmediateTerminal::headless(Size::new(100, 30), Theme::default()).unwrap();
-    let document =
-        Document { path: Some("/tmp/endless.cir".into()), text: Some("endless\n".to_owned()) };
-    let mut bench = Workbench::new(&mut terminal, document, |_, _| Arc::new(Endless)).unwrap();
+    let document = Document::new(Some("/tmp/endless.cir".into()), Some("endless\n".to_owned()));
+    let mut bench = Workbench::new(&mut terminal, document, |_, _, _| Arc::new(Endless)).unwrap();
     let half = |app: &App| matches!(&app.run, RunState::Running { fraction: Some(share), .. } if *share == 0.5);
     for _ in 0..2 {
         turn_until(&mut bench, &mut terminal, half);

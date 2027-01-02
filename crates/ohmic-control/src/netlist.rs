@@ -4,9 +4,9 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use ohmic_base::CancelToken;
-use ohmic_session::{Dialect, LoadContext, Loaded, Session, decode};
+use ohmic_session::{Dialect, LoadContext, Loaded, Session, compiled_models, decode, source_of};
 
-use crate::lexer::Line;
+use crate::lexer::{Line, Place};
 use crate::model_files::ModelFiles;
 use crate::pausing::Pausing;
 use crate::session::{Circuit, Draw, Waiting, again, errors, is_empty, script_lines};
@@ -37,6 +37,8 @@ pub struct NetlistSimulator {
     waiting: Option<Waiting>,
     /// What is on for all circuits.
     switches: Vec<Switch>,
+    /// The lines with `osdi` whose models a netlist has got already, with any warnings.
+    known_models: Vec<Place>,
     cancel: CancelToken,
 }
 
@@ -60,6 +62,7 @@ impl NetlistSimulator {
             pausing: Pausing::default(),
             waiting: None,
             switches: Vec::new(),
+            known_models: script_lines(loaded).into_iter().map(|line| line.place).collect(),
             cancel: cancel.clone(),
         }
     }
@@ -143,7 +146,10 @@ impl NetlistSimulator {
             }
             return Err(errors(loaded));
         }
-        self.add(Circuit::new(loaded, &[], &self.cancel))?;
+        self.known_models.extend(script.iter().map(|line| line.place.clone()));
+        let mut circuit = Circuit::new(loaded, &[], &self.cancel);
+        circuit.tell_of_models(loaded);
+        self.add(circuit)?;
         Ok(script)
     }
 }
@@ -300,6 +306,22 @@ impl Simulator for NetlistSimulator {
 
     fn set_dialect(&mut self, dialect: Dialect) {
         self.dialect = Some(dialect);
+    }
+
+    fn add_models(&mut self, line: &Line) -> Vec<String> {
+        let folder = |file: &Path| file.parent().unwrap_or(Path::new("")).to_owned();
+        let main = self.files.first().map(|file| folder(file)).unwrap_or_default();
+        let folders = [folder(Path::new(&*line.place.file)), main, PathBuf::new()];
+        let mut warnings = Vec::new();
+        for name in compiled_models(line.arguments()) {
+            match source_of(&name, &folders, &self.context) {
+                Ok(source) if self.context.models_at_hand.contains(&source) => {}
+                Ok(source) => self.context.models_at_hand.push(source),
+                Err(_) if self.known_models.contains(&line.place) => {}
+                Err(problem) => warnings.push(format!("{}: {problem}", line.place)),
+            }
+        }
+        warnings
     }
 
     fn load(&mut self, path: &Path) -> Result<Vec<Line>, String> {

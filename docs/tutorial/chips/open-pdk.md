@@ -147,7 +147,29 @@ We ran it with a copy of SKY130: 25.2 ps and 39.8 ps, in half a second with the 
 - **Sizes are in micrometres, without `u`.** The library sets `.option scale=1u`. With `w=0.65u` the transistor would be a million times too narrow.
 - **The PMOS is weak.** It rises much slower than it falls, although it is wider.
 
-The guide has [the other processes](../../guide/pdk.md), and how closely their transistors agree with ngspice. [Xschem](../../guide/schematics.md#design-kits) draws circuits with them, and Ohmic
+## The same in IHP SG13G2
+
+The models of this process are written in Verilog-A. ngspice cannot read that, so netlists for it load a compiled file first, with `pre_osdi`:
+
+```spice
+A transistor of SG13G2
+.lib "/home/me/.ciel/ihp-sg13g2/libs.tech/ngspice/models/cornerMOSlv.lib" mos_tt
+X1 d g 0 0 sg13_lv_nmos w=1u l=0.13u
+Vd d 0 1.2
+Vg g 0 1.2
+.control
+pre_osdi /home/me/.ciel/ihp-sg13g2/libs.tech/ngspice/osdi/psp103.osdi
+op
+print i(vd)
+.endc
+.end
+```
+
+Ohmic runs this netlist as it is, and prints −400.5 µA, as ngspice does. It does not load the compiled file, which is a program of somebody else. It reads the source `psp103.va`, which the kit has in its folder `verilog-a`, and a note says
+so. If you ever replace one of the two files, replace both: with different versions the two simulators compute different transistors, and neither of them can tell you. The guide
+has [the details](../../guide/verilog-a.md#compiled-models).
+
+The guide also has [the other processes](../../guide/pdk.md), and how closely their transistors agree with ngspice. [Xschem](../../guide/schematics.md#design-kits) draws circuits with them, and Ohmic
 reads its drawings.
 
 ## Question

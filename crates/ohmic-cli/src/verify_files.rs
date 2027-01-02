@@ -62,7 +62,7 @@ impl About<'_> {
     }
 
     pub(crate) fn head(&self) -> Vec<(String, Json)> {
-        let Messages { diagnostics, sources } = self.found;
+        let Messages { diagnostics, sources, .. } = self.found;
         vec![
             ("specification".to_owned(), Json::optional(Some(self.specification.display()))),
             ("netlist".to_owned(), Json::optional(Some(self.netlist.display()))),
