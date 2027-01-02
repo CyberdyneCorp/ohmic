@@ -94,7 +94,7 @@ MATCH: 1 device, 3 nets and 3 pins. Not checked: the inside of `ram`
 | --- | --- | --- |
 | ``the inside of `ram` `` | A black box: only its pins were compared | Allowed, as a rule or an empty definition says so |
 | `` `fill_1`, left out by a rule `` | The devices do not count, whatever they are connected to | Allowed, as a rule says so |
-| ``that the `pwell` in black boxes is connected to `vss` and `iovss` `` | Only the substrate or a well inside of black boxes connects these nets. They count as separate | Allowed, as a black box was asked for |
+| ``that the `pwell` in black boxes is connected to `iovss` `` | Only contacts inside of black boxes connect this net to the substrate or a well, and others to the same one. They count as separate | Allowed, as a black box was asked for |
 | ``what the `nw` of `pad` is connected to`` | A well or the substrate of a [black box](#cells-as-black-boxes) has no text | Refused |
 | ``what touches `met3` of `pad` where it has no text`` | Another black box touches a wire without a text | Refused |
 | `the names of the pins` | No pin has the same name on both sides, as for two circuits without pins | Allowed |
