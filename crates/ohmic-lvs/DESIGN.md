@@ -27,6 +27,11 @@ The answer "they match" lets a chip be made, so everything here serves one rule:
 - **Supplies** are never guessed. A rule names them, and a pin that looks like a supply and has no net is an error. A global net must not meet an inner net of the same name in a library, which is an error as well.
 - **What is guessed is a warning and an entry of `not_checked`.** The list is made in one place, `with_gaps` in `lib.rs`, from the report and the origin.
 
+## Black boxes
+
+`.black_box` makes each cell with a fitting name a device of the kind `cell`, whatever it has inside. Before the comparison the pins of both sides must have the same names, and a name that no cell of either side has is an error, as a typing
+mistake would otherwise compare something else than was asked for. The list `not_checked` of an extraction goes into that of the report.
+
 ## Cells compared once
 
 `hierarchy.rs` tries this first if `saving.rs` expects it to save enough. It returns a report only if it has a proof that the flat circuits match, and nothing in all other cases, for which the steps above decide.

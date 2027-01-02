@@ -30,6 +30,9 @@ Netlists for ngspice that load compiled models run unchanged if the kit has the 
   the cells in SPICE, CDL or Verilog, and can be repeated, also for a schematic in SPICE. `.supply` in a file with rules connects supply pins and constants that the Verilog does not have. A supply pin that would stay open is an
   error. See [the guide](docs/guide/lvs.md#schematics-in-verilog). C has `libraries` and `library_count`, C++ `libraries`, and Go `Libraries`.
 - `ohmic lvs` names in the line with the verdict what a match does not cover: the inside of black boxes, devices that a rule leaves out, and orders of pins that were guessed. JSON and C have `not_checked`, and Go `NotChecked`.
+- `--black-box 'sg13g2_IOPad*'` for `ohmic lvs` and `ohmic extract` compares or writes only the pins of a cell, also of one in a layout that has devices which Ohmic refuses, such as the pads of a chip. `.black_box` in a file with
+  rules does the same. What lies over the border of such a cell and could make the answer wrong is an error or a warning. See [the guide](docs/guide/lvs.md#cells-as-black-boxes). C has `black_boxes`, `black_box_count` and
+  `not_checked` of an extraction, C++ `black_boxes`, and Go `BlackBoxes` and `Extraction.NotChecked`.
 - For programs in Rust: `ohmic_lvs::read_verilog`, `ohmic_verilog::wiring`, `Parsed::read_with_libraries`, and `further` of an `Extraction`, which are the labels of a net beside its name.
 - `tools/bench_lvs.py` measures `ohmic lvs` for blocks that repeat.
 

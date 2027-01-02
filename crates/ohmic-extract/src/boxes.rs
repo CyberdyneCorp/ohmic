@@ -68,6 +68,9 @@ pub(crate) struct BoxCell {
     in_wells: HashSet<u32>,
 }
 
+/// The pins of a box by their names in small letters: the name as it is drawn, and the pieces.
+type Pins = BTreeMap<String, (String, BTreeSet<u32>)>;
+
 /// All black boxes of a layout.
 pub(crate) struct Boxes {
     /// By the number of the cell.
@@ -150,7 +153,7 @@ impl BoxCell {
             );
             warnings.push(Problem::warning(message, None));
         }
-        let mut pins: BTreeMap<String, (String, BTreeSet<u32>)> = BTreeMap::new();
+        let mut pins = Pins::new();
         let mut named = HashSet::new();
         for &(label, region) in &plane.labels {
             let label = &flat.labels[label];
@@ -167,15 +170,7 @@ impl BoxCell {
                 named.insert(nets[region as usize]);
             }
         }
-        let lost = flat.labels.iter().filter(|label| {
-            label.use_of == Use::Name && !pins.contains_key(&spice_name(&label.text).to_lowercase())
-        });
-        let lost: BTreeSet<&str> = lost.map(|label| &label.text[..]).collect();
-        warnings.extend(lost.into_iter().map(|text| {
-            let message =
-                format!("the text `{text}` of the black box `{name}` is on no wire, and so no pin");
-            Problem::warning(message, None)
-        }));
+        warnings.extend(lost_texts(&flat, &pins, &name));
         let near = plane.near.iter().filter_map(|near| {
             let [one, other] = near.nodes.map(|region| numbers.get(&firm[region as usize]));
             Some([*one?, *other?])
@@ -187,6 +182,20 @@ impl BoxCell {
         let pins = pins.map(|(name, pieces)| (name, pieces.into_iter().collect())).collect();
         Ok(Self { name, pieces, pins, named, grounds, near, in_wells })
     }
+}
+
+/// The texts of a box that are on no wire.
+fn lost_texts(flat: &Flat, pins: &Pins, name: &str) -> Vec<Problem> {
+    let lost = flat.labels.iter().filter(|label| {
+        label.use_of == Use::Name && !pins.contains_key(&spice_name(&label.text).to_lowercase())
+    });
+    let lost: BTreeSet<&str> = lost.map(|label| &label.text[..]).collect();
+    let warning = |text| {
+        let message =
+            format!("the text `{text}` of the black box `{name}` is on no wire, and so no pin");
+        Problem::warning(message, None)
+    };
+    lost.into_iter().map(warning).collect()
 }
 
 /// How long the wires touch the place of each device.

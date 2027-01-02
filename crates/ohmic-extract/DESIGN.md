@@ -14,6 +14,17 @@ A wrong netlist can make a bad layout pass, so everything that is not understood
    What a weak wire connects, such as the substrate, is kept apart until the end, so that a net which only such wires hold together is known.
 6. **Name and measure** (`netlist.rs`). Texts name nets, regions of devices get their pins and sizes (`lines.rs` measures coils and fingers), and the result is written as SPICE.
 
+## Black boxes
+
+`boxes.rs` finds the pins of cells whose inside does not count. Their shapes stay in the plane, as a wire of the outside can touch them anywhere, and only their devices and complaints are left out.
+
+1. **Alone.** Each of these cells is swept by itself. This gives its pieces of wires, which of them are one net, and which text is on which. A point in each piece finds it again.
+2. **In the plane.** These points say which region of the whole layout has which piece of which copy. Each pin becomes a pin of a device with the name of the cell.
+3. **Compared.** The outlines know which box they belong to. Where shapes of a box alone give other wires, devices or wells than together with the outside, that is an error (`boxes/connect.rs`).
+4. **Without a text.** A piece that no pin names, and that something outside touches, is an error or a warning (`boxes/hidden.rs`). A sweep with nothing but the boxes tells two boxes that touch from a wire of the outside. It is made only if needed.
+
+Two wires of one box that it does not connect, and that only contacts inside of boxes join through a well, stay two nets, and the list `unchecked` says so. Without this the grounds of all pads would be one.
+
 ## Choices
 
 - **One sweep for all layers**, and no operations on pairs of layers. A rule costs the evaluation of an expression, and connections need no search.
@@ -34,5 +45,6 @@ A wrong netlist can make a bad layout pass, so everything that is not understood
 
 - `src/random_tests.rs` compares random layouts with a program that shares nothing but the rules with this one: it divides the plane into triangles and floods them. Each layout is cut into tiles of four sizes.
 - `tests/layouts.rs` and `tests/processes.rs` draw the kinds of devices, and mistakes. `tests/connections.rs` draws what joins nets and what does not, each in both ways.
+- `src/random_tests/boxes.rs` makes random layouts with two copies of a black box, turned and mirrored. Where the answer is not an error or a warning, the circuit with the inside put back must be that of the whole layout.
 - The tests of `oasis.rs` put every value into every byte of a file, and cut it off at every place.
 - [The guide](../../docs/guide/lvs.md#how-it-was-checked) has the results against Magic, KLayout and the netlists of foundries.
