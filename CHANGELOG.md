@@ -14,6 +14,9 @@ Netlists for ngspice that load compiled models run unchanged if the kit has the 
 - `ohmic_circuit_run_rows` passes rows on to a function of the program while they are computed. The function can stop the run, which keeps the rows so far. The rows can also go straight to a raw file, without staying in memory.
 - A [package for Go](docs/library/go.md): netlists, sweeps, rows during a run as an iterator, live simulations, specifications and the comparison of layouts, with a `context.Context` that stops them. It is built from source, on top of the interface for C.
 - `pkg-config` knows the static library as `ohmic-static`.
+- `tools/xcframework.sh` makes an xcframework of the static library for macOS, iOS and the simulator of iOS, with a module map for Swift. See [the guide](docs/library/c.md#on-macos-ios-and-ipados), which also says what the library does [in a program that owns the process](docs/library/c.md#in-a-program-that-owns-the-process).
+- `ohmic_limit_threads` in C and `ohmic::limit_threads` in C++ set the most threads for every call of a program.
+- Rust has `with_threads`, `Session::shares_work` and `STACK_BYTES`.
 - The crate `ohmic-report` has what the command line and the interface for C share.
 - Programs in C, C++ and Go can use `$NAME` of the environment in the names of files of a netlist, as on the command line.
 - `osdi` and `pre_osdi` in a script, `.osdi` and `.pre_osdi` in a netlist and `osdi` in `.spiceinit` all read the Verilog-A source of the same name, beside the compiled file or in a folder `verilog-a` of the kit, if the netlist uses
@@ -24,6 +27,12 @@ Netlists for ngspice that load compiled models run unchanged if the kit has the 
 - Python has `Circuit.notes`. Rust has `Loaded::notes`, `Messages::notes`, `NetlistFiles::folders_in`, `compiled_models` and `source_of`.
 
 Programs in C that were compiled with 0.5.0 run without a change, and `OHMIC_ABI_VERSION` is still 1.
+
+### Fixed
+
+- Functions in Verilog-A that call each other, each with a deep expression, could overflow the stack and end the program. More than 700 statements, expressions and functions inside each other are now an error.
+- The threads of a sweep have 8 MiB of stack in place of 2 MiB, as such models needed more in a debug build.
+- The package `ohmic` of `pkg-config` named libraries for `--static` that macOS does not have.
 
 ### Changed
 

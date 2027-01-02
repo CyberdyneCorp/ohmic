@@ -1,0 +1,5 @@
+// Lets programs in Swift write `import Ohmic`. Programs in C and C++ include ohmic.h or ohmic.hpp.
+module Ohmic {
+    header "ohmic.h"
+    export *
+}

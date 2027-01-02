@@ -160,6 +160,14 @@ fn the_guide_shows_every_example() {
     }
 }
 
+/// Only CI on macOS compiles it, with `tools/test_apple.py`.
+#[test]
+fn the_guide_shows_the_program_in_swift() {
+    let guide = std::fs::read_to_string(format!("{HERE}/../../docs/library/c.md")).unwrap();
+    let source = std::fs::read_to_string(format!("{HERE}/apple/main.swift")).unwrap();
+    assert!(guide.contains(&format!("```swift\n{source}```\n\nIt prints `ends at 4.966 V`.\n")));
+}
+
 #[test]
 fn the_program_of_the_tutorial_prints_what_the_lesson_says() {
     let lesson = std::fs::read_to_string(format!("{HERE}/../../docs/tutorial/python.md")).unwrap();
