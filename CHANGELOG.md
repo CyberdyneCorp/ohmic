@@ -45,6 +45,7 @@ Programs in C that were compiled with 0.5.0 run without a change, and `OHMIC_ABI
 - `-o` could write over a file that the netlist reads: `ohmic run` and `sweep` over an included file or a model, `ohmic netlist` over the drawing, and every command over the contents of a memory, `.spiceinit` and hard links of any input.
   So could the files that scripts and models write. It is an error before anything is written, and earlier results in another `-o` of the same command stay. For programs in Rust: `NetlistFiles::read_so_far` and `RememberedFiles` tell which files were read.
 - `ohmic verify` refused a netlist with the values that `ohmic optimize -o best.inc` had written for an element, with the same specification (`E1203`). Now it checks them, and `ohmic optimize` starts from them.
+- `ohmic tui` left out `stop`, `resume`, `step`, `snsave`, `snload`, `altermod ... file=` and `set notrnoise` of scripts. They work as in `ohmic run`, and the results before and after a pause are one table.
 - `save v(nonode)` in a script gives a warning at its end if no analysis had such a node or result. It had no effect and no message.
 
 ### Validation

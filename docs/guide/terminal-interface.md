@@ -64,7 +64,7 @@ reaches the system clipboard if the terminal allows it.
 ## Scripts
 
 A `.control` script runs with F5 as with [`ohmic run`](scripts.md). Each analysis gets a tab, up to
-40 of them, and the printed text is on the tab `script`. Other programs cannot be started from here.
+40 of them, and the printed text is on the tab `script`. An analysis that [pauses](scripts.md#stopping-a-transient-analysis) has one tab, also after `resume`. Other programs cannot be started from here.
 A script can write files in the folder of the netlist, such as with `write` or `wrdata`, also when the netlist is not saved. Other
 places need [`ohmic run --allow-write`](command-line.md#who-may-write-files). Opening
 a deck runs its script too.

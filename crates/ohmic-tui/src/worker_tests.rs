@@ -258,6 +258,43 @@ fn a_script_gets_the_models_of_a_kit() {
     assert!(printed.unwrap()[0].contains("part.va"), "{printed:?}");
 }
 
+/// An analysis that pauses has one tab, which takes the rest after `resume`.
+#[test]
+fn a_script_stops_and_resumes() {
+    let folder = std::env::temp_dir().join(format!("ohmic-tui-stop-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let circuit = "RC\nV1 in 0 pulse(0 1 0 1n 1n 1 2)\nR1 in out 1k\nC1 out 0 1u\n.tran 10u 2m\n";
+    std::fs::write(folder.join("circuit.cir"), format!("{circuit}.end\n")).unwrap();
+    let script = format!(
+        "cd {}\nstop when time > 1m\ntran 10u 2m\necho = $&time[length(time)-1]\n\
+         alter r1 = 2k\nresume\nprint length(time)\ndelete all\nalter r1 = 1k",
+        folder.display()
+    );
+    let events = run_netlist("stop", &format!("{circuit}.control\n{script}\n.endc\n.end\n"));
+    assert_eq!((troubles(&events), labels(&events)), (vec![], vec!["tran"]));
+    let lines = printed(&events);
+    let paused: f64 = lines[0].strip_prefix("= ").unwrap().parse().unwrap();
+    assert!((1e-3..1.1e-3).contains(&paused), "{lines:?}");
+    let parts: Vec<usize> = events
+        .iter()
+        .filter_map(|event| match event {
+            Event::Rows(rows) => Some(rows.len() / 4),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(parts.len(), 2, "{parts:?}");
+    let all: f64 = lines[1].rsplit(' ').next().unwrap().parse().unwrap();
+    assert_eq!(parts.iter().sum::<usize>() as f64, all);
+    // From a file, there is no tab yet.
+    let script = format!(
+        "cd {}\nstop when time > 1m\nrun\nsnsave a.snap\ndelete all\nsnload circuit.cir a.snap\nresume",
+        folder.display()
+    );
+    let events = run_netlist("snap", &format!("{circuit}.control\n{script}\n.endc\n.end\n"));
+    std::fs::remove_dir_all(&folder).unwrap();
+    assert_eq!((troubles(&events), labels(&events)), (vec![], vec!["tran", "tran 2"]));
+}
+
 #[test]
 fn harmonics_and_noise_totals_are_reported() {
     let text = "sine\nV1 a 0 ac 1 sin(1 2 1k)\nR1 a 0 1\n.tran 2u 2m\n.four 1k v(a)\n\
