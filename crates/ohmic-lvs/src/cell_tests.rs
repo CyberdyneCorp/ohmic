@@ -142,6 +142,20 @@ fn sizes_within_the_tolerance_do_not_lead_from_one_cell_to_another() {
 }
 
 #[test]
+fn a_size_at_the_edge_of_its_tolerance_is_left_to_the_flat_circuits() {
+    let circuit = |width: &str| {
+        let cell = format!(
+            ".subckt c a y v\nM1 n a v v nch w={width} l=1\nM2 y n v v nch w=1 l=1\n.ends\n"
+        );
+        cell + &top("a b c v", "X1 a b v c\nX2 b c v c")
+    };
+    // The tolerance is 1 %. Sums in another order could be rounded to the other side of it.
+    by_cells(&circuit("1"), &circuit("0.9901"), "", &["c"]);
+    only_flat(&circuit("1"), &circuit("0.99000000001"), "");
+    differ(&circuit("1"), &circuit("0.98999999999"), "");
+}
+
+#[test]
 fn pins_that_are_one_net_outside_change_what_is_inside() {
     // Joined outside, the two transistors inside are in parallel.
     let cell = |body: &str| format!(".subckt c a b g v\n{body}\nM3 n g v v nch w=1u l=1u\n.ends\n");

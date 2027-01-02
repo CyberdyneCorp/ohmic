@@ -357,7 +357,8 @@ Netlists:
 - **Against trying every way:** 1500 small random circuits, as a part of the tests, and 1500 of black boxes with two groups of pins that can be exchanged.
 - **Cells compared once, against flat circuits:** 120 000 random circuits with up to four levels, half of them with a mistake at any level. The whole report was the same each time. In 82 000 the right answer was also known from
   a second program, and no verdict was wrong. The cells alone proved 47 000 of the 70 000 matches. The circuits have parameters, global nets, pins that are one net outside, black boxes, other names, and levels that only one
-  side has. Of 12 safeguards taken out of the program, the tests miss two, which only repeat what another one ensures.
+  side has. Of 14 safeguards taken out of the program one at a time, the tests notice 11. Two of the others
+  repeat what another one ensures, and for the third no circuit is known that needs it.
 - **Memories of the open PDKs:** four of OpenRAM in SKY130 and four of GF180MCU, with 6300 to 145 000 transistors or more, were written again with other names, another order and exchanged ends, and half of them got a mistake. In all
   168 cases the report is that of the flat circuits and of version 0.5.0. Netgen 1.5 gives the same verdict in 167, and did not end within 4 minutes in one.
 - **Library cells of SKY130:** 200 random circuits of 240 cells each, with the cells that `ohmic extract` found in the layouts against the netlists of the library, half with a mistake. The verdicts are those of Netgen and of
