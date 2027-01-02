@@ -21,7 +21,8 @@ are compiled from their source text. Digital modules in [Verilog](docs/guide/ver
 
 For boards there are the pins of [IBIS files](docs/guide/ibis.md), [specifications](docs/guide/specifications.md) that check limits over corners and tolerances,
 an [optimiser](docs/guide/optimization.md) that finds values of parts, [what matters most and what a failed part does](docs/guide/what-if.md), and [losses with safe operating areas](docs/guide/losses.md). For chips there are
-[wires extracted from a layout](docs/guide/layout.md), and [logic cells](docs/guide/characterization.md) characterised for OpenROAD. The
+[wires extracted from a layout](docs/guide/layout.md), [logic cells](docs/guide/characterization.md) characterised for OpenROAD, and a
+[comparison of a layout with its schematic](docs/guide/lvs.md) (LVS) for SKY130, GF180MCU and IHP SG13G2. The
 [roadmap](docs/plan.md) shows what comes next.
 
 With [Rust](https://www.rust-lang.org/tools/install) 1.88 or later this installs the program `ohmic`:
@@ -42,6 +43,7 @@ ohmic verify examples/specifications/amplifier_corners.spec
 ohmic optimize examples/optimization/sallen_key.spec
 ohmic rank examples/what_if/regulator.spec
 ohmic faults examples/what_if/regulator.spec
+ohmic lvs examples/lvs/inverter.gds examples/lvs/inverter.spice --process sky130
 ohmic serve
 ```
 
