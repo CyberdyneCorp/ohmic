@@ -6,6 +6,7 @@ use std::io::Write;
 use std::time::Instant;
 
 use ohmic_base::{CancelToken, Diagnostic, SimError, SimResult, SimWarning};
+use ohmic_report::Json;
 use ohmic_results::Table;
 use ohmic_session::{
     AnalysisOutcome, PointOutcome, Save, SelectSink, Session, SourceFile, Variation, select_from,
@@ -15,7 +16,6 @@ use crate::args::Common;
 use crate::console::Console;
 use crate::digest::{Digest, Shown, Stream};
 use crate::failure::Failure;
-use crate::json::Json;
 use crate::output::{self, DataWriter};
 use crate::stress_text;
 use crate::summary;
@@ -360,7 +360,7 @@ impl<'a> Report<'a> {
         let code = self.exit_code();
         if let Some(points) = self.json {
             let mut members = head;
-            let diagnostics = summary::diagnostics(&self.shown, self.sources);
+            let diagnostics = ohmic_report::diagnostics(&self.shown, self.sources);
             members.push(("diagnostics".to_owned(), diagnostics));
             members.push(("warnings".to_owned(), Json::List(self.warnings)));
             members.push(("status".to_owned(), summary::status(code).into()));

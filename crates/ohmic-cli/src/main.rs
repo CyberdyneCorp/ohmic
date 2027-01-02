@@ -13,7 +13,6 @@ mod digest;
 mod extract;
 mod failure;
 mod faults;
-mod json;
 mod liberty;
 mod lvs;
 mod optimize;

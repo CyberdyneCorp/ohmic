@@ -1,17 +1,18 @@
 //! `ohmic extract`, and layouts for `ohmic lvs`.
 
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use clap::Args;
-use ohmic_base::{Severity, SourceId};
-use ohmic_extract::{Extraction, Layout, Options, Problem, Rules, extract, unpacked};
-use ohmic_session::{SourceFile, decode};
+use ohmic_base::{CancelToken, Severity};
+use ohmic_report::layout::{
+    Extracted, Input, Note, Process, Refusal, Watch, extracted, known_processes,
+};
 
 use crate::args::Messages;
 use crate::commands::{counted, unreadable};
 use crate::console::Console;
-use crate::failure::{Failure, INVALID, SUCCESS};
+use crate::failure::{Failure, INTERRUPTED, INVALID, SUCCESS};
 
 /// What to know about a layout to find its devices.
 #[derive(Clone, Debug, Default, Args)]
@@ -27,6 +28,16 @@ pub(crate) struct LayoutArgs {
     /// What the layers do not tell, such as `mim=1p0`. Repeat for several options.
     #[arg(long, value_name = "NAME=VALUE", value_parser = choice)]
     pub(crate) option: Vec<(String, String)>,
+}
+
+impl LayoutArgs {
+    pub(crate) fn process(&self) -> Process {
+        Process {
+            name: self.process.clone(),
+            joined: self.join.clone(),
+            options: self.option.clone(),
+        }
+    }
 }
 
 /// Reads `mim=1p0`.
@@ -54,14 +65,14 @@ pub(crate) struct ExtractArgs {
 }
 
 pub(crate) fn run(args: &ExtractArgs, console: &mut Console) -> Result<u8, Failure> {
-    let bytes = read(&args.layout)?;
-    let rules = process_rules(&args.how, console)?;
+    let layout = Input { path: args.layout.clone(), content: None };
     let cell = args.cell.as_deref();
-    let found = circuit(&args.layout, &bytes, cell, &args.how, &rules, console)?;
+    let process = args.how.process();
+    let Extracted { found, netlist } =
+        watched(console, |watch| extracted(&layout, cell, &process, watch))?;
     if console.strict_failure() {
         return Err(Failure::reported(INVALID));
     }
-    let netlist = netlist(&args.layout, &found);
     match &args.output {
         Some(path) => {
             std::fs::write(path, netlist)?;
@@ -74,80 +85,39 @@ pub(crate) fn run(args: &ExtractArgs, console: &mut Console) -> Result<u8, Failu
     Ok(SUCCESS)
 }
 
-/// Reads a layout, or the netlist of one, which may be compressed with gzip.
-pub(crate) fn read(path: &Path) -> Result<Vec<u8>, Failure> {
-    let bytes = std::fs::read(path).map_err(|error| unreadable(path, &error))?;
-    let fail = |message: &str| Failure::usage(format!("{}: {message}", path.display()));
-    let bytes = unpacked(bytes).map_err(|message| fail(&message))?;
-    if bytes.is_empty() {
-        return Err(fail("the file is empty, and so neither a layout nor a netlist"));
-    }
-    if is_named_layout(path) && !Layout::is_layout(&bytes) {
-        return Err(fail("by its name it is a layout, but its content is not GDSII or OASIS"));
-    }
-    Ok(bytes)
-}
-
-/// Whether the name of a file says that it is a layout.
-fn is_named_layout(path: &Path) -> bool {
-    let name = path.to_string_lossy().to_lowercase();
-    let name = name.strip_suffix(".gz").unwrap_or(&name);
-    [".gds", ".gds2", ".gdsii", ".oas", ".oasis"].iter().any(|end| name.ends_with(end))
-}
-
-/// The circuit of a layout as text.
-pub(crate) fn netlist(path: &Path, found: &Extraction) -> String {
-    found.netlist(&format!("`{}` of {}, by ohmic extract", found.cell, path.display()))
-}
-
-/// Finds the circuit of a layout, and shows what is wrong with it.
-pub(crate) fn circuit(
-    path: &Path,
-    bytes: &[u8],
-    cell: Option<&str>,
-    how: &LayoutArgs,
-    rules: &Rules,
+/// Does something with a layout, and shows all messages about it.
+pub(crate) fn watched<T>(
     console: &mut Console,
-) -> Result<Extraction, Failure> {
-    let layout = Layout::read(bytes)
-        .map_err(|message| Failure::usage(format!("{}: {message}", path.display())))?;
-    let options = Options { cell: cell.map(str::to_owned), joined: how.join.clone() };
-    let mut show = |problems: &[Problem]| {
-        for problem in problems {
+    work: impl FnOnce(&mut Watch<'_>) -> Result<T, Refusal>,
+) -> Result<T, Failure> {
+    let mut tell = |note: Note<'_>| show(note, console);
+    // Ctrl+C ends the program at once, as there are no results to keep.
+    let cancel = CancelToken::default();
+    let mut watch = Watch { cancel: &cancel, progress: &mut |_| {}, tell: &mut tell };
+    work(&mut watch).map_err(|refusal| match refusal {
+        Refusal::File(path, error) => unreadable(&path, &error),
+        Refusal::Message(message) => Failure::usage(message),
+        Refusal::NoProcess => Failure::usage(format!(
+            "a layout needs `--process`: {} or a file with its layers",
+            known_processes()
+        )),
+        Refusal::Invalid => Failure::reported(INVALID),
+        Refusal::Cancelled => Failure::reported(INTERRUPTED),
+    })
+}
+
+fn show(note: Note<'_>, console: &mut Console) {
+    match note {
+        Note::Text(_, found, sources) => console.diagnostic(found, sources),
+        Note::NoLayout => {
+            console.warning("`--process`, `--join` and `--option` are only for a layout");
+        }
+        Note::Layout(path, problem) => {
             let message = format!("{}: {problem}", path.display());
             match problem.severity {
                 Severity::Error => console.error(&message),
                 Severity::Warning => console.warning(&message),
             }
         }
-    };
-    extract(&layout, rules, &options).inspect(|found| show(&found.warnings)).map_err(|problems| {
-        show(&problems);
-        Failure::reported(INVALID)
-    })
-}
-
-/// The rules of a process that Ohmic knows, or of a file.
-pub(crate) fn process_rules(how: &LayoutArgs, console: &mut Console) -> Result<Rules, Failure> {
-    let known = || Rules::built_in().map(|name| format!("`{name}`")).collect::<Vec<_>>().join(", ");
-    let Some(process) = how.process.as_deref() else {
-        let message = format!("a layout needs `--process`: {} or a file with its layers", known());
-        return Err(Failure::usage(message));
-    };
-    let text = match Rules::text_of(&process.to_lowercase()) {
-        Some(text) => text.to_owned(),
-        None if Path::new(process).exists() => {
-            let path = Path::new(process);
-            decode(std::fs::read(path).map_err(|error| unreadable(path, &error))?)
-        }
-        None => {
-            let message = format!("`{process}` is no file and none of {}", known());
-            return Err(Failure::usage(message));
-        }
-    };
-    Rules::read(SourceId(0), &text, &how.option).map_err(|problems| {
-        let sources = [SourceFile { path: process.into(), text: text.into() }];
-        problems.iter().for_each(|problem| console.diagnostic(problem, &sources));
-        Failure::reported(INVALID)
-    })
+    }
 }

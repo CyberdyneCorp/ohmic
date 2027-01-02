@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use ohmic_base::{CancelToken, Diagnostic, Severity};
+use ohmic_report::Json;
 use ohmic_results::read_raw;
 use ohmic_session::{BatchSettings, Loaded, Session, SourceFile, Variation, decode};
 
@@ -13,7 +14,6 @@ use crate::args::{CheckArgs, Common, Device, Language, RunArgs, SweepArgs};
 use crate::console::Console;
 use crate::digest::Stream;
 use crate::failure::{Failure, INVALID, SIMULATION, SUCCESS};
-use crate::json::Json;
 use crate::report::Report;
 use crate::script::{After, ScriptRun};
 use crate::{chip, device, output, points, script, startup, summary};
@@ -81,7 +81,7 @@ fn show(
             if json {
                 let summary = Json::object([
                     ("deck", Json::optional(Some(&deck))),
-                    ("diagnostics", summary::diagnostics(&diagnostics, &sources)),
+                    ("diagnostics", ohmic_report::diagnostics(&diagnostics, &sources)),
                     ("warnings", Json::List(Vec::new())),
                     ("status", summary::status(INVALID).into()),
                     ("points", Json::List(Vec::new())),

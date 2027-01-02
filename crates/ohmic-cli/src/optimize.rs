@@ -6,18 +6,18 @@ use std::path::{Path, PathBuf};
 
 use clap::Args;
 use ohmic_base::{CancelToken, Dialect};
+use ohmic_report::About;
+use ohmic_report::optimize::{json, scale};
 use ohmic_session::TEMPERATURE;
-use ohmic_session::optimize::{Ending, OptimizeSettings, Optimum, Scale, Variable};
+use ohmic_session::optimize::{Ending, OptimizeSettings, Optimum};
 use ohmic_session::verify::{Verification, with_unit};
 
 use crate::args::{Language, Messages, quoted};
 use crate::commands::{counted, stop_on_interrupt};
 use crate::console::Console;
 use crate::failure::{Failure, INTERRUPTED, MISSED, SIMULATION, SUCCESS};
-use crate::json::Json;
 use crate::text::exact;
 use crate::verify::{check_outputs, create, load, ready};
-use crate::verify_files::About;
 use crate::verify_text::{colored, failures, limits, missed, place, table};
 
 #[derive(Debug, Args)]
@@ -88,14 +88,14 @@ pub(crate) fn optimize(args: &OptimizeArgs, console: &mut Console) -> Result<u8,
     let optimum = search(args, &verification, console)?;
     for (mut file, kind) in files.into_iter().zip(kinds) {
         match kind {
-            Kind::Json => writeln!(file, "{}", json(&about, &verification, &optimum))?,
+            Kind::Json => writeln!(file, "{}", about.document(json(&verification, &optimum)))?,
             Kind::Statements => file.write_all(statements(&verification, &optimum).as_bytes())?,
         }
         file.flush()?;
     }
     let mut out = std::io::stdout();
     if args.json {
-        writeln!(out, "{}", json(&about, &verification, &optimum))?;
+        writeln!(out, "{}", about.document(json(&verification, &optimum)))?;
     } else {
         out.write_all(report(args, &netlist, &verification, &optimum).as_bytes())?;
     }
@@ -133,14 +133,6 @@ fn search(
         console.warning_once(&format!("{place}: "), &warning.to_string());
     }
     Ok(optimum)
-}
-
-fn scale(variable: &Variable) -> String {
-    match &variable.scale {
-        Scale::Linear => "linear".to_owned(),
-        Scale::Log => "log".to_owned(),
-        Scale::Series(series) => format!("E{}", series.per_decade),
-    }
 }
 
 /// Everything that `ohmic optimize` prints.
@@ -265,49 +257,4 @@ fn statements(verification: &Verification, optimum: &Optimum) -> String {
         let _ = writeln!(out, ".step {name} list {value}");
     }
     out
-}
-
-/// The object of `ohmic verify` for these values, and what the search did.
-fn json(about: &About<'_>, verification: &Verification, optimum: &Optimum) -> Json {
-    let variables =
-        verification.variables().iter().zip(&optimum.values).map(|(variable, value)| {
-            Json::object([
-                ("name", variable.name.as_str().into()),
-                ("value", Json::Number(*value)),
-                ("min", Json::Number(variable.low)),
-                ("max", Json::Number(variable.high)),
-                ("scale", scale(variable).as_str().into()),
-            ])
-        });
-    let objective = verification.objective().map_or(Json::Null, |objective| {
-        let (condition, value) = optimum.objective.unzip();
-        Json::object([
-            ("measurement", objective.measurement.as_str().into()),
-            ("goal", if objective.is_largest { "maximize" } else { "minimize" }.into()),
-            ("unit", objective.unit.as_str().into()),
-            ("value", value.map_or(Json::Null, Json::Number)),
-            ("condition", condition.map_or(Json::Null, |at| (at + 1).into())),
-        ])
-    });
-    let ending = match optimum.ending {
-        Ending::Met => "met",
-        Ending::Settled => "settled",
-        Ending::Exhausted => "exhausted",
-        Ending::Limit => "limit",
-        Ending::Interrupted => "interrupted",
-    };
-    let search = Json::object([
-        ("variables", Json::List(variables.collect())),
-        ("objective", objective),
-        ("ending", ending.into()),
-        ("tried", optimum.tried.into()),
-        ("simulations", optimum.simulations.into()),
-    ]);
-    match (about.json(verification, &optimum.report), search) {
-        (Json::Object(mut members), Json::Object(search)) => {
-            members.extend(search);
-            Json::Object(members)
-        }
-        (report, _) => report,
-    }
 }

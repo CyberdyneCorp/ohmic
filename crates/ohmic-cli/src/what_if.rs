@@ -5,15 +5,14 @@ use std::path::{Path, PathBuf};
 
 use clap::Args;
 use ohmic_base::{CancelToken, SimResult};
+use ohmic_report::{About, Json};
 use ohmic_session::verify::{Messages as Found, Verification};
 
 use crate::args::{Language, Messages, parse_override};
 use crate::commands::stop_on_interrupt;
 use crate::console::{Console, ProgressLine};
 use crate::failure::{Failure, INTERRUPTED, MISSED, SIMULATION, SUCCESS};
-use crate::json::Json;
 use crate::verify::{Out, check_outputs, create, load, ready};
-use crate::verify_files::About;
 
 #[derive(Debug, Args)]
 pub(crate) struct WhatIfArgs {
@@ -107,11 +106,7 @@ impl WhatIfArgs {
     ) -> Result<u8, Failure> {
         let Job { found, netlist, files, .. } = job;
         let about = About { specification: &self.specification, netlist: &netlist, found: &found };
-        let mut json = about.head();
-        if let Json::Object(members) = answer.json {
-            json.extend(members);
-        }
-        let json = Json::Object(json);
+        let json = about.document(answer.json);
         for (mut file, kind) in files {
             match kind {
                 Kind::Json => writeln!(file, "{json}")?,
@@ -153,15 +148,6 @@ pub(crate) fn watched<T>(
 /// The first word of a report without a miss. Half of the simulations prove nothing.
 pub(crate) const fn passed(interrupted: bool) -> &'static str {
     if interrupted { "UNDECIDED" } else { "pass" }
-}
-
-/// What a run gave in one word, for JSON.
-pub(crate) fn status(is_good: bool, interrupted: bool) -> Json {
-    match (interrupted, is_good) {
-        (true, _) => "interrupted".into(),
-        (_, true) => "pass".into(),
-        _ => "missed".into(),
-    }
 }
 
 /// Names in a list for people, but no more than `most`.

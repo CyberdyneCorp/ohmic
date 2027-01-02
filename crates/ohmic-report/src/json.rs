@@ -1,14 +1,19 @@
-//! The small part of JSON that summaries need.
+//! The small part of JSON that results need.
 
 use std::fmt;
 
 /// A JSON value.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) enum Json {
+pub enum Json {
+    /// Nothing.
     Null,
+    /// True or false.
     Bool(bool),
+    /// A number. One that is not finite is written as null.
     Number(f64),
+    /// A text.
     Text(String),
+    /// Several values.
     List(Vec<Json>),
     /// Members in the order written.
     Object(Vec<(String, Json)>),
@@ -16,12 +21,12 @@ pub(crate) enum Json {
 
 impl Json {
     /// An object with these members.
-    pub(crate) fn object<const N: usize>(members: [(&str, Self); N]) -> Self {
+    pub fn object<const N: usize>(members: [(&str, Self); N]) -> Self {
         Self::Object(members.into_iter().map(|(name, value)| (name.to_owned(), value)).collect())
     }
 
     /// Text, or null when there is none.
-    pub(crate) fn optional(text: Option<impl fmt::Display>) -> Self {
+    pub fn optional(text: Option<impl fmt::Display>) -> Self {
         text.map_or(Self::Null, |text| Self::Text(text.to_string()))
     }
 }
