@@ -225,6 +225,14 @@ fn limits_and_cancellation_stop_the_loading() {
     assert_eq!(codes("R1 a 0 1\nR2 a 0 1\nR3 a 0 1\nR4 a 0 1", &context), [code::CIRCUIT_LIMIT]);
     let nested = ".subckt s a\nR1 a 0 1\n.ends\nx1 a s\nx2 a s\nx3 a s";
     assert_eq!(codes(nested, &context), [code::CIRCUIT_LIMIT]);
+    // Each model is read inside the one that is derived from it.
+    let derived = |count: usize| {
+        let model = |i| format!(".model m{i} ako:m{} d(n=1)\n", i - 1);
+        let models: String = (1..count).map(model).collect();
+        format!(".model m0 d(is=1f)\n{models}D1 a 0 m{}\nR1 a 0 1", count - 1)
+    };
+    assert_eq!(codes(&derived(100), &context), [""; 0]);
+    assert_eq!(codes(&derived(101), &context), [code::CIRCUIT_LIMIT]);
     let filter = |degree| format!("E1 a 0 laplace {{1}} = {{1/(1+s)^{degree}}}\nR1 a 0 1");
     assert_eq!(codes(&filter(1), &context), [""; 0]);
     assert_eq!(codes(&filter(3), &context), [code::CIRCUIT_LIMIT]);

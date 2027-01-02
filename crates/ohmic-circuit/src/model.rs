@@ -17,6 +17,9 @@ use crate::vendor_model::CardDefaults;
 /// Parameters that only some models have a use for. They are numbers.
 const USED_BY_SOME: [&str; 3] = ["rth0", "cth0", "vds"];
 
+/// How many models may be derived from each other with `ako:`, one from the next.
+const MAX_DERIVED: usize = 100;
+
 /// Model types and the names they have in other simulators.
 const KINDS: [(&str, &str); 49] = [
     ("d", "d"),
@@ -178,6 +181,11 @@ impl Scopes {
         if self.open_models.contains(&entry) {
             let message = format!("the model `{name}` is derived from itself");
             self.error(code::UNKNOWN_MODEL, message, command.name.span);
+            return None;
+        }
+        if self.open_models.len() == MAX_DERIVED {
+            let message = format!("more than {MAX_DERIVED} models are derived from each other");
+            self.error(code::CIRCUIT_LIMIT, message, command.name.span);
             return None;
         }
         self.open_models.push(entry);
