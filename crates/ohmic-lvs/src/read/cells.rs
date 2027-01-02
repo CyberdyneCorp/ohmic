@@ -146,16 +146,17 @@ impl Cells {
 }
 
 /// Reads one side with its cells. Nothing if there is any error, which [`super::read`] tells, or if
-/// more than `room` devices and calls have to be read.
+/// more than `room` devices and calls have to be read, of which it takes what it needs.
 pub(crate) fn read_cells(
     netlist: Netlist<'_>,
     side: Side,
     rules: &Rules,
-    room: usize,
+    room: &mut usize,
 ) -> Option<(Sheet, Vec<Cell>)> {
-    let cells = Cells { room, ..Cells::default() };
+    let cells = Cells { room: *room, ..Cells::default() };
     let (circuit, cells) = read_with(netlist, side, rules, Some(cells)).ok()?;
-    let Cells { found, calls, inside, .. } = cells?;
+    let Cells { room: left, found, calls, inside, .. } = cells?;
+    *room = left;
     let devices = circuit.devices.len() + inside;
     Some((Sheet { circuit, calls, devices }, found))
 }

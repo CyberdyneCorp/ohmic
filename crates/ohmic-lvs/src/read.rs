@@ -583,6 +583,12 @@ impl Reader<'_> {
                 return self.device(frame, element, found);
             }
         };
+        if self.rules.permutes(&common) {
+            let message =
+                format!("`.permute` has no effect on `{common}`, whose inside is compared");
+            let help = format!("add `.device {common} kind=cell` to compare only its pins");
+            return Err(Diagnostic::error(code::BAD_RULE, message, name.span).with_help(help));
+        }
         if depth >= MAX_DEPTH {
             let message = format!("instances nest more than {MAX_DEPTH} levels deep");
             return fail(code::TOO_LARGE, message, element.span);

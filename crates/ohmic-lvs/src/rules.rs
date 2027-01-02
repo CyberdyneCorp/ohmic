@@ -204,6 +204,11 @@ impl Rules {
         Some(traits)
     }
 
+    /// Whether `.permute` names pins of this device.
+    pub(crate) fn permutes(&self, name: &str) -> bool {
+        self.permuted.iter().any(|rule| fits(&rule.name, name))
+    }
+
     /// What the schematic calls a device or cell of one side.
     pub(crate) fn common_name<'a>(&'a self, side: Side, name: &'a str) -> &'a str {
         let renamed = |(own, _): &&(String, String)| side == Side::Layout && own == name;

@@ -21,8 +21,9 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
-use crate::circuit::{Circuit, Class, Device, Net};
+use crate::circuit::{Circuit, Class, Device, Net, Size};
 use crate::compare::{Counted, Pins, classes, note_sizes, pin_name, strictly};
+use crate::graph::EXACT;
 use crate::kind::Kind;
 use crate::read::{Call, Cell, Sheet, read_cells};
 use crate::reduce::{in_parallel, joins, reduce};
@@ -30,6 +31,9 @@ use crate::report::{RepeatedCell, Report, Verdict};
 use crate::rules::{Rules, Traits};
 use crate::search::STRICT;
 use crate::{Netlist, Side};
+
+/// How many pairs of cells can be looked at in the time for one device.
+const PAIRS: usize = 64;
 
 /// A cell that has a partner on the other side.
 struct Closed {
@@ -77,6 +81,8 @@ struct Ready {
     /// Its net and its label, sorted by label. Equal labels are the same pin.
     pins: Vec<(usize, String)>,
     closed: Closed,
+    /// From [`sums`], to tell cells apart without a comparison.
+    sizes: BTreeMap<(usize, String), f64>,
 }
 
 /// Both circuits with their cells.
@@ -99,8 +105,11 @@ pub(crate) fn compare(
     rules: &Rules,
     room: usize,
 ) -> Option<(Report, Vec<RepeatedCell>)> {
-    let (mut layout, mut drawn) = read_cells(netlists[0], Side::Layout, rules, room)?;
-    let (mut schematic, meant) = read_cells(netlists[1], Side::Schematic, rules, room)?;
+    // Half of it is for reading. More is only needed where calls with other parameters make so many
+    // cells that nothing is saved.
+    let mut reading = room / 2;
+    let (mut layout, mut drawn) = read_cells(netlists[0], Side::Layout, rules, &mut reading)?;
+    let (mut schematic, meant) = read_cells(netlists[1], Side::Schematic, rules, &mut reading)?;
     let places = Circuit::align(&mut layout.circuit, &mut schematic.circuit).ok()?;
     drawn.iter_mut().for_each(|cell| cell.sheet.circuit.renumber(&places));
     let classes = std::mem::take(&mut layout.circuit.classes);
@@ -168,8 +177,9 @@ impl Design {
         let mut partners: Vec<Vec<usize>> = Vec::new();
         for (_, own) in &ready[0] {
             let mut fits = Vec::new();
+            self.look_at(ready[1].len().div_ceil(PAIRS))?;
             for (at, (_, other)) in ready[1].iter().enumerate() {
-                if is_like(own, other) {
+                if self.is_like(own, other) {
                     self.look_at(own.circuit.devices.len())?;
                     if is_same(own, other) {
                         fits.push(at);
@@ -195,6 +205,20 @@ impl Design {
             }
         }
         Some(())
+    }
+
+    /// Whether a comparison is worth it: the same pins, as many devices of each class, and sizes
+    /// whose sums are as close as those of cells that match.
+    fn is_like(&self, own: &Ready, other: &Ready) -> bool {
+        let is_near = |((key, a), (other_key, b)): ((&(usize, String), &f64), (&_, &f64))| {
+            // Each size is off by this share of the larger one at most, so the sums are, too.
+            let tolerance = self.classes[key.0].traits.tolerance(&key.1).max(EXACT);
+            key == other_key && (a - b).abs() <= tolerance * a.max(*b)
+        };
+        own.pins.iter().map(|pin| &pin.1).eq(other.pins.iter().map(|pin| &pin.1))
+            && own.closed.inside.devices == other.closed.inside.devices
+            && own.sizes.len() == other.sizes.len()
+            && own.sizes.iter().zip(&other.sizes).all(is_near)
     }
 
     fn look_at(&mut self, devices: usize) -> Option<()> {
@@ -279,6 +303,7 @@ impl Design {
         let nets: HashSet<usize> = nets.copied().filter(|&net| pins[net].is_none()).collect();
         inside.nets += nets.len();
         Some(Ready {
+            sizes: sums(&view.circuit.devices),
             circuit: view.circuit,
             pins: used
                 .iter()
@@ -458,11 +483,17 @@ const fn nameless() -> Net {
     Net { name: String::new(), is_port: false, is_global: false }
 }
 
-/// Whether a comparison is worth it: as many pins and devices of each class.
-fn is_like(own: &Ready, other: &Ready) -> bool {
-    let labels = |ready: &Ready| ready.pins.iter().map(|(_, label)| label.clone()).collect();
-    let [ours, theirs]: [Vec<String>; 2] = [own, other].map(labels);
-    ours == theirs && own.closed.inside.devices == other.closed.inside.devices
+/// The sum of each size that is a number, by class and name.
+fn sums(devices: &[Device]) -> BTreeMap<(usize, String), f64> {
+    let mut sums = BTreeMap::new();
+    for device in devices {
+        for (name, size) in &device.sizes {
+            if let Size::Number(value) = size {
+                *sums.entry((device.class, name.clone())).or_default() += value.abs();
+            }
+        }
+    }
+    sums
 }
 
 /// Whether two cells match with all their pins and sizes.

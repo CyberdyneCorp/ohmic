@@ -120,6 +120,17 @@ fn rules_that_do_not_fit_are_refused() {
 }
 
 #[test]
+fn a_rule_for_a_cell_that_is_compared_by_its_inside_is_refused() {
+    let gate = ".subckt blk a b y\nM1 y a b b nch w=1u l=1u\n.ends\n";
+    let [own, other] =
+        ["a b y", "b a y"].map(|nets| gate.to_owned() + &cell("a b y", &format!("X1 {nets} blk")));
+    let rule = ".permute blk a b";
+    let Err(Refusal::Netlist(_, found)) = try_run(&own, &other, rule) else { panic!("no error") };
+    assert!(found[0].message.contains("`.permute` has no effect on `blk`"), "{found:?}");
+    assert_eq!(verdict(&own, &other, &with(rule)), Match);
+}
+
+#[test]
 fn a_wrong_pin_outside_of_the_group_is_named() {
     let gates = |last: &str| {
         let body = "X1 a b n1 blk\nX2 n1 c n2 blk\nX3 n2 d n3 blk\nX4 n3 a y blk\nX5 c d y blk";

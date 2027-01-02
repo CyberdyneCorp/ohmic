@@ -371,3 +371,18 @@ fn a_ring_has_one_value_in_whatever_order_it_is_joined() {
     let other = drawn.replace("8k", "9k");
     differ(&(other + &calls), &(cells.to_owned() + &calls), "");
 }
+
+#[test]
+fn many_cells_with_other_parameters_are_told_apart_by_their_sizes() {
+    // 200 cells on each side. With a comparison of each pair this would take 200 * 200 * 8 devices.
+    let link = |at: usize| format!("M{at} k{} k{at} v v nch w={{w*{at}}} l=1\n", at + 1);
+    let chain: String = (1..9).map(link).collect();
+    let cell = format!(".subckt c k1 k9 v w=1\n{chain}.ends\n");
+    let call =
+        |at: usize| format!("X{at} n{at} n{} v c w={}\n", at + 1, 1.05_f64.powi(at as i32 % 200));
+    let circuit = cell + &top("n0 v", &(0..2000).map(call).collect::<String>());
+    let parsed = [parsed(&circuit), parsed(&circuit)];
+    let netlists = [0, 1].map(|side: usize| Netlist { parsed: &parsed[side], cell: Some("top") });
+    let (report, cells) = compare_cells(netlists, &Rules::default()).unwrap();
+    assert_eq!((report.verdict, cells[0].calls), (Verdict::Match, [2000, 2000]));
+}

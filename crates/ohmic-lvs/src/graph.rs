@@ -68,7 +68,7 @@ impl<'c> Graph<'c> {
 }
 
 /// The least tolerance: rounding must not decide where a rule asks for equal sizes.
-const EXACT: f64 = 1e-9;
+pub(crate) const EXACT: f64 = 1e-9;
 
 /// Whether two sizes are the same within a share of the larger one.
 fn is_close(own: &Size, other: &Size, tolerance: f64) -> bool {
