@@ -133,12 +133,15 @@ fn doubt(found: &Use, net: Node, names: &HashMap<Node, (String, usize)>, kind: D
 }
 
 /// Second names on a sheet that also name another net: that of a sheet's pin there, or a global one.
+/// The name that a net on one sheet only has in the end is no trouble.
 fn elsewhere(sets: &mut Sets, uses: &[Use], names: &HashMap<Node, (String, usize)>) -> Vec<Doubt> {
     let mut texts: HashMap<(usize, Node), HashSet<&str>> = HashMap::new();
     let mut pins: HashMap<(usize, &str), Vec<Node>> = HashMap::new();
     let mut globals: HashMap<&str, Node> = HashMap::new();
+    let mut sheets: HashMap<Node, BTreeSet<usize>> = HashMap::new();
     for one in uses {
         let net = sets.root(one.node);
+        sheets.entry(net).or_default().insert(one.sheet);
         if one.strength == Strength::SheetPin {
             pins.entry((one.sheet, &one.text)).or_default().push(net);
             continue;
@@ -153,7 +156,8 @@ fn elsewhere(sets: &mut Sets, uses: &[Use], names: &HashMap<Node, (String, usize
     let mut found = Vec::new();
     for one in uses.iter().filter(|one| one.strength != Strength::SheetPin) {
         let (net, text) = (sets.root(one.node), one.text.as_str());
-        if texts[&(one.sheet, net)].len() < 2 {
+        let is_first = names.get(&net).is_some_and(|(name, _)| is_name(text, name));
+        if is_first && sheets[&net].len() == 1 || texts[&(one.sheet, net)].len() < 2 {
             continue;
         }
         let is_other = |other: &Node| *other != net;

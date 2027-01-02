@@ -374,7 +374,9 @@ documents of its file formats and its programs are enough.
    for each kind of model of the symbol editor were [exported and compared](guide/schematics.md#how-it-was-compared) with ngspice 47.
 2. Done: `ohmic run board.kicad_sch` reads the schematic itself, with its sheets, the simulation fields of its symbols, and the analyses in its texts and in the workbook. Messages name
    the symbol and the sheet. What cannot be simulated is an error or a warning. The page in the browser opens such files, too. `tools/compare_kicad.py` checks the netlists against
-   those of KiCad and is to be repeated with KiCad 10. Open: libraries inside the drawing.
+   those of KiCad and is to be repeated with KiCad 10. Open: libraries inside the drawing, and the warning `W1504` for nets with two names, which also comes
+   where KiCad connects them as they are drawn. Of 5500 drawings of two to four sheets with few names at random, KiCad connects 1124 in another way, each with the warning; 2933 others have it
+   too. Rules for fewer warnings that we tried were wrong for some of these drawings. It takes the order in which KiCad follows the names, which its documents do not give.
 3. Results at the place where the board is drawn. Studied, not built:
    - Plugins of KiCad 9 and 10 speak to the running program through its [IPC interface](https://dev-docs.kicad.org/en/apis-and-binding/ipc-api/for-addon-developers/), which has only the board editor there. The documents promise the
      schematic editor for KiCad 11. A plugin is a Python package or any program with a `plugin.json`, so `ohmic` could be one.
