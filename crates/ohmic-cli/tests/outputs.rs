@@ -135,6 +135,14 @@ fn a_script_keeps_what_was_read_but_may_write_its_own_files_again() {
     std::fs::write(folder.join("a.cir"), netlist(script)).unwrap();
     let (code, messages) = ohmic(&folder, &["run", "a.cir"]);
     assert!(code == 1 && messages.contains("would destroy"), "{messages}");
+    // Results of an earlier run are read, too, but those of this script are its own.
+    let script = "op\nwrite a.raw\nload a.raw\nwrite a.raw";
+    std::fs::write(folder.join("a.cir"), netlist(script)).unwrap();
+    let (code, messages) = ohmic(&folder, &["run", "a.cir"]);
+    assert_eq!(code, 0, "{messages}");
+    std::fs::write(folder.join("a.cir"), netlist("op\nload a.raw\necho x > a.raw")).unwrap();
+    let (code, messages) = ohmic(&folder, &["run", "a.cir"]);
+    assert!(code == 1 && messages.contains("would destroy"), "{messages}");
     let script = "foreach r 1 2\necho title > own.cir\necho R1 a 0 $r >> own.cir\n\
                   echo V1 a 0 1 >> own.cir\nsource own.cir\nop\nend";
     std::fs::write(folder.join("a.cir"), netlist(script)).unwrap();

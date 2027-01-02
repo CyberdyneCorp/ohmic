@@ -155,7 +155,7 @@ If several outputs switch at once, each gets the same share.
 It fails if a value differs by more, if a value or table of the reference is missing or has no point in common with the new one, or if a function is another one.
 Points of the reference that are outside of the new table are counted in the line of the table, and nothing else. Cells that only the reference has are just counted.
 These are left out without a failure: a leakage for a state that the new file does not have, because files name states in different ways; and `max_transition`, if the new file has none for the pin.
-One file can store the inverse of what the other one stores, which is no difference if the outputs fit to it: `next_state` or `data_in` tells. If a file has neither of them, or the two store something else altogether, the outputs `Q` and `QN` need only
+One file can store the inverse of what the other one stores, which is no difference if the outputs fit to it: `next_state` or `data_in` tells. If a file has neither of them, or the two store something else altogether, or the bit only toggles, the outputs `Q` and `QN` need only
 fit to each other. What the cells store is not compared itself.
 Pins in a `bus` or `bundle` count as missing.
 Both edges of `internal_power` are compared one by one and as a sum, which does not depend on how the energy of the load is split.

@@ -175,7 +175,9 @@ impl Simulator for NetlistSimulator {
     }
 
     fn protect(&mut self, file: &Path) {
-        self.files.push(file.to_owned());
+        if !self.files.iter().any(|known| known == file) {
+            self.files.push(file.to_owned());
+        }
     }
 
     fn listing(&self) -> Vec<String> {

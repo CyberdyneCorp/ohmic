@@ -245,6 +245,7 @@ impl Interpreter<'_> {
         let file = file.map_err(|error| format!("cannot read `{name}`: {error}"))?;
         let plots = read_raw(BufReader::new(file))
             .map_err(|error| format!("`{name}` is not a readable raw file: {error}"))?;
+        self.simulator.protect(&self.path(name));
         for raw in plots {
             let mut plot = Plot::from_table(raw.table);
             if let Some(date) = raw.date {
@@ -315,7 +316,9 @@ impl Interpreter<'_> {
         // What follows is not the rest of a plot that is here.
         self.waiting = None;
         self.prepare_currents();
-        self.simulator.read_snapshot(&mut file).map_err(|error| format!("`{name}`: {error}"))
+        self.simulator.read_snapshot(&mut file).map_err(|error| format!("`{name}`: {error}"))?;
+        self.simulator.protect(&self.path(name));
+        Ok(())
     }
 
     /// The place of a file for `source`: where its name says, or else in a folder of
