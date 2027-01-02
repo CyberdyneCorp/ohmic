@@ -438,6 +438,21 @@ fn whole(library: &Library) -> Vec<Flat> {
     found
 }
 
+/// Whether resistors make a ring. What is joined first in it decides its value, in parallel or in
+/// series, so drawing one of them as strips can change the circuit.
+fn has_ring(library: &Library) -> bool {
+    let ports = &library[library.len() - 1].ports;
+    let mut devices = whole(library);
+    while let Some((a, b, one)) = pair(&devices, ports) {
+        if one.0 == Sort::Resistor && devices[a].1 == devices[b].1 {
+            return true;
+        }
+        devices.remove(b);
+        devices[a] = one;
+    }
+    devices.iter().any(|one| one.0 == Sort::Resistor && one.1[0] == one.1[1])
+}
+
 /// Joins two devices at a time until there are none to join.
 fn joined(mut devices: Vec<Flat>, ports: &[String]) -> Vec<Flat> {
     while let Some((a, b, one)) = pair(&devices, ports) {
@@ -542,6 +557,8 @@ struct Seen {
     wrong: usize,
     harmless: usize,
     undecided: usize,
+    /// Circuits whose right answer is not known here. Both comparisons must still agree.
+    open: usize,
 }
 
 #[test]
@@ -596,17 +613,14 @@ fn check(case: u64, rules: &Rules, seen: &mut Seen) {
     let is_match = flat.verdict == Verdict::Match;
     seen.matches += usize::from(is_match);
     seen.undecided += usize::from(flat.verdict == Verdict::Undecided);
-    if is_shaken {
-        return;
-    }
-    if colours(&layout) == colours(&schematic) {
+    let is_same = colours(&layout) == colours(&schematic);
+    if is_shaken || has_ring(&schematic) || is_same && has_ring(&layout) {
+        seen.open += 1;
+    } else if is_same {
         seen.harmless += usize::from(is_spoiled);
         assert!(is_match, "{}", show());
     } else {
         seen.wrong += 1;
-        // Strips of a resistor with both ends at one net are a ring, whose value is another one.
-        let is_ring = |one: &Flat| one.0 == Sort::Resistor && one.1[0] == one.1[1];
-        let has_ring = whole(&schematic).iter().any(is_ring);
-        assert!((is_spoiled || has_ring) && !is_match, "{}", show());
+        assert!(is_spoiled && !is_match, "{}", show());
     }
 }
