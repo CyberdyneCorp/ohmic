@@ -2,6 +2,7 @@ package ohmic
 
 import (
 	"context"
+	"errors"
 	"math"
 	"testing"
 )
@@ -70,7 +71,15 @@ func TestContextsOfALiveAnalysis(t *testing.T) {
 
 	ctx, cancel = context.WithCancel(t.Context())
 	stopped := make(chan error)
-	go func() { stopped <- live.GoOn(ctx, 10) }()
+	go func() {
+		for {
+			// The loop below can be the first one, and then this one has to wait.
+			if err := live.GoOn(ctx, 10); !errors.Is(err, ErrBusy) {
+				stopped <- err
+				return
+			}
+		}
+	}()
 	// Only one goroutine can use it.
 	for {
 		if _, err := live.Time(); err != nil {
