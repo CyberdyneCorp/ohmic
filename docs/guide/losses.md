@@ -132,7 +132,8 @@ If a device fails, `ohmic run` ends with the [exit code](command-line.md#exit-co
 
 `.soa` is for diodes, bipolar transistors, MOSFETs and power MOSFETs. It compares the current of the channel, the collector or the diode with the curve at the voltage between drain and source, collector and emitter, or
 anode and cathode, in both directions but for the diode, whose curve is for the forward direction.
-The body diode of a power MOSFET is not judged by it, nor by `id_max`: limit its heat with `pd_max`.
+The current of a MOSFET includes that of its body diode, for `id_max` of a power MOSFET, too. If the data sheet limits the diode apart, write `idr_max` for the current from the source to the drain;
+`id_max` is then for the other direction only. The curve is still that of the transistor, so for pulses in the diode limit the heat with `pd_max`.
 
 - **Points.** Read the corners of a curve from the data sheet, with rising voltages. Between them the curve is straight on logarithmic scales, as it is printed. Below the first voltage the first current holds. The last voltage is the
   highest that is allowed, for any current.

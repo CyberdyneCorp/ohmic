@@ -61,6 +61,7 @@ These are errors that name the statement, unless noted.
 | `.option autostop` with a window such as `max v(a) from=1u to=3u`, or with `rise=last` | Goes on to the stop time for the window, and stops at the first event for `last` | Stops after the window, and goes on to the stop time for `last` |
 | `.option autostop` without `.meas` | Stops after two points | Has no effect |
 | `pd_max` of a power MOSFET with `.option warn=1` | Shows twice the power: 61.2 W at 25 V and 1.22 A, also without capacitances | 30.6 W, which is the voltage times the current |
+| `id_max` and `idr_max` of a power MOSFET with `.option warn=1` | `id_max` is for the channel without the body diode, in both directions. `idr_max` is for the current in the forward direction, too | `id_max` is for the whole current of the drain. With `idr_max` each counts in its own direction |
 | `.option warn=1` with parallel diodes, or `rth0` in a diode | Compares the current of all diodes with the rating of one; the power is shown as `inf` | Each diode has its share, and the power is a number |
 | `.probe p(x1)` of a subcircuit some of whose current goes to ground inside | Measures the voltages from their mean, which is wrong when the currents do not add up to zero | Measures them from ground |
 | `altermod dm file = name` | Leaves the first parameter of the card out | Takes all |

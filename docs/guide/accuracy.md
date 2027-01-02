@@ -47,7 +47,7 @@ ngspice. Each excess is a warning with the device, the value, the rating and the
 | `d` | `bv_max`, `fv_max` forward, `id_max`, `pd_max`, and `te_max` in degrees Celsius with `thermal` |
 | `npn`, `pnp` | `vbe_max`, `vbc_max`, `vce_max`, `vcs_max`, `ic_max`, `ib_max`, `pd_max`. VBIC also has `bvbe`, `bvbc`, `bvce` and `bvsub`; HICUM only voltages |
 | `nmos`, `pmos` | `vgs_max`, `vgd_max`, `vgb_max`, `vds_max`, `vbs_max`, `vbd_max` |
-| `vdmos` | `vgs_max`, `vgd_max`, `vds_max`, `id_max`, `pd_max`, `te_max` with `thermal`, and `vgsr_max` and `vgdr_max` for the reverse direction |
+| `vdmos` | `vgs_max`, `vgd_max`, `vds_max`, `id_max`, `pd_max`, `te_max` with `thermal`, and `vgsr_max`, `vgdr_max` and `idr_max` for the reverse direction. `id_max` counts the body diode |
 
 - Voltages are those between the terminals, and count in both directions.
 - Of `m` devices in parallel, each has its share of current and power.
