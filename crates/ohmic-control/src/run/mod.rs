@@ -449,6 +449,11 @@ impl<'a> Interpreter<'a> {
 
     fn execute(&mut self, line: &Line) -> Flow {
         let keyword = line.keyword().to_owned();
+        if matches!(&keyword[..], "osdi" | "pre_osdi") {
+            // The circuit got its models when it was read. Those loaded from now on can use these.
+            self.simulator.add_models(line).iter().for_each(|warning| self.warn(warning));
+            return Flow::Next;
+        }
         let (text, errors) = self.fill(line.arguments());
         for error in &errors {
             self.fail(line, error);
@@ -539,12 +544,6 @@ impl<'a> Interpreter<'a> {
                 "`{keyword}` is not drawn here; `ohmic tui` shows the waveforms of a netlist"
             ));
             return Some(Ok(()));
-        }
-        if matches!(keyword, "osdi" | "pre_osdi") {
-            return Some(Err(format!(
-                "`{keyword}` loads compiled code, which Ohmic does not run; give the Verilog-A \
-                 source of the model with `.hdl \"file.va\"` in the netlist"
-            )));
         }
         let known = UNSUPPORTED.contains(&keyword);
         known.then(|| Err(format!("the command `{keyword}` of ngspice is not supported")))

@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use ohmic_base::CancelToken;
 use ohmic_results::Table;
+use ohmic_session::LoadContext;
 use termite::immediate::{ImmediateEvent, ImmediateTerminal};
 use termite::{ColorPolicy, Error, InputModes, NoColorPreference, SessionOptions, Theme};
 
@@ -26,24 +27,35 @@ const IDLE: Duration = Duration::from_millis(500);
 const NEWS_PER_FRAME: usize = 64;
 
 /// A netlist to open in the interface.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub struct Document {
     path: Option<PathBuf>,
     /// The text of the file, unless there is no file yet.
     text: Option<String>,
+    context: LoadContext,
 }
 
 impl Document {
     /// Reads the file at `path`. A file that does not exist, or no path at
     /// all, gives a new netlist. Nothing is written until the user saves.
     pub fn open(path: Option<&Path>) -> std::io::Result<Self> {
-        let Some(path) = path else { return Ok(Self { path: None, text: None }) };
+        let Some(path) = path else { return Ok(Self::new(None, None)) };
         let text = match std::fs::read_to_string(path) {
             Ok(text) => Some(text),
             Err(error) if error.kind() == ErrorKind::NotFound && has_folder(path) => None,
             Err(error) => return Err(error),
         };
-        Ok(Self { path: Some(path.to_owned()), text })
+        Ok(Self::new(Some(path.to_owned()), text))
+    }
+
+    fn new(path: Option<PathBuf>, text: Option<String>) -> Self {
+        Self { path, text, context: LoadContext::default() }
+    }
+
+    /// The same document, read in these surroundings whenever it is simulated.
+    #[must_use]
+    pub fn with_context(self, context: LoadContext) -> Self {
+        Self { context, ..self }
     }
 }
 
@@ -89,15 +101,16 @@ fn terminal_appearance() -> Appearance {
 }
 
 /// Makes what simulates a text as the netlist of a file.
-type Prepare = fn(PathBuf, String) -> Arc<dyn Simulator>;
+type Prepare = fn(PathBuf, String, LoadContext) -> Arc<dyn Simulator>;
 
-fn simulate_netlist(path: PathBuf, text: String) -> Arc<dyn Simulator> {
-    Arc::new(Netlist { path, text })
+fn simulate_netlist(path: PathBuf, text: String, context: LoadContext) -> Arc<dyn Simulator> {
+    Arc::new(Netlist { path, text, context })
 }
 
 /// The simulation side of a workbench that has a netlist.
 struct Engine {
     prepare: Prepare,
+    context: LoadContext,
     runner: Runner,
     /// Files that the last run included.
     includes: Vec<PathBuf>,
@@ -137,14 +150,14 @@ impl Workbench {
         let wake: Wake = Arc::new(move || {
             waker.wake();
         });
-        let exists = document.text.is_some();
+        let (exists, context) = (document.text.is_some(), document.context);
         let mut app =
             App::from_netlist(document.path, document.text).with_appearance(terminal_appearance());
         if exists {
             app.apply(Action::Rerun);
         }
         let (includes, watch) = (Vec::new(), CancelToken::default());
-        let mut engine = Engine { prepare, runner: Runner::new(wake), includes, watch };
+        let mut engine = Engine { prepare, context, runner: Runner::new(wake), includes, watch };
         engine.watch(&app)?;
         let mut bench = Self { app, engine: Some(engine) };
         bench.carry_out(terminal)?;
@@ -231,7 +244,11 @@ impl Workbench {
                         // A netlist without a name includes files from the
                         // folder in which the program was started.
                         let path = buffer.path.clone().unwrap_or_else(|| "untitled.cir".into());
-                        let simulator = (engine.prepare)(path, buffer.text().to_owned());
+                        let simulator = (engine.prepare)(
+                            path,
+                            buffer.text().to_owned(),
+                            engine.context.clone(),
+                        );
                         engine.runner.start(simulator).map_err(Error::Io)?;
                     }
                     (Effect::Stop, Some(engine)) => engine.runner.stop(),
