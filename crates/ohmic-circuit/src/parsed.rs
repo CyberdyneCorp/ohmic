@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use ohmic_base::{Diagnostic, Dialect};
-use ohmic_syntax::{Tree, parse_blocks};
+use ohmic_syntax::{Node, Tree, parse_blocks};
 
 use crate::report::Reports;
 use crate::source::{self, Sources};
@@ -49,8 +49,22 @@ impl Parsed {
         changes: &Changes,
         context: &LoadContext,
     ) -> Self {
+        Self::read_with_libraries(path, text, &[], changes, context)
+    }
+
+    /// The same with files that have subcircuits for it, as if it ended with an `.include` of each. Elements
+    /// outside of the subcircuits of these files do not count, and are a warning.
+    #[must_use]
+    pub fn read_with_libraries(
+        path: PathBuf,
+        text: impl Into<Arc<str>>,
+        libraries: &[SourceFile],
+        changes: &Changes,
+        context: &LoadContext,
+    ) -> Self {
         let mut reports = Reports::default();
-        let mut sources = source::read(path, text.into(), &changes.sections, context, &mut reports);
+        let (text, sections) = (text.into(), &changes.sections);
+        let mut sources = source::read(path, text, libraries, sections, context, &mut reports);
         if !context.statements.is_empty() {
             sources.append("<added>", &context.statements, &mut reports);
         }
@@ -77,6 +91,16 @@ impl Parsed {
     #[must_use]
     pub fn files(&self) -> &[SourceFile] {
         &self.sources.files
+    }
+
+    /// Adds statements that were made from a text in another language. `main` is the text that the
+    /// netlist stands for, and `files` come behind all others: these statements refer to them.
+    pub fn translate(&mut self, main: Arc<str>, files: Vec<SourceFile>, nodes: Vec<Node>) {
+        if let Some(first) = self.sources.files.first_mut() {
+            first.text = main;
+        }
+        self.sources.files.extend(files);
+        self.tree.nodes.extend(nodes);
     }
 
     /// The program that the netlist was written for.

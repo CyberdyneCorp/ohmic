@@ -27,7 +27,7 @@
 //! Mn y a vss vss nch w=2u l=0.15u
 //! Mp y a vdd vdd pch w=4u l=0.15u
 //! .ends");
-//! let netlists = [&layout, &schematic].map(|parsed| Netlist { parsed, cell: None });
+//! let netlists = [&layout, &schematic].map(|parsed| Netlist::new(parsed, None));
 //! let report = compare(netlists, &Rules::default()).unwrap();
 //! assert_eq!(report.verdict, Verdict::Match);
 //! ```
@@ -51,6 +51,7 @@ mod report;
 mod rules;
 mod saving;
 mod search;
+mod verilog;
 
 use ohmic_base::Diagnostic;
 
@@ -62,6 +63,7 @@ pub use report::{
     WrongNet, WrongPin,
 };
 pub use rules::Rules;
+pub use verilog::{Drawn, Mistakes, Origin, is_verilog, read_verilog};
 
 /// The two netlists of a comparison.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -83,12 +85,29 @@ impl std::fmt::Display for Side {
 
 /// A netlist, and what to compare of it.
 #[derive(Clone, Copy)]
+#[non_exhaustive]
 pub struct Netlist<'a> {
     /// The statements.
     pub parsed: &'a Parsed,
     /// The subcircuit to compare. Without a name it is the main circuit, or if that is empty
     /// the only subcircuit that no other one uses.
     pub cell: Option<&'a str>,
+    /// What the netlist itself cannot say, if it was made from something else.
+    pub origin: Option<&'a Origin>,
+}
+
+impl<'a> Netlist<'a> {
+    /// A netlist with the name of the subcircuit to compare.
+    #[must_use]
+    pub const fn new(parsed: &'a Parsed, cell: Option<&'a str>) -> Self {
+        Self { parsed, cell, origin: None }
+    }
+
+    /// Adds what [`read_verilog`] says about the netlist.
+    #[must_use]
+    pub const fn with_origin(self, origin: &'a Origin) -> Self {
+        Self { origin: Some(origin), ..self }
+    }
 }
 
 /// Why two netlists cannot be compared.
@@ -126,5 +145,25 @@ pub fn compare_flat(netlists: [Netlist<'_>; 2], rules: &Rules) -> Result<Report,
     let mut layout = read(layout, Side::Layout)?;
     let mut schematic = read(schematic, Side::Schematic)?;
     circuit::Circuit::align(&mut layout, &mut schematic).map_err(Refusal::Devices)?;
-    Ok(compare::compare([layout, schematic]))
+    Ok(with_gaps(compare::compare([layout, schematic]), netlists))
+}
+
+/// Adds what the verdict does not cover.
+fn with_gaps(mut report: Report, netlists: [Netlist<'_>; 2]) -> Report {
+    let mut gaps = Vec::new();
+    for class in &report.classes {
+        if class.kind == Kind::Cell && class.drawn != [0, 0] {
+            gaps.push(format!("the inside of `{}`", class.name));
+        }
+        if class.left_out != [0, 0] {
+            gaps.push(format!("`{}`, which a rule leaves out", class.name));
+        }
+    }
+    let origins = netlists.iter().filter_map(|netlist| netlist.origin);
+    gaps.extend(origins.flat_map(|origin| origin.guesses.iter().cloned()));
+    if report.named == 0 {
+        gaps.push("the names of the pins".to_owned());
+    }
+    report.not_checked = gaps;
+    report
 }

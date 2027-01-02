@@ -282,6 +282,10 @@ pub struct OhmicLayoutOptions {
     pub stop: *const OhmicStop,
     /// Whether to compare every device of the whole circuit.
     pub flat: i32,
+    /// Files with the cells that the schematic uses.
+    pub libraries: *const *const c_char,
+    /// How many there are.
+    pub library_count: usize,
 }
 
 /// A struct of the caller that begins with its size, and may get more members at its end.

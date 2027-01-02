@@ -64,6 +64,7 @@ fn in_rust(files: [&str; 2]) -> Compared {
         schematic,
         cells: [None, None],
         rules: Vec::new(),
+        libraries: Vec::new(),
         dialect: None,
         flat: false,
         process: Process { name: Some("sky130".into()), ..Process::default() },

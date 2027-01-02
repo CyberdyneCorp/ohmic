@@ -30,7 +30,7 @@ use crate::reduce::{in_parallel, joins, reduce};
 use crate::report::{RepeatedCell, Report, Verdict};
 use crate::rules::{Rules, Traits};
 use crate::search::STRICT;
-use crate::{Netlist, Side};
+use crate::{Netlist, Side, with_gaps};
 
 /// How many pairs of cells can be looked at in the time for one device.
 const PAIRS: usize = 64;
@@ -121,7 +121,7 @@ pub(crate) fn compare(
     for (name, cells) in design.order() {
         design.close(&name, cells)?;
     }
-    design.whole()
+    design.whole().map(|(report, cells)| (with_gaps(report, netlists), cells))
 }
 
 impl Design {
@@ -233,6 +233,7 @@ impl Design {
             pins,
             traits: Traits::new(Kind::Cell),
             ports: None,
+            is_unordered: false,
             groups: Vec::new(),
             ignored: BTreeSet::new(),
         });
@@ -395,11 +396,12 @@ impl Design {
         for (side, sheet) in self.sheets.iter().enumerate() {
             let mut view = self.view(side, sheet, &mut room)?;
             let own = &sheet.circuit;
-            if !has_clear_names(&own.nets) {
+            if !has_clear_names(own) {
                 return None;
             }
             view.circuit.name.clone_from(&own.name);
             view.circuit.nets[..own.nets.len()].clone_from_slice(&own.nets);
+            view.circuit.aliases.clone_from(&own.aliases);
             views.push(view);
         }
         let [mut own, mut other] = <[View; 2]>::try_from(views).ok()?;
@@ -407,7 +409,9 @@ impl Design {
         reduce(&mut other.circuit);
         let circuits = [&own.circuit, &other.circuit];
         let pins = Pins::new(circuits);
-        if pins.lonely.iter().any(|names| !names.is_empty()) {
+        if pins.lonely.iter().any(|names| !names.is_empty())
+            || pins.clashes(circuits).iter().any(|nets| !nets.is_empty())
+        {
             return None;
         }
         let (proof, nets) = strictly(circuits, &pins, STRICT);
@@ -429,6 +433,7 @@ impl Design {
             wrong_pins: Vec::new(),
             lonely: [Vec::new(), Vec::new()],
             warnings,
+            not_checked: Vec::new(),
         };
         let calls = inside[0].calls.iter().map(|(name, &count)| RepeatedCell {
             name: name.clone(),
@@ -521,10 +526,12 @@ fn groups(partners: &[Vec<usize>]) -> Vec<(Vec<usize>, Vec<usize>)> {
 
 /// Whether names cannot be mixed up with each other or with those of nets inside of cells, which
 /// have dots. The flat comparison looks for pins among all nets.
-fn has_clear_names(nets: &[Net]) -> bool {
+fn has_clear_names(circuit: &Circuit) -> bool {
     let mut known = HashSet::new();
-    nets.iter().all(|net| {
+    circuit.names().all(|(_, net)| {
         let is_tied = net.is_port || net.is_global;
-        known.insert(pin_name(&net.name)) && !(is_tied && net.name.contains('.'))
+        // A port that is one net with another one leaves a net without a name.
+        net.name.is_empty()
+            || known.insert(pin_name(&net.name)) && !(is_tied && net.name.contains('.'))
     })
 }

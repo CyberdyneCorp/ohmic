@@ -352,6 +352,7 @@ func comparisonOf(found *Comparison) object {
 		"compared_once": list(found.ComparedOnce, func(one RepeatedCell) any {
 			return object{"name": one.Name, "calls": sides(one.Calls, amount)}
 		}),
+		"not_checked": texts(found.NotChecked),
 		"sizes": list(found.Sizes, func(one SizeDifference) any {
 			values := object{}
 			for side, name := range []string{"layout", "schematic"} {

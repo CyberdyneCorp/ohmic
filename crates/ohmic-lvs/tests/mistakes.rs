@@ -160,7 +160,7 @@ fn a_device_in_the_title_is_refused() {
     let good = read("* title\nR1 a b 1k\n");
     for text in ["R9 a b 5k\nR1 a b 1k\n", ".subckt top a b\nR1 a b 1k\n"] {
         let layout = read(text);
-        let netlists = [&layout, &good].map(|parsed| Netlist { parsed, cell: None });
+        let netlists = [&layout, &good].map(|parsed| Netlist::new(parsed, None));
         assert!(compare(netlists, &Rules::default()).is_err(), "{text}");
     }
 }

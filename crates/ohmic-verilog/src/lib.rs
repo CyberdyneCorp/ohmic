@@ -21,6 +21,7 @@ mod rule;
 mod sequence;
 mod strength;
 mod tree;
+pub mod wiring;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;

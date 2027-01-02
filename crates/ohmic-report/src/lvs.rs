@@ -4,8 +4,8 @@ use std::path::Path;
 
 use ohmic_base::{Dialect, SourceId};
 use ohmic_lvs::{
-    ClassReport, DeviceName, Kind, Netlist, Parsed, RepeatedCell, Report, Rules, Side, Size,
-    Verdict, WrongNet, compare_cells, compare_flat,
+    ClassReport, DeviceName, Drawn, Kind, Netlist, Origin, Parsed, RepeatedCell, Report, Rules,
+    Side, Size, Verdict, WrongNet, compare_cells, compare_flat, is_verilog, read_verilog,
 };
 use ohmic_session::{Changes, LoadContext, SourceFile, decode};
 
@@ -17,13 +17,15 @@ use crate::layout::{Content, Extracted, Input, Note, Process, Refusal, Subject, 
 pub struct Job {
     /// A layout, or a netlist that a program extracted from one.
     pub layout: Input,
-    /// The netlist of the schematic, or a schematic of KiCad.
+    /// The netlist of the schematic in SPICE or Verilog, or a schematic of KiCad.
     pub schematic: Input,
     /// The subcircuits to compare. Without a name it is the main circuit, or the only subcircuit
     /// that no other one uses.
     pub cells: [Option<String>; 2],
     /// What devices are and how to compare them. Later rules win.
     pub rules: Vec<Input>,
+    /// Files with the cells that the schematic uses.
+    pub libraries: Vec<Input>,
     /// The program that both netlists were written for.
     pub dialect: Option<Dialect>,
     /// Whether to compare every device of the whole circuit, also in cells that both netlists
@@ -49,29 +51,38 @@ pub struct Compared {
 /// Compares a layout with its schematic.
 pub fn compared(job: &Job, watch: &mut Watch<'_>) -> Result<Compared, Refusal> {
     watch.step(0.0)?;
-    let schematic = job.parse(&job.schematic, job.schematic.text()?, job.dialect);
-    watch.step(0.05)?;
+    let text = job.schematic.text()?;
+    let libraries = job.libraries.iter().map(source).collect::<Result<Vec<_>, _>>()?;
     let mut rules = Rules::default();
     let layout = content(&job.layout, job.cells[0].as_deref(), &job.process, watch)?;
     let (layout, cell, extracted) = match layout {
         Content::Layout(found, own) => {
             rules.read(SourceId(0), &own);
             // The netlist has this cell only.
-            (job.parse(&job.layout, found.netlist.clone(), None), None, Some(found))
+            (job.parse(&job.layout, found.netlist.clone(), None, &[]), None, Some(found))
         }
         Content::Netlist(bytes) => {
             if job.process.is_given() {
                 (watch.tell)(Note::NoLayout);
             }
-            let netlist = job.parse(&job.layout, decode(bytes), job.dialect);
+            let text = decode(bytes);
+            if is_verilog(&job.layout.path, &text) {
+                let message =
+                    "a netlist in Verilog can only be the schematic, which is the second file";
+                return Err(Refusal::Content(Some(job.layout.path.clone()), message.to_owned()));
+            }
+            let netlist = job.parse(&job.layout, text, job.dialect, &[]);
             (netlist, job.cells[0].as_deref(), None)
         }
     };
-    watch.step(0.7)?;
+    watch.step(0.6)?;
     read_rules(&mut rules, &job.rules, watch)?;
+    let (schematic, origin) = job.schematic(text, &libraries, &rules, watch)?;
+    watch.step(0.7)?;
+    let labels = extracted.as_ref().map(labels_of).unwrap_or_default();
     let netlists = [
-        Netlist { parsed: &layout, cell },
-        Netlist { parsed: &schematic, cell: job.cells[1].as_deref() },
+        Netlist::new(&layout, cell).with_origin(&labels),
+        Netlist::new(&schematic, job.cells[1].as_deref()).with_origin(&origin),
     ];
     let found = if job.flat {
         compare_flat(netlists, &rules).map(|report| (report, Vec::new()))
@@ -112,10 +123,60 @@ fn read_rules(rules: &mut Rules, given: &[Input], watch: &mut Watch<'_>) -> Resu
     if is_good { Ok(()) } else { Err(Refusal::Invalid) }
 }
 
+/// The nets of a layout with more labels than one, which its netlist cannot say.
+fn labels_of(Extracted { found, .. }: &Extracted) -> Origin {
+    let nets = found.further.iter();
+    let nets = nets.map(|(net, labels)| (found.nets[*net].clone(), labels.clone()));
+    Origin::of_labels(&found.subcircuit(), nets)
+}
+
+fn source(input: &Input) -> Result<SourceFile, Refusal> {
+    Ok(SourceFile { path: input.path.clone(), text: input.text()?.into() })
+}
+
 impl Job {
-    fn parse(&self, input: &Input, text: String, dialect: Option<Dialect>) -> Parsed {
-        let context = LoadContext { dialect, variable: self.variable, ..LoadContext::default() };
-        Parsed::read(input.path.clone(), text, &Changes::default(), &context)
+    fn context(&self, dialect: Option<Dialect>) -> LoadContext {
+        LoadContext { dialect, variable: self.variable, ..LoadContext::default() }
+    }
+
+    fn parse(
+        &self,
+        input: &Input,
+        text: String,
+        dialect: Option<Dialect>,
+        libraries: &[SourceFile],
+    ) -> Parsed {
+        let context = self.context(dialect);
+        let path = input.path.clone();
+        Parsed::read_with_libraries(path, text, libraries, &Changes::default(), &context)
+    }
+
+    /// Reads the schematic in the language that it has.
+    fn schematic(
+        &self,
+        text: String,
+        libraries: &[SourceFile],
+        rules: &Rules,
+        watch: &mut Watch<'_>,
+    ) -> Result<(Parsed, Origin), Refusal> {
+        let path = &self.schematic.path;
+        if !is_verilog(path, &text) {
+            if let Some(library) = libraries.iter().find(|file| is_verilog(&file.path, &file.text))
+            {
+                let message = "a library in Verilog needs a schematic in Verilog";
+                return Err(Refusal::Content(Some(library.path.clone()), message.to_owned()));
+            }
+            let parsed = self.parse(&self.schematic, text, self.dialect, libraries);
+            return Ok((parsed, Origin::default()));
+        }
+        let main = SourceFile { path: path.clone(), text: text.into() };
+        match read_verilog(main, libraries, rules, &self.context(self.dialect)) {
+            Ok(Drawn { parsed, origin }) => Ok((parsed, origin)),
+            Err(mistakes) => {
+                watch.tell_all(Subject::Schematic, &mistakes.found, &mistakes.files);
+                Err(Refusal::Invalid)
+            }
+        }
     }
 }
 
@@ -208,6 +269,7 @@ pub fn json(files: [&Path; 2], Compared { report, once, .. }: &Compared) -> Json
         ("named_nets", report.named.into()),
         ("devices", Json::List(report.classes.iter().map(class).collect())),
         ("compared_once", Json::List(once.collect())),
+        ("not_checked", texts(&report.not_checked)),
         ("sizes", Json::List(sizes.collect())),
         ("pins", Json::List(pins.collect())),
         ("shorts", nets(&report.shorts)),

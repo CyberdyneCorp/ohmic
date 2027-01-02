@@ -1351,6 +1351,8 @@ dependencies = [
  "ohmic-base",
  "ohmic-circuit",
  "ohmic-syntax",
+ "ohmic-verilog",
+ "ohmic-veriloga",
  "proptest",
 ]
 

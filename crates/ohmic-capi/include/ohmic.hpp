@@ -1092,6 +1092,8 @@ struct LayoutOptions {
     std::string dialect{};
     /* Compare every device of the whole circuit, also in cells that both netlists repeat. */
     bool flat = false;
+    /* Files with the cells that the schematic uses, in SPICE, or in Verilog for a netlist in Verilog. */
+    std::vector<std::string> libraries{};
     /* As in RunOptions. */
     std::function<void(double)> progress{};
     const Stop *stop = nullptr;
@@ -1116,6 +1118,7 @@ Found look(const LayoutOptions &options, Function function) {
     const auto joined = c_texts(options.joined);
     const auto choices = c_texts(options.choices);
     const auto rules = c_texts(options.rules);
+    const auto libraries = c_texts(options.libraries);
     Progress progress{options.progress, nullptr};
     ohmic_layout_options given{};
     given.size = sizeof given;
@@ -1129,6 +1132,8 @@ Found look(const LayoutOptions &options, Function function) {
     given.rules_text = c_text_or_null(options.rules_text);
     given.dialect = c_text_or_null(options.dialect);
     given.flat = options.flat ? 1 : 0;
+    given.libraries = libraries.data();
+    given.library_count = libraries.size();
     given.progress = options.progress ? ohmic_hpp_progress : nullptr;
     given.user = &progress;
     given.stop = options.stop == nullptr ? nullptr : options.stop->handle();

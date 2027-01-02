@@ -37,6 +37,8 @@ type LayoutOptions struct {
 	// Flat compares every device of the whole circuit, also in cells that both netlists repeat. The verdict is the
 	// same without it, and comes sooner.
 	Flat bool
+	// Libraries are files with the cells that the schematic uses, in SPICE, or in Verilog for a netlist in Verilog.
+	Libraries []string
 	// Progress gets the part that is done, which counts steps: reading, finding the devices, comparing.
 	Progress func(done float64)
 }
@@ -163,10 +165,14 @@ type Comparison struct {
 	LonelyInSchematic []LonelyDevice
 	// ComparedOnce are the cells that were compared once for all their calls.
 	ComparedOnce []RepeatedCell
+	// NotChecked is what the verdict does not cover, such as the inside of a cell of which only the pins were
+	// compared. Read it after a match.
+	NotChecked []string
 }
 
 // Compare compares a layout with its schematic, as "ohmic lvs" does. layout is a layout, or a netlist that a program
-// extracted from one, and schematic a netlist or a schematic of KiCad. Options may be nil for netlists.
+// extracted from one, and schematic a netlist in SPICE or Verilog, or a schematic of KiCad. Options may be nil for
+// netlists.
 //
 // A mismatch is no error: look at Verdict. If nothing could be compared, the error wraps [ErrNetlist], and its
 // Messages say why.
@@ -182,8 +188,8 @@ func Compare(ctx context.Context, layout, schematic Input, options *LayoutOption
 	})
 }
 
-// Extract finds the circuit of a layout, as "ohmic extract" does. The rest is as for [Compare]. Rules, a dialect and
-// Flat are an error here.
+// Extract finds the circuit of a layout, as "ohmic extract" does. The rest is as for [Compare]. Rules, libraries, a
+// dialect and Flat are an error here.
 func Extract(ctx context.Context, layout Input, options *LayoutOptions) (*Extraction, error) {
 	return examine(ctx, options, newExtractionOf, func(
 		a *arena, options *C.ohmic_layout_options, found **C.ohmic_extraction, messages **C.ohmic_messages,
@@ -262,6 +268,7 @@ func (o *LayoutOptions) convert(a *arena, w *watch) *C.ohmic_layout_options {
 	if o.Flat {
 		given.flat = 1
 	}
+	given.libraries, given.library_count = a.texts(o.Libraries)
 	given.progress = w.progress(o.Progress != nil)
 	given.user = w.user(a)
 	given.stop = w.stop
@@ -323,6 +330,7 @@ func newComparison(handle *C.ohmic_comparison, warnings []Message) (*Comparison,
 		LonelyInLayout:    goRecords(from.lonely_in_layout, from.lonely_in_layout_count, newLonelyDevice),
 		LonelyInSchematic: goRecords(from.lonely_in_schematic, from.lonely_in_schematic_count, newLonelyDevice),
 		ComparedOnce:      goRecords(from.compared_once, from.compared_once_count, newRepeatedCell),
+		NotChecked:        goTexts(from.not_checked, from.not_checked_count),
 	}
 	return comparison, nil
 }

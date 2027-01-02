@@ -176,6 +176,9 @@ pub struct Report {
     pub lonely: [Vec<DeviceName>; 2],
     /// What the netlists of layout and schematic say without effect.
     pub warnings: [Vec<Diagnostic>; 2],
+    /// What the verdict does not cover, such as the inside of a cell of which only the pins were
+    /// compared. Each is a few words.
+    pub not_checked: Vec<String>,
 }
 
 impl Report {

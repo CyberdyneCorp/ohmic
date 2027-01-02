@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use ohmic_base::Diagnostic;
 
+use crate::compare::pin_name;
 use crate::pins::groups;
 use crate::rules::Traits;
 
@@ -43,6 +44,8 @@ pub(crate) struct Class {
     pub(crate) traits: Traits,
     /// The names of the pins, if a definition gives them.
     pub(crate) ports: Option<Vec<String>>,
+    /// Whether the order of `ports` means nothing, as only the names of the pins are known.
+    pub(crate) is_unordered: bool,
     /// Groups of pins that can be exchanged. They are known once both sides are aligned.
     pub(crate) groups: Vec<Vec<usize>>,
     /// Parameters that were given but do not count.
@@ -113,6 +116,8 @@ pub(crate) struct Circuit {
     /// The name of the cell, or nothing for the main circuit of a netlist.
     pub(crate) name: Option<String>,
     pub(crate) nets: Vec<Net>,
+    /// Further names of nets, with the number of the net.
+    pub(crate) aliases: Vec<(usize, Net)>,
     /// Shared by all cells of both sides once these are aligned.
     pub(crate) classes: Arc<Vec<Class>>,
     pub(crate) devices: Vec<Device>,
@@ -123,6 +128,11 @@ pub(crate) struct Circuit {
 }
 
 impl Circuit {
+    /// All names of nets, with the number of the net.
+    pub(crate) fn names(&self) -> impl Iterator<Item = (usize, &Net)> {
+        self.nets.iter().enumerate().chain(self.aliases.iter().map(|(at, net)| (*at, net)))
+    }
+
     /// How many devices each class has.
     pub(crate) fn counts(&self) -> Vec<usize> {
         let mut counts = vec![0; self.classes.len()];
@@ -159,9 +169,9 @@ impl Circuit {
                 )
                 .to_lowercase());
             }
-            other.ignored.extend(own.ignored);
+            other.ignored.extend(own.ignored.iter().cloned());
             drawn[at].clone_from(&own.ports);
-            places.push((at, order(own.ports.as_deref(), other)?));
+            places.push((at, order(&own, other)?));
         }
         for (at, class) in classes.iter_mut().enumerate() {
             groups(class, drawn.get(at).and_then(Option::as_deref))?;
@@ -186,16 +196,36 @@ impl Circuit {
 
 /// Which pin of the layout belongs to each pin of `class`, if both know the names of their
 /// pins and have them in another order.
-fn order(own: Option<&[String]>, class: &mut Class) -> Result<Option<Vec<usize>>, String> {
-    let Some(own) = own else { return Ok(None) };
-    let Some(ports) = &class.ports else {
-        class.ports = Some(own.to_vec());
+fn order(own: &Class, class: &mut Class) -> Result<Option<Vec<usize>>, String> {
+    let (Some(drawn), Some(ports)) = (&own.ports, &class.ports) else {
+        if own.is_unordered || class.is_unordered {
+            return Err(format!(
+                "`{}` has names for its pins in one netlist only, and nothing tells their order; \
+                 give a definition of it with its pins",
+                class.name
+            ));
+        }
+        if class.ports.is_none() {
+            class.ports.clone_from(&own.ports);
+        }
         return Ok(None);
     };
-    let place = |port: &String| {
-        own.iter().position(|name| name == port).ok_or_else(|| {
-            format!("`{}` has a pin `{port}` in the schematic and not in the layout", class.name)
-        })
-    };
-    ports.iter().map(place).collect::<Result<Vec<_>, _>>().map(Some)
+    let mut is_taken = vec![false; drawn.len()];
+    let mut places = Vec::new();
+    for port in ports {
+        // Programs write the wires of a bus in two ways.
+        let is_same = |name: &String| pin_name(name) == pin_name(port);
+        let place = drawn.iter().position(|name| name == port);
+        let Some(place) = place.or_else(|| drawn.iter().position(is_same)) else {
+            return Err(format!(
+                "`{}` has a pin `{port}` in the schematic and not in the layout",
+                class.name
+            ));
+        };
+        if std::mem::replace(&mut is_taken[place], true) {
+            return Err(format!("`{}` has several pins like `{port}`", class.name));
+        }
+        places.push(place);
+    }
+    Ok(Some(places))
 }

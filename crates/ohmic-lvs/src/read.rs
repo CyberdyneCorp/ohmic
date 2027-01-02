@@ -19,6 +19,7 @@ use crate::circuit::{Circuit, Class, Device, Net, Size};
 use crate::code;
 use crate::kind::{Kind, VALUE};
 use crate::rules::{Rules, Traits, start_of, strips};
+use crate::verilog::{Joined, Origin};
 use crate::{Netlist, Side};
 
 mod cells;
@@ -96,6 +97,7 @@ pub(crate) struct Reader<'a> {
     scale: f64,
     problems: Vec<Diagnostic>,
     seen: HashSet<(Span, &'static str)>,
+    origin: Option<&'a Origin>,
     /// What is known of the cells if each one is read only once.
     cells: Option<cells::Cells>,
 }
@@ -118,7 +120,8 @@ fn read_with(
     let parsed = netlist.parsed;
     let mut problems = parsed.diagnostics();
     problems.retain(|found| found.severity == Severity::Error || SKIPPED.contains(&found.code));
-    problems.extend(title_problem(parsed));
+    let is_spice = netlist.origin.is_none_or(|origin| !origin.sources.contains(&0));
+    problems.extend(title_problem(parsed).filter(|_| is_spice));
     if !problems.is_empty() {
         problems.iter_mut().for_each(|found| found.severity = Severity::Error);
         return Err(problems);
@@ -134,8 +137,12 @@ fn read_with(
         scale: rules.scale(side).unwrap_or(1.0),
         problems: Vec::new(),
         seen: HashSet::new(),
+        origin: netlist.origin,
         cells,
     };
+    if let Some(origin) = netlist.origin {
+        reader.circuit.warnings.clone_from(&origin.warnings);
+    }
     let nodes = &parsed.tree().nodes;
     reader.globals(nodes);
     reader.define(0, nodes);
@@ -394,9 +401,49 @@ impl Reader<'_> {
                 self.globals.insert(port.clone(), Some(net));
             }
         }
+        self.join_ports(&cell.name.text);
         self.defaults(1, cell);
         self.define(1, &cell.body);
         self.body(1, &cell.body, 1);
+    }
+
+    /// Makes one net of the ports that are one in Verilog, and notes further labels of a layout.
+    fn join_ports(&mut self, cell: &str) {
+        let Some(origin) = self.origin else { return };
+        for (port, more) in origin.labels.get(cell).into_iter().flatten() {
+            let Some(&net) = self.frames[1].nets.get(port) else { continue };
+            // As with a net of `.global`, it is no mistake if the other side does not know the name.
+            let named = |name: &String| Net { name: name.clone(), is_port: false, is_global: true };
+            self.circuit.aliases.extend(more.iter().map(|name| (net, named(name))));
+        }
+        let joined = origin.joined.get(cell);
+        for Joined { ports, global } in joined.into_iter().flatten() {
+            // A port with the name of the supply is that net already.
+            let global = global.as_ref().map(|name| self.global(name));
+            let mut first = global;
+            for port in ports {
+                let known = self.frames[1].nets.get(port).copied();
+                let Some(net) = first else {
+                    first = known;
+                    continue;
+                };
+                if known == Some(net) {
+                    continue;
+                }
+                // Nothing is at the old net from now on, and its name belongs to the other one.
+                let old = known.and_then(|known| self.circuit.nets.get_mut(known)).map(|old| {
+                    let nameless = Net { name: String::new(), is_port: false, is_global: false };
+                    std::mem::replace(old, nameless)
+                });
+                let Some(alias) = old else { continue };
+                if alias.is_global {
+                    self.globals.insert(port.clone(), Some(net));
+                    self.circuit.nets[net].is_global = true;
+                }
+                self.circuit.aliases.push((net, alias));
+                self.frames[1].nets.insert(port.clone(), net);
+            }
+        }
     }
 
     /// Gives an instance the parameters that its definition has values for.
@@ -752,6 +799,7 @@ impl Reader<'_> {
         traits: Traits,
         ports: Option<Vec<String>>,
     ) -> usize {
+        let is_unordered = self.origin.is_some_and(|origin| origin.unordered.contains(&name));
         *self.classes.entry((name.clone(), pins)).or_insert_with(|| {
             let ignored = std::collections::BTreeSet::new();
             Arc::make_mut(&mut self.circuit.classes).push(Class {
@@ -759,6 +807,7 @@ impl Reader<'_> {
                 pins,
                 traits,
                 ports,
+                is_unordered,
                 groups: Vec::new(),
                 ignored,
             });
@@ -827,7 +876,14 @@ impl Reader<'_> {
         if let Some(&net) = self.frames[frame].nets.get(name) {
             return net;
         }
-        let name = if name == "gnd" { "0" } else { name };
+        // With a rule for it, the ground of Verilog has the name that the layout has, too.
+        let is_verilog = self.origin.is_some_and(|origin| !origin.sources.is_empty());
+        let is_named = is_verilog && self.globals.contains_key("gnd");
+        let name = match name {
+            "gnd" | "0" if is_named => "gnd",
+            "gnd" => "0",
+            _ => name,
+        };
         if self.globals.contains_key(name) {
             return self.global(name);
         }
@@ -889,7 +945,9 @@ impl Reader<'_> {
 
     /// CDL hides models, sizes and the bulk of resistors in comments, as in `$[rpoly] $SUB=vss`.
     fn refuse_comments(&self, element: &Element) -> Problem {
-        if self.parsed.dialect().reads_pspice_models() {
+        let source = element.span.source.0;
+        let is_verilog = self.origin.is_some_and(|origin| origin.sources.contains(&source));
+        if is_verilog || self.parsed.dialect().reads_pspice_models() {
             return Ok(());
         }
         let span = element.span;
@@ -977,7 +1035,7 @@ fn ports_of(cell: &Subcircuit) -> Vec<String> {
 }
 
 /// Collects the names of all subcircuits that these statements use.
-fn instances<'t>(nodes: &'t [Node], used: &mut HashSet<&'t str>) {
+pub(crate) fn instances<'t>(nodes: &'t [Node], used: &mut HashSet<&'t str>) {
     for node in nodes {
         match node {
             Node::Statement(Statement::Element(element)) if element.letter() == 'x' => {

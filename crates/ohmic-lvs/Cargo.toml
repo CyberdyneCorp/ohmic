@@ -18,6 +18,8 @@ workspace = true
 ohmic-base.workspace = true
 ohmic-circuit.workspace = true
 ohmic-syntax.workspace = true
+ohmic-verilog.workspace = true
+ohmic-veriloga.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true

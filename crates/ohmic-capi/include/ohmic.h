@@ -1142,6 +1142,10 @@ typedef struct ohmic_layout_options {
     /* 1 compares every device of the whole circuit, also in cells that both netlists repeat. The verdict is
      * the same with 0, and comes sooner. */
     int32_t flat;
+    /* Files in SPICE with the cells that the schematic uses. For a netlist in Verilog they can also be in
+     * Verilog. */
+    const char *const *libraries;
+    size_t library_count;
 } ohmic_layout_options;
 
 /* A device of a layout. */
@@ -1283,11 +1287,15 @@ typedef struct ohmic_comparison_data {
     size_t lonely_in_schematic_count;
     const ohmic_repeated_cell *const *compared_once;
     size_t compared_once_count;
+    /* What the verdict does not cover, in a few words each, such as "the inside of `ram`". Read it after a
+     * match. */
+    const char *const *not_checked;
+    size_t not_checked_count;
 } ohmic_comparison_data;
 
 /*
  * Compares a layout with its schematic, as "ohmic lvs" does. layout is a layout, or a netlist that a program
- * extracted from one, and schematic a netlist or a schematic of KiCad. options may be null for netlists.
+ * extracted from one, and schematic a netlist in SPICE or Verilog, or a schematic of KiCad. options may be null for netlists.
  *
  * A mismatch is no error: the answer is OHMIC_OK, and verdict tells. If nothing could be compared, the
  * answer is OHMIC_NETLIST, and messages says why.
@@ -1310,8 +1318,8 @@ const ohmic_comparison_data *ohmic_comparison_data_of(const ohmic_comparison *co
 const ohmic_messages *ohmic_comparison_messages(const ohmic_comparison *comparison);
 
 /*
- * Finds the circuit of a layout, as "ohmic extract" does. The rest is as for ohmic_compare. Rules and a dialect
- * in the options are an error here.
+ * Finds the circuit of a layout, as "ohmic extract" does. The rest is as for ohmic_compare. Rules, libraries
+ * and a dialect in the options are an error here.
  */
 ohmic_status ohmic_extract(const ohmic_input *layout, const ohmic_layout_options *options,
                            ohmic_extraction **extraction, ohmic_messages **messages);

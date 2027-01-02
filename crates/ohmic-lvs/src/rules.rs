@@ -6,6 +6,7 @@ use ohmic_syntax::{Arg, Command, Value, Word, split_cards};
 
 use crate::Side;
 use crate::code::BAD_RULE;
+use crate::compare::pin_name;
 use crate::kind::Kind;
 
 /// Sizes may differ by this share unless a rule says otherwise.
@@ -35,6 +36,15 @@ struct ToleranceRule {
 struct PermuteRule {
     name: String,
     pins: Vec<String>,
+}
+
+/// `.supply`: a net, and the pins that are at it where Verilog does not mention them.
+#[derive(Clone, Debug)]
+struct SupplyRule {
+    net: String,
+    pins: Vec<String>,
+    /// The constant that it stands for.
+    level: Option<bool>,
 }
 
 /// How devices of one class are compared.
@@ -97,6 +107,7 @@ pub struct Rules {
     left_out: Vec<(Option<Side>, String)>,
     /// What to multiply lengths by.
     scales: [Option<f64>; 2],
+    supplies: Vec<SupplyRule>,
 }
 
 /// Devices of the open PDKs that are subcircuits there. The transistors, resistors, diodes and
@@ -222,6 +233,22 @@ impl Rules {
         self.left_out.iter().any(fits)
     }
 
+    /// The supply at a pin that a netlist in Verilog does not mention.
+    pub(crate) fn supply(&self, pin: &str) -> Option<&str> {
+        let is_at = |rule: &&SupplyRule| any_fits(&rule.pins, pin);
+        self.supplies.iter().rev().find(is_at).map(|rule| &rule.net[..])
+    }
+
+    /// The supply that a constant in Verilog stands for.
+    pub(crate) fn level(&self, level: bool) -> Option<&str> {
+        let is_meant = |rule: &&SupplyRule| rule.level == Some(level);
+        self.supplies.iter().rev().find(is_meant).map(|rule| &rule.net[..])
+    }
+
+    pub(crate) fn supplies(&self) -> impl Iterator<Item = &str> {
+        self.supplies.iter().map(|rule| &rule.net[..])
+    }
+
     pub(crate) const fn scale(&self, side: Side) -> Option<f64> {
         self.scales[side as usize]
     }
@@ -305,13 +332,16 @@ impl Rules {
                     self.scales[side_of(side)? as usize] = Some(value);
                 }
             }
-            "device" | "tolerance" | "equal" | "leave_out" | "scale" => {
+            "supply" if !names.is_empty() && !(is_bare && names.len() == 1) => {
+                self.supplies.push(supply_rule(names, &settings)?);
+            }
+            "device" | "tolerance" | "equal" | "leave_out" | "scale" | "supply" => {
                 return refuse(format!("`.{}` is incomplete", command.name.text), span);
             }
             other => {
                 let message = format!(
                     "`.{other}` is no rule; there are `.device`, `.permute`, `.tolerance`, \
-                     `.equal`, `.leave_out` and `.scale`"
+                     `.equal`, `.leave_out`, `.scale` and `.supply`"
                 );
                 return refuse(message, span);
             }
@@ -346,6 +376,23 @@ fn tolerance(word: &Word) -> Result<f64, Diagnostic> {
     } else {
         refuse("a tolerance is a share from 0 to 1, or a percentage below 100 %", word.span)
     }
+}
+
+fn supply_rule(
+    mut names: Vec<String>,
+    settings: &[(&Word, &[Value])],
+) -> Result<SupplyRule, Diagnostic> {
+    let pins = names.split_off(1).iter().map(|pin| pin_name(pin)).collect();
+    let mut level = None;
+    for (key, values) in settings {
+        let word = single(key, values)?;
+        level = match (&key.text[..], &word.text[..]) {
+            ("constant", "0") => Some(false),
+            ("constant", "1") => Some(true),
+            _ => return refuse("expected `constant=0` or `constant=1`", key.span),
+        };
+    }
+    Ok(SupplyRule { net: names.swap_remove(0), pins, level })
 }
 
 fn device_rule(
@@ -469,6 +516,9 @@ mod tests {
             (".leave_out both=c", "`layout=`"),
             (".scale layout=0", "positive"),
             (".permute a 1", "two or more"),
+            (".supply vdd", "incomplete"),
+            (".supply vdd vpwr constant=2", "`constant=0`"),
+            (".supply vdd vpwr level=1", "`constant=0`"),
             (".permute a 1 2 1", "`1` is here twice"),
             (".permute a 1 2 swap=yes", "two or more"),
             (".device a kind=cell swap=yes", "`.permute`"),

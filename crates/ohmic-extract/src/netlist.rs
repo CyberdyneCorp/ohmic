@@ -36,6 +36,8 @@ pub struct Extraction {
     pub nets: Vec<String>,
     /// The nets that have a label, which are the pins of the cell.
     pub ports: Vec<usize>,
+    /// Further labels of these nets, which are not the name of any net.
+    pub further: Vec<(usize, Vec<String>)>,
     /// The devices.
     pub devices: Vec<Found>,
     /// What may be wrong with the layout.
@@ -145,6 +147,8 @@ struct Reader<'a> {
     pins: HashSet<u32>,
     /// Which texts marked a device.
     is_used: Vec<bool>,
+    /// The labels of a net that are not its name.
+    further: BTreeMap<u32, Vec<String>>,
     problems: Vec<Problem>,
 }
 
@@ -167,8 +171,9 @@ pub(crate) fn read(
     let facts = Facts::new(flat, plane);
     let (is_used, problems) = (vec![false; flat.labels.len()], Vec::new());
     let pins = HashSet::new();
+    let further = BTreeMap::new();
     let mut reader =
-        Reader { rules, plane, flat, facts, unit, nets, firm, pins, is_used, problems };
+        Reader { rules, plane, flat, facts, unit, nets, firm, pins, is_used, further, problems };
     let mut devices = reader.devices();
     devices.sort_by(|a, b| {
         (a.place[1], a.place[0], &a.model).cmp(&(b.place[1], b.place[0], &b.model))
@@ -176,7 +181,7 @@ pub(crate) fn read(
     let names = reader.names(&devices);
     reader.report_near();
     reader.report_weak();
-    let mut problems = reader.problems;
+    let Reader { further, mut problems, .. } = reader;
     problems.extend(plane.problems.iter().cloned());
     if problems.iter().any(|problem| problem.severity == Severity::Error) {
         return Err(problems);
@@ -194,7 +199,13 @@ pub(crate) fn read(
     }
     ports.sort_by(|&a, &b| nets[a].cmp(&nets[b]));
     devices.iter_mut().flat_map(|device| &mut device.nets).for_each(|net| *net = numbers[net]);
-    Ok(Extraction { cell: cell.to_owned(), nets, ports, devices, warnings: problems })
+    let names: HashSet<String> = nets.iter().map(|name| name.to_lowercase()).collect();
+    let further = further.into_iter().filter_map(|(net, mut labels)| {
+        labels.retain(|label| !names.contains(&label.to_lowercase()));
+        (!labels.is_empty()).then(|| (numbers[&(net as usize)], labels))
+    });
+    let further = further.collect();
+    Ok(Extraction { cell: cell.to_owned(), nets, ports, further, devices, warnings: problems })
 }
 
 /// Joins all pieces that have the same label, if the label is one of `joined`.
@@ -510,6 +521,10 @@ impl Reader<'_> {
         let mut names: BTreeMap<u32, (String, bool)> = BTreeMap::new();
         for (net, texts) in labels {
             let name = self.name_of_pin(&texts, places[&net].1, &mut taken);
+            if texts.len() > 1 {
+                let others = texts.values().skip(1).map(|text| spice_name(text)).collect();
+                self.further.insert(net, others);
+            }
             names.insert(net, (name, true));
         }
         for (at, ground) in self.rules.grounds.iter().enumerate() {
@@ -729,15 +744,21 @@ fn spice_name(name: &str) -> String {
 }
 
 impl Extraction {
-    /// The circuit as a subcircuit of SPICE. `note` stands in its first line.
-    pub fn netlist(&self, note: &str) -> String {
-        let mut out = format!("* {}\n", note.replace('\n', " "));
-        let ports = self.ports.iter().map(|&net| &self.nets[net][..]);
+    /// The name of the subcircuit in the netlist.
+    pub fn subcircuit(&self) -> String {
         let mut cell = spice_name(&self.cell);
         // A test cell is often called like its device, but no subcircuit can contain itself.
         while self.devices.iter().any(|device| device.model.eq_ignore_ascii_case(&cell)) {
             cell.push_str("_cell");
         }
+        cell
+    }
+
+    /// The circuit as a subcircuit of SPICE. `note` stands in its first line.
+    pub fn netlist(&self, note: &str) -> String {
+        let mut out = format!("* {}\n", note.replace('\n', " "));
+        let ports = self.ports.iter().map(|&net| &self.nets[net][..]);
+        let cell = self.subcircuit();
         write_line(&mut out, [".subckt", &cell].into_iter().chain(ports));
         for (at, device) in self.devices.iter().enumerate() {
             let [x, y] = device.place.map(in_name);
