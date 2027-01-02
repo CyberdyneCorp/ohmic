@@ -104,7 +104,8 @@ made flat and compared again, so a mistake has the name of its place in the whol
 | Calls differ, as where the layout exchanges two inputs of a symmetric cell | All is made flat |
 | Sizes agree only at the very edge of their tolerance | All is made flat |
 
-Ohmic does not try this where it would save less than three quarters of the devices. A try that ends with flat circuits costs time of its own, up to about a tenth for the memories that were measured.
+Ohmic does not try this where it would save less than three quarters of the devices. A try that ends with flat circuits costs time of its own: 0.01 s on
+0.07 s for a memory with 6300 transistors, and 5 to 11 % for those with 30 000 and 143 000.
 
 There is one difference. If a circuit has so many equal parts that the flat search gives up, the answer with `--flat` is `UNDECIDED`, and the cells could still prove a match. No circuit that does this has been found.
 
@@ -431,7 +432,7 @@ program before you send a layout to a foundry.
 
 ## What is missing
 
-- A mismatch takes as long as before, as the circuits are then made flat. So does a match in which the layout has exchanged pins of a symmetric cell.
+- A mismatch takes as long as with `--flat`, and the time of the try, as the circuits are then made flat. So does a match in which the layout has exchanged pins of a symmetric cell.
 - Pins that can be exchanged only together, such as both inputs of one half of a gate with those of the other.
 
 - The devices that are [refused](#layouts) in layouts.
