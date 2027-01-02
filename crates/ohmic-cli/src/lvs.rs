@@ -8,8 +8,8 @@ use clap::Args;
 use ohmic_base::{Dialect, SourceId};
 use ohmic_extract::Layout;
 use ohmic_lvs::{
-    ClassReport, DeviceName, Netlist, Parsed, PinDifference, Refusal, Report, Rules, Side, Size,
-    Verdict, WrongNet, compare,
+    ClassReport, DeviceName, Netlist, Parsed, PinDifference, Refusal, RepeatedCell, Report, Rules,
+    Side, Size, Verdict, WrongNet, compare_cells, compare_flat,
 };
 use ohmic_session::{Changes, LoadContext, SourceFile, decode};
 
@@ -39,6 +39,10 @@ pub(crate) struct LvsArgs {
     /// File that says what devices are and how to compare them. Repeat for several files.
     #[arg(short, long, value_name = "FILE")]
     rules: Vec<PathBuf>,
+    /// Compare every device of the whole circuit, also in cells that both netlists repeat. The
+    /// verdict is the same without this, and comes sooner.
+    #[arg(long)]
+    flat: bool,
     /// The program that both netlists were written for [default: as `ohmic run` finds it].
     #[arg(short, long, value_name = "PROGRAM")]
     dialect: Option<Dialect>,
@@ -79,7 +83,12 @@ pub(crate) fn lvs(args: &LvsArgs, console: &mut Console) -> Result<u8, Failure> 
         Netlist { parsed: &layout, cell: layout_cell },
         Netlist { parsed: &schematic, cell: cells[1].as_deref() },
     ];
-    let report = compare(netlists, &rules).map_err(|refusal| match refusal {
+    let compared = if args.flat {
+        compare_flat(netlists, &rules).map(|report| (report, Vec::new()))
+    } else {
+        compare_cells(netlists, &rules)
+    };
+    let (report, cells) = compared.map_err(|refusal| match refusal {
         Refusal::Devices(message) => Failure::usage(message),
         Refusal::Netlist(side, found) => {
             let parsed = if side == Side::Layout { &layout } else { &schematic };
@@ -96,7 +105,11 @@ pub(crate) fn lvs(args: &LvsArgs, console: &mut Console) -> Result<u8, Failure> 
     if console.strict_failure() {
         return Err(Failure::reported(INVALID));
     }
-    let out = if args.json { format!("{}\n", json(args, &report)) } else { text(args, &report) };
+    let out = if args.json {
+        format!("{}\n", json(args, &report, &cells))
+    } else {
+        text(args, &report, &cells)
+    };
     std::io::stdout().write_all(out.as_bytes())?;
     Ok(if report.verdict == Verdict::Match { SUCCESS } else { MISSED })
 }
@@ -139,7 +152,7 @@ fn cell_name(cell: Option<&String>) -> String {
     cell.map_or_else(|| "main circuit".to_owned(), |name| format!("`{name}`"))
 }
 
-fn text(args: &LvsArgs, report: &Report) -> String {
+fn text(args: &LvsArgs, report: &Report, cells: &[RepeatedCell]) -> String {
     let mut out = String::new();
     let [layout, schematic] = [0, 1].map(|side: usize| cell_name(report.cells[side].as_ref()));
     let _ = writeln!(
@@ -149,6 +162,9 @@ fn text(args: &LvsArgs, report: &Report) -> String {
         args.schematic.display()
     );
     classes(&mut out, report);
+    let once =
+        cells.iter().map(|cell| format!("`{}`, called {}", cell.name, counted_calls(cell.calls)));
+    section(&mut out, args.limit, "Cells compared once for all their calls", once);
     let sizes = report.sizes.iter().map(|found| {
         let [own, other] = &found.devices;
         let [here, there] = found.values.each_ref().map(|value| shown(value.as_ref()));
@@ -196,6 +212,15 @@ fn text(args: &LvsArgs, report: &Report) -> String {
         }
     };
     out
+}
+
+fn counted_calls([layout, schematic]: [usize; 2]) -> String {
+    let times = counted(layout, "time");
+    if layout == schematic {
+        times
+    } else {
+        format!("{times} in the layout and {schematic} in the schematic")
+    }
 }
 
 fn shown(size: Option<&Size>) -> String {
@@ -298,7 +323,7 @@ fn classes(out: &mut String, report: &Report) {
     }
 }
 
-fn json(args: &LvsArgs, report: &Report) -> Json {
+fn json(args: &LvsArgs, report: &Report, cells: &[RepeatedCell]) -> Json {
     let texts = |list: &[String]| Json::List(list.iter().map(|text| text[..].into()).collect());
     let pair = |[layout, schematic]: [Json; 2]| {
         Json::object([("layout", layout), ("schematic", schematic)])
@@ -339,6 +364,9 @@ fn json(args: &LvsArgs, report: &Report) -> Json {
         };
         Json::List(report.lonely(side).iter().map(device).collect())
     };
+    let once = |cell: &RepeatedCell| {
+        Json::object([("name", cell.name[..].into()), ("calls", counts(cell.calls))])
+    };
     let sizes = report.sizes.iter().map(|found| {
         Json::object([
             ("devices", names(&found.devices)),
@@ -365,6 +393,7 @@ fn json(args: &LvsArgs, report: &Report) -> Json {
         ("nets", counts(report.nets)),
         ("named_nets", report.named.into()),
         ("devices", Json::List(report.classes.iter().map(class).collect())),
+        ("compared_once", Json::List(cells.iter().map(once).collect())),
         ("sizes", Json::List(sizes.collect())),
         ("pins", Json::List(pins.collect())),
         ("shorts", nets(&report.shorts)),
