@@ -94,8 +94,12 @@ func newCircuit(
 ) (*Circuit, error) {
 	var handle *C.ohmic_circuit
 	var list *C.ohmic_messages
-	err := w.run(func() C.ohmic_status { return load(&handle, &list) })
-	messages, unread := takeMessages(list)
+	var messages []Message
+	var unread error
+	err := w.run(
+		func() C.ohmic_status { return load(&handle, &list) },
+		func() { messages, unread = takeMessages(list) },
+	)
 	if err != nil {
 		return nil, withMessages(err, messages)
 	}

@@ -75,8 +75,12 @@ func loadSpecification(
 	}
 	var handle *C.ohmic_specification
 	var list *C.ohmic_messages
-	err = w.run(func() C.ohmic_status { return from(text, given, &handle, &list) })
-	messages, unread := takeMessages(list)
+	var messages []Message
+	var unread error
+	err = w.run(
+		func() C.ohmic_status { return from(text, given, &handle, &list) },
+		func() { messages, unread = takeMessages(list) },
+	)
 	if err != nil {
 		return nil, withMessages(err, messages)
 	}
@@ -271,13 +275,11 @@ func check[H comparable, T any](
 			return a.err
 		}
 		var unread error
-		err := w.run(func() C.ohmic_status {
-			status := do()
+		err := w.run(do, func() {
 			var none H
 			if *found != none {
 				result, unread = read(*found)
 			}
-			return status
 		})
 		return firstOf(err, unread)
 	})

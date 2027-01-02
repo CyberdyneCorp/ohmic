@@ -125,13 +125,10 @@ func (c *Circuit) runWatched(w *watch, analyses string, options *RunOptions, do 
 	var results *Results
 	err := c.owned.work(func(handle *C.ohmic_circuit) error {
 		var found *C.ohmic_results
-		err := w.run(func() C.ohmic_status {
-			status := do(handle, chosen, given, &found)
-			// Here, as a function of the user may panic, and then nothing after this happens.
-			results = newResults(found)
-			return status
-		})
-		return err
+		return w.run(
+			func() C.ohmic_status { return do(handle, chosen, given, &found) },
+			func() { results = newResults(found) },
+		)
 	})
 	if results == nil {
 		return nil, err

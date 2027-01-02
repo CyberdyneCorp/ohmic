@@ -210,8 +210,7 @@ func examine[H comparable, T any](
 	var result *T
 	var messages []Message
 	var unread error
-	err = w.run(func() C.ohmic_status {
-		status := do()
+	err = w.run(do, func() {
 		messages, unread = takeMessages(list)
 		var none H
 		if *found != none {
@@ -219,7 +218,6 @@ func examine[H comparable, T any](
 			result, unfound = read(*found, messages)
 			unread = firstOf(unread, unfound)
 		}
-		return status
 	})
 	if err != nil {
 		return nil, withMessages(err, messages)

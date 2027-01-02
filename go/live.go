@@ -41,9 +41,11 @@ func (c *Circuit) Live(ctx context.Context, tran string) (*Live, error) {
 	err = c.owned.work(func(handle *C.ohmic_circuit) error {
 		var begun *C.ohmic_live
 		var start *C.ohmic_results
-		if err := w.run(func() C.ohmic_status {
-			return C.ohmic_circuit_live(handle, given, w.stop, &begun, &start)
-		}); err != nil {
+		err := w.run(
+			func() C.ohmic_status { return C.ohmic_circuit_live(handle, given, w.stop, &begun, &start) },
+			func() {},
+		)
+		if err != nil {
 			return err
 		}
 		live.owned = own(begun, func(handle *C.ohmic_live) { C.ohmic_live_free(handle) })
@@ -150,11 +152,15 @@ func (l *Live) goOn(ctx context.Context, until float64) (*Results, error) {
 		return nil, err
 	}
 	defer w.end()
-	var slice *C.ohmic_results
+	var slice *Results
 	err = l.owned.work(func(handle *C.ohmic_live) error {
-		return w.run(func() C.ohmic_status { return C.ohmic_live_go_on(handle, C.double(until), w.stop, &slice) })
+		var found *C.ohmic_results
+		return w.run(
+			func() C.ohmic_status { return C.ohmic_live_go_on(handle, C.double(until), w.stop, &found) },
+			func() { slice = newResults(found) },
+		)
 	})
-	return newResults(slice), err
+	return slice, err
 }
 
 // Time is the present time in seconds.

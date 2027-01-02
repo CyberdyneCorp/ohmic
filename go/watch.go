@@ -109,13 +109,18 @@ func (w *watch) rows(isWanted bool) C.ohmic_rows_fn {
 	return C.ohmic_rows_fn(C.ohmicGoRows)
 }
 
-// run calls the library and adds to its error why the context ended.
-func (w *watch) run(do func() C.ohmic_status) error {
+// run calls the library and adds to its error why the context ended. keep takes what the library gave, before anything
+// of the user can go wrong. It is not in do, as the library forgets the text of an error when it is asked for more.
+func (w *watch) run(do func() C.ohmic_status, keep func()) error {
 	var err error
-	if w.deliver == nil {
+	work := func() {
 		err = call(do)
+		keep()
+	}
+	if w.deliver == nil {
+		work()
 	} else {
-		w.follow(func() { err = call(do) })
+		w.follow(work)
 	}
 	var failure *Error
 	if errors.As(err, &failure) && failure.Kind == ErrStopped {
