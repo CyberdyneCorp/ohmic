@@ -1,5 +1,6 @@
 //! What the documentation says of commands is true: they and their options exist, those with files of the repository
-//! or of the page run, and so do the codes of messages, the examples and the tasks of `just` that the text names.
+//! or of the page run, and so do the codes of messages, the examples and the tasks of `just` that the text names. The
+//! layers of the crates in the plan are true, too.
 #![allow(clippy::unwrap_used, reason = "a test fails by panicking")]
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -300,4 +301,35 @@ fn commands_of_the_documentation_run() {
     }
     assert_none(&wrong);
     assert!(count >= 20, "only {count} commands run");
+}
+
+/// The crates of Ohmic that a crate needs to run, and not only for its tests.
+fn needs(name: &str) -> Vec<String> {
+    let manifest =
+        std::fs::read_to_string(root().join("crates").join(name).join("Cargo.toml")).unwrap();
+    let sections = manifest
+        .split("\n[")
+        .filter(|section| section.contains("dependencies") && !section.starts_with("dev-"));
+    let lines = sections.flat_map(str::lines).filter(|line| line.starts_with("ohmic-"));
+    lines.map(|line| line.split(['.', ' ', '=']).next().unwrap().to_owned()).collect()
+}
+
+#[test]
+fn crates_stand_in_the_plan_above_what_they_need() {
+    let plan = std::fs::read_to_string(root().join("docs/plan.md")).unwrap();
+    let (_, table) = plan.split_once("| Layer | Crate | Owns |").unwrap();
+    let rows = table.lines().skip(2).take_while(|line| line.starts_with('|'));
+    let layers: BTreeMap<&str, u32> = rows
+        .map(|row| {
+            let mut cells = row.split('|').skip(1).map(str::trim);
+            let layer = cells.next().unwrap().parse().unwrap();
+            (cells.next().unwrap().trim_matches('`'), layer)
+        })
+        .collect();
+    for entry in std::fs::read_dir(root().join("crates")).unwrap() {
+        let name = entry.unwrap().file_name().into_string().unwrap();
+        for needed in needs(&name) {
+            assert!(layers[needed.as_str()] < layers[name.as_str()], "{name} needs {needed}");
+        }
+    }
 }
