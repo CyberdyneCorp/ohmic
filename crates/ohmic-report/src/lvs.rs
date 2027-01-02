@@ -69,7 +69,7 @@ pub fn compared(job: &Job, watch: &mut Watch<'_>) -> Result<Compared, Refusal> {
         Netlist { parsed: &schematic, cell: job.cells[1].as_deref() },
     ];
     let report = compare(netlists, &rules).map_err(|refusal| match refusal {
-        ohmic_lvs::Refusal::Devices(message) => Refusal::Message(message),
+        ohmic_lvs::Refusal::Devices(message) => Refusal::Content(None, message),
         ohmic_lvs::Refusal::Netlist(side, found) => {
             let (subject, parsed) = match side {
                 Side::Layout => (Subject::Layout, &layout),

@@ -109,6 +109,10 @@ fn watched<T: Send>(
         let found = found.map_err(|refusal| match refusal {
             Refusal::File(path, error) => unreadable(&path, &error),
             Refusal::Message(message) => Failure::argument(message),
+            Refusal::Content(path, message) => {
+                messages.push(Message::of_content(path.as_deref(), message));
+                netlist_error(&messages)
+            }
             Refusal::NoProcess => Failure::argument(format!(
                 "a layout needs `process`: {} or a file with its layers",
                 known_processes()

@@ -96,7 +96,10 @@ pub(crate) fn watched<T>(
     let mut watch = Watch { cancel: &cancel, progress: &mut |_| {}, tell: &mut tell };
     work(&mut watch).map_err(|refusal| match refusal {
         Refusal::File(path, error) => unreadable(&path, &error),
-        Refusal::Message(message) => Failure::usage(message),
+        Refusal::Message(message) | Refusal::Content(None, message) => Failure::usage(message),
+        Refusal::Content(Some(path), message) => {
+            Failure::usage(format!("{}: {message}", path.display()))
+        }
         Refusal::NoProcess => Failure::usage(format!(
             "a layout needs `--process`: {} or a file with its layers",
             known_processes()

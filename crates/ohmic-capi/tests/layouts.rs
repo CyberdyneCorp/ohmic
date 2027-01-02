@@ -288,6 +288,30 @@ fn what_cannot_be_compared_is_an_error() {
 }
 
 #[test]
+fn a_damaged_layout_is_an_error_about_the_layout() {
+    let schematic = c_text(&lvs("inverter.spice"));
+    let schematic = OhmicInput { path: schematic.as_ptr(), ..zeroed!(OhmicInput) };
+    let whole = std::fs::read(lvs("inverter.gds")).unwrap();
+    let path = c"cell.gds";
+    for (size, why) in [(400, "ends too early"), (0, "the file is empty")] {
+        let input = OhmicInput {
+            path: path.as_ptr(),
+            data: whole.as_ptr().cast(),
+            data_size: size,
+            ..zeroed!(OhmicInput)
+        };
+        let (status, comparison, said) = compare_inputs(&input, &schematic, Some(sky130()));
+        assert_eq!((status, comparison), (NETLIST, null_mut()), "{}", error());
+        assert!(error().contains(why), "{}", error());
+        assert_eq!(ohmic_messages_count(said), 1);
+        assert!(text(ohmic_messages_text(said, 0)).contains(why));
+        assert_eq!(text(ohmic_messages_path(said, 0)), "cell.gds");
+        assert_eq!((ohmic_messages_severity(said, 0), ohmic_messages_about(said, 0)), (2, 4));
+        ohmic_messages_free(said);
+    }
+}
+
+#[test]
 fn a_layout_alone() {
     let bytes = std::fs::read(lvs("inverter.gds")).unwrap();
     let input =

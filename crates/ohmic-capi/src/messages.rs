@@ -132,6 +132,16 @@ impl Message {
         }
     }
 
+    /// Why the content of a layout is no good.
+    pub(crate) fn of_content(path: Option<&Path>, message: String) -> Self {
+        Self {
+            severity: Severity::Error,
+            about: About::Layout,
+            path: path.map(name).unwrap_or_default(),
+            ..Self::of_result(message)
+        }
+    }
+
     pub(crate) fn is_error(&self) -> bool {
         self.severity == Severity::Error
     }

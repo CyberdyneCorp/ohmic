@@ -46,7 +46,7 @@ impl Input {
     }
 
     fn refused(&self, message: &str) -> Refusal {
-        Refusal::Message(format!("{}: {message}", self.path.display()))
+        Refusal::Content(Some(self.path.clone()), message.to_owned())
     }
 }
 
@@ -107,6 +107,9 @@ pub enum Refusal {
     File(PathBuf, std::io::Error),
     /// A request that makes no sense.
     Message(String),
+    /// A layout whose content is no good, with its path, or one that does not agree with the schematic
+    /// on what a device is.
+    Content(Option<PathBuf>, String),
     /// A layout without the name of its process.
     NoProcess,
     /// The input has errors, all of which were told.
