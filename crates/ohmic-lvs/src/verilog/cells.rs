@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use ohmic_base::{Diagnostic, SourceId, Span};
 use ohmic_syntax::{Node, Subcircuit, Word};
-use ohmic_verilog::wiring::{Pins, Placed, Port, Wiring};
+use ohmic_verilog::wiring::{End, Pins, Placed, Port, Wiring};
 
 use super::{called_from_library, span};
 use crate::Side;
@@ -163,9 +163,13 @@ pub(super) struct Cells<'a> {
     pub(super) used: Vec<bool>,
 }
 
-/// Whether a module has nothing inside, and only says what the pins of a cell are.
+/// Whether a module has nothing inside, and only says what the pins of a cell are. Files of a foundry
+/// with such modules also declare its supplies, as in `supply1 VPWR;`, which are no ports there.
 pub(super) fn is_empty(wiring: &Wiring) -> bool {
-    wiring.instances.is_empty() && wiring.joints.is_empty()
+    let ports = || wiring.ports.iter().flat_map(|port| &port.nets);
+    let is_port =
+        |end: &End| matches!(end, End::Net(net) if ports().any(|&port| port == *net as usize));
+    wiring.instances.is_empty() && !wiring.joints.iter().flat_map(|joint| &joint.ends).any(is_port)
 }
 
 impl<'a> Cells<'a> {
@@ -356,7 +360,8 @@ impl Finder<'_> {
             return Err(Diagnostic::error(code::UNKNOWN_DEVICE, message, place));
         }
         let cell = if let Some(subcircuit) = self.subcircuits.get(&name[..]) {
-            Cell::of_library(subcircuit, stub)?
+            // The pins of a cell that does not count need not fit.
+            Cell::of_library(subcircuit, stub.filter(|_| !is_left_out))?
         } else if let Some((at, (_, wiring))) = module.filter(|_| stub.is_none()) {
             Cell { module: Some(at), ..Cell::of_module(&name, wiring) }
         } else if let Some((source, wiring)) = stub.filter(|_| is_closed || is_left_out) {

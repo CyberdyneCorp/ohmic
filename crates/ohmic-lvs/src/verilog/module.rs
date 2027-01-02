@@ -132,6 +132,7 @@ impl<'a> Translator<'a> {
             return;
         }
         let groups = sheet.groups();
+        let is_nothing = wiring.instances.is_empty() && groups.is_empty();
         for group in &groups {
             self.used.extend(group.global.clone());
         }
@@ -153,6 +154,12 @@ impl<'a> Translator<'a> {
         let is_device = self.rules.traits(&name, None).is_some()
             || self.rules.leaves_out(Side::Schematic, &name);
         if elements.is_empty() && self.cells.used[number] && !is_device {
+            if is_nothing {
+                let name = &wiring.name.text;
+                let message =
+                    format!("the module `{name}` has only wires, and none connects its ports");
+                self.report(Diagnostic::error(code::UNKNOWN_DEVICE, message, sheet.place()));
+            }
             self.wires.insert(number);
             return;
         }

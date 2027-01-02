@@ -547,3 +547,36 @@ fn verilog_is_known_by_its_name_or_its_text() {
     assert!(is_verilog(Path::new("a.txt"), "// x\nmodule a(b);\ninput b;\nendmodule // a\n"));
     assert!(!is_verilog(Path::new("a.spice"), "* module\n.subckt a b\n.ends\n"));
 }
+
+/// As in `sky130_fd_sc_hd__blackbox.v`, where the supplies are wires and no ports.
+#[test]
+fn a_module_with_supplies_alone_is_empty() {
+    let stub = "(* blackbox *) module inv(Y,A); output wire Y; input wire A; supply1 VDD; supply0 VSS; endmodule";
+    let verilog = "module top(a,y); input a; output y; wire n;
+        inv x1(.A(a),.Y(n)); inv x2(.A(n),.Y(y)); endmodule";
+    let libraries = [("cells.spice", CELLS), ("boxes.v", stub)];
+    let report = with_library(CHAIN, verilog, &libraries, SUPPLIES);
+    assert_eq!(report.verdict, Verdict::Match);
+    // It gives the order of the pins, too.
+    let ordered = verilog.replace("inv x1(.A(a),.Y(n))", "inv x1(n,a)");
+    let report = with_library(CHAIN, &ordered, &libraries, SUPPLIES);
+    assert_eq!((report.verdict, report.not_checked.len()), (Verdict::Match, 0));
+    // Without a library the cells must not vanish.
+    let found = refused_with(verilog, &[("boxes.v", stub)], SUPPLIES);
+    assert!(found.contains("the module `inv` is empty"), "{found}");
+    // A wire at one port alone is nothing either.
+    let stub = "module inv(Y,A); output Y; input A; wire w; assign w = A; endmodule";
+    let found = refused_with(verilog, &[("boxes.v", stub)], SUPPLIES);
+    assert!(found.contains("the module `inv` has only wires"), "{found}");
+}
+
+#[test]
+fn a_cell_that_is_left_out_can_have_other_pins_in_its_module() {
+    let stub = "module fill(VDD,VSS,VPB); inout VDD,VSS,VPB; endmodule";
+    let verilog = "module top(a,y); input a; output y; inv x(.A(a),.Y(y)); fill f(); endmodule";
+    let given = format!("{SUPPLIES}.leave_out fill");
+    let layout = ".subckt top a y vdd vss\nX1 a y vdd vss inv\n.ends";
+    let libraries = [("cells.spice", CELLS), ("boxes.v", stub)];
+    assert_eq!(with_library(layout, verilog, &libraries, &given).verdict, Verdict::Match);
+    assert!(refused_with(verilog, &libraries, SUPPLIES).contains("no pin `VPB` at `fill`"));
+}

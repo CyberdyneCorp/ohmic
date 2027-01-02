@@ -153,6 +153,7 @@ Such a netlist often has no supplies. A rule says which net the pins of the cell
 | Nothing says what a pin is at | A warning (`W1601`), and the pin is open. `.y()` says that this is meant, and gives no warning |
 | Two modules or two cells of one name | An error, also if the names differ only in capital letters, which SPICE ignores |
 | Two nets of a module differ only in capital letters | They stay two nets |
+| A module without a content in a file for `--library`, as in `sky130_fd_sc_hd__blackbox.v` | It only tells the order of the pins and bits of a cell. Supplies such as `supply1 VPWR;` in it are no pins |
 | A black box in Verilog has pins by name | They are compared by name. A module without a content in a file for `--library` gives their order and the order of their bits |
 | A black box has pins by order, or a vector at a pin whose bits nobody declares | Its first bit is taken as the highest. A warning (`W1602`) says so, and `not_checked` names it |
 | `.option scale` in a library | It has no effect, as in an included file. Use `.scale schematic=1u` if lengths are in micrometres and the process does not expect that |
