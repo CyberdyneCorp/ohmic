@@ -1,4 +1,5 @@
 //! Schematics in Verilog.
+#![allow(clippy::unwrap_used, clippy::panic, reason = "a test fails by panicking")]
 
 use std::path::Path;
 

@@ -460,6 +460,16 @@ Netlists:
 - **Library cells of SKY130:** 200 random circuits of 240 cells each, with the cells that `ohmic extract` found in the layouts against the netlists of the library, half with a mistake. The verdicts are those of Netgen and of
   version 0.5.0. Of the 109 matches, 104 were proven by cells.
 
+Schematics in Verilog:
+
+- **Blocks that OpenROAD routed,** each layout in GDSII against the Verilog that OpenROAD wrote of it with all cells, and the library of the foundry: four in SKY130, two in SG13G2 and one in GF180MCU, with 582 to 71 172 devices. All
+  seven match, with and without supplies in the Verilog. Netgen 1.5, with the circuit that Magic found in the layout, agrees; for GF180MCU its Verilog needs the wells written out. The largest takes 7.7 s and 1.0 GB, from the
+  layout to the verdict, with at most 4 threads.
+- **Mistakes in the Verilog of these blocks:** 163, such as exchanged nets, a missing or a further cell, a cell of another strength, an open pin and a wrong supply. Ohmic and Netgen find all.
+- **Mistakes in three of the layouts:** 72 pieces of wire, vias or cells removed, and bridges put in. Both programs find the same 54. The other 18 match in both: wires and vias with a second way around, and bridges inside one net.
+- **Random hierarchies written in Verilog and in SPICE:** 40 000, about half of them with a difference from the layout. The verdict, the numbers of nets and the devices are the same each time.
+- **Broken files:** of 40 000 cut or changed ones, 38 437 are refused and 1563 can be read. None ends the program.
+
 Only one whole chip has been tried. When a large circuit has one wrong connection, the verdict is right but the list of devices without a partner can be long.
 
 ## An independent test

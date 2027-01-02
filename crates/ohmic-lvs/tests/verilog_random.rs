@@ -1,4 +1,10 @@
 //! Random netlists in Verilog against the same in SPICE, and files with damage.
+#![allow(
+    clippy::unwrap_used,
+    clippy::panic,
+    clippy::print_stdout,
+    reason = "a test fails by panicking and tells how much it did"
+)]
 
 use std::fmt::Write as _;
 use std::time::{Duration, Instant};

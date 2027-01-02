@@ -44,6 +44,7 @@ fn every_step_looks_for_a_stop() {
         schematic: example("inverter.spice"),
         cells: [None, None],
         rules: Vec::new(),
+        libraries: Vec::new(),
         dialect: None,
         flat: false,
         process: sky130(),
