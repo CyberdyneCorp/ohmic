@@ -88,7 +88,13 @@ impl Boxes {
                 .filter(|(.., piece)| usize::from(piece.part) < wires)
                 .map(|(at, number, piece)| ((at, piece.net), regions[number as usize]))
         };
-        let users = [found.firm, found.nets].map(|nets| Users::new(of_wires(), nets, found.used));
+        // A contact to a well connects what it reaches, too.
+        let contacts = found.plane.weak.iter().flatten().copied();
+        let contacts = contacts
+            .filter(|&at| found.rules.weak >> found.plane.regions[at as usize].part & 1 == 0);
+        let touched = found.used.iter().copied().chain(contacts).collect();
+        let users = [(found.firm, &touched), (found.nets, found.used)]
+            .map(|(nets, used)| Users::new(of_wires(), nets, used));
         self.report_hidden(flat, found, &users, regions, &mut out);
         self.report_clashes(flat, found.plane, &mut out.problems);
         let bodies = pieces().filter(|(.., piece)| usize::from(piece.part) >= wires);

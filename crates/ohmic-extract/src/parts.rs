@@ -139,10 +139,14 @@ impl Sort {
         let bodies = bodies.filter(|(_, body)| body.is_checked() && is_own(&body.place));
         let bodies = bodies.fold(0, |all, (at, _)| all | 1 << (rules.wires.len() + at));
         sort.boxed = sort.parts & bodies;
-        if *outside == 0 {
-            let is_weak = |pair: &mut [u8; 2]| has_any(rules.weak, *pair);
-            sort.boxed_wells = sort.joined.extract_if(.., is_weak).collect();
-        }
+        let around = (*outside != 0).then(|| Self::new(rules, *outside));
+        let is_around = |pair: &[u8; 2]| around.iter().any(|own| own.joined.contains(pair));
+        let is_boxed = |pair: &mut [u8; 2]| {
+            has_any(rules.weak, *pair)
+                && !is_around(pair)
+                && alone.iter().any(|own| own.joined.contains(pair))
+        };
+        sort.boxed_wells = sort.joined.extract_if(.., is_boxed).collect();
         sort
     }
 

@@ -143,7 +143,12 @@ pub(crate) struct Swept {
     pub(crate) clashes: Vec<(Clash, Point)>,
     /// For pieces of a black box a place inside them, with the size of what is around it.
     pub(crate) spots: Vec<(u32, Spot)>,
+    /// With more than this only the largest ones are kept.
+    most_spots: usize,
 }
+
+/// The places in a tile that are kept at first.
+const MOST_SPOTS: usize = 1 << 14;
 
 /// A place inside a piece. That in the largest part of it is the best one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -185,6 +190,17 @@ impl Swept {
             let spots = bits(sort.parts & borders.probed).map(|part| (own.node(part), spot));
             self.spots.extend(spots);
         }
+        // There are many more places than pieces.
+        if self.spots.len() > self.most_spots {
+            self.keep_largest_spots();
+            self.most_spots = 2 * self.spots.len().max(MOST_SPOTS);
+        }
+    }
+
+    /// Keeps the largest place of each piece.
+    fn keep_largest_spots(&mut self) {
+        self.spots.sort_unstable_by_key(|&(node, spot)| (node, std::cmp::Reverse(spot)));
+        self.spots.dedup_by_key(|(node, _)| *node);
     }
 }
 
@@ -233,6 +249,7 @@ pub(crate) fn sweep(
             owned: Vec::new(),
             clashes: Vec::new(),
             spots: Vec::new(),
+            most_spots: MOST_SPOTS,
         },
         depths: [0; 64],
         insides: Vec::new(),
@@ -585,9 +602,7 @@ impl Sweep<'_> {
         found.owned.sort_unstable();
         found.owned.dedup();
         found.spots.iter_mut().for_each(|(node, _)| *node = number(*node));
-        // The largest one of each piece comes first.
-        found.spots.sort_unstable_by_key(|&(node, spot)| (node, std::cmp::Reverse(spot)));
-        found.spots.dedup_by_key(|(node, _)| *node);
+        found.keep_largest_spots();
         found
     }
 }
