@@ -8,7 +8,7 @@ use crate::graph::{Graph, size_groups, unlike_sizes};
 use crate::partition::Partition;
 use crate::reduce::reduce;
 use crate::report::{ClassReport, DeviceName, PinDifference, Report, SizeDifference, Verdict};
-use crate::search::{Failure, PATIENCE, is_proof, search};
+use crate::search::{Care, Failure, USUAL, is_proof, search};
 
 /// The nets of both circuits that a name ties together.
 pub(crate) struct Pins {
@@ -96,7 +96,7 @@ pub(crate) fn compare(mut circuits: [Circuit; 2]) -> Report {
         lonely: [Vec::new(), Vec::new()],
         warnings: circuits.map(|circuit| circuit.warnings.clone()),
     };
-    let strict = strictly(circuits, &pins, PATIENCE);
+    let strict = strictly(circuits, &pins, USUAL);
     report.nets = strict.1;
     if strict.0.is_ok() && report.pins.is_empty() {
         report.verdict = Verdict::Match;
@@ -186,7 +186,7 @@ pub(crate) fn classes(classes: &[Class], counted: &Counted) -> Vec<ClassReport> 
 pub(crate) fn strictly(
     circuits: [&Circuit; 2],
     pins: &Pins,
-    patience: usize,
+    care: Care,
 ) -> (Result<Vec<usize>, Failure>, [usize; 2]) {
     let numbers = [0, 1].map(|side| pins.numbers(side));
     let graphs = [0, 1]
@@ -206,10 +206,11 @@ pub(crate) fn strictly(
         devices.chain(nets).collect::<Vec<_>>()
     });
     let graphs = [&graphs[0], &graphs[1]];
-    let agree = |own: usize, other: usize| unlike_sizes(circuits, [own, other]).is_empty();
+    let agree =
+        |own: usize, other: usize| unlike_sizes(circuits, [own, other], care.margin).is_empty();
     let found = Partition::new(graphs, &keys, &agree)
         .map_err(|_| Failure::Different)
-        .and_then(|mut partition| search(&mut partition, &|_, _| None, patience))
+        .and_then(|mut partition| search(&mut partition, &|_, _| None, care.patience))
         .and_then(|partners| {
             let is_right = is_proof(graphs, &partners)
                 && (0..graphs[0].devices).all(|at| agree(at, partners[at]))
@@ -251,20 +252,20 @@ fn loosely(circuits: [&Circuit; 2], pins: &Pins) -> Result<Partners, Failure> {
     // Nets that look alike differ in the sizes of their devices.
     let fits = |own: usize, other: usize| {
         if own < graphs[0].devices {
-            return unlike_sizes(circuits, [own, other]).is_empty();
+            return unlike_sizes(circuits, [own, other], 0.0).is_empty();
         }
         let mut left = graphs[1].edges(other).to_vec();
         graphs[0].edges(own).iter().all(|&(device, pin)| {
             let partner = left.iter().position(|&(partner, other_pin)| {
                 let devices = [device as usize, partner as usize];
-                pin == other_pin && unlike_sizes(circuits, devices).is_empty()
+                pin == other_pin && unlike_sizes(circuits, devices, 0.0).is_empty()
             });
             partner.map(|at| left.swap_remove(at)).is_some()
         })
     };
     let best =
         |own: usize, others: &[usize]| others.iter().copied().find(|&other| fits(own, other));
-    let partners = search(&mut partition, &best, PATIENCE)?;
+    let partners = search(&mut partition, &best, USUAL.patience)?;
     if !is_proof(graphs, &partners) {
         return Err(Failure::Undecided);
     }
@@ -278,7 +279,7 @@ fn loosely(circuits: [&Circuit; 2], pins: &Pins) -> Result<Partners, Failure> {
 /// Notes the sizes and pins that differ between circuits with the same connections.
 fn differences(circuits: [&Circuit; 2], pins: &Pins, partners: &Partners, report: &mut Report) {
     for (own, &other) in partners.devices.iter().enumerate() {
-        for (size, values) in unlike_sizes(circuits, [own, other]) {
+        for (size, values) in unlike_sizes(circuits, [own, other], 0.0) {
             let devices = [(0, own), (1, other)]
                 .map(|(side, at): (usize, usize)| DeviceName::new(circuits[side], at));
             report.sizes.push(SizeDifference { devices, size, values });

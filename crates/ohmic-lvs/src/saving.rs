@@ -10,9 +10,11 @@ use crate::read::top;
 use crate::rules::Rules;
 use crate::{Netlist, Side};
 
-/// How much smaller the circuits must be with each cell once. If they are made flat after all,
-/// because something differs, the attempt has cost a small share of the time.
+/// How much smaller the circuits must be with each cell once.
 const SHARE: f64 = 4.0;
+/// What share of the flat circuits an attempt may look at. Devices at the border of a cell, and
+/// cells that do not match, are looked at again in each circuit that calls them.
+const ATTEMPT: f64 = 0.5;
 /// Deeper circuits are refused by the flat comparison.
 const MAX_DEPTH: usize = 64;
 
@@ -59,7 +61,7 @@ pub(crate) fn room(netlists: [Netlist<'_>; 2], rules: &Rules) -> Option<usize> {
         flat += count.total(&|_| false)?;
         once += count.total(&is_shared)?;
     }
-    (flat >= SHARE * once).then_some((flat / SHARE) as usize)
+    (flat >= SHARE * once).then_some((flat * ATTEMPT) as usize)
 }
 
 fn definitions(netlist: Netlist<'_>) -> HashMap<String, Arc<Subcircuit>> {

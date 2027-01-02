@@ -67,23 +67,24 @@ impl<'c> Graph<'c> {
     }
 }
 
+/// The least tolerance: rounding must not decide where a rule asks for equal sizes.
+const EXACT: f64 = 1e-9;
+
 /// Whether two sizes are the same within a share of the larger one.
 fn is_close(own: &Size, other: &Size, tolerance: f64) -> bool {
     match (own, other) {
-        (Size::Number(a), Size::Number(b)) => {
-            // Rounding must not decide at a tolerance of zero.
-            let room = tolerance.max(1e-9) * a.abs().max(b.abs());
-            (a - b).abs() <= room
-        }
+        (Size::Number(a), Size::Number(b)) => (a - b).abs() <= tolerance * a.abs().max(b.abs()),
         (Size::Text(a), Size::Text(b)) => a == b,
         _ => false,
     }
 }
 
 /// The sizes of two devices of one class that differ. `None` stands for one that is not given.
+/// `margin` is how much closer than the tolerance they have to be, as a share.
 pub(crate) fn unlike_sizes(
     circuits: [&Circuit; 2],
     devices: [usize; 2],
+    margin: f64,
 ) -> Vec<(String, [Option<Size>; 2])> {
     let [own, other] = [0, 1].map(|side| &circuits[side].devices[devices[side]]);
     let traits = &circuits[0].classes[own.class].traits;
@@ -97,7 +98,7 @@ pub(crate) fn unlike_sizes(
         .into_iter()
         .map(|name| (name.clone(), [find(&own.sizes, name), find(&other.sizes, name)]));
     let differ = |(name, sizes): &(String, [Option<Size>; 2])| match sizes {
-        [Some(a), Some(b)] => !is_close(a, b, traits.tolerance(name)),
+        [Some(a), Some(b)] => !is_close(a, b, traits.tolerance(name).max(EXACT) - margin),
         _ => true,
     };
     pairs.filter(differ).collect()
@@ -130,7 +131,7 @@ pub(crate) fn size_groups(circuits: [&Circuit; 2]) -> [Vec<Vec<u32>>; 2] {
     }
     for ((class, name), mut list) in values {
         list.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let tolerance = circuits[0].classes[class].traits.tolerance(name);
+        let tolerance = circuits[0].classes[class].traits.tolerance(name).max(EXACT);
         let (mut group, mut last) = (0, None);
         for (value, side, at) in list {
             let is_near =

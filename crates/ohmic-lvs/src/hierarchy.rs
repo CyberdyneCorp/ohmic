@@ -8,7 +8,7 @@
 //! border of a cell does not stop that. So a cell is divided first:
 //!
 //! - A device that could be joined and has all its pins at pins of the cell is *lifted*: each
-//!   call has it beside its box.
+//!   call has it beside its box. Those at the same pins are joined at once.
 //! - A device that could be joined in series at a pin of the cell, and has another pin
 //!   inside, keeps the cell open: it is made flat in all circuits that call it.
 //! - No device of what is left can ever be joined with one outside. One in parallel would be at
@@ -25,9 +25,10 @@ use crate::circuit::{Circuit, Class, Device, Net};
 use crate::compare::{Counted, Pins, classes, note_sizes, pin_name, strictly};
 use crate::kind::Kind;
 use crate::read::{Call, Cell, Sheet, read_cells};
-use crate::reduce::{joins, reduce};
+use crate::reduce::{in_parallel, joins, reduce};
 use crate::report::{RepeatedCell, Report, Verdict};
 use crate::rules::{Rules, Traits};
+use crate::search::STRICT;
 use crate::{Netlist, Side};
 
 /// A cell that has a partner on the other side.
@@ -236,7 +237,9 @@ impl Design {
     }
 
     fn divide(&self, cell: &Cell, mut view: View, pins: &[Option<usize>]) -> Option<Ready> {
-        let mut lifted = Vec::new();
+        // Only what is never in series can be joined before it is beside the box: a width that
+        // adds up would decide there which devices are alike.
+        let (mut lifted, mut alike) = (Vec::new(), Vec::new());
         let mut kept = Vec::new();
         for mut device in std::mem::take(&mut view.circuit.devices) {
             let class = &self.classes[device.class];
@@ -244,7 +247,11 @@ impl Design {
             let outside: Option<Vec<usize>> = device.nets.iter().map(|&net| pins[net]).collect();
             if let Some(outside) = outside.filter(|_| parallel || series) {
                 device.nets = outside;
-                lifted.push(device);
+                if series {
+                    lifted.push(device)
+                } else {
+                    alike.push(device)
+                }
                 continue;
             }
             let mut ends = class.traits.kind.pair().into_iter().flatten();
@@ -260,6 +267,7 @@ impl Design {
         if kept.is_empty() {
             return None;
         }
+        lifted.extend(in_parallel(alike, &self.classes));
         view.circuit.devices = kept;
         reduce(&mut view.circuit);
         let mut inside = view.inside;
@@ -377,7 +385,7 @@ impl Design {
         if pins.lonely.iter().any(|names| !names.is_empty()) {
             return None;
         }
-        let (proof, nets) = strictly(circuits, &pins, 0);
+        let (proof, nets) = strictly(circuits, &pins, STRICT);
         proof.ok()?;
         let inside = [&own.inside, &other.inside];
         let counted = self.counted(circuits, inside);
@@ -462,7 +470,7 @@ fn is_same(own: &Ready, other: &Ready) -> bool {
     let pairs = own.pins.iter().zip(&other.pins);
     let common = pairs.map(|((net, label), (partner, _))| (label.clone(), [*net, *partner]));
     let pins = Pins { common: common.collect(), lonely: [Vec::new(), Vec::new()] };
-    strictly([&own.circuit, &other.circuit], &pins, 0).0.is_ok()
+    strictly([&own.circuit, &other.circuit], &pins, STRICT).0.is_ok()
 }
 
 /// Divides cells into groups in which each of one side fits each of the other. `partners` has

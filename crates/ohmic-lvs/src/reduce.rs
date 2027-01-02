@@ -75,10 +75,16 @@ fn join(device: &mut Device, other: &Device, traits: &Traits, rule: Rule) {
 }
 
 fn parallel(circuit: &mut Circuit) {
+    let devices = std::mem::take(&mut circuit.devices);
+    circuit.devices = in_parallel(devices, &circuit.classes);
+}
+
+/// Joins devices at the same nets.
+pub(crate) fn in_parallel(devices: Vec<Device>, classes: &[Class]) -> Vec<Device> {
     let mut known = HashMap::new();
-    let mut kept: Vec<Device> = Vec::with_capacity(circuit.devices.len());
-    for device in std::mem::take(&mut circuit.devices) {
-        let class = &circuit.classes[device.class];
+    let mut kept: Vec<Device> = Vec::with_capacity(devices.len());
+    for device in devices {
+        let class = &classes[device.class];
         let traits = &class.traits;
         let rule = crate::Kind::parallel;
         let Some(fixed) = traits.parallel.then(|| fixed(&device, traits, rule)).flatten() else {
@@ -98,7 +104,7 @@ fn parallel(circuit: &mut Circuit) {
             }
         }
     }
-    circuit.devices = kept;
+    kept
 }
 
 /// Joins devices that share a net with nothing else on it. Returns whether there were any.

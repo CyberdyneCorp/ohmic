@@ -5,7 +5,22 @@ use crate::partition::{Conflict, Partition};
 
 /// How many decisions may turn out wrong before the search gives up. Real circuits need none
 /// or a few: where corners look alike after the refinement, any choice is right as a rule.
-pub(crate) const PATIENCE: usize = 2000;
+const PATIENCE: usize = 2000;
+
+/// How sure a comparison has to be.
+#[derive(Clone, Copy)]
+pub(crate) struct Care {
+    /// How many decisions may turn out wrong.
+    pub(crate) patience: usize,
+    /// How much closer than their tolerance sizes have to be, as a share.
+    pub(crate) margin: f64,
+}
+
+/// What decides about flat circuits.
+pub(crate) const USUAL: Care = Care { patience: PATIENCE, margin: 0.0 };
+/// What decides about cells, so that flat circuits give the same answer: sizes that add up in
+/// another order are rounded in another way, and a search with wrong decisions could take longer.
+pub(crate) const STRICT: Care = Care { patience: 0, margin: 1e-10 };
 
 /// How a search ended without a result.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
