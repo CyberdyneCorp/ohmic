@@ -164,7 +164,7 @@ impl Common {
 }
 
 /// How the netlist is read.
-#[derive(Clone, Debug, Args)]
+#[derive(Clone, Debug, Default, Args)]
 pub(crate) struct Language {
     /// The program that the netlist was written for: `ngspice`, `ngspice-hs`, `hspice`,
     /// `pspice` or `ltspice` [default: `.options dialect=...` of the netlist, `set ngbehavior=...`

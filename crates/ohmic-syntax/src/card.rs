@@ -325,9 +325,10 @@ fn strip_comment(line: &str, dialect: Dialect) -> &str {
     let only_semicolon = dialect.reads_pspice_models();
     let bytes = line.as_bytes();
     // File names may contain `//`, so on these lines it needs a space before it.
-    let paths = [".include", ".inc", ".incl", ".lib", ".hdl"];
+    let paths = [".include", ".inc", ".incl", ".lib", ".hdl", ".osdi", ".pre_osdi"];
     let keyword = first_word(line);
-    let is_path = paths.iter().any(|word| keyword.eq_ignore_ascii_case(word));
+    let is_any = |words: &[&str]| words.iter().any(|word| keyword.eq_ignore_ascii_case(word));
+    let (is_path, has_many) = (is_any(&paths), is_any(&paths[5..]));
     let mut at = 0;
     while at < bytes.len() {
         let spaced = at == 0 || matches!(bytes[at - 1], b' ' | b'\t' | b',');
@@ -336,6 +337,10 @@ fn strip_comment(line: &str, dialect: Dialect) -> &str {
             // `$` is legal inside names, so it only starts a comment after a space.
             // A path can start with a variable, as in `.lib $PDK_ROOT/a.lib tt`.
             b'$' if is_path && line[keyword.len()..at].trim().is_empty() => false,
+            // Any of several files may have one.
+            b'$' if has_many && bytes.get(at + 1).is_some_and(|next| !b" \t".contains(next)) => {
+                false
+            }
             b'$' => spaced && !only_semicolon,
             b'/' if !only_semicolon => bytes.get(at + 1) == Some(&b'/') && (spaced || !is_path),
             // In PSpice an apostrophe can stand before a level, as in `'0`.
@@ -393,6 +398,9 @@ mod tests {
         assert_eq!(strip_comment("R1 a 0 5 ; don't", Dialect::Ngspice), "R1 a 0 5");
         let with_variable = ".lib $PDK_ROOT/a.lib tt $ corner";
         assert_eq!(strip_comment(with_variable, Dialect::Ngspice), ".lib $PDK_ROOT/a.lib tt");
+        let models = ".osdi $KIT/a.osdi ${KIT}/b.osdi $ models";
+        let names = ".osdi $KIT/a.osdi ${KIT}/b.osdi";
+        assert_eq!(strip_comment(models, Dialect::Ngspice), names);
         assert_eq!(strip_comment("R1 a 0 $ value", Dialect::Ngspice), "R1 a 0");
     }
 

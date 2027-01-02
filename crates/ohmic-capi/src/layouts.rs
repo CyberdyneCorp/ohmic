@@ -10,6 +10,7 @@ use ohmic_report::lvs::{self, Job};
 
 use crate::document::Document;
 use crate::failure::{Failure, Outcome};
+use crate::inputs::of_environment;
 use crate::messages::{Message, Messages, netlist_error};
 use crate::records::{OhmicComparisonData, OhmicExtractionData};
 use crate::specification::unreadable;
@@ -57,7 +58,7 @@ pub(crate) fn compare(
         dialect: dialect.map_err(Failure::argument)?,
         process: ways.process,
         // As for circuits, the environment of the program changes nothing.
-        variable: |_| None,
+        variable: of_environment,
     };
     let (found, messages) = watched(&ways.watch, |watch| lvs::compared(&job, watch))?;
     Ok(made(found, messages, |found, messages| {

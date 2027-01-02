@@ -4,7 +4,7 @@ use std::fmt;
 use std::rc::Rc;
 
 /// Commands whose arguments keep their capitals: file names and free text.
-const KEEPS_CASE: [&str; 18] = [
+const KEEPS_CASE: [&str; 20] = [
     "alias",
     "wrnodev",
     "echo",
@@ -23,6 +23,8 @@ const KEEPS_CASE: [&str; 18] = [
     "setcs",
     "gnuplot",
     "hardcopy",
+    "osdi",
+    "pre_osdi",
 ];
 
 /// Where a line of a script was written.

@@ -794,12 +794,39 @@ fn scripts_change_parameters_of_verilog_a_models() {
     assert!(shown.errors[0].contains("only the netlist can do"), "{:?}", shown.errors);
 }
 
+/// A script may load the models, and then a netlist that says nothing about them.
 #[test]
-fn loading_machine_code_is_refused_with_advice() {
-    for command in ["pre_osdi part.osdi", "osdi part.osdi"] {
-        let (_, shown) = run(DIODE, command);
-        assert!(shown.errors[0].contains(".hdl"), "{:?}", shown.errors);
+fn compiled_models_of_a_script_serve_later_netlists() {
+    let circuit = circuit_with_model("control_osdi");
+    let source = circuit.split('"').nth(1).unwrap();
+    let folder = std::path::Path::new(source).parent().unwrap();
+    let second = circuit.lines().filter(|line| !line.starts_with(".hdl"));
+    let second = second.collect::<Vec<_>>().join("\n");
+    std::fs::write(folder.join("second.cir"), format!("{second}\n.op\n.end\n")).unwrap();
+    let shown = folder.display();
+    let load = |command: &str| format!("{command}\nsource {shown}/second.cir\nop\necho $&v(a)");
+    for command in ["pre_osdi", "osdi"] {
+        let (_, shown) = run(DIODE, &load(&format!("{command} {shown}/part.osdi")));
+        assert_eq!((&shown.errors, &shown.warnings), (&vec![], &vec![]), "{command}");
+        assert_eq!(shown.out.trim(), "1");
     }
+    // The netlist with the script warns of a missing source itself, a file with only a script
+    // does not.
+    let (_, shown_twice) = run(DIODE, &load("osdi nothing.osdi"));
+    assert_eq!(shown_twice.warnings, [""; 0]);
+    assert!(shown_twice.errors[0].contains("`N` element"), "{:?}", shown_twice.errors);
+    // Nobody else tells where a netlist that a script loads was looked for.
+    let unused = folder.join("unused.cir");
+    std::fs::write(&unused, "t\nR1 a 0 1\n.control\nosdi lib/nothing.osdi\nop\n.endc\n").unwrap();
+    let (_, shown) = run(DIODE, &format!("source {}", unused.display()));
+    let [warning] = &shown.warnings[..] else { panic!("{:?}", shown.warnings) };
+    assert!(warning.contains("searched `") && warning.contains("`verilog-a`"), "{warning}");
+    let only = folder.join("only.sp");
+    std::fs::write(&only, "* only a script\n.control\nosdi nothing.osdi\n.endc\n").unwrap();
+    let (_, shown) = run(DIODE, &format!("source {}", only.display()));
+    assert_eq!(shown.errors, [""; 0]);
+    let [warning] = &shown.warnings[..] else { panic!("{:?}", shown.warnings) };
+    assert!(warning.contains("only.sp:3: ") && warning.contains("`nothing.va`"), "{warning}");
 }
 
 /// The numbers are those of ngspice 47, which goes through the same times here.

@@ -621,7 +621,6 @@ examples/lvs/inverter_open.spice: mismatch
 - Also read `not_compared` of each device class: these sizes are in a netlist, but were not compared.
 - A stop takes effect between the steps: reading, finding the devices, comparing. So it can take a while: finding the 81,205 devices of a
   processor in SKY130 (9 MB of GDSII) takes 3.5 s, in which nothing stops it. There is no result then.
-- Names of files with `$VARIABLE` are not replaced from the environment, as they are on the command line.
 
 `ohmic_extract` gives the circuit of a layout alone: its nets, pins and devices, and the netlist that `ohmic extract` writes. After `ohmic_compare` of a layout the same is in `extraction`.
 
@@ -820,6 +819,7 @@ The limits are those of the command line. They catch mistakes and do not protect
 - A netlist has at most 5,000,000 statements, 5,000,000 elements, 2,000,000 instances of subcircuits and 100,000 includes. A file has at most 256 MiB, and a sweep at most
   1,000,000 points.
 - Neither the time nor the memory of a simulation is limited. If the memory runs out, the program ends.
+- Names of files can have variables of the environment, such as `$PDK_ROOT`. For `pre_osdi` and `.osdi` the library reads the [Verilog-A source](../guide/verilog-a.md#compiled-models) of the model. It does not tell which file that was, as the command line does.
 - A netlist can read any file that your program may read, with `.include`, `.lib` and `.hdl`. This is the default of all interfaces, and cannot be changed here. It cannot write files or start
   programs: only `raw_path` writes a file, and that is yours.
 - `.control` scripts are not run.

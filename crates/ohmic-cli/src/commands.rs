@@ -62,7 +62,8 @@ fn show(
     json: bool,
     console: &mut Console,
 ) -> Result<Netlist, Failure> {
-    let Loaded { mut diagnostics, sources, .. } = loaded;
+    let Loaded { mut diagnostics, sources, notes, .. } = loaded;
+    notes.iter().for_each(|note| console.note(note));
     if let Some(session) = &session {
         diagnostics.extend(session.check_measures());
     }
@@ -254,7 +255,7 @@ fn require_terminal() -> Result<(), Failure> {
     }
 }
 
-pub(crate) fn tui(deck: Option<&Path>) -> Result<u8, Failure> {
+pub(crate) fn tui(deck: Option<&Path>, console: &Console) -> Result<u8, Failure> {
     if let Some(path) = deck.filter(|path| ohmic_session::schematic::is_schematic(path)) {
         let path = path.display();
         let message = format!(
@@ -267,7 +268,8 @@ pub(crate) fn tui(deck: Option<&Path>) -> Result<u8, Failure> {
     let document = ohmic_tui::Document::open(deck)
         .map_err(|error| unreadable(deck.unwrap_or(Path::new("")), &error))?;
     require_terminal()?;
-    interface(ohmic_tui::run(document))
+    let context = startup::context(&Language::default(), deck, console)?;
+    interface(ohmic_tui::run(document.with_context(context)))
 }
 
 pub(crate) fn plot(raw: &Path) -> Result<u8, Failure> {

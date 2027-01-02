@@ -36,7 +36,7 @@ impl About<'_> {
     /// The document with these members.
     #[must_use]
     pub fn document(&self, results: Json) -> Json {
-        let Messages { diagnostics: found, sources } = self.found;
+        let Messages { diagnostics: found, sources, .. } = self.found;
         let mut members = vec![
             ("specification".to_owned(), Json::optional(Some(self.specification.display()))),
             ("netlist".to_owned(), Json::optional(Some(self.netlist.display()))),

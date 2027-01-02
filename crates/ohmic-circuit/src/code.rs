@@ -19,6 +19,8 @@ pub const SECTIONS_SKIPPED: &str = "W0401";
 pub const HIDDEN_MODEL: &str = "W0402";
 /// A file has the name in upper and lower case that differ from the netlist.
 pub const OTHER_CASE: &str = "W0403";
+/// A compiled model of ngspice has no Verilog-A source to take its place, or several.
+pub const NO_SOURCE: &str = "W0404";
 
 /// Parameters depend on each other in a circle.
 pub const PARAMETER_CYCLE: &str = "E0501";

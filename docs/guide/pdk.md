@@ -143,7 +143,8 @@ When this table was made, two of SKY130 ran only in ngspice:
 ## IHP SG13G2
 
 The models of IHP's open 130 nm process are in [Verilog-A](verilog-a.md): PSP103, VBIC 1.3, R3, MOSVAR and two capacitors.
-Where ngspice loads compiled `.osdi` files, name their sources with `.hdl`:
+ngspice loads them as compiled `.osdi` files. Ohmic reads [their sources](verilog-a.md#compiled-models) in the folder `verilog-a` of the kit, so a netlist with `pre_osdi`, or with the `.spiceinit` of the kit, runs unchanged.
+A new netlist can name the source with `.hdl`:
 
 ```spice
 Inverter of SG13G2
@@ -161,6 +162,20 @@ Vin in 0 0
 - **A warning** says that `level=103.6` is rounded. ngspice drops the fraction without a word.
 - **Statistical sections** such as `mos_tt_stat` draw random values, the same ones in every run. `ohmic sweep --monte-carlo` draws
   new ones. They were not compared with ngspice, whose random numbers differ.
+
+These netlists have `pre_osdi $PDK_ROOT/$PDK/libs.tech/ngspice/osdi/...` in their script and ran unchanged in both programs, with `reltol=1e-6`. Each difference is the largest of the currents into the terminals, as a part
+of the largest current:
+
+| Device | Compiled models | Operating point | `.ac` at 1 MHz |
+| --- | --- | --- | --- |
+| `sg13_lv_nmos`, `sg13_lv_pmos`, `sg13_hv_nmos`, `sg13_hv_pmos` | `psp103` | below 2e-13 | the same |
+| The same NMOS with `rfmode=1` | `psp103`, `psp103_nqs` | below 4e-14 | the same |
+| `rsil`, `rhigh`, `rppd` | `r3_cmc` | the same | the same |
+| `sg13_hv_svaricap` | `mosvar`, `psp103_nqs` | both 0 | the same |
+| `sg13_moscap_n`, `sg13_moscap_p` | `psp103_nqs` | 2.7e-4, at 0.2 pA | 1e-8 |
+| `cap_cmomi`, `cap_cmomf` | `cap_cmomi`, `cap_cmomf` | 8.9e-5, at 1 pA | 5e-9 |
+
+Five netlists that others published, with `pre_osdi` and the cells of the kit, run as well: a phase detector, a charge pump, a divider, an oscillator and a whole phase-locked loop.
 
 The largest differences to ngspice 47, from `tools/compare_pdk.py` and measured as [above](#agreement-with-ngspice):
 
@@ -180,7 +195,7 @@ Other parts of the kit, run once in both programs for an operating point and `.a
 
 - **Agree to 1e-3 or better:** the resistors, RF transistors, varactor, capacitors, Schottky diodes and `pnpMPA`. The standard cells
   `sg13g2_nand2_1`, `sg13g2_inv_4` and `sg13g2_dfrbp_1` agree within 67 uV.
-- **`npn13G2` and its relatives:** the currents agree to 3.7e-5. In `.ac` they differ by a factor of 2.4, because ngspice takes
+- **`npn13G2` and its relatives:** the currents agree to 3.7e-5 at 27 °C. At 85 °C they differ by 0.84 %. In `.ac` they differ by a factor of 2.4, because ngspice takes
   self-heating with the wrong sign there.
 - **Antenna diodes** differ by up to 3.4e-3 in `.ac`, and the ESD diodes `diodevdd_2kv` and `diodevss_2kv` by 4 % at 2 pA. The
   causes have not been examined.

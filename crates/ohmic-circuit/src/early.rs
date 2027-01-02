@@ -153,7 +153,7 @@ pub(crate) fn file_bridge(family: &str, direction: &str) -> String {
 }
 
 /// Lines with those that continue them.
-fn joined(script: &[(String, Span)]) -> Vec<(String, Span)> {
+pub(crate) fn joined(script: &[(String, Span)]) -> Vec<(String, Span)> {
     let mut lines: Vec<(String, Span)> = Vec::new();
     for (text, span) in script {
         match (text.strip_prefix('+'), lines.last_mut()) {

@@ -8,6 +8,11 @@ use std::sync::{Mutex, PoisonError};
 use ohmic_session::NetlistFiles;
 use ohmic_session::context::AnyFile;
 
+/// The value of a variable such as `PDK_ROOT`, for the names of files in a netlist.
+pub(crate) fn of_environment(name: &str) -> Option<String> {
+    std::env::var(name).ok()
+}
+
 /// Reads files for netlists, and remembers them: also those of models and the data for these, which
 /// messages do not name.
 #[derive(Debug, Default)]
@@ -35,6 +40,10 @@ impl NetlistFiles for Inputs {
 
     fn locate_any_case(&self, path: &Path) -> Option<PathBuf> {
         AnyFile.locate_any_case(path)
+    }
+
+    fn folders_in(&self, path: &Path) -> Vec<PathBuf> {
+        AnyFile.folders_in(path)
     }
 
     fn read(&self, identity: &Path) -> Result<Vec<u8>> {

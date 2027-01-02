@@ -17,6 +17,7 @@ use crate::border::Tree;
 use crate::circuit::{Loading, Source};
 use crate::document::Document;
 use crate::failure::{Failure, Outcome, Status};
+use crate::inputs::of_environment;
 use crate::messages::{Message, Messages, netlist_error};
 use crate::records::{
     OhmicFaultReportData, OhmicRankingData, OhmicSpecificationData, OhmicVerificationData,
@@ -53,7 +54,12 @@ fn try_load(source: Source, loading: Loading, seed: Option<u64>) -> Outcome<Made
     let dialect = loading.dialect.as_deref().map(str::parse).transpose();
     let dialect = dialect.map_err(Failure::argument)?;
     let cancel = CancelToken::default();
-    let context = LoadContext { dialect, cancel: cancel.clone(), ..LoadContext::default() };
+    let context = LoadContext {
+        dialect,
+        cancel: cancel.clone(),
+        variable: of_environment,
+        ..LoadContext::default()
+    };
     let given = loading.path.map(PathBuf::from);
     loading.watch.run(&cancel, || {
         let (path, text) = match source {

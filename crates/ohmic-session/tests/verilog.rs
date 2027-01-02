@@ -627,15 +627,6 @@ fn macros_can_be_defined_in_the_netlist() {
 }
 
 #[test]
-fn compiled_models_of_other_programs_are_refused_with_advice() {
-    for word in [".osdi", ".pre_osdi"] {
-        let loaded = load("", &format!("{word} x.osdi\nR1 a 0 1\n.op")).1;
-        let [found] = &loaded.diagnostics[..] else { panic!("{:?}", loaded.diagnostics) };
-        assert!(found.help.as_ref().unwrap().contains(".hdl"), "{found:?}");
-    }
-}
-
-#[test]
 fn a_model_that_needs_a_memory_gets_a_warning() {
     let own = "`include \"disciplines.vams\"
 module own(a);

@@ -193,7 +193,7 @@ The server treats every netlist as if a stranger wrote it.
   refused. Everyone who may use the server can read what is in that folder, so keep only models there,
   and let nobody you do not trust write to it.
 - **Scripts.** A netlist with `.control` is refused, because scripts can write files and start programs.
-- **Models in Verilog-A.** `.hdl` finds the same files. A device may need at most 1,000,000 values, and
+- **Models in Verilog-A.** `.hdl` finds the same files, and so does `.osdi`, which reads [the source](verilog-a.md#compiled-models) of a compiled model. A device may need at most 1,000,000 values, and
   all devices with programs of their own together. That is enough for BSIM4, PSP and the
   [other open models](verilog-a.md#checked-models), but not for some forty transistors of BSIM-BULK, BSIM-SOI 101 or
   PSP104 with charges that all choose other options.

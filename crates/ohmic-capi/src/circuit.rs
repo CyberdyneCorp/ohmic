@@ -7,7 +7,7 @@ use ohmic_base::CancelToken;
 use ohmic_session::{Dialect, LoadContext, Loaded, Session, Variation, decode};
 
 use crate::failure::{Failure, Outcome, Status};
-use crate::inputs::Inputs;
+use crate::inputs::{Inputs, of_environment};
 use crate::messages::{Message, Messages, netlist_error};
 use crate::request::{self, Analyses};
 use crate::texts::Texts;
@@ -71,6 +71,7 @@ fn try_load(source: Source, loading: Loading) -> Outcome<Made> {
         dialect,
         cancel: cancel.clone(),
         shows_statistics: false,
+        variable: of_environment,
         ..LoadContext::default()
     };
     let path = loading.path.map(PathBuf::from);

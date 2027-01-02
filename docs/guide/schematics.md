@@ -61,7 +61,7 @@ netlist, or any other with `ohmic run "$N" --spiceinit "$PDK_ROOT/$PDK/libs.tech
 | --- | --- |
 | `set ngbehavior=hsa` | The [dialect](dialects.md) `ngspice-hs` |
 | `set sourcepath = ( $sourcepath folder )`, `setcs` | Folders for `.include` and `.lib` |
-| `osdi model.osdi`, `pre_osdi` | Compiled models are not loaded. In their place Ohmic reads the [Verilog-A source](verilog-a.md) with the same name, if it is beside the file or in a folder `verilog-a` of the kit, and if the netlist uses it. Otherwise a note says what is missing |
+| `osdi model.osdi`, `pre_osdi` | Compiled models are not loaded. In their place Ohmic reads the [Verilog-A source](verilog-a.md#compiled-models) with the same name, if it is beside the file or in a folder `verilog-a` of the kit, and if the netlist uses it. A note says which file it was, or what is missing. The same holds for these commands in a netlist |
 | `set num_threads=8`, `set ng_nomodcheck` and the like | None, and a note names them |
 | Other commands, and all that stands between `if` or a loop and its `end` | None, with a note |
 
@@ -268,5 +268,5 @@ The messages name the part and say what to change in the drawing.
 - Results inside KiCad. The [plan](../plan.md#kicad-and-ibis) says what a plugin could do.
 - The schematic editor of the page does not show the drawing of KiCad, only its netlist. `ohmic tui` opens netlists only.
 - Drawings of Xschem (`.sch`). Ohmic reads its netlists.
-- Compiled models (`.osdi`) without their Verilog-A source.
+- Compiled models (`.osdi`) without [their Verilog-A source](verilog-a.md#compiled-models).
 - `.probe` of the currents of instances with digital parts, as the [reference](netlist.md#currents-voltages-and-powers) says.

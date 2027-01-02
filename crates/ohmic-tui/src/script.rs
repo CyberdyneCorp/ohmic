@@ -223,6 +223,10 @@ impl Simulator for Shown<'_> {
         self.netlist.set_dialect(dialect);
     }
 
+    fn add_models(&mut self, line: &Line) -> Vec<String> {
+        self.netlist.add_models(line)
+    }
+
     fn load(&mut self, path: &Path) -> Result<Vec<Line>, String> {
         self.netlist.load(path)
     }

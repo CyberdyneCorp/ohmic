@@ -87,7 +87,7 @@ fn dispatch(command: &Command, console: &mut Console) -> Result<u8, Failure> {
         Command::CompareLib(args) => compare_lib::compare_libraries(args, console),
         Command::Lvs(args) => lvs::lvs(args, console),
         Command::Extract(args) => extract::run(args, console),
-        Command::Tui { deck } => commands::tui(deck.as_deref()),
+        Command::Tui { deck } => commands::tui(deck.as_deref(), console),
         Command::Plot { raw } => commands::plot(raw),
         #[cfg(feature = "server")]
         Command::Serve(args) => serve::serve(args, console),

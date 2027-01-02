@@ -482,6 +482,42 @@ It prints:
 {'r': 100.0} 1.00 V
 ```
 
+## Compiled models
+
+Netlists for ngspice load compiled models with `pre_osdi`. Ohmic reads [their Verilog-A sources](../guide/verilog-a.md#compiled-models) in their place, and `notes` of a `Circuit` says which files these were:
+
+```python
+from pathlib import Path
+import ohmic
+
+Path("kit/verilog-a").mkdir(parents=True)
+Path("kit/verilog-a/part.va").write_text("""`include "disciplines.vams"
+module part(p, n);
+  inout p, n;
+  electrical p, n;
+  analog I(p, n) <+ V(p, n) / 50;
+endmodule
+""")
+circuit = ohmic.Circuit("""A compiled model
+V1 a 0 1
+.model m part
+N1 a 0 m
+.osdi kit/osdi/part.osdi
+""")
+print(circuit.notes[0])
+print(circuit.op()["i(v1)"])
+```
+
+It prints:
+
+```text
+the Verilog-A source `kit/verilog-a/part.va` gives the model `part`
+-0.02
+```
+
+`$NAME` in the name of a file, such as `$PDK_ROOT`, stands for a variable of the environment, as in the program `ohmic`. The start file `.spiceinit` is not read: write its `osdi` lines as `.osdi` into the netlist, or name the
+sources with `.hdl`.
+
 ## Errors and warnings
 
 | Exception | When |
@@ -625,7 +661,7 @@ The limits are those of the command line. They catch mistakes and do not protect
 
 So do not load netlists of strangers in this way. The [HTTP server](../guide/server.md#what-a-netlist-may-do) is made for them.
 
-**`.control` scripts are not run.** A netlist with one gives a `NetlistWarning`, and its other statements work. Write the loop in Python, or let
+**`.control` scripts are not run.** A netlist with one gives a `NetlistWarning`, and its other statements work. Only `osdi` and `pre_osdi` in it have an effect: see [compiled models](#compiled-models). Write the loop in Python, or let
 [the program](other-languages.md) run the script.
 
 ## Compared with starting the program

@@ -13,6 +13,7 @@ mod changes;
 mod chips;
 pub mod code;
 mod command;
+mod compiled;
 pub mod context;
 mod coupled;
 mod declare;
@@ -67,6 +68,7 @@ use ohmic_event::{CodeInstance, LineInstance, LineLaw, Primitives, Surroundings}
 use ohmic_syntax::{Function, Tree};
 
 pub use changes::{Changes, Sample};
+pub use compiled::{NoSource, command_words, compiled_models, source_of};
 pub use context::{LoadContext, LoadLimits, ModelCache, ModelLimits, NetlistFiles};
 use detach::Port;
 use draws::Seed;
@@ -227,6 +229,9 @@ pub struct Loaded {
     pub deck: Option<Deck>,
     /// Errors and warnings in source order.
     pub diagnostics: Vec<Diagnostic>,
+    /// What is good to know but no reason to worry: the Verilog-A sources that were read in the
+    /// place of compiled models.
+    pub notes: Vec<String>,
     /// The texts that diagnostics refer to.
     pub sources: Vec<SourceFile>,
     /// The lines of the `.control` blocks, which this crate does not run.
@@ -271,9 +276,9 @@ pub fn load_in(
         Parsed::read(path, text, changes, context);
     let (deck, diagnostics) =
         compile(&sources, reports, Cow::Owned(tree), overrides, changes, context);
-    let source::Sources { files, script, dialect, .. } = sources;
+    let source::Sources { files, notes, script, dialect, .. } = sources;
     let context = context.clone();
-    Loaded { deck, diagnostics, sources: files, script, shows_results, dialect, context }
+    Loaded { deck, diagnostics, notes, sources: files, script, shows_results, dialect, context }
 }
 
 /// The type and the numbers of a model that a file with nothing else describes. As in every netlist

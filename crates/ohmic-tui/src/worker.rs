@@ -360,11 +360,13 @@ pub(crate) struct Netlist {
     pub(crate) path: PathBuf,
     /// The text.
     pub(crate) text: String,
+    /// How to read it.
+    pub(crate) context: LoadContext,
 }
 
 impl Simulator for Netlist {
     fn simulate(&self, reporter: &Reporter, cancel: &CancelToken) -> SimResult<()> {
-        let context = LoadContext { shows_statistics: false, ..LoadContext::default() };
+        let context = LoadContext { shows_statistics: false, ..self.context.clone() };
         let (session, mut loaded) =
             Session::parse_in(self.path.clone(), self.text.clone(), &[], context);
         let script = script::take(&mut loaded);
@@ -384,6 +386,11 @@ impl Simulator for Netlist {
             buses,
             ready,
         })?;
+        // They stand above what the script prints.
+        if script.is_some() && !loaded.notes.is_empty() {
+            let notes = loaded.notes.iter().map(|note| format!("({note})")).collect();
+            reporter.send(Event::Output(notes))?;
+        }
         if !ready {
             if silent {
                 let text = "the netlist could not be loaded, and no reason was given";

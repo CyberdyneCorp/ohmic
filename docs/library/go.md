@@ -161,7 +161,7 @@ A program with the static library contains models from others, whose [notices](h
 | `circuit.Sweep(ctx, axes, "", nil)` | Runs every combination of values |
 
 `options` are structs, and `nil` is good for most. `LoadOptions` has the dialect and values of parameters, and `RunOptions` the signals to keep, the number of threads and a function for the progress. Models in
-[Verilog-A](../guide/verilog-a.md) are loaded by the `.hdl` statement of the netlist. `ohmic.ParseNumber("4.7k")` reads a number as SPICE writes it.
+[Verilog-A](../guide/verilog-a.md) are loaded by the `.hdl` statement of the netlist. Names of files can have variables of the environment, such as `$PDK_ROOT`. `ohmic.ParseNumber("4.7k")` reads a number as SPICE writes it.
 
 Results have points, a point has analyses, and an analysis has one or more tables:
 

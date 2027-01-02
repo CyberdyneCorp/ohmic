@@ -187,6 +187,7 @@ pub(crate) fn ready(
     json: bool,
     console: &mut Console,
 ) -> Result<Verification, Failure> {
+    about.found.notes.iter().for_each(|note| console.note(note));
     for diagnostic in &about.found.diagnostics {
         console.diagnostic(diagnostic, &about.found.sources);
     }

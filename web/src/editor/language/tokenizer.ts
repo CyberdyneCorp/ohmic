@@ -49,7 +49,7 @@ export interface LineState {
   readonly expression: boolean;
   /** Whether the netlist chose the dialect of another program. */
   readonly foreign: boolean;
-  /** Whether `.hdl` read modules, whose names can stand in `.model`. */
+  /** Whether `.hdl` or `.osdi` read modules, whose names can stand in `.model`. */
   readonly modules: boolean;
 }
 
@@ -67,7 +67,7 @@ const SOURCES = new Set([...SOURCE_WORDS, ...WAVEFORMS].map(([name]) => name).co
 const CONSTANT_NAMES = new Set(CONSTANTS.map(([name]) => name).concat("time"));
 const DEFINING = new Set([".param", ".params", ".parameters", ".csparam", ".func"]);
 const CONDITIONS = new Set([".if", ".elseif"]);
-const FILES = new Set([".include", ".inc", ".incl", ".lib", ".endl", ".hdl", ".parasitics"]);
+const FILES = new Set([".include", ".inc", ".incl", ".lib", ".endl", ".hdl", ".osdi", ".pre_osdi", ".parasitics"]);
 /** Voltages and currents, and parts of them. */
 const SIGNAL = /^[vi](m|db|p|r|i)?$/;
 const COMMAND_WORDS = new Set(
@@ -163,7 +163,7 @@ class Lexer {
     const keyword = text.toLowerCase();
     Object.assign(this.state, { keyword, count: 0, open: "" });
     this.state.expression = DEFINING.has(keyword) || CONDITIONS.has(keyword);
-    this.state.modules ||= keyword === ".hdl";
+    this.state.modules ||= [".hdl", ".osdi", ".pre_osdi"].includes(keyword);
     this.#push(text.length || 1, startStyle(keyword));
   }
 
