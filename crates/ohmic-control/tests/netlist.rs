@@ -815,6 +815,12 @@ fn compiled_models_of_a_script_serve_later_netlists() {
     let (_, shown_twice) = run(DIODE, &load("osdi nothing.osdi"));
     assert_eq!(shown_twice.warnings, [""; 0]);
     assert!(shown_twice.errors[0].contains("`N` element"), "{:?}", shown_twice.errors);
+    // Nobody else tells where a netlist that a script loads was looked for.
+    let unused = folder.join("unused.cir");
+    std::fs::write(&unused, "t\nR1 a 0 1\n.control\nosdi lib/nothing.osdi\nop\n.endc\n").unwrap();
+    let (_, shown) = run(DIODE, &format!("source {}", unused.display()));
+    let [warning] = &shown.warnings[..] else { panic!("{:?}", shown.warnings) };
+    assert!(warning.contains("searched `") && warning.contains("`verilog-a`"), "{warning}");
     let only = folder.join("only.sp");
     std::fs::write(&only, "* only a script\n.control\nosdi nothing.osdi\n.endc\n").unwrap();
     let (_, shown) = run(DIODE, &format!("source {}", only.display()));

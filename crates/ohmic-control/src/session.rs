@@ -162,7 +162,10 @@ impl Circuit {
     /// reads the first netlist shows by itself.
     pub(crate) fn tell_of_models(&mut self, loaded: &Loaded) {
         let found = loaded.diagnostics.iter().filter(|found| found.code == NO_SOURCE);
-        self.news.extend(found.map(|found| found.message.clone()));
+        self.news.extend(found.map(|found| {
+            let help = found.help.as_deref().unwrap_or_default();
+            format!("{}; {help}", found.message)
+        }));
     }
 
     /// Whether the netlist asks for results by `.print` or a similar

@@ -544,12 +544,13 @@ What can go wrong:
 | --- | --- |
 | No source | The warning `W0404` with the places that were searched. The netlist still runs if it does not use the model. If it does, there is an error at the model or the `N` element, too |
 | Several files with that name | The warning `W0404` names them, and none is read. Choose one with `.hdl` |
-| The source has a mistake | An error that shows the line in the source, if the netlist uses the model. Otherwise it is not compiled |
+| The source has a mistake | An error that shows the line in the source, if the netlist uses the model. Otherwise it is not compiled, unless a model is still missing and the names of its modules come from a macro or another file |
 | `.hdl` already reads a file with that name | That one counts, without a message |
+| The module has the name of a built-in type of `.model`, such as `gain` | The built-in type counts, and the warning `W0402` says so if the netlist has `N` elements |
 
 - The models are known from the start, also if the command is the last one of the script, or inside an `if`. ngspice needs `pre_osdi` for that, as `osdi` comes too late for the netlist itself.
 - `.osdi` and `.pre_osdi` are statements of other programs; ngspice 47 itself knows only the commands.
-- The note with the file that was read comes from the commands of the program, and from `ohmic tui` if the netlist has a script. In Rust and Python it is in [`notes`](../library/python.md#compiled-models). The server and the page do not show it.
+- The note with the file that was read comes from the commands of the program, and from `ohmic tui` if the netlist has a script, but not for a netlist that `source` loads. In Rust and Python it is in [`notes`](../library/python.md#compiled-models). The server and the page do not show it.
 - A source is found only under the name of the compiled file. Where a kit gave it another name, use `.hdl`.
 - On the [server](server.md#what-a-netlist-may-do) and in the [browser](browser.md) the sources are looked for only among the files that a netlist may read there. Both refuse scripts, so write `.osdi` there.
 
